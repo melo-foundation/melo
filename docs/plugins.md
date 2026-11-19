@@ -37,10 +37,6 @@ Templates in the repo: `sidecar/test-fixtures/sample-source/` (a source),
    `ui` and `rawNetwork` plugin has one. Enabling grants `ui` and `rawNetwork`.
 4. Turn on the row under it for each `intercept` action you allow.
 
-A plugin whose folder, `ui` capability or `permissions` changed since it was
-turned on loads turned off with the warning *Its folder or permissions changed
-since you turned it on*; turn it on again.
-
 ## manifest.json
 
 ```json
@@ -75,10 +71,11 @@ disables the plugin and shows the message in the Plugins tab.
 | `settings` | rows on the plugin's settings page; see [Settings schema](#settings-schema) |
 | `commands` | `{ id, label, default? }[]` for a `ui` plugin, invoked as `<pluginId>.<id>`; see [Commands](#commands) |
 | `permissions.network` | hostnames `fetch` may reach. `*.x.com` matches `x.com` and any subdomain |
-| `permissions.rawNetwork` | `true` to request `node:net`/`tls`/`dgram`/`http`/`https`/`http2`/`dns` and `WebSocket`. Granted when the user enables the plugin; the `network` allowlist does not apply to those sockets |
+| `permissions.rawNetwork` | `true` to request `node:net`/`tls`/`dgram`/`http`/`https`/`http2` and `WebSocket`. Granted when the user enables the plugin; the `network` allowlist does not apply to those sockets |
 | `permissions.intercept` | [catalog](#intercepts) actions to handle before melo does. Each becomes a grant row the user turns on |
+| `permissions.browserStorage` | sites whose browser localStorage/sessionStorage `melo.auth.browserStorage` may read. Each becomes a grant row, off until turned on; sites limited to `network` hosts, sign-in domains refused. See [`melo.auth.browserStorage`](#meloauthbrowserstorageorigin-key) |
 
-`entry` needs `sidecar`, `qml`, or both. A permissions key other than these three
+`entry` needs `sidecar`, `qml`, or both. A permissions key other than these four
 loads with the warning `manifest.json: unknown permission "<key>" — ignored, and
 grants nothing`.
 
@@ -108,10 +105,53 @@ export default function activate(melo) {
   melo.storage.get(key)
   melo.storage.set(key, value)
 
+  // --- settings (this plugin's own rows) ---
+  melo.settings.get(key)
+  await melo.settings.set(key, value)   // writes one of this plugin's own keys
+  melo.settings.on("changed", (key, value) => {})
+
+  // --- the user's browser storage, for a granted site ---
+  // Promise<string|null>: the newest value the browser holds for the origin's
+  // localStorage or sessionStorage under `key`, read-only from a copy.
+  await melo.auth.browserStorage("https://soundcloud.com", "oauth_token")
+  // Promise<string[]>: every distinct value across tabs/windows and stores, so
+  // the plugin can pick (e.g. the unexpired one); same grant as browserStorage.
+  await melo.auth.browserStorageAll("https://soundcloud.com", "oauth_token")
+
   // --- logging (-> melo's stderr, prefixed [plugin:<id>]) ---
   melo.log("hello")
 }
 ```
+
+### `melo.auth.browserStorage(origin, key)`
+
+The newest value the user's browser holds for `origin`'s localStorage or
+sessionStorage under `key`, or `null`. Read-only, from a copy of the browser's
+files; the browser is the one melo's account setting names. A private window,
+and a missing or unreadable store, return `null`.
+
+Sign in through the site's own API first — `authorize`, or a token the user
+pastes into a `text` setting. Reach for `browserStorage` only where the site
+has no API sign-in.
+
+Grant it with `permissions.browserStorage`:
+
+```json
+"permissions": { "network": ["soundcloud.com"], "browserStorage": ["soundcloud.com"] }
+```
+
+- One grant row per site, off until the user turns it on; enabling the plugin
+  does not grant it. A site a plugin update adds starts off and is re-asked.
+- A site must be the host, or the registrable domain of a host, of a
+  `permissions.network` entry. Any other site is a manifest error. A plugin
+  with no `network` cannot request storage.
+- These sign-in domains can never be granted (a manifest error): `google.com`
+  and its sign-in hosts, `youtube.com`, `youtu.be`, `login.microsoftonline.com`,
+  `live.com`, `appleid.apple.com`, `icloud.com`, and the rest of the Google /
+  Microsoft / Apple account domains.
+- `browserStorage(site)` for an ungranted site rejects. The plugin receives
+  values only for sites it was granted. Values never reach any log; the plugin
+  page shows each granted site's last read.
 
 ### Track shape
 
@@ -121,27 +161,14 @@ export default function activate(melo) {
   title, channel, duration /* seconds */, thumbnail /* url */ }
 ```
 
-`id` is required; `title`, `channel`, `duration` and `thumbnail` are optional.
-A track with no `thumbnail`, or one that is not `https://`, shows a blank tile.
-melo sets `source` to the source that returned the track.
+Do not use `youtube` as a source id; melo resolves those tracks itself.
 
-`registerSource` needs `"source"` in `capabilities`; `melo.player.on` needs
-`"events"`. Without it the call throws. A source id belongs to the first plugin
-that registers it; `youtube` is melo's. A taken id is not registered.
-
-`resolveStream` returns a directly playable `url`:
-
-- `https://` or `http://` to a public host. The `network` allowlist does not
-  apply to it. A loopback, private or link-local address fails.
-- `file://` inside your plugin folder or data dir. For a file in your plugin
-  folder use `new URL("assets/a.wav", import.meta.url).href`.
-
-Any other URL fails with `melo: resolveStream returned …`.
-
-Optional fields: `duration`
+`resolveStream` returns a directly playable `url`. Optional fields: `duration`
 (seconds, used when above 0), `title` (used when the track has none), `channel`
 (replaces the track's). `headers` and `mime` are not read: put any credentials
 the CDN needs into the URL.
+
+Add `video: true` when the `url` also carries the picture; Now Playing's video shows it.
 
 Library downloads fail for plugin tracks: melo hands the track `id` to yt-dlp as
 a YouTube video id.
@@ -180,6 +207,7 @@ Every number in it is a whole pixel count.
 | `primary` | exactly one window sets it |
 | `snapTo` | the window id this one docks to. A cycle is a manifest error |
 | `initial` | `"shown"` (default) or `"hidden"` |
+| `backing` | `"none"` (default), `"menu"` or `"window"`: melo draws its menu or window face under your root, with the theme's opacity, border, radius and blur; the blur follows `setShape`. Leave your root's own background transparent |
 | `shade` | `{ "height": n }`: collapsed height for `toggleShade()` |
 | `resize` | `{ "axes": "v"\|"h"\|"vh", "stepH", "stepW", "minHeight", "minWidth" }`; see [Resizable windows](#resizable-windows) |
 
@@ -329,7 +357,7 @@ Rectangle {
 
 | | |
 |---|---|
-| `player` | `playing loading position duration title channel hasTrack volume balance shuffle repeat`; `play() pause() stop() next() prev() seek(s) setVolume(v) setBalance(v) setShuffle(on) setRepeat(mode)`. `volume` 0..1, `balance` −1..1, `repeat` `0` off, `1` one, `2` all. `stop()` pauses and seeks to 0 |
+| `player` | `playing loading position duration title channel hasTrack trackId source volume balance shuffle repeat`; `play() pause() stop() next() prev() seek(s) setVolume(v) setBalance(v) setShuffle(on) setRepeat(mode)`. `volume` 0..1, `balance` −1..1, `repeat` `0` off, `1` one, `2` all. `stop()` pauses and seeks to 0. `source` is `"youtube"` or a plugin source id |
 | `queue` | `model currentIndex count`; `jumpTo(i) removeAt(i) move(from,to) clear()`. `model` is read-only |
 | `suggestions` | `model count`; `play(i)`. melo's suggested tracks, separate from the queue. `model` is read-only, with the queue's roles plus `isAutoplay` |
 | `settings` | `values` (bind to `values.<key>`); `get(key) set(key,value)` |
@@ -337,6 +365,7 @@ Rectangle {
 | `spectrum` | `bins() wave() binCount() waveCount()`, signal `updated` |
 | `archives` | `get(settingsKey)`: an archive facade, or `null`; see [Archives](#archives) |
 | `window` | `{ <id>: { id x y width height visible shaded, show() hide() toggleShade() startDrag() startResize() setShape(polygons) } }`. Geometry is read-only |
+| `theme` | read-only, follows melo's theme: colours `window page chrome button buttonHover buttonPress border borderStrong text textSoft textDim textFaint accent onAccent accentHover field`; `radiusSm radiusMd radiusLg fontFamily fontScale`. A fill or texture gives its base colour |
 | `app` | `openPluginSettings()`, `setScale(x)`, `exitMiniMode()`, `setShellHidden(on)`, `setWindowsAlwaysUp(on)`; see below |
 | `pluginId`, `pluginDir` | |
 
@@ -622,10 +651,7 @@ QtObject {
 
 - A key with no stored value reads as its `default`.
 - `set()` on a key the schema does not declare, or on an `action` key, is
-  ignored. So is a value that does not fit its row: a `toggle` takes a boolean,
-  a `select` one of its option values, a `slider` a number from `from` to `to`,
-  `text` a string of up to 4096 characters, `file` a file name. A stored key
-  the schema no longer declares is dropped.
+  ignored. A stored key the schema no longer declares is dropped.
 - Values reach you as soon as they are written.
 - An `action` row shows only while your QML is loaded.
 
@@ -693,26 +719,14 @@ Each plugin runs as a separate Node process launched with `--permission`:
 - **Enforced by Node:** read access to the plugin folder, its data dir and
   melo's plugin host folder; write access to the data dir only; no child
   processes, worker threads or native addons.
-- **Environment:** `LANG`, `LC_ALL`, `LC_CTYPE`, `LC_MESSAGES` and `TZ` only
-  (plus `SystemRoot` on Windows).
-- **Signals:** `process.kill` reaches the plugin's own process only.
-- **Network:** `fetch` only, over `http` or `https`, to the manifest's
-  `network` hostnames, every redirect included. Any other host rejects with
-  `melo: <host> is not in this plugin's manifest network allowlist`.
-  A host that resolves to a loopback, private or link-local address fails
-  unless `network` lists that exact host (`localhost`, `192.168.1.20`).
+- **Network:** `fetch` only, to the manifest's `network` hostnames. Any other
+  host rejects with `melo: <host> is not in this plugin's manifest network allowlist`.
   Low-level socket modules and `globalThis.WebSocket` throw
   `melo: <module> is not available to this plugin (rawNetwork is not granted)`
-  unless the plugin declares `rawNetwork` and is enabled.
-- **Node builtins:** `assert`, `async_hooks`, `buffer`, `console`, `constants`,
-  `crypto`, `diagnostics_channel`, `domain`, `events`, `fs`, `os`, `path`,
-  `perf_hooks`, `process`, `punycode`, `querystring`, `readline`, `stream`,
-  `string_decoder`, `timers`, `tty`, `url`, `util`, `zlib` and their
-  subpaths. Any other builtin throws `melo: <module> is not available to this plugin`.
-- **Limit:** the plugin process has network access of its own. A plugin
-  granted `rawNetwork`, one that builds a connection from Node's internal HTTP
-  client, or one exploiting a Node escape, is not contained. Review a plugin
-  before you install it.
+  unless the plugin declares `rawNetwork` and is enabled. The socket-module block needs Node ≥ 22.15.
+- **Limit:** the network restriction is JavaScript-level. A plugin granted
+  `rawNetwork`, or one exploiting a Node escape, is not contained. Review a
+  plugin before you install it.
 
 melo scans the plugin's `.js`/`.mjs`/`.cjs`/`.qml` files on load. Raw-socket
 imports, `eval`/`new Function`/`process.binding`/`process.getBuiltinModule`,
@@ -729,10 +743,8 @@ imports, `eval`/`new Function`/`process.binding`/`process.getBuiltinModule`,
   marked **error** with the message and is not restarted.
 - Timeouts: `search` 10 s, `resolveStream` 30 s.
 - **One directory per plugin id.** When two directories declare the same `id`,
-  neither loads; each shows *duplicate plugin id "x": also in <other>*. A copy
-  such as `my-plugin.bak` counts. Remove one, then turn the plugin on again.
-- A plugin folder or data dir that holds a link (symlink or junction) does not
-  load. Replace the link with the files it points to.
+  the first by name loads and the other shows *duplicate plugin id "x": already
+  loaded from another directory*. A copy such as `my-plugin.bak` counts.
 
 ## Checking plugin QML
 

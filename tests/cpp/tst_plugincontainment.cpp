@@ -43,6 +43,7 @@
 #include "PluginImportDir.h"
 #include "PluginJsGuard.h"
 #include "SkinImageProvider.h"
+#include "BlendItem.h"
 
 // Stands in for SidecarService::rpc, guard included: SidecarService itself
 // cannot be linked here (see setSettingsRefresher in PluginUiHost.h).
@@ -445,6 +446,49 @@ private slots:
         // An item with no engine at all (bare C++) is melo's own business.
         QQuickItem loose;
         QVERIFY(meloEngineOwns(&loose, "Visualizer"));
+        meloOwnEngine() = nullptr;
+    }
+
+    // melo's preview engine takes the drawing types (a background in a
+    // baked tile) and still refuses what reads live audio; a plugin engine
+    // takes neither
+    void thePreviewEngineDrawsButReadsNoAudio() {
+        QQmlEngine melo, baker, plugin;
+        meloOwnEngine() = &melo;
+        meloSceneEngines().insert(&baker);
+        std::unique_ptr<QObject> a, b, c;
+        QQuickItem* inBaker = createItem(&baker, "import QtQuick\nItem {}", "file:///baked.qml", a);
+        QQuickItem* inBaker2 = createItem(&baker, "import QtQuick\nItem {}", "file:///baked2.qml", b);
+        QQuickItem* inPlugin = createItem(&plugin, "import QtQuick\nItem {}", "file:///plugin.qml", c);
+        QVERIFY(inBaker && inBaker2 && inPlugin);
+        QVERIFY(meloEngineOwns(inBaker, "BackgroundItem", true));
+        QVERIFY(inBaker->isVisible());
+        QVERIFY(!meloMainEngine(inBaker));
+        QVERIFY(!meloEngineOwns(inBaker2, "Visualizer"));
+        QVERIFY(!meloEngineOwns(inPlugin, "BackgroundItem", true));
+        meloSceneEngines().remove(&baker);
+        QQuickItem* gone = createItem(&baker, "import QtQuick\nItem {}", "file:///after.qml", a);
+        QVERIFY(!meloEngineOwns(gone, "BackgroundItem", true));
+        meloOwnEngine() = nullptr;
+    }
+
+    // a baked picture keeps its blend layers: the preview engine takes a
+    // BlendRect, a plugin engine does not
+    void thePreviewEngineTakesABlendRect() {
+        QQmlEngine melo, baker, plugin;
+        meloOwnEngine() = &melo;
+        meloSceneEngines().insert(&baker);
+        auto build = [](QQmlEngine* e) {
+            auto b = std::make_unique<BlendItem>();
+            QQmlEngine::setContextForObject(b.get(), e->rootContext());
+            static_cast<QQmlParserStatus*>(b.get())->classBegin();
+            b->componentComplete();
+            return b;
+        };
+        auto inBaker = build(&baker), inPlugin = build(&plugin);
+        QVERIFY(inBaker->isVisible());
+        QVERIFY(!inPlugin->isVisible());
+        meloSceneEngines().remove(&baker);
         meloOwnEngine() = nullptr;
     }
 

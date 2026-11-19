@@ -6,6 +6,7 @@
 #include <cstdio>
 
 #ifdef MELO_HAVE_QML_PRIVATE
+#include <private/qjsvalue_p.h>
 #include <private/qv4engine_p.h>
 #endif
 
@@ -42,6 +43,15 @@ bool meloRefusePluginCall(const QString& method) {
     if (!meloPluginJsOnStack() || meloPluginMayTrigger(method)) return false;
     std::fprintf(stderr, "[melo] refusing %s: called from plugin code\n", qPrintable(method));
     return true;
+}
+
+QJSEngine* meloValueEngine(const QJSValue& value) {
+#ifdef MELO_HAVE_QML_PRIVATE
+    if (QV4::ExecutionEngine* v4 = QJSValuePrivate::engine(&value)) return v4->jsEngine();
+#else
+    Q_UNUSED(value);
+#endif
+    return nullptr;
 }
 
 bool meloRefuseFromPlugin(const char* what) {

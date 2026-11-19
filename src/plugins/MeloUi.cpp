@@ -31,6 +31,12 @@ double MeloUiPlayer::duration() const { return state_ ? state_->duration() : 0.0
 QString MeloUiPlayer::title() const   { return state_ ? state_->trackTitle() : QString(); }
 QString MeloUiPlayer::channel() const { return state_ ? state_->trackChannel() : QString(); }
 bool MeloUiPlayer::hasTrack() const   { return state_ && state_->hasTrack(); }
+QString MeloUiPlayer::trackId() const { return state_ && state_->hasTrack() ? state_->currentTrack().id : QString(); }
+QString MeloUiPlayer::source() const {
+    if (!state_ || !state_->hasTrack()) return QString();
+    const QString s = state_->currentTrack().source;
+    return s.isEmpty() ? QStringLiteral("youtube") : s;
+}
 double MeloUiPlayer::volume() const   { return state_ ? state_->volume() : 0.0; }
 double MeloUiPlayer::balance() const  { return state_ ? state_->balance() : 0.0; }
 bool MeloUiPlayer::shuffle() const    { return state_ && state_->shuffle(); }
@@ -287,6 +293,17 @@ void MeloUiWindow::startResize() { if (backend_) backend_->startPluginWindowResi
 // cannot shape a window it does not own.
 void MeloUiWindow::setShape(const QVariantList& polygons) {
     if (backend_) backend_->setPluginWindowShape(id_, polygons);
+}
+
+MeloUiTheme* MeloUiTheme::instance() {
+    static MeloUiTheme* t = new MeloUiTheme();   // lives as long as the process; plugins hold it CONSTANT
+    return t;
+}
+
+void MeloUiTheme::apply(const QVariantMap& values) {
+    if (values == values_) return;
+    values_ = values;
+    emit changed();
 }
 
 MeloUi::MeloUi(QString pluginId, QString pluginDir, PlayerState* state,

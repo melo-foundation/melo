@@ -10,6 +10,8 @@
 #include <QRegion>
 #include <QStringList>
 #include <QVariantList>
+#include <QQuickItem>
+#include <functional>
 
 class QQuickItem;
 class QQuickWindow;
@@ -47,6 +49,15 @@ public:
     // before any window's QML is instantiated, so a plugin can read
     // MeloUi.window from its own Component.onCompleted.
     bool build(const QJsonObject& uiBlock, double scale = 1.0);
+    // Makes the item melo draws under a window's root for `"backing": kind`,
+    // with a `glass` property (bool, notifying) saying whether the compositor
+    // should blur behind it, and `contrast`/`saturation`. Set before build().
+    using BackingFactory = std::function<QQuickItem*(const QString& kind)>;
+    void setBackingFactory(BackingFactory f) { backingFactory_ = std::move(f); }
+    // The blur this host last asked for on a window: for tests.
+    bool backingBlurOn(const QString& id) const { return wins_.value(id).blurOn; }
+    QRegion backingBlurRegion(const QString& id) const { return wins_.value(id).blurRegion; }
+    QQuickItem* backingItem(const QString& id) const { return wins_.value(id).backing.data(); }
     // Shell-only target of MeloUi.app.setScale(). The value is clamped; all
     // windows, transforms, masks, resize increments and snap distance update
     // as one operation.
@@ -69,6 +80,9 @@ public:
     // do something: the shell DISMISSES the plugin's own windows. The host stays live, so a command or a gesture
     // brings the group straight back on the layout it was dismissed from.
     Q_INVOKABLE void dismissWindows();
+private slots:
+    void reapplyBackings();   // a backing's glass changed
+public:
 
     // One QWindow's worth of panels: a connected component of the dock graph,
     // its bounding box, and each member's offset in it. Computed on demand so no
@@ -210,6 +224,10 @@ private:
         // state, so this is the same value setMask() uses to clear.
         QRegion logicalShape;
         QRegion shape;
+        // melo's backing under the plugin's root (`"backing"`), and the blur last set for it
+        QPointer<QQuickItem> backing;
+        bool blurOn = false;
+        QRegion blurRegion;
     };
 
     void applyState(bool applyOpacity = true);   // silence + input + atomic opacity
@@ -220,6 +238,7 @@ private:
     // restates it.
     void syncSpectrum();
     void applyMask(Win& w);                      // composes shape with the silence rule
+    void applyBacking(Win& w);                   // blur behind a backing, following the shape
 
     // The window whose resize grab is in flight, if any. See beginHold.
     void beginHold(const QString& id);
@@ -286,6 +305,7 @@ private:
     // the right answer if that ever stops being true — this host must not be
     // the thing that dereferences it.
     QPointer<SpectrumSource> spectrum_;
+    BackingFactory backingFactory_;
     // Per-instance key in the arbiter's owner set: one host is built per
     // ui-granted plugin, and under a shared key one host's setActive(false) would
     // release the FFT under another's live windows.

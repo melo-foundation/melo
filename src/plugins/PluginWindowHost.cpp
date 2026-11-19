@@ -369,6 +369,19 @@ bool PluginWindowHost::build(const QJsonObject& uiBlock, double scale) {
         rec.size = QSize(w, h);
         rec.gate = new QQuickItem(rec.win->contentItem());
         rec.gate->setSize(QSizeF(w, h));
+        // Under the plugin's root (the first child of the gate, so the root paints over it)
+        const QString backing = d.value(QStringLiteral("backing")).toString();
+        if (backingFactory_ && (backing == QLatin1String("menu") || backing == QLatin1String("window"))) {
+            if (QQuickItem* b = backingFactory_(backing)) {
+                b->setParent(rec.gate);
+                b->setParentItem(rec.gate);
+                b->setZ(-1);
+                b->setTransformOrigin(QQuickItem::TopLeft);
+                b->setScale(scale_);
+                b->setSize(QSizeF(w / scale_, h / scale_));
+                rec.backing = b;
+            }
+        }
         rec.facade = new MeloUiWindow(id, this, this);
         rec.lastPos = rec.pos = rec.win->position();
 
@@ -446,6 +459,17 @@ bool PluginWindowHost::build(const QJsonObject& uiBlock, double scale) {
         };
         connect(win, &QWindow::widthChanged, this, [resized](int) { resized(); });
         connect(win, &QWindow::heightChanged, this, [resized](int) { resized(); });
+        if (QQuickItem* b = wins_[id].backing.data()) {
+            // the theme's glass switch, live; and a newly mapped surface carries no blur yet
+            auto again = [this, id] { auto it = wins_.find(id); if (it != wins_.end()) applyBacking(*it); };
+            const int p = b->metaObject()->indexOfProperty("glass");
+            if (p >= 0 && b->metaObject()->property(p).hasNotifySignal()) {
+                const QMetaMethod sig = b->metaObject()->property(p).notifySignal();
+                const int slot = metaObject()->indexOfSlot("reapplyBackings()");
+                if (slot >= 0) connect(b, sig, this, metaObject()->method(slot));
+            }
+            connect(win, &QWindow::visibleChanged, this, [again](bool) { again(); });
+        }
 
         // AFTER the connections, so a size these two lines change still syncs
         // the gate and the plugin's root through the one path that does it.
@@ -1496,8 +1520,28 @@ void PluginWindowHost::setScale(double requested) {
 // clip, applied at the next commit), bounding-shape-only on X11 (pixels
 // clipped, input unshaped), and a clip on Windows. Skins supply sprite alpha
 // and setShape both (docs/plugins.md).
+// Blur is a surface property, independent of what is painted: a silenced or
+// hidden window must drop it, or the desktop behind shows smeared through
+// nothing. A shaped window blurs its shape only (WindowController reads meloShape).
+void PluginWindowHost::applyBacking(Win& w) {
+    if (!w.win || !w.backing) return;
+    const bool on = active_ && w.wanted && w.win->isVisible() && w.backing->property("glass").toBool();
+    w.win->setProperty("meloShape", QVariant::fromValue(w.shape));
+    w.blurOn = on;
+    w.blurRegion = on ? (w.shape.isEmpty() ? QRegion(QRect(QPoint(0, 0), w.win->size())) : w.shape) : QRegion();
+    if (!wc_) return;
+    wc_->setBlurBehind(w.win, on);
+    wc_->setBackgroundContrast(w.win, on, w.backing->property("contrast").toDouble(),
+                               w.backing->property("saturation").toDouble());
+}
+
+void PluginWindowHost::reapplyBackings() {
+    for (const QString& id : order_) applyBacking(wins_[id]);
+}
+
 void PluginWindowHost::applyMask(Win& w) {
     if (!w.win) return;
+    applyBacking(w);
     const bool eff = active_ && w.wanted;
     // Silenced: the off-surface region setInputEnabled(false) uses; keep them in
     // step. QRegion has no empty-but-set state, so a zero-area shape means

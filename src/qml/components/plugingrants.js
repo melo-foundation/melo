@@ -16,20 +16,30 @@ function has(xs, v) {
     return false
 }
 
-function interceptGrants(p) {
-    const ic = (p && p.grants && p.grants.intercept) || []
-    return Array.isArray(ic) ? ic : []
+// A native array from either a real array or the V4Sequence a Repeater's
+// modelData wraps a grant/permission array in (Array.isArray is false for it);
+// a string or scalar reads as empty, so a corrupt grant grants nothing.
+function arr(s) {
+    if (Array.isArray(s)) return s
+    if (!s || typeof s === "string" || typeof s.length !== "number") return []
+    const out = []
+    for (let i = 0; i < s.length; i++) out.push(s[i])
+    return out
 }
 
-// ui / rawNetwork / each declared intercept — labels are catalog ids, not
-// invented copy. ⚠ text is looked up from sidecar permissionWarnings.
+function interceptGrants(p) {
+    return arr(p && p.grants && p.grants.intercept)
+}
+
+// One grant row per declared intercept action, labelled with its catalog id;
+// ⚠ text comes from the sidecar's permissionWarnings. ui, rawNetwork and
+// browserStorage are granted by enabling the plugin (⚠ on the plugin's own
+// row), so they have no grant row of their own.
 function rows(p) {
     const out = []
     if (!p) return out
-    // ui and rawNetwork are granted by enabling the plugin (⚠ on that row), so
-    // they have no grant row; nested here they read as a second plugin.
     const perms = p.permissions || {}
-    const ic = perms.intercept || []
+    const ic = arr(perms.intercept)
     for (let i = 0; i < ic.length; i++)
         out.push({ kind: "intercept", name: String(ic[i]), action: String(ic[i]) })
     return out

@@ -45,9 +45,11 @@ describe("plugin settings placement", () => {
 
   it("draws holes a plugin actually asked for, and nothing else", () => {
     // Each declared intercept keeps its own confirmed row, driven off
-    // `permissions`; rawNetwork, like ui, is granted by enabling the plugin,
-    // so a plugin that declares no intercept shows no nested rows at all.
+    // `permissions`; rawNetwork and browserStorage, like ui, are granted by
+    // enabling the plugin, so a plugin that declares no intercept shows no
+    // nested rows at all.
     expect(grants).not.toMatch(/out\.push\(\{\s*kind:\s*"rawNetwork"/);
-    expect(grants).toMatch(/const ic = perms\.intercept \|\| \[\]/);
+    expect(grants).not.toMatch(/out\.push\(\{\s*kind:\s*"browserStorage"/);
+    expect(grants).toMatch(/const ic = arr\(perms\.intercept\)/);
   });
 });

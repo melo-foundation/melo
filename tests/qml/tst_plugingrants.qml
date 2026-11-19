@@ -41,6 +41,36 @@ Item {
         }
     }
 
+    // A plugin that declares two browser-storage sites and one intercept, fed
+    // through a Repeater exactly as the Plugins tab feeds PluginInfo. The grant
+    // and permission arrays reach the delegate as V4Sequence (Array.isArray is
+    // false); the delegate runs the real PG functions against that modelData and
+    // publishes what they return. Browser storage is granted by enabling the
+    // plugin (⚠ on its own row), so only the intercept makes a grant row here.
+    property var seqPlugin: ({
+        id: "seq", name: "seq", capabilities: ["source"],
+        permissions: { network: ["soundcloud.com", "bandcamp.com"],
+                       intercept: ["play"],
+                       browserStorage: ["soundcloud.com", "bandcamp.com"] },
+        warnings: ["Reads your browser's cookies and storage for soundcloud.com, bandcamp.com."],
+        grants: { ui: false, rawNetwork: false, intercept: ["play"],
+                  browserStorage: ["soundcloud.com", "bandcamp.com"],
+                  storageSeen: ["soundcloud.com", "bandcamp.com"] },
+        storageRead: {} })
+    Repeater {
+        id: seqRows
+        model: [root.seqPlugin]
+        Item {
+            required property var modelData
+            // the live runtime condition, not a plain-object stand-in for it
+            readonly property bool nestedIsNativeArray: Array.isArray(modelData.permissions.browserStorage)
+            readonly property int bsRowCount: PG.rows(modelData).filter(function (r) { return r.kind === "browserStorage" }).length
+            readonly property var allActions: PG.rows(modelData).map(function (r) { return r.action })
+            readonly property int interceptRowCount: PG.rows(modelData).filter(function (r) { return r.kind === "intercept" }).length
+            readonly property bool playChecked: PG.checked(modelData, "intercept", "play")
+        }
+    }
+
     TestCase {
         name: "PluginGrants"
 
@@ -154,6 +184,84 @@ Item {
             compare(PG.enableToggleEnabled({ state: "error", enabled: true }), true)
             compare(PG.enableToggleEnabled({ state: "error", enabled: false }), false)
             compare(PG.enableToggleEnabled(undefined), false)
+        }
+
+        // A plugin that declares browserStorage sites, shaped like its
+        // PluginInfo. Browser storage is granted by enabling the plugin, not a
+        // per-site toggle, so its warning rides the plugin's own row.
+        function storagePlugin() {
+            return { id: "s", name: "s", capabilities: ["source"],
+                     permissions: { network: ["soundcloud.com", "bandcamp.com"],
+                                    intercept: ["play"],
+                                    browserStorage: ["soundcloud.com", "bandcamp.com"] },
+                     warnings: ["Reads your browser's cookies and storage for soundcloud.com, bandcamp.com."],
+                     grants: { ui: false, rawNetwork: false, intercept: ["play"],
+                               browserStorage: ["soundcloud.com", "bandcamp.com"],
+                               storageSeen: ["soundcloud.com", "bandcamp.com"] },
+                     storageRead: {} }
+        }
+
+        // A declared browser-storage site makes no grant row; its ⚠ line is on
+        // the plugin's own row.
+        function test_i_storage_makes_no_grant_row() {
+            const p = storagePlugin()
+            const rs = PG.rows(p)
+            compare(rs.length, 1, "only the intercept row, no browser-storage rows")
+            compare(rs[0].kind, "intercept")
+            compare(rs[0].action, "play")
+            compare(rs.filter(r => r.kind === "browserStorage").length, 0)
+        }
+
+        // The storage warning is on the plugin's own row, joined as the Plugins
+        // tab joins PluginInfo.warnings: enabling the plugin is the consent.
+        function test_j_storage_warning_is_on_the_plugin_row() {
+            const p = storagePlugin()
+            verify((p.warnings || []).length > 0, "the plugin is warned")
+            const shown = "⚠ " + p.warnings.join("\n⚠ ")
+            verify(shown.indexOf("cookies and storage for soundcloud.com, bandcamp.com") >= 0,
+                   "the storage warning names its sites on the plugin row")
+            // rows() emits no browser-storage grant row, so there is nothing to
+            // confirm per-site: the whole consent is enabling the plugin
+            compare(PG.rows(p).filter(function (r) { return r.kind === "browserStorage" }).length, 0)
+        }
+
+        // An array-like value that is not a native Array, as the V4Sequence a
+        // Repeater wraps a grant array in; the grant functions must still read it.
+        function seqLike(items) {
+            const o = { length: items.length }
+            for (let i = 0; i < items.length; i++) o[i] = items[i]
+            return o
+        }
+
+        // Intercept rows must still render when the grant/permission arrays
+        // arrive array-like rather than as native Arrays (the Plugins tab's
+        // modelData), and a declared browser-storage site still makes no row.
+        function test_l_rows_survive_array_like_grant_arrays() {
+            const p = { id: "s", name: "s", capabilities: ["source"],
+                        permissions: { intercept: seqLike(["play"]),
+                                       browserStorage: seqLike(["soundcloud.com", "bandcamp.com"]) },
+                        warnings: [],
+                        grants: { ui: false, rawNetwork: false, intercept: seqLike(["play"]),
+                                  browserStorage: seqLike(["soundcloud.com", "bandcamp.com"]),
+                                  storageSeen: seqLike(["soundcloud.com", "bandcamp.com"]) },
+                        storageRead: {} }
+            verify(!Array.isArray(p.permissions.intercept), "fixture is the array-like shape, not a native Array")
+
+            const rs = PG.rows(p)
+            compare(rs.length, 1, "only the intercept row survives the array-like path")
+            compare(rs[0].action, "play")
+            compare(rs.filter(r => r.kind === "browserStorage").length, 0, "no browser-storage row")
+            compare(PG.checked(p, "intercept", "play"), true)
+        }
+
+        // The same through a real Repeater's modelData, the path the Plugins tab uses.
+        function test_m_rows_render_from_repeater_modeldata() {
+            const d = seqRows.itemAt(0)
+            verify(d, "the Repeater built its delegate")
+            compare(d.bsRowCount, 0, "a declared browser-storage site makes no grant row")
+            compare(d.interceptRowCount, 1)
+            compare(d.allActions, ["play"], "only the intercept action is a row")
+            compare(d.playChecked, true, "granted intercept reads on through modelData")
         }
 
         // Why there is no busy flag on the row: this is a refresh for plugin

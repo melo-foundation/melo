@@ -13,6 +13,7 @@
 #include <QVariant>
 #include <QVariantList>
 #include <QVariantMap>
+#include <QColor>
 
 class PlayerState;
 class PlaybackCoordinator;
@@ -40,6 +41,9 @@ class MeloUiPlayer : public QObject {
     // 0 off, 1 one, 2 all — an index, because that is what a skin's three-state
     // repeat button cycles through (Winamp shufrep.bmp).
     Q_PROPERTY(int repeat READ repeat NOTIFY changed)
+    // the current track's id, and its source: "youtube" or a plugin's source id
+    Q_PROPERTY(QString trackId READ trackId NOTIFY changed)
+    Q_PROPERTY(QString source READ source NOTIFY changed)
 public:
     MeloUiPlayer(PlayerState* state, PlaybackCoordinator* coord, QObject* parent = nullptr);
 
@@ -54,6 +58,8 @@ public:
     double balance() const;
     bool shuffle() const;
     int repeat() const;
+    QString trackId() const;
+    QString source() const;
 
     // play/pause/stop/next/prev call PlaybackCoordinator *Builtin() and bypass
     // the intercept dispatcher (a hello-intercept call-through must not re-offer).
@@ -342,6 +348,75 @@ signals:
     void alwaysUpRequested(bool on);
 };
 
+// melo's theme as flat values, for plugin QML to match it: a fill, texture or
+// layered role gives its base colour. One process-wide object, fed by melo's own
+// QML through MeloUiThemeFeed once per palette change; read-only from a plugin.
+class MeloUiTheme : public QObject {
+    Q_OBJECT
+    Q_PROPERTY(QColor window READ window NOTIFY changed)
+    Q_PROPERTY(QColor page READ page NOTIFY changed)
+    Q_PROPERTY(QColor chrome READ chrome NOTIFY changed)
+    Q_PROPERTY(QColor button READ button NOTIFY changed)
+    Q_PROPERTY(QColor buttonHover READ buttonHover NOTIFY changed)
+    Q_PROPERTY(QColor buttonPress READ buttonPress NOTIFY changed)
+    Q_PROPERTY(QColor border READ border NOTIFY changed)
+    Q_PROPERTY(QColor borderStrong READ borderStrong NOTIFY changed)
+    Q_PROPERTY(QColor text READ text NOTIFY changed)
+    Q_PROPERTY(QColor textSoft READ textSoft NOTIFY changed)
+    Q_PROPERTY(QColor textDim READ textDim NOTIFY changed)
+    Q_PROPERTY(QColor textFaint READ textFaint NOTIFY changed)
+    Q_PROPERTY(QColor accent READ accent NOTIFY changed)
+    Q_PROPERTY(QColor onAccent READ onAccent NOTIFY changed)
+    Q_PROPERTY(QColor accentHover READ accentHover NOTIFY changed)
+    Q_PROPERTY(QColor field READ field NOTIFY changed)
+    Q_PROPERTY(int radiusSm READ radiusSm NOTIFY changed)
+    Q_PROPERTY(int radiusMd READ radiusMd NOTIFY changed)
+    Q_PROPERTY(int radiusLg READ radiusLg NOTIFY changed)
+    Q_PROPERTY(QString fontFamily READ fontFamily NOTIFY changed)
+    Q_PROPERTY(double fontScale READ fontScale NOTIFY changed)
+public:
+    static MeloUiTheme* instance();
+    QColor window() const { return colour("window"); }
+    QColor page() const { return colour("page"); }
+    QColor chrome() const { return colour("chrome"); }
+    QColor button() const { return colour("button"); }
+    QColor buttonHover() const { return colour("buttonHover"); }
+    QColor buttonPress() const { return colour("buttonPress"); }
+    QColor border() const { return colour("border"); }
+    QColor borderStrong() const { return colour("borderStrong"); }
+    QColor text() const { return colour("text"); }
+    QColor textSoft() const { return colour("textSoft"); }
+    QColor textDim() const { return colour("textDim"); }
+    QColor textFaint() const { return colour("textFaint"); }
+    QColor accent() const { return colour("accent"); }
+    QColor onAccent() const { return colour("onAccent"); }
+    QColor accentHover() const { return colour("accentHover"); }
+    QColor field() const { return colour("field"); }
+    int radiusSm() const { return values_.value(QStringLiteral("radiusSm")).toInt(); }
+    int radiusMd() const { return values_.value(QStringLiteral("radiusMd")).toInt(); }
+    int radiusLg() const { return values_.value(QStringLiteral("radiusLg")).toInt(); }
+    QString fontFamily() const { return values_.value(QStringLiteral("fontFamily")).toString(); }
+    double fontScale() const { return values_.value(QStringLiteral("fontScale"), 1.0).toDouble(); }
+    // Not invokable: only MeloUiThemeFeed, which plugin engines never see, writes.
+    void apply(const QVariantMap& values);
+
+signals:
+    void changed();
+
+private:
+    using QObject::QObject;
+    QColor colour(const char* key) const { return values_.value(QLatin1String(key)).value<QColor>(); }
+    QVariantMap values_;
+};
+
+// melo's side of MeloUiTheme: a context property of melo's own engine only.
+class MeloUiThemeFeed : public QObject {
+    Q_OBJECT
+public:
+    using QObject::QObject;
+    Q_INVOKABLE void publish(const QVariantMap& values) { MeloUiTheme::instance()->apply(values); }
+};
+
 class MeloUi : public QObject {
     Q_OBJECT
     Q_PROPERTY(QObject* player READ player CONSTANT)
@@ -359,6 +434,7 @@ class MeloUi : public QObject {
     // shell has created the windows, which is after this object exists.
     Q_PROPERTY(QVariantMap window READ window NOTIFY windowsChanged)
     Q_PROPERTY(QObject* app READ app CONSTANT)
+    Q_PROPERTY(QObject* theme READ theme CONSTANT)
     Q_PROPERTY(QString pluginId READ pluginId CONSTANT)
     Q_PROPERTY(QString pluginDir READ pluginDir CONSTANT)
 public:
@@ -378,6 +454,7 @@ public:
     QObject* archives() const { return archives_.data(); }
     QVariantMap window() const { return windows_; }
     QObject* app() const { return app_.data(); }
+    QObject* theme() const { return MeloUiTheme::instance(); }
     QString pluginId() const { return id_; }
     QString pluginDir() const { return dir_; }
 

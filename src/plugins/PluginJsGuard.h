@@ -25,6 +25,10 @@ bool meloPluginMayTrigger(const QString& method);
 // call is refused.
 bool meloRefusePluginCall(const QString& method);
 
+// The engine a JS value belongs to; null for a primitive, or when built
+// without Qt's QML private headers.
+QJSEngine* meloValueEngine(const class QJSValue& value);
+
 // What a QML-facing store's writer asks: true (and a log line) when plugin JS
 // is on the stack. `what` names the call in the log.
 bool meloRefuseFromPlugin(const char* what);
