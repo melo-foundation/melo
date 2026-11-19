@@ -22,6 +22,7 @@ layout(std140, binding = 0) uniform buf {
     vec4 par3;     // source cuts: left, top, right, bottom
     vec4 rad;
     vec4 imageGeometry; // decoded source size.xy, coordinate-space box.zw
+    vec4 par4;     // pixels (1 sharp), scale (px per source px; 0 keeps the tile unit), repeat (0 both, 1 across, 2 down), device pixel ratio
 };
 
 float edgeDistance(vec2 uv) {
@@ -81,10 +82,12 @@ void main() {
                  sliceCoord(uv.y * geo0.w, geo0.w, source.y, par3.yw));
     } else {
         float zoom = 1.0 / max(par.y, 0.1);
+        bool sharp = par4.x > 0.5;
+        float dpr = max(par4.w, 1.0);
         vec2 draw;
-        if (fit == 0) draw = vec2(geo1.x, geo1.x * max(geo1.w, 0.01)) * zoom;
+        if (fit == 0) draw = par4.y > 0.0 ? source * par4.y * zoom : vec2(geo1.x, geo1.x * max(geo1.w, 0.01)) * zoom;
         else if (fit == 3) draw = box * zoom;
-        else if (fit == 4) draw = source * zoom;
+        else if (fit == 4) draw = source * (par4.y > 0.0 ? par4.y : 1.0) * zoom;
         else {
             vec2 ratios = box / source;
             draw = source * (fit == 1 ? max(ratios.x, ratios.y) : min(ratios.x, ratios.y)) * zoom;
@@ -96,13 +99,22 @@ void main() {
         // its spare space; at larger zoom it obeys the same crop constraint.
         if (fit == 1 || fit == 2)
             origin = clamp(origin, min(vec2(0.0), box - draw), max(vec2(0.0), box - draw));
-        vec2 p = geo0.xy + uv * geo0.zw - (origin + focus * draw);
+        // Sharp: the picture starts on a whole device pixel and each device pixel
+        // samples at its centre, so integer factors give square pixels
+        if (sharp) origin = floor(origin * dpr + 0.5) / dpr;
+        vec2 at = geo0.xy + uv * geo0.zw;
+        if (sharp) at = (floor(at * dpr) + 0.5) / dpr;
+        vec2 p = at - (origin + focus * draw);
         float a = radians(par.z), ca = cos(a), sa = sin(a);
         t = vec2(p.x * ca - p.y * sa, p.x * sa + p.y * ca) / max(draw, vec2(0.0001)) + focus;
         if (fit == 0) {
             t.x += time * par.w * par.y * 0.25 + msk.z;
-            t = fract(t);
+            int rep = int(par4.z + 0.5);
+            if (rep == 1) { content = step(0.0, t.y) * step(t.y, 1.0); t.x = fract(t.x); }
+            else if (rep == 2) { content = step(0.0, t.x) * step(t.x, 1.0); t.y = fract(t.y); }
+            else t = fract(t);
         } else content = step(0.0, t.x) * step(t.x, 1.0) * step(0.0, t.y) * step(t.y, 1.0);
+        if (sharp) t = (floor(t * source) + 0.5) / max(source, vec2(1.0));
     }
     vec4 c = texture(tex, t);
     float cover = geo1.z > 0.5 ? texture(mask, uv).a : 1.0;

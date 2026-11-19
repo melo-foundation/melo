@@ -61,6 +61,55 @@ Column {
             }
         }
     }
+    // a row of choices for one option, by name
+    component Choices: Row {
+        id: ch
+        property string option
+        property var labels: []
+        readonly property int at: root.picker ? root.picker.optionOf(option) : 0
+        width: parent.width
+        spacing: Theme.gap(3)
+        InkText { width: Theme.ctl(52); height: Theme.ctl(23); verticalAlignment: Text.AlignVCenter
+                  text: ch.option === "pixels" ? "pixels" : "repeat"; ink: "textDim"; font.pixelSize: Theme.fs(11) }
+        Repeater {
+            model: ch.labels
+            Surface {
+                required property int index
+                required property string modelData
+                objectName: "image_" + ch.option + "_" + index
+                readonly property bool on: ch.at === index
+                width: (ch.width - Theme.ctl(52) - Theme.gap(3) * ch.labels.length) / ch.labels.length; height: Theme.ctl(23)
+                radius: Theme.radiusSm
+                role: on ? "accent" : Theme.faceOf("button", chMouse.containsMouse)
+                borderRole: on ? "accent" : "border"; borderWidth: 1
+                InkText { anchors.centerIn: parent; text: parent.modelData
+                          ink: parent.on ? "textOnAccent" : "textDim"; font.pixelSize: Theme.fs(11) }
+                MouseArea { id: chMouse; anchors.fill: parent; hoverEnabled: true
+                            onClicked: if (root.picker) root.picker.setOption(ch.option, parent.index) }
+            }
+        }
+    }
+    Choices { visible: !root.sliced; option: "pixels"; labels: ["smooth", "sharp"] }
+    Choices { visible: root.fit === 0; option: "repeat"; labels: ["both", "across", "down"] }
+    Row {
+        width: parent.width
+        visible: root.fit === 0 || root.fit === 4
+        spacing: Theme.gap(3)
+        readonly property real pixelScale: root.picker ? root.picker.optionOf("pixelScale") : 0
+        InkText { width: Theme.ctl(52); height: Theme.ctl(23); verticalAlignment: Text.AlignVCenter
+                  text: "scale"; ink: "textDim"; font.pixelSize: Theme.fs(11) }
+        MSlider {
+            id: scaleS
+            objectName: "imagePixelScale"
+            width: parent.width - Theme.ctl(52) - Theme.ctl(40) - 2 * parent.spacing; height: Theme.ctl(23)
+            from: 0; to: 16; step: 0.05
+            value: parent.pixelScale
+            onCommitted: (v) => { if (root.picker) root.picker.setOption("pixelScale", Math.round(v * 100) / 100) }
+        }
+        InkText { width: Theme.ctl(40); height: Theme.ctl(23); verticalAlignment: Text.AlignVCenter
+                  horizontalAlignment: Text.AlignRight
+                  text: scaleS.live <= 0.001 ? "auto" : "×" + scaleS.live.toFixed(2); ink: "textDim"; font.pixelSize: Theme.fs(11) }
+    }
     Row {
         width: parent.width
         spacing: Theme.gap(8)

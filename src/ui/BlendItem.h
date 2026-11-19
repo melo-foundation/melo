@@ -23,10 +23,11 @@ class BlendItem : public QQuickItem {
 public:
     // Melo's own QML only (see MeloEngineOnly.h): a mode like "invert" reads
     // the framebuffer, so in a plugin engine it would let plugin QML sample
-    // what melo drew underneath, including another plugin's surface.
+    // what melo drew underneath, including another plugin's surface. The
+    // preview baker's engine may: its framebuffer holds only its own picture.
     void componentComplete() override {
         QQuickItem::componentComplete();
-        meloEngineOwns(this, "BlendItem");
+        meloEngineOwns(this, "BlendItem", true);
     }
 
     Q_PROPERTY(QColor color READ color WRITE setColor NOTIFY colorChanged)

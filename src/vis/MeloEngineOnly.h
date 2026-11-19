@@ -1,6 +1,7 @@
 #pragma once
 #include <QQmlEngine>
 #include <QQuickItem>
+#include <QSet>
 #include <cstdio>
 
 // The `Melo 1.0` types belong to melo's QML only. qmlRegisterType writes a
@@ -18,10 +19,21 @@ inline QQmlEngine*& meloOwnEngine() {
     return e;
 }
 
-// True when this item may run. A false answer has already complained.
-inline bool meloEngineOwns(QQuickItem* item, const char* typeName) {
+// melo's other engines (the preview baker's): a drawing type may live there,
+// a type that reads live audio or video may not.
+inline QSet<QQmlEngine*>& meloSceneEngines() {
+    static QSet<QQmlEngine*> s;
+    return s;
+}
+inline bool meloMainEngine(QQuickItem* item) {
     QQmlEngine* mine = qmlEngine(item);
-    if (!mine || !meloOwnEngine() || mine == meloOwnEngine()) return true;
+    return !mine || !meloOwnEngine() || mine == meloOwnEngine();
+}
+
+// True when this item may run. A false answer has already complained.
+inline bool meloEngineOwns(QQuickItem* item, const char* typeName, bool drawing = false) {
+    if (meloMainEngine(item)) return true;
+    if (drawing && meloSceneEngines().contains(qmlEngine(item))) return true;
     std::fprintf(stderr,
                  "[melo] refusing Melo.%s: `import Melo 1.0` is melo's own QML, "
                  "not a plugin's — the type registry is process-global and the "

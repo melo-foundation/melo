@@ -16,7 +16,7 @@ public:
     // gate it.
     void componentComplete() override {
         QQuickItem::componentComplete();
-        meloEngineOwns(this, "ParticlesItem");
+        meloEngineOwns(this, "ParticlesItem", true);
     }
     Q_PROPERTY(QVariantMap config READ config WRITE setConfig NOTIFY configChanged)
     Q_PROPERTY(bool hold READ hold WRITE setHold NOTIFY holdChanged)
@@ -30,7 +30,8 @@ public:
     void setConfig(const QVariantMap& c);
     bool hold() const { return hold_; }
     void setHold(bool h);
-    bool wantsTick() const { return active_ && isVisible() && !hold_; }
+    // at speed 0 (Still) nothing moves, so nothing ticks
+    bool wantsTick() const { return active_ && isVisible() && !hold_ && opts_.value("speed", 1).toDouble() > 0; }
 
 signals:
     void configChanged();

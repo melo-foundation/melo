@@ -32,8 +32,8 @@ Item {
         function test_b_leaving_loading_morphs() {
             st.loading = false
             wait(80)
-            // SEQUENCED: width stretches toward the measured text FIRST,
-            // at full bar opacity — the dissolve only starts after
+            // width stretches toward the measured text first, at full bar opacity;
+            // the dissolve starts after
             verify(st.barWidth !== 120, "width morphing: " + st.barWidth)
             compare(st.barOpacity, 1.0)
             tryVerify(() => st.barOpacity > 0.0 && st.barOpacity < 1.0, 1000,

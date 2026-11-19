@@ -182,6 +182,54 @@ Item {
             const image = shot()
             rgb(image,2,2,[0,255,255]); rgb(image,60,36,[255,0,0])
         }
+        readonly property string checker: Qt.resolvedUrl("data/image-checker.png").toString()
+        // Sharp: native at 4 screen px a picture px, every pixel one colour up to its edge
+        function test_sharp_native_scale_keeps_square_pixels() {
+            setImage({fit:4, anchor:0, pixels:1, pixelScale:4}, checker)
+            const image = shot()
+            for (const x of [0, 3]) for (const y of [0, 3]) rgb(image, x, y, [255,0,0])
+            for (const x of [4, 7]) rgb(image, x, 1, [0,0,255])
+            rgb(image, 1, 5, [0,0,255]); rgb(image, 5, 5, [255,0,0])
+            compare(image.alpha(9, 2), 0, "native ends after 2 picture px")
+            // Smooth blends across the same edge
+            setImage({fit:4, anchor:0, pixels:0, pixelScale:4}, checker)
+            const soft = shot()
+            verify(soft.red(3, 1) < 250 || soft.blue(4, 1) < 250, "smooth filters between pixels")
+        }
+        // Tile at the picture's own size, repeated across only
+        function test_tiles_repeat_across_or_down() {
+            setImage({fit:0, anchor:0, pixels:1, pixelScale:4, repeat:1}, checker)
+            let image = shot()
+            rgb(image, 1, 1, [255,0,0]); rgb(image, 9, 1, [255,0,0]); rgb(image, 13, 1, [0,0,255])
+            compare(image.alpha(1, 12), 0, "across: one row")
+            setImage({fit:0, anchor:0, pixels:1, pixelScale:4, repeat:2}, checker)
+            image = shot()
+            rgb(image, 1, 9, [255,0,0])
+            compare(image.alpha(12, 1), 0, "down: one column")
+            setImage({fit:0, anchor:0, pixels:1, pixelScale:4, repeat:0}, checker)
+            image = shot()
+            rgb(image, 9, 9, [255,0,0])
+        }
+        // pixels, pixelScale and repeat travel in the entry code
+        function test_new_options_round_trip_in_the_code() {
+            const e = entry({fit:0, pixels:1, pixelScale:2.5, repeat:2}, checker)
+            const back = Theme.codeToEntry(Theme.entryToCode(e))
+            const own = Theme.styledOf(back).own || back.params
+            compare(Theme.imageOption(Theme.styledOf(back), "pixels"), 1)
+            fuzzyCompare(Theme.imageOption(Theme.styledOf(back), "pixelScale"), 2.5, 0.07)
+            compare(Theme.imageOption(Theme.styledOf(back), "repeat"), 2)
+            // an entry without them reads them as 0
+            const plain = entry({fit:4})
+            compare(Theme.imageOption(Theme.styledOf(plain), "pixels"), 0)
+            compare(Theme.imageOption(Theme.styledOf(plain), "pixelScale"), 0)
+            compare(Theme.imageOption(Theme.styledOf(plain), "repeat"), 0)
+            // a code that ends before them reads them at their defaults
+            const code = Theme.entryToCode(plain), old = code.replace(/k([0-9a-f])/, (m, n) => "k8")
+            const cut = old.slice(0, old.indexOf("k8") + 2 + 16)
+            const was = Theme.codeToEntry(cut)
+            compare(Theme.imageOption(Theme.styledOf(was), "fit"), 4)
+            compare(Theme.imageOption(Theme.styledOf(was), "pixels"), 0)
+        }
         function test_empty_source_is_transparent() {
             fill.layers = Theme.layersOf({source:"image",params:{src:"",speed:0}})
             compare(shot().alpha(60,36),0)

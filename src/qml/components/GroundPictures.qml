@@ -3,7 +3,7 @@ import QtQuick.Window
 import ".."
 
 // What readers of the ground `base` sample while a GroundPicture of its window is shown:
-// the ground's texture with the pictures over it, where they are. Rendered for its
+// the ground's texture with the pictures over it, where they are, stacked by groundOrder. Rendered for its
 // layer behind a zero-sized clip, never drawn: the ground on screen stays as it was.
 // A sibling after the ground, over the same rect; inside it, it would read itself.
 // The copies are placed at rest (slow tick, size and place changes), as readers are.
@@ -32,21 +32,36 @@ Item {
         layer.enabled: host.active
         ShaderEffect {
             anchors.fill: parent
+            z: -1
             visible: host.active
             // hidden, it still syncs: the window's blank, never null
             property variant source: host.active ? host.base : host.blank
         }
         Repeater {
             model: host.active ? Theme.groundPictures : []
-            ShaderEffect {
+            Item {
                 id: copy
-                required property Item modelData
+                required property GroundPicture modelData
                 // A ShaderEffect reads only items in its own window
                 readonly property bool mine: modelData !== null && modelData.Window.window === host.Window.window
-                                             && modelData.layer.enabled
+                                             && (modelData.asDrawn || modelData.layer.enabled)
+                readonly property bool drawn: mine && modelData.asDrawn
+                readonly property bool layered: mine && !modelData.asDrawn
+                // registration order follows show and hide; the stack does not
+                z: modelData ? modelData.groundOrder : 0
                 visible: mine
-                property variant source: mine ? modelData : host.blank
                 opacity: mine ? modelData.opacity : 0
+                ShaderEffect {
+                    anchors.fill: parent
+                    visible: copy.layered
+                    property variant source: copy.layered ? copy.modelData : host.blank
+                }
+                ShaderEffectSource {
+                    anchors.fill: parent
+                    visible: copy.drawn
+                    sourceItem: copy.drawn ? copy.modelData : null
+                    hideSource: false
+                }
                 function place() {
                     if (!mine) return
                     const p = modelData.mapToItem(tex, 0, 0)

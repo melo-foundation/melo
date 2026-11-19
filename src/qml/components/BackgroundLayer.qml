@@ -1,15 +1,24 @@
 import QtQuick
 import QtQuick.Effects
+import QtQuick.Window
 import Melo 1.0
 import ".."
+import "bgcontrols.js" as Bg
 
 // Theme background renderer. Reads Theme.background {type, gradient, src,
-// opacity, blur, options{...}} and draws it behind the app content.
+// opacity, blur, colours, options{...}} and draws it behind the app content.
 Item {
     id: root
-    property var config: Theme.background
+    // what the theme stores; `config` is what the renderers read: Colours and a
+    // dragged slider folded into the old option names (bgcontrols.js)
+    property var stored: Theme.background
+    readonly property string configKey: JSON.stringify(Bg.resolve(stored || ({ type: "none" }),
+                                                                  Theme.backgroundColours, Theme.bgLive))
+    readonly property var config: JSON.parse(configKey)
     readonly property string type: config.type || "none"
     readonly property real bgOpacity: config.opacity !== undefined ? config.opacity : 1
+    // nothing to draw at opacity 0, and nothing to tick
+    readonly property bool shown: bgOpacity > 0.001
     readonly property real bgBlur: config.blur !== undefined ? config.blur : 0
 
     // MultiEffect's blurMax is in pixels, so the radius scales with the
@@ -32,6 +41,11 @@ Item {
     // step causes the mid-resize jitter, and any activity in the sibling
     // window breaks KWin's commit/configure pairing)
     property bool hold: false
+    // something is drawn: the structural surfaces draw it over their fill too
+    // (BackgroundOver), out of this item's layer, cut to these window corners
+    readonly property bool drawn: shown && type !== "none"
+    property real cornerTop: 0
+    property real cornerBottom: 0
     // the pattern is drawn at renderW x renderH offset by renderX/Y inside the
     // (clipping) layer. Default = fill the layer. The mini bar sets these to
     // the FULL window size + a negative offset so it shows a pixel-identical
@@ -86,7 +100,7 @@ Item {
                     xScale: root.cfgScale; yScale: root.cfgScale },
             Translate { x: root.cfgPosX * imgBox.width; y: root.cfgPosY * imgBox.height }
         ]
-        visible: root.type === "image" && img.source !== ""
+        visible: root.type === "image" && img.source !== "" && root.shown
         opacity: root.bgOpacity
 
         // The effects read this box-sized clip, not the picture: PreserveAspectCrop
@@ -122,15 +136,25 @@ Item {
             }
             Image {
                 id: img
-                source: root.type === "image" && root.config.src ? Theme.localPicture(root.config.src) : ""
+                readonly property string wanted: root.type === "image" && root.config.src ? String(root.config.src) : ""
+                // an animated picture plays here, the file until decoded
+                readonly property var anim: wanted.length && typeof AnimatedImages !== "undefined" && AnimatedImages
+                                            ? AnimatedImages.track(wanted) : null
+                readonly property bool showing: root.visible && root.shown && !root.hold && Window.window !== null
+                                                && Window.window.visible && Window.window.visibility !== Window.Minimized
+                onShowingChanged: if (anim) anim.use(this, showing)
+                onAnimChanged: if (anim) anim.use(this, showing)
+                Component.onDestruction: if (anim) anim.drop(this)
+                source: anim ? anim.source : wanted
                 width: imgCrop.drawW
                 height: imgCrop.drawH
                 // already scaled to the exact size we want it drawn at
                 fillMode: Image.Stretch
                 x: root.cropOffset(imgCrop.width, width, root.cfgCropX)
                 y: root.cropOffset(imgCrop.height, height, root.cfgCropY)
-                asynchronous: true
+                asynchronous: String(source).indexOf("image://anim/") !== 0
                 cache: true
+                smooth: root.config.pixels !== "sharp"
             }
         }
         // Kawase halves resolution per level, which shows under a narrow blur, so
@@ -162,30 +186,26 @@ Item {
                     xScale: root.cfgScale; yScale: root.cfgScale },
             Translate { x: root.cfgPosX * grad.width; y: root.cfgPosY * grad.height }
         ]
-        visible: root.type === "gradient"
+        visible: root.type === "gradient" && root.shown
         opacity: root.bgOpacity
+        // Six fixed stops; a shorter list repeats its last. Stops made at run time
+        // and handed to the Gradient never reach the Rectangle (it draws white).
         gradient: Gradient {
-            id: gg
-            orientation: Gradient.Vertical
-        }
-        Component.onCompleted: root.applyGradient()
-    }
-    property var _gradStops: []
-    function applyGradient() {
-        if (type !== "gradient") return
-        const parsed = parseCssGradient(String(config.gradient || ""))
-        // rebuild GradientStop children
-        for (const s of _gradStops) s.destroy()
-        _gradStops = []
-        gg.orientation = parsed.vertical ? Gradient.Vertical : Gradient.Horizontal
-        for (const st of parsed.stops) {
-            const o = Qt.createQmlObject(
-                'import QtQuick; GradientStop { position: ' + st.pos + '; color: "' + st.color + '" }',
-                gg)
-            _gradStops.push(o)
+            orientation: root.gradParsed.vertical ? Gradient.Vertical : Gradient.Horizontal
+            GradientStop { position: root.gradStop(0).pos; color: root.gradStop(0).color }
+            GradientStop { position: root.gradStop(1).pos; color: root.gradStop(1).color }
+            GradientStop { position: root.gradStop(2).pos; color: root.gradStop(2).color }
+            GradientStop { position: root.gradStop(3).pos; color: root.gradStop(3).color }
+            GradientStop { position: root.gradStop(4).pos; color: root.gradStop(4).color }
+            GradientStop { position: root.gradStop(5).pos; color: root.gradStop(5).color }
         }
     }
-    onConfigChanged: applyGradient()
+    readonly property var gradParsed: type === "gradient" ? parseCssGradient(String(config.gradient || ""))
+                                                           : ({ vertical: true, stops: [{ pos: 0, color: "#000000" }] })
+    function gradStop(i) {
+        const st = gradParsed.stops
+        return st[Math.min(i, st.length - 1)]
+    }
 
     function parseCssGradient(s) {
         // pull the angle (deg) and the color stops; default top->bottom
@@ -226,7 +246,7 @@ Item {
     // ---- procedural animated backgrounds ----
     // Smooth fields are fragment shaders (src/qml/shaders/*.frag.in, committed
     // .qsb) rather than a full-window raster per tick; they share the C++
-    // renderers' mulberry32 seed and 33ms clock so mini and full stay
+    // renderers' mulberry32 seed and animation-rate clock so mini and full stay
     // pixel-identical.
     readonly property var animatedTypes: ["orbs","waves","aurora","mesh","bokeh","particles","starfield",
                                           "vis-bars","vis-radial","vis-oscilloscope"]
@@ -235,10 +255,19 @@ Item {
     readonly property bool shaderType: shaderTypes.indexOf(type) >= 0
 
     property real tNow: 0
+    // on AnimClock's one ticker; a timer only where none runs (tests)
+    readonly property bool ticking: root.shaderType && root.shown && root.visible && !root.hold && Bg.moves(root.config)
+    onTickingChanged: {
+        if (BgClock.clocked) AnimClock.use(root, ticking)
+        if (ticking) root.tNow = BgClock.now()
+    }
+    Connections {
+        target: root.ticking && BgClock.clocked ? AnimClock : null
+        function onTick() { root.tNow = BgClock.now() }
+    }
     Timer {
         interval: 33; repeat: true
-        running: root.shaderType && root.visible && !root.hold
-        onRunningChanged: if (running) root.tNow = BgClock.now()
+        running: root.ticking && !BgClock.clocked
         onTriggered: root.tNow = BgClock.now()
     }
     function bgColors(def) {
@@ -259,6 +288,7 @@ Item {
             Translate { x: root.cfgPosX * root.renderW; y: root.cfgPosY * root.renderH }
         ]
         opacity: root.bgOpacity
+        visible: root.shown
         active: root.shaderType
         sourceComponent: root.type === "orbs" ? orbsComp
                        : root.type === "aurora" ? auroraComp
@@ -355,7 +385,7 @@ Item {
                     xScale: root.cfgScale; yScale: root.cfgScale },
             Translate { x: root.cfgPosX * root.renderW; y: root.cfgPosY * root.renderH }
         ]
-        visible: root.type === "particles"
+        visible: root.type === "particles" && root.shown
         opacity: root.bgOpacity
         config: root.type === "particles" ? root.config : ({ type: "none" })
         hold: root.hold
@@ -373,7 +403,7 @@ Item {
         // rebuild; this QQuickPaintedItem (src/vis/BackgroundItem.cpp) updates inside
         // the scene-graph frame, and both instances share a fixed seed and 33ms clock,
         // so they render identical frames.
-        visible: !root.shaderType && root.type !== "particles"
+        visible: !root.shaderType && root.type !== "particles" && root.shown
         opacity: root.bgOpacity
         // shader/geometry-rendered types hand the painted item an inert config
         config: root.shaderType || root.type === "particles" ? ({ type: "none" }) : root.config

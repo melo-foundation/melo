@@ -24,7 +24,7 @@ set(_melo_subs_QtQuick Shapes)
 
 foreach(mod ${_melo_modules})
     file(MAKE_DIRECTORY "${OUT_DIR}/${mod}")
-    # Guard before anything is written INTO the module dir: it must be a real
+    # Guard before anything is written into the module dir: it must be a real
     # directory we own. If a future edit ever links the whole module instead,
     # every CREATE_LINK below resolves THROUGH that symlink and writes into the
     # real Qt installation, corrupting the developer's Qt instead of failing.

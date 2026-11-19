@@ -1,4 +1,5 @@
 #include "BackgroundItem.h"
+#include "../core/AnimationClock.h"
 #include "SpectrumSource.h"
 
 #include <QPainter>
@@ -28,10 +29,39 @@ struct Rng {
         return double((t ^ (t >> 14))) / 4294967296.0;
     }
 };
-// wall clock quantized to the 33ms tick: both instances render IDENTICAL
-// frames even when their timers fire a few ms apart
-double absT() { return double(QDateTime::currentMSecsSinceEpoch() / 33) * 0.033; }
+// wall clock in AnimationClock's whole ticks: both instances render IDENTICAL
+// frames even when they draw a few ms apart
+double absT() {
+    if (auto* c = AnimationClock::instance()) return c->seconds();
+    return double(QDateTime::currentMSecsSinceEpoch() / 33) * 0.033;
+}
 double wrap01(double v) { v = std::fmod(v, 1.0); return v < 0 ? v + 1 : v; }
+// what a picture of a visualizer draws in place of the live audio: a held
+// frame of music, loud in the lows and falling off
+const std::vector<float>& standInBins() {
+    static const std::vector<float> bins = [] {
+        std::vector<float> v(1024);
+        Rng rnd(kSeed);
+        for (size_t i = 0; i < v.size(); ++i) {
+            const double t = double(i) / double(v.size());
+            const double level = (230.0 * std::exp(-t * 3.0) + 30.0) * (0.7 + 0.3 * std::sin(i * 0.11) * std::sin(i * 0.031 + 1.0));
+            v[i] = float(std::clamp(level + (rnd.next() - 0.5) * 50.0, 0.0, 255.0));
+        }
+        return v;
+    }();
+    return bins;
+}
+const std::vector<float>& standInWave() {
+    static const std::vector<float> wave = [] {
+        std::vector<float> v(512);
+        for (size_t i = 0; i < v.size(); ++i) {
+            const double t = double(i) / double(v.size());
+            v[i] = float(0.5 * std::sin(t * M_PI * 2 * 3) + 0.25 * std::sin(t * M_PI * 2 * 11 + 0.7) + 0.1 * std::sin(t * M_PI * 2 * 29));
+        }
+        return v;
+    }();
+    return wave;
+}
 // scaling: sizes follow a GENTLE fourth-root area curve and
 // element counts follow sqrt(area) — per-background scaleMode picks which
 // (classic = both).
@@ -55,10 +85,13 @@ BackgroundItem::BackgroundItem(QQuickItem* parent) : QQuickPaintedItem(parent) {
     if (!s_tick) {
         s_tick = new QTimer(qApp);
         s_tick->setInterval(33);
-        QObject::connect(s_tick, &QTimer::timeout, [] {
+        // AnimationClock's tick when it runs, this timer only without one
+        const auto step = [] {
             for (auto* it : s_instances)
                 if (it->wantsTick()) it->update();
-        });
+        };
+        QObject::connect(s_tick, &QTimer::timeout, step);
+        if (auto* c = AnimationClock::instance()) QObject::connect(c, &AnimationClock::tick, s_tick, step);
     }
 }
 
@@ -76,6 +109,7 @@ void BackgroundItem::syncSharedTick() {
     if (!s_tick) return;
     bool any = false;
     for (auto* it : s_instances) any = any || it->wantsTick();
+    if (auto* c = AnimationClock::instance()) { c->use(s_tick, any); return; }
     if (any && !s_tick->isActive()) s_tick->start();
     else if (!any && s_tick->isActive()) s_tick->stop();
 }
@@ -105,7 +139,32 @@ QList<QColor> BackgroundItem::optColors(const char* k, const char* dflt) const {
 bool BackgroundItem::animated() const {
     static const QStringList kAnimated = {
         "waves", "starfield", "vis-bars", "vis-radial", "vis-oscilloscope"};
-    return kAnimated.contains(type_);
+    if (!kAnimated.contains(type_)) return false;
+    if (!live_ && type_.startsWith(QLatin1String("vis-"))) return false;
+    // Still: waves at speed 0, stars that neither drift nor twinkle
+    if (type_ == QLatin1String("waves")) return opt("speed", 1) > 0;
+    if (type_ == QLatin1String("starfield")) return opt("drift", 0.1) > 0 || optB("twinkle", true);
+    return true;
+}
+// Colours as a list (`palette`), set only when the background has a Colours
+// choice; empty means the type draws as it always has.
+QList<QColor> BackgroundItem::paletteColours() const {
+    QList<QColor> out;
+    for (const QVariant& v : opts_.value(QStringLiteral("palette")).toList()) {
+        const QColor c(v.toString());
+        if (c.isValid()) out.append(c);
+    }
+    return out;
+}
+// the colour at t (0..1) along the list
+static QColor alongPalette(const QList<QColor>& pal, double t) {
+    if (pal.size() == 1) return pal[0];
+    const double f = std::clamp(t, 0.0, 1.0) * (pal.size() - 1);
+    const int i = std::min(int(f), int(pal.size()) - 2);
+    const double u = f - i;
+    const QColor& a = pal[i]; const QColor& b = pal[i + 1];
+    return QColor::fromRgbF(a.redF() + (b.redF() - a.redF()) * u, a.greenF() + (b.greenF() - a.greenF()) * u,
+                            a.blueF() + (b.blueF() - a.blueF()) * u);
 }
 
 void BackgroundItem::setConfig(const QVariantMap& c) {
@@ -151,9 +210,13 @@ void BackgroundItem::reseed() {
         const int count = int(opt("count", 200)) * kPoolMult;
         const double sr = opt("sizeRange", 2);
         const bool colored = optB("colored", false);
+        const QList<QColor> pal = paletteColours();
         for (int i = 0; i < count; i++) {
             int r = 255, g = 255, b = 255;
-            if (colored) {
+            if (!pal.isEmpty()) {
+                const QColor& c = pal[i % pal.size()];
+                r = c.red(); g = c.green(); b = c.blue();
+            } else if (colored) {
                 if (rnd.next() > 0.5) { r = 220 + int(rnd.next() * 35); g = 180 + int(rnd.next() * 60); b = 150 + int(rnd.next() * 60); }
                 else { r = 160 + int(rnd.next() * 60); g = 190 + int(rnd.next() * 50); b = 220 + int(rnd.next() * 35); }
             }
@@ -215,8 +278,8 @@ void BackgroundItem::paint(QPainter* p) {
             p->setBrush(c);
             p->drawEllipse(QPointF(sx * w, s.ny * h), s.size * ss, s.size * ss);
         }
-    } else if (type_ == "vis-bars" && s_spectrum) {
-        const auto& freq = s_spectrum->binsRaw();
+    } else if (type_ == "vis-bars" && (s_spectrum || !live_)) {
+        const auto& freq = live_ ? s_spectrum->binsRaw() : standInBins();
         if (freq.empty()) return;
         const int barCount = std::max(8, std::min(128, int(w / 4)));
         if (int(bars_.size()) != barCount) bars_.assign(barCount, 0.0);
@@ -228,24 +291,29 @@ void BackgroundItem::paint(QPainter* p) {
         const double offX = (w - totalW) / 2;
         const double sens = opt("sensitivity", 1);
         const double hs = opt("hueStart", 0), he = opt("hueEnd", 60);
+        const QList<QColor> pal = paletteColours();
         p->setPen(Qt::NoPen);
         for (int i = 0; i < barCount; i++) {
             double sum = 0;
             for (int j = 0; j < step; j++) sum += freq[i * step + j];
             const double target = sum / step / 255.0;
-            bars_[i] += (target - bars_[i]) * (target > bars_[i] ? 0.6 : 0.15);
+            bars_[i] = live_ ? bars_[i] + (target - bars_[i]) * (target > bars_[i] ? 0.6 : 0.15) : target;
             const double val = bars_[i], bh = val * midY * 0.9 * sens;
             if (bh < 1) continue;
             const double x = offX + i * (barW + gap);
-            double hue = std::fmod(hs + (double(i) / barCount) * (he - hs), 360.0);
-            if (hue < 0) hue += 360;
-            p->setBrush(QColor::fromHslF(hue / 360.0,
-                                         std::min(1.0, 0.7 + val * 0.3),
-                                         std::min(1.0, 0.35 + val * 0.25)));
+            if (!pal.isEmpty()) {
+                p->setBrush(alongPalette(pal, double(i) / std::max(1, barCount - 1)).lighter(int(100 + val * 40)));
+            } else {
+                double hue = std::fmod(hs + (double(i) / barCount) * (he - hs), 360.0);
+                if (hue < 0) hue += 360;
+                p->setBrush(QColor::fromHslF(hue / 360.0,
+                                             std::min(1.0, 0.7 + val * 0.3),
+                                             std::min(1.0, 0.35 + val * 0.25)));
+            }
             p->drawRect(QRectF(x, midY - bh, barW, bh * 2));
         }
-    } else if (type_ == "vis-radial" && s_spectrum) {
-        const auto& freq = s_spectrum->binsRaw();
+    } else if (type_ == "vis-radial" && (s_spectrum || !live_)) {
+        const auto& freq = live_ ? s_spectrum->binsRaw() : standInBins();
         if (freq.empty()) return;
         const int barCount = std::max(8, std::min(128, int(std::min(w, h) / 6)));
         if (int(bars_.size()) != barCount) bars_.assign(barCount, 0.0);
@@ -255,6 +323,7 @@ void BackgroundItem::paint(QPainter* p) {
         const double maxBar = minDim * opt("barLength", 0.3);
         const double sens = opt("sensitivity", 1);
         const bool rainbow = optB("rainbow", false);
+        const QList<QColor> pal = paletteColours();
         QPen pen;
         pen.setWidthF(opt("lineWidth", 2));
         pen.setCapStyle(Qt::RoundCap);
@@ -262,19 +331,23 @@ void BackgroundItem::paint(QPainter* p) {
             double sum = 0;
             for (int j = 0; j < step; j++) sum += freq[i * step + j];
             const double target = sum / step / 255.0;
-            bars_[i] += (target - bars_[i]) * (target > bars_[i] ? 0.5 : 0.12);
+            bars_[i] = live_ ? bars_[i] + (target - bars_[i]) * (target > bars_[i] ? 0.5 : 0.12) : target;
             const double val = bars_[i], bh = val * maxBar * sens;
             if (bh < 1) continue;
             const double ang = (M_PI * 2 / barCount) * i - M_PI / 2;
-            double hue = rainbow ? (double(i) / barCount) * 360 : 200 + val * 120;
-            hue = std::fmod(hue, 360.0); if (hue < 0) hue += 360;
-            pen.setColor(QColor::fromHslF(hue / 360.0, 0.8, std::min(1.0, 0.4 + val * 0.3)));
+            if (!rainbow && !pal.isEmpty()) {
+                pen.setColor(alongPalette(pal, val).lighter(int(100 + val * 30)));
+            } else {
+                double hue = rainbow ? (double(i) / barCount) * 360 : 200 + val * 120;
+                hue = std::fmod(hue, 360.0); if (hue < 0) hue += 360;
+                pen.setColor(QColor::fromHslF(hue / 360.0, 0.8, std::min(1.0, 0.4 + val * 0.3)));
+            }
             p->setPen(pen);
             p->drawLine(QPointF(cx + radius * std::cos(ang), cy + radius * std::sin(ang)),
                         QPointF(cx + (radius + bh) * std::cos(ang), cy + (radius + bh) * std::sin(ang)));
         }
-    } else if (type_ == "vis-oscilloscope" && s_spectrum) {
-        const auto& wave = s_spectrum->waveRaw();
+    } else if (type_ == "vis-oscilloscope" && (s_spectrum || !live_)) {
+        const auto& wave = live_ ? s_spectrum->waveRaw() : standInWave();
         if (wave.empty()) return;
         QPen pen(QColor(optS("color", "#4a9eff")));
         pen.setWidthF(opt("lineWidth", 2));

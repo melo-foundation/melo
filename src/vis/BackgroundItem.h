@@ -22,7 +22,10 @@ public:
     // gate it.
     void componentComplete() override {
         QQuickPaintedItem::componentComplete();
-        meloEngineOwns(this, "BackgroundItem");
+        meloEngineOwns(this, "BackgroundItem", true);
+        // a visualizer type draws the live spectrum in the main engine only, a
+        // held stand-in elsewhere
+        live_ = meloMainEngine(this);
     }
     Q_PROPERTY(QVariantMap config READ config WRITE setConfig NOTIFY configChanged)
     Q_PROPERTY(bool hold READ hold WRITE setHold NOTIFY holdChanged)
@@ -55,11 +58,13 @@ private:
     QString optS(const char* k, const char* d) const;
     bool optB(const char* k, bool d) const;
     QList<QColor> optColors(const char* k, const char* dflt) const;
+    QList<QColor> paletteColours() const;
 
     QVariantMap config_;
     QVariantMap opts_;
     QString type_;
     bool hold_ = false;
+    bool live_ = true;
     double dbgW_ = -1, dbgH_ = -1;
     bool wantsTick() const;
 

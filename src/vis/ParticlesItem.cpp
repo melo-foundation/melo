@@ -1,4 +1,5 @@
 #include "ParticlesItem.h"
+#include "../core/AnimationClock.h"
 
 #include <QDateTime>
 #include <QColor>
@@ -28,7 +29,10 @@ struct Rng {
         return double((t ^ (t >> 14))) / 4294967296.0;
     }
 };
-double absT() { return double(QDateTime::currentMSecsSinceEpoch() / 33) * 0.033; }
+double absT() {
+    if (auto* c = AnimationClock::instance()) return c->seconds();
+    return double(QDateTime::currentMSecsSinceEpoch() / 33) * 0.033;
+}
 // scaling (see BackgroundItem.cpp)
 constexpr double kRefArea = 1920.0 * 1080.0;
 constexpr int kPoolMult = 4;
@@ -72,10 +76,13 @@ ParticlesItem::ParticlesItem(QQuickItem* parent) : QQuickItem(parent) {
     if (!s_tick) {
         s_tick = new QTimer(qApp);
         s_tick->setInterval(33);
-        QObject::connect(s_tick, &QTimer::timeout, [] {
+        // AnimationClock's tick when it runs, this timer only without one
+        const auto step = [] {
             for (auto* it : s_instances)
                 if (it->wantsTick()) it->update();
-        });
+        };
+        QObject::connect(s_tick, &QTimer::timeout, step);
+        if (auto* c = AnimationClock::instance()) QObject::connect(c, &AnimationClock::tick, s_tick, step);
     }
     syncTick();
 }
@@ -113,6 +120,7 @@ void ParticlesItem::syncTick() {
     if (!s_tick) return;
     bool any = false;
     for (auto* it : s_instances) any = any || it->wantsTick();
+    if (auto* c = AnimationClock::instance()) { c->use(s_tick, any); return; }
     if (any && !s_tick->isActive()) s_tick->start();
     else if (!any && s_tick->isActive()) s_tick->stop();
 }
