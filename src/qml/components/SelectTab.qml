@@ -21,7 +21,23 @@ Surface {
     readonly property bool pill: style === "pill"
     readonly property bool segment: style === "segment"
     readonly property bool button: style === "button"
-    implicitWidth: txt.implicitWidth + (line ? 32 : segment ? 24 : 20)
+    // as wide as its words at either weight, so choosing a tab moves no other: two laid-out
+    // copies, since TextMetrics comes out narrower than the drawn label
+    implicitWidth: Math.ceil(Math.max(plainW.implicitWidth, chosenW.implicitWidth)) + (line ? 32 : segment ? 24 : 20)
+    Text {
+        id: plainW
+        visible: false
+        text: tab.label; textFormat: Text.PlainText
+        font { pixelSize: txt.font.pixelSize; family: txt.font.family; letterSpacing: txt.font.letterSpacing
+               weight: tab.weight }
+    }
+    Text {
+        id: chosenW
+        visible: false
+        text: tab.label; textFormat: Text.PlainText
+        font { pixelSize: txt.font.pixelSize; family: txt.font.family; letterSpacing: txt.font.letterSpacing
+               weight: tab.pill ? tab.weight : Theme.weightMedium }
+    }
     radius: line ? 0 : (pill ? Theme.pill(height / 2) : Theme.radiusMd)
     role: (blank || line || segment) ? ""
         : button ? Theme.faceOf("button", hover, pressed, active, !tab.enabled, tab.activeFocus)

@@ -1,9 +1,12 @@
 #include "VideoDeck.h"
 #include "TsContinuity.h"
 #include <gst/video/video.h>
+#include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <condition_variable>
 #include <cstdio>
+#include <cstring>
 #include <thread>
 #include "../core/LogClock.h"
 
@@ -71,6 +74,7 @@ VideoDeck::VideoDeck(const std::string& uri, Output out) {
     auto nm = [&](const char* base) { return std::string(base) + std::to_string(id); };
 
     name_ = nm("vdeck");
+    builtMs_ = meloLogMs();
     pipeline_ = gst_pipeline_new(name_.c_str());
     GstElement* decode = gst_element_factory_make("uridecodebin", nm("vdec").c_str());
     queue_ = gst_element_factory_make("queue", nm("vq").c_str());
@@ -301,6 +305,50 @@ void VideoDeck::joinAllTeardowns() {
                      s_teardownsActive);
 }
 
+std::vector<std::string> VideoDeck::hardwareDecoders(const std::vector<std::string>& codecs) {
+    std::vector<std::string> out;
+    GList* all = gst_element_factory_list_get_elements(
+        GST_ELEMENT_FACTORY_TYPE_DECODER | GST_ELEMENT_FACTORY_TYPE_MEDIA_VIDEO, GST_RANK_MARGINAL);
+    for (const std::string& c : codecs) {
+        GstCaps* caps = gst_caps_from_string(("video/x-" + c).c_str());
+        GList* fit = gst_element_factory_list_filter(all, caps, GST_PAD_SINK, FALSE);
+        for (GList* l = fit; l; l = l->next) {
+            GstElementFactory* f = GST_ELEMENT_FACTORY(l->data);
+            const gchar* klass = gst_element_factory_get_metadata(f, GST_ELEMENT_METADATA_KLASS);
+            const std::string name = GST_OBJECT_NAME(f);
+            if (klass && strstr(klass, "Hardware") && std::find(out.begin(), out.end(), name) == out.end())
+                out.push_back(name);
+        }
+        gst_plugin_feature_list_free(fit);
+        gst_caps_unref(caps);
+    }
+    gst_plugin_feature_list_free(all);
+    return out;
+}
+
+void VideoDeck::warmDecoders(const std::vector<std::string>& codecs) {
+    static std::atomic<bool> done{false};
+    const std::vector<std::string> names = hardwareDecoders(codecs);
+    if (names.empty() || done.exchange(true)) return;
+    { std::lock_guard<std::mutex> l(s_teardownMutex); ++s_teardownsActive; }
+    std::thread([names] {
+        const double t0 = meloLogMs();
+        for (const std::string& n : names) {
+            if (GstElement* e = gst_element_factory_make(n.c_str(), nullptr)) {
+                gst_element_set_state(e, GST_STATE_READY);
+                gst_element_set_state(e, GST_STATE_NULL);
+                gst_object_unref(e);
+            }
+        }
+        std::string list;
+        for (const std::string& n : names) list += (list.empty() ? "" : " ") + n;
+        std::fprintf(stderr, "[%9.1f] [video] decoders warmed in %.0f ms: %s\n", meloLogMs(), meloLogMs() - t0,
+                     list.c_str());
+        std::lock_guard<std::mutex> l(s_teardownMutex);
+        if (--s_teardownsActive == 0) s_teardownsCv.notify_all();
+    }).detach();
+}
+
 void VideoDeck::start() {
     if (branch_) { std::lock_guard<std::mutex> lk(shownMutex_); started_ = true; return; }
     {
@@ -396,6 +444,7 @@ void VideoDeck::seekWorker(GstElement* pipeline, gpointer user) {
 
 bool VideoDeck::seekTo(double seconds) {
     std::lock_guard<std::mutex> lk(shownMutex_);
+    starveFrom_ = -1;   // a seek starts its own wait
     if (branch_) {
         // the host's flushing seek already ran; frames from now on are the new place's
         ring_.bumpGeneration();
@@ -474,21 +523,41 @@ void VideoDeck::pullInto(double limit) {
     }
 }
 
+// A started separate deck owes a picture while it has none for the position:
+// nothing yet, a seek not landed, or the newest frame over 0.5 s old. A deck
+// past its last frame owes nothing.
+void VideoDeck::noteStarved(double position, bool owed) {
+    if (!owed) { starveFrom_ = -1; starved_.store(0); return; }
+    if (starveFrom_ < 0 || position < starveFrom_) starveFrom_ = position;
+    starved_.store(position - starveFrom_);
+}
+
 std::optional<VideoFrame> VideoDeck::frameAt(double position) {
     std::unique_lock<std::mutex> lk(shownMutex_);
+    const bool tracked = !branch_ && started_;
     if (pendingSeek_ >= 0) {
-        if (!canSeek()) return std::nullopt;   // the pre-seek preroll must not show
-        sendSeek(pendingSeek_);
+        if (!canSeek()) {   // the pre-seek preroll must not show
+            if (tracked) noteStarved(position, true);
+            return std::nullopt;
+        }
+        // the audio moved on while the deck prerolled: the seek goes where it is now
+        sendSeek(started_ ? std::max(pendingSeek_, position) : pendingSeek_);
         pendingSeek_ = -1;
     }
     pullInto(position + 0.02);
     if (auto f = ring_.take(position)) lastShown_ = *f;
-    if (!lastShown_.px) return std::nullopt;
+    const bool ended = !branch_ && gst_app_sink_is_eos(GST_APP_SINK(appsink_));
+    if (!lastShown_.px) {
+        if (tracked) noteStarved(position, !ended);
+        return std::nullopt;
+    }
+    const bool current = lastShown_.gen == ring_.generation();
+    const double newest = ring_.newestPts().value_or(lastShown_.pts);
+    if (tracked) noteStarved(position, !ended && (!current || position - newest > 0.5));
     // Over 0.5 s behind the audio, jump (at most once a second) rather than drain
     // the queue at several times real speed; a seek in flight is not behind, and
     // nor is a video past its last frame (a still tail, or shorter than the audio).
-    if (!branch_ && lastShown_.gen == ring_.generation() && !gst_app_sink_is_eos(GST_APP_SINK(appsink_))) {
-        const double newest = ring_.newestPts().value_or(lastShown_.pts);
+    if (!branch_ && current && !ended) {
         const gint64 now = g_get_monotonic_time();
         if (position - newest > 0.5 && now - lastCatchUpUs_ >= G_USEC_PER_SEC && !seekRefused_.load()) {
             lastCatchUpUs_ = now;

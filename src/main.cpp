@@ -759,6 +759,12 @@ int main(int argc, char** argv) {
     // The line CI greps for (`melo --smoke`): every QML startup failure fails
     // the root component, and no unit suite instantiates the real root.
     std::fprintf(stderr, "[melo] ui ready\n");
+    // the first picture of the session must not wait for the hardware decoder's first open
+    QTimer::singleShot(2000, &engine, [&engine] {
+        std::vector<std::string> codecs;
+        for (const QString& c : engine.videoCodecs()) codecs.push_back(c.toStdString());
+        VideoDeck::warmDecoders(codecs);
+    });
     if (smoke) {
         // Long enough for deferred loaders and the sidecar handshake to have
         // thrown if they are going to; short enough to be a CI step.

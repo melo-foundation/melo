@@ -237,6 +237,8 @@ private:
     QHash<QString, QString> pluginVideoUrls_;
     void rememberPluginVideo(const Track& t, const QJsonObject& resolved);
     bool videoPrefetching_ = false;
+    quint64 videoPrefetchSeq_ = 0;  // the latest next-track video request
+    quint64 videoReaskGen_ = 0;     // the play whose lost picture was asked for again
     quint64 videoRequestSeq_ = 0;   // the latest current-track video request
     QTimer videoGraceTimer_;   // unwanted decks are dropped when it fires
 

@@ -1029,15 +1029,16 @@ Item {
         }
     }
 
-    Text {   // the poster does not look like it goes anywhere
-        style: Theme.textStyle; styleColor: Theme.textStyleColor
+    InkText {   // the poster does not look like it goes anywhere; it hides with the words
+        readonly property string themeScope: "np.more"
+        readonly property string themeLabel: "Classic page arrow"
         anchors.right: parent.right
         anchors.rightMargin: 26
         anchors.verticalCenter: parent.verticalCenter
-        opacity: (1 - s.p) * 0.45 * (1 - s.q)
+        opacity: (1 - s.p) * 0.45 * (1 - s.q) * (1 - s.videoClear)
         visible: opacity > 0.02
         text: "‹"
-        color: "#ffffff"
+        ink: "textOverArt"
         font { pixelSize: Theme.fs(30); family: Theme.fontFamily; weight: Theme.weightBase }
     }
 

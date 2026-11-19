@@ -46,7 +46,7 @@ public:
     void loadTrack(const QString& pathOrUri, const QString& trackId = {});
     // Crossfade: new deck fades in over `seconds` while current fades out.
     void crossfadeTo(const QString& pathOrUri, double seconds, const QString& trackId = {});
-    void stop();                          // tear down all decks
+    void stop(bool keepPreparedVideo = false);   // tear down all decks
 
     void setPaused(bool paused);
     bool paused() const { return paused_; }
@@ -93,7 +93,9 @@ public:
     // incoming = prerolled for the next track; trackId empty = unknown, binds to whatever plays
     void attachVideo(const QString& url, bool incoming, const QString& trackId);
     void discardPendingVideo();
-    void dropVideoDecks();
+    // A prepared deck with no picture this long after it was made is dropped at the switch.
+    void setPreparedVideoTimeoutMs(double ms) { preparedVideoTimeoutMs_ = ms; }
+    void dropVideoDecks(bool keepPrepared = false);
     bool hasVideoDeck() const;
     void dropFailedVideoDecks();
     double fadeProgress() const { return fadeTimer_.isActive() || fadeFrozen_ ? std::min(fadePos_, 1.0) : 0.0; }
@@ -112,6 +114,7 @@ signals:
     void pipelineError(const QString& message);
     void videoChanged();   // a deck appeared, got its first frame, or went away
     void seeked();         // seekTo ran: the position moved under a paused picture
+    void videoLost(const QString& trackId);   // the playing track's picture failed or stopped coming
 
 private:
     static GstFlowReturn onNewSample(GstAppSink* sink, gpointer user);
@@ -180,8 +183,17 @@ private:
     QString currentTrack_, incomingTrack_, videoPendingTrack_, lastMainTrack_;
     bool dissolveOutgoing_ = false;   // the outgoing picture may show under the incoming one this fade
     void promoteIncoming();   // the incoming deck and its video become current at a fade's end
+    std::unique_ptr<VideoDeck> takePreparedVideo(const QString& trackId, const char* doing);
+    void watchVideo();
+    const VideoDeck* videoLostReported_ = nullptr;   // compared, never dereferenced
+    // The track switch the next picture belongs to, for the first-picture log.
+    struct PictureClock { double switchMs = 0; bool first = false, full = false; const VideoDeck* prepared = nullptr; };
+    PictureClock pictureClock_;
+    void startPictureClock(const VideoDeck* prepared);
+    void notePicture(const VideoView& v, const VideoDeck* deck, bool full);
     void clearHold() { lastMainPixels_.reset(); lastMainTrack_.clear(); }
     bool videoWanted_ = false;
+    double preparedVideoTimeoutMs_ = 10000;
     QSet<QString> muxedUrls_;
     VideoDeck* videoOf(SourceDeck* audio, const std::unique_ptr<VideoDeck>& separate) const;
     bool videoPlanar_ = true;

@@ -2,6 +2,7 @@
 #include <QElapsedTimer>
 #include <QFile>
 #include <QRegularExpression>
+#include <QSignalSpy>
 #include <QSemaphore>
 #include <QTcpServer>
 #include <QTcpSocket>
@@ -73,6 +74,60 @@ private:
     QSemaphore ready_;
 };
 
+// Serves one body with its whole length announced, but the bytes from `cut`
+// to `tail` (past it a demuxer finds its index) never come: the connection
+// stays open and silent, as a dead upstream does. cut 0: no request is ever
+// answered.
+class CutServer : public QThread {
+public:
+    CutServer(QByteArray body, qint64 cut, qint64 tail = -1)
+        : body_(std::move(body)), cut_(cut), tail_(tail < 0 ? body_.size() : tail) {}
+    ~CutServer() override { quit(); wait(); }
+    quint16 port() { ready_.acquire(); ready_.release(); return port_; }
+
+protected:
+    void run() override {
+        QTcpServer server;
+        server.listen(QHostAddress::LocalHost);
+        port_ = server.serverPort();
+        QObject::connect(&server, &QTcpServer::newConnection, [&] {
+            while (QTcpSocket* sock = server.nextPendingConnection()) {
+                auto* buf = new QByteArray;
+                QObject::connect(sock, &QTcpSocket::disconnected, sock, [sock, buf] {
+                    delete buf; sock->deleteLater();
+                });
+                QObject::connect(sock, &QTcpSocket::readyRead, sock, [this, sock, buf] {
+                    buf->append(sock->readAll());
+                    if (!buf->contains("\r\n\r\n") || cut_ == 0) return;
+                    const QRegularExpressionMatch m =
+                        QRegularExpression(QStringLiteral("Range: bytes=(\\d+)-"),
+                                           QRegularExpression::CaseInsensitiveOption)
+                            .match(QString::fromLatin1(*buf));
+                    buf->clear();
+                    const qint64 from = m.hasMatch() ? m.captured(1).toLongLong() : 0;
+                    const qint64 size = body_.size();
+                    sock->write((m.hasMatch() ? "HTTP/1.1 206 Partial Content\r\nContent-Range: bytes "
+                                        + QByteArray::number(from) + "-" + QByteArray::number(size - 1)
+                                        + "/" + QByteArray::number(size) + "\r\n"
+                                      : QByteArray("HTTP/1.1 200 OK\r\n"))
+                                + "Accept-Ranges: bytes\r\nContent-Type: video/webm\r\n"
+                                  "Content-Length: " + QByteArray::number(size - from) + "\r\n\r\n");
+                    if (from >= tail_) sock->write(body_.mid(from));
+                    else if (from < cut_) sock->write(body_.mid(from, cut_ - from));
+                });
+            }
+        });
+        ready_.release();
+        exec();
+    }
+
+private:
+    QByteArray body_;
+    qint64 cut_, tail_;
+    quint16 port_ = 0;
+    QSemaphore ready_;
+};
+
 // AudioEngine builds a real GStreamer pipeline. MELO_FAKE_SINK swaps the audio
 // sink for a fakesink, so the engine IS constructible headlessly and its EQ
 // state is tested on the real object. Balance stays at the PlayerState seam —
@@ -88,16 +143,17 @@ class TestAudioEngine : public QObject {
     PcmQueue queue_;
     std::unique_ptr<QTemporaryDir> tempDir_;
 
-    QString makeSeekFixture() {
+    // a sine, 10 s unless asked for longer
+    QString makeSeekFixture(int seconds = 10) {
         tempDir_ = std::make_unique<QTemporaryDir>();
         if (!tempDir_->isValid()) return {};
         const QString path = tempDir_->filePath(QStringLiteral("seek.webm"));
 
         GError* error = nullptr;
-        GstElement* writer = gst_parse_launch(
-            "audiotestsrc num-buffers=500 wave=sine ! "
+        GstElement* writer = gst_parse_launch(qPrintable(QStringLiteral(
+            "audiotestsrc num-buffers=%1 wave=sine ! ").arg(seconds * 50) + QStringLiteral(
             "audio/x-raw,rate=48000,channels=2 ! opusenc ! webmmux ! "
-            "filesink name=fixtureout", &error);
+            "filesink name=fixtureout")), &error);
         if (!writer) {
             if (error) g_error_free(error);
             return {};
@@ -124,15 +180,17 @@ class TestAudioEngine : public QObject {
         return e != nullptr;
     }
 
-    // 10 s of the moving-ball pattern at 25 fps
-    QString makeVideoFixture() {
+    // 10 s at 25 fps: the moving ball, or noise (10 MB, so a cut lands far from the index)
+    QString makeVideoFixture(bool noise = false) {
         if (!videoDir_) videoDir_ = std::make_unique<QTemporaryDir>();
-        const QString path = videoDir_->filePath(QStringLiteral("clip.webm"));
+        const QString path = videoDir_->filePath(noise ? QStringLiteral("noise.webm") : QStringLiteral("clip.webm"));
         if (QFile::exists(path)) return path;
         GError* err = nullptr;
         GstElement* p = gst_parse_launch(QStringLiteral(
-            "videotestsrc num-buffers=250 pattern=ball ! video/x-raw,width=160,height=90,framerate=25/1 "
-            "! vp8enc deadline=1 ! webmmux ! filesink location=\"%1\"").arg(path).toUtf8().constData(), &err);
+            "videotestsrc num-buffers=250 pattern=%2 ! video/x-raw,width=160,height=90,framerate=25/1 "
+            "! vp8enc deadline=1 %3 ! webmmux ! filesink location=\"%1\"")
+            .arg(path, noise ? "snow" : "ball", noise ? "target-bitrate=8000000" : "")
+            .toUtf8().constData(), &err);
         if (!p || err) { if (err) g_error_free(err); return {}; }
         gst_element_set_state(p, GST_STATE_PLAYING);
         GstBus* bus = gst_element_get_bus(p);
@@ -175,6 +233,11 @@ private slots:
     void initTestCase() {
         qputenv("MELO_FAKE_SINK", "1");   // no audio device in a unit test
         gst_init(nullptr, nullptr);
+        // vp8dec over hardware decoders: NVDEC's exit handler waits for a decoder a dead stream still holds
+        if (GstPluginFeature* f = GST_PLUGIN_FEATURE(gst_element_factory_find("vp8dec"))) {
+            gst_plugin_feature_set_rank(f, GST_RANK_PRIMARY + 1000);
+            gst_object_unref(f);
+        }
     }
 
     void seekCannotDeadlockTheMixerBranch() {
@@ -548,6 +611,61 @@ private slots:
         VideoDeck::joinAllTeardowns();
     }
 
+    // A prepared picture that never prerolled is not bound at the switch, so
+    // the track asks for its picture at once.
+    void aPreparedDeckWithNoPictureIsNotBound() {
+        if (!have("souphttpsrc")) QSKIP("souphttpsrc missing");
+        CutServer silent(QByteArray(1000, 'x'), 0);
+        silent.start();
+        const QString url = QStringLiteral("http://127.0.0.1:%1/b.webm").arg(silent.port());
+        AudioEngine e(queue_);
+        e.setPreparedVideoTimeoutMs(300);
+        e.setVideoWanted(true);
+        e.loadTrack(QStringLiteral("file:///nonexistent-a.opus"), QStringLiteral("A"));
+        e.attachVideo(url, true, QStringLiteral("B"));
+        e.loadTrack(QStringLiteral("file:///nonexistent-b.opus"), QStringLiteral("B"));
+        QCOMPARE(e.hasVideoDeck(), true);           // young: still prerolling, kept
+        e.attachVideo(url, true, QStringLiteral("C"));
+        QTest::qWait(500);
+        e.crossfadeTo(QStringLiteral("file:///nonexistent-c.opus"), 2.0, QStringLiteral("C"));
+        QCOMPARE(e.hasVideoDeck(), false);          // no picture after the limit: dropped
+        VideoDeck::joinAllTeardowns();
+    }
+
+    // A picture whose stream stops mid-track is reported once, with its track,
+    // while the audio plays on and the last picture stays.
+    void aStarvedPictureIsReportedOnce() {
+        if (!have("souphttpsrc") || !have("vp8enc")) QSKIP("souphttpsrc or vp8enc missing");
+        const QString audio = makeSeekFixture(20);
+        const QString video = makeVideoFixture(/*noise=*/true);
+        QVERIFY(!audio.isEmpty() && !video.isEmpty());
+        QFile f(video);
+        QVERIFY(f.open(QIODevice::ReadOnly));
+        const QByteArray body = f.readAll();
+        // the demuxer reads the middle and the end as it opens: about 6 s of picture
+        CutServer server(body, body.size() * 6 / 10, body.size() - 16384);
+        server.start();
+        {
+            AudioEngine e(queue_);
+            QSignalSpy lost(&e, &AudioEngine::videoLost);
+            e.setVideoWanted(true);
+            e.loadTrack(audio, QStringLiteral("A"));
+            e.attachVideo(QStringLiteral("http://127.0.0.1:%1/clip.webm").arg(server.port()), false,
+                          QStringLiteral("A"));
+            QTRY_VERIFY_WITH_TIMEOUT(e.videoView().main != nullptr, 5000);
+            QElapsedTimer t; t.start();
+            while (lost.isEmpty() && t.elapsed() < 18000) { e.videoView(); QTest::qWait(16); }
+            QCOMPARE(lost.count(), 1);
+            QCOMPARE(lost.first().first().toString(), QStringLiteral("A"));
+            QVERIFY(e.videoView().main != nullptr);   // the last picture holds
+            const double at = e.position();
+            for (int i = 0; i < 60; ++i) { e.videoView(); QTest::qWait(16); }
+            QVERIFY(e.position() > at);               // the audio was never held
+            QCOMPARE(lost.count(), 1);
+        }
+        VideoDeck::joinAllTeardowns();
+    }
+
     // A still stretch encoded as one frame every 2 s is not the video falling
     // behind: the picture follows the audio with no catch-up jumps.
     void aSparseVideoNeedsNoCatchUp() {
@@ -570,6 +688,7 @@ private slots:
         gst_element_set_state(p, GST_STATE_NULL); gst_object_unref(p);
 
         AudioEngine e(queue_);
+        QSignalSpy lost(&e, &AudioEngine::videoLost);
         e.setVideoWanted(true);
         e.loadTrack(audio, QStringLiteral("A"));
         e.attachVideo(video, false, QStringLiteral("A"));
@@ -588,6 +707,7 @@ private slots:
         QVERIFY2(e.position() >= 9.7, "did not play into the video's tail");
         seeks = seeked.count();
         QCOMPARE(seeks, 0);
+        QCOMPARE(lost.count(), 0);
         VideoDeck::joinAllTeardowns();
     }
 

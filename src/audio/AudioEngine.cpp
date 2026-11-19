@@ -14,6 +14,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <utility>
 
 AudioEngine::AudioEngine(PcmQueue& vizQueue, QObject* parent)
     : QObject(parent), vizQueue_(vizQueue) {
@@ -33,6 +34,7 @@ AudioEngine::AudioEngine(PcmQueue& vizQueue, QObject* parent)
         if (!d || paused_) { stallTicks_ = 0; return; }
         const double pos = position();
         watchStall(pos);
+        watchVideo();
         emit positionTick(pos, duration());
     });
     posTimer_.start();
@@ -366,13 +368,8 @@ void AudioEngine::loadTrack(const QString& pathOrUri, const QString& trackId) {
     incomingTrack_.clear();
     videoIncoming_.reset();
     clearHold();
-    if (videoPending_ && !videoPendingTrack_.isEmpty() && !trackId.isEmpty() && videoPendingTrack_ != trackId) {
-        std::fprintf(stderr, "[%9.1f] [video] prerolled deck for %s dropped, loading %s\n", meloLogMs(),
-                     qPrintable(videoPendingTrack_), qPrintable(trackId));
-        videoPending_.reset();
-    }
-    videoCurrent_ = std::move(videoPending_);
-    videoPendingTrack_.clear();
+    videoCurrent_ = takePreparedVideo(trackId, "loading");
+    startPictureClock(videoCurrent_.get());
     if (videoCurrent_) videoCurrent_->start();
     emit videoChanged();
     // A pipeline that posted ERROR is wedged — every later play would fail
@@ -429,13 +426,8 @@ void AudioEngine::crossfadeTo(const QString& pathOrUri, double seconds, const QS
     forgetReplacement();
     incoming_ = makeDeck(pathOrUri, /*deferLink=*/true);   // don't stall the mixer while buffering
     incomingTrack_ = trackId;
-    if (videoPending_ && !videoPendingTrack_.isEmpty() && !trackId.isEmpty() && videoPendingTrack_ != trackId) {
-        std::fprintf(stderr, "[%9.1f] [video] prerolled deck for %s dropped, fading to %s\n", meloLogMs(),
-                     qPrintable(videoPendingTrack_), qPrintable(trackId));
-        videoPending_.reset();
-    }
-    videoIncoming_ = std::move(videoPending_);
-    videoPendingTrack_.clear();
+    videoIncoming_ = takePreparedVideo(trackId, "fading to");
+    startPictureClock(videoIncoming_.get());
     // only a prerolled deck dissolves from the outgoing picture
     dissolveOutgoing_ = (videoIncoming_ && videoIncoming_->hasFrame()) || (incoming_->muxedVideo() && videoWanted_);
     if (videoIncoming_) videoIncoming_->start();
@@ -494,8 +486,8 @@ void AudioEngine::promoteIncoming() {
     clearHold();
 }
 
-void AudioEngine::stop() {
-    dropVideoDecks();
+void AudioEngine::stop(bool keepPreparedVideo) {
+    dropVideoDecks(keepPreparedVideo);
     fadeTimer_.stop();
     forgetReplacement();
     incoming_.reset();
@@ -568,6 +560,7 @@ std::unique_ptr<VideoDeck> AudioEngine::makeVideoDeck(const QString& url) {
     if (!uri.contains("://")) uri = QUrl::fromLocalFile(url).toString();
     auto deck = std::make_unique<VideoDeck>(uri.toStdString(),
         videoPlanar_ ? VideoDeck::Output::Planar : VideoDeck::Output::Rgba);
+    videoLostReported_ = nullptr;   // the address may be a dropped deck's
     deck->onFirstFrame([this] {
         QMetaObject::invokeMethod(this, [this] { emit videoChanged(); }, Qt::QueuedConnection);
     });
@@ -578,29 +571,71 @@ std::unique_ptr<VideoDeck> AudioEngine::makeVideoDeck(const QString& url) {
     return deck;
 }
 
-void AudioEngine::dropVideoDecks() {
+// keepPrepared: the deck prepared for the next track stays, for a play that resolves its stream again
+void AudioEngine::dropVideoDecks(bool keepPrepared) {
     clearHold();
-    bool had = videoCurrent_ || videoIncoming_ || videoPending_;
+    bool had = videoCurrent_ || videoIncoming_ || (videoPending_ && !keepPrepared);
     for (SourceDeck* d : {current_.get(), incoming_.get()})
         if (d && d->muxedVideo() && d->muxedVideo()->shown()) { d->setMuxedVideoShown(false); had = true; }
     videoCurrent_.reset();
     videoIncoming_.reset();
-    videoPending_.reset();
-    videoPendingTrack_.clear();
+    if (!keepPrepared) {
+        videoPending_.reset();
+        videoPendingTrack_.clear();
+    }
     if (had) emit videoChanged();
 }
 
-// A video deck that errored is dropped; audio carries on without it.
+// A video deck that errored is dropped; audio carries on without it. The
+// playing track's is reported, so its picture is asked for again.
 void AudioEngine::dropFailedVideoDecks() {
     bool dropped = false;
+    QString lost;
     for (auto* d : {&videoCurrent_, &videoIncoming_, &videoPending_}) {
         if (*d && (*d)->failed()) {
             std::fprintf(stderr, "[%9.1f] [video] %s failed, dropping\n", meloLogMs(), (*d)->name());
+            if (d == &videoIncoming_) lost = incomingTrack_;
+            else if (d == &videoCurrent_ && !incoming_) lost = currentTrack_;
             d->reset();
             dropped = true;
         }
     }
     if (dropped) emit videoChanged();
+    if (!lost.isEmpty()) emit videoLost(lost);
+}
+
+// The prepared deck becomes the track's picture unless it is another track's,
+// or made long ago and still without a picture (a dead stream).
+std::unique_ptr<VideoDeck> AudioEngine::takePreparedVideo(const QString& trackId, const char* doing) {
+    std::unique_ptr<VideoDeck> deck = std::move(videoPending_);
+    const QString was = std::exchange(videoPendingTrack_, QString());
+    if (!deck) return deck;
+    if (!was.isEmpty() && !trackId.isEmpty() && was != trackId) {
+        std::fprintf(stderr, "[%9.1f] [video] prerolled deck for %s dropped, %s %s\n", meloLogMs(),
+                     qPrintable(was), doing, qPrintable(trackId));
+        return {};
+    }
+    const double age = meloLogMs() - deck->builtMs();
+    if (!deck->hasFrame() && age >= preparedVideoTimeoutMs_) {
+        std::fprintf(stderr, "[%9.1f] [video] %s has no picture after %.1f s, dropped; %s %s\n", meloLogMs(),
+                     deck->name(), age / 1000.0, doing, qPrintable(trackId));
+        return {};
+    }
+    return deck;
+}
+
+// The playing track's picture that failed, or gave nothing for 5 s of audio,
+// is reported once a deck; the audio never waits for it.
+void AudioEngine::watchVideo() {
+    static constexpr double kStarved = 5.0;
+    std::unique_ptr<VideoDeck>& slot = incoming_ ? videoIncoming_ : videoCurrent_;
+    if (!slot) return;
+    if (slot->failed()) { dropFailedVideoDecks(); return; }
+    if (slot.get() == videoLostReported_ || slot->starvedSeconds() < kStarved) return;
+    videoLostReported_ = slot.get();
+    std::fprintf(stderr, "[%9.1f] [video] %s has no picture for %.1f s of audio\n", meloLogMs(), slot->name(),
+                 slot->starvedSeconds());
+    emit videoLost(incoming_ ? incomingTrack_ : currentTrack_);
 }
 
 void AudioEngine::setVideoWanted(bool on) {
@@ -730,14 +765,39 @@ VideoView AudioEngine::videoView() {
             if (auto f = cur->frameAt(videoPositionFor(current_->positionSeconds()))) v.main = f->px;
         v.mix = fadeProgress();
         if (!v.main) { v.main = v.incoming; v.incoming = nullptr; v.mix = 0; }
+        notePicture(v, inc, !v.incoming || v.mix >= 1);
         return v;
     }
     if (cur && current_)
         if (auto f = cur->frameAt(videoPositionFor(current_->positionSeconds()))) v.main = f->px;
+    if (v.main) notePicture(v, cur, true);
     // a re-attach holds the last picture of the same track until the new deck's first frame
     if (v.main) { lastMainPixels_ = v.main; lastMainTrack_ = v.trackId; }
     else if (lastMainTrack_ == v.trackId) v.main = lastMainPixels_;
     return v;
+}
+
+void AudioEngine::startPictureClock(const VideoDeck* prepared) {
+    pictureClock_ = {meloLogMs(), false, false, prepared};
+}
+
+// One line when a track's own picture first reaches the view, one when it covers it
+// (the end of a dissolve): ms since the track switch.
+void AudioEngine::notePicture(const VideoView& v, const VideoDeck* deck, bool full) {
+    PictureClock& c = pictureClock_;
+    if (c.full || !deck) return;
+    const double ms = meloLogMs() - c.switchMs;
+    const char* how = deck == c.prepared ? "prepared" : deck->embedded() ? "in the stream" : "asked";
+    if (!c.first) {
+        c.first = true;
+        std::fprintf(stderr, "[%9.1f] [video] first picture of %s %.0f ms after the switch (%s, %s%s)\n",
+                     meloLogMs(), qPrintable(v.trackId), ms, deck->name(), how, full ? "" : ", dissolving in");
+    }
+    if (full) {
+        c.full = true;
+        if (ms > 0) std::fprintf(stderr, "[%9.1f] [video] %s's picture covers the view %.0f ms after the switch\n",
+                                 meloLogMs(), qPrintable(v.trackId), ms);
+    }
 }
 
 void AudioEngine::setMasterVolume(double v) {

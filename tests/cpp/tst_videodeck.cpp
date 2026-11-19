@@ -146,6 +146,22 @@ private slots:
         QVERIFY(makeClip(odd_, 161, 91, 10));
     }
 
+    // The warm-up opens exactly the hardware decoders for the asked codecs.
+    void theWarmUpOpensTheHardwareDecoders() {
+        const auto names = VideoDeck::hardwareDecoders({"vp9", "av1", "h264"});
+        for (const std::string& n : names) {
+            GstElementFactory* f = gst_element_factory_find(n.c_str());
+            QVERIFY(f);
+            QVERIFY(QByteArray(gst_element_factory_get_metadata(f, GST_ELEMENT_METADATA_KLASS)).contains("Hardware"));
+            gst_object_unref(f);
+        }
+        if (have("nvvp9dec"))
+            QVERIFY(std::find(names.begin(), names.end(), std::string("nvvp9dec")) != names.end());
+        QVERIFY(std::find(names.begin(), names.end(), std::string("vp9dec")) == names.end());
+        VideoDeck::warmDecoders({"vp9", "av1", "h264"});
+        VideoDeck::joinAllTeardowns();   // waits for the warm-up
+    }
+
     void framesArriveInOrderAndTheQueuePaces() {
         VideoDeck deck(QUrl::fromLocalFile(webm_).toString().toStdString());
         QTRY_VERIFY_WITH_TIMEOUT(deck.hasFrame(), 5000);    // the preroll arrived while PAUSED
@@ -224,6 +240,20 @@ private slots:
             QTest::qWait(5);
         }
         QVERIFY(landed);
+    }
+
+    // A seek parked while the deck prerolls goes where the audio is when it is
+    // sent, so the first picture needs no catch-up jump.
+    void aParkedSeekGoesWhereTheAudioIsNow() {
+        VideoDeck deck(QUrl::fromLocalFile(webm_).toString().toStdString());
+        QVERIFY(deck.seekTo(0.5));   // the audio's place when the deck was made
+        deck.start();
+        QTRY_VERIFY_WITH_TIMEOUT(deck.hasFrame(), 5000);
+        QTest::qWait(200);
+        std::optional<VideoFrame> f;
+        QTRY_VERIFY_WITH_TIMEOUT((f = deck.frameAt(2.0)) && f->gen > 0, 5000);
+        QVERIFY2(f->pts >= 1.9, qPrintable(QString::number(f->pts)));
+        QCOMPARE(f->gen, uint64_t(1));
     }
 
     // A seek before the preroll is parked, not dropped: playback starts at

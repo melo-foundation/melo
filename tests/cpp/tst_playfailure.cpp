@@ -19,6 +19,8 @@
 #include "SettingsStore.h"
 #include "SidecarService.h"
 #include "SuggestionsModel.h"
+#include "VideoDeck.h"
+#include "RpcClient.h"
 
 // A track that cannot be loaded: the real PlaybackCoordinator against a fake
 // sidecar (tests/cpp/data) that answers yt/getStream by video id and logs every request. Checks
@@ -57,6 +59,45 @@ class TestPlayFailure : public QObject {
     static QJsonObject track(const QString& id) {
         return {{"id", id}, {"title", "Track " + id}, {"duration", 100.0}};
     }
+    int asks(const QString& method, const QString& key, const QString& id) const {
+        int n = 0;
+        for (const auto& r : requests())
+            if (r["m"].toString() == method && r["p"].toObject()[key].toString() == id) ++n;
+        return n;
+    }
+    void fakeSet(const QJsonObject& o) {
+        bool done = false;
+        auto* c = sidecar_->call("fake/set", o);
+        connect(c, &RpcCall::finished, this, [&done] { done = true; });
+        QTRY_VERIFY_WITH_TIMEOUT(done, 3000);
+    }
+    // ticks as the engine sends them while the track plays, from `from` s
+    void ticks(double from, int n = 4) {
+        for (int i = 0; i < n; ++i) {
+            QVERIFY(QMetaObject::invokeMethod(engine_.get(), "positionTick",
+                                              Q_ARG(double, from + i), Q_ARG(double, 100.0)));
+            QTest::qWait(60);
+        }
+    }
+    // 10 s of VP8, 160x90
+    QString videoClip() {
+        const QString path = dir_.filePath("clip.webm");
+        if (QFile::exists(path)) return QUrl::fromLocalFile(path).toString();
+        GError* err = nullptr;
+        GstElement* p = gst_parse_launch(qPrintable(QString(
+            "videotestsrc num-buffers=250 pattern=ball ! video/x-raw,width=160,height=90,framerate=25/1 "
+            "! vp8enc deadline=1 ! webmmux ! filesink location=\"%1\"").arg(path)), &err);
+        if (!p || err) return {};
+        gst_element_set_state(p, GST_STATE_PLAYING);
+        GstBus* bus = gst_element_get_bus(p);
+        GstMessage* m = gst_bus_timed_pop_filtered(bus, 20 * GST_SECOND,
+            GstMessageType(GST_MESSAGE_EOS | GST_MESSAGE_ERROR));
+        const bool ok = m && GST_MESSAGE_TYPE(m) == GST_MESSAGE_EOS;
+        if (m) gst_message_unref(m);
+        gst_object_unref(bus);
+        gst_element_set_state(p, GST_STATE_NULL); gst_object_unref(p);
+        return ok ? QUrl::fromLocalFile(path).toString() : QString();
+    }
     // A fresh engine for each test that plays audio: after a 2 s file ends right after a seek
     // or a stop, the next deck in the same engine can stall before its first buffer.
     void freshPlayer() {
@@ -87,7 +128,7 @@ private slots:
         qputenv("MELO_FAKE_MUXED_URL", QUrl::fromLocalFile(dir_.filePath("muxed.ts")).toString().toLocal8Bit());
         // silence, 8 kHz mono 16-bit: 2 s for the short and whole tracks, 6 s for a fresh
         // resolve of the short ones, so Retry's seek lands inside the audio
-        for (const auto& [name, secs] : {std::pair{"SHORT", 2u}, std::pair{"LONG", 6u}}) {
+        for (const auto& [name, secs] : {std::pair{"SHORT", 2u}, std::pair{"LONG", 6u}, std::pair{"QUIET", 30u}}) {
             const QString wav = dir_.filePath(QString::fromLatin1(name) + ".wav");
             QFile f(wav);
             QVERIFY(f.open(QIODevice::WriteOnly));
@@ -409,6 +450,76 @@ private slots:
         QVERIFY(asked.contains("short3"));
     }
 
+    // A picture that dies on the playing track is asked for once more, and only once.
+    void aPictureThatDiesIsAskedForOnceMore() {
+        freshPlayer();
+        fakeSet({{"videoUrl", "file:///nonexistent/melo-video.webm"}, {"videoDelayMs", 0}});
+        state_.setVideoSupported(true);
+        state_.setVideoWanted(false);
+        state_.setVideoWanted(true);
+        coord_->playQueue(QJsonArray{track("quiet20")}, 0);
+        QTRY_COMPARE_WITH_TIMEOUT(asks("yt/getVideoStream", "videoId", "quiet20"), 2, 5000);
+        QTest::qWait(1500);
+        QCOMPARE(asks("yt/getVideoStream", "videoId", "quiet20"), 2);
+        QVERIFY(state_.isPlaying());
+        coord_->stop();
+        state_.setVideoWanted(false);
+        fakeSet({{"videoUrl", ""}});
+        VideoDeck::joinAllTeardowns();
+    }
+
+    // The next track's picture answering after that track already started does
+    // not stop the track after it from being prepared.
+    void aLateAnswerForTheNextPictureDoesNotBlockTheOneAfter() {
+        freshPlayer();
+        fakeSet({{"videoUrl", ""}, {"videoDelayMs", 1500}});
+        state_.setVideoSupported(true);
+        state_.setVideoWanted(false);
+        state_.setVideoWanted(true);
+        coord_->playQueue(QJsonArray{track("quiet21"), track("quiet22"), track("quiet23")}, 0);
+        QTRY_COMPARE_WITH_TIMEOUT(state_.currentTrack().id, QString("quiet21"), 5000);
+        state_.setLoading(false);
+        ticks(1);
+        QTRY_COMPARE_WITH_TIMEOUT(asks("yt/getVideoStream", "videoId", "quiet22"), 1, 3000);
+        coord_->next();   // before quiet22's picture answers
+        QTRY_COMPARE_WITH_TIMEOUT(state_.currentTrack().id, QString("quiet22"), 5000);
+        ticks(1);
+        QTRY_VERIFY_WITH_TIMEOUT(!streamRequests("quiet23").isEmpty(), 3000);
+        QTRY_COMPARE_WITH_TIMEOUT(asks("yt/getVideoStream", "videoId", "quiet23"), 1, 1000);
+        coord_->stop();
+        state_.setVideoWanted(false);
+        fakeSet({{"videoDelayMs", 0}});
+    }
+
+    // Next pressed while the next track's silence scan is still running takes the
+    // slow path; the picture prepared for it is used, not asked for again.
+    void aPreparedPictureSurvivesTheSlowPath() {
+        const QString clip = videoClip();
+        if (clip.isEmpty()) QSKIP("vp8enc/webmmux missing: cannot make a test clip");
+        freshPlayer();
+        settings_->setSilenceSkip(true);
+        fakeSet({{"videoUrl", clip}, {"videoDelayMs", 0}, {"silenceDelayMs", 4000}});
+        state_.setVideoSupported(true);
+        state_.setVideoWanted(false);
+        state_.setVideoWanted(true);
+        coord_->playQueue(QJsonArray{track("quiet24"), track("quiet25")}, 0);
+        QTRY_COMPARE_WITH_TIMEOUT(state_.currentTrack().id, QString("quiet24"), 5000);
+        state_.setLoading(false);
+        ticks(1);
+        QTRY_COMPARE_WITH_TIMEOUT(asks("yt/getVideoStream", "videoId", "quiet25"), 1, 3000);
+        QTest::qWait(500);   // the prepared deck prerolls
+        coord_->next();
+        QTRY_VERIFY_WITH_TIMEOUT(state_.currentTrack().id == QString("quiet25") && !state_.loading(), 5000);
+        QVERIFY(engine_->hasVideoDeck());
+        QTest::qWait(500);
+        QCOMPARE(asks("yt/getVideoStream", "videoId", "quiet25"), 1);
+        coord_->stop();
+        state_.setVideoWanted(false);
+        settings_->setSilenceSkip(false);
+        fakeSet({{"videoUrl", ""}, {"silenceDelayMs", 0}});
+        VideoDeck::joinAllTeardowns();
+    }
+
     // A plugin's video: true stream is one download: its audio deck decodes the
     // picture, nothing asks for a second stream, and with video off the picture
     // is not decoded. Without video: true there is no picture; YouTube still asks.
@@ -430,12 +541,6 @@ private slots:
         gst_object_unref(enc);
         if (!ok) QSKIP("the muxed stream could not be encoded");
 
-        auto asks = [this](const QString& method, const QString& key, const QString& id) {
-            int n = 0;
-            for (const auto& r : requests())
-                if (r["m"].toString() == method && r["p"].toObject()[key].toString() == id) ++n;
-            return n;
-        };
         auto pluginTrack = [](const QString& id) {
             return QJsonObject{{"id", id}, {"title", "Track " + id}, {"duration", 30.0}, {"source", "fakesrc"}};
         };

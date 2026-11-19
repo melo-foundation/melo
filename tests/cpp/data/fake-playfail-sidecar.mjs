@@ -4,6 +4,9 @@ import { createInterface } from "readline";
 import { appendFileSync } from "fs";
 const log = process.env.MELO_FAKE_LOG;
 let settings = { prefetchPercent: 0, crossfadeSeconds: 0, silenceSkip: false, ui: {} };
+// set by fake/set: the picture yt/getVideoStream answers with, and how late the
+// video and silence answers come
+const fake = { videoUrl: "", videoDelayMs: 0, silenceDelayMs: 0 };
 const walls = {
   guestwall: [-32040, "YouTube is refusing guest playback from this address."],
   browserwall: [-32041, "YouTube is refusing playback from this address, even with your browser's account."],
@@ -23,6 +26,8 @@ createInterface({ input: process.stdin }).on("line", (line) => {
       // short<n>: a 2 s file said to be 100 s long, 6 s on a fresh resolve; dropped<n>: the
       // same, and the relay says it gave up on it; whole<n>: the 2 s file at its own length
       const kind = String(p.videoId).replace(/\d+$/, "");
+      // quiet<n>: 30 s of silence said to be 100 s long, for a track that must keep playing
+      if (kind === "quiet") return reply(msg.id, { result: { ok: true, url: process.env.MELO_FAKE_QUIET_URL, duration: 100 } });
       const url = p.fresh && kind !== "whole" ? process.env.MELO_FAKE_LONG_URL : process.env.MELO_FAKE_SHORT_URL;
       if (kind === "short" || kind === "whole" || kind === "dropped") {
         reply(msg.id, { result: { ok: true, url, duration: kind === "whole" ? 2 : 100 } });
@@ -46,6 +51,14 @@ createInterface({ input: process.stdin }).on("line", (line) => {
         return reply(msg.id, { result: { ok: false, error: "weebtube: your pass expired — reload the episode in weebtube.cc" } });
       return reply(msg.id, { result: { ok: true, url: process.env.MELO_FAKE_SHORT_URL, duration: 100 } });
     }
+    case "fake/set": Object.assign(fake, p); return reply(msg.id, { result: fake });
+    // with no videoUrl set, no answer names a picture
+    case "yt/getVideoStream": {
+      const result = fake.videoUrl ? { ok: true, videoId: p.videoId, url: fake.videoUrl, still: false } : {};
+      return setTimeout(() => reply(msg.id, { result }), fake.videoDelayMs);
+    }
+    case "audio/detectSilence":
+      return setTimeout(() => reply(msg.id, { result: { skipStart: 0, skipEnd: 0 } }), fake.silenceDelayMs);
     default: return reply(msg.id, { result: {} });
   }
 });

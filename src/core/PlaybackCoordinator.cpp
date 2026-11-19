@@ -72,6 +72,14 @@ PlaybackCoordinator::PlaybackCoordinator(AudioEngine* engine, SidecarService* si
         engine_->dropFailedVideoDecks();
         state_->setHasVideo(engine_->hasVideoDeck());
     });
+    // the playing track's picture failed or stopped coming: asked for once more a play
+    connect(engine_, &AudioEngine::videoLost, this, [this](const QString& trackId) {
+        if (!state_->videoWanted() || state_->loading() || state_->videoPending()) return;
+        if (trackId != currentTrackId_ || videoReaskGen_ == playGen_) return;
+        videoReaskGen_ = playGen_;
+        std::fprintf(stderr, "[%9.1f] [video] picture for %s lost, asking again\n", meloLogMs(), qPrintable(trackId));
+        requestVideo(state_->currentTrack(), false);
+    }, Qt::QueuedConnection);
     // retried, or the dialog: never a bar of its own
     connect(engine_, &AudioEngine::pipelineError, this, [this](const QString& m) {
         lastPipelineError_ = m;
@@ -215,6 +223,9 @@ void PlaybackCoordinator::playTrack(const Track& t, int forceCrossfade, PlayInte
     const bool videoPrefetchedMatches = videoPrefetched_["videoId"].toString() == t.id;
     if (!videoPrefetchedMatches) engine_->discardPendingVideo();
     videoPrefetched_ = {};
+    // an unanswered next-track ask is this play's own or stale: either way it must not block the next one
+    videoPrefetching_ = false;
+    ++videoPrefetchSeq_;
     const quint64 gen = ++playGen_;
 
     // prefetched fast path (the prefetch holds a resolved URL)
@@ -265,8 +276,9 @@ void PlaybackCoordinator::playTrack(const Track& t, int forceCrossfade, PlayInte
     // (with one, it keeps playing and fades when the new deck produces audio).
     state_->setPosition(0);
     state_->setDuration(t.duration);
-    if (!wantCrossfade) engine_->stop();
-    else engine_->dropVideoDecks();   // the outgoing picture never plays under the new title
+    // the picture prepared for this track stays for when its stream resolves
+    if (!wantCrossfade) engine_->stop(videoPrefetchedMatches);
+    else engine_->dropVideoDecks(videoPrefetchedMatches);   // the outgoing picture never plays under the new title
 
     const bool pluginSource = !t.source.isEmpty() && t.source != "youtube";
     QJsonObject params{{"videoId", t.id}};
@@ -1296,6 +1308,7 @@ void PlaybackCoordinator::requestVideo(const Track& t, bool incoming) {
         if (videoPrefetching_ || videoPrefetched_["videoId"].toString() == trackId) return;
         videoPrefetching_ = true;
     }
+    const quint64 prefetchSeq = incoming ? ++videoPrefetchSeq_ : 0;
     const QJsonObject params = videoRequestParams(videoId, settings_->uiGet("videoQuality", 720),
                                                   engine_->videoCodecs());
     // a reply from before the latest play would preroll or attach the wrong picture
@@ -1304,7 +1317,7 @@ void PlaybackCoordinator::requestVideo(const Track& t, bool incoming) {
     if (!incoming) state_->setVideoPending(true);
     std::fprintf(stderr, "[%9.1f] [video] asking for %s%s\n", meloLogMs(), qPrintable(videoId), incoming ? " (next)" : "");
     auto* c = sidecar_->call("yt/getVideoStream", params, sidecar_->ytdlpTimeoutMs(60000));
-    connect(c, &RpcCall::finished, this, [this, trackId, videoId, incoming, gen, seq](const QJsonValue& r) {
+    connect(c, &RpcCall::finished, this, [this, trackId, videoId, incoming, gen, seq, prefetchSeq](const QJsonValue& r) {
         if (!incoming && seq == videoRequestSeq_) state_->setVideoPending(false);
         QJsonObject o = r.toObject();
         // a reply naming another video is a failure
@@ -1314,7 +1327,7 @@ void PlaybackCoordinator::requestVideo(const Track& t, bool incoming) {
             o = {{"ok", false}};
         }
         if (incoming) {
-            videoPrefetching_ = false;
+            if (prefetchSeq == videoPrefetchSeq_) videoPrefetching_ = false;
             if (!state_->videoWanted() || playGen_ != gen) return;
             videoPrefetched_ = {{"videoId", trackId}};
             if (o["ok"].toBool() && !o["still"].toBool()) engine_->attachVideo(o["url"].toString(), true, trackId);
@@ -1330,9 +1343,9 @@ void PlaybackCoordinator::requestVideo(const Track& t, bool incoming) {
                      !o["ok"].toBool() ? "none" : o["still"].toBool() ? "a still picture" : "attaching");
         if (o["ok"].toBool() && !o["still"].toBool()) engine_->attachVideo(o["url"].toString(), false, trackId);
     });
-    connect(c, &RpcCall::failed, this, [this, incoming, seq](int, const QString&) {
+    connect(c, &RpcCall::failed, this, [this, incoming, seq, prefetchSeq](int, const QString&) {
         if (!incoming && seq == videoRequestSeq_) state_->setVideoPending(false);
-        if (incoming) videoPrefetching_ = false;
+        if (incoming && prefetchSeq == videoPrefetchSeq_) videoPrefetching_ = false;
     });
 }
 

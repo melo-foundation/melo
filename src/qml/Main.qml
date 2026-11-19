@@ -2766,19 +2766,20 @@ Window {
                             visible: viz.visible
                             onVisibleChanged: if (!visible) vizConfigPanel.visible = false
                             HoverHandler { id: vizHover }
-                            Rectangle {
+                            IconButton {
                                 id: vizGearBtn
                                 readonly property string themeScope: "visualizer.settings"
                                 readonly property string themeLabel: "Visualizer settings"
                                 anchors.top: parent.top
                                 anchors.right: parent.right
                                 anchors.margins: Theme.gap(10)
-                                width: Theme.ctl(30); height: Theme.ctl(30); radius: Theme.pill(15)
-                                color: vizGearMa.containsMouse ? Theme.hover : Qt.rgba(0, 0, 0, 0.35)
+                                framed: true
+                                name: "settings"; size: Theme.glyph(16)
+                                active: vizConfigPanel.visible
+                                ink: active ? "textOnActive" : "text"
+                                hovered: vizGearMa.containsMouse; pressed: vizGearMa.pressed
                                 opacity: vizHover.hovered || vizConfigPanel.visible ? 1 : 0
                                 Behavior on opacity { NumberAnimation { duration: 150 } }
-                                Icon { anchors.centerIn: parent; name: "settings"; size: Theme.glyph(16)
-                                       ink: "text" }
                                 MouseArea {
                                     id: vizGearMa
                                     anchors.fill: parent

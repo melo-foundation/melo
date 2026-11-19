@@ -9,6 +9,7 @@
 #include <mutex>
 #include <optional>
 #include <string>
+#include <vector>
 
 // One track's picture: uridecodebin ! queue ! videoconvert ! appsink, in its
 // own pipeline so its preroll, seeks and errors never touch audio. The appsink
@@ -39,12 +40,20 @@ public:
     bool seekTo(double seconds);
     std::optional<VideoFrame> frameAt(double position);
     bool hasFrame() const { return sawSample_.load(); }
+    double builtMs() const { return builtMs_; }   // meloLogMs() when the deck was made
+    // Seconds of audio frameAt() has asked past the newest picture this deck
+    // could give (none, or over 0.5 s old); 0 while it keeps up or has ended.
+    double starvedSeconds() const { return starved_.load(); }
     void onFirstFrame(std::function<void()> cb);   // runs now if the first frame already came
     void onSeekLanded(std::function<void()> cb);   // the first frame after each seek; streaming thread
     bool failed();                                 // sticky once the pipeline posts an error
     const char* name() const { return name_.c_str(); }   // "vdeckN"
 
-    static void joinAllTeardowns();
+    static void joinAllTeardowns();   // and a warm-up still running
+    // Opens and closes the codecs' hardware decoders once, on a worker: the
+    // first open in a process takes ~1.8 s (NVDEC), and the session's first picture waited for it.
+    static void warmDecoders(const std::vector<std::string>& codecs);
+    static std::vector<std::string> hardwareDecoders(const std::vector<std::string>& codecs);
 
 private:
     struct Liveness { std::mutex m; VideoDeck* self = nullptr; };
@@ -96,6 +105,10 @@ private:
     bool started_ = false;
     bool failed_ = false;
     VideoFrame lastShown_;
+    void noteStarved(double position, bool owed);   // under shownMutex_
+    double starveFrom_ = -1;    // the position the current starve began at; under shownMutex_
+    std::atomic<double> starved_{0};
+    double builtMs_ = 0;
     double pendingSeek_ = -1;   // parked until the pipeline can seek; under shownMutex_
     gint64 lastCatchUpUs_ = 0;  // monotonic time of the last catch-up seek; under shownMutex_
     std::mutex shownMutex_;
