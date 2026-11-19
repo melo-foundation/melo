@@ -3,9 +3,10 @@ import QtQuick.Controls as QQC
 import ".."
 import "../components"
 import "../components/skeletonmodel.js" as SkeletonModel
+import "../components/attach.js" as Attach
 
-// Search results: list / grid / compact layouts with the
-// LayoutToggle header bar. Model injected from Main.
+// Search results: list / grid / compact layouts under a header of Back, the
+// source chips and the LayoutToggle. Model injected from Main.
 Item {
     id: view
     property var model: null
@@ -39,6 +40,7 @@ Item {
 
     signal needMore()
     signal changeLayout(string mode)
+    signal back()
 
     // placeholders needed to fill THIS view's viewport in the current layout
     // (shared math: grid counts always complete their rows)
@@ -114,9 +116,22 @@ Item {
         x: Theme.inset("pageHeader", "left") + Math.round((availW - colW) / 2)
         width: colW
         height: 34
+        InkText {
+            id: backBtn
+            objectName: "searchBack"
+            readonly property string themeScope: "search.back"
+            readonly property string themeLabel: "Back"
+            anchors.verticalCenter: parent.verticalCenter
+            text: "← Back"
+            ink: backMa.containsMouse ? "text" : "textDim"
+            font { pixelSize: Theme.fs(12); family: Theme.fontFamily }
+            MouseArea { id: backMa; anchors.fill: parent; hoverEnabled: true
+                        onClicked: view.back() }
+        }
         // source filter chips (merged search) — only when >1 source
         Row {
-            anchors.left: parent.left
+            anchors.left: backBtn.right
+            anchors.leftMargin: Theme.gap(12)
             anchors.verticalCenter: parent.verticalCenter
             spacing: Theme.gap(4)
             visible: view.sources.length > 1
@@ -200,6 +215,9 @@ Item {
             readonly property string themeElement: "listRow"
             readonly property string themeScope: "row"
             role: ma.containsMouse ? "hover" : ""
+            readonly property bool faced: Theme.rowFaced
+            onFacedChanged: Attach.sync(row, faced, "RowFace.qml", "rowFace")
+            Component.onCompleted: Attach.sync(row, faced, "RowFace.qml", "rowFace")
 
             // list: thumb + two-line info + duration; compact: single line
             Row {

@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Controls as QQC
 import ".."
 import "../components"
+import "../components/attach.js" as Attach
 
 // Library page: header (stats, Play All, sort bar),
 // collapsible Playlists / Albums card sections, then all tracks in the shared
@@ -474,6 +475,9 @@ Item {
             readonly property bool sel: view.isActive(model)
             role: sel ? "selected"
                  : ma.containsMouse ? "hover" : ""
+            readonly property bool faced: Theme.rowFaced
+            onFacedChanged: Attach.sync(row, faced, "RowFace.qml", "rowFace")
+            Component.onCompleted: Attach.sync(row, faced, "RowFace.qml", "rowFace")
 
             Row {
                 anchors.fill: parent

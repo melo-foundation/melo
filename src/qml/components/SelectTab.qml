@@ -23,7 +23,9 @@ Surface {
     readonly property bool button: style === "button"
     // as wide as its words at either weight, so choosing a tab moves no other: two laid-out
     // copies, since TextMetrics comes out narrower than the drawn label
-    implicitWidth: Math.ceil(Math.max(plainW.implicitWidth, chosenW.implicitWidth)) + (line ? 32 : segment ? 24 : 20)
+    readonly property real padL: Theme.tabPadOf("left", line ? 16 : segment ? 12 : 10)
+    readonly property real padR: Theme.tabPadOf("right", line ? 16 : segment ? 12 : 10)
+    implicitWidth: Math.ceil(Math.max(plainW.implicitWidth, chosenW.implicitWidth)) + padL + padR
     Text {
         id: plainW
         visible: false
@@ -40,7 +42,7 @@ Surface {
     }
     radius: line ? 0 : (pill ? Theme.pill(height / 2) : Theme.radiusMd)
     role: (blank || line || segment) ? ""
-        : button ? Theme.faceOf("button", hover, pressed, active, !tab.enabled, tab.activeFocus)
+        : button ? Theme.faceOf("tab", hover, pressed, active, !tab.enabled, tab.activeFocus)
         : active ? "selected"
         : hover ? "hover"
         : (pill ? "button" : "")
@@ -70,7 +72,7 @@ Surface {
         // vanish on pale accents in dark themes and dark ones in light themes.
         ink: tab.active ? (tab.segment ? "textOnAccent" : tab.line ? "text" : tab.button ? "textOnActive" : "textOnSelected")
                         : tab.pill ? "textOnButton" : Theme.btnInk(tab.hover ? "textSoft" : "textDim", tab.button)
-        anchors.horizontalCenterOffset: tab.button ? Theme.pressShift(tab.pressed) : 0
+        anchors.horizontalCenterOffset: (tab.padL - tab.padR) / 2 + (tab.button ? Theme.pressShift(tab.pressed) : 0)
         anchors.verticalCenterOffset: tab.button ? Theme.pressShift(tab.pressed) : 0
         font { pixelSize: Theme.fs(tab.fontSize); family: Theme.fontFamily
                weight: tab.active && !tab.pill ? Theme.weightMedium : tab.weight }

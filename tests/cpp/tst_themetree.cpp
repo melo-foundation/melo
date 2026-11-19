@@ -278,6 +278,34 @@ private slots:
         QVERIFY(out["@scoped"].toBool());
     }
 
+    // a scope's hover or selected never reaches a button face the theme sets itself
+    void scopedParentLeavesAChildsOwnFace() {
+        const QJsonObject raw{{"hover", "#202020"}, {"selected", "#303030"}, {"buttonHover", "#00aa00"},
+                              {"buttonPress", "#008800"}, {"buttonActive", "#00ff00"},
+                              {"hover@row", "#aa0000"}, {"selected@row", "#bb0000"}};
+        const QJsonObject out = ThemeFormat::resolveTree(raw, {});
+        QCOMPARE(out["hover@row"].toString(), QStringLiteral("#aa0000"));
+        QCOMPARE(out["selected@row"].toString(), QStringLiteral("#bb0000"));
+        for (const char* r : {"buttonHover@row", "buttonPress@row", "buttonActive@row"})
+            QVERIFY2(!out.contains(r), r);
+        QCOMPARE(ThemeFormat::resolveScoped(raw, "buttonHover", {"row"}, {}).key, QStringLiteral("buttonHover"));
+        QCOMPARE(ThemeFormat::resolveScoped(raw, "buttonActive", {"row"}, {}).key, QStringLiteral("buttonActive"));
+    }
+    // a child the theme leaves unset still follows its parent in the scope, and
+    // a scope that sets the child itself wins
+    void scopedParentReachesAnUnsetChild() {
+        const QJsonObject raw{{"hover", "#202020"}, {"selected", "#303030"}, {"buttonActive", "#00ff00"},
+                              {"hover@row", "#aa0000"}, {"selected@row", "#bb0000"}, {"buttonActive@row", "#cc0000"}};
+        const QJsonObject out = ThemeFormat::resolveTree(raw, {});
+        QCOMPARE(out["buttonHover@row"].toString(), QStringLiteral("#aa0000"));
+        QCOMPARE(out["buttonPress@row"].toString(), QStringLiteral("#aa0000"));
+        QCOMPARE(out["buttonActive@row"].toString(), QStringLiteral("#cc0000"));
+        QCOMPARE(ThemeFormat::resolveScoped(raw, "buttonHover", {"row"}, {}).key, QStringLiteral("hover@row"));
+        // a scoped class reaches every role under it, set or not
+        const QJsonObject cls{{"buttonHover", "#00aa00"}, {"Surface@row", "#dd0000"}};
+        QCOMPARE(ThemeFormat::resolveTree(cls, {})["buttonHover@row"].toString(), QStringLiteral("#dd0000"));
+    }
+
     void lineInDialogIsGrey() {
         const QJsonObject raw{{"border", "#3a4260"}, {"Line@dialog", "#999999"}};
         const QJsonObject out = ThemeFormat::resolveTree(raw, {});

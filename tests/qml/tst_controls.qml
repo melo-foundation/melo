@@ -275,25 +275,35 @@ Item {
             compare(Theme.roleFrom(pal, {}, 1, "checkBoxHover").colour.toString(), "#303030")
         }
 
-        // A tab in the button style is a button: a framed face at rest, the
-        // hover face under the pointer, the active face when it is chosen.
+        // A tab in the button style has a button's look through faces of its
+        // own: off at rest, hover under the pointer, on when it is chosen.
         function test_a_button_tab_takes_a_buttons_faces() {
-            compare(tab.role, "button")
+            compare(tab.role, "tabFace")
             compare(tab.borderWidth, 1)
             compare(tab.radius, Theme.radiusMd)
             tab.hover = true
-            compare(tab.role, "buttonHover")
+            compare(tab.role, "tabFaceHover")
             compare(tab.borderRole, "borderStrong")
             tab.active = true
             // chosen already: the pointer changes neither face nor border
-            compare(tab.role, "buttonActive")
+            compare(tab.role, "tabFaceActive")
             compare(tab.borderRole, "border")
             tab.hover = false
-            compare(tab.role, "buttonActive")
+            compare(tab.role, "tabFaceActive")
             set("buttonPress", "face")
             tab.pressed = true
-            compare(tab.role, "buttonPress", "held wins over active")
+            compare(tab.role, "tabFacePress", "held wins over active")
             tab.pressed = false; tab.active = false
+        }
+
+        // a tab's faces are a button's until a theme sets them
+        function test_tab_faces_follow_the_buttons() {
+            const pal = { button: "#202020", buttonActive: "#404040" }
+            compare(Theme.roleFrom(pal, {}, 1, "tabFace").colour.toString(), "#202020")
+            compare(Theme.roleFrom(pal, {}, 1, "tabFaceActive").colour.toString(), "#404040")
+            pal.tabFace = "#123456"
+            compare(Theme.roleFrom(pal, {}, 1, "tabFace").colour.toString(), "#123456")
+            compare(Theme.roleFrom(pal, {}, 1, "button").colour.toString(), "#202020")
         }
 
         // and the other styles are untouched by it

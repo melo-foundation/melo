@@ -7,6 +7,7 @@
 #include <QVariantMap>
 
 class SettingsStore;
+class PictureBaker;
 
 // Theme system backend; the role model is at the top of ThemeStore.cpp, the
 // format in ThemeFormat. Built-in themes are compiled in; user themes are
@@ -58,7 +59,7 @@ public:
 
     QVariantMap palette() const { return resolvedPalette_; }
     bool paletteMoves() const { return true; }
-    QVariantMap settings() const { return mergedSettings_; }
+    QVariantMap settings() const { return shownSettings_; }
     QString activeId() const { return activeId_; }
     QString activeName() const;
     bool activeBuiltIn() const;
@@ -437,4 +438,15 @@ private:
     QJsonArray shownTints_;   // the tints resolvedPalette_ was drawn with, a preview's included
     bool paletteQueued_ = false;   // an apply is already on the event loop
     QVariantMap mergedSettings_;      // defaults <- theme.settings <- ui.*
+    // Pictures under the All colours shift: what QML reads is the drawn
+    // palette and the settings with each picture swapped for its baked copy
+    PictureBaker* baker_ = nullptr;
+    bool previewShown_ = false;   // a picker's preview is drawn, not the store
+    QVariantMap lastDrawn_;           // drawnPalette's last result, pictures as the theme names them
+    QVariantMap shownSettings_;       // mergedSettings_ with baked pictures
+    QStringList pictureSources() const;
+    QVariantMap withPictures(const QVariantMap& palette) const;
+    QVariantMap withSettingPictures(const QVariantMap& settings) const;
+    void wantPictures();
+    void showPictures();
 };

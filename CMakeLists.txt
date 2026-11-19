@@ -202,7 +202,7 @@ qt_add_executable(melo
     src/core/SettingsStore.cpp
     src/core/LogFile.cpp
     src/core/ThemeStore.cpp
-    src/core/ThemeAssets.cpp
+    src/core/ThemeAssets.cpp src/core/PictureBake.cpp
     src/core/ThemeAssets.h
     src/core/ThemeFormat.cpp src/core/ThemeTree.cpp
     src/core/LibraryStore.cpp
@@ -656,6 +656,14 @@ if(Qt6Test_FOUND)
     target_link_libraries(tst_tint PRIVATE Qt6::Core Qt6::Test)
     add_test(NAME tint COMMAND tst_tint)
 
+    # pictures under the All colours shift: baked copies, the sources untouched
+    add_executable(tst_picturebake tests/cpp/tst_picturebake.cpp src/core/PictureBake.cpp src/core/ThemeAssets.cpp
+        src/plugins/ZipReader.cpp src/plugins/ZipWriter.cpp src/core/ThemeFormat.cpp src/core/ThemeTree.cpp)
+    target_include_directories(tst_picturebake PRIVATE src/core src/plugins)
+    target_link_libraries(tst_picturebake PRIVATE Qt6::Gui Qt6::Test ZLIB::ZLIB)
+    add_test(NAME picturebake COMMAND tst_picturebake)
+    set_tests_properties(picturebake PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+
 
     # Swatches at the level of the theme: the ui.themeSwatches override
     # answering instead of the theme's own, the union a save writes, and
@@ -664,7 +672,7 @@ if(Qt6Test_FOUND)
     add_executable(tst_themeswatches
         tests/cpp/tst_themeswatches.cpp
         src/core/ThemeStore.cpp
-        src/core/ThemeAssets.cpp src/plugins/ZipReader.cpp src/plugins/ZipWriter.cpp
+        src/core/ThemeAssets.cpp src/core/PictureBake.cpp src/plugins/ZipReader.cpp src/plugins/ZipWriter.cpp
         src/core/ThemeFormat.cpp src/core/ThemeTree.cpp
         src/core/SettingsStore.cpp
         src/core/LogFile.cpp
@@ -680,7 +688,7 @@ if(Qt6Test_FOUND)
     add_executable(tst_themeassets
         tests/cpp/tst_themeassets.cpp
         src/core/ThemeStore.cpp
-        src/core/ThemeAssets.cpp src/plugins/ZipReader.cpp src/plugins/ZipWriter.cpp
+        src/core/ThemeAssets.cpp src/core/PictureBake.cpp src/plugins/ZipReader.cpp src/plugins/ZipWriter.cpp
         src/core/ThemeFormat.cpp src/core/ThemeTree.cpp
         src/core/SettingsStore.cpp
         src/core/LogFile.cpp
@@ -707,7 +715,7 @@ if(Qt6Test_FOUND)
     add_executable(tst_themebuiltin
         tests/cpp/tst_themebuiltin.cpp
         src/core/ThemeStore.cpp
-        src/core/ThemeAssets.cpp src/plugins/ZipReader.cpp src/plugins/ZipWriter.cpp
+        src/core/ThemeAssets.cpp src/core/PictureBake.cpp src/plugins/ZipReader.cpp src/plugins/ZipWriter.cpp
         src/core/ThemeFormat.cpp src/core/ThemeTree.cpp
         src/core/SettingsStore.cpp
         src/core/LogFile.cpp
@@ -725,7 +733,7 @@ if(Qt6Test_FOUND)
     add_executable(tst_themedraft
         tests/cpp/tst_themedraft.cpp
         src/core/ThemeStore.cpp
-        src/core/ThemeAssets.cpp src/plugins/ZipReader.cpp src/plugins/ZipWriter.cpp
+        src/core/ThemeAssets.cpp src/core/PictureBake.cpp src/plugins/ZipReader.cpp src/plugins/ZipWriter.cpp
         src/core/ThemeFormat.cpp src/core/ThemeTree.cpp
         src/core/SettingsStore.cpp
         src/core/LogFile.cpp
@@ -743,7 +751,7 @@ if(Qt6Test_FOUND)
     add_executable(tst_themetree
         tests/cpp/tst_themetree.cpp
         src/core/ThemeStore.cpp
-        src/core/ThemeAssets.cpp src/plugins/ZipReader.cpp src/plugins/ZipWriter.cpp
+        src/core/ThemeAssets.cpp src/core/PictureBake.cpp src/plugins/ZipReader.cpp src/plugins/ZipWriter.cpp
         src/core/ThemeFormat.cpp src/core/ThemeTree.cpp
         src/core/SettingsStore.cpp
         src/core/LogFile.cpp
@@ -764,7 +772,7 @@ if(Qt6Test_FOUND)
         src/core/PreviewBaker.cpp
         src/core/PreviewStore.cpp
         src/core/ThemeStore.cpp
-        src/core/ThemeAssets.cpp src/plugins/ZipReader.cpp src/plugins/ZipWriter.cpp
+        src/core/ThemeAssets.cpp src/core/PictureBake.cpp src/plugins/ZipReader.cpp src/plugins/ZipWriter.cpp
         src/core/ThemeFormat.cpp src/core/ThemeTree.cpp
         src/core/SettingsStore.cpp
         src/core/LogFile.cpp
@@ -782,7 +790,7 @@ if(Qt6Test_FOUND)
     add_executable(tst_earlysettings
         tests/cpp/tst_earlysettings.cpp
         src/core/ThemeStore.cpp
-        src/core/ThemeAssets.cpp src/plugins/ZipReader.cpp src/plugins/ZipWriter.cpp
+        src/core/ThemeAssets.cpp src/core/PictureBake.cpp src/plugins/ZipReader.cpp src/plugins/ZipWriter.cpp
         src/core/ThemeFormat.cpp src/core/ThemeTree.cpp
         src/core/SettingsStore.cpp
         src/core/LogFile.cpp
@@ -799,7 +807,7 @@ if(Qt6Test_FOUND)
     add_executable(tst_themedefault
         tests/cpp/tst_themedefault.cpp
         src/core/ThemeStore.cpp
-        src/core/ThemeAssets.cpp src/plugins/ZipReader.cpp src/plugins/ZipWriter.cpp
+        src/core/ThemeAssets.cpp src/core/PictureBake.cpp src/plugins/ZipReader.cpp src/plugins/ZipWriter.cpp
         src/core/ThemeFormat.cpp src/core/ThemeTree.cpp
         src/core/SettingsStore.cpp
         src/core/LogFile.cpp
@@ -1405,7 +1413,7 @@ if(Qt6Test_FOUND)
         src/core/PlaybackCoordinator.cpp
         src/core/SettingsStore.cpp
         src/core/ThemeStore.cpp
-        src/core/ThemeAssets.cpp src/plugins/ZipReader.cpp src/plugins/ZipWriter.cpp
+        src/core/ThemeAssets.cpp src/core/PictureBake.cpp src/plugins/ZipReader.cpp src/plugins/ZipWriter.cpp
         src/core/ThemeFormat.cpp
         src/core/ThemeTree.cpp
         src/core/LogFile.cpp

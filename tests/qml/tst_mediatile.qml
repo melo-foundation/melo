@@ -74,6 +74,37 @@ Item {
             compare(ground(), null)
         }
 
+        // the picture's own frame where the theme names cardArt::edge, nothing otherwise
+        function test_the_picture_takes_the_themes_frame() {
+            compare(findChild(tile, "cardArtEdge"), null, "no frame unless named")
+            const before = Object.assign({}, Theme.p)
+            Theme.p["@parts"] = true
+            Theme.p["cardArt::edge"] = "#00ff00"
+            Theme.pChanged(); wait(20)
+            const f = findChild(tile, "cardArtEdge")
+            verify(f !== null)
+            compare(f.borderWidth, 1)
+            compare(f.borderColor, Qt.color("#00ff00"))
+            compare(f.width, thumb().width); compare(f.height, thumb().height)
+            compare(findChild(tile, "cardEdge"), null, "the card keeps no edge of its own")
+            for (const k in Theme.p) delete Theme.p[k]
+            Object.assign(Theme.p, before)
+            Theme.pChanged()
+            tryVerify(() => findChild(tile, "cardArtEdge") === null, 1000)
+        }
+        // the duration badge: black at .75 and white words unless the theme sets them
+        function test_the_badge_takes_the_themes_colours() {
+            compare(Theme.badge, Qt.rgba(0, 0, 0, 0.75))
+            compare(Theme.badgeInk, Qt.color("#ffffff"))
+            const before = Object.assign({}, Theme.p)
+            Theme.p.badge = "#ffa632"; Theme.p.badgeInk = "#101010"
+            Theme.pChanged(); Theme.invalidateRoles(); wait(20)
+            compare(Theme.badge, Qt.color("#ffa632"))
+            compare(Theme.badgeInk, Qt.color("#101010"))
+            for (const k in Theme.p) delete Theme.p[k]
+            Object.assign(Theme.p, before)
+            Theme.pChanged()
+        }
         function test_the_picture_fills_the_top_by_default() {
             set(undefined, undefined)
             compare(Theme.cardInset("cardArt", "left"), 0)

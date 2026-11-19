@@ -124,7 +124,7 @@ Item {
             ftab.forceActiveFocus()
             compare(ftab.role, "buttonFocus")
             ftab.focus = false
-            compare(ftab.role, "button")
+            compare(ftab.role, "tabFace")
         }
 
         // the disc's press face and glyph ink; a framed key may be wider than high
@@ -188,9 +188,9 @@ Item {
         // ---- a tab drawn as a button is a button ----
         function test_a_tab_in_the_button_style_takes_the_press() {
             set("buttonPress", "sink")
-            compare(tab.role, "button")
+            compare(tab.role, "tabFace")
             mousePress(tab, tab.width / 2, tab.height / 2); wait(20)
-            compare(tab.role, "buttonPress", "held, it takes the press face")
+            compare(tab.role, "tabFacePress", "held, it takes the press face")
             compare(tab.pressed, true)
             mouseRelease(tab, tab.width / 2, tab.height / 2); wait(20)
             mouseMove(plain, -50, -50); wait(20)

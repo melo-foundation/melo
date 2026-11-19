@@ -7,6 +7,7 @@ import "components"
 import "components/appearance"
 import "components/skeletonmodel.js" as SkeletonModel
 import "components/searchmerge.js" as SearchMerge
+import "components/searchnav.js" as SearchNav
 import "components/shortcuts.js" as SC
 import "components/videowanted.js" as VideoWanted
 import "components/layoutstate.js" as LayoutState
@@ -2490,12 +2491,7 @@ Window {
                     color: Theme.text
                     font { pixelSize: Theme.fs(13); family: Theme.fontFamily }
                     clip: true
-                    onAccepted: {
-                        if (!text.length) return
-                        PlayerState.view = 2
-                        // placeholder rows morph in place when results arrive
-                        root.startSearch(text)
-                    }
+                    onAccepted: root.submitSearch(text, false)
                     property bool searching: false
                     // The search box filters the library live. Synced on EVERY
                     // change (not just while on the Library view) — clearing
@@ -2539,7 +2535,6 @@ Window {
                    : 0
                 width: searchBarRect.combined ? implicitWidth
                      : parent.width - (root.shaped ? root.cutLOf(tabsSlot) + root.cutROf(tabsSlot) : 0)
-                hasSearchResults: searchResults.count > 0 || searchInput.searching
             }
         }
 
@@ -2832,6 +2827,7 @@ Window {
                     onSourceFilterChanged: root.setSearchFilter(sourceFilter)
                     onOpenPlaylist: (pid, title, album) => root.openPlaylistOrPlay(pid, title, album)
                     onPlaylistMenu: (pid, title, album, sx, sy, creator) => root.openPlaylistMenu(pid, title, album, sx, sy, creator)
+                    onBack: root.goBack()
                 }
 
                 LibraryView {
@@ -2887,7 +2883,7 @@ Window {
                     trackMenu: (t, sx, sy) => root.openTrackMenu(t, sx, sy)
                     layout: root.trackLayout
                     onChangeLayout: (mode) => root.changeTrackLayout(mode)
-                    onBack: PlayerState.view = root.playlistReturnView
+                    onBack: root.goBack()
                 }
 
                 ChannelView {
@@ -3535,6 +3531,17 @@ Window {
         }
     }
 
+    // The mouse's back button, anywhere in the window. An item of its own: a
+    // second PointHandler on the focus-clear item never sees the press.
+    Item {
+        anchors.fill: parent
+        z: 940
+        PointHandler {
+            acceptedButtons: Qt.BackButton
+            onActiveChanged: if (active) root.goBack()
+        }
+    }
+
     // ---------- the error bars ----------
     // Every non-blocking error: the last failure melo raised (8 s, or a click),
     // the backend being down (a state: it stays), missing GStreamer elements,
@@ -3927,6 +3934,26 @@ Window {
     property var searchMerge: null
     property var pluginSources: []          // [{id, name}]
     property string lastQuery: ""
+    // the text and filters of the results in the model
+    property string searchKey: ""
+    // the view Back from the results page returns to
+    property int searchOrigin: 0
+    // Enter opens the results page; the same text and filters show the results in hand
+    function submitSearch(text, fresh) {
+        if (!text.length) return
+        const r = SearchNav.enter({ view: PlayerState.view, origin: root.searchOrigin,
+                                    playlistReturnView: root.playlistReturnView, shown: root.searchKey },
+                                  SearchNav.key(text, root.buildFilters()), fresh,
+                                  searchResults.count > 0, searchInput.searching)
+        root.searchOrigin = r.origin
+        PlayerState.view = r.view
+        // placeholder rows morph in place when results arrive
+        if (r.search) root.startSearch(text)
+    }
+    function goBack() {
+        const v = SearchNav.backFrom(PlayerState.view, root.searchOrigin, root.playlistReturnView, PlayerState.hasTrack)
+        if (v >= 0) PlayerState.view = v
+    }
     function startSearch(text) {
         const ids = ["youtube"].concat(root.pluginSources.map((s) => s.id))
         // a chip of a source that is gone falls back to all
@@ -3936,6 +3963,7 @@ Window {
         root.searchMerge = SearchMerge.create(text, ids, searchView.sourceFilter)
         mergeGrace.stop()
         root.lastQuery = text
+        root.searchKey = SearchNav.key(text, root.buildFilters())
         SearchMerge.begin(root.searchMerge, searchResults, searchView.placeholderCount())
         root.searchStateChanged()
         sidecar.search(text, root.buildFilters())
@@ -4039,7 +4067,7 @@ Window {
             root.showError("search", "", ErrorText.search(message), { error: message }, () => {
                 if (!root.lastQuery.length) return
                 searchInput.text = root.lastQuery
-                searchInput.accepted()
+                root.submitSearch(root.lastQuery, true)
             })
         }
     }
@@ -4250,6 +4278,9 @@ Window {
                 if (InterceptMap.offer("toggleSearch")) break
                 root.showSearch = !root.showSearch
                 if (root.showSearch) searchInput.forceActiveFocus()
+                break
+            case "back":
+                if (root.active && !root.miniPlayer) root.goBack()
                 break
             case "playPause":
                 Player.togglePlay()

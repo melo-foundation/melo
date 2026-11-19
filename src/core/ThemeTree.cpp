@@ -24,6 +24,8 @@ static const char* kNodeNames[][2] = {
     {"sliderTrack", "Surface.Control.Track"}, {"scrubberTrack", "Surface.Control.ScrubTrack"},
     {"toggleOff", "Surface.Control.ToggleOff"}, {"titleButton", "Surface.Control.TitleButton"},
     {"closeFace", "Surface.Control.Close"},
+    {"tabFace", "Surface.Control.Tab"}, {"tabFaceHover", "Surface.Control.Tab:hover"},
+    {"tabFacePress", "Surface.Control.Tab:press"}, {"tabFaceActive", "Surface.Control.Tab:active"},
     {"volumeTrack", "Surface.Control.Track.Volume"}, {"scrollbarTrack", "Surface.Control.Track.Scroll"},
     {"checkBox", "Surface.Control.CheckBox"}, {"checkBoxOn", "Surface.Control.CheckBox:on"},
     {"checkBoxHover", "Surface.Control.CheckBox:hover"}, {"checkBoxOnHover", "Surface.Control.CheckBox:on:hover"},
@@ -34,6 +36,8 @@ static const char* kNodeNames[][2] = {
     {"buttonDisabled", "Surface.Control.Button:disabled"}, {"buttonFocus", "Surface.Control.Button:focus"},
     {"inputFocus", "Surface.Control.Input:focus"},
     {"textOnHover", "Ink.OnHover"}, {"menuRule", "Line.MenuRule"},
+    {"row", "Surface.Row"}, {"rowAlt", "Surface.Row:alt"},
+    {"cardArt", "Surface.Card.Art"}, {"badge", "Surface.Badge"}, {"badgeInk", "Ink.Badge"},
     {"accent", "Accent"}, {"accentHover", "Accent:hover"}, {"accentPress", "Accent:press"}, {"sliderFill", "Accent.Fill"},
     {"toggleOn", "Accent.ToggleOn"}, {"scrubber", "Accent.Scrub"}, {"graph", "Accent.Graph"},
     {"tabLine", "Accent.TabLine"}, {"volumeFill", "Accent.Fill.Volume"},
@@ -63,9 +67,11 @@ static const char* kLegacyParents[][2] = {
     {"closeFaceHover", "buttonHover"}, {"titleButton", "button"}, {"titleButtonHover", "buttonHover"},
     {"titleButtonActive", "buttonActive"}, {"titleButtonBorder", "border"},
     {"titleButtonBorderHover", "borderStrong"}, {"titleButtonPress", "buttonPress"},
+    {"tabFace", "button"}, {"tabFaceHover", "buttonHover"}, {"tabFacePress", "buttonPress"},
+    {"tabFaceActive", "buttonActive"},
     {"closeFacePress", "buttonPress"}, {"sliderTrack", "button"}, {"sliderFill", "accent"},
     {"buttonDisabled", "button"}, {"buttonFocus", "button"}, {"inputFocus", "input"},
-    {"accentPress", "accentHover"}, {"textOnHover", "text"}, {"menuRule", "border"},
+    {"accentPress", "accentHover"}, {"textOnHover", "text"}, {"menuRule", "border"}, {"rowAlt", "row"},
     {"toggleOff", "button"}, {"toggleOn", "accent"}, {"buttonActive", "selected"},
     {"scrubberTrack", "button"}, {"scrollbarTrack", "sliderTrack"}, {"scrollbarThumb", "sliderKnob"},
     {"volumeTrack", "sliderTrack"}, {"volumeFill", "sliderFill"}, {"volumeKnob", "sliderKnob"},
@@ -830,17 +836,21 @@ QJsonObject canonicalTree(const QJsonObject& raw) {
 Hit resolveScoped(const QJsonObject& rawIn, const QString& nodeOrRole, const QStringList& scopes,
                   const QString& part) {
     const QJsonObject raw = canonicalTree(rawIn);
+    // A scope beats the top level, except that a role the theme sets unscoped
+    // outranks a scoped parent role: a scope's hover never reaches a button
+    // whose own hover the theme sets. A scoped class still reaches every role.
     const QStringList chain = kindChain(nodeOrRole);
-    for (const QString& s : scopes)
-        for (const QString& k : chain) {
-            const QString key = selectorKey(k, part, s);
-            if (isSet(raw, key)) return {key, raw.value(key)};
-        }
+    Hit own;
     for (const QString& k : chain) {
+        const bool cls = tables().classParent.contains(k);
+        for (const QString& s : scopes) {
+            const QString key = selectorKey(k, part, s);
+            if (isSet(raw, key) && (own.key.isEmpty() || cls)) return {key, raw.value(key)};
+        }
         const QString key = selectorKey(k, part, {});
-        if (isSet(raw, key)) return {key, raw.value(key)};
+        if (own.key.isEmpty() && isSet(raw, key)) own = {key, raw.value(key)};
     }
-    return {};
+    return own;
 }
 // a scope's tints over the theme's
 static TintMap scopeTints(const QJsonObject& raw, const QString& scope, const TintMap& base) {
@@ -892,20 +902,27 @@ QJsonObject resolveTree(const QJsonObject& raw, const TintMap& tints) {
         for (const QString& r : roles) {
             const QStringList chain = kindChain(r);
             QJsonValue hit(QJsonValue::Undefined);
+            bool own = false;   // as resolveScoped
             for (const QString& k : chain) {
+                const bool cls = tables().classParent.contains(k);
                 const QString key = selectorKey(k, {}, s);
-                if (isSet(tree, key)) { hit = tree.value(key); break; }
+                if (isSet(tree, key) && (!own || cls)) { hit = tree.value(key); break; }
+                own = own || isSet(tree, k);
             }
             if (hit.isUndefined() && !ov.isEmpty()) {
                 const Hit h = resolveScoped(tree, r, {}, {});
                 for (const QString& t : tintsOf(h.entry)) if (ov.contains(t)) { hit = h.entry; break; }
             }
             if (!hit.isUndefined()) out[r + QLatin1Char('@') + s] = resolveRefs(hit, st);
-            if (anyParts)
+            if (anyParts) {
+                bool ownEdge = false;
                 for (const QString& k : chain) {
+                    const bool cls = tables().classParent.contains(k);
                     const QString key = selectorKey(k, QStringLiteral("edge"), s);
-                    if (isSet(tree, key)) { out[r + QLatin1String("::edge@") + s] = resolveRefs(tree.value(key), st); break; }
+                    if (isSet(tree, key) && (!ownEdge || cls)) { out[r + QLatin1String("::edge@") + s] = resolveRefs(tree.value(key), st); break; }
+                    ownEdge = ownEdge || isSet(tree, selectorKey(k, QStringLiteral("edge"), {}));
                 }
+            }
         }
     }
     if (anyParts)

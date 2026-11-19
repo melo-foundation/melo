@@ -1,7 +1,7 @@
 import QtQuick
 import ".."
 
-// View tabs: Home, Library, Subscriptions, and the conditional Search, Now playing and Visualizer.
+// View tabs: Home, Library, Subscriptions, and the conditional Now playing and Visualizer.
 Rectangle {
     id: tabBar
     readonly property string themeScope: "tabs"
@@ -35,8 +35,6 @@ Rectangle {
         overBackground: tabBar.overBackground
     }
 
-    property bool hasSearchResults: false
-
     SegmentTrack { id: segTrack; strip: tabRow; style: Theme.viewTabs
                    readonly property string themeScope: "tabs.track"
                    readonly property string themeLabel: "Tab track" }
@@ -53,7 +51,7 @@ Rectangle {
             id: tab
             property int view: -1
             // each tab its own scope, so a theme can colour one alone
-            readonly property string themeScope: "tab." + (["home", "library", "search", "", "visualizer", "nowPlaying"][view] || view)
+            readonly property string themeScope: "tab." + (["home", "library", "", "", "visualizer", "nowPlaying"][view] || view)
             readonly property string themeLabel: label + " tab"
             property bool available: true
             visible: available
@@ -96,7 +94,6 @@ Rectangle {
         Tab { label: "Home"; view: 0 }
         Tab { label: "Library"; view: 1 }
         Tab { label: "Subscriptions"; view: 6 }
-        Tab { label: "Search"; view: 2; available: tabBar.hasSearchResults }
         Tab { label: "Now playing"; view: 5; available: PlayerState.hasTrack }
         Tab { label: "Visualizer"; view: 4; available: PlayerState.hasTrack }
     }

@@ -1,0 +1,144 @@
+#include <QtTest>
+#include <QCryptographicHash>
+#include <QImage>
+#include <QTemporaryDir>
+#include <QUrl>
+#include "PictureBake.h"
+#include "ThemeAssets.h"
+#include "ThemeFormat.h"
+
+using ThemeFormat::Shift;
+
+// Pictures under the All colours shift: baked copies in the cache, each pixel
+// the colour shiftColour gives, the theme's own files untouched.
+class TestPictureBake : public QObject {
+    Q_OBJECT
+
+    QTemporaryDir dir_;
+    QString root() const { return dir_.path() + "/cache"; }
+    QString source(const QString& name, int w, int h, quint32 seed) const {
+        QImage im(w, h, QImage::Format_ARGB32);
+        QRandomGenerator g(seed);
+        for (int y = 0; y < h; ++y)
+            for (int x = 0; x < w; ++x) im.setPixel(x, y, g.generate() | (x % 3 == 0 ? 0xff000000u : 0u));
+        const QString p = dir_.path() + "/src/" + name;
+        QDir().mkpath(dir_.path() + "/src");
+        im.save(p, "PNG");
+        return p;
+    }
+    static QByteArray sum(const QString& path) {
+        QFile f(path);
+        f.open(QIODevice::ReadOnly);
+        return QCryptographicHash::hash(f.readAll(), QCryptographicHash::Sha1);
+    }
+    static QImage load(const QString& urlOrPath) {
+        const QString p = urlOrPath.startsWith("file:") ? QUrl(urlOrPath).toLocalFile() : urlOrPath;
+        return QImage(p).convertToFormat(QImage::Format_ARGB32);
+    }
+
+private slots:
+    void initTestCase() { QVERIFY(dir_.isValid()); }
+
+    void aPixelIsTheShiftedColour_data() {
+        QTest::addColumn<double>("l");
+        QTest::addColumn<double>("c");
+        QTest::addColumn<double>("h");
+        QTest::addColumn<bool>("set");
+        QTest::newRow("hue") << 0.0 << 1.0 << 120.0 << false;
+        QTest::newRow("all three") << 0.08 << 1.6 << -45.0 << false;
+        QTest::newRow("set") << -0.05 << 0.7 << 200.0 << true;
+    }
+    void aPixelIsTheShiftedColour() {
+        QFETCH(double, l); QFETCH(double, c); QFETCH(double, h); QFETCH(bool, set);
+        const Shift s{l, c, h, set};
+        QRandomGenerator g(7);
+        for (int i = 0; i < 2000; ++i) {
+            const QRgb p = g.generate() | 0xff000000u;
+            const QString want = ThemeFormat::toHex(ThemeFormat::shiftColour(
+                ThemeFormat::parseHex(QColor::fromRgb(p).name()), s));
+            QCOMPARE(QColor::fromRgb(PictureBake::shiftPixel(p, s)).name(), want.toLower());
+        }
+    }
+
+    void aBakedPictureIsEveryPixelShiftedAndTheSourceStays() {
+        const QString one = source("face.png", 37, 23, 1);
+        const QString two = source("face@2x.png", 74, 46, 2);
+        const QByteArray s1 = sum(one), s2 = sum(two);
+        const Shift s{0.02, 1.3, 75, false};
+        const QString src = QUrl::fromLocalFile(one).toString();
+        QVERIFY(PictureBake::bakedUrl(root(), src, s).isEmpty());
+        QVERIFY(PictureBake::bake(root(), src, s));
+        const QString url = PictureBake::bakedUrl(root(), src, s);
+        QVERIFY(!url.isEmpty() && url != src);
+        for (const auto& [from, to] : {std::pair{one, url}, std::pair{two, ThemeAssets::variant2x(url)}}) {
+            const QImage a = load(from), b = load(to);
+            QCOMPARE(b.size(), a.size());
+            for (int y = 0; y < a.height(); ++y)
+                for (int x = 0; x < a.width(); ++x) {
+                    const QRgb p = a.pixel(x, y);
+                    if (!qAlpha(p)) continue;
+                    QCOMPARE(b.pixel(x, y), PictureBake::shiftPixel(p, s));
+                }
+        }
+        QCOMPARE(sum(one), s1);
+        QCOMPARE(sum(two), s2);
+        // no shift is the picture itself
+        QCOMPARE(PictureBake::bakedUrl(root(), src, Shift{}), src);
+    }
+
+    void anSvgStaysAsItIs() {
+        const QString p = dir_.path() + "/src/mark.svg";
+        QFile f(p);
+        QVERIFY(f.open(QIODevice::WriteOnly));
+        f.write("<svg xmlns='http://www.w3.org/2000/svg' width='4' height='4'><rect width='4' height='4' fill='red'/></svg>");
+        f.close();
+        const QString src = QUrl::fromLocalFile(p).toString();
+        QVERIFY(PictureBake::bake(root(), src, Shift{0, 1, 90, false}));
+        QCOMPARE(PictureBake::bakedUrl(root(), src, Shift{0, 1, 90, false}), src);
+    }
+
+    void clearingTheShiftShowsTheOriginals() {
+        PictureBaker b(root());
+        const QString src = QUrl::fromLocalFile(source("clear.png", 8, 8, 3)).toString();
+        QVERIFY(!b.want({src}, Shift{0, 1, 30, false}));
+        b.waitForIdle();
+        QVERIFY(b.shown().value(src) != src && !b.shown().value(src).isEmpty());
+        QVERIFY(b.want({src}, Shift{}));
+        QVERIFY(b.shown().isEmpty());
+        // a value baked before comes back at once
+        QVERIFY(b.want({src}, Shift{0, 1, 30, false}));
+        QVERIFY(!b.shown().isEmpty());
+    }
+
+    void aStaleBakeNeverReplacesANewerOne() {
+        PictureBaker b(root());
+        const QString big = QUrl::fromLocalFile(source("big.png", 900, 900, 4)).toString();
+        const Shift later{0, 1, 140, false};
+        QVERIFY(PictureBake::bake(root(), big, later));
+        QSignalSpy moved(&b, &PictureBaker::shownChanged);
+        QVERIFY(!b.want({big}, Shift{0, 1, 10, false}));   // bakes
+        QVERIFY(b.busy());
+        QVERIFY(b.want({big}, later));                      // already baked: shown now
+        const QHash<QString, QString> now = b.shown();
+        b.waitForIdle();
+        QCOMPARE(b.shown(), now);
+        QCOMPARE(moved.count(), 0);
+        // coalesced: of three asked while one bakes, only the last is shown
+        QVERIFY(!b.want({big}, Shift{0, 1, 20, false}));
+        QVERIFY(!b.want({big}, Shift{0, 1, 30, false}));
+        QVERIFY(!b.want({big}, Shift{0, 1, 40, false}));
+        b.waitForIdle();
+        QCOMPARE(b.shown().value(big), PictureBake::bakedUrl(root(), big, Shift{0, 1, 40, false}));
+        QVERIFY(PictureBake::bakedUrl(root(), big, Shift{0, 1, 30, false}).isEmpty());
+    }
+
+    void theCacheKeepsToItsBudget() {
+        const QString src = QUrl::fromLocalFile(source("budget.png", 64, 64, 5)).toString();
+        for (int h = 1; h <= 6; ++h) QVERIFY(PictureBake::bake(root(), src, Shift{0, 1, double(h * 50), false}));
+        PictureBake::prune(root(), 1);
+        QCOMPARE(QDir(root()).entryList(QDir::Dirs | QDir::NoDotAndDotDot).size(), 0);
+    }
+};
+
+QTEST_MAIN(TestPictureBake)
+#include "tst_picturebake.moc"

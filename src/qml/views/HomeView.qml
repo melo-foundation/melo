@@ -8,6 +8,7 @@ import "../components/skeletonmodel.js" as SkeletonModel
 import "../components/homeempty.js" as HomeEmpty
 import "../components/report.js" as Report
 import "../components/errortext.js" as ErrorText
+import "../components/attach.js" as Attach
 
 // Home: YouTube source = topic chips + recommended feed
 // with continuations; YouTube Music source = mood chips + shelves of
@@ -684,6 +685,9 @@ Item {
             height: Theme.sp(recList.compact ? 26 : GridUi.rowH(width))
             radius: Theme.radiusMd
             role: rma.containsMouse ? "hover" : ""
+            readonly property bool faced: Theme.rowFaced
+            onFacedChanged: Attach.sync(rrow, faced, "RowFace.qml", "rowFace")
+            Component.onCompleted: Attach.sync(rrow, faced, "RowFace.qml", "rowFace")
 
             Row {
                 anchors.fill: parent

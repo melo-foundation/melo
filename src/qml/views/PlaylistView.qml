@@ -5,6 +5,7 @@ import "../components"
 import "../components/skeletonmodel.js" as SkeletonModel
 import "../components/report.js" as Report
 import "../components/errortext.js" as ErrorText
+import "../components/attach.js" as Attach
 
 // Playlist page: back + title + Save [& Download] /
 // Sync header, indexed track rows in the shared layouts. Row click: RD mixes
@@ -448,6 +449,9 @@ Item {
             readonly property string themeElement: "listRow"
             readonly property string themeScope: "row"
             role: active ? "selected" : ma.containsMouse ? "hover" : ""
+            readonly property bool faced: Theme.rowFaced
+            onFacedChanged: Attach.sync(row, faced, "RowFace.qml", "rowFace")
+            Component.onCompleted: Attach.sync(row, faced, "RowFace.qml", "rowFace")
 
             Row {
                 anchors.fill: parent

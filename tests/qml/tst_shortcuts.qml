@@ -88,6 +88,12 @@ Item {
             compare(SC.ORDER.indexOf("toggleClickThrough") >= 0, true)
             compare(SC.LABELS.toggleClickThrough, "Click through")
         }
+        function test_back_is_alt_left_and_backspace_stays_previous_track() {
+            compare(SC.toQt(SC.DEFAULTS.back), "Alt+Left")
+            compare(SC.ORDER.indexOf("back") >= 0, true)
+            compare(SC.LABELS.back, "Back")
+            compare(SC.DEFAULTS.prevTrackAlt, "Backspace")
+        }
         function test_window_shortcuts_are_ctrl_shift_q_w_e() {
             compare(SC.toQt(SC.DEFAULTS.toggleQueueWindow), "Ctrl+Shift+Q")
             compare(SC.toQt(SC.DEFAULTS.toggleVisualizerWindow), "Ctrl+Shift+W")

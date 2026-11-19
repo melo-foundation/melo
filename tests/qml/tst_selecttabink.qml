@@ -49,5 +49,19 @@ Item {
             wait(10)
             compare(label.color, Qt.color(Theme.p[data.ink]))
         }
+        // tabPad: the label's padding a side, both or each; below 0 the style's own
+        function test_tab_pad() {
+            tab.style = "underline"; wait(10)
+            const own = tab.implicitWidth
+            Theme.ts.tabPad = 20; Theme.tsChanged(); wait(10)
+            compare(tab.padL, 20); compare(tab.padR, 20)
+            compare(tab.implicitWidth, own - 32 + 40)
+            Theme.ts.tabPad = ({ left: 30, right: 6 }); Theme.tsChanged(); wait(10)
+            compare(tab.implicitWidth, own - 32 + 36)
+            compare(tab.padL - tab.padR, 24)
+            Theme.ts.tabPad = -1; Theme.tsChanged(); wait(10)
+            compare(tab.implicitWidth, own)
+            delete Theme.ts.tabPad; Theme.tsChanged()
+        }
     }
 }

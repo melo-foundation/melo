@@ -137,7 +137,7 @@ QVariantMap ThemeStore::themeResolved(const QString& id) const {
         return r;
     }
     if (id == activeId_)
-        return QVariantMap{{"palette", resolvedPalette_}, {"settings", shiftedSettings(mergedSettings_, shownTints_)}};
+        return QVariantMap{{"palette", resolvedPalette_}, {"settings", shiftedSettings(shownSettings_, shownTints_)}};
     QJsonObject s = merged(defaults_, themeSettingsOf(findTheme(id)));
     // size and behaviour are the profile's, whichever theme is shown
     for (const char* p : {"size", "behaviour"})
@@ -379,7 +379,12 @@ void ThemeStore::previewTint(const QString& id, const QString& colour, const QSt
 }
 void ThemeStore::showPreview(const QJsonObject& raw, const QJsonArray& tints) {
     shownTints_ = tints;
-    const QVariantMap resolved = drawnPalette(raw, tints);
+    lastDrawn_ = drawnPalette(raw, tints);
+    if (baker_->want(pictureSources(), ThemeFormat::allShift(shownTints_))) {
+        const QVariantMap st = withSettingPictures(mergedSettings_);
+        if (st != shownSettings_) { shownSettings_ = st; emit settingsChanged(); }
+    }
+    const QVariantMap resolved = withPictures(lastDrawn_);
     if (resolved == resolvedPalette_) return;
     publishPalette(resolved);
 }

@@ -14,6 +14,7 @@ export interface CommandDecl {
 
 export const BUILTIN_KEY_DEFAULTS: Record<string, string> = {
   toggleSearch: "ctrl+KeyF",
+  back: "alt+ArrowLeft",
   playPause: "Space",
   rewind: "ArrowLeft",
   forward: "ArrowRight",

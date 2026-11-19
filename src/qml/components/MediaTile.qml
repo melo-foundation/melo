@@ -1,5 +1,6 @@
 import QtQuick
 import ".."
+import "attach.js" as Attach
 
 // The grid tile: thumbnail, optional duration badge, then title and a line of
 // meta.
@@ -41,6 +42,11 @@ Rectangle {
         // an edge only where the theme names one; a state without its own keeps the card's
         readonly property string edge: Theme.edgeKey(role, ground) || Theme.edgeKey("card", ground)
     }
+    // the picture's own frame, built only where the theme sets cardArt::edge
+    readonly property Item artBox: thumb
+    readonly property bool artFramed: Theme.partsOn && Theme.edgeKey("cardArt", ground).length > 0
+    onArtFramedChanged: Attach.sync(tile, artFramed, "CardArtEdge.qml", "cardArtEdge")
+    Component.onCompleted: if (artFramed) Attach.sync(tile, true, "CardArtEdge.qml", "cardArtEdge")
     // the edge over the picture, which reaches the card's own edge
     Loader {
         anchors.fill: parent
@@ -110,7 +116,7 @@ Rectangle {
             anchors.right: parent.right; anchors.bottom: parent.bottom
             anchors.margins: Theme.gap(4)
             width: durText.implicitWidth + 8; height: 16
-            radius: 2; color: Qt.rgba(0, 0, 0, 0.75)
+            radius: 2; color: Theme.badge
             Text {
                 id: durText
                 anchors.centerIn: parent
@@ -119,7 +125,7 @@ Rectangle {
                     const m = Math.floor(s / 60)
                     return m + ":" + String(s % 60).padStart(2, "0")
                 }
-                color: "white"
+                color: Theme.badgeInk
                 font { pixelSize: Theme.fs(10); family: Theme.fontFamily }
             }
         }

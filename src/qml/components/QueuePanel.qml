@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls as QQC
 import ".."
+import "attach.js" as Attach
 
 // Right-side queue panel:
 // page tabs, edge-to-edge 48px rows (64x36 thumbs), right-aligned header
@@ -306,6 +307,9 @@ Rectangle {
                 role: sel ? "selected"
                      : (autoplayItem || rowMa.containsMouse) ? "hover"
                      : ""
+                readonly property bool faced: Theme.rowFaced
+                onFacedChanged: Attach.sync(row, faced, "RowFace.qml", "rowFace")
+                Component.onCompleted: Attach.sync(row, faced, "RowFace.qml", "rowFace")
                 opacity: (panel.queueMode && model.played && !dragging) ? 0.5 : 1
 
                 Surface {   // autoplay accent edge

@@ -2,6 +2,7 @@
 #include "../plugins/PluginJsGuard.h"
 #include "ThemeFormat.h"
 #include "ThemeAssets.h"
+#include "PictureBake.h"
 #include "jsvalue.h"
 using ThemeFormat::kThemeVersion;
 using ThemeFormat::opacityJson;
@@ -26,6 +27,7 @@ using ThemeFormat::opacityJson;
 #include <QFontDatabase>
 #include <QSet>
 #include <QStandardPaths>
+#include <functional>
 #include <optional>
 
 // an undo step around an entry point; the ones it calls add none
@@ -82,7 +84,7 @@ static QJsonObject defaultSettingsJson() {
         {"spacingScale", 1}, {"controlScale", 1}, {"artScale", 1}, {"barScale", 1},
         {"fontWeight", 400}, {"titleFontSize", 12}, {"titleFontWeight", 0},
         {"viewTabs", "filled"}, {"chips", "pill"}, {"pageTabs", "underline"}, {"toggles", "segment"},
-        {"tabGap", 2}, {"pageTabGap", -1}, {"tabHeight", 22}, {"tabTrackPad", 4}, {"pageHeaderHeight", 40}, {"buttonGap", 2}, {"inputSelects", false}, {"buttonHeight", 22}, {"iconButtonSize", 26}, {"titleButtonSize", 0}, {"glyphSize", 14}, {"buttonPress", "none"},
+        {"tabGap", 2}, {"pageTabGap", -1}, {"tabHeight", 22}, {"tabTrackPad", 4}, {"rowEdge", "bottom"}, {"rowEdgeWidth", 1}, {"tabPad", -1}, {"pageHeaderHeight", 40}, {"buttonGap", 2}, {"inputSelects", false}, {"buttonHeight", 22}, {"iconButtonSize", 26}, {"titleButtonSize", 0}, {"glyphSize", 14}, {"buttonPress", "none"},
         {"sliderTrackHeight", 4}, {"sliderKnobSize", 12}, {"sliderKnobShape", "round"}, {"sliderKnobAspect", 1}, {"volumeTrackHeight", 0}, {"volumeKnobSize", 0}, {"volumeKnobAspect", 0}, {"volumeKnobShape", ""}, {"volumeTrackShape", ""}, {"volumeKnobInset", -1}, {"sliderTrackShape", "round"}, {"scrollbars", "bar"}, {"scrollbarGrip", "none"}, {"scrollbarWidth", 0}, {"skeletonStyle", "shimmer"}, {"scrubberShape", "round"}, {"scrubberHover", "grow"}, {"scrubberKnobSize", 0}, {"scrubberKnobShape", "round"}, {"scrubberKnobAspect", 1},
         {"toggleWidth", 36}, {"toggleHeight", 20}, {"toggleKnobShape", "round"}, {"toggleStyle", "switch"}, {"checkboxRadius", 2}, {"checkboxBorder", 1}, {"checkWeight", 2.5},
         {"titleButtons", "bare"}, {"toolButtons", "bare"}, {"transportButtons", "bare"},
@@ -303,7 +305,7 @@ static const char* kAppearanceKeys[] = {
     "header", "pageCorners", "windowBorderFit", "headerGroup",
     "borderSides", "borderLeft", "borderTop", "borderRight", "borderBottom", "borderOuterWidth", "borderInnerWidth", "borderSoftOuter", "borderSoftInner", "borderSoftBands", "borderSoftCurve", "borderTitle", "borderTitleRim", "borderTitleFade", "windowShape", "windowFrame", "borderMaximized", "windowRadiusBottom",
     "background",
-    "viewTabs", "chips", "pageTabs", "toggles", "tabGap", "pageTabGap", "tabHeight", "tabTrackPad", "pageHeaderHeight", "buttonGap", "inputSelects", "buttonHeight", "iconButtonSize", "titleButtonSize", "glyphSize", "buttonPress",
+    "viewTabs", "chips", "pageTabs", "toggles", "tabGap", "pageTabGap", "tabHeight", "tabTrackPad", "rowEdge", "rowEdgeWidth", "tabPad", "pageHeaderHeight", "buttonGap", "inputSelects", "buttonHeight", "iconButtonSize", "titleButtonSize", "glyphSize", "buttonPress",
     "sliderTrackHeight", "sliderKnobSize", "sliderKnobShape", "sliderKnobAspect", "sliderTrackShape", "volumeTrackHeight", "volumeKnobSize", "volumeKnobAspect", "volumeKnobShape", "volumeTrackShape", "volumeKnobInset", "sliderKnobInset", "scrollbars", "scrollbarGrip", "scrollbarWidth", "skeletonStyle", "scrubberShape", "scrubberHover", "scrubberKnobSize", "scrubberKnobShape", "scrubberKnobAspect", "scrubberKnobInset", "toggleWidth", "toggleHeight", "toggleKnobShape", "toggleStyle", "checkboxRadius", "checkboxBorder", "checkWeight",
     "titleButtons", "toolButtons", "transportButtons", "lockStyle", "lockPlace", "popupFrame", "cardArtCorners", "insets",
     "glyphs",
@@ -335,7 +337,7 @@ static const char* kBehaviourKeys[] = {
 // How a strip draws its selected one: the header's view tabs, the chips
 // on the home and library pages, the page tabs of the settings window and
 // the queue panel. Each takes filled, pill or underline.
-static const char* kControlsKeys[] = { "viewTabs", "chips", "pageTabs", "toggles", "tabGap", "pageTabGap", "tabHeight", "tabTrackPad", "pageHeaderHeight", "buttonGap",
+static const char* kControlsKeys[] = { "viewTabs", "chips", "pageTabs", "toggles", "tabGap", "pageTabGap", "tabHeight", "tabTrackPad", "rowEdge", "rowEdgeWidth", "tabPad", "pageHeaderHeight", "buttonGap",
                                       "inputSelects", "buttonPress", "cardArtCorners", "buttonHeight", "iconButtonSize", "titleButtonSize", "glyphSize", "titleButtons", "toolButtons",
                                       "transportButtons", "lockStyle", "lockPlace", "popupFrame", "sliderTrackHeight", "sliderKnobSize", "sliderKnobShape", "sliderKnobAspect", "volumeTrackHeight", "volumeKnobSize", "volumeKnobAspect", "volumeKnobShape", "volumeTrackShape", "volumeKnobInset",
                                       "sliderTrackShape", "sliderKnobInset", "scrollbars", "scrollbarGrip", "scrollbarWidth", "skeletonStyle", "scrubberShape", "scrubberHover", "scrubberKnobSize", "scrubberKnobShape", "scrubberKnobAspect", "scrubberKnobInset", "toggleWidth", "toggleHeight", "toggleKnobShape", "toggleStyle", "checkboxRadius", "checkboxBorder", "checkWeight" };
@@ -619,6 +621,8 @@ ThemeStore::ThemeStore(SettingsStore* settings, QObject* parent)
     loadUserThemes();
     loadUserPresets();
     activeId_ = QStringLiteral("system");
+    baker_ = new PictureBaker(PictureBake::cacheRoot(), this);
+    connect(baker_, &PictureBaker::shownChanged, this, &ThemeStore::showPictures);
     // The System theme follows the desktop, so it has to be told when the
     // desktop moves. Qt raises ApplicationPaletteChange when the platform theme
     // re-reads the scheme, and colorSchemeChanged when only light/dark flips;
@@ -926,9 +930,96 @@ QVariantMap ThemeStore::drawnPalette(const QJsonObject& raw, const QJsonArray& t
     return pal;
 }
 
+// ---- pictures under the All colours shift ----
+using PictureFn = std::function<QString(const QString&)>;
+// an image layer's params.src, in an entry or each of its layers
+static QVariant entryPictures(const QVariant& v, const PictureFn& fn) {
+    if (v.typeId() != QMetaType::QVariantMap) return v;
+    const auto layer = [&](const QVariant& lv) -> QVariant {
+        if (lv.typeId() != QMetaType::QVariantMap) return lv;
+        QVariantMap l = lv.toMap();
+        if (l.value(QStringLiteral("source")).toString() != QLatin1String("image")) return lv;
+        QVariantMap p = l.value(QStringLiteral("params")).toMap();
+        const QString src = p.value(QStringLiteral("src")).toString();
+        if (src.isEmpty()) return lv;
+        const QString to = fn(src);
+        if (to == src) return lv;
+        p[QStringLiteral("src")] = to;
+        l[QStringLiteral("params")] = p;
+        return l;
+    };
+    QVariantMap o = v.toMap();
+    if (o.contains(QStringLiteral("layers"))) {
+        QVariantList ls = o.value(QStringLiteral("layers")).toList();
+        bool moved = false;
+        for (QVariant& l : ls) { const QVariant n = layer(l); if (n != l) { l = n; moved = true; } }
+        if (!moved) return v;
+        o[QStringLiteral("layers")] = ls;
+        return o;
+    }
+    return layer(v);
+}
+// an untinted image glyph and an image background
+static QVariantMap settingPictures(const QVariantMap& st, const PictureFn& fn) {
+    QVariantMap out = st;
+    const QVariantMap glyphs = st.value(QStringLiteral("glyphs")).toMap();
+    QVariantMap g2 = glyphs;
+    for (auto it = g2.begin(); it != g2.end(); ++it) {
+        QVariantMap g = it.value().toMap();
+        const QString src = g.value(QStringLiteral("image")).toString();
+        if (src.isEmpty() || g.value(QStringLiteral("tint")).toBool()) continue;
+        const QString to = fn(src);
+        if (to != src) { g[QStringLiteral("image")] = to; it.value() = g; }
+    }
+    if (g2 != glyphs) out[QStringLiteral("glyphs")] = g2;
+    QVariantMap bg = st.value(QStringLiteral("background")).toMap();
+    const QString src = bg.value(QStringLiteral("src")).toString();
+    if (bg.value(QStringLiteral("type")).toString() == QLatin1String("image") && !src.isEmpty()) {
+        const QString to = fn(src);
+        if (to != src) { bg[QStringLiteral("src")] = to; out[QStringLiteral("background")] = bg; }
+    }
+    return out;
+}
+QStringList ThemeStore::pictureSources() const {
+    QStringList out;
+    const PictureFn take = [&](const QString& src) { if (!out.contains(src)) out << src; return src; };
+    for (auto it = lastDrawn_.constBegin(); it != lastDrawn_.constEnd(); ++it) entryPictures(it.value(), take);
+    settingPictures(mergedSettings_, take);
+    return out;
+}
+QVariantMap ThemeStore::withPictures(const QVariantMap& palette) const {
+    const QHash<QString, QString>& m = baker_->shown();
+    if (m.isEmpty()) return palette;
+    const PictureFn swap = [&](const QString& src) { return m.value(src, src); };
+    QVariantMap out = palette;
+    for (auto it = out.begin(); it != out.end(); ++it) it.value() = entryPictures(it.value(), swap);
+    return out;
+}
+QVariantMap ThemeStore::withSettingPictures(const QVariantMap& st) const {
+    const QHash<QString, QString>& m = baker_->shown();
+    if (m.isEmpty()) return st;
+    return settingPictures(st, [&](const QString& src) { return m.value(src, src); });
+}
+// asks for the pictures of what is drawn now; until they are baked the last
+// baked set stays on screen
+void ThemeStore::wantPictures() {
+    if (baker_->want(pictureSources(), ThemeFormat::allShift(shownTints_))) showPictures();
+}
+void ThemeStore::showPictures() {
+    const QVariantMap pal = withPictures(lastDrawn_);
+    if (pal != resolvedPalette_) publishPalette(pal);
+    const QVariantMap st = withSettingPictures(mergedSettings_);
+    if (st != shownSettings_) { shownSettings_ = st; emit settingsChanged(); }
+}
+
 void ThemeStore::applyPalette() {
     shownTints_ = currentTints();
-    const QVariantMap resolved = drawnPalette(rawPalette(), shownTints_);
+    lastDrawn_ = drawnPalette(rawPalette(), shownTints_);
+    if (baker_->want(pictureSources(), ThemeFormat::allShift(shownTints_))) {
+        const QVariantMap st = withSettingPictures(mergedSettings_);
+        if (st != shownSettings_) { shownSettings_ = st; emit settingsChanged(); }
+    }
+    const QVariantMap resolved = withPictures(lastDrawn_);
     ++placesGen_;
     ++revision_;
     emit revisionChanged();
@@ -1073,7 +1164,11 @@ void ThemeStore::rebuildSettings() {
         const bool settingsMoved = out != mergedSettings_;
         mergedSettings_ = out;
         dirty_ = dirty;
-        if (settingsMoved) emit settingsChanged();
+        if (settingsMoved) {
+            wantPictures();
+            const QVariantMap st = withSettingPictures(mergedSettings_);
+            if (st != shownSettings_) { shownSettings_ = st; emit settingsChanged(); }
+        }
         emit themeChanged();
     }
     if (qEnvironmentVariableIsSet("MELO_THEME_DEBUG"))
@@ -1887,7 +1982,7 @@ void ThemeStore::deletePreset(const QString& kind, const QString& id) {
 // the body savePreset would store, without storing it
 QJsonObject ThemeStore::currentBody(const QString& kind) const {
     if (kind == QLatin1String("palette"))
-        return QJsonObject::fromVariantMap(resolvedPalette_);
+        return QJsonObject::fromVariantMap(lastDrawn_);
     if (kind == QLatin1String("layout"))
         return QJsonObject::fromVariantMap(layoutDoc(mergedSettings_.value(QStringLiteral("barMain"), "rows").toString()));
     QJsonObject body;

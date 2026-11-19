@@ -5,6 +5,7 @@
 
 var DEFAULTS = {
     toggleSearch: "ctrl+KeyF",
+    back: "alt+ArrowLeft",
     playPause: "Space",
     rewind: "ArrowLeft",
     forward: "ArrowRight",
@@ -29,7 +30,7 @@ var DEFAULTS = {
     toggleVideoWindow: "ctrl+shift+KeyE",
 }
 
-var ORDER = ["toggleSearch", "playPause", "rewind", "forward", "nextTrack",
+var ORDER = ["toggleSearch", "back", "playPause", "rewind", "forward", "nextTrack",
              "prevTrack", "prevTrackAlt", "deleteTrack", "addToLibrary",
              "toggleCompact", "toggleMaximize",
              "toggleQueue", "toggleEq", "toggleVisualizer",
@@ -38,6 +39,7 @@ var ORDER = ["toggleSearch", "playPause", "rewind", "forward", "nextTrack",
 
 var LABELS = {
     toggleSearch: "Toggle search",
+    back: "Back",
     playPause: "Play / Pause",
     rewind: "Rewind 5s",
     forward: "Forward 5s",

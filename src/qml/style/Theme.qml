@@ -809,7 +809,7 @@ QtObject {
     // them their own. Editors must start a new entry from the inherited entry, not the
     // flat colour, or the fill or contrast is lost.
     readonly property var entryParents: ({ textOverArt: "text", control: "textSoft", controlOff: "borderStrong", controlHover: "text",
-                                           title: "chrome", skeleton: "button", input: "button", buttonHover: "hover", buttonPress: "hover", closeFace: "button", closeFaceHover: "buttonHover", titleButton: "button", titleButtonHover: "buttonHover", titleButtonActive: "buttonActive", titleButtonBorder: "border", titleButtonBorderHover: "borderStrong", titleButtonPress: "buttonPress", closeFacePress: "buttonPress", buttonDisabled: "button", buttonFocus: "button", inputFocus: "input", accentPress: "accentHover", menuRule: "border", close: "textDim", closeHover: "text", titleGlyph: "textDim", titleGlyphHover: "text", titleGlyphActive: "textOnActive", textOnTitle: "textDim", textOnSelected: "text", textDimOnSelected: "textDim", textOnButton: "text", textDimOnButton: "textDim", textOnActive: "textOnSelected", windowBorder: "borderStrong", windowBorderInner: "windowBorder", windowBorderOuter: "windowBorder", panelHeader: "panel", highlight: "accent",
+                                           title: "chrome", skeleton: "button", input: "button", buttonHover: "hover", buttonPress: "hover", closeFace: "button", closeFaceHover: "buttonHover", titleButton: "button", titleButtonHover: "buttonHover", titleButtonActive: "buttonActive", titleButtonBorder: "border", titleButtonBorderHover: "borderStrong", titleButtonPress: "buttonPress", tabFace: "button", tabFaceHover: "buttonHover", tabFacePress: "buttonPress", tabFaceActive: "buttonActive", closeFacePress: "buttonPress", buttonDisabled: "button", buttonFocus: "button", inputFocus: "input", accentPress: "accentHover", menuRule: "border", rowAlt: "row", close: "textDim", closeHover: "text", titleGlyph: "textDim", titleGlyphHover: "text", titleGlyphActive: "textOnActive", textOnTitle: "textDim", textOnSelected: "text", textDimOnSelected: "textDim", textOnButton: "text", textDimOnButton: "textDim", textOnActive: "textOnSelected", windowBorder: "borderStrong", windowBorderInner: "windowBorder", windowBorderOuter: "windowBorder", panelHeader: "panel", highlight: "accent",
                                            scrubber: "accent", graph: "accent", tabLine: "accent",
                                            sliderTrack: "button", sliderFill: "accent", toggleOff: "button", toggleOn: "accent",
                                            buttonActive: "selected", cardSelected: "selected", scrubberTrack: "button",
@@ -1276,7 +1276,7 @@ QtObject {
         // window, so following the window would paint a glass theme twice
         window: "#0f0f0f", page: "#00000000", chrome: "#151515", title: "#151515", skeleton: "#333333", panelHeader: "#151515", player: "#1a1a1a", panel: "#151515",
         dialog: "#1a1a1a", menu: "#222222", card: "#1a1a1a", button: "#222222",
-        hover: "#333333", selected: "#333333", toast: "#222222",
+        hover: "#333333", selected: "#333333", toast: "#222222", row: "#00000000",
         scrollbar: "#333333", tooltip: "#222222", scrubber: "#cc3333", graph: "#cc3333", tabLine: "#cc3333", highlight: "#cc3333",
         // the knobs follow nothing, so white is where a theme that names
         // neither leaves them
@@ -1317,7 +1317,7 @@ QtObject {
     readonly property var roleParents: ({ title: "chrome", skeleton: "button", windowBorder: "borderStrong",
                               windowBorderInner: "windowBorder", windowBorderOuter: "windowBorder", panelHeader: "panel", scrubber: "accent", graph: "accent", tabLine: "accent", highlight: "accent",
                               input: "button", buttonHover: "hover", buttonPress: "hover", closeFace: "button", closeFaceHover: "buttonHover",
-                              titleButton: "button", titleButtonHover: "buttonHover", titleButtonActive: "buttonActive", titleButtonBorder: "border", titleButtonBorderHover: "borderStrong", titleButtonPress: "buttonPress", closeFacePress: "buttonPress", buttonDisabled: "button", buttonFocus: "button", inputFocus: "input", accentPress: "accentHover", menuRule: "border",
+                              titleButton: "button", titleButtonHover: "buttonHover", titleButtonActive: "buttonActive", titleButtonBorder: "border", titleButtonBorderHover: "borderStrong", titleButtonPress: "buttonPress", tabFace: "button", tabFaceHover: "buttonHover", tabFacePress: "buttonPress", tabFaceActive: "buttonActive", closeFacePress: "buttonPress", buttonDisabled: "button", buttonFocus: "button", inputFocus: "input", accentPress: "accentHover", menuRule: "border", rowAlt: "row",
                               // A control's parts follow the control: a track is a
                               // button face, a fill is the accent, an active button is
                               // the selected surface.
@@ -1349,6 +1349,18 @@ QtObject {
     // in a binding that already reads p, so a palette with none costs nothing.
     // set once per palette, so the check in every face and ink is a bool
     readonly property bool scopedOn: p["@scoped"] === true
+    // a list row's resting face and its edge are built only while the palette has them
+    readonly property var rowKeys: {
+        const pl = p
+        let face = false, edge = false
+        for (const k in pl) {
+            if (k.charCodeAt(0) !== 114) continue
+            if (k === "row" || k === "rowAlt" || k.indexOf("row@") === 0 || k.indexOf("rowAlt@") === 0) face = true
+            else if (k.indexOf("row::edge") === 0 || k.indexOf("rowAlt::edge") === 0) edge = true
+        }
+        return ({ face: face, edge: edge })
+    }
+    readonly property bool rowFaced: rowKeys.face || rowKeys.edge
     readonly property bool partsOn: p["@parts"] === true
     function scoped(name, item) {
         if (!scopedOn || !item) return name
@@ -1572,6 +1584,9 @@ QtObject {
     readonly property color checkBoxBorder: roleColour("checkBoxBorder")
     readonly property color checkBoxInner: roleColour("checkBoxInner")
     readonly property color menuRule: p.menuRule !== undefined ? roleColour("menuRule") : border
+    // a card's duration badge and its words
+    readonly property color badge: p.badge !== undefined ? roleColour("badge") : Qt.rgba(0, 0, 0, 0.75)
+    readonly property color badgeInk: p.badgeInk !== undefined ? roleColour("badgeInk") : "#ffffff"
     // `player`, not `bar`: Theme.bar() is the player bar's SIZE function
     readonly property color player: roleColour("player")
     readonly property color panel: roleColour("panel")
@@ -1907,6 +1922,14 @@ QtObject {
         // grey under the finger loses the one thing it is there to say —
         // which button the dialog wants. It still sinks: `pressShift` is the
         // caller's, and the shift is what says the press landed.
+        // A tab's or chip's face is a choice that can be on, so it has faces of
+        // its own, which follow the button's until a theme sets them
+        if (kind === "tab" && disabled !== true) {
+            if (pressed === true && pressStyle !== "none") return "tabFacePress"
+            if (active === true) return "tabFaceActive"
+            if (hovered) return "tabFaceHover"
+            if (focused !== true) return "tabFace"
+        }
         if (kind === "accent") return hovered ? "accentHover" : "accent"
         // a dropdown drawn as an input keeps the input's face: it is a field,
         // and a field does not sink
@@ -1952,6 +1975,16 @@ QtObject {
     // around the tabs it holds
     readonly property real tabHeight: ts.tabHeight !== undefined ? Number(ts.tabHeight) : 22
     readonly property real tabTrackPad: ts.tabTrackPad !== undefined ? Number(ts.tabTrackPad) : 4
+    // a tab's and a chip's label padding, px a side: n or { left, right }; below 0 each style's own
+    readonly property var tabPad: ts.tabPad !== undefined ? ts.tabPad : -1
+    function tabPadOf(side, own) {
+        const t = tabPad
+        const v = typeof t === "number" ? t : t && t[side] !== undefined ? Number(t[side]) : -1
+        return v >= 0 ? v : own
+    }
+    // where a list row's ::edge draws: bottom | top | both | box, and how wide
+    readonly property string rowEdge: ts.rowEdge || "bottom"
+    readonly property real rowEdgeWidth: ts.rowEdgeWidth !== undefined ? Number(ts.rowEdgeWidth) : 1
     // a page header's tool row, its controls centred in it; unscaled, as tabHeight
     readonly property real pageHeaderHeight: ts.pageHeaderHeight !== undefined ? Number(ts.pageHeaderHeight) : 40
     // between two icon buttons in a group: the title bar's window buttons,

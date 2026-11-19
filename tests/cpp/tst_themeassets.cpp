@@ -11,6 +11,7 @@
 #include "SettingsStore.h"
 #include "SidecarService.h"
 #include "ThemeAssets.h"
+#include "PictureBake.h"
 #include "ThemeFormat.h"
 #include "ThemeStore.h"
 #include "ZipReader.h"
@@ -242,6 +243,38 @@ private slots:
         QVERIFY(QFile::exists(themes() + "/" + id + "/keys/rest@2x.png"));
         QCOMPARE(buttonSrc(read(themes() + "/" + id + ".json")["palette"].toObject().toVariantMap()),
                  QString("keys/rest.png"));
+    }
+
+    void theAllColoursShiftBakesThePictures() {
+        store_->setActive("custom-rel");
+        const QString orig = buttonSrc(store_->palette());
+        QCOMPARE(orig, QUrl::fromLocalFile(themes() + "/custom-rel/keys/rest.png").toString());
+        const QByteArray before = [&] { QFile f(themes() + "/custom-rel/keys/rest.png"); f.open(QIODevice::ReadOnly); return f.readAll(); }();
+        store_->setAllShift(0, 1, 120, "shift");
+        // the pictures swap once baked; until then the originals stay
+        QCOMPARE(buttonSrc(store_->palette()), orig);
+        QTRY_VERIFY(buttonSrc(store_->palette()) != orig);
+        const QString baked = buttonSrc(store_->palette());
+        QVERIFY(baked.startsWith(QUrl::fromLocalFile(dir_.path() + "/cache/shifted/").toString()));
+        QCOMPARE(QImage(QUrl(baked).toLocalFile()).pixel(0, 0),
+                 PictureBake::shiftPixel(qRgb(255, 0, 0), ThemeFormat::Shift{0, 1, 120, false}));
+        QCOMPARE(store_->picture(baked, 2), ThemeAssets::variant2x(baked));
+        QVERIFY(QFile::exists(QUrl(ThemeAssets::variant2x(baked)).toLocalFile()));
+        // export carries the originals
+        QVERIFY(store_->exportTheme("custom-rel", src_.path() + "/shifted-out.melotheme"));
+        QFile f(src_.path() + "/shifted-out.melotheme");
+        QVERIFY(f.open(QIODevice::ReadOnly));
+        const ZipReader z(f.readAll());
+        QCOMPARE(z.read("keys/rest.png"), before);
+        QCOMPARE(buttonSrc(QJsonDocument::fromJson(z.read("theme.json")).object()["palette"].toObject().toVariantMap()),
+                 QString("keys/rest.png"));
+        // no shift: the originals at once
+        store_->setAllShift(0, 1, 0, "shift");
+        QCOMPARE(buttonSrc(store_->palette()), orig);
+        // a value baked before comes back without waiting
+        store_->setAllShift(0, 1, 120, "shift");
+        QCOMPARE(buttonSrc(store_->palette()), baked);
+        store_->setAllShift(0, 1, 0, "shift");
     }
 
     void anAt2xPictureLoadsAboveRatioOne() {
