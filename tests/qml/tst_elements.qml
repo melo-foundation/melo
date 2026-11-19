@@ -1,0 +1,76 @@
+import QtQuick
+import QtTest
+import "../../src/qml"
+import "../../src/qml/components/appearance/elements.js" as E
+
+// elements.js is what Edit appearance shows: every role it names is a role
+// the theme draws, every element has a label and a parent that exists, and
+// every row is a kind the inspector can draw. The keys are checked against
+// kAppearanceKeys in tst_themekeys.
+Item {
+    TestCase {
+        name: "Elements"
+
+        // the roles a palette may set: surfaces, inks, the ones that follow
+        // another, the ones with a fallback, and the lines and accents
+        function knownRoles() {
+            const out = {}
+            for (const r of Theme.surfaceRoles) out[r] = 1
+            for (const r of Theme.inkRoles) out[r] = 1
+            for (const r in Theme.roleParents) { out[r] = 1; out[Theme.roleParents[r]] = 1 }
+            for (const r in Theme.roleFallback) out[r] = 1
+            for (const r of ["accent", "accentHover", "border", "borderStrong", "danger", "windowBorder"]) out[r] = 1
+            return out
+        }
+
+        function test_every_role_is_a_role() {
+            const known = knownRoles(), bad = []
+            for (const e of E.ELEMENTS)
+                for (const r of e.roles) if (known[r.r] === undefined) bad.push(e.id + "." + r.r)
+            compare(bad, [])
+        }
+
+        function test_every_element_has_a_label_and_a_parent() {
+            const ids = {}
+            for (const e of E.ELEMENTS) {
+                verify(e.label.length > 0, e.id)
+                verify(ids[e.id] === undefined, "twice: " + e.id)
+                ids[e.id] = 1
+            }
+            for (const e of E.ELEMENTS) {
+                if (e.id === "theme") { compare(e.parent, ""); continue }
+                verify(E.byId(e.parent) !== null, e.id + " -> " + e.parent)
+                // every chain ends at the whole theme
+                const c = E.chain(e.id)
+                compare(c[c.length - 1], "theme", e.id)
+            }
+        }
+
+        function test_every_row_has_a_kind_it_can_draw() {
+            const kinds = ["select", "slider", "opacity", "toggle", "inset", "layout", "font", "background"]
+            for (const e of E.ELEMENTS) for (const k of e.keys) {
+                verify(kinds.indexOf(k.kind) >= 0, e.id + "." + k.k + " " + k.kind)
+                verify(String(k.l || "").length > 0, e.id + "." + k.k + " has no label")
+                if (k.kind === "select" || k.kind === "background") verify(k.options.length > 1, e.id + "." + k.k)
+                if (k.kind === "slider" || k.kind === "opacity") verify(k.from < k.to, e.id + "." + k.k)
+                if (k.kind === "inset") verify(String(k.sub || "").length > 0, e.id + "." + k.k)
+            }
+        }
+
+        function test_rows_are_labels_not_sentences() {
+            // a row is a label: short, no full stop
+            for (const e of E.ELEMENTS) {
+                for (const r of e.roles) verify(r.l.length <= 20 && r.l.indexOf(".") < 0, r.l)
+                for (const k of e.keys) verify(k.l.length <= 22 && k.l.indexOf(".") < 0, k.l)
+            }
+        }
+
+        function test_the_card_has_its_rows() {
+            const c = E.byId("card")
+            compare(c.roles.map(r => r.l), ["Face", "Playing face", "Border", "Title", "Subtitle", "Text over art", "Loading"])
+            compare(c.roles.length + c.keys.length, 11)
+            compare(E.labelOf("scrub"), "Player bar · Scrub")
+            compare(E.chain("scrub"), ["scrub", "playerBar", "window", "theme"])
+        }
+    }
+}
