@@ -13,7 +13,7 @@ Item {
 
     readonly property var labels: [
         { label: "Rename…", act: () => {} },
-        { label: "Select places", act: () => {} },
+        { label: "Places…", act: () => {} },
         { label: "Assign by picking…", act: () => {} },
         { label: "Delete", act: () => {}, rule: true },
     ]

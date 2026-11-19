@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Window
 import ".."
+import "appearance"
 
 // The colour picker window: SV square, hue and alpha strips, code, old/new preview,
 // and the layer stack where the caller allows it.
@@ -10,9 +11,14 @@ import ".."
 // which an overlay inside a modal cannot.
 MeloWindow {
     id: picker
+    themeScope: "picker"
     title: "melo colour"
     heading: "Colour"
-    flags: Qt.Dialog | Qt.FramelessWindowHint   // a child of settings: above it, no taskbar entry
+    // single: one plain colour (a tint), compact, dropped beside what opened it
+    property bool single: false
+    property var tintInfo: null
+    flags: single ? (Qt.Popup | Qt.FramelessWindowHint)
+                  : (Qt.Dialog | Qt.FramelessWindowHint)   // a child of settings: above it, no taskbar entry
     onCloseRequested: picker.reject()
     minimumWidth: Theme.sp(300)
     minimumHeight: Math.round(chromeHeight + dialog.fullHeight)
@@ -156,10 +162,12 @@ MeloWindow {
         // unchanged number would return a new `stOwn` object, re-evaluate the
         // binding, and go round again.
         if (optionOf(name) === val) return
+        const before = Theme.seedChosen(sourceMode, stOwn)
         const o = ({})
-        for (const k in stOwn) o[k] = stOwn[k]
+        for (const k in before) o[k] = before[k]
         o[name] = val
-        stOwn = o
+        // chosen colours switched on, or more slots: what they show is stored as picks
+        stOwn = Theme.growChosen(sourceMode, Theme.seedChosen(sourceMode, o), Theme.chosenSlots(sourceMode, before))
         livePreview()
     }
     // The wheel edits one colour. A kind with a base shows the entry's colour as the
@@ -167,6 +175,105 @@ MeloWindow {
     // chosen one), or the kind's classic look with no stops.
     readonly property bool hasBase: sourceMode === "colour" || Theme.fillBase(sourceMode)
     readonly property bool hasPalette: Theme.fillPalette(sourceMode)
+    // Tints (ctx.tints): each colour of the selected layer may follow one,
+    // {id, l, c, h} or a grey's {id, l, dc, hue}; null follows none. A tinted
+    // colour is written with its tint, so it keeps following it.
+    property bool tintable: false
+    property var baseRef: null
+    property var stopRefs: []
+    property bool wholePart: false       // the target is every colour of the part
+    property string wholeTint: ""          // what All colours took last: a tint, or "" (own)
+    // the colour field, hue, alpha and code: only for a colour of its own
+    readonly property bool ownControls: !wholePart && editRef === null
+    function refAt(i) { return i < 0 ? baseRef : (stopRefs[i] || null) }
+    function target(i) { wholePart = false; editColour(i) }
+    function targetAll() { wholePart = true; wholeTint = "" }
+    // the tint itself, in a picker of its own; this one shows the new colour
+    property var tintPicker: null
+    function editTint(id, at) {
+        const t = tintById(id)
+        if (!t) return
+        if (!tintPicker) tintPicker = Qt.createComponent("ColorPicker.qml").createObject(picker, { transientParent: picker, single: true })
+        tintPicker.open(String(t.colour), ({ at: at, tint: t,
+            preview: (c) => ThemeBackend.previewTint(String(id), String(c)),
+            commit: (c) => {
+                ThemeBackend.setTint(String(id), String(c))
+                const r = editRef
+                if (r) { const col = ThemeBackend.tintColour(r, alpha); if (col.length) { loadOnWheel(Qt.color(col)); syncHex(true) } }
+                livePreview()
+            } }))
+    }
+    readonly property var editRef: editing < 0 ? baseRef : (stopRefs[editing] || null)
+    function tintsList() { return typeof ThemeBackend !== "undefined" ? ThemeBackend.tints : [] }
+    function tintById(id) { const ts = tintsList(); for (let i = 0; i < ts.length; ++i) if (ts[i].id === id) return ts[i]; return null }
+    function setEditRef(r) {
+        if (editing < 0) baseRef = r
+        else { const a = stopRefs.slice(); while (a.length <= editing) a.push(null); a[editing] = r; stopRefs = a }
+    }
+    // the selected colour follows a tint from where it is now: nothing moves
+    // With the layer itself selected (not one of its stops), its stops with a
+    // colour of their own follow too: the layer is the thing chosen.
+    function followTint(id) {
+        if (wholePart) { wholeTint = id; tintWholePart(id); return }
+        const layerWide = editing < 0 && stops.length > 0
+        if (!id.length) {
+            setEditRef(null)
+            if (layerWide) stopRefs = stops.map(() => null)
+            livePreview(); return
+        }
+        const r = ThemeBackend.tintRef(id, current.toString())
+        if (!r.ref) return
+        setEditRef(r.ref)
+        if (layerWide) stopRefs = stops.map((c, i) => { const q = ThemeBackend.tintRef(id, String(c)); return q.ref && !q.grey ? q.ref : (stopRefs[i] || null) })
+        livePreview()
+    }
+    // an offset moved: the colour is the tint's at that offset
+    function setOffset(key, v) {
+        const was = editRef
+        const r = Object.assign({}, editRef); r[key] = v
+        setEditRef(r)
+        // the layer moves as one: its stops on the same tint by the same amount
+        if (editing < 0 && stops.length) {
+            const old = Number(was[key] !== undefined ? was[key] : (key === "c" ? 1 : 0))
+            const st = stops.slice(), rs = stopRefs.slice()
+            for (let i = 0; i < rs.length; ++i) {
+                if (!rs[i] || rs[i].id !== was.id) continue
+                const q = Object.assign({}, rs[i])
+                const cur = Number(q[key] !== undefined ? q[key] : (key === "c" ? 1 : 0))
+                q[key] = key === "c" ? (old > 0 ? cur * v / old : v) : cur + (v - old)
+                rs[i] = q
+                const c = ThemeBackend.tintColour(q, Qt.color(st[i]).a)
+                if (c.length) st[i] = c
+            }
+            stopRefs = rs; stops = st
+        }
+        const c = ThemeBackend.tintColour(r, alpha)
+        if (c.length) { const was = loading; loading = true; loadOnWheel(Qt.color(c)); loading = was }
+        syncHex(true)
+        if (previewCb) previewTick.restart()
+    }
+    // every colour of every layer with a colour of its own follows the tint;
+    // greys stay as they are
+    function tintWholePart(id) {
+        const ls = layerEntries()
+        const refOf = (c) => { const r = ThemeBackend.tintRef(id, String(c)); return r.ref && !r.grey ? r.ref : null }
+        for (let i = 0; i < ls.length; ++i) {
+            let o = typeof ls[i] === "string" ? ({ colour: ls[i] }) : Object.assign({}, ls[i])
+            const base = refOf(Theme.colorOf(o, "#ffffff").toString())
+            if (id.length && base) o.tint = base
+            else if (!id.length) delete o.tint
+            if (o.params && Theme.isList(o.params.colours)) {
+                o.params = Object.assign({}, o.params)
+                const cs = Array.prototype.slice.call(o.params.colours)
+                const rs = cs.map(c => id.length ? refOf(c) : null)
+                if (rs.some(r => r !== null)) o.params.tints = rs; else delete o.params.tints
+            }
+            ls[i] = Object.keys(o).length === 1 && o.colour !== undefined ? o.colour : o
+        }
+        layers = ls
+        loadLayer(ls[layerAt])
+        syncHex(true); livePreview()
+    }
     property var stops: []                        // the palette, strings
     property int editing: -1                      // -1: the base colour, else a stop
     property string baseKept: "#ffffff"
@@ -185,12 +292,14 @@ MeloWindow {
     }
     function addStop() {
         if (stops.length >= 6) return
+        stopRefs = stopRefs.slice(0, stops.length).concat([null])
         const st = stops.slice(); st.push(stops.length ? stops[stops.length - 1] : current.toString()); stops = st
         editColour(stops.length - 1); livePreview()
     }
     function removeStop() {
         if (editing < 0 || stops.length === 0) return
         const st = stops.slice(); st.splice(editing, 1); stops = st
+        const rs = stopRefs.slice(); rs.splice(editing, 1); stopRefs = rs
         editing = st.length ? Math.min(editing, st.length - 1) : -1
         loadOnWheel(Theme.colorOf(editing < 0 ? baseKept : st[editing], "#ffffff"))
         syncHex(); livePreview()
@@ -206,6 +315,8 @@ MeloWindow {
         st[editing] = current.toString()
         const was = st[j]; st[j] = st[editing]; st[editing] = was
         stops = st
+        const rs = stopRefs.slice(); while (rs.length < st.length) rs.push(null)
+        const wr = rs[j]; rs[j] = rs[editing]; rs[editing] = wr; stopRefs = rs
         editing = j
         livePreview()
     }
@@ -352,6 +463,8 @@ MeloWindow {
         previewCb = c.preview !== undefined ? c.preview : null
         blendable = c.blend === true
         adaptable = c.adaptive === true
+        tintable = c.tints === true && typeof ThemeBackend !== "undefined"
+        wholePart = false
         // Layers are kept as written, so options this build does not know survive a round
         // trip. Theme.isList: an entry from the settings store carries a QVariantList,
         // which is not an Array.
@@ -381,8 +494,11 @@ MeloWindow {
         adHue = amt.x; adLum = amt.y; adSat = amt.z; adOpacity = amt.w
         const st = Theme.styledOf(raw)
         stSpeed = st.speed; stScale = st.scale; stAngle = st.angle; stSrc = st.src
-        stOwn = st.own
+        stOwn = Object.assign({}, st.own); delete stOwn.tints
         stops = st.colours.slice(); editing = -1
+        baseRef = raw !== null && typeof raw === "object" && raw.tint && typeof raw.tint === "object" ? raw.tint : null
+        const pr = raw !== null && typeof raw === "object" && raw.params ? raw.params.tints : null
+        stopRefs = stops.map((c, i) => pr && Theme.isList(pr) && pr[i] && typeof pr[i] === "object" ? pr[i] : null)
         layerOpacity = (raw !== null && typeof raw === "object" && raw.opacity !== undefined)
                        ? Math.max(0, Math.min(1, parseFloat(raw.opacity))) : 1
         layerPhase = (raw !== null && typeof raw === "object" && raw.phase !== undefined)
@@ -406,8 +522,9 @@ MeloWindow {
     function layerValue() {
         if (sourceMode === "colour" && layerOpacity >= 1 && layerPhase <= 0
             && blendMode === "normal" && layerMask === "all" && layerSpace === "window")
-            return current.toString()
+            return baseRef ? ({ colour: current.toString(), tint: baseRef }) : current.toString()
         const o = ({ colour: colour1.toString() })
+        if (baseRef && needsColour) o.tint = baseRef
         if (blendMode !== "normal") o.blend = blendMode
         if (layerOpacity < 1) o.opacity = Number(layerOpacity.toFixed(2))
         if (layerPhase > 0) o.phase = Number(layerPhase.toFixed(2))
@@ -425,6 +542,8 @@ MeloWindow {
             // no controls for, so opening a role here cannot flatten what a
             // later build wrote.
             for (const k in stOwn) o.params[k] = stOwn[k]
+            const rs = liveStops.map((c, i) => stopRefs[i] || null)
+            if (rs.some(r => r !== null)) o.params.tints = rs
         }
         if (sourceMode === "adaptive") {
             o.source = "adaptive"
@@ -498,6 +617,10 @@ MeloWindow {
     }
     function livePreview() {
         if (!loading) entryFrom = ""   // an edit by hand: no longer the swatch's
+        if (!loading && editRef) {
+            const r = ThemeBackend.tintRef(String(editRef.id), current.toString())
+            if (r.ref) setEditRef(r.ref)
+        }
         syncHex(); if (previewCb) previewTick.restart()
     }
     // Drop the code box's focus before syncing: syncHex skips a focused field, and
@@ -505,8 +628,11 @@ MeloWindow {
     function fromLever() { hexInput.focus = false; syncHex(true); livePreview() }
 
     function accept() {
-        picker.close()
+        // a preview still due would land after the commit
+        previewTick.stop()
+        previewCb = null
         const f = cb; cb = null
+        picker.close()
         if (!f) return
         const v = currentValue()
         remember(v)
@@ -593,17 +719,25 @@ MeloWindow {
 
     function open(entry, ctx) {
         picker.load(entry, ctx)
-        // the size this view was left at, else what this entry's controls need; a plain
-        // colour and a layered fill keep separate sizes, so one never opens at the other's
-        // (no Settings in a standalone test run: the natural size, then)
-        sizeView = picker.showSources ? "layers" : "plain"
-        const all = typeof Settings !== "undefined" ? Settings.uiGet("colourPickerSizes", null) : null
-        const kept = all ? all[sizeView] : null
-        width = kept && kept.w > 0 ? Math.max(minimumWidth, kept.w)
-                                   : Math.round(Theme.sp(picker.showSources ? 460 : 340))
-        userSized = kept && kept.h > 0
-        if (userSized) height = Math.max(minimumHeight, kept.h)
-        else fitHeight()
+        tintInfo = ctx && ctx.tint ? ctx.tint : null
+        if (single) {
+            // its content's size, beside the control that opened it; the
+            // compositor keeps a popup on screen
+            sizeForMode()
+            const at = ctx && ctx.at ? ctx.at : null
+            const host = at && at.Window.window ? at.Window.window : transientParent
+            if (at && host) {
+                transientParent = host
+                const p = at.mapToItem(null, at.width + Theme.gap(6), 0)
+                const sw = Screen.desktopAvailableWidth, sh = Screen.desktopAvailableHeight
+                x = Math.max(0, Math.min(host.x + p.x, sw > 0 ? sw - width : host.x + p.x))
+                y = Math.max(0, Math.min(host.y + p.y, sh > 0 ? sh - height : host.y + p.y))
+            }
+            visible = true
+            requestActivate()
+            return
+        }
+        sizeForMode()
         applyGlass()
         visible = true
         requestActivate()
@@ -619,9 +753,26 @@ MeloWindow {
     // fit would be read as someone dragging the frame.
     property real fitted: -1
     function fitHeight() {
-        fitted = Math.max(minimumHeight, Math.round(chromeHeight + dialog.fullHeight))
+        const sh = Screen.desktopAvailableHeight > 0 ? Screen.desktopAvailableHeight - Theme.gap(24) : 100000
+        fitted = Math.min(sh, Math.max(minimumHeight, Math.round(chromeHeight + dialog.fullHeight)))
         height = fitted
     }
+    // Each view has its own size: a plain colour, a tint, and a fill with
+    // layers. The size kept is the one someone dragged that view to, else
+    // the width it is laid out for and the height its content needs.
+    readonly property string sizeMode: single ? "tint" : showSources ? "layers" : "plain"
+    function sizeForMode() {
+        const all = typeof Settings !== "undefined" ? Settings.uiGet("colourPickerSize", null) : null
+        const kept = all && typeof all === "object" && all[sizeMode] ? all[sizeMode] : null
+        const sw = Screen.desktopAvailableWidth > 0 ? Screen.desktopAvailableWidth - Theme.gap(24) : 100000
+        width = Math.min(sw, kept && kept.w > 0 ? Math.max(minimumWidth, kept.w)
+                                                : Math.round(Theme.sp(sizeMode === "layers" ? 460 : 300)))
+        userSized = !!(kept && kept.h > 0)
+        if (userSized) height = Math.max(minimumHeight, kept.h)
+        else fitHeight()
+    }
+    // Simple and Advanced are different views of one entry
+    onSizeModeChanged: if (visible) sizeForMode()
     // Coalesced: a drag on the frame resizes per motion event, and the point
     // is the size it is let go at.
     onWidthChanged: if (visible) sizeKeep.restart()
@@ -629,31 +780,24 @@ MeloWindow {
         if (visible && Math.abs(height - fitted) > 1) userSized = true   // a drag on the frame
         if (visible) sizeKeep.restart()
     }
-    property string sizeView: "plain"
-    // Simple <-> Advanced while open: the other view's size, or a fit
-    onShowSourcesChanged: {
-        if (!visible) return
-        sizeView = showSources ? "layers" : "plain"
-        const all = typeof Settings !== "undefined" ? Settings.uiGet("colourPickerSizes", null) : null
-        const kept = all ? all[sizeView] : null
-        width = kept && kept.w > 0 ? Math.max(minimumWidth, kept.w) : Math.round(Theme.sp(showSources ? 460 : 340))
-        userSized = kept && kept.h > 0
-        if (userSized) height = Math.max(minimumHeight, kept.h)
-        else fitHeight()
-    }
     Timer {
         id: sizeKeep
         interval: 400
         onTriggered: {
             if (typeof Settings === "undefined") return
-            const all = Object.assign({}, Settings.uiGet("colourPickerSizes", null) || {})
+            const was = Settings.uiGet("colourPickerSize", null)
+            // by view; a size from before views had their own is dropped
+            const all = was && typeof was === "object" && was.w === undefined ? Object.assign({}, was) : ({})
             // only a height someone chose: one this fitted would stop it fitting again
-            all[picker.sizeView] = { w: Math.round(picker.width),
-                                     h: picker.userSized ? Math.round(picker.height) : 0 }
-            Settings.uiSet("colourPickerSizes", all)
+            all[picker.sizeMode] = ({ w: Math.round(picker.width), h: picker.userSized ? Math.round(picker.height) : 0 })
+            Settings.uiSet("colourPickerSize", all)
         }
     }
-    onVisibleChanged: Theme.previewing += visible ? 1 : -1
+    onVisibleChanged: {
+        Theme.previewing += visible ? 1 : -1
+        // a popup closed by a click elsewhere: as Cancel
+        if (!visible && single && cb) reject()
+    }
     // A popup does not dismiss itself: it is its own window, so a click inside
     // this one is not an outside click as far as the popup grab is concerned.
     // This eats the first press anywhere while it is open, as a menu does, and
@@ -682,7 +826,7 @@ MeloWindow {
         anchors.verticalCenter: parent.verticalCenter
         spacing: Theme.gap(3)
         // hidden where Simple could not edit the entry anyway
-        visible: picker.canDye
+        visible: picker.canDye && !picker.single && (picker.blendable || picker.adaptable)
         Repeater {
             model: ["simple", "advanced"]
             Surface {
@@ -969,11 +1113,195 @@ MeloWindow {
                                 }
                             }
 
+                            // ---- which colour the wheel edits: the base, then the palette's stops ----
+                            Flow {
+                                id: palette
+                                objectName: "paletteStops"
+                                width: parent.width
+                                spacing: Theme.gap(4)
+                                visible: picker.advanced && (picker.twoColours || (picker.tintable && picker.layerCount > 1))
+                                readonly property int tools: (picker.hasPalette && picker.stops.length < 6 ? 1 : 0)
+                                                           + (picker.hasPalette && picker.editing >= 0 ? 3 : 0)
+                                readonly property real swatchW: Math.min(Theme.ctl(40),
+                                    (width - tools * Theme.ctl(24) - Math.max(0, picker.colourCount + tools - 1) * spacing) / Math.max(1, picker.colourCount))
+                                component Swatch: Rectangle {
+                                    id: swc
+                                    property int at: -1
+                                    property string tag: ""
+                                    readonly property bool on: !picker.wholePart && picker.editing === at
+                                    // a colour that follows a tint: a dot in the tint's colour
+                                    readonly property var ref: picker.refAt(at)
+                                    readonly property var refTint: ref ? picker.tintById(ref.id) : null
+                                    width: Math.max(parent.swatchW, chipRow.implicitWidth + Theme.gap(10)); height: Theme.ctl(24)
+                                    radius: Theme.radiusSm
+                                    color: at < 0 ? picker.colour1 : picker.stopColour(at)
+                                    border.color: on ? Theme.accent : Theme.border
+                                    border.width: on ? 2 : 1
+                                    Row {
+                                        id: chipRow
+                                        anchors.centerIn: parent
+                                        spacing: Theme.gap(3)
+                                        Text {
+                                            anchors.verticalCenter: parent.verticalCenter
+                                            text: swc.tag
+                                            color: Theme.onFill(swc.color)
+                                            font { pixelSize: Theme.fs(11); family: Theme.fontFamily; weight: Theme.weightMedium }
+                                        }
+                                        // follows a tint: a dot in its colour
+                                        Rectangle {
+                                            anchors.verticalCenter: parent.verticalCenter
+                                            visible: swc.refTint !== null
+                                            width: 7; height: 7; radius: 3.5
+                                            color: swc.refTint ? swc.refTint.colour : "transparent"
+                                            border.width: 1; border.color: Theme.onFill(swc.color)
+                                        }
+                                    }
+                                    MouseArea { anchors.fill: parent; onClicked: picker.target(parent.at) }
+                                }
+                                // every colour of the part, greys left as they are
+                                Rectangle {
+                                    objectName: "chipAll"
+                                    visible: picker.tintable
+                                    width: allText.implicitWidth + Theme.gap(12); height: Theme.ctl(24)
+                                    radius: Theme.radiusSm
+                                    color: Theme[Theme.faceOf("button", allMa.containsMouse, false)]
+                                    border.color: picker.wholePart ? Theme.accent : Theme.border
+                                    border.width: picker.wholePart ? 2 : 1
+                                    InkText { id: allText; anchors.centerIn: parent; text: "All colours"; ink: "text"
+                                              font { pixelSize: Theme.fs(11); family: Theme.fontFamily; weight: Theme.weightMedium } }
+                                    MouseArea { id: allMa; anchors.fill: parent; hoverEnabled: true; onClicked: picker.targetAll() }
+                                }
+                                Swatch { objectName: "chipBase"; visible: picker.hasBase; at: -1; tag: "base" }
+                                Repeater {
+                                    model: picker.stops.length
+                                    Swatch { required property int index; objectName: "chip" + (index + 1); at: index; tag: String(index + 1) }
+                                }
+                                component Tool: Rectangle {
+                                    id: tool
+                                    property string glyph
+                                    signal go()
+                                    // a stop at the end of the row has nowhere
+                                    // to move: no hover, no press, no sink
+                                    readonly property bool hovered: tool.enabled && tMa.containsMouse
+                                    readonly property bool held: tool.enabled && tMa.pressed
+                                    width: Theme.ctl(24); height: Theme.ctl(24)
+                                    radius: Theme.radiusSm
+                                    color: Theme[Theme.faceOf("button", hovered, held)]
+                                    border.color: hovered ? Theme.borderStrong : Theme.border
+                                    InkText { anchors.centerIn: parent; text: tool.glyph; ink: "textDim"
+                                           anchors.horizontalCenterOffset: Theme.pressShift(tool.held)
+                                           anchors.verticalCenterOffset: Theme.pressShift(tool.held)
+                                           font { pixelSize: Theme.fs(13); family: Theme.fontFamily } }
+                                    opacity: enabled ? 1 : 0.4
+                                    MouseArea { id: tMa; anchors.fill: parent; hoverEnabled: true; onClicked: tool.go() }
+                                }
+                                Tool {
+                                    objectName: "stopLeft"
+                                    visible: picker.hasPalette && picker.editing >= 0
+                                    enabled: picker.editing > 0
+                                    glyph: "◀"; onGo: picker.moveStop(-1)
+                                }
+                                Tool {
+                                    objectName: "stopRight"
+                                    visible: picker.hasPalette && picker.editing >= 0
+                                    enabled: picker.editing >= 0 && picker.editing < picker.stops.length - 1
+                                    glyph: "▶"; onGo: picker.moveStop(1)
+                                }
+                                Tool { visible: picker.hasPalette && picker.stops.length < 6; glyph: "+"; onGo: picker.addStop() }
+                                Tool { visible: picker.hasPalette && picker.editing >= 0; glyph: "−"; onGo: picker.removeStop() }
+                            }
+
+                    // ---- where the selected colour comes from: its own, or a tint ----
+                    Flow {
+                        id: sourceRow
+                        objectName: "pickerSource"
+                        width: parent.width
+                        spacing: Theme.gap(4)
+                        visible: picker.tintable && picker.needsColour
+                        readonly property string from: picker.wholePart ? picker.wholeTint : (picker.editRef ? String(picker.editRef.id) : "")
+                        InkText { text: "Colour from"; ink: "textDim"; height: Theme.ctl(22); verticalAlignment: Text.AlignVCenter
+                                  font { pixelSize: Theme.fs(11); family: Theme.fontFamily } }
+                        PushButton { objectName: "fromOwn"; height: Theme.ctl(22); fontSize: 10; label: "Own"
+                                     active: sourceRow.from === ""
+                                     onClicked: picker.followTint("") }
+                        Repeater {
+                            model: picker.tintable ? picker.tintsList() : []
+                            PushButton {
+                                required property var modelData
+                                objectName: "from:" + modelData.name
+                                height: Theme.ctl(22); fontSize: 10
+                                label: modelData.name + "   "
+                                active: sourceRow.from === String(modelData.id)
+                                onClicked: picker.followTint(String(modelData.id))
+                                Rectangle { anchors.right: parent.right; anchors.rightMargin: Theme.gap(5); anchors.verticalCenter: parent.verticalCenter
+                                            width: Theme.ctl(10); height: Theme.ctl(10); radius: 2
+                                            color: parent.modelData.colour; border.width: 1; border.color: Theme.border }
+                            }
+                        }
+                        PushButton { objectName: "fromNew"; height: Theme.ctl(22); fontSize: 10; label: "New tint…"
+                                     onClicked: picker.followTint(ThemeBackend.addTint(picker.current.toString(), "")) }
+                    }
+                    // ---- a colour from a tint: the tint, the offsets, the colour they give ----
+                    Column {
+                        objectName: "pickerTinted"
+                        width: parent.width
+                        spacing: Theme.gap(6)
+                        visible: picker.tintable && picker.needsColour && !picker.ownControls && (picker.editRef !== null || picker.wholeTint.length > 0)
+                        Row {
+                            spacing: Theme.gap(6)
+                            readonly property var t: picker.tintById(picker.wholePart ? picker.wholeTint : (picker.editRef ? picker.editRef.id : ""))
+                            Rectangle { anchors.verticalCenter: parent.verticalCenter; width: Theme.ctl(22); height: Theme.ctl(22); radius: Theme.radiusSm
+                                        color: parent.t ? parent.t.colour : "transparent"; border.width: 1; border.color: Theme.border }
+                            InkText { anchors.verticalCenter: parent.verticalCenter; text: parent.t ? parent.t.name : ""; ink: "text"
+                                      font { pixelSize: Theme.fs(12); family: Theme.fontFamily; weight: Theme.weightMedium } }
+                            InkText { anchors.verticalCenter: parent.verticalCenter; text: parent.t ? parent.t.colour : ""; ink: "textDim"
+                                      font { pixelSize: Theme.fs(11); family: Theme.fontFamily } }
+                            PushButton { objectName: "editTint"; anchors.verticalCenter: parent.verticalCenter; height: Theme.ctl(22); fontSize: 10
+                                         label: "Edit tint…"; onClicked: picker.editTint(String(parent.t.id), this) }
+                        }
+                        // the selected colour against its tint
+                        Repeater {
+                            model: picker.editRef === null || picker.wholePart ? [] : (picker.editRef.dc !== undefined
+                                   ? [{ k: "l", t: "Lightness", f: -0.6, to: 0.6, st: 0.01 }, { k: "dc", t: "Saturation", f: -0.2, to: 0.2, st: 0.002 }]
+                                   : [{ k: "l", t: "Lightness", f: -0.6, to: 0.6, st: 0.01 }, { k: "c", t: "Saturation", f: 0, to: 3, st: 0.02 },
+                                      { k: "h", t: "Hue shift", f: -180, to: 180, st: 1 }])
+                            Row {
+                                required property var modelData
+                                objectName: "tintOffset:" + modelData.k
+                                width: parent.width
+                                height: Theme.ctl(22)
+                                spacing: Theme.gap(6)
+                                readonly property real v: Number(picker.editRef[modelData.k] !== undefined ? picker.editRef[modelData.k]
+                                                                 : (modelData.k === "c" ? 1 : 0))
+                                InkText { width: Theme.sp(70); anchors.verticalCenter: parent.verticalCenter; text: parent.modelData.t; ink: "textDim"
+                                          font { pixelSize: Theme.fs(11); family: Theme.fontFamily } }
+                                MSlider { width: parent.width - Theme.sp(70) - Theme.sp(48) - 2 * Theme.gap(6); anchors.verticalCenter: parent.verticalCenter
+                                          from: parent.modelData.f; to: parent.modelData.to; step: parent.modelData.st; value: parent.v
+                                          onLiveChanged: if (dragging) picker.setOffset(parent.modelData.k, live)
+                                          onCommitted: (x) => picker.setOffset(parent.modelData.k, x) }
+                                InkText { width: Theme.sp(48); anchors.verticalCenter: parent.verticalCenter; horizontalAlignment: Text.AlignRight; ink: "text"
+                                          text: parent.modelData.k === "c" ? "×" + parent.v.toFixed(2)
+                                                : parent.modelData.k === "h" ? (parent.v >= 0 ? "+" : "") + Math.round(parent.v) + "°"
+                                                : (parent.v >= 0 ? "+" : "") + parent.v.toFixed(parent.modelData.k === "dc" ? 3 : 2)
+                                          font { pixelSize: Theme.fs(11); family: Theme.fontFamily } }
+                            }
+                        }
+                        // the colour this gives, to read, not to set
+                        Row {
+                            objectName: "tintResult"
+                            visible: !picker.wholePart
+                            spacing: Theme.gap(6)
+                            Rectangle { anchors.verticalCenter: parent.verticalCenter; width: Theme.ctl(40); height: Theme.ctl(22); radius: Theme.radiusSm
+                                        color: picker.current; border.width: 1; border.color: Theme.border }
+                            InkText { anchors.verticalCenter: parent.verticalCenter; text: picker.current.toString(); ink: "textDim"
+                                      font { pixelSize: Theme.fs(11); family: Theme.fontFamily } }
+                        }
+                    }
                     // ---- SV square: hue base + white->transparent + transparent->black ----
                     Rectangle {
                         id: svBox
                         objectName: "saturationValue"
-                        visible: picker.needsColour
+                        visible: picker.needsColour && picker.ownControls
                         width: parent.width
                         height: Theme.ctl(dialog.compact ? 72 : 104)
                         radius: Theme.radiusSm
@@ -1018,7 +1346,7 @@ MeloWindow {
                     // ---- hue strip ----
                     Rectangle {
                         objectName: "hueStrip"
-                        visible: picker.needsColour
+                        visible: picker.needsColour && picker.ownControls
                         width: parent.width
                         height: Theme.ctl(14)
                         radius: Theme.radiusSm
@@ -1052,7 +1380,7 @@ MeloWindow {
                     // ---- alpha strip ----
                     Item {
                         objectName: "alphaStrip"
-                        visible: picker.needsColour
+                        visible: picker.needsColour && picker.ownControls
                         width: parent.width
                         height: Theme.ctl(14)
                         InkText {
@@ -1094,7 +1422,7 @@ MeloWindow {
                     Surface {   // the colour as hex, beside the colour it is
                         // ...and gone where there is no colour: a rainbow, an
                         // adaptive surface and a filter have none
-                        visible: picker.needsColour
+                        visible: picker.needsColour && picker.ownControls
                         width: parent.width
                         height: Theme.ctl(24)
                         radius: Theme.radiusMd
@@ -1124,6 +1452,23 @@ MeloWindow {
                         }
                     }
 
+                    // a tint: its name, how many places follow it, its own shift
+                    Column {
+                        id: tintInfoCol
+                        objectName: "pickerTintInfo"
+                        width: parent.width
+                        spacing: Theme.gap(4)
+                        visible: picker.single && picker.tintInfo !== null
+                        readonly property var live: picker.tintInfo ? picker.tintById(picker.tintInfo.id) : null
+                        Row {
+                            spacing: Theme.gap(8)
+                            InkText { text: tintInfoCol.live ? tintInfoCol.live.name : ""; ink: "text"
+                                      font { pixelSize: Theme.fs(12); family: Theme.fontFamily; weight: Theme.weightMedium } }
+                            InkText { text: tintInfoCol.live ? tintInfoCol.live.places + " places" : ""; ink: "textDim"
+                                      font { pixelSize: Theme.fs(11); family: Theme.fontFamily } }
+                        }
+                        TintShiftRows { width: parent.width; controlWidth: Theme.sp(110); menu: pickerMenu; tint: tintInfoCol.live || ({}) }
+                    }
                     EntryChip {
                         width: parent.width; height: Theme.ctl(100)
                         visible: !picker.needsColour
@@ -1160,74 +1505,6 @@ MeloWindow {
                             picker.livePreview()
                         }
                     }
-
-                            // ---- which colour the wheel edits: the base, then the palette's stops ----
-                            Flow {
-                                id: palette
-                                objectName: "paletteStops"
-                                width: parent.width
-                                spacing: Theme.gap(4)
-                                visible: picker.advanced && picker.twoColours
-                                readonly property int tools: (picker.hasPalette && picker.stops.length < 6 ? 1 : 0)
-                                                           + (picker.hasPalette && picker.editing >= 0 ? 3 : 0)
-                                readonly property real swatchW: Math.min(Theme.ctl(40),
-                                    (width - tools * Theme.ctl(24) - Math.max(0, picker.colourCount + tools - 1) * spacing) / Math.max(1, picker.colourCount))
-                                component Swatch: Rectangle {
-                                    property int at: -1
-                                    property string tag: ""
-                                    readonly property bool on: picker.editing === at
-                                    width: parent.swatchW; height: Theme.ctl(24)
-                                    radius: Theme.radiusSm
-                                    color: at < 0 ? picker.colour1 : picker.stopColour(at)
-                                    border.color: on ? Theme.accent : Theme.border
-                                    border.width: on ? 2 : 1
-                                    Text {
-                                        anchors.centerIn: parent
-                                        text: parent.tag
-                                        color: Theme.onFill(parent.color)
-                                        font { pixelSize: Theme.fs(11); family: Theme.fontFamily; weight: Theme.weightMedium }
-                                    }
-                                    MouseArea { anchors.fill: parent; onClicked: picker.editColour(parent.at) }
-                                }
-                                Swatch { visible: picker.hasBase; at: -1; tag: "base" }
-                                Repeater {
-                                    model: picker.stops.length
-                                    Swatch { required property int index; at: index; tag: String(index + 1) }
-                                }
-                                component Tool: Rectangle {
-                                    id: tool
-                                    property string glyph
-                                    signal go()
-                                    // a stop at the end of the row has nowhere
-                                    // to move: no hover, no press, no sink
-                                    readonly property bool hovered: tool.enabled && tMa.containsMouse
-                                    readonly property bool held: tool.enabled && tMa.pressed
-                                    width: Theme.ctl(24); height: Theme.ctl(24)
-                                    radius: Theme.radiusSm
-                                    color: Theme[Theme.faceOf("button", hovered, held)]
-                                    border.color: hovered ? Theme.borderStrong : Theme.border
-                                    InkText { anchors.centerIn: parent; text: tool.glyph; ink: "textDim"
-                                           anchors.horizontalCenterOffset: Theme.pressShift(tool.held)
-                                           anchors.verticalCenterOffset: Theme.pressShift(tool.held)
-                                           font { pixelSize: Theme.fs(13); family: Theme.fontFamily } }
-                                    opacity: enabled ? 1 : 0.4
-                                    MouseArea { id: tMa; anchors.fill: parent; hoverEnabled: true; onClicked: tool.go() }
-                                }
-                                Tool {
-                                    objectName: "stopLeft"
-                                    visible: picker.hasPalette && picker.editing >= 0
-                                    enabled: picker.editing > 0
-                                    glyph: "◀"; onGo: picker.moveStop(-1)
-                                }
-                                Tool {
-                                    objectName: "stopRight"
-                                    visible: picker.hasPalette && picker.editing >= 0
-                                    enabled: picker.editing >= 0 && picker.editing < picker.stops.length - 1
-                                    glyph: "▶"; onGo: picker.moveStop(1)
-                                }
-                                Tool { visible: picker.hasPalette && picker.stops.length < 6; glyph: "+"; onGo: picker.addStop() }
-                                Tool { visible: picker.hasPalette && picker.editing >= 0; glyph: "−"; onGo: picker.removeStop() }
-                            }
 
             // ---- a fill's levers ----
                     Column {

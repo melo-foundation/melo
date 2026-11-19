@@ -1,0 +1,135 @@
+#include <QtTest>
+#include <QDir>
+#include <QFile>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QTemporaryDir>
+#include "SettingsStore.h"
+#include "SidecarService.h"
+#include "ThemeFormat.h"
+#include "ThemeStore.h"
+
+// The draft: every look edit is an edit of the active theme, Save keeps it,
+// a switch drops it, Export carries it; size and behaviour are never in it.
+// A real ThemeStore over a temp MELO_CONFIG_DIR.
+class TestThemeDraft : public QObject {
+    Q_OBJECT
+
+    QTemporaryDir dir_;
+    SidecarService* sidecar_ = nullptr;
+    SettingsStore* settings_ = nullptr;
+    ThemeStore* store_ = nullptr;
+
+    QString themes() const { return dir_.path() + "/themes"; }
+    static QJsonObject read(const QString& path) {
+        QFile f(path);
+        return f.open(QIODevice::ReadOnly) ? QJsonDocument::fromJson(f.readAll()).object() : QJsonObject{};
+    }
+    static void write(const QString& path, const QJsonObject& o) {
+        QFile f(path);
+        QVERIFY(f.open(QIODevice::WriteOnly));
+        f.write(QJsonDocument(o).toJson());
+    }
+    static QJsonObject theme(const QString& id, const QJsonObject& settings) {
+        return QJsonObject{{"version", ThemeFormat::kThemeVersion}, {"id", id}, {"name", id},
+                           {"palette", QJsonObject{{"window", "#101010"}, {"text", "#eeeeee"}}},
+                           {"settings", settings}};
+    }
+    QVariant live(const char* key) const { return store_->settings().value(QLatin1String(key)); }
+
+private slots:
+    void initTestCase() {
+        QVERIFY(dir_.isValid());
+        qputenv("MELO_CONFIG_DIR", dir_.path().toLocal8Bit());
+        QVERIFY(QDir().mkpath(themes()));
+        write(themes() + "/bare.json", theme("bare", {}));
+        write(themes() + "/sized.json", theme("sized", {{"uiScale", 0.8}, {"fadeMode", "fade"},
+                                                        {"cardArtCorners", "square"}}));
+        sidecar_ = new SidecarService(this);
+        settings_ = new SettingsStore(sidecar_, this);
+        store_ = new ThemeStore(settings_, this);
+    }
+
+    void anEditToAMissingPartIsAnEdit() {
+        store_->setActive(QStringLiteral("bare"));
+        QCOMPARE(store_->activeId(), QStringLiteral("bare"));
+        QVERIFY(!store_->dirty());
+        store_->setThemeSetting(QStringLiteral("cardArtCorners"), QStringLiteral("round"));
+        QVERIFY(store_->dirty());
+        QVERIFY(store_->partDirty(QStringLiteral("controls")));
+    }
+
+    void saveAddsThePart() {
+        QVERIFY(store_->saveActive());
+        QVERIFY(!store_->dirty());
+        const QJsonObject f = read(themes() + "/bare.json");
+        QCOMPARE(f["settings"].toObject()["cardArtCorners"].toString(), QStringLiteral("round"));
+        QVERIFY(store_->partsOfTheme(QStringLiteral("bare")).contains(QStringLiteral("controls")));
+    }
+
+    void exportLiveCarriesTheEdit() {
+        store_->setPaletteColor(QStringLiteral("text"), QStringLiteral("#ff0000"));
+        store_->setThemeSetting(QStringLiteral("glassBlur"), QStringLiteral("focus"));
+        QVERIFY(store_->dirty());
+        const QString path = dir_.path() + "/live.json";
+        QVERIFY(store_->exportLive(path));
+        const QJsonObject f = read(path);
+        QCOMPARE(f["palette"].toObject()["text"].toString(), QStringLiteral("#ff0000"));
+        QCOMPARE(f["settings"].toObject()["glassBlur"].toString(), QStringLiteral("focus"));
+        // the saved file is untouched and it imports
+        QCOMPARE(read(themes() + "/bare.json")["palette"].toObject()["text"].toString(), QStringLiteral("#eeeeee"));
+        QVERIFY(!store_->importTheme(path).isEmpty());
+    }
+
+    void exportLiveCarriesAnArrangedBar() {
+        QVariantMap doc = store_->layoutDoc(QStringLiteral("rows"));
+        doc["height"] = 99;
+        store_->setLayoutOverride(QStringLiteral("barMain"), doc);
+        QVERIFY(store_->dirty());
+        const QString path = dir_.path() + "/live-bar.json";
+        QVERIFY(store_->exportLive(path));
+        const QJsonObject f = read(path);
+        const QString lid = f["settings"].toObject()["barMain"].toString();
+        QCOMPARE(f["layouts"].toObject()[lid].toObject()["height"].toInt(), 99);
+    }
+
+    void aSwitchLeavesNoEditBehind() {
+        store_->setActive(QStringLiteral("sized"));
+        QVERIFY(!store_->dirty());
+        QVERIFY(!store_->hasLayoutOverride(QStringLiteral("barMain")));
+        QCOMPARE(live("cardArtCorners").toString(), QStringLiteral("square"));
+        store_->setActive(QStringLiteral("bare"));
+        QCOMPARE(live("cardArtCorners").toString(), QStringLiteral("round"));
+        // glassBlur was an edit on bare, never saved: the default again
+        store_->setActive(QStringLiteral("sized"));
+        QCOMPARE(live("glassBlur").toString(), QStringLiteral("off"));
+        QVERIFY(!store_->dirty());
+    }
+
+    void sizeAndBehaviourAreNotTheTheme() {
+        store_->setThemeSetting(QStringLiteral("uiScale"), 1.3);
+        store_->setThemeSetting(QStringLiteral("fadeMode"), QStringLiteral("off"));
+        QVERIFY(!store_->dirty());
+        store_->setActive(QStringLiteral("bare"));
+        store_->setActive(QStringLiteral("sized"));
+        QCOMPARE(live("uiScale").toDouble(), 1.3);
+        QCOMPARE(live("fadeMode").toString(), QStringLiteral("off"));
+        QVERIFY(!store_->partsOfTheme(QStringLiteral("sized")).contains(QStringLiteral("size")));
+    }
+
+    void saveAsWritesWhatIsOnScreen() {
+        store_->setActive(QStringLiteral("bare"));
+        store_->setPaletteColor(QStringLiteral("window"), QStringLiteral("#203040"));
+        const QString id = store_->saveThemeAs(QStringLiteral("bare 2"), {});
+        QVERIFY(!id.isEmpty());
+        QCOMPARE(store_->activeId(), id);
+        QVERIFY(!store_->dirty());
+        const QJsonObject f = read(themes() + "/" + id + ".json");
+        QCOMPARE(f["palette"].toObject()["window"].toString(), QStringLiteral("#203040"));
+        QVERIFY(!f["settings"].toObject().contains("uiScale"));
+        QVERIFY(!f["settings"].toObject().contains("fadeMode"));
+    }
+};
+
+QTEST_MAIN(TestThemeDraft)
+#include "tst_themedraft.moc"

@@ -1035,5 +1035,24 @@ Item {
             compare(preview, "#315080")
             compare(committed, null)
         }
-    }
+    
+        // a colour that follows a tint comes back out with its tint: the base
+        // of a layer, and each stop of a gradient by its place
+        function test_tints_ride_through() {
+            const brass = { id: "t1", l: 0.05, c: 1, h: 0 }
+            const entry = { layers: [{ colour: "#202830", tint: brass },
+                                     { colour: "#c08040", source: "gradient",
+                                       params: { speed: 0, scale: 1, angle: 90, colours: ["#c08040", "#806030"],
+                                                 tints: [brass, null] } }] }
+            picker.open(entry, { commit: (v) => committed = v })
+            picker.selectLayer(1)
+            picker.editColour(1)
+            picker.accept()
+            verify(committed !== null)
+            compare(committed.layers[0].tint.id, "t1")
+            compare(committed.layers[1].params.tints[0].id, "t1")
+            compare(committed.layers[1].params.tints[1], null)
+            compare(committed.layers[1].params.colours.length, 2)
+        }
+}
 }

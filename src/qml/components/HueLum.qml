@@ -24,9 +24,18 @@ Item {
     // A ShaderEffect reads only items in its own window; otherwise Qt refuses and
     // warns ("Cannot use same item on different windows"). A reader of the main
     // ground in another window reads that window's ground (Theme.groundOf), and a
-    // ground is sampled through its readItem, which has the video in it.
+    // ground is sampled through its readItem, which has the pictures in it. A reader
+    // inside a picture reads the ground's own layer: the copy holds the reader, and a
+    // texture that contains its own reader renders empty.
     readonly property Item ground: Theme.groundFor(backdrop, root.Window.window)
-    readonly property Item src: Theme.sampled(backdrop, root.Window.window)
+    readonly property Item src: Theme.sampled(backdrop, root.Window.window, inPicture)
+    // set, not bound: found by a walk up, once per instance
+    property bool inPicture: false
+    function findPicture() {
+        for (let p = parent; p; p = p.parent)
+            if (p instanceof GroundPicture) return true
+        return false
+    }
     readonly property bool ready: src !== null
         && src.Window.window === root.Window.window
     // The backdrop is always a layer, read with srcRect; one that is not is made one
@@ -123,8 +132,8 @@ Item {
         }
         return null
     }
-    Component.onCompleted: { scroller = findScroller(); blank = Theme.blankFor(Window.window); ensureLayer(); updateRect(); recount() }
-    Window.onWindowChanged: { scroller = findScroller(); blank = Theme.blankFor(Window.window); updateRect() }
+    Component.onCompleted: { scroller = findScroller(); inPicture = findPicture(); blank = Theme.blankFor(Window.window); ensureLayer(); updateRect(); recount() }
+    Window.onWindowChanged: { scroller = findScroller(); inPicture = findPicture(); blank = Theme.blankFor(Window.window); updateRect() }
     // set, not bound: finding it can build the window's FillCache, a binding loop
     property Item blank: null
     Connections {

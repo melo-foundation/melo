@@ -1,5 +1,8 @@
 #pragma once
+#include <cmath>
 #include <functional>
+#include <QHash>
+#include <QJsonArray>
 #include <QMap>
 #include <QJsonObject>
 #include <QJsonValue>
@@ -11,7 +14,9 @@
 // be linked into a test without the store's sidecar and settings behind it.
 // See the top of ThemeStore.cpp for what the format is and why.
 namespace ThemeFormat {
-constexpr int kThemeVersion = 10;
+constexpr int kThemeVersion = 11;
+// the oldest file this build reads as it is; older ones are skipped
+constexpr int kThemeMinVersion = 10;
 
 QStringList surfaceRoles();
 bool isSurfaceRole(const QString& key);
@@ -46,6 +51,9 @@ QStringList partsOf(const QJsonObject& theme, const QMap<QString, QStringList>& 
 QJsonObject resolvedSettings(const QJsonObject& theme, const QMap<QString, QStringList>& keysOfPart,
                              const std::function<QJsonObject(const QString&)>& lookup);
 QJsonObject resolvedPalette(const QJsonObject& theme, const std::function<QJsonObject(const QString&)>& lookup);
+// windowOverBackground (the ground over the background) taken out of the settings and
+// folded into the background's opacity
+void migrateGroundOrder(QJsonObject& settings, const QJsonObject& palette);
 // Taking parts of a theme: for the keys of the parts taken, the theme's
 // value (merged with the defaults) is set and a key it lacks is cleared;
 // for the keys of the parts kept, the current value is written down so the
@@ -64,4 +72,99 @@ QJsonObject importGlyphSvg(const QByteArray& svg);
 // A file as a glyph entry: an SVG that reduces to paths is paths; any other
 // SVG or picture is {"image": "<file url>"}, drawn in its own colours.
 QJsonObject importGlyphFile(const QString& localPath, const QByteArray& bytes);
+
+// ---- the kind tree (docs/theme-format.md, "Kinds and scopes") -------------
+// A node is Kind[:state]; a legacy role is an alias of its node. The parents
+// are the legacy chain (Theme.qml roleParents and inkFrom) with five class
+// roots and Surface.Control above the legacy roots.
+QString nodeOf(const QString& legacyRole);   // "card" -> "Surface.Card"; "" when unknown
+QString legacyOf(const QString& node);       // "Surface.Card" -> "card"; "" for a class node
+QString canonicalKey(const QString& nodeOrRole);   // a node's palette key: its legacy name, else itself
+QStringList legacyRoles();                   // every role a palette may set by name
+QString legacyParent(const QString& role);   // "" for a root
+QJsonObject nodeParents();                   // node -> parent node ("" for a root)
+// canonical keys from the node up to its root, the node first
+QStringList kindChain(const QString& nodeOrRole);
+QStringList scopeNames();                    // the containers; an element scope (<container>.<element>) besides
+// Palette keys: <key>, <key>@<scope>, <key>::<part>, <key>::<part>@<scope>,
+// and @<scope> for a scope's tint overrides.
+struct Selector { QString key, part, scope; };
+Selector parseSelector(const QString& k);
+QString selectorKey(const QString& key, const QString& part, const QString& scope);
+
+// ---- tints ------------------------------------------------------------------------
+// A tint is a colour the theme names (A, B, … or Brass); a colour slot that
+// follows one keeps its own offset from it in OKLCH, taken when it was
+// assigned, so assigning moves nothing and moving the tint moves every place
+// with its offset. Against a grey tint, where a chroma ratio has no meaning,
+// the offset is in absolute chroma and the place keeps its own hue, and the
+// tint's chroma and hue shift apply to the place itself.
+// sRGB 0..1 with alpha; hex is #RRGGBB, or #AARRGGBB with alpha, Qt's order
+struct Rgb { double r = 0, g = 0, b = 0, a = 1; bool ok = false; };
+Rgb parseHex(const QString& s);   // #rgb, #rrggbb, #aarrggbb; ok false otherwise
+QString toHex(const Rgb& c);
+double greyOf(const Rgb& c);
+double deltaE(const Rgb& a, const Rgb& b);   // OKLab distance
+double cmax(double L, double da, double db);
+struct Lch { double L, C, h; };   // h in degrees
+Lch lchOf(const Rgb& c);
+Rgb fromLch(const Lch& c, double alpha);
+constexpr double kGreyTint = 0.01;   // below this chroma a tint has no hue to follow
+constexpr double kGreyPlace = 0.015; // below this a slot is a grey: a whole-part assign leaves it
+// a tint, and the shift it gives every place: lightness, chroma ×, hue °; with
+// hueSet ("hmode": "set") shiftH is the hue every place takes
+struct TintDef { Rgb colour; double shiftL = 0, shiftC = 1, shiftH = 0; bool hueSet = false; };
+using TintMap = QHash<QString, TintDef>;
+TintMap tintMap(const QJsonArray& tints);
+Lch shifted(const TintDef& t);
+// {id, l, c, h} or, for a grey tint, {id, l, dc, hue}
+QJsonObject placeRef(const Rgb& place, const TintDef& t, const QString& id);
+Rgb placeColour(const QJsonObject& ref, const TintDef& t, double alpha);
+// The theme's shift of every colour (All colours), drawn over each slot's own
+// colour, its tint's shift included: lightness, chroma ×, hue °. Kept with
+// the tints as the entry of id kAllShiftId; a file holds it as "shift".
+struct Shift {
+    double l = 0, c = 1, h = 0;
+    bool hueSet = false;   // h is the hue every coloured slot takes
+    bool none() const { return !hueSet && l == 0 && c == 1 && std::fmod(h, 360) == 0; }
+};
+inline const QString kAllShiftId = QStringLiteral("*");
+Shift allShift(const QJsonArray& tints);
+Rgb shiftColour(const Rgb& c, const Shift& s);
+// every colour slot of a resolved entry shifted; images and plugin fills keep theirs
+QJsonValue shiftEntry(const QJsonValue& entry, const Shift& s);
+// every colour anywhere in a value (a setting: a frame's bands); images and plugin fills keep theirs
+QJsonValue shiftAll(const QJsonValue& v, const Shift& s);
+// slots, in the order an entry is walked: colour, layers, stops, halo
+int slotCount(const QJsonValue& entry);
+QStringList slotNames(const QJsonValue& entry);
+// up to four tints (Ground, Surface, Accent, Ink) from a palette, and the
+// palette with the slots that are their hue following them, colours unchanged
+QJsonObject suggestTints(const QJsonObject& palette, const QStringList& takenIds, QJsonArray* tintsOut);
+QJsonObject slotRef(const QJsonValue& entry, int index);
+QJsonValue assignTint(const QJsonValue& entry, int index, const QString& id, const TintDef& t);
+QJsonValue untint(const QJsonValue& entry, int index, const QString& id);
+QJsonValue setOffsets(const QJsonValue& entry, int index, const QJsonObject& offsets);
+QJsonValue setSlotColour(const QJsonValue& entry, int index, const QString& hex);
+QJsonValue resolveRefs(const QJsonValue& e, const TintMap& tints);
+// refs kept, each literal brought up to date: what a file holds
+QJsonObject withLiterals(const QJsonObject& palette, const TintMap& tints);
+QString firstColour(const QJsonValue& e);
+QStringList tintsOf(const QJsonValue& entry);
+QStringList literalsOf(const QJsonValue& entry);
+QString roleClass(const QString& role);      // Surfaces, Text, Accent, Lines, Knobs
+
+// ---- resolution ----------------------------------------------------------------
+// The palette QML reads, from the raw tree: legacy roles as the file and the
+// overrides have them, a legacy root under a set class node filled from it,
+// <role>@<scope> for a role a scope changes, <role>::edge[@scope] where a node
+// sets the part; tints applied. Unchanged for a palette with no tree keys.
+QJsonObject resolveTree(const QJsonObject& raw, const TintMap& tints);
+// the winning canonical key for a role's part in a scope chain, innermost first
+struct Hit { QString key; QJsonValue entry; };
+Hit resolveScoped(const QJsonObject& raw, const QString& nodeOrRole, const QStringList& scopes,
+                  const QString& part);
+// a theme's `scopes` block as flat keys, and back
+QJsonObject flattenScopes(const QJsonObject& palette, const QJsonObject& scopes);
+QJsonObject splitScopes(const QJsonObject& flat, QJsonObject* scopesOut);
 }
