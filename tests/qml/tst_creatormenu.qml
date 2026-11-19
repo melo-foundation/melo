@@ -1,0 +1,80 @@
+import QtQuick
+import QtTest
+import "../../src/qml/components/creatormenu.js" as CM
+
+// The creator entries every menu shares: what shows per item kind and per
+// subscription state, and what each entry does.
+Item {
+    readonly property string a: "UCaaaaaaaaaaaaaaaaaaaaaa"
+    readonly property string b: "UCbbbbbbbbbbbbbbbbbbbbbb"
+
+    QtObject {
+        id: store
+        property var subscribed: ({})
+        property var calls: []
+        function stateOf(id, other) { return subscribed[id] ? { subscribed: true, origin: "melo" } : { subscribed: false } }
+        function subscribe(c) { calls = calls.concat(["sub " + c.id]) }
+        function unsubscribe(c) { calls = calls.concat(["unsub " + c.id]) }
+    }
+    QtObject {
+        id: nav
+        property bool available: true
+        property var opened: []
+        function openCreator(ref) { opened = opened.concat([ref.id + " " + ref.name]) }
+    }
+
+    TestCase {
+        name: "CreatorMenu"
+        function init() { store.subscribed = ({}); store.calls = []; nav.opened = []; nav.available = true }
+        function labels(acts) { return acts.map((x) => x.label) }
+
+        function test_no_channel_id_no_entries() {
+            compare(CM.creatorActs({ id: "v", channel: "Someone" }, store, nav), [])
+            compare(CM.creatorActs({ id: "v", channelId: "not-an-id" }, store, nav), [])
+            compare(CM.creatorActs(null, store, nav), [])
+        }
+
+        function test_a_video_its_channel() {
+            const acts = CM.creatorActs({ id: "v", channel: "Uploader", channelId: a }, store, nav)
+            compare(labels(acts), ["Go to channel", "Subscribe"])
+            verify(acts[0].rule === true)
+            acts[0].act(); acts[1].act()
+            compare(nav.opened, [a + " Uploader"])
+            compare(store.calls, ["sub " + a])
+        }
+
+        function test_subscribed_shows_unsubscribe() {
+            store.subscribed = { [a]: true }
+            const acts = CM.creatorActs({ id: "v", channel: "Uploader", channelId: a }, store, nav)
+            compare(labels(acts), ["Go to channel", "Unsubscribe"])
+            acts[1].act()
+            compare(store.calls, ["unsub " + a])
+        }
+
+        function test_several_artists_one_entry_each_to_go_to() {
+            // a search row holds them one a line; a queue row as lists
+            for (const t of [{ id: "v", channelId: a, artists: "A\nB", artistIds: a + "\n" + b },
+                             { id: "v", channelId: a, artists: ["A", "B"], artistIds: [a, b] }]) {
+                const acts = CM.creatorActs(t, store, nav)
+                compare(labels(acts), ["Go to A", "Go to B", "Subscribe to A"])
+                acts[1].act()
+            }
+            compare(nav.opened, [b + " B", b + " B"])
+        }
+
+        function test_an_artist_card_is_its_own_channel() {
+            compare(labels(CM.creatorActs({ channelId: a, channel: "Artist", artists: [], artistIds: [] }, store, nav)),
+                    ["Go to channel", "Subscribe"])
+        }
+
+        function test_no_creator_view_yet_no_go_to() {
+            nav.available = false
+            compare(labels(CM.creatorActs({ id: "v", channelId: a, channel: "X" }, store, nav)), ["Subscribe"])
+        }
+
+        function test_library_row_uses_the_channel_name() {
+            const cs = CM.creatorsOf({ trackId: "v", channel: "Tag Artist", channelName: "Real Channel", channelId: a })
+            compare(cs, [{ id: a, name: "Real Channel" }])
+        }
+    }
+}
