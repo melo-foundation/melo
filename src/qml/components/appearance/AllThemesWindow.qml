@@ -1,0 +1,249 @@
+import QtQuick
+import QtQuick.Window
+import ".."
+import "../.."
+import "themeprefs.js" as Prefs
+
+// Every theme in one place: find by name, narrow by light or dark, mine or
+// built in, see-through or not, favourites; a click wears it and the window stays.
+MeloWindow {
+    id: all
+    objectName: "allThemesWindow"
+    title: "melo themes"
+    heading: "Themes"
+    themeScope: "settings"
+    resizable: true
+    minimumWidth: Theme.sp(380)
+    minimumHeight: Theme.sp(320)
+    property var hostWindow: null
+    property string search: ""
+    property string tone: "all"        // all, light, dark
+    property string origin: "all"      // all, mine, builtIn
+    property string see: "all"         // all, glass
+    property string fav: "all"         // all, favourites
+    property string order: typeof Settings !== "undefined" ? String(Settings.uiGet("allThemesSort", "name")) : "name"
+    // what each theme is, read once per open: its window's lightness and alpha
+    property var kinds: ({})
+    function readKinds() {
+        const out = ({})
+        for (const t of ThemeBackend.themes) out[t.id] = Prefs.kindOf(ThemeBackend.themeLook(t.id))
+        kinds = out
+    }
+    readonly property bool hasGlass: { for (const k in kinds) if (kinds[k].glass) return true; return false }
+    property int prefsGen: 0
+    Connections {
+        target: typeof Settings !== "undefined" ? Settings : null
+        function onChanged() { all.prefsGen++ }
+    }
+    readonly property var favourites: (all.prefsGen, Prefs.favourites(typeof Settings !== "undefined" ? Settings : null))
+    readonly property var recents: (all.prefsGen, Prefs.recents(typeof Settings !== "undefined" ? Settings : null))
+    function setOrder(v) {
+        order = v
+        if (typeof Settings !== "undefined") Settings.uiSet("allThemesSort", v)
+    }
+    readonly property var shownThemes: {
+        const n = all.search.trim().toLowerCase()
+        const filtered = ThemeBackend.themes.filter(t => {
+            const k = all.kinds[t.id] || ({ light: false, glass: false })
+            if (n.length && String(t.name).toLowerCase().indexOf(n) < 0) return false
+            if (all.tone === "light" && !k.light) return false
+            if (all.tone === "dark" && k.light) return false
+            if (all.origin === "mine" && t.builtIn) return false
+            if (all.origin === "builtIn" && !t.builtIn) return false
+            if (all.see === "glass" && !k.glass) return false
+            if (all.fav === "favourites" && all.favourites.indexOf(t.id) < 0) return false
+            return true
+        })
+        return Prefs.sorted(filtered, all.order, all.recents)
+    }
+
+    // the Take parts panel for a theme, as its tile's menu opens it
+    function takeParts(id) { take.begin(id) }
+    function openBeside(host) {
+        hostWindow = host
+        transientParent = host
+        readKinds()
+        const kept = typeof Settings !== "undefined" ? Settings.uiGet("allThemesSize", null) : null
+        const sw = Screen.desktopAvailableWidth > 0 ? Screen.desktopAvailableWidth - Theme.gap(24) : 100000
+        const sh = Screen.desktopAvailableHeight > 0 ? Screen.desktopAvailableHeight - Theme.gap(24) : 100000
+        width = Math.min(sw, kept && kept.w > 0 ? kept.w : Math.round(Theme.sp(760)))
+        height = Math.min(sh, kept && kept.h > 0 ? kept.h : Math.round(Theme.sp(620)))
+        if (host) { x = host.x + host.width + Theme.gap(8); y = host.y }
+        openWindow()
+        searchField.forceActiveFocus()
+    }
+    // closed while parts are shown: as Cancel
+    onVisibleChanged: if (!visible && take.visible) take.finish(false)
+    onWidthChanged: if (visible) keep.restart()
+    onHeightChanged: if (visible) keep.restart()
+    Timer {
+        id: keep; interval: 400
+        onTriggered: if (typeof Settings !== "undefined") Settings.uiSet("allThemesSize", ({ w: Math.round(all.width), h: Math.round(all.height) }))
+    }
+    Timer { id: refocus; interval: 300; onTriggered: if (all.visible) all.requestActivate() }
+
+    // a row of options, one chosen
+    component Choice: Row {
+        id: ch
+        property var options: []        // [{ v, l }]
+        property string value
+        signal chose(string v)
+        spacing: 0
+        Repeater {
+            model: ch.options
+            PushButton {
+                required property var modelData
+                objectName: "filter:" + modelData.v
+                height: Theme.ctl(24); fontSize: 11
+                label: modelData.l
+                active: ch.value === modelData.v
+                onClicked: ch.chose(modelData.v)
+            }
+        }
+    }
+
+    Item {
+        parent: all.body
+        anchors.fill: parent
+        anchors.margins: Theme.gap(10)
+        Column {
+            id: head
+            width: parent.width
+            spacing: Theme.gap(8)
+            Surface {
+                width: parent.width; height: Theme.ctl(28)
+                radius: Theme.radiusMd
+                role: "input"
+                borderWidth: 1
+                borderRole: searchField.activeFocus ? "borderStrong" : "border"
+                Icon { x: Theme.gap(8); anchors.verticalCenter: parent.verticalCenter; name: "search"; size: Theme.glyph(13); ink: "textFaint" }
+                TextInput {
+                    id: searchField
+                    objectName: "themeSearch"
+                    anchors.fill: parent
+                    anchors.leftMargin: Theme.gap(28); anchors.rightMargin: Theme.gap(8)
+                    verticalAlignment: TextInput.AlignVCenter
+                    color: Theme.text
+                    clip: true
+                    font { pixelSize: Theme.fs(12); family: Theme.fontFamily }
+                    onTextChanged: all.search = text
+                    Keys.onEscapePressed: all.visible = false
+                }
+                InkText { x: Theme.gap(28); anchors.verticalCenter: parent.verticalCenter; visible: searchField.text.length === 0
+                          text: "Search"; ink: "textFaint"; font { pixelSize: Theme.fs(12); family: Theme.fontFamily } }
+            }
+            Flow {
+                width: parent.width
+                spacing: Theme.gap(12)
+                Choice { options: [{ v: "all", l: "All" }, { v: "light", l: "Light" }, { v: "dark", l: "Dark" }]
+                         value: all.tone; onChose: (v) => all.tone = v }
+                Choice { options: [{ v: "all", l: "All" }, { v: "mine", l: "Mine" }, { v: "builtIn", l: "Built-in" }]
+                         value: all.origin; onChose: (v) => all.origin = v }
+                Choice { options: [{ v: "all", l: "All" }, { v: "favourites", l: "Favourites" }]
+                         value: all.fav; onChose: (v) => all.fav = v }
+                Choice { visible: all.hasGlass
+                         options: [{ v: "all", l: "All" }, { v: "glass", l: "Glass" }]
+                         value: all.see; onChose: (v) => all.see = v }
+                InkText { height: Theme.ctl(24); verticalAlignment: Text.AlignVCenter; ink: "textDim"
+                          text: all.shownThemes.length + " of " + ThemeBackend.themes.length
+                          font { pixelSize: Theme.fs(11); family: Theme.fontFamily } }
+            }
+        }
+        ThemeGrid {
+            id: allGrid
+            objectName: "allThemesGrid"
+            anchors.top: head.bottom; anchors.topMargin: Theme.gap(10)
+            // the outer half-gaps outside the margins: tiles line up with the search field
+            anchors.left: parent.left; anchors.right: parent.right; anchors.bottom: parent.bottom
+            anchors.leftMargin: -gap / 2; anchors.rightMargin: -gap / 2
+            height: parent.height - head.height - Theme.gap(10)
+            themes: all.shownThemes
+            currentId: ThemeBackend.activeId
+            dirty: ThemeBackend.dirty
+            pinnable: true
+            pins: all.favourites
+            onPinToggled: (id) => Prefs.toggleFavourite(Settings, id)
+            // wearing a theme rebuilds the other windows' glass and can take
+            // the focus: this one keeps it, so typing and Esc stay here
+            onPickRequested: (id) => { AppearanceDraft.pick(id, allChoice); refocus.restart() }
+            onMenuRequested: (id, at, point) => {
+                const p = point ? at.mapToItem(null, point.x, point.y) : at.mapToItem(null, 0, at.height + 2)
+                const rows = AppearanceDraft.tileRows(id, allChoice, (t) => take.begin(t), all.favourites.indexOf(id) >= 0,
+                                                      (t) => Prefs.toggleFavourite(Settings, t))
+                // wearing or taking moves the glass and can take the focus: this window keeps it
+                for (const r of rows) if (r.act) { const a = r.act; r.act = () => { a(); refocus.restart() } }
+                tileMenu.openAt(all, p.x, p.y, rows, point ? null : at)
+            }
+            onBrowse: (id) => ThemeBackend.setActive(id)
+        }
+        InkText { anchors.centerIn: allGrid; visible: all.shownThemes.length === 0; text: "No themes"; ink: "textFaint"
+                  font { pixelSize: Theme.fs(12); family: Theme.fontFamily } }
+        ChoiceDialog { id: allChoice }
+
+        // ---- Take parts from a theme: chosen parts shown live on the worn one ----
+        Rectangle {
+            anchors.fill: parent
+            visible: take.visible
+            color: "#66000000"
+            MouseArea { anchors.fill: parent }
+        }
+        Surface {
+            id: take
+            objectName: "takeParts"
+            property string from: ""
+            property var has: []
+            property var chosen: []
+            visible: false
+            anchors.centerIn: parent
+            width: Math.min(parent.width - Theme.gap(20), Theme.sp(320))
+            height: takeCol.implicitHeight + Theme.gap(24)
+            radius: Theme.radiusLg
+            role: "dialog"
+            borderRole: "border"; borderWidth: 1
+            readonly property var labels: AppearanceDraft.partLabels
+            function begin(id) { from = id; has = ThemeBackend.partsOfTheme(id); chosen = []; visible = true }
+            function toggle(part, on) {
+                const c = chosen.filter(p => p !== part)
+                if (on) c.push(part)
+                chosen = c
+                ThemeBackend.previewTakeParts(from, chosen)
+            }
+            function finish(apply) { ThemeBackend.endTakeParts(apply, from, chosen); visible = false; chosen = [] }
+            Column {
+                id: takeCol
+                x: Theme.gap(12); y: Theme.gap(12)
+                width: parent.width - Theme.gap(24)
+                spacing: Theme.gap(6)
+                InkText {
+                    width: parent.width
+                    text: "Take parts from " + (ThemeBackend.themes.find(t => t.id === take.from) || ({ name: "" })).name
+                    ink: "text"; elide: Text.ElideRight
+                    font { pixelSize: Theme.fs(13); family: Theme.fontFamily; weight: Theme.weightMedium }
+                }
+                Repeater {
+                    model: ThemeBackend.themeParts()
+                    Row {
+                        required property string modelData
+                        objectName: "takePart:" + modelData
+                        readonly property bool there: take.has.indexOf(modelData) >= 0
+                        spacing: Theme.gap(8)
+                        height: Theme.ctl(26)
+                        opacity: there ? 1 : 0.4
+                        MToggle { anchors.verticalCenter: parent.verticalCenter; enabled: parent.there
+                                  checked: take.chosen.indexOf(parent.modelData) >= 0
+                                  onToggled: (v) => take.toggle(parent.modelData, v) }
+                        InkText { anchors.verticalCenter: parent.verticalCenter; text: take.labels[parent.modelData] || parent.modelData; ink: "text"
+                                  font { pixelSize: Theme.fs(12); family: Theme.fontFamily } }
+                    }
+                }
+                Row {
+                    anchors.right: parent.right
+                    spacing: Theme.gap(6)
+                    PushButton { objectName: "takeCancel"; label: "Cancel"; onClicked: take.finish(false) }
+                    PushButton { objectName: "takeApply"; label: "Apply"; accent: true; enabled: take.chosen.length > 0; onClicked: take.finish(true) }
+                }
+            }
+        }
+        DropMenu { id: tileMenu }
+    }
+}

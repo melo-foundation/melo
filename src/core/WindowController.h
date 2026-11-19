@@ -145,6 +145,9 @@ class WindowController : public QObject {
     // KWin scripting only (Plasma 6, Wayland or X11); MELO_NO_PLACEMENT=1 forces
     // it off. Fixed for the session.
     Q_PROPERTY(bool canPlaceWindows READ canPlaceWindows CONSTANT)
+    // anyWindowShown, live: false while every melo window is minimised, on
+    // another desktop, behind the lock screen or parked at opacity 0.
+    Q_PROPERTY(bool anyShown READ anyShown NOTIFY anyShownChanged)
 public:
     explicit WindowController(QObject* parent = nullptr);
     bool appActive() const { return appActive_; }
@@ -373,6 +376,7 @@ signals:
     void blurAvailableChanged();
     void contrastAvailableChanged();
     void pinModeChanged();
+    void anyShownChanged();
     void mainGeometry(int x, int y, int w, int h, bool cursorInside);
     // where the mini bar is, with each mainGeometry once the bar exists
     void miniPosition(int x, int y);
@@ -405,12 +409,34 @@ protected:
     // installed on the application, not on one window, because melo's second
     // window can be the one that moves screens. See dprGeneration.
     bool eventFilter(QObject* watched, QEvent* event) override {
-        if (event && event->type() == QEvent::DevicePixelRatioChange) {
+        if (!event) return QObject::eventFilter(watched, event);
+        switch (event->type()) {
+        case QEvent::DevicePixelRatioChange:
             ++dprGen_;
             emit dprGenerationChanged();
+            break;
+        case QEvent::Expose: case QEvent::Show: case QEvent::Hide:
+        case QEvent::WindowStateChange: case QEvent::PlatformSurface:
+            if (watched && watched->isWindowType()) recheckShownLater();
+            break;
+        default: break;
         }
         return QObject::eventFilter(watched, event);
     }
+    // queued: a window's state settles after the event that announces it
+    void recheckShownLater() {
+        if (shownQueued_) return;
+        shownQueued_ = true;
+        QMetaObject::invokeMethod(this, [this] {
+            shownQueued_ = false;
+            const bool s = anyWindowShown();
+            if (s == anyShown_) return;
+            anyShown_ = s;
+            emit anyShownChanged();
+        }, Qt::QueuedConnection);
+    }
+    bool anyShown_ = false;
+    bool shownQueued_ = false;
     bool appActive_ = false;
     int dprGen_ = 0;
     bool dprArmed_ = false;

@@ -24,6 +24,7 @@ public:
     explicit RpcClient(SidecarProcess* proc, QObject* parent = nullptr);
 
     RpcCall* call(const QString& method, const QJsonObject& params = {}, int timeoutMs = 30000);
+    int inFlight() const { return int(pending_.size()); }
 
 signals:
     void notification(const QString& method, const QJsonObject& params);

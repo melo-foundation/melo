@@ -147,7 +147,8 @@ Item {
         bottomRightRadius: skel.bottomRadius
         color: "#ffffff"
         visible: false
-        layer.enabled: true
+        // a texture only while the content above is masked by it
+        layer.enabled: contentItem.layer.enabled
         layer.smooth: true
     }
 }

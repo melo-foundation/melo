@@ -95,18 +95,18 @@ Item {
             Theme.p.text = ({ colour: "#3060ff", source: "opal", params: ({ speed: 0 }) })
             Theme.pChanged()
             verify(seen.twin, "the ink asks for a twin")
-            verify(seen.twinActive, "a label on screen has one")
+            verify(seen.twinWanted, "a label on screen has one")
             verify(unseen.twin, "the hidden label asks for one too")
-            verify(!unseen.twinActive, "and does not build it")
+            verify(!unseen.twinWanted, "and does not build it")
             unseen.visible = true
-            verify(unseen.twinActive, "showing it builds it, in the same turn")
+            verify(unseen.twinWanted, "showing it builds it, in the same turn")
             unseen.visible = false
-            verify(!unseen.twinActive)
+            verify(!unseen.twinWanted)
             // a label that will dissolve into view keeps its twin while hidden
             unseen.keepTwin = true
-            verify(unseen.twinActive, "kept, so the words are there the frame it shows")
+            verify(unseen.twinWanted, "kept, so the words are there the frame it shows")
             unseen.keepTwin = false
-            verify(!unseen.twinActive)
+            verify(!unseen.twinWanted)
             delete Theme.p.text
             Theme.pChanged()
             Theme.held = false

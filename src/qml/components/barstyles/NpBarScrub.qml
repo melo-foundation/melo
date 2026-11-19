@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Window
 import ".."
 import "../.."
 
@@ -29,6 +30,9 @@ Item {
     // seek handover look the same as a tick, so the gate is the event: anything from
     // a seek or a track change snaps.
     property bool glide: false
+    // Gliding only while this bar is on screen: hidden, warm or in an unshown window it snaps.
+    readonly property bool gliding: glide && visible && Window.window !== null && Theme.shown
+    onGlidingChanged: if (!gliding) { wAnim.stop(); fill.width = fill.targetW }
     property bool holdAnims: false      // a resize in flight: snap
     readonly property bool active: pMa.containsMouse || pMa.scrubbing
     // A knob, if the theme wants one, riding the fill's end. With it the
@@ -109,7 +113,7 @@ Item {
                 function onTrackChanged() { fill.settle(); wAnim.stop(); fill.width = fill.targetW }
             }
             onTargetWChanged: {
-                if (!root.glide) return
+                if (!root.gliding) return
                 const d = targetW - width
                 if (!root.holdAnims && !pMa.scrubbing && !settling && pMa.pendingSeek < 0
                     && d > 0 && d < track.width * 0.08) {

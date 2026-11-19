@@ -1,0 +1,69 @@
+QQmlContextData: no guard for an id naming its context's own object
+
+An id's notifier fires when the id is set and when the id'd object is
+destroyed while its context's object is alive. For the context's own
+object the second never happens (objectDestroyedImpl skips an object
+being deleted), so once set, reading that id captures a guard that can
+never fire. Bindings left with no other dependency are then dropped by
+QQmlObjectCreator::finalize, as for any constant binding. Ids of other
+objects capture as before.
+
+Written for melo by melo-foundation, 2026-11-17. Not upstream.
+
+diff --git a/src/qml/jsruntime/qv4qmlcontext.cpp b/src/qml/jsruntime/qv4qmlcontext.cpp
+index ecf56e90..b75c247a 100644
+--- a/src/qml/jsruntime/qv4qmlcontext.cpp
++++ b/src/qml/jsruntime/qv4qmlcontext.cpp
+@@ -71,7 +71,7 @@ static OptionalReturnedValue searchContextProperties(
+             originalLookup->call = Lookup::Call::ContextGetterInParentContextHierarchy;
+         }
+ 
+-        if (ep->propertyCapture)
++        if (ep->propertyCapture && !context->idValueIsFixed(propertyIdx))
+             ep->propertyCapture->captureProperty(context->idValueBindings(propertyIdx));
+         return OptionalReturnedValue(QV4::QObjectWrapper::wrap(v4, context->idValue(propertyIdx)));
+     }
+@@ -604,7 +604,7 @@ ReturnedValue QQmlContextWrapper::lookupIdObject(Lookup *l, ExecutionEngine *eng
+     QQmlEnginePrivate *qmlEngine = QQmlEnginePrivate::get(engine->qmlEngine());
+     const int objectId = l->qmlContextIdObjectLookup.objectId;
+ 
+-    if (qmlEngine->propertyCapture)
++    if (qmlEngine->propertyCapture && !context->idValueIsFixed(objectId))
+         qmlEngine->propertyCapture->captureProperty(context->idValueBindings(objectId));
+ 
+     return QV4::QObjectWrapper::wrap(engine, context->idValue(objectId));
+diff --git a/src/qml/qml/qqml.cpp b/src/qml/qml/qqml.cpp
+index 4286903a..d81fef47 100644
+--- a/src/qml/qml/qqml.cpp
++++ b/src/qml/qml/qqml.cpp
+@@ -2394,8 +2394,10 @@ bool AOTCompiledContext::loadContextIdLookup(uint index, void *target) const
+     Q_ASSERT(objectId >= 0);
+     Q_ASSERT(context != nullptr);
+     QQmlEnginePrivate *engine = QQmlEnginePrivate::get(qmlEngine());
+-    if (QQmlPropertyCapture *capture = engine->propertyCapture)
++    if (QQmlPropertyCapture *capture = engine->propertyCapture;
++            capture && !context->idValueIsFixed(objectId)) {
+         capture->captureProperty(context->idValueBindings(objectId));
++    }
+     *static_cast<QObject **>(target) = context->idValue(objectId);
+     return true;
+ }
+diff --git a/src/qml/qml/qqmlcontextdata_p.h b/src/qml/qml/qqmlcontextdata_p.h
+index 19b36898..96d0c7f4 100644
+--- a/src/qml/qml/qqmlcontextdata_p.h
++++ b/src/qml/qml/qqmlcontextdata_p.h
+@@ -225,6 +225,14 @@ public:
+     bool isIdValueSet(int index) const { return m_idValues[index].wasSet(); }
+     QQmlNotifier *idValueBindings(int index) const { return m_idValues[index].bindings(); }
+     QObject *idValue(int index) const { return m_idValues[index].data(); }
++    // Whether the id's notifier can still fire for a reader. An id naming this context's
++    // own object never does once set: ContextGuard::objectDestroyedImpl() skips an
++    // object that is being deleted, and that object outlives its context's ids.
++    bool idValueIsFixed(int index) const
++    {
++        const ContextGuard &g = m_idValues[index];
++        return g.wasSet() && g.data() && g.data() == m_contextObject;
++    }
+ 
+     // Return the outermost id for obj, if any.
+     QString findObjectId(const QObject *obj) const;

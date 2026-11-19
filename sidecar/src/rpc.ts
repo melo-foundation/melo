@@ -11,6 +11,12 @@ export function method(name: string, fn: Handler): void {
   handlers.set(name, fn);
 }
 
+let requestHook: ((name: string) => void) | null = null;
+/** Called with each request's method before its handler. */
+export function onRequest(fn: (name: string) => void): void {
+  requestHook = fn;
+}
+
 export function notify(methodName: string, params: unknown): void {
   process.stdout.write(JSON.stringify({ jsonrpc: "2.0", method: methodName, params }) + "\n");
 }
@@ -54,6 +60,7 @@ export function run(): void {
     }
     const { id, method: name, params } = msg;
     const fn = handlers.get(name);
+    try { requestHook?.(name); } catch { /* a hook never fails a request */ }
     if (!fn) {
       if (id !== undefined) respond(id, { error: { code: -32601, message: `unknown method ${name}` } });
       return;

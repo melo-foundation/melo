@@ -1,0 +1,42 @@
+QQmlPropertyCapture: one guard per notifier per evaluation
+
+A binding that reads the same property several times in one evaluation
+got a guard for each read. The bindable path already deduplicates
+(needsPropertyChangeTrigger); this gives the non-bindable path the same
+rule. Each extra guard costs a pool slot and a connection, and only
+re-ran the binding a second time, which cancelNotify() suppressed.
+
+Written for melo by melo-foundation, 2026-11-17. Not upstream.
+
+diff --git a/src/qml/qml/qqmljavascriptexpression.cpp b/src/qml/qml/qqmljavascriptexpression.cpp
+index 6e93860a..98808727 100644
+--- a/src/qml/qml/qqmljavascriptexpression.cpp
++++ b/src/qml/qml/qqmljavascriptexpression.cpp
+@@ -281,6 +281,13 @@ void QQmlPropertyCapture::captureProperty(QQmlNotifier *n)
+         return;
+ 
+     Q_ASSERT(expression);
++    // One guard per notifier per evaluation: a second one would only re-run the
++    // expression a second time, which cancelNotify() already suppresses.
++    for (auto *a = expression->activeGuards.first(); a; a = expression->activeGuards.next(a)) {
++        if (a->isConnected(n))
++            return;
++    }
++
+     // Try and find a matching guard
+     while (!guards.isEmpty() && !guards.first()->isConnected(n))
+         guards.takeFirst()->Delete();
+@@ -417,6 +424,13 @@ void QQmlPropertyCapture::captureNonBindableProperty(QObject *o, int n, int c, b
+                 QString::fromUtf8(metaProp.name());
+         errorString->append(error);
+     } else {
++        // One guard per (object, signal) per evaluation, as needsPropertyChangeTrigger()
++        // does for bindable properties. Checked before the matching below, or a repeated
++        // read would delete and recreate the guards between the two reads.
++        for (auto *a = expression->activeGuards.first(); a; a = expression->activeGuards.next(a)) {
++            if (a->isConnected(o, n))
++                return;
++        }
+ 
+         // Try and find a matching guard
+         while (!guards.isEmpty() && !guards.first()->isConnected(o, n))

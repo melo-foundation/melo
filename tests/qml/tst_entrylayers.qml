@@ -243,9 +243,24 @@ Item {
 
         // a resize pauses the clock and lets it go on; stopping it would
         // restart the driver and jump every fill back to its first frame
+        // the clock runs only while a moving layer is on screen; none is here
+        function test_the_clock_waits_for_a_moving_layer_on_screen() {
+            Theme.p.window = ({ colour: "#ff0000", source: "opal", params: ({ speed: 0.3 }) })
+            Theme.pChanged()
+            verify(Theme.anyAnimated)
+            compare(Theme.movingLive, 0)
+            verify(!Theme.clockWanted, "nothing drawn moves")
+            Theme.movingLive += 1
+            verify(Theme.clockWanted, "a moving layer on screen")
+            Theme.movingLive -= 1
+            delete Theme.p.window
+            Theme.pChanged()
+        }
+
         function test_a_hold_pauses_the_clock_rather_than_restarting_it() {
             Theme.p.window = ({ colour: "#ff0000", source: "opal", params: ({ speed: 0.3 }) })
             Theme.pChanged()
+            Theme.movingLive += 1   // a layer drawing it
             Theme.held = false
             wait(120)
             const t0 = Theme.clock
@@ -258,6 +273,7 @@ Item {
             verify(Theme.clock > t1 + 0.05, "let go: it goes on from where it stood, " + t1 + " -> " + Theme.clock)
             verify(Theme.clock < t1 + 1, "not from nought")
             Theme.held = true
+            Theme.movingLive -= 1
             delete Theme.p.window
             Theme.pChanged()
         }

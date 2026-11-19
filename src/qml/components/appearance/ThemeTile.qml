@@ -1,0 +1,125 @@
+import QtQuick
+import QtQuick.Window
+import ".."
+import "../.."
+
+// A theme in the picker: melo in that theme, its name, and the worn one
+// marked. The picture is the theme's bake (PreviewBaker, queued by
+// ThemeGrid); until it lands, a sketch in the theme's colours stands in.
+Item {
+    id: tile
+    objectName: "themeTile:" + themeId
+    property string themeId
+    property string name
+    property bool current: false
+    property bool selected: false
+    property real tileW: 216
+    property real tileH: 135
+    // a star in the corner on hover, and while a favourite
+    property bool pinnable: false
+    property bool pinned: false
+    signal clicked()
+    signal pinClicked()
+    // a ▾ beside the pin: what else can be done with the theme
+    signal menuClicked(Item at)
+    // the same menu at (x, y) in the tile
+    signal menuAt(real x, real y)
+
+    width: tileW
+    height: tileH + Theme.sp(22)
+    // the grid's ratio: a Window attached object per tile makes every teardown
+    // in the window walk all of them
+    property real dpr: 0
+    readonly property real ratio: dpr > 0 ? dpr : tile.Window.window ? tile.Window.window.devicePixelRatio : 1
+    // the size whose image is shown; a grid moves it once the size settles, so
+    // a resize scales the image it has
+    property int bakeW: tileW
+    property int bakeH: tileH
+    readonly property string url: PreviewCache.image(tile.themeId, tile.ratio, tile.bakeW, tile.bakeH)
+    readonly property bool baked: tile.url.length > 0
+    // the outline's reach past the picture on every side
+    readonly property int ring: 2
+
+    Rectangle {
+        id: frame
+        width: tile.tileW + 2 * tile.ring; height: tile.tileH + 2 * tile.ring
+        x: -tile.ring; y: -tile.ring
+        radius: Theme.radiusMd + tile.ring
+        color: "transparent"
+        border.width: tile.ring
+        border.color: tile.current ? Theme.accent : tile.selected || ma.containsMouse ? Theme.borderStrong : "transparent"
+    }
+    Item {
+        id: shot
+        width: tile.tileW; height: tile.tileH
+        clip: true
+        Image {
+            objectName: "tileImage"
+            anchors.fill: parent
+            visible: tile.baked
+            source: tile.url
+            // no sourceSize: a bake is the tile's pixels already, and a size
+            // that follows the tile decodes every tile again each resize step
+            asynchronous: false
+            smooth: true
+        }
+        // laid out once at 240x150 and scaled: a resize moves one transform
+        Loader {
+            objectName: "tileSketch"
+            width: 240; height: 150
+            transform: Scale { xScale: tile.tileW / 240; yScale: tile.tileH / 150 }
+            active: !tile.baked && tile.themeId.length > 0
+            sourceComponent: ThemeSketch {
+                resolved: typeof ThemeBackend !== "undefined" ? ThemeBackend.themeResolved(tile.themeId) : ({})
+            }
+        }
+    }
+    InkText {
+        y: tile.tileH + Theme.gap(4)
+        width: tile.tileW
+        text: tile.name + (tile.current && typeof ThemeBackend !== "undefined" && ThemeBackend.dirty ? " · Edited" : "")
+        ink: tile.current ? "text" : "textDim"
+        elide: Text.ElideRight
+        font { pixelSize: Theme.fs(11); family: Theme.fontFamily; weight: tile.current ? Theme.weightMedium : Font.Normal }
+    }
+    // a right-click or a long press: the menu at the pointer
+    MouseArea {
+        id: ma
+        anchors.fill: parent
+        hoverEnabled: true
+        acceptedButtons: Qt.LeftButton | Qt.RightButton
+        property bool held: false
+        onPressed: (m) => held = false
+        onPressAndHold: (m) => { held = true; tile.menuAt(m.x, m.y) }
+        onClicked: (m) => {
+            if (m.button === Qt.RightButton) tile.menuAt(m.x, m.y)
+            else if (!held) tile.clicked()
+        }
+    }
+    Rectangle {
+        id: tileMore
+        objectName: "tileMenu"
+        visible: tile.pinnable && (ma.containsMouse || pinMa.containsMouse || moreMa.containsMouse)
+        x: tile.tileW - 2 * width - 8; y: 4
+        width: Theme.ctl(22); height: Theme.ctl(22)
+        radius: Theme.radiusSm
+        color: Theme[Theme.faceOf("button", moreMa.containsMouse, moreMa.pressed)]
+        border.width: 1; border.color: Theme.border
+        InkText { anchors.centerIn: parent; text: "▾"; ink: "text"; font { pixelSize: Theme.fs(11); family: Theme.fontFamily } }
+        MouseArea { id: moreMa; anchors.fill: parent; hoverEnabled: true; onClicked: tile.menuClicked(tileMore) }
+    }
+    Rectangle {
+        objectName: "tileFavourite"
+        visible: tile.pinnable && (tile.pinned || ma.containsMouse || pinMa.containsMouse || moreMa.containsMouse)
+        x: tile.tileW - width - 4; y: 4
+        width: Theme.ctl(22); height: Theme.ctl(22)
+        radius: Theme.radiusSm
+        color: tile.pinned ? Theme.accent : Theme[Theme.faceOf("button", pinMa.containsMouse, pinMa.pressed)]
+        border.width: 1; border.color: Theme.border
+        // melo's own mark, not a theme's glyph: themes draw the player's icons
+        Glyph { anchors.centerIn: parent; size: Theme.glyph(13); name: "star"
+                color: tile.pinned ? Theme.onAccent : Theme.text
+                glyphs: ({ star: { fill: tile.pinned, ink: 19.0, paths: ["M12 2.5L14.9 8.6L21.5 9.4L16.6 13.9L17.9 20.5L12 17.2L6.1 20.5L7.4 13.9L2.5 9.4L9.1 8.6Z"] } }) }
+        MouseArea { id: pinMa; anchors.fill: parent; hoverEnabled: true; onClicked: tile.pinClicked() }
+    }
+}

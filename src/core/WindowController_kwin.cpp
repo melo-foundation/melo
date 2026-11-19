@@ -90,6 +90,8 @@ void WindowController::initFocusTracking() {
         appActive_ = a;
         emit appActiveChanged();
     });
+    // the filter feeds anyShown as well as dprGeneration
+    if (!dprArmed_) { qGuiApp->installEventFilter(this); dprArmed_ = true; }
 }
 
 WindowController::WindowController(QObject* parent) : QObject(parent) {
@@ -786,6 +788,7 @@ bool WindowController::setWindowOpacities(const QVariantList& windows) {
         if (title.isEmpty() || !numeric) continue;
         want.insert(title, qBound(0.0, opacity, 1.0));
     }
+    recheckShownLater();
     if (want.isEmpty()) return true;   // nothing asked for; KWin is still there
 
     QString json = QString::fromUtf8(QJsonDocument(want).toJson(QJsonDocument::Compact));
