@@ -356,7 +356,6 @@ Item {
         property var entry: null
         property string pick: ""
         hoverEnabled: true
-        cursorShape: Qt.OpenHandCursor
         property bool dragging: false
         property real px: 0
         property real py: 0
@@ -642,7 +641,7 @@ Item {
                             enabled: false
                         }
                         InkText { id: sLabel; anchors.horizontalCenter: parent.horizontalCenter; anchors.bottom: parent.bottom; anchors.bottomMargin: Theme.gap(3)
-                                  text: parent.modelData.label; ink: "textDim"
+                                  text: parent.modelData.label; ink: Theme.selInk("textDim", ed.picked.length > 0 && ed.picked === pMa.pick)
                                   font { pixelSize: Theme.fs(9); family: Theme.fontFamily } }
                         // A drag adds another, always: a second spacer, a
                         // second button. A click on an element already on the
@@ -807,6 +806,11 @@ Item {
                        Role { key: "face"; current: knobs.cell ? (knobs.cell.face || "") : ""; none: "Accent" } }
                 Knob { visible: !knobs.isRow; name: "Plate"
                        Role { key: "backing"; current: knobs.cell ? (knobs.cell.backing || "") : "" } }
+                Knob { visible: !knobs.isRow && knobs.plate; name: "Plate shape"
+                       Choice { key: "backingShape"; current: knobs.cell ? (knobs.cell.backingShape || "circles") : "circles"
+                                options: [ { v: "circles", l: "Circles" }, { v: "rect", l: "Box" },
+                                           { v: "round", l: "Rounded" }, { v: "stadium", l: "Pill" } ]
+                                map: (v) => v === "circles" ? undefined : v } }
                 Knob { visible: !knobs.isRow && knobs.plate; name: "Plate pad"
                        Num { key: "backingPad"; from: 0; to: 24; step: 1; value: knobs.cell ? (knobs.cell.backingPad || 0) : 0
                              onCommitted: (v) => ed.setKnob("backingPad", Math.round(v) === 0 ? undefined : Math.round(v)) } }

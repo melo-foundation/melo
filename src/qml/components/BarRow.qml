@@ -54,8 +54,12 @@ Item {
     property bool built: false
     onCollapsedChanged: if (layout && built) layout.rowGen++
     onUsedHChanged: if (layout && built) layout.rowGen++
+    // inset from the row's edges by `roleTop` `roleBottom` `roleLeft` `roleRight`, px
     Surface {
-        anchors.fill: parent
+        objectName: "rowFace"
+        anchors { fill: parent
+                  topMargin: Number(row.doc.roleTop) || 0; bottomMargin: Number(row.doc.roleBottom) || 0
+                  leftMargin: Number(row.doc.roleLeft) || 0; rightMargin: Number(row.doc.roleRight) || 0 }
         z: -1
         visible: row.rowRole.length > 0
         role: row.rowRole
@@ -184,6 +188,7 @@ Item {
             // the tail is the run's, named on any cell of it; the last word wins
             const tail = c.doc.backingTail !== undefined ? Number(c.doc.backingTail) : -1
             if (!run) run = ({ role: name, pad: pad, radius: c.doc.backingRadius,
+                               shape: String(c.doc.backingShape || "circles"),
                                neck: c.doc.backingNeck !== undefined ? Number(c.doc.backingNeck) : 0,
                                drop: c.doc.backingDrop !== undefined ? Number(c.doc.backingDrop) : 0,
                                tail: tail > 0 ? tail : 0,
@@ -274,8 +279,27 @@ Item {
         }
         return d + " Z"
     }
+    // A box plate: one surface round the run, the role drawn as any surface (pictures,
+    // fills); `rect` square, `round` at backingRadius, `stadium` fully round ends.
     Repeater {
-        model: row.backings
+        model: row.backings.filter(b => b.shape === "rect" || b.shape === "round" || b.shape === "stadium")
+        Surface {
+            required property var modelData
+            readonly property real tail: modelData.tail > 0 ? modelData.tail : 0
+            objectName: "backingBox"
+            z: -1
+            x: modelData.x - modelData.pad
+            y: modelData.y - modelData.pad
+            width: modelData.right - modelData.x + 2 * modelData.pad + tail
+            height: modelData.bottom - modelData.y + 2 * modelData.pad + modelData.drop
+            role: modelData.role
+            radius: modelData.shape === "rect" ? 0
+                  : modelData.shape === "stadium" ? Math.min(width, height) / 2
+                  : modelData.radius !== undefined ? Math.max(0, Number(modelData.radius)) : Theme.radiusMd
+        }
+    }
+    Repeater {
+        model: row.backings.filter(b => b.shape !== "rect" && b.shape !== "round" && b.shape !== "stadium")
         Shape {
             id: plate
             required property var modelData
@@ -413,10 +437,16 @@ Item {
                                        + (i > 0 ? gapBefore(c) : (noEdge ? 0 : edgeGap(c))) })
         return w
     }
+    // A hidden row (the arrangement not in force, a bar not on screen) is laid out
+    // when it is shown, in that frame, not while hidden.
+    property bool dirty: false
+    onVisibleChanged: if (visible && dirty) relayout()
     function relayout() {
         // a row on its way out — the leaving layout's — can be asked to lay
         // out after its functions are gone
         if (typeof row.layRun !== "function") return
+        if (!visible && laid) { dirty = true; return }
+        dirty = false
         Qt.callLater(function() { if (row && row.layout) row.layout.laidOut() })
         const W = width
         const cells = []

@@ -53,7 +53,12 @@ Item {
         if (tipHover && clippedText) Tip.later(root, tipNow)
         else { Tip.cancel(root); Tip.hide(root) }
     }
-    onVisibleChanged: if (!visible && tip) { tipDelay.stop(); Tip.hide(root) }
+    function tipNow() { if (tipHover && clippedText) Tip.show(label.text, root) }
+    // re-elided as it is shown: a width that changed while hidden is not waited for
+    onVisibleChanged: {
+        if (visible) { settleTimer.stop(); settledWidth = width }
+        else if (tip) { Tip.cancel(root); Tip.hide(root) }
+    }
     Component.onDestruction: if (tip) Tip.hide(root)
     // Held at zero while the label is still. `overflow` changes with the
     // window, so otherwise every label in the app pushes a new duration into

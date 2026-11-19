@@ -85,7 +85,7 @@ Item {
                 visible: dlg.asking
                 width: parent.width; height: 28
                 radius: Theme.radiusMd
-                role: "input"
+                role: field.activeFocus ? "inputFocus" : "input"
                 borderWidth: 1
                 borderRole: field.activeFocus ? "borderStrong" : "border"
                 TextInput {

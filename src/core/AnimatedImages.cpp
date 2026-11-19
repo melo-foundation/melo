@@ -2,6 +2,8 @@
 #include "AnimationClock.h"
 #include "Apng.h"
 #include <QFile>
+#include <QFileInfo>
+#include <QTimer>
 #include <QImageReader>
 #include <QMutexLocker>
 #include <QThreadPool>
@@ -51,6 +53,40 @@ AnimatedPicture::AnimatedPicture(const QUrl& url, int id, QObject* parent)
     : QObject(parent), url_(url), id_(id), source_(url.toString()) {
     timer_.setSingleShot(true);
     connect(&timer_, &QTimer::timeout, this, &AnimatedPicture::step);
+}
+
+QString AnimatedPicture::fileSource() const {
+    return stamp_ == 0 ? url_.toString() : url_.toString() + QLatin1Char('#') + QString::number(stamp_);
+}
+
+void AnimatedPicture::decode() {
+    if (!AnimatedImages::moves(url_.toLocalFile())) return;
+    QPointer<AnimatedPicture> guard(this);
+    const QString path = url_.toLocalFile();
+    const int stamp = stamp_;
+    QThreadPool::globalInstance()->start([guard, path, stamp] {
+        Decoded d = decodeFile(path);
+        QMetaObject::invokeMethod(qApp, [guard, stamp, d = std::move(d)]() mutable {
+            if (guard && guard->stamp_ == stamp && !d.frames.isEmpty())
+                guard->setFrames(std::move(d.frames), std::move(d.delays), d.loops);
+        }, Qt::QueuedConnection);
+    });
+}
+
+void AnimatedPicture::reload() {
+    ++stamp_;
+    timer_.stop();
+    {
+        QMutexLocker l(&lock_);
+        frames_.clear();
+        scaled_.clear();
+    }
+    delays_.clear();
+    at_ = 0; played_ = 0; done_ = false;
+    source_ = fileSource();
+    emit sourceChanged();
+    emit playingChanged();
+    decode();
 }
 
 void AnimatedPicture::use(QObject* user, bool active) {
@@ -133,29 +169,51 @@ QImage AnimatedPicture::frame(int i, const QSize& want) {
     return list[i];
 }
 
-AnimatedImages::AnimatedImages(QObject* parent) : QObject(parent) {}
+AnimatedImages::AnimatedImages(QObject* parent) : QObject(parent) {
+    connect(&watcher_, &QFileSystemWatcher::fileChanged, this, &AnimatedImages::changed);
+}
+
+bool AnimatedImages::moves(const QString& path) {
+    const QString low = path.toLower();
+    return low.endsWith(".gif") || low.endsWith(".webp") || low.endsWith(".png") || low.endsWith(".apng");
+}
 
 AnimatedPicture* AnimatedImages::track(const QString& url) {
     const QUrl u(url);
-    if (!u.isLocalFile()) return nullptr;
+    if (!u.isLocalFile() || url.contains(QLatin1Char('#'))) return nullptr;
     const QString path = u.toLocalFile();
-    const QString low = path.toLower();
-    if (!low.endsWith(".gif") && !low.endsWith(".webp") && !low.endsWith(".png") && !low.endsWith(".apng")) return nullptr;
     if (AnimatedPicture* p = byUrl_.value(url)) return p;
     QMutexLocker l(&lock_);
     auto* p = new AnimatedPicture(u, next_++, this);
     byUrl_.insert(url, p);
     byId_.insert(p->id(), p);
     l.unlock();
-    QPointer<AnimatedPicture> guard(p);
-    QThreadPool::globalInstance()->start([guard, path] {
-        Decoded d = decodeFile(path);
-        if (d.frames.isEmpty()) return;
-        QMetaObject::invokeMethod(qApp, [guard, d = std::move(d)]() mutable {
-            if (guard) guard->setFrames(std::move(d.frames), std::move(d.delays), d.loops);
-        }, Qt::QueuedConnection);
-    });
+    byPath_.insert(path, p);
+    if (QFileInfo::exists(path)) watcher_.addPath(path);
+    p->decode();
     return p;
+}
+
+// A save replaces the file or rewrites it in steps: shown again once it has
+// settled, and watched again, since a replaced file drops out of the watcher.
+// A file still missing is looked for again, 20 times over 4 s.
+void AnimatedImages::changed(const QString& path) {
+    if (QTimer* t = settling_.value(path)) { t->setProperty("tries", 0); t->start(); return; }
+    auto* t = new QTimer(this);
+    t->setInterval(200);
+    settling_.insert(path, t);
+    connect(t, &QTimer::timeout, this, [this, t, path] {
+        const bool there = QFileInfo::exists(path);
+        const int tries = t->property("tries").toInt() + 1;
+        t->setProperty("tries", tries);
+        if (!there && tries < 20) return;
+        settling_.remove(path);
+        t->deleteLater();
+        if (!there) return;
+        if (!watcher_.files().contains(path)) watcher_.addPath(path);
+        if (AnimatedPicture* p = byPath_.value(path)) p->reload();
+    });
+    t->start();
 }
 
 AnimatedPicture* AnimatedImages::byId(int id) const {

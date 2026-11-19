@@ -10,7 +10,7 @@ Surface {
     property string label
     property bool accent: false        // the primary one: the accent face
     property bool active: false        // this one is ON
-    property string ink: accent ? "textOnAccent" : (active ? "textOnActive" : "text")
+    property string ink: accent ? "textOnAccent" : (active ? "textOnActive" : "textOnButton")
     // Delete, reset: the label in the danger colour. `danger` is a colour
     // role, not an ink, so it binds the label's color.
     property bool danger: false
@@ -28,7 +28,7 @@ Surface {
     implicitHeight: Theme.btnH
     radius: Theme.radiusMd
     role: accent ? Theme.faceOf("accent", hovered, held)
-                 : Theme.faceOf("button", hovered, held, active)
+                 : Theme.faceOf("button", hovered, held, active, !root.enabled, root.activeFocus)
     // the accent IS the edge; a framed one takes the border that reacts —
     // and one that is already on does not react at all
     borderWidth: accent ? 0 : 1

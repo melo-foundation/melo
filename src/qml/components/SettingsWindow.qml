@@ -777,6 +777,9 @@ Window {
     readonly property var accentRows: [
         { key: "accent", label: "Accent" },
         { key: "accentHover", label: "Accent hover" },
+        { key: "accentPress", label: "Accent press" },
+        { key: "textOnHover", label: "Text under the pointer" },
+        { key: "menuRule", label: "Menu separator" },
         { key: "scrubber", label: "Scrubber" },
         { key: "graph", label: "Graph" },
         { key: "tabLine", label: "Tab underline" },
@@ -798,6 +801,9 @@ Window {
         { key: "hover", label: "Hover" },
         { key: "buttonHover", label: "Button hover" },
         { key: "buttonPress", label: "Button press" },
+        { key: "buttonDisabled", label: "Button disabled" },
+        { key: "buttonFocus", label: "Button focus" },
+        { key: "inputFocus", label: "Text input focus" },
         { key: "closeFace", label: "Close face" },
         { key: "closeFaceHover", label: "Close face hover" },
         { key: "closeFacePress", label: "Close face press" },
@@ -2157,12 +2163,12 @@ Window {
                            readonly property string themeScope: "settings.theme.export"
                            readonly property string themeLabel: "Export theme"
                            onClicked: Portal.saveFile("theme-export", "Export theme",
-                               ThemeBackend.activeName + ".json", "Theme", ["*.json"]) }
+                               ThemeBackend.activeName + ThemeBackend.exportSuffix(), "Theme", ["*" + ThemeBackend.exportSuffix()]) }
                     SBtn { label: "Import"
                            readonly property string themeScope: "settings.theme.import"
                            readonly property string themeLabel: "Import theme"
                            onClicked: Portal.openFile("theme-import", "Import theme",
-                               "Theme", ["*.json"], false) }
+                               "Theme", ["*.json", "*.melotheme"], false) }
                     SBtn { visible: !ThemeBackend.activeBuiltIn
                            readonly property string themeScope: "settings.theme.delete"
                            readonly property string themeLabel: "Delete theme"
@@ -2936,7 +2942,7 @@ Window {
         onPressed: winMenu.close()
     }
     // grace period: opening the popup itself may shuffle activation
-    onActiveChanged: if (!active && winMenu.visible
+    onActiveChanged: if (!active && winMenu.visible && !winMenu.held
                          && Date.now() - winMenu.openedAt > 200) winMenu.close()
 
     // glass follows the theme (and its knobs) while the window is open
@@ -2965,11 +2971,12 @@ Window {
                 win.themeNotice = ok ? "Exported " + ThemeBackend.activeName : "Could not write " + paths[0] + ". Pick another folder."
             }
             else if (tag === "theme-import" && paths.length) {
-                // on the list, not applied
+                // imported and worn; unsaved edits to the theme worn now are asked about first
                 const id = ThemeBackend.importTheme(paths[0])
                 win.themeNoticeBad = !(id && id.length)
                 win.themeNotice = win.themeNoticeBad ? (ThemeBackend.lastError || "Could not import " + paths[0] + ".")
                                                      : "Imported " + AppearanceDraft.themeName(id)
+                if (!win.themeNoticeBad) AppearanceDraft.pick(id, winChoice)
             }
             // "preset-export:style" — the kind cannot come from the file here,
             // because the file is what is being written

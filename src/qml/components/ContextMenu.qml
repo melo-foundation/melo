@@ -157,7 +157,7 @@ Item {
                         height: Theme.sp(28) + (rule ? Theme.gap(5) : 0)
                         radius: Theme.radiusSm
                         role: itemMa.containsMouse ? "hover" : ""
-                        Rectangle { visible: itemRow.rule; width: parent.width; height: 1; y: Theme.gap(2); color: Theme.border }
+                        Rectangle { visible: itemRow.rule; width: parent.width; height: 1; y: Theme.gap(2); color: Theme.menuRule }
                         InkText {
                             anchors.verticalCenter: parent.verticalCenter
                             anchors.verticalCenterOffset: itemRow.rule ? Theme.gap(5) / 2 : 0
@@ -166,7 +166,7 @@ Item {
                             anchors.right: arrow.left
                             elide: Text.ElideRight
                             text: modelData.label
-                            ink: "text"
+                            ink: itemMa.containsMouse ? "textOnHover" : "text"
                             font { pixelSize: Theme.fs(12); family: Theme.fontFamily }
                         }
                         // a drawn chevron, not a character: the font may not carry one,

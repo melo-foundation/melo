@@ -36,6 +36,44 @@ Item {
             mouseMove(tile, 300, 300)
         }
 
+        // the playing card's words take the selection inks, the rest the page's
+        function test_the_playing_card_takes_the_selection_inks() {
+            const col = textBlock().children[0]
+            const title = col.children[0], meta = col.children[1]
+            compare(title.ink, "text"); compare(meta.ink, "textDim")
+            tile.selected = true
+            compare(title.ink, "textOnSelected"); compare(meta.ink, "textDimOnSelected")
+            tile.selected = false
+            compare(title.ink, "text")
+        }
+
+        // the card's edge where the theme names one: flat, layered, and per state
+        function test_the_card_takes_the_themes_edge() {
+            function ground() { return findChild(tile, "cardEdge") }
+            compare(ground(), null, "no edge unless named")
+            const before = Object.assign({}, Theme.p)
+            Theme.p["@parts"] = true
+            Theme.p["card::edge"] = "#ff0000"
+            Theme.pChanged(); wait(20)
+            compare(ground().borderWidth, 1)
+            compare(ground().borderRole, "card::edge")
+            compare(ground().borderColor, Qt.color("#ff0000"))
+            verify(!ground().borderStyled)
+            Theme.p["card::edge"] = ({ colour: "#ff0000", source: "gradient", params: { speed: 0 } })
+            Theme.pChanged(); wait(20)
+            verify(ground().borderStyled, "a layered edge draws as a styled ring")
+            tile.selected = true; wait(20)
+            compare(ground().borderRole, "card::edge", "the playing card keeps the card's edge")
+            Theme.p["cardSelected::edge"] = "#00ff00"
+            Theme.pChanged(); wait(20)
+            compare(ground().borderColor, Qt.color("#00ff00"), "...unless it has its own")
+            tile.selected = false
+            for (const k in Theme.p) delete Theme.p[k]
+            Object.assign(Theme.p, before)
+            Theme.pChanged(); wait(20)
+            compare(ground(), null)
+        }
+
         function test_the_picture_fills_the_top_by_default() {
             set(undefined, undefined)
             compare(Theme.cardInset("cardArt", "left"), 0)

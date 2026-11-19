@@ -18,6 +18,8 @@ Item {
     readonly property var params: host ? host.styledParams : Theme.styledOf(null)
     readonly property var layers: host ? host.styledLayers : null
     readonly property real fillOpacity: host ? host.fillOpacity : 1
+    // the plain fill's bottom picture is on screen; Surface then paints no ground
+    readonly property bool pictureDrawn: styledPlain.visible && styledPlain.pictureDrawn
 
     // A shader paints its whole rectangle and the radius lives on the hidden
     // Rectangle, so the rounded shape is rendered as coverage and handed to the fill

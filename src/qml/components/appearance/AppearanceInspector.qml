@@ -45,8 +45,8 @@ Surface {
         rows.push({ label: "Save as…", act: () => AppearanceDraft.saveAs(insp.dialog, null) })
         if (ThemeBackend.dirty) rows.push({ label: "Discard", act: () => AppearanceDraft.discard(insp.dialog) })
         rows.push({ label: "Export", rule: true, act: () => Portal.saveFile("inspector-export", "Export theme",
-                                                                      ThemeBackend.activeName + ".json", "Theme", ["*.json"]) })
-        rows.push({ label: "Import", act: () => Portal.openFile("inspector-import", "Import theme", "Theme", ["*.json"], false) })
+                                                                      ThemeBackend.activeName + ThemeBackend.exportSuffix(), "Theme", ["*" + ThemeBackend.exportSuffix()]) })
+        rows.push({ label: "Import", act: () => Portal.openFile("inspector-import", "Import theme", "Theme", ["*.json", "*.melotheme"], false) })
         insp.openAt(from, rows)
     }
     function elementMenu(from) {
@@ -63,7 +63,7 @@ Surface {
     }
     function importFrom(path) {
         const id = ThemeBackend.importTheme(path)
-        if (id && id.length) insp.say("Imported " + AppearanceDraft.themeName(id))
+        if (id && id.length) { insp.say("Imported " + AppearanceDraft.themeName(id)); AppearanceDraft.pick(id, insp.dialog) }
         else insp.say(ThemeBackend.lastError.length ? ThemeBackend.lastError : "Could not import " + path + ".")
     }
     Connections {

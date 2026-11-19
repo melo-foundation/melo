@@ -688,7 +688,7 @@ MeloWindow {
                             width: parent.width - obw.labelW - Theme.ctl(40)
                             height: Theme.ctl(24)
                             radius: Theme.radiusMd
-                            role: "input"
+                            role: keyInput.activeFocus ? "inputFocus" : "input"
                             borderWidth: 1
                             borderRole: keyInput.activeFocus ? "borderStrong" : "border"
                             TextInput {

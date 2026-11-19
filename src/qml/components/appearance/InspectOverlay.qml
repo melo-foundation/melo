@@ -41,7 +41,6 @@ Item {
         anchors.fill: parent
         hoverEnabled: true
         acceptedButtons: Qt.LeftButton | Qt.RightButton
-        cursorShape: Qt.CrossCursor
         onPositionChanged: (m) => ov.hover = ov.pickAt(m.x, m.y)
         onExited: ov.hover = ({ id: "", item: null })
         onClicked: (m) => {

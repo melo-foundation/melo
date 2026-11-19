@@ -471,7 +471,8 @@ Item {
             readonly property string themeElement: "listRow"
             readonly property string themeScope: "row"
             radius: Theme.radiusMd
-            role: view.isActive(model) ? "selected"
+            readonly property bool sel: view.isActive(model)
+            role: sel ? "selected"
                  : ma.containsMouse ? "hover" : ""
 
             Row {
@@ -510,7 +511,7 @@ Item {
                                        - parent.spacing - rowRight.width - 6)
                     anchors.verticalCenter: parent.verticalCenter
                     spacing: Theme.gap(2)
-                    ScrollText { width: parent.width; text: row.model.title; ink: "text"
+                    ScrollText { width: parent.width; text: row.model.title; ink: Theme.selInk("text", row.sel)
                                  hoverSource: ma
                                  font { pixelSize: Theme.fs(13); weight: Theme.weightMedium; family: Theme.fontFamily } }
                     Item {
@@ -525,7 +526,7 @@ Item {
                             text: (row.model.downloading ? "downloading… · " : "")
                                   + row.model.channel
                                   + (row.model.album ? " · " + row.model.album : "")
-                            ink: row.model.downloading ? "highlight" : "textDim"
+                            ink: row.model.downloading ? "highlight" : Theme.selInk("textDim", row.sel)
                             hoverSource: ma
                             font { pixelSize: Theme.fs(11); family: Theme.fontFamily }
                         }
@@ -553,7 +554,7 @@ Item {
                         // only once the row is wide enough to have room for it
                         visible: row.width >= 760 && text.length > 0
                         text: view.fmtAdded(row.model.addedAt)
-                        ink: "textSoft"
+                        ink: Theme.selInk("textSoft", row.sel)
                         font { pixelSize: Theme.fs(11); family: Theme.fontFamily }
                     }
                     Icon {
@@ -561,14 +562,14 @@ Item {
                         visible: row.model.downloaded === true
                         width: visible ? 12 : 0
                         name: "check"; size: Theme.glyph(12)
-                        ink: "textSoft"
+                        ink: Theme.selInk("textSoft", row.sel)
                     }
                     InkText {
                         anchors.verticalCenter: parent.verticalCenter
                         horizontalAlignment: Text.AlignRight
                         width: Math.max(Theme.sp(40), implicitWidth)
                         text: view.fmtDur(row.model.duration)
-                        ink: "textSoft"
+                        ink: Theme.selInk("textSoft", row.sel)
                         font { pixelSize: Theme.fs(11); family: Theme.fontFamily }
                     }
                 }
@@ -580,7 +581,7 @@ Item {
                     anchors.verticalCenter: parent.verticalCenter
                     width: Math.max(0, Math.min(implicitWidth,
                            Math.max(80, parent.width - parent.spacing - cMeta.implicitWidth)))
-                    text: row.model.title; ink: "text"
+                    text: row.model.title; ink: Theme.selInk("text", row.sel)
                     hoverSource: ma
                     font { pixelSize: Theme.fs(13); weight: Theme.weightMedium; family: Theme.fontFamily }
                 }
@@ -591,7 +592,7 @@ Item {
                     width: Math.max(0, parent.width - parent.spacing - cTitle.width)
                     text: row.model.channel
                           + (row.model.duration > 0 ? " · " + view.fmtDur(row.model.duration) : "")
-                    ink: "textDim"
+                    ink: Theme.selInk("textDim", row.sel)
                     font { pixelSize: Theme.fs(11); family: Theme.fontFamily }
                     elide: Text.ElideRight
                 }

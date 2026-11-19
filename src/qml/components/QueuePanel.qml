@@ -302,8 +302,8 @@ Rectangle {
                 property real dragOffset: 0
                 z: dragging ? 2 : 0
                 transform: Translate { y: row.dragOffset }
-                role: dragging ? "selected"
-                     : (panel.queueMode && model.active) ? "selected"
+                readonly property bool sel: dragging || (panel.queueMode && model.active)
+                role: sel ? "selected"
                      : (autoplayItem || rowMa.containsMouse) ? "hover"
                      : ""
                 opacity: (panel.queueMode && model.played && !dragging) ? 0.5 : 1
@@ -396,7 +396,7 @@ Rectangle {
                             ScrollText {
                                 width: parent.width
                                 text: row.model.title || "Loading..."
-                                ink: "text"
+                                ink: Theme.selInk("text", row.sel)
                                 hoverSource: rowMa
                                 font { pixelSize: Theme.fs(12); family: Theme.fontFamily }
                             }
@@ -404,7 +404,7 @@ Rectangle {
                                 width: parent.width
                                 text: row.model.channel
                                       + (row.model.duration > 0 ? " · " + panel.fmtDur(row.model.duration) : "")
-                                ink: "textDim"
+                                ink: Theme.selInk("textDim", row.sel)
                                 hoverSource: rowMa
                                 font { pixelSize: Theme.fs(11); family: Theme.fontFamily }
                             }

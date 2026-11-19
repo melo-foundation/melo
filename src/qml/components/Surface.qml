@@ -93,9 +93,10 @@ Item {
         z: -1
         // Stays visible behind the fill: a styled fill that draws nothing (a shared
         // corner mask not rendered yet, likely after Refresh) would otherwise be a hole
-        // through the window. Costs ~8% of render on a fully styled theme.
+        // through the window. Costs ~8% of render on a fully styled theme. None
+        // under a picture once it is drawn: the picture's transparent pixels are see-through.
         visible: true
-        color: root.color
+        color: blendSurface.pictureDrawn ? "transparent" : root.color
         radius: root.radius
         // Explicit fallback rather than passing -1 through and trusting that
         // Rectangle still reads it as "unset": a corner nobody asked about
@@ -110,6 +111,9 @@ Item {
     // and the offscreen platform lack BlendRect, so a top-level `import Melo` would
     // fail every component containing a Surface there.
     Loader {
+        id: blendSurface
+        readonly property var blend: item
+        readonly property bool pictureDrawn: blend !== null && blend.pictureDrawn === true
         anchors.fill: parent
         active: root.blending || root.everBlended
         visible: root.blending

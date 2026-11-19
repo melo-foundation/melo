@@ -16,7 +16,8 @@ Window {
     id: pop
     Component.onCompleted: contentItem.objectName = "scope:menu"   // Theme.scopeName
     PickHost { }   // the appearance editor picks in this window
-    flags: Qt.Popup | Qt.FramelessWindowHint
+    // held (a dev shot), a non-grabbing popup: a grabbing one needs a real input event
+    flags: (held ? Qt.ToolTip : Qt.Popup) | Qt.FramelessWindowHint
     color: "transparent"
     visible: false
     // The blur region is built from the window size at apply time and the height
@@ -151,7 +152,9 @@ Window {
         a.act()
     }
 
-    onActiveChanged: if (!active && visible) visible = false
+    // held open by the dev harness for a shot; a menu otherwise closes as it loses focus
+    property bool held: false
+    onActiveChanged: if (!active && visible && !held) visible = false
     // the parent's ratio, which the pictures are baked at
     property real dpr: 1
 
@@ -206,7 +209,7 @@ Window {
                     readonly property real ruleH: rule ? Theme.gap(5) : 0
                     width: menuColumn.width
                     height: pop.heightOf(modelData)
-                    Rectangle { visible: parent.rule; width: parent.width; height: 1; y: Theme.gap(2); color: Theme.border }
+                    Rectangle { visible: parent.rule; width: parent.width; height: 1; y: Theme.gap(2); color: Theme.menuRule }
                     radius: Theme.radiusSm
                     role: !heading && pop.hi === index ? "hover" : ""
                     EntryChip {
@@ -274,7 +277,7 @@ Window {
                         anchors.rightMargin: Theme.gap(6)
                         elide: Text.ElideRight
                         text: modelData.label
-                        ink: rowItem.heading ? "textFaint" : "text"
+                        ink: rowItem.heading ? "textFaint" : pop.hi === index ? "textOnHover" : "text"
                         font { pixelSize: rowItem.heading ? Theme.fs(11) : Theme.fs(12); family: Theme.fontFamily }
                     }
                     // Marks the choice in force in a single-choice menu (the account menu's
@@ -306,5 +309,5 @@ Window {
     }
 
     Shortcut { sequence: "Escape"; onActivated: pop.close() }
-    PopupScrim { host: pop.transientParent; active: pop.visible; onDismissed: pop.close() }
+    PopupScrim { host: pop.transientParent; active: pop.visible; onDismissed: if (!pop.held) pop.close() }
 }

@@ -380,7 +380,7 @@ QtObject {
         // its own alpha has to be applied first, which only a rung can do.
         const b = ls[0]
         const opaque = !isFilter(b.source)
-                       && (b.opacity !== undefined ? b.opacity : 1) * colorOf(b, "#ffffff").a >= 1
+                       && layerAlpha(b) >= 1
         return fills + ls.length + (opaque ? 0 : 1)
     }
     function blendIndex(name) { const i = blendCodes.indexOf(String(name || "")); return i > 0 ? i : 0 }
@@ -809,7 +809,7 @@ QtObject {
     // them their own. Editors must start a new entry from the inherited entry, not the
     // flat colour, or the fill or contrast is lost.
     readonly property var entryParents: ({ textOverArt: "text", control: "textSoft", controlOff: "borderStrong", controlHover: "text",
-                                           title: "chrome", skeleton: "button", input: "button", buttonHover: "hover", buttonPress: "hover", closeFace: "button", closeFaceHover: "buttonHover", titleButton: "button", titleButtonHover: "buttonHover", titleButtonActive: "buttonActive", titleButtonBorder: "border", titleButtonBorderHover: "borderStrong", titleButtonPress: "buttonPress", closeFacePress: "buttonPress", close: "textDim", closeHover: "text", titleGlyph: "textDim", titleGlyphHover: "text", titleGlyphActive: "textOnActive", textOnTitle: "textDim", textOnSelected: "text", textOnActive: "textOnSelected", windowBorder: "borderStrong", windowBorderInner: "windowBorder", windowBorderOuter: "windowBorder", panelHeader: "panel", highlight: "accent",
+                                           title: "chrome", skeleton: "button", input: "button", buttonHover: "hover", buttonPress: "hover", closeFace: "button", closeFaceHover: "buttonHover", titleButton: "button", titleButtonHover: "buttonHover", titleButtonActive: "buttonActive", titleButtonBorder: "border", titleButtonBorderHover: "borderStrong", titleButtonPress: "buttonPress", closeFacePress: "buttonPress", buttonDisabled: "button", buttonFocus: "button", inputFocus: "input", accentPress: "accentHover", menuRule: "border", close: "textDim", closeHover: "text", titleGlyph: "textDim", titleGlyphHover: "text", titleGlyphActive: "textOnActive", textOnTitle: "textDim", textOnSelected: "text", textDimOnSelected: "textDim", textOnButton: "text", textDimOnButton: "textDim", textOnActive: "textOnSelected", windowBorder: "borderStrong", windowBorderInner: "windowBorder", windowBorderOuter: "windowBorder", panelHeader: "panel", highlight: "accent",
                                            scrubber: "accent", graph: "accent", tabLine: "accent",
                                            sliderTrack: "button", sliderFill: "accent", toggleOff: "button", toggleOn: "accent",
                                            buttonActive: "selected", cardSelected: "selected", scrubberTrack: "button",
@@ -989,6 +989,12 @@ QtObject {
     }
     // reads the glyph coverage itself (an edge, a level), so a swatch of it says nothing
     function fillImage(kind) { const f = fillOf(kind); return f ? f.image === true : false }
+    // A layer's strength: its opacity times its colour's alpha, except a picture, whose
+    // colour is only the fallback and never hides it.
+    function layerAlpha(L) {
+        const op = L.opacity !== undefined ? L.opacity : 1
+        return fillImage(sourceOf(L)) ? op : op * colorOf(L, "#ffffff").a
+    }
     readonly property var imageFits: ["tile", "cover", "contain", "stretch", "native", "9-slice"]
     readonly property var imageAnchors: ["top left", "top", "top right", "left", "centre", "right", "bottom left", "bottom", "bottom right"]
     function imageOption(params, name) {
@@ -1141,7 +1147,7 @@ QtObject {
             if (sourceOf(L) !== "colour") continue
             if (String(L.mask === undefined ? "all" : L.mask) !== "all") continue
             if (String(L.blend || "").length > 0) continue
-            if ((L.opacity !== undefined ? L.opacity : 1) * colorOf(L, "#ffffff").a < 1) continue
+            if (layerAlpha(L) < 1) continue
             return i
         }
         return 0
@@ -1311,7 +1317,7 @@ QtObject {
     readonly property var roleParents: ({ title: "chrome", skeleton: "button", windowBorder: "borderStrong",
                               windowBorderInner: "windowBorder", windowBorderOuter: "windowBorder", panelHeader: "panel", scrubber: "accent", graph: "accent", tabLine: "accent", highlight: "accent",
                               input: "button", buttonHover: "hover", buttonPress: "hover", closeFace: "button", closeFaceHover: "buttonHover",
-                              titleButton: "button", titleButtonHover: "buttonHover", titleButtonActive: "buttonActive", titleButtonBorder: "border", titleButtonBorderHover: "borderStrong", titleButtonPress: "buttonPress", closeFacePress: "buttonPress",
+                              titleButton: "button", titleButtonHover: "buttonHover", titleButtonActive: "buttonActive", titleButtonBorder: "border", titleButtonBorderHover: "borderStrong", titleButtonPress: "buttonPress", closeFacePress: "buttonPress", buttonDisabled: "button", buttonFocus: "button", inputFocus: "input", accentPress: "accentHover", menuRule: "border",
                               // A control's parts follow the control: a track is a
                               // button face, a fill is the accent, an active button is
                               // the selected surface.
@@ -1366,6 +1372,11 @@ QtObject {
             if (pl[face + "::edge"] !== undefined) return face + "::edge"
         }
         return scoped(fallback, item)
+    }
+    // a face's own ::edge key where the theme sets one, else ""
+    function edgeKey(face, item) {
+        const k = edgeOf(face, item, "")
+        return k.indexOf("::edge") >= 0 ? k : ""
     }
     function scopesOf(item) {
         const out = []
@@ -1560,6 +1571,7 @@ QtObject {
     readonly property color checkBoxOnHover: roleColour("checkBoxOnHover")
     readonly property color checkBoxBorder: roleColour("checkBoxBorder")
     readonly property color checkBoxInner: roleColour("checkBoxInner")
+    readonly property color menuRule: p.menuRule !== undefined ? roleColour("menuRule") : border
     // `player`, not `bar`: Theme.bar() is the player bar's SIZE function
     readonly property color player: roleColour("player")
     readonly property color panel: roleColour("panel")
@@ -1578,7 +1590,7 @@ QtObject {
     // Named by prominence. Same shape as a surface role, but only ScrollText honours
     // source or blend; plain Text takes the colour with opacity in its alpha. Ink
     // opacity never takes the master's; the window fade handles that.
-    readonly property var inkRoles: ["text", "textSoft", "textDim", "textFaint", "textOverArt", "textOnAccent", "textOnSelected", "textOnActive", "textOnTitle", "close", "closeHover", "titleGlyph", "titleGlyphHover", "titleGlyphActive", "control", "controlOff", "controlHover", "highlight", "checkMark"]
+    readonly property var inkRoles: ["text", "textSoft", "textDim", "textFaint", "textOverArt", "textOnAccent", "textOnSelected", "textDimOnSelected", "textOnButton", "textDimOnButton", "textOnActive", "textOnTitle", "close", "closeHover", "titleGlyph", "titleGlyphHover", "titleGlyphActive", "control", "controlOff", "controlHover", "highlight", "checkMark", "textOnHover"]
     readonly property var inkFallback: ({
         text: "#e0e0e0", textSoft: "#aaaaaa", textDim: "#888888", textFaint: "#666666",
         textOnAccent: "#ffffff"   // the words on an accent button: white, whatever the text is
@@ -1598,12 +1610,29 @@ QtObject {
             if (opacities[name] !== undefined) inherited.opacity = opacities[name]
             return inherited
         }
+        // Secondary words on a selected face or a button: textDim's ink while the words
+        // there are text's, else that ink at textDim's share of text's contrast with the window.
+        const dimOn = ({ textDimOnSelected: "textOnSelected", textDimOnButton: "textOnButton" })[name]
+        if (dimOn !== undefined && pal[name] === undefined) {
+            const t = inkFrom(pal, opacities, "text"), on = inkFrom(pal, opacities, dimOn)
+            const dim = inkFrom(pal, opacities, "textDim")
+            const own = opacities[name]
+            if (pal[dimOn] === undefined || (Qt.colorEqual(on.colour, t.colour) && on.opacity === t.opacity)) {
+                if (own !== undefined) dim.opacity = own
+                return dim
+            }
+            on.opacity = (own !== undefined ? own : on.opacity)
+                       * dimShare(t, dim, flatColour(pal.window, roleFallback.window))
+            return on
+        }
         // Inks added after themes were written follow an older one (textOverArt
         // follows text, source included, so an adaptive `text` adapts over art too).
         const v = pal[name] !== undefined ? pal[name]
                 : (name === "textOverArt" ? pal.text : name === "control" ? pal.textSoft
                    : name === "controlOff" ? pal.borderStrong : name === "controlHover" ? pal.text
-                   : name === "textOnSelected" ? pal.text
+                   : name === "textOnSelected" || name === "textOnButton" ? pal.text
+                   // the words of a row under the pointer
+                   : name === "textOnHover" ? pal.text
                    // the words on an active button follow the selected surface's: that is
                    // the face buttonActive follows
                    : name === "textOnActive" ? (pal.textOnSelected !== undefined ? pal.textOnSelected : pal.text)
@@ -1629,6 +1658,36 @@ QtObject {
             effect: effectOf(v, fb),
             layers: layersOf(v),
         })
+    }
+    // how far textDim sits from the ground, as a share of text's distance: 0 … 1
+    function dimShare(t, d, g) {
+        const lum = (c, a) => {
+            const k = c.a * a
+            return (0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b) * k + (0.2126 * g.r + 0.7152 * g.g + 0.0722 * g.b) * (1 - k)
+        }
+        const lg = 0.2126 * g.r + 0.7152 * g.g + 0.0722 * g.b
+        const full = Math.abs(lum(t.colour, t.opacity) - lg)
+        if (full < 0.02) return 1
+        return Math.max(0, Math.min(1, Math.abs(lum(d.colour, d.opacity) - lg) / full))
+    }
+    // The ink for words on a selected face (the playing row, card and queue entry):
+    // text takes textOnSelected, textDim textDimOnSelected, and textSoft that too once
+    // the theme inks selection apart from text.
+    readonly property bool selectionInked: (p, p.textDimOnSelected !== undefined || !Qt.colorEqual(textOnSelected, text))
+    function selInk(ink, on) {
+        if (!on) return ink
+        if (ink === "text") return "textOnSelected"
+        if (ink === "textDim" || (ink === "textSoft" && selectionInked)) return "textDimOnSelected"
+        return ink
+    }
+    // The ink for words on a button face: the same mapping onto textOnButton and
+    // textDimOnButton.
+    readonly property bool buttonInked: (p, p.textDimOnButton !== undefined || !Qt.colorEqual(textOnButton, text))
+    function btnInk(ink, on) {
+        if (on === false) return ink
+        if (ink === "text") return "textOnButton"
+        if (ink === "textDim" || (ink === "textSoft" && buttonInked)) return "textDimOnButton"
+        return ink
     }
     function inkRole(name) {   // same hit path, same reason — see role()
         const g = memoGen(), e = memo.ink[name]
@@ -1705,7 +1764,11 @@ QtObject {
     readonly property color checkMark: inkColour("checkMark")
     readonly property color textOnAccent: inkColour("textOnAccent")
     readonly property color textOnSelected: inkColour("textOnSelected")
+    readonly property color textDimOnSelected: inkColour("textDimOnSelected")
+    readonly property color textOnButton: inkColour("textOnButton")
+    readonly property color textDimOnButton: inkColour("textDimOnButton")
     readonly property color textOnActive: inkColour("textOnActive")
+    readonly property color textOnHover: inkColour("textOnHover")
     readonly property color textOnTitle: inkColour("textOnTitle")
     readonly property color close: inkColour("close")
     readonly property color closeHover: inkColour("closeHover")
@@ -1829,7 +1892,9 @@ QtObject {
     // `active` is a button that is ON — the chosen layout, the open filter
     // row, the selected tab. Held still wins over it: press is what the hand
     // is doing now.
-    function faceOf(kind, hovered, pressed, active) {
+    // `disabled` and `focused` (keyboard focus) take buttonDisabled and buttonFocus,
+    // which follow `button` until set
+    function faceOf(kind, hovered, pressed, active, disabled, focused) {
         if (kind === "close") return pressed && pressStyle !== "none" ? "closeFacePress" : (hovered ? "closeFaceHover" : "closeFace")
         // The title bar's other buttons have faces of their own, which follow
         // the button's until a theme gives them a title bar's look
@@ -1845,14 +1910,25 @@ QtObject {
         if (kind === "accent") return hovered ? "accentHover" : "accent"
         // a dropdown drawn as an input keeps the input's face: it is a field,
         // and a field does not sink
-        if (kind === "select" && inputSelects) return hovered ? "hover" : "input"
+        if (kind === "select" && inputSelects) return disabled === true ? "input" : hovered ? "hover" : "input"
+        if (disabled === true) return "buttonDisabled"
         if (pressed === true && pressStyle !== "none") return "buttonPress"
         // On is already the answer. a button that is the current choice does
         // not light up under the pointer: hover says "this is what you would
         // pick", and there is nothing to pick — the chosen layout, the open
         // filter row, a tab in the button style all stay put.
         if (active === true) return "buttonActive"
-        return hovered ? "buttonHover" : "button"
+        if (hovered) return "buttonHover"
+        return focused === true ? "buttonFocus" : "button"
+    }
+    // The picture to load for a `src` at a device ratio: its @2x when there is one and
+    // the ratio is above 1. Qt sizes an @2x file at half its pixels, so cuts stay the 1x's.
+    function picture(src, dpr) {
+        const s = src ? String(src) : ""
+        // a preview's stand-in backend has no lookup
+        if (!s.length || typeof ThemeBackend === "undefined" || ThemeBackend === null
+            || typeof ThemeBackend.picture !== "function") return s
+        return ThemeBackend.picture(s, dpr)
     }
     // how far a held button's content moves, in px — 0 unless the theme sinks
     function pressShift(pressed) { return pressed === true && pressStyle === "sink" ? 1 : 0 }

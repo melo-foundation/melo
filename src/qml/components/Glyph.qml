@@ -1,7 +1,6 @@
 import QtQuick
 import QtQuick.Shapes
 import QtQuick.Window
-import QtQuick.Effects
 import ".."
 
 // The drawing of an icon, on its own: the paths of a named glyph at a size
@@ -140,34 +139,40 @@ Item {
         width: g.size * g.inkFill; height: width
         active: g.isImage
         sourceComponent: Item {
-            Image {
-                id: pic
-                anchors.fill: parent
-                visible: g.spec.tint !== true
-                layer.enabled: g.spec.tint === true
-                readonly property var anim: g.spec.image && typeof AnimatedImages !== "undefined" && AnimatedImages
-                                            ? AnimatedImages.track(String(g.spec.image)) : null
-                readonly property bool showing: g.visible && Window.window !== null && Window.window.visible
-                                                && Window.window.visibility !== Window.Minimized
-                onShowingChanged: if (anim) anim.use(this, showing)
-                onAnimChanged: if (anim) anim.use(this, showing)
-                Component.onDestruction: if (anim) anim.drop(this)
-                source: anim ? anim.source : g.spec.image
-                fillMode: Image.PreserveAspectFit
-                smooth: g.spec.smooth !== false
-                mipmap: smooth
-                sourceSize: smooth ? Qt.size(Math.ceil(width * g.dpr), Math.ceil(height * g.dpr)) : undefined
+            id: box
+            readonly property bool tint: g.spec.tint === true
+            // tinted, the picture is only the shader's texture: held in a zero-sized clip,
+            // where it is still a texture provider but draws nothing
+            Item {
+                width: box.tint ? 0 : box.width; height: box.tint ? 0 : box.height
+                clip: box.tint
+                Image {
+                    id: pic
+                    width: box.width; height: box.height
+                    readonly property string named: Theme.picture(g.spec.image, g.dpr)
+                    readonly property var anim: named && typeof AnimatedImages !== "undefined" && AnimatedImages
+                                                ? AnimatedImages.track(named) : null
+                    readonly property bool showing: g.visible && Window.window !== null && Window.window.visible
+                                                    && Window.window.visibility !== Window.Minimized
+                    onShowingChanged: if (anim) anim.use(this, showing)
+                    onAnimChanged: if (anim) anim.use(this, showing)
+                    Component.onDestruction: if (anim) anim.drop(this)
+                    source: anim ? anim.source : named
+                    fillMode: Image.PreserveAspectFit
+                    smooth: g.spec.smooth !== false
+                    mipmap: smooth
+                    sourceSize: smooth ? Qt.size(Math.ceil(width * g.dpr), Math.ceil(height * g.dpr)) : undefined
+                }
             }
-            // tinted: the glyph's colour through the picture's alpha
-            Rectangle { id: tintFill; anchors.fill: parent; color: g.color; visible: false }
-            MultiEffect {
-                anchors.fill: parent
-                visible: g.spec.tint === true
-                source: tintFill
-                maskEnabled: true
-                maskSource: pic
-                maskThresholdMin: 0.5
-                maskSpreadAtMin: 1
+            // tinted: the glyph's colour, the picture's alpha as its coverage
+            ShaderEffect {
+                objectName: "glyphTint"
+                visible: box.tint && pic.status === Image.Ready
+                anchors.centerIn: parent
+                width: pic.paintedWidth; height: pic.paintedHeight
+                property variant source: pic
+                property vector4d ink: Qt.vector4d(g.color.r, g.color.g, g.color.b, g.color.a)
+                fragmentShader: Qt.resolvedUrl("glyphtint.frag.qsb")
             }
         }
     }

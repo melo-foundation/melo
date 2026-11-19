@@ -8,6 +8,7 @@ import "../../src/qml/components"
 // it, a cell under its minWidth steps aside, a variant's rows replace the
 // document's under its width. The numbers are the rule in docs/bar-layout.md.
 Item {
+    id: scene
     width: 300; height: 100
 
     TestCase {
@@ -390,6 +391,78 @@ Item {
             settle()
             compare(lay.rowAt(0).backings.length, 1)
             compare(lay.rowAt(0).backings[0].tail, 30)
+            lay.destroy()
+        }
+        // A box plate is one surface round the run: pad on every side, the drop
+        // below, the tail to the right; rect square, round at backingRadius, stadium round-ended
+        function test_a_box_plate_wraps_the_run() {
+            for (const shape of ["rect", "round", "stadium"]) {
+                const lay = flexC.createObject(scene, { width: 300, doc: {
+                    height: 40, pad: 0, rows: [ { height: 20, gap: 10, cells: [
+                        { type: "spacer", w: 20, backing: "accent", backingPad: 4, backingShape: shape,
+                          backingRadius: 5, backingDrop: 2 },
+                        { type: "spacer", w: 30, backing: "accent", backingTail: 6 } ] } ] } })
+                settle()
+                const row = lay.rowAt(0)
+                const box = findChild(row, "backingBox")
+                verify(box !== null, shape)
+                const a = row.cellAt(0), b = row.cellAt(1)
+                compare(box.x, a.x - 4)
+                compare(box.y, Math.min(a.y, b.y) - 4)
+                compare(box.width, b.x + b.width - a.x + 8 + 6)
+                compare(box.height, Math.max(a.y + a.implicitHeight, b.y + b.implicitHeight) - Math.min(a.y, b.y) + 8 + 2)
+                compare(box.radius, shape === "rect" ? 0 : shape === "round" ? 5 : Math.min(box.width, box.height) / 2)
+                compare(box.role, "accent")
+                lay.destroy()
+            }
+        }
+        // a row's surface stands in from its edges by roleTop/Bottom/Left/Right
+        function test_a_row_surface_takes_its_insets() {
+            const lay = flexC.createObject(scene, { width: 300, doc: {
+                height: 40, pad: 0, rows: [ { height: 30, role: "accent", roleTop: 3, roleBottom: 5, roleLeft: 7,
+                                              roleRight: 11, cells: [ { type: "spacer", w: 20 } ] } ] } })
+            settle()
+            const row = lay.rowAt(0), face = findChild(row, "rowFace")
+            compare(face.y, 3); compare(face.x, 7)
+            compare(face.height, row.height - 8); compare(face.width, row.width - 18)
+            lay.destroy()
+        }
+        // the artist cell takes the row's ink, and `w` when the document gives one
+        function test_the_artist_takes_the_rows_ink_and_width() {
+            const lay = flexC.createObject(scene, { width: 300, doc: {
+                height: 40, pad: 0, rows: [ { height: 30, ink: "highlight", cells: [
+                    { type: "artist" }, { type: "artist", w: 150 } ] } ] } })
+            settle()
+            const a = cell(lay, 0, 0), b = cell(lay, 0, 1)
+            tryCompare(b, "natural", Theme.bar(150))
+            const label = a.children.find(ch => ch.item !== undefined).item
+            compare(label.ink, "highlight")
+            lay.destroy()
+        }
+        // the arrangement not in force is laid out when it shows, at the width it shows at;
+        // the one coming in waits until it is laid before it fades in
+        function test_a_hidden_arrangement_is_laid_out_when_it_returns() {
+            const lay = flexC.createObject(scene, { width: 500, doc: {
+                height: 40, pad: 0,
+                rows: [ { height: 20, cells: [ { type: "spacer", flex: 1 }, { type: "spacer", w: 20, minWidth: 450 } ] } ],
+                variants: [ { maxWidth: 400, height: 40, rows: [ { height: 20, cells: [ { type: "spacer", w: 10 } ] } ] } ] } })
+            settle()
+            verify(!lay.alt); verify(lay.mainLaid); verify(lay.altLaid)
+            compare(lay.fade, 0)
+            const main = lay.rowAt(0)
+            const w0 = main.cellAt(0).width
+            lay.width = 300; settle()                 // main hidden: its row waits
+            verify(lay.alt)
+            tryCompare(lay, "fade", 1)
+            verify(!main.visible)
+            lay.width = 320; settle()
+            verify(main.dirty)
+            lay.width = 480; settle()                 // back: laid at the new width, minWidth honoured
+            verify(!lay.alt)
+            tryVerify(() => main.visible)
+            compare(main.cellAt(1).shown, true)
+            compare(main.cellAt(0).width, w0 - 20)
+            verify(!main.dirty)
             lay.destroy()
         }
     }

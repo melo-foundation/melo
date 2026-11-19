@@ -21,6 +21,7 @@ Item {
         }
     }
     TestCase {
+        id: test
         name: "ImageFillsDpr"; when: windowShown
         readonly property string grid: Qt.resolvedUrl("data/image-grid.svg").toString()
         readonly property string ramp: Qt.resolvedUrl("data/image-ramp.png").toString()
@@ -59,6 +60,14 @@ Item {
             tryVerify(() => preview.cutsX[0] + preview.cutsX[1] > 0)
             fuzzyCompare(preview.cutsX[0] + preview.cutsX[1], 23, 0.001)
             fuzzyCompare(preview.cutsY[0] + preview.cutsY[1], 17, 0.001)
+        }
+        // an @2x file is read at half its pixels, so its cuts and scale are the 1x picture's
+        function test_at2x_reads_at_half_size() {
+            const ramp = setImage(test.ramp, 5)
+            const w = ramp.imageGeometry.x, h = ramp.imageGeometry.y
+            const hi = setImage(Qt.resolvedUrl("data/image-ramp-hi@2x.png").toString(), 5)
+            compare(hi.imageGeometry.x, w / 2)
+            compare(hi.imageGeometry.y, h / 2)
         }
     }
 }

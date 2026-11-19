@@ -300,7 +300,7 @@ Window {
                 width: parent.width - themeAddBtn.width - Theme.gap(6)
                 height: Theme.ctl(28)
                 radius: Theme.radiusSm
-                role: "input"
+                role: themeNameIn.activeFocus ? "inputFocus" : "input"
                 borderWidth: 1
                 borderRole: themeNameIn.activeFocus ? "borderStrong" : "border"
                 TextInput {
@@ -421,7 +421,7 @@ Window {
                 width: parent.width - saveBtn.width - Theme.gap(6)
                 height: Theme.ctl(28)
                 radius: Theme.radiusSm
-                role: "input"
+                role: nameIn.activeFocus ? "inputFocus" : "input"
                 borderWidth: 1
                 borderRole: nameIn.activeFocus ? "borderStrong" : "border"
                 TextInput {

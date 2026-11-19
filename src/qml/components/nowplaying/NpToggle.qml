@@ -34,7 +34,6 @@ Item {
             anchors.fill: parent
             hoverEnabled: true
             enabled: !parent.dead
-            cursorShape: Qt.PointingHandCursor
             onClicked: root.np.tab = parent.mode
         }
     }

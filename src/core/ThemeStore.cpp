@@ -1,6 +1,7 @@
 #include "ThemeStore.h"
 #include "../plugins/PluginJsGuard.h"
 #include "ThemeFormat.h"
+#include "ThemeAssets.h"
 #include "jsvalue.h"
 using ThemeFormat::kThemeVersion;
 using ThemeFormat::opacityJson;
@@ -705,33 +706,10 @@ void ThemeStore::loadUserThemes() {
             t.remove(QStringLiteral("layouts"));
         }
         if (t != raw) writeUserTheme(t);
-        userThemes_.append(t);
+        userThemes_.append(ThemeAssets::resolved(t, ThemeAssets::assetDir(themesDir_, t["id"].toString())));
     }
 }
 
-const ThemeStore::ListedTheme* ThemeStore::listed(const QString& id) const {
-    for (const ListedTheme& e : builtIns_) if (e.id == id) return &e;
-    for (const ListedTheme& e : userThemes_) if (e.id == id) return &e;
-    return nullptr;
-}
-// a theme's document as loading made it
-QJsonObject ThemeStore::readTheme(const ListedTheme& e) const {
-    QFile f(e.builtIn ? e.path + QStringLiteral("/theme.json") : e.path);
-    if (!f.open(QIODevice::ReadOnly)) return {};
-    QJsonObject t = migratedTheme(QJsonDocument::fromJson(f.readAll()).object());
-    if (e.builtIn) {
-        t = ThemeMigration::upToFormat(t);
-        t["id"] = e.id;
-        t.remove(QStringLiteral("layouts"));
-        t.remove(QStringLiteral("bars"));
-        t["builtIn"] = true;
-        loadThemePresets(t);
-        return ThemeAssets::resolved(t, e.path);
-    }
-    t.remove(QStringLiteral("builtIn"));
-    t = ThemeMigration::upToFormat(t);
-    return ThemeAssets::resolved(t, ThemeAssets::assetDir(themesDir_, e.id));
-}
 QJsonObject ThemeStore::findTheme(const QString& id) const {
     const ListedTheme* e = listed(id);
     if (!e) return {};
@@ -1371,10 +1349,14 @@ QString ThemeStore::saveThemeAs(const QString& name, const QVariantMap& choices)
     const QString shown = name.isEmpty() ? activeName() + QStringLiteral(" Copy") : name;
     if (choices.value(QStringLiteral("player"), QStringLiteral("own")).toString() == QLatin1String("own"))
         foldLayoutOverrides(QString(), shown);
-    const QString id = QStringLiteral("custom-%1").arg(QDateTime::currentMSecsSinceEpoch());
+    // two in one millisecond would share an id, and its pictures folder
+    qint64 ms = QDateTime::currentMSecsSinceEpoch();
+    while (listed(QStringLiteral("custom-%1").arg(ms))) ++ms;
+    const QString id = QStringLiteral("custom-%1").arg(ms);
     QJsonObject t = liveTheme(shown, choices, false);
     t["id"] = id;
-    userThemes_.append(t);
+    t = adoptPictures(t);
+    putTheme(t);
     writeUserTheme(t);
     emit themesChanged();
     activeId_.clear();
@@ -1430,7 +1412,8 @@ bool ThemeStore::saveActive() {
                                     swatchesFor(t["palette"].toObject(),
                                                 settings_->uiGet("swatches", QVariantList{}).toList()));
     if (sw.isEmpty()) t.remove("swatches"); else t["swatches"] = sw;
-    for (QJsonObject& u : userThemes_) if (u["id"].toString() == id) u = t;
+    t = adoptPictures(t);
+    putTheme(t);
     writeUserTheme(t);
     emit themesChanged();
     // the file says what the screen does now, so the edits are no longer
@@ -1445,22 +1428,72 @@ bool ThemeStore::exportLive(const QString& path) {
     if (meloRefuseFromPlugin("ThemeBackend.exportLive")) return false;
     QJsonObject t = liveTheme(activeName(), {}, true);
     t["id"] = activeId_.isEmpty() ? QStringLiteral("theme") : activeId_;
+    return writeExport(t, path);
+}
+
+// A theme with local pictures goes out as one archive carrying them; one
+// without, as its .json.
+bool ThemeStore::writeExport(const QJsonObject& t, const QString& path) {
     QString p = portalPath(path);
-    if (!p.endsWith(QStringLiteral(".json"), Qt::CaseInsensitive))
-        p += QStringLiteral(".json");
+    int count = 0;
+    const QByteArray zip = ThemeAssets::pack(t, ThemeAssets::assetDir(themesDir_, t["id"].toString()), &count);
+    const bool archive = count > 0;
+    const QString suffix = archive ? ThemeAssets::archiveSuffix() : QStringLiteral(".json");
+    for (const QString& other : {QStringLiteral(".json"), ThemeAssets::archiveSuffix()})
+        if (other != suffix && p.endsWith(other, Qt::CaseInsensitive)) p.chop(other.size());
+    if (!p.endsWith(suffix, Qt::CaseInsensitive)) p += suffix;
     QSaveFile f(p);
-    if (!f.open(QIODevice::WriteOnly)) {
-        lastError_ = QStringLiteral("Could not write %1. Pick another folder.").arg(p);
-        emit lastErrorChanged();
-        return false;
-    }
-    f.write(QJsonDocument(t).toJson(QJsonDocument::Indented));
-    if (!f.commit()) {
+    if (!f.open(QIODevice::WriteOnly)
+        || f.write(archive ? zip : QJsonDocument(t).toJson(QJsonDocument::Indented)) < 0 || !f.commit()) {
         lastError_ = QStringLiteral("Could not write %1. Pick another folder.").arg(p);
         emit lastErrorChanged();
         return false;
     }
     return true;
+}
+
+QString ThemeStore::picture(const QString& src, double dpr) const {
+    const QString path = ThemeAssets::localPath(src);
+    if (!path.isEmpty()) {
+        const QString hi = ThemeAssets::variant2x(path);
+        if ((dpr > 1 || !QFileInfo::exists(path)) && QFileInfo::exists(hi))
+            return QUrl::fromLocalFile(hi).toString();
+    }
+    return src;
+}
+
+QString ThemeStore::exportSuffix() const {
+    for (const QString& ref : ThemeAssets::pictures(liveTheme(activeName(), {}, true))) {
+        const QString path = ThemeAssets::localPath(ref);
+        if (!path.isEmpty() && (QFileInfo::exists(path) || QFileInfo::exists(ThemeAssets::variant2x(path))))
+            return ThemeAssets::archiveSuffix();
+    }
+    return QStringLiteral(".json");
+}
+
+// Pictures another theme keeps are copied into this one's folder, so deleting
+// that theme leaves this one whole.
+QJsonObject ThemeStore::adoptPictures(const QJsonObject& t) const {
+    const QString own = ThemeAssets::assetDir(themesDir_, t["id"].toString());
+    if (own.isEmpty()) return t;
+    const QString root = themesDir_ + QLatin1Char('/');
+    return ThemeAssets::mapPictures(t, [&](const QString& ref) {
+        const QString path = ThemeAssets::localPath(ref);
+        if (!path.startsWith(root) || path.startsWith(own + QLatin1Char('/'))) return ref;
+        const QString rest = path.mid(root.size());
+        const int slash = rest.indexOf(QLatin1Char('/'));
+        const QString name = slash > 0 ? ThemeAssets::cleanName(rest.mid(slash + 1)) : QString();
+        if (name.isEmpty()) return ref;
+        bool any = false;
+        for (const QString& n : {name, ThemeAssets::variant2x(name)}) {
+            const QString from = root + rest.left(slash + 1) + n, to = own + QLatin1Char('/') + n;
+            if (!QFileInfo(from).isFile()) continue;
+            QDir().mkpath(QFileInfo(to).absolutePath());
+            QFile::remove(to);
+            any = QFile::copy(from, to) || any;
+        }
+        return any ? QUrl::fromLocalFile(own + QLatin1Char('/') + name).toString() : ref;
+    });
 }
 
 bool ThemeStore::exportTheme(const QString& id, const QString& path) {
@@ -1490,17 +1523,7 @@ bool ThemeStore::exportTheme(const QString& id, const QString& path) {
         }
         if (!layouts.isEmpty()) t["layouts"] = layouts;
     }
-    QString p = portalPath(path);
-    if (!p.endsWith(QStringLiteral(".json"), Qt::CaseInsensitive))
-        p += QStringLiteral(".json");
-    QFile f(p);
-    if (!f.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
-        lastError_ = QStringLiteral("Could not write %1. Pick another folder.").arg(p);
-        emit lastErrorChanged();
-        return false;
-    }
-    f.write(QJsonDocument(t).toJson(QJsonDocument::Indented));
-    return true;
+    return writeExport(t, path);
 }
 
 // A file as a glyph entry, for the row that is about to write it into
@@ -1517,10 +1540,24 @@ QString ThemeStore::importTheme(const QString& path) {
     if (meloRefuseFromPlugin("ThemeBackend.importTheme")) return {};
     lastError_.clear();
     emit lastErrorChanged();
-    const QString notTheme = QStringLiteral("Not a melo theme file. Pick a .json exported by melo.");
+    const QString notTheme = QStringLiteral("Not a melo theme file. Pick a .json or %1 exported by melo.")
+                                 .arg(ThemeAssets::archiveSuffix());
     QFile f(portalPath(path));
-    if (!f.open(QIODevice::ReadOnly)) { lastError_ = notTheme; emit lastErrorChanged(); return {}; }
-    QJsonObject t = migratedTheme(QJsonDocument::fromJson(f.readAll()).object());
+    if (!f.open(QIODevice::ReadOnly) || f.size() > qint64(64) << 20) {
+        lastError_ = notTheme; emit lastErrorChanged(); return {};
+    }
+    const QByteArray bytes = f.readAll();
+    f.close();
+    // an archive carries its pictures; a loose file's sit beside it
+    ThemeAssets::Bundle bundle = ThemeAssets::looksLikeArchive(bytes)
+        ? ThemeAssets::readArchive(bytes) : ThemeAssets::readLoose(portalPath(path), bytes);
+    if (!bundle.error.isEmpty()) {
+        lastError_ = bundle.error;
+        emit lastErrorChanged();
+        std::fprintf(stderr, "[theme] refusing %s — %s\n", qPrintable(path), qPrintable(lastError_));
+        return {};
+    }
+    QJsonObject t = migratedTheme(bundle.theme);
     // a theme without a palette is not one; settings may legitimately be empty
     if (t.isEmpty() || !t.contains("palette")) { lastError_ = notTheme; emit lastErrorChanged(); return {}; }
     if (t["version"].toInt() < ThemeFormat::kThemeMinVersion) {
@@ -1577,10 +1614,24 @@ QString ThemeStore::importTheme(const QString& path) {
     }
     // never adopt the file's id: it would collide with, and shadow, a theme
     // already here
-    const QString id = QStringLiteral("custom-%1").arg(QDateTime::currentMSecsSinceEpoch());
+    // two in one millisecond would share an id, and its pictures folder
+    qint64 ms = QDateTime::currentMSecsSinceEpoch();
+    while (listed(QStringLiteral("custom-%1").arg(ms))) ++ms;
+    const QString id = QStringLiteral("custom-%1").arg(ms);
     t["id"] = id;
     t.remove(QStringLiteral("builtIn"));
     if (t["name"].toString().isEmpty()) t["name"] = QStringLiteral("Imported theme");
+    {
+        const QString dir = ThemeAssets::assetDir(themesDir_, id);
+        QString why;
+        if (!ThemeAssets::install(bundle, dir, &why)) {
+            QDir(dir).removeRecursively();
+            lastError_ = why;
+            emit lastErrorChanged();
+            return {};
+        }
+        t = ThemeAssets::resolved(t, dir);
+    }
     userThemes_.append(t);
     writeUserTheme(t);
 
@@ -1615,6 +1666,8 @@ void ThemeStore::deleteTheme(const QString& id) {
         if (userThemes_[i].id == id) {
             dropTheme(id);
             QFile::remove(themesDir_ + "/" + id + ".json");
+            const QString pics = ThemeAssets::assetDir(themesDir_, id);
+            if (!pics.isEmpty()) QDir(pics).removeRecursively();
             emit themesChanged();
             if (activeId_ == id) setActive(QStringLiteral("system"));
             return;
@@ -1948,7 +2001,8 @@ QString ThemeStore::importPreset(const QString& path) {
 }
 
 void ThemeStore::writeUserTheme(const QJsonObject& in) {
-    QJsonObject theme = in;
+    QJsonObject theme = ThemeAssets::relativized(
+        in, ThemeAssets::assetDir(themesDir_, in["id"].toString()));
     theme.remove(QStringLiteral("builtIn"));
     tintCache_.clear();   // a pointer may name this one
     QDir().mkpath(themesDir_);

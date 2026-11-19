@@ -10,6 +10,8 @@ Item {
     id: scene
     width: 320; height: 240
     StyledFill { id: fill; width: 120; height: 72; local: true; kind: "image" }
+    Component { id: plainFill; StyledFill { width: 120; height: 72; local: true; kind: "gradient"
+                                            layers: Theme.layersOf({ colour: "#336699", source: "gradient" }) } }
     Item {
         width: 0; height: 0; clip: true
         Rectangle { id: rounded; width: fill.width; height: fill.height; radius: 16; color: "white"; layer.enabled: true }
@@ -230,9 +232,59 @@ Item {
             compare(Theme.imageOption(Theme.styledOf(was), "fit"), 4)
             compare(Theme.imageOption(Theme.styledOf(was), "pixels"), 0)
         }
+        // a surface that was a colour and becomes a picture finds its picture,
+        // and a local file is there in the same frame
+        function test_a_colour_that_becomes_a_picture_shows_it_at_once() {
+            const f = createTemporaryObject(plainFill, scene)
+            wait(20)
+            const layer = findChild(f, "fillLayer_0")
+            verify(layer !== null)
+            f.layers = Theme.layersOf(entry({}, ramp))
+            verify(layer.picture !== null, "the picture reaches the layer it already had")
+            compare(layer.picture.status, Image.Ready)
+            verify(layer.imageGeometry.x > 0)
+        }
+        // ...and one built as a picture finds it too
+        function test_a_fill_built_as_a_picture_shows_it_at_once() {
+            const f = createTemporaryObject(plainFill, scene, { layers: Theme.layersOf(entry({}, ramp)) })
+            const layer = findChild(f, "fillLayer_0")
+            verify(layer.picture !== null)
+            compare(layer.picture.status, Image.Ready)
+            verify(layer.imageGeometry.x > 0)
+        }
+        // a picture's colour is its fallback: transparent, it still draws
+        function test_a_transparent_colour_does_not_hide_the_picture() {
+            const e = entry({}, ramp)
+            e.colour = "#00ffffff"; e.opacity = 0.75
+            fill.layers = Theme.layersOf(e)
+            const layer = findChild(fill, "fillLayer_0")
+            fuzzyCompare(layer.opacity, 0.75, 0.001)
+            const c = Theme.layersOf({ colour: "#80ff0000", source: "gradient", opacity: 0.5 })
+            fuzzyCompare(Theme.layerAlpha(c[0]), 0.25, 0.01)
+        }
+
         function test_empty_source_is_transparent() {
             fill.layers = Theme.layersOf({source:"image",params:{src:"",speed:0}})
             compare(shot().alpha(60,36),0)
+        }
+        // a picture at the bottom of the stack takes the surface's ground away once drawn
+        function test_bottom_picture_drops_ground() {
+            setImage({fit:5})
+            tryVerify(() => fill.pictureDrawn)
+            fill.layers = Theme.layersOf({ layers: ["#202020", entry({fit:5})] })
+            tryVerify(() => !fill.pictureDrawn)
+            fill.layers = Theme.layersOf({ source: "image", colour: "#ffffff",
+                                           params: { src: "", speed: 0 } })
+            wait(50)
+            verify(!fill.pictureDrawn)
+        }
+        // angleFrom "volume" turns the picture between angleMin and angleMax; no player, volume 0
+        function test_a_picture_turns_with_the_volume() {
+            const layer = setImage({fit:2, angleFrom:"volume", angleMin:-120, angleMax:150})
+            compare(layer.turnedAngle, -120)
+            compare(layer.par.z, 120)
+            const plain = setImage({fit:2})
+            compare(plain.par.z, 0)
         }
     }
 }

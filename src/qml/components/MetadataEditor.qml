@@ -395,7 +395,7 @@ Window {
                     height: 24
                     anchors.verticalCenter: parent.verticalCenter
                     radius: Theme.radiusMd
-                    role: "input"
+                    role: input.activeFocus ? "inputFocus" : "input"
                     borderWidth: 1
                     borderRole: input.activeFocus ? "borderStrong" : "border"
                     TextInput {

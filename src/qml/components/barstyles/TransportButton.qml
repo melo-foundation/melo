@@ -11,7 +11,14 @@ Item {
     // Disc face by role; `<role>Hover` is the hover face. Small buttons take a
     // role of their own because a rim that reads on a 33px disc disappears at 24px.
     property string role: "accent"
-    readonly property string discRole: tbtn.hovered ? tbtn.role + "Hover" : tbtn.role
+    // held, where the theme presses: `<role>Press` (accentPress follows accentHover);
+    // a role with no press face of its own keeps its hover face
+    readonly property string pressRole: tbtn.role === "accent" ? "accentPress"
+        : Theme.p[tbtn.role + "Press"] !== undefined ? tbtn.role + "Press" : tbtn.role + "Hover"
+    readonly property string discRole: tbtn.held && Theme.pressStyle !== "none" ? tbtn.pressRole
+                                     : tbtn.hovered ? tbtn.role + "Hover" : tbtn.role
+    // the disc's glyph ink, a palette name; textOnAccent unless the document names one
+    property string glyphInk: ""
     property int size: Theme.ctl(28)
     property int glyphSize: Math.round(size * 0.62)
     readonly property bool play: which === "play"
@@ -28,7 +35,8 @@ Item {
     property real pillW: 0
     property real pillH: 0
     implicitWidth: pillW > 0 ? pillW : play && disc ? size + Math.round(size * 0.28) : size
-    implicitHeight: pillH > 0 ? pillH : implicitWidth
+    // a framed key given only a width stays the size high
+    implicitHeight: pillH > 0 ? pillH : pillW > 0 && !disc ? size : implicitWidth
     // Keyboard and screen-reader access.
     activeFocusOnTab: enabled_
     Accessible.role: Accessible.Button
@@ -64,15 +72,19 @@ Item {
         // The ink the theme puts on its accent: the palette decides what reads
         // on it, and the players this disc comes from draw a dark glyph on a
         // pale glass face.
-        ink: tbtn.disc ? "textOnAccent"
+        ink: tbtn.disc ? (tbtn.glyphInk.length > 0 ? tbtn.glyphInk : "textOnAccent")
            : !tbtn.enabled_ ? "controlOff" : (tbtn.hovered ? "controlHover" : "control")
-        color: Theme[ink]
+        color: tbtn.disc && tbtn.glyphInk.length > 0 ? Theme.inkColour(ink) : Theme[ink]
         // A disc is already a face. Framing one would put a square button
         // under the circle; a button without a disc takes the frame.
         framed: Theme.transportButtons === "button" && !tbtn.disc
         hovered: tbtn.hovered
         pressed: tbtn.held
-        frameWidth: tbtn.size   // the transport sizes its own buttons
+        enabled: tbtn.enabled_
+        focused: tbtn.activeFocus
+        // the transport sizes its own buttons: square, or the document's width and height
+        frameWidth: tbtn.width
+        frameHeight: tbtn.height
     }
     MouseArea {
         id: bma

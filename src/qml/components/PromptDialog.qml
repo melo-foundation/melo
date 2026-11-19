@@ -111,7 +111,7 @@ Item {
                 width: parent.width
                 height: 28
                 radius: Theme.radiusMd
-                role: "input"
+                role: input.activeFocus ? "inputFocus" : "input"
                 borderWidth: 1
                 borderRole: input.activeFocus ? "borderStrong" : "border"
                 TextInput {

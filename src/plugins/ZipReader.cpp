@@ -175,6 +175,8 @@ bool ZipReader::parseBuffer() {
         e.crc = le32(h + 16);
         e.compressedSize = le32(h + 20);
         e.uncompressedSize = le32(h + 24);
+        // host 3 is Unix, whose mode sits in the external attributes' high half
+        e.link = (le16(h + 4) >> 8) == 3 && ((le32(h + 38) >> 16) & 0170000) == 0120000;
 
         if (e.compressedSize > kMaxEntryBytes
             || e.uncompressedSize > kMaxEntryBytes) {
@@ -241,6 +243,16 @@ bool ZipReader::parseBuffer() {
     }
 
     return true;
+}
+
+bool ZipReader::isLink(const QString& name) const {
+    const int idx = index_.value(name.toLower(), -1);
+    return idx >= 0 && entries_.at(idx).link;
+}
+
+qint64 ZipReader::declaredSize(const QString& name) const {
+    const int idx = index_.value(name.toLower(), -1);
+    return idx < 0 ? -1 : entries_.at(idx).uncompressedSize;
 }
 
 // Nothing on this path writes to the object. read() is const in fact and not

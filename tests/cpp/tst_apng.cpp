@@ -1,5 +1,7 @@
 #include <QtTest>
 #include <QFile>
+#include <QSignalSpy>
+#include <QTemporaryDir>
 #include "Apng.h"
 #include "AnimatedImages.h"
 
@@ -70,6 +72,28 @@ private slots:
         QImage still;
         QVERIFY(still.loadFromData(read("apng-none.png"), "PNG"));
         QCOMPARE(still.size(), QSize(4, 4));
+    }
+    // a picture rewritten on disk is shown again under a new url; a jpeg is watched too
+    void aChangedFileIsShownAgain() {
+        QTemporaryDir dir;
+        const QString path = dir.filePath("pic.jpg");
+        QImage img(8, 8, QImage::Format_RGB32);
+        img.fill(Qt::red);
+        QVERIFY(img.save(path));
+        AnimatedImages images;
+        AnimatedPicture* p = images.track(QUrl::fromLocalFile(path).toString());
+        QVERIFY(p);
+        QCOMPARE(p->source(), QUrl::fromLocalFile(path).toString());
+        QSignalSpy spy(p, &AnimatedPicture::sourceChanged);
+        img.fill(Qt::blue);
+        QFile::remove(path);
+        QVERIFY(img.save(path));
+        QTRY_VERIFY_WITH_TIMEOUT(spy.count() >= 1, 3000);
+        QCOMPARE(p->source(), QUrl::fromLocalFile(path).toString() + "#1");
+        // still watched after the replace
+        img.fill(Qt::green);
+        QVERIFY(img.save(path));
+        QTRY_VERIFY_WITH_TIMEOUT(p->source().endsWith("#2"), 3000);
     }
     void delaysPlayAsBrowsersDo() {
         QCOMPARE(AnimatedImages::playDelay(0), 100);

@@ -57,7 +57,6 @@ Item {
             Behavior on opacity { NumberAnimation { duration: 220 } }
             MouseArea {
                 anchors.fill: parent
-                cursorShape: Qt.PointingHandCursor
                 onClicked: root.np.seekTo(modelData.t)
             }
         }

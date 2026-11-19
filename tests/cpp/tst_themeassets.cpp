@@ -1,0 +1,265 @@
+#include <QtTest>
+#include <QBuffer>
+#include <QDir>
+#include <QFile>
+#include <QImage>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QTemporaryDir>
+#include <QUrl>
+#include "SettingsStore.h"
+#include "SidecarService.h"
+#include "ThemeAssets.h"
+#include "ThemeFormat.h"
+#include "ThemeStore.h"
+#include "ZipReader.h"
+#include "ZipWriter.h"
+
+// A theme's pictures: named relative to it, carried by one archive, copied
+// into melo's own storage on import, and every archive treated as untrusted.
+class TestThemeAssets : public QObject {
+    Q_OBJECT
+
+    QTemporaryDir dir_;
+    QTemporaryDir src_;
+    SidecarService* sidecar_ = nullptr;
+    SettingsStore* settings_ = nullptr;
+    ThemeStore* store_ = nullptr;
+
+    QString themes() const { return dir_.path() + "/themes"; }
+    static QByteArray png(int w = 8, int h = 8, QColor c = Qt::red) {
+        QImage im(w, h, QImage::Format_ARGB32);
+        im.fill(c);
+        QByteArray out;
+        QBuffer b(&out);
+        b.open(QIODevice::WriteOnly);
+        im.save(&b, "PNG");
+        return out;
+    }
+    static void put(const QString& path, const QByteArray& data) {
+        QDir().mkpath(QFileInfo(path).absolutePath());
+        QFile f(path);
+        QVERIFY(f.open(QIODevice::WriteOnly));
+        f.write(data);
+    }
+    static QJsonObject read(const QString& path) {
+        QFile f(path);
+        return f.open(QIODevice::ReadOnly) ? QJsonDocument::fromJson(f.readAll()).object() : QJsonObject{};
+    }
+    static QJsonObject image(const QString& src) {
+        return QJsonObject{{"colour", "#202020"}, {"source", "image"},
+                           {"params", QJsonObject{{"src", src}, {"fit", 5}, {"speed", 0}, {"scale", 1}, {"angle", 0}}}};
+    }
+    static QJsonObject theme(const QString& id, const QString& button, const QString& glyph = {}) {
+        QJsonObject s;
+        if (!glyph.isEmpty()) s["glyphs"] = QJsonObject{{"play", QJsonObject{{"image", glyph}, {"tint", true}}}};
+        return QJsonObject{{"version", ThemeFormat::kThemeVersion}, {"id", id}, {"name", id},
+                           {"palette", QJsonObject{{"window", "#101010"}, {"button", image(button)}}},
+                           {"settings", s}};
+    }
+    static QString buttonSrc(const QVariantMap& palette) {
+        return palette.value("button").toMap().value("params").toMap().value("src").toString();
+    }
+    QString paletteSrc(const QString& id) const {
+        for (const QVariant& v : store_->themes())
+            if (v.toMap().value("id").toString() == id) return buttonSrc(v.toMap().value("palette").toMap());
+        return {};
+    }
+    static QByteArray archive(const QJsonObject& t, const QMap<QString, QByteArray>& files) {
+        ZipWriter z;
+        z.add("theme.json", QJsonDocument(t).toJson());
+        for (auto it = files.constBegin(); it != files.constEnd(); ++it) z.add(it.key(), it.value());
+        return z.finish();
+    }
+    QString importBytes(const QString& name, const QByteArray& bytes) {
+        const QString p = src_.path() + "/" + name;
+        put(p, bytes);
+        return store_->importTheme(p);
+    }
+
+private slots:
+    void initTestCase() {
+        QVERIFY(dir_.isValid() && src_.isValid());
+        qputenv("MELO_CONFIG_DIR", dir_.path().toLocal8Bit());
+        QJsonObject t = theme("custom-rel", "./keys/rest.png");
+        put(themes() + "/custom-rel.json", QJsonDocument(t).toJson());
+        put(themes() + "/custom-rel/keys/rest.png", png());
+        put(themes() + "/custom-rel/keys/rest@2x.png", png(16, 16));
+        sidecar_ = new SidecarService(this);
+        settings_ = new SettingsStore(sidecar_, this);
+        store_ = new ThemeStore(settings_, this);
+    }
+
+    void namesAreCheckedAsPaths() {
+        QCOMPARE(ThemeAssets::cleanName("./a/b.png"), QString("a/b.png"));
+        for (const char* bad : {"../a.png", "a/../b.png", "/etc/a.png", "a\\b.png", "C:/a.png", "a//b.png",
+                                "file:///a.png", "a/./b.png", ""})
+            QVERIFY2(ThemeAssets::cleanName(bad).isEmpty(), bad);
+        QVERIFY(ThemeAssets::isRelative("rest.png"));
+        QVERIFY(!ThemeAssets::isRelative("data:image/png;base64,AA"));
+        QVERIFY(!ThemeAssets::isRelative("file:///x.png"));
+        QCOMPARE(ThemeAssets::variant2x("keys/rest.png"), QString("keys/rest@2x.png"));
+        QVERIFY(ThemeAssets::assetDir(themes(), "../x").isEmpty());
+        QVERIFY(ThemeAssets::assetDir(themes(), ".x").isEmpty());
+    }
+
+    void relativePicturesLoadFromTheThemesFolder() {
+        const QString src = paletteSrc("custom-rel");
+        QCOMPARE(src, QUrl::fromLocalFile(themes() + "/custom-rel/keys/rest.png").toString());
+        // the file on disk keeps the relative name after a rewrite
+        store_->renameTheme("custom-rel", "Renamed");
+        const QJsonObject f = read(themes() + "/custom-rel.json");
+        QCOMPARE(buttonSrc(f["palette"].toObject().toVariantMap()), QString("keys/rest.png"));
+    }
+
+    void exportWritesOneArchiveWithThePictures() {
+        const QString out = src_.path() + "/out.json";
+        QVERIFY(store_->exportTheme("custom-rel", out));
+        QVERIFY(!QFile::exists(out));
+        QFile f(src_.path() + "/out.melotheme");
+        QVERIFY(f.open(QIODevice::ReadOnly));
+        const ZipReader z(f.readAll());
+        QVERIFY(z.isValid());
+        const QStringList names = z.entryNames();
+        QCOMPARE(QSet<QString>(names.begin(), names.end()),
+                 (QSet<QString>{"theme.json", "keys/rest.png", "keys/rest@2x.png"}));
+        const QJsonObject t = QJsonDocument::fromJson(z.read("theme.json")).object();
+        QCOMPARE(buttonSrc(t["palette"].toObject().toVariantMap()), QString("keys/rest.png"));
+    }
+
+    void aThemeWithoutPicturesExportsAsJson() {
+        QJsonObject t = theme("x", "#ffffff");
+        t["palette"] = QJsonObject{{"window", "#101010"}};
+        const QString id = importBytes("plain.json", QJsonDocument(t).toJson());
+        QVERIFY(!id.isEmpty());
+        QVERIFY(store_->exportTheme(id, src_.path() + "/plain-out"));
+        QVERIFY(QFile::exists(src_.path() + "/plain-out.json"));
+    }
+
+    void anArchiveImportsIntoTheThemesOwnFolder() {
+        const QString id = store_->importTheme(src_.path() + "/out.melotheme");
+        QVERIFY2(!id.isEmpty(), qPrintable(store_->lastError()));
+        const QString own = themes() + "/" + id;
+        QVERIFY(QFile::exists(own + "/keys/rest.png"));
+        QVERIFY(QFile::exists(own + "/keys/rest@2x.png"));
+        QCOMPARE(paletteSrc(id), QUrl::fromLocalFile(own + "/keys/rest.png").toString());
+        QCOMPARE(buttonSrc(read(themes() + "/" + id + ".json")["palette"].toObject().toVariantMap()),
+                 QString("keys/rest.png"));
+        // the source going away leaves it whole
+        QFile::remove(src_.path() + "/out.melotheme");
+        QVERIFY(QFile::exists(own + "/keys/rest.png"));
+        store_->deleteTheme(id);
+        QVERIFY(!QDir(own).exists());
+    }
+
+    void aLooseFileBringsThePicturesBesideIt() {
+        put(src_.path() + "/loose/rest.png", png());
+        put(src_.path() + "/loose/play@2x.png", png(16, 16));
+        put(src_.path() + "/loose/theme.json",
+            QJsonDocument(theme("x", "rest.png", "play.png")).toJson());
+        const QString id = store_->importTheme(src_.path() + "/loose/theme.json");
+        QVERIFY2(!id.isEmpty(), qPrintable(store_->lastError()));
+        QVERIFY(QFile::exists(themes() + "/" + id + "/rest.png"));
+        QVERIFY(QFile::exists(themes() + "/" + id + "/play@2x.png"));
+        QVERIFY(!QFile::exists(themes() + "/" + id + "/play.png"));
+    }
+
+    void anAbsolutePictureStaysAndExportCopiesItIn() {
+        const QString abs = src_.path() + "/elsewhere/face.png";
+        put(abs, png());
+        const QString url = QUrl::fromLocalFile(abs).toString();
+        const QString id = importBytes("abs.json", QJsonDocument(theme("x", url)).toJson());
+        QVERIFY2(!id.isEmpty(), qPrintable(store_->lastError()));
+        QCOMPARE(paletteSrc(id), url);
+        QVERIFY(store_->exportTheme(id, src_.path() + "/abs-out.melotheme"));
+        QFile f(src_.path() + "/abs-out.melotheme");
+        QVERIFY(f.open(QIODevice::ReadOnly));
+        const ZipReader z(f.readAll());
+        QVERIFY(z.entryNames().contains("pictures/face.png"));
+        const QJsonObject t = QJsonDocument::fromJson(z.read("theme.json")).object();
+        QCOMPARE(buttonSrc(t["palette"].toObject().toVariantMap()), QString("pictures/face.png"));
+    }
+
+    void untrustedArchivesAreRefused_data() {
+        QTest::addColumn<QByteArray>("bytes");
+        QTest::addColumn<QString>("error");
+        const QJsonObject t = theme("x", "rest.png");
+        const QByteArray ok = png();
+        QTest::newRow("traversal") << archive(t, {{"../rest.png", ok}, {"rest.png", ok}}) << "Unsafe path";
+        QTest::newRow("absolute") << archive(t, {{"/rest.png", ok}, {"rest.png", ok}}) << "Unsafe path";
+        QTest::newRow("backslash") << archive(t, {{"a\\rest.png", ok}, {"rest.png", ok}}) << "Unsafe path";
+        QTest::newRow("not a picture") << archive(t, {{"rest.png", ok}, {"readme.txt", "hi"}}) << "is not a picture";
+        QTest::newRow("picture in name only") << archive(t, {{"rest.png", "<html>"}}) << "is not a picture";
+        QTest::newRow("missing") << archive(t, {}) << "Missing picture rest.png in the archive";
+        QTest::newRow("oversize") << archive(t, {{"rest.png", QByteArray(17 << 20, '\0')}}) << "is over 16 MB";
+        QMap<QString, QByteArray> many{{"rest.png", ok}};
+        for (int i = 0; i < 5; ++i) many[QString("big%1.png").arg(i)] = QByteArray(15 << 20, '\0');
+        QTest::newRow("total") << archive(t, many) << "over 64 MB together";
+        QTest::newRow("huge picture") << archive(t, {{"rest.png", png(9000, 2)}}) << "pixels a side";
+        QJsonObject up = theme("x", "../rest.png");
+        QTest::newRow("reference out") << archive(up, {{"rest.png", ok}}) << "Unsafe picture path";
+        QTest::newRow("not a zip") << QByteArray("PK\x03\x04garbage", 12) << "Not a melo theme";
+        // a symbolic link: the mode in the central directory's external attributes
+        QByteArray link = archive(t, {{"rest.png", ok}});
+        int cd = -1;
+        for (int i = 0; (i = link.indexOf("PK\x01\x02", i)) >= 0; ++i) cd = i;   // the last entry
+        QVERIFY(cd > 0);
+        const quint32 mode = quint32(0120777) << 16;
+        for (int k = 0; k < 4; ++k) link[cd + 38 + k] = char((mode >> (8 * k)) & 0xff);
+        QTest::newRow("symlink") << link << "is a link";
+    }
+    void untrustedArchivesAreRefused() {
+        QFETCH(QByteArray, bytes);
+        QFETCH(QString, error);
+        const int before = QDir(themes()).entryList({"*.json"}).size();
+        const QString id = importBytes("bad.melotheme", bytes);
+        QVERIFY(id.isEmpty());
+        QVERIFY2(store_->lastError().contains(error), qPrintable(store_->lastError()));
+        QCOMPARE(QDir(themes()).entryList({"*.json"}).size(), before);
+    }
+
+    void aLooseFileCannotReachOutOrFollowALink() {
+        put(src_.path() + "/secret.png", png());
+        put(src_.path() + "/inner/theme.json", QJsonDocument(theme("x", "../secret.png")).toJson());
+        QVERIFY(store_->importTheme(src_.path() + "/inner/theme.json").isEmpty());
+        QVERIFY(store_->lastError().contains("Unsafe picture path"));
+        QVERIFY(QFile::link(src_.path() + "/secret.png", src_.path() + "/inner/rest.png"));
+        put(src_.path() + "/inner/theme.json", QJsonDocument(theme("x", "rest.png")).toJson());
+        QVERIFY(store_->importTheme(src_.path() + "/inner/theme.json").isEmpty());
+        QVERIFY2(store_->lastError().contains("is a link"), qPrintable(store_->lastError()));
+        put(src_.path() + "/inner2/theme.json", QJsonDocument(theme("x", "gone.png")).toJson());
+        QVERIFY(store_->importTheme(src_.path() + "/inner2/theme.json").isEmpty());
+        QVERIFY2(store_->lastError().contains("Missing picture gone.png. Put it beside the theme file."),
+                 qPrintable(store_->lastError()));
+    }
+
+    void saveAsKeepsItsOwnCopies() {
+        store_->setActive("custom-rel");
+        const QString id = store_->saveThemeAs("Copy", {});
+        QVERIFY(!id.isEmpty());
+        QVERIFY(QFile::exists(themes() + "/" + id + "/keys/rest.png"));
+        QVERIFY(QFile::exists(themes() + "/" + id + "/keys/rest@2x.png"));
+        QCOMPARE(buttonSrc(read(themes() + "/" + id + ".json")["palette"].toObject().toVariantMap()),
+                 QString("keys/rest.png"));
+    }
+
+    void anAt2xPictureLoadsAboveRatioOne() {
+        const QString url = QUrl::fromLocalFile(themes() + "/custom-rel/keys/rest.png").toString();
+        const QString hi = QUrl::fromLocalFile(themes() + "/custom-rel/keys/rest@2x.png").toString();
+        QCOMPARE(store_->picture(url, 1), url);
+        QCOMPARE(store_->picture(url, 2), hi);
+        QCOMPARE(store_->picture(url, 1.25), hi);
+        // only the @2x there: it loads at any ratio
+        put(src_.path() + "/only@2x.png", png(16, 16));
+        QCOMPARE(store_->picture(QUrl::fromLocalFile(src_.path() + "/only.png").toString(), 1),
+                 QUrl::fromLocalFile(src_.path() + "/only@2x.png").toString());
+        // nothing beside it, or not a local file: as given
+        const QString lone = QUrl::fromLocalFile(src_.path() + "/elsewhere/face.png").toString();
+        QCOMPARE(store_->picture(lone, 2), lone);
+        QCOMPARE(store_->picture("data:image/png;base64,AA", 2), QString("data:image/png;base64,AA"));
+    }
+};
+
+QTEST_MAIN(TestThemeAssets)
+#include "tst_themeassets.moc"

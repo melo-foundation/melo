@@ -27,7 +27,7 @@ Item {
         objectName: "selFace"
         anchors.fill: parent
         radius: Theme.radiusMd
-        role: Theme.faceOf("select", root.hovered, root.pressed, root.open)
+        role: Theme.faceOf("select", root.hovered, root.pressed, root.open, !root.enabled, root.activeFocus)
         borderWidth: 1
         borderRole: root.hovered && !root.open ? "borderStrong" : "border"
     }
@@ -38,7 +38,7 @@ Item {
                   right: caret.left; rightMargin: 4
                   verticalCenter: parent.verticalCenter; verticalCenterOffset: root.shift }
         // disabled drops to the theme's off-control ink, not item opacity
-        text: root.label; ink: root.enabled ? root.ink : "controlOff"
+        text: root.label; ink: root.enabled ? Theme.btnInk(root.ink, !Theme.inputSelects) : "controlOff"
         elide: Text.ElideRight
         font { pixelSize: Theme.fs(11); family: Theme.fontFamily }
     }

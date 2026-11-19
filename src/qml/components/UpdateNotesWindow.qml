@@ -99,7 +99,6 @@ MeloWindow {
                             linkColor: Theme.accent
                             font { pixelSize: Theme.fs(12); family: Theme.fontFamily }
                             onLinkActivated: (link) => { if (/^https?:\/\//.test(link)) Qt.openUrlExternally(link) }
-                            HoverHandler { cursorShape: parent.hoveredLink.length ? Qt.PointingHandCursor : Qt.ArrowCursor }
                         }
                     }
                 }

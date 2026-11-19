@@ -67,8 +67,8 @@ Item {
 
         function test_the_card_has_its_rows() {
             const c = E.byId("card")
-            compare(c.roles.map(r => r.l), ["Face", "Playing face", "Border", "Title", "Subtitle", "Text over art", "Loading"])
-            compare(c.roles.length + c.keys.length, 11)
+            compare(c.roles.map(r => r.l), ["Face", "Playing face", "Border", "Title", "Subtitle", "Playing title", "Playing subtitle", "Text over art", "Loading"])
+            compare(c.roles.length + c.keys.length, 13)
             compare(E.labelOf("scrub"), "Player bar · Scrub")
             compare(E.chain("scrub"), ["scrub", "playerBar", "window", "theme"])
         }

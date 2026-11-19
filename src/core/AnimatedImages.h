@@ -2,6 +2,7 @@
 #include <QHash>
 #include <QImage>
 #include <QList>
+#include <QFileSystemWatcher>
 #include <QMutex>
 #include <QObject>
 #include <QPointer>
@@ -16,6 +17,8 @@
 // frame share one texture per window. A picture plays while some user of it is
 // active and stops at its loop count. Until the frames are decoded (and for a
 // still picture, always) a user shows the file itself, which is the first frame.
+// A file that changes on disk is shown again: its url takes a new #<n>, which
+// the pixmap cache keys on and the file loader ignores.
 class AnimatedPicture : public QObject {
     Q_OBJECT
     // the file until decoded or when it does not move; the current frame after
@@ -30,6 +33,10 @@ public:
     Q_INVOKABLE void drop(QObject* user) { use(user, false); users_.remove(user); }
 
     int id() const { return id_; }
+    // the file changed: show it again, and decode it again if it moves
+    void reload();
+    // frames off the GUI thread, for a picture that moves
+    void decode();
     QImage frame(int i, const QSize& want);   // any thread
     void setFrames(QList<QImage> frames, QList<int> delays, int loops);   // GUI thread
 signals:
@@ -40,8 +47,10 @@ private:
     void sync();
     void arm();
     bool advance();
+    QString fileSource() const;
     QUrl url_;
     int id_;
+    int stamp_ = 0;
     QString source_;
     QSet<QObject*> users_, active_;
     QTimer timer_;
@@ -59,13 +68,19 @@ class AnimatedImages : public QObject {
 public:
     explicit AnimatedImages(QObject* parent = nullptr);
     static constexpr const char* kProviderId = "anim";
-    // the shared player for a local GIF, WebP or PNG; null for anything else
+    // the shared player for a local picture, watched for changes; null for anything else.
+    // Only a GIF, WebP or PNG is decoded for frames.
     Q_INVOKABLE AnimatedPicture* track(const QString& url);
     AnimatedPicture* byId(int id) const;
+    static bool moves(const QString& path);
     // a GIF delay of 0 or 10 ms plays at 100 ms, as browsers do
     static int playDelay(int ms) { return ms <= 10 ? 100 : ms; }
 private:
+    void changed(const QString& path);
     QHash<QString, AnimatedPicture*> byUrl_;
+    QHash<QString, AnimatedPicture*> byPath_;
+    QFileSystemWatcher watcher_;
+    QHash<QString, QTimer*> settling_;
     QHash<int, QPointer<AnimatedPicture>> byId_;
     mutable QMutex lock_;
     int next_ = 1;

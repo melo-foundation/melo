@@ -9,11 +9,13 @@ Item {
     property string name
     property real size: Theme.glyph(14)    // the icon's, not the face's
     property string ink: ""
+    // on a button face the words' inks are the button's
+    readonly property string drawnInk: framed && !active && face === "button" ? Theme.btnInk(ink) : ink
     // the ink as its innermost scope has it, as Icon reads it
     property color color: {
-        if (ink.length === 0) return "#aaaaaa"
-        const k = Theme.scoped(ink, root)
-        return k === ink ? Theme[ink] : Theme.inkColour(k)
+        if (drawnInk.length === 0) return "#aaaaaa"
+        const k = Theme.scoped(drawnInk, root)
+        return k === drawnInk ? Theme[drawnInk] : Theme.inkColour(k)
     }
     property real strokeWidth: 2
     property bool framed: false
@@ -26,6 +28,8 @@ Item {
     // and the caller inks the glyph textOnActive; bare, there is no face to
     // be active and the glyph alone says it, in the highlight ink.
     property bool active: false
+    // keyboard focus on the control this face belongs to
+    property bool focused: false
     // the face: a square control, unless the site has less room (the title
     // bar is 24 high) or sizes its buttons itself (the transport)
     property real frameWidth: Theme.iconBtn
@@ -39,7 +43,7 @@ Item {
         anchors.fill: parent
         visible: root.framed
         radius: Theme.radiusMd
-        role: Theme.faceOf(root.face, root.hovered, root.pressed, root.active)
+        role: Theme.faceOf(root.face, root.hovered, root.pressed, root.active, !root.enabled, root.focused)
         borderWidth: 1
         // the title bar's buttons have edges of their own, which follow the
         // border until a theme sets them
@@ -53,6 +57,6 @@ Item {
         anchors.horizontalCenterOffset: Theme.pressShift(root.pressed)
         anchors.verticalCenterOffset: Theme.pressShift(root.pressed)
         name: root.name; size: root.size; strokeWidth: root.strokeWidth
-        ink: root.ink; color: root.color
+        ink: root.drawnInk; color: root.color
     }
 }

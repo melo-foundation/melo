@@ -2469,7 +2469,7 @@ Window {
                 readonly property string themeLabel: "Search field"
                 height: searchBarRect.fieldH
                 radius: Theme.radiusMd
-                role: "input"
+                role: searchInput.activeFocus ? "inputFocus" : "input"
                 borderWidth: 1
                 borderRole: searchInput.activeFocus ? "borderStrong" : "border"
 

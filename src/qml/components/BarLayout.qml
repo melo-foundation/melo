@@ -62,7 +62,17 @@ Item {
     onVariantChanged: if (variant) altDoc = variant
     readonly property var altRows: altDoc && altDoc.rows ? altDoc.rows : []
     function rep() { return alt ? repAlt : repMain }
-    property real fade: alt ? 1 : 0
+    // every row of one arrangement laid out
+    function setLaid(r0, docs) {
+        if (r0.count !== docs.length) return false
+        for (let i = 0; i < r0.count; ++i) { const r = r0.itemAt(i); if (!r || !r.laid) return false }
+        return true
+    }
+    readonly property bool mainLaid: { const dep = rowGen; return setLaid(repMain, lay.doc.rows || []) }
+    readonly property bool altLaid: { const dep = rowGen; return setLaid(repAlt, altRows) }
+    // The arrangement coming in shows once it is laid out; until then the one going
+    // stays, so a switch mid-drag never draws a half-built bar.
+    property real fade: alt ? (altLaid || !mainLaid ? 1 : 0) : (mainLaid || !altLaid ? 0 : 1)
     // No crossfade until the renderer has been drawn: on the document's first frame
     // `variant` has not re-evaluated, reads the wide arrangement and flips a moment
     // later. Nor while `quiet`: the handover gives the mini bar the document at the

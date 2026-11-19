@@ -111,6 +111,11 @@ public:
     // what is on screen, edits and unsaved bars included
     Q_INVOKABLE bool exportLive(const QString& path);
     Q_INVOKABLE QString importTheme(const QString& path);
+    // ".melotheme" when an export of what is on screen carries pictures, else ".json"
+    Q_INVOKABLE QString exportSuffix() const;
+    // The picture to load for `src` at device ratio `dpr`: above 1, a local x.png's
+    // x@2x.png when there is one (Qt reads an @2x file at half its pixel size).
+    Q_INVOKABLE QString picture(const QString& src, double dpr) const;
 
     // An SVG as a glyph entry: {ok: true, entry: {vb, ink, fill, sw, paths}}
     // or {ok: false, error} — the settings row shows the error as it is.
@@ -317,6 +322,8 @@ signals:
 private:
     void foldLayoutOverrides(const QString& ownerThemeId, const QString& themeName);
     QJsonObject liveTheme(const QString& name, const QVariantMap& choices, bool embedLayouts) const;
+    bool writeExport(const QJsonObject& t, const QString& path);
+    QJsonObject adoptPictures(const QJsonObject& t) const;
     bool layoutUsedElsewhere(const QString& layoutId, const QString& ownerThemeId) const;
     QString lastError_;
     QList<QVariantMap> undo_, redo_;

@@ -136,7 +136,8 @@ Item {
             }
             Image {
                 id: img
-                readonly property string wanted: root.type === "image" && root.config.src ? String(root.config.src) : ""
+                readonly property string wanted: root.type === "image" && root.config.src
+                    ? Theme.picture(root.config.src, Window.window ? Window.window.devicePixelRatio : 1) : ""
                 // an animated picture plays here, the file until decoded
                 readonly property var anim: wanted.length && typeof AnimatedImages !== "undefined" && AnimatedImages
                                             ? AnimatedImages.track(wanted) : null

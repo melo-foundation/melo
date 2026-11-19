@@ -55,7 +55,18 @@ ShaderEffect {
                                                   ? picture.height / picture.width : 1)
                                                : Theme.fillIndex(lKind))
     property variant tex: picture && picture.status === Image.Ready ? picture : host.blank
-    property vector4d par: Qt.vector4d(host.lineHeightPx, lPrm.scale, lPrm.angle, lPrm.speed)
+    // A picture turned by the volume: `angleFrom: "volume"` sweeps `angleMin` to `angleMax`
+    // degrees (-135 to 135, clockwise) as the volume goes 0 to 1, about the picture's focus.
+    readonly property var turn: lImage && lPrm.own && lPrm.own.angleFrom === "volume" ? lPrm.own : null
+    readonly property real turnedAngle: {
+        if (!turn) return lPrm.angle
+        const lo = turn.angleMin !== undefined ? Number(turn.angleMin) : -135
+        const hi = turn.angleMax !== undefined ? Number(turn.angleMax) : 135
+        const v = typeof PlayerState !== "undefined" && PlayerState ? Math.max(0, Math.min(1, PlayerState.volume)) : 0
+        return lo + v * (hi - lo)
+    }
+    // the shader turns the lookup, so the picture turns the other way
+    property vector4d par: Qt.vector4d(host.lineHeightPx, lPrm.scale, turn ? -turnedAngle : lPrm.angle, lPrm.speed)
     // Only imagefill reads this: decoded source pixels and the chosen
     // coordinate space's box, for fitting and fixed-size corner caps.
     property vector4d imageGeometry: Qt.vector4d(

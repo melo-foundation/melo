@@ -1,5 +1,6 @@
 import QtQuick
 import QtTest
+import "../../src/qml"
 import "../../src/qml/components"
 
 // Right-click stack regression test: focused TextInput + the z:940
@@ -142,6 +143,21 @@ Item {
             mouseClick(root, 350, 250, Qt.LeftButton)
             wait(30)
             verify(!cm.visible, "a press elsewhere closes it")
+        }
+        // the entry under the pointer takes textOnHover; the separators menuRule (both follow
+        // text and border until a theme sets them)
+        function test_e_hover_ink_and_rule() {
+            compare(Theme.roleParents.menuRule, "border")
+            compare(Theme.menuRule, Theme.border)
+            compare(Theme.textOnHover, Theme.text)
+            mouseClick(row, 20, 20, Qt.RightButton)
+            wait(30)
+            verify(cm.visible)
+            mouseMove(cm.menuItem, cm.menuItem.width / 2, 4 + 14)
+            wait(30)
+            function inks(it, out) { if (it.ink !== undefined && it.text === "Play") out.push(it.ink); for (const c of it.children) inks(c, out); return out }
+            tryVerify(() => inks(cm.menuItem, []).indexOf("textOnHover") >= 0, 2000, "the hovered entry ink")
+            cm.close()
         }
     }
 }

@@ -20,9 +20,9 @@ Item {
         name: "FilterDisabled"
         when: windowShown
 
-        function test_enabled_chip_uses_text_ink() {
+        function test_enabled_chip_uses_the_button_ink() {
             chip.enabled = true
-            compare(findChild(chip, "selLabel").ink, "text")
+            compare(findChild(chip, "selLabel").ink, "textOnButton")
             compare(findChild(chip, "selFace").role, "button")
         }
 
@@ -30,7 +30,8 @@ Item {
         function test_disabled_chip_drops_to_off_ink() {
             chip.enabled = false
             compare(findChild(chip, "selLabel").ink, "controlOff")
-            compare(findChild(chip, "selFace").role, "button")
+            // its own face, which follows the rest face until a theme sets it
+            compare(findChild(chip, "selFace").role, "buttonDisabled")
             compare(chip.opacity, 1)
         }
 
@@ -41,7 +42,7 @@ Item {
             compare(findChild(grouped, "selLabel").ink, "controlOff")
             group.enabled = true
             tryCompare(grouped, "enabled", true)
-            compare(findChild(grouped, "selLabel").ink, "text")
+            compare(findChild(grouped, "selLabel").ink, "textOnButton")
         }
     }
 }

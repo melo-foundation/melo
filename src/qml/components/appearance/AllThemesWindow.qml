@@ -113,7 +113,7 @@ MeloWindow {
             Surface {
                 width: parent.width; height: Theme.ctl(28)
                 radius: Theme.radiusMd
-                role: "input"
+                role: searchField.activeFocus ? "inputFocus" : "input"
                 borderWidth: 1
                 borderRole: searchField.activeFocus ? "borderStrong" : "border"
                 Icon { x: Theme.gap(8); anchors.verticalCenter: parent.verticalCenter; name: "search"; size: Theme.glyph(13); ink: "textFaint" }

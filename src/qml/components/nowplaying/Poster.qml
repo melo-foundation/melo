@@ -885,7 +885,6 @@ Item {
                 id: sideVideoMa
                 anchors.fill: parent
                 hoverEnabled: true
-                cursorShape: Qt.PointingHandCursor
                 onClicked: s.np.showVideo = !s.np.showVideo
             }
         }
@@ -1001,7 +1000,6 @@ Item {
             id: wordsMa
             anchors.fill: parent
             hoverEnabled: true
-            cursorShape: Qt.PointingHandCursor
             enabled: !s.np.noLyrics
             onClicked: s.np.showWords = !s.np.showWords
         }
@@ -1027,7 +1025,6 @@ Item {
             id: videoMa
             anchors.fill: parent
             hoverEnabled: true
-            cursorShape: Qt.PointingHandCursor
             onClicked: s.np.showVideo = !s.np.showVideo
         }
     }

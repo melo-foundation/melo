@@ -92,7 +92,31 @@ Item {
     readonly property bool bottomIsTexture: {
         const b = stack[0]
         if (Theme.isFilter(Theme.sourceOf(b))) return false
-        return (b.opacity !== undefined ? b.opacity : 1) * Theme.colorOf(b, "#ffffff").a >= 1
+        return Theme.layerAlpha(b) >= 1
+    }
+    // The bottom layer is a picture and has been on screen a frame: a surface's
+    // ground under it would show through the picture's own transparent corners.
+    // One swapped frame after Ready, so a shared corner mask has rendered too.
+    readonly property bool bottomPicture: firstDrawn === 0 && Theme.fillImage(Theme.sourceOf(stack[0]))
+    readonly property var bottomImage: bottomPicture && pictures.built >= 0 && pictures.count > 0 ? pictures.itemAt(0) : null
+    readonly property bool bottomReady: bottomImage !== null && bottomImage.status === Image.Ready
+                                        && bottomImage.width > 0
+    property bool pictureDrawn: false
+    // A reload clears the source and sets it again in one turn; a cached picture is
+    // Ready again before the turn ends, so the ground does not flash under a hover.
+    onBottomReadyChanged: if (!bottomReady) Qt.callLater(settleGround)
+    readonly property bool groundArmed: bottomReady && Window.window !== null
+    onGroundArmedChanged: if (groundArmed) armGround()
+    function settleGround() { if (!bottomReady) pictureDrawn = false }
+    // a one-shot on the window rather than a Connections object in every fill
+    function armGround() {
+        const w = Window.window
+        if (!w || pictureDrawn) return
+        const once = function() {
+            w.frameSwapped.disconnect(once)
+            try { root.pictureDrawn = root.bottomReady } catch (e) {}
+        }
+        w.frameSwapped.connect(once)
     }
     readonly property bool hasAdaptive: {
         for (const L of stack) if (Theme.sourceOf(L) === "adaptive") return true
@@ -289,11 +313,18 @@ Item {
            Repeater {
                id: pictures
                model: root.anyImage ? root.stack.length : 0
+               // count moves before the items exist (an asynchronous Loader, as the bar's
+               // cells are; a theme switch; an import): readers of itemAt() follow this
+               property int built: 0
+               onItemAdded: built++
+               onItemRemoved: built++
                Image {
                    required property int index
                    readonly property var modelData: root.stack[index]
-                   readonly property string wanted: Theme.fillImage(Theme.sourceOf(modelData))
+                   readonly property string named: Theme.fillImage(Theme.sourceOf(modelData))
                            ? ((modelData.params && modelData.params.src) || "") : ""
+                   // x@2x.png for x.png above ratio 1
+                   readonly property string wanted: Theme.picture(named, Window.window ? Window.window.devicePixelRatio : 1)
                    // Native placement and nine-slice cuts are in SOURCE pixels;
                    // decoding those at 1024 would silently rescale their borders.
                    readonly property var imageParams: Theme.styledOf(modelData)
@@ -320,8 +351,9 @@ Item {
                    function request() {
                        const vector = nativeFit && /\.(svgz?|pdf)(\?|#|$)/i.test(shown)
                        source = ""
-                       // a frame is decoded already: in step, so nothing blanks between frames
-                       asynchronous = !vector && shown.indexOf("image://anim/") !== 0
+                       // A file or a decoded frame loads in step, so the picture is there on
+                       // the first frame it is shown and nothing blanks between frames
+                       asynchronous = !vector && shown.indexOf("image://anim/") !== 0 && shown.indexOf("file:") !== 0
                        sourceSize = Qt.size(nativeFit ? 0 : 1024, 0)
                        source = shown
                    }
@@ -347,9 +379,8 @@ Item {
             anchors.fill: parent
             host: root
             modelData: root.stack[index]
-            // the Image for THIS layer, once the Repeater has built it; count
-            // notifies, so the binding re-runs when the pictures appear
-            picture: lImage && pictures.count > index ? pictures.itemAt(index) : null
+            // the Image for this layer, once the Repeater has built it
+            picture: lImage && pictures.built >= 0 && pictures.count > index ? pictures.itemAt(index) : null
             // Bottom to top across every Repeater. An adaptive layer is drawn
             // by a HueLum below and a blended one by a BlendRect; z is what
             // keeps them interleaved in the stack's own order.
@@ -359,7 +390,7 @@ Item {
             visible: index >= root.firstDrawn
                      && lKind !== "adaptive" && !blended && !Theme.isFilter(lKind)
             readonly property bool blended: index > 0 && String(modelData.blend || "").length > 0
-            opacity: (modelData.opacity !== undefined ? modelData.opacity : 1) * lCol.a
+            opacity: Theme.layerAlpha(modelData)
         }
     }
     // The two side paths, built only where taken: an empty Repeater is still an
@@ -394,7 +425,7 @@ Item {
                     }
                     Binding {
                         target: bLoad.item; property: "picture"; when: bLoad.item !== null
-                        value: pictures.count > bLoad.index ? pictures.itemAt(bLoad.index) : null
+                        value: pictures.built >= 0 && pictures.count > bLoad.index ? pictures.itemAt(bLoad.index) : null
                     }
                     Binding {
                         target: bLoad.item; property: "mode"; when: bLoad.item !== null
@@ -443,7 +474,7 @@ Item {
                         width: root.width; height: root.height
                         host: root
                         modelData: root.stack[index]
-                        picture: lImage && pictures.count > index ? pictures.itemAt(index) : null
+                        picture: lImage && pictures.built >= 0 && pictures.count > index ? pictures.itemAt(index) : null
                         // a filter has nothing of its own to render: no texture
                         readonly property bool isFilter: Theme.isFilter(lKind)
                         visible: !isFilter
@@ -475,7 +506,7 @@ Item {
                         readonly property bool spare: index === 0 && root.bottomIsTexture
                         visible: !spare
                         mode: Theme.blendIndex(lay.blend)
-                        amount: (lay.opacity !== undefined ? lay.opacity : 1) * Theme.colorOf(lay, "#ffffff").a
+                        amount: Theme.layerAlpha(lay)
                         // ...or a filter of what is under it, within its mask
                         filter: Theme.filterIndex(lKind)
                         maskItem: root.mask

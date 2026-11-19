@@ -117,7 +117,7 @@ Window {
                 readonly property string themeLabel: "Filter field"
                 width: parent.width; height: Theme.sp(26)
                 radius: Theme.radiusSm
-                role: "input"
+                role: filterField.activeFocus ? "inputFocus" : "input"
                 borderWidth: 1
                 borderRole: filterField.activeFocus ? "borderStrong" : "border"
                 TextInput {

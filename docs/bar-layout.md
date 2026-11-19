@@ -57,6 +57,7 @@ Edits stay unsaved (Custom) until **Save** or **Save as**. Keep an edited built-
 | `at` | `bottom`: row sits on the bar's bottom edge, full bar height | — |
 | `role` | palette role filled behind the row | — |
 | `radius` | px, with `role` | 0 |
+| `roleTop` `roleBottom` `roleLeft` `roleRight` | px the `role` surface stands in from the row's edges | 0 |
 | `ink` | palette role for the row's text | — |
 | `cells` | list of cells, left to right | — |
 
@@ -76,7 +77,9 @@ Edits stay unsaved (Custom) until **Save** or **Save as**. Keep an edited built-
 | `dy` | px, vertical nudge | 0 |
 | `mini` | bool, shown in `barMini` only | false |
 | `backing` | palette role; adjacent cells with the same role share one plate | — |
-| `backingPad` | px added to the radius of each circle of the plate | 0 |
+| `backingShape` | `circles` (a circle round each cell, joined by curved necks) · `rect` · `round` · `stadium` (one box round the run, square, with `backingRadius` corners, with round ends); a box takes the role as any surface, pictures included; the run's first cell names it | `circles` |
+| `backingRadius` | px, a `round` box's corners | the theme's control radius |
+| `backingPad` | px added to the radius of each circle of the plate; a box's margin round the cells | 0 |
 | `backingNeck` | px, radius of the join between two circles | 1.5 × the larger circle's radius |
 | `backingDrop` | px the plate extends below the cells; negative raises it | 0 |
 | `backingTail` | px the plate extends right of the run's last cell | 0 |
@@ -87,8 +90,8 @@ Edits stay unsaved (Custom) until **Save** or **Save as**. Keep an edited built-
 |---|---|---|
 | `thumb` | `w` `h` `r` | 48 · 28 · 2 |
 | `title` | `lines` 1 or 2 · `artist` `none` to hide · `size` · `skeleton` bool, placeholder bars with no track | 2 · shown · 13 (2 lines), 12 (1 line) · true |
-| `artist` | `size` | 11 |
-| `prev` `play` `next` | `size` · `glyph` · `disc` bool · `face` palette role of the disc, `<face>Hover` on hover · `w` `h` pill size | 28 · round(0.62 × size) · false · `accent` · square |
+| `artist` | `size` · `w`, px; unset, as wide as the name. Takes the row's `ink` | 11 · — |
+| `prev` `play` `next` | `size` · `glyph` · `disc` bool · `face` palette role of the disc, `<face>Hover` on hover, `<face>Press` held where the theme presses (`accentPress` for `accent`; the hover face when unset) · `glyphInk` palette ink of the glyph on a disc · `w` `h` a disc's pill, or a framed key's width and height (`w` alone keeps `size` high) | 28 · round(0.62 × size) · false · `accent` · `textOnAccent` · square |
 | `playdisc` | as `play`, with `disc: true` | |
 | `scrub` | `w` · `fitMax` `fitMargin` (width = min(bar − 2 × fitMargin, fitMax)) · `h` · `track` · `hover` · `radius` (ignored under a square-scrubber theme) · `bubble` · `edge` bool, track on the cell's bottom edge · `glide` · `trackRole` | 200 · — / 0 · 24 · 6 · track + 2 · round, 0 with `edge` · true · false · false · `scrubberTrack` |
 | `elapsed` `total` `countdown` | `size` | 11 |

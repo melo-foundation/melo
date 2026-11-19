@@ -248,8 +248,8 @@ MeloWindow {
         rows.push({ label: "Save as…", act: () => AppearanceDraft.saveAs(dlg, null) })
         if (ThemeBackend.dirty) rows.push({ label: "Discard", act: () => AppearanceDraft.discard(dlg) })
         rows.push({ label: "Export", rule: true, act: () => Portal.saveFile("editor-export", "Export theme",
-                                                                      ThemeBackend.activeName + ".json", "Theme", ["*.json"]) })
-        rows.push({ label: "Import", act: () => Portal.openFile("editor-import", "Import theme", "Theme", ["*.json"], false) })
+                                                                      ThemeBackend.activeName + ThemeBackend.exportSuffix(), "Theme", ["*" + ThemeBackend.exportSuffix()]) })
+        rows.push({ label: "Import", act: () => Portal.openFile("editor-import", "Import theme", "Theme", ["*.json", "*.melotheme"], false) })
         ed.openAt(from, rows)
     }
     function exportTo(path) {
@@ -258,7 +258,7 @@ MeloWindow {
     }
     function importFrom(path) {
         const id = ThemeBackend.importTheme(path)
-        if (id && id.length) ed.say("Imported " + AppearanceDraft.themeName(id))
+        if (id && id.length) { ed.say("Imported " + AppearanceDraft.themeName(id)); AppearanceDraft.pick(id, dlg) }
         else ed.say(ThemeBackend.lastError.length ? ThemeBackend.lastError : "Could not import " + path + ".")
     }
     Connections {

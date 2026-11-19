@@ -202,6 +202,8 @@ qt_add_executable(melo
     src/core/SettingsStore.cpp
     src/core/LogFile.cpp
     src/core/ThemeStore.cpp
+    src/core/ThemeAssets.cpp
+    src/core/ThemeAssets.h
     src/core/ThemeFormat.cpp src/core/ThemeTree.cpp
     src/core/LibraryStore.cpp
     src/core/SubscriptionStore.cpp
@@ -259,6 +261,8 @@ qt_add_executable(melo
     src/plugins/PluginWindowsHub.h
     src/plugins/ZipReader.cpp
     src/plugins/ZipReader.h
+    src/plugins/ZipWriter.cpp
+    src/plugins/ZipWriter.h
     src/plugins/SkinArchive.cpp
     src/plugins/SkinArchive.h
     src/plugins/SkinImageProvider.cpp
@@ -522,7 +526,7 @@ endif()
 if(MELO_QSB)
     set(MELO_SHADER_SRC ${CMAKE_CURRENT_SOURCE_DIR}/src/qml/components/nowplaying/vinyl.frag)
     set(MELO_SHADER_QSB ${MELO_SHADER_SRC}.qsb)
-    foreach(halo haloblur halocut halodilate styled imagefill edgex edgey stackblend bordermask coverbox bgover)
+    foreach(halo haloblur halocut halodilate styled imagefill edgex edgey stackblend bordermask coverbox bgover glyphtint)
         add_custom_command(
             OUTPUT ${CMAKE_CURRENT_SOURCE_DIR}/src/qml/components/${halo}.frag.qsb
             COMMAND ${MELO_QSB} --glsl "300es,120,150" --hlsl 50 --msl 12
@@ -660,6 +664,7 @@ if(Qt6Test_FOUND)
     add_executable(tst_themeswatches
         tests/cpp/tst_themeswatches.cpp
         src/core/ThemeStore.cpp
+        src/core/ThemeAssets.cpp src/plugins/ZipReader.cpp src/plugins/ZipWriter.cpp
         src/core/ThemeFormat.cpp src/core/ThemeTree.cpp
         src/core/SettingsStore.cpp
         src/core/LogFile.cpp
@@ -670,6 +675,24 @@ if(Qt6Test_FOUND)
     target_include_directories(tst_themeswatches PRIVATE src/core src/rpc)
     target_link_libraries(tst_themeswatches PRIVATE Qt6::Gui Qt6::Qml Qt6::Test)
     add_test(NAME themeswatches COMMAND tst_themeswatches)
+
+    # a theme's pictures: relative names, the archive, the import checks
+    add_executable(tst_themeassets
+        tests/cpp/tst_themeassets.cpp
+        src/core/ThemeStore.cpp
+        src/core/ThemeAssets.cpp src/plugins/ZipReader.cpp src/plugins/ZipWriter.cpp
+        src/core/ThemeFormat.cpp src/core/ThemeTree.cpp
+        src/core/SettingsStore.cpp
+        src/core/LogFile.cpp
+        src/rpc/SidecarService.cpp
+        src/rpc/SidecarProcess.cpp
+        src/rpc/RpcClient.cpp
+        src/rpc/NodeBootstrap.cpp)
+    target_include_directories(tst_themeassets PRIVATE src/core src/rpc src/plugins)
+    target_link_libraries(tst_themeassets PRIVATE Qt6::Gui Qt6::Qml Qt6::Test ZLIB::ZLIB)
+    add_test(NAME themeassets COMMAND tst_themeassets)
+    set_tests_properties(themeassets PROPERTIES
+        ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
     set_tests_properties(themeswatches PROPERTIES
         ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 
@@ -684,6 +707,7 @@ if(Qt6Test_FOUND)
     add_executable(tst_themebuiltin
         tests/cpp/tst_themebuiltin.cpp
         src/core/ThemeStore.cpp
+        src/core/ThemeAssets.cpp src/plugins/ZipReader.cpp src/plugins/ZipWriter.cpp
         src/core/ThemeFormat.cpp src/core/ThemeTree.cpp
         src/core/SettingsStore.cpp
         src/core/LogFile.cpp
@@ -701,6 +725,7 @@ if(Qt6Test_FOUND)
     add_executable(tst_themedraft
         tests/cpp/tst_themedraft.cpp
         src/core/ThemeStore.cpp
+        src/core/ThemeAssets.cpp src/plugins/ZipReader.cpp src/plugins/ZipWriter.cpp
         src/core/ThemeFormat.cpp src/core/ThemeTree.cpp
         src/core/SettingsStore.cpp
         src/core/LogFile.cpp
@@ -718,6 +743,7 @@ if(Qt6Test_FOUND)
     add_executable(tst_themetree
         tests/cpp/tst_themetree.cpp
         src/core/ThemeStore.cpp
+        src/core/ThemeAssets.cpp src/plugins/ZipReader.cpp src/plugins/ZipWriter.cpp
         src/core/ThemeFormat.cpp src/core/ThemeTree.cpp
         src/core/SettingsStore.cpp
         src/core/LogFile.cpp
@@ -738,6 +764,7 @@ if(Qt6Test_FOUND)
         src/core/PreviewBaker.cpp
         src/core/PreviewStore.cpp
         src/core/ThemeStore.cpp
+        src/core/ThemeAssets.cpp src/plugins/ZipReader.cpp src/plugins/ZipWriter.cpp
         src/core/ThemeFormat.cpp src/core/ThemeTree.cpp
         src/core/SettingsStore.cpp
         src/core/LogFile.cpp
@@ -755,6 +782,7 @@ if(Qt6Test_FOUND)
     add_executable(tst_earlysettings
         tests/cpp/tst_earlysettings.cpp
         src/core/ThemeStore.cpp
+        src/core/ThemeAssets.cpp src/plugins/ZipReader.cpp src/plugins/ZipWriter.cpp
         src/core/ThemeFormat.cpp src/core/ThemeTree.cpp
         src/core/SettingsStore.cpp
         src/core/LogFile.cpp
@@ -771,6 +799,7 @@ if(Qt6Test_FOUND)
     add_executable(tst_themedefault
         tests/cpp/tst_themedefault.cpp
         src/core/ThemeStore.cpp
+        src/core/ThemeAssets.cpp src/plugins/ZipReader.cpp src/plugins/ZipWriter.cpp
         src/core/ThemeFormat.cpp src/core/ThemeTree.cpp
         src/core/SettingsStore.cpp
         src/core/LogFile.cpp
@@ -1376,6 +1405,7 @@ if(Qt6Test_FOUND)
         src/core/PlaybackCoordinator.cpp
         src/core/SettingsStore.cpp
         src/core/ThemeStore.cpp
+        src/core/ThemeAssets.cpp src/plugins/ZipReader.cpp src/plugins/ZipWriter.cpp
         src/core/ThemeFormat.cpp
         src/core/ThemeTree.cpp
         src/core/LogFile.cpp
@@ -1635,5 +1665,10 @@ foreach(_t IN LISTS _melo_targets)
     get_target_property(_type ${_t} TYPE)
     if(_t MATCHES "^tst_" AND _type STREQUAL "EXECUTABLE")
         target_link_libraries(${_t} PRIVATE melo_pluginguard)
+        # ThemeStore reads and writes theme archives
+        get_target_property(_srcs ${_t} SOURCES)
+        if("src/plugins/ZipWriter.cpp" IN_LIST _srcs)
+            target_link_libraries(${_t} PRIVATE ZLIB::ZLIB)
+        endif()
     endif()
 endforeach()

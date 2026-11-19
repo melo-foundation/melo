@@ -1,5 +1,6 @@
 import QtQuick
 import Melo 1.0
+import ".."
 
 // One layer of a stack drawn through a hardware blend mode (multiply, screen,
 // darken, lighten, subtract).
@@ -24,7 +25,7 @@ Item {
             modelData: bl.entry
             picture: bl.picture
             layer.enabled: true
-            opacity: (bl.entry && bl.entry.opacity !== undefined ? bl.entry.opacity : 1) * lCol.a
+            opacity: bl.entry ? Theme.layerAlpha(bl.entry) : 1
         }
     }
     BlendRect {

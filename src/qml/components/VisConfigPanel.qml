@@ -179,7 +179,7 @@ Window {
         Surface {   // preset search
             width: parent.width; height: 24
             radius: Theme.radiusSm
-            role: "input"
+            role: presetSearch.activeFocus ? "inputFocus" : "input"
             borderWidth: 1
             borderRole: presetSearch.activeFocus ? "borderStrong" : "border"
             TextInput {

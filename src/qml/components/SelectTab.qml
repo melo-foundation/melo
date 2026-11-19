@@ -24,7 +24,7 @@ Surface {
     implicitWidth: txt.implicitWidth + (line ? 32 : segment ? 24 : 20)
     radius: line ? 0 : (pill ? Theme.pill(height / 2) : Theme.radiusMd)
     role: (blank || line || segment) ? ""
-        : button ? Theme.faceOf("button", hover, pressed, active)
+        : button ? Theme.faceOf("button", hover, pressed, active, !tab.enabled, tab.activeFocus)
         : active ? "selected"
         : hover ? "hover"
         : (pill ? "button" : "")
@@ -53,7 +53,7 @@ Surface {
         // its active tab, so that tab takes textOnAccent; selected ink would
         // vanish on pale accents in dark themes and dark ones in light themes.
         ink: tab.active ? (tab.segment ? "textOnAccent" : tab.line ? "text" : tab.button ? "textOnActive" : "textOnSelected")
-                        : (tab.pill ? "text" : (tab.hover ? "textSoft" : "textDim"))
+                        : tab.pill ? "textOnButton" : Theme.btnInk(tab.hover ? "textSoft" : "textDim", tab.button)
         anchors.horizontalCenterOffset: tab.button ? Theme.pressShift(tab.pressed) : 0
         anchors.verticalCenterOffset: tab.button ? Theme.pressShift(tab.pressed) : 0
         font { pixelSize: Theme.fs(tab.fontSize); family: Theme.fontFamily

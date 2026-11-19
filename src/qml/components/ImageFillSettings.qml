@@ -249,7 +249,7 @@ Column {
                 Surface {
                     anchors.right: parent.right
                     width: parent.width - Theme.sp(45); height: parent.height
-                    role: "input"; borderRole: input.activeFocus ? "borderStrong" : "border"; borderWidth: 1
+                    role: input.activeFocus ? "inputFocus" : "input"; borderRole: input.activeFocus ? "borderStrong" : "border"; borderWidth: 1
                     radius: Theme.radiusSm
                     TextInput {
                         id: input

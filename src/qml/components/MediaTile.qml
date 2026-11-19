@@ -33,10 +33,25 @@ Rectangle {
     color: "transparent"
     clip: true
     Surface {
+        id: ground
         anchors.fill: parent
         z: -1
         radius: Theme.radiusLg
         role: tile.selected ? "cardSelected" : tileMa.containsMouse ? "hover" : "card"
+        // an edge only where the theme names one; a state without its own keeps the card's
+        readonly property string edge: Theme.edgeKey(role, ground) || Theme.edgeKey("card", ground)
+    }
+    // the edge over the picture, which reaches the card's own edge
+    Loader {
+        anchors.fill: parent
+        z: 2
+        active: ground.edge.length > 0
+        sourceComponent: Surface {
+            objectName: "cardEdge"
+            radius: Theme.radiusLg
+            borderRole: ground.edge
+            borderWidth: 1
+        }
     }
 
     // Insets, in design units at the tile's scale: how far the picture and
@@ -141,7 +156,7 @@ Rectangle {
             SkeletonText {
                 width: parent.width
                 text: tile.title_
-                ink: "text"
+                ink: Theme.selInk("text", tile.selected)
                 loading: tile.loading
                 tip: tile.tipTitle
                 hoverSource: tileMa
@@ -155,7 +170,7 @@ Rectangle {
             SkeletonText {
                 width: parent.width
                 text: tile.meta_
-                ink: "textDim"
+                ink: Theme.selInk("textDim", tile.selected)
                 loading: tile.loading
                 morph: false
                 placeholderWidth: 72 * textBlock.live

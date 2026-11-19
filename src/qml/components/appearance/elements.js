@@ -96,7 +96,8 @@ var ELEMENTS = [
 
     { id: "card", label: "Card", parent: "window",
       roles: [ { r: "card", l: "Face" }, { r: "cardSelected", l: "Playing face" }, { r: "border", l: "Border" },
-               { r: "text", l: "Title" }, { r: "textDim", l: "Subtitle" }, { r: "textOverArt", l: "Text over art" },
+               { r: "text", l: "Title" }, { r: "textDim", l: "Subtitle" }, { r: "textOnSelected", l: "Playing title" },
+               { r: "textDimOnSelected", l: "Playing subtitle" }, { r: "textOverArt", l: "Text over art" },
                { r: "skeleton", l: "Loading" } ],
       keys: [ { k: "cardArtCorners", l: "Art corners", kind: "select", options: [
                   { value: "auto", label: "Auto" }, { value: "square", label: "Square" }, { value: "round", label: "Round" } ] },
@@ -106,14 +107,14 @@ var ELEMENTS = [
                   { value: "shimmer", label: "Shimmer" }, { value: "pulse", label: "Pulse" }, { value: "still", label: "Still" } ] } ] },
 
     { id: "listRow", label: "List row", parent: "window",
-      roles: [ { r: "hover", l: "Hover" }, { r: "selected", l: "Selected" }, { r: "textOnSelected", l: "Selected text" },
+      roles: [ { r: "hover", l: "Hover" }, { r: "selected", l: "Selected" }, { r: "textOnSelected", l: "Selected text" }, { r: "textDimOnSelected", l: "Selected subtitle" },
                { r: "text", l: "Title" }, { r: "textDim", l: "Subtitle" }, { r: "highlight", l: "Highlight" } ],
       keys: [ { k: "insets", sub: "row", l: "Inset", kind: "inset" } ] },
 
     { id: "button", label: "Button", parent: "window",
       roles: [ { r: "button", l: "Face" }, { r: "buttonHover", l: "Hover" }, { r: "buttonPress", l: "Press" },
-               { r: "buttonActive", l: "Active" }, { r: "border", l: "Border" }, { r: "borderStrong", l: "Border hover" },
-               { r: "text", l: "Text" } ],
+               { r: "buttonActive", l: "Active" }, { r: "buttonDisabled", l: "Disabled" }, { r: "buttonFocus", l: "Focus" }, { r: "border", l: "Border" }, { r: "borderStrong", l: "Border hover" },
+               { r: "textOnButton", l: "Text" }, { r: "textDimOnButton", l: "Subtitle" } ],
       keys: [ { k: "buttonHeight", l: "Height", kind: "slider", from: 16, to: 40, step: 1 },
               { k: "iconButtonSize", l: "Icon button size", kind: "slider", from: 18, to: 44, step: 1 },
               { k: "glyphSize", l: "Glyph size", kind: "slider", from: 8, to: 28, step: 1 },
@@ -123,7 +124,7 @@ var ELEMENTS = [
               { k: "toolButtons", l: "Page tools", kind: "select", options: iconStyles } ] },
 
     { id: "textInput", label: "Text input", parent: "header",
-      roles: [ { r: "input", l: "Face" }, { r: "border", l: "Border" }, { r: "borderStrong", l: "Border focus" },
+      roles: [ { r: "input", l: "Face" }, { r: "inputFocus", l: "Focus" }, { r: "border", l: "Border" }, { r: "borderStrong", l: "Border focus" },
                { r: "text", l: "Text" }, { r: "textFaint", l: "Placeholder" } ],
       keys: [ { k: "insets", sub: "input", l: "Inset", kind: "inset" } ] },
 
@@ -267,10 +268,10 @@ var ROLE_LABELS = {
     scrollbarThumb: "Scrollbar thumb", scrubber: "Scrubber", scrubberTrack: "Scrubber track",
     scrubberKnob: "Scrubber knob", panel: "Panel", panelHeader: "Panel header", dialog: "Dialog",
     menu: "Menu", toast: "Toast", tooltip: "Tooltip", skeleton: "Loading bars", accent: "Accent",
-    accentHover: "Accent hover", tabLine: "Tab underline", border: "Border", borderStrong: "Border hover",
+    accentHover: "Accent hover", accentPress: "Accent press", tabLine: "Tab underline", border: "Border", borderStrong: "Border hover",
     windowBorder: "Window border", text: "Text", textSoft: "Text soft", textDim: "Text dim",
     textFaint: "Text faint", textOverArt: "Text over art", control: "Controls", controlOff: "Controls off",
-    controlHover: "Controls hover", textOnAccent: "Text on accent", textOnSelected: "Text on selected",
+    controlHover: "Controls hover", textOnAccent: "Text on accent", textOnSelected: "Text on selected", textDimOnSelected: "Text dim on selected", textOnButton: "Text on button", textDimOnButton: "Text dim on button",
     textOnActive: "Text on active", textOnTitle: "Text on title bar", close: "Close",
     closeHover: "Close hover", titleGlyph: "Title bar glyphs", titleGlyphHover: "Title bar glyphs hover",
     highlight: "Highlight", checkMark: "Check mark", graph: "Graph", danger: "Danger"

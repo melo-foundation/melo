@@ -26,6 +26,10 @@ Item {
                 hover: tabMa.containsMouse; pressed: tabMa.pressed
                 MouseArea { id: tabMa; anchors.fill: parent; hoverEnabled: true } }
     Item { id: fakeMenu; property bool visible_: false; property Item owner: null; visible: visible_ }
+    TransportButton { id: disc; x: 120; y: 150; which: "play"; disc: true }
+    TransportButton { id: vdisc; x: 170; y: 150; which: "play"; disc: true; role: "vfd"; glyphInk: "highlight" }
+    TransportButton { id: wide; x: 220; y: 150; which: "next"; pillW: 60; width: implicitWidth; height: implicitHeight }
+    SelectTab { id: ftab; x: 420; y: 200; label: "Focus"; style: "button"; width: implicitWidth; height: Theme.btnH }
     SelectHead { id: head; x: 300; y: 60; label: "Pick"; menu: fakeMenu }
     IconButton { id: pin; x: 300; y: 120; name: "pin"; active: true }
     IconButton { id: pinFramed; x: 350; y: 120; name: "pin"; active: true; framed: true }
@@ -95,14 +99,47 @@ Item {
             mouseMove(off, off.width / 2, off.height / 2)
             wait(20)
             compare(off.hovered, false)
-            compare(off.role, "button")
+            compare(off.role, "buttonDisabled")
             mousePress(off, off.width / 2, off.height / 2)
             wait(20)
             compare(off.held, false)
-            compare(off.role, "button", "a disabled button must not take the press face")
+            compare(off.role, "buttonDisabled", "a disabled button must not take the press face")
             compare(labelOffset(off), 0, "a disabled button must not sink")
             mouseRelease(off, off.width / 2, off.height / 2)
             wait(20)
+        }
+
+        // disabled and keyboard focus have faces of their own, which follow the rest face
+        function test_disabled_and_focus_faces() {
+            compare(Theme.faceOf("button", true, true, true, true, true), "buttonDisabled")
+            compare(Theme.faceOf("button", false, false, false, false, true), "buttonFocus")
+            compare(Theme.faceOf("button", true, false, false, false, true), "buttonHover")
+            compare(Theme.faceOf("button", false, false, true, false, true), "buttonActive")
+            compare(Theme.faceOf("button", false, false, false), "button")
+            compare(Theme.roleParents.buttonDisabled, "button")
+            compare(Theme.roleParents.buttonFocus, "button")
+            compare(Theme.roleParents.inputFocus, "input")
+            const face = findChild(tb, "transportButton")
+            compare(findChild(face, "iconFace").role, "buttonDisabled", "no track: the transport is off")
+            ftab.forceActiveFocus()
+            compare(ftab.role, "buttonFocus")
+            ftab.focus = false
+            compare(ftab.role, "button")
+        }
+
+        // the disc's press face and glyph ink; a framed key may be wider than high
+        function test_disc_press_face_glyph_ink_and_wide_keys() {
+            compare(disc.pressRole, "accentPress")
+            compare(Theme.roleParents.accentPress, "accentHover")
+            compare(vdisc.pressRole, "vfdHover", "a face with no press of its own keeps its hover")
+            compare(findChild(disc, "transportButton").ink, "textOnAccent")
+            compare(findChild(vdisc, "transportButton").ink, "highlight")
+            compare(findChild(vdisc, "transportButton").color, Theme.inkColour("highlight"))
+            set("transportButtons", "button")
+            const face = findChild(findChild(wide, "transportButton"), "iconFace")
+            compare(wide.implicitHeight, wide.size)
+            compare(face.width, 60)
+            compare(face.height, wide.size)
         }
 
         // ---- the primary one ----
@@ -192,7 +229,7 @@ Item {
             // its MouseArea IS pressed — the click is guarded inside — and the
             // face and the glyph must ignore that
             compare(tb.held, false)
-            compare(face.role, "button", "a transport with no track must not take the press face")
+            compare(face.role, "buttonDisabled", "a transport with no track must not take the press face")
             const held = glyph.mapToItem(tb, glyph.width / 2, glyph.height / 2)
             compare(Math.round(held.x), Math.round(rest.x))
             compare(Math.round(held.y), Math.round(rest.y))
@@ -203,6 +240,27 @@ Item {
         // ---- a transport as a pill ----
         // `w` and `h` give a transport a silhouette of its own; the disc under
         // it rounds to the shorter side, so 35 x 13 is a capsule, not a circle
+        // words on a button face take the button's inks: text until a theme sets them
+        function test_button_words_take_the_button_inks() {
+            compare(find(plain, "btnLabel").ink, "textOnButton")
+            compare(find(plain, "btnLabel").color, Theme.text)
+            compare(find(head, "selLabel").ink, "textOnButton")
+            const before = Object.assign({}, Theme.p)
+            Theme.p.text = "#eeeeee"; Theme.p.textDim = "#888888"; Theme.p.window = "#000000"
+            Theme.p.textOnButton = "#101010"
+            Theme.pChanged(); wait(20)
+            compare(find(plain, "btnLabel").color, Qt.color("#101010"))
+            compare(find(head, "selLabel").color, Qt.color("#101010"))
+            const t = Theme.inkFrom(Theme.p, ({}), "textDimOnButton")
+            compare(t.colour.toString(), "#101010")
+            verify(t.opacity > 0.4 && t.opacity < 0.7, "dimmed as textDim is from text: " + t.opacity)
+            compare(Theme.btnInk("textSoft"), "textDimOnButton")
+            for (const k in Theme.p) delete Theme.p[k]
+            Object.assign(Theme.p, before)
+            Theme.pChanged(); wait(20)
+            compare(Theme.btnInk("textSoft"), "textSoft", "unset, the soft words stay soft")
+            compare(Theme.inkFrom(({ textDim: "#777777" }), ({}), "textDimOnButton").colour.toString(), "#777777")
+        }
         function test_a_transport_with_a_width_and_height_is_a_pill() {
             compare(pill.implicitWidth, 35)
             compare(pill.implicitHeight, 13)

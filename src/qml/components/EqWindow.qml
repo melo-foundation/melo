@@ -525,8 +525,6 @@ Window {
         MouseArea {
             anchors.fill: parent
             hoverEnabled: true
-            cursorShape: win.hoverIdx >= 0 || win.dragIdx >= 0
-                         ? Qt.PointingHandCursor : Qt.ArrowCursor
             function hitTest(mx, my) {
                 for (let i = 0; i < 10; i++) {
                     const dx = mx - canvas.freqToX(win.freqValues[i])

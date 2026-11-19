@@ -1010,7 +1010,7 @@ MeloWindow {
                                     elide: Text.ElideRight
                                     text: Theme.sourceName(Theme.sourceOf(
                                         lrow.on ? picker.layerValue() : picker.layers[lrow.at]))
-                                    ink: lrow.on ? "text" : "textDim"
+                                    ink: lrow.on ? "textOnSelected" : "textDim"
                                     opacity: lrow.off ? 0.4 : 1
                                     font { pixelSize: Theme.fs(10); family: Theme.fontFamily }
                                 }
@@ -1490,7 +1490,7 @@ MeloWindow {
                         width: parent.width
                         height: Theme.ctl(24)
                         radius: Theme.radiusMd
-                        role: "input"
+                        role: hexInput.activeFocus ? "inputFocus" : "input"
                         borderWidth: 1
                         borderRole: hexInput.activeFocus ? "borderStrong" : "border"
                         TextInput {

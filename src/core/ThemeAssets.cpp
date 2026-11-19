@@ -1,0 +1,354 @@
+#include "ThemeAssets.h"
+
+#include "../plugins/ZipReader.h"
+#include "../plugins/ZipWriter.h"
+
+#include <QBuffer>
+#include <QDir>
+#include <QFile>
+#include <QFileInfo>
+#include <QHash>
+#include <QImageReader>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QRegularExpression>
+#include <QSaveFile>
+#include <QSet>
+#include <QUrl>
+
+namespace ThemeAssets {
+
+namespace {
+
+bool pictureKey(const QString& key) {
+    return key == QLatin1String("src") || key == QLatin1String("image");
+}
+
+QJsonValue mapValue(const QJsonValue& v, const std::function<QString(const QString&)>& fn);
+
+QJsonObject mapObject(const QJsonObject& o, const std::function<QString(const QString&)>& fn) {
+    QJsonObject out;
+    for (auto it = o.constBegin(); it != o.constEnd(); ++it) {
+        if (pictureKey(it.key()) && it.value().isString() && !it.value().toString().isEmpty())
+            out.insert(it.key(), fn(it.value().toString()));
+        else
+            out.insert(it.key(), mapValue(it.value(), fn));
+    }
+    return out;
+}
+
+QJsonValue mapValue(const QJsonValue& v, const std::function<QString(const QString&)>& fn) {
+    if (v.isObject()) return mapObject(v.toObject(), fn);
+    if (v.isArray()) {
+        QJsonArray a;
+        for (const QJsonValue& x : v.toArray()) a.append(mapValue(x, fn));
+        return a;
+    }
+    return v;
+}
+
+const QStringList& pictureSuffixes() {
+    static const QStringList s{"png", "jpg", "jpeg", "webp", "gif", "bmp", "svg"};
+    return s;
+}
+
+bool pictureSuffix(const QString& name) {
+    return pictureSuffixes().contains(QFileInfo(name).suffix().toLower());
+}
+
+// the archive's shared leading folder, when theme.json is not at its root
+QString sharedPrefix(const QStringList& names) {
+    if (names.contains(themeEntry())) return {};
+    QString prefix;
+    for (const QString& n : names) {
+        const int slash = n.indexOf(QLatin1Char('/'));
+        if (slash <= 0) return {};
+        const QString head = n.left(slash + 1);
+        if (prefix.isEmpty()) prefix = head;
+        else if (head != prefix) return {};
+    }
+    return prefix;
+}
+
+}   // namespace
+
+QJsonObject mapPictures(const QJsonObject& theme, const std::function<QString(const QString&)>& fn) {
+    return mapObject(theme, fn);
+}
+
+QStringList pictures(const QJsonObject& theme) {
+    QStringList out;
+    mapObject(theme, [&out](const QString& s) { out.append(s); return s; });
+    return out;
+}
+
+bool isRelative(const QString& ref) {
+    static const QRegularExpression scheme(QStringLiteral("^[A-Za-z][A-Za-z0-9+.-]*:"));
+    return !ref.isEmpty() && !ref.startsWith(QLatin1Char('/')) && !ref.startsWith(QLatin1Char('\\'))
+        && !scheme.match(ref).hasMatch();
+}
+
+QString cleanName(const QString& ref) {
+    QString n = ref;
+    while (n.startsWith(QLatin1String("./"))) n = n.mid(2);
+    if (n.isEmpty() || n.size() > 255 || !isRelative(n)) return {};
+    for (const QChar c : n)
+        if (c.unicode() < 0x20 || c.unicode() == 0x7f || c == QLatin1Char('\\') || c == QLatin1Char(':'))
+            return {};
+    for (const QString& part : n.split(QLatin1Char('/')))
+        if (part.isEmpty() || part == QLatin1String(".") || part == QLatin1String("..")) return {};
+    return n;
+}
+
+QString variant2x(const QString& name) {
+    const int slash = name.lastIndexOf(QLatin1Char('/'));
+    const int dot = name.lastIndexOf(QLatin1Char('.'));
+    if (dot <= slash + 1) return name + QStringLiteral("@2x");
+    return name.left(dot) + QStringLiteral("@2x") + name.mid(dot);
+}
+
+QString localPath(const QString& ref) {
+    if (ref.startsWith(QLatin1String("file:"))) return QUrl(ref).toLocalFile();
+    if (ref.startsWith(QLatin1Char('/'))) return ref;
+    return {};
+}
+
+QString assetDir(const QString& themesDir, const QString& id) {
+    static const QRegularExpression plain(QStringLiteral("^[A-Za-z0-9_-][A-Za-z0-9._-]*$"));
+    if (themesDir.isEmpty() || !plain.match(id).hasMatch()) return {};
+    return themesDir + QLatin1Char('/') + id;
+}
+
+QJsonObject resolved(const QJsonObject& theme, const QString& dir) {
+    if (dir.isEmpty()) return theme;
+    return mapPictures(theme, [&dir](const QString& ref) {
+        if (!isRelative(ref)) return ref;
+        const QString n = cleanName(ref);
+        return n.isEmpty() ? ref : QUrl::fromLocalFile(dir + QLatin1Char('/') + n).toString();
+    });
+}
+
+QJsonObject relativized(const QJsonObject& theme, const QString& dir) {
+    if (dir.isEmpty()) return theme;
+    const QString root = dir + QLatin1Char('/');
+    return mapPictures(theme, [&root](const QString& ref) {
+        const QString p = localPath(ref);
+        if (!p.startsWith(root)) return ref;
+        const QString n = cleanName(p.mid(root.size()));
+        return n.isEmpty() ? ref : n;
+    });
+}
+
+QString checkPicture(const QString& name, const QByteArray& bytes) {
+    if (!pictureSuffix(name)) return QStringLiteral("%1 is not a picture.").arg(name);
+    if (bytes.size() > kMaxPictureBytes)
+        return QStringLiteral("%1 is over %2 MB.").arg(name).arg(kMaxPictureBytes >> 20);
+    QBuffer buf;
+    buf.setData(bytes);
+    buf.open(QIODevice::ReadOnly);
+    QImageReader reader(&buf);
+    reader.setAllocationLimit(int((qint64(kMaxPictureSide) * kMaxPictureSide * 4) >> 20));
+    const QSize size = reader.size();
+    if (reader.format().isEmpty()) return QStringLiteral("%1 is not a picture.").arg(name);
+    if (size.width() > kMaxPictureSide || size.height() > kMaxPictureSide)
+        return QStringLiteral("%1 is over %2 pixels a side.").arg(name).arg(kMaxPictureSide);
+    if (reader.read().isNull()) return QStringLiteral("%1 is not a picture.").arg(name);
+    return {};
+}
+
+bool looksLikeArchive(const QByteArray& bytes) {
+    return bytes.startsWith(QByteArrayLiteral("PK\x03\x04")) || bytes.startsWith(QByteArrayLiteral("PK\x05\x06"));
+}
+
+// Every relative picture the theme names, or its @2x, must be in `have`;
+// only those are kept.
+static void keepNamed(Bundle& b) {
+    QMap<QString, QByteArray> kept;
+    for (const QString& ref : pictures(b.theme)) {
+        if (!isRelative(ref)) continue;
+        const QString n = cleanName(ref);
+        if (n.isEmpty()) { b.error = QStringLiteral("Unsafe picture path %1.").arg(ref); return; }
+        const QString n2 = variant2x(n);
+        if (!b.pictures.contains(n) && !b.pictures.contains(n2)) {
+            b.error = QStringLiteral("Missing picture %1.").arg(n);
+            return;
+        }
+        if (b.pictures.contains(n)) kept[n] = b.pictures[n];
+        if (b.pictures.contains(n2)) kept[n2] = b.pictures[n2];
+    }
+    b.pictures = kept;
+}
+
+Bundle readArchive(const QByteArray& bytes) {
+    Bundle b;
+    const QString bad = QStringLiteral("Not a melo theme. Pick a %1 or .json exported by melo.").arg(archiveSuffix());
+    const ZipReader zip(bytes);
+    if (!zip.isValid()) { b.error = bad; return b; }
+    const QStringList names = zip.entryNames();
+    if (names.size() > kMaxPictures + 1) {
+        b.error = QStringLiteral("The archive holds more than %1 pictures.").arg(kMaxPictures);
+        return b;
+    }
+    const QString prefix = sharedPrefix(names);
+    // every name and size first, so nothing is inflated from an archive that is refused
+    QSet<QString> seen;
+    QStringList files;
+    qint64 total = 0;
+    for (const QString& entry : names) {
+        if (entry.endsWith(QLatin1Char('/'))) continue;   // a folder
+        const QString name = entry.mid(prefix.size());
+        if (cleanName(name) != name) { b.error = QStringLiteral("Unsafe path %1 in the archive.").arg(entry); return b; }
+        if (zip.isLink(entry)) { b.error = QStringLiteral("%1 in the archive is a link.").arg(entry); return b; }
+        if (seen.contains(name.toLower())) { b.error = QStringLiteral("%1 is in the archive twice.").arg(entry); return b; }
+        seen.insert(name.toLower());
+        const qint64 size = zip.declaredSize(entry);
+        if (name == themeEntry()) {
+            if (size > kMaxThemeBytes) { b.error = bad; return b; }
+            continue;
+        }
+        if (!pictureSuffix(name)) { b.error = QStringLiteral("%1 is not a picture.").arg(name); return b; }
+        if (size > kMaxPictureBytes) {
+            b.error = QStringLiteral("%1 is over %2 MB.").arg(name).arg(kMaxPictureBytes >> 20);
+            return b;
+        }
+        total += size;
+        if (total > kMaxTotalBytes) {
+            b.error = QStringLiteral("The pictures are over %1 MB together.").arg(kMaxTotalBytes >> 20);
+            return b;
+        }
+        files.append(entry);
+    }
+    const QByteArray themeBytes = zip.read(prefix + themeEntry());
+    for (const QString& entry : files) {
+        const QString name = entry.mid(prefix.size());
+        const QByteArray data = zip.read(entry);
+        if (data.isEmpty()) { b.error = QStringLiteral("%1 in the archive is damaged.").arg(name); return b; }
+        const QString why = checkPicture(name, data);
+        if (!why.isEmpty()) { b.error = why; return b; }
+        b.pictures[name] = data;
+    }
+    QJsonParseError pe{};
+    const QJsonDocument doc = QJsonDocument::fromJson(themeBytes, &pe);
+    if (themeBytes.isEmpty() || pe.error != QJsonParseError::NoError || !doc.isObject()) {
+        b.error = bad;
+        return b;
+    }
+    b.theme = doc.object();
+    keepNamed(b);
+    if (!b.error.isEmpty()) b.error = b.error.chopped(1) + QStringLiteral(" in the archive.");
+    return b;
+}
+
+Bundle readLoose(const QString& jsonPath, const QByteArray& json) {
+    Bundle b;
+    const QJsonDocument doc = QJsonDocument::fromJson(json);
+    if (!doc.isObject()) { b.error = QStringLiteral("Not a melo theme file. Pick a .json exported by melo."); return b; }
+    b.theme = doc.object();
+    const QString base = QFileInfo(jsonPath).absoluteDir().canonicalPath();
+    qint64 total = 0;
+    QSet<QString> wanted;
+    for (const QString& ref : pictures(b.theme)) {
+        if (!isRelative(ref)) continue;
+        const QString n = cleanName(ref);
+        if (n.isEmpty()) { b.error = QStringLiteral("Unsafe picture path %1.").arg(ref); return b; }
+        wanted.insert(n);
+        wanted.insert(variant2x(n));
+    }
+    if (wanted.size() > 2 * kMaxPictures) {
+        b.error = QStringLiteral("The theme names more than %1 pictures.").arg(kMaxPictures);
+        return b;
+    }
+    for (const QString& n : wanted) {
+        const QFileInfo fi(base + QLatin1Char('/') + n);
+        if (!fi.exists() && !fi.isSymLink()) continue;
+        if (fi.isSymLink()) { b.error = QStringLiteral("%1 is a link. Put the picture itself beside the theme file.").arg(n); return b; }
+        if (!fi.isFile() || !fi.canonicalFilePath().startsWith(base + QLatin1Char('/'))) {
+            b.error = QStringLiteral("%1 is not a picture.").arg(n);
+            return b;
+        }
+        if (fi.size() > kMaxPictureBytes) {
+            b.error = QStringLiteral("%1 is over %2 MB.").arg(n).arg(kMaxPictureBytes >> 20);
+            return b;
+        }
+        total += fi.size();
+        if (total > kMaxTotalBytes) {
+            b.error = QStringLiteral("The pictures are over %1 MB together.").arg(kMaxTotalBytes >> 20);
+            return b;
+        }
+        QFile f(fi.filePath());
+        if (!f.open(QIODevice::ReadOnly)) { b.error = QStringLiteral("Could not read %1.").arg(n); return b; }
+        const QByteArray data = f.read(kMaxPictureBytes + 1);
+        const QString why = checkPicture(n, data);
+        if (!why.isEmpty()) { b.error = why; return b; }
+        b.pictures[n] = data;
+    }
+    keepNamed(b);
+    if (!b.error.isEmpty()) b.error = b.error.chopped(1) + QStringLiteral(". Put it beside the theme file.");
+    return b;
+}
+
+bool install(const Bundle& bundle, const QString& dir, QString* error) {
+    if (bundle.pictures.isEmpty()) return true;
+    const auto fail = [error](const QString& why) { if (error) *error = why; return false; };
+    if (dir.isEmpty() || !QDir().mkpath(dir)) return fail(QStringLiteral("Could not write the theme's pictures."));
+    const QString root = QDir(dir).canonicalPath() + QLatin1Char('/');
+    for (auto it = bundle.pictures.constBegin(); it != bundle.pictures.constEnd(); ++it) {
+        const QString n = cleanName(it.key());
+        if (n.isEmpty()) return fail(QStringLiteral("Unsafe picture path %1.").arg(it.key()));
+        const QString target = root + n;
+        const QString parent = QFileInfo(target).absolutePath();
+        if (!QDir().mkpath(parent) || !(QDir(parent).canonicalPath() + QLatin1Char('/')).startsWith(root))
+            return fail(QStringLiteral("Could not write %1.").arg(n));
+        if (QFileInfo(target).isSymLink()) return fail(QStringLiteral("Could not write %1.").arg(n));
+        QSaveFile f(target);
+        if (!f.open(QIODevice::WriteOnly) || f.write(it.value()) != it.value().size() || !f.commit())
+            return fail(QStringLiteral("Could not write %1.").arg(n));
+    }
+    return true;
+}
+
+QByteArray pack(const QJsonObject& theme, const QString& ownDir, int* count) {
+    const QString root = ownDir.isEmpty() ? QString() : ownDir + QLatin1Char('/');
+    QHash<QString, QString> named;      // local path -> name in the archive
+    QSet<QString> taken;
+    QMap<QString, QByteArray> files;
+    const auto readPicture = [](const QString& path, QByteArray* out) {
+        QFileInfo fi(path);
+        if (!fi.isFile() || fi.size() > kMaxPictureBytes) return false;
+        QFile f(path);
+        if (!f.open(QIODevice::ReadOnly)) return false;
+        *out = f.readAll();
+        return true;
+    };
+    const QJsonObject out = mapPictures(theme, [&](const QString& ref) {
+        const QString path = localPath(ref);
+        if (path.isEmpty() || !pictureSuffix(path)) return ref;
+        if (named.contains(path)) return named[path];
+        QByteArray data, data2;
+        const bool has1 = readPicture(path, &data);
+        const bool has2 = readPicture(variant2x(path), &data2);
+        if (!has1 && !has2) return ref;
+        QString name = !root.isEmpty() && path.startsWith(root) ? cleanName(path.mid(root.size())) : QString();
+        if (name.isEmpty()) {
+            const QFileInfo fi(path);
+            const QString stem = QStringLiteral("pictures/") + fi.completeBaseName();
+            const QString ext = fi.suffix().isEmpty() ? QString() : QLatin1Char('.') + fi.suffix();
+            name = stem + ext;
+            for (int i = 2; taken.contains(name.toLower()) || taken.contains(variant2x(name).toLower()); ++i)
+                name = stem + QLatin1Char('-') + QString::number(i) + ext;
+        }
+        taken.insert(name.toLower());
+        taken.insert(variant2x(name).toLower());
+        if (has1) files[name] = data;
+        if (has2) files[variant2x(name)] = data2;
+        named[path] = name;
+        return name;
+    });
+    if (count) *count = named.size();
+    ZipWriter zip;
+    zip.add(themeEntry(), QJsonDocument(out).toJson(QJsonDocument::Indented));
+    for (auto it = files.constBegin(); it != files.constEnd(); ++it) zip.add(it.key(), it.value());
+    return zip.finish();
+}
+
+}   // namespace ThemeAssets

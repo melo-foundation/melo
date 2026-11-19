@@ -491,7 +491,7 @@ Item {
                     width: Math.max(0, parent.width - 22 - 10 - 64 - 10 - plDur.width - 10)
                     anchors.verticalCenter: parent.verticalCenter
                     spacing: Theme.gap(2)
-                    SkeletonText { width: parent.width; text: row.model.title; ink: "text"
+                    SkeletonText { width: parent.width; text: row.model.title; ink: Theme.selInk("text", row.active)
                                    hoverSource: ma
                                    loading: row.model.placeholder === true
                                    placeholderWidth: Theme.sp(180 + ((row.index * 53) % 260)); barHeight: 13
@@ -501,7 +501,7 @@ Item {
                                    text: row.model.channel
                                          + (row.model.views ? " · " + row.model.views : "")
                                          + (row.model.age ? " · " + row.model.age : "")
-                                   ink: "textDim"
+                                   ink: Theme.selInk("textDim", row.active)
                                    hoverSource: ma
                                    loading: row.model.placeholder === true
                                    placeholderWidth: Theme.sp(160 + ((row.index * 29) % 60)); barHeight: 11
@@ -516,7 +516,7 @@ Item {
                     text: row.model.placeholder === true ? "" : view.fmtDur(row.model.duration)
                     loading: row.model.placeholder === true
                     placeholderWidth: 30; barHeight: 11
-                    color: Theme.textSoft
+                    color: Theme.inkColour(Theme.selInk("textSoft", row.active))
                     font { pixelSize: Theme.fs(11); family: Theme.fontFamily }
                 }
 
@@ -526,7 +526,7 @@ Item {
                     anchors.verticalCenter: parent.verticalCenter
                     width: Math.max(0, Math.min(implicitWidth,
                            Math.max(80, parent.width - 22 - parent.spacing * 2 - pcMeta.implicitWidth)))
-                    text: row.model.title; ink: "text"
+                    text: row.model.title; ink: Theme.selInk("text", row.active)
                     hoverSource: ma
                     loading: row.model.placeholder === true
                     // container width is invisible and already final when the
@@ -544,7 +544,7 @@ Item {
                     width: Math.max(0, parent.width - 22 - parent.spacing * 2 - pcTitle.width)
                     text: row.model.channel
                           + (row.model.duration > 0 ? " · " + view.fmtDur(row.model.duration) : "")
-                    ink: "textDim"
+                    ink: Theme.selInk("textDim", row.active)
                     hoverSource: ma
                     loading: row.model.placeholder === true
                     // varied like hcMeta: a constant width made every row's

@@ -44,6 +44,11 @@ public:
     // for optional skin files and must not have to tell the two apart.
     QByteArray read(const QString& name) const;
 
+    // A Unix symbolic link: made on Unix with S_IFLNK in its mode. False when absent.
+    bool isLink(const QString& name) const;
+    // The size the directory declares, uncompressed; -1 when absent.
+    qint64 declaredSize(const QString& name) const;
+
 private:
     struct Entry {
         QString name;
@@ -52,6 +57,7 @@ private:
         qint64 compressedSize = 0;
         qint64 uncompressedSize = 0;
         qint64 dataOffset = 0;   // payload start, past the local file header
+        bool link = false;
     };
 
     void finish(bool ok);

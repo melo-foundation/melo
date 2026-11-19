@@ -105,6 +105,9 @@ private slots:
         QVERIFY(!golden.isEmpty());
         int themes = 0;
         for (const QString& set : {QStringLiteral("user"), QStringLiteral("curated")}) {
+            // resources/themes stays out of melo's tree: the curated set is checked where it exists
+            if (set == QLatin1String("curated") && !QDir(QStringLiteral(MELO_SOURCE_DIR "/resources/themes/curated")).exists())
+                continue;
             const QJsonObject g = golden[set].toObject(), n = now[set].toObject();
             QCOMPARE(n.keys(), g.keys());
             for (const QString& id : g.keys()) {

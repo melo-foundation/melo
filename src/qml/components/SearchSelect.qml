@@ -190,7 +190,7 @@ Rectangle {
                         anchors { left: parent.left; leftMargin: 8; right: code.left; rightMargin: 6
                                   verticalCenter: parent.verticalCenter }
                         text: modelData.label
-                        ink: "text"
+                        ink: Theme.selInk("text", index === list.currentIndex)
                         elide: Text.ElideRight
                         font { pixelSize: Theme.fs(root.previewFont ? 13 : 11)
                                family: root.previewFont && modelData.value
@@ -200,7 +200,7 @@ Rectangle {
                         id: code
                         anchors { right: parent.right; rightMargin: 8; verticalCenter: parent.verticalCenter }
                         text: modelData.sub || ""
-                        ink: "textFaint"
+                        ink: index === list.currentIndex && Theme.selectionInked ? "textDimOnSelected" : "textFaint"
                         font { pixelSize: Theme.fs(10); family: "monospace" }
                     }
                     MouseArea {
