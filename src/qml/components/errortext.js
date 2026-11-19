@@ -117,6 +117,18 @@ function radio(raw) {
     return out("The radio didn't start.", "", true)
 }
 
+// `rating`: "LIKE", "DISLIKE" or "INDIFFERENT" (a removal)
+function like(raw, rating) {
+    const what = rating === "DISLIKE" ? "The dislike didn't go through."
+               : rating === "INDIFFERENT" ? "The rating wasn't removed." : "The like didn't go through."
+    if (/\b401\b|\b403\b/.test(String(raw || ""))) return out("YouTube didn't accept the sign-in. Sign in to YouTube again.", "")
+    switch (classOf(raw)) {
+    case "network": return out(what + " " + CONNECTION, "retry")
+    case "server": return out(what + " " + SERVER_TEXT, "retry")
+    }
+    return out(what, "retry", true)
+}
+
 // a backend call that failed outside any page; null where another surface already says it
 function rpc(what) {
     if (what === "sidecar" || what === "initialize" || what === "search") return null

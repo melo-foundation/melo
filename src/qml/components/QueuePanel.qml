@@ -406,6 +406,7 @@ Rectangle {
                                 : [ { label: "Play", act: () => Player.playSuggestion(i) },
                                     { label: "Add to next up", act: () => Player.playNext([t]) },
                                     { label: "Add to Queue", act: () => Player.addToQueue([t]) } ]
+                            for (const e of Likes.menuEntries(t)) acts.push(e)
                             if (t.id && !String(t.id).startsWith("local-"))
                                 acts.push({ label: "Copy link",
                                             act: () => WindowCtl.copyToClipboard(

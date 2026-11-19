@@ -1128,6 +1128,8 @@ export interface VideoInfo {
   published: string;
   age: string;
   likes: string;
+  // "LIKE", "DISLIKE" or "INDIFFERENT" for a signed-in request; "" when absent
+  likeStatus: string;
   subscribers: string;
   description: string;
 }
@@ -1176,6 +1178,42 @@ export async function fetchNextData(videoId: string, cookieSource: CookieSource,
   if (cookieSource === "guest") captureResponseCookies(profile, res);
 
   return res.ok ? res.json() : null;
+}
+
+export const VIDEO_ID = /^[A-Za-z0-9_-]{11}$/;
+
+// A video's rating, as YouTube names it; INDIFFERENT is neither, and removes either.
+export type Rating = "LIKE" | "DISLIKE" | "INDIFFERENT";
+const RATING_PATH: Record<Rating, string> = { LIKE: "like", DISLIKE: "dislike", INDIFFERENT: "removelike" };
+
+/** The body of a like, a dislike or their removal: the video and nothing else. */
+export function likeRequest(videoId: string, rating: Rating): { path: string; body: any } {
+  return {
+    path: `/youtubei/v1/like/${RATING_PATH[rating]}`,
+    body: {
+      context: { client: { clientName: "WEB", clientVersion: "2.20260301.00.00", hl: localePref().hl, gl: localePref().gl } },
+      target: { videoId },
+    },
+  };
+}
+
+/** Rates a video as the signed-in account. Throws on any refusal. */
+export async function setRating(videoId: string, rating: Rating, cookieSource: CookieSource, browser: string, profile: string): Promise<void> {
+  if (!VIDEO_ID.test(videoId)) throw new Error("not a video id");
+  const origin = "https://www.youtube.com";
+  const headers = await buildHeaders(origin, cookieSource, browser, profile);
+  // YouTube answers 401 without a signed-in cookie: no request is made
+  if (!headers["Authorization"]) throw new Error("like 401: not signed in");
+  headers["User-Agent"] = USER_AGENT;
+  if (!(rating in RATING_PATH)) throw new Error("not a rating");
+  const req = likeRequest(videoId, rating);
+  const res = await fetch(`${origin}${req.path}?prettyPrint=false`, {
+    method: "POST",
+    headers,
+    body: JSON.stringify(req.body),
+  });
+  if (res.status === 401 && cookieSource === "browser") forgetBrowser(browser);
+  if (!res.ok) throw new Error(`like ${res.status}`);
 }
 
 /** Next page of the related list, from the token the previous page ended on. */
@@ -1256,10 +1294,11 @@ function parseVideoInfo(watchNext: any): VideoInfo | null {
   if (!primary && !secondary) return null;
 
   const vc = primary?.viewCount?.videoViewCountRenderer;
-  const like = primary?.videoActions?.menuRenderer?.topLevelButtons?.[0]
-    ?.segmentedLikeDislikeButtonViewModel?.likeButtonViewModel?.likeButtonViewModel
-    ?.toggleButtonViewModel?.toggleButtonViewModel?.defaultButtonViewModel
+  const likeVm = primary?.videoActions?.menuRenderer?.topLevelButtons?.[0]
+    ?.segmentedLikeDislikeButtonViewModel?.likeButtonViewModel?.likeButtonViewModel;
+  const like = likeVm?.toggleButtonViewModel?.toggleButtonViewModel?.defaultButtonViewModel
     ?.buttonViewModel;
+  const likeStatus = likeVm?.likeStatusEntity?.likeStatus;
 
   return {
     views: textOf(vc?.viewCount) || textOf(vc?.shortViewCount),
@@ -1268,6 +1307,7 @@ function parseVideoInfo(watchNext: any): VideoInfo | null {
     published: textOf(primary?.dateText),
     age: textOf(primary?.relativeDateText),
     likes: typeof like?.title === "string" ? like.title : "",
+    likeStatus: typeof likeStatus === "string" ? likeStatus : "",
     subscribers: textOf(secondary?.owner?.videoOwnerRenderer?.subscriberCountText),
     description: secondary?.attributedDescription?.content
       || textOf(secondary?.description) || "",

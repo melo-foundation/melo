@@ -55,6 +55,21 @@ TestCase {
         verify(t.text.indexOf(data.raw) < 0, "the backend's line never shows")
     }
 
+    function test_like_says_which_way_and_never_the_status_line() {
+        const net = "Check your connection and try again."
+        compare(ErrorText.like("fetch failed", "LIKE").text, "The like didn't go through. " + net)
+        compare(ErrorText.like("fetch failed", "DISLIKE").text, "The dislike didn't go through. " + net)
+        compare(ErrorText.like("fetch failed", "INDIFFERENT").text, "The rating wasn't removed. " + net)
+        compare(ErrorText.like("like 500", "LIKE").fix, "retry")
+        const refused = ErrorText.like("like 401", "DISLIKE")
+        compare(refused.text, "YouTube didn't accept the sign-in. Sign in to YouTube again.")
+        compare(refused.fix, "")
+        compare(refused.report, false)
+        const odd = ErrorText.like("TypeError: x", "INDIFFERENT")
+        compare(odd.text, "The rating wasn't removed.")
+        compare(odd.report, true)
+    }
+
     function test_cookie_import_names_the_browser_and_the_fix() {
         compare(ErrorText.cookieImport("could not find firefox cookies database in /home/u/.mozilla", "Firefox").text,
                 "No Firefox cookies were found. Pick the browser you use YouTube in.")

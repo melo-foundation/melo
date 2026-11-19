@@ -1,10 +1,11 @@
 import QtQuick
 import ".."
 import "../.."
+import "../barkeys.js" as Keys
 
-// The bar buttons a document's cell names: library and radio act on the
-// track, eq, queue and vis on the app, and a plugin's button runs its
-// command.
+// The bar buttons a document's cell names: library, radio, download, link,
+// like and dislike act on the track, the rest on the app, and a plugin's button runs
+// its command.
 Row {
     id: root
     property var bar
@@ -15,12 +16,19 @@ Row {
     spacing: Theme.gap(6)
     // the buttons, named outright by a document's cell; none otherwise
     property var explicitIds: null
-    // vis is left out where its popup cannot be placed (WindowCtl.canPlaceWindows)
-    readonly property var ids: (explicitIds !== null ? explicitIds : [])
-        .filter((id) => id !== "vis" || !bar || bar.visAllowed !== false)
+    readonly property var ids: explicitIds !== null ? explicitIds : []
+    // vis hides where its popup cannot be placed (WindowCtl.canPlaceWindows),
+    // like and dislike where no account is signed in; while the layout is edited
+    // every button shows. Hidden buttons stay in the row and fold to no width.
+    property bool signedIn: Likes.signedIn || editing
+    function hides(id) {
+        if (Keys.buttonsFor([id], signedIn).length === 0) return true
+        return id === "vis" && !editing && !!bar && bar.visAllowed === false
+    }
     // the settings editor draws over the real buttons: every one shown,
     // and each says where it is
     readonly property bool customising: bar ? bar.customising === true : false
+    readonly property bool editing: customising || Theme.arranging
     function rectOf(id, target) {
         for (let i = 0; i < rep.count; ++i) {
             const it = rep.itemAt(i)
@@ -32,9 +40,11 @@ Row {
     // isInLibrary is a call, not a property, so it is re-asked whenever the
     // library or the track changes rather than bound and left stale.
     property bool inLibrary: false
+    property bool downloaded: false
     function refresh() {
         const t = PlayerState.currentTrack
         inLibrary = !!(t && t.id) && Library.isInLibrary(t.id)
+        downloaded = inLibrary && Library.isDownloaded(t.id)
     }
     Connections { target: Library; function onCountsChanged() { root.refresh() } }
     Connections { target: PlayerState; function onTrackChanged() { root.refresh() } }
@@ -64,13 +74,23 @@ Row {
         case "queue": return PlayerState.showPanel && PlayerState.hasTrack
                              && !(bar && bar.miniActive === true && bar.visAllowed === false)
         case "vis":   return bar ? bar.visActive === true : false
+        case "lyrics": return bar ? bar.lyricsActive === true : false
+        case "mini":  return bar ? bar.miniActive === true : false
+        case "like":  return Likes.playingLiked
+        case "dislike": return Likes.playingDisliked
         }
         return false
     }
     function enabledOf(id) {
         if (id.startsWith("plugin:")) return true
-        if (id === "eq") return true
-        if (id === "radio") return PlayerState.hasTrack && !localTrack
+        if (id === "eq" || id === "mini") return true
+        if (id === "radio" || id === "link") return PlayerState.hasTrack && !localTrack
+        // as the queue's own shuffle: a radio's queue comes with more than enough
+        if (id === "shuffle") return Player.radioStarting || Queue.count - Queue.currentIndex > 2
+        // as the track menu's Download: a library track not yet downloaded
+        if (id === "download") return PlayerState.hasTrack && inLibrary && !downloaded
+        if (id === "lyrics") return PlayerState.hasTrack && !(bar && bar.lyricsMissing === true)
+        if (id === "like" || id === "dislike") return Likes.playingId.length > 0
         return PlayerState.hasTrack
     }
     function press(id) {
@@ -85,6 +105,13 @@ Row {
         case "eq":    if (bar) bar.eqToggle(); break
         case "queue": if (bar) bar.queueToggle(); break
         case "vis":   if (bar) bar.visToggle(); break
+        case "shuffle": Player.shuffleQueue(); break
+        case "lyrics": if (bar) bar.lyricsToggle(); break
+        case "mini":  CommandMap.invoke("toggleCompact"); break
+        case "download": if (t && t.id) Library.download(t.id); break
+        case "link":  if (t && t.id) WindowCtl.copyToClipboard("https://www.youtube.com/watch?v=" + t.id); break
+        case "like":  Likes.toggle(Likes.playingId, "LIKE"); break
+        case "dislike": Likes.toggle(Likes.playingId, "DISLIKE"); break
         }
     }
 
@@ -99,7 +126,7 @@ Row {
             // out of documents it does not belong in; a plugin's button draws only if its
             // plugin is loaded.
             readonly property var plugin: root.pluginOf(modelData)
-            readonly property bool shown: modelData.startsWith("plugin:") ? plugin !== null : true
+            readonly property bool shown: modelData.startsWith("plugin:") ? plugin !== null : !root.hides(modelData)
             readonly property bool on: root.enabledOf(modelData)
             width: shown ? root.size + (modelData === "queue" && Queue.count > 1 ? count.implicitWidth + Theme.gap(4) : 0) : 0
             height: root.size

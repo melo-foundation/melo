@@ -1681,6 +1681,12 @@ Window {
                               onToggled: (v) => Settings.silenceSkip = v }
                 }
                 SRow {
+                    themeKey: "skipOnDislike"
+                    name: "Skip on dislike"
+                    SToggle { checked: Settings.uiGet("dislikeSkips", true) !== false
+                              onToggled: (v) => Settings.uiSet("dislikeSkips", v) }
+                }
+                SRow {
                     themeKey: "discordRichPresence"
                     name: "Discord Rich Presence"
                     SToggle { checked: Settings.discordStatus

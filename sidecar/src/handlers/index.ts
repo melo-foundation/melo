@@ -67,6 +67,11 @@ export function registerHandlers(): void {
   method("yt/recommendedContinuation", ({ token }) => it.fetchRecommendedContinuation(token, ...ck()));
   method("yt/getNext", ({ videoId }) => it.nextFrom(source(), videoId, ...ck()));
   method("yt/nextContinuation", ({ token }) => it.nextContinuationFrom(token, ...ck()));
+  // the signed-in account's rating; removeLike clears a like or a dislike; a failure is the call's error
+  const rate = (videoId: any, rating: it.Rating) => it.setRating(String(videoId ?? ""), rating, ...ck()).then(() => ({ ok: true }));
+  method("yt/like", ({ videoId }) => rate(videoId, "LIKE"));
+  method("yt/dislike", ({ videoId }) => rate(videoId, "DISLIKE"));
+  method("yt/removeLike", ({ videoId }) => rate(videoId, "INDIFFERENT"));
   method("yt/getStream", async ({ videoId, fresh }) => {
     const r = await st.fetchStreamUrl(videoId, { fresh: fresh === true });
     // a library entry saved without its channel learns it from the resolve

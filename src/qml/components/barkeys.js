@@ -49,7 +49,14 @@ function elementKey(c) {
 var CELL_LABELS = { thumb: "Thumb", title: "Title + artist", artist: "Artist", prev: "Previous", play: "Play",
                     playdisc: "Play disc", next: "Next", scrub: "Scrub", elapsed: "Elapsed", total: "Total",
                     countdown: "Countdown", time: "Time", volume: "Volume", spacer: "Spacer" }
-var BUTTON_LABELS = { library: "Add to library", radio: "Radio", eq: "EQ", queue: "Queue", vis: "Visualizer" }
+var BUTTON_LABELS = { library: "Add to library", radio: "Radio", eq: "EQ", queue: "Queue", vis: "Visualizer",
+                      shuffle: "Shuffle", lyrics: "Lyrics", mini: "Mini player", download: "Download",
+                      link: "Copy link", like: "Like", dislike: "Dislike" }
+// the buttons an account needs: shown on the shelf and the bar only while signed in
+var ACCOUNT_BUTTONS = ["like", "dislike"]
+function buttonsFor(ids, signedIn) {
+    return (ids || []).filter(function (id) { return signedIn || ACCOUNT_BUTTONS.indexOf(id) < 0 })
+}
 function cellLabel(c, registry) {
     const t = c.type || "spacer"
     if (t === "title" && c.artist === "none") return "Title"

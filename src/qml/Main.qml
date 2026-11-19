@@ -2006,6 +2006,9 @@ Window {
             eqActive: eqLoader.item ? eqLoader.item.visible : false
             visActive: (root.miniVisWanted && root.miniQueueShown) || visWin.open || videoWin.open
             visAllowed: MELO_HAS_GL
+            lyricsActive: root.lyricsShown
+            lyricsMissing: root.lyricsMissing
+            onLyricsToggle: root.toggleLyrics()
             onQueueToggle: CommandMap.invoke("toggleQueue")
             onVisToggle: CommandMap.invoke("toggleVisualizer")
             onEqToggle: CommandMap.invoke("toggleEq")
@@ -2072,6 +2075,9 @@ Window {
         eqActive: eqLoader.item ? eqLoader.item.visible : false
         visActive: visWin.open || videoWin.open
         visAllowed: MELO_HAS_GL
+        lyricsActive: root.lyricsShown
+        lyricsMissing: root.lyricsMissing
+        onLyricsToggle: root.toggleLyrics()
         onQueueToggle: CommandMap.invoke("toggleQueue")
         onVisToggle: CommandMap.invoke("toggleVisualizer")
         onEqToggle: CommandMap.invoke("toggleEq")
@@ -3113,6 +3119,21 @@ Window {
         z: 930
     }
 
+    // Now Playing's lyrics, for the bar's Lyrics button: opened from anywhere, the
+    // mini player included, and closed where they show
+    readonly property NowPlaying npItem: npLoader.item as NowPlaying
+    readonly property bool lyricsShown: PlayerState.view === 5 && !root.miniPlayer
+                                        && root.npItem !== null && root.npItem.lyricsShown
+    readonly property bool lyricsMissing: root.npItem !== null && root.npItem.noLyrics
+    function toggleLyrics() {
+        const np = root.npItem
+        if (!np) return
+        if (root.lyricsShown) { np.showLyrics(false); return }
+        if (root.miniPlayer) root.toggleMini()
+        PlayerState.view = 5
+        np.showLyrics(true)
+    }
+
     // ---------- overlays ----------
     ContextMenu {
         id: contextMenu
@@ -3363,6 +3384,9 @@ Window {
             acts.push({ label: "Add to next up", act: () => Player.playNext([t]) })
             acts.push({ label: "Add to Queue", act: () => Player.addToQueue([t]) })
         }
+        // YouTube Music's place for it: after the queue entries. An imported
+        // file is liked as the video it is linked to.
+        for (const e of Likes.menuEntries(t.id.startsWith("local-") && !t.youtubeId ? Library.playable(t.id) : t)) acts.push(e)
         if (!t.id.startsWith("local-")) {
             acts.push({ label: "Start Song Radio", act: () => Player.startRadio(t.id) })
             acts.push({ label: "Copy link", act: () => WindowCtl.copyToClipboard(
@@ -3443,8 +3467,10 @@ Window {
         const q = Number(Settings.uiGet("videoQuality", 720))
         const f = String(Settings.uiGet("videoFit", "fill"))
         const acts = []
+        for (const e of Likes.menuEntries(PlayerState.currentTrack)) acts.push(e)
         for (const h of [360, 480, 720, 1080])
-            acts.push({ label: h + "p", check: q === h, act: () => Settings.uiSet("videoQuality", h) })
+            acts.push({ label: h + "p", check: q === h, rule: h === 360 && acts.length > 0,
+                        act: () => Settings.uiSet("videoQuality", h) })
         const fits = [["fill", "Fill"], ["fit", "Fit"], ["stretch", "Stretch"]]
         fits.forEach(([v, label], i) =>
             acts.push({ label: label, check: f === v, rule: i === 0, act: () => Settings.uiSet("videoFit", v) }))
@@ -3796,6 +3822,13 @@ Window {
         function onDownloadFailed(videoId, error) {
             root.showError("download", "", ErrorText.download(error), { videoId: videoId, error: error },
                            () => Library.download(videoId))
+        }
+    }
+    Connections {
+        target: Likes
+        function onFailed(videoId, rating, error) {
+            root.showError("like", "", ErrorText.like(error, rating), { videoId: videoId, rating: rating, error: error },
+                           () => Likes.rate(videoId, rating))
         }
     }
     Connections {

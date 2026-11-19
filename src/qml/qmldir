@@ -10,3 +10,4 @@ singleton ThemeEdit 1.0 components/appearance/ThemeEdit.qml
 singleton PreviewCache 1.0 components/appearance/PreviewCache.qml
 singleton SkeletonClock 1.0 style/SkeletonClock.qml
 singleton CreatorNav 1.0 components/CreatorNav.qml
+singleton Likes 1.0 components/Likes.qml

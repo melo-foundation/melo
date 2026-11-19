@@ -39,7 +39,8 @@ Item {
 
         function test_vis_gone_without_placement() {
             stubBar.visAllowed = false
-            tryVerify(() => button("vis") === null)
+            tryCompare(button("vis"), "width", 0)
+            verify(!button("vis").visible)
             compare(button("eq").width, group.size)
             tryCompare(group, "implicitWidth", group.size)
         }

@@ -138,6 +138,7 @@ Rectangle {
     signal queueToggle()
     signal eqToggle()
     signal visToggle()
+    signal lyricsToggle()
     signal dragStarted()
     signal neutralClick()
     property bool visActive: false
@@ -177,6 +178,9 @@ Rectangle {
     // is): flips at the toggle, driving the vis-button slide in BOTH bars
     property bool miniActive: false
     property bool eqActive: false
+    // Now Playing's lyrics: showing, and known to be none for this track
+    property bool lyricsActive: false
+    property bool lyricsMissing: false
     // interactive resize in progress: the in-flight fill glide must snap at
     // the grab instant, because a tick landing up to 250ms before the press
     // leaves its 250ms animation running through the first resize frames;

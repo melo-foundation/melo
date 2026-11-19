@@ -30,7 +30,7 @@ Item {
                     { type: "next", label: "Next" }, { type: "scrub", label: "Scrub" },
                     { type: "elapsed", label: "Elapsed" }, { type: "total", label: "Total" }, { type: "countdown", label: "Countdown" },
                     { type: "time", label: "Time" } ]
-        for (const id of Theme.buttonIds) l.push({ type: "button", id: id, label: buttonLabels[id] })
+        for (const id of Keys.buttonsFor(Theme.buttonIds, true)) l.push({ type: "button", id: id, label: buttonLabels[id] })
         if (typeof BarButtons !== "undefined" && BarButtons)
             for (const b of BarButtons.all()) if (b.bar === "player")
                 l.push({ type: "button", id: "plugin:" + b.pluginId + "." + b.id, label: b.label })

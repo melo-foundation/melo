@@ -93,6 +93,15 @@ Item {
 
     function seekTo(t) { Player.seek(t) }
 
+    // the lyrics as the page holds them: the record's column at the record, the on/off at the ends
+    readonly property bool atRecord: Math.round(page.phase) === 1
+    readonly property bool lyricsShown: atRecord ? tab === 1 : showWords
+    function showLyrics(on) {
+        if (on && noLyrics) return
+        if (atRecord) tab = on ? 1 : 0
+        else showWords = on
+    }
+
     function load() {
         if ((tab !== 1 && !showWords) || !vid || vid === loadedFor) return
         // loading before loadedFor: the other order flips noLyrics on for a step
