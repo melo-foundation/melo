@@ -130,6 +130,36 @@ private slots:
         QCOMPARE(pts[0].toMap()["id"].toString(), QStringLiteral("t9"));
     }
 
+    // A channel id the backfill finds reaches the open row in place: one
+    // dataChanged, no reset, so a row's menu offers Go to channel at once.
+    void foundChannelUpdatesTheRow() {
+        LibraryStore s(sidecar_, settings_);
+        s.applyLibrary(smallLibrary());
+        auto* m = qobject_cast<JsonRowModel*>(s.tracks());
+        const int role = Qt::UserRole + 1 + 9;   // kTrackRoles: channelId
+        QCOMPARE(m->roleNames().value(role), QByteArray("channelId"));
+        int row = -1;
+        for (int i = 0; i < m->count(); ++i)
+            if (m->get(i)["trackId"].toString() == QStringLiteral("t2")) row = i;
+        QVERIFY(row >= 0);
+        QCOMPARE(m->data(m->index(row), role).toString(), QString());
+
+        QJsonObject lib = smallLibrary();
+        QJsonArray ts = lib["tracks"].toArray();
+        QJsonObject t2 = ts[1].toObject();
+        t2["channelId"] = QStringLiteral("UCKotlEYb1J_68hjk6bWCoTQ");
+        ts[1] = t2;
+        lib["tracks"] = ts;
+        QSignalSpy changed(m, &QAbstractItemModel::dataChanged);
+        QSignalSpy reset(m, &QAbstractItemModel::modelReset);
+        s.applyLibrary(lib);
+        QCOMPARE(reset.count(), 0);
+        QCOMPARE(changed.count(), 1);
+        QCOMPARE(changed[0][0].value<QModelIndex>().row(), row);
+        QCOMPARE(m->data(m->index(row), role).toString(), QStringLiteral("UCKotlEYb1J_68hjk6bWCoTQ"));
+        QCOMPARE(s.playable(QStringLiteral("t2"))["channelId"].toString(), QStringLiteral("UCKotlEYb1J_68hjk6bWCoTQ"));
+    }
+
     // Duplicate ids: the first entry answers.
     void duplicateIdAnswersFirst() {
         LibraryStore s(sidecar_, settings_);

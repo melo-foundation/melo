@@ -12,10 +12,15 @@ Item {
     // individual properties below stay settable for the few callers that
     // paint something the palette has no role for.
     property string role: ""
-    readonly property var r: role.length > 0 ? Theme.role(role) : null
+    // A large structural surface (title, header, page, panel): the window's
+    // background draws over its fill and under what sits on it
+    property bool overBackground: false
+    // ...as the innermost scope that changes it has it (Theme.scoped);
+    // "<role>|<set>" is another theme's (Theme.setPreview)
+    readonly property var r: role.length > 0 ? Theme.role(Theme.scoped(role, root)) : null
 
     // The palette colour to paint when this is not a blend.
-    property color color: r ? Qt.rgba(r.colour.r, r.colour.g, r.colour.b, r.colour.a * r.opacity)
+    property color color: r ? Qt.rgba(r.colour.r, r.colour.g, r.colour.b, r.colour.a * fillOpacity)
                             : "transparent"
     // "" for plain alpha-over; otherwise one of BlendRect's modes. This is the
     // MODE axis only — where the colour comes from is `source`.
@@ -38,10 +43,13 @@ Item {
     // The role's own opacity, apart from `color`'s alpha: for a stack that
     // alpha is the bottom layer's, so a styled surface reads the master
     // opacity from here.
-    readonly property real fillOpacity: r ? r.opacity : 1
+    readonly property real fillOpacity: Theme.opacityScoped ? Theme.opacityAt(role, root, r) : r ? r.opacity : 1
     // A ShaderEffectSource renders nothing for an item in another window, so a
     // window with no ground of its own falls back to the hardware inversion.
-    readonly property bool sameWindow: Theme.readable(backdrop, root.Window.window)
+    // Asked only of an adaptive role or border: the Window attached object it creates is
+    // walked on every teardown in the window.
+    readonly property bool sameWindow: (wantAdaptive || (borderR !== null && borderR.source === "adaptive"))
+                                       && Theme.readable(backdrop, root.Window.window)
     readonly property bool adaptive: wantAdaptive && sameWindow
     readonly property string hwMode: blend.length > 0 ? blend
                                    : (wantAdaptive && !adaptive ? "invert" : "normal")
@@ -50,20 +58,16 @@ Item {
     property real radius: 0
     // A border, for the callers whose Rectangle had one. Drawn as a ring over
     // the fill so it sits on top of a blend the same way it sat on a colour.
-    property color borderColor: "transparent"
+    property color borderColor: borderR ? Qt.rgba(borderR.colour.r, borderR.colour.g, borderR.colour.b,
+                                                  borderR.colour.a * borderR.opacity) : "transparent"
     property real borderWidth: 0
     // A border naming a role takes that role's colour; a fill or contrast role
     // draws the ring as coverage filled like a styled surface. A plain colour keeps
     // Rectangle's border.
     property string borderRole: ""
-    readonly property var borderR: borderRole.length > 0 ? Theme.role(borderRole) : null
+    readonly property var borderR: borderRole.length > 0 ? Theme.role(Theme.edgeOf(role, root, borderRole)) : null
     readonly property bool borderStyled: borderR !== null
         && (Theme.layered(borderR) || (borderR.source === "adaptive" && sameWindow))
-    Binding {
-        target: root; property: "borderColor"; when: root.borderRole.length > 0
-        value: root.borderR ? Qt.rgba(root.borderR.colour.r, root.borderR.colour.g, root.borderR.colour.b,
-                                      root.borderR.colour.a * root.borderR.opacity) : "transparent"
-    }
     property real topLeftRadius: -1
     property real topRightRadius: -1
     property real bottomLeftRadius: -1
@@ -82,8 +86,11 @@ Item {
     readonly property int palGen: Theme.paletteGen
     onPalGenChanged: everBlended = blending
 
+    // Stacking is by z, as parts built later are appended after the caller's children:
+    // ground and fill -1, background -0.75, border -0.5, the caller's children 0.
     Rectangle {
         anchors.fill: parent
+        z: -1
         // Stays visible behind the fill: a styled fill that draws nothing (a shared
         // corner mask not rendered yet, likely after Refresh) would otherwise be a hole
         // through the window. Costs ~8% of render on a fully styled theme.
@@ -109,7 +116,13 @@ Item {
         source: "BlendSurface.qml"
         onLoaded: {
             item.host = root
+            blend.pictureScale = Qt.binding(() => root.pictureScale)
         }
+    }
+    Loader {
+        anchors.fill: parent
+        active: root.overBackground && Theme.bgOverDrawn
+        sourceComponent: BackgroundOver { host: root }
     }
 
     Loader {

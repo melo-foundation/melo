@@ -3,6 +3,7 @@
 #include <gst/app/gstappsink.h>
 #include "VideoFrameSource.h"
 #include <QObject>
+#include <QSet>
 #include <QString>
 #include <QStringList>
 #include <QTimer>
@@ -85,6 +86,10 @@ public:
     // Decks hand over NV12/I420 by default; false asks videoconvert
     // for RGBA, for a build without the planar material.
     void setVideoPlanar(bool on) { videoPlanar_ = on; }
+    // this url carries audio and picture in one stream: its audio deck feeds the picture
+    void setMuxedVideo(const QString& url);
+    bool videoFromAudioDeck() const;   // the shown picture comes from the audio deck's own pipeline
+    uint64_t muxedFramesIn() const;    // compressed frames that audio deck let into its decoder
     // incoming = prerolled for the next track; trackId empty = unknown, binds to whatever plays
     void attachVideo(const QString& url, bool incoming, const QString& trackId);
     void discardPendingVideo();
@@ -177,6 +182,8 @@ private:
     void promoteIncoming();   // the incoming deck and its video become current at a fade's end
     void clearHold() { lastMainPixels_.reset(); lastMainTrack_.clear(); }
     bool videoWanted_ = false;
+    QSet<QString> muxedUrls_;
+    VideoDeck* videoOf(SourceDeck* audio, const std::unique_ptr<VideoDeck>& separate) const;
     bool videoPlanar_ = true;
     QStringList videoCodecs_;
     struct OutputLead { double queue = 0, sink = 0; };   // seconds

@@ -2,13 +2,20 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Window
 import ".."
+import "appearance"
 
 // A REAL dropdown: a Qt.Popup window (xdg-popup on Wayland), so it can
 // extend past its parent window's edge and the compositor constrains it to
 // the screen — unlike an in-window menu, which clips at the window bounds.
 // Outside clicks dismiss it via the popup grab.
+// A row is { label, act } plus any of: rule (a hairline above), check (the
+// choice in force), entry (a chip), picture (a theme id or
+// "variant:<kind>:<preset>", drawn before the label), heading (a
+// group's name, not a choice).
 Window {
     id: pop
+    Component.onCompleted: contentItem.objectName = "scope:menu"   // Theme.scopeName
+    PickHost { }   // the appearance editor picks in this window
     flags: Qt.Popup | Qt.FramelessWindowHint
     color: "transparent"
     visible: false
@@ -21,29 +28,46 @@ Window {
         WindowCtl.setBlurBehind(pop, Theme.menuBlur)
         WindowCtl.setBackgroundContrast(pop, Theme.menuBlur, Theme.glassContrast, Theme.glassSaturation)
     }
-    onVisibleChanged: applyGlass()
+    onVisibleChanged: {
+        applyGlass()
+        // its pictures are no longer waited on
+        if (!visible && pictures && typeof PreviewBaker !== "undefined" && PreviewBaker) PreviewBaker.calm()
+    }
     onWidthChanged: applyGlass()
     onHeightChanged: applyGlass()
     width: 200
-    // As tall as its list, up to a point, then it scrolls. A menu that does
-    // not fit below its anchor is flipped above it by the compositor, and a
-    // very tall one lands well above the window it belongs to.
+    // As tall as its list, up to the screen's height, then it scrolls. A menu
+    // that does not fit below its anchor is moved up onto the screen.
     readonly property real rowH: Theme.sp(28)
-    readonly property real maxH: Math.max(rowH * 6, Screen.desktopAvailableHeight * 0.4)
-    // From the count, not from the column. The column's rows are built when
+    // a picture is the theme tiles' 240x150 at this width
+    readonly property int picW: Math.round(Theme.sp(64))
+    readonly property int picH: Math.round(picW * 150 / 240)
+    readonly property bool pictures: actions.some(a => a.picture !== undefined)
+    // a style's picture shows only what it changes, at a size to read it by
+    function picKind(pic) { const s = String(pic); return s.startsWith("variant:") ? s.split(":")[1] : "" }
+    function picSize(pic) {
+        switch (picKind(pic)) {
+        case "": return { w: picW, h: picH }
+        case "player": case "layout": return { w: Theme.sp(420), h: Theme.sp(52) }
+        case "type": return { w: Theme.sp(220), h: Theme.sp(56) }
+        case "background": return { w: Theme.sp(150), h: Theme.sp(84) }
+        default: return { w: Theme.sp(200), h: Theme.sp(84) }
+        }
+    }
+    readonly property real maxH: Math.max(rowH * 6, Screen.desktopAvailableHeight - Theme.gap(16)
+                                          - Theme.inset("menu", "top") - Theme.inset("menu", "bottom"))
+    function heightOf(a) {
+        return (a.heading === true ? Theme.sp(24) : a.picture !== undefined ? picSize(a.picture).h + Theme.gap(8) : rowH)
+               + (a.rule === true ? Theme.gap(5) : 0)
+    }
+    readonly property real listH: actions.reduce((h, a) => h + heightOf(a), 0)
+    // From the list, not from the column. The column's rows are built when
     // the model is assigned and its height follows a frame later, and the
     // compositor places a popup once, with the size it has when it is mapped.
-    height: Math.min(maxH, rowH * actions.length + actions.filter(a => a.rule === true).length * Theme.gap(5))
-            + Theme.inset("menu", "top") + Theme.inset("menu", "bottom")
+    height: Math.min(maxH, listH) + Theme.inset("menu", "top") + Theme.inset("menu", "bottom")
 
     property var actions: []
 
-    // width follows the longest label
-    TextMetrics {
-        id: tm
-        font.pixelSize: Theme.fs(12)
-        font.family: Theme.fontFamily
-    }
 
     // (wx, wy) are parent-window coordinates. Wayland reports parent
     // windows at 0,0 so global == window-relative there; on X11 the real
@@ -52,30 +76,49 @@ Window {
     // the head that opened it, if one did: it draws active while this shows
     property Item owner: null
 
-    // A row's label sits between the same margins the row draws with, so it never
-    // elides unless it is wider than the cap. At least as wide as the field it
-    // drops from, so a menu under a wide field does not hang off its left edge.
+    // As wide as its widest row needs, measured on the rows themselves:
+    // whatever a row puts beside its label (chip, picture, check, margins,
+    // the menu's insets) is the window's width less the label's. Never
+    // elided; only the screen caps it. At least as wide as the field it drops
+    // from, so a menu under a wide field does not hang off its left edge.
     function fitWidth(actionList) {
-        const chrome = Theme.inset("menu", "left") + Theme.inset("menu", "right") + Theme.gap(6) + Theme.gap(8) + 2
+        if (actions !== actionList) actions = actionList
         let w = 100
-        for (const a of actionList) {
-            tm.text = a.label
-            // the label starts after the entry chip, which sits at gap(8) even when absent
-            const lead = Theme.gap(8) + (a.entry !== undefined ? Theme.ctl(16) + Theme.gap(6) : Theme.gap(10))
-            w = Math.max(w, tm.advanceWidth + chrome + lead + (a.check === true ? Theme.ctl(10) : 0))
+        for (let i = 0; i < menuColumn.children.length; ++i) {
+            const row = menuColumn.children[i], label = row.label
+            if (!label) continue
+            // all from one layout pass, whatever width it ran at
+            const tail = row.width - label.x - label.width
+            const outer = pop.contentItem.width - row.width
+            w = Math.max(w, Math.ceil(label.x + label.implicitWidth + tail + outer) + 1)
         }
-        return Math.max(owner && owner.width ? Math.ceil(owner.width) : 0, Math.min(Theme.sp(420), Math.ceil(w)))
+        if (listH > maxH) w += Theme.scrollGutter
+        const screenW = Screen.desktopAvailableWidth > 0 ? Screen.desktopAvailableWidth - Theme.gap(16) : 4000
+        return Math.min(screenW, Math.max(owner && owner.width ? Math.ceil(owner.width) : 0, w))
     }
 
     function openAt(parentWindow, wx, wy, actionList, owner_) {
         transientParent = parentWindow
+        dpr = parentWindow.devicePixelRatio || 1
         actions = actionList
         owner = owner_ === undefined ? null : owner_
         openedAt = Date.now()
         width = fitWidth(actionList)
         x = parentWindow.x + wx
         y = parentWindow.y + wy
+        // the compositor keeps a Wayland popup on the screen; X11 places it as asked
+        if (Qt.platform.pluginName !== "wayland" && typeof WindowCtl !== "undefined" && WindowCtl) {
+            const a = WindowCtl.availableGeometry(parentWindow)
+            if (a.height > 0 && y + height > a.y + a.height) y = Math.max(a.y, a.y + a.height - height)
+        }
+        // the arrows start on the ticked row, scrolled to the middle
+        hi = actionList.findIndex(a => a.check === true)
+        let top = 0
+        for (let i = 0; i < hi; ++i) top += heightOf(actionList[i])
+        const viewH = Math.min(maxH, listH)
+        menuFlick.contentY = hi < 0 ? 0 : Math.max(0, Math.min(listH - viewH, top - viewH / 2))
         visible = true
+        keys.forceActiveFocus()
         // melo's binary defines this; a test runner does not
         if (typeof MELO_FOCUS_DEBUG !== "undefined" && MELO_FOCUS_DEBUG)
             console.warn("[focus-debug] menu parent", parentWindow.x, parentWindow.y,
@@ -85,7 +128,42 @@ Window {
     }
     function close() { visible = false }
 
+    // the row the arrows and Enter act on; the pointer moves it too
+    property int hi: -1
+    function step(d) {
+        const n = actions.length
+        let i = hi < 0 ? (d > 0 ? -1 : n) : hi
+        for (let k = 0; k < n; ++k) {
+            i = (i + d + n) % n
+            if (actions[i].heading !== true) { hi = i; show(i); return }
+        }
+    }
+    function show(i) {
+        const r = menuColumn.children[i]
+        if (!r) return
+        if (r.y < menuFlick.contentY) menuFlick.contentY = r.y
+        else if (r.y + r.height > menuFlick.contentY + menuFlick.height) menuFlick.contentY = r.y + r.height - menuFlick.height
+    }
+    function activate(i) {
+        const a = actions[i]
+        if (!a || a.heading === true) return
+        close()
+        a.act()
+    }
+
     onActiveChanged: if (!active && visible) visible = false
+    // the parent's ratio, which the pictures are baked at
+    property real dpr: 1
+
+    Item {
+        id: keys
+        focus: true
+        Keys.onUpPressed: pop.step(-1)
+        Keys.onDownPressed: pop.step(1)
+        Keys.onReturnPressed: pop.activate(pop.hi)
+        Keys.onEnterPressed: pop.activate(pop.hi)
+        Keys.onEscapePressed: pop.close()
+    }
 
     Surface {
         anchors.fill: parent
@@ -118,33 +196,86 @@ Window {
             Repeater {
                 model: pop.actions
                 Surface {
+                    id: rowItem
                     required property var modelData
+                    required property int index
                     // a row may open a group: a hairline above it
                     readonly property bool rule: modelData.rule === true
+                    readonly property bool heading: modelData.heading === true
+                    readonly property bool hasPicture: modelData.picture !== undefined
+                    readonly property real ruleH: rule ? Theme.gap(5) : 0
                     width: menuColumn.width
-                    height: Theme.sp(28) + (rule ? Theme.gap(5) : 0)
+                    height: pop.heightOf(modelData)
                     Rectangle { visible: parent.rule; width: parent.width; height: 1; y: Theme.gap(2); color: Theme.border }
                     radius: Theme.radiusSm
-                    role: itemMa.containsMouse ? "hover" : ""
+                    role: !heading && pop.hi === index ? "hover" : ""
                     EntryChip {
                         id: rowChip
                         visible: modelData.entry !== undefined
                         anchors.verticalCenter: parent.verticalCenter
+                        anchors.verticalCenterOffset: rowItem.ruleH / 2
                         anchors.left: parent.left
                         anchors.leftMargin: Theme.gap(8)
                         width: visible ? Theme.ctl(16) : 0; height: Theme.ctl(16)
                         entry: modelData.entry
                     }
-                    InkText {
+                    // the bake at the picture's size; a sketch in its
+                    // colours until that lands
+                    Item {
+                        id: rowPic
+                        objectName: "menuPicture"
+                        visible: rowItem.hasPicture
                         anchors.verticalCenter: parent.verticalCenter
+                        anchors.verticalCenterOffset: rowItem.ruleH / 2
                         anchors.left: rowChip.right
-                        anchors.leftMargin: rowChip.visible ? Theme.gap(6) : Theme.gap(10)
+                        anchors.leftMargin: visible ? Theme.gap(6) : 0
+                        readonly property var size: rowItem.hasPicture ? pop.picSize(modelData.picture) : ({ w: 0, h: 0 })
+                        readonly property string kind: rowItem.hasPicture ? pop.picKind(modelData.picture) : ""
+                        width: visible ? size.w : 0; height: size.h
+                        clip: true
+                        readonly property string themeId: rowItem.hasPicture ? String(modelData.picture) : ""
+                        readonly property string url: visible ? PreviewCache.image(themeId, pop.dpr, size.w, size.h) : ""
+                        Image {
+                            objectName: "menuPictureImage"
+                            anchors.fill: parent
+                            visible: rowPic.url.length > 0
+                            source: rowPic.url
+                            asynchronous: false
+                            smooth: true
+                        }
+                        Loader {
+                            objectName: "menuPictureSketch"
+                            readonly property bool whole: rowPic.kind.length === 0
+                            width: whole ? 240 : rowPic.width; height: whole ? 150 : rowPic.height
+                            transform: Scale { xScale: rowPic.kind.length === 0 ? rowPic.width / 240 : 1
+                                               yScale: rowPic.kind.length === 0 ? rowPic.height / 150 : 1 }
+                            active: rowPic.visible && rowPic.url.length === 0
+                            sourceComponent: whole ? themeSketch : styleSketch
+                        }
+                        Component {
+                            id: themeSketch
+                            ThemeSketch { resolved: typeof ThemeBackend !== "undefined" ? ThemeBackend.themeResolved(rowPic.themeId) : ({}) }
+                        }
+                        Component {
+                            id: styleSketch
+                            StyleSketch { kind: rowPic.kind
+                                          resolved: typeof ThemeBackend !== "undefined" ? ThemeBackend.themeResolved(rowPic.themeId) : ({}) }
+                        }
+                        Rectangle { anchors.fill: parent; color: "transparent"; border.width: 1; border.color: Theme.border; radius: 2 }
+                    }
+                    readonly property Item label: rowLabel
+                    InkText {
+                        id: rowLabel
+                        anchors.verticalCenter: parent.verticalCenter
+                        anchors.verticalCenterOffset: rowItem.ruleH / 2
+                        anchors.left: rowPic.right
+                        anchors.leftMargin: rowChip.visible || rowPic.visible ? Theme.gap(6) : Theme.gap(10)
                         anchors.right: rowCheck.left
                         anchors.rightMargin: Theme.gap(6)
                         elide: Text.ElideRight
                         text: modelData.label
-                        ink: "text"
-                        font { pixelSize: Theme.fs(12); family: Theme.fontFamily }
+                        ink: rowItem.heading ? "textFaint" : "text"
+                        font { pixelSize: rowItem.heading ? Theme.fs(11) : Theme.fs(12); family: Theme.fontFamily }
                     }
                     // Marks the choice in force in a single-choice menu (the account menu's
                     // identities). Drawn, not a tick character: the theme's font may not carry one.
@@ -152,19 +283,21 @@ Window {
                         id: rowCheck
                         objectName: "menuCheck"
                         anchors.verticalCenter: parent.verticalCenter
+                        anchors.verticalCenterOffset: rowItem.ruleH / 2
                         anchors.right: parent.right
                         anchors.rightMargin: Theme.gap(8)
                         visible: modelData.check === true
                         width: visible ? Theme.ctl(10) : 0
                         size: Theme.glyph(10)
                         name: "check"
-                        color: itemMa.containsMouse ? Theme.text : Theme.textSoft
+                        color: pop.hi === rowItem.index ? Theme.text : Theme.textSoft
                     }
                     MouseArea {
-                        id: itemMa
                         anchors.fill: parent
+                        enabled: !rowItem.heading
                         hoverEnabled: true
-                        onClicked: { pop.close(); modelData.act() }
+                        onContainsMouseChanged: if (containsMouse) pop.hi = rowItem.index
+                        onClicked: pop.activate(rowItem.index)
                     }
                 }
             }

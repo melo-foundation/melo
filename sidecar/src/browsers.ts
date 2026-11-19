@@ -61,6 +61,19 @@ export function detectBrowsers(o: BrowserProbe): string[] {
   return ORDER.filter((b) => dirs[b].some((d) => o.exists(d)));
 }
 
+/** The on-disk roots a browser keeps its profiles under, newest-first by the
+ *  same platform rules cookies use. Empty for an unknown browser. */
+export function browserStoreDirs(browser: string, o: BrowserProbe =
+    { platform: process.platform, home: homedir(), env: process.env, exists: existsSync }): string[] {
+  return storeDirs(o)[browser.toLowerCase()] ?? [];
+}
+
+/** Whether a browser is one of the Chromium family (LevelDB stores) rather
+ *  than Firefox (session-restore + SQLite stores). */
+export function isChromium(browser: string): boolean {
+  return ["chrome", "chromium", "brave", "edge"].includes(browser.toLowerCase());
+}
+
 export function installedBrowsers(): string[] {
   return detectBrowsers({ platform: process.platform, home: homedir(), env: process.env, exists: existsSync });
 }

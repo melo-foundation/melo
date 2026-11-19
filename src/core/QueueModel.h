@@ -13,7 +13,7 @@ class QueueModel : public QAbstractListModel {
 
 public:
     enum Roles { IdRole = Qt::UserRole + 1, TitleRole, ChannelRole, DurationRole,
-                 ThumbnailRole, ActiveRole, PlayedRole };
+                 ThumbnailRole, ActiveRole, PlayedRole, ChannelIdRole, ArtistsRole, ArtistIdsRole };
 
     explicit QueueModel(QObject* parent = nullptr) : QAbstractListModel(parent) {}
 
@@ -32,6 +32,9 @@ public:
             case ThumbnailRole: return t.thumbnail;
             case ActiveRole: return idx.row() == current_;
             case PlayedRole: return idx.row() < current_;
+            case ChannelIdRole: return t.channelId;
+            case ArtistsRole: return t.artists;
+            case ArtistIdsRole: return t.artistIds;
         }
         return {};
     }
@@ -39,7 +42,9 @@ public:
     QHash<int, QByteArray> roleNames() const override {
         return {{IdRole, "trackId"}, {TitleRole, "title"}, {ChannelRole, "channel"},
                 {DurationRole, "duration"}, {ThumbnailRole, "thumbnail"},
-                {ActiveRole, "active"}, {PlayedRole, "played"}};
+                {ActiveRole, "active"}, {PlayedRole, "played"},
+                {ChannelIdRole, "channelId"}, {ArtistsRole, "artists"}, {ArtistIdsRole, "artistIds"}};
+
     }
 
     // --- coordinator/QML surface ---

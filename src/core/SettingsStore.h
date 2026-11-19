@@ -3,6 +3,7 @@
 #include <QJsonObject>
 #include <QMap>
 #include <QHash>
+#include <functional>
 #include "../plugins/PluginJsGuard.h"
 class QDir;
 
@@ -26,6 +27,8 @@ class SettingsStore : public QObject {
     Q_PROPERTY(bool silenceSkip READ silenceSkip WRITE setSilenceSkip NOTIFY changed)
     Q_PROPERTY(bool sendPlayback READ sendPlayback WRITE setSendPlayback NOTIFY changed)
     Q_PROPERTY(bool discordStatus READ discordStatus WRITE setDiscordStatus NOTIFY changed)
+    // a signed-in browser's Subscribe: "ask" | "youtube" | "melo"
+    Q_PROPERTY(QString subscribeMode READ subscribeMode WRITE setSubscribeMode NOTIFY changed)
     Q_PROPERTY(QString homeSource READ homeSource WRITE setHomeSource NOTIFY changed)
     Q_PROPERTY(QString cookieProfile READ cookieProfile WRITE setCookieProfile NOTIFY changed)
     Q_PROPERTY(QString browser READ browser WRITE setBrowser NOTIFY changed)
@@ -45,6 +48,12 @@ public:
     // Takes a sidecar snapshot as the truth, with writes still in flight put
     // back on top. Public so a test can hand one in.
     void apply(const QJsonObject& fresh);
+    // Test hook: when set, replaces sidecar_->call("settings/set", ...) so tests
+    // can inspect outgoing patches and deliver simulated async replies.
+    using PatchTransport = std::function<void(const QJsonObject& patch, const QStringList& removeUi,
+                                              std::function<void(const QJsonObject&)> reply,
+                                              std::function<void()> fail)>;
+    void setPatchTransport(PatchTransport transport) { patchTransport_ = std::move(transport); }
     explicit SettingsStore(SidecarService* sidecar, QObject* parent = nullptr);
 
     bool loaded() const { return loaded_; }
@@ -60,6 +69,7 @@ public:
     bool silenceSkip() const { return s_["silenceSkip"].toBool(); }
     bool sendPlayback() const { return s_["sendPlayback"].toBool(true); }
     bool discordStatus() const { return s_["discordStatus"].toBool(false); }
+    QString subscribeMode() const { return s_.value("subscribeMode").toString(QStringLiteral("ask")); }
     QString homeSource() const { return s_["homeSource"].toString(); }
     QString cookieProfile() const { return s_["cookieProfile"].toString(); }
     QString browser() const { return s_["browser"].toString(); }
@@ -83,6 +93,7 @@ public:
     void setPrefetchPercent(int v) { patch({{"prefetchPercent", v}}); }
     void setSendPlayback(bool v) { patch({{"sendPlayback", v}}); }
     void setDiscordStatus(bool v) { patch({{"discordStatus", v}}); }
+    void setSubscribeMode(const QString& v) { patch({{"subscribeMode", v}}); }
     void setHomeSource(const QString& v) { patch({{"homeSource", v}}); }
     void setCookieProfile(const QString& v) { patch({{"cookieProfile", v}}); }
     void setBrowser(const QString& v) { patch({{"browser", v}}); }
@@ -133,6 +144,7 @@ private:
     quint64 writeSeq_ = 0;
 
     SidecarService* sidecar_;
+    PatchTransport patchTransport_;
     QJsonObject s_;
     bool loaded_ = false;
 };

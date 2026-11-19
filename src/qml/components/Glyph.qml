@@ -112,6 +112,7 @@ Item {
     }
     readonly property real drawnSw: hinted ? lineDev / dpr : sw
     Shape {
+        id: shape
         anchors.fill: parent
         visible: !g.isImage
         // a fill on the pixel grid has nothing to smooth, and smoothing seams it
@@ -125,33 +126,13 @@ Item {
                      Translate { x: g.hinted ? g.alignX : g.size / 2 - g.vb / 2 * g.k
                                  y: g.hinted ? g.alignY : g.size / 2 - g.vb / 2 * g.k } ]
 
-        ShapePath { strokeColor: g.strokeC; strokeWidth: g.drawnSw; fillColor: g.fillC
-                    capStyle: ShapePath.RoundCap; joinStyle: ShapePath.RoundJoin
-                    PathSvg { path: g.drawn.length > 0 ? g.drawn[0] : "" } }
-        ShapePath { strokeColor: g.strokeC; strokeWidth: g.drawnSw; fillColor: g.fillC
-                    capStyle: ShapePath.RoundCap; joinStyle: ShapePath.RoundJoin
-                    PathSvg { path: g.drawn.length > 1 ? g.drawn[1] : "" } }
-        ShapePath { strokeColor: g.strokeC; strokeWidth: g.drawnSw; fillColor: g.fillC
-                    capStyle: ShapePath.RoundCap; joinStyle: ShapePath.RoundJoin
-                    PathSvg { path: g.drawn.length > 2 ? g.drawn[2] : "" } }
-        ShapePath { strokeColor: g.strokeC; strokeWidth: g.drawnSw; fillColor: g.fillC
-                    capStyle: ShapePath.RoundCap; joinStyle: ShapePath.RoundJoin
-                    PathSvg { path: g.drawn.length > 3 ? g.drawn[3] : "" } }
-        ShapePath { strokeColor: g.strokeC; strokeWidth: g.drawnSw; fillColor: g.fillC
-                    capStyle: ShapePath.RoundCap; joinStyle: ShapePath.RoundJoin
-                    PathSvg { path: g.drawn.length > 4 ? g.drawn[4] : "" } }
-        ShapePath { strokeColor: g.strokeC; strokeWidth: g.drawnSw; fillColor: g.fillC
-                    capStyle: ShapePath.RoundCap; joinStyle: ShapePath.RoundJoin
-                    PathSvg { path: g.drawn.length > 5 ? g.drawn[5] : "" } }
-        ShapePath { strokeColor: g.strokeC; strokeWidth: g.drawnSw; fillColor: g.fillC
-                    capStyle: ShapePath.RoundCap; joinStyle: ShapePath.RoundJoin
-                    PathSvg { path: g.drawn.length > 6 ? g.drawn[6] : "" } }
-        ShapePath { strokeColor: g.strokeC; strokeWidth: g.drawnSw; fillColor: g.fillC
-                    capStyle: ShapePath.RoundCap; joinStyle: ShapePath.RoundJoin
-                    PathSvg { path: g.drawn.length > 7 ? g.drawn[7] : "" } }
-        ShapePath { strokeColor: g.strokeC; strokeWidth: g.drawnSw; fillColor: g.fillC
-                    capStyle: ShapePath.RoundCap; joinStyle: ShapePath.RoundJoin
-                    PathSvg { path: g.drawn.length > 8 ? g.drawn[8] : "" } }
+    }
+    // Grow-only: a ShapePath for each subpath the drawing has needed so far, the rest
+    // drawing an empty path as before. Shape takes paths appended after completion.
+    property int pathsMade: 0
+    onDrawnChanged: {
+        for (; pathsMade < Math.min(drawn.length, 9); ++pathsMade)
+            shape.data.push(Parts.make("GlyphPath.qml", shape, { g: g, index: pathsMade }))
     }
     // the picture takes the share of the box a path glyph's ink does
     Loader {
@@ -164,7 +145,14 @@ Item {
                 anchors.fill: parent
                 visible: g.spec.tint !== true
                 layer.enabled: g.spec.tint === true
-                source: Theme.localPicture(g.spec.image)
+                readonly property var anim: g.spec.image && typeof AnimatedImages !== "undefined" && AnimatedImages
+                                            ? AnimatedImages.track(String(g.spec.image)) : null
+                readonly property bool showing: g.visible && Window.window !== null && Window.window.visible
+                                                && Window.window.visibility !== Window.Minimized
+                onShowingChanged: if (anim) anim.use(this, showing)
+                onAnimChanged: if (anim) anim.use(this, showing)
+                Component.onDestruction: if (anim) anim.drop(this)
+                source: anim ? anim.source : g.spec.image
                 fillMode: Image.PreserveAspectFit
                 smooth: g.spec.smooth !== false
                 mipmap: smooth

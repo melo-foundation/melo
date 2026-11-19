@@ -45,18 +45,13 @@ Item {
     readonly property bool extHover: hoverSource !== null && hoverSource.containsMouse
         && contains(mapFromItem(hoverSource, hoverSource.mouseX, hoverSource.mouseY))
     readonly property bool scrolling: !tip && maxLines === 1
-        && (hoverSource ? extHover : hh.hovered) && overflow > 1
+        && (hoverSource ? extHover : hoverPart !== null && hoverPart.hovered) && overflow > 1
 
-    readonly property bool tipHover: hoverSource ? hoverSource.containsMouse : hh.hovered
+    readonly property bool tipHover: hoverSource ? hoverSource.containsMouse : hoverPart !== null && hoverPart.hovered
     onTipHoverChanged: {
         if (!tip) return
-        if (tipHover && clippedText) tipDelay.restart()
-        else { tipDelay.stop(); Tip.hide(root) }
-    }
-    Timer {
-        id: tipDelay
-        interval: 500
-        onTriggered: if (root.tipHover && root.clippedText) Tip.show(label.text, root)
+        if (tipHover && clippedText) Tip.later(root, tipNow)
+        else { Tip.cancel(root); Tip.hide(root) }
     }
     onVisibleChanged: if (!visible && tip) { tipDelay.stop(); Tip.hide(root) }
     Component.onDestruction: if (tip) Tip.hide(root)
@@ -67,7 +62,13 @@ Item {
     readonly property int ms: scrolling ? Math.max(4, (overflow + 8) / 30) * 1000 : 0
     readonly property real scrollX: label.x   // test hook
 
-    HoverHandler { id: hh; enabled: !root.hoverSource }
+    // Only a label with no hoverSource has a hover of its own (an eighth of them)
+    property HoverHandler hoverPart: null
+    onHoverSourceChanged: syncHover()
+    function syncHover() {
+        if (!hoverSource && !hoverPart) hoverPart = Parts.make("LabelHover.qml", root)
+        else if (hoverPart) hoverPart.enabled = !hoverSource
+    }
 
     // Overridable. The over-artwork ink carries the halo by default. With an ink
     // named, the halo below draws that ink's effect (Qt's style would draw the text
@@ -85,7 +86,7 @@ Item {
     // texture twin that can. Unset, this is a plain label whose caller sets
     // `color`.
     property string ink: ""
-    readonly property var inkRole: ink.length > 0 ? Theme.inkRole(ink) : null
+    readonly property var inkRole: ink.length > 0 ? Theme.inkRole(Theme.scoped(ink, root)) : null
     readonly property bool adaptive: inkRole !== null && inkRole.source === "adaptive"
     readonly property bool styled: inkRole !== null && Theme.layered(inkRole)
     readonly property bool twin: inkRole !== null && (adaptive || styled || inkRole.blend.length > 0)
@@ -101,7 +102,10 @@ Item {
     // Theme.inkColour() resolves them.
     Binding {
         target: label; property: "color"
-        value: Theme[root.ink] !== undefined ? Theme[root.ink] : Theme.inkColour(root.ink)
+        value: {
+            const k = Theme.scoped(root.ink, root)
+            return k === root.ink && Theme[root.ink] !== undefined ? Theme[root.ink] : Theme.inkColour(k)
+        }
         when: root.ink.length > 0
     }
     // Text re-elides once the width settles (the clip cuts it meanwhile), so a resize
@@ -117,18 +121,20 @@ Item {
     property real settledWidth: width
     onWidthChanged: settleTimer.restart()
     Timer { id: settleTimer; interval: 60; onTriggered: root.settledWidth = root.width }
-    Component.onCompleted: settledWidth = width
-
-    // MELO_INK_DEBUG: what an ink-bearing label decided, once it settled
-    Timer {
-        running: root.ink.length > 0 && typeof MELO_INK_DEBUG !== "undefined" && MELO_INK_DEBUG
-        interval: 1500
-        onTriggered: console.warn("[ink]", root.ink, "text=" + root.text.substring(0, 24),
-                                  "source=" + (root.inkRole ? root.inkRole.source : "-"),
-                                  "twin=" + root.twin, "backdrop=" + (root.backdrop ? root.backdrop : "null"),
-                                  "sameWindow=" + (root.backdrop && root.Window.window
-                                                   ? (root.backdrop.Window.window === root.Window.window) : "?"),
-                                  "haloOn=" + root.haloOn, "colour=" + label.color)
+    Component.onCompleted: {
+        settledWidth = width
+        syncHover()
+        // MELO_INK_DEBUG: what an ink-bearing label decided, once it settled
+        if (ink.length > 0 && typeof MELO_INK_DEBUG !== "undefined" && MELO_INK_DEBUG)
+            (Qt.createQmlObject("import QtQml; Timer { interval: 1500; running: true }", root) as Timer).triggered.connect(inkDebug)
+    }
+    function inkDebug() {
+        console.warn("[ink]", ink, "text=" + text.substring(0, 24),
+                     "source=" + (inkRole ? inkRole.source : "-"),
+                     "twin=" + twin, "backdrop=" + (backdrop ? backdrop : "null"),
+                     "sameWindow=" + (backdrop && root.Window.window
+                                      ? (backdrop.Window.window === root.Window.window) : "?"),
+                     "haloOn=" + haloOn, "colour=" + label.color)
     }
     // The twin, loaded by source: ScrollText is in every row and tile, so nothing is
     // built and the Melo module is not needed unless the ink blends. It shares
@@ -138,29 +144,38 @@ Item {
     // keepTwin: a label about to fade in builds its twin while hidden, or its words
     // stay transparent until the layer lands and its blend joins the fade late.
     property bool keepTwin: false
-    readonly property bool twinActive: twinLoader.active   // test hook
-    Loader {
-        id: twinLoader
-        active: root.twin && (root.visible || root.keepTwin)
-        x: label.x; y: label.y
-        width: label.width; height: label.height
-        source: "InkTwin.qml"
-        onLoaded: item.host = root
+    // Built while wanted (the change handlers also run on the first evaluation), beneath
+    // the label by z as the Loaders were before it: the halo -1, the twin -0.5.
+    property Item twinPart: null
+    property Item haloPart: null
+    readonly property bool twinWanted: twin && (visible || keepTwin)
+    readonly property bool haloWanted: haloOn && (visible || keepTwin)
+    onTwinWantedChanged: {
+        if (twinWanted && !twinPart) {
+            const t = Parts.make("InkTwin.qml", root, { host: root, z: -0.5 })
+            if (!t) return
+            t.x = Qt.binding(() => label.x); t.y = Qt.binding(() => label.y)
+            t.width = Qt.binding(() => label.width); t.height = Qt.binding(() => label.height)
+            twinPart = t
+        } else if (!twinWanted && twinPart) {
+            twinPart.visible = false
+            twinPart.destroy()
+            twinPart = null
+        }
     }
-    // the halo, beneath whichever draws the words. Loaded by source for the
-    // same reason the twin is: a row with no effect never builds it.
-    Loader {
-        // Beneath the twin: siblings draw in declaration order and this one
-        // comes after the twin's Loader, so without z: -1 a styled halo draws
-        // on top of styled words.
-        z: -1
-        active: root.haloOn && (root.visible || root.keepTwin)
-        source: "TextHalo.qml"
-        onLoaded: {
-            item.label = label
-            item.effect = Qt.binding(() => root.effect)
-            item.colour = Qt.binding(() => Theme.inkEffectColour(root.ink))
-            item.backdrop = Qt.binding(() => root.backdrop)
+    // Beneath the twin: with z: -1, or a styled halo draws on top of styled words.
+    onHaloWantedChanged: {
+        if (haloWanted && !haloPart) {
+            const h = Parts.make("TextHalo.qml", root, { z: -1, label: label })
+            if (!h) return
+            h.effect = Qt.binding(() => root.effect)
+            h.colour = Qt.binding(() => Theme.inkEffectColour(Theme.scoped(root.ink, root)))
+            h.backdrop = Qt.binding(() => root.backdrop)
+            haloPart = h
+        } else if (!haloWanted && haloPart) {
+            haloPart.visible = false
+            haloPart.destroy()
+            haloPart = null
         }
     }
 
@@ -184,21 +199,7 @@ Item {
         styleColor: root.textStyleColor
     }
 
-    SequentialAnimation {
-        // Not while the window is being resized: animation frames lag the compositor's
-        // configure and it stretches the last buffer (PlaybackCoordinator stops position
-        // updates for the same reason). Player is guarded so the component loads alone,
-        // as in tests.
-        running: root.scrolling
-                 && !(typeof Player !== "undefined" && Player.uiFrozen)
-        loops: Animation.Infinite
-        onRunningChanged: if (!running) label.x = 0
-        PauseAnimation { duration: root.ms * 0.15 }
-        NumberAnimation { target: label; property: "x"; to: -(root.overflow + 8)
-                          duration: root.ms * 0.30; easing.type: Easing.InOutQuad }
-        PauseAnimation { duration: root.ms * 0.10 }
-        NumberAnimation { target: label; property: "x"; to: 0
-                          duration: root.ms * 0.30; easing.type: Easing.InOutQuad }
-        PauseAnimation { duration: root.ms * 0.15 }
-    }
+    // the marquee, built on the first hover that scrolls and kept
+    property Animation marquee: null
+    onScrollingChanged: if (scrolling && !marquee) marquee = Parts.make("Marquee.qml", root, { host: root, label: label })
 }

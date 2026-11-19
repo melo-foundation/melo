@@ -239,6 +239,14 @@ void AudioEngine::onBusMessage(GstMessage* msg) {
 // the coordinator already shows the incoming track; one from a retiring or
 // torn-down deck is logged and dropped.
 void AudioEngine::handleBusError(GstObject* src, const QString& message) {
+    for (SourceDeck* d : {current_.get(), incoming_.get()})
+        if (d && d->ownsVideoElement(src)) {
+            std::fprintf(stderr, "[%9.1f] [video] %s's picture failed; the audio plays on\n", meloLogMs(),
+                         GST_OBJECT_NAME(d->bin()));
+            d->setMuxedVideoShown(false);
+            emit videoChanged();
+            return;
+        }
     const auto inDeck = [src](const SourceDeck* d) {
         return d && d->bin() && (GST_OBJECT(d->bin()) == src
                                  || gst_object_has_as_ancestor(src, GST_OBJECT(d->bin())));
@@ -305,6 +313,12 @@ std::unique_ptr<SourceDeck> AudioEngine::makeDeck(const QString& pathOrUri, bool
     QString uri = pathOrUri;
     if (!uri.contains("://")) uri = QUrl::fromLocalFile(pathOrUri).toString();
     auto deck = std::make_unique<SourceDeck>(pipeline_, mixer_, uri.toStdString(), deferLink);
+    if (muxedUrls_.contains(pathOrUri)) {
+        deck->enableMuxedVideo(videoPlanar_ ? VideoDeck::Output::Planar : VideoDeck::Output::Rgba, videoWanted_);
+        deck->muxedVideo()->onFirstFrame([this] {
+            QMetaObject::invokeMethod(this, [this] { emit videoChanged(); }, Qt::QueuedConnection);
+        });
+    }
 
     // An immediately-linked deck joining a running pipeline needs its
     // timeline shifted to the mixer's position, else the mixer drops its
@@ -423,7 +437,7 @@ void AudioEngine::crossfadeTo(const QString& pathOrUri, double seconds, const QS
     videoIncoming_ = std::move(videoPending_);
     videoPendingTrack_.clear();
     // only a prerolled deck dissolves from the outgoing picture
-    dissolveOutgoing_ = videoIncoming_ && videoIncoming_->hasFrame();
+    dissolveOutgoing_ = (videoIncoming_ && videoIncoming_->hasFrame()) || (incoming_->muxedVideo() && videoWanted_);
     if (videoIncoming_) videoIncoming_->start();
     emit videoChanged();
     incoming_->setVolume(0.0);
@@ -528,7 +542,7 @@ void AudioEngine::seekToDecks(double seconds, bool cutFade) {
     const double s = std::max(0.0, seconds);
     if (incoming_ && incoming_.get() == replacing_) {
         pendingIncomingSeek_ = s;   // applied on its first buffer
-        if (videoIncoming_) videoIncoming_->seekTo(videoPositionFor(s));
+        if (VideoDeck* v = videoOf(incoming_.get(), videoIncoming_)) v->seekTo(videoPositionFor(s));
         return;
     }
     if (incoming_) {
@@ -537,7 +551,7 @@ void AudioEngine::seekToDecks(double seconds, bool cutFade) {
             // fade envelope alone; a deck still prerolling can't seek yet, so
             // park the position and apply it on its first buffer.
             if (!incoming_->seekTo(s)) pendingIncomingSeek_ = s;
-            if (videoIncoming_) videoIncoming_->seekTo(videoPositionFor(s));
+            if (VideoDeck* v = videoOf(incoming_.get(), videoIncoming_)) v->seekTo(videoPositionFor(s));
             return;
         }
         // user scrub during a crossfade = they took control of the incoming
@@ -546,7 +560,7 @@ void AudioEngine::seekToDecks(double seconds, bool cutFade) {
         finishFadeNow();
     }
     if (current_) current_->seekTo(s);
-    if (videoCurrent_) videoCurrent_->seekTo(videoPositionFor(s));
+    if (VideoDeck* v = videoOf(current_.get(), videoCurrent_)) v->seekTo(videoPositionFor(s));
 }
 
 std::unique_ptr<VideoDeck> AudioEngine::makeVideoDeck(const QString& url) {
@@ -566,7 +580,9 @@ std::unique_ptr<VideoDeck> AudioEngine::makeVideoDeck(const QString& url) {
 
 void AudioEngine::dropVideoDecks() {
     clearHold();
-    const bool had = videoCurrent_ || videoIncoming_ || videoPending_;
+    bool had = videoCurrent_ || videoIncoming_ || videoPending_;
+    for (SourceDeck* d : {current_.get(), incoming_.get()})
+        if (d && d->muxedVideo() && d->muxedVideo()->shown()) { d->setMuxedVideoShown(false); had = true; }
     videoCurrent_.reset();
     videoIncoming_.reset();
     videoPending_.reset();
@@ -590,10 +606,38 @@ void AudioEngine::dropFailedVideoDecks() {
 void AudioEngine::setVideoWanted(bool on) {
     videoWanted_ = on;
     if (!on) clearHold();
+    // a muxed picture costs no download to bring back, so it stops decoding at once
+    bool any = false;
+    for (SourceDeck* d : {current_.get(), incoming_.get()})
+        if (d && d->muxedVideo() && d->muxedVideo()->shown() != on) { d->setMuxedVideoShown(on); any = true; }
+    if (any) emit videoChanged();
 }
 
 void AudioEngine::dropVideoDecksIfUnwanted() {
     if (!videoWanted_) dropVideoDecks();
+}
+
+void AudioEngine::setMuxedVideo(const QString& url) {
+    if (muxedUrls_.size() > 32) muxedUrls_.clear();
+    muxedUrls_.insert(url);
+}
+
+// The picture of the deck that owns the position: a separate video deck, or the
+// audio deck's own for a muxed stream.
+VideoDeck* AudioEngine::videoOf(SourceDeck* audio, const std::unique_ptr<VideoDeck>& separate) const {
+    if (separate) return separate.get();
+    VideoDeck* v = audio ? audio->muxedVideo() : nullptr;
+    return v && v->shown() ? v : nullptr;
+}
+
+bool AudioEngine::videoFromAudioDeck() const {
+    SourceDeck* d = incoming_ ? incoming_.get() : current_.get();
+    return d && d->muxedVideo() && d->muxedVideo()->shown();
+}
+
+uint64_t AudioEngine::muxedFramesIn() const {
+    SourceDeck* d = incoming_ ? incoming_.get() : current_.get();
+    return d && d->muxedVideo() ? d->muxedVideo()->framesIn() : 0;
 }
 
 void AudioEngine::attachVideo(const QString& url, bool incoming, const QString& trackId) {
@@ -629,7 +673,10 @@ void AudioEngine::attachVideo(const QString& url, bool incoming, const QString& 
 void AudioEngine::discardPendingVideo() { videoPending_.reset(); videoPendingTrack_.clear(); }
 
 // the deck of the track that owns the position: the incoming one mid-fade
-bool AudioEngine::hasVideoDeck() const { return incoming_ ? bool(videoIncoming_) : bool(videoCurrent_); }
+bool AudioEngine::hasVideoDeck() const {
+    return incoming_ ? videoOf(incoming_.get(), videoIncoming_) != nullptr
+                     : videoOf(current_.get(), videoCurrent_) != nullptr;
+}
 
 AudioEngine::OutputLead AudioEngine::outputLeadParts() const {
     OutputLead l;
@@ -670,21 +717,23 @@ VideoView AudioEngine::videoView() {
     dropFailedVideoDecks();
     VideoView v;
     v.trackId = incoming_ ? incomingTrack_ : currentTrack_;
-    if (!videoCurrent_ && !videoIncoming_) { clearHold(); return v; }
+    VideoDeck* cur = videoOf(current_.get(), videoCurrent_);
+    VideoDeck* inc = videoOf(incoming_.get(), videoIncoming_);
+    if (!cur && !inc) { clearHold(); return v; }
     // Mid-fade the picture is the incoming track's; the outgoing one shows only
     // under it, and never again once the view has gone empty.
     if (incoming_) {
-        if (videoIncoming_)
-            if (auto f = videoIncoming_->frameAt(videoPositionFor(position()))) v.incoming = f->px;
+        if (inc)
+            if (auto f = inc->frameAt(videoPositionFor(position()))) v.incoming = f->px;
         if (!v.incoming) { dissolveOutgoing_ = false; return v; }
-        if (dissolveOutgoing_ && videoCurrent_ && current_)
-            if (auto f = videoCurrent_->frameAt(videoPositionFor(current_->positionSeconds()))) v.main = f->px;
+        if (dissolveOutgoing_ && cur && current_)
+            if (auto f = cur->frameAt(videoPositionFor(current_->positionSeconds()))) v.main = f->px;
         v.mix = fadeProgress();
         if (!v.main) { v.main = v.incoming; v.incoming = nullptr; v.mix = 0; }
         return v;
     }
-    if (videoCurrent_ && current_)
-        if (auto f = videoCurrent_->frameAt(videoPositionFor(current_->positionSeconds()))) v.main = f->px;
+    if (cur && current_)
+        if (auto f = cur->frameAt(videoPositionFor(current_->positionSeconds()))) v.main = f->px;
     // a re-attach holds the last picture of the same track until the new deck's first frame
     if (v.main) { lastMainPixels_ = v.main; lastMainTrack_ = v.trackId; }
     else if (lastMainTrack_ == v.trackId) v.main = lastMainPixels_;

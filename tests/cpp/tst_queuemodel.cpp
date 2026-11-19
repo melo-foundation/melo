@@ -17,6 +17,32 @@ class TstQueueModel : public QObject {
     }
 
 private slots:
+    // A queue row keeps the channel ids its track came with, from the
+    // sidecar's arrays and the QML list models' one-per-line strings alike.
+    void queueRowsCarryChannelIds() {
+        const QString a = QStringLiteral("UCaaaaaaaaaaaaaaaaaaaaaa"), b = QStringLiteral("UCbbbbbbbbbbbbbbbbbbbbbb");
+        const Track fromArrays = Track::fromJson(QJsonObject{
+            {"id", "v1"}, {"channelId", a},
+            {"artists", QJsonArray{"A", "B"}}, {"artistIds", QJsonArray{a, b}}});
+        const Track fromLines = Track::fromJson(QJsonObject{
+            {"id", "v2"}, {"artists", "A\nB"}, {"artistIds", a + "\n" + b}});
+        const Track unpaired = Track::fromJson(QJsonObject{
+            {"id", "v3"}, {"artists", "A\nB"}, {"artistIds", a}});
+        QCOMPARE(fromLines.artistIds, (QStringList{a, b}));
+        QVERIFY(unpaired.artists.isEmpty() && unpaired.artistIds.isEmpty());
+        QCOMPARE(Track::fromJson(fromArrays.toJson()).artistIds, fromArrays.artistIds);
+        QCOMPARE(Track::fromJson(fromArrays.toJson()).channelId, a);
+        QVERIFY(!Track::fromJson(QJsonObject{{"id", "v4"}}).toJson().contains("channelId"));
+
+        QueueModel q;
+        q.setQueue({fromArrays}, 0);
+        const auto roles = q.roleNames();
+        const QModelIndex i = q.index(0);
+        QCOMPARE(q.data(i, roles.key("channelId")).toString(), a);
+        QCOMPARE(q.data(i, roles.key("artistIds")).toStringList(), (QStringList{a, b}));
+        QCOMPARE(q.data(i, roles.key("artists")).toStringList(), (QStringList{"A", "B"}));
+    }
+
     // currentIndex left equal to size() — one past the end — makes every
     // later "what plays next" compute against an index that is not a row and
     // answer -1 for ever, with playable rows still queued.

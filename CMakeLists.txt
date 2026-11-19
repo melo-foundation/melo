@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.21)
-project(melo VERSION 0.4.4 LANGUAGES C CXX)   # C: generated wayland protocol code
+project(melo VERSION 0.4.3 LANGUAGES C CXX)   # C: generated wayland protocol code
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -194,18 +194,28 @@ qt_add_executable(melo
     src/vis/ParticlesItem.cpp
     src/ui/BlendItem.cpp
     src/ui/WindowShapeItem.cpp
+    src/ui/QuietTexture.cpp
+    src/ui/DepthPlane.cpp
     src/media/ThumbImageProvider.cpp
     src/media/ThumbImageProvider.h
     src/core/PlaybackCoordinator.cpp
     src/core/SettingsStore.cpp
     src/core/LogFile.cpp
     src/core/ThemeStore.cpp
-    src/core/ThemeFormat.cpp
+    src/core/ThemeFormat.cpp src/core/ThemeTree.cpp
     src/core/LibraryStore.cpp
+    src/core/SubscriptionStore.cpp
+    src/core/SubscriptionReader.cpp
     src/core/JsonRowModel.h
     src/core/MprisService.cpp
     src/core/PortalDialog.cpp
     src/core/UiActivity.cpp
+    src/core/PickBridge.cpp
+    src/core/PreviewStore.cpp
+    src/core/PreviewBaker.cpp
+    src/core/AnimatedImages.cpp
+    src/core/AnimationClock.cpp
+    src/core/Apng.cpp
     src/core/Zsync.cpp
     src/core/ZsyncJob.cpp
     src/core/AppImageUpdater.cpp
@@ -309,7 +319,8 @@ file(GLOB_RECURSE MELO_SIDECAR_SRC CONFIGURE_DEPENDS
 list(FILTER MELO_SIDECAR_SRC EXCLUDE REGEX "\\.test\\.ts$")
 set(MELO_SIDECAR_OUT
     "${CMAKE_CURRENT_SOURCE_DIR}/sidecar/dist/melo-sidecar.mjs"
-    "${CMAKE_CURRENT_SOURCE_DIR}/sidecar/dist/melo-plugin-host.mjs")
+    "${CMAKE_CURRENT_SOURCE_DIR}/sidecar/dist/melo-plugin-host.mjs"
+    "${CMAKE_CURRENT_SOURCE_DIR}/sidecar/dist/melo-potoken.mjs")
 add_custom_command(
     OUTPUT ${MELO_SIDECAR_OUT}
     # confirmModulesPurge=false: when pnpm wants to rebuild node_modules it
@@ -511,7 +522,7 @@ endif()
 if(MELO_QSB)
     set(MELO_SHADER_SRC ${CMAKE_CURRENT_SOURCE_DIR}/src/qml/components/nowplaying/vinyl.frag)
     set(MELO_SHADER_QSB ${MELO_SHADER_SRC}.qsb)
-    foreach(halo haloblur halocut halodilate styled imagefill edgex edgey stackblend bordermask coverbox)
+    foreach(halo haloblur halocut halodilate styled imagefill edgex edgey stackblend bordermask coverbox bgover)
         add_custom_command(
             OUTPUT ${CMAKE_CURRENT_SOURCE_DIR}/src/qml/components/${halo}.frag.qsb
             COMMAND ${MELO_QSB} --glsl "300es,120,150" --hlsl 50 --msl 12
@@ -521,6 +532,15 @@ if(MELO_QSB)
             COMMENT "qsb ${halo}.frag")
         list(APPEND MELO_HALO_QSB ${CMAKE_CURRENT_SOURCE_DIR}/src/qml/components/${halo}.frag.qsb)
     endforeach()
+    # a ShaderEffect's own vertex stage: -b, the batchable variant the renderer needs
+    add_custom_command(
+        OUTPUT ${CMAKE_CURRENT_SOURCE_DIR}/src/qml/components/bgover.vert.qsb
+        COMMAND ${MELO_QSB} -b --glsl "300es,120,150" --hlsl 50 --msl 12
+                -o ${CMAKE_CURRENT_SOURCE_DIR}/src/qml/components/bgover.vert.qsb
+                ${CMAKE_CURRENT_SOURCE_DIR}/src/qml/components/bgover.vert
+        DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/src/qml/components/bgover.vert
+        COMMENT "qsb bgover.vert")
+    list(APPEND MELO_HALO_QSB ${CMAKE_CURRENT_SOURCE_DIR}/src/qml/components/bgover.vert.qsb)
     set(MELO_HUELUM_SRC ${CMAKE_CURRENT_SOURCE_DIR}/src/qml/components/huelum.frag)
     add_custom_command(
         OUTPUT ${MELO_HUELUM_SRC}.qsb
@@ -614,10 +634,23 @@ if(Qt6Test_FOUND)
     add_test(NAME themekeys COMMAND tst_themekeys)
 
     # The theme format's pure functions. Links the real ThemeFormat.
-    add_executable(tst_themeformat tests/cpp/tst_themeformat.cpp src/core/ThemeFormat.cpp)
+    add_executable(tst_apng tests/cpp/tst_apng.cpp src/core/Apng.cpp src/core/AnimatedImages.cpp src/core/AnimationClock.cpp)
+    target_include_directories(tst_apng PRIVATE src/core)
+    target_compile_definitions(tst_apng PRIVATE MELO_TEST_DATA="${CMAKE_CURRENT_SOURCE_DIR}/tests/cpp/data")
+    target_link_libraries(tst_apng PRIVATE Qt6::Gui Qt6::Quick Qt6::Test)
+    add_test(NAME apng COMMAND tst_apng)
+    set_tests_properties(apng PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+    add_executable(tst_themeformat tests/cpp/tst_themeformat.cpp src/core/ThemeFormat.cpp src/core/ThemeTree.cpp)
     target_include_directories(tst_themeformat PRIVATE src/core)
     target_link_libraries(tst_themeformat PRIVATE Qt6::Core Qt6::Test)
     add_test(NAME themeformat COMMAND tst_themeformat)
+
+    # a grey tinted keeps its luminance; a colour's own tint gives it back
+    add_executable(tst_tint tests/cpp/tst_tint.cpp src/core/ThemeFormat.cpp src/core/ThemeTree.cpp)
+    target_include_directories(tst_tint PRIVATE src/core)
+    target_compile_definitions(tst_tint PRIVATE MELO_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
+    target_link_libraries(tst_tint PRIVATE Qt6::Core Qt6::Test)
+    add_test(NAME tint COMMAND tst_tint)
 
 
     # Swatches at the level of the theme: the ui.themeSwatches override
@@ -627,7 +660,7 @@ if(Qt6Test_FOUND)
     add_executable(tst_themeswatches
         tests/cpp/tst_themeswatches.cpp
         src/core/ThemeStore.cpp
-        src/core/ThemeFormat.cpp
+        src/core/ThemeFormat.cpp src/core/ThemeTree.cpp
         src/core/SettingsStore.cpp
         src/core/LogFile.cpp
         src/rpc/SidecarService.cpp
@@ -651,7 +684,7 @@ if(Qt6Test_FOUND)
     add_executable(tst_themebuiltin
         tests/cpp/tst_themebuiltin.cpp
         src/core/ThemeStore.cpp
-        src/core/ThemeFormat.cpp
+        src/core/ThemeFormat.cpp src/core/ThemeTree.cpp
         src/core/SettingsStore.cpp
         src/core/LogFile.cpp
         src/rpc/SidecarService.cpp
@@ -664,10 +697,65 @@ if(Qt6Test_FOUND)
     set_tests_properties(themebuiltin PROPERTIES
         ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 
+    # the draft: edits to any look part, Save adds parts, a switch drops edits
+    add_executable(tst_themedraft
+        tests/cpp/tst_themedraft.cpp
+        src/core/ThemeStore.cpp
+        src/core/ThemeFormat.cpp src/core/ThemeTree.cpp
+        src/core/SettingsStore.cpp
+        src/core/LogFile.cpp
+        src/rpc/SidecarService.cpp
+        src/rpc/SidecarProcess.cpp
+        src/rpc/RpcClient.cpp
+        src/rpc/NodeBootstrap.cpp)
+    target_include_directories(tst_themedraft PRIVATE src/core src/rpc)
+    target_link_libraries(tst_themedraft PRIVATE Qt6::Gui Qt6::Qml Qt6::Test)
+    add_test(NAME themedraft COMMAND tst_themedraft)
+    set_tests_properties(themedraft PROPERTIES
+        ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+
+    # every theme on disk resolves as before the kind tree; the tree, scopes and tints
+    add_executable(tst_themetree
+        tests/cpp/tst_themetree.cpp
+        src/core/ThemeStore.cpp
+        src/core/ThemeFormat.cpp src/core/ThemeTree.cpp
+        src/core/SettingsStore.cpp
+        src/core/LogFile.cpp
+        src/rpc/SidecarService.cpp
+        src/rpc/SidecarProcess.cpp
+        src/rpc/RpcClient.cpp
+        src/rpc/NodeBootstrap.cpp)
+    target_include_directories(tst_themetree PRIVATE src/core src/rpc)
+    target_compile_definitions(tst_themetree PRIVATE MELO_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
+    target_link_libraries(tst_themetree PRIVATE Qt6::Gui Qt6::Qml Qt6::Test)
+    add_test(NAME themetree COMMAND tst_themetree)
+    set_tests_properties(themetree PROPERTIES
+        ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+
+    # a theme's tile baked off screen, and the key that names it
+    add_executable(tst_previewbaker
+        tests/cpp/tst_previewbaker.cpp
+        src/core/PreviewBaker.cpp
+        src/core/PreviewStore.cpp
+        src/core/ThemeStore.cpp
+        src/core/ThemeFormat.cpp src/core/ThemeTree.cpp
+        src/core/SettingsStore.cpp
+        src/core/LogFile.cpp
+        src/rpc/SidecarService.cpp
+        src/rpc/SidecarProcess.cpp
+        src/rpc/RpcClient.cpp
+        src/rpc/NodeBootstrap.cpp)
+    target_include_directories(tst_previewbaker PRIVATE src/core src/rpc)
+    target_compile_definitions(tst_previewbaker PRIVATE MELO_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
+    target_link_libraries(tst_previewbaker PRIVATE Qt6::Gui Qt6::GuiPrivate Qt6::Qml Qt6::Quick Qt6::Test)
+    add_test(NAME previewbaker COMMAND tst_previewbaker)
+    set_tests_properties(previewbaker PROPERTIES
+        ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QSG_RHI_BACKEND=opengl")
+
     add_executable(tst_earlysettings
         tests/cpp/tst_earlysettings.cpp
         src/core/ThemeStore.cpp
-        src/core/ThemeFormat.cpp
+        src/core/ThemeFormat.cpp src/core/ThemeTree.cpp
         src/core/SettingsStore.cpp
         src/core/LogFile.cpp
         src/rpc/SidecarService.cpp
@@ -683,7 +771,7 @@ if(Qt6Test_FOUND)
     add_executable(tst_themedefault
         tests/cpp/tst_themedefault.cpp
         src/core/ThemeStore.cpp
-        src/core/ThemeFormat.cpp
+        src/core/ThemeFormat.cpp src/core/ThemeTree.cpp
         src/core/SettingsStore.cpp
         src/core/LogFile.cpp
         src/rpc/SidecarService.cpp
@@ -699,7 +787,7 @@ if(Qt6Test_FOUND)
     # An SVG folded into a glyph entry: the viewBox, the shapes, the one
     # translate that folds, and the files it has to refuse. Pure ThemeFormat,
     # so the samples are strings rather than files on disk.
-    add_executable(tst_glyphimport tests/cpp/tst_glyphimport.cpp src/core/ThemeFormat.cpp)
+    add_executable(tst_glyphimport tests/cpp/tst_glyphimport.cpp src/core/ThemeFormat.cpp src/core/ThemeTree.cpp)
     target_include_directories(tst_glyphimport PRIVATE src/core)
     target_link_libraries(tst_glyphimport PRIVATE Qt6::Core Qt6::Test)
     add_test(NAME glyphimport COMMAND tst_glyphimport)
@@ -772,6 +860,12 @@ if(Qt6Test_FOUND)
                          ${CMAKE_CURRENT_SOURCE_DIR}/tests/qml/tst_imagefills_dpr.qml)
         set_tests_properties(tst_imagefills_dpr-scaled PROPERTIES
             ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_SCALE_FACTOR=2")
+        # outlines at the user's desktop scale
+        add_test(NAME tst_outline-1.9
+                 COMMAND ${MELO_QMLTESTRUNNER} -input
+                         ${CMAKE_CURRENT_SOURCE_DIR}/tests/qml/tst_outline.qml)
+        set_tests_properties(tst_outline-1.9 PROPERTIES
+            ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_SCALE_FACTOR=1.9")
     else()
         message(WARNING "qmltestrunner not found — the QML suites will not run")
     endif()
@@ -814,6 +908,44 @@ if(Qt6Test_FOUND)
     set_tests_properties(librarystore PROPERTIES
         ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 
+    # The subscriptions list and feed from subs/list and subs/feed replies,
+    # the state lookup under any id, and the flow's answers; no sidecar runs.
+    add_executable(tst_subscriptionstore
+        tests/cpp/tst_subscriptionstore.cpp
+        src/core/SubscriptionStore.cpp
+        src/core/SubscriptionStore.h
+        src/core/SubscriptionReader.cpp
+        src/core/SubscriptionReader.h
+        src/core/JsonRowModel.h
+        src/rpc/SidecarService.cpp
+        src/rpc/SidecarProcess.cpp
+        src/rpc/RpcClient.cpp
+        src/rpc/NodeBootstrap.cpp)
+    target_include_directories(tst_subscriptionstore PRIVATE src/core src/rpc)
+    target_link_libraries(tst_subscriptionstore PRIVATE Qt6::Gui Qt6::Qml Qt6::Test)
+    add_test(NAME subscriptionstore COMMAND tst_subscriptionstore)
+    set_tests_properties(subscriptionstore PROPERTIES
+        ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+
+    # The Subscriptions page's groups, new counts, seen state per identity,
+    # filters and sorts over handed-in list and feed replies; no sidecar runs.
+    add_executable(tst_subscriptionreader
+        tests/cpp/tst_subscriptionreader.cpp
+        src/core/SubscriptionStore.cpp
+        src/core/SubscriptionStore.h
+        src/core/SubscriptionReader.cpp
+        src/core/SubscriptionReader.h
+        src/core/JsonRowModel.h
+        src/rpc/SidecarService.cpp
+        src/rpc/SidecarProcess.cpp
+        src/rpc/RpcClient.cpp
+        src/rpc/NodeBootstrap.cpp)
+    target_include_directories(tst_subscriptionreader PRIVATE src/core src/rpc)
+    target_link_libraries(tst_subscriptionreader PRIVATE Qt6::Gui Qt6::Qml Qt6::Test)
+    add_test(NAME subscriptionreader COMMAND tst_subscriptionreader)
+    set_tests_properties(subscriptionreader PROPERTIES
+        ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+
     add_executable(tst_splash tests/cpp/tst_splash.cpp)
     target_compile_definitions(tst_splash PRIVATE MELO_BIN="$<TARGET_FILE:melo>")
     target_link_libraries(tst_splash PRIVATE Qt6::Core Qt6::Test)
@@ -829,11 +961,6 @@ if(Qt6Test_FOUND)
     target_include_directories(tst_jsonrowmodel PRIVATE src/core)
     target_link_libraries(tst_jsonrowmodel PRIVATE Qt6::Core Qt6::Test)
     add_test(NAME jsonrowmodel COMMAND tst_jsonrowmodel)
-
-    add_executable(tst_trackvideoid tests/cpp/tst_trackvideoid.cpp src/core/TrackVideoId.h)
-    target_include_directories(tst_trackvideoid PRIVATE src/core)
-    target_link_libraries(tst_trackvideoid PRIVATE Qt6::Core Qt6::Test)
-    add_test(NAME trackvideoid COMMAND tst_trackvideoid)
 
     # Who gets to switch the FFT on: SpectrumSource alone, Qt6::Core only. The
     # host side of the wiring is asserted in tst_windowsnap.
@@ -926,6 +1053,19 @@ if(Qt6Test_FOUND)
         add_test(NAME visualizer COMMAND tst_visualizer)
     endif()
 
+    # A visualizer background's picture in the preview baker's engine.
+    add_executable(tst_bgpicture tests/cpp/tst_bgpicture.cpp src/vis/BackgroundItem.cpp src/core/AnimationClock.cpp)
+    target_include_directories(tst_bgpicture PRIVATE src/vis src/core)
+    target_link_libraries(tst_bgpicture PRIVATE Qt6::Gui Qt6::Qml Qt6::Quick Qt6::Test)
+    add_test(NAME bgpicture COMMAND tst_bgpicture)
+
+    add_executable(tst_depthplanes tests/cpp/tst_depthplanes.cpp src/ui/DepthPlane.cpp)
+    target_include_directories(tst_depthplanes PRIVATE src/ui)
+    target_compile_definitions(tst_depthplanes PRIVATE MELO_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
+    target_link_libraries(tst_depthplanes PRIVATE Qt6::Gui Qt6::Qml Qt6::Quick Qt6::Test)
+    add_test(NAME depthplanes COMMAND tst_depthplanes)
+    set_tests_properties(depthplanes PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+
     # Containment regression test for the plugin QML engine.
     # MELO_DEV_PLUGIN_IMPORT_DIR is defined on `melo` only, so this target
     # defines it for PluginImportDir.h. MeloUiArchives takes a settings getter, not a
@@ -938,8 +1078,9 @@ if(Qt6Test_FOUND)
         src/plugins/MeloUiArchives.h
         src/plugins/SkinArchive.cpp
         src/plugins/SkinImageProvider.cpp
-        src/plugins/ZipReader.cpp)
-    target_include_directories(tst_plugincontainment PRIVATE src/plugins src/core src/vis)
+        src/plugins/ZipReader.cpp
+        src/ui/BlendItem.cpp)
+    target_include_directories(tst_plugincontainment PRIVATE src/plugins src/core src/vis src/ui)
     target_compile_definitions(tst_plugincontainment PRIVATE
         MELO_DEV_PLUGIN_IMPORT_DIR="${MELO_PLUGIN_IMPORT_DIR}"
         MELO_TEST_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures"
@@ -992,6 +1133,11 @@ if(Qt6Test_FOUND)
     target_include_directories(tst_pcmqueue PRIVATE src/audio)
     target_link_libraries(tst_pcmqueue PRIVATE Qt6::Core Qt6::Test)
     add_test(NAME pcmqueue COMMAND tst_pcmqueue)
+
+    add_executable(tst_tscontinuity tests/cpp/tst_tscontinuity.cpp src/audio/TsContinuity.h)
+    target_include_directories(tst_tscontinuity PRIVATE src/audio)
+    target_link_libraries(tst_tscontinuity PRIVATE Qt6::Core Qt6::Test ${MELO_GST_LIB})
+    add_test(NAME tscontinuity COMMAND tst_tscontinuity)
 
     add_executable(tst_videoframes tests/cpp/tst_videoframes.cpp
         src/audio/VideoFrame.h src/audio/VideoFrameRing.h src/audio/VideoCodecs.h src/vis/VideoColorMatrix.h)
@@ -1175,6 +1321,43 @@ if(Qt6Test_FOUND)
     target_link_libraries(tst_playfailure PRIVATE
         Qt6::Gui Qt6::Qml Qt6::Quick Qt6::Network Qt6::Test ZLIB::ZLIB ${MELO_GST_LIB})
     add_test(NAME playfailure COMMAND tst_playfailure)
+
+    # MeloUi.theme over melo's real Theme.qml, and MeloUi.player's track
+    add_executable(tst_plugintheme
+        tests/cpp/tst_plugintheme.cpp
+        src/plugins/MeloUi.cpp
+        src/plugins/MeloUi.h
+        src/plugins/MeloUiArchives.cpp
+        src/plugins/MeloUiArchives.h
+        src/plugins/SkinArchive.cpp
+        src/plugins/SkinImageProvider.cpp
+        src/plugins/ZipReader.cpp
+        src/plugins/MeloUiQueueView.cpp
+        src/plugins/MeloUiQueueView.h
+        src/core/PlayerState.h
+        src/core/QueueModel.h
+        src/core/SuggestionsModel.h
+        src/core/Track.h
+        src/core/PlaybackCoordinator.cpp
+        src/core/SettingsStore.cpp
+        src/core/ThemeStore.cpp
+        src/core/ThemeFormat.cpp
+        src/core/ThemeTree.cpp
+        src/core/LogFile.cpp
+        src/rpc/SidecarService.cpp
+        src/rpc/RpcClient.cpp
+        src/rpc/SidecarProcess.cpp
+        src/rpc/NodeBootstrap.cpp
+        src/audio/AudioEngine.cpp
+        src/audio/SourceDeck.cpp
+        src/audio/VideoDeck.cpp
+        src/vis/SpectrumSource.cpp)
+    target_include_directories(tst_plugintheme PRIVATE src/plugins src/core src/rpc src/audio src/vis)
+    target_compile_definitions(tst_plugintheme PRIVATE MELO_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
+    target_link_libraries(tst_plugintheme PRIVATE
+        Qt6::Gui Qt6::Qml Qt6::Quick Qt6::Network Qt6::Test ZLIB::ZLIB ${MELO_GST_LIB})
+    add_test(NAME plugintheme COMMAND tst_plugintheme)
+    set_tests_properties(plugintheme PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 
     # Window shaping from region.txt, on the real PluginWindowHost and real
     # offscreen QQuickWindows: the shape and the silence rule share

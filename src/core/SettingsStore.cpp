@@ -12,6 +12,7 @@
 #include <QDateTime>
 #include <QDir>
 #include <QFile>
+#include <QPointer>
 #include <QSysInfo>
 #include <QUrl>
 #include <cstdio>
@@ -103,8 +104,24 @@ void SettingsStore::refresh() {
 void SettingsStore::patch(const QJsonObject& p, const QStringList& holdUi, const QStringList& removeUi) {
     // every setter and uiSet lands here
     if (meloRefuseFromPlugin("a Settings write")) return;
-    // optimistic local apply, authoritative on reply
-    for (auto it = p.begin(); it != p.end(); ++it) s_[it.key()] = it.value();
+    // optimistic local apply, authoritative on reply. `ui` is merged per key
+    // (same shallow merge the sidecar performs), never replaced wholesale, so
+    // an older or concurrent patch cannot clobber unrelated ui keys.
+    for (auto it = p.begin(); it != p.end(); ++it) {
+        if (it.key() == QLatin1String("ui") && it.value().isObject()) {
+            QJsonObject ui = s_["ui"].toObject();
+            const QJsonObject delta = it.value().toObject();
+            for (auto u = delta.begin(); u != delta.end(); ++u) ui[u.key()] = u.value();
+            s_["ui"] = ui;
+        } else {
+            s_[it.key()] = it.value();
+        }
+    }
+    if (!removeUi.isEmpty()) {
+        QJsonObject ui = s_["ui"].toObject();
+        for (const QString& k : removeUi) ui.remove(k);
+        s_["ui"] = ui;
+    }
     // Held until this write's own reply. Any reply (this one's, another
     // patch's, a refresh) replaces the mirror wholesale with a snapshot the
     // sidecar may have taken before this write reached it, so the keys written
@@ -112,24 +129,36 @@ void SettingsStore::patch(const QJsonObject& p, const QStringList& holdUi, const
     const QJsonObject ui = s_["ui"].toObject();
     const quint64 n = ++writeSeq_;
     for (const QString& k : holdUi) { pendingUi_[k] = ui.value(k); pendingSeq_[k] = n; }
-    emit changed();
-    // The sidecar merges ui per key, so a key left out of the patch stays:
-    // a removal is named to it, or it comes back with the next snapshot
-    auto* c = sidecar_->call("settings/set", {{"patch", p}, {"removeUi", QJsonArray::fromStringList(removeUi)}});
-    connect(c, &RpcCall::finished, this, [this, holdUi, n](const QJsonValue& r) {
+    QPointer<SettingsStore> self(this);
+    const auto onReply = [self, holdUi, n](const QJsonObject& r) {
+        if (!self) return;
         // Only this write's own keys, and only if nothing newer has claimed
         // them since: a reply releasing a key a later write is still holding
         // lets that reply's older snapshot replace the newer value.
         for (const QString& k : holdUi)
-            if (pendingSeq_.value(k) == n) { pendingUi_.remove(k); pendingSeq_.remove(k); }
-        apply(r.toObject());
-    });
-    // a refused write (a profile name the sidecar rejects): the mirror goes back to what is saved
-    connect(c, &RpcCall::failed, this, [this, holdUi, n](int, const QString&) {
+            if (self->pendingSeq_.value(k) == n) { self->pendingUi_.remove(k); self->pendingSeq_.remove(k); }
+        self->apply(r);
+    };
+    const auto onFail = [self, holdUi, n]() {
+        if (!self) return;
         for (const QString& k : holdUi)
-            if (pendingSeq_.value(k) == n) { pendingUi_.remove(k); pendingSeq_.remove(k); }
-        refresh();
-    });
+            if (self->pendingSeq_.value(k) == n) { self->pendingUi_.remove(k); self->pendingSeq_.remove(k); }
+        self->refresh();
+    };
+    // Send BEFORE emit changed(): listeners (e.g. ThemeStore) can re-enter
+    // uiSet/uiApply during changed(); sending first keeps RPC order in strict
+    // lockstep with local mutation order and writeSeq_.
+    // The sidecar merges ui per key, so a key left out of the patch stays:
+    // a removal is named to it, or it comes back with the next snapshot.
+    if (patchTransport_) {
+        patchTransport_(p, removeUi, onReply, onFail);
+    } else {
+        auto* c = sidecar_->call("settings/set", {{"patch", p}, {"removeUi", QJsonArray::fromStringList(removeUi)}});
+        connect(c, &RpcCall::finished, this, [onReply](const QJsonValue& r) { onReply(r.toObject()); });
+        // a refused write (a profile name the sidecar rejects): the mirror goes back to what is saved
+        connect(c, &RpcCall::failed, this, [onFail](int, const QString&) { onFail(); });
+    }
+    emit changed();
 }
 
 void SettingsStore::apply(const QJsonObject& fresh) {
@@ -153,32 +182,31 @@ QVariant SettingsStore::uiGet(const QString& key, const QVariant& fallback) cons
 }
 
 void SettingsStore::uiSet(const QString& key, const QVariant& value) {
-    QJsonObject ui = s_["ui"].toObject();
-    ui[key] = QJsonValue::fromVariant(unwrapJs(value));
-    patch({{"ui", ui}}, {key});
+    QJsonObject delta;
+    delta[key] = QJsonValue::fromVariant(unwrapJs(value));
+    patch({{"ui", delta}}, {key});
 }
 
 void SettingsStore::uiSetMany(const QVariantMap& values) {
-    QJsonObject ui = s_["ui"].toObject();
+    QJsonObject delta;
     for (auto it = values.begin(); it != values.end(); ++it)
-        ui[it.key()] = QJsonValue::fromVariant(unwrapJs(it.value()));
-    patch({{"ui", ui}}, QStringList(values.keys()));
+        delta[it.key()] = QJsonValue::fromVariant(unwrapJs(it.value()));
+    patch({{"ui", delta}}, QStringList(values.keys()));
 }
 
 // Set + REMOVE in one RPC patch: theme switches adopt the new theme's
 // appearance wholesale, clearing overrides the theme doesn't define.
 void SettingsStore::uiApply(const QVariantMap& values, const QStringList& remove) {
-    QJsonObject ui = s_["ui"].toObject();
+    QJsonObject delta;
     for (auto it = values.begin(); it != values.end(); ++it)
-        ui[it.key()] = QJsonValue::fromVariant(unwrapJs(it.value()));
-    for (const QString& key : remove) ui.remove(key);
+        delta[it.key()] = QJsonValue::fromVariant(unwrapJs(it.value()));
     // A removed key is held as a removal too: without it a stale snapshot
     // brings back the override a theme switch (or a section's Theme) has
     // just cleared. patch() holds ui.value(k), which for a removed key
     // is Undefined, and inserting Undefined into the mirror removes it.
     QStringList hold = QStringList(values.keys());
     hold += remove;
-    patch({{"ui", ui}}, hold, remove);
+    patch(delta.isEmpty() ? QJsonObject{} : QJsonObject{{"ui", delta}}, hold, remove);
 }
 
 bool SettingsStore::uiHas(const QString& key) const {

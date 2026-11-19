@@ -10,6 +10,7 @@ import { resolve, join, sep } from "path";
 export interface UiWindow {
   id: string; qml: string; width: number; height: number;
   primary?: boolean; snapTo?: string; initial?: "shown" | "hidden";
+  backing?: "menu" | "window";
   shade?: { height: number };
   resize?: { axes: "v" | "h" | "vh"; stepH?: number; stepW?: number;
              minHeight?: number; minWidth?: number };
@@ -127,6 +128,11 @@ export function validateUi(raw: unknown, dir: string, apiVersion: number):
     if (w.primary === true) out.primary = true;
     if (typeof w.snapTo === "string") out.snapTo = w.snapTo;
     if (w.initial === "shown" || w.initial === "hidden") out.initial = w.initial;
+    if (w.backing !== undefined) {
+      if (!["none", "menu", "window"].includes(w.backing))
+        return { ui: null, error: `window ${w.id}: backing must be one of: none, menu, window` };
+      if (w.backing !== "none") out.backing = w.backing;
+    }
     // A zero step in shell-side round-to-step positioning is NaN geometry.
     // Reject bad values rather than drop the field, which would leave a
     // declared-resizable window fixed with no reason given. Absent is fine.

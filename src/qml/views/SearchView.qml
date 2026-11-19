@@ -15,9 +15,27 @@ Item {
     property bool loadingMore: false
     property bool searching: false
     // merged-search source filter: [{id,name}] incl. {id:"youtube"}; the chip
-    // row shows only when >1 source exists; filtering is client-side.
+    // row shows only when >1 source exists. The owner builds the model for the
+    // chosen source, so rows never hide in place.
     property var sources: [{ id: "youtube", name: "YouTube" }]
     property string sourceFilter: "all"
+    readonly property int gridCols: grid.gcols
+    // contentY per filter, so a chip and back returns to where it was
+    property var scrollMemo: ({})
+    function resetScroll() { scrollMemo = {} }
+    function pickFilter(id) {
+        if (id === sourceFilter) return
+        const v = layout === "grid" ? grid : list
+        scrollMemo[sourceFilter] = v.contentY - v.originY
+        sourceFilter = id   // the owner rebuilds the model synchronously
+        Qt.callLater(restoreScroll)
+    }
+    function restoreScroll() {
+        const v = layout === "grid" ? grid : list
+        const want = scrollMemo[sourceFilter] || 0
+        const max = Math.max(0, v.contentHeight - v.height)
+        v.contentY = v.originY + Math.min(want, max)
+    }
 
     signal needMore()
     signal changeLayout(string mode)
@@ -41,7 +59,7 @@ Item {
 
     // album: a YouTube Music album row's page and header, or null
     signal openPlaylist(string playlistId, string title, var album)
-    signal playlistMenu(string playlistId, string title, var album, real sceneX, real sceneY)
+    signal playlistMenu(string playlistId, string title, var album, real sceneX, real sceneY, var creator)
 
     function trackOf(m) {
         const t = { id: m.vid, title: m.title, channel: m.channel,
@@ -51,6 +69,7 @@ Item {
         // a playlist row's albumId is its YouTube Music album page
         if (t.isPlaylist) {
             if (m.albumId) t.album = { browseId: m.albumId, artist: m.channel, kind: m.kind, year: m.year }
+            if (m.channelId) t.channelId = m.channelId
             return t
         }
         // a YouTube Music song's album: adding it to the library tags it with these
@@ -60,10 +79,7 @@ Item {
             if (m.year) t.year = m.year
             if (m.artists) t.artists = m.artists.split("\n")
         }
-        return t
-    }
-    function rowVisible(m) {
-        return view.sourceFilter === "all" || (m.src || "youtube") === view.sourceFilter
+        return SkeletonModel.withIds(t, m)
     }
     function fmtDur(s) {
         if (!s) return ""
@@ -72,7 +88,8 @@ Item {
     }
     function activate(t, mouseButton, sceneX, sceneY) {
         if (t.isPlaylist) {   // playlist result: open it, or its own menu
-            if (mouseButton === Qt.RightButton) view.playlistMenu(t.id, t.title, t.album || null, sceneX, sceneY)
+            if (mouseButton === Qt.RightButton)
+                view.playlistMenu(t.id, t.title, t.album || null, sceneX, sceneY, { channelId: t.channelId || "", channel: t.channel })
             else view.openPlaylist(t.id, t.title, t.album || null)
             return
         }
@@ -115,11 +132,12 @@ Item {
                               ink: view.sourceFilter === modelData.id ? "textOnAccent" : "textDim"
                            font { pixelSize: Theme.fs(11); family: Theme.fontFamily } }
                     MouseArea { id: chipMa; anchors.fill: parent; hoverEnabled: true
-                                onClicked: view.sourceFilter = modelData.id }
+                                onClicked: view.pickFilter(modelData.id) }
                 }
             }
         }
         LayoutToggle {
+            themeScope: "search.layout"
             anchors.right: parent.right
             anchors.verticalCenter: parent.verticalCenter
             layout: view.layout
@@ -176,11 +194,11 @@ Item {
             id: row
             required property int index
             required property var model
-            readonly property bool shown: view.rowVisible(model)   // source filter
             width: Math.max(0, list.width - Theme.mainScrollGutter)
-            height: shown ? Theme.sp(list.compact ? 26 : GridUi.rowH(width)) : 0
-            visible: shown
+            height: Theme.sp(list.compact ? 26 : GridUi.rowH(width))
             radius: Theme.radiusMd
+            readonly property string themeElement: "listRow"
+            readonly property string themeScope: "row"
             role: ma.containsMouse ? "hover" : ""
 
             // list: thumb + two-line info + duration; compact: single line
@@ -319,7 +337,9 @@ Item {
             }
         }
     }
-    MScrollBar { id: listBar; scroller: list; mainWindow: true }
+    MScrollBar { id: listBar; scroller: list; mainWindow: true
+                 readonly property string themeScope: "search.listScrollbar"
+                 readonly property string themeLabel: "Results scrollbar" }
 
     // --- grid (cells at least 160px wide, 16:9 thumbs) ---
     GridView {
@@ -374,12 +394,8 @@ Item {
             required property int index
             readonly property real slackX: GridUi.slackX(index % grid.gcols, grid.slack)
             required property var model
-            // source filter — GridView cells are fixed-size, so a filtered
-            // cell blanks in place (leaves a gap) rather than collapsing
-            readonly property bool shown: view.rowVisible(model)
             width: grid.cellWidth
             height: grid.cellHeight
-            visible: shown
 
             MediaTile {
                 selected: !cell.model.isPlaylist && PlayerState.hasTrack && PlayerState.currentTrack.id === cell.model.vid
@@ -406,9 +422,13 @@ Item {
             }
         }
     }
-    MScrollBar { id: gridBar; scroller: grid; mainWindow: true }
+    MScrollBar { id: gridBar; scroller: grid; mainWindow: true
+                 readonly property string themeScope: "search.gridScrollbar"
+                 readonly property string themeLabel: "Results grid scrollbar" }
 
     InkText {
+        readonly property string themeScope: "search.empty"
+        readonly property string themeLabel: "No results"
         anchors.centerIn: parent
         visible: !view.searching && (view.layout === "grid" ? grid.count : list.count) === 0
         text: "no results"

@@ -52,6 +52,31 @@ private slots:
                              "will never take effect: " + missing.join(", ")));
     }
 
+    // Edit appearance writes the keys elements.js names; one missing from
+    // kAppearanceKeys is a row that never takes effect.
+    void everyInspectorKeyIsAllowed() {
+        const QString root = QStringLiteral(MELO_SOURCE_DIR);
+        QFile store(root + "/src/core/ThemeStore.cpp");
+        QVERIFY(store.open(QIODevice::ReadOnly));
+        const QStringList allowed = quotedIn(QString::fromUtf8(store.readAll()),
+                                             QStringLiteral("kAppearanceKeys[] = {"), QLatin1Char('}'));
+        QVERIFY(allowed.size() > 10);
+        QFile js(root + "/src/qml/components/appearance/elements.js");
+        QVERIFY(js.open(QIODevice::ReadOnly));
+        const QString text = QString::fromUtf8(js.readAll());
+        QRegularExpression key(QStringLiteral("\\bk:\\s*\"([A-Za-z0-9_]+)\""));
+        QStringList missing;
+        int n = 0;
+        auto m = key.globalMatch(text);
+        while (m.hasNext()) {
+            const QString k = m.next().captured(1);
+            ++n;
+            if (!allowed.contains(k)) missing << k;
+        }
+        QVERIFY(n > 50);
+        if (!missing.isEmpty()) QFAIL(qPrintable("in elements.js but not in kAppearanceKeys: " + missing.join(", ")));
+    }
+
     static QStringList quotedIn(const QString& text, const QString& from, QChar to) {
         const int f = text.indexOf(from);
         if (f < 0) return {};

@@ -26,22 +26,22 @@ private slots:
         QCOMPARE(store.matchingPreset(QStringLiteral("transparency")), QStringLiteral("bi-tr-off"));
     }
 
-    // An applied palette preset is the one matched: the onboarding and settings
-    // rows show the match as the picked colour
-    void aPickedColourIsTheOneMatched() {
+    // No palette is offered as a preset; one saved on disk by an older melo still loads
+    void noBuiltInPalettePresets() {
         qputenv("MELO_CONFIG_DIR", dir_.path().toLocal8Bit());
+        QDir().mkpath(dir_.path() + "/presets/palette");
+        QFile f(dir_.path() + "/presets/palette/old.json");
+        QVERIFY(f.open(QIODevice::WriteOnly));
+        f.write(QJsonDocument(QJsonObject{{"id", "old"}, {"name", "Old"}, {"kind", "palette"},
+                                          {"body", QJsonObject{{"accent", "#ff0000"}}}}).toJson());
+        f.close();
         SidecarService sidecar;
         SettingsStore settings(&sidecar);
         ThemeStore store(&settings);
-        const QString before = store.matchingPreset(QStringLiteral("palette"));
-        QString other;
-        for (const QVariant& v : store.presets(QStringLiteral("palette"))) {
-            const QString id = v.toMap()["id"].toString();
-            if (id != before) { other = id; break; }
-        }
-        QVERIFY(!other.isEmpty());
-        store.applyPreset(QStringLiteral("palette"), other);
-        QCOMPARE(store.matchingPreset(QStringLiteral("palette")), other);
+        const QVariantList ps = store.presets(QStringLiteral("palette"));
+        for (const QVariant& v : ps) QVERIFY(!v.toMap()["builtIn"].toBool());
+        QCOMPARE(ps.size(), 1);
+        QCOMPARE(ps[0].toMap()["name"].toString(), QStringLiteral("Old"));
     }
 
     // Each transparency preset sets the video's and the visualizer's mode, is

@@ -29,6 +29,25 @@ describe("validatePermissions", () => {
   it("accepts an empty object", () => {
     expect(validatePermissions({}).permissions).toEqual({});
   });
+  it("accepts a browserStorage site its network plays from", () => {
+    const { permissions, error } = validatePermissions({
+      network: ["weebtube.cc"], browserStorage: ["weebtube.cc"],
+    });
+    expect(error).toBeNull();
+    expect(permissions.browserStorage).toEqual(["weebtube.cc"]);
+  });
+  it("rejects a refuse-listed browserStorage site, whatever the network lists", () => {
+    const { error } = validatePermissions({
+      network: ["youtube.com"], browserStorage: ["youtube.com"],
+    });
+    expect(error).toMatch(/can never be granted/);
+  });
+  it("rejects a browserStorage site the network does not play from", () => {
+    const { error } = validatePermissions({
+      network: ["weebtube.cc"], browserStorage: ["example.com"],
+    });
+    expect(error).toMatch(/not a site this plugin's network hosts play from/);
+  });
 });
 
 describe("permissionWarnings", () => {
@@ -56,12 +75,14 @@ describe("permissionWarnings", () => {
     expect(permissionWarnings({ capabilities: [], permissions: { rawNetwork: true } }).join(" "))
       .toMatch(/not limited to the sites/i);
   });
-  it("never warns about storage", () => {
+  it("warns browser storage only when declared, and names the sites", () => {
+    expect(permissionWarnings({ capabilities: ["source"], permissions: { network: ["x.com"] } }).join(" "))
+      .not.toMatch(/storage/i);
     const w = permissionWarnings({
       capabilities: ["source"],
-      permissions: { network: ["x.com"] } as any,
+      permissions: { network: ["weebtube.cc"], browserStorage: ["weebtube.cc"] },
     });
-    expect(w.join(" ")).not.toMatch(/storage/i);
+    expect(w.some((s) => /cookies and storage/i.test(s) && s.includes("weebtube.cc"))).toBe(true);
   });
 });
 
@@ -75,6 +96,6 @@ describe("catalog", () => {
        "openSettings", "togglePin"]);
   });
   it("empty grants grant nothing", () => {
-    expect(EMPTY_GRANTS).toEqual({ ui: false, rawNetwork: false, intercept: [] });
+    expect(EMPTY_GRANTS).toEqual({ ui: false, rawNetwork: false, intercept: [], browserStorage: [], storageSeen: [] });
   });
 });

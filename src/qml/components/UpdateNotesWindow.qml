@@ -11,6 +11,7 @@ import "errorui.js" as ErrorUi
 MeloWindow {
     id: unw
     heading: "Update"
+    themeScope: "notes"
     title: "melo update"
     flags: Qt.Dialog | Qt.FramelessWindowHint
     resizable: true

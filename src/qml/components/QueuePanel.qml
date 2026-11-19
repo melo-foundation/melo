@@ -8,6 +8,8 @@ import ".."
 // removal via the right-click menu or the row's hover close button.
 Rectangle {
     id: panel
+    readonly property string themeScope: "queue"
+    readonly property Item themeGround: ground
     width: 320
     color: "transparent"   // the ground is the Surface below
     // the main window's panel takes the maximised panel and scrollbar insets
@@ -26,12 +28,14 @@ Rectangle {
     // over the main window's page it is a panel, which the master leaves solid
     // false: the window it sits in draws that ground; a second one over it doubles its opacity
     property bool grounded: true
-    Surface { anchors.fill: parent; z: -1; role: panel.miniHost ? "window" : "panel"; visible: panel.grounded }
+    Surface { id: ground; anchors.fill: parent; z: -1; role: panel.miniHost ? "window" : "panel"; overBackground: panel.mainWindow
+              visible: panel.grounded }
     clip: true
     // no corners or outline of its own: the popup and the queue window draw the
     // theme's corners and frame round it
 
     property var contextMenu: null   // ContextMenu instance from Main
+    property var creatorMenu: null   // (track) -> Go to channel and Subscribe entries
     property var menuTail: null      // returns the host's entries, after each row's own
     property var menuHost: null      // the window the rows are in, when not the menu's own
     property bool fullWidth: false   // mini queue popup: spans the bar, no side border
@@ -59,6 +63,8 @@ Rectangle {
     // popup (fullWidth) the rounded card shape defines the top edge — no line
     // (a straight line clipped by the rounded corners read as broken).
     Surface { visible: !panel.fullWidth; anchors.left: parent.left
+              readonly property string themeScope: "queue.divider"
+              readonly property string themeLabel: "Divider"
               width: 1; height: parent.height; role: "border"; z: 5 }
 
     // A Row or a Column lays out no hidden child, and the panel starts hidden in the popup
@@ -78,6 +84,8 @@ Rectangle {
 
         // tabs: in the style the theme gives page tabs
         Item {
+            readonly property string themeScope: "queue.tabs"
+            readonly property string themeLabel: "Queue tabs"
             width: parent.width
             // at least the tabs and a segment track's pad around them
             readonly property real trackPad: Theme.pageTabs === "segment" ? Theme.tabTrackPad : 0
@@ -87,6 +95,8 @@ Rectangle {
 
             component QTab: SelectTab {
                 property int mode: 0
+                property string themeScope
+                property string themeLabel: label + " tab"
                 active: PlayerState.panelMode === mode
                 hover: qtHover.hovered; pressed: qtTap.pressed
                 style: Theme.pageTabs
@@ -107,8 +117,9 @@ Rectangle {
                 readonly property int tabs: panel.queueTab ? 2 : 1
                 anchors.leftMargin: full ? 0 : Theme.gap(8) + parent.trackPad
                 spacing: (full || Theme.pageTabs === "segment") ? 0 : Theme.gap(2)
-                QTab { label: "Suggestions"; mode: 0; width: parent.full ? parent.width / parent.tabs : implicitWidth }
+                QTab { label: "Suggestions"; themeScope: "queue.suggestions"; mode: 0; width: parent.full ? parent.width / parent.tabs : implicitWidth }
                 QTab { label: Player.radioStarting ? "Queue" : "Queue (" + Queue.count + ")"; mode: 1
+                       themeScope: "queue.queue"; themeLabel: "Queue tab"
                        visible: panel.queueTab
                        width: !panel.queueTab ? 0 : parent.full ? parent.width / parent.tabs : implicitWidth }
             }
@@ -116,6 +127,8 @@ Rectangle {
 
         // queue header: count + icon buttons, right-aligned
         Item {
+            readonly property string themeScope: "queue.header"
+            readonly property string themeLabel: "Queue header"
             width: parent.width
             height: 44
             visible: panel.queueMode || Player.radioStarting
@@ -125,6 +138,8 @@ Rectangle {
             component QBtn: Item {
                 id: qb
                 property string glyph
+                property string themeScope
+                property string themeLabel
                 signal clicked()
                 width: Theme.iconBtn; height: Theme.iconBtn
                 IconButton {
@@ -148,6 +163,8 @@ Rectangle {
                     width: Theme.sp(40); height: 10; radius: 3
                 }
                 InkText {
+                    readonly property string themeScope: "queue.position"
+                    readonly property string themeLabel: "Position"
                     visible: !Player.radioStarting
                     anchors.verticalCenter: parent.verticalCenter
                     text: (Queue.currentIndex + 1) + " / " + Queue.count
@@ -155,9 +172,9 @@ Rectangle {
                     font { pixelSize: Theme.fs(12); family: Theme.fontFamily }
                 }
                 // a radio's queue comes with more than enough to shuffle
-                QBtn { glyph: "shuffle"; visible: Player.radioStarting || Queue.count - Queue.currentIndex > 2
+                QBtn { glyph: "shuffle"; themeScope: "queue.shuffle"; themeLabel: "Shuffle"; visible: Player.radioStarting || Queue.count - Queue.currentIndex > 2
                        onClicked: Player.shuffleQueue() }
-                QBtn { glyph: "close"; onClicked: Player.clearQueue() }
+                QBtn { glyph: "close"; themeScope: "queue.clear"; themeLabel: "Clear queue"; onClicked: Player.clearQueue() }
             }
             Surface { anchors.bottom: parent.bottom; width: parent.width
                       height: 1; role: "button" }
@@ -381,7 +398,8 @@ Rectangle {
                             const i = row.index
                             const t = { id: row.model.trackId, title: row.model.title,
                                         channel: row.model.channel, duration: row.model.duration,
-                                        thumbnail: row.model.thumbnail }
+                                        thumbnail: row.model.thumbnail, channelId: row.model.channelId || "",
+                                        artists: row.model.artists || [], artistIds: row.model.artistIds || [] }
                             const acts = panel.queueMode
                                 ? [ { label: "Play", act: () => Player.jumpQueue(i) },
                                     { label: "Remove from queue", act: () => Player.removeFromQueue(i) } ]
@@ -392,6 +410,7 @@ Rectangle {
                                 acts.push({ label: "Copy link",
                                             act: () => WindowCtl.copyToClipboard(
                                                 "https://www.youtube.com/watch?v=" + t.id) })
+                            if (panel.creatorMenu) panel.creatorMenu(t).forEach((a) => acts.push(a))
                             if (panel.menuTail)
                                 panel.menuTail().forEach((a, k) => acts.push(k === 0 ? Object.assign({ rule: true }, a) : a))
                             panel.contextMenu.open(p.x, p.y, acts, panel.menuHost)
@@ -548,6 +567,8 @@ Rectangle {
     // A radio starting covers the list it replaces; rows fill the panel's height.
     Item {
         id: skel
+        readonly property string themeScope: "queue.loading"
+        readonly property string themeLabel: "Loading"
         readonly property bool radio: Player.radioStarting
         readonly property bool heads: !panel.hasQueue && !radio
         y: list.y
@@ -567,7 +588,9 @@ Rectangle {
         }
     }
     // the Column sits at the panel's origin, so the list's y is the panel's
-    MScrollBar { id: listBar; scroller: list; mainWindow: panel.mainWindow }
+    MScrollBar { id: listBar; scroller: list; mainWindow: panel.mainWindow
+                 readonly property string themeScope: "queue.scrollbar"
+                 readonly property string themeLabel: "Queue scrollbar" }
     // MELO_GEOM_DEBUG: right edges in window coordinates, for the per-frame trace
     function edgeReport() {
         const r = (it) => it ? Math.round(it.mapToItem(null, it.width, 0).x * 10) / 10 : -1
@@ -575,6 +598,8 @@ Rectangle {
         return "list " + r(list) + " row " + r(row) + " bar " + (listBar.visible ? r(listBar) : "off")
     }
     InkText {
+        readonly property string themeScope: "queue.empty"
+        readonly property string themeLabel: text
         anchors.top: parent.top
         anchors.topMargin: panel.emptyTop
         anchors.horizontalCenter: parent.horizontalCenter

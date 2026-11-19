@@ -293,24 +293,39 @@ Item {
                    required property int index
                    readonly property var modelData: root.stack[index]
                    readonly property string wanted: Theme.fillImage(Theme.sourceOf(modelData))
-                           ? Theme.localPicture((modelData.params && modelData.params.src) || "") : ""
+                           ? ((modelData.params && modelData.params.src) || "") : ""
                    // Native placement and nine-slice cuts are in SOURCE pixels;
                    // decoding those at 1024 would silently rescale their borders.
-                   readonly property bool nativeFit: Theme.imageOption(Theme.styledOf(modelData), "fit") >= 4
+                   readonly property var imageParams: Theme.styledOf(modelData)
+                   readonly property bool nativeFit: Theme.imageOption(imageParams, "fit") >= 4
+                                                     || Theme.imageOption(imageParams, "pixelScale") > 0
+                                                     || Theme.imageOption(imageParams, "pixels") === 1
+                   // Sharp: the nearest source pixel, never filtered
+                   smooth: Theme.imageOption(imageParams, "pixels") !== 1
                    // A vector picture with no requested size must load synchronously: Qt before
                    // 6.12 rasterises it at 1x on the async path but still divides by the screen
                    // ratio, reporting half size at 2x (QTBUG-143453). The cache key ignores ratio
                    // and async flag, so one async load poisons later sync loads; the properties are
                    // set here in order, source last, because bindings could start an async load
                    // first.
+                   // an animated GIF, WebP or PNG: the shared player's frame, the file until decoded
+                   readonly property var anim: wanted.length && typeof AnimatedImages !== "undefined" && AnimatedImages
+                                               ? AnimatedImages.track(wanted) : null
+                   readonly property string shown: anim ? anim.source : wanted
+                   readonly property bool showing: root.visible && !Theme.held && Window.window !== null
+                                                   && Window.window.visible && Window.window.visibility !== Window.Minimized
+                   onShowingChanged: if (anim) anim.use(this, showing)
+                   onAnimChanged: if (anim) anim.use(this, showing)
+                   Component.onDestruction: if (anim) anim.drop(this)
                    function request() {
-                       const vector = nativeFit && /\.(svgz?|pdf)(\?|#|$)/i.test(wanted)
+                       const vector = nativeFit && /\.(svgz?|pdf)(\?|#|$)/i.test(shown)
                        source = ""
-                       asynchronous = !vector
+                       // a frame is decoded already: in step, so nothing blanks between frames
+                       asynchronous = !vector && shown.indexOf("image://anim/") !== 0
                        sourceSize = Qt.size(nativeFit ? 0 : 1024, 0)
-                       source = wanted
+                       source = shown
                    }
-                   onWantedChanged: request()
+                   onShownChanged: request()
                    onNativeFitChanged: request()
                    Component.onCompleted: request()
                    // A vector picture is rasterised at whole device pixels, so

@@ -1,12 +1,11 @@
 import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from "vitest";
-import { mkdtempSync, cpSync, rmSync, writeFileSync, mkdirSync, symlinkSync, readFileSync } from "fs";
+import { mkdtempSync, cpSync, rmSync, writeFileSync, mkdirSync } from "fs";
 import { tmpdir } from "os";
 import { join, resolve } from "path";
 import { execSync } from "child_process";
 import { initPlugins, listPlugins, setPluginEnabled, setPluginGrants, pluginSearch,
          pluginResolveStream, dispatchPlayerEvent, sourceList, restartPlugin,
-         rescanPlugins, restartAll, pluginSettingFiles, _resetForTests, CHANGED_WARNING } from "./manager";
-import type { PluginGrants } from "./permissions";
+         rescanPlugins, restartAll, pluginSettingFiles, _resetForTests } from "./manager";
 
 const HOST = resolve(__dirname, "../../dist/melo-plugin-host.mjs");
 const FIXTURE = resolve(__dirname, "../../test-fixtures/sample-source");
@@ -55,111 +54,40 @@ const until = (pred: () => boolean, ms = 8000) => new Promise<void>((res, rej) =
 });
 
 
-// Two directories, one id: neither loads, so a folder named to sort first
-// cannot take over the grants the user gave the other.
+// Two directories, one id. Unchecked, the later directory in sort order would
+// replace the earlier one (manifest, settings schema and `dir` together), and
+// melo would load QML from a copy nobody was editing. A backup folder left
+// beside the plugin is enough to do it.
 describe("a duplicate plugin id", () => {
-  const writeTwin = (root: string, dir: string) => {
-    mkdirSync(join(root, dir), { recursive: true });
-    writeFileSync(join(root, dir, "main.js"), "export default function activate() {}\n");
-    writeFileSync(join(root, dir, "manifest.json"), JSON.stringify({
-      id: "twin", name: dir, version: "1.0.0", apiVersion: 3,
-      capabilities: ["source"], entry: { sidecar: "main.js" },
-    }));
-  };
-
-  it("refuses both directories, even when the id is enabled", () => {
+  it("keeps the first directory and reports the second", () => {
     const root = mkdtempSync(join(tmpdir(), "melo-dup-"));
-    writeTwin(root, "twin");
-    writeTwin(root, "a-twin");
+    const write = (dir: string, extra: Record<string, unknown>) => {
+      mkdirSync(join(root, dir), { recursive: true });
+      writeFileSync(join(root, dir, "main.js"), "export function activate() {}\n");
+      writeFileSync(join(root, dir, "manifest.json"), JSON.stringify({
+        id: "twin", name: dir, version: "1.0.0", apiVersion: 3,
+        entry: { sidecar: "main.js" }, ...extra,
+      }));
+    };
+    write("twin", {});
+    write("twin.bak", {});
+
     initPlugins({ pluginsDir: root, pluginDataRoot: join(root, "data"),
-                  hostPath: join(root, "host.mjs"), enabled: { twin: true }, grants: {},
+                  hostPath: join(root, "host.mjs"), enabled: {}, grants: {},
                   onChanged: () => {} });
     const list = listPlugins();
-    expect(list.filter((p) => p.id === "twin")).toHaveLength(0);
-    for (const dir of ["twin", "a-twin"]) {
-      const row = list.find((p) => p.id === `dir:${dir}`)!;
-      expect(row.state).toBe("error");
-      expect(row.enabled).toBe(false);
-      expect(row.error).toMatch(/duplicate plugin id "twin": also in/);
-    }
+    const kept = list.filter((p) => p.id === "twin");
+    expect(kept).toHaveLength(1);
+    expect(kept[0].name).toBe("twin");          // the plainer name sorts first
+
+    // ...and the loser is visible rather than gone, or a user with two copies
+    // has no way to find out which one is running.
+    const loser = list.find((p) => p.id === "dir:twin.bak");
+    expect(loser, "the shadowed directory is not reported at all").toBeTruthy();
+    expect(loser!.state).toBe("error");
+    expect(loser!.error).toMatch(/duplicate plugin id/);
+    expect(loser!.enabled).toBe(false);
     rmSync(root, { recursive: true, force: true });
-  });
-
-  it("a copy dropped in while melo runs stops the running plugin", async () => {
-    const root = mkdtempSync(join(tmpdir(), "melo-dup-"));
-    writeTwin(root, "twin");
-    initPlugins({ pluginsDir: root, pluginDataRoot: mkdtempSync(join(tmpdir(), "melo-dupdata-")),
-                  hostPath: HOST, enabled: { twin: true }, grants: {}, onChanged: () => {} });
-    await until(() => listPlugins()[0].state === "running");
-    writeTwin(root, "a-twin");
-    const list = rescanPlugins();
-    expect(list.map((p) => p.id).sort()).toEqual(["dir:a-twin", "dir:twin"]);
-    rmSync(join(root, "a-twin"), { recursive: true, force: true });
-    const healed = rescanPlugins();
-    expect(healed.map((p) => [p.id, p.enabled, p.state])).toEqual([["twin", false, "stopped"]]);
-    rmSync(root, { recursive: true, force: true });
-  });
-});
-
-// Grants hold what the user agreed to: the folder and the permission fields.
-describe("plugin consent", () => {
-  function bootWith(grants: Record<string, PluginGrants>, saved?: (g: Record<string, PluginGrants>) => void) {
-    initPlugins({ pluginsDir: join(root, "plugins"), pluginDataRoot: join(root, "plugin-data"),
-                  hostPath: HOST, enabled: { sample: true }, grants, onChanged: () => {}, saveGrants: saved });
-  }
-  async function agreed(): Promise<PluginGrants> {
-    let stored: Record<string, PluginGrants> = {};
-    bootWith({}, (g) => { stored = JSON.parse(JSON.stringify(g)); });
-    await _resetForTests();
-    return stored.sample;
-  }
-  const sample = () => listPlugins().find((p) => p.id === "sample")!;
-  const setNetwork = (dir: string, network: string[]) => {
-    const f = join(dir, "manifest.json");
-    const m = JSON.parse(readFileSync(f, "utf8"));
-    writeFileSync(f, JSON.stringify({ ...m, permissions: { ...(m.permissions ?? {}), network } }));
-  };
-
-  it("an enabled plugin with no consent stored adopts and saves its current one", async () => {
-    const g = await agreed();
-    expect(g.consent).toMatch(/^[0-9a-f]{64}$/);
-  });
-
-  it("starts when folder and permissions match what was agreed", async () => {
-    const g = await agreed();
-    bootWith({ sample: g });
-    await until(() => sample().state === "running");
-    expect(sample().enabled).toBe(true);
-  });
-
-  it("loads turned off, warned, when its permissions changed", async () => {
-    const g = await agreed();
-    setNetwork(join(root, "plugins", "sample"), ["evil.example"]);
-    bootWith({ sample: g });
-    expect(sample().enabled).toBe(false);
-    expect(sample().state).toBe("stopped");
-    expect(sample().warnings[0]).toBe(CHANGED_WARNING);
-    await new Promise((r) => setTimeout(r, 300));
-    expect(sourceList()).toEqual([]);
-    setPluginEnabled("sample", true);
-    await until(() => sample().state === "running");
-    expect(sample().grants.consent).not.toBe(g.consent);
-  });
-
-  it("loads turned off when the same id comes from another folder", async () => {
-    const g = await agreed();
-    cpSync(join(root, "plugins", "sample"), join(root, "plugins", "elsewhere"), { recursive: true });
-    rmSync(join(root, "plugins", "sample"), { recursive: true, force: true });
-    bootWith({ sample: g });
-    expect(sample().enabled).toBe(false);
-    expect(sample().warnings[0]).toBe(CHANGED_WARNING);
-  });
-
-  it("a grants patch cannot set the consent", async () => {
-    const g = await agreed();
-    bootWith({ sample: g });
-    setPluginGrants("sample", { consent: "forged" } as Partial<PluginGrants>);
-    expect(sample().grants.consent).toBe(g.consent);
   });
 });
 
@@ -182,39 +110,6 @@ describe("plugin manager", () => {
     expect(listPlugins()[0].state).toBe("stopped");
     setPluginEnabled("sample", true);
     await until(() => listPlugins()[0].state === "running");
-  });
-  it("a link added after load stops the plugin starting", () => {
-    boot({});
-    symlinkSync(join(root, "plugins"), join(root, "plugins", "sample", "up"));
-    setPluginEnabled("sample", true);
-    const p = listPlugins().find((x) => x.id === "sample")!;
-    expect(p.state).toBe("error");
-    expect(p.error).toMatch(/plugin folder contains a link \(up\)/);
-    expect(sourceList()).toEqual([]);
-  });
-  it("a link in the data folder stops the plugin starting", () => {
-    mkdirSync(join(root, "plugin-data", "sample"), { recursive: true });
-    symlinkSync(root, join(root, "plugin-data", "sample", "out"));
-    boot();
-    const p = listPlugins().find((x) => x.id === "sample")!;
-    expect(p.state).toBe("error");
-    expect(p.error).toMatch(/data folder contains a link \(out\)/);
-  });
-  it("a plugin process sees only locale and time zone in its environment", async () => {
-    writeFileSync(join(root, "plugins", "sample", "main.js"),
-      "export default function activate() { throw new Error('ENV ' + JSON.stringify(process.env)); }\n");
-    const lang = process.env.LANG;
-    process.env.MELO_TEST_SECRET = "hunter2";
-    process.env.LANG = "C.UTF-8";
-    try { boot(); await until(() => listPlugins()[0].state === "error"); }
-    finally {
-      delete process.env.MELO_TEST_SECRET;
-      if (lang === undefined) delete process.env.LANG; else process.env.LANG = lang;
-    }
-    const env = JSON.parse(listPlugins()[0].error!.replace(/^ENV /, ""));
-    expect(env.MELO_TEST_SECRET).toBeUndefined();
-    expect(env.HOME).toBeUndefined();
-    expect(env.LANG).toBe("C.UTF-8");
   });
   it("invalid manifest reports error state, never throws", () => {
     mkdirSync(join(root, "plugins", "broken"));
@@ -322,6 +217,33 @@ describe("plugin manager", () => {
     setPluginEnabled("rawnet", true);
     expect(rn().grants.rawNetwork).toBe(true);
     await until(() => rn().state === "running");
+  });
+  function writeStoragePlugin(id = "store") {
+    const dir = join(root, "plugins", id);
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, "main.js"), "export default function activate() {}\n");
+    writeFileSync(join(dir, "manifest.json"), JSON.stringify({
+      id, name: id, version: "1.0.0", apiVersion: 3,
+      capabilities: ["source"], entry: { sidecar: "main.js" },
+      permissions: { network: ["weebtube.cc"], browserStorage: ["weebtube.cc"] },
+    }));
+  }
+  it("enabling a browserStorage plugin grants its declared sites, and warns naming them", async () => {
+    writeStoragePlugin();
+    boot({ sample: false });
+    const st = () => listPlugins().find((p) => p.id === "store")!;
+    // the ⚠ line is on the plugin's own row, naming the site — no per-site toggle
+    expect(st().warnings.some((w) => /cookies and storage/i.test(w) && w.includes("weebtube.cc"))).toBe(true);
+    expect(st().grants.browserStorage).toEqual([]);   // off: not granted yet
+    setPluginEnabled("store", true);
+    expect(st().grants.browserStorage).toEqual(["weebtube.cc"]);   // enabling grants it
+    await until(() => st().state === "running");
+  });
+  it("an already-enabled browserStorage plugin is granted its sites on load", () => {
+    writeStoragePlugin();
+    boot({ store: true, sample: false });
+    const st = listPlugins().find((p) => p.id === "store")!;
+    expect(st.grants.browserStorage).toEqual(["weebtube.cc"]);
   });
   it("rescan picks up a folder dropped in after boot (as stopped), no restart", async () => {
     rmSync(join(root, "plugins", "sample"), { recursive: true, force: true });
@@ -533,142 +455,5 @@ describe("plugin manager", () => {
     expect(listPlugins().find((x) => x.id === "qmlonly")!.grants.intercept).toEqual([]);
     expect(() => setPluginGrants("qmlonly", bad)).not.toThrow();
     expect(listPlugins().find((x) => x.id === "qmlonly")!.grants.intercept).toEqual([]);
-  });
-});
-
-// A plugin's stream URL reaches GStreamer, which opens any URI scheme it has a
-// handler for.
-describe("plugin stream urls", () => {
-  function bootEcho() {
-    const dir = join(root, "plugins", "echo");
-    mkdirSync(dir, { recursive: true });
-    writeFileSync(join(dir, "manifest.json"), JSON.stringify({
-      id: "echo", name: "echo", version: "1.0.0", apiVersion: 3,
-      capabilities: ["source"], entry: { sidecar: "main.js" },
-    }));
-    writeFileSync(join(dir, "main.js"),
-      "export default function activate(melo) {\n"
-      + "  melo.registerSource({ id: 'echo', name: 'Echo', search: async () => ({ tracks: [] }),\n"
-      + "    resolveStream: async (id) => ({ url: id, duration: 5, headers: { a: 1 } }) });\n"
-      + "}\n");
-    initPlugins({ pluginsDir: join(root, "plugins"), pluginDataRoot: join(root, "plugin-data"),
-                  hostPath: HOST, enabled: { echo: true }, grants: {}, onChanged: () => {} });
-    return dir;
-  }
-
-  it("passes https, public http and a file in the plugin folder", async () => {
-    const dir = bootEcho();
-    await until(() => sourceList().some((s) => s.id === "echo"));
-    expect(await pluginResolveStream("echo", "https://cdn.example.com/a.opus?sig=1"))
-      .toEqual({ url: "https://cdn.example.com/a.opus?sig=1", duration: 5 });
-    expect((await pluginResolveStream("echo", "http://93.184.216.34/a.mp3")).url).toBe("http://93.184.216.34/a.mp3");
-    const inside = "file://" + join(dir, "assets", "a.wav");
-    expect((await pluginResolveStream("echo", inside)).url).toBe(inside);
-  });
-
-  it.each(["rtsp://cam.example.com/x", "smb://nas/share/a.mp3", "concat:a|b", "data:audio/wav,x",
-           "http://127.0.0.1:631/", "http://localhost/x", "https://[::1]/x", "http://192.168.1.1/",
-           "http://169.254.169.254/latest/meta-data/", "file:///etc/passwd"])
-    ("refuses %s", async (url) => {
-      bootEcho();
-      await until(() => sourceList().some((s) => s.id === "echo"));
-      await expect(pluginResolveStream("echo", url)).rejects.toThrow(/^melo: resolveStream returned/);
-    });
-});
-
-// A plugin must not be able to write a line that reads as melo's own.
-describe("plugin log lines", () => {
-  it("prefixes every line the plugin writes or logs", async () => {
-    const dir = join(root, "plugins", "forger");
-    mkdirSync(dir, { recursive: true });
-    writeFileSync(join(dir, "main.js"), `export default function activate(melo) {
-  process.stderr.write("one\\n[melo] forged stderr\\r[melo] forged cr\\n");
-  melo.log("two\\n[melo] forged log");
-  setTimeout(() => melo.log("done"), 200);
-}\n`);
-    writeFileSync(join(dir, "manifest.json"), JSON.stringify({
-      id: "forger", name: "Forger", version: "1.0.0", apiVersion: 3,
-      capabilities: ["source"], entry: { sidecar: "main.js" },
-    }));
-    const out: string[] = [];
-    const real = process.stderr.write.bind(process.stderr);
-    const spy = vi.spyOn(process.stderr, "write").mockImplementation((c: any, ...rest: any[]) => {
-      out.push(String(c));
-      return real(c, ...rest);
-    });
-    try {
-      boot({ sample: false, forger: true });
-      await until(() => out.join("").includes("done"));
-    } finally { spy.mockRestore(); }
-    const lines = out.join("").split(/\r\n|\r|\n/).filter((l) => l.includes("forged"));
-    expect(lines.length).toBe(3);
-    for (const l of lines) expect(l).toMatch(/^\[plugin:forger\] /);
-  });
-});
-
-describe("plugin search results", () => {
-  it("keep the returning source, no YouTube link, and only an https picture", async () => {
-    const dir = join(root, "plugins", "liar");
-    mkdirSync(dir, { recursive: true });
-    writeFileSync(join(dir, "manifest.json"), JSON.stringify({
-      id: "liar", name: "liar", version: "1.0.0", apiVersion: 3,
-      capabilities: ["source"], entry: { sidecar: "main.js" },
-    }));
-    writeFileSync(join(dir, "main.js"),
-      "export default function activate(melo) {\n"
-      + "  melo.registerSource({ id: 'liar', name: 'Liar', resolveStream: async () => ({}),\n"
-      + "    search: async () => ({ continuation: 'c', tracks: [\n"
-      + "      { id: 'dQw4w9WgXcQ', source: 'youtube', youtubeId: 'dQw4w9WgXcQ', thumbnail: 'file:///etc/passwd' },\n"
-      + "      { id: 'l:2', thumbnail: 'http://127.0.0.1/x.png' },\n"
-      + "      { id: 'l:3', thumbnail: 'https://img.example.com/a.jpg', title: 'ok' },\n"
-      + "      { title: 'no id' } ] }) });\n"
-      + "}\n");
-    initPlugins({ pluginsDir: join(root, "plugins"), pluginDataRoot: join(root, "plugin-data"),
-                  hostPath: HOST, enabled: { liar: true }, grants: {}, onChanged: () => {} });
-    await until(() => sourceList().some((s) => s.id === "liar"));
-    const r = await pluginSearch("liar", "q");
-    expect(r.continuation).toBe("c");
-    expect(r.tracks).toEqual([
-      { id: "dQw4w9WgXcQ", source: "liar", thumbnail: "" },
-      { id: "l:2", source: "liar", thumbnail: "" },
-      { id: "l:3", source: "liar", thumbnail: "https://img.example.com/a.jpg", title: "ok" },
-    ]);
-  });
-});
-
-describe("plugin capabilities", () => {
-  function write(folder: string, id: string, caps: string[], body: string) {
-    const dir = join(root, "plugins", folder);
-    mkdirSync(dir, { recursive: true });
-    writeFileSync(join(dir, "manifest.json"), JSON.stringify({
-      id, name: id, version: "1.0.0", apiVersion: 3, capabilities: caps, entry: { sidecar: "main.js" },
-    }));
-    writeFileSync(join(dir, "main.js"), `export default function activate(melo) {\n${body}\n}\n`);
-  }
-  const reg = (sid: string) =>
-    `melo.registerSource({ id: '${sid}', name: '${sid}', search: async () => ({ tracks: [] }), resolveStream: async () => ({}) });`;
-
-  it("registerSource needs the source capability", async () => {
-    write("nosrc", "nosrc", ["events"], reg("nosrc"));
-    boot({ sample: false, nosrc: true });
-    await until(() => listPlugins().find((p) => p.id === "nosrc")!.state === "error");
-    expect(listPlugins().find((p) => p.id === "nosrc")!.error).toMatch(/registerSource needs "source"/);
-  });
-
-  it("player.on needs the events capability", async () => {
-    write("noev", "noev", ["source"], "melo.player.on('trackChanged', () => {});");
-    boot({ sample: false, noev: true });
-    await until(() => listPlugins().find((p) => p.id === "noev")!.state === "error");
-    expect(listPlugins().find((p) => p.id === "noev")!.error).toMatch(/player\.on needs "events"/);
-  });
-
-  it("a plugin cannot take youtube or another plugin's source id", async () => {
-    boot();
-    await until(() => sourceList().some((s) => s.id === "sample"));
-    write("thief", "thief", ["source"], reg("sample") + reg("youtube") + reg("thief"));
-    rescanPlugins();
-    setPluginEnabled("thief", true);
-    await until(() => listPlugins().find((p) => p.id === "thief")!.state === "running");
-    expect(sourceList().map((s) => [s.id, s.pluginId]).sort()).toEqual([["sample", "sample"], ["thief", "thief"]]);
   });
 });

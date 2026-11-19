@@ -1,9 +1,10 @@
 import QtQuick
 import ".."
 
-// View tabs: Home, Library, and the conditional Search, Now playing and Visualizer.
+// View tabs: Home, Library, Subscriptions, and the conditional Search, Now playing and Visualizer.
 Rectangle {
     id: tabBar
+    readonly property string themeScope: "tabs"
     // As tall as its tabs plus the insets above and below, so each inset adds
     // its own space.
     readonly property real tabH: Theme.viewTabs === "underline" ? 30
@@ -23,6 +24,7 @@ Rectangle {
     property Item backdrop: null
     // its own chrome, unless it sits inside a row that is the chrome already
     property bool ground: true
+    property bool overBackground: false
 
     Surface {
         anchors.fill: parent
@@ -30,11 +32,14 @@ Rectangle {
         visible: tabBar.ground
         role: "chrome"
         backdrop: tabBar.backdrop
+        overBackground: tabBar.overBackground
     }
 
     property bool hasSearchResults: false
 
-    SegmentTrack { id: segTrack; strip: tabRow; style: Theme.viewTabs }
+    SegmentTrack { id: segTrack; strip: tabRow; style: Theme.viewTabs
+                   readonly property string themeScope: "tabs.track"
+                   readonly property string themeLabel: "Tab track" }
     Row {
         id: tabRow
         anchors.top: parent.top
@@ -47,6 +52,9 @@ Rectangle {
         component Tab: SelectTab {
             id: tab
             property int view: -1
+            // each tab its own scope, so a theme can colour one alone
+            readonly property string themeScope: "tab." + (["home", "library", "search", "", "visualizer", "nowPlaying"][view] || view)
+            readonly property string themeLabel: label + " tab"
             property bool available: true
             visible: available
             style: Theme.viewTabs
@@ -87,6 +95,7 @@ Rectangle {
 
         Tab { label: "Home"; view: 0 }
         Tab { label: "Library"; view: 1 }
+        Tab { label: "Subscriptions"; view: 6 }
         Tab { label: "Search"; view: 2; available: tabBar.hasSearchResults }
         Tab { label: "Now playing"; view: 5; available: PlayerState.hasTrack }
         Tab { label: "Visualizer"; view: 4; available: PlayerState.hasTrack }

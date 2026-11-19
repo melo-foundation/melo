@@ -1,5 +1,6 @@
 #pragma once
 #include <QObject>
+#include <QHash>
 #include <QJsonObject>
 #include <QTimer>
 #include <QList>
@@ -213,6 +214,9 @@ private:
     QJsonObject prefetched_;      // {videoId, url, title, channel, duration, thumbnail, skipStart, skipEnd}
     bool prefetching_ = false;
     QJsonObject videoPrefetched_;   // {videoId}
+    // a plugin track's picture: the url its resolveStream gave with video: true, by track id
+    QHash<QString, QString> pluginVideoUrls_;
+    void rememberPluginVideo(const Track& t, const QJsonObject& resolved);
     bool videoPrefetching_ = false;
     quint64 videoRequestSeq_ = 0;   // the latest current-track video request
     QTimer videoGraceTimer_;   // unwanted decks are dropped when it fires

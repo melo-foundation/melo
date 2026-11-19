@@ -24,6 +24,14 @@ export interface LibraryTrack {
   metadata?: TrackMetadata;
   /** An imported file's linked YouTube video: its plays and suggestions count as that video. */
   youtubeId?: string;
+  /** The uploader's channel (UC…); on a YouTube Music track its first artist's. */
+  channelId?: string;
+  /** One UC… per linked artist, same order as the artists YouTube Music named. */
+  artistIds?: string[];
+  /** The names those ids belong to; only ever stored beside them. */
+  artists?: string[];
+  /** When the channel backfill had its answer for this entry (found or gone); never asked again. */
+  channelChecked?: number;
 }
 
 export interface LibraryPlaylist {
@@ -89,8 +97,12 @@ function loadLibrary(): LibraryData {
   }
 }
 
+let saveDisabled = false;
+
 function saveLibrary(): void {
+  if (saveDisabled) return;
   if (libraryReadFailed) {
+
     process.stderr.write("[library] refusing to save over a library that failed to load\n");
     return;
   }
@@ -117,14 +129,34 @@ export function getLibrary(): LibraryData {
   return library;
 }
 
+export const CHANNEL_ID = /^UC[\w-]{22}$/;
+
+// The ids a sent track carries, kept only when they look like channel ids
+function sentIds(track: { channelId?: unknown; artistIds?: unknown; artists?: unknown }): Pick<LibraryTrack, "channelId" | "artistIds" | "artists"> {
+  const out: Pick<LibraryTrack, "channelId" | "artistIds" | "artists"> = {};
+  if (typeof track.channelId === "string" && CHANNEL_ID.test(track.channelId)) out.channelId = track.channelId;
+  if (Array.isArray(track.artistIds)) {
+    const ids = track.artistIds.map(String);
+    if (ids.length && ids.every((x) => CHANNEL_ID.test(x))) {
+      out.artistIds = ids;
+      if (Array.isArray(track.artists) && track.artists.length === ids.length) out.artists = track.artists.map(String);
+    }
+  }
+  return out;
+}
+
 export function addTrack(track: Omit<LibraryTrack, "downloaded" | "addedAt" | "fileName" | "thumbnailFile">, download: boolean = false): LibraryTrack {
   const existing = library.tracks.find((t) => t.id === track.id);
+  const ids = sentIds(track);
   if (existing) {
     // Update metadata if it changed
     existing.title = track.title || existing.title;
     existing.channel = track.channel || existing.channel;
     existing.duration = track.duration || existing.duration;
     existing.thumbnail = track.thumbnail || existing.thumbnail;
+    if (ids.channelId) existing.channelId = ids.channelId;
+    if (ids.artistIds) existing.artistIds = ids.artistIds;
+    if (ids.artists) existing.artists = ids.artists;
     saveLibrary();
     if (download && !existing.downloaded) {
       // Queue download handled by caller
@@ -132,8 +164,11 @@ export function addTrack(track: Omit<LibraryTrack, "downloaded" | "addedAt" | "f
     return existing;
   }
 
+  const { channelId: _c, artistIds: _a, artists: _n, channelChecked: _k, ...rest } = track as LibraryTrack;
+
   const entry: LibraryTrack = {
-    ...track,
+    ...rest,
+    ...ids,
     downloaded: false,
     addedAt: Date.now(),
   };
@@ -253,6 +288,45 @@ export function getDownloadedUrl(videoId: string): string | null {
 
 export function getTrackMetadata(videoId: string): LibraryTrack | undefined {
   return library.tracks.find((t) => t.id === videoId);
+}
+
+/** A channel id learned for a library entry elsewhere (a stream resolve, a search row). True when it was new. */
+export function noteChannelId(id: string, channelId: string, save = true): boolean {
+  const t = library.tracks.find((x) => x.id === id || (x.youtubeId && x.youtubeId === id));
+  if (!t || t.channelId || !CHANNEL_ID.test(channelId)) return false;
+  t.channelId = channelId;
+  t.channelChecked = Date.now();
+  if (save) saveLibrary();
+  return true;
+}
+
+/** The channel backfill's answer for one entry: an id, or none for a video that is gone. */
+export function markChannelChecked(id: string, channelId: string | null, at = Date.now()): void {
+  const t = library.tracks.find((x) => x.id === id);
+  if (!t) return;
+  if (channelId && CHANNEL_ID.test(channelId)) t.channelId = channelId;
+  t.channelChecked = at;
+}
+
+export function saveLibraryNow(): void { saveLibrary(); }
+
+/** The one channel id the library pairs with this name, or "" when it has none or several. */
+export function channelIdForName(name: string): string {
+  const want = String(name ?? "").trim().toLowerCase();
+  if (!want) return "";
+  let found = "";
+  for (const t of library.tracks) {
+    if (!t.channelId || (t.channel ?? "").trim().toLowerCase() !== want) continue;
+    if (found && found !== t.channelId) return "";
+    found = t.channelId;
+  }
+  return found;
+}
+
+/** @internal tests: a library held in memory, never written. */
+export function setLibraryForTest(data: LibraryData): void {
+  library = data;
+  saveDisabled = true;
 }
 
 export function addPlaylist(playlistId: string, title: string, thumbnail: string, tracks: Array<Omit<LibraryTrack, "downloaded" | "addedAt" | "fileName" | "thumbnailFile">>): void {

@@ -32,6 +32,7 @@ public:
 
     // Generic typed access for stores/coordinator (returns self-deleting RpcCall).
     class RpcCall* call(const QString& method, const QJsonObject& params = {}, int timeoutMs = 30000);
+    int requestsInFlight() const;   // a page still loading has some
 
     // QML-callable; results via signals
     Q_INVOKABLE void search(const QString& query, const QVariantMap& filters = QVariantMap());
@@ -60,8 +61,11 @@ signals:
     void rpcFailed(const QString& what, const QString& message);
     void nodeMissing();
     void libraryChanged();
+    // every notification the sidecar sends, for stores that follow their own
+    void notified(const QString& method, const QJsonObject& params);
     void jobDone(const QString& jobId, bool ok, const QJsonObject& result);
     void pluginsChanged(const QJsonArray& plugins);
+    void pluginSettingsChanged(const QString& id);     // one plugin's stored settings changed server-side
     // extraction failed in a way that a newer yt-dlp usually fixes; the UI
     // offers the nightly channel rather than switching silently
     void ytdlpStale(const QString& message);
@@ -69,9 +73,10 @@ signals:
     void streamDropped(const QString& url, qint64 at);
     // the player reconnected to url and the stream flows again
     void streamResumed(const QString& url);
+    // query: the search this answers, so a superseded search's late page is dropped
     void pluginSearchResults(const QString& sourceId, const QJsonArray& tracks,
-                             const QString& continuation, bool append);
-    void pluginSearchFailed(const QString& sourceId);
+                             const QString& continuation, bool append, const QString& query);
+    void pluginSearchFailed(const QString& sourceId, const QString& query);
 
 private:
     void initialize();

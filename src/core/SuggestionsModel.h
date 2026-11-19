@@ -10,7 +10,7 @@ class SuggestionsModel : public QAbstractListModel {
 
 public:
     enum Roles { IdRole = Qt::UserRole + 1, TitleRole, ChannelRole, DurationRole,
-                 ThumbnailRole, IsAutoplayRole };
+                 ThumbnailRole, IsAutoplayRole, ChannelIdRole, ArtistsRole, ArtistIdsRole };
 
     explicit SuggestionsModel(QObject* parent = nullptr) : QAbstractListModel(parent) {}
 
@@ -26,6 +26,9 @@ public:
             case ChannelRole: return t.channel;
             case DurationRole: return t.duration;
             case ThumbnailRole: return t.thumbnail;
+            case ChannelIdRole: return t.channelId;
+            case ArtistsRole: return t.artists;
+            case ArtistIdsRole: return t.artistIds;
             case IsAutoplayRole: return idx.row() == 0 && hasAutoplayFirst_;
         }
         return {};
@@ -34,7 +37,8 @@ public:
     QHash<int, QByteArray> roleNames() const override {
         return {{IdRole, "trackId"}, {TitleRole, "title"}, {ChannelRole, "channel"},
                 {DurationRole, "duration"}, {ThumbnailRole, "thumbnail"},
-                {IsAutoplayRole, "isAutoplay"}};
+                {IsAutoplayRole, "isAutoplay"}, {ChannelIdRole, "channelId"},
+                {ArtistsRole, "artists"}, {ArtistIdsRole, "artistIds"}};
     }
 
     Track at(int i) const { return (i >= 0 && i < items_.size()) ? items_[i] : Track{}; }

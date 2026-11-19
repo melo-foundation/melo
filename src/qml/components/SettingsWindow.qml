@@ -7,6 +7,9 @@ import "plugingrants.js" as PG
 import "slots.js" as Slots
 import "locales.js" as Locales
 import "accounts.js" as Accounts
+import "appearance"
+import "appearance/themeprefs.js" as Prefs
+import "bgcontrols.js" as Bg
 import "report.js" as Report
 import "errortext.js" as ErrorText
 import "errorui.js" as ErrorUi
@@ -17,6 +20,12 @@ Window {
     id: win
     signal importPaths(var paths)   // Main imports them and opens the metadata editor
     signal guestReset()             // Main reloads Home
+    signal editAppearanceRequested()   // Main opens the editor beside melo
+    property string themeNotice: ""
+    property bool themeNoticeBad: false
+    readonly property var fadeModes: [ { value: "off", label: "Off" },
+                                       { value: "hover", label: "Mouse leaves" },
+                                       { value: "focus", label: "Focus leaves" } ]
     signal updateNotesRequested()   // Main opens the update's window
     // A rounded corner is at most half its rectangle's height, so the title bar
     // draws less than the window radius when it is short; the ground and the
@@ -153,7 +162,14 @@ Window {
         if (win.width <= win.heldAt) win.width = win.minimumWidth
         win.heldAt = win.minimumWidth
     }
-    Component.onCompleted: win.heldAt = win.minimumWidth
+    PickHost { }   // the appearance editor picks in this window
+    // the theme's edits, one step at a time, on the Appearance page
+    Shortcut { sequence: "Ctrl+Z"; enabled: win.tab === "appearance"; onActivated: ThemeBackend.undo() }
+    Shortcut { sequence: "Ctrl+Shift+Z"; enabled: win.tab === "appearance"; onActivated: ThemeBackend.redo() }
+    Component.onCompleted: {
+        win.heldAt = win.minimumWidth
+        contentItem.objectName = "scope:settings"   // Theme.scopeName
+    }
     minimumHeight: 380
     visible: false
     color: "transparent"
@@ -404,10 +420,7 @@ Window {
             commit: (c) => ThemeBackend.setPaletteColor(key, c),
             preview: (c) => ThemeBackend.previewPaletteColor(key, c), adaptive: true }))
     }
-    // ---- simple mode: the theme as its colours ------------------------------
-    // Stored in the profile, not the theme; full is the default. Read on open like
-    // every ui key here: uiGet is a method, so a binding never hears the write.
-    property bool simpleAppearance: false
+    // ---- the theme as its colours: test hooks; the inspector shows them -----
     readonly property var colourGroupList: Theme.colourGroups(ThemeBackend.palette)
     // One write for the whole group. recolour hands back a whole palette; only
     // the roles the group touches changed, and only those are written.
@@ -417,16 +430,12 @@ Window {
         for (let i = 0; i < g.places.length; ++i) patch[g.places[i].role] = out[g.places[i].role]
         ThemeBackend.setPalette(patch)
     }
-    // KNOWN LIMIT: one previewPaletteColor per role, so a drag emits themeChanged
-    // once per role in the group rather than once. Fine for the handful a
-    // group spans; if a wide group ever drags roughly, ThemeStore wants a
-    // previewPalette(map) that resolves them all and emits once.
+    // the roles recolourGroup would write, drawn as one preview
     function previewGroup(g, c) {
-        const out = Theme.recolour(ThemeBackend.palette, g, c), done = ({})
-        for (let i = 0; i < g.places.length; ++i) {
-            const r = g.places[i].role
-            if (done[r] === undefined) { done[r] = 1; ThemeBackend.previewPaletteColor(r, out[r]) }
-        }
+        const out = Theme.recolour(ThemeBackend.palette, g, c)
+        const patch = ({})
+        for (let i = 0; i < g.places.length; ++i) patch[g.places[i].role] = out[g.places[i].role]
+        ThemeBackend.previewPalette(patch)
     }
     // A group becomes a theme swatch. Only a role whose whole entry is this colour
     // can be stamped: the swatch rewrites the whole entry when it changes, which would
@@ -583,7 +592,6 @@ Window {
         if (tab) win.tab = tab
         cfOnSkip = Settings.uiGet("crossfadeOnSkip", false) === true
         checkUpdates = Settings.uiGet("checkUpdates", true) !== false
-        simpleAppearance = String(Settings.uiGet("appearanceMode", "full")) === "simple"
         scrollSpeed = Number(Settings.uiGet("scrollSpeed", 3))
         tileGrowth = Number(Settings.uiGet("tileGrowth", 4))
         gridSnap = Settings.uiGet("gridSnap", false) === true
@@ -688,17 +696,6 @@ Window {
     readonly property var pressStyles: [ { value: "none", label: "None" },
                                          { value: "face", label: "Face" },
                                          { value: "sink", label: "Sink" } ]
-    // a theme picked but not yet applied: the strip of its parts shows
-    property string staged: ""
-    property var stagedParts: []
-    readonly property string stagedName: {
-        for (const t of ThemeBackend.themes) if (t.id === staged) return t.name
-        return staged
-    }
-    readonly property var partLabels: ({ palette: "Colours", window: "Window", type: "Font", surfaces: "Surfaces",
-                                         transparency: "Transparency", behaviour: "Behaviour", size: "Size",
-                                         background: "Background", controls: "Controls", player: "Player",
-                                         insets: "Insets", glyphs: "Glyphs", layout: "Layout" })
     readonly property var insetLabels: ({ page: "Page", pageHeader: "Page header", header: "Search bar", tabs: "View tabs", pageTabs: "Page tabs", title: "Title bar", player: "Player bar", miniPlayer: "Mini player",
                                           panel: "Panel", row: "List row", input: "Text input", menu: "Menu", dialog: "Dialog",
                                           toast: "Toast", tooltip: "Tooltip", cardArt: "Card art", cardText: "Card text",
@@ -733,26 +730,31 @@ Window {
         all.maximized = max
         ThemeBackend.setThemeSetting("insets", all)
     }
-    function stage(id) {
-        // the same theme again is a reset: the file applied over the edits
-        if (id === ThemeBackend.activeId) { staged = ""; if (ThemeBackend.dirty) ThemeBackend.discard(); return }
-        staged = id; stagedParts = ThemeBackend.partsOfTheme(id)
+    // test hook: the Save as prompt
+    function startSave() { AppearanceDraft.saveAs(winChoice, null) }
+    // a style row's actions, under its styles: save the style in use, the
+    // user's own preset renamed or deleted, a preset file out or in
+    function styleActions(kind, current, title) {
+        const mine = ThemeBackend.presets(kind).find(pr => pr.id === current && !pr.builtIn)
+        const rows = [{ label: "Save as…", act: () => winPrompt.promptDialog("Preset name", title, (n) => { if (n) ThemeBackend.savePreset(kind, n) }) }]
+        if (mine) {
+            rows.push({ label: "Rename…", act: () => winPrompt.promptDialog("Preset name", String(mine.name), (n) => { if (n) ThemeBackend.renamePreset(kind, mine.id, n) }) })
+            rows.push({ label: "Delete", act: () => ThemeBackend.deletePreset(kind, mine.id) })
+        }
+        rows.push({ label: "Export…", act: () => Portal.saveFile("preset-export:" + kind, "Export preset", title + ".json", "Preset", ["*.json"]) })
+        rows.push({ label: "Import…", act: () => Portal.openFile("preset-import", "Import preset", "Preset", ["*.json"], false) })
+        return rows
     }
-    // Save as theme, part by part: own values, a pointer to the theme it is
-    // unchanged from, or left out. The default is own where changed, a
-    // pointer where unchanged from a theme that has it, off where the theme
-    // lacked it and nothing changed.
-    property bool saving: false
-    property string saveName: ""
-    property var saveChoice: ({})
-    function startSave() {
-        const has = ThemeBackend.partsOfTheme(ThemeBackend.activeId)
-        const c = {}
-        for (const p of ThemeBackend.themeParts())
-            c[p] = (has.indexOf(p) >= 0 || p === "palette") ? "own" : "off"
-        // the base name, without a stack of Copy and Custom on it
-        const base = ThemeBackend.activeName.replace(/( Copy| Custom)+$/, "")
-        saveChoice = c; saveName = base + (ThemeBackend.dirty ? " Custom" : " Copy"); saving = true
+    function fontFamilies() {
+        const seen = {}, out = [{ value: "", label: "Red Hat Display", sub: "default" }]
+        const fams = Qt.fontFamilies()
+        for (let i = 0; i < fams.length; i++) {
+            const f = fams[i]
+            if (!f || seen[f] || f.charAt(0) === ".") continue
+            seen[f] = true
+            out.push({ value: f, label: f, sub: "" })
+        }
+        return out
     }
     // Arrange happens on the main window's bar; this window sits over it,
     // so it steps aside and comes back on Done
@@ -886,39 +888,17 @@ Window {
         ThemeBackend.setThemeSetting("opacity", o)
     }
 
-    // theme background config {type, gradient, src, opacity, blur, options{}}
+    // the theme background {type, src, opacity, blur, colours, options{}}
     function bgCfg() { return ts("background", { type: "none" }) || { type: "none" } }
-    function bg(key, fallback) {
-        const c = bgCfg()
-        return c[key] !== undefined ? c[key] : fallback
-    }
-    // Which of the two directions BackgroundLayer will render. It
-    // treats ~45-135deg as horizontal and everything else as vertical, so the
-    // settings row has to read the string the same way the renderer does or
-    // the control shows one thing and the window draws another.
-    function gradientIsHorizontal(css) {
-        const m = String(css).match(/(-?[\d.]+)deg/)
-        if (!m) return false
-        const d = Number(m[1])
-        return d > 45 && d < 135
-    }
-
-    function bgOpt(key, fallback) {
-        const o = bgCfg().options || {}
-        return o[key] !== undefined ? o[key] : fallback
-    }
     function setBg(patch) {   // shallow-merge into the background config
         const c = bgCfg(); const next = {}
         for (const k in c) next[k] = c[k]
         for (const k in patch) next[k] = patch[k]
         ThemeBackend.setThemeSetting("background", next)
+        Theme.bgLive = null
     }
-    function setBgOpt(patch) {
-        const c = bgCfg(); const o = c.options || {}; const no = {}
-        for (const k in o) no[k] = o[k]
-        for (const k in patch) no[k] = patch[k]
-        setBg({ options: no })
-    }
+    // a dragged control: drawn now, written on release
+    function previewBg(patch) { Theme.bgLive = patch }
 
     Surface {   // translucent base over the whole window
         anchors.fill: parent
@@ -929,6 +909,8 @@ Window {
         bottomLeftRadius: Theme.windowRadiusBottom; bottomRightRadius: Theme.windowRadiusBottom
     }
     Surface {   // the page below the title bar, as the main window's below its header
+        readonly property string themeScope: "settings.page"
+        readonly property string themeLabel: "Page"
         anchors.fill: parent
         anchors.topMargin: tabsBar.y + tabsBar.height
         anchors.leftMargin: win.shaped ? 0 : win.frL
@@ -970,6 +952,8 @@ Window {
     }
 
     Surface {   // the title and the tabs' shared surface
+        readonly property string themeScope: "settings.band"
+        readonly property string themeLabel: "Title band"
         x: titleBar.x; y: titleBar.y
         width: titleBar.width
         height: tabsBar.y + tabsBar.height - titleBar.y
@@ -980,6 +964,8 @@ Window {
     // ---------- title bar ----------
     Surface {
         id: titleBar
+        readonly property string themeScope: "settings.titleBar"
+        readonly property string themeLabel: "Title bar"
         x: Theme.borderTitle ? 0 : win.frL
         y: Theme.borderTitle ? 0 : win.frTop
         width: parent.width - (Theme.borderTitle ? 0 : win.frL + win.frR)
@@ -989,6 +975,8 @@ Window {
         topRightRadius: Math.min(win.titleCap, height / 2)
         MouseArea { anchors.fill: parent; onPressed: win.startSystemMove() }
         InkText {
+            readonly property string themeScope: "settings.heading"
+            readonly property string themeLabel: "Window heading"
             anchors.verticalCenter: parent.verticalCenter
             anchors.verticalCenterOffset: (Theme.inset("title", "top") - Theme.inset("title", "bottom")) / 2
             anchors.left: parent.left
@@ -998,6 +986,8 @@ Window {
             font { pixelSize: Theme.fs(Theme.titleFontSize); family: Theme.fontFamily; weight: Theme.titleWeight }
         }
         Item {
+            readonly property string themeScope: "settings.close"
+            readonly property string themeLabel: "Close"
             anchors.right: parent.right
             anchors.rightMargin: Theme.inset("title", "right") + win.cutTitleR - (Theme.borderTitle ? 0 : win.frR)
             // on whole pixels, as the main window's buttons are
@@ -1018,6 +1008,8 @@ Window {
     // ---------- tabs ----------
     Surface {
         id: tabsBar
+        readonly property string themeScope: "settings.tabs"
+        readonly property string themeLabel: "Settings tabs"
         anchors.top: titleBar.bottom
         anchors.topMargin: win.titleGap
         x: win.shaped ? 0 : win.frL
@@ -1041,6 +1033,8 @@ Window {
             spacing: Theme.pageTabs === "segment" ? 0 : Theme.gap(Theme.pageTabGap)
             component STab: SelectTab {
                 property string key
+                readonly property string themeScope: "settings.tab." + key
+                readonly property string themeLabel: label + " tab"
                 active: win.tab === key
                 hover: stMa.containsMouse; pressed: stMa.pressed
                 style: Theme.pageTabs
@@ -1090,6 +1084,10 @@ Window {
             component SRow: Surface {
                 id: sRow
                 property string name
+                // "settings.<themeKey>": the row is one element; a row a Repeater builds has none
+                property string themeKey: ""
+                readonly property string themeScope: themeKey.length ? "settings." + themeKey : ""
+                property string themeLabel: name
                 property string desc
                 // what went wrong, on its own line under the name
                 property string error
@@ -1122,7 +1120,7 @@ Window {
                 Column {
                     id: nameCol
                     anchors.verticalCenter: head.verticalCenter
-                    anchors.left: parent.left; anchors.leftMargin: Theme.inset("settings", "left")
+                    anchors.left: parent.left; anchors.leftMargin: Theme.inset("settings", "left") + Theme.markerColumn
                     width: parent.width - anchors.leftMargin - parent.reserve
                     spacing: Theme.gap(2)
                     // width + elide, or the label paints at its IMPLICIT width
@@ -1493,92 +1491,15 @@ Window {
 
             // A background colour, picked with the colour picker rather than
             // typed as hex.
-            component SSwatch: Surface {
-                property color value: "#000000"
-                signal picked(color c)
-                anchors.right: parent.right
-                anchors.verticalCenter: parent.verticalCenter
-                width: Theme.sp(150); height: Theme.sp(24)
-                radius: Theme.radiusMd
-                role: "input"
-                borderWidth: 1
-                borderRole: swMa.containsMouse ? "accent" : "border"
-                Rectangle {
-                    id: chip
-                    anchors.left: parent.left; anchors.leftMargin: Theme.gap(5)
-                    anchors.verticalCenter: parent.verticalCenter
-                    width: Theme.sp(16); height: Theme.sp(16)
-                    radius: Theme.radiusSm
-                    color: parent.value
-                    border.color: Theme.border
-                }
-                // The value, because a row shows its current value.
-                InkText {
-                    anchors.left: chip.right; anchors.leftMargin: Theme.gap(8)
-                    anchors.verticalCenter: parent.verticalCenter
-                    text: String(parent.value).toUpperCase()
-                    ink: "textDim"
-                    font { pixelSize: Theme.fs(11); family: Theme.fontFamily }
-                }
-                MouseArea {
-                    id: swMa; anchors.fill: parent; hoverEnabled: true
-                    onClicked: colorPicker.open(parent.value, ({ commit: (c) => parent.picked(c) }))
-                }
-            }
-
-            // Point at the part you want kept. The crop is two normalised
-            // numbers, so the control is the picture and a click sets them.
-            component SCropPick: Surface {
-                id: cropPick
-                property string src: ""
-                property real px: 0.5
-                property real py: 0.5
-                signal picked(real x, real y)
-                anchors.right: parent.right
-                anchors.verticalCenter: parent.verticalCenter
-                width: Theme.sp(180)
-                // follow the picture's own shape, so the click maps straight
-                // onto it with no letterboxing to correct for
-                height: Math.round(width * (cropImg.sourceSize.width > 0
-                        ? cropImg.sourceSize.height / cropImg.sourceSize.width : 0.5625))
-                radius: Theme.radiusSm
-                role: "button"
-                borderRole: "border"
-                clip: true
-                Image {
-                    id: cropImg
-                    anchors.fill: parent
-                    source: cropPick.src
-                    fillMode: Image.PreserveAspectFit
-                    asynchronous: true
-                    cache: true
-                }
-                Rectangle {
-                    x: Math.round(cropPick.px * cropPick.width) - width / 2
-                    y: Math.round(cropPick.py * cropPick.height) - height / 2
-                    width: Theme.ctl(14); height: Theme.ctl(14)
-                    radius: Theme.pill(width / 2)
-                    color: "transparent"
-                    border.color: "#ffffff"; border.width: 2
-                    Rectangle { anchors.centerIn: parent; width: 2; height: 2
-                                color: "#ffffff" }
-                }
-                MouseArea {
-                    anchors.fill: parent
-                    onClicked: (m) => cropPick.picked(
-                        Math.max(0, Math.min(1, m.x / cropPick.width)),
-                        Math.max(0, Math.min(1, m.y / cropPick.height)))
-                }
-            }
-
             // The list form: one chip per colour, click to change, right-click
             // to drop, + to add. The comma-separated string stays the storage
             // format; nobody has to read or write it.
             component SSwatchList: Item {
                 id: swList
                 property string csv: ""
-                property int minCount: 2
+                property int minCount: 1
                 signal changed(string csv)
+                signal previewed(string csv)
                 readonly property var parts: csv.split(",").map((c) => c.trim()).filter((c) => c.length > 0)
                 anchors.right: parent.right
                 anchors.verticalCenter: parent.verticalCenter
@@ -1616,16 +1537,23 @@ Window {
                                ink: "textDim" }
                         MouseArea {
                             id: addMa; anchors.fill: parent; hoverEnabled: true
-                            onClicked: colorPicker.open(
-                                swList.parts.length ? swList.parts[swList.parts.length - 1] : "#4a9eff",
-                                ({ commit: (c) => swList.append(c) }))
+                            onClicked: {
+                                const seed = swList.parts.length ? swList.parts[swList.parts.length - 1] : "#4a9eff"
+                                // the seed itself is what a cancel previews: the list as it was
+                                tintPickerWin.open(seed, ({ at: parent, commit: (c) => swList.append(c),
+                                    preview: (c) => swList.previewed(String(c) === seed ? swList.csv
+                                                                     : swList.parts.concat([String(c)]).join(",")) }))
+                            }
                         }
                     }
+                    // laid out right to left, so the list goes in backwards and reads in order
                     Repeater {
-                        model: swList.parts
+                        model: swList.parts.slice().reverse()
                         Rectangle {
+                            id: chip
                             required property int index
                             required property string modelData
+                            readonly property int at: swList.parts.length - 1 - index
                             width: Theme.sp(22); height: Theme.sp(22)
                             radius: Theme.radiusSm
                             color: modelData
@@ -1636,154 +1564,11 @@ Window {
                                 acceptedButtons: Qt.LeftButton | Qt.RightButton
                                 onClicked: (m) => {
                                     if (m.button === Qt.RightButton) {
-                                        // the last two are the gradient; a
-                                        // background with one colour is not one
                                         if (swList.parts.length > swList.minCount)
-                                            swList.removeAt(index)
+                                            swList.removeAt(chip.at)
                                     } else {
-                                        colorPicker.open(modelData, ({ commit: (c) => swList.replaceAt(index, c) }))
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
-            // A gradient is edited, not pasted; the CSS string stays the storage format
-            // because BackgroundLayer parses it and shared themes carry it. Direction is two
-            // options, not an angle: the renderer snaps every angle to vertical or horizontal.
-            component SGradient: Item {
-                id: grad
-                property string css: ""
-                signal changed(string css)
-
-                anchors.right: parent.right
-                anchors.verticalCenter: parent.verticalCenter
-                width: Theme.sp(150)
-                height: Theme.sp(58)
-
-                // -- the same shape BackgroundLayer.parseCssGradient reads --
-                readonly property var parsed: {
-                    const inner = String(css).replace(/^.*linear-gradient\(/i, "").replace(/\)\s*$/, "")
-                    const parts = inner.split(",").map((x) => x.trim()).filter((x) => x.length > 0)
-                    let deg = 180, start = 0
-                    if (parts.length && /deg|to /i.test(parts[0])) {
-                        const m = parts[0].match(/(-?[\d.]+)deg/)
-                        deg = m ? Number(m[1]) : 180
-                        start = 1
-                    }
-                    const cs = parts.slice(start)
-                    const stops = []
-                    for (let i = 0; i < cs.length; ++i) {
-                        const pm = cs[i].match(/(-?[\d.]+)%/)
-                        const col = cs[i].replace(/\s*-?[\d.]+%\s*/, "").trim()
-                        const pos = pm ? Number(pm[1]) / 100 : (cs.length > 1 ? i / (cs.length - 1) : 0)
-                        if (col) stops.push({ pos: Math.max(0, Math.min(1, pos)), color: col })
-                    }
-                    if (stops.length < 2)
-                        return { deg: deg, stops: [{ pos: 0, color: "#12203a" }, { pos: 1, color: "#0a0f1a" }] }
-                    stops.sort((a, b) => a.pos - b.pos)
-                    return { deg: deg, stops: stops }
-                }
-                readonly property bool vertical: !(parsed.deg > 45 && parsed.deg < 135)
-
-                function emit_(deg, stops) {
-                    const body = stops.slice().sort((a, b) => a.pos - b.pos)
-                        .map((s) => s.color + " " + Math.round(s.pos * 100) + "%").join(", ")
-                    changed("linear-gradient(" + Math.round(deg) + "deg, " + body + ")")
-                }
-                function setStopColor(i, c) {
-                    const st = parsed.stops.map((s) => ({ pos: s.pos, color: s.color }))
-                    st[i].color = String(c); emit_(parsed.deg, st)
-                }
-                function setStopPos(i, p) {
-                    const st = parsed.stops.map((s) => ({ pos: s.pos, color: s.color }))
-                    st[i].pos = Math.max(0, Math.min(1, p)); emit_(parsed.deg, st)
-                }
-                function addStop(p) {
-                    const st = parsed.stops.map((s) => ({ pos: s.pos, color: s.color }))
-                    // the colour already there, so a new stop starts invisible
-                    // and becomes whatever you then choose
-                    let near = st[0].color
-                    for (const s of st) if (s.pos <= p) near = s.color
-                    st.push({ pos: Math.max(0, Math.min(1, p)), color: near })
-                    emit_(parsed.deg, st)
-                }
-                function removeStop(i) {
-                    if (parsed.stops.length <= 2) return   // two is a gradient; one is a colour
-                    const st = parsed.stops.map((s) => ({ pos: s.pos, color: s.color }))
-                    st.splice(i, 1); emit_(parsed.deg, st)
-                }
-
-                Column {
-                    anchors.fill: parent
-                    spacing: Theme.gap(6)
-
-                    // live preview, drawn the way the background will draw it
-                    Rectangle {
-                        id: bar
-                        width: parent.width
-                        height: Theme.sp(26)
-                        radius: Theme.radiusSm
-                        border.color: Theme.border
-                        gradient: Gradient {
-                            orientation: grad.vertical ? Gradient.Vertical : Gradient.Horizontal
-                            GradientStop { position: grad.parsed.stops[0].pos
-                                           color: grad.parsed.stops[0].color }
-                            GradientStop { position: grad.parsed.stops[1].pos
-                                           color: grad.parsed.stops[1].color }
-                            GradientStop { position: grad.parsed.stops.length > 2 ? grad.parsed.stops[2].pos : 1
-                                           color: grad.parsed.stops.length > 2 ? grad.parsed.stops[2].color
-                                                                              : grad.parsed.stops[1].color }
-                            GradientStop { position: grad.parsed.stops.length > 3 ? grad.parsed.stops[3].pos : 1
-                                           color: grad.parsed.stops.length > 3 ? grad.parsed.stops[3].color
-                                                                              : grad.parsed.stops[grad.parsed.stops.length - 1].color }
-                        }
-                        // click the bar where there is no handle to add one
-                        MouseArea {
-                            anchors.fill: parent
-                            onClicked: (m) => grad.addStop(m.x / width)
-                        }
-                    }
-
-                    // the stops, on a rail under the bar
-                    Item {
-                        width: parent.width
-                        height: Theme.sp(16)
-                        Surface {
-                            anchors.verticalCenter: parent.verticalCenter
-                            width: parent.width; height: 1
-                            role: "border"
-                        }
-                        Repeater {
-                            model: grad.parsed.stops.length
-                            Rectangle {
-                                required property int index
-                                readonly property var st: grad.parsed.stops[index]
-                                x: st.pos * (parent.width - width)
-                                anchors.verticalCenter: parent.verticalCenter
-                                width: Theme.sp(14); height: Theme.sp(14)
-                                radius: width / 2
-                                color: st.color
-                                border.color: hMa.containsMouse || hMa.drag.active
-                                              ? Theme.accent : Theme.border
-                                border.width: hMa.containsMouse || hMa.drag.active ? 2 : 1
-                                MouseArea {
-                                    id: hMa
-                                    anchors.fill: parent
-                                    hoverEnabled: true
-                                    acceptedButtons: Qt.LeftButton | Qt.RightButton
-                                    drag.target: parent
-                                    drag.axis: Drag.XAxis
-                                    drag.minimumX: 0
-                                    drag.maximumX: parent.parent.width - parent.width
-                                    drag.threshold: 3
-                                    onReleased: if (drag.active)
-                                        grad.setStopPos(index, parent.x / (parent.parent.width - parent.width))
-                                    onClicked: (m) => {
-                                        if (m.button === Qt.RightButton) grad.removeStop(index)
-                                        else colorPicker.open(st.color, ({ commit: (c) => grad.setStopColor(index, c) }))
+                                        tintPickerWin.open(modelData, ({ at: parent, commit: (c) => swList.replaceAt(chip.at, c),
+                                            preview: (c) => { const a = swList.parts.slice(); a[chip.at] = String(c); swList.previewed(a.join(",")) } }))
                                     }
                                 }
                             }
@@ -1830,6 +1615,7 @@ Window {
                 width: col.width
 
                 SRow {
+                    themeKey: "source"
                     name: "Source"
                     SSelect { value: Settings.homeSource
                               options: [ { value: "ytmusic", label: "YouTube Music" },
@@ -1837,6 +1623,7 @@ Window {
                               onPicked: (v) => Settings.homeSource = v }
                 }
                 SRow {
+                    themeKey: "prefetchNextTrack"
                     name: "Prefetch next track"
                     desc: pfS.shown === 0 ? "Immediately"
                           : "At " + Math.round(pfS.shown) + "%"
@@ -1844,17 +1631,20 @@ Window {
                               onCommitted: (v) => Settings.prefetchPercent = Math.round(v) }
                 }
                 SRow {
+                    themeKey: "crossfade"
                     name: "Crossfade"
                     desc: cfS.shown === 0 ? "Off" : cfS.shown.toFixed(1) + "s"
                     SSlider { id: cfS; from: 0; to: 12; step: 0.5; value: Settings.crossfadeSeconds
                               onCommitted: (v) => Settings.crossfadeSeconds = v }
                 }
                 SRow {
+                    themeKey: "crossfadeOnSkip"
                     name: "Crossfade on skip"
                     SToggle { checked: win.cfOnSkip
                               onToggled: (v) => { win.cfOnSkip = v; Settings.uiSet("crossfadeOnSkip", v) } }
                 }
                 SRow {
+                    themeKey: "videoQuality"
                     name: "Video quality"
                     // SSelect matches on strings; the setting is stored as a number
                     SSelect { value: String(Settings.uiGet("videoQuality", 720))
@@ -1863,6 +1653,7 @@ Window {
                               onPicked: (v) => { value = v; Settings.uiSet("videoQuality", Number(v)) } }
                 }
                 SRow {
+                    themeKey: "videoFit"
                     name: "Video fit"
                     SSelect { value: String(Settings.uiGet("videoFit", "fill"))
                               options: [{ value: "fill", label: "Fill" }, { value: "fit", label: "Fit" },
@@ -1870,28 +1661,33 @@ Window {
                               onPicked: (v) => { value = v; Settings.uiSet("videoFit", v) } }
                 }
                 SRow {
+                    themeKey: "overlayControls"
                     name: "Overlay controls"
                     SSelect { value: String(Settings.uiGet("detachedControls", "bar"))
                               options: [{ value: "bar", label: "Off" }, { value: "over", label: "On" }]
                               onPicked: (v) => { value = v; Settings.uiSet("detachedControls", v) } }
                 }
                 SRow {
+                    themeKey: "miniPlayerWithAWindowOpen"
                     name: "Mini player with a window open"
                     SSelect { value: Settings.uiGet("detachedHideBar", false) === true ? "hide" : "show"
                               options: [{ value: "show", label: "Show" }, { value: "hide", label: "Hide" }]
                               onPicked: (v) => { value = v; Settings.uiSet("detachedHideBar", v === "hide") } }
                 }
                 SRow {
+                    themeKey: "skipSilence"
                     name: "Skip silence"
                     SToggle { checked: Settings.silenceSkip
                               onToggled: (v) => Settings.silenceSkip = v }
                 }
                 SRow {
+                    themeKey: "discordRichPresence"
                     name: "Discord Rich Presence"
                     SToggle { checked: Settings.discordStatus
                               onToggled: (v) => Settings.discordStatus = v }
                 }
                 SRow {
+                    themeKey: "checkAutomatically"
                     objectName: "checkUpdatesRow"
                     visible: win.updatable
                     name: "Check automatically"
@@ -1899,6 +1695,7 @@ Window {
                               onToggled: (v) => { win.checkUpdates = v; Settings.uiSet("checkUpdates", v) } }
                 }
                 SRow {
+                    themeKey: "updates"
                     objectName: "updatesRow"
                     visible: win.updatable
                     reserve: 300
@@ -1923,6 +1720,7 @@ Window {
                     }
                 }
                 SRow {
+                    themeKey: "addToLibrary"
                     name: "Add to Library"
                     SSelect { value: String(Settings.uiGet("libraryDefault", "library"))
                               options: [ { value: "library", label: "Add only" },
@@ -1930,6 +1728,7 @@ Window {
                               onPicked: (v) => { value = v; Settings.uiSet("libraryDefault", v) } }
                 }
                 SRow {
+                    themeKey: "addToPlaylist"
                     name: "Add to Playlist"
                     SSelect { value: String(Settings.uiGet("playlistDefault", "playlist"))
                               options: [ { value: "playlist", label: "Add only" },
@@ -1937,6 +1736,7 @@ Window {
                               onPicked: (v) => { value = v; Settings.uiSet("playlistDefault", v) } }
                 }
                 SRow {
+                    themeKey: "thumbnailQuality"
                     name: "Thumbnail quality"
                     SSelect { value: String(Settings.uiGet("thumbQuality", "medium"))
                               options: [ { value: "low", label: "Low" },
@@ -1945,6 +1745,7 @@ Window {
                               onPicked: (v) => { value = v; Settings.uiSet("thumbQuality", v) } }
                 }
                 SRow {
+                    themeKey: "scrollSpeed"
                     name: "Scroll speed"
                     desc: Math.round(scS.shown) + (Math.round(scS.shown) === 1 ? " row" : " rows")
                     SSlider { id: scS; from: 1; to: 10; step: 1; value: win.scrollSpeed
@@ -1952,6 +1753,7 @@ Window {
                                                     Settings.uiSet("scrollSpeed", Math.round(v)) } }
                 }
                 SRow {
+                    themeKey: "tileGrowth"
                     name: "Tile growth"
                     desc: (Math.round(tgS.shown * 10) / 10) + "%"
                     SSlider { id: tgS; from: 0; to: 8; step: 0.5
@@ -1960,17 +1762,20 @@ Window {
                                                     Settings.uiSet("tileGrowth", win.tileGrowth) } }
                 }
                 SRow {
+                    themeKey: "fractionalScalingFix"
                     name: "Fractional scaling fix"
                     desc: win.gridStep > 1 ? "" : "Not needed at this scale"
                     SToggle { checked: win.gridSnap
                               onToggled: (v) => { win.gridSnap = v; Settings.uiSet("gridSnap", v) } }
                 }
                 SRow {
+                    themeKey: "downloadFolder"
                     name: "Download folder"
                     desc: Settings.downloadPath
                     Item { }
                 }
                 SRow {
+                    themeKey: "importLocalFiles"
                     name: "Import local files"
                     SBtn { anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
                            label: "Import…"; onClicked: importDialog.open() }
@@ -1983,6 +1788,7 @@ Window {
                 width: col.width
 
                 SRow {
+                    themeKey: "accountProfile"
                     // One choice: a browser is an account as a profile is, and
                     // a signed-in one says whose it is.
                     name: "Account/Profile"
@@ -1997,6 +1803,19 @@ Window {
                               } }
                 }
                 SRow {
+                    themeKey: "subscribeMode"
+                    // only a signed-in browser has two places to subscribe
+                    visible: Settings.cookieSource === "browser"
+                    name: "Subscribe"
+                    SSelect { objectName: "subscribeMode"
+                              value: Settings.subscribeMode
+                              options: [ { value: "ask", label: "Ask" },
+                                         { value: "youtube", label: "On YouTube" },
+                                         { value: "melo", label: "Only in melo" } ]
+                              onPicked: (v) => Settings.subscribeMode = v }
+                }
+                SRow {
+                    themeKey: "playbackCookies"
                     name: "Playback cookies"
                     visible: Settings.cookieSource !== "browser"
                     Row {
@@ -2017,6 +1836,8 @@ Window {
                     }
                 }
                 Item {   // profile management strip
+                    readonly property string themeScope: "settings.profiles"
+                    readonly property string themeLabel: "Profiles"
                     visible: Settings.cookieSource === "guest"
                     width: col.width; height: 30
                     Row {
@@ -2024,6 +1845,8 @@ Window {
                         anchors.verticalCenter: parent.verticalCenter
                         spacing: Theme.gap(6)
                         SBtn { id: newProfileBtn; label: "New"
+                               readonly property string themeScope: "settings.profiles.new"
+                               readonly property string themeLabel: "New profile"
                                // a refused name is asked again with what was wrong
                                function ask(title, initial) {
                                    winPrompt.promptDialog(title, initial, (name) => {
@@ -2039,6 +1862,8 @@ Window {
                                }
                                onClicked: newProfileBtn.ask("New profile name", "") }
                         SBtn { id: renameProfileBtn; label: "Rename"
+                               readonly property string themeScope: "settings.profiles.rename"
+                               readonly property string themeLabel: "Rename profile"
                                function ask(title, initial) {
                                    winPrompt.promptDialog(title, initial, (name) => {
                                        if (!name || !name.trim()) return
@@ -2054,6 +1879,8 @@ Window {
                                }
                                onClicked: renameProfileBtn.ask("Rename profile", Settings.cookieProfile) }
                         SBtn { label: "Delete"; danger: true
+                               readonly property string themeScope: "settings.profiles.delete"
+                               readonly property string themeLabel: "Delete profile"
                                visible: win.cookieProfiles.length > 1
                                onClicked: winPrompt.confirmDialog(
                                    "Delete profile \"" + Settings.cookieProfile + "\"?", (ok) => {
@@ -2068,6 +1895,7 @@ Window {
                     }
                 }
                 SRow {
+                    themeKey: "importBrowserCookies"
                     visible: Settings.cookieSource === "guest"
                     name: "Import browser cookies"
                     desc: win.importFailed ? "" : win.importResult
@@ -2103,6 +1931,7 @@ Window {
                     }
                 }
                 SRow {
+                    themeKey: "resetGuestSession"
                     visible: Settings.cookieSource === "guest"
                     name: "Reset guest session"
                     SBtn { anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
@@ -2113,6 +1942,7 @@ Window {
                                    { profile: Settings.cookieProfile }, () => win.guestReset()) }) }
                 }
                 SRow {
+                    themeKey: "improveRecommendations"
                     // there is nothing to report to without a session
                     visible: Settings.cookieSource !== "none"
                     name: "Improve recommendations"
@@ -2120,6 +1950,7 @@ Window {
                               onToggled: (v) => Settings.sendPlayback = v }
                 }
                 SRow {
+                    themeKey: "youtubeLanguage"
                     name: "YouTube language"
                     SearchSelect {
                         options: Locales.options(win.localeList)
@@ -2129,6 +1960,7 @@ Window {
                     }
                 }
                 SRow {
+                    themeKey: "youtubeRegion"
                     name: "YouTube region"
                     SearchSelect {
                         options: Locales.regionOptions(win.regionList)
@@ -2138,11 +1970,13 @@ Window {
                     }
                 }
                 SRow {
+                    themeKey: "autoGeneratedLyrics"
                     name: "Auto-generated lyrics"
                     SToggle { checked: Settings.lyricsAutoCaptions
                               onToggled: (v) => Settings.lyricsAutoCaptions = v }
                 }
                 SRow {
+                    themeKey: "ytDlpChannel"
                     name: "yt-dlp channel"
                     SSelect { value: Settings.ytdlpChannel
                               options: [ { value: "stable", label: "Stable" },
@@ -2151,6 +1985,7 @@ Window {
                                                            () => Settings.refresh()) }
                 }
                 SRow {
+                    themeKey: "autoTagNewTracks"
                     name: "Auto-tag new tracks"
                     SToggle { checked: Settings.metadataAutoEnrich === "new"
                               onToggled: (v) => Settings.metadataAutoEnrich = v ? "new" : "off" }
@@ -2158,24 +1993,28 @@ Window {
                 // which services tagging may contact — auto-tag, the library's
                 // auto-tag button and the metadata editor's lookup alike
                 SRow {
+                    themeKey: "tagWithYouTubeMusic"
                     visible: win.autoTagOn
                     name: "Tag with YouTube Music"
                     SToggle { checked: Settings.tagYoutubeMusic
                               onToggled: (v) => Settings.tagYoutubeMusic = v }
                 }
                 SRow {
+                    themeKey: "tagWithMusicBrainz"
                     visible: win.autoTagOn
                     name: "Tag with MusicBrainz"
                     SToggle { checked: Settings.tagMusicBrainz
                               onToggled: (v) => Settings.tagMusicBrainz = v }
                 }
                 SRow {
+                    themeKey: "tagWithDeezer"
                     visible: win.autoTagOn
                     name: "Tag with Deezer"
                     SToggle { checked: Settings.tagDeezer
                               onToggled: (v) => Settings.tagDeezer = v }
                 }
                 SRow {
+                    themeKey: "tagWithLastFm"
                     visible: win.autoTagOn
                     name: "Tag with Last.fm"
                     SToggle { checked: Settings.tagLastfm
@@ -2184,6 +2023,7 @@ Window {
                 // Last.fm is asked only with a key, so the key sits under its
                 // switch and says so while it is missing.
                 SRow {
+                    themeKey: "lastFmAPIKey"
                     visible: win.autoTagOn && Settings.tagLastfm
                     name: "Last.fm API key"
                     desc: Settings.lastfmApiKey.length ? "" : "Required · last.fm/api"
@@ -2192,6 +2032,7 @@ Window {
                              onCommitted: (v) => Settings.lastfmApiKey = v }
                 }
                 SRow {
+                    themeKey: "autoTagLibrary"
                     name: "Auto-tag library"
                     desc: win.enrichFailed ? "" : win.enrichResult
                     error: win.enrichFail ? win.enrichFail.text : ""
@@ -2229,6 +2070,7 @@ Window {
                     }
                 }
                 SRow {
+                    themeKey: "artPriority"
                     name: "Art priority"
                     SSelect { value: String(Settings.uiGet("artPriority", "album"))
                               options: [ { value: "album", label: "Album art" },
@@ -2236,6 +2078,7 @@ Window {
                               onPicked: (v) => { value = v; Settings.uiSet("artPriority", v) } }
                 }
                 SRow {
+                    themeKey: "downloadAll"
                     name: "Download all"
                     SBtn {
                         anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
@@ -2250,20 +2093,470 @@ Window {
             }
 
             // ============ APPEARANCE ============
+            // The theme as melo in it, its tints, its shape and font; every
+            // other part is edited on the thing itself (Edit…).
             Column {
                 visible: win.tab === "appearance"
                 width: col.width
                 SRow {
-                    name: "Mode"
-                    SSelect { value: win.simpleAppearance ? "simple" : "full"
-                              options: [ { value: "simple", label: "Simple" },
-                                         { value: "full", label: "Full" } ]
-                              onPicked: (v) => { win.simpleAppearance = v === "simple"
-                                                 Settings.uiSet("appearanceMode", v) } }
+                    themeKey: "theme"
+                    name: "Theme"
+                    SBtn {
+                        objectName: "allThemesButton"
+                        anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
+                        label: "All themes… (" + ThemeBackend.themes.length + ")"
+                        onClicked: { allThemesLoader.active = true; (allThemesLoader.item as AllThemesWindow).openBeside(win) }
+                    }
                 }
+                // the worn theme, the favourites and the recently worn, one row;
+                // the cells' outer half-gaps sit outside the insets, so the tiles
+                // line up with the row's label and control
+                ThemeShelf {
+                    id: themeShelf
+                    x: Theme.inset("settings", "left") - gap / 2
+                    width: col.width - Theme.inset("settings", "left") - Theme.inset("settings", "right") + gap
+                    currentId: ThemeBackend.activeId
+                    onPickRequested: (id) => AppearanceDraft.pick(id, winChoice)
+                    onMenuRequested: (id, at, point) => {
+                        const p = at.mapToItem(null, point.x, point.y)
+                        const fav = Prefs.favourites(Settings).indexOf(id) >= 0
+                        winMenu.openAt(win, p.x, p.y, AppearanceDraft.tileRows(id, winChoice, (t) => {
+                            allThemesLoader.active = true
+                            const aw = allThemesLoader.item as AllThemesWindow
+                            aw.openBeside(win)
+                            aw.takeParts(t)
+                        }, fav, (t) => Prefs.toggleFavourite(Settings, t)))
+                    }
+                }
+                Flow {
+                    width: col.width - Theme.inset("settings", "left") - Theme.inset("settings", "right")
+                    x: Theme.inset("settings", "left")
+                    topPadding: Theme.gap(6)
+                    spacing: Theme.gap(6)
+                    SBtn { objectName: "settingsEdit"; label: "Edit…"
+                           readonly property string themeScope: "settings.theme.edit"
+                           readonly property string themeLabel: "Edit theme"
+                           onClicked: win.editAppearanceRequested() }
+                    SBtn { visible: ThemeBackend.dirty && !ThemeBackend.activeBuiltIn; label: "Save"
+                           readonly property string themeScope: "settings.theme.save"
+                           readonly property string themeLabel: "Save theme"
+                           onClicked: AppearanceDraft.save() }
+                    SBtn { label: "Save as…"; onClicked: AppearanceDraft.saveAs(winChoice, null)
+                           readonly property string themeScope: "settings.theme.saveAs"
+                           readonly property string themeLabel: "Save theme as" }
+                    SBtn { visible: ThemeBackend.dirty; label: "Discard"; onClicked: AppearanceDraft.discard(winChoice)
+                           readonly property string themeScope: "settings.theme.discard"
+                           readonly property string themeLabel: "Discard changes" }
+                    SBtn { label: "Export"
+                           readonly property string themeScope: "settings.theme.export"
+                           readonly property string themeLabel: "Export theme"
+                           onClicked: Portal.saveFile("theme-export", "Export theme",
+                               ThemeBackend.activeName + ".json", "Theme", ["*.json"]) }
+                    SBtn { label: "Import"
+                           readonly property string themeScope: "settings.theme.import"
+                           readonly property string themeLabel: "Import theme"
+                           onClicked: Portal.openFile("theme-import", "Import theme",
+                               "Theme", ["*.json"], false) }
+                    SBtn { visible: !ThemeBackend.activeBuiltIn
+                           readonly property string themeScope: "settings.theme.delete"
+                           readonly property string themeLabel: "Delete theme"
+                           label: "Delete"; danger: true
+                           onClicked: winPrompt.confirmDialog(
+                               "Delete theme \"" + ThemeBackend.activeName + "\"?",
+                               (ok) => { if (ok === true) ThemeBackend.deleteTheme(ThemeBackend.activeId) }) }
+                }
+                InkText {
+                    readonly property string themeScope: "settings.theme.notice"
+                    readonly property string themeLabel: "Theme notice"
+                    visible: win.themeNotice.length > 0
+                    x: Theme.inset("settings", "left")
+                    width: col.width - x - Theme.inset("settings", "right")
+                    text: win.themeNotice
+                    ink: win.themeNoticeBad ? "danger" : "textDim"
+                    wrapMode: Text.Wrap
+                    font { pixelSize: Theme.fs(11); family: Theme.fontFamily }
+                }
+                // the window background: its type by picture, then the same four controls for every type
                 Column {
+                    id: bgSec
+                    objectName: "bgSection"
                     width: col.width
-                    visible: !win.simpleAppearance
+                    readonly property var cfg: win.bgCfg()
+                    readonly property string type: Bg.typeOf(cfg)
+                    readonly property var motion: Bg.motionSpec(cfg)
+                    readonly property var amount: Bg.amountSpec(cfg)
+                    readonly property var shownColours: Bg.colours(cfg, Theme.backgroundColours)
+                    SRow {
+                        themeKey: "background"
+                        objectName: "bgRow:type"
+                        name: "Background"
+                        reserve: Theme.sp(200)
+                        StylePicker {
+                            objectName: "bgPick"
+                            menu: winMenu
+                            options: Bg.TYPES.map(t => ({ value: t.value, label: t.label, preview: "variant:background:bi-bg-" + t.value }))
+                            value: bgSec.type
+                            onPicked: (v) => { if (v !== bgSec.type) { Theme.bgLive = null; ThemeBackend.applyPreset("background", "bi-bg-" + v) } }
+                        }
+                    }
+                    SRow {
+                        themeKey: "colours"
+                        objectName: "bgRow:colours"
+                        visible: Bg.shows(bgSec.cfg, "colours")
+                        name: "Colours"
+                        reserve: Theme.sp(360)
+                        Row {
+                            anchors.right: parent.right
+                            anchors.verticalCenter: parent.verticalCenter
+                            spacing: Theme.gap(6)
+                            SSwatchList {
+                                objectName: "bgColours"
+                                anchors.right: undefined
+                                anchors.verticalCenter: parent.verticalCenter
+                                width: (bgSec.shownColours.length + 1) * Theme.sp(26)
+                                visible: Bg.colourMode(bgSec.cfg) === "custom"
+                                csv: bgSec.shownColours.join(",")
+                                onChanged: (v) => win.setBg({ colours: Bg.split(v) })
+                                onPreviewed: (v) => win.previewBg({ colours: Bg.split(v) })
+                            }
+                            SSelect {
+                                objectName: "bgColourMode"
+                                anchors.right: undefined
+                                width: Theme.sp(96)
+                                value: Bg.colourMode(bgSec.cfg)
+                                options: [{ value: "theme", label: "Theme" }, { value: "custom", label: "Custom" }]
+                                onPicked: (v) => win.setBg({ colours: v === "theme" ? "theme" : bgSec.shownColours.slice() })
+                            }
+                        }
+                    }
+                    SRow {
+                        themeKey: "direction"
+                        objectName: "bgRow:direction"
+                        visible: Bg.shows(bgSec.cfg, "direction")
+                        name: "Direction"
+                        SSelect {
+                            value: Bg.horizontal(bgSec.cfg) ? "horizontal" : "vertical"
+                            options: [{ value: "vertical", label: "Vertical" }, { value: "horizontal", label: "Horizontal" }]
+                            onPicked: (v) => win.setBg(bgSec.cfg.colours === undefined
+                                                       ? { direction: v, colours: bgSec.shownColours.slice() } : { direction: v })
+                        }
+                    }
+                    SRow {
+                        themeKey: "picture"
+                        objectName: "bgRow:image"
+                        visible: Bg.shows(bgSec.cfg, "image")
+                        name: "Picture"
+                        desc: String(bgSec.cfg.src || "").replace(/^.*\//, "")
+                        SBtn {
+                            objectName: "bgChoose"
+                            anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
+                            label: "Choose…"
+                            onClicked: bgFileDialog.open()
+                        }
+                    }
+                    SRow {
+                        themeKey: "fit"
+                        objectName: "bgRow:fit"
+                        visible: Bg.shows(bgSec.cfg, "image")
+                        name: "Fit"
+                        SSelect {
+                            value: String(bgSec.cfg.size || "cover")
+                            options: [{ value: "cover", label: "Fill" }, { value: "contain", label: "Fit" }, { value: "stretch", label: "Stretch" }]
+                            onPicked: (v) => win.setBg({ size: v })
+                        }
+                    }
+                    SRow {
+                        themeKey: "motion"
+                        objectName: "bgRow:motion"
+                        visible: Bg.shows(bgSec.cfg, "motion")
+                        name: "Motion"
+                        desc: motionS.shown <= 0.001 ? "Still" : motionS.shown.toFixed(2)
+                        SSlider {
+                            id: motionS
+                            from: 0; to: bgSec.motion ? bgSec.motion.to : 1; step: 0.05
+                            value: Bg.get(bgSec.cfg, "motion")
+                            onLiveChanged: if (dragging) win.previewBg(Bg.patch(bgSec.cfg, "motion", Math.round(live * 100) / 100))
+                            onCommitted: (v) => win.setBg(Bg.patch(bgSec.cfg, "motion", Math.round(v * 100) / 100))
+                        }
+                    }
+                    SRow {
+                        themeKey: "amount"
+                        objectName: "bgRow:amount"
+                        visible: Bg.shows(bgSec.cfg, "amount")
+                        name: bgSec.type === "image" ? "Blur" : "Amount"
+                        desc: String(Math.round(amountS.shown))
+                        SSlider {
+                            id: amountS
+                            from: bgSec.amount ? bgSec.amount.from : 0; to: bgSec.amount ? bgSec.amount.to : 1
+                            step: bgSec.amount ? bgSec.amount.step : 1
+                            value: Bg.get(bgSec.cfg, "amount")
+                            onLiveChanged: if (dragging) win.previewBg(Bg.patch(bgSec.cfg, "amount", Math.round(live)))
+                            onCommitted: (v) => win.setBg(Bg.patch(bgSec.cfg, "amount", Math.round(v)))
+                        }
+                    }
+                    SRow {
+                        themeKey: "opacity"
+                        objectName: "bgRow:opacity"
+                        visible: Bg.shows(bgSec.cfg, "opacity")
+                        name: "Opacity"
+                        desc: Math.round(opS.shown * 100) + "%"
+                        SSlider {
+                            id: opS
+                            from: 0; to: 1; step: 0.01
+                            value: Bg.opacityOf(bgSec.cfg)
+                            onLiveChanged: if (dragging) win.previewBg({ opacity: Math.round(live * 100) / 100 })
+                            onCommitted: (v) => win.setBg({ opacity: Math.round(v * 100) / 100 })
+                        }
+                    }
+                    SRow {
+                        themeKey: "depth"
+                        objectName: "bgRow:depth"
+                        visible: Bg.shows(bgSec.cfg, "opacity")
+                        name: "Depth"
+                        SSelect {
+                            objectName: "bgDepth"
+                            width: Theme.sp(140)
+                            value: Bg.depthOf(bgSec.cfg)
+                            options: Bg.DEPTHS
+                            onPicked: (v) => win.setBg({ depth: v })
+                        }
+                    }
+                }
+                Item { width: 1; height: Theme.gap(6) }
+                InkText {
+                    readonly property string themeScope: "settings.tintsHeading"
+                    readonly property string themeLabel: "Tints heading"
+                    x: Theme.inset("settings", "left")
+                    height: Theme.sp(30); verticalAlignment: Text.AlignVCenter
+                    text: "TINTS"
+                    ink: "textFaint"
+                    font { pixelSize: Theme.fs(10); weight: Theme.weightBold; family: Theme.fontFamily; letterSpacing: 0.5 }
+                }
+                // over every colour, tinted or not
+                SRow {
+                    id: allRow
+                    themeKey: "allColours"
+                    objectName: "tintRow:All colours"
+                    readonly property var shift: ThemeBackend.allShift
+                    readonly property bool shifted: shift.hmode === "set" || shift.l !== 0 || shift.c !== 1 || shift.h % 360 !== 0
+                    name: "All colours"
+                    SBtn {
+                        objectName: "allShiftReset"
+                        label: "Reset"
+                        visible: allRow.shifted
+                        anchors.right: parent.right
+                        anchors.verticalCenter: parent.verticalCenter
+                        onClicked: ThemeBackend.setAllShift(0, 1, 0)
+                    }
+                }
+                TintShiftRows {
+                    readonly property string themeScope: "settings.allColoursShift"
+                    readonly property string themeLabel: "All colours shift"
+                    menu: winMenu
+                    x: Theme.inset("settings", "left") - Theme.gap(10)
+                    width: col.width - Theme.inset("settings", "left") - Theme.inset("settings", "right") + Theme.gap(10)
+                    all: true
+                }
+                // the theme's tints, recoloured here; made, named and assigned in the editor
+                Repeater {
+                    model: ThemeBackend.tints
+                    SRow {
+                        id: tintRow
+                        required property var modelData
+                        objectName: "tintRow:" + modelData.name
+                        name: modelData.name
+                        // hovering a tint outlines its places in melo's windows
+                        HoverHandler {
+                            onHoveredChanged: ThemeEdit.outlineRoles = hovered ? tintRow.modelData.roles : []
+                        }
+                        Rectangle {
+                            objectName: "tintSwatch:" + tintRow.modelData.name
+                            width: Theme.ctl(36); height: Theme.sp(22); radius: Theme.radiusMd
+                            anchors.right: parent.right
+                            anchors.verticalCenter: parent.verticalCenter
+                            color: tintRow.modelData.colour
+                            border.width: 1
+                            border.color: tsMa.containsMouse ? Theme.borderStrong : Theme.border
+                            MouseArea {
+                                id: tsMa; anchors.fill: parent; hoverEnabled: true
+                                onClicked: tintPicker.open(String(tintRow.modelData.colour), ({ at: parent, tint: tintRow.modelData,
+                                    preview: (c) => ThemeBackend.previewTint(String(tintRow.modelData.id), String(c)),
+                                    commit: (c) => ThemeBackend.setTint(tintRow.modelData.id, String(c)) }))
+                            }
+                        }
+                    }
+                }
+                // ---- styles: the templates that are no theme's own ----
+                InkText {
+                    readonly property string themeScope: "settings.stylesHeading"
+                    readonly property string themeLabel: "Styles heading"
+                    x: Theme.inset("settings", "left")
+                    height: Theme.sp(30); verticalAlignment: Text.AlignVCenter
+                    text: "STYLES"
+                    ink: "textFaint"
+                    font { pixelSize: Theme.fs(10); weight: Theme.weightBold; family: Theme.fontFamily; letterSpacing: 0.5 }
+                }
+                Repeater {
+                    model: [{ k: "surfaces", l: "Surfaces" }, { k: "window", l: "Window" },
+                            { k: "type", l: "Font weight" }, { k: "transparency", l: "Transparency" }, { k: "controls", l: "Controls" },
+                            { k: "player", l: "Player" },
+                            { k: "size", l: "Size" }, { k: "behaviour", l: "Behaviour" }]
+                    SRow {
+                        id: styleRow
+                        required property var modelData
+                        objectName: "styleRow:" + modelData.k
+                        readonly property string kind: modelData.k
+                        name: modelData.l
+                        reserve: Theme.sp(200)
+                        readonly property var presetList: (win.presetGen, ThemeBackend.presets(kind))
+                        // size and behaviour are the profile's, never a theme's
+                        readonly property bool app: kind === "size" || kind === "behaviour"
+                        readonly property string current: {
+                            const d1 = ThemeBackend.settings, d2 = ThemeBackend.palette, d3 = win.presetGen
+                            if (!win.sectionDirty(kind) && !app) return "Theme"
+                            return ThemeBackend.matchingPreset(kind) || "Custom"
+                        }
+                        readonly property var options: (app ? [] : [{ value: "Theme", label: "Theme's own", preview: "variant:" + kind + ":" }]).concat(
+                            presetList.map(pr => ({ value: pr.id, label: pr.name, builtIn: pr.builtIn, preview: "variant:" + kind + ":" + pr.id })))
+                        function pick(v) {
+                            if (v !== "Theme") ThemeBackend.applyPreset(kind, v)
+                            else win.resetSection(kind)
+                        }
+                        StylePicker {
+                            objectName: "stylePick:" + styleRow.kind
+                            menu: winMenu
+                            options: styleRow.options
+                            value: styleRow.current
+                            more: () => win.styleActions(styleRow.kind, styleRow.current, styleRow.modelData.l)
+                            onPicked: (v) => styleRow.pick(v)
+                        }
+                    }
+                }
+                // the player bar each place draws, by its layout
+                Repeater {
+                    model: [{ s: "barMain", l: "Player bar", d: "rows" }, { s: "barNp", l: "Now playing bar", d: "centre" },
+                            { s: "barMini", l: "Mini player bar", d: "rows" }]
+                    SRow {
+                        id: slotRow
+                        required property var modelData
+                        objectName: "styleRow:" + modelData.s
+                        name: modelData.l
+                        reserve: Theme.sp(200)
+                        readonly property string current: (ThemeBackend.settings, String(win.ts(modelData.s, modelData.d)))
+                        readonly property var options: (win.presetGen, ThemeBackend.presets("layout").map(pr =>
+                            ({ value: pr.id, label: pr.name, builtIn: pr.builtIn, preview: "variant:layout:" + pr.id })))
+                        StylePicker {
+                            objectName: "stylePick:" + slotRow.modelData.s
+                            menu: winMenu
+                            options: slotRow.options
+                            value: slotRow.current
+                            note: win.slotNote(slotRow.modelData.s)
+                            more: () => win.styleActions("layout", slotRow.current, slotRow.modelData.l)
+                            onPicked: (v) => { ThemeBackend.clearLayoutOverride(slotRow.modelData.s); ThemeBackend.setThemeSetting(slotRow.modelData.s, v) }
+                        }
+                    }
+                }
+                SRow {
+                    themeKey: "toggles"
+                    objectName: "styleRow:toggles"
+                    name: "Toggles"
+                    SSelect { value: Theme.toggleStyle; options: [{ value: "switch", label: "Switch" }, { value: "checkbox", label: "Checkbox" }]
+                              onPicked: (v) => ThemeBackend.setThemeSetting("toggleStyle", v) }
+                }
+                SRow {
+                    themeKey: "knobs"
+                    objectName: "styleRow:knobs"
+                    name: "Knobs"
+                    SSelect { value: Theme.sliderKnobShape; options: [{ value: "round", label: "Round" }, { value: "square", label: "Square" }]
+                              onPicked: (v) => ThemeBackend.setThemeSetting("sliderKnobShape", v) }
+                }
+                SRow {
+                    themeKey: "shape"
+                    name: "Shape"
+                    desc: String(Number(win.ts("windowRadius", 8)))
+                    Row {
+                        anchors.right: parent.right
+                        anchors.verticalCenter: parent.verticalCenter
+                        spacing: Theme.gap(6)
+                        SSelect { anchors.right: undefined
+                                  value: String(win.ts("cornerStyle", "rounded"))
+                                  options: [{ value: "rounded", label: "Rounded" }, { value: "squared", label: "Squared" }]
+                                  onPicked: (v) => ThemeBackend.setThemeSetting("cornerStyle", v) }
+                        SSlider { width: Theme.sp(90); anchors.right: undefined
+                                  from: 0; to: 16; step: 1; value: Number(win.ts("windowRadius", 8))
+                                  onCommitted: (v) => ThemeBackend.setThemeSetting("windowRadius", Math.round(v)) }
+                    }
+                }
+                SRow {
+                    themeKey: "font"
+                    name: "Font"
+                    SearchSelect {
+                        width: Theme.sp(170); height: Theme.sp(24)
+                        property var families: []
+                        options: families
+                        value: String(win.ts("font", ""))
+                        placeholder: "Red Hat Display"
+                        previewFont: true
+                        popupHeight: 300
+                        onOpening: if (!families.length) families = win.fontFamilies()
+                        onPicked: (v) => ThemeBackend.setThemeSetting("font", v)
+                    }
+                }
+                Repeater {
+                    model: [ { k: "uiScale", l: "Interface size", from: 0.8, to: 1.6 },
+                             { k: "fontScale", l: "Font size", from: 0.8, to: 1.4 },
+                             { k: "spacingScale", l: "Spacing", from: 0.6, to: 1.8 },
+                             { k: "controlScale", l: "Controls", from: 0.6, to: 1.8 },
+                             { k: "artScale", l: "Art", from: 0.6, to: 1.8 },
+                             { k: "barScale", l: "Player bar", from: 0.6, to: 1.8 } ]
+                    SRow {
+                        id: sizeRow
+                        required property var modelData
+                        name: modelData.l
+                        desc: sizeS.shown.toFixed(2)
+                        SSlider { id: sizeS; from: sizeRow.modelData.from; to: sizeRow.modelData.to; step: 0.05
+                                  value: Number(win.ts(sizeRow.modelData.k, 1))
+                                  onCommitted: (v) => ThemeBackend.setThemeSetting(sizeRow.modelData.k, v) }
+                    }
+                }
+                SRow {
+                    themeKey: "fadeWhenAway"
+                    name: "Fade when away"
+                    SSelect { value: String(win.ts("fadeMode", "off")); options: win.fadeModes
+                              onPicked: (v) => ThemeBackend.setThemeSetting("fadeMode", v) }
+                }
+                SRow {
+                    themeKey: "hoverOpacity"
+                    name: "Hover opacity"
+                    desc: hoverOpS.shown.toFixed(2)
+                    SSlider { id: hoverOpS; from: 0.1; to: 1; step: 0.05
+                              value: Number(win.ts("hoverOpacity", 0.3))
+                              onCommitted: (v) => ThemeBackend.setThemeSetting("hoverOpacity", v) }
+                }
+                SRow {
+                    themeKey: "miniPlayerFade"
+                    name: "Mini player fade"
+                    SSelect { value: String(win.ts("miniFadeMode", "off")); options: win.fadeModes
+                              onPicked: (v) => ThemeBackend.setThemeSetting("miniFadeMode", v) }
+                }
+                SRow {
+                    themeKey: "miniHoverOpacity"
+                    name: "Mini hover opacity"
+                    desc: miniHoverOpS.shown.toFixed(2)
+                    SSlider { id: miniHoverOpS; from: 0.1; to: 1; step: 0.05
+                              value: Number(win.ts("miniHoverOpacity", 0.3))
+                              onCommitted: (v) => ThemeBackend.setThemeSetting("miniHoverOpacity", v) }
+                }
+                SRow {
+                    themeKey: "animationRate"
+                    objectName: "animationRateRow"
+                    name: "Animation rate"
+                    SSelect { objectName: "animationRate"
+                              value: String(AnimClock.rate)
+                              options: [{ value: "0", label: "Display" }].concat(
+                                  [30, 60, 75, 90, 120, 144, 165, 240].map(n => ({ value: String(n), label: String(n) })))
+                              onPicked: (v) => Settings.uiSet("animationRate", Number(v)) }
+                }
                 Repeater {
                     model: win.slotRows
                     delegate: SRow {
@@ -2274,1984 +2567,8 @@ Window {
                                   onPicked: (v) => win.bindSlot(modelData.id, v) }
                     }
                 }
-                }
-                // Take from a theme. Picking one stages it; the strip names it
-                // and shows a chip per part, every one lit; Apply takes the
-                // lit ones, Cancel none. Import adds a theme to the list and
-                // stages nothing.
-                Surface {
-                    visible: win.staged.length > 0
-                    width: col.width - Theme.inset("settings", "left") - Theme.inset("settings", "right"); x: Theme.inset("settings", "left")
-                    height: visible ? stageCol.implicitHeight + Theme.gap(20) : 0
-                    radius: Theme.radiusLg
-                    role: "card"
-                    borderRole: "border"; borderWidth: 1
-                    Column {
-                        id: stageCol
-                        x: Theme.gap(12); y: Theme.gap(10)
-                        width: parent.width - Theme.gap(24)
-                        spacing: Theme.gap(8)
-                        InkText {
-                            text: "Take from " + win.stagedName
-                            ink: "text"
-                            font { pixelSize: Theme.fs(13); family: Theme.fontFamily; weight: Theme.weightMedium }
-                        }
-                        Flow {
-                            width: parent.width
-                            spacing: Theme.gap(4)
-                            Repeater {
-                                model: ThemeBackend.partsOfTheme(win.staged)
-                                SelectTab {
-                                    required property string modelData
-                                    readonly property bool lit: win.stagedParts.indexOf(modelData) >= 0
-                                    style: Theme.chips
-                                    label: win.partLabels[modelData] || modelData
-                                    active: lit
-                                    hover: tpMa.containsMouse; pressed: tpMa.pressed
-                                    fontSize: 11
-                                    width: implicitWidth; height: Theme.ctl(22)
-                                    MouseArea { id: tpMa; anchors.fill: parent; hoverEnabled: true
-                                                onClicked: {
-                                                    const l = win.stagedParts.filter(p => p !== parent.modelData)
-                                                    if (!parent.lit) l.push(parent.modelData)
-                                                    win.stagedParts = l
-                                                } }
-                                }
-                            }
-                        }
-                        Row {
-                            anchors.right: parent.right
-                            spacing: Theme.gap(6)
-                            SBtn { label: "Apply"
-                                   onClicked: { ThemeBackend.applyThemeParts(win.staged, win.stagedParts); win.staged = "" } }
-                            SBtn { label: "Cancel"; onClicked: win.staged = "" }
-                        }
-                    }
-                }
-                // save as theme, with a choice per part
-                Surface {
-                    visible: win.saving
-                    width: col.width - Theme.inset("settings", "left") - Theme.inset("settings", "right"); x: Theme.inset("settings", "left")
-                    height: visible ? saveCol.implicitHeight + Theme.gap(20) : 0
-                    radius: Theme.radiusLg
-                    role: "card"
-                    borderRole: "border"; borderWidth: 1
-                    Column {
-                        id: saveCol
-                        x: Theme.gap(12); y: Theme.gap(10)
-                        width: parent.width - Theme.gap(24)
-                        spacing: Theme.gap(6)
-                        Row {
-                            width: parent.width
-                            spacing: Theme.gap(8)
-                            InkText { anchors.verticalCenter: parent.verticalCenter; text: "Save as"; ink: "text"
-                                      font { pixelSize: Theme.fs(13); family: Theme.fontFamily; weight: Theme.weightMedium } }
-                            Surface {
-                                width: parent.width - 60; height: Theme.ctl(26)
-                                radius: Theme.radiusMd; role: "input"; borderRole: "border"; borderWidth: 1
-                                TextInput {
-                                    anchors.fill: parent; anchors.leftMargin: 8; anchors.rightMargin: 8
-                                    verticalAlignment: TextInput.AlignVCenter
-                                    text: win.saveName; color: Theme.text; selectByMouse: true
-                                    font { pixelSize: Theme.fs(12); family: Theme.fontFamily }
-                                    onTextChanged: win.saveName = text
-                                }
-                            }
-                        }
-                        Repeater {
-                            model: ThemeBackend.themeParts()
-                            Item {
-                                id: partRow
-                                required property string modelData
-                                width: saveCol.width; height: Theme.ctl(26)
-                                InkText { anchors.left: parent.left; anchors.verticalCenter: parent.verticalCenter
-                                          text: win.partLabels[modelData]; ink: "textSoft"
-                                          font { pixelSize: Theme.fs(11); family: Theme.fontFamily } }
-                                Row {
-                                    anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
-                                    spacing: Theme.gap(2)
-                                    Repeater {
-                                        model: [ { v: "own", l: "Include" }, { v: "off", l: "Off" } ]
-                                        SelectTab {
-                                            required property var modelData
-                                            // the row's part, by id: counting
-                                            // parents reaches past the row to
-                                            // the column
-                                            readonly property string part: partRow.modelData
-                                            style: Theme.chips
-                                            label: modelData.l
-                                            active: win.saveChoice[part] === modelData.v
-                                            hover: scMa.containsMouse; pressed: scMa.pressed
-                                            fontSize: 11
-                                            width: implicitWidth; height: Theme.ctl(22)
-                                            MouseArea { id: scMa; anchors.fill: parent; hoverEnabled: true
-                                                        onClicked: { const c = Object.assign({}, win.saveChoice); c[parent.part] = parent.modelData.v; win.saveChoice = c } }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                        Row {
-                            anchors.right: parent.right
-                            spacing: Theme.gap(6)
-                            SBtn { label: "Save"
-                                   onClicked: { ThemeBackend.saveThemeAs(win.saveName, win.saveChoice); win.saving = false } }
-                            SBtn { label: "Cancel"; onClicked: win.saving = false }
-                        }
-                    }
-                }
-                SRow {
-                    name: "Theme"
-                    desc: ThemeBackend.dirty ? "Custom · " + ThemeBackend.activeName : ThemeBackend.activeName
-                    SSelect { value: win.staged.length > 0 ? win.staged : ThemeBackend.activeId
-                              options: ThemeBackend.themes.map(t => ({ value: t.id, label: t.name }))
-                              onPicked: (v) => win.stage(v) }
-                }
-                Item {
-                    width: col.width; height: 30
-                    Row {
-                        anchors.right: parent.right; anchors.rightMargin: Theme.gap(16)
-                        anchors.verticalCenter: parent.verticalCenter
-                        spacing: Theme.gap(6)
-                        SBtn { label: "Save as theme"; onClicked: win.startSave() }
-                        SBtn { visible: ThemeBackend.dirty && !ThemeBackend.activeBuiltIn; label: "Save"
-                               onClicked: ThemeBackend.saveActive() }
-                        SBtn { label: "Export"
-                               onClicked: Portal.saveFile("theme-export", "Export theme",
-                                   ThemeBackend.activeName + ".json", "Theme", ["*.json"]) }
-                        SBtn { label: "Import"
-                               onClicked: Portal.openFile("theme-import", "Import theme",
-                                   "Theme", ["*.json"], false) }
-                        SBtn { visible: !ThemeBackend.activeBuiltIn
-                               label: "Delete"; danger: true
-                               onClicked: winPrompt.confirmDialog(
-                                   "Delete theme \"" + ThemeBackend.activeName + "\"?",
-                                   (ok) => { if (ok === true) ThemeBackend.deleteTheme(ThemeBackend.activeId) }) }
-                    }
-                }
 
-                // ---- simple: the theme as the colours it is made of --------
-                // One row per colour, however many roles, layers and stops use it; a pick replaces
-                // all of them in one palette write. The list is computed from the palette, so it
-                // has no state to keep in step.
-                Column {
-                    width: col.width
-                    visible: win.simpleAppearance
-                    Repeater {
-                        model: win.colourGroupList
-                        delegate: SRow {
-                            id: cgRow
-                            required property var modelData
-                            name: modelData.colour
-                            desc: modelData.count + (modelData.count === 1 ? " place" : " places")
-                            reserve: 240
-                            Row {
-                                anchors.right: parent.right
-                                anchors.verticalCenter: parent.verticalCenter
-                                spacing: Theme.gap(8)
-                                SBtn {
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    label: "Make swatch"
-                                    onClicked: win.swatchFromGroup(cgRow.modelData)
-                                }
-                                Surface {
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    width: Theme.ctl(40); height: Theme.btnH; radius: Theme.radiusMd
-                                    role: Theme.faceOf("button", cgMa.containsMouse, cgMa.pressed)
-                                    borderWidth: 1
-                                    borderRole: cgMa.containsMouse ? "borderStrong" : "border"
-                                    EntryChip {
-                                        anchors.centerIn: parent
-                                        anchors.horizontalCenterOffset: Theme.pressShift(cgMa.pressed)
-                                        anchors.verticalCenterOffset: Theme.pressShift(cgMa.pressed)
-                                        width: Theme.ctl(24); height: Theme.ctl(14)
-                                        entry: String(Theme.colourFromHex(cgRow.modelData.colour))
-                                    }
-                                    MouseArea {
-                                        id: cgMa; anchors.fill: parent; hoverEnabled: true
-                                        onClicked: colorPicker.open(String(Theme.colourFromHex(cgRow.modelData.colour)), ({
-                                            commit: (c) => win.recolourGroup(cgRow.modelData, c),
-                                            preview: (c) => win.previewGroup(cgRow.modelData, c) }))
-                                    }
-                                }
-                            }
-                        }
-                    }
-                    SRow {
-                        name: "Interface size"
-                        desc: "×" + simUiS.shown.toFixed(2)
-                        SSlider { id: simUiS; from: 0.8; to: 1.6; step: 0.05
-                                  value: Number(win.ts("uiScale", 1))
-                                  onCommitted: (v) => ThemeBackend.setThemeSetting("uiScale", v) }
-                    }
-                    SRow {
-                        name: "Opacity"
-                        desc: Math.round(simOpS.shown * 100) + "%"
-                        SSlider { id: simOpS; from: 0.1; to: 1; step: 0.05
-                                  value: Number(win.ts("opacityScale", 1))
-                                  onCommitted: (v) => ThemeBackend.setMasterOpacity(v) }
-                    }
-                    SRow {
-                        name: "Corners"
-                        SSelect { value: String(win.ts("cornerStyle", "rounded"))
-                                  options: [ { value: "rounded", label: "Rounded" },
-                                             { value: "squared", label: "Squared" } ]
-                                  onPicked: (v) => ThemeBackend.setThemeSetting("cornerStyle", v) }
-                    }
-                    SRow {
-                        name: "Font"
-                        // not a description: what went wrong and what it did
-                        desc: Theme.fontMissing
-                              ? Theme.fontRequested + " is not installed — using " + Theme.fontFamily
-                              : ""
-                        SearchSelect {
-                            id: simFontPick
-                            property var families: []
-                            options: families
-                            value: win.ts("font", "")
-                            placeholder: "Red Hat Display"
-                            previewFont: true
-                            popupHeight: 300
-                            onOpening: if (!families.length) families = win.fontOptions()
-                            onPicked: (v) => ThemeBackend.setThemeSetting("font", v)
-                        }
-                    }
-                }
 
-                // ---- FULL: every section ----------------------------------
-                Column {
-                    width: col.width
-                    visible: !win.simpleAppearance
-                SectionHead { title: "TEXT & SYMBOLS"; kind: "palette" }
-                Column {
-                    width: col.width
-                    visible: win.secOpen("palette")
-                    SectionTools { title: "TEXT & SYMBOLS"; kind: "palette" }
-                    // Ink rows: swatch and opacity, the same shape as a surface.
-                    Repeater {
-                        model: [
-                            { key: "text", label: "Text" },
-                            { key: "textSoft", label: "Text soft" },
-                            { key: "textDim", label: "Text dim" },
-                            { key: "textFaint", label: "Text faint" },
-                            { key: "textOverArt", label: "Text over artwork" },
-                            { key: "control", label: "Controls" },
-                            { key: "controlOff", label: "Controls off" },
-                            { key: "controlHover", label: "Controls hover" },
-                            { key: "textOnAccent", label: "Text on accent" },
-                            { key: "textOnSelected", label: "Text on selected" },
-                            { key: "textOnActive", label: "Text on active button" },
-                            { key: "textOnTitle", label: "Text on title bar" },
-                            { key: "close", label: "Close" },
-                            { key: "closeHover", label: "Close hover" },
-                            { key: "titleGlyph", label: "Title bar buttons" },
-                            { key: "titleGlyphHover", label: "Title bar buttons hover" },
-                            { key: "titleGlyphActive", label: "Title bar buttons on" },
-                            { key: "highlight", label: "Highlight" },
-                            { key: "checkMark", label: "Check mark" },
-                        ]
-                        Column {
-                            id: inkBlock
-                            required property var modelData
-                            readonly property string key: modelData.key
-                            readonly property var entry: Theme.entryOf(key)
-                            readonly property var eff: Theme.inkRole(key).effect
-                            readonly property bool effOn: eff.kind !== "off"
-                            width: col.width
-                            SRow {
-                                id: inkRow
-                                readonly property real own: Theme.opacityMap[inkBlock.key] !== undefined
-                                                            ? Theme.opacityMap[inkBlock.key] : 1
-                                name: inkBlock.modelData.label
-                                desc: {
-                                    const src = Theme.sourceOf(inkBlock.entry), m = Theme.blendOf(inkBlock.entry)
-                                    const parts = []
-                                    if (src !== "colour") parts.push(Theme.sourceName(src))
-                                    if (m.length > 0) parts.push(m)
-                                    parts.push(Math.round(inkS.shown * 100) + "%")
-                                    const sw = win.usesSwatch(entry); if (sw.length) parts.push(sw)
-                                    return parts.join(" · ")
-                                }
-                                Surface {   // swatch button
-                                    anchors.right: inkS.left; anchors.rightMargin: Theme.gap(10)
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    width: Theme.ctl(40); height: Theme.btnH; radius: Theme.radiusMd
-                                    role: Theme.faceOf("button", isMa.containsMouse, isMa.pressed)
-                                    borderWidth: 1
-                                    borderRole: isMa.containsMouse ? "borderStrong" : "border"
-                                    EntryChip {
-                                        anchors.centerIn: parent
-                                        anchors.horizontalCenterOffset: Theme.pressShift(isMa.pressed)
-                                        anchors.verticalCenterOffset: Theme.pressShift(isMa.pressed)
-                                        width: Theme.ctl(24); height: Theme.ctl(14)
-                                        entry: inkBlock.entry
-                                        fallback: Theme[inkBlock.key]
-                                    }
-                                    MouseArea {
-                                        id: isMa; anchors.fill: parent; hoverEnabled: true
-                                        acceptedButtons: Qt.LeftButton | Qt.RightButton
-                                        onClicked: (m) => m.button === Qt.RightButton ? win.recentMenu(inkBlock.key, isMa)
-                                                                                      : win.pickPalette(inkBlock.key, inkBlock.entry, true)
-                                    }
-                                }
-                                SSlider { id: inkS; from: 0; to: 1; step: 0.05
-                                          value: inkRow.own
-                                          onCommitted: (v) => win.setRoleOpacity(inkBlock.key, v) }
-                            }
-                            // the ink's effect: a halo beneath its words. Real where
-                            // a component can draw one, Qt's 1px style elsewhere.
-                            EffectRows { key: inkBlock.key }
-                        }
-                    }
-                }
-
-                SectionHead { title: "COLOURS"; kind: "surfaces" }
-                Column {
-                    width: col.width
-                    visible: win.secOpen("surfaces")
-                    SectionTools { title: "COLOURS"; kind: "surfaces" }
-                    Flow {
-                        width: col.width - 32
-                        x: 16
-                        spacing: Theme.gap(6)
-                        Repeater {
-                            model: win.accentRows
-                            Surface {
-                                required property var modelData
-                                width: palLabel.implicitWidth + 38; height: Theme.btnH
-                                radius: Theme.radiusMd
-                                role: Theme.faceOf("button", palMa.containsMouse, palMa.pressed)
-                                borderWidth: 1
-                                borderRole: palMa.containsMouse ? "borderStrong" : "border"
-                                readonly property int shift: Theme.pressShift(palMa.pressed)
-                                EntryChip {
-                                    x: 5 + parent.shift
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    anchors.verticalCenterOffset: parent.shift
-                                    width: Theme.ctl(16); height: Theme.ctl(16)
-                                    // an entry a theme does not set shows what Theme resolves it to
-                                    entry: ThemeBackend.palette[parent.modelData.key]
-                                    fallback: Theme[parent.modelData.key]
-                                }
-                                // a dot on the chip: this role uses a theme swatch
-                                Rectangle {
-                                    visible: win.usesSwatch(ThemeBackend.palette[parent.modelData.key]).length > 0
-                                    x: 5 + Theme.ctl(16) - 4 + parent.shift
-                                    y: (parent.height - Theme.ctl(16)) / 2 - 2 + parent.shift
-                                    width: 6; height: 6; radius: 3
-                                    color: Theme.highlight; border.color: Theme.button; border.width: 1
-                                }
-                                InkText { id: palLabel; x: 27 + parent.shift
-                                       anchors.verticalCenter: parent.verticalCenter
-                                       anchors.verticalCenterOffset: parent.shift
-                                       text: parent.modelData.label
-                                       ink: "text"
-                                       font { pixelSize: Theme.fs(11); family: Theme.fontFamily } }
-                                MouseArea {
-                                    id: palMa; anchors.fill: parent; hoverEnabled: true
-                                    acceptedButtons: Qt.LeftButton | Qt.RightButton
-                                    onClicked: (m) => m.button === Qt.RightButton ? win.recentMenu(parent.modelData.key, palMa)
-                                                                                  : win.pickPalette(parent.modelData.key,
-                                                                                                    Theme.entryOf(parent.modelData.key), false)
-                                }
-                            }
-                        }
-                    }
-                    Item { width: 1; height: Theme.gap(8) }
-                    // One row per role: the swatch opens the picker (colour,
-                    // source, blend, amounts), the slider is the role's own
-                    // opacity.
-                    Repeater {
-                        model: win.surfaceRows.concat(win.ownRows)
-                        SRow {
-                            id: roleRow
-                            required property var modelData
-                            readonly property string key: modelData.key
-                            readonly property var entry: Theme.entryOf(key)
-                            readonly property real own: Theme.opacityMap[key] !== undefined
-                                                        ? Theme.opacityMap[key] : 1
-                            name: modelData.label
-                            desc: {
-                                const src = Theme.sourceOf(entry), m = Theme.blendOf(entry)
-                                const parts = []
-                                if (src !== "colour") parts.push(Theme.sourceName(src))
-                                if (m.length > 0) parts.push(m)
-                                parts.push(Math.round(roleS.shown * 100) + "%")
-                                const sw = win.usesSwatch(entry); if (sw.length) parts.push(sw)
-                                return parts.join(" · ")
-                            }
-                            Surface {   // swatch button
-                                anchors.right: roleS.left; anchors.rightMargin: Theme.gap(10)
-                                anchors.verticalCenter: parent.verticalCenter
-                                width: Theme.ctl(40); height: Theme.btnH; radius: Theme.radiusMd
-                                role: Theme.faceOf("button", rsMa.containsMouse, rsMa.pressed)
-                                borderWidth: 1
-                                borderRole: rsMa.containsMouse ? "borderStrong" : "border"
-                                EntryChip {
-                                    anchors.centerIn: parent
-                                    anchors.horizontalCenterOffset: Theme.pressShift(rsMa.pressed)
-                                    anchors.verticalCenterOffset: Theme.pressShift(rsMa.pressed)
-                                    width: Theme.ctl(24); height: Theme.ctl(14)
-                                    entry: roleRow.entry
-                                    // a theme's own colour has no Theme property
-                                    fallback: Theme[roleRow.key] !== undefined ? Theme[roleRow.key]
-                                                                               : Theme.roleColour(roleRow.key)
-                                }
-                                MouseArea {
-                                    id: rsMa; anchors.fill: parent; hoverEnabled: true
-                                    acceptedButtons: Qt.LeftButton | Qt.RightButton
-                                    onClicked: (m) => m.button === Qt.RightButton ? win.recentMenu(roleRow.key, rsMa)
-                                                                                  : win.pickPalette(roleRow.key, roleRow.entry, true)
-                                }
-                            }
-                            SSlider { id: roleS; from: 0; to: 1; step: 0.05
-                                      value: roleRow.own
-                                      onCommitted: (v) => win.setRoleOpacity(roleRow.key, v) }
-                        }
-                    }
-                }
-
-                // The theme's swatches, here as well as in the picker's shelf:
-                // one row each, the colour opening the picker on it, and what
-                // comes back written to the swatch and to every role using it.
-                SectionHead { title: "SWATCHES"; kind: "swatches"; presets: false }
-                Column {
-                    width: col.width
-                    visible: win.secOpen("swatches")
-                    Repeater {
-                        model: win.themeSwatchList
-                        SRow {
-                            id: swRow
-                            required property var modelData
-                            readonly property var uses: (Theme.p, Theme.rolesFrom(modelData.id))
-                            name: modelData.name
-                            desc: uses.length === 0 ? "" : uses.length + (uses.length === 1 ? " role" : " roles")
-                            Row {
-                                anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
-                                spacing: Theme.gap(6)
-                                Surface {   // the swatch itself
-                                    width: Theme.ctl(40); height: Theme.btnH; radius: Theme.radiusMd
-                                    role: Theme.faceOf("button", swMa.containsMouse, swMa.pressed)
-                                    borderWidth: 1
-                                    borderRole: swMa.containsMouse ? "borderStrong" : "border"
-                                    EntryChip { anchors.centerIn: parent; width: Theme.ctl(24); height: Theme.ctl(14)
-                                                anchors.horizontalCenterOffset: Theme.pressShift(swMa.pressed)
-                                                anchors.verticalCenterOffset: Theme.pressShift(swMa.pressed)
-                                                entry: swRow.modelData.entry }
-                                    MouseArea {
-                                        id: swMa; anchors.fill: parent; hoverEnabled: true
-                                        acceptedButtons: Qt.LeftButton | Qt.RightButton
-                                        onClicked: (m) => m.button === Qt.RightButton ? win.swatchMenu(swRow.modelData, swMa)
-                                                                                      : colorPicker.open(swRow.modelData.entry, ({
-                                            commit: (c) => Theme.setThemeSwatch(swRow.modelData.id, swRow.modelData.name, c),
-                                            blend: true, adaptive: true }))
-                                    }
-                                }
-                                SBtn { label: "Remove"; danger: true
-                                       onClicked: win.dropThemeSwatch(swRow.modelData.id) }
-                            }
-                        }
-                    }
-                    SRow {
-                        name: "New swatch"
-                        Row {
-                            anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
-                            spacing: Theme.gap(6)
-                            SInput { id: newSwName; anchors.right: undefined; anchors.verticalCenter: parent.verticalCenter; width: Theme.sp(110) }
-                            SBtn { label: "Add"
-                                   // an unnamed swatch is not one
-                                   enabled: newSwName.text.trim().length > 0
-                                   onClicked: {
-                                       const n = newSwName.text.trim()
-                                       colorPicker.open(Theme.text.toString(), ({
-                                           commit: (c) => { Theme.setThemeSwatch(win.newSwatchId(), n, c); newSwName.text = "" },
-                                           blend: true, adaptive: true }))
-                                   } }
-                        }
-                    }
-                }
-
-                SectionHead { title: "WINDOW"; kind: "window" }
-                Column {
-                    width: col.width
-                    visible: win.secOpen("window")
-                    SectionTools { title: "WINDOW"; kind: "window" }
-                    SRow {
-                        name: "Header"
-                        SSelect { value: String(win.ts("header", "stacked"))
-                                  options: [ { value: "stacked", label: "Stacked" }, { value: "combined", label: "Combined" } ]
-                                  onPicked: (v) => ThemeBackend.setThemeSetting("header", v) }
-                    }
-                    SRow {
-                        name: "Window corners"
-                        desc: Math.round(wrS.shown) + "px"
-                        SSlider { id: wrS; from: 0; to: 16; step: 1
-                                  value: Number(win.ts("windowRadius", 4))
-                                  onCommitted: (v) => ThemeBackend.setThemeSetting("windowRadius", Math.round(v)) }
-                    }
-                    SRow {
-                        name: "Bottom corners"
-                        desc: botRS.shown < 0 ? "Same" : Math.round(botRS.shown) + "px"
-                        SSlider { id: botRS; from: -1; to: 16; step: 1
-                                  value: Number(win.ts("windowRadiusBottom", -1))
-                                  onCommitted: (v) => ThemeBackend.setThemeSetting("windowRadiusBottom", Math.round(v)) }
-                    }
-                    SRow {
-                        name: "Window shape"
-                        SSelect { value: win.shapeKind
-                                  options: [ { value: "", label: "Corners" }, { value: "corners", label: "Each corner" },
-                                             { value: "path", label: "Path" }, { value: "image", label: "Image" } ]
-                                  onPicked: (v) => win.setShapeKind(v) }
-                    }
-                    Repeater {
-                        model: win.shapeKind === "corners" ? [ { i: 0, label: "Top left" }, { i: 1, label: "Top right" },
-                                                              { i: 2, label: "Bottom right" }, { i: 3, label: "Bottom left" } ] : []
-                        SRow {
-                            id: cornerRow
-                            required property var modelData
-                            readonly property var corner: (win.shapeSpec.corners || [])[modelData.i] || ({ style: "round", size: 0 })
-                            name: modelData.label
-                            desc: Math.round(Number(corner.size) || 0) + "px"
-                            Row {
-                                anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
-                                spacing: Theme.gap(8)
-                                SSelect { anchors.right: undefined
-                                          value: String(cornerRow.corner.style || "round")
-                                          options: [ { value: "round", label: "Round" }, { value: "cut", label: "Cut" },
-                                                     { value: "square", label: "Square" } ]
-                                          onPicked: (v) => win.setCorner(cornerRow.modelData.i, "style", v) }
-                                SSlider { anchors.right: undefined
-                                          from: 0; to: 32; step: 1; value: Number(cornerRow.corner.size) || 0
-                                          onCommitted: (v) => win.setCorner(cornerRow.modelData.i, "size", Math.round(v)) }
-                            }
-                        }
-                    }
-                    Item {   // the shape, edited as the shape (ShapeEditor)
-                        width: col.width
-                        visible: win.shapeKind === "path" || win.shapeKind === "image"
-                        height: visible ? shapeEd.implicitHeight + 2 * Theme.inset("settings", "top") : 0
-                        ShapeEditor {
-                            id: shapeEd
-                            x: Theme.inset("settings", "left")
-                            y: Theme.inset("settings", "top")
-                            width: parent.width - Theme.inset("settings", "left") - Theme.inset("settings", "right")
-                            spec: win.shapeSpec
-                            onChanged: (next) => ThemeBackend.setThemeSetting("windowShape", next)
-                        }
-                    }
-                    SRow {
-                        name: "Too small for the edges"
-                        visible: win.shapeKind === "path" || win.shapeKind === "image"
-                        SSelect { value: String(win.shapeSpec.fit || "squeeze")
-                                  options: [ { value: "squeeze", label: "Squeeze" }, { value: "crop", label: "Keep edges" } ]
-                                  onPicked: (v) => win.shapeWith("fit", v) }
-                    }
-                    SRow {
-                        name: "Image scale"
-                        visible: win.shapeKind === "image"
-                        SInput { text: String(win.shapeSpec.scale || 1)
-                                 placeholder: "2"
-                                 onCommitted: (v) => { const n = win.shapeNums(v, 1); if (n && n[0] > 0) win.shapeWith("scale", n[0]) } }
-                    }
-                    SRow {
-                        name: "Header surfaces"
-                        SSelect { value: String(win.ts("headerGroup", "separate"))
-                                  options: [ { value: "separate", label: "Separate" }, { value: "all", label: "One surface" },
-                                             { value: "titleSearch", label: "Title + search" },
-                                             { value: "searchTabs", label: "Search + tabs" } ]
-                                  onPicked: (v) => ThemeBackend.setThemeSetting("headerGroup", v) }
-                    }
-                    SRow {
-                        name: "Page corners"
-                        SSelect { value: String(win.ts("pageCorners", "none"))
-                                  options: [ { value: "none", label: "Square" }, { value: "bottom", label: "Bottom" },
-                                             { value: "all", label: "All" } ]
-                                  onPicked: (v) => ThemeBackend.setThemeSetting("pageCorners", v) }
-                    }
-                    SRow {
-                        name: "Corner style"
-                        SSelect { value: String(win.ts("cornerStyle", "rounded"))
-                                  options: [ { value: "rounded", label: "Rounded" },
-                                             { value: "squared", label: "Squared" } ]
-                                  onPicked: (v) => ThemeBackend.setThemeSetting("cornerStyle", v) }
-                    }
-                    SRow {
-                        name: "Window ground"
-                        SSelect { value: win.ts("windowOverBackground", false) === true
-                                         ? "over" : "under"
-                                  options: [ { value: "under", label: "Under background" },
-                                             { value: "over", label: "Over background" } ]
-                                  onPicked: (v) => ThemeBackend.setThemeSetting(
-                                      "windowOverBackground", v === "over") }
-                    }
-                    SRow {
-                        name: "Border"
-                        SToggle { checked: win.ts("windowBorder", false) === true
-                                  onToggled: (v) => ThemeBackend.setThemeSetting("windowBorder", v) }
-                    }
-                    Column {
-                        width: parent.width
-                        visible: Theme.windowBorder
-                        SRow {
-                            name: "Shape"
-                            SSelect { value: String(win.ts("windowBorderFit", "window"))
-                                      options: [ { value: "window", label: "Whole window" },
-                                                 { value: "parts", label: "Around each part" } ]
-                                      onPicked: (v) => ThemeBackend.setThemeSetting("windowBorderFit", v) }
-                        }
-                        SRow {
-                            name: "Colour"
-                            RoleChip { roleName: "windowBorder" }
-                        }
-                        SRow {
-                            name: "Width"
-                            visible: !Theme.borderSides
-                            desc: Math.round(bwS.shown) + "px"
-                            SSlider { id: bwS; from: 1; to: 16; step: 1; value: Theme.windowBorderWidth
-                                      onCommitted: (v) => ThemeBackend.setThemeSetting("windowBorderWidth", Math.round(v)) }
-                        }
-                        SRow {
-                            name: "Separate sides"
-                            SToggle { checked: Theme.borderSides
-                                      onToggled: (v) => {
-                                          // start each side from the width in use, so turning it on changes nothing
-                                          if (v) for (const k of ["borderLeft", "borderTop", "borderRight", "borderBottom"])
-                                              ThemeBackend.setThemeSetting(k, Theme.windowBorderWidth)
-                                          ThemeBackend.setThemeSetting("borderSides", v)
-                                      } }
-                        }
-                        Repeater {
-                            model: Theme.borderSides ? [ { k: "borderLeft", l: "Left" }, { k: "borderTop", l: "Top" },
-                                                         { k: "borderRight", l: "Right" }, { k: "borderBottom", l: "Bottom" } ] : []
-                            SRow {
-                                id: sideRow
-                                required property var modelData
-                                name: modelData.l
-                                desc: Math.round(sideS.shown) + "px"
-                                SSlider { id: sideS; from: 0; to: 16; step: 1; value: Theme[sideRow.modelData.k]
-                                          onCommitted: (v) => ThemeBackend.setThemeSetting(sideRow.modelData.k, Math.round(v)) }
-                            }
-                        }
-                        SRow {
-                            name: "Outer line"
-                            desc: Math.round(olS.shown) + "px"
-                            SSlider { id: olS; from: 0; to: 3; step: 1; value: Number(win.ts("borderOuterWidth", 0))
-                                      onCommitted: (v) => ThemeBackend.setThemeSetting("borderOuterWidth", Math.round(v)) }
-                        }
-                        SRow {
-                            name: "Outer line colour"
-                            visible: Theme.borderOuterWidth > 0
-                            RoleChip { roleName: "windowBorderOuter" }
-                        }
-                        SRow {
-                            name: "Inner line"
-                            desc: Math.round(ilS.shown) + "px"
-                            SSlider { id: ilS; from: 0; to: 3; step: 1; value: Number(win.ts("borderInnerWidth", 0))
-                                      onCommitted: (v) => ThemeBackend.setThemeSetting("borderInnerWidth", Math.round(v)) }
-                        }
-                        SRow {
-                            name: "Inner line colour"
-                            visible: Theme.borderInnerWidth > 0
-                            RoleChip { roleName: "windowBorderInner" }
-                        }
-                        SRow {
-                            name: "Outer edge blur"
-                            desc: Math.round(sbo.shown) + "px"
-                            SSlider { id: sbo; from: 0; to: 24; step: 1; value: Number(win.ts("borderSoftOuter", 0))
-                                      onCommitted: (v) => ThemeBackend.setThemeSetting("borderSoftOuter", Math.round(v)) }
-                        }
-                        SRow {
-                            name: "Inner edge blur"
-                            desc: Math.round(sbi.shown) + "px"
-                            SSlider { id: sbi; from: 0; to: 24; step: 1; value: Number(win.ts("borderSoftInner", 0))
-                                      onCommitted: (v) => ThemeBackend.setThemeSetting("borderSoftInner", Math.round(v)) }
-                        }
-                        SRow {
-                            name: "Blur curve"
-                            visible: Theme.borderSoftOuter > 0 || Theme.borderSoftInner > 0
-                            SSelect {
-                                options: [{ value: "linear", label: "Linear" }, { value: "smooth", label: "Smooth" },
-                                          { value: "glow", label: "Glow" }]
-                                value: Theme.borderSoftCurve
-                                onPicked: (v) => ThemeBackend.setThemeSetting("borderSoftCurve", v)
-                            }
-                        }
-                        SRow {
-                            name: "Band edge blur"
-                            visible: win.bandList.length > 1
-                            desc: Math.round(sbb.shown) + "px"
-                            SSlider { id: sbb; from: 0; to: 16; step: 1; value: Number(win.ts("borderSoftBands", 0))
-                                      onCommitted: (v) => ThemeBackend.setThemeSetting("borderSoftBands", Math.round(v)) }
-                        }
-                        SRow {
-                            name: "Frame bands"
-                            desc: win.bandList.length ? win.bandList.length + "" : ""
-                            Row {
-                                anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
-                                spacing: Theme.gap(6)
-                                SBtn { label: "Add"; onClicked: win.addBand() }
-                                SBtn { label: "From lines"; visible: win.bandList.length > 0
-                                       onClicked: win.setBands([]) }
-                            }
-                        }
-                        Repeater {
-                            model: win.bandList.length
-                            SRow {
-                                id: bandRow
-                                required property int index
-                                readonly property var band: win.bandList[index]
-                                name: "Band " + (index + 1)
-                                desc: Math.round(Number(band.width) || 0) + "px"
-                                      + (band.role.length ? " \u00b7 " + win.bandRoleLabel(band.role) : "")
-                                Row {
-                                    anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
-                                    spacing: Theme.gap(6)
-                                    SSlider { anchors.right: undefined
-                                              from: 0; to: 16; step: 1; value: Number(bandRow.band.width) || 0
-                                              onCommitted: (v) => win.setBand(bandRow.index, "width", Math.round(v)) }
-                                    BandChip { index: bandRow.index; band: bandRow.band }
-                                    SBtn { label: "Remove"
-                                           onClicked: { const l = win.bandList; l.splice(bandRow.index, 1); win.setBands(l) } }
-                                }
-                            }
-                        }
-                        SRow {
-                            name: "Title bar in border"
-                            SToggle { checked: Theme.borderTitle
-                                      onToggled: (v) => ThemeBackend.setThemeSetting("borderTitle", v) }
-                        }
-                        SRow {
-                            name: "Title rim"
-                            visible: Theme.borderTitle
-                            desc: Math.round(trS.shown) + "px"
-                            SSlider { id: trS; from: 0; to: 16; step: 1; value: Number(win.ts("borderTitleRim", 0))
-                                      onCommitted: (v) => ThemeBackend.setThemeSetting("borderTitleRim", Math.round(v)) }
-                        }
-                        SRow {
-                            name: "Title rim fade"
-                            visible: Theme.borderTitle
-                            SToggle { checked: Theme.borderTitleFade
-                                      onToggled: (v) => ThemeBackend.setThemeSetting("borderTitleFade", v) }
-                        }
-                        SRow {
-                            name: "Border when maximised"
-                            SToggle { checked: Theme.borderMaximized
-                                      onToggled: (v) => ThemeBackend.setThemeSetting("borderMaximized", v) }
-                        }
-                    }
-
-                }
-
-                SectionHead { title: "FONT"; kind: "type" }
-                Column {
-                    width: col.width
-                    visible: win.secOpen("type")
-                    SectionTools { title: "FONT"; kind: "type" }
-                    SRow {
-                        name: "Font"
-                        // not a description: what went wrong and what it did
-                        desc: Theme.fontMissing
-                              ? Theme.fontRequested + " is not installed — using "
-                                + Theme.fontFamily
-                              : ""
-                        SearchSelect {
-                            id: fontPick
-                            // built on first open: Qt.fontFamilies() walks the
-                            // system's font config, and there is no reason to do
-                            // that before anyone looks at this row
-                            property var families: []
-                            options: families
-                            value: win.ts("font", "")
-                            placeholder: "Red Hat Display"
-                            previewFont: true
-                            popupHeight: 300
-                            onOpening: if (!families.length) families = win.fontOptions()
-                            onPicked: (v) => ThemeBackend.setThemeSetting("font", v)
-                        }
-                    }
-                    SRow {
-                        name: "Font weight"
-                        SSelect { value: String(win.ts("fontWeight", 400))
-                                  options: [ { value: "300", label: "Light (300)" },
-                                             { value: "400", label: "Normal (400)" },
-                                             { value: "500", label: "Medium (500)" },
-                                             { value: "600", label: "Semibold (600)" } ]
-                                  onPicked: (v) => ThemeBackend.setThemeSetting("fontWeight", Number(v)) }
-                    }
-                    SRow {
-                        name: "Title size"
-                        desc: Math.round(titleFsS.shown)
-                        SSlider { id: titleFsS; from: 9; to: 20; step: 1; value: Theme.titleFontSize
-                                  onCommitted: (v) => ThemeBackend.setThemeSetting("titleFontSize", Math.round(v)) }
-                    }
-                    SRow {
-                        name: "Title weight"
-                        SSelect { value: String(win.ts("titleFontWeight", 0))
-                                  options: [ { value: "0", label: "Medium" },
-                                             { value: "400", label: "Normal (400)" },
-                                             { value: "600", label: "Semibold (600)" },
-                                             { value: "700", label: "Bold (700)" } ]
-                                  onPicked: (v) => ThemeBackend.setThemeSetting("titleFontWeight", Number(v)) }
-                    }
-                }
-
-                SectionHead { title: "TRANSPARENCY"; kind: "transparency" }
-                Column {
-                    width: col.width
-                    visible: win.secOpen("transparency")
-                    SectionTools { title: "TRANSPARENCY"; kind: "transparency" }
-                    // No "scheme" row: this section's presets and BEHAVIOUR's
-                    // cover what a scheme set. The kind stays registered so an
-                    // exported scheme preset still imports.
-                    SRow {
-                        name: "Master opacity"
-                        desc: Math.round(osS.shown * 100) + "%"
-                        SSlider { id: osS; from: 0.1; to: 1; step: 0.05
-                                  value: Number(win.ts("opacityScale", 1))
-                                  // sets every surface that is not floating to this, and
-                                  // is what a surface without a value of its own gets
-                                  onCommitted: (v) => ThemeBackend.setMasterOpacity(v) }
-                    }
-                    SRow {
-                        name: "Glass blur"
-                        SSelect { enabled: WindowCtl.blurAvailable
-                                  ink: enabled ? "text" : "textFaint"
-                                  label: enabled ? labelFor(value) : "Unavailable"
-                                  value: String(win.ts("glassBlur", "off"))
-                                  options: [ { value: "off", label: "Off" },
-                                             { value: "always", label: "Always" },
-                                             { value: "hover", label: "On hover" },
-                                             { value: "away", label: "When away" },
-                                             { value: "focus", label: "When focused" },
-                                             { value: "unfocus", label: "On focus loss" } ]
-                                  onPicked: (v) => ThemeBackend.setThemeSetting("glassBlur", v) }
-                    }
-                    SRow {
-                        // Shown whenever the compositor has the effect: setting one
-                        // of these makes melo request glass by itself, because that
-                        // is the only thing the contrast can travel on since Plasma
-                        // 6.5 merged the two effects. See Main.qml applyBlur.
-                        visible: WindowCtl.contrastAvailable
-                        name: "Glass saturation"
-                        desc: "×" + glyphSizeS.shown.toFixed(2)
-                        SSlider { id: glyphSizeS; from: 0; to: 2; step: 0.05
-                                  value: Number(win.ts("glassSaturation", 1))
-                                  onCommitted: (v) => ThemeBackend.setThemeSetting("glassSaturation", v) }
-                    }
-                    SRow {
-                        visible: WindowCtl.contrastAvailable
-                        name: "Glass contrast"
-                        desc: "×" + gcS.shown.toFixed(2)
-                        // Negative inverts what is behind the window. KWin's
-                        // background contrast is an affine ramp on the desktop
-                        // behind the surface, y = c*x + (0.5 - 0.5c), so c = -1 is
-                        // exactly y = 1 - x.
-                        SSlider { id: gcS; from: -2; to: 2; step: 0.05
-                                  value: Number(win.ts("glassContrast", 1))
-                                  onCommitted: (v) => ThemeBackend.setThemeSetting("glassContrast", v) }
-                    }
-                    SRow {
-                        name: "Menu blur"
-                        SToggle { checked: Theme.menuBlur
-                                  onToggled: (v) => ThemeBackend.setThemeSetting("menuBlur", v ? "on" : "off") }
-                    }
-                    SRow {
-                        name: "Video"
-                        SSelect { value: Theme.videoOpacityMode; options: win.opacityModes
-                                  onPicked: (v) => ThemeBackend.setThemeSetting("videoOpacityMode", v) }
-                    }
-                    SRow {
-                        visible: Theme.videoOpacityMode === "custom"
-                        name: "Video opacity"
-                        desc: Math.round(vidOpS.shown * 100) + "%"
-                        SSlider { id: vidOpS; from: 0; to: 1; step: 0.05
-                                  value: Number(win.ts("videoOpacity", 1))
-                                  onCommitted: (v) => ThemeBackend.setThemeSetting("videoOpacity", Math.round(v * 100) / 100) }
-                    }
-                    SRow {
-                        name: "Visualizer"
-                        SSelect { value: Theme.visualizerOpacityMode; options: win.opacityModes
-                                  onPicked: (v) => ThemeBackend.setThemeSetting("visualizerOpacityMode", v) }
-                    }
-                    SRow {
-                        visible: Theme.visualizerOpacityMode === "custom"
-                        name: "Visualizer opacity"
-                        desc: Math.round(visOpS.shown * 100) + "%"
-                        SSlider { id: visOpS; from: 0; to: 1; step: 0.05
-                                  value: Number(win.ts("visualizerOpacity", 1))
-                                  onCommitted: (v) => ThemeBackend.setThemeSetting("visualizerOpacity", Math.round(v * 100) / 100) }
-                    }
-                }
-
-                SectionHead { title: "CONTROLS"; kind: "controls" }
-                Column {
-                    width: col.width
-                    visible: win.secOpen("controls")
-                    SectionTools { title: "CONTROLS"; kind: "controls" }
-                    SRow {
-                        name: "View tabs"
-                        SSelect { value: String(win.ts("viewTabs", "filled")); options: win.tabStyles
-                                  onPicked: (v) => ThemeBackend.setThemeSetting("viewTabs", v) }
-                    }
-                    SRow {
-                        name: "Chips"
-                        SSelect { value: String(win.ts("chips", "pill")); options: win.tabStyles
-                                  onPicked: (v) => ThemeBackend.setThemeSetting("chips", v) }
-                    }
-                    SRow {
-                        name: "Page tabs"
-                        SSelect { value: String(win.ts("pageTabs", "underline")); options: win.tabStyles
-                                  onPicked: (v) => ThemeBackend.setThemeSetting("pageTabs", v) }
-                    }
-                    SRow {
-                        name: "Toggles"
-                        SSelect { value: String(win.ts("toggles", "segment")); options: win.tabStyles
-                                  onPicked: (v) => ThemeBackend.setThemeSetting("toggles", v) }
-                    }
-                    SRow {
-                        name: "Tab height"
-                        desc: Math.round(tabHS.shown) + " px"
-                        SSlider { id: tabHS; from: 16; to: 40; step: 1
-                                  value: Theme.tabHeight
-                                  onCommitted: (v) => ThemeBackend.setThemeSetting("tabHeight", Math.round(v)) }
-                    }
-                    SRow {
-                        name: "Tab track padding"
-                        desc: Math.round(tabPadS.shown) + " px"
-                        SSlider { id: tabPadS; from: 0; to: 12; step: 1
-                                  value: Theme.tabTrackPad
-                                  onCommitted: (v) => ThemeBackend.setThemeSetting("tabTrackPad", Math.round(v)) }
-                    }
-                    SRow {
-                        name: "Button gap"
-                        desc: Math.round(btnGapS.shown)
-                        SSlider { id: btnGapS; from: 0; to: 16; step: 1
-                                  value: Theme.buttonGap
-                                  onCommitted: (v) => ThemeBackend.setThemeSetting("buttonGap", Math.round(v)) }
-                    }
-                    SRow {
-                        name: "Dropdowns"
-                        SSelect { value: Theme.inputSelects ? "input" : "button"
-                                  options: [ { value: "button", label: "Button" }, { value: "input", label: "Text input" } ]
-                                  onPicked: (v) => ThemeBackend.setThemeSetting("inputSelects", v === "input") }
-                    }
-                    SRow {
-                        name: "Title bar icons"
-                        SSelect { value: String(win.ts("titleButtons", "bare")); options: win.iconButtonStyles
-                                  onPicked: (v) => ThemeBackend.setThemeSetting("titleButtons", v) }
-                    }
-                    SRow {
-                        name: "Page tools"
-                        SSelect { value: String(win.ts("toolButtons", "bare")); options: win.iconButtonStyles
-                                  onPicked: (v) => ThemeBackend.setThemeSetting("toolButtons", v) }
-                    }
-                    SRow {
-                        name: "Player buttons"
-                        SSelect { value: String(win.ts("transportButtons", "bare")); options: win.iconButtonStyles
-                                  onPicked: (v) => ThemeBackend.setThemeSetting("transportButtons", v) }
-                    }
-                    SRow {
-                        name: "Click-through lock"
-                        SSelect { value: Theme.lockStyle
-                                  options: [ { value: "glyph", label: "Glyph" }, { value: "button", label: "Title button" },
-                                             { value: "pill", label: "Pill" }, { value: "tab", label: "Tab" } ]
-                                  onPicked: (v) => ThemeBackend.setThemeSetting("lockStyle", v) }
-                    }
-                    SRow {
-                        name: "Click-through lock position"
-                        SSelect { value: Theme.lockPlace
-                                  options: [ { value: "centre", label: "Top centre" }, { value: "title", label: "Title bar" },
-                                             { value: "left", label: "Top left" }, { value: "right", label: "Top right" } ]
-                                  onPicked: (v) => ThemeBackend.setThemeSetting("lockPlace", v) }
-                    }
-                    SRow {
-                        name: "Detached popup"
-                        SSelect { value: Theme.popupFrame
-                                  options: [ { value: "card", label: "Card" }, { value: "title", label: "Title bar" } ]
-                                  onPicked: (v) => ThemeBackend.setThemeSetting("popupFrame", v) }
-                    }
-                    SRow {
-                        name: "Card art corners"
-                        SSelect { value: Theme.cardArtCorners
-                                  options: [ { value: "auto", label: "Auto" }, { value: "square", label: "Square" }, { value: "round", label: "Round" } ]
-                                  onPicked: (v) => ThemeBackend.setThemeSetting("cardArtCorners", v) }
-                    }
-                    SRow {
-                        name: "Button height"
-                        desc: Math.round(btnHeightS.shown)
-                        SSlider { id: btnHeightS; from: 16; to: 40; step: 1; value: Theme.buttonHeight
-                                  onCommitted: (v) => ThemeBackend.setThemeSetting("buttonHeight", Math.round(v)) }
-                    }
-                    SRow {
-                        name: "Icon button size"
-                        desc: Math.round(iconBtnSizeS.shown)
-                        SSlider { id: iconBtnSizeS; from: 18; to: 44; step: 1; value: Theme.iconButtonSize
-                                  onCommitted: (v) => ThemeBackend.setThemeSetting("iconButtonSize", Math.round(v)) }
-                    }
-                    SRow {
-                        name: "Title bar button size"
-                        desc: Number(Theme.ts.titleButtonSize) > 0 ? Math.round(titleBtnS.shown) : "same"
-                        SSlider { id: titleBtnS; from: 0; to: 44; step: 1; value: Number(Theme.ts.titleButtonSize) || 0
-                                  onCommitted: (v) => ThemeBackend.setThemeSetting("titleButtonSize", Math.round(v)) }
-                    }
-                    SRow {
-                        name: "Glyph size"
-                        desc: Math.round(gsS.shown)
-                        SSlider { id: gsS; from: 8; to: 28; step: 1; value: Theme.glyphSize
-                                  onCommitted: (v) => ThemeBackend.setThemeSetting("glyphSize", Math.round(v)) }
-                    }
-                    SRow {
-                        name: "Button press"
-                        SSelect { value: String(win.ts("buttonPress", "none")); options: win.pressStyles
-                                  onPicked: (v) => ThemeBackend.setThemeSetting("buttonPress", v) }
-                    }
-                    SRow {
-                        name: "Slider track height"
-                        desc: Math.round(sldTrackS.shown)
-                        SSlider { id: sldTrackS; from: 1; to: 16; step: 1; value: Theme.sliderTrackHeight
-                                  onCommitted: (v) => ThemeBackend.setThemeSetting("sliderTrackHeight", Math.round(v)) }
-                    }
-                    SRow {
-                        name: "Slider knob size"
-                        desc: Math.round(sldKnobS.shown)
-                        SSlider { id: sldKnobS; from: 6; to: 24; step: 1; value: Theme.sliderKnobSize
-                                  onCommitted: (v) => ThemeBackend.setThemeSetting("sliderKnobSize", Math.round(v)) }
-                    }
-                    SRow {
-                        name: "Slider knob"
-                        SSelect { value: Theme.sliderKnobShape; options: win.knobShapes
-                                  onPicked: (v) => ThemeBackend.setThemeSetting("sliderKnobShape", v) }
-                    }
-                    SRow {
-                        name: "Slider knob inset"
-                        desc: Math.round(knobInS.shown)
-                        SSlider { id: knobInS; from: -12; to: 24; step: 1; value: Theme.sliderKnobInset
-                                  onCommitted: (v) => ThemeBackend.setThemeSetting("sliderKnobInset", Math.round(v)) }
-                    }
-                    SRow {
-                        name: "Slider knob aspect"
-                        desc: sldAspS.shown.toFixed(2)
-                        SSlider { id: sldAspS; from: 0.2; to: 3; step: 0.05; value: Theme.sliderKnobAspect
-                                  onCommitted: (v) => ThemeBackend.setThemeSetting("sliderKnobAspect", Math.round(v * 100) / 100) }
-                    }
-                    SRow {
-                        name: "Slider track"
-                        SSelect { value: Theme.sliderTrackShape; options: win.knobShapes
-                                  onPicked: (v) => ThemeBackend.setThemeSetting("sliderTrackShape", v) }
-                    }
-                    SRow {
-                        name: "Scrubber"
-                        SSelect { value: Theme.scrubberShape; options: win.knobShapes
-                                  onPicked: (v) => ThemeBackend.setThemeSetting("scrubberShape", v) }
-                    }
-                    SRow {
-                        name: "Scrubber hover"
-                        SSelect { value: Theme.scrubberGrow ? "grow" : "still"
-                                  options: [ { value: "grow", label: "Grow" }, { value: "still", label: "Still" } ]
-                                  onPicked: (v) => ThemeBackend.setThemeSetting("scrubberHover", v) }
-                    }
-                    SRow {
-                        name: "Scrubber knob size"
-                        desc: Math.round(scKnobS.shown)
-                        SSlider { id: scKnobS; from: 0; to: 24; step: 1; value: Theme.scrubberKnobSize
-                                  onCommitted: (v) => ThemeBackend.setThemeSetting("scrubberKnobSize", Math.round(v)) }
-                    }
-                    SRow {
-                        name: "Scrubber knob"
-                        SSelect { value: Theme.scrubberKnobShape; options: win.knobShapes
-                                  onPicked: (v) => ThemeBackend.setThemeSetting("scrubberKnobShape", v) }
-                    }
-                    SRow {
-                        name: "Scrubber knob inset"
-                        desc: Math.round(scKnobInS.shown)
-                        SSlider { id: scKnobInS; from: -12; to: 24; step: 1; value: Theme.scrubberKnobInset
-                                  onCommitted: (v) => ThemeBackend.setThemeSetting("scrubberKnobInset", Math.round(v)) }
-                    }
-                    SRow {
-                        name: "Scrubber knob aspect"
-                        desc: scAspS.shown.toFixed(2)
-                        SSlider { id: scAspS; from: 0.2; to: 3; step: 0.05; value: Theme.scrubberKnobAspect
-                                  onCommitted: (v) => ThemeBackend.setThemeSetting("scrubberKnobAspect", Math.round(v * 100) / 100) }
-                    }
-                    // The volume is its own slider, so a bar whose volume is a
-                    // fader does not put that fader on every slider in the app.
-                    // Each of these follows the slider until it is set.
-                    SRow {
-                        name: "Volume track height"
-                        desc: volTrackS.shown < 1 ? "Slider" : Math.round(volTrackS.shown)
-                        SSlider { id: volTrackS; from: 0; to: 16; step: 1; value: win.ts("volumeTrackHeight", 0)
-                                  onCommitted: (v) => ThemeBackend.setThemeSetting("volumeTrackHeight", Math.round(v)) }
-                    }
-                    SRow {
-                        name: "Volume knob size"
-                        desc: volKnobS.shown < 1 ? "Slider" : Math.round(volKnobS.shown)
-                        SSlider { id: volKnobS; from: 0; to: 32; step: 1; value: win.ts("volumeKnobSize", 0)
-                                  onCommitted: (v) => ThemeBackend.setThemeSetting("volumeKnobSize", Math.round(v)) }
-                    }
-                    SRow {
-                        name: "Volume knob aspect"
-                        desc: volAspS.shown < 0.05 ? "Slider" : volAspS.shown.toFixed(2)
-                        SSlider { id: volAspS; from: 0; to: 3; step: 0.05; value: win.ts("volumeKnobAspect", 0)
-                                  onCommitted: (v) => ThemeBackend.setThemeSetting("volumeKnobAspect", Math.round(v * 100) / 100) }
-                    }
-                    SRow {
-                        name: "Volume knob"
-                        SSelect { value: String(win.ts("volumeKnobShape", "")); options: win.volumeShapes
-                                  onPicked: (v) => ThemeBackend.setThemeSetting("volumeKnobShape", v) }
-                    }
-                    SRow {
-                        name: "Volume knob inset"
-                        desc: volInS.shown < 0 ? "Slider" : Math.round(volInS.shown)
-                        SSlider { id: volInS; from: -1; to: 24; step: 1; value: win.ts("volumeKnobInset", -1)
-                                  onCommitted: (v) => ThemeBackend.setThemeSetting("volumeKnobInset", Math.round(v)) }
-                    }
-                    SRow {
-                        name: "Volume track"
-                        SSelect { value: String(win.ts("volumeTrackShape", "")); options: win.volumeShapes
-                                  onPicked: (v) => ThemeBackend.setThemeSetting("volumeTrackShape", v) }
-                    }
-                    SRow {
-                        name: "Skeleton"
-                        SSelect { value: Theme.skeletonStyle; options: win.skeletonStyles
-                                  onPicked: (v) => ThemeBackend.setThemeSetting("skeletonStyle", v) }
-                    }
-                    SRow {
-                        name: "Scrollbars"
-                        SSelect { value: Theme.scrollbars; options: win.scrollbarStyles
-                                  onPicked: (v) => ThemeBackend.setThemeSetting("scrollbars", v) }
-                    }
-                    SRow {
-                        name: "Scrollbar width"
-                        desc: sbWidthS.shown < 1 ? "Style" : Math.round(sbWidthS.shown)
-                        SSlider { id: sbWidthS; from: 0; to: 32; step: 1; value: win.ts("scrollbarWidth", 0)
-                                  onCommitted: (v) => ThemeBackend.setThemeSetting("scrollbarWidth", Math.round(v)) }
-                    }
-                    SRow {
-                        name: "Scrollbar grip"
-                        SSelect { value: Theme.scrollbarGrip; options: win.gripStyles
-                                  onPicked: (v) => ThemeBackend.setThemeSetting("scrollbarGrip", v) }
-                    }
-                    SRow {
-                        name: "Toggle width"
-                        desc: Math.round(togWidthS.shown)
-                        SSlider { id: togWidthS; from: 20; to: 72; step: 1; value: Theme.toggleWidth
-                                  onCommitted: (v) => ThemeBackend.setThemeSetting("toggleWidth", Math.round(v)) }
-                    }
-                    SRow {
-                        name: "Toggle height"
-                        desc: Math.round(togHeightS.shown)
-                        SSlider { id: togHeightS; from: 12; to: 40; step: 1; value: Theme.toggleHeight
-                                  onCommitted: (v) => ThemeBackend.setThemeSetting("toggleHeight", Math.round(v)) }
-                    }
-                    SRow {
-                        name: "Toggle knob"
-                        SSelect { value: Theme.toggleKnobShape; options: win.knobShapes
-                                  onPicked: (v) => ThemeBackend.setThemeSetting("toggleKnobShape", v) }
-                    }
-                    SRow {
-                        name: "Toggle style"
-                        SSelect { value: Theme.toggleStyle
-                                  options: [ { value: "switch", label: "Switch" }, { value: "checkbox", label: "Checkbox" } ]
-                                  onPicked: (v) => ThemeBackend.setThemeSetting("toggleStyle", v) }
-                    }
-                    SRow {
-                        name: "Checkbox corners"
-                        desc: Math.round(cbRadiusS.shown)
-                        SSlider { id: cbRadiusS; from: 0; to: 12; step: 1; value: Theme.checkboxRadius
-                                  onCommitted: (v) => ThemeBackend.setThemeSetting("checkboxRadius", Math.round(v)) }
-                    }
-                    SRow {
-                        name: "Checkbox edge"
-                        desc: Math.round(cbBorderS.shown)
-                        SSlider { id: cbBorderS; from: 0; to: 3; step: 1; value: Theme.checkboxBorder
-                                  onCommitted: (v) => ThemeBackend.setThemeSetting("checkboxBorder", Math.round(v)) }
-                    }
-                    SRow {
-                        name: "Check weight"
-                        desc: cbWeightS.shown.toFixed(1)
-                        SSlider { id: cbWeightS; from: 1; to: 4; step: 0.5; value: Theme.checkWeight
-                                  onCommitted: (v) => ThemeBackend.setThemeSetting("checkWeight", v) }
-                    }
-                }
-
-                SectionHead { title: "GLYPHS"; kind: "glyphs" }
-                Column {
-                    width: col.width
-                    visible: win.secOpen("glyphs")
-                    SectionTools { title: "GLYPHS"; kind: "glyphs" }
-                    Repeater {
-                        model: Theme.glyphNames
-                        SRow {
-                            id: glyphRow
-                            required property string modelData
-                            name: modelData
-                            desc: win.glyphError[modelData] || ""
-                            readonly property var own: Theme.glyphMap[modelData]
-                            readonly property bool isImage: own !== undefined && typeof own.image === "string"
-                            reserve: Theme.sp(isImage ? 360 : 220)
-                            Row {
-                                anchors.right: parent.right
-                                anchors.verticalCenter: parent.verticalCenter
-                                spacing: Theme.gap(8)
-                                Icon {
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    name: glyphRow.modelData; ink: "text"; size: Theme.ctl(18)
-                                }
-                                SBtn {
-                                    label: "Import"
-                                    onClicked: {
-                                        win.glyphFor = glyphRow.modelData
-                                        Portal.openFile("glyph-import", "Import glyph", "Images",
-                                                        ["*.svg", "*.png", "*.webp", "*.jpg", "*.jpeg", "*.gif", "*.bmp"], false)
-                                    }
-                                }
-                                SBtn {
-                                    label: "Tint"
-                                    visible: glyphRow.isImage
-                                    active: glyphRow.isImage && glyphRow.own.tint === true
-                                    onClicked: win.setGlyph(glyphRow.modelData, Object.assign({}, glyphRow.own, { tint: !active }))
-                                }
-                                SBtn {
-                                    label: "Pixelated"
-                                    visible: glyphRow.isImage
-                                    active: glyphRow.isImage && glyphRow.own.smooth === false
-                                    onClicked: win.setGlyph(glyphRow.modelData, Object.assign({}, glyphRow.own, { smooth: active }))
-                                }
-                                SBtn {
-                                    label: "Reset"
-                                    visible: Theme.glyphMap[glyphRow.modelData] !== undefined
-                                    onClicked: win.setGlyph(glyphRow.modelData, undefined)
-                                }
-                            }
-                        }
-                    }
-                }
-
-                SectionHead { title: "INSETS"; kind: "insets" }
-                Column {
-                    width: col.width
-                    visible: win.secOpen("insets")
-                    SectionTools { title: "INSETS"; kind: "insets" }
-                    SRow {
-                        name: "Window"
-                        SSelect { value: win.insetMode
-                                  options: [{ value: "normal", label: "Normal" }, { value: "maximized", label: "Maximised" }]
-                                  onPicked: (v) => win.insetMode = v }
-                    }
-                    Repeater {
-                        model: win.insetMode === "maximized" ? Theme.insetMaxNames : Theme.insetNames
-                        SRow {
-                            id: insRow
-                            required property string modelData
-                            readonly property bool maxed: win.insetMode === "maximized"
-                            // the tab strips carry their gap as a box ahead of the sides
-                            readonly property bool tabStrip: !maxed && (modelData === "tabs" || modelData === "pageTabs")
-                            name: win.insetLabels[modelData] || modelData
-                            reserve: Theme.sp(tabStrip ? 250 : 200)
-                            Row {
-                                anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
-                                spacing: Theme.gap(4)
-                                Repeater {
-                                    model: insRow.tabStrip ? ["gap"].concat(Theme.insetSides) : Theme.insetSides
-                                    Surface {
-                                        required property string modelData
-                                        readonly property real held: (Theme.ts, modelData === "gap"
-                                            ? (insRow.modelData === "pageTabs" ? Theme.pageTabGap : Theme.tabGap)
-                                            : insRow.maxed ? Theme.insetMaxOf(insRow.modelData, modelData)
-                                            : Theme.insetOf(insRow.modelData, modelData))
-                                        // a maximised side with no value of its own shows the normal one
-                                        readonly property bool unset: (Theme.ts, insRow.maxed && !Theme.insetMaxSet(insRow.modelData, modelData))
-                                        function put(v) {
-                                            if (modelData === "gap") win.setTabGap(insRow.modelData, v)
-                                            else if (insRow.maxed) {
-                                                // leaving an unset box untouched keeps it unset
-                                                if (unset && Math.round(Number(v) || 0) === held) return
-                                                win.setInsetMax(insRow.modelData, modelData, v)
-                                            }
-                                            else win.setInset(insRow.modelData, modelData, v)
-                                        }
-                                        width: Theme.sp(44); height: Theme.sp(24)
-                                        radius: Theme.radiusMd
-                                        role: "input"
-                                        borderWidth: 1
-                                        borderRole: insIn.activeFocus ? "borderStrong" : "border"
-                                        InkText { x: Theme.gap(5); anchors.verticalCenter: parent.verticalCenter
-                                                  text: parent.modelData[0].toUpperCase(); ink: "textFaint"
-                                                  font { pixelSize: Theme.fs(9); family: Theme.fontFamily } }
-                                        TextInput {
-                                            id: insIn
-                                            // WheelScroll hands a focused box its wheel: 1 per notch;
-                                            // a touchpad's small deltas add up to 120 per step
-                                            property real wheelAcc: 0
-                                            onActiveFocusChanged: wheelAcc = 0
-                                            function takeWheel(dy) {
-                                                wheelAcc += dy
-                                                const steps = Math.trunc(wheelAcc / 120)
-                                                if (!steps) return
-                                                wheelAcc -= steps * 120
-                                                const v = Math.max(-64, Math.min(64, (parseInt(text) || 0) + steps))
-                                                text = String(v)
-                                                parent.put(v)
-                                            }
-                                            anchors.fill: parent
-                                            anchors.leftMargin: Theme.gap(14); anchors.rightMargin: Theme.gap(4)
-                                            verticalAlignment: TextInput.AlignVCenter
-                                            horizontalAlignment: TextInput.AlignRight
-                                            color: parent.unset && !activeFocus ? Theme.textFaint : Theme.text
-                                            validator: IntValidator { bottom: -64; top: 64 }
-                                            font { pixelSize: Theme.fs(11); family: "monospace" }
-                                            text: activeFocus ? text : String(parent.held)
-                                            onEditingFinished: parent.put(text)
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-                SectionHead { title: "PLAYER"; kind: "player" }
-                Column {
-                    width: col.width
-                    visible: win.secOpen("player")
-                    SectionTools { title: "PLAYER"; kind: "player" }
-                    SRow {
-                        name: "Player bar"
-                        SSelect { value: String(win.ts("barMain", "rows")); options: win.barKinds; note: win.slotNote("barMain")
-                                  onPicked: (v) => { ThemeBackend.clearLayoutOverride("barMain"); ThemeBackend.setThemeSetting("barMain", v) } }
-                    }
-                    SRow {
-                        name: "Player bar, now playing"
-                        SSelect { value: String(win.ts("barNp", "centre")); options: win.barKinds; note: win.slotNote("barNp")
-                                  onPicked: (v) => { ThemeBackend.clearLayoutOverride("barNp"); ThemeBackend.setThemeSetting("barNp", v) } }
-                    }
-                    SRow {
-                        name: "Player bar, mini player"
-                        SSelect { value: String(win.ts("barMini", "rows")); options: win.barKinds; note: win.slotNote("barMini")
-                                  onPicked: (v) => { ThemeBackend.clearLayoutOverride("barMini"); ThemeBackend.setThemeSetting("barMini", v) } }
-                    }
-                    SRow {
-                        name: "Backing"
-                        SSelect { value: String(win.ts("backMain", "surface")); options: win.backKinds
-                                  onPicked: (v) => ThemeBackend.setThemeSetting("backMain", v) }
-                    }
-                    SRow {
-                        name: "Backing, now playing"
-                        SSelect { value: String(win.ts("backNp", "none")); options: win.backKinds
-                                  onPicked: (v) => ThemeBackend.setThemeSetting("backNp", v) }
-                    }
-                    SRow {
-                        name: "Backing, mini player"
-                        SSelect { value: String(win.ts("backMini", "surface")); options: win.backKinds
-                                  onPicked: (v) => ThemeBackend.setThemeSetting("backMini", v) }
-                    }
-                    SRow {
-                        name: "Floating inset"
-                        desc: Math.round(fiS.shown) + " px"
-                        SSlider { id: fiS; from: 0; to: 24; step: 1
-                                  value: Number(win.ts("floatInset", 10))
-                                  onCommitted: (v) => ThemeBackend.setThemeSetting("floatInset", Math.round(v)) }
-                    }
-                    SRow {
-                        name: "Floating offset"
-                        desc: Math.round(foS.shown) + " px"
-                        SSlider { id: foS; from: -12; to: 12; step: 1
-                                  value: Number(win.ts("floatOffset", 0))
-                                  onCommitted: (v) => ThemeBackend.setThemeSetting("floatOffset", Math.round(v)) }
-                    }
-                    SRow {
-                        name: "Bar transition"
-                        SSelect { value: String(win.ts("barTransition", "rise"))
-                                  options: [ { value: "rise", label: "Rise" }, { value: "drop", label: "Drop" },
-                                             { value: "height", label: "By height" },
-                                             { value: "slide", label: "Slide" }, { value: "zoom", label: "Zoom" },
-                                             { value: "fade", label: "Fade" }, { value: "blur", label: "Blur" },
-                                             { value: "none", label: "None" } ]
-                                  onPicked: (v) => ThemeBackend.setThemeSetting("barTransition", v) }
-                    }
-                    SRow {
-                        name: "Transition speed"
-                        desc: tsS.shown <= 0 ? "Instant" : Math.round(tsS.shown) + " ms"
-                        SSlider { id: tsS; from: 0; to: 800; step: 20
-                                  value: Number(win.ts("barSwapMs", 300))
-                                  onCommitted: (v) => ThemeBackend.setThemeSetting("barSwapMs", Math.round(v)) }
-                    }
-                    SRow {
-                        name: "Bar resize"
-                        SSelect { value: String(win.ts("barResize", "ease"))
-                                  options: [ { value: "ease", label: "Ease" }, { value: "spring", label: "Spring" }, { value: "snap", label: "Snap" } ]
-                                  onPicked: (v) => ThemeBackend.setThemeSetting("barResize", v) }
-                    }
-                    SRow {
-                        name: "Centre scrub bar"
-                        SSelect { value: String(win.ts("centreScrub", "auto"))
-                                  options: [ { value: "auto", label: "Auto" }, { value: "under", label: "Under the controls" },
-                                             { value: "edge", label: "Window edge" } ]
-                                  onPicked: (v) => ThemeBackend.setThemeSetting("centreScrub", v) }
-                    }
-                }
-                Column {
-                    width: col.width
-                    visible: win.secOpen("player")
-                    // arrange, on the bar itself in the main window
-                    SRow {
-                        name: "Arrange"
-                        Row {
-                            anchors.right: parent.right
-                            anchors.verticalCenter: parent.verticalCenter
-                            spacing: Theme.gap(6)
-                            SBtn { label: "Main"; onClicked: win.arrange("barMain") }
-                            SBtn { label: "Now playing"; onClicked: win.arrange("barNp") }
-                            SBtn { label: "Mini player"; onClicked: win.arrange("barMini") }
-                        }
-                    }
-                }
-                SectionHead { title: "BEHAVIOUR"; kind: "behaviour" }
-                Column {
-                    width: col.width
-                    visible: win.secOpen("behaviour")
-                    SectionTools { title: "BEHAVIOUR"; kind: "behaviour" }
-                    SRow {
-                        name: "Window fade"
-                        SSelect { value: String(win.ts("fadeMode", "off"))
-                                  options: [ { value: "off", label: "Off" },
-                                             { value: "hover", label: "When the mouse leaves melo" },
-                                             { value: "focus", label: "When you switch to another window" } ]
-                                  onPicked: (v) => ThemeBackend.setThemeSetting("fadeMode", v) }
-                    }
-                    SRow {
-                        visible: String(win.ts("fadeMode", "off")) !== "off"
-                        name: "Faded opacity"
-                        desc: Math.round(hoS.shown * 100) + "%"
-                        SSlider { id: hoS; from: 0.1; to: 1; step: 0.05
-                                  value: Number(win.ts("hoverOpacity", 0.3))
-                                  onCommitted: (v) => ThemeBackend.setThemeSetting("hoverOpacity", v) }
-                    }
-                    SRow {
-                        name: "Window fade (mini player)"
-                        SSelect { value: String(win.ts("miniFadeMode", "off"))
-                                  options: [ { value: "off", label: "Off" },
-                                             { value: "hover", label: "When the mouse leaves melo" },
-                                             { value: "focus", label: "When you switch to another window" } ]
-                                  onPicked: (v) => ThemeBackend.setThemeSetting("miniFadeMode", v) }
-                    }
-                    SRow {
-                        visible: String(win.ts("miniFadeMode", "off")) !== "off"
-                        name: "Faded opacity (mini player)"
-                        desc: Math.round(mhoS.shown * 100) + "%"
-                        SSlider { id: mhoS; from: 0.1; to: 1; step: 0.05
-                                  value: Number(win.ts("miniHoverOpacity", 0.3))
-                                  onCommitted: (v) => ThemeBackend.setThemeSetting("miniHoverOpacity", v) }
-                    }
-                    SRow {
-                        visible: String(win.ts("glassBlur", "off")) === "hover"
-                                 || String(win.ts("fadeMode", "off")) === "hover"
-                        name: "Hover linger"
-                        desc: Math.round(bdS.shown) + "ms"
-                        SSlider { id: bdS; from: 0; to: 2000; step: 100
-                                  value: Number(win.ts("glassHoverDelay", 0))
-                                  onCommitted: (v) => ThemeBackend.setThemeSetting("glassHoverDelay", Math.round(v)) }
-                    }
-                    SRow {
-                        visible: String(win.ts("glassBlur", "off")) === "hover"
-                                 || String(win.ts("fadeMode", "off")) !== "off"
-                                 || String(win.ts("miniFadeMode", "off")) !== "off"
-                        name: "Hover fade speed"
-                        desc: Math.round(hfS.shown) + "ms"
-                        SSlider { id: hfS; from: 0; to: 1000; step: 20
-                                  value: Number(win.ts("hoverFadeMs", 180))
-                                  onCommitted: (v) => ThemeBackend.setThemeSetting("hoverFadeMs", Math.round(v)) }
-                    }
-                }
-
-                SectionHead { title: "SIZE"; kind: "size" }
-                Column {
-                    width: col.width
-                    visible: win.secOpen("size")
-                    SectionTools { title: "SIZE"; kind: "size" }
-                    SRow {
-                        name: "Interface size"
-                        desc: "\u00d7" + uiS.shown.toFixed(2)
-                        SSlider { id: uiS; from: 0.8; to: 1.6; step: 0.05
-                                  value: Number(win.ts("uiScale", 1))
-                                  onCommitted: (v) => ThemeBackend.setThemeSetting("uiScale", v) }
-                    }
-                    SRow {
-                        name: "Spacing"
-                        desc: "\u00d7" + spcS.shown.toFixed(2)
-                        SSlider { id: spcS; from: 0.6; to: 1.8; step: 0.05
-                                  value: Number(win.ts("spacingScale", 1))
-                                  onCommitted: (v) => ThemeBackend.setThemeSetting("spacingScale", v) }
-                    }
-                    SRow {
-                        name: "Controls"
-                        desc: "\u00d7" + ctlS.shown.toFixed(2)
-                        SSlider { id: ctlS; from: 0.6; to: 1.8; step: 0.05
-                                  value: Number(win.ts("controlScale", 1))
-                                  onCommitted: (v) => ThemeBackend.setThemeSetting("controlScale", v) }
-                    }
-                    SRow {
-                        name: "Artwork"
-                        desc: "\u00d7" + artS.shown.toFixed(2)
-                        SSlider { id: artS; from: 0.6; to: 1.8; step: 0.05
-                                  value: Number(win.ts("artScale", 1))
-                                  onCommitted: (v) => ThemeBackend.setThemeSetting("artScale", v) }
-                    }
-                    SRow {
-                        name: "Player bar"
-                        desc: "\u00d7" + barS.shown.toFixed(2)
-                        SSlider { id: barS; from: 0.6; to: 1.8; step: 0.05
-                                  value: Number(win.ts("barScale", 1))
-                                  onCommitted: (v) => ThemeBackend.setThemeSetting("barScale", v) }
-                    }
-                    SRow {
-                        name: "Font size"
-                        desc: "×" + fsS.shown.toFixed(2)
-                        SSlider { id: fsS; from: 0.8; to: 1.4; step: 0.05
-                                  value: Number(win.ts("fontScale", 1))
-                                  onCommitted: (v) => ThemeBackend.setThemeSetting("fontScale", v) }
-                    }
-                }
-
-                SectionHead { title: "BACKGROUND"; kind: "background" }
-                Column {
-                    width: col.width
-                    visible: win.secOpen("background")
-                    SectionTools { title: "BACKGROUND"; kind: "background" }
-                    SRow {
-                        id: bgTypeRow
-                        name: "Background"
-                        // options shared across types with different slider
-                        // ranges: on a type switch, carry the value over at the
-                        // same RELATIVE position (50/100 in a 0-100 range becomes
-                        // 100/200 in a 0-200 range), so nothing lands out of range
-                        readonly property var optRanges: ({
-                            count:     { bokeh: [5, 40], particles: [20, 200], starfield: [50, 400] },
-                            sizeRange: { bokeh: [20, 150], starfield: [1, 6] },
-                            size:      { bokeh: [5, 80], particles: [1, 6], starfield: [0.5, 4] }
-                        })
-                        function remapOpts(oldType, newType) {
-                            const r = optRanges
-                            const patch = {}
-                            let any = false
-                            for (const key in r) {
-                                const ro = r[key][oldType], rn = r[key][newType]
-                                if (!ro || !rn) continue
-                                const cur = Number(win.bgOpt(key, NaN))
-                                if (isNaN(cur)) continue
-                                const frac = Math.max(0, Math.min(1, (cur - ro[0]) / (ro[1] - ro[0])))
-                                let v = rn[0] + frac * (rn[1] - rn[0])
-                                v = key === "count" ? Math.round(v) : Math.round(v * 100) / 100
-                                if (v !== cur) { patch[key] = v; any = true }
-                            }
-                            if (any) win.setBgOpt(patch)
-                        }
-                        SSelect { value: String(win.bg("type", "none"))
-                                  options: [ { value: "none", label: "None" },
-                                             { value: "gradient", label: "Gradient" },
-                                             { value: "orbs", label: "Orbs" },
-                                             { value: "waves", label: "Waves" },
-                                             { value: "aurora", label: "Aurora" },
-                                             { value: "mesh", label: "Mesh" },
-                                             { value: "bokeh", label: "Bokeh" },
-                                             { value: "particles", label: "Particles" },
-                                             { value: "starfield", label: "Starfield" },
-                                             { value: "vis-bars", label: "Visualizer: Bars" },
-                                             { value: "vis-radial", label: "Visualizer: Radial" },
-                                             { value: "vis-oscilloscope", label: "Visualizer: Oscilloscope" },
-                                             { value: "image", label: "Image" } ]
-                                  onPicked: (v) => {
-                                      const old = win.bg("type", "none")
-                                      win.setBg({ type: v })
-                                      bgTypeRow.remapOpts(old, v)
-                                  } }
-                    }
-                    SRow {
-                        visible: ["vis-bars","vis-radial"].indexOf(win.bg("type","none")) >= 0
-                        name: "Sensitivity"
-                        desc: (Math.round(visSenS.shown * 10) / 10) + "×"
-                        SSlider { id: visSenS; from: 0.3; to: 3; step: 0.1
-                                  value: Number(win.bgOpt("sensitivity", 1))
-                                  onCommitted: (v) => win.setBgOpt({ sensitivity: Math.round(v * 10) / 10 }) }
-                    }
-                    SRow {
-                        visible: win.bg("type","none") === "vis-radial"
-                        name: "Rainbow"
-                        SToggle { checked: win.bgOpt("rainbow", false) === true
-                                  onToggled: (v) => win.setBgOpt({ rainbow: v }) }
-                    }
-                    SRow {
-                        visible: win.bg("type","none") === "vis-oscilloscope"
-                        name: "Line color"
-                        SSwatch { value: String(win.bgOpt("color", "#4a9eff"))
-                                  onPicked: (c) => win.setBgOpt({ color: String(c) }) }
-                    }
-                    SRow {
-                        visible: ["aurora","mesh","bokeh"].indexOf(win.bg("type","none")) >= 0
-                        name: "Colors"
-                        // Click a chip to change it, right-click to remove, +
-                        // to add.
-                        reserve: 150
-                        SSwatchList { csv: String(win.bgOpt("colors", "#cc3333,#4a9eff,#4daa5c,#e06088"))
-                                      onChanged: (v) => win.setBgOpt({ colors: v }) }
-                    }
-                    SRow {
-                        visible: ["aurora","mesh","bokeh","particles"].indexOf(win.bg("type","none")) >= 0
-                        name: "Speed"
-                        desc: (Math.round(bgspS.shown * 10) / 10) + "×"
-                        SSlider { id: bgspS; from: 0.1; to: 3; step: 0.1
-                                  value: Number(win.bgOpt("speed", 1))
-                                  onCommitted: (v) => win.setBgOpt({ speed: Math.round(v * 10) / 10 }) }
-                    }
-                    SRow {
-                        visible: ["bokeh","particles","starfield"].indexOf(win.bg("type","none")) >= 0
-                        name: "Count"
-                        desc: {
-                            const set = Math.round(bgcnS.shown)
-                            const mode = String(win.bgOpt("scaleMode", "classic"))
-                            if (mode === "size" || mode === "off") return set + ""
-                            const eff = Math.max(1, Math.round(set * Math.sqrt(win.mainAreaRatio)))
-                            return eff === set ? set + "" : set + " → " + eff + " drawn"
-                        }
-                        SSlider { id: bgcnS
-                                  from: win.bg("type","none") === "starfield" ? 50 : (win.bg("type","none")==="particles"?20:5)
-                                  to: win.bg("type","none") === "starfield" ? 400 : (win.bg("type","none")==="particles"?200:40)
-                                  step: win.bg("type","none") === "starfield" ? 10 : 1
-                                  value: Number(win.bgOpt("count", win.bg("type","none")==="starfield"?200:(win.bg("type","none")==="particles"?80:15)))
-                                  onCommitted: (v) => win.setBgOpt({ count: Math.round(v) }) }
-                    }
-                    SRow {
-                        visible: win.bg("type","none") === "aurora"
-                        name: "Bands"
-                        desc: Math.round(bgbandS.shown) + ""
-                        SSlider { id: bgbandS; from: 2; to: 8; step: 1
-                                  value: Number(win.bgOpt("bands", 4))
-                                  onCommitted: (v) => win.setBgOpt({ bands: Math.round(v) }) }
-                    }
-                    SRow {
-                        visible: win.bg("type","none") === "aurora"
-                        name: "Intensity"
-                        desc: (Math.round(bgintS.shown * 100) / 100) + ""
-                        SSlider { id: bgintS; from: 0.1; to: 1.5; step: 0.05
-                                  value: Number(win.bgOpt("intensity", 0.6))
-                                  onCommitted: (v) => win.setBgOpt({ intensity: Math.round(v * 100) / 100 }) }
-                    }
-                    SRow {
-                        visible: win.bg("type","none") === "mesh"
-                        name: "Blob size"
-                        desc: (Math.round(bgblobS.shown * 100) / 100) + ""
-                        SSlider { id: bgblobS; from: 0.2; to: 1.2; step: 0.05
-                                  value: Number(win.bgOpt("blobSize", 0.6))
-                                  onCommitted: (v) => win.setBgOpt({ blobSize: Math.round(v * 100) / 100 }) }
-                    }
-                    SRow {
-                        visible: ["bokeh","starfield"].indexOf(win.bg("type","none")) >= 0
-                        name: "Base size"
-                        desc: (Math.round(bgbszS.shown * 10) / 10) + " px"
-                        SSlider { id: bgbszS
-                                  from: win.bg("type","none") === "starfield" ? 0.5 : 5
-                                  to: win.bg("type","none") === "starfield" ? 4 : 80
-                                  step: win.bg("type","none") === "starfield" ? 0.25 : 5
-                                  value: Number(win.bgOpt("size", win.bg("type","none")==="starfield"?0.5:20))
-                                  onCommitted: (v) => win.setBgOpt({ size: Math.round(v * 100) / 100 }) }
-                    }
-                    SRow {
-                        visible: ["bokeh","starfield"].indexOf(win.bg("type","none")) >= 0
-                        name: "Size range"
-                        desc: (Math.round(bgsrS.shown * 10) / 10) + " px"
-                        SSlider { id: bgsrS
-                                  from: win.bg("type","none") === "starfield" ? 1 : 20
-                                  to: win.bg("type","none") === "starfield" ? 6 : 150
-                                  step: win.bg("type","none") === "starfield" ? 0.5 : 5
-                                  value: Number(win.bgOpt("sizeRange", win.bg("type","none")==="starfield"?2:60))
-                                  onCommitted: (v) => win.setBgOpt({ sizeRange: Math.round(v * 10) / 10 }) }
-                    }
-                    SRow {
-                        visible: win.bg("type","none") === "particles"
-                        name: "Particle size"
-                        desc: (Math.round(bgpszS.shown * 10) / 10) + " px"
-                        SSlider { id: bgpszS; from: 1; to: 6; step: 0.5
-                                  value: Number(win.bgOpt("size", 2))
-                                  onCommitted: (v) => win.setBgOpt({ size: Math.round(v * 10) / 10 }) }
-                    }
-                    SRow {
-                        visible: win.bg("type","none") === "particles"
-                        name: "Connect lines"
-                        SToggle { checked: win.bgOpt("lines", true) !== false
-                                  onToggled: (v) => win.setBgOpt({ lines: v }) }
-                    }
-                    SRow {
-                        visible: win.bg("type","none") === "particles" && win.bgOpt("lines", true) !== false
-                        name: "Line distance"
-                        desc: Math.round(bgldS.shown) + " px"
-                        SSlider { id: bgldS; from: 40; to: 300; step: 10
-                                  value: Number(win.bgOpt("lineDistance", 120))
-                                  onCommitted: (v) => win.setBgOpt({ lineDistance: Math.round(v) }) }
-                    }
-                    SRow {
-                        visible: win.bg("type","none") === "starfield"
-                        name: "Twinkle"
-                        SToggle { checked: win.bgOpt("twinkle", true) !== false
-                                  onToggled: (v) => win.setBgOpt({ twinkle: v }) }
-                    }
-                    SRow {
-                        visible: win.bg("type","none") === "starfield"
-                        name: "Drift"
-                        desc: (Math.round(bgdriftS.shown * 100) / 100) + ""
-                        SSlider { id: bgdriftS; from: 0; to: 1; step: 0.05
-                                  value: Number(win.bgOpt("drift", 0.1))
-                                  onCommitted: (v) => win.setBgOpt({ drift: Math.round(v * 100) / 100 }) }
-                    }
-                    SRow {
-                        visible: win.bg("type","none") === "starfield"
-                        name: "Colored stars"
-                        SToggle { checked: win.bgOpt("colored", false) === true
-                                  onToggled: (v) => win.setBgOpt({ colored: v }) }
-                    }
-                    SRow {
-                        visible: ["orbs","bokeh","particles","starfield"].indexOf(win.bg("type","none")) >= 0
-                        name: "Resolution scaling"
-                        SSelect { value: String(win.bgOpt("scaleMode", "classic"))
-                                  options: [ { value: "classic", label: "Size + count" },
-                                             { value: "count", label: "Count" },
-                                             { value: "size", label: "Size" },
-                                             { value: "off", label: "Off" } ]
-                                  onPicked: (v) => win.setBgOpt({ scaleMode: v }) }
-                    }
-                    SRow {
-                        visible: win.bg("type", "none") !== "none"
-                        name: "Background opacity"
-                        desc: Math.round((bgoS.shown) * 100) + "%"
-                        SSlider { id: bgoS; from: 0; to: 1; step: 0.05
-                                  value: Number(win.bg("opacity", 1))
-                                  onCommitted: (v) => win.setBg({ opacity: v }) }
-                    }
-                    SRow {
-                        visible: win.bg("type", "none") !== "none"
-                        name: "Zoom"
-                        desc: (Math.round(bgScaleS.shown * 100) / 100) + "×"
-                        SSlider { id: bgScaleS; from: 0.5; to: 3; step: 0.05
-                                  value: Number(win.bg("scale", 1))
-                                  onCommitted: (v) => win.setBg({ scale: Math.round(v * 100) / 100 }) }
-                    }
-                    SRow {
-                        visible: win.bg("type", "none") !== "none"
-                        name: "Position X"
-                        desc: Math.round(bgPxS.shown * 100) + "%"
-                        SSlider { id: bgPxS; from: -0.5; to: 0.5; step: 0.01
-                                  value: Number(win.bg("positionX", 0))
-                                  onCommitted: (v) => win.setBg({ positionX: Math.round(v * 100) / 100 }) }
-                    }
-                    SRow {
-                        visible: win.bg("type", "none") !== "none"
-                        name: "Position Y"
-                        desc: Math.round(bgPyS.shown * 100) + "%"
-                        SSlider { id: bgPyS; from: -0.5; to: 0.5; step: 0.01
-                                  value: Number(win.bg("positionY", 0))
-                                  onCommitted: (v) => win.setBg({ positionY: Math.round(v * 100) / 100 }) }
-                    }
-                    SRow {
-                        visible: win.bg("type", "none") !== "none"
-                        name: "Show in mini player"
-                        SToggle { checked: win.bg("showInMini", true) !== false
-                                  onToggled: (v) => win.setBg({ showInMini: v }) }
-                    }
-                    SRow {
-                        visible: win.bg("type", "none") !== "none" && win.bg("showInMini", true) !== false
-                        name: "Preserve size in mini"
-                        SToggle { checked: win.bg("preserveInMini", false) === true
-                                  onToggled: (v) => win.setBg({ preserveInMini: v }) }
-                    }
-                    SRow {
-                        visible: win.bg("type", "none") !== "none" && win.bg("showInMini", true) !== false
-                        name: "Separate mini zoom/position"
-                        SToggle { checked: win.bg("perModePosition", false) === true
-                                  onToggled: (v) => win.setBg({ perModePosition: v }) }
-                    }
-                    SRow {
-                        visible: win.bg("type","none") !== "none" && win.bg("showInMini", true) !== false
-                                 && win.bg("perModePosition", false) === true
-                        name: "Mini zoom"
-                        desc: (Math.round(bgmScaleS.shown * 100) / 100) + "×"
-                        SSlider { id: bgmScaleS; from: 0.5; to: 3; step: 0.05
-                                  value: Number(win.bg("miniScale", 1))
-                                  onCommitted: (v) => win.setBg({ miniScale: Math.round(v * 100) / 100 }) }
-                    }
-                    SRow {
-                        visible: win.bg("type","none") !== "none" && win.bg("showInMini", true) !== false
-                                 && win.bg("perModePosition", false) === true
-                        name: "Mini position X"
-                        desc: Math.round(bgmPxS.shown * 100) + "%"
-                        SSlider { id: bgmPxS; from: -0.5; to: 0.5; step: 0.01
-                                  value: Number(win.bg("miniPositionX", 0))
-                                  onCommitted: (v) => win.setBg({ miniPositionX: Math.round(v * 100) / 100 }) }
-                    }
-                    SRow {
-                        visible: win.bg("type","none") !== "none" && win.bg("showInMini", true) !== false
-                                 && win.bg("perModePosition", false) === true
-                        name: "Mini position Y"
-                        desc: Math.round(bgmPyS.shown * 100) + "%"
-                        SSlider { id: bgmPyS; from: -0.5; to: 0.5; step: 0.01
-                                  value: Number(win.bg("miniPositionY", 0))
-                                  onCommitted: (v) => win.setBg({ miniPositionY: Math.round(v * 100) / 100 }) }
-                    }
-                    SRow {
-                        visible: win.bg("type", "none") === "image"
-                        name: "Background blur"
-                        // No "px": the effect scales with the background's
-                        // rendered size, so the number is an amount rather than
-                        // a distance.
-                        desc: Math.round(bgbS.shown) === 0 ? "None" : String(Math.round(bgbS.shown))
-                        // 0-100. At 1080p that is a 100px radius: MultiEffect
-                        // to 64, then Kawase, which reaches it at depth 4 with
-                        // the sample offset at 2.2 — mid-band, not against a
-                        // clamp. At 4K the same setting is 200px, depth 5.
-                        SSlider { id: bgbS; from: 0; to: 100; step: 1
-                                  value: Number(win.bg("blur", 0))
-                                  onCommitted: (v) => win.setBg({ blur: Math.round(v) }) }
-                    }
-                    SRow {
-                        visible: win.bg("type", "none") === "image"
-                        name: "Image file"
-                        desc: String(win.bg("src", "")).split("/").pop()
-                        SBtn { anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
-                               label: "Choose…"
-                               onClicked: bgFileDialog.open() }
-                    }
-                    SRow {
-                        visible: win.bg("type", "none") === "image"
-                        name: "Image fit"
-                        SSelect { value: String(win.bg("size", "cover"))
-          options: [ { value: "cover", label: "Fill (cover)" },
-                                             { value: "contain", label: "Fit (contain)" },
-                                             { value: "stretch", label: "Stretch" } ]
-                                  onPicked: (v) => win.setBg({ size: v }) }
-                    }
-                    SRow {
-                        visible: win.bg("type", "none") === "image"
-                                 && String(win.bg("src", "")).length > 0
-                                 && win.bg("size", "cover") !== "stretch"
-                        name: "Crop toward"
-                        desc: Math.round(Number(win.bg("cropX", 0.5)) * 100) + "%, "
-                              + Math.round(Number(win.bg("cropY", 0.5)) * 100) + "%"
-                        reserve: 210
-                        SCropPick {
-                            src: String(win.bg("src", ""))
-                            px: Number(win.bg("cropX", 0.5))
-                            py: Number(win.bg("cropY", 0.5))
-                            onPicked: (x, y) => win.setBg({ cropX: Math.round(x * 100) / 100,
-                                                            cropY: Math.round(y * 100) / 100 })
-                        }
-                    }
-                    SRow {
-                        visible: win.bg("type", "none") === "gradient"
-                        name: "Gradient"
-                        reserve: 160
-                        SGradient { css: String(win.bg("gradient", "linear-gradient(180deg, #12203a 0%, #0a0f1a 100%)"))
-                                    onChanged: (v) => win.setBg({ gradient: v }) }
-                    }
-                    SRow {
-                        visible: win.bg("type", "none") === "gradient"
-                        name: "Direction"
-                        // Two options because BackgroundLayer snaps every angle
-                        // to one of them; a dial would offer what melo does not do.
-                        SSelect {
-                            options: [ { value: "180", label: "Vertical" },
-                                       { value: "90",  label: "Horizontal" } ]
-                            value: win.gradientIsHorizontal(String(win.bg("gradient", ""))) ? "90" : "180"
-                            onPicked: (v) => {
-                                const cur = String(win.bg("gradient", "linear-gradient(180deg, #12203a 0%, #0a0f1a 100%)"))
-                                win.setBg({ gradient: /deg/.test(cur)
-                                    ? cur.replace(/-?[\d.]+deg/, v + "deg")
-                                    : cur.replace(/linear-gradient\(/i, "linear-gradient(" + v + "deg, ") })
-                            }
-                        }
-                    }
-                    SRow {
-                        visible: win.bg("type", "none") === "orbs"
-                        name: "Orb count"
-                        desc: {
-                            const set = Math.round(orbcS.shown)
-                            const mode = String(win.bgOpt("scaleMode", "classic"))
-                            if (mode === "size" || mode === "off") return set + " orbs"
-                            const eff = Math.max(1, Math.round(set * Math.sqrt(win.mainAreaRatio)))
-                            return eff === set ? set + " orbs" : set + " → " + eff + " drawn"
-                        }
-                        SSlider { id: orbcS; from: 3; to: 20; step: 1
-                                  value: Number(win.bgOpt("count", 8))
-                                  onCommitted: (v) => win.setBgOpt({ count: Math.round(v) }) }
-                    }
-                    SRow {
-                        visible: win.bg("type", "none") === "orbs"
-                        name: "Orb speed"
-                        desc: (Math.round(orbsS.shown * 10) / 10) + "×"
-                        SSlider { id: orbsS; from: 0.1; to: 3; step: 0.1
-                                  value: Number(win.bgOpt("speed", 1))
-                                  onCommitted: (v) => win.setBgOpt({ speed: Math.round(v * 10) / 10 }) }
-                    }
-                    SRow {
-                        visible: win.bg("type", "none") === "orbs"
-                        name: "Orb min size"
-                        desc: Math.round(orbnS.shown) + "px"
-                        SSlider { id: orbnS; from: 20; to: 200; step: 10
-                                  value: Number(win.bgOpt("minSize", 60))
-                                  onCommitted: (v) => win.setBgOpt({ minSize: Math.round(v) }) }
-                    }
-                    SRow {
-                        visible: win.bg("type", "none") === "orbs"
-                        name: "Orb max size"
-                        desc: Math.round(orbxS.shown) + "px"
-                        SSlider { id: orbxS; from: 50; to: 400; step: 10
-                                  value: Number(win.bgOpt("maxSize", 200))
-                                  onCommitted: (v) => win.setBgOpt({ maxSize: Math.round(v) }) }
-                    }
-                    SRow {
-                        visible: win.bg("type", "none") === "orbs"
-                        name: "Orb colors"
-                        reserve: 150
-                        SSwatchList { csv: String(win.bgOpt("colors", "#cc3333,#4a9eff,#4daa5c,#e06088"))
-                                      onChanged: (v) => win.setBgOpt({ colors: v }) }
-                    }
-                    SRow {
-                        visible: win.bg("type", "none") === "waves"
-                        name: "Wave layers"
-                        desc: Math.round(wvlS.shown) + ""
-                        SSlider { id: wvlS; from: 1; to: 8; step: 1
-                                  value: Number(win.bgOpt("layers", 4))
-                                  onCommitted: (v) => win.setBgOpt({ layers: Math.round(v) }) }
-                    }
-                    SRow {
-                        visible: win.bg("type", "none") === "waves"
-                        name: "Wave height"
-                        desc: Math.round(wvaS.shown) + "px"
-                        SSlider { id: wvaS; from: 10; to: 150; step: 5
-                                  value: Number(win.bgOpt("amplitude", 60))
-                                  onCommitted: (v) => win.setBgOpt({ amplitude: Math.round(v) }) }
-                    }
-                    SRow {
-                        visible: win.bg("type", "none") === "waves"
-                        name: "Wave speed"
-                        desc: (Math.round(wvsS.shown * 10) / 10) + "×"
-                        SSlider { id: wvsS; from: 0.1; to: 3; step: 0.1
-                                  value: Number(win.bgOpt("speed", 1))
-                                  onCommitted: (v) => win.setBgOpt({ speed: Math.round(v * 10) / 10 }) }
-                    }
-                    SRow {
-                        visible: win.bg("type", "none") === "waves"
-                        name: "Wave position"
-                        desc: Math.round(wvpS.shown * 100) + "%"
-                        SSlider { id: wvpS; from: 0.2; to: 0.95; step: 0.05
-                                  value: Number(win.bgOpt("position", 0.7))
-                                  onCommitted: (v) => win.setBgOpt({ position: Math.round(v * 20) / 20 }) }
-                    }
-                    SRow {
-                        visible: win.bg("type", "none") === "waves"
-                        name: "Wave colors"
-                        reserve: 150
-                        SSwatchList { csv: String(win.bgOpt("colors", "#cc3333,#4a9eff,#4daa5c"))
-                                      onChanged: (v) => win.setBgOpt({ colors: v }) }
-                    }
-                }
-                }
 
             }
 
@@ -4269,6 +2586,8 @@ Window {
                 Item {
                     width: col.width; height: 34
                     SBtn {
+                        readonly property string themeScope: "settings.resetShortcuts"
+                        readonly property string themeLabel: "Reset all shortcuts"
                         anchors.right: parent.right; anchors.rightMargin: Theme.gap(16)
                         anchors.verticalCenter: parent.verticalCenter
                         label: "Reset all"
@@ -4296,6 +2615,7 @@ Window {
                 // restart), then enable — Open folder works whether or not
                 // plugins already exist
                 SRow {
+                    themeKey: "plugins"
                     name: win.pluginList.length === 0 ? "No plugins installed" : "Plugins"
                     desc: win.pluginList.length === 0 ? "No plugins" : ""
                     SBtn { anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
@@ -4442,6 +2762,8 @@ Window {
                 width: col.width
 
                 SRow {
+                    themeKey: "pluginSettings"
+                    themeLabel: "Plugin settings"
                     name: {
                         for (const p of win.pluginList)
                             if (p.id === win.pluginSettingsFor) return p.name
@@ -4560,13 +2882,19 @@ Window {
     }
     // inside what a shaped frame cuts, as the rows are: the page runs to the frame
     MScrollBar { id: settingsBar; scroller: settingsFlick; edge: settingsFlick
+                 readonly property string themeScope: "settings.scrollbar"
+                 readonly property string themeLabel: "Settings scrollbar"
                  x: settingsFlick.x + settingsFlick.width - width - (win.shaped ? win.cutBodyR : 0) }
 
     // window-local overlays (this is a separate window from Main's);
     // selects use a REAL popup window so they can cross the window edge
     DropMenu { id: winMenu }
     PromptDialog { id: winPrompt }
-    ColorPicker { id: colorPicker; objectName: "colorPicker" }
+    ChoiceDialog { id: winChoice }
+    Loader { id: allThemesLoader; active: false; sourceComponent: AllThemesWindow { } }
+    function allThemesWindow() { return allThemesLoader.item }   // test hook
+    ColorPicker { id: colorPicker; objectName: "colorPicker"; peer: tintPicker }
+    ColorPicker { id: tintPicker; objectName: "tintPicker"; single: true; transientParent: win; peer: colorPicker }
     EffectPicker { id: effectPicker; objectName: "effectPicker" }
     // native portal file chooser (QtQuick.Dialogs dropped from the build)
     QtObject {
@@ -4625,10 +2953,17 @@ Window {
             else if (tag === "settings-bg") win.setBg({ src: "file://" + paths[0] })
             else if (tag === "settings-import" && paths.length)
                 win.importPaths(paths)
-            else if (tag === "theme-export" && paths.length)
-                ThemeBackend.exportTheme(ThemeBackend.activeId, paths[0])
+            else if (tag === "theme-export" && paths.length) {
+                const ok = ThemeBackend.exportLive(paths[0])
+                win.themeNoticeBad = !ok
+                win.themeNotice = ok ? "Exported " + ThemeBackend.activeName : "Could not write " + paths[0] + ". Pick another folder."
+            }
             else if (tag === "theme-import" && paths.length) {
-                ThemeBackend.importTheme(paths[0])   // on the list; picked like any other, or not
+                // on the list, not applied
+                const id = ThemeBackend.importTheme(paths[0])
+                win.themeNoticeBad = !(id && id.length)
+                win.themeNotice = win.themeNoticeBad ? (ThemeBackend.lastError || "Could not import " + paths[0] + ".")
+                                                     : "Imported " + AppearanceDraft.themeName(id)
             }
             // "preset-export:style" — the kind cannot come from the file here,
             // because the file is what is being written

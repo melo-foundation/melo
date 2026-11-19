@@ -196,12 +196,8 @@ MeloWindow {
         if (!tintPicker) tintPicker = Qt.createComponent("ColorPicker.qml").createObject(picker, { transientParent: picker, single: true })
         tintPicker.open(String(t.colour), ({ at: at, tint: t,
             preview: (c) => ThemeBackend.previewTint(String(id), String(c)),
-            commit: (c) => {
-                ThemeBackend.setTint(String(id), String(c))
-                const r = editRef
-                if (r) { const col = ThemeBackend.tintColour(r, alpha); if (col.length) { loadOnWheel(Qt.color(col)); syncHex(true) } }
-                livePreview()
-            } }))
+            commit: (c) => { ThemeBackend.setTint(String(id), String(c)); refreshParent() },
+            afterCommit: refreshParent }))
     }
     readonly property var editRef: editing < 0 ? baseRef : (stopRefs[editing] || null)
     function tintsList() { return typeof ThemeBackend !== "undefined" ? ThemeBackend.tints : [] }
@@ -425,11 +421,29 @@ MeloWindow {
     }
 
     property color original: "#000000"
+    // ctx.own: places inside the reach with a colour of their own, and whether OK covers them:
+    // { label, value, options, index }; OK hands the chosen index to the commit after the value
+    property var ownChoice: null
+    property int ownIndex: 0
     property var cb: null
     // Called on every change while open. Optional: unset means no preview, not the
     // commit callback per mouse move (for the palette, a theme file write per frame).
     property var previewCb: null
     property var originalRaw: ""
+    // ctx.skipUnchanged: OK with the value as it opened commits nothing
+    property bool skipUnchanged: false
+    property string openedText: ""
+    function valueText(v) {
+        const sorted = (x) => {
+            if (x === null || x === undefined || typeof x !== "object") return x
+            if (Theme.isList(x)) return Array.prototype.map.call(x, sorted)
+            const o = {}
+            Object.keys(x).sort().forEach(k => { if (x[k] !== undefined) o[k] = sorted(x[k]) })
+            return o
+        }
+        return JSON.stringify(sorted(v === undefined ? null : v))
+    }
+    property string openedValue: ""
     // Blend modes apply to a SURFACE that draws through Surface.qml. A
     // gradient stop, a visualiser colour or a palette entry nothing has
     // converted yet cannot be one, and offering the chips there would be a
@@ -459,9 +473,13 @@ MeloWindow {
         const c = ctx || ({})
         const raw = entry
         originalRaw = raw
+        previewSent = false
         cb = c.commit !== undefined ? c.commit : null
         previewCb = c.preview !== undefined ? c.preview : null
         blendable = c.blend === true
+        skipUnchanged = c.skipUnchanged === true
+        ownChoice = c.own ? c.own : null
+        ownIndex = ownChoice ? ownChoice.index : 0
         adaptable = c.adaptive === true
         tintable = c.tints === true && typeof ThemeBackend !== "undefined"
         wholePart = false
@@ -606,14 +624,14 @@ MeloWindow {
         entryFrom = stamp === false ? "" : String(id)
         loading = false
     }
-    onComparingChanged: if (previewCb) previewCb(previewValue())
+    onComparingChanged: if (previewCb) sendPreview(previewValue())
     // Coalesced: a drag across the SV square emits a change per mouse move,
     // and repainting the whole interface that often is wasted work even when
     // nothing is written to disk.
     Timer {
         id: previewTick
         interval: 30
-        onTriggered: if (picker.previewCb) picker.previewCb(picker.previewValue())
+        onTriggered: if (picker.previewCb) picker.sendPreview(picker.previewValue())
     }
     function livePreview() {
         if (!loading) entryFrom = ""   // an edit by hand: no longer the swatch's
@@ -628,17 +646,62 @@ MeloWindow {
     function fromLever() { hexInput.focus = false; syncHex(true); livePreview() }
 
     function accept() {
+        // the code box's text as it stands, an input method's uncommitted text included
+        if (hexInput.activeFocus) {
+            // qmllint disable missing-property
+            if (Qt.inputMethod) Qt.inputMethod.commit()
+            // qmllint enable missing-property
+            if (!loading && hexInput.text !== hexOf(current) && applyText(hexInput.text)) livePreview()
+        }
         // a preview still due would land after the commit
         previewTick.stop()
+        const pv = previewCb
         previewCb = null
         const f = cb; cb = null
         picker.close()
         if (!f) return
-        const v = currentValue()
+        // nothing moved: what was there before the picker opened stays, drawn as it was
+        if (skipUnchanged && valueText(v) === openedText && (own < 0 || own === ownChoice.index)) { if (typeof ThemeBackend !== "undefined" && ThemeBackend) ThemeBackend.endPreview(); return }
+        // a filter stack OK'd with nothing moved writes nothing: the preview goes back instead
+        if (filtersOnly && openedValue.length && JSON.stringify(v) === openedValue) {
+            if (pv) pv(originalRaw)
+            return
+        }
         remember(v)
-        f(v)
+        f(v, own)
+    }
+    property bool previewSent: false
+    // the picker this one was opened from (Colour from), or null; var: a ColorPicker property here is a cycle
+    property var openedFrom: null
+    // a sibling picker in the same window (e.g. role picker vs tint picker): opening this
+    // one drops the other's uncommitted preview so two live previews cannot race or revert each other
+    property var peer: null
+    function sendPreview(v) {
+        // the value as it opened draws as the store does: Cancel and OK leave it so
+        const same = skipUnchanged && valueText(v) === openedText
+                     && (ownChoice === null || ownIndex === ownChoice.index)
+                     && typeof ThemeBackend !== "undefined" && ThemeBackend
+        previewSent = !same
+        if (same) ThemeBackend.endPreview()
+        else previewCb(v)
+    }
+    // A theme preview goes by drawing the store again: the opened value sent back
+    // through the preview would draw it at the reach as if written there.
+    function putBack() {
+        if (typeof ThemeBackend !== "undefined" && ThemeBackend && typeof ThemeBackend.endPreview === "function"
+            && ThemeBackend.endPreview()) {
+            // a picker opened from another: that one's preview is drawn again
+            const up = openedFrom
+            if (up && up.previewCb) up.sendPreview(up.previewValue())
+            return
+        }
+        if (!previewSent) return
+        if (tintModes) ThemeBackend.previewTintEdit(String(tintInfo.id), ({}))
+        else previewCb(originalRaw)
     }
     function reject() {
+        if (tintPicker && (tintPicker.visible || tintPicker.previewCb)) tintPicker.reject()
+        if (sourcePicker && (sourcePicker.visible || sourcePicker.previewCb)) sourcePicker.reject()
         picker.close()
         previewTick.stop()
         // Put back what was showing before the picker opened. The commit
@@ -719,6 +782,7 @@ MeloWindow {
 
     function open(entry, ctx) {
         picker.load(entry, ctx)
+        openedText = skipUnchanged ? valueText(currentValue()) : ""
         tintInfo = ctx && ctx.tint ? ctx.tint : null
         if (single) {
             // its content's size, beside the control that opened it; the

@@ -37,7 +37,8 @@ Item {
         anchors { left: parent.left; leftMargin: root.pad + root.shift
                   right: caret.left; rightMargin: 4
                   verticalCenter: parent.verticalCenter; verticalCenterOffset: root.shift }
-        text: root.label; ink: root.ink
+        // disabled drops to the theme's off-control ink, not item opacity
+        text: root.label; ink: root.enabled ? root.ink : "controlOff"
         elide: Text.ElideRight
         font { pixelSize: Theme.fs(11); family: Theme.fontFamily }
     }
@@ -45,7 +46,7 @@ Item {
         id: caret
         anchors { right: parent.right; rightMargin: 6 - root.shift
                   verticalCenter: parent.verticalCenter; verticalCenterOffset: root.shift }
-        text: "▾"; ink: "textFaint"; font { pixelSize: Theme.fs(9) }
+        text: "▾"; ink: root.enabled ? "textFaint" : "controlOff"; font { pixelSize: Theme.fs(9) }
     }
     MouseArea { id: ma; anchors.fill: parent; hoverEnabled: true; onClicked: root.clicked() }
 }

@@ -144,6 +144,31 @@ class TestAudioEngine : public QObject {
         gst_element_set_state(p, GST_STATE_NULL); gst_object_unref(p);
         return ok ? path : QString();
     }
+
+    // One MPEG-TS with H.264 and AAC muxed together: the single-pipeline video
+    // path (SourceDeck::enableMuxedVideo). 10 s each.
+    QString makeMuxedTsFixture() {
+        if (!videoDir_) videoDir_ = std::make_unique<QTemporaryDir>();
+        const QString path = videoDir_->filePath(QStringLiteral("muxed.ts"));
+        if (QFile::exists(path)) return path;
+        GError* err = nullptr;
+        GstElement* p = gst_parse_launch(QStringLiteral(
+            "mpegtsmux name=mux ! filesink location=\"%1\" "
+            "videotestsrc num-buffers=250 pattern=ball ! video/x-raw,width=320,height=180,framerate=25/1 "
+            "  ! openh264enc ! h264parse ! queue ! mux. "
+            "audiotestsrc num-buffers=470 wave=sine ! audio/x-raw,rate=48000,channels=2 "
+            "  ! avenc_aac ! aacparse ! queue ! mux.").arg(path).toUtf8().constData(), &err);
+        if (!p || err) { if (err) g_error_free(err); return {}; }
+        gst_element_set_state(p, GST_STATE_PLAYING);
+        GstBus* bus = gst_element_get_bus(p);
+        GstMessage* m = gst_bus_timed_pop_filtered(bus, 20 * GST_SECOND,
+            GstMessageType(GST_MESSAGE_EOS | GST_MESSAGE_ERROR));
+        const bool ok = m && GST_MESSAGE_TYPE(m) == GST_MESSAGE_EOS;
+        if (m) gst_message_unref(m);
+        gst_object_unref(bus);
+        gst_element_set_state(p, GST_STATE_NULL); gst_object_unref(p);
+        return ok ? path : QString();
+    }
     std::unique_ptr<QTemporaryDir> videoDir_;
 
 private slots:
@@ -172,6 +197,28 @@ private slots:
                                 .arg(i).arg(elapsed.elapsed())));
             QTest::qWait(10);
         }
+    }
+
+    // A muxed stream whose picture is not wanted drops the compressed video at
+    // the gate, so its branch decoder never prerolls. The branch must not hold
+    // the deck's async state change, or the audio sink waits in preroll forever
+    // and no audio plays at all.
+    void aMuxedStreamPlaysAudioWithVideoOff() {
+        if (!have("mpegtsmux") || !have("openh264enc") || !have("avenc_aac")
+            || !have("h264parse") || !have("aacparse") || !have("tsdemux"))
+            QSKIP("mpegtsmux/openh264enc/avenc_aac/h264parse/aacparse/tsdemux missing");
+        const QString fixture = makeMuxedTsFixture();
+        QVERIFY2(!fixture.isEmpty(), "could not create the muxed H.264/AAC TS fixture");
+        const QString url = QUrl::fromLocalFile(fixture).toString();
+        auto eng = makeEngine();
+        eng->setVideoWanted(false);
+        eng->setMuxedVideo(url);
+        eng->loadTrack(url);
+        // Steady audio progress past a second: a stalled branch freezes it at
+        // the first buffer (~0.1 s).
+        QTRY_VERIFY_WITH_TIMEOUT(eng->position() > 1.0, 6000);
+        SourceDeck::joinAllTeardowns();
+        VideoDeck::joinAllTeardowns();
     }
 
     // A seek whose request is never answered is asked again after the limit,

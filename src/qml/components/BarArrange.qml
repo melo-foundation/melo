@@ -9,6 +9,7 @@ Item {
     id: ed
     objectName: "barArrange"
     property Item bar                            // the live PlayerBar, which this fills
+    property real rightClear: 0                  // kept clear on the right: the inspector
     readonly property string slot: Theme.arrangeSlot
     readonly property string id: String(ThemeBackend.settings[slot] || (slot === "barNp" ? "centre" : "rows"))
     readonly property bool builtIn: ThemeBackend.isBuiltInLayout(id)
@@ -20,7 +21,7 @@ Item {
     readonly property var rows: bar ? bar.shownRows : []
 
     // The elements: each its own entry, a plugin's buttons among melo's
-    readonly property var buttonLabels: ({ library: "Add to library", radio: "Radio", eq: "EQ", queue: "Queue", vis: "Visualizer" })
+    readonly property var buttonLabels: Keys.BUTTON_LABELS
     readonly property var elements: {
         const dep = typeof BarButtons !== "undefined" && BarButtons ? BarButtons.generation : 0
         const l = [ { type: "thumb", label: "Thumb" }, { type: "title", artist: "none", label: "Title" },
@@ -51,21 +52,22 @@ Item {
         return c.type
     }
 
-    // WRITE: the slot's unsaved override. Nothing is saved to the list until
-    // Save or Save as; Discard drops the edits. The rows written are the
-    // rows in force: the variant's under a narrow window.
-    function commit(next) { ThemeBackend.setLayoutOverride(slot, JSON.parse(JSON.stringify(next))) }
-    // the layout's own controls
-    function pickLayout(lid) { ThemeBackend.clearLayoutOverride(slot); ThemeBackend.setThemeSetting(slot, lid); picked = "" }
-    function saveOver() { if (!custom || builtIn) return; ThemeBackend.setLayoutDoc(id, doc); ThemeBackend.clearLayoutOverride(slot) }
-    function saveAs(name) {
-        if (!name) return
-        const nid = ThemeBackend.saveLayoutDoc(doc, name)
-        ThemeBackend.clearLayoutOverride(slot)
-        ThemeBackend.setThemeSetting(slot, nid)
+    // WRITE: the slot's unsaved override, an edit of the theme like any
+    // other: the theme's Save writes it, Discard drops it, each change is one
+    // undo step. The rows written are the rows in force: the variant's under
+    // a narrow window.
+    function commit(next) {
+        const after = JSON.parse(JSON.stringify(next))
+        AppearanceDraft.layoutChanged(slot, ThemeBackend.layoutOverride(slot), after)
+        ThemeBackend.setLayoutOverride(slot, after)
     }
-    function discard() { ThemeBackend.clearLayoutOverride(slot); picked = "" }
-    function deleteLayout() { if (builtIn) return; const old = id; pickLayout("rows"); ThemeBackend.deletePreset("layout", old) }
+    // another layout for the slot, the arrangement dropped: one step
+    function pickLayout(lid) {
+        const s = slot, before = ThemeBackend.layoutOverride(s), old = AppearanceDraft.current(s)
+        AppearanceDraft.push({ undo: () => { ThemeBackend.setThemeSetting(s, old); if (Object.keys(before).length) ThemeBackend.setLayoutOverride(s, before) },
+                               redo: () => { ThemeBackend.clearLayoutOverride(s); ThemeBackend.setThemeSetting(s, lid) } })
+        ThemeBackend.clearLayoutOverride(s); ThemeBackend.setThemeSetting(s, lid); picked = ""
+    }
     readonly property var layoutList: { const dep = Theme.layoutGen; return ThemeBackend.presets("layout") }
     function withDoc(fn) { const d = JSON.parse(JSON.stringify(doc)); fn(d, narrow && d.variants && d.variants[0] ? d.variants[0] : d); commit(d) }
     function withRows(fn) { withDoc((d, v) => fn(v.rows)) }
@@ -517,7 +519,7 @@ Item {
         anchors.bottom: parent.top
         anchors.bottomMargin: Theme.gap(6)
         anchors.leftMargin: Theme.gap(10)
-        anchors.rightMargin: Theme.gap(10)
+        anchors.rightMargin: Theme.gap(10) + ed.rightClear
         height: panelCol.implicitHeight + Theme.gap(20)
         radius: Theme.radiusLg
         role: "dialog"
@@ -558,7 +560,7 @@ Item {
                         }
                     }
                 }
-                // the layout: pick another, save, save as, discard, rename, delete, export, import
+                // the layout: pick another, export, import
                 SelectHead {   // the layout picker
                     id: lpMa
                     label: ed.layoutName + (ed.narrow ? "  ·  narrow" : "")
@@ -569,13 +571,6 @@ Item {
                             ed.layoutList.map(l => ({ label: l.name, act: () => ed.pickLayout(l.id) })), lpMa)
                     }
                 }
-                PushButton { visible: ed.custom && !ed.builtIn; label: "Save"; accent: true; onClicked: ed.saveOver() }
-                PushButton { visible: ed.custom; label: "Save as"; accent: ed.builtIn
-                       onClicked: promptDialog.promptDialog("Layout name", (ed.doc.name || ed.id) + " Custom", (n) => ed.saveAs(n)) }
-                PushButton { visible: ed.custom; label: "Discard"; onClicked: ed.discard() }
-                PushButton { visible: !ed.custom && !ed.builtIn; label: "Rename"
-                       onClicked: promptDialog.promptDialog("Layout name", ed.doc.name || "", (n) => { if (n) ThemeBackend.renamePreset("layout", ed.id, n) }) }
-                PushButton { visible: !ed.custom && !ed.builtIn; label: "Delete"; onClicked: ed.deleteLayout() }
                 PushButton { label: "Export"; onClicked: Portal.saveFile("layout-export", "Export layout", (ed.doc.name || "layout") + ".json", "Layout", ["*.json"]) }
                 PushButton { label: "Import"; onClicked: Portal.openFile("layout-import", "Import layout", "Layout", ["*.json"], false) }
                 // Every row's height, one per row, without picking the row

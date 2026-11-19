@@ -12,6 +12,8 @@ Item {
     // NOT "layer" — Item has a built-in layer property that shadows the id
     // inside any Repeater delegate, silently. See tst_themekeys.
     id: prompt
+    readonly property string themeScope: "dialog"
+    readonly property Item themeGround: panel
     anchors.fill: parent
     visible: false
     z: 990
@@ -93,6 +95,8 @@ Item {
             spacing: Theme.gap(14)
 
             InkText {
+                readonly property string themeScope: "dialog.message"
+                readonly property string themeLabel: "Message"
                 width: parent.width
                 text: prompt.message
                 ink: "text"
@@ -101,6 +105,8 @@ Item {
             }
 
             Surface {
+                readonly property string themeScope: "dialog.field"
+                readonly property string themeLabel: "Text field"
                 visible: prompt.mode === "prompt"
                 width: parent.width
                 height: 28
@@ -122,6 +128,8 @@ Item {
             }
 
             Row {
+                readonly property string themeScope: "dialog.check"
+                readonly property string themeLabel: "Checkbox"
                 visible: prompt.checkLabel.length > 0
                 spacing: Theme.gap(8)
                 MToggle {
@@ -141,8 +149,12 @@ Item {
                 anchors.right: parent.right
                 spacing: Theme.gap(8)
                 component DlgBtn: PushButton { pad: 24; fontSize: 12 }
-                DlgBtn { objectName: "promptCancel"; label: prompt.cancelLabel; onClicked: prompt.cancelButton() }
-                DlgBtn { objectName: "promptOk"; label: prompt.okLabel; accent: true; onClicked: prompt.accept() }
+                DlgBtn { objectName: "promptCancel"; label: prompt.cancelLabel; onClicked: prompt.cancelButton()
+                         readonly property string themeScope: "dialog.cancel"
+                         readonly property string themeLabel: "Cancel" }
+                DlgBtn { objectName: "promptOk"; label: prompt.okLabel; accent: true; onClicked: prompt.accept()
+                         readonly property string themeScope: "dialog.ok"
+                         readonly property string themeLabel: "OK" }
             }
         }
     }

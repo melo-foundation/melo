@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Window
 import ".."
+import "appearance"
 import "locales.js" as Locales
 
 // SSelect with a filter box, for lists too long to scan (locales). Closed it looks
@@ -22,6 +23,8 @@ Rectangle {
     property string placeholder: ""
     property int popupHeight: 220
     signal picked(string v)
+    // the row under the pointer or the arrows while open, "" once it closes
+    signal highlighted(string v)
     readonly property bool open: popup.visible
 
     function labelFor(v) {
@@ -59,10 +62,24 @@ Rectangle {
     // app window. Focus-taking, for the field.
     Window {
         id: popup
+        PickHost { }
         flags: Qt.Popup | Qt.FramelessWindowHint
         color: "transparent"
         visible: false
-        width: Math.max(root.width, 220)
+        width: Math.max(root.width, 220, fitW)
+        // the widest row as the rows lay it out: label, its code, both margins
+        property real fitW: 0
+        TextMetrics { id: rowTm; font.pixelSize: Theme.fs(root.previewFont ? 13 : 11); font.family: Theme.fontFamily }
+        TextMetrics { id: subTm; font.pixelSize: Theme.fs(10); font.family: "monospace" }
+        function fit() {
+            let w = 0
+            for (const o of root.options) {
+                rowTm.text = String(o.label); subTm.text = String(o.sub || "")
+                w = Math.max(w, 8 + Math.ceil(rowTm.advanceWidth) + 6 + Math.ceil(subTm.advanceWidth) + 8 + Theme.scrollGutter + 2)
+            }
+            const screenW = Screen.desktopAvailableWidth > 0 ? Screen.desktopAvailableWidth - 16 : 4000
+            fitW = Math.min(screenW, w)
+        }
         height: filterBox.height + 4 + list.height
 
         property var model: []
@@ -84,6 +101,7 @@ Rectangle {
         function open() {
             openedAt = Date.now()
             model = root.options
+            if (!root.previewFont) fit()
             filterField.text = ""
             list.currentIndex = Math.max(0, model.findIndex(o => o.value === root.value))
             // right-aligned under the control. Window coords -> global: on
@@ -100,7 +118,7 @@ Rectangle {
             list.positionViewAtIndex(list.currentIndex, ListView.Center)
         }
         property double closedAt: 0
-        function close() { if (visible) closedAt = Date.now(); visible = false }
+        function close() { if (visible) { closedAt = Date.now(); root.highlighted("") } visible = false }
         function commit(i) {
             if (i < 0 || i >= model.length) return
             root.picked(model[i].value)
@@ -162,6 +180,8 @@ Rectangle {
                 WheelScroll { parent: list; target: list }
                 currentIndex: 0
                 boundsBehavior: Flickable.StopAtBounds
+                onCurrentIndexChanged: if (popup.visible && currentIndex >= 0 && currentIndex < popup.model.length)
+                                           root.highlighted(String(popup.model[currentIndex].value))
 
                 delegate: Surface {
                     width: list.width; height: root.rowHeight

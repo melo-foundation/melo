@@ -14,6 +14,7 @@ import "commands.js" as CMD
 MeloWindow {
     id: obw
     heading: "Set up melo"
+    themeScope: "onboarding"
     // without one, X11 captions it "melo" and the KWin scripts take it for the
     // main window
     title: "melo setup"
@@ -182,8 +183,7 @@ MeloWindow {
                     width: parent.width
                     spacing: Theme.gap(6)
                     Repeater {
-                        model: [ { label: "Colour", kind: "palette" },
-                                 { label: "Transparency", kind: "transparency" },
+                        model: [ { label: "Transparency", kind: "transparency" },
                                  { label: "Player", kind: "player" } ]
                         delegate: Item {
                             required property var modelData
@@ -210,6 +210,8 @@ MeloWindow {
                     // Window fade and pin: how the window sits on the desktop, read and
                     // written exactly as the settings window and the title bar do
                     Item {
+                        readonly property string themeScope: "onboarding.windowFade"
+                        readonly property string themeLabel: "Window fade"
                         width: parent.width
                         height: obw.rowH
                         InkText {
@@ -235,6 +237,8 @@ MeloWindow {
                     }
 
                     Item {
+                        readonly property string themeScope: "onboarding.alwaysOnTop"
+                        readonly property string themeLabel: "Always on top"
                         // only where melo can set it: a window menu is the user's to open
                         visible: !!(obw.transientParent && obw.transientParent.pinToggles)
                         width: parent.width
@@ -257,6 +261,8 @@ MeloWindow {
                     }
 
                     Item {
+                        readonly property string themeScope: "onboarding.miniPlayer"
+                        readonly property string themeLabel: "Mini player"
                         width: parent.width
                         height: obw.rowH
                         InkText {
@@ -297,6 +303,8 @@ MeloWindow {
                     // A dropdown: a list would grow with every profile made here, and
                     // the pages share one height, so every page would scroll
                     Item {
+                        readonly property string themeScope: "onboarding.accountProfile"
+                        readonly property string themeLabel: "Account/Profile"
                         width: parent.width
                         height: obw.rowH
                         InkText {
@@ -317,6 +325,8 @@ MeloWindow {
                     }
 
                     Item {
+                        readonly property string themeScope: "onboarding.newProfile"
+                        readonly property string themeLabel: "New profile"
                         width: parent.width
                         height: obw.rowH
                         InkText {
@@ -346,6 +356,8 @@ MeloWindow {
                     }
 
                     Item {
+                        readonly property string themeScope: "onboarding.improveRecommendations"
+                        readonly property string themeLabel: "Improve recommendations"
                         enabled: Settings.cookieSource !== "none"
                         opacity: enabled ? 1 : 0.4
                         width: parent.width
@@ -365,6 +377,8 @@ MeloWindow {
                     }
 
                     Item {
+                        readonly property string themeScope: "onboarding.source"
+                        readonly property string themeLabel: "Source"
                         width: parent.width
                         height: obw.rowH
                         InkText {
@@ -388,6 +402,8 @@ MeloWindow {
                     }
 
                     Item {
+                        readonly property string themeScope: "onboarding.language"
+                        readonly property string themeLabel: "Language"
                         width: parent.width
                         height: obw.rowH
                         InkText {
@@ -408,6 +424,8 @@ MeloWindow {
                     }
 
                     Item {
+                        readonly property string themeScope: "onboarding.region"
+                        readonly property string themeLabel: "Region"
                         width: parent.width
                         height: obw.rowH
                         InkText {
@@ -438,6 +456,8 @@ MeloWindow {
                     spacing: Theme.gap(6)
 
                     Item {
+                        readonly property string themeScope: "onboarding.crossfade"
+                        readonly property string themeLabel: "Crossfade"
                         width: parent.width
                         height: obw.rowH
                         InkText {
@@ -467,6 +487,8 @@ MeloWindow {
                     }
 
                     Item {
+                        readonly property string themeScope: "onboarding.crossfadeOnSkip"
+                        readonly property string themeLabel: "Crossfade on skip"
                         width: parent.width
                         height: obw.rowH
                         InkText {
@@ -485,6 +507,8 @@ MeloWindow {
                     }
 
                     Item {
+                        readonly property string themeScope: "onboarding.skipSilence"
+                        readonly property string themeLabel: "Skip silence"
                         width: parent.width
                         height: obw.rowH
                         InkText {
@@ -502,6 +526,8 @@ MeloWindow {
                     }
 
                     Item {
+                        readonly property string themeScope: "onboarding.discordRichPresence"
+                        readonly property string themeLabel: "Discord Rich Presence"
                         width: parent.width
                         height: obw.rowH
                         InkText {
@@ -519,6 +545,8 @@ MeloWindow {
                     }
 
                     Item {
+                        readonly property string themeScope: "onboarding.checkForUpdates"
+                        readonly property string themeLabel: "Check for updates"
                         objectName: "obCheckUpdates"
                         visible: obw.updatable
                         width: parent.width
@@ -538,6 +566,8 @@ MeloWindow {
                     }
 
                     Item {
+                        readonly property string themeScope: "onboarding.autoTagNewTracks"
+                        readonly property string themeLabel: "Auto-tag new tracks"
                         width: parent.width
                         height: obw.rowH
                         InkText {
@@ -555,6 +585,8 @@ MeloWindow {
                     }
 
                     Item {
+                        readonly property string themeScope: "onboarding.tagWithYouTubeMusic"
+                        readonly property string themeLabel: "Tag with YouTube Music"
                         enabled: obw.autoTagOn
                         opacity: enabled ? 1 : 0.4
                         width: parent.width
@@ -574,6 +606,8 @@ MeloWindow {
                     }
 
                     Item {
+                        readonly property string themeScope: "onboarding.tagWithMusicBrainz"
+                        readonly property string themeLabel: "Tag with MusicBrainz"
                         enabled: obw.autoTagOn
                         opacity: enabled ? 1 : 0.4
                         width: parent.width
@@ -593,6 +627,8 @@ MeloWindow {
                     }
 
                     Item {
+                        readonly property string themeScope: "onboarding.tagWithDeezer"
+                        readonly property string themeLabel: "Tag with Deezer"
                         enabled: obw.autoTagOn
                         opacity: enabled ? 1 : 0.4
                         width: parent.width
@@ -612,6 +648,8 @@ MeloWindow {
                     }
 
                     Item {
+                        readonly property string themeScope: "onboarding.tagWithLastFm"
+                        readonly property string themeLabel: "Tag with Last.fm"
                         enabled: obw.autoTagOn
                         opacity: enabled ? 1 : 0.4
                         width: parent.width
@@ -632,6 +670,8 @@ MeloWindow {
 
                     // Last.fm is asked only with a key, so the key sits under its switch
                     Item {
+                        readonly property string themeScope: "onboarding.lastFmAPIKey"
+                        readonly property string themeLabel: "Last.fm API key"
                         enabled: obw.autoTagOn && Settings.tagLastfm
                         opacity: enabled ? 1 : 0.4
                         width: parent.width
@@ -708,10 +748,14 @@ MeloWindow {
                 spacing: Theme.gap(8)
                 component StepBtn: PushButton { pad: 24; fontSize: 12 }
                 StepBtn {
+                    readonly property string themeScope: "onboarding.back"
+                    readonly property string themeLabel: "Back"
                     label: obw.step === 0 ? "Skip" : "Back"
                     onClicked: obw.step === 0 ? obw.finish() : obw.step--
                 }
                 StepBtn {
+                    readonly property string themeScope: "onboarding.next"
+                    readonly property string themeLabel: "Next"
                     label: obw.step === obw.steps - 1 ? "Done" : "Next"
                     accent: true
                     onClicked: obw.step === obw.steps - 1 ? obw.tryFinish() : obw.step++

@@ -1,0 +1,138 @@
+pragma Singleton
+import QtQuick
+
+// The draft: every appearance commit goes through here so it can be undone,
+// and the theme-level acts (pick, save, save as, discard) ask before an edit
+// is lost. A dialog is passed in by the window asking: { ask(msg, labels,
+// cb(index)), prompt(msg, initial, cb(text|null)) }.
+QtObject {
+    id: draft
+
+    // ---- undo ------------------------------------------------------------
+    // ThemeStore's: one step per commit wherever it came from (the editor,
+    // Settings, the arranger); a switch, Save and Discard clear it
+    readonly property int depth: (ThemeBackend.dirty, ThemeBackend.palette, ThemeBackend.editCount())
+    readonly property bool canUndo: ThemeBackend.canUndo
+    readonly property bool canRedo: ThemeBackend.canRedo
+    function push(step) { }
+    function undo() { ThemeBackend.undo() }
+    function redo() { ThemeBackend.redo() }
+    function clear() { }
+
+    // ---- commits -----------------------------------------------------------
+    function overrideOf(role) {
+        const o = Settings.uiGet("paletteOverrides", ({})) || ({})
+        return o[role]
+    }
+    function restoreRole(role, old) {
+        if (old === undefined) ThemeBackend.discardRoles([role], false)
+        else ThemeBackend.setPaletteColor(role, old)
+    }
+    function setRole(role, value) {
+        const old = overrideOf(role)
+        push({ undo: () => restoreRole(role, old), redo: () => ThemeBackend.setPaletteColor(role, value) })
+        ThemeBackend.setPaletteColor(role, value)
+    }
+    function resetRole(role) {
+        const old = overrideOf(role)
+        if (old === undefined) return
+        push({ undo: () => ThemeBackend.setPaletteColor(role, old), redo: () => ThemeBackend.discardRoles([role], false) })
+        ThemeBackend.discardRoles([role], false)
+    }
+    // many roles in one write, one step (a colour group)
+    function setRoles(patch) {
+        const olds = ({})
+        for (const r in patch) olds[r] = overrideOf(r)
+        const back = () => {
+            const set = ({}), drop = []
+            for (const r in olds) { if (olds[r] === undefined) drop.push(r); else set[r] = olds[r] }
+            if (drop.length) ThemeBackend.discardRoles(drop, false)
+            if (Object.keys(set).length) ThemeBackend.setPalette(set)
+        }
+        push({ undo: back, redo: () => ThemeBackend.setPalette(patch) })
+        ThemeBackend.setPalette(patch)
+    }
+    function current(key) {
+        const v = ThemeBackend.settings[key]
+        return v === undefined ? undefined : JSON.parse(JSON.stringify(v))
+    }
+    function setKey(key, value) {
+        const old = current(key)
+        if (JSON.stringify(old) === JSON.stringify(value)) return
+        push({ undo: () => ThemeBackend.setThemeSetting(key, old), redo: () => ThemeBackend.setThemeSetting(key, value) })
+        ThemeBackend.setThemeSetting(key, value)
+    }
+    // the master writes every surface's opacity too
+    function setMaster(v) {
+        const oldScale = current("opacityScale"), oldMap = current("opacity")
+        const back = () => {
+            ThemeBackend.setThemeSetting("opacity", oldMap)
+            ThemeBackend.setThemeSetting("opacityScale", oldScale)
+        }
+        push({ undo: back, redo: () => ThemeBackend.setMasterOpacity(v) })
+        ThemeBackend.setMasterOpacity(v)
+    }
+    // a slot's arrangement, before and after one change on the bar
+    function layoutChanged(slot, before, after) { }
+
+    // ---- the theme ---------------------------------------------------------
+    function themeName(id) {
+        for (const t of ThemeBackend.themes) if (t.id === id) return t.name
+        return id
+    }
+    function editCount() {
+        return draft.depth === 1 ? "1 edit" : draft.depth > 1 ? draft.depth + " edits" : "the edits"
+    }
+    // picking the active theme again does nothing; with edits, it asks
+    function pick(id, dlg) {
+        if (id === ThemeBackend.activeId) return
+        if (!ThemeBackend.dirty) { ThemeBackend.setActive(id); clear(); return }
+        const n = draft.depth
+        const msg = ThemeBackend.activeName + " has " + (n > 0 ? (n === 1 ? "1 unsaved edit." : n + " unsaved edits.") : "unsaved edits.")
+        const labels = ThemeBackend.activeBuiltIn ? ["Save as…", "Discard", "Cancel"] : ["Save", "Save as…", "Discard", "Cancel"]
+        dlg.ask(msg, labels, (i) => {
+            const what = labels[i]
+            if (what === "Save") { ThemeBackend.saveActive(); ThemeBackend.setActive(id); clear() }
+            else if (what === "Save as…") saveAs(dlg, () => { ThemeBackend.setActive(id); clear() })
+            else if (what === "Discard") { ThemeBackend.setActive(id); clear() }
+        })
+    }
+    function save() {
+        if (ThemeBackend.activeBuiltIn) return false
+        const ok = ThemeBackend.saveActive()
+        if (ok) clear()
+        return ok
+    }
+    function saveAs(dlg, then) {
+        const base = ThemeBackend.activeName.replace(/ \d+$/, "")
+        dlg.prompt("Save as", base + " 2", (name) => {
+            if (name === null) return
+            const n = String(name).trim()
+            if (!n.length) { dlg.error("Name is empty. Type a name."); return }
+            ThemeBackend.saveThemeAs(n, ({}))
+            clear()
+            if (then) then()
+        })
+    }
+    function discard(dlg) {
+        if (!ThemeBackend.dirty) return
+        dlg.ask("Discard " + editCount() + " to " + ThemeBackend.activeName + "?", ["Discard", "Cancel"], (i) => {
+            if (i === 0) { ThemeBackend.discard(); clear() }
+        })
+    }
+    // ---- a theme tile's menu ----------------------------------------------
+    readonly property var partLabels: ({ palette: "Colours", window: "Window", type: "Font", surfaces: "Surfaces",
+                                         transparency: "Transparency", background: "Background", controls: "Controls",
+                                         glyphs: "Glyphs", player: "Player bar", insets: "Spacing" })
+    // wear it, take several parts (takeParts(id)), take one part now, favourite it
+    function tileRows(id, dlg, takeParts, favourite, toggleFavourite) {
+        const rows = [{ label: "Wear whole theme", act: () => pick(id, dlg) },
+                      { label: "Take parts…", act: () => takeParts(id) }]
+        const has = ThemeBackend.partsOfTheme(id)
+        const parts = ThemeBackend.themeParts().filter(p => has.indexOf(p) >= 0)
+        if (parts.length) rows.push({ label: "Take", heading: true, rule: true })
+        for (const p of parts) rows.push({ label: partLabels[p] || p, act: () => ThemeBackend.endTakeParts(true, id, [p]) })
+        rows.push({ label: favourite ? "Unfavourite" : "Favourite", rule: true, act: () => toggleFavourite(id) })
+        return rows
+    }
+}

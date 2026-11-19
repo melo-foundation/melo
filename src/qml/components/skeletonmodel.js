@@ -12,12 +12,15 @@
 .pragma library
 
 // kind/year: a YouTube Music album's "Album", "2013"; album/albumId/artists: a
-// YouTube Music song's, artists one per line (a ListModel role holds no array)
+// YouTube Music song's, artists and artistIds one per line (a ListModel role
+// holds no array); channelId: the uploader's or first artist's UC…; channelName:
+// a library entry's uploader, where channel is its tag artist
 function blank() {
     return { placeholder: true, vid: "", title: "", channel: "",
              duration: 0, thumbnail: "", src: "youtube",
              isPlaylist: false, videoCount: 0, views: "", age: "",
-             kind: "", year: 0, album: "", albumId: "", artists: "" }
+             kind: "", year: 0, album: "", albumId: "", artists: "",
+             channelId: "", channelName: "", artistIds: "" }
 }
 
 function toRow(r) {
@@ -27,8 +30,23 @@ function toRow(r) {
              thumbnail: r.thumbnail || "", src: r.src || "youtube",
              isPlaylist: r.isPlaylist === true, videoCount: r.videoCount || 0,
              kind: r.kind || "", year: r.year || 0, album: r.album || "", albumId: r.albumId || "",
-             artists: Array.isArray(r.artists) ? r.artists.join("\n") : "" }
+             artists: Array.isArray(r.artists) ? r.artists.join("\n") : "",
+             channelId: r.channelId || "", channelName: r.channelName || "",
+             artistIds: Array.isArray(r.artistIds) ? r.artistIds.join("\n") : "" }
 }
+
+// The ids a row carries, back on a track object for the player and the library
+function withIds(t, row) {
+    if (row.channelId) t.channelId = row.channelId
+    if (row.channelName) t.channelName = row.channelName
+    const ids = typeof row.artistIds === "string" ? (row.artistIds ? row.artistIds.split("\n") : [])
+                                                  : (row.artistIds || [])
+    const names = typeof row.artists === "string" ? (row.artists ? row.artists.split("\n") : [])
+                                                  : (row.artists || [])
+    if (ids.length && ids.length === names.length) { t.artistIds = ids; t.artists = names }
+    return t
+}
+
 
 // " · Album" after a song's byline; a single named after its song has none,
 // and a single listed as its song says "Single · 2026"

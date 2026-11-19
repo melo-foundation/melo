@@ -104,8 +104,8 @@ Item {
         return m + ":" + (Math.floor(s % 60) < 10 ? "0" : "") + Math.floor(s % 60)
     }
     function rowTrack(m) {
-        return { id: m.vid, title: m.title, channel: m.channel,
-                 duration: m.duration, thumbnail: m.thumbnail }
+        return SkeletonModel.withIds({ id: m.vid, title: m.title, channel: m.channel,
+                                       duration: m.duration, thumbnail: m.thumbnail }, m)
     }
     function allTracks() {
         const out = []
@@ -284,6 +284,7 @@ Item {
     Item {
         id: header
         objectName: "pageHeader"
+        readonly property string themeScope: "pageHeader"
         // Measured from the page's own edge, not the page inset: the two name
         // the same visible edge, so adding them moves the block twice. It
         // follows the content column, as Home's does.
@@ -297,6 +298,8 @@ Item {
 
         InkText {
             id: backBtn
+            readonly property string themeScope: "playlist.back"
+            readonly property string themeLabel: "Back"
             anchors.verticalCenter: parent.verticalCenter
             text: "← Back"
             ink: backMa.containsMouse ? "text" : "textDim"
@@ -306,6 +309,8 @@ Item {
         }
         ScrollText {
             id: titleText
+            readonly property string themeScope: "playlist.title"
+            readonly property string themeLabel: "Playlist title"
             // the room between Back and the buttons, shared with the subtitle
             readonly property real room: Math.max(0, actions.x - Theme.gap(12) - x)
             anchors.left: backBtn.right
@@ -319,6 +324,8 @@ Item {
         }
         InkText {
             id: subText
+            readonly property string themeScope: "playlist.subtitle"
+            readonly property string themeLabel: "Playlist subtitle"
             objectName: "playlistSubtitle"
             visible: view.playlistSubtitle.length > 0
             anchors.left: titleText.right
@@ -337,10 +344,14 @@ Item {
             anchors.verticalCenter: parent.verticalCenter
             spacing: Theme.gap(6)
             PushButton { visible: !view.inLibrary && !view.albumList && !view.loading && plModel.count > 0
+                         readonly property string themeScope: "playlist.save"
                          label: "Save"; onClicked: view.saveToLibrary(false) }
             PushButton { visible: !view.inLibrary && !view.albumList && !view.loading && plModel.count > 0
+                         readonly property string themeScope: "playlist.saveDownload"
                          label: "Save + Download"; onClicked: view.saveToLibrary(true) }
             PushButton { visible: view.canSync
+                         readonly property string themeScope: "playlist.sync"
+                         readonly property string themeLabel: "Sync"
                          // a sync already running: the button says so and takes nothing
                          enabled: !view.syncing
                          label: view.syncing ? "Syncing…" : "Sync"
@@ -348,6 +359,7 @@ Item {
         }
         LayoutToggle {
             id: layoutTgl
+            themeScope: "playlist.layout"
             anchors.right: parent.right
             anchors.verticalCenter: parent.verticalCenter
             layout: view.layout
@@ -360,6 +372,8 @@ Item {
         : view.plErrorSync ? ErrorText.playlistSync(view.plError) : ErrorText.playlist(view.plError)
     InlineError {
         objectName: "playlistError"
+        readonly property string themeScope: "playlist.error"
+        readonly property string themeLabel: "Playlist error"
         anchors.centerIn: parent
         width: implicitWidth; height: implicitHeight
         centred: true
@@ -431,6 +445,8 @@ Item {
             width: Math.max(0, list.width - Theme.mainScrollGutter)
             height: Theme.sp(list.compact ? 26 : GridUi.rowH(width))
             radius: Theme.radiusMd
+            readonly property string themeElement: "listRow"
+            readonly property string themeScope: "row"
             role: active ? "selected" : ma.containsMouse ? "hover" : ""
 
             Row {
@@ -588,7 +604,9 @@ Item {
             }
         }
     }
-    MScrollBar { id: listBar; scroller: list; mainWindow: true }
+    MScrollBar { id: listBar; scroller: list; mainWindow: true
+                 readonly property string themeScope: "playlist.listScrollbar"
+                 readonly property string themeLabel: "Playlist scrollbar" }
 
     // ---------- grid ----------
     GridView {
@@ -667,7 +685,9 @@ Item {
             }
         }
     }
-    MScrollBar { id: gridBar; scroller: grid; mainWindow: true }
+    MScrollBar { id: gridBar; scroller: grid; mainWindow: true
+                 readonly property string themeScope: "playlist.gridScrollbar"
+                 readonly property string themeLabel: "Playlist grid scrollbar" }
 
     // ONE handler, on the view rather than inside a list: a handler that
     // fills a column-width list only takes the wheel while the pointer is

@@ -33,6 +33,7 @@ Item {
     // The first real size to arrive is taken at once, or the first hundred milliseconds of the window are a
     // held 0x0 texture — nothing at all.
     function resize() {
+        if (!cornerSettle) return   // a call queued before this surface went
         if (settledWidth > 0 && settledHeight > 0) cornerSettle.restart()
         else { settledWidth = width; settledHeight = height }
     }

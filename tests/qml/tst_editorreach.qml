@@ -10,12 +10,13 @@ Item {
     QtObject {
         id: fake
         property var calls: []
-        function setNodeColour(sel, scope, part, colour, chain) { calls.push(["colour", sel, scope, part, colour]) }
-        function assignNodeTint(sel, scope, part, tint, slot, chain) { calls.push(["assign", sel, scope, part, tint, slot]) }
+        function setNodeColour(sel, scope, part, colour, chain, slot, coverInside) { calls.push(["colour", sel, scope, part, colour, coverInside || false]) }
+        function assignNodeTint(sel, scope, part, tint, slot, chain, coverInside) { calls.push(["assign", sel, scope, part, tint, slot, coverInside || false]) }
         function unassignNodeTint(sel, scope, part, slot, chain) { calls.push(["unassign", sel, scope, part, slot]) }
-        function setNodeOffsets(sel, scope, part, slot, o, chain) { calls.push(["offsets", sel, scope, part, slot, JSON.stringify(o)]) }
+        function setNodeOffsets(sel, scope, part, slot, o, chain, coverInside) { calls.push(["offsets", sel, scope, part, slot, JSON.stringify(o), coverInside || false]) }
         function resetNode(sel, scope, part) { calls.push(["reset", sel, scope, part]) }
         function nodeValue(sel, scope, part, chain) { return { key: sel + (scope ? "@" + scope : ""), from: "", colour: "" } }
+        function ownInside(sel, scope, part, chain) { return scope === "" && sel === "Ink.Dim.OnTitle" ? [{scope: "title.account", key: "textOnTitle@title.account", colour: "#f2f2f2"}] : [] }
     }
 
     TestCase {
@@ -33,7 +34,7 @@ Item {
             for (const scopes of [titleScopes, ["toast", "window"], ["bar.scrub", "player", "window"]]) {
                 const shown = Reach.crumbs("Ink.Text", scopes).reverse()
                 for (let i = 1; i < shown.length; ++i)
-                    compare(Reach.scopeWords(scopes[Reach.crumbDepth(i)])[0], shown[i], scopes.join(",") + " entry " + i)
+                    compare(Reach.scopeWords(scopes[Reach.crumbDepth(i, scopes)])[0], shown[i], scopes.join(",") + " entry " + i)
             }
         }
         // one button alone: the minimise button's own reach, written at its own scope
@@ -67,13 +68,13 @@ Item {
             compare(Reach.crumbs("Ink.Dim", scopes, labels), ["Window", "Tabs", "Library tab", "Dim text"])
             fake.calls = []
             Reach.setColour(fake, "Ink.Dim", opts[1], "ink", "#ff3d7f", scopes)
-            compare(fake.calls[0], ["colour", "Ink.Dim", "tab.library", "", "#ff3d7f"])
+            compare(fake.calls[0], ["colour", "Ink.Dim", "tab.library", "", "#ff3d7f", false])
         }
         function test_titles_in_cards_writes_the_scoped_kind_and_reset_drops_it() {
             fake.calls = []
             const reach = Reach.options("Ink.Text", titleScopes)[1]
             Reach.setColour(fake, "Ink.Text", reach, "ink", "#ff3d7f", titleScopes)
-            compare(fake.calls[0], ["colour", "Ink.Text", "card", "", "#ff3d7f"])
+            compare(fake.calls[0], ["colour", "Ink.Text", "card", "", "#ff3d7f", false])
             Reach.reset(fake, "Ink.Text", reach, "ink")
             compare(fake.calls[1], ["reset", "Ink.Text", "card", ""])
         }
@@ -96,9 +97,19 @@ Item {
             Reach.assign(fake, "Ink.Text", reach, "ink", "t1", -1, titleScopes)
             Reach.setOffsets(fake, "Ink.Text", reach, "ink", 0, { l: -0.1 }, titleScopes)
             Reach.unassign(fake, "Ink.Text", reach, "ink", -1, titleScopes)
-            compare(fake.calls[0], ["assign", "Ink.Text", "card", "", "t1", -1])
-            compare(fake.calls[1], ["offsets", "Ink.Text", "card", "", 0, "{\"l\":-0.1}"])
+            compare(fake.calls[0], ["assign", "Ink.Text", "card", "", "t1", -1, false])
+            compare(fake.calls[1], ["offsets", "Ink.Text", "card", "", 0, "{\"l\":-0.1}", false])
             compare(fake.calls[2], ["unassign", "Ink.Text", "card", "", -1])
+        }
+        function test_ownInside_lists_places_with_their_own_entry() {
+            const chain = ["title.account", "title", "window"]
+            const everywhere = { scope: "", everything: false }
+            const own = Reach.ownInside(fake, "Ink.Dim.OnTitle", everywhere, "ink", chain)
+            compare(own.length, 1)
+            compare(own[0].scope, "title.account")
+            compare(Reach.ownLabel(own, { "title.account": "Account" }), "Account")
+            const title = { scope: "title", everything: false }
+            compare(Reach.ownInside(fake, "Ink.Dim.OnTitle", title, "ink", chain).length, 0)
         }
         function test_push_up_goes_one_container_out() {
             const opts = Reach.options("Ink.Text", titleScopes)

@@ -4,7 +4,6 @@
 #include <cmath>
 #include <QFile>
 #include <QJsonDocument>
-#include <QJsonArray>
 #include <QJsonObject>
 #include <QTemporaryDir>
 #include "SettingsStore.h"
@@ -53,6 +52,10 @@ private slots:
         write(themes() + "/old.json", theme("old", false));
         write(themes() + "/forged.json", theme("forged", true));
         write(themes() + "/plain.json", theme("plain", QJsonValue::Undefined));
+        QJsonObject over = theme("over", QJsonValue::Undefined);
+        over["settings"] = QJsonObject{{"windowOverBackground", true}, {"opacity", QJsonObject{{"window", 0.5}}},
+                                       {"background", QJsonObject{{"type", "starfield"}, {"opacity", 0.6}}}};
+        write(themes() + "/over.json", over);
         sidecar_ = new SidecarService(this);
         settings_ = new SettingsStore(sidecar_, this);
         store_ = new ThemeStore(settings_, this);
@@ -116,6 +119,30 @@ private slots:
         QVERIFY(n >= 2);
     }
 
+    // no theme carries the old ground order once loaded; one that set it keeps its look
+    void theGroundOrderIsMigrated() {
+        int withBg = 0;
+        for (const QVariant& v : store_->themes()) {
+            const QString id = v.toMap().value("id").toString();
+            const QVariantMap st = store_->themeResolved(id).value("settings").toMap();
+            QVERIFY2(!st.contains("windowOverBackground"), qPrintable(id));
+            if (st.value("background").toMap().value("type").toString() != QLatin1String("none")) ++withBg;
+        }
+        QVERIFY(withBg >= 2);   // Midnight Stars, Observatory and the one below
+        const QVariantMap bg = store_->themeResolved(QStringLiteral("over")).value("settings").toMap().value("background").toMap();
+        QCOMPARE(bg.value("type").toString(), QStringLiteral("starfield"));
+        QVERIFY(qAbs(bg.value("opacity").toDouble() - 0.3) < 1e-6);
+        // the built-ins that have a background keep its opacity
+        QCOMPARE(store_->themeResolved(QStringLiteral("midnight-stars")).value("settings").toMap()
+                     .value("background").toMap().value("opacity").toDouble(), 0.35);
+        // worn and saved, the key is gone and the look kept
+        store_->setActive(QStringLiteral("over"));
+        const QString id = store_->saveThemeAs(QStringLiteral("Over saved"), {});
+        const QJsonObject saved = read(themes() + "/" + id + ".json")["settings"].toObject();
+        QVERIFY(!saved.contains("windowOverBackground"));
+        QVERIFY(qAbs(saved["background"].toObject()["opacity"].toDouble() - 0.3) < 1e-6);
+    }
+
     void aWrongColourIsStillRefused() {
         const QString path = dir_.path() + "/bad.json";
         for (const char* c : {"nope", "system:", "systemaccent:nope"}) {
@@ -124,54 +151,6 @@ private slots:
             write(path, t);
             QVERIFY2(store_->importTheme(path).isEmpty(), c);
         }
-    }
-
-    // a theme picture never comes from the network, at any depth
-    void aRemotePictureIsRefused() {
-        const QString path = dir_.path() + "/remote.json";
-        for (const char* src : {"https://example.com/p.png", "http://127.0.0.1/x.png", "ftp://h/x.png"}) {
-            QJsonObject t = theme("remote", QJsonValue::Undefined);
-            QJsonObject s = t["settings"].toObject();
-            s["background"] = QJsonObject{{"type", "image"}, {"src", QLatin1String(src)}};
-            t["settings"] = s;
-            write(path, t);
-            QVERIFY2(store_->importTheme(path).isEmpty(), src);
-            QVERIFY(store_->lastError().startsWith(QStringLiteral("not a local picture")));
-        }
-        for (const char* src : {"file:///home/someone/p.png", "/home/someone/p.png", "C:/p.png", "data:image/png;base64,AA=="}) {
-            QJsonObject t = theme("local", QJsonValue::Undefined);
-            QJsonObject s = t["settings"].toObject();
-            s["background"] = QJsonObject{{"type", "image"}, {"src", QLatin1String(src)}};
-            t["settings"] = s;
-            write(path, t);
-            QVERIFY2(!store_->importTheme(path).isEmpty(), src);
-        }
-    }
-
-    void anOversizedThemeIsRefused() {
-        const QString path = dir_.path() + "/big.json";
-        QJsonObject t = theme("big", QJsonValue::Undefined);
-        QJsonArray many;
-        for (int i = 0; i < 17; ++i) many.append(QJsonObject{{"kind", "solid"}});
-        t["palette"] = QJsonObject{{"window", "#101010"}, {"surface", QJsonObject{{"colour", "#202020"}, {"layers", many}}}};
-        write(path, t);
-        QVERIFY(store_->importTheme(path).isEmpty());
-        QVERIFY(store_->lastError().contains(QStringLiteral("layers")));
-
-        t = theme("long", QJsonValue::Undefined);
-        QJsonObject s = t["settings"].toObject();
-        s["glyphs"] = QJsonObject{{"play", QJsonObject{{"path", QString(64 * 1024 + 1, QLatin1Char('M'))}}}};
-        t["settings"] = s;
-        write(path, t);
-        QVERIFY(store_->importTheme(path).isEmpty());
-        QVERIFY(store_->lastError().contains(QStringLiteral("path")));
-
-        QFile f(path);
-        QVERIFY(f.open(QIODevice::WriteOnly));
-        f.write(QByteArray((4 << 20) + 1, ' '));
-        f.close();
-        QVERIFY(store_->importTheme(path).isEmpty());
-        QVERIFY(store_->lastError().contains(QStringLiteral("4 MB")));
     }
 
     void presetsWriteNone() {

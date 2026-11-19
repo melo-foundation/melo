@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Window
 import ".."
+import "appearance"
 
 // A melo window's frame: border and insets, the window's shape and its edge cuts,
 // the ground, the title bar with close, and the glass. EqWindow, SettingsWindow
@@ -12,6 +13,9 @@ Window {
     id: win
 
     property string heading: ""
+    // the scope everything in this window sits in (Theme.scopeName)
+    property string themeScope: ""
+    onThemeScopeChanged: contentItem.objectName = themeScope.length ? "scope:" + themeScope : ""
     // false: no title bar, the body runs up to the frame
     property bool titled: true
     // a resize from this window's own edges is starting: what animates holds still through it
@@ -31,11 +35,15 @@ Window {
     // false: the window decides what closing means (one that stays mapped)
     property bool hideOnClose: true
     onCloseRequested: if (hideOnClose) visible = false
-    Component.onCompleted: if (typeof WindowCtl !== "undefined") WindowCtl.keepBufferInStep(win)
+    Component.onCompleted: {
+        if (typeof WindowCtl !== "undefined") WindowCtl.keepBufferInStep(win)
+        if (themeScope.length) contentItem.objectName = "scope:" + themeScope
+    }
 
     visible: false
     color: "transparent"
     flags: Qt.Window | Qt.FramelessWindowHint
+    PickHost { }   // the appearance editor picks in this window
 
     function openWindow() {
         applyGlass()
@@ -109,11 +117,13 @@ Window {
             bottomLeftRadius: Theme.windowRadiusBottom; bottomRightRadius: Theme.windowRadiusBottom
         }
         Surface {   // the page below the title bar, as the main window's below its header
+            readonly property string themeScope: win.themeScope.length ? win.themeScope + ".page" : ""
             anchors.fill: parent
             anchors.topMargin: titleBar.y + titleBar.height + win.titleGap
             anchors.leftMargin: win.shaped ? 0 : win.frL
             anchors.rightMargin: win.shaped ? 0 : win.frR
             anchors.bottomMargin: win.shaped ? 0 : win.frB
+            readonly property string themeLabel: "Page"
             role: "page"
             backdrop: null
             topLeftRadius: 0; topRightRadius: 0
@@ -153,9 +163,11 @@ Window {
 
     Surface {   // title bar
         id: titleBar
+        readonly property string themeScope: win.themeScope.length ? win.themeScope + ".titleBar" : ""
         x: Theme.borderTitle ? 0 : win.frL
         y: Theme.borderTitle ? 0 : win.frTop
         width: parent.width - (Theme.borderTitle ? 0 : win.frL + win.frR)
+        readonly property string themeLabel: "Title bar"
         visible: win.titled
         height: win.titled ? Theme.titleBarH : 0
         role: "title"
@@ -167,6 +179,8 @@ Window {
             anchors.verticalCenterOffset: (Theme.inset("title", "top") - Theme.inset("title", "bottom")) / 2
             anchors.left: parent.left
             anchors.leftMargin: Theme.inset("title", "left") + win.cutTitleL - (Theme.borderTitle ? 0 : win.frL)
+            readonly property string themeScope: win.themeScope.length ? win.themeScope + ".heading" : ""
+            readonly property string themeLabel: "Window heading"
             text: win.heading
             ink: "textOnTitle"
             font { pixelSize: Theme.fs(Theme.titleFontSize); family: Theme.fontFamily; weight: Theme.titleWeight }
@@ -180,6 +194,8 @@ Window {
         }
         Item {
             id: closeItem
+            readonly property string themeScope: win.themeScope.length ? win.themeScope + ".close" : ""
+            readonly property string themeLabel: "Close"
             anchors.right: parent.right
             anchors.rightMargin: Theme.inset("title", "right") + win.cutTitleR - (Theme.borderTitle ? 0 : win.frR)
             // on whole pixels, as the main window's buttons are

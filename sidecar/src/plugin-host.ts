@@ -14,7 +14,7 @@ import { join } from "path";
 import { pathToFileURL } from "url";
 import { createInterface } from "readline";
 import * as moduleApi from "node:module";
-import { EMPTY_GRANTS, networkHostAllowed, type PluginGrants } from "./plugins/permissions";
+import { EMPTY_GRANTS, type PluginGrants } from "./plugins/permissions";
 
 const [pluginDir, dataDir, grantsArg] = process.argv.slice(2);
 const manifest = JSON.parse(readFileSync(join(pluginDir, "manifest.json"), "utf8"));
@@ -26,126 +26,82 @@ function readGrants(raw: string | undefined): PluginGrants {
 }
 const grants = readGrants(grantsArg);
 
-// --- builtin modules ---
-// A plugin may load only these builtins; rawNetwork adds the socket modules.
-// Everything else (child_process, module, vm, v8, inspector, worker_threads,
-// internals such as _http_client) reaches processes, the network or the
-// loader, and is refused.
-const SAFE_BUILTINS = new Set(["assert", "assert/strict", "async_hooks", "buffer", "console",
-  "constants", "crypto", "diagnostics_channel", "domain", "events", "fs", "fs/promises", "os", "path",
-  "path/posix", "path/win32", "perf_hooks", "process", "punycode", "querystring", "readline",
-  "readline/promises", "stream", "stream/consumers", "stream/promises", "stream/web",
-  "string_decoder", "sys", "timers", "timers/promises", "tty", "url", "util", "util/types", "zlib"]);
-const NET_BUILTINS = new Set(["net", "tls", "dgram", "http", "https", "http2", "dns", "dns/promises"]);
-const isBuiltin: (s: string) => boolean = (moduleApi as any).isBuiltin;
-function builtinRefusal(specifier: string): string | null {
-  if (!isBuiltin(specifier)) return null;
-  const name = specifier.replace(/^node:/, "");
-  if (SAFE_BUILTINS.has(name)) return null;
-  if (NET_BUILTINS.has(name))
-    return grants.rawNetwork ? null : `melo: ${specifier} is not available to this plugin (rawNetwork is not granted)`;
-  return `melo: ${specifier} is not available to this plugin`;
-}
-if (typeof (moduleApi as any).registerHooks === "function") {
-  (moduleApi as any).registerHooks({
-    resolve(specifier: string, context: unknown, nextResolve: (s: string, c: unknown) => unknown) {
-      const refused = builtinRefusal(specifier);
-      if (refused) throw new Error(refused);
-      return nextResolve(specifier, context);
-    },
-  });
-} else {
-  // module.registerHooks needs Node 22.15; without it the builtin allowlist cannot install
-  process.stderr.write("melo: node:module.registerHooks unavailable — builtin module allowlist not installed (Node too old)\n");
-}
-// process.getBuiltinModule() skips resolve hooks, so it gets the same allowlist.
-const hostGetBuiltin = (process as any).getBuiltinModule?.bind(process);
-if (hostGetBuiltin) {
-  (process as any).getBuiltinModule = (id: string) => {
-    const refused = builtinRefusal(String(id));
-    if (refused) throw new Error(refused);
-    return hostGetBuiltin(id);
-  };
-}
-// os is allowed for its constants and platform facts; setPriority reaches other processes.
-{
-  const os = (moduleApi as any).createRequire(import.meta.url)("os");
-  os.setPriority = () => { throw new Error("melo: os.setPriority is not available to this plugin"); };
-  (moduleApi as any).syncBuiltinESMExports();
+// --- network scoping ---
+// Socket modules are withheld unless the user granted rawNetwork, so the
+// manifest's network domains are the effective scope. A plugin needing raw
+// sockets declares it; the install-time static scan warns about it.
+const LOWLEVEL_NET = new Set(["net", "tls", "dgram", "http", "https", "http2",
+  "node:net", "node:tls", "node:dgram", "node:http", "node:https", "node:http2"]);
+if (!grants.rawNetwork) {
+  if (typeof (moduleApi as any).registerHooks === "function") {
+    (moduleApi as any).registerHooks({
+      resolve(specifier: string, context: unknown, nextResolve: (s: string, c: unknown) => unknown) {
+        if (LOWLEVEL_NET.has(specifier))
+          throw new Error(`melo: ${specifier} is not available to this plugin (rawNetwork is not granted)`);
+        return nextResolve(specifier, context);
+      },
+    });
+  } else {
+    // module.registerHooks landed in Node 22.15/23; on older runtimes the
+    // socket-module tripwire can't install. The WebSocket withhold + fetch
+    // allowlist + install-time static scan still apply; log so it's visible.
+    process.stderr.write("melo: node:module.registerHooks unavailable — low-level socket import block not installed (Node too old)\n");
+  }
 }
 
 // allowlisted fetch: the manifest's `network` domains are the only hosts a
 // plugin may reach through fetch (subdomain wildcards supported).
 const allow: string[] = manifest.permissions?.network ?? [];
-const hostAllowed = (host: string): boolean => networkHostAllowed(allow, host);
-// One Request is built from the caller's arguments and that same object is
-// fetched, so the URL checked is the URL fetched. The constructors are held
-// from before the plugin loads, which could replace the globals.
-const HostRequest = globalThis.Request, HostURL = globalThis.URL;
-function checkedRequest(input: any, init?: any): Request {
-  const req = new HostRequest(input, init);
-  const u = new HostURL(req.url);
-  if (u.protocol !== "https:" && u.protocol !== "http:")
-    throw new Error(`melo: ${u.protocol} URLs are not available to this plugin`);
-  if (!hostAllowed(u.hostname))
-    throw new Error(`melo: ${u.hostname} is not in this plugin's manifest network allowlist`);
-  return req;
+function hostAllowed(host: string): boolean {
+  return allow.some((pat) => pat.startsWith("*.")
+    ? host === pat.slice(2) || host.endsWith(pat.slice(1))
+    : host === pat);
+}
+function urlOf(input: any): URL {
+  if (input instanceof URL) return input;
+  return new URL(typeof input === "string" ? input : input.url);
 }
 const realFetch = globalThis.fetch;
-// Redirects are followed here, one checked hop at a time, at most 20 as in fetch.
-const REDIRECTS = new Set([301, 302, 303, 307, 308]);
-async function allowlistedFetch(input: any, init?: any): Promise<Response> {
-  let req = checkedRequest(input, init);
-  const mode = req.redirect;
-  for (let hop = 0; ; hop++) {
-    const spare = req.body ? req.clone() : req;
-    const res = await realFetch(req, { redirect: "manual" });
-    if (!REDIRECTS.has(res.status) || mode === "manual") return res;
-    const loc = res.headers.get("location");
-    if (loc === null) return res;
-    if (mode === "error") throw new TypeError(`melo: ${req.url} redirects, and redirect is "error"`);
-    if (hop >= 20) throw new TypeError("melo: too many redirects");
-    const next = new HostURL(loc, req.url);
-    const headers = new Headers(spare.headers);
-    let method = spare.method, body: ReadableStream | null = spare.body;
-    if ((res.status === 303 && method !== "GET" && method !== "HEAD")
-        || ((res.status === 301 || res.status === 302) && method === "POST")) {
-      method = "GET";
-      body = null;
-      for (const h of ["content-type", "content-length", "content-encoding", "content-language", "content-location"])
-        headers.delete(h);
-    }
-    if (next.origin !== new HostURL(req.url).origin)
-      for (const h of ["authorization", "cookie", "proxy-authorization"]) headers.delete(h);
-    req = checkedRequest(next.href, { method, headers, body, signal: spare.signal,
-                                      ...(body ? { duplex: "half" } : {}) });
-  }
-}
-globalThis.fetch = ((input: any, init?: any) => allowlistedFetch(input, init)) as typeof fetch;
+globalThis.fetch = ((input: any, init?: any) => {
+  let u: URL;
+  try { u = urlOf(input); } catch (e) { return Promise.reject(e); }
+  if (!hostAllowed(u.hostname))
+    return Promise.reject(new Error(`melo: ${u.hostname} is not in this plugin's manifest network allowlist`));
+  return realFetch(input, init);
+}) as typeof fetch;
 // WebSocket bypasses the fetch allowlist, so withhold the global unless the
 // plugin granted rawNetwork (same policy as the low-level socket modules).
 if (!grants.rawNetwork) {
   (globalThis as any).WebSocket = function () {
     throw new Error("melo: WebSocket is not available to this plugin (rawNetwork is not granted)");
   };
+  // process.getBuiltinModule() returns builtins without consulting resolve
+  // hooks, so it bypasses the tripwire above; the plugin API does not need it.
   // In-realm patching like this and the fetch wrapper only stops honest
   // mistakes: the plugin can reach anything this realm can. The --permission
   // flags on the child are what stop fs, child_process and process.binding;
   // anything that must hold belongs behind a flag or in the parent process.
-}
-
-// A plugin may signal only its own process.
-{
-  const hostKill = process.kill.bind(process);
-  process.kill = ((pid: number, signal?: string | number) => {
-    if (Number(pid) !== process.pid) throw new Error("melo: a plugin may signal only its own process");
-    return hostKill(pid, signal);
-  }) as typeof process.kill;
+  delete (process as any).getBuiltinModule;
 }
 
 // --- NDJSON JSON-RPC bridge to the sidecar parent ---
 function send(msg: object) { process.stdout.write(JSON.stringify(msg) + "\n"); }
 function notifyParent(method: string, params: unknown) { send({ jsonrpc: "2.0", method, params }); }
+
+// Requests the plugin makes of the parent (e.g. reading a browser's storage,
+// which this sandboxed child cannot reach itself). The parent replies on stdin
+// with the matching id and no method; parent-initiated requests always carry a
+// method, so the two never collide.
+let parentReqId = 1;
+const parentPending = new Map<number, { resolve: (v: any) => void; reject: (e: Error) => void; timer: NodeJS.Timeout }>();
+function callParent(method: string, params: unknown, timeoutMs = 20000): Promise<any> {
+  const id = parentReqId++;
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => { parentPending.delete(id); reject(new Error(`${method} timed out`)); }, timeoutMs);
+    parentPending.set(id, { resolve, reject, timer });
+    send({ jsonrpc: "2.0", id, method, params });
+  });
+}
 
 // A plugin that console.log()s (well-meant debugging) would otherwise corrupt
 // the NDJSON protocol on stdout — route all console output to the parent as a
@@ -164,21 +120,46 @@ type SourceDef = {
   search: (q: string, o: { continuation?: string }) => Promise<unknown>;
   resolveStream: (trackId: string) => Promise<unknown>;
 };
-const caps: string[] = Array.isArray(manifest.capabilities) ? manifest.capabilities : [];
 const sources = new Map<string, SourceDef>();
 const listeners = new Map<string, ((p: unknown) => void)[]>();
 const storagePath = join(dataDir, "storage.json");
 let storage: Record<string, unknown> = {};
 try { if (existsSync(storagePath)) storage = JSON.parse(readFileSync(storagePath, "utf8")); } catch {}
 
+// The plugin's own settings values (plugins.settings.<id>): the sidecar hands
+// them over in the environment at spawn and sends `settings` after every write.
+let settings: Record<string, unknown> = {};
+try { settings = JSON.parse(process.env.MELO_PLUGIN_SETTINGS || "{}") ?? {}; } catch {}
+delete process.env.MELO_PLUGIN_SETTINGS;
+const settingsListeners: ((key: string, value: unknown) => void)[] = [];
+function applySettings(values: Record<string, unknown>) {
+  const next = values && typeof values === "object" ? values : {};
+  const keys = new Set([...Object.keys(settings), ...Object.keys(next)]);
+  const prev = settings;
+  settings = { ...next };
+  for (const k of keys) {
+    if (JSON.stringify(prev[k]) === JSON.stringify(next[k])) continue;
+    for (const cb of settingsListeners) {
+      try { cb(k, next[k]); } catch (e) { notifyParent("log", { msg: "settings handler error: " + String(e) }); }
+    }
+  }
+}
+
 const melo = {
-  registerSource(def: SourceDef) {
-    if (!caps.includes("source")) throw new Error('melo: registerSource needs "source" in capabilities');
-    sources.set(String(def.id), def);
+  registerSource(def: SourceDef) { sources.set(def.id, def); },
+  settings: {
+    get: (k: string) => settings[k],
+    // Write one of the plugin's OWN settings (plugins.settings.<id>.<key>): the
+    // parent persists it against the manifest schema and pushes the bag back, so
+    // this plugin's `changed` listeners and QML's MeloUi.settings.values follow.
+    set: (k: string, v: unknown): Promise<void> =>
+      callParent("settings/set", { key: k, value: v }).then(() => undefined),
+    on(type: string, cb: (key: string, value: unknown) => void) {
+      if (type === "changed") settingsListeners.push(cb);
+    },
   },
   player: {
     on(type: string, cb: (p: unknown) => void) {
-      if (!caps.includes("events")) throw new Error('melo: player.on needs "events" in capabilities');
       if (!listeners.has(type)) listeners.set(type, []);
       listeners.get(type)!.push(cb);
     },
@@ -189,6 +170,21 @@ const melo = {
       storage[k] = v;
       writeFileSync(storagePath, JSON.stringify(storage));
     },
+  },
+  auth: {
+    // The newest value the user's browser holds for one origin's localStorage
+    // or sessionStorage under `key`, or null. Read-only, from a copy of the
+    // browser's files. Only sites the user granted for this plugin resolve;
+    // any other rejects. Private windows and unreadable stores read as null.
+    // Prefer the site's own API sign-in (a token in a `text` setting); use this
+    // only where the site has none.
+    browserStorage: (origin: string, key: string): Promise<string | null> =>
+      callParent("auth/browserStorage", { origin, key }).then((r) => (r?.value ?? null) as string | null),
+    // Every distinct value the browser holds for origin+key across all tabs and
+    // stores (the single-value call returns only the newest tab's). The plugin
+    // chooses — e.g. the unexpired token when another tab's has gone stale.
+    browserStorageAll: (origin: string, key: string): Promise<string[]> =>
+      callParent("auth/browserStorageAll", { origin, key }).then((r) => (r?.values ?? []) as string[]),
   },
   log: (...a: unknown[]) => notifyParent("log", { msg: a.map(String).join(" ") }),
 };
@@ -222,6 +218,16 @@ input.on("line", async (line) => {
   if (!line.trim()) return;
   let msg: any;
   try { msg = JSON.parse(line); } catch { return; }
+  if (msg.method === "settings" && msg.id === undefined) { applySettings(msg.params?.values); return; }
+  // a reply to a request this plugin made of the parent (no method, our id)
+  if (msg.method === undefined && msg.id !== undefined && parentPending.has(msg.id)) {
+    const pend = parentPending.get(msg.id)!;
+    parentPending.delete(msg.id);
+    clearTimeout(pend.timer);
+    if (msg.error) pend.reject(new Error(msg.error.message));
+    else pend.resolve(msg.result);
+    return;
+  }
   const reply = (body: object) => send({ jsonrpc: "2.0", id: msg.id, ...body });
   try {
     if (msg.method === "source/search") {

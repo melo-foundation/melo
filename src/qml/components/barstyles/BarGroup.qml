@@ -90,6 +90,7 @@ Row {
 
     Repeater {
         id: rep
+        readonly property bool themeInstances: true   // the buttons the cell names, each once
         model: root.ids
         delegate: Item {
             id: btn

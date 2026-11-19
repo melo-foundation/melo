@@ -36,11 +36,14 @@ SidecarService::SidecarService(QObject* parent)
     });
     connect(rpc_, &RpcClient::notification, this,
             [this](const QString& method, const QJsonObject& params) {
+        emit notified(method, params);
         if (method == "library/changed") emit libraryChanged();
         else if (method == "job/done")
             emit jobDone(params["jobId"].toString(), params["ok"].toBool(), params["result"].toObject());
         else if (method == "plugins/changed")
             emit pluginsChanged(params.value("plugins").toArray());
+        else if (method == "plugins/settingsChanged")
+            emit pluginSettingsChanged(params.value("id").toString());
         else if (method == "ytdlp/stale")
             emit ytdlpStale(params.value("message").toString());
         else if (method == "stream/dropped")
@@ -125,6 +128,15 @@ void SidecarService::initialize() {
 // plugin can call melo's own QML functions, and those call these.
 static bool refusedForPlugin(const QString& method) { return meloRefusePluginCall(method); }
 
+// An rpc answer is built in the callback's engine: the sidecar is shared with
+// other engines, and qjsEngine(this) names only the first to wrap it.
+static void answer(QObject* self, const QJSValue& cb, const QVariantMap& reply) {
+    if (!cb.isCallable()) return;
+    QJSEngine* e = meloValueEngine(cb);
+    if (!e) e = qjsEngine(self);
+    if (e) cb.call({ e->toScriptValue(reply) });
+}
+
 void SidecarService::search(const QString& query, const QVariantMap& filters) {
     if (refusedForPlugin(QStringLiteral("yt/search"))) return;
     QJsonObject params{{"query", query}};
@@ -159,25 +171,16 @@ void SidecarService::rpc(const QString& method, const QVariantMap& params,
     if (refusedForPlugin(method)) {
         // answered later, once the plugin's JS is off the stack
         QMetaObject::invokeMethod(this, [this, cb] {
-            QJSEngine* e = qjsEngine(this);
-            if (!e || !cb->isCallable()) return;
-            cb->call({ e->toScriptValue(QVariantMap{
-                {"ok", false}, {"error", QStringLiteral("refused: called from plugin code")} }) });
+            answer(this, *cb, {{"ok", false}, {"error", QStringLiteral("refused: called from plugin code")}});
         }, Qt::QueuedConnection);
         return;
     }
     auto* c = call(method, QJsonObject::fromVariantMap(params), timeoutMs);
     connect(c, &RpcCall::finished, this, [this, cb](const QJsonValue& r) {
-        QJSEngine* e = qjsEngine(this);
-        if (!e || !cb->isCallable()) return;
-        cb->call({ e->toScriptValue(QVariantMap{
-            {"ok", true}, {"result", r.toVariant()} }) });
+        answer(this, *cb, {{"ok", true}, {"result", r.toVariant()}});
     });
     connect(c, &RpcCall::failed, this, [this, cb](int, const QString& m) {
-        QJSEngine* e = qjsEngine(this);
-        if (!e || !cb->isCallable()) return;
-        cb->call({ e->toScriptValue(QVariantMap{
-            {"ok", false}, {"error", m} }) });
+        answer(this, *cb, {{"ok", false}, {"error", m}});
     });
 }
 
@@ -233,13 +236,13 @@ void SidecarService::pluginSearch(const QString& sourceId, const QString& query,
     QJsonObject params{{"sourceId", sourceId}, {"query", query}};
     if (append) params["continuation"] = continuation;
     auto* c = call("plugin/search", params, 10000);
-    connect(c, &RpcCall::finished, this, [this, sourceId, append](const QJsonValue& r) {
+    connect(c, &RpcCall::finished, this, [this, sourceId, append, query](const QJsonValue& r) {
         const QJsonObject o = r.toObject();
         emit pluginSearchResults(sourceId, o.value("tracks").toArray(),
-                                 o.value("continuation").toString(), append);
+                                 o.value("continuation").toString(), append, query);
     });
-    connect(c, &RpcCall::failed, this, [this, sourceId](int, const QString&) {
-        emit pluginSearchFailed(sourceId);
+    connect(c, &RpcCall::failed, this, [this, sourceId, query](int, const QString&) {
+        emit pluginSearchFailed(sourceId, query);
     });
 }
 
@@ -249,3 +252,5 @@ void SidecarService::sendPlayerEvent(const QString& type, const QVariantMap& pay
          QJsonObject{{"type", type}, {"payload", QJsonObject::fromVariantMap(payload)}},
          5000);   // result ignored
 }
+
+int SidecarService::requestsInFlight() const { return rpc_ ? rpc_->inFlight() : 0; }

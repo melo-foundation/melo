@@ -22,6 +22,27 @@ MouseArea {
     acceptedButtons: Qt.NoButton
     z: 50
 
+    function scrollInner(x, y, step) {
+        if (!target) return false
+        let it = target.contentItem
+        let p = wheelScroll.mapToItem(it, x, y)
+        for (let n = 0; it && n < 64; ++n) {
+            const k = it.childAt(p.x, p.y)
+            if (!k) return false
+            p = it.mapToItem(k, p.x, p.y)
+            const f = k as Flickable
+            if (f && Reflect.get(f, "takesWheel") === true) {
+                const minY = f.originY, maxY = Math.max(minY, f.originY + f.contentHeight - f.height)
+                const to = Math.max(minY, Math.min(maxY, f.contentY - step))
+                if (Math.abs(to - f.contentY) < 0.5) return false
+                f.cancelFlick()
+                f.contentY = to
+                return true
+            }
+            it = k
+        }
+        return false
+    }
     onWheel: (w) => {
         if (!target) { w.accepted = false; return }
         // A focused control with takeWheel(dy) (a number box) gets the notch
@@ -36,6 +57,8 @@ MouseArea {
         }
         const rows = Number(Settings.uiGet("scrollSpeed", 3))
         const step = (w.angleDelta.y / 120) * rows * 52
+        // a view inside that says `takesWheel` scrolls first, until its end
+        if (wheelScroll.scrollInner(w.x, w.y, step)) { w.accepted = true; return }
         const minY = target.originY
         const maxY = Math.max(minY, target.originY + target.contentHeight - target.height)
         if (chain) {

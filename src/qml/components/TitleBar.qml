@@ -4,6 +4,7 @@ import ".."
 // Custom draggable title bar: app name left; search, settings, pin, min/max/close right.
 Rectangle {
     id: titleBar
+    readonly property string themeScope: "title"
     height: Theme.mainTitleBarH
     // Transparent, with the ground drawn by Surface behind everything else —
     // that is what lets a theme make the header a blend mode rather than a
@@ -26,6 +27,7 @@ Rectangle {
     property Item backdrop: null
     // its own surface, unless a surface shared with the rows below is drawn
     property bool ground: true
+    property bool overBackground: false
 
     Surface {
         anchors.fill: parent
@@ -33,6 +35,7 @@ Rectangle {
         visible: titleBar.ground
         role: "title"
         backdrop: titleBar.backdrop
+        overBackground: titleBar.overBackground
         // TOP corners only: a plain radius rounds all four and draws a second
         // curved edge across the bottom of the header. No more than half the
         // bar's height, which is all a corner can be.
@@ -47,6 +50,15 @@ Rectangle {
     function pinPoint() {
         const p = pinBtn.mapToItem(null, 0, pinBtn.height)
         return Qt.point(Math.round(p.x), Math.round(p.y))
+    }
+    // a right click on the bar itself, in window coordinates
+    signal menuRequested(real x, real y)
+    TapHandler {
+        acceptedButtons: Qt.RightButton
+        onTapped: (ev) => {
+            const p = titleBar.mapToItem(null, ev.position.x, ev.position.y)
+            titleBar.menuRequested(p.x, p.y)
+        }
     }
     signal dragStarted()
     signal dragReleased()   // release seen = no compositor grab = no real move
@@ -103,6 +115,8 @@ Rectangle {
     }
 
     InkText {
+        readonly property string themeScope: "title.name"
+        readonly property string themeLabel: "Window title"
         anchors.verticalCenter: parent.verticalCenter
         anchors.verticalCenterOffset: (Theme.mainInset("title", "top") - Theme.mainInset("title", "bottom")) / 2
         anchors.left: parent.left
@@ -127,6 +141,8 @@ Rectangle {
         component TbBtn: Item {
             id: tb
             property string glyph
+            // each button its own scope, so a theme can colour one alone
+            readonly property string themeScope: "title." + (glyph === "restore" ? "maximize" : glyph)
             property bool active: false
             // fire on the press: the window menu needs that press's serial
             property bool onPress: false
@@ -221,6 +237,8 @@ Rectangle {
             }
         }
         AccountButton {
+            readonly property string themeScope: "title.account"
+            readonly property string themeLabel: "Account"
             visible: titleBar.showAccount
             width: visible ? implicitWidth : 0
             anchors.verticalCenter: parent.verticalCenter

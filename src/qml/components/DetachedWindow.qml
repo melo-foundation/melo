@@ -37,6 +37,7 @@ MeloWindow {
 
     title: "melo-" + kind
     heading: kind === "queue" ? "Queue" : kind === "vis" ? "Visualizer" : "Video"
+    themeScope: kind + "Window"
     titled: Theme.popupFrame === "title"
     resizable: true
     minimumWidth: 240
@@ -220,6 +221,8 @@ MeloWindow {
         shown: dw.failShown && dw.open
         cause: PlayerState.failCause
         reason: PlayerState.failReason
+        source: PlayerState.failSource
+        sourceName: PlayerState.failSourceName
         choices: dw.failChoices
         busy: dw.failBusy
         stale: dw.failStale

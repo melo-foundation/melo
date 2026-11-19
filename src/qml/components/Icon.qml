@@ -12,7 +12,7 @@ Item {
     // rendered white as coverage, filled the way words are. A caller may set
     // `color` instead, and gets a colour and nothing else.
     property string ink: ""
-    readonly property var inkRole: ink.length > 0 ? Theme.inkRole(ink) : null
+    readonly property var inkRole: ink.length > 0 ? Theme.inkRole(Theme.scoped(ink, root)) : null
     // The twin draws what the plain glyph cannot: a fill, a stack (even of plain
     // colours; `source` is only the bottom layer's), contrast, or an opacity, which
     // overlapping glyph paths would compound and the fill applies once.
@@ -22,7 +22,11 @@ Item {
     readonly property bool twin: inkRole !== null && !ownColours
                                  && (Theme.layered(inkRole) || inkRole.source === "adaptive"
                                      || inkRole.opacity < 0.999 || inkRole.colour.a < 0.999)
-    property color color: ink.length > 0 ? Theme[ink] : "#aaaaaa"
+    property color color: {
+        if (ink.length === 0) return "#aaaaaa"
+        const k = Theme.scoped(ink, root)
+        return k === ink ? Theme[ink] : Theme.inkColour(k)
+    }
     property real size: Theme.glyph(14)
     property real strokeWidth: 2    // stroke glyphs only
 
@@ -104,7 +108,7 @@ Item {
             item.unit = Qt.binding(() => root.size * 0.06)
             item.shape = glyphShape
             item.effect = Qt.binding(() => root.inkRole.effect)
-            item.colour = Qt.binding(() => Theme.inkEffectColour(root.ink))
+            item.colour = Qt.binding(() => Theme.inkEffectColour(Theme.scoped(root.ink, root)))
             item.backdrop = Qt.binding(() => Theme.backdrop)
         }
     }

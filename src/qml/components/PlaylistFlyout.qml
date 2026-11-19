@@ -16,6 +16,7 @@ Window {
     // X11 shortcuts would take Backspace from the field otherwise
     Binding { target: typeof CommandMap !== "undefined" ? CommandMap : null; property: "popupTyping"; value: filterField.activeFocus; when: pop.visible }
 
+    Binding { target: pop.contentItem; property: "objectName"; value: "scope:flyout" }   // Theme.scopeName
     property var track: null
     property bool download: false
     property var prompt: null      // PromptDialog, for the new-playlist name
@@ -112,6 +113,8 @@ Window {
             spacing: Theme.gap(4)
 
             Surface {
+                readonly property string themeScope: "flyout.filter"
+                readonly property string themeLabel: "Filter field"
                 width: parent.width; height: Theme.sp(26)
                 radius: Theme.radiusSm
                 role: "input"
@@ -144,6 +147,8 @@ Window {
             }
 
             Surface {   // create sits above the list, where it is reached first
+                readonly property string themeScope: "flyout.create"
+                readonly property string themeLabel: "New playlist"
                 width: parent.width; height: Theme.sp(28)
                 radius: Theme.radiusSm
                 role: createMa.containsMouse ? "hover" : ""
@@ -191,6 +196,8 @@ Window {
                 }
             }
             InkText {
+                readonly property string themeScope: "flyout.noMatch"
+                readonly property string themeLabel: "No match"
                 visible: pop.rows.length === 0 && filterField.text.length > 0
                 x: 8
                 text: "No match"
@@ -198,6 +205,8 @@ Window {
                 font { pixelSize: Theme.fs(11); family: Theme.fontFamily }
             }
         }
-        MScrollBar { id: rowBar; scroller: rowList; y: col.y + rowList.y }
+        MScrollBar { id: rowBar; scroller: rowList; y: col.y + rowList.y
+                     readonly property string themeScope: "flyout.scrollbar"
+                     readonly property string themeLabel: "Scrollbar" }
     }
 }

@@ -9,7 +9,6 @@
 #include "VideoRequest.h"
 #include "LogClock.h"
 #include <cstdio>
-#include "TrackVideoId.h"
 
 #include <QDateTime>
 #include <QJsonArray>
@@ -18,8 +17,11 @@
 #include <cmath>
 #include <cstdio>
 
+// The video a play is reported as. A YouTube track is its own; an imported
+// file reports as the video it is linked to, or as nothing, since its local-
+// id is not a video.
 static QString ytIdOf(const Track& t) {
-    return youtubeVideoOf(t.id, t.source, t.youtubeId);
+    return t.id.startsWith(QLatin1String("local-")) ? t.youtubeId : t.id;
 }
 
 PlaybackCoordinator::PlaybackCoordinator(AudioEngine* engine, SidecarService* sidecar,
@@ -123,7 +125,7 @@ PlaybackCoordinator::PlaybackCoordinator(AudioEngine* engine, SidecarService* si
             const Track t = state_->currentTrack();
             QVariantMap track{{"id", t.id}, {"title", t.title}, {"channel", t.channel},
                               {"duration", t.duration}, {"source", t.source}, {"thumbnail", t.thumbnail},
-                              {"youtubeId", t.youtubeId}};
+                              {"youtubeId", t.youtubeId}, {"channelId", t.channelId}};
             if (trackExtras_) track.insert(trackExtras_(t.id));
             sidecar_->sendPlayerEvent("trackChanged", {{"track", track}});
         } else {
@@ -224,6 +226,7 @@ void PlaybackCoordinator::playTrack(const Track& t, int forceCrossfade, PlayInte
         if (merged.title.isEmpty() && !pf["title"].toString().isEmpty())
             merged.title = pf["title"].toString();
         if (!pf["channel"].toString().isEmpty()) merged.channel = pf["channel"].toString();
+        if (merged.channelId.isEmpty()) merged.channelId = pf["channelId"].toString();
         if (pf["duration"].toDouble() > 0) merged.duration = pf["duration"].toDouble();
         state_->setTrack(merged);
         state_->setLoading(false);
@@ -234,6 +237,7 @@ void PlaybackCoordinator::playTrack(const Track& t, int forceCrossfade, PlayInte
 
         const QString url = pf["url"].toString();
         setStreamUrl(url);
+        if (pluginVideoUrls_.value(t.id) == url) engine_->setMuxedVideo(url);
         if (wantCrossfade) engine_->crossfadeTo(url, cfDur, t.id);
         else engine_->loadTrack(url, t.id);
         if (state_->videoWanted() && !engine_->hasVideoDeck()) requestVideo(t, false);
@@ -245,7 +249,7 @@ void PlaybackCoordinator::playTrack(const Track& t, int forceCrossfade, PlayInte
         crossfadeHandling_ = false;
 
         flushWatchtime();
-        startWatchtime(reportedVideoId(t.id, t.source, t.youtubeId), merged.duration);
+        startWatchtime(ytIdOf(t), merged.duration);
         fetchSuggestions(ytIdOf(t));
         return;
     }
@@ -289,17 +293,21 @@ void PlaybackCoordinator::onStreamResolved(const Track& t, quint64 gen,
         return;
     }
 
+    rememberPluginVideo(t, res);
     Track merged = t;
     // see the prefetch path above: fill, don't replace
     if (merged.title.isEmpty() && !res["title"].toString().isEmpty())
         merged.title = res["title"].toString();
     if (!res["channel"].toString().isEmpty()) merged.channel = res["channel"].toString();
+    if (merged.channelId.isEmpty()) merged.channelId = res["channelId"].toString();
     if (res["duration"].toDouble() > 0) merged.duration = res["duration"].toDouble();
     state_->setTrack(merged);
     state_->setLoading(false);
 
     const QString url = res["url"].toString();
     setStreamUrl(url);
+    // one stream, one download: the audio deck feeds the picture
+    if (pluginVideoUrls_.value(t.id) == url) engine_->setMuxedVideo(url);
     const double cfDur = settings_->crossfadeSeconds();
     if (wantCrossfade) engine_->crossfadeTo(url, cfDur, t.id);   // the deck buffers fast; no preload step
     else engine_->loadTrack(url, t.id);
@@ -310,10 +318,11 @@ void PlaybackCoordinator::onStreamResolved(const Track& t, quint64 gen,
     crossfadeHandling_ = false;
 
     flushWatchtime();
-    startWatchtime(reportedVideoId(t.id, t.source, t.youtubeId), merged.duration);
+    startWatchtime(ytIdOf(t), merged.duration);
 
-    // async silence detection (guarded by track identity on reply)
-    if (settings_->silenceSkip()) {
+    // async silence detection (guarded by track identity on reply); a stream with
+    // its picture is not read a second time for it
+    if (settings_->silenceSkip() && pluginVideoUrls_.value(t.id) != url) {
         auto* sc = sidecar_->call("audio/detectSilence",
             {{"source", url}, {"duration", merged.duration}, {"videoId", t.id}});
         connect(sc, &RpcCall::finished, this, [this, id = t.id](const QJsonValue& r) {
@@ -357,7 +366,8 @@ void PlaybackCoordinator::failPlay(const Track& t, int code, const QString& reas
                  relay.toUtf8().constData(), streamErrorStreak_,
                  lastFailure_.value("pipelineError").toString().toUtf8().constData());
     state_->setFailure(cause,
-                       reason.isEmpty() ? QStringLiteral("The track could not be loaded.") : reason);
+                       reason.isEmpty() ? QStringLiteral("The track could not be loaded.") : reason,
+                       t.source);
 }
 
 void PlaybackCoordinator::answerFailure(const QString& action) {
@@ -400,8 +410,10 @@ void PlaybackCoordinator::refreshTrack(const QVariantMap& fresh) {
     const QString title = fresh.value("title").toString();
     const QString channel = fresh.value("channel").toString();
     const QString thumb = fresh.value("thumbnail").toString();
+    const QString channelId = fresh.value("channelId").toString();
     if ((title.isEmpty() || title == t.title) && (channel.isEmpty() || channel == t.channel)
-        && (thumb.isEmpty() || thumb == t.thumbnail)) return;
+        && (thumb.isEmpty() || thumb == t.thumbnail) && (channelId.isEmpty() || channelId == t.channelId)) return;
+    if (!channelId.isEmpty()) t.channelId = channelId;
     if (!title.isEmpty()) t.title = title;
     if (!channel.isEmpty()) t.channel = channel;
     if (!thumb.isEmpty()) t.thumbnail = thumb;
@@ -1074,12 +1086,14 @@ void PlaybackCoordinator::requestPrefetch() {
         // it here would leave both guards false during silence detection, and
         // every position tick would re-request the same stream (~15x a track).
         if (!o["ok"].toBool()) { prefetching_ = false; prefetchFailedId_ = next.id; return; }   // silent; playTrack re-fetches
+        rememberPluginVideo(next, o);
         if (state_->videoWanted()) requestVideo(next, true);
         QJsonObject pf{{"videoId", next.id}, {"source", next.source}, {"youtubeId", next.youtubeId},
                        {"url", o["url"]}, {"title", o["title"]},
-                       {"channel", o["channel"]}, {"duration", o["duration"]},
+                       {"channel", o["channel"]}, {"channelId", o["channelId"]}, {"duration", o["duration"]},
+
                        {"skipStart", 0.0}, {"skipEnd", 0.0}};
-        if (settings_->silenceSkip()) {
+        if (settings_->silenceSkip() && !o["video"].toBool()) {
             auto* sc = sidecar_->call("audio/detectSilence",
                 {{"source", o["url"].toString()}, {"duration", o["duration"].toDouble()},
                  {"videoId", next.id}});
@@ -1129,9 +1143,20 @@ void PlaybackCoordinator::onVideoWantedChanged() {
     }
 }
 
-// Only YouTube tracks have video; plugin tracks and local imports stay audio.
+void PlaybackCoordinator::rememberPluginVideo(const Track& t, const QJsonObject& resolved) {
+    if (t.source.isEmpty() || t.source == QLatin1String("youtube")) return;
+    if (pluginVideoUrls_.size() > 64) pluginVideoUrls_.clear();
+    if (resolved["video"].toBool() && !resolved["url"].toString().isEmpty())
+        pluginVideoUrls_.insert(t.id, resolved["url"].toString());
+    else
+        pluginVideoUrls_.remove(t.id);
+}
+
+// YouTube tracks ask for a separate video stream; a plugin track's picture is in
+// its audio stream; local imports stay audio.
 void PlaybackCoordinator::requestVideo(const Track& t, bool incoming) {
     if (!state_->videoSupported()) return;
+    // a plugin's video: true stream is decoded by its own audio deck (AudioEngine::setMuxedVideo)
     if (!t.source.isEmpty() && t.source != QLatin1String("youtube")) return;
     if (t.id.startsWith(QLatin1String("local-"))) return;
     const QString videoId = ytIdOf(t);

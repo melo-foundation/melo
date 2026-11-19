@@ -194,7 +194,7 @@ Item {
     Rectangle {
         id: badge
         objectName: "pickBadge"
-        readonly property Item at: host.hoverItem
+        readonly property Item at: host.editorOwned ? null : host.hoverItem
         readonly property rect r: (host.tick, at ? host.rectOf(at) : Qt.rect(0, 0, 0, 0))
         visible: at !== null && r.width > 0
         x: Math.max(0, Math.min(host.width - width, r.x))

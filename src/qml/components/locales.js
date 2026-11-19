@@ -17,15 +17,17 @@ function options(list) {
     return out;
 }
 
-/** Case-insensitive match on code, English name or native name. */
+// every word of the needle somewhere in the label, value, sub or keys
 function filter(opts, needle) {
-    var n = (needle || "").trim().toLowerCase();
-    if (!n) return opts;
+    var words = (needle || "").trim().toLowerCase().split(/\s+/).filter(function (w) { return w.length > 0; });
+    if (!words.length) return opts;
     var out = [];
     for (var i = 0; i < opts.length; i++) {
         var o = opts[i];
-        if ((o.label + " " + o.value + " " + (o.sub || "")).toLowerCase().indexOf(n) !== -1)
-            out.push(o);
+        var hay = (o.label + " " + o.value + " " + (o.sub || "") + " " + (o.keys || "")).toLowerCase();
+        var all = true;
+        for (var j = 0; j < words.length && all; j++) all = hay.indexOf(words[j]) !== -1;
+        if (all) out.push(o);
     }
     return out;
 }

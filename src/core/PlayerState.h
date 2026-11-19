@@ -1,6 +1,7 @@
 #pragma once
 #include <QObject>
 #include <QVariantMap>
+#include <QHash>
 #include "Track.h"
 
 // Pure-data player state that QML binds to. PlaybackCoordinator writes it;
@@ -10,6 +11,8 @@ class PlayerState : public QObject {
     Q_PROPERTY(QVariant currentTrack READ currentTrackVar NOTIFY trackChanged)
     Q_PROPERTY(QString trackTitle READ trackTitle NOTIFY trackChanged)
     Q_PROPERTY(QString trackChannel READ trackChannel NOTIFY trackChanged)
+    // the playing track's channel (UC…), "" until one is known
+    Q_PROPERTY(QString trackChannelId READ trackChannelId NOTIFY trackChanged)
     Q_PROPERTY(QString trackThumbnail READ trackThumbnail NOTIFY trackChanged)
     Q_PROPERTY(bool hasTrack READ hasTrack NOTIFY trackChanged)
     // YouTube's own numbers for the playing track, from the same /next
@@ -38,6 +41,12 @@ class PlayerState : public QObject {
     // answer (PlaybackCoordinator::answerFailure); the reason is the sidecar's line.
     Q_PROPERTY(QString failCause READ failCause NOTIFY failureChanged)
     Q_PROPERTY(QString failReason READ failReason NOTIFY failureChanged)
+    // The failing track's source: "youtube" (or empty) for YouTube, else the
+    // plugin source id; failSourceName is its display name ("YouTube", or the
+    // plugin's name, falling back to the id). The dialog shows a plugin's own
+    // line and never names YouTube for a plugin failure.
+    Q_PROPERTY(QString failSource READ failSource NOTIFY failureChanged)
+    Q_PROPERTY(QString failSourceName READ failSourceName NOTIFY failureChanged)
 
 public:
     enum View { Home, Library, Search, Playlist, Visualizer };
@@ -57,6 +66,8 @@ public:
     QVariant currentTrackVar() const { return QVariant::fromValue(track_); }
     QString trackTitle() const { return track_.title; }
     QString trackChannel() const { return track_.channel; }
+    QString trackChannelId() const { return track_.channelId; }
+
     QString trackThumbnail() const { return track_.thumbnail; }
     bool hasTrack() const { return track_.isValid(); }
     QVariantMap trackInfo() const { return trackInfo_; }
@@ -80,6 +91,8 @@ public:
     QString error() const { return error_; }
     QString failCause() const { return failCause_; }
     QString failReason() const { return failReason_; }
+    QString failSource() const { return failSource_; }
+    QString failSourceName() const { return failSourceName_; }
     // The sidecar's code bands (rpc.ts), plus RpcClient's own -32001 timeout
     // and -32002 sidecar died; -32020 is melo's own: the stream dropped.
     // 0: the resolve answered ok:false.
@@ -127,13 +140,22 @@ public:
     void setVideoSupported(bool v) { if (v != videoSupported_) { videoSupported_ = v; emit videoSupportedChanged(); } }
     void setPanelMode(int v) { if (v != panelMode_) { panelMode_ = v; emit panelModeChanged(); } }
     void setError(const QString& e) { error_ = e; emit errorChanged(); }
-    void setFailure(const QString& cause, const QString& reason) {
-        failCause_ = cause; failReason_ = reason; emit failureChanged();
+    // `source`: the track's source field ("" | "youtube" | plugin source id).
+    void setFailure(const QString& cause, const QString& reason, const QString& source = QString()) {
+        failCause_ = cause; failReason_ = reason;
+        const bool plugin = !source.isEmpty() && source != QLatin1String("youtube");
+        failSource_ = plugin ? source : QStringLiteral("youtube");
+        failSourceName_ = plugin ? sourceNames_.value(source, source) : QStringLiteral("YouTube");
+        emit failureChanged();
     }
     void clearFailure() {
         if (failCause_.isEmpty()) return;
-        failCause_.clear(); failReason_.clear(); emit failureChanged();
+        failCause_.clear(); failReason_.clear(); failSource_.clear(); failSourceName_.clear();
+        emit failureChanged();
     }
+    // The source id -> display name map (plugins/sources), fed from the plugin
+    // list so a plugin failure can name its source.
+    void setSourceNames(const QHash<QString, QString>& names) { sourceNames_ = names; }
 
 signals:
     void trackChanged();
@@ -177,5 +199,6 @@ private:
     bool videoPending_ = false;
     int panelMode_ = Suggestions;
     QString error_;
-    QString failCause_, failReason_;
+    QString failCause_, failReason_, failSource_, failSourceName_;
+    QHash<QString, QString> sourceNames_;
 };

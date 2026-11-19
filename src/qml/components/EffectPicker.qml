@@ -9,6 +9,8 @@ import ".."
 // original and nothing is committed.
 Item {
     id: ep
+    readonly property string themeScope: "effect"
+    readonly property Item themeGround: effPanel
     anchors.fill: parent
     visible: false
     z: 41
@@ -54,6 +56,7 @@ Item {
         MouseArea { anchors.fill: parent; onClicked: ep.accept() }
     }
     Surface {
+        id: effPanel
         anchors.centerIn: parent
         width: Math.min(340, ep.width - Theme.gap(24))
         height: Math.min(col.implicitHeight + 24, ep.height - Theme.gap(16))
@@ -80,6 +83,8 @@ Item {
                 // colour reads it as a texture, and a source containing its own reader resolves
                 // as empty, drawing an adaptive halo as a flat colour.
                 Item {
+                    readonly property string themeScope: "effect.sample"
+                    readonly property string themeLabel: "Sample"
                     width: parent.width; height: Theme.ctl(64)
                     Surface {
                         id: sampleGround
@@ -146,6 +151,7 @@ Item {
                         id: lv
                         property string label
                         property string prop
+                        readonly property string themeScope: "effect." + prop
                         property real from: 0
                         property real to: 1
                         property real step: 0.05
@@ -194,6 +200,8 @@ Item {
 
                 // ---- colour, and OK ----
                 Row {
+                    readonly property string themeScope: "effect.colour"
+                    readonly property string themeLabel: "Colour"
                     width: parent.width
                     spacing: Theme.gap(8)
                     visible: ep.on
@@ -226,6 +234,7 @@ Item {
                     }
                 }
                 PushButton {
+                    readonly property string themeScope: "effect.ok"
                     width: Theme.ctl(52)
                     label: "OK"; accent: true; fontSize: 12
                     onClicked: ep.accept()

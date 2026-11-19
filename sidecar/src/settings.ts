@@ -80,6 +80,8 @@ export interface SettingsV2 {
   lastfmApiKey: string;
   lyricsAutoCaptions: boolean;
   discordStatus: boolean;       // the playing track as the Discord activity
+  // a signed-in browser's Subscribe: ask each time, on YouTube, or only in melo
+  subscribeMode: "ask" | "youtube" | "melo";
   ui: Record<string, unknown>;  // Qt-owned: theme, shortcuts, layout, backgrounds...
   plugins: {
     enabled: Record<string, boolean>;                    // per-plugin enable state
@@ -114,6 +116,7 @@ export function defaultSettings(): SettingsV2 {
     lastfmApiKey: "",
     lyricsAutoCaptions: false,
     discordStatus: false,
+    subscribeMode: "ask",
     ui: {},
     plugins: { enabled: {}, grants: {}, settings: {} },
   };

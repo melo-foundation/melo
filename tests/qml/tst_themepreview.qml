@@ -1,0 +1,49 @@
+import QtQuick
+import QtTest
+import "../../src/qml/components/appearance"
+
+// A tile with no bake shows the sketch at once, in the theme it names and not
+// the one worn: its window, card and accent are the theme's colours, a stack
+// by its bottom layer.
+Item {
+    id: scene
+    width: 600; height: 400
+
+    ThemeSketch {
+        id: sketch
+        x: 10; y: 10; width: 240; height: 150
+        resolved: ({ palette: { window: "#203040", card: { layers: [{ colour: "#ff0000" }, { colour: "#00ff00" }] },
+                                accent: { colour: "#0000ff", source: "gradient" }, player: "#101010" },
+                     settings: { cornerStyle: "squared" } })
+    }
+    ThemeTile {
+        id: tile
+        x: 300; y: 10
+        themeId: "nowhere"
+        name: "Nowhere"
+    }
+
+    TestCase {
+        name: "ThemeSketch"
+        when: windowShown
+
+        function test_the_sketch_is_the_themes_colours() {
+            compare(String(sketch.window), "#203040")
+            compare(sketch.colourOf("card", ""), "#ff0000")
+            compare(sketch.colourOf("accent", ""), "#0000ff")
+            compare(sketch.colourOf("title", "#123456"), "#123456")
+            waitForRendering(scene)
+            const img = grabImage(scene)
+            const c = Qt.color(img.pixel(Math.floor(15 * img.width / scene.width), Math.floor(160 * img.height / scene.height) - 3))
+            verify(Math.abs(c.r - 0x10 / 255) < 0.02, "bar pixel " + c)
+        }
+        function test_a_miss_shows_the_sketch_at_once() {
+            // no PreviewStore here, so nothing is baked: the sketch is the tile
+            verify(!tile.baked)
+            const sk = findChild(tile, "tileSketch")
+            verify(sk !== null)
+            compare(sk.status, Loader.Ready)
+            compare(sk.item.objectName, "themeSketch")
+        }
+    }
+}

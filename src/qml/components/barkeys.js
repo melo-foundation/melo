@@ -44,6 +44,23 @@ function elementKey(c) {
          : c.type
 }
 
+// a cell's name on screen, as the arranger lists it; a plugin's button by its
+// registry (BarButtons) entry
+var CELL_LABELS = { thumb: "Thumb", title: "Title + artist", artist: "Artist", prev: "Previous", play: "Play",
+                    playdisc: "Play disc", next: "Next", scrub: "Scrub", elapsed: "Elapsed", total: "Total",
+                    countdown: "Countdown", time: "Time", volume: "Volume", spacer: "Spacer" }
+var BUTTON_LABELS = { library: "Add to library", radio: "Radio", eq: "EQ", queue: "Queue", vis: "Visualizer" }
+function cellLabel(c, registry) {
+    const t = c.type || "spacer"
+    if (t === "title" && c.artist === "none") return "Title"
+    if (t !== "button") return CELL_LABELS[t] || t
+    const id = String(c.id || "")
+    if (BUTTON_LABELS[id] !== undefined) return BUTTON_LABELS[id]
+    if (id.lastIndexOf("plugin:", 0) === 0 && registry)
+        for (const b of registry.all()) if (b.pluginId + "." + b.id === id.slice(7)) return String(b.label)
+    return id
+}
+
 // What is picked, as one string: a row by its index, a cell by its identity
 // within its row. A cell key may contain a comma — a spacer's is its document —
 // so the two are told apart by their prefix and never by punctuation.

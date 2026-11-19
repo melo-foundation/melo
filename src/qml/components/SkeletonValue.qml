@@ -65,6 +65,8 @@ Item {
     }
 
     Component.onCompleted: if (loading) enterLoading()
+    // while loading the bar follows its box (see SkeletonText)
+    onBarWChanged: if (loading && bar && !morphSeq.running) bar.width = barW
     onLoadingChanged: {
         if (loading) enterLoading()
         else Qt.callLater(leaveLoading)   // next tick: arriving text measured

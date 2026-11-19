@@ -26,6 +26,14 @@ const qsb = "ui/wave.frag.qsb", frag = "ui/wave.frag";
 const win = { id: "main", qml: "ui/Main.qml", width: 275, height: 116, primary: true };
 
 describe("validateUi", () => {
+  it("keeps a window's backing, drops none, and refuses anything else", () => {
+    expect(validateUi({ windows: [{ ...win, backing: "menu" }] }, dir, 3).ui!.windows[0].backing).toBe("menu");
+    expect(validateUi({ windows: [{ ...win, backing: "window" }] }, dir, 3).ui!.windows[0].backing).toBe("window");
+    expect(validateUi({ windows: [{ ...win, backing: "none" }] }, dir, 3).ui!.windows[0].backing).toBeUndefined();
+    expect(validateUi({ windows: [win] }, dir, 3).ui!.windows[0].backing).toBeUndefined();
+    expect(validateUi({ windows: [{ ...win, backing: "glass" }] }, dir, 3).error)
+      .toBe("window main: backing must be one of: none, menu, window");
+  });
   it("accepts a minimal single-window block", () => {
     const r = validateUi({ windows: [win] }, dir, 3);
     expect(r.error).toBeNull();

@@ -1,5 +1,7 @@
 #pragma once
+#include <QJsonArray>
 #include <QJsonObject>
+#include <QHash>
 #include <QObject>
 #include <QVariantList>
 #include <QVariantMap>
@@ -18,18 +20,33 @@ class ThemeStore : public QObject {
     // The palette and the settings change separately, so a window-radius
     // edit does not re-resolve every surface and ink and rebuild every fill.
     Q_PROPERTY(QVariantMap palette READ palette NOTIFY paletteChanged)
+    // paletteMoved comes before every paletteChanged: Theme reads a role through the
+    // keys it resolves from, so an edit re-runs the bindings of what changed only
+    Q_PROPERTY(bool paletteMoves READ paletteMoves CONSTANT)
     Q_PROPERTY(QVariantMap settings READ settings NOTIFY settingsChanged)
     Q_PROPERTY(QString activeId READ activeId NOTIFY themeChanged)
     Q_PROPERTY(QString activeName READ activeName NOTIFY themeChanged)
     Q_PROPERTY(bool activeBuiltIn READ activeBuiltIn NOTIFY themeChanged)
-    // Custom is a state: the active theme with edits over it that no file
-    // holds — palette overrides, or a setting of a part the theme has that
-    // differs from it. Save as theme writes a file; Discard drops the edits.
+    // Edited is a state: the active theme with edits over it that no file
+    // holds — palette overrides, an arranged bar, or any look setting that
+    // differs from what the theme resolves to. Size and behaviour never count.
     Q_PROPERTY(bool dirty READ dirty NOTIFY themeChanged)
     Q_PROPERTY(QVariantList themes READ themes NOTIFY themesChanged)
     // Why the last importTheme() returned nothing. QML shows it rather than
     // leaving a refused import looking like a click that did not register.
     Q_PROPERTY(QString lastError READ lastError NOTIFY lastErrorChanged)
+    Q_PROPERTY(bool canUndo READ canUndo NOTIFY historyChanged)
+    Q_PROPERTY(bool canRedo READ canRedo NOTIFY historyChanged)
+    // the worn theme's tints: [{id, name, colour, strength, places, roles}]
+    Q_PROPERTY(QVariantList tints READ tints NOTIFY revisionChanged)
+    // the All colours shift over every colour: {l, c, h}
+    Q_PROPERTY(QVariantMap allShift READ allShift NOTIFY revisionChanged)
+    // moves on every apply, also one that draws the same: a tint assigned or
+    // made changes no colour, and what lists tints or places reads this
+    Q_PROPERTY(int revision READ revision NOTIFY revisionChanged)
+    // the kind tree: node -> parent node, and legacy role -> node
+    Q_PROPERTY(QVariantMap nodeParents READ nodeParents CONSTANT)
+    Q_PROPERTY(QVariantMap nodeNames READ nodeNames CONSTANT)
 
 public:
     explicit ThemeStore(SettingsStore* settings, QObject* parent = nullptr);
@@ -40,6 +57,7 @@ public:
     bool eventFilter(QObject* obj, QEvent* ev) override;
 
     QVariantMap palette() const { return resolvedPalette_; }
+    bool paletteMoves() const { return true; }
     QVariantMap settings() const { return mergedSettings_; }
     QString activeId() const { return activeId_; }
     QString activeName() const;
@@ -53,6 +71,12 @@ public:
     // becomes the active one, without it the parts land on the current
     // theme; a part not taken keeps its values through the switch
     Q_INVOKABLE void applyThemeParts(const QString& id, const QStringList& parts);
+    // Take parts…: another theme's parts shown on the worn one while chosen,
+    // nothing recorded; ended with apply as edits of the worn theme in one
+    // undo step, or put back. Colours come as the worn theme's palette
+    // edits, with the tints and scoped values they use.
+    Q_INVOKABLE void previewTakeParts(const QString& id, const QStringList& parts);
+    Q_INVOKABLE void endTakeParts(bool apply, const QString& id, const QStringList& parts);
     Q_INVOKABLE QStringList themeParts() const;   // every part, in order
     Q_INVOKABLE QStringList partsOfTheme(const QString& id) const;   // the parts a theme has
     // One part at a time: whether it differs from the active theme's — an
@@ -66,6 +90,8 @@ public:
     // the active theme's own entry for a role, before any edit; invalid when
     // the theme does not name it
     Q_INVOKABLE QVariant themeEntry(const QString& role) const;
+    // a setting as the active theme resolves it, edits aside: its own, else the default
+    Q_INVOKABLE QVariant themeValue(const QString& key) const;
     bool dirty() const { return dirty_; }
     Q_INVOKABLE void discard();
     // Save as theme with a choice per part: "own" (kept) or "off" (left
@@ -82,6 +108,8 @@ public:
     // a theme is already the whole look — palette plus every appearance key,
     // background included — so export is that object on disk
     Q_INVOKABLE bool exportTheme(const QString& id, const QString& path);
+    // what is on screen, edits and unsaved bars included
+    Q_INVOKABLE bool exportLive(const QString& path);
     Q_INVOKABLE QString importTheme(const QString& path);
 
     // An SVG as a glyph entry: {ok: true, entry: {vb, ink, fill, sw, paths}}
@@ -112,6 +140,8 @@ public:
     // rather than claiming to still be it.
     Q_INVOKABLE QString matchingPreset(const QString& kind) const;
     QVariantMap masterOpacityMap(double v) const;
+    // the settings a settings-kind preset writes over `cur`, as applyPreset writes them
+    QVariantMap presetPatch(const QString& kind, const QJsonObject& body, const QVariantMap& cur) const;
 
     // A theme carries a font by NAME, so a shared one names a family the
     // machine opening it may not have. Qt substitutes silently, which is the
@@ -156,8 +186,112 @@ public:
     // driving it from a drag would be a write per mouse move. This moves the
     // resolved palette only: the interface repaints and nothing is saved.
     Q_INVOKABLE void previewPaletteColor(const QString& key, const QVariant& value);
+    Q_INVOKABLE void previewPalette(const QVariant& values);
+    // Cancel: a picker's preview goes, the store drawn as it is; false when none is shown
+    Q_INVOKABLE bool endPreview();
 
     QString lastError() const { return lastError_; }
+    int revision() const { return revision_; }
+
+    // ---- undo ----------------------------------------------------------------
+    // One step per commit; a switch, Save and Discard clear both stacks. Not persisted.
+    bool canUndo() const { return !undo_.isEmpty(); }
+    bool canRedo() const { return !redo_.isEmpty(); }
+    Q_INVOKABLE void undo();
+    Q_INVOKABLE void redo();
+    // what a switch or Discard would lose, counted: palette keys, look keys,
+    // arranged slots, moved tints
+    Q_INVOKABLE int editCount() const;
+    Q_INVOKABLE void renameTheme(const QString& id, const QString& name);
+    // a theme's resolved palette, for a tile; tokens resolved
+    Q_INVOKABLE QVariantMap themePalette(const QString& id) const;
+
+    // ---- the kind tree ---------------------------------------------------------
+    // A node at a reach: selector is a node or a legacy role, scope "" for
+    // everywhere, part "" for the face or "edge". chain is the item's scopes,
+    // innermost first, for the winner. {key, from, set, colour, grey, tint, entry}
+    Q_INVOKABLE QVariantMap nodeValue(const QString& selector, const QString& scope,
+                                      const QString& part, const QStringList& chain = {}) const;
+    Q_INVOKABLE void setNode(const QString& selector, const QString& scope, const QString& part,
+                             const QVariant& entry, const QStringList& chain = {}, bool coverInside = false);
+    // a part's first colour; a slot following a tint keeps following it
+    // coverInside: also change places inside the reach with their own entry
+    Q_INVOKABLE void setNodeColour(const QString& selector, const QString& scope, const QString& part,
+                                   const QString& colour, const QStringList& chain = {}, int slot = 0,
+                                   bool coverInside = false);
+    // the picker's live preview: a whole entry (slot -1) or one slot's colour at a
+    // reach, or a tint's colour (in a scope when given); nothing is written
+    Q_INVOKABLE void previewNode(const QString& selector, const QString& scope, const QString& part, int slot,
+                                 const QVariant& value, const QStringList& chain = {}, bool coverInside = false);
+    Q_INVOKABLE void previewTint(const QString& id, const QString& colour, const QString& scope = {});
+    // slot `slot` (every slot for -1) follows a tint from its colour now: nothing moves
+    // coverInside: also change places inside the reach with their own entry
+    Q_INVOKABLE void assignNodeTint(const QString& selector, const QString& scope, const QString& part,
+                                    const QString& tintId, int slot = -1, const QStringList& chain = {},
+                                    bool coverInside = false);
+    Q_INVOKABLE void unassignNodeTint(const QString& selector, const QString& scope, const QString& part,
+                                      int slot = -1, const QStringList& chain = {});
+    // A part at a reach handed back from a tint: the theme's own colour for it where
+    // that follows something else, the default where the theme names nothing and the
+    // tint was assigned here; else (the theme ties it to this tint) the colour the
+    // theme gives it, following nothing
+    Q_INVOKABLE void releaseTintPlace(const QString& selector, const QString& scope, const QString& part,
+                                      const QString& tintId, const QStringList& chain = {});
+    // a place's offset from its tint: {l, c, h} (or {l, dc, hue} against a grey tint)
+    // coverInside: also change places inside the reach with their own entry
+    Q_INVOKABLE void setNodeOffsets(const QString& selector, const QString& scope, const QString& part,
+                                    int slot, const QVariantMap& offsets, const QStringList& chain = {},
+                                    bool coverInside = false);
+    Q_INVOKABLE void resetNode(const QString& selector, const QString& scope, const QString& part);
+    Q_INVOKABLE void pushUpNode(const QString& selector, const QString& scope, const QString& part,
+                                const QString& toScope);
+    Q_INVOKABLE bool nodeSetHere(const QString& selector, const QString& scope, const QString& part) const;
+    // keys set in a scope (nodes and tints)
+    Q_INVOKABLE QStringList scopeKeys(const QString& scope) const;
+    // places inside a reach with their own entry for the kind: [{scope, key, colour}]
+    Q_INVOKABLE QVariantList ownInside(const QString& selector, const QString& scope, const QString& part,
+                                        const QStringList& chain = {}) const;
+
+    // ---- tints --------------------------------------------------------------------
+    // The theme's named tints (A, B, … or what they are renamed), each
+    // {id, name, colour, shift: {l, c, h}, places, roles}.
+    QVariantList tints() const;
+    Q_INVOKABLE void setTint(const QString& id, const QString& colour);
+    // what the tint adds to every place: lightness, chroma ×, hue °
+    // mode "set": h is the hue every place takes; else h turns the hue
+    Q_INVOKABLE void setTintShift(const QString& id, double l, double c, double h, const QString& mode = {});
+    // All colours: lightness, chroma ×, hue ° over every colour slot; preview writes nothing
+    QVariantMap allShift() const;
+    Q_INVOKABLE void setAllShift(double l, double c, double h, const QString& mode = {});
+    // the hue (LCh °) a tint draws at, its shift included; a hue as a colour, for a hue track
+    Q_INVOKABLE double tintHue(const QString& id) const;
+    Q_INVOKABLE QString hueColour(double h) const;
+    Q_INVOKABLE void previewAllShift(double l, double c, double h, const QString& mode = {});
+    Q_INVOKABLE QString addTint(const QString& colour, const QString& name = {});
+    // Ground, Surface, Accent and Ink from the theme, places assigned; nothing moves.
+    // Only when asked. Returns how many tints it made.
+    Q_INVOKABLE int suggestTints();
+    // a colour as a place on a tint: {ref: {id, l, c, h}, grey, colour}; the
+    // colour is the place drawn, which is the colour given
+    Q_INVOKABLE QVariantMap tintRef(const QString& id, const QString& colour) const;
+    // what a place on a tint draws now
+    Q_INVOKABLE QString tintColour(const QVariantMap& ref, double alpha = 1) const;
+    Q_INVOKABLE void renameTint(const QString& id, const QString& name);
+    Q_INVOKABLE void deleteTint(const QString& id);
+    Q_INVOKABLE QVariantMap scopeTints(const QString& scope) const;
+    Q_INVOKABLE void setScopeTint(const QString& scope, const QString& id, const QString& colour);
+    Q_INVOKABLE void resetScopeTint(const QString& scope, const QString& id);
+    // the roles a tint colours, for the outlines a tint row's Select places shows
+    Q_INVOKABLE QStringList tintRoles(const QString& id) const;
+    // a tint's places, one per slot that follows it: {key, node, part, scope, slot}
+    // in palette order; as many as tints()'s "places"
+    Q_INVOKABLE QVariantList tintPlaces(const QString& id) const;
+    QVariantMap nodeParents() const;
+    QVariantMap nodeNames() const;
+    // a theme's palette and settings as the app would resolve them, for a preview
+    Q_INVOKABLE QVariantMap themeResolved(const QString& id) const;
+    // a setting as drawn: its colours under the All colours shift the palette has
+    Q_INVOKABLE QVariant drawnSetting(const QString& key) const;
 
     // The role model, for QML and for tests. Static: they describe the
     // format, not a store.
@@ -166,6 +300,9 @@ public:
     Q_INVOKABLE static bool isFloatingRole(const QString& key);
 
 signals:
+    // the keys whose value changed, just before paletteChanged; `all` when keys
+    // came or went: every reader then runs once
+    void paletteMoved(const QStringList& keys, bool all);
     void themeChanged();
     void paletteChanged();
     void settingsChanged();
@@ -175,11 +312,97 @@ signals:
     void themeSwatchesChanged();
 
     void lastErrorChanged();
+    void historyChanged();
+    void revisionChanged();
 private:
     void foldLayoutOverrides(const QString& ownerThemeId, const QString& themeName);
+    QJsonObject liveTheme(const QString& name, const QVariantMap& choices, bool embedLayouts) const;
     bool layoutUsedElsewhere(const QString& layoutId, const QString& ownerThemeId) const;
     QString lastError_;
+    QList<QVariantMap> undo_, redo_;
+    int editDepth_ = 0;   // nested entry points are one step
+    QVariantMap takeSnap_;   // the draft before Take parts… began
+    bool taking_ = false;
+    void takePartsInto(const QString& id, const QStringList& parts);
+    void takePaletteFrom(const QString& id);
+    friend struct EditStep;
+    void pushUndo();
+    void clearHistory();
+    QVariantMap draftSnapshot() const;
+    void applySnapshot(const QVariantMap& s);
+    static QVariantMap tokensResolved(const QJsonObject& pal);
+    // what draws: the tree with its tints, the system tokens, then the All colours shift
+    static QVariantMap drawnPalette(const QJsonObject& raw, const QJsonArray& tints);
+    QJsonValue slotColoured(const QString& selector, const QString& scope, const QString& part,
+                            const QString& colour, const QStringList& chain, int slot) const;
+    void showPreview(const QJsonObject& raw, const QJsonArray& tints);
+    QVariantMap drawFrom(const QJsonObject& raw, const QJsonArray& tints);
+    QJsonObject paletteSource(const QJsonObject& theme) const;
+    QJsonObject themeTree(const QJsonObject& theme) const;
+    QJsonArray baseTints(const QString& id) const;
+    QJsonArray currentTints() const;
+    bool tintsDirty() const;
+    void writeTints(const QJsonArray& list);
+    void writeOverrides(const QVariantMap& set, const QStringList& unset = {});
+    bool overridesHold(const QVariantMap& set) const;
+    QJsonValue literalsAt(const QString& key, const QJsonValue& e) const;
+    // a write at a reach: the picked thing's own scopes inside it give way for the kind
+    void giveWayInside(QVariantMap& set, QStringList& unset, const QString& selector, const QString& scope,
+                       const QString& part, const QStringList& chain) const;
+    // what Save writes: palette, scopes and tints
+    QJsonObject savedPalette(QJsonObject* scopes, QJsonArray* tints) const;
+    QJsonObject winningEntry(const QString& selector, const QString& scope, const QString& part,
+                             const QStringList& chain) const;
+    mutable QHash<QString, QJsonArray> tintCache_;
+    int placesGen_ = 0;
+    int revision_ = 0;
+    mutable int placesAt_ = -1;
+    mutable QHash<QString, QPair<int, QStringList>> places_;
+    mutable QHash<QString, QVariantList> placeList_;
+    void countPlaces() const;
     QJsonObject findTheme(const QString& id) const;
+    // A theme in the list. Its document is read from its file when asked for:
+    // all of them held were 7.7 MB with the user's 82 themes.
+    struct ListedTheme {
+        QString id, name, path;   // path: a built-in's folder, a user theme's file
+        bool builtIn = false;
+        QJsonObject parts;        // the themes it points at
+        quint64 rev = 0;          // moves with every change to its document
+        QByteArray hash;          // of its document as read: names it across runs
+        bool ownPresets = false;  // a built-in with the user's presets or edits beside it
+    };
+    const ListedTheme* listed(const QString& id) const;
+    QJsonObject readTheme(const ListedTheme& e) const;
+    void putTheme(const QJsonObject& t);   // a document changed or made here: held, its entry moved
+    void dropTheme(const QString& id);
+    // read documents: the worn theme, what it points at and the last kParsed asked for
+    static constexpr int kParsed = 3;
+    mutable QHash<QString, QPair<quint64, QJsonObject>> parsed_;
+    mutable quint64 parseClock_ = 0;
+    QHash<QString, QJsonObject> held_;   // changed here or not read back as loaded: never dropped
+    quint64 revs_ = 0;
+    QJsonArray revsOf(const QString& id) const;   // its revision and those of the themes it points at
+    // the layouts a theme's three bars name, "" for none, read once per revsOf
+    QStringList barsOf(const QString& id) const;
+    mutable QHash<QString, QPair<QJsonArray, QStringList>> bars_;
+    // themeLook by lookKey, kept on disk: a first All themes open read all 83 themes
+    QByteArray lookKey(const QString& id) const;
+    mutable QHash<QByteArray, QVariantMap> looks_;
+    mutable bool looksRead_ = false, looksQueued_ = false;
+    QString looksPath() const;
+    void writeLooks() const;
+    void readLooks() const;
+    std::function<bool()> fillWhen_;
+    QTimer* fillTimer_ = nullptr;
+    int fillAt_ = 0;
+    bool fillRead_ = false;   // the current theme's file is read; its look is the next step
+    void fillStep();
+public:
+    // every theme's look resolved ahead of the picker, one theme a step while `quiet` holds
+    void fillLooks(std::function<bool()> quiet);
+private:
+    // a built-in's settings, by its revision: builtInMatching reads all five per part
+    mutable QHash<QString, QPair<quint64, QJsonObject>> builtInSettings_;
     void loadUserThemes();
     void applyPalette();
     QJsonObject rawPalette() const;
@@ -202,6 +425,9 @@ private:
     QString activeId_;
     bool dirty_ = false;
     QVariantMap resolvedPalette_;
+    // the palette QML reads becomes `next`: paletteMoved, then paletteChanged
+    void publishPalette(const QVariantMap& next);
+    QJsonArray shownTints_;   // the tints resolvedPalette_ was drawn with, a preview's included
     bool paletteQueued_ = false;   // an apply is already on the event loop
     QVariantMap mergedSettings_;      // defaults <- theme.settings <- ui.*
 };

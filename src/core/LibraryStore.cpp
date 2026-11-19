@@ -12,7 +12,8 @@
 
 static const QStringList kTrackRoles = {
     "trackId", "title", "channel", "duration", "thumbnail",
-    "downloaded", "downloading", "album", "addedAt"
+    "downloaded", "downloading", "album", "addedAt",
+    "channelId", "channelName", "artists", "artistIds"
 };
 static const QStringList kPlaylistRoles = {
     "playlistId", "title", "thumbnail", "trackCount"
@@ -139,6 +140,10 @@ QVariantMap LibraryStore::toPlayable(const QJsonObject& t) const {
              { "duration", t["duration"].toDouble() },
              { "thumbnail", artUrl(t) },
              { "youtubeId", t["youtubeId"].toString() },
+             { "channelId", t["channelId"].toString() },
+             { "channelName", t["channel"].toString() },   // the uploader, where channel is the tag artist
+             { "artists", t["artists"].toArray().toVariantList() },
+             { "artistIds", t["artistIds"].toArray().toVariantList() },
              { "downloaded", t["downloaded"].toBool() } };   // extra key; ignored by playQueue
 }
 
@@ -217,7 +222,12 @@ void LibraryStore::rebuild() {
             { "downloading", downloading_.contains(r.t["id"].toString()) },
             { "album", r.album },
             { "addedAt", r.addedAt },
+            { "channelId", r.t["channelId"].toString() },
+            { "channelName", r.t["channel"].toString() },
+            { "artists", r.t["artists"].toArray().toVariantList() },
+            { "artistIds", r.t["artistIds"].toArray().toVariantList() },
         });
+
     }
     tracks_->reset(trackRows);
 

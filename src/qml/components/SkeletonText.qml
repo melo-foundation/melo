@@ -52,8 +52,8 @@ Item {
     readonly property real labelOpacity: label.opacity
 
     // The bar is built only once `loading` has been true (rows that already have text
-    // skip a ground, Loader and shimmer), then kept like Surface's fill chain so the
-    // morph back out has something to animate.
+    // skip a ground, Loader and shimmer), kept through the morph back out, and on Low let go
+    // once that ends with the bar invisible.
     property bool everLoaded: false
     readonly property alias bar: barLoader.item
     Loader {
@@ -87,13 +87,15 @@ Item {
     }
 
     Component.onCompleted: if (loading) { everLoaded = true; enterLoading() }
+    // a bar sized once keeps a layout that has since moved on (a shelf that went to two
+    // columns, a window resized while loading): while loading it follows its box
+    onBarWChanged: if (loading && bar && !(morphPart && morphPart.running)) bar.width = barW
     onLoadingChanged: {
         if (loading) { everLoaded = true; enterLoading() }
         else Qt.callLater(leaveLoading)   // next tick: arriving text measured
     }
     function enterLoading() {
-        morphSeq.stop()
-        fadePar.stop()
+        if (morphPart) morphPart.stop()
         if (!bar) return
         bar.width = root.barW
         bar.opacity = 1
@@ -101,27 +103,22 @@ Item {
     }
     function leaveLoading() {
         if (loading) return   // flipped back before the tick
-        if (morph) {
-            morphSeq.toW = Math.max(1, Math.min(label.implicitWidth, root.width))
-            morphSeq.restart()
-        } else {
-            fadePar.restart()
+        if (!morphPart) {
+            morphPart = Parts.make("SkeletonMorph.qml", root, { label: label })
+            morphPart.stopped.connect(release)
         }
+        morphPart.bar = bar
+        morphPart.morph = morph
+        if (morph) morphPart.toW = Math.max(1, Math.min(label.implicitWidth, root.width))
+        morphPart.restart()
     }
-
-    SequentialAnimation {
-        id: morphSeq
-        property real toW: 100
-        NumberAnimation { target: bar; property: "width"; to: morphSeq.toW
-                          duration: 180; easing.type: Easing.OutCubic }
-        ParallelAnimation {
-            NumberAnimation { target: bar; property: "opacity"; to: 0; duration: 220 }
-            NumberAnimation { target: label; property: "opacity"; to: 1; duration: 220 }
-        }
+    // Low only: a refresh that rebuilds 80 bars at once takes 100 ms on 95 Dream
+    function release() {
+        if (loading || !bar || barOpacity >= 0.01 || GridUi.memory !== "low") return
+        everLoaded = false
+        morphPart.destroy()
+        morphPart = null
     }
-    ParallelAnimation {
-        id: fadePar
-        NumberAnimation { target: bar; property: "opacity"; to: 0; duration: 250 }
-        NumberAnimation { target: label; property: "opacity"; to: 1; duration: 250 }
-    }
+    // the morph or crossfade out of loading, built when it runs and let go with the bar
+    property SkeletonMorph morphPart: null
 }

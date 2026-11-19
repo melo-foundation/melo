@@ -10,7 +10,7 @@ Text {
     font.family: Theme.fontFamily
     // titles and names are data: AutoText would render a "<i>" in one, or fetch an <img src>
     textFormat: Text.PlainText
-    readonly property var inkRole: Theme.inkRole(ink)
+    readonly property var inkRole: Theme.inkRole(Theme.scoped(ink, root))
     readonly property bool adaptive: inkRole.source === "adaptive"
     readonly property bool styled: Theme.layered(inkRole)
     readonly property bool twin: adaptive || styled || inkRole.blend.length > 0
@@ -27,7 +27,10 @@ Text {
     // With a twin the paint stands down but the layout stays (opacity would take the
     // twin with it). A theme's own ink key, named from a bar row, has no Theme
     // property and is resolved through Theme.inkColour.
-    readonly property color resolved: Theme[ink] !== undefined ? Theme[ink] : Theme.inkColour(ink)
+    readonly property color resolved: {
+        const k = Theme.scoped(ink, root)
+        return k === ink && Theme[ink] !== undefined ? Theme[ink] : Theme.inkColour(k)
+    }
     color: twin ? "transparent" : resolved
     // Qt's 1px style would draw in styleColor regardless of a transparent
     // fill, and would stack under a real halo
@@ -45,15 +48,20 @@ Text {
             item.label = root
             item.inside = true
             item.effect = Qt.binding(() => root.effect)
-            item.colour = Qt.binding(() => Theme.inkEffectColour(root.ink))
+            item.colour = Qt.binding(() => Theme.inkEffectColour(Theme.scoped(root.ink, root)))
             item.backdrop = Qt.binding(() => root.backdrop)
         }
     }
-
-    Loader {
-        anchors.fill: parent
-        active: root.twin && (root.visible || root.keepTwin)
-        source: "InkTwin.qml"
-        onLoaded: item.host = root
+    onTwinWantedChanged: {
+        if (twinWanted && !twinPart) {
+            const t = Parts.make("InkTwin.qml", root, { host: root, z: -0.5 })
+            if (!t) return
+            t.anchors.fill = root
+            twinPart = t
+        } else if (!twinWanted && twinPart) {
+            twinPart.visible = false
+            twinPart.destroy()
+            twinPart = null
+        }
     }
 }

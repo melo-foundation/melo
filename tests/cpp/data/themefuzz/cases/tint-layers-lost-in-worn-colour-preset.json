@@ -1,0 +1,23 @@
+{
+    "level": "store",
+    "inv": "export@$.palette/value",
+    "op": "export",
+    "status": "fixed",
+    "ops": [
+        {
+            "id": "hifi",
+            "op": "wear",
+            "own": false
+        },
+        {
+            "layers": [
+                {
+                    "source": "contour"
+                }
+            ],
+            "op": "tintLayers",
+            "t": 0
+        }
+    ],
+    "detail": "drawn palette before export vs the import worn: $.accent: {\"layers\":[{\"@place\":true,\"@tint\":\"amber\",\"colour\":\"#ffb444\",\"source\":\"contour\"}]}  vs  [\"#ffb444\"]"
+}

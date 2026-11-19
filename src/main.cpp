@@ -71,7 +71,15 @@ static void onQuitSignal(int sig) {
 #include "SuggestionsModel.h"
 #include "SettingsStore.h"
 #include "ThemeStore.h"
+#include "PickBridge.h"
+#include "PreviewBaker.h"
+#include "PreviewStore.h"
+#include "AnimatedImages.h"
+#include "AnimationClock.h"
+#include "QuietTexture.h"
+#include "DepthPlane.h"
 #include "LibraryStore.h"
+#include "SubscriptionStore.h"
 #include "PlaybackCoordinator.h"
 #include "WindowController.h"
 #include "MprisService.h"
@@ -503,7 +511,17 @@ int main(int argc, char** argv) {
     SettingsStore settings(&sidecar);
     AppImageUpdater updater(smoke ? QString() : AppImageUpdater::runningAppImage());
     ThemeStore themeStore(&settings);
+    PickBridge pickBridge;   // before the engine, so it outlives every binding reading it
+    PreviewStore previewStore(&themeStore);
+    AnimatedImages animatedImages;
+    AnimationClock animationClock;
+    {
+        const auto readRate = [&settings, &animationClock] { animationClock.setRate(settings.uiGet("animationRate", 0).toInt()); };
+        readRate();
+        QObject::connect(&settings, &SettingsStore::changed, &animationClock, readRate);
+    }
     LibraryStore library(&sidecar, &settings);
+    SubscriptionStore subscriptions(&sidecar);
     PlaybackCoordinator coordinator(&engine, &sidecar, &playerState,
                                     &queueModel, &suggestionsModel, &settings);
     coordinator.setTrackExtras([&library](const QString& id) { return library.albumOf(id); });
@@ -538,6 +556,8 @@ int main(int argc, char** argv) {
     qmlRegisterType<ParticlesItem>("Melo", 1, 0, "ParticlesItem");
     qmlRegisterType<BlendItem>("Melo", 1, 0, "BlendRect");
     qmlRegisterType<WindowShapeItem>("Melo", 1, 0, "WindowShape");
+    qmlRegisterType<QuietTexture>("Melo", 1, 0, "QuietTexture");
+    qmlRegisterType<DepthPlane>("Melo", 1, 0, "DepthPlane");
 
     // Application-wide QShortcuts, so keys still work while a plugin window
     // has focus. Declared before the engine so it outlives the QML naming it.
@@ -596,7 +616,12 @@ int main(int argc, char** argv) {
     qml.rootContext()->setContextProperty("Suggestions", &suggestionsModel);
     qml.rootContext()->setContextProperty("Settings", &settings);
     qml.rootContext()->setContextProperty("ThemeBackend", &themeStore);
+    qml.rootContext()->setContextProperty("PickBridge", &pickBridge);
+    qml.rootContext()->setContextProperty("PreviewStore", &previewStore);
+    qml.rootContext()->setContextProperty("AnimatedImages", &animatedImages);
+    qml.rootContext()->setContextProperty("AnimClock", &animationClock);
     qml.rootContext()->setContextProperty("Library", &library);
+    qml.rootContext()->setContextProperty("Subscriptions", &subscriptions);
     qml.rootContext()->setContextProperty("sidecar", &sidecar);
     qml.rootContext()->setContextProperty("WindowCtl", &windowCtl);
     PortalDialog portal;
@@ -660,6 +685,8 @@ int main(int argc, char** argv) {
     // holds the `ui` grant; null the rest of the time, which is the default.
     qml.rootContext()->setContextProperty("PluginWindows", nullptr);
     qml.rootContext()->setContextProperty("PluginUi", nullptr);
+    // writes MeloUi.theme; melo's engine only, plugin engines never see it
+    qml.rootContext()->setContextProperty("PluginThemeFeed", new MeloUiThemeFeed(&qml));
 
     QString qmlDir = meloQmlDir();
     static MeloNamFactory meloNamFactory;
@@ -669,9 +696,15 @@ int main(int argc, char** argv) {
     qml.addImageProvider(QString::fromLatin1(ThumbImageProvider::kProviderId),
                          new ThumbImageProvider(meloConfigDir()
                                                 + QStringLiteral("/httpcache")));
+    qml.addImageProvider(QString::fromLatin1(PreviewStore::kProviderId), new PreviewImageProvider(&previewStore));
+    qml.addImageProvider(QString::fromLatin1(AnimatedImages::kProviderId), new AnimatedImageProvider(&animatedImages));
 #ifdef MELO_EXTRA_STARTUP
     meloExtraStartup(qml, qmlDir, engine);
 #endif
+    // theme preview tiles, baked off screen; after the engine, so it goes first
+    PreviewBaker previewBaker(&qml, QUrl::fromLocalFile(qmlDir + "/components/appearance/ThemePreview.qml"),
+                              &themeStore, &previewStore);
+    qml.rootContext()->setContextProperty("PreviewBaker", &previewBaker);
     // Before the load, so the window is built once, in the saved theme.
     settings.loadLocal();
     if (updater.supported()) {
@@ -1068,6 +1101,20 @@ int main(int argc, char** argv) {
             // to; the host follows window visibility and releases on teardown.
             stack.windows = std::make_unique<PluginWindowHost>(host, bridge, mainWindow,
                                                                &windowCtl, &spectrum);
+            // `"backing"`: melo's own Surface, made in melo's engine (Theme, opacities,
+            // glass) and hung under the plugin's root by the host
+            stack.windows->setBackingFactory([&qml, &qmlDir](const QString& kind) -> QQuickItem* {
+                QQmlComponent c(&qml, QUrl::fromLocalFile(qmlDir + "/components/PluginBacking.qml"));
+                QObject* o = c.create(qml.rootContext());
+                auto* item = qobject_cast<QQuickItem*>(o);
+                if (!item) {
+                    std::fprintf(stderr, "[melo] plugin backing: %s\n", qPrintable(c.errorString()));
+                    delete o;
+                    return nullptr;
+                }
+                item->setProperty("kind", kind);
+                return item;
+            });
             QObject::connect(bridge->appObj(), &MeloUiApp::scaleRequested, stack.windows.get(),
                              &PluginWindowHost::setScale);
             // A skin's close/eject button asks to be dismissed, not to switch
@@ -1141,11 +1188,28 @@ int main(int argc, char** argv) {
     QObject::connect(&sidecar, &SidecarService::pluginsChanged, &app,
                      [&](const QJsonArray& plugins) {
         pluginList = plugins;
+        // source id -> display name, so a plugin playback failure names its source
+        QHash<QString, QString> sourceNames;
+        for (const QJsonValue& v : plugins)
+            for (const QJsonValue& s : v.toObject().value("sources").toArray()) {
+                const QJsonObject so = s.toObject();
+                sourceNames.insert(so.value("id").toString(), so.value("name").toString());
+            }
+        playerState.setSourceNames(sourceNames);
         // A rebuild constructs fresh bridges, which fetch settings themselves.
         // Only the no-op path needs this: a plugin restart that changed nothing
         // melo builds from (which is what a plugins/changed usually is) can
         // still have changed its settings SCHEMA, and nothing else would re-read it.
         if (!rebuildUiPlugins()) refreshPluginSettings();
+    });
+    // One plugin's stored settings changed on the sidecar (a plugin writing its
+    // own via melo.settings.set): re-fetch just that plugin's bag, so a QML
+    // binding on MeloUi.settings.values updates without a reload. The plugin's
+    // own QML writes go through plugins/setSetting, which does not emit this, so
+    // there is no echo back onto an in-flight optimistic write.
+    QObject::connect(&sidecar, &SidecarService::pluginSettingsChanged, &app,
+                     [&](const QString& id) {
+        if (pluginUiHub) pluginUiHub->refreshSettings(id);
     });
     // Nothing else in melo asks for the plugin list at startup (the settings
     // window does it on open), so a plugin granted `ui` in a previous session

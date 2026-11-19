@@ -4,13 +4,19 @@ import QtQuick.Window
 import Qt5Compat.GraphicalEffects
 import Melo 1.0
 import "components"
+import "components/appearance"
 import "components/skeletonmodel.js" as SkeletonModel
+import "components/searchmerge.js" as SearchMerge
 import "components/shortcuts.js" as SC
 import "components/videowanted.js" as VideoWanted
 import "components/layoutstate.js" as LayoutState
+import "components/appearance/themeprefs.js" as ThemePrefs
+import "components/bgcontrols.js" as Bg
 import "components/report.js" as Report
 import "components/errortext.js" as ErrorText
 import "components/playfail.js" as PlayFail
+import "components/creatormenu.js" as CreatorMenu
+import "components/creatorpage.js" as CreatorPage
 import "views"
 import "."
 
@@ -209,6 +215,8 @@ Window {
     // way to clear it. Both the button and Ctrl+F come through here.
     onShowSearchChanged: if (!showSearch) searchInput.text = ""
     property bool miniPlayer: false
+    // the editor's Mini player crumb: in mini mode this window is the popup
+    readonly property Item themeGround: miniPlayer ? (miniVisWanted ? miniVisSlot : popupQueuePanel.themeGround) : null
     // false until the window is positioned at its saved spot (see the
     // settings-loaded handler); gates content so it doesn't flash at KWin's
     // default placement first. Fallback reveals it even if settings never load.
@@ -436,6 +444,7 @@ Window {
     }
     function applySavedSettings() {
         root.trackLayout = Settings.uiGet("library-layout", "grid")
+        channelView.pageMode = Settings.uiGet("channel-mode", "page") === "discography" ? "discography" : "page"
         root.refreshShortcuts()
         root.miniPanelH = Number(Settings.uiGet("miniPanelHeight", 400))
         root.readWindowSettings()
@@ -1299,15 +1308,15 @@ Window {
     // a sibling committing mid-resize breaks KWin's commit/configure pairing.
     Item {
         id: mainContent
+        readonly property string themeElement: "window"
         anchors.fill: parent
         // window bg stands in on collapse (underlayer for the full bar) and
         // appears immediately on expand — fullBarVisible covers both covers
         visible: root.fullBarVisible
         opacity: root.fullBaseOpacity
         // The window's own ground, a Surface so Base can be a blend mode; at the
-        // bottom of the scene it blends against whatever the compositor drew. z puts
-        // it under or over the artwork: over, the window colour washes the picture
-        // and adaptive has a real backdrop to sample.
+        // bottom of the scene it blends against whatever the compositor drew. The
+        // theme background always draws over it and under every view.
         // `ground` composites artwork and window colour into one texture, because a
         // shader cannot read the framebuffer and an adaptive surface must be handed
         // what is beneath it as an item. Layered only when something adapts: it is a
@@ -1325,12 +1334,9 @@ Window {
             Surface {
                 anchors.fill: parent
                 role: "window"
-                z: Theme.windowOverBackground ? 1 : 0
-                // Its own backdrop is the artwork, never `ground` — that is
-                // the item it is inside, and a source that contains its own
-                // reader is a loop the scene graph resolves as an empty
-                // texture.
-                backdrop: Theme.windowOverBackground ? bgLayer : null
+                // never `ground`, the item it is inside: a source that contains its
+                // own reader resolves as an empty texture
+                backdrop: null
                 radius: root.cornerRadius
                 topLeftRadius: root.topCornerRadius; topRightRadius: root.topCornerRadius
                 bottomLeftRadius: root.bottomCornerRadius; bottomRightRadius: root.bottomCornerRadius
@@ -1343,18 +1349,6 @@ Window {
                 anchors.fill: parent
                 z: 0
                 hold: root.sysDragging
-                // Rounded to the ground's cornerRadius, which this covers with square
-                // corners. Masked only when there are corners; with a blurred image background
-                // this is one more pass, not the first.
-                layer.enabled: root.cornerRadius > 0
-                layer.effect: OpacityMask {
-                    maskSource: Item {
-                        width: bgLayer.width
-                        height: bgLayer.height
-                        Rectangle { anchors.fill: parent; radius: root.cornerRadius
-                                    bottomLeftRadius: root.bottomCornerRadius; bottomRightRadius: root.bottomCornerRadius }
-                    }
-                }
                 // Always the stable lastFull* size, bottom-left anchored: switching to the
                 // live width on `toggling` ran ahead of the window geometry. When idle,
                 // lastFull* equals width/height.
@@ -1362,6 +1356,51 @@ Window {
                 renderH: root.lastFullHeight
                 renderY: height - root.lastFullHeight
             }
+            // On the panels: the structural surfaces draw it over their fill too
+            Binding { target: Theme; property: "bgOverDrawn"; value: bgLayer.drawn && Theme.bgDepth === "onPanels" }
+            DepthPlane { id: planeUnderAll; depth: "underAll" }
+            // The background as a texture, rounded to the ground's corners (which it
+            // covers with square ones), shown once, in the plane its depth picks
+            Item {
+                id: bgShow
+                readonly property bool pickThrough: true
+                parent: root.mainPlane(Bg.mainPlane(Theme.bgDepth))
+                anchors.fill: parent
+                ShaderEffectSource {
+                    id: bgTex
+                    anchors.fill: parent
+                    sourceItem: bgLayer.drawn ? bgLayer : null
+                    hideSource: bgLayer.drawn
+                    visible: bgLayer.drawn && root.cornerRadius <= 0
+                    property real cornerTop: root.topCornerRadius
+                    property real cornerBottom: root.bottomCornerRadius
+                    Component.onCompleted: Theme.bgOver = bgTex
+                }
+                OpacityMask {
+                    anchors.fill: parent
+                    visible: bgLayer.drawn && root.cornerRadius > 0
+                    // hidden, it still syncs: bound to a null source it warns
+                    source: bgTex
+                    maskSource: Item {
+                        width: bgLayer.width
+                        height: bgLayer.height
+                        Rectangle { anchors.fill: parent; radius: root.cornerRadius
+                                    bottomLeftRadius: root.bottomCornerRadius; bottomRightRadius: root.bottomCornerRadius }
+                    }
+                }
+            }
+            // Over the page: that plane is clipped to mainColumn, so the ground
+            // shows the background above and below it
+            Item {
+                parent: planeUnderAll
+                readonly property bool pickThrough: true
+                anchors.fill: parent
+                visible: bgLayer.drawn && Theme.bgDepth === "overPage"
+                BackgroundOver { width: parent.width; height: mainColumn.y }
+                BackgroundOver { y: mainColumn.y + mainColumn.height; width: parent.width; height: parent.height - y }
+            }
+            // no frame of its own after each change: one animation tick is one frame
+            QuietTexture { source: bgTex }
         }   // ground
         GroundPictures { id: groundRead; base: ground }
     }
@@ -1581,11 +1620,14 @@ Window {
             miniHost: true
             grounded: !root.queueInWindow   // the queue window draws its own
             contextMenu: contextMenu   // main-window overlays work in mini mode
+            creatorMenu: (t) => root.creatorActs(t)
             menuHost: root.queueInWindow ? queueWin : null
             menuTail: root.queueInWindow ? () => root.windowActs(queueWin) : root.popupActs
         }
         Surface {   // visualizer popup backing (the shared viz reparents in)
             id: miniVisSlot
+            readonly property string themeScope: "mini.visualizer"
+            readonly property string themeLabel: "Visualizer popup"
             anchors.fill: parent
             visible: root.miniVisWanted
             role: "window"
@@ -1792,12 +1834,17 @@ Window {
         visible: true
 
         HoverHandler { id: miniHover; enabled: root.miniPlayer }
+        // the appearance editor picks here too; the bar is the mini player's scope (Theme.scopeName)
+        PickHost { id: miniPickHost }
+        Component.onCompleted: contentItem.objectName = "scope:mini"
         PlayFailDialog {
             parent: miniWin.contentItem
             z: 9500
             shown: root.failHost === "mini" && root.miniPlayer
             cause: PlayerState.failCause
             reason: PlayerState.failReason
+            source: PlayerState.failSource
+            sourceName: PlayerState.failSourceName
             stale: root.ytdlpStale.length > 0
             choices: root.failBrowsers
             busy: root.failChecking
@@ -1872,10 +1919,16 @@ Window {
             visible: root.miniVisible
             opacity: root.miniContentOpacity
         }
-        // Theme background behind the mini bar, animating only in mini mode so it
+        // the mini window's four depths: under the bar, over it, over its frame (900), top
+        DepthPlane { id: miniUnderBar; depth: "underBar"; visible: root.miniVisible; opacity: root.miniContentOpacity }
+        // Theme background in its depth's plane, animating only in mini mode so it
         // never runs alongside the full-mode instance. "Preserve in mini" renders at
         // full-window height, top-anchored, so patterns are not squished.
         BackgroundLayer {
+            readonly property bool pickThrough: true
+            parent: Bg.miniPlane(Theme.bgDepth) === "overBar" ? miniOverBar
+                  : Bg.miniPlane(Theme.bgDepth) === "overFrame" ? miniOverFrame
+                  : Bg.miniPlane(Theme.bgDepth) === "top" ? miniTop : miniUnderBar
             miniMode: true
             hold: root.sysDragging
             anchors.fill: parent
@@ -1888,8 +1941,7 @@ Window {
             renderH: _preserve ? root.lastFullHeight : height
             renderX: 0   // left-aligned, matching the full instance's anchor
             renderY: _preserve ? (height - root.lastFullHeight) : 0
-            visible: root.miniVisible && !(Theme.background && Theme.background.showInMini === false)
-            opacity: root.miniContentOpacity
+            visible: !(Theme.background && Theme.background.showInMini === false)
         }
         // The frame round the mini player (WindowBorder): round its window, the bar
         // moved in by the band; or round its floating card where the theme
@@ -1959,6 +2011,9 @@ Window {
             onEqToggle: CommandMap.invoke("toggleEq")
             onDragStarted: root.holdFadeForDrag()
         }
+        DepthPlane { id: miniOverBar; depth: "overBar"; z: 1; visible: root.miniVisible; opacity: root.miniContentOpacity }
+        DepthPlane { id: miniOverFrame; depth: "overFrame"; z: 905; visible: root.miniVisible; opacity: root.miniContentOpacity }
+        DepthPlane { id: miniTop; depth: "top"; z: 9999; visible: root.miniVisible; opacity: root.miniContentOpacity }
     }
 
     // Popup-as-subsurface of the bar is WORSE than the toplevel popup: Qt
@@ -2033,7 +2088,8 @@ Window {
         anchors.fill: playerBar
         z: 11
         property bool everOpened: false
-        active: Theme.arranging || everOpened
+        // built with the editor: it keeps the bar's pick while Pick is off
+        active: Theme.arranging || ThemeEdit.open || everOpened
         onActiveChanged: if (active) everOpened = true
         visible: Theme.arranging && root.fullBarVisible
         sourceComponent: BarArrange { bar: playerBar }
@@ -2056,11 +2112,14 @@ Window {
         height: Theme.inset("toast", "top") + 16 + Theme.inset("toast", "bottom")
         radius: Theme.radiusMd
         role: "toast"
+        readonly property string themeScope: "toast"
         visible: sidecar.ytdlpState === "downloading" && root.fullBarVisible
         opacity: root.fullContentOpacity
         z: 12
         InkText {
             id: ytdlpToastText
+            readonly property string themeScope: "toast.ytdlp"
+            readonly property string themeLabel: "yt-dlp download"
             x: Theme.inset("toast", "left")
             y: Theme.inset("toast", "top") + (16 - implicitHeight) / 2
             ink: "text"
@@ -2074,6 +2133,70 @@ Window {
         }
     }
     function startArrange(slot) { Theme.arrangeSlot = slot || "barMain"; Theme.arranging = true }
+
+    // ---------- edit appearance ----------
+    // The editor is its own window beside melo and picks in every melo window;
+    // a point given (a right-click) is picked at once.
+    function editAppearance(x, y) {
+        if (root.miniPlayer) root.toggleMini()
+        themeEditor.openBeside(x === undefined)
+        if (x !== undefined) ThemeEdit.pick(mainPickHost.pickAt(x, y, 1), root)
+    }
+    function arrangeFromInspector(slot) {
+        root.startArrange(slot)
+    }
+    // what the editor's Open row shows: things that cannot be shown at will
+    property string sampleKind: ""
+    function openSample(kind) {
+        root.sampleKind = kind
+        if (kind === "Context menu")
+            contextMenu.open(root.width / 2 - 80, root.height / 3,
+                             [{ label: "Play" }, { label: "Add to queue" }, { label: "Go to album", rule: true }], root)
+        else if (kind === "Dialog") promptDialog.noticeDialog("A dialog, to pick and edit", "OK", "", () => root.sampleKind = "")
+        else if (kind === "Tooltip") Tip.show("A tooltip, to pick and edit", sampleToast)
+        sampleTimer.restart()
+    }
+    Timer { id: sampleTimer; interval: 30000; onTriggered: { if (root.sampleKind === "Tooltip") Tip.hide(sampleToast); root.sampleKind = "" } }
+    Surface {
+        id: sampleToast
+        readonly property string themeScope: "toast"
+        visible: root.sampleKind === "Toast" || root.sampleKind === "Tooltip"
+        opacity: root.sampleKind === "Toast" ? 1 : 0
+        anchors.horizontalCenter: parent.horizontalCenter
+        y: parent.height / 2
+        z: 900
+        width: sampleToastText.implicitWidth + Theme.inset("toast", "left") + Theme.inset("toast", "right")
+        height: Theme.inset("toast", "top") + 16 + Theme.inset("toast", "bottom")
+        radius: Theme.radiusMd
+        role: "toast"
+        InkText {
+            id: sampleToastText
+            readonly property string themeScope: "toast.sample"
+            readonly property string themeLabel: "Sample toast"
+            anchors.centerIn: parent
+            text: "A toast, to pick and edit"
+            ink: "text"
+            font { pixelSize: Theme.fs(11); family: Theme.fontFamily }
+        }
+    }
+    PickHost { id: mainPickHost }
+    // the window is a scope, the mini player another (Theme.scopeName)
+    Binding { target: root.contentItem; property: "objectName"; value: root.miniPlayer ? "scope:mini" : "scope:window" }
+    ThemeEditorWindow {
+        id: themeEditor
+        hostWindow: root
+        transientParent: root
+        openSample: (k) => root.openSample(k)
+    }
+    // the arranger's moves are theme edits: one step each
+    Shortcut { sequence: "Ctrl+Z"; enabled: Theme.arranging; onActivated: ThemeBackend.undo() }
+    Shortcut { sequence: "Ctrl+Shift+Z"; enabled: Theme.arranging; onActivated: ThemeBackend.redo() }
+    // anywhere in melo: open the editor, and pick
+    Shortcut {
+        sequence: "Ctrl+Shift+A"
+        context: Qt.ApplicationShortcut
+        onActivated: { if (!themeEditor.visible) root.editAppearance(); else PickBridge.active = true }
+    }
     // the view the bar draws for: the now-playing view once its page has
     // been drawn — Qt's frameSwapped after it turned visible — any other at once
     readonly property int barView: PlayerState.view === 5 && !(npLoader.item && npLoader.item.onScreen) ? root.lastOtherView : PlayerState.view
@@ -2081,6 +2204,8 @@ Window {
     Connections { target: PlayerState; function onViewChanged() { if (PlayerState.view !== 5) root.lastOtherView = PlayerState.view } }
 
     Surface {   // the header rows' shared surface, when the theme groups them
+        readonly property string themeScope: "header.band"
+        readonly property string themeLabel: "Header band"
         x: root.shaped || (root.headTitle && Theme.borderTitle) ? 0 : root.frL
         y: root.headY + root.contentTop
         width: parent.width - x - (root.shaped || (root.headTitle && Theme.borderTitle) ? 0 : root.frR)
@@ -2089,10 +2214,13 @@ Window {
         opacity: root.fullBaseOpacity
         role: root.headTitle ? "title" : "chrome"
         backdrop: ground
+        overBackground: true
         topLeftRadius: root.headTitle ? root.topCornerRadius : 0
         topRightRadius: root.headTitle ? root.topCornerRadius : 0
     }
     Column {
+        id: mainColumn
+        readonly property string themeElement: "window"
         anchors.top: parent.top
         anchors.left: parent.left
         anchors.right: parent.right
@@ -2112,6 +2240,7 @@ Window {
         TitleBar {
             id: mainTitle
             showAccount: true
+            overBackground: true
             // Same flow as the settings window's New button, and it switches
             // to what it just made — picking "New profile…" from a list of
             // identities is a request to use one, not only to have one.
@@ -2151,6 +2280,7 @@ Window {
             onPinToggle: CommandMap.invoke("togglePin")
             onSearchToggle: CommandMap.invoke("toggleSearch")
             onSettingsToggle: CommandMap.invoke("openSettings")
+            onMenuRequested: (x, y) => contextMenu.open(x, y, [], root)
         }
 
         // the band between a title bar in the frame and what follows it
@@ -2158,6 +2288,8 @@ Window {
         // search bar
         Rectangle {
             id: searchBarRect
+            readonly property string themeElement: "header"
+            readonly property string themeScope: "header"
             x: root.shaped ? 0 : root.frL
             width: parent.width - (root.shaped ? 0 : root.frL + root.frR)
             // The row is as tall as what it holds plus the same air above and
@@ -2191,15 +2323,20 @@ Window {
                 visible: !root.headSearch
                 role: "chrome"
                 backdrop: ground
+                overBackground: true
             }
 
+            // the filter row opens and closes at once under motion.fade "cut"
             Behavior on height {
+                enabled: Theme.fades
                 NumberAnimation { duration: 120; easing.type: Easing.OutQuad }
             }
 
             // filter toggle
             Surface {
                 id: filterToggle
+                readonly property string themeScope: "search.filters"
+                readonly property string themeLabel: "Filters"
                 y: searchBarRect.yFor(height)
                 anchors.right: parent.right
                 anchors.rightMargin: Theme.inset("header", "right") + searchBarRect.cutR
@@ -2258,47 +2395,50 @@ Window {
 
                 component FilterGroup: Row {
                     property alias label: fgLabel.text
+                    property string themeScope
                     default property alias content: fgSlot.data
                     spacing: Theme.gap(4)
                     height: 26
                     InkText { id: fgLabel; anchors.verticalCenter: parent.verticalCenter
-                           ink: "textDim"
+                           ink: enabled ? "textDim" : "controlOff"
                            font { pixelSize: Theme.fs(11); family: Theme.fontFamily } }
                     Item { id: fgSlot; width: childrenRect.width; height: 22
                            anchors.verticalCenter: parent.verticalCenter }
                 }
-                FilterGroup { label: "Type"; visible: root.musicSearch
+                FilterGroup { label: "Type"; themeScope: "search.musicType"; visible: root.musicSearch
                     FilterSelect { value: root.searchType; onPicked: (v) => root.searchType = v
                         options: [ { value: "any", label: "Any" },
                                    { value: "song", label: "Songs" },
                                    { value: "video", label: "Videos" },
                                    { value: "album", label: "Albums" },
                                    { value: "playlist", label: "Playlists" } ] } }
-                FilterGroup { label: "Sort"; visible: !root.musicSearch
+                FilterGroup { label: "Sort"; themeScope: "search.sort"; visible: !root.musicSearch
                     FilterSelect { value: root.searchSort; onPicked: (v) => root.searchSort = v
                         options: [ { value: "relevance", label: "Relevance" },
                                    { value: "views", label: "View count" } ] } }
-                FilterGroup { label: "Type"; visible: !root.musicSearch
+                FilterGroup { label: "Type"; themeScope: "search.type"; visible: !root.musicSearch
                     FilterSelect { value: root.searchType; onPicked: (v) => root.searchType = v
                         options: [ { value: "any", label: "Any" },
                                    { value: "video", label: "Video" },
                                    { value: "playlist", label: "Playlist" } ] } }
-                FilterGroup { label: "Upload date"; visible: !root.musicSearch
-                    enabled: !root.playlistSearch; opacity: enabled ? 1 : 0.5
+                FilterGroup { label: "Upload date"; themeScope: "search.date"; visible: !root.musicSearch
+                    enabled: !root.playlistSearch
                     FilterSelect { value: root.searchDate; onPicked: (v) => root.searchDate = v
                         options: [ { value: "any", label: "Any time" },
                                    { value: "today", label: "Today" },
                                    { value: "week", label: "This week" },
                                    { value: "month", label: "This month" },
                                    { value: "year", label: "This year" } ] } }
-                FilterGroup { label: "Duration"; visible: !root.musicSearch
-                    enabled: !root.playlistSearch; opacity: enabled ? 1 : 0.5
+                FilterGroup { label: "Duration"; themeScope: "search.duration"; visible: !root.musicSearch
+                    enabled: !root.playlistSearch
                     FilterSelect { value: root.searchDuration; onPicked: (v) => root.searchDuration = v
                         options: [ { value: "any", label: "Any" },
                                    { value: "short", label: "Under 3 min" },
                                    { value: "medium", label: "3-20 min" },
                                    { value: "long", label: "Over 20 min" } ] } }
                 InkText {
+                    readonly property string themeScope: "search.clear"
+                    readonly property string themeLabel: "Clear filters"
                     visible: root.hasFilters
                     height: 26
                     verticalAlignment: Text.AlignVCenter
@@ -2318,6 +2458,9 @@ Window {
                 anchors.leftMargin: searchBarRect.combined ? Theme.gap(4)
                                                            : Theme.inset("header", "left") + searchBarRect.cutL
                 anchors.rightMargin: Theme.gap(6)
+                readonly property string themeElement: "textInput"
+                readonly property string themeScope: "search.field"
+                readonly property string themeLabel: "Search field"
                 height: searchBarRect.fieldH
                 radius: Theme.radiusMd
                 role: "input"
@@ -2343,19 +2486,9 @@ Window {
                     clip: true
                     onAccepted: {
                         if (!text.length) return
-                        searching = true
                         PlayerState.view = 2
                         // placeholder rows morph in place when results arrive
-                        root.searchFlow = SkeletonModel.beginLoad(
-                            searchResults, searchView.placeholderCount())
-                        root.searchContinuation = ""
-                        root.lastQuery = text
-                        root.sourceContinuations = ({})
-                        root.pendingPluginRows = []
-                        sidecar.search(text, root.buildFilters())
-                        // fan out to plugin sources in parallel (merged search)
-                        for (let i = 0; i < root.pluginSources.length; i++)
-                            sidecar.pluginSearch(root.pluginSources[i].id, text)
+                        root.startSearch(text)
                     }
                     property bool searching: false
                     // The search box filters the library live. Synced on EVERY
@@ -2382,6 +2515,7 @@ Window {
             AppTabBar {
                 id: tabBar
                 backdrop: ground
+                overBackground: true
                 // the strip starts inside the cut; its row runs to the frame
                 parent: searchBarRect.combined ? searchBarRect : tabsSlot
                 ground: !searchBarRect.combined && !root.headTabs
@@ -2406,6 +2540,8 @@ Window {
         // main area: active view; queue panel OVERLAYS it (panes behavior —
         // it floats over the content, never reflows it)
         Item {
+            id: mainBody
+            readonly property string themeScope: "page"
             x: root.shaped ? 0 : root.frL
             width: parent.width - (root.shaped ? 0 : root.frL + root.frR)
             height: Math.max(0, parent.height - mainTitle.height - (Theme.borderTitle ? root.frT : 0) - searchBarRect.height - tabsSlot.height)
@@ -2413,19 +2549,29 @@ Window {
             // The surface the views sit on, between the header and the player.
             // Nothing by default, so the window shows through; a theme that
             // sets it gets a panel with an edge of its own, which a bevel needs.
-            Surface {
+            // It is in the ground, under the video and the art, for readers over it.
+            GroundPicture {
                 anchors.fill: parent
-                role: "page"
-                backdrop: ground
                 visible: Theme.hasPage
-                // Rounded like the window where the theme asks: a page over a
-                // floating bar with nothing behind it ends in open space, and
-                // square corners there read as cut off
-                readonly property real pageTop: Theme.pageCorners === "all" ? root.cornerRadius : 0
-                readonly property real pageBottom: Theme.pageCorners === "none" ? 0 : root.bottomCornerRadius
-                topLeftRadius: pageTop; topRightRadius: pageTop
-                bottomLeftRadius: pageBottom; bottomRightRadius: pageBottom
+                groundOrder: 0
+                asDrawn: true
+                Surface {
+                    anchors.fill: parent
+                    role: "page"
+                    backdrop: ground
+                    overBackground: true
+                    // Rounded like the window where the theme asks: a page over a
+                    // floating bar with nothing behind it ends in open space, and
+                    // square corners there read as cut off
+                    readonly property real pageTop: Theme.pageCorners === "all" ? root.cornerRadius : 0
+                    readonly property real pageBottom: Theme.pageCorners === "none" ? 0 : root.bottomCornerRadius
+                    topLeftRadius: pageTop; topRightRadius: pageTop
+                    bottomLeftRadius: pageBottom; bottomRightRadius: pageBottom
+                }
             }
+            DepthPlane { id: planeUnderPage; depth: "underPage" }
+            // over the views and cards, under the queue panel and the plugin slot (10)
+            DepthPlane { id: planeOverPage; depth: "overPage"; z: 5 }
             Item {
                 id: pageShape
                 visible: false
@@ -2443,7 +2589,8 @@ Window {
                 // second edge beside the border's.
                 anchors.fill: parent
                 anchors.leftMargin: root.shaped ? root.cutLOf(viewArea) : 0
-                anchors.rightMargin: root.shaped ? root.cutROf(viewArea) : 0
+                anchors.rightMargin: (root.shaped ? root.cutROf(viewArea) : 0)
+
                 layer.enabled: root.pageFoot > 0
                 layer.effect: MultiEffect {
                     maskEnabled: true
@@ -2485,6 +2632,8 @@ Window {
                     // graceful fallback: machine can't do OpenGL 3.3 (Windows
                     // VM/RDP/no GPU drivers) — UI runs on D3D11/WARP, projectM off
                     InkText {
+                        readonly property string themeScope: "visualizer.unavailable"
+                        readonly property string themeLabel: "Visualizer unavailable"
                         anchors.centerIn: parent
                         visible: !MELO_HAS_GL && PlayerState.view === 4 && !root.miniPlayer
                         text: "Visualizer unavailable — this system has no OpenGL (GPU) support"
@@ -2573,12 +2722,15 @@ Window {
                             height: Theme.inset("toast", "top") + 16 + Theme.inset("toast", "bottom")
                             radius: Theme.radiusMd
                             role: "toast"
+                            readonly property string themeScope: "toast"
                             opacity: 0
                             visible: opacity > 0
                             z: 9
                             Behavior on opacity { NumberAnimation { duration: 250 } }
                             InkText {
                                 id: presetToastText
+                                readonly property string themeScope: "toast.preset"
+                                readonly property string themeLabel: "Preset name"
                                 x: Theme.inset("toast", "left")
                                 y: Theme.inset("toast", "top") + (16 - implicitHeight) / 2
                                 text: viz.currentPreset
@@ -2610,6 +2762,8 @@ Window {
                             HoverHandler { id: vizHover }
                             Rectangle {
                                 id: vizGearBtn
+                                readonly property string themeScope: "visualizer.settings"
+                                readonly property string themeLabel: "Visualizer settings"
                                 anchors.top: parent.top
                                 anchors.right: parent.right
                                 anchors.margins: Theme.gap(10)
@@ -2668,8 +2822,9 @@ Window {
                     searching: searchInput.searching
                     onChangeLayout: (mode) => root.changeTrackLayout(mode)
                     onNeedMore: root.fetchMoreResults()
+                    onSourceFilterChanged: root.setSearchFilter(sourceFilter)
                     onOpenPlaylist: (pid, title, album) => root.openPlaylistOrPlay(pid, title, album)
-                    onPlaylistMenu: (pid, title, album, sx, sy) => root.openPlaylistMenu(pid, title, album, sx, sy)
+                    onPlaylistMenu: (pid, title, album, sx, sy, creator) => root.openPlaylistMenu(pid, title, album, sx, sy, creator)
                 }
 
                 LibraryView {
@@ -2685,6 +2840,17 @@ Window {
                     onImportFiles: root.pickImport()
                 }
 
+                SubscriptionsView {
+                    id: subsView
+                    anchors.fill: visible ? parent : undefined
+                    visible: PlayerState.view === 6
+                    contextMenu: contextMenu
+                    trackMenu: (t, sx, sy) => root.openTrackMenu(t, sx, sy)
+                    prompt: promptDialog
+                    layout: root.trackLayout
+                    onChangeLayout: (mode) => root.changeTrackLayout(mode)
+                }
+
                 HomeView {
                     id: homeView
                     anchors.fill: visible ? parent : undefined
@@ -2694,7 +2860,7 @@ Window {
                     layout: root.trackLayout
                     onChangeLayout: (mode) => root.changeTrackLayout(mode)
                     onOpenPlaylist: (playlistId, title, album) => root.openPlaylistOrPlay(playlistId, title, album)
-                    onPlaylistMenu: (pid, title, album, sx, sy) => root.openPlaylistMenu(pid, title, album, sx, sy)
+                    onPlaylistMenu: (pid, title, album, sx, sy, creator) => root.openPlaylistMenu(pid, title, album, sx, sy, creator)
                 }
 
                 Loader {
@@ -2716,6 +2882,20 @@ Window {
                     onChangeLayout: (mode) => root.changeTrackLayout(mode)
                     onBack: PlayerState.view = root.playlistReturnView
                 }
+
+                ChannelView {
+                    id: channelView
+                    anchors.fill: visible ? parent : undefined
+                    visible: PlayerState.view === 7
+                    trackMenu: (t, sx, sy) => root.openTrackMenu(t, sx, sy)
+                    onBack: PlayerState.view = root.channelReturnView
+                    onOpenPlaylist: (pid, title, album) => root.openPlaylistOrPlay(pid, title, album)
+                    onPlaylistMenu: (pid, title, album, sx, sy, creator) => root.openPlaylistMenu(pid, title, album, sx, sy, creator)
+                    onCreatorMenu: (ref, sx, sy) => root.openCreatorMenu(ref, sx, sy)
+                    onLinkMenu: (c, sx, sy) => contextMenu.open(sx, sy, root.channelLinkActs(c))
+                    layout: root.trackLayout
+                    onChangeLayout: (mode) => root.changeTrackLayout(mode)
+                }
             }
 
             QueuePanel {
@@ -2726,10 +2906,12 @@ Window {
                 visible: !root.queueSlotFilled
                          && PlayerState.showPanel && PlayerState.hasTrack
                 anchors.right: parent.right
+                anchors.rightMargin: 0
                 anchors.top: parent.top
                 anchors.bottom: parent.bottom
                 z: 10
                 contextMenu: contextMenu
+                creatorMenu: (t) => root.creatorActs(t)
             }
 
             // The `queuePanel` slot. A panel has a width of its own: the occupant's
@@ -2765,6 +2947,23 @@ Window {
             }
         }
 
+    }
+
+    // The depths over the panels, each by its z between two siblings: the bar is 10
+    DepthPlane { id: planeOverPanels; depth: "overPanels"; z: 5; visible: root.fullBarVisible; opacity: root.fullBaseOpacity }
+    DepthPlane { id: planeOverBar; depth: "overBar"; z: 13; visible: root.fullBarVisible; opacity: root.fullBaseOpacity }
+    DepthPlane { id: planeOverFrame; depth: "overFrame"; z: 935; visible: root.fullBarVisible; opacity: root.fullBaseOpacity }
+    DepthPlane { id: planeTop; depth: "top"; z: 9999; visible: root.fullBarVisible; opacity: root.fullBaseOpacity }
+    function mainPlane(depth) {
+        switch (depth) {
+        case "underPage": return planeUnderPage
+        case "overPage": return planeOverPage
+        case "overPanels": return planeOverPanels
+        case "overBar": return planeOverBar
+        case "overFrame": return planeOverFrame
+        case "top": return planeTop
+        default: return planeUnderAll
+        }
     }
 
     // What the shape eats into each edge, per band of the window: the title
@@ -2915,7 +3114,11 @@ Window {
     }
 
     // ---------- overlays ----------
-    ContextMenu { id: contextMenu }
+    ContextMenu {
+        id: contextMenu
+        extraAct: (host, x, y) => host === root && !root.miniPlayer && !Theme.editingAppearance
+                                  ? { label: "Edit appearance", act: () => root.editAppearance(x, y) } : null
+    }
 
     // Truncated-text tooltip (Tip singleton impl). A window of its own, like
     // the menus: blur is per surface, so an in-window rectangle could never
@@ -2923,6 +3126,7 @@ Window {
     // edge either.
     Window {
         id: textTipPopup
+        PickHost { }
         flags: Qt.ToolTip | Qt.FramelessWindowHint | Qt.WindowDoesNotAcceptFocus
         color: "transparent"
         visible: false
@@ -2961,10 +3165,13 @@ Window {
             anchors.fill: parent
             radius: Theme.radiusMd
             role: "tooltip"
+            readonly property string themeScope: "tooltip"
             borderWidth: 1
             borderRole: "border"
             InkText {
                 id: tipText
+                readonly property string themeScope: "tooltip.text"
+                readonly property string themeLabel: "Tooltip text"
                 x: Theme.inset("tooltip", "left"); y: Theme.inset("tooltip", "top")
                 width: Math.min(implicitWidth, 360 - Theme.inset("tooltip", "left")
                                               - Theme.inset("tooltip", "right"))
@@ -2975,6 +3182,19 @@ Window {
         }
     }
     PromptDialog { id: promptDialog }
+
+    // the Subscribe setting's Ask, for a signed-in browser
+    SubscribeAsk {
+        id: subscribeAsk
+        settings: Settings
+        onChosen: (c, on, target) => on ? Subscriptions.subscribe(c, target) : Subscriptions.unsubscribe(c, target)
+    }
+    Connections {
+        target: typeof Subscriptions !== "undefined" ? Subscriptions : null
+        function onAskWhere(c, on) { subscribeAsk.ask(c, on) }
+        function onFailed(c, message) { PlayerState.error = message }
+    }
+
 
     // The theme's glass with nothing blurred behind it can be hard to read.
     // Off on offscreen and minimal, which have no compositor to blur.
@@ -3052,10 +3272,31 @@ Window {
             onImportPaths: (paths) => root.importAndEdit(paths)
             onUpdateNotesRequested: root.openUpdateNotes()
             onGuestReset: homeView.refresh()
+            onEditAppearanceRequested: root.editAppearance()
             mainAreaRatio: (root.lastFullWidth * root.lastFullHeight) / 2073600
         }
     }
     function settingsWindow() { settingsLoader.active = true; return settingsLoader.item }
+    // each theme worn, first among the recents; written later, since the write
+    // emits themeChanged (activeId's signal) inside this handler
+    readonly property string wornThemeId: typeof ThemeBackend !== "undefined" ? ThemeBackend.activeId : ""
+    onWornThemeIdChanged: Qt.callLater(root.noteWorn)
+    function noteWorn() { ThemePrefs.wore(Settings, root.wornThemeId) }
+    // the theme tiles, baked while nothing happens, at the size Appearance last
+    // showed them: opening it finds them ready
+    Timer {
+        id: prebake
+        interval: 6000; running: true
+        onTriggered: {
+            const t = Settings.uiGet("themeTile", null)
+            if (!t || !(t.w > 0) || typeof PreviewBaker === "undefined" || !PreviewBaker) return
+            PreviewBaker.bakeAll(ThemeBackend.themes.map(x => String(x.id)), Number(t.dpr), Number(t.w), Number(t.h))
+        }
+    }
+    Connections {
+        target: ThemeBackend
+        function onThemesChanged() { prebake.restart() }
+    }
     Loader {
         id: eqLoader
         active: false
@@ -3156,7 +3397,12 @@ Window {
             if (ld === "both" || ld === "download")
                 acts.push({ label: "Add to Library & Download", act: () => Library.addTrack(t, true) })
         }
+        for (const a of root.creatorActs(t)) acts.push(a)
         return acts
+    }
+    // Go to channel and Subscribe, the same in every menu (creatormenu.js)
+    function creatorActs(t) {
+        return CreatorMenu.creatorActs(t, typeof Subscriptions !== "undefined" ? Subscriptions : null, CreatorNav)
     }
 
     // a detached window's right click: its picture's entries, then the window's
@@ -3219,7 +3465,11 @@ Window {
         target: root.snapshotPath.length ? UiActivity : null
         function onWindowPressed(w) { if (!noticeHover.hovered) root.snapshotPath = "" }
     }
-    function openVideoMenu(sx, sy, host) { contextMenu.open(sx, sy, videoActs(), host) }
+    function openVideoMenu(sx, sy, host) {
+        const acts = videoActs()
+        if (PlayerState.hasTrack) for (const a of root.creatorActs(PlayerState.currentTrack)) acts.push(a)
+        contextMenu.open(sx, sy, acts, host)
+    }
 
     // The player bar's own menu: the playing track's entries, then the bar's.
     // Through CommandMap, as the bar's buttons go, so a plugin's intercepts hold.
@@ -3518,7 +3768,8 @@ Window {
         if (action === "report") {
             Report.send(Settings, "playback", PlayerState.failCause,
                         Object.assign({ message: PlayFail.messageFor(PlayerState.failCause, PlayerState.failReason,
-                                                                     root.ytdlpStale.length > 0) },
+                                                                     root.ytdlpStale.length > 0,
+                                                                     PlayerState.failSource, PlayerState.failSourceName) },
                                       Player.lastFailure()))
             return
         }
@@ -3556,6 +3807,8 @@ Window {
         shown: root.failHost === "main"
         cause: PlayerState.failCause
         reason: PlayerState.failReason
+        source: PlayerState.failSource
+        sourceName: PlayerState.failSourceName
         stale: root.ytdlpStale.length > 0
         choices: root.failBrowsers
         busy: root.failChecking
@@ -3571,6 +3824,8 @@ Window {
         // failed: the error dialog; nothing runs without Node.js
         ErrorPanel {
             objectName: "nodeError"
+            readonly property string themeScope: "node.error"
+            readonly property string themeLabel: "Node.js error"
             visible: NodeSetup.error.length > 0
             blocking: true
             anchors.centerIn: parent
@@ -3583,6 +3838,8 @@ Window {
             onTriggered: (id) => NodeSetup.download()
         }
         Surface {
+            readonly property string themeScope: "node.download"
+            readonly property string themeLabel: "Node.js download"
             visible: NodeSetup.active && NodeSetup.error.length === 0
             anchors.centerIn: parent
             width: Math.min(380, parent.width - 40)
@@ -3624,27 +3881,62 @@ Window {
         }
     }
 
+    // MeloUi.theme for plugin QML
+    PluginThemePublisher { feed: typeof PluginThemeFeed !== "undefined" ? PluginThemeFeed : null }
+
     // ---------- search plumbing ----------
+    // YouTube and every plugin source are searched in parallel; each keeps its
+    // own buffer and pages, and SearchMerge builds the shown list from them
+    // (interleaved for "all", one source's buffer for a chip).
     ListModel { id: searchResults }
-    property string searchContinuation: ""
     property bool searchFetchingMore: false
-    property var searchFlow: null
-    // merged multi-source search: plugin sources are queried in parallel with
-    // YouTube and their results appended (progressive merge). Filtering by
-    // source is client-side in SearchView.
+    property var searchMerge: null
     property var pluginSources: []          // [{id, name}]
-    property var sourceContinuations: ({})  // sourceId -> continuation token
     property string lastQuery: ""
-    // plugin rows arriving WHILE the YouTube skeleton flow owns searchResults
-    // must be staged: the flow's trim/set use model.count as their boundary,
-    // so tail-appended plugin rows would be overwritten or deleted. Buffer
-    // here and flush once searchFlow is null.
-    property var pendingPluginRows: []
-    function flushPendingPluginRows() {
-        if (!pendingPluginRows.length) return
-        const rows = pendingPluginRows
-        pendingPluginRows = []
-        for (let i = 0; i < rows.length; i++) searchResults.append(rows[i])
+    function startSearch(text) {
+        const ids = ["youtube"].concat(root.pluginSources.map((s) => s.id))
+        // a chip of a source that is gone falls back to all
+        root.searchMerge = null
+        if (ids.indexOf(searchView.sourceFilter) < 0) searchView.sourceFilter = "all"
+        searchView.resetScroll()
+        root.searchMerge = SearchMerge.create(text, ids, searchView.sourceFilter)
+        mergeGrace.stop()
+        root.lastQuery = text
+        SearchMerge.begin(root.searchMerge, searchResults, searchView.placeholderCount())
+        root.searchStateChanged()
+        sidecar.search(text, root.buildFilters())
+        for (let i = 0; i < root.pluginSources.length; i++)
+            sidecar.pluginSearch(root.pluginSources[i].id, text)
+    }
+    // one source answered or failed: commit, fetch what the commit asks for
+    function searchAnswered() {
+        const st = root.searchMerge
+        root.issueSearchFetch(SearchMerge.update(st, searchResults))
+        if (!SearchMerge.waitingOnSource(st)) mergeGrace.stop()
+        else if (!mergeGrace.running) mergeGrace.start()
+        root.searchStateChanged()
+    }
+    function issueSearchFetch(ids) {
+        const st = root.searchMerge
+        for (let i = 0; i < ids.length; i++) {
+            const s = st.src[ids[i]]
+            if (ids[i] === "youtube") sidecar.searchMore(s.cont)
+            else sidecar.pluginSearch(ids[i], st.query, s.cont)
+        }
+    }
+    function searchStateChanged() {
+        const st = root.searchMerge
+        searchInput.searching = !!st && SearchMerge.initialLoading(st)
+        root.searchFetchingMore = !!st && !searchInput.searching && SearchMerge.anyFetching(st)
+    }
+    Timer {
+        id: mergeGrace
+        interval: SearchMerge.graceMs
+        onTriggered: {
+            if (!root.searchMerge) return
+            root.issueSearchFetch(SearchMerge.expireGrace(root.searchMerge, searchResults))
+            root.searchStateChanged()
+        }
     }
     function refreshPluginSources() {
         // rpc() delivers { ok, result } — sources live under result
@@ -3662,31 +3954,29 @@ Window {
             // changed, so the Settings.onChanged route never fires here.
             Qt.callLater(root.refreshShortcuts)
         }
-        function onPluginSearchResults(sourceId, tracks, continuation, append) {
-            root.sourceContinuations[sourceId] = continuation || ""
+        function onPluginSearchResults(sourceId, tracks, continuation, append, query) {
+            const st = root.searchMerge
+            if (!st || query !== st.query) return
             const rows = []
             for (let i = 0; i < tracks.length; i++) {
                 const r = tracks[i]
-                rows.push({ placeholder: false, vid: r.id, title: r.title || "",
-                            channel: r.channel || "", duration: r.duration || 0,
-                            thumbnail: r.thumbnail || "", src: sourceId })
+                rows.push({ id: r.id, title: r.title || "", channel: r.channel || "",
+                            duration: r.duration || 0, thumbnail: r.thumbnail || "" })
             }
-            // buffer while the YouTube flow owns the model (see pendingPluginRows)
-            if (root.searchFlow) root.pendingPluginRows = root.pendingPluginRows.concat(rows)
-            else for (let j = 0; j < rows.length; j++) searchResults.append(rows[j])
+            if (SearchMerge.accept(st, sourceId, rows, continuation)) root.searchAnswered()
         }
-        function onPluginSearchFailed(sourceId) {
-            root.sourceContinuations[sourceId] = ""   // stop paginating a dead source
+        function onPluginSearchFailed(sourceId, query) {
+            const st = root.searchMerge
+            if (!st || query !== st.query) return
+            if (SearchMerge.fail(st, sourceId)) root.searchAnswered()
         }
     }
 
     Connections {
         target: sidecar
         function onSearchResults(results, playlists, continuation, append) {
-            root.searchContinuation = continuation || ""
-            root.searchFetchingMore = false
-            searchInput.searching = false
-            const hasMore = root.searchContinuation.length > 0
+            const st = root.searchMerge
+            if (!st) return
             // playlist results ride the same list ahead of the tracks
             // and carry isPlaylist + videoCount
             if (playlists && playlists.length) {
@@ -3694,23 +3984,14 @@ Window {
                     id: p.playlistId, title: p.title, channel: p.channel || "",
                     duration: 0, thumbnail: p.thumbnail || "",
                     isPlaylist: true, videoCount: p.videoCount || 0,
-                    kind: p.kind || "", year: p.year || 0, albumId: p.browseId || "" }))
+                    kind: p.kind || "", year: p.year || 0, albumId: p.browseId || "",
+                    channelId: p.channelId || "" }))
                 results = plRows.concat(results)
+            }
+            if (!SearchMerge.accept(st, "youtube", results, continuation)) return
+            root.searchAnswered()
+            if (playlists && playlists.length)
                 root.fillSingles(playlists.filter((p) => p.kind === "Single" && p.browseId).map((p) => p.browseId))
-            }
-            if (root.searchFlow) {
-                // flow consumes placeholders across batches; asks for more
-                // pages until they're all resolved (single trim at the end)
-                const wantMore = SkeletonModel.acceptBatch(
-                    searchResults, root.searchFlow, results, hasMore)
-                if (wantMore) Qt.callLater(root.fetchMoreRaw)
-                else { root.searchFlow = null; root.flushPendingPluginRows() }
-            } else if (append) {
-                for (let i = 0; i < results.length; i++)
-                    searchResults.append(SkeletonModel.toRow(results[i]))
-            } else {
-                SkeletonModel.apply(searchResults, results)
-            }
             if (!append && results.length > 0) PlayerState.view = 2
         }
         function onRpcFailed(what, message) {
@@ -3719,13 +4000,8 @@ Window {
                 if (t) root.showError("error", what, t, { what: what, error: message })
                 return
             }
-            searchInput.searching = false
-            root.searchFetchingMore = false
-            if (root.searchFlow) {   // resolve the flow empty: single trim
-                SkeletonModel.acceptBatch(searchResults, root.searchFlow, [], false)
-                root.searchFlow = null
-                root.flushPendingPluginRows()   // plugin rows that already arrived survive a YT failure
-            }
+            // YouTube drops out; plugin rows that arrived survive
+            if (root.searchMerge && SearchMerge.fail(root.searchMerge, "youtube")) root.searchAnswered()
             root.showError("search", "", ErrorText.search(message), { error: message }, () => {
                 if (!root.lastQuery.length) return
                 searchInput.text = root.lastQuery
@@ -3737,46 +4013,46 @@ Window {
     // single becomes its song, and any later row of that song is removed
     function fillSingles(browseIds) {
         if (!browseIds.length) return
+        const st = root.searchMerge
         sidecar.rpc("yt/singles", { browseIds: browseIds }, (r) => {
+            if (st !== root.searchMerge) return   // a new search replaced the list
             const singles = r.ok && r.result ? (r.result.singles || []) : []
             for (const s of singles) {
-                let at = -1
-                for (let i = 0; i < searchResults.count && at < 0; i++) {
-                    const m = searchResults.get(i)
-                    if (m.isPlaylist && m.albumId === s.browseId) at = i
-                }
-                if (at < 0) continue   // a new search replaced the list
-                if (!s.track) { searchResults.setProperty(at, "duration", s.duration); continue }
+                const row = SearchMerge.findRow(st, (m) => m.isPlaylist && m.albumId === s.browseId)
+                if (!row) continue
+                if (!s.track) { SearchMerge.patchRow(st, searchResults, row, { duration: s.duration }); continue }
                 const t = s.track
-                for (let i = searchResults.count - 1; i > at; i--)
-                    if (!searchResults.get(i).isPlaylist && searchResults.get(i).vid === t.id) searchResults.remove(i)
-                searchResults.set(at, { vid: t.id, title: t.title, channel: t.channel || "", duration: t.duration || 0,
-                                        thumbnail: t.thumbnail || searchResults.get(at).thumbnail, isPlaylist: false,
-                                        videoCount: 0, album: t.album || "", year: t.year || searchResults.get(at).year,
-                                        artists: Array.isArray(t.artists) ? t.artists.join("\n") : "" })
+                const yt = st.src["youtube"].rows
+                for (let i = yt.length - 1; i > yt.indexOf(row); i--)
+                    if (!yt[i].isPlaylist && yt[i].vid === t.id) SearchMerge.removeRow(st, searchResults, yt[i])
+                SearchMerge.patchRow(st, searchResults, row, {
+                    vid: t.id, title: t.title, channel: t.channel || "", duration: t.duration || 0,
+                    thumbnail: t.thumbnail || row.thumbnail, isPlaylist: false,
+                    videoCount: 0, album: t.album || "", year: t.year || row.year,
+                    artists: Array.isArray(t.artists) ? t.artists.join("\n") : "",
+                    channelId: t.channelId || "",
+                    artistIds: Array.isArray(t.artistIds) ? t.artistIds.join("\n") : "" })
             }
         })
     }
-    // flow follow-ups (placeholders still unresolved) skip tail creation
-    function fetchMoreRaw() {
-        if (searchContinuation.length && !searchFetchingMore) {
-            searchFetchingMore = true
-            sidecar.searchMore(searchContinuation)
-        }
-        // pull the next page from each plugin source that still has one
-        for (const sid in sourceContinuations)
-            if (sourceContinuations[sid])
-                sidecar.pluginSearch(sid, lastQuery, sourceContinuations[sid])
-    }
-    function searchPaginationTail() {
-        return SkeletonModel.paginationTail(trackLayout, searchView.width, searchResults.count, GridUi.growth)
-    }
     function fetchMoreResults() {
-        if (searchInput.searching || searchFlow) return
-        if (!searchContinuation.length || searchFetchingMore) return
+        const st = root.searchMerge
+        if (!st || searchInput.searching || root.searchFetchingMore) return
         // in-model tail: completes the grid's partial row + one full row
-        searchFlow = SkeletonModel.beginAppend(searchResults, searchPaginationTail())
-        fetchMoreRaw()
+        const tail = SkeletonModel.paginationTail(trackLayout, searchView.width, searchResults.count,
+                                                  GridUi.growth, searchView.gridCols)
+        // a page is ~20 rows; in a grid it ends on a full row
+        let chunk = tail
+        if (trackLayout === "grid") while (chunk < 20) chunk += Math.max(1, searchView.gridCols)
+        else chunk = Math.max(tail, 20)
+        root.issueSearchFetch(SearchMerge.grow(st, searchResults, chunk, tail))
+        root.searchStateChanged()
+    }
+    function setSearchFilter(f) {
+        const st = root.searchMerge
+        if (!st) return
+        root.issueSearchFetch(SearchMerge.setFilter(st, searchResults, f, searchView.placeholderCount()))
+        root.searchStateChanged()
     }
 
     // playlist navigation: Back returns to the view the playlist was opened from
@@ -3786,6 +4062,34 @@ Window {
         if (PlayerState.view !== 3) root.playlistReturnView = PlayerState.view
         playlistView.open(playlistId, title, initialTracks || null, album || null)
         PlayerState.view = 3
+    }
+
+    // channel navigation: Back leaves for the view the first channel was opened
+    // from; a channel opened from a channel stacks on it
+    property int channelReturnView: 0
+    function openCreatorView(ref) {
+        const inside = PlayerState.view === 7
+        if (!inside) root.channelReturnView = PlayerState.view
+        channelView.open(ref, inside)
+        PlayerState.view = 7
+    }
+    Connections {
+        target: CreatorNav
+        function onCreatorRequested(ref) { root.openCreatorView(ref) }
+    }
+    // a creator card's menu: Open, then Subscribe as every menu has it
+    function openCreatorMenu(ref, sx, sy) {
+        if (!ref || !ref.id) return
+        const acts = [{ label: "Open", act: () => root.openCreatorView(ref) }]
+        for (const a of root.creatorActs({ channelId: ref.id, channel: ref.name }))
+            if (a.label !== "Go to channel") acts.push(Object.assign({}, a, { rule: false }))
+        const links = root.channelLinkActs(ref)
+        if (links.length) links[0] = Object.assign({ rule: true }, links[0])
+        contextMenu.open(sx, sy, acts.concat(links))
+    }
+    // Copy link, Copy YouTube Music link, Open in browser for a creator or a card's ref
+    function channelLinkActs(c) {
+        return CreatorPage.linkActs(c, (t) => WindowCtl.copyToClipboard(t), (u) => Qt.openUrlExternally(u))
     }
 
     function isSingle(album) { return !!(album && album.browseId && album.kind === "Single") }
@@ -3812,7 +4116,8 @@ Window {
         })
     }
     // a playlist, album or single row's menu: what its click does not
-    function openPlaylistMenu(playlistId, title, album, sx, sy) {
+    // creator: { channelId, channel, artists, artistIds } of the row, when it names one
+    function openPlaylistMenu(playlistId, title, album, sx, sy, creator) {
         const acts = []
         if (root.isSingle(album))
             acts.push({ label: "Open", act: () => root.openPlaylistView(playlistId, title, null, album) })
@@ -3825,6 +4130,7 @@ Window {
         acts.push({ label: "Copy link", act: () => WindowCtl.copyToClipboard(album && album.browseId
                         ? "https://music.youtube.com/browse/" + album.browseId
                         : "https://www.youtube.com/playlist?list=" + playlistId) })
+        for (const a of root.creatorActs(creator)) acts.push(a)
         contextMenu.open(sx, sy, acts)
     }
 

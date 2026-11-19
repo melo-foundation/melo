@@ -9,6 +9,9 @@ import "barswap.js" as Swap
 // Wheel anywhere = volume ±0.05 with 1s toast. Click bar = seek.
 Rectangle {
     id: bar
+    readonly property string themeScope: "player"
+    // the editor's Player crumb: the ground shown, else the bar
+    readonly property Item themeGround: groundShown.role.length ? groundShown : bar
     // Each layout states its barHeight; root.barH drives the mini window and the
     // offsets around this bar, which never reads it.
     // settleLayout is the key this bar will settle on: through a mini toggle the
@@ -114,7 +117,7 @@ Rectangle {
         bottomRightRadius: card ? Theme.radiusLg : bar.edgeRadius
     }
     Ground { kind: bar.prevBacking; opacity: 1 - bar.groundT; visible: opacity > 0.01 }
-    Ground { kind: bar.shownBacking; opacity: bar.groundT; visible: opacity > 0.01 }
+    Ground { id: groundShown; kind: bar.shownBacking; opacity: bar.groundT; visible: opacity > 0.01 }
     // window corner rounding: the bar IS the window's bottom edge (and the
     // whole window in mini mode). The mini popup is a SEPARATE rounded card
     // (rounded top+bottom, small gap above), so the bar always keeps its own
@@ -128,6 +131,8 @@ Rectangle {
     // there's nothing above, and a straight line across the rounded top reads
     // wrong (and the window border/outline handles the edge there).
     Surface { anchors.top: parent.top; width: parent.width; height: 1
+                readonly property string themeScope: "bar.divider"
+                readonly property string themeLabel: "Bar divider"
                 role: "border"; visible: !bar.mini && bar.backing === "surface" }
 
     signal queueToggle()
@@ -193,6 +198,8 @@ Rectangle {
     }
     Surface {
         id: volToast
+        readonly property string themeScope: "bar.volumeToast"
+        readonly property string themeLabel: "Volume toast"
         function show(t) { toastText.text = t; opacity = 1; toastTimer.restart() }
         anchors.horizontalCenter: parent.horizontalCenter
         y: bar.mini ? 4 : -34   // above the bar; inside it when the bar IS the window

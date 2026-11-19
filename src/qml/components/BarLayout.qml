@@ -176,6 +176,7 @@ Item {
         visible: opacity > 0.001
         Repeater {
             id: repMain
+            readonly property bool themeInstances: true   // the document's rows
             model: (lay.doc.rows || []).length
             BarRow {
                 required property int index
@@ -195,6 +196,7 @@ Item {
         visible: opacity > 0.001
         Repeater {
             id: repAlt
+            readonly property bool themeInstances: true
             model: lay.altRows.length
             BarRow {
                 required property int index

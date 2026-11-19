@@ -18,6 +18,15 @@ import * as plug from "../plugins/manager";
 import { pluginSettings, setPluginSetting } from "../plugins/settings-store";
 import { EMPTY_GRANTS } from "../plugins/permissions";
 import { createPresence } from "../discord";
+import { startLibraryBackfill, fetchVideoChannel } from "../channel-backfill";
+import * as cr from "../creators";
+import * as ct from "../creator-tabs";
+import { registerSubscriptionHandlers, profileRenamed, profileDeleted } from "./subscriptions";
+
+
+import type { CookieSource } from "../settings";
+
+
 
 const ck = () => {
   const s = loadSettings();
@@ -30,7 +39,13 @@ const source = (): it.DataSource => loadSettings().homeSource === "ytmusic" ? "y
 let jobSeq = 0;
 const jobId = (prefix: string) => `${prefix}-${++jobSeq}`;
 
+// the channel backfill starts 20 s after launch, off the startup path
+const BACKFILL_DELAY_MS = 20_000;
+
 export function registerHandlers(): void {
+  setTimeout(() => startLibraryBackfill(lib, st.streamsResolving, () => notify("library/changed", {}), log),
+             BACKFILL_DELAY_MS).unref?.();
+  registerSubscriptionHandlers();
   const discord = createPresence({ log: (m) => log(m) });
   discord.setEnabled(loadSettings().discordStatus === true);
   // --- YouTube data ---
@@ -52,7 +67,12 @@ export function registerHandlers(): void {
   method("yt/recommendedContinuation", ({ token }) => it.fetchRecommendedContinuation(token, ...ck()));
   method("yt/getNext", ({ videoId }) => it.nextFrom(source(), videoId, ...ck()));
   method("yt/nextContinuation", ({ token }) => it.nextContinuationFrom(token, ...ck()));
-  method("yt/getStream", ({ videoId, fresh }) => st.fetchStreamUrl(videoId, { fresh: fresh === true }));
+  method("yt/getStream", async ({ videoId, fresh }) => {
+    const r = await st.fetchStreamUrl(videoId, { fresh: fresh === true });
+    // a library entry saved without its channel learns it from the resolve
+    if (r.ok && r.channelId && lib.noteChannelId(videoId, r.channelId)) notify("library/changed", {});
+    return r;
+  });
   method("yt/getVideoStream", ({ videoId, maxHeight, codecs }) =>
     st.fetchVideoStreamUrl(videoId, Number(maxHeight) || 720, parseCodecs(codecs)));
   method("lyrics/get", ({ videoId, artist, title, album, duration }) =>
@@ -63,6 +83,22 @@ export function registerHandlers(): void {
   method("yt/getAlbum", ({ browseId, playlistId }) => st.fetchAlbumTracks(browseId, playlistId ?? ""));
   // scroll pagination: cursor comes from getPlaylistTracks, "" when exhausted
   method("yt/getPlaylistMore", ({ cursor, count }) => st.moreList(cursor, count ?? 60));
+
+  // --- Creators: any channel id, normalized; the artist page's sections; the channel's tabs ---
+  const who = () => [...ck()] as [CookieSource, string, string];
+  const finders = {
+    byVideo: async (v: string) => { const a = await fetchVideoChannel(v); return a.kind === "found" ? a.channelId : ""; },
+    byName: lib.channelIdForName,
+    search: (n: string) => cr.searchArtistId(n, who()),
+  };
+  method("creator/resolve", (p: any) => cr.resolveCreator({ id: p?.id, name: p?.name, videoId: p?.videoId }, who(), finders));
+  method("creator/sections", ({ id }) => cr.artistSections(String(id ?? ""), who()));
+  method("creator/about", ({ id }) => cr.creatorAbout(String(id ?? ""), who()).then((about) => ({ about })));
+  method("creator/topSongs", ({ id, limit }) => cr.topSongs(String(id ?? ""), who(), Number(limit ?? 20)).then((items) => ({ items })));
+  method("creator/discography", ({ browseId, params, lang }) =>
+    ct.discography(String(browseId ?? ""), String(params ?? ""), who(), String(lang ?? "")).then((releases) => ({ releases })));
+  method("creator/tab", ({ id, tab }) => ct.channelTab(String(id ?? ""), tab, who()));
+  method("creator/tabMore", ({ id, token }) => ct.channelTabMore(String(id ?? ""), String(token ?? ""), who()));
 
   // --- Radio ---
   method("radio/start", ({ playlistId, startIndex }) => st.startSongRadio(playlistId, startIndex));
@@ -255,9 +291,11 @@ export function registerHandlers(): void {
     st.resetSession();
   });
   method("cookies/create", ({ name }) => gc.createProfile(gc.checkProfileName(name)));
-  method("cookies/delete", ({ name }) => gc.deleteProfile(gc.checkProfileName(name)));
-  method("cookies/rename", ({ oldName, newName }) =>
-    gc.renameProfile(gc.checkProfileName(oldName), gc.checkProfileName(newName)));
+  method("cookies/delete", ({ name }) => { const n = gc.checkProfileName(name); gc.deleteProfile(n); profileDeleted(n); });
+  method("cookies/rename", ({ oldName, newName }) => {
+    const o = gc.checkProfileName(oldName), n = gc.checkProfileName(newName);
+    gc.renameProfile(o, n); profileRenamed(o, n);
+  });
 
   // --- Audio analysis ---
   method("audio/detectSilence", ({ source, duration, thresholdDb, scanStart, scanEnd, videoId }) => {
@@ -286,7 +324,10 @@ export function registerHandlers(): void {
     // Every identity switch passes through here — the title bar's account menu
     // and the settings window's profile picker alike — so the caches are
     // dropped once, here, rather than at each call site that could forget.
-    if (touchesCookieIdentity(patch ?? {})) it.clearCookieCache();
+    if (touchesCookieIdentity(patch ?? {})) {
+      it.clearCookieCache();
+      notify("subs/changed", {});   // another identity, another list
+    }
     if (patch && "discordStatus" in patch) discord.setEnabled(saved.discordStatus === true);
     return saved;
   });
@@ -326,7 +367,10 @@ export function registerHandlers(): void {
   method("plugins/settingFiles", ({ id, key }) => ({ files: plug.pluginSettingFiles(id, key) }));
   method("plugins/setSetting", ({ id, key, value }) => {
     const p = plug.listPlugins().find((x) => x.id === id);
-    return { values: p ? setPluginSetting(id, p.settings, key, value) : {} };
+    if (!p) return { values: {} };
+    const values = setPluginSetting(id, p.settings, key, value);
+    plug.pushPluginSettings(id, values);
+    return { values };
   });
   method("plugin/search", ({ sourceId, query, continuation }) => plug.pluginSearch(sourceId, query, continuation));
   // wrap in the { ok, ... } envelope onStreamResolved expects (parity with

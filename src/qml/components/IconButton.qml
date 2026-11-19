@@ -9,7 +9,12 @@ Item {
     property string name
     property real size: Theme.glyph(14)    // the icon's, not the face's
     property string ink: ""
-    property color color: ink.length > 0 ? Theme[ink] : "#aaaaaa"
+    // the ink as its innermost scope has it, as Icon reads it
+    property color color: {
+        if (ink.length === 0) return "#aaaaaa"
+        const k = Theme.scoped(ink, root)
+        return k === ink ? Theme[ink] : Theme.inkColour(k)
+    }
     property real strokeWidth: 2
     property bool framed: false
     property string face: "button"   // the face's kind for Theme.faceOf: a close button has its own

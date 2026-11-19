@@ -10,6 +10,8 @@ Item {
     property string leftLabel: "Visualizer"
     property string rightLabel: "Video"
     signal picked(bool video)
+    readonly property string themeScope: "media.mode"
+    readonly property string themeLabel: leftLabel + " · " + rightLabel
     readonly property bool segmented: Theme.toggles === "segment"
     // the segment track draws this far around the strip, on every side
     readonly property real pad: segmented ? Theme.tabTrackPad : 0
@@ -19,6 +21,7 @@ Item {
     SegmentTrack { strip: row; style: Theme.toggles }
     component Seg: SelectTab {
         property bool isVideo: false
+        readonly property string themeScope: root.themeScope + (isVideo ? ".video" : ".visualizer")
         style: Theme.toggles
         active: root.video === isVideo
         hover: segMa.containsMouse; pressed: segMa.pressed

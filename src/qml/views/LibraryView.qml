@@ -71,7 +71,9 @@ Item {
     }
     function rowTrack(m) {
         return { id: m.trackId, title: m.title, channel: m.channel,
-                 duration: m.duration, thumbnail: m.thumbnail }
+                 duration: m.duration, thumbnail: m.thumbnail,
+                 channelId: m.channelId || "", channelName: m.channelName || "",
+                 artists: m.artists || [], artistIds: m.artistIds || [] }
     }
     function shuffled(arr) {
         const a = arr.slice()
@@ -316,8 +318,12 @@ Item {
                     spacing: Theme.gap(10)
                     anchors.verticalCenter: parent.verticalCenter
                     InkText { text: "Library"; ink: "text"
+                           readonly property string themeScope: "library.heading"
+                           readonly property string themeLabel: "Library heading"
                            font { pixelSize: Theme.fs(16); weight: Theme.weightBold; family: Theme.fontFamily } }
                     InkText {
+                        readonly property string themeScope: "library.downloaded"
+                        readonly property string themeLabel: "Downloaded count"
                         anchors.baseline: parent.children[0].baseline
                         text: Library.downloadedCount + "/" + Library.totalCount + " downloaded"
                         ink: "textFaint"
@@ -326,6 +332,7 @@ Item {
                 }
                 PushButton {
                     id: playAllBtn
+                    readonly property string themeScope: "library.playAll"
                     anchors.right: parent.right
                     anchors.verticalCenter: parent.verticalCenter
                     visible: Library.totalCount > 0
@@ -345,7 +352,9 @@ Item {
             Item {
                 width: parent.width
                 height: 28
-                SegmentTrack { strip: sortRow; style: Theme.chips }
+                SegmentTrack { strip: sortRow; style: Theme.chips
+                               readonly property string themeScope: "library.sort"
+                               readonly property string themeLabel: "Sort track" }
                 Row {
                     id: sortRow
                     spacing: Theme.chips === "segment" ? 0 : Theme.gap(2)
@@ -353,6 +362,8 @@ Item {
                     component SortBtn: SelectTab {
                         property string key
                         property string name
+                        readonly property string themeScope: "library.sort." + key
+                        readonly property string themeLabel: "Sort by " + name
                         active: Library.sortKey === key
                         hover: sbMa.containsMouse; pressed: sbMa.pressed
                         style: Theme.chips
@@ -371,6 +382,7 @@ Item {
                     SortBtn { key: "duration"; name: "Duration" }
                 }
                 LayoutToggle {
+                    themeScope: "library.layout"
                     anchors.right: parent.right
                     anchors.verticalCenter: parent.verticalCenter
                     layout: view.layout
@@ -456,6 +468,8 @@ Item {
             required property var model
             width: Math.max(0, list.width - Theme.mainScrollGutter)
             height: Theme.sp(list.compact ? 26 : GridUi.rowH(width))
+            readonly property string themeElement: "listRow"
+            readonly property string themeScope: "row"
             radius: Theme.radiusMd
             role: view.isActive(model) ? "selected"
                  : ma.containsMouse ? "hover" : ""
@@ -499,16 +513,34 @@ Item {
                     ScrollText { width: parent.width; text: row.model.title; ink: "text"
                                  hoverSource: ma
                                  font { pixelSize: Theme.fs(13); weight: Theme.weightMedium; family: Theme.fontFamily } }
-                    ScrollText {
+                    Item {
                         width: parent.width
-                        // artist and album: the artist alone reads as an
-                        // empty line at a wide column
-                        text: (row.model.downloading ? "downloading… · " : "")
-                              + row.model.channel
-                              + (row.model.album ? " · " + row.model.album : "")
-                        ink: row.model.downloading ? "highlight" : "textDim"
-                        hoverSource: ma
-                        font { pixelSize: Theme.fs(11); family: Theme.fontFamily }
+                        height: rowMeta.height
+                        ScrollText {
+                            id: rowMeta
+                            width: parent.width
+                            visible: !rowLinks.showing
+                            // artist and album: the artist alone reads as an
+                            // empty line at a wide column
+                            text: (row.model.downloading ? "downloading… · " : "")
+                                  + row.model.channel
+                                  + (row.model.album ? " · " + row.model.album : "")
+                            ink: row.model.downloading ? "highlight" : "textDim"
+                            hoverSource: ma
+                            font { pixelSize: Theme.fs(11); family: Theme.fontFamily }
+                        }
+                        // hovered, each artist's name opens its channel
+                        ArtistLine {
+                            id: rowLinks
+                            width: parent.width
+                            anchors.verticalCenter: parent.verticalCenter
+                            plainShown: false
+                            active: ma.containsMouse && !row.model.downloading
+                            names: row.model.artists || []
+                            ids: row.model.artistIds || []
+                            suffix: row.model.album ? " · " + row.model.album : ""
+                            font.pixelSize: Theme.fs(11); font.family: Theme.fontFamily
+                        }
                     }
                 }
                 Row {   // added · downloaded · duration, as one group
@@ -574,7 +606,11 @@ Item {
                     if (containsMouse) view.hoveredTrackId = row.model.trackId
                     else if (view.hoveredTrackId === row.model.trackId) view.hoveredTrackId = ""
                 }
+                cursorShape: rowLinks.hot >= 0 ? Qt.PointingHandCursor : Qt.ArrowCursor
+                onPositionChanged: (m) => rowLinks.track(ma, m.x, m.y)
                 onClicked: (m) => {
+                    const ref = m.button === Qt.LeftButton ? rowLinks.pick(ma, m.x, m.y) : null
+                    if (ref) { if (typeof CreatorNav !== "undefined") CreatorNav.openCreator(ref); return }
                     const p = ma.mapToItem(null, m.x, m.y)
                     if (m.button === Qt.RightButton) view.openRowMenu(row.model, p.x, p.y)
                     else Player.playTrackData(view.rowTrack(row.model))
@@ -582,7 +618,9 @@ Item {
             }
         }
     }
-    MScrollBar { id: listBar; scroller: list; mainWindow: true }
+    MScrollBar { id: listBar; scroller: list; mainWindow: true
+                 readonly property string themeScope: "library.listScrollbar"
+                 readonly property string themeLabel: "Library scrollbar" }
 
     // ---------- tracks: grid ----------
     GridView {
@@ -696,12 +734,16 @@ Item {
             }
         }
     }
-    MScrollBar { id: gridBar; scroller: grid; mainWindow: true }
+    MScrollBar { id: gridBar; scroller: grid; mainWindow: true
+                 readonly property string themeScope: "library.gridScrollbar"
+                 readonly property string themeLabel: "Library grid scrollbar" }
 
     // An empty library and an empty search are different pages: this counts
     // what the filter left, so a search matching nothing shows a message
     // rather than a blank page.
     InkText {
+        readonly property string themeScope: "library.noResults"
+        readonly property string themeLabel: "No results"
         anchors.centerIn: parent
         visible: Library.totalCount > 0
                  && Library.tracks.count === 0
@@ -713,6 +755,8 @@ Item {
     }
 
     Column {
+        readonly property string themeScope: "library.empty"
+        readonly property string themeLabel: "Library is empty"
         anchors.centerIn: parent
         visible: Library.totalCount === 0
         spacing: Theme.gap(6)

@@ -86,13 +86,29 @@ ShaderEffect {
     property vector4d rad: host && host.rad ? host.rad : Qt.vector4d(-1, -1, -1, -1)
     property vector4d par2: Qt.vector4d(ownAt(0), ownAt(1), ownAt(2), ownAt(3))
     property vector4d par3: Qt.vector4d(ownAt(4), ownAt(5), ownAt(6), ownAt(7))
+    // imagefill only: pixels, scale, repeat, and the window's device pixel ratio
+    property vector4d par4: lImage ? Qt.vector4d(ownAt(8), ownAt(9), ownAt(10),
+                                                 host.Window.window ? host.Window.window.devicePixelRatio : 1)
+                                   : Qt.vector4d(0, 0, 0, 1)
     // Only a moving layer binds the clock. One moving palette entry runs the clock,
     // and every bound fill would re-upload a uniform each frame that its shader
     // multiplies by zero speed; even a ternary on the clock is a JS evaluation per
     // layer per frame (96,776 in a four-second drag).
-    readonly property bool animated: Theme.fillMoves(lKind, lPrm)
+    // A plain colour ignores the clock, and so does a layer with nothing to draw.
+    readonly property bool animated: Theme.isStyled(lKind) && Theme.fillMoves(lKind, lPrm)
     // The short-circuit drops the dependency on Theme.clock while the host is
     // not visible; a hidden page's fills re-evaluating this every tick measured
     // 78% of binding evaluations at 1000 tracks / 250 albums.
-    property real time: animated && host.visible ? Theme.clock : 0
+    readonly property bool live: animated && host.visible && host.width > 0 && host.height > 0
+    property real time: live ? Theme.clock : 0
+    // Theme.movingLive runs the clock: this layer's share of it
+    property bool counted: false
+    function recount() {
+        if (live === counted) return
+        counted = live
+        Theme.movingLive += live ? 1 : -1
+    }
+    onLiveChanged: recount()
+    Component.onCompleted: recount()
+    Component.onDestruction: if (counted) { counted = false; Theme.movingLive -= 1 }
 }

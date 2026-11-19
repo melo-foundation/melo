@@ -5,6 +5,9 @@ import ".."
 // meta.
 Rectangle {
     id: tile
+    // what Edit appearance calls it
+    readonly property string themeElement: "card"
+    readonly property string themeScope: "card"
 
     property string title_
     property string meta_

@@ -221,6 +221,8 @@ Window {
         radius: Theme.windowRadius
     }
     Surface {   // the page below the title bar, as the main window's below its header
+        readonly property string themeScope: "tags.page"
+        readonly property string themeLabel: "Page"
         anchors.fill: parent
         anchors.topMargin: titleBar.height
         role: "page"
@@ -229,6 +231,8 @@ Window {
         visible: Theme.hasPage
     }
     Surface {   // the window border, above the title bar, as in the other windows
+        readonly property string themeScope: "tags.border"
+        readonly property string themeLabel: "Window border"
         anchors.fill: parent
         role: ""
         radius: Theme.windowRadius
@@ -240,6 +244,8 @@ Window {
 
     Surface {   // title bar
         id: titleBar
+        readonly property string themeScope: "tags.titleBar"
+        readonly property string themeLabel: "Title bar"
         width: parent.width
         height: Theme.titleBarH
         role: "title"
@@ -247,6 +253,8 @@ Window {
         topRightRadius: Theme.windowRadius
         MouseArea { anchors.fill: parent; onPressed: editor.startSystemMove() }
         InkText {
+            readonly property string themeScope: "tags.heading"
+            readonly property string themeLabel: "Window heading"
             anchors.verticalCenter: parent.verticalCenter
             anchors.verticalCenterOffset: (Theme.inset("title", "top") - Theme.inset("title", "bottom")) / 2
             anchors.left: parent.left; anchors.leftMargin: Theme.inset("title", "left")
@@ -255,6 +263,8 @@ Window {
             font { pixelSize: Theme.fs(12); family: Theme.fontFamily; weight: Theme.weightMedium }
         }
         Item {
+            readonly property string themeScope: "tags.close"
+            readonly property string themeLabel: "Close"
             anchors.right: parent.right; anchors.rightMargin: Theme.inset("title", "right")
             anchors.verticalCenter: parent.verticalCenter
             anchors.verticalCenterOffset: (Theme.inset("title", "top") - Theme.inset("title", "bottom")) / 2
@@ -288,6 +298,8 @@ Window {
 
             // original info + art
             Row {
+                readonly property string themeScope: "tags.original"
+                readonly property string themeLabel: "Original info"
                 width: parent.width
                 spacing: Theme.gap(10)
                 Surface {
@@ -328,6 +340,8 @@ Window {
 
             // heuristic suggestion
             Surface {
+                readonly property string themeScope: "tags.suggestion"
+                readonly property string themeLabel: "Suggestion"
                 visible: editor.suggestion !== null
                 width: parent.width
                 height: sugRow.implicitHeight + 12
@@ -362,6 +376,7 @@ Window {
             // fields
             component MField: Item {
                 property alias label: lbl.text
+                property string themeScope
                 property alias value: input.text
                 property alias readOnly: input.readOnly
                 signal edited(string v)
@@ -403,14 +418,16 @@ Window {
                     }
                 }
             }
-            MField { label: "Artist"; value: editor.fArtist; onEdited: (v) => editor.fArtist = v }
-            MField { label: "Title";  value: editor.fTitle;  onEdited: (v) => editor.fTitle = v }
-            MField { label: "Album";  value: editor.fAlbum;  onEdited: (v) => editor.fAlbum = v }
-            MField { label: "Year";   value: editor.fYear;   onEdited: (v) => editor.fYear = v }
-            MField { label: "Genre";  value: editor.fGenre;  onEdited: (v) => editor.fGenre = v }
-            MField { label: "YouTube"; value: editor.fLink; readOnly: !editor.isLocal
+            MField { label: "Artist"; themeScope: "tags.artist"; value: editor.fArtist; onEdited: (v) => editor.fArtist = v }
+            MField { label: "Title"; themeScope: "tags.title";  value: editor.fTitle;  onEdited: (v) => editor.fTitle = v }
+            MField { label: "Album"; themeScope: "tags.album";  value: editor.fAlbum;  onEdited: (v) => editor.fAlbum = v }
+            MField { label: "Year"; themeScope: "tags.year";   value: editor.fYear;   onEdited: (v) => editor.fYear = v }
+            MField { label: "Genre"; themeScope: "tags.genre";  value: editor.fGenre;  onEdited: (v) => editor.fGenre = v }
+            MField { label: "YouTube"; themeScope: "tags.youtube"; value: editor.fLink; readOnly: !editor.isLocal
                      onEdited: (v) => { editor.fLink = v; editor.linkError = "" } }
             InlineError {
+                readonly property string themeScope: "tags.linkError"
+                readonly property string themeLabel: "Link error"
                 readonly property var t: editor.linkError.length ? ErrorText.metadataLink(editor.linkError) : null
                 objectName: "linkError"
                 width: Math.min(implicitWidth, col.width); height: implicitHeight
@@ -422,6 +439,8 @@ Window {
             // the audio this entry plays; replacing it keeps the entry, so a
             // YouTube track still counts as its video
             Item {
+                readonly property string themeScope: "tags.file"
+                readonly property string themeLabel: "File"
                 width: col.width
                 height: 26
                 InkText {
@@ -445,6 +464,8 @@ Window {
                        label: "Replace…"; onClicked: audioDialog.open() }
             }
             InlineError {
+                readonly property string themeScope: "tags.fileError"
+                readonly property string themeLabel: "File error"
                 readonly property var t: editor.fileError.length ? ErrorText.metadataFile(editor.fileError) : null
                 objectName: "fileError"
                 width: Math.min(implicitWidth, col.width); height: implicitHeight
@@ -460,6 +481,8 @@ Window {
 
             // art source
             Item {
+                readonly property string themeScope: "tags.art"
+                readonly property string themeLabel: "Art"
                 width: parent.width
                 height: 26
                 InkText {
@@ -502,10 +525,14 @@ Window {
                     spacing: Theme.gap(8)
                     anchors.verticalCenter: parent.verticalCenter
                     EBtn { label: editor.lookupLoading ? "Looking up…" : "Lookup"
+                        readonly property string themeScope: "tags.lookup"
+                        readonly property string themeLabel: "Lookup"
                            // a lookup already out: nothing to press until it lands
                            enabled: !editor.lookupLoading
                            onClicked: editor.doLookup() }
                     InlineError {
+                        readonly property string themeScope: "tags.lookupError"
+                        readonly property string themeLabel: "Lookup error"
                         objectName: "lookupError"
                         anchors.verticalCenter: parent.verticalCenter
                         width: implicitWidth; height: implicitHeight
@@ -517,15 +544,19 @@ Window {
                     spacing: Theme.gap(8)
                     anchors.right: parent.right
                     anchors.verticalCenter: parent.verticalCenter
-                    EBtn { label: "Clear"; onClicked: editor.clearMeta() }
-                    EBtn { label: "Cancel"; onClicked: editor.visible = false }
-                    EBtn { label: "Save"; accent: true; onClicked: editor.save() }
+                    EBtn { label: "Clear"; onClicked: editor.clearMeta()
+                           readonly property string themeScope: "tags.clear" }
+                    EBtn { label: "Cancel"; onClicked: editor.visible = false
+                           readonly property string themeScope: "tags.cancel" }
+                    EBtn { label: "Save"; accent: true; onClicked: editor.save()
+                           readonly property string themeScope: "tags.save" }
                 }
             }
         }
     }
 
     DropMenu { id: mdMenu }
+    Binding { target: editor.contentItem; property: "objectName"; value: "scope:tags" }   // Theme.scopeName
 
     Shortcut { sequence: "Escape"; enabled: editor.visible; onActivated: editor.visible = false }
 }

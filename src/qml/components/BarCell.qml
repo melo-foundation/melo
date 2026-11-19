@@ -1,12 +1,16 @@
 import QtQuick
 import "barcells"
 import ".."
+import "barkeys.js" as Keys
 
 // One cell of a bar row: an element the document names, loaded by type. The row
 // lays it out; this says how wide it wants to be and whether it is drawn. Each
 // kind is a file under barcells/ plus one line below.
 Item {
     id: cell
+    // bar.<id> for a button, bar.<type> for the rest: one cell can differ from the next
+    readonly property string themeScope: "bar." + (doc.id || type)
+    readonly property string themeLabel: Keys.cellLabel(doc, typeof BarButtons !== "undefined" ? BarButtons : null)
     property var doc: ({})
     // the ink the row asks its words to take, if it asks for one
     property string ink: ""

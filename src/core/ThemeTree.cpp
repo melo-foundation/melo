@@ -292,6 +292,9 @@ QJsonObject placeRef(const Rgb& place, const TintDef& tint, const QString& id) {
         r["dc"] = (std::abs(t.shiftC) < 1e-6 ? p.C : p.C / t.shiftC) - base;
         r["hue"] = std::fmod(p.h - t.shiftH + 720, 360);
     }
+    // alpha as colour: the place's own over the tint's, so it looks the same; at most 1 (it then
+    // draws at the tint's), and against a tint at 0 its own alpha (it draws nothing until the tint rises)
+    if (t.colour.ok && t.colour.a < 1) r["a"] = t.colour.a <= 0 ? place.a : std::min(1.0, place.a / t.colour.a);
     return r;
 }
 Rgb placeColour(const QJsonObject& ref, const TintDef& tint, double alpha) {
@@ -778,7 +781,10 @@ QJsonObject withLiterals(const QJsonObject& palette, const TintMap& tints) {
             const auto t = tints.constFind(g.toObject().value("id").toString());
             if (t == tints.constEnd()) return QJsonValue(QJsonValue::Undefined);
             const Rgb lit = parseHex(c.toString());
-            return QJsonObject{{"colour", toHex(placeColour(g.toObject(), *t, lit.ok ? lit.a : 1))}, {"tint", g}};
+            QJsonObject ref = g.toObject();
+            // the literal is drawn at the tint's alpha: the slot's own goes in the ref
+            if (t->colour.ok && t->colour.a < 1 && !ref.value("a").isDouble()) ref["a"] = lit.ok ? lit.a : 1.0;
+            return QJsonObject{{"colour", toHex(placeColour(ref, *t, lit.ok ? lit.a : 1))}, {"tint", ref}};
         });
     }
     return out;

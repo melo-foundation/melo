@@ -161,11 +161,38 @@ void ThemeStore::writeOverrides(const QVariantMap& set, const QStringList& unset
     applyPalette();
     rebuildSettings();
 }
+// the overrides hold these values already: writing them changes nothing
+bool ThemeStore::overridesHold(const QVariantMap& set) const {
+    if (recordAdvanced_ && !wornColour().isEmpty()) return false;
+    const QVariantMap over = settings_->uiGet("paletteOverrides", QVariantMap{}).toMap();
+    for (auto it = set.constBegin(); it != set.constEnd(); ++it) {
+        const auto o = over.constFind(it.key());
+        if (o == over.constEnd() || QJsonValue::fromVariant(o.value()) != QJsonValue::fromVariant(it.value())) return false;
+    }
+    return true;
+}
 // the scopes a reach reads from: the reach and those outside it in the chain
 static QStringList reachScopes(const QString& scope, const QStringList& chain) {
     if (scope.isEmpty()) return {};
     const int at = chain.indexOf(scope);
     return at >= 0 ? chain.mid(at) : QStringList{scope};
+}
+// A write at a reach shows on the thing picked: the scopes of its chain inside the reach drop
+// their own entry for the kind (a theme's title.account entry under "everywhere"). The window is
+// everywhere, and scopes off the chain keep theirs (a player bar's own ink on its own face).
+void ThemeStore::giveWayInside(QVariantMap& set, QStringList& unset, const QString& selector, const QString& scope,
+                               const QString& part, const QStringList& chain) const {
+    const int at = scope.isEmpty() ? int(chain.size()) : int(chain.indexOf(scope));
+    if (at <= 0) return;
+    const QJsonObject theme = themeTree(wornTheme());
+    const QVariantMap over = settings_->uiGet("paletteOverrides", QVariantMap{}).toMap();
+    for (const QString& s : chain.mid(0, at)) {
+        if (s.isEmpty() || s == QLatin1String("window")) continue;
+        const QString k = ThemeFormat::selectorKey(selector, part, s);
+        if (set.contains(k)) continue;
+        if (theme.contains(k)) set[k] = QVariant::fromValue(nullptr);
+        else if (over.contains(k)) unset << k;
+    }
 }
 // the tints a key resolves with: the theme's, re-bound by the scope it sits in
 static ThemeFormat::TintMap tintsIn(const QJsonObject& raw, const QString& key, const QJsonArray& tints) {
@@ -185,13 +212,24 @@ QJsonObject ThemeStore::winningEntry(const QString& selector, const QString& sco
     const QJsonObject raw = rawPalette();
     const ThemeFormat::Hit h = ThemeFormat::resolveScoped(raw, selector, reachScopes(scope, chain), part);
     if (h.key.isEmpty()) return {};
+    if (!ThemeFormat::parseSelector(h.key).scope.isEmpty() && followsOut(h.entry, selector)) {
+        // one scope out's entry, wearing this one's effect: an edit here starts from what shows
+        const QStringList rs = reachScopes(scope, chain);
+        const int at = int(rs.indexOf(ThemeFormat::parseSelector(h.key).scope));
+        QJsonObject outer = winningEntry(selector, at >= 0 ? rs.value(at + 1) : QString(), part, chain);
+        const QJsonValue ef = h.entry.toObject().value(QStringLiteral("effect"));
+        if (ef.isObject()) {
+            const QJsonValue e = outer.value(QStringLiteral("entry"));
+            QJsonObject o = e.isObject() ? e.toObject() : QJsonObject{{"colour", e}};
+            o[QStringLiteral("effect")] = ef;
+            outer[QStringLiteral("entry")] = o;
+        }
+        return outer;
+    }
     // its literals as they draw now, refs kept, so an edit starts from what shows
     const QJsonObject one = ThemeFormat::withLiterals(QJsonObject{{h.key, h.entry}}, tintsIn(raw, h.key, currentTints()));
     return QJsonObject{{"key", h.key}, {"entry", one.value(h.key)}};
 }
-// "A+B": a family of kinds an edit at one reach writes together (the title
-// bar's buttons and its close); a plain selector is a family of one
-static QStringList familyOf(const QString& selector) { return selector.split(QLatin1Char('+'), Qt::SkipEmptyParts); }
 QVariantMap ThemeStore::nodeValue(const QString& selector, const QString& scope, const QString& part,
                                   const QStringList& chain) const {
     if (selector.contains(QLatin1Char('+'))) return nodeValue(familyOf(selector).value(0), scope, part, chain);
@@ -205,6 +243,14 @@ QVariantMap ThemeStore::nodeValue(const QString& selector, const QString& scope,
         out["colour"] = QString();
         out["slots"] = QVariantList{};
         return out;
+    }
+    if (!ThemeFormat::parseSelector(h.key).scope.isEmpty() && followsOut(h.entry, selector)) {
+        // drawn as one scope out draws it: that value, this place's key
+        const QStringList rs = reachScopes(scope, chain);
+        const int at = int(rs.indexOf(ThemeFormat::parseSelector(h.key).scope));
+        QVariantMap outer = nodeValue(selector, at >= 0 ? rs.value(at + 1) : QString(), part, chain);
+        for (const char* k : {"key", "set", "from", "edited"}) outer[QLatin1String(k)] = out.value(QLatin1String(k));
+        return outer;
     }
     const QJsonValue lit = ThemeFormat::withLiterals(QJsonObject{{h.key, h.entry}}, tintsIn(raw, h.key, currentTints())).value(h.key);
     out["colour"] = ThemeFormat::firstColour(lit);
@@ -246,8 +292,14 @@ QStringList ThemeStore::scopeKeys(const QString& scope) const {
     return out;
 }
 void ThemeStore::setNode(const QString& selector, const QString& scope, const QString& part,
-                         const QVariant& entry) {
-    if (selector.contains(QLatin1Char('+'))) { EditStep step(this); for (const QString& one : familyOf(selector)) setNode(one, scope, part, entry); return; }
+                         const QVariant& entry, const QStringList& chain, bool coverInside) {
+    const QVariant v = QJsonValue::fromVariant(unwrapJs(entry)).toVariant();
+    QVariantMap set;
+    for (const QString& one : selector.contains(QLatin1Char('+')) ? familyOf(selector) : QStringList{selector})
+        set[ThemeFormat::selectorKey(one, part, scope)] = v;
+    QStringList unset;
+    if (coverInside) giveWayInside(set, unset, selector, scope, part, chain);
+    if (unset.isEmpty() && overridesHold(set)) { endPreview(); return; }
     EditStep step(this);
     writeOverrides({{ThemeFormat::selectorKey(selector, part, scope),
                      QJsonValue::fromVariant(unwrapJs(entry)).toVariant()}});
@@ -277,22 +329,29 @@ QJsonValue ThemeStore::slotColoured(const QString& selector, const QString& scop
         const QString id = ref.value("id").toString();
         if (tm.contains(id)) e = ThemeFormat::assignTint(e, at, id, tm.value(id));
     }
-    return e;
+    return literalsAt(key, e);
 }
 void ThemeStore::setNodeColour(const QString& selector, const QString& scope, const QString& part,
-                               const QString& colour, const QStringList& chain, int slot) {
-    if (selector.contains(QLatin1Char('+'))) { EditStep step(this); for (const QString& one : familyOf(selector)) setNodeColour(one, scope, part, colour, chain, slot); return; }
+                               const QString& colour, const QStringList& chain, int slot, bool coverInside) {
+    if (selector.contains(QLatin1Char('+'))) { EditStep step(this); for (const QString& one : familyOf(selector)) setNodeColour(one, scope, part, colour, chain, slot, coverInside); return; }
     const QJsonValue e = slotColoured(selector, scope, part, colour, chain, slot);
-    if (e.isUndefined()) return;
+    if (e.isUndefined()) { endPreview(); return; }
+    QVariantMap set{{ThemeFormat::selectorKey(selector, part, scope), e.toVariant()}};
+    QStringList unset;
+    giveWayInside(set, unset, selector, scope, part, chain);
+    if (unset.isEmpty() && overridesHold(set)) return;
     EditStep step(this);
-    writeOverrides({{ThemeFormat::selectorKey(selector, part, scope), e.toVariant()}});
+    writeOverrides(set, unset);
 }
 // While the picker is open: what the screen would show with this value at the
 // reach (a whole entry, or one slot's colour), nothing written.
 void ThemeStore::previewNode(const QString& selector, const QString& scope, const QString& part, int slot,
-                             const QVariant& value, const QStringList& chain) {
+                             const QVariant& value, const QStringList& chain, bool coverInside) {
     const QVariant v = unwrapJs(value);
     QJsonObject raw = rawPalette();
+    // covering the places inside with their own colour: drawn as if they gave way
+    if (coverInside)
+        for (const QVariant& o : ownInside(selector, scope, part, chain)) raw.remove(o.toMap().value("key").toString());
     for (const QString& one : familyOf(selector)) {
         QJsonValue e;
         if (slot >= 0) e = slotColoured(one, scope, part, v.toString(), chain, slot);
@@ -313,7 +372,7 @@ void ThemeStore::previewTint(const QString& id, const QString& colour, const QSt
             }
     } else {
         QJsonObject o = raw.value(QLatin1Char('@') + scope).toObject();
-        o[id] = QJsonObject{{"colour", QColor(colour).name()}};
+        o[id] = QJsonObject{{"colour", tintEntry(colour)}};
         raw[QLatin1Char('@') + scope] = o;
     }
     showPreview(raw, tints);
@@ -325,15 +384,19 @@ void ThemeStore::showPreview(const QJsonObject& raw, const QJsonArray& tints) {
     publishPalette(resolved);
 }
 void ThemeStore::assignNodeTint(const QString& selector, const QString& scope, const QString& part,
-                                const QString& tintId, int slot, const QStringList& chain) {
-    if (selector.contains(QLatin1Char('+'))) { EditStep step(this); for (const QString& one : familyOf(selector)) assignNodeTint(one, scope, part, tintId, slot, chain); return; }
+                                const QString& tintId, int slot, const QStringList& chain, bool coverInside) {
+    if (selector.contains(QLatin1Char('+'))) { EditStep step(this); for (const QString& one : familyOf(selector)) assignNodeTint(one, scope, part, tintId, slot, chain, coverInside); return; }
     const QString key = ThemeFormat::selectorKey(selector, part, scope);
     const ThemeFormat::TintMap tm = tintsIn(rawPalette(), key, currentTints());
-    if (!tm.contains(tintId)) return;
-    EditStep step(this);
+    if (!tm.contains(tintId)) { endPreview(); return; }
     const QVariantMap now = nodeValue(selector, scope, part, chain);
     const QJsonValue seed = seedEntry(winningEntry(selector, scope, part, chain), now.value("colour").toString());
-    writeOverrides({{key, ThemeFormat::assignTint(seed, slot, tintId, tm.value(tintId)).toVariant()}});
+    QVariantMap set{{key, literalsAt(key, ThemeFormat::assignTint(seed, slot, tintId, tm.value(tintId))).toVariant()}};
+    QStringList unset;
+    giveWayInside(set, unset, selector, scope, part, chain);
+    if (unset.isEmpty() && overridesHold(set)) return;
+    EditStep step(this);
+    writeOverrides(set, unset);
 }
 void ThemeStore::unassignNodeTint(const QString& selector, const QString& scope, const QString& part,
                                   int slot, const QStringList& chain) {
@@ -367,15 +430,19 @@ void ThemeStore::releaseTintPlace(const QString& selector, const QString& scope,
     writeOverrides({{key, ThemeFormat::untint(seed, -1, tintId).toVariant()}});
 }
 void ThemeStore::setNodeOffsets(const QString& selector, const QString& scope, const QString& part,
-                                int slot, const QVariantMap& offsets, const QStringList& chain) {
-    if (selector.contains(QLatin1Char('+'))) { EditStep step(this); for (const QString& one : familyOf(selector)) setNodeOffsets(one, scope, part, slot, offsets, chain); return; }
-    EditStep step(this);
+                                int slot, const QVariantMap& offsets, const QStringList& chain, bool coverInside) {
+    if (selector.contains(QLatin1Char('+'))) { EditStep step(this); for (const QString& one : familyOf(selector)) setNodeOffsets(one, scope, part, slot, offsets, chain, coverInside); return; }
     const QString key = ThemeFormat::selectorKey(selector, part, scope);
     const QJsonValue seed = seedEntry(winningEntry(selector, scope, part, chain), {});
     QJsonValue e = ThemeFormat::setOffsets(seed, slot, QJsonObject::fromVariantMap(unwrapJs(offsets).toMap()));
     // the literal beside the ref follows the new offsets
-    e = ThemeFormat::withLiterals(QJsonObject{{key, e}}, tintsIn(rawPalette(), key, currentTints())).value(key);
-    writeOverrides({{key, e.toVariant()}});
+    e = literalsAt(key, e);
+    QVariantMap set{{key, e.toVariant()}};
+    QStringList unset;
+    giveWayInside(set, unset, selector, scope, part, chain);
+    if (unset.isEmpty() && overridesHold(set)) return;
+    EditStep step(this);
+    writeOverrides(set, unset);
 }
 void ThemeStore::resetNode(const QString& selector, const QString& scope, const QString& part) {
     if (selector.contains(QLatin1Char('+'))) { EditStep step(this); for (const QString& one : familyOf(selector)) resetNode(one, scope, part); return; }
@@ -462,27 +529,34 @@ void ThemeStore::setTint(const QString& id, const QString& colour) {
         if (o["id"].toString() != id) continue;
         o["colour"] = QColor(colour).name();
         list[i] = o;
-        writeTints(list);
-        return;
+        return true;
     }
+    return false;
+}
+void ThemeStore::setTint(const QString& id, const QString& colour) {
+    const QString written = tintEntry(colour);
+    if (written.isEmpty()) { endPreview(); return; }
+    QJsonArray list = currentTints();
+    if (editTintIn(list, id, [&](QJsonObject& o) { o["colour"] = written; }) && list != currentTints()) {
+        EditStep step(this);
+        writeTints(list);
+    } else endPreview();
 }
 void ThemeStore::setTintShift(const QString& id, double l, double c, double h, const QString& mode) {
     const bool set = mode == QLatin1String("set");
-    EditStep step(this);
     QJsonArray list = currentTints();
-    for (int i = 0; i < list.size(); ++i) {
-        QJsonObject o = list[i].toObject();
-        if (o["id"].toString() != id) continue;
+    const bool found = editTintIn(list, id, [&](QJsonObject& o) {
         if (!set && l == 0 && c == 1 && h == 0) o.remove("shift");
         else {
             QJsonObject sh{{"l", l}, {"c", c}, {"h", h}};
             if (set) sh["hmode"] = QStringLiteral("set");
             o["shift"] = sh;
         }
-        list[i] = o;
+    });
+    if (found && list != currentTints()) {
+        EditStep step(this);
         writeTints(list);
-        return;
-    }
+    } else endPreview();
 }
 // All colours: the tints with the shift entry set to (l, c, h), first; none drops it
 static QJsonArray withAllShift(QJsonArray list, double l, double c, double h, const QString& mode) {
@@ -588,15 +662,18 @@ QVariantMap ThemeStore::scopeTints(const QString& scope) const {
     return rawPalette().value(QLatin1Char('@') + scope).toObject().toVariantMap();
 }
 void ThemeStore::setScopeTint(const QString& scope, const QString& id, const QString& colour) {
-    if (!QColor(colour).isValid()) return;
-    EditStep step(this);
+    if (!QColor(colour).isValid()) { endPreview(); return; }
     QJsonObject o = rawPalette().value(QLatin1Char('@') + scope).toObject();
     o[id] = QJsonObject{{"colour", QColor(colour).name()}};
-    writeOverrides({{QLatin1Char('@') + scope, o.toVariantMap()}});
+    const QVariantMap set{{QLatin1Char('@') + scope, o.toVariantMap()}};
+    if (overridesHold(set)) { endPreview(); return; }
+    EditStep step(this);
+    writeOverrides(set);
 }
 void ThemeStore::resetScopeTint(const QString& scope, const QString& id) {
-    EditStep step(this);
     QJsonObject o = rawPalette().value(QLatin1Char('@') + scope).toObject();
+    if (!o.contains(id)) return;
+    EditStep step(this);
     o.remove(id);
     if (o.isEmpty()) writeOverrides({}, {QLatin1Char('@') + scope});
     else writeOverrides({{QLatin1Char('@') + scope, o.toVariantMap()}});

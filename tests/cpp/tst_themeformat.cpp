@@ -96,6 +96,42 @@ private slots:
             QVERIFY(ThemeFormat::isFloatingRole(QLatin1String(f)));
         QVERIFY(!ThemeFormat::isFloatingRole(QStringLiteral("card")));
     }
+    // the ground over the background becomes the background showing through it
+    void theGroundOverTheBackgroundBecomesItsOpacity() {
+        const QJsonObject bg{{"type", "orbs"}, {"opacity", 0.8}};
+        QJsonObject over{{"windowOverBackground", true}, {"background", bg},
+                         {"opacity", QJsonObject{{"window", 0.75}}}};
+        ThemeFormat::migrateGroundOrder(over, QJsonObject{{"window", "#101010"}});
+        QVERIFY(!over.contains("windowOverBackground"));
+        QCOMPARE(over["background"].toObject()["opacity"].toDouble(), 0.8 * 0.25);
+        // the master, and the colour's own alpha, when the window has no opacity of its own
+        QJsonObject master{{"windowOverBackground", true}, {"background", bg}, {"opacityScale", 0.5}};
+        ThemeFormat::migrateGroundOrder(master, QJsonObject{{"window", QJsonObject{{"colour", "#80101010"}}}});
+        QVERIFY(qAbs(master["background"].toObject()["opacity"].toDouble() - 0.8 * (1 - 0.5 * 128.0 / 255)) < 1e-6);
+        // under, or with nothing to show: only the key goes
+        QJsonObject under{{"windowOverBackground", false}, {"background", bg}};
+        ThemeFormat::migrateGroundOrder(under, {});
+        QCOMPARE(under, (QJsonObject{{"background", bg}}));
+        QJsonObject none{{"windowOverBackground", true}, {"background", QJsonObject{{"type", "none"}}}};
+        ThemeFormat::migrateGroundOrder(none, {});
+        QCOMPARE(none, (QJsonObject{{"background", QJsonObject{{"type", "none"}}}}));
+        QJsonObject plain{{"font", "Inter"}};
+        ThemeFormat::migrateGroundOrder(plain, {});
+        QCOMPARE(plain, (QJsonObject{{"font", "Inter"}}));
+    }
+    // All colours reaches colours inside a list or a CSS gradient
+    void aShiftReachesColoursInsideStrings() {
+        ThemeFormat::Shift s; s.h = 180;
+        const QString list = ThemeFormat::shiftAll(QJsonValue("#ff0000,#00ff00"), s).toString();
+        QCOMPARE(list.count(QLatin1Char(',')), 1);
+        QVERIFY(!list.contains("#ff0000"));
+        const QString css = ThemeFormat::shiftAll(QJsonValue("linear-gradient(135deg, #ff0000 0%, #0000ff 100%)"), s).toString();
+        QVERIFY(css.startsWith("linear-gradient(135deg, #"));
+        QVERIFY(css.contains(" 0%") && css.contains(" 100%"));
+        QVERIFY(!css.contains("#ff0000"));
+        QCOMPARE(ThemeFormat::shiftAll(QJsonValue("theme"), s).toString(), QStringLiteral("theme"));
+        QCOMPARE(ThemeFormat::shiftAll(QJsonValue("Red Hat #1"), s).toString(), QStringLiteral("Red Hat #1"));
+    }
 };
 
 QTEST_GUILESS_MAIN(TestThemeFormat)

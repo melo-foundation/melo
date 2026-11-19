@@ -9,6 +9,7 @@ import ".."
 // plugin-only; applyEqConfig leaves it alone.
 Window {
     id: win
+    Component.onCompleted: contentItem.objectName = "scope:eq"   // Theme.scopeName
     // A rounded corner is at most half its rectangle's height, so the title bar
     // draws less than the window radius when it is short; the ground and the
     // border above it follow what it draws, or the bar pokes past their curve
@@ -154,6 +155,8 @@ Window {
         bottomLeftRadius: Theme.windowRadiusBottom; bottomRightRadius: Theme.windowRadiusBottom
     }
     Surface {   // the page below the title bar, as the main window's below its header
+        readonly property string themeScope: "eq.page"
+        readonly property string themeLabel: "Page"
         anchors.fill: parent
         anchors.topMargin: titleBar.y + titleBar.height + win.titleGap
         anchors.leftMargin: win.shaped ? 0 : win.frL
@@ -196,6 +199,8 @@ Window {
 
     Surface {   // title bar
         id: titleBar
+        readonly property string themeScope: "eq.titleBar"
+        readonly property string themeLabel: "Title bar"
         x: Theme.borderTitle ? 0 : win.frL
         y: Theme.borderTitle ? 0 : win.frTop
         width: parent.width - (Theme.borderTitle ? 0 : win.frL + win.frR)
@@ -205,6 +210,8 @@ Window {
         topRightRadius: Math.min(win.titleCap, height / 2)
         MouseArea { anchors.fill: parent; onPressed: win.startSystemMove() }
         InkText {
+            readonly property string themeScope: "eq.heading"
+            readonly property string themeLabel: "Window heading"
             anchors.verticalCenter: parent.verticalCenter
             anchors.verticalCenterOffset: (Theme.inset("title", "top") - Theme.inset("title", "bottom")) / 2
             anchors.left: parent.left
@@ -214,6 +221,8 @@ Window {
             font { pixelSize: Theme.fs(Theme.titleFontSize); family: Theme.fontFamily; weight: Theme.titleWeight }
         }
         Item {
+            readonly property string themeScope: "eq.close"
+            readonly property string themeLabel: "Close"
             anchors.right: parent.right
             anchors.rightMargin: Theme.inset("title", "right") + win.cutTitleR - (Theme.borderTitle ? 0 : win.frR)
             // on whole pixels, as the main window's buttons are
@@ -244,6 +253,8 @@ Window {
         height: Theme.btnH
 
         Row {
+            readonly property string themeScope: "eq.enable"
+            readonly property string themeLabel: "EQ on"
             spacing: Theme.gap(10)
             anchors.verticalCenter: parent.verticalCenter
             Surface {   // EQ enable checkbox
@@ -268,6 +279,8 @@ Window {
             spacing: Theme.gap(6)
             SelectHead {   // preset select
                 id: presetMa
+                readonly property string themeScope: "eq.preset"
+                readonly property string themeLabel: "Preset"
                 label: win.presetLabels[win.preset] || win.preset
                 menu: eqMenu
                 onClicked: {
@@ -282,6 +295,8 @@ Window {
                 }
             }
             PushButton {   // reset
+                readonly property string themeScope: "eq.reset"
+                readonly property string themeLabel: "Reset"
                 label: "Reset"
                 onClicked: { win.preset = "flat"
                              win.bands = [0,0,0,0,0,0,0,0,0,0]
@@ -486,6 +501,8 @@ Window {
         }
 
         Surface {   // the tooltip over the hot node
+            readonly property string themeScope: "eq.value"
+            readonly property string themeLabel: "Band value"
             readonly property int i: win.dragIdx >= 0 ? win.dragIdx : win.hoverIdx
             readonly property real gain: i >= 0 ? (win.bands[i] || 0) : 0
             visible: i >= 0 && win.eqEnabled

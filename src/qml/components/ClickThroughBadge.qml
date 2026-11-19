@@ -6,6 +6,8 @@ import ".."
 // is its look: the glyph alone, a title-bar button, a pill or a tab.
 Item {
     id: badge
+    readonly property string themeScope: "window.unlock"
+    readonly property string themeLabel: "Click-through lock"
     signal released()
     readonly property string look: Theme.lockStyle
     width: look === "button" ? Theme.titleBtn : look === "pill" ? Theme.ctl(30)

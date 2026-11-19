@@ -10,6 +10,9 @@
 // Offscreen with no KWin, moveWindows() is a no-op and QWindow::setPosition is
 // the move, which makes group geometry observable.
 #include <QtTest>
+#include <QQmlComponent>
+#include <QQmlEngine>
+#include <QQuickItem>
 #include <QDBusConnection>
 #include <QDBusInterface>
 #include <QDBusReply>
@@ -1276,6 +1279,73 @@ private slots:
         fx.host->setActive(true, false);
         QCOMPARE(fx.at(QStringLiteral("eq")), eqAt);
         QCOMPARE(fx.at(QStringLiteral("pl")), plAt);
+    }
+
+    // `"backing"`: melo's item under the root, and the blur behind it while its
+    // glass is on, following the shape; a window without the field gets neither.
+    void aBackedWindowBlursBehindItsShape() {
+        WindowController wc;
+        PluginFixture fx;
+        QVERIFY(fx.prepare(&wc, nullptr));
+        QQmlEngine melo;   // stands in for melo's own engine and PluginBacking.qml
+        int made = 0;
+        fx.host->setBackingFactory([&](const QString& kind) -> QQuickItem* {
+            ++made;
+            QQmlComponent c(&melo);
+            c.setData("import QtQuick\nRectangle { color: \"red\"; property string kind; property bool glass: true; "
+                      "property real contrast: 1; property real saturation: 1 }\n", QUrl());
+            auto* item = qobject_cast<QQuickItem*>(c.create());
+            if (item) item->setProperty("kind", kind);
+            return item;
+        });
+        auto win = [](const QString& id, const QString& backing) {
+            QJsonObject o{{QStringLiteral("id"), id}, {QStringLiteral("qml"), QStringLiteral("window.qml")},
+                          {QStringLiteral("width"), 440}, {QStringLiteral("height"), 150}};
+            if (!backing.isEmpty()) o.insert(QStringLiteral("backing"), backing);
+            return o;
+        };
+        QJsonObject pass = win(QStringLiteral("pass"), QStringLiteral("menu"));
+        pass.insert(QStringLiteral("primary"), true);
+        {   // a root that leaves its background to the backing, as the docs ask
+            QFile f(QDir(fx.dir.path()).filePath(QStringLiteral("clear.qml")));
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write("import QtQuick\nItem { Rectangle { x: 200; y: 60; width: 40; height: 30; color: \"#00ff00\" } }\n");
+        }
+        pass.insert(QStringLiteral("qml"), QStringLiteral("clear.qml"));
+        const QJsonArray decls{pass, win(QStringLiteral("plain"), QString())};
+        QVERIFY2(fx.host->build(QJsonObject{{QStringLiteral("windows"), decls}}),
+                 qPrintable(fx.host->errorString()));
+        fx.host->setActive(true, false);
+        QCOMPARE(made, 1);
+        QQuickItem* backing = fx.host->backingItem(QStringLiteral("pass"));
+        QVERIFY(backing);
+        QCOMPARE(backing->property("kind").toString(), QStringLiteral("menu"));
+        QVERIFY(!fx.host->backingItem(QStringLiteral("plain")));
+        QTRY_VERIFY(fx.window(QStringLiteral("pass")) && fx.window(QStringLiteral("pass"))->isVisible());
+        QTRY_VERIFY(fx.host->backingBlurOn(QStringLiteral("pass")));
+        QCOMPARE(fx.host->backingBlurRegion(QStringLiteral("pass")), QRegion(0, 0, 440, 150));
+        QVERIFY(!fx.host->backingBlurOn(QStringLiteral("plain")));
+        {   // drawn under the root: the backing where the root paints nothing, the root over it
+            auto* qw = qobject_cast<QQuickWindow*>(fx.window(QStringLiteral("pass")));
+            QVERIFY(qw);
+            const QImage img = qw->grabWindow();
+            QCOMPARE(QColor(img.pixel(5, 5)), QColor("#ff0000"));
+            QCOMPARE(QColor(img.pixel(220, 75)), QColor("#00ff00"));
+        }
+
+        // the theme turns glass off: the blur goes with it
+        backing->setProperty("glass", false);
+        QVERIFY(!fx.host->backingBlurOn(QStringLiteral("pass")));
+        backing->setProperty("glass", true);
+        QVERIFY(fx.host->backingBlurOn(QStringLiteral("pass")));
+
+        // a shaped window blurs its shape only
+        fx.facade(QStringLiteral("pass"))->setShape(QVariantList{QVariantList{10, 0, 430, 0, 430, 150, 10, 150}});
+        QCOMPARE(fx.host->backingBlurRegion(QStringLiteral("pass")), QRegion(10, 0, 420, 150));
+
+        // a silenced host blurs nothing
+        fx.host->setActive(false, false);
+        QVERIFY(!fx.host->backingBlurOn(QStringLiteral("pass")));
     }
 
     // ------------------------------------------------------ the fixture manifest

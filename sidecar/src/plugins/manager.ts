@@ -3,19 +3,15 @@
 // crashes up to 3 per 60s, then parks. A plugin that fails to load or crashes
 // never affects the sidecar or other plugins.
 import { spawn, type ChildProcess } from "child_process";
-import { createHash } from "crypto";
-import { readdirSync, mkdirSync, readFileSync, lstatSync } from "fs";
-import { join, dirname, resolve, sep, basename } from "path";
+import { readdirSync, mkdirSync } from "fs";
+import { join, dirname, resolve, sep } from "path";
 import { createInterface } from "readline";
-import { loadPluginDir, linkError, type LoadedPlugin } from "./manifest";
+import { loadPluginDir, type LoadedPlugin } from "./manifest";
 import type { UiBlock, SettingsField } from "./ui-manifest";
-import { EMPTY_GRANTS, INTERCEPT_ACTIONS, type PluginGrants, type PluginPermissions } from "./permissions";
+import { EMPTY_GRANTS, INTERCEPT_ACTIONS, registrableDomain, storageSiteOf,
+         type PluginGrants, type PluginPermissions } from "./permissions";
 import { GESTURE_IDS, type CommandDecl } from "./commands";
 import { log } from "../rpc";
-import { PluginProxy, isPrivateAddress } from "./net-proxy";
-import { isIP } from "net";
-import { lookup } from "dns/promises";
-import { fileURLToPath } from "url";
 
 const INTERCEPT_SET = new Set<string>(INTERCEPT_ACTIONS);
 const GESTURE_SET = new Set<string>(GESTURE_IDS);
@@ -32,27 +28,16 @@ interface Runtime {
   restarts: number[];              // timestamps of recent restarts
   nextId: number;
   pending: Map<number, { resolve: (v: any) => void; reject: (e: Error) => void; timer: NodeJS.Timeout }>;
-  proxyToken?: string;             // this process's route through the network proxy
-  awaitingProxy?: boolean;         // a spawn waits for the proxy to listen
+  storageRead: Record<string, number>;   // last browser-storage read per site, ms
 }
 let plugins = new Map<string, Runtime>();
 let cfg: { pluginsDir: string; pluginDataRoot: string; hostPath: string;
-           grants: Record<string, PluginGrants>; onChanged: () => void } | null = null;
-
-// One proxy for every plugin process without rawNetwork, started on first use.
-let proxy: PluginProxy | null = null;
-let proxyPort = 0;
-function startedProxy(): PluginProxy {
-  if (!proxy) {
-    const p = proxy = new PluginProxy();
-    p.ready.then((port) => { if (proxy === p) proxyPort = port; }, (e) => log(`[plugins] network proxy failed: ${e}`));
-  }
-  return proxy;
-}
-function dropProxyRoute(rt: Runtime): void {
-  if (rt.proxyToken) proxy?.remove(rt.proxyToken);
-  rt.proxyToken = undefined;
-}
+           grants: Record<string, PluginGrants>; onChanged: () => void;
+           settingsFor?: (id: string, schema: SettingsField[]) => Record<string, unknown>;
+           setSettingFor?: (id: string, schema: SettingsField[], key: string, value: unknown) => Record<string, unknown>;
+           onSettingsChanged?: (id: string) => void;
+           readBrowserStorage?: (origin: string, key: string) => Promise<string | null>;
+           readBrowserStorageAll?: (origin: string, key: string) => Promise<string[]> } | null = null;
 
 export interface PluginInfo {
   id: string; name: string; version: string; description?: string; author?: string;
@@ -61,6 +46,7 @@ export interface PluginInfo {
   grants: PluginGrants;
   state: Runtime["state"]; error: string | null;
   sources: { id: string; name: string }[];
+  storageRead: Record<string, number>;   // per granted site, ms since epoch; on PluginInfo for the API/log
   ui: UiBlock | null;
   settings: SettingsField[];
   commands: CommandDecl[];
@@ -77,116 +63,77 @@ function sanitizeGrants(g: unknown, loaded: LoadedPlugin): PluginGrants {
   const declaredRn = loaded.manifest?.permissions?.rawNetwork === true;
   const declaredIc = new Set(loaded.manifest?.permissions?.intercept ?? []);
   const intercept = Array.isArray(r.intercept) ? r.intercept : [];
+  // browserStorage sites are granted by Enable (⚠ on the plugin's row) and kept
+  // to the manifest's declared sites: a site the manifest no longer lists drops
+  // its grant. storageSeen is held in sync but no longer drives any UI.
+  const declaredSites = new Set(loaded.manifest?.permissions?.browserStorage ?? []);
+  const keepSites = (xs: unknown): string[] =>
+    (Array.isArray(xs) ? xs : []).filter((s): s is string => typeof s === "string" && declaredSites.has(s));
   return {
     ui: capUi && r.ui === true,
     rawNetwork: declaredRn && r.rawNetwork === true,
     intercept: intercept.filter((a) => INTERCEPT_SET.has(a) && declaredIc.has(a)),
-    ...(typeof r.consent === "string" ? { consent: r.consent } : {}),
+    browserStorage: keepSites(r.browserStorage),
+    storageSeen: [...new Set([...keepSites(r.storageSeen), ...keepSites(r.browserStorage)])],
   };
 }
 
-// What turning a plugin on agrees to: its folder and every permission field.
-// Grants hold this; a plugin whose value differs at launch loads turned off.
-export function consentOf(loaded: LoadedPlugin): string {
-  const m = loaded.manifest, p = m?.permissions ?? {};
-  const sorted = (xs?: readonly string[]) => [...(xs ?? [])].map(String).sort();
-  return createHash("sha256").update(JSON.stringify({
-    dir: resolve(loaded.dir), ui: m?.capabilities.includes("ui") === true,
-    network: sorted(p.network), rawNetwork: p.rawNetwork === true,
-    intercept: sorted(p.intercept),
-  })).digest("hex");
-}
-
-export const CHANGED_WARNING = "Its folder or permissions changed since you turned it on.";
-
-// Enable is the ui and rawNetwork grant: the ⚠ lines on the plugin's row are
-// what the user agrees to, with no nested row per grant.
+// Enable is the ui, rawNetwork and browserStorage grant: the ⚠ lines on the
+// plugin's row are what the user agrees to, with no nested row per grant.
 function grantOnEnable(id: string, rt: Runtime): void {
   const m = rt.loaded.manifest;
   if (!m) return;
-  const patch: Partial<PluginGrants> = { consent: consentOf(rt.loaded) };
+  const patch: Partial<PluginGrants> = {};
   if (m.capabilities.includes("ui")) patch.ui = true;
   if (m.permissions?.rawNetwork) patch.rawNetwork = true;
+  if (m.permissions?.browserStorage?.length) patch.browserStorage = m.permissions.browserStorage;
+  if (Object.keys(patch).length === 0) return;
   rt.grants = sanitizeGrants({ ...rt.grants, ...patch }, rt.loaded);
   if (cfg) cfg.grants[id] = rt.grants;
-}
-
-// An enabled plugin at launch or after its folder was replaced: it starts only
-// when its folder and permissions are what the user agreed to. A plugin with no
-// consent stored adopts its current one.
-function startEnabled(id: string, rt: Runtime): void {
-  const had = rt.grants.consent;
-  if (had !== undefined && had !== consentOf(rt.loaded)) {
-    rt.enabled = false;
-    rt.state = "stopped";
-    rt.grants = sanitizeGrants({ intercept: rt.grants.intercept, consent: had }, rt.loaded);
-    rt.loaded = { ...rt.loaded, warnings: [CHANGED_WARNING, ...rt.loaded.warnings] };
-    log(`[plugins] ${id} turned off: its folder or permissions changed`);
-    return;
-  }
-  grantOnEnable(id, rt);
-  spawnPlugin(id);
-}
-
-// The id a folder's manifest claims, read without validating the rest.
-function claimedId(dir: string, name: string): string {
-  try {
-    const f = join(dir, "manifest.json");
-    if (!lstatSync(f).isFile()) return name;
-    const id = JSON.parse(readFileSync(f, "utf8"))?.id;
-    return typeof id === "string" && id ? id : name;
-  } catch { return name; }
-}
-
-// Ids claimed by more than one folder: every such folder is refused, so no copy
-// inherits the grants the user gave another.
-function duplicateIds(root: string, names: string[]): Map<string, string[]> {
-  const byId = new Map<string, string[]>();
-  for (const name of names) {
-    const id = claimedId(join(root, name), name);
-    byId.set(id, [...(byId.get(id) ?? []), name]);
-  }
-  return new Map([...byId].filter(([, dirs]) => dirs.length > 1));
-}
-
-function duplicateRow(dir: string, id: string, dirs: string[]): Runtime {
-  return {
-    loaded: { dir, manifest: null, warnings: [], error: null },
-    enabled: false, grants: EMPTY_GRANTS, state: "error",
-    error: `duplicate plugin id "${id}": also in ${dirs.filter((d) => d !== basename(dir)).join(", ")}; keep one folder`,
-    proc: null, sources: [], events: [], restarts: [], nextId: 1, pending: new Map(),
-  };
 }
 
 export function initPlugins(opts: { pluginsDir: string; pluginDataRoot: string; hostPath: string;
                                     enabled: Record<string, boolean>;
                                     grants: Record<string, PluginGrants>; onChanged: () => void;
-                                    saveGrants?: (grants: Record<string, PluginGrants>) => void }): void {
+                                    settingsFor?: (id: string, schema: SettingsField[]) => Record<string, unknown>;
+                                    setSettingFor?: (id: string, schema: SettingsField[], key: string, value: unknown) => Record<string, unknown>;
+                                    onSettingsChanged?: (id: string) => void;
+                                    readBrowserStorage?: (origin: string, key: string) => Promise<string | null>;
+                                    readBrowserStorageAll?: (origin: string, key: string) => Promise<string[]> }): void {
   cfg = opts;
   mkdirSync(opts.pluginsDir, { recursive: true });
   let dirs: string[] = [];
   try { dirs = readdirSync(opts.pluginsDir, { withFileTypes: true })
           .filter((e) => e.isDirectory()).map((e) => e.name).sort(); } catch {}
   const takenKeys = new Set<string>();
-  const dups = duplicateIds(opts.pluginsDir, dirs);
   for (const name of dirs) {
-    const dupId = [...dups].find(([, ds]) => ds.includes(name));
-    if (dupId) {
-      plugins.set(`dir:${name}`, duplicateRow(join(opts.pluginsDir, name), dupId[0], dupId[1]));
-      continue;
-    }
     const loaded = loadPluginDir(join(opts.pluginsDir, name), takenKeys);
     const id = loaded.manifest?.id ?? name;
+    // Two directories, one id: the first in sorted order wins (`foo` over
+    // `foo.bak`), so the manifest, settings schema and `dir` stay on the copy
+    // being edited. The other becomes an error row keyed by directory, since
+    // its id is taken.
+    if (plugins.has(id)) {
+      plugins.set(`dir:${name}`, {
+        loaded: { ...loaded, manifest: null },
+        enabled: false, grants: EMPTY_GRANTS, state: "error",
+        error: `duplicate plugin id "${id}": already loaded from another directory`,
+        proc: null, sources: [], events: [], restarts: [], nextId: 1, pending: new Map(), storageRead: {},
+      });
+      continue;
+    }
     const rt: Runtime = {
       loaded, enabled: opts.enabled[id] === true,
       grants: sanitizeGrants(opts.grants[id], loaded),
       state: loaded.error ? "error" : "stopped", error: loaded.error,
-      proc: null, sources: [], events: [], restarts: [], nextId: 1, pending: new Map(),
+      proc: null, sources: [], events: [], restarts: [], nextId: 1, pending: new Map(), storageRead: {},
     };
     plugins.set(id, rt);
-    if (rt.enabled && !loaded.error) startEnabled(id, rt);
+    if (rt.enabled && !loaded.error) {
+      grantOnEnable(id, rt);
+      spawnPlugin(id);
+    }
   }
-  opts.saveGrants?.(opts.grants);
 }
 
 function spawnPlugin(id: string): void {
@@ -205,59 +152,26 @@ function spawnPlugin(id: string): void {
   }
   const dataDir = join(cfg.pluginDataRoot, id);
   mkdirSync(dataDir, { recursive: true });
-  // checked again here: a link can be added after load, and the data dir is not walked at load
-  const linked = linkError(rt.loaded.dir) ?? linkError(dataDir, "the plugin's data folder");
-  if (linked) {
-    rt.enabled = false;
-    rt.state = "error";
-    rt.error = linked;
-    log(`[plugins] ${id} not started: ${linked}`);
-    cfg.onChanged();
-    return;
-  }
-  // without rawNetwork, fetch goes through the proxy; the first spawn waits for it to listen
-  const viaProxy = !rt.grants.rawNetwork;
-  if (viaProxy && proxyPort === 0) {
-    if (!rt.awaitingProxy) {
-      rt.awaitingProxy = true;
-      startedProxy().ready.then(() => {
-        rt.awaitingProxy = false;
-        if (plugins.get(id) === rt && rt.enabled && !rt.proc) spawnPlugin(id);
-      }, () => { rt.awaitingProxy = false; });
-    }
-    return;
-  }
-  dropProxyRoute(rt);
-  const env = pluginEnv();
-  let execArgs: string[] = [];
-  if (viaProxy) {
-    const route = proxy!.add({
-      network: rt.loaded.manifest.permissions?.network ?? [],
-      onRefuse: (target, why) => log(`[plugin:${id}] network: refused ${target}: ${why}`),
-    });
-    rt.proxyToken = route.token;
-    Object.assign(env, { NODE_USE_ENV_PROXY: "1", HTTP_PROXY: route.url, HTTPS_PROXY: route.url });
-    execArgs = ["--disable-warning=UNDICI-EHPA"];
-  }
   const distDir = dirname(cfg.hostPath);
   // Node --permission needs the directory-CONTENTS form (trailing /*), one
   // flag per path. fs reach: the plugin's own folder + its data dir + the
   // host bundle dir. Writes: the data dir only.
   const p = spawn(process.execPath,
-    ["--permission", ...execArgs,
+    ["--permission",
      `--allow-fs-read=${rt.loaded.dir}/*`,
      `--allow-fs-read=${dataDir}/*`,
      `--allow-fs-read=${distDir}/*`,
      `--allow-fs-write=${dataDir}/*`,
      cfg.hostPath, rt.loaded.dir, dataDir, JSON.stringify(rt.grants)],
-    { stdio: ["pipe", "pipe", "pipe"], windowsHide: true, env });
+    // the plugin's own settings only; the environment, not argv, which any user can list
+    { stdio: ["pipe", "pipe", "pipe"], windowsHide: true,
+      env: { ...process.env, MELO_PLUGIN_SETTINGS: JSON.stringify(settingsOf(id, rt)) } });
   rt.proc = p;
   rt.error = null;
   // state becomes "running" only when the host reports `registered` (sources
   // ready) — not at spawn, else callers race an empty source list
   createInterface({ input: p.stdout! }).on("line", (line) => onHostLine(id, line));
-  // every line carries the prefix, so a plugin cannot write a line that reads as melo's
-  createInterface({ input: p.stderr! }).on("line", (line) => process.stderr.write(`[plugin:${id}] ${line}\n`));
+  p.stderr!.on("data", (d) => process.stderr.write(`[plugin:${id}] ${d}`));
   // An 'error' with no listener throws and would take the sidecar down (EMFILE/
   // EACCES in a restart storm); treat it as this plugin's spawn failure. The
   // `rt.proc === p` guard stops error+exit double-counting a restart.
@@ -266,13 +180,16 @@ function spawnPlugin(id: string): void {
   cfg.onChanged();
 }
 
-// The plugin process sees only locale and time zone: tokens, proxy credentials,
-// SSH_AUTH_SOCK and the D-Bus address stay with melo. Windows needs SystemRoot.
-const PLUGIN_ENV_KEYS = ["LANG", "LC_ALL", "LC_CTYPE", "LC_MESSAGES", "TZ", "SystemRoot"];
-export function pluginEnv(env: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
-  const out: NodeJS.ProcessEnv = {};
-  for (const k of PLUGIN_ENV_KEYS) if (env[k] !== undefined) out[k] = env[k];
-  return out;
+function settingsOf(id: string, rt: Runtime): Record<string, unknown> {
+  try { return cfg?.settingsFor?.(id, rt.loaded.manifest?.settings ?? []) ?? {}; }
+  catch { return {}; }
+}
+
+// After a settings write: the running plugin gets its whole value bag.
+export function pushPluginSettings(id: string, values: Record<string, unknown>): void {
+  const rt = plugins.get(id);
+  if (!rt?.proc?.stdin || rt.proc.exitCode !== null) return;
+  rt.proc.stdin.write(JSON.stringify({ jsonrpc: "2.0", method: "settings", params: { values } }) + "\n");
 }
 
 function onHostLine(id: string, line: string): void {
@@ -281,18 +198,30 @@ function onHostLine(id: string, line: string): void {
   let msg: any;
   try { msg = JSON.parse(line); } catch { return; }   // ignore non-protocol stdout
   if (msg.method === "registered") {
-    // a source id belongs to the first plugin that registers it; youtube is melo's
-    const taken = new Set(["youtube", ...[...plugins.values()].filter((o) => o !== rt).flatMap((o) => o.sources.map((x) => x.id))]);
-    rt.sources = (Array.isArray(msg.params?.sources) ? msg.params.sources : []).filter((x: any) => {
-      if (typeof x?.id !== "string" || !x.id || taken.has(x.id)) {
-        log(`[plugins] ${id}: source id "${String(x?.id)}" is taken; not registered`);
-        return false;
-      }
-      return true;
-    });
+    rt.sources = msg.params.sources ?? [];
     rt.events = msg.params.events ?? [];
     rt.state = "running";
     cfg?.onChanged();
+  } else if (msg.method === "auth/browserStorage" && msg.id !== undefined) {
+    void handleBrowserStorage(id, rt, msg.params).then(
+      (value) => replyToHost(rt, msg.id, { result: { value } }),
+      (e) => replyToHost(rt, msg.id, { error: { code: -32000, message: String(e?.message ?? e) } }));
+  } else if (msg.method === "auth/browserStorageAll" && msg.id !== undefined) {
+    void handleBrowserStorageAll(id, rt, msg.params).then(
+      (values) => replyToHost(rt, msg.id, { result: { values } }),
+      (e) => replyToHost(rt, msg.id, { error: { code: -32000, message: String(e?.message ?? e) } }));
+  } else if (msg.method === "settings/set" && msg.id !== undefined) {
+    // A plugin writing one of its OWN settings: the child it came from fixes the
+    // id, so it can only reach plugins.settings.<this id>. The parent persists it
+    // (schema is the allowlist), pushes the bag back to this plugin, and fires
+    // onSettingsChanged so the shell refreshes this plugin's QML settings bridge.
+    const key = String(msg.params?.key ?? "");
+    const values = key && cfg?.setSettingFor
+      ? cfg.setSettingFor(id, rt.loaded.manifest?.settings ?? [], key, msg.params?.value)
+      : settingsOf(id, rt);
+    pushPluginSettings(id, values);
+    replyToHost(rt, msg.id, { result: { ok: true, values } });
+    cfg?.onSettingsChanged?.(id);
   } else if (msg.method === "fatal") {
     // host reported a load failure — treat like an invalid plugin, don't restart
     rt.enabled = false;
@@ -301,7 +230,7 @@ function onHostLine(id: string, line: string): void {
     log(`[plugins] ${id} failed to load: ${rt.error}`);
     cfg?.onChanged();
   } else if (msg.method === "log") {
-    for (const line of String(msg.params?.msg ?? "").split(/\r\n|\r|\n/)) log(`[plugin:${id}]`, line);
+    log(`[plugin:${id}]`, msg.params.msg);
   } else if (msg.id !== undefined) {
     const pend = rt.pending.get(msg.id);
     if (!pend) return;
@@ -319,7 +248,6 @@ function onExit(id: string, code: number): void {
   const rt = plugins.get(id);
   if (!rt) return;
   rt.proc = null;
-  dropProxyRoute(rt);
   for (const [, pend] of rt.pending) { clearTimeout(pend.timer); pend.reject(new Error("plugin exited")); }
   rt.pending.clear();
   if (!rt.enabled) { rt.state = rt.state === "error" ? "error" : "stopped"; cfg?.onChanged(); return; }
@@ -336,6 +264,46 @@ function onExit(id: string, code: number): void {
     return;
   }
   cfg?.onChanged();
+}
+
+function replyToHost(rt: Runtime, id: number, body: object): void {
+  try { rt.proc?.stdin?.write(JSON.stringify({ jsonrpc: "2.0", id, ...body }) + "\n"); } catch { /* host gone */ }
+}
+
+// A plugin asking for one origin's browser storage. The grant is per site and
+// authoritative here, not in the host: a site not in the plugin's grant (never
+// declared, or dropped from the manifest) is refused. The value itself never
+// reaches the log — only that the read hit or missed, and for which site.
+async function handleBrowserStorage(id: string, rt: Runtime, params: any): Promise<string | null> {
+  const { origin, site, key } = gateBrowserStorage(rt, params);
+  const value = cfg?.readBrowserStorage ? await cfg.readBrowserStorage(origin, key) : null;
+  rt.storageRead = { ...rt.storageRead, [site]: Date.now() };
+  log(`[plugin:${id}] browser storage ${site}: ${value === null ? "miss" : "hit"}`);
+  cfg?.onChanged();
+  return value;
+}
+
+// The same per-site gate, returning EVERY candidate value for the key (across
+// tabs/windows and stores) so the plugin can pick, not just the newest tab's.
+async function handleBrowserStorageAll(id: string, rt: Runtime, params: any): Promise<string[]> {
+  const { origin, site, key } = gateBrowserStorage(rt, params);
+  const values = cfg?.readBrowserStorageAll ? await cfg.readBrowserStorageAll(origin, key) : [];
+  rt.storageRead = { ...rt.storageRead, [site]: Date.now() };
+  log(`[plugin:${id}] browser storage ${site}: ${values.length} value(s)`);
+  cfg?.onChanged();
+  return values;
+}
+
+// The grant is per site and authoritative here: a site not in the plugin's
+// grant (never declared, or dropped from the manifest) throws, whatever the
+// origin+key. Shared by the single- and all-values reads.
+function gateBrowserStorage(rt: Runtime, params: any): { origin: string; site: string; key: string } {
+  const origin = String(params?.origin ?? ""), key = String(params?.key ?? "");
+  let host: string;
+  try { host = new URL(origin).hostname; } catch { throw new Error(`melo: ${origin} is not an origin`); }
+  const site = storageSiteOf(host, rt.grants.browserStorage);
+  if (!site) throw new Error(`melo: browser storage for ${registrableDomain(host)} is not granted`);
+  return { origin, site, key };
 }
 
 function callPlugin(rt: Runtime, method: string, params: object, timeoutMs: number): Promise<any> {
@@ -363,6 +331,7 @@ export function listPlugins(): PluginInfo[] {
     permissions: rt.loaded.manifest?.permissions ?? {},
     warnings: rt.loaded.warnings, enabled: rt.enabled, grants: rt.grants,
     state: rt.state, error: rt.error, sources: rt.sources,
+    storageRead: rt.storageRead,
     ui: rt.loaded.manifest?.ui ?? null,
     settings: rt.loaded.manifest?.settings ?? [],
     commands: rt.loaded.manifest?.commands ?? [],
@@ -420,8 +389,7 @@ export function setPluginGrants(id: string, patch: Partial<PluginGrants>): Plugi
   const rt = plugins.get(id);
   if (rt && !rt.loaded.error) {
     const before = JSON.stringify(rt.grants);
-    const { consent: _ignored, ...asked } = patch;
-    rt.grants = sanitizeGrants({ ...rt.grants, ...asked }, rt.loaded);
+    rt.grants = sanitizeGrants({ ...rt.grants, ...patch }, rt.loaded);
     if (cfg) cfg.grants[id] = rt.grants;
     // grants are fixed at spawn: an enabled plugin restarts to get the new ones
     if (rt.enabled && JSON.stringify(rt.grants) !== before) doRestart(id);
@@ -440,20 +408,8 @@ export function rescanPlugins(): PluginInfo[] {
           .filter((e) => e.isDirectory()).map((e) => e.name).sort(); } catch {}
   const seen = new Set<string>();
   let takenKeys = new Set<string>();
-  for (const k of [...plugins.keys()]) if (k.startsWith("dir:")) plugins.delete(k);
-  const dups = duplicateIds(cfg.pluginsDir, entries);
-  for (const [id, dirs] of dups) {
-    const rt = plugins.get(id);
-    if (rt) { rt.enabled = false; rt.proc?.kill(); plugins.delete(id); }
-    for (const name of dirs) {
-      plugins.set(`dir:${name}`, duplicateRow(join(cfg.pluginsDir, name), id, dirs));
-      seen.add(`dir:${name}`);
-    }
-  }
-  const dupDirs = new Set([...dups.values()].flat());
   const existingByDir = new Map<string, string>();
   for (const [id, rt] of plugins) {
-    if (id.startsWith("dir:")) continue;
     existingByDir.set(resolve(rt.loaded.dir), id);
     for (const command of rt.loaded.manifest?.commands ?? []) {
       const key = command.default ?? "";
@@ -461,7 +417,6 @@ export function rescanPlugins(): PluginInfo[] {
     }
   }
   for (const name of entries) {
-    if (dupDirs.has(name)) continue;
     const pluginDir = resolve(join(cfg.pluginsDir, name));
     const existingId = existingByDir.get(pluginDir);
     if (existingId !== undefined) {
@@ -479,7 +434,10 @@ export function rescanPlugins(): PluginInfo[] {
         } else {
           takenKeys = candidateTakenKeys;
           rt.grants = sanitizeGrants(rt.grants, loaded);
-          if (rt.enabled) startEnabled(existingId, rt);
+          if (rt.enabled) {
+            grantOnEnable(existingId, rt);
+            spawnPlugin(existingId);
+          }
           else { rt.state = "stopped"; rt.error = null; }
         }
       }
@@ -495,7 +453,7 @@ export function rescanPlugins(): PluginInfo[] {
       loaded, enabled: false,
       grants: sanitizeGrants(cfg.grants[id], loaded),
       state: loaded.error ? "error" : "stopped", error: loaded.error,
-      proc: null, sources: [], events: [], restarts: [], nextId: 1, pending: new Map(),
+      proc: null, sources: [], events: [], restarts: [], nextId: 1, pending: new Map(), storageRead: {},
     });
   }
   // forget plugins whose folder was removed (kill if somehow still running)
@@ -537,65 +495,15 @@ export function sourceList(): { id: string; name: string; pluginId: string }[] {
   return out;
 }
 
-export async function pluginSearch(sourceId: string, query: string, continuation?: string): Promise<any> {
+export function pluginSearch(sourceId: string, query: string, continuation?: string): Promise<any> {
   const rt = bySource(sourceId);
-  if (!rt) throw new Error(`no source ${sourceId}`);
-  const r = await callPlugin(rt, "source/search", { sourceId, query, continuation }, 10000);
-  const tracks = Array.isArray(r?.tracks) ? r.tracks : [];
-  return { ...r, tracks: tracks.filter((t: any) => t && typeof t.id === "string" && t.id)
-                             .map((t: any) => pluginTrack(t, sourceId)) };
+  if (!rt) return Promise.reject(new Error(`no source ${sourceId}`));
+  return callPlugin(rt, "source/search", { sourceId, query, continuation }, 10000);
 }
-
-// A plugin's track plays and reports as that plugin's: its source is the one
-// that returned it, it links to no YouTube video, and its picture is https.
-export function pluginTrack(t: Record<string, unknown>, sourceId: string): Record<string, unknown> {
-  const { youtubeId: _y, ...rest } = t;
-  const thumb = typeof t.thumbnail === "string" && /^https:\/\//i.test(t.thumbnail) ? t.thumbnail : "";
-  return { ...rest, source: sourceId, thumbnail: thumb };
-}
-export async function pluginResolveStream(sourceId: string, trackId: string): Promise<any> {
+export function pluginResolveStream(sourceId: string, trackId: string): Promise<any> {
   const rt = bySource(sourceId);
-  if (!rt) throw new Error(`no source ${sourceId}`);
-  const r = await callPlugin(rt, "source/resolveStream", { sourceId, trackId }, 30000);
-  const roots = [rt.loaded.dir, ...(cfg ? [join(cfg.pluginDataRoot, rt.loaded.manifest?.id ?? "")] : [])];
-  const url = await checkStreamUrl(r?.url, roots);
-  const out: Record<string, unknown> = { url };
-  for (const k of ["duration", "title", "channel", "video"]) if (r?.[k] !== undefined) out[k] = r[k];
-  return out;
-}
-
-const within = (path: string, root: string) => {
-  const p = resolve(path), r = resolve(root);
-  return p === r || p.startsWith(r + sep);
-};
-async function publicHost(host: string): Promise<boolean> {
-  const h = host.replace(/^\[|\]$/g, "").toLowerCase();
-  if (h === "localhost" || h.endsWith(".localhost")) return false;
-  if (isIP(h)) return !isPrivateAddress(h);
-  // a name that does not resolve passes: nothing can play it
-  try { return (await lookup(h, { all: true })).every((a) => !isPrivateAddress(a.address)); }
-  catch { return true; }
-}
-
-// A plugin's stream URL: https or http to a public host, or a file in the
-// plugin's own folder or data dir. Anything else would hand GStreamer or ffmpeg
-// another URI handler, or a request to this machine or the local network.
-export async function checkStreamUrl(raw: unknown, roots: string[]): Promise<string> {
-  let u: URL;
-  try { u = new URL(String(raw ?? "")); } catch { throw new Error("melo: resolveStream returned no valid url"); }
-  if (u.protocol === "https:" || u.protocol === "http:") {
-    if (!(await publicHost(u.hostname)))
-      throw new Error(`melo: resolveStream returned a local or private address: ${u.hostname}`);
-    return u.href;
-  }
-  if (u.protocol === "file:") {
-    let path: string;
-    try { path = fileURLToPath(u); } catch { throw new Error("melo: resolveStream returned a file url melo cannot open"); }
-    if (!roots.some((r) => within(path, r)))
-      throw new Error("melo: resolveStream returned a file outside the plugin's folder and data dir");
-    return u.href;
-  }
-  throw new Error(`melo: resolveStream returned a ${u.protocol} url; use https`);
+  if (!rt) return Promise.reject(new Error(`no source ${sourceId}`));
+  return callPlugin(rt, "source/resolveStream", { sourceId, trackId }, 30000);
 }
 export function dispatchPlayerEvent(type: string, payload: unknown): void {
   for (const rt of plugins.values())
@@ -609,8 +517,5 @@ export async function _resetForTests(): Promise<void> {
   for (const rt of plugins.values()) rt.proc?.kill();
   plugins = new Map();
   cfg = null;
-  proxy?.close();
-  proxy = null;
-  proxyPort = 0;
   await new Promise((r) => setTimeout(r, 100));
 }

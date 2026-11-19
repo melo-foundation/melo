@@ -20,7 +20,7 @@ Item {
     signal changeLayout(string mode)
     // album: a YouTube Music album's page, or null
     signal openPlaylist(string playlistId, string title, var album)
-    signal playlistMenu(string playlistId, string title, var album, real sceneX, real sceneY)
+    signal playlistMenu(string playlistId, string title, var album, real sceneX, real sceneY, var creator)
 
     readonly property bool ytMusic: Settings.homeSource !== "youtube"
 
@@ -129,7 +129,8 @@ Item {
             for (const t of arr)
                 recModel.append({ placeholder: false, vid: t.id, title: t.title,
                                   channel: t.channel || "", duration: t.duration || 0,
-                                  thumbnail: t.thumbnail || "", album: t.album || "" })
+                                  thumbnail: t.thumbnail || "", album: t.album || "",
+                                  channelId: t.channelId || "" })
         }
     }
     function fetchNextPage() {
@@ -306,11 +307,16 @@ Item {
     }
     function homeItemMenu(it, sx, sy) {
         if (it.kind === "song") view.tileMenu(view.homeSongTile(it), sx, sy)
-        else view.playlistMenu(it.playlistId, it.title, view.homeAlbum(it), sx, sy)
+        // an artist card is its own channel; an album's or playlist's is its byline's
+        else view.playlistMenu(it.playlistId, it.title, view.homeAlbum(it), sx, sy,
+                               { channelId: it.channelId || "", artistIds: it.artistIds || [],
+                                 artists: it.kind === "artist" ? [] : (it.artists || []),
+                                 channel: it.kind === "artist" ? it.title : it.channel })
     }
     function homeSongTile(it) {
         return { vid: it.videoId, title: it.title, channel: it.channel, duration: 0, thumbnail: it.thumbnail,
-                 album: it.album || "", albumId: it.albumId || "", year: it.year || 0, artists: it.artists || [] }
+                 album: it.album || "", albumId: it.albumId || "", year: it.year || 0, artists: it.artists || [],
+                 channelId: it.channelId || "", artistIds: it.artistIds || [] }
     }
 
     function loadChip(token) {
@@ -412,7 +418,8 @@ Item {
             if (m.year) t.year = m.year
             if (m.artists && m.artists.length) t.artists = m.artists
         }
-        return t
+        return SkeletonModel.withIds(t, m)
+
     }
     function tileClick(m) {
         if (m.vid.startsWith("RD")) view.openPlaylist(m.vid, m.title, null)
@@ -480,22 +487,31 @@ Item {
     Component.onCompleted: maybeFirstLoad()
 
     // ---------- toolbar: refresh + chip bar + layout toggle ----------
+    // The page header spans its insets, so a pick in the air around the row
+    // finds the element that sets it.
+    Item {
+        id: toolbarBox
+        objectName: "pageHeader"
+        width: parent.width
+        height: Theme.inset("pageHeader", "top") + toolbar.height + Theme.inset("pageHeader", "bottom")
+    }
     Item {
         id: toolbar
-        objectName: "pageHeader"
+        parent: toolbarBox
         // The chips follow the list's column. The heading block is measured from the
-        // page's own edge, not plus the page inset (both name the same edge). The list
-        // and grid below clear its bottom.
-        readonly property int availW: Math.max(0, parent.width - Theme.inset("pageHeader", "left")
-                                                              - Theme.inset("pageHeader", "right"))
+        // page's own edge, not plus the page inset (both name the same edge).
+        readonly property int availW: Math.max(0, view.width - Theme.inset("pageHeader", "left")
+                                                            - Theme.inset("pageHeader", "right"))
         readonly property int colW: view.layout === "grid" ? availW : GridUi.listW(availW)
         y: Theme.inset("pageHeader", "top")
         x: Theme.inset("pageHeader", "left") + Math.round((availW - colW) / 2)
         width: colW
-        height: 40
+        height: Theme.pageHeaderHeight
 
         PushButton {   // refresh
             id: refreshBtn
+            readonly property string themeScope: "home.refresh"
+            readonly property string themeLabel: "Refresh"
             anchors.verticalCenter: parent.verticalCenter
             // a round one, never taller than it is wide
             width: Math.max(Theme.ctl(28), height); radius: Theme.pill(height / 2)
@@ -522,7 +538,9 @@ Item {
             // OpacityMask, not MultiEffect: MultiEffect's mask is an alpha threshold (at
             // maskThresholdMin 0 nothing is cut), while OpacityMask multiplies by alpha.
             layer.effect: OpacityMask { maskSource: chipMask }
-            SegmentTrack { strip: chipRow; style: Theme.chips }
+            SegmentTrack { strip: chipRow; style: Theme.chips
+                           readonly property string themeScope: "home.chips"
+                           readonly property string themeLabel: "Chip track" }
             Row {
                 id: chipRow
                 spacing: Theme.chips === "segment" ? 0 : Theme.gap(6)
@@ -593,6 +611,7 @@ Item {
 
         LayoutToggle {
             id: layoutTgl
+            themeScope: "home.layout"
             anchors.right: parent.right
             anchors.verticalCenter: parent.verticalCenter
             layout: view.layout
@@ -604,6 +623,8 @@ Item {
     readonly property var homeFail: view.homeError.length ? ErrorText.home(view.homeError) : null
     InlineError {
         objectName: "homeError"
+        readonly property string themeScope: "home.error"
+        readonly property string themeLabel: "Home error"
         anchors.centerIn: parent
         width: implicitWidth; height: implicitHeight
         centred: true
@@ -621,9 +642,8 @@ Item {
     ListView {
         id: recList
         QQC.ScrollBar.vertical: recListBar
-        anchors.top: toolbar.bottom
+        anchors.top: toolbarBox.bottom
         anchors.bottom: parent.bottom
-        anchors.topMargin: Theme.inset("pageHeader", "bottom")
         anchors.bottomMargin: GridUi.padBottom
         // held to a column and centred; the view carries the wheel handler
         width: GridUi.listW(Math.max(0, parent.width - GridUi.padX))
@@ -731,35 +751,18 @@ Item {
                     font { pixelSize: Theme.fs(11); family: Theme.fontFamily }
                 }
 
-                SkeletonText {
-                    id: hcTitle
+                CompactPair {
                     visible: recList.compact
+                    width: parent.width
                     anchors.verticalCenter: parent.verticalCenter
-                    width: Math.max(0, Math.min(implicitWidth,
-                           Math.max(80, parent.width - parent.spacing - hcMeta.implicitWidth)))
-                    text: rrow.model.title; ink: "text"
-                    hoverSource: rma
-                    loading: rrow.model.placeholder === true
-                    // container width is invisible and already final when the
-                    // morph measures (one tick after the flip) — safe to morph
-                    placeholderWidth: Theme.sp(170 + ((rrow.index * 37) % 200)); barHeight: 13
-                    font { pixelSize: Theme.fs(13); weight: Theme.weightMedium; family: Theme.fontFamily }
-                }
-                SkeletonText {
-                    id: hcMeta
-                    // second inline bar: the artist/duration morphs alongside
-                    // the title, like the thumbnail rows' stacked pair
-                    visible: recList.compact
-                    anchors.verticalCenter: parent.verticalCenter
-                    width: Math.max(0, parent.width - parent.spacing - hcTitle.width)
-                    text: rrow.model.channel
+                    spacing: parent.spacing
+                    title: rrow.model.title
+                    meta: rrow.model.channel
                           + SkeletonModel.albumPart(rrow.model)
                           + (rrow.model.duration > 0 ? " · " + view.fmtDur(rrow.model.duration) : "")
-                    ink: "textDim"
                     hoverSource: rma
                     loading: rrow.model.placeholder === true
-                    placeholderWidth: Theme.sp(70 + ((rrow.index * 29) % 60)); barHeight: 11
-                    font { pixelSize: Theme.fs(11); family: Theme.fontFamily }
+                    seed: rrow.index
                 }
             }
 
@@ -777,7 +780,9 @@ Item {
             }
         }
     }
-    MScrollBar { id: recListBar; scroller: recList; mainWindow: true }
+    MScrollBar { id: recListBar; scroller: recList; mainWindow: true
+                 readonly property string themeScope: "home.listScrollbar"
+                 readonly property string themeLabel: "Home scrollbar" }
 
     // ---------- YouTube: recommended grid ----------
     GridView {
@@ -797,8 +802,7 @@ Item {
         onVisibleChanged: toTop()
         onOriginYChanged: toTop()
         onContentHeightChanged: toTop()
-        anchors.top: toolbar.bottom
-        anchors.topMargin: Theme.inset("pageHeader", "bottom")
+        anchors.top: toolbarBox.bottom
         anchors.bottom: parent.bottom
         anchors.bottomMargin: GridUi.padBottom
         // left-pinned, not centred — see LibraryView's grid (centring shimmied
@@ -878,14 +882,15 @@ Item {
             }
         }
     }
-    MScrollBar { id: recGridBar; scroller: recGrid; mainWindow: true }
+    MScrollBar { id: recGridBar; scroller: recGrid; mainWindow: true
+                 readonly property string themeScope: "home.gridScrollbar"
+                 readonly property string themeLabel: "Home grid scrollbar" }
 
     // ---------- YouTube Music: mix sections ----------
     Flickable {
         id: ytmFlick
         QQC.ScrollBar.vertical: ytmFlickBar
-        anchors.top: toolbar.bottom
-        anchors.topMargin: Theme.inset("pageHeader", "bottom")
+        anchors.top: toolbarBox.bottom
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.bottom: parent.bottom
@@ -1106,9 +1111,13 @@ Item {
 
         }
     }
-    MScrollBar { id: ytmFlickBar; scroller: ytmFlick; mainWindow: true }
+    MScrollBar { id: ytmFlickBar; scroller: ytmFlick; mainWindow: true
+                 readonly property string themeScope: "home.shelfScrollbar"
+                 readonly property string themeLabel: "Home shelves scrollbar" }
 
     Column {
+        readonly property string themeScope: "home.empty"
+        readonly property string themeLabel: "Empty home"
         anchors.centerIn: parent
         spacing: Theme.gap(14)
         visible: view.emptyNow !== null
@@ -1123,11 +1132,13 @@ Item {
             spacing: Theme.gap(8)
             visible: !!(view.emptyNow && view.emptyNow.actions)
             PushButton {
+                readonly property string themeScope: "home.historySettings"
                 label: "Open history settings"
                 accent: true
                 onClicked: Qt.openUrlExternally("https://myaccount.google.com/activitycontrols")
             }
             PushButton {
+                readonly property string themeScope: "home.guestProfile"
                 label: "Use a guest profile"
                 onClicked: Settings.cookieSource = "guest"
             }

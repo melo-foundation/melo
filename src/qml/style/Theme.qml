@@ -1,5 +1,6 @@
 pragma Singleton
 import QtQuick
+import "../components/bgcontrols.js" as Bg
 import QtQuick.Window
 
 // Theme singleton over ThemeBackend (C++ ThemeStore: resolved palette and
@@ -18,11 +19,65 @@ QtObject {
         target: typeof ThemeBackend !== "undefined" ? ThemeBackend : null
         function onPaletteChanged() { Theme.paletteGen++ }
     }
+    // One counter per resolved role, ink and entry, moved when a palette key it
+    // was read from moves (ThemeStore.paletteMoved). role(), inkRole() and
+    // entryOf() depend on their counter and not on `p`, so an edit re-runs only
+    // the bindings of what it moved: one role, 5,000 bindings to its own few.
+    // keysGen moves when keys come or go: every reader runs once.
+    // Without them (a test runner, the preview baker) `p` is the dependency.
+    readonly property bool rev: typeof ThemeBackend !== "undefined" && ThemeBackend !== null && ThemeBackend.paletteMoves === true
+    property int keysGen: 0
+    // key -> the counters read from it; the counters, held here
+    readonly property var readers: ({})
+    readonly property var counters: []
+    readonly property Component revComp: Component { QtObject { property int v: 0; property int stamp: 0 } }
+    function counter() { const o = revComp.createObject(null); counters.push(o); return o }
+    function follow(c, keys) {
+        const r = readers
+        for (let i = 0; i < keys.length; ++i) {
+            let l = r[keys[i]]
+            if (l === undefined) l = r[keys[i]] = []
+            if (l.indexOf(c) < 0) l.push(c)
+        }
+    }
+    readonly property Connections paletteMoves: Connections {
+        target: Theme.rev ? ThemeBackend : null
+        function onPaletteMoved(keys, all) {
+            // the new palette, before anything re-reads a role from it
+            Theme.memo.pal = ThemeBackend.palette
+            // every reader reads keysGen (memoGen), so all of them run once
+            if (all) { ++Theme.keysGen; return }
+            // each counter once, however many of its keys moved
+            const id = ++Theme.memo.move
+            for (let i = 0; i < keys.length; ++i) {
+                const l = Theme.readers[keys[i]]
+                if (l === undefined) continue
+                for (let j = 0; j < l.length; ++j) if (l[j].stamp !== id) { l[j].stamp = id; ++l[j].v }
+            }
+        }
+    }
+    // the palette, read without depending on it
+    function pal() {
+        if (!rev) return p
+        if (memo.pal === null) memo.pal = p
+        return memo.pal
+    }
+    // the palette as roleFrom reads it, noting each key it reads
+    function recording(keys) {
+        return new Proxy(pal(), { get: (t, k) => {
+            if (typeof k === "string" && keys.indexOf(k) < 0) keys.push(k)
+            return t[k]
+        } })
+    }
 
     // Default backdrop for adaptive surfaces: Main sets it once to the background
     // layer. A ShaderEffectSource reads only its own window, so Surface checks the
     // window and the settings, EQ and metadata windows fall back to hardware inversion.
     property Item backdrop: null
+    // The main window's background layer, which the structural surfaces that
+    // ask for it (Surface.overBackground) draw over their fill. Main sets it.
+    property Item bgOver: null
+    property bool bgOverDrawn: false
     // A reader of `backdrop` holds its window's ground: this one in Main's window,
     // MeloWindow's meloGround in another, none in a window without one. It samples
     // the ground's readItem (GroundPictures).
@@ -32,10 +87,11 @@ QtObject {
         return win.meloGround !== undefined ? win.meloGround : null
     }
     function groundFor(b, win) { return b !== null && b === backdrop ? groundOf(win) : null }
-    function sampled(b, win) {
+    // raw: the ground's own layer, for a reader inside one of its pictures
+    function sampled(b, win, raw) {
         const g = groundFor(b, win)
         if (!g) return b
-        return g.readItem ? g.readItem : g
+        return g.readItem && !raw ? g.readItem : g
     }
     // Main's ground counts its readers in adaptiveUsers, a window's on itself
     function holdGround(g, d) {
@@ -47,8 +103,8 @@ QtObject {
         const s = sampled(b, win)
         return s !== null && !!win && s.Window.window === win
     }
-    // Pictures drawn over a ground (video), which readers over them sample
-    // through GroundPictures.
+    // Pictures drawn over a ground (page panel, video, art), which readers over them
+    // sample through GroundPictures.
     property var groundPictures: []
     function addGroundPicture(it) {
         if (groundPictures.indexOf(it) < 0) groundPictures = groundPictures.concat([it])
@@ -226,17 +282,18 @@ QtObject {
         const ls = (v !== null && typeof v === "object" && isList(v.layers)) ? v.layers : null
         return ls === null ? 1 : ls.length
     }
+    // the kind lists are read once: each read inside a binding is another guard
     function anyStyled(v) {
-        const n = layerCount(v)
-        for (let i = 0; i < n; ++i) if (isStyled(sourceOf(layerAt(v, i)))) return true
+        const n = layerCount(v), sk = styledKinds
+        for (let i = 0; i < n; ++i) if (sk.indexOf(sourceOf(layerAt(v, i))) >= 0) return true
         return false
     }
     // Does this need the layer renderer (layered, below). A fill does, and so
     // does a stack of plain colours — nothing else composites them, and the
     // flat Rectangle a surface falls back to can only paint one colour.
     function anyFilter(v) {
-        const n = layerCount(v)
-        for (let i = 0; i < n; ++i) if (isFilter(sourceOf(layerAt(v, i)))) return true
+        const n = layerCount(v), fn = filterNames
+        for (let i = 0; i < n; ++i) if (fn.indexOf(sourceOf(layerAt(v, i))) >= 0) return true
         return false
     }
     function layered(v) { return anyStyled(v) || anyFilter(v) || layersOf(v).length > 1 }
@@ -246,7 +303,8 @@ QtObject {
         return false
     }
     function fillOf(kind) {
-        for (let i = 0; i < fills.length; ++i) if (fills[i].kind === kind) return fills[i]
+        const fs = fills
+        for (let i = 0; i < fs.length; ++i) if (fs[i].kind === kind) return fs[i]
         return null
     }
     // 1-based index into styled.frag for a built-in, 0 for a plugin's own shader
@@ -345,7 +403,13 @@ QtObject {
                    { name: "sliceLeft", label: "left", from: 0, to: 255, step: 1, value: 8, slot: 4 },
                    { name: "sliceTop", label: "top", from: 0, to: 255, step: 1, value: 8, slot: 5 },
                    { name: "sliceRight", label: "right", from: 0, to: 255, step: 1, value: 8, slot: 6 },
-                   { name: "sliceBottom", label: "bottom", from: 0, to: 255, step: 1, value: 8, slot: 7 }],
+                   { name: "sliceBottom", label: "bottom", from: 0, to: 255, step: 1, value: 8, slot: 7 },
+                   // appended: older codes stop before these and read their defaults.
+                   // Sharp samples the nearest source pixel; a scale above 0 draws tiles and
+                   // native at that many px per source pixel (0 keeps the 800px tile unit)
+                   { name: "pixels", label: "pixels", toggle: ["smooth", "sharp"], value: 0, slot: 8 },
+                   { name: "pixelScale", label: "scale", from: 0, to: 16, step: 0.05, value: 0, slot: 9 },
+                   { name: "repeat", label: "repeat", toggle: ["both", "across", "down"], value: 0, slot: 10 }],
         // Stop positions across the item; 0 is even spacing. Placed stops let a ramp
         // hold then fall (an XP caption bar), which even stops cannot express; two stops
         // at one place make a hard line.
@@ -499,7 +563,7 @@ QtObject {
     }
     function entryToCode(v) {
         if (v === null || v === undefined) return ""
-        if (typeof v !== "object") return String(v)
+        if (typeof v !== "object") return /^#[0-9a-fA-F]{8}$/.test(String(v)) ? layerCode(String(v)) : String(v)
         const ls = isList(v.layers) && v.layers.length > 1 ? v.layers : [v]
         let out = ls.map(layerCode).join("+")
         // The halo is the entry's, not a layer's — it is drawn around the
@@ -521,6 +585,9 @@ QtObject {
     }
     function layerCode(v) {
         let out = colorOf(v, "#ffffff").toString()
+        // #aarrggbb whose eighth character is a tag letter reads back as #aarrgg and a tag:
+        // written as #rrggbb, its alpha after an h
+        if (out.length === 9 && "scpbeotnmwfk".includes(out[7])) out = "#" + out.slice(3) + "h" + out.substr(1, 2)
         const src = sourceOf(v)
         if (src === "adaptive") out += contrastCode(v)
         else if (src !== "colour") out += fillCode(v)
@@ -638,8 +705,11 @@ QtObject {
             j += 2
             for (let k = 0; k < n && isHex(c.substr(j, 2)); ++k) {
                 if (k < t.length) {
-                    const o = t[k], v = optFrom(o) + byteOf(c, j) / 255 * (optTo(o) - optFrom(o))
-                    params[o.name] = Number(v.toFixed(o.step >= 1 || isList(o.toggle) ? 0 : 3))
+                    // on the step when that writes the same byte back, else as written: a slider
+                    // narrower than 255 steps has bytes between its steps (sharpness: 120 is 46.2)
+                    const o = t[k], lo = optFrom(o), hi = optTo(o), b = byteOf(c, j), v = lo + b / 255 * (hi - lo)
+                    const near = Number(v.toFixed(o.step >= 1 || isList(o.toggle) ? 0 : 3))
+                    params[o.name] = isList(o.toggle) || Math.round((near - lo) / (hi - lo) * 255) === b ? near : Number(v.toFixed(4))
                 }
                 j += 2
             }
@@ -689,6 +759,8 @@ QtObject {
             }
             else if (tag === "b") { if (!has(i + 1, 1)) break; o.blend = blendCodes[parseInt(c[i + 1], 16)] || ""; if (!o.blend) delete o.blend; i += 2 }
             else if (tag === "n") { if (!has(i + 1, 2)) break; o.blend = blendCodes[byteOf(c, i + 1)] || ""; if (!o.blend) delete o.blend; i += 3 }
+            // the colour's alpha, for a #aarrggbb that layerCode writes as #rrggbb and h
+            else if (tag === "h") { if (!has(i + 1, 2) || o.colour.length !== 7) break; o.colour = "#" + c.substr(i + 1, 2) + o.colour.slice(1); i += 3 }
             else if (tag === "o") { if (!has(i + 1, 2)) break; o.opacity = Number((byteOf(c, i + 1) / 255).toFixed(2)); i += 3 }
             else if (tag === "t") { if (!has(i + 1, 2)) break; o.phase = Number((byteOf(c, i + 1) / 255).toFixed(2)); i += 3 }
             else if (tag === "w") {
@@ -731,7 +803,7 @@ QtObject {
             }
             else break   // a tag from a newer melo: keep what came before it
         }
-        return Object.keys(o).length === 1 ? colour : o
+        return Object.keys(o).length === 1 ? o.colour : o
     }
     // Roles added after themes were written follow a parent until a theme gives
     // them their own. Editors must start a new entry from the inherited entry, not the
@@ -893,9 +965,15 @@ QtObject {
         return out
     }
     function entryOf(key) {
+        const pl = pal()
         let k = key
-        while (p[k] === undefined && entryParents[k] !== undefined) k = entryParents[k]
-        return p[k]
+        const ks = [k]
+        while (pl[k] === undefined && entryParents[k] !== undefined) { k = entryParents[k]; ks.push(k) }
+        let c = memo.ent[key]
+        if (c === undefined) c = memo.ent[key] = counter()
+        follow(c, ks)
+        const dep = c.v + keysGen
+        return pl[k]
     }
     // what a source is called on screen: "adaptive" is the file's word, contrast the user's
     // an entry in a few words: its kinds bottom-up, a plain colour by its hex
@@ -909,11 +987,6 @@ QtObject {
         return source === "adaptive" ? "contrast" : isFilter(source) ? filterName(source)
              : isStyled(source) ? fillName(source) : source
     }
-    // a theme picture never comes from the network: any scheme other than file, qrc, data or image draws nothing
-    function localPicture(src) {
-        const s = src ? String(src) : ""
-        return /^[a-z][a-z0-9+.-]+:/i.test(s) && !/^(file|qrc|data|image):/i.test(s) ? "" : s
-    }
     // reads the glyph coverage itself (an edge, a level), so a swatch of it says nothing
     function fillImage(kind) { const f = fillOf(kind); return f ? f.image === true : false }
     readonly property var imageFits: ["tile", "cover", "contain", "stretch", "native", "9-slice"]
@@ -924,7 +997,8 @@ QtObject {
         const own = params && params.own ? params.own : (params || {})
         const raw = own[name], n = raw === null ? NaN : parseFloat(raw)
         const value = isFinite(n) ? n : option.value
-        return Math.max(option.from, Math.min(option.to, option.step >= 1 ? Math.round(value) : value))
+        const whole = option.step >= 1 || isList(option.toggle)
+        return Math.max(optFrom(option), Math.min(optTo(option), whole ? Math.round(value) : value))
     }
     function fillMoves(kind, params) {
         // A fitted picture is pinned; only tiles scroll. Retain its saved
@@ -1116,13 +1190,33 @@ QtObject {
         target: typeof ThemeBackend !== "undefined" ? ThemeBackend : null
         function onThemesChanged() { Theme.layoutGen++ }
     }
-    // Paused while held, not stopped: a stopped animation starts again from
-    // `from`, so every fill in the app would jump back to its first frame
-    // after a resize. Pausing keeps the clock where the drag found it.
-    readonly property NumberAnimation ticker: NumberAnimation {
-        target: Theme; property: "clock"; from: 0; to: 86400; duration: 86400000
-        running: Theme.anyAnimated || Theme.previewing > 0
+    // Held during a drag: the clock stays where the drag found it.
+    // Every frame while the animation rate is the display's; capped below it,
+    // a timer at that rate. Both add the time that passed, so a switch between
+    // them neither jumps nor changes the speed.
+    // Only while a moving layer is on screen in a shown window.
+    readonly property bool clockWanted: Theme.shown && ((Theme.anyAnimated && Theme.movingLive > 0) || Theme.previewing > 0)
+    // FillLayers that bind the clock now: moving, visible and of non-zero size
+    property int movingLive: 0
+    // a melo window is shown: not minimised, on another desktop or locked
+    readonly property bool shown: typeof WindowCtl === "undefined" || !WindowCtl || WindowCtl.anyShown !== false
+    readonly property int clockFps: typeof AnimClock !== "undefined" && AnimClock ? (AnimClock.gen, AnimClock.topFps()) : 0
+    readonly property bool clockPerFrame: clockFps <= 0 || AnimClock.rate === 0 || AnimClock.rate >= (AnimClock.gen, AnimClock.displayFps())
+    readonly property FrameAnimation ticker: FrameAnimation {
+        running: Theme.clockWanted && Theme.clockPerFrame
         paused: running && Theme.held
+        onTriggered: Theme.clock += frameTime
+    }
+    // AnimClock's one ticker: the backgrounds tick on it too, in the same turn
+    readonly property QtObject cappedTicker: QtObject {
+        id: capped
+        property double last: 0
+        readonly property bool running: Theme.clockWanted && !Theme.clockPerFrame && !Theme.held
+        onRunningChanged: { last = Date.now(); AnimClock.use(capped, running) }
+        readonly property Connections hook: Connections {
+            target: capped.running ? AnimClock : null
+            function onTick() { const now = Date.now(); Theme.clock += (now - capped.last) / 1000; capped.last = now }
+        }
     }
     // hue, luminosity, saturation (-1..1) and strength (0..1) as a vector4d.
     // Defaults to a plain inversion at full strength.
@@ -1213,14 +1307,8 @@ QtObject {
                  ? Math.max(0, Math.min(1, parseFloat(b.opacity))) : 1
         return op < 1 ? Qt.rgba(c.r, c.g, c.b, c.a * op) : c
     }
-    // PURE, so tests can hand it a palette, an opacity map and a scale
-    // instead of a running app.
-    function roleFrom(pal, opacities, scale, name) {
-        // A role added after themes were written follows an older one unless
-        // a theme gives it its own — entry and opacity both — so every theme
-        // from before it existed looks exactly as it did: the title bar
-        // follows the header, the loading bars follow the field.
-        const parents = ({ title: "chrome", skeleton: "button", windowBorder: "borderStrong",
+    // the role each one follows until a palette sets it (see roleFrom)
+    readonly property var roleParents: ({ title: "chrome", skeleton: "button", windowBorder: "borderStrong",
                               windowBorderInner: "windowBorder", windowBorderOuter: "windowBorder", panelHeader: "panel", scrubber: "accent", graph: "accent", tabLine: "accent", highlight: "accent",
                               input: "button", buttonHover: "hover", buttonPress: "hover", closeFace: "button", closeFaceHover: "buttonHover",
                               titleButton: "button", titleButtonHover: "buttonHover", titleButtonActive: "buttonActive", titleButtonBorder: "border", titleButtonBorderHover: "borderStrong", titleButtonPress: "buttonPress", closeFacePress: "buttonPress",
@@ -1244,6 +1332,75 @@ QtObject {
                               // follow it, and its outline is a control's
                               checkBox: "input", checkBoxOn: "checkBox", checkBoxHover: "checkBox", checkBoxOnHover: "checkBoxOn",
                               checkBoxBorder: "borderStrong" })
+    // the role this one follows while the palette does not set it, or ""
+    function roleParent(name) { return roleParents[name] !== undefined ? roleParents[name] : "" }
+
+    // ---- scopes ---------------------------------------------------------------
+    // A container names itself with `themeScope`; an item's scopes are its
+    // ancestors' names, innermost first. The palette carries <role>@<scope> for
+    // a role a scope changes and <role>::edge[@scope] where a node sets the edge
+    // (ThemeFormat::resolveTree), and @scoped / @parts when it has any. Asked
+    // in a binding that already reads p, so a palette with none costs nothing.
+    // set once per palette, so the check in every face and ink is a bool
+    readonly property bool scopedOn: p["@scoped"] === true
+    readonly property bool partsOn: p["@parts"] === true
+    function scoped(name, item) {
+        if (!scopedOn || !item) return name
+        // which keys exist: keysGen moves when they do
+        const pl = pal(), dep = keysGen
+        for (let it = item; it; it = it.parent) {
+            const s = scopeName(it)
+            if (s) { const k = name + "@" + s; if (pl[k] !== undefined) return k }
+        }
+        return name
+    }
+    // the edge of a face role: a node's ::edge first, else the component's own role
+    function edgeOf(face, item, fallback) {
+        if (partsOn && face.length > 0) {
+            const pl = pal(), dep = keysGen
+            if (scopedOn)
+                for (let it = item; it; it = it.parent) {
+                    const s = scopeName(it)
+                    if (s) { const k = face + "::edge@" + s; if (pl[k] !== undefined) return k }
+                }
+            if (pl[face + "::edge"] !== undefined) return face + "::edge"
+        }
+        return scoped(fallback, item)
+    }
+    function scopesOf(item) {
+        const out = []
+        for (let it = item; it && out.length < 16; it = it.parent)
+            if (scopeName(it)) out.push(scopeName(it))
+        return out
+    }
+    // an item's own scope: `themeScope`, or a window's content item named "scope:<name>"
+    function scopeName(it) {
+        const s = it.themeScope
+        if (s) return String(s)
+        return !it.parent && String(it.objectName).indexOf("scope:") === 0 ? String(it.objectName).slice(6) : ""
+    }
+    // the legacy role a scoped or part key stands for
+    function baseRole(name) {
+        if (name.indexOf("::") >= 0) return "border"   // an edge is a line
+        const at = name.indexOf("@")
+        return at >= 0 ? name.slice(0, at) : name
+    }
+    // PURE, so tests can hand it a palette, an opacity map and a scale
+    // instead of a running app.
+    function roleFrom(pal, opacities, scale, name) {
+        // A role added after themes were written follows an older one unless
+        // a theme gives it its own — entry and opacity both — so every theme
+        // from before it existed looks exactly as it did: the title bar
+        // follows the header, the loading bars follow the field.
+        const parents = roleParents
+        // a scoped or part key reads its role's opacity and fallback
+        const base = baseRole(name)
+        if (base !== name && opacities[name] === undefined) {
+            // as the role itself would: its own, else up the chain while unset
+            let c = base
+            while (opacities[c] === undefined && pal[c] === undefined && parents[c] !== undefined) c = parents[c]
+            if (opacities[c] !== undefined) { const o = Object.assign({}, opacities); o[name] = opacities[c]; opacities = o }
+        }
         // up the chain to the first role the palette sets
         const chain = [name]
         while (pal[chain[chain.length - 1]] === undefined && parents[chain[chain.length - 1]] !== undefined)
@@ -1259,13 +1416,13 @@ QtObject {
         // every surface at once rather than sitting on top of them.
         const hasOwn = opacities[name] !== undefined
         const own = hasOwn ? opacities[name] : 1
-        const floating = floatingRoles.indexOf(name) >= 0
+        const floating = floatingRoles.indexOf(base) >= 0
         // a colour that is not a surface — accent, border, danger — is never
         // scaled by the master either
-        const notSurface = surfaceRoles.indexOf(name) < 0
+        const notSurface = surfaceRoles.indexOf(base) < 0
         return ({
             // a role that follows another falls back as that one does
-            colour: flatColour(v, chain.map(c => roleFallback[c]).find(c => c !== undefined) || "#000000"),
+            colour: flatColour(v, chain.concat([base]).map(c => roleFallback[c]).find(c => c !== undefined) || "#000000"),
             opacity: hasOwn ? own : (floating || notSurface ? 1 : scale),
             source: sourceOf(v),
             blend: blendOf(v),
@@ -1282,12 +1439,15 @@ QtObject {
     // keeps its object, so a palette write does not re-run every Surface, InkText,
     // ScrollText and Icon. State is mutated in place: reassigning a property would
     // notify and re-run the bindings the memo keeps still.
-    readonly property var memo: ({ p: null, opKey: "", scale: -1, rGen: -1, gen: 0, role: ({}), ink: ({}) })
-    // p is a new object on every ThemeBackend.palette write, so identity is the
-    // generation in the running app; `gen` below is bumped by hand for a test
-    // that mutates Theme.p in place.
+    // An entry holds the counter its role follows: a hit is the same generation
+    // and the same count. `pal` is the palette as of the last paletteMoved, set
+    // by a handler so no binding depends on `p`.
+    readonly property var memo: ({ p: null, pal: null, opKey: "", scale: -1, rGen: -1, kGen: -1, gen: 0, move: 0, role: ({}), ink: ({}), ent: ({}) })
+    // Without revisions (a test runner) p is a new object on every write, so
+    // identity is the generation; `gen` below is bumped by hand for a test that
+    // mutates Theme.p in place.
     property int roleGen: 0
-    onPChanged: ++roleGen
+    onPChanged: { memo.pal = p; if (!rev) ++roleGen }
     onTsChanged: ++roleGen
     // for a caller that mutates the palette without a signal
     function invalidateRoles() { ++roleGen }
@@ -1295,8 +1455,9 @@ QtObject {
     // inkRole() call, and a fresh string each time feeds GUI-thread GC.
     function memoGen() {
         const m = memo
-        if (m.p !== p || m.opKey !== opacityKey || m.scale !== opacityScale || m.rGen !== roleGen) {
-            m.p = p; m.opKey = opacityKey; m.scale = opacityScale; m.rGen = roleGen
+        const pp = rev ? null : p
+        if (m.p !== pp || m.opKey !== opacityKey || m.scale !== opacityScale || m.rGen !== roleGen || m.kGen !== keysGen) {
+            m.p = pp; m.opKey = opacityKey; m.scale = opacityScale; m.rGen = roleGen; m.kGen = keysGen
             ++m.gen
         }
         return m.gen
@@ -1321,21 +1482,23 @@ QtObject {
         for (let i = 0; i < ks.length; ++i) s += ks[i] + "=" + sigOf(v[ks[i]]) + ";"
         return s + "}"
     }
-    function memoised(cache, name, gen, value) {
-        const e = cache[name]
-        if (e !== undefined && e.gen === gen) return e.val
-        const v = value()
+    // a resolved value kept: an unchanged one keeps its object
+    function remember(cache, name, gen, keys, v) {
+        let e = cache[name]
+        if (e === undefined) e = cache[name] = ({ c: counter(), gen: -1, v: -1, sig: null, val: undefined })
+        follow(e.c, keys)
+        e.gen = gen; e.v = e.c.v
         const sig = sigOf(v)
-        if (e !== undefined && e.sig === sig) { e.gen = gen; return e.val }
-        cache[name] = ({ gen: gen, sig: sig, val: v })
-        return v
+        if (e.sig !== sig) { e.sig = sig; e.val = v }
+        return e.val
     }
     // The hit path allocates nothing: a `() => roleFrom(...)` closure per call
     // would mean thousands a second during a resize, and GC drops frames.
     function role(name) {
         const g = memoGen(), e = memo.role[name]
-        if (e !== undefined && e.gen === g) return e.val
-        return memoised(memo.role, name, g, () => roleFrom(p, opacityMap, opacityScale, name))
+        if (e !== undefined && e.c.v === e.v && e.gen === g) return e.val
+        const keys = []
+        return remember(memo.role, name, g, keys, roleFrom(recording(keys), opacityMap, opacityScale, name))
     }
     // Is there anything to blur behind. The compositor's effect only shows
     // where the surface is see-through, so every glass decision asks this
@@ -1452,11 +1615,12 @@ QtObject {
                    : name === "highlight" ? pal.accent
                    // the check is drawn in the switch's on colour
                    : name === "checkMark" ? (pal.toggleOn !== undefined ? pal.toggleOn : pal.accent) : undefined)
-        const own = opacities[name] !== undefined ? opacities[name] : 1
-        const fb = inkEffectFallback[name] !== undefined
-                 ? effectOf({ effect: inkEffectFallback[name] }) : undefined
+        const base = baseRole(name)
+        const own = opacities[name] !== undefined ? opacities[name] : opacities[base] !== undefined ? opacities[base] : 1
+        const fb = inkEffectFallback[base] !== undefined
+                 ? effectOf({ effect: inkEffectFallback[base] }) : undefined
         return ({
-            colour: flatColour(v, inkFallback[name] || inkFallback.text),
+            colour: flatColour(v, inkFallback[base] || inkFallback.text),
             opacity: own,
             source: sourceOf(v),
             blend: blendOf(v),
@@ -1468,8 +1632,9 @@ QtObject {
     }
     function inkRole(name) {   // same hit path, same reason — see role()
         const g = memoGen(), e = memo.ink[name]
-        if (e !== undefined && e.gen === g) return e.val
-        return memoised(memo.ink, name, g, () => inkFrom(p, opacityMap, name))
+        if (e !== undefined && e.c.v === e.v && e.gen === g) return e.val
+        const keys = []
+        return remember(memo.ink, name, g, keys, inkFrom(recording(keys), opacityMap, name))
     }
     // the ink's effect colour, resolved against the ink's own colour
     function inkEffectColour(name) {
@@ -1711,6 +1876,8 @@ QtObject {
     // around the tabs it holds
     readonly property real tabHeight: ts.tabHeight !== undefined ? Number(ts.tabHeight) : 22
     readonly property real tabTrackPad: ts.tabTrackPad !== undefined ? Number(ts.tabTrackPad) : 4
+    // a page header's tool row, its controls centred in it; unscaled, as tabHeight
+    readonly property real pageHeaderHeight: ts.pageHeaderHeight !== undefined ? Number(ts.pageHeaderHeight) : 40
     // between two icon buttons in a group: the title bar's window buttons,
     // a page's layout toggle. The player bar's are in its layout.
     readonly property real buttonGap: ts.buttonGap !== undefined ? Number(ts.buttonGap) : 2
@@ -2058,6 +2225,10 @@ QtObject {
     // slot; the bar draws that slot's layout and takes the handles
     property bool arranging: false
     property string arrangeSlot: "barMain"
+    // EDIT APPEARANCE: the inspector is docked and the window is pickable;
+    // inspectElement is the element id from elements.js, "theme" for none
+    property bool editingAppearance: false
+    property string inspectElement: "theme"
     // bumped when a layout is saved or rewritten, so a binding on a
     // document re-reads it: the store's lookup is a method, not a property
     property int layoutGen: 0
@@ -2154,6 +2325,31 @@ QtObject {
     // {type, gradient, src, opacity, blur, options{...}}
     readonly property string backgroundKey: JSON.stringify(ts.background || ({ type: "none" }))
     readonly property var background: JSON.parse(backgroundKey)
+    // where the background draws (Bg.DEPTHS)
+    readonly property string bgDepth: Bg.depthOf(background)
+    // a background slider's value while it is dragged, over `background`;
+    // the setting is written once, on release
+    property var bgLive: null
+    // The colours a background set to Theme takes: the accent family as drawn
+    // (tints and All colours included), up to four, topped up with the
+    // accent turned 40 degrees each way.
+    readonly property string backgroundColoursKey: {
+        const dep = roleGen, d2 = p
+        const out = []
+        const add = (c) => {
+            if (c.a < 0.05) return
+            for (const o of out) if (Math.abs(o.r - c.r) + Math.abs(o.g - c.g) + Math.abs(o.b - c.b) < 0.25) return
+            out.push(Qt.rgba(c.r, c.g, c.b, 1))
+        }
+        for (const r of ["accent", "highlight", "graph", "scrubber", "tabLine", "sliderFill", "toggleOn"]) add(roleColour(r))
+        const a = roleColour("accent")
+        const h = a.hslHue < 0 ? 0 : a.hslHue, s = Math.max(0.35, a.hslSaturation), l = Math.min(0.65, Math.max(0.4, a.hslLightness))
+        add(Qt.hsla((h + 0.11) % 1, s, l, 1))
+        add(Qt.hsla((h + 0.89) % 1, s, l, 1))
+        if (out.length < 3) add(Qt.hsla(h, s * 0.6, Math.min(0.8, l + 0.2), 1))
+        return JSON.stringify(out.slice(0, 4).map(c => String(c)))
+    }
+    readonly property var backgroundColours: JSON.parse(backgroundColoursKey)
 
     // window chrome
     readonly property int windowRadius: ts.windowRadius !== undefined ? ts.windowRadius : 4
@@ -2211,7 +2407,10 @@ QtObject {
     readonly property var frameBands: {
         // A list from the settings is not a JS array — it arrives as Qt's own
         // list and Array.isArray says no — so it is read by length
-        const bs = ts.windowFrame && typeof ts.windowFrame === "object" ? ts.windowFrame.bands : null
+        // as drawn: a band's own colour under the All colours shift, as the palette's are
+        const dep = p, dep2 = ts
+        const wf = typeof ThemeBackend !== "undefined" && ThemeBackend.drawnSetting ? ThemeBackend.drawnSetting("windowFrame") : ts.windowFrame
+        const bs = wf && typeof wf === "object" ? wf.bands : null
         if (bs && bs.length > 0) {
             const out = []
             for (let i = 0; i < Math.min(8, bs.length); ++i) out.push(bs[i])
@@ -2252,8 +2451,4 @@ QtObject {
     // borderStrong unless a theme gives it its own
     readonly property color windowBorderColor: roleColour("windowBorder")
     readonly property int windowBorderWidth: ts.windowBorderWidth !== undefined ? ts.windowBorderWidth : 1
-    // Whether the window's ground sits over the artwork (as a wash) rather than
-    // under it. Over, adaptive or blended windows have a backdrop to read instead of
-    // the hardware inversion.
-    readonly property bool windowOverBackground: ts.windowOverBackground === true
 }

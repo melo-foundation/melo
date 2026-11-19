@@ -333,6 +333,8 @@ Item {
 
     Repeater {
         id: rep
+        // the document's cells: each an element of its own (BarCell's themeScope)
+        readonly property bool themeInstances: true
         model: cellsModel
         BarCell {
             ink: row.rowInk

@@ -17,6 +17,9 @@ export function splitMusicExtras(track: any): { track: any; extras: MusicExtras 
   if (typeof album === "string" && album) extras.album = album;
   if (typeof albumId === "string" && albumId) extras.albumId = albumId;
   if (Number(year) > 0) extras.year = Number(year);
+  // the names stay on the track beside their channel ids, which name nobody alone
+  if (extras.artists && Array.isArray(rest.artistIds) && rest.artistIds.length === extras.artists.length)
+    return { track: { ...rest, artists: extras.artists }, extras };
   return { track: rest, extras };
 }
 

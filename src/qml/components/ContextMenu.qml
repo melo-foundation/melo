@@ -1,5 +1,6 @@
 import QtQuick
 import ".."
+import "appearance"
 
 // Context menu driven by open(x, y, actions:[{label, act}]).
 // A real window (xdg-popup on Wayland) so it can extend past the app window, but
@@ -8,6 +9,7 @@ import ".."
 // melo's windows and clicks outside the app close it (see the Connections below).
 Item {
     id: menuLayer
+    readonly property string themeScope: "menu"
     anchors.fill: parent
     // NB: an explicit flag, NOT "visible: pop.visible" — a child of an
     // invisible parent reads back visible=false, which deadlocks the layer
@@ -29,6 +31,8 @@ Item {
     // the menu inset, as a dropdown's
     function pad(side) { return Theme.inset("menu", side) }
     property Item owner: null   // the head that opened it, if one did
+    // (host, x, y) -> one more row for the end of every menu, or null
+    property var extraAct: null
     // A row's label sits between the same margins the row draws with, so it never
     // elides unless it is wider than the cap.
     function fitWidth(actionList) {
@@ -44,6 +48,10 @@ Item {
     function open(x, y, actionList, host_, owner_) {
         const host = host_ || menuLayer.Window.window
         if (!host) return
+        if (extraAct) {
+            const more = extraAct(host, x, y)
+            if (more) actionList = actionList.concat([Object.assign({ rule: actionList.length > 0 }, more)])
+        }
         owner = owner_ === undefined ? null : owner_
         menuLayer.hostWin = host
         menuRepeater.model = actionList
@@ -98,6 +106,8 @@ Item {
     Window {
         id: pop
         flags: Qt.ToolTip | Qt.FramelessWindowHint | Qt.WindowDoesNotAcceptFocus
+        Component.onCompleted: contentItem.objectName = "scope:menu"   // Theme.scopeName
+        PickHost { }
         color: "transparent"
         visible: false
         // Optional glass backing; the radius is set per call because the window blur
