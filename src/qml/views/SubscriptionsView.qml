@@ -1,0 +1,1096 @@
+import QtQuick
+import QtQuick.Controls as QQC
+import Qt5Compat.GraphicalEffects
+import ".."
+import "../components"
+import "../components/subsfeed.js" as SF
+
+// Subscriptions page: a two-pane reader. Left, All, the identity's groups and
+// its channels, each with a new count; right, the selection's uploads as
+// compact rows, newest first, new ones marked. Groups and seen state are
+// Subscriptions.reader's (local, per identity). Narrow, the left pane folds
+// into a menu on the header.
+Item {
+    id: view
+    property var contextMenu: null
+    property var trackMenu: null
+    property var prompt: null
+    // "library-layout", shared by every list: list | compact rows, or grid cards
+    property string layout: "list"
+    signal changeLayout(string mode)
+    readonly property bool compact: layout === "compact"
+    // the store and the sidecar call; a test hands in its own
+    property var subs: typeof Subscriptions !== "undefined" ? Subscriptions : null
+    readonly property var reader: subs ? subs.reader : null
+    property var rpc: (method, params, cb) => sidecar.rpc(method, params, cb || (() => {}))
+    property var nav: typeof CreatorNav !== "undefined" ? CreatorNav : null
+    property var player: typeof Player !== "undefined" ? Player : null
+    // the clock the ages read; ticks once a minute while shown
+    property double now: Date.now()
+    Timer { interval: 60000; repeat: true; running: view.visible; onTriggered: view.now = Date.now() }
+    // shown: the clock, and a refresh of what is due
+    onVisibleChanged: if (visible) {
+        now = Date.now()
+        if (subs && subs.count > 0) subs.refreshFeed(false)
+    }
+
+    readonly property bool narrow: width < Theme.sp(660)
+    readonly property real paneW: narrow ? 0 : Theme.sp(250)
+    // reactive on every count change and selection change
+    readonly property int selNew: reader ? (reader.newTotal, reader.newIn(reader.selection)) : 0
+    // the channel the selection is, or ""
+    readonly property string selectedChannel: reader && reader.selection.startsWith("c:") ? reader.selection.slice(2) : ""
+    // a short line after an import or an add, cleared after a while
+    property string notice: ""
+    Timer { id: noticeOff; interval: 4000; onTriggered: view.notice = "" }
+    function say(s) { notice = s; noticeOff.restart() }
+
+    function play(tracks) {
+        if (!tracks || !tracks.length || !player) return
+        player.playQueue(tracks, 0)
+    }
+    function playRow(index, row) {
+        if (!SF.playable(row)) return
+        play(reader.shownTracks(index))
+    }
+    // playing a new upload anywhere marks it seen
+    Connections {
+        target: typeof PlayerState !== "undefined" ? PlayerState : null
+        function onTrackChanged() {
+            const t = PlayerState.currentTrack
+            if (view.reader && t && t.id && view.reader.isNew(t.id)) view.reader.markSeen(t.id)
+        }
+    }
+
+    function menuCtx() {
+        return {
+            reader: view.reader, subs: view.subs, nav: view.nav, signedIn: view.subs.signedIn,
+            rpc: (m, p) => view.rpc(m, p, (r) => { if (!r.ok) view.say("Not saved · try again") }),
+            play: (ts) => view.play(ts),
+            newGroup: (cid) => view.newGroup(cid),
+            copy: (t) => { if (typeof WindowCtl !== "undefined") WindowCtl.copyToClipboard(t) },
+            openUrl: (u) => Qt.openUrlExternally(u),
+            rename: (gid, name) => view.renameGroup(gid, name),
+        }
+    }
+    function newGroup(channelId) {
+        if (!prompt) return
+        prompt.promptDialog("New group", "", (n) => {
+            if (n === null || n === undefined) return
+            const id = reader.createGroup(n)
+            if (!id) { view.say(n.trim().length ? "Name taken · pick another" : ""); return }
+            if (channelId) reader.addToGroup(id, channelId)
+        })
+    }
+    function renameGroup(groupId, name) {
+        if (!prompt) return
+        prompt.promptDialog("Rename group", name, (n) => {
+            if (n === null || n === undefined) return
+            if (!reader.renameGroup(groupId, n) && n.trim().length) view.say("Name taken · pick another")
+        })
+    }
+    function openSideMenu(row, sx, sy) {
+        if (!contextMenu) return
+        if (row.kind === "channel" || row.kind === "member") contextMenu.open(sx, sy, SF.channelActs(row, menuCtx()))
+        else if (row.kind === "group") contextMenu.open(sx, sy, SF.groupActs(row, reader.groupAt(row.groupId), menuCtx()))
+        else if (row.kind === "all") contextMenu.open(sx, sy, SF.allActs(row, menuCtx()))
+    }
+    // the narrow layout's picker: every row of the left pane as one menu
+    function openPicker(sx, sy) {
+        const acts = []
+        const m = reader.sidebar
+        for (let i = 0; i < m.count; i++) {
+            const r = m.get(i)
+            if (r.kind === "head") continue
+            acts.push({ label: (r.kind === "member" ? "    " : "") + r.label + (r.count > 0 ? "  " + r.count : ""),
+                        check: reader.selection === r.key,
+                        rule: i > 0 && m.get(i - 1).kind === "head", act: () => reader.select(r.key) })
+        }
+        contextMenu.open(sx, sy, acts)
+    }
+
+    function importList() {
+        if (typeof Portal === "undefined") return
+        Portal.openFile("subs-import", "Import subscriptions", "Subscriptions", ["*.json", "*.csv", "*.txt"], false)
+    }
+    function exportList() {
+        if (typeof Portal === "undefined") return
+        Portal.saveFile("subs-export", "Export subscriptions", "melo-subscriptions.json", "Subscriptions", ["*.json"])
+    }
+    Connections {
+        target: typeof Portal !== "undefined" ? Portal : null
+        function onPicked(tag, paths) {
+            if (!paths.length) return
+            if (tag === "subs-import")
+                view.rpc("subs/importFile", { path: paths[0] }, (r) => {
+                    view.say(r.ok ? "Added " + r.result.added : "Import failed · pick a melo, Takeout, NewPipe or FreeTube export")
+                    if (r.ok && r.result.added > 0) view.subs.refreshFeed(false)
+                })
+            else if (tag === "subs-export")
+                view.rpc("subs/exportFile", { path: paths[0] }, (r) => view.say(r.ok ? "Exported" : "Export failed · pick another folder"))
+        }
+    }
+
+    // ---------- left pane ----------
+    Item {
+        id: pane
+        visible: !view.narrow
+        width: view.paneW
+        anchors.top: parent.top
+        anchors.bottom: parent.bottom
+        anchors.left: parent.left
+        anchors.leftMargin: Theme.inset("pageHeader", "left")
+
+        ListView {
+            id: side
+            objectName: "subsSidebar"
+            QQC.ScrollBar.vertical: sideBar
+            anchors.top: parent.top
+            anchors.topMargin: Theme.inset("pageHeader", "top")
+            anchors.bottom: paneFoot.top
+            anchors.bottomMargin: Theme.gap(6)
+            width: parent.width
+            clip: true
+            // wheel only: a press and drag moves a channel, not the list
+            interactive: false
+            model: view.reader ? view.reader.sidebar : null
+            reuseItems: true
+            cacheBuffer: 300
+
+            delegate: Item {
+                id: srow
+                ListView.onPooled: visible = false
+                ListView.onReused: { visible = true; opacity = 1 }
+                required property int index
+                required property var model
+                readonly property string kind: model.kind
+                readonly property bool head: kind === "head"
+                readonly property bool picked: view.reader && view.reader.selection === model.key
+                width: side.width - Theme.mainScrollGutter
+                height: head ? Theme.sp(30) : Theme.sp(30)
+                objectName: "side:" + model.key
+
+                // groups take channels and other groups
+                DropArea {
+                    id: drop
+                    anchors.fill: parent
+                    keys: srow.kind === "group" ? ["melo-channel", "melo-group"] : []
+                    // the only drag source is the ghost
+                    onDropped: (d) => {
+                        if (ghost.dragKind === "channel") {
+                            if (!view.reader.addToGroup(srow.model.groupId, ghost.channelId)) view.say("Already in " + srow.model.label)
+                        } else if (ghost.dragKind === "group") {
+                            view.reader.moveGroup(ghost.groupId, view.reader.groupAt(srow.model.groupId))
+                        }
+                        d.accept()
+                    }
+                }
+
+                Surface {
+                    anchors.fill: parent
+                    anchors.topMargin: 1; anchors.bottomMargin: 1
+                    visible: !srow.head
+                    radius: Theme.radiusMd
+                    role: drop.containsDrag ? "selected" : srow.picked ? "selected" : sma.containsMouse ? "hover" : ""
+                    borderWidth: drop.containsDrag ? 1 : 0
+                    borderRole: "borderStrong"
+                }
+
+                // a heading: Groups (with New group) or Channels
+                Item {
+                    visible: srow.head
+                    anchors.fill: parent
+                    // `headingRule`: a rule under the heading
+                    Rectangle {
+                        visible: Theme.headingRule > 0
+                        anchors.bottom: parent.bottom
+                        width: parent.width; height: Theme.headingRule
+                        color: Theme.divider
+                    }
+                    InkText {
+                        anchors.left: parent.left
+                        anchors.leftMargin: Theme.gap(8) + Theme.markerColumn
+                        anchors.bottom: parent.bottom
+                        anchors.bottomMargin: Theme.gap(5)
+                        text: srow.model.label.toUpperCase()
+                        ink: "textFaint"
+                        font { pixelSize: Theme.fs(10); weight: Theme.weightBold; family: Theme.fontFamily; letterSpacing: 0.5 }
+                    }
+                    IconButton {
+                        visible: srow.model.key === "head:groups"
+                        objectName: "newGroup"
+                        anchors.right: parent.right
+                        anchors.rightMargin: Theme.gap(6)
+                        anchors.bottom: parent.bottom
+                        anchors.bottomMargin: Theme.gap(3)
+                        name: "plus"; size: Theme.glyph(12)
+                        ink: ngMa.containsMouse ? "text" : "textFaint"
+                        MouseArea { id: ngMa; anchors.fill: parent; anchors.margins: -4; hoverEnabled: true
+                                    onClicked: view.newGroup("") }
+                    }
+                    InkText {
+                        visible: srow.model.key === "head:channels"
+                        anchors.right: parent.right
+                        anchors.rightMargin: Theme.gap(10)
+                        anchors.bottom: parent.bottom
+                        anchors.bottomMargin: Theme.gap(5)
+                        text: srow.model.count
+                        ink: "textFaint"
+                        font { pixelSize: Theme.fs(10); family: Theme.fontFamily }
+                    }
+                }
+
+                readonly property bool chan: kind === "channel" || kind === "member"
+                // a group's chevron: its channels shown under it, or not
+                Icon {
+                    id: chev
+                    objectName: "groupOpen"
+                    visible: srow.kind === "group"
+                    x: Theme.gap(4) + Theme.markerColumn
+                    anchors.verticalCenter: parent.verticalCenter
+                    name: "chevron"; size: Theme.glyph(10)
+                    ink: "textFaint"
+                    rotation: srow.model.expanded ? 90 : 0
+                    Behavior on rotation { NumberAnimation { duration: 120 } }
+                }
+                Item {
+                    id: avatar
+                    visible: srow.chan
+                    x: Theme.gap(8) + (srow.kind === "member" ? Theme.gap(14) : 0) + Theme.markerColumn
+                    width: Theme.ctl(20); height: width
+                    anchors.verticalCenter: parent.verticalCenter
+                    Rectangle { anchors.fill: parent; radius: Theme.avatarRadius(width); color: Theme.border }
+                    InkText {
+                        anchors.centerIn: parent
+                        text: srow.model.label.length ? srow.model.label[0].toUpperCase() : ""
+                        ink: "textDim"
+                        font { pixelSize: Theme.fs(10); weight: Theme.weightBold; family: Theme.fontFamily }
+                    }
+                    Image {
+                        id: avImg
+                        anchors.fill: parent
+                        source: srow.chan ? GridUi.art(srow.model.avatar) : ""
+                        sourceSize: Qt.size(64, 64)
+                        fillMode: Image.PreserveAspectCrop
+                        asynchronous: true
+                        visible: false
+                    }
+                    Rectangle { id: avMask; anchors.fill: parent; radius: Theme.avatarRadius(width); visible: false }
+                    OpacityMask {
+                        anchors.fill: parent; source: avImg; maskSource: avMask
+                        visible: avImg.status === Image.Ready
+                    }
+                    // `channelEdge`: a rule round the picture
+                    Rectangle {
+                        visible: Theme.channelEdge > 0
+                        anchors.fill: parent; radius: Theme.avatarRadius(width)
+                        color: "transparent"; border.width: Theme.channelEdge; border.color: Theme.border
+                    }
+                }
+                InkText {
+                    visible: !srow.head
+                    anchors.left: parent.left
+                    anchors.leftMargin: srow.chan ? avatar.x + avatar.width + Theme.gap(8)
+                                      : (srow.kind === "group" ? Theme.gap(18) : Theme.gap(8)) + Theme.markerColumn
+                    anchors.right: badge.shown ? badge.left : parent.right
+                    anchors.rightMargin: badge.shown ? Theme.gap(6) : Theme.gap(10)
+                    anchors.verticalCenter: parent.verticalCenter
+                    elide: Text.ElideRight
+                    text: srow.model.label
+                    ink: srow.model.hidden ? "textFaint" : srow.picked ? "textOnSelected" : "text"
+                    font { pixelSize: Theme.fs(12); family: Theme.fontFamily
+                           weight: srow.model.count > 0 || srow.kind === "all" ? Theme.weightMedium : Theme.weightBase }
+                }
+                InkText {
+                    id: badge
+                    anchors.right: parent.right
+                    anchors.rightMargin: Theme.gap(10)
+                    anchors.verticalCenter: parent.verticalCenter
+                    readonly property bool shown: !srow.head && srow.model.count > 0
+                    visible: shown
+                    text: srow.model.count
+                    ink: "highlight"
+                    font { pixelSize: Theme.fs(11); weight: Theme.weightBold; family: Theme.fontFamily }
+                }
+
+                // a click selects; a press that moves drags a channel into a
+                // group or a group to a new place. One MouseArea does both: a
+                // DragHandler beside it took presses from it.
+                MouseArea {
+                    id: sma
+                    anchors.fill: parent
+                    enabled: !srow.head
+                    hoverEnabled: true
+                    preventStealing: true
+                    acceptedButtons: Qt.LeftButton | Qt.RightButton
+                    readonly property bool draggable: srow.kind === "channel" || srow.kind === "group"
+                    property point pressAt
+                    property bool dragging: false
+                    property bool dragged: false
+                    onPressed: (m) => { pressAt = Qt.point(m.x, m.y); dragging = false; dragged = false }
+                    onPositionChanged: (m) => {
+                        if (!pressed || !draggable || !(m.buttons & Qt.LeftButton)) return
+                        const p = sma.mapToItem(null, m.x, m.y)
+                        if (!dragging && Math.hypot(m.x - pressAt.x, m.y - pressAt.y) >= Theme.sp(8)) {
+                            dragging = true
+                            dragged = true
+                            ghost.begin(srow.model, p)
+                        }
+                        if (dragging) ghost.follow(p)
+                    }
+                    onReleased: if (dragging) { dragging = false; ghost.end() }
+                    onCanceled: if (dragging) { dragging = false; ghost.cancel() }
+                    onClicked: (m) => {
+                        if (dragged) return
+                        if (m.button === Qt.LeftButton && srow.kind === "group" && m.x < Theme.gap(18) + Theme.markerColumn) {
+                            view.reader.setGroupOpen(srow.model.groupId, !srow.model.expanded)
+                            return
+                        }
+                        if (m.button === Qt.RightButton) {
+                            const p = sma.mapToItem(null, m.x, m.y)
+                            view.openSideMenu(srow.model, p.x, p.y)
+                        } else {
+                            view.reader.select(srow.model.key)
+                        }
+                    }
+                }
+            }
+            WheelScroll { parent: side; target: side }
+        }
+        MScrollBar { readonly property string themeScope: "subs.sidebarScrollbar"; readonly property string themeLabel: "Channels scrollbar"; id: sideBar; scroller: side; mainWindow: true }
+
+        Column {
+            id: paneFoot
+            anchors.bottom: parent.bottom
+            anchors.bottomMargin: GridUi.padBottom
+            width: parent.width - Theme.mainScrollGutter
+            spacing: Theme.gap(4)
+            PushButton { readonly property string themeScope: "subs.addChannel"; objectName: "addChannel"; width: parent.width; label: "Add channel"; onClicked: addPanel.open() }
+            Row {
+                width: parent.width
+                spacing: Theme.gap(4)
+                PushButton { readonly property string themeScope: "subs.import"; width: (parent.width - parent.spacing) / 2; label: "Import…"; onClicked: view.importList() }
+                PushButton { readonly property string themeScope: "subs.export"; width: (parent.width - parent.spacing) / 2; label: "Export…"
+                             enabled: view.subs && view.subs.count > 0; onClicked: view.exportList() }
+            }
+        }
+    }
+
+    // the dragged channel or group, under the pointer
+    Surface {
+        id: ghost
+        objectName: "subsGhost"
+        readonly property string themeScope: "subs.ghost"
+        readonly property string themeLabel: "Dragged channel"
+        parent: view
+        z: 100
+        visible: Drag.active
+        width: Math.min(Theme.sp(200), gLabel.implicitWidth + Theme.gap(20))
+        height: Theme.sp(26)
+        radius: Theme.radiusMd
+        role: "selected"
+        borderWidth: 1
+        borderRole: "borderStrong"
+        property string dragKind: ""
+        property string channelId: ""
+        property string groupId: ""
+        property string label: ""
+        Drag.keys: [dragKind === "group" ? "melo-group" : "melo-channel"]
+        Drag.hotSpot.x: width / 2
+        Drag.hotSpot.y: height / 2
+        function follow(scenePos) {
+            const p = view.mapFromItem(null, scenePos.x, scenePos.y)
+            x = p.x - width / 2
+            y = p.y - height / 2
+        }
+        function begin(row, scenePos) {
+            dragKind = row.kind
+            channelId = row.channelId || ""
+            groupId = row.groupId || ""
+            label = row.label
+            follow(scenePos)
+            Drag.active = true
+        }
+        function end() {
+            if (!Drag.active) return
+            Drag.drop()
+            Drag.active = false
+        }
+        function cancel() { Drag.cancel(); Drag.active = false }
+        InkText {
+            id: gLabel
+            readonly property string themeScope: "subs.ghostLabel"
+            readonly property string themeLabel: "Dragged channel name"
+            anchors.centerIn: parent
+            width: Math.min(implicitWidth, parent.width - Theme.gap(12))
+            elide: Text.ElideRight
+            text: ghost.label
+            ink: "textOnSelected"
+            font { pixelSize: Theme.fs(12); family: Theme.fontFamily }
+        }
+    }
+
+    // ---------- right pane ----------
+    Item {
+        id: main
+        anchors.top: parent.top
+        anchors.bottom: parent.bottom
+        anchors.left: pane.visible ? pane.right : parent.left
+        anchors.leftMargin: pane.visible ? Theme.gap(12) : Theme.inset("pageHeader", "left")
+        anchors.right: parent.right
+        anchors.rightMargin: Theme.inset("pageHeader", "right")
+
+        Item {
+            id: head
+            objectName: "pageHeader"
+            y: Theme.inset("pageHeader", "top")
+            width: parent.width
+            height: 40
+
+            PushButton {
+                readonly property string themeScope: "subs.picker"
+                readonly property string themeLabel: "Channel picker"
+                id: picker
+                objectName: "subsPicker"
+                visible: view.narrow
+                anchors.left: parent.left
+                anchors.verticalCenter: parent.verticalCenter
+                // up to the actions; a long name ends in an ellipsis
+                width: Math.min(implicitWidth, Math.max(0, actions.x - x - Theme.gap(10)))
+                label: (view.reader ? view.reader.selectionLabel : "") + (view.selNew > 0 ? "  " + view.selNew : "")
+                onClicked: { const p = picker.mapToItem(null, 0, picker.height); view.openPicker(p.x, p.y) }
+            }
+            Row {
+                visible: !view.narrow
+                anchors.left: parent.left
+                anchors.right: actions.left
+                anchors.rightMargin: Theme.gap(10)
+                anchors.verticalCenter: parent.verticalCenter
+                spacing: Theme.gap(10)
+                InkText {
+                    id: titleText
+                    objectName: "subsTitle"
+                    readonly property string themeScope: "subs.title"
+                    readonly property string themeLabel: "Selection title"
+                    width: Math.min(implicitWidth, parent.width)
+                    elide: Text.ElideRight
+                    text: view.reader ? view.reader.selectionLabel : ""
+                    ink: "text"
+                    font { pixelSize: Theme.fs(16); weight: Theme.weightBold; family: Theme.fontFamily }
+                }
+            }
+            Row {
+                id: actions
+                anchors.right: parent.right
+                anchors.verticalCenter: parent.verticalCenter
+                // link words have no frame to part them: more air between them
+                spacing: Theme.linkButtons ? Theme.gap(14) : Theme.gap(6)
+                // As a toolbar overflows (KDE's, macOS's, Chrome's): the actions that do not fit
+                // fold into a ⋯ menu, least used first; the layout and refresh stay. The picker or
+                // title keeps 110 px.
+                readonly property real room: head.width - (view.tight ? 0 : paneToggle.width + Theme.gap(6))
+                                             - Theme.sp(110) - Theme.gap(10)
+                readonly property bool wantAdd: view.narrow
+                readonly property bool wantGo: view.selectedChannel.length > 0 && !!view.nav
+                readonly property bool wantPlay: (view.layout === "grid" ? cardGrid.count : list.count) > 0
+                // how many of [Mark all seen, Go to channel, Add channel, Play All] are folded
+                readonly property int folded: {
+                    const items = [[markBtn, true], [goBtn, wantGo], [addNarrowBtn, wantAdd], [playAllBtn, wantPlay]]
+                    let w = layoutKeys.width + refreshKey.width + spacing
+                    for (const [b, want] of items) if (want) w += b.implicitWidth + spacing
+                    if (w <= room) return 0
+                    w += overflowBtn.implicitWidth + spacing
+                    let n = 0
+                    while (n < items.length && w > room) {
+                        if (items[n][1]) w -= items[n][0].implicitWidth + spacing
+                        n++
+                    }
+                    return n
+                }
+                function foldedActs() {
+                    const acts = []
+                    if (wantPlay && folded > 3) acts.push({ label: "Play All", act: () => view.play(view.reader.playAllTracks(view.reader.selection)) },
+                                                          { label: "Shuffle All", act: () => view.play(view.reader.playAllTracks(view.reader.selection), true) })
+                    if (wantAdd && folded > 2) acts.push({ label: "Add channel", act: () => addPanel.open() })
+                    if (wantGo && folded > 1) acts.push({ label: "Go to channel", act: () => view.nav.openCreator({ id: view.selectedChannel, name: view.reader.selectionLabel }) })
+                    acts.push({ label: "Mark all seen", act: () => view.reader.markSelectionSeen() })
+                    return acts
+                }
+                PushButton { id: addNarrowBtn; readonly property string themeScope: "subs.addChannelNarrow"; objectName: "addChannelNarrow"
+                             visible: actions.wantAdd && actions.folded <= 2; label: "Add channel"; onClicked: addPanel.open() }
+                PushButton {
+                    id: goBtn
+                    readonly property string themeScope: "subs.goToChannel"
+                    objectName: "goToChannel"
+                    visible: view.selectedChannel.length > 0 && !!view.nav && view.nav.available
+                    label: "Go to channel"
+                    onClicked: view.nav.openCreator({ id: view.selectedChannel, name: view.reader.selectionLabel })
+                }
+                PushButton {
+                    readonly property string themeScope: "subs.playAll"
+                    objectName: "playAll"
+                    visible: list.count > 0
+                    label: "Play all"
+                    onClicked: view.play(view.reader.playAllTracks(view.reader.selection))
+                }
+                PushButton {
+                    readonly property string themeScope: "subs.playAllNew"
+                    objectName: "playAllNew"
+                    visible: view.selNew > 0
+                    label: "Play all new"
+                    onClicked: view.play(view.reader.newTracks(view.reader.selection))
+                }
+                PushButton {
+                    id: markBtn
+                    readonly property string themeScope: "subs.markAllSeen"
+                    objectName: "markAllSeen"
+                    visible: actions.folded === 0
+                    enabled: view.reader && view.reader.newInSelection > 0
+                    label: "Mark all seen"
+                    onClicked: view.reader.markSelectionSeen()
+                }
+                PushButton {
+                    id: overflowBtn
+                    readonly property string themeScope: "subs.more"
+                    readonly property string themeLabel: "More actions"
+                    objectName: "subsOverflow"
+                    visible: actions.folded > 0
+                    label: "⋯"
+                    onClicked: {
+                        const p = overflowBtn.mapToItem(null, 0, overflowBtn.height)
+                        view.contextMenu.open(p.x, p.y, actions.foldedActs(), undefined, undefined, true)
+                    }
+                }
+                LayoutToggle {
+                    id: layoutKeys
+                    themeScope: "subs.layout"
+                    anchors.verticalCenter: parent.verticalCenter
+                    layout: view.layout
+                    onChanged_: (mode) => view.changeLayout(mode)
+                }
+                // Home's round ↻; off while a refresh runs
+                PushButton {
+                    readonly property string themeScope: "subs.refresh"
+                    readonly property string themeLabel: "Refresh"
+                    objectName: "refresh"
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: Math.max(Theme.ctl(28), height); radius: Theme.pill(height / 2)
+                    label: "↻"; fontSize: 12
+                    enabled: !!view.subs && !view.subs.refreshing && view.subs.count > 0
+                    onClicked: view.subs.refreshFeed(true)
+                }
+            }
+        }
+
+        // filter and sort chips, and the feed's live state
+        Item {
+            id: chips
+            anchors.top: head.bottom
+            width: parent.width
+            height: 28
+            component Chip: SelectTab {
+                id: chip
+                property string value
+                property var pick: null
+                property bool on: false
+                active: on
+                hover: cma.containsMouse; pressed: cma.pressed
+                style: Theme.chips
+                fontSize: 11
+                width: implicitWidth; height: 22
+                MouseArea { id: cma; anchors.fill: parent; hoverEnabled: true; onClicked: chip.pick(chip.value) }
+            }
+            SegmentTrack { readonly property string themeScope: "subs.filterTrack"; readonly property string themeLabel: "Filter track"; strip: filterRow; style: Theme.chips }
+            Row {
+                id: filterRow
+                objectName: "subsFilters"
+                spacing: Theme.chips === "segment" ? 0 : Theme.gap(2)
+                // y, not an anchor: an anchor taken away mid-run leaves y where it last put it
+                y: chips.wrapped ? 0 : Math.round((parent.height - height) / 2)
+                Repeater {
+                    model: [{ v: "all", l: "All" }, { v: "videos", l: "Videos" }, { v: "shorts", l: "Shorts" }, { v: "live", l: "Live" }]
+                    Chip { required property var modelData
+                           objectName: "filter:" + modelData.v
+                           value: modelData.v; label: modelData.l
+                           on: view.reader && view.reader.filter === modelData.v
+                           pick: (v) => view.reader.setFilter(v) }
+                }
+            }
+            InkText {
+                objectName: "subsStatus"
+                readonly property string themeScope: "subs.status"
+                readonly property string themeLabel: "Feed status"
+                anchors.left: chips.wrapped ? parent.left : filterRow.right
+                anchors.leftMargin: chips.wrapped ? 0 : Theme.gap(12)
+                anchors.right: sortRow.left
+                anchors.rightMargin: Theme.gap(12)
+                anchors.verticalCenter: chips.wrapped ? sortRow.verticalCenter : parent.verticalCenter
+                elide: Text.ElideRight
+                text: view.notice.length ? view.notice
+                      : !view.subs ? ""
+                      : view.subs.refreshing && view.subs.notLoaded > 0 ? view.subs.notLoaded + " loading…"
+                      : SF.updated(view.subs.updatedAt, view.now)
+                ink: "textFaint"
+                font { pixelSize: Theme.fs(11); family: Theme.fontFamily }
+            }
+            SegmentTrack { readonly property string themeScope: "subs.sortTrack"; readonly property string themeLabel: "Sort track"; strip: sortRow; style: Theme.chips }
+            Row {
+                id: sortRow
+                anchors.right: parent.right
+                y: chips.wrapped ? filterRow.height + Theme.gap(6) : Math.round((parent.height - height) / 2)
+                spacing: Theme.chips === "segment" ? 0 : Theme.gap(2)
+                Repeater {
+                    model: [{ v: "newest", l: "Newest" }, { v: "oldest", l: "Oldest" }]
+                    Chip { required property var modelData
+                           objectName: "sort:" + modelData.v
+                           value: modelData.v; label: modelData.l
+                           on: view.reader && view.reader.sort === modelData.v
+                           pick: (v) => view.reader.setSort(v) }
+                }
+            }
+        }
+
+        // what went wrong with the last refresh, and the way out
+        Item {
+            id: banner
+            anchors.top: chips.bottom
+            readonly property bool failed: !!view.subs && !view.subs.refreshing && (view.subs.outage || view.subs.failedCount > 0)
+            anchors.topMargin: failed ? Theme.gap(6) : 0
+            width: parent.width
+            visible: failed
+            height: failed ? 30 : 0
+            InkText {
+                readonly property string themeScope: "subs.failure"
+                readonly property string themeLabel: "Refresh failure"
+                anchors.left: parent.left
+                anchors.verticalCenter: parent.verticalCenter
+                anchors.right: retry.left
+                anchors.rightMargin: Theme.gap(8)
+                elide: Text.ElideRight
+                text: !view.subs ? "" : view.subs.outage ? "YouTube feeds not reachable · showing saved uploads"
+                      : view.subs.failedCount + (view.subs.failedCount === 1 ? " channel" : " channels") + " failed to load"
+                ink: "highlight"
+                font { pixelSize: Theme.fs(11); family: Theme.fontFamily }
+            }
+            PushButton { readonly property string themeScope: "subs.retry"; id: retry; anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
+                         label: "Retry"; onClicked: view.subs.refreshFeed(true) }
+        }
+
+        ListView {
+            id: list
+            objectName: "subsItems"
+            QQC.ScrollBar.vertical: listBar
+            anchors.top: banner.bottom
+            anchors.topMargin: Theme.inset("pageHeader", "bottom")
+            anchors.bottom: parent.bottom
+            anchors.bottomMargin: GridUi.padBottom
+            width: parent.width
+            visible: view.layout !== "grid"
+            clip: true
+            spacing: Theme.gap(2)
+            reuseItems: true
+            cacheBuffer: 400
+            model: view.reader ? view.reader.items : null
+
+            delegate: Surface {
+                id: row
+                // pooled at whatever it was released at: see PlaylistView's rows
+                ListView.onPooled: visible = false
+                ListView.onReused: { visible = true; opacity = 1 }
+                required property int index
+                required property var model
+                readonly property bool active: typeof PlayerState !== "undefined" && PlayerState.hasTrack
+                                               && PlayerState.currentTrack.id === model.videoId
+                readonly property bool playable: !model.upcoming && !model.membersOnly
+                width: Math.max(0, list.width - Theme.mainScrollGutter)
+                height: Theme.sp(view.compact ? 26 : 48)
+                radius: Theme.radiusMd
+                role: active ? "selected" : rma.containsMouse ? "hover" : ""
+
+                Rectangle {
+                    id: dot
+                    objectName: "newDot"
+                    x: Theme.gap(6) + Theme.markerColumn
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: Theme.ctl(7); height: width; radius: width / 2
+                    color: Theme.accent
+                    visible: row.model.isNew
+                    // `newMark` "star": a typed * in the dot's place
+                    Text {
+                        visible: Theme.newStar
+                        anchors.centerIn: parent
+                        text: "*"
+                        color: Theme.newDot
+                        font { pixelSize: Theme.fs(13); family: Theme.fontFamily; weight: Theme.weightBold }
+                    }
+                }
+                Skeleton {
+                    id: thumb
+                    visible: !view.compact
+                    x: dot.x + dot.width + Theme.gap(8)
+                    anchors.verticalCenter: parent.verticalCenter
+                    height: parent.height - Theme.gap(8)
+                    width: view.compact ? 0 : Math.round(height * 16 / 9)
+                    radius: Theme.radiusSm
+                    shimmer: false
+                    opacity: row.playable ? 1 : 0.5
+                    Image {
+                        anchors.fill: parent
+                        source: GridUi.art(row.model.thumbnail)
+                        fillMode: Image.PreserveAspectCrop; asynchronous: true
+                        sourceSize.width: GridUi.rowPx
+                        opacity: status === Image.Ready ? 1 : 0
+                        Behavior on opacity { NumberAnimation { duration: 150 } }
+                    }
+                }
+                // compact: one line, title then channel · age
+                Item {
+                    anchors.left: thumb.right
+                    anchors.leftMargin: view.compact ? 0 : Theme.gap(10)
+                    anchors.right: tail.left
+                    anchors.rightMargin: Theme.gap(10)
+                    anchors.verticalCenter: parent.verticalCenter
+                    height: view.compact ? rowTitle.height : rowTitle.height + Theme.gap(2) + rowMeta.height
+                    InkText {
+                        id: rowTitle
+                        width: view.compact ? Math.min(implicitWidth, parent.width * 0.7) : parent.width
+                        elide: Text.ElideRight
+                        text: row.model.title
+                        ink: row.playable ? "text" : "textDim"
+                        font { pixelSize: Theme.fs(13); family: Theme.fontFamily
+                               weight: row.model.isNew ? Theme.weightMedium : Theme.weightBase }
+                    }
+                    InkText {
+                        id: rowMeta
+                        x: view.compact ? rowTitle.width + Theme.gap(10) : 0
+                        y: view.compact ? rowTitle.baselineOffset - baselineOffset : rowTitle.height + Theme.gap(2)
+                        width: Math.max(0, parent.width - x)
+                        elide: Text.ElideRight
+                        text: row.model.channel + " · " + SF.age(row.model.publishedAt, view.now)
+                        ink: "textDim"
+                        font { pixelSize: Theme.fs(11); family: Theme.fontFamily }
+                    }
+                }
+                Row {
+                    id: tail
+                    z: 1   // over the row's MouseArea, so the queue button takes its own click
+                    anchors.right: parent.right
+                    anchors.rightMargin: Theme.gap(10)
+                    anchors.verticalCenter: parent.verticalCenter
+                    spacing: Theme.gap(8)
+                    Surface {
+                        id: markBox
+                        objectName: "marks"
+                        readonly property string text: SF.marks(row.model).join(" · ")
+                        visible: text.length > 0
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: mk.implicitWidth + Theme.gap(10); height: Theme.sp(18)
+                        radius: Theme.radiusSm
+                        role: "button"
+                        borderWidth: 1; borderRole: "border"
+                        InkText { id: mk; anchors.centerIn: parent; text: markBox.text
+                                  ink: row.model.live ? "highlight" : "textDim"
+                                  font { pixelSize: Theme.fs(10); weight: Theme.weightMedium; family: Theme.fontFamily } }
+                    }
+                    Item {
+                        // the queue button over the duration while hovered
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: Math.max(Theme.sp(40), durText.implicitWidth)
+                        height: Theme.ctl(22)
+                        InkText {
+                            id: durText
+                            anchors.right: parent.right
+                            anchors.verticalCenter: parent.verticalCenter
+                            visible: !(rma.containsMouse || qma.containsMouse) || !row.playable
+                            text: SF.duration(row.model.duration)
+                            ink: "textSoft"
+                            font { pixelSize: Theme.fs(11); family: Theme.fontFamily }
+                        }
+                        Surface {
+                            objectName: "queueRow"
+                            anchors.right: parent.right
+                            anchors.verticalCenter: parent.verticalCenter
+                            visible: row.playable && (rma.containsMouse || qma.containsMouse)
+                            width: Theme.ctl(22); height: width; radius: width / 2
+                            role: qma.containsMouse ? "hover" : ""
+                            Icon { anchors.centerIn: parent; name: "plus"; size: Theme.glyph(12)
+                                   ink: qma.containsMouse ? "text" : "textFaint" }
+                            MouseArea {
+                                id: qma
+                                anchors.fill: parent
+                                hoverEnabled: true
+                                onClicked: {
+                                    if (!view.player) return
+                                    view.player.addToQueue([view.reader.trackOf(row.model)])
+                                    view.reader.markSeen(row.model.videoId)
+                                }
+                            }
+                        }
+                    }
+                }
+                MouseArea {
+                    id: rma
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    acceptedButtons: Qt.LeftButton | Qt.RightButton
+                    onClicked: (m) => {
+                        if (m.button === Qt.RightButton) {
+                            const p = rma.mapToItem(null, m.x, m.y)
+                            if (view.trackMenu) view.trackMenu(view.reader.trackOf(row.model), p.x, p.y)
+                        } else {
+                            view.playRow(row.index, row.model)
+                        }
+                    }
+                }
+            }
+            WheelScroll { parent: list; target: list }
+        }
+        MScrollBar { readonly property string themeScope: "subs.feedScrollbar"; readonly property string themeLabel: "Feed scrollbar"; id: listBar; scroller: list; mainWindow: true }
+
+        // grid: the same uploads as cards, new ones dotted
+        GridView {
+            id: cardGrid
+            objectName: "subsCards"
+            QQC.ScrollBar.vertical: cardBar
+            anchors.top: banner.bottom
+            anchors.topMargin: Theme.inset("pageHeader", "bottom")
+            anchors.bottom: parent.bottom
+            anchors.bottomMargin: GridUi.padBottom
+            width: parent.width
+            visible: view.layout === "grid"
+            readonly property int availW: Math.max(0, width - Theme.mainScrollGutter)
+            readonly property int cols: GridUi.colsFor(availW, GridUi.growth)
+            cellWidth: GridUi.cellWFor(availW, GridUi.growth)
+            cellHeight: GridUi.cellHFor(cellWidth)
+            readonly property int slack: GridUi.slackOf(availW, cols, cellWidth)
+            clip: true
+            reuseItems: true
+            cacheBuffer: 400
+            model: view.reader ? view.reader.items : null
+            delegate: Item {
+                id: card
+                GridView.onPooled: visible = false
+                GridView.onReused: { visible = true; opacity = 1 }
+                objectName: "subsCard-" + index
+                required property int index
+                required property var model
+                readonly property bool playable: !model.upcoming && !model.membersOnly
+                width: cardGrid.cellWidth
+                height: cardGrid.cellHeight
+                MediaTile {
+                    id: tile
+                    anchors.fill: parent
+                    anchors.leftMargin: Theme.gap(4); anchors.rightMargin: Theme.gap(4)
+                    anchors.bottomMargin: Theme.gap(8)
+                    transform: Translate { x: GridUi.slackX(card.index % cardGrid.cols, cardGrid.slack) }
+                    opacity: card.playable ? 1 : 0.6
+                    selected: typeof PlayerState !== "undefined" && PlayerState.hasTrack
+                              && PlayerState.currentTrack.id === card.model.videoId
+                    title_: card.model.title
+                    meta_: card.model.channel + " · " + SF.age(card.model.publishedAt, view.now)
+                    art: card.model.thumbnail || ""
+                    duration: card.model.duration || 0
+                    tipTitle: true
+                    onClicked_: view.playRow(card.index, card.model)
+                    onMenu: (sx, sy) => { if (view.trackMenu) view.trackMenu(view.reader.trackOf(card.model), sx, sy) }
+                }
+                Rectangle {
+                    objectName: "newDot"
+                    visible: card.model.isNew
+                    x: Theme.gap(12); y: Theme.gap(8)
+                    width: Theme.ctl(9); height: width; radius: width / 2
+                    color: Theme.accent
+                    border.width: 1; border.color: Theme.card
+                }
+            }
+            WheelScroll { parent: cardGrid; target: cardGrid }
+        }
+        MScrollBar { readonly property string themeScope: "subs.cardsScrollbar"; readonly property string themeLabel: "Cards scrollbar"; id: cardBar; scroller: cardGrid; mainWindow: true }
+
+        // the empty, loading and nothing-here states
+        Column {
+            objectName: "subsEmpty"
+            anchors.centerIn: list
+            spacing: Theme.gap(10)
+            readonly property string mode: !view.subs ? ""
+                : view.subs.count === 0 ? "none"
+                : (view.layout === "grid" ? cardGrid.count : list.count) > 0 ? ""
+                : view.subs.feed.count === 0 && view.subs.refreshing ? "loading"
+                : view.subs.feed.count === 0 ? "nofeed" : "filtered"
+            visible: mode.length > 0
+            Spinner { anchors.horizontalCenter: parent.horizontalCenter; visible: parent.mode === "loading"
+                      running: visible; width: Theme.ctl(22); height: width }
+            InkText {
+                objectName: "subsEmptyText"
+                readonly property string themeScope: "subs.emptyText"
+                readonly property string themeLabel: "Empty state"
+                anchors.horizontalCenter: parent.horizontalCenter
+                text: parent.mode === "none" ? "No subscriptions"
+                    : parent.mode === "loading" ? "Loading…"
+                    : parent.mode === "nofeed" ? "No uploads" : "Nothing here"
+                ink: "textFaint"
+                font { pixelSize: Theme.fs(13); family: Theme.fontFamily }
+            }
+            Row {
+                anchors.horizontalCenter: parent.horizontalCenter
+                visible: parent.mode === "none"
+                spacing: Theme.linkButtons ? Theme.gap(14) : Theme.gap(6)
+                PushButton { readonly property string themeScope: "subs.emptyAdd"; label: "Add channel"; onClicked: addPanel.open() }
+                PushButton { readonly property string themeScope: "subs.emptyImport"; label: "Import…"; onClicked: view.importList() }
+            }
+        }
+    }
+
+    // ---------- Add channel ----------
+    Item {
+        id: addPanel
+        objectName: "addPanel"
+        anchors.fill: parent
+        visible: false
+        z: 200
+        property var results: []
+        property string status: ""
+        property bool busy: false
+        property int seq: 0
+        function open() {
+            results = []; status = ""; busy = false
+            addInput.text = ""
+            visible = true
+            addInput.forceActiveFocus()
+        }
+        function close() { visible = false; seq++ }
+        function find() {
+            const t = addInput.text.trim()
+            if (!t.length) return
+            busy = true; status = "Searching…"; results = []
+            const my = ++seq
+            view.rpc("subs/find", { text: t }, (r) => {
+                if (my !== addPanel.seq) return
+                busy = false
+                if (!r.ok) { status = "Search failed · check the connection and try again"; return }
+                const found = r.result.channels || []
+                if (found.length === 1 && !found[0].name) {   // an id or a handle: that channel
+                    view.subs.subscribe({ id: found[0].id, name: "" })
+                    view.say("Adding channel…")
+                    addPanel.close()
+                    return
+                }
+                results = found
+                status = found.length ? "" : "No channels found"
+            })
+        }
+        Rectangle { anchors.fill: parent; color: Qt.rgba(0, 0, 0, 0.5)
+                    MouseArea { anchors.fill: parent; onClicked: addPanel.close() } }
+        Surface {
+            anchors.centerIn: parent
+            width: Math.min(Theme.sp(460), parent.width - 40)
+            height: addCol.implicitHeight + Theme.inset("dialog", "top") + Theme.inset("dialog", "bottom")
+            radius: Theme.radiusLg
+            role: "dialog"
+            readonly property string themeScope: "subs.addDialog"
+            readonly property string themeLabel: "Add channel dialog"
+            borderWidth: 1
+            borderRole: "border"
+            MouseArea { anchors.fill: parent }
+            Column {
+                id: addCol
+                anchors.verticalCenter: parent.verticalCenter
+                anchors.left: parent.left; anchors.right: parent.right
+                anchors.leftMargin: Theme.inset("dialog", "left"); anchors.rightMargin: Theme.inset("dialog", "right")
+                spacing: Theme.gap(10)
+                InkText { readonly property string themeScope: "subs.addTitle"; readonly property string themeLabel: "Add channel title"; text: "Add channel"; ink: "text"
+                          font { pixelSize: Theme.fs(13); weight: Theme.weightBold; family: Theme.fontFamily } }
+                Row {
+                    width: parent.width
+                    spacing: Theme.gap(6)
+                    Surface {
+                        width: parent.width - findBtn.width - parent.spacing
+                        height: 28
+                        radius: Theme.radiusMd
+                        role: "input"
+                        readonly property string themeScope: "subs.addInput"
+                        readonly property string themeLabel: "Channel address field"
+                        borderWidth: 1
+                        borderRole: addInput.activeFocus ? "borderStrong" : "border"
+                        TextInput {
+                            id: addInput
+                            objectName: "addInput"
+                            anchors.fill: parent
+                            anchors.leftMargin: Theme.gap(8); anchors.rightMargin: Theme.gap(8)
+                            verticalAlignment: TextInput.AlignVCenter
+                            color: Theme.text
+                            clip: true
+                            font { pixelSize: Theme.fs(13); family: Theme.fontFamily }
+                            onAccepted: addPanel.find()
+                            Keys.onEscapePressed: addPanel.close()
+                        }
+                        InkText {
+                            anchors.verticalCenter: parent.verticalCenter
+                            x: Theme.gap(8)
+                            visible: !addInput.text.length
+                            text: "@handle, URL or name"
+                            readonly property string themeScope: "subs.addHint"
+                            readonly property string themeLabel: "Channel address hint"
+                            ink: "textFaint"
+                            font { pixelSize: Theme.fs(12); family: Theme.fontFamily }
+                        }
+                    }
+                    PushButton { readonly property string themeScope: "subs.find"; id: findBtn; label: "Find"; accent: true; enabled: !addPanel.busy; onClicked: addPanel.find() }
+                }
+                InkText {
+                    readonly property string themeScope: "subs.addStatus"
+                    readonly property string themeLabel: "Search status"
+                    visible: addPanel.status.length > 0
+                    width: parent.width
+                    wrapMode: Text.Wrap
+                    text: addPanel.status
+                    ink: "textDim"
+                    font { pixelSize: Theme.fs(12); family: Theme.fontFamily }
+                }
+                Repeater {
+                    model: addPanel.results
+                    Item {
+                        required property var modelData
+                        required property int index
+                        readonly property bool already: !!view.subs && (view.subs.count, view.subs.isSubscribed(modelData.id))
+                        width: addCol.width
+                        height: Theme.sp(40)
+                        Image {
+                            id: resAv
+                            width: Theme.ctl(30); height: width
+                            anchors.verticalCenter: parent.verticalCenter
+                            source: GridUi.art(parent.modelData.avatar)
+                            sourceSize: Qt.size(64, 64)
+                            fillMode: Image.PreserveAspectCrop; asynchronous: true
+                        }
+                        Column {
+                            anchors.left: resAv.right; anchors.leftMargin: Theme.gap(10)
+                            anchors.right: subBtn.left; anchors.rightMargin: Theme.gap(10)
+                            anchors.verticalCenter: parent.verticalCenter
+                            InkText { width: parent.width; elide: Text.ElideRight; text: modelData.name; ink: "text"
+                                      font { pixelSize: Theme.fs(12); weight: Theme.weightMedium; family: Theme.fontFamily } }
+                            InkText { width: parent.width; elide: Text.ElideRight; text: modelData.subtitle; ink: "textFaint"
+                                      font { pixelSize: Theme.fs(10); family: Theme.fontFamily } }
+                        }
+                        PushButton {
+                            id: subBtn
+                            objectName: "result" + parent.index
+                            anchors.right: parent.right
+                            anchors.verticalCenter: parent.verticalCenter
+                            enabled: !parent.already
+                            label: parent.already ? "Subscribed" : "Subscribe"
+                            onClicked: {
+                                view.subs.subscribe({ id: parent.modelData.id, name: parent.modelData.name, avatar: parent.modelData.avatar })
+                                view.say("Adding " + parent.modelData.name + "…")
+                            }
+                        }
+                    }
+                }
+                Row {
+                    anchors.right: parent.right
+                    PushButton { readonly property string themeScope: "subs.close"; label: "Close"; pad: 24; onClicked: addPanel.close() }
+                }
+            }
+        }
+    }
+}

@@ -40,7 +40,11 @@ Surface {
         anchors.centerIn: parent
         anchors.horizontalCenterOffset: root.shift
         anchors.verticalCenterOffset: root.shift
-        text: root.label
+        // a link word that is on reads as a choice: in brackets
+        text: root.link && root.active ? "[" + root.label + "]" : root.label
+        // never wider than the button: a long word ends in an ellipsis
+        width: Math.min(implicitWidth, Math.max(0, root.width - (root.link ? 0 : root.pad)))
+        elide: Text.ElideRight
         ink: root.ink
         font { pixelSize: Theme.fs(root.fontSize); family: Theme.fontFamily }
         Binding { target: lbl; property: "color"; value: Theme.danger; when: root.danger }

@@ -1,0 +1,379 @@
+import QtQuick
+import QtTest
+import "../../src/qml/views"
+import "../../src/qml"
+import "../../src/qml/components/subsfeed.js" as SF
+
+// The Subscriptions page: its words and menus (subsfeed.js), and the real view
+// over a stand-in store: rows, empty states, selection, play, mark seen, and a
+// channel dragged into a group with the mouse.
+// Run: QT_QPA_PLATFORM=offscreen qmltestrunner-qt6 -input tests/qml/tst_subsfeed.qml
+Item {
+    id: rootItem
+    width: 1000; height: 600
+
+    readonly property string c1: "UC" + "1".padStart(22, "x")
+    readonly property string c2: "UC" + "2".padStart(22, "x")
+
+    ListModel { id: sideModel }
+    ListModel { id: itemModel }
+    ListModel { id: feedModel }
+
+    QtObject {
+        id: reader
+        property var sidebar: sideModel
+        property var items: itemModel
+        property string selection: "all"
+        property string filter: "all"
+        property string sort: "newest"
+        property string selectionLabel: "All"
+        property int newTotal: 2
+        property int newInSelection: 2
+        property var groups: [{ id: "g1", name: "Music", channels: [] }]
+        property var calls: []
+        function log(s) { calls = calls.concat([s]) }
+        function newIn(k) { return k === "all" ? 2 : 0 }
+        function select(k) { log("select " + k); selection = k }
+        function setFilter(f) { log("filter " + f); filter = f }
+        function setSort(s) { log("sort " + s); sort = s }
+        function markSelectionSeen() { log("markSelectionSeen") }
+        function markSeenIn(k) { log("markSeenIn " + k) }
+        function markSeen(v) { log("markSeen " + v) }
+        function isNew(v) { return false }
+        function addToGroup(g, c) { log("add " + g + " " + c); return true }
+        function removeFromGroup(g, c) { log("remove " + g + " " + c) }
+        function groupsOf(c) { return c === rootItem.c1 ? ["g1"] : [] }
+        function moveGroup(g, i) { log("move " + g + " " + i) }
+        function deleteGroup(g) { log("delete " + g) }
+        function createGroup(n) { log("create " + n); return "g2" }
+        function renameGroup(g, n) { return true }
+        function newTracks(k) { return [{ id: "new1" }] }
+        function shownTracks(i) { return [{ id: "from" + i }] }
+        function playAllTracks(k) { log("playAll " + k); return [{ id: "all:" + k }] }
+        function groupAt(g) { return g === "g1" ? 0 : g === "g2" ? 1 : -1 }
+        function setGroupOpen(g, on) {
+            log((on ? "open " : "close ") + g)
+            for (let i = 0; i < sideModel.count; i++) if (sideModel.get(i).groupId === g && sideModel.get(i).kind === "group") sideModel.setProperty(i, "expanded", on)
+        }
+        function trackOf(r) { return { id: r.videoId } }
+    }
+    QtObject {
+        id: store
+        property var reader: reader
+        property var feed: feedModel
+        property int count: 2
+        property bool signedIn: false
+        property bool refreshing: false
+        property bool outage: false
+        property int failedCount: 0
+        property int notLoaded: 0
+        property double updatedAt: 0
+        property var unsubscribed: []
+        property var refreshes: []
+        function refreshFeed(f) { refreshes = refreshes.concat([f]) }
+        function isSubscribed(id) { return false }
+        function subscribe(c) {}
+        function unsubscribe(c) { unsubscribed = unsubscribed.concat([c.id]) }
+    }
+    QtObject {
+        id: player
+        property var played: []
+        property var queued: []
+        function playQueue(ts, i) { played = ts }
+        function addToQueue(ts) { queued = ts }
+    }
+
+    SubscriptionsView { id: sv; anchors.fill: parent; subs: store; player: player; nav: null
+                        rpc: (m, p, cb) => { if (cb) cb({ ok: true, result: {} }) } }
+
+    function row(key, kind, label, count, extra) {
+        return Object.assign({ key: key, kind: kind, label: label, avatar: "", count: count,
+                               channelId: "", groupId: "", origin: "", hidden: false, expanded: false }, extra || {})
+    }
+    function fill() {
+        sideModel.clear()
+        sideModel.append(row("all", "all", "All", 2))
+        sideModel.append(row("head:groups", "head", "Groups", 0))
+        sideModel.append(row("g:g1", "group", "Music", 0, { groupId: "g1" }))
+        sideModel.append(row("head:channels", "head", "Channels", 2))
+        sideModel.append(row("c:" + c1, "channel", "Oasis", 2, { channelId: c1, origin: "melo" }))
+        sideModel.append(row("c:" + c2, "channel", "NASA", 0, { channelId: c2, origin: "every" }))
+        itemModel.clear()
+        const base = { channel: "Oasis", channelId: c1, subscriptionId: c1, origin: "melo", thumbnail: "",
+                       duration: 290, approximate: false, views: "", short: false, live: false,
+                       upcoming: false, membersOnly: false }
+        itemModel.append(Object.assign({}, base, { videoId: "aaaaaaaaaa1", title: "One", publishedAt: Date.now() - 3600000, isNew: true }))
+        itemModel.append(Object.assign({}, base, { videoId: "aaaaaaaaaa2", title: "Two", publishedAt: Date.now() - 86400000, isNew: false, short: true }))
+        feedModel.clear()
+        feedModel.append({ videoId: "x" })
+    }
+
+    // the live one: a pooled delegate keeps its name while it waits, hidden
+    function find(item, name) {
+        if (item.objectName === name && (item.visible || name === "subsGhost" || name === "subsEmptyText"
+                                         || name === "subsSidebar" || name === "subsPicker")) return item
+        for (let i = 0; i < item.children.length; i++) {
+            const f = find(item.children[i], name)
+            if (f) return f
+        }
+        return null
+    }
+
+    TestCase {
+        name: "SubsFeed"
+        when: windowShown
+
+        function init() { fill(); reader.calls = []; store.count = 2; player.played = []; player.queued = []; wait(50) }
+
+        function test_age_and_duration() {
+            const now = 1800000000000
+            compare(SF.age(now - 5 * 60000, now), "5m")
+            compare(SF.age(now - 3 * 3600000, now), "3h")
+            compare(SF.age(now - 2 * 86400000, now), "2d")
+            compare(SF.age(now - 15 * 86400000, now), "2w")
+            compare(SF.age(now - 70 * 86400000, now), "2mo")
+            compare(SF.age(0, now), "")
+            compare(SF.duration(290), "4:50")
+            compare(SF.duration(3725), "1:02:05")
+            compare(SF.marks({ live: true, short: true }), ["Live", "Short"])
+            compare(SF.marks({ upcoming: true, live: true }), ["Upcoming"])
+        }
+
+        function labels(acts) { return acts.map((a) => a.label) }
+        function ctx(signedIn, nav) {
+            return { reader: reader, subs: store, nav: nav, signedIn: signedIn, rpc: (m, p) => reader.log(m + " " + JSON.stringify(p)),
+                     play: (ts) => player.playQueue(ts, 0), newGroup: () => reader.log("newGroup"), rename: () => {} }
+        }
+
+        function test_channel_menu_by_origin() {
+            const local = SF.channelActs(row("c:" + c1, "channel", "Oasis", 2, { channelId: c1, origin: "melo" }), ctx(false, null))
+            compare(labels(local), ["Play all", "Play all new", "Mark all seen", "Music", "New group…", "Move to every account", "Unsubscribe"])
+            verify(local[3].check === true)
+            local[0].act()
+            compare(player.played[0].id, "all:c:" + c1)
+            const every = SF.channelActs(row("c:" + c2, "channel", "NASA", 0, { channelId: c2, origin: "every" }), ctx(false, { available: true }))
+            compare(labels(every), ["Play all", "Go to channel", "Music", "New group…", "Move to this account", "Unsubscribe"])
+            verify(every[2].check === false)
+            const yt = SF.channelActs(row("c:" + c2, "channel", "NASA", 0, { channelId: c2, origin: "youtube" }), ctx(true, null))
+            compare(labels(yt), ["Play all", "Music", "New group…", "Hide", "Unsubscribe"])
+            const hidden = SF.channelActs(row("c:" + c2, "channel", "NASA", 0, { channelId: c2, origin: "youtube", hidden: true }), ctx(true, null))
+            verify(labels(hidden).indexOf("Unhide") >= 0)
+            // a group entry toggles membership
+            every[2].act()
+            compare(reader.calls[reader.calls.length - 1], "add g1 " + c2)
+            local[3].act()
+            compare(reader.calls[reader.calls.length - 1], "remove g1 " + c1)
+            // moving to every account adds there and removes here
+            local[5].act()
+            verify(reader.calls[reader.calls.length - 2].indexOf("subs/add") === 0)
+            verify(reader.calls[reader.calls.length - 2].indexOf("\"scope\":\"every\"") > 0)
+            verify(reader.calls[reader.calls.length - 1].indexOf("subs/remove") === 0)
+            local[6].act()
+            compare(store.unsubscribed[store.unsubscribed.length - 1], c1)
+        }
+
+        // Go to channel, from the row's menu and from the header of a selected channel
+        function test_go_to_channel() {
+            const opened = []
+            const nav = { available: true, openCreator: (r) => opened.push(r) }
+            const acts = SF.channelActs(row("c:" + c2, "channel", "NASA", 0, { channelId: c2, origin: "every" }), ctx(false, nav))
+            acts[1].act()
+            compare(opened[0].id, c2)
+            compare(opened[0].name, "NASA")
+            sv.nav = nav
+            verify(!find(sv, "goToChannel"))
+            reader.selection = "c:" + c1
+            reader.selectionLabel = "Oasis"
+            wait(20)
+            mouseClick(find(sv, "goToChannel"))
+            compare(opened[1].id, c1)
+            compare(opened[1].name, "Oasis")
+            reader.selection = "all"
+            reader.selectionLabel = "All"
+            sv.nav = null
+        }
+
+        // a channel row's menu copies its link and opens it in the browser
+        function test_channel_links_in_the_menu() {
+            const copied = [], opened = []
+            const c = Object.assign(ctx(false, { available: true }), { copy: (t) => copied.push(t), openUrl: (u) => opened.push(u) })
+            const acts = SF.channelActs(row("c:" + c2, "channel", "NASA", 0, { channelId: c2, origin: "every" }), c)
+            const labels = acts.map((a) => a.label)
+            compare(labels.slice(1, 4), ["Go to channel", "Copy link", "Open in browser"])
+            acts[2].act(); acts[3].act()
+            compare(copied, ["https://www.youtube.com/channel/" + c2])
+            compare(opened, ["https://www.youtube.com/channel/" + c2])
+        }
+
+        function test_group_menu() {
+            reader.groups = [{ id: "g1", name: "Music" }, { id: "g2", name: "Talk" }]
+            compare(labels(SF.groupActs(row("g:g1", "group", "Music", 0, { groupId: "g1" }), 0, ctx(false, null))),
+                    ["Play all", "Show channels", "Rename…", "Move down", "Delete"])
+            compare(labels(SF.groupActs(row("g:g2", "group", "Talk", 3, { groupId: "g2", expanded: true }), 1, ctx(false, null))),
+                    ["Play all", "Play all new", "Mark all seen", "Hide channels", "Rename…", "Move up", "Delete"])
+            compare(labels(SF.allActs(row("all", "all", "All", 0), ctx(false, null))), ["Play all"])
+            compare(labels(SF.allActs(row("all", "all", "All", 2), ctx(false, null))), ["Play all", "Play all new", "Mark all seen"])
+            reader.groups = [{ id: "g1", name: "Music", channels: [] }]
+        }
+
+        function test_rows_and_selection() {
+            wait(50)
+            const side = find(sv, "subsSidebar")
+            verify(side)
+            tryCompare(side, "count", 6)
+            const oasis = find(sv, "side:c:" + c1)
+            verify(oasis)
+            mouseClick(oasis)
+            compare(reader.selection, "c:" + c1)
+            const items = find(sv, "subsItems")
+            tryCompare(items, "count", 2)
+            const dots = []
+            ;(function walk(it) { if (it.objectName === "newDot" && it.visible) dots.push(it); for (let i = 0; i < it.children.length; i++) walk(it.children[i]) })(items)
+            compare(dots.length, 1)
+            reader.selection = "all"
+        }
+
+        function test_play_and_mark() {
+            const items = find(sv, "subsItems")
+            tryCompare(items, "count", 2)
+            const first = items.itemAtIndex(0)
+            mouseClick(first, 40, first.height / 2)
+            compare(player.played[0].id, "from0")
+            mouseClick(find(sv, "markAllSeen"))
+            verify(reader.calls.indexOf("markSelectionSeen") >= 0)
+            mouseClick(find(sv, "playAllNew"))
+            compare(player.played[0].id, "new1")
+            mouseClick(find(sv, "filter:shorts"))
+            compare(reader.filter, "shorts")
+            mouseClick(find(sv, "sort:oldest"))
+            compare(reader.sort, "oldest")
+            reader.filter = "all"; reader.sort = "newest"
+        }
+
+        // the queue button queues; it does not play the row under it
+        function test_queue_button() {
+            const items = find(sv, "subsItems")
+            tryCompare(items, "count", 2)
+            const first = items.itemAtIndex(0)
+            mouseMove(first, 60, first.height / 2)
+            const q = find(first, "queueRow")
+            verify(q)
+            mouseClick(q)
+            compare(player.queued[0].id, "aaaaaaaaaa1")
+            compare(player.played.length, 0)
+            verify(reader.calls.indexOf("markSeen aaaaaaaaaa1") >= 0)
+        }
+
+        function test_drag_channel_into_group() {
+            const from = find(sv, "side:c:" + c2)
+            const to = find(sv, "side:g:g1")
+            verify(from && to)
+            const a = from.mapToItem(rootItem, 60, from.height / 2)
+            const b = to.mapToItem(rootItem, 60, to.height / 2)
+            mousePress(rootItem, a.x, a.y)
+            for (let i = 1; i <= 12; i++) {
+                mouseMove(rootItem, a.x, a.y + (b.y - a.y) * i / 12)
+                wait(16)
+            }
+            verify(find(sv, "subsGhost").visible)
+            mouseRelease(rootItem, b.x, b.y)
+            verify(reader.calls.indexOf("add g1 " + c2) >= 0, reader.calls.join(", "))
+            verify(!find(sv, "subsGhost").visible)
+        }
+
+        // compact rows are one line; the grid shows the same uploads as cards
+        function test_layouts() {
+            const items = find(sv, "subsItems")
+            tryCompare(items, "count", 2)
+            const listH = items.itemAtIndex(0).height
+            sv.layout = "compact"
+            tryVerify(() => items.itemAtIndex(0).height < listH, 1000)
+            sv.layout = "grid"
+            verify(!find(sv, "subsItems"))
+            const cards = find(sv, "subsCards")
+            verify(cards)
+            tryCompare(cards, "count", 2)
+            const dots = []
+            ;(function walk(it) { if (it.objectName === "newDot" && it.visible) dots.push(it); for (let i = 0; i < it.children.length; i++) walk(it.children[i]) })(cards)
+            compare(dots.length, 1)
+            let asked = ""
+            const f = (m) => asked = m
+            sv.changeLayout.connect(f)
+            mouseClick(find(sv, "layout-list"))
+            compare(asked, "list")
+            sv.changeLayout.disconnect(f)
+            sv.layout = "list"
+        }
+
+        function test_empty_states() {
+            const empty = find(sv, "subsEmptyText")
+            itemModel.clear()
+            tryCompare(empty.parent, "visible", true)
+            compare(empty.text, "Nothing here")
+            store.count = 0
+            compare(empty.text, "No subscriptions")
+            store.count = 2
+            feedModel.clear()
+            store.refreshing = true
+            compare(empty.text, "Loading…")
+            store.refreshing = false
+            compare(empty.text, "No uploads")
+        }
+
+        // Home's round ↻: a forced refresh, off while one runs
+        function test_refresh_button() {
+            const b = find(sv, "refresh")
+            verify(b)
+            compare(b.label, "↻")
+            verify(b.width >= b.height)
+            store.refreshes = []
+            mouseClick(b)
+            compare(store.refreshes, [true])
+            store.refreshing = true
+            verify(!b.enabled)
+            compare(b.label, "↻")
+            store.refreshing = false
+            verify(b.enabled)
+        }
+
+        // Play all in the header plays the selection as shown
+        function test_play_all() {
+            const items = find(sv, "subsItems")
+            tryCompare(items, "count", 2)
+            mouseClick(find(sv, "playAll"))
+            compare(player.played[0].id, "all:all")
+            const b = find(sv, "playAll")
+            itemModel.clear()
+            tryVerify(() => !b.visible, 1000)
+        }
+
+        // a group's chevron shows its channels under it; a member row is a channel
+        function test_group_members() {
+            const g = find(sv, "side:g:g1")
+            verify(g)
+            mouseClick(g, Theme.gap(6), g.height / 2)
+            verify(reader.calls.indexOf("open g1") >= 0, reader.calls.join(", "))
+            compare(reader.selection, "all")
+            tryVerify(() => find(g, "groupOpen").rotation > 0, 1000)
+            sideModel.insert(3, row("c:" + c1, "member", "Oasis", 2, { channelId: c1, groupId: "g1", origin: "melo" }))
+            wait(20)
+            const side = find(sv, "subsSidebar")
+            const m = side.itemAtIndex(3)
+            verify(m)
+            mouseClick(m)
+            compare(reader.selection, "c:" + c1)
+            reader.selection = "all"
+            mouseClick(g, Theme.gap(6), g.height / 2)
+            verify(reader.calls.indexOf("close g1") >= 0, reader.calls.join(", "))
+        }
+
+        function test_narrow_folds_the_pane() {
+            sv.anchors.fill = undefined
+            sv.width = 500; sv.height = 600
+            verify(find(sv, "subsPicker").visible)
+            verify(!find(sv, "subsSidebar").parent.visible)
+            sv.anchors.fill = rootItem
+            verify(!find(sv, "subsPicker").visible)
+        }
+    }
+}

@@ -1,0 +1,9 @@
+{"contents":{"twoColumnBrowseResultsRenderer":{"tabs":[{"tabRenderer":{"selected":true,"content":{"richGridRenderer":{"contents":[
+{"richSectionRenderer":{"content":{"richShelfRenderer":{"title":{"runs":[{"text":"Most relevant"}]},"contents":[{"richItemRenderer":{"content":{"videoRenderer":{"videoId":"relevant001","title":{"runs":[{"text":"Picked for you"}]}}}}}]}}}},
+{"richItemRenderer":{"content":{"videoRenderer":{"videoId":"fakevideo01","title":{"runs":[{"text":"New song"}]},"ownerText":{"runs":[{"text":"Fake Artist","navigationEndpoint":{"browseEndpoint":{"browseId":"UCaaaaaaaaaaaaaaaaaaaaaa"}}}]},"lengthText":{"simpleText":"3:30"},"publishedTimeText":{"simpleText":"2 hours ago"},"thumbnail":{"thumbnails":[{"url":"https://example.invalid/v1.jpg","width":360}]}}}}},
+{"richItemRenderer":{"content":{"videoRenderer":{"videoId":"fakevideo02","title":{"runs":[{"text":"Live now"}]},"ownerText":{"runs":[{"text":"Fake Science","navigationEndpoint":{"browseEndpoint":{"browseId":"UCbbbbbbbbbbbbbbbbbbbbbb"}}}]},"thumbnailOverlays":[{"thumbnailOverlayTimeStatusRenderer":{"style":"LIVE"}}]}}}},
+{"richItemRenderer":{"content":{"videoRenderer":{"videoId":"fakevideo03","title":{"runs":[{"text":"Soon"}]},"ownerText":{"runs":[{"text":"Fake Science","navigationEndpoint":{"browseEndpoint":{"browseId":"UCbbbbbbbbbbbbbbbbbbbbbb"}}}]},"upcomingEventData":{"startTime":"1893456000"}}}}},
+{"richSectionRenderer":{"content":{"richShelfRenderer":{"title":{"runs":[{"text":"Shorts"}]},"contents":[]}}}},
+{"richItemRenderer":{"content":{"videoRenderer":{"videoId":"fakevideo04","title":{"runs":[{"text":"Older"}]},"ownerText":{"runs":[{"text":"Fake Artist","navigationEndpoint":{"browseEndpoint":{"browseId":"UCaaaaaaaaaaaaaaaaaaaaaa"}}}]},"lengthText":{"simpleText":"1:02:03"},"publishedTimeText":{"simpleText":"3 days ago"}}}}},
+{"continuationItemRenderer":{"continuationEndpoint":{"continuationCommand":{"token":"FEED_PAGE_2"}}}}
+]}}}}]}}}

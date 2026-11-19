@@ -1,0 +1,233 @@
+// Subscriptions melo keeps itself, one list per identity: each guest profile,
+// No account, and a signed-in browser's additions and hides layered over its
+// real YouTube list. "every" is the list merged into every identity's feed and
+// never written to YouTube. Files: <dataDir>/subscriptions/<identity>.json,
+// beside guest-cookies/, written atomically.
+import { join } from "path";
+import { existsSync, readFileSync, renameSync, unlinkSync, mkdirSync } from "fs";
+import { dataDir } from "./env";
+import { writeFileAtomic, backupOnce, backupPath } from "./atomic";
+import type { CookieSource } from "./settings";
+import type { CreatorKind } from "./creators";
+
+export const EVERY = "every";
+const CHANNEL_ID = /^UC[\w-]{22}$/;
+
+export type IdentityKind = "browser" | "guest" | "none";
+export interface Identity { kind: IdentityKind; key: string; browser: string; profile: string }
+
+/** The identity melo speaks as, keyed like the account menu: browser:<b>, guest:<profile>, none. */
+export function identityOf(source: CookieSource, browser: string, profile: string): Identity {
+  if (source === "browser") return { kind: "browser", key: `browser:${browser}`, browser, profile: "" };
+  if (source === "guest") return { kind: "guest", key: `guest:${profile}`, browser: "", profile };
+  return { kind: "none", key: "none", browser: "", profile: "" };
+}
+
+export interface LinkedIds { oac?: string; topic?: string; artist?: string }
+export interface StoredChannel {
+  id: string;              // the subscribe target (an artist's OAC, else the channel)
+  name: string;
+  avatar?: string;
+  kind?: CreatorKind;
+  ids?: LinkedIds;         // the creator's other ids: its uploads may come from any of them
+  addedAt: number;
+}
+export interface StoredList { version: 1; channels: StoredChannel[]; hidden: string[] }
+
+export type Origin = "youtube" | "melo" | "every";
+export interface SubscriptionRow extends StoredChannel { origin: Origin; hidden: boolean }
+
+const dir = () => join(dataDir(), "subscriptions");
+const fileOf = (key: string) => join(dir(), encodeURIComponent(key) + ".json");
+const empty = (): StoredList => ({ version: 1, channels: [], hidden: [] });
+
+const lists = new Map<string, StoredList>();
+// a file that exists and will not parse is never saved over (the library's rule)
+const unreadable = new Set<string>();
+
+function parse(raw: string): StoredList {
+  const p = JSON.parse(raw);
+  return {
+    version: 1,
+    channels: Array.isArray(p.channels) ? p.channels.filter((c: any) => c && CHANNEL_ID.test(String(c.id)))
+      .map((c: any) => clean(c)) : [],
+    hidden: Array.isArray(p.hidden) ? p.hidden.map(String).filter((x: string) => CHANNEL_ID.test(x)) : [],
+  };
+}
+
+function clean(c: any): StoredChannel {
+  const ids: LinkedIds = {};
+  for (const k of ["oac", "topic", "artist"] as const)
+    if (typeof c.ids?.[k] === "string" && CHANNEL_ID.test(c.ids[k])) ids[k] = c.ids[k];
+  return {
+    id: String(c.id), name: String(c.name ?? ""), addedAt: Number(c.addedAt) || Date.now(),
+    ...(typeof c.avatar === "string" && c.avatar ? { avatar: c.avatar } : {}),
+    ...(typeof c.kind === "string" && c.kind ? { kind: c.kind } : {}),
+    ...(Object.keys(ids).length ? { ids } : {}),
+  };
+}
+
+export function getList(key: string): StoredList {
+  const hit = lists.get(key);
+  if (hit) return hit;
+  const path = fileOf(key);
+  let list = empty();
+  if (existsSync(path)) {
+    try { list = parse(readFileSync(path, "utf-8")); }
+    catch (e) {
+      const bak = backupPath(path);
+      try { if (!bak) throw e; list = parse(readFileSync(bak, "utf-8")); }
+      catch { unreadable.add(key); process.stderr.write(`[subscriptions] ${path} will not parse; not saving over it\n`); }
+    }
+  }
+  lists.set(key, list);
+  return list;
+}
+
+function save(key: string): void {
+  if (unreadable.has(key)) return;
+  const path = fileOf(key);
+  mkdirSync(dir(), { recursive: true, mode: 0o700 });
+  backupOnce(path);
+  writeFileAtomic(path, JSON.stringify(getList(key), null, 1));
+}
+
+/** @internal tests: forget what was read, so the next read is from disk. */
+export function forgetListsForTest(): void { lists.clear(); unreadable.clear(); }
+
+export function idsOf(c: { id: string; ids?: LinkedIds }): string[] {
+  return [c.id, c.ids?.oac, c.ids?.topic, c.ids?.artist].filter((x): x is string => !!x);
+}
+/** One creator under two ids (its OAC and its Topic channel) is one subscription. */
+export function sameCreator(a: { id: string; ids?: LinkedIds }, b: { id: string; ids?: LinkedIds }): boolean {
+  const x = new Set(idsOf(a));
+  return idsOf(b).some((i) => x.has(i));
+}
+
+/** Add a channel to a local list; one already there takes the newer name and ids. True when it was new. */
+export function addChannel(key: string, ch: Omit<StoredChannel, "addedAt"> & { addedAt?: number }): boolean {
+  if (!CHANNEL_ID.test(ch.id)) throw new Error("not a channel id");
+  const list = getList(key);
+  const c = clean({ ...ch, addedAt: ch.addedAt ?? Date.now() });
+  const at = list.channels.findIndex((x) => sameCreator(x, c));
+  if (at >= 0) {
+    const old = list.channels[at];
+    list.channels[at] = { ...old, ...c, name: c.name || old.name, addedAt: old.addedAt, ids: { ...old.ids, ...c.ids } };
+    save(key);
+    return false;
+  }
+  list.channels.push(c);
+  save(key);
+  return true;
+}
+
+export function removeChannel(key: string, id: string): boolean {
+  const list = getList(key);
+  const before = list.channels.length;
+  list.channels = list.channels.filter((x) => !idsOf(x).includes(id));
+  if (list.channels.length === before) return false;
+  save(key);
+  return true;
+}
+
+/** Hide a real YouTube subscription in melo only; YouTube keeps it. */
+export function hide(key: string, id: string): void {
+  const list = getList(key);
+  if (!list.hidden.includes(id)) { list.hidden.push(id); save(key); }
+}
+export function unhide(key: string, ids: string[]): boolean {
+  const list = getList(key);
+  const before = list.hidden.length;
+  list.hidden = list.hidden.filter((x) => !ids.includes(x));
+  if (list.hidden.length !== before) { save(key); return true; }
+  return false;
+}
+
+/** A profile renamed in the account menu keeps its list; a deleted one loses it. */
+export function renameIdentity(oldKey: string, newKey: string): void {
+  lists.delete(oldKey); lists.delete(newKey);
+  try { if (existsSync(fileOf(oldKey))) renameSync(fileOf(oldKey), fileOf(newKey)); } catch { /* left where it was */ }
+}
+export function deleteIdentity(key: string): void {
+  lists.delete(key);
+  for (const f of [fileOf(key), fileOf(key) + ".bak"]) { try { unlinkSync(f); } catch { /* gone */ } }
+}
+
+/**
+ * Every subscription an identity has: a signed-in browser's real list (its
+ * hides marked, not dropped), then its own additions, then "every"; a creator
+ * listed twice shows once, from the first of those.
+ */
+export function rowsFor(id: Identity, youtube: StoredChannel[] | null): SubscriptionRow[] {
+  const out: SubscriptionRow[] = [];
+  const put = (c: StoredChannel, origin: Origin, hidden: boolean) => {
+    if (out.some((r) => sameCreator(r, c))) return;
+    out.push({ ...c, origin, hidden });
+  };
+  const own = getList(id.key);
+  const hidden = new Set(own.hidden);
+  if (id.kind === "browser" && youtube)
+    for (const c of youtube) put(c, "youtube", idsOf(c).some((i) => hidden.has(i)));
+  for (const c of own.channels) put(c, "melo", false);
+  if (id.key !== EVERY) for (const c of getList(EVERY).channels) put(c, "every", false);
+  return out;
+}
+
+export interface SubscribedState { subscribed: boolean; origin?: Origin; hidden?: boolean; id?: string }
+/** Whether this identity follows a creator, under any of its ids. */
+export function stateOf(rows: SubscriptionRow[], c: { id: string; ids?: LinkedIds }): SubscribedState {
+  const r = rows.find((x) => sameCreator(x, c));
+  if (!r) return { subscribed: false };
+  return { subscribed: !r.hidden, origin: r.origin, hidden: r.hidden, id: r.id };
+}
+
+// ---- import and export ----
+
+export function exportList(key: string): string {
+  return JSON.stringify({ format: "melo-subscriptions", version: 1,
+                          channels: getList(key).channels.map((c) => ({ id: c.id, name: c.name, ...(c.ids ? { ids: c.ids } : {}) })) }, null, 1);
+}
+
+function idFromUrl(s: string): string {
+  const m = /(UC[\w-]{22})/.exec(String(s ?? ""));
+  return m ? m[1] : "";
+}
+
+/**
+ * Channels from an export: melo's own, Google Takeout's subscriptions.csv,
+ * NewPipe's JSON, or a FreeTube profiles file. Each id once.
+ */
+export function parseImport(text: string): Array<{ id: string; name: string }> {
+  const out: Array<{ id: string; name: string }> = [];
+  const push = (id: string, name: string) => {
+    if (CHANNEL_ID.test(id) && !out.some((x) => x.id === id)) out.push({ id, name: String(name ?? "").trim() });
+  };
+  const t = text.replace(/^﻿/, "").trim();
+  const json = (s: string): any => { try { return JSON.parse(s); } catch { return undefined; } };
+  const whole = json(t);
+  if (whole !== undefined) {
+    if (Array.isArray(whole?.channels)) for (const c of whole.channels) push(String(c?.id ?? ""), c?.name);
+    if (Array.isArray(whole?.subscriptions)) for (const s of whole.subscriptions) push(idFromUrl(s?.url ?? s?.id), s?.name);
+    if (Array.isArray(whole)) for (const s of whole) push(idFromUrl(s?.id ?? s?.url ?? s?.channelId), s?.name ?? s?.title);
+    return out;
+  }
+  // FreeTube: one profile a line
+  const lines = t.split(/\r?\n/);
+  if (lines.every((l) => !l.trim() || l.trim().startsWith("{"))) {
+    for (const l of lines) for (const s of json(l)?.subscriptions ?? []) push(idFromUrl(s?.id), s?.name);
+    return out;
+  }
+  // Takeout CSV: Channel Id,Channel Url,Channel Title
+  for (const l of lines.slice(1)) {
+    const cols = l.split(",");
+    push(idFromUrl(cols[0]) || idFromUrl(cols[1]), cols.slice(2).join(",").replace(/^"|"$/g, ""));
+  }
+  return out;
+}
+
+/** Adds what an export lists to a local list; never to YouTube. The count added. */
+export function importList(key: string, text: string): number {
+  let n = 0;
+  for (const c of parseImport(text)) if (addChannel(key, { id: c.id, name: c.name })) n++;
+  return n;
+}

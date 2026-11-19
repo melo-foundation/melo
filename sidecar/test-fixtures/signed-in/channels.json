@@ -1,0 +1,7 @@
+{"contents":{"twoColumnBrowseResultsRenderer":{"tabs":[{"tabRenderer":{"selected":true,"content":{"sectionListRenderer":{"contents":[
+{"itemSectionRenderer":{"contents":[{"shelfRenderer":{"content":{"expandedShelfContentsRenderer":{"items":[
+{"channelRenderer":{"channelId":"UCaaaaaaaaaaaaaaaaaaaaaa","title":{"simpleText":"Fake Artist"},"thumbnail":{"thumbnails":[{"url":"https://example.invalid/a88.jpg","width":88,"height":88}]},"subscriberCountText":{"simpleText":"@fakeartist"},"videoCountText":{"simpleText":"1.2M subscribers"}}},
+{"channelRenderer":{"channelId":"UCbbbbbbbbbbbbbbbbbbbbbb","title":{"simpleText":"Fake Science"},"thumbnail":{"thumbnails":[{"url":"https://example.invalid/b88.jpg","width":88,"height":88}]}}}
+]}}}}]}},
+{"continuationItemRenderer":{"continuationEndpoint":{"continuationCommand":{"token":"CHANNELS_PAGE_2"}}}}
+]}}}}]}}}

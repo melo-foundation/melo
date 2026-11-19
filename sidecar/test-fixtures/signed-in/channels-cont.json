@@ -1,0 +1,5 @@
+{"onResponseReceivedActions":[{"appendContinuationItemsAction":{"continuationItems":[
+{"itemSectionRenderer":{"contents":[{"shelfRenderer":{"content":{"expandedShelfContentsRenderer":{"items":[
+{"channelRenderer":{"channelId":"UCcccccccccccccccccccccc","title":{"simpleText":"Fake Podcast"},"thumbnail":{"thumbnails":[{"url":"https://example.invalid/c88.jpg","width":88,"height":88}]}}}
+]}}}}]}}
+]}}]}
