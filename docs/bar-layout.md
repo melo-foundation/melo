@@ -93,7 +93,7 @@ Edits stay unsaved (Custom) until **Save** or **Save as**. Keep an edited built-
 | `scrub` | `w` · `fitMax` `fitMargin` (width = min(bar − 2 × fitMargin, fitMax)) · `h` · `track` · `hover` · `radius` (ignored under a square-scrubber theme) · `bubble` · `edge` bool, track on the cell's bottom edge · `glide` · `trackRole` | 200 · — / 0 · 24 · 6 · track + 2 · round, 0 with `edge` · true · false · false · `scrubberTrack` |
 | `elapsed` `total` `countdown` | `size` | 11 |
 | `time` | `sep` · `second` `total` or `countdown` · `size` | `" / "` · `total` · 11 |
-| `button` | `id` (required): `library` `radio` `eq` `queue` `vis` `shuffle` `lyrics` `mini` `download` `link` `like` `dislike` (signed in only) `plugin:<pluginId>.<id>` · `size` | — · 22 |
+| `button` | `id` (required): `library` `radio` `eq` `queue` `vis` `shuffle` `lyrics` `mini` `download` `link` `like` `dislike` (signed in only) `channel` `subscribe` `plugin:<pluginId>.<id>` · `size` | — · 22 |
 | `spacer` | `w` | 0 |
 | `volume` | `w` | 90 |
 

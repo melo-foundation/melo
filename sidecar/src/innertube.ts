@@ -1141,6 +1141,16 @@ export interface NextResult {
   // 20 at a time
   continuation: string;
   info: VideoInfo | null;
+  chips: QueueChip[];       // YouTube Music's Up next chips; YouTube has none
+}
+
+// All, Discover and the moods over YouTube Music's Up next; picking one asks
+// /next with its playlistId and params
+export interface QueueChip {
+  label: string;
+  selected: boolean;
+  playlistId: string;
+  params: string;
 }
 
 /**
@@ -1149,7 +1159,7 @@ export interface NextResult {
  */
 export async function fetchNext(videoId: string, cookieSource: CookieSource, browser: string, profile: string): Promise<NextResult> {
   const data = await fetchNextData(videoId, cookieSource, browser, profile);
-  return data ? parseNextResponse(data) : { autoplay: null, suggestions: [], continuation: "", info: null };
+  return data ? parseNextResponse(data) : { autoplay: null, suggestions: [], continuation: "", info: null, chips: [] };
 }
 
 /** The /next response as YouTube sent it; null on an HTTP error. */
@@ -1349,6 +1359,7 @@ export function parseNextResponse(data: any): NextResult {
     suggestions,
     continuation: continuationToken(results),
     info: parseVideoInfo(watchNext),
+    chips: [],
   };
 }
 
@@ -1942,11 +1953,30 @@ export async function fetchMusicWatchInfo(videoId: string, cookieSource: CookieS
 
 const isTrack = (t: SearchResult | null): t is SearchResult => t !== null;
 
+/** The Up next chips; only those that refill the queue (Save opens a dialog). */
+export function parseQueueChips(data: any): QueueChip[] {
+  const queue = data?.contents?.singleColumnMusicWatchNextResultsRenderer?.tabbedRenderer
+    ?.watchNextTabbedResultsRenderer?.tabs?.[0]?.tabRenderer?.content?.musicQueueRenderer;
+  const chips = queue?.subHeaderChipCloud?.chipCloudRenderer?.chips;
+  if (!Array.isArray(chips)) return [];
+  const out: QueueChip[] = [];
+  for (const c of chips) {
+    const r = c?.chipCloudChipRenderer;
+    const w = r?.navigationEndpoint?.queueUpdateCommand?.fetchContentsCommand?.watchEndpoint;
+    const label = textOf(r?.text);
+    if (!label || typeof w?.playlistId !== "string" || !w.playlistId) continue;
+    out.push({ label, selected: r.isSelected === true, playlistId: w.playlistId,
+               params: typeof w.params === "string" ? w.params : "" });
+  }
+  return out;
+}
+
 /** The radio's queue as suggestions: the playing track left out, the one after it the autoplay. */
 export function parseMusicNext(data: any, videoId: string): NextResult {
   const { items, continuation } = panelItems(data);
   const tracks = items.map(parsePanelVideo).filter(isTrack).filter((t) => t.id !== videoId);
-  return { autoplay: tracks[0] ?? null, suggestions: tracks.slice(1), continuation, info: null };
+  return { autoplay: tracks[0] ?? null, suggestions: tracks.slice(1), continuation, info: null,
+           chips: parseQueueChips(data) };
 }
 
 export function parseMusicNextContinuation(data: any): { suggestions: SearchResult[]; continuation: string } {
@@ -1966,6 +1996,17 @@ export async function fetchMusicNextContinuation(token: string, cookieSource: Co
   return parseMusicNextContinuation(await musicPost("next", { continuation: raw, ...RADIO_BODY }, cookieSource, browser, profile));
 }
 
+/**
+ * One chip's list, shaped as suggestions. Its own chips are relative to it,
+ * so they are left out: the row keeps the chips of the track it came from.
+ */
+export async function fetchMusicChip(videoId: string, playlistId: string, params: string,
+                                     cookieSource: CookieSource, browser: string, profile: string): Promise<NextResult> {
+  const data = await musicPost("next", { videoId, playlistId, ...(params ? { params } : {}), ...RADIO_BODY },
+                               cookieSource, browser, profile);
+  return { ...parseMusicNext(data, videoId), chips: [] };
+}
+
 /** A mix's queue from YouTube Music's /next, the seed included; null when it has none. */
 export async function fetchMusicRadio(playlistId: string, cookieSource: CookieSource, browser: string, profile: string): Promise<SearchResult[] | null> {
   const videoId = playlistId.startsWith("RDAMVM") ? playlistId.slice(6) : undefined;
@@ -1983,7 +2024,7 @@ export async function fetchMusicRadio(playlistId: string, cookieSource: CookieSo
 export async function nextFrom(source: DataSource, videoId: string, cookieSource: CookieSource, browser: string, profile: string): Promise<NextResult> {
   if (source !== "ytmusic") return fetchNext(videoId, cookieSource, browser, profile);
   const web = fetchNext(videoId, cookieSource, browser, profile)
-    .catch((): NextResult => ({ autoplay: null, suggestions: [], continuation: "", info: null }));
+    .catch((): NextResult => ({ autoplay: null, suggestions: [], continuation: "", info: null, chips: [] }));
   try {
     const m = await fetchMusicNext(videoId, cookieSource, browser, profile);
     if (m.autoplay || m.suggestions.length) return { ...m, info: (await web).info };

@@ -2156,6 +2156,11 @@ QtObject {
                                       "M14 9V5a3 3 0 0 0-3-3l-4 9v11h11.28a2 2 0 0 0 2-1.7l1.38-9a2 2 0 0 0-2-2.3z"] },
         dislike: { fill: false, ink: 20.0, paths: ["M17 2h3a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2h-3",
                                         "M10 15v4a3 3 0 0 0 3 3l4-9V2H5.72a2 2 0 0 0-2 1.7l-1.38 9a2 2 0 0 0 2 2.3z"] },
+        // a person, for the creator's page
+        channel: { fill: false, ink: 18.0, paths: ["M12 3A4 4 0 1 0 12 11A4 4 0 1 0 12 3Z",
+                                        "M4 21V19A4 4 0 0 1 8 15H16A4 4 0 0 1 20 19V21"] },
+        subscribe: { fill: false, ink: 20.0, paths: ["M18 8A6 6 0 0 0 6 8C6 15 3 17 3 17H21C21 17 18 15 18 8",
+                                          "M13.73 21A2 2 0 0 1 10.27 21"] },
         // layout glyphs use a 14x14 viewBox
         layoutList:    { fill: true, vb: 14, ink: 14.0, paths: ["M0 1H14V3.5H0Z", "M0 5.75H14V8.25H0Z", "M0 10.5H14V13H0Z"] },
         layoutGrid:    { fill: true, vb: 14, ink: 14.0, paths: ["M0 0H6V6H0Z", "M8 0H14V6H8Z", "M0 8H6V14H0Z", "M8 8H14V14H8Z"] },
@@ -2216,7 +2221,7 @@ QtObject {
     function swapOverlaps(swap) { return true }
     readonly property string centreScrub: ts.centreScrub || "auto"
     // THE BUTTONS a bar can hold, melo's own; a plugin's is "plugin:<pluginId>.<id>"
-    readonly property var buttonIds: ["library", "radio", "eq", "queue", "vis", "shuffle", "lyrics", "mini", "download", "link", "like", "dislike"]
+    readonly property var buttonIds: ["library", "radio", "eq", "queue", "vis", "shuffle", "lyrics", "mini", "download", "link", "like", "dislike", "channel", "subscribe"]
     // instrumentation: how many bar cells have been built since start
     property int cellBuilds: 0
     // Motion: fast for state under the pointer, move for position/size changes,

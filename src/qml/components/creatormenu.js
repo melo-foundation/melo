@@ -31,6 +31,24 @@ function creatorsOf(t) {
     return out
 }
 
+// the creator one press acts on: a track with several artists means its first
+function firstCreator(t) {
+    const cs = creatorsOf(t)
+    return cs.length ? cs[0] : null
+}
+
+function isSubscribed(store, c) {
+    const st = store && c ? store.stateOf(c.id, []) : null
+    return !!(st && st.subscribed)
+}
+
+// subscribe or unsubscribe as the identity stands; the store follows the Subscribe setting
+function toggleSubscription(store, c) {
+    if (!store || !c) return
+    if (isSubscribed(store, c)) store.unsubscribe(c)
+    else store.subscribe(c)
+}
+
 function creatorActs(t, store, nav) {
     const cs = creatorsOf(t)
     if (!cs.length) return []
@@ -42,11 +60,9 @@ function creatorActs(t, store, nav) {
             for (const c of cs) acts.push({ label: "Go to " + c.name, act: () => nav.openCreator(c) })
     }
     if (store) {
-        // a track with several artists subscribes to its first
         const c = cs[0]
-        const st = store.stateOf(c.id, [])
         const named = cs.length > 1
-        if (st && st.subscribed)
+        if (isSubscribed(store, c))
             acts.push({ label: named ? "Unsubscribe from " + c.name : "Unsubscribe", act: () => store.unsubscribe(c) })
         else
             acts.push({ label: named ? "Subscribe to " + c.name : "Subscribe", act: () => store.subscribe(c) })

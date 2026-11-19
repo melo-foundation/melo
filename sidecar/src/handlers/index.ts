@@ -66,6 +66,9 @@ export function registerHandlers(): void {
   method("yt/getRecommendedByChip", ({ token, count }) => it.fetchRecommendedByChip(token, ...ck(), count ?? 30));
   method("yt/recommendedContinuation", ({ token }) => it.fetchRecommendedContinuation(token, ...ck()));
   method("yt/getNext", ({ videoId }) => it.nextFrom(source(), videoId, ...ck()));
+  // a YouTube Music Up next chip's list, in yt/getNext's shape
+  method("yt/getChipNext", ({ videoId, playlistId, params }) =>
+    it.fetchMusicChip(videoId, playlistId, params ?? "", ...ck()));
   method("yt/nextContinuation", ({ token }) => it.nextContinuationFrom(token, ...ck()));
   // the signed-in account's rating; removeLike clears a like or a dislike; a failure is the call's error
   const rate = (videoId: any, rating: it.Rating) => it.setRating(String(videoId ?? ""), rating, ...ck()).then(() => ({ ok: true }));

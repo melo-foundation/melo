@@ -3,9 +3,11 @@ import QtTest
 import "../../src/qml"
 import "../../src/qml/components/barstyles"
 import "../../src/qml/components/barkeys.js" as Keys
+import "../../src/qml/components/creatormenu.js" as CreatorMenu
 
-// The shelf's buttons: every one named and drawn, and Like and Dislike only
-// for a signed-in account, on the shelf and on the bar alike.
+// The shelf's buttons: every one named and drawn, Like and Dislike only for a
+// signed-in account, on the shelf and on the bar alike, and Go to channel and
+// Subscribe acting on the playing track's creator.
 // Run: QT_QPA_PLATFORM=offscreen qmltestrunner-qt6 -input tests/qml/tst_barbuttons.qml
 Item {
     width: 400; height: 60
@@ -24,14 +26,30 @@ Item {
         signal queueToggle()
         signal lyricsToggle()
     }
-    readonly property var added: ["shuffle", "lyrics", "mini", "download", "link", "like", "dislike"]
-    BarGroup { id: group; bar: stubBar; explicitIds: added; signedIn: false }
+    QtObject {
+        id: store
+        property var subscribed: ({})
+        property var calls: []
+        signal listChanged()
+        function stateOf(id, other) { return subscribed[id] ? { subscribed: true, origin: "melo" } : { subscribed: false } }
+        function subscribe(c) { calls = calls.concat(["sub " + c.id]) }
+        function unsubscribe(c) { calls = calls.concat(["unsub " + c.id]) }
+    }
+    readonly property var creatorA: ({ id: "UCaaaaaaaaaaaaaaaaaaaaaa", name: "A" })
+    readonly property var added: ["shuffle", "lyrics", "mini", "download", "link", "like", "dislike",
+                                  "channel", "subscribe"]
+    BarGroup { id: group; bar: stubBar; explicitIds: added; signedIn: false; subs: store }
+    SignalSpy { id: navSpy; target: CreatorNav; signalName: "creatorRequested" }
 
     TestCase {
         name: "BarButtons"
         when: windowShown
 
-        function cleanup() { group.signedIn = false; stubBar.lyricsActive = false; stubBar.miniActive = false }
+        function cleanup() {
+            group.signedIn = false; stubBar.lyricsActive = false; stubBar.miniActive = false
+            group.creator = null; store.subscribed = ({}); store.calls = []; navSpy.clear()
+            CreatorNav.available = false
+        }
         function button(id) {
             for (const c of group.children)
                 if (c.modelData === id) return c
@@ -41,7 +59,7 @@ Item {
         function test_the_shelf_lists_each_with_its_label() {
             const labels = { shuffle: "Shuffle", lyrics: "Lyrics", mini: "Mini player",
                              download: "Download", link: "Copy link", like: "Like",
-                             dislike: "Dislike" }
+                             dislike: "Dislike", channel: "Go to channel", subscribe: "Subscribe" }
             for (const id in labels) {
                 verify(Theme.buttonIds.indexOf(id) >= 0, id)
                 compare(Keys.BUTTON_LABELS[id], labels[id])
@@ -64,7 +82,7 @@ Item {
                 tryCompare(button(id), "width", 0)
                 verify(!button(id).visible)
             }
-            for (const id of ["shuffle", "lyrics", "mini", "download", "link"])
+            for (const id of ["shuffle", "lyrics", "mini", "download", "link", "channel", "subscribe"])
                 tryCompare(button(id), "width", group.size)
             group.signedIn = true
             // they unfold in place, as a hidden button does
@@ -80,6 +98,52 @@ Item {
             stubBar.miniActive = true
             verify(group.activeOf("mini"))
             verify(group.enabledOf("mini"))
+        }
+
+        function test_channel_and_subscribe_are_shown_but_off_without_a_creator() {
+            CreatorNav.available = true
+            for (const id of ["channel", "subscribe"]) {
+                tryCompare(button(id), "width", group.size)
+                verify(!group.enabledOf(id), id)
+                verify(!button(id).on, id)
+            }
+            group.creator = creatorA
+            verify(group.enabledOf("channel"))
+            verify(group.enabledOf("subscribe"))
+            // no creator page to open into: off, as the menu leaves the entry out
+            CreatorNav.available = false
+            verify(!group.enabledOf("channel"))
+        }
+
+        function test_channel_opens_the_creator() {
+            CreatorNav.available = true
+            group.creator = creatorA
+            group.press("channel")
+            compare(navSpy.count, 1)
+            compare(navSpy.signalArguments[0][0].id, creatorA.id)
+        }
+
+        function test_subscribe_is_on_while_subscribed() {
+            group.creator = creatorA
+            verify(!group.activeOf("subscribe"))
+            group.press("subscribe")
+            compare(store.calls, ["sub " + creatorA.id])
+            store.subscribed = { [creatorA.id]: true }
+            store.listChanged()
+            verify(group.activeOf("subscribe"))
+            group.press("subscribe")
+            compare(store.calls, ["sub " + creatorA.id, "unsub " + creatorA.id])
+            store.subscribed = ({})
+            store.listChanged()
+            verify(!group.activeOf("subscribe"))
+        }
+
+        function test_the_bar_acts_on_the_first_of_several_creators() {
+            const t = { id: "v", channelId: creatorA.id, artists: ["A", "B"],
+                        artistIds: [creatorA.id, "UCbbbbbbbbbbbbbbbbbbbbbb"] }
+            compare(CreatorMenu.firstCreator(t).id, creatorA.id)
+            compare(CreatorMenu.firstCreator({ id: "local-1", channel: "Someone" }), null)
+            compare(CreatorMenu.firstCreator(null), null)
         }
     }
 }

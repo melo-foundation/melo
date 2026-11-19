@@ -1322,6 +1322,41 @@ if(Qt6Test_FOUND)
         Qt6::Gui Qt6::Qml Qt6::Quick Qt6::Network Qt6::Test ZLIB::ZLIB ${MELO_GST_LIB})
     add_test(NAME playfailure COMMAND tst_playfailure)
 
+    # YouTube Music's Up next chips: the real coordinator against a fake sidecar
+    add_executable(tst_queuechips
+        tests/cpp/tst_queuechips.cpp
+        src/plugins/MeloUi.cpp
+        src/plugins/MeloUi.h
+        src/plugins/MeloUiArchives.cpp
+        src/plugins/MeloUiArchives.h
+        src/plugins/SkinArchive.cpp
+        src/plugins/SkinImageProvider.cpp
+        src/plugins/ZipReader.cpp
+        src/plugins/MeloUiQueueView.cpp
+        src/plugins/MeloUiQueueView.h
+        src/core/PlayerState.h
+        src/core/QueueModel.h
+        src/core/SuggestionsModel.h
+        src/core/Track.h
+        src/core/PlaybackCoordinator.cpp
+        src/core/SettingsStore.cpp
+        src/core/LogFile.cpp
+        src/rpc/SidecarService.cpp
+        src/rpc/RpcClient.cpp
+        src/rpc/SidecarProcess.cpp
+        src/rpc/NodeBootstrap.cpp
+        src/audio/AudioEngine.cpp
+        src/audio/SourceDeck.cpp
+        src/audio/VideoDeck.cpp
+        src/vis/SpectrumSource.cpp)
+    target_include_directories(tst_queuechips PRIVATE src/plugins src/core src/rpc src/audio src/vis)
+    target_compile_definitions(tst_queuechips PRIVATE
+        MELO_QML_DIR="${CMAKE_CURRENT_SOURCE_DIR}/src/qml"
+        MELO_FAKE_SIDECAR="${CMAKE_CURRENT_SOURCE_DIR}/tests/cpp/data/fake-chips-sidecar.mjs")
+    target_link_libraries(tst_queuechips PRIVATE
+        Qt6::Gui Qt6::Qml Qt6::Quick Qt6::Network Qt6::Test ZLIB::ZLIB ${MELO_GST_LIB})
+    add_test(NAME queuechips COMMAND tst_queuechips)
+
     # MeloUi.theme over melo's real Theme.qml, and MeloUi.player's track
     add_executable(tst_plugintheme
         tests/cpp/tst_plugintheme.cpp
@@ -1518,6 +1553,8 @@ if(Qt6Test_FOUND)
         src/plugins/BarButtons.cpp
         src/plugins/BarButtons.h)
     target_include_directories(tst_barbuttons PRIVATE src/plugins)
+    target_compile_definitions(tst_barbuttons PRIVATE
+        MELO_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
     target_link_libraries(tst_barbuttons PRIVATE Qt6::Core Qt6::Test)
     add_test(NAME barbuttons COMMAND tst_barbuttons)
 

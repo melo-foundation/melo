@@ -99,7 +99,7 @@ describe("parseNextResponse", () => {
     expect(r.autoplay?.id).toBe("next1");
 
     const empty = parseNextResponse({});
-    expect(empty).toEqual({ autoplay: null, suggestions: [], continuation: "", info: null });
+    expect(empty).toEqual({ autoplay: null, suggestions: [], continuation: "", info: null, chips: [] });
   });
 });
 

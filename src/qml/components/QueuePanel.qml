@@ -180,6 +180,54 @@ Rectangle {
                       height: 1; role: "button" }
         }
 
+        // YouTube Music's Up next chips: All, Discover and the moods
+        Item {
+            id: chipBar
+            readonly property string themeScope: "queue.suggestions.chips"
+            readonly property string themeLabel: "Suggestion chips"
+            readonly property var chips: Player.suggestionChips || []
+            width: parent.width
+            height: Theme.sp(26) + 2 * Theme.gap(6) + (Theme.chips === "segment" ? 2 * Theme.tabTrackPad : 0)
+            visible: !panel.queueMode && chips.length > 0
+            Surface { anchors.fill: parent; z: -1; role: "panelHeader" }
+            Flickable {
+                id: chipFlick
+                anchors.fill: parent
+                anchors.leftMargin: panel.ins("left"); anchors.rightMargin: panel.ins("right")
+                contentWidth: chipRow.width + 2 * chipTrack.pad
+                contentHeight: height
+                flickableDirection: Flickable.HorizontalFlick
+                boundsBehavior: Flickable.StopAtBounds
+                interactive: contentWidth > width
+                clip: true
+                SegmentTrack { id: chipTrack; strip: chipRow; style: Theme.chips }
+                Row {
+                    id: chipRow
+                    x: Theme.chips === "segment" ? chipTrack.pad : 0
+                    anchors.verticalCenter: parent.verticalCenter
+                    spacing: Theme.chips === "segment" ? 0 : Theme.gap(6)
+                    Repeater {
+                        model: chipBar.chips
+                        SelectTab {
+                            id: qChip
+                            required property int index
+                            required property var modelData
+                            style: Theme.chips
+                            label: modelData.label
+                            active: index === Player.suggestionChip
+                            loading: index === Player.suggestionChipLoading
+                            hover: qChipMa.containsMouse; pressed: qChipMa.pressed
+                            fontSize: 11
+                            width: implicitWidth
+                            height: Theme.sp(26)
+                            MouseArea { id: qChipMa; anchors.fill: parent; hoverEnabled: true
+                                        onClicked: Player.pickSuggestionChip(qChip.index) }
+                        }
+                    }
+                }
+            }
+        }
+
         ListView {
             id: list
             QQC.ScrollBar.vertical: listBar

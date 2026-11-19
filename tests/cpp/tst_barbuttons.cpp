@@ -2,10 +2,30 @@
 // several plugins may contribute, nothing is displaced, there is no cap, and
 // the user can hide any of them.
 #include <QtTest>
+#include <QFile>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QRegularExpression>
 #include "BarButtons.h"
 
 class TstBarButtons : public QObject {
     Q_OBJECT
+    static QByteArray read(const QString& rel) {
+        QFile f(QStringLiteral(MELO_SOURCE_DIR "/") + rel);
+        return f.open(QIODevice::ReadOnly) ? f.readAll() : QByteArray();
+    }
+    // Theme.buttonIds, read from Theme.qml; Add to library draws plus and check
+    static QStringList builtinGlyphs() {
+        const QString qml = QString::fromUtf8(read(QStringLiteral("src/qml/style/Theme.qml")));
+        const auto m = QRegularExpression(QStringLiteral("property var buttonIds: \\[([^\\]]*)\\]")).match(qml);
+        QStringList out;
+        for (const QString& part : m.captured(1).split(',', Qt::SkipEmptyParts)) {
+            const QString id = part.trimmed().remove('"');
+            if (id == QLatin1String("library")) out << QStringLiteral("plus") << QStringLiteral("check");
+            else out << id;
+        }
+        return out;
+    }
     static QVariantMap btn(const QString& plugin, const QString& id,
                            const QString& bar, const QString& label) {
         return {{QStringLiteral("pluginId"), plugin}, {QStringLiteral("id"), id},
@@ -92,6 +112,24 @@ private slots:
         QCOMPARE(b.forBar(QStringLiteral("player")).size(), 0);
         b.setButtons(three());
         QCOMPARE(b.forBar(QStringLiteral("player")).size(), 1);
+    }
+    // Every button melo's own bar can hold is drawn by the built-in glyph set
+    // and by Translucent Aqua's pixel set, so none falls back mid-row.
+    void everyBuiltInButtonHasItsGlyphs() {
+        const QStringList ids = builtinGlyphs();
+        QVERIFY(ids.contains(QStringLiteral("channel")));
+        QVERIFY(ids.contains(QStringLiteral("subscribe")));
+        const QString theme = QString::fromUtf8(read(QStringLiteral("src/qml/style/Theme.qml")));
+        const QJsonObject aqua = QJsonDocument::fromJson(
+            read(QStringLiteral("resources/themes/translucent-aqua.json"))).object();
+        const QJsonObject pixel = aqua.value(QStringLiteral("settings")).toObject()
+                                      .value(QStringLiteral("glyphs")).toObject();
+        QVERIFY(!pixel.isEmpty());
+        for (const QString& id : ids) {
+            QVERIFY2(theme.contains(QRegularExpression(QStringLiteral("\\n\\s*") + id + QStringLiteral(":\\s*\\{"))),
+                     qPrintable(id));
+            QVERIFY2(pixel.contains(id), qPrintable(id));
+        }
     }
     void changedFiresForBothHalves() {
         BarButtons b;

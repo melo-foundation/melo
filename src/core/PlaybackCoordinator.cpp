@@ -163,6 +163,7 @@ PlaybackCoordinator::PlaybackCoordinator(AudioEngine* engine, SidecarService* si
 // ---------------------------------------------------------------- play sources
 
 void PlaybackCoordinator::playTrackData(const QJsonObject& o) {
+    releaseChip(false);
     queue_->clear();
     resetShufflePool();
     state_->setRadioActive(false);
@@ -173,6 +174,7 @@ void PlaybackCoordinator::playQueue(const QJsonArray& tracks, int startIndex) {
     QList<Track> q;
     for (const auto& v : tracks) q.append(Track::fromJson(v.toObject()));
     if (q.isEmpty()) return;
+    releaseChip(false);
     state_->setRadioActive(false);
     queue_->setQueue(q, qBound(0, startIndex, int(q.size()) - 1));
     resetShufflePool();
@@ -420,28 +422,45 @@ void PlaybackCoordinator::refreshTrack(const QVariantMap& fresh) {
     state_->setTrack(t);
 }
 
-void PlaybackCoordinator::fetchSuggestions(const QString& videoId) {
-    suggestionsCursor_.clear();
-    setFetching(suggestionsFetching_, false);
-    state_->setTrackInfo({});
+void PlaybackCoordinator::fetchSuggestions(const QString& videoId, bool keepInfo) {
+    if (!keepInfo) state_->setTrackInfo({});
     // an unlinked import has no video to suggest from
     if (videoId.isEmpty() || videoId.startsWith("local-")) return;
+    const QString forTrack = currentTrackId_;
+    if (chipHeld()) {
+        // the chip's list stays; /next is asked for the track's info alone
+        advanceChipList(videoId);
+        auto* c = sidecar_->call("yt/getNext", {{"videoId", videoId}});
+        connect(c, &RpcCall::finished, this, [this, forTrack](const QJsonValue& r) {
+            if (currentTrackId_ != forTrack) return;
+            state_->setTrackInfo(r.toObject()["info"].toObject().toVariantMap());
+        });
+        return;
+    }
+    suggestionsCursor_.clear();
     // the panel shows skeleton rows while this is out; without the flag a
     // first load reads as "no suggestions"
     setFetching(suggestionsFetching_, true);
+    const quint64 seq = ++suggestionsSeq_;
     // the TRACK moving on is what makes this stale; a linked import's video
     // id is not its track id
-    const QString forTrack = currentTrackId_;
     auto* c = sidecar_->call("yt/getNext", {{"videoId", videoId}});
-    connect(c, &RpcCall::finished, this, [this, forTrack](const QJsonValue& r) {
+    connect(c, &RpcCall::finished, this, [this, forTrack, seq, videoId](const QJsonValue& r) {
         if (currentTrackId_ != forTrack) return;   // a later track's fetch owns the flag now
-        setFetching(suggestionsFetching_, false);
         const QJsonObject o = r.toObject();
+        state_->setTrackInfo(o["info"].toObject().toVariantMap());
+        if (seq != suggestionsSeq_) return;        // a chip was picked meanwhile
+        setFetching(suggestionsFetching_, false);
         QList<Track> sugg;
         for (const auto& v : o["suggestions"].toArray()) sugg.append(Track::fromJson(v.toObject()));
         suggestions_->set(sugg, Track::fromJson(o["autoplay"].toObject()));
         suggestionsCursor_ = o["continuation"].toString();
-        state_->setTrackInfo(o["info"].toObject().toVariantMap());
+        setSuggestionChips(o["chips"].toArray(), videoId);
+    });
+    connect(c, &RpcCall::failed, this, [this, seq](int, const QString&) {
+        if (seq != suggestionsSeq_) return;
+        setFetching(suggestionsFetching_, false);
+        if (chipLoading_ >= 0) { chipLoading_ = -1; emit suggestionChipsChanged(); }
     });
 }
 
@@ -449,17 +468,125 @@ void PlaybackCoordinator::loadMoreSuggestions() {
     if (suggestionsCursor_.isEmpty() || suggestionsFetching_) return;
     setFetching(suggestionsFetching_, true);
     const QString token = suggestionsCursor_;
-    const QString forTrack = currentTrackId_;
+    const quint64 seq = suggestionsSeq_;
     auto* c = sidecar_->call("yt/nextContinuation", {{"token", token}});
-    connect(c, &RpcCall::finished, this, [this, forTrack](const QJsonValue& r) {
+    connect(c, &RpcCall::finished, this, [this, seq](const QJsonValue& r) {
+        if (seq != suggestionsSeq_) return;   // the list was replaced
         setFetching(suggestionsFetching_, false);
-        if (currentTrackId_ != forTrack) return;   // the track moved on
         const QJsonObject o = r.toObject();
         QList<Track> more;
         for (const auto& v : o["suggestions"].toArray()) more.append(Track::fromJson(v.toObject()));
-        suggestions_->append(more);
+        suggestions_->append(more, chipHeld());
         suggestionsCursor_ = o["continuation"].toString();
+        if (chipHeld())
+            std::fprintf(stderr, "[%9.1f] [chips] more: %d rows, autoplay %s\n", meloLogMs(),
+                         int(more.size()), suggestions_->autoplayTrack().id.toUtf8().constData());
     });
+    connect(c, &RpcCall::failed, this, [this, seq](int, const QString&) {
+        if (seq == suggestionsSeq_) setFetching(suggestionsFetching_, false);
+    });
+}
+
+// ---------------------------------------------------------------- Up next chips
+
+QVariantList PlaybackCoordinator::suggestionChips() const {
+    QVariantList out;
+    for (const auto& v : chips_) out.append(QVariantMap{{"label", v.toObject()["label"].toString()}});
+    return out;
+}
+
+void PlaybackCoordinator::setSuggestionChips(const QJsonArray& chips, const QString& videoId) {
+    chips_ = chips;
+    chipsVideoId_ = videoId;
+    chipAll_ = chips.isEmpty() ? -1 : 0;
+    for (int i = 0; i < chips.size(); ++i)
+        if (chips.at(i).toObject()["selected"].toBool()) { chipAll_ = i; break; }
+    chipIndex_ = chipAll_;
+    chipLoading_ = -1;
+    emit suggestionChipsChanged();
+}
+
+void PlaybackCoordinator::pickSuggestionChip(int index) {
+    if (index < 0 || index >= chips_.size() || index == chipIndex_) return;
+    const QJsonObject chip = chips_.at(index).toObject();
+    std::fprintf(stderr, "[%9.1f] [chips] pick %s\n", meloLogMs(),
+                 chip["label"].toString().toUtf8().constData());
+    // the rows on screen stay until the new list lands; the footer spins meanwhile
+    if (index == chipAll_) {
+        // All is the playing track's own suggestions, as with no chip picked
+        releaseChip(false);
+        chipLoading_ = index;
+        emit suggestionChipsChanged();
+        fetchSuggestions(ytIdOf(state_->currentTrack()), /*keepInfo=*/true);
+        return;
+    }
+    const int before = chipIndex_;
+    chipIndex_ = index;
+    chipLoading_ = index;
+    emit suggestionChipsChanged();
+    suggestionsCursor_.clear();
+    setFetching(suggestionsFetching_, true);
+    const quint64 seq = ++suggestionsSeq_;
+    auto* c = sidecar_->call("yt/getChipNext", {{"videoId", chipsVideoId_},
+                                                {"playlistId", chip["playlistId"]},
+                                                {"params", chip["params"]}});
+    connect(c, &RpcCall::finished, this, [this, seq](const QJsonValue& r) {
+        if (seq != suggestionsSeq_) return;
+        adoptChipList(r.toObject());
+    });
+    connect(c, &RpcCall::failed, this, [this, seq, before](int, const QString& m) {
+        if (seq != suggestionsSeq_) return;
+        std::fprintf(stderr, "[%9.1f] [chips] list failed: %s\n", meloLogMs(), m.toUtf8().constData());
+        setFetching(suggestionsFetching_, false);
+        // the rows shown are still the previous chip's
+        chipIndex_ = before;
+        chipLoading_ = -1;
+        emit suggestionChipsChanged();
+    });
+}
+
+void PlaybackCoordinator::adoptChipList(const QJsonObject& o) {
+    setFetching(suggestionsFetching_, false);
+    chipLoading_ = -1;
+    emit suggestionChipsChanged();
+    QList<Track> sugg;
+    for (const auto& v : o["suggestions"].toArray()) sugg.append(Track::fromJson(v.toObject()));
+    suggestions_->set(sugg, Track::fromJson(o["autoplay"].toObject()));
+    suggestionsCursor_ = o["continuation"].toString();
+    // tracks may have moved on while it loaded
+    const QString playing = ytIdOf(state_->currentTrack());
+    if (chipHeld() && playing != chipsVideoId_) suggestions_->dropThrough(playing);
+    std::fprintf(stderr, "[%9.1f] [chips] list %s: %d rows, autoplay %s\n", meloLogMs(),
+                 chipIndex_ >= 0 ? chips_.at(chipIndex_).toObject()["label"].toString().toUtf8().constData() : "",
+                 suggestions_->count(), suggestions_->autoplayTrack().id.toUtf8().constData());
+}
+
+void PlaybackCoordinator::advanceChipList(const QString& videoId) {
+    suggestions_->dropThrough(videoId);
+    std::fprintf(stderr, "[%9.1f] [chips] held %s at %s: %d rows, autoplay %s\n", meloLogMs(),
+                 chips_.at(chipIndex_).toObject()["label"].toString().toUtf8().constData(),
+                 videoId.toUtf8().constData(), suggestions_->count(),
+                 suggestions_->autoplayTrack().id.toUtf8().constData());
+    // a list that ran out for good gives way to the playing track's own suggestions
+    if (suggestions_->count() == 0 && suggestionsCursor_.isEmpty() && !suggestionsFetching_) {
+        releaseChip(true);
+        return;
+    }
+    // a page ahead of the end, so autoplay never meets an empty list
+    if (suggestions_->count() < 5) loadMoreSuggestions();
+}
+
+void PlaybackCoordinator::releaseChip(bool refetch) {
+    const bool held = chipHeld() || chipLoading_ >= 0;
+    if (!held) return;
+    std::fprintf(stderr, "[%9.1f] [chips] back to %s\n", meloLogMs(),
+                 chipAll_ >= 0 ? chips_.at(chipAll_).toObject()["label"].toString().toUtf8().constData() : "none");
+    chipIndex_ = chipAll_;
+    chipLoading_ = -1;
+    ++suggestionsSeq_;
+    setFetching(suggestionsFetching_, false);
+    emit suggestionChipsChanged();
+    if (refetch) fetchSuggestions(ytIdOf(state_->currentTrack()), /*keepInfo=*/true);
 }
 
 // ---------------------------------------------------------------- ticks & transitions
@@ -946,6 +1073,7 @@ void PlaybackCoordinator::playMixAt(const QJsonArray& tracks, int startIndex,
     if (q.isEmpty()) return;
     const int start = qBound(0, startIndex, int(q.size()) - 1);
 
+    releaseChip(false);
     mixPlaylistId_ = playlistId;
     mixCursor_ = cursor;
     // NOT radioActive while the list still has pages: radio appends one track
@@ -1019,6 +1147,8 @@ void PlaybackCoordinator::armRadioAfterMix() {
 
 void PlaybackCoordinator::startRadioPlaylist(const QString& playlistId, int startIndex,
                                             const QString& seedId) {
+    // the radio may open on the track already playing, which then is not played again
+    releaseChip(true);
     state_->setRadioActive(true);
     QJsonObject params{{"playlistId", playlistId}};
     if (startIndex >= 0) params["startIndex"] = startIndex;

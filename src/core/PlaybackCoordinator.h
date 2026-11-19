@@ -1,6 +1,7 @@
 #pragma once
 #include <QObject>
 #include <QHash>
+#include <QJsonArray>
 #include <QJsonObject>
 #include <QTimer>
 #include <QList>
@@ -101,6 +102,22 @@ public:
     bool suggestionsLoading() const { return suggestionsFetching_; }
     bool radioStarting() const { return radioStarting_; }
     Q_INVOKABLE void playSuggestion(int index);                 // clears radio
+
+    // YouTube Music's Up next chips over the Suggestions tab: [{label}], the
+    // chosen one and the one whose list is loading (-1 when none). A chip
+    // other than the one YouTube marks selected (All) keeps feeding autoplay
+    // from its list as tracks advance, until another chip or a new play.
+    Q_PROPERTY(QVariantList suggestionChips READ suggestionChips NOTIFY suggestionChipsChanged)
+    Q_PROPERTY(int suggestionChip READ suggestionChip NOTIFY suggestionChipsChanged)
+    Q_PROPERTY(int suggestionChipLoading READ suggestionChipLoading NOTIFY suggestionChipsChanged)
+    QVariantList suggestionChips() const;
+    int suggestionChip() const { return chipIndex_; }
+    int suggestionChipLoading() const { return chipLoading_; }
+    Q_INVOKABLE void pickSuggestionChip(int index);
+    // a chip's yt/getChipNext answer; public for tests
+    void adoptChipList(const QJsonObject& result);
+    // chips as yt/getNext sends them, for the track `videoId`; public for tests
+    void setSuggestionChips(const QJsonArray& chips, const QString& videoId);
     Q_INVOKABLE void startRadio(const QString& videoId);
     Q_INVOKABLE void startRadioPlaylist(const QString& playlistId, int startIndex = -1,
                                         const QString& seedId = {});
@@ -127,6 +144,7 @@ public:
 
 signals:
     void loadingMoreChanged();
+    void suggestionChipsChanged();
     void uiFrozenChanged();
     // Any change to the EQ curve or the preamp, whoever made it. Without this a
     // reader has to poll: a QML binding on eqBands() would latch the value it
@@ -154,7 +172,8 @@ private:
     QString prefetchFailedId_;   // a prefetch that failed is not asked again for this track
     void onStreamResolved(const Track& t, quint64 gen, const QJsonObject& res, bool wantCrossfade,
                           PlayIntent intent);
-    void fetchSuggestions(const QString& videoId);
+    // keepInfo: the same track asked again; its info stays up meanwhile
+    void fetchSuggestions(const QString& videoId, bool keepInfo = false);
     void onPositionTick(double pos, double dur);                // crossfade/skipEnd/prefetch triggers
     int streamErrorStreak_ = 0;     // consecutive pipeline errors (cap 3)
     QString errorRetryId_;          // track already given its one fresh-resolve retry
@@ -233,6 +252,18 @@ private:
 
     QString suggestionsCursor_;   // yt/nextContinuation token, "" when exhausted
     bool suggestionsFetching_ = false;
+    quint64 suggestionsSeq_ = 0;  // the latest list asked for; older answers are dropped
+
+    QJsonArray chips_;            // {label, selected, playlistId, params}
+    QString chipsVideoId_;        // the track the chips belong to
+    int chipIndex_ = -1;
+    int chipAll_ = -1;            // the chip YouTube marks selected
+    int chipLoading_ = -1;
+    bool chipHeld() const { return chipIndex_ >= 0 && chipIndex_ != chipAll_; }
+    // a new play: back to All; refetch: ask the current track's suggestions now
+    void releaseChip(bool refetch);
+    // a held chip's list after `videoId` starts: what played is gone, more is fetched when short
+    void advanceChipList(const QString& videoId);
 
     QString mixPlaylistId_;
     QString mixCursor_;

@@ -56,7 +56,8 @@ public:
     }
 
     // Paged related list: the next page appends, the autoplay item stays first.
-    void append(const QList<Track>& more) {
+    // promote: into an empty list, the first row lands as the autoplay
+    void append(const QList<Track>& more, bool promote = false) {
         QList<Track> add;
         for (const Track& t : more) {
             if (!t.isValid()) continue;
@@ -66,10 +67,28 @@ public:
             if (!dup) add.append(t);
         }
         if (add.isEmpty()) return;
+        if (promote && items_.isEmpty()) hasAutoplayFirst_ = true;
         beginInsertRows({}, int(items_.size()), int(items_.size() + add.size()) - 1);
         items_.append(add);
         endInsertRows();
         emit countChanged();
+    }
+
+    // A list played in order: `id` and every row before it go, and the row
+    // after it becomes the autoplay. False, and nothing moves, when absent.
+    bool dropThrough(const QString& id) {
+        int at = -1;
+        for (int i = 0; i < items_.size(); ++i)
+            if (items_[i].id == id) { at = i; break; }
+        if (at < 0) return false;
+        beginRemoveRows({}, 0, at);
+        items_.remove(0, at + 1);
+        endRemoveRows();
+        // the new first row was not first before, so its role changed
+        hasAutoplayFirst_ = !items_.isEmpty();
+        if (hasAutoplayFirst_) emit dataChanged(index(0), index(0), {IsAutoplayRole});
+        emit countChanged();
+        return true;
     }
 
     void clear() {

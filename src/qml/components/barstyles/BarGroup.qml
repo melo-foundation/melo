@@ -2,10 +2,11 @@ import QtQuick
 import ".."
 import "../.."
 import "../barkeys.js" as Keys
+import "../creatormenu.js" as CreatorMenu
 
 // The bar buttons a document's cell names: library, radio, download, link,
-// like and dislike act on the track, the rest on the app, and a plugin's button runs
-// its command.
+// like and dislike act on the track, channel and subscribe on its creator, the
+// rest on the app, and a plugin's button runs its command.
 Row {
     id: root
     property var bar
@@ -47,8 +48,20 @@ Row {
         downloaded = inLibrary && Library.isDownloaded(t.id)
     }
     Connections { target: Library; function onCountsChanged() { root.refresh() } }
-    Connections { target: PlayerState; function onTrackChanged() { root.refresh() } }
-    Component.onCompleted: refresh()
+    Connections { target: PlayerState; function onTrackChanged() { root.refresh(); root.refreshCreator() } }
+    Component.onCompleted: { refresh(); refreshCreator() }
+
+    // the playing track's creator, as its menu's Go to channel and Subscribe name it
+    property var subs: typeof Subscriptions !== "undefined" ? Subscriptions : null
+    property var creator: null
+    property bool subscribed: false
+    function refreshCreator() {
+        creator = PlayerState.hasTrack ? CreatorMenu.firstCreator(PlayerState.currentTrack) : null
+    }
+    function refreshSubscribed() { subscribed = CreatorMenu.isSubscribed(subs, creator) }
+    onCreatorChanged: refreshSubscribed()
+    onSubsChanged: refreshSubscribed()
+    Connections { target: root.subs; function onListChanged() { root.refreshSubscribed() } }
 
     readonly property bool localTrack: !!PlayerState.currentTrack
                                        && String(PlayerState.currentTrack.id || "").startsWith("local-")
@@ -78,6 +91,7 @@ Row {
         case "mini":  return bar ? bar.miniActive === true : false
         case "like":  return Likes.playingLiked
         case "dislike": return Likes.playingDisliked
+        case "subscribe": return subscribed
         }
         return false
     }
@@ -91,9 +105,14 @@ Row {
         if (id === "download") return PlayerState.hasTrack && inLibrary && !downloaded
         if (id === "lyrics") return PlayerState.hasTrack && !(bar && bar.lyricsMissing === true)
         if (id === "like" || id === "dislike") return Likes.playingId.length > 0
+        if (id === "channel") return creator !== null && CreatorNav.available
+        if (id === "subscribe") return creator !== null && subs !== null
         return PlayerState.hasTrack
     }
     function press(id) {
+        // the creator's two act on what refreshCreator found, not the track
+        if (id === "channel") { CreatorNav.openCreator(creator); return }
+        if (id === "subscribe") { CreatorMenu.toggleSubscription(subs, creator); return }
         const t = PlayerState.currentTrack
         if (id.startsWith("plugin:")) { const b = pluginOf(id); if (b) CommandMap.invoke(b.command); return }
         switch (id) {

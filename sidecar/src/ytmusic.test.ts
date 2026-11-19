@@ -18,6 +18,7 @@ vi.mock("./guest-cookies", async (orig) => ({
 import {
   parseMusicSearch, parseMusicSearchContinuation, parseMusicNext, parseMusicNextContinuation,
   musicSearchParams, searchFrom, searchContinuationFrom, nextFrom, nextContinuationFrom,
+  parseQueueChips, fetchMusicChip,
 } from "./innertube";
 
 const fixture = (name: string) =>
@@ -68,6 +69,36 @@ describe("YouTube Music next parsing", () => {
     const r = parseMusicNextContinuation(fixture("next-cont"));
     expect(r.suggestions.map((s) => s.id)).toEqual(["nb8CnIo_-_A", "-N4jf6rtyuw", "SDTZ7iX4vTQ", expect.any(String)]);
     expect(r.continuation).toMatch(/^ytm:/);
+  });
+});
+
+describe("YouTube Music Up next chips", () => {
+  it("reads All, Discover and the moods, All first and selected", () => {
+    const chips = parseQueueChips(fixture("next-chips"));
+    expect(chips.map((c) => c.label)).toEqual(["All", "Discover", "Romance", "Pump-up", "Workout", "J-pop", "Japanese rock"]);
+    expect(chips.map((c) => c.selected)).toEqual([true, false, false, false, false, false, false]);
+    expect(chips[0]).toMatchObject({ playlistId: "RDAMVMu_cwu2x2h-0", params: expect.any(String) });
+    expect(chips[1].playlistId).toBe("RDATiXvu_cwu2x2h-0");
+    expect(chips[1].params.length).toBeGreaterThan(0);
+  });
+
+  it("leaves out Save, which opens a dialog", () => {
+    expect(parseQueueChips(fixture("next-chips")).some((c) => c.label === "Save")).toBe(false);
+    // next.json carries the Save button and no chip cloud
+    expect(parseQueueChips(fixture("next"))).toEqual([]);
+  });
+
+  it("are empty when the response has none", () => {
+    expect(parseQueueChips({})).toEqual([]);
+    expect(parseQueueChips(null)).toEqual([]);
+    expect(parseQueueChips(fixture("next-chip-list"))).toEqual([]);
+  });
+
+  it("come with the radio's suggestions", () => {
+    const r = parseMusicNext(fixture("next-chips"), "u_cwu2x2h-0");
+    expect(r.chips.length).toBe(7);
+    expect(r.autoplay?.id).toBe("D3gOdoFWCdY");
+    expect(r.suggestions.some((s) => s.id === "u_cwu2x2h-0")).toBe(false);
   });
 });
 
@@ -200,6 +231,28 @@ describe("the source switch", () => {
   it("empty YouTube Music suggestions fall back to YouTube's", async () => {
     stubFetch({ [MUSIC_NEXT]: {}, [WEB_NEXT_EP]: WEB_NEXT });
     expect((await nextFrom("ytmusic", "seedVideo01", "none", "", "")).suggestions[0].id).toBe("webNext0001");
+  });
+
+  it("YouTube Music suggestions carry the chips; YouTube's have none", async () => {
+    stubFetch({ [MUSIC_NEXT]: fixture("next-chips"), [WEB_NEXT_EP]: WEB_NEXT });
+    expect((await nextFrom("ytmusic", "u_cwu2x2h-0", "none", "", "")).chips.map((c) => c.label)[1]).toBe("Discover");
+    expect((await nextFrom("youtube", "u_cwu2x2h-0", "none", "", "")).chips).toEqual([]);
+  });
+
+  it("a fallback to YouTube's suggestions has no chips", async () => {
+    stubFetch({ [MUSIC_NEXT]: new Error("down"), [WEB_NEXT_EP]: WEB_NEXT });
+    expect((await nextFrom("ytmusic", "seedVideo01", "none", "", "")).chips).toEqual([]);
+  });
+
+  it("a chip's list asks /next with its playlist and params and reads as suggestions", async () => {
+    const calls = stubFetch({ [MUSIC_NEXT]: fixture("next-chip-list") });
+    const r = await fetchMusicChip("u_cwu2x2h-0", "RDATiXvu_cwu2x2h-0", "P1", "none", "", "");
+    expect(calls[0].body).toMatchObject({ videoId: "u_cwu2x2h-0", playlistId: "RDATiXvu_cwu2x2h-0", params: "P1",
+                                          isAudioOnly: true, enablePersistentPlaylistPanel: true });
+    expect(r.autoplay?.id).toBe("0jNRwkn-VyA");
+    expect(r.suggestions.map((s) => s.id)).toEqual(["az_c-IQDu54", "EG9w8hgLE0Y"]);
+    expect(r.continuation).toMatch(/^ytm:/);
+    expect(r.chips).toEqual([]);
   });
 
   it("next continuations follow their token's service", async () => {
