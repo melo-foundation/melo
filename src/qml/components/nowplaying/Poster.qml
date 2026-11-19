@@ -572,6 +572,7 @@ Item {
     // as it is wherever they stand: on the picture, beside it, or across its edge
     GroundPicture {
         anchors.fill: parent
+        groundOrder: 2   // over the video
     Rectangle {
         id: artBox
         x: s.lerp(0, s.sleeveX) + (classicPane.coverX - s.sleeveX) * s.q
@@ -738,6 +739,8 @@ Item {
         // opacity than the title to keep the hierarchy.
         ScrollText {
             id: meta
+            readonly property string themeScope: "np.details"
+            readonly property string themeLabel: "Track details"
             keepTwin: true   // a copy that dissolves in must have its words ready
             width: parent.width
             horizontalAlignment: parent.align
@@ -751,6 +754,8 @@ Item {
         }
         ScrollText {
             id: title
+            readonly property string themeScope: "np.title"
+            readonly property string themeLabel: "Track title"
             keepTwin: true
             // The picture is what this sits on, so it is what an adaptive
             // title reads; until the art arrives it reads Theme.backdrop.
@@ -779,6 +784,8 @@ Item {
         // while the title stands still.
         ScrollText {
             id: sub
+            readonly property string themeScope: "np.artist"
+            readonly property string themeLabel: "Artist"
             readonly property real titleLeft: parent.align === Text.AlignHCenter
                                               ? (parent.boxW - parent.titleW) / 2 : 0
             y: title.y + title.height + 4
@@ -860,6 +867,7 @@ Item {
         NpToggle { id: sideToggle; np: s.np }
         SelectTab {
             id: sideVideo
+            readonly property string themeScope: "np.video"
             x: sideToggle.width + Theme.gap(10)
             y: (sideToggle.height - height) / 2   // centred, as NpToggle's segs
             height: line ? sideToggle.height : sideToggle.height - 8
@@ -915,6 +923,8 @@ Item {
                         }
                     }
                     InkText {
+                        readonly property string themeScope: "np.description"
+                        readonly property string themeLabel: "Description"
                         width: parent.width
                         visible: !s.loading && text.length > 0
                         wrapMode: Text.Wrap
@@ -935,6 +945,8 @@ Item {
             // Both belong to the lyrics tab: np.loading is the lyrics fetch,
             // so on the info tab they would sit over the facts.
             InkText {
+                readonly property string themeScope: "np.noLyrics"
+                readonly property string themeLabel: "No lyrics message"
                 visible: s.np.tab === 1 && !s.np.loading && s.np.emptyBody.length > 0
                 text: s.np.emptyBody
                 ink: "text"
@@ -968,6 +980,8 @@ Item {
 
     SelectTab {   // the narrow layout's stand-in for Info | Lyrics
         id: wordsBtn
+        readonly property string themeScope: "np.lyrics"
+        readonly property string themeLabel: "Lyrics"
         x: s.pageX          // the page margin, not the record's
         y: 26
         height: 30
@@ -995,6 +1009,7 @@ Item {
 
     SelectTab {   // video on or off, beside the words
         id: videoBtn
+        readonly property string themeScope: "np.video"
         x: wordsBtn.visible ? wordsBtn.x + wordsBtn.width + Theme.gap(6) : s.pageX
         y: 26
         height: 30

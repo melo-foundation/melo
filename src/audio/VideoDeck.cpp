@@ -1,4 +1,5 @@
 #include "VideoDeck.h"
+#include "TsContinuity.h"
 #include <gst/video/video.h>
 #include <chrono>
 #include <condition_variable>
@@ -76,6 +77,7 @@ VideoDeck::VideoDeck(const std::string& uri, Output out) {
     GstElement* convert = gst_element_factory_make("videoconvert", nm("vconv").c_str());
     appsink_ = gst_element_factory_make("appsink", nm("vsink").c_str());
     g_object_set(decode, "uri", uri.c_str(), nullptr);
+    if (uri.rfind("http", 0) == 0) meloFixTsContinuity(decode);   // HLS segments; see TsContinuity.h
     // A ring buffer puts qtdemux in pull mode; in push mode it refuses seeks in fragmented MP4.
     g_object_set(decode, "ring-buffer-max-size", guint64(32 * 1024 * 1024), nullptr);
     g_object_set(queue_, "max-size-buffers", 2u, "max-size-bytes", 0u, "max-size-time", guint64(0), nullptr);
@@ -113,8 +115,169 @@ VideoDeck::VideoDeck(const std::string& uri, Output out) {
     std::fprintf(stderr, "[%9.1f] [%s] built for %.90s\n", meloLogMs(), name_.c_str(), uri.c_str());
 }
 
+// The picture of a stream an audio deck already plays: a gate, then
+// queue ! decodebin ! videoconvert ! appsink inside the host bin. The host's
+// seeks and pauses are this branch's; nothing here seeks.
+VideoDeck::VideoDeck(GstBin* host, Output out) {
+    static int n = 0;
+    const int id = n++;
+    auto nm = [&](const char* base) { return std::string(base) + std::to_string(id); };
+    name_ = nm("mvdeck");
+    branch_ = gst_bin_new(name_.c_str());
+    // Video off drops every compressed frame at the gate, so this branch's
+    // decoder never prerolls; without this the host deck's PAUSED→PLAYING never
+    // finishes and the audio sink waits in preroll forever (no audio at all).
+    g_object_set(branch_, "async-handling", TRUE, nullptr);
+    gate_ = gst_element_factory_make("queue", nm("mvgate").c_str());
+    GstElement* decode = gst_element_factory_make("decodebin", nm("mvdec").c_str());
+    queue_ = gst_element_factory_make("queue", nm("mvq").c_str());
+    GstElement* convert = gst_element_factory_make("videoconvert", nm("mvconv").c_str());
+    appsink_ = gst_element_factory_make("appsink", nm("mvsink").c_str());
+    // Compressed frames are never dropped (a lost reference frame breaks the rest
+    // of the GOP); decoded ones are, oldest first, when nothing draws. The gate
+    // queue takes the compressed video as fast as the demuxer gives it: a video
+    // branch that held the demuxer back would starve the audio behind it.
+    g_object_set(gate_, "max-size-buffers", 0u, "max-size-bytes", guint(64 << 20),
+                 "max-size-time", guint64(10 * GST_SECOND), nullptr);
+    g_object_set(queue_, "max-size-buffers", 2u, "max-size-bytes", 0u, "max-size-time", guint64(0), nullptr);
+    GstCaps* caps = gst_caps_from_string(out == Output::Planar ? "video/x-raw,format={NV12,I420}"
+                                                               : "video/x-raw,format=RGBA");
+    gst_app_sink_set_caps(GST_APP_SINK(appsink_), caps);
+    gst_caps_unref(caps);
+    // async off: the host pipeline never waits for this sink to preroll
+    g_object_set(appsink_, "sync", FALSE, "async", FALSE, "max-buffers", 32u, "drop", TRUE,
+                 "emit-signals", FALSE, nullptr);
+    GstAppSinkCallbacks cbs{};
+    cbs.new_preroll = &VideoDeck::onNewPreroll;
+    cbs.new_sample = &VideoDeck::onNewSample;
+    gst_app_sink_set_callbacks(GST_APP_SINK(appsink_), &cbs, newLiveRef(), &VideoDeck::releaseLiveRef);
+    gst_bin_add_many(GST_BIN(branch_), gate_, decode, queue_, convert, appsink_, nullptr);
+    gst_element_link(gate_, decode);
+    gst_element_link_many(queue_, convert, appsink_, nullptr);
+    g_signal_connect_data(decode, "pad-added", G_CALLBACK(onPadAdded), newLiveRef(),
+                          [](gpointer d, GClosure*) { releaseLiveRef(d); }, GConnectFlags(0));
+    GstPad* gateSink = gst_element_get_static_pad(gate_, "sink");
+    GstPad* ghost = gst_ghost_pad_new("sink", gateSink);
+    gst_object_unref(gateSink);
+    gst_pad_set_active(ghost, TRUE);
+    gst_element_add_pad(branch_, ghost);
+    pace_->self = this;
+    GstPad* gateSrc = gst_element_get_static_pad(gate_, "src");
+    gst_pad_add_probe(gateSrc, GST_PAD_PROBE_TYPE_BUFFER, &VideoDeck::gateProbe,
+                      new std::shared_ptr<Pace>(pace_), [](gpointer p) { delete static_cast<std::shared_ptr<Pace>*>(p); });
+    gst_object_unref(gateSrc);
+    // a flush must free a waiting frame: the flushing element waits for its thread
+    gst_pad_add_probe(ghost, GST_PAD_PROBE_TYPE_EVENT_FLUSH, &VideoDeck::flushWakeProbe,
+                      new std::shared_ptr<Pace>(pace_), [](gpointer p) { delete static_cast<std::shared_ptr<Pace>*>(p); });
+    GstPad* sinkPad = gst_element_get_static_pad(appsink_, "sink");
+    gst_pad_add_probe(sinkPad, GST_PAD_PROBE_TYPE_EVENT_FLUSH,
+                      &VideoDeck::flushProbe, newLiveRef(), &VideoDeck::releaseLiveRef);
+    gst_object_unref(sinkPad);
+    // Decoded frames wait for the audio: a frame passes once the host's audio is
+    // within kLead of it, so the picture never runs ahead and a hidden surface
+    // drops frames instead of holding the stream.
+    GstPad* paced = gst_element_get_static_pad(queue_, "src");
+    gst_pad_add_probe(paced, GST_PAD_PROBE_TYPE_BUFFER, &VideoDeck::paceProbe,
+                      new std::shared_ptr<Pace>(pace_), [](gpointer p) { delete static_cast<std::shared_ptr<Pace>*>(p); });
+    GstPad* queued = gst_element_get_static_pad(queue_, "sink");
+    gst_pad_add_probe(queued, GST_PAD_PROBE_TYPE_EVENT_FLUSH, &VideoDeck::flushWakeProbe,
+                      new std::shared_ptr<Pace>(pace_), [](gpointer p) { delete static_cast<std::shared_ptr<Pace>*>(p); });
+    gst_object_unref(queued);
+    gst_object_unref(paced);
+    gst_bin_add(host, branch_);
+    { std::lock_guard<std::mutex> lk(live_->m); live_->self = this; }
+    std::fprintf(stderr, "[%9.1f] [%s] built in %s\n", meloLogMs(), name_.c_str(), GST_OBJECT_NAME(host));
+}
+
+GstPad* VideoDeck::sinkPad() const { return branch_ ? gst_element_get_static_pad(branch_, "sink") : nullptr; }
+
+void VideoDeck::setShown(bool on) {
+    if (shown_.exchange(on) == on) return;
+    if (on) {
+        // frames decoded before the gate closed are stale; the picture starts at a keyframe
+        std::lock_guard<std::mutex> lk(shownMutex_);
+        while (GstSample* s = gst_app_sink_try_pull_sample(GST_APP_SINK(appsink_), 0)) gst_sample_unref(s);
+        ring_.bumpGeneration();
+        acceptGen_.store(ring_.generation());
+        lastShown_ = {};
+        needKey_.store(true);
+    }
+    std::fprintf(stderr, "[%9.1f] [%s] picture %s\n", meloLogMs(), name_.c_str(), on ? "on" : "off");
+}
+
+// Compressed frames leave the gate queue at the audio's pace, and closed, the
+// gate drops them there; opened, it passes from the next keyframe. Dropped at
+// once, they would let the demuxer read minutes ahead, and the picture would
+// come back only when the audio caught up with it.
+GstPadProbeReturn VideoDeck::gateProbe(GstPad* pad, GstPadProbeInfo* info, gpointer user) {
+    auto pace = *static_cast<std::shared_ptr<Pace>*>(user);
+    GstBuffer* b = GST_PAD_PROBE_INFO_BUFFER(info);
+    const GstClockTime t = GST_BUFFER_DTS_OR_PTS(b);
+    std::unique_lock<std::mutex> lk(pace->m);
+    if (GST_CLOCK_TIME_IS_VALID(t) && !pace->waitFor(lk, pad, pace->epoch, double(t) / GST_SECOND, kGateLead))
+        return GST_PAD_PROBE_DROP;
+    VideoDeck* self = pace->dead ? nullptr : pace->self;
+    if (!self || !self->shown_.load()) return GST_PAD_PROBE_DROP;
+    if (self->needKey_.load()) {
+        if (GST_BUFFER_FLAG_IS_SET(b, GST_BUFFER_FLAG_DELTA_UNIT)) return GST_PAD_PROBE_DROP;
+        self->needKey_.store(false);
+        b = gst_buffer_make_writable(b);
+        GST_BUFFER_FLAG_SET(b, GST_BUFFER_FLAG_DISCONT);
+        GST_PAD_PROBE_INFO_DATA(info) = b;
+    }
+    ++self->framesIn_;
+    return GST_PAD_PROBE_OK;
+}
+
+GstPadProbeReturn VideoDeck::paceProbe(GstPad* pad, GstPadProbeInfo* info, gpointer user) {
+    auto pace = *static_cast<std::shared_ptr<Pace>*>(user);
+    const GstClockTime t = GST_BUFFER_PTS(GST_PAD_PROBE_INFO_BUFFER(info));
+    if (!GST_CLOCK_TIME_IS_VALID(t)) return GST_PAD_PROBE_OK;
+    const double pts = double(t) / GST_SECOND;
+    std::unique_lock<std::mutex> lk(pace->m);
+    return pace->waitFor(lk, pad, pace->epoch, pts, kLead) ? GST_PAD_PROBE_OK : GST_PAD_PROBE_DROP;
+}
+
+// Until the audio is within `lead` of ts. False when the wait was cut: a flush, a
+// pad going inactive (a state change waits for this thread), or the deck gone.
+bool VideoDeck::Pace::waitFor(std::unique_lock<std::mutex>& lk, GstPad* pad, uint64_t ep, double ts, double lead) {
+    for (;;) {
+        if (dead || epoch != ep || GST_PAD_IS_FLUSHING(pad)) return false;
+        if (ts <= audio + lead) return true;
+        cv.wait_for(lk, std::chrono::milliseconds(20));
+    }
+}
+
+GstPadProbeReturn VideoDeck::flushWakeProbe(GstPad*, GstPadProbeInfo* info, gpointer user) {
+    if (GST_EVENT_TYPE(GST_PAD_PROBE_INFO_EVENT(info)) != GST_EVENT_FLUSH_START) return GST_PAD_PROBE_OK;
+    auto pace = *static_cast<std::shared_ptr<Pace>*>(user);
+    { std::lock_guard<std::mutex> lk(pace->m); pace->audio = -1; ++pace->epoch; }
+    pace->cv.notify_all();
+    return GST_PAD_PROBE_OK;
+}
+
+void VideoDeck::audioAt(double pts) {
+    { std::lock_guard<std::mutex> lk(pace_->m); pace_->audio = pts; }
+    pace_->cv.notify_all();
+}
+
+// a flush (the host's seek) frees a waiting frame; it is the old place's and is dropped
+void VideoDeck::audioFlushed() {
+    { std::lock_guard<std::mutex> lk(pace_->m); pace_->audio = -1; ++pace_->epoch; }
+    pace_->cv.notify_all();
+}
+
+// the audio ended first: the rest of the picture runs free
+void VideoDeck::audioEnded() {
+    { std::lock_guard<std::mutex> lk(pace_->m); pace_->audio = 1e12; }
+    pace_->cv.notify_all();
+}
+
 VideoDeck::~VideoDeck() {
     { std::lock_guard<std::mutex> lk(live_->m); live_->self = nullptr; }
+    { std::lock_guard<std::mutex> lk(pace_->m); pace_->dead = true; }
+    pace_->cv.notify_all();
+    if (branch_) return;   // the host bin owns and tears down the branch
     GstElement* pipeline = pipeline_;
     GstBus* bus = bus_;
     pipeline_ = nullptr;
@@ -139,6 +302,7 @@ void VideoDeck::joinAllTeardowns() {
 }
 
 void VideoDeck::start() {
+    if (branch_) { std::lock_guard<std::mutex> lk(shownMutex_); started_ = true; return; }
     {
         std::lock_guard<std::mutex> lk(shownMutex_);
         // the preroll shows on the first tick, not after PLAYING renders it,
@@ -152,6 +316,7 @@ void VideoDeck::start() {
 
 // Every queued error is logged, not only the first.
 bool VideoDeck::failed() {
+    if (!bus_) return failed_;   // an embedded branch's errors are the host's (AudioEngine::handleBusError)
     while (GstMessage* m = gst_bus_pop_filtered(bus_, GST_MESSAGE_ERROR)) {
         GError* err = nullptr;
         gchar* dbg = nullptr;
@@ -231,6 +396,12 @@ void VideoDeck::seekWorker(GstElement* pipeline, gpointer user) {
 
 bool VideoDeck::seekTo(double seconds) {
     std::lock_guard<std::mutex> lk(shownMutex_);
+    if (branch_) {
+        // the host's flushing seek already ran; frames from now on are the new place's
+        ring_.bumpGeneration();
+        acceptGen_.store(ring_.generation());
+        return true;
+    }
     // A started deck that never showed holds its own preroll through the seek.
     if (!lastShown_.px && appsink_ && started_)
         if (GstSample* s = gst_app_sink_try_pull_preroll(GST_APP_SINK(appsink_), 0)) lastShown_ = wrap(s);
@@ -294,12 +465,12 @@ void VideoDeck::pullInto(double limit) {
     for (;;) {
         const auto newest = ring_.newestPts();
         if (newest && *newest > limit) return;
-        GstSample* s = started_ ? gst_app_sink_try_pull_sample(GST_APP_SINK(appsink_), 0)
-                                : gst_app_sink_try_pull_preroll(GST_APP_SINK(appsink_), 0);
+        GstSample* s = started_ || branch_ ? gst_app_sink_try_pull_sample(GST_APP_SINK(appsink_), 0)
+                                           : gst_app_sink_try_pull_preroll(GST_APP_SINK(appsink_), 0);
         if (!s) return;
         VideoFrame f = wrap(s);
         if (f.px) ring_.push(std::move(f));
-        if (!started_) return;        // the preroll is one frame, until start()
+        if (!started_ && !branch_) return;   // the preroll is one frame, until start()
     }
 }
 
@@ -316,7 +487,7 @@ std::optional<VideoFrame> VideoDeck::frameAt(double position) {
     // Over 0.5 s behind the audio, jump (at most once a second) rather than drain
     // the queue at several times real speed; a seek in flight is not behind, and
     // nor is a video past its last frame (a still tail, or shorter than the audio).
-    if (lastShown_.gen == ring_.generation() && !gst_app_sink_is_eos(GST_APP_SINK(appsink_))) {
+    if (!branch_ && lastShown_.gen == ring_.generation() && !gst_app_sink_is_eos(GST_APP_SINK(appsink_))) {
         const double newest = ring_.newestPts().value_or(lastShown_.pts);
         const gint64 now = g_get_monotonic_time();
         if (position - newest > 0.5 && now - lastCatchUpUs_ >= G_USEC_PER_SEC && !seekRefused_.load()) {

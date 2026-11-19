@@ -54,6 +54,8 @@ Item {
 
         Surface {
             id: cover
+            readonly property string themeScope: "np.cover"
+            readonly property string themeLabel: "Cover"
             width: pane.lerp(Math.min(pane.width - GridUi.padX - 20, pane.height * 0.5, 320),
                              Math.min(pane.width - GridUi.padX - 20, pane.height * 0.22, 170))
             height: width
@@ -84,6 +86,8 @@ Item {
             visible: pane.metaVisible
 
             ScrollText {
+                readonly property string themeScope: "np.title"
+                readonly property string themeLabel: "Track title"
                 width: parent.width
                 horizontalAlignment: Text.AlignHCenter
                 text: pane.np ? pane.np.title : ""
@@ -92,6 +96,8 @@ Item {
                        weight: Theme.weightBold }
             }
             ScrollText {
+                readonly property string themeScope: "np.artist"
+                readonly property string themeLabel: "Artist"
                 width: parent.width
                 horizontalAlignment: Text.AlignHCenter
                 text: pane.np ? pane.np.channel : ""
@@ -99,6 +105,8 @@ Item {
                 font { pixelSize: Theme.fs(14); family: Theme.fontFamily; weight: Theme.weightBase }
             }
             InkText {
+                readonly property string themeScope: "np.nothing"
+                readonly property string themeLabel: "Nothing playing"
                 width: parent.width
                 horizontalAlignment: Text.AlignHCenter
                 visible: !pane.np || !pane.np.vid

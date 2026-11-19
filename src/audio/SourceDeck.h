@@ -5,6 +5,7 @@
 #include <memory>
 #include <mutex>
 #include <string>
+#include "VideoDeck.h"
 
 // One audio source as a self-contained GstBin:
 //   uridecodebin -> audioconvert -> audioresample -> capsfilter(F32LE/48000/2ch) -> volume
@@ -42,6 +43,15 @@ public:
     const std::string& uri() const { return uri_; }
 
     GstElement* bin() const { return bin_; }
+
+    // A stream with its picture in it (a plugin's video: true): this deck's own
+    // pipeline feeds the picture too, so the url is fetched once. Before syncState.
+    void enableMuxedVideo(VideoDeck::Output out, bool shown);
+    VideoDeck* muxedVideo() const { return video_.get(); }
+    // shown: decoded and drawn, HLS on its top variant; hidden: not decoded, and
+    // HLS on its lowest variant when every variant carries the same audio
+    void setMuxedVideoShown(bool on);
+    bool ownsVideoElement(GstObject* o) const;
 
     // The engine's master timeline (mixer output position; clock fallback).
     GstClockTime mixerTimelineNow() const;
@@ -91,6 +101,17 @@ private:
     bool sendSeek(double seconds);
     // False when no seek was in flight.
     bool restoreAfterFailedSeek();
+
+    static GstPadProbeReturn audioProgressProbe(GstPad* pad, GstPadProbeInfo* info, gpointer user);
+    static gboolean autoplugContinue(GstElement* bin, GstPad* pad, GstCaps* caps, gpointer user);
+    static void deepElementAdded(GstBin* bin, GstBin* sub, GstElement* el, gpointer user);
+    static GstPadProbeReturn manifestProbe(GstPad* pad, GstPadProbeInfo* info, gpointer user);
+    void applyVariant();
+    std::unique_ptr<VideoDeck> video_;
+    GstElement* decode_ = nullptr;
+    GstElement* hlsdemux_ = nullptr;   // weak; set when the decodebin plugs one
+    std::atomic<int> audioSame_{-1};   // -1 unknown, 0 variants differ in audio, 1 they do not
+    std::string manifest_;
 
     std::string uri_;
     std::string name_;   // the bin's name, "deckN", tags every log line

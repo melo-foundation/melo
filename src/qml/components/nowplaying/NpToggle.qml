@@ -7,6 +7,8 @@ import "../.."
 Item {
     id: root
     property var np
+    readonly property string themeScope: "np.tabs"
+    readonly property string themeLabel: "Info · Lyrics"
     readonly property bool segmented: Theme.toggles === "segment"
     implicitWidth: row.width + (segmented ? 8 : 0)
     implicitHeight: 30
@@ -14,6 +16,8 @@ Item {
     SegmentTrack { strip: row; style: Theme.toggles }
     component Seg: SelectTab {
         property int mode: 0
+        readonly property string themeScope: "np.tabs." + (mode === 1 ? "lyrics" : "info")
+        readonly property string themeLabel: label + " tab"
         property bool dead: false      // nothing behind it — say so and refuse
         style: Theme.toggles
         active: root.np && root.np.tab === mode

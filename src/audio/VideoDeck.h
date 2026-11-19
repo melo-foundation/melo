@@ -3,6 +3,7 @@
 #include <gst/gst.h>
 #include <gst/app/gstappsink.h>
 #include <atomic>
+#include <condition_variable>
 #include <functional>
 #include <memory>
 #include <mutex>
@@ -20,6 +21,18 @@ class VideoDeck {
 public:
     enum class Output { Rgba, Planar };
     explicit VideoDeck(const std::string& uri, Output out = Output::Planar);
+    // the picture of a muxed stream an audio deck plays: a branch in `host`, fed through sinkPad()
+    VideoDeck(GstBin* host, Output out);
+    GstPad* sinkPad() const;          // ref'd; an embedded deck's input
+    bool embedded() const { return branch_ != nullptr; }
+    GstElement* branch() const { return branch_; }
+    void setShown(bool on);           // embedded: off drops the compressed video before decoding
+    bool shown() const { return shown_.load(); }
+    uint64_t framesIn() const { return framesIn_.load(); }   // compressed frames let into the decoder
+    // embedded: the host's audio progress, which paces the picture
+    void audioAt(double pts);
+    void audioFlushed();
+    void audioEnded();
     ~VideoDeck();
 
     void start();
@@ -39,6 +52,15 @@ private:
     static GstFlowReturn onNewPreroll(GstAppSink* sink, gpointer user);
     static void onPadAdded(GstElement* decode, GstPad* pad, gpointer user);
     static GstPadProbeReturn flushProbe(GstPad* pad, GstPadProbeInfo* info, gpointer user);
+    static GstPadProbeReturn gateProbe(GstPad* pad, GstPadProbeInfo* info, gpointer user);
+    static GstPadProbeReturn flushWakeProbe(GstPad* pad, GstPadProbeInfo* info, gpointer user);
+    static GstPadProbeReturn paceProbe(GstPad* pad, GstPadProbeInfo* info, gpointer user);
+    static constexpr double kLead = 0.25;     // s a decoded frame may be ahead of the deck's audio
+    static constexpr double kGateLead = 1.0;  // s a compressed frame may be ahead, into the decoder
+    struct Pace { std::mutex m; std::condition_variable cv; double audio = -1; uint64_t epoch = 0; bool dead = false;
+                  VideoDeck* self = nullptr;
+                  bool waitFor(std::unique_lock<std::mutex>& lk, GstPad* pad, uint64_t ep, double ts, double lead); };
+    std::shared_ptr<Pace> pace_ = std::make_shared<Pace>();
     static void seekWorker(GstElement* pipeline, gpointer user);
     gpointer newLiveRef();
     static void releaseLiveRef(gpointer p);
@@ -52,6 +74,11 @@ private:
 
     std::string name_;
     GstElement* pipeline_ = nullptr;
+    GstElement* branch_ = nullptr;   // embedded: the bin inside the host deck
+    GstElement* gate_ = nullptr;
+    std::atomic<bool> shown_{false};
+    std::atomic<bool> needKey_{true};
+    std::atomic<uint64_t> framesIn_{0};
     GstBus* bus_ = nullptr;
     GstElement* queue_ = nullptr;
     GstElement* appsink_ = nullptr;

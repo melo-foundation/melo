@@ -1,7 +1,9 @@
 #include "SourceDeck.h"
+#include "TsContinuity.h"
 #include <chrono>
 #include <condition_variable>
 #include <cstdio>
+#include <cstring>
 #include <mutex>
 #include <thread>
 #include "../core/LogClock.h"
@@ -41,6 +43,8 @@ SourceDeck::SourceDeck(GstElement* pipeline, GstElement* mixer, const std::strin
     volume_             = gst_element_factory_make("volume", nm("vol").c_str());
 
     g_object_set(decode, "uri", uri.c_str(), nullptr);
+    decode_ = decode;
+    if (uri.rfind("http", 0) == 0) meloFixTsContinuity(decode);   // HLS segments; see TsContinuity.h
 
     GstCaps* caps = gst_caps_from_string(
         "audio/x-raw,format=F32LE,rate=48000,channels=2,layout=interleaved");
@@ -155,6 +159,8 @@ SourceDeck::~SourceDeck() {
     // already running on a streaming thread, and nulling self makes later ones
     // return. gst_pad_remove_probe() does not join, so removal alone is unsafe.
     { std::lock_guard<std::mutex> lk(live_->m); live_->self = nullptr; }
+    video_.reset();   // inert first; its elements go down with the bin
+    if (hlsdemux_) g_object_remove_weak_pointer(G_OBJECT(hlsdemux_), reinterpret_cast<gpointer*>(&hlsdemux_));
 
     eosCb_ = nullptr;
     if (!bin_) return;
@@ -237,6 +243,13 @@ double SourceDeck::positionSeconds() const {
         if (seekInFlight_) return requestedSeek_;
     }
     gint64 pos = 0;
+    // a bin asks its sinks, and a muxed picture's appsink is one: the audio path answers instead
+    if (video_ && volume_) {
+        GstPad* src = gst_element_get_static_pad(volume_, "src");
+        const bool ok = gst_pad_query_position(src, GST_FORMAT_TIME, &pos);
+        gst_object_unref(src);
+        return ok ? double(pos) / GST_SECOND : -1;
+    }
     if (bin_ && gst_element_query_position(bin_, GST_FORMAT_TIME, &pos))
         return double(pos) / GST_SECOND;
     return -1;
@@ -244,6 +257,12 @@ double SourceDeck::positionSeconds() const {
 
 double SourceDeck::durationSeconds() const {
     gint64 dur = 0;
+    if (video_ && volume_) {
+        GstPad* src = gst_element_get_static_pad(volume_, "src");
+        const bool ok = gst_pad_query_duration(src, GST_FORMAT_TIME, &dur);
+        gst_object_unref(src);
+        return ok ? double(dur) / GST_SECOND : -1;
+    }
     if (bin_ && gst_element_query_duration(bin_, GST_FORMAT_TIME, &dur))
         return double(dur) / GST_SECOND;
     return -1;
@@ -421,13 +440,165 @@ void SourceDeck::onPadAdded(GstElement* /*decode*/, GstPad* pad, gpointer user) 
     if (!caps) caps = gst_pad_query_caps(pad, nullptr);
     const gchar* name = caps ? gst_structure_get_name(gst_caps_get_structure(caps, 0)) : "";
     const bool isAudio = name && g_str_has_prefix(name, "audio/");
+    const bool isVideo = name && g_str_has_prefix(name, "video/");
     if (caps) gst_caps_unref(caps);
+    if (isVideo && self->video_) {
+        // a variant switch exposes a new pad; the old one went with its group
+        if (GstPad* vs = self->video_->sinkPad()) {
+            if (!gst_pad_is_linked(vs)) gst_pad_link(pad, vs);
+            gst_object_unref(vs);
+        }
+        return;
+    }
     if (!isAudio) return;
 
     GstPad* sink = gst_element_get_static_pad(self->convert_, "sink");
     if (!gst_pad_is_linked(sink))
         gst_pad_link(pad, sink);
     gst_object_unref(sink);
+}
+
+void SourceDeck::enableMuxedVideo(VideoDeck::Output out, bool shown) {
+    if (video_ || !bin_) return;
+    video_ = std::make_unique<VideoDeck>(GST_BIN(bin_), out);
+    video_->setShown(shown);
+    // the picture is paced by the audio leaving this deck
+    GstPad* vsrc = gst_element_get_static_pad(volume_, "src");
+    gst_pad_add_probe(vsrc, GstPadProbeType(GST_PAD_PROBE_TYPE_BUFFER | GST_PAD_PROBE_TYPE_EVENT_DOWNSTREAM |
+                                            GST_PAD_PROBE_TYPE_EVENT_FLUSH),
+                      &SourceDeck::audioProgressProbe, newLiveRef(), &SourceDeck::releaseLiveRef);
+    gst_object_unref(vsrc);
+    g_signal_connect_data(decode_, "autoplug-continue", G_CALLBACK(autoplugContinue), nullptr, nullptr,
+                          GConnectFlags(0));
+    g_signal_connect_data(decode_, "deep-element-added", G_CALLBACK(deepElementAdded), newLiveRef(),
+                          [](gpointer d, GClosure*) { releaseLiveRef(d); }, GConnectFlags(0));
+}
+
+GstPadProbeReturn SourceDeck::audioProgressProbe(GstPad*, GstPadProbeInfo* info, gpointer user) {
+    DeckLock g(user);
+    SourceDeck* self = g.self;
+    if (!self || !self->video_) return GST_PAD_PROBE_OK;
+    if (GST_PAD_PROBE_INFO_TYPE(info) & GST_PAD_PROBE_TYPE_BUFFER) {
+        const GstClockTime t = GST_BUFFER_PTS(GST_PAD_PROBE_INFO_BUFFER(info));
+        if (GST_CLOCK_TIME_IS_VALID(t)) self->video_->audioAt(double(t) / GST_SECOND);
+        return GST_PAD_PROBE_OK;
+    }
+    switch (GST_EVENT_TYPE(GST_PAD_PROBE_INFO_EVENT(info))) {
+    case GST_EVENT_FLUSH_START: self->video_->audioFlushed(); break;
+    case GST_EVENT_EOS: self->video_->audioEnded(); break;
+    default: break;
+    }
+    return GST_PAD_PROBE_OK;
+}
+
+// Parsed compressed video is exposed as it is: decoding happens in the video
+// branch, behind its gate, so a hidden picture is never decoded.
+gboolean SourceDeck::autoplugContinue(GstElement*, GstPad*, GstCaps* caps, gpointer) {
+    if (!caps || gst_caps_get_size(caps) == 0) return TRUE;
+    const GstStructure* s = gst_caps_get_structure(caps, 0);
+    const gchar* n = gst_structure_get_name(s);
+    gboolean parsed = FALSE;
+    if (g_str_has_prefix(n, "video/") && !g_str_equal(n, "video/x-raw")
+        && gst_structure_get_boolean(s, "parsed", &parsed) && parsed)
+        return FALSE;
+    return TRUE;
+}
+
+void SourceDeck::deepElementAdded(GstBin*, GstBin*, GstElement* el, gpointer user) {
+    DeckLock g(user);
+    SourceDeck* self = g.self;
+    if (!self || self->hlsdemux_) return;
+    // decodebin2 tries hlsdemux2 first and drops it (it needs a streams-aware bin)
+    GstElementFactory* f = gst_element_get_factory(el);
+    if (!f || std::strcmp(GST_OBJECT_NAME(f), "hlsdemux") != 0) return;
+    self->hlsdemux_ = el;
+    g_object_add_weak_pointer(G_OBJECT(el), reinterpret_cast<gpointer*>(&self->hlsdemux_));
+    if (GstPad* sink = gst_element_get_static_pad(el, "sink")) {
+        gst_pad_add_probe(sink, GstPadProbeType(GST_PAD_PROBE_TYPE_BUFFER | GST_PAD_PROBE_TYPE_EVENT_DOWNSTREAM),
+                          &SourceDeck::manifestProbe, self->newLiveRef(), &SourceDeck::releaseLiveRef);
+        gst_object_unref(sink);
+    }
+    self->applyVariant();
+}
+
+// The master playlist passes the demuxer's sink once: whether every variant
+// carries the same audio decides how low a hidden picture may go.
+GstPadProbeReturn SourceDeck::manifestProbe(GstPad*, GstPadProbeInfo* info, gpointer user) {
+    DeckLock g(user);
+    SourceDeck* self = g.self;
+    if (!self) return GST_PAD_PROBE_REMOVE;
+    if (GST_PAD_PROBE_INFO_TYPE(info) & GST_PAD_PROBE_TYPE_BUFFER) {
+        GstMapInfo m;
+        GstBuffer* b = GST_PAD_PROBE_INFO_BUFFER(info);
+        if (self->manifest_.size() < 65536 && gst_buffer_map(b, &m, GST_MAP_READ)) {
+            self->manifest_.append(reinterpret_cast<const char*>(m.data), m.size);
+            gst_buffer_unmap(b, &m);
+        }
+        return GST_PAD_PROBE_OK;
+    }
+    if (GST_EVENT_TYPE(GST_PAD_PROBE_INFO_EVENT(info)) != GST_EVENT_EOS) return GST_PAD_PROBE_OK;
+    // CODECS="avc1.640032,mp4a.40.2": the audio half of every variant must match,
+    // or audio comes from its own rendition (EXT-X-MEDIA TYPE=AUDIO)
+    const std::string& t = self->manifest_;
+    int same = 1;
+    std::string first;
+    bool any = false;
+    int variants = 0;
+    if (t.find("TYPE=AUDIO") == std::string::npos) {
+        for (size_t at = t.find("#EXT-X-STREAM-INF"); at != std::string::npos; at = t.find("#EXT-X-STREAM-INF", at + 1)) {
+            const size_t eol = t.find('\n', at);
+            const std::string line = t.substr(at, eol == std::string::npos ? std::string::npos : eol - at);
+            std::string audio;
+            const size_t c = line.find("CODECS=\"");
+            if (c != std::string::npos) {
+                const size_t e = line.find('"', c + 8);
+                const std::string codecs = line.substr(c + 8, e - c - 8);
+                size_t p = 0;
+                while (p <= codecs.size()) {
+                    const size_t q = codecs.find(',', p);
+                    const std::string one = codecs.substr(p, q == std::string::npos ? std::string::npos : q - p);
+                    if (one.rfind("avc", 0) && one.rfind("hvc", 0) && one.rfind("hev", 0)
+                        && one.rfind("vp0", 0) && one.rfind("av01", 0))
+                        audio += one + ",";
+                    if (q == std::string::npos) break;
+                    p = q + 1;
+                }
+            } else {
+                same = 0;   // no codecs: nothing says the audio is the same
+            }
+            ++variants;
+            if (!any) { first = audio; any = true; }
+            else if (audio != first) same = 0;
+        }
+        if (!any) same = 0;
+        if (variants == 1) same = 1;   // nothing to choose between
+    }
+    self->audioSame_.store(same);
+    std::fprintf(stderr, "[%9.1f] [%s] variants %s the same audio\n", meloLogMs(), self->name_.c_str(),
+                 same ? "carry" : "may not carry");
+    self->applyVariant();
+    return GST_PAD_PROBE_REMOVE;
+}
+
+// connection-speed is read per fragment, so a change lands at the next one.
+void SourceDeck::applyVariant() {
+    if (!hlsdemux_ || !video_) return;
+    const bool top = video_->shown() || audioSame_.load() != 1;
+    g_object_set(hlsdemux_, "connection-speed", guint(top ? 4294967 : 1), nullptr);
+}
+
+void SourceDeck::setMuxedVideoShown(bool on) {
+    if (!video_) return;
+    {
+        std::lock_guard<std::mutex> lk(live_->m);
+        video_->setShown(on);
+        applyVariant();
+    }
+}
+
+bool SourceDeck::ownsVideoElement(GstObject* o) const {
+    GstElement* b = video_ ? video_->branch() : nullptr;
+    return b && o && (GST_OBJECT(b) == o || gst_object_has_as_ancestor(o, GST_OBJECT(b)));
 }
 
 GstPadProbeReturn SourceDeck::eosProbe(GstPad*, GstPadProbeInfo* info, gpointer user) {
