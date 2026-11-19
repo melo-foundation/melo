@@ -83,6 +83,8 @@ private slots:
         qputenv("MELO_FAKE_LOG", log_.toLocal8Bit());
         qputenv("MELO_CONFIG_DIR", dir_.filePath("cfg").toLocal8Bit());
         qputenv("MELO_FAKE_SINK", "1");
+        // built by pluginVideoComesFromTheAudioDeck; the fake sidecar reads it at start
+        qputenv("MELO_FAKE_MUXED_URL", QUrl::fromLocalFile(dir_.filePath("muxed.ts")).toString().toLocal8Bit());
         // silence, 8 kHz mono 16-bit: 2 s for the short and whole tracks, 6 s for a fresh
         // resolve of the short ones, so Retry's seek lands inside the audio
         for (const auto& [name, secs] : {std::pair{"SHORT", 2u}, std::pair{"LONG", 6u}}) {
@@ -144,6 +146,36 @@ private slots:
         QVERIFY(!state_.isPlaying());          // the bar does not claim it plays
         QCOMPARE(state_.currentTrack().id, id);   // stays on the track
         QVERIFY(state_.error().isEmpty());      // the dialog, not the fading card
+        QCOMPARE(state_.failSource(), QString("youtube"));     // a bare id is YouTube
+        QCOMPARE(state_.failSourceName(), QString("YouTube"));
+    }
+
+    // a plugin track's resolve fails: the plugin's own line reaches the dialog
+    // state intact and the failure names the plugin's source, never YouTube
+    void aPluginFailureKeepsItsOwnLineAndSource() {
+        freshPlayer();
+        state_.setSourceNames({{"fakesrc", "weebtube"}});
+        QJsonArray arr{QJsonObject{{"id", "pf1"}, {"title", "Ep 1"}, {"duration", 30.0}, {"source", "fakesrc"}}};
+        coord_->playQueue(arr, 0);
+        QTRY_VERIFY_WITH_TIMEOUT(!state_.failCause().isEmpty(), 10000);
+        QCOMPARE(state_.failCause(), QString("other"));
+        QCOMPARE(state_.failReason(), QString("weebtube: your pass expired — reload the episode in weebtube.cc"));
+        QCOMPARE(state_.failSource(), QString("fakesrc"));
+        QCOMPARE(state_.failSourceName(), QString("weebtube"));
+        QVERIFY(!state_.failReason().contains("YouTube"));
+        coord_->answerFailure("dismiss");
+    }
+
+    // with no sources map (plugins not yet listed), the name falls back to the id
+    void aPluginFailureFallsBackToTheSourceId() {
+        freshPlayer();
+        state_.setSourceNames({});
+        QJsonArray arr{QJsonObject{{"id", "pf2"}, {"title", "Ep 2"}, {"duration", 30.0}, {"source", "wt"}}};
+        coord_->playQueue(arr, 0);
+        QTRY_VERIFY_WITH_TIMEOUT(!state_.failCause().isEmpty(), 10000);
+        QCOMPARE(state_.failSource(), QString("wt"));
+        QCOMPARE(state_.failSourceName(), QString("wt"));
+        coord_->answerFailure("dismiss");
     }
 
     void retryAsksAgainFresh() {
@@ -353,19 +385,19 @@ private slots:
         freshPlayer();
         state_.setVideoSupported(true);
         state_.setVideoWanted(true);
-        coord_->playQueue(QJsonArray{track("short000001"), track("short000002")}, 0);
-        QTRY_COMPARE_WITH_TIMEOUT(state_.currentTrack().id, QString("short000001"), 5000);
+        coord_->playQueue(QJsonArray{track("short1"), track("short2")}, 0);
+        QTRY_COMPARE_WITH_TIMEOUT(state_.currentTrack().id, QString("short1"), 5000);
         for (int i = 0; i < 6; ++i) {   // near the end: the next track is prefetched
             QVERIFY(QMetaObject::invokeMethod(engine_.get(), "positionTick",
                                               Q_ARG(double, 90.0 + i), Q_ARG(double, 100.0)));
             QTest::qWait(60);
         }
-        QTRY_VERIFY_WITH_TIMEOUT(!streamRequests("short000002").isEmpty(), 3000);
+        QTRY_VERIFY_WITH_TIMEOUT(!streamRequests("short2").isEmpty(), 3000);
         state_.setVideoWanted(false);
         QTest::qWait(100);
         const qsizetype before = requests().size();
-        coord_->playQueue(QJsonArray{track("short000003"), track("short000004")}, 0);
-        QTRY_COMPARE_WITH_TIMEOUT(state_.currentTrack().id, QString("short000003"), 5000);
+        coord_->playQueue(QJsonArray{track("short3"), track("short4")}, 0);
+        QTRY_COMPARE_WITH_TIMEOUT(state_.currentTrack().id, QString("short3"), 5000);
         state_.setVideoWanted(true);
         QTest::qWait(300);
         QStringList asked;
@@ -373,8 +405,79 @@ private slots:
         for (qsizetype i = before; i < all.size(); ++i)
             if (all[i]["m"].toString() == QLatin1String("yt/getVideoStream")) asked << all[i]["p"].toObject()["videoId"].toString();
         qInfo() << "video asked after the new queue:" << asked;
-        QVERIFY2(!asked.contains("short000002"), qPrintable("the old queue's next was asked: " + asked.join(",")));
-        QVERIFY(asked.contains("short000003"));
+        QVERIFY2(!asked.contains("short2"), qPrintable("the old queue's next was asked: " + asked.join(",")));
+        QVERIFY(asked.contains("short3"));
+    }
+
+    // A plugin's video: true stream is one download: its audio deck decodes the
+    // picture, nothing asks for a second stream, and with video off the picture
+    // is not decoded. Without video: true there is no picture; YouTube still asks.
+    void pluginVideoComesFromTheAudioDeck() {
+        // 30 s of H.264 + MP3 in MPEG-TS, a keyframe every 10 frames
+        const QString ts = dir_.filePath("muxed.ts");
+        GError* err = nullptr;
+        GstElement* enc = gst_parse_launch(qPrintable(QString(
+            "videotestsrc num-buffers=750 ! video/x-raw,width=320,height=240,framerate=25/1 ! "
+            "openh264enc gop-size=10 ! h264parse ! mpegtsmux name=m ! filesink location=%1 "
+            "audiotestsrc num-buffers=1300 ! audioconvert ! lamemp3enc ! mpegaudioparse ! m.").arg(ts)), &err);
+        if (!enc) QSKIP("no openh264enc or lamemp3enc to build the muxed stream");
+        gst_element_set_state(enc, GST_STATE_PLAYING);
+        GstMessage* done = gst_bus_timed_pop_filtered(gst_element_get_bus(enc), 20 * GST_SECOND,
+                                                      GstMessageType(GST_MESSAGE_EOS | GST_MESSAGE_ERROR));
+        const bool ok = done && GST_MESSAGE_TYPE(done) == GST_MESSAGE_EOS;
+        if (done) gst_message_unref(done);
+        gst_element_set_state(enc, GST_STATE_NULL);
+        gst_object_unref(enc);
+        if (!ok) QSKIP("the muxed stream could not be encoded");
+
+        auto asks = [this](const QString& method, const QString& key, const QString& id) {
+            int n = 0;
+            for (const auto& r : requests())
+                if (r["m"].toString() == method && r["p"].toObject()[key].toString() == id) ++n;
+            return n;
+        };
+        auto pluginTrack = [](const QString& id) {
+            return QJsonObject{{"id", id}, {"title", "Track " + id}, {"duration", 30.0}, {"source", "fakesrc"}};
+        };
+        freshPlayer();
+        state_.setVideoSupported(true);
+        state_.setVideoWanted(false);   // the fresh engine hears only a change
+        state_.setVideoWanted(true);
+        coord_->playQueue(QJsonArray{pluginTrack("pv1")}, 0);
+        QTRY_VERIFY_WITH_TIMEOUT(engine_->videoFromAudioDeck(), 5000);
+        QTRY_VERIFY_WITH_TIMEOUT(engine_->muxedFramesIn() > 5, 5000);
+        QTRY_VERIFY_WITH_TIMEOUT(engine_->videoView().main != nullptr, 5000);
+        QCOMPARE(asks("plugin/resolveStream", "trackId", "pv1"), 1);
+        QCOMPARE(asks("yt/getVideoStream", "videoId", "pv1"), 0);
+
+        // video off: the compressed picture stops at the gate
+        state_.setVideoWanted(false);
+        QVERIFY(!engine_->videoFromAudioDeck());
+        QTest::qWait(200);
+        const uint64_t off = engine_->muxedFramesIn();
+        QTest::qWait(800);
+        QCOMPARE(engine_->muxedFramesIn(), off);
+        QVERIFY(state_.isPlaying());
+        // and back on: decoding resumes from the next keyframe, no new fetch
+        state_.setVideoWanted(true);
+        QTRY_VERIFY_WITH_TIMEOUT(engine_->muxedFramesIn() > off, 3000);
+        QCOMPARE(asks("plugin/resolveStream", "trackId", "pv1"), 1);
+        coord_->stop();
+
+        freshPlayer();
+        coord_->playQueue(QJsonArray{pluginTrack("pa1")}, 0);
+        QTRY_VERIFY_WITH_TIMEOUT(state_.isPlaying(), 10000);
+        QTest::qWait(300);
+        QVERIFY(!engine_->hasVideoDeck());
+        QVERIFY(!engine_->videoFromAudioDeck());
+        QCOMPARE(asks("yt/getVideoStream", "videoId", "pa1"), 0);
+        coord_->stop();
+
+        freshPlayer();
+        coord_->playQueue(QJsonArray{track("short9")}, 0);
+        QTRY_COMPARE_WITH_TIMEOUT(asks("yt/getVideoStream", "videoId", "short9"), 1, 5000);
+        coord_->stop();
+        state_.setVideoWanted(false);
     }
 };
 

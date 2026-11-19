@@ -59,7 +59,7 @@ describe("parseMusicHome", () => {
     const qp = r.sections.find((s) => s.title === "Quick picks")!;
     expect(qp.items).toEqual([{ kind: "song", videoId: "vid1", playlistId: "", title: "Song A",
                                 description: "Artist A", channel: "Artist A", thumbnail: "https://i/vid1",
-                                artists: ["Artist A"] }]);
+                                artists: ["Artist A"], artistIds: ["UCa"], channelId: "UCa" }]);
   });
 
   it("keeps a Quick picks song's album from its third column", () => {

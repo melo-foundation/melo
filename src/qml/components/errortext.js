@@ -45,12 +45,18 @@ function out(text, fix, report) { return { text: text, fix: fix || "", report: r
 // `cause`: PlayerState.failCause; `reason`: the sidecar's line; `stale`: the
 // sidecar said a newer yt-dlp would likely play it; `nightly`: yt-dlp is on the
 // nightly channel already, so "update" (the switch to it) is never offered.
-function play(cause, reason, stale, nightly) {
-    const t = playText(cause, reason, stale)
+// `source`/`sourceName`: the failing track's source id and display name. A plugin
+// source shows its own line; the YouTube/yt-dlp templates are YouTube-only.
+function play(cause, reason, stale, nightly, source, sourceName) {
+    const t = playText(cause, reason, stale, source, sourceName)
     if (nightly && t.fix === "update") t.fix = "retry"
     return t
 }
-function playText(cause, reason, stale) {
+// the backend's own line used in place of a plugin message; never shown as one
+const GENERIC_REASON = "The track could not be loaded."
+function isYoutube(source) { return !source || source === "youtube" }
+function playText(cause, reason, stale, source, sourceName) {
+    if (!isYoutube(source)) return pluginPlayText(cause, reason, sourceName)
     // the wall's words are the sidecar's own (streams.ts WALL_MESSAGES), one per identity
     if (cause === "guestWall") return out(reason || "YouTube is blocking guest playback from your network.", "browser")
     if (cause === "browserWall")
@@ -67,6 +73,18 @@ function playText(cause, reason, stale) {
     case "server": return out(SERVER_TEXT, "retry")
     case "network": return out(NO_ANSWER, "retry")
     }
+    return out("This track didn't load.", "retry", true)
+}
+// A plugin source's failure: its own line, verbatim, says what happened and what
+// to do. guestWall/browserWall and the yt-dlp "update" are YouTube-only and a
+// plugin never reaches here with them; network/dropped are melo's own
+// classification, so they template with the source's name, never "YouTube".
+function pluginPlayText(cause, reason, sourceName) {
+    const name = sourceName || "the source"
+    if (cause === "network") return out(name + " didn't answer. " + CONNECTION, "retry")
+    if (cause === "dropped") return out("The connection to " + name + " dropped. Try again.", "retry")
+    const r = String(reason || "")
+    if (r && r !== GENERIC_REASON) return out(r, "retry")
     return out("This track didn't load.", "retry", true)
 }
 

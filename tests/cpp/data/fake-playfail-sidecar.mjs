@@ -37,6 +37,15 @@ createInterface({ input: process.stdin }).on("line", (line) => {
       if (w) return reply(msg.id, { error: { code: w[0], message: w[1] } });
       return reply(msg.id, { result: { ok: false, error: "This video is unavailable" } });
     }
+    // pv<n>: a plugin track with audio and picture in one stream; pa<n>: audio only;
+    // pf<n>: the plugin's resolve fails with its own user-facing line
+    case "plugin/resolveStream": {
+      if (String(p.trackId).startsWith("pv"))
+        return reply(msg.id, { result: { ok: true, url: process.env.MELO_FAKE_MUXED_URL, duration: 30, video: true } });
+      if (String(p.trackId).startsWith("pf"))
+        return reply(msg.id, { result: { ok: false, error: "weebtube: your pass expired — reload the episode in weebtube.cc" } });
+      return reply(msg.id, { result: { ok: true, url: process.env.MELO_FAKE_SHORT_URL, duration: 100 } });
+    }
     default: return reply(msg.id, { result: {} });
   }
 });

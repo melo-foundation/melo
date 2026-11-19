@@ -1,18 +1,20 @@
 import { describe, expect, it } from "vitest";
 import { existsSync, readFileSync } from "fs";
-import { CK, DRIFT_DATA_DIR, STABLE_VIDEO } from "./setup";
+import { CK, DRIFT_DATA_DIR, STABLE_VIDEO, keepResponse, keyPaths } from "./setup";
 import {
+  fetchNextData,
   fetchMusicHome,
-  fetchNext,
   fetchSearch,
   fetchSearchContinuation,
+  parseNextResponse,
 } from "../src/innertube";
 import { join } from "path";
 
 describe("innertube drift", () => {
   it("search parses results and continuation chains", async () => {
     const s = await fetchSearch("hatsune miku", ...CK);
-    expect(s.results.length).toBeGreaterThanOrEqual(10);
+    expect(s.results.length, `${s.results.length} results, ${s.playlists?.length ?? 0} lists, ` +
+      `continuation ${s.continuation ? "yes" : "no"}`).toBeGreaterThanOrEqual(10);
     for (const r of s.results.slice(0, 10)) {
       expect(r.id).toBeTruthy();
       expect(r.title).toBeTruthy();
@@ -42,9 +44,15 @@ describe("innertube drift", () => {
   });
 
   it("up-next parses autoplay + suggestions", async () => {
-    const nx = await fetchNext(STABLE_VIDEO, ...CK);
-    expect(nx.autoplay?.id).toBeTruthy();
-    expect(nx.suggestions.length).toBeGreaterThanOrEqual(5);
+    // fetchNext in its two halves, so a failure can show what YouTube sent
+    const data = await fetchNextData(STABLE_VIDEO, ...CK);
+    expect(data, "/next answered with an HTTP error").toBeTruthy();
+    const nx = parseNextResponse(data);
+    if (!nx.autoplay?.id || nx.suggestions.length < 5) {
+      const file = keepResponse("next", data);
+      expect.fail(`autoplay ${nx.autoplay?.id ?? "none"}, ${nx.suggestions.length} suggestions; ` +
+        `autoplay keys at ${keyPaths(data, /autoplay/i).join(", ") || "none"}; response kept in ${file}`);
+    }
     expect(nx.suggestions[0].title).toBeTruthy();
   });
 });

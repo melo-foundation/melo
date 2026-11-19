@@ -91,6 +91,47 @@ TestCase {
         compare(ErrorText.download("ERROR: Unable to download webpage: HTTP Error 403: Forbidden").text, "The download failed.")
     }
 
+    // a plugin source's playback failure shows the plugin's own line, never a
+    // YouTube/yt-dlp template, and names the source in any generic text
+    function test_a_plugin_source_shows_its_own_line() {
+        const reason = "weebtube: your pass expired — reload the episode in weebtube.cc"
+        const t = ErrorText.play("other", reason, false, false, "wt", "weebtube")
+        compare(t.text, reason)         // verbatim
+        compare(t.fix, "retry")
+        verify(t.text.indexOf("YouTube") < 0)
+        // the YouTube server/unavailable templates never apply: the plugin's line stands
+        const s = ErrorText.play("other", "HTTP Error 503 Service Unavailable", false, false, "wt", "weebtube")
+        compare(s.text, "HTTP Error 503 Service Unavailable")
+        verify(s.text.indexOf("YouTube") < 0)
+        // network/dropped are melo's own classification: templated with the source's name
+        compare(ErrorText.play("network", "timeout", false, false, "wt", "weebtube").text,
+                "weebtube didn't answer. Check your connection and try again.")
+        compare(ErrorText.play("dropped", "There was a problem with playback.", false, false, "wt", "weebtube").text,
+                "The connection to weebtube dropped. Try again.")
+        verify(ErrorText.play("network", "timeout", false, false, "wt", "weebtube").text.indexOf("YouTube") < 0)
+        // no plugin line and no name: neutral, Report offered, still never YouTube
+        const g = ErrorText.play("other", "", false, false, "wt", "")
+        compare(g.text, "This track didn't load.")
+        verify(g.report)
+        verify(g.text.indexOf("YouTube") < 0)
+    }
+
+    // a youtube source (or none, or empty) gets the same wording as no source
+    function test_youtube_source_leaves_wording_unchanged() {
+        const cases = [["other", "ERROR: Unable to download webpage: HTTP Error 503: x"],
+                       ["network", "timeout"], ["dropped", "x"], ["guestWall", ""],
+                       ["other", "Video unavailable. This video is private"],
+                       ["other", "yt-dlp could not be downloaded; check the connection"]]
+        for (const c of cases) {
+            const bare = ErrorText.play(c[0], c[1], false)
+            const yt = ErrorText.play(c[0], c[1], false, false, "youtube", "YouTube")
+            const empty = ErrorText.play(c[0], c[1], false, false, "", "")
+            compare(yt.text, bare.text, c.join(" "))
+            compare(yt.fix, bare.fix, c.join(" "))
+            compare(empty.text, bare.text, c.join(" "))   // empty source is YouTube
+        }
+    }
+
     // the yt-dlp download failing reads the same in the dialog and the download bar
     function test_one_cause_one_wording() {
         const raw = "yt-dlp could not be downloaded; check the connection and try again"

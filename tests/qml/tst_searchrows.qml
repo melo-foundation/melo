@@ -39,5 +39,19 @@ Item {
             compare(r.year, 2001)
             compare(r.artists.split("\n"), ["Daft Punk", "Someone Else"])
         }
+
+        function test_channel_ids_survive_the_model_and_come_back_on_the_track() {
+            m.clear()
+            m.append(Flow.blank())
+            Flow.apply(m, [{ id: "v1", title: "T", channel: "A", channelId: "UCa",
+                             artists: ["A", "B"], artistIds: ["UCa", "UCb"] }])
+            const t = Flow.withIds({ id: "v1" }, m.get(0))
+            compare(t.channelId, "UCa")
+            compare(t.artistIds, ["UCa", "UCb"])
+            compare(t.artists, ["A", "B"])
+            // names whose ids are missing are not passed on
+            const u = Flow.withIds({ id: "v2" }, { channelId: "", artists: "A\nB", artistIds: "UCa" })
+            verify(u.channelId === undefined && u.artistIds === undefined)
+        }
     }
 }

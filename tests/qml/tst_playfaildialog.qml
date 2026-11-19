@@ -27,6 +27,7 @@ Item {
         function init() {
             answers.clear(); miniAnswers.clear(); dlg.shown = false; mini.shown = false
             dlg.choices = []; dlg.busy = false; dlg.stale = false; dlg.nightly = false
+            dlg.source = ""; dlg.sourceName = ""
             dlg.reason = "YouTube is blocking guest playback from your network. Use your browser's YouTube account."
         }
 
@@ -172,6 +173,19 @@ Item {
             verify(!dlg.visible)
             dlg.cause = "other"; dlg.shown = false
             verify(!dlg.visible)
+        }
+
+        // a plugin source shows the plugin's own line with Try again and Skip, and
+        // no YouTube wording reaches the dialog
+        function test_a_plugin_source_shows_its_own_line() {
+            dlg.cause = "other"; dlg.source = "wt"; dlg.sourceName = "weebtube"
+            dlg.reason = "weebtube: your pass expired — reload the episode in weebtube.cc"
+            dlg.shown = true
+            waitForRendering(dlg)
+            compare(findChild(dlg, "playFailReason").text,
+                    "weebtube: your pass expired — reload the episode in weebtube.cc")
+            compare(buttons(dlg).map(b => b.label), ["Try again", "Skip"])
+            verify(findChild(dlg, "playFailReason").text.indexOf("YouTube") < 0)
         }
 
         function test_one_row_in_the_mini_player() {

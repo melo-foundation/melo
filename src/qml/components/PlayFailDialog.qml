@@ -14,6 +14,10 @@ Item {
     property bool shown: false
     property string cause: ""
     property string reason: ""
+    // the failing track's source id and display name; a plugin source shows its
+    // own line, YouTube keeps its templates
+    property string source: ""
+    property string sourceName: ""
     // the sidecar said a newer yt-dlp would likely play it
     property bool stale: false
     // yt-dlp is on the nightly channel already: no switch to offer
@@ -23,7 +27,7 @@ Item {
     property bool busy: false
     signal answered(string action)
 
-    readonly property var actions: PlayFail.actionsFor(cause, choices, reason, stale, nightly)
+    readonly property var actions: PlayFail.actionsFor(cause, choices, reason, stale, nightly, source, sourceName)
     readonly property bool compact: height < Theme.ctl(200)
     visible: shown && cause.length > 0
     onVisibleChanged: if (visible) panel.forceActiveFocus()
@@ -40,6 +44,8 @@ Item {
     ErrorPanel {
         id: panel
         objectName: "playFailPanel"
+        readonly property string themeScope: "error.playback"
+        readonly property string themeLabel: "Playback error"
         blocking: !dlg.compact
         anchors.centerIn: parent
         width: dlg.compact ? parent.width : Math.min(Theme.ctl(400), parent.width - Theme.gap(32))
@@ -47,7 +53,7 @@ Item {
         maxWidth: width
         radius: dlg.compact ? 0 : Theme.radiusLg
         borderWidth: dlg.compact ? 0 : 1
-        message: PlayFail.messageFor(dlg.cause, dlg.reason, dlg.stale)
+        message: PlayFail.messageFor(dlg.cause, dlg.reason, dlg.stale, dlg.source, dlg.sourceName)
         messageName: dlg.compact ? "playFailReasonCompact" : "playFailReason"
         namePrefix: "playFail_"
         actions: dlg.actions.map((a) => ({ id: a, label: PlayFail.labelFor(a, dlg.busy),

@@ -10,7 +10,7 @@ interface Cookie {
   value: string;
 }
 
-interface SearchResult {
+export interface SearchResult {
   id: string;
   title: string;
   channel: string;
@@ -19,11 +19,15 @@ interface SearchResult {
   // "752K views" / "2 years ago": present in every renderer
   views?: string;
   age?: string;
+  // the uploader's channel, or on YouTube Music the first linked artist's (UC…)
+  channelId?: string;
   // YouTube Music only, where its byline links them
   artists?: string[];
+  artistIds?: string[];   // one UC… per artist, same order
   album?: string;
   albumId?: string;
   year?: number;
+  explicit?: boolean;     // YouTube Music's E badge
 }
 
 export interface ChipItem {
@@ -38,10 +42,11 @@ export interface RecommendedResult {
   continuation?: string;
 }
 
-interface SearchPlaylistResult {
+export interface SearchPlaylistResult {
   playlistId: string;
   title: string;
   channel: string;
+  channelId?: string;
   videoCount: number;      // 0: not given (a YouTube Music album says none)
   thumbnail: string;
   kind?: string;           // YouTube Music's own label: "Album", "Single", "EP", "Playlist"
@@ -184,7 +189,7 @@ export function cookiesForHost(cookies: Cookie[], host: string): Cookie[] {
 // not read as signed out.
 export interface AccountInfo { name: string; handle: string; photo: string }
 
-function findKey(o: any, key: string, depth = 0): any {
+export function findKey(o: any, key: string, depth = 0): any {
   if (!o || typeof o !== "object" || depth > 12) return null;
   if (key in o) return o[key];
   for (const v of Array.isArray(o) ? o : Object.values(o)) {
@@ -215,7 +220,7 @@ export function parsePremium(data: any): boolean | null {
   return logo.iconImage?.iconType === "YOUTUBE_PREMIUM_LOGO" || /premium/i.test(textOf(logo.tooltipText));
 }
 
-function identityKey(source: CookieSource, browser: string, profile: string): string {
+export function identityKey(source: CookieSource, browser: string, profile: string): string {
   return source === "browser" ? `browser:${browser}` : source === "guest" ? `guest:${profile}` : "none";
 }
 
@@ -436,6 +441,8 @@ export interface HomeItem {
   channel: string;
   thumbnail: string;
   artists?: string[];   // a song's, where its byline links them
+  artistIds?: string[];
+  channelId?: string;   // an artist's own page; a song's or album's first artist
   album?: string;
   albumId?: string;
   year?: number;
@@ -688,13 +695,13 @@ function parseRichItemVideo(item: any): SearchResult | null {
   // Old format: videoRenderer
   const vr = content.videoRenderer;
   if (vr?.videoId) {
-    return {
+    return withChannelId({
       id: vr.videoId,
       title: decodeTitle(vr.title?.runs?.[0]?.text || ""),
       channel: vr.ownerText?.runs?.[0]?.text || "",
       duration: parseDuration(vr.lengthText?.simpleText || ""),
       thumbnail: pickThumb(vr.thumbnail?.thumbnails),
-    };
+    }, runsChannelId(vr.ownerText?.runs) || runsChannelId(vr.longBylineText?.runs));
   }
 
   // New format: lockupViewModel
@@ -869,6 +876,7 @@ function parseSearchContinuationResponse(data: any): InnerTubeSearchResult {
     continuation = extractContinuationToken(items);
   }
 
+  dropRepeats(results);
   return { results, playlists, continuation };
 }
 
@@ -889,33 +897,73 @@ function compactViews(text: string): string {
   return n + " views";
 }
 
+/** A Short in a search page's Shorts row: a title and views, no channel or length. */
+function parseShortsLockup(s: any): SearchResult | null {
+  const id = s?.onTap?.innertubeCommand?.reelWatchEndpoint?.videoId;
+  if (!id) return null;
+  return {
+    id,
+    title: s.overlayMetadata?.primaryText?.content || "",
+    channel: "",
+    duration: 0,
+    // the row's own picture is portrait; cards are 16:9
+    thumbnail: `https://i.ytimg.com/vi/${id}/hqdefault.jpg`,
+    views: compactViews(s.overlayMetadata?.secondaryText?.content || ""),
+    age: "",
+  };
+}
+
+// A video in a shelf can also stand on its own on the same page: the first one shows.
+function dropRepeats(results: SearchResult[]): void {
+  const seen = new Set<string>();
+  let w = 0;
+  for (const r of results) if (!seen.has(r.id)) { seen.add(r.id); results[w++] = r; }
+  results.length = w;
+}
+
 function parseSearchItems(items: any[], results: SearchResult[], playlists: SearchPlaylistResult[]): void {
   for (const item of items) {
+    // A vertical shelf ("Latest from …", "People also watched"): items like the page's own.
+    // As many as YouTube shows before its "+6 more" (2), and Shorts likewise (3).
+    const list = item?.shelfRenderer?.content?.verticalListRenderer;
+    if (Array.isArray(list?.items)) {
+      parseSearchItems(list.items.slice(0, list.collapsedItemCount || undefined), results, playlists);
+      continue;
+    }
+    const grid = item?.gridShelfViewModel;
+    if (Array.isArray(grid?.contents)) {
+      for (const s of grid.contents.slice(0, grid.minCollapsedItemCount || undefined)) {
+        const r = parseShortsLockup(s?.shortsLockupViewModel);
+        if (r) results.push(r);
+      }
+      continue;
+    }
+
     // Video (old format)
     const vr = item?.videoRenderer;
     if (vr?.videoId) {
-      results.push({
+      results.push(withChannelId({
         id: vr.videoId,
         title: vr.title?.runs?.[0]?.text || "",
         channel: vr.ownerText?.runs?.[0]?.text || "",
         duration: parseDuration(vr.lengthText?.simpleText || ""),
         thumbnail: pickThumb(vr.thumbnail?.thumbnails),
-          views: compactViews(vr.viewCountText?.simpleText || ""),
-          age: vr.publishedTimeText?.simpleText || "",
-      });
+        views: compactViews(vr.viewCountText?.simpleText || ""),
+        age: vr.publishedTimeText?.simpleText || "",
+      }, runsChannelId(vr.ownerText?.runs) || runsChannelId(vr.longBylineText?.runs)));
       continue;
     }
 
     // Playlist (old format)
     const pr = item?.playlistRenderer;
     if (pr?.playlistId) {
-      playlists.push({
+      playlists.push(withChannelId({
         playlistId: pr.playlistId,
         title: pr.title?.simpleText || "",
         channel: pr.shortBylineText?.runs?.[0]?.text || "",
         videoCount: parseInt(pr.videoCount || "0", 10),
         thumbnail: pickThumb(pr.thumbnails?.[0]?.thumbnails),
-      });
+      }, runsChannelId(pr.shortBylineText?.runs)));
       continue;
     }
 
@@ -936,7 +984,7 @@ function parseSearchItems(items: any[], results: SearchResult[], playlists: Sear
   }
 }
 
-function extractContinuationToken(items: any[]): string | undefined {
+export function extractContinuationToken(items: any[]): string | undefined {
   for (const item of items) {
     const token = item?.continuationItemRenderer?.continuationEndpoint
       ?.continuationCommand?.token;
@@ -963,6 +1011,7 @@ export function parseSearchResponse(data: any): InnerTubeSearchResult {
 
   // Extract continuation token from the sectionListRenderer contents
   continuation = extractContinuationToken(sections);
+  dropRepeats(results);
 
   return { results, playlists, continuation };
 }
@@ -994,11 +1043,37 @@ export function parseLockupVideo(lvm: any, stored = true): SearchResult | null {
     || lvm.contentImage?.collectionThumbnailViewModel?.primaryThumbnail?.thumbnailViewModel;
   const thumbnail = pickThumb(thumbVm?.image?.sources);
 
-  return { id: lvm.contentId, title, channel, duration: lockupDuration(thumbVm), thumbnail, views, age };
+  return withChannelId({ id: lvm.contentId, title, channel, duration: lockupDuration(thumbVm), thumbnail, views, age },
+                       firstChannelId(lvm.metadata));
+}
+
+// The first channel page a renderer links to: a lockup links its one channel
+// from the avatar and the byline.
+export function firstChannelId(o: any, depth = 0): string {
+  if (!o || typeof o !== "object" || depth > 14) return "";
+  const id = o.browseEndpoint?.browseId;
+  if (typeof id === "string" && /^UC[\w-]{22}$/.test(id)) return id;
+  for (const v of Array.isArray(o) ? o : Object.values(o)) {
+    const hit = firstChannelId(v, depth + 1);
+    if (hit) return hit;
+  }
+  return "";
+}
+
+function runsChannelId(runs: any[] | undefined): string {
+  for (const r of Array.isArray(runs) ? runs : []) {
+    const id = r?.navigationEndpoint?.browseEndpoint?.browseId;
+    if (typeof id === "string" && id.startsWith("UC")) return id;
+  }
+  return "";
+}
+
+function withChannelId<T extends object>(o: T, id: string): T & { channelId?: string } {
+  return id ? { ...o, channelId: id } : o;
 }
 
 /** A lockup's length from its thumbnail badge, in either of YouTube's two forms. */
-function lockupDuration(thumbVm: any): number {
+export function lockupDuration(thumbVm: any): number {
   let duration = 0;
   for (const o of Array.isArray(thumbVm?.overlays) ? thumbVm.overlays : []) {
     const badges = [
@@ -1013,7 +1088,7 @@ function lockupDuration(thumbVm: any): number {
   return duration;
 }
 
-function parseLockupPlaylist(lvm: any): SearchPlaylistResult | null {
+export function parseLockupPlaylist(lvm: any): SearchPlaylistResult | null {
   const meta = lvm.metadata?.lockupMetadataViewModel;
   const title = meta?.title?.content || "";
 
@@ -1043,7 +1118,7 @@ function parseLockupPlaylist(lvm: any): SearchPlaylistResult | null {
     }
   }
 
-  return { playlistId: lvm.contentId, title, channel, videoCount, thumbnail };
+  return withChannelId({ playlistId: lvm.contentId, title, channel, videoCount, thumbnail }, firstChannelId(lvm.metadata));
 }
 
 export interface VideoInfo {
@@ -1071,6 +1146,12 @@ export interface NextResult {
  * via InnerTube next endpoint. Uses browser cookies for personalized results.
  */
 export async function fetchNext(videoId: string, cookieSource: CookieSource, browser: string, profile: string): Promise<NextResult> {
+  const data = await fetchNextData(videoId, cookieSource, browser, profile);
+  return data ? parseNextResponse(data) : { autoplay: null, suggestions: [], continuation: "", info: null };
+}
+
+/** The /next response as YouTube sent it; null on an HTTP error. */
+export async function fetchNextData(videoId: string, cookieSource: CookieSource, browser: string, profile: string): Promise<any | null> {
   const origin = "https://www.youtube.com";
   const headers = await buildHeaders(origin, cookieSource, browser, profile);
 
@@ -1094,10 +1175,7 @@ export async function fetchNext(videoId: string, cookieSource: CookieSource, bro
 
   if (cookieSource === "guest") captureResponseCookies(profile, res);
 
-  if (!res.ok) return { autoplay: null, suggestions: [], continuation: "", info: null };
-
-  const data = await res.json();
-  return parseNextResponse(data);
+  return res.ok ? res.json() : null;
 }
 
 /** Next page of the related list, from the token the previous page ended on. */
@@ -1252,7 +1330,8 @@ function parseNextItem(item: any): SearchResult | null {
     const thumbVm = lvm.contentImage?.thumbnailViewModel
       || lvm.contentImage?.collectionThumbnailViewModel?.primaryThumbnail?.thumbnailViewModel;
     const thumbnail = pickThumb(thumbVm?.image?.sources);
-    return { id: lvm.contentId, title, channel, duration: lockupDuration(thumbVm), thumbnail };
+    return withChannelId({ id: lvm.contentId, title, channel, duration: lockupDuration(thumbVm), thumbnail },
+                         firstChannelId(lvm.metadata));
   }
 
   // Old format: compactVideoRenderer
@@ -1263,13 +1342,14 @@ function parseNextItem(item: any): SearchResult | null {
       cvr.shortBylineText?.runs?.[0]?.text || "";
     const durationText = cvr.lengthText?.simpleText || "";
     const thumbnail = pickThumb(cvr.thumbnail?.thumbnails);
-    return { id: cvr.videoId, title, channel, duration: parseDuration(durationText), thumbnail };
+    return withChannelId({ id: cvr.videoId, title, channel, duration: parseDuration(durationText), thumbnail },
+                         runsChannelId(cvr.longBylineText?.runs) || runsChannelId(cvr.shortBylineText?.runs));
   }
 
   return null;
 }
 
-function parseDuration(text: string): number {
+export function parseDuration(text: string): number {
   const parts = text.split(":").map(Number);
   if (parts.length === 3) return parts[0] * 3600 + parts[1] * 60 + parts[2];
   if (parts.length === 2) return parts[0] * 60 + parts[1];
@@ -1307,13 +1387,14 @@ function parseHomeItem(it: any): HomeItem | null {
                  thumbnail: lastThumb(card.thumbnailRenderer) };
   if (nav.watchEndpoint?.videoId)
     return rememberMusic<HomeItem>({ ...base, title: decodeTitle(base.title), kind: "song", videoId: nav.watchEndpoint.videoId, playlistId: "", ...bylineInfo(card.subtitle?.runs) });
-  if (bid.startsWith("VL")) return { ...base, kind: "playlist", playlistId: bid.slice(2) };
-  if (nav.watchPlaylistEndpoint?.playlistId) return { ...base, kind: "playlist", playlistId: nav.watchPlaylistEndpoint.playlistId };
-  if (bid.startsWith("RD")) return { ...base, kind: "playlist", playlistId: bid };
+  const by = channelIds(card.subtitle?.runs);
+  if (bid.startsWith("VL")) return { ...base, ...by, kind: "playlist", playlistId: bid.slice(2) };
+  if (nav.watchPlaylistEndpoint?.playlistId) return { ...base, ...by, kind: "playlist", playlistId: nav.watchPlaylistEndpoint.playlistId };
+  if (bid.startsWith("RD")) return { ...base, ...by, kind: "playlist", playlistId: bid };
   // an album opens from its MPRE page; its playlist is what Play, Save and Sync use
-  if (bid.startsWith("MPRE")) return overlay ? { ...base, kind: "album", playlistId: overlay, browseId: bid } : null;
-  // melo has no artist page either: an artist is kept only with a radio to play
-  if (bid.startsWith("UC")) return overlay ? { ...base, kind: "artist", playlistId: overlay } : null;
+  if (bid.startsWith("MPRE")) return overlay ? { ...base, ...by, kind: "album", playlistId: overlay, browseId: bid } : null;
+  // an artist is kept only with a radio to play
+  if (bid.startsWith("UC")) return overlay ? { ...base, kind: "artist", playlistId: overlay, channelId: bid } : null;
   return null;
 }
 
@@ -1368,12 +1449,13 @@ function ytmFallback(what: string, why: unknown): void {
   console.error(`[ytm] ${what}: ${String(why).split("\n")[0]}; using YouTube`);
 }
 
-async function musicPost(endpoint: string, body: Record<string, unknown>,
-                         cookieSource: CookieSource, browser: string, profile: string): Promise<any> {
+export async function musicPost(endpoint: string, body: Record<string, unknown>,
+                         cookieSource: CookieSource, browser: string, profile: string, hl?: string): Promise<any> {
   const headers = await buildHeaders(MUSIC_ORIGIN, cookieSource, browser, profile);
+  // hl: another language for this one call (a creator's own, for names in their script)
   const client: Record<string, string | undefined> = {
     clientName: "WEB_REMIX", clientVersion: "1.20260301.01.00",
-    hl: localePref().hl, gl: localePref().gl,
+    hl: hl || localePref().hl, gl: localePref().gl,
   };
   if (musicVisitorData) client.visitorData = musicVisitorData;
   const res = await fetch(`${MUSIC_ORIGIN}/youtubei/v1/${endpoint}?prettyPrint=false`, {
@@ -1400,7 +1482,7 @@ export function musicSearchParams(f?: SearchFilters): string | undefined {
 }
 
 // googleusercontent art is sized by its URL; the list stops at 120 px for songs
-function musicThumb(sources: any[] | undefined): string {
+export function musicThumb(sources: any[] | undefined): string {
   const url = pickThumb(sources);
   const want = wantedThumbWidth();
   return /=w\d+-h\d+/.test(url) ? url.replace(/=w\d+-h\d+/, `=w${want}-h${want}`) : url;
@@ -1415,21 +1497,37 @@ function musicViews(segs: string[], fallback: string): string {
 // A byline's linked runs: each artist links to its channel, the album to its
 // MPRE page; a bare four-digit run is the year. An uploader's own channel
 // (USER_CHANNEL) is not an artist.
-export interface BylineInfo { artists?: string[]; album?: string; albumId?: string; year?: number }
+// channelId is the first linked artist, else the uploader.
+export interface BylineInfo {
+  artists?: string[]; artistIds?: string[]; channelId?: string; album?: string; albumId?: string; year?: number;
+}
 export function bylineInfo(runs: any[] | undefined): BylineInfo {
   const out: BylineInfo = {};
   const artists: string[] = [];
+  const artistIds: string[] = [];
+  let uploader = "";
   for (const r of Array.isArray(runs) ? runs : []) {
     const text = String(r?.text ?? "").trim();
     const be = r?.navigationEndpoint?.browseEndpoint;
     const id: string = be?.browseId || "";
     const page: string = be?.browseEndpointContextSupportedConfigs?.browseEndpointContextMusicConfig?.pageType || "";
     if (id.startsWith("MPRE")) { if (!out.album) { out.album = text; out.albumId = id; } }
-    else if (id.startsWith("UC")) { if (page !== "MUSIC_PAGE_TYPE_USER_CHANNEL" && text) artists.push(text); }
+    else if (id.startsWith("UC")) {
+      if (page === "MUSIC_PAGE_TYPE_USER_CHANNEL") { if (!uploader) uploader = id; }
+      else if (text) { artists.push(text); artistIds.push(id); }
+    }
     else if (!be && /^\d{4}$/.test(text)) out.year = parseInt(text, 10);
   }
-  if (artists.length) out.artists = artists;
+  if (artists.length) { out.artists = artists; out.artistIds = artistIds; }
+  const channelId = artistIds[0] || uploader;
+  if (channelId) out.channelId = channelId;
   return out;
+}
+
+/** A byline's channel ids alone, for cards whose names come from elsewhere. */
+export function channelIds(runs: any[] | undefined): Pick<BylineInfo, "channelId" | "artistIds"> {
+  const b = bylineInfo(runs);
+  return { ...(b.channelId ? { channelId: b.channelId } : {}), ...(b.artistIds ? { artistIds: b.artistIds } : {}) };
 }
 
 // googleusercontent art is square album art, sized by its URL
@@ -1443,14 +1541,14 @@ export function musicArtAt(url: string, px: number): string {
 // What YouTube Music said about a track, by video id: a track queued from a
 // search keeps only {id,title,channel,...}, so adding it to the library later
 // finds its album here. Tracks with an album only; 5000 entries, oldest out.
-export interface MusicTrackInfo { title: string; artist: string; artists?: string[]; album: string; albumId?: string; year?: number; cover?: string }
+export interface MusicTrackInfo { title: string; artist: string; artists?: string[]; artistIds?: string[]; channelId?: string; album: string; albumId?: string; year?: number; cover?: string }
 const musicInfo = new Map<string, MusicTrackInfo>();
 function rememberMusic<T extends { title: string; channel: string; thumbnail: string } & BylineInfo>(t: T): T {
   const id: string = (t as any).id || (t as any).videoId || "";
   if (!id || !t.album) return t;
   musicInfo.delete(id);
   musicInfo.set(id, { title: t.title, artist: t.channel || (t.artists ?? []).join(", "), artists: t.artists,
-                      album: t.album, albumId: t.albumId, year: t.year,
+                      artistIds: t.artistIds, channelId: t.channelId, album: t.album, albumId: t.albumId, year: t.year,
                       cover: isMusicArt(t.thumbnail) ? t.thumbnail : undefined });
   if (musicInfo.size > 5000) musicInfo.delete(musicInfo.keys().next().value!);
   return t;
@@ -1478,9 +1576,19 @@ export function parseMusicListItem(r: any): MusicListItem {
     || findKey(r.overlay, "watchEndpoint")?.videoId || "";
   const runs: any[] = r.flexColumns?.[1]?.musicResponsiveListItemFlexColumnRenderer?.text?.runs || [];
   if (videoId) {
-    const duration = parseDuration(segs.find((s) => /^\d+(:\d\d)+$/.test(s)) || "");
+    const duration = parseDuration(segs.find((s) => /^\d+(:\d\d)+$/.test(s))
+                                   || textOf(r.fixedColumns?.[0]?.musicResponsiveListItemFixedColumnRenderer?.text) || "");
+    const by = bylineInfo(runs);
+    // an artist page's top songs name the album in a column of its own
+    if (!by.album) {
+      const alb = (r.flexColumns?.[3]?.musicResponsiveListItemFlexColumnRenderer?.text?.runs || [])
+        .find((x: any) => String(x?.navigationEndpoint?.browseEndpoint?.browseId || "").startsWith("MPRE"));
+      if (alb) { by.album = String(alb.text); by.albumId = alb.navigationEndpoint.browseEndpoint.browseId; }
+    }
+    const explicit = (r.badges || []).some((b: any) => b?.musicInlineBadgeRenderer?.icon?.iconType === "MUSIC_EXPLICIT_BADGE");
     return { kind: "track", track: rememberMusic({ id: videoId, title: decodeTitle(title), channel: segs[0] || "", duration, thumbnail,
-                                                   views: musicViews(segs, columnText(r, 2)), ...bylineInfo(runs) }) };
+                                                   views: musicViews(segs, columnText(r, 2)), ...by,
+                                                   ...(explicit ? { explicit: true } : {}) }) };
   }
   const bid: string = r.navigationEndpoint?.browseEndpoint?.browseId || "";
   const overlayList: string = findKey(r.overlay, "watchPlaylistEndpoint")?.playlistId || "";
@@ -1496,7 +1604,7 @@ export function parseMusicListItem(r: any): MusicListItem {
   const kind = segs.length >= 2 && !runs[0]?.navigationEndpoint && segs[0] !== channel
                && !/^\d{4}$/.test(segs[0]) ? segs[0] : "";
   const { year } = bylineInfo(runs);
-  return { kind: "playlist", playlist: { playlistId, title, channel, thumbnail,
+  return { kind: "playlist", playlist: { playlistId, title, channel, thumbnail, ...channelIds(runs),
                                          videoCount: count ? parseInt(count[1].replace(/,/g, ""), 10) : 0,
                                          ...(kind ? { kind } : {}), ...(year ? { year } : {}),
                                          ...(bid.startsWith("MPRE") ? { browseId: bid } : {}) } };
@@ -1618,6 +1726,8 @@ export interface MusicAlbum {
   title: string;
   artist: string;
   artists?: string[];
+  artistIds?: string[];
+  channelId?: string;
   kind: string;            // "Album", "Single", "EP"
   year?: number;
   thumbnail: string;
@@ -1628,7 +1738,7 @@ export interface MusicAlbum {
 
 // An album page's rows carry no art and, unless a track's artist differs,
 // no artist: both come from the header
-function albumTracks(items: any[] | undefined, album: { title: string; artist: string; artists?: string[];
+function albumTracks(items: any[] | undefined, album: { title: string; artist: string; artists?: string[]; artistIds?: string[];
                      year?: number; thumbnail: string; browseId: string }): SearchResult[] {
   const out: SearchResult[] = [];
   for (const it of items || []) {
@@ -1636,12 +1746,15 @@ function albumTracks(items: any[] | undefined, album: { title: string; artist: s
     const id: string = r?.playlistItemData?.videoId || findKey(r?.overlay, "watchEndpoint")?.videoId || "";
     if (!id) continue;   // greyed out: not playable here
     const runs: any[] = r.flexColumns?.[1]?.musicResponsiveListItemFlexColumnRenderer?.text?.runs || [];
-    const artists = bylineInfo(runs).artists ?? album.artists;
+    const own = bylineInfo(runs);
+    const artists = own.artists ?? album.artists;
+    const artistIds = own.artists ? own.artistIds : album.artistIds;
     const fixed = textOf(r.fixedColumns?.[0]?.musicResponsiveListItemFixedColumnRenderer?.text);
     out.push(rememberMusic({ id, title: decodeTitle(columnText(r, 0)), channel: columnText(r, 1) || album.artist,
                              duration: parseDuration(fixed), thumbnail: album.thumbnail,
                              views: columnText(r, 2),
                              ...(artists ? { artists } : {}),
+                             ...(artistIds?.length ? { artistIds, channelId: artistIds[0] } : {}),
                              album: album.title, albumId: album.browseId,
                              ...(album.year ? { year: album.year } : {}) }));
   }
@@ -1657,12 +1770,15 @@ export function parseMusicAlbum(data: any, browseId: string): MusicAlbum | null 
   const strap: any[] = header.straplineTextOne?.runs || [];
   const sub = textOf(header.subtitle).split(/\s+•\s+/).map((s) => s.trim()).filter(Boolean);
   const year = sub.find((s) => /^\d{4}$/.test(s));
-  const info = { title: textOf(header.title), artist: textOf(header.straplineTextOne), artists: bylineInfo(strap).artists,
+  const strapInfo = bylineInfo(strap);
+  const info = { title: textOf(header.title), artist: textOf(header.straplineTextOne), artists: strapInfo.artists,
+                 artistIds: strapInfo.artistIds,
                  year: year ? parseInt(year, 10) : undefined, browseId,
                  thumbnail: musicThumb(header.thumbnail?.musicThumbnailRenderer?.thumbnail?.thumbnails) };
   const tracks = albumTracks(shelf.contents, info);
   const playlistId: string = findKey(shelf.contents, "watchEndpoint")?.playlistId || "";
-  return { title: info.title, artist: info.artist, ...(info.artists ? { artists: info.artists } : {}), kind: sub.find((s) => !/^\d{4}$/.test(s)) || "",
+  return { title: info.title, artist: info.artist, ...(info.artists ? { artists: info.artists } : {}),
+           ...(info.artistIds ? { artistIds: info.artistIds, channelId: info.artistIds[0] } : {}), kind: sub.find((s) => !/^\d{4}$/.test(s)) || "",
            ...(info.year ? { year: info.year } : {}), thumbnail: info.thumbnail, playlistId, tracks,
            continuation: shelf.continuations?.[0]?.nextContinuationData?.continuation || "" };
 }
@@ -1688,7 +1804,7 @@ async function fetchMusicAlbumPage(browseId: string, cookieSource: CookieSource,
   const album = parseMusicAlbum(await musicPost("browse", { browseId }, cookieSource, browser, profile), browseId);
   if (!album) return null;
   const info = { title: album.title, artist: album.artist, year: album.year, thumbnail: album.thumbnail, browseId,
-                 artists: album.artists };
+                 artists: album.artists, artistIds: album.artistIds };
   for (let page = 0; album.continuation && page < ALBUM_MAX_PAGES; page++) {
     const more = await musicPost("browse", { continuation: album.continuation }, cookieSource, browser, profile).catch(() => null);
     const shelf = more?.continuationContents?.musicShelfContinuation;
@@ -1742,6 +1858,9 @@ export interface MusicWatchInfo {
   title: string;
   artist: string;            // the byline's artist segment, "A & B" as written
   artists?: string[];
+  artistIds?: string[];
+  channelId?: string;
+
   album?: string;
   albumId?: string;
   year?: number;

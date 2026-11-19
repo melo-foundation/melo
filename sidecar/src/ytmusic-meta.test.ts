@@ -59,11 +59,13 @@ describe("YouTube Music track info in results", () => {
       { text: "Album X", navigationEndpoint: { browseEndpoint: { browseId: "MPREb_1" } } },
       { text: " • " }, { text: "2019" },
     ];
-    expect(bylineInfo(runs)).toEqual({ artists: ["A", "B"], album: "Album X", albumId: "MPREb_1", year: 2019 });
+    expect(bylineInfo(runs)).toEqual({ artists: ["A", "B"], artistIds: ["UC1", "UC2"], channelId: "UC1",
+                                       album: "Album X", albumId: "MPREb_1", year: 2019 });
     const ugc = fixture("watch-ugc").contents.singleColumnMusicWatchNextResultsRenderer.tabbedRenderer
       .watchNextTabbedResultsRenderer.tabs[0].tabRenderer.content.musicQueueRenderer.content.playlistPanelRenderer
       .contents[0].playlistPanelVideoRenderer.longBylineText.runs;
-    expect(bylineInfo(ugc)).toEqual({});
+    // the uploader is the channel, not an artist
+    expect(bylineInfo(ugc)).toEqual({ channelId: expect.stringMatching(/^UC/) });
   });
 
   it("gives radio tracks their album and year where the byline has them", () => {

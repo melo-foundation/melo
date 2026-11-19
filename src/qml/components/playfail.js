@@ -6,11 +6,11 @@
 // names first, then the others; Report… only where the cause is unknown.
 // `choices`: the signed-in browsers "Use browser account" found, when several;
 // `nightly`: yt-dlp is on the nightly channel already.
-function actionsFor(cause, choices, reason, stale, nightly) {
+function actionsFor(cause, choices, reason, stale, nightly, source, sourceName) {
     if (cause === "") return []
     if (cause === "guestWall" && choices && choices.length > 1)
         return choices.map((b) => "browser:" + b).concat(["skip"])
-    const t = ErrorText.play(cause, reason, stale, nightly)
+    const t = ErrorText.play(cause, reason, stale, nightly, source, sourceName)
     const out = [t.fix]
     if (t.fix !== "retry") out.push("retry")
     if (t.fix !== "skip") out.push("skip")
@@ -18,7 +18,9 @@ function actionsFor(cause, choices, reason, stale, nightly) {
     return out
 }
 
-function messageFor(cause, reason, stale) { return ErrorText.play(cause, reason, stale).text }
+function messageFor(cause, reason, stale, source, sourceName) {
+    return ErrorText.play(cause, reason, stale, false, source, sourceName).text
+}
 
 function labelFor(action, busy) {
     if (action.indexOf("browser:") === 0) return Accounts.browserLabel(action.slice(8))

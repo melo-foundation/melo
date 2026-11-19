@@ -303,3 +303,43 @@ describe("titles as YouTube stores them", () => {
     expect(parseLockupVideo(lockup("[VOD 1] getting my ass kicked", "&lt;3"))?.channel).toBe("&lt;3");
   });
 });
+
+// Shapes from a live search page (2026-10-26, "hatsune miku"): vertical shelves
+// ("Latest from …") hold plain video items; Shorts rows hold shortsLockupViewModel.
+describe("search shelves", () => {
+  const video = (id: string, title: string) => ({ videoRenderer: {
+    videoId: id, title: { runs: [{ text: title }] }, ownerText: { runs: [{ text: "Hatsune Miku" }] },
+    lengthText: { simpleText: "3:45" }, thumbnail: { thumbnails: [{ url: `https://i.ytimg.com/vi/${id}/hq720.jpg`, width: 720 }] },
+    viewCountText: { simpleText: "1,234 views" } } });
+  const short = (id: string, title: string) => ({ shortsLockupViewModel: {
+    entityId: `shorts-shelf-item-${id}`,
+    onTap: { innertubeCommand: { reelWatchEndpoint: { videoId: id } } },
+    overlayMetadata: { primaryText: { content: title }, secondaryText: { content: "29K views" } } } });
+  const page = (items: any[]) => ({ contents: { twoColumnSearchResultsRenderer: { primaryContents: { sectionListRenderer: {
+    contents: [{ itemSectionRenderer: { contents: items } }] } } } } });
+
+  it("reads the videos in a vertical shelf and the Shorts in a Shorts row, in page order", () => {
+    const r = parseSearchResponse(page([
+      video("aaaaaaaaaaa", "Top"),
+      { shelfRenderer: { title: { simpleText: "Latest from Hatsune Miku" },
+        content: { verticalListRenderer: { items: [video("bbbbbbbbbbb", "In a shelf"), video("aaaaaaaaaaa", "Top")] } } } },
+      { gridShelfViewModel: { header: { sectionHeaderViewModel: { headline: { content: "Latest Shorts" } } },
+        contents: [short("ccccccccccc", "A Short")] } },
+    ]));
+    expect(r.results.map((x) => x.id)).toEqual(["aaaaaaaaaaa", "bbbbbbbbbbb", "ccccccccccc"]);
+    const s = r.results[2];
+    expect(s.title).toBe("A Short");
+    expect(s.views).toBe("29K views");
+    expect(s.thumbnail).toBe("https://i.ytimg.com/vi/ccccccccccc/hqdefault.jpg");
+  });
+
+  it("takes as many as YouTube shows before Show more", () => {
+    const ids = (n: number, c: string) => Array.from({ length: n }, (_, i) => `${c.repeat(10)}${i}`);
+    const r = parseSearchResponse(page([
+      { shelfRenderer: { content: { verticalListRenderer: { collapsedItemCount: 2,
+        items: ids(8, "d").map((id) => video(id, "v")) } } } },
+      { gridShelfViewModel: { minCollapsedItemCount: 3, contents: ids(10, "e").map((id) => short(id, "s")) } },
+    ]));
+    expect(r.results.map((x) => x.id)).toEqual([...ids(2, "d"), ...ids(3, "e")]);
+  });
+});
