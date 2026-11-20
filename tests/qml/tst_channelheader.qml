@@ -43,6 +43,48 @@ Item {
             }
         }
 
+        // the column hangs from the top: a short one and a long one put the name, and the
+        // avatar under it, in the same place
+        function test_column_hangs_from_the_top() {
+            head.width = 1200
+            head.hdr = Object.assign(CP.header(null), { name: "X", meta: "Artist", avatar: "a.jpg", banner: "b.jpg" })
+            wait(20)
+            const name = find(head, "channelName"), av = find(head, "channelAvatar")
+            const before = [name.mapToItem(head, 0, 0).y, av.mapToItem(head, 0, 0).y]
+            head.about = { description: "Long. ".repeat(10), links: [{ title: "a", url: "a.com" }], views: "1 view" }
+            wait(20)
+            compare([name.mapToItem(head, 0, 0).y, av.mapToItem(head, 0, 0).y], before)
+             verify(av.y > 0 && av.y < name.height / 2, "the avatar's top on the name's cap height")
+            const meta = find(head, "channelLinks"), sub = find(head, "subscribeBtn")
+            compare(sub.mapToItem(head, 0, 0).y - meta.mapToItem(head, 0, meta.height).y, head.air, "the buttons the header's air under the text")
+            compare(name.mapToItem(head, 0, 0).y - find(head, "channelBanner").height, head.air, "the name the header's air under the banner")
+            head.about = null
+        }
+
+        // no banner: the avatar fills its place; no avatar: the name's first letter
+        function test_fallbacks() {
+            head.width = 1200
+            head.hdr = Object.assign(CP.header(null), { name: "sato noco", avatar: "https://x/a.jpg" })
+            wait(20)
+            verify(head.washed)
+            const letter = () => { const l = find(head, "avatarLetter"); return l.visible ? l.text : "" }
+            compare(letter(), "")
+            head.hdr = Object.assign(CP.header(null), { name: "sato noco", banner: "https://x/b.jpg" })
+            wait(20)
+            verify(!head.washed)
+            compare(letter(), "S")
+        }
+
+        // the buttons wrap inside a narrow header
+        function test_buttons_wrap() {
+            head.width = 360
+            head.hdr = Object.assign(CP.header(null), { name: "X" })
+            wait(20)
+            const b = find(head, "channelButtons"), last = find(head, "channelMore")
+            verify(last.mapToItem(head, 0, 0).x + last.width <= head.width + 0.5, "inside the header")
+            verify(b.height - b.topPadding > last.height, "on two lines")
+        }
+
         function test_short_line_has_no_more() {
             const r = check("The official YouTube channel for George Michael.", 1200)
             verify(!r.more.visible)

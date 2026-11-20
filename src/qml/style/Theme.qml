@@ -2187,8 +2187,12 @@ QtObject {
     // where a list row's ::edge draws: bottom | top | both | box, and how wide
     readonly property string rowEdge: ts.rowEdge || "bottom"
     readonly property real rowEdgeWidth: ts.rowEdgeWidth !== undefined ? Number(ts.rowEdgeWidth) : 1
-    // a page header's tool row, its controls centred in it; unscaled, as tabHeight
-    readonly property real pageHeaderHeight: ts.pageHeaderHeight !== undefined ? Number(ts.pageHeaderHeight) : 40
+    // the air above a page header's first row, between its rows and below its last:
+    // the mean of the pageHeader top and bottom insets, at most 3 past the smaller, at least 3
+    readonly property int pageHeaderAir: {
+        const t = inset("pageHeader", "top"), b = inset("pageHeader", "bottom"), f = Math.round(3 * uiScale)
+        return Math.max(f, Math.min(Math.round((t + b) / 2), Math.min(t, b) + f))
+    }
     // between two icon buttons in a group: the title bar's window buttons,
     // a page's layout toggle. The player bar's are in its layout.
     readonly property real buttonGap: ts.buttonGap !== undefined ? Number(ts.buttonGap) : 2
@@ -2301,7 +2305,7 @@ QtObject {
         // A view's heading block — its title, source line and tool row —
         // measured from the page's own edge, never added to `page`: one
         // visible edge takes one inset, or setting both moved the block
-        // twice. The bottom is the gap between it and the content below.
+        // twice. Top and bottom give one air around and between its rows: pageHeaderAir.
         pageHeader: [10, 10, 10, 10],
         header:  [10, 5, 10, 5],     // the search row's field and toggle
         tabs:    [8, 0, 8, 5],       // the tab bar's first tab from its left; below, the air above it (header bottom + tabs top)
@@ -2634,6 +2638,20 @@ QtObject {
     }
 
     readonly property string glassBlur: ts.glassBlur || "off"
+    // Blur behind a melo window: glassBlur's condition on melo being focused and
+    // the pointer being over that window. The window's own alpha, not the master:
+    // a theme can be see-through through a role's opacity alone.
+    function glassWanted(focused, hovered) {
+        if (!translucent("window")) return false
+        switch (glassBlur) {
+        case "always": return true
+        case "focus": return focused
+        case "unfocus": return !focused
+        case "hover": return hovered
+        case "away": return !hovered
+        }
+        return false
+    }
     // blur behind the context and drop menus (their own windows)
     readonly property bool menuBlur: ts.menuBlur === "on" || ts.menuBlur === true
     // KWin background-contrast knobs (backdrop modulation under the blur).

@@ -148,7 +148,10 @@ Item {
             signal toggled()
             width: parent.width
             height: 26
+            // the air in the row above its label
+            readonly property real lead: Math.max(0, Math.floor((height - labelRow.height) / 2))
             Row {
+                id: labelRow
                 spacing: Theme.gap(6)
                 anchors.verticalCenter: parent.verticalCenter
                 InkText { text: parent.parent.label; ink: "textFaint"
@@ -293,6 +296,10 @@ Item {
         }
     }
 
+    // the header's air down to the first thing drawn: a section label's own lead counts
+    readonly property real contentAir: Math.max(0, Theme.pageHeaderAir
+        - (Library.playlists.count > 0 || Library.albums.count > 0 ? playlistsTitle.lead : 0))
+
     // ---------- tracks: list / compact ----------
     // The page's heading — the title row and the sort bar — sits above the
     // scroller like every other page's, measured from the page's own edge.
@@ -302,20 +309,20 @@ Item {
         readonly property int availW: Math.max(0, parent.width - Theme.inset("pageHeader", "left")
                                                               - Theme.inset("pageHeader", "right"))
         readonly property int colW: view.layout === "grid" ? availW : GridUi.listW(availW)
-        y: Theme.inset("pageHeader", "top")
+        y: Theme.pageHeaderAir
         x: Theme.inset("pageHeader", "left") + Math.round((availW - colW) / 2)
         width: colW
         height: libHeadCol.height
         Column {
             id: libHeadCol
             width: parent.width
-            spacing: Theme.gap(4)
-            // title row: Library · n/m downloaded · Play All
-            // Home's toolbar height, so Play All sits on the chips' line
+            spacing: Theme.pageHeaderAir
+            // title row: Library · n/m downloaded · Play All; each row its tallest control
             Item {
                 width: parent.width
-                height: 40
+                height: Math.max(titleRow.height, playAllBtn.height)
                 Row {
+                    id: titleRow
                     spacing: Theme.gap(10)
                     anchors.verticalCenter: parent.verticalCenter
                     InkText { text: "Library"; ink: "text"
@@ -352,7 +359,7 @@ Item {
             // sort bar + layout toggle
             Item {
                 width: parent.width
-                height: 28
+                height: Math.max(sortRow.height, libLayoutTgl.height)
                 SegmentTrack { strip: sortRow; style: Theme.chips
                                readonly property string themeScope: "library.sort"
                                readonly property string themeLabel: "Sort track" }
@@ -383,6 +390,7 @@ Item {
                     SortBtn { key: "duration"; name: "Duration" }
                 }
                 LayoutToggle {
+                    id: libLayoutTgl
                     themeScope: "library.layout"
                     anchors.right: parent.right
                     anchors.verticalCenter: parent.verticalCenter
@@ -402,7 +410,7 @@ Item {
         // because WheelScroll sits on the view.
         width: GridUi.listW(Math.max(0, parent.width - GridUi.padX))
         x: Math.round((parent.width - width) / 2)
-        y: libHead.y + libHead.height + Theme.inset("pageHeader", "bottom")
+        y: libHead.y + libHead.height + view.contentAir
         height: Math.max(0, parent.height - y - GridUi.padBottom)
         visible: view.layout !== "grid"
         model: Library.tracks
@@ -633,7 +641,7 @@ Item {
 
         QQC.ScrollBar.vertical: gridBar
         // same reason as the list above: never a negative height
-        y: libHead.y + libHead.height + Theme.inset("pageHeader", "bottom")
+        y: libHead.y + libHead.height + view.contentAir
         height: Math.max(0, parent.height - y - GridUi.padBottom)
         // LEFT-PINNED, not centred: the grid's total width moves in jumps of
         // `cols` px while resizing, and centring made the whole grid shimmy

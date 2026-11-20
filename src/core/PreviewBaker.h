@@ -79,11 +79,10 @@ public:
     // now, for tests and the queue: true when the PNG was written
     bool bakeNow(const QString& themeId, qreal dpr, int w, int h);
     // Every built-in theme's tile written where it ships (PreviewStore::
-    // kTileFolder) and the files the preview drew from listed in code.txt;
-    // the number of tiles written, -1 on failure.
+    // kTileFolder); the number of tiles written, -1 on failure.
     int exportTiles(const QString& qmlDir);
-    // key: the image's key as begin drew it
-    struct Job { QString id; qreal dpr; int w, h; bool urgent = false; QString key = {}; };
+    // key, slot: the image's key and index entry as begin drew it
+    struct Job { QString id; qreal dpr; int w, h; bool urgent = false; QString key = {}; QString slot = {}; };
     static Job job(const QString& id, qreal dpr, int w, int h, bool urgent);
 
 signals:
@@ -133,6 +132,5 @@ private:
     double buildMs_ = 0;
     QObject* playerState_ = nullptr;
     QTimer idle_;
-    class TraceFiles* trace_ = nullptr;   // the files the baker's engine loads, while exporting
     qint64 lastInput_ = 0;   // ms since epoch of the last pointer, key or window resize event
 };

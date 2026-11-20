@@ -90,9 +90,10 @@ Window {
     readonly property real titleGap: Theme.borderTitle ? (titled ? frT : frTop) : 0
     readonly property real titleCap: framed && !Theme.borderTitle ? Math.max(0, Theme.windowRadius - Math.max(frL, frT)) : Theme.windowRadius
 
+    GlassCondition { id: glass; onWantedChanged: if (win.visible) win.applyGlass() }
     function applyGlass() {
         if (typeof WindowCtl === "undefined") return
-        const on = Theme.glassBlur !== "off" && Theme.translucent("window")
+        const on = glass.wanted
         WindowCtl.setBlurRadius(Theme.windowRadius)
         WindowCtl.setBlurBehind(win, on)
     }

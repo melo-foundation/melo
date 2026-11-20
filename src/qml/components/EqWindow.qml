@@ -100,8 +100,9 @@ Window {
         requestActivate()
         canvas.repaint()
     }
+    GlassCondition { id: glass; onWantedChanged: if (win.visible) win.applyGlass() }
     function applyGlass() {
-        const on = Theme.glassBlur !== "off" && Theme.translucent("window")
+        const on = glass.wanted
         WindowCtl.setBlurRadius(Theme.windowRadius)
         WindowCtl.setBlurBehind(win, on)
     }

@@ -31,7 +31,7 @@ Column {
     readonly property real swatchRowH: Math.max(rowH, Math.ceil(labelFm.height + Theme.gap(2) + valueFm.height))
     // every row shown: the window keeps this height, so a theme with fewer rows
     // leaves the room below them
-    readonly property real fullHeight: rowH + tileRow.height + rowH + 2 * swatchRowH + rowH + 5 * spacing
+    readonly property real fullHeight: rowH + tileRow.height + rowH + 3 * swatchRowH + 5 * spacing
 
     function pickTheme(id) {
         if (backend && id !== backend.activeId) backend.setActive(id)
@@ -103,7 +103,7 @@ Column {
             readonly property string kind: rowHead.kind
             readonly property var list: Rows.listOf(look.colours, kind)
             readonly property string pick: look.backend ? Rows.pickOf(look.backend, kind) : ""
-            readonly property string value: look.backend ? Rows.shown(look.backend, look.colours, pick) : ""
+            readonly property string value: look.backend ? Rows.shown(list, pick) : ""
             objectName: "presetRow:" + (kind || "colours")
             visible: list.length > 0
             width: look.width
@@ -131,17 +131,47 @@ Column {
             }
         }
     }
+    // segments, or a list past four presets; Custom under the name keeps the worn one marked
     Item {
+        id: glassRow
         objectName: "presetRow:transparency"
         readonly property string themeScope: "onboarding.transparency"
         readonly property string themeLabel: "Transparency"
+        readonly property var options: Rows.options(look.glass)
+        readonly property bool segments: Rows.segmentsFit(look.glass)
+        readonly property string value: segments && look.backend && look.backend.transparencyCustom ? "Custom" : ""
         visible: look.glass.length > 0
         width: look.width
-        height: look.rowH
-        Label { anchors.verticalCenter: parent.verticalCenter; text: "Transparency" }
+        height: look.swatchRowH
+        Column {
+            anchors.verticalCenter: parent.verticalCenter
+            width: parent.width - (glassRow.segments ? glassSeg.width : glassHead.width) - Theme.gap(8)
+            spacing: Theme.gap(2)
+            Label { width: parent.width; elide: Text.ElideRight; text: "Transparency" }
+            InkText {
+                width: parent.width
+                visible: text.length > 0
+                text: glassRow.value
+                ink: "textFaint"
+                elide: Text.ElideRight
+                font { pixelSize: Theme.fs(11); family: Theme.fontFamily }
+            }
+        }
+        SegmentPick {
+            id: glassSeg
+            objectName: "transparencySegment"
+            key: "transparency"
+            visible: glassRow.segments
+            anchors.right: parent.right
+            anchors.verticalCenter: parent.verticalCenter
+            options: glassRow.segments ? glassRow.options : []
+            value: look.backend ? look.backend.wornTransparency : ""
+            onPicked: (v) => look.backend.pickTransparency(v)
+        }
         SelectHead {
             id: glassHead
             objectName: "transparencyPick"
+            visible: !glassRow.segments
             anchors.right: parent.right
             anchors.verticalCenter: parent.verticalCenter
             width: parent.width - look.labelW

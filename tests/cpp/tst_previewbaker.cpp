@@ -1,4 +1,6 @@
 #include <QUrl>
+#include <QPalette>
+#include <QGuiApplication>
 #include <QtTest>
 #include <QDir>
 #include <QFile>
@@ -103,28 +105,141 @@ private slots:
         QVERIFY(!serif.isEmpty() && !mono.isEmpty());
         QVERIFY(store_->key(serif, 1, 240, 150) != store_->key(mono, 1, 240, 150));
         themes_->setActive(QStringLiteral("modern"));
-        // the preview's code, as code.txt lists it
+        // the code that draws it moves no key: a tile is baked once and kept
         QTemporaryDir qml;
-        QDir().mkpath(qml.filePath(QStringLiteral("previews")));
-        const auto write = [&qml](const QString& rel, const QByteArray& body) {
-            QFile f(qml.filePath(rel));
-            QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Truncate));
-            f.write(body);
-        };
-        write(QStringLiteral("previews/code.txt"), "Drawn.qml\n");
-        write(QStringLiteral("Drawn.qml"), "Item {}");
-        write(QStringLiteral("Other.qml"), "Item {}");
+        QFile f(qml.filePath(QStringLiteral("Drawn.qml")));
+        QVERIFY(f.open(QIODevice::WriteOnly));
+        f.write("Item {}");
+        f.close();
         store_->setQmlDir(qml.path());
         const QString c1 = store_->key(id, 1, 240, 150);
-        QVERIFY(c1 != k);
-        write(QStringLiteral("Other.qml"), "Item { width: 3 }");
+        QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Truncate));
+        f.write("Item { width: 3 }");
+        f.close();
         store_->setQmlDir(qml.path());
         QCOMPARE(store_->key(id, 1, 240, 150), c1);
-        write(QStringLiteral("Drawn.qml"), "Item { width: 3 }");
-        store_->setQmlDir(qml.path());
-        QVERIFY(store_->key(id, 1, 240, 150) != c1);
         store_->setQmlDir(QString());
         QCOMPARE(store_->key(id, 1, 240, 150), k);
+    }
+
+    // colour, Mode, Amount and transparency picks and unsaved preset edits
+    // move no tile's key: a tile is the theme as saved, in its own colours
+    void aPickMovesNoKey() {
+        themes_->setActive(QStringLiteral("modern"));
+        const QStringList ids{QStringLiteral("modern"), QStringLiteral("gel"), QStringLiteral("hifi")};
+        const QString style = QStringLiteral("variant:window:bi-win-rounded");
+        QStringList before;
+        for (const QString& id : ids) before << store_->key(id, 1, 0, 0);
+        const QString styleKey = store_->key(style, 1, 200, 84);
+        const auto same = [&] {
+            for (int i = 0; i < ids.size(); ++i)
+                if (store_->key(ids[i], 1, 0, 0) != before[i]) return false;
+            return store_->key(style, 1, 200, 84) == styleKey;
+        };
+        themes_->pickColour(QStringLiteral("dark"), QStringLiteral("rose"));
+        QVERIFY(same());
+        themes_->setColourMode(QStringLiteral("dark"));
+        QVERIFY(same());
+        themes_->setColourMode(QStringLiteral("light"));
+        themes_->pickColour(QStringLiteral("light"), QStringLiteral("light-blue"));
+        QVERIFY(same());
+        settings_->uiSet(QStringLiteral("transparencyAmount"), 0.5);
+        QVERIFY(same());
+        themes_->pickTransparency(QStringLiteral("frosted"));
+        QVERIFY(same());
+        themes_->setPaletteColor(QStringLiteral("card"), QStringLiteral("#00ffff"));
+        QVERIFY(same());
+        themes_->discard();
+        themes_->pickTransparency(QStringLiteral("solid"));
+        settings_->uiSet(QStringLiteral("transparencyAmount"), 1.0);
+        themes_->setColourMode(QStringLiteral("auto"));
+    }
+
+    // a theme's key is the same worn or not, and in any preset it is worn in
+    void aWornThemeKeepsItsKey() {
+        themes_->setActive(QStringLiteral("modern"));
+        const QString gel = store_->key(QStringLiteral("gel"), 1, 0, 0);
+        const QString modern = store_->key(QStringLiteral("modern"), 1, 0, 0);
+        themes_->setActive(QStringLiteral("gel"));
+        QCOMPARE(store_->key(QStringLiteral("gel"), 1, 0, 0), gel);
+        themes_->pickColour(QStringLiteral("light"), QStringLiteral("grape"));
+        QCOMPARE(store_->key(QStringLiteral("gel"), 1, 0, 0), gel);
+        QCOMPARE(store_->key(QStringLiteral("modern"), 1, 0, 0), modern);
+        themes_->setActive(QStringLiteral("modern"));
+        QCOMPARE(store_->key(QStringLiteral("gel"), 1, 0, 0), gel);
+    }
+
+    // a theme whose default is the desktop's colours is drawn in its other
+    // default: a desktop palette change moves no key
+    void aDesktopDefaultTileIgnoresTheDesktop() {
+        themes_->setActive(QStringLiteral("modern"));
+        const QString style = QStringLiteral("variant:window:bi-win-rounded");
+        const QString tile = store_->key(QStringLiteral("modern"), 1, 0, 0), pic = store_->key(style, 1, 200, 84);
+        const QPalette was = QGuiApplication::palette();
+        QPalette p = was;
+        p.setColor(QPalette::Highlight, QColor(0x20, 0xa0, 0x60));
+        p.setColor(QPalette::Window, QColor(0xf4, 0xf0, 0xe8));
+        p.setColor(QPalette::WindowText, QColor(0x20, 0x18, 0x10));
+        p.setColor(QPalette::Base, QColor(0xff, 0xff, 0xf8));
+        QGuiApplication::setPalette(p);
+        QCoreApplication::processEvents();
+        QCOMPARE(store_->key(QStringLiteral("modern"), 1, 0, 0), tile);
+        QCOMPARE(store_->key(style, 1, 200, 84), pic);
+        // Modern's tile is its Dark preset worn, the desktop accent at Dark's own
+        p = was;
+        p.setColor(QPalette::Highlight, QColor(0xcc, 0x33, 0x33));
+        QGuiApplication::setPalette(p);
+        QCoreApplication::processEvents();
+        themes_->setColourMode(QStringLiteral("dark"));
+        themes_->pickColour(QStringLiteral("dark"), QStringLiteral("dark"));
+        QCoreApplication::processEvents();
+        const QVariantMap tilePal = themes_->themeSaved(QStringLiteral("modern")).value("palette").toMap();
+        const QVariantMap worn = themes_->themeResolved(QStringLiteral("modern")).value("palette").toMap();
+        for (auto it = tilePal.constBegin(); it != tilePal.constEnd(); ++it)
+            QVERIFY2(worn.value(it.key()) == it.value(), qPrintable(it.key()));
+        QGuiApplication::setPalette(was);
+        QCoreApplication::processEvents();
+        themes_->setColourMode(QStringLiteral("auto"));
+    }
+
+    // a style's picture is kept per worn theme: wearing a theme again shows its pictures unbaked
+    void aStylePictureIsKeptPerWornTheme() {
+        const QString style = QStringLiteral("variant:window:bi-win-squared");
+        QImage pic(200, 84, QImage::Format_RGB32);
+        pic.fill(Qt::red);
+        themes_->setActive(QStringLiteral("modern"));
+        const QString onModern = store_->key(style, 1, 200, 84);
+        QVERIFY(store_->save(style, onModern, pic));
+        themes_->setActive(QStringLiteral("gel"));
+        const QString onGel = store_->key(style, 1, 200, 84);
+        QVERIFY(onGel != onModern);
+        QVERIFY(store_->save(style, onGel, pic));
+        themes_->setActive(QStringLiteral("modern"));
+        QVERIFY(store_->has(onModern));
+        QCOMPARE(store_->urlFor(style, 1, 200, 84), QStringLiteral("image://preview/") + onModern);
+        // a picture begun under one theme is kept under it, whatever is worn when it lands
+        const QString hifi = QStringLiteral("variant:window:bi-win-framed@hifi");
+        QVERIFY(store_->save(QStringLiteral("variant:window:bi-win-framed"), QString(32, QLatin1Char('d')), pic, hifi));
+        QVERIFY(store_->has(QString(32, QLatin1Char('d'))));
+        QVERIFY(store_->urlFor(QStringLiteral("variant:window:bi-win-framed"), 1, 200, 84).isEmpty());
+    }
+
+    // a tile written once is found by the next start, and releasing memory drops only decoded images
+    void aTileIsKeptAcrossStartsAndReleases() {
+        themes_->setActive(QStringLiteral("modern"));
+        const QString key = store_->key(QStringLiteral("hifi"), 1, 0, 0);
+        QImage tile(PreviewStore::kTileW, PreviewStore::kTileH, QImage::Format_RGB32);
+        tile.fill(QColor(40, 80, 120));
+        QVERIFY(store_->save(QStringLiteral("hifi"), key, tile));
+        QCOMPARE(store_->image(key, QSize(96, 60)).pixelColor(48, 30), QColor(40, 80, 120));
+        store_->release();
+        QVERIFY(store_->has(key));
+        QCOMPARE(store_->urlFor(QStringLiteral("hifi"), 2, 216, 135), QStringLiteral("image://preview/") + key);
+        QCOMPARE(store_->image(key, QSize(96, 60)).pixelColor(48, 30), QColor(40, 80, 120));
+        PreviewStore next(themes_);
+        QCOMPARE(next.key(QStringLiteral("hifi"), 1, 0, 0), key);
+        QVERIFY(next.has(key));
+        QCOMPARE(next.urlFor(QStringLiteral("hifi"), 2, 216, 135), QStringLiteral("image://preview/") + key);
     }
 
     // a tile is the theme as saved: an edit moves no key, a save does

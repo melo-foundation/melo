@@ -1223,7 +1223,7 @@ Window {
 
     // KWin blur is a surface property, so a transparent mapped window still
     // blurs; blur follows the visible window (in mini-queue mode, only the queue
-    // overlay's rect on main). glassBlur: off / always / hover / away.
+    // overlay's rect on main). glassBlur: off / always / focus / unfocus / hover / away.
     // effHovered drives both fade and blur: instant on enter, held for
     // glassHoverDelay after leaving so the two release together.
     // Also counted as hovered: in mini mode the popup in main, an open context
@@ -1256,17 +1256,7 @@ Window {
     // focus-triggered variants share the fade's notion of "the mini system
     // is focused": the bar or its popup being active counts
     readonly property bool sysFocused: appFocused
-    function blurWanted(hovered) {
-        // the WINDOW's own alpha, not the master: a theme can be see-through
-        // through a role's opacity alone
-        if (!Theme.translucent("window")) return false
-        if (Theme.glassBlur === "always") return true
-        if (Theme.glassBlur === "hover") return hovered || sysDragging
-        if (Theme.glassBlur === "away") return !hovered && !sysDragging
-        if (Theme.glassBlur === "focus") return sysFocused
-        if (Theme.glassBlur === "unfocus") return !sysFocused
-        return false
-    }
+    function blurWanted(hovered) { return Theme.glassWanted(sysFocused, hovered || sysDragging) }
     readonly property bool wantBlur: blurWanted(effHovered)
     onWantBlurChanged: applyBlur()
     // A contrast the compositor can only apply through the blur effect has

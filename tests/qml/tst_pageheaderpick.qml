@@ -2,11 +2,10 @@ import QtQuick
 import QtTest
 import "../../src/qml"
 import "../../src/qml/views"
-import "../../src/qml/components/appearance/elements.js" as Elements
 import "../../src/qml/components/appearance/pick.js" as Pick
 
 // Home's page header owns the air above, beside and below its tool row: a
-// pick there finds the Page header, whose inset and height set it.
+// pick there finds the Page header, whose insets set it.
 // Run: QT_QPA_PLATFORM=offscreen qmltestrunner-qt6 -input tests/qml/tst_pageheaderpick.qml
 Item {
     id: root
@@ -20,7 +19,7 @@ Item {
         function initTestCase() { Theme.held = true }
         function cleanupTestCase() { Theme.held = false }
         function cleanup() {
-            delete Theme.ts.insets; delete Theme.ts.pageHeaderHeight
+            delete Theme.ts.insets
             Theme.tsChanged(); wait(20)
         }
 
@@ -42,19 +41,27 @@ Item {
             compare(Pick.pickAt(root, 2, r.y + 5, []).id, "pageHeader")
             compare(Pick.pickAt(root, 450, r.y + row().height + 2, []).id, "pageHeader")
         }
-        // the defaults are where the row always sat: 10 down, 40 tall, the list 10 below
-        function test_nothing_moves_at_the_defaults() {
+        // the row is its tallest control, with the same air above and below it
+        function test_the_row_is_its_tallest_control() {
+            let tallest = 0
+            for (let i = 0; i < row().children.length; ++i)
+                tallest = Math.max(tallest, row().children[i].height)
+            compare(row().height, tallest)
             compare(rowTop(), 10)
-            compare(row().height, 40)
-            compare(child("pageHeader").height, 60)
+            compare(child("pageHeader").height, 10 + tallest + 10)
         }
-        function test_the_inset_and_height_move_the_row() {
-            Theme.ts.insets = { pageHeader: { top: 3, bottom: 4 } }
-            Theme.ts.pageHeaderHeight = 50
+        function test_the_insets_set_one_air_above_and_below() {
+            Theme.ts.insets = { pageHeader: { top: 12, bottom: 4 } }
             Theme.tsChanged(); wait(20)
-            compare(rowTop(), 3)
-            compare(row().height, 50)
-            compare(child("pageHeader").height, 57)
+            compare(Theme.pageHeaderAir, 7)
+            compare(rowTop(), 7)
+            compare(child("pageHeader").height, 7 + row().height + 7)
+            Theme.ts.insets = { pageHeader: { top: 18, bottom: 0 } }
+            Theme.tsChanged(); wait(20)
+            compare(Theme.pageHeaderAir, 3, "never more than 3 past the smaller")
+            Theme.ts.insets = { pageHeader: 0 }
+            Theme.tsChanged(); wait(20)
+            compare(Theme.pageHeaderAir, 3, "never under 3")
         }
         // what PickHost.stackAt builds: the kind items under the point, then the box
         function stackAt(x, y) {
@@ -81,10 +88,6 @@ Item {
             const s = stackAt(p.x, p.y)
             verify(s.indexOf(child("pageHeader")) < 0, "the button's own element owns its face")
             compare(Pick.elementItem(s[0]).objectName === "pageHeader", false)
-        }
-        function test_the_inspector_offers_the_height() {
-            const e = Elements.ELEMENTS.find(x => x.id === "pageHeader")
-            verify(e.keys.some(k => k.k === "pageHeaderHeight"))
         }
     }
 }

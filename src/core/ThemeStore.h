@@ -68,6 +68,9 @@ class ThemeStore : public QObject {
     Q_PROPERTY(QString wornTransparency READ wornTransparency NOTIFY presetsChanged)
     // the worn preset with edits over it
     Q_PROPERTY(bool colourCustom READ colourCustom NOTIFY themeChanged)
+    // each row's Custom swatch, keyed light, dark, or "" on a one-kind theme:
+    // { id: "custom", name, mode, swatch, picked }
+    Q_PROPERTY(QVariantMap colourCustoms READ colourCustoms NOTIFY colourCustomsChanged)
     Q_PROPERTY(bool transparencyCustom READ transparencyCustom NOTIFY themeChanged)
     // the OS asks for reduced transparency: drawn as Transparency effects Off
     Q_PROPERTY(bool effectsForced READ effectsForced NOTIFY presetsChanged)
@@ -354,6 +357,8 @@ public:
     Q_INVOKABLE QVariantMap themeResolved(const QString& id) const;
     // as themeResolved, without unsaved edits: what a preview tile draws
     QVariantMap themeSaved(const QString& id) const;
+    // the theme a tile draws: its file, a desktop default swapped for a fixed one
+    QJsonObject tileTheme(const QString& id) const;
     // a setting as drawn: its colours under the All colours shift the palette has
     Q_INVOKABLE QVariant drawnSetting(const QString& key) const;
 
@@ -376,6 +381,12 @@ public:
     QString wornTransparency() const;
     bool colourCustom() const;
     bool transparencyCustom() const;
+    QVariantMap colourCustoms() const;
+    // a row's Custom worn again: its edits over the preset they were made on;
+    // row is light, dark, or "" on a one-kind theme
+    Q_INVOKABLE void pickCustomColours(const QString& row);
+    // light or dark, as the window is drawn now
+    Q_INVOKABLE QString drawnKind() const;
     bool effectsForced() const { return effectsForced_; }
     // the OS asks for no transparency (Windows Transparency effects off)
     void setOsReducedTransparency(bool reduced);
@@ -427,6 +438,7 @@ signals:
     void revisionChanged();
     void presetsChanged();
     void recordAdvancedChanged();
+    void colourCustomsChanged();
 private:
     bool recordAdvanced_ = false;
     // a palette key's pointer into the theme document
@@ -471,12 +483,22 @@ private:
     QString pickOf(const QString& kind) const;
     QString transparencyPickOf() const;
     bool effectsOn() const;
-    QString lastWornColour_, lastWornTheme_;
+    QString lastWornColour_, lastWornTheme_, lastWornKind_;
+    // Custom colours: live in ui.paletteOverrides, ui.tints and the worn preset's
+    // advanced edits; left behind, kept per theme and slot in ui.customColours
+    QString customKey(const QString& kind) const;   // light, dark, or colours on a one-kind theme
+    QVariantMap customsOf(const QString& themeId) const;
+    QVariantMap customsShown_;
+    void refreshCustoms();
+    // ui.presetEdits colour stashes of an older melo, as Custom swatches
+    bool foldPresetEdits();
+    // the live Custom as a new preset of its slot's kind, named after the one it was made on
+    QString saveCustomAsPreset();
     QJsonObject presetEdits() const;   // ui.presetEdits.<active theme>
-    // after picks or the mode moved: the edits of the preset left are kept
-    // under ui.presetEdits and the arriving one's put back; `drop` drops the
-    // worn preset's own edits when it is the one still worn
-    void wearPicks(const QVariantMap& patch, bool drop = false);
+    // after picks or the mode moved: the Custom colours left are kept under
+    // ui.customColours and the arriving slot's put back when it is worn there;
+    // `leave` leaves the Custom worn now for its own preset
+    void wearPicks(const QVariantMap& patch, bool leave = false);
     // re-reads what the worn theme is; presetsChanged when it moved
     void rewear();
     QString wornKey() const;

@@ -90,12 +90,14 @@ Item {
             compare(h.x, x0, "the page leaves the header alone")
             compare(l.width, lw0 - 20)
         }
+        // top and bottom give one air, at most 3 past the smaller
         function test_the_page_header_bottom_pushes_what_follows() {
-            const l = listBox()
+            const l = listBox(), h = headBlock()
             verify(l, "found the list")
             const y0 = l.y
             set({ pageHeader: { bottom: 19 } })
-            compare(l.y, y0 + 9)
+            compare(h.y, 13)
+            compare(l.y, y0 + 6)
         }
 
         // the delegate's Row carries the row inset on all four sides

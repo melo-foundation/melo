@@ -59,7 +59,12 @@ ShaderEffect {
                                                   ? picture.height / picture.width : 1)
                                                : Theme.fillIndex(lKind))
     property variant tex: picture && picture.status === Image.Ready ? picture : host.blank
-    property vector4d par: Qt.vector4d(host.lineHeightPx, lPrm.scale, lPrm.angle, lPrm.speed)
+    // A native picture and a nine-slice frame are sized in source pixels: they
+    // follow the interface size, as the controls they paint do.
+    readonly property bool sourceSized: lImage && par2.x >= 4
+    property vector4d par: Qt.vector4d(host.lineHeightPx,
+                                       sourceSized ? (Number(lPrm.scale) || 0) / Theme.uiScale : lPrm.scale,
+                                       lPrm.angle, lPrm.speed)
     // Only imagefill reads this: decoded source pixels and the chosen
     // coordinate space's box, for fitting and fixed-size corner caps.
     property vector4d imageGeometry: Qt.vector4d(

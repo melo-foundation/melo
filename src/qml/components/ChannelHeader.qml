@@ -24,8 +24,14 @@ Column {
     readonly property string descText: CP.description(hdr, about)
     property bool descOpen: false
     onHdrChanged: descOpen = false
+    // an artist's picture is 2.4:1 and cropped from the top, where the faces are
+    readonly property bool artist: CP.isArtist(hdr.kind)
+    // no banner: the avatar, decoded small so it reads as a soft wash
+    readonly property bool washed: !loading && hdr.banner.length === 0 && hdr.avatar.length > 0
+    // one gap between the banner, the avatar and its column, and the column's text and buttons
+    readonly property real air: Theme.gap(14)
 
-    spacing: Theme.gap(14)
+    spacing: air
 
     Skeleton {
         id: banner
@@ -33,7 +39,8 @@ Column {
         width: parent.width
         // YouTube channel art is 2560×1440 with its 1546×423 safe area in the middle: at
         // width/5 (never under width/6.05) the safe area is always whole, and more shows above
-        // and below it as the window widens
+        // and below it as the window widens. One height for every kind: the kind is known
+        // only once the page loads, and the shelves under it hold their places.
         height: Math.round(Math.max(Theme.sp(110), Math.min(Theme.sp(440), width / 5)))
         radius: Theme.radiusLg
         shimmer: head.loading
@@ -43,11 +50,12 @@ Column {
             id: bannerImg
             anchors.fill: parent
             // not through the thumbnail cache: one picture this large is decoded per visit
-            source: head.hdr.banner || ""
+            source: head.washed ? GridUi.art(head.hdr.avatar) : GridUi.tone(head.hdr.banner || "")
             fillMode: Image.PreserveAspectCrop
+            verticalAlignment: head.artist ? Image.AlignTop : Image.AlignVCenter
             asynchronous: true
             // a constant: bound to the width it would re-decode on every resize step
-            sourceSize.width: 3840
+            sourceSize.width: head.washed ? 48 : 3840
             opacity: status === Image.Ready ? 1 : 0
             Behavior on opacity { NumberAnimation { duration: 150 } }
         }
@@ -58,11 +66,15 @@ Column {
             color: "transparent"; border.width: Theme.channelEdge; border.color: Theme.border
         }
     }
+    // the avatar's top on the name's cap height, as YouTube sets them
+    FontMetrics { id: nameFm; font: nameText.font }
     Row {
         width: parent.width
-        spacing: Theme.gap(16)
+        spacing: head.air
         Skeleton {
             id: avatar
+            objectName: "channelAvatar"
+            y: Math.round(nameFm.ascent + nameFm.tightBoundingRect("H").y)
             width: Theme.art(112); height: width
             radius: Theme.avatarRadius(width)
             shimmer: head.loading
@@ -78,16 +90,27 @@ Column {
                 opacity: status === Image.Ready ? 1 : 0
                 Behavior on opacity { NumberAnimation { duration: 150 } }
             }
+            // no picture: the name's first letter
+            InkText {
+                objectName: "avatarLetter"
+                readonly property string themeScope: "channel.avatarLetter"
+                readonly property string themeLabel: "Avatar letter"
+                anchors.centerIn: parent
+                visible: !head.loading && head.hdr.avatar.length === 0 && head.hdr.name.length > 0
+                text: (Array.from(head.hdr.name)[0] || "").toUpperCase()
+                ink: "textDim"
+                font { pixelSize: Theme.fs(44); weight: Theme.weightBold; family: Theme.fontFamily }
+            }
             Rectangle {
                 visible: Theme.channelEdge > 0
                 anchors.fill: parent; radius: avatar.radius
                 color: "transparent"; border.width: Theme.channelEdge; border.color: Theme.border
             }
         }
+        // hung from the top, so a short column and a long one start alike
         Column {
             id: info
             width: parent.width - avatar.width - parent.spacing
-            anchors.verticalCenter: parent.verticalCenter
             spacing: Theme.gap(6)
             Item {
                 width: parent.width
@@ -198,7 +221,8 @@ Column {
                 objectName: "channelLinks"
                 width: parent.width
                 visible: head.links.length > 0 || head.aboutLoading || head.loading
-                spacing: Theme.gap(12)
+                // wrapped, a line's air as the text's above; across, the rest as padding
+                spacing: info.spacing
                 Skeleton {
                     visible: head.links.length === 0
                     width: Theme.sp(180); height: 12
@@ -210,6 +234,7 @@ Column {
                     InkText {
                         required property var modelData
                         text: modelData.title || modelData.url
+                        rightPadding: Theme.gap(12) - info.spacing
                         ink: lnk.containsMouse ? "text" : "link"
                         font { pixelSize: Theme.fs(12); family: Theme.fontFamily; underline: lnk.containsMouse }
                         MouseArea { id: lnk; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
@@ -217,9 +242,13 @@ Column {
                     }
                 }
             }
-            Item { width: 1; height: Theme.gap(4) }
-            Row {
-                spacing: Theme.gap(8)
+            Flow {
+                objectName: "channelButtons"
+                width: parent.width
+                // the header's air under the text
+                topPadding: Math.max(0, head.air - info.spacing)
+                // link words have no frame to part them: more air between them
+                spacing: Theme.linkButtons ? Theme.gap(14) : Theme.gap(8)
                 PushButton {
                     objectName: "subscribeBtn"
                     readonly property string themeScope: "channel.subscribe"

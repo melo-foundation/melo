@@ -53,7 +53,7 @@ Item {
     // building lands inside the sum that is reading the row (a binding loop).
     property bool built: false
     onCollapsedChanged: if (layout && built) layout.rowGen++
-    onUsedHChanged: if (layout && built) layout.rowGen++
+    onUsedHChanged: { if (layout && built) layout.rowGen++; relayout() }
     // inset from the row's edges by `roleTop` `roleBottom` `roleLeft` `roleRight`, px
     Surface {
         objectName: "rowFace"
@@ -384,6 +384,10 @@ Item {
     // scrubber follows the height while the bar animates between layouts. A stacked
     // row moves with its own y instead.
     onHeightChanged: relayout()
+    // An edge row's height is the bar's, so a new usedH or pad (the interface size
+    // moving) never reaches it through height: each lays out on its own.
+    onPadTopChanged: relayout()
+    onPadBottomChanged: relayout()
     // A new document with the same cells keeps the row laid: the cells stay
     // and are laid out again. With other cells the row waits for them to be
     // ready, as at first — and checks now, since a cell already ready will

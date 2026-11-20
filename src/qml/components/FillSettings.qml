@@ -36,10 +36,11 @@ Window {
     function fitHeight() {
         height = Math.max(minimumHeight, Math.round(titleBar.height + rows.implicitHeight + pad + padB))
     }
+    GlassCondition { id: glass; onWantedChanged: if (fs.visible) fs.applyGlass() }
     function applyGlass() {
         if (typeof WindowCtl === "undefined") return
         WindowCtl.setBlurRadius(Theme.windowRadius)
-        WindowCtl.setBlurBehind(fs, Theme.glassBlur !== "off" && Theme.translucent("window"))
+        WindowCtl.setBlurBehind(fs, glass.wanted)
     }
     // a kind with nothing of its own has nothing to show, and the picker
     // going away takes this with it
@@ -168,31 +169,15 @@ Window {
                     ink: "textDim"
                     font { pixelSize: Theme.fs(11); family: Theme.fontFamily }
                 }
-                // A toggle: two words, the one held lit, the same shape as
-                // the picker's mask row
-                Row {
+                // A toggle: two words, the one held lit
+                ChoiceStrip {
                     visible: optRow.isToggle
                     anchors.verticalCenter: parent.verticalCenter
                     anchors.right: parent.right
-                    spacing: Theme.gap(4)
-                    Repeater {
-                        model: optRow.isToggle ? optRow.modelData.toggle : []
-                        Surface {
-                            required property int index
-                            required property string modelData
-                            objectName: "fillToggle_" + optRow.modelData.name + "_" + index
-                            readonly property bool on: Math.round(optRow.amount) === index
-                            width: Theme.ctl(52); height: Theme.ctl(20)
-                            radius: Theme.radiusSm
-                            role: on ? "accent" : Theme.faceOf("segment", tMa.containsMouse)
-                            InkText { objectName: "fillToggleInk"
-                                      anchors.centerIn: parent; text: parent.modelData
-                                      ink: parent.on ? "textOnAccent" : "textDim"
-                                      font { pixelSize: Theme.fs(11); family: Theme.fontFamily } }
-                            MouseArea { id: tMa; anchors.fill: parent; hoverEnabled: true
-                                        onClicked: optRow.apply(index) }
-                        }
-                    }
+                    model: optRow.isToggle ? optRow.modelData.toggle : []
+                    prefix: "fillToggle_" + optRow.modelData.name + "_"
+                    value: optRow.isToggle ? optRow.modelData.toggle[Math.round(optRow.amount)] || "" : ""
+                    onPicked: (choice, index) => optRow.apply(index)
                 }
                 MSlider {
                     visible: !optRow.isToggle

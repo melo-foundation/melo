@@ -154,7 +154,7 @@ Window {
         })
     }
     width: 480
-    height: 520
+    height: 560
     // The tab strip cannot elide, wrap or scroll, so the window's minimum width
     // follows it; a fixed 480 cut "Plugins" off at a large font scale.
     minimumWidth: Math.max(400, tabsRow.implicitWidth + 20)
@@ -646,8 +646,9 @@ Window {
         SC.LABELS, null)
     readonly property var pluginShortcutRows:
         CMD.commandRows([], {}, win.pluginSettingsPlugin ? [win.pluginSettingsPlugin] : [])
+    GlassCondition { id: glass; onWantedChanged: if (win.visible) win.applyGlass() }
     function applyGlass() {
-        const on = Theme.glassBlur !== "off" && Theme.translucent("window")
+        const on = glass.wanted
         WindowCtl.setBlurRadius(Theme.windowRadius)
         WindowCtl.setBlurBehind(win, on)
         WindowCtl.setBackgroundContrast(win, on, Theme.glassContrast, Theme.glassSaturation)
@@ -902,6 +903,12 @@ Window {
     readonly property var opacityModes: [ { value: "opaque", label: "Opaque" },
                                           { value: "master", label: "Master" },
                                           { value: "custom", label: "Custom" } ]
+    // the theme's own opacities, before Amount: Amount at 0 must not hide its own slider
+    readonly property bool seeThrough: {
+        const a = ThemeBackend.authoredSettings, o = a.opacity
+        if (o && typeof o === "object") for (const k in o) if (Number(o[k]) < 1) return true
+        return a.blur === true
+    }
     function ts(key, fallback) {
         const v = ThemeBackend.authoredSettings[key]
         return v !== undefined ? v : fallback
@@ -1119,6 +1126,31 @@ Window {
         clip: true
         boundsBehavior: Flickable.StopAtBounds
         WheelScroll { target: settingsFlick }
+        // A size change moves every row: the row that made it stays where it was on
+        // screen while the rows and the window take the new size (laid out at the
+        // next polish, not in the call), for a second after.
+        function keepRow(row, change) {
+            kept.at = row.mapToItem(settingsFlick, 0, 0).y
+            kept.row = row
+            kept.restart()
+            change()
+            kept.fix()
+        }
+        Timer {
+            id: kept
+            interval: 1000
+            property Item row: null
+            property real at: 0
+            onTriggered: row = null
+            function fix() {
+                if (!row) return
+                const y = settingsFlick.contentY + row.mapToItem(settingsFlick, 0, 0).y - at
+                settingsFlick.contentY = Math.max(0, Math.min(y, settingsFlick.contentHeight - settingsFlick.height))
+            }
+        }
+        onContentHeightChanged: kept.fix()
+        onHeightChanged: kept.fix()
+        Connections { target: kept.row; function onYChanged() { kept.fix() } }
 
         Column {
             id: col
@@ -1136,6 +1168,8 @@ Window {
                 readonly property string themeScope: themeKey.length ? "settings." + themeKey : ""
                 property string themeLabel: name
                 property string desc
+                // the row is as tall with no desc as with one, so a desc that comes and goes moves no row
+                property bool descRoom: false
                 // what went wrong, on its own line under the name
                 property string error
                 // width kept clear on the right for the control(s). Rows with
@@ -1151,7 +1185,10 @@ Window {
                     id: head
                     y: Theme.inset("settings", "top")
                     width: parent.width
-                    height: Math.max(nameCol.implicitHeight, slot.childrenRect.height)
+                    height: Math.max(nameCol.implicitHeight, slot.childrenRect.height,
+                                     sRow.descRoom ? nameText.implicitHeight + nameCol.spacing + descText.implicitHeight : 0)
+                    // the hover marker, in the column the label keeps clear, level with the label
+                    HoverMark { on: srHover.hovered; anchors.leftMargin: Theme.inset("settings", "left") }
                 }
                 // The hover fill is its own surface, inset from the row's edge
                 // by the theme; the label and the control stay where they are
@@ -1160,10 +1197,10 @@ Window {
                     anchors.leftMargin: Theme.inset("settingsHover", "left"); anchors.rightMargin: Theme.inset("settingsHover", "right")
                     anchors.topMargin: Theme.inset("settingsHover", "top"); anchors.bottomMargin: Theme.inset("settingsHover", "bottom")
                     radius: (anchors.leftMargin + anchors.topMargin + anchors.rightMargin + anchors.bottomMargin) > 0 ? Theme.radiusMd : 0
-                    role: srMa.containsMouse ? "hover" : ""
+                    role: srHover.hovered ? "hover" : ""
                 }
-                MouseArea { id: srMa; anchors.fill: parent; hoverEnabled: true
-                            acceptedButtons: Qt.NoButton }
+                // a handler on the row stays hovered while a control in it is
+                HoverHandler { id: srHover }
                 Column {
                     id: nameCol
                     anchors.verticalCenter: head.verticalCenter
@@ -1173,11 +1210,11 @@ Window {
                     // width + elide, or the label paints at its IMPLICIT width
                     // and runs straight through the controls — `reserve` sizes
                     // this Column, and a Text that sets no width ignores it.
-                    InkText { width: parent.width
+                    InkText { id: nameText; width: parent.width
                            elide: Text.ElideRight
                            text: parent.parent.name; ink: "text"
                            font { pixelSize: Theme.fs(13); family: Theme.fontFamily } }
-                    InkText { width: parent.width; text: parent.parent.desc; ink: "textFaint"
+                    InkText { id: descText; width: parent.width; text: parent.parent.desc; ink: "textFaint"
                            visible: text.length > 0
                            wrapMode: Text.Wrap
                            font { pixelSize: Theme.fs(11); family: Theme.fontFamily } }
@@ -2243,10 +2280,10 @@ Window {
                            readonly property string themeScope: "settings.theme.edit"
                            readonly property string themeLabel: "Edit theme"
                            onClicked: win.editAppearanceRequested() }
-                    SBtn { visible: ThemeBackend.dirty && !ThemeBackend.activeBuiltIn; label: "Save"
+                    SBtn { visible: AppearanceDraft.canSave; label: "Save"
                            readonly property string themeScope: "settings.theme.save"
                            readonly property string themeLabel: "Save theme"
-                           onClicked: AppearanceDraft.save() }
+                           onClicked: AppearanceDraft.save(winChoice) }
                     SBtn { label: "Save as…"; onClicked: AppearanceDraft.saveAs(winChoice, null)
                            readonly property string themeScope: "settings.theme.saveAs"
                            readonly property string themeLabel: "Save theme as" }
@@ -2310,12 +2347,12 @@ Window {
                             required property int index
                             readonly property var rowHead: PresetRows.head(presetSec.colours, index)
                             readonly property string kind: rowHead.kind
-                            readonly property var list: PresetRows.listOf(presetSec.colours, kind)
+                            readonly property var list: PresetRows.listOf(presetSec.colours, kind, ThemeBackend.colourCustoms)
                             readonly property string pick: PresetRows.pickOf(ThemeBackend, kind)
                             objectName: "presetRow:" + (kind || "colours")
                             visible: list.length > 0
                             name: rowHead.label
-                            desc: PresetRows.shown(ThemeBackend, presetSec.colours, pick)
+                            desc: PresetRows.shown(list, pick)
                             reserve: swatches.width + Theme.gap(12)
                             PresetSwatches {
                                 id: swatches
@@ -2327,17 +2364,47 @@ Window {
                             }
                         }
                     }
+                    // segments, or a list past four presets; Custom under the name keeps the worn one marked
                     SRow {
+                        id: glassRow
                         themeKey: "transparencyPreset"
                         objectName: "presetRow:transparency"
+                        readonly property var options: PresetRows.options(presetSec.glass)
+                        readonly property bool segments: PresetRows.segmentsFit(presetSec.glass)
                         visible: presetSec.glass.length > 0
                         name: "Transparency"
-                        SSelect {
-                            objectName: "transparencyPick"
-                            value: ThemeBackend.transparencyCustom ? "Custom" : ThemeBackend.wornTransparency
-                            options: presetSec.glass.map(p => ({ value: p.id, label: p.name }))
+                        desc: segments && ThemeBackend.transparencyCustom ? "Custom" : ""
+                        descRoom: true
+                        reserve: (segments ? glassSeg.width : Theme.sp(150)) + Theme.gap(12)
+                        SegmentPick {
+                            id: glassSeg
+                            objectName: "transparencySegment"
+                            key: "transparency"
+                            visible: glassRow.segments
+                            anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
+                            options: glassRow.segments ? glassRow.options : []
+                            value: ThemeBackend.wornTransparency
                             onPicked: (v) => ThemeBackend.pickTransparency(v)
                         }
+                        SSelect {
+                            objectName: "transparencyPick"
+                            visible: !glassRow.segments
+                            value: ThemeBackend.transparencyCustom ? "Custom" : ThemeBackend.wornTransparency
+                            options: glassRow.options
+                            onPicked: (v) => ThemeBackend.pickTransparency(v)
+                        }
+                    }
+                    // the user's transparency, while the worn preset is see-through
+                    SRow {
+                        themeKey: "transparencyAmount"
+                        objectName: "amountRow"
+                        visible: glassRow.visible && win.seeThrough
+                        name: "Amount"
+                        desc: Math.round(glassAmountS.shown * 100) + "%"
+                        SSlider { id: glassAmountS; objectName: "transparencyAmount"
+                                  from: 0; to: 2; step: 0.05
+                                  value: (win.uiGen, Number(Settings.uiGet("transparencyAmount", 1)))
+                                  onCommitted: (v) => Settings.uiSet("transparencyAmount", Math.round(v * 100) / 100) }
                     }
                 }
                 // the window background: its type by picture, then the same four controls for every type
@@ -2685,7 +2752,8 @@ Window {
                         desc: sizeS.shown.toFixed(2)
                         SSlider { id: sizeS; from: sizeRow.modelData.from; to: sizeRow.modelData.to; step: 0.05
                                   value: Number(win.ts(sizeRow.modelData.k, 1))
-                                  onCommitted: (v) => ThemeBackend.setThemeSetting(sizeRow.modelData.k, v) }
+                                  onCommitted: (v) => settingsFlick.keepRow(sizeRow,
+                                      () => ThemeBackend.setThemeSetting(sizeRow.modelData.k, v)) }
                     }
                 }
                 SRow {
@@ -2716,17 +2784,6 @@ Window {
                               value: Number(win.ts("miniHoverOpacity", 0.3))
                               onCommitted: (v) => ThemeBackend.setThemeSetting("miniHoverOpacity", v) }
                 }
-                // the user's transparency, on every theme
-                SRow {
-                    themeKey: "transparencyAmount"
-                    objectName: "amountRow"
-                    name: "Amount"
-                    desc: Math.round(glassAmountS.shown * 100) + "%"
-                    SSlider { id: glassAmountS; objectName: "transparencyAmount"
-                              from: 0; to: 2; step: 0.05
-                              value: (win.uiGen, Number(Settings.uiGet("transparencyAmount", 1)))
-                              onCommitted: (v) => Settings.uiSet("transparencyAmount", Math.round(v * 100) / 100) }
-                }
                 SRow {
                     themeKey: "transparencyEffects"
                     objectName: "effectsRow"
@@ -2756,7 +2813,7 @@ Window {
                     SSelect { objectName: "animationRate"
                               value: String(AnimClock.rate)
                               options: [{ value: "0", label: "Display" }].concat(
-                                  [30, 60, 75, 90, 120, 144, 165, 240].map(n => ({ value: String(n), label: String(n) })))
+                                  [15, 24, 30, 60, 75, 90, 120, 144, 165, 240].map(n => ({ value: String(n), label: String(n) })))
                               onPicked: (v) => Settings.uiSet("animationRate", Number(v)) }
                 }
                 Repeater {

@@ -66,7 +66,10 @@ Item {
     TestCase {
         name: "OnboardingLook"
         when: windowShown
-        function init() { tb.setActive("modern"); tb.colourMode = "auto"; tb.calls = [] }
+        function init() {
+            tb.setActive("modern"); tb.colourMode = "auto"; tb.transparencyCustom = false; tb.calls = []
+            waitForPolish(look)
+        }
 
         function find(name, from) {
             let hit = null
@@ -126,7 +129,7 @@ Item {
             compare(tb.calls, ["setActive gel", "pickColour dark aqua-dark"])
             compare(tb.colourMode, "dark")
             compare(find("presetRow:dark").value, "Aqua Dark")
-            compare(find("transparencyPick").label, "Opaque")
+            verify(find("transparency:opaque").active)
         }
 
         function test_picks_keep_the_swatch_rows() {
@@ -141,6 +144,46 @@ Item {
         function test_picking_the_worn_theme_again_does_nothing() {
             pickTheme("modern")
             compare(tb.calls, [])
+        }
+
+        function test_transparency_is_a_segment_per_preset() {
+            verify(shown("transparencySegment"))
+            verify(!shown("transparencyPick"))
+            const solid = find("transparency:solid"), frosted = find("transparency:frosted")
+            compare([solid.label, frosted.label], ["Solid", "Frosted"])
+            verify(solid.active); verify(!frosted.active)
+            mouseClick(frosted)
+            compare(tb.calls, ["pickTransparency frosted"])
+            verify(frosted.active); verify(!solid.active)
+        }
+
+        function test_transparency_picks_keep_the_segments() {
+            const solid = find("transparency:solid"), frosted = find("transparency:frosted")
+            mouseClick(frosted)
+            pickTheme("gel")
+            verify(find("transparency:opaque") === solid, "the first segment was rebuilt")
+            verify(find("transparency:frosted") === frosted, "the second segment was rebuilt")
+        }
+
+        function test_custom_keeps_the_worn_segment_marked() {
+            const row = find("presetRow:transparency")
+            const h = row.height
+            compare(row.value, "")
+            tb.transparencyCustom = true
+            compare(row.value, "Custom")
+            verify(find("transparency:solid").active)
+            compare(row.height, h)
+        }
+
+        function test_past_four_presets_is_a_list() {
+            tb.transparencyPresets = ["a", "b", "c", "d", "e"].map((x) => ({ id: x, name: x.toUpperCase() }))
+            tb.wornTransparency = "c"
+            verify(shown("transparencyPick"))
+            verify(!shown("transparencySegment"))
+            compare(find("transparencyPick").label, "C")
+            tb.transparencyCustom = true
+            compare(find("transparencyPick").label, "Custom")
+            compare(find("presetRow:transparency").value, "")
         }
     }
 }

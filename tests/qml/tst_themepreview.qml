@@ -59,6 +59,21 @@ Item {
             compare(img.implicitWidth, 432)
             compare(findChild(shown, "tileSketch").active, false)
         }
+        // a new size not baked yet (the interface size moving) keeps the theme's
+        // last picture; another theme's miss is still the sketch
+        function test_a_miss_at_a_new_size_keeps_the_last_picture() {
+            const t = heldC.createObject(scene, { url: Qt.resolvedUrl("../fixtures/tile-960x600.png") })
+            const img = findChild(t, "tileImage")
+            tryCompare(img, "status", Image.Ready)
+            t.tileW = 270; t.bakeW = 270; t.url = ""
+            verify(t.baked)
+            compare(findChild(t, "tileSketch").active, false)
+            compare(img.status, Image.Ready)
+            t.themeId = "elsewhere"
+            verify(!t.baked)
+            compare(findChild(t, "tileSketch").active, true)
+            t.destroy()
+        }
         function test_a_miss_shows_the_sketch_at_once() {
             // no PreviewStore here, so nothing is baked: the sketch is the tile
             verify(!tile.baked)
@@ -68,4 +83,5 @@ Item {
             compare(sk.item.objectName, "themeSketch")
         }
     }
+    Component { id: heldC; ThemeTile { x: 300; y: 200; themeId: "nowhere"; name: "Held"; dpr: 2 } }
 }

@@ -1,3 +1,4 @@
+#include <functional>
 #include <QtTest>
 #include <cmath>
 #include <QColor>
@@ -67,6 +68,27 @@ class TestThemeModern : public QObject {
             if (v.toString().startsWith(u'#') && c.isValid()) return c.name(QColor::HexArgb);
         }
         return v;
+    }
+    // an entry with its pictures as drawn: a picture above the bottom layer draws no colour,
+    // and one following a colour it has not moved from draws as it is
+    static QVariant unmoved(const QVariant& v) {
+        if (v.typeId() != QMetaType::QVariantMap) return v;
+        QVariantMap m = v.toMap();
+        QVariantList ls = m.value(QStringLiteral("layers")).toList();
+        for (qsizetype i = 1; i < ls.size(); ++i) {
+            QVariantMap l = ls[i].toMap();
+            if (l.value(QStringLiteral("source")).toString() != QLatin1String("image")) continue;
+            if (ThemeFormat::pictureMove(QJsonObject::fromVariantMap(l)).none()) {
+                QVariantMap p = l.value(QStringLiteral("params")).toMap();
+                p.remove(QStringLiteral("from"));
+                p.remove(QStringLiteral("range"));
+                l[QStringLiteral("params")] = p;
+            }
+            l.remove(QStringLiteral("colour"));
+            ls[i] = l;
+        }
+        if (!ls.isEmpty()) m[QStringLiteral("layers")] = ls;
+        return m;
     }
     // every string with a theme's folder written as "@": two copies of one picture compare equal
     static QVariant rooted(const QVariant& v, const QString& dir) {
@@ -182,6 +204,86 @@ private slots:
         QCOMPARE(ws["fontWeight"].toInt(), os["fontWeight"].toInt());
     }
 
+    // a light look's white knob has a 1px ring in its borderStrong (System: the desktop's border); a dark look's knob is unset
+    void modernLightKnobsHaveARing() {
+        const QJsonObject modern = bundled(QStringLiteral("modern"));
+        int light = 0;
+        for (const QJsonValue& v : ThemePresets::colourPresets(modern)) {
+            const QString id = v.toObject()["id"].toString(), mode = v.toObject()["mode"].toString();
+            for (const QString& worn : mode == QLatin1String("desktop") ? QStringList{"light", "dark"} : QStringList{mode}) {
+                const QVariantMap pal = drawn(ThemePresets::wear(modern, id, QStringLiteral("solid"), worn));
+                const QString at = id + QLatin1Char(' ') + worn;
+                if (worn == QLatin1String("dark")) { QVERIFY2(!pal.contains("sliderKnob"), qPrintable(at)); continue; }
+                const QVariantList ls = pal.value("sliderKnob").toMap().value("layers").toList();
+                QVERIFY2(ls.size() == 2, qPrintable(at));
+                QCOMPARE(hexOf(ls[0]), QStringLiteral("#ffffffff"));
+                const QVariantMap ring = ls[1].toMap();
+                QCOMPARE(ring.value("mask").toString(), QStringLiteral("edge"));
+                QCOMPARE(ring.value("maskDist").toDouble(), 1.0);
+                const QString edge = id == QLatin1String("system") ? QStringLiteral("border") : QStringLiteral("borderStrong");
+                QVERIFY2(hexOf(ring) == hexOf(pal.value(edge)),
+                         qPrintable(QStringLiteral("%1: ring %2, %3 %4").arg(at, hexOf(ring), edge, hexOf(pal.value(edge)))));
+                ++light;
+            }
+        }
+        QCOMPARE(light, 9);
+    }
+
+    // every Modern look has its pair of the other kind, and each added one reads on Solid:
+    // words 4.5:1, edges and glyphs 3:1; High Contrast's words 7:1, edges 4.5:1
+    void modernAddedLooksPairAndRead() {
+        const QJsonObject modern = bundled(QStringLiteral("modern"));
+        const QJsonArray cps = ThemePresets::colourPresets(modern);
+        const QList<QPair<QString, QString>> pairs{
+            {"dark", "light"}, {"midnight", "light-blue"}, {"rose", "rose-light"}, {"charcoal", "light-grey"},
+            {"forest", "forest-light"}, {"oled-black", "light"}, {"slate", "slate-light"},
+            {"sepia-dark", "sepia"}, {"high-contrast-dark", "high-contrast"}};
+        QStringList paired{"system"};
+        for (const auto& [dark, light] : pairs) {
+            QCOMPARE(ThemePresets::findPreset(cps, dark)["mode"].toString(), QStringLiteral("dark"));
+            QCOMPARE(ThemePresets::findPreset(cps, light)["mode"].toString(), QStringLiteral("light"));
+            paired << dark << light;
+        }
+        for (const QJsonValue& v : cps) QVERIFY2(paired.contains(v.toObject()["id"].toString()), qPrintable(v.toObject()["id"].toString()));
+
+        struct Pair { const char* ink; const char* ground; double floor; };
+        const Pair floors[] = {
+            {"text", "window", 4.5}, {"text", "card", 4.5}, {"text", "menu", 4.5}, {"text", "button", 4.5},
+            {"text", "hover", 4.5}, {"textOnSelected", "selected", 4.5}, {"textOnTitle", "title", 4.5},
+            {"textSoft", "window", 4.5}, {"textSoft", "card", 4.5}, {"textDim", "window", 4.5}, {"textDim", "card", 4.5},
+            {"textDim", "menu", 4.5}, {"textFaint", "window", 4.5}, {"textFaint", "card", 4.5},
+            {"highlight", "window", 4.5}, {"highlight", "card", 4.5}, {"textOnAccent", "accent", 4.5},
+            {"control", "button", 3}, {"border", "window", 3}, {"border", "card", 3}, {"borderStrong", "window", 3},
+            {"tabLine", "window", 3}, {"sliderFill", "sliderTrack", 3},
+        };
+        for (const char* id : {"rose-light", "light-grey", "forest-light", "slate", "slate-light", "sepia",
+                               "sepia-dark", "high-contrast", "high-contrast-dark"}) {
+            const QJsonObject p = ThemePresets::findPreset(cps, QLatin1String(id));
+            QVERIFY2(!p.isEmpty(), id);
+            const bool hc = QLatin1String(id).startsWith(QLatin1String("high-contrast"));
+            const QVariantMap pal = drawn(ThemePresets::wear(modern, QLatin1String(id), QStringLiteral("solid"), p["mode"].toString()));
+            // an unset slot as Theme.qml follows it
+            const QHash<QString, QString> follows{{"textOnSelected", "text"}, {"textOnTitle", "textDim"}, {"title", "chrome"},
+                                                  {"control", "textSoft"}, {"tabLine", "accent"}, {"sliderFill", "accent"},
+                                                  {"sliderTrack", "button"}, {"highlight", "accent"}};
+            // an accent face is the desktop's own: checked at the look's fallback; words in the
+            // accent (highlight) follow this desktop's
+            const QString desktop = p["tints"].toObject()["desktop"].toString();
+            std::function<ThemeFormat::Rgb(const QString&)> at = [&](const QString& k) {
+                if (k == QLatin1String("accent") && desktop.startsWith(QLatin1String("systemaccent:")))
+                    return ThemeFormat::parseHex(desktop.mid(13));
+                if (pal.contains(k)) return colourAt(pal, k);
+                if (k == QLatin1String("textOnAccent")) return ThemeFormat::parseHex(QStringLiteral("#ffffff"));
+                return at(follows.value(k));
+            };
+            for (const Pair& f : floors) {
+                const double floor = !hc ? f.floor : f.floor > 4 ? 7 : 4.5;
+                const double r = wcag(at(QLatin1String(f.ink)), at(QLatin1String(f.ground)));
+                QVERIFY2(r >= floor, qPrintable(QStringLiteral("%1: %2 on %3 %4").arg(QLatin1String(id), QLatin1String(f.ink), QLatin1String(f.ground)).arg(r)));
+            }
+        }
+    }
+
     // Hi-Fi's default preset is the file as it was: Amber on the Display tint
     void hifiAmberIsToday() {
         const QJsonObject hifi = bundled(QStringLiteral("hifi"));
@@ -220,7 +322,7 @@ private slots:
         QStringList keys = wantPal.keys() + gotPal.keys();
         keys.removeDuplicates();
         for (const QString& k : keys) {
-            const QVariant w = rooted(bare(wantPal.value(k)), todayDir), g = rooted(bare(gotPal.value(k)), nowDir);
+            const QVariant w = rooted(bare(unmoved(wantPal.value(k))), todayDir), g = rooted(bare(unmoved(gotPal.value(k))), nowDir);
             QVERIFY2(w == g, qPrintable(QStringLiteral("%1: %2, Hi-Fi %3").arg(k, json(w), json(g))));
         }
         keys = wantSet.keys() + gotSet.keys();
@@ -280,9 +382,57 @@ private slots:
             }
             for (const char* k : {"border", "tabLine", "newDot", "graph"})
                 QVERIFY2(contrast(pal[QLatin1String(k)], window) >= 3, qPrintable(QStringLiteral("%1 %2").arg(QLatin1String(id), QLatin1String(k))));
-            // the keys stay dark: their words keep the dark file's
-            QCOMPARE(hexOf(pal["textOnButton"]), QStringLiteral("#ffe3e4e1"));
-            QVERIFY(contrast(pal["textOnButton"], QStringLiteral("#3b3b3c")) >= 4.5);
+            // the keys are silver (#d1d1d2): their words are dark
+            QCOMPARE(hexOf(pal["textOnButton"]), QStringLiteral("#ff1a1c1f"));
+            QVERIFY(contrast(pal["textOnButton"], QStringLiteral("#d1d1d2")) >= 4.5);
+        }
+    }
+
+    // Every key picture follows the Keys tint from its face: unmoved at each preset's own
+    // Keys, moved with the tint
+    void hifiKeysFollowTheKeysTint() {
+        const QJsonObject hifi = bundled(QStringLiteral("hifi"));
+        QJsonObject keys;
+        for (const QJsonValue& v : hifi["tints"].toArray())
+            if (v.toObject()["id"].toString() == QLatin1String("keys")) keys = v.toObject();
+        QCOMPARE(keys["name"].toString(), QStringLiteral("Keys"));
+        QCOMPARE(keys["colour"].toString(), QStringLiteral("#444445"));
+        static const QRegularExpression keyPicture(
+            QStringLiteral("^pictures/(light/)?(aux|icon|key|play|round|tab|tb|tbn|tog|tr)-(rest|hover|press)\\.png$"));
+        const auto keyLayers = [](const QVariantMap& pal) {
+            QList<QVariantMap> out;
+            for (auto it = pal.cbegin(); it != pal.cend(); ++it)
+                for (const QVariant& l : it.value().toMap().value(QStringLiteral("layers")).toList()) {
+                    const QString src = l.toMap().value(QStringLiteral("params")).toMap().value(QStringLiteral("src")).toString();
+                    if (keyPicture.match(src).hasMatch()) out << l.toMap();
+                }
+            return out;
+        };
+        const QJsonArray cps = ThemePresets::colourPresets(hifi);
+        for (const QJsonValue& pv : cps) {
+            const QJsonObject p = pv.toObject();
+            const bool light = p["mode"].toString() == QLatin1String("light");
+            const QString face = light ? QStringLiteral("#d1d1d2") : QStringLiteral("#444445");
+            QCOMPARE(p["tints"].toObject()["keys"].toString(), face);
+            const QJsonObject worn = ThemePresets::wear(hifi, p["id"].toString(), QStringLiteral("opaque"), p["mode"].toString());
+            const QList<QVariantMap> refs = keyLayers(
+                ThemeFormat::flattenScopes(worn["palette"].toObject(), worn["scopes"].toObject()).toVariantMap());
+            QVERIFY2(refs.size() >= 60, qPrintable(p["id"].toString()));
+            for (const QVariantMap& l : refs)
+                QCOMPARE(l.value(QStringLiteral("tint")).toMap().value(QStringLiteral("id")).toString(), QStringLiteral("keys"));
+            const QList<QVariantMap> layers = keyLayers(drawn(worn));
+            QVERIFY(layers.size() >= refs.size());
+            for (const QVariantMap& l : layers) {
+                QCOMPARE(l.value(QStringLiteral("params")).toMap().value(QStringLiteral("from")).toString(), face);
+                QVERIFY2(ThemeFormat::pictureMove(QJsonObject::fromVariantMap(l)).none(),
+                         qPrintable(p["id"].toString() + " " + l.value(QStringLiteral("colour")).toString()));
+            }
+            // a red Keys moves every key picture's face to red
+            const QJsonObject red = ThemePresets::withColours(worn, QJsonObject{{"tints", QJsonObject{{"keys", "#b03030"}}}});
+            for (const QVariantMap& l : keyLayers(drawn(red))) {
+                QCOMPARE(QColor(l.value(QStringLiteral("colour")).toString()).name(), QStringLiteral("#b03030"));
+                QVERIFY(!ThemeFormat::pictureMove(QJsonObject::fromVariantMap(l)).none());
+            }
         }
     }
 
@@ -367,6 +517,25 @@ private slots:
         // Gel sets the dim ink on selected faces that the file left to Theme.qml: the words above it
         QVariantMap wantFilled = wantPal;
         if (!wantFilled.contains("textDimOnSelected")) wantFilled["textDimOnSelected"] = wantPal.value("textOnSelected");
+        // and lights its rails and knobs along their run, the scrollbar's from the slider's
+        auto litAlong = [](QVariant e, double angle) {
+            QVariantMap o = e.toMap();
+            QVariantList ls = o.value("layers").toList();
+            for (QVariant& l : ls) {
+                QVariantMap lm = l.toMap();
+                if (lm.value("source").toString() != QLatin1String("bevel")) continue;
+                QVariantMap pm = lm.value("params").toMap();
+                pm["angle"] = angle;
+                lm["params"] = pm;
+                l = lm;
+            }
+            o["layers"] = ls;
+            return QVariant(o);
+        };
+        wantFilled["scrollbarThumb"] = litAlong(wantPal.value("sliderKnob"), 45);
+        wantFilled["scrollbarTrack"] = litAlong(wantPal.value("sliderTrack"), 45);
+        for (const char* k : {"sliderKnob", "sliderTrack", "scrubberKnob", "scrubberTrack"})
+            wantFilled[QLatin1String(k)] = litAlong(wantPal.value(QLatin1String(k)), 315);
         for (const QString& k : keys)
             QVERIFY2(bare(wantFilled.value(k)) == bare(gotPal.value(k)),
                      qPrintable(QStringLiteral("%1: %2, Gel %3").arg(k, QString::fromUtf8(QJsonDocument::fromVariant(bare(wantPal.value(k))).toJson(QJsonDocument::Compact)),
@@ -477,11 +646,25 @@ private slots:
         for (const QJsonValue& v : cps) {
             if (v.toObject()["mode"].toString() != QLatin1String("dark")) continue;
             const QVariantMap pal = drawn(ThemePresets::withColours(gel, v.toObject()));
-            for (const char* k : {"sliderKnob", "scrubberKnob", "toggleKnob", "scrollbar"}) {
+            for (const char* k : {"sliderKnob", "scrubberKnob", "toggleKnob", "scrollbar", "scrollbarThumb"}) {
                 const double edge = ThemeFormat::lchOf(colourAt(pal, QLatin1String(k), 0)).L;
                 const double face = ThemeFormat::lchOf(colourAt(pal, QLatin1String(k), 1)).L;
                 QVERIFY2(edge - face > 0.1, qPrintable(QStringLiteral("%1 %2: %3 over %4").arg(v.toObject()["id"].toString(), QLatin1String(k)).arg(edge).arg(face)));
             }
+        }
+    }
+
+    // Gel's knobs and rails lit along their run, so across it a knob reads centred on its rail
+    void gelKnobsLitAlongTheRun() {
+        const QJsonObject pal = bundled(QStringLiteral("gel"))["palette"].toObject();
+        const QList<QPair<const char*, double>> want{{"sliderKnob", 315}, {"sliderTrack", 315},
+            {"scrubberKnob", 315}, {"scrubberTrack", 315}, {"scrollbarThumb", 45}, {"scrollbarTrack", 45}};
+        for (const auto& [k, angle] : want) {
+            const QJsonArray ls = pal[QLatin1String(k)].toObject()["layers"].toArray();
+            QVERIFY2(!ls.isEmpty(), k);
+            for (const QJsonValue& l : ls)
+                if (l.toObject()["source"].toString() == QLatin1String("bevel"))
+                    QCOMPARE(l.toObject()["params"].toObject()["angle"].toDouble(), angle);
         }
     }
 

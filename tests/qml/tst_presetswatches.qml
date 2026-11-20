@@ -3,6 +3,7 @@ import QtTest
 import "../../src/qml"
 import "../../src/qml/components"
 import "../../src/qml/components/appearance"
+import "../../src/qml/components/appearance/presetrows.js" as Rows
 
 // A theme's presets as swatches: each draws its colours, the first largest, the
 // current one marked; a click reports the id; no text on any swatch.
@@ -72,6 +73,45 @@ Item {
 
         function test_name_is_the_tooltip() {
             compare(swatches()[1].tip, "Midnight")
+        }
+    }
+
+    // a row lists its Custom swatch last and marks it while picked; a click on it wears it
+    TestCase {
+        name: "PresetRowsCustom"
+        readonly property var colours: [{ id: "dark", name: "Dark", mode: "dark", swatch: ["#202326"] },
+                                        { id: "light", name: "Light", mode: "light", swatch: ["#eff0f1"] }]
+        property var calls: []
+        function backend(picked) {
+            const t = this
+            return { lightPick: "light", darkPick: "dark", wornColour: "dark",
+                     colourCustoms: { dark: { id: "custom", name: "Custom", mode: "dark", swatch: ["#ff0000"], picked: picked } },
+                     pickCustomColours: (row) => t.calls.push("custom:" + row),
+                     pickColour: (kind, id) => t.calls.push(kind + ":" + id) }
+        }
+        function init() { calls = [] }
+
+        function test_custom_is_last_in_its_row_only() {
+            const tb = backend(true)
+            compare(Rows.listOf(colours, "dark", tb.colourCustoms).map(p => p.id), ["dark", "custom"])
+            compare(Rows.listOf(colours, "light", tb.colourCustoms).map(p => p.id), ["light"])
+            compare(Rows.listOf(colours, "dark").map(p => p.id), ["dark"])
+        }
+        function test_picked_custom_is_the_rows_pick() {
+            let tb = backend(true)
+            compare(Rows.pickOf(tb, "dark"), "custom")
+            compare(Rows.shown(Rows.listOf(colours, "dark", tb.colourCustoms), "custom"), "Custom")
+            compare(Rows.pickOf(tb, "light"), "light")
+            tb = backend(false)
+            compare(Rows.pickOf(tb, "dark"), "dark")
+            compare(Rows.shown(colours, "dark"), "Dark")
+        }
+        function test_click_on_custom_wears_it() {
+            const tb = backend(false)
+            const list = Rows.listOf(colours, "dark", tb.colourCustoms)
+            Rows.pick(tb, "dark", list, "custom")
+            Rows.pick(tb, "dark", list, "dark")
+            compare(calls, ["custom:dark", "dark:dark"])
         }
     }
 }

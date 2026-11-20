@@ -3,7 +3,6 @@
 #include <QCoreApplication>
 #include <QCryptographicHash>
 #include <QDir>
-#include <QDirIterator>
 #include <QFile>
 #include <QGuiApplication>
 #include <QJsonDocument>
@@ -67,7 +66,7 @@ QString PreviewStore::key(const QString& themeId, qreal dpr, int w, int h) const
     // a style's picture is of its kind: two kinds of one body draw different parts
     const bool style = themeId.startsWith(QLatin1String("variant:"));
     if (style) h2.addData(themeId.section(QLatin1Char(':'), 1, 1).toUtf8());
-    h2.addData(QStringLiteral("|v%1|%2").arg(kPreviewVersion).arg(QString::fromLatin1(code_)).toUtf8());
+    h2.addData(QStringLiteral("|v%1").arg(kPreviewVersion).toUtf8());
     // a theme's tile is one size; a style's picture is drawn at its own
     if (style) h2.addData(QStringLiteral("|%1|%2x%3").arg(dpr, 0, 'f', 3).arg(w).arg(h).toUtf8());
     const QString k = QString::fromLatin1(h2.result().toHex().left(32));
@@ -91,7 +90,6 @@ QByteArray PreviewStore::bodyOf(const QString& themeId) const {
 void PreviewStore::setQmlDir(const QString& qmlDir) {
     qmlDir_ = qmlDir.isEmpty() ? QString() : QDir(qmlDir).absolutePath();
     QElapsedTimer clock; clock.start();
-    code_ = qmlDir_.isEmpty() ? QByteArray() : codeHash(qmlDir_);
     shipped_.clear();
     if (!qmlDir_.isEmpty()) {
         QStringList dirs{qmlDir_ + QStringLiteral("/previews")};
@@ -102,34 +100,9 @@ void PreviewStore::setQmlDir(const QString& qmlDir) {
                 shipped_.insert(f.chopped(4), d + QLatin1Char('/') + f);
     }
     body_.clear();
-    if (previewDebug()) std::fprintf(stderr, "[pv] code %s, %d shipped, in %.1f ms\n", code_.constData(), int(shipped_.size()), clock.nsecsElapsed() / 1e6);
+    if (previewDebug()) std::fprintf(stderr, "[pv] %d shipped, in %.1f ms\n", int(shipped_.size()), clock.nsecsElapsed() / 1e6);
     ++gen_;
     emit generationChanged();
-}
-QByteArray PreviewStore::codeHash(const QString& qmlDir) {
-    const QDir root(qmlDir);
-    QStringList files;
-    QFile list(root.filePath(QLatin1String(kCodeList)));
-    if (list.open(QIODevice::ReadOnly)) {
-        for (const QByteArray& line : list.readAll().split('\n'))
-            if (!line.trimmed().isEmpty()) files << QString::fromUtf8(line.trimmed());
-    } else {
-        QDirIterator it(qmlDir, {QStringLiteral("*.qml"), QStringLiteral("*.js"), QStringLiteral("*.mjs"), QStringLiteral("qmldir")},
-                        QDir::Files, QDirIterator::Subdirectories);
-        while (it.hasNext()) {
-            const QString rel = root.relativeFilePath(it.next());
-            if (!rel.startsWith(QLatin1String("previews/"))) files << rel;
-        }
-        files.sort();
-    }
-    QCryptographicHash h(QCryptographicHash::Sha256);
-    for (const QString& rel : std::as_const(files)) {
-        QFile f(root.filePath(rel));
-        h.addData(rel.toUtf8());
-        h.addData(f.open(QIODevice::ReadOnly) ? f.readAll() : QByteArrayLiteral("\0missing"));
-        h.addData(QByteArrayView("\0", 1));
-    }
-    return h.result().toHex().left(16);
 }
 QString PreviewStore::pathFor(const QString& key) const { return dir_ + QLatin1Char('/') + key + QStringLiteral(".png"); }
 QString PreviewStore::readPath(const QString& key) const { return shipped_.value(key, pathFor(key)); }
@@ -158,10 +131,9 @@ QString PreviewStore::urlFor(const QString& themeId, qreal dpr, int w, int h) co
         if (previewDebug()) std::fprintf(stderr, "[pv] hit %s\n", qPrintable(themeId));
         return QStringLiteral("image://preview/") + k;
     }
-    // the same theme baked by other preview code, or a style at another size
-    // or scale: that image until this one's bake lands
-    const QString near = index_.value(themeId);
-    if (!near.isEmpty() && indexBody_.value(themeId) == bodyOf(themeId) && has(near)) {
+    // a style at another size or scale: that image until this one's bake lands
+    const QString slot = slotOf(themeId), near = index_.value(slot);
+    if (!near.isEmpty() && indexBody_.value(slot) == bodyOf(themeId) && has(near)) {
         if (previewDebug()) std::fprintf(stderr, "[pv] near %s\n", qPrintable(themeId));
         return QStringLiteral("image://preview/") + near;
     }
@@ -170,24 +142,29 @@ QString PreviewStore::urlFor(const QString& themeId, qreal dpr, int w, int h) co
 }
 QString PreviewStore::stagingPath(const QString& key) const { return dir_ + QLatin1Char('/') + key + QStringLiteral(".part.png"); }
 
-bool PreviewStore::commit(const QString& themeId, const QString& key) {
+QString PreviewStore::slotOf(const QString& themeId) const {
+    if (!themes_ || !themeId.startsWith(QLatin1String("variant:"))) return themeId;
+    return themeId + QLatin1Char('@') + themes_->activeId();
+}
+bool PreviewStore::commit(const QString& themeId, const QString& key, const QString& slot) {
     const QString staged = stagingPath(key), final = pathFor(key);
     if (!QFile::exists(staged)) return false;
     QFile::remove(final);
     if (!QFile::rename(staged, final)) return false;
     drop(key);
-    const QString old = index_.value(themeId);
-    index_[themeId] = key;
-    indexBody_[themeId] = bodyOf(themeId);
+    const QString at = slot.isEmpty() ? slotOf(themeId) : slot;
+    const QString old = index_.value(at);
+    index_[at] = key;
+    indexBody_[at] = bodyOf(themeId);
     writeIndex();
-    if (old != key) sweep(themeId, old);
+    if (old != key) sweep(at, old);
     ++gen_;
     emit generationChanged();
     return true;
 }
-bool PreviewStore::save(const QString& themeId, const QString& key, const QImage& image) {
+bool PreviewStore::save(const QString& themeId, const QString& key, const QImage& image, const QString& slot) {
     if (image.isNull() || !image.save(stagingPath(key), "PNG")) return false;
-    return commit(themeId, key);
+    return commit(themeId, key, slot);
 }
 QImage PreviewStore::image(const QString& key, const QSize& size) {
     const QString held = size.isValid() ? key + QStringLiteral("@%1x%2").arg(size.width()).arg(size.height()) : key;
@@ -245,14 +222,15 @@ QImage PreviewImageProvider::requestImage(const QString& id, QSize* size, const 
 }
 void PreviewStore::invalidate(const QString& themeId) {
     // the file stays until a new one replaces it; only the claim goes
-    indexBody_.remove(themeId);
-    if (index_.remove(themeId)) writeIndex();
+    const QString slot = slotOf(themeId);
+    indexBody_.remove(slot);
+    if (index_.remove(slot)) writeIndex();
 }
 // the file a theme's last image was, unless another theme's index still names it
-void PreviewStore::sweep(const QString& themeId, const QString& oldKey) {
+void PreviewStore::sweep(const QString& slot, const QString& oldKey) {
     if (oldKey.isEmpty()) return;
     for (auto it = index_.constBegin(); it != index_.constEnd(); ++it)
-        if (it.key() != themeId && it.value() == oldKey) return;
+        if (it.key() != slot && it.value() == oldKey) return;
     QFile::remove(pathFor(oldKey));
     drop(oldKey);
 }

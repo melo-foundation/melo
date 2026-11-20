@@ -4,7 +4,8 @@ import "../.."
 
 // An in-window modal for the draft: a message and any number of buttons,
 // or a name to type. ask(msg, labels, cb(index)); prompt(msg, initial,
-// cb(text|null)); error(msg) shows under the field and keeps it open.
+// cb(text|null)); promptMode(msg, initial, mode, cb(text|null, mode)) adds
+// Light/Dark; error(msg) shows under the field and keeps it open.
 // Escape and an outside click choose the last button (Cancel).
 Item {
     id: dlg
@@ -19,15 +20,20 @@ Item {
     property var labels: []
     property bool asking: false   // a name field
     property string problem: ""
+    property string mode: ""      // light or dark: a Mode row under the name
     property var cb: null
 
     function ask(msg, ls, callback) {
-        message = msg; labels = ls; asking = false; problem = ""; cb = callback
+        message = msg; labels = ls; asking = false; problem = ""; mode = ""; cb = callback
         visible = true
         panel.forceActiveFocus()
     }
+    function promptMode(msg, initial, kind, callback) {
+        prompt(msg, initial, callback)
+        mode = kind === "light" ? "light" : "dark"
+    }
     function prompt(msg, initial, callback) {
-        message = msg; labels = ["Cancel", "Save"]; asking = true; problem = ""; cb = callback
+        message = msg; labels = ["Cancel", "Save"]; asking = true; problem = ""; mode = ""; cb = callback
         field.text = initial || ""
         visible = true
         field.forceActiveFocus()
@@ -38,7 +44,7 @@ Item {
         const f = cb
         visible = false
         if (!f) return
-        if (asking) { cb = null; f(i === 1 ? field.text : null); if (problem.length) cb = f; return }
+        if (asking) { cb = null; f(i === 1 ? field.text : null, mode); if (problem.length) cb = f; return }
         cb = null
         f(i)
     }
@@ -101,6 +107,29 @@ Item {
                     onAccepted: dlg.accept()
                     onTextChanged: dlg.problem = ""
                     Keys.onEscapePressed: dlg.cancel()
+                }
+            }
+            Item {
+                visible: dlg.mode.length > 0
+                width: parent.width; height: modePick.height
+                InkText {
+                    readonly property string themeScope: "choice.message"
+                    readonly property string themeLabel: "Message"
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: "Mode"
+                    ink: "text"
+                    font { pixelSize: Theme.fs(13); family: Theme.fontFamily }
+                }
+                SegmentPick {
+                    id: modePick
+                    objectName: "choiceMode"
+                    readonly property string themeScope: "choice.mode"
+                    readonly property string themeLabel: "Mode"
+                    key: "choiceMode"
+                    anchors.right: parent.right
+                    options: [{ value: "light", label: "Light" }, { value: "dark", label: "Dark" }]
+                    value: dlg.mode
+                    onPicked: (v) => dlg.mode = v
                 }
             }
             InkText {

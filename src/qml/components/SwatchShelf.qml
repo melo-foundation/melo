@@ -128,10 +128,11 @@ Window {
     function fitHeight() {
         height = Math.max(minimumHeight, Math.round(titleBar.height + body.implicitHeight + pad + padB))
     }
+    GlassCondition { id: glass; onWantedChanged: if (shelf.visible) shelf.applyGlass() }
     function applyGlass() {
         if (typeof WindowCtl === "undefined") return
         WindowCtl.setBlurRadius(Theme.windowRadius)
-        WindowCtl.setBlurBehind(shelf, Theme.glassBlur !== "off" && Theme.translucent("window"))
+        WindowCtl.setBlurBehind(shelf, glass.wanted)
     }
     Connections {
         target: shelf.visible ? body : null

@@ -161,7 +161,7 @@ Item {
             objectName: "subsSidebar"
             QQC.ScrollBar.vertical: sideBar
             anchors.top: parent.top
-            anchors.topMargin: Theme.inset("pageHeader", "top")
+            anchors.topMargin: Theme.pageHeaderAir   // level with the header's first row
             anchors.bottom: paneFoot.top
             anchors.bottomMargin: Theme.gap(6)
             width: parent.width
@@ -460,9 +460,11 @@ Item {
         Item {
             id: head
             objectName: "pageHeader"
-            y: Theme.inset("pageHeader", "top")
+            y: Theme.pageHeaderAir
             width: parent.width
-            height: 40
+            // its tallest control
+            height: Math.max(picker.visible ? picker.height : 0, titleRow.visible ? titleRow.height : 0,
+                             actions.height)
 
             PushButton {
                 readonly property string themeScope: "subs.picker"
@@ -478,6 +480,7 @@ Item {
                 onClicked: { const p = picker.mapToItem(null, 0, picker.height); view.openPicker(p.x, p.y) }
             }
             Row {
+                id: titleRow
                 visible: !view.narrow
                 anchors.left: parent.left
                 anchors.right: actions.left
@@ -600,8 +603,11 @@ Item {
         Item {
             id: chips
             anchors.top: head.bottom
+            anchors.topMargin: Theme.pageHeaderAir
             width: parent.width
-            height: 28
+            // too narrow for both strips and a word of status between: the sort goes under the filters
+            readonly property bool wrapped: filterRow.width + sortRow.width + Theme.gap(24) + Theme.sp(60) > width
+            height: wrapped ? filterRow.height + Theme.gap(6) + sortRow.height : Math.max(filterRow.height, sortRow.height)
             component Chip: SelectTab {
                 id: chip
                 property string value
@@ -695,7 +701,7 @@ Item {
             objectName: "subsItems"
             QQC.ScrollBar.vertical: listBar
             anchors.top: banner.bottom
-            anchors.topMargin: Theme.inset("pageHeader", "bottom")
+            anchors.topMargin: Theme.pageHeaderAir
             anchors.bottom: parent.bottom
             anchors.bottomMargin: GridUi.padBottom
             width: parent.width
@@ -874,7 +880,7 @@ Item {
             objectName: "subsCards"
             QQC.ScrollBar.vertical: cardBar
             anchors.top: banner.bottom
-            anchors.topMargin: Theme.inset("pageHeader", "bottom")
+            anchors.topMargin: Theme.pageHeaderAir
             anchors.bottom: parent.bottom
             anchors.bottomMargin: GridUi.padBottom
             width: parent.width

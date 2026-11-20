@@ -2,6 +2,7 @@ import QtQuick
 import QtTest
 import "../../src/qml"
 import "../../src/qml/components"
+import "../../src/qml/components/barcells"
 
 // The bar renderer on a document of spacers, which need nothing from the
 // app: flex cells share what is left, a centred cell's sides lay out from
@@ -368,6 +369,45 @@ Item {
             compare(lay.rowAt(0).usedH, 30)
             lay.destroy()
         }
+        // An edge row is the bar's height, so the interface size reaches its cells
+        // through usedH and the pads, not height: a fixed-height cell (the scrubber)
+        // stays where the pads put it at every size.
+        function test_an_edge_row_follows_the_interface_size() {
+            const saved = Theme.ts.uiScale
+            const lay = flexC.createObject(null, { width: 300, doc: {
+                height: 100, pad: 0, rows: [ { height: 100, at: "bottom", padTop: 76, padBottom: 84, cells: [
+                    { type: "spacer", flex: 1 } ] } ] } })
+            lay.height = Qt.binding(() => lay.barHeight)
+            settle()
+            const at = () => (lay.rowAt(0).usedH + lay.rowAt(0).padTop - lay.rowAt(0).padBottom) / 2
+            compare(cell(lay, 0, 0).y, at())
+            try {
+                for (const k of [1.6, 0.8, 1.25, 1]) {
+                    Theme.ts.uiScale = k; Theme.tsChanged()
+                    compare(lay.height, Theme.bar(100))
+                    compare(cell(lay, 0, 0).y, at(), "at " + k)
+                }
+            } finally {
+                Theme.ts.uiScale = saved; Theme.tsChanged()
+                lay.destroy()
+            }
+        }
+        // A transport key's glyph is a control's size, as the key around it is
+        function test_a_transport_glyph_follows_the_interface_size() {
+            const saved = Theme.ts.uiScale
+            const named = transportC.createObject(scene, { host: { type: "prev", doc: { glyph: 11, size: 26 } } })
+            const fallback = transportC.createObject(scene, { host: { type: "next", doc: { size: 26 } } })
+            try {
+                for (const k of [1, 1.6, 0.8]) {
+                    Theme.ts.uiScale = k; Theme.tsChanged()
+                    compare(named.glyphSize, Theme.ctl(11), "named at " + k)
+                    compare(fallback.glyphSize, Theme.ctl(26 * 0.62), "fallback at " + k)
+                }
+            } finally {
+                Theme.ts.uiScale = saved; Theme.tsChanged()
+                named.destroy(); fallback.destroy()
+            }
+        }
         // A drop below nought raises the bottom line into the cells: the
         // circle's bottom is at centre + r + drop, so r 10 and drop -6 put
         // it 4 px under the centre, and the side steps up to meet it.
@@ -467,6 +507,7 @@ Item {
         }
     }
     Component { id: flexC; BarLayout { height: 40 } }
+    Component { id: transportC; TransportCell {} }
     // the main bar under a framed window: a band over its foot; the mini bar's over both ends
     QtObject {
         id: fakeBar

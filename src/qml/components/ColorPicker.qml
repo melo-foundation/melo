@@ -847,6 +847,8 @@ MeloWindow {
         picker.load(entry, ctx)
         openedText = skipUnchanged ? valueText(currentValue()) : ""
         tintInfo = ctx && ctx.tint ? ctx.tint : null
+        // blurred behind, the tint popup too
+        applyGlass()
         if (single) {
             // its content's size, beside the control that opened it; the
             // compositor keeps a popup on screen
@@ -865,7 +867,6 @@ MeloWindow {
             return
         }
         sizeForMode()
-        applyGlass()
         visible = true
         requestActivate()
     }
@@ -946,33 +947,19 @@ MeloWindow {
         function onVisibleChanged() { if (!picker.transientParent.visible) picker.reject() }
     }
 
-    Row {
+    ChoiceStrip {
         id: modeRow
         objectName: "pickerMode"
         parent: picker.titleTools
         anchors.verticalCenter: parent.verticalCenter
-        spacing: Theme.gap(3)
         // hidden where Simple could not edit the entry anyway
         visible: picker.canDye && !picker.single && (picker.blendable || picker.adaptable)
-        Repeater {
-            model: ["simple", "advanced"]
-            Surface {
-                required property string modelData
-                objectName: "pickerMode_" + modelData
-                readonly property bool on: picker.advanced === (modelData === "advanced")
-                width: Theme.ctl(52); height: Theme.ctl(16)
-                radius: Theme.radiusSm
-                role: on ? "accent" : Theme.faceOf("segment", mMa.containsMouse)
-                Text {
-                    anchors.centerIn: parent
-                    text: parent.modelData
-                    color: parent.on ? Theme.onFill(parent.color) : Theme.textDim
-                    font { pixelSize: Theme.fs(9); family: Theme.fontFamily }
-                }
-                MouseArea { id: mMa; anchors.fill: parent; hoverEnabled: true
-                            onClicked: picker.setAdvanced(parent.modelData === "advanced") }
-            }
-        }
+        model: ["simple", "advanced"]
+        prefix: "pickerMode_"
+        value: picker.advanced ? "advanced" : "simple"
+        fontSize: 9
+        rowHeight: Theme.ctl(18)
+        onPicked: (choice) => picker.setAdvanced(choice === "advanced")
     }
     // Everything below the title bar. Only a container: the picker's own
     // state is on the window, which is what a call site holds.
@@ -1767,7 +1754,7 @@ MeloWindow {
                     Item {
                         objectName: "pickerSpace"
                         width: parent.width
-                        height: Theme.ctl(24)
+                        height: Math.max(Theme.ctl(24), spStrip.implicitHeight)
                         visible: picker.advanced && picker.styled && !(picker.sourceMode === "image" && picker.imageFit === 5)
                         InkText {
                             id: spName
@@ -1777,35 +1764,18 @@ MeloWindow {
                             ink: "textDim"
                             font { pixelSize: Theme.fs(11); family: Theme.fontFamily }
                         }
-                        Row {
+                        ChoiceStrip {
+                            id: spStrip
                             anchors.left: spName.right
                             anchors.leftMargin: Theme.gap(8)
                             anchors.right: parent.right
                             anchors.verticalCenter: parent.verticalCenter
-                            spacing: Theme.gap(3)
-                            Repeater {
-                                model: Theme.fillSpaces
-                                Surface {
-                                    required property string modelData
-                                    objectName: "pickerSpace_" + modelData
-                                    readonly property bool on: picker.layerSpace === modelData
-                                    width: (parent.width - Theme.gap(6)) / 3; height: Theme.ctl(20)
-                                    radius: Theme.radiusSm
-                                    role: on ? "accent" : Theme.faceOf("segment", spMa.containsMouse)
-                                    borderWidth: 1; borderRole: on ? "accent" : "border"
-                                    Text {
-                                        anchors.centerIn: parent
-                                        text: parent.modelData
-                                        color: parent.on ? Theme.onFill(parent.color) : Theme.textDim
-                                        font { pixelSize: Theme.fs(9); family: Theme.fontFamily }
-                                    }
-                                    MouseArea {
-                                        id: spMa
-                                        anchors.fill: parent; hoverEnabled: true
-                                        onClicked: { picker.layerSpace = parent.modelData; picker.livePreview() }
-                                    }
-                                }
-                            }
+                            fill: true
+                            fontSize: 9
+                            model: Theme.fillSpaces
+                            prefix: "pickerSpace_"
+                            value: picker.layerSpace
+                            onPicked: (choice) => { picker.layerSpace = choice; picker.livePreview() }
                         }
                     }
 
@@ -1816,7 +1786,7 @@ MeloWindow {
                     Item {
                         objectName: "pickerMask"
                         width: parent.width
-                        height: Theme.ctl(24)
+                        height: Math.max(Theme.ctl(24), mkStrip.implicitHeight)
                         visible: picker.advanced && picker.showSources
                         InkText {
                             id: mkName
@@ -1826,36 +1796,18 @@ MeloWindow {
                             ink: "textDim"
                             font { pixelSize: Theme.fs(11); family: Theme.fontFamily }
                         }
-                        Row {
+                        ChoiceStrip {
+                            id: mkStrip
                             anchors.left: mkName.right
                             anchors.leftMargin: Theme.gap(8)
                             anchors.right: parent.right
                             anchors.verticalCenter: parent.verticalCenter
-                            spacing: Theme.gap(3)
-                            Repeater {
-                                model: Theme.maskModes
-                                Surface {
-                                    required property string modelData
-                                    objectName: "pickerMask_" + modelData
-                                    readonly property bool on: picker.layerMask === modelData
-                                    width: (parent.width - Theme.gap(6)) / 3
-                                    height: Theme.ctl(20)
-                                    radius: Theme.radiusSm
-                                    role: on ? "accent" : Theme.faceOf("segment", mkMa.containsMouse)
-                                    borderWidth: 1; borderRole: on ? "accent" : "border"
-                                    Text {
-                                        anchors.centerIn: parent
-                                        text: parent.modelData
-                                        color: parent.on ? Theme.onFill(parent.color) : Theme.textDim
-                                        font { pixelSize: Theme.fs(9); family: Theme.fontFamily }
-                                    }
-                                    MouseArea {
-                                        id: mkMa
-                                        anchors.fill: parent; hoverEnabled: true
-                                        onClicked: { picker.layerMask = parent.modelData; picker.livePreview() }
-                                    }
-                                }
-                            }
+                            fill: true
+                            fontSize: 9
+                            model: Theme.maskModes
+                            prefix: "pickerMask_"
+                            value: picker.layerMask
+                            onPicked: (choice) => { picker.layerMask = choice; picker.livePreview() }
                         }
                     }
 

@@ -81,9 +81,9 @@ Item {
 
         // taller than half the screen and shorter than it: whole, no scrolling
         function test_a_list_that_fits_opens_whole() {
-            const n = Math.ceil(dm.Screen.desktopAvailableHeight * 0.7 / dm.heightOf({ picture: "variant:background:p" }))
+            const n = Math.ceil(dm.Screen.desktopAvailableHeight * 0.7 / dm.heightOf({ picture: "variant:palette:p" }))
             const rows = []
-            for (let i = 0; i < n; ++i) rows.push({ label: "Style " + i, picture: "variant:background:p" + i, act: () => {} })
+            for (let i = 0; i < n; ++i) rows.push({ label: "Style " + i, picture: "variant:palette:p" + i, act: () => {} })
             dm.openAt(root.Window.window, 0, 40, rows, null)
             verify(dm.listH > dm.Screen.desktopAvailableHeight * 0.5, "list " + dm.listH)
             verify(dm.listH < dm.Screen.desktopAvailableHeight, "list " + dm.listH)
@@ -91,6 +91,61 @@ Item {
             const fl = findChild(dm.contentItem, "menuFlick")
             tryVerify(() => fl.height >= fl.contentHeight - 0.5, 1000, "view " + fl.height + " of " + fl.contentHeight)
             verify(!fl.interactive)
+        }
+
+        function backgrounds(n) {
+            const rows = []
+            for (let i = 0; i < n; ++i) rows.push({ label: "Background " + i, picture: "variant:background:bi-bg-" + i,
+                                                    check: i === 4, act: () => {} })
+            return rows
+        }
+        function rowsOf() { return findAll(dm.contentItem, x => x.objectName === "menuRow") }
+
+        // backgrounds are three tiles a row, the label under the picture
+        function test_backgrounds_are_a_grid() {
+            dm.openAt(root.Window.window, 0, 40, backgrounds(13), null)
+            verify(dm.tiles)
+            compare(dm.listH, Math.ceil(13 / 3) * dm.tileH)
+            compare(dm.height, dm.listH + Theme.inset("menu", "top") + Theme.inset("menu", "bottom"))
+            const r = rowsOf()
+            compare(r.length, 13)
+            tryVerify(() => r[1].x > 0 && r[3].x === 0 && r[3].y === dm.tileH, 1000, "tiles " + r[1].x + " " + r[3].x + "," + r[3].y)
+            compare(r[12].y, 4 * dm.tileH)
+            for (const t of r) {
+                verify(t.width * 3 <= t.parent.width + 0.5, "tile " + t.width + " of " + t.parent.width)
+                const pic = findChild(t, "menuPicture")
+                verify(t.label.y >= pic.y + pic.height, "label under the picture")
+                verify(t.label.width >= t.label.implicitWidth - 0.5, "label elided " + t.label.text)
+            }
+        }
+
+        function test_the_grid_moves_by_rows() {
+            dm.openAt(root.Window.window, 0, 40, backgrounds(13), null)
+            compare(dm.hi, 4)
+            keyClick(Qt.Key_Down); compare(dm.hi, 7)
+            keyClick(Qt.Key_Right); compare(dm.hi, 8)
+            keyClick(Qt.Key_Up); compare(dm.hi, 5)
+            keyClick(Qt.Key_Left); compare(dm.hi, 4)
+            dm.hi = 11
+            keyClick(Qt.Key_Down); compare(dm.hi, 11)
+        }
+
+        // theme pictures, other styles and plain rows stay one column
+        function test_other_lists_stay_a_column() {
+            const lists = [[{ label: "Dark", picture: "dark", act: () => {} }, { label: "Light", picture: "light", act: () => {} },
+                            { label: "Noir", picture: "noir", act: () => {} }, { label: "Aqua", picture: "aqua", act: () => {} }],
+                           [{ label: "Bar", picture: "variant:player:a", act: () => {} }, { label: "Deck", picture: "variant:player:b", act: () => {} }],
+                           [{ label: "One", act: () => {} }, { label: "Two", act: () => {} }, { label: "Three", act: () => {} }],
+                           backgrounds(3).concat([{ label: "Save as…", rule: true, act: () => {} }])]
+            for (const l of lists) {
+                dm.openAt(root.Window.window, 0, 40, l, null)
+                verify(!dm.tiles)
+                compare(dm.listH, l.reduce((h, a) => h + dm.heightOf(a), 0))
+                const r = rowsOf()
+                tryVerify(() => r.every((t, i) => t.x === 0 && t.width === t.parent.width
+                                                  && (i === 0 ? t.y === 0 : t.y === r[i - 1].y + r[i - 1].height)), 1000, "not one column")
+                dm.close()
+            }
         }
 
         function test_a_heading_is_skipped() {

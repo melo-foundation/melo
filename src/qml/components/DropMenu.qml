@@ -56,13 +56,27 @@ Window {
         default: return { w: Theme.sp(200), h: Theme.sp(84) }
         }
     }
+    // a list of backgrounds only is a grid of tiles, the label under each
+    function isTiles(list) { return list.length > 0 && list.every(a => a.picture !== undefined && picKind(a.picture) === "background") }
+    readonly property bool tiles: isTiles(actions)
+    readonly property int cols: tiles ? 3 : 1
+    readonly property real tileH: picSize("variant:background:").h + Theme.gap(6) + Theme.gap(4) + Theme.sp(18) + Theme.gap(6)
     readonly property real maxH: Math.max(rowH * 6, Screen.desktopAvailableHeight - Theme.gap(16)
                                           - Theme.inset("menu", "top") - Theme.inset("menu", "bottom"))
     function heightOf(a) {
+        if (tiles) return tileH
         return (a.heading === true ? Theme.sp(24) : a.picture !== undefined ? picSize(a.picture).h + Theme.gap(8) : rowH)
                + (a.rule === true ? Theme.gap(5) : 0)
     }
-    readonly property real listH: actions.reduce((h, a) => h + heightOf(a), 0)
+    readonly property real listH: tiles ? Math.ceil(actions.length / cols) * tileH
+                                        : actions.reduce((h, a) => h + heightOf(a), 0)
+    // where row i starts in the list
+    function topOf(i) {
+        if (tiles) return Math.floor(i / cols) * tileH
+        let top = 0
+        for (let k = 0; k < i; ++k) top += heightOf(actions[k])
+        return top
+    }
     // From the list, not from the column. The column's rows are built when
     // the model is assigned and its height follows a frame later, and the
     // compositor places a popup once, with the size it has when it is mapped.
@@ -86,7 +100,16 @@ Window {
     function fitWidth(actionList) {
         if (actions !== actionList) actions = actionList
         let w = 100
-        for (let i = 0; i < menuColumn.children.length; ++i) {
+        if (tiles) {
+            // every tile as wide as the widest picture or label
+            let t = picSize("variant:background:").w
+            for (let i = 0; i < menuColumn.children.length; ++i) {
+                const label = menuColumn.children[i].label
+                if (label) t = Math.max(t, Math.ceil(label.implicitWidth) + Theme.ctl(10) + Theme.gap(4))
+            }
+            w = cols * (t + 2 * Theme.gap(6)) + Math.ceil(pop.contentItem.width - menuColumn.width) + 1
+        }
+        else for (let i = 0; i < menuColumn.children.length; ++i) {
             const row = menuColumn.children[i], label = row.label
             if (!label) continue
             // all from one layout pass, whatever width it ran at
@@ -123,8 +146,7 @@ Window {
         place()
         // the arrows start on the ticked row, scrolled to the middle
         hi = actionList.findIndex(a => a.check === true)
-        let top = 0
-        for (let i = 0; i < hi; ++i) top += heightOf(actionList[i])
+        const top = topOf(hi)
         const viewH = Math.min(maxH, listH)
         menuFlick.contentY = hi < 0 ? 0 : Math.max(0, Math.min(listH - viewH, top - viewH / 2))
         visible = true
@@ -157,6 +179,13 @@ Window {
             if (actions[i].heading !== true) { hi = i; show(i); return }
         }
     }
+    // up and down in a grid go a row of tiles, stopping at its ends
+    function stepRow(d) {
+        if (!tiles) { step(d); return }
+        if (hi < 0) { step(d); return }
+        const j = hi + d * cols
+        if (j >= 0 && j < actions.length) { hi = j; show(j) }
+    }
     function show(i) {
         const r = menuColumn.children[i]
         if (!r) return
@@ -179,8 +208,10 @@ Window {
     Item {
         id: keys
         focus: true
-        Keys.onUpPressed: pop.step(-1)
-        Keys.onDownPressed: pop.step(1)
+        Keys.onUpPressed: pop.stepRow(-1)
+        Keys.onDownPressed: pop.stepRow(1)
+        Keys.onLeftPressed: if (pop.tiles) pop.step(-1)
+        Keys.onRightPressed: if (pop.tiles) pop.step(1)
         Keys.onReturnPressed: pop.activate(pop.hi)
         Keys.onEnterPressed: pop.activate(pop.hi)
         Keys.onEscapePressed: pop.close()
@@ -210,9 +241,10 @@ Window {
             WheelScroll { parent: menuFlick; target: menuFlick }
             boundsBehavior: Flickable.StopAtBounds
             ScrollBar.vertical: ScrollBar { policy: parent.interactive ? ScrollBar.AsNeeded : ScrollBar.AlwaysOff }
-        Column {
+        Grid {
             id: menuColumn
             width: parent.width
+            columns: pop.cols
 
             Repeater {
                 model: pop.actions
@@ -225,10 +257,12 @@ Window {
                     readonly property bool rule: modelData.rule === true
                     readonly property bool heading: modelData.heading === true
                     readonly property bool hasPicture: modelData.picture !== undefined
-                    readonly property real ruleH: rule ? Theme.gap(5) : 0
+                    // from the list itself: the rows are built before pop.tiles follows it
+                    readonly property bool tile: pop.isTiles(pop.actions)
+                    readonly property real ruleH: rule && !tile ? Theme.gap(5) : 0
                     readonly property Item frame: rowFrame
                     readonly property Item label: rowLabel
-                    width: menuColumn.width
+                    width: tile ? Math.floor(menuColumn.width / pop.cols) : menuColumn.width
                     height: pop.heightOf(modelData)
                     // the hairline is outside the row's frame and hit area, centred in its gap
                     Rectangle { objectName: "menuRule"; visible: rowItem.rule; width: parent.width; height: 1
@@ -256,9 +290,11 @@ Window {
                             id: rowPic
                             objectName: "menuPicture"
                             visible: rowItem.hasPicture
-                            anchors.verticalCenter: parent.verticalCenter
-                            anchors.left: rowChip.right
-                            anchors.leftMargin: visible ? Theme.gap(6) : 0
+                            anchors.verticalCenter: rowItem.tile ? undefined : parent.verticalCenter
+                            anchors.left: rowItem.tile ? parent.left : rowChip.right
+                            anchors.leftMargin: rowItem.tile ? Math.round((parent.width - width) / 2) : visible ? Theme.gap(6) : 0
+                            anchors.top: rowItem.tile ? parent.top : undefined
+                            anchors.topMargin: Theme.gap(6)
                             readonly property var size: rowItem.hasPicture ? pop.picSize(modelData.picture) : ({ w: 0, h: 0 })
                             readonly property string kind: rowItem.hasPicture ? pop.picKind(modelData.picture) : ""
                             width: visible ? size.w : 0; height: size.h
@@ -297,11 +333,20 @@ Window {
                         }
                         InkText {
                             id: rowLabel
-                            anchors.verticalCenter: parent.verticalCenter
-                            anchors.left: rowPic.right
-                            anchors.leftMargin: rowChip.visible || rowPic.visible ? Theme.gap(6) : Theme.gap(10)
-                            anchors.right: rowCheck.left
+                            anchors.verticalCenter: rowItem.tile ? undefined : parent.verticalCenter
+                            anchors.left: rowItem.tile ? parent.left : rowPic.right
+                            anchors.leftMargin: rowItem.tile ? Math.round((parent.width - tileW + tickW) / 2)
+                                              : rowChip.visible || rowPic.visible ? Theme.gap(6) : Theme.gap(10)
+                            anchors.right: rowItem.tile ? undefined : rowCheck.left
                             anchors.rightMargin: Theme.gap(6)
+                            // a tile's label: centred under the picture with its tick
+                            readonly property real tickW: rowCheck.visible ? rowCheck.width + Theme.gap(4) : 0
+                            readonly property real tileW: Math.min(implicitWidth, parent.width - 2 * Theme.gap(6) - tickW)
+                            anchors.top: rowItem.tile ? rowPic.bottom : undefined
+                            anchors.topMargin: Theme.gap(4)
+                            width: rowItem.tile ? tileW : undefined
+                            height: rowItem.tile ? Theme.sp(18) : implicitHeight
+                            verticalAlignment: Text.AlignVCenter
                             elide: Text.ElideRight
                             text: modelData.label
                             ink: rowItem.heading ? "textFaint" : pop.hi === rowItem.index ? "textOnHover" : "text"
@@ -312,9 +357,9 @@ Window {
                         Icon {
                             id: rowCheck
                             objectName: "menuCheck"
-                            anchors.verticalCenter: parent.verticalCenter
-                            anchors.right: parent.right
-                            anchors.rightMargin: Theme.gap(8)
+                            anchors.verticalCenter: rowItem.tile ? rowLabel.verticalCenter : parent.verticalCenter
+                            anchors.right: rowItem.tile ? rowLabel.left : parent.right
+                            anchors.rightMargin: rowItem.tile ? Theme.gap(4) : Theme.gap(8)
                             visible: modelData.check === true
                             width: visible ? Theme.ctl(10) : 0
                             size: Theme.glyph(10)

@@ -3,7 +3,7 @@
 
 // ---- undo ------------------------------------------------------------------
 // ui keys a step restores as they were, or clears
-static const char* kDraftKeys[] = {"themeSwatches", "tints", "themePresets", "presetEdits", "colourMode"};
+static const char* kDraftKeys[] = {"themeSwatches", "tints", "themePresets", "presetEdits", "colourMode", "customColours"};
 QVariantMap ThemeStore::draftSnapshot() const {
     QVariantMap over;
     for (const QString& part : lookParts())
@@ -119,16 +119,160 @@ QVariantMap ThemeStore::themeResolved(const QString& id) const {
         return QVariantMap{{"palette", resolvedPalette_}, {"settings", shiftedSettings(shownSettings_, shownTints_)}};
     return themeSaved(id);
 }
-// a theme as its file has it, edits on the worn one left out; a style on the
-// worn theme as saved
+static QVariantMap lookOf(const QVariantMap& r) {
+    QVariantMap settings;
+    const QVariantMap op = r.value("settings").toMap().value("opacity").toMap();
+    if (op.contains(QStringLiteral("window"))) settings[QStringLiteral("opacity")] = QVariantMap{{"window", op.value("window")}};
+    return QVariantMap{{"palette", QVariantMap{{"window", r.value("palette").toMap().value("window")}}}, {"settings", settings}};
+}
+QVariantMap ThemeStore::resolvedLook(const QString& id) const { return lookOf(themeSaved(id)); }
+QVariantMap ThemeStore::themeLook(const QString& id) const {
+    // the worn theme's edits show; the rest are as saved, read once per content
+    if (id == activeId_) return lookOf(themeResolved(id));
+    // a built-in as shipped: Hi-Fi's took 46-91 ms to resolve
+    if (const ListedTheme* e = listed(id); e && e->builtIn && !e->ownPresets) {
+        static const QJsonObject shipped = QJsonDocument::fromJson(QByteArray(kBuiltInLooks)).object();
+        if (shipped.contains(id)) return shipped.value(id).toObject().toVariantMap();
+    }
+    const QByteArray key = lookKey(id);
+    if (key.isEmpty()) return resolvedLook(id);
+    readLooks();
+    if (auto c = looks_.constFind(key); c != looks_.constEnd()) return *c;
+    const QVariantMap l = resolvedLook(id);
+    looks_.insert(key, l);
+    if (!looksQueued_) {
+        looksQueued_ = true;
+        QTimer::singleShot(2000, this, [this] { looksQueued_ = false; writeLooks(); });
+    }
+    return l;
+}
+void ThemeStore::readLooks() const {
+    if (looksRead_) return;
+    looksRead_ = true;
+    QFile f(looksPath());
+    if (!f.open(QIODevice::ReadOnly)) return;
+    const QJsonObject o = QJsonDocument::fromJson(f.readAll()).object();
+    for (auto it = o.constBegin(); it != o.constEnd(); ++it) looks_.insert(it.key().toLatin1(), it.value().toObject().toVariantMap());
+}
+void ThemeStore::fillLooks(std::function<bool()> quiet) {
+    fillWhen_ = std::move(quiet);
+    fillAt_ = 0;
+    if (!fillTimer_) {
+        fillTimer_ = new QTimer(this);
+        fillTimer_->setSingleShot(true);
+        connect(fillTimer_, &QTimer::timeout, this, &ThemeStore::fillStep);
+    }
+    fillTimer_->start(1000);
+}
+// In list order, so the first tiles of All themes are ready first. Reading a
+// file and resolving its look are separate steps: Hi-Fi's are 19 and 46-91 ms.
+void ThemeStore::fillStep() {
+    if (fillWhen_ && !fillWhen_()) { fillTimer_->start(500); return; }
+    readLooks();
+    const qsizetype all = builtIns_.size() + userThemes_.size();
+    while (fillAt_ < all) {
+        const qsizetype i = fillAt_;
+        const bool builtIn = i < builtIns_.size();   // shipped, or resolved when the picker asks
+        const QString id = builtIn ? builtIns_[i].id : userThemes_[i - builtIns_.size()].id;
+        const QByteArray key = builtIn || id == activeId_ ? QByteArray() : lookKey(id);
+        if (key.isEmpty() || looks_.contains(key)) { ++fillAt_; fillRead_ = false; continue; }
+        QElapsedTimer clock;
+        clock.start();
+        const bool reading = !fillRead_;
+        if (reading) {
+            (void)findTheme(id);
+            fillRead_ = true;
+        } else {
+            (void)themeLook(id);
+            ++fillAt_;
+            fillRead_ = false;
+        }
+        if (qEnvironmentVariableIsSet("MELO_THEME_DEBUG"))
+            std::fprintf(stderr, "[theme] fill %s %s %.1f ms\n", reading ? "read" : "look", qPrintable(id), clock.nsecsElapsed() / 1e6);
+        fillTimer_->start(30);
+        return;
+    }
+    if (qEnvironmentVariableIsSet("MELO_THEME_DEBUG")) std::fprintf(stderr, "[theme] looks filled\n");
+}
+// the theme's own content, what it points at, and how a look is read
+QByteArray ThemeStore::lookKey(const QString& id) const {
+    const ListedTheme* e = listed(id);
+    if (!e || e->hash.isEmpty()) return {};
+    QCryptographicHash h(QCryptographicHash::Sha1);
+    h.addData(QByteArrayLiteral("look1|") + QCoreApplication::applicationVersion().toUtf8() + '|');
+    h.addData(e->hash);
+    for (const QJsonValue& v : e->parts) {
+        const ListedTheme* p = listed(v.toString());
+        h.addData(p ? p->hash : QByteArrayLiteral("-"));
+    }
+    return h.result().toHex();
+}
+QString ThemeStore::looksPath() const {
+    return QFileInfo(PictureBake::cacheRoot()).path() + QStringLiteral("/theme-looks.json");
+}
+// the looks of the themes there are now
+void ThemeStore::writeLooks() const {
+    QJsonObject o;
+    const auto add = [&](const ListedTheme& e) {
+        const QByteArray k = lookKey(e.id);
+        if (auto c = looks_.constFind(k); !k.isEmpty() && c != looks_.constEnd()) o.insert(QString::fromLatin1(k), QJsonObject::fromVariantMap(*c));
+    };
+    for (const ListedTheme& e : builtIns_) add(e);
+    for (const ListedTheme& e : userThemes_) add(e);
+    QDir().mkpath(QFileInfo(looksPath()).path());
+    QSaveFile f(looksPath());
+    if (f.open(QIODevice::WriteOnly)) { f.write(QJsonDocument(o).toJson(QJsonDocument::Compact)); f.commit(); }
+}
+// A theme whose default colours are the desktop's is drawn in its first other
+// default (Modern: Dark), with each desktop accent at its fallback: a tile never
+// reads the desktop's palette.
+QJsonObject ThemeStore::tileTheme(const QString& id) const {
+    QJsonObject t = findTheme(id);
+    const QJsonArray list = ThemePresets::colourPresets(t);
+    const QJsonObject def = ThemePresets::defaults(t);
+    const auto desktop = [](const QJsonObject& p) { return p.value("mode").toString() == QLatin1String("desktop"); };
+    if (!desktop(ThemePresets::findPreset(list, def.value("colours").toString()))) return t;
+    QJsonObject cp;
+    for (const char* k : {"dark", "light"}) {
+        const QJsonObject p = ThemePresets::findPreset(list, def.value(QLatin1String(k)).toString());
+        if (!p.isEmpty() && !desktop(p)) { cp = p; break; }
+    }
+    for (int i = 0; cp.isEmpty() && i < list.size(); ++i)
+        if (!desktop(list[i].toObject())) cp = list[i].toObject();
+    if (cp.isEmpty()) return t;
+    // a palette lent by another theme is drawn from a copy, as wornBase draws it
+    const QJsonObject src = paletteSource(t);
+    if (src != t) {
+        t["palette"] = src.value("palette");
+        for (const char* k : {"scopes", "tints", "shift"})
+            if (!t.contains(QLatin1String(k)) && src.contains(QLatin1String(k))) t[QLatin1String(k)] = src.value(QLatin1String(k));
+    }
+    t = ThemePresets::withColours(t, cp);
+    t = ThemePresets::withAdvanced(t, cp.value("advanced").toArray(), def.value("transparency").toString(),
+                                   cp.value("mode").toString(), merged(defaults_, themeSettingsOf(t)));
+    QJsonArray tints = t.value("tints").toArray();
+    for (QJsonValueRef v : tints) {
+        QJsonObject o = v.toObject();
+        const QString c = o.value("colour").toString();
+        if (c.startsWith(QLatin1String("systemaccent:"))) { o["colour"] = c.mid(13); v = o; }
+    }
+    t["tints"] = tints;
+    return t;
+}
+// a theme as its file has it, in its own colours: no edits, picks, Mode,
+// Amount or transparency, so only a save moves its tile; a style on the worn
+// theme as saved
 QVariantMap ThemeStore::themeSaved(const QString& id) const {
-    if (id.startsWith(QLatin1String("variant:"))) return withStyle(id, themeSaved(activeId_), baseTints(activeId_));
-    QJsonObject s = merged(defaults_, themeSettingsOf(id == activeId_ ? wornTheme() : findTheme(id)));
+    const bool style = id.startsWith(QLatin1String("variant:"));
+    const QJsonObject theme = tileTheme(style ? activeId_ : id);
+    const QJsonArray tints = tintsOf(paletteSource(theme));
+    QJsonObject s = merged(defaults_, themeSettingsOf(theme));
     // size and behaviour are the profile's, whichever theme is shown
     for (const char* p : {"size", "behaviour"})
         for (const QString& k : keysFor(QLatin1String(p)))
             if (mergedSettings_.contains(k)) s[k] = QJsonValue::fromVariant(mergedSettings_[k]);
-    return QVariantMap{{"palette", themePalette(id)}, {"settings", shiftedSettings(s.toVariantMap(), baseTints(id))}};
+    const QVariantMap r{{"palette", drawnPalette(themeTree(theme), tints)}, {"settings", shiftedSettings(s.toVariantMap(), tints)}};
+    return style ? withStyle(id, r, tints) : r;
 }
 QVariantMap ThemeStore::withStyle(const QString& id, QVariantMap r, const QJsonArray& tints) const {
     const int a = id.indexOf(QLatin1Char(':')), b = id.indexOf(QLatin1Char(':'), a + 1);

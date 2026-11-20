@@ -46,10 +46,11 @@ class FakeThemes : public QObject {
     Q_PROPERTY(QString wornColour READ wornColour NOTIFY presetsChanged)
     Q_PROPERTY(QString wornTransparency MEMBER glass NOTIFY presetsChanged)
     Q_PROPERTY(bool colourCustom MEMBER off NOTIFY themeChanged)
-    Q_PROPERTY(bool transparencyCustom MEMBER off NOTIFY themeChanged)
+    Q_PROPERTY(bool transparencyCustom MEMBER glassCustom NOTIFY themeChanged)
 public:
     QString activeId = "modern", colourMode = "dark", lightPick = "light", darkPick = "dark", glass = "solid";
-    bool off = false;
+    bool off = false, glassCustom = false;
+    QStringList glassIds{"solid", "frosted", "clear"};   // the transparency presets
     QString desktop = "#606060";   // the desktop colour the swatches show
     QSet<QString> edited;   // the parts edited since the theme was picked
     const QMap<QString, QString> playerOf{{"modern", "rows"}, {"gel", "gel-player"}, {"hifi", "hifi-deck"}};
@@ -67,7 +68,12 @@ public:
         if (activeId == "gel") return {preset("aqua", "Aqua", "light"), preset("aqua-dark", "Aqua Dark", "dark")};
         return {preset("light", "Light", "light"), preset("dark", "Dark", "dark"), preset("midnight", "Midnight", "dark")};
     }
-    QVariantList transparencyPresets() const { return {QVariantMap{{"id", "solid"}, {"name", "Solid"}}}; }
+    QVariantList transparencyPresets() const {
+        QVariantList out;
+        for (const QString& id : glassIds) out << QVariantMap{{"id", id}, {"name", id.left(1).toUpper() + id.mid(1)}};
+        return out;
+    }
+    void setGlass(const QStringList& ids, const QString& worn) { glassIds = ids; glass = worn; emit presetsChanged(); }
     QString wornColour() const { return colourMode == "light" ? lightPick : darkPick; }
     // Hi-Fi's own player is no preset
     Q_INVOKABLE QString matchingPreset(const QString& kind) const {
@@ -94,7 +100,8 @@ public:
         (kind == "light" ? lightPick : darkPick) = id;
         emit presetsChanged();
     }
-    Q_INVOKABLE void pickTransparency(const QString& id) { glass = id; emit presetsChanged(); }
+    QStringList glassPicks;
+    Q_INVOKABLE void pickTransparency(const QString& id) { glassPicks << id; glass = id; emit presetsChanged(); }
     void moveDesktop(const QString& c) { desktop = c; emit presetsChanged(); }
 signals:
     void themeChanged();
@@ -153,6 +160,8 @@ private slots:
         themes_.desktop = "#606060";
         themes_.activeId = "modern"; themes_.lightPick = "light"; themes_.darkPick = "dark";
         themes_.edited.clear();
+        themes_.glassIds = {"solid", "frosted", "clear"}; themes_.glass = "solid";
+        themes_.glassCustom = false; themes_.glassPicks.clear();
         settings_.ui.clear();
         engine_ = std::make_unique<QQmlEngine>();
         engine_->rootContext()->setContextProperty("Settings", &settings_);
@@ -320,6 +329,62 @@ private slots:
         QMetaObject::invokeMethod(o.get(), "open", Q_ARG(QVariant, QVariant(QStringLiteral("appearance"))));
         QTest::qWait(50);
         keepsSwatches(o.get());
+    }
+    // Transparency: a segment per preset, a pick goes to the store and keeps the
+    // segments, Custom keeps the worn one marked, and past four presets it is a list.
+    // Settings lays out no width over the stand-ins, so its pick is the control's signal.
+    void transparencySegments(QObject* window, const char* customProp, bool click) {
+        QQuickItem* seg = findIn(window, "transparencySegment");
+        QQuickItem* list = findIn(window, "transparencyPick");
+        QQuickItem* row = findIn(window, "presetRow:transparency");
+        QVERIFY(seg && list && row);
+        QVERIFY(seg->isVisible());
+        QVERIFY(!list->isVisible());
+        QPointer<QQuickItem> solid = findItem(seg, "transparency:solid"), frosted = findItem(seg, "transparency:frosted");
+        QVERIFY(solid && frosted && findItem(seg, "transparency:clear"));
+        QVERIFY(solid->property("active").toBool());
+        if (click)
+            QTest::mouseClick(frosted->window(), Qt::LeftButton, {},
+                              frosted->mapToScene(QPointF(frosted->width() / 2, frosted->height() / 2)).toPoint());
+        else
+            QMetaObject::invokeMethod(seg, "picked", Q_ARG(QString, QString("frosted")));
+        QCOMPARE(themes_.glassPicks, QStringList{"frosted"});
+        QTest::qWait(20);
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+        QVERIFY2(solid && frosted, "a pick rebuilt the segments");
+        QVERIFY(frosted->property("active").toBool());
+        QVERIFY(!solid->property("active").toBool());
+
+        const qreal h = row->height();
+        QCOMPARE(row->property(customProp).toString(), QString());
+        themes_.glassCustom = true;
+        emit themes_.themeChanged();
+        QCOMPARE(row->property(customProp).toString(), QString("Custom"));
+        QVERIFY(frosted->property("active").toBool());
+        QCOMPARE(row->height(), h);
+
+        themes_.setGlass({"a", "b", "c", "d", "e"}, "c");
+        QVERIFY(list->isVisible());
+        QVERIFY(!seg->isVisible());
+        QCOMPARE(list->property("label").toString(), QString("Custom"));
+        QCOMPARE(row->property(customProp).toString(), QString());
+        themes_.glassCustom = false;
+        emit themes_.themeChanged();
+        QCOMPARE(list->property("label").toString(), QString("C"));
+    }
+    void onboardingTransparencySegments() {
+        std::unique_ptr<QObject> o(make("import QtQuick\nimport \"components\"\nOnboardingWindow { }"));
+        QVERIFY(o);
+        QMetaObject::invokeMethod(o.get(), "open");
+        QTest::qWait(50);
+        transparencySegments(o.get(), "value", true);
+    }
+    void appearanceTransparencySegments() {
+        std::unique_ptr<QObject> o(make("import QtQuick\nimport \"components\"\nSettingsWindow { }"));
+        QVERIFY(o);
+        QMetaObject::invokeMethod(o.get(), "open", Q_ARG(QVariant, QVariant(QStringLiteral("appearance"))));
+        QTest::qWait(50);
+        transparencySegments(o.get(), "desc", false);
     }
 };
 

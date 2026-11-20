@@ -27,8 +27,8 @@ public:
     }
 };
 
-// ThemeStore wearing presets: the picks, Light/Dark/Auto, Custom edits kept
-// per preset, Amount, Transparency effects and Blur. A real ThemeStore with
+// ThemeStore wearing presets: the picks, Light/Dark/Auto, Custom colours kept
+// per row, Amount, Transparency effects and Blur. A real ThemeStore with
 // the bundled themes over a temp MELO_CONFIG_DIR.
 class TestThemePresetsStore : public QObject {
     Q_OBJECT
@@ -48,6 +48,11 @@ class TestThemePresetsStore : public QObject {
     QVariantMap stash(const QString& preset) const {
         return settings_->uiGet("presetEdits").toMap().value("modern").toMap().value(preset).toMap();
     }
+    // a row's Custom as kept while another preset is worn
+    QVariantMap custom(const QString& slot) const {
+        return settings_->uiGet("customColours").toMap().value("modern").toMap().value(slot).toMap();
+    }
+    QVariantMap customRow(const QString& row) const { return store_->colourCustoms().value(row).toMap(); }
     // the desktop flips light/dark through setColorScheme, as a platform theme takes it
     bool scheme(Qt::ColorScheme s) {
         QGuiApplication::styleHints()->setColorScheme(s);
@@ -73,7 +78,7 @@ private slots:
     }
     // every test starts on Modern as a fresh install wears it
     void init() {
-        QStringList clear{"paletteOverrides", "tints", "themePresets", "presetEdits", "colourMode",
+        QStringList clear{"paletteOverrides", "tints", "themePresets", "presetEdits", "colourMode", "customColours",
                           "transparencyAmount", "transparencyEffects", "blurMode"};
         clear += ThemePresets::transparencyKeys();
         settings_->uiApply({}, clear);
@@ -124,28 +129,75 @@ private slots:
         QVERIFY(!store_->transparencyCustom());
     }
 
-    void editMakesCustomAndStashes() {
+    // an edit is the row's Custom swatch; the preset it was made on stays as its file has it
+    void editAddsCustomSwatch() {
         store_->setColourMode(QStringLiteral("dark"));
         store_->pickColour(QStringLiteral("dark"), QStringLiteral("midnight"));
+        const QString original = colourOf("text");
+        QVERIFY(store_->colourCustoms().isEmpty());
         store_->setPaletteColor(QStringLiteral("text"), QStringLiteral("#ff0000"));
         QVERIFY(store_->colourCustom());
         QVERIFY(store_->dirty());
-        // leaving it keeps its edits, and the arriving preset is as its file has it
-        store_->pickColour(QStringLiteral("dark"), QStringLiteral("rose"));
-        QCOMPARE(store_->wornColour(), QStringLiteral("rose"));
+        QVariantMap c = customRow("dark");
+        QCOMPARE(c.value("id").toString(), QStringLiteral("custom"));
+        QCOMPARE(c.value("name").toString(), QStringLiteral("Custom"));
+        QVERIFY(c.value("picked").toBool());
+        QVERIFY(!c.value("swatch").toList().isEmpty());
+        QVERIFY(!store_->colourCustoms().contains("light"));
+        // the preset it was made on: the original, Custom kept beside it
+        store_->pickColour(QStringLiteral("dark"), QStringLiteral("midnight"));
+        QCOMPARE(store_->wornColour(), QStringLiteral("midnight"));
         QVERIFY(!store_->colourCustom());
         QVERIFY(!store_->dirty());
-        QCOMPARE(stash("midnight").value("paletteOverrides").toMap().value("text").toString(), QStringLiteral("#ff0000"));
-        // back: the edits again, the stash spent
+        QCOMPARE(colourOf("text"), original);
+        QVERIFY(stash("midnight").isEmpty());
+        QCOMPARE(custom("dark").value("from").toString(), QStringLiteral("midnight"));
+        QVERIFY(customRow("dark").contains("swatch"));
+        QVERIFY(!customRow("dark").value("picked").toBool());
+        // a tint edit goes the same way
+        const QString ground = colourOf("window");
+        store_->pickCustomColours(QStringLiteral("dark"));
+        store_->setTint(QStringLiteral("ground"), QStringLiteral("#7a1f4a"));
+        QCOMPARE(colourOf("window"), QStringLiteral("#ff7a1f4a"));
         store_->pickColour(QStringLiteral("dark"), QStringLiteral("midnight"));
+        QCOMPARE(colourOf("window"), ground);
+        QCOMPARE(colourOf("text"), original);
+        store_->pickCustomColours(QStringLiteral("dark"));
+        QCOMPARE(colourOf("window"), QStringLiteral("#ff7a1f4a"));
+        QCOMPARE(colourOf("text"), QStringLiteral("#ffff0000"));
+        store_->pickColour(QStringLiteral("dark"), QStringLiteral("midnight"));
+        // clicked again: still the original
+        store_->pickColour(QStringLiteral("dark"), QStringLiteral("midnight"));
+        QCOMPARE(colourOf("text"), original);
+        QVERIFY(!custom("dark").isEmpty());
+        // another preset keeps it too
+        store_->pickColour(QStringLiteral("dark"), QStringLiteral("rose"));
+        QVERIFY(!custom("dark").isEmpty());
+        // Custom again: its edits over Midnight
+        store_->pickCustomColours(QStringLiteral("dark"));
+        QCOMPARE(store_->wornColour(), QStringLiteral("midnight"));
         QVERIFY(store_->colourCustom());
         QCOMPARE(colourOf("text"), QStringLiteral("#ffff0000"));
-        QVERIFY(stash("midnight").value("paletteOverrides").toMap().isEmpty());
-        // the worn preset picked again drops its edits
-        store_->pickColour(QStringLiteral("dark"), QStringLiteral("midnight"));
+        QVERIFY(customRow("dark").value("picked").toBool());
+        QVERIFY(custom("dark").isEmpty());
+        // one step: undo is Rose again, Custom kept
+        store_->undo();
+        QCOMPARE(store_->wornColour(), QStringLiteral("rose"));
         QVERIFY(!store_->colourCustom());
-        QVERIFY(!store_->dirty());
-        QVERIFY(colourOf("text") != QStringLiteral("#ffff0000"));
+        QVERIFY(!custom("dark").isEmpty());
+        store_->redo();
+        QCOMPARE(colourOf("text"), QStringLiteral("#ffff0000"));
+        // an edit from another preset is the Custom now
+        store_->pickColour(QStringLiteral("dark"), QStringLiteral("rose"));
+        store_->setPaletteColor(QStringLiteral("text"), QStringLiteral("#00ff00"));
+        QVERIFY(custom("dark").isEmpty());
+        QCOMPARE(store_->colourCustoms().size(), 1);
+        store_->pickColour(QStringLiteral("dark"), QStringLiteral("midnight"));
+        QCOMPARE(custom("dark").value("from").toString(), QStringLiteral("rose"));
+        store_->pickCustomColours(QStringLiteral("dark"));
+        QCOMPARE(store_->wornColour(), QStringLiteral("rose"));
+        QCOMPARE(colourOf("text"), QStringLiteral("#ff00ff00"));
+        store_->pickColour(QStringLiteral("dark"), QStringLiteral("rose"));
 
         // transparency: an edit after a pick is Custom; another pick clears it
         store_->pickTransparency(QStringLiteral("frosted"));
@@ -218,6 +270,138 @@ private slots:
         QVERIFY(store_->colourCustom());
         QCOMPARE(colourOf("text"), QStringLiteral("#ffff0000"));
         QCOMPARE(live("fontWeight").toInt(), 400);
+    }
+
+    // a Custom saved as Light is a Light preset; under Auto with a dark desktop
+    // a pick of it in the Light row moves Mode to Light, as any pick there does
+    void savedLightSwatchIsListedUnderLight() {
+        QVERIFY2(scheme(Qt::ColorScheme::Dark), "the scheme flips through setColorScheme");
+        store_->setColourMode(QStringLiteral("auto"));
+        store_->pickColour(QStringLiteral("dark"), QStringLiteral("midnight"));
+        store_->setPaletteColor(QStringLiteral("text"), QStringLiteral("#ff0000"));
+        const QString id = store_->saveColourPreset(QStringLiteral("Paper"), QStringLiteral("light"));
+        QVERIFY(!id.isEmpty());
+        QCOMPARE(presetRow(store_->colourPresets(), id).value("mode").toString(), QStringLiteral("light"));
+        QCOMPARE(store_->lightPick(), id);
+        QCOMPARE(store_->darkPick(), QStringLiteral("midnight"));
+        // it stays worn
+        QCOMPARE(store_->colourMode(), QStringLiteral("light"));
+        QCOMPARE(store_->wornColour(), id);
+        QVERIFY(!store_->colourCustom());
+        QVERIFY(store_->colourCustoms().isEmpty());
+        QCOMPARE(colourOf("text"), QStringLiteral("#ffff0000"));
+        store_->setColourMode(QStringLiteral("auto"));
+        QCOMPARE(store_->wornColour(), QStringLiteral("midnight"));
+        store_->pickColour(QStringLiteral("light"), id);
+        QCOMPARE(store_->colourMode(), QStringLiteral("light"));
+        QCOMPARE(store_->wornColour(), id);
+        QCOMPARE(colourOf("text"), QStringLiteral("#ffff0000"));
+        store_->deletePreset(QStringLiteral("colours"), id);
+    }
+
+    // each row keeps its own Custom: a flip leaves it picked there, a pick in that row does not
+    void customPerRow() {
+        store_->setColourMode(QStringLiteral("dark"));
+        store_->pickColour(QStringLiteral("dark"), QStringLiteral("midnight"));
+        store_->setPaletteColor(QStringLiteral("text"), QStringLiteral("#ff0000"));
+        store_->setColourMode(QStringLiteral("light"));
+        QVERIFY(!store_->colourCustom());
+        QVERIFY(customRow("dark").value("picked").toBool());
+        QVERIFY(!store_->colourCustoms().contains("light"));
+        store_->setPaletteColor(QStringLiteral("text"), QStringLiteral("#0000ff"));
+        QVERIFY(customRow("light").value("picked").toBool());
+        QVERIFY(customRow("dark").value("picked").toBool());
+        // the Dark row's Custom from the Light row: Mode moves, the Light Custom kept picked there
+        store_->pickCustomColours(QStringLiteral("dark"));
+        QCOMPARE(store_->colourMode(), QStringLiteral("dark"));
+        QCOMPARE(store_->wornColour(), QStringLiteral("midnight"));
+        QCOMPARE(colourOf("text"), QStringLiteral("#ffff0000"));
+        QVERIFY(custom("light").value("worn").toBool());
+        // a preset picked in the Light row is that row's pick, its Custom kept unpicked
+        store_->pickColour(QStringLiteral("light"), QStringLiteral("light"));
+        QCOMPARE(store_->colourMode(), QStringLiteral("light"));
+        QVERIFY(!store_->colourCustom());
+        QVERIFY(!custom("light").value("worn").toBool());
+        QVERIFY(!custom("light").isEmpty());
+        QVERIFY(customRow("dark").value("picked").toBool());
+        store_->setColourMode(QStringLiteral("dark"));
+        QVERIFY(store_->colourCustom());
+        QCOMPARE(colourOf("text"), QStringLiteral("#ffff0000"));
+    }
+
+    // a one-kind theme has one Colours row and one Custom, keyed ""
+    void oneKindHasOneCustom() {
+        const QString night = oneKindDark();
+        store_->setActive(night);
+        store_->pickColour(QStringLiteral("dark"), QStringLiteral("ember"));
+        store_->setPaletteColor(QStringLiteral("text"), QStringLiteral("#ff0000"));
+        QVERIFY(customRow(QString()).value("picked").toBool());
+        store_->setColourMode(QStringLiteral("light"));
+        QVERIFY(store_->colourCustom());
+        store_->pickColour(QStringLiteral("dark"), QStringLiteral("moss"));
+        QVERIFY(!store_->colourCustom());
+        QVERIFY(!customRow(QString()).value("picked").toBool());
+        store_->pickCustomColours(QString());
+        QCOMPARE(store_->wornColour(), QStringLiteral("ember"));
+        QCOMPARE(colourOf("text"), QStringLiteral("#ffff0000"));
+        QCOMPARE(store_->colourMode(), QStringLiteral("light"));
+        store_->setActive(QStringLiteral("modern"));
+        store_->deleteTheme(night);
+        QVERIFY(!settings_->uiGet("customColours").toMap().contains(night));
+    }
+
+    // Custom stays with its theme across a switch; Discard drops it
+    void customStaysWithItsTheme() {
+        store_->setColourMode(QStringLiteral("dark"));
+        store_->pickColour(QStringLiteral("dark"), QStringLiteral("midnight"));
+        store_->setPaletteColor(QStringLiteral("text"), QStringLiteral("#ff0000"));
+        const QString night = oneKindDark();
+        store_->setActive(night);
+        QVERIFY(!store_->colourCustom());
+        QVERIFY(store_->colourCustoms().isEmpty());
+        store_->setActive(QStringLiteral("modern"));
+        QCOMPARE(store_->wornColour(), QStringLiteral("midnight"));
+        QVERIFY(!store_->colourCustom());
+        QVERIFY(!customRow("dark").value("picked").toBool());
+        store_->pickCustomColours(QStringLiteral("dark"));
+        QCOMPARE(colourOf("text"), QStringLiteral("#ffff0000"));
+        store_->discard();
+        QVERIFY(!store_->colourCustom());
+        QVERIFY(store_->colourCustoms().isEmpty());
+        QVERIFY(settings_->uiGet("customColours").toMap().value("modern").toMap().isEmpty());
+        store_->deleteTheme(night);
+    }
+
+    // an older melo's colour edits kept per preset: each row's newest is its Custom, the presets original
+    void olderStashesBecomeCustom() {
+        store_->setColourMode(QStringLiteral("dark"));
+        store_->pickColour(QStringLiteral("light"), QStringLiteral("light-blue"));
+        store_->pickColour(QStringLiteral("dark"), QStringLiteral("midnight"));
+        const QString original = colourOf("text");
+        const QVariantMap red{{"paletteOverrides", QVariantMap{{"text", "#ff0000"}}}};
+        const QVariantMap blue{{"paletteOverrides", QVariantMap{{"text", "#0000ff"}}}};
+        const QVariantMap glass{{"transparency", QVariantMap{{"blur", false}}}};
+        settings_->uiSet("presetEdits", QVariantMap{{"modern", QVariantMap{
+            {"rose", red}, {"light-blue", blue}, {"frosted", glass}}}});
+        QTRY_VERIFY(stash("rose").isEmpty());
+        QVERIFY(stash("light-blue").isEmpty());
+        QCOMPARE(stash("frosted"), glass);
+        QCOMPARE(custom("dark").value("from").toString(), QStringLiteral("rose"));
+        QVERIFY(!customRow("dark").value("picked").toBool());
+        // Light-Blue is the Light row's pick: its edits are that row's Custom, picked
+        QCOMPARE(custom("light").value("from").toString(), QStringLiteral("light-blue"));
+        QVERIFY(customRow("light").value("picked").toBool());
+        QCOMPARE(store_->wornColour(), QStringLiteral("midnight"));
+        QVERIFY(!store_->colourCustom());
+        QCOMPARE(colourOf("text"), original);
+        store_->pickColour(QStringLiteral("dark"), QStringLiteral("rose"));
+        QVERIFY(colourOf("text") != QStringLiteral("#ffff0000"));
+        store_->pickCustomColours(QStringLiteral("dark"));
+        QCOMPARE(store_->wornColour(), QStringLiteral("rose"));
+        QCOMPARE(colourOf("text"), QStringLiteral("#ffff0000"));
+        store_->setColourMode(QStringLiteral("light"));
+        QCOMPARE(store_->wornColour(), QStringLiteral("light-blue"));
+        QCOMPARE(colourOf("text"), QStringLiteral("#ff0000ff"));
     }
 
     void desktopPresetIgnoresFlip() {
@@ -325,6 +509,23 @@ private slots:
         QFile e(path);
         QVERIFY(e.open(QIODevice::ReadOnly));
         QCOMPARE(QJsonDocument::fromJson(e.readAll()).object()["settings"].toObject()["blur"].toBool(), true);
+        store_->deleteTheme(id);
+    }
+
+    // a theme saved as Light: its colours are one Light preset, worn as the theme's default
+    void saveAsLightIsALightTheme() {
+        store_->setColourMode(QStringLiteral("dark"));
+        store_->pickColour(QStringLiteral("dark"), QStringLiteral("midnight"));
+        const QString id = store_->saveThemeAs(QStringLiteral("Lit"), {{"mode", "light"}});
+        QVERIFY(!id.isEmpty());
+        const QVariantList cp = store_->colourPresets();
+        QCOMPARE(cp.size(), 1);
+        QCOMPARE(cp.first().toMap().value("mode").toString(), QStringLiteral("light"));
+        QCOMPARE(cp.first().toMap().value("name").toString(), QStringLiteral("Lit"));
+        QCOMPARE(store_->wornColour(), cp.first().toMap().value("id").toString());
+        QCOMPARE(colourOf("accent"), QStringLiteral("#ff4a9eff"));
+        QVERIFY(!store_->dirty());
+        store_->setActive(QStringLiteral("modern"));
         store_->deleteTheme(id);
     }
 
@@ -492,7 +693,8 @@ private slots:
         QGuiApplication::setPalette(light);
         QTRY_VERIFY(!store_->colourCustom());
         QCOMPARE(store_->wornColour(), QStringLiteral("light-blue"));
-        QCOMPARE(stash("midnight").value("paletteOverrides").toMap().value("text").toString(), QStringLiteral("#ff0000"));
+        QCOMPARE(custom("dark").value("paletteOverrides").toMap().value("text").toString(), QStringLiteral("#ff0000"));
+        QVERIFY(customRow("dark").value("picked").toBool());
         QVERIFY(colourOf("text") != QStringLiteral("#ffff0000"));
         QGuiApplication::setPalette(dark);
         QTRY_VERIFY(store_->colourCustom());
@@ -926,7 +1128,7 @@ private slots:
         store_->deleteTheme(id);
     }
 
-    // Save puts edits over a worn preset into that preset; the theme's own palette is not redrawn
+    // Save makes Custom colours a preset of their own; the theme's own palette is not redrawn
     void saveKeepsPresetEffectsOutOfTheTheme() {
         const QJsonObject card{{"colour", "#202020"}, {"layers", QJsonArray{QJsonObject{{"colour", "#303030"}}}}};
         const QJsonObject theme{
@@ -954,27 +1156,34 @@ private slots:
         QVERIFY(store_->saveActive());
         QVERIFY(!store_->dirty());
         const QJsonObject after = themeFile(id);
-        // the theme's own colours are as they were; the preset holds the edits
+        // the theme's own colours and Base are as they were; a new preset holds the edits
         QCOMPARE(after["palette"], before["palette"]);
-        // Base is the default preset: its tints are the theme's own too
-        QCOMPARE(after["tints"].toArray()[0].toObject()["colour"].toString(), QStringLiteral("#182028"));
+        QCOMPARE(after["tints"], before["tints"]);
         QVERIFY(!after["settings"].toObject().contains("fontWeight"));
         QCOMPARE(after["settings"].toObject()["cornerStyle"].toString(), QStringLiteral("squared"));
-        const QJsonObject preset = ThemePresets::findPreset(ThemePresets::colourPresets(after), QStringLiteral("base"));
+        QCOMPARE(ThemePresets::findPreset(ThemePresets::colourPresets(after), QStringLiteral("base")),
+                 ThemePresets::findPreset(ThemePresets::colourPresets(before), QStringLiteral("base")));
+        const QString saved = store_->wornColour();
+        QVERIFY(saved != QLatin1String("base"));
+        const QJsonObject preset = ThemePresets::findPreset(ThemePresets::colourPresets(after), saved);
+        QCOMPARE(preset["name"].toString(), QStringLiteral("Base 2"));
+        QCOMPARE(preset["mode"].toString(), QStringLiteral("dark"));
         QCOMPARE(preset["tints"].toObject()["ground"].toString(), QStringLiteral("#182028"));
         // worn again from the file: the layer once, the edits drawn
-        const QJsonObject worn = ThemePresets::wear(after, QStringLiteral("base"), {}, QStringLiteral("dark"));
+        const QJsonObject worn = ThemePresets::wear(after, saved, {}, QStringLiteral("dark"));
         QCOMPARE(worn["palette"].toObject()["card"].toObject()["layers"].toArray().size(), 2);
         QCOMPARE(store_->themeEntry(QStringLiteral("card")).toMap().value("layers").toList().size(), 2);
         QCOMPARE(colourOf("text"), QStringLiteral("#ffff0000"));
         QCOMPARE(colourOf("window"), QStringLiteral("#ff182028"));
         QCOMPARE(live("fontWeight").toInt(), 600);
-        // saved twice: nothing doubles
+        // saved twice: another preset, nothing doubles
         store_->setPaletteColor(QStringLiteral("text"), QStringLiteral("#00ff00"));
         QVERIFY(store_->saveActive());
         const QJsonObject again = themeFile(id);
         QCOMPARE(again["palette"], before["palette"]);
-        QCOMPARE(ThemePresets::wear(again, QStringLiteral("base"), {}, QStringLiteral("dark"))["palette"].toObject()["card"]
+        QCOMPARE(ThemePresets::findPreset(ThemePresets::colourPresets(again), store_->wornColour())["name"].toString(),
+                 QStringLiteral("Base 3"));
+        QCOMPARE(ThemePresets::wear(again, store_->wornColour(), {}, QStringLiteral("dark"))["palette"].toObject()["card"]
                      .toObject()["layers"].toArray().size(), 2);
         store_->setActive(QStringLiteral("modern"));
         store_->deleteTheme(id);
@@ -1118,8 +1327,10 @@ private slots:
         store_->setThemeSetting(QStringLiteral("opacity"), op);
         QVERIFY(store_->saveActive());
         QJsonObject file = themeFile(id);
-        QCOMPARE(file["tints"].toArray()[0].toObject()["colour"].toString(), QStringLiteral("#203040"));
-        QCOMPARE(presetOfFile(file, "colours", "base")["tints"].toObject()["ground"].toString(), QStringLiteral("#203040"));
+        // the colours are a preset of their own; the transparency edits the worn default's and the theme's
+        QCOMPARE(file["tints"].toArray()[0].toObject()["colour"].toString(), QStringLiteral("#101010"));
+        QVERIFY(!presetOfFile(file, "colours", "base").contains("tints"));
+        QCOMPARE(presetOfFile(file, "colours", store_->wornColour())["tints"].toObject()["ground"].toString(), QStringLiteral("#203040"));
         QCOMPARE(file["settings"].toObject()["opacity"].toObject()["card"].toDouble(), 0.8);
         QCOMPARE(presetOfFile(file, "transparency", "solid")["opacity"].toObject()["card"].toDouble(), 0.8);
         // over another preset the theme's own values stay
@@ -1131,9 +1342,11 @@ private slots:
         store_->setThemeSetting(QStringLiteral("opacity"), op);
         QVERIFY(store_->saveActive());
         file = themeFile(id);
-        QCOMPARE(file["tints"].toArray()[0].toObject()["colour"].toString(), QStringLiteral("#203040"));
+        QCOMPARE(file["tints"].toArray()[0].toObject()["colour"].toString(), QStringLiteral("#101010"));
         QCOMPARE(file["settings"].toObject()["opacity"].toObject()["card"].toDouble(), 0.8);
-        QCOMPARE(presetOfFile(file, "colours", "alt")["tints"].toObject()["ground"].toString(), QStringLiteral("#405060"));
+        QVERIFY(!presetOfFile(file, "colours", "alt").contains("tints"));
+        QCOMPARE(presetOfFile(file, "colours", store_->wornColour())["name"].toString(), QStringLiteral("Alt 2"));
+        QCOMPARE(presetOfFile(file, "colours", store_->wornColour())["tints"].toObject()["ground"].toString(), QStringLiteral("#405060"));
         QCOMPARE(presetOfFile(file, "transparency", "glass")["opacity"].toObject()["card"].toDouble(), 0.3);
         store_->setActive(QStringLiteral("modern"));
         store_->deleteTheme(id);
@@ -1304,7 +1517,7 @@ private slots:
         store_->setActive(QStringLiteral("modern"));
     }
 
-    // a theme borrowing another's palette: tint edits reach the preset, the lender's shift stays the lender's
+    // a theme borrowing another's palette: tint edits reach a preset of their own, the lender's shift stays the lender's
     void pointerThemeTintsAndShift() {
         const QString src = importJson(QJsonObject{
             {"version", 12}, {"name", "Lender"},
@@ -1321,7 +1534,8 @@ private slots:
         store_->setTint(QStringLiteral("ground"), QStringLiteral("#405060"));
         QVERIFY(store_->saveActive());
         const QJsonObject file = themeFile(id);
-        QCOMPARE(presetOfFile(file, "colours", "own")["tints"].toObject()["ground"].toString(), QStringLiteral("#405060"));
+        QVERIFY(!presetOfFile(file, "colours", "own").contains("tints"));
+        QCOMPARE(presetOfFile(file, "colours", store_->wornColour())["tints"].toObject()["ground"].toString(), QStringLiteral("#405060"));
         QVERIFY(!file.contains("shift"));
         QVERIFY(file["palette"].toObject().isEmpty());
         store_->setActive(QStringLiteral("modern"));
@@ -1353,7 +1567,7 @@ private slots:
         store_->setThemeSetting(QStringLiteral("fontWeight"), 600);
         store_->setRecordAdvanced(false);
         store_->pickColour(QStringLiteral("dark"), QStringLiteral("rose"));
-        QVERIFY(!stash(id).isEmpty());
+        QCOMPARE(custom("dark").value("from").toString(), id);
         store_->pickColour(QStringLiteral("dark"), id);
         const QVariant picks = settings_->uiGet("themePresets");
         store_->deletePreset(QStringLiteral("colours"), id);
@@ -1417,7 +1631,8 @@ private slots:
         store_->setTint(QStringLiteral("ground"), QStringLiteral("#302010"));
         QVERIFY(store_->saveActive());
         QCOMPARE(themeFile(id)["tints"], tints);
-        QCOMPARE(presetOfFile(themeFile(id), "colours", "dk")["tints"].toObject()["ground"].toString(), QStringLiteral("#302010"));
+        QCOMPARE(presetOfFile(themeFile(id), "colours", "dk")["tints"].toObject()["ground"].toString(), QStringLiteral("#202020"));
+        QCOMPARE(presetOfFile(themeFile(id), "colours", store_->wornColour())["tints"].toObject()["ground"].toString(), QStringLiteral("#302010"));
         store_->setActive(QStringLiteral("modern"));
         store_->deleteTheme(id);
     }

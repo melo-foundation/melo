@@ -1118,6 +1118,86 @@
                 }
             ]
         },
+        "scrollbarThumb": {
+            "layers": [
+                {
+                    "colour": "#b9c3c3",
+                    "params": {
+                        "ambient": 0.4,
+                        "angle": 45,
+                        "colours": [
+                        ],
+                        "edge": 1.5,
+                        "edgeAuto": 0,
+                        "height": 1.1,
+                        "inset": 0,
+                        "scale": 1,
+                        "sharpness": 32,
+                        "shine": 0.45,
+                        "speed": 0
+                    },
+                    "source": "bevel",
+                    "space": "item",
+                    "tint": {
+                        "dc": 0.007,
+                        "hue": 196.938,
+                        "id": "silver",
+                        "l": -0.033
+                    }
+                },
+                {
+                    "colour": "#e5e7e7",
+                    "mask": "core",
+                    "maskDist": 1.5,
+                    "tint": {
+                        "dc": -0.002,
+                        "hue": 197.12,
+                        "id": "silver",
+                        "l": 0.084
+                    }
+                }
+            ]
+        },
+        "scrollbarTrack": {
+            "layers": [
+                {
+                    "colour": "#c5cccc",
+                    "params": {
+                        "ambient": 0.4,
+                        "angle": 45,
+                        "colours": [
+                        ],
+                        "edge": 1.5,
+                        "edgeAuto": 0,
+                        "height": 1.1,
+                        "inset": 1,
+                        "scale": 1,
+                        "sharpness": 32,
+                        "shine": 0.45,
+                        "speed": 0
+                    },
+                    "source": "bevel",
+                    "space": "item",
+                    "tint": {
+                        "dc": 0.003,
+                        "hue": 197.01,
+                        "id": "silver",
+                        "l": -0.002
+                    }
+                },
+                {
+                    "colour": "#e5e7e7",
+                    "mask": "core",
+                    "maskDist": 1.5,
+                    "tint": {
+                        "dc": -0.002,
+                        "hue": 197.12,
+                        "id": "silver",
+                        "l": 0.084
+                    }
+                }
+            ]
+        },
         "scrubber": {
             "colour": "#00c4c4",
             "params": {
@@ -1142,7 +1222,7 @@
                     "colour": "#b9c3c3",
                     "params": {
                         "ambient": 0.4,
-                        "angle": 0,
+                        "angle": 315,
                         "colours": [
                         ],
                         "edge": 1.5,
@@ -1182,7 +1262,7 @@
                     "colour": "#b5c5c5",
                     "params": {
                         "ambient": 0.4,
-                        "angle": 0,
+                        "angle": 315,
                         "colours": [
                         ],
                         "edge": 1.5,
@@ -1258,7 +1338,7 @@
                     "colour": "#b9c3c3",
                     "params": {
                         "ambient": 0.4,
-                        "angle": 0,
+                        "angle": 315,
                         "colours": [
                         ],
                         "edge": 1.5,
@@ -1298,7 +1378,7 @@
                     "colour": "#c5cccc",
                     "params": {
                         "ambient": 0.4,
-                        "angle": 0,
+                        "angle": 315,
                         "colours": [
                         ],
                         "edge": 1.5,
@@ -2646,6 +2726,30 @@
                         "id": "silver",
                         "l": 0.056
                     },
+                    "/scrollbarThumb/layers/0": {
+                        "c": 2.835,
+                        "h": 5.543,
+                        "id": "silver",
+                        "l": 0.217
+                    },
+                    "/scrollbarThumb/layers/1": {
+                        "c": 0.647,
+                        "h": 9.156,
+                        "id": "silver",
+                        "l": 0.056
+                    },
+                    "/scrollbarTrack/layers/0": {
+                        "c": 1.587,
+                        "h": 4.779,
+                        "id": "silver",
+                        "l": -0.003
+                    },
+                    "/scrollbarTrack/layers/1": {
+                        "c": 0.647,
+                        "h": 9.156,
+                        "id": "silver",
+                        "l": 0.056
+                    },
                     "/scrubberKnob/layers/0": {
                         "c": 2.835,
                         "h": 5.543,
@@ -3624,6 +3728,30 @@
                         "id": "silver",
                         "l": 0.058
                     },
+                    "/scrollbarThumb/layers/0": {
+                        "dc": 0,
+                        "hue": 89.876,
+                        "id": "silver",
+                        "l": 0.215
+                    },
+                    "/scrollbarThumb/layers/1": {
+                        "dc": 0,
+                        "hue": 89.876,
+                        "id": "silver",
+                        "l": 0.058
+                    },
+                    "/scrollbarTrack/layers/0": {
+                        "dc": 0,
+                        "hue": 89.876,
+                        "id": "silver",
+                        "l": 0
+                    },
+                    "/scrollbarTrack/layers/1": {
+                        "dc": 0,
+                        "hue": 89.876,
+                        "id": "silver",
+                        "l": 0.058
+                    },
                     "/scrubber": {
                         "dc": 0,
                         "hue": 89.876,
@@ -4540,6 +4668,30 @@
                         "id": "silver",
                         "l": 0.06
                     },
+                    "/scrollbarThumb/layers/0": {
+                        "c": 2.419,
+                        "h": 9.749,
+                        "id": "silver",
+                        "l": 0.217
+                    },
+                    "/scrollbarThumb/layers/1": {
+                        "c": 0.421,
+                        "h": -6.967,
+                        "id": "silver",
+                        "l": 0.06
+                    },
+                    "/scrollbarTrack/layers/0": {
+                        "c": 1.376,
+                        "h": 0.992,
+                        "id": "silver",
+                        "l": -0.001
+                    },
+                    "/scrollbarTrack/layers/1": {
+                        "c": 0.421,
+                        "h": -6.967,
+                        "id": "silver",
+                        "l": 0.06
+                    },
                     "/scrubberKnob/layers/0": {
                         "c": 2.419,
                         "h": 9.749,
@@ -5433,6 +5585,30 @@
                         "l": 0.22
                     },
                     "/scrollbar/layers/1": {
+                        "c": 0.648,
+                        "h": -0.719,
+                        "id": "silver",
+                        "l": 0.06
+                    },
+                    "/scrollbarThumb/layers/0": {
+                        "c": 2.799,
+                        "h": -8.005,
+                        "id": "silver",
+                        "l": 0.22
+                    },
+                    "/scrollbarThumb/layers/1": {
+                        "c": 0.648,
+                        "h": -0.719,
+                        "id": "silver",
+                        "l": 0.06
+                    },
+                    "/scrollbarTrack/layers/0": {
+                        "c": 1.785,
+                        "h": -14.974,
+                        "id": "silver",
+                        "l": 0
+                    },
+                    "/scrollbarTrack/layers/1": {
                         "c": 0.648,
                         "h": -0.719,
                         "id": "silver",
@@ -6336,6 +6512,30 @@
                         "id": "silver",
                         "l": 0.059
                     },
+                    "/scrollbarThumb/layers/0": {
+                        "c": 2.784,
+                        "h": 1.7,
+                        "id": "silver",
+                        "l": 0.22
+                    },
+                    "/scrollbarThumb/layers/1": {
+                        "c": 0.645,
+                        "h": 12.409,
+                        "id": "silver",
+                        "l": 0.059
+                    },
+                    "/scrollbarTrack/layers/0": {
+                        "c": 1.471,
+                        "h": 3.559,
+                        "id": "silver",
+                        "l": -0.003
+                    },
+                    "/scrollbarTrack/layers/1": {
+                        "c": 0.645,
+                        "h": 12.409,
+                        "id": "silver",
+                        "l": 0.059
+                    },
                     "/scrubberKnob/layers/0": {
                         "c": 2.784,
                         "h": 1.7,
@@ -7229,6 +7429,30 @@
                         "l": 0.221
                     },
                     "/scrollbar/layers/1": {
+                        "c": 0.583,
+                        "h": 2.03,
+                        "id": "silver",
+                        "l": 0.06
+                    },
+                    "/scrollbarThumb/layers/0": {
+                        "c": 1.937,
+                        "h": 2.363,
+                        "id": "silver",
+                        "l": 0.221
+                    },
+                    "/scrollbarThumb/layers/1": {
+                        "c": 0.583,
+                        "h": 2.03,
+                        "id": "silver",
+                        "l": 0.06
+                    },
+                    "/scrollbarTrack/layers/0": {
+                        "c": 1.23,
+                        "h": -3.879,
+                        "id": "silver",
+                        "l": 0.001
+                    },
+                    "/scrollbarTrack/layers/1": {
                         "c": 0.583,
                         "h": 2.03,
                         "id": "silver",
@@ -8648,7 +8872,7 @@
         {
             "colour": "#a5cece",
             "id": "aqua",
-            "name": "Aqua"
+            "name": "Gel"
         },
         {
             "colour": "#c8cccc",

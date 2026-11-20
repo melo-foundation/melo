@@ -36,7 +36,14 @@ Item {
     property int bakeW: tileW
     property int bakeH: tileH
     property string url: PreviewCache.image(tile.themeId, tile.ratio, tile.bakeW, tile.bakeH)
-    readonly property bool baked: tile.url.length > 0
+    // A new size (the interface size moving) keeps this theme's last picture, scaled,
+    // until its own bake lands: the sketch is only for a theme never baked here.
+    property string heldUrl: ""
+    property string heldTheme: ""
+    onUrlChanged: if (url.length > 0) { heldUrl = url; heldTheme = themeId }
+    Component.onCompleted: if (url.length > 0) { heldUrl = url; heldTheme = themeId }
+    readonly property string shownUrl: url.length > 0 ? url : heldTheme === themeId ? heldUrl : ""
+    readonly property bool baked: tile.shownUrl.length > 0
     // the outline's reach past the picture on every side
     readonly property int ring: 2
 
@@ -58,7 +65,7 @@ Item {
             anchors.fill: parent
             visible: tile.baked
             // none before the first layout gives the tile a size
-            source: tile.bakeW >= 20 && tile.bakeH >= 20 ? tile.url : ""
+            source: tile.bakeW >= 20 && tile.bakeH >= 20 ? tile.shownUrl : ""
             // the bake scaled once to the settled size, in pixels: one that
             // follows the tile would scale every tile again each resize step.
             // Qt multiplies an image:// request by the window's ratio itself

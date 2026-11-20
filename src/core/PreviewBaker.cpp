@@ -8,10 +8,8 @@
 #include <QFile>
 #include <QImage>
 #include <QSet>
-#include <QQmlAbstractUrlInterceptor>
 #include <QQmlComponent>
 #include <QDir>
-#include <QMutex>
 #include <QQmlContext>
 #include <QQmlEngine>
 #include <QQmlIncubator>
@@ -47,19 +45,6 @@ static const char* kShared[] = {
     "Portal", "Spectrum", "UiActivity", "MELO_HAS_GL", "MELO_LIB_DEBUG", "MELO_FOCUS_DEBUG",
     "MELO_ARRANGE_DEBUG", "MELO_BAR_DEBUG", "MELO_GEOM_DEBUG", "MELO_INK_DEBUG", "NodeSetup",
     "MELO_MISSING_GST", "MELO_GST_HINT", "PluginWindows", "PluginUi",
-};
-
-// every local file a QML engine resolves
-class TraceFiles : public QQmlAbstractUrlInterceptor {
-public:
-    QUrl intercept(const QUrl& url, DataType) override {
-        if (url.isLocalFile()) { QMutexLocker lock(&mutex); files.insert(url.toLocalFile()); }
-        return url;
-    }
-    QSet<QString> taken() { QMutexLocker lock(&mutex); return files; }
-private:
-    QMutex mutex;
-    QSet<QString> files;
 };
 
 PreviewBaker::PreviewBaker(QQmlEngine* engine, const QUrl& previewQml, ThemeStore* themes, PreviewStore* store,
@@ -144,10 +129,7 @@ void PreviewBaker::calm() {
     for (Job& j : queue_) j.urgent = false;
 }
 
-PreviewBaker::~PreviewBaker() {
-    teardown();
-    delete trace_;
-}
+PreviewBaker::~PreviewBaker() { teardown(); }
 
 // the window, render control, GL context and engine, ~23 MB, built again by the next bake
 void PreviewBaker::teardown() {
@@ -261,7 +243,6 @@ bool PreviewBaker::ensureScene() {
     own_ = new QQmlEngine(this);
     meloSceneEngines().insert(own_);
     own_->setIncubationController(&incubation_);
-    if (trace_) own_->addUrlInterceptor(trace_);
     own_->setImportPathList(engine_->importPathList());
     for (const char* n : kShared) {
         const QString name = QLatin1String(n);
@@ -342,6 +323,7 @@ bool PreviewBaker::begin(const Job& j, bool now) {
     backend_->show(themes_->themeSaved(j.id));
     current_ = j;
     current_.key = store_->key(j.id, j.dpr, j.w, j.h);
+    current_.slot = store_->slotOf(j.id);
     inc_ = new QQmlIncubator(now ? QQmlIncubator::Synchronous : QQmlIncubator::Asynchronous);
     if (detail) inc_->setInitialProperties({{"kind", kind}, {"width", j.w}, {"height", j.h}});
     (detail ? detail_ : comp_)->create(*inc_, own_->rootContext());
@@ -409,7 +391,7 @@ bool PreviewBaker::finish() {
     QImage out = img.copy();   // img points into the readback
     out.setDevicePixelRatio(j.dpr);
     QElapsedTimer clock; clock.start();
-    const bool saved = store_->save(j.id, j.key, out);
+    const bool saved = store_->save(j.id, j.key, out, j.slot);
     if (qEnvironmentVariableIsSet("MELO_PREVIEW_DEBUG")) std::fprintf(stderr, "[pv] write %s in %.1f ms\n", qPrintable(j.id), clock.nsecsElapsed() / 1e6);
     return saved;
 }
@@ -435,14 +417,14 @@ static bool alike(QImage a, QImage b) {
     return true;
 }
 
-// Variants are baked too, untouched by the export, so their files are listed.
 int PreviewBaker::exportTiles(const QString& qmlDir) {
     const QDir root(qmlDir);
     if (comp_) { std::fprintf(stderr, "[preview] export: the baker has run already\n"); return -1; }
     exporting_ = true;
     idle_.stop();
-    trace_ = new TraceFiles;
-    QHash<QString, QString> made;   // theme id -> its tile, under the key of the old code list
+    // a theme's paths are named by where melo is installed
+    store_->setQmlDir(qmlDir);
+    QHash<QString, QString> made;   // theme id -> its tile
     for (const QVariant& v : themes_->themes()) {
         const QVariantMap t = v.toMap();
         if (!t.value("builtIn").toBool()) continue;
@@ -450,26 +432,6 @@ int PreviewBaker::exportTiles(const QString& qmlDir) {
         if (!bakeNow(id, 1, 0, 0)) { std::fprintf(stderr, "[preview] export: %s did not bake\n", qPrintable(id)); return -1; }
         made.insert(id, store_->pathFor(store_->key(id, 1, 0, 0)));
     }
-    for (const char* kind : {"background", "window", "type", "controls", "size", "behaviour", "player", "layout"})
-        bakeNow(QStringLiteral("variant:%1:").arg(QLatin1String(kind)), 1, 200, 84);
-    // what the preview drew from, but not the tiles, the themes' own files or
-    // compiled shaders, which differ between Qt builds
-    QStringList files;
-    for (const QString& f : trace_->taken()) {
-        const QString rel = root.relativeFilePath(f);
-        if (rel.startsWith(QLatin1String("../")) || QFileInfo(f).isDir() || rel.startsWith(QLatin1String("previews/"))
-            || rel.startsWith(QLatin1String("themes/")) || rel.endsWith(QLatin1String(".qsb")))
-            continue;
-        if (QFileInfo::exists(f)) files << rel;
-    }
-    files.sort();
-    QDir().mkpath(root.filePath(QStringLiteral("previews")));
-    QFile list(root.filePath(QLatin1String(PreviewStore::kCodeList)));
-    if (!list.open(QIODevice::WriteOnly | QIODevice::Truncate)) return -1;
-    list.write((files.join(QLatin1Char('\n')) + QLatin1Char('\n')).toUtf8());
-    list.close();
-    // the keys under the list just written
-    store_->setQmlDir(qmlDir);
     QSet<QString> written;
     for (auto it = made.constBegin(); it != made.constEnd(); ++it) {
         const bool bundled = QFileInfo::exists(root.filePath(QStringLiteral("themes/%1/theme.json").arg(it.key())));
@@ -485,7 +447,7 @@ int PreviewBaker::exportTiles(const QString& qmlDir) {
         }
         written.insert(to);
     }
-    // the tiles of earlier code
+    // the tiles of earlier versions of the themes
     QStringList dirs{root.filePath(QStringLiteral("previews"))};
     for (const QString& id : QDir(root.filePath(QStringLiteral("themes"))).entryList(QDir::Dirs | QDir::NoDotAndDotDot))
         dirs << root.filePath(QStringLiteral("themes/%1/%2").arg(id, QLatin1String(PreviewStore::kTileFolder)));
@@ -493,6 +455,6 @@ int PreviewBaker::exportTiles(const QString& qmlDir) {
         for (const QString& f : QDir(d).entryList({QStringLiteral("*.png")}, QDir::Files))
             if (!written.contains(d + QLatin1Char('/') + f)) QFile::remove(d + QLatin1Char('/') + f);
     store_->setQmlDir(qmlDir);
-    std::fprintf(stderr, "[preview] exported %d tiles, %d files in code.txt\n", int(written.size()), int(files.size()));
+    std::fprintf(stderr, "[preview] exported %d tiles\n", int(written.size()));
     return int(written.size());
 }

@@ -337,9 +337,14 @@ Item {
     Item {
         id: topBar
         x: GridUi.padLeft
-        y: Theme.inset("pageHeader", "top")
+        y: Theme.pageHeaderAir
         width: Math.max(0, parent.width - GridUi.padX)
-        height: 40
+        // its tallest control; stacked, the Page / Discography strip under Back and the layout
+        readonly property real rowH: Math.max(backBtn.height, layoutTgl.height, modeBox.visible && !stacked ? modeBox.height : 0,
+                                              listTitleText.text.length ? listTitleText.height : 0)
+        // too narrow for Back, the strip and the layout on one line: the strip wraps to a second
+        readonly property bool stacked: modeBox.visible && backBtn.implicitWidth + modeBox.width + layoutTgl.width + Theme.gap(24) > width
+        height: stacked ? rowH + Theme.gap(6) + modeBox.height : rowH
         InkText {
             id: backBtn
             objectName: "channelBack"
@@ -391,6 +396,7 @@ Item {
             }
         }
         InkText {
+            id: listTitleText
             anchors.left: backBtn.right
             anchors.leftMargin: Theme.gap(12)
             anchors.right: modeBox.left
@@ -421,7 +427,7 @@ Item {
         objectName: "channelPage"
         QQC.ScrollBar.vertical: flickBar
         anchors.top: topBar.bottom
-        anchors.topMargin: Theme.inset("pageHeader", "bottom")
+        anchors.topMargin: Theme.pageHeaderAir
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.bottom: parent.bottom
@@ -685,7 +691,7 @@ Item {
         id: disco
         objectName: "channelDiscography"
         anchors.top: topBar.bottom
-        anchors.topMargin: Theme.inset("pageHeader", "bottom")
+        anchors.topMargin: Theme.pageHeaderAir
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.bottom: parent.bottom
@@ -725,7 +731,7 @@ Item {
         objectName: "channelList"
         QQC.ScrollBar.vertical: gridBar
         anchors.top: topBar.bottom
-        anchors.topMargin: Theme.inset("pageHeader", "bottom")
+        anchors.topMargin: Theme.pageHeaderAir
         anchors.bottom: parent.bottom
         anchors.bottomMargin: GridUi.padBottom
         anchors.horizontalCenter: parent.horizontalCenter
@@ -774,7 +780,7 @@ Item {
         objectName: "channelListRows"
         QQC.ScrollBar.vertical: moreBar
         anchors.top: topBar.bottom
-        anchors.topMargin: Theme.inset("pageHeader", "bottom")
+        anchors.topMargin: Theme.pageHeaderAir
         anchors.bottom: parent.bottom
         anchors.bottomMargin: GridUi.padBottom
         anchors.left: parent.left; anchors.right: parent.right

@@ -1,4 +1,5 @@
 #include "WaylandBlur.h"
+#include "NextFrame.h"
 
 #include <QEvent>
 #include <QDynamicPropertyChangeEvent>
@@ -275,7 +276,7 @@ void WaylandBlur::applyBlur(QWindow* w) {
     // Both protocols stage their state until the surface's next commit, which
     // Qt makes on the next frame. Without a repaint the new value sits unseen
     // until something else redraws the window.
-    w->requestUpdate();
+    presentNextFrame(w);
 
     // flags a region that does not match the window's size
     const QRect rb = st.blurRegion.boundingRect();
@@ -308,7 +309,7 @@ void WaylandBlur::applyContrast(QWindow* w) {
             org_kde_kwin_contrast_release(c);
             if (contrastMgr_) org_kde_kwin_contrast_manager_unset(contrastMgr_, surface);
             wl_display_flush(display_);
-            w->requestUpdate();
+            presentNextFrame(w);
         }
         return;
     }
@@ -316,7 +317,7 @@ void WaylandBlur::applyContrast(QWindow* w) {
         if (auto* c = contrasts_.take(w)) org_kde_kwin_contrast_release(c);
         org_kde_kwin_contrast_manager_unset(contrastMgr_, surface);
         wl_display_flush(display_);
-        w->requestUpdate();
+        presentNextFrame(w);
         return;
     }
     // A fresh object every time: KWin latches state when the contrast object
@@ -334,7 +335,7 @@ void WaylandBlur::applyContrast(QWindow* w) {
     org_kde_kwin_contrast_commit(c);
     if (r) wl_region_destroy(r);
     wl_display_flush(display_);
-    w->requestUpdate();   // see applyBlur: the state applies on the next frame
+    presentNextFrame(w);   // see applyBlur: the state applies on the next frame
 
     debug("contrast on %p c=%.2f s=%.2f", static_cast<void*>(w), st.contrast, st.saturation);
 }

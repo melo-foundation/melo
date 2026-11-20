@@ -23,8 +23,9 @@ Window {
 
     // its own surface, so it takes the same glass the other windows do
     // instead of riding on whatever the main window happened to be doing
+    GlassCondition { id: glass; onWantedChanged: if (editor.visible) editor.applyGlass() }
     function applyGlass() {
-        const on = Theme.glassBlur !== "off" && Theme.translucent("window")
+        const on = glass.wanted
         WindowCtl.setBlurRadius(Theme.windowRadius)
         WindowCtl.setBlurBehind(editor, on)
         WindowCtl.setBackgroundContrast(editor, on, Theme.glassContrast, Theme.glassSaturation)

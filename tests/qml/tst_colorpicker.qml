@@ -8,6 +8,11 @@ Item {
     // The picker is a window of its own: what things have to fit inside is
     // its content area.
     ColorPicker { id: picker }
+    ColorPicker {
+        id: tintPicker; single: true
+        property int glassed: 0
+        function applyGlass() { ++glassed }
+    }
     TestCase {
         name: "ColorPicker"
         when: windowShown
@@ -478,9 +483,8 @@ Item {
                 }
             }
             if (data.kind === "bevel") {
-                const raised = findChild(body, "fillToggle_inset_0")
-                compare(findChild(raised, "fillToggleInk").ink, "textOnAccent")
-                mouseClick(findChild(body, "fillToggle_inset_1"))
+                verify(findChild(body, "fillToggle_inset_raised").active)
+                mouseClick(findChild(body, "fillToggle_inset_inset"))
                 compare(picker.optionOf("inset"), 1)
             }
             picker.accept()
@@ -978,7 +982,7 @@ Item {
             verify(findChild(body, "fillOption_edgeAuto").visible, "the toggle")
             verify(findChild(body, "fillOption_edgeScale").visible, "auto: the percentage")
             verify(!findChild(body, "fillOption_edge").visible, "not the pixels")
-            mouseClick(findChild(body, "fillToggle_edgeAuto_0")); wait(20)
+            mouseClick(findChild(body, "fillToggle_edgeAuto_px")); wait(20)
             compare(picker.optionOf("edgeAuto"), 0)
             verify(findChild(body, "fillOption_edge").visible, "literal: the pixels")
             verify(!findChild(body, "fillOption_edgeScale").visible, "not the percentage")
@@ -1087,6 +1091,14 @@ Item {
             compare(committed.layers[1].params.tints[0].id, "t1")
             compare(committed.layers[1].params.tints[1], null)
             compare(committed.layers[1].params.colours.length, 2)
+        }
+
+        // the compact tint popup is a melo window too: it asks for the glass behind it
+        function test_tint_popup_gets_glass() {
+            tintPicker.glassed = 0
+            tintPicker.open("#6dff9c", { commit: (v) => committed = v })
+            verify(tintPicker.glassed > 0)
+            tintPicker.reject()
         }
 }
 }

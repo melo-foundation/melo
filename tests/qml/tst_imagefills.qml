@@ -146,6 +146,26 @@ Item {
             rgb(normal,11,2,[0,255,0]); rgb(large,11,2,[255,0,0])
             rgb(large,117,69,[255,128,0]); rgb(large,60,36,[0,255,255])
         }
+        // A native picture and a nine-slice frame follow the interface size: at 2 they
+        // draw as a picture of half the scale does at 1. A fitted picture does not.
+        function test_source_sized_pictures_follow_the_interface_size_data() {
+            return [ { tag: "native", own: { fit: 4 }, follows: true },
+                     { tag: "nine-slice", own: cuts, follows: true },
+                     { tag: "contain", own: { fit: 2 }, follows: false } ]
+        }
+        function test_source_sized_pictures_follow_the_interface_size(data) {
+            const saved = Theme.ts.uiScale
+            try {
+                setImage(data.own, grid, 0.5); const half = shot()
+                setImage(data.own); const one = shot()
+                Theme.ts.uiScale = 2; Theme.tsChanged()
+                setImage(data.own); const two = shot()
+                verify(two.equals(data.follows ? half : one))
+                if (data.follows) verify(!two.equals(one))
+            } finally {
+                Theme.ts.uiScale = saved; Theme.tsChanged()
+            }
+        }
         function test_nine_slice_tiny_targets_and_oversized_cuts() {
             setImage({fit:5,sliceLeft:255,sliceRight:255,sliceTop:255,sliceBottom:255})
             for (const size of [[9,7],[1,1],[25,9]]) {

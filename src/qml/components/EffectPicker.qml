@@ -115,31 +115,16 @@ Item {
                 }
 
                 // ---- kind ----
-                Flow {
+                ChoiceStrip {
                     width: parent.width
-                    spacing: Theme.gap(4)
-                    Repeater {
-                        model: ep.kinds
-                        Surface {
-                            required property string modelData
-                            readonly property bool on: ep.eff && ep.eff.kind === modelData
-                            height: Theme.ctl(22)
-                            width: kT.implicitWidth + Theme.gap(16)
-                            radius: Theme.radiusSm
-                            role: on ? "accent" : Theme.faceOf("segment", kMa.containsMouse)
-                            borderWidth: 1
-                            borderRole: on ? "accent" : "border"
-                            Text {
-                                id: kT
-                                anchors.centerIn: parent
-                                text: parent.modelData
-                                color: parent.on ? Theme.textOnAccent : Theme.textDim
-                                font { pixelSize: Theme.fs(11); family: Theme.fontFamily }
-                            }
-                            MouseArea { id: kMa; anchors.fill: parent; hoverEnabled: true
-                                        onClicked: ep.patch({ kind: parent.modelData }) }
-                        }
-                    }
+                    fill: true
+                    rowHeight: Theme.ctl(22)
+                    model: ep.kinds
+                    prefix: "effectKind_"
+                    themeScope: "effect.kind"
+                    themeLabel: "Kind"
+                    value: ep.eff ? ep.eff.kind : ""
+                    onPicked: (choice) => ep.patch({ kind: choice })
                 }
 
                 // ---- levers ----

@@ -112,10 +112,11 @@ Item {
         readonly property int availW: Math.max(0, parent.width - Theme.inset("pageHeader", "left")
                                                               - Theme.inset("pageHeader", "right"))
         readonly property int colW: view.layout === "grid" ? availW : GridUi.listW(availW)
-        y: Theme.inset("pageHeader", "top")
+        y: Theme.pageHeaderAir
         x: Theme.inset("pageHeader", "left") + Math.round((availW - colW) / 2)
         width: colW
-        height: 34
+        // its tallest control
+        height: Math.max(backBtn.height, sourceChips.visible ? sourceChips.height : 0, searchLayoutTgl.height)
         InkText {
             id: backBtn
             objectName: "searchBack"
@@ -130,6 +131,7 @@ Item {
         }
         // source filter chips (merged search) — only when >1 source
         Row {
+            id: sourceChips
             anchors.left: backBtn.right
             anchors.leftMargin: Theme.gap(12)
             anchors.verticalCenter: parent.verticalCenter
@@ -152,6 +154,7 @@ Item {
             }
         }
         LayoutToggle {
+            id: searchLayoutTgl
             themeScope: "search.layout"
             anchors.right: parent.right
             anchors.verticalCenter: parent.verticalCenter
@@ -178,7 +181,7 @@ Item {
         onOriginYChanged: toTop()
         onContentHeightChanged: toTop()
         anchors.top: layoutBar.bottom
-        anchors.topMargin: Theme.inset("pageHeader", "bottom")
+        anchors.topMargin: Theme.pageHeaderAir
         anchors.bottom: parent.bottom
         anchors.bottomMargin: GridUi.padBottom
         // held to a column and centred; the view carries the wheel handler
@@ -377,7 +380,7 @@ Item {
         onOriginYChanged: toTop()
         onContentHeightChanged: toTop()
         anchors.top: layoutBar.bottom
-        anchors.topMargin: Theme.inset("pageHeader", "bottom")
+        anchors.topMargin: Theme.pageHeaderAir
         anchors.bottom: parent.bottom
         anchors.bottomMargin: GridUi.padBottom
         anchors.horizontalCenter: parent.horizontalCenter

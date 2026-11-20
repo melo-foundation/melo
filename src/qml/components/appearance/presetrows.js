@@ -20,14 +20,19 @@ function head(colours, index) {
          : index === 0 ? { kind: "light", label: "Light" } : { kind: "dark", label: "Dark" }
 }
 
-// a row's presets: its kind and the desktop ones; a Colours row's, all
-function listOf(colours, kind) {
+// a row's presets: its kind and the desktop ones, a Colours row's all; then
+// the row's Custom swatch when it has one (customs: tb.colourCustoms)
+function listOf(colours, kind, customs) {
     const c = colours || []
-    return kind === "" ? c : c.filter((p) => p.mode === kind || p.mode === "desktop")
+    const list = kind === "" ? c : c.filter((p) => p.mode === kind || p.mode === "desktop")
+    const own = customs ? customs[kind] : undefined
+    return own ? list.concat([own]) : list
 }
 
-// the row's pick; a Colours row's is the worn one
+// the row's pick: its Custom while picked there; a Colours row's is the worn one
 function pickOf(tb, kind) {
+    const own = tb.colourCustoms ? tb.colourCustoms[kind] : undefined
+    if (own && own.picked) return own.id
     return kind === "light" ? tb.lightPick : kind === "dark" ? tb.darkPick : tb.wornColour
 }
 
@@ -36,13 +41,16 @@ function nameOf(list, id) {
     return ""
 }
 
-// the row's value: the pick's name, or Custom while the worn pick is edited
-function shown(tb, colours, id) {
-    return tb.colourCustom && id === tb.wornColour ? "Custom" : nameOf(colours, id)
-}
+// the row's value: the pick's name
+function shown(list, id) { return nameOf(list, id) }
 
 // a swatch in a row lands in the row's kind; on a Colours row, in its own
 function pick(tb, kind, list, id) {
+    if (id === "custom") { tb.pickCustomColours(kind); return }
     const p = (list || []).find((x) => x.id === id)
     tb.pickColour(kind || (p && p.mode === "light" ? "light" : "dark"), id)
 }
+
+// Transparency's presets as segment options; past four they go in a list
+function options(glass) { return (glass || []).map((p) => ({ value: p.id, label: p.name })) }
+function segmentsFit(glass) { return (glass || []).length <= 4 }

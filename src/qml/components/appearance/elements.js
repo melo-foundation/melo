@@ -84,8 +84,7 @@ var ELEMENTS = [
 
     { id: "pageHeader", label: "Page header", parent: "window",
       roles: [ { r: "text", l: "Title" }, { r: "textDim", l: "Subtitle" }, { r: "highlight", l: "Highlight" } ],
-      keys: [ { k: "insets", sub: "pageHeader", l: "Inset", kind: "inset" },
-              { k: "pageHeaderHeight", l: "Height", kind: "slider", from: 20, to: 80, step: 1 } ] },
+      keys: [ { k: "insets", sub: "pageHeader", l: "Inset", kind: "inset" } ] },
 
     { id: "chips", label: "Chips", parent: "pageHeader",
       roles: [ { r: "button", l: "Face" }, { r: "buttonActive", l: "Active" }, { r: "textOnActive", l: "Active text" } ],

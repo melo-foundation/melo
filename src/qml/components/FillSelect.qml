@@ -58,10 +58,11 @@ Window {
         visible = true
         requestActivate()
     }
+    GlassCondition { id: glass; onWantedChanged: if (sel.visible) sel.applyGlass() }
     function applyGlass() {
         if (typeof WindowCtl === "undefined") return
         WindowCtl.setBlurRadius(Theme.windowRadius)
-        WindowCtl.setBlurBehind(sel, Theme.glassBlur !== "off" && Theme.translucent("window"))
+        WindowCtl.setBlurBehind(sel, glass.wanted)
     }
     // the picker going away takes this with it: a fill selector with nothing
     // to select for is a window nobody can dismiss meaningfully
@@ -144,20 +145,16 @@ Window {
             objectName: "fillFilters"
             width: parent.width
             spacing: Theme.gap(4)
-            component Chip: Surface {
-                property string label
-                property bool on: false
+            // each filter is on or off on its own: a toggle key where the theme's
+            // toggles are one segmented strip
+            component Chip: SelectTab {
                 signal toggled()
+                property bool on: false
+                style: Theme.toggles === "segment" ? "button" : Theme.toggles
+                active: on
+                hover: cMa.containsMouse; pressed: cMa.pressed
+                fontSize: 9
                 width: Theme.ctl(64); height: Theme.ctl(20)
-                radius: Theme.radiusSm
-                role: on ? "accent" : Theme.faceOf("segment", cMa.containsMouse)
-                borderWidth: 1; borderRole: on ? "accent" : "border"
-                Text {
-                    anchors.centerIn: parent
-                    text: parent.label
-                    color: parent.on ? Theme.onFill(parent.color) : Theme.textDim
-                    font { pixelSize: Theme.fs(9); family: Theme.fontFamily }
-                }
                 MouseArea { id: cMa; anchors.fill: parent; hoverEnabled: true; onClicked: parent.toggled() }
             }
             Chip { objectName: "fillFilter_shape"; label: "shape"; on: sel.onlyShape

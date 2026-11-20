@@ -535,7 +535,7 @@ Item {
         id: toolbarBox
         objectName: "pageHeader"
         width: parent.width
-        height: Theme.inset("pageHeader", "top") + toolbar.height + Theme.inset("pageHeader", "bottom")
+        height: Theme.pageHeaderAir + toolbar.height + Theme.pageHeaderAir
     }
     Item {
         id: toolbar
@@ -545,10 +545,11 @@ Item {
         readonly property int availW: Math.max(0, view.width - Theme.inset("pageHeader", "left")
                                                             - Theme.inset("pageHeader", "right"))
         readonly property int colW: view.layout === "grid" ? availW : GridUi.listW(availW)
-        y: Theme.inset("pageHeader", "top")
+        y: Theme.pageHeaderAir
         x: Theme.inset("pageHeader", "left") + Math.round((availW - colW) / 2)
         width: colW
-        height: Theme.pageHeaderHeight
+        // its tallest control; the chips' height held while they load, so the row never jumps
+        height: Math.max(refreshBtn.height, chipBar.height, layoutTgl.height)
 
         PushButton {   // refresh
             id: refreshBtn

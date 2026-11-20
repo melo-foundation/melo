@@ -4,7 +4,8 @@ import QtQuick
 // The draft: every appearance commit goes through here so it can be undone,
 // and the theme-level acts (pick, save, save as, discard) ask before an edit
 // is lost. A dialog is passed in by the window asking: { ask(msg, labels,
-// cb(index)), prompt(msg, initial, cb(text|null)) }.
+// cb(index)), prompt(msg, initial, cb(text|null)), promptMode(msg, initial,
+// mode, cb(text|null, mode)) }.
 QtObject {
     id: draft
 
@@ -87,7 +88,24 @@ QtObject {
             else if (what === "Discard") { ThemeBackend.setActive(id); clear() }
         })
     }
-    function save() {
+    // Save has something to write: Custom colours (a swatch of their own), or a user theme's edits
+    readonly property bool canSave: (ThemeBackend.colourCustom && ThemeBackend.colourPresets.length > 0)
+                                    || (ThemeBackend.dirty && !ThemeBackend.activeBuiltIn)
+    // Custom colours become a named Light or Dark swatch; the rest goes into the theme's file
+    function save(dlg) {
+        if (ThemeBackend.colourCustom && ThemeBackend.colourPresets.length > 0 && dlg) {
+            const from = ThemeBackend.colourPresets.find(p => p.id === ThemeBackend.wornColour)
+            const base = (from ? String(from.name) : "Custom").replace(/ \d+$/, "")
+            dlg.promptMode("Save colours", base + " 2", ThemeBackend.drawnKind(), (name, mode) => {
+                if (name === null) return
+                const n = String(name).trim()
+                if (!n.length) { dlg.error("Name is empty. Type a name."); return }
+                ThemeBackend.saveColourPreset(n, mode)
+                if (ThemeBackend.dirty && !ThemeBackend.activeBuiltIn) ThemeBackend.saveActive()
+                if (!ThemeBackend.dirty) clear()
+            })
+            return true
+        }
         if (ThemeBackend.activeBuiltIn) return false
         const ok = ThemeBackend.saveActive()
         if (ok) clear()
@@ -95,11 +113,11 @@ QtObject {
     }
     function saveAs(dlg, then) {
         const base = ThemeBackend.activeName.replace(/ \d+$/, "")
-        dlg.prompt("Save as", base + " 2", (name) => {
+        dlg.promptMode("Save as", base + " 2", ThemeBackend.drawnKind(), (name, mode) => {
             if (name === null) return
             const n = String(name).trim()
             if (!n.length) { dlg.error("Name is empty. Type a name."); return }
-            ThemeBackend.saveThemeAs(n, ({}))
+            ThemeBackend.saveThemeAs(n, ({ mode: mode }))
             clear()
             if (then) then()
         })
