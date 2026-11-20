@@ -719,7 +719,10 @@ Item {
             // transition fades opacity to 0, the item is pooled still at 0, and a
             // reused item is not an added one — so the add transition never runs
             // and the card comes back invisible, text and all.
-            ListView.onReused: opacity = 1
+            // Hidden while pooled: a culled delegate still reads visible, so its skeletons
+            // kept the shimmer clock at 60 fps.
+            ListView.onPooled: visible = false
+            ListView.onReused: { visible = true; opacity = 1 }
             id: rrow
             required property int index
             required property var model
@@ -902,11 +905,13 @@ Item {
             // transition fades opacity to 0, the item is pooled still at 0, and a
             // reused item is not an added one — so the add transition never runs
             // and the card comes back invisible, text and all.
-            GridView.onReused: { rcell.pooled = false; opacity = 1 }
+            // Hidden while pooled: a culled delegate still reads visible, so its skeletons
+            // kept the shimmer clock at 60 fps.
+            GridView.onReused: { rcell.pooled = false; visible = true; opacity = 1 }
             // A pooled item's bindings still fire, so tracking the cell size walked every
             // pooled tile per resize step (+17% drag cost once scrolled). Pooling drops the
             // binding; reuse restores it.
-            GridView.onPooled: rcell.pooled = true
+            GridView.onPooled: { rcell.pooled = true; visible = false }
             id: rcell
             property bool pooled: false
             required property int index
@@ -1151,7 +1156,7 @@ Item {
                                 height: GridUi.cellHFor(width + 8)
                                 radius: Theme.radiusLg
                                 readonly property bool sel: modelData.kind === "song" && view.isPlaying(modelData.videoId)
-                                role: sel ? "cardSelected" : !ph && pMa.containsMouse ? "hover" : "card"
+                                role: sel ? "cardSelected" : !ph && pMa.containsMouse ? "cardHover" : "card"
                                 clip: true
                                 // as MediaTile: the edge and the picture's frame, built only where the theme sets them
                                 readonly property string edge: Theme.edgeKey(role, pCard) || Theme.edgeKey("card", pCard)

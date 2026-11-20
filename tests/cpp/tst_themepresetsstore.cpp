@@ -12,6 +12,8 @@
 #include "SettingsStore.h"
 #include "SidecarService.h"
 #include "ThemePresets.h"
+#include "ThemeAssets.h"
+#include "ThemeFormat.h"
 #include "ThemeStore.h"
 #include <QtGui/private/qguiapplication_p.h>
 #include <qpa/qplatformtheme.h>
@@ -504,11 +506,9 @@ private slots:
         QCOMPARE(live("opacity").toMap().value("window").toDouble(), 0.35);
         QCOMPARE(colourOf("accent"), QStringLiteral("#ff4a9eff"));
         // Export of what is on screen carries the same
-        const QString path = dir_.path() + "/live.json";
+        const QString path = dir_.path() + "/live.melotheme";
         QVERIFY(store_->exportLive(path));
-        QFile e(path);
-        QVERIFY(e.open(QIODevice::ReadOnly));
-        QCOMPARE(QJsonDocument::fromJson(e.readAll()).object()["settings"].toObject()["blur"].toBool(), true);
+        QCOMPARE(readJson(path)["settings"].toObject()["blur"].toBool(), true);
         store_->deleteTheme(id);
     }
 
@@ -1505,11 +1505,9 @@ private slots:
             again.addBundledThemes(root);
             again.setActive(QStringLiteral("plainbi"));
             QCOMPARE(again.wornColour(), own);
-            const QString path = dir_.path() + "/plainbi-export.json";
+            const QString path = dir_.path() + "/plainbi-export.melotheme";
             QVERIFY(again.exportTheme(QStringLiteral("plainbi"), path));
-            QFile e(path);
-            QVERIFY(e.open(QIODevice::ReadOnly));
-            const QJsonObject x = QJsonDocument::fromJson(e.readAll()).object();
+            const QJsonObject x = readJson(path);
             QCOMPARE(x["presets"].toObject()["default"].toObject()["colours"].toString(), own);
             QCOMPARE(x["presets"].toObject()["colours"].toArray().size(), 2);
         }
@@ -1918,9 +1916,13 @@ private slots:
 
     // ---- export and import ----
 private:
-    QJsonObject readJson(const QString& path) const {
+    static QJsonObject readJson(const QString& path) {
         QFile f(path);
-        return f.open(QIODevice::ReadOnly) ? QJsonDocument::fromJson(f.readAll()).object() : QJsonObject{};
+        if (!f.open(QIODevice::ReadOnly)) return {};
+        const QByteArray bytes = f.readAll();
+        // an export is an archive; read its theme.json
+        return ThemeAssets::looksLikeArchive(bytes) ? ThemeAssets::readArchive(bytes).theme
+                                                    : QJsonDocument::fromJson(bytes).object();
     }
     // every palette key as drawn, one string per entry
     QVariantMap drawn() const {
@@ -1949,7 +1951,7 @@ private slots:
         const QString tid = store_->saveTransparencyPreset(QStringLiteral("Mist"));
         QCOMPARE(store_->wornColour(), cid);
         QCOMPARE(store_->wornTransparency(), tid);
-        const QString path = dir_.path() + "/modern-export.json";
+        const QString path = dir_.path() + "/modern-export.melotheme";
         QVERIFY(store_->exportTheme(QStringLiteral("modern"), path));
         const QJsonObject x = readJson(path);
         const QJsonObject presets = x["presets"].toObject();
@@ -2000,8 +2002,8 @@ private slots:
         QVariantMap all = settings_->uiGet("themePresets").toMap();
         all[night] = QVariantMap{{"dark", "moss"}};
         settings_->uiSet("themePresets", all);
-        QVERIFY(store_->exportTheme(night, dir_.path() + "/night-light.json"));
-        const QString hid = store_->importTheme(dir_.path() + "/night-light.json");
+        QVERIFY(store_->exportTheme(night, dir_.path() + "/night-light.melotheme"));
+        const QString hid = store_->importTheme(dir_.path() + "/night-light.melotheme");
         QVERIFY(!hid.isEmpty());
         const QJsonObject h = ThemePresets::defaults(themeFile(hid));
         QCOMPARE(h["colours"].toString(), QStringLiteral("moss"));
@@ -2022,7 +2024,7 @@ private slots:
         const QVariantMap want = drawn();
         const QVariantMap wantOpacity = live("opacity").toMap();
         QCOMPARE(live("fontWeight").toInt(), 500);
-        const QString path = dir_.path() + "/live-export.json";
+        const QString path = dir_.path() + "/live-export.melotheme";
         QVERIFY(store_->exportLive(path));
         const QJsonObject x = readJson(path);
         const QJsonObject def = ThemePresets::defaults(x);
@@ -2059,7 +2061,7 @@ private slots:
         store_->pickColour(QStringLiteral("dark"), QStringLiteral("system"));
         // a theme with colour presets never exports its palette as a built-in's pointer
         QCOMPARE(store_->builtInMatching(QStringLiteral("palette")), QString());
-        const QString path = dir_.path() + "/live-system.json";
+        const QString path = dir_.path() + "/live-system.melotheme";
         QVERIFY(store_->exportLive(path));
         const QJsonObject x = readJson(path);
         QVERIFY(!x["parts"].toObject().contains("palette"));
@@ -2087,7 +2089,7 @@ private:
         store_->setActive(id);
         QCOMPARE(colourOf("card"), QStringLiteral("#ffff0000"));
         const QVariantMap want = drawn();
-        const QString path = dir_.path() + (live ? "/borrow-live.json" : "/borrow-theme.json");
+        const QString path = dir_.path() + (live ? "/borrow-live.melotheme" : "/borrow-theme.melotheme");
         QVERIFY(live ? store_->exportLive(path) : store_->exportTheme(id, path));
         const QJsonObject y = readJson(path);
         QVERIFY(!y["parts"].toObject().contains("palette"));

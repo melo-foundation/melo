@@ -28,6 +28,10 @@ Item {
         function test_the_playing_card_has_its_own_face_and_no_hover() {
             function ground() { for (const c of tile.children) if (c.role !== undefined) return c; return null }
             compare(ground().role, "card")
+            mouseMove(tile, 10, 10); wait(30)
+            compare(ground().role, "cardHover", "the card's own hover face")
+            mouseMove(tile, 300, 300); wait(30)
+            compare(ground().role, "card")
             tile.selected = true
             compare(ground().role, "cardSelected")
             mouseMove(tile, 10, 10); wait(30)

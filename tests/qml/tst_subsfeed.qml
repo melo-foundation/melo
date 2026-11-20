@@ -89,7 +89,21 @@ Item {
         function open(x, y, a) { acts = a }
     }
 
-    SubscriptionsView { id: sv; anchors.fill: parent; subs: store; player: player; nav: null; contextMenu: menu
+    // the ui settings, as SettingsStore has them
+    QtObject {
+        id: prefs
+        property var ui: ({})
+        signal changed()
+        function uiGet(k, f) { return ui[k] !== undefined ? ui[k] : f }
+        function uiSet(k, v) { const u = Object.assign({}, ui); u[k] = v; ui = u; changed() }
+    }
+
+    Component {
+        id: svC
+        SubscriptionsView { width: 1000; height: 600; subs: store; player: player; nav: null; contextMenu: menu; settings: prefs }
+    }
+
+    SubscriptionsView { id: sv; anchors.fill: parent; subs: store; player: player; nav: null; contextMenu: menu; settings: prefs
                         rpc: (m, p, cb) => { if (cb) cb({ ok: true, result: {} }) } }
 
     function row(key, kind, label, count, extra) {
@@ -117,7 +131,7 @@ Item {
     // the live one: a pooled delegate keeps its name while it waits, hidden
     function find(item, name) {
         if (item.objectName === name && (item.visible || name === "subsGhost" || name === "subsEmptyText"
-                                         || name === "subsSidebar" || name === "subsPicker")) return item
+                                         || name === "subsSidebar" || name === "subsPicker" || name === "subsPaneToggle")) return item
         for (let i = 0; i < item.children.length; i++) {
             const f = find(item.children[i], name)
             if (f) return f
@@ -129,7 +143,7 @@ Item {
         name: "SubsFeed"
         when: windowShown
 
-        function init() { fill(); reader.calls = []; store.count = 2; player.played = []; player.queued = []; wait(50) }
+        function init() { fill(); reader.calls = []; store.count = 2; player.played = []; player.queued = []; prefs.ui = ({}); sv.readFold(); wait(50) }
 
         // switching to the tab shows Videos, whatever was picked last
         function test_opens_on_videos() {
@@ -476,6 +490,89 @@ Item {
             verify(!find(sv, "subsSidebar").parent.visible)
             sv.anchors.fill = rootItem
             verify(!find(sv, "subsPicker").visible)
+        }
+
+        // the sidebar button folds the pane into the narrow layout at any width
+        function test_fold_by_hand() {
+            const head = find(sv, "pageHeader"), h = head.height
+            const toggle = find(sv, "subsPaneToggle")
+            verify(toggle.visible)
+            verify(toggle.height <= h)
+            mouseClick(toggle)
+            verify(find(sv, "subsPicker").visible)
+            verify(find(sv, "addChannelNarrow"))
+            verify(!find(sv, "subsSidebar").parent.visible)
+            verify(!find(sv, "subsTitle"))
+            compare(prefs.ui.subsPaneFolded, true)
+            compare(head.height, h)
+            mouseClick(toggle)
+            verify(!find(sv, "subsPicker").visible)
+            verify(find(sv, "subsSidebar").parent.visible)
+            verify(find(sv, "subsTitle"))
+            compare(prefs.ui.subsPaneFolded, false)
+            compare(head.height, h)
+        }
+
+        // a new page opens folded when it was left folded
+        function test_fold_is_remembered() {
+            prefs.uiSet("subsPaneFolded", true)
+            verify(find(sv, "subsPicker").visible)
+            const other = createTemporaryObject(svC, rootItem)
+            verify(other.paneFolded)
+            verify(find(other, "subsPicker").visible)
+            verify(!find(other, "subsSidebar").parent.visible)
+            prefs.uiSet("subsPaneFolded", false)
+            verify(find(sv, "subsSidebar").parent.visible)
+        }
+
+        // too narrow, the pane stays folded and the button goes; the choice is kept
+        function test_narrow_stays_folded() {
+            sv.anchors.fill = undefined
+            sv.width = 500; sv.height = 600
+            verify(!find(sv, "subsPaneToggle").visible)
+            verify(find(sv, "subsPicker").visible)
+            verify(!find(sv, "subsSidebar").parent.visible)
+            compare(prefs.ui.subsPaneFolded, undefined)
+            sv.anchors.fill = rootItem
+            verify(find(sv, "subsPaneToggle").visible)
+            verify(find(sv, "subsSidebar").parent.visible)
+        }
+    
+
+        // every width from the window's least up: the tool rows hold inside the page, nothing
+        // over anything; what does not fit folds into ⋯, whose menu offers it
+        function test_tool_rows_fit_every_width() {
+            sv.anchors.fill = undefined
+            sv.height = 600
+            const shown = (it) => it.visible && it.width > 0
+            const overlap = (a, b) => {
+                const p = a.mapToItem(sv, 0, 0), q = b.mapToItem(sv, 0, 0)
+                return p.x < q.x + b.width - 0.5 && q.x < p.x + a.width - 0.5 && p.y < q.y + b.height - 0.5 && q.y < p.y + a.height - 0.5
+            }
+            for (const w of [384, 450, 520, 600, 700, 820, 1000, 1400, 2400, 3840]) {
+                sv.width = w; wait(20)
+                const head = find(sv, "pageHeader")
+                const kids = []
+                const walk = (it) => { for (const c of it.children) { if (!shown(c)) continue; const leaf = !!c.objectName || !!c.themeScope || c.label !== undefined || c.text !== undefined; if (!leaf && c.children.length) walk(c); else if (leaf) kids.push(c) } }
+                walk(head)
+                for (const k of kids) {
+                    const p = k.mapToItem(sv, 0, 0)
+                    verify(p.x >= -0.5 && p.x + k.width <= sv.width + 0.5, w + ": " + (k.objectName || k.label) + " at " + p.x + "+" + k.width)
+                }
+                for (let i = 0; i < kids.length; i++)
+                    for (let j = i + 1; j < kids.length; j++)
+                        verify(!overlap(kids[i], kids[j]), w + ": " + (kids[i].objectName || kids[i].label) + " over " + (kids[j].objectName || kids[j].label))
+                const filters = find(sv, "subsFilters"), sorts = find(sv, "sort:newest").parent
+                verify(!overlap(filters, sorts), w + ": sort over the filters")
+                const more = find(sv, "subsOverflow")
+                if (w >= 1400) verify(!more, w + ": nothing folded")
+                if (w === 384) verify(more, "the least width folds something")
+                if (more) {
+                    mouseClick(more)
+                    verify(menu.acts.some((a) => a.label === "Mark all seen"), w + ": folded actions in the menu")
+                }
+            }
+            sv.anchors.fill = rootItem
         }
     }
 }

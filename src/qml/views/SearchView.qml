@@ -208,7 +208,10 @@ Item {
             // transition fades opacity to 0, the item is pooled still at 0, and a
             // reused item is not an added one — so the add transition never runs
             // and the card comes back invisible, text and all.
-            ListView.onReused: opacity = 1
+            // Hidden while pooled: a culled delegate still reads visible, so its skeletons
+            // kept the shimmer clock at 60 fps.
+            ListView.onPooled: visible = false
+            ListView.onReused: { visible = true; opacity = 1 }
             id: row
             required property int index
             required property var model
@@ -410,7 +413,10 @@ Item {
             // transition fades opacity to 0, the item is pooled still at 0, and a
             // reused item is not an added one — so the add transition never runs
             // and the card comes back invisible, text and all.
-            GridView.onReused: opacity = 1
+            // Hidden while pooled: a culled delegate still reads visible, so its skeletons
+            // kept the shimmer clock at 60 fps.
+            GridView.onPooled: visible = false
+            GridView.onReused: { visible = true; opacity = 1 }
             id: cell
             required property int index
             readonly property real slackX: GridUi.slackX(index % grid.gcols, grid.slack)

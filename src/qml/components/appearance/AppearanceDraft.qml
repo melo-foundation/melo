@@ -88,28 +88,28 @@ QtObject {
             else if (what === "Discard") { ThemeBackend.setActive(id); clear() }
         })
     }
-    // Save has something to write: Custom colours (a swatch of their own), or a user theme's edits
-    readonly property bool canSave: (ThemeBackend.colourCustom && ThemeBackend.colourPresets.length > 0)
-                                    || (ThemeBackend.dirty && !ThemeBackend.activeBuiltIn)
-    // Custom colours become a named Light or Dark swatch; the rest goes into the theme's file
-    function save(dlg) {
-        if (ThemeBackend.colourCustom && ThemeBackend.colourPresets.length > 0 && dlg) {
-            const from = ThemeBackend.colourPresets.find(p => p.id === ThemeBackend.wornColour)
-            const base = (from ? String(from.name) : "Custom").replace(/ \d+$/, "")
-            dlg.promptMode("Save colours", base + " 2", ThemeBackend.drawnKind(), (name, mode) => {
-                if (name === null) return
-                const n = String(name).trim()
-                if (!n.length) { dlg.error("Name is empty. Type a name."); return }
-                ThemeBackend.saveColourPreset(n, mode)
-                if (ThemeBackend.dirty && !ThemeBackend.activeBuiltIn) ThemeBackend.saveActive()
-                if (!ThemeBackend.dirty) clear()
-            })
-            return true
-        }
-        if (ThemeBackend.activeBuiltIn) return false
+    // Save writes a user theme's edits; Custom colours are saved as a swatch (saveColours)
+    readonly property bool canSave: ThemeBackend.dirty && !ThemeBackend.activeBuiltIn
+    function save() {
+        if (!canSave) return false
         const ok = ThemeBackend.saveActive()
         if (ok) clear()
         return ok
+    }
+    // a row's Custom colours become a named Light or Dark swatch; row "" is the worn one
+    function saveColours(dlg, row) {
+        if (ThemeBackend.colourPresets.length === 0) return
+        ThemeBackend.pickCustomColours(row || "")
+        if (!ThemeBackend.colourCustom) return
+        const from = ThemeBackend.colourPresets.find(p => p.id === ThemeBackend.wornColour)
+        const base = (from ? String(from.name) : "Custom").replace(/ \d+$/, "")
+        dlg.promptMode("Save colours", base + " 2", ThemeBackend.drawnKind(), (name, mode) => {
+            if (name === null) return
+            const n = String(name).trim()
+            if (!n.length) { dlg.error("Name is empty. Type a name."); return }
+            ThemeBackend.saveColourPreset(n, mode)
+            if (!ThemeBackend.dirty) clear()
+        })
     }
     function saveAs(dlg, then) {
         const base = ThemeBackend.activeName.replace(/ \d+$/, "")

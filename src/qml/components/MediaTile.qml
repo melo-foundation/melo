@@ -38,7 +38,7 @@ Rectangle {
         anchors.fill: parent
         z: -1
         radius: Theme.radiusLg
-        role: tile.selected ? "cardSelected" : tileMa.containsMouse ? "hover" : "card"
+        role: tile.selected ? "cardSelected" : tileMa.containsMouse ? "cardHover" : "card"
         // an edge only where the theme names one; a state without its own keeps the card's
         readonly property string edge: Theme.edgeKey(role, ground) || Theme.edgeKey("card", ground)
     }

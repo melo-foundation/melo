@@ -824,6 +824,7 @@ Window {
         { key: "player", label: "Player bar" },
         { key: "card", label: "Card" },
         { key: "cardSelected", label: "Card selected" },
+        { key: "cardHover", label: "Card hover" },
         { key: "button", label: "Button" },
         { key: "input", label: "Text input" },
         { key: "row", label: "Row" },
@@ -2283,7 +2284,7 @@ Window {
                     SBtn { visible: AppearanceDraft.canSave; label: "Save"
                            readonly property string themeScope: "settings.theme.save"
                            readonly property string themeLabel: "Save theme"
-                           onClicked: AppearanceDraft.save(winChoice) }
+                           onClicked: AppearanceDraft.save() }
                     SBtn { label: "Save as…"; onClicked: AppearanceDraft.saveAs(winChoice, null)
                            readonly property string themeScope: "settings.theme.saveAs"
                            readonly property string themeLabel: "Save theme as" }
@@ -2294,7 +2295,7 @@ Window {
                            readonly property string themeScope: "settings.theme.export"
                            readonly property string themeLabel: "Export theme"
                            onClicked: Portal.saveFile("theme-export", "Export theme",
-                               ThemeBackend.activeName + ThemeBackend.exportSuffix(), "Theme", ["*" + ThemeBackend.exportSuffix()]) }
+                               ThemeBackend.activeName + ".melotheme", "Theme", ["*.melotheme"]) }
                     SBtn { label: "Import"
                            readonly property string themeScope: "settings.theme.import"
                            readonly property string themeLabel: "Import theme"
@@ -2353,14 +2354,45 @@ Window {
                             visible: list.length > 0
                             name: rowHead.label
                             desc: PresetRows.shown(list, pick)
-                            reserve: swatches.width + Theme.gap(12)
+                            // a row with a Custom swatch keeps the + cell, so the + moves nothing;
+                            // past what fits beside an 80 px label the cells wrap into even lines
+                            readonly property int cells: list.length + (list.some(p => p.id === "custom") ? 1 : 0)
+                            readonly property real cellW: Theme.ctl(32) + Theme.gap(4)
+                            readonly property int room: Math.max(1, Math.floor((width - Theme.inset("settings", "left") - Theme.inset("settings", "right")
+                                                                                - Theme.sp(80) - Theme.gap(12) + Theme.gap(4)) / cellW))
+                            readonly property int columns: cells > room ? Math.ceil(cells / Math.ceil(cells / room)) : 0
+                            reserve: (columns > 0 ? columns : cells) * cellW - Theme.gap(4) + Theme.gap(12)
                             PresetSwatches {
                                 id: swatches
                                 objectName: "presetSwatches:" + (swatchRow.kind || "colours")
                                 anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
+                                columns: swatchRow.columns
                                 presets: swatchRow.list
                                 current: swatchRow.pick
+                                canAdd: swatchRow.pick === "custom"
+                                addTip: "Save colours"
                                 onPicked: (id) => PresetRows.pick(ThemeBackend, swatchRow.kind, swatchRow.list, id)
+                                onAddRequested: AppearanceDraft.saveColours(winChoice, swatchRow.kind)
+                                onMenuRequested: (id, from, point) => {
+                                    // Custom saves; the user's own swatches delete
+                                    const own = swatchRow.list.find(s => s.id === id)
+                                    let rows = []
+                                    if (id === "custom")
+                                        rows = [{ label: "Save colours…", act: () => AppearanceDraft.saveColours(winChoice, swatchRow.kind) }]
+                                    else if (own && own.builtIn === false)
+                                        rows = [{ label: "Rename…", act: () => winChoice.prompt("Rename", own.name, (n) => {
+                                                     if (n === null) return
+                                                     const t = String(n).trim()
+                                                     if (!t.length) { winChoice.error("Name is empty. Type a name."); return }
+                                                     ThemeBackend.renamePreset("colours", id, t) }) },
+                                                { label: "Light", rule: true, check: own.mode === "light", act: () => ThemeBackend.setPresetMode(id, "light") },
+                                                { label: "Dark", check: own.mode === "dark", act: () => ThemeBackend.setPresetMode(id, "dark") },
+                                                { label: "Delete", rule: true, act: () => winChoice.ask("Delete " + own.name + "?", ["Delete", "Cancel"],
+                                                     (i) => { if (i === 0) ThemeBackend.deletePreset("colours", id) }) }]
+                                    if (!rows.length) return
+                                    const p = from.mapToItem(null, point.x, point.y)
+                                    winMenu.openAt(win, p.x, p.y, rows, from)
+                                }
                             }
                         }
                     }

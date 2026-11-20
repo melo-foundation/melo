@@ -844,6 +844,17 @@ MeloWindow {
     }
 
     function open(entry, ctx) {
+        // nested or sibling pickers drop their uncommitted preview first
+        if (tintPicker && (tintPicker.visible || tintPicker.previewCb)) tintPicker.reject()
+        if (sourcePicker && (sourcePicker.visible || sourcePicker.previewCb)) sourcePicker.reject()
+        if (peer && (peer.visible || peer.previewCb)) peer.reject()
+        // another swatch while one is open: the open one's uncommitted colour goes back first
+        if (previewCb) {
+            previewTick.stop()
+            putBack()
+            previewCb = null
+            cb = null
+        }
         picker.load(entry, ctx)
         openedText = skipUnchanged ? valueText(currentValue()) : ""
         tintInfo = ctx && ctx.tint ? ctx.tint : null

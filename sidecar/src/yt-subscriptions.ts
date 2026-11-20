@@ -158,7 +158,8 @@ async function post(origin: string, endpoint: string, body: Record<string, unkno
   });
   return { status: res.status, data: await res.json().catch(() => null) };
 }
-const net: YtNet = { post, sleep: (ms) => new Promise((ok) => setTimeout(ok, ms)) };
+// shared by every signed-in account read, so one test seam answers them all
+export const net: YtNet = { post, sleep: (ms) => new Promise((ok) => setTimeout(ok, ms)) };
 /** @internal tests */
 export function setYtNetForTest(n: Partial<YtNet> | null): void {
   net.post = n?.post ?? post;

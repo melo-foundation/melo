@@ -405,6 +405,19 @@ private slots:
         QCOMPARE(ThemeFormat::resolveTree(cls, {})["buttonHover@row"].toString(), QStringLiteral("#dd0000"));
     }
 
+    // a card under the pointer is the hover face, its scopes and its edge, until a theme gives it its own
+    void cardHoverFollowsHover() {
+        QCOMPARE(ThemeFormat::legacyParent("cardHover"), QStringLiteral("hover"));
+        QCOMPARE(ThemeFormat::nodeOf("cardHover"), QStringLiteral("Surface.Card:hover"));
+        const QJsonObject raw{{"hover", "#202020"}, {"hover@card", "#aa0000"}, {"hover::edge", "#00aa00"}};
+        QCOMPARE(ThemeFormat::resolveScoped(raw, "cardHover", {}, {}).key, QStringLiteral("hover"));
+        const QJsonObject out = ThemeFormat::resolveTree(raw, {});
+        QCOMPARE(out["cardHover@card"].toString(), QStringLiteral("#aa0000"));
+        QCOMPARE(out["cardHover::edge"].toString(), QStringLiteral("#00aa00"));
+        const QJsonObject own{{"hover", "#202020"}, {"cardHover", "#303030"}, {"hover@card", "#aa0000"}};
+        QCOMPARE(ThemeFormat::resolveScoped(own, "cardHover", {"card"}, {}).key, QStringLiteral("cardHover"));
+    }
+
     // a primary button follows the accent in a scope, as unscoped
     void primaryFollowsTheAccentInAScope() {
         const QJsonObject raw{{"accent", "#cc3333"}, {"accent@subs.find", "#202020"},

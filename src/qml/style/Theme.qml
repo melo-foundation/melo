@@ -839,7 +839,7 @@ QtObject {
                                            title: "chrome", skeleton: "button", input: "button", buttonHover: "hover", buttonPress: "hover", closeFace: "button", closeFaceHover: "buttonHover", titleButton: "button", titleButtonHover: "buttonHover", titleButtonActive: "buttonActive", titleButtonBorder: "border", titleButtonBorderHover: "borderStrong", titleButtonPress: "buttonPress", tabFace: "button", tabFaceHover: "buttonHover", tabFacePress: "buttonPress", tabFaceActive: "buttonActive", roundFace: "button", roundFaceHover: "buttonHover", roundFacePress: "buttonPress", primaryFace: "accent", primaryFaceHover: "accentHover", primaryFacePress: "accentPress", textOnPrimary: "textOnAccent", link: "highlight", lyricCurrent: "text", lyricRest: "textDim", iconFace: "button", iconFaceHover: "buttonHover", iconFacePress: "buttonPress", iconFaceActive: "buttonActive", roundFaceDisabled: "buttonDisabled", mark: "badge", markInk: "badgeInk", newDot: "accent", closeFacePress: "buttonPress", buttonDisabled: "button", buttonFocus: "button", inputFocus: "input", accentPress: "accentHover", menuRule: "border", rowAlt: "row", close: "textDim", closeHover: "text", titleGlyph: "textDim", titleGlyphHover: "text", titleGlyphActive: "textOnActive", textOnTitle: "textDim", textOnSelected: "text", textDimOnSelected: "textDim", textOnButton: "text", textDimOnButton: "textDim", textOnActive: "textOnSelected", windowBorder: "borderStrong", windowBorderInner: "windowBorder", windowBorderOuter: "windowBorder", panelHeader: "panel", highlight: "accent",
                                            scrubber: "accent", graph: "accent", tabLine: "accent",
                                            sliderTrack: "button", sliderFill: "accent", toggleOff: "button", toggleOn: "accent",
-                                           buttonActive: "selected", cardSelected: "selected", scrubberTrack: "button",
+                                           buttonActive: "selected", cardSelected: "selected", cardHover: "hover", scrubberTrack: "button",
                                            checkBox: "input", checkBoxOn: "checkBox", checkBoxHover: "checkBox", checkBoxOnHover: "checkBoxOn",
                                            checkBoxBorder: "borderStrong", checkMark: "toggleOn" })
     // Which roles came from a swatch. `from` is inert provenance — an entry
@@ -1499,8 +1499,9 @@ QtObject {
                               scrollbarTrack: "sliderTrack", scrollbarThumb: "sliderKnob",
                               // ...and the volume rail's, for the same reason
                               volumeTrack: "sliderTrack", volumeFill: "sliderFill", volumeKnob: "sliderKnob",
-                              // the playing card, as the playing row is
-                              cardSelected: "selected",
+                              // the playing card, as the playing row is; the card
+                              // under the pointer, as the row under it is
+                              cardSelected: "selected", cardHover: "hover",
                               // a checkbox is a field; the on, hover and on-hover boxes
                               // follow it, and its outline is a control's
                               checkBox: "input", checkBoxOn: "checkBox", checkBoxHover: "checkBox", checkBoxOnHover: "checkBoxOn",
@@ -1784,6 +1785,7 @@ QtObject {
     readonly property color hover: roleColour("hover")
     readonly property color selected: roleColour("selected")
     readonly property color cardSelected: roleColour("cardSelected")
+    readonly property color cardHover: roleColour("cardHover")
     readonly property color toast: roleColour("toast")
     readonly property color scrollbar: roleColour("scrollbar")
     readonly property color tooltip: roleColour("tooltip")
@@ -2479,7 +2481,9 @@ QtObject {
         // layout glyphs use a 14x14 viewBox
         layoutList:    { fill: true, vb: 14, ink: 14.0, paths: ["M0 1H14V3.5H0Z", "M0 5.75H14V8.25H0Z", "M0 10.5H14V13H0Z"] },
         layoutGrid:    { fill: true, vb: 14, ink: 14.0, paths: ["M0 0H6V6H0Z", "M8 0H14V6H8Z", "M0 8H6V14H0Z", "M8 8H14V14H8Z"] },
-        layoutCompact: { fill: true, vb: 14, ink: 14.0, paths: ["M0 0.5H14V2.5H0Z", "M0 4H14V6H0Z", "M0 7.5H14V9.5H0Z", "M0 11H14V13H0Z"] }
+        layoutCompact: { fill: true, vb: 14, ink: 14.0, paths: ["M0 0.5H14V2.5H0Z", "M0 4H14V6H0Z", "M0 7.5H14V9.5H0Z", "M0 11H14V13H0Z"] },
+        // a window with its left pane: a page's sidebar shown or folded
+        sidebar: { fill: false, ink: 18.0, paths: ["M3 5H21V19H3Z", "M9 5V19"] }
     })
     // a glyph that draws another until a theme gives it its own
     readonly property var glyphParents: ({ checkBox: "check" })

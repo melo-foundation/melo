@@ -3638,6 +3638,8 @@ Window {
         if (root.ytdlpStale.length && !PlayerState.failCause && Settings.ytdlpChannel !== "nightly")
             out.push({ key: "ytdlp", message: "yt-dlp is out of date.",
                        actions: [{ id: "nightly", label: "Use yt-dlp nightly" }, { id: "no", label: "Not now" }], sticky: true })
+        if (root.copiedNotice.length)
+            out.push({ key: "copied", message: root.copiedNotice, alert: false, actions: [] })
         if (root.snapshotPath.length)
             out.push({ key: "snapshot", message: "Snapshot saved", alert: false,
                        actions: [{ id: "open", label: "Open" }, { id: "folder", label: "Show in folder" }] })
@@ -3690,6 +3692,7 @@ Window {
     }
     function noticeDismissed(key) {
         if (key === "error") PlayerState.error = ""
+        if (key === "copied") root.copiedNotice = ""
         if (key === "snapshot") root.snapshotPath = ""
         if (key !== "update") return
         if (root.updater.state === "available") root.updater.later()
@@ -3860,6 +3863,22 @@ Window {
         function onDownloadFailed(videoId, error) {
             root.showError("download", "", ErrorText.download(error), { videoId: videoId, error: error },
                            () => Library.download(videoId))
+        }
+    }
+    // a copy's result, until clicked away or 8 s on
+    property string copiedNotice: ""
+    Timer { id: copiedNoticeTimer; interval: 8000; onTriggered: root.copiedNotice = "" }
+    Connections {
+        target: AccountPlaylists
+        function onFailed(req, error) {
+            root.showError("accountPlaylist", String(req.action), ErrorText.accountPlaylist(error, req.action),
+                           { action: req.action, playlistId: req.playlistId || "", error: error },
+                           () => AccountPlaylists.edit(req))
+        }
+        function onCopied(title, to, skipped) {
+            root.copiedNotice = "\u201c" + title + "\u201d copied to " + (to === "youtube" ? "YouTube" : "melo")
+                                + (skipped > 0 ? " without " + skipped + (skipped === 1 ? " local file" : " local files") : "")
+            copiedNoticeTimer.restart()
         }
     }
     Connections {

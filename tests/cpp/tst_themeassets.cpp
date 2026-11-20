@@ -156,13 +156,26 @@ private slots:
         QCOMPARE(buttonSrc(t["palette"].toObject().toVariantMap()), QString("keys/rest.png"));
     }
 
-    void aThemeWithoutPicturesExportsAsJson() {
+    void aThemeWithoutPicturesExportsAsAnArchive() {
         QJsonObject t = theme("x", "#ffffff");
         t["palette"] = QJsonObject{{"window", "#101010"}};
         const QString id = importBytes("plain.json", QJsonDocument(t).toJson());
         QVERIFY(!id.isEmpty());
-        QVERIFY(store_->exportTheme(id, src_.path() + "/plain-out"));
-        QVERIFY(QFile::exists(src_.path() + "/plain-out.json"));
+        for (const QString& asked : {QStringLiteral("/plain-out"), QStringLiteral("/plain-out.json")}) {
+            QVERIFY(store_->exportTheme(id, src_.path() + asked));
+            QVERIFY(!QFile::exists(src_.path() + "/plain-out.json"));
+        }
+        const QString out = src_.path() + "/plain-out.melotheme";
+        QFile f(out);
+        QVERIFY(f.open(QIODevice::ReadOnly));
+        const ZipReader z(f.readAll());
+        QVERIFY(z.isValid());
+        QCOMPARE(z.entryNames(), QStringList{"theme.json"});
+        // and it imports as the same theme
+        const QString back = store_->importTheme(out);
+        QVERIFY2(!back.isEmpty(), qPrintable(store_->lastError()));
+        QCOMPARE(read(themes() + "/" + back + ".json")["palette"], read(themes() + "/" + id + ".json")["palette"]);
+        store_->deleteTheme(back);
     }
 
     void anArchiveImportsIntoTheThemesOwnFolder() {

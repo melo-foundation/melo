@@ -1074,6 +1074,22 @@ Item {
             compare(committed, null)
         }
     
+        function test_opening_another_swatch_drops_the_open_ones_edit() {
+            let a = null, b = null, aDone = null
+            picker.open("#315080", ({ commit: v => aDone = v, preview: v => a = v }))
+            wait(30)
+            picker.loadOnWheel(Qt.color("#ff0000"))
+            picker.livePreview()
+            wait(50)
+            compare(a, "#ff0000")
+            picker.open("#00ff00", ({ commit: v => committed = v, preview: v => b = v }))
+            compare(a, "#315080")
+            compare(aDone, null)
+            picker.reject()
+            compare(a, "#315080")
+            compare(b, null)   // nothing previewed yet: Cancel has nothing to put back
+        }
+
         // a colour that follows a tint comes back out with its tint: the base
         // of a layer, and each stop of a gradient by its place
         function test_tints_ride_through() {

@@ -56,6 +56,8 @@ class TestThemeModern : public QObject {
             m.remove(QStringLiteral("tint"));
             m.remove(QStringLiteral("tints"));
             for (auto it = m.begin(); it != m.end(); ++it) it.value() = bare(it.value());
+            // a plain colour that followed a tint draws as that colour
+            if (m.size() == 1 && m.contains(QStringLiteral("colour"))) return m.value(QStringLiteral("colour"));
             return m;
         }
         if (v.typeId() == QMetaType::QVariantList) {
@@ -68,6 +70,16 @@ class TestThemeModern : public QObject {
             if (v.toString().startsWith(u'#') && c.isValid()) return c.name(QColor::HexArgb);
         }
         return v;
+    }
+    // a Gel look's frame bands 1-3 as drawn, worn through a real store
+    QStringList gelBands(const QString& id, const QString& mode) {
+        store_->setActive(QStringLiteral("gel"));
+        store_->setColourMode(mode);
+        store_->pickColour(mode, id);
+        const QVariantList bs = store_->drawnSetting(QStringLiteral("windowFrame")).toMap().value("bands").toList();
+        QStringList out;
+        for (int i = 1; i <= 3; ++i) out << hexOf(bs.value(i).toMap().value("colour"));
+        return out;
     }
     // an entry with its pictures as drawn: a picture above the bottom layer draws no colour,
     // and one following a colour it has not moved from draws as it is
@@ -536,6 +548,27 @@ private slots:
         wantFilled["scrollbarTrack"] = litAlong(wantPal.value("sliderTrack"), 45);
         for (const char* k : {"sliderKnob", "sliderTrack", "scrubberKnob", "scrubberTrack"})
             wantFilled[QLatin1String(k)] = litAlong(wantPal.value(QLatin1String(k)), 315);
+        // and gives the card under the pointer the card's layers, each moved as the button's on hover
+        if (!wantFilled.contains("cardHover")) {
+            QVariantMap o = wantPal.value("card").toMap();
+            QVariantList ls = o.value("layers").toList();
+            const QVariantList from = wantPal.value("button").toMap().value("layers").toList();
+            const QVariantList to = wantPal.value("buttonHover").toMap().value("layers").toList();
+            for (int i = 0; i < ls.size() && i < from.size() && i < to.size(); ++i) {
+                QVariantMap lm = ls[i].toMap();
+                const ThemeFormat::Rgb c = ThemeFormat::parseHex(lm.value("colour").toString());
+                const ThemeFormat::Lch a = ThemeFormat::lchOf(ThemeFormat::parseHex(from[i].toMap().value("colour").toString()));
+                const ThemeFormat::Lch b = ThemeFormat::lchOf(ThemeFormat::parseHex(to[i].toMap().value("colour").toString()));
+                ThemeFormat::Lch m = ThemeFormat::lchOf(c);
+                m.L = b.L >= a.L ? 1 - (1 - m.L) * (1 - b.L) / (1 - a.L) : m.L * b.L / a.L;
+                m.C = std::max(0.0, m.C + b.C - a.C);
+                m.h = b.h;
+                lm["colour"] = ThemeFormat::toHex(ThemeFormat::fromLch(m, c.a));
+                ls[i] = lm;
+            }
+            o["layers"] = ls;
+            wantFilled["cardHover"] = o;
+        }
         for (const QString& k : keys)
             QVERIFY2(bare(wantFilled.value(k)) == bare(gotPal.value(k)),
                      qPrintable(QStringLiteral("%1: %2, Gel %3").arg(k, QString::fromUtf8(QJsonDocument::fromVariant(bare(wantPal.value(k))).toJson(QJsonDocument::Compact)),
@@ -585,6 +618,7 @@ private slots:
         const Pair pairs[] = {
             {"text", "window", -1, 4.5}, {"text", "page", 1, 4.5}, {"text", "card", 1, 4.5}, {"text", "input", 1, 4.5},
             {"text", "button", 1, 4.5}, {"textDim", "window", -1, 4.5}, {"textDim", "card", 1, 4.5},
+            {"text", "cardHover", 1, 4.5}, {"textDim", "cardHover", 1, 4.5},
             {"textFaint", "page", 1, 4.5}, {"highlight", "page", 1, 4.5}, {"textOnTitle", "title", -1, 4.5},
             {"textOnActive", "buttonActive", 1, 4.5}, {"textOnSelected", "selected", -1, 4.5},
             {"control", "button", 1, 3}, {"controlOff", "button", 1, 3}, {"titleGlyph", "titleButton", 1, 3},
@@ -654,6 +688,33 @@ private slots:
         }
     }
 
+    // Gel's card under the pointer keeps the card's bevel and edge in every look, and lights up
+    void gelCardHoverKeepsTheBevel() {
+        const QJsonObject gel = bundled(QStringLiteral("gel"));
+        const QJsonArray cps = ThemePresets::colourPresets(gel);
+        QVERIFY(!cps.isEmpty());
+        for (const QJsonValue& v : cps) {
+            const QString id = v.toObject()["id"].toString();
+            const QVariantMap pal = drawn(ThemePresets::withColours(gel, v.toObject()));
+            const QVariantList card = pal.value("card").toMap().value("layers").toList();
+            const QVariantList hover = pal.value("cardHover").toMap().value("layers").toList();
+            QVERIFY2(hover.size() == card.size() && card.size() == 2, qPrintable(id));
+            for (int i = 0; i < card.size(); ++i) {
+                QVariantMap c = card[i].toMap(), h = hover[i].toMap();
+                QVERIFY2(colourAt(pal, "cardHover", i).ok, qPrintable(id));
+                QVERIFY2(h.value("colour") != c.value("colour"), qPrintable(QStringLiteral("%1 layer %2").arg(id).arg(i)));
+                for (QVariantMap* m : {&c, &h}) { m->remove("colour"); m->remove("params"); m->remove("tints"); }
+                QVERIFY2(h == c, qPrintable(QStringLiteral("%1 layer %2").arg(id).arg(i)));
+                QCOMPARE(card[i].toMap().value("params").toMap().value("edge"), hover[i].toMap().value("params").toMap().value("edge"));
+            }
+            QCOMPARE(hover[0].toMap().value("source").toString(), QStringLiteral("bevel"));
+            // the face lifts off the card in a light look, as a button's does
+            if (v.toObject()["mode"].toString() != QLatin1String("light")) continue;
+            const double cardL = ThemeFormat::lchOf(colourAt(pal, "card", 1)).L, hoverL = ThemeFormat::lchOf(colourAt(pal, "cardHover", 1)).L;
+            QVERIFY2(hoverL > cardL, qPrintable(QStringLiteral("%1: %2 over %3").arg(id).arg(hoverL).arg(cardL)));
+        }
+    }
+
     // Gel's knobs and rails lit along their run, so across it a knob reads centred on its rail
     void gelKnobsLitAlongTheRun() {
         const QJsonObject pal = bundled(QStringLiteral("gel"))["palette"].toObject();
@@ -684,6 +745,50 @@ private slots:
             QVERIFY2(L(colourAt(pal, "titleButtonPress", 1)) < L(colourAt(pal, "titleButton", 1)), qPrintable(id));
             QCOMPARE(hexOf(pal.value("titleGlyph")), hexOf(aqua.value("titleGlyph")));
         }
+    }
+
+    // every Gel look draws its frame bands as it always has
+    void gelBandsDrawAsBefore() {
+        const QHash<QString, QPair<QString, QString>> want{
+            {"aqua", {"#d0eaea", "#afd9d9"}},           {"graphite", {"#e4e4e4", "#d0d0d0"}},
+            {"aqua-dark", {"#17333c", "#002731"}},      {"blueberry", {"#d7e5f9", "#bad2f0"}},
+            {"strawberry", {"#f8dcde", "#eec2c6"}},     {"lime", {"#dbe9d4", "#c1d8b6"}},
+            {"grape", {"#e9dff5", "#d7c7ea"}},          {"graphite-dark", {"#2f2f2f", "#232323"}},
+            {"blueberry-dark", {"#1d3147", "#072145"}}, {"strawberry-dark", {"#442428", "#3e0e19"}},
+            {"lime-dark", {"#24351b", "#122900"}},      {"grape-dark", {"#352942", "#2a163e"}}};
+        const QJsonArray cps = ThemePresets::colourPresets(bundled(QStringLiteral("gel")));
+        QCOMPARE(cps.size(), want.size());
+        for (const QJsonValue& v : cps) {
+            const QString id = v.toObject()["id"].toString();
+            QVERIFY2(want.contains(id), qPrintable(id));
+            const auto [edge, mid] = want.value(id);
+            const QStringList got = gelBands(id, v.toObject()["mode"].toString());
+            const QStringList exp{QColor(edge).name(QColor::HexArgb), QColor(mid).name(QColor::HexArgb), QColor(edge).name(QColor::HexArgb)};
+            QVERIFY2(got == exp, qPrintable(id + ": " + got.join(' ')));
+        }
+        store_->setColourMode(QStringLiteral("auto"));
+    }
+    // moving Gel's tint moves the frame's bands with it, in every look
+    void gelBandsFollowTheTint() {
+        for (const QJsonValue& v : ThemePresets::colourPresets(bundled(QStringLiteral("gel")))) {
+            const QString id = v.toObject()["id"].toString(), mode = v.toObject()["mode"].toString();
+            const QStringList before = gelBands(id, mode);
+            const QString was = v.toObject()["tints"].toObject()["aqua"].toString();
+            store_->setTint(QStringLiteral("aqua"), QStringLiteral("#c03030"));
+            const QVariantList bs = store_->drawnSetting(QStringLiteral("windowFrame")).toMap().value("bands").toList();
+            const QVariantList authored = store_->settings().value("windowFrame").toMap().value("bands").toList();
+            for (int i = 1; i <= 3; ++i) {
+                const QString got = hexOf(bs.value(i).toMap().value("colour"));
+                const QVariantMap ref = authored.value(i).toMap().value("colour").toMap().value("tint").toMap();
+                QCOMPARE(ref.value("id").toString(), QStringLiteral("aqua"));
+                QVERIFY2(got != before[i - 1], qPrintable(QStringLiteral("%1 band %2").arg(id).arg(i)));
+                QCOMPARE(got, QColor(store_->tintColour(ref)).name(QColor::HexArgb));
+            }
+            store_->setTint(QStringLiteral("aqua"), was);
+            const QVariantList back = store_->drawnSetting(QStringLiteral("windowFrame")).toMap().value("bands").toList();
+            for (int i = 1; i <= 3; ++i) QCOMPARE(hexOf(back.value(i).toMap().value("colour")), before[i - 1]);
+        }
+        store_->setColourMode(QStringLiteral("auto"));
     }
 
     // Aqua Dark's display fills stand off its window as far as Aqua's do off the light one

@@ -158,8 +158,6 @@ public:
     // what is on screen, edits and unsaved bars included
     Q_INVOKABLE bool exportLive(const QString& path);
     Q_INVOKABLE QString importTheme(const QString& path);
-    // ".melotheme" when an export of what is on screen carries pictures, else ".json"
-    Q_INVOKABLE QString exportSuffix() const;
     // The picture to load for `src` at device ratio `dpr`: above 1, a local x.png's
     // x@2x.png when there is one (Qt reads an @2x file at half its pixel size).
     Q_INVOKABLE QString picture(const QString& src, double dpr) const;

@@ -338,7 +338,7 @@ private slots:
         store_->setActive(QStringLiteral("t1"));
         const QString path = dir_.path() + "/t1-export";
         QVERIFY(store_->exportTheme(QStringLiteral("t1"), path));
-        const QString id = store_->importTheme(path + ".json");
+        const QString id = store_->importTheme(path + ".melotheme");
         QVERIFY2(!id.isEmpty(), qPrintable(store_->lastError()));
         store_->setActive(id);
         setDesktop("#ffaa00", "#202830");

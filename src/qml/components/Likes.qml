@@ -43,6 +43,8 @@ QtObject {
             likes.failed(id, rating, r && r.error ? String(r.error) : "")
         })
     }
+    // a rating YouTube already took elsewhere (an edit to Liked videos)
+    function note(id, rating) { if (id) known = L.withRating(known, id, rating) }
     // the bar's buttons: Like or Dislike, on when off and off when on
     function toggle(id, wanted) { rate(id, L.toggled(ratingOf(id), wanted)) }
 

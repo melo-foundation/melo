@@ -91,7 +91,8 @@ var ELEMENTS = [
       keys: [ { k: "chips", l: "Style", kind: "select", options: tabStyles } ] },
 
     { id: "card", label: "Card", parent: "window",
-      roles: [ { r: "card", l: "Face" }, { r: "cardSelected", l: "Playing face" }, { r: "border", l: "Border" },
+      roles: [ { r: "card", l: "Face" }, { r: "cardHover", l: "Face hover" }, { r: "cardSelected", l: "Playing face" },
+               { r: "border", l: "Border" },
                { r: "text", l: "Title" }, { r: "textDim", l: "Subtitle" }, { r: "textOnSelected", l: "Playing title" },
                { r: "textDimOnSelected", l: "Playing subtitle" }, { r: "textOverArt", l: "Text over art" },
                { r: "skeleton", l: "Loading" } ],
@@ -258,7 +259,7 @@ function chain(id) {
 // a role's name where it is shown on its own ("follows Selected")
 var ROLE_LABELS = {
     window: "Window", page: "Page", title: "Title bar", chrome: "Header", player: "Player bar",
-    card: "Card", cardSelected: "Card selected", button: "Button", input: "Text input", hover: "Hover",
+    card: "Card", cardSelected: "Card selected", cardHover: "Card hover", button: "Button", input: "Text input", hover: "Hover",
     buttonHover: "Button hover", buttonPress: "Button press", buttonActive: "Button active",
     closeFace: "Close face", closeFaceHover: "Close face hover", titleButton: "Title bar button",
     titleButtonHover: "Title bar button hover", tabFace: "Tab face", tabFaceHover: "Tab face hover",

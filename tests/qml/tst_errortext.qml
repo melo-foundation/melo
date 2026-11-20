@@ -68,6 +68,20 @@ TestCase {
         compare(ErrorText.feedback("feedback not processed", true).text, "The undo didn't go through.")
     }
 
+    function test_account_playlist_edits_say_what_did_not_happen() {
+        const net = "Check your connection and try again."
+        compare(ErrorText.accountPlaylist("fetch failed", "add").text, "The track wasn't added on YouTube. " + net)
+        compare(ErrorText.accountPlaylist("rename 500", "rename").fix, "retry")
+        compare(ErrorText.accountPlaylist("Request failed with status code 401", "delete").text,
+                "YouTube didn't accept the sign-in. Sign in to YouTube again.")
+        const refused = ErrorText.accountPlaylist("refused: add on PLsaved", "add")
+        compare(refused.text, "The track wasn't added on YouTube.")
+        compare(refused.fix, "")
+        compare(ErrorText.accountPlaylist("create: added 50 of 120; 500", "create").text, "Copied to YouTube with 50 of 120 tracks.")
+        compare(ErrorText.accountPlaylist("create 400", "create").text, "The playlist wasn't created on YouTube.")
+        compare(ErrorText.accountPlaylist("STATUS_FAILED", "unsave").report, true)
+    }
+
     function test_like_says_which_way_and_never_the_status_line() {
         const net = "Check your connection and try again."
         compare(ErrorText.like("fetch failed", "LIKE").text, "The like didn't go through. " + net)

@@ -400,6 +400,22 @@ export function createPlaylist(title: string, trackId?: string): LibraryPlaylist
   return playlist;
 }
 
+/** A copy of a list as one of melo's own: a fresh local id, never tied to where it came from. */
+export function copyPlaylist(title: string, thumbnail: string, tracks: Parameters<typeof addPlaylist>[3]): LibraryPlaylist {
+  const playlistId = `local-${randomUUID()}`;
+  addPlaylist(playlistId, title, thumbnail, tracks);
+  return library.playlists.find((p) => p.playlistId === playlistId)!;
+}
+
+/** A playlist saved under a YouTube id takes a local id of its own, tracks and place kept; "" when there is none. */
+export function rehomePlaylist(playlistId: string): string {
+  const pl = library.playlists.find((p) => p.playlistId === playlistId);
+  if (!pl || playlistId.startsWith("local-")) return "";
+  pl.playlistId = `local-${randomUUID()}`;
+  saveLibrary();
+  return pl.playlistId;
+}
+
 export function removePlaylist(playlistId: string): boolean {
   const idx = library.playlists.findIndex((p) => p.playlistId === playlistId);
   if (idx === -1) return false;

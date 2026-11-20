@@ -7,6 +7,7 @@
 #include "SettingsStore.h"
 #include "SidecarService.h"
 #include "ThemeFormat.h"
+#include "ThemeAssets.h"
 #include "ThemeStore.h"
 
 // The draft: every look edit is an edit of the active theme, Save keeps it,
@@ -23,7 +24,11 @@ class TestThemeDraft : public QObject {
     QString themes() const { return dir_.path() + "/themes"; }
     static QJsonObject read(const QString& path) {
         QFile f(path);
-        return f.open(QIODevice::ReadOnly) ? QJsonDocument::fromJson(f.readAll()).object() : QJsonObject{};
+        if (!f.open(QIODevice::ReadOnly)) return {};
+        const QByteArray bytes = f.readAll();
+        // an export is an archive; read its theme.json
+        return ThemeAssets::looksLikeArchive(bytes) ? ThemeAssets::readArchive(bytes).theme
+                                                    : QJsonDocument::fromJson(bytes).object();
     }
     static void write(const QString& path, const QJsonObject& o) {
         QFile f(path);
@@ -71,7 +76,7 @@ private slots:
         store_->setPaletteColor(QStringLiteral("text"), QStringLiteral("#ff0000"));
         store_->setThemeSetting(QStringLiteral("glassContrast"), 1.4);
         QVERIFY(store_->dirty());
-        const QString path = dir_.path() + "/live.json";
+        const QString path = dir_.path() + "/live.melotheme";
         QVERIFY(store_->exportLive(path));
         const QJsonObject f = read(path);
         QCOMPARE(f["palette"].toObject()["text"].toString(), QStringLiteral("#ff0000"));
@@ -86,7 +91,7 @@ private slots:
         doc["height"] = 99;
         store_->setLayoutOverride(QStringLiteral("barMain"), doc);
         QVERIFY(store_->dirty());
-        const QString path = dir_.path() + "/live-bar.json";
+        const QString path = dir_.path() + "/live-bar.melotheme";
         QVERIFY(store_->exportLive(path));
         const QJsonObject f = read(path);
         const QString lid = f["settings"].toObject()["barMain"].toString();

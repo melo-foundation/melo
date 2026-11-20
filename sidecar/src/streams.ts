@@ -18,6 +18,7 @@ import {
   withConsent,
 } from "./guest-cookies";
 import { getDownloadedUrl, getTrackMetadata } from "./library";
+import { HISTORY_ID, fetchHistoryPage } from "./account-history";
 import {
   browserUnread, cookiesForHost, fetchBrowserPremium, fetchMusicAlbum, fetchMusicRadio, forgetBrowser, hasAuthCookie,
   noteKeyringFailure, resolveCookies, decodeTitle,
@@ -201,6 +202,9 @@ function getSession(): Promise<Innertube> {
   return getSessionFor(mainIdentity(loadSettings()));
 }
 
+/** The main identity's session: the one account writes go out on. */
+export function mainSession(): Promise<Innertube> { return getSession(); }
+
 let sessionBuilder: (id: Identity) => Promise<Innertube> = buildSession;
 /** @internal test seam; null restores the real builder. */
 export function setSessionBuilderForTest(b: ((id: Identity) => Promise<Innertube>) | null): void {
@@ -362,8 +366,10 @@ function flatFromInnertube(v: any): FlatTrack | null {
 
   const imgs = v?.content_image?.image ?? v?.thumbnails ?? v?.thumbnail ?? [];
   const channelId = typeof v?.author?.id === "string" && v.author.id.startsWith("UC") ? v.author.id : "";
+  // a playlist row's own id there, which a removal names
+  const setVideoId = typeof v?.set_video_id === "string" ? v.set_video_id : "";
   return {
-    id, title, channel, duration, views, age, ...(channelId ? { channelId } : {}),
+    id, title, channel, duration, views, age, ...(channelId ? { channelId } : {}), ...(setVideoId ? { setVideoId } : {}),
     thumbnail: imgs[0]?.url ?? `https://i.ytimg.com/vi/${id}/hqdefault.jpg`,
   };
 }
@@ -375,7 +381,8 @@ function flatFromInnertube(v: any): FlatTrack | null {
 //   watchnext -> info.getWatchNextContinuation()        (seeded mixes)
 //   panel     -> re-query /next from the last video id  (seedless RD mixes;
 //                no continuation token, but isInfinite)
-type ListKind = "playlist" | "watchnext" | "panel";
+//   history   -> FEhistory's continuation token        (page: { tracks, continuation })
+type ListKind = "playlist" | "watchnext" | "panel" | "history";
 
 interface ListSession {
   kind: ListKind;
@@ -429,6 +436,7 @@ function panelOf(data: any): any {
 }
 
 function collectFrom(s: ListSession, out: FlatTrack[]): number {
+  if (s.kind === "history") return pushUnique(s, s.page?.tracks ?? [], out);
   if (s.kind === "playlist") return pushUnique(s, (s.page?.items ?? []).map(flatFromInnertube), out);
   if (s.kind === "watchnext") return pushUnique(s, (s.page?.watch_next_feed ?? []).map(flatFromInnertube), out);
   const items = (s.page?.contents ?? []).map((c: any) => flatFromPanelItem(c?.playlistPanelVideoRenderer));
@@ -439,8 +447,14 @@ function collectFrom(s: ListSession, out: FlatTrack[]): number {
   return n;
 }
 
+const historyWho = () => [...mainIdentity(loadSettings())] as [CookieSource, string, string];
+
 async function advanceSession(s: ListSession): Promise<void> {
-  if (s.kind === "playlist") {
+  if (s.kind === "history") {
+    if (!s.page?.continuation) { s.exhausted = true; return; }
+    s.page = await fetchHistoryPage(historyWho(), s.page.continuation);
+    if (!s.page.continuation) s.exhausted = true;
+  } else if (s.kind === "playlist") {
     if (!s.page?.has_continuation) { s.exhausted = true; return; }
     s.page = await s.page.getContinuation();
   } else if (s.kind === "watchnext") {
@@ -459,7 +473,8 @@ export interface OpenedList { title: string; tracks: FlatTrack[]; cursor: string
 /** First page of a list plus a cursor for more, or null if innertube can't. */
 async function openList(playlistId: string, want: number): Promise<OpenedList | null> {
   const t0 = Date.now();
-  const yt = await getSession();
+  // History reads with the account's cookies directly; everything else needs the session
+  const yt = playlistId === HISTORY_ID ? null as unknown as Innertube : await getSession();
   reapListSessions();
 
   const mk = (kind: ListKind, page: any, seed: string): ListSession =>
@@ -469,7 +484,12 @@ async function openList(playlistId: string, want: number): Promise<OpenedList | 
   let s: ListSession | null = null;
   let title = "";
   const seed = mixSeedVideoId(playlistId);
-  if (seed) {
+  if (playlistId === HISTORY_ID) {
+    // the account's watch history, signed like the account's playlist list
+    s = mk("history", await fetchHistoryPage(historyWho()), "");
+    title = "History";
+    if (!s.page.continuation) s.exhausted = true;
+  } else if (seed) {
     // The mix's own queue first: watch_next_feed is personalised
     // recommendations beside the video, which put non-music a few rows in.
     // /next with the playlist id returns playlistPanelVideoRenderer rows (the
@@ -512,7 +532,7 @@ async function openList(playlistId: string, want: number): Promise<OpenedList | 
 
   let cursor = "";
   if (!s.exhausted) { cursor = randomUUID(); listSessions.set(cursor, s); }
-  const api = s.kind === "playlist" ? "getPlaylist"
+  const api = s.kind === "history" ? "history" : s.kind === "playlist" ? "getPlaylist"
             : s.kind === "watchnext" ? "watch-next(getInfo)" : "next-panel";
   console.error(`[list] ${playlistId} api=${api} tracks=${tracks.length} want=${want} ` +
                 `more=${cursor ? "yes" : "no"} in ${Date.now() - t0}ms`);
@@ -1475,7 +1495,7 @@ export async function fetchRecommendedTracks(count: number = 30): Promise<FlatTr
 
 interface FlatTrack {
   id: string; title: string; channel: string; duration: number; thumbnail: string;
-  channelId?: string;
+  channelId?: string; setVideoId?: string;
 
   // "752M views" / "2 years ago": present in every lockup
   views?: string; age?: string;
@@ -1508,6 +1528,15 @@ function parseFlatPlaylist(stdout: string): { title: string; tracks: FlatTrack[]
 }
 
 export async function fetchPlaylistTracks(playlistId: string) {
+  if (playlistId === HISTORY_ID) {
+    // yt-dlp has no route to it
+    try {
+      const opened = await openList(playlistId, LIST_FIRST_PAGE);
+      return { ok: true as const, title: opened?.title ?? "History", tracks: opened?.tracks ?? [], cursor: opened?.cursor ?? "" };
+    } catch (e) {
+      return { ok: false as const, error: String(e).split("\n")[0] };
+    }
+  }
   if (FAST_STREAMS) {
     try {
       // One paged source for all three shapes (seeded mix -> watch-next,

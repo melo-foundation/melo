@@ -21,7 +21,7 @@ function blank() {
              isPlaylist: false, videoCount: 0, views: "", age: "",
              kind: "", year: 0, album: "", albumId: "", artists: "",
              channelId: "", channelName: "", artistIds: "",
-             feedback: "", notice: "", noticeUndo: "" }
+             feedback: "", notice: "", noticeUndo: "", setVideoId: "" }
 }
 
 function toRow(r) {
@@ -35,7 +35,9 @@ function toRow(r) {
              channelId: r.channelId || "", channelName: r.channelName || "",
              artistIds: Array.isArray(r.artistIds) ? r.artistIds.join("\n") : "",
              // a signed-in feed item's Not interested and Don't recommend channel (feedfeedback.js)
-             feedback: r.feedback ? JSON.stringify(r.feedback) : "", notice: "", noticeUndo: "" }
+             feedback: r.feedback ? JSON.stringify(r.feedback) : "", notice: "", noticeUndo: "",
+             // a YouTube playlist row's own id there, which a removal names
+             setVideoId: r.setVideoId || "" }
 }
 
 // The ids a row carries, back on a track object for the player and the library

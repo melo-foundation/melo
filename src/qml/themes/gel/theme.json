@@ -460,6 +460,46 @@
                 }
             ]
         },
+        "cardHover": {
+            "layers": [
+                {
+                    "colour": "#93c8c8",
+                    "params": {
+                        "ambient": 0.4,
+                        "angle": 0,
+                        "colours": [
+                        ],
+                        "edge": 1.5,
+                        "edgeAuto": 0,
+                        "height": 1.1,
+                        "inset": 0,
+                        "scale": 1,
+                        "sharpness": 32,
+                        "shine": 0.45,
+                        "speed": 0
+                    },
+                    "source": "bevel",
+                    "space": "item",
+                    "tint": {
+                        "c": 1.273,
+                        "h": -0.241,
+                        "id": "aqua",
+                        "l": -0.026
+                    }
+                },
+                {
+                    "colour": "#f7fefe",
+                    "mask": "core",
+                    "maskDist": 1.5,
+                    "tint": {
+                        "dc": 0.003,
+                        "hue": 197.037,
+                        "id": "silver",
+                        "l": 0.15
+                    }
+                }
+            ]
+        },
         "cardSelected": {
             "layers": [
                 {
@@ -2418,9 +2458,33 @@
                 "advanced": [
                     {
                         "set": {
-                            "/settings/windowFrame/bands/1/colour": "#e4e4e4",
-                            "/settings/windowFrame/bands/2/colour": "#d0d0d0",
-                            "/settings/windowFrame/bands/3/colour": "#e4e4e4"
+                            "/settings/windowFrame/bands/1/colour": {
+                                "colour": "#e4e4e4",
+                                "tint": {
+                                    "dc": 0,
+                                    "hue": 90,
+                                    "id": "aqua",
+                                    "l": 0.096
+                                }
+                            },
+                            "/settings/windowFrame/bands/2/colour": {
+                                "colour": "#d0d0d0",
+                                "tint": {
+                                    "dc": 0,
+                                    "hue": 89.884,
+                                    "id": "aqua",
+                                    "l": 0.033
+                                }
+                            },
+                            "/settings/windowFrame/bands/3/colour": {
+                                "colour": "#e4e4e4",
+                                "tint": {
+                                    "dc": 0,
+                                    "hue": 90,
+                                    "id": "aqua",
+                                    "l": 0.096
+                                }
+                            }
                         }
                     }
                 ],
@@ -2452,9 +2516,33 @@
                 "advanced": [
                     {
                         "set": {
-                            "/settings/windowFrame/bands/1/colour": "#17333c",
-                            "/settings/windowFrame/bands/2/colour": "#002731",
-                            "/settings/windowFrame/bands/3/colour": "#17333c"
+                            "/settings/windowFrame/bands/1/colour": {
+                                "colour": "#17333c",
+                                "tint": {
+                                    "c": 0.931,
+                                    "h": 3.596,
+                                    "id": "aqua",
+                                    "l": 0.079
+                                }
+                            },
+                            "/settings/windowFrame/bands/2/colour": {
+                                "colour": "#002731",
+                                "tint": {
+                                    "c": 1.134,
+                                    "h": 1.715,
+                                    "id": "aqua",
+                                    "l": 0.027
+                                }
+                            },
+                            "/settings/windowFrame/bands/3/colour": {
+                                "colour": "#17333c",
+                                "tint": {
+                                    "c": 0.931,
+                                    "h": 3.596,
+                                    "id": "aqua",
+                                    "l": 0.079
+                                }
+                            }
                         }
                     }
                 ],
@@ -2575,6 +2663,18 @@
                         "h": 9.068,
                         "id": "silver",
                         "l": 0.09
+                    },
+                    "/cardHover/layers/0": {
+                        "c": 0.591,
+                        "h": -0.883,
+                        "id": "aqua",
+                        "l": -0.091
+                    },
+                    "/cardHover/layers/1": {
+                        "c": 2.954,
+                        "h": 3.747,
+                        "id": "silver",
+                        "l": 0.076
                     },
                     "/cardSelected/layers/0": {
                         "c": 0.327,
@@ -3374,9 +3474,33 @@
                 "advanced": [
                     {
                         "set": {
-                            "/settings/windowFrame/bands/1/colour": "#d7e5f9",
-                            "/settings/windowFrame/bands/2/colour": "#bad2f0",
-                            "/settings/windowFrame/bands/3/colour": "#d7e5f9"
+                            "/settings/windowFrame/bands/1/colour": {
+                                "colour": "#d7e5f9",
+                                "tint": {
+                                    "c": 0.634,
+                                    "h": 0.343,
+                                    "id": "aqua",
+                                    "l": 0.096
+                                }
+                            },
+                            "/settings/windowFrame/bands/2/colour": {
+                                "colour": "#bad2f0",
+                                "tint": {
+                                    "c": 1.016,
+                                    "h": 0.018,
+                                    "id": "aqua",
+                                    "l": 0.033
+                                }
+                            },
+                            "/settings/windowFrame/bands/3/colour": {
+                                "colour": "#d7e5f9",
+                                "tint": {
+                                    "c": 0.634,
+                                    "h": 0.343,
+                                    "id": "aqua",
+                                    "l": 0.096
+                                }
+                            }
                         }
                     }
                 ],
@@ -3394,9 +3518,33 @@
                 "advanced": [
                     {
                         "set": {
-                            "/settings/windowFrame/bands/1/colour": "#f8dcde",
-                            "/settings/windowFrame/bands/2/colour": "#eec2c6",
-                            "/settings/windowFrame/bands/3/colour": "#f8dcde"
+                            "/settings/windowFrame/bands/1/colour": {
+                                "colour": "#f8dcde",
+                                "tint": {
+                                    "c": 0.634,
+                                    "h": 0.343,
+                                    "id": "aqua",
+                                    "l": 0.096
+                                }
+                            },
+                            "/settings/windowFrame/bands/2/colour": {
+                                "colour": "#eec2c6",
+                                "tint": {
+                                    "c": 1.016,
+                                    "h": 0.018,
+                                    "id": "aqua",
+                                    "l": 0.033
+                                }
+                            },
+                            "/settings/windowFrame/bands/3/colour": {
+                                "colour": "#f8dcde",
+                                "tint": {
+                                    "c": 0.634,
+                                    "h": 0.343,
+                                    "id": "aqua",
+                                    "l": 0.096
+                                }
+                            }
                         }
                     }
                 ],
@@ -3414,9 +3562,33 @@
                 "advanced": [
                     {
                         "set": {
-                            "/settings/windowFrame/bands/1/colour": "#dbe9d4",
-                            "/settings/windowFrame/bands/2/colour": "#c1d8b6",
-                            "/settings/windowFrame/bands/3/colour": "#dbe9d4"
+                            "/settings/windowFrame/bands/1/colour": {
+                                "colour": "#dbe9d4",
+                                "tint": {
+                                    "c": 0.634,
+                                    "h": 0.343,
+                                    "id": "aqua",
+                                    "l": 0.096
+                                }
+                            },
+                            "/settings/windowFrame/bands/2/colour": {
+                                "colour": "#c1d8b6",
+                                "tint": {
+                                    "c": 1.016,
+                                    "h": 0.018,
+                                    "id": "aqua",
+                                    "l": 0.033
+                                }
+                            },
+                            "/settings/windowFrame/bands/3/colour": {
+                                "colour": "#dbe9d4",
+                                "tint": {
+                                    "c": 0.634,
+                                    "h": 0.343,
+                                    "id": "aqua",
+                                    "l": 0.096
+                                }
+                            }
                         }
                     }
                 ],
@@ -3434,9 +3606,33 @@
                 "advanced": [
                     {
                         "set": {
-                            "/settings/windowFrame/bands/1/colour": "#e9dff5",
-                            "/settings/windowFrame/bands/2/colour": "#d7c7ea",
-                            "/settings/windowFrame/bands/3/colour": "#e9dff5"
+                            "/settings/windowFrame/bands/1/colour": {
+                                "colour": "#e9dff5",
+                                "tint": {
+                                    "c": 0.634,
+                                    "h": 0.343,
+                                    "id": "aqua",
+                                    "l": 0.096
+                                }
+                            },
+                            "/settings/windowFrame/bands/2/colour": {
+                                "colour": "#d7c7ea",
+                                "tint": {
+                                    "c": 1.016,
+                                    "h": 0.018,
+                                    "id": "aqua",
+                                    "l": 0.033
+                                }
+                            },
+                            "/settings/windowFrame/bands/3/colour": {
+                                "colour": "#e9dff5",
+                                "tint": {
+                                    "c": 0.634,
+                                    "h": 0.343,
+                                    "id": "aqua",
+                                    "l": 0.096
+                                }
+                            }
                         }
                     }
                 ],
@@ -3454,9 +3650,33 @@
                 "advanced": [
                     {
                         "set": {
-                            "/settings/windowFrame/bands/1/colour": "#2f2f2f",
-                            "/settings/windowFrame/bands/2/colour": "#232323",
-                            "/settings/windowFrame/bands/3/colour": "#2f2f2f"
+                            "/settings/windowFrame/bands/1/colour": {
+                                "colour": "#2f2f2f",
+                                "tint": {
+                                    "dc": 0,
+                                    "hue": 89.876,
+                                    "id": "aqua",
+                                    "l": 0.083
+                                }
+                            },
+                            "/settings/windowFrame/bands/2/colour": {
+                                "colour": "#232323",
+                                "tint": {
+                                    "dc": 0,
+                                    "hue": 89.876,
+                                    "id": "aqua",
+                                    "l": 0.034
+                                }
+                            },
+                            "/settings/windowFrame/bands/3/colour": {
+                                "colour": "#2f2f2f",
+                                "tint": {
+                                    "dc": 0,
+                                    "hue": 89.876,
+                                    "id": "aqua",
+                                    "l": 0.083
+                                }
+                            }
                         }
                     }
                 ],
@@ -3577,6 +3797,18 @@
                         "hue": 89.876,
                         "id": "silver",
                         "l": 0.092
+                    },
+                    "/cardHover/layers/0": {
+                        "dc": 0,
+                        "hue": 89.876,
+                        "id": "aqua",
+                        "l": -0.088
+                    },
+                    "/cardHover/layers/1": {
+                        "dc": 0,
+                        "hue": 89.876,
+                        "id": "silver",
+                        "l": 0.08
                     },
                     "/cardSelected/layers/0": {
                         "dc": 0,
@@ -4394,9 +4626,33 @@
                 "advanced": [
                     {
                         "set": {
-                            "/settings/windowFrame/bands/1/colour": "#1d3147",
-                            "/settings/windowFrame/bands/2/colour": "#072145",
-                            "/settings/windowFrame/bands/3/colour": "#1d3147"
+                            "/settings/windowFrame/bands/1/colour": {
+                                "colour": "#1d3147",
+                                "tint": {
+                                    "c": 0.665,
+                                    "h": -3.342,
+                                    "id": "aqua",
+                                    "l": 0.082
+                                }
+                            },
+                            "/settings/windowFrame/bands/2/colour": {
+                                "colour": "#072145",
+                                "tint": {
+                                    "c": 1.043,
+                                    "h": 2.371,
+                                    "id": "aqua",
+                                    "l": 0.027
+                                }
+                            },
+                            "/settings/windowFrame/bands/3/colour": {
+                                "colour": "#1d3147",
+                                "tint": {
+                                    "c": 0.665,
+                                    "h": -3.342,
+                                    "id": "aqua",
+                                    "l": 0.082
+                                }
+                            }
                         }
                     }
                 ],
@@ -4517,6 +4773,18 @@
                         "h": 42.196,
                         "id": "silver",
                         "l": 0.089
+                    },
+                    "/cardHover/layers/0": {
+                        "c": 0.625,
+                        "h": 0.813,
+                        "id": "aqua",
+                        "l": -0.093
+                    },
+                    "/cardHover/layers/1": {
+                        "c": 2.571,
+                        "h": 8.795,
+                        "id": "silver",
+                        "l": 0.075
                     },
                     "/cardSelected/layers/0": {
                         "c": 0.244,
@@ -5316,9 +5584,33 @@
                 "advanced": [
                     {
                         "set": {
-                            "/settings/windowFrame/bands/1/colour": "#442428",
-                            "/settings/windowFrame/bands/2/colour": "#3e0e19",
-                            "/settings/windowFrame/bands/3/colour": "#442428"
+                            "/settings/windowFrame/bands/1/colour": {
+                                "colour": "#442428",
+                                "tint": {
+                                    "c": 0.676,
+                                    "h": -1.702,
+                                    "id": "aqua",
+                                    "l": 0.079
+                                }
+                            },
+                            "/settings/windowFrame/bands/2/colour": {
+                                "colour": "#3e0e19",
+                                "tint": {
+                                    "c": 1.035,
+                                    "h": -3.334,
+                                    "id": "aqua",
+                                    "l": 0.027
+                                }
+                            },
+                            "/settings/windowFrame/bands/3/colour": {
+                                "colour": "#442428",
+                                "tint": {
+                                    "c": 0.676,
+                                    "h": -1.702,
+                                    "id": "aqua",
+                                    "l": 0.079
+                                }
+                            }
                         }
                     }
                 ],
@@ -5439,6 +5731,18 @@
                         "h": -1.022,
                         "id": "silver",
                         "l": 0.091
+                    },
+                    "/cardHover/layers/0": {
+                        "c": 0.738,
+                        "h": -3.559,
+                        "id": "aqua",
+                        "l": -0.091
+                    },
+                    "/cardHover/layers/1": {
+                        "c": 3.049,
+                        "h": -6.667,
+                        "id": "silver",
+                        "l": 0.078
                     },
                     "/cardSelected/layers/0": {
                         "c": 0.345,
@@ -6238,9 +6542,33 @@
                 "advanced": [
                     {
                         "set": {
-                            "/settings/windowFrame/bands/1/colour": "#24351b",
-                            "/settings/windowFrame/bands/2/colour": "#122900",
-                            "/settings/windowFrame/bands/3/colour": "#24351b"
+                            "/settings/windowFrame/bands/1/colour": {
+                                "colour": "#24351b",
+                                "tint": {
+                                    "c": 0.743,
+                                    "h": -0.652,
+                                    "id": "aqua",
+                                    "l": 0.082
+                                }
+                            },
+                            "/settings/windowFrame/bands/2/colour": {
+                                "colour": "#122900",
+                                "tint": {
+                                    "c": 1.084,
+                                    "h": -2.027,
+                                    "id": "aqua",
+                                    "l": 0.028
+                                }
+                            },
+                            "/settings/windowFrame/bands/3/colour": {
+                                "colour": "#24351b",
+                                "tint": {
+                                    "c": 0.743,
+                                    "h": -0.652,
+                                    "id": "aqua",
+                                    "l": 0.082
+                                }
+                            }
                         }
                     }
                 ],
@@ -6361,6 +6689,18 @@
                         "h": 0,
                         "id": "silver",
                         "l": 0.093
+                    },
+                    "/cardHover/layers/0": {
+                        "c": 0.577,
+                        "h": -2.005,
+                        "id": "aqua",
+                        "l": -0.09
+                    },
+                    "/cardHover/layers/1": {
+                        "c": 3.063,
+                        "h": 2.173,
+                        "id": "silver",
+                        "l": 0.077
                     },
                     "/cardSelected/layers/0": {
                         "c": 0.297,
@@ -7160,9 +7500,33 @@
                 "advanced": [
                     {
                         "set": {
-                            "/settings/windowFrame/bands/1/colour": "#352942",
-                            "/settings/windowFrame/bands/2/colour": "#2a163e",
-                            "/settings/windowFrame/bands/3/colour": "#352942"
+                            "/settings/windowFrame/bands/1/colour": {
+                                "colour": "#352942",
+                                "tint": {
+                                    "c": 0.614,
+                                    "h": 0.587,
+                                    "id": "aqua",
+                                    "l": 0.082
+                                }
+                            },
+                            "/settings/windowFrame/bands/2/colour": {
+                                "colour": "#2a163e",
+                                "tint": {
+                                    "c": 0.988,
+                                    "h": -0.604,
+                                    "id": "aqua",
+                                    "l": 0.026
+                                }
+                            },
+                            "/settings/windowFrame/bands/3/colour": {
+                                "colour": "#352942",
+                                "tint": {
+                                    "c": 0.614,
+                                    "h": 0.587,
+                                    "id": "aqua",
+                                    "l": 0.082
+                                }
+                            }
                         }
                     }
                 ],
@@ -7283,6 +7647,18 @@
                         "h": -15.675,
                         "id": "silver",
                         "l": 0.091
+                    },
+                    "/cardHover/layers/0": {
+                        "c": 0.917,
+                        "h": -2.019,
+                        "id": "aqua",
+                        "l": -0.091
+                    },
+                    "/cardHover/layers/1": {
+                        "c": 2.176,
+                        "h": 3.826,
+                        "id": "silver",
+                        "l": 0.08
                     },
                     "/cardSelected/layers/0": {
                         "c": 0.425,
@@ -8698,15 +9074,39 @@
                     "width": 2
                 },
                 {
-                    "colour": "#d0eaea",
+                    "colour": {
+                        "colour": "#d0eaea",
+                        "tint": {
+                            "c": 0.634,
+                            "h": 0.343,
+                            "id": "aqua",
+                            "l": 0.096
+                        }
+                    },
                     "width": 2
                 },
                 {
-                    "colour": "#afd9d9",
+                    "colour": {
+                        "colour": "#afd9d9",
+                        "tint": {
+                            "c": 1.016,
+                            "h": 0.018,
+                            "id": "aqua",
+                            "l": 0.033
+                        }
+                    },
                     "width": 2
                 },
                 {
-                    "colour": "#d0eaea",
+                    "colour": {
+                        "colour": "#d0eaea",
+                        "tint": {
+                            "c": 0.634,
+                            "h": 0.343,
+                            "id": "aqua",
+                            "l": 0.096
+                        }
+                    },
                     "width": 2
                 },
                 {

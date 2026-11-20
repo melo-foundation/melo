@@ -267,6 +267,7 @@ Item {
                     { tag: "toggleOn", key: "toggleOn", parent: "accent" },
                     { tag: "buttonActive", key: "buttonActive", parent: "selected" },
                     { tag: "cardSelected", key: "cardSelected", parent: "selected" },
+                    { tag: "cardHover", key: "cardHover", parent: "hover" },
                     { tag: "scrubberTrack", key: "scrubberTrack", parent: "button" },
                     { tag: "checkBox", key: "checkBox", parent: "input" },
                     { tag: "checkBoxOn", key: "checkBoxOn", parent: "checkBox" },

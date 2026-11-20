@@ -3,10 +3,11 @@ import QtQuick.Controls as QQC
 import ".."
 import "../components"
 import "../components/attach.js" as Attach
+import "../components/accountplaylists.js" as AP
 
-// Library page: header (stats, Play All, sort bar),
-// collapsible Playlists / Albums card sections, then all tracks in the shared
-// list / grid / compact layouts. Rows filter live via Library.filter.
+// Library page: header (stats, Play All, sort bar), collapsible Playlists
+// (melo's, then the signed-in account's) / Albums card sections, then all
+// tracks in the shared list / grid / compact layouts. Rows filter live via Library.filter.
 Item {
     id: view
     property var contextMenu: null
@@ -23,6 +24,73 @@ Item {
     property string hoveredTrackId: ""
     signal openPlaylist(string playlistId, string title, var tracks)
     signal importFiles()
+
+    // the playlist cards: Library.playlists, then AccountPlaylists.playlists
+    ListModel { id: plCards }
+    function syncCards() {
+        const local = []
+        for (let i = 0; i < Library.playlists.count; i++) local.push(Library.playlists.get(i))
+        AP.sync(plCards, AP.merged(local, AccountPlaylists.playlists, Library.filter))
+    }
+    Connections {
+        target: Library.playlists
+        function onCountChanged() { Qt.callLater(view.syncCards) }
+        function onDataChanged() { Qt.callLater(view.syncCards) }
+        function onModelReset() { Qt.callLater(view.syncCards) }
+    }
+    Connections {
+        target: AccountPlaylists
+        function onPlaylistsChanged() { Qt.callLater(view.syncCards) }
+    }
+    // the filter reaches the account's cards when it reaches the library's, 120 ms on
+    Connections {
+        target: Library
+        function onViewChanged() { cardFilter.restart() }
+    }
+    Timer { id: cardFilter; interval: 120; onTriggered: view.syncCards() }
+    Component.onCompleted: syncCards()
+    onVisibleChanged: if (visible) AccountPlaylists.refresh(true)
+
+    // an account playlist's first page, as the queue takes it; [] when it fails
+    function accountTracks(pid, cb) {
+        sidecar.rpc("yt/getPlaylistTracks", { playlistId: pid }, (r) => {
+            const ts = r.ok && r.result && r.result.ok ? (r.result.tracks || []) : []
+            cb(ts.map((t) => Object.assign({}, t, { source: "youtube" })))
+        })
+    }
+
+    // a playlist card's menu: AP.cardActions names the entries, by where the playlist lives
+    function openCardMenu(model, sx, sy) {
+        if (!view.contextMenu) return
+        const card = { playlistId: model.playlistId, title: model.title, link: model.link, account: model.account,
+                       kind: model.kind, empty: model.empty }
+        const pid = card.playlistId, title = card.title
+        const pts = card.account ? [] : Library.playlistTracks(pid)
+        const nd = pts.filter((x) => !x.downloaded)
+        const tracksThen = (f) => card.account ? view.accountTracks(pid, f) : f(pts)
+        const play = (ts) => { if (ts.length) Player.playQueue(ts, 0) }
+        const toMelo = (dl) => AccountPlaylists.tracksOf(pid, (ts) => AccountPlaylists.copyToMelo(title, ts, dl))
+        const entry = {
+            play: { label: "Play", act: () => tracksThen(play) },
+            shuffle: { label: "Play (Shuffled)", act: () => tracksThen((ts) => play(view.shuffled(ts))) },
+            download: nd.length ? { label: "Download All (" + nd.length + ")", act: () => Library.downloadAll(nd.map((x) => x.id)) } : null,
+            copyToMelo: { label: "Copy to melo", act: () => toMelo(false) },
+            copyToMeloDownload: { label: "Copy to melo & Download", act: () => toMelo(true) },
+            rename: { label: "Rename Playlist", act: () => view.prompt.promptDialog("New playlist name:", title, (n) => {
+                if (!n || !n.trim() || n.trim() === title) return
+                if (card.account) AccountPlaylists.edit({ action: "rename", playlistId: pid, title: n.trim() })
+                else Library.renamePlaylist(pid, n.trim())
+            }) },
+            delete: { label: "Delete Playlist", act: () => view.prompt.confirmDialog("Delete \u201c" + title + "\u201d from YouTube?",
+                (ok) => { if (ok === true) AccountPlaylists.edit({ action: "delete", playlistId: pid }) }) },
+            unsave: { label: "Remove from Library", act: () => AccountPlaylists.edit({ action: "unsave", playlistId: pid }) },
+            deleteLocal: { label: "Delete Playlist Only", act: () => Library.removePlaylist(pid) },
+            copyToYouTube: { label: "Copy to YouTube", act: () => AccountPlaylists.copyToYouTube(title, pts) },
+            copy: { label: "Copy link", act: () => WindowCtl.copyToClipboard(card.link) },
+        }
+        const acts = AP.cardActions(card, AccountPlaylists.signedIn).map((id) => entry[id]).filter((e) => !!e)
+        view.contextMenu.open(sx, sy, acts)
+    }
 
     // Right-click on empty space: the library's own menu. Beneath everything,
     // so a row, a card or a section header keeps its own.
@@ -43,6 +111,10 @@ Item {
                 acts.push({ label: "Download All (" + nd.length + ")", act: () => Library.downloadAll(nd.map((t) => t.id)) })
             acts.push({ label: "New Playlist…", rule: true, act: () =>
                 view.prompt.promptDialog("New playlist name:", "", (n) => { if (n && n.trim()) Library.createPlaylist(n.trim()) }) })
+            if (AccountPlaylists.signedIn)
+                acts.push({ label: "New YouTube Playlist…", act: () =>
+                    view.prompt.promptDialog("New YouTube playlist name:", "", (n) => {
+                        if (n && n.trim()) AccountPlaylists.edit({ action: "create", title: n.trim(), videoIds: [] }) }) })
             const p = mapToItem(null, m.x, m.y)
             view.contextMenu.open(p.x, p.y, acts)
         }
@@ -187,7 +259,7 @@ Item {
 
         SectionTitle {
             label: "PLAYLISTS"
-            visible: Library.playlists.count > 0
+            visible: plCards.count > 0
             id: playlistsTitle
             collapsed: view.playlistsCollapsed
             onToggled: {
@@ -198,41 +270,17 @@ Item {
         }
         Cards {
             id: playlistCards
-            visible: Library.playlists.count > 0 && !view.playlistsCollapsed
-            model: Library.playlists
+            visible: plCards.count > 0 && !view.playlistsCollapsed
+            model: plCards
             delegate: Card {
                 required property var model
                 title_: model.title
-                meta_: model.trackCount + " tracks"
+                meta_: model.meta
                 art: model.thumbnail
+                // an account playlist loads from YouTube, signed in
                 onClicked_: view.openPlaylist(model.playlistId, model.title,
-                                              Library.playlistTracks(model.playlistId))
-                onMenu: (sx, sy) => {
-                    if (!view.contextMenu) return
-                    const pid = model.playlistId
-                    const title = model.title
-                    const pts = Library.playlistTracks(pid)
-                    const nd = pts.filter((x) => !x.downloaded)
-                    const acts = [
-                        { label: "Play", act: () => { if (pts.length) Player.playQueue(pts, 0) } },
-                        { label: "Play (Shuffled)", act: () => {
-                            const s = view.shuffled(pts)
-                            if (s.length) Player.playQueue(s, 0)
-                        } },
-                    ]
-                    if (nd.length > 0)
-                        acts.push({ label: "Download All (" + nd.length + ")",
-                                    act: () => Library.downloadAll(nd.map((x) => x.id)) })
-                    acts.push({ label: "Rename Playlist", act: () => {
-                        view.prompt.promptDialog("New playlist name:", title, (n) => {
-                            if (n && n.trim() && n.trim() !== title)
-                                Library.renamePlaylist(pid, n.trim())
-                        })
-                    } })
-                    acts.push({ label: "Delete Playlist Only",
-                                act: () => Library.removePlaylist(pid) })
-                    view.contextMenu.open(sx, sy, acts)
-                }
+                                              model.account ? null : Library.playlistTracks(model.playlistId))
+                onMenu: (sx, sy) => view.openCardMenu(model, sx, sy)
             }
         }
 
@@ -292,13 +340,13 @@ Item {
         SectionTitle {
             label: "TRACKS"
             collapsible: false
-            visible: Library.playlists.count > 0 || Library.albums.count > 0
+            visible: plCards.count > 0 || Library.albums.count > 0
         }
     }
 
     // the header's air down to the first thing drawn: a section label's own lead counts
     readonly property real contentAir: Math.max(0, Theme.pageHeaderAir
-        - (Library.playlists.count > 0 || Library.albums.count > 0 ? playlistsTitle.lead : 0))
+        - (plCards.count > 0 || Library.albums.count > 0 ? playlistsTitle.lead : 0))
 
     // ---------- tracks: list / compact ----------
     // The page's heading — the title row and the sort bar — sits above the
@@ -760,7 +808,7 @@ Item {
         anchors.centerIn: parent
         visible: Library.totalCount > 0
                  && Library.tracks.count === 0
-                 && Library.playlists.count === 0
+                 && plCards.count === 0
                  && Library.albums.count === 0
         text: "No results"
         ink: "textDim"
@@ -771,7 +819,7 @@ Item {
         readonly property string themeScope: "library.empty"
         readonly property string themeLabel: "Library is empty"
         anchors.centerIn: parent
-        visible: Library.totalCount === 0
+        visible: Library.totalCount === 0 && plCards.count === 0
         spacing: Theme.gap(6)
         InkText {
             anchors.horizontalCenter: parent.horizontalCenter

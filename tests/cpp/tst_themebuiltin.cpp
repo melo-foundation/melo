@@ -31,7 +31,11 @@ class TestThemeBuiltIn : public QObject {
     QString themes() const { return dir_.path() + "/themes"; }
     static QJsonObject read(const QString& path) {
         QFile f(path);
-        return f.open(QIODevice::ReadOnly) ? QJsonDocument::fromJson(f.readAll()).object() : QJsonObject{};
+        if (!f.open(QIODevice::ReadOnly)) return {};
+        const QByteArray bytes = f.readAll();
+        // an export is an archive; read its theme.json
+        return ThemeAssets::looksLikeArchive(bytes) ? ThemeAssets::readArchive(bytes).theme
+                                                    : QJsonDocument::fromJson(bytes).object();
     }
     static void write(const QString& path, const QJsonObject& o) {
         QFile f(path);
@@ -155,8 +159,8 @@ private slots:
 
     void exportsCarryNone() {
         QVERIFY(listed(QStringLiteral("modern")).value("builtIn").toBool());
-        QVERIFY(store_->exportTheme(QStringLiteral("modern"), dir_.path() + "/dark-export.json"));
-        QVERIFY(!read(dir_.path() + "/dark-export.json").contains("builtIn"));
+        QVERIFY(store_->exportTheme(QStringLiteral("modern"), dir_.path() + "/dark-export.melotheme"));
+        QVERIFY(!read(dir_.path() + "/dark-export.melotheme").contains("builtIn"));
         // a file from an older melo, with the key, imports as a user theme
         const QString path = dir_.path() + "/old-export.json";
         write(path, theme("exported", true));
@@ -173,16 +177,10 @@ private slots:
             const QVariantMap t = v.toMap();
             if (!t.value("builtIn").toBool()) continue;
             const QString id = t.value("id").toString();
-            QString path = dir_.path() + "/rt-" + id + ".json";
+            const QString path = dir_.path() + "/rt-" + id + ThemeAssets::archiveSuffix();
             QVERIFY2(store_->exportTheme(id, path), qPrintable(id));
-            // a theme with pictures goes out as an archive under that suffix
-            QJsonObject out = read(path);
-            if (!QFile::exists(path)) {
-                path = dir_.path() + "/rt-" + id + ThemeAssets::archiveSuffix();
-                QFile f(path);
-                QVERIFY2(f.open(QIODevice::ReadOnly), qPrintable(path));
-                out = ThemeAssets::readArchive(f.readAll()).theme;
-            }
+            const QJsonObject out = read(path);
+            QVERIFY2(!out.isEmpty(), qPrintable(path));
             const QString back = store_->importTheme(path);
             QVERIFY2(!back.isEmpty(), qPrintable(id + ": " + store_->lastError()));
             QCOMPARE(read(themes() + "/" + back + ".json")["palette"], out["palette"]);

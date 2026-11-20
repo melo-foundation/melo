@@ -222,6 +222,10 @@ float edgeDistance(vec2 uv) {
     vec2 d = min(uv, vec2(1.0) - uv) * geo0.zw;
     return min(min(d.x, d.y), reach - 0.5);
 }
+// One axis of that plain-rectangle distance: what edgeDistance reads away from a corner.
+float boxAxis(float t, float len, float cap) {
+    return (t < 0.0 || t > 1.0) ? 0.0 : min(min(t, 1.0 - t) * len, cap);
+}
 
 // where stop i sits across the item, 0 for the even spread (gradient only)
 float stopAt(int i) {
@@ -693,6 +697,17 @@ void main() {
             // not take a different palette stop.
             float fr = msk.w > 0.0 ? msk.w : 32.0;
             slope = (-sdg.x) < fr - 0.5 ? 8.0 * normalStep : 0.0;
+        } else if (geo1.z < 0.5 && kind == 22) {
+            // A bevelled plain rectangle takes its nearest side's normal, sloped along that
+            // side only: the 2D Sobel turns a corner's normal diagonal, a dot facing the light.
+            float cap = (msk.w > 0.0 ? msk.w : 32.0) - 0.5;
+            vec2 e = min(uv, vec2(1.0) - uv) * geo0.zw;
+            bool alongX = e.x < e.y - 0.001;   // a diagonal pixel is the top or bottom side
+            float t = alongX ? uv.x : uv.y, len = alongX ? geo0.z : geo0.w, n = alongX ? texel.x : texel.y;
+            float g = 4.0 * (boxAxis(t - n, len, cap) - boxAxis(t + n, len, cap));
+            slope = abs(g);
+            outward = (alongX ? vec2(g, 0.0) : vec2(0.0, g)) / max(slope, 0.0001);
+            outward *= smoothstep(0.2, 0.6, slope / (8.0 * normalStep));
         } else {
             float tl = edgeDistance(uv - texel), br = edgeDistance(uv + texel);
             float tr = edgeDistance(uv + vec2(texel.x, -texel.y));

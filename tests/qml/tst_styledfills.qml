@@ -371,6 +371,27 @@ Rectangle {
             compare(flat.pixel(1,120), flat.pixel(160,120), "zero height also removes edge tint and shine")
         }
 
+        // A square corner is a mitre: each pixel on its diagonal is the side
+        // it meets, never a dot lit by a diagonal normal.
+        function test_a_square_bevel_corner_has_no_dot() {
+            fill.kind = "bevel"
+            fill.params = { speed: 0, own: { edgeAuto: 0, edge: 6, height: 1.1, sharpness: 32, shine: 0.45 } }
+            const img = shot(0)
+            const W = scene.width - 1, H = scene.height - 1, mid = W >> 1
+            const same = (x, y, ex, ey, what) => {
+                const d = Math.max(Math.abs(img.red(x, y) - img.red(ex, ey)),
+                                   Math.abs(img.green(x, y) - img.green(ex, ey)),
+                                   Math.abs(img.blue(x, y) - img.blue(ex, ey)))
+                verify(d <= 2, what + " (" + x + "," + y + ") " + img.pixel(x, y) + " vs side " + img.pixel(ex, ey))
+            }
+            for (let k = 0; k < 6; ++k) {
+                same(k, k, mid, k, "top left")
+                same(W - k, k, mid, k, "top right")
+                same(k, H - k, mid, H - k, "bottom left")
+                same(W - k, H - k, mid, H - k, "bottom right")
+            }
+        }
+
         // The filters, against their formulas. Each takes the layers under it
         // and changes them; here that is one flat colour, so the answer is a
         // number.

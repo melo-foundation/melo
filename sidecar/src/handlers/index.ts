@@ -24,7 +24,9 @@ import { startLibraryBackfill, fetchVideoChannel } from "../channel-backfill";
 import * as cr from "../creators";
 import { searchPasted, listCard, videoRow } from "../pasted-list";
 import * as ct from "../creator-tabs";
-import { registerSubscriptionHandlers, profileRenamed, profileDeleted } from "./subscriptions";
+import { registerSubscriptionHandlers, profileRenamed, profileDeleted, currentIdentity } from "./subscriptions";
+import * as ap from "../account-playlists";
+import { editAccountPlaylist } from "../account-edit";
 
 
 import type { CookieSource } from "../settings";
@@ -88,6 +90,21 @@ export function registerHandlers(): void {
   method("yt/like", ({ videoId }) => rate(videoId, "LIKE"));
   method("yt/dislike", ({ videoId }) => rate(videoId, "DISLIKE"));
   method("yt/removeLike", ({ videoId }) => rate(videoId, "INDIFFERENT"));
+  // the signed-in account's YouTube and YouTube Music playlists; none signed out. fresh: read again unless just read
+  method("account/playlists", (p: any) => ap.accountPlaylists(currentIdentity().key, p?.fresh === true, {
+    signedIn: async () => it.hasAuthCookie(await it.resolveCookies(...ck()).catch(() => [])),
+    read: () => ap.fetchAccountPlaylists([...ck()]),
+  }));
+  // an edit to one of them, on the main identity's session; a refusal or failure is the call's error
+  method("account/edit", (p: any) => editAccountPlaylist({
+    action: p?.action, playlistId: p?.playlistId, videoId: p?.videoId, setVideoId: p?.setVideoId,
+    title: p?.title, videoIds: Array.isArray(p?.videoIds) ? p.videoIds : undefined,
+  }, {
+    key: currentIdentity().key,
+    signedIn: async () => it.hasAuthCookie(await it.resolveCookies(...ck()).catch(() => [])),
+    session: () => st.mainSession(),
+    rate: (videoId, rating) => it.setRating(videoId, rating, ...ck()),
+  }));
   method("yt/getStream", async ({ videoId, fresh }) => {
     const r = await st.fetchStreamUrl(videoId, { fresh: fresh === true });
     // a library entry saved without its channel learns it from the resolve
@@ -187,6 +204,16 @@ export function registerHandlers(): void {
   method("library/addPlaylist", ({ playlistId, title, thumbnail, tracks }) => {
     lib.addPlaylist(playlistId, title, thumbnail, tracks);
     notify("library/changed", {});
+  });
+  method("library/copyPlaylist", ({ title, thumbnail, tracks }) => {
+    const pl = lib.copyPlaylist(title, thumbnail ?? "", tracks ?? []);
+    notify("library/changed", {});
+    return { ok: true, playlistId: pl.playlistId };
+  });
+  method("library/rehomePlaylist", ({ playlistId }) => {
+    const id = lib.rehomePlaylist(playlistId);
+    if (id) notify("library/changed", {});
+    return { ok: id.length > 0, playlistId: id };
   });
   method("library/removePlaylist", ({ playlistId }) => {
     const ok = lib.removePlaylist(playlistId);

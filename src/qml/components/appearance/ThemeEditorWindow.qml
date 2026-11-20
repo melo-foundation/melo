@@ -311,11 +311,11 @@ MeloWindow {
     function moreMenu(from) {
         const rows = []
         if (AppearanceDraft.canSave)
-            rows.push({ label: "Save", act: () => AppearanceDraft.save(dlg) })
+            rows.push({ label: "Save", act: () => AppearanceDraft.save() })
         rows.push({ label: "Save as…", act: () => AppearanceDraft.saveAs(dlg, null) })
         if (ThemeBackend.dirty) rows.push({ label: "Discard", act: () => AppearanceDraft.discard(dlg) })
         rows.push({ label: "Export", rule: true, act: () => Portal.saveFile("editor-export", "Export theme",
-                                                                      ThemeBackend.activeName + ThemeBackend.exportSuffix(), "Theme", ["*" + ThemeBackend.exportSuffix()]) })
+                                                                      ThemeBackend.activeName + ".melotheme", "Theme", ["*.melotheme"]) })
         rows.push({ label: "Import", act: () => Portal.openFile("editor-import", "Import theme", "Theme", ["*.json", "*.melotheme"], false) })
         ed.openAt(from, rows)
     }

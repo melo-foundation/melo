@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Controls as QQC
 import ".."
 import "screenfit.js" as ScreenFit
+import "accountplaylists.js" as AP
 
 // "Add to playlist" as a flyout rather than a modal: a search field, Create
 // at the top, then the playlists filtered as you type. A Qt.Popup window like
@@ -23,19 +24,22 @@ Window {
     property var prompt: null      // PromptDialog, for the new-playlist name
     property var rows: []
 
-    function allRows() {
-        const out = []
-        for (let i = 0; i < Library.playlists.count; i++) {
-            const p = Library.playlists.get(i)
-            out.push({ id: p.playlistId, title: p.title, count: p.trackCount })
-        }
-        return out
+    // the account's lists take a track that is a YouTube video, while signed in
+    readonly property bool toAccount: AccountPlaylists.signedIn && !!track && AP.videoIdOf(track).length > 0
+    function rowsFor(filter) {
+        const local = []
+        for (let i = 0; i < Library.playlists.count; i++) local.push(Library.playlists.get(i))
+        return AP.targets(local, AccountPlaylists.playlists, toAccount, filter)
+    }
+    function firstPick() {
+        for (const r of rows) if (!r.header) return r
+        return null
     }
     // gx/gy are already global: the menu is its own window and hands over the
     // screen position of the row's right edge
     function openAt(parentWindow, gx, gy, t, dl) {
         track = t; download = dl
-        rows = allRows()
+        rows = rowsFor("")
         filterField.text = ""
         transientParent = parentWindow
         const p = ScreenFit.fit(typeof WindowCtl !== "undefined" ? WindowCtl : null, parentWindow,
@@ -70,10 +74,27 @@ Window {
         function onWindowPressed(window) { if (window !== pop) pop.close() }
     }
 
-    function pick(playlistId) {
+    function pick(row) {
         close()
-        Library.addTrackToPlaylist(playlistId, track)   // adds to library if missing
+        if (row.account) {
+            AccountPlaylists.edit({ action: "add", playlistId: row.id, videoId: AP.videoIdOf(track), track: track })
+            if (download && !Library.isInLibrary(track.id)) Library.addTrack(track, true)
+            else if (download && !Library.isDownloaded(track.id)) Library.download(track.id)
+            return
+        }
+        Library.addTrackToPlaylist(row.id, track)   // adds to library if missing
         if (download && !Library.isDownloaded(track.id)) Library.download(track.id)
+    }
+    function createOnYouTube() {
+        const t = track, dl = download, typed = filterField.text.trim()
+        close()
+        if (!prompt) return
+        prompt.promptDialog("New YouTube playlist name:", typed, (name) => {
+            if (!name || !name.trim()) return
+            AccountPlaylists.edit({ action: "create", title: name.trim(), videoIds: [AP.videoIdOf(t)] })
+            if (dl && !Library.isInLibrary(t.id)) Library.addTrack(t, true)
+            else if (dl && !Library.isDownloaded(t.id)) Library.download(t.id)
+        })
     }
     function createNew() {
         const t = track, dl = download, typed = filterField.text.trim()
@@ -131,14 +152,10 @@ Window {
                     color: Theme.text
                     clip: true
                     font { pixelSize: Theme.fs(11); family: Theme.fontFamily }
-                    onTextChanged: {
-                        const n = text.trim().toLowerCase()
-                        pop.rows = !n ? pop.allRows()
-                                      : pop.allRows().filter((r) => r.title.toLowerCase().indexOf(n) !== -1)
-                    }
+                    onTextChanged: pop.rows = pop.rowsFor(text.trim())
                     Keys.onEscapePressed: pop.close()
-                    Keys.onReturnPressed: pop.rows.length ? pop.pick(pop.rows[0].id) : pop.createNew()
-                    Keys.onEnterPressed: pop.rows.length ? pop.pick(pop.rows[0].id) : pop.createNew()
+                    Keys.onReturnPressed: pop.firstPick() ? pop.pick(pop.firstPick()) : pop.createNew()
+                    Keys.onEnterPressed: pop.firstPick() ? pop.pick(pop.firstPick()) : pop.createNew()
                 }
                 InkText {
                     anchors { left: parent.left; leftMargin: 8; verticalCenter: parent.verticalCenter }
@@ -164,6 +181,23 @@ Window {
                 MouseArea { id: createMa; anchors.fill: parent; hoverEnabled: true
                             onClicked: pop.createNew() }
             }
+            Surface {
+                readonly property string themeScope: "flyout.createYouTube"
+                readonly property string themeLabel: "New YouTube playlist"
+                objectName: "createYouTube"
+                visible: pop.toAccount
+                width: parent.width; height: visible ? Theme.sp(28) : 0
+                radius: Theme.radiusSm
+                role: createYtMa.containsMouse ? "hover" : ""
+                InkText {
+                    anchors { left: parent.left; leftMargin: 8; verticalCenter: parent.verticalCenter }
+                    text: "Create YouTube playlist"
+                    ink: "text"
+                    font { pixelSize: Theme.fs(12); family: Theme.fontFamily }
+                }
+                MouseArea { id: createYtMa; anchors.fill: parent; hoverEnabled: true
+                            onClicked: pop.createOnYouTube() }
+            }
             Rectangle { width: parent.width; height: 1; color: Theme.border }
 
             ListView {
@@ -176,15 +210,15 @@ Window {
                 WheelScroll { target: parent }
                 delegate: Surface {
                     required property var modelData
-                    width: ListView.view.width - Theme.scrollGutter; height: Theme.sp(28)
+                    width: ListView.view.width - Theme.scrollGutter; height: Theme.sp(modelData.header ? 22 : 28)
                     radius: Theme.radiusSm
-                    role: rowMa.containsMouse ? "hover" : ""
+                    role: rowMa.containsMouse && !modelData.header ? "hover" : ""
                     InkText {
                         anchors { left: parent.left; leftMargin: 8; right: cnt.left; rightMargin: 6
                                   verticalCenter: parent.verticalCenter }
                         text: modelData.title
                         elide: Text.ElideRight
-                        ink: "text"
+                        ink: modelData.header ? "textFaint" : "text"
                         font { pixelSize: Theme.fs(12); family: Theme.fontFamily }
                     }
                     InkText {
@@ -194,8 +228,9 @@ Window {
                         ink: "textFaint"
                         font { pixelSize: Theme.fs(10); family: Theme.fontFamily }
                     }
-                    MouseArea { id: rowMa; anchors.fill: parent; hoverEnabled: true
-                                onClicked: pop.pick(modelData.id) }
+                    MouseArea { id: rowMa; anchors.fill: parent; hoverEnabled: !modelData.header
+                                enabled: !modelData.header
+                                onClicked: pop.pick(modelData) }
                 }
             }
             InkText {

@@ -12,6 +12,8 @@ Item {
     id: root
     width: 400; height: 80
     property var picks: []
+    property int adds: 0
+    property var menus: []
     PresetSwatches {
         id: ps
         presets: [{ id: "dark", name: "Dark", mode: "dark", swatch: ["#202326", "#fcfcfc", "#3daee9"] },
@@ -19,12 +21,14 @@ Item {
                   { id: "rose", name: "Rose", mode: "dark", swatch: ["#2a1a20"] }]
         current: "dark"
         onPicked: (id) => root.picks.push(id)
+        onAddRequested: root.adds++
+        onMenuRequested: (id, from, point) => root.menus.push(id)
     }
 
     TestCase {
         name: "PresetSwatches"
         when: windowShown
-        function init() { root.picks = []; ps.current = "dark" }
+        function init() { root.picks = []; root.adds = 0; root.menus = []; ps.current = "dark"; ps.canAdd = false; ps.columns = 0 }
 
         function swatches() {
             const out = []
@@ -73,6 +77,53 @@ Item {
 
         function test_name_is_the_tooltip() {
             compare(swatches()[1].tip, "Midnight")
+        }
+
+        function addButton() {
+            for (const c of ps.children) if (c.objectName === "addSwatch") return c
+            return null
+        }
+        // the + sits after the swatches only while asked for, and its room goes with it
+        function test_add_shown_only_when_asked() {
+            const a = addButton()
+            verify(a !== null)
+            verify(!a.visible)
+            const s0 = swatches()
+            const w = s0.length * s0[0].width + (s0.length - 1) * ps.spacing
+            tryCompare(ps, "width", w)
+            ps.canAdd = true
+            verify(a.visible)
+            const s = swatches()
+            verify(a.x > s[s.length - 1].x)
+            compare(a.width, s[0].width); compare(a.height, s[0].height)
+            tryCompare(ps, "width", w + a.width + ps.spacing)
+            compare(texts(a), 0)
+        }
+        // past `columns` cells the swatches wrap, the + with them
+        function test_wraps_past_columns() {
+            const s = swatches()
+            const one = s[0].height
+            ps.canAdd = true
+            ps.columns = 2
+            compare(ps.width, 2 * s[0].width + ps.spacing)
+            tryCompare(ps, "height", 2 * one + ps.spacing)
+            compare(s[2].y, s[0].y + one + ps.spacing)
+            compare(addButton().y, s[2].y)
+            ps.columns = 0
+            tryCompare(ps, "height", one)
+        }
+        function test_add_click_asks_and_picks_nothing() {
+            ps.canAdd = true
+            waitForRendering(ps)
+            mouseClick(addButton())
+            compare(root.adds, 1)
+            compare(root.picks, [])
+        }
+        function test_right_click_asks_for_the_menu_not_a_pick() {
+            const s = swatches()
+            mouseClick(s[2], s[2].width / 2, s[2].height / 2, Qt.RightButton)
+            compare(root.menus, ["rose"])
+            compare(root.picks, [])
         }
     }
 

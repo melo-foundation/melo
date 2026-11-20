@@ -41,11 +41,11 @@ Surface {
     function moreMenu(from) {
         const rows = []
         if (AppearanceDraft.canSave)
-            rows.push({ label: "Save", act: () => AppearanceDraft.save(insp.dialog) })
+            rows.push({ label: "Save", act: () => AppearanceDraft.save() })
         rows.push({ label: "Save as…", act: () => AppearanceDraft.saveAs(insp.dialog, null) })
         if (ThemeBackend.dirty) rows.push({ label: "Discard", act: () => AppearanceDraft.discard(insp.dialog) })
         rows.push({ label: "Export", rule: true, act: () => Portal.saveFile("inspector-export", "Export theme",
-                                                                      ThemeBackend.activeName + ThemeBackend.exportSuffix(), "Theme", ["*" + ThemeBackend.exportSuffix()]) })
+                                                                      ThemeBackend.activeName + ".melotheme", "Theme", ["*.melotheme"]) })
         rows.push({ label: "Import", act: () => Portal.openFile("inspector-import", "Import theme", "Theme", ["*.json", "*.melotheme"], false) })
         insp.openAt(from, rows)
     }

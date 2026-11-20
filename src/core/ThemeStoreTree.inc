@@ -102,11 +102,30 @@ void ThemeStore::renameTheme(const QString& id, const QString& name) {
 QVariantMap ThemeStore::themePalette(const QString& id) const {
     return drawnPalette(themeTree(id == activeId_ ? wornTheme() : findTheme(id)), baseTints(id));
 }
-QVariant ThemeStore::drawnSetting(const QString& key) const {
-    return ThemeFormat::shiftAll(QJsonValue::fromVariant(mergedSettings_.value(key)), ThemeFormat::allShift(shownTints_)).toVariant();
+// a frame band's colour follows a tint as a palette slot does
+static QJsonValue bandsResolved(const QJsonValue& frame, const QJsonArray& tints) {
+    QJsonObject wf = frame.toObject();
+    QJsonArray bs = wf.value(QStringLiteral("bands")).toArray();
+    if (bs.isEmpty()) return frame;
+    const ThemeFormat::TintMap tm = liveTints(tints);
+    for (int i = 0; i < bs.size(); ++i) {
+        QJsonObject b = bs[i].toObject();
+        if (!b.value(QStringLiteral("colour")).isObject()) continue;
+        b[QStringLiteral("colour")] = ThemeFormat::resolveRefs(b.value(QStringLiteral("colour")), tm);
+        bs[i] = b;
+    }
+    wf[QStringLiteral("bands")] = bs;
+    return wf;
 }
-// settings as drawn: every colour in them under the All colours shift
-static QVariantMap shiftedSettings(const QVariantMap& st, const QJsonArray& tints) {
+QVariant ThemeStore::drawnSetting(const QString& key) const {
+    QJsonValue v = QJsonValue::fromVariant(mergedSettings_.value(key));
+    if (key == QLatin1String("windowFrame")) v = bandsResolved(v, shownTints_);
+    return ThemeFormat::shiftAll(v, ThemeFormat::allShift(shownTints_)).toVariant();
+}
+// settings as drawn: the bands' tints resolved, every colour under the All colours shift
+static QVariantMap shiftedSettings(QVariantMap st, const QJsonArray& tints) {
+    const QString wf = QStringLiteral("windowFrame");
+    if (st.contains(wf)) st[wf] = bandsResolved(QJsonValue::fromVariant(st.value(wf)), tints).toVariant();
     const ThemeFormat::Shift s = ThemeFormat::allShift(tints);
     if (s.none()) return st;
     return ThemeFormat::shiftAll(QJsonObject::fromVariantMap(st), s).toObject().toVariantMap();

@@ -6,6 +6,7 @@ import "../components/skeletonmodel.js" as SkeletonModel
 import "../components/report.js" as Report
 import "../components/errortext.js" as ErrorText
 import "../components/attach.js" as Attach
+import "../components/accountplaylists.js" as AP
 
 // Playlist page: back + title + Save [& Download] /
 // Sync header, indexed track rows in the shared layouts. Row click: RD mixes
@@ -19,6 +20,8 @@ Item {
     signal back()
 
     property string playlistId
+    // a feed (watch history) is never saved under its own id
+    readonly property bool feed: playlistId === "FEhistory"
     property string playlistTitle
     // a YouTube Music album: "Artist · Album · 2013"
     property string playlistSubtitle: ""
@@ -41,7 +44,36 @@ Item {
     // an album is assembled from library metadata, not fetched: there is
     // nothing to save, sync, or take a track out of
     readonly property bool albumList: playlistId.startsWith("album:")
-    readonly property bool canSync: inLibrary && !albumList && !playlistId.startsWith("local-")
+    readonly property bool canSync: inLibrary && !albumList && !accountEntry && !playlistId.startsWith("local-")
+    // the account's own entry for this list, while signed in; null for any other list
+    readonly property var accountEntry: {
+        const list = typeof AccountPlaylists !== "undefined" ? AccountPlaylists.playlists : []
+        for (const p of list) if (p.playlistId === playlistId) return p
+        return null
+    }
+    // what the X on a row does: "youtube", "unlike", "library" or "hide"
+    readonly property string removalMode: AP.removal(accountEntry, inLibrary)
+
+    // the row goes at once and comes back where it was if YouTube refuses
+    function removeOnYouTube(index) {
+        const m = plModel.get(index)
+        const row = SkeletonModel.toRow({ id: m.vid, title: m.title, channel: m.channel, duration: m.duration,
+            thumbnail: m.thumbnail, views: m.views, age: m.age, channelId: m.channelId, setVideoId: m.setVideoId })
+        // the model item dies with its row: read it first
+        const pid = playlistId, vid = m.vid, sv = m.setVideoId || undefined
+        plModel.remove(index)
+        AccountPlaylists.edit({ action: "remove", playlistId: pid, videoId: vid, setVideoId: sv },
+            (ok) => { if (!ok && view.playlistId === pid) plModel.insert(Math.min(index, plModel.count), row) })
+    }
+    Connections {
+        target: typeof AccountPlaylists !== "undefined" ? AccountPlaylists : null
+        // YouTube puts an added track at the end: shown there once the list is all loaded
+        function onTrackAdded(pid, track) {
+            if (pid !== view.playlistId || view.loading || view.listCursor.length) return
+            for (let i = 0; i < plModel.count; i++) if (plModel.get(i).vid === track.id) return
+            plModel.append(SkeletonModel.toRow(track))
+        }
+    }
 
     // Upper bound on rows an id can return, or 0 when unknown. Seeded mixes
     // (RDAMVM<videoId>, RD<videoId>) come from one watch-next page (~20 rows); curated
@@ -262,6 +294,14 @@ Item {
             })
     }
 
+    // an account playlist copies as one of melo's own: the whole list, History what is shown
+    function copyToMelo(download) {
+        const title = playlistTitle, shownNow = allTracks()
+        if (feed) { AccountPlaylists.copyToMelo(title, shownNow, download); return }
+        AccountPlaylists.tracksOf(playlistId, (ts) =>
+            AccountPlaylists.copyToMelo(title, ts.length ? view.shown(ts) : shownNow, download))
+    }
+
     function sync() {
         if (syncing) return
         syncing = true
@@ -346,12 +386,16 @@ Item {
             anchors.rightMargin: Theme.gap(10)
             anchors.verticalCenter: parent.verticalCenter
             spacing: Theme.gap(6)
-            PushButton { visible: !view.inLibrary && !view.albumList && !view.loading && plModel.count > 0
+            PushButton { visible: (view.accountEntry || !view.inLibrary && !view.albumList && !view.feed)
+                                  && !view.loading && plModel.count > 0
                          readonly property string themeScope: "playlist.save"
-                         label: "Save"; onClicked: view.saveToLibrary(false) }
-            PushButton { visible: !view.inLibrary && !view.albumList && !view.loading && plModel.count > 0
+                         label: view.accountEntry ? "Copy to melo" : "Save"
+                         onClicked: view.accountEntry ? view.copyToMelo(false) : view.saveToLibrary(false) }
+            PushButton { visible: (view.accountEntry || !view.inLibrary && !view.albumList && !view.feed)
+                                  && !view.loading && plModel.count > 0
                          readonly property string themeScope: "playlist.saveDownload"
-                         label: "Save + Download"; onClicked: view.saveToLibrary(true) }
+                         label: view.accountEntry ? "Copy to melo & Download" : "Save + Download"
+                         onClicked: view.accountEntry ? view.copyToMelo(true) : view.saveToLibrary(true) }
             PushButton { visible: view.canSync
                          readonly property string themeScope: "playlist.sync"
                          readonly property string themeLabel: "Sync"
@@ -583,7 +627,9 @@ Item {
                     anchors.fill: parent
                     hoverEnabled: true
                     onClicked: {
-                        if (view.inLibrary) {
+                        if (view.removalMode === "youtube" || view.removalMode === "unlike") {
+                            view.removeOnYouTube(row.index)
+                        } else if (view.removalMode === "library") {
                             Library.removeTrackFromPlaylist(view.playlistId, row.model.vid)
                             view.dropTrack(row.model.vid)
                         } else {

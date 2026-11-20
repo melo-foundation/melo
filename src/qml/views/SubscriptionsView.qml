@@ -10,7 +10,7 @@ import "../components/attach.js" as Attach
 // its channels, each with a new count; right, the selection's uploads as
 // compact rows, newest first, new ones marked. Groups and seen state are
 // Subscriptions.reader's (local, per identity). Narrow, the left pane folds
-// into a menu on the header.
+// into a menu on the header; the header's sidebar button folds it at any width.
 Item {
     id: view
     property var contextMenu: null
@@ -36,7 +36,15 @@ Item {
         if (subs && subs.count > 0) subs.refreshFeed(false)
     }
 
-    readonly property bool narrow: width < Theme.sp(660)
+    property var settings: typeof Settings !== "undefined" ? Settings : null
+    // folded by hand at any width, or by a window too narrow for the pane
+    property bool paneFolded: false
+    function readFold() { paneFolded = !!settings && settings.uiGet("subsPaneFolded", false) === true }
+    function setFolded(on) { paneFolded = on; if (settings) settings.uiSet("subsPaneFolded", on) }
+    Component.onCompleted: readFold()
+    Connections { target: view.settings; function onChanged() { view.readFold() } }
+    readonly property bool tight: width < Theme.sp(660)
+    readonly property bool narrow: tight || paneFolded
     readonly property real paneW: narrow ? 0 : Theme.sp(250)
     // reactive on every count change and selection change
     readonly property int selNew: reader ? (reader.newTotal, reader.newIn(reader.selection)) : 0
@@ -463,8 +471,34 @@ Item {
             y: Theme.pageHeaderAir
             width: parent.width
             // its tallest control
-            height: Math.max(picker.visible ? picker.height : 0, titleRow.visible ? titleRow.height : 0,
-                             actions.height)
+            height: Math.max(paneToggle.visible ? paneToggle.height : 0, picker.visible ? picker.height : 0,
+                             titleRow.visible ? titleRow.height : 0, actions.height)
+
+            // hidden while the window is too narrow: there is no pane to unfold
+            Surface {
+                id: paneToggle
+                objectName: "subsPaneToggle"
+                readonly property string themeScope: "subs.paneToggle"
+                readonly property string themeLabel: "Channel list"
+                readonly property bool framed: Theme.toolButtons === "button"
+                visible: !view.tight
+                anchors.left: parent.left
+                anchors.verticalCenter: parent.verticalCenter
+                width: framed ? Theme.iconBtn : Theme.ctl(26); height: width
+                radius: Theme.radiusMd
+                role: framed ? Theme.faceOf("icon", ptMa.containsMouse, ptMa.pressed, false) : ptMa.containsMouse ? "hover" : ""
+                borderWidth: framed ? 1 : 0
+                borderRole: ptMa.containsMouse ? "borderStrong" : "border"
+                Icon {
+                    anchors.centerIn: parent
+                    anchors.horizontalCenterOffset: Theme.pressShift(ptMa.pressed)
+                    anchors.verticalCenterOffset: Theme.pressShift(ptMa.pressed)
+                    name: "sidebar"; size: Theme.glyph(14)
+                    ink: Theme.btnInk(ptMa.containsMouse ? "text" : "textDim", paneToggle.framed)
+                }
+                MouseArea { id: ptMa; anchors.fill: parent; hoverEnabled: true
+                            onClicked: view.setFolded(!view.paneFolded) }
+            }
 
             PushButton {
                 readonly property string themeScope: "subs.picker"
@@ -472,7 +506,8 @@ Item {
                 id: picker
                 objectName: "subsPicker"
                 visible: view.narrow
-                anchors.left: parent.left
+                anchors.left: paneToggle.visible ? paneToggle.right : parent.left
+                anchors.leftMargin: paneToggle.visible ? Theme.gap(6) : 0
                 anchors.verticalCenter: parent.verticalCenter
                 // up to the actions; a long name ends in an ellipsis
                 width: Math.min(implicitWidth, Math.max(0, actions.x - x - Theme.gap(10)))
@@ -482,7 +517,8 @@ Item {
             Row {
                 id: titleRow
                 visible: !view.narrow
-                anchors.left: parent.left
+                anchors.left: paneToggle.right
+                anchors.leftMargin: Theme.gap(10)
                 anchors.right: actions.left
                 anchors.rightMargin: Theme.gap(10)
                 anchors.verticalCenter: parent.verticalCenter

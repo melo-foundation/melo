@@ -139,6 +139,25 @@ function like(raw, rating) {
     return out(what, "retry", true)
 }
 
+// an edit to one of the account's YouTube playlists
+function accountPlaylist(raw, action) {
+    const what = { add: "The track wasn't added on YouTube.", remove: "The track wasn't removed on YouTube.",
+                   rename: "The playlist wasn't renamed on YouTube.", delete: "The playlist wasn't deleted on YouTube.",
+                   unsave: "The playlist wasn't removed from your YouTube library.",
+                   create: "The playlist wasn't created on YouTube." }[action] || "YouTube didn't take the change."
+    const s = String(raw || "")
+    if (/\b401\b|\b403\b/.test(s)) return out("YouTube didn't accept the sign-in. Sign in to YouTube again.", "")
+    // create: added 50 of 120; …: the playlist exists with what went in
+    const part = /added (\d+) of (\d+)/.exec(s)
+    if (action === "create" && part) return out("Copied to YouTube with " + part[1] + " of " + part[2] + " tracks.", "")
+    if (/^refused/.test(s)) return out(what, "")
+    switch (classOf(raw)) {
+    case "network": return out(what + " " + CONNECTION, "retry")
+    case "server": return out(what + " " + SERVER_TEXT, "retry")
+    }
+    return out(what, "retry", true)
+}
+
 // a feed item's Not interested or Don't recommend channel, or its Undo
 function feedback(raw, undo) {
     const what = undo ? "The undo didn't go through." : "YouTube didn't take the feedback."

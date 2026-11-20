@@ -1723,20 +1723,15 @@ bool ThemeStore::exportLive(const QString& path) {
     return writeExport(t, path, liveTile());
 }
 
-// A theme with local pictures or a tile goes out as one archive carrying
-// them; one with neither, as its .json.
+// Export is always one archive: theme.json, its pictures and its tile.
 bool ThemeStore::writeExport(const QJsonObject& t, const QString& path, const QPair<QString, QByteArray>& tile) {
     QString p = portalPath(path);
-    int count = 0;
-    const QByteArray zip = ThemeAssets::pack(t, ThemeAssets::assetDir(themesDir_, t["id"].toString()), &count, tile.first, tile.second);
-    const bool archive = count > 0 || !tile.second.isEmpty();
-    const QString suffix = archive ? ThemeAssets::archiveSuffix() : QStringLiteral(".json");
-    for (const QString& other : {QStringLiteral(".json"), ThemeAssets::archiveSuffix()})
-        if (other != suffix && p.endsWith(other, Qt::CaseInsensitive)) p.chop(other.size());
+    const QString suffix = ThemeAssets::archiveSuffix();
+    if (p.endsWith(QStringLiteral(".json"), Qt::CaseInsensitive)) p.chop(5);
     if (!p.endsWith(suffix, Qt::CaseInsensitive)) p += suffix;
+    const QByteArray zip = ThemeAssets::pack(t, ThemeAssets::assetDir(themesDir_, t["id"].toString()), nullptr, tile.first, tile.second);
     QSaveFile f(p);
-    if (!f.open(QIODevice::WriteOnly)
-        || f.write(archive ? zip : QJsonDocument(t).toJson(QJsonDocument::Indented)) < 0 || !f.commit()) {
+    if (!f.open(QIODevice::WriteOnly) || f.write(zip) < 0 || !f.commit()) {
         lastError_ = QStringLiteral("Could not write %1. Pick another folder.").arg(p);
         emit lastErrorChanged();
         return false;
@@ -1770,16 +1765,6 @@ QString ThemeStore::pictureColour(const QString& src, double x, double y) const 
 QPair<QString, QByteArray> ThemeStore::liveTile() const {
     if (dirty_ || !tileOut_ || activeId_.isEmpty()) return {};
     return tileOut_(activeId_);
-}
-
-QString ThemeStore::exportSuffix() const {
-    if (!liveTile().second.isEmpty()) return ThemeAssets::archiveSuffix();
-    for (const QString& ref : ThemeAssets::pictures(liveTheme(activeName(), {}, true))) {
-        const QString path = ThemeAssets::localPath(ref);
-        if (!path.isEmpty() && (QFileInfo::exists(path) || QFileInfo::exists(ThemeAssets::variant2x(path))))
-            return ThemeAssets::archiveSuffix();
-    }
-    return QStringLiteral(".json");
 }
 
 // Pictures another theme keeps are copied into this one's folder, so deleting
