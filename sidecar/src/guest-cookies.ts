@@ -9,6 +9,7 @@ import { ytdlp } from "./ytdlp";
 import { makeTempDir, removeTempDir, trackChild } from "./ytdlp-proc";
 import { canReadFirefox, newestFirefoxCookieDb, readFirefoxYoutubeCookies } from "./firefox-cookies";
 import { firefoxRoots } from "./browsers";
+import { assertBrowserAllowed } from "./browser-access";
 
 
 interface GuestCookie {
@@ -422,6 +423,7 @@ async function endChrome(child: ChildProcess, send: (msg: object) => void): Prom
  * (fd 3 in, fd 4 out). A pipe, not a port: no other process can ask it.
  */
 export async function readChromeCookies(chromeExe: string, chromeDataDir: string, timeoutMs = 20000): Promise<any[]> {
+  assertBrowserAllowed("chrome");
   const tmpDir = makeTempDir("melo-chrome-");
   let chrome: ChildProcess | null = null;
   let send: (msg: object) => void = () => {};
@@ -487,6 +489,7 @@ export async function readChromeCookies(chromeExe: string, chromeDataDir: string
 
 /** Chrome's YouTube cookies on Windows, past App-Bound Encryption, into `profile`. */
 async function importChromeViaCDP(profile: string): Promise<number> {
+  assertBrowserAllowed("chrome");
   const chromeExe = findChromeExe();
   if (!chromeExe) throw new Error("Chrome not found");
   const chromeDataDir = findChromeDataDir();
@@ -589,6 +592,7 @@ export async function readThroughFifo(path: string, run: () => Promise<unknown>)
 // the exec error is thrown with its stderr. A keyring that gave no key throws
 // KeyringError.
 export async function dumpBrowserCookies(browser: string): Promise<GuestCookie[]> {
+  assertBrowserAllowed(browser);
   // Firefox read here: yt-dlp mixes in every container's and embed's copy
   if (browser === "firefox" && firefoxDirect && canReadFirefox()) {
     const db = newestFirefoxCookieDb(firefoxRoots());
@@ -639,6 +643,7 @@ export async function dumpBrowserCookies(browser: string): Promise<GuestCookie[]
  */
 export async function importBrowserCookies(browser: string, profile: string): Promise<number> {
   checkProfileName(profile);
+  assertBrowserAllowed(browser);
   let all: GuestCookie[];
   try {
     all = await dumpBrowserCookies(browser);

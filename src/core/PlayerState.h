@@ -100,6 +100,7 @@ public:
         switch (code) {
         case -32040: return QStringLiteral("guestWall");
         case -32041: return QStringLiteral("browserWall");
+        case -32042: return QStringLiteral("region");
         case -32020: return QStringLiteral("dropped");
         case -32030: case -32001: case -32002: return QStringLiteral("network");
         default: return QStringLiteral("other");

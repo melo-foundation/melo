@@ -6,9 +6,10 @@
 //   a profile  — a guest cookie jar melo owns
 //   no account — no cookies; always listed, and the whole list when nothing is set up
 // Browsers list only when installed (cookies/browsers), plus the one in use even
-// if detection missed it. `status` fills in from cookies/status, keyed
-// statusKey(kind, id); the menu does not wait, as decrypting a store takes
-// seconds. A saved profile name that no longer exists marks nothing.
+// if detection missed it. A browser is read only once picked, and only with its
+// permission (`access`), when an account menu opens and when it is picked;
+// one read says whose it is. `status` fills in from cookies/status, keyed
+// statusKey(kind, id). A saved profile name that no longer exists marks nothing.
 
 function statusKey(kind, id) {
     return kind + ":" + id
@@ -33,13 +34,15 @@ function entries(o) {
 
     for (let i = 0; i < browsers.length; i++) {
         const id = browsers[i]
-        const st = status[statusKey("browser", id)]
-        const busy = checking[statusKey("browser", id)] === true
+        const active = o.cookieSource === "browser" && o.browser === id
+        const allowed = allowedIn(o.access, id)
+        const st = allowed ? status[statusKey("browser", id)] : undefined
+        const busy = allowed && checking[statusKey("browser", id)] === true
         const detail = busy ? "checking…" : detailOf(st)
         out.push({ kind: "browser", id: id, key: "browser:" + id, name: browserLabel(id),
                    label: browserLabel(id) + (detail ? " · " + detail : ""),
                    account: !busy && st && st.signedIn ? st.account : null,
-                   active: o.cookieSource === "browser" && o.browser === id })
+                   allowed: allowed, busy: busy, active: active })
     }
     const profiles = o.profiles || []
     for (let i = 0; i < profiles.length; i++) {
@@ -88,13 +91,32 @@ function askStatus(host, kind, id, done, fresh, fail) {
     })
 }
 
-// The browsers whose stores a list refresh reads: all of them once an account
-// menu has opened or on a fresh read, else only the one in use. Reading a
-// Chromium store can raise a keyring prompt.
-function browsersToAsk(browsers, fresh, menuOpened, cookieSource, browser) {
-    const list = browsers || []
-    if (fresh || menuOpened) return list.slice()
+function allowedIn(access, browser) {
+    return !!access && access[String(browser || "").toLowerCase()] === true
+}
+
+// The browsers a list refresh reads, each only with its permission: all of them
+// when an account menu opens (`menu`), else the one in use.
+function browsersToAsk(browsers, menu, cookieSource, browser, access) {
+    const list = (browsers || []).filter((b) => allowedIn(access, b))
+    if (menu) return list
     return cookieSource === "browser" ? list.filter((b) => b === browser) : []
+}
+
+// What picking an entry does: "ask" for a browser melo may not read, else "use".
+function pickStep(e) {
+    return e.kind === "browser" && !e.allowed ? "ask" : "use"
+}
+
+// the active identity is being read
+function busyOf(list) {
+    const a = activeOf(list)
+    return !!a && a.busy === true
+}
+
+// the one line the permission dialog shows
+function accessQuestion(browser) {
+    return "Let melo read " + browserLabel(browser) + "'s cookies?"
 }
 
 function activeOf(list) {

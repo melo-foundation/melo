@@ -83,7 +83,13 @@ Item {
         function addToQueue(ts) { queued = ts }
     }
 
-    SubscriptionsView { id: sv; anchors.fill: parent; subs: store; player: player; nav: null
+    QtObject {
+        id: menu
+        property var acts: []
+        function open(x, y, a) { acts = a }
+    }
+
+    SubscriptionsView { id: sv; anchors.fill: parent; subs: store; player: player; nav: null; contextMenu: menu
                         rpc: (m, p, cb) => { if (cb) cb({ ok: true, result: {} }) } }
 
     function row(key, kind, label, count, extra) {
@@ -124,6 +130,18 @@ Item {
         when: windowShown
 
         function init() { fill(); reader.calls = []; store.count = 2; player.played = []; player.queued = []; wait(50) }
+
+        // switching to the tab shows Videos, whatever was picked last
+        function test_opens_on_videos() {
+            reader.filter = "all"
+            sv.visible = false
+            sv.visible = true
+            compare(reader.filter, "videos")
+            reader.filter = "shorts"
+            sv.visible = false
+            sv.visible = true
+            compare(reader.filter, "videos")
+        }
 
         function test_age_and_duration() {
             const now = 1800000000000
@@ -245,12 +263,34 @@ Item {
             reader.selection = "all"
         }
 
-        // Shuffle plays the same tracks as Play all
-        function test_shuffle_plays_the_same_tracks() {
-            tryVerify(() => find(sv, "shuffleAll") && find(sv, "shuffleAll").visible)
-            mouseClick(find(sv, "shuffleAll"))
-            compare(player.played.length, 1)
-            compare(player.played[0].id, "all:all")
+        function actOf(label) {
+            for (const a of menu.acts) if (a.label === label) return a
+            return null
+        }
+        // Play All is one button with the Library's menu; New Only while something is new
+        function test_play_all_menu() {
+            menu.acts = []
+            tryVerify(() => find(sv, "playAll") && find(sv, "playAll").visible)
+            compare(find(sv, "playAll").label, "Play All")
+            verify(!find(sv, "shuffleAll"))
+            verify(!find(sv, "playAllNew"))
+            mouseClick(find(sv, "playAll"))
+            compare(menu.acts.map((a) => a.label), ["In Order", "Shuffle", "New Only"])
+            actOf("In Order").act()
+            compare(player.played.map((t) => t.id), ["all:all"])
+            player.played = []
+            actOf("Shuffle").act()
+            compare(player.played.map((t) => t.id), ["all:all"])
+            player.played = []
+            actOf("New Only").act()
+            compare(player.played.map((t) => t.id), ["new1"])
+        }
+        function test_play_all_menu_without_new() {
+            reader.selection = "c:" + c2
+            tryCompare(sv, "selNew", 0)
+            mouseClick(find(sv, "playAll"))
+            compare(menu.acts.map((a) => a.label), ["In Order", "Shuffle"])
+            reader.selection = "all"
         }
 
         function test_play_and_mark() {
@@ -261,8 +301,6 @@ Item {
             compare(player.played[0].id, "from0")
             mouseClick(find(sv, "markAllSeen"))
             verify(reader.calls.indexOf("markSelectionSeen") >= 0)
-            mouseClick(find(sv, "playAllNew"))
-            compare(player.played[0].id, "new1")
             mouseClick(find(sv, "filter:shorts"))
             compare(reader.filter, "shorts")
             mouseClick(find(sv, "sort:oldest"))
@@ -399,11 +437,12 @@ Item {
             verify(b.enabled)
         }
 
-        // Play all in the header plays the selection as shown
+        // Play All in the header plays the selection as shown
         function test_play_all() {
             const items = find(sv, "subsItems")
             tryCompare(items, "count", 2)
             mouseClick(find(sv, "playAll"))
+            actOf("In Order").act()
             compare(player.played[0].id, "all:all")
             const b = find(sv, "playAll")
             itemModel.clear()

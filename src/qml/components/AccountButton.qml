@@ -11,17 +11,20 @@ Item {
     id: acct
 
     signal newProfileRequested()
+    // the window's PromptDialog: picking a browser melo may not read asks there
+    property var prompt: null
 
     // the list and who each account is come from AccountStore, which the
     // wizard and the settings window read too, so all three agree
     readonly property var entries: AccountStore.entries
     readonly property string title: Accounts.titleOf(acct.entries)
     readonly property string photo: Accounts.photoOf(acct.entries)
+    readonly property bool busy: Accounts.busyOf(acct.entries)
 
     implicitHeight: Theme.ctl(20)
     implicitWidth: Math.min(Theme.ctl(170), row.implicitWidth + Theme.gap(4))
 
-    function choose(e) { Accounts.applyChoice(e, Settings) }
+    function choose(e) { AccountStore.choose(e, acct.prompt) }
 
     function menuRows() {
         const rows = acct.entries.map((e) => ({
@@ -69,6 +72,13 @@ Item {
             Behavior on opacity { NumberAnimation { duration: 140 } }
             font { pixelSize: Theme.fs(Theme.titleFontSize); family: Theme.fontFamily }
         }
+        Spinner {
+            objectName: "accountBusy"
+            anchors.verticalCenter: parent.verticalCenter
+            running: acct.busy
+            implicitWidth: Theme.ctl(11); implicitHeight: Theme.ctl(11)
+            color: nameText.color
+        }
         Icon {
             anchors.verticalCenter: parent.verticalCenter
             width: Theme.ctl(8)
@@ -83,13 +93,15 @@ Item {
         id: acctMa
         anchors.fill: parent
         hoverEnabled: true
-        onClicked: {
-            AccountStore.refresh(true)
-            const win = acct.Window.window
-            if (!win) return
-            const p = acct.mapToItem(null, 0, acct.height + Theme.gap(4))
-            acctMenu.openAt(win, p.x, p.y, acct.menuRows(), acct)
-        }
+        onClicked: acct.openMenu()
+    }
+
+    function openMenu() {
+        AccountStore.refresh(true)
+        const win = acct.Window.window
+        if (!win) return
+        const p = acct.mapToItem(null, 0, acct.height + Theme.gap(4))
+        acctMenu.openAt(win, p.x, p.y, acct.menuRows(), acct)
     }
 
     DropMenu { id: acctMenu }

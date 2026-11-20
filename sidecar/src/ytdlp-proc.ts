@@ -12,6 +12,7 @@ import { spawn, type ChildProcess } from "child_process";
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, statfsSync, symlinkSync, unlinkSync } from "fs";
 import { homedir, tmpdir } from "os";
 import { basename, dirname, isAbsolute, join } from "path";
+import { BrowserNotAllowedError, browserAllowed, cookieBrowsersIn } from "./browser-access";
 
 const unixGroups = process.platform !== "win32";
 
@@ -261,6 +262,9 @@ export function linkPathArgs(args: string[], runDir: string): { argv: string[]; 
 /** Runs yt-dlp like execFile: resolves with its output on exit 0, rejects with
  *  an Error carrying code, signal, killed, stdout and stderr otherwise. */
 export function runYtdlp(bin: string, args: string[], opts: RunOptions = {}): Promise<RunResult> {
+  // no run reads a browser melo may not read
+  const denied = cookieBrowsersIn(args).find((b) => !browserAllowed(b));
+  if (denied !== undefined) return Promise.reject(new BrowserNotAllowedError(denied));
   const maxBuffer = opts.maxBuffer ?? 1024 * 1024;
   const split = splitConfigArgs(args);
   // never the user's own yt-dlp config or plugins: a --cookies-from-browser or

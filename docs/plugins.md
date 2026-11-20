@@ -128,7 +128,8 @@ export default function activate(melo) {
 The newest value the user's browser holds for `origin`'s localStorage or
 sessionStorage under `key`, or `null`. Read-only, from a copy of the browser's
 files; the browser is the one melo's account setting names. A private window,
-and a missing or unreadable store, return `null`.
+a missing or unreadable store, and a browser turned off under Settings → Browser
+cookies return `null`.
 
 Sign in through the site's own API first — `authorize`, or a token the user
 pastes into a `text` setting. Reach for `browserStorage` only where the site

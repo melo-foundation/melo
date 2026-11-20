@@ -5,7 +5,8 @@ import "../../src/qml/views"
 
 // Home's YouTube Music shelves: a song shelf's rows rest on the row face and carry
 // the row scope, a card shelf's cards carry the card scope and its edges; a podcast
-// shelf is wide rows with the episode's date, length and description, and its menu ends on the podcast.
+// shelf is wide rows with the episode's date, length and description, and its menu ends on the podcast;
+// a shelf shows its strapline over the title only when it has one.
 // Run: QT_QPA_PLATFORM=offscreen qmltestrunner-qt6 -input tests/qml/tst_homeshelves.qml
 Item {
     id: root
@@ -65,6 +66,35 @@ Item {
             compare(part(c, "cardEdge").borderColor, Qt.color("#ff0000"))
             c.role = "hover"; wait(20)
             compare(c.color, Qt.color("#303030"), "the cards' hover, not the page's")
+        }
+
+        function test_strapline_shows_only_when_the_shelf_has_one() {
+            const keep = hv.sections
+            // the YouTube Music page shows without the Settings singleton
+            let page = all((it) => it.objectName === "shelfStrapline")[0]
+            while (page.parent !== hv) page = page.parent
+            page.visible = true
+            try {
+            const lines = () => all((it) => it.objectName === "shelfStrapline")
+            compare(lines().length, 2)
+            verify(lines().every((l) => !l.visible), "no shelf here has a strapline")
+            compare(all((it) => it.text === "YouTube Music").length, 0)
+            const song = (i) => ({ kind: "song", title: "Song " + i, channel: "A", thumbnail: "", videoId: "v" + i })
+            hv.sections = [{ title: "Springtime", strapline: "FEEL THE WARMTH", items: [song(1)] },
+                           { title: "Quick picks", items: [song(2)] }]
+            wait(50)
+            const ls = lines()
+            compare(ls.length, 2)
+            verify(ls[0].visible)
+            compare(ls[0].text, "FEEL THE WARMTH")
+            const title = all((it) => it.text === "Springtime")[0]
+            verify(ls[0].mapToItem(hv, 0, 0).y < title.mapToItem(hv, 0, 0).y, "over the title")
+            verify(!ls[1].visible)
+            } finally {
+                page.visible = Qt.binding(() => hv.ytMusic)
+                hv.sections = keep
+                wait(50)
+            }
         }
 
         function test_podcast_shelf_is_episode_rows() {

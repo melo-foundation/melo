@@ -582,7 +582,10 @@ void VideoDeck::markArrival() {
                      meloLogMs() - sent);
         if (seekLandedCb_) seekLandedCb_();
     }
-    if (!firstFired_.exchange(true) && firstFrameCb_) firstFrameCb_();
+    if (!firstFired_.exchange(true)) {
+        std::fprintf(stderr, "[%9.1f] [%s] first frame\n", meloLogMs(), name_.c_str());
+        if (firstFrameCb_) firstFrameCb_();
+    }
 }
 
 GstFlowReturn VideoDeck::onNewPreroll(GstAppSink*, gpointer user) {

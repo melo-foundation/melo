@@ -6,7 +6,7 @@ import "../../src/qml/components/feedfeedback.js" as FeedFeedback
 import "../../src/qml/components/skeletonmodel.js" as SkeletonModel
 
 // Not interested and Don't recommend channel on Home: the menu rows come only
-// with the item's tokens; YouTube's yes leaves the item in place as its notice,
+// with the item's tokens and only while signed in; YouTube's yes leaves the item in place as its notice,
 // with Undo; Undo brings it back.
 // Run: QT_QPA_PLATFORM=offscreen qmltestrunner-qt6 -input tests/qml/tst_feedfeedback.qml
 Item {
@@ -36,7 +36,7 @@ Item {
         name: "FeedFeedback"
         when: windowShown
 
-        function init() { root.calls = []; root.menuExtra = null; failed.clear() }
+        function init() { root.calls = []; root.menuExtra = null; failed.clear(); hv.signedIn = true }
 
         function all(from, test) {
             const out = []
@@ -75,6 +75,23 @@ Item {
             load([root.guest("bbbbbbbbbbb")])
             hv.tileMenu(rowOf("bbbbbbbbbbb").model, 10, 10)
             compare(root.menuExtra.length, 0)
+        }
+
+        function test_signed_out_has_no_feedback_rows() {
+            load([root.signedIn("aaaaaaaaaaa")])
+            const row = rowOf("aaaaaaaaaaa")
+            hv.signedIn = false
+            hv.tileMenu(row.model, 10, 10)
+            compare(root.menuExtra.length, 0, "a guest's tokens make no rows")
+            const song = { kind: "song", title: "S", channel: "A", thumbnail: "", videoId: "v2", playlistId: "",
+                           feedback: { notInterested: { token: "YNI", undo: "YU" } } }
+            hv.homeItemMenu(song, 10, 10)
+            compare(root.menuExtra.length, 0)
+            hv.signedIn = true
+            hv.tileMenu(row.model, 10, 10)
+            compare(root.menuExtra.map((a) => a.label), ["Not interested", "Don't recommend channel"])
+            hv.homeItemMenu(song, 10, 10)
+            compare(root.menuExtra.map((a) => a.label), ["Not interested"])
         }
 
         function test_not_interested_leaves_the_item_in_place_with_undo() {

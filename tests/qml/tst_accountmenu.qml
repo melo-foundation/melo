@@ -16,7 +16,8 @@ TestCase {
 
     function list(over) {
         const o = { profiles: profiles, browsers: browsers, cookieSource: "guest",
-                    cookieProfile: "Default", browser: "chromium", status: {} }
+                    cookieProfile: "Default", browser: "chromium", status: {},
+                    access: { firefox: true, chromium: true } }
         for (const k in over) o[k] = over[k]
         return Accounts.entries(o)
     }
@@ -33,12 +34,12 @@ TestCase {
     }
 
     function test_a_signed_in_browser_says_who_it_is() {
-        const e = list({ status: { "browser:chromium": ada } })
+        const e = list({ cookieSource: "browser", status: { "browser:chromium": ada } })
         compare(e.find((x) => x.id === "chromium").label, "Chromium · Ada Lovelace")
     }
 
     function test_a_signed_out_browser_says_so() {
-        const e = list({ status: { "browser:firefox": { signedIn: false, account: null } } })
+        const e = list({ cookieSource: "browser", browser: "firefox", status: { "browser:firefox": { signedIn: false, account: null } } })
         compare(e.find((x) => x.id === "firefox").label, "Firefox · signed out")
     }
 
@@ -47,7 +48,7 @@ TestCase {
     }
 
     function test_signed_in_without_a_name_still_says_signed_in() {
-        const e = list({ status: { "browser:chromium": { signedIn: true, account: null } } })
+        const e = list({ cookieSource: "browser", status: { "browser:chromium": { signedIn: true, account: null } } })
         compare(e.find((x) => x.id === "chromium").label, "Chromium · signed in")
     }
 
@@ -187,7 +188,7 @@ TestCase {
     // a browser being re-read says so, rather than show the answer from
     // before — which, right after a sign-in or out, is the wrong one
     function test_a_browser_being_re_read_says_checking() {
-        const e = list({ status: { "browser:chromium": ada }, checking: { "browser:chromium": true } })
+        const e = list({ cookieSource: "browser", status: { "browser:chromium": ada }, checking: { "browser:chromium": true } })
         compare(e.find((x) => x.id === "chromium").label, "Chromium · checking…")
         // the account it last knew is not claimed while it checks
         compare(e.find((x) => x.id === "chromium").account, null)
@@ -199,7 +200,7 @@ TestCase {
     }
 
     function test_a_browser_whose_keyring_said_no_is_not_called_signed_out() {
-        const e = list({ status: { "browser:chromium": { signedIn: false, account: null, unread: true } } })
+        const e = list({ cookieSource: "browser", status: { "browser:chromium": { signedIn: false, account: null, unread: true } } })
         compare(e.find((x) => x.id === "chromium").label, "Chromium · couldn't read")
         compare(e.find((x) => x.id === "chromium").account, null)
     }
@@ -210,10 +211,60 @@ TestCase {
         compare(got.unread, true)
     }
 
-    function test_no_browser_store_is_read_before_a_menu_opens() {
-        compare(Accounts.browsersToAsk(browsers, false, false, "guest", "firefox"), [])
-        compare(Accounts.browsersToAsk(browsers, false, false, "browser", "chromium"), ["chromium"])
-        compare(Accounts.browsersToAsk(browsers, true, false, "guest", "firefox"), browsers)
-        compare(Accounts.browsersToAsk(browsers, false, true, "guest", "firefox"), browsers)
+    function test_a_refresh_reads_the_browser_in_use_only_when_allowed() {
+        const all = { firefox: true, chromium: true }
+        compare(Accounts.browsersToAsk(browsers, false, "guest", "firefox", all), [])
+        compare(Accounts.browsersToAsk(browsers, false, "browser", "chromium", all), ["chromium"])
+        compare(Accounts.browsersToAsk(browsers, false, "browser", "chromium", { firefox: true }), [])
+        compare(Accounts.browsersToAsk(browsers, false, "browser", "chromium", {}), [])
+    }
+    function test_a_menu_opening_reads_exactly_the_allowed_browsers() {
+        compare(Accounts.browsersToAsk(browsers, true, "guest", "firefox", { firefox: true, chromium: true }), browsers)
+        compare(Accounts.browsersToAsk(browsers, true, "guest", "firefox", { chromium: true }), ["chromium"])
+        compare(Accounts.browsersToAsk(browsers, true, "browser", "firefox", { firefox: false }), [])
+    }
+
+    // a browser is a name until picked; melo asks before it reads one
+    function test_a_browser_melo_may_not_read_is_its_name_and_asks_first() {
+        const e = list({ access: {}, status: { "browser:chromium": ada } })
+        const c = e.find((x) => x.id === "chromium")
+        compare(c.label, "Chromium")
+        compare(c.account, null)
+        verify(!c.allowed)
+        compare(Accounts.pickStep(c), "ask")
+    }
+    function test_an_allowed_browser_is_used_in_one_pick() {
+        const c = list({}).find((x) => x.id === "chromium")
+        compare(c.label, "Chromium")
+        compare(Accounts.pickStep(c), "use")
+    }
+    function test_the_browser_in_use_says_whose_it_is() {
+        const e = list({ cookieSource: "browser", status: { "browser:chromium": ada } })
+        compare(e.find((x) => x.id === "chromium").label, "Chromium · Ada Lovelace")
+    }
+    function test_an_allowed_browser_read_says_whose_it_is() {
+        const e = list({ status: { "browser:chromium": ada } })
+        compare(e.find((x) => x.id === "chromium").label, "Chromium · Ada Lovelace")
+    }
+    function test_the_browser_in_use_being_read_is_busy() {
+        const e = list({ cookieSource: "browser", checking: { "browser:chromium": true } })
+        verify(Accounts.busyOf(e))
+        verify(!Accounts.busyOf(list({ cookieSource: "browser" })))
+        verify(!Accounts.busyOf(list({ checking: { "browser:chromium": true } })))
+        compare(list({ checking: { "browser:chromium": true } }).find((x) => x.id === "chromium").label, "Chromium · checking…")
+    }
+    function test_profiles_and_no_account_are_used_at_once() {
+        const e = list({ access: {} })
+        compare(Accounts.pickStep(e.find((x) => x.id === "Jazz")), "use")
+        compare(Accounts.pickStep(e.find((x) => x.kind === "none")), "use")
+    }
+    function test_the_dialog_names_the_browser() {
+        compare(Accounts.accessQuestion("firefox"), "Let melo read Firefox's cookies?")
+        compare(Accounts.accessQuestion("chromium"), "Let melo read Chromium's cookies?")
+    }
+    function test_access_is_read_by_yt_dlp_name() {
+        verify(Accounts.allowedIn({ chrome: true }, "Chrome"))
+        verify(!Accounts.allowedIn({ chrome: false }, "chrome"))
+        verify(!Accounts.allowedIn(undefined, "chrome"))
     }
 }

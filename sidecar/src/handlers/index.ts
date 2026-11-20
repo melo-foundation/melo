@@ -2,6 +2,7 @@
 import { method, notify, RpcError, log } from "../rpc";
 import { loadSettings, saveSettings, touchesCookieIdentity, autoTagEnabled, tagServicesOf } from "../settings";
 import { installedBrowsers, pickBrowser } from "../browsers";
+import { browserAllowed, fallbackAfterRevoke, revokedBy } from "../browser-access";
 import * as it from "../innertube";
 import * as st from "../streams";
 import * as lib from "../library";
@@ -20,6 +21,7 @@ import { EMPTY_GRANTS } from "../plugins/permissions";
 import { createPresence } from "../discord";
 import { startLibraryBackfill, fetchVideoChannel } from "../channel-backfill";
 import * as cr from "../creators";
+import { searchPasted, listCard, videoRow } from "../pasted-list";
 import * as ct from "../creator-tabs";
 import { registerSubscriptionHandlers, profileRenamed, profileDeleted } from "./subscriptions";
 
@@ -49,7 +51,14 @@ export function registerHandlers(): void {
   const discord = createPresence({ log: (m) => log(m) });
   discord.setEnabled(loadSettings().discordStatus === true);
   // --- YouTube data ---
-  method("yt/search", ({ query, filters }) => it.searchFrom(source(), query, ...ck(), filters));
+  // a pasted link shows only what it names; anything else is searched as typed
+  method("yt/search", async ({ query, filters }) => {
+    const pasted = await searchPasted(String(query ?? ""), {
+      video: videoRow, card: (link) => listCard(link, [...ck()]),
+      signedIn: async () => it.hasAuthCookie(await it.resolveCookies(...ck()).catch(() => [])),
+    });
+    return pasted ?? it.searchFrom(source(), query, ...ck(), filters);
+  });
   method("yt/searchContinuation", ({ token }) => it.searchContinuationFrom(token, ...ck()));
   method("yt/singles", ({ browseIds }) =>
     it.singlesInfo(browseIds ?? [], (id) => it.fetchMusicAlbum(id, ...ck())).then((singles) => ({ singles })));
@@ -264,6 +273,7 @@ export function registerHandlers(): void {
     try { cookies = await it.resolveCookies(source, browser, profile); } catch { /* none is an answer */ }
     // the keyring gave no key: one state, not "signed out", until picked again
     const unread = source === "browser" && it.browserUnread(browser);
+    const allowed = source !== "browser" || browserAllowed(browser);
     const hasCookie = it.hasAuthCookie(cookies);
     let account: Awaited<ReturnType<typeof it.fetchAccountInfo>> = null;
     let answered = false;
@@ -273,17 +283,18 @@ export function registerHandlers(): void {
     }
     const signedIn = it.signedInFrom(hasCookie, { answered, account });
     return {
-      signedIn, account: signedIn ? account : null, unread,
+      signedIn, account: signedIn ? account : null, unread, allowed,
       // what a request to youtube.com actually carries
       cookieCount: it.cookiesForHost(cookies, "www.youtube.com").length,
       source, browser, profile,
     };
   });
   method("cookies/browsers", () => ({ browsers: installedBrowsers() }));
-  // which installed browser is signed in to YouTube, read fresh: asked when
-  // "Use browser account" is pressed
+  // which installed browser melo may read is signed in to YouTube, read fresh:
+  // asked when "Use browser account" is pressed
   method("cookies/pickBrowser", async () => {
-    const logins = await Promise.all(installedBrowsers().map(async (browser) => {
+    const installed = installedBrowsers();
+    const logins = await Promise.all(installed.filter(browserAllowed).map(async (browser) => {
       it.forgetBrowser(browser);
       it.retryBrowser(browser);   // pressed by the user: a denied keyring is asked again
       try { return { browser, signedIn: it.hasAuthCookie(await it.resolveCookies("browser", browser, "")) }; }
@@ -291,7 +302,7 @@ export function registerHandlers(): void {
     }));
     const picked = pickBrowser(logins, loadSettings().browser);
     log(`[cookies] pickBrowser ${logins.map((l) => `${l.browser}=${l.signedIn}`).join(" ") || "none installed"} -> ${picked.pick ?? picked.choose?.join("|")}`);
-    return { browsers: logins, ...picked };
+    return { browsers: logins, installed, ...picked };
   });
   method("cookies/profiles", () => ({ profiles: gc.listProfiles() }));
   method("cookies/import", ({ browser, profile }) => gc.importBrowserCookies(browser, gc.checkProfileName(profile)).then((count) => ({ count })));
@@ -331,11 +342,27 @@ export function registerHandlers(): void {
   });
   method("settings/set", ({ patch, removeUi }) => {
     if (patch && patch.cookieProfile !== undefined) patch.cookieProfile = gc.checkProfileName(patch.cookieProfile);
-    const saved = saveSettings(patch, Array.isArray(removeUi) ? removeUi : []);
+    if (patch && patch.browserAccess !== undefined) {
+      const m = patch.browserAccess && typeof patch.browserAccess === "object" ? patch.browserAccess : {};
+      patch.browserAccess = Object.fromEntries(Object.entries(m).map(([k, v]) => [k.toLowerCase(), v === true]));
+    }
+    const before = loadSettings().browserAccess;
+    let saved = saveSettings(patch, Array.isArray(removeUi) ? removeUi : []);
+    // a browser turned off: nothing read from it stays, and an identity on it goes to Guest
+    const revoked = patch?.browserAccess ? revokedBy(before, saved.browserAccess) : [];
+    if (revoked.length) {
+      for (const b of revoked) { it.forgetBrowser(b); it.retryBrowser(b); }
+      const fallback = fallbackAfterRevoke(saved, revoked);
+      if (Object.keys(fallback).length) saved = saveSettings(fallback);
+      it.clearCookieCache();
+      st.resetSession();
+      notify("subs/changed", {});
+      log(`[cookies] browser access off: ${revoked.join(" ")}${fallback.cookieSource ? " -> guest" : ""}`);
+    }
     // Every identity switch passes through here — the title bar's account menu
     // and the settings window's profile picker alike — so the caches are
     // dropped once, here, rather than at each call site that could forget.
-    if (touchesCookieIdentity(patch ?? {})) {
+    if (touchesCookieIdentity(patch ?? {}) && !revoked.length) {
       it.clearCookieCache();
       notify("subs/changed", {});   // another identity, another list
     }

@@ -214,7 +214,7 @@ Item {
                 return ThemeEdit.nodeOf(ThemeEdit.roleOf(it)) + (host.hoverEdge ? " · Edge" : "") + (sc.length ? " @" + sc[0] : "")
                        + (host.stack.length > 1 ? "  " + (host.stackIndex + 1) + " of " + host.stack.length : "")
             }
-            color: Theme.onAccent
+            color: Theme.textOnAccent
             font { pixelSize: Theme.fs(11); family: Theme.fontFamily; weight: Theme.weightMedium }
         }
     }

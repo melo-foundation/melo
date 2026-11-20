@@ -33,6 +33,8 @@ PlaybackCoordinator::PlaybackCoordinator(AudioEngine* engine, SidecarService* si
 
     connect(engine_, &AudioEngine::positionTick, this, &PlaybackCoordinator::onPositionTick);
     connect(engine_, &AudioEngine::trackEnded, this, &PlaybackCoordinator::onEngineEnded);
+    // a mixer app moved the stream: the slider follows, the engine already has it
+    connect(engine_, &AudioEngine::volumeChangedOutside, state_, &PlayerState::setVolume);
     // the relay speaks before it closes the socket; 500 ms covers its word landing after the end
     endHold_.setSingleShot(true);
     endHold_.setInterval(500);

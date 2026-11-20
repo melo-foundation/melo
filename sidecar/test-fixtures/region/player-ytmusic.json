@@ -1,0 +1,37 @@
+{
+ "playabilityStatus": {
+  "status": "UNPLAYABLE",
+  "reason": "Video unavailable",
+  "errorScreen": {
+   "playerErrorMessageRenderer": {
+    "subreason": {
+     "runs": [
+      {
+       "text": "The uploader has not made this video available in your country"
+      }
+     ]
+    },
+    "reason": {
+     "runs": [
+      {
+       "text": "Video unavailable"
+      }
+     ]
+    },
+    "thumbnail": {
+     "thumbnails": [
+      {
+       "url": "//s.ytimg.com/yts/img/meh7-vflGevej7.png",
+       "width": 140,
+       "height": 100
+      }
+     ]
+    },
+    "icon": {
+     "iconType": "ERROR_OUTLINE"
+    }
+   }
+  },
+  "contextParams": "Q0FFU0FnZ0I="
+ }
+}

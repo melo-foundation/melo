@@ -59,6 +59,7 @@ export interface SettingsV2 {
   version: 2;
   cookieSource: CookieSource;
   browser: string;              // for --cookies-from-browser
+  browserAccess: Record<string, boolean>;   // browsers melo may read, by yt-dlp name
   cookieProfile: string;        // active guest profile name
   streamCookieSource: "same" | "browser";   // whose cookies resolve streams
   homeSource: "youtube" | "ytmusic";
@@ -97,6 +98,7 @@ export function defaultSettings(): SettingsV2 {
     version: 2,
     cookieSource: "guest",
     browser: "firefox",
+    browserAccess: {},
     cookieProfile: "Default",
     streamCookieSource: "same",
     homeSource: "youtube",
@@ -124,7 +126,19 @@ export function defaultSettings(): SettingsV2 {
 
 // A saved file without tagLastfm predates the off default and keeps it on.
 export function fromSaved(raw: Partial<SettingsV2>): SettingsV2 {
-  return { ...defaultSettings(), tagLastfm: true, ...raw, version: 2 };
+  const s: SettingsV2 = { ...defaultSettings(), tagLastfm: true, ...raw, version: 2 };
+  if (!raw.browserAccess || typeof raw.browserAccess !== "object") s.browserAccess = accessFromUse(s);
+  return s;
+}
+
+// A file from before browserAccess keeps the browser it already reads: as the
+// account, for streams, or for a plugin's granted browser storage.
+export function accessFromUse(s: SettingsV2): Record<string, boolean> {
+  const b = String(s.browser ?? "").toLowerCase();
+  if (!b) return {};
+  const grants = Object.entries(s.plugins?.grants ?? {});
+  const pluginReads = grants.some(([id, g]) => s.plugins?.enabled?.[id] === true && (g?.browserStorage?.length ?? 0) > 0);
+  return s.cookieSource === "browser" || s.streamCookieSource === "browser" || pluginReads ? { [b]: true } : {};
 }
 
 let cached: SettingsV2 | null = null;

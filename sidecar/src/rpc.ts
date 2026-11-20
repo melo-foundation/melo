@@ -26,7 +26,8 @@ export function log(...args: unknown[]): void {
 }
 
 // Error codes melo's UI acts on: -32040 bot wall, -32041 bot wall with the browser's
-// cookies too, -32030 network (PlayerState::failCauseFor).
+// cookies too, -32042 not available in this country, -32030 network
+// (PlayerState::failCauseFor).
 export class RpcError extends Error {
   constructor(public code: number, message: string, public data?: unknown) {
     super(message);

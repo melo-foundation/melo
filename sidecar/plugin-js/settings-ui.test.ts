@@ -39,7 +39,9 @@ describe("plugin settings placement", () => {
     // `ui` entry reappearing there is the second-plugin look coming back.
     const plugins = source.slice(source.indexOf("// ============ PLUGINS ============"));
     expect(plugins).toMatch(
-      /label: "Enable anyway"[\s\S]*sidecar\.setPluginEnabled\(pluginBlock\.modelData\.id, true\)/);
+      /label: "Enable anyway"[\s\S]*win\.enablePlugin\(pluginBlock\.modelData, true\)/);
+    // enablePlugin enables the plugin itself, after the browser question when it reads storage
+    expect(source).toMatch(/function enablePlugin\(p, on\) \{[\s\S]*?sidecar\.setPluginEnabled\(p\.id, true\)/);
     expect(grants).not.toMatch(/out\.push\(\{\s*kind:\s*"ui"/);
   });
 

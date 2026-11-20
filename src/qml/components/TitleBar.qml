@@ -71,6 +71,7 @@ Rectangle {
     // Only the main window carries the account control; the settings, eq and
     // mini title bars use the same component and must not grow one.
     property bool showAccount: false
+    property var prompt: null   // the window's PromptDialog, for the account menu
     signal newProfileRequested()
     property bool searchActive: false     // search bar shown
     property bool settingsActive: false   // settings window open
@@ -242,6 +243,7 @@ Rectangle {
             visible: titleBar.showAccount
             width: visible ? implicitWidth : 0
             anchors.verticalCenter: parent.verticalCenter
+            prompt: titleBar.prompt
             onNewProfileRequested: titleBar.newProfileRequested()
         }
         TbBtn { glyph: "search"; active: titleBar.searchActive; onClicked: titleBar.searchToggle() }

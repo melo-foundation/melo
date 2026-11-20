@@ -13,6 +13,7 @@ Item {
     property int seed: 0                // varies the placeholders row by row
     property var hoverSource: null
     property string titleInk: "text"
+    property string metaInk: "textDim"
     property real spacing: 8
     readonly property alias titleItem: titleText
     readonly property alias metaItem: metaText
@@ -40,7 +41,7 @@ Item {
         anchors.verticalCenter: parent.verticalCenter
         width: Math.max(0, pair.width - x)
         text: pair.meta
-        ink: "textDim"
+        ink: pair.metaInk
         hoverSource: pair.hoverSource
         loading: pair.loading
         placeholderWidth: Theme.sp(70 + ((pair.seed * 29) % 60)); barHeight: 11

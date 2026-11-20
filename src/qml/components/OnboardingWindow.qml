@@ -135,10 +135,10 @@ MeloWindow {
 
     function accountRows() {
         return obw.entries.map((e) => ({ label: e.label, check: e.active,
-                                         act: () => Accounts.applyChoice(e, Settings) }))
+                                         act: () => AccountStore.choose(e, obPrompt) }))
     }
     function accountMenu() {
-        AccountStore.refresh(true)   // re-read every browser: a login changes outside melo
+        AccountStore.refresh(true)
         const p = accountHead.mapToItem(null, 0, accountHead.height + 2)
         obMenu.openAt(accountHead.Window.window, p.x, p.y, accountRows(), accountHead)
     }

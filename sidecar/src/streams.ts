@@ -9,6 +9,7 @@ import vm from "node:vm";
 import type { Innertube } from "youtubei.js";
 import { loadSettings, localePref, type CookieSource, type SettingsV2 } from "./settings";
 import { dataDir } from "./env";
+import { browserAllowed } from "./browser-access";
 import {
   writeNetscapeCookieFile,
   parseNetscapeCookieFile,
@@ -212,8 +213,9 @@ const FAST_CLIENTS = ["YTMUSIC", "MWEB"] as const;
 
 async function playableInfo(
   yt: Innertube, videoId: string, tag: string,
-): Promise<{ info: Awaited<ReturnType<Innertube["getBasicInfo"]>>; client: string } | { why: string }> {
+): Promise<{ info: Awaited<ReturnType<Innertube["getBasicInfo"]>>; client: string } | { why: string; region?: string }> {
   const why: string[] = [];
+  let region: string | undefined;
   for (const client of FAST_CLIENTS) {
     try {
       const info = await yt.getBasicInfo(videoId, { client });
@@ -222,12 +224,16 @@ async function playableInfo(
         if (why.length) console.error(`[${tag}] innertube ${why.join(", ")} for ${videoId}; ${client} answered`);
         return { info, client };
       }
-      why.push(`${client} ${st?.status ?? "unknown"}${st?.reason ? ` (${st.reason})` : ""}`);
+      // YTMUSIC says "Video unavailable" and puts the cause in the subreason
+      const sub = (st?.error_screen as { subreason?: { toString(): string } } | undefined)?.subreason?.toString();
+      const said = [st?.reason, sub && sub !== "N/A" ? sub : ""].filter(Boolean).join(": ");
+      if (!region && isRegionLocked(said)) region = sub && isRegionLocked(sub) ? sub : st?.reason;
+      why.push(`${client} ${st?.status ?? "unknown"}${said ? ` (${said})` : ""}`);
     } catch (e) {
       why.push(`${client} failed: ${String(e).split("\n")[0]}`);
     }
   }
-  return { why: `playability ${why.join(", ")}` };
+  return { why: `playability ${why.join(", ")}`, ...(region ? { region } : {}) };
 }
 
 /** Swap the URL's session-bound `pot=` for one bound to this video. */
@@ -248,7 +254,7 @@ export function pickAudioFormat<F extends { mime_type?: string; audio_channels?:
 }
 
 async function innertubeStream(
-  videoId: string, id: Identity, declined: { why?: string } = {},
+  videoId: string, id: Identity, declined: { why?: string; region?: string } = {},
 ): Promise<CachedStream | null> {
   // Every `return null` says why. A silent decline here reads downstream as
   // "yt-dlp is broken", with no trace that the fast path gave up.
@@ -261,7 +267,10 @@ async function innertubeStream(
   if (!pot) return decline("no PO token session");   // every URL would be walled
   const yt = await getSessionFor(id);
   const played = await playableInfo(yt, videoId, "streams");
-  if ("why" in played) return decline(played.why);
+  if ("why" in played) {
+    if (played.region) declined.region = played.region;
+    return decline(played.why);
+  }
   const info = played.info;
   const fmts = (info.streaming_data?.adaptive_formats ?? [])
     .filter((f: any) => f.has_audio && !f.has_video);
@@ -763,7 +772,7 @@ async function cookieArgsFor([source, browser, profile]: Identity): Promise<stri
   switch (source) {
     case "browser":
       // its keyring said no this session: asking again is another prompt
-      return browserUnread(browser) ? [] : ["--cookies-from-browser", browser];
+      return browserUnread(browser) || !browserAllowed(browser) ? [] : ["--cookies-from-browser", browser];
     case "guest":
       return ["--cookies", await writeNetscapeCookieFile(profile)];
     case "none":
@@ -799,6 +808,14 @@ export function isBotWall(reason: string): boolean {
 // browser's cookies were tried and did not get past it.
 export const BOT_WALL = -32040;
 export const BOT_WALL_BROWSER = -32041;
+// -32042: YouTube plays this video only in other countries.
+export const REGION_LOCKED = -32042;
+
+// innertube's subreason and yt-dlp's message: "The uploader has not made this
+// video available in your country"; yt-dlp's generic one says "geo restriction"
+export function isRegionLocked(reason: string): boolean {
+  return /available in your (country|region)|from your location|geo[- ]?restrict/i.test(reason);
+}
 
 export const WALL_MESSAGES = {
   guest: "YouTube is blocking guest playback from your network. Use your browser's YouTube account.",
@@ -1099,6 +1116,7 @@ export async function runYtdlpStream(videoId: string, id: Identity): Promise<Str
   // to a URL delivering 0 bytes, so it must never beat web_music.
   let lastRaw = "";
   let wallReason = "";
+  let regionReason = "";
   let refused = false;
   let identity = false;
   for (const client of STREAM_CLIENTS) {
@@ -1121,10 +1139,13 @@ export async function runYtdlpStream(videoId: string, id: Identity): Promise<Str
       lastRaw = String((err as { stderr?: string })?.stderr || err);
       const msg = ytdlpReason(lastRaw);
       if (isBotWall(msg) && !wallReason) wallReason = msg;
+      if (isRegionLocked(msg) && !regionReason) regionReason = msg;
       if (failsWithIdentity(id, msg)) identity = true;
       console.error(`[streams] ${client ?? "default"} failed for ${videoId}: ${msg}`);
     }
   }
+  // one client naming the country outranks the others' bare "Video unavailable"
+  if (regionReason) throw new ResolveFailed(regionReason, lastRaw, false);
   if (wallReason) throw botWallError(wallReason, id[0]);
   // a URL at all: the video exists, so a later client's "unavailable" is only that client's
   if (refused) throw new ResolveFailed(REFUSED_STREAM, lastRaw, true);
@@ -1207,10 +1228,11 @@ async function resolveStream(videoId: string): Promise<StreamResult | StreamErro
   let wall: RpcError | null = null;
   let lastMsg = "";
   let refused = false;
+  let region = "";
   // what the browser's cookies did, when they were tried
   let browser: { name: string; outcome: BrowserOutcome; reason: string } | null = null;
   for (const id of resolveIdentities(loadSettings())) {
-    const declined: { why?: string } = {};
+    const declined: { why?: string; region?: string } = {};
     const noteWall = (e: RpcError) => {
       const ytdlpSaid = (e.data as { ytdlp?: string } | undefined)?.ytdlp ?? e.message;
       console.error(`[streams] innertube declined: ${declined.why ?? "not tried"}; yt-dlp: ${ytdlpSaid} (${id[0]})`);
@@ -1231,6 +1253,8 @@ async function resolveStream(videoId: string): Promise<StreamResult | StreamErro
           declined.why = String(e).split("\n")[0];
           console.error(`[streams] innertube failed: ${declined.why}`);
         }
+        // the country is the address's, so yt-dlp and other cookies meet it too
+        if (declined.region) { region = declined.region; break; }
       }
       const t0 = Date.now();
       const res = await runYtdlpStream(videoId, id);
@@ -1251,6 +1275,7 @@ async function resolveStream(videoId: string): Promise<StreamResult | StreamErro
       }
       if (e instanceof RpcError) { noteWall(e); continue; }
       if (e instanceof ResolveFailed && e.message === REFUSED_STREAM) refused = true;
+      if (e instanceof ResolveFailed && isRegionLocked(e.message)) { region = e.message; break; }
       lastMsg = rawOf(e);
       if (id[0] === "browser") {
         const reason = ytdlpReason(lastMsg);
@@ -1263,6 +1288,7 @@ async function resolveStream(videoId: string): Promise<StreamResult | StreamErro
     }
   }
   // a thrown RpcError reaches the player with its code
+  if (region) throw new RpcError(REGION_LOCKED, region);
   if (wall) return wallOutcome(videoId, wall, browser);
   if (refused) return { ok: false, error: REFUSED_STREAM };
   maybeReportStale(lastMsg);

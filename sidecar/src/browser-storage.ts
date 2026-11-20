@@ -20,6 +20,7 @@ import { join } from "path";
 import { DatabaseSync } from "node:sqlite";
 import { readLevelDB, collapse, snappy } from "./leveldb";
 import { browserStoreDirs, isChromium } from "./browsers";
+import { browserAllowed } from "./browser-access";
 import { makeTempDir, removeTempDir } from "./ytdlp-proc";
 
 // A value and when it was last touched (ms since epoch, best effort). The
@@ -307,6 +308,7 @@ function withCopy<T>(sources: string[], run: (tmp: string) => T, plainNames = fa
  *  profile is resolved the same way the cookie read resolves it. Read-only. */
 export function readBrowserStorage(browser: string, rawOrigin: string, key: string,
     probe?: Parameters<typeof browserStoreDirs>[1]): string | null {
+  if (!browserAllowed(browser)) return null;
   const origin = normalizeOrigin(rawOrigin);
   if (!origin || typeof key !== "string") return null;
   const bases = (probe ? browserStoreDirs(browser, probe) : browserStoreDirs(browser)).filter(existsSync);
@@ -355,6 +357,7 @@ export function readBrowserStorage(browser: string, rawOrigin: string, key: stri
  *  Read-only; values never reach a log. */
 export function readBrowserStorageAll(browser: string, rawOrigin: string, key: string,
     probe?: Parameters<typeof browserStoreDirs>[1]): string[] {
+  if (!browserAllowed(browser)) return [];
   const origin = normalizeOrigin(rawOrigin);
   if (!origin || typeof key !== "string") return [];
   const bases = (probe ? browserStoreDirs(browser, probe) : browserStoreDirs(browser)).filter(existsSync);

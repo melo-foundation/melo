@@ -20,6 +20,18 @@
 
 const graceMs = 1000
 
+// YouTube's answer as rows: its playlists ahead of its tracks, carrying
+// isPlaylist and videoCount
+function youtubeRows(results, playlists) {
+    const rows = (playlists || []).map((p) => ({
+        id: p.playlistId, title: p.title, channel: p.channel || "",
+        duration: 0, thumbnail: p.thumbnail || "",
+        isPlaylist: true, videoCount: p.videoCount || 0,
+        kind: p.kind || "", year: p.year || 0, albumId: p.browseId || "",
+        channelId: p.channelId || "" }))
+    return rows.concat(results || [])
+}
+
 function create(query, sourceIds, filter) {
     const src = {}
     for (let i = 0; i < sourceIds.length; i++)

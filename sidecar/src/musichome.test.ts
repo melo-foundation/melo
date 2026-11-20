@@ -145,3 +145,18 @@ describe("the Podcasts chip", () => {
             parseSpokenDuration("")]).toEqual([4080, 547, 3420, 0]);
   });
 });
+
+// A guest's Home, recorded and cut to two items a shelf.
+const strapHome = JSON.parse(readFileSync(join(__dirname, "..", "test-fixtures", "ytm", "home-strapline.json"), "utf-8"));
+
+describe("a shelf's strapline", () => {
+  const r = parseMusicHome(strapHome);
+
+  it("is kept when the header carries one", () => {
+    expect(r.sections.find((s) => s.title === "Springtime")!.strapline).toBe("FEEL THE WARMTH ☀️🌼");
+  });
+
+  it("is absent when it does not", () => {
+    expect(r.sections.find((s) => s.title === "Quick picks")).not.toHaveProperty("strapline");
+  });
+});

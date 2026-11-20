@@ -357,9 +357,8 @@ Item {
             Theme.pChanged(); wait(20)
             compare(find(plain, "btnLabel").color, Qt.color("#101010"))
             compare(find(head, "selLabel").color, Qt.color("#101010"))
-            const t = Theme.inkFrom(Theme.p, ({}), "textDimOnButton")
-            compare(t.colour.toString(), "#101010")
-            verify(t.opacity > 0.4 && t.opacity < 0.7, "dimmed as textDim is from text: " + t.opacity)
+            // unset, the secondary words are textDim's
+            compare(Theme.inkFrom(Theme.p, ({}), "textDimOnButton"), Theme.inkFrom(Theme.p, ({}), "textDim"))
             compare(Theme.btnInk("textSoft"), "textDimOnButton")
             for (const k in Theme.p) delete Theme.p[k]
             Object.assign(Theme.p, before)

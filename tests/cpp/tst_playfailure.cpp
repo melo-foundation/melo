@@ -157,6 +157,7 @@ private slots:
     void causeForEveryCode() {
         QCOMPARE(PlayerState::failCauseFor(-32040), QString("guestWall"));
         QCOMPARE(PlayerState::failCauseFor(-32041), QString("browserWall"));
+        QCOMPARE(PlayerState::failCauseFor(-32042), QString("region"));
         QCOMPARE(PlayerState::failCauseFor(-32020), QString("dropped"));    // melo's own: the stream dropped
         QCOMPARE(PlayerState::failCauseFor(-32030), QString("network"));
         QCOMPARE(PlayerState::failCauseFor(-32001), QString("network"));   // RpcClient's timeout

@@ -129,6 +129,9 @@ Window {
                         "screen", Screen.width + "x" + Screen.height)
     }
     function close() { visible = false }
+    // rows relabelled while open (an account answering) widen the menu, not elide
+    onActionsChanged: if (visible) Qt.callLater(pop.refit)
+    function refit() { if (visible) width = Math.max(width, fitWidth(actions)) }
 
     // the row the arrows and Enter act on; the pointer moves it too
     property int hi: -1
@@ -199,110 +202,117 @@ Window {
 
             Repeater {
                 model: pop.actions
-                Surface {
+                Item {
                     id: rowItem
+                    objectName: "menuRow"
                     required property var modelData
                     required property int index
-                    // a row may open a group: a hairline above it
+                    // a row may open a group: a hairline in a gap above it
                     readonly property bool rule: modelData.rule === true
                     readonly property bool heading: modelData.heading === true
                     readonly property bool hasPicture: modelData.picture !== undefined
                     readonly property real ruleH: rule ? Theme.gap(5) : 0
+                    readonly property Item frame: rowFrame
+                    readonly property Item label: rowLabel
                     width: menuColumn.width
                     height: pop.heightOf(modelData)
-                    Rectangle { visible: parent.rule; width: parent.width; height: 1; y: Theme.gap(2); color: Theme.menuRule }
-                    radius: Theme.radiusSm
-                    role: !heading && pop.hi === index ? "hover" : ""
-                    EntryChip {
-                        id: rowChip
-                        visible: modelData.entry !== undefined
-                        anchors.verticalCenter: parent.verticalCenter
-                        anchors.verticalCenterOffset: rowItem.ruleH / 2
-                        anchors.left: parent.left
-                        anchors.leftMargin: Theme.gap(8)
-                        width: visible ? Theme.ctl(16) : 0; height: Theme.ctl(16)
-                        entry: modelData.entry
-                    }
-                    // the bake at the picture's size; a sketch in its
-                    // colours until that lands
-                    Item {
-                        id: rowPic
-                        objectName: "menuPicture"
-                        visible: rowItem.hasPicture
-                        anchors.verticalCenter: parent.verticalCenter
-                        anchors.verticalCenterOffset: rowItem.ruleH / 2
-                        anchors.left: rowChip.right
-                        anchors.leftMargin: visible ? Theme.gap(6) : 0
-                        readonly property var size: rowItem.hasPicture ? pop.picSize(modelData.picture) : ({ w: 0, h: 0 })
-                        readonly property string kind: rowItem.hasPicture ? pop.picKind(modelData.picture) : ""
-                        width: visible ? size.w : 0; height: size.h
-                        clip: true
-                        readonly property string themeId: rowItem.hasPicture ? String(modelData.picture) : ""
-                        readonly property string url: visible ? PreviewCache.image(themeId, pop.dpr, size.w, size.h) : ""
-                        Image {
-                            objectName: "menuPictureImage"
+                    // the hairline is outside the row's frame and hit area, centred in its gap
+                    Rectangle { objectName: "menuRule"; visible: rowItem.rule; width: parent.width; height: 1
+                                y: Math.floor((rowItem.ruleH - 1) / 2); color: Theme.menuRule }
+                    Surface {
+                        id: rowFrame
+                        objectName: "menuRowFrame"
+                        y: rowItem.ruleH
+                        width: parent.width
+                        height: parent.height - rowItem.ruleH
+                        radius: Theme.radiusSm
+                        role: !rowItem.heading && pop.hi === rowItem.index ? "hover" : ""
+                        EntryChip {
+                            id: rowChip
+                            visible: modelData.entry !== undefined
+                            anchors.verticalCenter: parent.verticalCenter
+                            anchors.left: parent.left
+                            anchors.leftMargin: Theme.gap(8)
+                            width: visible ? Theme.ctl(16) : 0; height: Theme.ctl(16)
+                            entry: modelData.entry
+                        }
+                        // the bake at the picture's size; a sketch in its
+                        // colours until that lands
+                        Item {
+                            id: rowPic
+                            objectName: "menuPicture"
+                            visible: rowItem.hasPicture
+                            anchors.verticalCenter: parent.verticalCenter
+                            anchors.left: rowChip.right
+                            anchors.leftMargin: visible ? Theme.gap(6) : 0
+                            readonly property var size: rowItem.hasPicture ? pop.picSize(modelData.picture) : ({ w: 0, h: 0 })
+                            readonly property string kind: rowItem.hasPicture ? pop.picKind(modelData.picture) : ""
+                            width: visible ? size.w : 0; height: size.h
+                            clip: true
+                            readonly property string themeId: rowItem.hasPicture ? String(modelData.picture) : ""
+                            readonly property string url: visible ? PreviewCache.image(themeId, pop.dpr, size.w, size.h) : ""
+                            Image {
+                                objectName: "menuPictureImage"
+                                anchors.fill: parent
+                                visible: rowPic.url.length > 0
+                                source: rowPic.url
+                                sourceSize: Qt.size(Math.round(rowPic.size.w * pop.dpr), Math.round(rowPic.size.h * pop.dpr))
+                                asynchronous: false
+                                smooth: true
+                            }
+                            Loader {
+                                objectName: "menuPictureSketch"
+                                readonly property bool whole: rowPic.kind.length === 0
+                                width: whole ? 240 : rowPic.width; height: whole ? 150 : rowPic.height
+                                transform: Scale { xScale: rowPic.kind.length === 0 ? rowPic.width / 240 : 1
+                                                   yScale: rowPic.kind.length === 0 ? rowPic.height / 150 : 1 }
+                                active: rowPic.visible && rowPic.url.length === 0
+                                sourceComponent: whole ? themeSketch : styleSketch
+                            }
+                            Component {
+                                id: themeSketch
+                                ThemeSketch { resolved: typeof ThemeBackend !== "undefined" ? ThemeBackend.themeResolved(rowPic.themeId) : ({}) }
+                            }
+                            Component {
+                                id: styleSketch
+                                StyleSketch { kind: rowPic.kind
+                                              resolved: typeof ThemeBackend !== "undefined" ? ThemeBackend.themeResolved(rowPic.themeId) : ({}) }
+                            }
+                            Rectangle { anchors.fill: parent; color: "transparent"; border.width: 1; border.color: Theme.border; radius: 2 }
+                        }
+                        InkText {
+                            id: rowLabel
+                            anchors.verticalCenter: parent.verticalCenter
+                            anchors.left: rowPic.right
+                            anchors.leftMargin: rowChip.visible || rowPic.visible ? Theme.gap(6) : Theme.gap(10)
+                            anchors.right: rowCheck.left
+                            anchors.rightMargin: Theme.gap(6)
+                            elide: Text.ElideRight
+                            text: modelData.label
+                            ink: rowItem.heading ? "textFaint" : pop.hi === rowItem.index ? "textOnHover" : "text"
+                            font { pixelSize: rowItem.heading ? Theme.fs(11) : Theme.fs(12); family: Theme.fontFamily }
+                        }
+                        // Marks the choice in force in a single-choice menu (the account menu's
+                        // identities). Drawn, not a tick character: the theme's font may not carry one.
+                        Icon {
+                            id: rowCheck
+                            objectName: "menuCheck"
+                            anchors.verticalCenter: parent.verticalCenter
+                            anchors.right: parent.right
+                            anchors.rightMargin: Theme.gap(8)
+                            visible: modelData.check === true
+                            width: visible ? Theme.ctl(10) : 0
+                            size: Theme.glyph(10)
+                            name: "check"
+                            color: pop.hi === rowItem.index ? Theme.text : Theme.textSoft
+                        }
+                        MouseArea {
                             anchors.fill: parent
-                            visible: rowPic.url.length > 0
-                            source: rowPic.url
-                            sourceSize: Qt.size(Math.round(rowPic.size.w * pop.dpr), Math.round(rowPic.size.h * pop.dpr))
-                            asynchronous: false
-                            smooth: true
+                            enabled: !rowItem.heading
+                            hoverEnabled: true
+                            onContainsMouseChanged: if (containsMouse) pop.hi = rowItem.index
+                            onClicked: pop.activate(rowItem.index)
                         }
-                        Loader {
-                            objectName: "menuPictureSketch"
-                            readonly property bool whole: rowPic.kind.length === 0
-                            width: whole ? 240 : rowPic.width; height: whole ? 150 : rowPic.height
-                            transform: Scale { xScale: rowPic.kind.length === 0 ? rowPic.width / 240 : 1
-                                               yScale: rowPic.kind.length === 0 ? rowPic.height / 150 : 1 }
-                            active: rowPic.visible && rowPic.url.length === 0
-                            sourceComponent: whole ? themeSketch : styleSketch
-                        }
-                        Component {
-                            id: themeSketch
-                            ThemeSketch { resolved: typeof ThemeBackend !== "undefined" ? ThemeBackend.themeResolved(rowPic.themeId) : ({}) }
-                        }
-                        Component {
-                            id: styleSketch
-                            StyleSketch { kind: rowPic.kind
-                                          resolved: typeof ThemeBackend !== "undefined" ? ThemeBackend.themeResolved(rowPic.themeId) : ({}) }
-                        }
-                        Rectangle { anchors.fill: parent; color: "transparent"; border.width: 1; border.color: Theme.border; radius: 2 }
-                    }
-                    readonly property Item label: rowLabel
-                    InkText {
-                        id: rowLabel
-                        anchors.verticalCenter: parent.verticalCenter
-                        anchors.verticalCenterOffset: rowItem.ruleH / 2
-                        anchors.left: rowPic.right
-                        anchors.leftMargin: rowChip.visible || rowPic.visible ? Theme.gap(6) : Theme.gap(10)
-                        anchors.right: rowCheck.left
-                        anchors.rightMargin: Theme.gap(6)
-                        elide: Text.ElideRight
-                        text: modelData.label
-                        ink: rowItem.heading ? "textFaint" : pop.hi === index ? "textOnHover" : "text"
-                        font { pixelSize: rowItem.heading ? Theme.fs(11) : Theme.fs(12); family: Theme.fontFamily }
-                    }
-                    // Marks the choice in force in a single-choice menu (the account menu's
-                    // identities). Drawn, not a tick character: the theme's font may not carry one.
-                    Icon {
-                        id: rowCheck
-                        objectName: "menuCheck"
-                        anchors.verticalCenter: parent.verticalCenter
-                        anchors.verticalCenterOffset: rowItem.ruleH / 2
-                        anchors.right: parent.right
-                        anchors.rightMargin: Theme.gap(8)
-                        visible: modelData.check === true
-                        width: visible ? Theme.ctl(10) : 0
-                        size: Theme.glyph(10)
-                        name: "check"
-                        color: pop.hi === rowItem.index ? Theme.text : Theme.textSoft
-                    }
-                    MouseArea {
-                        anchors.fill: parent
-                        enabled: !rowItem.heading
-                        hoverEnabled: true
-                        onContainsMouseChanged: if (containsMouse) pop.hi = rowItem.index
-                        onClicked: pop.activate(rowItem.index)
                     }
                 }
             }

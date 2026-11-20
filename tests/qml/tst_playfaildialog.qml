@@ -62,6 +62,11 @@ Item {
                 { tag: "unavailable", cause: "other", reason: "Video unavailable. This video is private",
                   text: "YouTube says this video is unavailable.",
                   labels: ["Skip", "Try again"] },
+                { tag: "region", cause: "region", reason: "The uploader has not made this video available in your country",
+                  text: "This video isn't available in your country.", labels: ["Skip"] },
+                { tag: "region from yt-dlp's line", cause: "other",
+                  reason: "This video is not available from your location due to geo restriction",
+                  text: "This video isn't available in your country.", labels: ["Skip"] },
                 { tag: "no yt-dlp", cause: "other", reason: "yt-dlp could not be downloaded; check the connection and try again",
                   text: "yt-dlp didn't download. Check your connection and try again.",
                   labels: ["Try again", "Skip"] },
@@ -85,7 +90,7 @@ Item {
         }
 
         function test_report_only_for_an_unknown_cause() {
-            for (const c of [["guestWall", "x"], ["browserWall", "x"], ["dropped", ""], ["network", ""],
+            for (const c of [["guestWall", "x"], ["browserWall", "x"], ["dropped", ""], ["network", ""], ["region", ""],
                              ["other", "Video unavailable"], ["other", "timed out"],
                              ["other", "yt-dlp could not be downloaded"]])
                 verify(PlayFail.actionsFor(c[0], [], c[1], false).indexOf("report") < 0, c.join(" "))
@@ -97,6 +102,14 @@ Item {
             waitForRendering(dlg)
             compare(buttons(dlg).map(b => b.label), ["Use yt-dlp nightly", "Try again", "Skip"])
             compare(findChild(dlg, "playFailReason").text, "yt-dlp is out of date.")
+        }
+
+        function test_a_region_lock_never_offers_the_update() {
+            dlg.cause = "region"; dlg.reason = "The uploader has not made this video available in your country"
+            dlg.stale = true; dlg.shown = true
+            waitForRendering(dlg)
+            compare(buttons(dlg).map(b => b.label), ["Skip"])
+            compare(findChild(dlg, "playFailReason").text, "This video isn't available in your country.")
         }
 
         function test_on_nightly_there_is_no_switch_to_offer() {

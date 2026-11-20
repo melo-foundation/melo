@@ -76,18 +76,18 @@ Item {
     property string continuation: ""
     property string homeError: ""
     property bool loadedOnce: false
-    // cookies/status: whether the CURRENT identity is actually signed in.
-    // Only a signed-in session gets an empty home out of a paused watch
-    // history, so nothing else is allowed to claim that cause.
-    property bool signedIn: false
-    function refreshAuth() {
-        if (!sidecar.ready) return
-        sidecar.rpc("cookies/status", {}, (r) => {
-            view.signedIn = !!(r.ok && r.result && r.result.signedIn)
-        })
-    }
+    // Whether the CURRENT identity is signed in, as AccountStore holds it.
+    // Account-only rows and the paused-history empty state need it.
+    property bool signedIn: Likes.signedIn
+    function refreshAuth() { AccountStore.askActive(false) }
 
     ListModel { id: recModel }
+
+    // The playing track's id, "" with none: read once here, so a delegate's mark
+    // is one string compare. Collections never match it.
+    property string playingId: typeof PlayerState !== "undefined" && PlayerState.hasTrack
+                               ? PlayerState.currentTrack.id : ""
+    function isPlaying(vid) { return view.playingId !== "" && vid === view.playingId }
 
     // One empty state for both sources, outside either source's view, so an
     // empty YouTube feed shows it too.
@@ -329,7 +329,8 @@ Item {
     // item, which is shelf data, in ytmNotices by homeKey.
     property var ytmNotices: ({})
     function feedbackActs(fb, service, key) {
-        if (!key) return []
+        // YouTube hands guests these tokens too; they need an account
+        if (!key || !view.signedIn) return []
         return FeedFeedback.menuActs(fb, (e) => view.sendFeedback(e, service, key))
     }
     function sendFeedback(e, service, key) {
@@ -726,7 +727,8 @@ Item {
             readonly property string themeElement: "listRow"
             readonly property string themeScope: "row"
             radius: Theme.radiusMd
-            role: rma.containsMouse ? "hover" : ""
+            readonly property bool sel: view.isPlaying(model.vid)
+            role: sel ? "selected" : rma.containsMouse ? "hover" : ""
             readonly property bool faced: Theme.rowFaced
             onFacedChanged: Attach.sync(rrow, faced, "RowFace.qml", "rowFace")
             Component.onCompleted: {
@@ -777,7 +779,7 @@ Item {
                                  - 10 - recDur.width - 10)
                     anchors.verticalCenter: parent.verticalCenter
                     spacing: Theme.gap(2)
-                    SkeletonText { width: parent.width; text: rrow.model.title; ink: "text"
+                    SkeletonText { width: parent.width; text: rrow.model.title; ink: Theme.selInk("text", rrow.sel)
                                    hoverSource: rma
                                    loading: rrow.model.placeholder === true
                                    placeholderWidth: Theme.sp(180 + ((rrow.index * 53) % 260)); barHeight: 13
@@ -787,7 +789,7 @@ Item {
                                          + SkeletonModel.albumPart(rrow.model)
                                          + (rrow.model.views ? " · " + rrow.model.views : "")
                                          + (rrow.model.age ? " · " + rrow.model.age : "")
-                                   ink: "textDim"
+                                   ink: Theme.selInk("textDim", rrow.sel)
                                    hoverSource: rma
                                    loading: rrow.model.placeholder === true
                                    placeholderWidth: Theme.sp(160 + ((rrow.index * 29) % 60)); barHeight: 11
@@ -802,7 +804,7 @@ Item {
                     text: rrow.model.placeholder === true ? "" : view.fmtDur(rrow.model.duration)
                     loading: rrow.model.placeholder === true
                     placeholderWidth: 30; barHeight: 11
-                    color: Theme.textSoft
+                    color: Theme.inkColour(Theme.selInk("textSoft", rrow.sel))
                     font { pixelSize: Theme.fs(11); family: Theme.fontFamily }
                 }
 
@@ -815,6 +817,8 @@ Item {
                     meta: rrow.model.channel
                           + SkeletonModel.albumPart(rrow.model)
                           + (rrow.model.duration > 0 ? " · " + view.fmtDur(rrow.model.duration) : "")
+                    titleInk: Theme.selInk("text", rrow.sel)
+                    metaInk: Theme.selInk("textDim", rrow.sel)
                     hoverSource: rma
                     loading: rrow.model.placeholder === true
                     seed: rrow.index
@@ -941,6 +945,7 @@ Item {
                 art: rcell.model.thumbnail || ""
                 duration: rcell.model.duration || 0
                 loading: rcell.model.placeholder === true
+                selected: view.isPlaying(rcell.model.vid)
                 tipTitle: true
                 onClicked_: view.tileClick(rcell.model)
                 onMenu: (sx, sy) => view.tileMenu(rcell.model, sx, sy)
@@ -987,14 +992,21 @@ Item {
                     x: Math.round((ytmCol.width - width) / 2)
                     spacing: Theme.gap(6)
 
-                    SkeletonText { width: parent.width; text: parent.secPh ? "" : modelData.title
-                                   ink: "text"
-                                   loading: parent.secPh
-                                   placeholderWidth: 180; barHeight: 15
-                                   font { pixelSize: Theme.fs(15); weight: Theme.weightBold; family: Theme.fontFamily } }
-                    InkText { visible: !parent.secPh
-                           text: "YouTube Music"; ink: "textFaint"
-                           font { pixelSize: Theme.fs(10); family: Theme.fontFamily } }
+                    // the header's strapline sits over the title, as YouTube Music's does
+                    Column {
+                        width: parent.width
+                        spacing: Theme.gap(1)
+                        InkText { objectName: "shelfStrapline"
+                               visible: !secCol.secPh && text !== ""
+                               width: parent.width; elide: Text.ElideRight
+                               text: secCol.modelData.strapline || ""; ink: "textFaint"
+                               font { pixelSize: Theme.fs(10); family: Theme.fontFamily } }
+                        SkeletonText { width: parent.width; text: secCol.secPh ? "" : secCol.modelData.title
+                                       ink: "text"
+                                       loading: secCol.secPh
+                                       placeholderWidth: 180; barHeight: 15
+                                       font { pixelSize: Theme.fs(15); weight: Theme.weightBold; family: Theme.fontFamily } }
+                    }
 
                     // Songs are rows in every layout, several abreast on the grid
                     // as YouTube Music lays Quick picks; in list and compact every
@@ -1023,7 +1035,8 @@ Item {
                                 readonly property string themeElement: "listRow"
                                 readonly property string themeScope: "row"
                                 radius: Theme.radiusMd
-                                role: !ph && sMa.containsMouse ? "hover" : ""
+                                readonly property bool sel: (song || episode) && view.isPlaying(modelData.videoId)
+                                role: sel ? "selected" : !ph && sMa.containsMouse ? "hover" : ""
                                 readonly property bool faced: Theme.rowFaced
                                 onFacedChanged: Attach.sync(sRow, faced, "RowFace.qml", "rowFace")
                                 Component.onCompleted: {
@@ -1066,12 +1079,12 @@ Item {
                                     anchors.verticalCenter: parent.verticalCenter
                                     spacing: 1
                                     SkeletonText { width: parent.width
-                                                   text: sRow.ph ? "" : sRow.modelData.title; ink: "text"
+                                                   text: sRow.ph ? "" : sRow.modelData.title; ink: Theme.selInk("text", sRow.sel)
                                                    hoverSource: sMa; loading: sRow.ph
                                                    placeholderWidth: Theme.sp(160 + ((sRow.index * 53) % 200)); barHeight: 12
                                                    font { pixelSize: Theme.fs(12); weight: Theme.weightMedium; family: Theme.fontFamily } }
                                     SkeletonText { width: parent.width
-                                                   text: sRow.ph ? "" : sRow.sub; ink: "textDim"
+                                                   text: sRow.ph ? "" : sRow.sub; ink: Theme.selInk("textDim", sRow.sel)
                                                    hoverSource: sMa; loading: sRow.ph
                                                    placeholderWidth: Theme.sp(90 + ((sRow.index * 29) % 60)); barHeight: 10
                                                    font { pixelSize: Theme.fs(11); family: Theme.fontFamily } }
@@ -1095,7 +1108,7 @@ Item {
                                         anchors.verticalCenter: parent.verticalCenter
                                         width: Math.max(0, Math.min(implicitWidth,
                                                Math.max(80, parent.width - parent.spacing - sMeta.implicitWidth)))
-                                        text: sRow.ph ? "" : sRow.modelData.title; ink: "text"
+                                        text: sRow.ph ? "" : sRow.modelData.title; ink: Theme.selInk("text", sRow.sel)
                                         hoverSource: sMa; loading: sRow.ph
                                         placeholderWidth: Theme.sp(170 + ((sRow.index * 37) % 200)); barHeight: 13
                                         font { pixelSize: Theme.fs(13); weight: Theme.weightMedium; family: Theme.fontFamily } }
@@ -1103,7 +1116,7 @@ Item {
                                         id: sMeta
                                         anchors.verticalCenter: parent.verticalCenter
                                         width: Math.max(0, parent.width - parent.spacing - sTitle.width)
-                                        text: sRow.ph ? "" : sRow.sub; ink: "textDim"
+                                        text: sRow.ph ? "" : sRow.sub; ink: Theme.selInk("textDim", sRow.sel)
                                         hoverSource: sMa; loading: sRow.ph
                                         placeholderWidth: Theme.sp(70 + ((sRow.index * 29) % 60)); barHeight: 11
                                         font { pixelSize: Theme.fs(11); family: Theme.fontFamily } }
@@ -1136,7 +1149,8 @@ Item {
                                 width: view.ytCellW - 8
                                 height: GridUi.cellHFor(width + 8)
                                 radius: Theme.radiusLg
-                                role: !ph && pMa.containsMouse ? "hover" : "card"
+                                readonly property bool sel: modelData.kind === "song" && view.isPlaying(modelData.videoId)
+                                role: sel ? "cardSelected" : !ph && pMa.containsMouse ? "hover" : "card"
                                 clip: true
                                 // as MediaTile: the edge and the picture's frame, built only where the theme sets them
                                 readonly property string edge: Theme.edgeKey(role, pCard) || Theme.edgeKey("card", pCard)
@@ -1199,14 +1213,14 @@ Item {
                                         spacing: 1
                                         SkeletonText { width: parent.width
                                                        text: pCard.ph ? "" : pCard.modelData.title
-                                                       ink: "text"
+                                                       ink: Theme.selInk("text", pCard.sel)
                                                        loading: pCard.ph
                                                        tip: true; hoverSource: pMa; maxLines: 2; lineHeight: 0.95
                                                        morph: false; placeholderWidth: 108; barHeight: 9; barOffset: -1
                                                        font { pixelSize: Theme.fs(10); weight: Theme.weightMedium; family: Theme.fontFamily } }
                                         SkeletonText { width: parent.width
                                                        text: pCard.ph ? "" : view.cardSub(pCard.modelData)
-                                                       ink: "textDim"
+                                                       ink: Theme.selInk("textDim", pCard.sel)
                                                        loading: pCard.ph
                                                        morph: false; placeholderWidth: 72; barHeight: 8
                                                        font { pixelSize: Theme.fs(9); family: Theme.fontFamily } }

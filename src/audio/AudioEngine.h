@@ -54,6 +54,7 @@ public:
     // outgoing retired) — a seek means the user took control of the track
     void finishFadeNow();
     void setMasterVolume(double v);       // 0..1 (sink stream volume: instant; viz element mirrors)
+    double masterVolume() const { return std::cbrt(masterGain_); }   // 0..1, the slider's scale
     void setEqBand(int band, double db);  // absolute dB, -24..+12
     // The EQ curve the engine applies, in dB, and its only copy: MeloUi.eq.bands
     // reads through to here, so melo's EQ window, applyEqConfig and plugins all
@@ -70,10 +71,10 @@ public:
     // ...and whether the pipeline itself is running, which paused() only
     // claims: the two drifting apart is silence with the play button lit
     bool pipelinePlaying() const;
+    GstElement* audibleSink() const { return audibleSink_; }   // what the speakers get
     void setBalance(double v);            // -1 left .. 0 centre .. +1 right
     double position() const;              // current-track seconds (or -1)
     double mixerPositionSeconds() const;  // master timeline (diagnostics)
-    void setSinkMuted(bool muted);        // remnant-tail mute across hard cuts
     double duration() const;              // current-track seconds (or -1)
     // A seek with no data after this long is dropped, so the next one goes through.
     void setSeekTimeoutMs(double ms) { seekTimeoutMs_ = ms; }
@@ -115,6 +116,7 @@ signals:
     void videoChanged();   // a deck appeared, got its first frame, or went away
     void seeked();         // seekTo ran: the position moved under a paused picture
     void videoLost(const QString& trackId);   // the playing track's picture failed or stopped coming
+    void volumeChangedOutside(double volume);   // 0..1 slider scale; set by a mixer app
 
 private:
     static GstFlowReturn onNewSample(GstAppSink* sink, gpointer user);
@@ -131,10 +133,12 @@ private:
     GstElement* pan_      = nullptr;   // audiopanorama (balance); null if unavailable
     GstElement* vizVol_   = nullptr;   // viz-branch volume (visualizer parity)
     GstElement* sinkVol_  = nullptr;   // GstStreamVolume sink (audible, instant)
-    // An unmute sent while pulsesink is still creating its server stream is lost and
-    // the stream stays muted; setSinkMuted sends it again 300 ms and 1.5 s later.
-    bool sinkMuted_ = false;
-    QTimer unmuteAgain_;
+    // The sink stream's volume and mute, as the sound server reports them: a mixer
+    // app can change both. Notifications matching a send of the last 2 s are echoes.
+    void sendMasterGain(double gain);
+    void onSinkVolumeNotify();
+    bool streamMuted_ = false;
+    std::vector<std::pair<double, qint64>> sentGains_;   // linear gain, meloLogMs
     GstElement* appsink_  = nullptr;
 
     bool messageIsFromCurrentDeck(GstObject* src) const;
@@ -172,6 +176,7 @@ private:
     std::array<double, 10> eqBands_ = {0,0,0,0,0,0,0,0,0,0};
     double preampDb_ = 0.0;     // dB; converted to a linear factor at the element
     double balance_ = 0.0;
+    double masterGain_ = 1.0;   // linear; a new sink stream starts without it
 
     std::unique_ptr<VideoDeck> makeVideoDeck(const QString& url);
     std::unique_ptr<VideoDeck> videoCurrent_;    // bound to current_

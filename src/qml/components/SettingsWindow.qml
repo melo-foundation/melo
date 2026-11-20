@@ -563,6 +563,12 @@ Window {
     // Rows, ⚠ copy, checked state and the patch itself are in plugingrants.js —
     // pure functions of one plugin's PluginInfo, tested in tst_plugingrants.qml.
     // This is the only writer of grants in QML.
+    // a plugin that reads browser storage reads the account's browser: asked as a pick of it is
+    function enablePlugin(p, on) {
+        const reads = on && ((p.permissions || {}).browserStorage || []).length > 0
+        if (!reads) { sidecar.setPluginEnabled(p.id, on); return }
+        AccountStore.withAccess(Settings.browser, winPrompt, () => sidecar.setPluginEnabled(p.id, true))
+    }
     function applyPluginGrant(p, kind, on, action) {
         sidecar.setPluginGrants(p.id, PG.patch(p, kind, on, action))
     }
@@ -578,6 +584,13 @@ Window {
     readonly property bool enrichFailed: enrichResult === "Failed"
     readonly property var enrichFail: enrichFailed ? ErrorText.tagging(enrichError) : null
     property bool enriching: false
+    // the installed browsers and any other melo may read
+    readonly property var accessBrowsers: {
+        const out = AccountStore.browsers.slice()
+        for (const b in AccountStore.access)
+            if (AccountStore.access[b] === true && out.indexOf(b) < 0) out.push(b)
+        return out
+    }
     readonly property var browserOptions: [
         { value: "firefox", label: "Firefox" },
         { value: "chrome", label: "Chrome" },
@@ -1831,13 +1844,13 @@ Window {
                     // a signed-in one says whose it is.
                     name: "Account/Profile"
                     SSelect { objectName: "accountSelect"
-                              // every browser's login is read when this opens, not before
+                              // a browser is read when picked, not when this opens
                               onOpening: AccountStore.refresh(true)
                               value: { const a = Accounts.activeOf(win.accountEntries); return a ? a.key : "" }
                               options: win.accountEntries.map((e) => ({ value: e.key, label: e.label }))
                               onPicked: (v) => {
                                   const e = win.accountEntries.find((x) => x.key === v)
-                                  if (e) Accounts.applyChoice(e, Settings)
+                                  if (e) AccountStore.choose(e, winPrompt)
                               } }
                 }
                 SRow {
@@ -1861,16 +1874,18 @@ Window {
                         spacing: Theme.gap(6)
                         SSelect { visible: Settings.streamCookieSource === "browser"
                                   objectName: "playbackBrowserSelect"
-                                  onOpening: AccountStore.refresh(true)
                                   value: Settings.browser
                                   options: win.accountEntries.filter((e) => e.kind === "browser")
                                                              .map((e) => ({ value: e.id, label: e.label }))
                                   anchors.right: undefined; anchors.verticalCenter: undefined
-                                  onPicked: (v) => Settings.browser = v }
-                        SSelect { value: Settings.streamCookieSource
+                                  onPicked: (v) => AccountStore.withAccess(v, winPrompt, () => Settings.browser = v) }
+                        SSelect { objectName: "playbackCookieSource"
+                                  value: Settings.streamCookieSource
                                   options: [{ value: "same", label: "Same" }, { value: "browser", label: "Browser" }]
                                   anchors.right: undefined; anchors.verticalCenter: undefined
-                                  onPicked: (v) => Settings.streamCookieSource = v }
+                                  onPicked: (v) => v === "browser"
+                                      ? AccountStore.withAccess(Settings.browser, winPrompt, () => Settings.streamCookieSource = v)
+                                      : Settings.streamCookieSource = v }
                     }
                 }
                 Item {   // profile management strip
@@ -1954,7 +1969,7 @@ Window {
                         SBtn { objectName: "importButton"; label: win.importing ? "..." : "Import"
                                // an import already running: nothing to press
                                enabled: !win.importing
-                               onClicked: {
+                               onClicked: AccountStore.withAccess(win.importBrowser, winPrompt, () => {
                                    win.importing = true
                                    win.importResult = ""
                                    sidecar.rpc("cookies/import",
@@ -1965,8 +1980,49 @@ Window {
                                        win.importResult = (r.ok && r.result && r.result.count !== undefined)
                                            ? "Imported " + r.result.count + " cookies" : "Import failed"
                                    })
-                               } }
+                               }) }
                     }
+                }
+                // each browser melo may read; off stops every read of it
+                SRow {
+                    themeKey: "readFirefoxCookies"
+                    objectName: "browserAccess:firefox"
+                    visible: win.accessBrowsers.indexOf("firefox") >= 0
+                    name: "Read Firefox cookies"
+                    SToggle { checked: Accounts.allowedIn(AccountStore.access, "firefox")
+                              onToggled: (v) => Settings.setBrowserAllowed("firefox", v) }
+                }
+                SRow {
+                    themeKey: "readChromeCookies"
+                    objectName: "browserAccess:chrome"
+                    visible: win.accessBrowsers.indexOf("chrome") >= 0
+                    name: "Read Chrome cookies"
+                    SToggle { checked: Accounts.allowedIn(AccountStore.access, "chrome")
+                              onToggled: (v) => Settings.setBrowserAllowed("chrome", v) }
+                }
+                SRow {
+                    themeKey: "readChromiumCookies"
+                    objectName: "browserAccess:chromium"
+                    visible: win.accessBrowsers.indexOf("chromium") >= 0
+                    name: "Read Chromium cookies"
+                    SToggle { checked: Accounts.allowedIn(AccountStore.access, "chromium")
+                              onToggled: (v) => Settings.setBrowserAllowed("chromium", v) }
+                }
+                SRow {
+                    themeKey: "readBraveCookies"
+                    objectName: "browserAccess:brave"
+                    visible: win.accessBrowsers.indexOf("brave") >= 0
+                    name: "Read Brave cookies"
+                    SToggle { checked: Accounts.allowedIn(AccountStore.access, "brave")
+                              onToggled: (v) => Settings.setBrowserAllowed("brave", v) }
+                }
+                SRow {
+                    themeKey: "readEdgeCookies"
+                    objectName: "browserAccess:edge"
+                    visible: win.accessBrowsers.indexOf("edge") >= 0
+                    name: "Read Edge cookies"
+                    SToggle { checked: Accounts.allowedIn(AccountStore.access, "edge")
+                              onToggled: (v) => Settings.setBrowserAllowed("edge", v) }
                 }
                 SRow {
                     themeKey: "resetGuestSession"
@@ -2699,7 +2755,7 @@ Window {
                                     label: "Enable anyway"; danger: true
                                     onClicked: {
                                         pluginRow.confirming = false
-                                        sidecar.setPluginEnabled(pluginBlock.modelData.id, true)
+                                        win.enablePlugin(pluginBlock.modelData, true)
                                     }
                                 }
                                 SBtn {
@@ -2732,7 +2788,7 @@ Window {
                                             return
                                         }
                                         pluginRow.confirming = false
-                                        sidecar.setPluginEnabled(pluginBlock.modelData.id, v)
+                                        win.enablePlugin(pluginBlock.modelData, v)
                                     }
                                 }
                             }
@@ -2927,7 +2983,7 @@ Window {
     // window-local overlays (this is a separate window from Main's);
     // selects use a REAL popup window so they can cross the window edge
     DropMenu { id: winMenu }
-    PromptDialog { id: winPrompt }
+    PromptDialog { id: winPrompt; objectName: "winPrompt" }
     ChoiceDialog { id: winChoice }
     Loader { id: allThemesLoader; active: false; sourceComponent: AllThemesWindow { } }
     function allThemesWindow() { return allThemesLoader.item }   // test hook

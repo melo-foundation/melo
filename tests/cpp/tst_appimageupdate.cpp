@@ -1216,6 +1216,11 @@ private slots:
         QVERIFY(md.contains("[a link](https://example.org/c)"));
     }
 
+    void securityLineIsNotShown() {
+        QCOMPARE(appimage::withoutSecurityLine("**Security update.**\n\n- CVE-2026-1"), QString("\n- CVE-2026-1"));
+        QCOMPARE(appimage::withoutSecurityLine("Hotfix.\r\n**Security update.**\r\n- a fix"), QString("Hotfix.\r\n- a fix"));
+        QCOMPARE(appimage::withoutSecurityLine("This is not a security update."), QString("This is not a security update."));
+    }
     void securityNotesFindTheLine() {
         QVERIFY(appimage::securityNotes("**Security update.**\n\n- CVE-2026-1: a crafted playlist runs no code"));
         QVERIFY(appimage::securityNotes("Hotfix for Alpha 4.\r\n\r\n**Security update.**\r\n\r\n- CVE-2026-1"));

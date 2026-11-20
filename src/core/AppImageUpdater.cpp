@@ -36,7 +36,7 @@ QVariantMap notesEntry(const QString& tag, const QJsonObject& rel) {
     const QString body = rel.value("body").toString();
     return { { "label", appimage::versionLabel(tag, rel.value("name").toString()) },
              { "date", rel.value("published_at").toString().left(10) },
-             { "body", appimage::safeMarkdown(body) },
+             { "body", appimage::safeMarkdown(appimage::withoutSecurityLine(body)) },
              { "security", appimage::securityNotes(body) } };
 }
 }   // namespace

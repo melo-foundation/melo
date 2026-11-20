@@ -2,13 +2,16 @@
 
 // The words every failure shows: what happened, then what to do. The backend's
 // own line never shows; it goes to the report and the log. Each answer is
-// { text, fix, report }: `fix` the one action that helps ("retry", "settings"
-// or ""), `report` true only for a failure melo cannot explain.
+// { text, fix, report, retry }: `fix` the one action that helps ("retry",
+// "settings" or ""), `report` true only for a failure melo cannot explain,
+// `retry` false where trying again cannot help.
 
 // yt-dlp's "Unable to download" alone names no network cause; its urlopen error does
 const NETWORK = /timed? ?out|timeout|fetch failed|network|getaddrinfo|ENOTFOUND|EAI_AGAIN|ECONN|ETIMEDOUT|EHOSTUNREACH|socket hang up|connection|unreachable|urlopen error|name resolution|temporary failure/i
 const SERVER = /HTTP Error 5\d\d|status code 5\d\d|\b50[0-4]\b/i
-const UNAVAILABLE = /video unavailable|this video is (private|unavailable|no longer)|private video|has been removed|been terminated|not available in your country|uploader has not made|blocked it|copyright|members[- ]only|join this channel|does not exist|no longer exists|playlist (is )?(private|unavailable)|album unavailable/i
+// YouTube's "not made this video available in your country", yt-dlp's "geo restriction"
+const REGION = /available in your (country|region)|from your location|geo[- ]?restrict/i
+const UNAVAILABLE = /video unavailable|this video is (private|unavailable|no longer)|private video|has been removed|been terminated|blocked it|copyright|members[- ]only|join this channel|does not exist|no longer exists|playlist (is )?(private|unavailable)|album unavailable/i
 const YTDLP_MISSING = /yt-dlp could not be downloaded/i
 const DISK_FULL = /No space left|ENOSPC|disk (is )?full|quota/i
 const NO_WRITE = /Permission denied|EACCES|EPERM|read-only file system|EROFS/i
@@ -19,6 +22,7 @@ function classOf(raw) {
     const s = String(raw || "")
     if (YTDLP_MISSING.test(s)) return "ytdlp"
     if (REFUSED.test(s)) return "refused"
+    if (REGION.test(s)) return "region"
     if (UNAVAILABLE.test(s)) return "unavailable"
     if (DISK_FULL.test(s)) return "disk"
     if (NO_WRITE.test(s)) return "nowrite"
@@ -35,11 +39,14 @@ const NO_ANSWER = "YouTube didn't answer. " + CONNECTION
 const YTDLP_TEXT = "yt-dlp didn't download. " + CONNECTION
 const STALE_TEXT = "yt-dlp is out of date."
 const UNAVAILABLE_TEXT = "YouTube says this video is unavailable."
+const REGION_TEXT = "This video isn't available in your country."
 const REFUSED_TEXT = "YouTube refused this track's stream. Try again."
 const DISK_TEXT = "The disk is full. Free some space."
 const NO_WRITE_TEXT = "melo can't write to the download folder. Pick another one in Settings."
 
-function out(text, fix, report) { return { text: text, fix: fix || "", report: report === true } }
+function out(text, fix, report, retry) {
+    return { text: text, fix: fix || "", report: report === true, retry: retry !== false }
+}
 
 // ---- the playing track (PlayFailDialog) ----
 // `cause`: PlayerState.failCause; `reason`: the sidecar's line; `stale`: the
@@ -65,9 +72,11 @@ function playText(cause, reason, stale, source, sourceName) {
     if (cause === "dropped")
         return out("The connection to YouTube dropped. Try again.", "retry")
     if (cause === "network") return out(NO_ANSWER, "retry")
+    if (cause === "region") return out(REGION_TEXT, "skip", false, false)
     if (stale) return out(STALE_TEXT, "update")
     switch (classOf(reason)) {
     case "ytdlp": return out(YTDLP_TEXT, "retry")
+    case "region": return out(REGION_TEXT, "skip", false, false)
     case "unavailable": return out(UNAVAILABLE_TEXT, "skip")
     case "refused": return out(REFUSED_TEXT, "retry")
     case "server": return out(SERVER_TEXT, "retry")
@@ -100,6 +109,7 @@ function search(raw) {
 function download(raw) {
     switch (classOf(raw)) {
     case "ytdlp": return out(YTDLP_TEXT, "retry")
+    case "region": return out(REGION_TEXT, "")
     case "unavailable": return out(UNAVAILABLE_TEXT, "")
     case "network": return out("The download stopped. " + CONNECTION, "retry")
     case "server": return out("The download stopped. " + SERVER_TEXT, "retry")

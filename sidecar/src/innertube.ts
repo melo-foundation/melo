@@ -1,6 +1,7 @@
 import { localePref, loadSettings } from "./settings";
 import { createHash } from "crypto";
 import type { CookieSource } from "./settings";
+import { assertBrowserAllowed } from "./browser-access";
 import { getGuestCookies, clearGuestCache, captureResponseCookies, dumpBrowserCookies, hasSignInCookie, KeyringError, KEYRING_FAILED, withConsent } from "./guest-cookies";
 import { USER_AGENT } from "./platform";
 import { withFeedback, feedbackBody, feedbackProcessed, type Feedback } from "./feedback";
@@ -73,6 +74,8 @@ const unreadBrowsers = new Map<string, KeyringError>();
 
 /** The browser's YouTube cookies, read once a session (see dumpBrowserCookies). */
 async function extractBrowserCookies(browser: string): Promise<Cookie[]> {
+  // turned off: what was read before is not used either
+  assertBrowserAllowed(browser);
   const hit = browserCookies.get(browser);
   if (hit) return hit;
   const denied = unreadBrowsers.get(browser);
@@ -80,6 +83,7 @@ async function extractBrowserCookies(browser: string): Promise<Cookie[]> {
   let read = browserReads.get(browser);
   if (!read) {
     read = dumpBrowserCookies(browser).then((all) => {
+      assertBrowserAllowed(browser);   // turned off while the read ran
       const cookies = all.map((c) => ({ domain: c.domain, name: c.name, value: c.value }));
       if (browserReads.get(browser) === read) browserCookies.set(browser, cookies);
       return cookies;
@@ -455,7 +459,8 @@ export interface HomeItem {
   progress?: number;    // an episode's, played percent
   showId?: string;      // an episode's podcast, as its playlist
 }
-export interface HomeSection { title: string; items: HomeItem[] }
+// strapline: the header's line over the title (Listen again's account name, Similar to)
+export interface HomeSection { title: string; strapline?: string; items: HomeItem[] }
 export interface HomeChip { text: string; params: string; isSelected: boolean }
 let musicVisitorData = "";
 
@@ -1527,7 +1532,8 @@ function parseShelves(contents: any[]): HomeSection[] {
     const title = textOf(header?.title);
     if (!title) continue;
     const items = (shelf.contents || []).map(parseHomeItem).filter((x: HomeItem | null): x is HomeItem => x !== null);
-    if (items.length) sections.push({ title, items });
+    const strapline = textOf(header?.strapline);
+    if (items.length) sections.push(strapline ? { title, strapline, items } : { title, items });
   }
   return sections;
 }

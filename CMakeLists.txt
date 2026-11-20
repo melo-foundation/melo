@@ -1217,7 +1217,7 @@ if(Qt6Test_FOUND)
     target_link_libraries(tst_logfile PRIVATE Qt6::Core Qt6::Test)
     add_test(NAME logfile COMMAND tst_logfile)
 
-    # which browser stores are read: none until an account menu opens
+    # which browser stores are read: only one picked and allowed
     add_executable(tst_accountreads tests/cpp/tst_accountreads.cpp)
     target_compile_definitions(tst_accountreads PRIVATE
         MELO_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")

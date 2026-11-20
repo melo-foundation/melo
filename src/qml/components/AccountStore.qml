@@ -4,9 +4,9 @@ import "accounts.js" as Accounts
 
 // The accounts, held once, so the title-bar menu, the wizard's dropdown and
 // the settings window's Account choice change together.
-// No browser store is read until an account menu opens (or one is in use);
-// after that every browser is re-read on a switch and on each menu open.
-// Melo returning to the front reads nothing: a read can raise a keyring prompt.
+// A browser is read only once melo may read it: at start the one in use, when
+// an account menu opens every allowed one (a login changes outside melo), and
+// when it is picked.
 QtObject {
     id: store
 
@@ -14,9 +14,8 @@ QtObject {
     property var browsers: []
     // cookies/status answers, keyed Accounts.statusKey(kind, id)
     property var status: ({})
-    // Browser re-reads in flight, shown as checking until they land.
+    // Browser reads in flight, shown as checking until they land.
     property var checking: ({})
-    property bool menuOpened: false
     function settle(key) {
         if (!(key in store.checking)) return
         const c = Object.assign({}, store.checking); delete c[key]; store.checking = c
@@ -30,16 +29,28 @@ QtObject {
                 && store.profiles.indexOf(Settings.cookieProfile) < 0
             ? store.profiles.concat([Settings.cookieProfile]) : store.profiles
 
+    readonly property var access: Settings.browserAccess || ({})
     readonly property var entries: Accounts.entries({
         profiles: store.shownProfiles, browsers: store.browsers,
         cookieSource: Settings.cookieSource, cookieProfile: Settings.cookieProfile,
         browser: Settings.browser, status: store.status, checking: store.checking,
+        access: store.access,
     })
+
+    // a browser turned off forgets what was read from it
+    onAccessChanged: {
+        const st = Object.assign({}, store.status)
+        let dropped = false
+        for (const k in st)
+            if (k.indexOf("browser:") === 0 && !Accounts.allowedIn(store.access, k.slice(8))) { delete st[k]; dropped = true }
+        if (dropped) store.status = st
+    }
 
     function ready() { return typeof sidecar !== "undefined" && sidecar && sidecar.ready }
 
-    function ask(kind, id, fresh) {
+    function ask(kind, id, fresh, done) {
         if (!ready()) return
+        if (kind === "browser" && !Accounts.allowedIn(store.access, id)) return
         const key = Accounts.statusKey(kind, id)
         if (fresh && kind === "browser") {
             const c = Object.assign({}, store.checking); c[key] = true; store.checking = c
@@ -49,6 +60,7 @@ QtObject {
             next[k] = st
             store.status = next
             store.settle(k)
+            if (done) done()
         }, fresh, (k) => store.settle(k))
     }
     function askActive(fresh) {
@@ -56,14 +68,38 @@ QtObject {
         else if (Settings.cookieSource === "guest") ask("guest", Settings.cookieProfile, fresh)
     }
 
-    // the lists, then every identity on them; `fresh` re-reads each browser
-    function refresh(fresh) {
+    // `then` runs once melo may read the browser; asked first if it may not.
+    // `prompt` is the window's PromptDialog.
+    function withAccess(browser, prompt, then) {
+        if (Accounts.allowedIn(store.access, browser)) { then(); return }
+        if (!prompt) return
+        prompt.askDialog(Accounts.accessQuestion(browser), "Allow", "Cancel", "", (ok) => {
+            if (ok !== true) return
+            Settings.setBrowserAllowed(browser, true)
+            then()
+        })
+    }
+
+    // Picking an entry in any account menu: one click switches to it. A browser
+    // melo may not read is asked about first; a browser picked is read afresh
+    // (a login changes outside melo) and shows as checking until it answers.
+    function choose(e, prompt) {
+        if (e.kind !== "browser") { Accounts.applyChoice(e, Settings); return }
+        store.withAccess(e.id, prompt, () => {
+            Accounts.applyChoice(e, Settings)
+            store.ask("browser", e.id, true)
+        })
+    }
+
+    // The lists, and the identities on them. `menu`: an account menu opened,
+    // which re-reads every allowed browser.
+    function refresh(menu) {
         if (!ready()) return
-        if (fresh) store.menuOpened = true
         // checking from the first frame: the browser list is a round trip away
-        if (fresh) {
+        if (menu) {
             const c = Object.assign({}, store.checking)
-            for (const b of store.browsers) c[Accounts.statusKey("browser", b)] = true
+            for (const b of store.browsers)
+                if (Accounts.allowedIn(store.access, b)) c[Accounts.statusKey("browser", b)] = true
             store.checking = c
         }
         sidecar.rpc("cookies/profiles", {}, (r) => {
@@ -73,12 +109,11 @@ QtObject {
         })
         sidecar.rpc("cookies/browsers", {}, (r) => {
             store.browsers = r.ok && r.result && r.result.browsers ? r.result.browsers : []
+            const ask = Accounts.browsersToAsk(store.browsers, menu, Settings.cookieSource, Settings.browser, store.access)
             for (const k in store.checking)
-                if (k !== Accounts.statusKey("browser", Settings.browser)
-                        && !store.browsers.some((b) => Accounts.statusKey("browser", b) === k)) store.settle(k)
-            for (const b of Accounts.browsersToAsk(store.browsers, fresh, store.menuOpened,
-                                                   Settings.cookieSource, Settings.browser))
-                store.ask("browser", b, fresh)
+                if (!ask.some((b) => Accounts.statusKey("browser", b) === k)
+                        && k !== Accounts.statusKey("browser", Settings.browser)) store.settle(k)
+            for (const b of ask) store.ask("browser", b, menu)
         })
     }
 

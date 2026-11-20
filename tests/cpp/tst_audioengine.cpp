@@ -9,8 +9,10 @@
 #include <QTemporaryDir>
 #include <QThread>
 #include <gst/gst.h>
+#include <atomic>
 #include <cmath>
 #include <memory>
+#include <thread>
 #include "AudioEngine.h"
 #include "PcmQueue.h"
 #include "PlayerState.h"
@@ -144,14 +146,14 @@ class TestAudioEngine : public QObject {
     std::unique_ptr<QTemporaryDir> tempDir_;
 
     // a sine, 10 s unless asked for longer
-    QString makeSeekFixture(int seconds = 10) {
-        tempDir_ = std::make_unique<QTemporaryDir>();
+    QString makeSeekFixture(int seconds = 10, const char* wave = "sine") {
+        if (!tempDir_) tempDir_ = std::make_unique<QTemporaryDir>();
         if (!tempDir_->isValid()) return {};
-        const QString path = tempDir_->filePath(QStringLiteral("seek.webm"));
+        const QString path = tempDir_->filePath(QStringLiteral("%1-%2.webm").arg(wave).arg(seconds));
 
         GError* error = nullptr;
         GstElement* writer = gst_parse_launch(qPrintable(QStringLiteral(
-            "audiotestsrc num-buffers=%1 wave=sine ! ").arg(seconds * 50) + QStringLiteral(
+            "audiotestsrc num-buffers=%1 wave=%2 ! ").arg(seconds * 50).arg(wave) + QStringLiteral(
             "audio/x-raw,rate=48000,channels=2 ! opusenc ! webmmux ! "
             "filesink name=fixtureout")), &error);
         if (!writer) {
@@ -379,6 +381,104 @@ private slots:
         eng->crossfadeTo(fixture, 2.0);
         QVERIFY(!eng->paused());
         QTRY_VERIFY_WITH_TIMEOUT(eng->pipelinePlaying(), 5000);
+    }
+
+    // A hard cut, from pause or from playing, starts from silence: none of the
+    // old track's buffered audio reaches the sink. B is digital silence, so any
+    // loud sample after the switch is A's.
+    void aHardCutPlaysNoneOfTheOldTrack() {
+        const QString tone = makeSeekFixture(10, "sine");
+        const QString silence = makeSeekFixture(10, "silence");
+        QVERIFY2(!tone.isEmpty() && !silence.isEmpty(), "could not create the fixtures");
+        for (const char* how : {"paused", "paused via stop", "playing"}) {
+            const bool fromPause = qstrcmp(how, "playing") != 0;
+            auto eng = makeEngine();
+            eng->loadTrack(tone);
+            QTRY_VERIFY_WITH_TIMEOUT(eng->pipelinePlaying(), 5000);
+            QTest::qWait(500);
+            if (fromPause) {
+                eng->setPaused(true);
+                QTRY_VERIFY_WITH_TIMEOUT(!eng->pipelinePlaying(), 5000);
+                QTest::qWait(200);
+            }
+
+            struct Seen { bool isFloat = true; std::atomic<bool> armed{false}; std::atomic<int> loud{0}, buffers{0}; } seen;
+            GstPad* pad = gst_element_get_static_pad(eng->audibleSink(), "sink");
+            QVERIFY(pad);
+            if (GstCaps* caps = gst_pad_get_current_caps(pad)) {
+                const gchar* fmt = gst_structure_get_string(gst_caps_get_structure(caps, 0), "format");
+                seen.isFloat = !fmt || g_str_has_prefix(fmt, "F32");
+                gst_caps_unref(caps);
+            }
+            const gulong probe = gst_pad_add_probe(pad, GST_PAD_PROBE_TYPE_BUFFER,
+                [](GstPad*, GstPadProbeInfo* info, gpointer user) {
+                    auto* s = static_cast<Seen*>(user);
+                    if (!s->armed) return GST_PAD_PROBE_OK;
+                    GstMapInfo m;
+                    GstBuffer* b = GST_PAD_PROBE_INFO_BUFFER(info);
+                    if (gst_buffer_map(b, &m, GST_MAP_READ)) {
+                        bool loud = false;
+                        if (s->isFloat) {
+                            const float* f = reinterpret_cast<const float*>(m.data);
+                            for (gsize i = 0; i < m.size / sizeof(float) && !loud; ++i) loud = std::fabs(f[i]) > 0.01f;
+                        } else {
+                            const gint16* p = reinterpret_cast<const gint16*>(m.data);
+                            for (gsize i = 0; i < m.size / sizeof(gint16) && !loud; ++i) loud = std::abs(p[i]) > 327;
+                        }
+                        if (loud) s->loud++;
+                        gst_buffer_unmap(b, &m);
+                    }
+                    s->buffers++;
+                    return GST_PAD_PROBE_OK;
+                }, &seen, nullptr);
+            seen.armed = true;
+            if (qstrcmp(how, "paused via stop") == 0) eng->stop();
+            eng->loadTrack(silence);
+            QTRY_VERIFY_WITH_TIMEOUT(seen.buffers > 50, 5000);
+            gst_pad_remove_probe(pad, probe);
+            gst_object_unref(pad);
+            QVERIFY2(seen.loud == 0, qPrintable(QStringLiteral("%1 of the old track's buffers played after a cut from %2")
+                                                .arg(seen.loud.load()).arg(how)));
+        }
+    }
+
+    // A mixer app (pavucontrol, a desktop's per-app volume) sets the sink
+    // stream itself: the engine takes that volume and keeps it, and its mute,
+    // across a cut. Its own sets are not reported back.
+    void aVolumeSetOutsideMeloSurvivesACut() {
+        const QString tone = makeSeekFixture(10, "sine");
+        QVERIFY(!tone.isEmpty());
+        auto eng = makeEngine();
+        QSignalSpy outside(eng.get(), &AudioEngine::volumeChangedOutside);
+        eng->setMasterVolume(0.8);
+        eng->loadTrack(tone);
+        QTRY_VERIFY_WITH_TIMEOUT(eng->pipelinePlaying(), 5000);
+        GstObject* bin = gst_element_get_parent(eng->audibleSink());
+        GstElement* stream = gst_bin_get_by_name(GST_BIN(bin), "fbvol");
+        gst_object_unref(bin);
+        QVERIFY(stream);
+        QTest::qWait(100);
+        QCOMPARE(outside.count(), 0);
+
+        // the sound server reports on its own thread
+        std::thread([stream] { g_object_set(stream, "volume", 0.125, "mute", TRUE, nullptr); }).join();
+        QTRY_COMPARE_WITH_TIMEOUT(outside.count(), 1, 2000);
+        QVERIFY(std::abs(outside.at(0).at(0).toDouble() - 0.5) < 0.002);
+        QVERIFY(std::abs(eng->masterVolume() - 0.5) < 0.002);
+
+        eng->setPaused(true);
+        QTRY_VERIFY_WITH_TIMEOUT(!eng->pipelinePlaying(), 5000);
+        eng->loadTrack(tone);
+        QTRY_VERIFY_WITH_TIMEOUT(eng->pipelinePlaying(), 5000);
+        gdouble gain = 0; gboolean mute = FALSE;
+        g_object_get(stream, "volume", &gain, "mute", &mute, nullptr);
+        QVERIFY2(std::abs(gain - 0.125) < 1e-6, qPrintable(QStringLiteral("the cut set the stream to %1").arg(gain)));
+        QVERIFY(mute);
+
+        eng->setMasterVolume(0.3);
+        QTest::qWait(100);
+        QCOMPARE(outside.count(), 1);
+        gst_object_unref(stream);
     }
 
     void balanceClampsAndNotifies() {

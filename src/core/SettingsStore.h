@@ -32,6 +32,8 @@ class SettingsStore : public QObject {
     Q_PROPERTY(QString homeSource READ homeSource WRITE setHomeSource NOTIFY changed)
     Q_PROPERTY(QString cookieProfile READ cookieProfile WRITE setCookieProfile NOTIFY changed)
     Q_PROPERTY(QString browser READ browser WRITE setBrowser NOTIFY changed)
+    // browsers melo may read, by yt-dlp name: { firefox: true, ... }
+    Q_PROPERTY(QVariantMap browserAccess READ browserAccess NOTIFY changed)
     Q_PROPERTY(QString lastfmApiKey READ lastfmApiKey WRITE setLastfmApiKey NOTIFY changed)
     Q_PROPERTY(QString metadataAutoEnrich READ metadataAutoEnrich WRITE setMetadataAutoEnrich NOTIFY changed)
     // which services tagging may contact; on unless switched off
@@ -73,6 +75,13 @@ public:
     QString homeSource() const { return s_["homeSource"].toString(); }
     QString cookieProfile() const { return s_["cookieProfile"].toString(); }
     QString browser() const { return s_["browser"].toString(); }
+    QVariantMap browserAccess() const { return s_["browserAccess"].toObject().toVariantMap(); }
+    Q_INVOKABLE bool browserAllowed(const QString& b) const { return s_["browserAccess"].toObject().value(b.toLower()).toBool(); }
+    Q_INVOKABLE void setBrowserAllowed(const QString& b, bool on) {
+        QJsonObject m = s_["browserAccess"].toObject();
+        m[b.toLower()] = on;
+        patch({{"browserAccess", m}});
+    }
     QString lastfmApiKey() const { return meloPluginJsOnStack() ? QString() : s_["lastfmApiKey"].toString(); }
     QString metadataAutoEnrich() const { return s_["metadataAutoEnrich"].toString(); }
     bool tagYoutubeMusic() const { return s_["tagYoutubeMusic"].toBool(true); }

@@ -158,59 +158,69 @@ Item {
 
                 Repeater {
                     id: menuRepeater
-                    Surface {
+                    Item {
                         id: itemRow
+                        objectName: "menuRow"
                         required property var modelData
                         // an entry carrying `sub` opens a panel beside the menu
                         // and leaves it standing, rather than acting and closing
                         readonly property bool isSub: modelData.sub === true
-                        // a row may open a group: a hairline above it, as DropMenu
+                        // a row may open a group: a hairline in a gap above it, as DropMenu
                         readonly property bool rule: modelData.rule === true
+                        readonly property real ruleH: rule ? Theme.gap(5) : 0
+                        readonly property Item frame: itemFrame
                         width: menuColumn.width
-                        height: Theme.sp(28) + (rule ? Theme.gap(5) : 0)
-                        radius: Theme.radiusSm
-                        role: itemMa.containsMouse ? "hover" : ""
-                        Rectangle { visible: itemRow.rule; width: parent.width; height: 1; y: Theme.gap(2); color: Theme.menuRule }
-                        InkText {
-                            anchors.verticalCenter: parent.verticalCenter
-                            anchors.verticalCenterOffset: itemRow.rule ? Theme.gap(5) / 2 : 0
-                            anchors.left: parent.left
-                            anchors.leftMargin: Theme.gap(10)
-                            anchors.right: arrow.left
-                            elide: Text.ElideRight
-                            text: modelData.label
-                            ink: itemMa.containsMouse ? "textOnHover" : "text"
-                            font { pixelSize: Theme.fs(12); family: Theme.fontFamily }
-                        }
-                        // a drawn chevron, not a character: the font may not carry one,
-                        // and an indicator that sometimes fails to render is worse than none
-                        Icon {
-                            id: arrow
-                            anchors.verticalCenter: parent.verticalCenter
-                            anchors.right: parent.right
-                            anchors.rightMargin: Theme.gap(8)
-                            anchors.verticalCenterOffset: itemRow.rule ? Theme.gap(5) / 2 : 0
-                            visible: itemRow.isSub || modelData.check === true
-                            width: visible ? 10 : 0
-                            size: Theme.glyph(10)
-                            name: itemRow.isSub ? "chevron" : "check"
-                            color: itemMa.containsMouse ? Theme.text : Theme.textFaint
-                        }
+                        height: Theme.sp(28) + ruleH
+                        // the hairline is outside the row's frame and hit area, centred in its gap
+                        Rectangle { objectName: "menuRule"; visible: itemRow.rule; width: parent.width; height: 1
+                                    y: Math.floor((itemRow.ruleH - 1) / 2); color: Theme.menuRule }
                         // the panel hangs off the menu's right edge, level with
                         // the row it belongs to
                         function openSub() {
-                            const g = itemRow.mapToItem(null, itemRow.width, 0)
+                            const g = itemFrame.mapToItem(null, itemFrame.width, 0)
                             menuLayer.subOpen = true
                             modelData.act(pop.x + g.x + 4, pop.y + g.y)
                         }
-                        MouseArea {
-                            id: itemMa
-                            anchors.fill: parent
-                            hoverEnabled: true
-                            onClicked: {
-                                if (itemRow.isSub) { itemRow.openSub(); return }
-                                menuLayer.close()
-                                modelData.act()
+                        Surface {
+                            id: itemFrame
+                            objectName: "menuRowFrame"
+                            y: itemRow.ruleH
+                            width: parent.width
+                            height: Theme.sp(28)
+                            radius: Theme.radiusSm
+                            role: itemMa.containsMouse ? "hover" : ""
+                            InkText {
+                                anchors.verticalCenter: parent.verticalCenter
+                                anchors.left: parent.left
+                                anchors.leftMargin: Theme.gap(10)
+                                anchors.right: arrow.left
+                                elide: Text.ElideRight
+                                text: modelData.label
+                                ink: itemMa.containsMouse ? "textOnHover" : "text"
+                                font { pixelSize: Theme.fs(12); family: Theme.fontFamily }
+                            }
+                            // a drawn chevron, not a character: the font may not carry one,
+                            // and an indicator that sometimes fails to render is worse than none
+                            Icon {
+                                id: arrow
+                                anchors.verticalCenter: parent.verticalCenter
+                                anchors.right: parent.right
+                                anchors.rightMargin: Theme.gap(8)
+                                visible: itemRow.isSub || modelData.check === true
+                                width: visible ? 10 : 0
+                                size: Theme.glyph(10)
+                                name: itemRow.isSub ? "chevron" : "check"
+                                color: itemMa.containsMouse ? Theme.text : Theme.textFaint
+                            }
+                            MouseArea {
+                                id: itemMa
+                                anchors.fill: parent
+                                hoverEnabled: true
+                                onClicked: {
+                                    if (itemRow.isSub) { itemRow.openSub(); return }
+                                    menuLayer.close()
+                                    modelData.act()
+                                }
                             }
                         }
                     }

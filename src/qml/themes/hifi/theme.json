@@ -179,7 +179,7 @@
       "speed": 0,
       "scale": 2,
       "angle": 0,
-      "src": "pictures/card-lit.png",
+      "src": "pictures/card.png",
       "fit": 5,
       "anchor": 4,
       "sliceLeft": 32,
@@ -1819,19 +1819,6 @@
       "colour": "#ffa632",
       "mask": "edge",
       "maskDist": 1.0
-     },
-     {
-      "colour": "#ff9a30",
-      "source": "image",
-      "space": "item",
-      "params": {
-       "speed": 0,
-       "scale": 2,
-       "angle": 0,
-       "src": "pictures/row-lamp.png",
-       "fit": 4,
-       "anchor": 2
-      }
      }
     ]
    }
@@ -1855,19 +1842,6 @@
       "colour": "#ffa632",
       "mask": "edge",
       "maskDist": 1.0
-     },
-     {
-      "colour": "#ff9a30",
-      "source": "image",
-      "space": "item",
-      "params": {
-       "speed": 0,
-       "scale": 2,
-       "angle": 0,
-       "src": "pictures/row-lamp.png",
-       "fit": 4,
-       "anchor": 2
-      }
      }
     ]
    }

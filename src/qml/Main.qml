@@ -1765,29 +1765,15 @@ Window {
         onReattachRequested: root.reattach(videoWin)
         onResizeStarting: root.beginDetachedResize(videoWin)
         onMenuRequested: (x, y) => root.openWindowMenu(videoWin, x, y)
-        GroundPicture {
+        WindowVideo {
+            id: windowVideo
             parent: videoWin.body
             anchors.fill: parent
-            visible: videoWin.open
-            Image {   // under the video, for stills and the first beat
-                anchors.fill: parent
-                source: PlayerState.trackThumbnail
-                fillMode: Image.PreserveAspectCrop
-                asynchronous: true
-                opacity: 1 - windowVideo.fade
-                visible: opacity > 0.01
-            }
-            VideoSurface {
-                id: windowVideo
-                anchors.fill: parent
-                running: videoWin.open && PlayerState.hasVideo
-                frozen: root.resizeFreeze || !PlayerState.isPlaying
-                fit: root.videoFit
-                property real fade: hasFrame ? 1 : 0
-                Behavior on fade { NumberAnimation { duration: 300 } }
-                opacity: fade * Theme.videoOpacity
-                visible: opacity > 0.01
-            }
+            open: videoWin.open
+            warm: PlayerState.hasVideo
+            poster: PlayerState.trackThumbnail
+            frozen: root.resizeFreeze || !PlayerState.isPlaying
+            fit: root.videoFit
         }
         Row {
             parent: videoWin.body
@@ -2256,6 +2242,7 @@ Window {
         TitleBar {
             id: mainTitle
             showAccount: true
+            prompt: promptDialog
             overBackground: true
             // Same flow as the settings window's New button, and it switches
             // to what it just made — picking "New profile…" from a list of
@@ -2325,7 +2312,11 @@ Window {
             // cut on top of their own inset.
             readonly property real cutL: root.shaped ? root.cutLOf(searchBarRect) : 0
             readonly property real cutR: root.shaped ? root.cutROf(searchBarRect) : 0
-            height: root.showSearch ? (root.showFilters ? rowH + filterRow.height + 4 : rowH) : 0
+            // the filter row sits the bottom inset under the field and the
+            // band ends the bottom inset under it, as the field's row does
+            readonly property real fieldBottom: yFor(fieldH) + fieldH
+            readonly property real openH: fieldBottom + botPad + filterRow.height + botPad
+            height: root.showSearch ? (root.showFilters ? openH : rowH) : 0
             // One row or two: a theme may put the tabs beside the search — the
             // tab bar moves in here, at the left, and the field takes the rest
             readonly property bool combined: root.showSearch && Theme.headerCanCombine(width, tabBar.implicitWidth)
@@ -2402,24 +2393,25 @@ Window {
             // wraps onto more lines in a narrow window
             Flow {
                 id: filterRow
-                y: searchBarRect.rowH + 2
+                y: searchBarRect.fieldBottom + searchBarRect.botPad
                 anchors.left: parent.left
                 anchors.leftMargin: Theme.inset("header", "left") + searchBarRect.cutL
                 width: parent.width - anchors.leftMargin - Theme.inset("header", "right") - searchBarRect.cutR
                 spacing: Theme.gap(10)
-                visible: root.showFilters
+                // stays drawn while the band closes over it
+                visible: root.showFilters || searchBarRect.height > searchBarRect.rowH
 
                 component FilterGroup: Row {
                     property alias label: fgLabel.text
                     property string themeScope
                     default property alias content: fgSlot.data
                     spacing: Theme.gap(4)
-                    height: 26
+                    // the line is as tall as its select, the label centred on it
+                    height: Theme.btnH
                     InkText { id: fgLabel; anchors.verticalCenter: parent.verticalCenter
                            ink: enabled ? "textDim" : "controlOff"
                            font { pixelSize: Theme.fs(11); family: Theme.fontFamily } }
-                    Item { id: fgSlot; width: childrenRect.width; height: 22
-                           anchors.verticalCenter: parent.verticalCenter }
+                    Item { id: fgSlot; width: childrenRect.width; height: parent.height }
                 }
                 FilterGroup { label: "Type"; themeScope: "search.musicType"; visible: root.musicSearch
                     FilterSelect { value: root.searchType; onPicked: (v) => root.searchType = v
@@ -2456,7 +2448,7 @@ Window {
                     readonly property string themeScope: "search.clear"
                     readonly property string themeLabel: "Clear filters"
                     visible: root.hasFilters
-                    height: 26
+                    height: Theme.btnH
                     verticalAlignment: Text.AlignVCenter
                     text: "Clear"
                     ink: fcMa.containsMouse ? "text" : "textDim"
@@ -3781,7 +3773,8 @@ Window {
         }
     }
     // "Use browser account": the browser signed in to YouTube, a choice when
-    // several are (cookies/pickBrowser reads each installed one)
+    // several are (cookies/pickBrowser reads each one melo may read); with none
+    // allowed, a choice of the installed ones, each asked about when picked
     property var failBrowsers: []
     property bool failChecking: false
     property int browserPickGen: 0
@@ -3793,9 +3786,12 @@ Window {
         })
     }
     function playWithBrowser(b) {
-        root.failBrowsers = []
-        if (b && Settings.browser !== b) Settings.browser = b
-        Player.answerFailure("browser")
+        const browser = b || Settings.browser
+        AccountStore.withAccess(browser, promptDialog, () => {
+            root.failBrowsers = []
+            if (Settings.browser !== browser) Settings.browser = browser
+            Player.answerFailure("browser")
+        })
     }
     function answerFailure(action) {
         if (action === "browser") {
@@ -3804,8 +3800,11 @@ Window {
             root.pickBrowser((res) => {
                 root.failChecking = false
                 if (PlayerState.failCause !== "guestWall") return
+                const installed = res.installed || []
                 if (res.choose && res.choose.length > 1) root.failBrowsers = res.choose
-                else root.playWithBrowser(res.pick || Settings.browser)
+                else if (!(res.browsers || []).length && installed.length > 1) root.failBrowsers = installed
+                else root.playWithBrowser(!(res.browsers || []).length && installed.length === 1
+                                          ? installed[0] : (res.pick || Settings.browser))
             })
             return
         }
@@ -4060,17 +4059,7 @@ Window {
         function onSearchResults(results, playlists, continuation, append) {
             const st = root.searchMerge
             if (!st) return
-            // playlist results ride the same list ahead of the tracks
-            // and carry isPlaylist + videoCount
-            if (playlists && playlists.length) {
-                const plRows = playlists.map((p) => ({
-                    id: p.playlistId, title: p.title, channel: p.channel || "",
-                    duration: 0, thumbnail: p.thumbnail || "",
-                    isPlaylist: true, videoCount: p.videoCount || 0,
-                    kind: p.kind || "", year: p.year || 0, albumId: p.browseId || "",
-                    channelId: p.channelId || "" }))
-                results = plRows.concat(results)
-            }
+            results = SearchMerge.youtubeRows(results, playlists)
             if (!SearchMerge.accept(st, "youtube", results, continuation)) return
             root.searchAnswered()
             if (playlists && playlists.length)

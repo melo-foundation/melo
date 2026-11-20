@@ -4,7 +4,7 @@
 
 // The answers a failed track offers, in button order: the fix errortext.js
 // names first, then the others; Report… only where the cause is unknown.
-// `choices`: the signed-in browsers "Use browser account" found, when several;
+// `choices`: the browsers "Use browser account" offers, when several: the signed-in ones, or with none allowed the installed ones;
 // `nightly`: yt-dlp is on the nightly channel already.
 function actionsFor(cause, choices, reason, stale, nightly, source, sourceName) {
     if (cause === "") return []
@@ -12,7 +12,7 @@ function actionsFor(cause, choices, reason, stale, nightly, source, sourceName) 
         return choices.map((b) => "browser:" + b).concat(["skip"])
     const t = ErrorText.play(cause, reason, stale, nightly, source, sourceName)
     const out = [t.fix]
-    if (t.fix !== "retry") out.push("retry")
+    if (t.fix !== "retry" && t.retry) out.push("retry")
     if (t.fix !== "skip") out.push("skip")
     if (t.report) out.push("report")
     return out

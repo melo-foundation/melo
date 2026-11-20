@@ -37,7 +37,12 @@ import type { SettingsV2 } from "./settings";
 import { invalidateStreamCache, invalidateVideoCache, primeVideoCacheForTest, primeStreamCacheForTest, videoCacheHas, streamCacheHas } from "./streams";
 import { WALL_MESSAGES, forgetWalls, setBrowserSignedInForTest, videoFormatSelector, setSleepForTest, REFUSED_STREAM, pickAudioFormat,
          setPremiumForTest } from "./streams";
-import { withAdPlaybackContext } from "./streams";
+import { withAdPlaybackContext, isRegionLocked } from "./streams";
+import { Parser } from "youtubei.js";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+
+const REGION_TEXT = "The uploader has not made this video available in your country";
 import { AUDIO_FORMAT } from "./ytdlp-proc";
 
 describe("needsStreamRelay", () => {
@@ -483,6 +488,56 @@ describe("fetchStreamUrl identities", () => {
       expect(log.mock.calls.some((c) => /innertube resolved idH .*; MWEB itag 251\)/.test(String(c[0])))).toBe(true);
     } finally { log.mockRestore(); }
     expect(asked).toEqual(["YTMUSIC", "MWEB"]);
+  });
+
+  // sJL6WA-aGkQ, a Japan-only video, asked from Australia as a guest
+  const regionFx = (name: string) => readFileSync(join(__dirname, "..", "test-fixtures", "region", name), "utf-8");
+
+  it("reports -32042 when innertube says the video is not available in this country", async () => {
+    h.poTokenSession.mockResolvedValue({ visitorData: "vd", mint: async () => "tok" });
+    const status = (client: string) => Parser.parseResponse(
+      JSON.parse(regionFx(client === "YTMUSIC" ? "player-ytmusic.json" : "player-mweb.json"))).playability_status;
+    setSessionBuilderForTest(async () => ({
+      session: { player: {} },
+      getBasicInfo: async (_id: string, o: { client: string }) => ({ playability_status: status(o.client) }),
+    }) as never);
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      await expect(fetchStreamUrl("idR1")).rejects.toMatchObject({ code: -32042, message: REGION_TEXT });
+    } finally { log.mockRestore(); }
+    expect(h.ytdlp).not.toHaveBeenCalled();
+  });
+
+  it("reports -32042 when one yt-dlp client names the country and the others say Video unavailable", async () => {
+    const stderr: Record<string, string> = {
+      default: regionFx("ytdlp-default.txt"), web_music: regionFx("ytdlp-web_music.txt"),
+      web_embedded: regionFx("ytdlp-web_embedded.txt"),
+    };
+    h.ytdlp.mockImplementation(async (args: string[]) => {
+      const ex = args.find((a) => a.startsWith("youtube:player_client="));
+      const client = ex ? /player_client=([^;]+)/.exec(ex)![1] : "default";
+      throw Object.assign(new Error("yt-dlp failed"), { stderr: stderr[client] });
+    });
+    await expect(fetchStreamUrl("idR2")).rejects.toMatchObject({ code: -32042, message: REGION_TEXT });
+    // the address decides the country: the browser's cookies are not tried
+    expect(h.ytdlp.mock.calls.some(([a]) => (a as string[]).includes("--cookies-from-browser"))).toBe(false);
+  });
+
+  it("keeps a bare Video unavailable an ordinary failure", async () => {
+    ytdlpAnswers(() => ({ err: "Video unavailable" }));
+    expect(await fetchStreamUrl("idR3")).toEqual({ ok: false, error: "Video unavailable" });
+  });
+});
+
+describe("isRegionLocked", () => {
+  it("matches YouTube's and yt-dlp's country wording", () => {
+    expect(isRegionLocked(REGION_TEXT)).toBe(true);
+    expect(isRegionLocked("This video is not available from your location due to geo restriction")).toBe(true);
+  });
+  it("ignores other failures", () => {
+    expect(isRegionLocked("Video unavailable")).toBe(false);
+    expect(isRegionLocked("Video unavailable. This video is private")).toBe(false);
+    expect(isRegionLocked(WALL)).toBe(false);
   });
 });
 

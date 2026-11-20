@@ -93,7 +93,48 @@ function save(key: string): void {
 }
 
 /** @internal tests: forget what was read, so the next read is from disk. */
-export function forgetListsForTest(): void { lists.clear(); unreadable.clear(); }
+export function forgetListsForTest(): void { lists.clear(); unreadable.clear(); links = null; }
+
+// ---- linked ids ----
+// A creator's other ids, learnt for a row that came without them (an import,
+// YouTube's own list), keyed by the row's id and shared by every identity: a
+// track names an artist by its Topic id, its subscription is the OAC.
+const linksFile = () => join(dir(), "links.json");
+let links: Map<string, LinkedIds> | null = null;
+
+function linkMap(): Map<string, LinkedIds> {
+  if (links) return links;
+  links = new Map();
+  try {
+    const p = JSON.parse(readFileSync(linksFile(), "utf-8"));
+    for (const [k, v] of Object.entries(p?.links ?? {}))
+      if (CHANNEL_ID.test(k)) links.set(k, clean({ id: k, ids: v }).ids ?? {});
+  } catch { /* none yet */ }
+  return links;
+}
+
+/** Records what a creator's other ids are; {} for a channel that has none. */
+export function setLinks(id: string, ids: LinkedIds): void {
+  if (!CHANNEL_ID.test(id)) return;
+  const m = linkMap();
+  m.set(id, clean({ id, ids }).ids ?? {});
+  mkdirSync(dir(), { recursive: true, mode: 0o700 });
+  writeFileAtomic(linksFile(), JSON.stringify({ version: 1, links: Object.fromEntries(m) }, null, 1));
+}
+
+const hasIds = (c: { ids?: LinkedIds }) => !!c.ids && Object.keys(c.ids).length > 0;
+
+function withLinks<T extends StoredChannel>(c: T): T {
+  if (hasIds(c)) return c;
+  const ids = linkMap().get(c.id);
+  return ids && Object.keys(ids).length ? { ...c, ids } : c;
+}
+
+/** The rows whose other ids are not known yet. */
+export function unlinked(rows: Array<{ id: string; ids?: LinkedIds }>): string[] {
+  const m = linkMap();
+  return [...new Set(rows.filter((r) => !hasIds(r) && !m.has(r.id)).map((r) => r.id))];
+}
 
 export function idsOf(c: { id: string; ids?: LinkedIds }): string[] {
   return [c.id, c.ids?.oac, c.ids?.topic, c.ids?.artist].filter((x): x is string => !!x);
@@ -160,14 +201,17 @@ export function deleteIdentity(key: string): void {
  */
 export function rowsFor(id: Identity, youtube: StoredChannel[] | null): SubscriptionRow[] {
   const out: SubscriptionRow[] = [];
-  const put = (c: StoredChannel, origin: Origin, hidden: boolean) => {
-    if (out.some((r) => sameCreator(r, c))) return;
+  const put = (raw: StoredChannel, origin: Origin, hidden: boolean) => {
+    const c = withLinks(raw);
+    const twin = out.find((r) => sameCreator(r, c));
+    // the first keeps the row; the others lend it their ids
+    if (twin) { if (hasIds(c)) twin.ids = { ...c.ids, ...twin.ids }; return; }
     out.push({ ...c, origin, hidden });
   };
   const own = getList(id.key);
   const hidden = new Set(own.hidden);
   if (id.kind === "browser" && youtube)
-    for (const c of youtube) put(c, "youtube", idsOf(c).some((i) => hidden.has(i)));
+    for (const raw of youtube) { const c = withLinks(raw); put(c, "youtube", idsOf(c).some((i) => hidden.has(i))); }
   for (const c of own.channels) put(c, "melo", false);
   if (id.key !== EVERY) for (const c of getList(EVERY).channels) put(c, "every", false);
   return out;
