@@ -1216,6 +1216,54 @@ private slots:
         QVERIFY(md.contains("[a link](https://example.org/c)"));
     }
 
+    void securityNotesFindTheLine() {
+        QVERIFY(appimage::securityNotes("**Security update.**\n\n- CVE-2026-1: a crafted playlist runs no code"));
+        QVERIFY(appimage::securityNotes("Hotfix for Alpha 4.\r\n\r\n**Security update.**\r\n\r\n- CVE-2026-1"));
+        QVERIFY(appimage::securityNotes("## Fixes\n\nSecurity update\n"));
+        QVERIFY(appimage::securityNotes("> _security update._"));
+        QVERIFY(!appimage::securityNotes("- Fix the search filters"));
+        QVERIFY(!appimage::securityNotes(""));
+        QVERIFY(!appimage::securityNotes("- This is not a security update."));
+        QVERIFY(!appimage::securityNotes("**Security update.** pending for Alpha 6"));
+    }
+
+    // each release's section says whether its notes mark it a security release
+    void notesMarkSecurityReleases() {
+        QTemporaryDir dir;
+        Release rel(dir.path());
+        rel.gh.files["releases"] = QJsonDocument(QJsonArray {
+            Release::entry("alpha-5", "2026-11-02", "- five"),
+            Release::entry("alpha-4.1", "2026-10-25", "**Security update.**\n\n- CVE-2026-1"),
+            Release::entry("alpha-4", "2026-10-20", "- four"),
+        }).toJson();
+        AppImageUpdater u(rel.app);
+        u.setApiUrl(rel.api());
+        u.setCurrentVersion("0.3.1");
+        QSignalSpy checked(&u, &AppImageUpdater::checkDone);
+        u.check();
+        QVERIFY(checked.wait(10000));
+        QCOMPARE(u.notes().first().toMap().value("security").toBool(), false);
+        QTRY_COMPARE(u.notes().size(), 3);
+        QList<bool> marks;
+        for (const QVariant& n : u.notes()) marks << n.toMap().value("security").toBool();
+        QCOMPARE(marks, (QList<bool> { false, true, false }));
+    }
+
+    void theOfferedReleaseIsMarkedBeforeTheList() {
+        QTemporaryDir dir;
+        Release rel(dir.path());
+        QJsonObject r = QJsonDocument::fromJson(rel.gh.files["latest"]).object();
+        r["body"] = "**Security update.**\n\n- CVE-2026-2";
+        rel.gh.files["latest"] = QJsonDocument(r).toJson();
+        AppImageUpdater u(rel.app);
+        u.setApiUrl(rel.api());
+        QSignalSpy checked(&u, &AppImageUpdater::checkDone);
+        u.check();
+        QVERIFY(checked.wait(10000));
+        QCOMPARE(u.notes().size(), 1);
+        QVERIFY(u.notes().first().toMap().value("security").toBool());
+    }
+
     void readOnlyFolderCannotUpdate() {
         QTemporaryDir dir;
         const QString sub = dir.filePath("ro");

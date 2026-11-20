@@ -29,6 +29,11 @@
 #include <thread>
 
 #include "SelfLaunch.h"
+#include "SplashShape.h"
+#include "WindowMask.h"
+#ifdef MELO_X11
+#include "X11Effects.h"
+#endif
 
 // The startup splash: melo runs itself again as `melo --splash`, which shows
 // one of the logo looks in <qml>/splash until melo's window shows. A process
@@ -70,7 +75,18 @@ public:
         if (QScreen* s = QGuiApplication::primaryScreen())
             setPosition(s->availableGeometry().center() - QPoint(width() / 2, height() / 2));
     }
-    void setFrame(const QImage& frame) { frame_ = frame; update(); }
+    void setFrame(const QImage& frame) {
+        // opaque: the shape is the edge, and a see-through pixel would draw black
+        frame_ = shaped_ ? frame.convertToFormat(QImage::Format_ARGB32).convertToFormat(QImage::Format_RGB32)
+                         : frame;
+        update();
+    }
+    // Cut to the still's alpha, for an X server with no compositing manager.
+    // Call before the first setFrame.
+    void shapeTo(const QImage& still) {
+        shaped_ = true;
+        setMask(meloWindowMask(splashShape(still, size())));
+    }
     bool fading() const { return fading_; }
     // runs once, after the first paint: the window knows its scale by then
     std::function<void()> afterFirstPaint;
@@ -78,6 +94,11 @@ public:
     void fadeOut() {
         if (fading_) return;
         fading_ = true;
+        // an opaque window fades to black
+        if (shaped_) {
+            QTimer::singleShot(0, qApp, &QCoreApplication::quit);
+            return;
+        }
         auto* a = new QVariantAnimation(this);
         a->setDuration(150);
         a->setStartValue(1.0);
@@ -108,6 +129,7 @@ protected:
 private:
     QImage frame_;
     bool fading_ = false;
+    bool shaped_ = false;
     bool painted_ = false;
     qreal opacity_ = 1.0;
 };
@@ -235,7 +257,14 @@ inline int runSplash(int argc, char** argv, QString (*qmlDir)()) {
     }
 
     SplashWindow w;
-    w.setFrame(QImage(dir + QStringLiteral("/stills/") + slug + QStringLiteral(".webp")));
+    const QImage still(dir + QStringLiteral("/stills/") + slug + QStringLiteral(".webp"));
+#ifdef MELO_X11
+    if (!x11CompositorRunning()) {
+        w.shapeTo(still);
+        std::fprintf(stderr, "[splash] no compositor: shaped\n");
+    }
+#endif
+    w.setFrame(still);
     w.show();
     std::thread([&w] {
         char c;

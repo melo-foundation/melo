@@ -171,7 +171,9 @@ function spawnPlugin(id: string): void {
   // state becomes "running" only when the host reports `registered` (sources
   // ready) — not at spawn, else callers race an empty source list
   createInterface({ input: p.stdout! }).on("line", (line) => onHostLine(id, line));
-  p.stderr!.on("data", (d) => process.stderr.write(`[plugin:${id}] ${d}`));
+  // decoded across chunks: a character split between two reads stays whole
+  p.stderr!.setEncoding("utf8");
+  p.stderr!.on("data", (d: string) => process.stderr.write(`[plugin:${id}] ${d}`));
   // An 'error' with no listener throws and would take the sidecar down (EMFILE/
   // EACCES in a restart storm); treat it as this plugin's spawn failure. The
   // `rt.proc === p` guard stops error+exit double-counting a restart.

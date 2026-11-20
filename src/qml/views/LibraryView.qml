@@ -344,7 +344,7 @@ Item {
                         view.contextMenu.open(p.x, p.y, [
                             { label: "In Order", act: () => Player.playQueue(Library.playAllTracks(false), 0) },
                             { label: "Shuffle", act: () => Player.playQueue(Library.playAllTracks(true), 0) },
-                        ])
+                        ], undefined, undefined, true)
                     }
                 }
             }

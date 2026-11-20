@@ -233,6 +233,19 @@ private slots:
         QVERIFY(checked >= 10);
     }
 
+    // themes() is cached: a save and a delete still show in the next read
+    void themesListFollowsSaveAndDelete() {
+        const int before = store_->themes().size();
+        QCOMPARE(store_->themes().size(), before);
+        const QString id = store_->saveThemeAs(QStringLiteral("Cached"), {});
+        QVERIFY(!id.isEmpty());
+        QCOMPARE(store_->themes().size(), before + 1);
+        QCOMPARE(listed(id).value("name").toString(), QStringLiteral("Cached"));
+        store_->deleteTheme(id);
+        QCOMPARE(store_->themes().size(), before);
+        QVERIFY(listed(id).isEmpty());
+    }
+
     // The themes shipped in melo-qml/themes are built in, their pictures
     // resolve beside them, and the bar they name is a built-in layout.
     void bundledThemesAreBuiltIn() {

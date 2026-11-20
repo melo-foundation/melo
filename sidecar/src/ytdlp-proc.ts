@@ -9,9 +9,9 @@
 // Python remove that copy (measured: SIGTERM leaves yt_dlp*/temporary.sqlite).
 
 import { spawn, type ChildProcess } from "child_process";
-import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, statfsSync, symlinkSync } from "fs";
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, statfsSync, symlinkSync, unlinkSync } from "fs";
 import { homedir, tmpdir } from "os";
-import { basename, dirname, join } from "path";
+import { basename, dirname, isAbsolute, join } from "path";
 
 const unixGroups = process.platform !== "win32";
 
@@ -46,10 +46,13 @@ function freeBytes(dir: string | null): number {
   try { const s = statfsSync(dir); return s.bavail * s.bsize; } catch { return -1; }
 }
 
-/** melo's own temporary folders on Linux: ~/.cache/melo/tmp, and a private one under /tmp. */
-export function ownTmpDirs(): string[] {
-  const cache = process.env.XDG_CACHE_HOME || join(homedir(), ".cache");
-  return [join(cache, "melo", "tmp"), join(tmpdir(), `melo-${process.getuid ? process.getuid() : 0}`)];
+/** melo's own temporary folders on Linux: ~/.cache/melo/tmp (<config>/tmp when
+ *  MELO_CONFIG_DIR names one, so a test config never writes the real cache), and
+ *  a private one under /tmp. */
+export function ownTmpDirs(env: NodeJS.ProcessEnv = process.env): string[] {
+  const cache = env.XDG_CACHE_HOME || join(homedir(), ".cache");
+  const own = env.MELO_CONFIG_DIR ? join(env.MELO_CONFIG_DIR, "tmp") : join(cache, "melo", "tmp");
+  return [own, join(tmpdir(), `melo-${process.getuid ? process.getuid() : 0}`)];
 }
 
 /** Where yt-dlp unpacks and melo's temporary folders go: melo's cache folder,
@@ -230,6 +233,31 @@ export function splitConfigArgs(args: string[]): { argv: string[]; config: strin
   return lines.length ? { argv: ["--config-locations", "-", ...argv], config: lines.join("\n") + "\n" } : { argv, config: "" };
 }
 
+// What each path option names: a file, a folder, or a folder then a template.
+const PATH_OPTIONS: Record<string, "file" | "dir" | "template"> = {
+  "--cookies": "file", "-P": "dir", "--paths": "dir", "-o": "template", "--output": "template",
+};
+
+/** yt-dlp expands $NAME (and %NAME% on Windows) in path options and fills -o's
+ *  folder as a template; POSIX has no escape. A folder holding $ or % is passed
+ *  as a link in the run's folder, the cwd, by a relative name. Returns the
+ *  argv and the links made. */
+export function linkPathArgs(args: string[], runDir: string): { argv: string[]; links: string[] } {
+  const argv = [...args], links: string[] = [];
+  for (let i = 0; i < argv.length - 1; i++) {
+    const kind = PATH_OPTIONS[argv[i]];
+    const value = argv[i + 1];
+    if (!kind || !isAbsolute(value)) continue;
+    const dir = kind === "dir" ? value : dirname(value);
+    if (!/[$%]/.test(dir)) continue;
+    const name = `p${links.length}`;
+    try { symlinkSync(dir, join(runDir, name), "junction"); } catch { continue; }
+    links.push(join(runDir, name));
+    argv[++i] = kind === "dir" ? name : join(name, basename(value));
+  }
+  return { argv, links };
+}
+
 /** Runs yt-dlp like execFile: resolves with its output on exit 0, rejects with
  *  an Error carrying code, signal, killed, stdout and stderr otherwise. */
 export function runYtdlp(bin: string, args: string[], opts: RunOptions = {}): Promise<RunResult> {
@@ -237,33 +265,42 @@ export function runYtdlp(bin: string, args: string[], opts: RunOptions = {}): Pr
   const split = splitConfigArgs(args);
   // never the user's own yt-dlp config or plugins: a --cookies-from-browser or
   // --download-archive line there would run inside every melo run
-  const argv = ["--ignore-config", "--no-plugin-dirs", ...split.argv], config = split.config;
+  const config = split.config;
   // nothing is unpacking now, so any unpack folder left is a leftover
   if (running.size === 0) sweepStale();
   let tmp: string;
   try { tmp = makeTempDir("melo-run-"); } catch (e) { return Promise.reject(e); }
+  const paths = linkPathArgs(split.argv, tmp);
+  const argv = ["--ignore-config", "--no-plugin-dirs", ...paths.argv];
+  // a Windows junction is unlinked first, so removing the folder never follows it
+  const unlinkAll = (): void => { for (const l of paths.links) { try { unlinkSync(l); } catch { /* gone */ } } };
   return new Promise((resolve, reject) => {
     let child: ChildProcess;
     try {
       const run = launchCommand(bin, argv, { ...process.env, TMPDIR: tmp, TMP: tmp, TEMP: tmp }, bundledLibc());
       child = spawn(run.file, run.args, {
+        cwd: tmp,
         detached: unixGroups,
         stdio: [config ? "pipe" : "ignore", "pipe", "pipe"],
         env: run.env,
       });
-    } catch (e) { removeTempDir(tmp); reject(e); return; }
+    } catch (e) { unlinkAll(); removeTempDir(tmp); reject(e); return; }
     if (config) { child.stdin!.on("error", () => { /* exited first */ }); child.stdin!.end(config); }
     running.add(child);
     // what the run left (an unpack, a cookie database copy) goes with it
     const finished = (): void => {
       running.delete(child);
+      unlinkAll();
       removeTempDir(tmp);
       if (running.size === 0) sweepStale();
     };
     let stdout = "", stderr = "", killed = false, overflow = false;
     const stop = (): void => { killed = true; stopTree(child); };
     const timer = opts.timeout ? setTimeout(stop, opts.timeout) : null;
-    const take = (which: "out" | "err") => (chunk: Buffer): void => {
+    // decoded across chunks: a character split between two reads stays whole
+    child.stdout!.setEncoding("utf8");
+    child.stderr!.setEncoding("utf8");
+    const take = (which: "out" | "err") => (chunk: string): void => {
       if (which === "out") stdout += chunk; else stderr += chunk;
       if (stdout.length + stderr.length > maxBuffer && !overflow) { overflow = true; stop(); }
     };

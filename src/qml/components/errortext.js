@@ -129,6 +129,17 @@ function like(raw, rating) {
     return out(what, "retry", true)
 }
 
+// a feed item's Not interested or Don't recommend channel, or its Undo
+function feedback(raw, undo) {
+    const what = undo ? "The undo didn't go through." : "YouTube didn't take the feedback."
+    if (/\b401\b|\b403\b/.test(String(raw || ""))) return out("YouTube didn't accept the sign-in. Sign in to YouTube again.", "")
+    switch (classOf(raw)) {
+    case "network": return out(what + " " + CONNECTION, "retry")
+    case "server": return out(what + " " + SERVER_TEXT, "retry")
+    }
+    return out(what, "retry", true)
+}
+
 // a backend call that failed outside any page; null where another surface already says it
 function rpc(what) {
     if (what === "sidecar" || what === "initialize" || what === "search") return null

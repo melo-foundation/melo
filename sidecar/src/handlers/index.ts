@@ -65,6 +65,9 @@ export function registerHandlers(): void {
   });
   method("yt/getRecommendedByChip", ({ token, count }) => it.fetchRecommendedByChip(token, ...ck(), count ?? 30));
   method("yt/recommendedContinuation", ({ token }) => it.fetchRecommendedContinuation(token, ...ck()));
+  // a feed item's Not interested or Don't recommend channel, or its undo; service: the feed that issued the token
+  method("yt/feedback", ({ token, service }) =>
+    it.sendFeedback(String(token ?? ""), service === "ytmusic" ? "ytmusic" : "youtube", ...ck()).then(() => ({ ok: true })));
   method("yt/getNext", ({ videoId }) => it.nextFrom(source(), videoId, ...ck()));
   // a YouTube Music Up next chip's list, in yt/getNext's shape
   method("yt/getChipNext", ({ videoId, playlistId, params }) =>

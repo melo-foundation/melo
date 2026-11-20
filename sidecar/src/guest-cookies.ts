@@ -463,8 +463,10 @@ export async function readChromeCookies(chromeExe: string, chromeDataDir: string
       proc.once("error", fail);
       proc.once("exit", () => fail(new Error("Chrome exited before answering")));
       fromChrome.on("error", fail);
-      fromChrome.on("data", (chunk: Buffer) => {
-        const { messages, rest } = cdpFrames(buf + chunk.toString("utf-8"));
+      // decoded across chunks: a character split between two reads stays whole
+      fromChrome.setEncoding("utf8");
+      fromChrome.on("data", (chunk: string) => {
+        const { messages, rest } = cdpFrames(buf + chunk);
         buf = rest;
         for (const m of messages) {
           let msg: any;

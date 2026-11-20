@@ -1005,6 +1005,10 @@ if(Qt6Test_FOUND)
     add_dependencies(tst_splash melo)
     add_test(NAME splash COMMAND tst_splash)
 
+    add_executable(tst_splashshape tests/cpp/tst_splashshape.cpp src/core/SplashShape.h)
+    target_link_libraries(tst_splashshape PRIVATE Qt6::Gui Qt6::Test)
+    add_test(NAME splashshape COMMAND tst_splashshape)
+
     add_executable(tst_stableqmldir tests/cpp/tst_stableqmldir.cpp src/core/StableQmlDir.h)
     target_include_directories(tst_stableqmldir PRIVATE src/core)
     target_link_libraries(tst_stableqmldir PRIVATE Qt6::Core Qt6::Test)

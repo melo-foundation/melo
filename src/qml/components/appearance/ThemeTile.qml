@@ -4,8 +4,8 @@ import ".."
 import "../.."
 
 // A theme in the picker: melo in that theme, its name, and the worn one
-// marked. The picture is the theme's bake (PreviewBaker, queued by
-// ThemeGrid); until it lands, a sketch in the theme's colours stands in.
+// marked. The picture is the theme's tile as shipped or baked (PreviewCache
+// asks for a missing one); until it lands, a sketch in its colours stands in.
 Item {
     id: tile
     objectName: "themeTile:" + themeId
@@ -35,7 +35,7 @@ Item {
     // a resize scales the image it has
     property int bakeW: tileW
     property int bakeH: tileH
-    readonly property string url: PreviewCache.image(tile.themeId, tile.ratio, tile.bakeW, tile.bakeH)
+    property string url: PreviewCache.image(tile.themeId, tile.ratio, tile.bakeW, tile.bakeH)
     readonly property bool baked: tile.url.length > 0
     // the outline's reach past the picture on every side
     readonly property int ring: 2
@@ -57,9 +57,11 @@ Item {
             objectName: "tileImage"
             anchors.fill: parent
             visible: tile.baked
-            source: tile.url
-            // no sourceSize: a bake is the tile's pixels already, and a size
-            // that follows the tile decodes every tile again each resize step
+            // none before the first layout gives the tile a size
+            source: tile.bakeW >= 20 && tile.bakeH >= 20 ? tile.url : ""
+            // the bake scaled once to the settled size, in pixels: one that
+            // follows the tile would scale every tile again each resize step
+            sourceSize: Qt.size(Math.round(tile.bakeW * tile.ratio), Math.round(tile.bakeH * tile.ratio))
             asynchronous: false
             smooth: true
         }

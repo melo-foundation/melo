@@ -1,9 +1,10 @@
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "fs";
 import { tmpdir } from "os";
 import { join } from "path";
 import { spawnSync } from "child_process";
 import {
+  ownTmpDirs,
   bundledLibDir, chooseUnpackDir, findOrphans, hostGlibc, hostNeedsLibc, launchCommand, makeTempDir, privateTmp, runYtdlp, shutdownYtdlp,
   splitConfigArgs, sweepStale,
 } from "./ytdlp-proc";
@@ -42,6 +43,8 @@ case "$1" in
   stubborn) d="$TMPDIR/yt_dlptest$$"; mkdir -p "$d"; echo x > "$d/temporary.sqlite"; trap '' INT TERM
             echo "$$ $d" > "$2"; while :; do sleep 0.05; done ;;
   args) printf '%s\n' "\${all[@]}"; echo ---; exit 0 ;;
+  # a check mark and an e-acute, each split across two writes
+  split) printf '\\xe2\\x9c'; sleep 0.2; printf '\\x93\\n'; printf '\\xc3' >&2; sleep 0.2; printf '\\xa9\\n' >&2; exit 0 ;;
   --config-locations) printf '%s\n' "\${all[@]}"; echo ---; cat; exit 0 ;;
 esac`);
     chmodSync(fake, 0o755);
@@ -94,6 +97,40 @@ esac`);
     expect(argv).not.toContain("VD");
     expect(argv.trim().split("\n")).toEqual(["--ignore-config", "--no-plugin-dirs", "--config-locations", "-", "args", "-j"]);
     expect(stdin.trim()).toBe("--extractor-args 'youtube:po_token=web.gvs+SECRET;visitor_data=VD'");
+  });
+
+  it("reads a character split across two chunks whole", async () => {
+    const { stdout, stderr } = await runYtdlp(fake, ["split"]);
+    expect(stdout).toBe("✓\n");
+    expect(stderr).toBe("é\n");
+  });
+
+  // yt-dlp's own path handling: expand_path (os.path.expandvars) on --cookies,
+  // -P and -o, then -o filled as a %-template
+  const python = spawnSync("python3", ["--version"]).status === 0;
+  it.skipIf(!python)("reaches a folder named with $HOME, %(title)s and spaces", async () => {
+    const like = join(root, "yt-dlp-like");
+    writeFileSync(like, `#!/usr/bin/env python3
+import os, sys
+a = sys.argv[1:]
+v = lambda k: a[a.index(k) + 1] if k in a else None
+x = os.path.expandvars
+cookies, out, home = v("--cookies"), v("-o"), v("-P") or ""
+text = open(x(cookies)).read()
+with open(x(cookies), "w") as f: f.write(text + "saved\\n")
+with open(os.path.join(x(home), x(out) % {"id": "ID", "ext": "m4a", "title": "T"}), "w") as f: f.write(text)
+`);
+    chmodSync(like, 0o755);
+    const odd = join(root, "a $HOME b %(title)s c");
+    mkdirSync(join(odd, "music"), { recursive: true });
+    const cookies = join(odd, "guest.txt");
+    writeFileSync(cookies, "# Netscape HTTP Cookie File\n");
+    await runYtdlp(like, ["--cookies", cookies, "-o", join(odd, "%(id)s.%(ext)s")]);
+    expect(readFileSync(cookies, "utf-8")).toBe("# Netscape HTTP Cookie File\nsaved\n");
+    expect(readFileSync(join(odd, "ID.m4a"), "utf-8")).toContain("Netscape");
+    await runYtdlp(like, ["--cookies", cookies, "-P", join(odd, "music"), "-o", "%(id)s.%(ext)s"]);
+    expect(existsSync(join(odd, "music", "ID.m4a"))).toBe(true);
+    expect(readdirSync(root).filter((f) => f !== "cache" && f !== "pids" && !f.startsWith("yt-dlp") && !f.startsWith("a $HOME"))).toEqual([]);
   });
 
   it("a timeout ends the child as well as the parent", async () => {
@@ -151,6 +188,9 @@ describe("where yt-dlp unpacks", () => {
   });
   it("skips a folder it cannot use", () => {
     expect(chooseUnpackDir([{ dir: "cache", free: -1 }, { dir: "tmp", free: 0.2 * GB }])).toBe("tmp");
+  });  it("a test config's own folder, never the real cache", () => {
+    expect(ownTmpDirs({ MELO_CONFIG_DIR: "/scratch/cfg", XDG_CACHE_HOME: "/home/u/.cache" })[0]).toBe("/scratch/cfg/tmp");
+    expect(ownTmpDirs({ XDG_CACHE_HOME: "/home/u/.cache" })[0]).toBe("/home/u/.cache/melo/tmp");
   });
 });
 

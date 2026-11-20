@@ -23,6 +23,17 @@ Item {
         name: "Nowhere"
     }
 
+    // a bake drawn at the settled size in pixels, whatever size it was baked at
+    ThemeTile {
+        id: shown
+        x: 10; y: 200
+        themeId: "nowhere"
+        name: "Shown"
+        tileW: 216; tileH: 135
+        dpr: 2
+        url: Qt.resolvedUrl("../fixtures/tile-960x600.png")
+    }
+
     TestCase {
         name: "ThemeSketch"
         when: windowShown
@@ -36,6 +47,17 @@ Item {
             const img = grabImage(scene)
             const c = Qt.color(img.pixel(Math.floor(15 * img.width / scene.width), Math.floor(160 * img.height / scene.height) - 3))
             verify(Math.abs(c.r - 0x10 / 255) < 0.02, "bar pixel " + c)
+        }
+        function test_a_bake_is_scaled_to_the_tile() {
+            const img = findChild(shown, "tileImage")
+            verify(shown.baked)
+            tryCompare(img, "status", Image.Ready)
+            compare(img.width, 216)
+            compare(img.height, 135)
+            compare(img.sourceSize.width, 432)
+            compare(img.sourceSize.height, 270)
+            compare(img.implicitWidth, 432)
+            compare(findChild(shown, "tileSketch").active, false)
         }
         function test_a_miss_shows_the_sketch_at_once() {
             // no PreviewStore here, so nothing is baked: the sketch is the tile

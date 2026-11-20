@@ -7,7 +7,7 @@ import "errorui.js" as ErrorUi
 // newest first (Updater.notes), with Update, Skip this version and Later; then the
 // download's progress, Restart, or what failed with Try again. Closing it is Later
 // while it offers, and leaves a download running. The notes are Markdown that
-// loads nothing; a link opens in the browser.
+// loads nothing; a link opens in the browser. A security release is marked.
 MeloWindow {
     id: unw
     heading: "Update"
@@ -76,11 +76,32 @@ MeloWindow {
                         objectName: "notesSection_" + index
                         width: sections.width
                         spacing: Theme.gap(4)
-                        InkText {
-                            objectName: "notesHeading_" + section.index
-                            text: section.modelData.label
-                            ink: "text"
-                            font { pixelSize: Theme.fs(15); weight: Font.DemiBold; family: Theme.fontFamily }
+                        Row {
+                            spacing: Theme.gap(8)
+                            InkText {
+                                id: heading
+                                objectName: "notesHeading_" + section.index
+                                text: section.modelData.label
+                                ink: "text"
+                                font { pixelSize: Theme.fs(15); weight: Font.DemiBold; family: Theme.fontFamily }
+                            }
+                            // a release whose notes say "**Security update.**"
+                            Rectangle {
+                                objectName: "notesSecurity_" + section.index
+                                visible: section.modelData.security === true
+                                anchors.verticalCenter: heading.verticalCenter
+                                width: securityLabel.implicitWidth + Theme.gap(12)
+                                height: securityLabel.implicitHeight + Theme.gap(4)
+                                radius: Theme.radiusSm
+                                color: Theme.accent
+                                Text {
+                                    id: securityLabel
+                                    anchors.centerIn: parent
+                                    text: "Security update"
+                                    color: ErrorUi.inkOn(Theme.accent)
+                                    font { pixelSize: Theme.fs(11); weight: Font.DemiBold; family: Theme.fontFamily }
+                                }
+                            }
                         }
                         InkText {
                             visible: text.length > 0

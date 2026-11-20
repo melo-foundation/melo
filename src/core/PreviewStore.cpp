@@ -3,11 +3,14 @@
 #include <QCoreApplication>
 #include <QCryptographicHash>
 #include <QDir>
+#include <QDirIterator>
 #include <QFile>
 #include <QGuiApplication>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QStandardPaths>
+#include <QRegularExpression>
+#include <QSet>
 #include <QUrl>
 #include <QElapsedTimer>
 #include <cstdio>
@@ -25,29 +28,32 @@ static QString previewDir() {
 
 PreviewStore::PreviewStore(ThemeStore* themes, QObject* parent)
     : QObject(parent), themes_(themes), dir_(previewDir()) {
-    QDir().mkpath(dir_ + QStringLiteral("/scenes"));
+    QDir().mkpath(dir_);
+    // a tile is one size: older versions' per-theme scenes go
+    QDir(dir_ + QStringLiteral("/scenes")).removeRecursively();
     loadIndex();
+    // what no theme's index names: older sizes and versions, unfinished writes
+    QSet<QString> named;
+    for (const QString& k : std::as_const(index_)) named.insert(k + QStringLiteral(".png"));
+    for (const QString& f : QDir(dir_).entryList({QStringLiteral("*.png")}, QDir::Files))
+        if (!named.contains(f)) QFile::remove(dir_ + QLatin1Char('/') + f);
     // a rename or a save changes nothing a key reads, or everything: the key
     // decides, so only the index entry of a changed file is dropped
     if (themes_) connect(themes_, &ThemeStore::themesChanged, this, [this] { body_.clear(); ++gen_; emit generationChanged(); });
-    // the worn theme's values move with its edits, colours and settings; the
-    // theme left is drawn as its file has it, edits gone with the switch
+    // a tile is the theme as saved, so edits move no key; the profile's
+    // size and behaviour are in every theme's; a style's picture is the worn
+    // theme with the style on it
     if (themes_) {
         worn_ = themes_->activeId();
-        const auto moved = [this] {
-            body_.remove(worn_);
-            const QString now = themes_->activeId();
-            const bool switched = now != worn_;
-            worn_ = now;
-            body_.remove(worn_);
-            // a style's preview is the worn theme with the style on it
+        connect(themes_, &ThemeStore::settingsChanged, this, [this] { body_.clear(); });
+        connect(themes_, &ThemeStore::themeChanged, this, [this] {
+            if (themes_->activeId() == worn_) return;
+            worn_ = themes_->activeId();
             for (auto it = body_.begin(); it != body_.end();)
                 if (it.key().startsWith(QLatin1String("variant:"))) it = body_.erase(it); else ++it;
-            if (switched) { ++gen_; emit generationChanged(); }
-        };
-        connect(themes_, &ThemeStore::revisionChanged, this, moved);
-        connect(themes_, &ThemeStore::settingsChanged, this, moved);
-        connect(themes_, &ThemeStore::themeChanged, this, moved);
+            ++gen_;
+            emit generationChanged();
+        });
     }
     // the System theme and systemaccent follow the desktop's palette
     connect(qGuiApp, &QGuiApplication::paletteChanged, this, [this] { body_.clear(); ++gen_; emit generationChanged(); });
@@ -59,9 +65,11 @@ QString PreviewStore::key(const QString& themeId, qreal dpr, int w, int h) const
     QCryptographicHash h2(QCryptographicHash::Sha256);
     h2.addData(bodyOf(themeId));
     // a style's picture is of its kind: two kinds of one body draw different parts
-    if (themeId.startsWith(QLatin1String("variant:"))) h2.addData(themeId.section(QLatin1Char(':'), 1, 1).toUtf8());
-    h2.addData(QStringLiteral("|v%1|%2|%3|%4x%5").arg(kPreviewVersion).arg(QCoreApplication::applicationVersion())
-                   .arg(dpr, 0, 'f', 3).arg(w).arg(h).toUtf8());
+    const bool style = themeId.startsWith(QLatin1String("variant:"));
+    if (style) h2.addData(themeId.section(QLatin1Char(':'), 1, 1).toUtf8());
+    h2.addData(QStringLiteral("|v%1|%2").arg(kPreviewVersion).arg(QString::fromLatin1(code_)).toUtf8());
+    // a theme's tile is one size; a style's picture is drawn at its own
+    if (style) h2.addData(QStringLiteral("|%1|%2x%3").arg(dpr, 0, 'f', 3).arg(w).arg(h).toUtf8());
     const QString k = QString::fromLatin1(h2.result().toHex().left(32));
     if (previewDebug()) std::fprintf(stderr, "[pv] key %s %.3g %dx%d = %s in %.2f ms\n", qPrintable(themeId), dpr, w, h, qPrintable(k), clock.nsecsElapsed() / 1e6);
     return k;
@@ -69,24 +77,89 @@ QString PreviewStore::key(const QString& themeId, qreal dpr, int w, int h) const
 QByteArray PreviewStore::bodyOf(const QString& themeId) const {
     auto it = body_.constFind(themeId);
     if (it == body_.constEnd()) {
-        const QVariantMap r = themes_->themeResolved(themeId);
+        const QVariantMap r = themes_->themeSaved(themeId);
         QCryptographicHash h1(QCryptographicHash::Sha256);
-        h1.addData(QJsonDocument(QJsonObject::fromVariantMap(r)).toJson(QJsonDocument::Compact));
+        QByteArray json = QJsonDocument(QJsonObject::fromVariantMap(r)).toJson(QJsonDocument::Compact);
+        // a bundled theme's pictures are named by where melo is installed
+        if (!qmlDir_.isEmpty()) json.replace(qmlDir_.toUtf8(), QByteArrayLiteral("@qml"));
+        h1.addData(json);
         h1.addData(themes_->resolveFont(r.value("settings").toMap().value("font").toString()).toUtf8());
         it = body_.insert(themeId, h1.result().toHex().left(32));
     }
     return it.value();
 }
+void PreviewStore::setQmlDir(const QString& qmlDir) {
+    qmlDir_ = qmlDir.isEmpty() ? QString() : QDir(qmlDir).absolutePath();
+    QElapsedTimer clock; clock.start();
+    code_ = qmlDir_.isEmpty() ? QByteArray() : codeHash(qmlDir_);
+    shipped_.clear();
+    if (!qmlDir_.isEmpty()) {
+        QStringList dirs{qmlDir_ + QStringLiteral("/previews")};
+        for (const QString& id : QDir(qmlDir_ + QStringLiteral("/themes")).entryList(QDir::Dirs | QDir::NoDotAndDotDot))
+            dirs << qmlDir_ + QStringLiteral("/themes/") + id + QLatin1Char('/') + QLatin1String(kTileFolder);
+        for (const QString& d : std::as_const(dirs))
+            for (const QString& f : QDir(d).entryList({QStringLiteral("*.png")}, QDir::Files))
+                shipped_.insert(f.chopped(4), d + QLatin1Char('/') + f);
+    }
+    body_.clear();
+    if (previewDebug()) std::fprintf(stderr, "[pv] code %s, %d shipped, in %.1f ms\n", code_.constData(), int(shipped_.size()), clock.nsecsElapsed() / 1e6);
+    ++gen_;
+    emit generationChanged();
+}
+QByteArray PreviewStore::codeHash(const QString& qmlDir) {
+    const QDir root(qmlDir);
+    QStringList files;
+    QFile list(root.filePath(QLatin1String(kCodeList)));
+    if (list.open(QIODevice::ReadOnly)) {
+        for (const QByteArray& line : list.readAll().split('\n'))
+            if (!line.trimmed().isEmpty()) files << QString::fromUtf8(line.trimmed());
+    } else {
+        QDirIterator it(qmlDir, {QStringLiteral("*.qml"), QStringLiteral("*.js"), QStringLiteral("*.mjs"), QStringLiteral("qmldir")},
+                        QDir::Files, QDirIterator::Subdirectories);
+        while (it.hasNext()) {
+            const QString rel = root.relativeFilePath(it.next());
+            if (!rel.startsWith(QLatin1String("previews/"))) files << rel;
+        }
+        files.sort();
+    }
+    QCryptographicHash h(QCryptographicHash::Sha256);
+    for (const QString& rel : std::as_const(files)) {
+        QFile f(root.filePath(rel));
+        h.addData(rel.toUtf8());
+        h.addData(f.open(QIODevice::ReadOnly) ? f.readAll() : QByteArrayLiteral("\0missing"));
+        h.addData(QByteArrayView("\0", 1));
+    }
+    return h.result().toHex().left(16);
+}
 QString PreviewStore::pathFor(const QString& key) const { return dir_ + QLatin1Char('/') + key + QStringLiteral(".png"); }
-bool PreviewStore::has(const QString& key) const { return !key.isEmpty() && QFile::exists(pathFor(key)); }
+QString PreviewStore::readPath(const QString& key) const { return shipped_.value(key, pathFor(key)); }
+bool PreviewStore::has(const QString& key) const { return !key.isEmpty() && (shipped_.contains(key) || QFile::exists(pathFor(key))); }
+QPair<QString, QByteArray> PreviewStore::tileOf(const QString& themeId) const {
+    const QString k = key(themeId, 1, kTileW, kTileH);
+    QFile f(readPath(k));
+    if (k.isEmpty() || !f.open(QIODevice::ReadOnly)) return {};
+    return {k, f.readAll()};
+}
+bool PreviewStore::adopt(const QString& themeId, const QString& key, const QByteArray& png) {
+    // a name of ours and a picture of a tile's size, or nothing
+    static const QRegularExpression name(QStringLiteral("^[0-9a-f]{32}$"));
+    if (!name.match(key).hasMatch() || has(key)) return false;
+    QImage img;
+    if (!img.loadFromData(png, "PNG") || img.size() != QSize(kTileW, kTileH)) return false;
+    QFile f(stagingPath(key));
+    if (!f.open(QIODevice::WriteOnly) || f.write(png) != png.size()) return false;
+    f.close();
+    // its body is this melo's reading of the theme: shown until this melo's own lands
+    return commit(themeId, key);
+}
 QString PreviewStore::urlFor(const QString& themeId, qreal dpr, int w, int h) const {
     const QString k = key(themeId, dpr, w, h);
     if (has(k)) {
         if (previewDebug()) std::fprintf(stderr, "[pv] hit %s\n", qPrintable(themeId));
         return QStringLiteral("image://preview/") + k;
     }
-    // the same theme baked at another size or scale: that image, drawn to
-    // this size, until this size's bake lands (a window's scale arrives late)
+    // the same theme baked by other preview code, or a style at another size
+    // or scale: that image until this one's bake lands
     const QString near = index_.value(themeId);
     if (!near.isEmpty() && indexBody_.value(themeId) == bodyOf(themeId) && has(near)) {
         if (previewDebug()) std::fprintf(stderr, "[pv] near %s\n", qPrintable(themeId));
@@ -114,37 +187,26 @@ bool PreviewStore::commit(const QString& themeId, const QString& key) {
 }
 bool PreviewStore::save(const QString& themeId, const QString& key, const QImage& image) {
     if (image.isNull() || !image.save(stagingPath(key), "PNG")) return false;
-    return commitImage(themeId, key, image);
+    return commit(themeId, key);
 }
-bool PreviewStore::commitImage(const QString& themeId, const QString& key, const QImage& image) {
-    if (!commit(themeId, key)) return false;
-    // what was written is what a decode would give
-    hold(key, image);
-    return true;
-}
-QString PreviewStore::scenePath(const QString& key) const { return dir_ + QStringLiteral("/scenes/") + key + QStringLiteral(".png"); }
-void PreviewStore::sceneWritten(const QString& themeId, const QString& key) {
-    const QString old = sceneIndex_.value(themeId);
-    sceneIndex_[themeId] = key;
-    writeIndex();
-    if (old.isEmpty() || old == key) return;
-    for (auto it = sceneIndex_.constBegin(); it != sceneIndex_.constEnd(); ++it)
-        if (it.key() != themeId && it.value() == old) return;
-    QFile::remove(scenePath(old));
-}
-QImage PreviewStore::image(const QString& key) {
+QImage PreviewStore::image(const QString& key, const QSize& size) {
+    const QString held = size.isValid() ? key + QStringLiteral("@%1x%2").arg(size.width()).arg(size.height()) : key;
     {
         QMutexLocker lock(&memMutex_);
-        const auto it = mem_.constFind(key);
+        const auto it = mem_.constFind(held);
         if (it != mem_.constEnd()) {
-            lru_.removeOne(key);
-            lru_.prepend(key);
+            lru_.removeOne(held);
+            lru_.prepend(held);
             return it.value();
         }
     }
-    QImage img(pathFor(key));
-    if (previewDebug()) std::fprintf(stderr, "[pv] decode %s %s\n", qPrintable(key), img.isNull() ? "missing" : "ok");
-    if (!img.isNull()) hold(key, img);
+    QElapsedTimer clock; clock.start();
+    QImage img(readPath(key));
+    if (!img.isNull() && size.isValid() && size != img.size())
+        img = img.scaled(size, Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
+    if (previewDebug()) std::fprintf(stderr, "[pv] decode %s at %dx%d %s in %.1f ms\n", qPrintable(key), img.width(), img.height(),
+                                     img.isNull() ? "missing" : "ok", clock.nsecsElapsed() / 1e6);
+    if (!img.isNull()) hold(held, img);
     return img;
 }
 void PreviewStore::hold(const QString& key, const QImage& img) {
@@ -155,16 +217,20 @@ void PreviewStore::hold(const QString& key, const QImage& img) {
     memBytes_ += img.sizeInBytes();
     while (memBytes_ > kMemBudget && lru_.size() > 1) memBytes_ -= mem_.take(lru_.takeLast()).sizeInBytes();
 }
+// a key's image at every size it is held
 void PreviewStore::drop(const QString& key) {
     QMutexLocker lock(&memMutex_);
-    if (!mem_.contains(key)) return;
-    memBytes_ -= mem_.take(key).sizeInBytes();
-    lru_.removeOne(key);
+    for (auto it = mem_.begin(); it != mem_.end();) {
+        if (it.key() == key || it.key().startsWith(key + QLatin1Char('@'))) {
+            memBytes_ -= it.value().sizeInBytes();
+            lru_.removeOne(it.key());
+            it = mem_.erase(it);
+        } else ++it;
+    }
 }
 QImage PreviewImageProvider::requestImage(const QString& id, QSize* size, const QSize& requestedSize) {
-    QImage img = store_ ? store_->image(id) : QImage();
-    if (!img.isNull() && requestedSize.isValid() && requestedSize != img.size())
-        img = img.scaled(requestedSize, Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
+    const bool sized = requestedSize.width() > 0 && requestedSize.height() > 0;
+    const QImage img = store_ ? store_->image(id, sized ? requestedSize : QSize()) : QImage();
     if (size) *size = img.size();
     return img;
 }
@@ -192,18 +258,12 @@ void PreviewStore::loadIndex() {
         if (e.contains("key")) index_[it.key()] = e.value("key").toString();
         else if (it.value().isString()) index_[it.key()] = it.value().toString();
         if (e.contains("body")) indexBody_[it.key()] = e.value("body").toString().toLatin1();
-        if (e.contains("scene")) sceneIndex_[it.key()] = e.value("scene").toString();
     }
 }
 void PreviewStore::writeIndex() const {
     QJsonObject o;
     for (auto it = index_.constBegin(); it != index_.constEnd(); ++it)
         o[it.key()] = QJsonObject{{"key", it.value()}, {"body", QString::fromLatin1(indexBody_.value(it.key()))}};
-    for (auto it = sceneIndex_.constBegin(); it != sceneIndex_.constEnd(); ++it) {
-        QJsonObject e = o.value(it.key()).toObject();
-        e["scene"] = it.value();
-        o[it.key()] = e;
-    }
     QFile f(dir_ + QStringLiteral("/index.json"));
     if (f.open(QIODevice::WriteOnly | QIODevice::Truncate)) f.write(QJsonDocument(o).toJson(QJsonDocument::Compact));
 }

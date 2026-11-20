@@ -110,7 +110,7 @@ Item {
                         check: reader.selection === r.key,
                         rule: i > 0 && m.get(i - 1).kind === "head", act: () => reader.select(r.key) })
         }
-        contextMenu.open(sx, sy, acts)
+        contextMenu.open(sx, sy, acts, undefined, undefined, true)
     }
 
     function importList() {

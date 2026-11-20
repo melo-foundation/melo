@@ -314,6 +314,31 @@ describe("plugin manager", () => {
     // and it contributes no sources despite being "running"
     expect(sourceList()).toEqual([]);
   });
+  it("logs a character the plugin splits across two writes whole", async () => {
+    const dir = join(root, "plugins", "splitter");
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, "main.js"), `export default function activate() {
+  process.stderr.write(Buffer.from([0x5a, 0x6f, 0xc3]));
+  setTimeout(() => process.stderr.write(Buffer.from([0xab, 0x0a])), 200);
+}\n`);
+    writeFileSync(join(dir, "manifest.json"), JSON.stringify({
+      id: "splitter", name: "Splitter", version: "1.0.0", apiVersion: 3,
+      capabilities: ["source"], entry: { sidecar: "main.js" },
+    }));
+    const errs: string[] = [];
+    const real = process.stderr.write.bind(process.stderr);
+    const spy = vi.spyOn(process.stderr, "write")
+      .mockImplementation((c: any, ...rest: any[]) => {
+        if (String(c).startsWith("[plugin:splitter]")) { errs.push(String(c)); return true; }
+        return real(c, ...rest);
+      });
+    try {
+      boot({ sample: false, splitter: true });
+      await until(() => errs.join("").includes("\n"));
+    } finally { spy.mockRestore(); }
+    const text = errs.map((e) => e.replace("[plugin:splitter] ", "")).join("");
+    expect(text).toBe("Zoë\n");
+  });
   it("disabling a qml-only plugin stops it without a process to kill", async () => {
     const qdir = join(root, "plugins", "qmlonly");
     mkdirSync(join(qdir, "ui"), { recursive: true });

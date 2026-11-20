@@ -22,6 +22,8 @@ constexpr int kMaxPictureSide = 8192;
 
 inline QString archiveSuffix() { return QStringLiteral(".melotheme"); }
 inline QString themeEntry() { return QStringLiteral("theme.json"); }
+// the theme's preview tile: preview/<key>.png
+inline QString tileFolder() { return QStringLiteral("preview/"); }
 
 // A copy of `theme` with every picture reference passed through `fn`.
 QJsonObject mapPictures(const QJsonObject& theme, const std::function<QString(const QString&)>& fn);
@@ -51,6 +53,7 @@ QString checkPicture(const QString& name, const QByteArray& bytes);
 struct Bundle {
     QJsonObject theme;
     QMap<QString, QByteArray> pictures;
+    QMap<QString, QByteArray> tiles;   // key -> png
     QString error;
 };
 bool looksLikeArchive(const QByteArray& bytes);
@@ -62,7 +65,8 @@ bool install(const Bundle& bundle, const QString& dir, QString* error);
 
 // The theme and every local picture it names, as one archive; `*count` is how
 // many pictures went in. Pictures under `ownDir` keep their names, others go
-// under pictures/.
-QByteArray pack(const QJsonObject& theme, const QString& ownDir, int* count);
+// under pictures/. `tileKey` and `tile`: the theme's preview tile, when it has one.
+QByteArray pack(const QJsonObject& theme, const QString& ownDir, int* count,
+                const QString& tileKey = {}, const QByteArray& tile = {});
 
 }   // namespace ThemeAssets

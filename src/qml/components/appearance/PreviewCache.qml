@@ -1,13 +1,16 @@
 pragma Singleton
 import QtQuick
 
-// Theme preview images: the cached PNG of a theme as it is now, or "" (a
-// miss, which the tile shows live in the same frame and asks to be baked).
+// Theme preview images: the PNG of a theme as saved, shipped or baked, or ""
+// (a miss, which the tile shows as a sketch). A theme without its current
+// image is baked, that one only.
 QtObject {
     readonly property int gen: typeof PreviewStore !== "undefined" && PreviewStore ? PreviewStore.generation : 0
     function image(themeId, dpr, w, h) {
         const dep = gen
-        return typeof PreviewStore !== "undefined" && PreviewStore ? PreviewStore.urlFor(themeId, dpr, w, h) : ""
+        if (typeof PreviewStore === "undefined" || !PreviewStore || !themeId) return ""
+        if (!PreviewStore.has(PreviewStore.key(themeId, dpr, w, h)) && bakes()) PreviewBaker.bakeAll([themeId], dpr, w, h, true)
+        return PreviewStore.urlFor(themeId, dpr, w, h)
     }
     function key(themeId, dpr, w, h) {
         return typeof PreviewStore !== "undefined" && PreviewStore ? PreviewStore.key(themeId, dpr, w, h) : ""

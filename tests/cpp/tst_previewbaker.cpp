@@ -14,6 +14,9 @@
 #include "SettingsStore.h"
 #include "SidecarService.h"
 #include "ThemeStore.h"
+#include "ThemeAssets.h"
+#include <QBuffer>
+#include <QJsonObject>
 
 // The app's `sidecar` as QML sees it: up, and every rpc counted
 class RpcProbe : public QObject {
@@ -64,16 +67,16 @@ private slots:
         baker_ = nullptr;
     }
 
-    void keyMovesWithARoleAndTheSize() {
+    // a theme's tile is one size; a style's picture is its own size and scale
+    void keyMovesWithARoleNotTheSize() {
         themes_->setActive(QStringLiteral("dark-default"));
         const QString k1 = store_->key(QStringLiteral("dark-default"), 1, 240, 150);
         QCOMPARE(store_->key(QStringLiteral("dark-default"), 1, 240, 150), k1);
-        QVERIFY(store_->key(QStringLiteral("dark-default"), 1, 216, 135) != k1);
-        QVERIFY(store_->key(QStringLiteral("dark-default"), 1.9, 240, 150) != k1);
-        themes_->setPaletteColor(QStringLiteral("card"), QStringLiteral("#ff00ff"));
-        QVERIFY(store_->key(QStringLiteral("dark-default"), 1, 240, 150) != k1);
-        themes_->discard();
-        QCOMPARE(store_->key(QStringLiteral("dark-default"), 1, 240, 150), k1);
+        QCOMPARE(store_->key(QStringLiteral("dark-default"), 1, 216, 135), k1);
+        QCOMPARE(store_->key(QStringLiteral("dark-default"), 1.9, 240, 150), k1);
+        const QString v = QStringLiteral("variant:background:bi-bg-gradient");
+        QVERIFY(store_->key(v, 1, 150, 84) != store_->key(v, 2, 150, 84));
+        QVERIFY(store_->key(v, 1, 150, 84) != store_->key(v, 1, 200, 84));
         // another theme's key does not move with the worn one's edits
         const QString l1 = store_->key(QStringLiteral("light"), 1, 240, 150);
         themes_->setPaletteColor(QStringLiteral("card"), QStringLiteral("#00ffff"));
@@ -81,23 +84,62 @@ private slots:
         themes_->discard();
     }
 
-    // a theme left with edits is pictured as its file has it, and worn again
-    // it draws that; a setting edit moves the worn theme's key too
-    void aThemeLeftDropsItsEditsFromItsKey() {
+    // the key is what is drawn: the theme, its font and the preview's code,
+    // never the app's version
+    void keyFollowsTheDrawingNotTheAppVersion() {
         themes_->setActive(QStringLiteral("dark-default"));
-        const QString plain = store_->key(QStringLiteral("dark-default"), 1, 240, 150);
-        const int gen = store_->generation();
+        const QString id = QStringLiteral("light");
+        const QString k = store_->key(id, 1, 240, 150);
+        const QString was = QCoreApplication::applicationVersion();
+        QCoreApplication::setApplicationVersion(QStringLiteral("99.1.2"));
+        QCOMPARE(store_->key(id, 1, 240, 150), k);
+        QCoreApplication::setApplicationVersion(was);
+        // a font is part of the theme
+        themes_->setThemeSetting(QStringLiteral("font"), QStringLiteral("DejaVu Serif"));
+        const QString serif = themes_->saveThemeAs(QStringLiteral("Serif"), {});
+        themes_->setThemeSetting(QStringLiteral("font"), QStringLiteral("DejaVu Sans Mono"));
+        const QString mono = themes_->saveThemeAs(QStringLiteral("Mono"), {});
+        QVERIFY(!serif.isEmpty() && !mono.isEmpty());
+        QVERIFY(store_->key(serif, 1, 240, 150) != store_->key(mono, 1, 240, 150));
+        themes_->setActive(QStringLiteral("dark-default"));
+        // the preview's code, as code.txt lists it
+        QTemporaryDir qml;
+        QDir().mkpath(qml.filePath(QStringLiteral("previews")));
+        const auto write = [&qml](const QString& rel, const QByteArray& body) {
+            QFile f(qml.filePath(rel));
+            QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Truncate));
+            f.write(body);
+        };
+        write(QStringLiteral("previews/code.txt"), "Drawn.qml\n");
+        write(QStringLiteral("Drawn.qml"), "Item {}");
+        write(QStringLiteral("Other.qml"), "Item {}");
+        store_->setQmlDir(qml.path());
+        const QString c1 = store_->key(id, 1, 240, 150);
+        QVERIFY(c1 != k);
+        write(QStringLiteral("Other.qml"), "Item { width: 3 }");
+        store_->setQmlDir(qml.path());
+        QCOMPARE(store_->key(id, 1, 240, 150), c1);
+        write(QStringLiteral("Drawn.qml"), "Item { width: 3 }");
+        store_->setQmlDir(qml.path());
+        QVERIFY(store_->key(id, 1, 240, 150) != c1);
+        store_->setQmlDir(QString());
+        QCOMPARE(store_->key(id, 1, 240, 150), k);
+    }
+
+    // a tile is the theme as saved: an edit moves no key, a save does
+    void anEditMovesNoKeyASaveDoes() {
+        themes_->setActive(QStringLiteral("dark-default"));
+        const QString mine = themes_->saveThemeAs(QStringLiteral("Mine"), {});
+        QCOMPARE(themes_->activeId(), mine);
+        const QString saved = store_->key(mine, 1, 240, 150);
         themes_->setThemeSetting(QStringLiteral("windowRadius"), 23);
-        QCOMPARE(themes_->settings().value(QStringLiteral("windowRadius")).toInt(), 23);
-        const QString radius = store_->key(QStringLiteral("dark-default"), 1, 240, 150);
-        QVERIFY(radius != plain);
         themes_->setPaletteColor(QStringLiteral("card"), QStringLiteral("#ff00ff"));
-        QVERIFY(store_->key(QStringLiteral("dark-default"), 1, 240, 150) != radius);
-        themes_->setActive(QStringLiteral("light"));
-        QCOMPARE(store_->key(QStringLiteral("dark-default"), 1, 240, 150), plain);
+        QCOMPARE(store_->key(mine, 1, 240, 150), saved);
+        const int gen = store_->generation();
+        QVERIFY(themes_->saveActive());
+        QVERIFY(store_->key(mine, 1, 240, 150) != saved);
         QVERIFY(store_->generation() != gen);   // the tiles ask again
         themes_->setActive(QStringLiteral("dark-default"));
-        QCOMPARE(store_->key(QStringLiteral("dark-default"), 1, 240, 150), plain);
     }
 
     // a picture asks the sidecar nothing: its title bar's account menu did, at every build
@@ -135,41 +177,34 @@ private slots:
         QVERIFY(QFile::exists(path));
         QVERIFY(path.startsWith(dir_.path()));   // under the config given, nowhere else
         const QImage img(path);
-        QCOMPARE(img.size(), QSize(240, 150));
-        QVERIFY(qAlpha(img.pixel(120, 75)) > 0);
+        QCOMPARE(img.size(), QSize(PreviewStore::kTileW, PreviewStore::kTileH));
+        QVERIFY(qAlpha(img.pixel(480, 300)) > 0);
         QVERIFY(!store_->urlFor(QStringLiteral("dark-default"), 1, 240, 150).isEmpty());
         // Light and Dark are different pictures
         QVERIFY(baker_->bakeNow(QStringLiteral("light"), 1, 240, 150));
         const QImage light(store_->pathFor(store_->key(QStringLiteral("light"), 1, 240, 150)));
-        QVERIFY(light.pixel(120, 75) != img.pixel(120, 75) || light.pixel(30, 20) != img.pixel(30, 20));
+        QVERIFY(light.pixel(480, 300) != img.pixel(480, 300) || light.pixel(120, 80) != img.pixel(120, 80));
     }
 
-    // a size or scale not baked yet shows the theme's image at the size it has,
-    // never nothing; another theme's image never stands in
-    void anotherSizeShowsTheImageItHas() {
+    // a tile is decoded and scaled once per size asked, then held: the
+    // provider answers without reading the file
+    void aTileIsScaledToTheSizeAsked() {
         if (!baker_->available()) QSKIP("no GL context here");
-        QVERIFY(baker_->bakeNow(QStringLiteral("dark-default"), 1, 240, 150));
-        const QString have = QStringLiteral("image://preview/") + store_->key(QStringLiteral("dark-default"), 1, 240, 150);
-        QCOMPARE(store_->urlFor(QStringLiteral("dark-default"), 1.9, 216, 135), have);
-        QVERIFY(store_->urlFor(QStringLiteral("midnight-blue"), 1.9, 216, 135).isEmpty());
-    }
-
-    // a bake is held decoded: the provider answers without reading the file
-    void aBakeIsHeldDecoded() {
-        if (!baker_->available()) QSKIP("no GL context here");
-        QVERIFY(baker_->bakeNow(QStringLiteral("light"), 1, 200, 125));
-        const QString key = store_->key(QStringLiteral("light"), 1, 200, 125);
+        QVERIFY(baker_->bakeNow(QStringLiteral("light"), 2, 200, 125));
+        const QString key = store_->key(QStringLiteral("light"), 1, 0, 0);
         const QImage onDisk(store_->pathFor(key));
+        QCOMPARE(onDisk.size(), QSize(PreviewStore::kTileW, PreviewStore::kTileH));
         PreviewImageProvider provider(store_);
         QSize size;
-        const QImage first = provider.requestImage(key, &size, {});
-        QCOMPARE(size, QSize(200, 125));
-        QCOMPARE(first.size(), onDisk.size());
-        const QRgb a = first.pixel(100, 62), b = onDisk.pixel(100, 62);
-        QVERIFY(qAbs(qRed(a) - qRed(b)) <= 2 && qAbs(qGreen(a) - qGreen(b)) <= 2 && qAbs(qBlue(a) - qBlue(b)) <= 2);
+        const QImage small = provider.requestImage(key, &size, QSize(400, 250));
+        QCOMPARE(size, QSize(400, 250));
+        QCOMPARE(small.size(), QSize(400, 250));
+        const QRgb a = small.pixel(200, 125), b = onDisk.pixel(480, 300);
+        QVERIFY(qAbs(qRed(a) - qRed(b)) <= 24 && qAbs(qGreen(a) - qGreen(b)) <= 24 && qAbs(qBlue(a) - qBlue(b)) <= 24);
+        QCOMPARE(provider.requestImage(key, &size, {}).size(), onDisk.size());
         // the file renamed away: still answered from memory
         QVERIFY(QFile::rename(store_->pathFor(key), store_->pathFor(key) + QStringLiteral(".away")));
-        QVERIFY(!provider.requestImage(key, &size, {}).isNull());
+        QVERIFY(!provider.requestImage(key, &size, QSize(400, 250)).isNull());
         QVERIFY(QFile::rename(store_->pathFor(key) + QStringLiteral(".away"), store_->pathFor(key)));
         QVERIFY(provider.requestImage(QStringLiteral("nosuchkey"), &size, {}).isNull());
     }
@@ -207,15 +242,73 @@ private slots:
     void aChangedThemeReplacesItsImage() {
         if (!baker_->available()) QSKIP("no GL context here");
         themes_->setActive(QStringLiteral("dark-default"));
-        const QString before = store_->pathFor(store_->key(QStringLiteral("dark-default"), 1, 240, 150));
+        // its own picture: one no other theme's index names
+        themes_->setPaletteColor(QStringLiteral("card"), QStringLiteral("#123456"));
+        const QString id = themes_->saveThemeAs(QStringLiteral("Changed"), {});
+        QVERIFY(baker_->bakeNow(id, 1, 240, 150));
+        const QString before = store_->pathFor(store_->key(id, 1, 240, 150));
         QVERIFY(QFile::exists(before));
         themes_->setPaletteColor(QStringLiteral("window"), QStringLiteral("#402040"));
-        QVERIFY(baker_->bakeNow(QStringLiteral("dark-default"), 1, 240, 150));
-        const QString after = store_->pathFor(store_->key(QStringLiteral("dark-default"), 1, 240, 150));
+        QVERIFY(themes_->saveActive());
+        QVERIFY(baker_->bakeNow(id, 1, 240, 150));
+        const QString after = store_->pathFor(store_->key(id, 1, 240, 150));
         QVERIFY(after != before);
         QVERIFY(QFile::exists(after));
         QVERIFY(!QFile::exists(before));
-        themes_->discard();
+        themes_->setActive(QStringLiteral("dark-default"));
+    }
+
+    // a tile that ships is used before any bake, and never written over
+    void aShippedTileIsFoundFirst() {
+        QTemporaryDir qml;
+        QDir().mkpath(qml.filePath(QStringLiteral("previews")));
+        QDir().mkpath(qml.filePath(QStringLiteral("themes/bundled/preview")));
+        store_->setQmlDir(qml.path());
+        const QString id = QStringLiteral("midnight-blue");
+        const QString key = store_->key(id, 1, 0, 0);
+        QVERIFY(!store_->has(key));
+        QImage tile(PreviewStore::kTileW, PreviewStore::kTileH, QImage::Format_RGB32);
+        tile.fill(QColor(10, 200, 30));
+        QVERIFY(tile.save(qml.filePath(QStringLiteral("previews/%1.png").arg(key))));
+        QImage other(tile);
+        other.fill(QColor(200, 10, 30));
+        QVERIFY(other.save(qml.filePath(QStringLiteral("themes/bundled/preview/%1.png").arg(QString(32, QLatin1Char('a'))))));
+        store_->setQmlDir(qml.path());
+        QVERIFY(store_->has(key));
+        QVERIFY(store_->has(QString(32, QLatin1Char('a'))));
+        QCOMPARE(store_->readPath(key), qml.filePath(QStringLiteral("previews/%1.png").arg(key)));
+        QCOMPARE(store_->urlFor(id, 2, 216, 135), QStringLiteral("image://preview/") + key);
+        QCOMPARE(store_->image(key, QSize(96, 60)).pixelColor(48, 30), QColor(10, 200, 30));
+        // a bake asked for it finds it there
+        baker_->bakeAll({id}, 2, 216, 135, true);
+        QVERIFY(!QFile::exists(store_->pathFor(key)));
+        store_->setQmlDir(QString());
+    }
+
+    // a theme's tile goes out with it and comes back under the new id; one
+    // not drawn by this melo is shown until this melo draws its own
+    void aTileTravelsWithItsTheme() {
+        QTemporaryDir qml;
+        store_->setQmlDir(qml.path());
+        QImage tile(PreviewStore::kTileW, PreviewStore::kTileH, QImage::Format_RGB32);
+        tile.fill(QColor(30, 60, 90));
+        QByteArray png;
+        { QBuffer b(&png); b.open(QIODevice::WriteOnly); tile.save(&b, "PNG"); }
+        QVERIFY(!store_->adopt(QStringLiteral("light"), QStringLiteral("../x"), png));
+        QVERIFY(!store_->adopt(QStringLiteral("light"), QString(32, QLatin1Char('b')), png.left(100)));
+        const QString foreign = QString(32, QLatin1Char('c'));
+        QVERIFY(store_->adopt(QStringLiteral("light"), foreign, png));
+        QVERIFY(store_->has(foreign));
+        QVERIFY(store_->key(QStringLiteral("light"), 1, 0, 0) != foreign);
+        QCOMPARE(store_->urlFor(QStringLiteral("light"), 1, 216, 135), QStringLiteral("image://preview/") + foreign);
+        // an archive carries it as preview/<key>.png, and a picture is not mistaken for it
+        const QByteArray zip = ThemeAssets::pack(QJsonObject{{"id", "t"}, {"palette", QJsonObject{}}}, QString(), nullptr, foreign, png);
+        const ThemeAssets::Bundle back = ThemeAssets::readArchive(zip);
+        QVERIFY2(back.error.isEmpty(), qPrintable(back.error));
+        QCOMPARE(back.tiles.keys(), QStringList{foreign});
+        QCOMPARE(back.tiles.value(foreign), png);
+        QVERIFY(back.pictures.isEmpty());
+        store_->setQmlDir(QString());
     }
 };
 

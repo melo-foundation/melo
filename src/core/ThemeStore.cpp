@@ -616,6 +616,8 @@ ThemeStore::ThemeStore(SettingsStore* settings, QObject* parent)
     : QObject(parent), settings_(settings) {
     themesDir_ = meloConfigDir() + QStringLiteral("/themes");
     presetsDir_ = meloConfigDir() + QStringLiteral("/presets");
+    // every change to the list is announced, and the next read rebuilds it
+    connect(this, &ThemeStore::themesChanged, this, [this] { themesStale_ = true; });
     defaults_ = defaultSettingsJson();
     builtIns_ = builtInThemes();
     loadUserThemes();
@@ -816,7 +818,10 @@ QString ThemeStore::activeName() const { const ListedTheme* e = listed(activeId_
 bool ThemeStore::activeBuiltIn() const { const ListedTheme* e = listed(activeId_); return e && e->builtIn; }
 
 QVariantList ThemeStore::themes() const {
-    QVariantList out;
+    if (!themesStale_) return themesCache_;
+    QVariantList& out = themesCache_;
+    out.clear();
+    themesStale_ = false;
     auto add = [&out](const QJsonObject& t) {
         out.append(QVariantMap{{"id", t["id"].toString()}, {"name", t["name"].toString()},
                                {"builtIn", t["builtIn"].toBool()},
@@ -1546,16 +1551,16 @@ bool ThemeStore::exportLive(const QString& path) {
     if (meloRefuseFromPlugin("ThemeBackend.exportLive")) return false;
     QJsonObject t = liveTheme(activeName(), {}, true);
     t["id"] = activeId_.isEmpty() ? QStringLiteral("theme") : activeId_;
-    return writeExport(t, path);
+    return writeExport(t, path, liveTile());
 }
 
-// A theme with local pictures goes out as one archive carrying them; one
-// without, as its .json.
-bool ThemeStore::writeExport(const QJsonObject& t, const QString& path) {
+// A theme with local pictures or a tile goes out as one archive carrying
+// them; one with neither, as its .json.
+bool ThemeStore::writeExport(const QJsonObject& t, const QString& path, const QPair<QString, QByteArray>& tile) {
     QString p = portalPath(path);
     int count = 0;
-    const QByteArray zip = ThemeAssets::pack(t, ThemeAssets::assetDir(themesDir_, t["id"].toString()), &count);
-    const bool archive = count > 0;
+    const QByteArray zip = ThemeAssets::pack(t, ThemeAssets::assetDir(themesDir_, t["id"].toString()), &count, tile.first, tile.second);
+    const bool archive = count > 0 || !tile.second.isEmpty();
     const QString suffix = archive ? ThemeAssets::archiveSuffix() : QStringLiteral(".json");
     for (const QString& other : {QStringLiteral(".json"), ThemeAssets::archiveSuffix()})
         if (other != suffix && p.endsWith(other, Qt::CaseInsensitive)) p.chop(other.size());
@@ -1580,7 +1585,14 @@ QString ThemeStore::picture(const QString& src, double dpr) const {
     return src;
 }
 
+// the worn theme's tile when what is on screen is the theme as saved
+QPair<QString, QByteArray> ThemeStore::liveTile() const {
+    if (dirty_ || !tileOut_ || activeId_.isEmpty()) return {};
+    return tileOut_(activeId_);
+}
+
 QString ThemeStore::exportSuffix() const {
+    if (!liveTile().second.isEmpty()) return ThemeAssets::archiveSuffix();
     for (const QString& ref : ThemeAssets::pictures(liveTheme(activeName(), {}, true))) {
         const QString path = ThemeAssets::localPath(ref);
         if (!path.isEmpty() && (QFileInfo::exists(path) || QFileInfo::exists(ThemeAssets::variant2x(path))))
@@ -1641,7 +1653,8 @@ bool ThemeStore::exportTheme(const QString& id, const QString& path) {
         }
         if (!layouts.isEmpty()) t["layouts"] = layouts;
     }
-    return writeExport(t, path);
+    // the tile of the theme as saved, never of unsaved edits
+    return writeExport(t, path, tileOut_ ? tileOut_(id.isEmpty() ? activeId_ : id) : QPair<QString, QByteArray>{});
 }
 
 // A file as a glyph entry, for the row that is about to write it into
@@ -1752,6 +1765,8 @@ QString ThemeStore::importTheme(const QString& path) {
     }
     userThemes_.append(t);
     writeUserTheme(t);
+    if (tileIn_)
+        for (auto it = bundle.tiles.constBegin(); it != bundle.tiles.constEnd(); ++it) tileIn_(id, it.key(), it.value());
 
     // A theme that brings a background brings a composition someone made, and
     // it would otherwise only be reachable by wearing the whole theme. Keep it

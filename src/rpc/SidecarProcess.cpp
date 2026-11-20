@@ -1,3 +1,4 @@
+#include <QProcessEnvironment>
 #include "SidecarProcess.h"
 #include "../core/paths.h"
 #include "NodeBootstrap.h"
@@ -124,7 +125,13 @@ void SidecarProcess::start() {
         return;
     }
     buf_.clear();
-    proc_.start(node, {bundle});
+    // Node keeps glibc's freed blocks and a 16 MB young generation: a 128 KB mmap
+    // threshold and a 4 MB semi-space hold the sidecar 16 MB lower at the same warm-up
+    QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
+    if (!env.contains(QStringLiteral("GLIBC_TUNABLES")))
+        env.insert(QStringLiteral("GLIBC_TUNABLES"), QStringLiteral("glibc.malloc.mmap_threshold=131072"));
+    proc_.setProcessEnvironment(env);
+    proc_.start(node, {QStringLiteral("--max-semi-space-size=4"), bundle});
     if (!proc_.waitForStarted(5000)) { emit permanentlyFailed("sidecar failed to start"); return; }
     emit started();
 }

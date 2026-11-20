@@ -225,7 +225,8 @@ Bundle readArchive(const QByteArray& bytes) {
         if (data.isEmpty()) { b.error = QStringLiteral("%1 in the archive is damaged.").arg(name); return b; }
         const QString why = checkPicture(name, data);
         if (!why.isEmpty()) { b.error = why; return b; }
-        b.pictures[name] = data;
+        if (name.startsWith(tileFolder(), Qt::CaseInsensitive)) b.tiles[QFileInfo(name).completeBaseName()] = data;
+        else b.pictures[name] = data;
     }
     QJsonParseError pe{};
     const QJsonDocument doc = QJsonDocument::fromJson(themeBytes, &pe);
@@ -307,7 +308,7 @@ bool install(const Bundle& bundle, const QString& dir, QString* error) {
     return true;
 }
 
-QByteArray pack(const QJsonObject& theme, const QString& ownDir, int* count) {
+QByteArray pack(const QJsonObject& theme, const QString& ownDir, int* count, const QString& tileKey, const QByteArray& tile) {
     const QString root = ownDir.isEmpty() ? QString() : ownDir + QLatin1Char('/');
     QHash<QString, QString> named;      // local path -> name in the archive
     QSet<QString> taken;
@@ -329,6 +330,7 @@ QByteArray pack(const QJsonObject& theme, const QString& ownDir, int* count) {
         const bool has2 = readPicture(variant2x(path), &data2);
         if (!has1 && !has2) return ref;
         QString name = !root.isEmpty() && path.startsWith(root) ? cleanName(path.mid(root.size())) : QString();
+        if (name.startsWith(tileFolder(), Qt::CaseInsensitive)) name.clear();   // the tile's folder
         if (name.isEmpty()) {
             const QFileInfo fi(path);
             const QString stem = QStringLiteral("pictures/") + fi.completeBaseName();
@@ -348,6 +350,7 @@ QByteArray pack(const QJsonObject& theme, const QString& ownDir, int* count) {
     ZipWriter zip;
     zip.add(themeEntry(), QJsonDocument(out).toJson(QJsonDocument::Indented));
     for (auto it = files.constBegin(); it != files.constEnd(); ++it) zip.add(it.key(), it.value());
+    if (!tileKey.isEmpty() && !tile.isEmpty()) zip.add(tileFolder() + tileKey + QStringLiteral(".png"), tile);
     return zip.finish();
 }
 

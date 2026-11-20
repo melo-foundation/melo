@@ -38,7 +38,8 @@ class AppImageUpdater : public QObject {
     Q_PROPERTY(QString errorKind READ errorKind NOTIFY changed)
     Q_PROPERTY(QString errorDetail READ errorDetail NOTIFY changed)
     // every tagged release above the running one, newest first:
-    // [{ label: "Alpha 4.1", date: "2026-10-04", body: <Markdown that loads nothing> }]
+    // [{ label: "Alpha 4.1", date: "2026-10-04", body: <Markdown that loads nothing>,
+    //    security: the notes carry a "**Security update.**" line }]
     Q_PROPERTY(QVariantList notes READ notes NOTIFY notesChanged)
     Q_PROPERTY(bool checking READ checking NOTIFY checkingChanged)
     // the last check's answer: "" | "current" | "available" | "failed"

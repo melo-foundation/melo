@@ -40,15 +40,11 @@ SelectHead {
         const sz = sp.dm.picSize(ids.length ? ids[0] : "")
         PreviewBaker.bakeAll(ids, host ? host.devicePixelRatio : 1, sz.w, sz.h, now)
     }
-    // baked ahead while the head shows, and again once the theme moves
+    // baked ahead while the head shows; a picture is of the worn theme as saved
     readonly property bool shown: visible && Window.window !== null && Window.window.visible
     Timer { id: ahead; interval: 400; onTriggered: if (sp.shown) sp.bake(false) }
     onShownChanged: if (shown) ahead.restart()
     onOptionsChanged: ahead.restart()
-    Connections {
-        target: typeof ThemeBackend !== "undefined" ? ThemeBackend : null
-        function onRevisionChanged() { ahead.restart() }
-    }
     onClicked: {
         const menu = sp.dm
         if (!menu) return

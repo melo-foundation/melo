@@ -255,10 +255,15 @@ new net.Socket({ fd: 3, readable: true, writable: false }).on("data", (d) => {
   const parts = buf.split("\\0"); buf = parts.pop();
   for (const m of parts) {
     const msg = JSON.parse(m);
-    if (msg.method === "Storage.getCookies")
-      out.write(JSON.stringify({ id: msg.id, result: { cookies: [
-        { domain: ".youtube.com", name: "SAPISID", value: "v", path: "/", expires: 0 },
+    if (msg.method === "Storage.getCookies") {
+      // the answer in two writes, split inside the e-acute
+      const b = Buffer.from(JSON.stringify({ id: msg.id, result: { cookies: [
+        { domain: ".youtube.com", name: "SAPISID", value: "v\u00e9", path: "/", expires: 0 },
         { domain: "accounts.google.com", name: "LSID", value: "g", path: "/", expires: 0 } ] } }) + "\\0");
+      const k = b.indexOf(0xc3) + 1;
+      out.write(b.subarray(0, k));
+      setTimeout(() => out.write(b.subarray(k)), 100);
+    }
     if (msg.method === "Browser.close") setTimeout(() => {
       fs.mkdirSync(udd + "/Default", { recursive: true });
       fs.writeFileSync(udd + "/Default/late", "x");
@@ -278,6 +283,7 @@ new net.Socket({ fd: 3, readable: true, writable: false }).on("data", (d) => {
     it("asks over a pipe, not a port, waits for Chrome to exit, then removes its copy", async () => {
       const cookies = await readChromeCookies(fake, data, 5000);
       expect(cookies.map((c) => c.name)).toEqual(["SAPISID", "LSID"]);
+      expect(cookies.map((c) => c.value)).toEqual(["v\u00e9", "g"]);
       const args = readFileSync(argsOut, "utf-8").split("\n");
       expect(args).toContain("--remote-debugging-pipe");
       expect(args.some((a) => a.startsWith("--remote-debugging-port"))).toBe(false);

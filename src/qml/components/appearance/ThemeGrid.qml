@@ -43,42 +43,16 @@ GridView {
     boundsBehavior: Flickable.StopAtBounds
     keyNavigationEnabled: true
     model: grid.themes
-    // every theme's image at the tile size the grid settles on, the ones in
-    // view first; once per size and per change to the themes
     readonly property real dpr: grid.Window.window ? grid.Window.window.devicePixelRatio : 1
-    // the tile size the images are asked at; moves only once the size settles
+    // the tile size the images are scaled to; moves only once the size settles
     property int bakeW: 0
     property int bakeH: 0
     function settled() {
         if (grid.tileW >= 40) { grid.bakeW = Math.floor(grid.tileW); grid.bakeH = Math.floor(grid.tileH) }
-        grid.bakeAll()
     }
-    function bakeAll() {
-        if (typeof PreviewBaker === "undefined" || !PreviewBaker || grid.tileW < 40 || !grid.visible) return
-        const ids = grid.themes.map(t => String(t.id))
-        const first = Math.max(0, grid.indexAt(1, grid.contentY + 1))
-        // the worn theme, then the ones in view, then the rest
-        const order = ids.slice(first).concat(ids.slice(0, first)).filter(id => id !== grid.currentId)
-        if (grid.currentId.length) order.unshift(grid.currentId)
-        PreviewBaker.bakeAll(order, grid.dpr, Math.floor(grid.tileW), Math.floor(grid.tileH))
-        if (typeof Settings === "undefined") return
-        const was = Settings.uiGet("themeTile", null), w = Math.floor(grid.tileW), h = Math.floor(grid.tileH)
-        if (!was || was.w !== w || was.h !== h || was.dpr !== grid.dpr)
-            Settings.uiSet("themeTile", ({ w: w, h: h, dpr: grid.dpr }))
-    }
-    // the width settles over a few layouts; only the last size is baked
+    // the width settles over a few layouts; only the last size is drawn
     Timer { id: settle; interval: 300; onTriggered: grid.settled() }
     onTileWChanged: settle.restart()
-    onDprChanged: settle.restart()
-    onThemesChanged: settle.restart()
-    onCurrentIdChanged: settle.restart()
-    // an edit to the worn theme is a new picture of it
-    Connections {
-        target: typeof ThemeBackend !== "undefined" ? ThemeBackend : null
-        function onRevisionChanged() { if (grid.visible) settle.restart() }
-        function onSettingsChanged() { if (grid.visible) settle.restart() }
-    }
-    onVisibleChanged: if (visible) settle.restart()
     property string wornBefore: ""
     property bool browsing: false
     delegate: Item {

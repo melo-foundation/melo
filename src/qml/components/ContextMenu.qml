@@ -34,6 +34,7 @@ Item {
     property Item owner: null   // the head that opened it, if one did
     // (host, x, y) -> one more row for the end of every menu, or null
     property var extraAct: null
+    function menuItemCount() { return menuRepeater.count }
     // A row's label sits between the same margins the row draws with, so it never
     // elides unless it is wider than the cap.
     function fitWidth(actionList) {
@@ -46,10 +47,11 @@ Item {
         }
         return Math.min(Theme.sp(420), Math.ceil(w))
     }
-    function open(x, y, actionList, host_, owner_) {
+    // picker: a list opened by a button, not a right-click, so no extra entries
+    function open(x, y, actionList, host_, owner_, picker) {
         const host = host_ || menuLayer.Window.window
         if (!host) return
-        if (extraAct) {
+        if (extraAct && picker !== true) {
             const more = extraAct(host, x, y)
             if (more) actionList = actionList.concat([Object.assign({ rule: actionList.length > 0 }, more)])
         }

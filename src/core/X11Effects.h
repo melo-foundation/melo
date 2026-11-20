@@ -91,3 +91,7 @@ bool x11SetKeepAbove(QWindow* w, bool on);
 // taskbar and pager (_NET_WM_STATE_SKIP_TASKBAR/SKIP_PAGER), set on each show.
 // No-op off xcb.
 void x11SkipTaskbar(const QStringList& titles);
+
+// A compositing manager owns _NET_WM_CM_S<screen> for the display's screen.
+// True off xcb.
+bool x11CompositorRunning();

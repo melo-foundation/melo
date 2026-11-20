@@ -117,33 +117,39 @@ static QVariantMap shiftedSettings(const QVariantMap& st, const QJsonArray& tint
 QVariantMap ThemeStore::themeResolved(const QString& id) const {
     // "variant:<kind>:<preset>": the worn theme with a style on it, for a
     // style's preview; a layout names the main bar's
-    if (id.startsWith(QLatin1String("variant:"))) {
-        const int a = id.indexOf(QLatin1Char(':')), b = id.indexOf(QLatin1Char(':'), a + 1);
-        if (b < 0) return themeResolved(activeId_);
-        const QString kind = id.mid(a + 1, b - a - 1), pid = id.mid(b + 1);
-        QVariantMap r = themeResolved(activeId_);
-        QVariantMap st = r.value("settings").toMap();
-        if (kind == QLatin1String("layout")) st[QStringLiteral("barMain")] = pid;
-        else {
-            const QJsonObject body = findPreset(kind, pid).value("body").toObject();
-            if (kind == QLatin1String("palette")) r[QStringLiteral("palette")] = drawnPalette(body, currentTints());
-            // what applying it would write: the master's opacity map, the menu's own
-            else {
-                const QVariantMap patch = presetPatch(kind, body, st);
-                for (auto it = patch.constBegin(); it != patch.constEnd(); ++it) st[it.key()] = it.value();
-            }
-        }
-        r[QStringLiteral("settings")] = st;
-        return r;
-    }
+    if (id.startsWith(QLatin1String("variant:"))) return withStyle(id, themeResolved(activeId_), currentTints());
     if (id == activeId_)
         return QVariantMap{{"palette", resolvedPalette_}, {"settings", shiftedSettings(shownSettings_, shownTints_)}};
+    return themeSaved(id);
+}
+// a theme as its file has it, edits on the worn one left out; a style on the
+// worn theme as saved
+QVariantMap ThemeStore::themeSaved(const QString& id) const {
+    if (id.startsWith(QLatin1String("variant:"))) return withStyle(id, themeSaved(activeId_), baseTints(activeId_));
     QJsonObject s = merged(defaults_, themeSettingsOf(findTheme(id)));
     // size and behaviour are the profile's, whichever theme is shown
     for (const char* p : {"size", "behaviour"})
         for (const QString& k : keysFor(QLatin1String(p)))
             if (mergedSettings_.contains(k)) s[k] = QJsonValue::fromVariant(mergedSettings_[k]);
     return QVariantMap{{"palette", themePalette(id)}, {"settings", shiftedSettings(s.toVariantMap(), baseTints(id))}};
+}
+QVariantMap ThemeStore::withStyle(const QString& id, QVariantMap r, const QJsonArray& tints) const {
+    const int a = id.indexOf(QLatin1Char(':')), b = id.indexOf(QLatin1Char(':'), a + 1);
+    if (b < 0) return r;
+    const QString kind = id.mid(a + 1, b - a - 1), pid = id.mid(b + 1);
+    QVariantMap st = r.value("settings").toMap();
+    if (kind == QLatin1String("layout")) st[QStringLiteral("barMain")] = pid;
+    else {
+        const QJsonObject body = findPreset(kind, pid).value("body").toObject();
+        if (kind == QLatin1String("palette")) r[QStringLiteral("palette")] = drawnPalette(body, tints);
+        // what applying it would write: the master's opacity map, the menu's own
+        else {
+            const QVariantMap patch = presetPatch(kind, body, st);
+            for (auto it = patch.constBegin(); it != patch.constEnd(); ++it) st[it.key()] = it.value();
+        }
+    }
+    r[QStringLiteral("settings")] = st;
+    return r;
 }
 
 // ---- the tree ------------------------------------------------------------------

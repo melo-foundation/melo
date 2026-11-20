@@ -5,6 +5,8 @@
 #include <QObject>
 #include <QVariantList>
 #include <QVariantMap>
+#include <QPair>
+#include <functional>
 
 class SettingsStore;
 class PictureBaker;
@@ -54,6 +56,12 @@ public:
     // Built-in themes with pictures: <dir>/<id>/theme.json, pictures beside it,
     // its "layouts" built in too. Call before the settings load.
     void addBundledThemes(const QString& dir);
+    // a theme's preview tile, {key, png}, into its export; and a tile an
+    // import brought, handed on under the theme's new id
+    using TileOut = std::function<QPair<QString, QByteArray>(const QString& id)>;
+    using TileIn = std::function<void(const QString& id, const QString& key, const QByteArray& png)>;
+    void setTileHooks(TileOut out, TileIn in) { tileOut_ = std::move(out); tileIn_ = std::move(in); }
+    QString themesDir() const { return themesDir_; }
 
     // The desktop changed its colours — re-resolve. See the System theme in
     // ThemeStore.cpp: its palette is sentinels, so it is only ever as current
@@ -299,6 +307,8 @@ public:
     QVariantMap nodeNames() const;
     // a theme's palette and settings as the app would resolve them, for a preview
     Q_INVOKABLE QVariantMap themeResolved(const QString& id) const;
+    // as themeResolved, without unsaved edits: what a preview tile draws
+    QVariantMap themeSaved(const QString& id) const;
     // a setting as drawn: its colours under the All colours shift the palette has
     Q_INVOKABLE QVariant drawnSetting(const QString& key) const;
 
@@ -326,7 +336,11 @@ signals:
 private:
     void foldLayoutOverrides(const QString& ownerThemeId, const QString& themeName);
     QJsonObject liveTheme(const QString& name, const QVariantMap& choices, bool embedLayouts) const;
-    bool writeExport(const QJsonObject& t, const QString& path);
+    bool writeExport(const QJsonObject& t, const QString& path, const QPair<QString, QByteArray>& tile = {});
+    TileOut tileOut_;
+    TileIn tileIn_;
+    QPair<QString, QByteArray> liveTile() const;
+    QVariantMap withStyle(const QString& id, QVariantMap r, const QJsonArray& tints) const;
     QJsonObject adoptPictures(const QJsonObject& t) const;
     bool layoutUsedElsewhere(const QString& layoutId, const QString& ownerThemeId) const;
     QString lastError_;
@@ -431,7 +445,10 @@ private:
     QJsonObject currentBody(const QString& kind) const;
     mutable QSet<QString> fontFamilies_;   // enumerating them is not cheap
     QJsonObject defaults_;            // defaultSettingsJson()
-    QList<QJsonObject> builtIns_;
+    QList<ListedTheme> builtIns_;
+    // themes() as last built: 13 QML readers each took a deep copy (+32 MB after Settings)
+    mutable QVariantList themesCache_;
+    mutable bool themesStale_ = true;
     QStringList bundledLayouts_;   // layout ids the bundled themes bring
     QList<QJsonObject> userThemes_;
     QString activeId_;

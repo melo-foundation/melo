@@ -133,6 +133,19 @@ Item {
             compare(root.lastRow, 2)
         }
 
+        // a right-click menu gets the window's extra entry; a picker opened by a button does not
+        function test_f_picker_has_no_extra() {
+            cm.close()
+            cm.extraAct = () => ({ label: "Edit appearance", act: () => {} })
+            cm.open(10, 10, [{ label: "One" }])
+            compare(cm.menuItemCount(), 2)
+            cm.close()
+            cm.open(10, 10, [{ label: "One" }], undefined, undefined, true)
+            compare(cm.menuItemCount(), 1)
+            cm.close()
+            cm.extraAct = null
+        }
+
         // a press anywhere else in the window closes it, and reaches what is there
         function test_d_press_outside_closes() {
             mouseClick(row, 20, 20, Qt.RightButton)

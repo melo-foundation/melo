@@ -705,6 +705,11 @@ int main(int argc, char** argv) {
     meloExtraStartup(qml, qmlDir, engine);
 #endif
     themeStore.addBundledThemes(qmlDir + QStringLiteral("/themes"));
+    previewStore.setQmlDir(qmlDir);
+    themeStore.setTileHooks([&previewStore](const QString& id) { return previewStore.tileOf(id); },
+                            [&previewStore](const QString& id, const QString& key, const QByteArray& png) {
+                                previewStore.adopt(id, key, png);
+                            });
     // theme preview tiles, baked off screen; after the engine, so it goes first
     PreviewBaker previewBaker(&qml, QUrl::fromLocalFile(qmlDir + "/components/appearance/ThemePreview.qml"),
                               &themeStore, &previewStore);

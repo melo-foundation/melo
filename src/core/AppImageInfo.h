@@ -107,4 +107,11 @@ inline QString safeMarkdown(QString md) {
     return md.trimmed();
 }
 
+// A security release's notes carry a "**Security update.**" line
+inline bool securityNotes(const QString& md) {
+    static const QRegularExpression line(QStringLiteral("^[ \\t>]*[*_]*[ \\t]*security update\\.?[ \\t]*[*_]*[ \\t\\r]*$"),
+                                         QRegularExpression::CaseInsensitiveOption | QRegularExpression::MultilineOption);
+    return line.match(md).hasMatch();
+}
+
 }   // namespace appimage

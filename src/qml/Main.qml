@@ -2866,11 +2866,13 @@ Window {
                     anchors.fill: visible ? parent : undefined
                     visible: PlayerState.view === 0
                     contextMenu: contextMenu
-                    trackMenu: (t, sx, sy) => root.openTrackMenu(t, sx, sy)
+                    trackMenu: (t, sx, sy, extra) => root.openTrackMenu(t, sx, sy, undefined, extra)
                     layout: root.trackLayout
                     onChangeLayout: (mode) => root.changeTrackLayout(mode)
                     onOpenPlaylist: (playlistId, title, album) => root.openPlaylistOrPlay(playlistId, title, album)
-                    onPlaylistMenu: (pid, title, album, sx, sy, creator) => root.openPlaylistMenu(pid, title, album, sx, sy, creator)
+                    onPlaylistMenu: (pid, title, album, sx, sy, creator, extra) => root.openPlaylistMenu(pid, title, album, sx, sy, creator, extra)
+                    onFeedbackFailed: (error, undo, retry) =>
+                        root.showError("feedback", "", ErrorText.feedback(error, undo), { error: error, undo: undo }, retry)
                 }
 
                 Loader {
@@ -3322,21 +3324,6 @@ Window {
     readonly property string wornThemeId: typeof ThemeBackend !== "undefined" ? ThemeBackend.activeId : ""
     onWornThemeIdChanged: Qt.callLater(root.noteWorn)
     function noteWorn() { ThemePrefs.wore(Settings, root.wornThemeId) }
-    // the theme tiles, baked while nothing happens, at the size Appearance last
-    // showed them: opening it finds them ready
-    Timer {
-        id: prebake
-        interval: 6000; running: true
-        onTriggered: {
-            const t = Settings.uiGet("themeTile", null)
-            if (!t || !(t.w > 0) || typeof PreviewBaker === "undefined" || !PreviewBaker) return
-            PreviewBaker.bakeAll(ThemeBackend.themes.map(x => String(x.id)), Number(t.dpr), Number(t.w), Number(t.h))
-        }
-    }
-    Connections {
-        target: ThemeBackend
-        function onThemesChanged() { prebake.restart() }
-    }
     Loader {
         id: eqLoader
         active: false
@@ -3386,8 +3373,9 @@ Window {
     }
 
     // Shared by search rows and library rows. No "Play" entry (clicking the row plays).
-    function openTrackMenu(t, sx, sy, host) {
-        contextMenu.open(sx, sy, trackActs(t), host)
+    // extra: rows after the track's own (a feed item's Not interested)
+    function openTrackMenu(t, sx, sy, host, extra) {
+        contextMenu.open(sx, sy, trackActs(t).concat(extra || []), host)
     }
     function trackActs(t) {
         const inLibrary = Library.isInLibrary(t.id)
@@ -4210,7 +4198,7 @@ Window {
     }
     // a playlist, album or single row's menu: what its click does not
     // creator: { channelId, channel, artists, artistIds } of the row, when it names one
-    function openPlaylistMenu(playlistId, title, album, sx, sy, creator) {
+    function openPlaylistMenu(playlistId, title, album, sx, sy, creator, extra) {
         const acts = []
         if (root.isSingle(album))
             acts.push({ label: "Open", act: () => root.openPlaylistView(playlistId, title, null, album) })
@@ -4224,7 +4212,7 @@ Window {
                         ? "https://music.youtube.com/browse/" + album.browseId
                         : "https://www.youtube.com/playlist?list=" + playlistId) })
         for (const a of root.creatorActs(creator)) acts.push(a)
-        contextMenu.open(sx, sy, acts)
+        contextMenu.open(sx, sy, acts.concat(extra || []))
     }
 
     // ---------- shortcuts (configurable) ----------

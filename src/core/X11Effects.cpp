@@ -1,5 +1,6 @@
 #include "X11Effects.h"
 #include "BlurSupport.h"
+#include "SplashShape.h"
 
 #include <QCoreApplication>
 #include <QDateTime>
@@ -589,4 +590,26 @@ void x11HideUntilDrawn(const QStringList& skip) {
     if (gate || !c || qEnvironmentVariable("MELO_X11_DRAW_GATE") == QLatin1String("0")) return;
     gate = new FirstFrameGate(c, skip);
     QCoreApplication::instance()->installEventFilter(gate);
+}
+
+bool x11CompositorRunning() {
+    xcb_connection_t* c = connection();
+    if (!c) return true;
+    // the screen Qt connected to: $DISPLAY's
+    char* host = nullptr;
+    int display = 0, screen = 0;
+    if (xcb_parse_display(nullptr, &host, &display, &screen)) std::free(host);
+    else screen = 0;
+    return x11CompositorOwned(screen, [c](const QByteArray& name) -> quint32 {
+        xcb_intern_atom_reply_t* a = xcb_intern_atom_reply(
+            c, xcb_intern_atom(c, false, quint16(name.size()), name.constData()), nullptr);
+        if (!a) return 0;
+        const xcb_atom_t atom = a->atom;
+        std::free(a);
+        xcb_get_selection_owner_reply_t* o = xcb_get_selection_owner_reply(
+            c, xcb_get_selection_owner(c, atom), nullptr);
+        const quint32 owner = o ? o->owner : 0;
+        std::free(o);
+        return owner;
+    });
 }

@@ -271,6 +271,29 @@ private slots:
         QVERIFY(shown(findIn(o.get(), "updateSkip")));
     }
 
+    // a security release carries a mark beside its version; the others none
+    void securityReleaseIsMarked() {
+        setUp(true);
+        updater_.state = "available";
+        updater_.version = "Alpha 5";
+        updater_.notes << QVariantMap { { "label", "Alpha 5" }, { "date", "2026-11-02" }, { "body", "- a change" } }
+                       << QVariantMap { { "label", "Alpha 4.1" }, { "date", "2026-10-25" },
+                                        { "body", "**Security update.**" }, { "security", true } }
+                       << QVariantMap { { "label", "Alpha 4" }, { "date", "2026-10-20" }, { "body", "- a change" },
+                                        { "security", false } };
+        std::unique_ptr<QObject> o(make("import QtQuick\nimport \"components\"\nUpdateNotesWindow { }"));
+        QVERIFY(o);
+        QMetaObject::invokeMethod(o.get(), "open");
+        QTest::qWait(50);
+        QList<bool> marks;
+        for (int i = 0; i < 3; ++i) {
+            QObject* m = findIn(o.get(), QStringLiteral("notesSecurity_%1").arg(i));
+            QVERIFY(m);
+            marks << shown(m);
+        }
+        QCOMPARE(marks, (QList<bool> { false, true, false }));
+    }
+
     // the window carries the download, Restart and a failure; closing it is Later
     // only while it offers
     void windowCarriesTheUpdate() {

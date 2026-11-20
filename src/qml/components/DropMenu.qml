@@ -244,6 +244,7 @@ Window {
                             anchors.fill: parent
                             visible: rowPic.url.length > 0
                             source: rowPic.url
+                            sourceSize: Qt.size(Math.round(rowPic.size.w * pop.dpr), Math.round(rowPic.size.h * pop.dpr))
                             asynchronous: false
                             smooth: true
                         }

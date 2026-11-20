@@ -20,7 +20,8 @@ function blank() {
              duration: 0, thumbnail: "", src: "youtube",
              isPlaylist: false, videoCount: 0, views: "", age: "",
              kind: "", year: 0, album: "", albumId: "", artists: "",
-             channelId: "", channelName: "", artistIds: "" }
+             channelId: "", channelName: "", artistIds: "",
+             feedback: "", notice: "", noticeUndo: "" }
 }
 
 function toRow(r) {
@@ -32,7 +33,9 @@ function toRow(r) {
              kind: r.kind || "", year: r.year || 0, album: r.album || "", albumId: r.albumId || "",
              artists: Array.isArray(r.artists) ? r.artists.join("\n") : "",
              channelId: r.channelId || "", channelName: r.channelName || "",
-             artistIds: Array.isArray(r.artistIds) ? r.artistIds.join("\n") : "" }
+             artistIds: Array.isArray(r.artistIds) ? r.artistIds.join("\n") : "",
+             // a signed-in feed item's Not interested and Don't recommend channel (feedfeedback.js)
+             feedback: r.feedback ? JSON.stringify(r.feedback) : "", notice: "", noticeUndo: "" }
 }
 
 // The ids a row carries, back on a track object for the player and the library

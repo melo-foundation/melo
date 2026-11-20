@@ -9,6 +9,7 @@ import "../components/homeempty.js" as HomeEmpty
 import "../components/report.js" as Report
 import "../components/errortext.js" as ErrorText
 import "../components/attach.js" as Attach
+import "../components/feedfeedback.js" as FeedFeedback
 
 // Home: YouTube source = topic chips + recommended feed
 // with continuations; YouTube Music source = mood chips + shelves of
@@ -21,7 +22,11 @@ Item {
     signal changeLayout(string mode)
     // album: a YouTube Music album's page, or null
     signal openPlaylist(string playlistId, string title, var album)
-    signal playlistMenu(string playlistId, string title, var album, real sceneX, real sceneY, var creator)
+    // extra: menu rows after the playlist's own
+    signal playlistMenu(string playlistId, string title, var album, real sceneX, real sceneY, var creator, var extra)
+    // a Not interested, Don't recommend channel or Undo that YouTube refused; retry sends it again
+    signal feedbackFailed(string error, bool undo, var retry)
+    property var rpc: (m, p, cb) => sidecar.rpc(m, p, cb)
 
     readonly property bool ytMusic: Settings.homeSource !== "youtube"
 
@@ -127,11 +132,7 @@ Item {
             if (wantMore) { Qt.callLater(fetchNextPage) }
             else flow = null
         } else {
-            for (const t of arr)
-                recModel.append({ placeholder: false, vid: t.id, title: t.title,
-                                  channel: t.channel || "", duration: t.duration || 0,
-                                  thumbnail: t.thumbnail || "", album: t.album || "",
-                                  channelId: t.channelId || "" })
+            for (const t of arr) recModel.append(SkeletonModel.toRow(t))
         }
     }
     function fetchNextPage() {
@@ -307,12 +308,44 @@ Item {
         return it.browseId ? { browseId: it.browseId, kind: (it.description || "").split(" • ")[0] } : null
     }
     function homeItemMenu(it, sx, sy) {
-        if (it.kind === "song") view.tileMenu(view.homeSongTile(it), sx, sy)
+        const extra = view.feedbackActs(it.feedback, "ytmusic", view.homeKey(it))
+        if (it.kind === "song") view.tileMenu(view.homeSongTile(it), sx, sy, extra)
         // an artist card is its own channel; an album's or playlist's is its byline's
         else view.playlistMenu(it.playlistId, it.title, view.homeAlbum(it), sx, sy,
                                { channelId: it.channelId || "", artistIds: it.artistIds || [],
                                  artists: it.kind === "artist" ? [] : (it.artists || []),
-                                 channel: it.kind === "artist" ? it.title : it.channel })
+                                 channel: it.kind === "artist" ? it.title : it.channel }, extra)
+    }
+    function homeKey(it) { return it.videoId || it.browseId || it.playlistId || it.channelId || "" }
+
+    // ---------- Not interested / Don't recommend channel ----------
+    // As YouTube does it: the item stays where it is, its place saying what YouTube
+    // answered, with Undo. A YouTube row keeps it in the model; a YouTube Music
+    // item, which is shelf data, in ytmNotices by homeKey.
+    property var ytmNotices: ({})
+    function feedbackActs(fb, service, key) {
+        if (!key) return []
+        return FeedFeedback.menuActs(fb, (e) => view.sendFeedback(e, service, key))
+    }
+    function sendFeedback(e, service, key) {
+        view.rpc("yt/feedback", { token: e.token, service: service }, (r) => {
+            if (!r.ok) { view.feedbackFailed(r.error || "", false, () => view.sendFeedback(e, service, key)); return }
+            view.setNotice(service, key, e.notice, e.undo)
+        })
+    }
+    function undoFeedback(service, key, undo) {
+        view.rpc("yt/feedback", { token: undo, service: service }, (r) => {
+            if (!r.ok) { view.feedbackFailed(r.error || "", true, () => view.undoFeedback(service, key, undo)); return }
+            view.setNotice(service, key, "", "")
+        })
+    }
+    function setNotice(service, key, notice, undo) {
+        if (service === "ytmusic") { ytmNotices = FeedFeedback.withNotice(ytmNotices, key, notice, undo); return }
+        for (let i = 0; i < recModel.count; i++) {
+            if (recModel.get(i).vid !== key) continue
+            recModel.setProperty(i, "notice", notice)
+            recModel.setProperty(i, "noticeUndo", undo || "")
+        }
     }
     function homeSongTile(it) {
         return { vid: it.videoId, title: it.title, channel: it.channel, duration: 0, thumbnail: it.thumbnail,
@@ -426,9 +459,11 @@ Item {
         if (m.vid.startsWith("RD")) view.openPlaylist(m.vid, m.title, null)
         else Player.playTrackData(view.tileTrack(m))
     }
-    function tileMenu(m, sx, sy) {
+    // extra: a YouTube Music song's feedback rows; a feed row brings its own
+    function tileMenu(m, sx, sy, extra) {
+        const fb = extra !== undefined ? extra : view.feedbackActs(m.feedback, "youtube", m.vid)
         if (!m.vid.startsWith("RD")) {
-            if (view.trackMenu) view.trackMenu(view.tileTrack(m), sx, sy)
+            if (view.trackMenu) view.trackMenu(view.tileTrack(m), sx, sy, fb)
             return
         }
         // a mix is not a track: it has no library, no metadata and nothing to
@@ -439,7 +474,7 @@ Item {
             { label: "Play", act: () => Player.startRadioPlaylist(m.vid) },
             { label: "Copy link", act: () => WindowCtl.copyToClipboard(
                         "https://www.youtube.com/playlist?list=" + m.vid) },
-        ])
+        ].concat(fb))
     }
 
     // First load waits for BOTH the sidecar AND the settings: the saved
@@ -689,9 +724,18 @@ Item {
             role: rma.containsMouse ? "hover" : ""
             readonly property bool faced: Theme.rowFaced
             onFacedChanged: Attach.sync(rrow, faced, "RowFace.qml", "rowFace")
-            Component.onCompleted: Attach.sync(rrow, faced, "RowFace.qml", "rowFace")
+            Component.onCompleted: {
+                Attach.sync(rrow, faced, "RowFace.qml", "rowFace")
+                if (notice.length > 0) Attach.sync(rrow, true, "FeedNotice.qml", "feedNotice")
+            }
+            // FeedNotice's host
+            readonly property string notice: model.notice || ""
+            readonly property string noticeUndo: model.noticeUndo || ""
+            onNoticeChanged: Attach.sync(rrow, notice.length > 0, "FeedNotice.qml", "feedNotice")
+            function undoFeedback() { view.undoFeedback("youtube", model.vid, noticeUndo) }
 
             Row {
+                visible: rrow.notice.length === 0
                 anchors.fill: parent
                 // The inset is the list row's padding; the compact row trims it,
                 // never past the edge.
@@ -869,7 +913,17 @@ Item {
             Binding on height { when: !rcell.pooled; value: recGrid.cellHeight
                                 restoreMode: Binding.RestoreNone }
 
+            // FeedNotice's host
+            readonly property string notice: model.notice || ""
+            readonly property string noticeUndo: model.noticeUndo || ""
+            readonly property bool noticeCard: true
+            readonly property bool noticeInset: true
+            onNoticeChanged: Attach.sync(rcell, notice.length > 0, "FeedNotice.qml", "feedNotice")
+            Component.onCompleted: if (notice.length > 0) Attach.sync(rcell, true, "FeedNotice.qml", "feedNotice")
+            function undoFeedback() { view.undoFeedback("youtube", model.vid, noticeUndo) }
+
             MediaTile {
+                visible: rcell.notice.length === 0
                 anchors.fill: parent
                 anchors.leftMargin: Theme.gap(4); anchors.rightMargin: Theme.gap(4)
                 anchors.bottomMargin: Theme.gap(8)
@@ -963,12 +1017,21 @@ Item {
                                 role: !ph && sMa.containsMouse ? "hover" : ""
                                 readonly property bool faced: Theme.rowFaced
                                 onFacedChanged: Attach.sync(sRow, faced, "RowFace.qml", "rowFace")
-                                Component.onCompleted: Attach.sync(sRow, faced, "RowFace.qml", "rowFace")
+                                Component.onCompleted: {
+                                    Attach.sync(sRow, faced, "RowFace.qml", "rowFace")
+                                    if (notice.length > 0) Attach.sync(sRow, true, "FeedNotice.qml", "feedNotice")
+                                }
+                                // FeedNotice's host
+                                readonly property var noticed: ph ? null : (view.ytmNotices[view.homeKey(modelData)] || null)
+                                readonly property string notice: noticed ? noticed.notice : ""
+                                readonly property string noticeUndo: noticed ? noticed.undo : ""
+                                onNoticeChanged: Attach.sync(sRow, notice.length > 0, "FeedNotice.qml", "feedNotice")
+                                function undoFeedback() { view.undoFeedback("ytmusic", view.homeKey(modelData), noticeUndo) }
                                 readonly property string sub: song ? modelData.channel + SkeletonModel.albumPart(modelData)
                                                               : (modelData.description || view.kindLabel(modelData.kind))
                                 Skeleton {
                                     id: sArt
-                                    visible: !songGrid.compact
+                                    visible: !songGrid.compact && sRow.notice.length === 0
                                     x: Theme.gap(4)
                                     anchors.verticalCenter: parent.verticalCenter
                                     height: sRow.song ? parent.height - Theme.gap(8) : Math.round(width * 9 / 16)
@@ -982,7 +1045,7 @@ Item {
                                             opacity: status === Image.Ready ? 1 : 0; Behavior on opacity { NumberAnimation { duration: 150 } } }
                                 }
                                 Column {
-                                    visible: !songGrid.compact
+                                    visible: !songGrid.compact && sRow.notice.length === 0
                                     anchors.left: sArt.right; anchors.leftMargin: Theme.gap(8)
                                     anchors.right: parent.right; anchors.rightMargin: Theme.gap(6)
                                     anchors.verticalCenter: parent.verticalCenter
@@ -999,7 +1062,7 @@ Item {
                                                    font { pixelSize: Theme.fs(11); family: Theme.fontFamily } }
                                 }
                                 Row {
-                                    visible: songGrid.compact
+                                    visible: songGrid.compact && sRow.notice.length === 0
                                     anchors.fill: parent
                                     anchors.leftMargin: Theme.inset("row", "left") + 2
                                     anchors.rightMargin: Theme.rowInset("right", 8)
@@ -1061,12 +1124,21 @@ Item {
                                 Component.onCompleted: {
                                     if (edge.length > 0) Attach.sync(pCard, true, "CardEdge.qml", "cardEdge")
                                     if (artFramed) Attach.sync(pCard, true, "CardArtEdge.qml", "cardArtEdge")
+                                    if (notice.length > 0) Attach.sync(pCard, true, "FeedNotice.qml", "feedNotice")
                                 }
+                                // FeedNotice's host
+                                readonly property var noticed: ph ? null : (view.ytmNotices[view.homeKey(modelData)] || null)
+                                readonly property string notice: noticed ? noticed.notice : ""
+                                readonly property string noticeUndo: noticed ? noticed.undo : ""
+                                readonly property bool noticeCard: true
+                                onNoticeChanged: Attach.sync(pCard, notice.length > 0, "FeedNotice.qml", "feedNotice")
+                                function undoFeedback() { view.undoFeedback("ytmusic", view.homeKey(modelData), noticeUndo) }
                                 readonly property real unit: width / 160
                                 function ins(name, side) { return (Theme.ts, Theme.cardInset(name, side) * unit) }
                                 readonly property real artIn: ins("cardArt", "left")
                                 Skeleton {
                                     id: pThumb
+                                    visible: pCard.notice.length === 0
                                     x: pCard.ins("cardArt", "left")
                                     y: pCard.ins("cardArt", "top")
                                     width: parent.width - x - pCard.ins("cardArt", "right")
@@ -1088,6 +1160,7 @@ Item {
                                 }
                                 // same fixed-design scaled text block as the rec grid
                                 Item {
+                                    visible: pCard.notice.length === 0
                                     readonly property real tscale: parent.width / 160
                                     x: pCard.ins("cardText", "left")
                                     anchors.top: pThumb.bottom

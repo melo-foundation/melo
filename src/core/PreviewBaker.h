@@ -4,7 +4,6 @@
 #include <QPointer>
 #include <QQueue>
 #include <QSize>
-#include <QThreadPool>
 #include <QTimer>
 #include <QUrl>
 #include <QVariantMap>
@@ -57,8 +56,8 @@ private:
 // Bakes a theme's preview tile (ThemePreview.qml) into PreviewStore off
 // screen: its own never-shown QQuickWindow driven by a QQuickRenderControl,
 // rendered into a texture and read back, one theme at a time, in the GUI
-// thread. The scene is kept (PreviewStore::scenePath), so another tile size
-// is scaled from it off the GUI thread. If the render path cannot start here,
+// thread: a theme's tile at PreviewStore::kTileW x kTileH whatever size is
+// asked, a style's picture at the size asked. If the render path cannot start here,
 // `available` goes false and the tiles grab their live preview instead.
 class PreviewBaker : public QObject {
     Q_OBJECT
@@ -68,25 +67,30 @@ public:
                  QObject* parent = nullptr);
     ~PreviewBaker() override;
     bool available() const { return available_; }
-    // queued; a theme already queued at that size is not queued twice
-    Q_INVOKABLE void bake(const QString& themeId, qreal dpr, int w, int h);
-    // every theme in `ids` without an image at that size, in that order, after
-    // what is queued; `now`: before it, waiting only for the pointer to rest.
-    // Those ids queued at another size are dropped.
-    Q_INVOKABLE void bakeAll(const QStringList& ids, qreal dpr, int w, int h, bool now = false);
+    // queued; a theme already queued is not queued twice
+    Q_INVOKABLE void bake(const QString& themeId, qreal dpr = 1, int w = 0, int h = 0);
+    // every theme in `ids` without an image, in that order, after what is
+    // queued; `now`: before it, waiting only for the pointer to rest. A style
+    // queued at another size is dropped.
+    Q_INVOKABLE void bakeAll(const QStringList& ids, qreal dpr = 1, int w = 0, int h = 0, bool now = false);
     // nothing queued is wanted now any more
     Q_INVOKABLE void calm();
     bool eventFilter(QObject* o, QEvent* e) override;
     // now, for tests and the queue: true when the PNG was written
     bool bakeNow(const QString& themeId, qreal dpr, int w, int h);
+    // Every built-in theme's tile written where it ships (PreviewStore::
+    // kTileFolder) and the files the preview drew from listed in code.txt;
+    // the number of tiles written, -1 on failure.
+    int exportTiles(const QString& qmlDir);
+    // key: the image's key as begin drew it
+    struct Job { QString id; qreal dpr; int w, h; bool urgent = false; QString key = {}; };
+    static Job job(const QString& id, qreal dpr, int w, int h, bool urgent);
 
 signals:
     void availableChanged();
     void baked(const QString& themeId);
 
 private:
-    // key and scene: the theme's keys as begin drew it
-    struct Job { QString id; qreal dpr; int w, h; bool urgent = false; QString key = {}, scene = {}; };
     bool begin(const Job& j, bool now);
     bool place();
     bool finish();
@@ -95,14 +99,14 @@ private:
     QQmlIncubationController incubation_;
     class QQmlIncubator* inc_ = nullptr;
     int slices_ = 0;
-    // a tile cut from the theme's stored scene, on pool_; false when it has none
-    bool scale(const Job& j);
-    QThreadPool pool_;
-    bool scaling_ = false;
     bool ensureScene();
     bool ensureTarget(const QSize& px, qreal dpr);
     void releaseTarget();
     void next();
+    void step();
+    void teardown();
+    QTimer rest_;   // the queue empty: the scene goes
+    int baked_ = 0, had_ = 0, failed_ = 0;   // this run's
     int pace() const;
     QQmlEngine* engine_;              // the app's: its context is copied
     QQmlEngine* own_ = nullptr;       // the baker's, with its own Theme
@@ -127,5 +131,6 @@ private:
     double buildMs_ = 0;
     QObject* playerState_ = nullptr;
     QTimer idle_;
+    class TraceFiles* trace_ = nullptr;   // the files the baker's engine loads, while exporting
     qint64 lastInput_ = 0;   // ms since epoch of the last pointer, key or window resize event
 };

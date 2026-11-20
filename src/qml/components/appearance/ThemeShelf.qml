@@ -71,31 +71,11 @@ Item {
             onMenuAt: (x, y) => shelf.menuRequested(themeId, shelfTile, Qt.point(x, y))
         }
     }
-    // the shelf's themes baked first, at the size every tile shares
     readonly property real dpr: shelf.Window.window ? shelf.Window.window.devicePixelRatio : 1
-    // the tile size the images are asked at; moves only once the size settles
+    // the tile size the images are scaled to; moves only once the size settles
     property int bakeW: 0
     property int bakeH: 0
-    function bake() {
-        if (shelf.tileW >= 40) { shelf.bakeW = shelf.tileW; shelf.bakeH = shelf.tileH }
-        if (typeof PreviewBaker === "undefined" || !PreviewBaker || !shelf.visible || shelf.tileW < 40) return
-        PreviewBaker.bakeAll(shelf.shown.map(t => String(t.id)), shelf.dpr, shelf.tileW, shelf.tileH)
-        if (typeof Settings === "undefined") return
-        const was = Settings.uiGet("themeTile", null)
-        if (!was || was.w !== shelf.tileW || was.h !== shelf.tileH || was.dpr !== shelf.dpr)
-            Settings.uiSet("themeTile", ({ w: shelf.tileW, h: shelf.tileH, dpr: shelf.dpr }))
-    }
-    // the width settles over a few layouts; only the last size is baked
-    Timer { id: settle; interval: 300; onTriggered: shelf.bake() }
-    readonly property string shownKey: shown.map(t => String(t.id)).join(",")
-    onShownKeyChanged: settle.restart()
+    // the width settles over a few layouts; only the last size is drawn
+    Timer { id: settle; interval: 300; onTriggered: if (shelf.tileW >= 40) { shelf.bakeW = shelf.tileW; shelf.bakeH = shelf.tileH } }
     onTileWChanged: settle.restart()
-    onDprChanged: settle.restart()
-    onVisibleChanged: if (visible) settle.restart()
-    // an edit or a discard is a new picture of the worn theme
-    Connections {
-        target: typeof ThemeBackend !== "undefined" ? ThemeBackend : null
-        function onRevisionChanged() { if (shelf.visible) settle.restart() }
-        function onSettingsChanged() { if (shelf.visible) settle.restart() }
-    }
 }

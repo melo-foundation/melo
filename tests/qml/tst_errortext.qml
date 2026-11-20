@@ -55,6 +55,16 @@ TestCase {
         verify(t.text.indexOf(data.raw) < 0, "the backend's line never shows")
     }
 
+    function test_feedback_says_which_way() {
+        const net = "Check your connection and try again."
+        compare(ErrorText.feedback("fetch failed", false).text, "YouTube didn't take the feedback. " + net)
+        compare(ErrorText.feedback("fetch failed", true).text, "The undo didn't go through. " + net)
+        compare(ErrorText.feedback("feedback 500", false).fix, "retry")
+        compare(ErrorText.feedback("feedback 401: not signed in", false).text,
+                "YouTube didn't accept the sign-in. Sign in to YouTube again.")
+        compare(ErrorText.feedback("feedback not processed", true).text, "The undo didn't go through.")
+    }
+
     function test_like_says_which_way_and_never_the_status_line() {
         const net = "Check your connection and try again."
         compare(ErrorText.like("fetch failed", "LIKE").text, "The like didn't go through. " + net)

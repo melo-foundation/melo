@@ -30,6 +30,15 @@
 
 namespace {
 void logLine(const QString& s) { std::fprintf(stderr, "[update] %s\n", qPrintable(s)); }
+
+// one release's section of the update window
+QVariantMap notesEntry(const QString& tag, const QJsonObject& rel) {
+    const QString body = rel.value("body").toString();
+    return { { "label", appimage::versionLabel(tag, rel.value("name").toString()) },
+             { "date", rel.value("published_at").toString().left(10) },
+             { "body", appimage::safeMarkdown(body) },
+             { "security", appimage::securityNotes(body) } };
+}
 }   // namespace
 
 // 0.N.P from alpha-N(.P), X.Y.Z from vX.Y.Z; null for a named channel
@@ -252,9 +261,7 @@ void AppImageUpdater::onRelease(const QByteArray& json) {
         return checkFailed(QStringLiteral("release %1 has no %2").arg(tag, info_.zsyncName));
     const QString name = rel.value("name").toString(), html = rel.value("html_url").toString();
     // the offered release's own notes, until the list of everything newer answers
-    const QVariantList own { QVariantMap { { "label", appimage::versionLabel(tag, name) },
-                                           { "date", rel.value("published_at").toString().left(10) },
-                                           { "body", appimage::safeMarkdown(rel.value("body").toString()) } } };
+    const QVariantList own { notesEntry(tag, rel) };
     QNetworkRequest req(zsyncUrl);
     req.setHeader(QNetworkRequest::UserAgentHeader, QByteArrayLiteral("melo"));
     QNetworkReply* r = get(req, zsync::kMaxControlBytes);
@@ -353,9 +360,7 @@ void AppImageUpdater::fetchNotes(const QVersionNumber& latest) {
             const QString tag = rel.value("tag_name").toString();
             const QVersionNumber tv = tagVersion(tag);
             if (tv.isNull() || tv > latest || (!current.isNull() && tv <= current)) continue;
-            found.append({ tv, QVariantMap { { "label", appimage::versionLabel(tag, rel.value("name").toString()) },
-                                             { "date", rel.value("published_at").toString().left(10) },
-                                             { "body", appimage::safeMarkdown(rel.value("body").toString()) } } });
+            found.append({ tv, notesEntry(tag, rel) });
         }
         if (found.isEmpty()) return;
         std::sort(found.begin(), found.end(), [](const auto& a, const auto& b) { return a.first > b.first; });

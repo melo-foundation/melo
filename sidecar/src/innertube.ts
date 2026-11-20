@@ -3,6 +3,7 @@ import { createHash } from "crypto";
 import type { CookieSource } from "./settings";
 import { getGuestCookies, clearGuestCache, captureResponseCookies, dumpBrowserCookies, hasSignInCookie, KeyringError, KEYRING_FAILED, withConsent } from "./guest-cookies";
 import { USER_AGENT } from "./platform";
+import { withFeedback, feedbackBody, feedbackProcessed, type Feedback } from "./feedback";
 
 interface Cookie {
   domain: string;
@@ -28,6 +29,7 @@ export interface SearchResult {
   albumId?: string;
   year?: number;
   explicit?: boolean;     // YouTube Music's E badge
+  feedback?: Feedback;    // a signed-in feed item's Not interested and Don't recommend channel
 }
 
 export interface ChipItem {
@@ -447,6 +449,7 @@ export interface HomeItem {
   albumId?: string;
   year?: number;
   browseId?: string;    // an album's MPRE page
+  feedback?: Feedback;  // a signed-in home item's Not interested and Don't recommend channel
 }
 export interface HomeSection { title: string; items: HomeItem[] }
 export interface HomeChip { text: string; params: string; isSelected: boolean }
@@ -623,7 +626,7 @@ function parseChipsFromContinuation(data: any): ChipItem[] {
   return [];
 }
 
-function parseChipContinuationResponse(data: any, count: number): { tracks: SearchResult[]; continuation?: string } {
+export function parseChipContinuationResponse(data: any, count: number): { tracks: SearchResult[]; continuation?: string } {
   const results: SearchResult[] = [];
   let continuation: string | undefined;
   const actions = data?.onResponseReceivedActions;
@@ -695,19 +698,20 @@ function parseRichItemVideo(item: any): SearchResult | null {
   // Old format: videoRenderer
   const vr = content.videoRenderer;
   if (vr?.videoId) {
-    return withChannelId({
+    return withFeedback(withChannelId({
       id: vr.videoId,
       title: decodeTitle(vr.title?.runs?.[0]?.text || ""),
       channel: vr.ownerText?.runs?.[0]?.text || "",
       duration: parseDuration(vr.lengthText?.simpleText || ""),
       thumbnail: pickThumb(vr.thumbnail?.thumbnails),
-    }, runsChannelId(vr.ownerText?.runs) || runsChannelId(vr.longBylineText?.runs));
+    }, runsChannelId(vr.ownerText?.runs) || runsChannelId(vr.longBylineText?.runs)), vr.menu);
   }
 
   // New format: lockupViewModel
   const lvm = content.lockupViewModel;
   if (lvm?.contentId) {
-    return parseLockupVideo(lvm);
+    const v = parseLockupVideo(lvm);
+    return v && withFeedback(v, lvm);
   }
 
   return null;
@@ -1226,6 +1230,33 @@ export async function setRating(videoId: string, rating: Rating, cookieSource: C
   if (!res.ok) throw new Error(`like ${res.status}`);
 }
 
+// One feed item's feedback, or its undo, on the service whose feed issued the
+// token; an unprocessed answer is the call's error.
+export async function sendFeedback(token: string, service: DataSource, cookieSource: CookieSource, browser: string, profile: string): Promise<void> {
+  if (!token) throw new Error("no feedback token");
+  const body = feedbackBody(token);
+  const origin = service === "ytmusic" ? MUSIC_ORIGIN : "https://www.youtube.com";
+  const headers = await buildHeaders(origin, cookieSource, browser, profile);
+  // feedback tokens belong to a signed-in feed: no request without the account
+  if (!headers["Authorization"]) throw new Error("feedback 401: not signed in");
+  if (service === "ytmusic") {
+    if (!feedbackProcessed(await musicPost("feedback", body, cookieSource, browser, profile)))
+      throw new Error("feedback not processed");
+    return;
+  }
+  headers["User-Agent"] = USER_AGENT;
+  const res = await fetch(`${origin}/youtubei/v1/feedback?prettyPrint=false`, {
+    method: "POST",
+    headers,
+    body: JSON.stringify({ context: { client: {
+      clientName: "WEB", clientVersion: "2.20260301.00.00", hl: localePref().hl, gl: localePref().gl,
+    } }, ...body }),
+  });
+  if (res.status === 401 && cookieSource === "browser") forgetBrowser(browser);
+  if (!res.ok) throw new Error(`feedback ${res.status}`);
+  if (!feedbackProcessed(await res.json())) throw new Error("feedback not processed");
+}
+
 /** Next page of the related list, from the token the previous page ended on. */
 export async function fetchNextContinuation(token: string, cookieSource: CookieSource, browser: string, profile: string): Promise<{ suggestions: SearchResult[]; continuation: string }> {
   const origin = "https://www.youtube.com";
@@ -1413,6 +1444,12 @@ function lastThumb(t: any): string {
 }
 
 function parseHomeItem(it: any): HomeItem | null {
+  const item = homeItemOf(it);
+  const r = it?.musicResponsiveListItemRenderer || it?.musicTwoRowItemRenderer;
+  return item && withFeedback(item, r?.menu);
+}
+
+function homeItemOf(it: any): HomeItem | null {
   const song = it?.musicResponsiveListItemRenderer;
   if (song) {
     const cols = song.flexColumns || [];
