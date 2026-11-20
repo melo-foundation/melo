@@ -116,14 +116,23 @@ function linkMap(): Map<string, LinkedIds> {
   return links;
 }
 
-/** Records what a creator's other ids are; {} for a channel that has none. */
-export function setLinks(id: string, ids: LinkedIds): void {
-  if (!CHANNEL_ID.test(id)) return;
+/** Records what a creator's other ids are; {} for a channel that has none. True when it changed. */
+export function setLinks(id: string, ids: LinkedIds): boolean {
+  if (!CHANNEL_ID.test(id)) return false;
   const m = linkMap();
-  m.set(id, clean({ id, ids }).ids ?? {});
+  const next = clean({ id, ids }).ids ?? {};
+  const was = m.get(id);
+  if (was && JSON.stringify(was) === JSON.stringify(next)) return false;
+  // a page that names fewer ids does not take back what another named
+  if (was && Object.keys(next).length < Object.keys(was).length && Object.entries(next).every(([k, v]) => (was as any)[k] === v)) return false;
+  m.set(id, next);
   mkdirSync(dir(), { recursive: true, mode: 0o700 });
   writeFileAtomic(linksFile(), JSON.stringify({ version: 1, links: Object.fromEntries(m) }, null, 1));
+  return true;
 }
+
+/** Whether a lookup for this id has been made. */
+export function hasLinks(id: string): boolean { return linkMap().has(id); }
 
 /**
  * Drops the links of channels no identity lists any more: every own list and
@@ -141,7 +150,7 @@ export function pruneLinks(): number {
     catch { return 0; }   // a list that will not read: keep everything
   }
   for (const c of lists.values()) for (const x of c.channels) used.add(x.id);
-  const drop = [...m.keys()].filter((k) => !used.has(k));
+  const drop = [...m.entries()].filter(([k, v]) => !used.has(k) && !Object.values(v).some((x) => used.has(String(x)))).map(([k]) => k);
   if (!drop.length) return 0;
   for (const k of drop) m.delete(k);
   writeFileAtomic(linksFile(), JSON.stringify({ version: 1, links: Object.fromEntries(m) }, null, 1));
@@ -170,6 +179,9 @@ function nameMap(): Map<string, string> {
 }
 
 /** Records the name a creator's page gives it in the current language, under each of its ids. */
+/** Whether a creator's page has named it in the current language. */
+export function hasName(id: string): boolean { return nameMap().has(id); }
+
 export function setName(ids: string[], name: string): void {
   const n = String(name ?? "").trim();
   const m = nameMap();

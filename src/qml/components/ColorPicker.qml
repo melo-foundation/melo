@@ -193,8 +193,18 @@ MeloWindow {
     function editTint(id, at) {
         const t = tintById(id)
         if (!t) return
-        if (!tintPicker) tintPicker = Qt.createComponent("ColorPicker.qml").createObject(picker, { transientParent: picker, single: true })
-        tintPicker.open(String(t.colour), ({ at: at, tint: t,
+        if (!tintPicker) tintPicker = Qt.createComponent("ColorPicker.qml").createObject(picker, { transientParent: picker, openedFrom: picker, single: true })
+        const refreshParent = () => {
+            const unchanged = skipUnchanged && valueText(currentValue()) === openedText
+            const r = editRef
+            if (r) {
+                const col = ThemeBackend.tintColour(r, alpha)
+                if (col.length) { const was = loading; loading = true; loadOnWheel(Qt.color(col)); loading = was; syncHex(true) }
+            }
+            if (unchanged) openedText = valueText(currentValue())
+            else if (previewCb) sendPreview(previewValue())
+        }
+        tintPicker.open(String(t.entry || t.colour), ({ at: at, tint: t,
             preview: (c) => ThemeBackend.previewTint(String(id), String(c)),
             commit: (c) => { ThemeBackend.setTint(String(id), String(c)); refreshParent() },
             afterCommit: refreshParent }))
@@ -211,6 +221,7 @@ MeloWindow {
     // colour of their own follow too: the layer is the thing chosen.
     function followTint(id) {
         if (wholePart) { wholeTint = id; tintWholePart(id); return }
+        if (pictureTintable) { followPicture(id); return }
         const layerWide = editing < 0 && stops.length > 0
         if (!id.length) {
             setEditRef(null)
@@ -219,9 +230,36 @@ MeloWindow {
         }
         const r = ThemeBackend.tintRef(id, current.toString())
         if (!r.ref) return
+        desktopEntry = ""
         setEditRef(r.ref)
         if (layerWide) stopRefs = stops.map((c, i) => { const q = ThemeBackend.tintRef(id, String(c)); return q.ref && !q.grey ? q.ref : (stopRefs[i] || null) })
         livePreview()
+    }
+    // An image layer follows a tint through its modifiable colour (params.from):
+    // the picture's pixels near it move as the tint moves (Photoshop's Replace
+    // Color). The layer's colour is that colour, so nothing moves until the tint does.
+    readonly property bool pictureTintable: tintable && sourceMode === "image"
+    readonly property string pictureFrom: stOwn.from !== undefined ? String(stOwn.from) : ""
+    readonly property real pictureRange: stOwn.range !== undefined ? Number(stOwn.range) : 0.35
+    function followPicture(id) {
+        if (!id.length) {
+            setEditRef(null)
+            const o = Object.assign({}, stOwn); delete o.from; delete o.range; stOwn = o
+            livePreview(); return
+        }
+        const t = tintById(id)
+        setPictureColour(pictureFrom.length ? pictureFrom : (t ? String(t.colour) : current.toString()), id)
+    }
+    function setPictureColour(hex, id) {
+        const c = Qt.color(hex)
+        const opaque = Qt.rgba(c.r, c.g, c.b, 1).toString()
+        const r = ThemeBackend.tintRef(id, opaque)
+        if (!r.ref) return
+        desktopEntry = ""
+        setEditRef(r.ref)
+        const was = loading; loading = true; loadOnWheel(Qt.rgba(c.r, c.g, c.b, alpha)); loading = was
+        const o = Object.assign({}, stOwn); o.from = opaque; stOwn = o
+        syncHex(true); livePreview()
     }
     // an offset moved: the colour is the tint's at that offset
     function setOffset(key, v) {
@@ -370,7 +408,7 @@ MeloWindow {
         // that has a base colour and leaves the rest alone. Dyeing only the
         // selected one would leave the others contradicting it.
         if (!advanced) {
-            const c = current.toString()
+            const c = baseOut(current)
             for (let i = 0; i < out.length; ++i) {
                 if (i === layerAt) continue
                 const src = Theme.sourceOf(out[i])
@@ -539,7 +577,18 @@ MeloWindow {
         sat = cur.hsvSaturation
         val = cur.hsvValue
         alpha = cur.a
+        const named = raw !== null && typeof raw === "object" ? raw.colour : raw
+        desktopEntry = Theme.isSystem(named) ? named : ""
+        desktopHex = current.toString()
         loading = was
+    }
+    // A desktop sentinel stays one until the base colour is moved off it, so the
+    // role keeps following the desktop.
+    property string desktopEntry: ""
+    property string desktopHex: ""
+    function baseOut(c) {
+        const h = c.toString()
+        return desktopEntry.length > 0 && h === desktopHex ? desktopEntry : h
     }
     // A plain colour stays a string, anything more is an object: the v2 grammar
     // ("blend:multiply:adaptive:h,l,s,a") makes Qt.color() return invalid and stops
@@ -547,9 +596,9 @@ MeloWindow {
     function layerValue() {
         if (sourceMode === "colour" && layerOpacity >= 1 && layerPhase <= 0
             && blendMode === "normal" && layerMask === "all" && layerSpace === "window")
-            return baseRef ? ({ colour: current.toString(), tint: baseRef }) : current.toString()
-        const o = ({ colour: colour1.toString() })
-        if (baseRef && needsColour) o.tint = baseRef
+            return baseRef ? ({ colour: baseOut(current), tint: baseRef }) : baseOut(current)
+        const o = ({ colour: baseOut(colour1) })
+        if (baseRef && (needsColour || sourceMode === "image")) o.tint = baseRef
         if (blendMode !== "normal") o.blend = blendMode
         if (layerOpacity < 1) o.opacity = Number(layerOpacity.toFixed(2))
         if (layerPhase > 0) o.phase = Number(layerPhase.toFixed(2))
@@ -627,6 +676,11 @@ MeloWindow {
         muted = layers.map(() => false)
         layerAt = advanced ? 0 : firstDyeable()
         loadLayer(layers[layerAt])
+        // a desktop colour is the desktop's tint, followed at no offset
+        if (tintable && !wholePart && Theme.isSystem(entry)) {
+            const t = ThemeBackend.desktopTint(String(entry))
+            if (t.length) followTint(t)
+        }
         syncHex(true); livePreview()
         entryFrom = stamp === false ? "" : String(id)
         loading = false
@@ -1288,7 +1342,7 @@ MeloWindow {
                         objectName: "pickerSource"
                         width: parent.width
                         spacing: Theme.gap(4)
-                        visible: picker.tintable && picker.needsColour
+                        visible: picker.tintable && (picker.needsColour || picker.pictureTintable)
                         readonly property string from: picker.wholePart ? picker.wholeTint : (picker.editRef ? String(picker.editRef.id) : "")
                         InkText { text: "Colour from"; ink: "textDim"; height: Theme.ctl(22); verticalAlignment: Text.AlignVCenter
                                   font { pixelSize: Theme.fs(11); family: Theme.fontFamily } }
@@ -1310,14 +1364,16 @@ MeloWindow {
                             }
                         }
                         PushButton { objectName: "fromNew"; height: Theme.ctl(22); fontSize: 10; label: "New tint…"
-                                     onClicked: picker.followTint(ThemeBackend.addTint(picker.current.toString(), "")) }
+                                     onClicked: picker.followTint(ThemeBackend.addTint(picker.pictureTintable && picker.pictureFrom.length
+                                                                                       ? picker.pictureFrom : picker.current.toString(), "")) }
                     }
                     // ---- a colour from a tint: the tint, the offsets, the colour they give ----
                     Column {
                         objectName: "pickerTinted"
                         width: parent.width
                         spacing: Theme.gap(6)
-                        visible: picker.tintable && picker.needsColour && !picker.ownControls && (picker.editRef !== null || picker.wholeTint.length > 0)
+                        visible: picker.tintable && (picker.needsColour || picker.pictureTintable) && !picker.ownControls
+                                 && (picker.editRef !== null || picker.wholeTint.length > 0)
                         Row {
                             spacing: Theme.gap(6)
                             readonly property var t: picker.tintById(picker.wholePart ? picker.wholeTint : (picker.editRef ? picker.editRef.id : ""))
@@ -1365,6 +1421,81 @@ MeloWindow {
                             Rectangle { anchors.verticalCenter: parent.verticalCenter; width: Theme.ctl(40); height: Theme.ctl(22); radius: Theme.radiusSm
                                         color: picker.current; border.width: 1; border.color: Theme.border }
                             InkText { anchors.verticalCenter: parent.verticalCenter; text: picker.current.toString(); ink: "textDim"
+                                      font { pixelSize: Theme.fs(11); family: Theme.fontFamily } }
+                        }
+                    }
+                    // ---- a picture following a tint: the colour in it that moves, and the range round it ----
+                    Column {
+                        id: picCol
+                        objectName: "pickerPictureColour"
+                        width: parent.width
+                        spacing: Theme.gap(6)
+                        visible: picker.pictureTintable && picker.editRef !== null && !picker.wholePart
+                        property bool picking: false
+                        onVisibleChanged: if (!visible) picking = false
+                        Row {
+                            width: parent.width
+                            height: Theme.ctl(22)
+                            spacing: Theme.gap(6)
+                            InkText { width: Theme.sp(70); anchors.verticalCenter: parent.verticalCenter; text: "Colour"; ink: "textDim"
+                                      font { pixelSize: Theme.fs(11); family: Theme.fontFamily } }
+                            Rectangle { objectName: "pictureFromSwatch"; anchors.verticalCenter: parent.verticalCenter
+                                        width: Theme.ctl(40); height: Theme.ctl(22); radius: Theme.radiusSm
+                                        color: picker.pictureFrom.length ? picker.pictureFrom : "transparent"
+                                        border.width: 1; border.color: Theme.border }
+                            InkText { anchors.verticalCenter: parent.verticalCenter; text: picker.pictureFrom; ink: "textDim"
+                                      font { pixelSize: Theme.fs(11); family: Theme.fontFamily } }
+                            PushButton { objectName: "pictureFromPick"; anchors.verticalCenter: parent.verticalCenter
+                                         height: Theme.ctl(22); fontSize: 10; label: "Pick"
+                                         active: picCol.picking; onClicked: picCol.picking = !picCol.picking }
+                        }
+                        // the picture to pick from, its pixels square
+                        Surface {
+                            objectName: "pictureFromSample"
+                            visible: picCol.picking
+                            width: parent.width
+                            height: Theme.ctl(96)
+                            role: "input"; borderRole: "border"; borderWidth: 1
+                            radius: Theme.radiusSm
+                            clip: true
+                            Image {
+                                id: sample
+                                anchors.fill: parent
+                                anchors.margins: Theme.gap(3)
+                                fillMode: Image.PreserveAspectFit
+                                smooth: false
+                                asynchronous: true
+                                source: picCol.picking && typeof ThemeBackend !== "undefined" ? ThemeBackend.picture(picker.stSrc, 2) : ""
+                            }
+                            MouseArea {
+                                anchors.fill: parent
+                                cursorShape: Qt.CrossCursor
+                                enabled: sample.status === Image.Ready
+                                onClicked: (m) => {
+                                    const p = mapToItem(sample, m.x, m.y)
+                                    const fx = (p.x - (sample.width - sample.paintedWidth) / 2) / sample.paintedWidth
+                                    const fy = (p.y - (sample.height - sample.paintedHeight) / 2) / sample.paintedHeight
+                                    if (fx < 0 || fx > 1 || fy < 0 || fy > 1) return
+                                    const c = ThemeBackend.pictureColour(picker.stSrc, fx, fy)
+                                    if (!c.length) return
+                                    picker.setPictureColour(c, String(picker.editRef.id))
+                                    picCol.picking = false
+                                }
+                            }
+                        }
+                        Row {
+                            objectName: "pictureRange"
+                            width: parent.width
+                            height: Theme.ctl(22)
+                            spacing: Theme.gap(6)
+                            InkText { width: Theme.sp(70); anchors.verticalCenter: parent.verticalCenter; text: "Range"; ink: "textDim"
+                                      font { pixelSize: Theme.fs(11); family: Theme.fontFamily } }
+                            MSlider { width: parent.width - Theme.sp(70) - Theme.sp(48) - 2 * Theme.gap(6); anchors.verticalCenter: parent.verticalCenter
+                                      from: 0.05; to: 1; step: 0.01; value: picker.pictureRange
+                                      onLiveChanged: if (dragging) picker.setOption("range", live)
+                                      onCommitted: (x) => picker.setOption("range", x) }
+                            InkText { width: Theme.sp(48); anchors.verticalCenter: parent.verticalCenter; horizontalAlignment: Text.AlignRight; ink: "text"
+                                      text: picker.pictureRange.toFixed(2)
                                       font { pixelSize: Theme.fs(11); family: Theme.fontFamily } }
                         }
                     }

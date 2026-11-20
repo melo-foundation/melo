@@ -1244,6 +1244,11 @@ int main(int argc, char** argv) {
         maybeAskForPlugins();
     });
     QObject::connect(&settings, &SettingsStore::loadedChanged, &app, maybeAskForPlugins);
+    // the sidecar's background id lookups wait while something plays
+    QObject::connect(&playerState, &PlayerState::isPlayingChanged, &subscriptions,
+                     [&] { subscriptions.setPlaying(playerState.isPlaying()); });
+    QObject::connect(&sidecar, &SidecarService::readyChanged, &subscriptions,
+                     [&] { if (sidecar.ready()) subscriptions.setPlaying(playerState.isPlaying()); });
     QObject::connect(&settings, &SettingsStore::changed, &app, [&] {
         maybeAskForPlugins();
         rebuildUiPlugins();

@@ -160,6 +160,49 @@ function moreOf(header: any, shelf: any): { browseId: string; params: string } |
   return be?.browseId ? { browseId: be.browseId, params: be.params || "" } : undefined;
 }
 
+/** Field 3 of a share entity (base64url protobuf): the artist's Topic id; "" when it has none. */
+export function shareEntityId(serialized: unknown): string {
+  if (typeof serialized !== "string" || !serialized) return "";
+  let bytes: Buffer;
+  try { bytes = Buffer.from(decodeURIComponent(serialized).replace(/-/g, "+").replace(/_/g, "/"), "base64"); }
+  catch { return ""; }
+  const varint = (at: number): [number, number] => {
+    let v = 0, shift = 0;
+    while (at < bytes.length) { const b = bytes[at++]; v += (b & 0x7f) * 2 ** shift; shift += 7; if (!(b & 0x80)) break; }
+    return [v, at];
+  };
+  for (let i = 0; i < bytes.length;) {
+    const [key, a] = varint(i);
+    const field = Math.floor(key / 8), wire = key % 8;
+    if (wire === 0) { i = varint(a)[1]; continue; }
+    if (wire === 1) { i = a + 8; continue; }
+    if (wire === 5) { i = a + 4; continue; }
+    if (wire !== 2) return "";
+    const [len, b] = varint(a);
+    if (field === 3) { const id = bytes.subarray(b, b + len).toString("utf-8"); return /^UC[\w-]{22}$/.test(id) ? id : ""; }
+    i = b + len;
+  }
+  return "";
+}
+
+/**
+ * The header's ids alone: the subscribe button's channel (the OAC, else the
+ * artist's own) and the Topic id from its share entity, an MPAD discography
+ * link as the fallback.
+ */
+export function parseArtistIds(data: any): { header: MusicArtistPage["header"]; subscribeId: string; topicId: string } {
+  const h = data?.header || {};
+  const imm = h.musicImmersiveHeaderRenderer, vis = h.musicVisualHeaderRenderer;
+  const hdr = imm || vis || (Object.keys(h).length ? Object.values(h)[0] as any : null);
+  let topicId = shareEntityId(hdr?.shareEndpoint?.shareEntityEndpoint?.serializedShareEntity);
+  if (!topicId && imm) {
+    const m = /"browseId":"MPAD(UC[\w-]{22})"/.exec(JSON.stringify(data?.contents ?? ""));
+    if (m) topicId = m[1];
+  }
+  return { header: imm ? "immersive" : vis ? "visual" : hdr ? "other" : "none",
+           subscribeId: hdr?.subscriptionButton?.subscribeButtonRenderer?.channelId || "", topicId };
+}
+
 export function parseMusicArtistPage(data: any): MusicArtistPage {
   const h = data?.header || {};
   const imm = h.musicImmersiveHeaderRenderer, vis = h.musicVisualHeaderRenderer;
@@ -176,7 +219,7 @@ export function parseMusicArtistPage(data: any): MusicArtistPage {
     views: "",
     banner: artistBanner(pickThumb(hdr?.thumbnail?.musicThumbnailRenderer?.thumbnail?.thumbnails, 1080)),
     avatar: musicThumb(vis?.foregroundThumbnail?.musicThumbnailRenderer?.thumbnail?.thumbnails),
-    topicId: "",
+    topicId: imm ? parseArtistIds(data).topicId : "",
     sections: [],
   };
   const contents = data?.contents?.singleColumnBrowseResultsRenderer?.tabs?.[0]?.tabRenderer?.content
@@ -336,7 +379,8 @@ export function normalizeCreator(askedId: string, ytm: MusicArtistPage | null, w
   } else if (ytm && ytm.sections.length && ytm.sections.every((s) => s.key === "episodes" || s.key === "podcasts")) {
     kind = "podcast";
   }
-  const id = ids.oac || (kind === "topic" ? ids.topic! : askedId);
+  // the subscribe target is the page's own subscribe button, never a Topic id it also names
+  const id = (ytm?.header === "immersive" && ytm.subscribeId) || ids.oac || (kind === "topic" ? ids.topic! : askedId);
   return {
     id, kind,
     name: (web?.musicArtistName || ytm?.name || web?.name || "").trim(),
@@ -465,11 +509,15 @@ export function withOriginalNames(page: MusicArtistPage, orig: MusicArtistPage):
 }
 
 /** The language to ask again in for original names, or "" when the page already has them. */
-function namesLanguage(ytm: MusicArtistPage | null): string {
+export function namesLanguage(ytm: MusicArtistPage | null): string {
   if (!ytm) return "";
   const lang = originalLanguage(pageNames(ytm));
   return lang && lang.split("-")[0] !== localePref().hl.split("-")[0] ? lang : "";
 }
+
+// told of every artist page read, so its ids are learnt without asking again
+let pageListener: ((asked: string, ids: { header: string; subscribeId: string; topicId: string }) => void) | null = null;
+export function onCreatorPage(f: typeof pageListener): void { pageListener = f; }
 
 export async function resolveFull(id: string, who: Ident): Promise<Resolved> {
   // cached per language: the names come back in it
@@ -490,6 +538,9 @@ export async function resolveFull(id: string, who: Ident): Promise<Resolved> {
   let web = webData ? parseWebChannelPage(webData) : null;
   if (!ytm && !web) throw new Error(`no page for ${id}`);
   const creator = normalizeCreator(id, ytm, web);
+  if (ytm && pageListener) {
+    try { pageListener(id, { header: ytm.header, subscribeId: ytm.subscribeId, topicId: ytm.topicId }); } catch { /* links only */ }
+  }
   // the channel page names a Topic channel in the user's language too: the original wins
   if (lang && ytm?.name) creator.name = ytm.name.trim();
   if (lang) creator.lang = lang;

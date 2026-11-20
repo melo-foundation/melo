@@ -10,6 +10,7 @@
 
 class SettingsStore;
 class PictureBaker;
+namespace PictureBake { struct Pic; }
 
 // Theme system backend; the role model is at the top of ThemeStore.cpp, the
 // format in ThemeFormat. Built-in themes are compiled in; user themes are
@@ -128,6 +129,9 @@ public:
     // The picture to load for `src` at device ratio `dpr`: above 1, a local x.png's
     // x@2x.png when there is one (Qt reads an @2x file at half its pixel size).
     Q_INVOKABLE QString picture(const QString& src, double dpr) const;
+    // the colour of a local picture at (x, y), 0..1 across it, read from its
+    // @2x when there is one: #rrggbb, or "" where it is transparent or unread
+    Q_INVOKABLE QString pictureColour(const QString& src, double x, double y) const;
 
     // An SVG as a glyph entry: {ok: true, entry: {vb, ink, fill, sw, paths}}
     // or {ok: false, error} — the settings row shows the error as it is.
@@ -202,6 +206,8 @@ public:
     // While the picker is open. setPaletteColor is a settings write, so
     // driving it from a drag would be a write per mouse move. This moves the
     // resolved palette only: the interface repaints and nothing is saved.
+    // "systemaccent[:x]" or "system:<role>" as the colour it is now; "" otherwise
+    Q_INVOKABLE QString systemColour(const QString& sentinel) const;
     Q_INVOKABLE void previewPaletteColor(const QString& key, const QVariant& value);
     Q_INVOKABLE void previewPalette(const QVariant& values);
     // Cancel: a picker's preview goes, the store drawn as it is; false when none is shown
@@ -226,7 +232,7 @@ public:
     // ---- the kind tree ---------------------------------------------------------
     // A node at a reach: selector is a node or a legacy role, scope "" for
     // everywhere, part "" for the face or "edge". chain is the item's scopes,
-    // innermost first, for the winner. {key, from, set, colour, grey, tint, entry}
+    // innermost first, for the winner. {key, from, set, colour, grey, tint, entry, refs}
     Q_INVOKABLE QVariantMap nodeValue(const QString& selector, const QString& scope,
                                       const QString& part, const QStringList& chain = {}) const;
     Q_INVOKABLE void setNode(const QString& selector, const QString& scope, const QString& part,
@@ -271,8 +277,12 @@ public:
 
     // ---- tints --------------------------------------------------------------------
     // The theme's named tints (A, B, … or what they are renamed), each
-    // {id, name, colour, shift: {l, c, h}, places, roles}.
+    // {id, name, colour, entry, desktop, shift: {l, c, h}, places, roles}:
+    // colour as it draws, entry as written ("systemaccent:#x" for a desktop one).
     QVariantList tints() const;
+    // the tint of a desktop colour ("systemaccent[:x]", "system:<role>"), made
+    // when the theme has none; its id
+    Q_INVOKABLE QString desktopTint(const QString& sentinel);
     Q_INVOKABLE void setTint(const QString& id, const QString& colour);
     // what the tint adds to every place: lightness, chroma ×, hue °
     // mode "set": h is the hue every place takes; else h turns the hue
@@ -368,6 +378,11 @@ private:
     QJsonArray currentTints() const;
     bool tintsDirty() const;
     void writeTints(const QJsonArray& list);
+    // a desktop tint's id in `list`, appended when missing
+    QString desktopTintIn(QJsonArray& list, const QString& kind) const;
+    // an entry with each desktop-coloured slot following its desktop tint; the
+    // tints it makes are written
+    QVariant followingDesktop(const QVariant& entry);
     void writeOverrides(const QVariantMap& set, const QStringList& unset = {});
     bool overridesHold(const QVariantMap& set) const;
     QJsonValue literalsAt(const QString& key, const QJsonValue& e) const;
@@ -459,13 +474,14 @@ private:
     QJsonArray shownTints_;   // the tints resolvedPalette_ was drawn with, a preview's included
     bool paletteQueued_ = false;   // an apply is already on the event loop
     QVariantMap mergedSettings_;      // defaults <- theme.settings <- ui.*
-    // Pictures under the All colours shift: what QML reads is the drawn
-    // palette and the settings with each picture swapped for its baked copy
+    // Pictures under the All colours shift or following a colour: what QML
+    // reads is the drawn palette and the settings with each picture swapped
+    // for its baked copy
     PictureBaker* baker_ = nullptr;
     bool previewShown_ = false;   // a picker's preview is drawn, not the store
     QVariantMap lastDrawn_;           // drawnPalette's last result, pictures as the theme names them
     QVariantMap shownSettings_;       // mergedSettings_ with baked pictures
-    QStringList pictureSources() const;
+    QList<PictureBake::Pic> pictureSources() const;
     QVariantMap withPictures(const QVariantMap& palette) const;
     QVariantMap withSettingPictures(const QVariantMap& settings) const;
     void wantPictures();

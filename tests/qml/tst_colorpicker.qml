@@ -620,6 +620,40 @@ Item {
             compare(committed.from, "t9")
         }
 
+        // A Desktop swatch writes the desktop's sentinel, not its colour today,
+        // and keeps it until the colour is moved off it by hand.
+        function test_a_desktop_swatch_writes_the_sentinel() {
+            open(460, 460, 1, "opal", [])
+            picker.setAdvanced(false)
+            picker.open("#112233", ({ commit: v => committed = v, adaptive: true }))
+            openShelf()
+            const bodyItem = findChild(shelf(), "swatchShelfBody")
+            const accent = Theme.desktop.highlight.toString().slice(0, 7)
+            const sw = findChild(bodyItem, "desktopSwatch_Accent")
+            verify(sw !== null && sw.visible)
+            mouseClick(sw, sw.width / 2, Theme.ctl(20))
+            wait(30)
+            compare(picker.currentValue(), "systemaccent:" + accent)
+            compare(picker.current.toString(), accent, "the wheel shows the desktop's colour")
+            mouseClick(part("pickerAccept"))
+            compare(committed, "systemaccent:" + accent)
+
+            picker.open("system:window", ({ commit: v => committed = v, adaptive: true }))
+            wait(30)
+            compare(picker.current.toString(), Theme.desktop.window.toString())
+            mouseClick(part("pickerAccept"))
+            compare(committed, "system:window", "opened and kept: still the desktop's")
+
+            picker.open("system:text", ({ commit: v => committed = v, adaptive: true }))
+            wait(30)
+            picker.loadOnWheel(Qt.color("#ff0000")); picker.livePreview()
+            mouseClick(part("pickerAccept"))
+            compare(committed, "#ff0000", "moved by hand: its own colour now")
+            compare(Theme.entryLabel("system:window"), "desktop window")
+            compare(Theme.colorOf("systemaccent:#000000", "#ffffff").toString(), accent)
+            shelf().visible = false
+        }
+
         // A theme travels with the swatches its own roles were stamped with,
         // so on another machine the shelf they came from is not needed. They
         // land here read-only beside the profile's, and promoting one COPIES

@@ -5,6 +5,12 @@
  "palette": {
   "window": {
    "colour": "#36393d",
+   "tint": {
+    "id": "metal",
+    "l": 0.0,
+    "dc": 0.0,
+    "hue": 255.55
+   },
    "source": "brushed",
    "space": "item",
    "params": {
@@ -21,6 +27,12 @@
    "layers": [
     {
      "colour": "#36393d",
+     "tint": {
+      "id": "metal",
+      "l": 0.0,
+      "dc": 0.0,
+      "hue": 255.55
+     },
      "source": "brushed",
      "space": "item",
      "params": {
@@ -56,6 +68,12 @@
    "layers": [
     {
      "colour": "#36393d",
+     "tint": {
+      "id": "metal",
+      "l": 0.0,
+      "dc": 0.0,
+      "hue": 255.55
+     },
      "source": "brushed",
      "space": "item",
      "params": {
@@ -91,6 +109,12 @@
    "layers": [
     {
      "colour": "#3a3d41",
+     "tint": {
+      "id": "metal",
+      "l": 0.0154,
+      "dc": -0.0001,
+      "hue": 255.54
+     },
      "source": "brushed",
      "space": "item",
      "params": {
@@ -122,11 +146,35 @@
     }
    ]
   },
-  "panel": "#26282b",
-  "panelHeader": "#2a2c30",
+  "panel": {
+   "colour": "#26282b",
+   "tint": {
+    "id": "metal",
+    "l": -0.0672,
+    "dc": -0.0019,
+    "hue": 258.36
+   }
+  },
+  "panelHeader": {
+   "colour": "#2a2c30",
+   "tint": {
+    "id": "metal",
+    "l": -0.0505,
+    "dc": -0.0003,
+    "hue": 264.45
+   }
+  },
   "page": {
    "layers": [
-    "#1b1d20",
+    {
+     "colour": "#1b1d20",
+     "tint": {
+      "id": "metal",
+      "l": -0.1133,
+      "dc": -0.0016,
+      "hue": 258.36
+     }
+    },
     {
      "colour": "#0b0c0d",
      "mask": "edge",
@@ -156,13 +204,43 @@
     }
    ]
   },
-  "skeleton": "#2a2d31",
-  "hover": "#121315",
+  "skeleton": {
+   "colour": "#2a2d31",
+   "tint": {
+    "id": "metal",
+    "l": -0.0474,
+    "dc": 0.0003,
+    "hue": 255.57
+   }
+  },
+  "hover": {
+   "colour": "#121315",
+   "tint": {
+    "id": "metal",
+    "l": -0.1567,
+    "dc": -0.0037,
+    "hue": 264.46
+   }
+  },
   "selected": {
    "layers": [
-    "#2a2d31",
     {
-     "colour": "#ffa632",
+     "colour": "#2a2d31",
+     "tint": {
+      "id": "metal",
+      "l": -0.0474,
+      "dc": 0.0003,
+      "hue": 255.57
+     }
+    },
+    {
+     "colour": "#ffb444",
+     "tint": {
+      "id": "amber",
+      "l": 0.0,
+      "c": 1.0,
+      "h": 0.0
+     },
      "mask": "edge",
      "maskDist": 1.0
     }
@@ -191,10 +269,26 @@
    ]
   },
   "card::edge": "#0a0b0c",
-  "cardSelected::edge": "#ffa632",
+  "cardSelected::edge": {
+   "colour": "#ffb444",
+   "tint": {
+    "id": "amber",
+    "l": 0.0,
+    "c": 1.0,
+    "h": 0.0
+   }
+  },
   "cardArt::edge": "#24c4c8ce",
   "badge": "#050404",
-  "badgeInk": "#ffb444",
+  "badgeInk": {
+   "colour": "#ffb444",
+   "tint": {
+    "id": "amber",
+    "l": 0.0,
+    "c": 1.0,
+    "h": 0.0
+   }
+  },
   "primaryFace": {
    "layers": [
     "#00000000",
@@ -390,9 +484,51 @@
       "speed": 0,
       "scale": 2,
       "angle": 0,
-      "src": "pictures/icon-lit.png",
+      "src": "pictures/icon-rest.png",
       "fit": 4,
       "anchor": 4
+     }
+    },
+    {
+     "colour": "#391c00",
+     "tint": {
+      "id": "amber",
+      "l": -0.56,
+      "c": 0.42,
+      "h": -11.95
+     },
+     "source": "image",
+     "space": "item",
+     "params": {
+      "speed": 0,
+      "scale": 2,
+      "angle": 0,
+      "fit": 4,
+      "anchor": 4,
+      "src": "pictures/lens/icon-lens-amber.png",
+      "from": "#391c00",
+      "range": 1.0
+     }
+    },
+    {
+     "colour": "#ff9a30",
+     "tint": {
+      "id": "amber",
+      "l": -0.0472,
+      "c": 1.089,
+      "h": -11.95
+     },
+     "source": "image",
+     "space": "item",
+     "params": {
+      "speed": 0,
+      "scale": 2,
+      "angle": 0,
+      "src": "pictures/icon-led-amber.png",
+      "fit": 4,
+      "anchor": 4,
+      "from": "#ff9a30",
+      "range": 1.0
      }
     }
    ]
@@ -415,8 +551,24 @@
     }
    ]
   },
-  "newDot": "#ffa632",
-  "lyricCurrent": "#ffb444",
+  "newDot": {
+   "colour": "#ffb444",
+   "tint": {
+    "id": "amber",
+    "l": 0.0,
+    "c": 1.0,
+    "h": 0.0
+   }
+  },
+  "lyricCurrent": {
+   "colour": "#ffb444",
+   "tint": {
+    "id": "amber",
+    "l": 0.0,
+    "c": 1.0,
+    "h": 0.0
+   }
+  },
   "lyricRest": "#9a9ea3",
   "row": {
    "layers": [
@@ -569,13 +721,63 @@
       "speed": 0,
       "scale": 2,
       "angle": 0,
-      "src": "pictures/tog-lit.png",
+      "src": "pictures/tog-rest.png",
       "fit": 5,
       "anchor": 4,
       "sliceLeft": 26,
       "sliceTop": 20,
       "sliceRight": 20,
       "sliceBottom": 20
+     }
+    },
+    {
+     "colour": "#391c00",
+     "tint": {
+      "id": "amber",
+      "l": -0.56,
+      "c": 0.42,
+      "h": -11.95
+     },
+     "source": "image",
+     "space": "item",
+     "params": {
+      "speed": 0,
+      "scale": 2,
+      "angle": 0,
+      "fit": 5,
+      "anchor": 4,
+      "sliceLeft": 26,
+      "sliceTop": 20,
+      "sliceRight": 20,
+      "sliceBottom": 20,
+      "src": "pictures/lens/tog-lens-amber.png",
+      "from": "#391c00",
+      "range": 1.0
+     }
+    },
+    {
+     "colour": "#ff9a30",
+     "tint": {
+      "id": "amber",
+      "l": -0.0472,
+      "c": 1.089,
+      "h": -11.95
+     },
+     "source": "image",
+     "space": "item",
+     "params": {
+      "speed": 0,
+      "scale": 2,
+      "angle": 0,
+      "src": "pictures/tog-led-amber.png",
+      "fit": 5,
+      "anchor": 4,
+      "sliceLeft": 26,
+      "sliceTop": 20,
+      "sliceRight": 20,
+      "sliceBottom": 20,
+      "from": "#ff9a30",
+      "range": 1.0
      }
     }
    ]
@@ -708,9 +910,51 @@
       "speed": 0,
       "scale": 2,
       "angle": 0,
-      "src": "pictures/tb-lit.png",
+      "src": "pictures/tb-rest.png",
       "fit": 4,
       "anchor": 4
+     }
+    },
+    {
+     "colour": "#391c00",
+     "tint": {
+      "id": "amber",
+      "l": -0.56,
+      "c": 0.42,
+      "h": -11.95
+     },
+     "source": "image",
+     "space": "item",
+     "params": {
+      "speed": 0,
+      "scale": 2,
+      "angle": 0,
+      "fit": 4,
+      "anchor": 4,
+      "src": "pictures/lens/tb-lens-amber.png",
+      "from": "#391c00",
+      "range": 1.0
+     }
+    },
+    {
+     "colour": "#ff9a30",
+     "tint": {
+      "id": "amber",
+      "l": -0.0472,
+      "c": 1.089,
+      "h": -11.95
+     },
+     "source": "image",
+     "space": "item",
+     "params": {
+      "speed": 0,
+      "scale": 2,
+      "angle": 0,
+      "src": "pictures/tb-led-amber.png",
+      "fit": 4,
+      "anchor": 4,
+      "from": "#ff9a30",
+      "range": 1.0
      }
     }
    ]
@@ -848,9 +1092,30 @@
       "speed": 0,
       "scale": 2,
       "angle": 0,
-      "src": "pictures/lamp-lit.png",
+      "src": "pictures/lamp-rest-amber.png",
       "fit": 4,
       "anchor": 3
+     }
+    },
+    {
+     "colour": "#ff9a30",
+     "tint": {
+      "id": "amber",
+      "l": -0.0472,
+      "c": 1.089,
+      "h": -11.95
+     },
+     "source": "image",
+     "space": "item",
+     "params": {
+      "speed": 0,
+      "scale": 2,
+      "angle": 0,
+      "src": "pictures/lamp-led-amber.png",
+      "fit": 4,
+      "anchor": 3,
+      "from": "#ff9a30",
+      "range": 1.0
      }
     }
    ]
@@ -1200,7 +1465,13 @@
    "layers": [
     "#00000000",
     {
-     "colour": "#ff8a1a",
+     "colour": "#ff9a30",
+     "tint": {
+      "id": "amber",
+      "l": -0.0472,
+      "c": 1.089,
+      "h": -11.95
+     },
      "source": "image",
      "space": "item",
      "params": {
@@ -1218,7 +1489,8 @@
        "from": -135,
        "to": 135,
        "steps": 27
-      }
+      },
+      "from": "#ff9a30"
      }
     }
    ]
@@ -1228,7 +1500,13 @@
    "layers": [
     "#00000000",
     {
-     "colour": "#33200a",
+     "colour": "#4a2f08",
+     "tint": {
+      "id": "amber",
+      "l": -0.492,
+      "c": 0.4294,
+      "h": -2.24
+     },
      "source": "image",
      "space": "item",
      "params": {
@@ -1239,7 +1517,8 @@
       "fit": 0,
       "anchor": 4,
       "pixelScale": 0.5,
-      "repeat": 1
+      "repeat": 1,
+      "from": "#4a2f08"
      }
     }
    ]
@@ -1248,7 +1527,13 @@
    "layers": [
     "#00000000",
     {
-     "colour": "#ffa21e",
+     "colour": "#ffb444",
+     "tint": {
+      "id": "amber",
+      "l": 0.0,
+      "c": 1.0,
+      "h": 0.0
+     },
      "source": "image",
      "space": "item",
      "params": {
@@ -1259,7 +1544,8 @@
       "fit": 0,
       "anchor": 4,
       "pixelScale": 0.5,
-      "repeat": 1
+      "repeat": 1,
+      "from": "#ffb444"
      }
     }
    ]
@@ -1397,24 +1683,120 @@
     }
    ]
   },
-  "accent": "#ffa632",
-  "accentHover": "#ffc266",
-  "sliderFill": "#ffa632",
-  "toggleOn": "#ffa632",
-  "tabLine": "#ffa632",
-  "highlight": "#ffa632",
-  "graph": "#ffa632",
-  "checkMark": "#ffa632",
+  "accent": {
+   "colour": "#ffb444",
+   "tint": {
+    "id": "amber",
+    "l": 0.0,
+    "c": 1.0,
+    "h": 0.0
+   }
+  },
+  "accentHover": {
+   "colour": "#ffc267",
+   "tint": {
+    "id": "amber",
+    "l": 0.0294,
+    "c": 0.8564,
+    "h": 2.25
+   }
+  },
+  "sliderFill": {
+   "colour": "#ffb444",
+   "tint": {
+    "id": "amber",
+    "l": 0.0,
+    "c": 1.0,
+    "h": 0.0
+   }
+  },
+  "toggleOn": {
+   "colour": "#ffb444",
+   "tint": {
+    "id": "amber",
+    "l": 0.0,
+    "c": 1.0,
+    "h": 0.0
+   }
+  },
+  "tabLine": {
+   "colour": "#ffb444",
+   "tint": {
+    "id": "amber",
+    "l": 0.0,
+    "c": 1.0,
+    "h": 0.0
+   }
+  },
+  "highlight": {
+   "colour": "#ffb444",
+   "tint": {
+    "id": "amber",
+    "l": 0.0,
+    "c": 1.0,
+    "h": 0.0
+   }
+  },
+  "graph": {
+   "colour": "#ffb444",
+   "tint": {
+    "id": "amber",
+    "l": 0.0,
+    "c": 1.0,
+    "h": 0.0
+   }
+  },
+  "checkMark": {
+   "colour": "#ffb444",
+   "tint": {
+    "id": "amber",
+    "l": 0.0,
+    "c": 1.0,
+    "h": 0.0
+   }
+  },
   "danger": "#ff6a4d",
   "text": "#e3e4e1",
   "textSoft": "#c5c7c7",
   "textDim": "#9a9ea3",
   "textFaint": "#6f7378",
   "textOverArt": "#ffffff",
-  "textOnAccent": "#1b1206",
-  "textOnSelected": "#ffb444",
-  "textDimOnSelected": "#d98a2a",
-  "textOnActive": "#ffc266",
+  "textOnAccent": {
+   "colour": "#1b1206",
+   "tint": {
+    "id": "amber",
+    "l": -0.6321,
+    "c": 0.1786,
+    "h": 1.04
+   }
+  },
+  "textOnSelected": {
+   "colour": "#ffb444",
+   "tint": {
+    "id": "amber",
+    "l": 0.0,
+    "c": 1.0,
+    "h": 0.0
+   }
+  },
+  "textDimOnSelected": {
+   "colour": "#cb8d31",
+   "tint": {
+    "id": "amber",
+    "l": -0.1329,
+    "c": 0.8535,
+    "h": -0.51
+   }
+  },
+  "textOnActive": {
+   "colour": "#ffb444",
+   "tint": {
+    "id": "amber",
+    "l": 0.0,
+    "c": 1.0,
+    "h": 0.0
+   }
+  },
   "textOnTitle": {
    "colour": "#d4d5d1",
    "effect": {
@@ -1432,30 +1814,62 @@
   "controlOff": "#5d6166",
   "titleGlyph": "#d4d5d1",
   "titleGlyphHover": "#f4f4f0",
-  "titleGlyphActive": "#ffc266",
+  "titleGlyphActive": {
+   "colour": "#ffb444",
+   "tint": {
+    "id": "amber",
+    "l": 0.0,
+    "c": 1.0,
+    "h": 0.0
+   }
+  },
   "close": "#26282c",
   "closeHover": "#c8392b",
   "vfdInk": {
    "colour": "#ffb444",
+   "tint": {
+    "id": "amber",
+    "l": 0.0,
+    "c": 1.0,
+    "h": 0.0
+   },
    "effect": {
+    "colour": "#f78c03",
+    "tint": {
+     "id": "amber",
+     "l": -0.0823,
+     "c": 1.1472,
+     "h": -12.86
+    },
     "kind": "glow",
     "size": 3,
     "soft": 1,
     "dx": 0,
     "dy": 0,
-    "colour": "#ff7a00",
     "opacity": 0.55
    }
   },
   "vfdDim": {
-   "colour": "#d98a2a",
+   "colour": "#cb8d31",
+   "tint": {
+    "id": "amber",
+    "l": -0.1329,
+    "c": 0.8535,
+    "h": -0.51
+   },
    "effect": {
+    "colour": "#f78c03",
+    "tint": {
+     "id": "amber",
+     "l": -0.0823,
+     "c": 1.1472,
+     "h": -12.86
+    },
     "kind": "glow",
     "size": 2.5,
     "soft": 1,
     "dx": 0,
     "dy": 0,
-    "colour": "#ff7a00",
     "opacity": 0.35
    }
   },
@@ -1726,14 +2140,26 @@
   },
   "bar.artist": {
    "textDim": {
-    "colour": "#d98a2a",
+    "colour": "#cb8d31",
+    "tint": {
+     "id": "amber",
+     "l": -0.1329,
+     "c": 0.8535,
+     "h": -0.51
+    },
     "effect": {
+     "colour": "#f78c03",
+     "tint": {
+      "id": "amber",
+      "l": -0.0823,
+      "c": 1.1472,
+      "h": -12.86
+     },
      "kind": "glow",
      "size": 2.5,
      "soft": 1,
      "dx": 0,
      "dy": 0,
-     "colour": "#ff7a00",
      "opacity": 0.35
     }
    }
@@ -1798,14 +2224,28 @@
      }
     ]
    },
-   "hover::edge": "#ffa632"
+   "hover::edge": {
+    "colour": "#ffb444",
+    "tint": {
+     "id": "amber",
+     "l": 0.0,
+     "c": 1.0,
+     "h": 0.0
+    }
+   }
   },
   "row": {
    "hover": {
     "layers": [
      "#0d0e10",
      {
-      "colour": "#ffa632",
+      "colour": "#ffb444",
+      "tint": {
+       "id": "amber",
+       "l": 0.0,
+       "c": 1.0,
+       "h": 0.0
+      },
       "mask": "edge",
       "maskDist": 1.0,
       "opacity": 0.6
@@ -1816,7 +2256,13 @@
     "layers": [
      "#0d0e10",
      {
-      "colour": "#ffa632",
+      "colour": "#ffb444",
+      "tint": {
+       "id": "amber",
+       "l": 0.0,
+       "c": 1.0,
+       "h": 0.0
+      },
       "mask": "edge",
       "maskDist": 1.0
      }
@@ -1828,7 +2274,13 @@
     "layers": [
      "#0d0e10",
      {
-      "colour": "#ffa632",
+      "colour": "#ffb444",
+      "tint": {
+       "id": "amber",
+       "l": 0.0,
+       "c": 1.0,
+       "h": 0.0
+      },
       "mask": "edge",
       "maskDist": 1.0,
       "opacity": 0.6
@@ -1839,7 +2291,13 @@
     "layers": [
      "#0d0e10",
      {
-      "colour": "#ffa632",
+      "colour": "#ffb444",
+      "tint": {
+       "id": "amber",
+       "l": 0.0,
+       "c": 1.0,
+       "h": 0.0
+      },
       "mask": "edge",
       "maskDist": 1.0
      }
@@ -1851,7 +2309,13 @@
     "layers": [
      "#0d0d0e",
      {
-      "colour": "#ffa632",
+      "colour": "#ffb444",
+      "tint": {
+       "id": "amber",
+       "l": 0.0,
+       "c": 1.0,
+       "h": 0.0
+      },
       "mask": "edge",
       "maskDist": 1.0,
       "opacity": 0.85
@@ -1988,9 +2452,51 @@
        "speed": 0,
        "scale": 2,
        "angle": 0,
-       "src": "pictures/aux-lit.png",
+       "src": "pictures/aux-rest.png",
        "fit": 4,
        "anchor": 4
+      }
+     },
+     {
+      "colour": "#391c00",
+      "tint": {
+       "id": "amber",
+       "l": -0.56,
+       "c": 0.42,
+       "h": -11.95
+      },
+      "source": "image",
+      "space": "item",
+      "params": {
+       "speed": 0,
+       "scale": 2,
+       "angle": 0,
+       "fit": 4,
+       "anchor": 4,
+       "src": "pictures/lens/aux-lens-amber.png",
+       "from": "#391c00",
+       "range": 1.0
+      }
+     },
+     {
+      "colour": "#ff9a30",
+      "tint": {
+       "id": "amber",
+       "l": -0.0472,
+       "c": 1.089,
+       "h": -11.95
+      },
+      "source": "image",
+      "space": "item",
+      "params": {
+       "speed": 0,
+       "scale": 2,
+       "angle": 0,
+       "src": "pictures/aux-led-amber.png",
+       "fit": 4,
+       "anchor": 4,
+       "from": "#ff9a30",
+       "range": 1.0
       }
      }
     ]
@@ -2077,9 +2583,30 @@
        "speed": 0,
        "scale": 2,
        "angle": 0,
-       "src": "pictures/aux-lit.png",
+       "src": "pictures/aux-press.png",
        "fit": 4,
        "anchor": 4
+      }
+     },
+     {
+      "colour": "#391c00",
+      "tint": {
+       "id": "amber",
+       "l": -0.56,
+       "c": 0.42,
+       "h": -11.95
+      },
+      "source": "image",
+      "space": "item",
+      "params": {
+       "speed": 0,
+       "scale": 2,
+       "angle": 0,
+       "fit": 4,
+       "anchor": 4,
+       "src": "pictures/lens/aux-lens-press-amber.png",
+       "from": "#391c00",
+       "range": 1.0
       }
      }
     ]
@@ -2186,9 +2713,51 @@
        "speed": 0,
        "scale": 2,
        "angle": 0,
-       "src": "pictures/aux-lit.png",
+       "src": "pictures/aux-rest.png",
        "fit": 4,
        "anchor": 4
+      }
+     },
+     {
+      "colour": "#391c00",
+      "tint": {
+       "id": "amber",
+       "l": -0.56,
+       "c": 0.42,
+       "h": -11.95
+      },
+      "source": "image",
+      "space": "item",
+      "params": {
+       "speed": 0,
+       "scale": 2,
+       "angle": 0,
+       "fit": 4,
+       "anchor": 4,
+       "src": "pictures/lens/aux-lens-amber.png",
+       "from": "#391c00",
+       "range": 1.0
+      }
+     },
+     {
+      "colour": "#ff9a30",
+      "tint": {
+       "id": "amber",
+       "l": -0.0472,
+       "c": 1.089,
+       "h": -11.95
+      },
+      "source": "image",
+      "space": "item",
+      "params": {
+       "speed": 0,
+       "scale": 2,
+       "angle": 0,
+       "src": "pictures/aux-led-amber.png",
+       "fit": 4,
+       "anchor": 4,
+       "from": "#ff9a30",
+       "range": 1.0
       }
      }
     ]
@@ -2942,12 +3511,48 @@
        "sliceRight": 20,
        "sliceBottom": 20
       }
+     },
+     {
+      "colour": "#391c00",
+      "tint": {
+       "id": "amber",
+       "l": -0.56,
+       "c": 0.42,
+       "h": -11.95
+      },
+      "source": "image",
+      "space": "item",
+      "params": {
+       "speed": 0,
+       "scale": 2,
+       "angle": 0,
+       "fit": 5,
+       "anchor": 4,
+       "sliceLeft": 26,
+       "sliceTop": 20,
+       "sliceRight": 20,
+       "sliceBottom": 20,
+       "src": "pictures/lens/tog-lens-press-amber.png",
+       "from": "#391c00",
+       "range": 1.0
+      }
      }
     ]
    }
   }
  },
- "tints": [],
+ "tints": [
+  {
+   "id": "amber",
+   "name": "Amber",
+   "colour": "#ffb444"
+  },
+  {
+   "id": "metal",
+   "name": "Metal",
+   "colour": "#36393d"
+  }
+ ],
  "layouts": {
   "hifi-deck": {
    "id": "hifi-deck",

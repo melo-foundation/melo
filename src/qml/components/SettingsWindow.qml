@@ -2426,6 +2426,35 @@ Window {
                     ink: "textFaint"
                     font { pixelSize: Theme.fs(10); weight: Theme.weightBold; family: Theme.fontFamily; letterSpacing: 0.5 }
                 }
+                // the theme's tints, recoloured here; made, named and assigned in the editor
+                Repeater {
+                    model: ThemeBackend.tints
+                    SRow {
+                        id: tintRow
+                        required property var modelData
+                        objectName: "tintRow:" + modelData.name
+                        name: modelData.name
+                        // hovering a tint outlines its places in melo's windows
+                        HoverHandler {
+                            onHoveredChanged: ThemeEdit.outlineRoles = hovered ? tintRow.modelData.roles : []
+                        }
+                        Rectangle {
+                            objectName: "tintSwatch:" + tintRow.modelData.name
+                            width: Theme.ctl(36); height: Theme.sp(22); radius: Theme.radiusMd
+                            anchors.right: parent.right
+                            anchors.verticalCenter: parent.verticalCenter
+                            color: tintRow.modelData.colour
+                            border.width: 1
+                            border.color: tsMa.containsMouse ? Theme.borderStrong : Theme.border
+                            MouseArea {
+                                id: tsMa; anchors.fill: parent; hoverEnabled: true
+                                onClicked: tintPickerWin.open(String(tintRow.modelData.entry || tintRow.modelData.colour), ({ at: parent, tint: tintRow.modelData,
+                                    preview: (c) => ThemeBackend.previewTint(String(tintRow.modelData.id), String(c)),
+                                    commit: (c) => ThemeBackend.setTint(tintRow.modelData.id, String(c)) }))
+                            }
+                        }
+                    }
+                }
                 // over every colour, tinted or not
                 SRow {
                     id: allRow
@@ -2450,35 +2479,6 @@ Window {
                     x: Theme.inset("settings", "left") - Theme.gap(10)
                     width: col.width - Theme.inset("settings", "left") - Theme.inset("settings", "right") + Theme.gap(10)
                     all: true
-                }
-                // the theme's tints, recoloured here; made, named and assigned in the editor
-                Repeater {
-                    model: ThemeBackend.tints
-                    SRow {
-                        id: tintRow
-                        required property var modelData
-                        objectName: "tintRow:" + modelData.name
-                        name: modelData.name
-                        // hovering a tint outlines its places in melo's windows
-                        HoverHandler {
-                            onHoveredChanged: ThemeEdit.outlineRoles = hovered ? tintRow.modelData.roles : []
-                        }
-                        Rectangle {
-                            objectName: "tintSwatch:" + tintRow.modelData.name
-                            width: Theme.ctl(36); height: Theme.sp(22); radius: Theme.radiusMd
-                            anchors.right: parent.right
-                            anchors.verticalCenter: parent.verticalCenter
-                            color: tintRow.modelData.colour
-                            border.width: 1
-                            border.color: tsMa.containsMouse ? Theme.borderStrong : Theme.border
-                            MouseArea {
-                                id: tsMa; anchors.fill: parent; hoverEnabled: true
-                                onClicked: tintPicker.open(String(tintRow.modelData.colour), ({ at: parent, tint: tintRow.modelData,
-                                    preview: (c) => ThemeBackend.previewTint(String(tintRow.modelData.id), String(c)),
-                                    commit: (c) => ThemeBackend.setTint(tintRow.modelData.id, String(c)) }))
-                            }
-                        }
-                    }
                 }
                 // ---- styles: the templates that are no theme's own ----
                 InkText {

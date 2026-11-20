@@ -64,6 +64,10 @@ public:
     // channel: { id, name, avatar?, kind?, ids? }; target: "" | "youtube" | "melo" | "every"
     Q_INVOKABLE void subscribe(const QVariantMap& channel, const QString& target = {});
     Q_INVOKABLE void unsubscribe(const QVariantMap& channel, const QString& target = {});
+    // a creator a menu names that no row has: the sidecar looks it up once
+    Q_INVOKABLE void learn(const QStringList& ids);
+    // the sidecar's background lookups wait while something plays
+    void setPlaying(bool on);
 
     // a subs/list and a subs/feed reply, handed in (tests feed them directly)
     void applyList(const QJsonObject& o);
@@ -105,6 +109,7 @@ private:
     struct Press { bool on = false; int seq = 0; QString identity; bool settled = false; };
     QHash<QString, Press> pending_;
     int pressSeq_ = 0;
+    QSet<QString> learnt_;
     QTimer reloadSoon_;   // coalesces a burst of change notices into one reload
     SubscriptionReader* reader_;
 };

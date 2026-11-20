@@ -39,7 +39,14 @@ QRgb shiftPixel(QRgb argb, const ThemeFormat::Shift& s) {
     return qRgba(byte(o.r), byte(o.g), byte(o.b), qAlpha(argb));
 }
 
-QImage shifted(const QImage& source, const ThemeFormat::Shift& s) {
+QRgb recolourPixel(QRgb argb, const Recipe& r) {
+    if (r.move.none()) return shiftPixel(argb, r.shift);
+    ThemeFormat::Rgb c{qRed(argb) / 255.0, qGreen(argb) / 255.0, qBlue(argb) / 255.0, 1, true};
+    const ThemeFormat::Rgb o = ThemeFormat::shiftColour(ThemeFormat::moveColour(c, r.move), r.shift);
+    return qRgba(byte(o.r), byte(o.g), byte(o.b), qAlpha(argb));
+}
+
+QImage shifted(const QImage& source, const Recipe& s) {
     QImage img = source.convertToFormat(QImage::Format_ARGB32);
     if (s.none() || img.isNull()) return img;
     const int h = img.height(), w = img.width();
@@ -57,7 +64,7 @@ QImage shifted(const QImage& source, const ThemeFormat::Shift& s) {
                 if (!qAlpha(p)) continue;
                 const QRgb key = p | 0xff000000u;
                 auto it = seen.constFind(key);
-                const QRgb out = it != seen.constEnd() ? *it : *seen.insert(key, shiftPixel(key, s));
+                const QRgb out = it != seen.constEnd() ? *it : *seen.insert(key, recolourPixel(key, s));
                 line[x] = (out & 0x00ffffffu) | (p & 0xff000000u);
             }
         }
@@ -73,22 +80,30 @@ static QString shiftKey(const ThemeFormat::Shift& s) {
     const double h = s.hueSet ? s.h : std::fmod(std::fmod(s.h, 360) + 360, 360);
     return QString::asprintf("%.4f/%.4f/%.3f/%d", s.l, s.c, h, int(s.hueSet));
 }
+static QString recipeKey(const Recipe& r) {
+    const QString m = r.move.key();
+    return m.isEmpty() ? shiftKey(r.shift) : shiftKey(r.shift) + QLatin1Char('|') + m;
+}
+QString showKey(const QString& src, const ThemeFormat::PictureMove& m) {
+    const QString k = m.key();
+    return k.isEmpty() ? src : src + QLatin1Char('\n') + k;
+}
 static QString stamp(const QString& path) {
     const QFileInfo fi(path);
     if (!fi.exists()) return QStringLiteral("-");
     return QString::number(fi.size()) + QLatin1Char(':') + QString::number(fi.lastModified().toMSecsSinceEpoch());
 }
 
-QString folder(const QString& root, const QString& path, const ThemeFormat::Shift& s) {
+QString folder(const QString& root, const QString& path, const Recipe& s) {
     QCryptographicHash h(QCryptographicHash::Sha1);
-    h.addData(QStringLiteral("v1|%1|%2|%3|%4").arg(shiftKey(s), QFileInfo(path).absoluteFilePath(),
+    h.addData(QStringLiteral("v1|%1|%2|%3|%4").arg(recipeKey(s), QFileInfo(path).absoluteFilePath(),
                                                      stamp(path), stamp(ThemeAssets::variant2x(path))).toUtf8());
     return root + QLatin1Char('/') + QString::fromLatin1(h.result().toHex().left(24));
 }
 
 static QString copyName(const QString& path) { return QFileInfo(path).completeBaseName() + QStringLiteral(".png"); }
 
-QString bakedUrl(const QString& root, const QString& src, const ThemeFormat::Shift& s) {
+QString bakedUrl(const QString& root, const QString& src, const Recipe& s) {
     const QString path = ThemeAssets::localPath(src);
     if (path.isEmpty() || s.none()) return src;
     const QString dir = folder(root, path, s);
@@ -106,7 +121,7 @@ static bool stays(const QString& path) {
     return r.supportsAnimation() && r.imageCount() != 1;
 }
 
-bool bake(const QString& root, const QString& src, const ThemeFormat::Shift& s) {
+bool bake(const QString& root, const QString& src, const Recipe& s) {
     const QString path = ThemeAssets::localPath(src);
     if (path.isEmpty()) return false;
     const QString dir = folder(root, path, s);
@@ -150,7 +165,7 @@ void prune(const QString& root, qint64 budget) {
     }
 }
 
-static void touch(const QString& root, const QString& src, const ThemeFormat::Shift& s) {
+static void touch(const QString& root, const QString& src, const Recipe& s) {
     const QString path = ThemeAssets::localPath(src);
     if (path.isEmpty()) return;
     QFile f(folder(root, path, s) + QStringLiteral("/.used"));
@@ -172,17 +187,23 @@ void PictureBaker::waitForIdle() {
 }
 
 bool PictureBaker::want(const QStringList& srcs, const ThemeFormat::Shift& s) {
+    QList<PictureBake::Pic> pics;
+    for (const QString& src : srcs) pics.append(PictureBake::Pic{src, {}});
+    return want(pics, s);
+}
+bool PictureBaker::want(const QList<PictureBake::Pic>& pics, const ThemeFormat::Shift& s) {
     ++wantGen_;
     QHash<QString, QString> map;
     bool missing = false;
-    if (!s.none())
-        for (const QString& src : srcs) {
-            const QString u = PictureBake::bakedUrl(root_, src, s);
-            if (u.isEmpty()) { missing = true; break; }
-            if (u != src) map.insert(src, u);
-        }
+    for (const PictureBake::Pic& p : pics) {
+        const PictureBake::Recipe r(p.move, s);
+        if (r.none()) continue;
+        const QString u = PictureBake::bakedUrl(root_, p.src, r);
+        if (u.isEmpty()) { missing = true; break; }
+        if (u != p.src) map.insert(PictureBake::showKey(p.src, p.move), u);
+    }
     if (missing) {
-        const Job job{srcs, s, wantGen_};
+        const Job job{pics, s, wantGen_};
         if (running_) { next_ = job; pending_ = true; }
         else start(job);
         return false;
@@ -190,7 +211,8 @@ bool PictureBaker::want(const QStringList& srcs, const ThemeFormat::Shift& s) {
     pending_ = false;
     shownGen_ = wantGen_;
     if (map == shown_) return false;
-    for (const QString& src : srcs) PictureBake::touch(root_, src, s);
+    for (const PictureBake::Pic& p : pics)
+        if (!PictureBake::Recipe(p.move, s).none()) PictureBake::touch(root_, p.src, PictureBake::Recipe(p.move, s));
     shown_ = map;
     return true;
 }
@@ -202,19 +224,21 @@ void PictureBaker::start(const Job& job) {
         QElapsedTimer clock; clock.start();
         QHash<QString, QString> map;
         int baked = 0;
-        for (const QString& src : job.srcs) {
-            QString u = PictureBake::bakedUrl(root, src, job.shift);
+        for (const PictureBake::Pic& p : job.pics) {
+            const PictureBake::Recipe r(p.move, job.shift);
+            if (r.none()) continue;
+            QString u = PictureBake::bakedUrl(root, p.src, r);
             if (u.isEmpty()) {
-                PictureBake::bake(root, src, job.shift);
+                PictureBake::bake(root, p.src, r);
                 ++baked;
-                u = PictureBake::bakedUrl(root, src, job.shift);
+                u = PictureBake::bakedUrl(root, p.src, r);
             }
-            PictureBake::touch(root, src, job.shift);
-            if (!u.isEmpty() && u != src) map.insert(src, u);
+            PictureBake::touch(root, p.src, r);
+            if (!u.isEmpty() && u != p.src) map.insert(PictureBake::showKey(p.src, p.move), u);
         }
         PictureBake::prune(root, PictureBake::kBudget);
         if (qEnvironmentVariableIsSet("MELO_THEME_DEBUG"))
-            std::fprintf(stderr, "[theme] baked %d of %d pictures in %lld ms\n", baked, int(job.srcs.size()), qint64(clock.elapsed()));
+            std::fprintf(stderr, "[theme] baked %d of %d pictures in %lld ms\n", baked, int(job.pics.size()), qint64(clock.elapsed()));
         QMetaObject::invokeMethod(this, [this, job, map] { finished(job, map); }, Qt::QueuedConnection);
     });
 }

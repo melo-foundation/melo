@@ -1,0 +1,3 @@
+{"contents":{"singleColumnBrowseResultsRenderer":{"tabs":[{"tabRenderer":{"content":{"sectionListRenderer":{"contents":[{"itemSectionRenderer":{"contents":[{"musicShelfRenderer":{"contents":[
+{"musicResponsiveListItemRenderer":{"flexColumns":[{"musicResponsiveListItemFlexColumnRenderer":{"text":{"runs":[{"text":"Another Name"}]}}}],"navigationEndpoint":{"browseEndpoint":{"browseId":"UCuuuuuuuuuuuuuuuuuuuuuu","browseEndpointContextSupportedConfigs":{"browseEndpointContextMusicConfig":{"pageType":"MUSIC_PAGE_TYPE_ARTIST"}}}},"menu":{"menuRenderer":{"topLevelButtons":[{"subscribeButtonRenderer":{"channelId":"UCuuuuuuuuuuuuuuuuuuuuuu","onSubscribeEndpoints":[{"subscribeEndpoint":{"channelIds":["UCbbbbbbbbbbbbbbbbbbbbbb"],"params":"EgIIAhgA"}}]}}]}}}}
+]}}]}}]}}}}]}}}

@@ -202,7 +202,7 @@ void ThemeStore::giveWayInside(QVariantMap& set, QStringList& unset, const QStri
 }
 // the tints a key resolves with: the theme's, re-bound by the scope it sits in
 static ThemeFormat::TintMap tintsIn(const QJsonObject& raw, const QString& key, const QJsonArray& tints) {
-    ThemeFormat::TintMap tm = ThemeFormat::tintMap(tints);
+    ThemeFormat::TintMap tm = liveTints(tints);
     const QString scope = ThemeFormat::parseSelector(key).scope;
     if (scope.isEmpty()) return tm;
     const QJsonObject ov = raw.value(QLatin1Char('@') + scope).toObject();
@@ -212,6 +212,20 @@ static ThemeFormat::TintMap tintsIn(const QJsonObject& raw, const QString& key, 
         if (c.ok) { t.colour = c; tm.insert(it.key(), t); }
     }
     return tm;
+}
+// an entry for a key, each literal beside a ref the colour it draws there (a scope's tints included)
+QJsonValue ThemeStore::literalsAt(const QString& key, const QJsonValue& e) const {
+    return ThemeFormat::withLiterals(QJsonObject{{key, e}}, tintsIn(rawPalette(), key, currentTints())).value(key);
+}
+// what a tint's colour is written as: a hex, or a desktop colour, the accent
+// with its colour now as the fallback
+static QString tintEntry(const QString& colour) {
+    if (colour == QLatin1String("systemaccent"))
+        return QStringLiteral("systemaccent:") + QGuiApplication::palette().color(QPalette::Highlight).name();
+    if (ThemeFormat::isDesktopColour(colour)) return colour;
+    // a tint keeps its alpha: every place following it draws at it
+    const QColor c(colour);
+    return c.isValid() ? c.name(c.alpha() < 255 ? QColor::HexArgb : QColor::HexRgb) : QString();
 }
 QJsonObject ThemeStore::winningEntry(const QString& selector, const QString& scope, const QString& part,
                                      const QStringList& chain) const {
@@ -261,6 +275,8 @@ QVariantMap ThemeStore::nodeValue(const QString& selector, const QString& scope,
     const QJsonValue lit = ThemeFormat::withLiterals(QJsonObject{{h.key, h.entry}}, tintsIn(raw, h.key, currentTints())).value(h.key);
     out["colour"] = ThemeFormat::firstColour(lit);
     out["entry"] = ThemeFormat::resolveRefs(lit, tintsIn(raw, h.key, currentTints())).toVariant();
+    // the entry with its refs: what the picker opens on, so a slot keeps following
+    out["refs"] = lit.toVariant();
     // each colour slot: its colour, and the tint it follows with its offsets
     QVariantList slotList;
     const int n = ThemeFormat::slotCount(lit);
@@ -308,7 +324,7 @@ void ThemeStore::setNode(const QString& selector, const QString& scope, const QS
     if (unset.isEmpty() && overridesHold(set)) { endPreview(); return; }
     EditStep step(this);
     writeOverrides({{ThemeFormat::selectorKey(selector, part, scope),
-                     QJsonValue::fromVariant(unwrapJs(entry)).toVariant()}});
+                     followingDesktop(QJsonValue::fromVariant(unwrapJs(entry)).toVariant())}});
 }
 // the entry an edit at a reach starts from: what wins there, or a flat colour
 static QJsonValue seedEntry(const QJsonObject& win, const QString& fallback) {
@@ -368,13 +384,14 @@ void ThemeStore::previewNode(const QString& selector, const QString& scope, cons
     showPreview(raw, currentTints());
 }
 void ThemeStore::previewTint(const QString& id, const QString& colour, const QString& scope) {
-    if (!QColor(colour).isValid()) { applyPalette(); return; }
+    const QString written = tintEntry(colour);
+    if (written.isEmpty() || (!scope.isEmpty() && !QColor(colour).isValid())) { applyPalette(); return; }
     QJsonObject raw = rawPalette();
     QJsonArray tints = currentTints();
     if (scope.isEmpty()) {
         for (int i = 0; i < tints.size(); ++i)
             if (tints[i].toObject()["id"].toString() == id) {
-                QJsonObject o = tints[i].toObject(); o["colour"] = QColor(colour).name(); tints[i] = o;
+                QJsonObject o = tints[i].toObject(); o["colour"] = written; tints[i] = o;
             }
     } else {
         QJsonObject o = raw.value(QLatin1Char('@') + scope).toObject();
@@ -513,9 +530,17 @@ void ThemeStore::countPlaces() const {
 QVariantList ThemeStore::tints() const {
     countPlaces();
     QVariantList out;
-    for (const QJsonValue& v : currentTints()) {
+    const QJsonArray list = currentTints();
+    const ThemeFormat::TintMap live = liveTints(list);
+    for (const QJsonValue& v : list) {
         if (v.toObject().value("id").toString() == ThemeFormat::kAllShiftId) continue;
         QVariantMap m = v.toObject().toVariantMap();
+        m["entry"] = m.value("colour");
+        m["desktop"] = ThemeFormat::isDesktopColour(m.value("colour").toString());
+        if (m["desktop"].toBool()) {
+            const auto t = live.constFind(m.value("id").toString());
+            if (t != live.constEnd()) m["colour"] = ThemeFormat::toHex(t->colour);
+        }
         const auto p = places_.value(m.value("id").toString());
         m["places"] = p.first;
         m["roles"] = p.second;
@@ -527,18 +552,55 @@ QStringList ThemeStore::tintRoles(const QString& id) const {
     countPlaces();
     return places_.value(id).second;
 }
-QVariantList ThemeStore::tintPlaces(const QString& id) const {
-    countPlaces();
-    return placeList_.value(id);
+static QString desktopTintName(const QString& kind) {
+    if (kind == QLatin1String("systemaccent")) return QStringLiteral("Desktop accent");
+    const QString role = kind.mid(7);
+    return QStringLiteral("Desktop ") + role.left(1).toLower() + role.mid(1);
 }
-void ThemeStore::setTint(const QString& id, const QString& colour) {
-    if (!QColor(colour).isValid()) return;
-    EditStep step(this);
+QString ThemeStore::desktopTintIn(QJsonArray& list, const QString& kind) const {
+    QSet<QString> ids, names;
+    for (const QJsonValue& v : list) {
+        const QJsonObject o = v.toObject();
+        if (ThemeFormat::desktopKind(o.value("colour").toString()) == kind) return o.value("id").toString();
+        ids.insert(o.value("id").toString());
+        names.insert(o.value("name").toString());
+    }
+    QString id = kind == QLatin1String("systemaccent") ? QStringLiteral("desktop") : QStringLiteral("desktop-") + kind.mid(7);
+    for (int n = 1; ids.contains(id); ++n) id = QStringLiteral("t%1").arg(n);
+    QString name = desktopTintName(kind);
+    for (int n = 2; names.contains(name); ++n) name = desktopTintName(kind) + QStringLiteral(" %1").arg(n);
+    list.append(QJsonObject{{"id", id}, {"name", name}, {"colour", tintEntry(kind)}});
+    return id;
+}
+QString ThemeStore::desktopTint(const QString& sentinel) {
+    const QString kind = ThemeFormat::desktopKind(sentinel);
+    if (kind.isEmpty()) return {};
     QJsonArray list = currentTints();
+    const qsizetype was = list.size();
+    const QString id = desktopTintIn(list, kind);
+    if (list.size() != was) { EditStep step(this); writeTints(list); }
+    return id;
+}
+QVariant ThemeStore::followingDesktop(const QVariant& entry) {
+    const QJsonValue e = QJsonValue::fromVariant(entry);
+    const QStringList kinds = ThemeFormat::desktopKindsOf(e);
+    if (kinds.isEmpty()) return entry;
+    QJsonArray list = currentTints();
+    const qsizetype was = list.size();
+    QHash<QString, QString> ids;
+    for (const QString& k : kinds) ids.insert(k, desktopTintIn(list, k));
+    if (list.size() != was) {
+        if (list == baseTints(activeId_)) settings_->uiApply({}, {QStringLiteral("tints")});
+        else settings_->uiSet(QStringLiteral("tints"), list.toVariantList());
+    }
+    return ThemeFormat::followDesktop(e, ids, liveTints(list)).toVariant();
+}
+// one tint's object in the list, changed by `edit`; false when the list has no such tint
+static bool editTintIn(QJsonArray& list, const QString& id, const std::function<void(QJsonObject&)>& edit) {
     for (int i = 0; i < list.size(); ++i) {
         QJsonObject o = list[i].toObject();
         if (o["id"].toString() != id) continue;
-        o["colour"] = QColor(colour).name();
+        edit(o);
         list[i] = o;
         return true;
     }
@@ -582,7 +644,7 @@ static QJsonArray withAllShift(QJsonArray list, double l, double c, double h, co
     return list;
 }
 double ThemeStore::tintHue(const QString& id) const {
-    const ThemeFormat::TintMap m = ThemeFormat::tintMap(currentTints());
+    const ThemeFormat::TintMap m = liveTints(currentTints());
     return m.contains(id) ? ThemeFormat::shifted(m.value(id)).h : 0;
 }
 QString ThemeStore::hueColour(double h) const {
@@ -631,7 +693,8 @@ QString ThemeStore::addTint(const QString& colour, const QString& name) {
         const QString cand = i < 26 ? QString(QChar('A' + i)) : QStringLiteral("Tint %1").arg(i + 1);
         if (!names.contains(cand)) nm = cand;
     }
-    list.append(QJsonObject{{"id", id}, {"name", nm}, {"colour", QColor(colour).isValid() ? QColor(colour).name() : QStringLiteral("#808080")}});
+    const QString written = tintEntry(colour);
+    list.append(QJsonObject{{"id", id}, {"name", nm}, {"colour", written.isEmpty() ? QStringLiteral("#808080") : written}});
     writeTints(list);
     return id;
 }
@@ -656,7 +719,7 @@ void ThemeStore::renameTint(const QString& id, const QString& name) {
 void ThemeStore::deleteTint(const QString& id) {
     EditStep step(this);
     const QJsonObject raw = rawPalette();
-    const QJsonObject drawn = ThemeFormat::withLiterals(raw, ThemeFormat::tintMap(currentTints()));
+    const QJsonObject drawn = ThemeFormat::withLiterals(raw, liveTints(currentTints()));
     QVariantMap set;
     for (auto it = drawn.constBegin(); it != drawn.constEnd(); ++it) {
         if (it.key().startsWith('@') || it->isNull()) continue;
@@ -694,13 +757,13 @@ void ThemeStore::resetScopeTint(const QString& scope, const QString& id) {
 // split out, and the tints as they are now.
 QJsonObject ThemeStore::savedPalette(QJsonObject* scopes, QJsonArray* tints) const {
     const QJsonArray cur = currentTints();
-    const QJsonObject tree = ThemeFormat::withLiterals(rawPalette(), ThemeFormat::tintMap(cur));
+    const QJsonObject tree = ThemeFormat::withLiterals(rawPalette(), liveTints(cur));
     if (tints) *tints = cur;
     return ThemeFormat::splitScopes(tree, scopes);
 }
 
 QVariantMap ThemeStore::tintRef(const QString& id, const QString& colour) const {
-    const ThemeFormat::TintMap tm = ThemeFormat::tintMap(currentTints());
+    const ThemeFormat::TintMap tm = liveTints(currentTints());
     const ThemeFormat::Rgb c = ThemeFormat::parseHex(QColor(colour).name(QColor::HexArgb));
     if (!tm.contains(id) || !c.ok) return {};
     const QJsonObject ref = ThemeFormat::placeRef(c, tm.value(id), id);
@@ -708,7 +771,7 @@ QVariantMap ThemeStore::tintRef(const QString& id, const QString& colour) const 
             {"colour", ThemeFormat::toHex(ThemeFormat::placeColour(ref, tm.value(id), c.a))}};
 }
 QString ThemeStore::tintColour(const QVariantMap& ref, double alpha) const {
-    const ThemeFormat::TintMap tm = ThemeFormat::tintMap(currentTints());
+    const ThemeFormat::TintMap tm = liveTints(currentTints());
     const QString id = ref.value("id").toString();
     if (!tm.contains(id)) return {};
     return ThemeFormat::toHex(ThemeFormat::placeColour(QJsonObject::fromVariantMap(ref), tm.value(id), alpha));

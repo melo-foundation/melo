@@ -220,7 +220,8 @@ MeloWindow {
     function editColour(row, v) {
         const r = ed.rowReach(row), sel = Reach.selectorFor(row.node, r, row.part)
         const part = row.part === "edge" ? "edge" : ""
-        const start = v.entry !== undefined && v.entry !== null ? v.entry
+        const start = v.refs !== undefined && v.refs !== null ? v.refs
+                    : v.entry !== undefined && v.entry !== null ? v.entry
                     : v.colour.length ? v.colour : row.part === "edge" ? ed.componentEdge() : "#808080"
         picker.open(start, ({
             adaptive: true, blend: row.part !== "ink", tints: true,
@@ -621,26 +622,6 @@ MeloWindow {
                         }
                     }
                 }
-                // over every colour, tinted or not
-                Column {
-                    width: body.width
-                    visible: !ed.reach.everything
-                    ARow {
-                        objectName: "tint:All colours"
-                        label: "All colours"
-                        edited: ed.allShifted
-                        controlWidth: resetAll.implicitWidth
-                        PushButton {
-                            id: resetAll
-                            objectName: "allShiftReset"
-                            visible: ed.allShifted
-                            anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
-                            height: Theme.sp(22); label: "Reset"; fontSize: 11
-                            onClicked: ThemeBackend.setAllShift(0, 1, 0)
-                        }
-                    }
-                    TintShiftRows { all: true; menu: editorMenu }
-                }
                 Repeater {
                     model: ThemeBackend.tints
                     Column {
@@ -673,7 +654,7 @@ MeloWindow {
                                 border.color: tMa.containsMouse ? Theme.borderStrong : Theme.border
                                 MouseArea {
                                     id: tMa; anchors.fill: parent; hoverEnabled: true
-                                    onClicked: ed.editTint(tr.modelData, tr.colour, parent)
+                                    onClicked: ed.editTint(tr.modelData, tr.own && tr.own.colour ? tr.colour : String(tr.modelData.entry || tr.colour), parent)
                                 }
                             }
                             PushButton {
@@ -691,6 +672,26 @@ MeloWindow {
                         visible: !ed.reach.everything && ed.shiftOpen === String(tcol.modelData.id)
                     }
                     }
+                }
+                // over every colour, tinted or not
+                Column {
+                    width: body.width
+                    visible: !ed.reach.everything
+                    ARow {
+                        objectName: "tint:All colours"
+                        label: "All colours"
+                        edited: ed.allShifted
+                        controlWidth: resetAll.implicitWidth
+                        PushButton {
+                            id: resetAll
+                            objectName: "allShiftReset"
+                            visible: ed.allShifted
+                            anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
+                            height: Theme.sp(22); label: "Reset"; fontSize: 11
+                            onClicked: ThemeBackend.setAllShift(0, 1, 0)
+                        }
+                    }
+                    TintShiftRows { all: true; menu: editorMenu }
                 }
                 ARow {
                     objectName: "rowReachCount"

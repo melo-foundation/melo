@@ -187,13 +187,32 @@ QtObject {
         const v = base(raw)
         const fb = fallback !== undefined && fallback !== null ? fallback : "#000000"
         if (v === undefined || v === null) return Qt.color(fb)
-        if (typeof v === "object") return Qt.color(v.colour !== undefined ? v.colour : fb)
-        const s = String(v)
+        const s = String(typeof v === "object" ? (v.colour !== undefined ? v.colour : fb) : v)
+        if (s.startsWith("system")) {
+            const d = systemColour(s)
+            if (d.length) return Qt.color(d)
+        }
         // Qt.color throws on anything that is not a colour, and a throwing
         // binding takes down everything downstream of it — so a value that
         // cannot be one is the fallback, not an exception.
         if (s.length === 0 || s.indexOf(":") >= 0) return Qt.color(fb)
         return Qt.color(s)
+    }
+    // The desktop's palette; its change re-runs whatever read a sentinel.
+    readonly property SystemPalette desktop: SystemPalette {}
+    function isSystem(s) {
+        return typeof s === "string" && (s === "systemaccent" || s.startsWith("systemaccent:")
+                                         || (s.startsWith("system:") && s.length > 7))
+    }
+    // "systemaccent[:x]" or "system:<role>" as the colour it is now, or ""
+    function systemColour(s) {
+        if (!isSystem(s)) return ""
+        const accent = desktop.highlight.toString()   // the dependency
+        if (typeof ThemeBackend !== "undefined" && ThemeBackend !== null) return ThemeBackend.systemColour(s)
+        if (!s.startsWith("system:")) return accent
+        const r = s.slice(7)
+        return r === "accent" ? accent : r === "window" ? desktop.window.toString()
+             : r === "text" ? desktop.windowText.toString() : r === "base" ? desktop.base.toString() : ""
     }
     // A stack's blend is its bottom layer's: that layer meets the surface's
     // backdrop, which BlendSurface applies. Upper layers blend inside the fill renderer.
@@ -978,6 +997,10 @@ QtObject {
     // what a source is called on screen: "adaptive" is the file's word, contrast the user's
     // an entry in a few words: its kinds bottom-up, a plain colour by its hex
     function entryLabel(v) {
+        const b = base(v)
+        const named = b !== null && typeof b === "object" ? b.colour : b
+        if (isSystem(named) && sourceOf(b) === "colour" && !layered(v))
+            return "desktop " + (named.startsWith("system:") ? named.slice(7) : "accent")
         return layersOf(v).map(l => {
             const src = sourceOf(l)
             return src === "colour" ? colorOf(l, "#000000").toString().slice(0, 7) : sourceName(src)

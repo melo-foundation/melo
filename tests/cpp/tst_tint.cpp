@@ -304,6 +304,60 @@ private slots:
         for (const char* g : {"#808080", "#202020", "#f0f0f0"})
             QCOMPARE(hex(shiftColour(parseHex(QLatin1String(g)), set)), hex(parseHex(QLatin1String(g))));
     }
+    // A tint of the desktop accent draws the accent, or its fallback with none
+    void desktopTintFallsBack() {
+        const QJsonArray tints{QJsonObject{{"id", "d"}, {"colour", "systemaccent:#cc3333"}},
+                               QJsonObject{{"id", "w"}, {"colour", "system:window"}}};
+        const TintMap none = tintMap(tints);
+        QCOMPARE(hex(none.value("d").colour), QStringLiteral("#cc3333"));
+        QVERIFY(!none.contains("w"));
+        const TintMap empty = tintMap(tints, [](const QString&) { return QString(); });
+        QCOMPARE(hex(empty.value("d").colour), QStringLiteral("#cc3333"));
+        const TintMap live = tintMap(tints, [](const QString& v) {
+            return v.startsWith("systemaccent") ? QStringLiteral("#3daee9") : QStringLiteral("#ff202830");
+        });
+        QCOMPARE(hex(live.value("d").colour), QStringLiteral("#3daee9"));
+        QCOMPARE(hex(live.value("w").colour), QStringLiteral("#202830"));
+        // a slot following it with no ref left over draws its literal
+        const QJsonObject slot{{"colour", "#123456"}, {"tint", QJsonObject{{"id", "gone"}, {"l", 0}, {"c", 1}, {"h", 0}}}};
+        QCOMPARE(resolveRefs(slot, live).toString(), QStringLiteral("#123456"));
+    }
+
+    // desktop-coloured slots follow their tint at no offset; others stay
+    void followDesktopAtNoOffset() {
+        const TintMap tm = tintMap(QJsonArray{QJsonObject{{"id", "d"}, {"colour", "#3daee9"}},
+                                              QJsonObject{{"id", "g"}, {"colour", "#202020"}}});
+        const QJsonObject entry{{"layers", QJsonArray{"systemaccent:#cc3333", "#101010",
+            QJsonObject{{"colour", "system:window"}, {"opacity", 0.5}}}}};
+        QCOMPARE(desktopKindsOf(entry), (QStringList{"systemaccent", "system:window"}));
+        const QJsonValue out = followDesktop(entry, {{"systemaccent", "d"}, {"system:window", "g"}}, tm);
+        const QJsonArray ls = out.toObject()["layers"].toArray();
+        QCOMPARE(ls[0].toObject()["colour"].toString(), QStringLiteral("#3daee9"));
+        QCOMPARE(ls[0].toObject()["tint"].toObject()["id"].toString(), QStringLiteral("d"));
+        QCOMPARE(ls[1].toString(), QStringLiteral("#101010"));
+        QCOMPARE(ls[2].toObject()["tint"].toObject()["id"].toString(), QStringLiteral("g"));
+        QCOMPARE(ls[2].toObject()["opacity"].toDouble(), 0.5);
+        QCOMPARE(resolveRefs(ls[2], tm).toObject()["colour"].toString(), QStringLiteral("#202020"));
+        QVERIFY(desktopKindsOf(out).isEmpty());
+        QVERIFY(!isDesktopColour("systemaccent:nope"));
+        QVERIFY(!isDesktopColour("system:"));
+    }
+
+    // accent at no offset, at alpha 0xdd: the byte-exact colour, as the
+    // built-ins' old accentHover rule drew it
+    void noOffsetIsByteExact() {
+        const QJsonObject ref{{"id", "d"}, {"l", 0}, {"c", 1}, {"h", 0}};
+        int bad = 0;
+        for (int r = 0; r < 256; r += 5)
+            for (int g = 0; g < 256; g += 5)
+                for (int b = 0; b < 256; b += 5) {
+                    TintDef t;
+                    t.colour = Rgb{r / 255.0, g / 255.0, b / 255.0, 1, true};
+                    const QString want = QStringLiteral("#dd") + hex(t.colour).mid(1);
+                    if (hex(placeColour(ref, t, 0xdd / 255.0)) != want) ++bad;
+                }
+        QCOMPARE(bad, 0);
+    }
 };
 
 QTEST_APPLESS_MAIN(TestTint)

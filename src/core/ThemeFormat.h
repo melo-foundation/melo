@@ -115,7 +115,20 @@ constexpr double kGreyPlace = 0.015; // below this a slot is a grey: a whole-par
 // hueSet ("hmode": "set") shiftH is the hue every place takes
 struct TintDef { Rgb colour; double shiftL = 0, shiftC = 1, shiftH = 0; bool hueSet = false; };
 using TintMap = QHash<QString, TintDef>;
-TintMap tintMap(const QJsonArray& tints);
+// A desktop colour: "systemaccent[:#fallback]" or "system:<role>". Its kind is
+// "systemaccent" for the first, the whole value for the second.
+bool isDesktopColour(const QString& v);
+QString desktopKind(const QString& v);
+// A desktop colour as it is now: a hex, or "" when the desktop gives none.
+using DesktopColour = std::function<QString(const QString&)>;
+// A tint's colour may be a desktop colour, drawn as `desktop` gives it; with
+// none, "systemaccent:#x" draws #x and any other is no tint.
+TintMap tintMap(const QJsonArray& tints, const DesktopColour& desktop = {});
+// the desktop kinds an entry's slots name as their colour
+QStringList desktopKindsOf(const QJsonValue& entry);
+// each slot whose colour is a desktop colour follows the tint `idByKind` names
+// for its kind, at no offset; its literal is the colour it draws now
+QJsonValue followDesktop(const QJsonValue& entry, const QHash<QString, QString>& idByKind, const TintMap& tints);
 Lch shifted(const TintDef& t);
 // {id, l, c, h} or, for a grey tint, {id, l, dc, hue}
 QJsonObject placeRef(const Rgb& place, const TintDef& t, const QString& id);
@@ -135,6 +148,19 @@ Rgb shiftColour(const Rgb& c, const Shift& s);
 QJsonValue shiftEntry(const QJsonValue& entry, const Shift& s);
 // every colour anywhere in a value (a setting: a frame's bands); images and plugin fills keep theirs
 QJsonValue shiftAll(const QJsonValue& v, const Shift& s);
+// An image layer's picture that follows its colour: pixels near `from` (its
+// params.from) move as `from` moves to `to` (the layer's colour), whole within
+// half of `range` (OKLab distance, lightness at half weight), none past it.
+constexpr double kPictureRange = 0.35;
+struct PictureMove {
+    Rgb from, to;
+    double range = kPictureRange;
+    bool none() const;
+    QString key() const;   // empty for none
+};
+// from a resolved layer: params.from, params.range and colour
+PictureMove pictureMove(const QJsonObject& layer);
+Rgb moveColour(const Rgb& c, const PictureMove& m);
 // slots, in the order an entry is walked: colour, layers, stops, halo
 int slotCount(const QJsonValue& entry);
 QStringList slotNames(const QJsonValue& entry);

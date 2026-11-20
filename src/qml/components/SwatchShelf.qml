@@ -59,6 +59,13 @@ Window {
         Theme.setThemeSwatch(id, "", picker.currentValue())
         picker.entryFrom = String(id)
     }
+    // The desktop's own colours, written as sentinels so a role keeps following
+    // the desktop; the accent carries today's colour for where there is none.
+    readonly property var desktopSwatches: [
+        ({ name: "Accent", entry: "systemaccent:" + Theme.desktop.highlight.toString().slice(0, 7) }),
+        ({ name: "Window", entry: "system:window" }),
+        ({ name: "Text", entry: "system:text" })
+    ]
     function stamped(entry, id) { return Theme.stamped(entry, id) }
     function dropFromTheme(id) {
         if (typeof ThemeBackend === "undefined") return
@@ -198,6 +205,54 @@ Window {
         anchors.topMargin: shelf.pad; anchors.bottomMargin: shelf.padB
         spacing: shelf.gap
 
+        InkText {
+            width: parent.width
+            text: "desktop"
+            ink: "textFaint"
+            font { pixelSize: Theme.fs(12); family: Theme.fontFamily }
+        }
+        Grid {
+            objectName: "desktopSwatchGrid"
+            width: parent.width
+            columns: grid.columns
+            columnSpacing: Theme.gap(6); rowSpacing: Theme.gap(6)
+            Repeater {
+                model: shelf.desktopSwatches
+                Item {
+                    id: dsw
+                    required property var modelData
+                    objectName: "desktopSwatch_" + modelData.name
+                    width: (parent.width - (grid.columns - 1) * Theme.gap(6)) / grid.columns
+                    height: Theme.ctl(40) + Theme.fs(13) + Theme.gap(3)
+                    Item {
+                        id: dswFace
+                        anchors.left: parent.left; anchors.right: parent.right; anchors.top: parent.top
+                        height: Theme.ctl(40)
+                        Checker { anchors.fill: parent }
+                        EntryChip { anchors.fill: parent; entry: dsw.modelData.entry }
+                        Rectangle {
+                            anchors.fill: parent
+                            color: "transparent"; radius: Theme.radiusSm
+                            border.color: dswMa.containsMouse ? Theme.accent : Theme.border
+                        }
+                        MouseArea {
+                            id: dswMa
+                            anchors.fill: parent; hoverEnabled: true
+                            onClicked: if (shelf.picker) shelf.picker.applySwatch("", dsw.modelData.entry, false)
+                        }
+                    }
+                    InkText {
+                        anchors.top: dswFace.bottom; anchors.topMargin: 1
+                        width: parent.width
+                        elide: Text.ElideRight
+                        horizontalAlignment: Text.AlignHCenter
+                        text: dsw.modelData.name
+                        ink: "textDim"
+                        font { pixelSize: Theme.fs(12); family: Theme.fontFamily }
+                    }
+                }
+            }
+        }
         // the theme's — shown while the shelf is open even when it carries
         // none, so one can be put there
         InkText {

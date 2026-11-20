@@ -87,6 +87,16 @@ describe("signed-in requests", () => {
     expect(sent.map((s) => s.body.browseId ?? s.body.continuation)).toEqual(["FEchannels", "CHANNELS_PAGE_2", "FEmusic_library_corpus_artists"]);
   });
 
+  // a constructed page: whether the signed-in list carries this toggle is unverified
+  it("an artist's SUBSCRIBE toggle links it to its OAC by id, whatever its name", async () => {
+    const U = "UCuuuuuuuuuuuuuuuuuuuuuu";
+    expect(parseLibraryArtists(fx("library-artists-toggle")).artists).toEqual([{ id: U, name: "Another Name", avatar: "", oac: B }]);
+    answers.FEmusic_library_corpus_artists = () => ({ status: 200, data: fx("library-artists-toggle") });
+    const list = await fetchYoutubeList(who);
+    expect(list[1]).toMatchObject({ id: B, kind: "artist", ids: { artist: U, topic: U } });
+    expect(list[0].kind).toBe("channel");
+  });
+
   it("reads two feed pages", async () => {
     const f = await fetchYoutubeFeed(who);
     expect(f.items.length).toBe(4);

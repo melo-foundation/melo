@@ -139,6 +139,17 @@ QVariantMap SubscriptionStore::stateOf(const QString& channelId, const QStringLi
     return {{"subscribed", false}};
 }
 
+void SubscriptionStore::learn(const QStringList& ids) {
+    QJsonArray fresh;
+    for (const QString& id : ids)
+        if (!id.isEmpty() && !learnt_.contains(id)) { learnt_.insert(id); fresh.append(id); }
+    if (!fresh.isEmpty()) sidecar_->call("subs/learn", {{"ids", fresh}});
+}
+
+void SubscriptionStore::setPlaying(bool on) {
+    sidecar_->call("subs/playing", {{"on", on}});
+}
+
 void SubscriptionStore::subscribe(const QVariantMap& channel, const QString& target) {
     callFlow(channel, true, target);
 }

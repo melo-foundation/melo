@@ -38,8 +38,10 @@ function firstCreator(t) {
     return cs.length ? cs[0] : null
 }
 
+// a creator no row names is looked up once, so the next open reads right
 function isSubscribed(store, c) {
     const st = store && c ? store.stateOf(c.id, []) : null
+    if (st && !st.subscribed && !st.hidden && typeof store.learn === "function") store.learn([c.id])
     return !!(st && st.subscribed)
 }
 

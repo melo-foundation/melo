@@ -79,6 +79,32 @@ class TestThemeAssets : public QObject {
         return store_->importTheme(p);
     }
 
+    // near, part-way, far from the LED's amber; the @2x twice the size
+    static QByteArray strip(int k) {
+        QImage im(3 * k, k, QImage::Format_ARGB32);
+        for (int x = 0; x < 3 * k; ++x)
+            for (int y = 0; y < k; ++y) im.setPixel(x, y, QColor(QStringList{"#ff9a30", "#3a2008", "#2050ff"}[x / k]).rgba());
+        QByteArray out;
+        QBuffer b(&out);
+        b.open(QIODevice::WriteOnly);
+        im.save(&b, "PNG");
+        return out;
+    }
+    // an image layer following tint t1 from its amber
+    static QJsonObject tintedTheme() {
+        const QJsonObject led{{"colour", "#ff9a30"}, {"tint", QJsonObject{{"id", "t1"}, {"l", 0}, {"c", 1}, {"h", 0}}},
+                              {"source", "image"}, {"space", "item"},
+                              {"params", QJsonObject{{"src", "led.png"}, {"fit", 4}, {"speed", 0}, {"scale", 1}, {"angle", 0},
+                                                     {"from", "#ff9a30"}, {"range", 0.35}}}};
+        return QJsonObject{{"version", ThemeFormat::kThemeVersion}, {"id", "tinted-pic"}, {"name", "tinted-pic"},
+                           {"tints", QJsonArray{QJsonObject{{"id", "t1"}, {"name", "Amber"}, {"colour", "#ff9a30"}}}},
+                           {"palette", QJsonObject{{"window", "#101010"}, {"button", QJsonObject{{"layers", QJsonArray{"#00000000", led}}}}}}};
+    }
+    static QVariantMap ledLayer(const QVariantMap& palette) {
+        return palette.value("button").toMap().value("layers").toList().value(1).toMap();
+    }
+    static QImage pictureOf(const QString& url) { return QImage(QUrl(url).toLocalFile()).convertToFormat(QImage::Format_ARGB32); }
+
 private slots:
     void initTestCase() {
         QVERIFY(dir_.isValid() && src_.isValid());
@@ -87,6 +113,9 @@ private slots:
         put(themes() + "/custom-rel.json", QJsonDocument(t).toJson());
         put(themes() + "/custom-rel/keys/rest.png", png());
         put(themes() + "/custom-rel/keys/rest@2x.png", png(16, 16));
+        put(themes() + "/tinted-pic.json", QJsonDocument(tintedTheme()).toJson());
+        put(themes() + "/tinted-pic/led.png", strip(1));
+        put(themes() + "/tinted-pic/led@2x.png", strip(2));
         sidecar_ = new SidecarService(this);
         settings_ = new SettingsStore(sidecar_, this);
         store_ = new ThemeStore(settings_, this);
@@ -275,6 +304,75 @@ private slots:
         store_->setAllShift(0, 1, 120, "shift");
         QCOMPARE(buttonSrc(store_->palette()), baked);
         store_->setAllShift(0, 1, 0, "shift");
+    }
+
+    // An image layer following a tint: its picture's pixels near `from` move
+    // with the tint, the rest stay (Photoshop's Replace Color)
+    void aPictureFollowsItsTint() {
+        using namespace ThemeFormat;
+        store_->setActive("tinted-pic");
+        const QString orig = QUrl::fromLocalFile(themes() + "/tinted-pic/led.png").toString();
+        // at the tint's own colour the picture is itself
+        QCOMPARE(ledLayer(store_->palette()).value("params").toMap().value("src").toString(), orig);
+        // the editor's picker opens on the entry with its refs: the layer still follows
+        const QVariantMap nv = store_->nodeValue("button", "", "");
+        const QVariantMap withRef = nv.value("refs").toMap().value("layers").toList().value(1).toMap();
+        QCOMPARE(withRef.value("tint").toMap().value("id").toString(), QString("t1"));
+        QCOMPARE(withRef.value("params").toMap().value("from").toString(), QString("#ff9a30"));
+        QVERIFY(!nv.value("entry").toMap().value("layers").toList().value(1).toMap().contains("tint"));
+        // a tint following it counts the picture as a place
+        for (const QVariant& t : store_->tints())
+            if (t.toMap().value("id") == "t1") QCOMPARE(t.toMap().value("places").toInt(), 1);
+        store_->setTint("t1", "#30b060");
+        // the last picture stays until the copy is made
+        QCOMPARE(ledLayer(store_->palette()).value("params").toMap().value("src").toString(), orig);
+        QTRY_VERIFY(ledLayer(store_->palette()).value("params").toMap().value("src").toString() != orig);
+        const QString moved = ledLayer(store_->palette()).value("params").toMap().value("src").toString();
+        QVERIFY(moved.startsWith(QUrl::fromLocalFile(dir_.path() + "/cache/shifted/").toString()));
+        const QImage a = pictureOf(moved);
+        QVERIFY(deltaE(parseHex(QColor(a.pixel(0, 0)).name()), parseHex("#30b060")) < 0.01);
+        const QColor mid(a.pixel(1, 0));
+        QVERIFY(mid != QColor("#3a2008"));
+        QVERIFY(deltaE(parseHex(mid.name()), parseHex("#3a2008")) < deltaE(parseHex(mid.name()), parseHex("#30b060")));
+        QCOMPARE(QColor(a.pixel(2, 0)).name(), QString("#2050ff"));
+        QVERIFY(QFile::exists(QUrl(ThemeAssets::variant2x(moved)).toLocalFile()));
+        // the All colours shift draws over the moved picture
+        const PictureMove mv{parseHex("#ff9a30"), parseHex("#30b060"), 0.35};
+        const Shift sh{0, 1, 120, false};
+        store_->setAllShift(0, 1, 120, "shift");
+        QTRY_VERIFY(ledLayer(store_->palette()).value("params").toMap().value("src").toString() != moved);
+        const QImage b = pictureOf(ledLayer(store_->palette()).value("params").toMap().value("src").toString());
+        for (int x = 0; x < 3; ++x)
+            QCOMPARE(b.pixel(x, 0), PictureBake::recolourPixel(QColor(QStringList{"#ff9a30", "#3a2008", "#2050ff"}[x]).rgba(),
+                                                                PictureBake::Recipe(mv, sh)));
+        store_->setAllShift(0, 1, 0, "shift");
+        QTRY_COMPARE(ledLayer(store_->palette()).value("params").toMap().value("src").toString(), moved);
+        // saved and exported: the ref, the modifiable colour and the range ride along
+        const QString id = store_->saveThemeAs("Tinted copy", {});
+        QVERIFY(!id.isEmpty());
+        for (const QJsonObject& f : {read(themes() + "/" + id + ".json"),
+                                     [&] {
+                                         const QString out = src_.path() + "/tinted.melotheme";
+                                         [&] { QVERIFY(store_->exportTheme(id, out)); }();
+                                         QFile z(out);
+                                         z.open(QIODevice::ReadOnly);
+                                         return QJsonDocument::fromJson(ZipReader(z.readAll()).read("theme.json")).object();
+                                     }()}) {
+            const QJsonObject l = f["palette"].toObject()["button"].toObject()["layers"].toArray()[1].toObject();
+            QCOMPARE(l["params"].toObject()["from"].toString(), QString("#ff9a30"));
+            QCOMPARE(l["params"].toObject()["range"].toDouble(), 0.35);
+            QCOMPARE(l["params"].toObject()["src"].toString(), QString("led.png"));
+            QCOMPARE(l["tint"].toObject()["id"].toString(), QString("t1"));
+            QCOMPARE(l["colour"].toString(), QString("#30b060"));
+            QCOMPARE(f["tints"].toArray()[0].toObject()["colour"].toString(), QString("#30b060"));
+        }
+        // read back, it draws the same colours from its own copy of the picture
+        store_->setActive(id);
+        const auto src = [&] { return ledLayer(store_->palette()).value("params").toMap().value("src").toString(); };
+        QTRY_VERIFY(src().startsWith(QUrl::fromLocalFile(dir_.path() + "/cache/shifted/").toString()));
+        QCOMPARE(pictureOf(src()).pixel(0, 0), a.pixel(0, 0));
+        QCOMPARE(pictureOf(src()).pixel(2, 0), a.pixel(2, 0));
+        store_->setActive("custom-rel");
     }
 
     void anAt2xPictureLoadsAboveRatioOne() {

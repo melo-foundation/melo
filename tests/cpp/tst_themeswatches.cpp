@@ -1,6 +1,8 @@
 #include <QtTest>
 #include <QDir>
 #include <QFile>
+#include <QGuiApplication>
+#include <QPalette>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -53,6 +55,17 @@ private slots:
         QVERIFY(f.open(QIODevice::WriteOnly));
         f.write(QJsonDocument(t).toJson());
         f.close();
+        // one written before tints: the desktop accent and window as sentinels
+        const QJsonObject legacy{
+            {"version", ThemeFormat::kThemeVersion}, {"id", "legacy"}, {"name", "Legacy"},
+            {"builtIn", false},
+            {"palette", QJsonObject{{"window", "#101010"}, {"accent", "systemaccent:#cc3333"},
+                                    {"accentHover", "systemaccent:#dd4444"}, {"card", "system:window"}}},
+            {"settings", QJsonObject{}}};
+        QFile g(dir_.path() + "/themes/legacy.json");
+        QVERIFY(g.open(QIODevice::WriteOnly));
+        g.write(QJsonDocument(legacy).toJson());
+        g.close();
 
         sidecar_ = new SidecarService(this);
         settings_ = new SettingsStore(sidecar_, this);
@@ -203,6 +216,126 @@ private slots:
         QCOMPARE(store_->themeSwatches().size(), 0);
         store_->setActive(QStringLiteral("t1"));
         QCOMPARE(idsOf(store_->themeSwatches()), QStringList{QStringLiteral("own1")});
+    }
+
+    static void setDesktop(const char* accent, const char* window) {
+        QPalette pal = QGuiApplication::palette();
+        pal.setColor(QPalette::Highlight, QColor(accent));
+        pal.setColor(QPalette::Window, QColor(window));
+        QGuiApplication::setPalette(pal);
+    }
+    QJsonObject savedTheme(const QString& id) {
+        QFile f(dir_.path() + "/themes/" + id + ".json");
+        if (!f.open(QIODevice::ReadOnly)) return {};
+        return QJsonDocument::fromJson(f.readAll()).object();
+    }
+    static QJsonObject tintOf(const QJsonArray& tints, const QString& id) {
+        for (const QJsonValue& v : tints) if (v.toObject().value("id").toString() == id) return v.toObject();
+        return {};
+    }
+
+    // A Desktop swatch makes the role follow the desktop's tint at no offset:
+    // the role moves when the desktop does, and Save keeps the tint following.
+    void aDesktopColourFollowsTheDesktop() {
+        store_->setActive(QStringLiteral("t1"));
+        setDesktop("#3366ff", "#202830");
+        QTRY_COMPARE(store_->systemColour(QStringLiteral("systemaccent:#123456")), QStringLiteral("#3366ff"));
+        QCOMPARE(store_->systemColour(QStringLiteral("system:window")), QStringLiteral("#ff202830"));
+        QCOMPARE(store_->systemColour(QStringLiteral("#123456")), QString());
+
+        // before: the shelf wrote the sentinel itself; now the role follows a tint
+        store_->setPaletteColor(QStringLiteral("accent"), QStringLiteral("systemaccent:#3366ff"));
+        store_->setPaletteColor(QStringLiteral("card"), QStringLiteral("system:window"));
+        QCOMPARE(store_->palette().value("accent").toString(), QStringLiteral("#3366ff"));
+        QCOMPARE(store_->palette().value("card").toString(), QStringLiteral("#202830"));
+        const QVariantMap tints = [&] {
+            QVariantMap m;
+            for (const QVariant& v : store_->tints()) m[v.toMap().value("id").toString()] = v;
+            return m;
+        }();
+        QCOMPARE(tints.value("desktop").toMap().value("name").toString(), QStringLiteral("Desktop accent"));
+        QCOMPARE(tints.value("desktop").toMap().value("entry").toString(), QStringLiteral("systemaccent:#3366ff"));
+        QCOMPARE(tints.value("desktop").toMap().value("colour").toString(), QStringLiteral("#3366ff"));
+        QVERIFY(tints.value("desktop").toMap().value("desktop").toBool());
+        QCOMPARE(tints.value("desktop-window").toMap().value("name").toString(), QStringLiteral("Desktop window"));
+
+        setDesktop("#e04080", "#f0f0f0");
+        QTRY_COMPARE(store_->palette().value("accent").toString(), QStringLiteral("#e04080"));
+        QCOMPARE(store_->palette().value("card").toString(), QStringLiteral("#f0f0f0"));
+
+        QVERIFY(store_->saveActive());
+        const QJsonObject t = savedTheme("t1");
+        const QJsonObject accent = t["palette"].toObject()["accent"].toObject();
+        QCOMPARE(accent["tint"].toObject()["id"].toString(), QStringLiteral("desktop"));
+        QCOMPARE(accent["colour"].toString(), QStringLiteral("#e04080"));
+        QCOMPARE(t["palette"].toObject()["card"].toObject()["tint"].toObject()["id"].toString(), QStringLiteral("desktop-window"));
+        QCOMPARE(tintOf(t["tints"].toArray(), "desktop")["colour"].toString(), QStringLiteral("systemaccent:#3366ff"));
+        QCOMPARE(tintOf(t["tints"].toArray(), "desktop-window")["colour"].toString(), QStringLiteral("system:window"));
+    }
+
+    // A place with its own offset from the desktop accent keeps it when the accent moves.
+    void anOffsetFollowerKeepsItsOffset() {
+        store_->setActive(QStringLiteral("t1"));
+        setDesktop("#3366ff", "#202830");
+        QTRY_COMPARE(store_->systemColour(QStringLiteral("systemaccent")), QStringLiteral("#3366ff"));
+        const QVariantMap ref{{"id", "desktop"}, {"l", -0.1}, {"c", 0.8}, {"h", 20.0}};
+        store_->setPaletteColor(QStringLiteral("border"), QVariantMap{{"colour", "#000000"}, {"tint", ref}});
+        auto expected = [&](const char* accent) {
+            ThemeFormat::TintDef d;
+            d.colour = ThemeFormat::parseHex(QLatin1String(accent));
+            return ThemeFormat::toHex(ThemeFormat::placeColour(QJsonObject::fromVariantMap(ref), d, 1));
+        };
+        QCOMPARE(store_->palette().value("border").toString(), expected("#3366ff"));
+        setDesktop("#30a050", "#202830");
+        QTRY_COMPARE(store_->palette().value("border").toString(), expected("#30a050"));
+        const ThemeFormat::Lch a = ThemeFormat::lchOf(ThemeFormat::parseHex("#30a050"));
+        const ThemeFormat::Lch b = ThemeFormat::lchOf(ThemeFormat::parseHex(store_->palette().value("border").toString()));
+        QVERIFY(std::abs(b.L - a.L + 0.1) < 0.005);
+        QVERIFY(std::abs(std::fmod(b.h - a.h + 360, 360) - 20) < 1);
+        store_->discardRoles({}, true);
+    }
+
+    // Dark and Light: accent is the desktop accent, accentHover it at alpha 0xdd,
+    // through their Desktop accent tint
+    void builtInsFollowTheirDesktopTint() {
+        setDesktop("#3daee9", "#202830");
+        for (const char* id : {"dark-solid", "light", "dark-default"}) {
+            store_->setActive(QLatin1String(id));
+            QTRY_COMPARE(store_->palette().value("accent").toString(), QStringLiteral("#3daee9"));
+            QCOMPARE(store_->palette().value("accentHover").toString(), QStringLiteral("#dd3daee9"));
+            QCOMPARE(store_->tints().size(), 1);
+            QCOMPARE(store_->tints()[0].toMap().value("entry").toString(), QStringLiteral("systemaccent:#cc3333"));
+        }
+        setDesktop("#e04080", "#202830");
+        QTRY_COMPARE(store_->palette().value("accent").toString(), QStringLiteral("#e04080"));
+        QCOMPARE(store_->palette().value("accentHover").toString(), QStringLiteral("#dde04080"));
+        store_->setActive(QStringLiteral("t1"));
+    }
+
+    // A file from before: sentinel slots draw as they did
+    void aSentinelFileLooksTheSame() {
+        setDesktop("#3daee9", "#202830");
+        store_->setActive(QStringLiteral("legacy"));
+        QTRY_COMPARE(store_->palette().value("accent").toString(), QStringLiteral("#3daee9"));
+        QCOMPARE(store_->palette().value("accentHover").toString(), QStringLiteral("#dd3daee9"));
+        QCOMPARE(store_->palette().value("card").toString(), QStringLiteral("#ff202830"));
+        QCOMPARE(store_->tints().size(), 0);
+        store_->setActive(QStringLiteral("t1"));
+    }
+
+    // export, import: the imported theme's accent still follows the desktop
+    void exportImportKeepsTheDesktopTint() {
+        store_->setActive(QStringLiteral("t1"));
+        const QString path = dir_.path() + "/t1-export";
+        QVERIFY(store_->exportTheme(QStringLiteral("t1"), path));
+        const QString id = store_->importTheme(path + ".json");
+        QVERIFY2(!id.isEmpty(), qPrintable(store_->lastError()));
+        store_->setActive(id);
+        setDesktop("#ffaa00", "#202830");
+        QTRY_COMPARE(store_->palette().value("accent").toString(), QStringLiteral("#ffaa00"));
+        QCOMPARE(tintOf(QJsonArray::fromVariantList(store_->tints()), "desktop")["entry"].toString(),
+                 QStringLiteral("systemaccent:#3366ff"));
+        store_->setActive(QStringLiteral("t1"));
     }
 };
 

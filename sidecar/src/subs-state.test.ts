@@ -42,16 +42,19 @@ vi.mock("./creators", async (orig) => ({
 import { setEnv } from "./env";
 import * as subs from "./subscriptions";
 import * as yt from "./yt-subscriptions";
-import { registerSubscriptionHandlers, linkRows, setLinkNetForTest, lookupLinks, LINK_GAP_MS, LINK_SESSION_MAX } from "./handlers/subscriptions";
-import { setCreatorFetchersForTest } from "./creators";
+import { registerSubscriptionHandlers, linkRows, learnIds, setLinkNetForTest } from "./handlers/subscriptions";
+import type { LinkNet } from "./link-ids";
 
 // the lookup as YouTube Music answers it: the artist's ids, nothing for anyone else
 const looked: string[] = [];
 const lookup = async (id: string) => {
   looked.push(id);
   if (id !== OAC && id !== TOPIC) throw new Error("offline");
-  return { channel: id, oac: OAC, topic: TOPIC, artist: TOPIC };
+  return { header: "immersive", subscribeId: OAC, topicId: TOPIC };
 };
+let clock = 0;
+const net = (over: Partial<LinkNet> = {}): LinkNet =>
+  ({ lookup, sleep: async (ms) => { clock += ms; }, now: () => clock, random: () => 0, ...over });
 
 const BROWSER = "browser:firefox";
 const state = async (id: string) => (await handlers.get("subs/state")!({ channel: { id } })).subscribed as boolean;
@@ -65,7 +68,8 @@ beforeEach(() => {
   subs.forgetListsForTest();
   yt.forgetYoutubeListsForTest();
   looked.length = 0;
-  setLinkNetForTest({ lookup, sleep: async () => {} });
+  clock = 0;
+  setLinkNetForTest(net());
   handlers.clear(); ytCalls.length = 0;
   Object.assign(settings, { cookieSource: "guest", browser: "", subscribeMode: "ask" });
   registerSubscriptionHandlers();
@@ -151,73 +155,24 @@ describe("signed in", () => {
   });
 });
 
-describe("learning the ids", () => {
-  const many = (n: number) => { for (let i = 0; i < n; i++) subs.addChannel("guest:A", { id: ch(100 + i), name: "C" + i }); };
-
-  it("looks them up one at a time, 2 s apart", async () => {
-    many(4);
-    const gaps: number[] = [];
-    let open = 0, most = 0;
-    setLinkNetForTest({
-      lookup: async (id) => { open++; most = Math.max(most, open); await Promise.resolve(); open--; looked.push(id); return {}; },
-      sleep: async (ms) => { gaps.push(ms); },
-    });
-    await linkRows(await list());
-    expect(looked.length).toBe(4);
-    expect(most).toBe(1);
-    expect(gaps).toEqual([LINK_GAP_MS, LINK_GAP_MS, LINK_GAP_MS]);
+describe("a song's creator", () => {
+  // a song names its artist by the Topic id; the list has the OAC with no other ids
+  it("is looked up once when no row names it, and then reads subscribed", async () => {
+    subs.importList("guest:A", JSON.stringify({ format: "melo-subscriptions", version: 1, channels: [{ id: OAC, name: "Artist" }] }));
+    setLinkNetForTest(net());
+    expect(await state(TOPIC)).toBe(false);
+    await learnIds([TOPIC], subs.rowsFor(subs.identityOf("guest", "", "A"), null));
+    expect(looked).toEqual([TOPIC]);
+    expect(await state(TOPIC)).toBe(true);
+    // asked again: nothing more
+    await handlers.get("subs/learn")!({ ids: [TOPIC] });
+    expect(looked).toEqual([TOPIC]);
   });
 
-  it("stops at the session's cap", async () => {
-    many(LINK_SESSION_MAX + 5);
-    setLinkNetForTest({ lookup: async (id) => { looked.push(id); return {}; }, sleep: async () => {} });
-    await linkRows(await list());
-    await linkRows(await list());
-    expect(looked.length).toBe(LINK_SESSION_MAX);
-  });
-
-  it("asks YouTube Music once, without cookies", async () => {
-    const asked: any[] = [];
-    setCreatorFetchersForTest({ music: async (body, who) => { asked.push([body, who]); return {}; },
-                                web: async () => { throw new Error("no web page"); } });
-    expect(await lookupLinks(OAC)).toEqual({ channel: OAC });
-    expect(asked).toEqual([[{ browseId: OAC }, ["none", "", ""]]]);
-    setCreatorFetchersForTest(null);
-  });
-
-  it("a channel YouTube Music has no page for is settled, not retried", async () => {
-    setCreatorFetchersForTest({ music: async () => { throw new Error("YouTube Music browse failed: 400 Bad Request"); } });
-    expect(await lookupLinks(ch(7))).toBeNull();
-    setCreatorFetchersForTest(null);
-  });
-
-  it("failures come back after one to two hours, spread out", async () => {
-    many(2);
-    const t0 = Date.now();
-    const rnd = vi.spyOn(Math, "random").mockReturnValueOnce(0).mockReturnValueOnce(0.9);
-    setLinkNetForTest({ lookup: async (id) => { looked.push(id); throw new Error("offline"); }, sleep: async () => {} });
-    await linkRows(await list());
-    rnd.mockRestore();
-    expect(looked.length).toBe(2);
-    const now = vi.spyOn(Date, "now");
-    now.mockReturnValue(t0 + 59 * 60_000);
-    await linkRows(await list());
-    expect(looked.length).toBe(2);
-    now.mockReturnValue(t0 + 61 * 60_000);
-    await linkRows(await list());
-    expect(looked.slice(2)).toEqual([ch(100)]);
-    now.mockReturnValue(t0 + 115 * 60_000);
-    await linkRows(await list());
-    expect(looked.slice(3)).toEqual([ch(101)]);
-    now.mockRestore();
-  });
-
-  it("a refusal ends the run", async () => {
-    many(3);
-    setLinkNetForTest({ lookup: async (id) => { looked.push(id); throw new Error("YouTube Music browse failed: 429 Too Many Requests"); }, sleep: async () => {} });
-    await linkRows(await list());
-    await linkRows(await list());
-    expect(looked.length).toBe(1);
+  it("an id a row already names is never looked up", async () => {
+    subs.addChannel("guest:A", { id: OAC, name: "Artist", ids: { topic: TOPIC } });
+    await learnIds([OAC, TOPIC], subs.rowsFor(subs.identityOf("guest", "", "A"), null));
+    expect(looked).toEqual([]);
   });
 });
 
@@ -268,3 +223,46 @@ describe("links.json", () => {
   });
 });
 
+
+describe("a row's name from its lookup", () => {
+  const SATO = ch(30), SATO_TOPIC = ch(31);
+  // YouTube Music gives the romanisation in English, the own script when asked in Japanese
+  const sato = (asks: Array<[string, string | undefined]>): LinkNet => net({
+    lookup: async (id, hl) => {
+      asks.push([id, hl]);
+      return { header: "immersive", subscribeId: SATO, topicId: SATO_TOPIC, name: hl === "ja" ? "佐藤乃子" : "sato noco", lang: "ja" };
+    },
+    random: () => 0.5,
+  });
+
+  it("a CJK channel named in romaji is asked once more in its own script, at the usual gap", async () => {
+    subs.addChannel("guest:A", { id: SATO, name: "佐藤乃子", ids: { topic: SATO_TOPIC } });
+    const asks: Array<[string, string | undefined]> = [];
+    clock = 0;
+    setLinkNetForTest(sato(asks));
+    const before = clock;
+    await linkRows(subs.rowsFor(subs.identityOf("guest", "", "A"), null));
+    expect(asks).toEqual([[SATO, undefined], [SATO, "ja"]]);
+    expect(clock - before).toBeGreaterThanOrEqual(5000);
+    expect(subs.rowsFor(subs.identityOf("guest", "", "A"), null)[0].name).toBe("佐藤乃子");
+    expect(subs.hasName(SATO)).toBe(true);
+  });
+
+  it("a channel its list names in Latin takes the first answer: one request", async () => {
+    subs.addChannel("guest:A", { id: SATO, name: "sato", ids: { topic: SATO_TOPIC } });
+    const asks: Array<[string, string | undefined]> = [];
+    setLinkNetForTest(sato(asks));
+    await linkRows(subs.rowsFor(subs.identityOf("guest", "", "A"), null));
+    expect(asks).toEqual([[SATO, undefined]]);
+    expect(subs.rowsFor(subs.identityOf("guest", "", "A"), null)[0].name).toBe("sato noco");
+  });
+
+  it("a row already named is not looked up", async () => {
+    subs.addChannel("guest:A", { id: SATO, name: "佐藤乃子", ids: { topic: SATO_TOPIC } });
+    subs.setName([SATO], "佐藤乃子");
+    const asks: Array<[string, string | undefined]> = [];
+    setLinkNetForTest(sato(asks));
+    await linkRows(subs.rowsFor(subs.identityOf("guest", "", "A"), null));
+    expect(asks).toEqual([]);
+  });
+});

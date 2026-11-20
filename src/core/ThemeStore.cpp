@@ -25,6 +25,7 @@ using ThemeFormat::opacityJson;
 #include <QEvent>
 #include <QSaveFile>
 #include <QFontDatabase>
+#include <QImageReader>
 #include <QSet>
 #include <QStandardPaths>
 #include <functional>
@@ -140,6 +141,23 @@ static QJsonObject withMenuOpacity(QJsonObject settings) {
     return settings;
 }
 
+// A built-in's "systemaccent:#x" accent as a tint of that colour, accent and
+// accentHover following it; accentHover at alpha 0xdd.
+static QJsonObject withDesktopTint(QJsonObject theme) {
+    QJsonObject pal = theme["palette"].toObject();
+    const QString accent = pal["accent"].toString();
+    if (!accent.startsWith(QLatin1String("systemaccent:"))) return theme;
+    const QString fb = accent.mid(13);
+    const QString id = QStringLiteral("desktop");
+    const QJsonObject ref{{"id", id}, {"l", 0}, {"c", 1}, {"h", 0}};
+    pal["accent"] = QJsonObject{{"colour", fb}, {"tint", ref}};
+    if (pal["accentHover"].toString().startsWith(QLatin1String("systemaccent")))
+        pal["accentHover"] = QJsonObject{{"colour", QStringLiteral("#dd") + fb.mid(1)}, {"tint", ref}};
+    theme["palette"] = pal;
+    theme["tints"] = QJsonArray{QJsonObject{{"id", id}, {"name", "Desktop accent"}, {"colour", accent}}};
+    return theme;
+}
+
 static QList<QJsonObject> builtInThemes() {
     const QJsonObject defs = defaultSettingsJson();
     // A built-in carries every part, melo's defaults under its own scheme,
@@ -213,12 +231,12 @@ static QList<QJsonObject> builtInThemes() {
     };
     auto mk = [](const QString& id, const QString& name, const QJsonObject& palette,
                  const QJsonObject& settings) {
-        return QJsonObject{{"version", kThemeVersion}, {"id", id}, {"name", name},
+        return withDesktopTint(QJsonObject{{"version", kThemeVersion}, {"id", id}, {"name", name},
                            {"palette", palette},
                            // the scheme's master, folded into the map it has to
                            // reach — see ThemeFormat::foldOpacityScale
                            {"settings", ThemeFormat::foldOpacityScale(withMenuOpacity(settings))},
-                           {"builtIn", true}};
+                           {"builtIn", true}});
     };
 
     return {
@@ -885,6 +903,20 @@ static QColor systemRole(const QString& role) {
     return window;
 }
 
+// A desktop sentinel's colour now: "systemaccent[:fallback]" is the OS accent,
+// "system:<role>" the System theme's role. Empty for anything else.
+static QString systemSentinel(const QString& v) {
+    if (v == QLatin1String("systemaccent") || v.startsWith(QLatin1String("systemaccent:")))
+        return QGuiApplication::palette().color(QPalette::Highlight).name();
+    if (v.startsWith(QLatin1String("system:")) && v.size() > 7)
+        return systemRole(v.mid(7)).name(QColor::HexArgb);
+    return {};
+}
+
+QString ThemeStore::systemColour(const QString& sentinel) const { return systemSentinel(sentinel); }
+// the tints as they draw now: one whose colour is the desktop's takes it
+static ThemeFormat::TintMap liveTints(const QJsonArray& tints) { return ThemeFormat::tintMap(tints, systemSentinel); }
+
 bool ThemeStore::eventFilter(QObject* obj, QEvent* ev) {
     // One apply per change, after delivery: this app-wide filter sees the
     // event once per object, and applyPalette's themeChanged cascade sends more
@@ -952,7 +984,7 @@ QJsonArray ThemeStore::currentTints() const {
 // place following a tint drawn from the tint and its offset. A theme with no
 // tint refs resolves as its file says.
 static QJsonObject treeResolved(const QJsonObject& raw, const QJsonArray& tints) {
-    return ThemeFormat::resolveTree(raw, ThemeFormat::tintMap(tints));
+    return ThemeFormat::resolveTree(raw, liveTints(tints));
 }
 QVariantMap ThemeStore::drawnPalette(const QJsonObject& raw, const QJsonArray& tints) {
     QVariantMap pal = tokensResolved(treeResolved(raw, tints));
@@ -965,9 +997,9 @@ QVariantMap ThemeStore::drawnPalette(const QJsonObject& raw, const QJsonArray& t
     return pal;
 }
 
-// ---- pictures under the All colours shift ----
-using PictureFn = std::function<QString(const QString&)>;
-// an image layer's params.src, in an entry or each of its layers
+// ---- pictures under the All colours shift, and pictures following a colour ----
+using PictureFn = std::function<QString(const QString&, const ThemeFormat::PictureMove&)>;
+// an image layer's params.src and its move, in an entry or each of its layers
 static QVariant entryPictures(const QVariant& v, const PictureFn& fn) {
     if (v.typeId() != QMetaType::QVariantMap) return v;
     const auto layer = [&](const QVariant& lv) -> QVariant {
@@ -977,7 +1009,7 @@ static QVariant entryPictures(const QVariant& v, const PictureFn& fn) {
         QVariantMap p = l.value(QStringLiteral("params")).toMap();
         const QString src = p.value(QStringLiteral("src")).toString();
         if (src.isEmpty()) return lv;
-        const QString to = fn(src);
+        const QString to = fn(src, ThemeFormat::pictureMove(QJsonObject::fromVariantMap(l)));
         if (to == src) return lv;
         p[QStringLiteral("src")] = to;
         l[QStringLiteral("params")] = p;
@@ -1003,21 +1035,25 @@ static QVariantMap settingPictures(const QVariantMap& st, const PictureFn& fn) {
         QVariantMap g = it.value().toMap();
         const QString src = g.value(QStringLiteral("image")).toString();
         if (src.isEmpty() || g.value(QStringLiteral("tint")).toBool()) continue;
-        const QString to = fn(src);
+        const QString to = fn(src, {});
         if (to != src) { g[QStringLiteral("image")] = to; it.value() = g; }
     }
     if (g2 != glyphs) out[QStringLiteral("glyphs")] = g2;
     QVariantMap bg = st.value(QStringLiteral("background")).toMap();
     const QString src = bg.value(QStringLiteral("src")).toString();
     if (bg.value(QStringLiteral("type")).toString() == QLatin1String("image") && !src.isEmpty()) {
-        const QString to = fn(src);
+        const QString to = fn(src, {});
         if (to != src) { bg[QStringLiteral("src")] = to; out[QStringLiteral("background")] = bg; }
     }
     return out;
 }
-QStringList ThemeStore::pictureSources() const {
-    QStringList out;
-    const PictureFn take = [&](const QString& src) { if (!out.contains(src)) out << src; return src; };
+QList<PictureBake::Pic> ThemeStore::pictureSources() const {
+    QList<PictureBake::Pic> out;
+    QSet<QString> seen;
+    const PictureFn take = [&](const QString& src, const ThemeFormat::PictureMove& m) {
+        if (!seen.contains(PictureBake::showKey(src, m))) { seen.insert(PictureBake::showKey(src, m)); out.append({src, m}); }
+        return src;
+    };
     for (auto it = lastDrawn_.constBegin(); it != lastDrawn_.constEnd(); ++it) entryPictures(it.value(), take);
     settingPictures(mergedSettings_, take);
     return out;
@@ -1025,7 +1061,7 @@ QStringList ThemeStore::pictureSources() const {
 QVariantMap ThemeStore::withPictures(const QVariantMap& palette) const {
     const QHash<QString, QString>& m = baker_->shown();
     if (m.isEmpty()) return palette;
-    const PictureFn swap = [&](const QString& src) { return m.value(src, src); };
+    const PictureFn swap = [&](const QString& src, const ThemeFormat::PictureMove& mv) { return m.value(PictureBake::showKey(src, mv), src); };
     QVariantMap out = palette;
     for (auto it = out.begin(); it != out.end(); ++it) it.value() = entryPictures(it.value(), swap);
     return out;
@@ -1033,7 +1069,7 @@ QVariantMap ThemeStore::withPictures(const QVariantMap& palette) const {
 QVariantMap ThemeStore::withSettingPictures(const QVariantMap& st) const {
     const QHash<QString, QString>& m = baker_->shown();
     if (m.isEmpty()) return st;
-    return settingPictures(st, [&](const QString& src) { return m.value(src, src); });
+    return settingPictures(st, [&](const QString& src, const ThemeFormat::PictureMove&) { return m.value(src, src); });
 }
 // asks for the pictures of what is drawn now; until they are baked the last
 // baked set stays on screen
@@ -1096,11 +1132,9 @@ QVariantMap ThemeStore::tokensResolved(const QJsonObject& pal) {
         return v == QLatin1String("systemaccent") || v.startsWith(QLatin1String("systemaccent:"));
     };
     const bool bothAccent = isSys(pal.value("accent").toString()) && isSys(pal.value("accentHover").toString());
-    auto resolveColour = [&](const QString& v) -> QString {
-        if (isSys(v)) return osAccent.name();
-        // "system:<role>" — the System theme's whole palette. See systemRole().
-        if (v.startsWith(QLatin1String("system:"))) return systemRole(v.mid(7)).name(QColor::HexArgb);
-        return v;
+    auto resolveColour = [](const QString& v) -> QString {
+        const QString sys = systemSentinel(v);
+        return sys.isEmpty() ? v : sys;
     };
     QVariantMap resolved;
     for (auto it = pal.begin(); it != pal.end(); ++it) {
@@ -1592,6 +1626,18 @@ QString ThemeStore::picture(const QString& src, double dpr) const {
     return src;
 }
 
+QString ThemeStore::pictureColour(const QString& src, double x, double y) const {
+    const QString path = ThemeAssets::localPath(picture(src, 2));
+    if (path.isEmpty()) return {};
+    QImageReader r(path);
+    r.setAutoTransform(true);
+    const QImage img = r.read();
+    if (img.isNull()) return {};
+    const int px = std::clamp(int(x * img.width()), 0, img.width() - 1), py = std::clamp(int(y * img.height()), 0, img.height() - 1);
+    const QColor c = img.pixelColor(px, py);
+    return c.alpha() < 8 ? QString() : c.name(QColor::HexRgb);
+}
+
 // the worn theme's tile when what is on screen is the theme as saved
 QPair<QString, QByteArray> ThemeStore::liveTile() const {
     if (dirty_ || !tileOut_ || activeId_.isEmpty()) return {};
@@ -1822,7 +1868,8 @@ void ThemeStore::setPaletteColor(const QString& key, const QVariant& value) {
     QVariantMap over = settings_->uiGet("paletteOverrides", QVariantMap{}).toMap();
     // unwrapJs FIRST: the picker hands over a JS object for anything that is
     // not a plain colour, and fromVariant turns an unwrapped one into null.
-    over[key] = QJsonValue::fromVariant(unwrapJs(value)).toVariant();
+    const QVariant v = QJsonValue::fromVariant(unwrapJs(value)).toVariant();
+    over[key] = key.startsWith(QLatin1Char('@')) ? v : followingDesktop(v);
     settings_->uiSet("paletteOverrides", over);   // applyPalette runs via changed()
     applyPalette();
     if (qEnvironmentVariableIsSet("MELO_THEME_DEBUG"))
@@ -1835,8 +1882,10 @@ void ThemeStore::setPalette(const QVariant& values) {
     const QVariantMap in = unwrapJs(values).toMap();
     if (in.isEmpty()) { endPreview(); return; }
     QVariantMap over = settings_->uiGet("paletteOverrides", QVariantMap{}).toMap();
-    for (auto it = in.constBegin(); it != in.constEnd(); ++it)
-        over[it.key()] = QJsonValue::fromVariant(unwrapJs(it.value())).toVariant();
+    for (auto it = in.constBegin(); it != in.constEnd(); ++it) {
+        const QVariant v = QJsonValue::fromVariant(unwrapJs(it.value())).toVariant();
+        over[it.key()] = it.key().startsWith(QLatin1Char('@')) ? v : followingDesktop(v);
+    }
     settings_->uiSet("paletteOverrides", over);
     applyPalette();
     if (qEnvironmentVariableIsSet("MELO_THEME_DEBUG"))
@@ -1850,12 +1899,8 @@ void ThemeStore::previewPaletteColor(const QString& key, const QVariant& value) 
     // The same resolution applyPalette does for a stored value, so a preview
     // of "systemaccent" or a surface object looks like what saving it would give.
     auto resolve = [](const QString& color) -> QString {
-        if (color == QLatin1String("systemaccent")
-            || color.startsWith(QLatin1String("systemaccent:")))
-            return QGuiApplication::palette().color(QPalette::Highlight).name();
-        if (color.startsWith(QLatin1String("system:")))
-            return systemRole(color.mid(7)).name(QColor::HexArgb);
-        return color;
+        const QString sys = systemSentinel(color);
+        return sys.isEmpty() ? color : sys;
     };
     const QVariant v = unwrapJs(value);
     QVariantMap next = resolvedPalette_;

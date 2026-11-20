@@ -6,7 +6,8 @@ import * as it from "../innertube";
 import * as yt from "../yt-subscriptions";
 import type { CookieSource } from "../settings";
 import * as feed from "../feed";
-import { net as creatorNet, resolveFull, normalizeCreator, parseMusicArtistPage } from "../creators";
+import { net as creatorNet, resolveFull, onCreatorPage, originalLanguage } from "../creators";
+import { LinkQueue, linksOf, type ArtistIds, type LinkNet, type LinkItem } from "../link-ids";
 
 import { log } from "../rpc";
 import { planSubscribe, planUnsubscribe, modeOf, type Target } from "../subscribe-flow";
@@ -104,65 +105,47 @@ export function refreshInBackground(force: boolean): Promise<void> {
     });
 }
 
-// A row without its other ids is looked up once: one YouTube Music page, no
-// cookies, outside the creator cache; one every 2 s, 20 a session. A failure
-// comes back after 1-2 h; a refusal (429) stops every lookup for an hour.
-export const LINK_GAP_MS = 2000;
-export const LINK_SESSION_MAX = 20;
-const LINK_RETRY_MS = 60 * 60_000;
-const linkRetryAt = new Map<string, number>();
-let linking: Promise<void> | null = null;
-let linkLookups = 0;
-let linkPausedUntil = 0;
-/** The creator's other ids; null when YouTube Music has no page for it. Throws when it was not reached. */
-export type LinkLookup = (id: string) => Promise<subs.LinkedIds | null>;
-
-export const lookupLinks: LinkLookup = async (id) => {
-  let data: any;
-  try { data = await creatorNet.music({ browseId: id }, ["none", "", ""]); }
-  catch (e) {
-    const status = Number(/failed: (\d{3})/.exec(String(e))?.[1] ?? 0);
-    if (status >= 400 && status < 500 && status !== 429) return null;
-    throw e;
-  }
-  return normalizeCreator(id, parseMusicArtistPage(data), null).ids;
-};
-let linkNet: { lookup: LinkLookup; sleep: (ms: number) => Promise<void> } = {
-  lookup: lookupLinks, sleep: (ms) => new Promise((ok) => setTimeout(ok, ms)),
-};
-/** @internal tests */
-export function setLinkNetForTest(n: Partial<typeof linkNet> | null): void {
-  linkNet = { lookup: n?.lookup ?? lookupLinks, sleep: n?.sleep ?? ((ms) => new Promise((ok) => setTimeout(ok, ms))) };
-  linkRetryAt.clear(); linking = null; linkLookups = 0; linkPausedUntil = 0;
+// links learnt from YouTube Music: kept forever in links.json, {} for a plain channel
+function noteLinks(asked: string, p: ArtistIds | null, item?: LinkItem): { reask?: string } | void {
+  // the own-script re-ask answers the name alone
+  if (item?.hl) { if (p?.name) { subs.setName(idsNamed(asked, p), p.name); changedSoon(); } return; }
+  const links = linksOf(asked, p);
+  let touched = subs.setLinks(asked, links);
+  // the subscribe target learns its Topic id too
+  if (p?.header === "immersive" && p.subscribeId && p.subscribeId !== asked)
+    touched = subs.setLinks(p.subscribeId, linksOf(p.subscribeId, p)) || touched;
+  if (touched) changedSoon();
+  if (!p?.name || p.header !== "immersive" && p.header !== "visual") return;
+  // a romanised name for a creator its list names in CJK: one more request, in its own script
+  if (p.lang && item?.hint && originalLanguage([item.hint]) && !originalLanguage([p.name])) return { reask: p.lang };
+  subs.setName(idsNamed(asked, p), p.name);
+  changedSoon();
+}
+const idsNamed = (asked: string, p: ArtistIds) => [asked, p.subscribeId, p.topicId].filter(Boolean);
+let changeTimer: ReturnType<typeof setTimeout> | null = null;
+function changedSoon(): void {
+  if (changeTimer) return;
+  changeTimer = setTimeout(() => { changeTimer = null; changed(); }, 1000);
+  changeTimer.unref?.();
 }
 
-/** Learns the other ids of the rows that came without them, announcing every 10 and at the end. */
+let links = new LinkQueue(noteLinks);
+/** @internal tests */
+export function setLinkNetForTest(n: LinkNet | null): LinkQueue {
+  links = n ? new LinkQueue(noteLinks, n) : new LinkQueue(noteLinks);
+  return links;
+}
+
+/** The rows that came without their other ids, swept in the background. */
 export function linkRows(rows: subs.SubscriptionRow[]): Promise<void> {
-  if (linking) return linking;
-  const now = Date.now();
-  const todo = subs.unlinked(rows).filter((id) => (linkRetryAt.get(id) ?? 0) <= now);
-  if (!todo.length || linkLookups >= LINK_SESSION_MAX || now < linkPausedUntil) return Promise.resolve();
-  linking = (async () => {
-    let learnt = 0, first = true;
-    for (const id of todo) {
-      if (linkLookups >= LINK_SESSION_MAX) break;
-      if (!first) await linkNet.sleep(LINK_GAP_MS);
-      first = false;
-      linkLookups++;
-      try {
-        const found = await linkNet.lookup(id);
-        const ids: subs.LinkedIds = {};
-        for (const k of ["oac", "topic", "artist"] as const) if (found?.[k] && found[k] !== id) ids[k] = found[k];
-        subs.setLinks(id, ids);
-        if (Object.keys(ids).length && ++learnt % 10 === 0) changed();
-      } catch (e) {
-        linkRetryAt.set(id, Date.now() + LINK_RETRY_MS + Math.floor(Math.random() * LINK_RETRY_MS));
-        if (/failed: 429/.test(String(e))) { linkPausedUntil = Date.now() + LINK_RETRY_MS; break; }
-      }
-    }
-    if (learnt % 10) changed();
-  })().finally(() => { linking = null; });
-  return linking;
+  const todo = [...new Set([...subs.unlinked(rows), ...rows.filter((r) => !subs.hasName(r.id)).map((r) => r.id)])];
+  return links.sweep(todo, Object.fromEntries(rows.map((r) => [r.id, r.listed ?? r.name])));
+}
+
+/** A song's creators, by the ids its track names: the ones melo knows nothing of are looked up. */
+export function learnIds(ids: string[], rows: subs.SubscriptionRow[]): Promise<void> {
+  const known = new Set(rows.flatMap((r) => subs.idsOf(r)));
+  return links.learn(ids.filter((id) => /^UC[\w-]{22}$/.test(id) && !known.has(id) && !subs.hasLinks(id)));
 }
 
 function channelOf(c: any): subs.StoredChannel {
@@ -217,6 +200,8 @@ async function flow(raw: unknown, on: boolean, rawTarget: unknown): Promise<{ ok
 let pruned = false;
 export function registerSubscriptionHandlers(): void {
   pruned = false;
+  // every artist page melo opens links its ids for free
+  onCreatorPage((asked, p) => noteLinks(asked, p));
 
   // channel tabs and RSS are read without cookies: no identity is involved
   feed.setFeedNet({
@@ -239,6 +224,14 @@ export function registerSubscriptionHandlers(): void {
   // a refresh, waited for
   method("subs/refresh", ({ force }) => refreshFeed(force === true));
 
+  // a menu's creator that no row names yet: looked up once, ahead of the sweep
+  method("subs/learn", async ({ ids }) => {
+    const { rows } = await rowsNow();
+    void learnIds(Array.isArray(ids) ? ids.map(String) : [], rows);
+    return {};
+  });
+  // the sweep waits while something plays
+  method("subs/playing", ({ on }) => { links.setPlaying(on === true); return {}; });
   // one creator's state for the current identity
   method("subs/state", async ({ channel }) => {
     const { signedIn, rows } = await rowsNow();

@@ -350,12 +350,29 @@ Rgb placeColour(const QJsonObject& ref, const TintDef& tint, double alpha) {
     }
     return fromLch(p, alpha);
 }
-TintMap tintMap(const QJsonArray& tints) {
+bool isDesktopColour(const QString& v) {
+    return v == QLatin1String("systemaccent")
+        || (v.startsWith(QLatin1String("systemaccent:")) && parseHex(v.mid(13)).ok)
+        || (v.startsWith(QLatin1String("system:")) && v.size() > 7);
+}
+QString desktopKind(const QString& v) {
+    if (!isDesktopColour(v)) return {};
+    return v.startsWith(QLatin1String("systemaccent")) ? QStringLiteral("systemaccent") : v;
+}
+static Rgb tintColour(const QString& v, const DesktopColour& desktop) {
+    if (!isDesktopColour(v)) return parseHex(v);
+    if (desktop) {
+        const Rgb now = parseHex(desktop(v));
+        if (now.ok) return now;
+    }
+    return v.startsWith(QLatin1String("systemaccent:")) ? parseHex(v.mid(13)) : Rgb{};
+}
+TintMap tintMap(const QJsonArray& tints, const DesktopColour& desktop) {
     TintMap m;
     for (const QJsonValue& v : tints) {
         const QJsonObject o = v.toObject();
         TintDef d;
-        d.colour = parseHex(o.value(QStringLiteral("colour")).toString());
+        d.colour = tintColour(o.value(QStringLiteral("colour")).toString(), desktop);
         const QJsonObject s = o.value(QStringLiteral("shift")).toObject();
         d.shiftL = s.value("l").toDouble(0);
         d.shiftC = s.contains("c") ? s.value("c").toDouble(1) : 1;
@@ -387,6 +404,50 @@ Rgb shiftColour(const Rgb& c, const Shift& s) {
     p.C *= s.c;
     p.h = s.hueSet ? (grey ? p.h : std::fmod(s.h + 360, 360)) : std::fmod(p.h + s.h + 720, 360);
     return fromLch(p, c.a);
+}
+
+// ---- pictures following a colour ----------------------------------------------------
+bool PictureMove::none() const {
+    // a step of one in a channel is the picker's round trip, not a move
+    return !from.ok || !to.ok || range <= 0
+        || (std::abs(byte(from.r) - byte(to.r)) <= 1 && std::abs(byte(from.g) - byte(to.g)) <= 1
+            && std::abs(byte(from.b) - byte(to.b)) <= 1);
+}
+QString PictureMove::key() const {
+    if (none()) return {};
+    const Rgb f{from.r, from.g, from.b, 1, true}, t{to.r, to.g, to.b, 1, true};
+    return toHex(f) + QLatin1Char('>') + toHex(t) + QLatin1Char('/') + QString::number(range, 'f', 3);
+}
+PictureMove pictureMove(const QJsonObject& layer) {
+    PictureMove m;
+    if (layer.value(QStringLiteral("source")).toString() != QLatin1String("image")) return m;
+    const QJsonObject p = layer.value(QStringLiteral("params")).toObject();
+    m.from = parseHex(p.value(QStringLiteral("from")).toString());
+    m.to = parseHex(layer.value(QStringLiteral("colour")).toString());
+    if (p.contains(QStringLiteral("range"))) m.range = std::clamp(p.value(QStringLiteral("range")).toDouble(kPictureRange), 0.0, 1.0);
+    return m;
+}
+// below this chroma `from` has no hue to turn: the move is a step in OKLab
+static constexpr double kPictureGrey = 0.04;
+// A pixel keeps its offset from `from`, as a place keeps its offset from its
+// tint: lightness +, chroma ×, hue °. Part-way out it moves part-way, in OKLCH
+// so a glow keeps its chroma.
+Rgb moveColour(const Rgb& c, const PictureMove& m) {
+    if (!c.ok || m.none()) return c;
+    const Lab p = labOf(c), f = labOf(m.from), t = labOf(m.to);
+    // lightness at half weight: a glow fades in lightness and stays one colour
+    const double d = std::sqrt(0.25 * (p.L - f.L) * (p.L - f.L) + (p.a - f.a) * (p.a - f.a) + (p.b - f.b) * (p.b - f.b));
+    if (d >= m.range) return c;
+    const double half = m.range / 2, s = d <= half ? 1.0 : (m.range - d) / half, w = s * s * (3 - 2 * s);
+    const double fC = std::hypot(f.a, f.b);
+    if (fC < kPictureGrey) {
+        const Lab l{p.L + (t.L - f.L) * w, p.a + (t.a - f.a) * w, p.b + (t.b - f.b) * w};
+        return fromLch({l.L, std::hypot(l.a, l.b), std::atan2(l.b, l.a) * 180 / kPi}, c.a);
+    }
+    const Lch a = lchOf(c), fl = lchOf(m.from), tl = lchOf(m.to);
+    const double ratio = tl.C / fC;
+    return fromLch({a.L + (tl.L - fl.L) * w, a.C * (1 + (ratio - 1) * w),
+                    std::fmod(a.h + wrap180(tl.h - fl.h) * w + 720, 360)}, c.a);
 }
 
 // ---- places ----------------------------------------------------------------------
@@ -817,6 +878,28 @@ QJsonObject withLiterals(const QJsonObject& palette, const TintMap& tints) {
         });
     }
     return out;
+}
+QStringList desktopKindsOf(const QJsonValue& entry) {
+    QStringList out;
+    visitEntry(entry, [&](const QJsonValue& c, const QJsonValue& g) {
+        const QString k = g.isObject() ? QString() : desktopKind(c.toString());
+        if (!k.isEmpty() && !out.contains(k)) out << k;
+        return QJsonValue(QJsonValue::Undefined);
+    });
+    return out;
+}
+QJsonValue followDesktop(const QJsonValue& entry, const QHash<QString, QString>& idByKind, const TintMap& tints) {
+    return visitEntry(entry, [&](const QJsonValue& c, const QJsonValue& g) -> QJsonValue {
+        if (g.isObject()) return QJsonValue(QJsonValue::Undefined);
+        const QString id = idByKind.value(desktopKind(c.toString()));
+        const auto t = tints.constFind(id);
+        if (id.isEmpty() || t == tints.constEnd()) return QJsonValue(QJsonValue::Undefined);
+        // no offset: the tint as it draws, its shift included
+        const QJsonObject ref = shifted(*t).C >= kGreyTint
+            ? QJsonObject{{"id", id}, {"l", 0}, {"c", 1}, {"h", 0}}
+            : QJsonObject{{"id", id}, {"l", 0}, {"dc", 0}, {"hue", lchOf(t->colour).h}};
+        return QJsonObject{{"colour", toHex(placeColour(ref, *t, 1))}, {"tint", ref}};
+    });
 }
 QString firstColour(const QJsonValue& e) {
     QString out;

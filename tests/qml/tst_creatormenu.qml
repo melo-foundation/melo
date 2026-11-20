@@ -15,6 +15,8 @@ Item {
         function stateOf(id, other) { return subscribed[id] ? { subscribed: true, origin: "melo" } : { subscribed: false } }
         function subscribe(c) { calls = calls.concat(["sub " + c.id]) }
         function unsubscribe(c) { calls = calls.concat(["unsub " + c.id]) }
+        property var learnt: []
+        function learn(ids) { learnt = learnt.concat(ids) }
     }
     QtObject {
         id: nav
@@ -25,7 +27,7 @@ Item {
 
     TestCase {
         name: "CreatorMenu"
-        function init() { store.subscribed = ({}); store.calls = []; nav.opened = []; nav.available = true }
+        function init() { store.subscribed = ({}); store.calls = []; store.learnt = []; nav.opened = []; nav.available = true }
         function labels(acts) { return acts.map((x) => x.label) }
 
         function test_no_channel_id_no_entries() {
@@ -41,6 +43,16 @@ Item {
             acts[0].act(); acts[1].act()
             compare(nav.opened, [a + " Uploader"])
             compare(store.calls, ["sub " + a])
+        }
+
+        // a song's creator no row names is handed to the store to look up; a subscribed one is not
+        function test_unknown_creator_is_learnt() {
+            CM.creatorActs({ id: "v", artists: ["X"], artistIds: [b], channelId: a }, store, nav)
+            compare(store.learnt, [b])
+            store.learnt = []
+            store.subscribed = { [b]: true }
+            CM.creatorActs({ id: "v", artists: ["X"], artistIds: [b] }, store, nav)
+            compare(store.learnt, [])
         }
 
         function test_subscribed_shows_unsubscribe() {

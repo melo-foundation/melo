@@ -10,7 +10,7 @@ import { dataDir } from "./env";
 import { writeFileAtomic } from "./atomic";
 import { localePref, type CookieSource } from "./settings";
 import { USER_AGENT } from "./platform";
-import { buildHeaders, textOf, decodeTitle, pickThumb, musicThumb, firstChannelId, parseDuration, extractContinuationToken, forgetBrowser } from "./innertube";
+import { buildHeaders, textOf, decodeTitle, findKey, pickThumb, musicThumb, firstChannelId, parseDuration, extractContinuationToken, forgetBrowser } from "./innertube";
 import { tabVideo } from "./creator-tabs";
 import { agoToMs, type FeedItem } from "./feed-item";
 import type { StoredChannel } from "./subscriptions";
@@ -40,18 +40,24 @@ export function parseChannelsPage(data: any): { channels: StoredChannel[]; conti
   return { channels, continuation };
 }
 
-/** YouTube Music's subscribed artists: the ids it opens as artist pages. */
-export function parseLibraryArtists(data: any): { artists: Array<{ id: string; name: string; avatar: string }>; continuation: string } {
-  const artists: Array<{ id: string; name: string; avatar: string }> = [];
+export interface LibraryArtist { id: string; name: string; avatar: string; oac?: string }
+/**
+ * YouTube Music's subscribed artists: the ids it opens as artist pages, and
+ * the channel its SUBSCRIBE toggle names (the OAC) when the item has one.
+ */
+export function parseLibraryArtists(data: any): { artists: LibraryArtist[]; continuation: string } {
+  const artists: LibraryArtist[] = [];
   let continuation = "";
   const walk = (o: any, d: number) => {
     if (!o || typeof o !== "object" || d > 24) return;
     const r = o.musicResponsiveListItemRenderer;
     if (r) {
       const id: string = r.navigationEndpoint?.browseEndpoint?.browseId || "";
+      const oac = String(findKey(r.menu, "subscribeEndpoint")?.channelIds?.[0] ?? "");
       if (CHANNEL_ID.test(id) && !artists.some((a) => a.id === id))
         artists.push({ id, name: textOf(r.flexColumns?.[0]?.musicResponsiveListItemFlexColumnRenderer?.text),
-                       avatar: musicThumb(r.thumbnail?.musicThumbnailRenderer?.thumbnail?.thumbnails) });
+                       avatar: musicThumb(r.thumbnail?.musicThumbnailRenderer?.thumbnail?.thumbnails),
+                       ...(CHANNEL_ID.test(oac) && oac !== id ? { oac } : {}) });
       return;
     }
     const next = o.nextContinuationData?.continuation;
@@ -183,8 +189,9 @@ export async function fetchYoutubeList(who: Ident): Promise<StoredChannel[]> {
   if (a?.status === 200) {
     const artists = parseLibraryArtists(a.data).artists;
     for (const c of out) {
-      const hit = artists.find((x) => x.id === c.id || x.name.trim().toLowerCase() === c.name.trim().toLowerCase());
-      if (hit) { c.kind = "artist"; if (hit.id !== c.id) c.ids = { ...c.ids, artist: hit.id }; }
+      // by the toggle's OAC where it names one, else by id or name
+      const hit = artists.find((x) => x.oac === c.id) || artists.find((x) => x.id === c.id || x.name.trim().toLowerCase() === c.name.trim().toLowerCase());
+      if (hit) { c.kind = "artist"; if (hit.id !== c.id) c.ids = { ...c.ids, artist: hit.id, ...(hit.oac === c.id ? { topic: hit.id } : {}) }; }
     }
   }
   return out;
