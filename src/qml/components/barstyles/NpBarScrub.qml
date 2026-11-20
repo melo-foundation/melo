@@ -100,9 +100,13 @@ Item {
             height: parent.height
             radius: parent.radius
             role: "scrubber"
-            readonly property real targetW: PlayerState.duration > 0
+            readonly property real valueW: PlayerState.duration > 0
                    ? root.inset + (track.width - 2 * root.inset) * Math.min(1, track.shownPos / PlayerState.duration) : 0
-            Binding { target: fill; property: "width"; value: fill.targetW; when: !root.glide }
+            // whole when a picture of it is driven by the position: that layer draws the value
+            readonly property bool whole: Theme.drivenBy(fill.r, "position")
+            readonly property real targetW: whole ? track.width : valueW
+            Binding { target: fill; property: "width"; value: fill.targetW; when: !root.gliding
+                      restoreMode: Binding.RestoreNone }
             // true while the position is not the clock: a track change and a
             // seek both move it in steps that are nobody's idea of playback
             property bool settling: false
@@ -139,7 +143,7 @@ Item {
             // crescent there; a capsule wider than it is tall loses a cap,
             // which is most of what makes it read as a thumb at all.
             // on whole device pixels from the rail, so moving never reshapes its edges
-            x: GridUi.onGrid(Math.max(0, Math.min(parent.width - width, fill.width - width / 2)))
+            x: GridUi.onGrid(Math.max(0, Math.min(parent.width - width, (fill.whole ? fill.valueW : fill.width) - width / 2)))
             height: GridUi.knobOn(Theme.ctl(Theme.scrubberKnobSize), parent.height)
             width: GridUi.snap(height * Theme.scrubberKnobAspect)
             radius: Theme.knobRadius(Theme.scrubberKnobShape, Math.min(width, height))

@@ -7,6 +7,7 @@ std::mutex SpectrumSource::ringMx_;
 std::vector<float> SpectrumSource::ring_(kFFT, 0.0f);
 std::size_t SpectrumSource::ringPos_ = 0;
 std::atomic<bool> SpectrumSource::active_{false};
+std::atomic<bool> SpectrumSource::fed_{false};
 
 SpectrumSource::SpectrumSource(QObject* parent) : QObject(parent) {
     instance_ = this;
@@ -38,6 +39,7 @@ void SpectrumSource::feed(const float* interleaved, std::size_t floatCount) {
         ring_[ringPos_] = 0.5f * (interleaved[i] + interleaved[i + 1]);
         ringPos_ = (ringPos_ + 1) % kFFT;
     }
+    fed_.store(true);
 }
 
 // The arbiter. See the header for the ownership rule and why this is a set
@@ -54,6 +56,7 @@ void SpectrumSource::request(const QString& owner, bool on) {
     active_.store(want);
     if (want && !timer_.isActive()) timer_.start();
     else if (!want && timer_.isActive()) timer_.stop();
+    if (!want && level_ != 0.0) { level_ = 0.0; emit levelChanged(); }
 }
 
 // in-place iterative radix-2 Cooley-Tukey FFT (real input -> re/im arrays)
@@ -91,6 +94,17 @@ void SpectrumSource::analyse() {
         for (int i = 0; i < kFFT; ++i)
             re[i] = ring_[(ringPos_ + i) % kFFT];
     }
+    // RMS in dB, -48 … 0 to 0 … 1; rises at once, falls by a fifth a tick (~16 ms)
+    // no samples for 100 ms is silence: a paused stream leaves its last block in the ring
+    unfed_ = fed_.exchange(false) ? 0 : unfed_ + 1;
+    double sum = 0.0;
+    if (unfed_ < 6)
+        for (int i = 0; i < kFFT; ++i) sum += double(re[i]) * re[i];
+    const double rms = std::sqrt(sum / kFFT);
+    const double now = rms > 1e-6 ? std::clamp((20.0 * std::log10(rms) + 48.0) / 48.0, 0.0, 1.0) : 0.0;
+    double next = now >= level_ ? now : level_ + (now - level_) * 0.2;
+    if (next < 0.01) next = 0.0;
+    if (!frozen_ && (std::abs(next - level_) > 0.002 || (next == 0.0 && level_ != 0.0))) { level_ = next; emit levelChanged(); }
     // time-domain waveform (downsampled) before windowing
     for (int i = 0; i < kWave; ++i)
         wave_[i] = std::max(-1.0f, std::min(1.0f, re[(int)((long long)i * kFFT / kWave)]));

@@ -198,6 +198,22 @@ private slots:
         s.request(kPlugin, false);
         QVERIFY(!s.running());
     }
+
+    // `level`, for picture layers: up while samples arrive, down to 0 once they stop,
+    // and 0 when nobody holds the analysis
+    void theLevelFollowsTheSamplesAndFallsInSilence() {
+        SpectrumSource s;
+        silenceRing(s);
+        s.request(kBg, true);
+        feedBlock(0.5f, 4096);                  // -6 dBFS
+        QTest::qWait(30);
+        QVERIFY2(s.level() > 0.8, qPrintable(QString::number(s.level())));
+        QTRY_VERIFY_WITH_TIMEOUT(s.level() == 0.0, 2000);   // no samples: silence
+        feedBlock(0.5f, 4096);
+        QTRY_VERIFY_WITH_TIMEOUT(s.level() > 0.8, 500);
+        s.request(kBg, false);
+        QCOMPARE(s.level(), 0.0);
+    }
 };
 
 QTEST_GUILESS_MAIN(TestSpectrumArbiter)

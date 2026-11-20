@@ -2,6 +2,7 @@
 
 // Image placement shares the fill's mask, coordinate space and layer blend.
 // Fit 0 is the 800px tile with the inverse-scale convention.
+// Built twice: imagedrive.frag.qsb with DRIVE, for a picture layer that has a drive.
 layout(location = 0) in vec2 qt_TexCoord0;
 layout(location = 0) out vec4 fragColor;
 layout(binding = 1) uniform sampler2D mask;
@@ -11,7 +12,7 @@ layout(std140, binding = 0) uniform buf {
     mat4 qt_Matrix;
     float qt_Opacity;
     vec4 colourA;
-    vec4 pal0, pal1, pal2, pal3, pal4, pal5;
+    vec4 pal0, pal1, pal2, pal3, pal4, pal5;   // a picture's drive: pal0 its shape, pal1 its value now
     vec4 geo0;     // origin.xy, item size.xy
     vec4 geo1;     // tile unit.xy, hasMask, aspect (h/w)
     vec4 par;      // line height, inverse zoom, angle, speed
@@ -24,6 +25,33 @@ layout(std140, binding = 0) uniform buf {
     vec4 imageGeometry; // decoded source size.xy, coordinate-space box.zw
     vec4 par4;     // pixels (1 sharp), scale (px per source px; 0 keeps the tile unit), repeat (0 both, 1 across, 2 down), device pixel ratio
 };
+
+#ifdef DRIVE
+// pal0: effect (1 turn, 2 round, 3 across, 4 move, 5 frames), frame count, direction or axis
+// pal1: turn degrees; round's two ends in degrees; across share; move offset; frame
+const int TURN = 1, ROUND = 2, ACROSS = 3, MOVE = 4, FRAMES = 5;
+int effect() { return int(pal0.x + 0.5); }
+// a frame strip runs down unless it is wider than it is tall
+bool stripDown(vec2 source) {
+    int axis = int(pal0.z + 0.5);
+    return axis == 2 || (axis == 0 && source.y >= source.x);
+}
+// share of `q` (0 … 1 along `size` px) up to `f`, antialiased
+float revealed(float q, float f, float size) {
+    if (f >= 1.0) return 1.0;
+    return f <= 0.0 ? 0.0 : clamp((f - q) * size + 0.5, 0.0, 1.0);
+}
+// clockwise from 12 o'clock, from pal1.x to pal1.y degrees about p (px from the focus)
+float arc(vec2 p) {
+    float sweep = pal1.y - pal1.x;
+    if (sweep >= 360.0) return 1.0;
+    if (sweep <= 0.0) return 0.0;
+    float r = length(p), k = r * 0.017453293;
+    float d = mod(degrees(atan(p.x, -p.y)) - pal1.x, 360.0);
+    if (d > 180.0 + sweep * 0.5) d -= 360.0;
+    return clamp(d * k + 0.5, 0.0, 1.0) * clamp((sweep - d) * k + 0.5, 0.0, 1.0) * clamp(sweep * k, 0.0, 1.0);
+}
+#endif
 
 float edgeDistance(vec2 uv) {
     float reach = msk.w > 0.0 ? msk.w : 32.0;
@@ -75,6 +103,17 @@ void main() {
     int fit = int(par2.x + 0.5);
     vec2 t;
     float content = 1.0;
+    float aspect = geo1.w;
+#ifdef DRIVE
+    int fx = effect();
+    float frames = max(pal0.y, 1.0);
+    bool down = stripDown(source);
+    // one frame of the strip is the picture
+    if (fx == FRAMES && fit != 5) {
+        source /= down ? vec2(1.0, frames) : vec2(frames, 1.0);
+        aspect = source.y / max(source.x, 1.0);
+    }
+#endif
     if (fit == 5) {
         // Only the straight edges and centre stretch. Rotation, scrolling and
         // focal placement do not apply to a frame attached to a control.
@@ -85,7 +124,7 @@ void main() {
         bool sharp = par4.x > 0.5;
         float dpr = max(par4.w, 1.0);
         vec2 draw;
-        if (fit == 0) draw = par4.y > 0.0 ? source * par4.y * zoom : vec2(geo1.x, geo1.x * max(geo1.w, 0.01)) * zoom;
+        if (fit == 0) draw = par4.y > 0.0 ? source * par4.y * zoom : vec2(geo1.x, geo1.x * max(aspect, 0.01)) * zoom;
         else if (fit == 3) draw = box * zoom;
         else if (fit == 4) draw = source * (par4.y > 0.0 ? par4.y : 1.0) * zoom;
         else {
@@ -99,23 +138,54 @@ void main() {
         // its spare space; at larger zoom it obeys the same crop constraint.
         if (fit == 1 || fit == 2)
             origin = clamp(origin, min(vec2(0.0), box - draw), max(vec2(0.0), box - draw));
+#ifdef DRIVE
+        if (fx == MOVE) origin += pal1.xy * box;
+#endif
         // Sharp: the picture starts on a whole device pixel and each device pixel
         // samples at its centre, so integer factors give square pixels
         if (sharp) origin = floor(origin * dpr + 0.5) / dpr;
         vec2 at = geo0.xy + uv * geo0.zw;
         if (sharp) at = (floor(at * dpr) + 0.5) / dpr;
         vec2 p = at - (origin + focus * draw);
-        float a = radians(par.z), ca = cos(a), sa = sin(a);
+        float turn = par.z;
+#ifdef DRIVE
+        // the shader turns the lookup, so the picture turns the other way
+        if (fx == TURN) turn -= pal1.x;
+        if (fx == ROUND) content = arc(p);
+#endif
+        float a = radians(turn), ca = cos(a), sa = sin(a);
         t = vec2(p.x * ca - p.y * sa, p.x * sa + p.y * ca) / max(draw, vec2(0.0001)) + focus;
         if (fit == 0) {
             t.x += time * par.w * par.y * 0.25 + msk.z;
             int rep = int(par4.z + 0.5);
-            if (rep == 1) { content = step(0.0, t.y) * step(t.y, 1.0); t.x = fract(t.x); }
-            else if (rep == 2) { content = step(0.0, t.x) * step(t.x, 1.0); t.y = fract(t.y); }
+            if (rep == 1) { content *= step(0.0, t.y) * step(t.y, 1.0); t.x = fract(t.x); }
+            else if (rep == 2) { content *= step(0.0, t.x) * step(t.x, 1.0); t.y = fract(t.y); }
             else t = fract(t);
-        } else content = step(0.0, t.x) * step(t.x, 1.0) * step(0.0, t.y) * step(t.y, 1.0);
+        } else content *= step(0.0, t.x) * step(t.x, 1.0) * step(0.0, t.y) * step(t.y, 1.0);
         if (sharp) t = (floor(t * source) + 0.5) / max(source, vec2(1.0));
+#ifdef DRIVE
+        // across a fitted picture, along its own edges
+        if (fx == ACROSS && fit != 0) {
+            int dir = int(pal0.z + 0.5);
+            content *= dir == 0 ? revealed(t.x, pal1.x, draw.x) : dir == 1 ? revealed(1.0 - t.x, pal1.x, draw.x)
+                     : dir == 2 ? revealed(t.y, pal1.x, draw.y) : revealed(1.0 - t.y, pal1.x, draw.y);
+        }
+        if (fx == FRAMES) {
+            // the frame's own texels, never its neighbour's edge
+            vec2 inset = 0.5 / max(source, vec2(1.0));
+            t = clamp(t, inset, 1.0 - inset);
+            if (down) t.y = (pal1.x + t.y) / frames; else t.x = (pal1.x + t.x) / frames;
+        }
+#endif
     }
+#ifdef DRIVE
+    // across a tile or a nine-slice frame: along the item
+    if (fx == ACROSS && (fit == 0 || fit == 5)) {
+        int dir = int(pal0.z + 0.5);
+        content *= dir == 0 ? revealed(uv.x, pal1.x, geo0.z) : dir == 1 ? revealed(1.0 - uv.x, pal1.x, geo0.z)
+                 : dir == 2 ? revealed(uv.y, pal1.x, geo0.w) : revealed(1.0 - uv.y, pal1.x, geo0.w);
+    }
+#endif
     vec4 c = texture(tex, t);
     float cover = geo1.z > 0.5 ? texture(mask, uv).a : 1.0;
     int mmode = int(msk.x + 0.5);

@@ -35,6 +35,26 @@ Column {
         return [first * factor, last * factor]
     }
 
+    // the picture's drive as edited, whole (Theme.driveOf), or null
+    readonly property var drive: picker ? Theme.driveOf(picker.stOwn) : null
+    // Writes one key of `drive`; "by" "" takes the drive off. A new effect or frame
+    // count starts from its own range.
+    function setDrive(key, value) {
+        if (!picker) return
+        const o = Object.assign({}, picker.stOwn)
+        delete o.angleFrom; delete o.angleMin; delete o.angleMax
+        if (key === "by" && value === "") delete o.drive
+        else {
+            const d = Object.assign({ by: "volume" }, o.drive && typeof o.drive === "object" ? o.drive : ({}))
+            if (JSON.stringify(d[key]) === JSON.stringify(value)) return
+            d[key] = value
+            if (key === "effect" || key === "frames") { delete d.from; delete d.to }
+            o.drive = d
+        }
+        picker.stOwn = o
+        picker.livePreview()
+    }
+
     Grid {
         width: parent.width
         columns: 3; spacing: Theme.gap(3)
@@ -86,6 +106,89 @@ Column {
                           ink: parent.on ? "textOnAccent" : "textDim"; font.pixelSize: Theme.fs(11) }
                 MouseArea { id: chMouse; anchors.fill: parent; hoverEnabled: true
                             onClicked: if (root.picker) root.picker.setOption(ch.option, parent.index) }
+            }
+        }
+    }
+    // a row of choices for one key of the drive
+    component DriveChoices: Row {
+        id: dc
+        property string label
+        property string key
+        property var values: []
+        property var labels: values
+        property int at: 0
+        width: parent.width
+        spacing: Theme.gap(3)
+        InkText { width: Theme.ctl(52); height: Theme.ctl(23); verticalAlignment: Text.AlignVCenter
+                  text: dc.label; ink: "textDim"; font.pixelSize: Theme.fs(11) }
+        Repeater {
+            model: dc.labels
+            Surface {
+                required property int index
+                required property string modelData
+                objectName: "drive_" + dc.key + "_" + index
+                readonly property bool on: dc.at === index
+                width: (dc.width - Theme.ctl(52) - Theme.gap(3) * dc.labels.length) / dc.labels.length; height: Theme.ctl(23)
+                radius: Theme.radiusSm
+                role: on ? "accent" : Theme.faceOf("button", dcMouse.containsMouse)
+                borderRole: on ? "accent" : "border"; borderWidth: 1
+                activeFocusOnTab: true
+                Accessible.role: Accessible.Button; Accessible.name: dc.label + " " + modelData
+                Accessible.checkable: true; Accessible.checked: on
+                Accessible.onPressAction: root.setDrive(dc.key, dc.values[index])
+                Keys.onSpacePressed: root.setDrive(dc.key, dc.values[index])
+                InkText { anchors.centerIn: parent; text: parent.modelData
+                          ink: parent.on ? "textOnAccent" : "textDim"; font.pixelSize: Theme.fs(11) }
+                MouseArea { id: dcMouse; anchors.fill: parent; hoverEnabled: true
+                            onClicked: root.setDrive(dc.key, dc.values[parent.index]) }
+            }
+        }
+    }
+    // A slider for one number of the drive, or two side by side for a pair (move's x and y).
+    component DriveSlider: Row {
+        id: ds
+        property string label
+        property string key
+        property var value: 0
+        property real from: 0
+        property real to: 1
+        property real step: 0.01
+        property string unit: ""
+        readonly property bool pair: Theme.isList(value)
+        width: parent.width
+        spacing: Theme.gap(3)
+        readonly property real valueW: Theme.ctl(40)
+        readonly property real slideW: (width - Theme.ctl(52) - (pair ? 2 : 1) * valueW - (pair ? 4 : 2) * spacing) / (pair ? 2 : 1)
+        function text(v) {
+            return ds.unit === "°" ? Math.round(v) + "°" : ds.step >= 1 ? String(Math.round(v)) : v.toFixed(2) + ds.unit
+        }
+        function put(i, v) {
+            v = Math.round(v / ds.step) * ds.step
+            v = Number(v.toFixed(3))
+            if (!ds.pair) { root.setDrive(ds.key, v); return }
+            const out = [ds.value[0], ds.value[1]]
+            out[i] = v
+            root.setDrive(ds.key, out)
+        }
+        InkText { width: Theme.ctl(52); height: Theme.ctl(23); verticalAlignment: Text.AlignVCenter
+                  text: ds.label; ink: "textDim"; font.pixelSize: Theme.fs(11) }
+        Repeater {
+            model: ds.pair ? 2 : 1
+            Row {
+                required property int index
+                spacing: ds.spacing
+                MSlider {
+                    id: dsS
+                    objectName: "drive_" + ds.key + (ds.pair ? "_" + parent.index : "")
+                    width: ds.slideW; height: Theme.ctl(23)
+                    from: ds.from; to: ds.to; step: ds.step
+                    value: ds.pair ? ds.value[parent.index] : ds.value
+                    onLiveChanged: if (dragging) ds.put(parent.index, live)
+                    onCommitted: (v) => ds.put(parent.index, v)
+                }
+                InkText { width: ds.valueW; height: Theme.ctl(23); verticalAlignment: Text.AlignVCenter
+                          horizontalAlignment: Text.AlignRight
+                          text: ds.text(dsS.live); ink: "textDim"; font.pixelSize: Theme.fs(11) }
             }
         }
     }
@@ -269,5 +372,48 @@ Column {
                 }
             }
         }
+    }
+    DriveChoices {
+        label: "driven by"; key: "by"
+        values: [""].concat(Theme.driveSources); labels: ["none"].concat(Theme.driveSources)
+        at: root.drive ? Theme.driveSources.indexOf(root.drive.by) + 1 : 0
+    }
+    DriveChoices {
+        visible: root.drive !== null
+        label: "effect"; key: "effect"
+        values: Theme.driveEffects; labels: ["turn", "round", "across", "move", "frames"]
+        at: root.drive ? Theme.driveEffects.indexOf(root.drive.effect) : 0
+    }
+    DriveChoices {
+        visible: root.drive !== null && root.drive.effect === "across"
+        label: "direction"; key: "direction"
+        values: Theme.driveDirections
+        at: root.drive ? Theme.driveDirections.indexOf(root.drive.direction) : 0
+    }
+    DriveSlider {
+        visible: root.drive !== null && root.drive.effect === "frames"
+        label: "frames"; key: "frames"
+        from: 1; to: 64; step: 1
+        value: root.drive ? root.drive.frames : 2
+    }
+    Repeater {
+        model: ["from", "to"]
+        DriveSlider {
+            required property string modelData
+            readonly property string fx: root.drive ? root.drive.effect : ""
+            visible: root.drive !== null
+            label: modelData; key: modelData
+            value: root.drive ? root.drive[modelData] : 0
+            from: fx === "turn" || fx === "round" ? -360 : fx === "move" ? -1 : 0
+            to: fx === "turn" || fx === "round" ? 360 : fx === "frames" ? Math.max(1, root.drive.frames - 1) : 1
+            step: fx === "turn" || fx === "round" || fx === "frames" ? 1 : 0.01
+            unit: fx === "turn" || fx === "round" ? "°" : ""
+        }
+    }
+    DriveSlider {
+        visible: root.drive !== null && root.drive.by === "time"
+        label: "rate"; key: "rate"
+        from: -4; to: 4; step: 0.05; unit: "/s"
+        value: root.drive ? root.drive.rate : 1
     }
 }

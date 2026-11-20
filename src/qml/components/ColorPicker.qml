@@ -512,7 +512,14 @@ MeloWindow {
         adHue = amt.x; adLum = amt.y; adSat = amt.z; adOpacity = amt.w
         const st = Theme.styledOf(raw)
         stSpeed = st.speed; stScale = st.scale; stAngle = st.angle; stSrc = st.src
-        stOwn = Object.assign({}, st.own); delete stOwn.tints
+        const own = Object.assign({}, st.own); delete own.tints
+        // a volume turn written as `angleFrom` is saved back as a drive
+        if (own.angleFrom !== undefined) {
+            const d = Theme.driveOf(own)
+            if (d) own.drive = ({ by: d.by, effect: d.effect, from: d.from, to: d.to })
+            delete own.angleFrom; delete own.angleMin; delete own.angleMax
+        }
+        stOwn = own
         stops = st.colours.slice(); editing = -1
         baseRef = raw !== null && typeof raw === "object" && raw.tint && typeof raw.tint === "object" ? raw.tint : null
         const pr = raw !== null && typeof raw === "object" && raw.params ? raw.params.tints : null

@@ -79,10 +79,12 @@ Item {
         role: sld.trackRole
     }
     // the fill is laid out at the track's width and clipped to the value, so a
-    // fill that changes along the track is revealed rather than squeezed
+    // fill that changes along the track is revealed rather than squeezed; a volume
+    // fill with a picture driven by the volume is drawn whole, and draws the value itself
     Item {
         y: sld.trackY
-        width: Math.max(0, Math.min(parent.width, sld.knobAt))
+        width: sld.parts === "volume" && Theme.drivenBy(fillFace.r, "volume") ? parent.width
+             : Math.max(0, Math.min(parent.width, sld.knobAt))
         height: sld.trackH
         clip: true
         objectName: "sliderFill"

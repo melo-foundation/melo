@@ -18,7 +18,9 @@ ShaderEffect {
     readonly property var lPrm: Theme.styledOf(modelData)
     readonly property color lCol: Theme.colorOf(modelData, "#ffffff")
     readonly property bool lImage: Theme.fillImage(lKind)
-    readonly property string lShader: lImage ? Qt.resolvedUrl("imagefill.frag.qsb") : Theme.fillShader(lKind)
+    // a driven picture takes the shader built with its drive; every other picture the plain one
+    readonly property string lShader: lImage ? Qt.resolvedUrl(Theme.driveOf(lPrm) ? "imagedrive.frag.qsb" : "imagefill.frag.qsb")
+                                             : Theme.fillShader(lKind)
     fragmentShader: lShader.length > 0 ? lShader : Qt.resolvedUrl("styled.frag.qsb")
     blending: true
     property variant mask: host.mask ? host.mask : host.blank
@@ -30,8 +32,10 @@ ShaderEffect {
         const c = Theme.colorOf(i < list.length ? list[i] : "#ffffff", "#ffffff")
         return Qt.vector4d(c.r, c.g, c.b, c.a)   // a stop's alpha travels with it
     }
-    property vector4d pal0: stopAt(0)
-    property vector4d pal1: stopAt(1)
+    // A picture has no palette: pal0 carries its drive's shape and pal1 the drive now
+    // (Theme.driveShape, driveNow), so only a driven layer reads its value.
+    property vector4d pal0: lImage ? Theme.driveShape(lPrm) : stopAt(0)
+    property vector4d pal1: lImage ? Theme.driveNow(lPrm) : stopAt(1)
     property vector4d pal2: stopAt(2)
     property vector4d pal3: stopAt(3)
     property vector4d pal4: stopAt(4)
@@ -55,18 +59,7 @@ ShaderEffect {
                                                   ? picture.height / picture.width : 1)
                                                : Theme.fillIndex(lKind))
     property variant tex: picture && picture.status === Image.Ready ? picture : host.blank
-    // A picture turned by the volume: `angleFrom: "volume"` sweeps `angleMin` to `angleMax`
-    // degrees (-135 to 135, clockwise) as the volume goes 0 to 1, about the picture's focus.
-    readonly property var turn: lImage && lPrm.own && lPrm.own.angleFrom === "volume" ? lPrm.own : null
-    readonly property real turnedAngle: {
-        if (!turn) return lPrm.angle
-        const lo = turn.angleMin !== undefined ? Number(turn.angleMin) : -135
-        const hi = turn.angleMax !== undefined ? Number(turn.angleMax) : 135
-        const v = typeof PlayerState !== "undefined" && PlayerState ? Math.max(0, Math.min(1, PlayerState.volume)) : 0
-        return lo + v * (hi - lo)
-    }
-    // the shader turns the lookup, so the picture turns the other way
-    property vector4d par: Qt.vector4d(host.lineHeightPx, lPrm.scale, turn ? -turnedAngle : lPrm.angle, lPrm.speed)
+    property vector4d par: Qt.vector4d(host.lineHeightPx, lPrm.scale, lPrm.angle, lPrm.speed)
     // Only imagefill reads this: decoded source pixels and the chosen
     // coordinate space's box, for fitting and fixed-size corner caps.
     property vector4d imageGeometry: Qt.vector4d(

@@ -17,6 +17,8 @@
 // smoothing) and a waveform. QML reads bins()/wave() on `updated`.
 class SpectrumSource : public QObject {
     Q_OBJECT
+    // the loudness now, 0 … 1 over -48 … 0 dBFS, for picture layers driven by `level`
+    Q_PROPERTY(double level READ level NOTIFY levelChanged)
 public:
     // Frozen during an interactive resize: a plugin visualiser repainting at
     // audio rate in a sibling window makes KWin stretch-fit stale buffers while
@@ -37,6 +39,7 @@ public:
     const std::vector<float>& binsRaw() const { return bins_; }
     const std::vector<float>& waveRaw() const { return wave_; }
     Q_INVOKABLE int waveCount() const { return kWave; }
+    double level() const { return level_; }
 
     // Owner set for the FFT: it runs while any owner wants it. One key per writer,
     // holding that writer's latest answer; writes are idempotent.
@@ -64,6 +67,7 @@ public:
 
 signals:
     void updated();
+    void levelChanged();
 
 private:
     bool frozen_ = false;   // interactive resize in progress
@@ -82,6 +86,10 @@ private:
     // publishes the set, and ~SpectrumSource, which clears it because the set
     // dies with the instance while THIS does not.
     static std::atomic<bool> active_;
+    // samples arrived since the last analysis; without them the level falls to silence
+    static std::atomic<bool> fed_;
+    int unfed_ = 0;
+    double level_ = 0.0;
 
     QSet<QString> owners_;               // GUI thread only — see request()
     QTimer timer_;

@@ -12,6 +12,22 @@ Item {
     StyledFill { id: fill; width: 120; height: 72; local: true; kind: "image" }
     Component { id: plainFill; StyledFill { width: 120; height: 72; local: true; kind: "gradient"
                                             layers: Theme.layersOf({ colour: "#336699", source: "gradient" }) } }
+    Component { id: driveFill; StyledFill { width: 120; height: 72; local: true; kind: "image" } }
+    Component {
+        id: driveEditor
+        ImageFillSettings {
+            y: 80; width: 300
+            picker: QtObject {
+                property var stOwn: ({ fit: 2, angleFrom: "volume" })
+                property string stSrc: ""
+                property string layerSpace: ""
+                property int previews: 0
+                function optionOf(name) { return Theme.imageOption(stOwn, name) }
+                function setOption(name, value) { const o = Object.assign({}, stOwn); o[name] = value; stOwn = o }
+                function livePreview() { ++previews }
+            }
+        }
+    }
     Item {
         width: 0; height: 0; clip: true
         Rectangle { id: rounded; width: fill.width; height: fill.height; radius: 16; color: "white"; layer.enabled: true }
@@ -278,13 +294,146 @@ Item {
             wait(50)
             verify(!fill.pictureDrawn)
         }
-        // angleFrom "volume" turns the picture between angleMin and angleMax; no player, volume 0
-        function test_a_picture_turns_with_the_volume() {
+        // ---- drives: a value sets how a picture layer is drawn ----
+        // A fresh fill per value: the value is set straight on the layer (pal1), as
+        // the binding would from the source.
+        function drivenShot(own, v, src) {
+            const f = createTemporaryObject(driveFill, scene, { layers: Theme.layersOf(entry(own, src || grid)) })
+            const layer = findChild(f, "fillLayer_0")
+            tryVerify(() => layer.picture !== null && layer.picture.status === Image.Ready)
+            layer.pal1 = Theme.driveNow(layer.lPrm, v)
+            wait(50)
+            const win = scene.Window.window
+            win.color = "black"; const dark = grabImage(f)
+            win.color = "white"; const light = grabImage(f)
+            f.visible = false
+            return { layer: layer, dark: dark,
+                     alpha: (x, y) => 255 - Math.max(light.red(x, y) - dark.red(x, y),
+                                                     light.green(x, y) - dark.green(x, y),
+                                                     light.blue(x, y) - dark.blue(x, y)) }
+        }
+        function test_turn_rotates_clockwise_about_the_focus() {
+            const own = {fit:2, anchor:4, drive:{by:"volume", effect:"turn", from:0, to:180}}
+            let s = drivenShot(own, 0)
+            verify(String(s.layer.lShader).endsWith("imagedrive.frag.qsb"))
+            rgb(s.dark, 20, 6, [255,0,0])
+            s = drivenShot(own, 0.5)
+            rgb(s.dark, 84, 4, [255,0,0])           // a quarter turn takes the top left to the top right
+            s = drivenShot(own, 1)
+            rgb(s.dark, 20, 6, [255,128,0])         // half a turn brings the bottom right round
+            rgb(s.dark, 60, 36, [0,255,255])
+        }
+        function test_round_reveals_clockwise_from_the_start() {
+            const own = {fit:3, anchor:4, drive:{by:"volume", effect:"round", from:0, to:180}}
+            let s = drivenShot(own, 0)
+            for (const p of [[100,10],[100,60],[20,10],[20,60]]) compare(s.alpha(p[0], p[1]), 0)
+            s = drivenShot(own, 0.5)
+            rgb(s.dark, 100, 10, [0,0,255])
+            compare(s.alpha(100, 60), 0); compare(s.alpha(20, 10), 0)
+            s = drivenShot(own, 1)
+            rgb(s.dark, 100, 10, [0,0,255]); rgb(s.dark, 100, 62, [255,128,0])
+            compare(s.alpha(20, 10), 0); compare(s.alpha(20, 60), 0)
+        }
+        function test_across_reveals_by_direction() {
+            const own = {fit:3, drive:{by:"volume", effect:"across"}}
+            let s = drivenShot(own, 0)
+            compare(s.alpha(2, 36), 0); compare(s.alpha(117, 36), 0)
+            s = drivenShot(own, 0.5)
+            rgb(s.dark, 30, 36, [255,255,0]); compare(s.alpha(90, 36), 0)
+            s = drivenShot(own, 1)
+            rgb(s.dark, 2, 36, [255,255,0]); rgb(s.dark, 117, 36, [255,0,255])
+            s = drivenShot({fit:3, drive:{by:"volume", effect:"across", direction:"up"}}, 0.5)
+            rgb(s.dark, 60, 60, [128,128,128]); compare(s.alpha(60, 10), 0)
+        }
+        function test_move_offsets_by_box_fractions() {
+            const own = {fit:4, anchor:0, drive:{by:"volume", effect:"move", from:[0,0], to:[0.5,0.5]}}
+            let s = drivenShot(own, 0)
+            rgb(s.dark, 3, 2, [255,0,0])
+            s = drivenShot(own, 0.5)
+            rgb(s.dark, 33, 20, [255,0,0]); compare(s.alpha(3, 2), 0)
+            s = drivenShot(own, 1)
+            rgb(s.dark, 63, 38, [255,0,0]); compare(s.alpha(33, 20), 0)
+        }
+        function test_frames_step_through_the_strip() {
+            // 24x18 is wider than tall: three frames across, each a column of the grid
+            const own = {fit:3, drive:{by:"volume", effect:"frames", frames:3}}
+            rgb(drivenShot(own, 0).dark, 60, 10, [255,0,0])
+            rgb(drivenShot(own, 0.5).dark, 60, 10, [0,255,0])
+            const last = drivenShot(own, 1)
+            rgb(last.dark, 60, 10, [0,0,255]); rgb(last.dark, 60, 62, [255,128,0])
+            // ...or down, named: each a row
+            const rows = {fit:3, drive:{by:"volume", effect:"frames", frames:3, axis:"down"}}
+            rgb(drivenShot(rows, 0).dark, 10, 36, [255,0,0])
+            rgb(drivenShot(rows, 0.5).dark, 10, 36, [255,255,0])
+            rgb(drivenShot(rows, 1).dark, 110, 36, [255,128,0])
+        }
+        function test_drive_values_map_the_range() {
+            const pr = (d) => Theme.styledOf({ source: "image", params: { drive: d } })
+            compare(Theme.driveNow(pr({by:"volume"}), 0.5).x, 0)                 // turn -135 … 135
+            compare(Theme.driveNow(pr({by:"level", effect:"round", from:-90, to:90}), 0.25).y, -45)
+            compare(Theme.driveNow(pr({by:"position", effect:"round", from:90, to:-90}), 0.25).x, 45)
+            compare(Theme.driveNow(pr({by:"volume", effect:"frames", frames:28}), 1).x, 27)
+            compare(Theme.driveNow(pr({by:"volume", effect:"frames", frames:5, from:4, to:0}), 0).x, 4)
+            compare(Theme.driveShape(pr({by:"volume", effect:"across", direction:"down"})), Qt.vector4d(3, 2, 2, 0))
+            verify(Theme.driveOf(pr({by:"nothing"})) === null)
+            // time loops at `rate` turns a second
+            Theme.driveTime = 2.25
+            fuzzyCompare(Theme.driveNow(pr({by:"time", effect:"across", rate:2}), undefined).x, 0.5, 0.0001)
+            Theme.driveTime = 0
+        }
+        // angleFrom "volume" reads as a volume turn; no player here, so volume 0
+        function test_angleFrom_reads_as_a_volume_turn() {
+            const d = Theme.driveOf(Theme.styledOf({ source: "image",
+                params: { angleFrom: "volume", angleMin: -120, angleMax: 150 } }))
+            compare(d.by, "volume"); compare(d.effect, "turn"); compare(d.from, -120); compare(d.to, 150)
             const layer = setImage({fit:2, angleFrom:"volume", angleMin:-120, angleMax:150})
-            compare(layer.turnedAngle, -120)
-            compare(layer.par.z, 120)
-            const plain = setImage({fit:2})
-            compare(plain.par.z, 0)
+            compare(layer.pal0.x, 1)
+            compare(layer.pal1.x, -120)
+            verify(String(layer.lShader).endsWith("imagedrive.frag.qsb"))
+        }
+        // A picture with no drive: the plain shader, a zero drive, and not one object more
+        function test_no_drive_adds_nothing() {
+            const count = (o) => { let n = 1; for (const c of o.children || []) n += count(c)
+                                   for (const r of o.resources || []) n += count(r); return n }
+            const plain = createTemporaryObject(driveFill, scene, { layers: Theme.layersOf(entry({fit:2})) })
+            const driven = createTemporaryObject(driveFill, scene, { layers: Theme.layersOf(
+                entry({fit:2, drive:{by:"level", effect:"round"}})) })
+            const pl = findChild(plain, "fillLayer_0")
+            tryVerify(() => pl.picture !== null && pl.picture.status === Image.Ready)
+            verify(String(pl.lShader).endsWith("imagefill.frag.qsb"))
+            compare(pl.pal0, Qt.vector4d(0, 0, 0, 0)); compare(pl.pal1, Qt.vector4d(0, 0, 0, 0))
+            compare(count(driven), count(plain))
+        }
+        // the editor's rows write `drive`, and only `drive`
+        function test_editor_rows_write_the_drive() {
+            const ed = createTemporaryObject(driveEditor, scene)
+            const pk = ed.picker
+            wait(20)
+            // an angleFrom layer opens as a volume turn
+            verify(findChild(ed, "drive_by_1").on); verify(findChild(ed, "drive_effect_0").on)
+            mouseClick(findChild(ed, "drive_by_2"))
+            compare(pk.stOwn.drive.by, "position")
+            verify(pk.stOwn.angleFrom === undefined)
+            compare(pk.previews, 1)
+            mouseClick(findChild(ed, "drive_effect_1"))
+            compare(pk.stOwn.drive.effect, "round")
+            findChild(ed, "drive_from").committed(-90)
+            compare(pk.stOwn.drive.from, -90)
+            mouseClick(findChild(ed, "drive_effect_4"))
+            compare(pk.stOwn.drive.effect, "frames")
+            verify(pk.stOwn.drive.from === undefined, "a new effect starts from its own range")
+            findChild(ed, "drive_frames").committed(12)
+            compare(pk.stOwn.drive.frames, 12)
+            mouseClick(findChild(ed, "drive_by_3"))
+            compare(pk.stOwn.drive.by, "time")
+            findChild(ed, "drive_rate").committed(0.5)
+            compare(pk.stOwn.drive.rate, 0.5)
+            mouseClick(findChild(ed, "drive_effect_3"))
+            findChild(ed, "drive_to_1").committed(0.25)
+            compare(JSON.stringify(pk.stOwn.drive.to), JSON.stringify([0.5, 0.25]))
+            mouseClick(findChild(ed, "drive_by_0"))
+            verify(pk.stOwn.drive === undefined)
+            compare(pk.stOwn.fit, 2, "the picture's own options stay")
         }
     }
 }

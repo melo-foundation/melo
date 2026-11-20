@@ -536,6 +536,15 @@ if(MELO_QSB)
             COMMENT "qsb ${halo}.frag")
         list(APPEND MELO_HALO_QSB ${CMAKE_CURRENT_SOURCE_DIR}/src/qml/components/${halo}.frag.qsb)
     endforeach()
+    # the image shader again with a picture's drive, for driven layers only
+    add_custom_command(
+        OUTPUT ${CMAKE_CURRENT_SOURCE_DIR}/src/qml/components/imagedrive.frag.qsb
+        COMMAND ${MELO_QSB} --glsl "300es,120,150" --hlsl 50 --msl 12 -DDRIVE
+                -o ${CMAKE_CURRENT_SOURCE_DIR}/src/qml/components/imagedrive.frag.qsb
+                ${CMAKE_CURRENT_SOURCE_DIR}/src/qml/components/imagefill.frag
+        DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/src/qml/components/imagefill.frag
+        COMMENT "qsb imagedrive.frag")
+    list(APPEND MELO_HALO_QSB ${CMAKE_CURRENT_SOURCE_DIR}/src/qml/components/imagedrive.frag.qsb)
     # a ShaderEffect's own vertex stage: -b, the batchable variant the renderer needs
     add_custom_command(
         OUTPUT ${CMAKE_CURRENT_SOURCE_DIR}/src/qml/components/bgover.vert.qsb

@@ -46,7 +46,7 @@ Item {
 
         function test_enter_opens_results_with_no_search_tab() {
             const labels = tabsOf(tabs, []).map(t => t.label)
-            compare(labels, ["Home", "Library", "Now playing", "Visualizer"])
+            compare(labels, ["Home", "Library", "Subscriptions", "Now playing", "Visualizer"])
             compare(tabsOf(tabs, []).filter(t => t.view === Nav.RESULTS).length, 0)
             const s = shell(1)
             enter(s, "daft punk")

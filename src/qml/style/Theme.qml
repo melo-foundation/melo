@@ -1011,6 +1011,117 @@ QtObject {
         // speed so switching back to tiles restores the old motion.
         return params.speed !== 0 && (kind !== "image" || imageOption(params, "fit") === 0)
     }
+    // A picture layer's drive, `params.drive`: a value (`by`) that sets how the layer is drawn
+    // (`effect`). Index + 1 is what the image shader reads.
+    readonly property var driveSources: ["volume", "position", "time", "level"]
+    readonly property var driveEffects: ["turn", "round", "across", "move", "frames"]
+    readonly property var driveDirections: ["right", "left", "down", "up"]
+    readonly property var driveAxes: ["auto", "across", "down"]
+    // what each effect's range is when the drive does not name one
+    function driveRange(effect, frames) {
+        if (effect === "across") return [0, 1]
+        if (effect === "move") return [[0, 0], [0.5, 0]]
+        if (effect === "frames") return [0, Math.max(1, frames) - 1]
+        return [-135, 135]
+    }
+    // The drive, whole, or null for none. `angleFrom: "volume"` with `angleMin`/`angleMax`
+    // reads as a volume turn. Takes styledOf's params or a params object's own keys.
+    function driveOf(pr) {
+        if (!pr || typeof pr !== "object") return null
+        const own = pr.own && typeof pr.own === "object" ? pr.own : null
+        const key = (k) => own && own[k] !== undefined ? own[k] : pr[k]
+        let d = key("drive")
+        if ((d === null || typeof d !== "object") && key("angleFrom") === "volume")
+            d = { by: "volume", effect: "turn", from: key("angleMin") !== undefined ? key("angleMin") : -135,
+                  to: key("angleMax") !== undefined ? key("angleMax") : 135 }
+        if (d === null || d === undefined || typeof d !== "object" || driveSources.indexOf(d.by) < 0) return null
+        const effect = driveEffects.indexOf(d.effect) >= 0 ? String(d.effect) : "turn"
+        const num = (x, dflt) => { const n = parseFloat(x); return isFinite(n) ? n : dflt }
+        const frames = Math.max(1, Math.min(256, Math.round(num(d.frames, 2))))
+        const span = driveRange(effect, frames)
+        const pair = (x, dflt) => isList(x) && x.length >= 2 ? [num(x[0], dflt[0]), num(x[1], dflt[1])] : dflt
+        return ({ by: String(d.by), effect: effect,
+                  from: effect === "move" ? pair(d.from, span[0]) : num(d.from, span[0]),
+                  to: effect === "move" ? pair(d.to, span[1]) : num(d.to, span[1]),
+                  rate: num(d.rate, 1), frames: frames,
+                  direction: driveDirections.indexOf(d.direction) >= 0 ? String(d.direction) : "right",
+                  axis: driveAxes.indexOf(d.axis) >= 0 ? String(d.axis) : "auto" })
+    }
+    // Seconds of playback for `time`, advanced each frame while playing.
+    property real driveTime: 0
+    // the value a drive reads, 0 … 1
+    function driveValue(d) {
+        const clamp = (x) => Math.max(0, Math.min(1, Number(x) || 0))
+        const ps = typeof PlayerState !== "undefined" ? PlayerState : null
+        if (d.by === "volume") return ps ? clamp(ps.volume) : 0
+        if (d.by === "position") return ps && ps.duration > 0 ? clamp(ps.position / ps.duration) : 0
+        if (d.by === "level") return typeof Spectrum !== "undefined" && Spectrum ? clamp(Spectrum.level) : 0
+        const turns = driveTime * d.rate
+        return turns - Math.floor(turns)
+    }
+    // What the image shader reads: the effect (1-based), the frame count, and the
+    // direction (across) or the strip's axis (frames). Zero for none.
+    function driveShape(pr) {
+        const d = driveOf(pr)
+        if (!d) return Qt.vector4d(0, 0, 0, 0)
+        return Qt.vector4d(driveEffects.indexOf(d.effect) + 1, d.frames,
+                           d.effect === "across" ? driveDirections.indexOf(d.direction) : driveAxes.indexOf(d.axis), 0)
+    }
+    // ...and the drive now: degrees for turn, the lit arc's two ends for round, the
+    // revealed share for across, the offset in box fractions for move, the frame for
+    // frames. `at` stands in for the source's value.
+    function driveNow(pr, at) {
+        const d = driveOf(pr)
+        if (!d) return Qt.vector4d(0, 0, 0, 0)
+        const v = at !== undefined ? at : driveValue(d)
+        if (d.effect === "move")
+            return Qt.vector4d(d.from[0] + v * (d.to[0] - d.from[0]), d.from[1] + v * (d.to[1] - d.from[1]), 0, 0)
+        if (d.effect === "frames") {
+            const lo = Math.max(0, Math.min(d.frames - 1, Math.round(d.from)))
+            const hi = Math.max(0, Math.min(d.frames - 1, Math.round(d.to)))
+            const n = Math.abs(hi - lo)
+            return Qt.vector4d(lo + Math.sign(hi - lo) * Math.min(n, Math.floor(v * (n + 1))), 0, 0, 0)
+        }
+        const now = d.from + v * (d.to - d.from)
+        if (d.effect === "round") return Qt.vector4d(Math.min(d.from, now), Math.max(d.from, now), 0, 0)
+        return Qt.vector4d(now, 0, 0, 0)
+    }
+    // Does any picture layer of this resolved role take a drive from `by`.
+    function drivenBy(r, by) {
+        const ls = r && isList(r.layers) ? r.layers : []
+        for (let i = 0; i < ls.length; ++i) {
+            if (!fillImage(sourceOf(ls[i]))) continue
+            const d = driveOf(ls[i].params)
+            if (d && d.by === by) return true
+        }
+        return false
+    }
+    // The per-frame sources the palette reads: 1 time, 2 level.
+    readonly property int driveFeeds: {
+        let out = 0
+        for (const k in p) {
+            const v = p[k], n = layerCount(v)
+            for (let i = 0; i < n; ++i) {
+                const L = layerAt(v, i)
+                if (L === null || typeof L !== "object" || !L.params || !fillImage(sourceOf(L))) continue
+                const d = driveOf(L.params)
+                if (d && d.by === "time") out |= 1
+                if (d && d.by === "level") out |= 2
+            }
+        }
+        return out
+    }
+    readonly property FrameAnimation driveTicker: FrameAnimation {
+        running: (Theme.driveFeeds & 1) !== 0 && !Theme.held && Theme.shown
+                 && typeof PlayerState !== "undefined" && PlayerState !== null && PlayerState.isPlaying
+        onTriggered: Theme.driveTime += frameTime
+    }
+    // the audio level is analysed only while a layer reads it
+    function hearLevel() {
+        if (typeof Spectrum !== "undefined" && Spectrum) Spectrum.request("theme-drive", (driveFeeds & 2) !== 0)
+    }
+    onDriveFeedsChanged: hearLevel()
+    Component.onCompleted: hearLevel()
     function sourceOf(raw) {
         const v = base(raw)
         if (v === null || typeof v !== "object") return "colour"
