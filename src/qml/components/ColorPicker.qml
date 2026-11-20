@@ -1126,7 +1126,7 @@ MeloWindow {
                                 color: Theme[Theme.faceOf("button", hovered, held)]
                                 border.color: hovered ? Theme.borderStrong : Theme.border
                                 opacity: on ? 1 : 0.4
-                                InkText { anchors.centerIn: parent; text: lt.glyph; ink: "textDim"
+                                InkText { anchors.centerIn: parent; text: lt.glyph; ink: Theme.btnInk("textDim")
                                        anchors.horizontalCenterOffset: Theme.pressShift(lt.held)
                                        anchors.verticalCenterOffset: Theme.pressShift(lt.held)
                                        font { pixelSize: Theme.fs(11); family: Theme.fontFamily } }
@@ -1195,7 +1195,7 @@ MeloWindow {
                                     anchors.verticalCenterOffset: fillRow.shift
                                     elide: Text.ElideRight
                                     text: Theme.sourceName(picker.sourceMode)
-                                    ink: "text"
+                                    ink: Theme.btnInk("text")
                                     font { pixelSize: Theme.fs(11); family: Theme.fontFamily }
                                 }
                                 Text {
@@ -1230,7 +1230,7 @@ MeloWindow {
                                     Icon { anchors.centerIn: parent; name: "settings"; size: Theme.glyph(11)
                                            anchors.horizontalCenterOffset: Theme.pressShift(cogMa.pressed)
                                            anchors.verticalCenterOffset: Theme.pressShift(cogMa.pressed)
-                                           ink: "textDim" }
+                                           ink: Theme.btnInk("textDim") }
                                     MouseArea {
                                         id: cogMa
                                         anchors.fill: parent; hoverEnabled: true
@@ -1294,7 +1294,7 @@ MeloWindow {
                                     color: Theme[Theme.faceOf("button", allMa.containsMouse, false)]
                                     border.color: picker.wholePart ? Theme.accent : Theme.border
                                     border.width: picker.wholePart ? 2 : 1
-                                    InkText { id: allText; anchors.centerIn: parent; text: "All colours"; ink: "text"
+                                    InkText { id: allText; anchors.centerIn: parent; text: "All colours"; ink: Theme.btnInk("text")
                                               font { pixelSize: Theme.fs(11); family: Theme.fontFamily; weight: Theme.weightMedium } }
                                     MouseArea { id: allMa; anchors.fill: parent; hoverEnabled: true; onClicked: picker.targetAll() }
                                 }
@@ -1315,7 +1315,7 @@ MeloWindow {
                                     radius: Theme.radiusSm
                                     color: Theme[Theme.faceOf("button", hovered, held)]
                                     border.color: hovered ? Theme.borderStrong : Theme.border
-                                    InkText { anchors.centerIn: parent; text: tool.glyph; ink: "textDim"
+                                    InkText { anchors.centerIn: parent; text: tool.glyph; ink: Theme.btnInk("textDim")
                                            anchors.horizontalCenterOffset: Theme.pressShift(tool.held)
                                            anchors.verticalCenterOffset: Theme.pressShift(tool.held)
                                            font { pixelSize: Theme.fs(13); family: Theme.fontFamily } }

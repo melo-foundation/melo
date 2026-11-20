@@ -2365,7 +2365,7 @@ Window {
                     name: "filter"; size: Theme.glyph(14)
                     ink: root.hasFilters ? "highlight"
                        : root.showFilters ? "textOnActive"
-                       : ftMa.containsMouse ? "text" : "textSoft"
+                       : Theme.btnInk(ftMa.containsMouse ? "text" : "textSoft")
                 }
                 MouseArea { id: ftMa; anchors.fill: parent; hoverEnabled: true
                             onClicked: root.showFilters = !root.showFilters }
@@ -3029,6 +3029,9 @@ Window {
         cutBarR = shaped ? Math.max(frR, mainShape.intrusion("right", barTop, height)) : frR
     }
     onShapedChanged: readCuts()
+    // a theme switch moves the frame without a new shape
+    onFrLChanged: readCuts()
+    onFrRChanged: readCuts()
     Connections { target: mainShape; function onShapeApplied() { root.readCuts() } }
     // The window's shape, over everything including popups: outside it is
     // cleared, and takes no clicks
@@ -3180,7 +3183,25 @@ Window {
             visible = true
         }
         function hideFor(item) { if (owner === item) { visible = false; owner = null } }
+        function drop() { if (visible || owner) { visible = false; owner = null } }
         Component.onCompleted: Tip.impl = textTipPopup
+        // gone with its item, the item's window and melo's focus
+        Connections {
+            target: textTipPopup.visible ? textTipPopup.owner : null
+            ignoreUnknownSignals: true
+            function onVisibleChanged() { if (!textTipPopup.owner.visible) textTipPopup.drop() }
+            function onDestroyed() { textTipPopup.drop() }
+        }
+        Connections {
+            target: textTipPopup.visible ? textTipPopup.transientParent : null
+            ignoreUnknownSignals: true
+            function onVisibilityChanged(v) { if (v === Window.Minimized || v === Window.Hidden) textTipPopup.drop() }
+            function onActiveChanged() { if (!textTipPopup.transientParent.active) textTipPopup.drop() }
+        }
+        Connections {
+            target: textTipPopup.visible ? Qt.application : null
+            function onStateChanged(state) { if (state !== Qt.ApplicationActive) textTipPopup.drop() }
+        }
 
         Surface {
             anchors.fill: parent

@@ -54,7 +54,7 @@ Edits stay unsaved (Custom) until **Save** or **Save as**. Keep an edited built-
 | `pad` | px, left and right, this row; the theme's inset is not added | the document's |
 | `padLeft` `padRight` | px, one side; overrides `pad` | `pad` |
 | `padTop` `padBottom` | px above / below the cells, counted inside `height` | 0 |
-| `at` | `bottom`: row sits on the bar's bottom edge, full bar height | — |
+| `at` | `bottom`: row sits on the bar's bottom edge, full bar height; its cells are centred `(height − padTop + padBottom) / 2` above the bar's bottom edge when the tallest cell + `padTop` + `padBottom` ≥ `height` | — |
 | `role` | palette role filled behind the row | — |
 | `radius` | px, with `role` | 0 |
 | `roleTop` `roleBottom` `roleLeft` `roleRight` | px the `role` surface stands in from the row's edges | 0 |
@@ -106,13 +106,10 @@ Edits stay unsaved (Custom) until **Save** or **Save as**. Keep an edited built-
 
 **Import** takes a file with `"kind": "layout"` and a non-empty `body`, and gives it a new id. **Export** writes the same format.
 
-| arranger button | shown |
+| arranger control | shown |
 |---|---|
-| Save | edited custom layout |
-| Save as | edited layout |
-| Discard | edited layout |
-| Rename, Delete | unedited custom layout |
-| Export, Import | always |
+| Reset | slot differs from the theme's own |
+| Export…, Import… | layout menu |
 
 ## Adding a cell type
 

@@ -94,15 +94,8 @@ ARow {
             AppearanceDraft.setKey("background", Object.assign(bg, Bg.extraPatch(kr.extra, bg, v)))
             return
         }
-        if (kr.kind === "layout" && ThemeBackend.hasLayoutOverride(kr.key)) {
-            // the arrangement and the slot's layout go back together
-            const slot = kr.key, before = ThemeBackend.layoutOverride(slot), old = AppearanceDraft.current(slot)
-            AppearanceDraft.push({ undo: () => { ThemeBackend.setThemeSetting(slot, old); ThemeBackend.setLayoutOverride(slot, before) },
-                                   redo: () => { ThemeBackend.clearLayoutOverride(slot); ThemeBackend.setThemeSetting(slot, v) } })
-            ThemeBackend.clearLayoutOverride(slot)
-            ThemeBackend.setThemeSetting(slot, v)
-            return
-        }
+        // the arrangement and the slot's layout go back together
+        if (kr.kind === "layout") { ThemeBackend.setSlotLayout(kr.key, v); return }
         AppearanceDraft.setKey(kr.key, v)
     }
     function reset() {

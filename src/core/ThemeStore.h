@@ -220,13 +220,22 @@ public:
     Q_INVOKABLE QString forkLayout(const QString& id, const QString& name);           // a copy, custom
     Q_INVOKABLE bool isBuiltInLayout(const QString& id) const;
     bool anyLayoutOverride() const;
+    bool storedLayoutOverride(const QString& slot) const;   // any, identical ones included
+    QString slotLayoutId(const QString& slot) const;        // the id the slot names now
+    QString themeSlotLayoutId(const QString& slot) const;   // the id the worn theme names
     // A slot's unsaved layout: arranging edits a document that no file holds,
     // kept in ui.layoutOverrides by slot, until Save writes it. As Custom is
     // for a theme.
     Q_INVOKABLE QVariantMap layoutOverride(const QString& slot) const;
+    // An override identical to the layout the slot names counts as none.
     Q_INVOKABLE bool hasLayoutOverride(const QString& slot) const;
     Q_INVOKABLE void setLayoutOverride(const QString& slot, const QVariantMap& doc);
     Q_INVOKABLE void clearLayoutOverride(const QString& slot);
+    // The slot draws something other than the theme's own layout for it.
+    Q_INVOKABLE bool layoutSlotDirty(const QString& slot) const;
+    // One undo step: the slot names `id`, its override dropped; the theme's own id clears the key.
+    Q_INVOKABLE void setSlotLayout(const QString& slot, const QString& id);
+    Q_INVOKABLE void resetLayoutSlot(const QString& slot);
     Q_INVOKABLE bool exportLayoutDoc(const QVariantMap& doc, const QString& path);   // as a layout file
     Q_INVOKABLE void renamePreset(const QString& kind, const QString& id, const QString& name);
     // While the picker is open. setPaletteColor is a settings write, so

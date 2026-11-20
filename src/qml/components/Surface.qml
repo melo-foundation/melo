@@ -80,7 +80,14 @@ Item {
     // and the resting Rectangle stays batchable.
     property bool everBlended: false
     onBlendingChanged: if (blending) everBlended = true
-    Component.onCompleted: if (blending) everBlended = true
+    // The chain is built once the surface has been shown, before that frame: a page
+    // never opened builds none (196 of Hi-Fi's 244 in the main window).
+    property bool shown: false
+    onVisibleChanged: if (visible) shown = true
+    Component.onCompleted: {
+        if (blending) everBlended = true
+        if (visible) shown = true
+    }
     // The latch resets on every palette change (Theme.paletteGen), so a flat
     // theme drops the hidden chain.
     readonly property int palGen: Theme.paletteGen
@@ -115,7 +122,8 @@ Item {
         readonly property var blend: item
         readonly property bool pictureDrawn: blend !== null && blend.pictureDrawn === true
         anchors.fill: parent
-        active: root.blending || root.everBlended
+        z: -1
+        active: root.shown && (root.blending || root.everBlended)
         visible: root.blending
         source: "BlendSurface.qml"
         onLoaded: {

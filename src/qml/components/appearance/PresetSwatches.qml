@@ -57,6 +57,8 @@ Row {
                 id: swMa
                 anchors.fill: parent
                 hoverEnabled: true
+                // a press ends the tooltip
+                onPressed: { tipDelay.stop(); Tip.hide(sw) }
                 onClicked: ps.picked(sw.preset.id)
                 onContainsMouseChanged: {
                     if (containsMouse) tipDelay.restart()

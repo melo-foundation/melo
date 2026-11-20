@@ -42,8 +42,8 @@ Item {
         if (row) row.forceLayout()
     }
     visible: shown && width > 0 && placed
-    // the one being dragged, in the arranger's preview: faint, where it would land
-    opacity: doc._drag === true ? 0.3 : 1
+    // the one being dragged, in the arranger's preview: its room is held open and the caret marks it
+    opacity: doc._drag === true ? 0 : 1
     // a cell moves as the queue's rows do when another is dragged past it —
     // while a drag is in flight, the preview on the bar, and while the bar
     // morphs one layout into a near-identical one: after either the row

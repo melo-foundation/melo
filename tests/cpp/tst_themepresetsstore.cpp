@@ -203,9 +203,9 @@ private slots:
 
     void autoFlipKeepsEdits() {
         QVERIFY2(scheme(Qt::ColorScheme::Dark), "the scheme flips through setColorScheme");
-        store_->setColourMode(QStringLiteral("auto"));
         store_->pickColour(QStringLiteral("light"), QStringLiteral("light-blue"));
         store_->pickColour(QStringLiteral("dark"), QStringLiteral("midnight"));
+        store_->setColourMode(QStringLiteral("auto"));
         QCOMPARE(store_->wornColour(), QStringLiteral("midnight"));
         store_->setPaletteColor(QStringLiteral("text"), QStringLiteral("#ff0000"));
         QVERIFY(store_->colourCustom());
@@ -352,8 +352,8 @@ private slots:
         QCOMPARE(store_->wornTransparency(), QStringLiteral("solid"));
     }
 
-    // a swatch in the row Mode is not wearing switches Mode to it, in one step;
-    // under Auto it only sets that kind's pick
+    // a swatch of the kind not worn switches Mode to it, in one step, under Auto
+    // too; a swatch of the worn kind under Auto keeps Auto
     void pickInTheOtherRowSwitchesMode() {
         store_->setColourMode(QStringLiteral("light"));
         store_->pickColour(QStringLiteral("light"), QStringLiteral("light"));
@@ -375,17 +375,26 @@ private slots:
         QVERIFY(scheme(Qt::ColorScheme::Dark));
         store_->setColourMode(QStringLiteral("auto"));
         store_->pickColour(QStringLiteral("dark"), QStringLiteral("rose"));
-        store_->pickColour(QStringLiteral("light"), QStringLiteral("light-blue"));
         QCOMPARE(store_->colourMode(), QStringLiteral("auto"));
+        QCOMPARE(store_->wornColour(), QStringLiteral("rose"));
+        store_->pickColour(QStringLiteral("light"), QStringLiteral("light-blue"));
+        QCOMPARE(store_->colourMode(), QStringLiteral("light"));
         QCOMPARE(store_->lightPick(), QStringLiteral("light-blue"));
+        QCOMPARE(store_->wornColour(), QStringLiteral("light-blue"));
+        store_->undo();
+        QCOMPARE(store_->colourMode(), QStringLiteral("auto"));
         QCOMPARE(store_->wornColour(), QStringLiteral("rose"));
 
         // one kind: the pick is worn in any mode, Mode stays
-        store_->setActive(QStringLiteral("hifi"));
+        const QString night = oneKindDark();
+        QVERIFY(!night.isEmpty());
+        store_->setActive(night);
         store_->setColourMode(QStringLiteral("light"));
-        store_->pickColour(QStringLiteral("dark"), QStringLiteral("blue-vfd"));
+        store_->pickColour(QStringLiteral("dark"), QStringLiteral("ember"));
         QCOMPARE(store_->colourMode(), QStringLiteral("light"));
-        QCOMPARE(store_->wornColour(), QStringLiteral("blue-vfd"));
+        QCOMPARE(store_->wornColour(), QStringLiteral("ember"));
+        store_->setActive(QStringLiteral("modern"));
+        store_->deleteTheme(night);
     }
 
     // Appearance lists the tints the worn preset follows, without a desktop look's derived ones
@@ -471,9 +480,9 @@ private slots:
     void paletteFlipKeepsEdits() {
         QVERIFY(scheme(Qt::ColorScheme::Unknown));
         const QPalette dark = QGuiApplication::palette();
-        store_->setColourMode(QStringLiteral("auto"));
         store_->pickColour(QStringLiteral("light"), QStringLiteral("light-blue"));
         store_->pickColour(QStringLiteral("dark"), QStringLiteral("midnight"));
+        store_->setColourMode(QStringLiteral("auto"));
         QCOMPARE(store_->wornColour(), QStringLiteral("midnight"));
         store_->setPaletteColor(QStringLiteral("text"), QStringLiteral("#ff0000"));
         QPalette light = dark;
@@ -525,6 +534,19 @@ private:
         QFile f(dir_.path() + "/themes/" + id + ".json");
         return f.open(QIODevice::ReadOnly) ? QJsonDocument::fromJson(f.readAll()).object() : QJsonObject{};
     }
+    // a theme with dark presets only: Dusk, Ember, Moss
+    QString oneKindDark() {
+        const QJsonObject tint{{"id", "ground"}, {"l", 0}, {"c", 1}, {"h", 0}};
+        QJsonArray cps;
+        for (const char* id : {"dusk", "ember", "moss"})
+            cps.append(QJsonObject{{"id", id}, {"name", QString::fromLatin1(id)}, {"mode", "dark"},
+                                   {"tints", QJsonObject{{"ground", id == QByteArray("dusk") ? "#202030" : id == QByteArray("ember") ? "#302020" : "#203020"}}}});
+        return importJson(QJsonObject{
+            {"version", 12}, {"name", "Night"},
+            {"tints", QJsonArray{QJsonObject{{"id", "ground"}, {"name", "Ground"}, {"colour", "#202030"}}}},
+            {"palette", QJsonObject{{"window", QJsonObject{{"colour", "#202030"}, {"tint", tint}}}, {"text", "#eeeeee"}}},
+            {"presets", QJsonObject{{"colours", cps}, {"default", QJsonObject{{"colours", "dusk"}}}}}});
+    }
     QString importJson(const QJsonObject& theme) {
         const QString path = dir_.path() + "/import.json";
         QFile f(path);
@@ -537,6 +559,48 @@ private:
     QVariantMap advancedAt(int i) const { return store_->advancedEntries().value(i).toMap(); }
 
 private slots:
+    // a theme worn again draws its saved pick, not its default: Dark or Auto,
+    // picked in this run or saved by an earlier one
+    void switchBackDrawsTheSavedPick_data() {
+        QTest::addColumn<QString>("mode");
+        QTest::addColumn<QString>("via");
+        QTest::addColumn<bool>("saved");
+        for (const char* m : {"dark", "auto"})
+            for (const char* v : {"gel", "hifi"})
+                for (bool s : {false, true})
+                    QTest::addRow("%s from %s%s", m, v, s ? " saved" : "") << QString(m) << QString(v) << s;
+    }
+    void switchBackDrawsTheSavedPick() {
+        QFETCH(QString, mode);
+        QFETCH(QString, via);
+        QFETCH(bool, saved);
+        QVERIFY(scheme(Qt::ColorScheme::Dark));
+        store_->setColourMode(mode);
+        store_->pickColour(QStringLiteral("dark"), QStringLiteral("rose"));
+        store_->pickTransparency(QStringLiteral("frosted"));
+        const QVariantMap palette = store_->palette(), drawn = store_->settings();
+        store_->pickColour(QStringLiteral("dark"), QStringLiteral("system"));
+        store_->pickTransparency(QStringLiteral("solid"));
+        store_->setActive(via);
+        if (saved) {
+            // written as a run before this one left them
+            QVariantMap picks = settings_->uiGet("themePresets").toMap();
+            picks["modern"] = QVariantMap{{"dark", "rose"}, {"light", "system"}, {"transparency", "frosted"}};
+            settings_->uiApply({{"themePresets", picks}}, {});
+        } else {
+            store_->setActive(QStringLiteral("modern"));
+            store_->pickColour(QStringLiteral("dark"), QStringLiteral("rose"));
+            store_->pickTransparency(QStringLiteral("frosted"));
+            store_->setActive(via);
+        }
+        store_->setActive(QStringLiteral("modern"));
+        QCOMPARE(store_->darkPick(), QStringLiteral("rose"));
+        QCOMPARE(store_->wornColour(), QStringLiteral("rose"));
+        QCOMPARE(store_->wornTransparency(), QStringLiteral("frosted"));
+        QCOMPARE(store_->palette(), palette);
+        QCOMPARE(store_->settings(), drawn);
+    }
+
     // the swatch list read again follows a preset saved, renamed, moved or
     // deleted, a theme pick and the desktop's colours; picks and edits leave it
     void colourPresetsFollowWhatTheyShow() {
@@ -1429,6 +1493,21 @@ private slots:
         store_->deletePreset(QStringLiteral("background"), pid);
     }
 
+    // while recording, a slot's layout pick is the worn colour preset's entry, not an edit in ui
+    void slotLayoutRecords() {
+        store_->setColourMode(QStringLiteral("dark"));
+        store_->pickColour(QStringLiteral("dark"), QStringLiteral("dark"));
+        const int before = advancedCount();
+        store_->setRecordAdvanced(true);
+        store_->setSlotLayout(QStringLiteral("barMain"), QStringLiteral("strip"));
+        store_->setRecordAdvanced(false);
+        QVERIFY(!settings_->uiHas(QStringLiteral("barMain")));
+        QCOMPARE(advancedCount(), before + 1);
+        QCOMPARE(advancedAt(before).value("set").toMap().value("barMain").toString(), QStringLiteral("strip"));
+        QCOMPARE(live("barMain").toString(), QStringLiteral("strip"));
+        store_->discard();
+    }
+
     // while recording, a preset's keys become the worn colour preset's entry
     void applyPresetRecords() {
         store_->setColourMode(QStringLiteral("dark"));
@@ -1701,17 +1780,20 @@ private slots:
         store_->deletePreset(QStringLiteral("transparency"), tid);
         // a theme not worn, with one kind, exports the pick it would be worn in under Light
         store_->setColourMode(QStringLiteral("light"));
+        const QString night = oneKindDark();
+        QVERIFY(!night.isEmpty());
         QVariantMap all = settings_->uiGet("themePresets").toMap();
-        all["hifi"] = QVariantMap{{"dark", "green-vfd"}};
+        all[night] = QVariantMap{{"dark", "moss"}};
         settings_->uiSet("themePresets", all);
-        QVERIFY(store_->exportTheme(QStringLiteral("hifi"), dir_.path() + "/hifi-light.melotheme"));
-        const QString hid = store_->importTheme(dir_.path() + "/hifi-light.melotheme");
+        QVERIFY(store_->exportTheme(night, dir_.path() + "/night-light.json"));
+        const QString hid = store_->importTheme(dir_.path() + "/night-light.json");
         QVERIFY(!hid.isEmpty());
         const QJsonObject h = ThemePresets::defaults(themeFile(hid));
-        QCOMPARE(h["colours"].toString(), QStringLiteral("green-vfd"));
-        QCOMPARE(h["light"].toString(), QStringLiteral("green-vfd"));
+        QCOMPARE(h["colours"].toString(), QStringLiteral("moss"));
+        QCOMPARE(h["light"].toString(), QStringLiteral("moss"));
         store_->deleteTheme(hid);
-        all.remove("hifi");
+        store_->deleteTheme(night);
+        all.remove(night);
         settings_->uiSet("themePresets", all);
     }
 
@@ -1855,7 +1937,7 @@ private slots:
         const QJsonObject file = themeFile(id);
         QStringList ids;
         for (const QJsonValue& v : ThemePresets::colourPresets(file)) ids << v.toObject()["id"].toString();
-        QCOMPARE(ids, (QStringList{"amber", "blue-vfd", "green-vfd"}));
+        QCOMPARE(ids, (QStringList{"amber", "amber-light", "blue-vfd", "blue-vfd-light", "green-vfd", "green-vfd-light"}));
         QCOMPARE(ThemePresets::defaults(file)["colours"].toString(), QStringLiteral("blue-vfd"));
         const QVariantMap want = drawn();
         store_->setActive(id);

@@ -46,7 +46,7 @@ Item {
         id: caret
         anchors { right: parent.right; rightMargin: 6 - root.shift
                   verticalCenter: parent.verticalCenter; verticalCenterOffset: root.shift }
-        text: "▾"; ink: root.enabled ? "textFaint" : "controlOff"; font { pixelSize: Theme.fs(9) }
+        text: "▾"; ink: !root.enabled ? "controlOff" : Theme.buttonInked && !Theme.inputSelects ? "textDimOnButton" : "textFaint"; font { pixelSize: Theme.fs(9) }
     }
     MouseArea { id: ma; anchors.fill: parent; hoverEnabled: true; onClicked: root.clicked() }
 }

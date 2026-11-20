@@ -488,7 +488,10 @@ ThemeStore::ThemeStore(SettingsStore* settings, QObject* parent)
 
 void ThemeStore::addBundledThemes(const QString& dir) {
     const QDir root(dir);
-    for (const QString& id : root.entryList(QDir::Dirs | QDir::NoDotAndDotDot, QDir::Name)) {
+    // the default theme leads the list, the rest by name
+    QStringList ids = root.entryList(QDir::Dirs | QDir::NoDotAndDotDot, QDir::Name);
+    if (ids.removeOne(QStringLiteral("modern"))) ids.prepend(QStringLiteral("modern"));
+    for (const QString& id : std::as_const(ids)) {
         QFile f(root.filePath(id + QStringLiteral("/theme.json")));
         if (!f.open(QIODevice::ReadOnly)) continue;
         QJsonObject t = ThemeMigration::foldTransparency(migratedTheme(QJsonDocument::fromJson(f.readAll()).object()));
@@ -1193,6 +1196,10 @@ bool ThemeStore::partDirty(const QString& part) const {
 void ThemeStore::discardPart(const QString& part) {
     EditStep step(this);
     if (part == QLatin1String("palette")) { discardRoles({}, true); return; }
+    // the player's arranged bars go with it
+    if (part == QLatin1String("player"))
+        for (const QLatin1String slot : { QLatin1String("barMain"), QLatin1String("barNp"), QLatin1String("barMini") })
+            if (storedLayoutOverride(slot)) clearLayoutOverride(slot);
     settings_->uiApply({}, keysFor(part));   // rebuildSettings runs via changed()
 }
 
@@ -1250,7 +1257,7 @@ void ThemeStore::applyThemeParts(const QString& id, const QStringList& parts) {
     // does (applyPreset): an unsaved arrangement wins over the id a slot
     // names, so it is cleared or the theme's bar would never show.
     for (const QLatin1String slot : { QLatin1String("barMain"), QLatin1String("barNp"), QLatin1String("barMini") })
-        if ((patch.contains(slot) || clear.contains(slot)) && hasLayoutOverride(slot)) clearLayoutOverride(slot);
+        if ((patch.contains(slot) || clear.contains(slot)) && storedLayoutOverride(slot)) clearLayoutOverride(slot);
     if (takePalette) clearHistory();
 }
 
@@ -1376,7 +1383,7 @@ QJsonObject ThemeStore::liveTheme(const QString& name, const QVariantMap& choice
         for (const char* slot : {"barMain", "barNp", "barMini"}) {
             const QString key = QLatin1String(slot);
             const QVariantMap doc = layoutOverride(key);
-            if (!doc.isEmpty()) {
+            if (hasLayoutOverride(key)) {
                 const QString lid = QStringLiteral("live-") + key;
                 layouts[lid] = QJsonObject::fromVariantMap(doc);
                 settings[key] = lid;
@@ -1431,6 +1438,9 @@ void ThemeStore::setThemeSetting(const QString& key, const QVariant& value) {
                   : settings_->uiHas(key) && QJsonValue::fromVariant(settings_->uiGet(key)) == QJsonValue::fromVariant(v)))
         return;
     EditStep step(this);
+    // a slot's arrangement identical to its old layout would read as Custom on the new one
+    if (slot && storedLayoutOverride(key) && !hasLayoutOverride(key))
+        clearLayoutOverride(key);
     if (recordsSetting(key)) { recordSettings({{key, unwrapJs(value)}}); return; }
     settings_->uiSet(key, value);   // rebuildSettings runs via changed()
 }
@@ -2063,7 +2073,7 @@ void ThemeStore::applyPreset(const QString& kind, const QString& id) {
     const QJsonObject p = findPreset(kind, id);
     if (p.isEmpty()) return;
     const QJsonObject body = p["body"].toObject();
-    if (kind == QLatin1String("layout")) { clearLayoutOverride("barMain"); settings_->uiSet("barMain", id); return; }
+    if (kind == QLatin1String("layout")) { setSlotLayout(QStringLiteral("barMain"), id); return; }
     if (kind == QLatin1String("palette")) {
         settings_->uiSet("paletteOverrides", body.toVariantMap());   // the whole palette, as an override
         applyPalette();
@@ -2081,7 +2091,7 @@ void ThemeStore::applyPreset(const QString& kind, const QString& id) {
     // through clearLayoutOverride so what reads a slot is told (themesChanged,
     // which a patch does not send).
     for (const QLatin1String slot : { QLatin1String("barMain"), QLatin1String("barNp"), QLatin1String("barMini") })
-        if (patch.contains(slot) && hasLayoutOverride(slot)) clearLayoutOverride(slot);
+        if (patch.contains(slot) && storedLayoutOverride(slot)) clearLayoutOverride(slot);
 }
 
 // A preset sets what it names and touches nothing else, not even inside its
@@ -2323,11 +2333,63 @@ void ThemeStore::setLayoutDoc(const QString& id, const QVariantMap& doc) {
 QVariantMap ThemeStore::layoutOverride(const QString& slot) const {
     return settings_->uiGet("layoutOverrides", QVariantMap{}).toMap().value(slot).toMap();
 }
-bool ThemeStore::hasLayoutOverride(const QString& slot) const { return !layoutOverride(slot).isEmpty(); }
+// JSON equality with every number compared as a double: a document written
+// back from QML carries 100.0 where the file has 100.
+static bool sameJson(const QJsonValue& a, const QJsonValue& b) {
+    if (a.isDouble() && b.isDouble()) return a.toDouble() == b.toDouble();
+    if (a.type() != b.type()) return false;
+    if (a.isObject()) {
+        const QJsonObject x = a.toObject(), y = b.toObject();
+        if (x.size() != y.size()) return false;
+        for (auto it = x.begin(); it != x.end(); ++it)
+            if (!y.contains(it.key()) || !sameJson(it.value(), y.value(it.key()))) return false;
+        return true;
+    }
+    if (a.isArray()) {
+        const QJsonArray x = a.toArray(), y = b.toArray();
+        if (x.size() != y.size()) return false;
+        for (qsizetype i = 0; i < x.size(); ++i) if (!sameJson(x[i], y[i])) return false;
+        return true;
+    }
+    return a == b;
+}
+static QString defaultSlotLayout(const QString& slot) {
+    return slot == QLatin1String("barNp") ? QStringLiteral("centre") : QStringLiteral("rows");
+}
+QString ThemeStore::slotLayoutId(const QString& slot) const {
+    const QString v = mergedSettings_.value(slot).toString();
+    return v.isEmpty() ? defaultSlotLayout(slot) : v;
+}
+QString ThemeStore::themeSlotLayoutId(const QString& slot) const {
+    const QString v = themeValue(slot).toString();
+    return v.isEmpty() ? defaultSlotLayout(slot) : v;
+}
+bool ThemeStore::storedLayoutOverride(const QString& slot) const { return !layoutOverride(slot).isEmpty(); }
+bool ThemeStore::hasLayoutOverride(const QString& slot) const {
+    const QVariantMap o = layoutOverride(slot);
+    if (o.isEmpty()) return false;
+    return !sameJson(QJsonObject::fromVariantMap(o), QJsonObject::fromVariantMap(layoutDoc(slotLayoutId(slot))));
+}
+bool ThemeStore::layoutSlotDirty(const QString& slot) const {
+    return hasLayoutOverride(slot) || slotLayoutId(slot) != themeSlotLayoutId(slot);
+}
+void ThemeStore::setSlotLayout(const QString& slot, const QString& id) {
+    const bool own = id == themeSlotLayoutId(slot);
+    const bool keyClear = !own || !settings_->uiHas(slot) || recordsSetting(slot);
+    if (!storedLayoutOverride(slot) && slotLayoutId(slot) == id && keyClear) return;   // no step for nothing
+    EditStep step(this);
+    if (storedLayoutOverride(slot)) clearLayoutOverride(slot);
+    // a recording takes the pick as its entry; outside one, the theme's own is no key
+    if (own && !recordsSetting(slot)) settings_->uiApply({}, {slot});
+    else setThemeSetting(slot, id);
+}
+void ThemeStore::resetLayoutSlot(const QString& slot) { setSlotLayout(slot, themeSlotLayoutId(slot)); }
 void ThemeStore::setLayoutOverride(const QString& slot, const QVariantMap& doc) {
     EditStep step(this);
     QVariantMap all = settings_->uiGet("layoutOverrides", QVariantMap{}).toMap();
-    all[slot] = QJsonObject::fromVariantMap(unwrapJs(doc).toMap()).toVariantMap();
+    const QJsonObject o = QJsonObject::fromVariantMap(unwrapJs(doc).toMap());
+    // the layout itself is no override
+    all[slot] = sameJson(o, QJsonObject::fromVariantMap(layoutDoc(slotLayoutId(slot)))) ? QVariantMap{} : o.toVariantMap();
     settings_->uiSet("layoutOverrides", all);
     emit themesChanged();   // what draws a document re-reads it
 }
@@ -2360,10 +2422,12 @@ bool ThemeStore::layoutUsedElsewhere(const QString& layoutId, const QString& own
 
 void ThemeStore::foldLayoutOverrides(const QString& ownerThemeId, const QString& themeName) {
     QVariantMap patch;
+    bool dropped = false;
     QVariantMap all = settings_->uiGet("layoutOverrides", QVariantMap{}).toMap();
     for (const QLatin1String slot : { QLatin1String("barMain"), QLatin1String("barNp"), QLatin1String("barMini") }) {
         const QVariantMap doc = layoutOverride(slot);
         if (doc.isEmpty()) continue;
+        if (!hasLayoutOverride(slot)) { all[slot] = QVariantMap{}; dropped = true; continue; }
         QString lid = doc.value(QStringLiteral("id")).toString();
         const bool own = !lid.isEmpty() && !isBuiltInLayout(lid)
                          && !findPreset(QStringLiteral("layout"), lid).isEmpty()
@@ -2379,7 +2443,7 @@ void ThemeStore::foldLayoutOverrides(const QString& ownerThemeId, const QString&
         patch[slot] = lid;
         all[slot] = QVariantMap{};
     }
-    if (patch.isEmpty()) return;
+    if (patch.isEmpty() && !dropped) return;
     patch[QStringLiteral("layoutOverrides")] = all;
     settings_->uiApply(patch, {});
     emit themesChanged();
@@ -2762,11 +2826,9 @@ void ThemeStore::pickColour(const QString& kind, const QString& id) {
     }
     all[activeId_] = mine;
     QVariantMap patch{{QStringLiteral("themePresets"), all}};
-    // a pick in the row Mode is not wearing switches Mode to it, unless Auto
-    // or the theme has one kind
-    const QString worn = colourMode();
-    if (worn != QLatin1String("auto") && worn != kind
-        && (kind == QLatin1String("light") || kind == QLatin1String("dark"))) {
+    // a pick of the kind not worn switches Mode to it, Auto included, unless
+    // the theme has one kind
+    if (wornKind() != kind && (kind == QLatin1String("light") || kind == QLatin1String("dark"))) {
         bool light = false, dark = false;
         for (const QJsonValue& v : ThemePresets::colourPresets(findTheme(activeId_))) {
             light = light || v.toObject().value("mode").toString() == QLatin1String("light");

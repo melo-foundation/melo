@@ -802,6 +802,75 @@ private slots:
         QCOMPARE(pal.keys(), QStringList{"card"});
         QCOMPARE(ThemeFormat::flattenScopes(pal, scopes), flat);
     }
+
+    // Every built-in colour x transparency preset, and a sample of user themes, draws
+    // the settings it drew before the presets merge (golden from 7e9bbbf6 and 9e80c8bd).
+    void everyPresetDrawsItsSettings() {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        QDir().mkpath(dir.path() + "/themes");
+        // the user themes worn here are the ones the golden's private half names
+        QStringList users;
+        for (const QString& k : read(privateGoldens() + "/drawn-settings-golden.json").keys())
+            if (k.startsWith(QLatin1String("user/"))) users << k.mid(5);
+        if (!haveUserThemes()) users.clear();
+        for (const QString& u : users)
+            QVERIFY(QFile::copy(userThemes() + "/" + u + ".json", dir.path() + "/themes/" + u + ".json"));
+        qputenv("MELO_CONFIG_DIR", dir.path().toLocal8Bit());
+        SidecarService sidecar;
+        SettingsStore settings(&sidecar);
+        ThemeStore store(&settings);
+        store.addBundledThemes(QStringLiteral(MELO_SOURCE_DIR "/src/qml/themes"));
+        QJsonObject now;
+        for (const QString& id : {QStringLiteral("modern"), QStringLiteral("hifi"), QStringLiteral("gel")}) {
+            store.setActive(id);
+            QCOMPARE(store.activeId(), id);
+            QStringList glass;
+            for (const QVariant& v : store.transparencyPresets()) glass << v.toMap().value("id").toString();
+            if (glass.isEmpty()) glass << QString();
+            for (const QVariant& v : store.colourPresets()) {
+                const QVariantMap c = v.toMap();
+                // a desktop preset is drawn in Dark, as the Dark row picks it
+                const QString mode = c.value("mode").toString() == QLatin1String("light") ? "light" : "dark";
+                for (const QString& g : glass) {
+                    store.setColourMode(mode);
+                    store.pickColour(mode, c.value("id").toString());
+                    if (!g.isEmpty()) store.pickTransparency(g);
+                    now[id + "/" + c.value("id").toString() + (g.isEmpty() ? QString() : "/" + g)] =
+                        QJsonObject::fromVariantMap(store.settings());
+                }
+            }
+        }
+        store.setColourMode(QStringLiteral("dark"));
+        for (const QString& u : users) {
+            store.setActive(u);
+            QCOMPARE(store.activeId(), u);
+            now["user/" + u] = QJsonObject::fromVariantMap(store.settings());
+        }
+        if (qEnvironmentVariableIsSet("MELO_GOLDEN_WRITE")) {
+            QJsonObject pub, priv;
+            for (auto it = now.constBegin(); it != now.constEnd(); ++it)
+                (isUserTheme(it.key()) ? priv : pub)[it.key()] = it.value();
+            QVERIFY(writeJson(fixtures() + "/drawn-settings-golden.json", pub));
+            if (haveUserThemes()) QVERIFY(writeJson(privateGoldens() + "/drawn-settings-golden.json", priv));
+            QSKIP("golden written");
+        }
+        QJsonObject golden = readGolden(QStringLiteral("drawn-settings-golden.json"));
+        if (!haveUserThemes())
+            for (const QString& k : golden.keys())
+                if (k.startsWith(QLatin1String("user/"))) golden.remove(k);
+        QVERIFY(!golden.isEmpty());
+        QCOMPARE(now.keys(), golden.keys());
+        for (const QString& look : golden.keys()) {
+            const QJsonObject g = golden[look].toObject(), n = now[look].toObject();
+            for (const QString& k : g.keys())
+                if (g[k] != n[k])
+                    QFAIL(qPrintable(QStringLiteral("%1 %2: %3 became %4").arg(look, k,
+                          QString::fromUtf8(QJsonDocument(QJsonArray{g[k]}).toJson(QJsonDocument::Compact)),
+                          QString::fromUtf8(QJsonDocument(QJsonArray{n[k]}).toJson(QJsonDocument::Compact)))));
+            QCOMPARE(n.keys(), g.keys());
+        }
+    }
 };
 
 QTEST_MAIN(TestThemeTree)

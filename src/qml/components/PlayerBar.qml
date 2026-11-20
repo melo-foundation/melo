@@ -164,6 +164,7 @@ Rectangle {
     function buttonRect(id, target) { return shownItem ? shownItem.buttonRect(id, target) : null }
     function transportCentreX(target) { return shownItem ? shownItem.transportCentreX(target) : 0 }
     function cellRect(r, c, target) { return shownItem ? shownItem.cellRect(r, c, target) : null }
+    function dragRect(target) { return shownItem ? shownItem.dragRect(target) : null }
     // for the arranger: the rows in force at this width, and whether they
     // are the document's narrow variant's
     readonly property var shownRows: shownItem ? shownItem.rowDocs : []

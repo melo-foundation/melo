@@ -34,7 +34,7 @@ Row {
             anchors.horizontalCenterOffset: Theme.pressShift(ma.pressed)
             anchors.verticalCenterOffset: Theme.pressShift(ma.pressed)
             name: parent.glyph; size: Theme.glyph(14)
-            ink: lt.active ? "textOnActive" : ma.containsMouse ? "text" : "textDim"
+            ink: lt.active ? "textOnActive" : Theme.btnInk(ma.containsMouse ? "text" : "textDim", lt.framed)
         }
         MouseArea { id: ma; anchors.fill: parent; hoverEnabled: true
                     onClicked: toggle.changed_(parent.mode) }

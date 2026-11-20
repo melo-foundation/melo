@@ -640,6 +640,10 @@ Rectangle {
         readonly property string themeLabel: "Loading"
         readonly property bool radio: Player.radioStarting
         readonly property bool heads: !panel.hasQueue && !radio
+        readonly property int rows: Math.max(0, Math.ceil((height - (heads ? 2 * Theme.sp(26) + 48 : 0)) / 48))
+        property int rowsBuilt: 0
+        onRowsChanged: if (rows > rowsBuilt) rowsBuilt = rows
+        Component.onCompleted: rowsBuilt = rows
         y: list.y
         width: list.width - panel.gutter
         height: panel.height - list.y
@@ -650,9 +654,11 @@ Rectangle {
             SkelHead { label: "AUTOPLAY" }
             SkelRow { visible: skel.heads }
             SkelHead { label: "SUGGESTIONS" }
+            // The rows the height takes are shown; the most it has taken are built, so a
+            // height drag shows and hides rows instead of building them (1,572 skeletons a drag).
             Repeater {
-                model: Math.max(0, Math.ceil((skel.height - (skel.heads ? 2 * Theme.sp(26) + 48 : 0)) / 48))
-                SkelRow { required property int index; n: index + 1 }
+                model: skel.rowsBuilt
+                SkelRow { required property int index; n: index + 1; visible: index < skel.rows }
             }
         }
     }

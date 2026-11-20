@@ -51,6 +51,17 @@ class TestThemeBuiltIn : public QObject {
     }
 
 private slots:
+    // the default theme leads the built-ins; the rest follow by name
+    void modernLeadsTheBuiltIns() {
+        QStringList ids;
+        for (const QVariant& v : store_->themes())
+            if (v.toMap().value("builtIn").toBool()) ids << v.toMap().value("id").toString();
+        QCOMPARE(ids.value(0), QStringLiteral("modern"));
+        QStringList rest = ids.mid(1), sorted = rest;
+        sorted.sort();
+        QCOMPARE(rest, sorted);
+    }
+
     void initTestCase() {
         QVERIFY(dir_.isValid());
         qputenv("MELO_CONFIG_DIR", dir_.path().toLocal8Bit());

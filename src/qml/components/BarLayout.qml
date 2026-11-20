@@ -230,6 +230,18 @@ Item {
     function cellRect(rowIndex, cellIndex, target) {
         const r = rep().itemAt(rowIndex); return r ? r.cellRect(cellIndex, target) : null
     }
+    // the arranger's preview cell (`_drag`), wherever it has landed in the rows
+    function dragRect(target) {
+        const r0 = rep()
+        for (let i = 0; i < r0.count; ++i) {
+            const r = r0.itemAt(i); if (!r) continue
+            for (let j = 0; j < r.cellCount(); ++j) {
+                const c = r.cellAt(j)
+                if (c && c.doc._drag === true && c.shown) return c.mapToItem(target, 0, 0, c.width, c.height)
+            }
+        }
+        return null
+    }
     function buttonRect(id, target) {
         const r0 = rep()
         for (let i = 0; i < r0.count; ++i) {

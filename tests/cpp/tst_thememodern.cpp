@@ -1,4 +1,5 @@
 #include <QtTest>
+#include <cmath>
 #include <QColor>
 #include <QDir>
 #include <QFile>
@@ -185,13 +186,12 @@ private slots:
     void hifiAmberIsToday() {
         const QJsonObject hifi = bundled(QStringLiteral("hifi"));
         QStringList ids;
-        for (const QJsonValue& v : ThemePresets::colourPresets(hifi)) {
-            ids << v.toObject()["id"].toString();
-            QCOMPARE(v.toObject()["mode"].toString(), QStringLiteral("dark"));
-        }
-        QCOMPARE(ids, (QStringList{"amber", "blue-vfd", "green-vfd"}));
-        QCOMPARE(ThemePresets::defaults(hifi)["colours"].toString(), QStringLiteral("amber"));
-        QVERIFY(ThemePresets::transparencyPresets(hifi).isEmpty());
+        for (const QJsonValue& v : ThemePresets::colourPresets(hifi))
+            ids << v.toObject()["id"].toString() + ":" + v.toObject()["mode"].toString();
+        QCOMPARE(ids, (QStringList{"amber:dark", "amber-light:light", "blue-vfd:dark", "blue-vfd-light:light",
+                                   "green-vfd:dark", "green-vfd-light:light"}));
+        QCOMPARE(ThemePresets::defaults(hifi), (QJsonObject{{"colours", "amber"}, {"light", "amber-light"},
+                                                            {"dark", "amber"}, {"transparency", "opaque"}}));
         QJsonObject display;
         for (const QJsonValue& v : hifi["tints"].toArray())
             if (v.toObject()["id"].toString() == QLatin1String("amber")) display = v.toObject();
@@ -206,6 +206,7 @@ private slots:
         QCOMPARE(hexOf(amber["vfdInk"]), QStringLiteral("#ffffb444"));
 
         // through a real store: bundled Hi-Fi at Amber draws what the file before it drew
+        store_->setColourMode(QStringLiteral("dark"));
         store_->setActive(QStringLiteral("hifi-today"));
         QCOMPARE(store_->activeId(), QStringLiteral("hifi-today"));
         const QString todayDir = dir_.path() + "/themes/hifi-today", nowDir = QStringLiteral(MELO_SOURCE_DIR "/src/qml/themes/hifi");
@@ -242,6 +243,78 @@ private slots:
             QCOMPARE(hexOf(d["accent"]), want);
             QCOMPARE(hexOf(d["vfdInk"]), want);
             QCOMPARE(hexOf(d["scrubber"].toMap()["layers"].toList()[1]), want);
+        }
+    }
+
+    // WCAG 2 contrast of two drawn colours
+    static double contrast(const QVariant& a, const QVariant& b) {
+        auto lum = [](const QVariant& v) {
+            const QColor c(hexOf(v));
+            auto lin = [](double x) { return x <= 0.04045 ? x / 12.92 : std::pow((x + 0.055) / 1.055, 2.4); };
+            return 0.2126 * lin(c.redF()) + 0.7152 * lin(c.greenF()) + 0.0722 * lin(c.blueF());
+        };
+        const double x = lum(a), y = lum(b);
+        return (std::max(x, y) + 0.05) / (std::min(x, y) + 0.05);
+    }
+
+    // Each Hi-Fi display colour comes light too: a silver chassis, the display
+    // still lit on its dark window, the words on the chassis dark
+    void hifiLightIsSilverWithLitDisplays() {
+        const QJsonObject hifi = bundled(QStringLiteral("hifi"));
+        const QJsonArray cps = ThemePresets::colourPresets(hifi);
+        for (const char* id : {"amber", "blue-vfd", "green-vfd"}) {
+            const QJsonObject dark = ThemePresets::findPreset(cps, QLatin1String(id));
+            const QJsonObject light = ThemePresets::findPreset(cps, QLatin1String(id) + QStringLiteral("-light"));
+            QCOMPARE(light["name"].toString(), dark["name"].toString() + QStringLiteral(" Light"));
+            QCOMPARE(light["tints"].toObject()["amber"], dark["tints"].toObject()["amber"]);
+            const QString display = QColor(dark["tints"].toObject()["amber"].toString()).name(QColor::HexArgb);
+            const QVariantMap pal = drawn(ThemePresets::wear(hifi, light["id"].toString(), QStringLiteral("opaque"), QStringLiteral("light")));
+            const QVariant window = pal["window"], page = pal["page"].toMap()["layers"].toList()[0];
+            QVERIFY(ThemeFormat::lchOf(ThemeFormat::parseHex(hexOf(window))).L > 0.75);
+            QCOMPARE(hexOf(pal["vfdInk"]), display);
+            QCOMPARE(hexOf(pal["scrubber"].toMap()["layers"].toList()[1]), display);
+            QCOMPARE(hexOf(pal["vfd"].toMap()["layers"].toList()[1]), QStringLiteral("#ff050404"));
+            for (const char* k : {"text", "textSoft", "textDim", "textFaint", "highlight", "lyricCurrent", "danger"}) {
+                QVERIFY2(contrast(pal[QLatin1String(k)], window) >= 4.5, qPrintable(QStringLiteral("%1 %2 on window: %3").arg(QLatin1String(id), QLatin1String(k)).arg(contrast(pal[QLatin1String(k)], window))));
+                QVERIFY2(contrast(pal[QLatin1String(k)], page) >= 4.5, qPrintable(QStringLiteral("%1 %2 on page: %3").arg(QLatin1String(id), QLatin1String(k)).arg(contrast(pal[QLatin1String(k)], page))));
+            }
+            for (const char* k : {"border", "tabLine", "newDot", "graph"})
+                QVERIFY2(contrast(pal[QLatin1String(k)], window) >= 3, qPrintable(QStringLiteral("%1 %2").arg(QLatin1String(id), QLatin1String(k))));
+            // the keys stay dark: their words keep the dark file's
+            QCOMPARE(hexOf(pal["textOnButton"]), QStringLiteral("#ffe3e4e1"));
+            QVERIFY(contrast(pal["textOnButton"], QStringLiteral("#3b3b3c")) >= 4.5);
+        }
+    }
+
+    // Opaque is the file; Frosted lets the chassis through and keeps the title bar,
+    // keys, card windows and lit rows nearly solid, the floating surfaces solid
+    void hifiTransparency() {
+        const QJsonObject hifi = bundled(QStringLiteral("hifi"));
+        const QJsonArray tps = ThemePresets::transparencyPresets(hifi);
+        QCOMPARE(tps.size(), 2);
+        const QJsonObject opaque = ThemePresets::findPreset(tps, QStringLiteral("opaque"));
+        const QJsonObject settings = hifi["settings"].toObject();
+        for (const QString& k : ThemePresets::transparencyKeys()) QCOMPARE(opaque[k], settings[k]);
+        const QJsonObject frosted = ThemePresets::findPreset(tps, QStringLiteral("frosted"));
+        QCOMPARE(frosted["name"].toString(), QStringLiteral("Frosted"));
+        QVERIFY(frosted["blur"].toBool());
+        const QJsonObject op = frosted["opacity"].toObject();
+        QCOMPARE(op.keys(), settings["opacity"].toObject().keys());
+        QCOMPARE(op["window"].toDouble(), 0.35);
+        QVERIFY(op["title"].toDouble() >= 0.6);
+        for (const char* k : {"card", "cardSelected", "button", "buttonActive", "hover", "selected", "scrubberTrack"})
+            QVERIFY2(op[QLatin1String(k)].toDouble() >= 0.9, k);
+        for (const char* k : {"panel", "dialog", "tooltip"}) QCOMPARE(op[QLatin1String(k)].toDouble(), 1.0);
+        // the words still read over the darkest ground a busy desktop gave the
+        // light chassis and the lightest it gave the dark one, at 3840x2160 blurred
+        const QJsonArray cps = ThemePresets::colourPresets(hifi);
+        for (const QJsonValue& v : cps) {
+            const QString id = v.toObject()["id"].toString(), mode = v.toObject()["mode"].toString();
+            const QString ground = mode == QLatin1String("light") ? QStringLiteral("#a0a2a6") : QStringLiteral("#58565c");
+            const QVariantMap pal = drawn(ThemePresets::wear(hifi, id, QStringLiteral("frosted"), mode));
+            for (const char* k : {"text", "textSoft", "textDim", "textFaint", "highlight", "lyricCurrent"})
+                QVERIFY2(contrast(pal[QLatin1String(k)], ground) >= 4.5,
+                         qPrintable(QStringLiteral("%1 %2: %3").arg(id, QLatin1String(k)).arg(contrast(pal[QLatin1String(k)], ground))));
         }
     }
 
@@ -315,6 +388,142 @@ private slots:
         QVERIFY(!wantBody.isEmpty());
         QCOMPARE(gotBar, wantBody);
         store_->setColourMode(QStringLiteral("auto"));
+    }
+
+    // a drawn entry's colour, or one of its layers'
+    static ThemeFormat::Rgb colourAt(const QVariantMap& pal, const QString& key, int layer = -1) {
+        const QVariant v = pal.value(key);
+        if (layer < 0) return ThemeFormat::parseHex(hexOf(v));
+        return ThemeFormat::parseHex(hexOf(v.toMap().value("layers").toList().value(layer)));
+    }
+    static double wcag(const ThemeFormat::Rgb& a, const ThemeFormat::Rgb& b) {
+        auto lin = [](double v) { return v <= 0.04045 ? v / 12.92 : std::pow((v + 0.055) / 1.055, 2.4); };
+        auto lum = [&](const ThemeFormat::Rgb& c) { return 0.2126 * lin(c.r) + 0.7152 * lin(c.g) + 0.0722 * lin(c.b); };
+        const double x = lum(a), y = lum(b);
+        return (std::max(x, y) + 0.05) / (std::min(x, y) + 0.05);
+    }
+
+    // every light look has a dark one, and each dark one reads: words 4.5:1, glyphs and edges 3:1
+    void gelDarkPresetsAreLegible() {
+        const QJsonObject gel = bundled(QStringLiteral("gel"));
+        const QJsonArray cps = ThemePresets::colourPresets(gel);
+        QStringList light, dark;
+        for (const QJsonValue& v : cps)
+            (v.toObject()["mode"].toString() == QLatin1String("dark") ? dark : light) << v.toObject()["id"].toString();
+        for (const QString& id : light) QVERIFY2(dark.contains(id + QStringLiteral("-dark")), qPrintable(id));
+        QCOMPARE(dark.size(), light.size());
+        struct Pair { const char* ink; const char* ground; int layer; double floor; };
+        const Pair pairs[] = {
+            {"text", "window", -1, 4.5}, {"text", "page", 1, 4.5}, {"text", "card", 1, 4.5}, {"text", "input", 1, 4.5},
+            {"text", "button", 1, 4.5}, {"textDim", "window", -1, 4.5}, {"textDim", "card", 1, 4.5},
+            {"textFaint", "page", 1, 4.5}, {"highlight", "page", 1, 4.5}, {"textOnTitle", "title", -1, 4.5},
+            {"textOnActive", "buttonActive", 1, 4.5}, {"textOnSelected", "selected", -1, 4.5},
+            {"control", "button", 1, 3}, {"controlOff", "button", 1, 3}, {"titleGlyph", "titleButton", 1, 3},
+            {"border", "window", -1, 3}, {"border", "card", 1, 3},
+        };
+        for (const QString& id : dark) {
+            const QVariantMap pal = drawn(ThemePresets::withColours(gel, ThemePresets::findPreset(cps, id)));
+            for (const Pair& p : pairs) {
+                const double r = wcag(colourAt(pal, QLatin1String(p.ink)), colourAt(pal, QLatin1String(p.ground), p.layer));
+                QVERIFY2(r >= p.floor, qPrintable(QStringLiteral("%1: %2 on %3 %4").arg(id, QLatin1String(p.ink), QLatin1String(p.ground)).arg(r)));
+            }
+        }
+    }
+
+    // every colour of a drawn palette, by where it sits
+    static void coloursOf(const QVariant& v, const QString& at, QHash<QString, QString>& out) {
+        if (v.typeId() == QMetaType::QVariantMap) {
+            const QVariantMap m = v.toMap();
+            if (m.contains("colour")) out[at] = m.value("colour").toString();
+            const QVariantList ls = m.value("layers").toList();
+            for (int i = 0; i < ls.size(); ++i) coloursOf(ls[i], at + QStringLiteral("/layers/%1").arg(i), out);
+            const QVariantList cs = m.value("params").toMap().value("colours").toList();
+            for (int i = 0; i < cs.size(); ++i) out[at + QStringLiteral("/params/colours/%1").arg(i)] = cs[i].toString();
+        } else if (v.typeId() == QMetaType::QString) {
+            out[at] = v.toString();
+        }
+    }
+
+    // a dark look of another hue draws no cyan its light look does not
+    void gelDarkLooksKeepTheirHue() {
+        const QJsonObject gel = bundled(QStringLiteral("gel"));
+        const QJsonArray cps = ThemePresets::colourPresets(gel);
+        auto cyan = [](const QString& hex) {
+            const ThemeFormat::Rgb c = ThemeFormat::parseHex(hex);
+            if (!c.ok || c.a == 0) return false;
+            const ThemeFormat::Lch l = ThemeFormat::lchOf(c);
+            return l.C >= 0.02 && l.h >= 170 && l.h <= 240;
+        };
+        for (const QJsonValue& v : cps) {
+            const QString id = v.toObject()["id"].toString();
+            if (v.toObject()["mode"].toString() != QLatin1String("dark") || id == QLatin1String("aqua-dark")) continue;
+            const QString lightId = id.chopped(5);
+            QHash<QString, QString> light, dark;
+            const QVariantMap lp = drawn(ThemePresets::withColours(gel, ThemePresets::findPreset(cps, lightId)));
+            const QVariantMap dp = drawn(ThemePresets::withColours(gel, v.toObject()));
+            for (auto it = lp.begin(); it != lp.end(); ++it) coloursOf(it.value(), it.key(), light);
+            for (auto it = dp.begin(); it != dp.end(); ++it) coloursOf(it.value(), it.key(), dark);
+            QVERIFY(!dark.isEmpty());
+            for (auto it = dark.begin(); it != dark.end(); ++it)
+                QVERIFY2(!cyan(it.value()) || cyan(light.value(it.key())),
+                         qPrintable(QStringLiteral("%1 %2: %3, light %4").arg(id, it.key(), it.value(), light.value(it.key()))));
+        }
+    }
+
+    // a dark look's knobs: the bevel above the face, so both edges show on the dark ground
+    void gelDarkKnobsShowBothEdges() {
+        const QJsonObject gel = bundled(QStringLiteral("gel"));
+        const QJsonArray cps = ThemePresets::colourPresets(gel);
+        for (const QJsonValue& v : cps) {
+            if (v.toObject()["mode"].toString() != QLatin1String("dark")) continue;
+            const QVariantMap pal = drawn(ThemePresets::withColours(gel, v.toObject()));
+            for (const char* k : {"sliderKnob", "scrubberKnob", "toggleKnob", "scrollbar"}) {
+                const double edge = ThemeFormat::lchOf(colourAt(pal, QLatin1String(k), 0)).L;
+                const double face = ThemeFormat::lchOf(colourAt(pal, QLatin1String(k), 1)).L;
+                QVERIFY2(edge - face > 0.1, qPrintable(QStringLiteral("%1 %2: %3 over %4").arg(v.toObject()["id"].toString(), QLatin1String(k)).arg(edge).arg(face)));
+            }
+        }
+    }
+
+    // a dark look's title buttons sit a step above the bar, as light Aqua's sit a step below it
+    void gelDarkTitleButtonsAreGlass() {
+        const QJsonObject gel = bundled(QStringLiteral("gel"));
+        const QJsonArray cps = ThemePresets::colourPresets(gel);
+        const QVariantMap aqua = drawn(ThemePresets::withColours(gel, ThemePresets::findPreset(cps, QStringLiteral("aqua"))));
+        auto L = [](const ThemeFormat::Rgb& c) { return ThemeFormat::lchOf(c).L; };
+        QVERIFY(L(colourAt(aqua, "titleButton", 1)) < L(colourAt(aqua, "title")));
+        for (const QJsonValue& v : cps) {
+            if (v.toObject()["mode"].toString() != QLatin1String("dark")) continue;
+            const QVariantMap pal = drawn(ThemePresets::withColours(gel, v.toObject()));
+            const QString id = v.toObject()["id"].toString();
+            QVERIFY2(L(colourAt(pal, "titleButton", 1)) > L(colourAt(pal, "title")) + 0.05, qPrintable(id));
+            QVERIFY2(L(colourAt(pal, "titleButtonHover", 1)) > L(colourAt(pal, "titleButton", 1)), qPrintable(id));
+            QVERIFY2(L(colourAt(pal, "titleButtonPress", 1)) < L(colourAt(pal, "titleButton", 1)), qPrintable(id));
+            QCOMPARE(hexOf(pal.value("titleGlyph")), hexOf(aqua.value("titleGlyph")));
+        }
+    }
+
+    // Aqua Dark's display fills stand off its window as far as Aqua's do off the light one
+    void gelAquaDarkDisplayFillsMatchAqua() {
+        const QJsonObject gel = bundled(QStringLiteral("gel"));
+        const QJsonArray cps = ThemePresets::colourPresets(gel);
+        const QVariantMap light = drawn(ThemePresets::withColours(gel, ThemePresets::findPreset(cps, QStringLiteral("aqua"))));
+        const QVariantMap dark = drawn(ThemePresets::withColours(gel, ThemePresets::findPreset(cps, QStringLiteral("aqua-dark"))));
+        auto L = [](const QVariantMap& pal, const char* k) {
+            return ThemeFormat::lchOf(ThemeFormat::parseHex(hexOf(pal.value(QLatin1String(k))))).L;
+        };
+        for (const char* k : {"scrubber", "sliderFill", "toggleOn"}) {
+            const double lightGap = L(light, "window") - L(light, k), darkGap = L(dark, k) - L(dark, "window");
+            QVERIFY2(std::abs(lightGap - darkGap) < 0.02, qPrintable(QStringLiteral("%1: %2 vs %3").arg(QLatin1String(k)).arg(lightGap).arg(darkGap)));
+        }
+    }
+
+    // Frosted keeps the title bar's gloss: the title sits over the chrome and window
+    void gelFrostedKeepsTheTitleBar() {
+        const QJsonObject gel = bundled(QStringLiteral("gel"));
+        const QJsonObject op = ThemePresets::findPreset(ThemePresets::transparencyPresets(gel), QStringLiteral("frosted"))["opacity"].toObject();
+        QCOMPARE(op["window"].toDouble(), 0.35);
+        QCOMPARE(op["title"].toDouble(), 0.6);
     }
 };
 

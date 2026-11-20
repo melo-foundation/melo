@@ -315,7 +315,15 @@ QtObject {
         for (let i = 0; i < n; ++i) if (fn.indexOf(sourceOf(layerAt(v, i))) >= 0) return true
         return false
     }
-    function layered(v) { return anyStyled(v) || anyFilter(v) || layersOf(v).length > 1 }
+    // counted, not built: asked of every surface on every palette change
+    function layered(v) { return anyStyled(v) || anyFilter(v) || layerTotal(v) > 1 }
+    // layersOf(v).length
+    function layerTotal(v) {
+        if (v === null || typeof v !== "object" || !isList(v.layers)) return 1
+        let n = 0
+        for (let i = 0; i < v.layers.length; ++i) if (v.layers[i] !== null && v.layers[i] !== undefined) ++n
+        return n || 1
+    }
     function hasAdaptive(v) {
         const n = layerCount(v)
         for (let i = 0; i < n; ++i) if (sourceOf(layerAt(v, i)) === "adaptive") return true
@@ -1170,28 +1178,32 @@ QtObject {
         if (x && typeof x.length === "number") for (let i = 0; i < x.length; ++i) out.push(String(x[i]))
         return out
     }
+    // params keys styledOf reads itself; any other rides along in `own`
+    readonly property var styledKnown: ({ speed: 1, scale: 1, angle: 1, colours: 1, src: 1, colour2: 1, colour3: 1, own: 1 })
+    function paramNum(x, d) { return (x === undefined || x === null || isNaN(parseFloat(x))) ? d : parseFloat(x) }
+    // asked of every layer of every role on a palette change: no closures, one pass a list
     function styledOf(raw) {
         const v = base(raw)
         const a = (v !== null && typeof v === "object" && v.params && typeof v.params === "object") ? v.params : ({})
-        const n = (x, d) => (x === undefined || x === null || isNaN(parseFloat(x))) ? d : parseFloat(x)
         const d = styledDefaults
-        return ({ speed: Math.max(-1, Math.min(1, n(a.speed, d.speed))),   // negative runs backwards
-                  scale: Math.max(0.1, Math.min(8, n(a.scale, d.scale))),
-                  angle: Math.max(0, Math.min(360, n(a.angle, d.angle))),
-                  // the palette: a list, or the colour2 / colour3 pair themes wrote before it was one
-                  colours: listOf(a.colours).length ? listOf(a.colours)
-                         : [a.colour2, a.colour3].filter(x => x !== undefined && x !== null).map(String),
+        // the palette: a list, or the colour2 / colour3 pair themes wrote before it was one
+        let colours = listOf(a.colours)
+        if (!colours.length) {
+            if (a.colour2 !== undefined && a.colour2 !== null) colours.push(String(a.colour2))
+            if (a.colour3 !== undefined && a.colour3 !== null) colours.push(String(a.colour3))
+        }
+        // Unknown `params` keys ride along so a newer melo's options survive an older
+        // picker. Params already normalised by layersOf carry `own`, which is merged, not
+        // nested as own.own.
+        const own = {}, known = styledKnown
+        if (a.own && typeof a.own === "object") for (const k in a.own) own[k] = a.own[k]
+        for (const k in a) if (known[k] !== 1) own[k] = a[k]
+        return ({ speed: Math.max(-1, Math.min(1, paramNum(a.speed, d.speed))),   // negative runs backwards
+                  scale: Math.max(0.1, Math.min(8, paramNum(a.scale, d.scale))),
+                  angle: Math.max(0, Math.min(360, paramNum(a.angle, d.angle))),
+                  colours: colours,
                   src: a.src !== undefined ? String(a.src) : d.src,
-                  // Unknown `params` keys ride along so a newer melo's options survive an older
-                  // picker. Params already normalised by layersOf carry `own`, which is merged, not
-                  // nested as own.own.
-                  own: (function () {
-                      const known = ["speed", "scale", "angle", "colours", "src", "colour2", "colour3", "own"]
-                      const o = {}
-                      if (a.own && typeof a.own === "object") for (const k in a.own) o[k] = a.own[k]
-                      for (const k in a) if (known.indexOf(k) < 0) o[k] = a[k]
-                      return o
-                  })() })
+                  own: own })
     }
     // An entry as a list of layers, bottom-up. An entry without layers is one
     // layer; per-layer opacity and blend default to the entry's, so flat entries keep
@@ -1526,10 +1538,22 @@ QtObject {
         return false
     }
     readonly property bool partsOn: p["@parts"] === true
+    // the names a scope sets ("name" of "name@scope"), once a palette: a name no
+    // scope sets skips the walk up the parents (72,000 steps a Hi-Fi pick)
+    function scopedNames(pl) {
+        const m = memo, rg = roleGen, kg = keysGen
+        if (m.snPal !== pl || m.snR !== rg || m.snK !== kg) {
+            const out = {}
+            for (const k in pl) { const at = k.indexOf("@"); if (at > 0) out[k.slice(0, at)] = true }
+            m.snPal = pl; m.snR = rg; m.snK = kg; m.sn = out
+        }
+        return m.sn
+    }
     function scoped(name, item) {
         if (!scopedOn || !item) return name
         // which keys exist: keysGen moves when they do
         const pl = pal(), dep = keysGen
+        if (scopedNames(pl)[name] !== true) return name
         for (let it = item; it; it = it.parent) {
             const s = scopeName(it)
             if (s) { const k = name + "@" + s; if (pl[k] !== undefined) return k }
@@ -1540,7 +1564,7 @@ QtObject {
     function edgeOf(face, item, fallback) {
         if (partsOn && face.length > 0) {
             const pl = pal(), dep = keysGen
-            if (scopedOn)
+            if (scopedOn && scopedNames(pl)[face + "::edge"] === true)
                 for (let it = item; it; it = it.parent) {
                     const s = scopeName(it)
                     if (s) { const k = face + "::edge@" + s; if (pl[k] !== undefined) return k }
@@ -1622,22 +1646,26 @@ QtObject {
     // An entry holds the counter its role follows: a hit is the same generation
     // and the same count. `pal` is the palette as of the last paletteMoved, set
     // by a handler so no binding depends on `p`.
-    readonly property var memo: ({ p: null, pal: null, opKey: "", rGen: -1, kGen: -1, gen: 0, move: 0, role: ({}), ink: ({}), ent: ({}) })
+    readonly property var memo: ({ pal: null, snPal: null, snR: -1, snK: -1, sn: ({}), rGen: -1, kGen: -1, gen: 0, move: 0, role: ({}), ink: ({}), ent: ({}) })
     // Without revisions (a test runner) p is a new object on every write, so
     // identity is the generation; `gen` below is bumped by hand for a test that
     // mutates Theme.p in place.
     property int roleGen: 0
     onPChanged: { memo.pal = p; if (!rev) ++roleGen }
-    onTsChanged: ++roleGen
+    // Not on a settings write: a role reads the palette and the opacity map
+    // (memoGen) and nothing else of them, and a colour pick writes them 3 times.
+    onStyledKindsChanged: ++roleGen
+    onOpacityMapChanged: ++roleGen
     // for a caller that mutates the palette without a signal
     function invalidateRoles() { ++roleGen }
     // Compares the parts rather than building a key: this runs on every role() and
     // inkRole() call, and a fresh string each time feeds GUI-thread GC.
+    // Two ints: every role() and inkRole() binding depends on what this reads, and
+    // the opacity map and a test's palette move roleGen instead (12 us a call was 35 ms a pick).
     function memoGen() {
-        const m = memo
-        const pp = rev ? null : p
-        if (m.p !== pp || m.opKey !== opacityKey || m.rGen !== roleGen || m.kGen !== keysGen) {
-            m.p = pp; m.opKey = opacityKey; m.rGen = roleGen; m.kGen = keysGen
+        const m = memo, rg = roleGen, kg = keysGen
+        if (m.rGen !== rg || m.kGen !== kg) {
+            m.rGen = rg; m.kGen = kg
             ++m.gen
         }
         return m.gen

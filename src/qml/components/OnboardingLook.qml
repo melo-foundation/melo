@@ -57,15 +57,6 @@ Column {
         width: look.width
         height: look.rowH
         Label { anchors.verticalCenter: parent.verticalCenter; text: "Theme" }
-        InkText {
-            x: look.labelW
-            width: parent.width - x
-            anchors.verticalCenter: parent.verticalCenter
-            text: Rows.nameOf(look.themes, look.backend ? look.backend.activeId : "")
-            ink: "textDim"
-            elide: Text.ElideRight
-            font { pixelSize: Theme.fs(12); family: Theme.fontFamily }
-        }
     }
     // in a fixed order: a pick marks its tile and moves none
     Item {

@@ -74,6 +74,9 @@ Window {
         cutBodyR = shaped ? Math.max(frR, sh.intrusion("right", titleH, bodyEnd)) : frR
     }
     onShapedChanged: readCuts()
+    // a theme switch moves the frame without a new shape
+    onFrLChanged: readCuts()
+    onFrRChanged: readCuts()
     readonly property bool frameOff: (win.visibility === Window.Maximized || win.visibility === Window.FullScreen)
                                      && !Theme.borderMaximized
     readonly property real frL: frameOff ? 0 : Theme.borderLeft

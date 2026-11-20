@@ -121,6 +121,9 @@ Window {
         cutBodyR = shaped ? Math.max(frR, sh.intrusion("right", titleH, bodyEnd)) : frR
     }
     onShapedChanged: readCuts()
+    // a theme switch moves the frame without a new shape
+    onFrLChanged: readCuts()
+    onFrRChanged: readCuts()
     readonly property bool frameOff: (win.visibility === Window.Maximized || win.visibility === Window.FullScreen)
                                      && !Theme.borderMaximized
     readonly property real frL: frameOff ? 0 : Theme.borderLeft
@@ -1469,7 +1472,7 @@ Window {
                                anchors.verticalCenterOffset: Theme.pressShift(skMa.pressed)
                                text: srow.recording ? "Press a key..."
                                                     : SC.format(srow.seq)
-                               ink: srow.recording ? "highlight" : "text"
+                               ink: srow.recording ? "highlight" : Theme.btnInk("text")
                                font { pixelSize: Theme.fs(11); family: Theme.fontFamily } }
                         MouseArea {
                             id: skMa; anchors.fill: parent; hoverEnabled: true
@@ -1509,7 +1512,7 @@ Window {
                         anchors.horizontalCenterOffset: Theme.pressShift(epMa.pressed)
                         anchors.verticalCenterOffset: Theme.pressShift(epMa.pressed)
                         text: erows.effOn ? "Aa" : "off"
-                        color: erows.effOn ? Theme[erows.key] : Theme.textDim
+                        color: erows.effOn ? Theme[erows.key] : Theme[Theme.btnInk("textDim")]
                         font { pixelSize: Theme.fs(erows.effOn ? 16 : 11); family: Theme.fontFamily; weight: Theme.weightMedium }
                         Loader {
                             z: -1
@@ -1578,7 +1581,7 @@ Window {
                         Icon { anchors.centerIn: parent; name: "plus"; size: Theme.glyph(11)
                                anchors.horizontalCenterOffset: Theme.pressShift(addMa.pressed)
                                anchors.verticalCenterOffset: Theme.pressShift(addMa.pressed)
-                               ink: "textDim" }
+                               ink: Theme.btnInk("textDim") }
                         MouseArea {
                             id: addMa; anchors.fill: parent; hoverEnabled: true
                             onClicked: {
@@ -2234,6 +2237,7 @@ Window {
                     width: col.width - Theme.inset("settings", "left") - Theme.inset("settings", "right")
                     x: Theme.inset("settings", "left")
                     topPadding: Theme.gap(6)
+                    bottomPadding: Theme.gap(6)
                     spacing: Theme.gap(6)
                     SBtn { objectName: "settingsEdit"; label: "Edit…"
                            readonly property string themeScope: "settings.theme.edit"
@@ -2603,17 +2607,21 @@ Window {
                         objectName: "styleRow:" + modelData.s
                         name: modelData.l
                         reserve: Theme.sp(200)
-                        readonly property string current: (ThemeBackend.settings, String(win.ts(modelData.s, modelData.d)))
-                        readonly property var options: (win.presetGen, ThemeBackend.presets("layout").map(pr =>
-                            ({ value: pr.id, label: pr.name, builtIn: pr.builtIn, preview: "variant:layout:" + pr.id })))
+                        readonly property string current: (ThemeBackend.settings, win.presetGen,
+                            ThemeBackend.layoutSlotDirty(modelData.s) ? String(win.ts(modelData.s, modelData.d)) : "Theme")
+                        readonly property var options: (win.presetGen, [{ value: "Theme", label: "Theme's own",
+                                                                          preview: "variant:layout:" + String(ThemeBackend.themeValue(modelData.s) || modelData.d) }]
+                            .concat(ThemeBackend.presets("layout").map(pr =>
+                                ({ value: pr.id, label: pr.name, builtIn: pr.builtIn, preview: "variant:layout:" + pr.id }))))
                         StylePicker {
                             objectName: "stylePick:" + slotRow.modelData.s
                             menu: winMenu
                             options: slotRow.options
                             value: slotRow.current
                             note: win.slotNote(slotRow.modelData.s)
-                            more: () => win.styleActions("layout", slotRow.current, slotRow.modelData.l)
-                            onPicked: (v) => { ThemeBackend.clearLayoutOverride(slotRow.modelData.s); ThemeBackend.setThemeSetting(slotRow.modelData.s, v) }
+                            more: () => win.styleActions("layout", String(win.ts(slotRow.modelData.s, slotRow.modelData.d)), slotRow.modelData.l)
+                            onPicked: (v) => v === "Theme" ? ThemeBackend.resetLayoutSlot(slotRow.modelData.s)
+                                                           : ThemeBackend.setSlotLayout(slotRow.modelData.s, v)
                         }
                     }
                 }

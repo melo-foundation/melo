@@ -106,6 +106,65 @@ private slots:
         QVERIFY(!store_->dirty());
     }
 
+    // An arranged bar identical to its layout is no edit.
+    void anIdenticalArrangementIsNoEdit() {
+        store_->setActive(QStringLiteral("bare"));
+        const QString slot = QStringLiteral("barMain");
+        store_->setLayoutOverride(slot, store_->layoutDoc(QStringLiteral("rows")));
+        QVERIFY(!store_->hasLayoutOverride(slot));
+        QVERIFY(!store_->layoutSlotDirty(slot));
+        QVERIFY(!store_->dirty());
+        store_->clearLayoutOverride(slot);
+    }
+
+    // Player's Theme's own drops the arranged bars along with the slot keys.
+    void discardingThePlayerDropsArrangedBars() {
+        store_->setActive(QStringLiteral("bare"));
+        QVariantMap doc = store_->layoutDoc(QStringLiteral("rows"));
+        doc["height"] = 99;
+        store_->setLayoutOverride(QStringLiteral("barNp"), doc);
+        store_->setThemeSetting(QStringLiteral("barMini"), QStringLiteral("strip"));
+        QVERIFY(store_->partDirty(QStringLiteral("player")));
+        store_->discardPart(QStringLiteral("player"));
+        QVERIFY(!store_->hasLayoutOverride(QStringLiteral("barNp")));
+        QVERIFY(!store_->partDirty(QStringLiteral("player")));
+        QVERIFY(!store_->dirty());
+    }
+
+    // Reset: the theme's own layout for one slot, in one undo step.
+    void resettingASlotIsOneStep() {
+        store_->setActive(QStringLiteral("bare"));
+        const QString slot = QStringLiteral("barMain");
+        QVERIFY(!store_->layoutSlotDirty(slot));
+        store_->setSlotLayout(slot, QStringLiteral("strip"));
+        QVERIFY(store_->layoutSlotDirty(slot));
+        QVariantMap doc = store_->layoutDoc(QStringLiteral("strip"));
+        doc["height"] = 61;
+        store_->setLayoutOverride(slot, doc);
+        QVERIFY(store_->hasLayoutOverride(slot));
+        store_->resetLayoutSlot(slot);
+        QVERIFY(!store_->hasLayoutOverride(slot));
+        QVERIFY(!store_->layoutSlotDirty(slot));
+        QCOMPARE(live("barMain").toString(), QStringLiteral("rows"));
+        store_->undo();
+        QVERIFY(store_->hasLayoutOverride(slot));
+        QCOMPARE(live("barMain").toString(), QStringLiteral("strip"));
+        store_->resetLayoutSlot(slot);
+        QVERIFY(!store_->dirty());
+    }
+
+    // a pick of what the slot already draws is no undo step
+    void anUnchangedSlotPickIsNoStep() {
+        store_->setActive(QStringLiteral("bare"));
+        const QString slot = QStringLiteral("barMain");
+        store_->setThemeSetting(QStringLiteral("cardArtCorners"), QStringLiteral("round"));
+        QVERIFY(store_->canUndo());
+        store_->resetLayoutSlot(slot);
+        store_->setSlotLayout(slot, QStringLiteral("rows"));
+        store_->undo();
+        QVERIFY(!store_->dirty());   // the one undo took the corners edit, not an empty step
+    }
+
     void sizeAndBehaviourAreNotTheTheme() {
         store_->setThemeSetting(QStringLiteral("uiScale"), 1.3);
         store_->setThemeSetting(QStringLiteral("fadeMode"), QStringLiteral("off"));

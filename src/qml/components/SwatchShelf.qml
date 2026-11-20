@@ -306,7 +306,7 @@ Window {
                                 radius: 2
                                 color: Theme[Theme.faceOf("button", tool.hovered, tool.pressed)]
                                 border.color: tool.hovered ? Theme.borderStrong : Theme.border
-                                InkText { anchors.centerIn: parent; text: tool.glyph; ink: "textDim"
+                                InkText { anchors.centerIn: parent; text: tool.glyph; ink: Theme.btnInk("textDim")
                                        anchors.horizontalCenterOffset: Theme.pressShift(tool.pressed)
                                        anchors.verticalCenterOffset: Theme.pressShift(tool.pressed)
                                        font { pixelSize: Theme.fs(12); family: Theme.fontFamily } }
@@ -434,7 +434,7 @@ Window {
                                 radius: 2
                                 color: Theme[Theme.faceOf("button", tool.hovered, tool.pressed)]
                                 border.color: tool.hovered ? Theme.borderStrong : Theme.border
-                                InkText { anchors.centerIn: parent; text: tool.glyph; ink: "textDim"
+                                InkText { anchors.centerIn: parent; text: tool.glyph; ink: Theme.btnInk("textDim")
                                        anchors.horizontalCenterOffset: Theme.pressShift(tool.pressed)
                                        anchors.verticalCenterOffset: Theme.pressShift(tool.pressed)
                                        font { pixelSize: Theme.fs(12); family: Theme.fontFamily } }
