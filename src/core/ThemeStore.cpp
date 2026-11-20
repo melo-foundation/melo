@@ -1,11 +1,13 @@
 #include "ThemeStore.h"
 #include "../plugins/PluginJsGuard.h"
 #include "ThemeFormat.h"
+#include "LegacyThemes.h"
+#include "ThemePresets.h"
+#include "ThemeMigration.h"
 #include "ThemeAssets.h"
 #include "PictureBake.h"
 #include "jsvalue.h"
 using ThemeFormat::kThemeVersion;
-using ThemeFormat::opacityJson;
 #include <QColor>
 #include "SettingsStore.h"
 #include "paths.h"
@@ -22,11 +24,17 @@ using ThemeFormat::opacityJson;
 #include <QJsonDocument>
 #include <QPalette>
 #include <QStyleHints>
+#if QT_VERSION >= QT_VERSION_CHECK(6, 10, 0)
+#include <QAccessibilityHints>
+#endif
+#include <algorithm>
 #include <QEvent>
 #include <QSaveFile>
 #include <QFontDatabase>
 #include <QImageReader>
 #include <QSet>
+#include <QRegularExpression>
+#include <QFileInfo>
 #include <QStandardPaths>
 #include <functional>
 #include <optional>
@@ -53,57 +61,10 @@ struct EditStep {
 //
 // Opacity lives in settings.opacity (one number per surface role), not the
 // palette, so one palette serves the solid, glass and transparent built-ins.
-// settings.opacityScale is folded into every role not floating over content
-// (panel, dialog, menu, toast, tooltip keep theirs; ThemeFormat::
-// foldOpacityScale). The transparency schemes are presets over opacityScale
-// + glassBlur + fadeMode.
+// A file's retired transparency keys are read as v12 on load
+// (ThemeMigration::foldTransparency).
 //
 // A user file older than kThemeMinVersion is not loaded or imported.
-
-static QJsonObject jpal(std::initializer_list<QPair<QString, QString>> kv) {
-    QJsonObject o;
-    for (const auto& p : kv) o.insert(p.first, p.second);
-    return o;
-}
-
-static QJsonObject defaultSettingsJson() {
-    return QJsonObject{
-        {"hoverOpacity", 0.3}, {"miniHoverOpacity", 0.3},
-        {"fadeMode", "off"}, {"miniFadeMode", "off"},
-        {"videoOpacityMode", "opaque"}, {"videoOpacity", 1.0},
-        {"visualizerOpacityMode", "opaque"}, {"visualizerOpacity", 1.0},
-        {"opacityScale", 1.0}, {"opacity", opacityJson(0.65)},
-        {"glassBlur", "off"}, {"glassContrast", 1.0}, {"glassSaturation", 1.0},
-        {"glassHoverDelay", 0}, {"hoverFadeMs", 180}, {"menuBlur", "off"},
-        {"cornerStyle", "rounded"}, {"header", "stacked"},
-        {"windowRadius", 4}, {"pageCorners", "none"}, {"windowBorderFit", "window"}, {"headerGroup", "separate"},
-        {"borderSides", false}, {"borderLeft", 1}, {"borderTop", 1}, {"borderRight", 1}, {"borderBottom", 1},
-        {"borderOuterWidth", 0}, {"borderInnerWidth", 0}, {"borderSoftOuter", 0}, {"borderSoftInner", 0}, {"borderSoftBands", 0}, {"borderSoftCurve", "smooth"}, {"borderTitle", false}, {"borderTitleRim", 0}, {"borderTitleFade", false}, {"windowShape", QJsonObject{}}, {"windowFrame", QJsonObject{}}, {"borderMaximized", false},
-        {"windowRadiusBottom", -1},
-        {"windowBorder", false}, {"windowBorderWidth", 1},
-        {"font", "Red Hat Display"}, {"uiScale", 1}, {"fontScale", 1},
-        {"spacingScale", 1}, {"controlScale", 1}, {"artScale", 1}, {"barScale", 1},
-        {"fontWeight", 400}, {"titleFontSize", 12}, {"titleFontWeight", 0},
-        {"viewTabs", "filled"}, {"chips", "pill"}, {"pageTabs", "underline"}, {"toggles", "segment"},
-        {"tabGap", 2}, {"pageTabGap", -1}, {"tabHeight", 22}, {"tabTrackPad", 4}, {"rowEdge", "bottom"}, {"rowEdgeWidth", 1}, {"tabPad", -1}, {"pageHeaderHeight", 40}, {"buttonGap", 2}, {"inputSelects", false}, {"buttonHeight", 22}, {"iconButtonSize", 26}, {"titleButtonSize", 0}, {"glyphSize", 14}, {"buttonPress", "none"},
-        {"sliderTrackHeight", 4}, {"sliderKnobSize", 12}, {"sliderKnobShape", "round"}, {"sliderKnobAspect", 1}, {"volumeTrackHeight", 0}, {"volumeKnobSize", 0}, {"volumeKnobAspect", 0}, {"volumeKnobShape", ""}, {"volumeTrackShape", ""}, {"volumeKnobInset", -1}, {"sliderTrackShape", "round"}, {"scrollbars", "bar"}, {"scrollbarGrip", "none"}, {"scrollbarWidth", 0}, {"skeletonStyle", "shimmer"}, {"scrubberShape", "round"}, {"scrubberHover", "grow"}, {"scrubberKnobSize", 0}, {"scrubberKnobShape", "round"}, {"scrubberKnobAspect", 1},
-        {"toggleWidth", 36}, {"toggleHeight", 20}, {"toggleKnobShape", "round"}, {"toggleStyle", "switch"}, {"checkboxRadius", 2}, {"checkboxBorder", 1}, {"checkWeight", 2.5},
-        {"titleButtons", "bare"}, {"toolButtons", "bare"}, {"transportButtons", "bare"},
-        {"lockStyle", "glyph"}, {"lockPlace", "centre"}, {"popupFrame", "card"},
-        {"cardArtCorners", "auto"}, {"insets", QJsonObject{}}, {"glyphs", QJsonObject{}},
-        // Every theme lever needs a default here (background is a part of
-        // its own, the knob insets are in Controls), or picking a built-in
-        // keeps whatever the last theme had. -1 on the insets is "auto", the
-        // knob-size derivation Theme.qml does.
-        {"background", QJsonObject{{"type", "none"}}},
-        {"sliderKnobInset", -1}, {"scrubberKnobInset", -1},
-        {"barMain", "rows"}, {"barNp", "centre"}, {"barMini", "rows"}, {"barTransition", "rise"},
-        {"barSwapMs", 300},
-        {"backMain", "surface"}, {"backNp", "none"}, {"backMini", "surface"},
-        {"centreScrub", "auto"}, {"barResize", "ease"},
-        {"floatInset", 10}, {"floatOffset", 0},
-    };
-}
 
 static QJsonObject merged(const QJsonObject& base, const QJsonObject& over) {
     QJsonObject out = base;
@@ -111,219 +72,30 @@ static QJsonObject merged(const QJsonObject& base, const QJsonObject& over) {
     return out;
 }
 
-// The transparency schemes (Solid, Glass, Transparent) are their own preset
-// kind, so a theme switches between them in one click and the chip names the
-// current one. A menu is opaque on Solid and 65% over a blur otherwise;
-// `menuOpacity` is not a setting but is written into the opacity map
-// (withMenuOpacity for built-ins, applyPreset for presets).
-static QJsonObject schemeSolid() {
-    return {{"opacityScale", 1.0}, {"glassBlur", "off"},
-            {"fadeMode", "off"}, {"miniFadeMode", "off"},
-            {"menuOpacity", 1.0}, {"menuBlur", "off"}};
-}
-static QJsonObject schemeGlass() {
-    return {{"opacityScale", 0.35}, {"glassBlur", "focus"},
-            {"fadeMode", "focus"}, {"miniFadeMode", "focus"},
-            {"menuOpacity", 0.65}, {"menuBlur", "on"}};
-}
-static QJsonObject schemeTransparent() {
-    return {{"opacityScale", 0.75}, {"glassBlur", "off"},
-            {"fadeMode", "focus"}, {"miniFadeMode", "focus"},
-            {"menuOpacity", 0.65}, {"menuBlur", "on"}};
-}
-// `menuOpacity` into the opacity map, where a menu reads it
-static QJsonObject withMenuOpacity(QJsonObject settings) {
-    if (!settings.contains(QStringLiteral("menuOpacity"))) return settings;
-    QJsonObject op = settings.value(QStringLiteral("opacity")).toObject();
-    op[QStringLiteral("menu")] = settings.value(QStringLiteral("menuOpacity")).toDouble();
-    settings[QStringLiteral("opacity")] = op;
-    settings.remove(QStringLiteral("menuOpacity"));
-    return settings;
+// a colour preset's stash dropped; a transparency preset of the same id keeps its own
+static void dropColourEdits(QVariantMap& stash, const QString& id) {
+    QVariantMap e = stash.value(id).toMap();
+    for (const char* k : {"paletteOverrides", "tints", "advanced"}) e.remove(QLatin1String(k));
+    if (e.isEmpty()) stash.remove(id); else stash[id] = e;
 }
 
-// A built-in's "systemaccent:#x" accent as a tint of that colour, accent and
-// accentHover following it; accentHover at alpha 0xdd.
-static QJsonObject withDesktopTint(QJsonObject theme) {
-    QJsonObject pal = theme["palette"].toObject();
-    const QString accent = pal["accent"].toString();
-    if (!accent.startsWith(QLatin1String("systemaccent:"))) return theme;
-    const QString fb = accent.mid(13);
-    const QString id = QStringLiteral("desktop");
-    const QJsonObject ref{{"id", id}, {"l", 0}, {"c", 1}, {"h", 0}};
-    pal["accent"] = QJsonObject{{"colour", fb}, {"tint", ref}};
-    if (pal["accentHover"].toString().startsWith(QLatin1String("systemaccent")))
-        pal["accentHover"] = QJsonObject{{"colour", QStringLiteral("#dd") + fb.mid(1)}, {"tint", ref}};
-    theme["palette"] = pal;
-    theme["tints"] = QJsonArray{QJsonObject{{"id", id}, {"name", "Desktop accent"}, {"colour", accent}}};
-    return theme;
-}
-
-static QList<QJsonObject> builtInThemes() {
-    const QJsonObject defs = defaultSettingsJson();
-    // A built-in carries every part, melo's defaults under its own scheme,
-    // so picking one is a whole reset.
-    // the see-through ones' visualizer follows the master
-    const QJsonObject masterVis{{"visualizerOpacityMode", "master"}};
-    const QJsonObject glassy = merged(merged(defs, schemeGlass()), masterVis);
-    const QJsonObject solid = merged(defs, schemeSolid());
-    const QJsonObject transparent = merged(merged(defs, schemeTransparent()), masterVis);
-    const QJsonObject lightDefs{{"fontWeight", 500}};
-
-    const QJsonObject darkPalette = jpal({
-        {"window", "#0f0f0f"}, {"chrome", "#151515"}, {"player", "#1a1a1a"},
-        {"panel", "#151515"}, {"dialog", "#1a1a1a"}, {"menu", "#222222"},
-        {"card", "#1a1a1a"}, {"button", "#222222"}, {"hover", "#333333"},
-        {"selected", "#333333"}, {"toast", "#222222"}, {"scrollbar", "#333333"},
-        {"tooltip", "#222222"}, {"text", "#e0e0e0"}, {"textSoft", "#aaaaaa"},
-        {"textDim", "#888888"}, {"textFaint", "#666666"}, {"accent", "systemaccent:#cc3333"},
-        {"accentHover", "systemaccent:#dd4444"}, {"border", "#2a2a2a"}, {"borderStrong", "#444444"},
-        {"highlight", "#e05252"}});
-    const QJsonObject lightPalette = jpal({
-        {"window", "#f5f5f5"}, {"chrome", "#ebebeb"}, {"player", "#e0e0e0"},
-        {"panel", "#ebebeb"}, {"dialog", "#e0e0e0"}, {"menu", "#d6d6d6"},
-        {"card", "#e0e0e0"}, {"button", "#d6d6d6"}, {"hover", "#c8c8c8"},
-        {"selected", "#c8c8c8"}, {"toast", "#d6d6d6"}, {"scrollbar", "#c8c8c8"},
-        {"tooltip", "#d6d6d6"}, {"text", "#1a1a1a"}, {"textSoft", "#666666"},
-        {"textDim", "#555555"}, {"textFaint", "#888888"}, {"accent", "systemaccent:#cc3333"},
-        {"accentHover", "systemaccent:#b82a2a"}, {"border", "#d0d0d0"}, {"borderStrong", "#b0b0b0"}});
-    // The OS's colours: every value is a sentinel resolved in applyPalette()
-    // from QGuiApplication::palette(), which the platform theme fills from the
-    // desktop (kdeglobals on Plasma, the portal elsewhere), so this theme
-    // follows light/dark without storing a colour. Derivations: systemRole().
-    const QJsonObject systemPalette = jpal({
-        {"window", "system:window"}, {"chrome", "system:base"}, {"player", "system:elevated"},
-        {"panel", "system:base"}, {"dialog", "system:elevated"}, {"menu", "system:overlay"},
-        {"card", "system:elevated"}, {"button", "system:overlay"}, {"hover", "system:hover"},
-        {"selected", "system:selected"}, {"toast", "system:overlay"}, {"scrollbar", "system:hover"},
-        {"tooltip", "system:overlay"}, {"text", "system:text"}, {"textSoft", "system:textSoft"},
-        {"textDim", "system:textDim"}, {"textFaint", "system:textFaint"}, {"accent", "system:accent"},
-        {"accentHover", "system:accentHover"}, {"border", "system:border"}, {"borderStrong", "system:borderStrong"}});
-    const QJsonObject midnightPalette = jpal({
-        {"window", "#0a1018"}, {"chrome", "#0e1520"}, {"player", "#131c28"},
-        {"panel", "#0e1520"}, {"dialog", "#131c28"}, {"menu", "#1a2535"},
-        {"card", "#131c28"}, {"button", "#1a2535"}, {"hover", "#283848"},
-        {"selected", "#283848"}, {"toast", "#1a2535"}, {"scrollbar", "#283848"},
-        {"tooltip", "#1a2535"}, {"text", "#d8e0ec"}, {"textSoft", "#99a5b4"},
-        {"textDim", "#7a8899"}, {"textFaint", "#566070"}, {"accent", "#4a9eff"},
-        {"accentHover", "#6ab0ff"}, {"border", "#1e2a3a"}, {"borderStrong", "#334466"},
-        {"textOnAccent", "#0a1018"}});
-    const QJsonObject lightBluePalette = jpal({
-        {"window", "#eef2f8"}, {"chrome", "#e4eaf2"}, {"player", "#d8e0ec"},
-        {"panel", "#e4eaf2"}, {"dialog", "#d8e0ec"}, {"menu", "#ccd6e4"},
-        {"card", "#d8e0ec"}, {"button", "#ccd6e4"}, {"hover", "#b8c8dc"},
-        {"selected", "#b8c8dc"}, {"toast", "#ccd6e4"}, {"scrollbar", "#b8c8dc"},
-        {"tooltip", "#ccd6e4"}, {"text", "#1a2030"}, {"textSoft", "#607080"},
-        {"textDim", "#506070"}, {"textFaint", "#8090a0"}, {"accent", "#2870cc"},
-        {"accentHover", "#1e5caa"}, {"border", "#c0cce0"}, {"borderStrong", "#a0b4cc"},
-        {"highlight", "#1e5caa"}});
-
-    // the see-through built-ins keep their words legible with an outline on
-    // the text ink: adaptive, so it is the words' own inverse on any palette
-    auto outlined = [](const QJsonObject& palette) {
-        QJsonObject pal = palette;
-        const QJsonValue tv = pal["text"];
-        QJsonObject text = tv.isObject() ? tv.toObject() : QJsonObject{{"colour", tv.toString()}};
-        text["effect"] = QJsonObject{{"kind", "outline"}, {"size", 1.0}, {"soft", 0.0},
-                                     {"dx", 0.0}, {"dy", 0.0}, {"opacity", 0.75},
-                                     {"colour", QJsonObject{{"source", "adaptive"}}}};
-        pal["text"] = text;
-        return pal;
-    };
-    auto mk = [](const QString& id, const QString& name, const QJsonObject& palette,
-                 const QJsonObject& settings) {
-        return withDesktopTint(QJsonObject{{"version", kThemeVersion}, {"id", id}, {"name", name},
-                           {"palette", palette},
-                           // the scheme's master, folded into the map it has to
-                           // reach — see ThemeFormat::foldOpacityScale
-                           {"settings", ThemeFormat::foldOpacityScale(withMenuOpacity(settings))},
-                           {"builtIn", true}});
-    };
-
-    return {
-        // Follows the desktop. First in the list because people look for it
-        // by name. Solid, like the desktop it follows, and the default a fresh
-        // install starts on, so first run does not open see-through.
-        mk("system", "System", systemPalette, solid),
-        // dark glassy
-        mk("dark-default", "Dark Glass", darkPalette, glassy),
-        mk("midnight-blue", "Midnight Blue", midnightPalette,
-           merged(glassy, {{"opacityScale", 0.5}})),
-        mk("midnight-stars", "Midnight Stars", midnightPalette,
-           merged(glassy, {
-               {"opacityScale", 0.5}, {"opacity", opacityJson(0.85)},
-               {"background", QJsonObject{
-                   {"type", "starfield"}, {"opacity", 0.35}, {"blur", 11},
-                   {"scale", 1}, {"positionX", 0}, {"positionY", 0},
-                   {"perModePosition", false}, {"behindWindow", false},
-                   {"showInMini", true}, {"preserveInMini", true}, {"miniPositionY", 0.1},
-                   {"options", QJsonObject{
-                       {"colors", "#56b0c2,#4a9eff,#4daa5c"},
-                       {"count", 140}, {"layers", 2},
-                       {"speed", 1}, {"amplitude", 25}}}}}})),
-        mk("rose", "Rose", jpal({
-        {"window", "#150a10"}, {"chrome", "#1c0e15"}, {"player", "#22141c"},
-        {"panel", "#1c0e15"}, {"dialog", "#22141c"}, {"menu", "#2e1a24"},
-        {"card", "#22141c"}, {"button", "#2e1a24"}, {"hover", "#402838"},
-        {"selected", "#402838"}, {"toast", "#2e1a24"}, {"scrollbar", "#402838"},
-        {"tooltip", "#2e1a24"}, {"text", "#ece0e4"}, {"textSoft", "#b4909a"},
-        {"textDim", "#99808a"}, {"textFaint", "#705060"}, {"accent", "#e06088"},
-        {"accentHover", "#e880a0"}, {"border", "#301a24"}, {"borderStrong", "#503040"},
-        {"textOnAccent", "#150a10"}}),
-           merged(glassy, {{"opacityScale", 0.5}})),
-        // dark solid
-        mk("dark-solid", "Dark", darkPalette, solid),
-        mk("oled-black", "OLED Black", jpal({
-        {"window", "#000000"}, {"chrome", "#080808"}, {"player", "#0e0e0e"},
-        {"panel", "#080808"}, {"dialog", "#0e0e0e"}, {"menu", "#161616"},
-        {"card", "#0e0e0e"}, {"button", "#161616"}, {"hover", "#222222"},
-        {"selected", "#222222"}, {"toast", "#161616"}, {"scrollbar", "#222222"},
-        {"tooltip", "#161616"}, {"text", "#e0e0e0"}, {"textSoft", "#999999"},
-        {"textDim", "#777777"}, {"textFaint", "#555555"}, {"accent", "#cc3333"},
-        {"accentHover", "#dd4444"}, {"border", "#1a1a1a"}, {"borderStrong", "#333333"},
-        {"highlight", "#e05252"}}),
-           solid),
-        mk("charcoal", "Charcoal", jpal({
-        {"window", "#1c1a18"}, {"chrome", "#222018"}, {"player", "#2a2820"},
-        {"panel", "#222018"}, {"dialog", "#2a2820"}, {"menu", "#343028"},
-        {"card", "#2a2820"}, {"button", "#343028"}, {"hover", "#443e34"},
-        {"selected", "#443e34"}, {"toast", "#343028"}, {"scrollbar", "#443e34"},
-        {"tooltip", "#343028"}, {"text", "#d8d0c8"}, {"textSoft", "#a89888"},
-        {"textDim", "#908880"}, {"textFaint", "#686058"}, {"accent", "#e07838"},
-        {"accentHover", "#e89050"}, {"border", "#302c24"}, {"borderStrong", "#504838"},
-        {"textOnAccent", "#1c1a18"}}),
-           solid),
-        mk("forest", "Forest", jpal({
-        {"window", "#0c120c"}, {"chrome", "#101810"}, {"player", "#162016"},
-        {"panel", "#101810"}, {"dialog", "#162016"}, {"menu", "#1e2a1e"},
-        {"card", "#162016"}, {"button", "#1e2a1e"}, {"hover", "#2c3c2c"},
-        {"selected", "#2c3c2c"}, {"toast", "#1e2a1e"}, {"scrollbar", "#2c3c2c"},
-        {"tooltip", "#1e2a1e"}, {"text", "#d8e4d8"}, {"textSoft", "#98b090"},
-        {"textDim", "#80987a"}, {"textFaint", "#58705a"}, {"accent", "#4daa5c"},
-        {"accentHover", "#60c070"}, {"border", "#1e2c1e"}, {"borderStrong", "#385038"},
-        {"textOnAccent", "#0c120c"}}),
-           solid),
-        // dark transparent
-        mk("dark-transparent", "Dark Transparent", outlined(darkPalette), transparent),
-        mk("midnight-transparent", "Blue Transparent", outlined(midnightPalette), transparent),
-        // light
-        mk("light", "Light", lightPalette, merged(solid, lightDefs)),
-        mk("light-blue", "Light Blue", lightBluePalette, merged(solid, lightDefs)),
-        mk("light-glass", "Light Glass", lightPalette,
-           merged(merged(glassy, {{"opacityScale", 0.5}}), lightDefs)),
-        mk("light-blue-glass", "Light Blue Glass", lightBluePalette,
-           merged(merged(glassy, {{"opacityScale", 0.5}}), lightDefs)),
-        mk("light-transparent", "Light Transparent", outlined(lightPalette),
-           merged(transparent, lightDefs)),
-    };
+// ui.opacity may name some surfaces only; the rest are `under`'s
+static QJsonValue uiOver(const SettingsStore* s, const QString& k, const QJsonValue& under) {
+    const QJsonValue v = QJsonValue::fromVariant(s->uiGet(k));
+    if (k != QLatin1String("opacity") || !v.isObject() || !under.isObject()) return v;
+    QJsonObject m = under.toObject();
+    const QJsonObject o = v.toObject();
+    for (auto it = o.begin(); it != o.end(); ++it) m[it.key()] = it.value();
+    return m;
 }
 
 // live appearance keys (the slice a theme selection copies into settings)
 static const char* kAppearanceKeys[] = {
     "hoverOpacity", "miniHoverOpacity", "fadeMode", "miniFadeMode",
     "videoOpacityMode", "videoOpacity", "visualizerOpacityMode", "visualizerOpacity",
-    "opacityScale", "opacity",
-    "glassBlur", "glassContrast", "glassSaturation", "glassHoverDelay", "hoverFadeMs",
-    "menuBlur", "cornerStyle",
+    "opacity",
+    "glassContrast", "glassSaturation", "glassHoverDelay", "hoverFadeMs",
+    "menuBlur", "blur", "cornerStyle",
     "font", "uiScale", "fontScale", "fontWeight", "titleFontSize", "titleFontWeight",
     "spacingScale", "controlScale", "artScale", "barScale",
     "windowRadius", "windowBorder", "windowBorderWidth",
@@ -340,8 +112,7 @@ static const char* kAppearanceKeys[] = {
 
 // The parts of a look. Every key in kAppearanceKeys belongs to exactly one
 // part, and the palette is another, so applying one part leaves the others
-// alone. scheme spans transparency and behaviour keys; it is applied and
-// matched on its own without being a part.
+// alone.
 static const char* kWindowKeys[] = {
     "cornerStyle", "windowRadius", "windowBorder", "windowBorderWidth",
     "header", "pageCorners", "windowBorderFit", "headerGroup",
@@ -352,7 +123,7 @@ static const char* kTypeKeys[] = {
 };
 static const char* kSurfacesKeys[] = { "opacity" };
 static const char* kTransparencyKeys[] = {
-    "opacityScale", "glassBlur", "glassContrast", "glassSaturation", "menuBlur",
+    "blur", "glassContrast", "glassSaturation", "menuBlur",
     "videoOpacityMode", "videoOpacity", "visualizerOpacityMode", "visualizerOpacity",
 };
 static const char* kBehaviourKeys[] = {
@@ -379,7 +150,6 @@ static const char* kGlyphsKeys[] = { "glyphs" };
 static const char* kPlayerKeys[] = { "barMain", "barNp", "barMini", "barTransition", "centreScrub",
                                      "backMain", "backNp", "backMini", "barResize", "barSwapMs",
                                      "floatInset", "floatOffset" };
-static const char* kSchemeKeys[] = { "opacityScale", "glassBlur", "fadeMode", "miniFadeMode", "menuBlur" };
 static const char* kBackgroundKeys[] = { "background" };
 // How big everything is. Its own part because it is the one people change
 // first and change often, and because "compact" is a choice about size, not
@@ -396,7 +166,6 @@ static QStringList keysFor(const QString& kind) {
     else if (kind == QLatin1String("surfaces")) take(kSurfacesKeys);
     else if (kind == QLatin1String("transparency")) take(kTransparencyKeys);
     else if (kind == QLatin1String("behaviour")) take(kBehaviourKeys);
-    else if (kind == QLatin1String("scheme")) take(kSchemeKeys);
     else if (kind == QLatin1String("background")) take(kBackgroundKeys);
     else if (kind == QLatin1String("size")) take(kSizeKeys);
     else if (kind == QLatin1String("controls")) take(kControlsKeys);
@@ -407,7 +176,7 @@ static QStringList keysFor(const QString& kind) {
 }
 // the transparency keys a file older than the video and visualizer modes has
 static QStringList oldTransparencyKeys() {
-    QStringList out;
+    QStringList out{QStringLiteral("opacityScale"), QStringLiteral("glassBlur")};
     for (const QString& k : keysFor(QStringLiteral("transparency")))
         if (!k.startsWith(QLatin1String("video")) && !k.startsWith(QLatin1String("visualizer"))) out << k;
     return out;
@@ -428,9 +197,32 @@ static QJsonObject migratedPreset(QJsonObject p) {
 using ThemeFormat::builtInLayout;
 static const char* kBuiltInLayoutIds[] = { "rows", "centre", "strip", "ministrip" };
 static const char* kPresetKinds[] = {
-    "palette", "window", "type", "surfaces", "transparency", "behaviour",
-    "scheme", "background", "size", "controls", "player", "layout", "insets", "glyphs",
+    "palette", "window", "type", "behaviour", "background", "size", "controls", "player", "layout", "insets", "glyphs",
 };
+// the editor's preset kinds, a theme's presets.colours and presets.transparency
+static bool isThemePresetKind(const QString& kind) {
+    return kind == QLatin1String("colours") || kind == QLatin1String("transparency");
+}
+// the presets.default slots a kind owns
+static QStringList slotsOf(const QString& kind) {
+    return kind == QLatin1String("colours")
+        ? QStringList{QStringLiteral("colours"), QStringLiteral("light"), QStringLiteral("dark")}
+        : QStringList{QStringLiteral("transparency")};
+}
+static QJsonArray presetsOfKind(const QJsonObject& theme, const QString& kind) {
+    return theme.value(QStringLiteral("presets")).toObject().value(kind).toArray();
+}
+static qsizetype presetIndex(const QJsonArray& list, const QString& id) {
+    for (qsizetype i = 0; i < list.size(); ++i)
+        if (list[i].toObject().value("id").toString() == id) return i;
+    return -1;
+}
+static QString escapedPointer(QString key) {
+    key.replace(QLatin1Char('~'), QStringLiteral("~0"));
+    key.replace(QLatin1Char('/'), QStringLiteral("~1"));
+    return key;
+}
+
 static bool isPresetKind(const QString& kind) {
     for (const char* k : kPresetKinds) if (kind == QLatin1String(k)) return true;
     return false;
@@ -498,19 +290,6 @@ static QList<QJsonObject> builtInPresets() {
         add(QStringLiteral("background"), QStringLiteral("bi-bg-") + QLatin1String(b.id),
             QLatin1String(b.name), b.body);
 
-    // The three schemes, as presets of their own kind. A scheme is what a
-    // transparency is: how much comes through, whether it is blurred, and
-    // whether the window fades.
-    struct Sc { const char* id; const char* name; QJsonObject body; };
-    const Sc kSchemes[] = {
-        {"solid",       "Solid",       schemeSolid()},
-        {"glass",       "Glass",       schemeGlass()},
-        {"transparent", "Transparent", schemeTransparent()},
-    };
-    for (const Sc& sc : kSchemes)
-        add(QStringLiteral("scheme"), QStringLiteral("bi-scheme-") + QLatin1String(sc.id),
-            QLatin1String(sc.name), sc.body);
-
     // The named sizes. A size sets all six kSizeKeys, so an old nudge cannot
     // ride along and the picker can name the size. fontScale, artScale and
     // barScale are 1: each multiplies uiScale (art(base) = base * uiScale *
@@ -554,38 +333,6 @@ static QList<QJsonObject> builtInPresets() {
     };
     for (const KV& t : kTypes)
         add(QStringLiteral("type"), QStringLiteral("bi-type-") + QLatin1String(t.id), QLatin1String(t.name), t.body);
-    auto opac = [](double window, double chrome, double player, double card, double field, double panel) {
-        return QJsonObject{{"opacity", QJsonObject{
-            {"window", window}, {"chrome", chrome}, {"player", player}, {"card", card}, {"button", field},
-            {"hover", card}, {"selected", card}, {"scrollbar", card},
-            {"panel", panel}, {"dialog", panel}, {"menu", panel}, {"toast", panel}, {"tooltip", panel}}}};
-    };
-    const KV kSurfaces[] = {
-        {"solid",       "Solid",       opac(1, 1, 1, 1, 1, 1)},
-        {"translucent", "Translucent", opac(0.55, 0.7, 0.7, 0.8, 0.8, 0.95)},
-        {"sheer",       "Sheer",       opac(0.3, 0.4, 0.5, 0.6, 0.6, 0.9)},
-        {"solid-panels","Glass, solid panels", opac(0.5, 0.6, 0.6, 0.7, 0.7, 1)},
-    };
-    for (const KV& sf : kSurfaces)
-        add(QStringLiteral("surfaces"), QStringLiteral("bi-surf-") + QLatin1String(sf.id), QLatin1String(sf.name), sf.body);
-    // The menu as the schemes have it: opaque when off, 65% over a blur
-    // otherwise. A mode only, so a custom video or visualizer value survives.
-    const KV kTransparency[] = {
-        {"off",     "Off",     QJsonObject{{"opacityScale", 1.0}, {"glassBlur", "off"}, {"glassContrast", 1.0},
-                                           {"glassSaturation", 1.0}, {"menuBlur", "off"}, {"menuOpacity", 1.0},
-                                           {"videoOpacityMode", "opaque"}, {"visualizerOpacityMode", "opaque"}}},
-        {"glass",   "Glass",   QJsonObject{{"opacityScale", 0.5}, {"glassBlur", "focus"}, {"glassContrast", 1.2},
-                                           {"glassSaturation", 1.3}, {"menuBlur", "on"}, {"menuOpacity", 0.65},
-                                           {"videoOpacityMode", "opaque"}, {"visualizerOpacityMode", "master"}}},
-        {"frosted", "Frosted", QJsonObject{{"opacityScale", 0.35}, {"glassBlur", "always"}, {"glassContrast", 1.3},
-                                           {"glassSaturation", 1.5}, {"menuBlur", "on"}, {"menuOpacity", 0.65},
-                                           {"videoOpacityMode", "master"}, {"visualizerOpacityMode", "master"}}},
-        {"clear",   "Clear",   QJsonObject{{"opacityScale", 0.75}, {"glassBlur", "off"}, {"glassContrast", 1.0},
-                                           {"glassSaturation", 1.0}, {"menuBlur", "on"}, {"menuOpacity", 0.65},
-                                           {"videoOpacityMode", "opaque"}, {"visualizerOpacityMode", "master"}}},
-    };
-    for (const KV& tr : kTransparency)
-        add(QStringLiteral("transparency"), QStringLiteral("bi-tr-") + QLatin1String(tr.id), QLatin1String(tr.name), tr.body);
     const KV kBehaviour[] = {
         {"steady",  "Steady",             QJsonObject{{"fadeMode", "off"}, {"miniFadeMode", "off"}, {"hoverOpacity", 0.3},
                                                       {"miniHoverOpacity", 0.3}, {"glassHoverDelay", 0}, {"hoverFadeMs", 180}}},
@@ -642,21 +389,43 @@ ThemeStore::ThemeStore(SettingsStore* settings, QObject* parent)
     themesDir_ = meloConfigDir() + QStringLiteral("/themes");
     presetsDir_ = meloConfigDir() + QStringLiteral("/presets");
     // every change to the list is announced, and the next read rebuilds it
-    connect(this, &ThemeStore::themesChanged, this, [this] { themesStale_ = true; });
-    defaults_ = defaultSettingsJson();
-    builtIns_ = builtInThemes();
+    connect(this, &ThemeStore::themesChanged, this, [this] { themesStale_ = true; ++themesGen_; });
+    // a theme file rewritten may bring other presets
+    connect(this, &ThemeStore::themesChanged, this, &ThemeStore::presetsChanged, Qt::QueuedConnection);
+    // the live keys only: the frozen defaults still carry retired ones
+    const QJsonObject frozen = defaultSettingsJson();
+    for (const char* k : kAppearanceKeys)
+        if (frozen.contains(QLatin1String(k))) defaults_[QLatin1String(k)] = frozen.value(QLatin1String(k));
+    // the built-ins are the themes shipped beside the QML (addBundledThemes)
     loadUserThemes();
     loadUserPresets();
-    activeId_ = QStringLiteral("system");
+    activeId_ = QStringLiteral("modern");
     baker_ = new PictureBaker(PictureBake::cacheRoot(), this);
     connect(baker_, &PictureBaker::shownChanged, this, &ThemeStore::showPictures);
-    // The System theme follows the desktop, so it has to be told when the
-    // desktop moves. Qt raises ApplicationPaletteChange when the platform theme
+    // Desktop colours follow the desktop, so the store has to be told when
+    // it moves. Qt raises ApplicationPaletteChange when the platform theme
     // re-reads the scheme, and colorSchemeChanged when only light/dark flips;
     // both reach the same re-resolve.
     if (qApp) qApp->installEventFilter(this);
-    if (auto* hints = QGuiApplication::styleHints())
-        connect(hints, &QStyleHints::colorSchemeChanged, this, [this] { applyPalette(); });
+    // Under Auto a flip wears the other pick, as picking it would.
+    if (auto* hints = QGuiApplication::styleHints()) {
+        connect(hints, &QStyleHints::colorSchemeChanged, this, [this] {
+            if (colourMode() == QLatin1String("auto")) wearPicks({});
+            rewear();
+            applyPalette();
+            rebuildSettings();
+        });
+#if QT_VERSION >= QT_VERSION_CHECK(6, 10, 0)
+        // high contrast asks for no transparency: drawn as Transparency effects Off
+        const QAccessibilityHints* a11y = hints->accessibility();
+        highContrast_ = a11y->contrastPreference() == Qt::ContrastPreference::HighContrast;
+        effectsForced_ = highContrast_ || osReduced_;
+        connect(a11y, &QAccessibilityHints::contrastPreferenceChanged, this, [this](Qt::ContrastPreference p) {
+            highContrast_ = p == Qt::ContrastPreference::HighContrast;
+            updateEffectsForced();
+        });
+#endif
+    }
     applyPalette();
     rebuildSettings();
 
@@ -674,11 +443,25 @@ ThemeStore::ThemeStore(SettingsStore* settings, QObject* parent)
             settings_->uiApply(set, {QStringLiteral("visualizerBg")});
             return;
         }
+        // an older melo's look as Modern with presets, once; the write re-enters
+        // here with ui.themeModel set
+        if (settings_->uiGet(QStringLiteral("themeModel"), 0).toInt() < ThemeMigration::kThemeModel
+            && !migrationFailed_ && listed(QStringLiteral("modern"))) {
+            if (migrateModel()) return;
+            migrationFailed_ = true;
+            // the next start migrates the look worn now, whatever is picked meanwhile
+            if (!settings_->uiHas(QStringLiteral("migrationThemeId")) && settings_->uiHas(QStringLiteral("activeThemeId"))) {
+                settings_->uiSet(QStringLiteral("migrationThemeId"), settings_->uiGet(QStringLiteral("activeThemeId")));
+                return;   // re-enters with the key set
+            }
+        }
         const QString saved = settings_->uiGet("activeThemeId", activeId_).toString();
         if (!saved.isEmpty() && saved != activeId_ && listed(saved)) {
             activeId_ = saved;
             applyPalette();
         }
+        // picks, the mode and Transparency effects arrive here too
+        rewear();
         rebuildSettings();
         // a palette override arriving with the settings — from the sidecar
         // at start, or an edit — is drawn
@@ -708,7 +491,7 @@ void ThemeStore::addBundledThemes(const QString& dir) {
     for (const QString& id : root.entryList(QDir::Dirs | QDir::NoDotAndDotDot, QDir::Name)) {
         QFile f(root.filePath(id + QStringLiteral("/theme.json")));
         if (!f.open(QIODevice::ReadOnly)) continue;
-        QJsonObject t = migratedTheme(QJsonDocument::fromJson(f.readAll()).object());
+        QJsonObject t = ThemeMigration::foldTransparency(migratedTheme(QJsonDocument::fromJson(f.readAll()).object()));
         if (t["version"].toInt() < ThemeFormat::kThemeMinVersion || !findTheme(id).isEmpty()) continue;
         t["id"] = id;
         const QJsonObject layouts = t.take(QStringLiteral("layouts")).toObject();
@@ -721,9 +504,15 @@ void ThemeStore::addBundledThemes(const QString& dir) {
             bundledLayouts_.append(it.key());
         }
         t["builtIn"] = true;
-        builtIns_.append(ThemeAssets::resolved(t, root.filePath(id)));
+        const QJsonValue shipped = t.value(QStringLiteral("presets"));
+        loadThemePresets(t);
+        builtIns_.append(ListedTheme{id, t["name"].toString(), root.filePath(id), true, t["parts"].toObject(), ++revs_, docHash(t),
+                                     t.value(QStringLiteral("presets")) != shipped});
     }
     emit themesChanged();
+    // the worn theme may be one of them
+    rewear();
+    rebuildSettings();
 }
 
 void ThemeStore::loadUserThemes() {
@@ -760,10 +549,74 @@ void ThemeStore::loadUserThemes() {
             t.remove(QStringLiteral("layouts"));
         }
         if (t != raw) writeUserTheme(t);
+        // read as v12 here; the file says so at its next save
+        t = ThemeMigration::foldTransparency(t);
         userThemes_.append(ThemeAssets::resolved(t, ThemeAssets::assetDir(themesDir_, t["id"].toString())));
     }
 }
 
+// the files as they are, before any reading of them as today's
+bool ThemeStore::migrateModel() {
+    QList<QJsonObject> files;
+    const QDir dir(themesDir_);
+    for (const QString& name : dir.entryList({"*.json"}, QDir::Files, QDir::Name)) {
+        QFile f(dir.filePath(name));
+        if (!f.open(QIODevice::ReadOnly)) continue;
+        const QJsonObject t = QJsonDocument::fromJson(f.readAll()).object();
+        if (!t["id"].toString().isEmpty() && t["version"].toInt() >= ThemeFormat::kThemeMinVersion) files << t;
+    }
+    QVariantMap ui = settings_->uiAll();
+    const QString was = QStringLiteral("migrationThemeId");
+    if (ui.contains(was)) ui[QStringLiteral("activeThemeId")] = ui.take(was);
+    QList<QJsonObject> builtIns;
+    for (const ListedTheme& e : std::as_const(builtIns_)) builtIns << findTheme(e.id);
+    ThemeMigration::MigrationResult r = ThemeMigration::migrateToPresets(ui, files, legacyBuiltIns(), builtIns, keysOfParts());
+    if (settings_->uiHas(was)) {
+        r.unset << was;
+        if (!r.set.contains(QStringLiteral("activeThemeId")))
+            r.set[QStringLiteral("activeThemeId")] = ui.value(QStringLiteral("activeThemeId"));
+    }
+    bool written = true;
+    for (const QJsonObject& t : r.newThemes) written = writeUserTheme(t) && written;
+    if (!r.newThemes.isEmpty()) {
+        loadUserThemes();
+        emit themesChanged();
+    }
+    if (qEnvironmentVariableIsSet("MELO_THEME_DEBUG"))
+        std::fprintf(stderr, "[theme] migrated %s: set %s; unset %s; %d theme files\n",
+                     qPrintable(settings_->uiGet("activeThemeId").toString()), qPrintable(QStringList(r.set.keys()).join(',')),
+                     qPrintable(r.unset.join(',')), int(r.newThemes.size()));
+    if (!written) {
+        std::fprintf(stderr, "[theme] migration waits: a theme file in %s could not be written\n", qPrintable(themesDir_));
+        return false;
+    }
+    settings_->uiApply(r.set, r.unset);   // re-enters changed() with themeModel set
+    return true;
+}
+
+const ThemeStore::ListedTheme* ThemeStore::listed(const QString& id) const {
+    for (const ListedTheme& e : builtIns_) if (e.id == id) return &e;
+    for (const ListedTheme& e : userThemes_) if (e.id == id) return &e;
+    return nullptr;
+}
+// a theme's document as loading made it
+QJsonObject ThemeStore::readTheme(const ListedTheme& e) const {
+    QFile f(e.builtIn ? e.path + QStringLiteral("/theme.json") : e.path);
+    if (!f.open(QIODevice::ReadOnly)) return {};
+    QJsonObject t = migratedTheme(QJsonDocument::fromJson(f.readAll()).object());
+    if (e.builtIn) {
+        t = ThemeMigration::upToFormat(t);
+        t["id"] = e.id;
+        t.remove(QStringLiteral("layouts"));
+        t.remove(QStringLiteral("bars"));
+        t["builtIn"] = true;
+        loadThemePresets(t);
+        return ThemeAssets::resolved(t, e.path);
+    }
+    t.remove(QStringLiteral("builtIn"));
+    t = ThemeMigration::upToFormat(t);
+    return ThemeAssets::resolved(t, ThemeAssets::assetDir(themesDir_, e.id));
+}
 QJsonObject ThemeStore::findTheme(const QString& id) const {
     const ListedTheme* e = listed(id);
     if (!e) return {};
@@ -847,10 +700,12 @@ QVariantList ThemeStore::themes() const {
     QVariantList& out = themesCache_;
     out.clear();
     themesStale_ = false;
-    auto add = [&out](const QJsonObject& t) {
-        out.append(QVariantMap{{"id", t["id"].toString()}, {"name", t["name"].toString()},
-                               {"builtIn", t["builtIn"].toBool()},
-                               {"palette", t["palette"].toObject().toVariantMap()}});
+    // names only: a theme's colours are read through themeResolved(), and a
+    // palette per theme here was 4 MB held from the first read
+    auto add = [&out](const ListedTheme& t) {
+        const QString path = t.builtIn ? t.path + QStringLiteral("/theme.json") : t.path;
+        out.append(QVariantMap{{"id", t.id}, {"name", t.name}, {"builtIn", t.builtIn},
+                               {"modified", QFileInfo(path).lastModified().toMSecsSinceEpoch()}});
     };
     for (const auto& t : builtIns_) add(t);
     for (const auto& t : userThemes_) add(t);
@@ -923,7 +778,16 @@ bool ThemeStore::eventFilter(QObject* obj, QEvent* ev) {
     // back in, nested in the apply; applied inline, the GUI thread never leaves.
     if (ev->type() == QEvent::ApplicationPaletteChange && !paletteQueued_) {
         paletteQueued_ = true;
-        QMetaObject::invokeMethod(this, [this] { paletteQueued_ = false; applyPalette(); },
+        // the swatches show desktop colours too
+        // under Auto with no scheme reported, the palette's lightness is the flip
+        QMetaObject::invokeMethod(this, [this] {
+                paletteQueued_ = false;
+                if (colourMode() == QLatin1String("auto")) wearPicks({});
+                rewear();
+                applyPalette();
+                rebuildSettings();
+                emit presetsChanged();
+            },
                                   Qt::QueuedConnection);
     }
     return QObject::eventFilter(obj, ev);
@@ -934,7 +798,7 @@ bool ThemeStore::eventFilter(QObject* obj, QEvent* ev) {
 // ui.paletteOverrides, a role to an entry, and no file holds them until Save
 // as theme.
 QJsonObject ThemeStore::rawPalette() const {
-    QJsonObject pal = themeTree(findTheme(activeId_));
+    QJsonObject pal = themeTree(wornTheme());
     QVariantMap over = settings_->uiGet("paletteOverrides", QVariantMap{}).toMap();
     // an override written when the role was still called `field`
     if (over.contains("field") && !over.contains("button")) { over["button"] = over.take("field"); }
@@ -960,7 +824,7 @@ QJsonObject ThemeStore::themeTree(const QJsonObject& theme) const {
 // a theme's tints: the ones its author named; a theme without is without.
 // Its "shift" (All colours) rides along as the tint kAllShiftId.
 QJsonArray ThemeStore::baseTints(const QString& id) const {
-    const QJsonObject src = paletteSource(findTheme(id));
+    const QJsonObject src = paletteSource(id == activeId_ ? wornTheme() : findTheme(id));
     QJsonArray out = src["tints"].toArray();
     if (src["shift"].isObject()) out.prepend(QJsonObject{{"id", ThemeFormat::kAllShiftId}, {"shift", src["shift"]}});
     return out;
@@ -1079,7 +943,7 @@ void ThemeStore::wantPictures() {
 void ThemeStore::showPictures() {
     const QVariantMap pal = withPictures(lastDrawn_);
     if (pal != resolvedPalette_) publishPalette(pal);
-    const QVariantMap st = withSettingPictures(mergedSettings_);
+    const QVariantMap st = withSettingPictures(drawnSettings_);
     if (st != shownSettings_) { shownSettings_ = st; emit settingsChanged(); }
 }
 
@@ -1087,7 +951,7 @@ void ThemeStore::applyPalette() {
     shownTints_ = currentTints();
     lastDrawn_ = drawnPalette(rawPalette(), shownTints_);
     if (baker_->want(pictureSources(), ThemeFormat::allShift(shownTints_))) {
-        const QVariantMap st = withSettingPictures(mergedSettings_);
+        const QVariantMap st = withSettingPictures(drawnSettings_);
         if (st != shownSettings_) { shownSettings_ = st; emit settingsChanged(); }
     }
     const QVariantMap resolved = withPictures(lastDrawn_);
@@ -1182,31 +1046,28 @@ static const QStringList& lookParts() {
     return out;
 }
 
-// live appearance: defaults <- active theme's settings <- ui.* overrides
+// live appearance: defaults <- worn theme's settings <- ui.* overrides, then
+// drawn under Amount, Transparency effects and Blur
 void ThemeStore::rebuildSettings() {
-    const QJsonObject themeSettings = themeSettingsOf(findTheme(activeId_));
+    const QJsonObject themeSettings = wornSettings();
     if (qEnvironmentVariableIsSet("MELO_BG_DEBUG"))
         qDebug() << "[bg-debug] rebuildSettings active" << activeId_
                  << "themeHasBg" << themeSettings.contains("background")
                  << "uiHasBg" << settings_->uiHas("background")
                  << "userThemes" << userThemes_.size() << "dir" << themesDir_;
-    QVariantMap out;
+    QVariantMap out, base;
+    const QJsonObject baseSettings = wornBaseSettings();
     for (const char* k : kAppearanceKeys) {
         const QString key = QLatin1String(k);
-        if (settings_->uiHas(key)) out[key] = settings_->uiGet(key);
-        else if (themeSettings.contains(key)) out[key] = themeSettings[key].toVariant();
-        else if (defaults_.contains(key)) out[key] = defaults_[key].toVariant();
-    }
-    if (qEnvironmentVariableIsSet("MELO_THEME_DEBUG")) {
-        const QVariantMap op = out.value(QStringLiteral("opacity")).toMap();
-        std::fprintf(stderr, "[theme] %s  opacityScale=%.2f  glassBlur=%s  window=%.2f "
-                             "chrome=%.2f card=%.2f  (opacity map: %d entries)\n",
-                     qPrintable(activeId_),
-                     out.value(QStringLiteral("opacityScale"), -1).toDouble(),
-                     qPrintable(out.value(QStringLiteral("glassBlur")).toString()),
-                     op.value(QStringLiteral("window"), -1).toDouble(),
-                     op.value(QStringLiteral("chrome"), -1).toDouble(),
-                     op.value(QStringLiteral("card"), -1).toDouble(), int(op.size()));
+        const QJsonValue drawnV = themeSettings.contains(key) ? themeSettings[key] : defaults_.value(key);
+        const QJsonValue baseV = baseSettings.contains(key) ? baseSettings[key] : defaults_.value(key);
+        if (settings_->uiHas(key)) {
+            out[key] = uiOver(settings_, key, drawnV).toVariant();
+            base[key] = uiOver(settings_, key, baseV).toVariant();
+        } else {
+            if (!drawnV.isUndefined()) out[key] = drawnV.toVariant();
+            if (!baseV.isUndefined()) base[key] = baseV.toVariant();
+        }
     }
     // an unsaved ground-over-background, as a theme's is
     if (settings_->uiGet(QStringLiteral("windowOverBackground"), false).toBool()) {
@@ -1218,25 +1079,43 @@ void ThemeStore::rebuildSettings() {
     // Edited: a colour override, an arranged bar, or a look key whose value
     // differs from what the theme resolves to (its own, else the default).
     // Size and behaviour are the profile's, never an edit.
-    bool dirty = !settings_->uiGet("paletteOverrides", QVariantMap{}).toMap().isEmpty()
-                 || anyLayoutOverride() || tintsDirty();
+    bool dirty = colourCustom() || anyLayoutOverride();
     for (const QString& part : lookParts()) {
         if (dirty) break;
         if (part == QLatin1String("palette")) continue;
         for (const QString& k : keysFor(part)) {
             if (!settings_->uiHas(k)) continue;
             const QJsonValue want = themeSettings.contains(k) ? themeSettings[k] : defaults_[k];
-            if (QJsonValue::fromVariant(settings_->uiGet(k, {})) != want) { dirty = true; break; }
+            if (uiOver(settings_, k, want) != want) { dirty = true; break; }
         }
     }
-    if (out != mergedSettings_ || dirty != dirty_) {
-        const bool settingsMoved = out != mergedSettings_;
+    const QVariantMap drawn = withDrawn(out);
+    if (qEnvironmentVariableIsSet("MELO_THEME_DEBUG")) {
+        // as drawn
+        const QVariantMap op = drawn.value(QStringLiteral("opacity")).toMap();
+        std::fprintf(stderr, "[theme] %s  ground=%.2f  glassBlur=%s  window=%.2f "
+                             "chrome=%.2f card=%.2f  (opacity map: %d entries)\n",
+                     qPrintable(activeId_),
+                     drawn.value(QStringLiteral("groundLevel"), -1).toDouble(),
+                     qPrintable(drawn.value(QStringLiteral("glassBlur")).toString()),
+                     op.value(QStringLiteral("window"), -1).toDouble(),
+                     op.value(QStringLiteral("chrome"), -1).toDouble(),
+                     op.value(QStringLiteral("card"), -1).toDouble(), int(op.size()));
+    }
+    if (out != mergedSettings_ || drawn != drawnSettings_ || dirty != dirty_ || base != authoredBase_) {
+        const bool settingsMoved = out != mergedSettings_ || drawn != drawnSettings_ || base != authoredBase_;
+        // authoredSettings notifies on settingsChanged too, so a move of it alone still tells its readers
+        const bool authoredMoved = recordAdvanced_ ? out != mergedSettings_ : base != authoredBase_;
         mergedSettings_ = out;
+        authoredBase_ = base;
+        drawnSettings_ = drawn;
         dirty_ = dirty;
         if (settingsMoved) {
             wantPictures();
-            const QVariantMap st = withSettingPictures(mergedSettings_);
-            if (st != shownSettings_) { shownSettings_ = st; emit settingsChanged(); }
+            const QVariantMap st = withSettingPictures(drawnSettings_);
+            const bool shownMoved = st != shownSettings_;
+            shownSettings_ = st;
+            if (shownMoved || authoredMoved) emit settingsChanged();
         }
         emit themeChanged();
     }
@@ -1246,7 +1125,7 @@ void ThemeStore::rebuildSettings() {
 }
 
 QStringList ThemeStore::themeParts() const { return lookParts(); }
-static QMap<QString, QStringList> keysOfParts() {
+QMap<QString, QStringList> ThemeStore::keysOfParts() {
     QMap<QString, QStringList> m;
     for (const char* p : kThemeParts) m[QLatin1String(p)] = keysFor(QLatin1String(p));
     return m;
@@ -1276,7 +1155,7 @@ static QJsonObject themePaletteOf(const QJsonObject& theme, const std::function<
 bool ThemeStore::rolesDirty(const QStringList& roles, bool others) const {
     const QVariantMap over = settings_->uiGet("paletteOverrides", QVariantMap{}).toMap();
     if (over.isEmpty()) return false;
-    const QJsonObject pal = themePaletteOf(findTheme(activeId_), [this](const QString& i) { return findTheme(i); });
+    const QJsonObject pal = themePaletteOf(wornTheme(), [this](const QString& i) { return findTheme(i); });
     for (auto it = over.constBegin(); it != over.constEnd(); ++it) {
         if (roles.contains(it.key()) == others) continue;
         if (it.value().isNull() ? pal.contains(it.key()) : QJsonValue::fromVariant(it.value()) != pal.value(it.key())) return true;
@@ -1293,21 +1172,21 @@ void ThemeStore::discardRoles(const QStringList& roles, bool others) {
     applyPalette();
 }
 QVariant ThemeStore::themeEntry(const QString& role) const {
-    const QJsonObject pal = themePaletteOf(findTheme(activeId_), [this](const QString& i) { return findTheme(i); });
+    const QJsonObject pal = themePaletteOf(wornTheme(), [this](const QString& i) { return findTheme(i); });
     return pal.contains(role) ? pal.value(role).toVariant() : QVariant();
 }
 QVariant ThemeStore::themeValue(const QString& key) const {
-    const QJsonObject ts = themeSettingsOf(findTheme(activeId_));
+    const QJsonObject ts = wornSettings();
     return (ts.contains(key) ? ts[key] : defaults_.value(key)).toVariant();
 }
 bool ThemeStore::partDirty(const QString& part) const {
     if (part == QLatin1String("palette")) return rolesDirty({}, true) || tintsDirty();
     if (part == QLatin1String("player") && anyLayoutOverride()) return true;
-    const QJsonObject ts = themeSettingsOf(findTheme(activeId_));
+    const QJsonObject ts = wornSettings();
     for (const QString& k : keysFor(part)) {
         if (!settings_->uiHas(k)) continue;
         const QJsonValue want = ts.contains(k) ? ts[k] : defaults_[k];
-        if (QJsonValue::fromVariant(settings_->uiGet(k, {})) != want) return true;
+        if (uiOver(settings_, k, want) != want) return true;
     }
     return false;
 }
@@ -1321,6 +1200,7 @@ void ThemeStore::applyThemeParts(const QString& id, const QStringList& parts) {
     const QJsonObject theme = findTheme(id);
     if (theme.isEmpty()) return;
     const bool takePalette = parts.contains(QStringLiteral("palette"));
+    if (!takePalette && recordAdvanced_) return;   // Take parts waits while recording
     if (takePalette && id == activeId_ && parts.size() == themeParts().size()) return;
     // A whole theme takes every look part, a part it lacks going to the
     // defaults; a part on its own is taken only from a theme that has it.
@@ -1340,13 +1220,22 @@ void ThemeStore::applyThemeParts(const QString& id, const QStringList& parts) {
     // defines are set, keys it lacks lose their ui override, so a background
     // cannot survive a switch to a theme without one. Kept parts have their
     // current values written first so the switch cannot replace them.
-    const QJsonObject ts = merged(defaults_, themeSettingsOf(theme));
+    // A theme taken whole is worn in its presets: its keys are cleared, not
+    // written, so a pick or a flip can move them.
+    const QJsonObject ts = takePalette ? QJsonObject{} : merged(defaults_, themeSettingsOf(theme));
     const QJsonObject pp = ThemeFormat::partsPatch(ts, QJsonObject::fromVariantMap(mergedSettings_),
                                                    taken, takePalette ? kept : QStringList{});
     QVariantMap patch = pp["patch"].toObject().toVariantMap();
     QStringList clear;
     for (const auto& c : pp["clear"].toArray()) clear << c.toString();
     if (takePalette && has.contains(QStringLiteral("palette"))) {
+        // the edits kept per preset go with the edits: a switch and Discard drop them
+        QVariantMap edits = settings_->uiGet(QStringLiteral("presetEdits"), QVariantMap{}).toMap();
+        if (edits.contains(id) || edits.contains(activeId_)) {
+            edits.remove(id);
+            edits.remove(activeId_);
+            patch[QStringLiteral("presetEdits")] = edits;
+        }
         activeId_ = id;
         patch["activeThemeId"] = id;
         patch["paletteOverrides"] = QVariantMap{};   // the new theme's colours, as they are
@@ -1382,6 +1271,8 @@ QString ThemeStore::builtInMatching(const QString& part) const {
     if (part == QLatin1String("palette")) {
         if (!settings_->uiGet("paletteOverrides", QVariantMap{}).toMap().isEmpty() || tintsDirty()) return {};
         const QJsonObject active = findTheme(activeId_);
+        // a colour preset is worn over the file's palette, so it is not that palette
+        if (!ThemePresets::colourPresets(active).isEmpty()) return {};
         const QString from = active["parts"].toObject()["palette"].toString();
         const QString id = active["builtIn"].toBool() ? activeId_ : from;
         const ListedTheme* e = id.isEmpty() ? nullptr : listed(id);
@@ -1397,7 +1288,9 @@ QString ThemeStore::builtInMatching(const QString& part) const {
         for (const QString& k : keys) {
             if (bs.contains(k)) has = true;
             const QJsonValue want = bs.contains(k) ? bs[k] : defaults_[k];
-            if (QJsonValue::fromVariant(mergedSettings_.value(k)) != want) { same = false; break; }
+            const QJsonValue have = mergedSettings_.contains(k) ? QJsonValue::fromVariant(mergedSettings_.value(k))
+                                                                : QJsonValue(QJsonValue::Undefined);
+            if (have != want) { same = false; break; }
         }
         if (has && same) return b.id;
     }
@@ -1538,7 +1431,83 @@ void ThemeStore::setThemeSetting(const QString& key, const QVariant& value) {
                   : settings_->uiHas(key) && QJsonValue::fromVariant(settings_->uiGet(key)) == QJsonValue::fromVariant(v)))
         return;
     EditStep step(this);
+    if (recordsSetting(key)) { recordSettings({{key, unwrapJs(value)}}); return; }
     settings_->uiSet(key, value);   // rebuildSettings runs via changed()
+}
+
+// size and behaviour are the user's, never a theme's
+bool ThemeStore::recordsSetting(const QString& key) const {
+    return recordAdvanced_ && !wornColour().isEmpty() && !keysFor(QStringLiteral("size")).contains(key)
+           && !keysFor(QStringLiteral("behaviour")).contains(key);
+}
+
+// A map-valued key records only the roles that differ, merged into the entry in
+// force that sets only that key. Opacity is diffed against the authored map the
+// row copied and gives up only those roles in ui; any other key leaves ui whole.
+void ThemeStore::recordSettings(const QVariantMap& values) {
+    QJsonArray list = wornAdvanced();
+    const QJsonObject drawnByTheme = merged(defaults_, wornSettings());
+    const QJsonObject preAdvanced = merged(defaults_, wornBaseSettings());
+    const QString tr = advancedTransparency(), mode = wornKind();
+    QVariantMap patch;
+    QStringList clear;
+    for (auto it = values.constBegin(); it != values.constEnd(); ++it) {
+        const QString& key = it.key();
+        const bool roles = key == QLatin1String("opacity");
+        const QJsonValue v = QJsonValue::fromVariant(it.value());
+        const QJsonValue cur = roles ? QJsonValue::fromVariant(authoredSettings().value(key)) : drawnByTheme.value(key);
+        if (!v.isObject() || !cur.isObject()) { recordInto(list, key, v); clear << key; continue; }
+        const QJsonObject want = v.toObject(), now = cur.toObject();
+        QJsonObject diff;
+        QStringList gone;
+        for (auto r = want.begin(); r != want.end(); ++r)
+            if (now.value(r.key()) != r.value()) diff[r.key()] = r.value();
+        for (auto r = now.begin(); r != now.end(); ++r)
+            if (!want.contains(r.key())) gone << r.key();
+        for (const QString& r : gone)
+            recordInto(list, QStringLiteral("/settings/") + escapedPointer(key) + QLatin1Char('/') + escapedPointer(r), QJsonValue());
+        if (roles) {
+            if (settings_->uiHas(key)) {
+                QVariantMap ui = settings_->uiGet(key).toMap();
+                for (auto r = diff.begin(); r != diff.end(); ++r) ui.remove(r.key());
+                for (const QString& r : gone) ui.remove(r);
+                if (ui.isEmpty()) clear << key; else patch[key] = ui;
+            }
+        } else {
+            clear << key;
+        }
+        if (diff.isEmpty()) continue;
+        bool done = false;
+        for (qsizetype i = list.size() - 1; i >= 0 && !done; --i) {
+            QJsonObject e = list[i].toObject();
+            if (!ThemePresets::holds(e.value(QStringLiteral("when")).toObject(), tr, mode)) continue;
+            QJsonObject set = e.value(QStringLiteral("set")).toObject();
+            if (set.size() != 1 || !set.value(key).isObject() || !e.value(QStringLiteral("add")).toObject().isEmpty()
+                || !e.value(QStringLiteral("remove")).toArray().isEmpty()) continue;
+            // a role back at its value before the entries leaves the entry; an emptied entry goes
+            const QJsonObject pre = preAdvanced.value(key).toObject();
+            QJsonObject m = set.value(key).toObject();
+            for (auto r = diff.begin(); r != diff.end(); ++r) {
+                if (pre.value(r.key()) == r.value()) m.remove(r.key());
+                else m[r.key()] = r.value();
+            }
+            if (m.isEmpty()) {
+                list.removeAt(i);
+            } else {
+                set[key] = m;
+                e[QStringLiteral("set")] = set;
+                list[i] = e;
+            }
+            done = true;
+        }
+        if (!done) {
+            const QJsonObject pre = preAdvanced.value(key).toObject();
+            for (auto r = diff.begin(); r != diff.end();)
+                r = pre.value(r.key()) == r.value() ? diff.erase(r) : r + 1;
+            if (!diff.isEmpty()) list.append(QJsonObject{{QStringLiteral("set"), QJsonObject{{key, diff}}}});
+        }
+    }
+    writeAdvanced(list, patch, clear);
 }
 
 static QString portalPath(const QString& p) {
@@ -1554,11 +1523,52 @@ bool ThemeStore::saveActive() {
     QJsonObject t = findTheme(id);
     if (t.isEmpty() || t["builtIn"].toBool()) return false;
     foldLayoutOverrides(id, t["name"].toString());
+    // Never the drawn values: edits over a worn preset are that preset's, and
+    // the theme's own keys take only what was edited over them.
     QJsonObject settings = t["settings"].toObject(), parts = t["parts"].toObject();
+    QJsonObject presets = t["presets"].toObject();
+    QJsonArray colours = presets["colours"].toArray(), glass = presets["transparency"].toArray();
+    const qsizetype cAt = presetIndex(colours, wornColour()), tAt = presetIndex(glass, wornTransparency());
+    const QJsonObject def = ThemePresets::defaults(t);
+    const bool ownPalette = !t["palette"].toObject().isEmpty();
+    QJsonObject glassBody;
+    if (cAt >= 0 && colourCustom()) {
+        QJsonObject p = colours[cAt].toObject();
+        for (const char* k : {"tints", "refs", "advanced"}) p.remove(QLatin1String(k));
+        const QJsonObject body = currentColourBody();
+        for (auto it = body.constBegin(); it != body.constEnd(); ++it) p[it.key()] = it.value();
+        colours[cAt] = p;
+        presets["colours"] = colours;
+        // the default preset's colours are the theme's own too, so a melo older than presets draws it
+        const QString cid = p.value("id").toString();
+        const QString defId = def.contains("colours") ? def.value("colours").toString() : def.value(p.value("mode").toString()).toString();
+        if (ownPalette && defId == cid)
+            t = ThemePresets::withColours(t, QJsonObject{{"tints", body.value("tints")}, {"refs", body.value("refs")}});
+        // All colours is the theme's, never a preset's; a borrowed palette's stays the lender's
+        QJsonValue shift;
+        for (const QJsonValue& v : currentTints())
+            if (v.toObject().value("id").toString() == ThemeFormat::kAllShiftId) shift = v.toObject().value("shift");
+        const QJsonValue had = t.contains("shift") ? t.value("shift") : paletteSource(t).value("shift");
+        if (shift != had) {
+            if (shift.isObject()) t["shift"] = shift; else t.remove("shift");
+        }
+    }
+    const QStringList glassKeys = ThemePresets::transparencyKeys();
+    if (tAt >= 0 && transparencyCustom()) {
+        QJsonObject p = glass[tAt].toObject();
+        glassBody = currentTransparencyBody();
+        for (auto it = glassBody.constBegin(); it != glassBody.constEnd(); ++it) p[it.key()] = it.value();
+        glass[tAt] = p;
+        presets["transparency"] = glass;
+        if (def.value("transparency").toString() != p.value("id").toString()) glassBody = {};
+    }
+    if (!presets.isEmpty()) t["presets"] = presets;
+    const QJsonObject own = merged(defaults_, themeSettingsOf(t));
     for (const QString& part : lookParts()) {
         if (!partDirty(part)) continue;
-        parts.remove(part);
         if (part == QLatin1String("palette")) {
+            if (cAt >= 0) continue;
+            parts.remove(part);
             QJsonObject scopes;
             QJsonArray tints;
             t["palette"] = savedPalette(&scopes, &tints);
@@ -1567,9 +1577,15 @@ bool ThemeStore::saveActive() {
             t["version"] = kThemeVersion;
             continue;
         }
-        for (const QString& k : keysFor(part))
-            if (mergedSettings_.contains(k)) settings[k] = QJsonValue::fromVariant(mergedSettings_[k]);
+        parts.remove(part);
+        for (const QString& k : keysFor(part)) {
+            if (tAt >= 0 && glassKeys.contains(k)) continue;
+            if (settings_->uiHas(k)) settings[k] = uiOver(settings_, k, own.value(k));
+            else if (own.contains(k)) settings[k] = own.value(k);
+        }
     }
+    // the default transparency preset's values are the theme's own too
+    for (auto it = glassBody.constBegin(); it != glassBody.constEnd(); ++it) settings[it.key()] = it.value();
     t["settings"] = settings;
     if (parts.isEmpty()) t.remove("parts"); else t["parts"] = parts;
     const QJsonArray sw = unionById(QJsonArray::fromVariantList(themeSwatches(id)),
@@ -1592,6 +1608,60 @@ bool ThemeStore::exportLive(const QString& path) {
     if (meloRefuseFromPlugin("ThemeBackend.exportLive")) return false;
     QJsonObject t = liveTheme(activeName(), {}, true);
     t["id"] = activeId_.isEmpty() ? QStringLiteral("theme") : activeId_;
+    // with presets: the worn ones carry the edits and are the file's own values
+    QJsonObject theme = lenderInlined(findTheme(activeId_));
+    QJsonObject presets = theme.value("presets").toObject();
+    if (!presets.isEmpty()) {
+        QJsonArray colours = presets.value("colours").toArray(), glass = presets.value("transparency").toArray();
+        const qsizetype cAt = presetIndex(colours, wornColour()), tAt = presetIndex(glass, wornTransparency());
+        if (cAt >= 0 && colourCustom()) {
+            QJsonObject p = colours[cAt].toObject();
+            for (const char* k : {"tints", "refs", "advanced"}) p.remove(QLatin1String(k));
+            const QJsonObject body = currentColourBody();
+            for (auto it = body.constBegin(); it != body.constEnd(); ++it) p[it.key()] = it.value();
+            colours[cAt] = p;
+            presets["colours"] = colours;
+        }
+        if (tAt >= 0 && transparencyCustom()) {
+            QJsonObject p = glass[tAt].toObject();
+            const QJsonObject body = currentTransparencyBody();
+            for (auto it = body.constBegin(); it != body.constEnd(); ++it) p[it.key()] = it.value();
+            glass[tAt] = p;
+            presets["transparency"] = glass;
+        }
+        theme["presets"] = presets;
+        theme = exported(theme);
+        t["presets"] = theme.value("presets");
+        QJsonObject parts = t.value("parts").toObject();
+        // drawn values carry the advanced entries, which the importer applies again
+        const QString lender = theme.value("parts").toObject().value("palette").toString();
+        const bool borrows = theme.value("palette").toObject().isEmpty() && !lender.isEmpty();
+        if (cAt >= 0 && (borrows || (!parts.contains("palette") && !theme.value("palette").toObject().isEmpty()))) {
+            for (const char* k : {"palette", "scopes", "tints"}) {
+                if (theme.contains(QLatin1String(k))) t[QLatin1String(k)] = theme.value(QLatin1String(k));
+                else t.remove(QLatin1String(k));
+            }
+            // a borrowed palette goes out as its pointer, the lender's shift the lender's
+            if (borrows) {
+                parts["palette"] = lender;
+                t["parts"] = parts;
+                if (!theme.contains("shift") && t.value("shift") == paletteSource(theme).value("shift")) t.remove("shift");
+            }
+        }
+        QJsonObject settings = t.value("settings").toObject();
+        const QVariantMap authored = authoredBase_;
+        for (auto it = settings.begin(); it != settings.end(); ++it)
+            if (authored.contains(it.key()) && !QStringList{"barMain", "barNp", "barMini"}.contains(it.key()))
+                it.value() = QJsonValue::fromVariant(authored.value(it.key()));
+        if (tAt >= 0 && !parts.contains("transparency") && !parts.contains("surfaces")) {
+            const QJsonObject own = theme.value("settings").toObject();
+            for (const QString& k : ThemePresets::transparencyKeys()) {
+                if (own.contains(k)) settings[k] = own.value(k);
+                else settings.remove(k);
+            }
+        }
+        t["settings"] = settings;
+    }
     return writeExport(t, path, liveTile());
 }
 
@@ -1706,6 +1776,7 @@ bool ThemeStore::exportTheme(const QString& id, const QString& path) {
         }
         if (!layouts.isEmpty()) t["layouts"] = layouts;
     }
+    t = exported(lenderInlined(t));
     // the tile of the theme as saved, never of unsaved edits
     return writeExport(t, path, tileOut_ ? tileOut_(id.isEmpty() ? activeId_ : id) : QPair<QString, QByteArray>{});
 }
@@ -1741,7 +1812,8 @@ QString ThemeStore::importTheme(const QString& path) {
         std::fprintf(stderr, "[theme] refusing %s — %s\n", qPrintable(path), qPrintable(lastError_));
         return {};
     }
-    QJsonObject t = migratedTheme(bundle.theme);
+    QJsonObject t = ThemeMigration::inlineRetired(migratedTheme(bundle.theme), legacyBuiltIns(), keysOfParts());
+    t = ThemeMigration::foldTransparency(t);
     // a theme without a palette is not one; settings may legitimately be empty
     if (t.isEmpty() || !t.contains("palette")) { lastError_ = notTheme; emit lastErrorChanged(); return {}; }
     if (t["version"].toInt() < ThemeFormat::kThemeMinVersion) {
@@ -1855,7 +1927,7 @@ void ThemeStore::deleteTheme(const QString& id) {
             const QString pics = ThemeAssets::assetDir(themesDir_, id);
             if (!pics.isEmpty()) QDir(pics).removeRecursively();
             emit themesChanged();
-            if (activeId_ == id) setActive(QStringLiteral("system"));
+            if (activeId_ == id) setActive(QStringLiteral("modern"));
             return;
         }
     }
@@ -1870,6 +1942,7 @@ void ThemeStore::setPaletteColor(const QString& key, const QVariant& value) {
     // not a plain colour, and fromVariant turns an unwrapped one into null.
     const QVariant v = QJsonValue::fromVariant(unwrapJs(value)).toVariant();
     over[key] = key.startsWith(QLatin1Char('@')) ? v : followingDesktop(v);
+    if (recordPalette({{key, over.value(key)}})) return;
     settings_->uiSet("paletteOverrides", over);   // applyPalette runs via changed()
     applyPalette();
     if (qEnvironmentVariableIsSet("MELO_THEME_DEBUG"))
@@ -1882,10 +1955,12 @@ void ThemeStore::setPalette(const QVariant& values) {
     const QVariantMap in = unwrapJs(values).toMap();
     if (in.isEmpty()) { endPreview(); return; }
     QVariantMap over = settings_->uiGet("paletteOverrides", QVariantMap{}).toMap();
+    QVariantMap set;
     for (auto it = in.constBegin(); it != in.constEnd(); ++it) {
         const QVariant v = QJsonValue::fromVariant(unwrapJs(it.value())).toVariant();
-        over[it.key()] = it.key().startsWith(QLatin1Char('@')) ? v : followingDesktop(v);
+        over[it.key()] = set[it.key()] = it.key().startsWith(QLatin1Char('@')) ? v : followingDesktop(v);
     }
+    if (recordPalette(set)) return;
     settings_->uiSet("paletteOverrides", over);
     applyPalette();
     if (qEnvironmentVariableIsSet("MELO_THEME_DEBUG"))
@@ -1983,20 +2058,6 @@ QString ThemeStore::savePreset(const QString& kind, const QString& name) {
     return id;
 }
 
-// every non-floating surface at v, the floating ones left as they are: the
-// master opacity, since a role's own value is absolute
-QVariantMap ThemeStore::masterOpacityMap(double v) const {
-    QVariantMap op = mergedSettings_.value(QStringLiteral("opacity")).toMap();
-    for (const QString& r : ThemeFormat::surfaceRoles())
-        if (!ThemeFormat::isFloatingRole(r)) op[r] = v;
-    return op;
-}
-void ThemeStore::setMasterOpacity(double v) {
-    EditStep step(this);
-    settings_->uiApply({{QStringLiteral("opacityScale"), v},
-                        {QStringLiteral("opacity"), masterOpacityMap(v)}}, {});
-}
-
 void ThemeStore::applyPreset(const QString& kind, const QString& id) {
     EditStep step(this);
     const QJsonObject p = findPreset(kind, id);
@@ -2008,9 +2069,13 @@ void ThemeStore::applyPreset(const QString& kind, const QString& id) {
         applyPalette();
         return;
     }
-    const QVariantMap patch = presetPatch(kind, body, mergedSettings_);
-    const QStringList clear;
-    settings_->uiApply(patch, clear);
+    // over the authored settings, so no advanced result is copied in as an edit
+    const QVariantMap patch = presetPatch(kind, body, authoredSettings());
+    QVariantMap own, recorded;
+    for (auto it = patch.constBegin(); it != patch.constEnd(); ++it)
+        (recordsSetting(it.key()) ? recorded : own)[it.key()] = it.value();
+    if (!own.isEmpty()) settings_->uiApply(own, {});
+    if (!recorded.isEmpty()) recordSettings(recorded);
     // A preset that names a slot's layout replaces what that slot draws. The
     // slot's unsaved arrangement wins over the id it names, so it is cleared,
     // through clearLayoutOverride so what reads a slot is told (themesChanged,
@@ -2040,25 +2105,49 @@ QVariantMap ThemeStore::presetPatch(const QString& kind, const QJsonObject& body
         }
         patch[k] = body[k].toVariant();
     }
-    // The master is every surface. A role's own opacity is absolute, so a
-    // scale on its own moves nothing a theme has named — which is all of
-    // them. The master slider writes the map; a preset carrying one does too.
-    if (patch.contains(QStringLiteral("opacityScale")))
-        patch[QStringLiteral("opacity")] =
-            masterOpacityMap(patch.value(QStringLiteral("opacityScale")).toDouble());
-    // the menu's own opacity, which a transparency or a scheme carries
-    if (body.contains(QStringLiteral("menuOpacity"))) {
-        QVariantMap op = patch.contains(QStringLiteral("opacity"))
-            ? patch.value(QStringLiteral("opacity")).toMap()
-            : cur0.value(QStringLiteral("opacity")).toMap();
-        op[QStringLiteral("menu")] = body.value(QStringLiteral("menuOpacity")).toDouble();
-        patch[QStringLiteral("opacity")] = op;
-    }
     return patch;
 }
 
 void ThemeStore::deletePreset(const QString& kind, const QString& id) {
     if (meloRefuseFromPlugin("ThemeBackend.deletePreset")) return;
+    if (isThemePresetKind(kind) && presetIndex(presetsOfKind(findTheme(activeId_), kind), id) >= 0) {
+        if (!userPreset(kind, id)) return;
+        EditStep step(this);
+        const QJsonObject theme = findTheme(activeId_);
+        QJsonArray list = presetsOfKind(theme, kind);
+        list.removeAt(presetIndex(list, id));
+        // only its own kind's slots: a transparency preset may share an id with a colour one
+        const QStringList kindSlots = slotsOf(kind);
+        // a default that named it names none; the theme's own then decides
+        QJsonObject def = ThemePresets::defaults(theme);
+        for (const QString& k : kindSlots) if (def.value(k).toString() == id) def.remove(k);
+        if (theme.value("builtIn").toBool()) {
+            QFile::remove(presetsDir_ + QLatin1Char('/') + kind + QLatin1Char('/') + activeId_ + QLatin1Char('/') + id + QStringLiteral(".json"));
+            userThemePresets_.remove(kind + QLatin1Char('/') + activeId_ + QLatin1Char('/') + id);
+        }
+        // a pick that named it takes the default of its kind; the edits worn over it stay
+        QVariantMap picks = settings_->uiGet(QStringLiteral("themePresets"), QVariantMap{}).toMap();
+        QVariantMap mine = picks.value(activeId_).toMap();
+        for (const QString& k : mine.keys()) {
+            if (!kindSlots.contains(k) || mine.value(k).toString() != id) continue;
+            if (presetIndex(list, def.value(k).toString()) >= 0) mine[k] = def.value(k).toString();
+            else mine.remove(k);
+        }
+        if (mine.isEmpty()) picks.remove(activeId_); else picks[activeId_] = mine;
+        QVariantMap all = settings_->uiGet(QStringLiteral("presetEdits"), QVariantMap{}).toMap();
+        QVariantMap edits = all.value(activeId_).toMap();
+        if (kind == QLatin1String("colours")) {
+            dropColourEdits(edits, id);
+        } else {
+            QVariantMap e = edits.value(id).toMap();
+            e.remove(QStringLiteral("transparency"));
+            if (e.isEmpty()) edits.remove(id); else edits[id] = e;
+        }
+        if (edits.isEmpty()) all.remove(activeId_); else all[activeId_] = edits;
+        settings_->uiApply({{QStringLiteral("themePresets"), picks}, {QStringLiteral("presetEdits"), all}}, {});
+        writePresets(kind, list, def, true);
+        return;
+    }
     for (int i = 0; i < userPresets_.size(); ++i) {
         if (userPresets_[i]["kind"].toString() != kind) continue;
         if (userPresets_[i]["id"].toString() != id) continue;
@@ -2069,8 +2158,9 @@ void ThemeStore::deletePreset(const QString& kind, const QString& id) {
     }
 }
 
-// the body savePreset would store, without storing it
+// the body savePreset would store, without storing it; none for a kind no longer offered
 QJsonObject ThemeStore::currentBody(const QString& kind) const {
+    if (!isPresetKind(kind)) return {};
     if (kind == QLatin1String("palette"))
         return QJsonObject::fromVariantMap(lastDrawn_);
     if (kind == QLatin1String("layout"))
@@ -2079,12 +2169,6 @@ QJsonObject ThemeStore::currentBody(const QString& kind) const {
     for (const QString& k : keysFor(kind))
         if (mergedSettings_.contains(k))
             body[k] = QJsonValue::fromVariant(mergedSettings_[k]);
-    // ...and the menu's opacity, which those two set (see applyPreset)
-    if (kind == QLatin1String("transparency") || kind == QLatin1String("scheme")) {
-        const QVariantMap op = mergedSettings_.value(QStringLiteral("opacity")).toMap();
-        if (op.contains(QStringLiteral("menu")))
-            body[QStringLiteral("menuOpacity")] = op.value(QStringLiteral("menu")).toDouble();
-    }
     return body;
 }
 
@@ -2185,16 +2269,16 @@ QString ThemeStore::importPreset(const QString& path) {
     return p["id"].toString();
 }
 
-void ThemeStore::writeUserTheme(const QJsonObject& in) {
+bool ThemeStore::writeUserTheme(const QJsonObject& in) {
     QJsonObject theme = ThemeAssets::relativized(
         in, ThemeAssets::assetDir(themesDir_, in["id"].toString()));
     theme.remove(QStringLiteral("builtIn"));
     tintCache_.clear();   // a pointer may name this one
     QDir().mkpath(themesDir_);
     QSaveFile f(themesDir_ + "/" + theme["id"].toString() + ".json");
-    if (!f.open(QIODevice::WriteOnly)) return;
+    if (!f.open(QIODevice::WriteOnly)) return false;
     f.write(QJsonDocument(theme).toJson(QJsonDocument::Indented));
-    f.commit();
+    return f.commit();
 }
 
 bool ThemeStore::isBuiltInLayout(const QString& id) const {
@@ -2310,6 +2394,14 @@ QString ThemeStore::forkLayout(const QString& id, const QString& name) {
 void ThemeStore::renamePreset(const QString& kind, const QString& id, const QString& name) {
     if (meloRefuseFromPlugin("ThemeBackend.renamePreset")) return;
     if (name.isEmpty()) return;
+    if (isThemePresetKind(kind) && presetIndex(presetsOfKind(findTheme(activeId_), kind), id) >= 0) {
+        if (!userPreset(kind, id) || name.trimmed().isEmpty()) return;
+        const QJsonArray list = presetsOfKind(findTheme(activeId_), kind);
+        QJsonObject p = list[presetIndex(list, id)].toObject();
+        p["name"] = name.trimmed();
+        storePreset(kind, p, list);
+        return;
+    }
     for (auto& p : userPresets_) {
         if (p["kind"].toString() != kind || p["id"].toString() != id) continue;
         p["name"] = name;
@@ -2334,3 +2426,909 @@ bool ThemeStore::exportLayoutDoc(const QVariantMap& doc, const QString& path) {
 }
 
 #include "ThemeStoreTree.inc"
+
+// ---- colour and transparency presets ------------------------------------------
+// The worn theme is the active one in its picks: ui.themePresets.<id> holds the
+// light, dark and transparency picks, ui.colourMode which kind is worn. Edits
+// over a colour preset left behind wait in ui.presetEdits.<id>.<preset>, as do
+// the worn preset's edited advanced entries.
+
+static QString schemeKind() {
+    const QStyleHints* h = QGuiApplication::styleHints();
+    const Qt::ColorScheme s = h ? h->colorScheme() : Qt::ColorScheme::Unknown;
+    if (s == Qt::ColorScheme::Dark) return QStringLiteral("dark");
+    if (s == Qt::ColorScheme::Light) return QStringLiteral("light");
+    // an unknown scheme is what the palette looks like, as systemRole reads it
+    return QGuiApplication::palette().color(QPalette::Window).lightness() < 128 ? QStringLiteral("dark")
+                                                                               : QStringLiteral("light");
+}
+static QString otherKind(const QString& kind) {
+    return kind == QLatin1String("light") ? QStringLiteral("dark") : QStringLiteral("light");
+}
+// The pick of a kind: yours; a fresh wearer's default colours when they suit
+// the kind; the default pick; the other kind's; the default; the first.
+static QString pickIn(const QJsonObject& theme, const QVariantMap& picks, const QString& kind) {
+    const QJsonArray list = ThemePresets::colourPresets(theme);
+    if (list.isEmpty()) return {};
+    const QJsonObject def = ThemePresets::defaults(theme);
+    const auto modeOf = [&](const QString& id) { return ThemePresets::findPreset(list, id).value("mode").toString(); };
+    const auto has = [&](const QString& id) { return !ThemePresets::findPreset(list, id).isEmpty(); };
+    const QString other = otherKind(kind);
+    // a theme with one kind wears that kind's pick in either mode
+    const auto offers = [&](const QString& k) {
+        for (const QJsonValue& v : list) {
+            const QString m = v.toObject().value("mode").toString();
+            if (m == k) return true;
+        }
+        return false;
+    };
+    if (!offers(kind) && offers(other)) return pickIn(theme, picks, other);
+    if (has(picks.value(kind).toString())) return picks.value(kind).toString();
+    if (!picks.contains(QStringLiteral("light")) && !picks.contains(QStringLiteral("dark"))) {
+        const QString c = def.value(QStringLiteral("colours")).toString();
+        if (has(c) && (modeOf(c) == QLatin1String("desktop") || modeOf(c) == kind)) return c;
+    }
+    for (const QString& c : {def.value(kind).toString(), picks.value(other).toString(), def.value(other).toString(),
+                             def.value(QStringLiteral("colours")).toString()})
+        if (has(c)) return c;
+    return list.first().toObject().value("id").toString();
+}
+static QString transparencyIn(const QJsonObject& theme, const QVariantMap& picks) {
+    const QJsonArray list = ThemePresets::transparencyPresets(theme);
+    if (list.isEmpty()) return {};
+    for (const QString& t : {picks.value(QStringLiteral("transparency")).toString(),
+                             ThemePresets::defaults(theme).value(QStringLiteral("transparency")).toString()})
+        if (!ThemePresets::findPreset(list, t).isEmpty()) return t;
+    return list.first().toObject().value("id").toString();
+}
+// the ui transparency keys a pick clears and Custom compares
+static QStringList uiTransparencyKeys() { return ThemePresets::transparencyKeys(); }
+
+QString ThemeStore::colourMode() const {
+    const QString m = settings_->uiGet(QStringLiteral("colourMode"), QStringLiteral("auto")).toString();
+    return m == QLatin1String("light") || m == QLatin1String("dark") ? m : QStringLiteral("auto");
+}
+QString ThemeStore::wornKind() const {
+    const QString m = colourMode();
+    return m == QLatin1String("auto") ? schemeKind() : m;
+}
+static QVariantMap picksOf(const SettingsStore* s, const QString& id) {
+    return s->uiGet(QStringLiteral("themePresets"), QVariantMap{}).toMap().value(id).toMap();
+}
+
+QJsonObject ThemeStore::lenderInlined(QJsonObject theme) const {
+    QJsonObject parts = theme.value("parts").toObject();
+    const QJsonObject src = paletteSource(theme);
+    if (src == theme || src.value("builtIn").toBool()) return theme;
+    theme["palette"] = src.value("palette");
+    for (const char* k : {"scopes", "tints", "shift"})
+        if (!theme.contains(QLatin1String(k)) && src.contains(QLatin1String(k))) theme[QLatin1String(k)] = src.value(QLatin1String(k));
+    parts.remove("palette");
+    if (parts.isEmpty()) theme.remove("parts"); else theme["parts"] = parts;
+    return theme;
+}
+
+QJsonObject ThemeStore::exported(const QJsonObject& theme) const {
+    const QVariantMap picks = picksOf(settings_, theme.value("id").toString());
+    QJsonObject worn;
+    const auto put = [&worn](const char* k, const QString& v) { if (!v.isEmpty()) worn[QLatin1String(k)] = v; };
+    put("colours", pickIn(theme, picks, wornKind()));
+    put("light", pickIn(theme, picks, QStringLiteral("light")));
+    put("dark", pickIn(theme, picks, QStringLiteral("dark")));
+    put("transparency", transparencyIn(theme, picks));
+    QJsonObject out = ThemePresets::wornAsOwn(theme, worn, merged(defaults_, themeSettingsOf(theme)));
+    // transparency drawn from a pointer: the file's own keys stay as they are
+    const QJsonObject parts = theme.value("parts").toObject();
+    if (parts.contains("transparency") || parts.contains("surfaces")) {
+        const QJsonObject was = theme.value("settings").toObject();
+        QJsonObject settings = out.value("settings").toObject();
+        for (const QString& k : ThemePresets::transparencyKeys()) {
+            if (was.contains(k)) settings[k] = was.value(k); else settings.remove(k);
+        }
+        if (settings.isEmpty() && !theme.contains("settings")) out.remove("settings"); else out["settings"] = settings;
+    }
+    return out;
+}
+QString ThemeStore::pickOf(const QString& kind) const {
+    return pickIn(findTheme(activeId_), picksOf(settings_, activeId_), kind);
+}
+QString ThemeStore::transparencyPickOf() const {
+    return transparencyIn(findTheme(activeId_), picksOf(settings_, activeId_));
+}
+QString ThemeStore::wornColour() const { return pickOf(wornKind()); }
+QString ThemeStore::wornTransparency() const { return transparencyPickOf(); }
+bool ThemeStore::effectsOn() const {
+    return settings_->uiGet(QStringLiteral("transparencyEffects"), true).toBool() && !effectsForced_;
+}
+void ThemeStore::setOsReducedTransparency(bool reduced) {
+    if (reduced == osReduced_) return;
+    osReduced_ = reduced;
+    updateEffectsForced();
+}
+void ThemeStore::updateEffectsForced() {
+    const bool forced = highContrast_ || osReduced_;
+    if (forced == effectsForced_) return;
+    effectsForced_ = forced;
+    rewear();
+    rebuildSettings();
+}
+QJsonObject ThemeStore::presetEdits() const {
+    return QJsonObject::fromVariantMap(
+        settings_->uiGet(QStringLiteral("presetEdits"), QVariantMap{}).toMap().value(activeId_).toMap());
+}
+
+QString ThemeStore::wornKey() const {
+    const QJsonValue adv = presetEdits().value(wornColour()).toObject().value(QStringLiteral("advanced"));
+    return QStringList{activeId_, QString::number(themesGen_), colourMode(), wornKind(), lightPick(), darkPick(),
+                       wornColour(), wornTransparency(), effectsOn() ? QStringLiteral("1") : QStringLiteral("0"),
+                       effectsForced_ ? QStringLiteral("1") : QStringLiteral("0"),
+                       adv.isArray() ? QString::fromUtf8(QJsonDocument(adv.toArray()).toJson(QJsonDocument::Compact))
+                                     : QString()}
+        .join(QLatin1Char('|'));
+}
+
+// theme -> transparency preset -> colour preset -> its advanced entries, which
+// see Solid while Transparency effects is off
+QJsonObject ThemeStore::wornTheme() const {
+    const QString key = wornKey();
+    if (key == wornAt_) return wornCache_;
+    QJsonObject t = wornBase();
+    const QString cid = wornColour(), tid = wornTransparency();
+    const QJsonObject cp = ThemePresets::findPreset(ThemePresets::colourPresets(t), cid);
+    if (!cp.isEmpty()) {
+        const QJsonObject edits = presetEdits().value(cid).toObject();
+        const QJsonArray adv = edits.contains(QStringLiteral("advanced")) ? edits.value(QStringLiteral("advanced")).toArray()
+                                                                           : cp.value(QStringLiteral("advanced")).toArray();
+        t = ThemePresets::withAdvanced(t, adv, effectsOn() ? tid : QStringLiteral("solid"), wornKind(),
+                                       merged(defaults_, wornBaseSettings()));
+    }
+    wornAt_ = key;
+    wornCache_ = t;
+    return t;
+}
+
+// the worn theme before advanced entries: what a preset's body is measured against
+QJsonObject ThemeStore::wornBase() const {
+    const QString key = wornKey();
+    if (key == baseAt_) return baseCache_;
+    QJsonObject t = findTheme(activeId_);
+    // a palette that points at another theme's is drawn from a copy of it, so a
+    // preset's pointer into /palette lands on that palette; the file keeps the pointer
+    const QJsonObject src = paletteSource(t);
+    if (src != t) {
+        t["palette"] = src.value("palette");
+        for (const char* k : {"scopes", "tints", "shift"})
+            if (!t.contains(QLatin1String(k)) && src.contains(QLatin1String(k))) t[QLatin1String(k)] = src.value(QLatin1String(k));
+    }
+    const QString cid = wornColour(), tid = wornTransparency();
+    const QJsonObject tp = ThemePresets::findPreset(ThemePresets::transparencyPresets(t), tid);
+    const QJsonObject cp = ThemePresets::findPreset(ThemePresets::colourPresets(t), cid);
+    if (!tp.isEmpty()) t = ThemePresets::withTransparency(t, tp);
+    if (!cp.isEmpty()) t = ThemePresets::withColours(t, cp);
+    baseAt_ = key;
+    baseCache_ = t;
+    baseSettings_ = themeSettingsOf(t);
+    return t;
+}
+QJsonObject ThemeStore::wornBaseSettings() const {
+    (void)wornBase();
+    return baseSettings_;
+}
+QJsonObject ThemeStore::wornSettings() const {
+    const QString key = wornKey();
+    if (key != wornSettingsAt_) {
+        wornSettings_ = themeSettingsOf(wornTheme());
+        wornSettingsAt_ = key;
+    }
+    return wornSettings_;
+}
+
+void ThemeStore::rewear() {
+    const QString key = wornKey();
+    lastWornColour_ = wornColour();
+    lastWornTheme_ = activeId_;
+    if (key == lastWorn_) return;
+    lastWorn_ = key;
+    applyPalette();
+    emit presetsChanged();
+}
+
+// the tints a palette's slots follow
+static QSet<QString> followedTints(const QJsonObject& tree) {
+    QSet<QString> out;
+    for (auto it = tree.constBegin(); it != tree.constEnd(); ++it) {
+        if (it.key().startsWith(QLatin1Char('@')) || it->isNull()) continue;
+        const int n = ThemeFormat::slotCount(it.value());
+        for (int i = 0; i < n; ++i) {
+            const QString t = ThemeFormat::slotRef(it.value(), i).value("id").toString();
+            if (!t.isEmpty()) out.insert(t);
+        }
+    }
+    return out;
+}
+
+QVariantList ThemeStore::colourPresets() const {
+    const QString key = activeId_ + QLatin1Char('|') + QString::number(themesGen_) + QLatin1Char('|')
+                        + QString::number(QGuiApplication::palette().cacheKey()) + QLatin1Char('|') + schemeKind();
+    if (key == presetsAt_) return presetsCache_;
+    const QJsonObject theme = findTheme(activeId_);
+    const bool builtIn = theme.value("builtIn").toBool();
+    QVariantList& out = presetsCache_;
+    out.clear();
+    presetsAt_ = key;
+    for (const QJsonValue& v : ThemePresets::colourPresets(theme)) {
+        const QJsonObject p = v.toObject();
+        const QJsonObject worn = ThemePresets::withColours(theme, p);
+        const QSet<QString> used = followedTints(themeTree(worn));
+        const QJsonArray tints = worn.value("tints").toArray();
+        const ThemeFormat::TintMap live = liveTints(tints);
+        QVariantList swatch;
+        for (const QJsonValue& t : tints) {
+            const QString id = t.toObject().value("id").toString();
+            const auto at = live.constFind(id);
+            if (used.contains(id) && at != live.constEnd()) swatch << ThemeFormat::toHex(at->colour);
+        }
+        out << QVariantMap{{"id", p.value("id").toString()}, {"name", p.value("name").toString()},
+                           {"mode", p.value("mode").toString()}, {"swatch", swatch},
+                           {"builtIn", builtIn && !userPreset(QStringLiteral("colours"), p.value("id").toString())}};
+    }
+    return out;
+}
+QVariantList ThemeStore::transparencyPresets() const {
+    const QJsonObject theme = findTheme(activeId_);
+    QVariantList out;
+    for (const QJsonValue& v : ThemePresets::transparencyPresets(theme))
+        out << QVariantMap{{"id", v.toObject().value("id").toString()}, {"name", v.toObject().value("name").toString()},
+                           {"builtIn", theme.value("builtIn").toBool()
+                                           && !userPreset(QStringLiteral("transparency"), v.toObject().value("id").toString())}};
+    return out;
+}
+
+bool ThemeStore::colourCustom() const {
+    return !settings_->uiGet(QStringLiteral("paletteOverrides"), QVariantMap{}).toMap().isEmpty() || tintsDirty()
+           || presetEdits().value(wornColour()).toObject().contains(QStringLiteral("advanced"));
+}
+bool ThemeStore::transparencyCustom() const {
+    const QJsonObject ts = wornSettings();
+    for (const QString& k : uiTransparencyKeys()) {
+        if (!settings_->uiHas(k)) continue;
+        const QJsonValue want = ts.contains(k) ? ts[k] : defaults_.value(k);
+        if (uiOver(settings_, k, want) != want) return true;
+    }
+    return false;
+}
+
+void ThemeStore::wearPicks(const QVariantMap& patch, bool drop) {
+    const QJsonObject theme = findTheme(activeId_);
+    QVariantMap picks = patch.contains(QStringLiteral("themePresets"))
+        ? patch.value(QStringLiteral("themePresets")).toMap()
+        : settings_->uiGet(QStringLiteral("themePresets"), QVariantMap{}).toMap();
+    const QString mode = patch.value(QStringLiteral("colourMode"), colourMode()).toString();
+    const QString before = lastWornTheme_ == activeId_ ? lastWornColour_ : wornColour();
+    const QString after = pickIn(theme, picks.value(activeId_).toMap(),
+                                 mode == QLatin1String("auto") ? schemeKind() : mode);
+    QVariantMap out = patch;
+    QStringList clear;
+    QVariantMap all = settings_->uiGet(QStringLiteral("presetEdits"), QVariantMap{}).toMap();
+    QVariantMap mine = all.value(activeId_).toMap();
+    const QString overKey = QStringLiteral("paletteOverrides"), tintsKey = QStringLiteral("tints");
+    const auto put = [&mine](const QString& id, const QVariantMap& e) {
+        if (e.isEmpty()) mine.remove(id); else mine[id] = e;
+    };
+    if (before != after && !before.isEmpty()) {
+        QVariantMap leave = mine.value(before).toMap();
+        const QVariantMap over = settings_->uiGet(overKey, QVariantMap{}).toMap();
+        if (over.isEmpty()) leave.remove(overKey); else leave[overKey] = over;
+        // ui.tints is only there while it differs from the worn base (writeTints)
+        if (settings_->uiHas(tintsKey)) leave[tintsKey] = settings_->uiGet(tintsKey); else leave.remove(tintsKey);
+        put(before, leave);
+        QVariantMap arrive = mine.value(after).toMap();
+        out[overKey] = arrive.take(overKey).toMap();
+        if (arrive.contains(tintsKey)) out[tintsKey] = arrive.take(tintsKey); else clear << tintsKey;
+        put(after, arrive);
+    } else if (drop) {
+        out[overKey] = QVariantMap{};
+        clear << tintsKey;
+        dropColourEdits(mine, after);
+    }
+    if (mine.isEmpty()) all.remove(activeId_); else all[activeId_] = mine;
+    if (all != settings_->uiGet(QStringLiteral("presetEdits"), QVariantMap{}).toMap())
+        out[QStringLiteral("presetEdits")] = all;
+    if (out.isEmpty() && clear.isEmpty()) return;
+    settings_->uiApply(out, clear);   // rewears via changed()
+    rewear();
+    rebuildSettings();
+}
+
+void ThemeStore::setColourMode(const QString& mode) {
+    if (mode != QLatin1String("light") && mode != QLatin1String("dark") && mode != QLatin1String("auto")) return;
+    if (mode == colourMode() && settings_->uiHas(QStringLiteral("colourMode"))) return;
+    EditStep step(this);
+    wearPicks({{QStringLiteral("colourMode"), mode}});
+}
+
+void ThemeStore::pickColour(const QString& kind, const QString& id) {
+    const QJsonObject p = ThemePresets::findPreset(ThemePresets::colourPresets(findTheme(activeId_)), id);
+    if (p.isEmpty()) return;
+    EditStep step(this);
+    QVariantMap all = settings_->uiGet(QStringLiteral("themePresets"), QVariantMap{}).toMap();
+    QVariantMap mine = all.value(activeId_).toMap();
+    const QString mode = p.value("mode").toString();
+    if (mode == QLatin1String("desktop")) {
+        mine[QStringLiteral("light")] = id;
+        mine[QStringLiteral("dark")] = id;
+    } else {
+        mine[mode == QLatin1String("light") || mode == QLatin1String("dark") ? mode : kind] = id;
+    }
+    all[activeId_] = mine;
+    QVariantMap patch{{QStringLiteral("themePresets"), all}};
+    // a pick in the row Mode is not wearing switches Mode to it, unless Auto
+    // or the theme has one kind
+    const QString worn = colourMode();
+    if (worn != QLatin1String("auto") && worn != kind
+        && (kind == QLatin1String("light") || kind == QLatin1String("dark"))) {
+        bool light = false, dark = false;
+        for (const QJsonValue& v : ThemePresets::colourPresets(findTheme(activeId_))) {
+            light = light || v.toObject().value("mode").toString() == QLatin1String("light");
+            dark = dark || v.toObject().value("mode").toString() == QLatin1String("dark");
+        }
+        if (light && dark) patch[QStringLiteral("colourMode")] = kind;
+    }
+    wearPicks(patch, id == wornColour() && colourCustom());
+}
+
+// leaving a transparency preset stashes its edits under
+// ui.presetEdits.<id>.<preset>.transparency, arriving puts its own back; the
+// worn one picked again drops them
+void ThemeStore::pickTransparency(const QString& id) {
+    if (ThemePresets::findPreset(ThemePresets::transparencyPresets(findTheme(activeId_)), id).isEmpty()) return;
+    EditStep step(this);
+    const QString before = wornTransparency(), stashKey = QStringLiteral("transparency");
+    QVariantMap all = settings_->uiGet(QStringLiteral("themePresets"), QVariantMap{}).toMap();
+    QVariantMap mine = all.value(activeId_).toMap();
+    mine[QStringLiteral("transparency")] = id;
+    all[activeId_] = mine;
+    QVariantMap patch{{QStringLiteral("themePresets"), all}};
+    QStringList clear = uiTransparencyKeys();
+    QVariantMap edits = settings_->uiGet(QStringLiteral("presetEdits"), QVariantMap{}).toMap();
+    QVariantMap theirs = edits.value(activeId_).toMap();
+    const auto put = [&theirs, &stashKey](const QString& p, QVariantMap e, const QVariantMap& keys) {
+        if (keys.isEmpty()) e.remove(stashKey); else e[stashKey] = keys;
+        if (e.isEmpty()) theirs.remove(p); else theirs[p] = e;
+    };
+    if (before != id) {
+        QVariantMap leave;
+        for (const QString& k : uiTransparencyKeys())
+            if (settings_->uiHas(k)) leave[k] = settings_->uiGet(k);
+        if (!before.isEmpty()) put(before, theirs.value(before).toMap(), leave);
+        const QVariantMap back = theirs.value(id).toMap().value(stashKey).toMap();
+        for (auto it = back.constBegin(); it != back.constEnd(); ++it) {
+            patch[it.key()] = it.value();
+            clear.removeAll(it.key());
+        }
+    }
+    put(id, theirs.value(id).toMap(), {});
+    if (theirs.isEmpty()) edits.remove(activeId_); else edits[activeId_] = theirs;
+    if (edits != settings_->uiGet(QStringLiteral("presetEdits"), QVariantMap{}).toMap())
+        patch[QStringLiteral("presetEdits")] = edits;
+    settings_->uiApply(patch, clear);   // rewears via changed()
+}
+
+// ---- the editor's presets ----------------------------------------------------
+// A user theme keeps its presets in its file; a built-in's user-made ones live
+// in <presets>/<kind>/<themeId>/<id>.json as {id, name, kind, body}, listed
+// after its own. Built-in presets are never renamed, moved or deleted.
+
+void ThemeStore::loadThemePresets(QJsonObject& t) const {
+    const QString id = t.value("id").toString();
+    QJsonObject presets = t.value("presets").toObject();
+    bool any = false;
+    for (const QString& kind : {QStringLiteral("colours"), QStringLiteral("transparency")}) {
+        const QDir dir(presetsDir_ + QLatin1Char('/') + kind + QLatin1Char('/') + id);
+        QJsonArray list = presets.value(kind).toArray();
+        static const QRegularExpression idRe(QStringLiteral("^[a-z0-9-]+$"));
+        for (const QString& name : dir.entryList({"*.json"}, QDir::Files, QDir::Name)) {
+            QFile f(dir.filePath(name));
+            if (!f.open(QIODevice::ReadOnly)) continue;
+            const QJsonObject o = QJsonDocument::fromJson(f.readAll()).object();
+            const QString pid = o.value("id").toString();
+            // an id names its own file and nothing else
+            if (!idRe.match(pid).hasMatch() || pid + QStringLiteral(".json") != name || presetIndex(list, pid) >= 0) continue;
+            QJsonObject body = o.value("body").toObject();
+            body["id"] = pid;
+            body["name"] = o.value("name").toString(pid);
+            list.append(body);
+            userThemePresets_.insert(kind + QLatin1Char('/') + id + QLatin1Char('/') + pid);
+            any = true;
+        }
+        if (!list.isEmpty()) presets[kind] = list;
+        // the default slots the user moved onto their own presets
+        QFile df(dir.filePath(QStringLiteral("_default.json")));
+        if (df.open(QIODevice::ReadOnly)) {
+            const QJsonObject d = QJsonDocument::fromJson(df.readAll()).object();
+            QJsonObject def = presets.value("default").toObject();
+            for (auto it = d.constBegin(); it != d.constEnd(); ++it)
+                if (slotsOf(kind).contains(it.key()) && presetIndex(list, it.value().toString()) >= 0) { def[it.key()] = it.value(); any = true; }
+            presets["default"] = def;
+        }
+    }
+    if (any) t["presets"] = presets;
+}
+
+bool ThemeStore::userPreset(const QString& kind, const QString& id) const {
+    const QJsonObject theme = findTheme(activeId_);
+    if (presetIndex(presetsOfKind(theme, kind), id) < 0) return false;
+    return !theme.value("builtIn").toBool()
+           || userThemePresets_.contains(kind + QLatin1Char('/') + activeId_ + QLatin1Char('/') + id);
+}
+
+QString ThemeStore::freePresetId(const QString& kind, const QString& name) const {
+    QString base;
+    for (const QChar c : name.toLower()) {
+        if ((c >= QLatin1Char('a') && c <= QLatin1Char('z')) || (c >= QLatin1Char('0') && c <= QLatin1Char('9'))) base += c;
+        else if (!base.endsWith(QLatin1Char('-'))) base += QLatin1Char('-');
+    }
+    while (base.endsWith(QLatin1Char('-'))) base.chop(1);
+    while (base.startsWith(QLatin1Char('-'))) base.remove(0, 1);
+    if (base.isEmpty()) base = QStringLiteral("preset");
+    const QJsonArray list = presetsOfKind(findTheme(activeId_), kind);
+    QString id = base;
+    for (int n = 2; presetIndex(list, id) >= 0; ++n) id = base + QStringLiteral("-%1").arg(n);
+    return id;
+}
+
+void ThemeStore::writePresets(const QString& kind, const QJsonArray& list, const QJsonObject& def, bool withDef) {
+    for (QList<QJsonObject>* themes : {&builtIns_, &userThemes_}) {
+        for (QJsonObject& t : *themes) {
+            if (t.value("id").toString() != activeId_) continue;
+            QJsonObject presets = t.value("presets").toObject();
+            if (list.isEmpty()) presets.remove(kind); else presets[kind] = list;
+            if (withDef && def.isEmpty()) presets.remove("default");
+            else if (withDef) presets["default"] = def;
+            if (withDef && themes == &builtIns_) {
+                // the slots that name the user's own presets, beside their files
+                QJsonObject mine;
+                for (auto it = def.constBegin(); it != def.constEnd(); ++it)
+                    if (slotsOf(kind).contains(it.key())
+                        && userThemePresets_.contains(kind + QLatin1Char('/') + activeId_ + QLatin1Char('/') + it.value().toString()))
+                        mine[it.key()] = it.value();
+                const QString path = presetsDir_ + QLatin1Char('/') + kind + QLatin1Char('/') + activeId_ + QStringLiteral("/_default.json");
+                if (mine.isEmpty()) QFile::remove(path);
+                else {
+                    QDir().mkpath(QFileInfo(path).path());
+                    QSaveFile f(path);
+                    if (f.open(QIODevice::WriteOnly)) { f.write(QJsonDocument(mine).toJson(QJsonDocument::Indented)); f.commit(); }
+                }
+            }
+            if (presets.isEmpty()) t.remove("presets"); else t["presets"] = presets;
+            if (themes == &userThemes_) writeUserTheme(t);
+            emit themesChanged();
+            rewear();
+            rebuildSettings();
+            return;
+        }
+    }
+    if (presets.isEmpty()) t.remove("presets"); else t["presets"] = presets;
+    putTheme(t);
+    if (!builtIn) writeUserTheme(t);
+    announceThemes();
+    rewear();
+    rebuildSettings();
+}
+
+void ThemeStore::storePreset(const QString& kind, const QJsonObject& preset, QJsonArray list, const QJsonObject& def) {
+    const QString id = preset.value("id").toString();
+    const qsizetype at = presetIndex(list, id);
+    if (at >= 0) list[at] = preset; else list.append(preset);
+    if (findTheme(activeId_).value("builtIn").toBool()) {
+        QJsonObject body = preset;
+        body.remove("id");
+        body.remove("name");
+        const QString dir = presetsDir_ + QLatin1Char('/') + kind + QLatin1Char('/') + activeId_;
+        QDir().mkpath(dir);
+        QSaveFile f(dir + QLatin1Char('/') + id + QStringLiteral(".json"));
+        if (f.open(QIODevice::WriteOnly)) {
+            f.write(QJsonDocument(QJsonObject{{"id", id}, {"name", preset.value("name")}, {"kind", kind}, {"body", body}})
+                        .toJson(QJsonDocument::Indented));
+            f.commit();
+        }
+        userThemePresets_.insert(kind + QLatin1Char('/') + activeId_ + QLatin1Char('/') + id);
+    }
+    writePresets(kind, list, def, !def.isEmpty());
+}
+
+// the palette key's place in the theme document: a scoped key under `scopes`
+QString ThemeStore::pointerOf(const QString& key) {
+    if (key.startsWith(QLatin1Char('@')))
+        return QStringLiteral("/scopes/") + escapedPointer(key.mid(1)) + QStringLiteral("/tints");
+    const ThemeFormat::Selector s = ThemeFormat::parseSelector(key);
+    if (s.scope.isEmpty()) return QStringLiteral("/palette/") + escapedPointer(key);
+    return QStringLiteral("/scopes/") + escapedPointer(s.scope) + QLatin1Char('/')
+           + escapedPointer(ThemeFormat::selectorKey(s.key, s.part, {}));
+}
+
+QJsonArray ThemeStore::wornAdvanced() const {
+    const QString id = wornColour();
+    const QJsonObject edits = presetEdits().value(id).toObject();
+    if (edits.contains(QStringLiteral("advanced"))) return edits.value(QStringLiteral("advanced")).toArray();
+    return ThemePresets::findPreset(ThemePresets::colourPresets(findTheme(activeId_)), id)
+        .value(QStringLiteral("advanced")).toArray();
+}
+
+QString ThemeStore::advancedTransparency() const {
+    return effectsOn() ? wornTransparency() : QStringLiteral("solid");
+}
+
+void ThemeStore::writeAdvanced(const QJsonArray& list, QVariantMap patch, const QStringList& clear) {
+    const QString id = wornColour();
+    const QJsonArray own = ThemePresets::findPreset(ThemePresets::colourPresets(findTheme(activeId_)), id)
+                               .value(QStringLiteral("advanced")).toArray();
+    QVariantMap all = settings_->uiGet(QStringLiteral("presetEdits"), QVariantMap{}).toMap();
+    QVariantMap mine = all.value(activeId_).toMap();
+    QVariantMap e = mine.value(id).toMap();
+    if (list == own) e.remove(QStringLiteral("advanced")); else e[QStringLiteral("advanced")] = list.toVariantList();
+    if (e.isEmpty()) mine.remove(id); else mine[id] = e;
+    if (mine.isEmpty()) all.remove(activeId_); else all[activeId_] = mine;
+    patch[QStringLiteral("presetEdits")] = all;
+    settings_->uiApply(patch, clear);
+    rewear();
+    applyPalette();
+    rebuildSettings();
+}
+
+void ThemeStore::recordInto(QJsonArray& list, const QString& ptr, const QJsonValue& v, bool drop) const {
+    const QString tr = advancedTransparency(), mode = wornKind();
+    for (qsizetype i = list.size() - 1; i >= 0; --i) {
+        QJsonObject e = list[i].toObject();
+        if (!ThemePresets::holds(e.value(QStringLiteral("when")).toObject(), tr, mode)) continue;
+        const QJsonObject set = e.value(QStringLiteral("set")).toObject();
+        const QJsonArray rm = e.value(QStringLiteral("remove")).toArray();
+        const bool only = e.value(QStringLiteral("add")).toObject().isEmpty()
+                          && ((set.size() == 1 && set.contains(ptr) && rm.isEmpty())
+                              || (set.isEmpty() && rm.size() == 1 && rm[0].toString() == ptr));
+        if (!only) continue;
+        if (drop || (v.isNull() && !set.isEmpty())) { list.removeAt(i); return; }
+        e.remove(QStringLiteral("set"));
+        e.remove(QStringLiteral("remove"));
+        if (v.isNull()) e[QStringLiteral("remove")] = QJsonArray{ptr};
+        else e[QStringLiteral("set")] = QJsonObject{{ptr, v}};
+        list[i] = e;
+        return;
+    }
+    if (drop) return;
+    list.append(v.isNull() ? QJsonObject{{"remove", QJsonArray{ptr}}} : QJsonObject{{"set", QJsonObject{{ptr, v}}}});
+}
+
+bool ThemeStore::recordPalette(const QVariantMap& set, const QStringList& unset) {
+    if (!recordAdvanced_ || wornColour().isEmpty()) return false;
+    QJsonArray list = wornAdvanced();
+    QVariantMap over = settings_->uiGet(QStringLiteral("paletteOverrides"), QVariantMap{}).toMap();
+    for (auto it = set.constBegin(); it != set.constEnd(); ++it) {
+        recordInto(list, pointerOf(it.key()), QJsonValue::fromVariant(it.value()));
+        over.remove(it.key());
+    }
+    for (const QString& k : unset) {
+        recordInto(list, pointerOf(k), QJsonValue(), true);
+        over.remove(k);
+    }
+    writeAdvanced(list, {{QStringLiteral("paletteOverrides"), over}});
+    return true;
+}
+
+void ThemeStore::setRecordAdvanced(bool on) {
+    if (on == recordAdvanced_) return;
+    recordAdvanced_ = on;
+    emit recordAdvancedChanged();
+    // what the editors read switches between the authored and the recorded settings
+    emit settingsChanged();
+}
+
+QVariantList ThemeStore::advancedEntries() const {
+    const QString tr = advancedTransparency(), mode = wornKind();
+    QVariantList out;
+    const QJsonArray list = wornAdvanced();
+    for (qsizetype i = 0; i < list.size(); ++i) {
+        QVariantMap m = list[i].toObject().toVariantMap();
+        m[QStringLiteral("index")] = int(i);
+        m[QStringLiteral("holds")] = ThemePresets::holds(list[i].toObject().value(QStringLiteral("when")).toObject(), tr, mode);
+        out << m;
+    }
+    return out;
+}
+
+bool ThemeStore::advancedAt(const QJsonArray& list, int index, const QVariantMap& entry) {
+    if (index < 0 || index >= list.size()) return false;
+    if (entry.isEmpty()) return true;
+    QVariantMap e = unwrapJs(entry).toMap();
+    e.remove(QStringLiteral("index"));
+    e.remove(QStringLiteral("holds"));
+    return QJsonObject::fromVariantMap(e) == list[index].toObject();
+}
+
+void ThemeStore::setAdvancedWhen(int index, const QVariantMap& when, const QVariantMap& entry) {
+    QJsonArray list = wornAdvanced();
+    if (!advancedAt(list, index, entry)) return;
+    const QVariantMap in = unwrapJs(when).toMap();
+    QJsonObject w;
+    const QVariant t = in.value(QStringLiteral("transparency"));
+    if (t.typeId() == QMetaType::QString && !t.toString().isEmpty()) w["transparency"] = t.toString();
+    else if (t.canConvert<QVariantList>() && t.typeId() != QMetaType::QString) {
+        QJsonArray ids;
+        for (const QVariant& v : t.toList()) if (!v.toString().isEmpty() && !ids.contains(v.toString())) ids << v.toString();
+        if (ids.size() == 1) w["transparency"] = ids[0];
+        else if (!ids.isEmpty()) w["transparency"] = ids;
+    }
+    const QString mode = in.value(QStringLiteral("mode")).toString();
+    if (mode == QLatin1String("light") || mode == QLatin1String("dark")) w["mode"] = mode;
+    QJsonObject e = list[index].toObject();
+    if (w.isEmpty()) e.remove(QStringLiteral("when")); else e[QStringLiteral("when")] = w;
+    list[index] = e;
+    EditStep step(this);
+    writeAdvanced(list);
+}
+
+void ThemeStore::removeAdvanced(int index, const QVariantMap& entry) {
+    QJsonArray list = wornAdvanced();
+    if (!advancedAt(list, index, entry)) return;
+    list.removeAt(index);
+    EditStep step(this);
+    writeAdvanced(list);
+}
+
+// What is on screen as a colour preset over the theme: every tint it has, the
+// worn preset's refs with each palette edit following a tint as a ref of its
+// own, and anything else (a fill, a scope's tints, an added tint) as an
+// advanced entry after the worn preset's.
+QJsonObject ThemeStore::currentColourBody() const {
+    const QJsonObject theme = findTheme(activeId_);
+    const QJsonObject cp = ThemePresets::findPreset(ThemePresets::colourPresets(theme), wornColour());
+    // the tints as the preset gives them, a borrowed palette's included, and as
+    // its advanced entries leave them: a tint still at the latter is unedited
+    QHash<QString, QJsonObject> base, drawn;
+    for (const QJsonValue& v : wornBase().value("tints").toArray()) base.insert(v.toObject().value("id").toString(), v.toObject());
+    for (const QJsonValue& v : wornTheme().value("tints").toArray()) drawn.insert(v.toObject().value("id").toString(), v.toObject());
+    QJsonArray adv = wornAdvanced();
+    QJsonObject tints;
+    for (const QJsonValue& v : currentTints()) {
+        QJsonObject t = v.toObject();
+        const QString id = t.value("id").toString();
+        if (id == ThemeFormat::kAllShiftId) continue;
+        if (base.contains(id)) {
+            if (drawn.value(id) == t) t = base.value(id);
+            // colour always; shift, layers, apply, position and name where they differ from the theme's
+            const QJsonObject was = base.value(id);
+            QJsonObject e{{"colour", t.value("colour")}};
+            if (t.contains("shift")) e["shift"] = t.value("shift");
+            for (auto f = t.constBegin(); f != t.constEnd(); ++f)
+                if (f.key() != QLatin1String("id") && !e.contains(f.key()) && was.value(f.key()) != f.value()) e[f.key()] = f.value();
+            for (auto f = was.constBegin(); f != was.constEnd(); ++f)
+                if (f.key() != QLatin1String("id") && !t.contains(f.key())) e[f.key()] = QJsonValue::Null;
+            tints[id] = e.size() == 1 ? e.value("colour") : QJsonValue(e);
+        } else if (drawn.contains(id)) {
+            // a tint the preset adds: all of it
+            t.remove("id");
+            tints[id] = t;
+        } else {
+            adv.append(QJsonObject{{"add", QJsonObject{{"/tints/-", t}}}});
+        }
+    }
+    QJsonObject refs = cp.value("refs").toObject();
+    const QJsonObject tree = themeTree(wornTheme());
+    const auto advSets = [&adv](const QString& ptr) {
+        for (const QJsonValue& e : adv) if (e.toObject().value("set").toObject().contains(ptr)) return true;
+        return false;
+    };
+    const QVariantMap over = settings_->uiGet(QStringLiteral("paletteOverrides"), QVariantMap{}).toMap();
+    for (auto it = over.constBegin(); it != over.constEnd(); ++it) {
+        const QString ptr = pointerOf(it.key());
+        const QJsonValue v = QJsonValue::fromVariant(it.value());
+        if (!it.key().startsWith(QLatin1Char('@')) && v.isObject() && v.toObject().value("tint").isObject()
+            && tree.contains(it.key()) && !advSets(ptr)) {
+            const auto bare = [](const QJsonValue& x) {
+                QJsonObject o = x.isObject() ? x.toObject() : QJsonObject{};
+                o.remove("tint");
+                o.remove("colour");
+                return o;
+            };
+            if (bare(v) == bare(tree.value(it.key()))) {
+                refs[ptr.startsWith(QLatin1String("/palette")) ? ptr.mid(8) : ptr] = v.toObject().value("tint");
+                continue;
+            }
+        }
+        recordInto(adv, ptr, v);
+    }
+    QJsonObject body{{"tints", tints}};
+    if (!refs.isEmpty()) body["refs"] = refs;
+    if (!adv.isEmpty()) body["advanced"] = adv;
+    return body;
+}
+
+QJsonObject ThemeStore::currentTransparencyBody() const {
+    const QJsonObject own = merged(defaults_, wornBaseSettings());
+    QJsonObject body;
+    for (const QString& k : uiTransparencyKeys()) {
+        if (settings_->uiHas(k)) body[k] = uiOver(settings_, k, own.value(k));
+        else if (own.contains(k)) body[k] = own.value(k);
+    }
+    return body;
+}
+
+void ThemeStore::settleColourEdits(const QString& leftId, QVariantMap patch) {
+    QJsonObject shift;
+    if (settings_->uiHas(QStringLiteral("tints")))
+        for (const QJsonValue& v : currentTints())
+            if (v.toObject().value("id").toString() == ThemeFormat::kAllShiftId) shift = v.toObject();
+    QVariantMap all = settings_->uiGet(QStringLiteral("presetEdits"), QVariantMap{}).toMap();
+    QVariantMap mine = all.value(activeId_).toMap();
+    dropColourEdits(mine, leftId);
+    if (mine.isEmpty()) all.remove(activeId_); else all[activeId_] = mine;
+    patch[QStringLiteral("presetEdits")] = all;
+    patch[QStringLiteral("paletteOverrides")] = QVariantMap{};
+    settings_->uiApply(patch, {QStringLiteral("tints")});
+    rewear();
+    applyPalette();
+    rebuildSettings();
+    // All colours is the user's, never a preset's: it stays an edit
+    if (!shift.isEmpty()) {
+        QJsonArray list = baseTints(activeId_);
+        if (!list.isEmpty() && list[0].toObject().value("id").toString() == ThemeFormat::kAllShiftId) list[0] = shift;
+        else list.prepend(shift);
+        writeTints(list);
+    }
+}
+
+QString ThemeStore::saveColourPreset(const QString& name, const QString& mode) {
+    if (meloRefuseFromPlugin("ThemeBackend.saveColourPreset")) return {};
+    const QString n = name.trimmed();
+    const QJsonObject theme = findTheme(activeId_);
+    if (n.isEmpty() || theme.isEmpty()) return {};
+    const QString kind = mode == QLatin1String("light") ? QStringLiteral("light") : QStringLiteral("dark");
+    EditStep step(this);
+    const QString left = wornColour();
+    QJsonObject body = currentColourBody();
+    QJsonArray list = ThemePresets::colourPresets(theme);
+    QJsonObject def = ThemePresets::defaults(theme);
+    if (list.isEmpty()) {
+        // the theme's own look stays wearable beside it
+        const QString own = freePresetId(QStringLiteral("colours"), theme.value("name").toString());
+        list.append(QJsonObject{{"id", own}, {"name", theme.value("name").toString()}, {"mode", wornKind()}});
+        def["colours"] = own;
+        if (theme.value("builtIn").toBool()) storePreset(QStringLiteral("colours"), list[0].toObject(), {}, def);
+    }
+    QString id = freePresetId(QStringLiteral("colours"), n);
+    for (int k = 2; presetIndex(list, id) >= 0; ++k) id = freePresetId(QStringLiteral("colours"), n) + QStringLiteral("-%1").arg(k);
+    body["id"] = id;
+    body["name"] = n;
+    body["mode"] = kind;
+    storePreset(QStringLiteral("colours"), body, list, def);
+    QVariantMap picks = settings_->uiGet(QStringLiteral("themePresets"), QVariantMap{}).toMap();
+    QVariantMap mine = picks.value(activeId_).toMap();
+    mine[kind] = id;
+    picks[activeId_] = mine;
+    QVariantMap patch{{QStringLiteral("themePresets"), picks}};
+    if (colourMode() != QLatin1String("auto") && colourMode() != kind) patch[QStringLiteral("colourMode")] = kind;
+    settleColourEdits(left, patch);
+    return id;
+}
+
+QString ThemeStore::saveTransparencyPreset(const QString& name) {
+    if (meloRefuseFromPlugin("ThemeBackend.saveTransparencyPreset")) return {};
+    const QString n = name.trimmed();
+    const QJsonObject theme = findTheme(activeId_);
+    if (n.isEmpty() || theme.isEmpty()) return {};
+    EditStep step(this);
+    QJsonObject body = currentTransparencyBody();
+    QJsonArray list = ThemePresets::transparencyPresets(theme);
+    QJsonObject def = ThemePresets::defaults(theme);
+    if (list.isEmpty()) {
+        QJsonObject own{{"id", freePresetId(QStringLiteral("transparency"), theme.value("name").toString())},
+                        {"name", theme.value("name").toString()}};
+        const QJsonObject ts = merged(defaults_, themeSettingsOf(theme));
+        for (const QString& k : uiTransparencyKeys()) if (ts.contains(k)) own[k] = ts.value(k);
+        def["transparency"] = own.value("id");
+        list.append(own);
+        if (theme.value("builtIn").toBool()) storePreset(QStringLiteral("transparency"), own, {}, def);
+    }
+    QString id = freePresetId(QStringLiteral("transparency"), n);
+    for (int k = 2; presetIndex(list, id) >= 0; ++k) id = freePresetId(QStringLiteral("transparency"), n) + QStringLiteral("-%1").arg(k);
+    body["id"] = id;
+    body["name"] = n;
+    storePreset(QStringLiteral("transparency"), body, list, def);
+    QVariantMap picks = settings_->uiGet(QStringLiteral("themePresets"), QVariantMap{}).toMap();
+    QVariantMap mine = picks.value(activeId_).toMap();
+    mine[QStringLiteral("transparency")] = id;
+    picks[activeId_] = mine;
+    settings_->uiApply({{QStringLiteral("themePresets"), picks}}, uiTransparencyKeys());
+    rewear();
+    rebuildSettings();
+    return id;
+}
+
+void ThemeStore::updatePreset(const QString& kind, const QString& id) {
+    if (meloRefuseFromPlugin("ThemeBackend.updatePreset")) return;
+    if (!userPreset(kind, id)) return;
+    const QJsonObject theme = findTheme(activeId_);
+    const QJsonArray list = presetsOfKind(theme, kind);
+    QJsonObject p = list[presetIndex(list, id)].toObject();
+    EditStep step(this);
+    if (kind == QLatin1String("colours")) {
+        if (wornColour() != id) return;
+        const QJsonObject body = currentColourBody();
+        for (const char* k : {"tints", "refs", "advanced"}) p.remove(QLatin1String(k));
+        for (auto it = body.constBegin(); it != body.constEnd(); ++it) p[it.key()] = it.value();
+        storePreset(kind, p, list);
+        settleColourEdits(id, {});
+        return;
+    }
+    if (wornTransparency() != id) return;
+    const QJsonObject body = currentTransparencyBody();
+    for (auto it = body.constBegin(); it != body.constEnd(); ++it) p[it.key()] = it.value();
+    storePreset(kind, p, list);
+    settings_->uiApply({}, uiTransparencyKeys());
+    rewear();
+    rebuildSettings();
+}
+
+void ThemeStore::setPresetMode(const QString& id, const QString& mode) {
+    if (mode != QLatin1String("light") && mode != QLatin1String("dark")) return;
+    if (!userPreset(QStringLiteral("colours"), id)) return;
+    const QJsonArray list = ThemePresets::colourPresets(findTheme(activeId_));
+    QJsonObject p = list[presetIndex(list, id)].toObject();
+    if (p.value("mode").toString() == mode) return;
+    EditStep step(this);
+    const bool worn = wornColour() == id;
+    p["mode"] = mode;
+    storePreset(QStringLiteral("colours"), p, list);
+    QVariantMap picks = settings_->uiGet(QStringLiteral("themePresets"), QVariantMap{}).toMap();
+    QVariantMap mine = picks.value(activeId_).toMap();
+    for (const QString& k : {QStringLiteral("light"), QStringLiteral("dark")})
+        if (k != mode && mine.value(k).toString() == id) mine.remove(k);
+    mine[mode] = id;
+    picks[activeId_] = mine;
+    QVariantMap patch{{QStringLiteral("themePresets"), picks}};
+    // it stays worn: Mode follows it, as a pick in the other row does
+    if (worn && colourMode() != QLatin1String("auto")) patch[QStringLiteral("colourMode")] = mode;
+    wearPicks(patch);
+}
+
+void ThemeStore::setDefaultPreset(const QString& kind, const QString& id) {
+    if (meloRefuseFromPlugin("ThemeBackend.setDefaultPreset")) return;
+    const QJsonObject theme = findTheme(activeId_);
+    if (!isThemePresetKind(kind) || theme.value("builtIn").toBool()) return;
+    const QJsonArray list = presetsOfKind(theme, kind);
+    const qsizetype at = presetIndex(list, id);
+    if (at < 0) return;
+    QJsonObject def = ThemePresets::defaults(theme);
+    if (kind == QLatin1String("transparency")) {
+        def["transparency"] = id;
+    } else {
+        def["colours"] = id;
+        const QString m = list[at].toObject().value("mode").toString();
+        if (m == QLatin1String("light") || m == QLatin1String("dark")) def[m] = id;
+        else { def["light"] = id; def["dark"] = id; }
+    }
+    writePresets(kind, list, def, true);
+}
+
+// the worn transparency under Amount and Transparency effects, and the Blur mode
+QVariantMap ThemeStore::withDrawn(const QVariantMap& m) const {
+    // A surface the palette sets but the map does not name is opaque: filled
+    // here, so QML reads every role from the map.
+    QJsonObject op = QJsonObject::fromVariantMap(m.value(QStringLiteral("opacity")).toMap());
+    const QJsonObject pal = rawPalette();
+    for (const QString& r : ThemeFormat::surfaceRoles())
+        if (!ThemeFormat::isFloatingRole(r) && !op.contains(r) && pal.contains(r) && !pal.value(r).isNull()) op[r] = 1.0;
+    QJsonObject s{{"opacity", op}, {"menuBlur", QJsonValue::fromVariant(m.value(QStringLiteral("menuBlur")))},
+                  {"blur", m.value(QStringLiteral("blur"), false).toBool()}};
+    const double amount = std::clamp(settings_->uiGet(QStringLiteral("transparencyAmount"), 1.0).toDouble(), 0.0, 2.0);
+    const ThemePresets::Drawn d = ThemePresets::drawnTransparency(s, amount, effectsOn());
+    QVariantMap out = m;
+    if (m.contains(QStringLiteral("opacity")) || !op.isEmpty()) out[QStringLiteral("opacity")] = d.opacity.toVariantMap();
+    out[QStringLiteral("groundLevel")] = d.ground;
+    static const QStringList kModes{"always", "focus", "unfocus", "hover", "away", "off"};
+    QString mode = settings_->uiGet(QStringLiteral("blurMode"), QStringLiteral("focus")).toString();
+    if (!kModes.contains(mode)) mode = QStringLiteral("focus");
+    out[QStringLiteral("glassBlur")] = d.blur ? mode : QStringLiteral("off");
+    out[QStringLiteral("menuBlur")] = d.menuBlur ? QStringLiteral("on") : QStringLiteral("off");
+    return out;
+}

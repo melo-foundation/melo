@@ -8,11 +8,13 @@
 #include <cstdio>
 #include <cstring>
 #include <thread>
+#include "../core/HeapTrim.h"
 #include "../core/LogClock.h"
 
 static std::mutex s_teardownMutex;
 static std::condition_variable s_teardownsCv;
 static int s_teardownsActive = 0;
+static std::atomic<int> s_livePipelines{0};
 
 // videoconvert's library core, for a renderer that cannot draw planes.
 struct VideoDeck::RgbaConverter {
@@ -76,6 +78,8 @@ VideoDeck::VideoDeck(const std::string& uri, Output out) {
     name_ = nm("vdeck");
     builtMs_ = meloLogMs();
     pipeline_ = gst_pipeline_new(name_.c_str());
+    ++s_livePipelines;
+    g_object_weak_ref(G_OBJECT(pipeline_), [](gpointer, GObject*) { --s_livePipelines; }, nullptr);
     GstElement* decode = gst_element_factory_make("uridecodebin", nm("vdec").c_str());
     queue_ = gst_element_factory_make("queue", nm("vq").c_str());
     GstElement* convert = gst_element_factory_make("videoconvert", nm("vconv").c_str());
@@ -107,10 +111,13 @@ VideoDeck::VideoDeck(const std::string& uri, Output out) {
                       &VideoDeck::flushProbe, newLiveRef(), &VideoDeck::releaseLiveRef);
     gst_object_unref(sinkPad);
 
-    // Nobody watches this bus: only errors are kept, for failed().
+    // Nobody watches this bus: only errors are kept, for failed(). A dropped message is
+    // the handler's to unref; a leaked one holds its element, and so the pipeline and its decoder.
     bus_ = gst_element_get_bus(pipeline_);
     gst_bus_set_sync_handler(bus_, [](GstBus*, GstMessage* m, gpointer) {
-        return GST_MESSAGE_TYPE(m) == GST_MESSAGE_ERROR ? GST_BUS_PASS : GST_BUS_DROP;
+        if (GST_MESSAGE_TYPE(m) == GST_MESSAGE_ERROR) return GST_BUS_PASS;
+        gst_message_unref(m);
+        return GST_BUS_DROP;
     }, nullptr, nullptr);
 
     // live before PAUSED: the preroll can arrive before the constructor returns
@@ -293,10 +300,16 @@ VideoDeck::~VideoDeck() {
         gst_element_set_state(pipeline, GST_STATE_NULL);
         gst_object_unref(bus);
         gst_object_unref(pipeline);
-        std::lock_guard<std::mutex> l(s_teardownMutex);
-        if (--s_teardownsActive == 0) s_teardownsCv.notify_all();
+        std::unique_lock<std::mutex> l(s_teardownMutex);
+        if (--s_teardownsActive > 0) return;
+        s_teardownsCv.notify_all();
+        l.unlock();
+        // its frames and decoder buffers go back to the system: 25-30 MB a track change
+        meloTrimHeap();
     }).detach();
 }
+
+int VideoDeck::livePipelines() { return s_livePipelines.load(); }
 
 void VideoDeck::joinAllTeardowns() {
     std::unique_lock<std::mutex> l(s_teardownMutex);

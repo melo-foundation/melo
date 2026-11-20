@@ -26,11 +26,7 @@ var ELEMENTS = [
         { k: "cornerStyle", l: "Corners", kind: "select", options: [
             { value: "rounded", label: "Rounded" }, { value: "squared", label: "Squared" } ] },
         { k: "windowRadius", l: "Corner radius", kind: "slider", from: 0, to: 16, step: 1 },
-        { k: "opacityScale", l: "Opacity", kind: "opacity", from: 0.1, to: 1, step: 0.05 },
-        { k: "glassBlur", l: "Blur", kind: "select", options: [
-            { value: "off", label: "Off" }, { value: "always", label: "Always" },
-            { value: "hover", label: "On hover" }, { value: "away", label: "When away" },
-            { value: "focus", label: "When focused" }, { value: "unfocus", label: "On focus loss" } ] } ] },
+        { k: "blur", l: "Blur", kind: "toggle" } ] },
 
     { id: "window", label: "Window", parent: "theme",
       roles: [ { r: "window", l: "Ground" }, { r: "page", l: "Page" }, { r: "border", l: "Border" },
@@ -232,8 +228,7 @@ var ELEMENTS = [
       keys: [ { k: "glyphSize", l: "Size", kind: "slider", from: 8, to: 28, step: 1 } ] },
 
     { id: "transparency", label: "Transparency", parent: "theme", roles: [],
-      keys: [ { k: "opacityScale", l: "Master opacity", kind: "opacity", from: 0.1, to: 1, step: 0.05 },
-              { k: "glassContrast", l: "Glass contrast", kind: "slider", from: -2, to: 2, step: 0.05 },
+      keys: [ { k: "glassContrast", l: "Glass contrast", kind: "slider", from: -2, to: 2, step: 0.05 },
               { k: "glassSaturation", l: "Glass saturation", kind: "slider", from: 0, to: 2, step: 0.05 },
               { k: "videoOpacityMode", l: "Video", kind: "select", options: opacityModes },
               { k: "videoOpacity", l: "Video opacity", kind: "slider", from: 0, to: 1, step: 0.05 },

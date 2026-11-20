@@ -204,7 +204,7 @@ qt_add_executable(melo
     src/core/ThemeStore.cpp
     src/core/ThemeAssets.cpp src/core/PictureBake.cpp
     src/core/ThemeAssets.h
-    src/core/ThemeFormat.cpp src/core/ThemeTree.cpp
+    src/core/ThemeFormat.cpp src/core/ThemePresets.cpp src/core/ThemeMigration.cpp src/core/LegacyThemes.cpp src/core/ThemeTree.cpp
     src/core/LibraryStore.cpp
     src/core/SubscriptionStore.cpp
     src/core/SubscriptionReader.cpp
@@ -463,7 +463,7 @@ if(MELO_STATIC_QT)
     endif()
 endif()
 if(WIN32)
-    target_link_libraries(melo PRIVATE user32 dwmapi)
+    target_link_libraries(melo PRIVATE user32 dwmapi advapi32)
     # GUI subsystem: no console window flashing up behind the app
     set_property(TARGET melo PROPERTY WIN32_EXECUTABLE ON)
 endif()
@@ -664,6 +664,12 @@ if(Qt6Test_FOUND)
     target_link_libraries(tst_themeformat PRIVATE Qt6::Core Qt6::Test)
     add_test(NAME themeformat COMMAND tst_themeformat)
 
+    add_executable(tst_themepresets tests/cpp/tst_themepresets.cpp src/core/ThemePresets.cpp
+        src/core/ThemeFormat.cpp src/core/ThemeTree.cpp)
+    target_include_directories(tst_themepresets PRIVATE src/core)
+    target_link_libraries(tst_themepresets PRIVATE Qt6::Gui Qt6::Test)
+    add_test(NAME themepresets COMMAND tst_themepresets)
+
     # a grey tinted keeps its luminance; a colour's own tint gives it back
     add_executable(tst_tint tests/cpp/tst_tint.cpp src/core/ThemeFormat.cpp src/core/ThemeTree.cpp)
     target_include_directories(tst_tint PRIVATE src/core)
@@ -688,7 +694,7 @@ if(Qt6Test_FOUND)
         tests/cpp/tst_themeswatches.cpp
         src/core/ThemeStore.cpp
         src/core/ThemeAssets.cpp src/core/PictureBake.cpp src/plugins/ZipReader.cpp src/plugins/ZipWriter.cpp
-        src/core/ThemeFormat.cpp src/core/ThemeTree.cpp
+        src/core/ThemeFormat.cpp src/core/ThemePresets.cpp src/core/ThemeMigration.cpp src/core/LegacyThemes.cpp src/core/ThemeTree.cpp
         src/core/SettingsStore.cpp
         src/core/LogFile.cpp
         src/rpc/SidecarService.cpp
@@ -696,6 +702,7 @@ if(Qt6Test_FOUND)
         src/rpc/RpcClient.cpp
         src/rpc/NodeBootstrap.cpp)
     target_include_directories(tst_themeswatches PRIVATE src/core src/rpc)
+    target_compile_definitions(tst_themeswatches PRIVATE MELO_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
     target_link_libraries(tst_themeswatches PRIVATE Qt6::Gui Qt6::Qml Qt6::Test)
     add_test(NAME themeswatches COMMAND tst_themeswatches)
 
@@ -704,7 +711,7 @@ if(Qt6Test_FOUND)
         tests/cpp/tst_themeassets.cpp
         src/core/ThemeStore.cpp
         src/core/ThemeAssets.cpp src/core/PictureBake.cpp src/plugins/ZipReader.cpp src/plugins/ZipWriter.cpp
-        src/core/ThemeFormat.cpp src/core/ThemeTree.cpp
+        src/core/ThemeFormat.cpp src/core/ThemePresets.cpp src/core/ThemeMigration.cpp src/core/LegacyThemes.cpp src/core/ThemeTree.cpp
         src/core/SettingsStore.cpp
         src/core/LogFile.cpp
         src/rpc/SidecarService.cpp
@@ -731,7 +738,7 @@ if(Qt6Test_FOUND)
         tests/cpp/tst_themebuiltin.cpp
         src/core/ThemeStore.cpp
         src/core/ThemeAssets.cpp src/core/PictureBake.cpp src/plugins/ZipReader.cpp src/plugins/ZipWriter.cpp
-        src/core/ThemeFormat.cpp src/core/ThemeTree.cpp
+        src/core/ThemeFormat.cpp src/core/ThemePresets.cpp src/core/ThemeMigration.cpp src/core/LegacyThemes.cpp src/core/ThemeTree.cpp
         src/core/SettingsStore.cpp
         src/core/LogFile.cpp
         src/rpc/SidecarService.cpp
@@ -745,12 +752,72 @@ if(Qt6Test_FOUND)
     set_tests_properties(themebuiltin PROPERTIES
         ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 
+    # Modern worn with an old built-in's presets draws that built-in exactly
+    add_executable(tst_thememodern
+        tests/cpp/tst_thememodern.cpp
+        src/core/ThemeStore.cpp
+        src/core/ThemeAssets.cpp src/core/PictureBake.cpp src/plugins/ZipReader.cpp src/plugins/ZipWriter.cpp
+        src/core/ThemeFormat.cpp src/core/ThemePresets.cpp src/core/ThemeMigration.cpp src/core/LegacyThemes.cpp src/core/ThemeTree.cpp
+        src/core/SettingsStore.cpp
+        src/core/LogFile.cpp
+        src/rpc/SidecarService.cpp
+        src/rpc/SidecarProcess.cpp
+        src/rpc/RpcClient.cpp
+        src/rpc/NodeBootstrap.cpp)
+    target_include_directories(tst_thememodern PRIVATE src/core src/rpc)
+    target_compile_definitions(tst_thememodern PRIVATE MELO_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
+    target_link_libraries(tst_thememodern PRIVATE Qt6::Gui Qt6::Qml Qt6::Test)
+    add_test(NAME thememodern COMMAND tst_thememodern)
+    set_tests_properties(thememodern PROPERTIES
+        ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+
+    # an older melo's settings, migrated, draw what that melo drew
+    add_executable(tst_thememigration
+        tests/cpp/tst_thememigration.cpp
+        src/core/ThemeStore.cpp
+        src/core/ThemeAssets.cpp src/core/PictureBake.cpp src/plugins/ZipReader.cpp src/plugins/ZipWriter.cpp
+        src/core/ThemeFormat.cpp src/core/ThemePresets.cpp src/core/ThemeMigration.cpp src/core/LegacyThemes.cpp src/core/ThemeTree.cpp
+        src/core/SettingsStore.cpp
+        src/core/LogFile.cpp
+        src/rpc/SidecarService.cpp
+        src/rpc/SidecarProcess.cpp
+        src/rpc/RpcClient.cpp
+        src/rpc/NodeBootstrap.cpp)
+    target_include_directories(tst_thememigration PRIVATE src/core src/rpc)
+    target_compile_definitions(tst_thememigration PRIVATE MELO_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
+    target_link_libraries(tst_thememigration PRIVATE Qt6::Gui Qt6::Qml Qt6::Test)
+    add_test(NAME thememigration COMMAND tst_thememigration)
+    set_tests_properties(thememigration PROPERTIES
+        ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+
+    # the worn presets: picks, Light/Dark/Auto, Custom per preset, the global modifiers
+    add_executable(tst_themepresetsstore
+        tests/cpp/tst_themepresetsstore.cpp
+        src/core/ThemeStore.cpp
+        src/core/ThemeAssets.cpp src/core/PictureBake.cpp src/plugins/ZipReader.cpp src/plugins/ZipWriter.cpp
+        src/core/ThemeFormat.cpp src/core/ThemePresets.cpp src/core/ThemeMigration.cpp src/core/LegacyThemes.cpp src/core/ThemeTree.cpp
+        src/core/SettingsStore.cpp
+        src/core/LogFile.cpp
+        src/rpc/SidecarService.cpp
+        src/rpc/SidecarProcess.cpp
+        src/rpc/RpcClient.cpp
+        src/rpc/NodeBootstrap.cpp)
+    target_include_directories(tst_themepresetsstore PRIVATE src/core src/rpc)
+    target_compile_definitions(tst_themepresetsstore PRIVATE MELO_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
+    target_link_libraries(tst_themepresetsstore PRIVATE Qt6::Gui Qt6::Qml Qt6::Test)
+    # offscreen ignores setColorScheme: the test puts in a theme that takes it
+    find_package(Qt6 REQUIRED COMPONENTS GuiPrivate)
+    target_link_libraries(tst_themepresetsstore PRIVATE Qt6::GuiPrivate)
+    add_test(NAME themepresetsstore COMMAND tst_themepresetsstore)
+    set_tests_properties(themepresetsstore PROPERTIES
+        ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+
     # the draft: edits to any look part, Save adds parts, a switch drops edits
     add_executable(tst_themedraft
         tests/cpp/tst_themedraft.cpp
         src/core/ThemeStore.cpp
         src/core/ThemeAssets.cpp src/core/PictureBake.cpp src/plugins/ZipReader.cpp src/plugins/ZipWriter.cpp
-        src/core/ThemeFormat.cpp src/core/ThemeTree.cpp
+        src/core/ThemeFormat.cpp src/core/ThemePresets.cpp src/core/ThemeMigration.cpp src/core/LegacyThemes.cpp src/core/ThemeTree.cpp
         src/core/SettingsStore.cpp
         src/core/LogFile.cpp
         src/rpc/SidecarService.cpp
@@ -768,7 +835,7 @@ if(Qt6Test_FOUND)
         tests/cpp/tst_themetree.cpp
         src/core/ThemeStore.cpp
         src/core/ThemeAssets.cpp src/core/PictureBake.cpp src/plugins/ZipReader.cpp src/plugins/ZipWriter.cpp
-        src/core/ThemeFormat.cpp src/core/ThemeTree.cpp
+        src/core/ThemeFormat.cpp src/core/ThemePresets.cpp src/core/ThemeMigration.cpp src/core/LegacyThemes.cpp src/core/ThemeTree.cpp
         src/core/SettingsStore.cpp
         src/core/LogFile.cpp
         src/rpc/SidecarService.cpp
@@ -789,7 +856,7 @@ if(Qt6Test_FOUND)
         src/core/PreviewStore.cpp
         src/core/ThemeStore.cpp
         src/core/ThemeAssets.cpp src/core/PictureBake.cpp src/plugins/ZipReader.cpp src/plugins/ZipWriter.cpp
-        src/core/ThemeFormat.cpp src/core/ThemeTree.cpp
+        src/core/ThemeFormat.cpp src/core/ThemePresets.cpp src/core/ThemeMigration.cpp src/core/LegacyThemes.cpp src/core/ThemeTree.cpp
         src/core/SettingsStore.cpp
         src/core/LogFile.cpp
         src/rpc/SidecarService.cpp
@@ -807,7 +874,7 @@ if(Qt6Test_FOUND)
         tests/cpp/tst_earlysettings.cpp
         src/core/ThemeStore.cpp
         src/core/ThemeAssets.cpp src/core/PictureBake.cpp src/plugins/ZipReader.cpp src/plugins/ZipWriter.cpp
-        src/core/ThemeFormat.cpp src/core/ThemeTree.cpp
+        src/core/ThemeFormat.cpp src/core/ThemePresets.cpp src/core/ThemeMigration.cpp src/core/LegacyThemes.cpp src/core/ThemeTree.cpp
         src/core/SettingsStore.cpp
         src/core/LogFile.cpp
         src/rpc/SidecarService.cpp
@@ -815,6 +882,7 @@ if(Qt6Test_FOUND)
         src/rpc/RpcClient.cpp
         src/rpc/NodeBootstrap.cpp)
     target_include_directories(tst_earlysettings PRIVATE src/core src/rpc)
+    target_compile_definitions(tst_earlysettings PRIVATE MELO_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
     target_link_libraries(tst_earlysettings PRIVATE Qt6::Gui Qt6::Qml Qt6::Test)
     add_test(NAME earlysettings COMMAND tst_earlysettings)
     set_tests_properties(earlysettings PROPERTIES
@@ -824,7 +892,7 @@ if(Qt6Test_FOUND)
         tests/cpp/tst_themedefault.cpp
         src/core/ThemeStore.cpp
         src/core/ThemeAssets.cpp src/core/PictureBake.cpp src/plugins/ZipReader.cpp src/plugins/ZipWriter.cpp
-        src/core/ThemeFormat.cpp src/core/ThemeTree.cpp
+        src/core/ThemeFormat.cpp src/core/ThemePresets.cpp src/core/ThemeMigration.cpp src/core/LegacyThemes.cpp src/core/ThemeTree.cpp
         src/core/SettingsStore.cpp
         src/core/LogFile.cpp
         src/rpc/SidecarService.cpp
@@ -832,6 +900,7 @@ if(Qt6Test_FOUND)
         src/rpc/RpcClient.cpp
         src/rpc/NodeBootstrap.cpp)
     target_include_directories(tst_themedefault PRIVATE src/core src/rpc)
+    target_compile_definitions(tst_themedefault PRIVATE MELO_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
     target_link_libraries(tst_themedefault PRIVATE Qt6::Gui Qt6::Qml Qt6::Test)
     add_test(NAME themedefault COMMAND tst_themedefault)
     set_tests_properties(themedefault PROPERTIES
@@ -1241,6 +1310,15 @@ if(Qt6Test_FOUND)
     add_test(NAME appimageupdate COMMAND tst_appimageupdate)
 
     # the Check for updates rows exist only in an AppImage
+    # First run's Player row and the swatch rows over a stand-in theme store
+    add_executable(tst_onboardingwindow tests/cpp/tst_onboardingwindow.cpp)
+    target_compile_definitions(tst_onboardingwindow PRIVATE
+        MELO_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
+    target_link_libraries(tst_onboardingwindow PRIVATE Qt6::Gui Qt6::Qml Qt6::Quick Qt6::Test)
+    add_test(NAME onboardingwindow COMMAND tst_onboardingwindow)
+    set_tests_properties(onboardingwindow PROPERTIES
+        ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+
     add_executable(tst_updaterows tests/cpp/tst_updaterows.cpp)
     target_include_directories(tst_updaterows PRIVATE src/core)
     target_compile_definitions(tst_updaterows PRIVATE
@@ -1442,7 +1520,7 @@ if(Qt6Test_FOUND)
         src/core/SettingsStore.cpp
         src/core/ThemeStore.cpp
         src/core/ThemeAssets.cpp src/core/PictureBake.cpp src/plugins/ZipReader.cpp src/plugins/ZipWriter.cpp
-        src/core/ThemeFormat.cpp
+        src/core/ThemeFormat.cpp src/core/ThemePresets.cpp src/core/ThemeMigration.cpp src/core/LegacyThemes.cpp
         src/core/ThemeTree.cpp
         src/core/LogFile.cpp
         src/rpc/SidecarService.cpp

@@ -1,0 +1,4144 @@
+{
+    "id": "gel",
+    "layouts": {
+        "gel-player": {
+            "height": 90,
+            "id": "gel-player",
+            "name": "Gel",
+            "pad": 12,
+            "rowGap": 3,
+            "rows": [
+                {
+                    "cells": [
+                        {
+                            "h": 24,
+                            "r": 0,
+                            "type": "thumb",
+                            "w": 24
+                        },
+                        {
+                            "artist": "inline",
+                            "flex": 1,
+                            "lines": 1,
+                            "size": 12,
+                            "type": "title"
+                        },
+                        {
+                            "sep": " / ",
+                            "size": 11,
+                            "type": "time"
+                        }
+                    ],
+                    "gap": 8,
+                    "height": 24
+                },
+                {
+                    "cells": [
+                        {
+                            "bubble": false,
+                            "flex": 1,
+                            "h": 16,
+                            "hover": 10,
+                            "radius": 0,
+                            "track": 10,
+                            "type": "scrub"
+                        }
+                    ],
+                    "gap": 0,
+                    "height": 16
+                },
+                {
+                    "cells": [
+                        {
+                            "glyph": 18,
+                            "size": 28,
+                            "type": "prev"
+                        },
+                        {
+                            "glyph": 18,
+                            "size": 28,
+                            "type": "play"
+                        },
+                        {
+                            "glyph": 18,
+                            "size": 28,
+                            "type": "next"
+                        },
+                        {
+                            "flex": 1,
+                            "type": "spacer"
+                        },
+                        {
+                            "type": "volume",
+                            "w": 90
+                        },
+                        {
+                            "gap": 10,
+                            "id": "eq",
+                            "size": 26,
+                            "type": "button"
+                        },
+                        {
+                            "id": "queue",
+                            "size": 26,
+                            "type": "button"
+                        },
+                        {
+                            "id": "vis",
+                            "minWidth": 480,
+                            "size": 26,
+                            "type": "button"
+                        }
+                    ],
+                    "gap": 3,
+                    "height": 28
+                }
+            ],
+            "vcenter": true
+        }
+    },
+    "name": "Gel",
+    "palette": {
+        "accent": {
+            "layers": [
+                {
+                    "colour": "#72bbbb",
+                    "params": {
+                        "ambient": 0.4,
+                        "angle": 0,
+                        "colours": [
+                        ],
+                        "edge": 2,
+                        "edgeAuto": 0,
+                        "height": 1.1,
+                        "inset": 1,
+                        "scale": 1,
+                        "sharpness": 32,
+                        "shine": 0.45,
+                        "speed": 0
+                    },
+                    "source": "bevel",
+                    "space": "item",
+                    "tint": {
+                        "c": 1.692,
+                        "h": -0.647,
+                        "id": "aqua",
+                        "l": -0.078
+                    }
+                },
+                {
+                    "colour": "#a3dddd",
+                    "mask": "core",
+                    "maskDist": 2,
+                    "tint": {
+                        "c": 1.368,
+                        "h": -0.237,
+                        "id": "aqua",
+                        "l": 0.036
+                    }
+                },
+                {
+                    "colour": "#31bcbc",
+                    "mask": "core",
+                    "maskDist": 2,
+                    "opacity": 0.28,
+                    "params": {
+                        "angle": 90,
+                        "colours": [
+                        ],
+                        "scale": 1,
+                        "speed": 0
+                    },
+                    "source": "gloss",
+                    "space": "item",
+                    "tint": {
+                        "c": 0.892,
+                        "h": 0.178,
+                        "id": "display",
+                        "l": -0.018
+                    }
+                }
+            ]
+        },
+        "accentHover": {
+            "layers": [
+                {
+                    "colour": "#73bcbc",
+                    "params": {
+                        "ambient": 0.4,
+                        "angle": 0,
+                        "colours": [
+                        ],
+                        "edge": 2,
+                        "edgeAuto": 0,
+                        "height": 1.1,
+                        "inset": 0,
+                        "scale": 1,
+                        "sharpness": 32,
+                        "shine": 0.45,
+                        "speed": 0
+                    },
+                    "source": "bevel",
+                    "space": "item",
+                    "tint": {
+                        "c": 1.692,
+                        "h": -0.641,
+                        "id": "aqua",
+                        "l": -0.074
+                    }
+                },
+                {
+                    "colour": "#c0eded",
+                    "mask": "core",
+                    "maskDist": 2,
+                    "tint": {
+                        "c": 1.071,
+                        "h": 0.029,
+                        "id": "aqua",
+                        "l": 0.093
+                    }
+                },
+                {
+                    "colour": "#50cccc",
+                    "mask": "core",
+                    "maskDist": 2,
+                    "opacity": 0.28,
+                    "params": {
+                        "angle": 90,
+                        "colours": [
+                        ],
+                        "scale": 1,
+                        "speed": 0
+                    },
+                    "source": "gloss",
+                    "space": "item",
+                    "tint": {
+                        "c": 0.857,
+                        "h": 0.381,
+                        "id": "display",
+                        "l": 0.034
+                    }
+                }
+            ]
+        },
+        "border": {
+            "colour": "#b1bebe",
+            "tint": {
+                "dc": 0.01,
+                "hue": 196.867,
+                "id": "silver",
+                "l": -0.051
+            }
+        },
+        "borderStrong": {
+            "colour": "#4b9797",
+            "tint": {
+                "c": 1.743,
+                "h": -0.935,
+                "id": "aqua",
+                "l": -0.194
+            }
+        },
+        "button": {
+            "layers": [
+                {
+                    "colour": "#c8cccc",
+                    "params": {
+                        "ambient": 0.4,
+                        "angle": 0,
+                        "colours": [
+                        ],
+                        "edge": 2,
+                        "edgeAuto": 0,
+                        "height": 1.1,
+                        "inset": 0,
+                        "scale": 1,
+                        "sharpness": 32,
+                        "shine": 0.45,
+                        "speed": 0
+                    },
+                    "source": "bevel",
+                    "space": "item",
+                    "tint": {
+                        "dc": 0,
+                        "hue": 197.073,
+                        "id": "silver",
+                        "l": 0
+                    }
+                },
+                {
+                    "colour": "#e9e9e9",
+                    "mask": "core",
+                    "maskDist": 2,
+                    "tint": {
+                        "dc": -0.004,
+                        "hue": 89.876,
+                        "id": "silver",
+                        "l": 0.092
+                    }
+                }
+            ]
+        },
+        "buttonActive": {
+            "layers": [
+                {
+                    "colour": "#72bbbb",
+                    "params": {
+                        "ambient": 0.4,
+                        "angle": 0,
+                        "colours": [
+                        ],
+                        "edge": 2,
+                        "edgeAuto": 0,
+                        "height": 1.1,
+                        "inset": 1,
+                        "scale": 1,
+                        "sharpness": 32,
+                        "shine": 0.45,
+                        "speed": 0
+                    },
+                    "source": "bevel",
+                    "space": "item",
+                    "tint": {
+                        "c": 1.692,
+                        "h": -0.647,
+                        "id": "aqua",
+                        "l": -0.078
+                    }
+                },
+                {
+                    "colour": "#a3dddd",
+                    "mask": "core",
+                    "maskDist": 2,
+                    "tint": {
+                        "c": 1.368,
+                        "h": -0.237,
+                        "id": "aqua",
+                        "l": 0.036
+                    }
+                },
+                {
+                    "colour": "#31bcbc",
+                    "mask": "core",
+                    "maskDist": 2,
+                    "opacity": 0.28,
+                    "params": {
+                        "angle": 90,
+                        "colours": [
+                        ],
+                        "scale": 1,
+                        "speed": 0
+                    },
+                    "source": "gloss",
+                    "space": "item",
+                    "tint": {
+                        "c": 0.892,
+                        "h": 0.178,
+                        "id": "display",
+                        "l": -0.018
+                    }
+                }
+            ]
+        },
+        "buttonHover": {
+            "layers": [
+                {
+                    "colour": "#98c8c8",
+                    "params": {
+                        "ambient": 0.4,
+                        "angle": 0,
+                        "colours": [
+                        ],
+                        "edge": 2,
+                        "edgeAuto": 0,
+                        "height": 1.1,
+                        "inset": 0,
+                        "scale": 1,
+                        "sharpness": 32,
+                        "shine": 0.45,
+                        "speed": 0
+                    },
+                    "source": "bevel",
+                    "space": "item",
+                    "tint": {
+                        "c": 1.163,
+                        "h": -0.151,
+                        "id": "aqua",
+                        "l": -0.023
+                    }
+                },
+                {
+                    "colour": "#f4fafa",
+                    "mask": "core",
+                    "maskDist": 2,
+                    "tint": {
+                        "dc": 0.002,
+                        "hue": 197.053,
+                        "id": "silver",
+                        "l": 0.139
+                    }
+                }
+            ]
+        },
+        "buttonPress": {
+            "layers": [
+                {
+                    "colour": "#99baba",
+                    "params": {
+                        "ambient": 0.4,
+                        "angle": 0,
+                        "colours": [
+                        ],
+                        "edge": 2,
+                        "edgeAuto": 0,
+                        "height": 1.1,
+                        "inset": 1,
+                        "scale": 1,
+                        "sharpness": 32,
+                        "shine": 0.45,
+                        "speed": 0
+                    },
+                    "source": "bevel",
+                    "space": "item",
+                    "tint": {
+                        "c": 0.826,
+                        "h": 0.088,
+                        "id": "aqua",
+                        "l": -0.058
+                    }
+                },
+                {
+                    "colour": "#d3e2e2",
+                    "mask": "core",
+                    "maskDist": 2,
+                    "tint": {
+                        "dc": 0.012,
+                        "hue": 196.872,
+                        "id": "silver",
+                        "l": 0.059
+                    }
+                }
+            ]
+        },
+        "card": {
+            "layers": [
+                {
+                    "colour": "#c4cccc",
+                    "params": {
+                        "ambient": 0.4,
+                        "angle": 0,
+                        "colours": [
+                        ],
+                        "edge": 1.5,
+                        "edgeAuto": 0,
+                        "height": 1.1,
+                        "inset": 0,
+                        "scale": 1,
+                        "sharpness": 32,
+                        "shine": 0.45,
+                        "speed": 0
+                    },
+                    "source": "bevel",
+                    "space": "item",
+                    "tint": {
+                        "dc": 0.004,
+                        "hue": 196.989,
+                        "id": "silver",
+                        "l": -0.003
+                    }
+                },
+                {
+                    "colour": "#f6f7f7",
+                    "mask": "core",
+                    "maskDist": 1.5,
+                    "tint": {
+                        "dc": -0.003,
+                        "hue": 197.139,
+                        "id": "silver",
+                        "l": 0.133
+                    }
+                }
+            ]
+        },
+        "cardSelected": {
+            "layers": [
+                {
+                    "colour": "#51adad",
+                    "params": {
+                        "ambient": 0.4,
+                        "angle": 0,
+                        "colours": [
+                        ],
+                        "edge": 2,
+                        "edgeAuto": 0,
+                        "height": 1.1,
+                        "inset": 0,
+                        "scale": 1,
+                        "sharpness": 32,
+                        "shine": 0.45,
+                        "speed": 0
+                    },
+                    "source": "bevel",
+                    "space": "item",
+                    "tint": {
+                        "c": 2.02,
+                        "h": -1.016,
+                        "id": "aqua",
+                        "l": -0.13
+                    }
+                },
+                {
+                    "colour": "#d9f0f0",
+                    "mask": "core",
+                    "maskDist": 2,
+                    "tint": {
+                        "c": 0.56,
+                        "h": 0.406,
+                        "id": "aqua",
+                        "l": 0.116
+                    }
+                }
+            ]
+        },
+        "chrome": {
+            "layers": [
+                {
+                    "colour": "#b7d4d4",
+                    "params": {
+                        "ambient": 0.4,
+                        "angle": 0,
+                        "colours": [
+                        ],
+                        "edge": 2,
+                        "edgeAuto": 0,
+                        "height": 1.1,
+                        "inset": 0,
+                        "scale": 1,
+                        "sharpness": 32,
+                        "shine": 0.45,
+                        "speed": 0
+                    },
+                    "source": "bevel",
+                    "space": "item",
+                    "tint": {
+                        "c": 0.716,
+                        "h": 0.242,
+                        "id": "aqua",
+                        "l": 0.027
+                    }
+                },
+                {
+                    "colour": "#e9e9e9",
+                    "mask": "core",
+                    "maskDist": 2,
+                    "tint": {
+                        "dc": -0.004,
+                        "hue": 89.876,
+                        "id": "silver",
+                        "l": 0.092
+                    }
+                }
+            ]
+        },
+        "close": "#f4f4f3",
+        "closeFace": {
+            "layers": [
+                {
+                    "colour": "#9a6363",
+                    "params": {
+                        "angle": 90,
+                        "colours": [
+                            "#965858",
+                            "#934c4c",
+                            "#904343",
+                            "#8a0808",
+                            "#9b0808",
+                            "#a90808"
+                        ],
+                        "fit": 1,
+                        "scale": 1,
+                        "speed": 0,
+                        "tints": [
+                            null,
+                            null,
+                            null,
+                            null,
+                            null,
+                            null
+                        ]
+                    },
+                    "source": "gradient",
+                    "space": "item"
+                },
+                {
+                    "colour": "#b37474",
+                    "mask": "core",
+                    "maskDist": 2,
+                    "params": {
+                        "angle": 90,
+                        "colours": [
+                            "#af6666",
+                            "#aa5959",
+                            "#a30000",
+                            "#ac0000",
+                            "#b40000",
+                            "#bd0101"
+                        ],
+                        "fit": 1,
+                        "scale": 1,
+                        "speed": 0,
+                        "tints": [
+                            null,
+                            null,
+                            null,
+                            null,
+                            null,
+                            null
+                        ]
+                    },
+                    "source": "gradient",
+                    "space": "item"
+                }
+            ]
+        },
+        "closeFaceHover": {
+            "layers": [
+                {
+                    "colour": "#a97a7a",
+                    "params": {
+                        "angle": 90,
+                        "colours": [
+                            "#a67171",
+                            "#a36767",
+                            "#a15f5f",
+                            "#9c2d2d",
+                            "#aa2d2d",
+                            "#b62d2d"
+                        ],
+                        "fit": 1,
+                        "scale": 1,
+                        "speed": 0,
+                        "tints": [
+                            null,
+                            null,
+                            null,
+                            null,
+                            null,
+                            null
+                        ]
+                    },
+                    "source": "gradient",
+                    "space": "item"
+                },
+                {
+                    "colour": "#c29090",
+                    "mask": "core",
+                    "maskDist": 2,
+                    "params": {
+                        "angle": 90,
+                        "colours": [
+                            "#bf8585",
+                            "#bb7a7a",
+                            "#b53333",
+                            "#bd3333",
+                            "#c33333",
+                            "#ca3434"
+                        ],
+                        "fit": 1,
+                        "scale": 1,
+                        "speed": 0,
+                        "tints": [
+                            null,
+                            null,
+                            null,
+                            null,
+                            null,
+                            null
+                        ]
+                    },
+                    "source": "gradient",
+                    "space": "item"
+                }
+            ]
+        },
+        "closeFacePress": {
+            "layers": [
+                {
+                    "colour": "#7b4f4f",
+                    "params": {
+                        "angle": 90,
+                        "colours": [
+                            "#784646",
+                            "#763d3d",
+                            "#733636",
+                            "#6e0606",
+                            "#7c0606",
+                            "#870606"
+                        ],
+                        "fit": 1,
+                        "scale": 1,
+                        "speed": 0,
+                        "tints": [
+                            null,
+                            null,
+                            null,
+                            null,
+                            null,
+                            null
+                        ]
+                    },
+                    "source": "gradient",
+                    "space": "item"
+                },
+                {
+                    "colour": "#8f5d5d",
+                    "mask": "core",
+                    "maskDist": 2,
+                    "params": {
+                        "angle": 90,
+                        "colours": [
+                            "#8c5252",
+                            "#884747",
+                            "#820000",
+                            "#8a0000",
+                            "#900000",
+                            "#970101"
+                        ],
+                        "fit": 1,
+                        "scale": 1,
+                        "speed": 0,
+                        "tints": [
+                            null,
+                            null,
+                            null,
+                            null,
+                            null,
+                            null
+                        ]
+                    },
+                    "source": "gradient",
+                    "space": "item"
+                }
+            ]
+        },
+        "closeHover": "#ffffff",
+        "control": {
+            "colour": "#536666",
+            "tint": {
+                "c": 0.53,
+                "h": 0.093,
+                "id": "aqua",
+                "l": -0.327
+            }
+        },
+        "controlHover": {
+            "colour": "#006b6b",
+            "tint": {
+                "c": 0.643,
+                "h": 0,
+                "id": "display",
+                "l": -0.265
+            }
+        },
+        "controlOff": {
+            "colour": "#899696",
+            "tint": {
+                "c": 0.346,
+                "h": 0.456,
+                "id": "aqua",
+                "l": -0.159
+            }
+        },
+        "danger": "#b13939",
+        "dialog": {
+            "layers": [
+                {
+                    "colour": "#a6cccc",
+                    "params": {
+                        "ambient": 0.4,
+                        "angle": 0,
+                        "colours": [
+                        ],
+                        "edge": 2,
+                        "edgeAuto": 0,
+                        "height": 1.1,
+                        "inset": 0,
+                        "scale": 1,
+                        "sharpness": 32,
+                        "shine": 0.45,
+                        "speed": 0
+                    },
+                    "source": "bevel",
+                    "space": "item",
+                    "tint": {
+                        "c": 0.932,
+                        "h": 0.049,
+                        "id": "aqua",
+                        "l": -0.004
+                    }
+                },
+                {
+                    "colour": "#ededed",
+                    "mask": "core",
+                    "maskDist": 2,
+                    "tint": {
+                        "dc": -0.004,
+                        "hue": 89.876,
+                        "id": "silver",
+                        "l": 0.104
+                    }
+                }
+            ]
+        },
+        "graph": {
+            "colour": "#008484",
+            "tint": {
+                "c": 0.748,
+                "h": 0,
+                "id": "display",
+                "l": -0.187
+            }
+        },
+        "highlight": {
+            "colour": "#006b6b",
+            "tint": {
+                "c": 0.643,
+                "h": 0,
+                "id": "display",
+                "l": -0.265
+            }
+        },
+        "hover": {
+            "colour": "#e7f3f3",
+            "tint": {
+                "dc": 0.008,
+                "hue": 196.943,
+                "id": "silver",
+                "l": 0.113
+            }
+        },
+        "input": {
+            "layers": [
+                {
+                    "colour": "#b7c5c5",
+                    "params": {
+                        "ambient": 0.4,
+                        "angle": 0,
+                        "colours": [
+                        ],
+                        "edge": 2,
+                        "edgeAuto": 0,
+                        "height": 1.1,
+                        "inset": 1,
+                        "scale": 1,
+                        "sharpness": 32,
+                        "shine": 0.45,
+                        "speed": 0
+                    },
+                    "source": "bevel",
+                    "space": "item",
+                    "tint": {
+                        "dc": 0.015,
+                        "hue": 196.855,
+                        "id": "field",
+                        "l": -0.187
+                    }
+                },
+                {
+                    "colour": "#ffffff",
+                    "mask": "core",
+                    "maskDist": 2,
+                    "tint": {
+                        "dc": 0,
+                        "hue": 89.876,
+                        "id": "field",
+                        "l": 0
+                    }
+                }
+            ]
+        },
+        "menu": {
+            "layers": [
+                {
+                    "colour": "#b4cece",
+                    "params": {
+                        "ambient": 0.4,
+                        "angle": 0,
+                        "colours": [
+                        ],
+                        "edge": 2,
+                        "edgeAuto": 0,
+                        "height": 1.1,
+                        "inset": 0,
+                        "scale": 1,
+                        "sharpness": 32,
+                        "shine": 0.45,
+                        "speed": 0
+                    },
+                    "source": "bevel",
+                    "space": "item",
+                    "tint": {
+                        "c": 0.647,
+                        "h": 0.285,
+                        "id": "aqua",
+                        "l": 0.01
+                    }
+                },
+                {
+                    "colour": "#f5f7f7",
+                    "mask": "core",
+                    "maskDist": 2,
+                    "tint": {
+                        "dc": -0.002,
+                        "hue": 197.122,
+                        "id": "silver",
+                        "l": 0.133
+                    }
+                }
+            ]
+        },
+        "page": {
+            "layers": [
+                {
+                    "colour": "#becaca",
+                    "params": {
+                        "ambient": 0.4,
+                        "angle": 0,
+                        "colours": [
+                        ],
+                        "edge": 2,
+                        "edgeAuto": 0,
+                        "height": 1.1,
+                        "inset": 1,
+                        "scale": 1,
+                        "sharpness": 32,
+                        "shine": 0.45,
+                        "speed": 0
+                    },
+                    "source": "bevel",
+                    "space": "item",
+                    "tint": {
+                        "dc": 0.013,
+                        "hue": 196.903,
+                        "id": "field",
+                        "l": -0.17
+                    }
+                },
+                {
+                    "colour": "#ffffff",
+                    "mask": "core",
+                    "maskDist": 2,
+                    "tint": {
+                        "dc": 0,
+                        "hue": 89.876,
+                        "id": "field",
+                        "l": 0
+                    }
+                }
+            ]
+        },
+        "panel": {
+            "layers": [
+                {
+                    "colour": "#a6cccc",
+                    "params": {
+                        "ambient": 0.4,
+                        "angle": 0,
+                        "colours": [
+                        ],
+                        "edge": 2,
+                        "edgeAuto": 0,
+                        "height": 1.1,
+                        "inset": 0,
+                        "scale": 1,
+                        "sharpness": 32,
+                        "shine": 0.45,
+                        "speed": 0
+                    },
+                    "source": "bevel",
+                    "space": "item",
+                    "tint": {
+                        "c": 0.932,
+                        "h": 0.049,
+                        "id": "aqua",
+                        "l": -0.004
+                    }
+                },
+                {
+                    "colour": "#ededed",
+                    "mask": "core",
+                    "maskDist": 2,
+                    "tint": {
+                        "dc": -0.004,
+                        "hue": 89.876,
+                        "id": "silver",
+                        "l": 0.104
+                    }
+                }
+            ]
+        },
+        "panelHeader": {
+            "layers": [
+                {
+                    "colour": "#a5cece",
+                    "params": {
+                        "ambient": 0.4,
+                        "angle": 0,
+                        "colours": [
+                        ],
+                        "edge": 1.5,
+                        "edgeAuto": 0,
+                        "height": 1.1,
+                        "inset": 0,
+                        "scale": 1,
+                        "sharpness": 32,
+                        "shine": 0.45,
+                        "speed": 0
+                    },
+                    "source": "bevel",
+                    "space": "item",
+                    "tint": {
+                        "c": 1,
+                        "h": 0,
+                        "id": "aqua",
+                        "l": 0
+                    }
+                },
+                {
+                    "colour": "#b7dddd",
+                    "mask": "core",
+                    "maskDist": 1.5,
+                    "tint": {
+                        "c": 0.922,
+                        "h": 0.101,
+                        "id": "aqua",
+                        "l": 0.048
+                    }
+                },
+                {
+                    "colour": "#80c6c6",
+                    "mask": "core",
+                    "maskDist": 1.5,
+                    "opacity": 0.28,
+                    "params": {
+                        "angle": 90,
+                        "colours": [
+                        ],
+                        "scale": 1,
+                        "speed": 0
+                    },
+                    "source": "gloss",
+                    "space": "item",
+                    "tint": {
+                        "c": 1.63,
+                        "h": -0.537,
+                        "id": "aqua",
+                        "l": -0.042
+                    }
+                }
+            ]
+        },
+        "player": {
+            "layers": [
+                {
+                    "colour": "#9ecfcf",
+                    "params": {
+                        "ambient": 0.4,
+                        "angle": 0,
+                        "colours": [
+                        ],
+                        "edge": 3,
+                        "edgeAuto": 0,
+                        "height": 1.1,
+                        "inset": 0,
+                        "scale": 1,
+                        "sharpness": 32,
+                        "shine": 0.45,
+                        "speed": 0
+                    },
+                    "source": "bevel",
+                    "space": "item",
+                    "tint": {
+                        "c": 1.18,
+                        "h": -0.141,
+                        "id": "aqua",
+                        "l": -0.002
+                    }
+                },
+                {
+                    "colour": "#e9e9e9",
+                    "mask": "core",
+                    "maskDist": 3,
+                    "tint": {
+                        "dc": -0.004,
+                        "hue": 89.876,
+                        "id": "silver",
+                        "l": 0.092
+                    }
+                }
+            ]
+        },
+        "scrollbar": {
+            "layers": [
+                {
+                    "colour": "#b9c3c3",
+                    "params": {
+                        "ambient": 0.4,
+                        "angle": 0,
+                        "colours": [
+                        ],
+                        "edge": 1.5,
+                        "edgeAuto": 0,
+                        "height": 1.1,
+                        "inset": 0,
+                        "scale": 1,
+                        "sharpness": 32,
+                        "shine": 0.45,
+                        "speed": 0
+                    },
+                    "source": "bevel",
+                    "space": "item",
+                    "tint": {
+                        "dc": 0.007,
+                        "hue": 196.938,
+                        "id": "silver",
+                        "l": -0.033
+                    }
+                },
+                {
+                    "colour": "#e5e7e7",
+                    "mask": "core",
+                    "maskDist": 1.5,
+                    "tint": {
+                        "dc": -0.002,
+                        "hue": 197.12,
+                        "id": "silver",
+                        "l": 0.084
+                    }
+                }
+            ]
+        },
+        "scrubber": {
+            "colour": "#00c4c4",
+            "params": {
+                "angle": 90,
+                "colours": [
+                ],
+                "scale": 1,
+                "speed": 0
+            },
+            "source": "gloss",
+            "space": "item",
+            "tint": {
+                "c": 1,
+                "h": 0,
+                "id": "display",
+                "l": 0
+            }
+        },
+        "scrubberKnob": {
+            "layers": [
+                {
+                    "colour": "#b9c3c3",
+                    "params": {
+                        "ambient": 0.4,
+                        "angle": 0,
+                        "colours": [
+                        ],
+                        "edge": 1.5,
+                        "edgeAuto": 0,
+                        "height": 1.1,
+                        "inset": 0,
+                        "scale": 1,
+                        "sharpness": 32,
+                        "shine": 0.45,
+                        "speed": 0
+                    },
+                    "source": "bevel",
+                    "space": "item",
+                    "tint": {
+                        "dc": 0.007,
+                        "hue": 196.938,
+                        "id": "silver",
+                        "l": -0.033
+                    }
+                },
+                {
+                    "colour": "#e5e7e7",
+                    "mask": "core",
+                    "maskDist": 1.5,
+                    "tint": {
+                        "dc": -0.002,
+                        "hue": 197.12,
+                        "id": "silver",
+                        "l": 0.084
+                    }
+                }
+            ]
+        },
+        "scrubberTrack": {
+            "layers": [
+                {
+                    "colour": "#b5c5c5",
+                    "params": {
+                        "ambient": 0.4,
+                        "angle": 0,
+                        "colours": [
+                        ],
+                        "edge": 1.5,
+                        "edgeAuto": 0,
+                        "height": 1.1,
+                        "inset": 1,
+                        "scale": 1,
+                        "sharpness": 32,
+                        "shine": 0.45,
+                        "speed": 0
+                    },
+                    "source": "bevel",
+                    "space": "item",
+                    "tint": {
+                        "dc": 0.013,
+                        "hue": 196.812,
+                        "id": "silver",
+                        "l": -0.031
+                    }
+                },
+                {
+                    "colour": "#dfe5e5",
+                    "mask": "core",
+                    "maskDist": 1.5,
+                    "tint": {
+                        "dc": 0.002,
+                        "hue": 197.044,
+                        "id": "silver",
+                        "l": 0.075
+                    }
+                }
+            ]
+        },
+        "selected": {
+            "colour": "#c7e9e9",
+            "tint": {
+                "c": 0.822,
+                "h": 0.202,
+                "id": "aqua",
+                "l": 0.088
+            }
+        },
+        "skeleton": {
+            "colour": "#c8d4d4",
+            "tint": {
+                "dc": 0.009,
+                "hue": 196.914,
+                "id": "silver",
+                "l": 0.019
+            }
+        },
+        "sliderFill": {
+            "colour": "#00c4c4",
+            "params": {
+                "angle": 90,
+                "colours": [
+                ],
+                "scale": 1,
+                "speed": 0
+            },
+            "source": "gloss",
+            "space": "item",
+            "tint": {
+                "c": 1,
+                "h": 0,
+                "id": "display",
+                "l": 0
+            }
+        },
+        "sliderKnob": {
+            "layers": [
+                {
+                    "colour": "#b9c3c3",
+                    "params": {
+                        "ambient": 0.4,
+                        "angle": 0,
+                        "colours": [
+                        ],
+                        "edge": 1.5,
+                        "edgeAuto": 0,
+                        "height": 1.1,
+                        "inset": 0,
+                        "scale": 1,
+                        "sharpness": 32,
+                        "shine": 0.45,
+                        "speed": 0
+                    },
+                    "source": "bevel",
+                    "space": "item",
+                    "tint": {
+                        "dc": 0.007,
+                        "hue": 196.938,
+                        "id": "silver",
+                        "l": -0.033
+                    }
+                },
+                {
+                    "colour": "#e5e7e7",
+                    "mask": "core",
+                    "maskDist": 1.5,
+                    "tint": {
+                        "dc": -0.002,
+                        "hue": 197.12,
+                        "id": "silver",
+                        "l": 0.084
+                    }
+                }
+            ]
+        },
+        "sliderTrack": {
+            "layers": [
+                {
+                    "colour": "#c5cccc",
+                    "params": {
+                        "ambient": 0.4,
+                        "angle": 0,
+                        "colours": [
+                        ],
+                        "edge": 1.5,
+                        "edgeAuto": 0,
+                        "height": 1.1,
+                        "inset": 1,
+                        "scale": 1,
+                        "sharpness": 32,
+                        "shine": 0.45,
+                        "speed": 0
+                    },
+                    "source": "bevel",
+                    "space": "item",
+                    "tint": {
+                        "dc": 0.003,
+                        "hue": 197.01,
+                        "id": "silver",
+                        "l": -0.002
+                    }
+                },
+                {
+                    "colour": "#e5e7e7",
+                    "mask": "core",
+                    "maskDist": 1.5,
+                    "tint": {
+                        "dc": -0.002,
+                        "hue": 197.12,
+                        "id": "silver",
+                        "l": 0.084
+                    }
+                }
+            ]
+        },
+        "tabLine": {
+            "colour": "#008484",
+            "tint": {
+                "c": 0.748,
+                "h": 0,
+                "id": "display",
+                "l": -0.187
+            }
+        },
+        "text": {
+            "colour": "#172626",
+            "tint": {
+                "c": 0.471,
+                "h": -0.391,
+                "id": "aqua",
+                "l": -0.567
+            }
+        },
+        "textDim": {
+            "colour": "#4b5e5e",
+            "tint": {
+                "c": 0.536,
+                "h": 0.043,
+                "id": "aqua",
+                "l": -0.356
+            }
+        },
+        "textDimOnSelected": {
+            "colour": "#173838",
+            "tint": {
+                "c": 0.893,
+                "h": -0.963,
+                "id": "aqua",
+                "l": -0.506
+            }
+        },
+        "textFaint": {
+            "colour": "#5b6b6b",
+            "tint": {
+                "c": 0.447,
+                "h": 0.225,
+                "id": "aqua",
+                "l": -0.308
+            }
+        },
+        "textOnAccent": {
+            "colour": "#102e2e",
+            "tint": {
+                "c": 0.823,
+                "h": -1.036,
+                "id": "aqua",
+                "l": -0.543
+            }
+        },
+        "textOnActive": {
+            "colour": "#173838",
+            "tint": {
+                "c": 0.893,
+                "h": -0.963,
+                "id": "aqua",
+                "l": -0.506
+            }
+        },
+        "textOnSelected": {
+            "colour": "#173838",
+            "tint": {
+                "c": 0.893,
+                "h": -0.963,
+                "id": "aqua",
+                "l": -0.506
+            }
+        },
+        "textOnTitle": {
+            "colour": "#141414",
+            "tint": {
+                "dc": -0.004,
+                "hue": 89.876,
+                "id": "silver",
+                "l": -0.651
+            }
+        },
+        "textOverArt": {
+            "colour": "#ffffff",
+            "effect": {
+                "colour": "#173838",
+                "dx": 0,
+                "dy": 0,
+                "kind": "outline",
+                "opacity": 0.85,
+                "size": 0.8,
+                "soft": 0
+            }
+        },
+        "textSoft": {
+            "colour": "#364848",
+            "tint": {
+                "c": 0.526,
+                "h": -0.092,
+                "id": "aqua",
+                "l": -0.436
+            }
+        },
+        "title": {
+            "colour": "#def1f1",
+            "params": {
+                "angle": 90,
+                "colours": [
+                    "#d6ebeb",
+                    "#c2e1e1",
+                    "#b8dcdc",
+                    "#a1d3d3",
+                    "#abd8d8",
+                    "#b3dcdc"
+                ],
+                "fit": 1,
+                "scale": 1,
+                "speed": 0,
+                "tints": [
+                    {
+                        "c": 0.514,
+                        "h": 0.433,
+                        "id": "aqua",
+                        "l": 0.102
+                    },
+                    {
+                        "c": 0.756,
+                        "h": 0.236,
+                        "id": "aqua",
+                        "l": 0.065
+                    },
+                    {
+                        "c": 0.876,
+                        "h": 0.134,
+                        "id": "aqua",
+                        "l": 0.046
+                    },
+                    {
+                        "c": 1.2,
+                        "h": -0.143,
+                        "id": "aqua",
+                        "l": 0.01
+                    },
+                    {
+                        "c": 1.085,
+                        "h": -0.037,
+                        "id": "aqua",
+                        "l": 0.028
+                    },
+                    {
+                        "c": 0.991,
+                        "h": 0.045,
+                        "id": "aqua",
+                        "l": 0.043
+                    }
+                ]
+            },
+            "source": "gradient",
+            "space": "item",
+            "tint": {
+                "c": 0.464,
+                "h": 0.477,
+                "id": "aqua",
+                "l": 0.122
+            }
+        },
+        "titleButton": {
+            "layers": [
+                {
+                    "colour": "#a1c6c6",
+                    "params": {
+                        "angle": 90,
+                        "colours": [
+                            "#9bc4c4",
+                            "#8dbfbf",
+                            "#81baba",
+                            "#89bebe",
+                            "#8dc0c0",
+                            "#91c2c2"
+                        ],
+                        "fit": 1,
+                        "scale": 1,
+                        "speed": 0,
+                        "tints": [
+                            {
+                                "c": 1.007,
+                                "h": -0.036,
+                                "id": "aqua",
+                                "l": -0.031
+                            },
+                            {
+                                "c": 1.213,
+                                "h": -0.226,
+                                "id": "aqua",
+                                "l": -0.052
+                            },
+                            {
+                                "c": 1.368,
+                                "h": -0.379,
+                                "id": "aqua",
+                                "l": -0.072
+                            },
+                            {
+                                "c": 1.28,
+                                "h": -0.286,
+                                "id": "aqua",
+                                "l": -0.057
+                            },
+                            {
+                                "c": 1.234,
+                                "h": -0.24,
+                                "id": "aqua",
+                                "l": -0.05
+                            },
+                            {
+                                "c": 1.189,
+                                "h": -0.194,
+                                "id": "aqua",
+                                "l": -0.042
+                            }
+                        ]
+                    },
+                    "source": "gradient",
+                    "space": "item",
+                    "tint": {
+                        "c": 0.912,
+                        "h": 0.048,
+                        "id": "aqua",
+                        "l": -0.022
+                    }
+                },
+                {
+                    "colour": "#cde5e5",
+                    "mask": "core",
+                    "maskDist": 2,
+                    "params": {
+                        "angle": 90,
+                        "colours": [
+                            "#c8e3e3",
+                            "#badddd",
+                            "#a0d3d3",
+                            "#a8d6d6",
+                            "#b0dada",
+                            "#b3dbdb"
+                        ],
+                        "fit": 1,
+                        "scale": 1,
+                        "speed": 0,
+                        "tints": [
+                            {
+                                "c": 0.661,
+                                "h": 0.312,
+                                "id": "aqua",
+                                "l": 0.074
+                            },
+                            {
+                                "c": 0.852,
+                                "h": 0.154,
+                                "id": "aqua",
+                                "l": 0.05
+                            },
+                            {
+                                "c": 1.222,
+                                "h": -0.16,
+                                "id": "aqua",
+                                "l": 0.009
+                            },
+                            {
+                                "c": 1.108,
+                                "h": -0.062,
+                                "id": "aqua",
+                                "l": 0.022
+                            },
+                            {
+                                "c": 1.015,
+                                "h": 0.022,
+                                "id": "aqua",
+                                "l": 0.036
+                            },
+                            {
+                                "c": 0.969,
+                                "h": 0.06,
+                                "id": "aqua",
+                                "l": 0.041
+                            }
+                        ]
+                    },
+                    "source": "gradient",
+                    "space": "item",
+                    "tint": {
+                        "c": 0.588,
+                        "h": 0.37,
+                        "id": "aqua",
+                        "l": 0.082
+                    }
+                }
+            ]
+        },
+        "titleButtonActive": {
+            "layers": [
+                {
+                    "colour": "#94b8b8",
+                    "params": {
+                        "angle": 90,
+                        "colours": [
+                            "#8eb6b6",
+                            "#82b2b2",
+                            "#77adad",
+                            "#7eb1b1",
+                            "#82b3b3",
+                            "#86b5b5"
+                        ],
+                        "fit": 1,
+                        "scale": 1,
+                        "speed": 0,
+                        "tints": [
+                            {
+                                "c": 0.993,
+                                "h": -0.071,
+                                "id": "aqua",
+                                "l": -0.075
+                            },
+                            {
+                                "c": 1.177,
+                                "h": -0.249,
+                                "id": "aqua",
+                                "l": -0.092
+                            },
+                            {
+                                "c": 1.312,
+                                "h": -0.393,
+                                "id": "aqua",
+                                "l": -0.112
+                            },
+                            {
+                                "c": 1.244,
+                                "h": -0.313,
+                                "id": "aqua",
+                                "l": -0.097
+                            },
+                            {
+                                "c": 1.199,
+                                "h": -0.264,
+                                "id": "aqua",
+                                "l": -0.09
+                            },
+                            {
+                                "c": 1.153,
+                                "h": -0.215,
+                                "id": "aqua",
+                                "l": -0.082
+                            }
+                        ]
+                    },
+                    "source": "gradient",
+                    "space": "item",
+                    "tint": {
+                        "c": 0.898,
+                        "h": 0.018,
+                        "id": "aqua",
+                        "l": -0.066
+                    }
+                },
+                {
+                    "colour": "#b8d1d1",
+                    "mask": "core",
+                    "maskDist": 2,
+                    "params": {
+                        "angle": 90,
+                        "colours": [
+                            "#b4cfcf",
+                            "#a7caca",
+                            "#90c1c1",
+                            "#97c4c4",
+                            "#9ec7c7",
+                            "#a1c8c8"
+                        ],
+                        "fit": 1,
+                        "scale": 1,
+                        "speed": 0,
+                        "tints": [
+                            {
+                                "c": 0.67,
+                                "h": 0.268,
+                                "id": "aqua",
+                                "l": 0.012
+                            },
+                            {
+                                "c": 0.863,
+                                "h": 0.1,
+                                "id": "aqua",
+                                "l": -0.009
+                            },
+                            {
+                                "c": 1.19,
+                                "h": -0.199,
+                                "id": "aqua",
+                                "l": -0.046
+                            },
+                            {
+                                "c": 1.098,
+                                "h": -0.112,
+                                "id": "aqua",
+                                "l": -0.034
+                            },
+                            {
+                                "c": 1.005,
+                                "h": -0.025,
+                                "id": "aqua",
+                                "l": -0.022
+                            },
+                            {
+                                "c": 0.958,
+                                "h": 0.017,
+                                "id": "aqua",
+                                "l": -0.017
+                            }
+                        ]
+                    },
+                    "source": "gradient",
+                    "space": "item",
+                    "tint": {
+                        "c": 0.621,
+                        "h": 0.312,
+                        "id": "aqua",
+                        "l": 0.02
+                    }
+                }
+            ]
+        },
+        "titleButtonBorder": "#00000000",
+        "titleButtonBorderHover": "#00000000",
+        "titleButtonHover": {
+            "layers": [
+                {
+                    "colour": "#b4d1d1",
+                    "params": {
+                        "angle": 90,
+                        "colours": [
+                            "#afd0d0",
+                            "#a4cccc",
+                            "#9ac8c8",
+                            "#a1cbcb",
+                            "#a4cdcd",
+                            "#a7cece"
+                        ],
+                        "fit": 1,
+                        "scale": 1,
+                        "speed": 0,
+                        "tints": [
+                            {
+                                "c": 0.813,
+                                "h": 0.156,
+                                "id": "aqua",
+                                "l": 0.011
+                            },
+                            {
+                                "c": 0.978,
+                                "h": 0.012,
+                                "id": "aqua",
+                                "l": -0.006
+                            },
+                            {
+                                "c": 1.118,
+                                "h": -0.114,
+                                "id": "aqua",
+                                "l": -0.022
+                            },
+                            {
+                                "c": 1.025,
+                                "h": -0.029,
+                                "id": "aqua",
+                                "l": -0.01
+                            },
+                            {
+                                "c": 1.001,
+                                "h": -0.003,
+                                "id": "aqua",
+                                "l": -0.003
+                            },
+                            {
+                                "c": 0.954,
+                                "h": 0.037,
+                                "id": "aqua",
+                                "l": 0.001
+                            }
+                        ]
+                    },
+                    "source": "gradient",
+                    "space": "item",
+                    "tint": {
+                        "c": 0.717,
+                        "h": 0.234,
+                        "id": "aqua",
+                        "l": 0.017
+                    }
+                },
+                {
+                    "colour": "#dceded",
+                    "mask": "core",
+                    "maskDist": 2,
+                    "params": {
+                        "angle": 90,
+                        "colours": [
+                            "#d8ebeb",
+                            "#cfe7e7",
+                            "#bce0e0",
+                            "#c2e2e2",
+                            "#c8e5e5",
+                            "#cae6e6"
+                        ],
+                        "fit": 1,
+                        "scale": 1,
+                        "speed": 0,
+                        "tints": [
+                            {
+                                "c": 0.466,
+                                "h": 0.469,
+                                "id": "aqua",
+                                "l": 0.104
+                            },
+                            {
+                                "c": 0.587,
+                                "h": 0.373,
+                                "id": "aqua",
+                                "l": 0.088
+                            },
+                            {
+                                "c": 0.874,
+                                "h": 0.145,
+                                "id": "aqua",
+                                "l": 0.059
+                            },
+                            {
+                                "c": 0.779,
+                                "h": 0.22,
+                                "id": "aqua",
+                                "l": 0.068
+                            },
+                            {
+                                "c": 0.707,
+                                "h": 0.28,
+                                "id": "aqua",
+                                "l": 0.079
+                            },
+                            {
+                                "c": 0.683,
+                                "h": 0.3,
+                                "id": "aqua",
+                                "l": 0.082
+                            }
+                        ]
+                    },
+                    "source": "gradient",
+                    "space": "item",
+                    "tint": {
+                        "c": 0.417,
+                        "h": 0.507,
+                        "id": "aqua",
+                        "l": 0.111
+                    }
+                }
+            ]
+        },
+        "titleButtonPress": {
+            "layers": [
+                {
+                    "colour": "#87aaaa",
+                    "params": {
+                        "angle": 90,
+                        "colours": [
+                            "#82a9a9",
+                            "#77a5a5",
+                            "#6da1a1",
+                            "#74a4a4",
+                            "#77a6a6",
+                            "#7aa7a7"
+                        ],
+                        "fit": 1,
+                        "scale": 1,
+                        "speed": 0,
+                        "tints": [
+                            {
+                                "c": 0.978,
+                                "h": -0.107,
+                                "id": "aqua",
+                                "l": -0.116
+                            },
+                            {
+                                "c": 1.141,
+                                "h": -0.276,
+                                "id": "aqua",
+                                "l": -0.133
+                            },
+                            {
+                                "c": 1.276,
+                                "h": -0.422,
+                                "id": "aqua",
+                                "l": -0.15
+                            },
+                            {
+                                "c": 1.186,
+                                "h": -0.323,
+                                "id": "aqua",
+                                "l": -0.137
+                            },
+                            {
+                                "c": 1.163,
+                                "h": -0.291,
+                                "id": "aqua",
+                                "l": -0.13
+                            },
+                            {
+                                "c": 1.117,
+                                "h": -0.244,
+                                "id": "aqua",
+                                "l": -0.126
+                            }
+                        ]
+                    },
+                    "source": "gradient",
+                    "space": "item",
+                    "tint": {
+                        "c": 0.884,
+                        "h": -0.016,
+                        "id": "aqua",
+                        "l": -0.11
+                    }
+                },
+                {
+                    "colour": "#aac3c3",
+                    "mask": "core",
+                    "maskDist": 2,
+                    "params": {
+                        "angle": 90,
+                        "colours": [
+                            "#a6c2c2",
+                            "#9bbdbd",
+                            "#86b5b5",
+                            "#8cb7b7",
+                            "#93baba",
+                            "#95bbbb"
+                        ],
+                        "fit": 1,
+                        "scale": 1,
+                        "speed": 0,
+                        "tints": [
+                            {
+                                "c": 0.701,
+                                "h": 0.215,
+                                "id": "aqua",
+                                "l": -0.029
+                            },
+                            {
+                                "c": 0.848,
+                                "h": 0.077,
+                                "id": "aqua",
+                                "l": -0.049
+                            },
+                            {
+                                "c": 1.153,
+                                "h": -0.215,
+                                "id": "aqua",
+                                "l": -0.082
+                            },
+                            {
+                                "c": 1.061,
+                                "h": -0.127,
+                                "id": "aqua",
+                                "l": -0.074
+                            },
+                            {
+                                "c": 0.967,
+                                "h": -0.035,
+                                "id": "aqua",
+                                "l": -0.061
+                            },
+                            {
+                                "c": 0.943,
+                                "h": -0.011,
+                                "id": "aqua",
+                                "l": -0.058
+                            }
+                        ]
+                    },
+                    "source": "gradient",
+                    "space": "item",
+                    "tint": {
+                        "c": 0.628,
+                        "h": 0.279,
+                        "id": "aqua",
+                        "l": -0.024
+                    }
+                }
+            ]
+        },
+        "titleGlyph": {
+            "colour": "#ececec",
+            "tint": {
+                "dc": -0.004,
+                "hue": 89.876,
+                "id": "silver",
+                "l": 0.101
+            }
+        },
+        "titleGlyphActive": {
+            "colour": "#ececec",
+            "tint": {
+                "dc": -0.004,
+                "hue": 89.876,
+                "id": "silver",
+                "l": 0.101
+            }
+        },
+        "titleGlyphHover": {
+            "colour": "#ececec",
+            "tint": {
+                "dc": -0.004,
+                "hue": 89.876,
+                "id": "silver",
+                "l": 0.101
+            }
+        },
+        "toast": {
+            "layers": [
+                {
+                    "colour": "#9dcaca",
+                    "params": {
+                        "ambient": 0.4,
+                        "angle": 0,
+                        "colours": [
+                        ],
+                        "edge": 2,
+                        "edgeAuto": 0,
+                        "height": 1.1,
+                        "inset": 0,
+                        "scale": 1,
+                        "sharpness": 32,
+                        "shine": 0.45,
+                        "speed": 0
+                    },
+                    "source": "bevel",
+                    "space": "item",
+                    "tint": {
+                        "c": 1.094,
+                        "h": -0.088,
+                        "id": "aqua",
+                        "l": -0.015
+                    }
+                },
+                {
+                    "colour": "#edfafa",
+                    "mask": "core",
+                    "maskDist": 2,
+                    "tint": {
+                        "dc": 0.009,
+                        "hue": 196.932,
+                        "id": "silver",
+                        "l": 0.133
+                    }
+                }
+            ]
+        },
+        "toggleKnob": {
+            "layers": [
+                {
+                    "colour": "#b9c3c3",
+                    "params": {
+                        "ambient": 0.4,
+                        "angle": 0,
+                        "colours": [
+                        ],
+                        "edge": 1.5,
+                        "edgeAuto": 0,
+                        "height": 1.1,
+                        "inset": 0,
+                        "scale": 1,
+                        "sharpness": 32,
+                        "shine": 0.45,
+                        "speed": 0
+                    },
+                    "source": "bevel",
+                    "space": "item",
+                    "tint": {
+                        "dc": 0.007,
+                        "hue": 196.938,
+                        "id": "silver",
+                        "l": -0.033
+                    }
+                },
+                {
+                    "colour": "#e5e7e7",
+                    "mask": "core",
+                    "maskDist": 1.5,
+                    "tint": {
+                        "dc": -0.002,
+                        "hue": 197.12,
+                        "id": "silver",
+                        "l": 0.084
+                    }
+                }
+            ]
+        },
+        "toggleOff": {
+            "layers": [
+                {
+                    "colour": "#afc2c2",
+                    "params": {
+                        "ambient": 0.4,
+                        "angle": 0,
+                        "colours": [
+                        ],
+                        "edge": 1.5,
+                        "edgeAuto": 0,
+                        "height": 1.1,
+                        "inset": 1,
+                        "scale": 1,
+                        "sharpness": 32,
+                        "shine": 0.45,
+                        "speed": 0
+                    },
+                    "source": "bevel",
+                    "space": "item",
+                    "tint": {
+                        "c": 0.481,
+                        "h": 0.402,
+                        "id": "aqua",
+                        "l": -0.023
+                    }
+                },
+                {
+                    "colour": "#d3dede",
+                    "mask": "core",
+                    "maskDist": 1.5,
+                    "tint": {
+                        "dc": 0.007,
+                        "hue": 196.944,
+                        "id": "silver",
+                        "l": 0.05
+                    }
+                }
+            ]
+        },
+        "toggleOn": {
+            "colour": "#00c4c4",
+            "params": {
+                "angle": 90,
+                "colours": [
+                ],
+                "scale": 1,
+                "speed": 0
+            },
+            "source": "gloss",
+            "space": "item",
+            "tint": {
+                "c": 1,
+                "h": 0,
+                "id": "display",
+                "l": 0
+            }
+        },
+        "tooltip": {
+            "layers": [
+                {
+                    "colour": "#b1cccc",
+                    "params": {
+                        "ambient": 0.4,
+                        "angle": 0,
+                        "colours": [
+                        ],
+                        "edge": 1,
+                        "edgeAuto": 0,
+                        "height": 1.1,
+                        "inset": 0,
+                        "scale": 1,
+                        "sharpness": 32,
+                        "shine": 0.45,
+                        "speed": 0
+                    },
+                    "source": "bevel",
+                    "space": "item",
+                    "tint": {
+                        "c": 0.672,
+                        "h": 0.261,
+                        "id": "aqua",
+                        "l": 0.003
+                    }
+                },
+                {
+                    "colour": "#f4ffff",
+                    "mask": "core",
+                    "maskDist": 1,
+                    "tint": {
+                        "dc": 0.007,
+                        "hue": 196.97,
+                        "id": "silver",
+                        "l": 0.15
+                    }
+                }
+            ]
+        },
+        "window": {
+            "colour": "#e9e9e9",
+            "tint": {
+                "dc": -0.004,
+                "hue": 89.876,
+                "id": "silver",
+                "l": 0.092
+            }
+        },
+        "windowBorder": {
+            "colour": "#afd9d9",
+            "tint": {
+                "c": 1.016,
+                "h": 0.018,
+                "id": "aqua",
+                "l": 0.033
+            }
+        },
+        "windowBorderInner": {
+            "colour": "#92c2c2",
+            "params": {
+                "angle": 90,
+                "colours": [
+                    "#8fbfbf",
+                    "#7db9b9"
+                ],
+                "fit": 2,
+                "scale": 1,
+                "speed": 0,
+                "tints": [
+                    {
+                        "c": 1.169,
+                        "h": -0.189,
+                        "id": "aqua",
+                        "l": -0.051
+                    },
+                    {
+                        "c": 1.432,
+                        "h": -0.438,
+                        "id": "aqua",
+                        "l": -0.077
+                    }
+                ]
+            },
+            "source": "gradient",
+            "space": "item",
+            "tint": {
+                "c": 1.167,
+                "h": -0.176,
+                "id": "aqua",
+                "l": -0.042
+            }
+        },
+        "windowBorderOuter": {
+            "colour": "#a2c7c7",
+            "params": {
+                "angle": 90,
+                "colours": [
+                    "#8fc0c0",
+                    "#7db9b9"
+                ],
+                "fit": 2,
+                "scale": 1,
+                "speed": 0,
+                "tints": [
+                    {
+                        "c": 1.19,
+                        "h": -0.203,
+                        "id": "aqua",
+                        "l": -0.049
+                    },
+                    {
+                        "c": 1.432,
+                        "h": -0.438,
+                        "id": "aqua",
+                        "l": -0.077
+                    }
+                ]
+            },
+            "source": "gradient",
+            "space": "item",
+            "tint": {
+                "c": 0.912,
+                "h": 0.052,
+                "id": "aqua",
+                "l": -0.019
+            }
+        }
+    },
+    "presets": {
+        "colours": [
+            {
+                "id": "aqua",
+                "mode": "light",
+                "name": "Aqua",
+                "tints": {
+                    "aqua": "#a5cece",
+                    "display": "#00c4c4",
+                    "field": "#ffffff",
+                    "silver": "#c8cccc"
+                }
+            },
+            {
+                "advanced": [
+                    {
+                        "set": {
+                            "/settings/windowFrame/bands/1/colour": "#e4e4e4",
+                            "/settings/windowFrame/bands/2/colour": "#d0d0d0",
+                            "/settings/windowFrame/bands/3/colour": "#e4e4e4"
+                        }
+                    }
+                ],
+                "id": "graphite",
+                "mode": "light",
+                "name": "Graphite",
+                "tints": {
+                    "aqua": "#c5c5c5",
+                    "display": "#878787",
+                    "field": {
+                        "colour": "#ffffff",
+                        "shift": {
+                            "c": 0,
+                            "h": 0,
+                            "l": 0
+                        }
+                    },
+                    "silver": {
+                        "colour": "#c8cccc",
+                        "shift": {
+                            "c": 0,
+                            "h": 0,
+                            "l": 0
+                        }
+                    }
+                }
+            },
+            {
+                "advanced": [
+                    {
+                        "set": {
+                            "/settings/windowFrame/bands/1/colour": "#4c5656",
+                            "/settings/windowFrame/bands/2/colour": "#384949",
+                            "/settings/windowFrame/bands/3/colour": "#4c5656"
+                        }
+                    }
+                ],
+                "id": "aqua-dark",
+                "mode": "dark",
+                "name": "Aqua Dark",
+                "refs": {
+                    "/accent/layers/0": {
+                        "c": 1.88,
+                        "h": -1.468,
+                        "id": "aqua",
+                        "l": -0.125
+                    },
+                    "/accent/layers/1": {
+                        "c": 2.474,
+                        "h": 0.44,
+                        "id": "aqua",
+                        "l": -0.049
+                    },
+                    "/accentHover/layers/0": {
+                        "c": 1.877,
+                        "h": 1.227,
+                        "id": "aqua",
+                        "l": -0.125
+                    },
+                    "/accentHover/layers/1": {
+                        "c": 2.352,
+                        "h": -1.144,
+                        "id": "aqua",
+                        "l": -0.01
+                    },
+                    "/border": {
+                        "dc": 0.01,
+                        "hue": 196.658,
+                        "id": "silver",
+                        "l": 0.134
+                    },
+                    "/borderStrong": {
+                        "c": 3.834,
+                        "h": -1.133,
+                        "id": "aqua",
+                        "l": 0.217
+                    },
+                    "/button/layers/0": {
+                        "dc": 0,
+                        "hue": 196.936,
+                        "id": "silver",
+                        "l": 0
+                    },
+                    "/button/layers/1": {
+                        "dc": -0.004,
+                        "hue": 89.876,
+                        "id": "silver",
+                        "l": 0.061
+                    },
+                    "/buttonActive/layers/0": {
+                        "c": 1.88,
+                        "h": -1.468,
+                        "id": "aqua",
+                        "l": -0.125
+                    },
+                    "/buttonActive/layers/1": {
+                        "c": 2.474,
+                        "h": 0.44,
+                        "id": "aqua",
+                        "l": -0.049
+                    },
+                    "/buttonHover/layers/0": {
+                        "c": 2.169,
+                        "h": -1.468,
+                        "id": "aqua",
+                        "l": -0.088
+                    },
+                    "/buttonHover/layers/1": {
+                        "dc": 0.001,
+                        "hue": 196.944,
+                        "id": "silver",
+                        "l": 0.092
+                    },
+                    "/buttonPress/layers/0": {
+                        "c": 1.821,
+                        "h": -1.301,
+                        "id": "aqua",
+                        "l": -0.112
+                    },
+                    "/buttonPress/layers/1": {
+                        "dc": 0.012,
+                        "hue": 196.441,
+                        "id": "silver",
+                        "l": 0.039
+                    },
+                    "/card/layers/0": {
+                        "dc": 0.004,
+                        "hue": 196.72,
+                        "id": "silver",
+                        "l": -0.003
+                    },
+                    "/card/layers/1": {
+                        "dc": -0.004,
+                        "hue": 89.876,
+                        "id": "silver",
+                        "l": 0.088
+                    },
+                    "/cardSelected/layers/0": {
+                        "c": 1.577,
+                        "h": 1.884,
+                        "id": "aqua",
+                        "l": -0.163
+                    },
+                    "/cardSelected/layers/1": {
+                        "c": 1.21,
+                        "h": -0.168,
+                        "id": "aqua",
+                        "l": 0.005
+                    },
+                    "/chrome/layers/0": {
+                        "c": 1.564,
+                        "h": 2.315,
+                        "id": "aqua",
+                        "l": -0.057
+                    },
+                    "/chrome/layers/1": {
+                        "dc": -0.004,
+                        "hue": 89.876,
+                        "id": "silver",
+                        "l": 0.061
+                    },
+                    "/control": {
+                        "c": 1.173,
+                        "h": 0.369,
+                        "id": "aqua",
+                        "l": 0.366
+                    },
+                    "/controlHover": {
+                        "c": 0.646,
+                        "h": -0.294,
+                        "id": "display",
+                        "l": -0.022
+                    },
+                    "/controlOff": {
+                        "c": 0.742,
+                        "h": 6.867,
+                        "id": "aqua",
+                        "l": -0.183
+                    },
+                    "/dialog/layers/0": {
+                        "c": 2.059,
+                        "h": -1.274,
+                        "id": "aqua",
+                        "l": -0.075
+                    },
+                    "/dialog/layers/1": {
+                        "dc": -0.004,
+                        "hue": 89.876,
+                        "id": "silver",
+                        "l": 0.069
+                    },
+                    "/graph": {
+                        "c": 0.748,
+                        "h": 0.482,
+                        "id": "display",
+                        "l": -0.023
+                    },
+                    "/highlight": {
+                        "c": 0.646,
+                        "h": -0.294,
+                        "id": "display",
+                        "l": -0.022
+                    },
+                    "/hover": {
+                        "dc": 0.009,
+                        "hue": 196.617,
+                        "id": "silver",
+                        "l": 0.075
+                    },
+                    "/input/layers/0": {
+                        "dc": 0.016,
+                        "hue": 196,
+                        "id": "field",
+                        "l": -0.094
+                    },
+                    "/menu/layers/0": {
+                        "c": 1.428,
+                        "h": -0.628,
+                        "id": "aqua",
+                        "l": -0.067
+                    },
+                    "/menu/layers/1": {
+                        "dc": -0.002,
+                        "hue": 197.049,
+                        "id": "silver",
+                        "l": 0.09
+                    },
+                    "/page/layers/0": {
+                        "dc": 0.013,
+                        "hue": 196.21,
+                        "id": "field",
+                        "l": -0.088
+                    },
+                    "/panel/layers/0": {
+                        "c": 2.059,
+                        "h": -1.274,
+                        "id": "aqua",
+                        "l": -0.075
+                    },
+                    "/panel/layers/1": {
+                        "dc": -0.004,
+                        "hue": 89.876,
+                        "id": "silver",
+                        "l": 0.069
+                    },
+                    "/panelHeader/layers/0": {
+                        "c": 2.199,
+                        "h": -1.387,
+                        "id": "aqua",
+                        "l": -0.073
+                    },
+                    "/panelHeader/layers/1": {
+                        "c": 2.033,
+                        "h": -1.043,
+                        "id": "aqua",
+                        "l": -0.04
+                    },
+                    "/panelHeader/layers/2": {
+                        "c": 2.052,
+                        "h": 0.943,
+                        "id": "aqua",
+                        "l": -0.102
+                    },
+                    "/player/layers/0": {
+                        "c": 2.282,
+                        "h": -1.468,
+                        "id": "aqua",
+                        "l": -0.074
+                    },
+                    "/player/layers/1": {
+                        "dc": -0.004,
+                        "hue": 89.876,
+                        "id": "silver",
+                        "l": 0.061
+                    },
+                    "/scrollbar/layers/0": {
+                        "dc": 0.007,
+                        "hue": 196.532,
+                        "id": "silver",
+                        "l": -0.025
+                    },
+                    "/scrollbar/layers/1": {
+                        "dc": -0.002,
+                        "hue": 197.036,
+                        "id": "silver",
+                        "l": 0.056
+                    },
+                    "/scrubberKnob/layers/0": {
+                        "dc": 0.007,
+                        "hue": 196.532,
+                        "id": "silver",
+                        "l": -0.025
+                    },
+                    "/scrubberKnob/layers/1": {
+                        "dc": -0.002,
+                        "hue": 197.036,
+                        "id": "silver",
+                        "l": 0.056
+                    },
+                    "/scrubberTrack/layers/0": {
+                        "dc": 0.013,
+                        "hue": 196.207,
+                        "id": "silver",
+                        "l": -0.021
+                    },
+                    "/scrubberTrack/layers/1": {
+                        "dc": 0.003,
+                        "hue": 196.853,
+                        "id": "silver",
+                        "l": 0.049
+                    },
+                    "/selected": {
+                        "c": 1.783,
+                        "h": -0.71,
+                        "id": "aqua",
+                        "l": -0.014
+                    },
+                    "/skeleton": {
+                        "dc": 0.008,
+                        "hue": 196.549,
+                        "id": "silver",
+                        "l": 0.01
+                    },
+                    "/sliderKnob/layers/0": {
+                        "dc": 0.007,
+                        "hue": 196.532,
+                        "id": "silver",
+                        "l": -0.025
+                    },
+                    "/sliderKnob/layers/1": {
+                        "dc": -0.002,
+                        "hue": 197.036,
+                        "id": "silver",
+                        "l": 0.056
+                    },
+                    "/sliderTrack/layers/0": {
+                        "dc": 0.004,
+                        "hue": 196.72,
+                        "id": "silver",
+                        "l": -0.003
+                    },
+                    "/sliderTrack/layers/1": {
+                        "dc": -0.002,
+                        "hue": 197.036,
+                        "id": "silver",
+                        "l": 0.056
+                    },
+                    "/tabLine": {
+                        "c": 0.748,
+                        "h": 0.482,
+                        "id": "display",
+                        "l": -0.023
+                    },
+                    "/text": {
+                        "c": 1.019,
+                        "h": 0.542,
+                        "id": "aqua",
+                        "l": 0.569
+                    },
+                    "/textDim": {
+                        "c": 1.166,
+                        "h": 0.388,
+                        "id": "aqua",
+                        "l": 0.388
+                    },
+                    "/textDimOnSelected": {
+                        "c": 1.963,
+                        "h": 0.165,
+                        "id": "aqua",
+                        "l": 0.516
+                    },
+                    "/textFaint": {
+                        "c": 0.98,
+                        "h": 0.447,
+                        "id": "aqua",
+                        "l": 0.349
+                    },
+                    "/textOnAccent": {
+                        "c": 1.816,
+                        "h": -1.721,
+                        "id": "aqua",
+                        "l": 0.548
+                    },
+                    "/textOnActive": {
+                        "c": 1.963,
+                        "h": 0.165,
+                        "id": "aqua",
+                        "l": 0.516
+                    },
+                    "/textOnSelected": {
+                        "c": 1.963,
+                        "h": 0.165,
+                        "id": "aqua",
+                        "l": 0.516
+                    },
+                    "/textOnTitle": {
+                        "dc": -0.004,
+                        "hue": 89.876,
+                        "id": "silver",
+                        "l": 0.682
+                    },
+                    "/textSoft": {
+                        "c": 1.144,
+                        "h": 0.44,
+                        "id": "aqua",
+                        "l": 0.457
+                    },
+                    "/title": {
+                        "c": 0.462,
+                        "h": 0.577,
+                        "id": "aqua",
+                        "l": 0.103
+                    },
+                    "/title/params/tints/0": {
+                        "c": 0.523,
+                        "h": 0.52,
+                        "id": "aqua",
+                        "l": 0.088
+                    },
+                    "/title/params/tints/1": {
+                        "c": 0.757,
+                        "h": 0.304,
+                        "id": "aqua",
+                        "l": 0.056
+                    },
+                    "/title/params/tints/2": {
+                        "c": 0.874,
+                        "h": 0.185,
+                        "id": "aqua",
+                        "l": 0.039
+                    },
+                    "/title/params/tints/3": {
+                        "c": 1.209,
+                        "h": -0.156,
+                        "id": "aqua",
+                        "l": 0.008
+                    },
+                    "/title/params/tints/4": {
+                        "c": 1.097,
+                        "h": -0.023,
+                        "id": "aqua",
+                        "l": 0.025
+                    },
+                    "/title/params/tints/5": {
+                        "c": 0.984,
+                        "h": 0.094,
+                        "id": "aqua",
+                        "l": 0.038
+                    },
+                    "/titleButton/layers/0": {
+                        "c": 0.902,
+                        "h": 5.111,
+                        "id": "aqua",
+                        "l": -0.021
+                    },
+                    "/titleButton/layers/0/params/tints/0": {
+                        "c": 1.011,
+                        "h": -0.079,
+                        "id": "aqua",
+                        "l": -0.027
+                    },
+                    "/titleButton/layers/0/params/tints/1": {
+                        "c": 1.229,
+                        "h": -0.343,
+                        "id": "aqua",
+                        "l": -0.045
+                    },
+                    "/titleButton/layers/0/params/tints/2": {
+                        "c": 1.333,
+                        "h": -0.512,
+                        "id": "aqua",
+                        "l": -0.062
+                    },
+                    "/titleButton/layers/0/params/tints/3": {
+                        "c": 1.281,
+                        "h": -0.41,
+                        "id": "aqua",
+                        "l": -0.05
+                    },
+                    "/titleButton/layers/0/params/tints/4": {
+                        "c": 1.228,
+                        "h": -0.328,
+                        "id": "aqua",
+                        "l": -0.041
+                    },
+                    "/titleButton/layers/0/params/tints/5": {
+                        "c": 1.175,
+                        "h": -0.262,
+                        "id": "aqua",
+                        "l": -0.037
+                    },
+                    "/titleButton/layers/1": {
+                        "c": 0.584,
+                        "h": 0.455,
+                        "id": "aqua",
+                        "l": 0.069
+                    },
+                    "/titleButton/layers/1/params/tints/0": {
+                        "c": 0.643,
+                        "h": 0.4,
+                        "id": "aqua",
+                        "l": 0.061
+                    },
+                    "/titleButton/layers/1/params/tints/1": {
+                        "c": 0.873,
+                        "h": 0.193,
+                        "id": "aqua",
+                        "l": 0.043
+                    },
+                    "/titleButton/layers/1/params/tints/2": {
+                        "c": 1.209,
+                        "h": -0.156,
+                        "id": "aqua",
+                        "l": 0.008
+                    },
+                    "/titleButton/layers/1/params/tints/3": {
+                        "c": 1.1,
+                        "h": -0.043,
+                        "id": "aqua",
+                        "l": 0.017
+                    },
+                    "/titleButton/layers/1/params/tints/4": {
+                        "c": 0.987,
+                        "h": 0.077,
+                        "id": "aqua",
+                        "l": 0.03
+                    },
+                    "/titleButton/layers/1/params/tints/5": {
+                        "c": 0.986,
+                        "h": 0.086,
+                        "id": "aqua",
+                        "l": 0.034
+                    },
+                    "/titleButtonActive/layers/0": {
+                        "c": 0.914,
+                        "h": -0.071,
+                        "id": "aqua",
+                        "l": -0.057
+                    },
+                    "/titleButtonActive/layers/0/params/tints/0": {
+                        "c": 0.973,
+                        "h": -0.16,
+                        "id": "aqua",
+                        "l": -0.065
+                    },
+                    "/titleButtonActive/layers/0/params/tints/1": {
+                        "c": 1.138,
+                        "h": -0.386,
+                        "id": "aqua",
+                        "l": -0.08
+                    },
+                    "/titleButtonActive/layers/0/params/tints/2": {
+                        "c": 1.291,
+                        "h": 3.16,
+                        "id": "aqua",
+                        "l": -0.097
+                    },
+                    "/titleButtonActive/layers/0/params/tints/3": {
+                        "c": 1.24,
+                        "h": -0.518,
+                        "id": "aqua",
+                        "l": -0.085
+                    },
+                    "/titleButtonActive/layers/0/params/tints/4": {
+                        "c": 1.188,
+                        "h": -0.425,
+                        "id": "aqua",
+                        "l": -0.076
+                    },
+                    "/titleButtonActive/layers/0/params/tints/5": {
+                        "c": 1.135,
+                        "h": -0.351,
+                        "id": "aqua",
+                        "l": -0.072
+                    },
+                    "/titleButtonActive/layers/1": {
+                        "c": 0.6,
+                        "h": 0.38,
+                        "id": "aqua",
+                        "l": 0.017
+                    },
+                    "/titleButtonActive/layers/1/params/tints/0": {
+                        "c": 0.661,
+                        "h": 0.314,
+                        "id": "aqua",
+                        "l": 0.009
+                    },
+                    "/titleButtonActive/layers/1/params/tints/1": {
+                        "c": 0.838,
+                        "h": 0.123,
+                        "id": "aqua",
+                        "l": -0.009
+                    },
+                    "/titleButtonActive/layers/1/params/tints/2": {
+                        "c": 1.176,
+                        "h": -0.277,
+                        "id": "aqua",
+                        "l": -0.041
+                    },
+                    "/titleButtonActive/layers/1/params/tints/3": {
+                        "c": 1.119,
+                        "h": -0.183,
+                        "id": "aqua",
+                        "l": -0.028
+                    },
+                    "/titleButtonActive/layers/1/params/tints/4": {
+                        "c": 1.008,
+                        "h": -0.055,
+                        "id": "aqua",
+                        "l": -0.019
+                    },
+                    "/titleButtonActive/layers/1/params/tints/5": {
+                        "c": 0.952,
+                        "h": 0.008,
+                        "id": "aqua",
+                        "l": -0.015
+                    },
+                    "/titleButtonHover/layers/0": {
+                        "c": 0.716,
+                        "h": 0.277,
+                        "id": "aqua",
+                        "l": 0.015
+                    },
+                    "/titleButtonHover/layers/0/params/tints/0": {
+                        "c": 0.83,
+                        "h": 0.168,
+                        "id": "aqua",
+                        "l": 0.01
+                    },
+                    "/titleButtonHover/layers/0/params/tints/1": {
+                        "c": 0.948,
+                        "h": 0.029,
+                        "id": "aqua",
+                        "l": -0.007
+                    },
+                    "/titleButtonHover/layers/0/params/tints/2": {
+                        "c": 1.116,
+                        "h": -0.157,
+                        "id": "aqua",
+                        "l": -0.021
+                    },
+                    "/titleButtonHover/layers/0/params/tints/3": {
+                        "c": 1.058,
+                        "h": -0.071,
+                        "id": "aqua",
+                        "l": -0.008
+                    },
+                    "/titleButtonHover/layers/0/params/tints/4": {
+                        "c": 1.002,
+                        "h": -0.011,
+                        "id": "aqua",
+                        "l": -0.004
+                    },
+                    "/titleButtonHover/layers/0/params/tints/5": {
+                        "c": 0.945,
+                        "h": 0.05,
+                        "id": "aqua",
+                        "l": 0.001
+                    },
+                    "/titleButtonHover/layers/1": {
+                        "c": 0.408,
+                        "h": 0.61,
+                        "id": "aqua",
+                        "l": 0.093
+                    },
+                    "/titleButtonHover/layers/1/params/tints/0": {
+                        "c": 0.466,
+                        "h": 0.564,
+                        "id": "aqua",
+                        "l": 0.089
+                    },
+                    "/titleButtonHover/layers/1/params/tints/1": {
+                        "c": 0.583,
+                        "h": 0.46,
+                        "id": "aqua",
+                        "l": 0.073
+                    },
+                    "/titleButtonHover/layers/1/params/tints/2": {
+                        "c": 0.87,
+                        "h": 0.207,
+                        "id": "aqua",
+                        "l": 0.05
+                    },
+                    "/titleButtonHover/layers/1/params/tints/3": {
+                        "c": 0.757,
+                        "h": 0.304,
+                        "id": "aqua",
+                        "l": 0.056
+                    },
+                    "/titleButtonHover/layers/1/params/tints/4": {
+                        "c": 0.698,
+                        "h": 0.366,
+                        "id": "aqua",
+                        "l": 0.067
+                    },
+                    "/titleButtonHover/layers/1/params/tints/5": {
+                        "c": 0.641,
+                        "h": 0.41,
+                        "id": "aqua",
+                        "l": 0.068
+                    },
+                    "/titleButtonPress/layers/0": {
+                        "c": 0.929,
+                        "h": -0.212,
+                        "id": "aqua",
+                        "l": -0.093
+                    },
+                    "/titleButtonPress/layers/0/params/tints/0": {
+                        "c": 0.986,
+                        "h": -0.296,
+                        "id": "aqua",
+                        "l": -0.098
+                    },
+                    "/titleButtonPress/layers/0/params/tints/1": {
+                        "c": 1.146,
+                        "h": -0.549,
+                        "id": "aqua",
+                        "l": -0.112
+                    },
+                    "/titleButtonPress/layers/0/params/tints/2": {
+                        "c": 1.286,
+                        "h": -0.798,
+                        "id": "aqua",
+                        "l": -0.126
+                    },
+                    "/titleButtonPress/layers/0/params/tints/3": {
+                        "c": 1.195,
+                        "h": -0.633,
+                        "id": "aqua",
+                        "l": -0.117
+                    },
+                    "/titleButtonPress/layers/0/params/tints/4": {
+                        "c": 1.146,
+                        "h": -0.549,
+                        "id": "aqua",
+                        "l": -0.112
+                    },
+                    "/titleButtonPress/layers/0/params/tints/5": {
+                        "c": 1.094,
+                        "h": -0.464,
+                        "id": "aqua",
+                        "l": -0.107
+                    },
+                    "/titleButtonPress/layers/1": {
+                        "c": 0.613,
+                        "h": 0.309,
+                        "id": "aqua",
+                        "l": -0.021
+                    },
+                    "/titleButtonPress/layers/1/params/tints/0": {
+                        "c": 0.673,
+                        "h": 0.243,
+                        "id": "aqua",
+                        "l": -0.026
+                    },
+                    "/titleButtonPress/layers/1/params/tints/1": {
+                        "c": 0.799,
+                        "h": 5.905,
+                        "id": "aqua",
+                        "l": -0.043
+                    },
+                    "/titleButtonPress/layers/1/params/tints/2": {
+                        "c": 1.135,
+                        "h": -0.351,
+                        "id": "aqua",
+                        "l": -0.072
+                    },
+                    "/titleButtonPress/layers/1/params/tints/3": {
+                        "c": 1.08,
+                        "h": -0.261,
+                        "id": "aqua",
+                        "l": -0.063
+                    },
+                    "/titleButtonPress/layers/1/params/tints/4": {
+                        "c": 0.968,
+                        "h": -0.116,
+                        "id": "aqua",
+                        "l": -0.053
+                    },
+                    "/titleButtonPress/layers/1/params/tints/5": {
+                        "c": 0.966,
+                        "h": -0.102,
+                        "id": "aqua",
+                        "l": -0.05
+                    },
+                    "/titleGlyph": {
+                        "dc": -0.004,
+                        "hue": 89.876,
+                        "id": "silver",
+                        "l": 0.594
+                    },
+                    "/titleGlyphActive": {
+                        "dc": -0.004,
+                        "hue": 89.876,
+                        "id": "silver",
+                        "l": 0.594
+                    },
+                    "/titleGlyphHover": {
+                        "dc": -0.004,
+                        "hue": 89.876,
+                        "id": "silver",
+                        "l": 0.594
+                    },
+                    "/toast/layers/0": {
+                        "c": 2.195,
+                        "h": 0.748,
+                        "id": "aqua",
+                        "l": -0.084
+                    },
+                    "/toast/layers/1": {
+                        "dc": 0.01,
+                        "hue": 196.592,
+                        "id": "silver",
+                        "l": 0.089
+                    },
+                    "/toggleKnob/layers/0": {
+                        "dc": 0.007,
+                        "hue": 196.532,
+                        "id": "silver",
+                        "l": -0.025
+                    },
+                    "/toggleKnob/layers/1": {
+                        "dc": -0.002,
+                        "hue": 197.036,
+                        "id": "silver",
+                        "l": 0.056
+                    },
+                    "/toggleOff/layers/0": {
+                        "c": 1.039,
+                        "h": 4.351,
+                        "id": "aqua",
+                        "l": -0.09
+                    },
+                    "/toggleOff/layers/1": {
+                        "dc": 0.008,
+                        "hue": 196.598,
+                        "id": "silver",
+                        "l": 0.034
+                    },
+                    "/tooltip/layers/0": {
+                        "c": 1.474,
+                        "h": -0.695,
+                        "id": "aqua",
+                        "l": -0.072
+                    },
+                    "/tooltip/layers/1": {
+                        "dc": 0.007,
+                        "hue": 196.701,
+                        "id": "silver",
+                        "l": 0.099
+                    },
+                    "/window": {
+                        "dc": -0.004,
+                        "hue": 89.876,
+                        "id": "silver",
+                        "l": 0.061
+                    },
+                    "/windowBorder": {
+                        "c": 0.989,
+                        "h": 0.068,
+                        "id": "aqua",
+                        "l": 0.026
+                    },
+                    "/windowBorderInner": {
+                        "c": 1.175,
+                        "h": -0.262,
+                        "id": "aqua",
+                        "l": -0.037
+                    },
+                    "/windowBorderInner/params/tints/0": {
+                        "c": 1.178,
+                        "h": -0.292,
+                        "id": "aqua",
+                        "l": -0.045
+                    },
+                    "/windowBorderInner/params/tints/1": {
+                        "c": 1.428,
+                        "h": -0.628,
+                        "id": "aqua",
+                        "l": -0.067
+                    },
+                    "/windowBorderOuter": {
+                        "c": 0.898,
+                        "h": 0.05,
+                        "id": "aqua",
+                        "l": -0.018
+                    },
+                    "/windowBorderOuter/params/tints/0": {
+                        "c": 1.176,
+                        "h": -0.277,
+                        "id": "aqua",
+                        "l": -0.041
+                    },
+                    "/windowBorderOuter/params/tints/1": {
+                        "c": 1.428,
+                        "h": -0.628,
+                        "id": "aqua",
+                        "l": -0.067
+                    }
+                },
+                "tints": {
+                    "aqua": "#314242",
+                    "display": "#00c4c4",
+                    "field": "#2e2e2e",
+                    "silver": "#2d3030"
+                }
+            },
+            {
+                "advanced": [
+                    {
+                        "set": {
+                            "/settings/windowFrame/bands/1/colour": "#d7e5f9",
+                            "/settings/windowFrame/bands/2/colour": "#bad2f0",
+                            "/settings/windowFrame/bands/3/colour": "#d7e5f9"
+                        }
+                    }
+                ],
+                "id": "blueberry",
+                "mode": "light",
+                "name": "Blueberry",
+                "tints": {
+                    "aqua": "#b0c7e5",
+                    "display": "#4c94ec",
+                    "field": "#ffffff",
+                    "silver": "#c8cccc"
+                }
+            },
+            {
+                "advanced": [
+                    {
+                        "set": {
+                            "/settings/windowFrame/bands/1/colour": "#f8dcde",
+                            "/settings/windowFrame/bands/2/colour": "#eec2c6",
+                            "/settings/windowFrame/bands/3/colour": "#f8dcde"
+                        }
+                    }
+                ],
+                "id": "strawberry",
+                "mode": "light",
+                "name": "Strawberry",
+                "tints": {
+                    "aqua": "#e3b8bc",
+                    "display": "#ed647c",
+                    "field": "#ffffff",
+                    "silver": "#c8cccc"
+                }
+            },
+            {
+                "advanced": [
+                    {
+                        "set": {
+                            "/settings/windowFrame/bands/1/colour": "#dbe9d4",
+                            "/settings/windowFrame/bands/2/colour": "#c1d8b6",
+                            "/settings/windowFrame/bands/3/colour": "#dbe9d4"
+                        }
+                    }
+                ],
+                "id": "lime",
+                "mode": "light",
+                "name": "Lime",
+                "tints": {
+                    "aqua": "#b7cdac",
+                    "display": "#7fd146",
+                    "field": "#ffffff",
+                    "silver": "#c8cccc"
+                }
+            },
+            {
+                "advanced": [
+                    {
+                        "set": {
+                            "/settings/windowFrame/bands/1/colour": "#e9dff5",
+                            "/settings/windowFrame/bands/2/colour": "#d7c7ea",
+                            "/settings/windowFrame/bands/3/colour": "#e9dff5"
+                        }
+                    }
+                ],
+                "id": "grape",
+                "mode": "light",
+                "name": "Grape",
+                "tints": {
+                    "aqua": "#ccbddf",
+                    "display": "#9763cc",
+                    "field": "#ffffff",
+                    "silver": "#c8cccc"
+                }
+            }
+        ],
+        "default": {
+            "colours": "aqua",
+            "dark": "aqua-dark",
+            "light": "aqua",
+            "transparency": "opaque"
+        },
+        "transparency": [
+            {
+                "blur": false,
+                "glassContrast": 1,
+                "glassSaturation": 1,
+                "id": "opaque",
+                "menuBlur": "off",
+                "name": "Opaque",
+                "opacity": {
+                    "button": 1,
+                    "buttonActive": 1,
+                    "buttonHover": 1,
+                    "buttonPress": 1,
+                    "card": 1,
+                    "cardSelected": 1,
+                    "chrome": 1,
+                    "closeFace": 1,
+                    "closeFaceHover": 1,
+                    "dialog": 1,
+                    "hover": 1,
+                    "input": 1,
+                    "menu": 1,
+                    "page": 1,
+                    "panel": 1,
+                    "panelHeader": 1,
+                    "player": 1,
+                    "scrollbar": 1,
+                    "scrubberTrack": 1,
+                    "selected": 1,
+                    "skeleton": 1,
+                    "sliderTrack": 1,
+                    "title": 1,
+                    "toast": 1,
+                    "toggleOff": 1,
+                    "tooltip": 1,
+                    "window": 1
+                },
+                "videoOpacity": 1,
+                "videoOpacityMode": "opaque",
+                "visualizerOpacity": 1,
+                "visualizerOpacityMode": "master"
+            },
+            {
+                "blur": true,
+                "glassContrast": 1,
+                "glassSaturation": 1,
+                "id": "frosted",
+                "menuBlur": "on",
+                "name": "Frosted",
+                "opacity": {
+                    "button": 0.35,
+                    "buttonActive": 0.35,
+                    "buttonHover": 0.35,
+                    "buttonPress": 0.35,
+                    "card": 0.35,
+                    "cardSelected": 0.35,
+                    "chrome": 0.35,
+                    "closeFace": 0.35,
+                    "closeFaceHover": 0.35,
+                    "dialog": 1,
+                    "hover": 0.35,
+                    "input": 0.35,
+                    "menu": 0.65,
+                    "page": 0.35,
+                    "panel": 1,
+                    "panelHeader": 0.35,
+                    "player": 0.35,
+                    "scrollbar": 0.35,
+                    "scrubberTrack": 0.35,
+                    "selected": 0.35,
+                    "skeleton": 0.35,
+                    "sliderTrack": 0.35,
+                    "title": 0.35,
+                    "toast": 0.92,
+                    "toggleOff": 0.35,
+                    "tooltip": 1,
+                    "window": 0.35
+                },
+                "videoOpacity": 1,
+                "videoOpacityMode": "opaque",
+                "visualizerOpacity": 1,
+                "visualizerOpacityMode": "master"
+            }
+        ]
+    },
+    "settings": {
+        "artScale": 1,
+        "backMain": "surface",
+        "backMini": "surface",
+        "backNp": "surface",
+        "background": {
+            "type": "none"
+        },
+        "barMain": "gel-player",
+        "barMini": "gel-player",
+        "barNp": "gel-player",
+        "barResize": "snap",
+        "barScale": 1,
+        "barSwapMs": 0,
+        "barTransition": "none",
+        "blur": false,
+        "borderBottom": 10,
+        "borderInnerWidth": 2,
+        "borderLeft": 10,
+        "borderMaximized": false,
+        "borderOuterWidth": 2,
+        "borderRight": 10,
+        "borderSides": true,
+        "borderSoftBands": 0,
+        "borderSoftCurve": "smooth",
+        "borderSoftInner": 0,
+        "borderSoftOuter": 0,
+        "borderTitle": true,
+        "borderTitleFade": false,
+        "borderTitleRim": 4,
+        "borderTop": 4,
+        "buttonGap": 2,
+        "buttonHeight": 24,
+        "buttonPress": "sink",
+        "cardArtCorners": "square",
+        "centreScrub": "auto",
+        "chips": "button",
+        "controlScale": 1,
+        "cornerStyle": "squared",
+        "fadeMode": "off",
+        "floatInset": 10,
+        "floatOffset": 0,
+        "font": "Liberation Sans",
+        "fontScale": 1,
+        "fontWeight": 400,
+        "glassContrast": 1,
+        "glassHoverDelay": 0,
+        "glassSaturation": 1,
+        "glyphSize": 14,
+        "glyphs": {
+            "alert": {
+                "fill": true,
+                "ink": 9.75,
+                "paths": [
+                    "M7 3H9V7H7Z",
+                    "M5 5H7V13H5Z",
+                    "M9 5H11V13H9Z",
+                    "M7 9H9V13H7Z",
+                    "M3 11H5V13H3Z",
+                    "M11 11H13V13H11Z"
+                ],
+                "sw": 0,
+                "vb": 15
+            },
+            "check": {
+                "fill": true,
+                "ink": 9.75,
+                "paths": [
+                    "M11 5H13V7H11Z",
+                    "M9 7H11V9H9Z",
+                    "M3 9H5V11H3Z",
+                    "M7 9H9V11H7Z",
+                    "M5 11H7V13H5Z"
+                ],
+                "sw": 0,
+                "vb": 15
+            },
+            "chevron": {
+                "fill": true,
+                "ink": 9.75,
+                "paths": [
+                    "M5 3H7V5H5Z",
+                    "M7 5H9V7H7Z",
+                    "M9 7H11V9H9Z",
+                    "M7 9H9V11H7Z",
+                    "M5 11H7V13H5Z"
+                ],
+                "sw": 0,
+                "vb": 15
+            },
+            "close": {
+                "fill": true,
+                "ink": 9.75,
+                "paths": [
+                    "M3 3H5V5H3Z",
+                    "M11 3H13V5H11Z",
+                    "M5 5H7V7H5Z",
+                    "M9 5H11V7H9Z",
+                    "M7 7H9V9H7Z",
+                    "M5 9H7V11H5Z",
+                    "M9 9H11V11H9Z",
+                    "M3 11H5V13H3Z",
+                    "M11 11H13V13H11Z"
+                ],
+                "sw": 0,
+                "vb": 15
+            },
+            "eq": {
+                "fill": true,
+                "ink": 12.825,
+                "paths": [
+                    "M3 1H5V3H3ZM9 1H11V3H9ZM15 1H17V3H15ZM3 3H5V5H3ZM9 3H11V5H9ZM15 3H17V5H15ZM1 5H7V7H1ZM9 5H11V7H9ZM15 5H17V7H15ZM3 7H5V9H3ZM9 7H11V9H9ZM15 7H17V9H15ZM3 9H5V11H3ZM9 9H11V11H9ZM13 9H19V11H13ZM3 11H5V13H3ZM9 11H11V13H9ZM15 11H17V13H15ZM3 13H5V15H3ZM7 13H13V15H7ZM15 13H17V15H15ZM3 15H5V17H3ZM9 15H11V17H9ZM15 15H17V17H15ZM3 17H5V19H3ZM9 17H11V19H9ZM15 17H17V19H15Z"
+                ],
+                "sw": 0,
+                "vb": 20
+            },
+            "filter": {
+                "fill": true,
+                "ink": 9.75,
+                "paths": [
+                    "M7 3H9V5H7Z",
+                    "M7 7H9V9H7Z",
+                    "M7 11H9V13H7Z"
+                ],
+                "sw": 0,
+                "vb": 15
+            },
+            "layoutCompact": {
+                "fill": true,
+                "ink": 9.75,
+                "paths": [
+                    "M3 3H13V7H3Z",
+                    "M3 9H13V13H3Z"
+                ],
+                "sw": 0,
+                "vb": 15
+            },
+            "layoutGrid": {
+                "fill": true,
+                "ink": 9.75,
+                "paths": [
+                    "M3 3H7V7H3Z",
+                    "M9 3H13V7H9Z",
+                    "M3 9H7V13H3Z",
+                    "M9 9H13V13H9Z"
+                ],
+                "sw": 0,
+                "vb": 15
+            },
+            "layoutList": {
+                "fill": true,
+                "ink": 9.75,
+                "paths": [
+                    "M3 3H13V5H3Z",
+                    "M3 7H13V9H3Z",
+                    "M3 11H13V13H3Z"
+                ],
+                "sw": 0,
+                "vb": 15
+            },
+            "lock": {
+                "fill": true,
+                "ink": 9.75,
+                "paths": [
+                    "M5 2H11V4H5Z",
+                    "M4 4H6V7H4Z",
+                    "M10 4H12V7H10Z",
+                    "M3 7H13V9H3Z",
+                    "M3 9H7V13H3Z",
+                    "M9 9H13V13H9Z",
+                    "M7 11H9V13H7Z"
+                ],
+                "sw": 0,
+                "vb": 15
+            },
+            "maximize": {
+                "fill": true,
+                "ink": 9.75,
+                "paths": [
+                    "M3 3H13V5H3Z",
+                    "M7 7H9V9H7Z",
+                    "M5 9H7V11H5Z",
+                    "M9 9H11V11H9Z",
+                    "M3 11H5V13H3Z",
+                    "M11 11H13V13H11Z"
+                ],
+                "sw": 0,
+                "vb": 15
+            },
+            "minimize": {
+                "fill": true,
+                "ink": 9.75,
+                "paths": [
+                    "M3 11H13V13H3Z"
+                ],
+                "sw": 0,
+                "vb": 15
+            },
+            "minus": {
+                "fill": true,
+                "ink": 9.75,
+                "paths": [
+                    "M3 7H13V9H3Z"
+                ],
+                "sw": 0,
+                "vb": 15
+            },
+            "next": {
+                "fill": true,
+                "ink": 12.825,
+                "paths": [
+                    "M3 1H5V3H3ZM15 1H17V3H15ZM3 3H7V5H3ZM15 3H17V5H15ZM3 5H5V7H3ZM7 5H9V7H7ZM15 5H17V7H15ZM3 7H5V9H3ZM9 7H11V9H9ZM15 7H17V9H15ZM3 9H5V11H3ZM11 9H13V11H11ZM15 9H17V11H15ZM3 11H5V13H3ZM9 11H11V13H9ZM15 11H17V13H15ZM3 13H5V15H3ZM7 13H9V15H7ZM15 13H17V15H15ZM3 15H7V17H3ZM15 15H17V17H15ZM3 17H5V19H3ZM15 17H17V19H15Z"
+                ],
+                "sw": 0,
+                "vb": 20
+            },
+            "pause": {
+                "fill": true,
+                "ink": 12.825,
+                "paths": [
+                    "M3 1H9V3H3ZM11 1H17V3H11ZM3 3H5V5H3ZM7 3H9V5H7ZM11 3H13V5H11ZM15 3H17V5H15ZM3 5H5V7H3ZM7 5H9V7H7ZM11 5H13V7H11ZM15 5H17V7H15ZM3 7H5V9H3ZM7 7H9V9H7ZM11 7H13V9H11ZM15 7H17V9H15ZM3 9H5V11H3ZM7 9H9V11H7ZM11 9H13V11H11ZM15 9H17V11H15ZM3 11H5V13H3ZM7 11H9V13H7ZM11 11H13V13H11ZM15 11H17V13H15ZM3 13H5V15H3ZM7 13H9V15H7ZM11 13H13V15H11ZM15 13H17V15H15ZM3 15H5V17H3ZM7 15H9V17H7ZM11 15H13V17H11ZM15 15H17V17H15ZM3 17H9V19H3ZM11 17H17V19H11Z"
+                ],
+                "sw": 0,
+                "vb": 20
+            },
+            "pin": {
+                "fill": true,
+                "ink": 9.75,
+                "paths": [
+                    "M5 3H11V5H5Z",
+                    "M5 5H7V9H5Z",
+                    "M9 5H11V9H9Z",
+                    "M3 7H5V9H3Z",
+                    "M7 7H9V13H7Z",
+                    "M11 7H13V9H11Z"
+                ],
+                "sw": 0,
+                "vb": 15
+            },
+            "play": {
+                "fill": true,
+                "ink": 12.825,
+                "paths": [
+                    "M5 1H7V3H5ZM5 3H9V5H5ZM5 5H7V7H5ZM9 5H11V7H9ZM5 7H7V9H5ZM11 7H13V9H11ZM5 9H7V11H5ZM13 9H15V11H13ZM5 11H7V13H5ZM11 11H13V13H11ZM5 13H7V15H5ZM9 13H11V15H9ZM5 15H9V17H5ZM5 17H7V19H5Z"
+                ],
+                "sw": 0,
+                "vb": 20
+            },
+            "plus": {
+                "fill": true,
+                "ink": 9.75,
+                "paths": [
+                    "M7 3H9V13H7Z",
+                    "M3 7H7V9H3Z",
+                    "M9 7H13V9H9Z"
+                ],
+                "sw": 0,
+                "vb": 15
+            },
+            "prev": {
+                "fill": true,
+                "ink": 12.825,
+                "paths": [
+                    "M3 1H5V3H3ZM15 1H17V3H15ZM3 3H5V5H3ZM13 3H17V5H13ZM3 5H5V7H3ZM11 5H13V7H11ZM15 5H17V7H15ZM3 7H5V9H3ZM9 7H11V9H9ZM15 7H17V9H15ZM3 9H5V11H3ZM7 9H9V11H7ZM15 9H17V11H15ZM3 11H5V13H3ZM9 11H11V13H9ZM15 11H17V13H15ZM3 13H5V15H3ZM11 13H13V15H11ZM15 13H17V15H15ZM3 15H5V17H3ZM13 15H17V17H13ZM3 17H5V19H3ZM15 17H17V19H15Z"
+                ],
+                "sw": 0,
+                "vb": 20
+            },
+            "queue": {
+                "fill": true,
+                "ink": 12.825,
+                "paths": [
+                    "M1 3H3V5H1ZM5 3H19V5H5ZM1 9H3V11H1ZM5 9H19V11H5ZM1 15H3V17H1ZM5 15H19V17H5Z"
+                ],
+                "sw": 0,
+                "vb": 20
+            },
+            "radio": {
+                "fill": true,
+                "ink": 12.825,
+                "paths": [
+                    "M3 3H5V5H3ZM15 3H17V5H15ZM1 5H3V7H1ZM17 5H19V7H17ZM1 7H3V9H1ZM5 7H7V9H5ZM13 7H15V9H13ZM17 7H19V9H17ZM1 9H3V11H1ZM5 9H7V11H5ZM9 9H11V11H9ZM13 9H15V11H13ZM17 9H19V11H17ZM1 11H3V13H1ZM5 11H7V13H5ZM13 11H15V13H13ZM17 11H19V13H17ZM1 13H3V15H1ZM17 13H19V15H17ZM3 15H5V17H3ZM15 15H17V17H15Z"
+                ],
+                "sw": 0,
+                "vb": 20
+            },
+            "restore": {
+                "fill": true,
+                "ink": 9.75,
+                "paths": [
+                    "M3 3H13V5H3Z",
+                    "M7 7H9V9H7Z",
+                    "M5 9H7V11H5Z",
+                    "M9 9H11V11H9Z",
+                    "M3 11H5V13H3Z",
+                    "M11 11H13V13H11Z"
+                ],
+                "sw": 0,
+                "vb": 15
+            },
+            "search": {
+                "fill": true,
+                "ink": 9.75,
+                "paths": [
+                    "M3 3H9V5H3Z",
+                    "M3 5H5V9H3Z",
+                    "M7 5H9V9H7Z",
+                    "M5 7H7V9H5Z",
+                    "M9 9H11V11H9Z",
+                    "M11 11H13V13H11Z"
+                ],
+                "sw": 0,
+                "vb": 15
+            },
+            "settings": {
+                "fill": true,
+                "ink": 9.75,
+                "paths": [
+                    "M7 3H9V5H7Z",
+                    "M11 3H13V5H11Z",
+                    "M9 5H11V7H9Z",
+                    "M7 7H9V9H7Z",
+                    "M5 9H7V13H5Z",
+                    "M3 11H5V13H3Z"
+                ],
+                "sw": 0,
+                "vb": 15
+            },
+            "shuffle": {
+                "fill": true,
+                "ink": 9.75,
+                "paths": [
+                    "M1 1H3V3H1ZM11 1H15V3H11ZM3 3H5V5H3ZM13 3H15V5H13ZM5 5H7V7H5ZM9 5H11V7H9ZM7 7H9V9H7ZM5 9H7V11H5ZM9 9H11V11H9ZM3 11H5V13H3ZM13 11H15V13H13ZM1 13H3V15H1ZM11 13H15V15H11Z"
+                ],
+                "sw": 0,
+                "vb": 16
+            },
+            "vis": {
+                "fill": true,
+                "ink": 12.825,
+                "paths": [
+                    "M9 1H11V3H9ZM9 3H11V5H9ZM9 5H11V7H9ZM5 7H7V9H5ZM9 7H11V9H9ZM17 7H19V9H17ZM5 9H7V11H5ZM9 9H11V11H9ZM17 9H19V11H17ZM5 11H7V13H5ZM9 11H11V13H9ZM13 11H15V13H13ZM17 11H19V13H17ZM1 13H3V15H1ZM5 13H7V15H5ZM9 13H11V15H9ZM13 13H15V15H13ZM17 13H19V15H17ZM1 15H3V17H1ZM5 15H7V17H5ZM9 15H11V17H9ZM13 15H15V17H13ZM17 15H19V17H17ZM1 17H3V19H1ZM5 17H7V19H5ZM9 17H11V19H9ZM13 17H15V19H13ZM17 17H19V19H17Z"
+                ],
+                "sw": 0,
+                "vb": 20
+            }
+        },
+        "header": "stacked",
+        "headerGroup": "separate",
+        "hoverFadeMs": 180,
+        "hoverOpacity": 1,
+        "iconButtonSize": 24,
+        "inputSelects": false,
+        "insets": {
+            "cardArt": 4,
+            "cardText": {
+                "bottom": 6,
+                "left": 6,
+                "right": 6,
+                "top": 2
+            },
+            "dialog": 18,
+            "header": {
+                "bottom": 7,
+                "left": 10,
+                "right": 10,
+                "top": 7
+            },
+            "input": {
+                "bottom": 0,
+                "left": 10,
+                "right": 10,
+                "top": 0
+            },
+            "menu": 6,
+            "miniPlayer": {
+                "bottom": 6,
+                "left": 0,
+                "right": 0,
+                "top": 4
+            },
+            "page": 10,
+            "pageHeader": {
+                "bottom": 4,
+                "left": 10,
+                "right": 10,
+                "top": 10
+            },
+            "panel": {
+                "bottom": 8,
+                "left": 12,
+                "right": 12,
+                "top": 8
+            },
+            "player": {
+                "bottom": 6,
+                "left": 0,
+                "right": 0,
+                "top": 10
+            },
+            "row": {
+                "bottom": 5,
+                "left": 8,
+                "right": 12,
+                "top": 5
+            },
+            "scrollbar": 2,
+            "settings": {
+                "bottom": 12,
+                "left": 16,
+                "right": 16,
+                "top": 12
+            },
+            "settingsHover": 0,
+            "tabs": {
+                "bottom": 5,
+                "left": 10,
+                "right": 10,
+                "top": 2
+            },
+            "title": {
+                "bottom": 0,
+                "left": 1,
+                "right": -1,
+                "top": 6
+            },
+            "toast": {
+                "bottom": 6,
+                "left": 12,
+                "right": 12,
+                "top": 6
+            },
+            "tool": 12,
+            "tooltip": {
+                "bottom": 6,
+                "left": 10,
+                "right": 10,
+                "top": 6
+            }
+        },
+        "lockPlace": "centre",
+        "lockStyle": "glyph",
+        "menuBlur": "off",
+        "miniFadeMode": "off",
+        "miniHoverOpacity": 1,
+        "opacity": {
+            "button": 1,
+            "buttonActive": 1,
+            "buttonHover": 1,
+            "buttonPress": 1,
+            "card": 1,
+            "cardSelected": 1,
+            "chrome": 1,
+            "closeFace": 1,
+            "closeFaceHover": 1,
+            "dialog": 1,
+            "hover": 1,
+            "input": 1,
+            "menu": 1,
+            "page": 1,
+            "panel": 1,
+            "panelHeader": 1,
+            "player": 1,
+            "scrollbar": 1,
+            "scrubberTrack": 1,
+            "selected": 1,
+            "skeleton": 1,
+            "sliderTrack": 1,
+            "title": 1,
+            "toast": 1,
+            "toggleOff": 1,
+            "tooltip": 1,
+            "window": 1
+        },
+        "pageCorners": "none",
+        "pageTabs": "button",
+        "scrollbarGrip": "none",
+        "scrollbarWidth": 0,
+        "scrollbars": "slider",
+        "scrubberHover": "still",
+        "scrubberKnobAspect": 1,
+        "scrubberKnobInset": 7,
+        "scrubberKnobShape": "square",
+        "scrubberKnobSize": 14,
+        "scrubberShape": "square",
+        "skeletonStyle": "still",
+        "sliderKnobAspect": 1,
+        "sliderKnobInset": 8,
+        "sliderKnobShape": "square",
+        "sliderKnobSize": 16,
+        "sliderTrackHeight": 10,
+        "sliderTrackShape": "square",
+        "spacingScale": 1,
+        "tabGap": 3,
+        "tabHeight": 22,
+        "tabTrackPad": 4,
+        "titleButtonSize": 16,
+        "titleButtons": "button",
+        "titleFontSize": 14,
+        "titleFontWeight": 400,
+        "toggleHeight": 18,
+        "toggleKnobShape": "square",
+        "toggleWidth": 32,
+        "toggles": "button",
+        "toolButtons": "button",
+        "transportButtons": "button",
+        "uiScale": 1,
+        "videoOpacity": 1,
+        "videoOpacityMode": "opaque",
+        "viewTabs": "button",
+        "visualizerOpacity": 1,
+        "visualizerOpacityMode": "master",
+        "volumeKnobAspect": 0,
+        "volumeKnobInset": -1,
+        "volumeKnobShape": "",
+        "volumeKnobSize": 0,
+        "volumeTrackHeight": 0,
+        "volumeTrackShape": "",
+        "windowBorder": true,
+        "windowBorderFit": "window",
+        "windowBorderWidth": 10,
+        "windowFrame": {
+            "bands": [
+                {
+                    "role": "windowBorderOuter",
+                    "width": 2
+                },
+                {
+                    "colour": "#d0eaea",
+                    "width": 2
+                },
+                {
+                    "colour": "#afd9d9",
+                    "width": 2
+                },
+                {
+                    "colour": "#d0eaea",
+                    "width": 2
+                },
+                {
+                    "role": "windowBorderInner",
+                    "width": 2
+                }
+            ]
+        },
+        "windowOverBackground": false,
+        "windowRadius": 11,
+        "windowRadiusBottom": 0,
+        "windowShape": {
+            "corners": [
+                {
+                    "size": 6,
+                    "style": "cut"
+                },
+                {
+                    "size": 6,
+                    "style": "cut"
+                },
+                {
+                    "size": 0,
+                    "style": "square"
+                },
+                {
+                    "size": 0,
+                    "style": "square"
+                }
+            ]
+        }
+    },
+    "swatches": [
+        {
+            "entry": {
+                "layers": [
+                    {
+                        "colour": "#a5cece",
+                        "params": {
+                            "ambient": 0.4,
+                            "angle": 0,
+                            "colours": [
+                            ],
+                            "edge": 1.5,
+                            "edgeAuto": 0,
+                            "height": 1.1,
+                            "inset": 0,
+                            "scale": 1,
+                            "sharpness": 32,
+                            "shine": 0.45,
+                            "speed": 0
+                        },
+                        "source": "bevel",
+                        "space": "item"
+                    },
+                    {
+                        "colour": "#b7dddd",
+                        "mask": "core",
+                        "maskDist": 1.5
+                    },
+                    {
+                        "colour": "#80c6c6",
+                        "mask": "core",
+                        "maskDist": 1.5,
+                        "opacity": 0.28,
+                        "params": {
+                            "angle": 90,
+                            "colours": [
+                            ],
+                            "scale": 1,
+                            "speed": 0
+                        },
+                        "source": "gloss",
+                        "space": "item"
+                    }
+                ]
+            },
+            "id": "translucent-aqua-title",
+            "name": "Aqua glass"
+        },
+        {
+            "entry": {
+                "layers": [
+                    {
+                        "colour": "#c8cccc",
+                        "params": {
+                            "ambient": 0.4,
+                            "angle": 0,
+                            "colours": [
+                            ],
+                            "edge": 2,
+                            "edgeAuto": 0,
+                            "height": 1.1,
+                            "inset": 0,
+                            "scale": 1,
+                            "sharpness": 32,
+                            "shine": 0.45,
+                            "speed": 0
+                        },
+                        "source": "bevel",
+                        "space": "item"
+                    },
+                    {
+                        "colour": "#e9e9e9",
+                        "mask": "core",
+                        "maskDist": 2
+                    }
+                ]
+            },
+            "id": "translucent-aqua-button",
+            "name": "Silver control"
+        },
+        {
+            "entry": {
+                "colour": "#00c4c4",
+                "params": {
+                    "angle": 90,
+                    "colours": [
+                    ],
+                    "scale": 1,
+                    "speed": 0
+                },
+                "source": "gloss",
+                "space": "item"
+            },
+            "id": "translucent-aqua-scrubber",
+            "name": "Turquoise display"
+        },
+        {
+            "entry": {
+                "layers": [
+                    {
+                        "colour": "#b7c5c5",
+                        "params": {
+                            "ambient": 0.4,
+                            "angle": 0,
+                            "colours": [
+                            ],
+                            "edge": 2,
+                            "edgeAuto": 0,
+                            "height": 1.1,
+                            "inset": 1,
+                            "scale": 1,
+                            "sharpness": 32,
+                            "shine": 0.45,
+                            "speed": 0
+                        },
+                        "source": "bevel",
+                        "space": "item"
+                    },
+                    {
+                        "colour": "#ffffff",
+                        "mask": "core",
+                        "maskDist": 2
+                    }
+                ]
+            },
+            "id": "translucent-aqua-input",
+            "name": "Recessed white"
+        }
+    ],
+    "tints": [
+        {
+            "colour": "#a5cece",
+            "id": "aqua",
+            "name": "Aqua"
+        },
+        {
+            "colour": "#c8cccc",
+            "id": "silver",
+            "name": "Silver"
+        },
+        {
+            "colour": "#00c4c4",
+            "id": "display",
+            "name": "Display"
+        },
+        {
+            "colour": "#ffffff",
+            "id": "field",
+            "name": "Field"
+        }
+    ],
+    "version": 12
+}

@@ -327,6 +327,9 @@ QJsonObject placeRef(const Rgb& place, const TintDef& tint, const QString& id) {
     return r;
 }
 Rgb placeColour(const QJsonObject& ref, const TintDef& tint, double alpha) {
+    // a ref's own `a` is the slot's alpha, over the colour's; the tint's alpha scales it
+    if (ref.value("a").isDouble()) alpha = std::clamp(ref.value("a").toDouble(), 0.0, 1.0);
+    alpha *= tint.colour.ok ? tint.colour.a : 1;
     if (tint.hueSet) {
         // the place as Shift draws it, at the set hue; a grey stays grey
         Lch p = lchOf(placeColour(ref, unset(tint), alpha));
@@ -567,7 +570,7 @@ void migrateGroundOrder(QJsonObject& s, const QJsonObject& palette) {
     const bool over = s.take(QLatin1String("windowOverBackground")).toBool();
     QJsonObject bg = s.value(QLatin1String("background")).toObject();
     if (!over || bg.value(QLatin1String("type")).toString(QStringLiteral("none")) == QLatin1String("none")) return;
-    double a = s.value(QLatin1String("opacityScale")).toDouble(1);
+    double a = 1;
     const QJsonValue own = s.value(QLatin1String("opacity")).toObject().value(QLatin1String("window"));
     if (own.isDouble()) a = own.toDouble();
     const QJsonValue e = palette.value(QLatin1String("window"));

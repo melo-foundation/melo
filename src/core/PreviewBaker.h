@@ -128,6 +128,8 @@ private:
     QQueue<Job> queue_;
     Job current_;
     bool busy_ = false;
+    // an export bakes alone: the queue waits until it is done
+    bool exporting_ = false;
     double buildMs_ = 0;
     QObject* playerState_ = nullptr;
     QTimer idle_;

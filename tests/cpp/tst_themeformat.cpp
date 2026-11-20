@@ -104,10 +104,10 @@ private slots:
         ThemeFormat::migrateGroundOrder(over, QJsonObject{{"window", "#101010"}});
         QVERIFY(!over.contains("windowOverBackground"));
         QCOMPARE(over["background"].toObject()["opacity"].toDouble(), 0.8 * 0.25);
-        // the master, and the colour's own alpha, when the window has no opacity of its own
-        QJsonObject master{{"windowOverBackground", true}, {"background", bg}, {"opacityScale", 0.5}};
-        ThemeFormat::migrateGroundOrder(master, QJsonObject{{"window", QJsonObject{{"colour", "#80101010"}}}});
-        QVERIFY(qAbs(master["background"].toObject()["opacity"].toDouble() - 0.8 * (1 - 0.5 * 128.0 / 255)) < 1e-6);
+        // the colour's own alpha, when the window has no opacity of its own
+        QJsonObject alpha{{"windowOverBackground", true}, {"background", bg}};
+        ThemeFormat::migrateGroundOrder(alpha, QJsonObject{{"window", QJsonObject{{"colour", "#80101010"}}}});
+        QVERIFY(qAbs(alpha["background"].toObject()["opacity"].toDouble() - 0.8 * (1 - 128.0 / 255)) < 1e-6);
         // under, or with nothing to show: only the key goes
         QJsonObject under{{"windowOverBackground", false}, {"background", bg}};
         ThemeFormat::migrateGroundOrder(under, {});

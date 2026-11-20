@@ -204,6 +204,9 @@ QImage PreviewStore::image(const QString& key, const QSize& size) {
     QImage img(readPath(key));
     if (!img.isNull() && size.isValid() && size != img.size())
         img = img.scaled(size, Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
+    // in the format Qt Quick uploads, so the texture shares this copy instead of converting its own
+    if (!img.isNull() && img.format() != QImage::Format_ARGB32_Premultiplied && img.format() != QImage::Format_RGB32)
+        img.convertTo(img.hasAlphaChannel() ? QImage::Format_ARGB32_Premultiplied : QImage::Format_RGB32);
     if (previewDebug()) std::fprintf(stderr, "[pv] decode %s at %dx%d %s in %.1f ms\n", qPrintable(key), img.width(), img.height(),
                                      img.isNull() ? "missing" : "ok", clock.nsecsElapsed() / 1e6);
     if (!img.isNull()) hold(held, img);
@@ -216,6 +219,12 @@ void PreviewStore::hold(const QString& key, const QImage& img) {
     lru_.prepend(key);
     memBytes_ += img.sizeInBytes();
     while (memBytes_ > kMemBudget && lru_.size() > 1) memBytes_ -= mem_.take(lru_.takeLast()).sizeInBytes();
+}
+void PreviewStore::release() {
+    QMutexLocker lock(&memMutex_);
+    mem_.clear();
+    lru_.clear();
+    memBytes_ = 0;
 }
 // a key's image at every size it is held
 void PreviewStore::drop(const QString& key) {

@@ -30,6 +30,7 @@ MeloWindow {
     onCloseRequested: ThemeEdit.open = false
     onVisibleChanged: {
         ThemeEdit.open = visible
+        if (!visible && typeof ThemeBackend !== "undefined") ThemeBackend.recordAdvanced = false
         if (typeof PickBridge !== "undefined") PickBridge.editor = visible ? ed : null
         if (!visible && typeof PickBridge !== "undefined") PickBridge.active = false
     }
@@ -57,6 +58,8 @@ MeloWindow {
     readonly property var reach: ed.reaches.length ? ed.reaches[Math.min(ThemeEdit.reachIndex, ed.reaches.length - 1)]
                                                    : ({ label: "", scope: "", everything: false })
     readonly property string surfaceNode: Reach.baseNode(ThemeEdit.nodeOf(ThemeEdit.surfaceRole))
+    // the element whose rows show: nothing picked is the whole theme
+    readonly property string elementId: ThemeEdit.element.length ? ThemeEdit.element : ThemeEdit.role.length ? "" : "theme"
     // the states this kind has, from the tree: Rest first
     readonly property var states: {
         const out = [""]
@@ -166,7 +169,7 @@ MeloWindow {
             visit(host.scene)
         }
         ed.found = groups
-        ed.findOptions = order.map(k => {
+        ed.findOptions = [{ value: "@theme", label: E.labelOf("theme"), sub: "", keys: "whole theme presets colours transparency" }].concat(order.map(k => {
             const g = groups[k], node = ThemeEdit.nodeOf(g.role)
             const where = g.scopes.filter(s => s !== "window").slice(0, 2).reverse().map(s => Reach.scopeWords(s, g.labels)[0]).join(" › ")
             return { value: k,
@@ -174,7 +177,7 @@ MeloWindow {
                      sub: String(g.items.length),
                      keys: [g.role, node, g.scope, g.element, g.element.length ? "#" + g.element : "",
                             g.scopes.join(" "), Reach.kindWords(node)[1]].join(" ") }
-        })
+        }))
     }
     function outlineFound(v) {
         const g = v.length ? ed.found[v] : undefined
@@ -185,6 +188,7 @@ MeloWindow {
     function pickFound(v) {
         const g = ed.found[v]
         ThemeEdit.outlineRoles = []
+        if (v === "@theme") { ThemeEdit.clear(); return }
         if (!g || !g.items.length) return
         ThemeEdit.pick(g.items[0], g.win)
     }
@@ -235,6 +239,68 @@ MeloWindow {
             preview: (c) => ThemeBackend.previewTint(String(t.id), String(c), scope),
             commit: (c) => { if (scope.length) ThemeBackend.setScopeTint(scope, String(t.id), String(c))
                              else ThemeBackend.setTint(String(t.id), String(c)) } }))
+    }
+
+    // ---- presets: the worn one's acts ----
+    function presetOf(list, id) {
+        for (const p of list) if (p.id === id) return p
+        return null
+    }
+    function askName(title, initial, then) {
+        dlg.prompt(title, initial, (name) => {
+            if (name === null) return
+            const n = String(name).trim()
+            if (!n.length) { dlg.error("Name is empty. Type a name."); return }
+            then(n)
+        })
+    }
+    function colourMenu(from) {
+        const id = ThemeBackend.wornColour, p = ed.presetOf(ThemeBackend.colourPresets, id)
+        const own = p !== null && !p.builtIn
+        const kind = p && p.mode === "light" ? "light" : p && p.mode === "dark" ? "dark"
+                   : ThemeBackend.colourMode === "light" ? "light" : "dark"
+        const rows = [{ label: "Save as preset…", act: () => ed.askName("Save as preset", p ? p.name + " 2" : ThemeBackend.activeName, (n) => {
+            const kinds = kind === "light" ? ["Light", "Dark"] : ["Dark", "Light"]
+            // after the key that accepted the name, or it answers this too
+            Qt.callLater(() => dlg.ask("Light or dark?", kinds.concat(["Cancel"]), (i) => {
+                if (i < 2) ed.afterPreset(ThemeBackend.saveColourPreset(n, kinds[i].toLowerCase()), n) }))
+        }) }]
+        if (own && ThemeBackend.colourCustom) rows.push({ label: "Update preset", act: () => ThemeBackend.updatePreset("colours", id) })
+        if (own) {
+            rows.push({ label: "Rename…", rule: true, act: () => ed.askName("Rename preset", p.name, (n) => ThemeBackend.renamePreset("colours", id, n)) })
+            rows.push({ label: "Light", check: p.mode === "light", act: () => ThemeBackend.setPresetMode(id, "light") })
+            rows.push({ label: "Dark", check: p.mode === "dark", act: () => ThemeBackend.setPresetMode(id, "dark") })
+        }
+        if (p && !ThemeBackend.activeBuiltIn) rows.push({ label: "Set as default", rule: !own, act: () => ThemeBackend.setDefaultPreset("colours", id) })
+        if (own) rows.push({ label: "Delete", rule: true, act: () => ed.deletePreset("colours", p) })
+        ed.openAt(from, rows)
+    }
+    function transparencyMenu(from) {
+        const id = ThemeBackend.wornTransparency, p = ed.presetOf(ThemeBackend.transparencyPresets, id)
+        const own = p !== null && !p.builtIn
+        const rows = [{ label: "Save as preset…", act: () => ed.askName("Save as preset", p ? p.name + " 2" : ThemeBackend.activeName,
+                                                                        (n) => ed.afterPreset(ThemeBackend.saveTransparencyPreset(n), n)) }]
+        if (own && ThemeBackend.transparencyCustom) rows.push({ label: "Update preset", act: () => ThemeBackend.updatePreset("transparency", id) })
+        if (own) rows.push({ label: "Rename…", rule: true, act: () => ed.askName("Rename preset", p.name, (n) => ThemeBackend.renamePreset("transparency", id, n)) })
+        if (p && !ThemeBackend.activeBuiltIn) rows.push({ label: "Set as default", rule: !own, act: () => ThemeBackend.setDefaultPreset("transparency", id) })
+        if (own) rows.push({ label: "Delete", rule: true, act: () => ed.deletePreset("transparency", p) })
+        ed.openAt(from, rows)
+    }
+    function afterPreset(id, name) { if (!id || !id.length) ed.say("Could not save " + name + ".") }
+    function deletePreset(kind, p) {
+        dlg.ask("Delete " + p.name + "?", ["Delete", "Cancel"], (i) => { if (i === 0) ThemeBackend.deletePreset(kind, p.id) })
+    }
+    function pickPreset(kind, id) {
+        if (kind === "transparency") { ThemeBackend.pickTransparency(id); return }
+        const p = ed.presetOf(ThemeBackend.colourPresets, id)
+        ThemeBackend.pickColour(p && p.mode === "light" ? "light" : "dark", id)
+    }
+    function presetSelect(from, kind) {
+        const list = kind === "transparency" ? ThemeBackend.transparencyPresets : ThemeBackend.colourPresets
+        const worn = kind === "transparency" ? ThemeBackend.wornTransparency : ThemeBackend.wornColour
+        ed.openAt(from, list.map((p, i) => ({ label: String(p.name), check: p.id === worn,
+                                              rule: i > 0 && !p.builtIn && list[i - 1].builtIn,
+                                              act: () => ed.pickPreset(kind, p.id) })))
     }
 
     // ---- the theme's acts ----
@@ -328,6 +394,20 @@ MeloWindow {
                     PushButton { objectName: "editorDone"; height: Theme.sp(24); label: "Done"; onClicked: ed.closeRequested() }
                 }
             }
+            ARow {
+                objectName: "rowRecording"
+                visible: ThemeBackend.recordAdvanced && ed.elementId !== "theme"
+                label: "Advanced"
+                value: "Recording · " + ((ed.presetOf(ThemeBackend.colourPresets, ThemeBackend.wornColour) || { name: "" }).name)
+                controlWidth: stopRec.width
+                PushButton {
+                    id: stopRec
+                    objectName: "advancedStop"
+                    anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
+                    height: Theme.sp(22); label: "Stop"; fontSize: 11
+                    onClicked: ThemeBackend.recordAdvanced = false
+                }
+            }
             InkText {
                 objectName: "editorNotice"
                 visible: ed.notice.length > 0
@@ -416,7 +496,7 @@ MeloWindow {
                         spacing: Theme.gap(2)
                         Repeater {
                             model: ThemeEdit.role.length ? ed.crumbList().reverse()
-                                 : E.byId(ThemeEdit.element) ? [E.byId(ThemeEdit.element).label] : ["—"]
+                                 : E.byId(ed.elementId) ? [E.byId(ed.elementId).label] : ["—"]
                             InkText {
                                 required property var modelData
                                 required property int index
@@ -529,10 +609,13 @@ MeloWindow {
                 }
                 ARow {
                     id: opRow
+                    objectName: "rowOpacity"
                     label: "Opacity"
                     visible: ThemeEdit.role.length > 0 && !ed.reach.everything && ThemeEdit.surfaceRole.length > 0
                     readonly property string opRole: ThemeEdit.surfaceRole
-                    readonly property real op: (Theme.p, Theme.role(opRole).opacity)
+                    // the authored value, before Amount and Transparency effects: what the slider writes
+                    readonly property var authored: (ThemeBackend.authoredSettings, ThemeBackend.authoredSetting("opacity") || ({}))
+                    readonly property real op: Theme.roleFrom(ThemeBackend.palette, Object.assign({}, opRow.authored), opRow.opRole).opacity
                     value: op.toFixed(2)
                     controlWidth: Theme.sp(130)
                     MSlider {
@@ -540,7 +623,7 @@ MeloWindow {
                         from: 0; to: 1; step: 0.05
                         value: opRow.op
                         onCommitted: (v) => {
-                            const m = Object.assign({}, ThemeBackend.settings.opacity || ({}))
+                            const m = Object.assign({}, opRow.authored)
                             m[opRow.opRole] = Math.round(v * 100) / 100
                             ThemeBackend.setThemeSetting("opacity", m)
                         }
@@ -562,7 +645,7 @@ MeloWindow {
                 // the player bar: which slot its rows edit, and Arrange on the bar itself
                 ARow {
                     objectName: "rowArrange"
-                    readonly property var el: E.byId(ThemeEdit.element)
+                    readonly property var el: E.byId(ed.elementId)
                     visible: !ed.reach.everything && el !== null && el.arrange === true
                     label: "Slot"
                     value: ""
@@ -587,9 +670,72 @@ MeloWindow {
                         }
                     }
                 }
+                // the whole theme's presets: colour, its advanced entries, transparency
+                Column {
+                    width: body.width
+                    visible: !ed.reach.everything && ed.elementId === "theme"
+                    ARow {
+                        objectName: "rowColourPreset"
+                        label: "Colour preset"
+                        edited: ThemeBackend.colourCustom
+                        valueShown: false
+                        controlWidth: Theme.sp(150) + Theme.gap(4) + Theme.ctl(22)
+                        Row {
+                            anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
+                            spacing: Theme.gap(4)
+                            SelectHead {
+                                id: colourSel
+                                objectName: "editorColourPreset"
+                                width: Theme.sp(150); height: Theme.sp(24)
+                                enabled: ThemeBackend.colourPresets.length > 0
+                                label: (ed.presetOf(ThemeBackend.colourPresets, ThemeBackend.wornColour) || { name: "None" }).name
+                                menu: editorMenu
+                                onClicked: ed.presetSelect(colourSel, "colours")
+                            }
+                            PushButton {
+                                id: colourMore
+                                objectName: "editorColourPresetMenu"
+                                width: Theme.ctl(22); height: Theme.sp(22); pad: 0; label: "▾"; fontSize: 10
+                                onClicked: ed.colourMenu(colourMore)
+                            }
+                        }
+                    }
+                    AdvancedEntries {
+                        visible: ThemeBackend.colourPresets.length > 0
+                        menu: editorMenu
+                        hostWindow: ed
+                        names: ed.names
+                    }
+                    ARow {
+                        objectName: "rowTransparencyPreset"
+                        label: "Transparency preset"
+                        edited: ThemeBackend.transparencyCustom
+                        valueShown: false
+                        controlWidth: Theme.sp(150) + Theme.gap(4) + Theme.ctl(22)
+                        Row {
+                            anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
+                            spacing: Theme.gap(4)
+                            SelectHead {
+                                id: transSel
+                                objectName: "editorTransparencyPreset"
+                                width: Theme.sp(150); height: Theme.sp(24)
+                                enabled: ThemeBackend.transparencyPresets.length > 0
+                                label: (ed.presetOf(ThemeBackend.transparencyPresets, ThemeBackend.wornTransparency) || { name: "None" }).name
+                                menu: editorMenu
+                                onClicked: ed.presetSelect(transSel, "transparency")
+                            }
+                            PushButton {
+                                id: transMore
+                                objectName: "editorTransparencyPresetMenu"
+                                width: Theme.ctl(22); height: Theme.sp(22); pad: 0; label: "▾"; fontSize: 10
+                                onClicked: ed.transparencyMenu(transMore)
+                            }
+                        }
+                    }
+                }
                 // the element's own settings rows, as the docked inspector had them
                 Repeater {
-                    model: !ed.reach.everything && E.byId(ThemeEdit.element) ? E.byId(ThemeEdit.element).keys : []
+                    model: !ed.reach.everything && E.byId(ed.elementId) ? E.byId(ed.elementId).keys : []
                     KeyRow {
                         required property var modelData
                         spec: modelData
@@ -612,6 +758,7 @@ MeloWindow {
                         spacing: Theme.gap(4)
                         PushButton {
                             objectName: "editorSuggestTints"
+                            enabled: !ThemeBackend.recordAdvanced
                             height: Theme.sp(22); label: "Suggest tints"; fontSize: 11
                             onClicked: { if (ThemeBackend.suggestTints() === 0) ed.say("No tints to suggest") }
                         }
@@ -786,7 +933,7 @@ MeloWindow {
                 if (typeof PickBridge !== "undefined") PickBridge.active = true } })
             rows.push({ label: "Shift…", check: ed.shiftOpen === String(t.id),
                         act: () => ed.shiftOpen = ed.shiftOpen === String(t.id) ? "" : String(t.id) })
-            rows.push({ label: "Delete", rule: true, act: () => ThemeBackend.deleteTint(t.id) })
+            if (!ThemeBackend.recordAdvanced) rows.push({ label: "Delete", rule: true, act: () => ThemeBackend.deleteTint(t.id) })
         }
         ed.openAt(from, rows)
     }

@@ -63,9 +63,7 @@ class TestThemeAssets : public QObject {
         return palette.value("button").toMap().value("params").toMap().value("src").toString();
     }
     QString paletteSrc(const QString& id) const {
-        for (const QVariant& v : store_->themes())
-            if (v.toMap().value("id").toString() == id) return buttonSrc(v.toMap().value("palette").toMap());
-        return {};
+        return buttonSrc(store_->themeSaved(id).value("palette").toMap());
     }
     static QByteArray archive(const QJsonObject& t, const QMap<QString, QByteArray>& files) {
         ZipWriter z;

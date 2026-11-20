@@ -186,6 +186,7 @@ void PreviewBaker::next() {
 
 void PreviewBaker::step() {
     const bool debug = qEnvironmentVariableIsSet("MELO_PREVIEW_DEBUG");
+    if (exporting_) return;
     if (inc_) {
         // built a slice at a time, so input between slices is answered at once
         const qint64 quiet = QDateTime::currentMSecsSinceEpoch() - lastInput_;
@@ -438,6 +439,8 @@ static bool alike(QImage a, QImage b) {
 int PreviewBaker::exportTiles(const QString& qmlDir) {
     const QDir root(qmlDir);
     if (comp_) { std::fprintf(stderr, "[preview] export: the baker has run already\n"); return -1; }
+    exporting_ = true;
+    idle_.stop();
     trace_ = new TraceFiles;
     QHash<QString, QString> made;   // theme id -> its tile, under the key of the old code list
     for (const QVariant& v : themes_->themes()) {
@@ -447,7 +450,7 @@ int PreviewBaker::exportTiles(const QString& qmlDir) {
         if (!bakeNow(id, 1, 0, 0)) { std::fprintf(stderr, "[preview] export: %s did not bake\n", qPrintable(id)); return -1; }
         made.insert(id, store_->pathFor(store_->key(id, 1, 0, 0)));
     }
-    for (const char* kind : {"background", "window", "type", "surfaces", "transparency", "controls", "size", "behaviour", "player", "layout"})
+    for (const char* kind : {"background", "window", "type", "controls", "size", "behaviour", "player", "layout"})
         bakeNow(QStringLiteral("variant:%1:").arg(QLatin1String(kind)), 1, 200, 84);
     // what the preview drew from, but not the tiles, the themes' own files or
     // compiled shaders, which differ between Qt builds

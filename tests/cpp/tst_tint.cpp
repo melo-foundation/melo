@@ -158,6 +158,18 @@ private slots:
         QCOMPARE(resolveRefs(one, TintMap{{"t1", brass}}), knob);
     }
 
+    // a ref's `a` is the slot's alpha; without it the slot's colour gives it
+    void refAlpha() {
+        const TintMap m{{"t1", tint("#c9761a")}};
+        const QJsonObject ref{{"id", "t1"}, {"l", 0.0}, {"c", 1.0}, {"h", 0.0}};
+        QJsonObject withA = ref;
+        withA["a"] = 0.25;
+        const QJsonValue drawn = resolveRefs(QJsonObject{{"colour", "#80c9761a"}, {"tint", withA}}, m);
+        QCOMPARE(drawn.toString(), QStringLiteral("#40c9761a"));
+        const QJsonValue own = resolveRefs(QJsonObject{{"colour", "#80c9761a"}, {"tint", ref}}, m);
+        QCOMPARE(own.toString(), QStringLiteral("#80c9761a"));
+    }
+
     // slots: assign the third of a stack, resolve, untint
     void slotsInAnEntry() {
         const QJsonValue e = QJsonObject{

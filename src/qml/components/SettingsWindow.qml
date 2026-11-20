@@ -9,6 +9,8 @@ import "locales.js" as Locales
 import "accounts.js" as Accounts
 import "appearance"
 import "appearance/themeprefs.js" as Prefs
+import "appearance/presetrows.js" as PresetRows
+import "appearance/stylepick.js" as StylePick
 import "bgcontrols.js" as Bg
 import "report.js" as Report
 import "errortext.js" as ErrorText
@@ -331,20 +333,14 @@ Window {
         if (Theme.isList(v)) for (let i = 0; i < v.length; ++i) if (v[i] && v[i].id !== undefined) out.push(v[i])
         return out
     }
-    // What a section owns of the theme. Two sections share the palette: the
-    // inks are TEXT & SYMBOLS, every other role and the opacities are COLOURS.
+    // What a section owns of the theme: the inks are TEXT & SYMBOLS.
     function sectionDirty(kind) {
         if (kind === "palette") return ThemeBackend.rolesDirty(Theme.inkRoles, false)
-        if (kind === "surfaces") return ThemeBackend.rolesDirty(Theme.inkRoles, true) || ThemeBackend.partDirty("surfaces")
         return ThemeBackend.partDirty(kind)
     }
     function resetSection(kind) {
         if (kind === "palette") { ThemeBackend.discardRoles(Theme.inkRoles, false); return }
-        if (kind === "surfaces") { ThemeBackend.discardRoles(Theme.inkRoles, true); ThemeBackend.discardPart("surfaces"); return }
         ThemeBackend.discardPart(kind)
-        // a transparency preset writes every surface's opacity (the master): the
-        // theme's transparency is its opacities too
-        if (kind === "transparency") ThemeBackend.discardPart("surfaces")
     }
     function newSwatchId() { return "s" + Date.now().toString(36) + Math.floor(Math.random() * 4096).toString(36) }
     function dropThemeSwatch(id) {
@@ -684,6 +680,9 @@ Window {
         return ThemeBackend.presets("layout").map(p => ({ value: p.id, label: p.name }))
     }
     Connections { target: ThemeBackend; function onThemesChanged() { win.presetGen++ } }
+    // bumped on every settings write, for rows that read ui keys directly
+    property int uiGen: 0
+    Connections { target: Settings; function onChanged() { win.uiGen++ } }
     readonly property var backKinds: [ { value: "surface", label: "Surface" }, { value: "none", label: "None" },
                                        { value: "floating", label: "Floating" } ]
     readonly property var tabStyles: [ { value: "filled", label: "Filled" },
@@ -901,7 +900,7 @@ Window {
                                           { value: "master", label: "Master" },
                                           { value: "custom", label: "Custom" } ]
     function ts(key, fallback) {
-        const v = ThemeBackend.settings[key]
+        const v = ThemeBackend.authoredSettings[key]
         return v !== undefined ? v : fallback
     }
     // Every surface role draws through Surface.qml, so every one takes a
@@ -927,7 +926,7 @@ Window {
     }
     function setRoleOpacity(role, v) {
         const o = {}
-        const cur = Theme.opacityMap
+        const cur = ThemeBackend.authoredSetting("opacity") || ({})
         for (const k in cur) o[k] = cur[k]
         o[role] = v
         ThemeBackend.setThemeSetting("opacity", o)
@@ -1654,9 +1653,20 @@ Window {
                 }
             }
 
+            // a tab's page is built the first time it shows and kept until the window
+            // closes: the five built at once were 6,800 items
+            component PageLoader: Loader {
+                property bool shown: false
+                property bool seen: false
+                onShownChanged: if (shown) seen = true
+                Component.onCompleted: if (shown) seen = true
+                active: shown || seen
+                visible: shown
+                width: parent ? parent.width : 0
+            }
+
             // ============ GENERAL ============
-            Column {
-                visible: win.tab === "general"
+            PageLoader { shown: win.tab === "general"; sourceComponent: Column {
                 width: col.width
 
                 SRow {
@@ -1831,11 +1841,10 @@ Window {
                     SBtn { anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
                            label: "Import…"; onClicked: importDialog.open() }
                 }
-            }
+            } }
 
             // ============ PERSONALIZATION ============
-            Column {
-                visible: win.tab === "personalization"
+            PageLoader { shown: win.tab === "personalization"; sourceComponent: Column {
                 width: col.width
 
                 SRow {
@@ -2184,13 +2193,12 @@ Window {
                         }
                     }
                 }
-            }
+            } }
 
             // ============ APPEARANCE ============
             // The theme as melo in it, its tints, its shape and font; every
             // other part is edited on the thing itself (Edit…).
-            Column {
-                visible: win.tab === "appearance"
+            PageLoader { shown: win.tab === "appearance"; sourceComponent: Column {
                 width: col.width
                 SRow {
                     themeKey: "theme"
@@ -2269,6 +2277,64 @@ Window {
                     ink: win.themeNoticeBad ? "danger" : "textDim"
                     wrapMode: Text.Wrap
                     font { pixelSize: Theme.fs(11); family: Theme.fontFamily }
+                }
+                // the worn theme's colour and transparency presets
+                Column {
+                    id: presetSec
+                    objectName: "presetSection"
+                    width: col.width
+                    readonly property var colours: ThemeBackend.colourPresets
+                    readonly property var glass: ThemeBackend.transparencyPresets
+                    SRow {
+                        themeKey: "colourMode"
+                        objectName: "presetRow:mode"
+                        visible: presetSec.colours.length > 0
+                        name: "Mode"
+                        reserve: modeSeg.width + Theme.gap(12)
+                        ModeSegment {
+                            id: modeSeg
+                            objectName: "modeSegment"
+                            anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
+                            value: ThemeBackend.colourMode
+                            onPicked: (v) => ThemeBackend.colourMode = v
+                        }
+                    }
+                    Repeater {
+                        model: PresetRows.count(presetSec.colours)
+                        SRow {
+                            id: swatchRow
+                            required property int index
+                            readonly property var rowHead: PresetRows.head(presetSec.colours, index)
+                            readonly property string kind: rowHead.kind
+                            readonly property var list: PresetRows.listOf(presetSec.colours, kind)
+                            readonly property string pick: PresetRows.pickOf(ThemeBackend, kind)
+                            objectName: "presetRow:" + (kind || "colours")
+                            visible: list.length > 0
+                            name: rowHead.label
+                            desc: PresetRows.shown(ThemeBackend, presetSec.colours, pick)
+                            reserve: swatches.width + Theme.gap(12)
+                            PresetSwatches {
+                                id: swatches
+                                objectName: "presetSwatches:" + (swatchRow.kind || "colours")
+                                anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
+                                presets: swatchRow.list
+                                current: swatchRow.pick
+                                onPicked: (id) => PresetRows.pick(ThemeBackend, swatchRow.kind, swatchRow.list, id)
+                            }
+                        }
+                    }
+                    SRow {
+                        themeKey: "transparencyPreset"
+                        objectName: "presetRow:transparency"
+                        visible: presetSec.glass.length > 0
+                        name: "Transparency"
+                        SSelect {
+                            objectName: "transparencyPick"
+                            value: ThemeBackend.transparencyCustom ? "Custom" : ThemeBackend.wornTransparency
+                            options: presetSec.glass.map(p => ({ value: p.id, label: p.name }))
+                            onPicked: (v) => ThemeBackend.pickTransparency(v)
+                        }
+                    }
                 }
                 // the window background: its type by picture, then the same four controls for every type
                 Column {
@@ -2426,9 +2492,11 @@ Window {
                     ink: "textFaint"
                     font { pixelSize: Theme.fs(10); weight: Theme.weightBold; family: Theme.fontFamily; letterSpacing: 0.5 }
                 }
-                // the theme's tints, recoloured here; made, named and assigned in the editor
+                // the theme's tints, recoloured here; made, named and assigned in the editor.
+                // A theme with colour presets lists the ones the worn preset follows,
+                // without a desktop look's derived ones.
                 Repeater {
-                    model: ThemeBackend.tints
+                    model: ThemeBackend.colourPresets.length ? ThemeBackend.tints.filter(t => t.places > 0 && !t.derived) : ThemeBackend.tints
                     SRow {
                         id: tintRow
                         required property var modelData
@@ -2491,8 +2559,8 @@ Window {
                     font { pixelSize: Theme.fs(10); weight: Theme.weightBold; family: Theme.fontFamily; letterSpacing: 0.5 }
                 }
                 Repeater {
-                    model: [{ k: "surfaces", l: "Surfaces" }, { k: "window", l: "Window" },
-                            { k: "type", l: "Font weight" }, { k: "transparency", l: "Transparency" }, { k: "controls", l: "Controls" },
+                    model: [{ k: "window", l: "Window" },
+                            { k: "type", l: "Font weight" }, { k: "controls", l: "Controls" },
                             { k: "player", l: "Player" },
                             { k: "size", l: "Size" }, { k: "behaviour", l: "Behaviour" }]
                     SRow {
@@ -2504,11 +2572,10 @@ Window {
                         reserve: Theme.sp(200)
                         readonly property var presetList: (win.presetGen, ThemeBackend.presets(kind))
                         // size and behaviour are the profile's, never a theme's
-                        readonly property bool app: kind === "size" || kind === "behaviour"
+                        readonly property bool app: StylePick.isApp(kind)
                         readonly property string current: {
                             const d1 = ThemeBackend.settings, d2 = ThemeBackend.palette, d3 = win.presetGen
-                            if (!win.sectionDirty(kind) && !app) return "Theme"
-                            return ThemeBackend.matchingPreset(kind) || "Custom"
+                            return StylePick.value(ThemeBackend, kind)
                         }
                         readonly property var options: (app ? [] : [{ value: "Theme", label: "Theme's own", preview: "variant:" + kind + ":" }]).concat(
                             presetList.map(pr => ({ value: pr.id, label: pr.name, builtIn: pr.builtIn, preview: "variant:" + kind + ":" + pr.id })))
@@ -2641,6 +2708,39 @@ Window {
                               value: Number(win.ts("miniHoverOpacity", 0.3))
                               onCommitted: (v) => ThemeBackend.setThemeSetting("miniHoverOpacity", v) }
                 }
+                // the user's transparency, on every theme
+                SRow {
+                    themeKey: "transparencyAmount"
+                    objectName: "amountRow"
+                    name: "Amount"
+                    desc: Math.round(glassAmountS.shown * 100) + "%"
+                    SSlider { id: glassAmountS; objectName: "transparencyAmount"
+                              from: 0; to: 2; step: 0.05
+                              value: (win.uiGen, Number(Settings.uiGet("transparencyAmount", 1)))
+                              onCommitted: (v) => Settings.uiSet("transparencyAmount", Math.round(v * 100) / 100) }
+                }
+                SRow {
+                    themeKey: "transparencyEffects"
+                    objectName: "effectsRow"
+                    name: "Transparency effects"
+                    SToggle { objectName: "transparencyEffects"
+                              enabled: !ThemeBackend.effectsForced
+                              opacity: enabled ? 1 : 0.5
+                              checked: !ThemeBackend.effectsForced
+                                       && (win.uiGen, Settings.uiGet("transparencyEffects", true) !== false)
+                              onToggled: (v) => Settings.uiSet("transparencyEffects", v) }
+                }
+                SRow {
+                    themeKey: "blurMode"
+                    objectName: "blurRow"
+                    name: "Blur"
+                    SSelect { objectName: "blurMode"
+                              value: (win.uiGen, String(Settings.uiGet("blurMode", "focus")))
+                              options: [{ value: "off", label: "Off" }, { value: "always", label: "Always" },
+                                        { value: "focus", label: "Focused" }, { value: "unfocus", label: "Unfocused" },
+                                        { value: "hover", label: "Hovered" }, { value: "away", label: "Away" }]
+                              onPicked: (v) => Settings.uiSet("blurMode", v) }
+                }
                 SRow {
                     themeKey: "animationRate"
                     objectName: "animationRateRow"
@@ -2664,12 +2764,10 @@ Window {
 
 
 
-            }
+            } }
 
             // ============ SHORTCUTS ============
-            Column {
-
-                visible: win.tab === "shortcuts"
+            PageLoader { shown: win.tab === "shortcuts"; sourceComponent: Column {
                 width: col.width
 
                 Repeater {
@@ -2698,11 +2796,10 @@ Window {
                         }
                     }
                 }
-            }
+            } }
 
             // ============ PLUGINS ============
-            Column {
-                visible: win.tab === "plugins" && win.pluginSettingsFor.length === 0
+            PageLoader { shown: win.tab === "plugins" && win.pluginSettingsFor.length === 0; sourceComponent: Column {
                 width: col.width
 
                 // always-available actions: drop a folder in, Rescan (no app
@@ -2846,13 +2943,12 @@ Window {
                         }
                     }
                 }
-            }
+            } }
 
             // ---- one plugin's own settings, rendered from its manifest schema.
             // The schema has no description field and none is invented here: a
             // row is its label, its value, and its options.
-            Column {
-                visible: win.tab === "plugins" && win.pluginSettingsFor.length > 0
+            PageLoader { shown: win.tab === "plugins" && win.pluginSettingsFor.length > 0; sourceComponent: Column {
                 width: col.width
 
                 SRow {
@@ -2971,7 +3067,7 @@ Window {
                         }
                     }
                 }
-            }
+            } }
         }
     }
     // inside what a shaped frame cuts, as the rows are: the page runs to the frame
@@ -2985,7 +3081,24 @@ Window {
     DropMenu { id: winMenu }
     PromptDialog { id: winPrompt; objectName: "winPrompt" }
     ChoiceDialog { id: winChoice }
-    Loader { id: allThemesLoader; active: false; sourceComponent: AllThemesWindow { } }
+    // freed once closed, after its own close handlers run; the tiles it held go 2 s later
+    Loader { id: allThemesLoader; active: false
+             sourceComponent: AllThemesWindow { onVisibleChanged: if (!visible) Qt.callLater(win.releaseAllThemes) } }
+    function releaseAllThemes() {
+        const aw = allThemesLoader.item as AllThemesWindow
+        if (!aw || aw.visible) return
+        allThemesLoader.active = false
+        allThemesTrim.restart()
+    }
+    Timer {
+        id: allThemesTrim
+        interval: 2000
+        onTriggered: {
+            if (typeof PreviewStore !== "undefined" && PreviewStore) PreviewStore.release()
+            gc()
+            if (typeof WindowCtl !== "undefined" && WindowCtl) WindowCtl.trimMemory()
+        }
+    }
     function allThemesWindow() { return allThemesLoader.item }   // test hook
     ColorPicker { id: colorPicker; objectName: "colorPicker"; peer: tintPicker }
     ColorPicker { id: tintPicker; objectName: "tintPicker"; single: true; transientParent: win; peer: colorPicker }

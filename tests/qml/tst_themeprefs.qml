@@ -84,5 +84,26 @@ Item {
             compare(r[0], "t5")
             compare(r.filter(x => x === "t5").length, 1)
         }
+        function test_theme_ordering() {
+            const ts = [{ id: "z", name: "Zebra", modified: 20 }, { id: "b", name: "Beta", modified: 10 },
+                        { id: "a", name: "Alpha", modified: 10 }, { id: "old", name: "Old" }]
+            compare(Prefs.sorted(ts, "name", []).map(t => t.id), ["a", "b", "old", "z"])
+            compare(Prefs.sorted(ts, "newest", []).map(t => t.id), ["z", "a", "b", "old"])
+            compare(Prefs.sorted(ts, "oldest", []).map(t => t.id), ["old", "a", "b", "z"])
+            compare(Prefs.sorted(ts, "recent", ["b", "z"]).map(t => t.id), ["b", "z", "a", "old"])
+        }
+        // a pick on the shelf leaves every tile where it was; a new theme on it re-lays the row
+        function test_steady_keeps_the_row_when_the_same_themes_show() {
+            const t = (ids) => ids.map(id => ({ id: id, name: id.toUpperCase() }))
+            const prev = t(["modern", "gel", "hifi"])
+            compare(Prefs.steady(prev, t(["hifi", "modern", "gel"])).map(x => x.id), ["modern", "gel", "hifi"])
+            compare(Prefs.steady(prev, t(["hifi", "modern", "paper"])).map(x => x.id), ["hifi", "modern", "paper"])
+            compare(Prefs.steady(prev, t(["modern", "gel"])).map(x => x.id), ["modern", "gel"])
+            compare(Prefs.steady([], t(["a"])).map(x => x.id), ["a"])
+            verify(Prefs.steady(prev, t(["gel", "hifi", "modern"])) === prev)
+            // a renamed theme takes its new name in its old place
+            const renamed = Prefs.steady(prev, [{ id: "gel", name: "Gel 2" }, { id: "modern", name: "MODERN" }, { id: "hifi", name: "HIFI" }])
+            compare(renamed.map(x => x.name), ["MODERN", "Gel 2", "HIFI"])
+        }
     }
 }

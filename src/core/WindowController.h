@@ -1,11 +1,9 @@
 #pragma once
 #include <QColor>
 #include <cstdio>
-#if defined(__GLIBC__)
-#include <malloc.h>
-#endif
 #include <QCursor>
 #include "FrameHold.h"
+#include "HeapTrim.h"
 #include <QEvent>
 #include <QGuiApplication>
 #include <QObject>
@@ -260,11 +258,7 @@ public:
     Q_INVOKABLE void restackBelow(QQuickWindow* win, QQuickWindow* sibling);
     // Gives the heap's free pages back to the system (glibc keeps them otherwise):
     // 75-92 MB after Settings and the editor close. No-op off glibc.
-    Q_INVOKABLE void trimMemory() const {
-#if defined(__GLIBC__)
-        malloc_trim(0);
-#endif
-    }
+    Q_INVOKABLE void trimMemory() const { meloTrimHeap(); }
     // the pointer's global position, for traces
     Q_INVOKABLE QPoint cursorPos() const { return QCursor::pos(); }
     // the window's screen less its panels (KWin's MaximizeArea); empty without a screen
@@ -380,7 +374,15 @@ public:
                                           const QString& scale = QStringLiteral("1"));
 #endif
 
+#ifdef Q_OS_WIN
+    // Windows Transparency effects is off
+    bool osReducedTransparency() const;
+#endif
+
 signals:
+#ifdef Q_OS_WIN
+    void osReducedTransparencyChanged(bool reduced);
+#endif
     void appActiveChanged();
     void dprGenerationChanged();
     void blurAvailableChanged();

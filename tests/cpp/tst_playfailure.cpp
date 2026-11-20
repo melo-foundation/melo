@@ -521,6 +521,36 @@ private slots:
         VideoDeck::joinAllTeardowns();
     }
 
+    // Video hidden for less than the release delay keeps its deck and is not asked for
+    // again; hidden for the whole delay, the deck goes.
+    void hiddenVideoIsReleasedAfterTheDelay() {
+        QCOMPARE(PlaybackCoordinator::kVideoReleaseMs, 60000);
+        const QString clip = videoClip();
+        if (clip.isEmpty()) QSKIP("vp8enc/webmmux missing: cannot make a test clip");
+        freshPlayer();
+        coord_->setVideoReleaseMs(600);
+        fakeSet({{"videoUrl", clip}, {"videoDelayMs", 0}});
+        state_.setVideoSupported(true);
+        state_.setVideoWanted(false);
+        state_.setVideoWanted(true);
+        coord_->playQueue(QJsonArray{track("quiet26")}, 0);
+        QTRY_VERIFY_WITH_TIMEOUT(engine_->hasVideoDeck(), 5000);
+        state_.setVideoWanted(false);
+        QTest::qWait(300);
+        state_.setVideoWanted(true);
+        QTest::qWait(600);
+        QVERIFY(engine_->hasVideoDeck());
+        QCOMPARE(asks("yt/getVideoStream", "videoId", "quiet26"), 1);
+        state_.setVideoWanted(false);
+        QTest::qWait(300);
+        QVERIFY(engine_->hasVideoDeck());
+        QTRY_VERIFY_WITH_TIMEOUT(!engine_->hasVideoDeck(), 2000);
+        QVERIFY(state_.isPlaying());
+        coord_->stop();
+        fakeSet({{"videoUrl", ""}});
+        VideoDeck::joinAllTeardowns();
+    }
+
     // A plugin's video: true stream is one download: its audio deck decodes the
     // picture, nothing asks for a second stream, and with video off the picture
     // is not decoded. Without video: true there is no picture; YouTube still asks.

@@ -2,9 +2,8 @@ import QtQuick
 import QtTest
 import "../../src/qml"
 
-// roleFrom (pure: palette, opacity map and scale in) on each shape a v3 palette
-// holds: a colour string, a surface object, nothing. Easy to get backwards:
-// floating surfaces ignore the master.
+// roleFrom (pure: palette and opacity map in) on each shape a v3 palette
+// holds: a colour string, a surface object, nothing.
 Item {
     readonly property var pal: ({
         window: "#0f0f0f",
@@ -19,7 +18,7 @@ Item {
         name: "PaletteRoles"
 
         function test_a_string_is_a_colour_and_nothing_else() {
-            const r = Theme.roleFrom(pal, op, 1, "window")
+            const r = Theme.roleFrom(pal, op, "window")
             compare(r.colour.toString(), "#0f0f0f")
             compare(r.source, "colour")
             compare(r.blend, "")
@@ -27,11 +26,11 @@ Item {
         }
 
         function test_an_object_carries_blend_and_source() {
-            const c = Theme.roleFrom(pal, op, 1, "chrome")
+            const c = Theme.roleFrom(pal, op, "chrome")
             compare(c.colour.toString(), "#151515")
             compare(c.blend, "multiply")
             compare(c.source, "colour")
-            const p = Theme.roleFrom(pal, op, 1, "panel")
+            const p = Theme.roleFrom(pal, op, "panel")
             compare(p.source, "adaptive")
             fuzzyCompare(p.amounts.x, 0.5, 0.001)
             fuzzyCompare(p.amounts.y, -1, 0.001)
@@ -45,16 +44,16 @@ Item {
                                   params: { speed: 4, scale: 0.01, angle: 45, colour2: "#00ff00" } },
                           button: { colour: "#ffffff", source: "rainbow" },
                           hover: { colour: "#ffffff", source: "sparkle" } })
-            const c = Theme.roleFrom(sp, op, 1, "card")
+            const c = Theme.roleFrom(sp, op, "card")
             compare(c.source, "lava")
             fuzzyCompare(c.params.speed, 1, 0.001)
             fuzzyCompare(c.params.scale, 0.1, 0.001)
             fuzzyCompare(c.params.angle, 45, 0.001)
             compare(c.params.colours[0], "#00ff00")   // colour2 reads as the first stop
-            const f = Theme.roleFrom(sp, op, 1, "button")
+            const f = Theme.roleFrom(sp, op, "button")
             compare(f.source, "rainbow")
             fuzzyCompare(f.params.speed, Theme.styledDefaults.speed, 0.001)
-            compare(Theme.roleFrom(sp, op, 1, "hover").source, "colour")
+            compare(Theme.roleFrom(sp, op, "hover").source, "colour")
         }
 
         // a code round-trips an entry to within a byte, and a bare colour
@@ -110,7 +109,7 @@ Item {
             for (const count of [0, 1, 6]) {
                 const entry = ({ colour: "#324567", source: data.kind, blend: "screen",
                                  params: { speed: -0.4, scale: 2.5, angle: 135, colours: stops.slice(0, count) } })
-                const surface = Theme.roleFrom(({ card: entry }), ({}), 1, "card")
+                const surface = Theme.roleFrom(({ card: entry }), ({}), "card")
                 const ink = Theme.inkFrom(({ text: entry }), ({}), "text")
                 compare(surface.source, data.kind)
                 compare(ink.source, data.kind)
@@ -169,27 +168,24 @@ Item {
             compare(flat.effect.colour, "#ff0000")
         }
 
-        // A role's own opacity is absolute, so a solid header can sit under a
-        // glass master; the master is what a role without one gets. It never
-        // reaches a floating role: a see-through theme must not put the view's
-        // own text through the panel covering it.
-        function test_the_master_skips_floating_roles() {
-            fuzzyCompare(Theme.roleFrom(pal, op, 0.5, "window").opacity, 1, 0.001)     // its own: 1, whatever the master
-            fuzzyCompare(Theme.roleFrom(pal, op, 0.5, "button").opacity, 0.5, 0.001)   // no own value: the master
-            fuzzyCompare(Theme.roleFrom(pal, op, 0.5, "chrome").opacity, 0.7, 0.001)   // its own, untouched
-            fuzzyCompare(Theme.roleFrom(pal, op, 0.5, "card").opacity, 0.65, 0.001)
-            fuzzyCompare(Theme.roleFrom(pal, op, 0.5, "panel").opacity, 0.9, 0.001)
-            fuzzyCompare(Theme.roleFrom(pal, ({}), 0.5, "panel").opacity, 1, 0.001)    // floating, no own: not the master
-            fuzzyCompare(Theme.roleFrom(pal, op, 0.5, "menu").opacity, 0.75, 0.001)
+        // A role's own opacity is absolute; a role without one is solid.
+        function test_a_role_without_its_own_opacity_is_solid() {
+            fuzzyCompare(Theme.roleFrom(pal, op, "window").opacity, 1, 0.001)     // its own
+            fuzzyCompare(Theme.roleFrom(pal, op, "button").opacity, 1, 0.001)     // no own value
+            fuzzyCompare(Theme.roleFrom(pal, op, "chrome").opacity, 0.7, 0.001)   // its own, untouched
+            fuzzyCompare(Theme.roleFrom(pal, op, "card").opacity, 0.65, 0.001)
+            fuzzyCompare(Theme.roleFrom(pal, op, "panel").opacity, 0.9, 0.001)
+            fuzzyCompare(Theme.roleFrom(pal, ({}), "panel").opacity, 1, 0.001)    // floating, no own
+            fuzzyCompare(Theme.roleFrom(pal, op, "menu").opacity, 0.75, 0.001)
         }
 
         // The page is nothing until set. It lies over the window, so a
         // default that followed the window would paint a glass theme twice.
         function test_the_page_is_transparent_unless_a_theme_sets_it() {
-            compare(Theme.roleFrom(pal, op, 1, "page").colour.a, 0)
+            compare(Theme.roleFrom(pal, op, "page").colour.a, 0)
             const withPage = Object.assign({}, pal, { page: "#c0c0c0" })
-            compare(Theme.roleFrom(withPage, op, 1, "page").colour.toString(), "#c0c0c0")
-            fuzzyCompare(Theme.roleFrom(withPage, op, 0.5, "page").opacity, 0.5, 0.001, "a surface: the master")
+            compare(Theme.roleFrom(withPage, op, "page").colour.toString(), "#c0c0c0")
+            fuzzyCompare(Theme.roleFrom(withPage, op, "page").opacity, 1, 0.001, "no own value: solid")
             verify(Theme.surfaceRoles.indexOf("page") > 0)
         }
 
@@ -198,12 +194,12 @@ Item {
         function test_a_layers_opacity_reaches_the_flat_colour() {
             const p2 = Object.assign({}, pal, { card: ({ colour: "#ff8040", opacity: 0.5 }),
                                                  text: ({ colour: "#e0e0e0", opacity: 0.25 }) })
-            fuzzyCompare(Theme.roleFrom(p2, op, 1, "card").colour.a, 0.5, 0.01)
-            compare(Theme.roleFrom(p2, op, 1, "card").colour.toString().slice(3), "ff8040")
+            fuzzyCompare(Theme.roleFrom(p2, op, "card").colour.a, 0.5, 0.01)
+            compare(Theme.roleFrom(p2, op, "card").colour.toString().slice(3), "ff8040")
             fuzzyCompare(Theme.inkFrom(p2, ({}), "text").colour.a, 0.25, 0.01)
             // a stack's bottom layer, likewise; a layer that says nothing is opaque
-            fuzzyCompare(Theme.roleFrom(({ card: ({ layers: [({ colour: "#ff8040", opacity: 0.5 }), "#000000"] }) }), op, 1, "card").colour.a, 0.5, 0.01)
-            fuzzyCompare(Theme.roleFrom(pal, op, 1, "card").colour.a, 1, 0.001)
+            fuzzyCompare(Theme.roleFrom(({ card: ({ layers: [({ colour: "#ff8040", opacity: 0.5 }), "#000000"] }) }), op, "card").colour.a, 0.5, 0.01)
+            fuzzyCompare(Theme.roleFrom(pal, op, "card").colour.a, 1, 0.001)
         }
 
         // An inset is four numbers a structure: a default unless the theme
@@ -225,10 +221,10 @@ Item {
         // An input is a button unless a theme says otherwise, and a dropdown
         // is a button unless the theme draws it as an input
         function test_an_input_follows_the_button_unless_set() {
-            compare(Theme.roleFrom(pal, op, 1, "input").colour.toString(), Theme.roleFrom(pal, op, 1, "button").colour.toString())
-            compare(Theme.roleFrom(pal, op, 1, "buttonHover").colour.toString(), Theme.roleFrom(pal, op, 1, "hover").colour.toString())
+            compare(Theme.roleFrom(pal, op, "input").colour.toString(), Theme.roleFrom(pal, op, "button").colour.toString())
+            compare(Theme.roleFrom(pal, op, "buttonHover").colour.toString(), Theme.roleFrom(pal, op, "hover").colour.toString())
             const p2 = Object.assign({}, pal, { input: "#123456" })
-            compare(Theme.roleFrom(p2, op, 1, "input").colour.toString(), "#123456")
+            compare(Theme.roleFrom(p2, op, "input").colour.toString(), "#123456")
             compare(Theme.faceOf("button", false), "button"); compare(Theme.faceOf("button", true), "buttonHover")
             compare(Theme.faceOf("select", false), "button"); compare(Theme.faceOf("chip", true), "buttonHover")
             Theme.ts.inputSelects = true; Theme.tsChanged()
@@ -239,10 +235,10 @@ Item {
         // A held button has a face of its own, and only when a theme asks
         // for one: `none` leaves press looking like rest.
         function test_the_press_face_follows_hover_and_only_shows_when_asked() {
-            compare(Theme.roleFrom(pal, op, 1, "buttonPress").colour.toString(),
-                    Theme.roleFrom(pal, op, 1, "hover").colour.toString())
+            compare(Theme.roleFrom(pal, op, "buttonPress").colour.toString(),
+                    Theme.roleFrom(pal, op, "hover").colour.toString())
             const p2 = Object.assign({}, pal, { buttonPress: "#654321" })
-            compare(Theme.roleFrom(p2, op, 1, "buttonPress").colour.toString(), "#654321")
+            compare(Theme.roleFrom(p2, op, "buttonPress").colour.toString(), "#654321")
             delete Theme.ts.buttonPress; Theme.tsChanged()
             compare(Theme.faceOf("button", false, true), "button", "none presses nothing")
             compare(Theme.pressShift(true), 0)
@@ -281,20 +277,20 @@ Item {
         function test_a_controls_parts_follow_the_control(data) {
             const p2 = Object.assign({}, pal, { button: "#222222", accent: "#cc3333",
                                                 selected: "#333333", hover: "#444444" })
-            const r = Theme.roleFrom(p2, op, 1, data.key), pr = Theme.roleFrom(p2, op, 1, data.parent)
+            const r = Theme.roleFrom(p2, op, data.key), pr = Theme.roleFrom(p2, op, data.parent)
             compare(r.colour.toString(), pr.colour.toString())
             // the parent's OWN opacity comes with the entry, or a track that
             // followed the button would draw solid where the button was 65%
             fuzzyCompare(r.opacity, pr.opacity, 0.001)
             const own = Object.assign({}, p2); own[data.key] = "#00ff88"
-            compare(Theme.roleFrom(own, op, 1, data.key).colour.toString(), "#00ff88")
+            compare(Theme.roleFrom(own, op, data.key).colour.toString(), "#00ff88")
             compare(Theme.entryParents[data.key], data.parent)
         }
         function test_a_knob_is_white_until_a_theme_names_it() {
             for (const k of ["sliderKnob", "toggleKnob", "scrubberKnob"]) {
-                compare(Theme.roleFrom(pal, op, 1, k).colour.toString(), "#ffffff", k)
+                compare(Theme.roleFrom(pal, op, k).colour.toString(), "#ffffff", k)
                 const p2 = Object.assign({}, pal); p2[k] = "#112233"
-                compare(Theme.roleFrom(p2, op, 1, k).colour.toString(), "#112233", k)
+                compare(Theme.roleFrom(p2, op, k).colour.toString(), "#112233", k)
             }
         }
 
@@ -378,14 +374,14 @@ Item {
         }
 
         function test_a_missing_role_falls_back_and_never_throws() {
-            const r = Theme.roleFrom(pal, op, 1, "toast")
+            const r = Theme.roleFrom(pal, op, "toast")
             compare(r.colour.toString(), "#222222")
             fuzzyCompare(r.opacity, 1, 0.001)
             compare(r.source, "colour")
         }
 
-        // ink has the surface shape, its own opacity, and never the master
-        function test_ink_takes_its_own_opacity_and_not_the_masters() {
+        // ink has the surface shape and its own opacity
+        function test_ink_takes_its_own_opacity() {
             const ip = ({ text: "#e0e0e0", textDim: { colour: "#888888", blend: "multiply" } })
             const io = ({ text: 0.5, textDim: 1 })
             const t = Theme.inkFrom(ip, io, "text")
@@ -404,27 +400,20 @@ Item {
             fuzzyCompare(o.opacity, 1, 0.001)
         }
 
-        // The glass gate. Blur only shows where the surface is see-through, so
-        // the question is the window's own alpha, not the master: a theme
-        // whose master is 1 and whose window is 0.75 is see-through and must
-        // still ask for blur.
-        function test_translucency_is_the_window_alpha_not_the_master() {
+        // The glass gate. Blur only shows where the surface is see-through:
+        // the window's opacity times its colour's alpha.
+        function test_translucency_is_the_window_alpha() {
             const solid = ({ window: "#0f0f0f" })
-            // master 1, role translucent
-            const r = Theme.roleFrom(solid, ({ window: 0.75 }), 1, "window")
+            const r = Theme.roleFrom(solid, ({ window: 0.75 }), "window")
             fuzzyCompare(r.opacity, 0.75, 0.001)
             verify(r.colour.a * r.opacity < 0.999, "a role opacity below 1 is translucent")
-            // master translucent, role set to 1: the role wins, solid
-            const m = Theme.roleFrom(solid, ({ window: 1 }), 0.35, "window")
-            verify(m.colour.a * m.opacity > 0.999, "a role at 1 is solid under any master")
-            // master translucent, role unset: the master
-            const u = Theme.roleFrom(solid, ({}), 0.35, "window")
-            verify(u.colour.a * u.opacity < 0.999, "a master below 1 reaches a role without its own")
-            // both at 1 with an opaque colour: nothing to blur
-            const o = Theme.roleFrom(solid, ({ window: 1 }), 1, "window")
+            const u = Theme.roleFrom(solid, ({}), "window")
+            verify(u.colour.a * u.opacity > 0.999, "a role without its own opacity is solid")
+            // at 1 with an opaque colour: nothing to blur
+            const o = Theme.roleFrom(solid, ({ window: 1 }), "window")
             fuzzyCompare(o.colour.a * o.opacity, 1, 0.001)
             // the colour's OWN alpha counts too
-            const a = Theme.roleFrom(({ window: "#800f0f0f" }), ({ window: 1 }), 1, "window")
+            const a = Theme.roleFrom(({ window: "#800f0f0f" }), ({ window: 1 }), "window")
             verify(a.colour.a * a.opacity < 0.999, "a palette alpha is translucency")
         }
 

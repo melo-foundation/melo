@@ -19,14 +19,14 @@ Item {
         property var queueWin: null
         property var saved: ({})
 
-        // built-in themes as ThemeStore folds them: the window's colour, the
-        // scheme's master, the window's own opacity
+        // built-in themes as ThemeStore folds them: the window's colour and
+        // its opacity
         readonly property var themes: [
-            { name: "Midnight Stars", window: "#0a1018", scale: 0.5, op: 0.5 },
-            { name: "Dark Glass", window: "#0f0f0f", scale: 0.35, op: 0.35 },
-            { name: "Dark", window: "#0f0f0f", scale: 1, op: 1 },
+            { name: "Midnight Stars", window: "#0a1018", op: 0.5 },
+            { name: "Dark Glass", window: "#0f0f0f", op: 0.35 },
+            { name: "Dark", window: "#0f0f0f", op: 1 },
         ]
-        // Transparency presets: every non-floating surface at the master
+        // Transparency presets: every non-floating surface at one opacity
         readonly property var presets: [ { name: "Clear", scale: 0.75 }, { name: "Glass", scale: 0.5 } ]
 
         function typeOf(o) { return String(o).split("(")[0].split("_QML")[0].replace(/QQuick/, "") }
@@ -54,14 +54,12 @@ Item {
         }
         function wear(t, preset) {
             Theme.p.window = t.window
-            const scale = preset ? preset.scale : t.scale
             const o = {}
             for (const k in Theme.opacityMap) o[k] = Theme.opacityMap[k]
             for (const r of Theme.surfaceRoles) if (Theme.floatingRoles.indexOf(r) < 0) delete o[r]
             o.window = preset ? preset.scale : t.op
             if (preset) for (const r of Theme.surfaceRoles) if (Theme.floatingRoles.indexOf(r) < 0) o[r] = preset.scale
             Theme.ts.opacity = o
-            Theme.ts.opacityScale = scale
             Theme.pChanged(); Theme.tsChanged()
         }
         function popup() {

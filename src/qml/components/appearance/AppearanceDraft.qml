@@ -53,7 +53,7 @@ QtObject {
         ThemeBackend.setPalette(patch)
     }
     function current(key) {
-        const v = ThemeBackend.settings[key]
+        const v = ThemeBackend.authoredSetting(key)
         return v === undefined ? undefined : JSON.parse(JSON.stringify(v))
     }
     function setKey(key, value) {
@@ -61,16 +61,6 @@ QtObject {
         if (JSON.stringify(old) === JSON.stringify(value)) return
         push({ undo: () => ThemeBackend.setThemeSetting(key, old), redo: () => ThemeBackend.setThemeSetting(key, value) })
         ThemeBackend.setThemeSetting(key, value)
-    }
-    // the master writes every surface's opacity too
-    function setMaster(v) {
-        const oldScale = current("opacityScale"), oldMap = current("opacity")
-        const back = () => {
-            ThemeBackend.setThemeSetting("opacity", oldMap)
-            ThemeBackend.setThemeSetting("opacityScale", oldScale)
-        }
-        push({ undo: back, redo: () => ThemeBackend.setMasterOpacity(v) })
-        ThemeBackend.setMasterOpacity(v)
     }
     // a slot's arrangement, before and after one change on the bar
     function layoutChanged(slot, before, after) { }
@@ -126,9 +116,11 @@ QtObject {
                                          glyphs: "Glyphs", player: "Player bar", insets: "Spacing" })
     // wear it, take several parts (takeParts(id)), take one part now, favourite it
     function tileRows(id, dlg, takeParts, favourite, toggleFavourite) {
-        const rows = [{ label: "Wear whole theme", act: () => pick(id, dlg) },
-                      { label: "Take parts…", act: () => takeParts(id) }]
-        const has = ThemeBackend.partsOfTheme(id)
+        const rows = [{ label: "Wear whole theme", act: () => pick(id, dlg) }]
+        // a recording is single-element edits: no Take while it runs
+        const recording = ThemeBackend.recordAdvanced
+        if (!recording) rows.push({ label: "Take parts…", act: () => takeParts(id) })
+        const has = recording ? [] : ThemeBackend.partsOfTheme(id)
         const parts = ThemeBackend.themeParts().filter(p => has.indexOf(p) >= 0)
         if (parts.length) rows.push({ label: "Take", heading: true, rule: true })
         for (const p of parts) rows.push({ label: partLabels[p] || p, act: () => ThemeBackend.endTakeParts(true, id, [p]) })

@@ -2,10 +2,12 @@
 #include <QJsonArray>
 #include <QJsonObject>
 #include <QHash>
+#include <QMap>
 #include <QObject>
 #include <QVariantList>
 #include <QVariantMap>
 #include <QPair>
+#include <QSet>
 #include <functional>
 
 class SettingsStore;
@@ -28,6 +30,9 @@ class ThemeStore : public QObject {
     // keys it resolves from, so an edit re-runs the bindings of what changed only
     Q_PROPERTY(bool paletteMoves READ paletteMoves CONSTANT)
     Q_PROPERTY(QVariantMap settings READ settings NOTIFY settingsChanged)
+    // the settings as authored, before Amount, Transparency effects and Blur:
+    // what an editor reads to write a value back
+    Q_PROPERTY(QVariantMap authoredSettings READ authoredSettings NOTIFY settingsChanged)
     Q_PROPERTY(QString activeId READ activeId NOTIFY themeChanged)
     Q_PROPERTY(QString activeName READ activeName NOTIFY themeChanged)
     Q_PROPERTY(bool activeBuiltIn READ activeBuiltIn NOTIFY themeChanged)
@@ -51,6 +56,24 @@ class ThemeStore : public QObject {
     // the kind tree: node -> parent node, and legacy role -> node
     Q_PROPERTY(QVariantMap nodeParents READ nodeParents CONSTANT)
     Q_PROPERTY(QVariantMap nodeNames READ nodeNames CONSTANT)
+    // ---- colour and transparency presets of the worn theme ----
+    // light · dark · auto (ui.colourMode)
+    Q_PROPERTY(QString colourMode READ colourMode WRITE setColourMode NOTIFY presetsChanged)
+    // [{id, name, mode, swatch: [hex…], builtIn}]; the swatch's first colour is the ground
+    Q_PROPERTY(QVariantList colourPresets READ colourPresets NOTIFY presetsChanged)
+    Q_PROPERTY(QVariantList transparencyPresets READ transparencyPresets NOTIFY presetsChanged)
+    Q_PROPERTY(QString lightPick READ lightPick NOTIFY presetsChanged)
+    Q_PROPERTY(QString darkPick READ darkPick NOTIFY presetsChanged)
+    Q_PROPERTY(QString wornColour READ wornColour NOTIFY presetsChanged)
+    Q_PROPERTY(QString wornTransparency READ wornTransparency NOTIFY presetsChanged)
+    // the worn preset with edits over it
+    Q_PROPERTY(bool colourCustom READ colourCustom NOTIFY themeChanged)
+    Q_PROPERTY(bool transparencyCustom READ transparencyCustom NOTIFY themeChanged)
+    // the OS asks for reduced transparency: drawn as Transparency effects Off
+    Q_PROPERTY(bool effectsForced READ effectsForced NOTIFY presetsChanged)
+    // while on, palette and setting edits become entries of the worn colour
+    // preset's advanced list, set at the pointer edited
+    Q_PROPERTY(bool recordAdvanced READ recordAdvanced WRITE setRecordAdvanced NOTIFY recordAdvancedChanged)
 
 public:
     explicit ThemeStore(SettingsStore* settings, QObject* parent = nullptr);
@@ -72,10 +95,18 @@ public:
     QVariantMap palette() const { return resolvedPalette_; }
     bool paletteMoves() const { return true; }
     QVariantMap settings() const { return shownSettings_; }
+    // before advanced entries, so a map an editor copies and writes back carries
+    // no advanced value as an edit; while recording, what the recording writes over
+    QVariantMap authoredSettings() const { return recordAdvanced_ ? mergedSettings_ : authoredBase_; }
+    Q_INVOKABLE QVariant authoredSetting(const QString& key) const { return authoredSettings().value(key); }
     QString activeId() const { return activeId_; }
     QString activeName() const;
     bool activeBuiltIn() const;
     QVariantList themes() const;   // [{id, name, builtIn}]
+    // the desktop tokens resolved; a palette with none is as given
+    static QVariantMap tokensResolved(const QJsonObject& pal);
+    // what draws: the tree with its tints, the system tokens, then the All colours shift
+    static QVariantMap drawnPalette(const QJsonObject& raw, const QJsonArray& tints);
 
     // selecting a theme COPIES its settings into the live
     // settings blob (ui.*); appearance edits afterwards are standalone
@@ -160,7 +191,6 @@ public:
     // it stops naming one the moment you change something in that section
     // rather than claiming to still be it.
     Q_INVOKABLE QString matchingPreset(const QString& kind) const;
-    QVariantMap masterOpacityMap(double v) const;
     // the settings a settings-kind preset writes over `cur`, as applyPreset writes them
     QVariantMap presetPatch(const QString& kind, const QJsonObject& body, const QVariantMap& cur) const;
 
@@ -172,10 +202,6 @@ public:
     Q_INVOKABLE QString resolveFont(const QString& family) const;
     // live appearance edit (writes ui.<key>, applies immediately)
     Q_INVOKABLE void setThemeSetting(const QString& key, const QVariant& value);
-    // The master opacity: a role's own opacity is absolute, so this writes
-    // opacityScale and sets every non-floating surface to it in one patch. A
-    // transparency preset carrying a scale goes the same way (see applyPreset).
-    Q_INVOKABLE void setMasterOpacity(double v);
     // palette edit, an override in ui.paletteOverrides until Save as theme:
     // a colour string, or a surface object {colour, source, blend, amounts}
     Q_INVOKABLE void setPaletteColor(const QString& key, const QVariant& value);
@@ -322,11 +348,58 @@ public:
     // a setting as drawn: its colours under the All colours shift the palette has
     Q_INVOKABLE QVariant drawnSetting(const QString& key) const;
 
+    // ---- presets ---------------------------------------------------------------
+    // The worn theme: the active one in its colour and transparency presets,
+    // with the colour preset's advanced entries. What draws reads this.
+    QJsonObject wornTheme() const;
+    // the same before the colour preset's advanced entries
+    QJsonObject wornBase() const;
+    // themeSettingsOf() of each, cached with them
+    QJsonObject wornSettings() const;
+    QJsonObject wornBaseSettings() const;
+    QString colourMode() const;
+    void setColourMode(const QString& mode);
+    QVariantList colourPresets() const;
+    QVariantList transparencyPresets() const;
+    QString lightPick() const { return pickOf(QStringLiteral("light")); }
+    QString darkPick() const { return pickOf(QStringLiteral("dark")); }
+    QString wornColour() const;
+    QString wornTransparency() const;
+    bool colourCustom() const;
+    bool transparencyCustom() const;
+    bool effectsForced() const { return effectsForced_; }
+    // the OS asks for no transparency (Windows Transparency effects off)
+    void setOsReducedTransparency(bool reduced);
+    // kind is light or dark; a desktop preset is both picks
+    Q_INVOKABLE void pickColour(const QString& kind, const QString& id);
+    Q_INVOKABLE void pickTransparency(const QString& id);
+    // ---- the editor's presets: kind is "colours" or "transparency" ----
+    // what is on screen as a new preset of the active theme, worn; its id
+    // mode is light or dark
+    Q_INVOKABLE QString saveColourPreset(const QString& name, const QString& mode);
+    Q_INVOKABLE QString saveTransparencyPreset(const QString& name);
+    // the worn values written into the user's preset `id`, which must be worn
+    Q_INVOKABLE void updatePreset(const QString& kind, const QString& id);
+    // the user's own colour preset to light or dark; its pick moves with it
+    Q_INVOKABLE void setPresetMode(const QString& id, const QString& mode);
+    // presets.default of a user theme
+    Q_INVOKABLE void setDefaultPreset(const QString& kind, const QString& id);
+    bool recordAdvanced() const { return recordAdvanced_; }
+    void setRecordAdvanced(bool on);
+    // the worn colour preset's advanced entries as drawn, edits included
+    Q_INVOKABLE QVariantList advancedEntries() const;
+    // {transparency: id or [ids], mode: light|dark}; an empty map clears it.
+    // `entry` is the entry as listed: nothing happens when the list has moved under it
+    Q_INVOKABLE void setAdvancedWhen(int index, const QVariantMap& when, const QVariantMap& entry = {});
+    Q_INVOKABLE void removeAdvanced(int index, const QVariantMap& entry = {});
+
     // The role model, for QML and for tests. Static: they describe the
     // format, not a store.
     Q_INVOKABLE static QStringList surfaceRoles();
     Q_INVOKABLE static bool isSurfaceRole(const QString& key);
     Q_INVOKABLE static bool isFloatingRole(const QString& key);
+    // each part's settings keys, size and behaviour included
+    static QMap<QString, QStringList> keysOfParts();
 
 signals:
     // the keys whose value changed, just before paletteChanged; `all` when keys
@@ -343,7 +416,72 @@ signals:
     void lastErrorChanged();
     void historyChanged();
     void revisionChanged();
+    void presetsChanged();
+    void recordAdvancedChanged();
 private:
+    bool recordAdvanced_ = false;
+    // a palette key's pointer into the theme document
+    static QString pointerOf(const QString& key);
+    // the worn colour preset's advanced list, its edits included
+    QJsonArray wornAdvanced() const;
+    // `theme` as an export carries it: the worn picks its own values and default
+    QJsonObject exported(const QJsonObject& theme) const;
+    // a palette borrowed from a user theme as the theme's own; a built-in's stays a pointer
+    QJsonObject lenderInlined(QJsonObject theme) const;
+    // `list` as the worn colour preset's edited list; the preset's own drops the edit
+    void writeAdvanced(const QJsonArray& list, QVariantMap patch = {}, const QStringList& clear = {});
+    // set at a pointer or settings key, replacing the last entry in force that sets
+    // only it; null or `drop` takes that entry out (null with none: a remove entry)
+    void recordInto(QJsonArray& list, const QString& ptr, const QJsonValue& v, bool drop = false) const;
+    // the transparency id advanced entries are evaluated against
+    QString advancedTransparency() const;
+    // list[index] is still the entry a menu showed (an empty entry is any)
+    static bool advancedAt(const QJsonArray& list, int index, const QVariantMap& entry);
+    // a settings key an edit records while Record is on; size and behaviour never are
+    bool recordsSetting(const QString& key) const;
+    // settings keys taken as advanced entries of the worn colour preset; ui.<key> is cleared
+    void recordSettings(const QVariantMap& values);
+    // palette keys taken as advanced entries while recording; false when not recording
+    bool recordPalette(const QVariantMap& set, const QStringList& unset = {});
+    // a theme's preset of a kind, user-made: in a user theme's file or the presets folder
+    bool userPreset(const QString& kind, const QString& id) const;
+    mutable QSet<QString> userThemePresets_;   // "<kind>/<themeId>/<id>" saved beside a built-in
+    void loadThemePresets(QJsonObject& theme) const;
+    // the active theme with `list` as its presets of `kind`, written where it lives
+    void writePresets(const QString& kind, const QJsonArray& list, const QJsonObject& def = {}, bool withDef = false);
+    QString freePresetId(const QString& kind, const QString& name) const;
+    QJsonObject currentColourBody() const;
+    QJsonObject currentTransparencyBody() const;
+    // a new or updated preset stored where the active theme keeps its presets
+    void storePreset(const QString& kind, const QJsonObject& preset, QJsonArray list, const QJsonObject& def = {});
+    // edits now held by a preset: overrides, tints and the left preset's edits
+    // dropped, the All colours shift kept
+    void settleColourEdits(const QString& leftId, QVariantMap patch);
+    // light or dark: the mode's, Auto following the desktop
+    QString wornKind() const;
+    QString pickOf(const QString& kind) const;
+    QString transparencyPickOf() const;
+    bool effectsOn() const;
+    QString lastWornColour_, lastWornTheme_;
+    QJsonObject presetEdits() const;   // ui.presetEdits.<active theme>
+    // after picks or the mode moved: the edits of the preset left are kept
+    // under ui.presetEdits and the arriving one's put back; `drop` drops the
+    // worn preset's own edits when it is the one still worn
+    void wearPicks(const QVariantMap& patch, bool drop = false);
+    // re-reads what the worn theme is; presetsChanged when it moved
+    void rewear();
+    QString wornKey() const;
+    mutable QString wornAt_, baseAt_, wornSettingsAt_;   // wornKey() each was built at
+    mutable QJsonObject wornCache_, baseCache_, baseSettings_, wornSettings_;
+    mutable QString presetsAt_;   // colourPresets(): the active theme, its file and the desktop's colours
+    mutable QVariantList presetsCache_;
+    QString lastWorn_;
+    int themesGen_ = 0;
+    bool effectsForced_ = false;   // high contrast or osReduced_
+    bool highContrast_ = false, osReduced_ = false;
+    void updateEffectsForced();
+    QVariantMap drawnSettings_;   // mergedSettings_ under Amount, Transparency effects and Blur
+    QVariantMap withDrawn(const QVariantMap& merged) const;
     void foldLayoutOverrides(const QString& ownerThemeId, const QString& themeName);
     QJsonObject liveTheme(const QString& name, const QVariantMap& choices, bool embedLayouts) const;
     bool writeExport(const QJsonObject& t, const QString& path, const QPair<QString, QByteArray>& tile = {});
@@ -365,9 +503,6 @@ private:
     void clearHistory();
     QVariantMap draftSnapshot() const;
     void applySnapshot(const QVariantMap& s);
-    static QVariantMap tokensResolved(const QJsonObject& pal);
-    // what draws: the tree with its tints, the system tokens, then the All colours shift
-    static QVariantMap drawnPalette(const QJsonObject& raw, const QJsonArray& tints);
     QJsonValue slotColoured(const QString& selector, const QString& scope, const QString& part,
                             const QString& colour, const QStringList& chain, int slot) const;
     void showPreview(const QJsonObject& raw, const QJsonArray& tints);
@@ -444,10 +579,14 @@ private:
     // a built-in's settings, by its revision: builtInMatching reads all five per part
     mutable QHash<QString, QPair<quint64, QJsonObject>> builtInSettings_;
     void loadUserThemes();
+    // spec §13: an older melo's settings and theme files as Modern with presets;
+    // false, and nothing applied, when a theme file could not be written
+    bool migrateModel();
+    bool migrationFailed_ = false;   // tried once this run; the next start tries again
     void applyPalette();
     QJsonObject rawPalette() const;
     void rebuildSettings();
-    void writeUserTheme(const QJsonObject& theme);
+    bool writeUserTheme(const QJsonObject& theme);   // false when the file was not written
 
     SettingsStore* settings_;
     QString themesDir_;
@@ -474,6 +613,7 @@ private:
     QJsonArray shownTints_;   // the tints resolvedPalette_ was drawn with, a preview's included
     bool paletteQueued_ = false;   // an apply is already on the event loop
     QVariantMap mergedSettings_;      // defaults <- theme.settings <- ui.*
+    QVariantMap authoredBase_;        // the same over the worn theme before advanced entries
     // Pictures under the All colours shift or following a colour: what QML
     // reads is the drawn palette and the settings with each picture swapped
     // for its baked copy

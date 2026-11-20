@@ -3168,10 +3168,10 @@ Window {
         onWidthChanged: applyGlass()
         onHeightChanged: applyGlass()
 
-        function showFor(text, item) {
+        function showFor(text, item, window) {
             owner = item
             tipText.text = text
-            const host = root
+            const host = window || root
             // window coords, then the host's position (0,0 on Wayland, real on X11)
             transientParent = host
             const p = item.mapToItem(host.contentItem, 0, item.height + 6)
@@ -3315,6 +3315,7 @@ Window {
         interval: 30000   // first: once startup has settled; after a close, 2 s
         running: true
         onTriggered: {
+            if (typeof PreviewStore !== "undefined" && PreviewStore) PreviewStore.release()
             gc()
             if (typeof WindowCtl !== "undefined" && WindowCtl) WindowCtl.trimMemory()
         }

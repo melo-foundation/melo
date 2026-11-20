@@ -12,10 +12,11 @@
 #include <QTemporaryDir>
 #include "SettingsStore.h"
 #include "SidecarService.h"
+#include "ThemeAssets.h"
 #include "ThemeFormat.h"
 #include "ThemeStore.h"
 
-// builtIn marks the compiled-in themes and presets only: files in themes/
+// builtIn marks the bundled themes and presets only: files in themes/
 // never carry it, older files that do load and lose it, and a forged true
 // never makes a user theme built in. A real ThemeStore over a temp MELO_CONFIG_DIR.
 class TestThemeBuiltIn : public QObject {
@@ -25,6 +26,7 @@ class TestThemeBuiltIn : public QObject {
     SidecarService* sidecar_ = nullptr;
     SettingsStore* settings_ = nullptr;
     ThemeStore* store_ = nullptr;
+    QString fresh_;
 
     QString themes() const { return dir_.path() + "/themes"; }
     static QJsonObject read(const QString& path) {
@@ -60,9 +62,55 @@ private slots:
         over["settings"] = QJsonObject{{"windowOverBackground", true}, {"opacity", QJsonObject{{"window", 0.5}}},
                                        {"background", QJsonObject{{"type", "starfield"}, {"opacity", 0.6}}}};
         write(themes() + "/over.json", over);
+        QJsonObject stars = theme("stars", QJsonValue::Undefined);
+        stars["settings"] = QJsonObject{{"background", QJsonObject{{"type", "starfield"}, {"opacity", 0.35}}}};
+        write(themes() + "/stars.json", stars);
         sidecar_ = new SidecarService(this);
         settings_ = new SettingsStore(sidecar_, this);
         store_ = new ThemeStore(settings_, this);
+        fresh_ = store_->activeId();
+        store_->addBundledThemes(QStringLiteral(MELO_SOURCE_DIR "/src/qml/themes"));
+    }
+
+    // the built-ins are the themes shipped beside the QML, Modern, Hi-Fi and Gel; a fresh store wears Modern
+    void builtInsAreModernAndBundled() {
+        QStringList ids;
+        for (const QVariant& v : store_->themes())
+            if (v.toMap().value("builtIn").toBool()) ids << v.toMap().value("id").toString();
+        ids.sort();
+        QCOMPARE(ids, (QStringList{"gel", "hifi", "modern"}));
+        QCOMPARE(fresh_, QStringLiteral("modern"));
+        QCOMPARE(store_->activeId(), QStringLiteral("modern"));
+        // a retired id is no theme: not listed, and wearing it changes nothing
+        QVERIFY(listed(QStringLiteral("dark-default")).isEmpty());
+        store_->setActive(QStringLiteral("dark-default"));
+        QCOMPARE(store_->activeId(), QStringLiteral("modern"));
+    }
+
+    void listedThemesCarryTheirModifiedDate() {
+        for (const QVariant& v : store_->themes()) {
+            const QVariantMap theme = v.toMap();
+            QVERIFY2(theme.value("modified").toLongLong() > 0, qPrintable(theme.value("id").toString()));
+        }
+    }
+
+    // a saved activeThemeId naming a retired built-in, read at startup, leaves Modern worn
+    void aRetiredIdAtStartupWearsModern() {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        qputenv("MELO_CONFIG_DIR", dir.path().toLocal8Bit());
+        QFile f(dir.path() + "/settings.v2.json");
+        QVERIFY(f.open(QIODevice::WriteOnly));
+        f.write(QJsonDocument(QJsonObject{{"version", 2}, {"ui", QJsonObject{{"activeThemeId", "dark-default"}}}}).toJson());
+        f.close();
+        SidecarService sidecar;
+        SettingsStore settings(&sidecar);
+        ThemeStore store(&settings);
+        store.addBundledThemes(QStringLiteral(MELO_SOURCE_DIR "/src/qml/themes"));
+        QVERIFY(settings.loadLocal());
+        QCOMPARE(store.activeId(), QStringLiteral("modern"));
+        QCOMPARE(store.activeName(), QStringLiteral("Modern"));
+        qputenv("MELO_CONFIG_DIR", dir_.path().toLocal8Bit());
     }
 
     void olderFilesLoadAndLoseIt() {
@@ -80,6 +128,7 @@ private slots:
         store_->setActive(QStringLiteral("forged"));
         QVERIFY(!store_->activeBuiltIn());
         store_->deleteTheme(QStringLiteral("forged"));
+        QCOMPARE(store_->activeId(), QStringLiteral("modern"));   // deleting the worn one wears Modern
         QVERIFY(listed(QStringLiteral("forged")).isEmpty());
         QVERIFY(!QFile::exists(themes() + "/forged.json"));
     }
@@ -94,8 +143,8 @@ private slots:
     }
 
     void exportsCarryNone() {
-        QVERIFY(listed(QStringLiteral("dark-default")).value("builtIn").toBool());
-        QVERIFY(store_->exportTheme(QStringLiteral("dark-default"), dir_.path() + "/dark-export.json"));
+        QVERIFY(listed(QStringLiteral("modern")).value("builtIn").toBool());
+        QVERIFY(store_->exportTheme(QStringLiteral("modern"), dir_.path() + "/dark-export.json"));
         QVERIFY(!read(dir_.path() + "/dark-export.json").contains("builtIn"));
         // a file from an older melo, with the key, imports as a user theme
         const QString path = dir_.path() + "/old-export.json";
@@ -113,11 +162,19 @@ private slots:
             const QVariantMap t = v.toMap();
             if (!t.value("builtIn").toBool()) continue;
             const QString id = t.value("id").toString();
-            const QString path = dir_.path() + "/rt-" + id + ".json";
+            QString path = dir_.path() + "/rt-" + id + ".json";
             QVERIFY2(store_->exportTheme(id, path), qPrintable(id));
+            // a theme with pictures goes out as an archive under that suffix
+            QJsonObject out = read(path);
+            if (!QFile::exists(path)) {
+                path = dir_.path() + "/rt-" + id + ThemeAssets::archiveSuffix();
+                QFile f(path);
+                QVERIFY2(f.open(QIODevice::ReadOnly), qPrintable(path));
+                out = ThemeAssets::readArchive(f.readAll()).theme;
+            }
             const QString back = store_->importTheme(path);
             QVERIFY2(!back.isEmpty(), qPrintable(id + ": " + store_->lastError()));
-            QCOMPARE(read(themes() + "/" + back + ".json")["palette"], read(path)["palette"]);
+            QCOMPARE(read(themes() + "/" + back + ".json")["palette"], out["palette"]);
             ++n;
         }
         QVERIFY(n >= 2);
@@ -132,12 +189,12 @@ private slots:
             QVERIFY2(!st.contains("windowOverBackground"), qPrintable(id));
             if (st.value("background").toMap().value("type").toString() != QLatin1String("none")) ++withBg;
         }
-        QVERIFY(withBg >= 2);   // Midnight Stars, Observatory and the one below
+        QVERIFY(withBg >= 2);   // the two below
         const QVariantMap bg = store_->themeResolved(QStringLiteral("over")).value("settings").toMap().value("background").toMap();
         QCOMPARE(bg.value("type").toString(), QStringLiteral("starfield"));
         QVERIFY(qAbs(bg.value("opacity").toDouble() - 0.3) < 1e-6);
-        // the built-ins that have a background keep its opacity
-        QCOMPARE(store_->themeResolved(QStringLiteral("midnight-stars")).value("settings").toMap()
+        // a theme with a background and no ground order keeps its opacity
+        QCOMPARE(store_->themeResolved(QStringLiteral("stars")).value("settings").toMap()
                      .value("background").toMap().value("opacity").toDouble(), 0.35);
         // worn and saved, the key is gone and the look kept
         store_->setActive(QStringLiteral("over"));
@@ -199,12 +256,8 @@ private slots:
                                     top.blueF() * a + under.blueF() * (1 - a));
         };
         int checked = 0;
-        for (const QVariant& tv : store_->themes()) {
-            const QVariantMap t = tv.toMap();
-            if (!t.value("builtIn").toBool()) continue;
-            store_->setActive(t.value("id").toString());
+        const auto check = [&](const QString& name) {
             const QVariantMap p = store_->palette();
-            const QString name = t.value("name").toString();
             QColor face = colourOf(p.value("dialog"), colourOf); face.setAlphaF(1);
             const QColor text = colourOf(p.value("text"), colourOf);
             const QColor button = over(colourOf(p.value("button"), colourOf), face);
@@ -229,8 +282,29 @@ private slots:
             need("main button", contrast(onAccent, accent), 4.5);
             need("alert glyph", contrast(danger, face), 3.0);
             ++checked;
+        };
+        // every built-in, in each of its colour presets under each transparency preset
+        for (const QVariant& tv : store_->themes()) {
+            const QVariantMap t = tv.toMap();
+            if (!t.value("builtIn").toBool()) continue;
+            store_->setActive(t.value("id").toString());
+            const QString name = t.value("name").toString();
+            const QVariantList colours = store_->colourPresets(), glass = store_->transparencyPresets();
+            if (colours.isEmpty()) { check(name); continue; }
+            for (const QVariant& cv : colours) {
+                const QString cid = cv.toMap().value("id").toString(), mode = cv.toMap().value("mode").toString();
+                store_->setColourMode(mode == QLatin1String("desktop") ? QStringLiteral("auto") : mode);
+                store_->pickColour(mode == QLatin1String("desktop") ? QStringLiteral("dark") : mode, cid);
+                QCOMPARE(store_->wornColour(), cid);
+                if (glass.isEmpty()) check(name + " " + cid);
+                for (const QVariant& gv : glass) {
+                    store_->pickTransparency(gv.toMap().value("id").toString());
+                    check(name + " " + cid + " " + gv.toMap().value("id").toString());
+                }
+            }
         }
-        QVERIFY(checked >= 10);
+        store_->setColourMode(QStringLiteral("auto"));
+        QVERIFY(checked >= 28);   // Modern 9 x 3 and Hi-Fi
     }
 
     // themes() is cached: a save and a delete still show in the next read

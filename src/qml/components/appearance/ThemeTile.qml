@@ -60,8 +60,10 @@ Item {
             // none before the first layout gives the tile a size
             source: tile.bakeW >= 20 && tile.bakeH >= 20 ? tile.url : ""
             // the bake scaled once to the settled size, in pixels: one that
-            // follows the tile would scale every tile again each resize step
-            sourceSize: Qt.size(Math.round(tile.bakeW * tile.ratio), Math.round(tile.bakeH * tile.ratio))
+            // follows the tile would scale every tile again each resize step.
+            // Qt multiplies an image:// request by the window's ratio itself
+            readonly property real scaleBy: String(source).startsWith("image:") ? 1 : tile.ratio
+            sourceSize: Qt.size(Math.round(tile.bakeW * scaleBy), Math.round(tile.bakeH * scaleBy))
             asynchronous: false
             smooth: true
         }

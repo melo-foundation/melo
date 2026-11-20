@@ -109,14 +109,11 @@ Item {
             stackFill.opacity = 1
         }
 
-        function test_a_role_without_one_takes_the_master() {
+        function test_a_role_without_one_is_opaque() {
             Theme.p.card = ({ colour: "#204060" })
             Theme.ts.opacity = ({})
-            Theme.ts.opacityScale = 0.6
             Theme.tsChanged()
-            compare(plain.fillOpacity, 0.6, "what a surface with no value of its own gets")
-            delete Theme.ts.opacityScale
-            Theme.tsChanged()
+            compare(plain.fillOpacity, 1, "what a surface with no value of its own gets")
         }
     }
 }

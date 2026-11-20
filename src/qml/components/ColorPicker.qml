@@ -698,6 +698,8 @@ MeloWindow {
         if (!loading) entryFrom = ""   // an edit by hand: no longer the swatch's
         if (!loading && editRef) {
             const r = ThemeBackend.tintRef(String(editRef.id), current.toString())
+            // a ref with its own alpha takes the picked alpha there
+            if (r.ref && editRef.a !== undefined) r.ref.a = current.a
             if (r.ref) setEditRef(r.ref)
         }
         syncHex(); if (previewCb) previewTick.restart()

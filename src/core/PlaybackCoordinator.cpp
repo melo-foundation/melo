@@ -63,9 +63,9 @@ PlaybackCoordinator::PlaybackCoordinator(AudioEngine* engine, SidecarService* si
     state_->setVideoSupported(!codecs.isEmpty());
     std::fprintf(stderr, "[video] decoders: %s\n",
                  codecs.isEmpty() ? "none, video off" : qPrintable(codecs.join(QLatin1Char(' '))));
-    // Decks no surface wants stay 30 s, so coming back shows the picture at once.
+    // Decks no surface wants stay a minute, so coming back shows the picture at once.
     videoGraceTimer_.setSingleShot(true);
-    videoGraceTimer_.setInterval(30000);
+    videoGraceTimer_.setInterval(kVideoReleaseMs);
     connect(&videoGraceTimer_, &QTimer::timeout, this, [this] {
         engine_->dropVideoDecksIfUnwanted();
         videoPrefetched_ = {};

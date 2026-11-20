@@ -14,13 +14,13 @@
 // be linked into a test without the store's sidecar and settings behind it.
 // See the top of ThemeStore.cpp for what the format is and why.
 namespace ThemeFormat {
-constexpr int kThemeVersion = 11;
+constexpr int kThemeVersion = 12;
 // the oldest file this build reads as it is; older ones are skipped
 constexpr int kThemeMinVersion = 10;
 
 QStringList surfaceRoles();
 bool isSurfaceRole(const QString& key);
-// panel, dialog, menu, toast, tooltip: absolute opacity, ignore opacityScale
+// panel, dialog, menu, toast, tooltip: their own opacity under Amount
 bool isFloatingRole(const QString& key);
 // one number per surface role, `content` for the ones contentOpacity used to multiply
 QJsonObject opacityJson(double content);

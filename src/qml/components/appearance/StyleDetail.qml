@@ -1,5 +1,4 @@
 import QtQuick
-import QtQuick.Effects
 import ".."
 import "../.."
 
@@ -34,7 +33,7 @@ Item {
     Item {
         id: desk
         anchors.fill: parent
-        readonly property bool busy: sd.kind === "transparency" || sd.kind === "surfaces" || sd.kind === "behaviour"
+        readonly property bool busy: sd.kind === "behaviour"
         Rectangle {
             anchors.fill: parent
             gradient: Gradient {
@@ -129,74 +128,6 @@ Item {
                           font { pixelSize: Theme.fs(16); family: Theme.fontFamily; weight: Theme.weightMedium } }
                 InkText { text: "Artist · 12 tracks · 48 min"; ink: "textDim"
                           font { pixelSize: Theme.fs(12); family: Theme.fontFamily; weight: Theme.weightBase } }
-            }
-        }
-    }
-
-    // ---- surfaces and transparency: a card and a panel over the desk ----
-    Loader {
-        anchors.fill: parent
-        active: sd.kind === "surfaces" || sd.kind === "transparency"
-        sourceComponent: Item {
-            readonly property bool glass: sd.kind === "transparency"
-            // the desk as the compositor's blur would show it under the window and the menu
-            component Frost: Item {
-                id: frost
-                property Item over
-                property bool on: false
-                x: over.x; y: over.y; width: over.width; height: over.height
-                visible: on
-                clip: true
-                MultiEffect {
-                    x: -frost.x; y: -frost.y; width: sd.width; height: sd.height
-                    source: desk
-                    blurEnabled: true; blur: 1; blurMax: 24
-                    contrast: Theme.glassContrast - 1
-                    saturation: Theme.glassSaturation - 1
-                }
-            }
-            Frost { over: pane; on: parent.glass && Theme.glassBlur !== "off" }
-            Frost { over: menu; on: parent.glass && Theme.menuBlur }
-            Surface {
-                id: pane
-                x: sd.pad; y: sd.pad
-                width: sd.width * 0.62; height: sd.height - 2 * sd.pad
-                role: "window"
-                radius: Theme.radiusLg
-                backdrop: null
-                Surface {
-                    x: Theme.gap(8); y: Theme.gap(8)
-                    width: parent.width * 0.5; height: parent.height - 2 * Theme.gap(8)
-                    role: "card"
-                    radius: Theme.radiusMd
-                    backdrop: pane
-                    InkText { x: Theme.gap(6); anchors.verticalCenter: parent.verticalCenter
-                              text: "Card"; ink: "text"; font { pixelSize: Theme.fs(11); family: Theme.fontFamily } }
-                }
-            }
-            // as tall as its lines, inside the picture whatever the font
-            Surface {
-                id: menu
-                readonly property real inset: Theme.gap(6)
-                x: sd.width * 0.5
-                height: Math.min(sd.height - 2, menuLines.implicitHeight + 2 * inset)
-                y: Math.max(1, Math.min(sd.pad * 2, sd.height - height - sd.pad / 2))
-                width: sd.width * 0.5 - sd.pad
-                role: parent.glass ? "menu" : "panel"
-                radius: Theme.radiusLg
-                borderRole: "border"; borderWidth: 1
-                backdrop: null
-                clip: true
-                Column {
-                    id: menuLines
-                    x: Theme.gap(8); y: menu.inset
-                    spacing: Theme.gap(3)
-                    Repeater {
-                        model: menu.role === "menu" ? ["Play next", "Add to queue", "Share"] : ["Queue"]
-                        InkText { required property string modelData; text: modelData; ink: "text"
-                                  font { pixelSize: Theme.fs(11); family: Theme.fontFamily; weight: Theme.weightMedium } }
-                    }
-                }
             }
         }
     }

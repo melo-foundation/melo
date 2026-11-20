@@ -1,5 +1,5 @@
 {
- "version": 11,
+ "version": 12,
  "id": "hifi",
  "name": "Hi-Fi",
  "palette": {
@@ -1929,7 +1929,7 @@
   "font": "Inter",
   "fontScale": 1,
   "fontWeight": 300,
-  "glassBlur": "off",
+  "blur": false,
   "glassContrast": 1,
   "glassHoverDelay": 0,
   "glassSaturation": 1,
@@ -2061,7 +2061,6 @@
    "buttonActive": 1,
    "scrubberTrack": 1
   },
-  "opacityScale": 1,
   "pageCorners": "none",
   "pageHeaderHeight": 40,
   "pageTabGap": -1,
@@ -3544,7 +3543,7 @@
  "tints": [
   {
    "id": "amber",
-   "name": "Amber",
+   "name": "Display",
    "colour": "#ffb444"
   },
   {
@@ -3553,6 +3552,42 @@
    "colour": "#36393d"
   }
  ],
+ "presets": {
+  "colours": [
+   {
+    "id": "amber",
+    "name": "Amber",
+    "mode": "dark",
+    "tints": {
+     "amber": "#ffb444",
+     "metal": "#36393d"
+    }
+   },
+   {
+    "id": "blue-vfd",
+    "name": "Blue VFD",
+    "mode": "dark",
+    "tints": {
+     "amber": "#3fd8ff",
+     "metal": "#36393d"
+    }
+   },
+   {
+    "id": "green-vfd",
+    "name": "Green VFD",
+    "mode": "dark",
+    "tints": {
+     "amber": "#6dff9c",
+     "metal": "#36393d"
+    }
+   }
+  ],
+  "default": {
+   "colours": "amber",
+   "light": "amber",
+   "dark": "amber"
+  }
+ },
  "layouts": {
   "hifi-deck": {
    "id": "hifi-deck",

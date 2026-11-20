@@ -9,6 +9,47 @@
 #include <QProcess>
 #include <QQuickWindow>
 #include <QUrl>
+#include <QAbstractNativeEventFilter>
+#include <cwchar>
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+
+// EnableTransparency 0 is Settings > Personalization > Colors > Transparency effects off
+static bool readReducedTransparency() {
+    DWORD value = 1, size = sizeof(value);
+    const LSTATUS r = RegGetValueW(HKEY_CURRENT_USER,
+                                   L"Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize",
+                                   L"EnableTransparency", RRF_RT_REG_DWORD, nullptr, &value, &size);
+    return r == ERROR_SUCCESS && value == 0;
+}
+
+// the toggle broadcasts WM_SETTINGCHANGE "ImmersiveColorSet" to every top-level window
+class OsTransparencyFilter : public QObject, public QAbstractNativeEventFilter {
+public:
+    explicit OsTransparencyFilter(WindowController* owner)
+        : QObject(owner), owner_(owner), reduced_(readReducedTransparency()) {
+        qGuiApp->installNativeEventFilter(this);
+    }
+    bool nativeEventFilter(const QByteArray& type, void* message, qintptr*) override {
+        if (type != "windows_generic_MSG") return false;
+        const MSG* m = static_cast<const MSG*>(message);
+        if (m->message != WM_SETTINGCHANGE || !m->lParam) return false;
+        if (std::wcscmp(reinterpret_cast<const wchar_t*>(m->lParam), L"ImmersiveColorSet") != 0) return false;
+        const bool r = readReducedTransparency();
+        if (r != reduced_) {
+            reduced_ = r;
+            emit owner_->osReducedTransparencyChanged(r);
+        }
+        return false;
+    }
+private:
+    WindowController* owner_;
+    bool reduced_;
+};
+
+bool WindowController::osReducedTransparency() const { return readReducedTransparency(); }
 
 void WindowController::initFocusTracking() {
     appActive_ = QGuiApplication::focusWindow() != nullptr;
@@ -23,7 +64,10 @@ void WindowController::initFocusTracking() {
     if (!dprArmed_) { qGuiApp->installEventFilter(this); dprArmed_ = true; }
 }
 
-WindowController::WindowController(QObject* parent) : QObject(parent) { initFocusTracking(); }
+WindowController::WindowController(QObject* parent) : QObject(parent) {
+    initFocusTracking();
+    new OsTransparencyFilter(this);
+}
 WindowController::~WindowController() = default;
 
 void WindowController::setInputEnabled(QQuickWindow*, bool) {}

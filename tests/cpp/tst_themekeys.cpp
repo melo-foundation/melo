@@ -180,25 +180,6 @@ private slots:
         if (!twice.isEmpty()) QFAIL(qPrintable("in two parts: " + twice.join(", ")));
     }
 
-    // A scheme sets every scheme key, for the same reason a size preset does
-    // (below).
-    void everySchemeNamesEverySchemeKey() {
-        const QString root = QStringLiteral(MELO_SOURCE_DIR);
-        QFile f(root + "/src/core/ThemeStore.cpp");
-        QVERIFY(f.open(QIODevice::ReadOnly));
-        const QString src = QString::fromUtf8(f.readAll());
-        const QStringList keys = quotedIn(src, QStringLiteral("kSchemeKeys[] = {"), QLatin1Char('}'));
-        QCOMPARE(keys.size(), 5);
-        for (const char* fn : {"schemeSolid()", "schemeGlass()", "schemeTransparent()"}) {
-            const int at = src.indexOf(QLatin1String(fn) + QStringLiteral(" {"));
-            QVERIFY2(at > 0, fn);
-            const QString body = src.mid(at, src.indexOf(QStringLiteral("}\n}"), at) - at);
-            for (const QString& k : keys)
-                QVERIFY2(body.contains(QLatin1Char('"') + k + QLatin1Char('"')),
-                         qPrintable(QString::fromLatin1(fn) + " does not set " + k));
-        }
-    }
-
     // The blend modes live in a table in BlendItem.cpp and in an array in
     // ColorPicker.qml, and nothing links them: a mode added to one and not the
     // other is a chip that draws nothing or a mode nobody can reach.

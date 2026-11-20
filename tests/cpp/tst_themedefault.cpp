@@ -9,8 +9,8 @@
 #include "SidecarService.h"
 #include "ThemeStore.h"
 
-// A fresh install starts on the System theme with nothing see-through, and
-// the transparency row matches its Off preset rather than reading Custom.
+// A fresh install starts on Modern in its System colours with nothing
+// see-through.
 class TestThemeDefault : public QObject {
     Q_OBJECT
     QTemporaryDir dir_;
@@ -22,8 +22,26 @@ private slots:
         SidecarService sidecar;
         SettingsStore settings(&sidecar);
         ThemeStore store(&settings);
-        QCOMPARE(store.activeId(), QStringLiteral("system"));
-        QCOMPARE(store.matchingPreset(QStringLiteral("transparency")), QStringLiteral("bi-tr-off"));
+        QCOMPARE(store.activeId(), QStringLiteral("modern"));
+        const QVariantMap before = store.palette(), beforeSettings = store.settings();
+        store.addBundledThemes(QStringLiteral(MELO_SOURCE_DIR "/src/qml/themes"));
+        QCOMPARE(store.activeId(), QStringLiteral("modern"));
+        // Modern is drawn as soon as it arrives
+        QVERIFY(store.palette() != before);
+        QVERIFY(store.settings() != beforeSettings);
+        QCOMPARE(store.wornColour(), QStringLiteral("system"));
+        QCOMPARE(store.wornTransparency(), QStringLiteral("solid"));
+        // Auto, Amount 1, Transparency effects on
+        QCOMPARE(store.colourMode(), QStringLiteral("auto"));
+        QCOMPARE(settings.uiGet(QStringLiteral("transparencyAmount"), 1.0).toDouble(), 1.0);
+        QVERIFY(settings.uiGet(QStringLiteral("transparencyEffects"), true).toBool());
+        QVERIFY(!store.effectsForced());
+        // so Frosted draws its opacity as authored
+        store.pickTransparency(QStringLiteral("frosted"));
+        const QVariantMap drawn = store.settings().value("opacity").toMap(),
+                          authored = store.authoredSettings().value("opacity").toMap();
+        QVERIFY(authored.value("window").toDouble() < 1);
+        QCOMPARE(drawn.value("window").toDouble(), authored.value("window").toDouble());
     }
 
     // No palette is offered as a preset; one saved on disk by an older melo still loads
@@ -44,37 +62,52 @@ private slots:
         QCOMPARE(ps[0].toMap()["name"].toString(), QStringLiteral("Old"));
     }
 
-    // Each transparency preset sets the video's and the visualizer's mode, is
-    // matched after, and leaves a custom value alone.
-    void presetsSetTheVideoAndVisualizerModes() {
-        qputenv("MELO_CONFIG_DIR", dir_.path().toLocal8Bit());
+    // Old transparency, surfaces and scheme presets and the master's keys stay
+    // where they are, offered nowhere and drawing nothing.
+    void retiredPresetsAndKeysAreIgnored() {
+        QTemporaryDir dir;
+        qputenv("MELO_CONFIG_DIR", dir.path().toLocal8Bit());
+        for (const char* kind : {"transparency", "surfaces", "scheme"}) {
+            QDir().mkpath(dir.path() + "/presets/" + kind);
+            QFile f(dir.path() + "/presets/" + kind + "/old.json");
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write(QJsonDocument(QJsonObject{{"id", "old"}, {"name", "Old"}, {"kind", kind},
+                                              {"body", QJsonObject{{"opacityScale", 0.4}, {"glassBlur", "always"},
+                                                                   {"opacity", QJsonObject{{"window", 0.3}}}}}}).toJson());
+        }
         SidecarService sidecar;
         SettingsStore settings(&sidecar);
         ThemeStore store(&settings);
-        store.setThemeSetting(QStringLiteral("videoOpacity"), 0.4);
-        const struct { const char* id; const char* video; const char* vis; } want[] = {
-            {"bi-tr-off", "opaque", "opaque"}, {"bi-tr-glass", "opaque", "master"},
-            {"bi-tr-frosted", "master", "master"}, {"bi-tr-clear", "opaque", "master"},
-        };
-        for (const auto& w : want) {
-            store.applyPreset(QStringLiteral("transparency"), QLatin1String(w.id));
-            QCOMPARE(store.settings().value("videoOpacityMode").toString(), QLatin1String(w.video));
-            QCOMPARE(store.settings().value("visualizerOpacityMode").toString(), QLatin1String(w.vis));
-            QCOMPARE(store.matchingPreset(QStringLiteral("transparency")), QLatin1String(w.id));
-            QCOMPARE(store.settings().value("videoOpacity").toDouble(), 0.4);
+        store.addBundledThemes(QStringLiteral(MELO_SOURCE_DIR "/src/qml/themes"));
+        settings.uiSet(QStringLiteral("themeModel"), 12);   // migrated already
+        const QVariantMap drawn = store.settings(), palette = store.palette();
+        QTest::failOnWarning();
+        settings.uiApply({{QStringLiteral("opacityScale"), 0.4}, {QStringLiteral("glassBlur"), QStringLiteral("always")}}, {});
+        for (const char* kind : {"transparency", "surfaces", "scheme"}) {
+            const QString k = QLatin1String(kind);
+            QVERIFY2(store.presets(k).isEmpty(), kind);
+            store.applyPreset(k, QStringLiteral("old"));
+            for (const char* id : {"bi-tr-glass", "bi-surf-sheer", "bi-scheme-glass"}) store.applyPreset(k, QLatin1String(id));
+            QVERIFY(store.matchingPreset(k).isEmpty());
+            QVERIFY(store.savePreset(k, QStringLiteral("Mine")).isEmpty());
+            QVERIFY2(QFile::exists(dir.path() + "/presets/" + kind + "/old.json"), kind);
         }
-        // a custom mode is no preset
-        store.setThemeSetting(QStringLiteral("videoOpacityMode"), QStringLiteral("custom"));
-        QVERIFY(store.matchingPreset(QStringLiteral("transparency")).isEmpty());
+        QCOMPARE(store.settings(), drawn);
+        QCOMPARE(store.palette(), palette);
+        QCOMPARE(store.settings().value("glassBlur").toString(), QStringLiteral("off"));
+        QVERIFY(!store.settings().contains("opacityScale"));
+        const QString path = dir.path() + "/presets/transparency/old.json";
+        QVERIFY(store.importPreset(path).isEmpty());
     }
 
-    // The section's Theme (SettingsWindow resetSection("transparency")) clears
-    // the modes and values with the rest of it.
+    // Discarding the transparency part clears the modes and values with the
+    // rest of it.
     void theThemeResetClearsThem() {
         qputenv("MELO_CONFIG_DIR", dir_.path().toLocal8Bit());
         SidecarService sidecar;
         SettingsStore settings(&sidecar);
         ThemeStore store(&settings);
+        store.addBundledThemes(QStringLiteral(MELO_SOURCE_DIR "/src/qml/themes"));
         store.setThemeSetting(QStringLiteral("videoOpacityMode"), QStringLiteral("custom"));
         store.setThemeSetting(QStringLiteral("videoOpacity"), 0.3);
         store.setThemeSetting(QStringLiteral("visualizerOpacityMode"), QStringLiteral("master"));
@@ -88,7 +121,6 @@ private slots:
         QCOMPARE(store.settings().value("visualizerOpacityMode").toString(), QStringLiteral("opaque"));
         QCOMPARE(store.settings().value("videoOpacity").toDouble(), 1.0);
         QVERIFY(!store.partDirty(QStringLiteral("transparency")));
-        QCOMPARE(store.matchingPreset(QStringLiteral("transparency")), QStringLiteral("bi-tr-off"));
     }
 
     // An older melo's visualizerBg in the user's settings becomes the mode.
@@ -139,7 +171,9 @@ private slots:
         for (const char* id : {"glass", "solid", "bare"}) QVERIFY2(!read(id).contains("visualizerBg"), id);
         QVERIFY(!store.partsOfTheme(QStringLiteral("bare")).contains(QStringLiteral("transparency")));
         store.setActive(QStringLiteral("glass"));
-        QCOMPARE(store.settings().value("visualizerOpacityMode").toString(), QStringLiteral("master"));
+        // read as v12: master drew at opacityScale 0.5 and keeps that level against a ground of 1
+        QCOMPARE(store.settings().value("visualizerOpacityMode").toString(), QStringLiteral("custom"));
+        QCOMPARE(store.settings().value("visualizerOpacity").toDouble(), 0.5);
     }
 };
 

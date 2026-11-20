@@ -123,6 +123,7 @@ public:
     Q_INVOKABLE void uiSetMany(const QVariantMap& values);   // single RPC patch
     void uiApply(const QVariantMap& values, const QStringList& remove);
     bool uiHas(const QString& key) const;
+    QVariantMap uiAll() const { return s_["ui"].toObject().toVariantMap(); }
 
     Q_INVOKABLE void refresh();   // settings/get -> replace local mirror
     // An error's details, with versions and OS, to <config>/reports/<kind>-<time>.txt,

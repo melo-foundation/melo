@@ -39,6 +39,51 @@ function shelf(themes, worn, settings) {
     return out
 }
 
+// The row as it was when it shows the same themes, each with its new entry: a
+// pick never moves a tile under the pointer. Otherwise the new row.
+function steady(prev, next) {
+    if (!prev || prev.length !== next.length) return next
+    var byId = {}
+    for (var i = 0; i < next.length; ++i) byId[next[i].id] = next[i]
+    var out = [], same = true
+    for (i = 0; i < prev.length; ++i) {
+        var t = byId[prev[i].id]
+        if (!t) return next
+        same = same && t.name === prev[i].name
+        out.push(t)
+    }
+    // the very row when nothing on it changed, so no tile is built again
+    return same ? prev : out
+}
+
+function byName(a, b) {
+    var an = String(a.name).toLocaleLowerCase(), bn = String(b.name).toLocaleLowerCase()
+    if (an < bn) return -1
+    if (an > bn) return 1
+    var ai = String(a.id), bi = String(b.id)
+    return ai < bi ? -1 : ai > bi ? 1 : 0
+}
+
+// A copy in the chosen order. `modified` is the theme file's mtime; the recents
+// list is newest first, and themes outside it fall back to their names.
+function sorted(themes, order, recents) {
+    var out = Array.prototype.slice.call(themes || [])
+    var recent = recents || []
+    out.sort(function(a, b) {
+        if (order === "newest" || order === "oldest") {
+            var delta = Number(a.modified || 0) - Number(b.modified || 0)
+            if (delta) return order === "newest" ? -delta : delta
+        } else if (order === "recent") {
+            var ai = recent.indexOf(a.id), bi = recent.indexOf(b.id)
+            ai = ai < 0 ? 1000000000 : ai
+            bi = bi < 0 ? 1000000000 : bi
+            if (ai !== bi) return ai - bi
+        }
+        return byName(a, b)
+    })
+    return out
+}
+
 // #rgb, #rrggbb, #aarrggbb (Qt's order) as 0..1 channels, or null
 function parseColour(s) {
     if (typeof s !== "string" || s.charAt(0) !== "#") return null

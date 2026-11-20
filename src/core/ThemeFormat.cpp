@@ -17,13 +17,12 @@ static const char* kSurfaceRoles[] = {
     "hover", "buttonHover", "buttonPress", "closeFace", "closeFaceHover", "selected", "cardSelected", "toast", "scrollbar", "tooltip", "skeleton", "panelHeader",
     "sliderTrack", "toggleOff", "buttonActive", "scrubberTrack",
 };
-// Floating over CONTENT rather than over the desktop: these keep an absolute
-// opacity and ignore opacityScale, or a translucent theme would put the
-// view's own text through the panel covering it.
+// Floating over CONTENT rather than over the desktop: these keep their own
+// opacity under Amount, or a translucent theme would put the view's own text
+// through the panel covering it.
 static const char* kFloatingRoles[] = { "panel", "dialog", "menu", "toast", "tooltip" };
 
-// one number per surface role — the RELATIVE structure of a style; the
-// scheme's opacityScale sits on top
+// one number per surface role
 QJsonObject opacityJson(double content) {
     return QJsonObject{
         {"window", 1.0}, {"chrome", 1.0}, {"player", content},

@@ -58,7 +58,7 @@ ThemeSketch {
                         color: ss.colourOf("title", ss.chrome) }
         }
         Repeater {
-            model: ss.kind === "surfaces" || ss.kind === "transparency" || ss.kind === "behaviour" ? 2 : 0
+            model: ss.kind === "behaviour" ? 2 : 0
             Rectangle {
                 required property int index
                 x: index === 0 ? 10 * ss.u : ss.width * 0.52
@@ -67,7 +67,6 @@ ThemeSketch {
                 radius: ss.r
                 color: index === 0 ? ss.window : ss.colourOf("panel", ss.chrome)
                 opacity: ss.kind === "behaviour" && index === 1 && ss.st.fadeMode !== "off" ? Number(ss.st.hoverOpacity || 0.3)
-                       : ss.kind === "surfaces" && ss.st.opacity ? Number(ss.st.opacity[index === 0 ? "window" : "panel"] ?? 1)
                        : 1
             }
         }

@@ -38,15 +38,20 @@ Item {
         for (const t of themes) if (!k[t.id]) k[t.id] = Prefs.kindOf(ThemeBackend.themeLook(t.id))
         return k
     }
-    // short of a row, built-ins top it up
+    // short of a row, built-ins top it up; the same themes keep their places
     readonly property var shown: {
         const dep = shelf.prefsGen
         const all = typeof ThemeBackend !== "undefined" ? ThemeBackend.themes : []
         const base = Prefs.shelf(all, shelf.currentId, typeof Settings !== "undefined" ? Settings : null).slice(0, shelf.cols)
-        if (base.length >= shelf.cols) return base
-        const kinds = shelf.kindsFor(all.filter(t => t.builtIn).concat(base))
-        return base.concat(Prefs.fill(all, base.map(t => String(t.id)), kinds, shelf.cols - base.length))
+        const kinds = base.length >= shelf.cols ? ({}) : shelf.kindsFor(all.filter(t => t.builtIn).concat(base))
+        const row = base.length >= shelf.cols ? base
+            : base.concat(Prefs.fill(all, base.map(t => String(t.id)), kinds, shelf.cols - base.length))
+        const out = Prefs.steady(shelf.rowBox.row, row)
+        shelf.rowBox.row = out
+        return out
     }
+    // the row last shown (a box, so writing it moves no binding)
+    readonly property var rowBox: ({ row: [] })
     signal pickRequested(string id)
     // a tile's menu at (point) in `at`
     signal menuRequested(string id, Item at, var point)

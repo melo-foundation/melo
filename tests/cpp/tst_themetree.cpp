@@ -1,4 +1,6 @@
 #include <QtTest>
+#include <QColor>
+#include <functional>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -8,6 +10,7 @@
 #include <QElapsedTimer>
 #include <QRegularExpression>
 #include <QTemporaryDir>
+#include "LegacyThemes.h"
 #include "SettingsStore.h"
 #include "SidecarService.h"
 #include "ThemeFormat.h"
@@ -108,7 +111,13 @@ private slots:
             // resources/themes stays out of melo's tree: the curated set is checked where it exists
             if (set == QLatin1String("curated") && !QDir(QStringLiteral(MELO_SOURCE_DIR "/resources/themes/curated")).exists())
                 continue;
-            const QJsonObject g = golden[set].toObject(), n = now[set].toObject();
+            QJsonObject g = golden[set].toObject();
+            const QJsonObject n = now[set].toObject();
+            // the retired built-ins are Modern's presets now: everyRetiredLookResolvesAsBefore
+            for (const QJsonObject& b : legacyBuiltIns()) {
+                g.remove(b["id"].toString());
+                g.remove("edited:" + b["id"].toString());
+            }
             QCOMPARE(n.keys(), g.keys());
             for (const QString& id : g.keys()) {
                 const QJsonObject gp = g[id].toObject(), np = n[id].toObject();
@@ -122,6 +131,96 @@ private slots:
             }
         }
         QVERIFY(themes > 80);
+    }
+
+    // Each retired built-in, worn as Modern with its colours, transparency, mode
+    // and Amount, resolves to its golden palette and reads as no edit. Midnight
+    // Stars has no Modern look: its own definition, as a user theme, is held to it.
+    void everyRetiredLookResolvesAsBefore() {
+        const QJsonObject golden = readGolden(QStringLiteral("themetree-golden.json"))["user"].toObject();
+        QVERIFY(!golden.isEmpty());
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        QDir().mkpath(dir.path() + "/themes");
+        for (const QJsonObject& b : legacyBuiltIns()) {
+            if (b["id"].toString() != QLatin1String("midnight-stars")) continue;
+            QJsonObject t = b;
+            t.remove(QStringLiteral("builtIn"));
+            QFile f(dir.path() + "/themes/midnight-stars.json");
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write(QJsonDocument(t).toJson());
+        }
+        qputenv("MELO_CONFIG_DIR", dir.path().toLocal8Bit());
+        SidecarService sidecar;
+        SettingsStore settings(&sidecar);
+        ThemeStore store(&settings);
+        store.addBundledThemes(QStringLiteral(MELO_SOURCE_DIR "/src/qml/themes"));
+        // id, colour preset, transparency preset, mode: tst_thememodern's table
+        const struct { const char* id; const char* colours; const char* glass; const char* mode; } looks[] = {
+            {"system", "system", "solid", "dark"}, {"dark-default", "dark", "frosted", "dark"},
+            {"midnight-blue", "midnight", "frosted", "dark"}, {"rose", "rose", "frosted", "dark"},
+            {"dark-solid", "dark", "solid", "dark"}, {"oled-black", "oled-black", "solid", "dark"},
+            {"charcoal", "charcoal", "solid", "dark"}, {"forest", "forest", "solid", "dark"},
+            {"dark-transparent", "dark", "clear", "dark"}, {"midnight-transparent", "midnight", "clear", "dark"},
+            {"light", "light", "solid", "light"}, {"light-blue", "light-blue", "solid", "light"},
+            {"light-glass", "light", "frosted", "light"}, {"light-blue-glass", "light-blue", "frosted", "light"},
+            {"light-transparent", "light", "clear", "light"},
+        };
+        // one colour however it is spelled: #rrggbb is #ffrrggbb
+        const std::function<QJsonValue(const QJsonValue&)> norm = [&](const QJsonValue& v) -> QJsonValue {
+            if (v.isString()) {
+                const QColor c(v.toString());
+                return v.toString().startsWith(QLatin1Char('#')) && c.isValid() ? QJsonValue(c.name(QColor::HexArgb)) : v;
+            }
+            if (v.isObject()) {
+                QJsonObject o = v.toObject();
+                for (auto it = o.begin(); it != o.end(); ++it) it.value() = norm(it.value());
+                return o;
+            }
+            if (v.isArray()) {
+                QJsonArray a;
+                for (const QJsonValue& x : v.toArray()) a.append(norm(x));
+                return a;
+            }
+            return v;
+        };
+        const auto same = [&](const QJsonValue& a, const QJsonValue& b) { return norm(a) == norm(b); };
+        const auto compare = [&](const QString& id) {
+            const QJsonObject gp = golden[id].toObject();
+            QVERIFY2(!gp.isEmpty(), qPrintable(id));
+            const QJsonObject np = QJsonObject::fromVariantMap(legacyOnly(store.palette()));
+            for (const QString& role : gp.keys())
+                QVERIFY2(same(gp[role], np[role]), qPrintable(QStringLiteral("%1 %2: %3 became %4").arg(id, role,
+                         QString::fromUtf8(QJsonDocument(QJsonArray{gp[role]}).toJson(QJsonDocument::Compact)),
+                         QString::fromUtf8(QJsonDocument(QJsonArray{np[role]}).toJson(QJsonDocument::Compact)))));
+            QCOMPARE(np.keys(), gp.keys());
+            // worn as it is, no look reads as Edited
+            QVERIFY2(!golden.contains("edited:" + id) && !store.dirty(), qPrintable(id));
+        };
+        int checked = 0;
+        for (const auto& l : looks) {
+            const QString id = QLatin1String(l.id);
+            double level = 1;
+            for (const QJsonObject& b : legacyBuiltIns())
+                if (b["id"].toString() == id) level = b["settings"].toObject()["opacity"].toObject()["window"].toDouble(1);
+            const double amount = qstrcmp(l.glass, "frosted") == 0 ? (1 - level) / (1 - 0.35)
+                                : qstrcmp(l.glass, "clear") == 0   ? (1 - level) / (1 - 0.75)
+                                                                   : 1.0;
+            store.setActive(QStringLiteral("modern"));
+            QCOMPARE(store.activeId(), QStringLiteral("modern"));
+            store.setColourMode(QLatin1String(l.mode));
+            store.pickColour(QLatin1String(l.mode), QLatin1String(l.colours));
+            store.pickTransparency(QLatin1String(l.glass));
+            settings.uiSet(QStringLiteral("transparencyAmount"), amount);
+            QCOMPARE(store.wornColour(), QLatin1String(l.colours));
+            QCOMPARE(store.wornTransparency(), QLatin1String(l.glass));
+            compare(id);
+            ++checked;
+        }
+        store.setActive(QStringLiteral("midnight-stars"));
+        QCOMPARE(store.activeId(), QStringLiteral("midnight-stars"));
+        compare(QStringLiteral("midnight-stars"));
+        QCOMPARE(++checked, 16);
     }
 
     // what drawing places from a tint costs on a palette change: Royale - Noir

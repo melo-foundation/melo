@@ -168,9 +168,9 @@ QtObject {
                                          "card", "button", "input", "hover", "buttonHover", "buttonPress", "closeFace", "closeFaceHover", "selected", "cardSelected", "toast",
                                          "scrollbar", "tooltip", "skeleton", "panelHeader",
                                          "sliderTrack", "toggleOff", "buttonActive", "scrubberTrack"]
-    // Floating over CONTENT rather than over the desktop: these keep an
-    // absolute opacity and ignore opacityScale, or a translucent theme would
-    // put the view's own text through the panel covering it.
+    // Floating over CONTENT rather than over the desktop: these keep their
+    // own opacity under Amount, or a translucent theme would put the view's
+    // own text through the panel covering it.
     readonly property var floatingRoles: ["panel", "dialog", "menu", "toast", "tooltip"]
 
     // ---- reading an entry -------------------------------------------------
@@ -1427,8 +1427,24 @@ QtObject {
     // to the window radius. A string only notifies when it differs.
     readonly property string opacityKey: JSON.stringify(ts.opacity !== undefined ? ts.opacity : ({}))
     readonly property var opacityMap: JSON.parse(opacityKey)
-    // the master: multiplies every non-floating surface
-    readonly property real opacityScale: ts.opacityScale !== undefined ? ts.opacityScale : 1
+    // the map names a role in a scope ("card@home"): only then does a surface walk its scopes for it
+    readonly property bool opacityScoped: opacityKey.indexOf("@") >= 0
+    // A surface's opacity: the innermost of its scopes the map names it in, else its
+    // resolved role's (`r`)
+    function opacityAt(role, item, r) {
+        const fb = r ? r.opacity : 1
+        return opacityScoped ? opacityIn(opacityMap, role, item, fb) : fb
+    }
+    // pure, for tests: `om` an opacity map, `fb` the value without a scoped key
+    function opacityIn(om, role, item, fb) {
+        for (let it = item; it; it = it.parent) {
+            const s = scopeName(it)
+            if (s) { const v = om[role + "@" + s]; if (v !== undefined) return Math.max(0, Math.min(1, Number(v))) }
+        }
+        return fb
+    }
+    // the ground's drawn level, which "master" video and visualizer take
+    readonly property real groundLevel: ts.groundLevel !== undefined ? ts.groundLevel : 1
     // A mode's opacity: "opaque" 1, "master" the master, "custom" its own value.
     function modeOpacity(mode, value, master) {
         if (mode === "master") return master
@@ -1440,8 +1456,8 @@ QtObject {
     readonly property string visualizerOpacityMode: ts.visualizerOpacityMode || "opaque"
     // what the video and the visualizer draw at (settings.videoOpacity and
     // settings.visualizerOpacity are the custom values)
-    readonly property real videoOpacity: modeOpacity(videoOpacityMode, ts.videoOpacity, opacityScale)
-    readonly property real visualizerOpacity: modeOpacity(visualizerOpacityMode, ts.visualizerOpacity, opacityScale)
+    readonly property real videoOpacity: modeOpacity(videoOpacityMode, ts.videoOpacity, groundLevel)
+    readonly property real visualizerOpacity: modeOpacity(visualizerOpacityMode, ts.visualizerOpacity, groundLevel)
 
     // An entry as one colour, its layer opacity folded into alpha, for everything
     // that cannot draw layers (colorOf alone would draw a 50% layer at full). The
@@ -1556,9 +1572,9 @@ QtObject {
         const at = name.indexOf("@")
         return at >= 0 ? name.slice(0, at) : name
     }
-    // PURE, so tests can hand it a palette, an opacity map and a scale
-    // instead of a running app.
-    function roleFrom(pal, opacities, scale, name) {
+    // PURE, so tests can hand it a palette and an opacity map instead of a
+    // running app.
+    function roleFrom(pal, opacities, name) {
         // A role added after themes were written follows an older one unless
         // a theme gives it its own — entry and opacity both — so every theme
         // from before it existed looks exactly as it did: the title bar
@@ -1582,19 +1598,12 @@ QtObject {
             const from = chain.find(c => opacities[c] !== undefined)
             if (from !== undefined) { const o = Object.assign({}, opacities); o[name] = opacities[from]; opacities = o }
         }
-        // A role's own opacity is absolute, so a header can be solid under a
-        // glass master. The master is what a role without one gets, and the settings' master slider writes
-        // every surface at once rather than sitting on top of them.
-        const hasOwn = opacities[name] !== undefined
-        const own = hasOwn ? opacities[name] : 1
-        const floating = floatingRoles.indexOf(base) >= 0
-        // a colour that is not a surface — accent, border, danger — is never
-        // scaled by the master either
-        const notSurface = surfaceRoles.indexOf(base) < 0
+        // a role's own opacity is absolute; a role without one is solid
+        const own = opacities[name] !== undefined ? opacities[name] : 1
         return ({
             // a role that follows another falls back as that one does
             colour: flatColour(v, chain.concat([base]).map(c => roleFallback[c]).find(c => c !== undefined) || "#000000"),
-            opacity: hasOwn ? own : (floating || notSurface ? 1 : scale),
+            opacity: own,
             source: sourceOf(v),
             blend: blendOf(v),
             amounts: adaptiveOf(v),
@@ -1613,7 +1622,7 @@ QtObject {
     // An entry holds the counter its role follows: a hit is the same generation
     // and the same count. `pal` is the palette as of the last paletteMoved, set
     // by a handler so no binding depends on `p`.
-    readonly property var memo: ({ p: null, pal: null, opKey: "", scale: -1, rGen: -1, kGen: -1, gen: 0, move: 0, role: ({}), ink: ({}), ent: ({}) })
+    readonly property var memo: ({ p: null, pal: null, opKey: "", rGen: -1, kGen: -1, gen: 0, move: 0, role: ({}), ink: ({}), ent: ({}) })
     // Without revisions (a test runner) p is a new object on every write, so
     // identity is the generation; `gen` below is bumped by hand for a test that
     // mutates Theme.p in place.
@@ -1627,8 +1636,8 @@ QtObject {
     function memoGen() {
         const m = memo
         const pp = rev ? null : p
-        if (m.p !== pp || m.opKey !== opacityKey || m.scale !== opacityScale || m.rGen !== roleGen || m.kGen !== keysGen) {
-            m.p = pp; m.opKey = opacityKey; m.scale = opacityScale; m.rGen = roleGen; m.kGen = keysGen
+        if (m.p !== pp || m.opKey !== opacityKey || m.rGen !== roleGen || m.kGen !== keysGen) {
+            m.p = pp; m.opKey = opacityKey; m.rGen = roleGen; m.kGen = keysGen
             ++m.gen
         }
         return m.gen
@@ -1669,7 +1678,7 @@ QtObject {
         const g = memoGen(), e = memo.role[name]
         if (e !== undefined && e.c.v === e.v && e.gen === g) return e.val
         const keys = []
-        return remember(memo.role, name, g, keys, roleFrom(recording(keys), opacityMap, opacityScale, name))
+        return remember(memo.role, name, g, keys, roleFrom(recording(keys), opacityMap, name))
     }
     // Is there anything to blur behind. The compositor's effect only shows
     // where the surface is see-through, so every glass decision asks this

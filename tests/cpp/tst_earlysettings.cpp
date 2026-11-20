@@ -26,6 +26,7 @@ private slots:
         SidecarService sidecar;
         SettingsStore settings(&sidecar);
         ThemeStore store(&settings);
+        store.addBundledThemes(QStringLiteral(MELO_SOURCE_DIR "/src/qml/themes"));
         QString other;
         for (const QVariant& t : store.themes()) {
             const QString id = t.toMap()["id"].toString();

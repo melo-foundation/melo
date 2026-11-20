@@ -23,6 +23,7 @@ class SettingsStore;
 class PlaybackCoordinator : public QObject {
     Q_OBJECT
 public:
+    static constexpr int kVideoReleaseMs = 60000;   // video unwanted this long gives back its decks and decoders
     PlaybackCoordinator(AudioEngine* engine, SidecarService* sidecar, PlayerState* state,
                         QueueModel* queue, SuggestionsModel* suggestions, SettingsStore* settings,
                         QObject* parent = nullptr);
@@ -37,6 +38,7 @@ public:
     Q_INVOKABLE void previous();                                // falls back to history
     Q_INVOKABLE void togglePlay();
     Q_INVOKABLE void stop();                                    // offer("stop") then stopBuiltin
+    void setVideoReleaseMs(int ms) { videoGraceTimer_.setInterval(ms); }   // tests
     // The answer to PlayerState.failCause: "retry" resolves the same track
     // again past the sidecar's remembered wall, "skip" plays the next,
     // "browser" switches playback cookies to the browser's and retries,

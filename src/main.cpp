@@ -529,6 +529,11 @@ int main(int argc, char** argv) {
                                     &queueModel, &suggestionsModel, &settings);
     coordinator.setTrackExtras([&library](const QString& id) { return library.albumOf(id); });
     WindowController windowCtl;
+#ifdef Q_OS_WIN
+    themeStore.setOsReducedTransparency(windowCtl.osReducedTransparency());
+    QObject::connect(&windowCtl, &WindowController::osReducedTransparencyChanged,
+                     &themeStore, &ThemeStore::setOsReducedTransparency);
+#endif
 
     // interactive resize -> freeze tick-driven UI updates (see coordinator)
     QObject::connect(&windowCtl, &WindowController::interactiveStarted,
@@ -728,6 +733,15 @@ int main(int argc, char** argv) {
                          [&settings](const QString& k, const QVariant& v) { settings.uiSet(k, v); });
     }
     qml.load(QUrl::fromLocalFile(qmlDir + "/Main.qml"));
+    // Windows set up after main get a 1024 px texture atlas: the driver keeps a copy
+    // of each window's atlas until the window is destroyed, 16 MB at a 4K screen's size.
+    if (auto* win = qobject_cast<QQuickWindow*>(qml.rootObjects().value(0))) {
+        if (!qEnvironmentVariableIsSet("QSG_ATLAS_WIDTH") && !qEnvironmentVariableIsSet("QSG_ATLAS_HEIGHT"))
+            QObject::connect(win, &QQuickWindow::sceneGraphInitialized, &app, [] {
+                qputenv("QSG_ATLAS_WIDTH", "1024");
+                qputenv("QSG_ATLAS_HEIGHT", "1024");
+            }, Qt::SingleShotConnection);
+    }
     // the splash goes with the first frame that shows the window's content
     if (auto* win = qobject_cast<QQuickWindow*>(qml.rootObjects().value(0))) {
         auto* shown = new QMetaObject::Connection;

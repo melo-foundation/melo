@@ -36,6 +36,7 @@ components/SegmentTrack.qml
 components/SelectTab.qml
 components/Skeleton.qml
 components/SkeletonText.qml
+components/Spinner.qml
 components/StyledFill.qml
 components/Surface.qml
 components/TextHalo.qml

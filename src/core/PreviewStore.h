@@ -65,6 +65,8 @@ public:
     // scaled once and held: Qt keeps 2 MB of unreferenced pixmaps, about five
     // tiles, so a scrolled grid decoded each 2.2 times
     QImage image(const QString& key, const QSize& size = {});
+    // the held images let go; a shown one stays with what shows it
+    Q_INVOKABLE void release();
     static constexpr const char* kProviderId = "preview";
 
 signals:

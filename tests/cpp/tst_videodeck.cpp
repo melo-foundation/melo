@@ -182,6 +182,24 @@ private slots:
         QVERIFY(h && h->pts - g->pts <= 0.8);
     }
 
+    // A dropped deck's pipeline is freed, and with it its decoder (and a hardware
+    // decoder's GPU context).
+    void aDroppedDeckFreesItsPipeline() {
+        VideoDeck::joinAllTeardowns();   // the earlier tests' decks
+        QCOMPARE(VideoDeck::livePipelines(), 0);
+        {
+            VideoDeck deck(QUrl::fromLocalFile(webm_).toString().toStdString());
+            deck.start();
+            std::optional<VideoFrame> f;
+            QTRY_VERIFY_WITH_TIMEOUT((f = deck.frameAt(1.0)) && f->pts >= 0.9, 5000);
+            QVERIFY(deck.seekTo(2.0));
+            QTRY_VERIFY_WITH_TIMEOUT((f = deck.frameAt(2.1)) && f->pts >= 1.9, 5000);
+            QCOMPARE(VideoDeck::livePipelines(), 1);
+        }
+        VideoDeck::joinAllTeardowns();
+        QCOMPARE(VideoDeck::livePipelines(), 0);
+    }
+
     void anErrorIsReportedNotThrown() {
         VideoDeck deck("file:///nonexistent/clip.webm");
         QTRY_VERIFY_WITH_TIMEOUT(deck.failed(), 5000);

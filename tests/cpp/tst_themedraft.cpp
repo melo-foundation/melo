@@ -69,13 +69,13 @@ private slots:
 
     void exportLiveCarriesTheEdit() {
         store_->setPaletteColor(QStringLiteral("text"), QStringLiteral("#ff0000"));
-        store_->setThemeSetting(QStringLiteral("glassBlur"), QStringLiteral("focus"));
+        store_->setThemeSetting(QStringLiteral("glassContrast"), 1.4);
         QVERIFY(store_->dirty());
         const QString path = dir_.path() + "/live.json";
         QVERIFY(store_->exportLive(path));
         const QJsonObject f = read(path);
         QCOMPARE(f["palette"].toObject()["text"].toString(), QStringLiteral("#ff0000"));
-        QCOMPARE(f["settings"].toObject()["glassBlur"].toString(), QStringLiteral("focus"));
+        QCOMPARE(f["settings"].toObject()["glassContrast"].toDouble(), 1.4);
         // the saved file is untouched and it imports
         QCOMPARE(read(themes() + "/bare.json")["palette"].toObject()["text"].toString(), QStringLiteral("#eeeeee"));
         QVERIFY(!store_->importTheme(path).isEmpty());
@@ -100,9 +100,9 @@ private slots:
         QCOMPARE(live("cardArtCorners").toString(), QStringLiteral("square"));
         store_->setActive(QStringLiteral("bare"));
         QCOMPARE(live("cardArtCorners").toString(), QStringLiteral("round"));
-        // glassBlur was an edit on bare, never saved: the default again
+        // glassContrast was an edit on bare, never saved: the default again
         store_->setActive(QStringLiteral("sized"));
-        QCOMPARE(live("glassBlur").toString(), QStringLiteral("off"));
+        QCOMPARE(live("glassContrast").toDouble(), 1.0);
         QVERIFY(!store_->dirty());
     }
 

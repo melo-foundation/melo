@@ -21,7 +21,7 @@ ARow {
     readonly property string ctl: kr.extra ? String(kr.extra.kind) : kr.kind
     readonly property string key: spec.slotted === true ? kr.slot
                                 : spec.slotted === "back" ? E.BACKS[kr.slot] : String(spec.k || "")
-    readonly property var settings: ThemeBackend.settings
+    readonly property var settings: ThemeBackend.authoredSettings
     readonly property var cur: kr.kind === "inset" ? kr.insetNow()
                              : kr.extra ? Bg.extraValue(kr.extra, kr.settings.background || {}) : kr.settings[kr.key]
     readonly property var theirs: {
@@ -52,7 +52,7 @@ ARow {
         const v = kr.cur
         switch (kr.ctl) {
         case "toggle": return v === true ? "On" : "Off"
-        case "slider": case "opacity": {
+        case "slider": {
             const s = Number(kr.sp.step || 1), n = Number(v)
             return isFinite(n) ? (s < 1 ? n.toFixed(2) : String(Math.round(n))) : ""
         }
@@ -69,7 +69,7 @@ ARow {
         }
     }
     // a slider shows no number; every other control shows its own value
-    valueShown: kr.ctl === "slider" || kr.kind === "opacity"
+    valueShown: kr.ctl === "slider"
     controlWidth: kr.kind === "inset" ? 4 * (Theme.sp(26) + Theme.sp(13)) + 3 * Theme.sp(4) : kr.ctl === "toggle" ? Theme.ctl(36) : Theme.sp(96)
     onResetRequested: (from) => {
         if (!kr.edited) return
@@ -89,7 +89,6 @@ ARow {
         return out
     }
     function commit(v) {
-        if (kr.kind === "opacity") { AppearanceDraft.setMaster(v); return }
         if (kr.extra) {
             const bg = Object.assign({}, kr.settings.background || {})
             AppearanceDraft.setKey("background", Object.assign(bg, Bg.extraPatch(kr.extra, bg, v)))
@@ -142,6 +141,7 @@ ARow {
 
     SelectHead {
         id: sel
+        objectName: "keySelect:" + kr.key
         visible: kr.ctl === "select" || kr.kind === "layout" || kr.kind === "background"
         anchors.fill: parent
         label: kr.value
@@ -149,7 +149,7 @@ ARow {
         onClicked: kr.openSelect(sel)
     }
     MSlider {
-        visible: kr.ctl === "slider" || kr.kind === "opacity"
+        visible: kr.ctl === "slider"
         anchors.fill: parent
         from: Number(kr.sp.from || 0); to: Number(kr.sp.to || 1); step: Number(kr.sp.step || 0)
         value: Number(kr.cur) || 0
