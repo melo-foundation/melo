@@ -3,6 +3,10 @@
 #include <QDir>
 #include <cmath>
 #include <QFile>
+#include <QFileInfo>
+#include <QJsonArray>
+#include <QUrl>
+#include <functional>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QTemporaryDir>
@@ -227,6 +231,35 @@ private slots:
             ++checked;
         }
         QVERIFY(checked >= 10);
+    }
+
+    // The themes shipped in melo-qml/themes are built in, their pictures
+    // resolve beside them, and the bar they name is a built-in layout.
+    void bundledThemesAreBuiltIn() {
+        store_->addBundledThemes(QStringLiteral(MELO_SOURCE_DIR "/src/qml/themes"));
+        const QVariantMap hifi = listed(QStringLiteral("hifi"));
+        QCOMPARE(hifi.value("name").toString(), QStringLiteral("Hi-Fi"));
+        QVERIFY(hifi.value("builtIn").toBool());
+        const QJsonObject t = QJsonObject::fromVariantMap(store_->themeResolved(QStringLiteral("hifi")));
+        const QString bar = t["settings"].toObject()["barMain"].toString();
+        QVERIFY(store_->isBuiltInLayout(bar));
+        QCOMPARE(store_->layoutDoc(bar).value("id").toString(), bar);
+        // every picture the theme names is a file beside it
+        int pictures = 0;
+        std::function<void(const QJsonValue&)> walk = [&](const QJsonValue& v) {
+            if (v.isObject()) for (const QJsonValue& x : v.toObject()) walk(x);
+            else if (v.isArray()) for (const QJsonValue& x : v.toArray()) walk(x);
+            else if (v.toString().startsWith(QLatin1String("file:"))) {
+                ++pictures;
+                QVERIFY2(QFileInfo::exists(QUrl(v.toString()).toLocalFile()), qPrintable(v.toString()));
+            }
+        };
+        walk(t);
+        QVERIFY(pictures > 20);
+        // a second call adds nothing
+        const int n = store_->themes().size();
+        store_->addBundledThemes(QStringLiteral(MELO_SOURCE_DIR "/src/qml/themes"));
+        QCOMPARE(store_->themes().size(), n);
     }
 };
 

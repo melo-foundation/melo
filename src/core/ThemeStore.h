@@ -51,6 +51,9 @@ class ThemeStore : public QObject {
 
 public:
     explicit ThemeStore(SettingsStore* settings, QObject* parent = nullptr);
+    // Built-in themes with pictures: <dir>/<id>/theme.json, pictures beside it,
+    // its "layouts" built in too. Call before the settings load.
+    void addBundledThemes(const QString& dir);
 
     // The desktop changed its colours — re-resolve. See the System theme in
     // ThemeStore.cpp: its palette is sentinels, so it is only ever as current
@@ -429,6 +432,7 @@ private:
     mutable QSet<QString> fontFamilies_;   // enumerating them is not cheap
     QJsonObject defaults_;            // defaultSettingsJson()
     QList<QJsonObject> builtIns_;
+    QStringList bundledLayouts_;   // layout ids the bundled themes bring
     QList<QJsonObject> userThemes_;
     QString activeId_;
     bool dirty_ = false;

@@ -1,5 +1,6 @@
 #include <QElapsedTimer>
 #include <QJsonArray>
+#include <QJsonDocument>
 #include <QJsonObject>
 #include <QSignalSpy>
 #include <QTemporaryDir>
@@ -213,6 +214,40 @@ private slots:
         QTRY_COMPARE(m->count(), 1);
         QCOMPARE(ids(s.playAllTracks(false)), QStringList{"t2"});
         QCOMPARE(ids(s.allTracks()).size(), 4);   // Settings' Download all ignores the filter
+    }
+    // Local art that is gone falls to the next source, so a moved download
+    // folder shows the web thumbnail instead of nothing.
+    void missingLocalArtFallsBack() {
+        QTemporaryDir dl;
+        QVERIFY(dl.isValid());
+        QDir(dl.path()).mkpath(QStringLiteral("thumbs"));
+        QFile kept(dl.path() + QStringLiteral("/thumbs/here.webp"));
+        QVERIFY(kept.open(QIODevice::WriteOnly));
+        kept.close();
+        QFile cfg(dir_.path() + QStringLiteral("/settings.v2.json"));
+        QVERIFY(cfg.open(QIODevice::WriteOnly));
+        cfg.write(QJsonDocument(QJsonObject{{"downloadPath", dl.path()}}).toJson());
+        cfg.close();
+        SettingsStore settings(sidecar_);
+        QVERIFY(settings.loadLocal());
+        LibraryStore s(sidecar_, &settings);
+
+        QJsonObject here = track("here", "Here", "", 1);
+        here["thumbnailFile"] = QStringLiteral("here.webp");
+        QJsonObject gone = track("gone", "Gone", "", 2);
+        gone["thumbnailFile"] = QStringLiteral("gone.webp");
+        QJsonObject md = gone["metadata"].toObject();
+        md["customArtFile"] = QStringLiteral("gone-custom.jpg");
+        gone["metadata"] = md;
+
+        s.applyLibrary({{"tracks", QJsonArray{here, gone}}, {"playlists", QJsonArray{}}});
+        QHash<QString, QString> art;
+        auto* m = qobject_cast<JsonRowModel*>(s.tracks());
+        for (int i = 0; i < m->count(); ++i)
+            art[m->get(i)["trackId"].toString()] = m->get(i)["thumbnail"].toString();
+        QCOMPARE(art["here"], QUrl::fromLocalFile(kept.fileName()).toString());
+        QCOMPARE(art["gone"], QStringLiteral("https://example.invalid/gone.jpg"));
+        cfg.remove();
     }
 };
 

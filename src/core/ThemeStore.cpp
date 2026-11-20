@@ -676,6 +676,29 @@ ThemeStore::ThemeStore(SettingsStore* settings, QObject* parent)
     });
 }
 
+void ThemeStore::addBundledThemes(const QString& dir) {
+    const QDir root(dir);
+    for (const QString& id : root.entryList(QDir::Dirs | QDir::NoDotAndDotDot, QDir::Name)) {
+        QFile f(root.filePath(id + QStringLiteral("/theme.json")));
+        if (!f.open(QIODevice::ReadOnly)) continue;
+        QJsonObject t = migratedTheme(QJsonDocument::fromJson(f.readAll()).object());
+        if (t["version"].toInt() < ThemeFormat::kThemeMinVersion || !findTheme(id).isEmpty()) continue;
+        t["id"] = id;
+        const QJsonObject layouts = t.take(QStringLiteral("layouts")).toObject();
+        for (auto it = layouts.constBegin(); it != layouts.constEnd(); ++it) {
+            if (isBuiltInLayout(it.key())) continue;
+            QJsonObject body = it.value().toObject();
+            body["id"] = it.key();
+            builtInPresets_.append(QJsonObject{{"id", it.key()}, {"name", body["name"].toString(it.key())},
+                                               {"kind", "layout"}, {"body", body}, {"builtIn", true}});
+            bundledLayouts_.append(it.key());
+        }
+        t["builtIn"] = true;
+        builtIns_.append(ThemeAssets::resolved(t, root.filePath(id)));
+    }
+    emit themesChanged();
+}
+
 void ThemeStore::loadUserThemes() {
     for (const ListedTheme& e : std::as_const(userThemes_)) { held_.remove(e.id); parsed_.remove(e.id); }
     userThemes_.clear();
@@ -1421,7 +1444,7 @@ QJsonObject ThemeStore::liveTheme(const QString& name, const QVariantMap& choice
                 continue;
             }
             const QString lid = settings[key].toString();
-            if (lid.isEmpty() || isBuiltInLayout(lid) || layouts.contains(lid)) continue;
+            if (lid.isEmpty() || (isBuiltInLayout(lid) && !bundledLayouts_.contains(lid)) || layouts.contains(lid)) continue;
             const QJsonObject p = findPreset(QStringLiteral("layout"), lid);
             if (!p.isEmpty()) layouts[lid] = p["body"];
         }
@@ -1612,7 +1635,7 @@ bool ThemeStore::exportTheme(const QString& id, const QString& path) {
         QJsonObject layouts;
         for (const char* slot : {"barMain", "barNp", "barMini"}) {
             const QString lid = ts[QLatin1String(slot)].toString();
-            if (lid.isEmpty() || isBuiltInLayout(lid) || layouts.contains(lid)) continue;
+            if (lid.isEmpty() || (isBuiltInLayout(lid) && !bundledLayouts_.contains(lid)) || layouts.contains(lid)) continue;
             const QJsonObject p = findPreset(QStringLiteral("layout"), lid);
             if (!p.isEmpty()) layouts[lid] = p["body"];
         }
@@ -2109,11 +2132,11 @@ void ThemeStore::writeUserTheme(const QJsonObject& in) {
 
 bool ThemeStore::isBuiltInLayout(const QString& id) const {
     for (const char* b : kBuiltInLayoutIds) if (id == QLatin1String(b)) return true;
-    return false;
+    return bundledLayouts_.contains(id);
 }
 
 QVariantMap ThemeStore::layoutDoc(const QString& id) const {
-    if (isBuiltInLayout(id)) return builtInLayout(id).toVariantMap();
+    if (isBuiltInLayout(id) && !bundledLayouts_.contains(id)) return builtInLayout(id).toVariantMap();
     const QJsonObject p = findPreset(QStringLiteral("layout"), id);
     if (!p.isEmpty()) return p["body"].toObject().toVariantMap();
     return builtInLayout(QStringLiteral("rows")).toVariantMap();   // a slot naming a layout that is gone

@@ -1,5 +1,6 @@
 #include "LibraryStore.h"
 
+#include <QFileInfo>
 #include <QJsonDocument>
 #include <QRandomGenerator>
 #include <QUrl>
@@ -114,23 +115,20 @@ QString LibraryStore::displayArtist(const QJsonObject& t) {
     return artist.isEmpty() ? t["channel"].toString() : artist;
 }
 
-// art priority: custom > album > thumbnail
+// art priority: custom > album > thumbnail; a local file that is gone falls to the next
 QString LibraryStore::artUrl(const QJsonObject& t) const {
     const QString dl = settings_->downloadPath();
     const QJsonObject md = t["metadata"].toObject();
     auto local = [&dl](const QString& sub, const QString& f) {
-        return QUrl::fromLocalFile(dl + "/" + sub + "/" + f).toString();
+        if (dl.isEmpty() || f.isEmpty()) return QString();
+        const QString path = dl + "/" + sub + "/" + f;
+        return QFileInfo::exists(path) ? QUrl::fromLocalFile(path).toString() : QString();
     };
-    if (!dl.isEmpty()) {
-        if (!md["customArtFile"].toString().isEmpty())
-            return local("albumart", md["customArtFile"].toString());
-        if (!md["albumArtFile"].toString().isEmpty())
-            return local("albumart", md["albumArtFile"].toString());
-    }
-    if (!md["albumArt"].toString().isEmpty()) return md["albumArt"].toString();
-    if (!dl.isEmpty() && !t["thumbnailFile"].toString().isEmpty())
-        return local("thumbs", t["thumbnailFile"].toString());
-    return t["thumbnail"].toString();
+    QString url = local("albumart", md["customArtFile"].toString());
+    if (url.isEmpty()) url = local("albumart", md["albumArtFile"].toString());
+    if (url.isEmpty()) url = md["albumArt"].toString();
+    if (url.isEmpty()) url = local("thumbs", t["thumbnailFile"].toString());
+    return url.isEmpty() ? t["thumbnail"].toString() : url;
 }
 
 QVariantMap LibraryStore::toPlayable(const QJsonObject& t) const {

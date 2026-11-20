@@ -701,6 +701,7 @@ int main(int argc, char** argv) {
 #ifdef MELO_EXTRA_STARTUP
     meloExtraStartup(qml, qmlDir, engine);
 #endif
+    themeStore.addBundledThemes(qmlDir + QStringLiteral("/themes"));
     // theme preview tiles, baked off screen; after the engine, so it goes first
     PreviewBaker previewBaker(&qml, QUrl::fromLocalFile(qmlDir + "/components/appearance/ThemePreview.qml"),
                               &themeStore, &previewStore);

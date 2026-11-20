@@ -43,7 +43,7 @@ public:
     QString streamCookieSource = "same", metadataAutoEnrich = "new", lastfmApiKey, dataDir = "/nonexistent";
     bool tagLastfm = false;
     Q_INVOKABLE QVariant uiGet(const QString& k, const QVariant& fallback = {}) const { return ui.value(k, fallback); }
-    Q_INVOKABLE void uiSet(const QString& k, const QVariant& v) { ui[k] = v; }
+    Q_INVOKABLE void uiSet(const QString& k, const QVariant& v) { ui[k] = v; emit changed(); }
 signals:
     void changed();
 };

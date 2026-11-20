@@ -733,6 +733,7 @@ if(Qt6Test_FOUND)
         src/rpc/RpcClient.cpp
         src/rpc/NodeBootstrap.cpp)
     target_include_directories(tst_themebuiltin PRIVATE src/core src/rpc)
+    target_compile_definitions(tst_themebuiltin PRIVATE MELO_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
     target_link_libraries(tst_themebuiltin PRIVATE Qt6::Gui Qt6::Qml Qt6::Test)
     add_test(NAME themebuiltin COMMAND tst_themebuiltin)
     set_tests_properties(themebuiltin PROPERTIES
@@ -1035,10 +1036,12 @@ if(Qt6Test_FOUND)
             BASE ${CMAKE_CURRENT_BINARY_DIR}
             FILES ${MELO_BLEND_QSB})
         add_dependencies(tst_blendmodes melo_shaders)
-        # Not offscreen: it loads the software adaptation, which has no custom
-        # materials, so every BlendRect draws nothing and the suite passes
-        # vacuously. CI runs ctest under xvfb; initTestCase skips without GL.
-        add_test(NAME blendmodes COMMAND tst_blendmodes)
+        # Offscreen through OpenGL when an X display can give a GLX context: the
+        # software adaptation has no custom materials, so the suite would pass
+        # vacuously. Forcing OpenGL with no display aborts; then it skips.
+        set(_melo_gl_run "if [ -n \"$DISPLAY\" ]; then export QT_QUICK_BACKEND=rhi QSG_RHI_BACKEND=opengl; fi; exec \"$0\"")
+        add_test(NAME blendmodes COMMAND sh -c "${_melo_gl_run}" $<TARGET_FILE:tst_blendmodes>)
+        set_tests_properties(blendmodes PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 
         # The window's shape as geometry: the SVG path reader, the nine-slice
         # stretch and the input region a shape writes. What it draws is
@@ -1069,8 +1072,7 @@ if(Qt6Test_FOUND)
         add_test(NAME videosurface COMMAND tst_videosurface)
         set_tests_properties(videosurface PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
         if(MELO_VIDEO_PLANES)
-            # The planar material on the GPU. Not offscreen (no materials there);
-            # like blendmodes it opens a window and skips when none is exposed.
+            # The planar material on the GPU; runs like blendmodes.
             add_executable(tst_videoplanes tests/cpp/tst_videoplanes.cpp
                 src/vis/VideoSurface.cpp src/vis/VideoPlanes.cpp)
             target_include_directories(tst_videoplanes PRIVATE src/vis src/audio)
@@ -1081,7 +1083,8 @@ if(Qt6Test_FOUND)
                 BASE ${CMAKE_CURRENT_BINARY_DIR}
                 FILES ${MELO_VIDEO_QSB})
             add_dependencies(tst_videoplanes melo_shaders)
-            add_test(NAME videoplanes COMMAND tst_videoplanes)
+            add_test(NAME videoplanes COMMAND sh -c "${_melo_gl_run}" $<TARGET_FILE:tst_videoplanes>)
+            set_tests_properties(videoplanes PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
         endif()
 
         add_executable(tst_visualizer
@@ -1096,7 +1099,8 @@ if(Qt6Test_FOUND)
             MELO_DEV_PRESET_DIR="${CMAKE_CURRENT_SOURCE_DIR}/vendor/presets")
         target_link_libraries(tst_visualizer PRIVATE
             Qt6::Gui Qt6::Quick Qt6::OpenGL Qt6::Test ${MELO_PM_LIBS})
-        add_test(NAME visualizer COMMAND tst_visualizer)
+        add_test(NAME visualizer COMMAND sh -c "${_melo_gl_run}" $<TARGET_FILE:tst_visualizer>)
+        set_tests_properties(visualizer PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
     endif()
 
     # A visualizer background's picture in the preview baker's engine.
@@ -1689,3 +1693,26 @@ foreach(_t IN LISTS _melo_targets)
         endif()
     endif()
 endforeach()
+
+# a Settings switch that reads Settings.uiGet must refresh through win.uiGen
+if(BUILD_TESTING OR NOT DEFINED BUILD_TESTING)
+    add_test(NAME settings_live COMMAND bash ${CMAKE_SOURCE_DIR}/scripts/checks/settings-live.sh
+             ${CMAKE_SOURCE_DIR}/src/qml/components/SettingsWindow.qml)
+endif()
+
+# every test runs melo silent: fake audio output and no startup sound
+get_property(_melo_tests DIRECTORY PROPERTY TESTS)
+foreach(_t IN LISTS _melo_tests)
+    set_property(TEST ${_t} APPEND PROPERTY ENVIRONMENT "MELO_FAKE_SINK=1;MELO_STARTUP_SOUND=0")
+endforeach()
+
+# a test that names no platform runs offscreen, so ctest never opens a window on the desktop
+if(NOT WIN32)
+    get_property(_melo_tests DIRECTORY PROPERTY TESTS)
+    foreach(_t IN LISTS _melo_tests)
+        get_test_property(${_t} ENVIRONMENT _melo_env)
+        if(NOT _melo_env MATCHES "QT_QPA_PLATFORM=")
+            set_property(TEST ${_t} APPEND PROPERTY ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+        endif()
+    endforeach()
+endif()

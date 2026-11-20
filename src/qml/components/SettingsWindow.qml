@@ -1715,7 +1715,7 @@ Window {
                 SRow {
                     themeKey: "skipOnDislike"
                     name: "Skip on dislike"
-                    SToggle { checked: Settings.uiGet("dislikeSkips", true) !== false
+                    SToggle { checked: (win.uiGen, Settings.uiGet("dislikeSkips", true) !== false)
                               onToggled: (v) => Settings.uiSet("dislikeSkips", v) }
                 }
                 SRow {
