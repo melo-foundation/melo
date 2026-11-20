@@ -49,6 +49,7 @@ class TstSubscriptionReader : public QObject {
             store.applyList(list(key));
             store.applyFeed(feed());
             r->applyState(key, state);
+            if (!state.contains("filter")) r->setFilter("all");
         }
         JsonRowModel* items() { return qobject_cast<JsonRowModel*>(r->items()); }
         JsonRowModel* side() { return qobject_cast<JsonRowModel*>(r->sidebar()); }
@@ -85,6 +86,14 @@ private slots:
         f.r->setFilter("all");
         QVERIFY(!f.r->isNew("vid7aaaaaaa"));
         QVERIFY(!f.r->isNew("vid6aaaaaaa"));
+    }
+
+    // the feed opens on Videos
+    void theFilterStartsOnVideos() {
+        SubscriptionStore store(sidecar_);
+        auto* r = qobject_cast<SubscriptionReader*>(store.reader());
+        r->applyState("guest:A", {});
+        QCOMPARE(r->filter(), QStringLiteral("videos"));
     }
 
     void sidebarOrder() {
@@ -278,7 +287,7 @@ private slots:
         QVERIFY(f.r->loaded());
         QCOMPARE(f.r->groups().size(), 0);
         QCOMPARE(f.r->newTotal(), 5);
-        QCOMPARE(f.r->filter(), QStringLiteral("all"));
+        QCOMPARE(f.r->filter(), QStringLiteral("videos"));
 
         // and back: A's group and marks return
         f.store.applyList(list("guest:A"));

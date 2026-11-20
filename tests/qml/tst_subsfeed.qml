@@ -147,28 +147,28 @@ Item {
 
         function test_channel_menu_by_origin() {
             const local = SF.channelActs(row("c:" + c1, "channel", "Oasis", 2, { channelId: c1, origin: "melo" }), ctx(false, null))
-            compare(labels(local), ["Play all", "Play all new", "Mark all seen", "Music", "New group…", "Move to every account", "Unsubscribe"])
-            verify(local[3].check === true)
+            compare(labels(local), ["Play all", "Shuffle all", "Play all new", "Mark all seen", "Music", "New group…", "Move to every account", "Unsubscribe"])
+            verify(local[4].check === true)
             local[0].act()
             compare(player.played[0].id, "all:c:" + c1)
             const every = SF.channelActs(row("c:" + c2, "channel", "NASA", 0, { channelId: c2, origin: "every" }), ctx(false, { available: true }))
-            compare(labels(every), ["Play all", "Go to channel", "Music", "New group…", "Move to this account", "Unsubscribe"])
-            verify(every[2].check === false)
+            compare(labels(every), ["Play all", "Shuffle all", "Go to channel", "Music", "New group…", "Move to this account", "Unsubscribe"])
+            verify(every[3].check === false)
             const yt = SF.channelActs(row("c:" + c2, "channel", "NASA", 0, { channelId: c2, origin: "youtube" }), ctx(true, null))
-            compare(labels(yt), ["Play all", "Music", "New group…", "Hide", "Unsubscribe"])
+            compare(labels(yt), ["Play all", "Shuffle all", "Music", "New group…", "Hide", "Unsubscribe"])
             const hidden = SF.channelActs(row("c:" + c2, "channel", "NASA", 0, { channelId: c2, origin: "youtube", hidden: true }), ctx(true, null))
             verify(labels(hidden).indexOf("Unhide") >= 0)
             // a group entry toggles membership
-            every[2].act()
+            every[3].act()
             compare(reader.calls[reader.calls.length - 1], "add g1 " + c2)
-            local[3].act()
+            local[4].act()
             compare(reader.calls[reader.calls.length - 1], "remove g1 " + c1)
             // moving to every account adds there and removes here
-            local[5].act()
+            local[6].act()
             verify(reader.calls[reader.calls.length - 2].indexOf("subs/add") === 0)
             verify(reader.calls[reader.calls.length - 2].indexOf("\"scope\":\"every\"") > 0)
             verify(reader.calls[reader.calls.length - 1].indexOf("subs/remove") === 0)
-            local[6].act()
+            local[7].act()
             compare(store.unsubscribed[store.unsubscribed.length - 1], c1)
         }
 
@@ -177,7 +177,7 @@ Item {
             const opened = []
             const nav = { available: true, openCreator: (r) => opened.push(r) }
             const acts = SF.channelActs(row("c:" + c2, "channel", "NASA", 0, { channelId: c2, origin: "every" }), ctx(false, nav))
-            acts[1].act()
+            acts[2].act()
             compare(opened[0].id, c2)
             compare(opened[0].name, "NASA")
             sv.nav = nav
@@ -199,8 +199,8 @@ Item {
             const c = Object.assign(ctx(false, { available: true }), { copy: (t) => copied.push(t), openUrl: (u) => opened.push(u) })
             const acts = SF.channelActs(row("c:" + c2, "channel", "NASA", 0, { channelId: c2, origin: "every" }), c)
             const labels = acts.map((a) => a.label)
-            compare(labels.slice(1, 4), ["Go to channel", "Copy link", "Open in browser"])
-            acts[2].act(); acts[3].act()
+            compare(labels.slice(2, 5), ["Go to channel", "Copy link", "Open in browser"])
+            acts[3].act(); acts[4].act()
             compare(copied, ["https://www.youtube.com/channel/" + c2])
             compare(opened, ["https://www.youtube.com/channel/" + c2])
         }
@@ -208,11 +208,11 @@ Item {
         function test_group_menu() {
             reader.groups = [{ id: "g1", name: "Music" }, { id: "g2", name: "Talk" }]
             compare(labels(SF.groupActs(row("g:g1", "group", "Music", 0, { groupId: "g1" }), 0, ctx(false, null))),
-                    ["Play all", "Show channels", "Rename…", "Move down", "Delete"])
+                    ["Play all", "Shuffle all", "Show channels", "Rename…", "Move down", "Delete"])
             compare(labels(SF.groupActs(row("g:g2", "group", "Talk", 3, { groupId: "g2", expanded: true }), 1, ctx(false, null))),
-                    ["Play all", "Play all new", "Mark all seen", "Hide channels", "Rename…", "Move up", "Delete"])
-            compare(labels(SF.allActs(row("all", "all", "All", 0), ctx(false, null))), ["Play all"])
-            compare(labels(SF.allActs(row("all", "all", "All", 2), ctx(false, null))), ["Play all", "Play all new", "Mark all seen"])
+                    ["Play all", "Shuffle all", "Play all new", "Mark all seen", "Hide channels", "Rename…", "Move up", "Delete"])
+            compare(labels(SF.allActs(row("all", "all", "All", 0), ctx(false, null))), ["Play all", "Shuffle all"])
+            compare(labels(SF.allActs(row("all", "all", "All", 2), ctx(false, null))), ["Play all", "Shuffle all", "Play all new", "Mark all seen"])
             reader.groups = [{ id: "g1", name: "Music", channels: [] }]
         }
 
@@ -231,6 +231,26 @@ Item {
             ;(function walk(it) { if (it.objectName === "newDot" && it.visible) dots.push(it); for (let i = 0; i < it.children.length; i++) walk(it.children[i]) })(items)
             compare(dots.length, 1)
             reader.selection = "all"
+        }
+
+        // a click anywhere on a group's row opens or closes it, as well as choosing it
+        function test_a_group_row_click_toggles_it() {
+            const g = find(sv, "side:g:g1")
+            verify(g)
+            mouseClick(g, g.width / 2, g.height / 2)
+            compare(reader.selection, "g:g1")
+            verify(reader.calls.indexOf("open g1") >= 0)
+            mouseClick(g, g.width / 2, g.height / 2)
+            verify(reader.calls.indexOf("close g1") >= 0)
+            reader.selection = "all"
+        }
+
+        // Shuffle plays the same tracks as Play all
+        function test_shuffle_plays_the_same_tracks() {
+            tryVerify(() => find(sv, "shuffleAll") && find(sv, "shuffleAll").visible)
+            mouseClick(find(sv, "shuffleAll"))
+            compare(player.played.length, 1)
+            compare(player.played[0].id, "all:all")
         }
 
         function test_play_and_mark() {
@@ -279,6 +299,49 @@ Item {
             mouseRelease(rootItem, b.x, b.y)
             verify(reader.calls.indexOf("add g1 " + c2) >= 0, reader.calls.join(", "))
             verify(!find(sv, "subsGhost").visible)
+        }
+
+        // a feed row rests on the row face, as a Library row does; nothing is built unset
+        function test_rows_rest_on_the_row_face() {
+            const items = find(sv, "subsItems")
+            tryCompare(items, "count", 2)
+            const first = items.itemAtIndex(0), second = items.itemAtIndex(1)
+            compare(first.themeScope, "row")
+            const faceOf = (r) => { for (const c of r.children) if (c.objectName === "rowFace") return c; return null }
+            compare(faceOf(first), null)
+            const before = Object.assign({}, Theme.p)
+            Theme.p.row = "#204060"; Theme.p.rowAlt = "#305070"; Theme.pChanged()
+            tryVerify(() => faceOf(first) !== null, 1000)
+            compare(findChild(faceOf(first), "rowFaceGround").color, Qt.color("#204060"))
+            compare(findChild(faceOf(second), "rowFaceGround").color, Qt.color("#305070"))
+            for (const k in Theme.p) delete Theme.p[k]
+            Object.assign(Theme.p, before); Theme.pChanged()
+            tryVerify(() => faceOf(first) === null, 1000)
+        }
+
+        // a mark is a framed button face until the theme sets a mark or a badge; the new
+        // upload's dot is the accent until the theme sets newDot
+        function test_marks_and_the_new_dot() {
+            const items = find(sv, "subsItems")
+            tryCompare(items, "count", 2)
+            const box = find(items.itemAtIndex(1), "marks"), dot = find(items.itemAtIndex(0), "newDot")
+            verify(box && dot)
+            compare(box.text, "Short")
+            compare(box.role, "button")
+            compare(box.borderWidth, 1)
+            compare(box.children.find(c => c.ink !== undefined).ink, "textDim")
+            compare(dot.color, Theme.accent)
+            const before = Object.assign({}, Theme.p)
+            Theme.p.badge = "#050404"; Theme.p.badgeInk = "#ffb444"; Theme.p.newDot = "#00ff00"
+            Theme.pChanged(); wait(20)
+            compare(box.role, "mark")
+            compare(box.color, Qt.color("#050404"), "a mark follows the badge")
+            compare(box.borderWidth, 0)
+            compare(box.children[box.children.length - 1].color, Qt.color("#ffb444"))
+            compare(dot.color, Qt.color("#00ff00"))
+            for (const k in Theme.p) delete Theme.p[k]
+            Object.assign(Theme.p, before); Theme.pChanged(); wait(20)
+            compare(box.role, "button")
         }
 
         // compact rows are one line; the grid shows the same uploads as cards

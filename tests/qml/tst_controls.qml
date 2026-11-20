@@ -306,6 +306,69 @@ Item {
             compare(Theme.roleFrom(pal, {}, 1, "button").colour.toString(), "#202020")
         }
 
+        // a round button's faces are a button's until a theme sets them
+        function test_round_faces_follow_the_buttons() {
+            const pal = { button: "#202020", buttonHover: "#303030" }
+            compare(Theme.roleFrom(pal, {}, 1, "roundFace").colour.toString(), "#202020")
+            compare(Theme.roleFrom(pal, {}, 1, "roundFaceHover").colour.toString(), "#303030")
+            compare(Theme.roleFrom(pal, {}, 1, "roundFaceDisabled").colour.toString(), "#202020")
+            pal.buttonDisabled = "#101010"
+            compare(Theme.roleFrom(pal, {}, 1, "roundFaceDisabled").colour.toString(), "#101010")
+            pal.roundFaceDisabled = "#654321"
+            compare(Theme.roleFrom(pal, {}, 1, "roundFaceDisabled").colour.toString(), "#654321")
+            compare(Theme.roleFrom(pal, {}, 1, "buttonDisabled").colour.toString(), "#101010")
+            pal.roundFace = "#123456"
+            compare(Theme.roleFrom(pal, {}, 1, "roundFace").colour.toString(), "#123456")
+            compare(Theme.roleFrom(pal, {}, 1, "button").colour.toString(), "#202020")
+        }
+
+        // a primary button's faces and words are the accent's until a theme sets them
+        function test_primary_faces_follow_the_accent() {
+            const pal = { accent: "#cc3333", accentHover: "#dd4444", textOnAccent: "#101010" }
+            compare(Theme.roleFrom(pal, {}, 1, "primaryFace").colour.toString(), "#cc3333")
+            compare(Theme.roleFrom(pal, {}, 1, "primaryFaceHover").colour.toString(), "#dd4444")
+            compare(Theme.roleFrom(pal, {}, 1, "primaryFacePress").colour.toString(), "#dd4444")
+            compare(Theme.inkFrom(pal, {}, "textOnPrimary").colour.toString(), "#101010")
+            compare(Theme.inkFrom(pal, { textOnAccent: 0.5 }, "textOnPrimary").opacity, 0.5)
+            pal.accentPress = "#ee5555"
+            compare(Theme.roleFrom(pal, {}, 1, "primaryFacePress").colour.toString(), "#ee5555")
+            pal.primaryFace = "#123456"; pal.textOnPrimary = "#fedcba"
+            compare(Theme.roleFrom(pal, {}, 1, "primaryFace").colour.toString(), "#123456")
+            compare(Theme.inkFrom(pal, {}, "textOnPrimary").colour.toString(), "#fedcba")
+            compare(Theme.roleFrom(pal, {}, 1, "accent").colour.toString(), "#cc3333")
+            compare(Theme.inkFrom(pal, {}, "textOnAccent").colour.toString(), "#101010")
+        }
+
+        // an icon toggle's faces are a button's until a theme sets them
+        function test_icon_faces_follow_the_buttons() {
+            const pal = { button: "#202020", buttonHover: "#303030", buttonPress: "#404040", buttonActive: "#505050" }
+            compare(Theme.roleFrom(pal, {}, 1, "iconFace").colour.toString(), "#202020")
+            compare(Theme.roleFrom(pal, {}, 1, "iconFaceHover").colour.toString(), "#303030")
+            compare(Theme.roleFrom(pal, {}, 1, "iconFacePress").colour.toString(), "#404040")
+            compare(Theme.roleFrom(pal, {}, 1, "iconFaceActive").colour.toString(), "#505050")
+            pal.iconFaceActive = "#123456"
+            compare(Theme.roleFrom(pal, {}, 1, "iconFaceActive").colour.toString(), "#123456")
+            compare(Theme.roleFrom(pal, {}, 1, "buttonActive").colour.toString(), "#505050")
+        }
+
+        // marks, links and the new dot follow the badge, the highlight and the accent until set
+        function test_marks_links_and_dots_follow_their_parents() {
+            const pal = { accent: "#cc3333", badge: "#050404", badgeInk: "#ffb444" }
+            compare(Theme.roleFrom(pal, {}, 1, "mark").colour.toString(), "#050404")
+            compare(Theme.inkFrom(pal, {}, "markInk").colour.toString(), "#ffb444")
+            compare(Theme.roleFrom(pal, {}, 1, "newDot").colour.toString(), "#cc3333")
+            compare(Theme.inkFrom(pal, {}, "link").colour.toString(), "#cc3333")
+            pal.highlight = "#00aa00"
+            compare(Theme.inkFrom(pal, {}, "link").colour.toString(), "#00aa00")
+            compare(Theme.inkFrom({}, {}, "markInk").colour.toString(), "#ffffff", "white, as the badge's words")
+            pal.mark = "#111111"; pal.markInk = "#222222"; pal.newDot = "#333333"; pal.link = "#444444"
+            compare(Theme.roleFrom(pal, {}, 1, "mark").colour.toString(), "#111111")
+            compare(Theme.inkFrom(pal, {}, "markInk").colour.toString(), "#222222")
+            compare(Theme.roleFrom(pal, {}, 1, "newDot").colour.toString(), "#333333")
+            compare(Theme.inkFrom(pal, {}, "link").colour.toString(), "#444444")
+            compare(Theme.inkFrom(pal, {}, "highlight").colour.toString(), "#00aa00")
+        }
+
         // and the other styles are untouched by it
         function test_the_older_styles_frame_nothing() {
             for (const s of ["filled", "pill", "underline", "segment"]) {

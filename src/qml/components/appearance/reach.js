@@ -22,7 +22,10 @@ var KIND_WORDS = {
     "Fill": ["Fill", "Fills"], "Scrub": ["Scrubber", "Scrubbers"], "Graph": ["Graph", "Graphs"],
     "TabLine": ["Tab line", "Tab lines"], "Slider": ["Slider knob", "Slider knobs"], "Toggle": ["Toggle knob", "Toggle knobs"],
     "Surface": ["Surface", "Surfaces"], "Ink": ["Text", "Text"], "Line": ["Line", "Lines"], "Knob": ["Knob", "Knobs"],
-    "Accent": ["Accent", "Accents"], "Control.Button": ["Button", "Buttons"]
+    "Accent": ["Accent", "Accents"], "Control.Button": ["Button", "Buttons"],
+    "Primary": ["Primary button", "Primary buttons"], "OnPrimary": ["Text on primary", "Text on primary"], "Icon": ["Icon toggle", "Icon toggles"], "Round": ["Round button", "Round buttons"],
+    "Mark": ["Mark", "Marks"], "Link": ["Link", "Links"], "NewDot": ["New upload dot", "New upload dots"],
+    "Lyric": ["Lyrics", "Lyrics"]
 }
 // a scope's name: [singular, as a reach ("in Cards")]
 var SCOPE_WORDS = {

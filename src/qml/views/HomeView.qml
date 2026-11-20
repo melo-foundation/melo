@@ -516,7 +516,7 @@ Item {
             anchors.verticalCenter: parent.verticalCenter
             // a round one, never taller than it is wide
             width: Math.max(Theme.ctl(28), height); radius: Theme.pill(height / 2)
-            label: "↻"; fontSize: 12
+            label: "↻"; fontSize: 12; round: true
             onClicked: view.refresh()
         }
 
@@ -683,6 +683,8 @@ Item {
             required property var model
             width: Math.max(0, recList.width - Theme.mainScrollGutter)
             height: Theme.sp(recList.compact ? 26 : GridUi.rowH(width))
+            readonly property string themeElement: "listRow"
+            readonly property string themeScope: "row"
             radius: Theme.radiusMd
             role: rma.containsMouse ? "hover" : ""
             readonly property bool faced: Theme.rowFaced
@@ -955,8 +957,13 @@ Item {
                                 width: (songGrid.width - (songGrid.columns - 1) * songGrid.columnSpacing) / songGrid.columns
                                 height: songGrid.compact ? Theme.sp(26)
                                       : song ? Theme.ctl(48) : Theme.sp(GridUi.rowH(width))
+                                readonly property string themeElement: "listRow"
+                                readonly property string themeScope: "row"
                                 radius: Theme.radiusMd
                                 role: !ph && sMa.containsMouse ? "hover" : ""
+                                readonly property bool faced: Theme.rowFaced
+                                onFacedChanged: Attach.sync(sRow, faced, "RowFace.qml", "rowFace")
+                                Component.onCompleted: Attach.sync(sRow, faced, "RowFace.qml", "rowFace")
                                 readonly property string sub: song ? modelData.channel + SkeletonModel.albumPart(modelData)
                                                               : (modelData.description || view.kindLabel(modelData.kind))
                                 Skeleton {
@@ -1038,11 +1045,23 @@ Item {
                                 id: pCard
                                 required property var modelData
                                 readonly property bool ph: modelData.placeholder === true
+                                readonly property string themeElement: "card"
+                                readonly property string themeScope: "card"
                                 width: view.ytCellW - 8
                                 height: GridUi.cellHFor(width + 8)
                                 radius: Theme.radiusLg
                                 role: !ph && pMa.containsMouse ? "hover" : "card"
                                 clip: true
+                                // as MediaTile: the edge and the picture's frame, built only where the theme sets them
+                                readonly property string edge: Theme.edgeKey(role, pCard) || Theme.edgeKey("card", pCard)
+                                onEdgeChanged: Attach.sync(pCard, edge.length > 0, "CardEdge.qml", "cardEdge")
+                                readonly property Item artBox: pThumb
+                                readonly property bool artFramed: Theme.partsOn && Theme.edgeKey("cardArt", pCard).length > 0
+                                onArtFramedChanged: Attach.sync(pCard, artFramed, "CardArtEdge.qml", "cardArtEdge")
+                                Component.onCompleted: {
+                                    if (edge.length > 0) Attach.sync(pCard, true, "CardEdge.qml", "cardEdge")
+                                    if (artFramed) Attach.sync(pCard, true, "CardArtEdge.qml", "cardArtEdge")
+                                }
                                 readonly property real unit: width / 160
                                 function ins(name, side) { return (Theme.ts, Theme.cardInset(name, side) * unit) }
                                 readonly property real artIn: ins("cardArt", "left")

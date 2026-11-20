@@ -39,17 +39,25 @@ Text {
     // Nothing is built for a hidden label (`visible` reads through the parent chain).
     // The plain Text is transparent whenever there is a twin, so a label coming back
     // into view never flashes its plain colour.
-    // the halo, beneath this Text's own paint and beneath the twin
-    Loader {
-        z: -1
-        active: root.haloOn && (root.visible || root.keepTwin)
-        source: "TextHalo.qml"
-        onLoaded: {
-            item.label = root
-            item.inside = true
-            item.effect = Qt.binding(() => root.effect)
-            item.colour = Qt.binding(() => Theme.inkEffectColour(Theme.scoped(root.ink, root)))
-            item.backdrop = Qt.binding(() => root.backdrop)
+    // Built while wanted (the change handlers also run on the first evaluation), beneath
+    // the caller's children by z: the halo -1, the twin -0.5 (this Text paints nothing
+    // while there is a twin).
+    property Item halo: null
+    property Item twinPart: null
+    readonly property bool haloWanted: haloOn && (visible || keepTwin)
+    readonly property bool twinWanted: twin && (visible || keepTwin)
+    onHaloWantedChanged: {
+        if (haloWanted && !halo) {
+            const h = Parts.make("TextHalo.qml", root, { z: -1, label: root, inside: true })
+            if (!h) return
+            h.effect = Qt.binding(() => root.effect)
+            h.colour = Qt.binding(() => Theme.inkEffectColour(Theme.scoped(root.ink, root)))
+            h.backdrop = Qt.binding(() => root.backdrop)
+            halo = h
+        } else if (!haloWanted && halo) {
+            halo.visible = false
+            halo.destroy()
+            halo = null
         }
     }
     onTwinWantedChanged: {

@@ -9,8 +9,8 @@ Item {
     property var np
     property int fontSize: 18
     property int align: Text.AlignLeft
-    property color activeColor: Theme.text
-    property color restColor: Theme.textDim
+    property color activeColor: Theme.lyricCurrent
+    property color restColor: Theme.lyricRest
     // Set on a full-bleed photograph: the legibility halo stops being a taste
     // knob and is always on, because the background is not ours to choose.
     property bool overArt: false

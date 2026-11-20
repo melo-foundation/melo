@@ -210,7 +210,7 @@ Column {
                     InkText {
                         required property var modelData
                         text: modelData.title || modelData.url
-                        ink: lnk.containsMouse ? "text" : "highlight"
+                        ink: lnk.containsMouse ? "text" : "link"
                         font { pixelSize: Theme.fs(12); family: Theme.fontFamily; underline: lnk.containsMouse }
                         MouseArea { id: lnk; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
                                     onClicked: Qt.openUrlExternally(CP.linkUrl(parent.modelData.url)) }

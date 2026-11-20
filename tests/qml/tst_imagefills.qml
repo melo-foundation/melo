@@ -345,6 +345,19 @@ Item {
             s = drivenShot({fit:3, drive:{by:"volume", effect:"across", direction:"up"}}, 0.5)
             rgb(s.dark, 60, 60, [128,128,128]); compare(s.alpha(60, 10), 0)
         }
+        // steps: whole segments only, lit once the value reaches them
+        function test_steps_light_whole_segments() {
+            const own = {fit:3, drive:{by:"volume", effect:"across", steps:3}}
+            let s = drivenShot(own, 0.32)
+            compare(s.alpha(2, 36), 0, "short of the first step: nothing")
+            s = drivenShot(own, 0.5)
+            rgb(s.dark, 30, 36, [255,255,0]); compare(s.alpha(50, 36), 0, "mid-segment: the segment stays dark")
+            s = drivenShot(own, 0.7)
+            rgb(s.dark, 70, 36, [0,255,255]); compare(s.alpha(90, 36), 0)
+            const ring = {fit:3, anchor:4, drive:{by:"volume", effect:"round", from:0, to:360, steps:4}}
+            s = drivenShot(ring, 0.6)
+            rgb(s.dark, 100, 10, [0,0,255]); compare(s.alpha(20, 60), 0)
+        }
         function test_move_offsets_by_box_fractions() {
             const own = {fit:4, anchor:0, drive:{by:"volume", effect:"move", from:[0,0], to:[0.5,0.5]}}
             let s = drivenShot(own, 0)
@@ -376,6 +389,12 @@ Item {
             compare(Theme.driveNow(pr({by:"volume", effect:"frames", frames:5, from:4, to:0}), 0).x, 4)
             compare(Theme.driveShape(pr({by:"volume", effect:"across", direction:"down"})), Qt.vector4d(3, 2, 2, 0))
             verify(Theme.driveOf(pr({by:"nothing"})) === null)
+            // steps snap down to whole steps of 1/steps; frames ignore them
+            compare(Theme.driveNow(pr({by:"volume", effect:"across", steps:20}), 0.649).x, 0.6)
+            compare(Theme.driveNow(pr({by:"volume", effect:"across", steps:10}), 0.3).x, 0.3)
+            compare(Theme.driveNow(pr({by:"volume", effect:"round", from:0, to:270, steps:3}), 0.99).y, 180)
+            compare(Theme.driveNow(pr({by:"volume", effect:"across", steps:4}), 1).x, 1)
+            compare(Theme.driveOf(pr({by:"volume", effect:"frames", frames:5, steps:3})).steps, 0)
             // time loops at `rate` turns a second
             Theme.driveTime = 2.25
             fuzzyCompare(Theme.driveNow(pr({by:"time", effect:"across", rate:2}), undefined).x, 0.5, 0.0001)
@@ -431,6 +450,13 @@ Item {
             mouseClick(findChild(ed, "drive_effect_3"))
             findChild(ed, "drive_to_1").committed(0.25)
             compare(JSON.stringify(pk.stOwn.drive.to), JSON.stringify([0.5, 0.25]))
+            // steps: a number, or empty for none
+            const steps = findChild(ed, "drive_steps")
+            steps.forceActiveFocus(); steps.selectAll()
+            keyClick(Qt.Key_1); keyClick(Qt.Key_2)
+            compare(pk.stOwn.drive.steps, 12)
+            keyClick(Qt.Key_Backspace); keyClick(Qt.Key_Backspace)
+            verify(pk.stOwn.drive.steps === undefined, "empty is none")
             mouseClick(findChild(ed, "drive_by_0"))
             verify(pk.stOwn.drive === undefined)
             compare(pk.stOwn.fit, 2, "the picture's own options stay")

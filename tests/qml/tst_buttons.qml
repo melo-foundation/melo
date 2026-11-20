@@ -17,6 +17,8 @@ Item {
     PushButton { id: prim;  y: 100; label: "OK"; accent: true }
     PushButton { id: chosen; x: 200; label: "Grid"; active: true }
     PushButton { id: del; x: 200; y: 50; label: "Delete"; danger: true }
+    PushButton { id: roundBtn; x: 300; y: 100; label: "↻"; round: true; width: 28 }
+    PushButton { id: roundOff; x: 340; y: 100; label: "↻"; round: true; width: 28; enabled: false }
     // no PlayerState in the test runner, so this one has no track: disabled
     TransportButton { id: tb; y: 150; which: "play" }
     TransportButton { id: pill; x: 60; y: 150; which: "prev"; disc: true; pillW: 35; pillH: 13
@@ -33,6 +35,8 @@ Item {
     SelectHead { id: head; x: 300; y: 60; label: "Pick"; menu: fakeMenu }
     IconButton { id: pin; x: 300; y: 120; name: "pin"; active: true }
     IconButton { id: pinFramed; x: 350; y: 120; name: "pin"; active: true; framed: true }
+    IconButton { id: gear; x: 400; y: 120; name: "settings"; framed: true; face: "icon"; ink: "text" }
+    LayoutToggle { id: lay; x: 300; y: 170; layout: "grid" }
 
     TestCase {
         name: "Buttons"
@@ -40,7 +44,7 @@ Item {
 
         function set(k, v) { Theme.ts[k] = v; Theme.tsChanged(); wait(20) }
         function cleanup() {
-            for (const k of ["buttonPress", "buttonHeight", "controlScale", "transportButtons"])
+            for (const k of ["buttonPress", "buttonHeight", "controlScale", "transportButtons", "toolButtons"])
                 delete Theme.ts[k]
             Theme.tsChanged(); wait(20)
         }
@@ -55,14 +59,47 @@ Item {
         function labelOffset(btn) { return find(btn, "btnLabel").anchors.horizontalCenterOffset }
 
         // ---- the size ----
-        function test_a_loading_tab_shows_the_sweep() {
-            const sweep = find(tab, "loading")
-            verify(sweep !== null)
+        function test_a_loading_tab_shimmers_its_words() {
+            const sheen = find(tab, "loading")
+            verify(sheen !== null)
+            verify(sheen.item === null)        // nothing built while not loading
             tab.loading = true
-            verify(sweep.visible)
-            fuzzyCompare(sweep.hi.a, 0.45, 0.02)
+            verify(sheen.item !== null)
+            const band = find(sheen.item, "sheenBand")
+            verify(band.visible)
+            // the band covers the words, inside the box
+            const label = sheen.item.label
+            verify(band.x <= label.x && band.x + band.width >= label.x + label.width)
+            compare(label.opacity, 1)
             tab.loading = false
-            verify(!sweep.visible)
+            verify(sheen.item === null)
+        }
+
+        function test_a_loading_tab_puts_no_wash_on_its_box() {
+            const role = tab.role
+            tab.loading = true
+            compare(tab.role, role)
+            compare(find(tab, "skeletonGround"), null)
+            // the only thing drawn is the words, smaller than the box
+            const band = find(find(tab, "loading").item, "sheenBand")
+            verify(band.width < tab.width)
+            verify(band.height < tab.height)
+            tab.loading = false
+        }
+
+        function test_a_loading_tab_follows_the_skeleton_style_data() {
+            return [{ tag: "pulse", style: "pulse" }, { tag: "still", style: "still" }]
+        }
+        function test_a_loading_tab_follows_the_skeleton_style(d) {
+            Theme.ts.skeletonStyle = d.style; Theme.tsChanged(); wait(20)
+            tab.loading = true
+            const sheen = find(tab, "loading").item
+            verify(!find(sheen, "sheenBand").visible)
+            if (d.style === "still") compare(sheen.label.opacity, sheen.rest)
+            else { wait(400); verify(sheen.label.opacity < 1 && sheen.label.opacity >= sheen.rest - 0.01) }
+            tab.loading = false
+            compare(find(tab, "loading").item, null)
+            delete Theme.ts.skeletonStyle; Theme.tsChanged(); wait(20)
         }
 
         function test_a_button_is_the_height_the_theme_gives_buttons() {
@@ -148,11 +185,36 @@ Item {
             mousePress(prim, prim.width / 2, prim.height / 2)
             wait(20)
             compare(prim.held, true)
-            verify(prim.role === "accent" || prim.role === "accentHover")
+            compare(prim.role, "primaryFacePress")
+            compare(Theme.roleColour("primaryFacePress"), Theme.roleColour("accentHover"), "unset, held is the hover accent")
             compare(labelOffset(prim), 1, "the accent still sinks")
             mouseRelease(prim, prim.width / 2, prim.height / 2)
             wait(20)
             compare(labelOffset(prim), 0)
+        }
+
+        // a primary push button takes the primary faces and words: the accent's until set
+        function test_a_primary_button_takes_the_primary_faces() {
+            mouseMove(plain, -50, -50); wait(20)
+            compare(prim.role, "primaryFace")
+            compare(find(prim, "btnLabel").ink, "textOnPrimary")
+            compare(find(prim, "btnLabel").color, Theme.textOnAccent)
+            mouseMove(prim, prim.width / 2, prim.height / 2); wait(20)
+            compare(prim.role, "primaryFaceHover")
+            mouseMove(plain, -50, -50); wait(20)
+            compare(Theme.faceOf("primary", false, true), "primaryFace", "held off the button, no press face")
+            set("buttonPress", "none")
+            compare(Theme.faceOf("primary", true, true), "primaryFaceHover")
+            const before = Object.assign({}, Theme.p)
+            Theme.p.accent = "#cc3333"; Theme.p.textOnAccent = "#000000"
+            Theme.p.primaryFace = "#123456"; Theme.p.textOnPrimary = "#fedcba"
+            Theme.pChanged(); wait(20)
+            compare(prim.color, Qt.color("#123456"))
+            compare(find(prim, "btnLabel").color, Qt.color("#fedcba"))
+            compare(Theme.textOnAccent, Qt.color("#000000"), "the accent's words keep their own")
+            for (const k in Theme.p) delete Theme.p[k]
+            Object.assign(Theme.p, before)
+            Theme.pChanged(); wait(20)
         }
 
         // ---- on is already the answer ----
@@ -183,6 +245,50 @@ Item {
             compare(find(del, "btnLabel").color, Theme.danger)
             compare(del.role, "button", "the face is a button's")
             compare(find(plain, "btnLabel").color, Theme.text)
+        }
+
+        // a round button takes the round faces: at rest, under the pointer, held
+        function test_a_round_button_takes_the_round_faces() {
+            set("buttonPress", "sink")
+            compare(roundBtn.role, "roundFace")
+            mouseMove(roundBtn, roundBtn.width / 2, roundBtn.height / 2); wait(20)
+            compare(roundBtn.role, "roundFaceHover")
+            mousePress(roundBtn, roundBtn.width / 2, roundBtn.height / 2); wait(20)
+            compare(roundBtn.role, "roundFacePress")
+            mouseRelease(roundBtn, roundBtn.width / 2, roundBtn.height / 2); wait(20)
+            mouseMove(plain, -50, -50); wait(20)
+            compare(roundBtn.role, "roundFace")
+        }
+
+        // off, a round button takes its own disabled face, the button's until set
+        function test_a_disabled_round_button_takes_its_own_face() {
+            compare(roundOff.role, "roundFaceDisabled")
+            mouseMove(roundOff, roundOff.width / 2, roundOff.height / 2); wait(20)
+            compare(roundOff.role, "roundFaceDisabled")
+            mouseMove(plain, -50, -50); wait(20)
+            compare(Theme.roleColour("roundFaceDisabled"), Theme.roleColour("buttonDisabled"))
+            compare(Theme.faceOf("round", false, false, false, false, true), "buttonFocus")
+        }
+
+        // an icon toggle takes the icon faces: off, under the pointer, held, on
+        function test_an_icon_toggle_takes_the_icon_faces() {
+            set("buttonPress", "sink"); set("toolButtons", "button")
+            const list = find(lay, "layout-list"), grid = find(lay, "layout-grid")
+            compare(grid.role, "iconFaceActive")
+            compare(list.role, "iconFace")
+            mouseMove(list, list.width / 2, list.height / 2); wait(20)
+            compare(list.role, "iconFaceHover")
+            mousePress(list, list.width / 2, list.height / 2); wait(20)
+            compare(list.role, "iconFacePress")
+            mouseRelease(list, list.width / 2, list.height / 2); wait(20)
+            mouseMove(plain, -50, -50); wait(20)
+            lay.layout = "grid"
+            compare(find(gear, "iconFace").role, "iconFace")
+            compare(find(gear, "iconGlyph").ink, "textOnButton")
+            gear.active = true
+            compare(find(gear, "iconFace").role, "iconFaceActive")
+            gear.active = false
+            compare(Theme.faceOf("icon", true, false, false, true), "buttonDisabled")
         }
 
         // ---- a tab drawn as a button is a button ----

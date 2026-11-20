@@ -23,6 +23,7 @@ Item {
         }
     }
     Component { id: plainComp; Surface { width: 300; height: 40 } }
+    Component { id: songComp; ChannelTrackRow { width: 300; title: "One" } }
     TestCase {
         name: "RowFace"
         when: windowShown
@@ -69,6 +70,19 @@ Item {
             compare(ground(odd).color, Qt.color("#305070"))
             delete Theme.p.row; delete Theme.p.rowAlt; Theme.pChanged()
             tryVerify(() => face(r) === null, 1000, "unset: the face goes")
+        }
+        // a channel's song rests on the row face, as a Library row does, and costs nothing unset
+        function test_a_channel_song_rests_on_the_row() {
+            const unset = createTemporaryObject(songComp, root)
+            compare(face(unset), null)
+            const n = unset.children.length
+            compare(unset.themeScope, "row")
+            set("row", "#204060")
+            const r = createTemporaryObject(songComp, root)
+            compare(ground(r).role, "row")
+            compare(ground(r).color, Qt.color("#204060"))
+            compare(r.children.length, n + 1, "one part, only while the theme sets it")
+            tryVerify(() => face(unset) !== null, 1000, "a row built before the theme set it takes it too")
         }
         function test_the_edge_draws_on_the_sides_named() {
             Theme.p["@parts"] = true

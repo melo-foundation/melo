@@ -4,6 +4,7 @@ import Qt5Compat.GraphicalEffects
 import ".."
 import "../components"
 import "../components/subsfeed.js" as SF
+import "../components/attach.js" as Attach
 
 // Subscriptions page: a two-pane reader. Left, All, the identity's groups and
 // its channels, each with a new count; right, the selection's uploads as
@@ -45,9 +46,12 @@ Item {
     Timer { id: noticeOff; interval: 4000; onTriggered: view.notice = "" }
     function say(s) { notice = s; noticeOff.restart() }
 
-    function play(tracks) {
+    function play(tracks, shuffle) {
         if (!tracks || !tracks.length || !player) return
-        player.playQueue(tracks, 0)
+        const ts = tracks.slice()
+        if (shuffle)
+            for (let i = ts.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); const t = ts[i]; ts[i] = ts[j]; ts[j] = t }
+        player.playQueue(ts, 0)
     }
     function playRow(index, row) {
         if (!SF.playable(row)) return
@@ -66,7 +70,7 @@ Item {
         return {
             reader: view.reader, subs: view.subs, nav: view.nav, signedIn: view.subs.signedIn,
             rpc: (m, p) => view.rpc(m, p, (r) => { if (!r.ok) view.say("Not saved · try again") }),
-            play: (ts) => view.play(ts),
+            play: (ts, shuffle) => view.play(ts, shuffle),
             newGroup: (cid) => view.newGroup(cid),
             copy: (t) => { if (typeof WindowCtl !== "undefined") WindowCtl.copyToClipboard(t) },
             openUrl: (u) => Qt.openUrlExternally(u),
@@ -351,6 +355,8 @@ Item {
                             view.openSideMenu(srow.model, p.x, p.y)
                         } else {
                             view.reader.select(srow.model.key)
+                            // a group opens or closes on any click, as a folder does in VS Code's explorer
+                            if (srow.kind === "group") view.reader.setGroupOpen(srow.model.groupId, !srow.model.expanded)
                         }
                     }
                 }
@@ -534,6 +540,13 @@ Item {
                     onClicked: view.play(view.reader.playAllTracks(view.reader.selection))
                 }
                 PushButton {
+                    readonly property string themeScope: "subs.shuffle"
+                    objectName: "shuffleAll"
+                    visible: list.count > 0
+                    label: "Shuffle"
+                    onClicked: view.play(view.reader.playAllTracks(view.reader.selection), true)
+                }
+                PushButton {
                     readonly property string themeScope: "subs.playAllNew"
                     objectName: "playAllNew"
                     visible: view.selNew > 0
@@ -575,7 +588,7 @@ Item {
                     objectName: "refresh"
                     anchors.verticalCenter: parent.verticalCenter
                     width: Math.max(Theme.ctl(28), height); radius: Theme.pill(height / 2)
-                    label: "↻"; fontSize: 12
+                    label: "↻"; fontSize: 12; round: true
                     enabled: !!view.subs && !view.subs.refreshing && view.subs.count > 0
                     onClicked: view.subs.refreshFeed(true)
                 }
@@ -704,8 +717,13 @@ Item {
                 readonly property bool playable: !model.upcoming && !model.membersOnly
                 width: Math.max(0, list.width - Theme.mainScrollGutter)
                 height: Theme.sp(view.compact ? 26 : 48)
+                readonly property string themeElement: "listRow"
+                readonly property string themeScope: "row"
                 radius: Theme.radiusMd
                 role: active ? "selected" : rma.containsMouse ? "hover" : ""
+                readonly property bool faced: Theme.rowFaced
+                onFacedChanged: Attach.sync(row, faced, "RowFace.qml", "rowFace")
+                Component.onCompleted: Attach.sync(row, faced, "RowFace.qml", "rowFace")
 
                 Rectangle {
                     id: dot
@@ -713,7 +731,7 @@ Item {
                     x: Theme.gap(6) + Theme.markerColumn
                     anchors.verticalCenter: parent.verticalCenter
                     width: Theme.ctl(7); height: width; radius: width / 2
-                    color: Theme.accent
+                    color: Theme.newStar ? "transparent" : Theme.newDot
                     visible: row.model.isNew
                     // `newMark` "star": a typed * in the dot's place
                     Text {
@@ -786,10 +804,12 @@ Item {
                         anchors.verticalCenter: parent.verticalCenter
                         width: mk.implicitWidth + Theme.gap(10); height: Theme.sp(18)
                         radius: Theme.radiusSm
-                        role: "button"
-                        borderWidth: 1; borderRole: "border"
+                        role: Theme.marksSet ? "mark" : "button"
+                        // a mark has an edge only where the theme gives it one
+                        borderWidth: Theme.marksSet && Theme.edgeKey("mark", markBox).length === 0 ? 0 : 1
+                        borderRole: "border"
                         InkText { id: mk; anchors.centerIn: parent; text: markBox.text
-                                  ink: row.model.live ? "highlight" : "textDim"
+                                  ink: Theme.marksSet ? "markInk" : row.model.live ? "highlight" : "textDim"
                                   font { pixelSize: Theme.fs(10); weight: Theme.weightMedium; family: Theme.fontFamily } }
                     }
                     Item {
@@ -898,9 +918,19 @@ Item {
                     objectName: "newDot"
                     visible: card.model.isNew
                     x: Theme.gap(12); y: Theme.gap(8)
-                    width: Theme.ctl(9); height: width; radius: width / 2
-                    color: Theme.accent
-                    border.width: 1; border.color: Theme.card
+                    width: Theme.newStar ? starText.implicitWidth + Theme.gap(6) : Theme.ctl(9); height: Theme.newStar ? starText.implicitHeight : width
+                    radius: Theme.newStar ? 0 : width / 2
+                    // a typed * sits on a solid plate of `window`, never on the picture
+                    color: Theme.newStar ? Theme.window : Theme.newDot
+                    border.width: 1; border.color: Theme.newStar ? Theme.border : Theme.card
+                    Text {
+                        id: starText
+                        visible: Theme.newStar
+                        anchors.centerIn: parent
+                        text: "*"
+                        color: Theme.newDot
+                        font { pixelSize: Theme.fs(13); family: Theme.fontFamily; weight: Theme.weightBold }
+                    }
                 }
             }
             WheelScroll { parent: cardGrid; target: cardGrid }

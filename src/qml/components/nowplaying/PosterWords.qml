@@ -36,7 +36,7 @@ Item {
         height: root.height * 0.36
         fontSize: 19
         align: Text.AlignHCenter
-        // NpWords defaults these to the theme's text colours; overriding them
+        // NpWords defaults these to the theme's lyric inks; overriding them
         // makes the lyrics ignore the palette. No halo: the stripe above is the
         // ground these read against.
     }

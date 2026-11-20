@@ -66,7 +66,7 @@ void SubscriptionReader::onList() {
         seenOrder_.clear();
         if (loaded_) { loaded_ = false; emit loadedChanged(); }
         selection_ = QStringLiteral("all");
-        filter_ = QStringLiteral("all");
+        filter_ = QStringLiteral("videos");
         emit groupsChanged();
         emit viewChanged();
         requestState();
@@ -117,7 +117,7 @@ void SubscriptionReader::applyState(const QString& identity, const QJsonObject& 
     }
     // the filter is the identity's
     const QString f = state["filter"].toString();
-    filter_ = QStringList{"all", "videos", "shorts", "live"}.contains(f) ? f : QStringLiteral("all");
+    filter_ = QStringList{"all", "videos", "shorts", "live"}.contains(f) ? f : QStringLiteral("videos");
     emit viewChanged();
     loaded_ = true;
     emit loadedChanged();

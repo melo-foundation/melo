@@ -132,7 +132,7 @@ private:
     QSet<QString> seenItems_;
     QStringList seenOrder_;     // seenItems_ oldest first, for the cap
     QString selection_ = QStringLiteral("all");
-    QString filter_ = QStringLiteral("all");
+    QString filter_ = QStringLiteral("videos");
     QString sort_ = QStringLiteral("newest");
     QTimer saveSoon_;
     double nowForTest_ = 0;

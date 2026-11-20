@@ -10,7 +10,7 @@ Item {
     property real size: Theme.glyph(14)    // the icon's, not the face's
     property string ink: ""
     // on a button face the words' inks are the button's
-    readonly property string drawnInk: framed && !active && face === "button" ? Theme.btnInk(ink) : ink
+    readonly property string drawnInk: framed && !active && (face === "button" || face === "icon") ? Theme.btnInk(ink) : ink
     // the ink as its innermost scope has it, as Icon reads it
     property color color: {
         if (drawnInk.length === 0) return "#aaaaaa"
@@ -19,7 +19,7 @@ Item {
     }
     property real strokeWidth: 2
     property bool framed: false
-    property string face: "button"   // the face's kind for Theme.faceOf: a close button has its own
+    property string face: "button"   // the face's kind for Theme.faceOf: close and icon toggles have their own
     property bool hovered: false
     // held: the face is `buttonPress` and, when the theme sinks, the glyph
     // moves with it — the caller hands its MouseArea's `pressed` in

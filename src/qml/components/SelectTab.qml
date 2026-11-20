@@ -48,24 +48,11 @@ Surface {
         : (pill ? "button" : "")
     borderWidth: button && !blank ? 1 : 0
     borderRole: hover && !active ? "borderStrong" : "border"
-    // The app's loading sweep on the pill itself; the words stay readable.
-    Skeleton {
-        objectName: "loading"
-        anchors.fill: parent
-        radius: tab.radius
-        shimmer: true
-        plain: true
-        // the pill's own ink: a band at 0.45 sweeping over a face that is
-        // otherwise the pill's; pulse and still keep a faint ground
-        base: Qt.alpha(txt.resolved, sweeping ? 0 : 0.18)
-        hi: Qt.alpha(txt.resolved, 0.45)
-        visible: tab.loading
-    }
     InkText {
         id: txt
         anchors.centerIn: parent
         text: tab.label
-        opacity: tab.textOpacity
+        opacity: tab.textOpacity * (sheen.item ? (sheen.item as TextSheen).inkScale : 1)
         // a pill reads as a button and keeps its words at full ink; the
         // others dim what is not chosen. SegmentTrack paints the accent under
         // its active tab, so that tab takes textOnAccent; selected ink would
@@ -76,6 +63,15 @@ Surface {
         anchors.verticalCenterOffset: tab.button ? Theme.pressShift(tab.pressed) : 0
         font { pixelSize: Theme.fs(tab.fontSize); family: Theme.fontFamily
                weight: tab.active && !tab.pill ? Theme.weightMedium : tab.weight }
+    }
+    // loading shows on the words, never the box: a picture face's key can sit
+    // anywhere inside it
+    Loader {
+        id: sheen
+        objectName: "loading"
+        active: tab.loading
+        source: "TextSheen.qml"
+        onLoaded: (item as TextSheen).label = txt
     }
     Surface {
         visible: tab.line && tab.active

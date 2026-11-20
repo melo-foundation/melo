@@ -809,7 +809,7 @@ QtObject {
     // them their own. Editors must start a new entry from the inherited entry, not the
     // flat colour, or the fill or contrast is lost.
     readonly property var entryParents: ({ textOverArt: "text", control: "textSoft", controlOff: "borderStrong", controlHover: "text",
-                                           title: "chrome", skeleton: "button", input: "button", buttonHover: "hover", buttonPress: "hover", closeFace: "button", closeFaceHover: "buttonHover", titleButton: "button", titleButtonHover: "buttonHover", titleButtonActive: "buttonActive", titleButtonBorder: "border", titleButtonBorderHover: "borderStrong", titleButtonPress: "buttonPress", tabFace: "button", tabFaceHover: "buttonHover", tabFacePress: "buttonPress", tabFaceActive: "buttonActive", closeFacePress: "buttonPress", buttonDisabled: "button", buttonFocus: "button", inputFocus: "input", accentPress: "accentHover", menuRule: "border", rowAlt: "row", close: "textDim", closeHover: "text", titleGlyph: "textDim", titleGlyphHover: "text", titleGlyphActive: "textOnActive", textOnTitle: "textDim", textOnSelected: "text", textDimOnSelected: "textDim", textOnButton: "text", textDimOnButton: "textDim", textOnActive: "textOnSelected", windowBorder: "borderStrong", windowBorderInner: "windowBorder", windowBorderOuter: "windowBorder", panelHeader: "panel", highlight: "accent",
+                                           title: "chrome", skeleton: "button", input: "button", buttonHover: "hover", buttonPress: "hover", closeFace: "button", closeFaceHover: "buttonHover", titleButton: "button", titleButtonHover: "buttonHover", titleButtonActive: "buttonActive", titleButtonBorder: "border", titleButtonBorderHover: "borderStrong", titleButtonPress: "buttonPress", tabFace: "button", tabFaceHover: "buttonHover", tabFacePress: "buttonPress", tabFaceActive: "buttonActive", roundFace: "button", roundFaceHover: "buttonHover", roundFacePress: "buttonPress", primaryFace: "accent", primaryFaceHover: "accentHover", primaryFacePress: "accentPress", textOnPrimary: "textOnAccent", link: "highlight", lyricCurrent: "text", lyricRest: "textDim", iconFace: "button", iconFaceHover: "buttonHover", iconFacePress: "buttonPress", iconFaceActive: "buttonActive", roundFaceDisabled: "buttonDisabled", mark: "badge", markInk: "badgeInk", newDot: "accent", closeFacePress: "buttonPress", buttonDisabled: "button", buttonFocus: "button", inputFocus: "input", accentPress: "accentHover", menuRule: "border", rowAlt: "row", close: "textDim", closeHover: "text", titleGlyph: "textDim", titleGlyphHover: "text", titleGlyphActive: "textOnActive", textOnTitle: "textDim", textOnSelected: "text", textDimOnSelected: "textDim", textOnButton: "text", textDimOnButton: "textDim", textOnActive: "textOnSelected", windowBorder: "borderStrong", windowBorderInner: "windowBorder", windowBorderOuter: "windowBorder", panelHeader: "panel", highlight: "accent",
                                            scrubber: "accent", graph: "accent", tabLine: "accent",
                                            sliderTrack: "button", sliderFill: "accent", toggleOff: "button", toggleOn: "accent",
                                            buttonActive: "selected", cardSelected: "selected", scrubberTrack: "button",
@@ -1044,6 +1044,8 @@ QtObject {
                   from: effect === "move" ? pair(d.from, span[0]) : num(d.from, span[0]),
                   to: effect === "move" ? pair(d.to, span[1]) : num(d.to, span[1]),
                   rate: num(d.rate, 1), frames: frames,
+                  // whole steps of 1/steps; 0 is none
+                  steps: effect === "frames" ? 0 : Math.max(0, Math.min(256, Math.round(num(d.steps, 0)))),
                   direction: driveDirections.indexOf(d.direction) >= 0 ? String(d.direction) : "right",
                   axis: driveAxes.indexOf(d.axis) >= 0 ? String(d.axis) : "auto" })
     }
@@ -1073,7 +1075,9 @@ QtObject {
     function driveNow(pr, at) {
         const d = driveOf(pr)
         if (!d) return Qt.vector4d(0, 0, 0, 0)
-        const v = at !== undefined ? at : driveValue(d)
+        let v = at !== undefined ? at : driveValue(d)
+        // a step lights once the value reaches it
+        if (d.steps > 0) v = Math.floor(v * d.steps + 1e-6) / d.steps
         if (d.effect === "move")
             return Qt.vector4d(d.from[0] + v * (d.to[0] - d.from[0]), d.from[1] + v * (d.to[1] - d.from[1]), 0, 0)
         if (d.effect === "frames") {
@@ -1389,6 +1393,7 @@ QtObject {
         dialog: "#1a1a1a", menu: "#222222", card: "#1a1a1a", button: "#222222",
         hover: "#333333", selected: "#333333", toast: "#222222", row: "#00000000",
         scrollbar: "#333333", tooltip: "#222222", scrubber: "#cc3333", graph: "#cc3333", tabLine: "#cc3333", highlight: "#cc3333",
+        badge: "#bf000000", badgeInk: "#ffffff", newDot: "#cc3333",
         // the knobs follow nothing, so white is where a theme that names
         // neither leaves them
         sliderKnob: "#ffffff", toggleKnob: "#ffffff", scrubberKnob: "#ffffff"
@@ -1428,7 +1433,7 @@ QtObject {
     readonly property var roleParents: ({ title: "chrome", skeleton: "button", windowBorder: "borderStrong",
                               windowBorderInner: "windowBorder", windowBorderOuter: "windowBorder", panelHeader: "panel", scrubber: "accent", graph: "accent", tabLine: "accent", highlight: "accent",
                               input: "button", buttonHover: "hover", buttonPress: "hover", closeFace: "button", closeFaceHover: "buttonHover",
-                              titleButton: "button", titleButtonHover: "buttonHover", titleButtonActive: "buttonActive", titleButtonBorder: "border", titleButtonBorderHover: "borderStrong", titleButtonPress: "buttonPress", tabFace: "button", tabFaceHover: "buttonHover", tabFacePress: "buttonPress", tabFaceActive: "buttonActive", closeFacePress: "buttonPress", buttonDisabled: "button", buttonFocus: "button", inputFocus: "input", accentPress: "accentHover", menuRule: "border", rowAlt: "row",
+                              titleButton: "button", titleButtonHover: "buttonHover", titleButtonActive: "buttonActive", titleButtonBorder: "border", titleButtonBorderHover: "borderStrong", titleButtonPress: "buttonPress", tabFace: "button", tabFaceHover: "buttonHover", tabFacePress: "buttonPress", tabFaceActive: "buttonActive", roundFace: "button", roundFaceHover: "buttonHover", roundFacePress: "buttonPress", primaryFace: "accent", primaryFaceHover: "accentHover", primaryFacePress: "accentPress", iconFace: "button", iconFaceHover: "buttonHover", iconFacePress: "buttonPress", iconFaceActive: "buttonActive", roundFaceDisabled: "buttonDisabled", mark: "badge", markInk: "badgeInk", newDot: "accent", closeFacePress: "buttonPress", buttonDisabled: "button", buttonFocus: "button", inputFocus: "input", accentPress: "accentHover", menuRule: "border", rowAlt: "row",
                               // A control's parts follow the control: a track is a
                               // button face, a fill is the accent, an active button is
                               // the selected surface.
@@ -1472,6 +1477,15 @@ QtObject {
         return ({ face: face, edge: edge })
     }
     readonly property bool rowFaced: rowKeys.face || rowKeys.edge
+    // the small marks (Live, Short, a song's E) are badges once the palette sets a mark or a badge
+    readonly property bool marksSet: {
+        const pl = p
+        for (const k in pl) {
+            const c = k.charCodeAt(0)
+            if ((c === 109 && k.indexOf("mark") === 0) || (c === 98 && k.indexOf("badge") === 0)) return true
+        }
+        return false
+    }
     readonly property bool partsOn: p["@parts"] === true
     function scoped(name, item) {
         if (!scopedOn || !item) return name
@@ -1698,6 +1712,8 @@ QtObject {
     // a card's duration badge and its words
     readonly property color badge: p.badge !== undefined ? roleColour("badge") : Qt.rgba(0, 0, 0, 0.75)
     readonly property color badgeInk: p.badgeInk !== undefined ? roleColour("badgeInk") : "#ffffff"
+    // a new upload's dot
+    readonly property color newDot: p.newDot !== undefined ? roleColour("newDot") : accent
     // `player`, not `bar`: Theme.bar() is the player bar's SIZE function
     readonly property color player: roleColour("player")
     readonly property color panel: roleColour("panel")
@@ -1716,10 +1732,11 @@ QtObject {
     // Named by prominence. Same shape as a surface role, but only ScrollText honours
     // source or blend; plain Text takes the colour with opacity in its alpha. Ink
     // opacity never takes the master's; the window fade handles that.
-    readonly property var inkRoles: ["text", "textSoft", "textDim", "textFaint", "textOverArt", "textOnAccent", "textOnSelected", "textDimOnSelected", "textOnButton", "textDimOnButton", "textOnActive", "textOnTitle", "close", "closeHover", "titleGlyph", "titleGlyphHover", "titleGlyphActive", "control", "controlOff", "controlHover", "highlight", "checkMark", "textOnHover"]
+    readonly property var inkRoles: ["text", "textSoft", "textDim", "textFaint", "textOverArt", "textOnAccent", "textOnSelected", "textDimOnSelected", "textOnButton", "textDimOnButton", "textOnActive", "textOnTitle", "close", "closeHover", "titleGlyph", "titleGlyphHover", "titleGlyphActive", "control", "controlOff", "controlHover", "highlight", "checkMark", "textOnHover", "textOnPrimary", "link", "markInk", "lyricCurrent", "lyricRest"]
     readonly property var inkFallback: ({
         text: "#e0e0e0", textSoft: "#aaaaaa", textDim: "#888888", textFaint: "#666666",
-        textOnAccent: "#ffffff"   // the words on an accent button: white, whatever the text is
+        textOnAccent: "#ffffff",   // the words on an accent button: white, whatever the text is
+        badgeInk: "#ffffff"
     })
     // Over artwork the halo is on by default: the over-artwork ink's default
     // effect is an adaptive outline, the inverse of the words, which a theme
@@ -1728,7 +1745,16 @@ QtObject {
         textOverArt: { kind: "outline", size: 1, soft: 0, dx: 0, dy: 0,
                        colour: { source: "adaptive" }, opacity: 0.85 }
     })
+    // inks added after themes were written that take their parent's whole ink, opacity included
+    readonly property var inkParents: ({ textOnPrimary: "textOnAccent", link: "highlight", markInk: "badgeInk",
+                                         lyricCurrent: "text", lyricRest: "textDim" })
     function inkFrom(pal, opacities, name) {
+        const up = inkParents[name]
+        if (up !== undefined && pal[name] === undefined) {
+            const inherited = inkFrom(pal, opacities, up)
+            if (opacities[name] !== undefined) inherited.opacity = opacities[name]
+            return inherited
+        }
         // A blue title bar needs white captions without whitening library
         // labels. Unset, it takes textDim's whole ink and opacity.
         if (name === "textOnTitle" && pal[name] === undefined) {
@@ -1889,6 +1915,7 @@ QtObject {
     readonly property color controlHover: inkColour("controlHover")
     readonly property color checkMark: inkColour("checkMark")
     readonly property color textOnAccent: inkColour("textOnAccent")
+    readonly property color textOnPrimary: inkColour("textOnPrimary")
     readonly property color textOnSelected: inkColour("textOnSelected")
     readonly property color textDimOnSelected: inkColour("textDimOnSelected")
     readonly property color textOnButton: inkColour("textOnButton")
@@ -1902,6 +1929,10 @@ QtObject {
     readonly property color titleGlyphHover: inkColour("titleGlyphHover")
     readonly property color titleGlyphActive: inkColour("titleGlyphActive")
     readonly property color highlight: inkColour("highlight")
+    readonly property color link: inkColour("link")
+    readonly property color markInk: inkColour("markInk")
+    readonly property color lyricCurrent: inkColour("lyricCurrent")
+    readonly property color lyricRest: inkColour("lyricRest")
 
     readonly property color accent: colorOf(p.accent, "#cc3333")
     // What reads on top of a filled chip. Text on the accent — or on any
@@ -2029,10 +2060,6 @@ QtObject {
             if (active === true) return "titleButtonActive"
             return hovered ? "titleButtonHover" : "titleButton"
         }
-        // The primary one keeps its colour while held. Turning the accent
-        // grey under the finger loses the one thing it is there to say —
-        // which button the dialog wants. It still sinks: `pressShift` is the
-        // caller's, and the shift is what says the press landed.
         // A tab's or chip's face is a choice that can be on, so it has faces of
         // its own, which follow the button's until a theme sets them
         if (kind === "tab" && disabled !== true) {
@@ -2040,6 +2067,27 @@ QtObject {
             if (active === true) return "tabFaceActive"
             if (hovered) return "tabFaceHover"
             if (focused !== true) return "tabFace"
+        }
+        // an icon toggle (a page's layout, the search filters, the visualizer's
+        // settings) has faces of its own, which follow the button's until set
+        if (kind === "icon" && disabled !== true) {
+            if (pressed === true && pressStyle !== "none") return "iconFacePress"
+            if (active === true) return "iconFaceActive"
+            if (hovered) return "iconFaceHover"
+            if (focused !== true) return "iconFace"
+        }
+        // a round button (an icon in a disc) has faces of its own, which
+        // follow the button's until a theme sets them
+        if (kind === "round" && disabled === true) return "roundFaceDisabled"
+        if (kind === "round" && focused !== true) {
+            if (pressed === true && pressStyle !== "none") return "roundFacePress"
+            return hovered ? "roundFaceHover" : "roundFace"
+        }
+        // A primary push button has faces of its own, which follow the accent's.
+        // Held, it never greys: the press face follows accentHover until set.
+        if (kind === "primary") {
+            if (pressed === true && hovered && pressStyle !== "none") return "primaryFacePress"
+            return hovered ? "primaryFaceHover" : "primaryFace"
         }
         if (kind === "accent") return hovered ? "accentHover" : "accent"
         // a dropdown drawn as an input keeps the input's face: it is a field,

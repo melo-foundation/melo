@@ -108,14 +108,20 @@ var ELEMENTS = [
                   { value: "shimmer", label: "Shimmer" }, { value: "pulse", label: "Pulse" }, { value: "still", label: "Still" } ] } ] },
 
     { id: "listRow", label: "List row", parent: "window",
-      roles: [ { r: "hover", l: "Hover" }, { r: "selected", l: "Selected" }, { r: "textOnSelected", l: "Selected text" }, { r: "textDimOnSelected", l: "Selected subtitle" },
+      roles: [ { r: "row", l: "Face" }, { r: "rowAlt", l: "Alternate face" }, { r: "hover", l: "Hover" }, { r: "selected", l: "Selected" }, { r: "textOnSelected", l: "Selected text" }, { r: "textDimOnSelected", l: "Selected subtitle" },
                { r: "text", l: "Title" }, { r: "textDim", l: "Subtitle" }, { r: "highlight", l: "Highlight" } ],
       keys: [ { k: "insets", sub: "row", l: "Inset", kind: "inset" } ] },
 
     { id: "button", label: "Button", parent: "window",
       roles: [ { r: "button", l: "Face" }, { r: "buttonHover", l: "Hover" }, { r: "buttonPress", l: "Press" },
                { r: "buttonActive", l: "Active" }, { r: "buttonDisabled", l: "Disabled" }, { r: "buttonFocus", l: "Focus" }, { r: "border", l: "Border" }, { r: "borderStrong", l: "Border hover" },
-               { r: "textOnButton", l: "Text" }, { r: "textDimOnButton", l: "Subtitle" } ],
+               { r: "textOnButton", l: "Text" }, { r: "textDimOnButton", l: "Subtitle" },
+               { r: "primaryFace", l: "Primary" }, { r: "primaryFaceHover", l: "Primary hover" },
+               { r: "primaryFacePress", l: "Primary press" }, { r: "textOnPrimary", l: "Primary text" },
+               { r: "iconFace", l: "Icon toggle" }, { r: "iconFaceHover", l: "Icon toggle hover" },
+               { r: "iconFacePress", l: "Icon toggle press" }, { r: "iconFaceActive", l: "Icon toggle on" },
+               { r: "roundFace", l: "Round" }, { r: "roundFaceHover", l: "Round hover" },
+               { r: "roundFacePress", l: "Round press" }, { r: "roundFaceDisabled", l: "Round disabled" } ],
       keys: [ { k: "buttonHeight", l: "Height", kind: "slider", from: 16, to: 40, step: 1 },
               { k: "iconButtonSize", l: "Icon button size", kind: "slider", from: 18, to: 44, step: 1 },
               { k: "glyphSize", l: "Glyph size", kind: "slider", from: 8, to: 28, step: 1 },
@@ -262,7 +268,11 @@ var ROLE_LABELS = {
     buttonHover: "Button hover", buttonPress: "Button press", buttonActive: "Button active",
     closeFace: "Close face", closeFaceHover: "Close face hover", titleButton: "Title bar button",
     titleButtonHover: "Title bar button hover", tabFace: "Tab face", tabFaceHover: "Tab face hover",
-    tabFacePress: "Tab face press", tabFaceActive: "Tab face on", selected: "Selected", sliderTrack: "Slider track",
+    tabFacePress: "Tab face press", tabFaceActive: "Tab face on", roundFace: "Round button",
+    roundFaceHover: "Round button hover", roundFacePress: "Round button press", roundFaceDisabled: "Round button disabled", primaryFace: "Primary button",
+    primaryFaceHover: "Primary button hover", primaryFacePress: "Primary button press",
+    textOnPrimary: "Text on primary button", iconFace: "Icon toggle", iconFaceHover: "Icon toggle hover",
+    iconFacePress: "Icon toggle press", iconFaceActive: "Icon toggle on", selected: "Selected", sliderTrack: "Slider track",
     sliderFill: "Slider fill", sliderKnob: "Slider knob", volumeTrack: "Volume track",
     volumeFill: "Volume fill", volumeKnob: "Volume knob", toggleOff: "Toggle off", toggleOn: "Toggle on",
     toggleKnob: "Toggle knob", checkBox: "Checkbox", checkBoxOn: "Checkbox on",
@@ -276,7 +286,9 @@ var ROLE_LABELS = {
     controlHover: "Controls hover", textOnAccent: "Text on accent", textOnSelected: "Text on selected", textDimOnSelected: "Text dim on selected", textOnButton: "Text on button", textDimOnButton: "Text dim on button",
     textOnActive: "Text on active", textOnTitle: "Text on title bar", close: "Close",
     closeHover: "Close hover", titleGlyph: "Title bar glyphs", titleGlyphHover: "Title bar glyphs hover",
-    highlight: "Highlight", checkMark: "Check mark", graph: "Graph", danger: "Danger"
+    highlight: "Highlight", checkMark: "Check mark", row: "Row", rowAlt: "Row alternate",
+    badge: "Duration badge", badgeInk: "Duration badge text", mark: "Mark", markInk: "Mark text",
+    newDot: "New upload dot", link: "Link", lyricCurrent: "Lyrics, current line", lyricRest: "Lyrics", graph: "Graph", danger: "Danger"
 }
 function roleLabel(r) { return ROLE_LABELS[r] !== undefined ? ROLE_LABELS[r] : r }
 

@@ -306,6 +306,18 @@ private slots:
         QCOMPARE(ThemeFormat::resolveTree(cls, {})["buttonHover@row"].toString(), QStringLiteral("#dd0000"));
     }
 
+    // a primary button follows the accent in a scope, as unscoped
+    void primaryFollowsTheAccentInAScope() {
+        const QJsonObject raw{{"accent", "#cc3333"}, {"accent@subs.find", "#202020"},
+                              {"textOnAccent@subs.find", "#eeeeee"}};
+        const QJsonObject out = ThemeFormat::resolveTree(raw, {});
+        QCOMPARE(out["primaryFace@subs.find"].toString(), QStringLiteral("#202020"));
+        QCOMPARE(out["textOnPrimary@subs.find"].toString(), QStringLiteral("#eeeeee"));
+        QCOMPARE(ThemeFormat::nodeOf("primaryFacePress"), QStringLiteral("Accent.Primary:press"));
+        QCOMPARE(ThemeFormat::kindChain("primaryFacePress"),
+                 (QStringList{"primaryFacePress", "accentPress", "accentHover"}));
+    }
+
     void lineInDialogIsGrey() {
         const QJsonObject raw{{"border", "#3a4260"}, {"Line@dialog", "#999999"}};
         const QJsonObject out = ThemeFormat::resolveTree(raw, {});

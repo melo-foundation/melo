@@ -2353,7 +2353,7 @@ Window {
                 // border at rest, the hover surface under the pointer, the
                 // active face while the filter row is open, the accent border
                 // when a filter is set
-                role: Theme.faceOf("button", ftMa.containsMouse, ftMa.pressed, root.showFilters)
+                role: Theme.faceOf("icon", ftMa.containsMouse, ftMa.pressed, root.showFilters)
                 borderWidth: 1
                 borderRole: root.hasFilters ? "accent"
                           // open already: the pointer does not brighten its edge
@@ -2768,7 +2768,7 @@ Window {
                                 anchors.top: parent.top
                                 anchors.right: parent.right
                                 anchors.margins: Theme.gap(10)
-                                framed: true
+                                framed: true; face: "icon"
                                 name: "settings"; size: Theme.glyph(16)
                                 active: vizConfigPanel.visible
                                 ink: active ? "textOnActive" : "text"
@@ -3942,13 +3942,22 @@ Window {
     function submitSearch(text, fresh) {
         if (!text.length) return
         const r = SearchNav.enter({ view: PlayerState.view, origin: root.searchOrigin,
-                                    playlistReturnView: root.playlistReturnView, shown: root.searchKey },
+                                    playlistReturnView: root.playlistReturnView, channelReturnView: root.channelReturnView, shown: root.searchKey },
                                   SearchNav.key(text, root.buildFilters()), fresh,
                                   searchResults.count > 0, searchInput.searching)
         root.searchOrigin = r.origin
         PlayerState.view = r.view
         // placeholder rows morph in place when results arrive
         if (r.search) root.startSearch(text)
+    }
+    property bool inSearch: false
+    Connections {
+        target: PlayerState
+        function onViewChanged() {
+            const now = SearchNav.inSearch(PlayerState.view, root.playlistReturnView, root.channelReturnView)
+            if (root.inSearch && !now) searchInput.text = ""
+            root.inSearch = now
+        }
     }
     function goBack() {
         const v = SearchNav.backFrom(PlayerState.view, root.searchOrigin, root.playlistReturnView, PlayerState.hasTrack)

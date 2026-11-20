@@ -5,6 +5,8 @@ import "../.."
 // The facts as a list: label left, value right, a hairline between.
 Column {
     id: root
+    readonly property string themeScope: "np.facts"
+    readonly property string themeLabel: "Facts"
     property var np
     property int labelSize: 12
     property int valueSize: 12

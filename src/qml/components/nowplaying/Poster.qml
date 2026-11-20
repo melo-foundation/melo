@@ -827,7 +827,9 @@ Item {
         px: 22
         subPx: 13
         subCentre: s.q          // left at its own stop, centred by the handover
-        boxW: Math.min(s.width - s.sleeveX - GridUi.padRight - 30, 460)
+        // wide, it stops short of the reading column as the poster copy does
+        boxW: Math.max(160, Math.min(s.width - s.sleeveX - GridUi.padRight - 30, 460,
+                                     s.stacked ? Infinity : side.x - s.headX - 24))
         // Travels to sit exactly where the classic copy's text lands, so the
         // two are the same words at the same size in the same place while they
         // swap — the dissolve has nothing left to give away.

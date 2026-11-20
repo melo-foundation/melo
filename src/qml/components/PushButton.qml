@@ -1,16 +1,17 @@
 import QtQuick
 import ".."
 
-// A push button: a word on a framed face, or on the accent when it is the one a
+// A push button: a word on a framed face, or on the primary face when it is the one a
 // dialog wants pressed. Sites give the word and the click; height, faces and press
 // live here. Disabled, the faces do not light up under the pointer either, since
 // that would promise a press that will not happen.
 Surface {
     id: root
     property string label
-    property bool accent: false        // the primary one: the accent face
+    property bool round: false         // an icon in a disc: the round faces
+    property bool accent: false        // the primary one: the primary faces
     property bool active: false        // this one is ON
-    property string ink: accent ? "textOnAccent" : (active ? "textOnActive" : "textOnButton")
+    property string ink: accent ? "textOnPrimary" : (active ? "textOnActive" : "textOnButton")
     // Delete, reset: the label in the danger colour. `danger` is a colour
     // role, not an ink, so it binds the label's color.
     property bool danger: false
@@ -27,8 +28,8 @@ Surface {
     implicitWidth: lbl.implicitWidth + pad
     implicitHeight: Theme.btnH
     radius: Theme.radiusMd
-    role: accent ? Theme.faceOf("accent", hovered, held)
-                 : Theme.faceOf("button", hovered, held, active, !root.enabled, root.activeFocus)
+    role: accent ? Theme.faceOf("primary", hovered, held)
+                 : Theme.faceOf(round ? "round" : "button", hovered, held, active, !root.enabled, root.activeFocus)
     // the accent IS the edge; a framed one takes the border that reacts —
     // and one that is already on does not react at all
     borderWidth: accent ? 0 : 1

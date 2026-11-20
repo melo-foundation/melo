@@ -245,6 +245,31 @@ Item {
             cv.linkMenu.disconnect(f)
         }
 
+        // a channel's links take the link ink, highlight's until set; a song's E is a mark
+        function test_links_and_marks() {
+            openOasis()
+            const links = find(cv, "channelLinks")
+            verify(links)
+            let link = null
+            ;(function walk(it) { if (!link && it.text === "Website") link = it; for (const c of it.children) walk(c) })(links)
+            verify(link)
+            compare(link.ink, "link")
+            compare(link.color, Theme.highlight)
+            const r = createTemporaryObject(rowComp, rootItem, { title: "E song", explicit_: true, width: 400 })
+            const e = findChild(r, "explicitBadge")
+            compare(e.role, "button")
+            compare(e.borderWidth, 0)
+            const before = Object.assign({}, Theme.p)
+            Theme.p.highlight = "#00ff00"; Theme.p.link = "#123456"; Theme.p.mark = "#202020"; Theme.p.markInk = "#ffaa00"
+            Theme.pChanged(); wait(20)
+            compare(link.color, Qt.color("#123456"))
+            compare(e.role, "mark")
+            compare(e.color, Qt.color("#202020"))
+            compare(e.children[e.children.length - 1].color, Qt.color("#ffaa00"))
+            for (const k in Theme.p) delete Theme.p[k]
+            Object.assign(Theme.p, before); Theme.pChanged(); wait(20)
+        }
+
         function test_back_walks_opened_creators_first() {
             let backs = 0
             const f = () => backs++

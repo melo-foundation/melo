@@ -1,5 +1,6 @@
 import QtQuick
 import ".."
+import "attach.js" as Attach
 
 // One song or video on the channel page, as Library's list rows are: cover,
 // title over "artists · album", plays and length at the row's end; compact,
@@ -36,8 +37,13 @@ Surface {
     readonly property string meta: [artistLine, album].filter((s) => s.length).join(" · ")
 
     height: Theme.sp(compact ? 26 : GridUi.rowH(width))
+    readonly property string themeElement: "listRow"
+    readonly property string themeScope: "row"
     radius: Theme.radiusMd
     role: current ? "selected" : !placeholder && hovered ? "hover" : ""
+    readonly property bool faced: Theme.rowFaced
+    onFacedChanged: Attach.sync(row, faced, "RowFace.qml", "rowFace")
+    Component.onCompleted: Attach.sync(row, faced, "RowFace.qml", "rowFace")
 
     function fmtDur(s) {
         if (!s) return ""
@@ -218,13 +224,16 @@ Surface {
 
     // YouTube Music's E
     component Badge: Surface {
+        id: eBox
         objectName: "explicitBadge"
         visible: row.explicit_ && !row.placeholder
         anchors.leftMargin: Theme.gap(6)
         width: Theme.sp(14); height: width
         radius: Theme.radiusSm
-        role: "button"
-        InkText { anchors.centerIn: parent; text: "E"; ink: "textDim"
+        role: Theme.marksSet ? "mark" : "button"
+        borderWidth: Theme.marksSet && Theme.edgeKey("mark", eBox).length > 0 ? 1 : 0
+        borderRole: "border"
+        InkText { anchors.centerIn: parent; text: "E"; ink: Theme.marksSet ? "markInk" : "textDim"
                   font { pixelSize: Theme.fs(9); weight: Theme.weightBold; family: Theme.fontFamily } }
     }
 

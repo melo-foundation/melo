@@ -59,9 +59,8 @@ Item {
         const l = Qt.lighter(Qt.rgba(base.r, base.g, base.b, 1), 1.45)
         return Qt.rgba(l.r, l.g, l.b, Math.min(1, base.a * 1.15))
     }
-    // only a role that would blend gets a Surface built; `plain` never builds one
-    property bool plain: false
-    readonly property bool styled: !plain && Theme.skeletonStyled
+    // only a role that would blend gets a Surface built
+    readonly property bool styled: Theme.skeletonStyled
     readonly property real sheenPos: moving ? SkeletonClock.sheen : -0.3
     function cl(p) { return Math.max(0, Math.min(1, p)) }
 

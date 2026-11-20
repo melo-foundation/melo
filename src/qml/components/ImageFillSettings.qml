@@ -37,7 +37,7 @@ Column {
 
     // the picture's drive as edited, whole (Theme.driveOf), or null
     readonly property var drive: picker ? Theme.driveOf(picker.stOwn) : null
-    // Writes one key of `drive`; "by" "" takes the drive off. A new effect or frame
+    // Writes one key of `drive`; "by" "" takes the drive off, null drops the key. A new effect or frame
     // count starts from its own range.
     function setDrive(key, value) {
         if (!picker) return
@@ -47,7 +47,7 @@ Column {
         else {
             const d = Object.assign({ by: "volume" }, o.drive && typeof o.drive === "object" ? o.drive : ({}))
             if (JSON.stringify(d[key]) === JSON.stringify(value)) return
-            d[key] = value
+            if (value === null) delete d[key]; else d[key] = value
             if (key === "effect" || key === "frames") { delete d.from; delete d.to }
             o.drive = d
         }
@@ -415,5 +415,32 @@ Column {
         label: "rate"; key: "rate"
         from: -4; to: 4; step: 0.05; unit: "/s"
         value: root.drive ? root.drive.rate : 1
+    }
+    Row {
+        width: parent.width
+        visible: root.drive !== null && root.drive.effect !== "frames"
+        spacing: Theme.gap(3)
+        InkText { width: Theme.ctl(52); height: Theme.ctl(23); verticalAlignment: Text.AlignVCenter
+                  text: "steps"; ink: "textDim"; font.pixelSize: Theme.fs(11) }
+        Surface {
+            width: Theme.ctl(52); height: Theme.ctl(23)
+            role: stepsIn.activeFocus ? "inputFocus" : "input"; borderRole: stepsIn.activeFocus ? "borderStrong" : "border"; borderWidth: 1
+            radius: Theme.radiusSm
+            TextInput {
+                id: stepsIn
+                objectName: "drive_steps"
+                anchors.fill: parent; anchors.margins: Theme.gap(4)
+                verticalAlignment: TextInput.AlignVCenter
+                color: Theme.text; selectionColor: Theme.accent; selectedTextColor: Theme.textOnAccent
+                font.family: Theme.fontFamily; font.pixelSize: Theme.fs(11)
+                selectByMouse: true
+                validator: RegularExpressionValidator { regularExpression: /^$|^([1-9][0-9]?|1[0-9][0-9]|2[0-4][0-9]|25[0-6])$/ }
+                Accessible.name: "steps"
+                readonly property string held: root.drive && root.drive.steps > 0 ? String(root.drive.steps) : ""
+                onTextEdited: if (acceptableInput) root.setDrive("steps", text.length ? Number(text) : null)
+                onEditingFinished: text = held
+                Binding { target: stepsIn; property: "text"; when: !stepsIn.activeFocus; value: stepsIn.held }
+            }
+        }
     }
 }

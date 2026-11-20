@@ -49,7 +49,8 @@ function channelActs(row, ctx) {
     const acts = []
     const key = "c:" + row.channelId
     const ch = { id: row.channelId, name: row.label, avatar: row.avatar || "" }
-    acts.push({ label: "Play all", act: () => ctx.play(ctx.reader.playAllTracks(key)) })
+    acts.push({ label: "Play all", act: () => ctx.play(ctx.reader.playAllTracks(key)) },
+        { label: "Shuffle all", act: () => ctx.play(ctx.reader.playAllTracks(key), true) })
     if (row.count > 0) {
         acts.push({ label: "Play all new", act: () => ctx.play(ctx.reader.newTracks(key)) })
         acts.push({ label: "Mark all seen", act: () => ctx.reader.markSeenIn(key) })
@@ -85,7 +86,8 @@ function channelActs(row, ctx) {
 
 // The menu of the All row
 function allActs(row, ctx) {
-    const acts = [{ label: "Play all", act: () => ctx.play(ctx.reader.playAllTracks("all")) }]
+    const acts = [{ label: "Play all", act: () => ctx.play(ctx.reader.playAllTracks("all")) },
+        { label: "Shuffle all", act: () => ctx.play(ctx.reader.playAllTracks("all"), true) }]
     if (row.count > 0) {
         acts.push({ label: "Play all new", act: () => ctx.play(ctx.reader.newTracks("all")) })
         acts.push({ label: "Mark all seen", act: () => ctx.reader.markSeenIn("all") })
@@ -104,7 +106,8 @@ function moveList(ctx, ch, to) {
 function groupActs(row, index, ctx) {
     const acts = []
     const key = "g:" + row.groupId
-    acts.push({ label: "Play all", act: () => ctx.play(ctx.reader.playAllTracks(key)) })
+    acts.push({ label: "Play all", act: () => ctx.play(ctx.reader.playAllTracks(key)) },
+        { label: "Shuffle all", act: () => ctx.play(ctx.reader.playAllTracks(key), true) })
     if (row.count > 0) {
         acts.push({ label: "Play all new", act: () => ctx.play(ctx.reader.newTracks(key)) })
         acts.push({ label: "Mark all seen", act: () => ctx.reader.markSeenIn(key) })

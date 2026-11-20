@@ -126,7 +126,8 @@ Rectangle {
                     return m + ":" + String(s % 60).padStart(2, "0")
                 }
                 color: Theme.badgeInk
-                font { pixelSize: Theme.fs(10); family: Theme.fontFamily }
+                // medium at least, as YouTube's: a light face thins out over a picture
+                font { pixelSize: Theme.fs(10); family: Theme.fontFamily; weight: Math.max(Font.Medium, Theme.weightMedium) }
             }
         }
     }

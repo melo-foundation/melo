@@ -25,7 +25,7 @@ Row {
         // its face's square when it has one, so buttonGap is the whole gap
         width: lt.framed || lt.active ? Theme.iconBtn : Theme.ctl(26); height: width
         radius: Theme.radiusMd
-        role: lt.active || lt.framed ? Theme.faceOf("button", ma.containsMouse, ma.pressed, lt.active)
+        role: lt.active || lt.framed ? Theme.faceOf("icon", ma.containsMouse, ma.pressed, lt.active)
              : ma.containsMouse ? "hover" : ""
         borderWidth: lt.framed ? 1 : 0
         borderRole: ma.containsMouse && !lt.active ? "borderStrong" : "border"
