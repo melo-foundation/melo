@@ -104,36 +104,6 @@ export function refreshInBackground(force: boolean): Promise<void> {
     });
 }
 
-// a row without its other ids is resolved once, one at a time; a failure waits an hour
-const LINK_RETRY_MS = 60 * 60_000;
-const linkFailed = new Map<string, number>();
-let linking: Promise<void> | null = null;
-type Resolve = (id: string) => Promise<{ ids: subs.LinkedIds }>;
-
-/** Learns the other ids of every row that came without them, then announces the list. */
-export function linkRows(rows: subs.SubscriptionRow[], resolve: Resolve = async (id) => (await resolveFull(id, who())).creator): Promise<void> {
-  if (linking) return linking;
-  const now = Date.now();
-  const todo = subs.unlinked(rows).filter((id) => now - (linkFailed.get(id) ?? -Infinity) > LINK_RETRY_MS);
-  if (!todo.length) return Promise.resolve();
-  linking = (async () => {
-    let learnt = 0;
-    for (const id of todo) {
-      try {
-        const c = await resolve(id);
-        const ids: subs.LinkedIds = {};
-        for (const k of ["oac", "topic", "artist"] as const) if (c.ids[k] && c.ids[k] !== id) ids[k] = c.ids[k];
-        subs.setLinks(id, ids);
-        if (Object.keys(ids).length) learnt++;
-      } catch { linkFailed.set(id, Date.now()); }
-    }
-    if (learnt) changed();
-  })().finally(() => { linking = null; });
-  return linking;
-}
-/** @internal tests */
-export function forgetLinkingForTest(): void { linkFailed.clear(); linking = null; }
-
 function channelOf(c: any): subs.StoredChannel {
   const id = String(c?.id ?? c?.channelId ?? "");
   if (!/^UC[\w-]{22}$/.test(id)) throw new Error("not a channel id");
@@ -170,8 +140,6 @@ async function flow(raw: unknown, on: boolean, rawTarget: unknown): Promise<{ ok
       if (!ok) return { ok: false, error: "YouTube did not take it" };
       yt.patchYoutubeList(id.key, yes ? ch : { ...ch, id: real }, yes);
       if (yes) subs.unhide(id.key, subs.idsOf(ch));
-      // off YouTube is off in melo too: melo's own copy under it would keep it subscribed
-      else for (const i of new Set([real, ...subs.idsOf(ch)])) subs.removeChannel(id.key, i);
       break;
     }
     case "unhide": subs.unhide(id.key, [...subs.idsOf(ch), real]); break;
@@ -219,9 +187,7 @@ export function registerSubscriptionHandlers(): void {
   method("subs/list", async ({ fresh }) => {
     const id = currentIdentity();
     const real = await youtubeList(id, fresh === true);
-    const rows = subs.rowsFor(id, real?.channels ?? null);
-    void linkRows(rows);
-    return { identity: id, signedIn: real !== null, youtubeAt: real?.at ?? 0, rows };
+    return { identity: id, signedIn: real !== null, youtubeAt: real?.at ?? 0, rows: subs.rowsFor(id, real?.channels ?? null) };
   });
   // on YouTube itself, one channel; the copy of the real list follows
   method("subs/youtubeSet", async ({ channel, on }) => {

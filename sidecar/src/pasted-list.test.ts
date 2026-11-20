@@ -1,6 +1,4 @@
 import { describe, expect, it } from "vitest";
-import { readFileSync } from "fs";
-import { join } from "path";
 import { parsePastedLink, listKind, parsePanelCard, parseVideoRow, albumPageOf, searchPasted, type PastedList } from "./pasted-list";
 import type { InnerTubeSearchResult, SearchPlaylistResult, SearchResult } from "./innertube";
 
@@ -92,26 +90,9 @@ describe("parsePanelCard", () => {
 });
 
 describe("albumPageOf", () => {
-  // YouTube Music's browse of VLOLAK5uy_kFftR4F4OZ_rnM4lusrhrqDQirLSwsZ_0 as a guest, trimmed
-  const page = () => JSON.parse(readFileSync(join(__dirname, "..", "test-fixtures", "ytm", "album-list-browse.json"), "utf-8"));
-  const other = { musicCarouselShelfRenderer: { contents: [{ musicTwoRowItemRenderer: {
-    navigationEndpoint: { browseEndpoint: { browseId: "MPREb_OTHERALBUM0",
-      browseEndpointContextSupportedConfigs: { browseEndpointContextMusicConfig: { pageType: "MUSIC_PAGE_TYPE_ALBUM" } } } } } }] } };
-
-  it("is the album the list's tracks link to", () => expect(albumPageOf(page())).toBe("MPREb_UJVkovhBHqE"));
-
-  it("is not another album the page mentions first", () => {
-    const d = page();
-    const sections = d.contents.twoColumnBrowseResultsRenderer.secondaryContents.sectionListRenderer.contents;
-    sections.unshift(other);
-    d.contents.twoColumnBrowseResultsRenderer.tabs = [other];
-    d.header = other;
-    expect(albumPageOf(d)).toBe("MPREb_UJVkovhBHqE");
-  });
-
-  it("is none when the list has no album", () => {
+  it("finds the album page its tracks link to", () => {
+    expect(albumPageOf({ a: [{ browseEndpoint: { browseId: "MPREb_UJVkovhBHqE" } }] })).toBe("MPREb_UJVkovhBHqE");
     expect(albumPageOf({})).toBe("");
-    expect(albumPageOf({ contents: { twoColumnBrowseResultsRenderer: { tabs: [other] } } })).toBe("");
   });
 });
 

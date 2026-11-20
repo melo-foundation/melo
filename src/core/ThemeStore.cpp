@@ -158,8 +158,7 @@ static QList<QJsonObject> builtInThemes() {
         {"selected", "#333333"}, {"toast", "#222222"}, {"scrollbar", "#333333"},
         {"tooltip", "#222222"}, {"text", "#e0e0e0"}, {"textSoft", "#aaaaaa"},
         {"textDim", "#888888"}, {"textFaint", "#666666"}, {"accent", "systemaccent:#cc3333"},
-        {"accentHover", "systemaccent:#dd4444"}, {"border", "#2a2a2a"}, {"borderStrong", "#444444"},
-        {"highlight", "#e05252"}});
+        {"accentHover", "systemaccent:#dd4444"}, {"border", "#2a2a2a"}, {"borderStrong", "#444444"}});
     const QJsonObject lightPalette = jpal({
         {"window", "#f5f5f5"}, {"chrome", "#ebebeb"}, {"player", "#e0e0e0"},
         {"panel", "#ebebeb"}, {"dialog", "#e0e0e0"}, {"menu", "#d6d6d6"},
@@ -187,8 +186,7 @@ static QList<QJsonObject> builtInThemes() {
         {"selected", "#283848"}, {"toast", "#1a2535"}, {"scrollbar", "#283848"},
         {"tooltip", "#1a2535"}, {"text", "#d8e0ec"}, {"textSoft", "#99a5b4"},
         {"textDim", "#7a8899"}, {"textFaint", "#566070"}, {"accent", "#4a9eff"},
-        {"accentHover", "#6ab0ff"}, {"border", "#1e2a3a"}, {"borderStrong", "#334466"},
-        {"textOnAccent", "#0a1018"}});
+        {"accentHover", "#6ab0ff"}, {"border", "#1e2a3a"}, {"borderStrong", "#334466"}});
     const QJsonObject lightBluePalette = jpal({
         {"window", "#eef2f8"}, {"chrome", "#e4eaf2"}, {"player", "#d8e0ec"},
         {"panel", "#e4eaf2"}, {"dialog", "#d8e0ec"}, {"menu", "#ccd6e4"},
@@ -196,8 +194,7 @@ static QList<QJsonObject> builtInThemes() {
         {"selected", "#b8c8dc"}, {"toast", "#ccd6e4"}, {"scrollbar", "#b8c8dc"},
         {"tooltip", "#ccd6e4"}, {"text", "#1a2030"}, {"textSoft", "#607080"},
         {"textDim", "#506070"}, {"textFaint", "#8090a0"}, {"accent", "#2870cc"},
-        {"accentHover", "#1e5caa"}, {"border", "#c0cce0"}, {"borderStrong", "#a0b4cc"},
-        {"highlight", "#1e5caa"}});
+        {"accentHover", "#1e5caa"}, {"border", "#c0cce0"}, {"borderStrong", "#a0b4cc"}});
 
     // the see-through built-ins keep their words legible with an outline on
     // the text ink: adaptive, so it is the words' own inverse on any palette
@@ -249,8 +246,7 @@ static QList<QJsonObject> builtInThemes() {
         {"selected", "#402838"}, {"toast", "#2e1a24"}, {"scrollbar", "#402838"},
         {"tooltip", "#2e1a24"}, {"text", "#ece0e4"}, {"textSoft", "#b4909a"},
         {"textDim", "#99808a"}, {"textFaint", "#705060"}, {"accent", "#e06088"},
-        {"accentHover", "#e880a0"}, {"border", "#301a24"}, {"borderStrong", "#503040"},
-        {"textOnAccent", "#150a10"}}),
+        {"accentHover", "#e880a0"}, {"border", "#301a24"}, {"borderStrong", "#503040"}}),
            merged(glassy, {{"opacityScale", 0.5}})),
         // dark solid
         mk("dark-solid", "Dark", darkPalette, solid),
@@ -261,8 +257,7 @@ static QList<QJsonObject> builtInThemes() {
         {"selected", "#222222"}, {"toast", "#161616"}, {"scrollbar", "#222222"},
         {"tooltip", "#161616"}, {"text", "#e0e0e0"}, {"textSoft", "#999999"},
         {"textDim", "#777777"}, {"textFaint", "#555555"}, {"accent", "#cc3333"},
-        {"accentHover", "#dd4444"}, {"border", "#1a1a1a"}, {"borderStrong", "#333333"},
-        {"highlight", "#e05252"}}),
+        {"accentHover", "#dd4444"}, {"border", "#1a1a1a"}, {"borderStrong", "#333333"}}),
            solid),
         mk("charcoal", "Charcoal", jpal({
         {"window", "#1c1a18"}, {"chrome", "#222018"}, {"player", "#2a2820"},
@@ -271,8 +266,7 @@ static QList<QJsonObject> builtInThemes() {
         {"selected", "#443e34"}, {"toast", "#343028"}, {"scrollbar", "#443e34"},
         {"tooltip", "#343028"}, {"text", "#d8d0c8"}, {"textSoft", "#a89888"},
         {"textDim", "#908880"}, {"textFaint", "#686058"}, {"accent", "#e07838"},
-        {"accentHover", "#e89050"}, {"border", "#302c24"}, {"borderStrong", "#504838"},
-        {"textOnAccent", "#1c1a18"}}),
+        {"accentHover", "#e89050"}, {"border", "#302c24"}, {"borderStrong", "#504838"}}),
            solid),
         mk("forest", "Forest", jpal({
         {"window", "#0c120c"}, {"chrome", "#101810"}, {"player", "#162016"},
@@ -281,8 +275,7 @@ static QList<QJsonObject> builtInThemes() {
         {"selected", "#2c3c2c"}, {"toast", "#1e2a1e"}, {"scrollbar", "#2c3c2c"},
         {"tooltip", "#1e2a1e"}, {"text", "#d8e4d8"}, {"textSoft", "#98b090"},
         {"textDim", "#80987a"}, {"textFaint", "#58705a"}, {"accent", "#4daa5c"},
-        {"accentHover", "#60c070"}, {"border", "#1e2c1e"}, {"borderStrong", "#385038"},
-        {"textOnAccent", "#0c120c"}}),
+        {"accentHover", "#60c070"}, {"border", "#1e2c1e"}, {"borderStrong", "#385038"}}),
            solid),
         // dark transparent
         mk("dark-transparent", "Dark Transparent", outlined(darkPalette), transparent),

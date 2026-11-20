@@ -120,7 +120,7 @@ Item {
         border.width: 1; border.color: Theme.border
         // melo's own mark, not a theme's glyph: themes draw the player's icons
         Glyph { anchors.centerIn: parent; size: Theme.glyph(13); name: "star"
-                color: tile.pinned ? Theme.textOnAccent : Theme.text
+                color: tile.pinned ? Theme.onAccent : Theme.text
                 glyphs: ({ star: { fill: tile.pinned, ink: 19.0, paths: ["M12 2.5L14.9 8.6L21.5 9.4L16.6 13.9L17.9 20.5L12 17.2L6.1 20.5L7.4 13.9L2.5 9.4L9.1 8.6Z"] } }) }
         MouseArea { id: pinMa; anchors.fill: parent; hoverEnabled: true; onClicked: tile.pinClicked() }
     }

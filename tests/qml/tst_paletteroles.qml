@@ -340,17 +340,17 @@ Item {
             verify(Theme.inkRoles.indexOf("textOnActive") >= 0)
         }
 
-        // unset, the selected or button subtitle is textDim, whatever the words above it are
-        function test_the_selected_subtitle_follows_dim() {
+        // unset, the selected subtitle is textDim while the selected words are text's,
+        // and textOnSelected at textDim's share of the contrast once they differ
+        function test_the_selected_subtitle_follows_dim_then_the_selected_ink() {
             const p1 = { window: "#000000", text: "#ffffff", textDim: "#808080" }
             compare(Theme.inkFrom(p1, ({}), "textDimOnSelected"), Theme.inkFrom(p1, ({}), "textDim"))
             const p2 = Object.assign({}, p1, { textOnSelected: "#ffffff" })
             compare(Theme.inkFrom(p2, ({}), "textDimOnSelected"), Theme.inkFrom(p2, ({}), "textDim"))
             const p3 = Object.assign({}, p1, { textOnSelected: "#112233" })
-            compare(Theme.inkFrom(p3, ({}), "textDimOnSelected"), Theme.inkFrom(p3, ({}), "textDim"))
-            const p5 = Object.assign({}, p1, { textOnButton: "#112233" })
-            compare(Theme.inkFrom(p5, ({}), "textDimOnButton"), Theme.inkFrom(p5, ({}), "textDim"))
-            fuzzyCompare(Theme.inkFrom(p5, ({ textDimOnButton: 0.5 }), "textDimOnButton").opacity, 0.5, 0.001)
+            const d = Theme.inkFrom(p3, ({}), "textDimOnSelected")
+            compare(d.colour.toString(), "#112233")
+            fuzzyCompare(d.opacity, 0.502, 0.01)
             const p4 = Object.assign({}, p3, { textDimOnSelected: "#445566" })
             compare(Theme.inkFrom(p4, ({}), "textDimOnSelected").colour.toString(), "#445566")
             fuzzyCompare(Theme.inkFrom(p4, ({}), "textDimOnSelected").opacity, 1, 0.001)

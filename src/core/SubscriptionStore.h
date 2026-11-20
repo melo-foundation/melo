@@ -3,8 +3,6 @@
 #include <QJsonObject>
 #include <QObject>
 #include <QTimer>
-#include <QHash>
-#include <QSet>
 #include <QVariantMap>
 
 #include "JsonRowModel.h"
@@ -81,8 +79,6 @@ signals:
 
 private:
     void callFlow(const QVariantMap& channel, bool on, const QString& target);
-    static QStringList idsOf(const QVariantMap& channel);
-    void settle(const QVariantMap& channel, bool keepUntilList);
     SidecarService* sidecar_;
     QJsonObject identity_;
     QJsonArray rows_;
@@ -96,9 +92,6 @@ private:
     QString refreshedFor_;   // the identity whose feed was refreshed on its first list
     JsonRowModel* channels_;
     JsonRowModel* feed_;
-    // a press reads as done from the moment it is made, until the list that has it lands
-    QHash<QString, bool> pending_;
-    QSet<QString> settled_;
     QTimer reloadSoon_;   // coalesces a burst of change notices into one reload
     SubscriptionReader* reader_;
 };

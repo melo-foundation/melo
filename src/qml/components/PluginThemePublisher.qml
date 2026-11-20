@@ -10,7 +10,7 @@ QtObject {
         button: Theme.button, buttonHover: Theme.buttonHover, buttonPress: Theme.buttonPress,
         border: Theme.border, borderStrong: Theme.borderStrong,
         text: Theme.text, textSoft: Theme.textSoft, textDim: Theme.textDim, textFaint: Theme.textFaint,
-        accent: Theme.accent, onAccent: Theme.textOnAccent, accentHover: Theme.accentHover,
+        accent: Theme.accent, onAccent: Theme.onAccent, accentHover: Theme.accentHover,
         field: Theme.input,   // the role melo's own text fields draw on
         radiusSm: Theme.radiusSm, radiusMd: Theme.radiusMd, radiusLg: Theme.radiusLg,
         fontFamily: Theme.fontFamily, fontScale: Theme.fontScale })

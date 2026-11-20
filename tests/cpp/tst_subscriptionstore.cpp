@@ -61,32 +61,6 @@ private slots:
         QVERIFY(!s.isSubscribed(QString()));
     }
 
-    // a menu opened again before the list reloads reads the press: Unsubscribe, not Subscribe
-    void pressReadsAtOnce() {
-        SubscriptionStore s(sidecar_);
-        s.applyList(list());
-        const QVariantMap c{{"id", ch(8)}, {"name", "New"}, {"ids", QVariantMap{{"topic", ch(9)}}}};
-        QVERIFY(!s.isSubscribed(ch(9)));
-        QSignalSpy changed(&s, &SubscriptionStore::listChanged);
-        s.subscribe(c);
-        QVERIFY(changed.count() >= 1);
-        QVERIFY(s.isSubscribed(ch(8)));
-        QVERIFY(s.isSubscribed(ch(9)));
-        // done: it holds until the list that has it lands
-        s.applyFlow(c, true, {{"ok", true}, {"where", "add"}});
-        QVERIFY(s.isSubscribed(ch(9)));
-        s.applyList(list());
-        QVERIFY(!s.isSubscribed(ch(9)));   // this list stands in without it
-        // asked where, or refused: back as it was at once
-        s.unsubscribe({{"id", ch(4)}});
-        QVERIFY(!s.isSubscribed(ch(4)));
-        s.applyFlow({{"id", ch(4)}}, false, {{"ask", true}});
-        QVERIFY(s.isSubscribed(ch(4)));
-        s.subscribe(c);
-        s.applyFlow(c, true, {{"ok", false}, {"error", "no"}});
-        QVERIFY(!s.isSubscribed(ch(8)));
-    }
-
     void feedRowsAndState() {
         SubscriptionStore s(sidecar_);
         QSignalSpy changed(&s, &SubscriptionStore::feedChanged);

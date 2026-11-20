@@ -1762,11 +1762,20 @@ QtObject {
             if (opacities[name] !== undefined) inherited.opacity = opacities[name]
             return inherited
         }
-        // Secondary words on a selected face or a button: unset, textDim's whole ink.
-        if ((name === "textDimOnSelected" || name === "textDimOnButton") && pal[name] === undefined) {
-            const inherited = inkFrom(pal, opacities, "textDim")
-            if (opacities[name] !== undefined) inherited.opacity = opacities[name]
-            return inherited
+        // Secondary words on a selected face or a button: textDim's ink while the words
+        // there are text's, else that ink at textDim's share of text's contrast with the window.
+        const dimOn = ({ textDimOnSelected: "textOnSelected", textDimOnButton: "textOnButton" })[name]
+        if (dimOn !== undefined && pal[name] === undefined) {
+            const t = inkFrom(pal, opacities, "text"), on = inkFrom(pal, opacities, dimOn)
+            const dim = inkFrom(pal, opacities, "textDim")
+            const own = opacities[name]
+            if (pal[dimOn] === undefined || (Qt.colorEqual(on.colour, t.colour) && on.opacity === t.opacity)) {
+                if (own !== undefined) dim.opacity = own
+                return dim
+            }
+            on.opacity = (own !== undefined ? own : on.opacity)
+                       * dimShare(t, dim, flatColour(pal.window, roleFallback.window))
+            return on
         }
         // Inks added after themes were written follow an older one (textOverArt
         // follows text, source included, so an adaptive `text` adapts over art too).
@@ -1801,6 +1810,17 @@ QtObject {
             effect: effectOf(v, fb),
             layers: layersOf(v),
         })
+    }
+    // how far textDim sits from the ground, as a share of text's distance: 0 … 1
+    function dimShare(t, d, g) {
+        const lum = (c, a) => {
+            const k = c.a * a
+            return (0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b) * k + (0.2126 * g.r + 0.7152 * g.g + 0.0722 * g.b) * (1 - k)
+        }
+        const lg = 0.2126 * g.r + 0.7152 * g.g + 0.0722 * g.b
+        const full = Math.abs(lum(t.colour, t.opacity) - lg)
+        if (full < 0.02) return 1
+        return Math.max(0, Math.min(1, Math.abs(lum(d.colour, d.opacity) - lg) / full))
     }
     // The ink for words on a selected face (the playing row, card and queue entry):
     // text takes textOnSelected, textDim textDimOnSelected, and textSoft that too once
@@ -1915,12 +1935,14 @@ QtObject {
     readonly property color lyricRest: inkColour("lyricRest")
 
     readonly property color accent: colorOf(p.accent, "#cc3333")
-    // What reads on a colour the theme did not choose (a picker swatch): black or
-    // white by its luminance. The theme's accent takes textOnAccent.
+    // What reads on top of a filled chip. Text on the accent — or on any
+    // ink-filled pill — is black or white by the fill's own luminance, like
+    // textContrast; the window colour is nearly white on a light theme.
     function onFill(fill) {
         const q = Qt.color(fill)
         return (0.299 * q.r + 0.587 * q.g + 0.114 * q.b) > 0.5 ? "#000000" : "#ffffff"
     }
+    readonly property color onAccent: onFill(accent)
     readonly property color accentHover: colorOf(p.accentHover, "#dd4444")
     // the seek bar's played fill: its own key, following accent until set
     readonly property color scrubber: roleColour("scrubber")

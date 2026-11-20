@@ -133,7 +133,7 @@ Item {
                                 id: kT
                                 anchors.centerIn: parent
                                 text: parent.modelData
-                                color: parent.on ? Theme.textOnAccent : Theme.textDim
+                                color: parent.on ? Theme.onAccent : Theme.textDim
                                 font { pixelSize: Theme.fs(11); family: Theme.fontFamily }
                             }
                             MouseArea { id: kMa; anchors.fill: parent; hoverEnabled: true
