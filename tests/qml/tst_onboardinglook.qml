@@ -1,0 +1,146 @@
+import QtQuick
+import QtTest
+import "../../src/qml"
+import "../../src/qml/components"
+
+// First run's look rows over a stand-in ThemeBackend: the built-ins as tiles,
+// Mode only on a theme with both kinds, Transparency only on a theme with
+// presets, and the room every row needs kept when a theme has fewer.
+// Run: QT_QPA_PLATFORM=offscreen qmltestrunner-qt6 -input tests/qml/tst_onboardinglook.qml
+Item {
+    id: root
+    width: 420; height: 700
+
+    QtObject {
+        id: tb
+        readonly property var looks: ({
+            modern: { colours: [{ id: "system", name: "System", mode: "desktop", swatch: ["#202020"] },
+                                { id: "dark", name: "Dark", mode: "dark", swatch: ["#202326"] },
+                                { id: "light", name: "Light", mode: "light", swatch: ["#fcfcfc"] }],
+                      glass: [{ id: "solid", name: "Solid" }, { id: "frosted", name: "Frosted" }],
+                      light: "light", dark: "dark", glassPick: "solid" },
+            hifi: { colours: [{ id: "amber", name: "Amber", mode: "dark", swatch: ["#100800"] },
+                              { id: "blue-vfd", name: "Blue VFD", mode: "dark", swatch: ["#000810"] }],
+                    glass: [], light: "amber", dark: "amber", glassPick: "" },
+            gel: { colours: [{ id: "aqua", name: "Aqua", mode: "light", swatch: ["#e0f0ff"] },
+                             { id: "aqua-dark", name: "Aqua Dark", mode: "dark", swatch: ["#102030"] }],
+                   glass: [{ id: "opaque", name: "Opaque" }, { id: "frosted", name: "Frosted" }],
+                   light: "aqua", dark: "aqua-dark", glassPick: "opaque" }
+        })
+        property var themes: [{ id: "gel", name: "Gel", builtIn: true },
+                              { id: "hifi", name: "Hi-Fi", builtIn: true },
+                              { id: "modern", name: "Modern", builtIn: true },
+                              { id: "custom-aqua", name: "Translucent Aqua", builtIn: false }]
+        property string activeId: "modern"
+        property string colourMode: "auto"
+        property var colourPresets: looks.modern.colours
+        property var transparencyPresets: looks.modern.glass
+        property string lightPick: "light"
+        property string darkPick: "dark"
+        readonly property string wornColour: colourMode === "light" ? lightPick : darkPick
+        property string wornTransparency: "solid"
+        property bool colourCustom: false
+        property bool transparencyCustom: false
+        property var calls: []
+        function setActive(id) {
+            calls.push("setActive " + id)
+            const l = looks[id]
+            activeId = id
+            colourPresets = l.colours; transparencyPresets = l.glass
+            lightPick = l.light; darkPick = l.dark; wornTransparency = l.glassPick
+        }
+        function pickColour(kind, id) {
+            calls.push("pickColour " + kind + " " + id)
+            if (kind === "light") lightPick = id; else darkPick = id
+        }
+        function pickTransparency(id) { calls.push("pickTransparency " + id); wornTransparency = id }
+        function themeResolved(id) { return ({ palette: ({}), settings: ({}) }) }
+    }
+
+    OnboardingLook {
+        id: look
+        width: 380
+        backend: tb
+    }
+
+    TestCase {
+        name: "OnboardingLook"
+        when: windowShown
+        function init() { tb.setActive("modern"); tb.colourMode = "auto"; tb.calls = [] }
+
+        function find(name, from) {
+            let hit = null
+            function walk(i) { for (const c of i.children) { if (c.objectName === name) { hit = c; return } walk(c); if (hit) return } }
+            walk(from || look); return hit
+        }
+        // a pick re-lays the column out on the next polish
+        function pickTheme(id) { mouseClick(find("themeTile:" + id)); waitForPolish(look) }
+        function shown(name) { const i = find(name); return !!i && i.visible }
+        function tiles() {
+            const out = []
+            function walk(i) { for (const c of i.children) { if (c.objectName.startsWith("themeTile:")) out.push(c); walk(c) } }
+            walk(look); return out
+        }
+
+        function test_the_tiles_are_the_built_ins_in_order() {
+            compare(tiles().map(t => t.themeId), ["modern", "hifi", "gel"])
+            verify(find("themeTile:modern").current)
+        }
+
+        function test_modern_shows_mode_both_swatch_rows_and_transparency() {
+            verify(shown("presetRow:mode"))
+            verify(shown("presetRow:light")); verify(shown("presetRow:dark"))
+            verify(!shown("presetRow:colours"))
+            verify(shown("presetRow:transparency"))
+        }
+
+        function test_hifi_hides_mode_and_transparency() {
+            pickTheme("hifi")
+            compare(tb.calls, ["setActive hifi"])
+            verify(!shown("presetRow:mode"), "Mode shown on a one-kind theme")
+            verify(shown("presetRow:colours"))
+            verify(!shown("presetRow:light")); verify(!shown("presetRow:dark"))
+            verify(!shown("presetRow:transparency"), "Transparency shown on a theme without presets")
+        }
+
+        function test_the_room_stays_when_a_theme_has_fewer_rows() {
+            const full = look.fullHeight
+            compare(look.implicitHeight, full)
+            pickTheme("hifi")
+            compare(look.fullHeight, full)
+            verify(look.implicitHeight < full)
+        }
+
+        function test_tiles_keep_their_places_after_a_pick() {
+            const xs = tiles().map(t => t.x)
+            pickTheme("gel")
+            compare(tiles().map(t => t.themeId), ["modern", "hifi", "gel"])
+            compare(tiles().map(t => t.x), xs)
+            verify(find("themeTile:gel").current)
+        }
+
+        function test_picks_go_to_the_backend() {
+            pickTheme("gel")
+            mouseClick(find("swatch:aqua-dark", find("presetRow:dark")))
+            mouseClick(find("mode:dark"))
+            compare(tb.calls, ["setActive gel", "pickColour dark aqua-dark"])
+            compare(tb.colourMode, "dark")
+            compare(find("presetRow:dark").value, "Aqua Dark")
+            compare(find("transparencyPick").label, "Opaque")
+        }
+
+        function test_picks_keep_the_swatch_rows() {
+            const light = find("presetRow:light"), dark = find("presetRow:dark")
+            mouseClick(find("swatch:dark", dark))
+            pickTheme("gel")
+            verify(find("presetRow:light") === light, "the light row was rebuilt")
+            verify(find("presetRow:dark") === dark, "the dark row was rebuilt")
+            compare(dark.value, "Aqua Dark")
+        }
+
+        function test_picking_the_worn_theme_again_does_nothing() {
+            pickTheme("modern")
+            compare(tb.calls, [])
+        }
+    }
+}

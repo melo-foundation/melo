@@ -5,12 +5,14 @@ import "accounts.js" as Accounts
 import "onboarding.js" as Onboarding
 import "locales.js" as Locales
 import "commands.js" as CMD
+import "appearance/stylepick.js" as StylePick
 
 // First run, in its own window: the look, the account, playback. Shown until
 // Settings.ui.onboardingDone, which Skip and Done both set. Every pick applies as
 // it is made, so the look previews on the real window and Skip keeps it.
-// The look rows are the settings window's built-in presets; the account list is
-// accounts.js, shared with the title bar and settings.
+// The look rows are OnboardingLook's theme picks and the settings window's
+// player presets; the account list is accounts.js, shared with the title bar
+// and settings.
 MeloWindow {
     id: obw
     heading: "Set up melo"
@@ -113,18 +115,24 @@ MeloWindow {
         })
     }
 
+    // re-read on a theme switch too: a whole theme brings its own player
     function presetName(kind) {
-        const dep = obw.themeGen
-        const id = ThemeBackend.matchingPreset(kind)
-        const hit = ThemeBackend.presets(kind).find((p) => p.id === id)
-        return hit ? hit.name : "Custom"
+        const dep = [obw.themeGen, ThemeBackend.activeId, ThemeBackend.settings, ThemeBackend.dirty]
+        return StylePick.label(ThemeBackend, kind)
+    }
+    // the theme's own first, then the presets, as Appearance offers them
+    function presetRows(kind) {
+        const cur = StylePick.value(ThemeBackend, kind)
+        const own = StylePick.isApp(kind) ? [] : [{ label: "Theme's own", check: cur === "Theme",
+            act: () => { ThemeBackend.discardPart(kind); obw.themeGen++ } }]
+        return own.concat(ThemeBackend.presets(kind).map((x) => ({
+            label: x.name, check: x.id === cur,
+            act: () => { ThemeBackend.applyPreset(kind, x.id); obw.themeGen++ },
+        })))
     }
     function presetMenu(head, kind) {
         const p = head.mapToItem(null, 0, head.height + 2)
-        obMenu.openAt(head.Window.window, p.x, p.y, ThemeBackend.presets(kind).map((x) => ({
-            label: x.name, check: x.id === ThemeBackend.matchingPreset(kind),
-            act: () => { ThemeBackend.applyPreset(kind, x.id); obw.themeGen++ },
-        })), head)
+        obMenu.openAt(head.Window.window, p.x, p.y, obw.presetRows(kind), head)
     }
     function choiceMenu(head, options, current, pick) {
         const p = head.mapToItem(null, 0, head.height + 2)
@@ -172,7 +180,9 @@ MeloWindow {
             Item {
                 id: stepCol
                 width: stepFlick.width
-                height: Math.max(page0.implicitHeight, page1.implicitHeight, page2.implicitHeight)
+                // the look page as tall as with every theme row shown
+                height: Math.max(page0.implicitHeight + lookRows.fullHeight - lookRows.implicitHeight,
+                                 page1.implicitHeight, page2.implicitHeight)
 
                 // ---------- 1 · look ----------
                 Column {
@@ -182,28 +192,35 @@ MeloWindow {
                     enabled: obw.step === 0
                     width: parent.width
                     spacing: Theme.gap(6)
-                    Repeater {
-                        model: [ { label: "Transparency", kind: "transparency" },
-                                 { label: "Player", kind: "player" } ]
-                        delegate: Item {
-                            required property var modelData
-                            width: stepCol.width
-                            height: obw.rowH
-                            InkText {
-                                anchors.verticalCenter: parent.verticalCenter
-                                text: modelData.label
-                                ink: "text"
-                                font { pixelSize: Theme.fs(12); family: Theme.fontFamily }
-                            }
-                            SelectHead {
-                                id: lookHead
-                                anchors.right: parent.right
-                                anchors.verticalCenter: parent.verticalCenter
-                                width: parent.width - obw.labelW
-                                label: obw.presetName(modelData.kind)
-                                menu: obMenu
-                                onClicked: obw.presetMenu(lookHead, modelData.kind)
-                            }
+                    OnboardingLook {
+                        id: lookRows
+                        width: parent.width
+                        menu: obMenu
+                        labelW: obw.labelW
+                        rowH: obw.rowH
+                        spacing: page0.spacing
+                    }
+
+                    Item {
+                        readonly property string themeScope: "onboarding.player"
+                        readonly property string themeLabel: "Player"
+                        width: parent.width
+                        height: obw.rowH
+                        InkText {
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: "Player"
+                            ink: "text"
+                            font { pixelSize: Theme.fs(12); family: Theme.fontFamily }
+                        }
+                        SelectHead {
+                            id: playerHead
+                            objectName: "playerPick"
+                            anchors.right: parent.right
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: parent.width - obw.labelW
+                            label: obw.presetName("player")
+                            menu: obMenu
+                            onClicked: obw.presetMenu(playerHead, "player")
                         }
                     }
 

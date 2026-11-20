@@ -17,3 +17,12 @@ function moodSuggestions(profiles) {
 function crossfadeLabel(seconds) {
     return seconds === 0 ? "Off" : seconds.toFixed(1) + "s"
 }
+
+// The themes first run offers: the built-ins, Modern, Hi-Fi and Gel first.
+const LOOK_ORDER = ["modern", "hifi", "gel"]
+
+function lookThemes(themes) {
+    const rank = (t) => { const i = LOOK_ORDER.indexOf(String(t.id)); return i < 0 ? LOOK_ORDER.length : i }
+    return (themes || []).filter((t) => t.builtIn)
+        .sort((a, b) => rank(a) - rank(b) || String(a.name).localeCompare(String(b.name)))
+}

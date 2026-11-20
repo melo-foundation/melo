@@ -29,4 +29,17 @@ TestCase {
         compare(Onboarding.crossfadeLabel(2.5), "2.5s")
         compare(Onboarding.crossfadeLabel(12), "12.0s")
     }
+
+    function test_the_look_offers_the_built_ins_only_modern_first() {
+        const themes = [{ id: "gel", name: "Gel", builtIn: true },
+                        { id: "custom-aqua", name: "Aqua", builtIn: false },
+                        { id: "hifi", name: "Hi-Fi", builtIn: true },
+                        { id: "modern", name: "Modern", builtIn: true }]
+        compare(Onboarding.lookThemes(themes).map((t) => t.id), ["modern", "hifi", "gel"])
+    }
+
+    function test_a_built_in_outside_the_three_comes_after_them() {
+        const themes = [{ id: "zeta", name: "Zeta", builtIn: true }, { id: "gel", name: "Gel", builtIn: true }]
+        compare(Onboarding.lookThemes(themes).map((t) => t.id), ["gel", "zeta"])
+    }
 }
