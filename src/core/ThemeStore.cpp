@@ -465,6 +465,7 @@ ThemeStore::ThemeStore(SettingsStore* settings, QObject* parent)
         rebuildSettings();
         // the write re-enters here with the stashes folded
         if (foldPresetEdits()) return;
+        if (dropTakenTints()) return;
         // an edit is the worn slot's Custom now: the one kept there goes
         if (colourCustom()) {
             QVariantMap customs = settings_->uiGet(QStringLiteral("customColours"), QVariantMap{}).toMap();
@@ -2912,6 +2913,52 @@ bool ThemeStore::foldPresetEdits() {
     return true;
 }
 
+bool ThemeStore::dropTakenTints() {
+    if (settings_->uiGet(QStringLiteral("tintsModel"), 0).toInt() >= 2) return false;
+    const QString tintsKey = QStringLiteral("tints"), overKey = QStringLiteral("paletteOverrides");
+    const auto tintsOfTheme = [this](const QJsonObject& t) {
+        return (t.contains("tints") ? t.value("tints") : paletteSource(t).value("tints")).toArray();
+    };
+    QVariantMap set;
+    QStringList unset;
+    const QJsonObject active = findTheme(activeId_);
+    const QJsonArray presets = ThemePresets::colourPresets(active);
+    if (!presets.isEmpty() && settings_->uiHas(tintsKey)) {
+        const QJsonArray mine = currentTints();
+        const QJsonArray kept = ThemePresets::withoutTakenTints(
+            mine, ThemePresets::findPreset(presets, wornColour()), tintsOfTheme(active),
+            QJsonObject::fromVariantMap(settings_->uiGet(overKey, QVariantMap{}).toMap()));
+        if (kept == baseTints(activeId_)) unset << tintsKey;
+        else if (kept != mine) set[tintsKey] = kept.toVariantList();
+    }
+    QVariantMap customs = settings_->uiGet(QStringLiteral("customColours"), QVariantMap{}).toMap();
+    bool customsMoved = false;
+    for (auto t = customs.begin(); t != customs.end(); ++t) {
+        const QJsonObject theme = findTheme(t.key());
+        const QJsonArray list = ThemePresets::colourPresets(theme);
+        QVariantMap rows = t.value().toMap();
+        for (auto r = rows.begin(); r != rows.end(); ++r) {
+            QVariantMap c = r.value().toMap();
+            if (!c.contains(tintsKey)) continue;
+            const QJsonArray mine = QJsonValue::fromVariant(c.value(tintsKey)).toArray();
+            const QJsonArray kept = ThemePresets::withoutTakenTints(
+                mine, ThemePresets::findPreset(list, c.value(QStringLiteral("from")).toString()), tintsOfTheme(theme),
+                QJsonObject::fromVariantMap(c.value(overKey).toMap()));
+            if (kept == mine) continue;
+            c[tintsKey] = kept.toVariantList();
+            r.value() = c;
+            customsMoved = true;
+        }
+        t.value() = rows;
+    }
+    if (customsMoved) set[QStringLiteral("customColours")] = customs;
+    const bool tintsMoved = set.contains(tintsKey) || unset.contains(tintsKey);
+    set[QStringLiteral("tintsModel")] = 2;
+    settings_->uiApply(set, unset);
+    if (tintsMoved) applyPalette();
+    return true;
+}
+
 QString ThemeStore::drawnKind() const {
     const QVariant w = resolvedPalette_.value(QStringLiteral("window"));
     const QColor c(w.typeId() == QMetaType::QVariantMap ? w.toMap().value(QStringLiteral("colour")).toString() : w.toString());
@@ -3406,13 +3453,18 @@ QJsonObject ThemeStore::currentColourBody() const {
     QHash<QString, QJsonObject> base, drawn;
     for (const QJsonValue& v : wornBase().value("tints").toArray()) base.insert(v.toObject().value("id").toString(), v.toObject());
     for (const QJsonValue& v : wornTheme().value("tints").toArray()) drawn.insert(v.toObject().value("id").toString(), v.toObject());
+    // the theme's own tints: one the preset takes away and the edits keep is the preset's again
+    const QJsonValue ownList = theme.contains("tints") ? theme.value("tints") : paletteSource(theme).value("tints");
+    QSet<QString> own, kept;
+    for (const QJsonValue& v : ownList.toArray()) own.insert(v.toObject().value("id").toString());
     QJsonArray adv = wornAdvanced();
     QJsonObject tints;
     for (const QJsonValue& v : currentTints()) {
         QJsonObject t = v.toObject();
         const QString id = t.value("id").toString();
         if (id == ThemeFormat::kAllShiftId) continue;
-        if (base.contains(id)) {
+        kept.insert(id);
+        if (base.contains(id) || (own.contains(id) && !drawn.contains(id))) {
             if (drawn.value(id) == t) t = base.value(id);
             // colour always; shift, layers, apply, position and name where they differ from the theme's
             const QJsonObject was = base.value(id);
@@ -3431,6 +3483,8 @@ QJsonObject ThemeStore::currentColourBody() const {
             adv.append(QJsonObject{{"add", QJsonObject{{"/tints/-", t}}}});
         }
     }
+    for (const QString& id : own)
+        if (!kept.contains(id)) tints[id] = QJsonValue::Null;
     QJsonObject refs = cp.value("refs").toObject();
     const QJsonObject tree = themeTree(wornTheme());
     const auto advSets = [&adv](const QString& ptr) {

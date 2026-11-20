@@ -58,25 +58,28 @@ Window {
         : Math.min(Theme.windowRadius, Theme.titleBarH / 2)
     // What the window's shape cuts from each edge (WindowShapeItem.intrusion):
     // the title bar's ends, and the body under it
-    property real cutTitleL: 0
-    property real cutTitleR: 0
-    property real cutBodyL: 0
-    property real cutBodyR: 0
+    property real shapeCutTitleL: 0
+    readonly property real cutTitleL: shaped ? Math.max(frL, shapeCutTitleL) : frL
+    property real shapeCutTitleR: 0
+    readonly property real cutTitleR: shaped ? Math.max(frR, shapeCutTitleR) : frR
+    property real shapeCutBodyL: 0
+    readonly property real cutBodyL: shaped ? Math.max(frL, shapeCutBodyL) : frL
+    property real shapeCutBodyR: 0
+    readonly property real cutBodyR: shaped ? Math.max(frR, shapeCutBodyR) : frR
     readonly property bool shaped: shapeLoader.item && shapeLoader.item.active && shapeLoader.item.hasShape
+    // the shape's own cuts; the frame joins by binding, as a handler writing a cut is a binding loop
     function readCuts() {
+        if (!shaped) return
         const sh = shapeLoader.item
         const titleH = Theme.titleBarH
-        cutTitleL = shaped ? Math.max(frL, sh.intrusion("left", 0, titleH)) : frL
-        cutTitleR = shaped ? Math.max(frR, sh.intrusion("right", 0, titleH)) : frR
+        shapeCutTitleL = sh.intrusion("left", 0, titleH)
+        shapeCutTitleR = sh.intrusion("right", 0, titleH)
         // above the bottom corners: a rounded corner is the shape's to clip, not a side to clear
         const bodyEnd = Math.max(titleH, height - Theme.windowRadiusBottom)
-        cutBodyL = shaped ? Math.max(frL, sh.intrusion("left", titleH, bodyEnd)) : frL
-        cutBodyR = shaped ? Math.max(frR, sh.intrusion("right", titleH, bodyEnd)) : frR
+        shapeCutBodyL = sh.intrusion("left", titleH, bodyEnd)
+        shapeCutBodyR = sh.intrusion("right", titleH, bodyEnd)
     }
     onShapedChanged: readCuts()
-    // a theme switch moves the frame without a new shape
-    onFrLChanged: readCuts()
-    onFrRChanged: readCuts()
     readonly property bool frameOff: (win.visibility === Window.Maximized || win.visibility === Window.FullScreen)
                                      && !Theme.borderMaximized
     readonly property real frL: frameOff ? 0 : Theme.borderLeft

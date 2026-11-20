@@ -22,6 +22,9 @@ Item {
     readonly property bool compact: layout === "compact"
     // the store and the sidecar call; a test hands in its own
     property var subs: typeof Subscriptions !== "undefined" ? Subscriptions : null
+    // the ↻ button and its shortcut: off while a refresh runs
+    readonly property bool canRefresh: !!subs && !subs.refreshing && subs.count > 0
+    function refresh() { if (canRefresh) subs.refreshFeed(true) }
     readonly property var reader: subs ? subs.reader : null
     property var rpc: (method, params, cb) => sidecar.rpc(method, params, cb || (() => {}))
     property var nav: typeof CreatorNav !== "undefined" ? CreatorNav : null
@@ -629,8 +632,8 @@ Item {
                     anchors.verticalCenter: parent.verticalCenter
                     width: Math.max(Theme.ctl(28), height); radius: Theme.pill(height / 2)
                     label: "↻"; fontSize: 12; round: true
-                    enabled: !!view.subs && !view.subs.refreshing && view.subs.count > 0
-                    onClicked: view.subs.refreshFeed(true)
+                    enabled: view.canRefresh
+                    onClicked: view.refresh()
                 }
             }
         }

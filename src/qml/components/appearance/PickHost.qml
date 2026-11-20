@@ -16,8 +16,8 @@ Item {
     anchors.fill: parent
     z: 10000
     enabled: false
-    // never over the editor, nor over what the editor opens
-    visible: (ThemeEdit.open || ThemeEdit.outlineRoles.length > 0) && !host.editorOwned
+    // over the editor and what it opens too, outlining what an edit reaches there; picking stays in melo's windows
+    visible: ThemeEdit.open || ThemeEdit.outlineRoles.length > 0 || ThemeEdit.placesOutline.length > 0
     readonly property var win: host.Window.window
     readonly property bool editorOwned: {
         const ed = typeof PickBridge !== "undefined" && PickBridge ? PickBridge.editor : null
@@ -111,8 +111,8 @@ Item {
 
     // the items a hovered row reaches, in this window
     readonly property var reach: {
-        const dep = ThemeEdit.outlineRoles
-        const sc = ThemeEdit.outlineScope
+        const hovered = ThemeEdit.outlineRoles.length > 0
+        const sc = hovered ? ThemeEdit.outlineScope : ""
         if (!host.visible || !scene || !dep || dep.length === 0) return []
         const all = PickJs.drawingAny(scene, dep, [host], 300)
         return all.filter(i => (sc === "" || Theme.scopesOf(i).indexOf(sc) >= 0) && host.onScreen(i))

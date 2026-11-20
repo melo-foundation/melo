@@ -3,6 +3,7 @@
 #include <algorithm>
 
 #include <QHash>
+#include <QSet>
 
 #include "ThemeFormat.h"
 
@@ -184,9 +185,13 @@ QJsonObject withColours(QJsonObject theme, const QJsonObject& preset) {
     const QJsonObject given = preset.value(QStringLiteral("tints")).toObject();
     if (!given.isEmpty()) {
         QJsonArray tints = theme.value(QStringLiteral("tints")).toArray();
+        QSet<QString> had;
         for (qsizetype i = 0; i < tints.size(); ++i) {
             QJsonObject t = tints[i].toObject();
+            had.insert(t.value(QStringLiteral("id")).toString());
             const QJsonValue g = given.value(t.value(QStringLiteral("id")).toString());
+            // a merge patch by id: null takes the tint away
+            if (g.isNull()) { tints.removeAt(i--); continue; }
             if (g.isString()) {
                 t[QStringLiteral("colour")] = g;
             } else if (g.isObject()) {
@@ -200,6 +205,14 @@ QJsonObject withColours(QJsonObject theme, const QJsonObject& preset) {
                 continue;
             }
             tints[i] = t;
+        }
+        // a named tint the theme lacks is added
+        for (auto it = given.begin(); it != given.end(); ++it) {
+            const QJsonObject go = it.value().toObject();
+            if (had.contains(it.key()) || !go.contains(QStringLiteral("name"))) continue;
+            QJsonObject t{{QStringLiteral("id"), it.key()}};
+            for (auto f = go.begin(); f != go.end(); ++f) t[f.key()] = f.value();
+            tints.append(t);
         }
         theme[QStringLiteral("tints")] = tints;
     }
@@ -295,14 +308,30 @@ QJsonObject wornAsOwn(QJsonObject theme, const QJsonObject& picks, const QJsonOb
             for (auto it = refs.begin(); it != refs.end(); ++it)
                 if (!pr.contains(it.key())) pr[it.key()] = refAt(theme, it.key());
             for (auto it = tints.begin(); it != tints.end(); ++it) {
-                if (!ownTints.contains(it.key())) continue;
+                const QJsonValue mine = pt.value(it.key());
+                // a tint the picked preset adds is one this preset takes away
+                if (!ownTints.contains(it.key())) {
+                    if (it.value().toObject().contains(QStringLiteral("name")) && mine.isUndefined()) pt[it.key()] = QJsonValue::Null;
+                    continue;
+                }
                 const QJsonObject t = ownTints.value(it.key());
+                // a tint the picked preset takes away is one this preset adds, as the theme had it
+                if (it.value().isNull()) {
+                    if (mine.isNull()) continue;
+                    QJsonObject add = t;
+                    add.remove(QStringLiteral("id"));
+                    if (mine.isString()) add[QStringLiteral("colour")] = mine;
+                    const QJsonObject mo = mine.toObject();
+                    for (auto f = mo.begin(); f != mo.end(); ++f) add[f.key()] = f.value();
+                    pt[it.key()] = add;
+                    continue;
+                }
                 // a shift the picked preset sets is given back as the theme's, none being 0, 1, 0
                 const bool shifts = it.value().toObject().contains(QStringLiteral("shift"));
                 const QJsonValue shift = t.contains(QStringLiteral("shift"))
                     ? t.value(QStringLiteral("shift"))
                     : QJsonValue(QJsonObject{{QStringLiteral("l"), 0}, {QStringLiteral("c"), 1}, {QStringLiteral("h"), 0}});
-                const QJsonValue mine = pt.value(it.key());
+                if (mine.isNull()) continue;
                 if (mine.isObject() && mine.toObject().contains(QStringLiteral("shift"))) continue;
                 if (!mine.isUndefined() && !shifts) continue;
                 const QJsonValue colour = mine.isUndefined() ? t.value(QStringLiteral("colour"))
@@ -359,6 +388,34 @@ QJsonObject wornAsOwn(QJsonObject theme, const QJsonObject& picks, const QJsonOb
     else presets[QStringLiteral("default")] = def;
     theme[QStringLiteral("presets")] = presets;
     return theme;
+}
+
+QJsonArray withoutTakenTints(const QJsonArray& stored, const QJsonObject& preset, const QJsonArray& themeTints,
+                             const QJsonObject& overrides) {
+    const QJsonObject given = preset.value(QStringLiteral("tints")).toObject();
+    QSet<QString> followed;
+    for (auto it = overrides.begin(); it != overrides.end(); ++it)
+        for (const QString& id : ThemeFormat::tintsOf(it.value())) followed.insert(id);
+    QHash<QString, QString> names;
+    for (const QJsonValue& v : themeTints)
+        names.insert(v.toObject().value(QStringLiteral("id")).toString(), v.toObject().value(QStringLiteral("name")).toString());
+    QJsonArray out;
+    for (const QJsonValue& v : stored) {
+        QJsonObject t = v.toObject();
+        const QString id = t.value(QStringLiteral("id")).toString();
+        const QString kind = ThemeFormat::desktopKind(t.value(QStringLiteral("colour")).toString());
+        const QString name = t.value(QStringLiteral("name")).toString();
+        const bool melos = !kind.isEmpty() && (name == ThemeFormat::desktopTintName(kind) || name == ThemeFormat::oldDesktopTintName(kind));
+        if (melos && given.value(id).isNull() && !t.contains(QStringLiteral("shift")) && !followed.contains(id)) continue;
+        if (melos && names.value(id) == ThemeFormat::desktopTintName(kind)) t[QStringLiteral("name")] = names.value(id);
+        // the desktop accent a preset now gives fixed, at the same fallback, is that colour
+        const QString colour = t.value(QStringLiteral("colour")).toString();
+        if (colour.startsWith(QLatin1String("systemaccent:")) && (melos || name == names.value(id))
+            && given.value(id).toString() == colour.mid(13))
+            t[QStringLiteral("colour")] = given.value(id);
+        out.append(t);
+    }
+    return out;
 }
 
 Drawn drawnTransparency(const QJsonObject& settings, double amount, bool effects) {

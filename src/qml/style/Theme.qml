@@ -204,6 +204,23 @@ QtObject {
         return typeof s === "string" && (s === "systemaccent" || s.startsWith("systemaccent:")
                                          || (s.startsWith("system:") && s.length > 7))
     }
+    // the desktop roles melo reads, by their names on screen (ThemeFormat::desktopRoleName)
+    readonly property var desktopRoles: [
+        { role: "accent", name: "Accent" }, { role: "accentHover", name: "Accent hover" },
+        { role: "window", name: "Window" }, { role: "base", name: "Base" },
+        { role: "elevated", name: "Elevated" }, { role: "overlay", name: "Overlay" },
+        { role: "hover", name: "Hover" }, { role: "selected", name: "Selected" },
+        { role: "border", name: "Border" }, { role: "borderStrong", name: "Strong border" },
+        { role: "text", name: "Text" }, { role: "textSoft", name: "Soft text" },
+        { role: "textDim", name: "Dim text" }, { role: "textFaint", name: "Faint text" }
+    ]
+    // a desktop colour in words: "desktop strong border"; "" for any other value
+    function desktopWords(s) {
+        if (!isSystem(s)) return ""
+        const role = s.startsWith("system:") ? s.slice(7) : "accent"
+        const r = desktopRoles.find(d => d.role === role)
+        return "desktop " + (r ? r.name.toLowerCase() : role)
+    }
     // "systemaccent[:x]" or "system:<role>" as the colour it is now, or ""
     function systemColour(s) {
         if (!isSystem(s)) return ""
@@ -1008,7 +1025,7 @@ QtObject {
         const b = base(v)
         const named = b !== null && typeof b === "object" ? b.colour : b
         if (isSystem(named) && sourceOf(b) === "colour" && !layered(v))
-            return "desktop " + (named.startsWith("system:") ? named.slice(7) : "accent")
+            return desktopWords(named)
         return layersOf(v).map(l => {
             const src = sourceOf(l)
             return src === "colour" ? colorOf(l, "#000000").toString().slice(0, 7) : sourceName(src)
@@ -1647,26 +1664,23 @@ QtObject {
     // An entry holds the counter its role follows: a hit is the same generation
     // and the same count. `pal` is the palette as of the last paletteMoved, set
     // by a handler so no binding depends on `p`.
-    readonly property var memo: ({ pal: null, snPal: null, snR: -1, snK: -1, sn: ({}), rGen: -1, kGen: -1, gen: 0, move: 0, role: ({}), ink: ({}), ent: ({}) })
+    readonly property var memo: ({ pal: null, snPal: null, snR: -1, snK: -1, sn: ({}), rGen: -1, kGen: -1, om: null, sk: null, gen: 0, move: 0, role: ({}), ink: ({}), ent: ({}) })
     // Without revisions (a test runner) p is a new object on every write, so
     // identity is the generation; `gen` below is bumped by hand for a test that
     // mutates Theme.p in place.
     property int roleGen: 0
     onPChanged: { memo.pal = p; if (!rev) ++roleGen }
-    // Not on a settings write: a role reads the palette and the opacity map
-    // (memoGen) and nothing else of them, and a colour pick writes them 3 times.
-    onStyledKindsChanged: ++roleGen
-    onOpacityMapChanged: ++roleGen
     // for a caller that mutates the palette without a signal
     function invalidateRoles() { ++roleGen }
     // Compares the parts rather than building a key: this runs on every role() and
     // inkRole() call, and a fresh string each time feeds GUI-thread GC.
-    // Two ints: every role() and inkRole() binding depends on what this reads, and
-    // the opacity map and a test's palette move roleGen instead (12 us a call was 35 ms a pick).
+    // Two ints and two identities: every role() and inkRole() binding depends on what
+    // this reads (12 us a call was 35 ms a pick). A handler bumping roleGen when one of
+    // them changes is a binding loop: their first read runs inside a role() reader.
     function memoGen() {
-        const m = memo, rg = roleGen, kg = keysGen
-        if (m.rGen !== rg || m.kGen !== kg) {
-            m.rGen = rg; m.kGen = kg
+        const m = memo, rg = roleGen, kg = keysGen, om = opacityMap, sk = styledKinds
+        if (m.rGen !== rg || m.kGen !== kg || m.om !== om || m.sk !== sk) {
+            m.rGen = rg; m.kGen = kg; m.om = om; m.sk = sk
             ++m.gen
         }
         return m.gen

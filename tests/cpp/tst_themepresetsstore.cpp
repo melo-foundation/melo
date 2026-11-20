@@ -616,6 +616,104 @@ private slots:
         for (const QString& n : shown()) QVERIFY2(!n.startsWith(QLatin1String("Desktop ")), qPrintable(n));
     }
 
+    QStringList tintIds() const {
+        QStringList out;
+        for (const QVariant& v : store_->tints()) out << v.toMap().value("id").toString();
+        return out;
+    }
+    // System follows every desktop role through a tint; the other looks follow no desktop colour
+    void onlySystemCarriesDesktopTints() {
+        QCOMPARE(store_->wornColour(), QStringLiteral("system"));
+        QCOMPARE(store_->tints().size(), 14);
+        for (const QVariant& v : store_->tints()) {
+            const QVariantMap t = v.toMap();
+            QVERIFY2(t.value("places").toInt() > 0, qPrintable(t.value("name").toString()));
+            QVERIFY2(!t.value("follows").toString().isEmpty(), qPrintable(t.value("name").toString()));
+        }
+        const QVariantMap ground = store_->tints().first().toMap();
+        QCOMPARE(ground.value("follows").toString(), QStringLiteral("Desktop window"));
+        QVERIFY(tintIds().contains(QStringLiteral("desktop-borderStrong")));
+        QCOMPARE(colourOf("chrome"), QStringLiteral("#ff141618"));   // the desktop's Base
+        store_->setColourMode(QStringLiteral("dark"));
+        for (const QVariant& p : store_->colourPresets()) {
+            const QString id = p.toMap().value("id").toString();
+            if (id == QLatin1String("system") || id == QLatin1String("custom")) continue;
+            store_->pickColour(QStringLiteral("dark"), id);
+            for (const QVariant& v : store_->tints()) {
+                const QVariantMap t = v.toMap();
+                QVERIFY2(t.value("places").toInt() > 0, qPrintable(id + QLatin1Char(' ') + t.value("name").toString()));
+                QVERIFY2(!t.value("id").toString().startsWith(QLatin1String("desktop-")), qPrintable(id));
+                QVERIFY2(!t.value("desktop").toBool(), qPrintable(id + QLatin1Char(' ') + t.value("name").toString()));
+            }
+        }
+        store_->pickColour(QStringLiteral("dark"), QStringLiteral("system"));
+        QCOMPARE(store_->tints().size(), 14);
+    }
+    // a slot set to a desktop role over Dark gets that role's tint, followed; a new tint stays at 0 places
+    void desktopRoleOverAPlainLook() {
+        store_->setColourMode(QStringLiteral("dark"));
+        store_->pickColour(QStringLiteral("dark"), QStringLiteral("dark"));
+        const QString made = store_->addTint(QStringLiteral("#808080"));
+        store_->setPaletteColor(QStringLiteral("chrome"), QStringLiteral("system:base"));
+        QCOMPARE(colourOf("chrome"), QStringLiteral("#ff141618"));
+        QVariantMap base, mine;
+        for (const QVariant& v : store_->tints()) {
+            if (v.toMap().value("id") == made) mine = v.toMap();
+            if (v.toMap().value("entry") == QLatin1String("system:base")) base = v.toMap();
+        }
+        QCOMPARE(base.value("name").toString(), QStringLiteral("Desktop base"));
+        QCOMPARE(base.value("places").toInt(), 1);
+        QCOMPARE(mine.value("places").toInt(), 0);
+        // and keeps following it
+        QPalette p = QGuiApplication::palette();
+        p.setColor(QPalette::Base, QColor("#305070"));
+        QGuiApplication::setPalette(p);
+        QTRY_COMPARE(colourOf("chrome"), QStringLiteral("#ff305070"));
+        p.setColor(QPalette::Base, QColor("#141618"));
+        QGuiApplication::setPalette(p);
+        QTRY_COMPARE(colourOf("chrome"), QStringLiteral("#ff141618"));
+        // a saved preset keeps both and still takes the rest away
+        const QString id = store_->saveColourPreset(QStringLiteral("Base Chrome"), QStringLiteral("dark"));
+        QFile f(presetFile("colours", "modern", id));
+        QVERIFY(f.open(QIODevice::ReadOnly));
+        const QJsonObject tints = QJsonDocument::fromJson(f.readAll()).object()["body"].toObject()["tints"].toObject();
+        QVERIFY(tints.value("desktop-overlay").isNull());
+        QCOMPARE(tints.value("desktop-base").toString(), QStringLiteral("system:base"));
+        store_->pickColour(QStringLiteral("dark"), QStringLiteral("rose"));
+        store_->pickColour(QStringLiteral("dark"), id);
+        QVERIFY(tintIds().contains(QStringLiteral("desktop-base")));
+        QVERIFY(tintIds().contains(made));
+        QVERIFY(!tintIds().contains(QStringLiteral("desktop-overlay")));
+        store_->deletePreset(QStringLiteral("colours"), id);
+    }
+    // ui.tints written by an older melo over Dark: its untouched desktop tints go, edits stay
+    void olderTintsListLosesTakenTints() {
+        store_->setColourMode(QStringLiteral("dark"));
+        store_->pickColour(QStringLiteral("dark"), QStringLiteral("dark"));
+        QJsonArray old;
+        for (const char* r : {"base", "elevated", "overlay", "hover", "selected", "border", "borderStrong",
+                              "textSoft", "textDim", "textFaint", "accentHover"})
+            old.append(QJsonObject{{"id", QStringLiteral("desktop-") + QLatin1String(r)},
+                                   {"name", QStringLiteral("Desktop ") + QLatin1String(r)},
+                                   {"colour", QStringLiteral("system:") + QLatin1String(r)}});
+        QJsonArray list{QJsonObject{{"id", "ground"}, {"name", "Ground"}, {"colour", "#203040"}},
+                        QJsonObject{{"id", "ink"}, {"name", "Text"}, {"colour", "#e0e0e0"}},
+                        QJsonObject{{"id", "desktop"}, {"name", "Accent"}, {"colour", "systemaccent:#cc3333"}},
+                        QJsonObject{{"id", "t1"}, {"name", "A"}, {"colour", "#808080"}}};
+        for (const QJsonValue& v : old) list.append(v);
+        settings_->uiApply({{QStringLiteral("tints"), list.toVariantList()}}, {QStringLiteral("tintsModel")});
+        QTRY_COMPARE(tintIds(), (QStringList{"ground", "ink", "desktop", "t1"}));
+        QCOMPARE(store_->tints().first().toMap().value("colour").toString(), QStringLiteral("#203040"));
+        // the accent Dark gave as the desktop's is Dark's fixed one
+        QCOMPARE(store_->tints().at(2).toMap().value("entry").toString(), QStringLiteral("#cc3333"));
+        // a Custom kept on the Light row the same
+        settings_->uiApply({{QStringLiteral("customColours"), QVariantMap{{"modern", QVariantMap{{"light", QVariantMap{
+            {"from", "light"}, {"paletteOverrides", QVariantMap{{"text", "#ff0000"}}}, {"tints", list.toVariantList()}}}}}}}},
+                           {QStringLiteral("tintsModel")});
+        QTRY_COMPARE(custom("light").value("tints").toList().size(), 4);
+        QCOMPARE(custom("light").value("from").toString(), QStringLiteral("light"));
+    }
+
     // a surface the palette sets and the map does not draws at the theme's master
     void unnamedRolesTakeTheMaster() {
         const QJsonObject theme{

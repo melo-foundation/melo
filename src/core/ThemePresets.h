@@ -30,7 +30,8 @@ QJsonObject defaults(const QJsonObject& theme);
 QStringList transparencyKeys();
 
 // Sets `tints[].colour` (and `shift` for a `{colour, shift}` value) by tint
-// id, and applies `refs`. Never touches settings or the All colours shift.
+// id, removes a tint given null, adds one the theme lacks given `{name, colour}`,
+// and applies `refs`. Never touches settings or the All colours shift.
 QJsonObject withColours(QJsonObject theme, const QJsonObject& preset);
 // Writes every transparencyKeys() key the preset has into `theme.settings`.
 QJsonObject withTransparency(QJsonObject theme, const QJsonObject& preset);
@@ -45,6 +46,14 @@ QJsonObject withAdvanced(QJsonObject theme, const QJsonArray& entries, const QSt
 // is withAdvanced's: the settings a key the theme lacks resolves to.
 QJsonObject wear(const QJsonObject& theme, const QString& colourId, const QString& transparencyId,
                  const QString& mode, const QJsonObject& settingsBase = {});
+
+// A stored tints list (ui.tints, a Custom's) worn over `preset`: without each
+// desktop tint under a name melo gave it that the preset takes away, has no
+// shift and no slot of `overrides` follows; a melo-given name `theme` now
+// spells otherwise takes the theme's; a melo-named "systemaccent:#x" the preset
+// gives as "#x" is "#x".
+QJsonArray withoutTakenTints(const QJsonArray& stored, const QJsonObject& preset, const QJsonArray& themeTints,
+                             const QJsonObject& overrides);
 
 // The picked presets' tints, refs and transparency keys as the theme's own, and
 // `presets.default` = picks ({colours, light, dark, transparency}). A ref onto a

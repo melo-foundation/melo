@@ -668,7 +668,27 @@ Item {
             mouseClick(part("pickerAccept"))
             compare(committed, "#ff0000", "moved by hand: its own colour now")
             compare(Theme.entryLabel("system:window"), "desktop window")
+            compare(Theme.entryLabel("system:borderStrong"), "desktop strong border")
             compare(Theme.colorOf("systemaccent:#000000", "#ffffff").toString(), accent)
+            shelf().visible = false
+        }
+
+        // the shelf's Desktop section offers every desktop role melo reads
+        function test_desktop_swatches_are_every_role() {
+            open(460, 460, 1, "opal", [])
+            picker.open("#112233", ({ commit: v => committed = v }))
+            openShelf()
+            const bodyItem = findChild(shelf(), "swatchShelfBody")
+            const names = ["Accent", "Accent hover", "Window", "Base", "Elevated", "Overlay", "Hover", "Selected",
+                           "Border", "Strong border", "Text", "Soft text", "Dim text", "Faint text"]
+            compare(shelf().desktopSwatches.map(s => s.name), names)
+            for (const n of names) verify(findChild(bodyItem, "desktopSwatch_" + n) !== null, n)
+            const sw = findChild(bodyItem, "desktopSwatch_Strong border")
+            mouseClick(sw, sw.width / 2, Theme.ctl(20))
+            wait(30)
+            compare(picker.currentValue(), "system:borderStrong")
+            mouseClick(part("pickerAccept"))
+            compare(committed, "system:borderStrong")
             shelf().visible = false
         }
 
@@ -1129,6 +1149,81 @@ Item {
             tintPicker.open("#6dff9c", { commit: (v) => committed = v })
             verify(tintPicker.glassed > 0)
             tintPicker.reject()
+        }
+
+        // a tint's popup shows every desktop colour: one click follows one, the followed one current
+        function test_tint_popup_offers_desktop_colours() {
+            tintPicker.open("#cc3333", ({ tint: { id: "desktop", name: "Accent" }, commit: v => committed = v }))
+            wait(30)
+            const box = findChild(tintPicker, "pickerDesktopColours")
+            verify(box && box.visible)
+            const names = ["Accent", "Accent hover", "Window", "Base", "Elevated", "Overlay", "Hover", "Selected",
+                           "Border", "Strong border", "Text", "Soft text", "Dim text", "Faint text"]
+            for (const n of names) verify(findChild(box, "pickerDesktop_" + n) !== null, n)
+            compare(box.following, "")
+            const accent = Theme.desktop.highlight.toString().slice(0, 7)
+            mouseClick(findChild(box, "pickerDesktop_Accent"))
+            compare(tintPicker.currentValue(), "systemaccent:" + accent)
+            verify(findChild(box, "pickerDesktop_Accent").current)
+            mouseClick(findChild(box, "pickerDesktop_Window"))
+            compare(tintPicker.currentValue(), "system:window")
+            verify(!findChild(box, "pickerDesktop_Accent").current)
+            verify(findChild(box, "pickerDesktop_Window").current)
+            // moved by hand: its own colour again
+            tintPicker.val = tintPicker.val > 0.5 ? 0.2 : 0.8
+            tintPicker.livePreview()
+            verify(!Theme.isSystem(String(tintPicker.currentValue())))
+            compare(box.following, "")
+            mouseClick(findChild(box, "pickerDesktop_Accent"))
+            tintPicker.accept()
+            compare(committed, "systemaccent:" + accent)
+            // opened on a tint following the desktop accent: that swatch is current
+            tintPicker.open("system:accent", ({ tint: { id: "desktop", name: "Accent" }, commit: v => committed = v }))
+            wait(30)
+            verify(findChild(box, "pickerDesktop_Accent").current)
+            tintPicker.reject()
+            // a colour list's popup has none
+            tintPicker.open("#cc3333", ({ commit: v => committed = v }))
+            verify(!box.visible)
+            tintPicker.reject()
+        }
+        function test_open_clears_stale_tint_info_before_opened_text() {
+            // Open as a tint, cancel, then open as a non-tint with skipUnchanged: stale tintInfo
+            // must not corrupt openedText (layerValue() branches on tintInfo !== null).
+            tintPicker.open("#cc3333", ({ tint: { id: "t1", name: "Accent" }, commit: v => committed = v }))
+            tintPicker.reject()
+            committed = null
+            const entry = ({ colour: "#224466", opacity: 0.5 })
+            tintPicker.open(entry, ({ blend: true, skipUnchanged: true, commit: v => committed = v }))
+            compare(tintPicker.tintInfo, null)
+            tintPicker.accept()
+            compare(committed, null, "unchanged non-tint entry after a tint open must not commit")
+        }
+        function test_accept_captures_value_before_close() {
+            committed = null
+            picker.open("#334455", ({ blend: true, commit: v => committed = v }))
+            picker.applySwatch("sw1", "#aa2244", true)
+            const code = findChild(picker, "pickerCode")
+            verify(code)
+            code.forceActiveFocus()
+            picker.accept()
+            verify(committed !== null && typeof committed === "object" && committed.from === "sw1",
+                   "swatch stamp must survive focus loss on accept(): " + JSON.stringify(committed))
+        }
+        function test_peer_picker_rejects_sibling_preview() {
+            let previewA = null, previewB = null
+            picker.peer = tintPicker
+            tintPicker.peer = picker
+            picker.open("#112233", ({ preview: v => previewA = v, commit: v => committed = v }))
+            picker.loadOnWheel(Qt.color("#ff0000"))
+            picker.sendPreview(picker.previewValue())
+            compare(previewA, "#ff0000")
+            tintPicker.open("#445566", ({ preview: v => previewB = v, commit: v => committed = v }))
+            compare(previewA, "#112233", "opening peer picker puts back sibling's uncommitted preview")
+            verify(!picker.visible, "opening peer picker closes sibling")
+            tintPicker.reject()
+            picker.peer = null
+            tintPicker.peer = null
         }
 }
 }

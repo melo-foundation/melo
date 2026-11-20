@@ -28,6 +28,15 @@ var DEFAULTS = {
     toggleQueueWindow: "ctrl+shift+KeyQ",
     toggleVisualizerWindow: "ctrl+shift+KeyW",
     toggleVideoWindow: "ctrl+shift+KeyE",
+    // the bar's buttons and the page's refresh: no key unless the user records one
+    like: "",
+    dislike: "",
+    shuffle: "",
+    lyrics: "",
+    download: "",
+    copyLink: "",
+    subscribe: "",
+    refresh: "",
 }
 
 var ORDER = ["toggleSearch", "back", "playPause", "rewind", "forward", "nextTrack",
@@ -35,7 +44,9 @@ var ORDER = ["toggleSearch", "back", "playPause", "rewind", "forward", "nextTrac
              "toggleCompact", "toggleMaximize",
              "toggleQueue", "toggleEq", "toggleVisualizer",
              "openSettings", "togglePin", "toggleClickThrough", "toggleQueueWindow",
-             "toggleVisualizerWindow", "toggleVideoWindow"]
+             "toggleVisualizerWindow", "toggleVideoWindow",
+             "like", "dislike", "shuffle", "lyrics", "download", "copyLink",
+             "subscribe", "refresh"]
 
 var LABELS = {
     toggleSearch: "Toggle search",
@@ -59,6 +70,20 @@ var LABELS = {
     toggleQueueWindow: "Queue window",
     toggleVisualizerWindow: "Visualizer window",
     toggleVideoWindow: "Video window",
+    like: "Like",
+    dislike: "Dislike",
+    shuffle: "Shuffle",
+    lyrics: "Lyrics",
+    download: "Download",
+    copyLink: "Copy link",
+    subscribe: "Subscribe",
+    refresh: "Refresh",
+}
+
+// shortcut id -> the bar button it presses
+var BAR_BUTTONS = {
+    like: "like", dislike: "dislike", shuffle: "shuffle", lyrics: "lyrics",
+    download: "download", copyLink: "link", subscribe: "subscribe",
 }
 
 // Stored for a key the user cleared, so the default does not come back

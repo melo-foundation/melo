@@ -120,16 +120,18 @@ private slots:
         QVERIFY(ids.contains(QStringLiteral("channel")));
         QVERIFY(ids.contains(QStringLiteral("subscribe")));
         const QString theme = QString::fromUtf8(read(QStringLiteral("src/qml/style/Theme.qml")));
+        for (const QString& id : ids)
+            QVERIFY2(theme.contains(QRegularExpression(QStringLiteral("\\n\\s*") + id + QStringLiteral(":\\s*\\{"))),
+                     qPrintable(id));
+        // the theme collection ships only here; melo's tree skips this
+        if (!QFile::exists(QStringLiteral(MELO_SOURCE_DIR "/resources/themes/translucent-aqua.json")))
+            QSKIP("no resources/themes");
         const QJsonObject aqua = QJsonDocument::fromJson(
             read(QStringLiteral("resources/themes/translucent-aqua.json"))).object();
         const QJsonObject pixel = aqua.value(QStringLiteral("settings")).toObject()
                                       .value(QStringLiteral("glyphs")).toObject();
         QVERIFY(!pixel.isEmpty());
-        for (const QString& id : ids) {
-            QVERIFY2(theme.contains(QRegularExpression(QStringLiteral("\\n\\s*") + id + QStringLiteral(":\\s*\\{"))),
-                     qPrintable(id));
-            QVERIFY2(pixel.contains(id), qPrintable(id));
-        }
+        for (const QString& id : ids) QVERIFY2(pixel.contains(id), qPrintable(id));
     }
     void changedFiresForBothHalves() {
         BarButtons b;

@@ -104,6 +104,45 @@ Item {
             compare(SC.DEFAULTS.toggleDetachedPopup, undefined)
         }
 
+        readonly property var barActions: ["like", "dislike", "shuffle", "lyrics", "download",
+                                           "copyLink", "subscribe", "refresh"]
+        function test_bar_actions_are_listed_unbound() {
+            const labels = { like: "Like", dislike: "Dislike", shuffle: "Shuffle", lyrics: "Lyrics",
+                             download: "Download", copyLink: "Copy link", subscribe: "Subscribe",
+                             refresh: "Refresh" }
+            const m = SC.merged(null)
+            for (const a of barActions) {
+                compare(SC.DEFAULTS[a], "", a)
+                compare(m[a], "", a)
+                verify(SC.ORDER.indexOf(a) >= 0, a)
+                compare(SC.LABELS[a], labels[a])
+            }
+            compare(SC.ORDER.length, Object.keys(SC.DEFAULTS).length)
+        }
+        function test_bar_actions_take_no_key_from_another() {
+            const m = SC.merged(null)
+            for (const k in SC.DEFAULTS)
+                if (barActions.indexOf(k) < 0) verify(m[k] === SC.DEFAULTS[k], k)
+        }
+        function test_bar_actions_bind_and_reset_to_unbound() {
+            let saved = SC.rebind({}, SC.merged(null), "shuffle", "KeyS")
+            saved = SC.rebind(saved, SC.merged(saved), "refresh", "KeyR")
+            compare(SC.merged(saved).shuffle, "KeyS")
+            compare(SC.merged(saved).refresh, "KeyR")
+            compare(SC.toQt(SC.merged(saved).shuffle), "S")
+            // the row's Reset puts back the default, which is no key
+            saved = SC.rebind(saved, SC.merged(saved), "shuffle", SC.DEFAULTS.shuffle)
+            compare(SC.merged(saved).shuffle, "")
+            compare(saved.shuffle, SC.NONE)
+            // Reset all stores merged(null)
+            const all = SC.merged(SC.merged(null))
+            for (const a of barActions) compare(all[a], "", a)
+            // taking a default key empties its old holder
+            const t = SC.merged(SC.rebind({}, SC.merged(null), "like", "KeyL"))
+            compare(t.like, "KeyL")
+            compare(t.addToLibrary, "")
+        }
+
         function test_record_shifted_keys() {
             // Shift+key reports the SHIFTED symbol; recorder must normalize
             compare(SC.fromKeyEvent({ key: Qt.Key_Delete, modifiers: Qt.ShiftModifier }),

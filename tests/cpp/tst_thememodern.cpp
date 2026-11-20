@@ -175,8 +175,16 @@ private slots:
         QFETCH(QString, colours);
         QFETCH(QString, transparency);
         QFETCH(QString, mode);
-        const QJsonObject old = legacy(QString::fromLatin1(QTest::currentDataTag()));
+        QJsonObject old = legacy(QString::fromLatin1(QTest::currentDataTag()));
         QVERIFY(!old.isEmpty());
+        // only System follows the desktop: a legacy look's desktop accent is reproduced at its fallback
+        QJsonArray oldTints = old["tints"].toArray();
+        for (qsizetype i = 0; i < oldTints.size(); ++i) {
+            QJsonObject t = oldTints[i].toObject();
+            const QString c = t["colour"].toString();
+            if (c.startsWith(QLatin1String("systemaccent:"))) { t["colour"] = c.mid(13); oldTints[i] = t; }
+        }
+        if (!oldTints.isEmpty()) old["tints"] = oldTints;
         QVariantMap listed;
         for (const QVariant& v : store_->themes())
             if (v.toMap().value("id").toString() == QLatin1String("modern")) listed = v.toMap();
@@ -278,12 +286,9 @@ private slots:
             const QHash<QString, QString> follows{{"textOnSelected", "text"}, {"textOnTitle", "textDim"}, {"title", "chrome"},
                                                   {"control", "textSoft"}, {"tabLine", "accent"}, {"sliderFill", "accent"},
                                                   {"sliderTrack", "button"}, {"highlight", "accent"}};
-            // an accent face is the desktop's own: checked at the look's fallback; words in the
-            // accent (highlight) follow this desktop's
-            const QString desktop = p["tints"].toObject()["desktop"].toString();
+            // the accent tint is the look's own colour
+            QVERIFY2(!ThemeFormat::isDesktopColour(p["tints"].toObject()["desktop"].toString()), id);
             std::function<ThemeFormat::Rgb(const QString&)> at = [&](const QString& k) {
-                if (k == QLatin1String("accent") && desktop.startsWith(QLatin1String("systemaccent:")))
-                    return ThemeFormat::parseHex(desktop.mid(13));
                 if (pal.contains(k)) return colourAt(pal, k);
                 if (k == QLatin1String("textOnAccent")) return ThemeFormat::parseHex(QStringLiteral("#ffffff"));
                 return at(follows.value(k));

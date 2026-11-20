@@ -846,8 +846,9 @@ if(Qt6Test_FOUND)
     target_compile_definitions(tst_themetree PRIVATE MELO_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
     target_link_libraries(tst_themetree PRIVATE Qt6::Gui Qt6::Qml Qt6::Test)
     add_test(NAME themetree COMMAND tst_themetree)
+    # Qt's own palette: a platform theme hands in the desktop's accent
     set_tests_properties(themetree PROPERTIES
-        ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+        ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QPA_PLATFORMTHEME=")
 
     # a theme's tile baked off screen, and the key that names it
     add_executable(tst_previewbaker
@@ -1263,11 +1264,13 @@ if(Qt6Test_FOUND)
     target_link_libraries(tst_audioengine PRIVATE
         Qt6::Core Qt6::Qml Qt6::Network Qt6::Test ${MELO_GST_LIB})
     add_test(NAME audioengine COMMAND tst_audioengine)
-    # scripts/audio-cut: track changes on the real sound server; built on request only
-    add_executable(audio-cut-harness EXCLUDE_FROM_ALL scripts/audio-cut/harness.cpp
-        src/audio/AudioEngine.cpp src/audio/SourceDeck.cpp src/audio/VideoDeck.cpp src/vis/SpectrumSource.cpp)
-    target_include_directories(audio-cut-harness PRIVATE src/audio src/core src/vis)
-    target_link_libraries(audio-cut-harness PRIVATE Qt6::Core Qt6::Qml Qt6::Network ${MELO_GST_LIB})
+    # scripts/audio-cut: track changes on the real sound server; built on request only, absent from the shipped tree
+    if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/scripts/audio-cut/harness.cpp")
+        add_executable(audio-cut-harness EXCLUDE_FROM_ALL scripts/audio-cut/harness.cpp
+            src/audio/AudioEngine.cpp src/audio/SourceDeck.cpp src/audio/VideoDeck.cpp src/vis/SpectrumSource.cpp)
+        target_include_directories(audio-cut-harness PRIVATE src/audio src/core src/vis)
+        target_link_libraries(audio-cut-harness PRIVATE Qt6::Core Qt6::Qml Qt6::Network ${MELO_GST_LIB})
+    endif()
 
     add_executable(tst_pcmqueue tests/cpp/tst_pcmqueue.cpp)
     target_include_directories(tst_pcmqueue PRIVATE src/audio)

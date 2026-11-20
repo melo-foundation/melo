@@ -80,7 +80,7 @@ Item {
             const shipped = [["windowRadius", 22], ["windowRadiusBottom", 20], ["windowBorderWidth", 24],
                              ["headerGroup", "searchTabs"], ["toggles", "button"], ["checkWeight", 2],
                              ["volumeKnobInset", 12], ["volumeKnobAspect", 1], ["sliderKnobInset", 6.5],
-                             ["scrubberKnobInset", 3.5]]
+                             ["scrubberKnobInset", 3.5], ["volumeTrackHeight", 100], ["volumeTrackHeight", 120]]
             for (const [k, v] of shipped) verify(reaches(k, v), k + " " + v)
             // every shipped theme sets the tool windows' inset
             verify(E.ELEMENTS.some(e => e.keys.some(r => r.kind === "inset" && r.sub === "tool")))

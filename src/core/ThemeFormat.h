@@ -119,6 +119,12 @@ using TintMap = QHash<QString, TintDef>;
 // "systemaccent" for the first, the whole value for the second.
 bool isDesktopColour(const QString& v);
 QString desktopKind(const QString& v);
+// a desktop role's name on screen: "borderStrong" is "Strong border"; "" for none
+QString desktopRoleName(const QString& role);
+// a desktop colour's tint name: "Desktop accent", "Desktop strong border"
+QString desktopTintName(const QString& kind);
+// the name an older melo gave it: "Desktop borderStrong"
+QString oldDesktopTintName(const QString& kind);
 // A desktop colour as it is now: a hex, or "" when the desktop gives none.
 using DesktopColour = std::function<QString(const QString&)>;
 // A tint's colour may be a desktop colour, drawn as `desktop` gives it; with

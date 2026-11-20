@@ -751,6 +751,29 @@ MeloWindow {
                         hostWindow: ed
                     }
                 }
+                ShapeRows {
+                    objectName: "shapeRows"
+                    width: body.width
+                    visible: !ed.reach.everything && ed.elementId === "window"
+                    menu: editorMenu
+                    hostWindow: ed
+                }
+                BandRows {
+                    objectName: "bandRows"
+                    width: body.width
+                    visible: !ed.reach.everything && ed.elementId === "window"
+                    menu: editorMenu
+                    hostWindow: ed
+                    picker: picker
+                }
+                GlyphRows {
+                    id: glyphRows
+                    objectName: "glyphRows"
+                    width: body.width
+                    visible: !ed.reach.everything && (ed.elementId === "theme" || glyphRows.picked.length > 0)
+                    menu: editorMenu
+                    hostWindow: ed
+                }
 
                 Rectangle { width: parent.width; height: 1; color: Theme.border }
                 // the theme's tints, or the scope's when Everything is chosen
@@ -788,12 +811,21 @@ MeloWindow {
                         readonly property var scoped: (ThemeBackend.palette, ed.reach.everything ? ThemeBackend.scopeTints(ed.reach.scope) : ({}))
                         readonly property var own: tr.scoped[tr.modelData.id]
                         readonly property string colour: tr.own && tr.own.colour ? String(tr.own.colour) : String(tr.modelData.colour)
+                        readonly property bool shifted: {
+                            const s = tr.modelData.shift
+                            return !ed.reach.everything && !!s && (s.hmode === "set" || Number(s.l || 0) !== 0
+                                   || (s.c !== undefined && Number(s.c) !== 1) || Number(s.h || 0) % 360 !== 0)
+                        }
                         objectName: "tint:" + tr.modelData.name
                         label: tr.modelData.name
-                        edited: tr.own !== undefined
+                        edited: tr.own !== undefined || tr.shifted
+                        // a desktop colour leads with its name, unless the tint is called that
+                        readonly property string follows: tr.modelData.follows && tr.modelData.follows !== tr.modelData.name
+                                                          ? tr.modelData.follows + " · " : ""
                         value: ed.reach.everything ? (tr.own !== undefined ? tr.colour : "theme")
-                                                   : tr.modelData.places + (tr.modelData.places === 1 ? " place" : " places")
+                                                   : tr.follows + tr.modelData.places + (tr.modelData.places === 1 ? " place" : " places")
                         controlWidth: Theme.ctl(40) + Theme.gap(4) + Theme.ctl(22)
+                                      + (tr.shifted ? tShiftReset.implicitWidth + Theme.gap(4) : 0)
                         onHoveredChanged: {
                             ThemeEdit.outlineRoles = hovered ? tr.modelData.roles : []
                             ThemeEdit.outlineScope = hovered && ed.reach.everything ? ed.reach.scope : ""
@@ -801,6 +833,13 @@ MeloWindow {
                         Row {
                             anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
                             spacing: Theme.gap(4)
+                            PushButton {
+                                id: tShiftReset
+                                objectName: "tintShiftReset:" + tr.modelData.name
+                                visible: tr.shifted
+                                height: Theme.sp(22); label: "Reset"; fontSize: 11
+                                onClicked: ThemeBackend.setTintShift(String(tr.modelData.id), 0, 1, 0)
+                            }
                             Rectangle {
                                 width: Theme.ctl(40); height: Theme.sp(22); radius: Theme.radiusMd
                                 color: tr.colour
@@ -918,7 +957,12 @@ MeloWindow {
             if (ThemeEdit.pendingTint.length && ThemeEdit.role.length) {
                 const t = ThemeEdit.pendingTint
                 ThemeEdit.pendingTint = ""
-                ThemeBackend.assignNodeTint(Reach.selectorFor(ed.node, ({ everything: false }), ""), "", "", t, -1, ed.chain)
+                // every slot (-1) leaves greys out: a part with no colour of its own takes it slot by slot
+                const sel = Reach.selectorFor(ed.node, ({ everything: false }), "")
+                const slots = ThemeBackend.nodeValue(ed.node, "", "", ed.chain).slots || []
+                if (slots.length && slots.every(s => s.grey))
+                    for (let i = 0; i < slots.length; ++i) ThemeBackend.assignNodeTint(sel, "", "", t, i, ed.chain)
+                else ThemeBackend.assignNodeTint(sel, "", "", t, -1, ed.chain)
                 ed.say(ed.tintName(t) + " · " + Reach.kindWords(ed.node)[0])
             }
         }
@@ -934,7 +978,7 @@ MeloWindow {
                 if (name === null) return
                 if (!String(name).trim().length) { dlg.error("Name is empty. Type a name."); return }
                 ThemeBackend.renameTint(t.id, String(name)) }) })
-            rows.push({ label: "Select places", act: () => { ThemeEdit.outlineRoles = t.roles; ThemeEdit.outlineScope = ""; outlineTimer.restart() } })
+            rows.push({ label: "Select places", act: () => { ThemeEdit.placesRoles = t.roles; outlineTimer.restart() } })
             rows.push({ label: "Assign by picking…", act: () => {
                 ThemeEdit.pendingTint = String(t.id)
                 if (typeof PickBridge !== "undefined") PickBridge.active = true } })
@@ -951,7 +995,7 @@ MeloWindow {
     function menuWindow() { return editorMenu }   // test hooks
     function pickerWindow() { return picker }
     // Select places: the outlines stay a while, then go
-    Timer { id: outlineTimer; interval: 4000; onTriggered: ThemeEdit.outlineRoles = [] }
+    Timer { id: outlineTimer; interval: 4000; onTriggered: ThemeEdit.placesRoles = [] }
     ColorPicker { id: picker; objectName: "editorPicker"; transientParent: ed }
     ColorPicker { id: tintPicker; objectName: "editorTintPicker"; single: true; transientParent: ed }
     function tintPickerWindow() { return tintPicker }   // test hook

@@ -296,9 +296,9 @@ private slots:
         store_->discardRoles({}, true);
     }
 
-    // Modern's Dark and Light, solid and frosted: accent is the desktop accent,
-    // accentHover it at alpha 0xdd, through their Desktop accent tint
-    void builtInsFollowTheirDesktopTint() {
+    // Modern's Dark and Light, solid and frosted, keep their accent on any desktop;
+    // System's is the desktop's
+    void onlySystemFollowsTheDesktopAccent() {
         setDesktop("#3daee9", "#202830");
         store_->setActive(QStringLiteral("modern"));
         const struct { const char* colours; const char* transparency; } looks[] = {
@@ -308,16 +308,16 @@ private slots:
             store_->pickColour(QLatin1String(l.colours), QLatin1String(l.colours));
             store_->pickTransparency(QLatin1String(l.transparency));
             QCOMPARE(store_->wornColour(), QLatin1String(l.colours));
-            QTRY_COMPARE(store_->palette().value("accent").toString(), QStringLiteral("#3daee9"));
-            QCOMPARE(store_->palette().value("accentHover").toString(), QStringLiteral("#dd3daee9"));
-            QString desktop;
-            for (const QVariant& v : store_->tints())
-                if (v.toMap().value("id").toString() == QLatin1String("desktop")) desktop = v.toMap().value("entry").toString();
-            QCOMPARE(desktop, QStringLiteral("systemaccent:#cc3333"));
+            QTRY_COMPARE(store_->palette().value("accent").toString(), QStringLiteral("#cc3333"));
+            QCOMPARE(store_->palette().value("accentHover").toString(), QStringLiteral("#ddcc3333"));
+            QCOMPARE(tintOf(QJsonArray::fromVariantList(store_->tints()), "desktop")["entry"].toString(), QStringLiteral("#cc3333"));
         }
         setDesktop("#e04080", "#202830");
+        QCoreApplication::processEvents();
+        QCOMPARE(store_->palette().value("accent").toString(), QStringLiteral("#cc3333"));
+        store_->pickColour(QStringLiteral("dark"), QStringLiteral("system"));
         QTRY_COMPARE(store_->palette().value("accent").toString(), QStringLiteral("#e04080"));
-        QCOMPARE(store_->palette().value("accentHover").toString(), QStringLiteral("#dde04080"));
+        QCOMPARE(tintOf(QJsonArray::fromVariantList(store_->tints()), "desktop")["entry"].toString(), QStringLiteral("system:accent"));
         store_->setColourMode(QStringLiteral("auto"));
         store_->setActive(QStringLiteral("t1"));
     }

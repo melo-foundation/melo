@@ -5,6 +5,7 @@ import Qt5Compat.GraphicalEffects
 import Melo 1.0
 import "components"
 import "components/appearance"
+import "components/barstyles"
 import "components/skeletonmodel.js" as SkeletonModel
 import "components/searchmerge.js" as SearchMerge
 import "components/searchnav.js" as SearchNav
@@ -2966,12 +2967,18 @@ Window {
     // bar's two ends, the body between the header and the bar, and the bar
     // itself. A cut deeper than the frame would otherwise take whatever is
     // drawn there — a caption button, the end of the seek bar.
-    property real cutTitleL: 0
-    property real cutTitleR: 0
-    property real cutBodyL: 0
-    property real cutBodyR: 0
-    property real cutBarL: 0
-    property real cutBarR: 0
+    property real shapeCutTitleL: 0
+    readonly property real cutTitleL: shaped ? Math.max(frL, shapeCutTitleL) : frL
+    property real shapeCutTitleR: 0
+    readonly property real cutTitleR: shaped ? Math.max(frR, shapeCutTitleR) : frR
+    property real shapeCutBodyL: 0
+    readonly property real cutBodyL: shaped ? Math.max(frL, shapeCutBodyL) : frL
+    property real shapeCutBodyR: 0
+    readonly property real cutBodyR: shaped ? Math.max(frR, shapeCutBodyR) : frR
+    property real shapeCutBarL: 0
+    readonly property real cutBarL: shaped ? Math.max(frL, shapeCutBarL) : frL
+    property real shapeCutBarR: 0
+    readonly property real cutBarR: shaped ? Math.max(frR, shapeCutBarR) : frR
     // A surface fills a shaped window and the shape cuts it; what sits on the
     // surface starts inside the deeper of the frame and the cut. Inset by the
     // frame alone, a surface stops short wherever the shape cuts deeper, and
@@ -3008,20 +3015,19 @@ Window {
         const dep = mainShape.generation
         return shaped ? Math.max(frB, mainShape.intrusion("bottom", x0, x1)) : frB
     }
+    // the shape's own cuts; the frame joins by binding, as a handler writing a cut is a binding loop
     function readCuts() {
+        if (!shaped) return
         const titleH = mainTitle.height
         const barTop = height - playerBar.settledHeight
-        cutTitleL = shaped ? Math.max(frL, mainShape.intrusion("left", 0, titleH)) : frL
-        cutTitleR = shaped ? Math.max(frR, mainShape.intrusion("right", 0, titleH)) : frR
-        cutBodyL = shaped ? Math.max(frL, mainShape.intrusion("left", titleH, barTop)) : frL
-        cutBodyR = shaped ? Math.max(frR, mainShape.intrusion("right", titleH, barTop)) : frR
-        cutBarL = shaped ? Math.max(frL, mainShape.intrusion("left", barTop, height)) : frL
-        cutBarR = shaped ? Math.max(frR, mainShape.intrusion("right", barTop, height)) : frR
+        shapeCutTitleL = mainShape.intrusion("left", 0, titleH)
+        shapeCutTitleR = mainShape.intrusion("right", 0, titleH)
+        shapeCutBodyL = mainShape.intrusion("left", titleH, barTop)
+        shapeCutBodyR = mainShape.intrusion("right", titleH, barTop)
+        shapeCutBarL = mainShape.intrusion("left", barTop, height)
+        shapeCutBarR = mainShape.intrusion("right", barTop, height)
     }
     onShapedChanged: readCuts()
-    // a theme switch moves the frame without a new shape
-    onFrLChanged: readCuts()
-    onFrRChanged: readCuts()
     Connections { target: mainShape; function onShapeApplied() { root.readCuts() } }
     // The window's shape, over everything including popups: outside it is
     // cleared, and takes no clicks
@@ -4318,9 +4324,18 @@ Window {
         console.log("[focus-debug] sysFocused", sysFocused,
                     "mini", miniPlayer, "miniWin.active", miniWin.active)
 
+    // The bar buttons' shortcuts press them here, gated as the buttons are,
+    // whether or not the layout shows them.
+    BarGroup { id: barActions; bar: playerBar; explicitIds: []; visible: false }
+
     Connections {
         target: CommandMap
         function onInvoked(id) {
+            const button = SC.BAR_BUTTONS[id]
+            if (button !== undefined) {
+                if (!barActions.hides(button) && barActions.enabledOf(button)) barActions.press(button)
+                return
+            }
             switch (id) {
             case "toggleSearch":
                 if (InterceptMap.offer("toggleSearch")) break
@@ -4445,6 +4460,11 @@ Window {
                 break
             case "toggleMaximize":
                 root.visibility === Window.Maximized ? root.showNormal() : root.showMaximized()
+                break
+            case "refresh":   // the ↻ of the page on screen
+                if (root.miniPlayer) break
+                if (PlayerState.view === 0) homeView.refresh()
+                else if (PlayerState.view === 6) subsView.refresh()
                 break
             }
         }

@@ -490,6 +490,9 @@ private:
     void refreshCustoms();
     // ui.presetEdits colour stashes of an older melo, as Custom swatches
     bool foldPresetEdits();
+    // once, below ui.tintsModel 2: stored tints lists without the desktop tints
+    // their preset takes away (ThemePresets::withoutTakenTints); true when it wrote
+    bool dropTakenTints();
     // the live Custom as a new preset of its slot's kind, named after the one it was made on
     QString saveCustomAsPreset();
     QJsonObject presetEdits() const;   // ui.presetEdits.<active theme>

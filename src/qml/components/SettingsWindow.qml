@@ -34,96 +34,37 @@ Window {
     // border above it follow what it draws, or the bar pokes past their curve
     readonly property real topCornerRadius: framed && !Theme.borderTitle ? Theme.windowRadius
         : Math.min(Theme.windowRadius, (headShared ? titleBar.height + tabsBar.height : titleBar.height) / 2)
-    // the window shape being edited: the theme's own, or none
-    readonly property var shapeSpec: Theme.windowShape || ({})
-    readonly property string shapeKind: "corners" in shapeSpec ? "corners" : "path" in shapeSpec ? "path"
-                                      : "image" in shapeSpec ? "image" : ""
-    function shapeWith(key, value) {
-        const o = JSON.parse(JSON.stringify(shapeSpec))
-        o[key] = value
-        ThemeBackend.setThemeSetting("windowShape", o)
-    }
-    function setCorner(i, key, value) {
-        const cs = JSON.parse(JSON.stringify(shapeSpec.corners || []))
-        while (cs.length < 4) cs.push({ style: "round", size: Theme.windowRadius })
-        cs[i][key] = value
-        shapeWith("corners", cs)
-    }
-    function setShapeKind(kind) {
-        const r = Theme.windowRadius, b = Theme.windowRadiusBottom
-        ThemeBackend.setThemeSetting("windowShape",
-            kind === "corners" ? { corners: [{ style: "round", size: r }, { style: "round", size: r },
-                                             { style: "round", size: b }, { style: "round", size: b }] }
-          : kind === "path" ? { path: "M0 0 H120 V60 H0 Z", box: [120, 60], slice: [10, 10, 10, 10] }
-          : kind === "image" ? { image: "", slice: [0, 0, 0, 0], scale: 1 }
-          : ({}))
-    }
-    // the frame's bands being edited: the theme's own list, or none
-    readonly property var bandList: {
-        const bs = Theme.ts.windowFrame && typeof Theme.ts.windowFrame === "object"
-                   ? Theme.ts.windowFrame.bands : null
-        const out = []
-        // The colour is an entry, not a string: a band can be a fill as any
-        // palette colour can, and reading it as text would throw the fill away
-        if (bs) for (let i = 0; i < bs.length; ++i)
-            out.push({ width: Number(bs[i].width) || 0,
-                       colour: bs[i].colour !== undefined ? bs[i].colour : "",
-                       role: String(bs[i].role || "") })
-        return out
-    }
-    function setBands(list) {
-        ThemeBackend.setThemeSetting("windowFrame", list.length ? ({ bands: list }) : ({}))
-    }
-    function setBand(i, key, value) {
-        const l = bandList
-        if (i >= l.length) return
-        l[i][key] = value
-        if (key === "colour") l[i].role = ""
-        if (key === "role" && value !== "") l[i].colour = ""
-        setBands(l)
-    }
-    // the roles a band can follow, and what they are called in this section
+    // the frame's roles: a band follows one; they are the window's, not the theme's own
     readonly property var bandRoles: [{ k: "windowBorder", l: "Border" },
                                       { k: "windowBorderOuter", l: "Outer line" },
                                       { k: "windowBorderInner", l: "Inner line" }]
-    function bandRoleLabel(k) {
-        for (const r of win.bandRoles) if (r.k === k) return r.l
-        return k
-    }
-    function addBand() {
-        const l = bandList
-        l.push({ width: 2, colour: Theme.role("windowBorder").colour.toString(), role: "" })
-        setBands(l)
-    }
-    // numbers typed with spaces or commas, exactly n of them
-    function shapeNums(text, n) {
-        const a = String(text).trim().split(/[\s,]+/).map(Number)
-        return a.length === n && a.every(x => isFinite(x)) ? a : null
-    }
     // What the window's shape cuts from each edge (WindowShapeItem.intrusion):
     // the title bar's ends, and the body under it. A cut deeper than the frame
     // would otherwise take the words and the controls drawn there.
-    property real cutTitleL: 0
-    property real cutTitleR: 0
-    property real cutBodyL: 0
-    property real cutBodyR: 0
+    property real shapeCutTitleL: 0
+    readonly property real cutTitleL: shaped ? Math.max(frL, shapeCutTitleL) : frL
+    property real shapeCutTitleR: 0
+    readonly property real cutTitleR: shaped ? Math.max(frR, shapeCutTitleR) : frR
+    property real shapeCutBodyL: 0
+    readonly property real cutBodyL: shaped ? Math.max(frL, shapeCutBodyL) : frL
+    property real shapeCutBodyR: 0
+    readonly property real cutBodyR: shaped ? Math.max(frR, shapeCutBodyR) : frR
     // a surface fills a shaped window and the shape cuts it; what sits on it
     // starts inside the deeper of the frame and the cut
     readonly property bool shaped: shapeLoader.item && shapeLoader.item.active && shapeLoader.item.hasShape
+    // the shape's own cuts; the frame joins by binding, as a handler writing a cut is a binding loop
     function readCuts() {
+        if (!shaped) return
         const sh = shapeLoader.item
         const titleH = Theme.titleBarH
-        cutTitleL = shaped ? Math.max(frL, sh.intrusion("left", 0, titleH)) : frL
-        cutTitleR = shaped ? Math.max(frR, sh.intrusion("right", 0, titleH)) : frR
+        shapeCutTitleL = sh.intrusion("left", 0, titleH)
+        shapeCutTitleR = sh.intrusion("right", 0, titleH)
         // above the bottom corners: a rounded corner is the shape's to clip, not a side to clear
         const bodyEnd = Math.max(titleH, height - Theme.windowRadiusBottom)
-        cutBodyL = shaped ? Math.max(frL, sh.intrusion("left", titleH, bodyEnd)) : frL
-        cutBodyR = shaped ? Math.max(frR, sh.intrusion("right", titleH, bodyEnd)) : frR
+        shapeCutBodyL = sh.intrusion("left", titleH, bodyEnd)
+        shapeCutBodyR = sh.intrusion("right", titleH, bodyEnd)
     }
     onShapedChanged: readCuts()
-    // a theme switch moves the frame without a new shape
-    onFrLChanged: readCuts()
-    onFrRChanged: readCuts()
     readonly property bool frameOff: (win.visibility === Window.Maximized || win.visibility === Window.FullScreen)
                                      && !Theme.borderMaximized
     readonly property real frL: frameOff ? 0 : Theme.borderLeft
@@ -786,15 +727,6 @@ Window {
         target: Theme
         function onArrangingChanged() { if (!Theme.arranging && win.asideForArrange) { win.asideForArrange = false; win.visible = true } }
     }
-    // Glyph import: which row asked, and what the importer said about it.
-    // The message stays under that row's name until it is tried again.
-    property string glyphFor: ""
-    property var glyphError: ({})
-    function setGlyph(name, entry) {
-        const o = JSON.parse(Theme.glyphKey)
-        if (entry === undefined) delete o[name]; else o[name] = entry
-        ThemeBackend.setThemeSetting("glyphs", o)
-    }
     // the colours that are not a surface: chips above the rows
     readonly property var accentRows: [
         { key: "accent", label: "Accent" },
@@ -1281,54 +1213,6 @@ Window {
                         ({ commit: (c) => ThemeBackend.setPaletteColor(rc.roleName, c),
                            preview: (c) => ThemeBackend.previewPaletteColor(rc.roleName, c),
                            adaptive: true }))
-                }
-            }
-            // A frame band's colour, edited the way every other colour here is.
-            // The band's own entry, or the palette role it follows — right
-            // click chooses which, left click opens the picker on it.
-            component BandChip: Surface {
-                id: bc
-                property int index: 0
-                property var band: ({})
-                readonly property string roleName: String(bc.band.role || "")
-                readonly property var entry: bc.roleName.length ? Theme.entryOf(bc.roleName) : bc.band.colour
-                anchors.verticalCenter: parent.verticalCenter
-                width: Theme.ctl(40); height: Theme.btnH; radius: Theme.radiusMd
-                role: Theme.faceOf("button", bcMa.containsMouse, bcMa.pressed)
-                borderWidth: 1
-                borderRole: bcMa.containsMouse ? "borderStrong" : "border"
-                EntryChip {
-                    anchors.centerIn: parent
-                    anchors.horizontalCenterOffset: Theme.pressShift(bcMa.pressed)
-                    anchors.verticalCenterOffset: Theme.pressShift(bcMa.pressed)
-                    width: Theme.ctl(24); height: Theme.ctl(14)
-                    entry: bc.entry
-                    fallback: bc.roleName.length ? Theme.roleColour(bc.roleName) : Qt.color("#00000000")
-                }
-                MouseArea {
-                    id: bcMa; anchors.fill: parent; hoverEnabled: true
-                    acceptedButtons: Qt.LeftButton | Qt.RightButton
-                    onClicked: (m) => m.button === Qt.RightButton ? bc.follows() : bc.edit()
-                }
-                function edit() {
-                    if (bc.roleName.length) {
-                        colorPicker.open(bc.entry !== undefined ? bc.entry : Theme.roleColour(bc.roleName).toString(),
-                            ({ commit: (c) => ThemeBackend.setPaletteColor(bc.roleName, c),
-                               preview: (c) => ThemeBackend.previewPaletteColor(bc.roleName, c),
-                               adaptive: true }))
-                        return
-                    }
-                    const e = bc.band.colour
-                    colorPicker.open(e !== undefined && e !== "" ? e : Theme.roleColour("windowBorder").toString(),
-                        ({ commit: (c) => win.setBand(bc.index, "colour", c), adaptive: true }))
-                }
-                function follows() {
-                    const p = bc.mapToItem(null, 0, bc.height + 2)
-                    const rows = [{ label: "Own colour", act: () => win.setBand(bc.index, "colour",
-                                                                               Theme.roleColour("windowBorder").toString()) }]
-                    for (const r of win.bandRoles)
-                        rows.push({ label: r.l, entry: Theme.entryOf(r.k), act: () => win.setBand(bc.index, "role", r.k) })
-                    winMenu.openAt(win, p.x, p.y, rows, bc)
                 }
             }
             component SToggle: MToggle {
@@ -3258,8 +3142,7 @@ Window {
     Connections {
         target: Portal
         function onPicked(tag, paths) {
-            if (tag === "shape-image" && paths.length) win.shapeWith("image", "file://" + paths[0])
-            else if (tag === "settings-bg") win.setBg({ src: "file://" + paths[0] })
+            if (tag === "settings-bg") win.setBg({ src: "file://" + paths[0] })
             else if (tag === "settings-import" && paths.length)
                 win.importPaths(paths)
             else if (tag === "theme-export" && paths.length) {
@@ -3285,14 +3168,6 @@ Window {
             }
             else if (tag === "preset-import" && paths.length)
                 ThemeBackend.importPreset(paths[0])
-            else if (tag === "glyph-import" && paths.length) {
-                const r = ThemeBackend.importGlyph(paths[0])
-                const e = {}
-                for (const k in win.glyphError) e[k] = win.glyphError[k]
-                if (r.ok) { delete e[win.glyphFor]; win.setGlyph(win.glyphFor, r.entry) }
-                else e[win.glyphFor] = r.error
-                win.glyphError = e
-            }
         }
     }
 

@@ -197,7 +197,7 @@ var ELEMENTS = [
 
     { id: "volume", label: "Player bar · Volume", parent: "playerBar",
       roles: [ { r: "volumeTrack", l: "Track" }, { r: "volumeFill", l: "Fill" }, { r: "volumeKnob", l: "Knob" } ],
-      keys: [ { k: "volumeTrackHeight", l: "Track height", kind: "slider", from: 0, to: 16, step: 1 },
+      keys: [ { k: "volumeTrackHeight", l: "Track height", kind: "slider", from: 0, to: 160, step: 1 },
               { k: "volumeKnobSize", l: "Knob size", kind: "slider", from: 0, to: 32, step: 1 },
               { k: "volumeKnobShape", l: "Knob", kind: "select", options: volumeShapes },
               { k: "volumeTrackShape", l: "Track", kind: "select", options: volumeShapes },

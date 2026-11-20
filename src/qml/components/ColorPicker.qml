@@ -1671,6 +1671,70 @@ MeloWindow {
                         }
                         TintShiftRows { width: parent.width; controlWidth: Theme.sp(110); menu: pickerMenu; tint: tintInfoCol.live || ({}) }
                     }
+                    // a tint: the desktop's colours, one click to follow one
+                    Column {
+                        id: tintDesktop
+                        objectName: "pickerDesktopColours"
+                        width: parent.width
+                        spacing: Theme.gap(4)
+                        visible: tintInfoCol.visible
+                        // the desktop role the entry follows, "" for its own colour
+                        readonly property string following: {
+                            const v = picker.currentValue()
+                            const s = typeof v === "string" ? v : (v && typeof v.colour === "string" ? v.colour : "")
+                            return !Theme.isSystem(s) ? "" : s.startsWith("system:") ? s.slice(7) : "accent"
+                        }
+                        InkText {
+                            text: "desktop"
+                            ink: "textFaint"
+                            font { pixelSize: Theme.fs(11); family: Theme.fontFamily }
+                        }
+                        Grid {
+                            id: tintDesktopGrid
+                            width: parent.width
+                            columns: 3
+                            columnSpacing: Theme.gap(4); rowSpacing: Theme.gap(4)
+                            Repeater {
+                                model: tintDesktop.visible ? swatchShelf.desktopSwatches : []
+                                Item {
+                                    id: tdsw
+                                    required property var modelData
+                                    readonly property string role: modelData.entry.startsWith("system:") ? modelData.entry.slice(7) : "accent"
+                                    readonly property bool current: tintDesktop.following === role
+                                    objectName: "pickerDesktop_" + modelData.name
+                                    width: (tintDesktopGrid.width - (tintDesktopGrid.columns - 1) * tintDesktopGrid.columnSpacing) / tintDesktopGrid.columns
+                                    height: Theme.ctl(22) + Theme.fs(12) + Theme.gap(2)
+                                    Item {
+                                        id: tdswFace
+                                        anchors.left: parent.left; anchors.right: parent.right; anchors.top: parent.top
+                                        height: Theme.ctl(22)
+                                        Checker { anchors.fill: parent }
+                                        EntryChip { anchors.fill: parent; entry: tdsw.modelData.entry }
+                                        Rectangle {
+                                            anchors.fill: parent
+                                            color: "transparent"; radius: Theme.radiusSm
+                                            border.width: tdsw.current ? 2 : 1
+                                            border.color: tdsw.current ? Theme.text : tdswMa.containsMouse ? Theme.accent : Theme.border
+                                        }
+                                        MouseArea {
+                                            id: tdswMa
+                                            anchors.fill: parent; hoverEnabled: true
+                                            onClicked: picker.applySwatch("", tdsw.modelData.entry, false)
+                                        }
+                                    }
+                                    InkText {
+                                        anchors.top: tdswFace.bottom; anchors.topMargin: 1
+                                        width: parent.width
+                                        elide: Text.ElideRight
+                                        horizontalAlignment: Text.AlignHCenter
+                                        text: tdsw.modelData.name
+                                        ink: tdsw.current ? "text" : "textDim"
+                                        font { pixelSize: Theme.fs(10); family: Theme.fontFamily }
+                                    }
+                                }
+                            }
+                        }
+                    }
                     EntryChip {
                         width: parent.width; height: Theme.ctl(100)
                         visible: !picker.needsColour

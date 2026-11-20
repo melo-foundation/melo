@@ -107,10 +107,10 @@ private slots:
         const QJsonObject golden = readGolden(QStringLiteral("themetree-golden.json"));
         QVERIFY(!golden.isEmpty());
         int themes = 0;
+        // the curated set ships only here; melo's tree skips it
+        const bool curated = QDir(QStringLiteral(MELO_SOURCE_DIR "/resources/themes/curated")).exists();
         for (const QString& set : {QStringLiteral("user"), QStringLiteral("curated")}) {
-            // resources/themes stays out of melo's tree: the curated set is checked where it exists
-            if (set == QLatin1String("curated") && !QDir(QStringLiteral(MELO_SOURCE_DIR "/resources/themes/curated")).exists())
-                continue;
+            if (set == QLatin1String("curated") && !curated) continue;
             QJsonObject g = golden[set].toObject();
             const QJsonObject n = now[set].toObject();
             // the retired built-ins are Modern's presets now: everyRetiredLookResolvesAsBefore
@@ -130,7 +130,7 @@ private slots:
                 ++themes;
             }
         }
-        QVERIFY(themes > 80);
+        QVERIFY(themes > (curated ? 80 : 60));
     }
 
     // Each retired built-in, worn as Modern with its colours, transparency, mode
@@ -186,7 +186,12 @@ private slots:
         };
         const auto same = [&](const QJsonValue& a, const QJsonValue& b) { return norm(a) == norm(b); };
         const auto compare = [&](const QString& id) {
-            const QJsonObject gp = golden[id].toObject();
+            QJsonObject gp = golden[id].toObject();
+            // only System follows the desktop: a retired look's desktop accent draws its fallback, #cc3333
+            if (id != QLatin1String("system"))
+                for (auto it = gp.begin(); it != gp.end(); ++it)
+                    if (it.value().isString())
+                        it.value() = it.value().toString().replace(QLatin1String("308cc6"), QLatin1String("cc3333"));
             QVERIFY2(!gp.isEmpty(), qPrintable(id));
             const QJsonObject np = QJsonObject::fromVariantMap(legacyOnly(store.palette()));
             for (const QString& role : gp.keys())
@@ -732,6 +737,8 @@ private slots:
     void allShiftReachesEveryColour() {
         QTemporaryDir dir;
         QDir().mkpath(dir.path() + "/themes");
+        // the theme collection ships only here; melo's tree skips this
+        if (!QDir(QStringLiteral(MELO_SOURCE_DIR "/resources/themes")).exists()) QSKIP("no resources/themes");
         for (const QString& from : {QStringLiteral(MELO_SOURCE_DIR "/resources/themes"),
                                     QStringLiteral(MELO_SOURCE_DIR "/resources/themes/curated")})
             for (const QString& n : QDir(from).entryList({"*.json"}, QDir::Files))

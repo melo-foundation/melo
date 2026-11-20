@@ -4,6 +4,7 @@ import "../../src/qml"
 import "../../src/qml/components/barstyles"
 import "../../src/qml/components/barkeys.js" as Keys
 import "../../src/qml/components/creatormenu.js" as CreatorMenu
+import "../../src/qml/components/shortcuts.js" as SC
 
 // The shelf's buttons: every one named and drawn, Like and Dislike only for a
 // signed-in account, on the shelf and on the bar alike, and Go to channel and
@@ -136,6 +137,26 @@ Item {
             store.subscribed = ({})
             store.listChanged()
             verify(!group.activeOf("subscribe"))
+        }
+
+        function test_each_button_shortcut_names_a_button_of_the_same_label() {
+            for (const a in SC.BAR_BUTTONS) {
+                const id = SC.BAR_BUTTONS[a]
+                verify(Theme.buttonIds.indexOf(id) >= 0, id)
+                compare(SC.LABELS[a], Keys.BUTTON_LABELS[id])
+            }
+        }
+
+        function test_button_shortcuts_are_gated_as_the_buttons() {
+            // signed out, Like and Dislike are hidden, so their shortcuts do nothing
+            verify(group.hides("like"))
+            verify(group.hides("dislike"))
+            group.signedIn = true
+            verify(!group.hides("like"))
+            // no creator, no Subscribe
+            verify(!group.enabledOf("subscribe"))
+            group.creator = creatorA
+            verify(group.enabledOf("subscribe"))
         }
 
         function test_the_bar_acts_on_the_first_of_several_creators() {

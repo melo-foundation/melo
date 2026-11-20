@@ -694,11 +694,6 @@ void ThemeStore::countPlaces() const {
         }
     }
 }
-static QString desktopTintName(const QString& kind) {
-    if (kind == QLatin1String("systemaccent")) return QStringLiteral("Desktop accent");
-    const QString role = kind.mid(7);
-    return QStringLiteral("Desktop ") + role.left(1).toLower() + role.mid(1);
-}
 QVariantList ThemeStore::tints() const {
     countPlaces();
     QVariantList out;
@@ -710,8 +705,11 @@ QVariantList ThemeStore::tints() const {
         m["entry"] = m.value("colour");
         m["desktop"] = ThemeFormat::isDesktopColour(m.value("colour").toString());
         // a desktop colour under the name melo gave it: one of a desktop look's own
+        const QString kind = ThemeFormat::desktopKind(m.value("colour").toString());
         m["derived"] = m["desktop"].toBool()
-            && m.value("name").toString() == desktopTintName(ThemeFormat::desktopKind(m.value("colour").toString()));
+            && (m.value("name").toString() == ThemeFormat::desktopTintName(kind) || m.value("name").toString() == ThemeFormat::oldDesktopTintName(kind));
+        // the desktop colour it follows, by name: "Desktop window"
+        m["follows"] = m["desktop"].toBool() ? ThemeFormat::desktopTintName(kind) : QString();
         if (m["desktop"].toBool()) {
             const auto t = live.constFind(m.value("id").toString());
             if (t != live.constEnd()) m["colour"] = ThemeFormat::toHex(t->colour);
@@ -737,8 +735,8 @@ QString ThemeStore::desktopTintIn(QJsonArray& list, const QString& kind) const {
     }
     QString id = kind == QLatin1String("systemaccent") ? QStringLiteral("desktop") : QStringLiteral("desktop-") + kind.mid(7);
     for (int n = 1; ids.contains(id); ++n) id = QStringLiteral("t%1").arg(n);
-    QString name = desktopTintName(kind);
-    for (int n = 2; names.contains(name); ++n) name = desktopTintName(kind) + QStringLiteral(" %1").arg(n);
+    QString name = ThemeFormat::desktopTintName(kind);
+    for (int n = 2; names.contains(name); ++n) name = ThemeFormat::desktopTintName(kind) + QStringLiteral(" %1").arg(n);
     list.append(QJsonObject{{"id", id}, {"name", name}, {"colour", tintEntry(kind)}});
     return id;
 }

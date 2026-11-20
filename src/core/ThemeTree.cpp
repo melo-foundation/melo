@@ -362,6 +362,24 @@ QString desktopKind(const QString& v) {
     if (!isDesktopColour(v)) return {};
     return v.startsWith(QLatin1String("systemaccent")) ? QStringLiteral("systemaccent") : v;
 }
+QString desktopRoleName(const QString& role) {
+    static const QHash<QString, QString> names{
+        {"accent", "Accent"}, {"accentHover", "Accent hover"}, {"window", "Window"}, {"base", "Base"},
+        {"elevated", "Elevated"}, {"overlay", "Overlay"}, {"hover", "Hover"}, {"selected", "Selected"},
+        {"border", "Border"}, {"borderStrong", "Strong border"}, {"text", "Text"}, {"textSoft", "Soft text"},
+        {"textDim", "Dim text"}, {"textFaint", "Faint text"}};
+    return names.value(role);
+}
+QString oldDesktopTintName(const QString& kind) {
+    if (kind == QLatin1String("systemaccent")) return QStringLiteral("Desktop accent");
+    const QString role = kind.mid(7);
+    return QStringLiteral("Desktop ") + role.left(1).toLower() + role.mid(1);
+}
+QString desktopTintName(const QString& kind) {
+    const QString role = kind == QLatin1String("systemaccent") ? QStringLiteral("accent") : kind.mid(7);
+    const QString name = desktopRoleName(role);
+    return name.isEmpty() ? oldDesktopTintName(kind) : QStringLiteral("Desktop ") + name.left(1).toLower() + name.mid(1);
+}
 static Rgb tintColour(const QString& v, const DesktopColour& desktop) {
     if (!isDesktopColour(v)) return parseHex(v);
     if (desktop) {

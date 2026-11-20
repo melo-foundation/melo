@@ -61,11 +61,8 @@ Window {
     }
     // The desktop's own colours, written as sentinels so a role keeps following
     // the desktop; the accent carries today's colour for where there is none.
-    readonly property var desktopSwatches: [
-        ({ name: "Accent", entry: "systemaccent:" + Theme.desktop.highlight.toString().slice(0, 7) }),
-        ({ name: "Window", entry: "system:window" }),
-        ({ name: "Text", entry: "system:text" })
-    ]
+    readonly property var desktopSwatches: Theme.desktopRoles.map(d => ({ name: d.name,
+        entry: d.role === "accent" ? "systemaccent:" + Theme.desktop.highlight.toString().slice(0, 7) : "system:" + d.role }))
     function stamped(entry, id) { return Theme.stamped(entry, id) }
     function dropFromTheme(id) {
         if (typeof ThemeBackend === "undefined") return

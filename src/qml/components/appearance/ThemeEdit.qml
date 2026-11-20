@@ -27,6 +27,8 @@ QtObject {
     // these roles, inside `outlineScope` when set
     property var outlineRoles: []
     property string outlineScope: ""
+    // a tint's places (its ▾ › Select places), outlined while no row is hovered
+    property var placesRoles: []
     // what an edit at the chosen reach changes, outlined while something is
     // picked: items drawing these roles inside selScope, or with selAll every
     // kind item inside it (the editor sets them; selGen moves with each)

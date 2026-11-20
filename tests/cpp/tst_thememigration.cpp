@@ -125,7 +125,8 @@ class TestThemeMigration : public QObject {
         QJsonValue background;
     };
     // what an older melo drew wearing `theme` under `ui`
-    static Look oldLook(const QJsonObject& theme, const QVariantMap& ui, const Lookup& lookup) {
+    // `modern`: the look migrates to a Modern preset, where only System follows the desktop
+    static Look oldLook(const QJsonObject& theme, const QVariantMap& ui, const Lookup& lookup, bool modern = false) {
         Look l;
         const QString from = theme["parts"].toObject()["palette"].toString();
         const QJsonObject src = !theme["palette"].toObject().isEmpty() || from.isEmpty() ? theme : lookup(from);
@@ -138,6 +139,12 @@ class TestThemeMigration : public QObject {
         QJsonArray tints = src["tints"].toArray();
         if (src["shift"].isObject()) tints.prepend(QJsonObject{{"id", ThemeFormat::kAllShiftId}, {"shift", src["shift"]}});
         if (ui.contains("tints")) tints = QJsonValue::fromVariant(ui["tints"]).toArray();
+        // a desktop accent worn as Modern is its fallback
+        for (qsizetype i = 0; modern && i < tints.size(); ++i) {
+            QJsonObject t = tints[i].toObject();
+            const QString c = t["colour"].toString();
+            if (c.startsWith("systemaccent:")) { t["colour"] = c.mid(13); tints[i] = t; }
+        }
         l.palette = ThemeStore::drawnPalette(raw, tints);
         QJsonObject s = defaultSettingsJson();
         const QJsonObject ts = ThemeFormat::resolvedSettings(theme, oldParts(), lookup);
@@ -299,7 +306,7 @@ private slots:
         const QJsonObject old = lookup(id);
         QVERIFY(!old.isEmpty());
         const QVariantMap ui = bare ? QVariantMap{{"activeThemeId", id}} : woreWhole(old, lookup);
-        const Look was = oldLook(old, ui, lookup);
+        const Look was = oldLook(old, ui, lookup, active == QLatin1String("modern"));
 
         Melo m;
         m.load(ui);
@@ -382,7 +389,7 @@ private slots:
         const Lookup lookup = oldLookup();
         QVariantMap ui = woreWhole(lookup(theme), lookup);
         for (auto it = edits.begin(); it != edits.end(); ++it) ui[it.key()] = it.value();
-        const Look was = oldLook(lookup(theme), ui, lookup);
+        const Look was = oldLook(lookup(theme), ui, lookup, true);
         Melo m;
         m.load(ui);
         QCOMPARE(m.store->activeId(), QStringLiteral("modern"));
