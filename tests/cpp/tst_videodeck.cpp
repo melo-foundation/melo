@@ -271,6 +271,20 @@ private slots:
 
     // Far behind the position (after a pause), the deck jumps instead of
     // fast-forwarding through the queue.
+    // the picture held while it catches up is marked as not the position's
+    void aHeldPictureIsMarkedBehind() {
+        VideoDeck deck(QUrl::fromLocalFile(webm_).toString().toStdString());
+        deck.start();
+        std::optional<VideoFrame> f;
+        QTRY_VERIFY_WITH_TIMEOUT((f = deck.frameAt(0.3)).has_value(), 5000);
+        QVERIFY(!f->behind);
+        f = deck.frameAt(2.5);   // far behind: it jumps, and hands back the old picture
+        QVERIFY(f.has_value());
+        QVERIFY(f->pts < 1.0);
+        QVERIFY(f->behind);
+        QTRY_VERIFY_WITH_TIMEOUT((f = deck.frameAt(2.5)) && qAbs(f->pts - 2.5) <= 0.2, 5000);
+        QVERIFY(!f->behind);
+    }
     void jumpsWhenFarBehind() {
         VideoDeck deck(QUrl::fromLocalFile(webm_).toString().toStdString());
         deck.start();

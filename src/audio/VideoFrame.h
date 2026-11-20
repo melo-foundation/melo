@@ -44,6 +44,7 @@ struct VideoFrame {
     double pts = 0;            // seconds into the track
     uint64_t gen = 0;          // seek generation it was decoded in
     std::shared_ptr<const VideoPixels> px;
+    bool behind = false;       // held while the deck catches up: not the position's picture
 };
 
 // The frame itself when it is RGBA, else its twin; null for a planar frame with no maker.

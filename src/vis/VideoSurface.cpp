@@ -224,6 +224,12 @@ void VideoSurface::fetch() {
     if (frozen_ && thaw_.hasExpired() && tick_.isActive()) retick();   // the thaw is over
     // frozen, only another track's view gets through
     if (frozen_ && !thawed() && (next.trackId.isEmpty() || next.trackId == pending_.trackId)) return;
+    // A surface with no picture yet starts on the position's: one held from before it
+    // (a deck that went unwatched) leaves the poster up, and a frozen one ticks until it lands
+    if (next.behind && !hasFrame_) {
+        next.main.reset(); next.incoming.reset(); next.mix = 0;
+        if (frozen_ && !thawed()) { thaw_ = QDeadlineTimer(1500); retick(); }
+    }
     if (!next.main && hasFrame_) {
         const bool otherTrack = !next.trackId.isEmpty() && !pending_.trackId.isEmpty()
                              && next.trackId != pending_.trackId;
@@ -262,7 +268,9 @@ void VideoSurface::dropPicture() {
 
 void VideoSurface::setFrozen(bool on) {
     if (frozen_ == on) return;
-    frozen_ = on; emit frozenChanged(); retick();
+    frozen_ = on; emit frozenChanged();
+    if (!on) thaw_ = QDeadlineTimer();   // a thaw left from an earlier freeze is spent
+    retick();
     if (!on) update();   // a frozen surface had no tick to resume the paint
 }
 

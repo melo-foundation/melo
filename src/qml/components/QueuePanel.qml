@@ -29,6 +29,15 @@ Rectangle {
     // over the main window's page it is a panel, which the master leaves solid
     // false: the window it sits in draws that ground; a second one over it doubles its opacity
     property bool grounded: true
+    // thumbnails load while the panel is hidden, so it opens with them drawn
+    property bool preload: false
+    // every row in the list built, with its thumbnail loaded or failed
+    function settled() {
+        const rows = list.contentItem.children
+        for (let i = 0; i < rows.length; ++i)
+            if (rows[i].settled === false) return false
+        return true
+    }
     Surface { id: ground; anchors.fill: parent; z: -1; role: panel.miniHost ? "window" : "panel"; overBackground: panel.mainWindow
               visible: panel.grounded }
     clip: true
@@ -344,9 +353,16 @@ Rectangle {
                     asynchronous: true
                     sourceComponent: rowContent
                 }
+                // built, and its thumbnail drawn in full or failed
+                property bool thumbSettled: false
+                readonly property bool settled: content.status === Loader.Ready && thumbSettled
                 Component {
                     id: rowContent
                     Row {
+                        Binding {
+                            target: row; property: "thumbSettled"
+                            value: thumb.status === Image.Ready ? thumb.opacity === 1 : thumb.status !== Image.Loading
+                        }
                         anchors.fill: parent
                         anchors.leftMargin: panel.rowLeft; anchors.rightMargin: panel.ins("right")
                         anchors.topMargin: panel.ins("top"); anchors.bottomMargin: panel.ins("bottom")
@@ -382,13 +398,13 @@ Rectangle {
                             width: 64; height: 36; radius: Theme.radiusSm
                             anchors.verticalCenter: parent.verticalCenter
                             shimmer: false
-                            Image { anchors.fill: parent
-                                    // see MediaTile: not fetched while the page is hidden, and
-                                    // kept once it has been shown
+                            Image { id: thumb; anchors.fill: parent
+                                    // see MediaTile: not fetched while the page is hidden, unless
+                                    // the panel preloads, and kept once it has been shown
                                     property bool everShown: false
                                     onVisibleChanged: if (visible) everShown = true
                                     Component.onCompleted: if (visible) everShown = true
-                                    source: !(visible || everShown) ? "" : GridUi.art(row.model.thumbnail)
+                                    source: !(visible || everShown || panel.preload) ? "" : GridUi.art(row.model.thumbnail)
                                     fillMode: Image.PreserveAspectCrop; asynchronous: true
                                     sourceSize.width: GridUi.rowPx
                                     opacity: status === Image.Ready ? 1 : 0; Behavior on opacity { NumberAnimation { duration: 150 } } }

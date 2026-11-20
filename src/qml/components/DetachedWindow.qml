@@ -92,7 +92,27 @@ MeloWindow {
         else WindowCtl.placePopupWindowBeside(dw.title)
         if (keepAbove) WindowCtl.setWindowKeepAbove(dw, true)
         WindowCtl.raisePopupWindow(dw.title)
-        reveal(true)
+        // shown once its content is drawn, as Chrome holds a page until its first paint
+        if (contentReady()) { reveal(true); return }
+        revealHeld = true
+        revealHold.start()
+    }
+    // whether the content can be shown: the queue's rows and thumbnails
+    property var contentReady: () => true
+    property bool revealHeld: false
+    Timer {   // checks each frame, and shows it anyway after 300 ms
+        id: revealHold
+        interval: 16
+        repeat: true
+        property double since: 0
+        onRunningChanged: if (running) since = Date.now()
+        onTriggered: {
+            if (dw.contentReady() || Date.now() - since >= 300) {
+                stop()
+                dw.revealHeld = false
+                dw.reveal(true)
+            }
+        }
     }
     // open at start: waits for the first frame, before which KWin cannot place it
     property bool reopenPending: false
@@ -106,6 +126,8 @@ MeloWindow {
     function hide() {
         if (!open) return
         open = false
+        revealHold.stop()
+        revealHeld = false
         if (mapped) reveal(false)
         else visible = false
     }

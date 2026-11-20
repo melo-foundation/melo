@@ -1,5 +1,6 @@
 #include <QtTest>
 #include <QFile>
+#include <QImage>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -240,6 +241,74 @@ private slots:
         QTRY_COMPARE(autoplay(), QString("RDATiXvseed_1"));
         QVERIFY(!chips()[1]->property("loading").toBool());
         QVERIFY(chips()[1]->property("active").toBool());
+    }
+
+    // The popup's queue loads its thumbnails while hidden, so the queue window
+    // opens with them drawn; a panel that does not preload fetches none hidden
+    void aHiddenPanelPreloadsItsThumbnails() {
+        for (const bool preload : {false, true}) {
+            QQmlEngine qml;
+            SuggestionsModel sugg;
+            QueueModel queue;
+            qml.rootContext()->setContextProperty("Player", coord_.get());
+            qml.rootContext()->setContextProperty("Suggestions", &sugg);
+            qml.rootContext()->setContextProperty("Queue", &queue);
+            qml.rootContext()->setContextProperty("PlayerState", &state_);
+            QQmlComponent c(&qml, QUrl::fromLocalFile(QStringLiteral(MELO_QML_DIR "/components/QueuePanel.qml")));
+            std::unique_ptr<QObject> panel(c.create());
+            QVERIFY2(panel, qPrintable(c.errorString()));
+            panel->setProperty("preload", preload);
+            QQuickWindow win;
+            win.resize(320, 400);
+            QQuickItem hidden(win.contentItem());   // the closed window's, or the popup's when it is down
+            hidden.setVisible(false);
+            auto* item = qobject_cast<QQuickItem*>(panel.get());
+            item->setParentItem(&hidden);
+            item->setSize(QSizeF(320, 400));
+            win.show();
+            QList<Track> rows;
+            for (int i = 0; i < 4; ++i) {
+                const QString path = dir_.filePath(QStringLiteral("thumb%1.png").arg(i));
+                QImage img(64, 36, QImage::Format_RGB32);
+                img.fill(QColor::fromHsv(i * 60, 200, 200));
+                QVERIFY(img.save(path));
+                Track t;
+                t.id = QStringLiteral("p%1").arg(i);
+                t.title = t.id;
+                t.thumbnail = QUrl::fromLocalFile(path).toString();
+                rows << t;
+            }
+            sugg.set(rows.mid(1), rows[0]);
+            const auto thumbs = [item] {
+                QList<QQuickItem*> out;
+                std::function<void(QQuickItem*)> walk = [&](QQuickItem* it) {
+                    if (it->inherits("QQuickImage") && it->property("sourceSize").isValid()
+                            && qFuzzyCompare(it->width(), 64.0)) out << it;
+                    for (auto* k : it->childItems()) walk(k);
+                };
+                walk(item);
+                return out;
+            };
+            QTRY_COMPARE(thumbs().size(), 4);
+            const auto ready = [&] {
+                int n = 0;
+                for (auto* t : thumbs()) n += t->property("status").toInt() == 1;   // Image.Ready
+                return n;
+            };
+            const auto settled = [&] {
+                QVariant r;
+                QMetaObject::invokeMethod(panel.get(), "settled", Q_RETURN_ARG(QVariant, r));
+                return r.toBool();
+            };
+            if (!preload) {
+                QTest::qWait(500);
+                QCOMPARE(ready(), 0);
+                continue;
+            }
+            QTRY_COMPARE(ready(), 4);
+            QTRY_VERIFY(settled());   // the fade done too, before anything shows it
+            for (auto* t : thumbs()) QCOMPARE(t->opacity(), 1.0);
+        }
     }
 
     void dropThroughPromotesTheNextRow() {

@@ -769,11 +769,11 @@ VideoView AudioEngine::videoView() {
         return v;
     }
     if (cur && current_)
-        if (auto f = cur->frameAt(videoPositionFor(current_->positionSeconds()))) v.main = f->px;
+        if (auto f = cur->frameAt(videoPositionFor(current_->positionSeconds()))) { v.main = f->px; v.behind = f->behind; }
     if (v.main) notePicture(v, cur, true);
     // a re-attach holds the last picture of the same track until the new deck's first frame
     if (v.main) { lastMainPixels_ = v.main; lastMainTrack_ = v.trackId; }
-    else if (lastMainTrack_ == v.trackId) v.main = lastMainPixels_;
+    else if (lastMainTrack_ == v.trackId && lastMainPixels_) { v.main = lastMainPixels_; v.behind = true; }
     return v;
 }
 

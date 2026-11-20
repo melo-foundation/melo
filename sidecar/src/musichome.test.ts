@@ -1,5 +1,7 @@
 import { describe, it, expect } from "vitest";
-import { parseMusicHome, parseMusicHomeContinuation } from "./innertube";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { parseMusicHome, parseMusicHomeContinuation, parseSpokenDuration } from "./innertube";
 
 // Shapes taken from live FEmusic_home responses; the values are invented.
 const run = (text: string, nav?: any) => (nav ? { text, navigationEndpoint: nav } : { text });
@@ -107,5 +109,39 @@ describe("parseMusicHomeContinuation", () => {
   it("ends when there is no further token", () => {
     const r = parseMusicHomeContinuation({ continuationContents: { sectionListContinuation: { contents: [] } } });
     expect(r.continuation).toBe("");
+  });
+});
+
+// A guest's Podcasts chip page, recorded and cut to three episodes a shelf.
+const podcasts = JSON.parse(readFileSync(join(__dirname, "..", "test-fixtures", "ytm", "home-podcasts.json"), "utf-8"));
+
+describe("the Podcasts chip", () => {
+  const r = parseMusicHome(podcasts);
+
+  it("keeps its shelves, which were all empty", () => {
+    expect(r.sections.map((s) => [s.title, s.items.length])).toEqual([["History", 3], ["Finances", 3]]);
+  });
+
+  it("reads an episode's title, show, date, length, description, art and progress", () => {
+    expect(r.sections[0].items[0]).toEqual({
+      kind: "episode", videoId: "mMswne0FGXE", playlistId: "",
+      title: "Blaze Bernstein: The Diary of Hate Behind A Brilliant Teen's Murder",
+      description: "896K views • Oct 20 • 1 hr 8 min", channel: "True Crime with Kendall Rae",
+      thumbnail: expect.stringContaining("i.ytimg.com/vi/mMswne0FGXE/"), duration: 4080,
+      snippet: expect.stringContaining("casetify"), progress: 0,
+      showId: "PLhah3AydMEVA9zNHYoSf1HIUMd34Ezrxw",
+    });
+  });
+
+  it("opens a podcast card as its playlist", () => {
+    const page = JSON.parse(JSON.stringify(home));
+    page.contents.singleColumnBrowseResultsRenderer.tabs[0].tabRenderer.content.sectionListRenderer.contents =
+      [shelf("Popular podcasts", [twoRow("The Show", "Podcast • Host", "MPSPPLshow")])];
+    expect(parseMusicHome(page).sections[0].items[0]).toMatchObject({ kind: "playlist", playlistId: "PLshow", title: "The Show" });
+  });
+
+  it("reads a spoken length", () => {
+    expect([parseSpokenDuration("1 hr 8 min"), parseSpokenDuration("9 min 7 sec"), parseSpokenDuration("57 min"),
+            parseSpokenDuration("")]).toEqual([4080, 547, 3420, 0]);
   });
 });

@@ -4,13 +4,15 @@ import "../../src/qml"
 import "../../src/qml/views"
 
 // Home's YouTube Music shelves: a song shelf's rows rest on the row face and carry
-// the row scope, a card shelf's cards carry the card scope and its edges.
+// the row scope, a card shelf's cards carry the card scope and its edges; a podcast
+// shelf is wide rows with the episode's date, length and description, and its menu ends on the podcast.
 // Run: QT_QPA_PLATFORM=offscreen qmltestrunner-qt6 -input tests/qml/tst_homeshelves.qml
 Item {
     id: root
     width: 900; height: 600
 
     HomeView { id: hv; anchors.fill: parent; layout: "grid" }
+    SignalSpy { id: opened; target: hv; signalName: "openPlaylist" }
 
     TestCase {
         name: "HomeShelves"
@@ -63,6 +65,45 @@ Item {
             compare(part(c, "cardEdge").borderColor, Qt.color("#ff0000"))
             c.role = "hover"; wait(20)
             compare(c.color, Qt.color("#303030"), "the cards' hover, not the page's")
+        }
+
+        function test_podcast_shelf_is_episode_rows() {
+            const keep = hv.sections
+            try {
+            const ep = (i, progress) => ({ kind: "episode", videoId: "e" + i, playlistId: "", title: "Episode " + i,
+                                           channel: "The Show", description: "1K views • Oct 20 • 1 hr 8 min",
+                                           snippet: "What it is about", thumbnail: "", duration: 4080,
+                                           progress: progress, showId: "PLshow" })
+            hv.sections = [{ title: "History", items: [ep(1, 0), ep(2, 40)] }]
+            wait(50)
+            const rs = all((it) => it.episode === true)
+            compare(rs.length, 2, "rows, not cards, on the grid")
+            compare(cards().length, 0)
+            compare(rs[0].sub, "The Show")
+            const lines = all((it) => it.text === "1K views • Oct 20 • 1 hr 8 min" || it.text === "What it is about")
+            compare(lines.length, 4)
+            const art = all((it) => it.shimmer !== undefined && it.parent === rs[0])[0]
+            fuzzyCompare(art.width / art.height, 16 / 9, 0.02)
+            const bar = findChild(rs[1], "episodeProgress")
+            fuzzyCompare(bar.width, art.width * 0.4, 1)
+            compare(findChild(rs[0], "episodeProgress").width, 0, "unplayed: no bar")
+
+            let menu = null
+            hv.trackMenu = (t, sx, sy, tail) => { menu = { t: t, tail: tail } }
+            hv.homeItemMenu(rs[0].modelData, 0, 0)
+            compare(menu.t.id, "e1")
+            compare(menu.t.duration, 4080)
+            compare(menu.tail.map((a) => a.label), ["Go to podcast"])
+            opened.clear()
+            menu.tail[0].act()
+            compare(opened.count, 1)
+            compare(opened.signalArguments[0][0], "PLshow")
+            compare(opened.signalArguments[0][1], "The Show")
+            } finally {
+                hv.trackMenu = null
+                hv.sections = keep
+                wait(50)
+            }
         }
     }
 }

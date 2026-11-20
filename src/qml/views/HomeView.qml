@@ -295,12 +295,12 @@ Item {
         return a && d.indexOf(it.album) < 0 ? d + a : d
     }
     function kindLabel(kind) {
-        return ({ playlist: "Playlist", album: "Album", artist: "Artist", song: "Song" })[kind] || ""
+        return ({ playlist: "Playlist", album: "Album", artist: "Artist", song: "Song", episode: "Episode" })[kind] || ""
     }
     // a playlist, an album (from its page) or an artist (as its radio) opens
-    // in the playlist view; a song plays, as a YouTube track does
+    // in the playlist view; a song or an episode plays, as a YouTube track does
     function homeItemClick(it) {
-        if (it.kind === "song") view.tileClick(view.homeSongTile(it))
+        if (it.kind === "song" || it.kind === "episode") view.tileClick(view.homeSongTile(it))
         else view.openPlaylist(it.playlistId, it.title, view.homeAlbum(it))
     }
     // "Single • Artist": the label leads an album card's byline
@@ -310,6 +310,11 @@ Item {
     function homeItemMenu(it, sx, sy) {
         const extra = view.feedbackActs(it.feedback, "ytmusic", view.homeKey(it))
         if (it.kind === "song") view.tileMenu(view.homeSongTile(it), sx, sy, extra)
+        // an episode's menu ends on its podcast, as YouTube Music's does
+        else if (it.kind === "episode") {
+            if (view.trackMenu) view.trackMenu(view.tileTrack(view.homeSongTile(it)), sx, sy, (it.showId
+                ? [{ label: "Go to podcast", rule: true, act: () => view.openPlaylist(it.showId, it.channel, null) }] : []).concat(extra))
+        }
         // an artist card is its own channel; an album's or playlist's is its byline's
         else view.playlistMenu(it.playlistId, it.title, view.homeAlbum(it), sx, sy,
                                { channelId: it.channelId || "", artistIds: it.artistIds || [],
@@ -348,7 +353,7 @@ Item {
         }
     }
     function homeSongTile(it) {
-        return { vid: it.videoId, title: it.title, channel: it.channel, duration: 0, thumbnail: it.thumbnail,
+        return { vid: it.videoId, title: it.title, channel: it.channel, duration: it.duration || 0, thumbnail: it.thumbnail,
                  album: it.album || "", albumId: it.albumId || "", year: it.year || 0, artists: it.artists || [],
                  channelId: it.channelId || "", artistIds: it.artistIds || [] }
     }
@@ -975,6 +980,9 @@ Item {
                     // a shelf of songs (Quick picks) is a list, not cards
                     readonly property bool songShelf: !secPh && modelData.items.length > 0
                                                       && modelData.items.every((i) => i.kind === "song")
+                    // podcast episodes are wide rows, as YouTube Music's Podcasts shelves are
+                    readonly property bool episodeShelf: !secPh && modelData.items.length > 0
+                                                         && modelData.items.every((i) => i.kind === "episode")
                     width: view.layout === "grid" ? ytmCol.width : GridUi.listW(ytmCol.width)
                     x: Math.round((ytmCol.width - width) / 2)
                     spacing: Theme.gap(6)
@@ -993,11 +1001,11 @@ Item {
                     // shelf is rows, as the YouTube feed's are
                     Grid {
                         id: songGrid
-                        readonly property bool asRows: secCol.songShelf || view.layout !== "grid"
+                        readonly property bool asRows: secCol.songShelf || secCol.episodeShelf || view.layout !== "grid"
                         readonly property bool compact: view.layout === "compact"
                         visible: asRows
                         width: parent.width
-                        columns: view.layout === "grid" ? Math.max(1, Math.floor(width / Theme.ctl(300))) : 1
+                        columns: view.layout === "grid" ? Math.max(1, Math.floor(width / Theme.ctl(secCol.episodeShelf ? 440 : 300))) : 1
                         columnSpacing: Theme.gap(8)
                         rowSpacing: Theme.gap(2)
                         Repeater {
@@ -1008,9 +1016,10 @@ Item {
                                 required property int index
                                 readonly property bool ph: modelData.placeholder === true
                                 readonly property bool song: modelData.kind === "song"
+                                readonly property bool episode: modelData.kind === "episode"
                                 width: (songGrid.width - (songGrid.columns - 1) * songGrid.columnSpacing) / songGrid.columns
                                 height: songGrid.compact ? Theme.sp(26)
-                                      : song ? Theme.ctl(48) : Theme.sp(GridUi.rowH(width))
+                                      : song ? Theme.ctl(48) : episode ? Theme.ctl(84) : Theme.sp(GridUi.rowH(width))
                                 readonly property string themeElement: "listRow"
                                 readonly property string themeScope: "row"
                                 radius: Theme.radiusMd
@@ -1028,14 +1037,15 @@ Item {
                                 onNoticeChanged: Attach.sync(sRow, notice.length > 0, "FeedNotice.qml", "feedNotice")
                                 function undoFeedback() { view.undoFeedback("ytmusic", view.homeKey(modelData), noticeUndo) }
                                 readonly property string sub: song ? modelData.channel + SkeletonModel.albumPart(modelData)
+                                                              : episode ? modelData.channel
                                                               : (modelData.description || view.kindLabel(modelData.kind))
                                 Skeleton {
                                     id: sArt
                                     visible: !songGrid.compact && sRow.notice.length === 0
                                     x: Theme.gap(4)
                                     anchors.verticalCenter: parent.verticalCenter
-                                    height: sRow.song ? parent.height - Theme.gap(8) : Math.round(width * 9 / 16)
-                                    width: sRow.song ? height : GridUi.rowThumbW(parent.width)
+                                    height: sRow.song || sRow.episode ? parent.height - Theme.gap(8) : Math.round(width * 9 / 16)
+                                    width: sRow.song ? height : sRow.episode ? Math.round(height * 16 / 9) : GridUi.rowThumbW(parent.width)
                                     radius: Theme.radiusSm
                                     shimmer: sRow.ph
                                     Image { anchors.fill: parent
@@ -1043,6 +1053,11 @@ Item {
                                             fillMode: Image.PreserveAspectCrop; asynchronous: true
                                             sourceSize.width: sRow.song ? 96 : GridUi.rowPx
                                             opacity: status === Image.Ready ? 1 : 0; Behavior on opacity { NumberAnimation { duration: 150 } } }
+                                    // an episode's played part, along the picture's foot
+                                    Rectangle { objectName: "episodeProgress"; visible: sRow.episode && (sRow.modelData.progress || 0) > 0
+                                                anchors.left: parent.left; anchors.bottom: parent.bottom
+                                                height: 3; color: Theme.accent
+                                                width: parent.width * Math.min(100, sRow.modelData.progress || 0) / 100 }
                                 }
                                 Column {
                                     visible: !songGrid.compact && sRow.notice.length === 0
@@ -1060,6 +1075,14 @@ Item {
                                                    hoverSource: sMa; loading: sRow.ph
                                                    placeholderWidth: Theme.sp(90 + ((sRow.index * 29) % 60)); barHeight: 10
                                                    font { pixelSize: Theme.fs(11); family: Theme.fontFamily } }
+                                    // an episode's date and length, then its description
+                                    Repeater {
+                                        model: sRow.episode ? [sRow.modelData.description || "", sRow.modelData.snippet || ""] : []
+                                        InkText { required property string modelData
+                                                  width: parent.width; text: modelData; ink: "textFaint"
+                                                  elide: Text.ElideRight; maximumLineCount: 1
+                                                  font { pixelSize: Theme.fs(10); family: Theme.fontFamily } }
+                                    }
                                 }
                                 Row {
                                     visible: songGrid.compact && sRow.notice.length === 0

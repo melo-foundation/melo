@@ -432,8 +432,8 @@ export async function fetchMusicHomeContinuation(token: string, cookieSource: Co
 }
 
 // A home item is a playlist, a song (Quick picks, first on a signed-in page),
-// an album or an artist.
-export type HomeItemKind = "playlist" | "album" | "song" | "artist";
+// an album, an artist or a podcast episode (the Podcasts chip).
+export type HomeItemKind = "playlist" | "album" | "song" | "artist" | "episode";
 export interface HomeItem {
   kind: HomeItemKind;
   videoId: string;      // a song's
@@ -450,6 +450,10 @@ export interface HomeItem {
   year?: number;
   browseId?: string;    // an album's MPRE page
   feedback?: Feedback;  // a signed-in home item's Not interested and Don't recommend channel
+  duration?: number;    // an episode's, in seconds
+  snippet?: string;     // an episode's description, its first line
+  progress?: number;    // an episode's, played percent
+  showId?: string;      // an episode's podcast, as its playlist
 }
 export interface HomeSection { title: string; items: HomeItem[] }
 export interface HomeChip { text: string; params: string; isSelected: boolean }
@@ -1443,6 +1447,31 @@ function lastThumb(t: any): string {
   return Array.isArray(list) && list.length ? String(list[list.length - 1].url ?? "") : "";
 }
 
+// "1 hr 8 min", "9 min 7 sec"
+export function parseSpokenDuration(text: string): number {
+  let secs = 0;
+  for (const [, n, unit] of text.matchAll(/(\d+)\s*(hr|hour|min|sec)/g))
+    secs += Number(n) * (unit.startsWith("h") ? 3600 : unit === "min" ? 60 : 1);
+  return secs;
+}
+
+function parseEpisode(ep: any): HomeItem | null {
+  const videoId: string = ep.onTap?.watchEndpoint?.videoId || findKey(ep.overlay, "watchEndpoint")?.videoId || "";
+  if (!videoId) return null;
+  const show = ep.secondTitle?.runs?.[0];
+  const showBid: string = show?.navigationEndpoint?.browseEndpoint?.browseId || "";
+  const prog = ep.playbackProgress?.musicPlaybackProgressRenderer || {};
+  const durText = textOf(prog.durationText).replace(/^\s*•\s*/, "");
+  const date = textOf(ep.subtitle);
+  const snippet = (textOf(ep.description).split("\n").find((l) => l.trim()) || "").trim();
+  // a show's MPSP page is its playlist, MPSPPL… → PL…
+  return { kind: "episode", videoId, playlistId: "", title: decodeTitle(textOf(ep.title)),
+           description: [date, durText].filter(Boolean).join(" • "), channel: textOf(ep.secondTitle),
+           thumbnail: lastThumb(ep.thumbnail), duration: parseSpokenDuration(durText), snippet: snippet.slice(0, 300),
+           progress: Number(prog.playbackProgressPercentage) || 0,
+           ...(showBid.startsWith("MPSP") ? { showId: showBid.slice(4) } : {}) };
+}
+
 function parseHomeItem(it: any): HomeItem | null {
   const item = homeItemOf(it);
   const r = it?.musicResponsiveListItemRenderer || it?.musicTwoRowItemRenderer;
@@ -1450,6 +1479,7 @@ function parseHomeItem(it: any): HomeItem | null {
 }
 
 function homeItemOf(it: any): HomeItem | null {
+  if (it?.musicMultiRowListItemRenderer) return parseEpisode(it.musicMultiRowListItemRenderer);
   const song = it?.musicResponsiveListItemRenderer;
   if (song) {
     const cols = song.flexColumns || [];
@@ -1483,6 +1513,8 @@ function homeItemOf(it: any): HomeItem | null {
   if (bid.startsWith("MPRE")) return overlay ? { ...base, ...by, kind: "album", playlistId: overlay, browseId: bid } : null;
   // an artist is kept only with a radio to play
   if (bid.startsWith("UC")) return overlay ? { ...base, kind: "artist", playlistId: overlay, channelId: bid } : null;
+  // a podcast opens as its playlist
+  if (bid.startsWith("MPSP")) return { ...base, ...by, kind: "playlist", playlistId: bid.slice(4) };
   return null;
 }
 

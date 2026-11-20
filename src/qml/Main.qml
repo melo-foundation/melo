@@ -1620,6 +1620,7 @@ Window {
             fullWidth: true
             miniHost: true
             grounded: !root.queueInWindow   // the queue window draws its own
+            preload: true   // the popup and the queue window open with their thumbnails
             contextMenu: contextMenu   // main-window overlays work in mini mode
             creatorMenu: (t) => root.creatorActs(t)
             menuHost: root.queueInWindow ? queueWin : null
@@ -1700,6 +1701,7 @@ Window {
         failStale: root.ytdlpStale.length > 0
         onFailAnswered: (a) => root.answerFailure(a)
         listEmpty: popupQueuePanel.empty
+        contentReady: () => popupQueuePanel.settled()
         defaultControls: root.detachedControls
         onFrameShown: root.windowFramed(queueWin)
         recordOpen: root.layoutRecording

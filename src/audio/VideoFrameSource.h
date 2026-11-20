@@ -11,6 +11,7 @@ struct VideoView {
     std::shared_ptr<const VideoPixels> incoming;
     double mix = 0;
     QString trackId;
+    bool behind = false;   // `main` is a picture held from before the position
 };
 
 class VideoFrameSource {

@@ -241,6 +241,41 @@ private slots:
         QTRY_COMPARE_WITH_TIMEOUT(surf_->property("hasFrame").toBool(), false, 2000);
         QTRY_COMPARE_WITH_TIMEOUT(pixelAt(32, 32), clear_, 2000);
     }
+    // A surface opened on a deck that went unwatched starts on the position's picture:
+    // the one held from before it is never drawn, so the window shows what is under
+    // it (the poster) until then. One already drawing keeps its held picture.
+    void aFreshSurfaceSkipsAHeldPicture() {
+        surf_->setProperty("running", false);
+        surf_->setProperty("frozen", false);
+        VideoView held{solid(8, 8, Qt::magenta), nullptr, 0, QStringLiteral("t")};
+        held.behind = true;
+        src_.v = held;
+        surf_->setProperty("running", true);
+        QTest::qWait(150);
+        QCOMPARE(surf_->property("hasFrame").toBool(), false);
+        QCOMPARE(pixelAt(32, 32), clear_);
+        src_.v = {solid(8, 8, Qt::cyan), nullptr, 0, QStringLiteral("t")};
+        QTRY_COMPARE_WITH_TIMEOUT(pixelAt(32, 32), QColor(Qt::cyan), 2000);
+        QCOMPARE(surf_->property("hasFrame").toBool(), true);
+        held.main = solid(8, 8, Qt::magenta);   // a seek on a drawing surface: the held picture shows
+        src_.v = held;
+        QTRY_COMPARE_WITH_TIMEOUT(pixelAt(32, 32), QColor(Qt::magenta), 2000);
+        QCOMPARE(surf_->property("hasFrame").toBool(), true);
+    }
+    // ...and a frozen one ticks until the position's picture lands
+    void aFrozenFreshSurfaceWaitsForThePositionsPicture() {
+        surf_->setProperty("running", false);
+        surf_->setProperty("frozen", true);
+        VideoView held{solid(8, 8, Qt::magenta), nullptr, 0, QStringLiteral("t2")};
+        held.behind = true;
+        src_.v = held;
+        surf_->setProperty("running", true);
+        QTest::qWait(150);
+        QCOMPARE(surf_->property("hasFrame").toBool(), false);
+        src_.v = {solid(8, 8, Qt::cyan), nullptr, 0, QStringLiteral("t2")};
+        QTRY_COMPARE_WITH_TIMEOUT(pixelAt(32, 32), QColor(Qt::cyan), 2000);
+        surf_->setProperty("frozen", false);
+    }
     // an empty view for another track drops the held picture
     void anotherTracksEmptyViewDropsThePicture() {
         surf_->setProperty("running", true);

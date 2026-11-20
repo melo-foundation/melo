@@ -17,11 +17,19 @@ TestCase {
         const s = "https://yt3.ggpht.com/xyz=s88-c-k-c0x00ffffff-no-rj"
         compare(ArtSizes.sizes(s)[0], "https://yt3.ggpht.com/xyz=w1200-h1200-c-k-c0x00ffffff-no-rj")
     }
-    function test_a_downloads_thumbnail_tries_the_videos_large_ones_first() {
+    function test_a_downloads_thumbnail_tries_its_kept_large_picture_first() {
         const t = "file:///home/x/Music/melo/thumbs/F5V5fxKVLXo.webp"
-        compare(ArtSizes.sizes(t), ["file:///home/x/Music/melo/thumbs/F5V5fxKVLXo-large.jpg",
-                                     "https://i.ytimg.com/vi/F5V5fxKVLXo/maxresdefault.jpg",
-                                     "https://i.ytimg.com/vi/F5V5fxKVLXo/hq720.jpg", t])
+        compare(ArtSizes.sizes(t, id => id === "F5V5fxKVLXo"),
+                ["file:///home/x/Music/melo/thumbs/F5V5fxKVLXo-large.jpg",
+                 "https://i.ytimg.com/vi/F5V5fxKVLXo/maxresdefault.jpg",
+                 "https://i.ytimg.com/vi/F5V5fxKVLXo/hq720.jpg", t])
+    }
+    function test_a_download_without_its_large_picture_goes_online_first() {
+        const t = "file:///home/x/Music/melo/thumbs/F5V5fxKVLXo.webp"
+        const online = ["https://i.ytimg.com/vi/F5V5fxKVLXo/maxresdefault.jpg",
+                        "https://i.ytimg.com/vi/F5V5fxKVLXo/hq720.jpg", t]
+        compare(ArtSizes.sizes(t, id => false), online)
+        compare(ArtSizes.sizes(t), online)
     }
     function test_anything_else_is_left_alone() {
         compare(ArtSizes.sizes("file:///home/x/Music/melo/thumbs/a.jpg"), ["file:///home/x/Music/melo/thumbs/a.jpg"])

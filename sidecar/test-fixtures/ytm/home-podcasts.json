@@ -1,0 +1,1661 @@
+{
+ "responseContext": {
+  "visitorData": "VD_GUEST"
+ },
+ "contents": {
+  "singleColumnBrowseResultsRenderer": {
+   "tabs": [
+    {
+     "tabRenderer": {
+      "endpoint": {
+       "browseEndpoint": {
+        "browseId": "FEmusic_home"
+       }
+      },
+      "title": "Home",
+      "selected": true,
+      "content": {
+       "sectionListRenderer": {
+        "contents": [
+         {
+          "musicCarouselShelfRenderer": {
+           "header": {
+            "musicCarouselShelfBasicHeaderRenderer": {
+             "title": {
+              "runs": [
+               {
+                "text": "History"
+               }
+              ]
+             },
+             "headerStyle": "MUSIC_CAROUSEL_SHELF_BASIC_HEADER_STYLE_DEFAULT"
+            }
+           },
+           "contents": [
+            {
+             "musicMultiRowListItemRenderer": {
+              "thumbnail": {
+               "musicThumbnailRenderer": {
+                "thumbnail": {
+                 "thumbnails": [
+                  {
+                   "url": "https://i.ytimg.com/vi/mMswne0FGXE/hqdefault.jpg?sqp=-oaymwEWCJADEOEBIAQqCggAEOADGC0guwJIWg&rs=AMzJL3mWu7VsqXZXP6XlRMHTIpLfhgRjSA",
+                   "width": 400,
+                   "height": 225
+                  },
+                  {
+                   "url": "https://i.ytimg.com/vi/mMswne0FGXE/hq720.jpg?sqp=-oaymwEKCKAGEMIDIABIWg&rs=AMzJL3kMUyVmuFeB52biXRoDmhtjSAVp3A",
+                   "width": 800,
+                   "height": 450
+                  },
+                  {
+                   "url": "https://i.ytimg.com/vi/mMswne0FGXE/hq720.jpg?sqp=-oaymwEKCNUGEN8DIABIWg&rs=AMzJL3k3TZVaQm9OzjdilD8X1mznby6H-A",
+                   "width": 853,
+                   "height": 479
+                  }
+                 ]
+                },
+                "thumbnailCrop": "MUSIC_THUMBNAIL_CROP_UNSPECIFIED",
+                "thumbnailScale": "MUSIC_THUMBNAIL_SCALE_ASPECT_FIT"
+               }
+              },
+              "overlay": {
+               "musicItemThumbnailOverlayRenderer": {
+                "background": {
+                 "verticalGradient": {
+                  "gradientLayerColors": [
+                   "3422552064",
+                   "3422552064"
+                  ]
+                 }
+                },
+                "content": {
+                 "musicPlayButtonRenderer": {
+                  "playNavigationEndpoint": {
+                   "watchEndpoint": {
+                    "videoId": "mMswne0FGXE",
+                    "params": "8gEDmAEI",
+                    "watchEndpointMusicSupportedConfigs": {
+                     "watchEndpointMusicConfig": {
+                      "musicVideoType": "MUSIC_VIDEO_TYPE_PODCAST_EPISODE"
+                     }
+                    }
+                   }
+                  },
+                  "playIcon": {
+                   "iconType": "PLAY_ARROW"
+                  },
+                  "pauseIcon": {
+                   "iconType": "PAUSE"
+                  },
+                  "iconColor": 4294967295,
+                  "backgroundColor": 0,
+                  "activeBackgroundColor": 0,
+                  "loadingIndicatorColor": 14745645,
+                  "playingIcon": {
+                   "iconType": "VOLUME_UP"
+                  },
+                  "iconLoadingColor": 0,
+                  "activeScaleFactor": 1,
+                  "buttonSize": "MUSIC_PLAY_BUTTON_SIZE_SMALL",
+                  "rippleTarget": "MUSIC_PLAY_BUTTON_RIPPLE_TARGET_SELF"
+                 }
+                },
+                "contentPosition": "MUSIC_ITEM_THUMBNAIL_OVERLAY_CONTENT_POSITION_CENTERED",
+                "displayStyle": "MUSIC_ITEM_THUMBNAIL_OVERLAY_DISPLAY_STYLE_PERSISTENT"
+               }
+              },
+              "onTap": {
+               "watchEndpoint": {
+                "videoId": "mMswne0FGXE",
+                "params": "8gEDmAEI",
+                "playerParams": "0gcJCacBs75h_Tjp",
+                "watchEndpointMusicSupportedConfigs": {
+                 "watchEndpointMusicConfig": {
+                  "musicVideoType": "MUSIC_VIDEO_TYPE_PODCAST_EPISODE"
+                 }
+                }
+               }
+              },
+              "menu": {
+               "menuRenderer": {
+                "items": [
+                 {
+                  "menuNavigationItemRenderer": {
+                   "text": {
+                    "runs": [
+                     {
+                      "text": "Go to podcast"
+                     }
+                    ]
+                   },
+                   "icon": {
+                    "iconType": "BROADCAST"
+                   },
+                   "navigationEndpoint": {
+                    "browseEndpoint": {
+                     "browseId": "MPSPPLhah3AydMEVA9zNHYoSf1HIUMd34Ezrxw",
+                     "params": "ggMEgAKvCQ%3D%3D",
+                     "browseEndpointContextSupportedConfigs": {
+                      "browseEndpointContextMusicConfig": {
+                       "pageType": "MUSIC_PAGE_TYPE_PODCAST_SHOW_DETAIL_PAGE"
+                      }
+                     }
+                    }
+                   }
+                  }
+                 }
+                ]
+               }
+              },
+              "subtitle": {
+               "runs": [
+                {
+                 "text": "896K views"
+                },
+                {
+                 "text": " • "
+                },
+                {
+                 "text": "Oct 20"
+                }
+               ]
+              },
+              "playbackProgress": {
+               "musicPlaybackProgressRenderer": {
+                "playbackProgressPercentage": 0,
+                "playbackProgressText": {
+                 "runs": [
+                  {
+                   "text": " • "
+                  },
+                  {
+                   "text": "1 hr 8 min"
+                  }
+                 ]
+                },
+                "durationText": {
+                 "runs": [
+                  {
+                   "text": " • "
+                  },
+                  {
+                   "text": "1 hr 8 min"
+                  }
+                 ]
+                },
+                "playedText": {
+                 "runs": [
+                  {
+                   "text": " • "
+                  },
+                  {
+                   "text": "Played",
+                   "textColor": 4294921797
+                  }
+                 ]
+                }
+               }
+              },
+              "title": {
+               "runs": [
+                {
+                 "text": "Blaze Bernstein: The Diary of Hate Behind A Brilliant Teen's Murder",
+                 "navigationEndpoint": {
+                  "browseEndpoint": {
+                   "browseId": "MPEDmMswne0FGXE",
+                   "params": "ggMEgAKvCQ%3D%3D",
+                   "browseEndpointContextSupportedConfigs": {
+                    "browseEndpointContextMusicConfig": {
+                     "pageType": "MUSIC_PAGE_TYPE_NON_MUSIC_AUDIO_TRACK_PAGE"
+                    }
+                   }
+                  }
+                 }
+                }
+               ]
+              },
+              "secondTitle": {
+               "runs": [
+                {
+                 "text": "True Crime with Kendall Rae",
+                 "navigationEndpoint": {
+                  "browseEndpoint": {
+                   "browseId": "MPSPPLhah3AydMEVA9zNHYoSf1HIUMd34Ezrxw",
+                   "params": "ggMEgAKvCQ%3D%3D",
+                   "browseEndpointContextSupportedConfigs": {
+                    "browseEndpointContextMusicConfig": {
+                     "pageType": "MUSIC_PAGE_TYPE_PODCAST_SHOW_DETAIL_PAGE"
+                    }
+                   }
+                  }
+                 }
+                }
+               ]
+              },
+              "description": {
+               "runs": [
+                {
+                 "text": "#Ad Head over to https://www.casetify.com/kendallrae to get a 15% off on selected items for a limited time only!\nShop my CASETiFY favorites on Amazon: https://casetify.short.gy/KendallRae \n\nUPenn Memorial Fund: https://writing.upenn.edu/wh/support/funds/blazememorial/\n\nJCC Memorial & Endowment Funds: https://jcfoc.org/blaze/\n\nBlaze It Forward Facebook Group: https://www.facebook.com/groups/blazeitforward/\n\nBlaze It Forward Website: https://blazebernstein.org/\n\nPepp Talks With Jeanne Pepper: https://www.pepptalkswithjeanne.com/\n\nPicking Marbles From Dirt, full essay: https://blazebernstein.org/blog/picking-marbles-from-dirt-blaze-bernstein \n\nCheck out my foundation, Higher Hope: Higher Hope Foundation: https://www.higherhope.org/ \n\nWatch my documentaries \n530 Days: https://www.youtube.com/watch?v=CjUWkmOjNLk \nApartment 801: https://bit.ly/2RJ9XXr\n\nBecome a member of this channel to get access to perks:\nhttps://www.youtube.com/channel/UCKBaL17hXLGJvi2KZKpja5w/join\n\n#TrueCrime #KendallRae #BlazeBernstein \n\nTrue Crime with Kendall Rae podcast\nApple Podcasts: https://apple.co/3rks84o\nSpotify: https://spoti.fi/3jC66pr\n\nShop my Merch! https://milehighermerch.com/\n\nCheck out my other podcasts:\nMile Higher (True Crime)\n@milehigherpod\nYouTube: https://bit.ly/2ROzJcw\nInstagram: http://instagram.com/milehigherpod\n\nThe Sesh (Current events, a little true crime, pop culture, and commentary)\nhttps://bit.ly/3Mtoz4X\n@the_seshpodcast\nIG: https://bit.ly/3a9t6Xr\n\n*Follow My Social!* @KendallRaeOnyt\nInstagram: http://instagram.com/kendallraeonyt\nFacebook: https://bit.ly/3kar4NK\nTrue Crime TikTok: https://bit.ly/3VDbc77\nPersonal TikTok: https://bit.ly/41hmRKg\n\nREQUESTS:\nGeneral case suggestion form: https://zfrmz.com/yg9cuiWjUe2QY3hSC2V0 \nForm for people directly related/ close to the victim: https://zfrmz.com/HGu2hZso42aHxARt1i67 \n\nC O N T A C T:\nFor Business Inquiries - kendallrae@night.co\nSend me mail \nKendall Rae\n8547 E Arapahoe Rd Ste J # 233\nGreenwood Village, CO 80112\n\nCreator hosts a documentary series for education purposes (EDSA). These include authoritative sources such as interviews, newspaper articles, and TV news reporting meant to educate and memorialize notable cases in our history. Videos come with editorial context added bolstering educational and artistic value."
+                }
+               ]
+              },
+              "displayStyle": "MUSIC_MULTI_ROW_LIST_ITEM_DISPLAY_STYLE_EXPANDED"
+             }
+            },
+            {
+             "musicMultiRowListItemRenderer": {
+              "thumbnail": {
+               "musicThumbnailRenderer": {
+                "thumbnail": {
+                 "thumbnails": [
+                  {
+                   "url": "https://i.ytimg.com/vi/pTrf-IPtK14/hqdefault.jpg?sqp=-oaymwEWCJADEOEBIAQqCggAEOADGC0guwJIWg&rs=AMzJL3mP1Ailz1IcFgxRXaTlFZQLmiHwGw",
+                   "width": 400,
+                   "height": 225
+                  },
+                  {
+                   "url": "https://i.ytimg.com/vi/pTrf-IPtK14/hq720.jpg?sqp=-oaymwEKCKAGEMIDIABIWg&rs=AMzJL3mMvUmThQmMpLQiX3WBIbXPR6genw",
+                   "width": 800,
+                   "height": 450
+                  },
+                  {
+                   "url": "https://i.ytimg.com/vi/pTrf-IPtK14/hq720.jpg?sqp=-oaymwEKCNUGEN8DIABIWg&rs=AMzJL3lbDCgxCJqL8hKmNDcEbfhkmlqjJg",
+                   "width": 853,
+                   "height": 479
+                  }
+                 ]
+                },
+                "thumbnailCrop": "MUSIC_THUMBNAIL_CROP_UNSPECIFIED",
+                "thumbnailScale": "MUSIC_THUMBNAIL_SCALE_ASPECT_FIT"
+               }
+              },
+              "overlay": {
+               "musicItemThumbnailOverlayRenderer": {
+                "background": {
+                 "verticalGradient": {
+                  "gradientLayerColors": [
+                   "3422552064",
+                   "3422552064"
+                  ]
+                 }
+                },
+                "content": {
+                 "musicPlayButtonRenderer": {
+                  "playNavigationEndpoint": {
+                   "watchEndpoint": {
+                    "videoId": "pTrf-IPtK14",
+                    "params": "8gEDmAEI",
+                    "watchEndpointMusicSupportedConfigs": {
+                     "watchEndpointMusicConfig": {
+                      "musicVideoType": "MUSIC_VIDEO_TYPE_PODCAST_EPISODE"
+                     }
+                    }
+                   }
+                  },
+                  "playIcon": {
+                   "iconType": "PLAY_ARROW"
+                  },
+                  "pauseIcon": {
+                   "iconType": "PAUSE"
+                  },
+                  "iconColor": 4294967295,
+                  "backgroundColor": 0,
+                  "activeBackgroundColor": 0,
+                  "loadingIndicatorColor": 14745645,
+                  "playingIcon": {
+                   "iconType": "VOLUME_UP"
+                  },
+                  "iconLoadingColor": 0,
+                  "activeScaleFactor": 1,
+                  "buttonSize": "MUSIC_PLAY_BUTTON_SIZE_SMALL",
+                  "rippleTarget": "MUSIC_PLAY_BUTTON_RIPPLE_TARGET_SELF"
+                 }
+                },
+                "contentPosition": "MUSIC_ITEM_THUMBNAIL_OVERLAY_CONTENT_POSITION_CENTERED",
+                "displayStyle": "MUSIC_ITEM_THUMBNAIL_OVERLAY_DISPLAY_STYLE_PERSISTENT"
+               }
+              },
+              "onTap": {
+               "watchEndpoint": {
+                "videoId": "pTrf-IPtK14",
+                "params": "8gEDmAEI",
+                "watchEndpointMusicSupportedConfigs": {
+                 "watchEndpointMusicConfig": {
+                  "musicVideoType": "MUSIC_VIDEO_TYPE_PODCAST_EPISODE"
+                 }
+                }
+               }
+              },
+              "menu": {
+               "menuRenderer": {
+                "items": [
+                 {
+                  "menuNavigationItemRenderer": {
+                   "text": {
+                    "runs": [
+                     {
+                      "text": "Go to podcast"
+                     }
+                    ]
+                   },
+                   "icon": {
+                    "iconType": "BROADCAST"
+                   },
+                   "navigationEndpoint": {
+                    "browseEndpoint": {
+                     "browseId": "MPSPPLJRbJuI_csVALwalGhzhyMH9v128LQ9fK",
+                     "params": "ggMEgAKvCQ%3D%3D",
+                     "browseEndpointContextSupportedConfigs": {
+                      "browseEndpointContextMusicConfig": {
+                       "pageType": "MUSIC_PAGE_TYPE_PODCAST_SHOW_DETAIL_PAGE"
+                      }
+                     }
+                    }
+                   }
+                  }
+                 }
+                ]
+               }
+              },
+              "subtitle": {
+               "runs": [
+                {
+                 "text": "546K views"
+                },
+                {
+                 "text": " • "
+                },
+                {
+                 "text": "Oct 25"
+                }
+               ]
+              },
+              "playbackProgress": {
+               "musicPlaybackProgressRenderer": {
+                "playbackProgressPercentage": 0,
+                "playbackProgressText": {
+                 "runs": [
+                  {
+                   "text": " • "
+                  },
+                  {
+                   "text": "2 hr"
+                  }
+                 ]
+                },
+                "durationText": {
+                 "runs": [
+                  {
+                   "text": " • "
+                  },
+                  {
+                   "text": "2 hr"
+                  }
+                 ]
+                },
+                "playedText": {
+                 "runs": [
+                  {
+                   "text": " • "
+                  },
+                  {
+                   "text": "Played",
+                   "textColor": 4294921797
+                  }
+                 ]
+                }
+               }
+              },
+              "title": {
+               "runs": [
+                {
+                 "text": "What Surgery Was Like In The 1800's | Dr. Lindsey Fitzharris",
+                 "navigationEndpoint": {
+                  "browseEndpoint": {
+                   "browseId": "MPEDpTrf-IPtK14",
+                   "params": "ggMEgAKvCQ%3D%3D",
+                   "browseEndpointContextSupportedConfigs": {
+                    "browseEndpointContextMusicConfig": {
+                     "pageType": "MUSIC_PAGE_TYPE_NON_MUSIC_AUDIO_TRACK_PAGE"
+                    }
+                   }
+                  }
+                 }
+                }
+               ]
+              },
+              "secondTitle": {
+               "runs": [
+                {
+                 "text": "The Checkup with Doctor Mike",
+                 "navigationEndpoint": {
+                  "browseEndpoint": {
+                   "browseId": "MPSPPLJRbJuI_csVALwalGhzhyMH9v128LQ9fK",
+                   "params": "ggMEgAKvCQ%3D%3D",
+                   "browseEndpointContextSupportedConfigs": {
+                    "browseEndpointContextMusicConfig": {
+                     "pageType": "MUSIC_PAGE_TYPE_PODCAST_SHOW_DETAIL_PAGE"
+                    }
+                   }
+                  }
+                 }
+                }
+               ]
+              },
+              "description": {
+               "runs": [
+                {
+                 "text": "I'll teach you how to become the media's go-to expert in your field. Enroll in The Professional's Media Academy now: https://www.professionalsmediaacademy.com/\n\nListen to my podcast, The Checkup with Doctor Mike, here:\nSpotify: https://go.doctormikemedia.com/spotify/CheckUpSpotify\nApple Podcasts: https://go.doctormikemedia.com/applepodcast/ApplePodcasts\n\nHuge thanks to Dr. Lindsey Fitzharris of  @UnderTheKnifeShow ! Check out her new book, Sleuthhound, here: https://us.macmillan.com/books/9780374609498/sleuthhound/\n\n00:00 Intro\n2:05 Barber Surgeons\n14:50 Victorian Surgery\n23:03 Anti-vax History\n26:50 Snake Oil / Early Antispetic\n37:50 The Real Sherlock Holmes\n49:52 Invention of Plastic Surgery\n1:06:40 “Disfigurement”\n1:15:18 How Were Doctors Viewed?\n1:21:58 Body Snatchers / Photography\n1:32:00 Baby Farming\n1:35:14 Breast Cancer\n1:42:02 The Golden Age Of Medicine\n1:51:41 AI\n\nHelp us continue the fight against medical misinformation and change the world through charity by becoming a Doctor Mike Resident on Patreon where every month I donate 100% of the proceeds to the charity, organization, or cause of your choice! Residents get access to bonus content, and many other perks for just $10 a month. Become a Resident today:\n\nhttps://www.patreon.com/doctormike\n\nLet’s connect:\n\nIG: https://go.doctormikemedia.com/instagram/DMinstagram\nTwitter: https://go.doctormikemedia.com/twitter/DMTwitter\nFB: https://go.doctormikemedia.com/facebook/DMFacebook\nTikTok: https://go.doctormikemedia.com/tiktok/DMTikTok\nReddit: https://go.doctormikemedia.com/reddit/DMReddit\n\nContact Email: DoctorMikeMedia@Gmail.com\nExecutive Producer: Doctor Mike\nProduction Director and Editor: Dan Owens\nManaging Editor and Producer: Sam Bowers\nEditor and Designer: Caroline Weigum\nEditor: Juan Carlos Zuniga\n\n* Select photos/videos provided by Getty Images *\n\n** The information in this video is not intended nor implied to be a substitute for professional medical advice, diagnosis or treatment. All content, including text, graphics, images, and information, contained in this video is for general information purposes only and does not replace a consultation with your own doctor/health professional **"
+                }
+               ]
+              },
+              "displayStyle": "MUSIC_MULTI_ROW_LIST_ITEM_DISPLAY_STYLE_EXPANDED"
+             }
+            },
+            {
+             "musicMultiRowListItemRenderer": {
+              "thumbnail": {
+               "musicThumbnailRenderer": {
+                "thumbnail": {
+                 "thumbnails": [
+                  {
+                   "url": "https://i.ytimg.com/vi/WSAl3p_ccp0/hqdefault.jpg?sqp=-oaymwEWCJADEOEBIAQqCggAEOADGC0guwJIWg&rs=AMzJL3nRKt0-tlKdGP2Ohz4Guj1DhTaCmQ",
+                   "width": 400,
+                   "height": 225
+                  },
+                  {
+                   "url": "https://i.ytimg.com/vi/WSAl3p_ccp0/hq720.jpg?sqp=-oaymwEKCKAGEMIDIABIWg&rs=AMzJL3kefZmTqKFwYjSCkVuQe_sk9Ba62A",
+                   "width": 800,
+                   "height": 450
+                  },
+                  {
+                   "url": "https://i.ytimg.com/vi/WSAl3p_ccp0/hq720.jpg?sqp=-oaymwEKCNUGEN8DIABIWg&rs=AMzJL3lRZn3cAr9TzUrxIjI9U7Tm6MNb8g",
+                   "width": 853,
+                   "height": 479
+                  }
+                 ]
+                },
+                "thumbnailCrop": "MUSIC_THUMBNAIL_CROP_UNSPECIFIED",
+                "thumbnailScale": "MUSIC_THUMBNAIL_SCALE_ASPECT_FIT"
+               }
+              },
+              "overlay": {
+               "musicItemThumbnailOverlayRenderer": {
+                "background": {
+                 "verticalGradient": {
+                  "gradientLayerColors": [
+                   "3422552064",
+                   "3422552064"
+                  ]
+                 }
+                },
+                "content": {
+                 "musicPlayButtonRenderer": {
+                  "playNavigationEndpoint": {
+                   "watchEndpoint": {
+                    "videoId": "WSAl3p_ccp0",
+                    "params": "8gEDmAEI",
+                    "watchEndpointMusicSupportedConfigs": {
+                     "watchEndpointMusicConfig": {
+                      "musicVideoType": "MUSIC_VIDEO_TYPE_PODCAST_EPISODE"
+                     }
+                    }
+                   }
+                  },
+                  "playIcon": {
+                   "iconType": "PLAY_ARROW"
+                  },
+                  "pauseIcon": {
+                   "iconType": "PAUSE"
+                  },
+                  "iconColor": 4294967295,
+                  "backgroundColor": 0,
+                  "activeBackgroundColor": 0,
+                  "loadingIndicatorColor": 14745645,
+                  "playingIcon": {
+                   "iconType": "VOLUME_UP"
+                  },
+                  "iconLoadingColor": 0,
+                  "activeScaleFactor": 1,
+                  "buttonSize": "MUSIC_PLAY_BUTTON_SIZE_SMALL",
+                  "rippleTarget": "MUSIC_PLAY_BUTTON_RIPPLE_TARGET_SELF"
+                 }
+                },
+                "contentPosition": "MUSIC_ITEM_THUMBNAIL_OVERLAY_CONTENT_POSITION_CENTERED",
+                "displayStyle": "MUSIC_ITEM_THUMBNAIL_OVERLAY_DISPLAY_STYLE_PERSISTENT"
+               }
+              },
+              "onTap": {
+               "watchEndpoint": {
+                "videoId": "WSAl3p_ccp0",
+                "params": "8gEDmAEI",
+                "watchEndpointMusicSupportedConfigs": {
+                 "watchEndpointMusicConfig": {
+                  "musicVideoType": "MUSIC_VIDEO_TYPE_PODCAST_EPISODE"
+                 }
+                }
+               }
+              },
+              "menu": {
+               "menuRenderer": {
+                "items": [
+                 {
+                  "menuNavigationItemRenderer": {
+                   "text": {
+                    "runs": [
+                     {
+                      "text": "Go to podcast"
+                     }
+                    ]
+                   },
+                   "icon": {
+                    "iconType": "BROADCAST"
+                   },
+                   "navigationEndpoint": {
+                    "browseEndpoint": {
+                     "browseId": "MPSPPLtQ-jBytlXCYhs6Af0AxrMOeK8QqzBk5x",
+                     "params": "ggMEgAKvCQ%3D%3D",
+                     "browseEndpointContextSupportedConfigs": {
+                      "browseEndpointContextMusicConfig": {
+                       "pageType": "MUSIC_PAGE_TYPE_PODCAST_SHOW_DETAIL_PAGE"
+                      }
+                     }
+                    }
+                   }
+                  }
+                 }
+                ]
+               }
+              },
+              "subtitle": {
+               "runs": [
+                {
+                 "text": "656K views"
+                },
+                {
+                 "text": " • "
+                },
+                {
+                 "text": "4d ago"
+                }
+               ]
+              },
+              "playbackProgress": {
+               "musicPlaybackProgressRenderer": {
+                "playbackProgressPercentage": 0,
+                "playbackProgressText": {
+                 "runs": [
+                  {
+                   "text": " • "
+                  },
+                  {
+                   "text": "1 hr 3 min"
+                  }
+                 ]
+                },
+                "durationText": {
+                 "runs": [
+                  {
+                   "text": " • "
+                  },
+                  {
+                   "text": "1 hr 3 min"
+                  }
+                 ]
+                },
+                "playedText": {
+                 "runs": [
+                  {
+                   "text": " • "
+                  },
+                  {
+                   "text": "Played",
+                   "textColor": 4294921797
+                  }
+                 ]
+                }
+               }
+              },
+              "title": {
+               "runs": [
+                {
+                 "text": "Heather Cox Richardson: The GOP No Longer Exists and It Looks Like the 1850s",
+                 "navigationEndpoint": {
+                  "browseEndpoint": {
+                   "browseId": "MPEDWSAl3p_ccp0",
+                   "params": "ggMEgAKvCQ%3D%3D",
+                   "browseEndpointContextSupportedConfigs": {
+                    "browseEndpointContextMusicConfig": {
+                     "pageType": "MUSIC_PAGE_TYPE_NON_MUSIC_AUDIO_TRACK_PAGE"
+                    }
+                   }
+                  }
+                 }
+                }
+               ]
+              },
+              "secondTitle": {
+               "runs": [
+                {
+                 "text": "Prof G Conversations",
+                 "navigationEndpoint": {
+                  "browseEndpoint": {
+                   "browseId": "MPSPPLtQ-jBytlXCYhs6Af0AxrMOeK8QqzBk5x",
+                   "params": "ggMEgAKvCQ%3D%3D",
+                   "browseEndpointContextSupportedConfigs": {
+                    "browseEndpointContextMusicConfig": {
+                     "pageType": "MUSIC_PAGE_TYPE_PODCAST_SHOW_DETAIL_PAGE"
+                    }
+                   }
+                  }
+                 }
+                }
+               ]
+              },
+              "description": {
+               "runs": [
+                {
+                 "text": "Heather Cox Richardson, historian and author of the newsletter Letters from an American, joins Scott Galloway to discuss what the midterms could reveal about America’s political future—and why she sees echoes of the 1850s in today’s shifting coalitions.\n\nShe explains how concentrated wealth fuels political upheaval, why the backlash against billionaires could unite voters across party lines, and what Democrats would need to deliver if they win Congress. Plus, the case for a new era of trust busting, Elon Musk’s power, and why she’s watching JD Vance beyond Election Day.\n\nCheck out Letters from an American: https://heathercoxrichardson.substack.com/\n\n\nTimestamps\n00:00 - In This Episode\n01:23 - What moment in history do these midterms remind you of?\n03:05 - Could this election reshape both parties?\n04:31 - Will MAGA survive, or can the old GOP return?\n08:30 - Are we headed somewhere dangerous?\n11:40 - Is young vs old the defining issue of our time?\n15:21 - How has anger over inequality historically played out?\n20:35 - How can the Democrats turn a midterm win into a lasting movement?\n24:04 - Ad Break\n26:22 - Is extreme inequality a threat to democracy?\n32:51 - Are we due for a new era of trust busting?\n35:41 - Is there a historical equivalent of Citizens United that was overturned?\n40:28 - What does the rise of the DSA mean for Democrats?\n43:46 - Ad Break\n46:18 - Is there a historical precedent for Elon Musk’s power?\n50:13 - Could Trump leave office early?\n52:31- Should there be age limits for public office?\n57:45 - Has social media been a disaster for democracy?\n\n\nProf G has merch! Shop here to see our latest:\nhttps://links.profgmedia.com/merch-pgc\n\nPlease support this channel by subscribing here: \nhttps://links.profgmedia.com/youtube-...\n\nWant more Prof G? Check out everything we're up to at\nhttps://links.profgmedia.com/home\n\n\n#ProfGMedia #ProfGConversations #ProfG #ScottGalloway #Politics #Economy #Tech #Culture #AI #Business #Leadership #Strategy #Innovation #Podcast #Interview #Insights #Culture"
+                }
+               ]
+              },
+              "displayStyle": "MUSIC_MULTI_ROW_LIST_ITEM_DISPLAY_STYLE_EXPANDED"
+             }
+            }
+           ],
+           "itemSize": "COLLECTION_STYLE_ITEM_SIZE_MEDIUM",
+           "numItemsPerColumn": "3",
+           "shelfId": "5216bf1a-c30c-479e-ba26-9735af52de80"
+          }
+         },
+         {
+          "musicCarouselShelfRenderer": {
+           "header": {
+            "musicCarouselShelfBasicHeaderRenderer": {
+             "title": {
+              "runs": [
+               {
+                "text": "Finances"
+               }
+              ]
+             },
+             "headerStyle": "MUSIC_CAROUSEL_SHELF_BASIC_HEADER_STYLE_DEFAULT"
+            }
+           },
+           "contents": [
+            {
+             "musicMultiRowListItemRenderer": {
+              "thumbnail": {
+               "musicThumbnailRenderer": {
+                "thumbnail": {
+                 "thumbnails": [
+                  {
+                   "url": "https://i.ytimg.com/vi/p1Dy4e4ff0s/hqdefault.jpg?sqp=-oaymwEWCJADEOEBIAQqCggAEOADGC0guwJIWg&rs=AMzJL3ncYCaH_Tr6YO-x6_mU7Xb3zxXdZA",
+                   "width": 400,
+                   "height": 225
+                  },
+                  {
+                   "url": "https://i.ytimg.com/vi/p1Dy4e4ff0s/hq720.jpg?sqp=-oaymwEKCKAGEMIDIABIWg&rs=AMzJL3nhJYIdIWsQujIR_wEPICojtCihzQ",
+                   "width": 800,
+                   "height": 450
+                  },
+                  {
+                   "url": "https://i.ytimg.com/vi/p1Dy4e4ff0s/hq720.jpg?sqp=-oaymwEKCNUGEN8DIABIWg&rs=AMzJL3nd9FrE_L8nqjF-u1SmbOW7coZu5A",
+                   "width": 853,
+                   "height": 479
+                  }
+                 ]
+                },
+                "thumbnailCrop": "MUSIC_THUMBNAIL_CROP_UNSPECIFIED",
+                "thumbnailScale": "MUSIC_THUMBNAIL_SCALE_ASPECT_FIT"
+               }
+              },
+              "overlay": {
+               "musicItemThumbnailOverlayRenderer": {
+                "background": {
+                 "verticalGradient": {
+                  "gradientLayerColors": [
+                   "3422552064",
+                   "3422552064"
+                  ]
+                 }
+                },
+                "content": {
+                 "musicPlayButtonRenderer": {
+                  "playNavigationEndpoint": {
+                   "watchEndpoint": {
+                    "videoId": "p1Dy4e4ff0s",
+                    "params": "8gEDmAEI",
+                    "watchEndpointMusicSupportedConfigs": {
+                     "watchEndpointMusicConfig": {
+                      "musicVideoType": "MUSIC_VIDEO_TYPE_PODCAST_EPISODE"
+                     }
+                    }
+                   }
+                  },
+                  "playIcon": {
+                   "iconType": "PLAY_ARROW"
+                  },
+                  "pauseIcon": {
+                   "iconType": "PAUSE"
+                  },
+                  "iconColor": 4294967295,
+                  "backgroundColor": 0,
+                  "activeBackgroundColor": 0,
+                  "loadingIndicatorColor": 14745645,
+                  "playingIcon": {
+                   "iconType": "VOLUME_UP"
+                  },
+                  "iconLoadingColor": 0,
+                  "activeScaleFactor": 1,
+                  "buttonSize": "MUSIC_PLAY_BUTTON_SIZE_SMALL",
+                  "rippleTarget": "MUSIC_PLAY_BUTTON_RIPPLE_TARGET_SELF"
+                 }
+                },
+                "contentPosition": "MUSIC_ITEM_THUMBNAIL_OVERLAY_CONTENT_POSITION_CENTERED",
+                "displayStyle": "MUSIC_ITEM_THUMBNAIL_OVERLAY_DISPLAY_STYLE_PERSISTENT"
+               }
+              },
+              "onTap": {
+               "watchEndpoint": {
+                "videoId": "p1Dy4e4ff0s",
+                "params": "8gEDmAEI",
+                "watchEndpointMusicSupportedConfigs": {
+                 "watchEndpointMusicConfig": {
+                  "musicVideoType": "MUSIC_VIDEO_TYPE_PODCAST_EPISODE"
+                 }
+                }
+               }
+              },
+              "menu": {
+               "menuRenderer": {
+                "items": [
+                 {
+                  "menuNavigationItemRenderer": {
+                   "text": {
+                    "runs": [
+                     {
+                      "text": "Go to podcast"
+                     }
+                    ]
+                   },
+                   "icon": {
+                    "iconType": "BROADCAST"
+                   },
+                   "navigationEndpoint": {
+                    "browseEndpoint": {
+                     "browseId": "MPSPPLn5MTSAqaf8peDZQ57QkJBzewJU1aUokl",
+                     "params": "ggMEgAKvCQ%3D%3D",
+                     "browseEndpointContextSupportedConfigs": {
+                      "browseEndpointContextMusicConfig": {
+                       "pageType": "MUSIC_PAGE_TYPE_PODCAST_SHOW_DETAIL_PAGE"
+                      }
+                     }
+                    }
+                   }
+                  }
+                 }
+                ]
+               }
+              },
+              "subtitle": {
+               "runs": [
+                {
+                 "text": "729K views"
+                },
+                {
+                 "text": " • "
+                },
+                {
+                 "text": "3d ago"
+                }
+               ]
+              },
+              "playbackProgress": {
+               "musicPlaybackProgressRenderer": {
+                "playbackProgressPercentage": 0,
+                "playbackProgressText": {
+                 "runs": [
+                  {
+                   "text": " • "
+                  },
+                  {
+                   "text": "1 hr 25 min"
+                  }
+                 ]
+                },
+                "durationText": {
+                 "runs": [
+                  {
+                   "text": " • "
+                  },
+                  {
+                   "text": "1 hr 25 min"
+                  }
+                 ]
+                },
+                "playedText": {
+                 "runs": [
+                  {
+                   "text": " • "
+                  },
+                  {
+                   "text": "Played",
+                   "textColor": 4294921797
+                  }
+                 ]
+                }
+               }
+              },
+              "title": {
+               "runs": [
+                {
+                 "text": "Anthropic S-1 Shocker, Greatest Business Ever? Google’s $500B Wipeout, Midterm Predictions",
+                 "navigationEndpoint": {
+                  "browseEndpoint": {
+                   "browseId": "MPEDp1Dy4e4ff0s",
+                   "params": "ggMEgAKvCQ%3D%3D",
+                   "browseEndpointContextSupportedConfigs": {
+                    "browseEndpointContextMusicConfig": {
+                     "pageType": "MUSIC_PAGE_TYPE_NON_MUSIC_AUDIO_TRACK_PAGE"
+                    }
+                   }
+                  }
+                 }
+                }
+               ]
+              },
+              "secondTitle": {
+               "runs": [
+                {
+                 "text": "All-In Podcast",
+                 "navigationEndpoint": {
+                  "browseEndpoint": {
+                   "browseId": "MPSPPLn5MTSAqaf8peDZQ57QkJBzewJU1aUokl",
+                   "params": "ggMEgAKvCQ%3D%3D",
+                   "browseEndpointContextSupportedConfigs": {
+                    "browseEndpointContextMusicConfig": {
+                     "pageType": "MUSIC_PAGE_TYPE_PODCAST_SHOW_DETAIL_PAGE"
+                    }
+                   }
+                  }
+                 }
+                }
+               ]
+              },
+              "description": {
+               "runs": [
+                {
+                 "text": "(0:00) Bestie Intros\n(3:22) Anthropic S-1 Breakdown: Greatest Business Ever?\n(32:47) AI's Biggest Problem and Anthropic's Doomer Showdown\n(1:01:57) Google Sheds $500B Market Cap in Worst Day Ever: What Went Wrong?\n(1:14:17) Final Midterms Predictions and Scenarios\n\nFollow the besties: \nhttps://x.com/chamath\nhttps://x.com/Jason\nhttps://x.com/DavidSacks\nhttps://x.com/friedberg\n\nFollow on X:\nhttps://x.com/theallinpod\n\nFollow on Instagram:\nhttps://www.instagram.com/theallinpod\n\nFollow on TikTok:\nhttps://www.tiktok.com/@allin\n\nFollow on LinkedIn: \nhttps://www.linkedin.com/company/allinpod\n\nIntro Music Credit:\nhttps://rb.gy/tppkzl\nhttps://x.com/yung_spielburg\n\nIntro Video Credit:\nhttps://x.com/TheZachEffect\n\nReferenced in the show:\nhttps://www.semafor.com/article/10/28/2026/all-in-podcast-cools-on-super-intelligence\nhttps://x.com/AndrewBenson/status/2115458726396310008\nhttps://www.nbcnews.com/business/markets/anthropic-releases-ipo-filing-ahead-highly-anticipated-stock-debut-rcna605676\nhttps://www.reuters.com/business/anthropic-recorded-net-loss-over-80-billion-first-half-this-year-wsj-reports-2026-10-20\nhttps://x.com/rdominguezibar/status/2114785991462428811\nhttps://x.com/jaminball/status/2115121906630238287\nhttps://www.vox.com/future-perfect/507875/anthropic-ipo-stop-ai-race-safety\nhttps://www.anthropic.com/institute/measuring-pace-of-ai-development\nhttps://www.nbcnews.com/business/markets/alphabet-google-stock-ai-advertising-rcna606322\nhttps://x.com/EconomyApp/status/2115539079999971384\nhttps://fortune.com/2026/10/28/alphabet-google-stock-drops-cloud-revenue-doubles-free-cash-flow-negative\nhttps://x.com/Couch_Investor/status/2115541399898571180\nhttps://x.com/Geiger_Capital/status/2112702741995037179\nhttps://x.com/PatrickRuffini/status/2089729804941594660\nhttps://x.com/maxanderson/status/2080229375773941871\nhttps://www.natesilver.net/p/trump-approval-ratings-nate-silver-bulletin\n\n#allin #tech #news"
+                }
+               ]
+              },
+              "displayStyle": "MUSIC_MULTI_ROW_LIST_ITEM_DISPLAY_STYLE_EXPANDED"
+             }
+            },
+            {
+             "musicMultiRowListItemRenderer": {
+              "thumbnail": {
+               "musicThumbnailRenderer": {
+                "thumbnail": {
+                 "thumbnails": [
+                  {
+                   "url": "https://i.ytimg.com/vi/FpIN6tYC5XM/hqdefault.jpg?sqp=-oaymwEWCJADEOEBIAQqCggAEOADGC0guwJIWg&rs=AMzJL3kjj3wsgECelfVGgsUZK2onm5PmiQ",
+                   "width": 400,
+                   "height": 225
+                  },
+                  {
+                   "url": "https://i.ytimg.com/vi/FpIN6tYC5XM/hq720.jpg?sqp=-oaymwEKCKAGEMIDIABIWg&rs=AMzJL3mdZ2ZRh8ARCfWFLCRScbtZw5-aiw",
+                   "width": 800,
+                   "height": 450
+                  },
+                  {
+                   "url": "https://i.ytimg.com/vi/FpIN6tYC5XM/hq720.jpg?sqp=-oaymwEKCNUGEN8DIABIWg&rs=AMzJL3lE8yu4HlN4eR4hE3R8AwncL5AZOQ",
+                   "width": 853,
+                   "height": 479
+                  }
+                 ]
+                },
+                "thumbnailCrop": "MUSIC_THUMBNAIL_CROP_UNSPECIFIED",
+                "thumbnailScale": "MUSIC_THUMBNAIL_SCALE_ASPECT_FIT"
+               }
+              },
+              "overlay": {
+               "musicItemThumbnailOverlayRenderer": {
+                "background": {
+                 "verticalGradient": {
+                  "gradientLayerColors": [
+                   "3422552064",
+                   "3422552064"
+                  ]
+                 }
+                },
+                "content": {
+                 "musicPlayButtonRenderer": {
+                  "playNavigationEndpoint": {
+                   "watchEndpoint": {
+                    "videoId": "FpIN6tYC5XM",
+                    "params": "8gEDmAEI",
+                    "watchEndpointMusicSupportedConfigs": {
+                     "watchEndpointMusicConfig": {
+                      "musicVideoType": "MUSIC_VIDEO_TYPE_PODCAST_EPISODE"
+                     }
+                    }
+                   }
+                  },
+                  "playIcon": {
+                   "iconType": "PLAY_ARROW"
+                  },
+                  "pauseIcon": {
+                   "iconType": "PAUSE"
+                  },
+                  "iconColor": 4294967295,
+                  "backgroundColor": 0,
+                  "activeBackgroundColor": 0,
+                  "loadingIndicatorColor": 14745645,
+                  "playingIcon": {
+                   "iconType": "VOLUME_UP"
+                  },
+                  "iconLoadingColor": 0,
+                  "activeScaleFactor": 1,
+                  "buttonSize": "MUSIC_PLAY_BUTTON_SIZE_SMALL",
+                  "rippleTarget": "MUSIC_PLAY_BUTTON_RIPPLE_TARGET_SELF"
+                 }
+                },
+                "contentPosition": "MUSIC_ITEM_THUMBNAIL_OVERLAY_CONTENT_POSITION_CENTERED",
+                "displayStyle": "MUSIC_ITEM_THUMBNAIL_OVERLAY_DISPLAY_STYLE_PERSISTENT"
+               }
+              },
+              "onTap": {
+               "watchEndpoint": {
+                "videoId": "FpIN6tYC5XM",
+                "params": "8gEDmAEI",
+                "watchEndpointMusicSupportedConfigs": {
+                 "watchEndpointMusicConfig": {
+                  "musicVideoType": "MUSIC_VIDEO_TYPE_PODCAST_EPISODE"
+                 }
+                }
+               }
+              },
+              "menu": {
+               "menuRenderer": {
+                "items": [
+                 {
+                  "menuNavigationItemRenderer": {
+                   "text": {
+                    "runs": [
+                     {
+                      "text": "Go to podcast"
+                     }
+                    ]
+                   },
+                   "icon": {
+                    "iconType": "BROADCAST"
+                   },
+                   "navigationEndpoint": {
+                    "browseEndpoint": {
+                     "browseId": "MPSPPL22egh3ok4cP0T7UZRmP6TMLErZYWMN-l",
+                     "params": "ggMEgAKvCQ%3D%3D",
+                     "browseEndpointContextSupportedConfigs": {
+                      "browseEndpointContextMusicConfig": {
+                       "pageType": "MUSIC_PAGE_TYPE_PODCAST_SHOW_DETAIL_PAGE"
+                      }
+                     }
+                    }
+                   }
+                  }
+                 }
+                ]
+               }
+              },
+              "subtitle": {
+               "runs": [
+                {
+                 "text": "875K views"
+                },
+                {
+                 "text": " • "
+                },
+                {
+                 "text": "1d ago"
+                }
+               ]
+              },
+              "playbackProgress": {
+               "musicPlaybackProgressRenderer": {
+                "playbackProgressPercentage": 0,
+                "playbackProgressText": {
+                 "runs": [
+                  {
+                   "text": " • "
+                  },
+                  {
+                   "text": "1 hr 36 min"
+                  }
+                 ]
+                },
+                "durationText": {
+                 "runs": [
+                  {
+                   "text": " • "
+                  },
+                  {
+                   "text": "1 hr 36 min"
+                  }
+                 ]
+                },
+                "playedText": {
+                 "runs": [
+                  {
+                   "text": " • "
+                  },
+                  {
+                   "text": "Played",
+                   "textColor": 4294921797
+                  }
+                 ]
+                }
+               }
+              },
+              "title": {
+               "runs": [
+                {
+                 "text": "James Talarico: Here Is How They Designed The System To Keep You Poor!",
+                 "navigationEndpoint": {
+                  "browseEndpoint": {
+                   "browseId": "MPEDFpIN6tYC5XM",
+                   "params": "ggMEgAKvCQ%3D%3D",
+                   "browseEndpointContextSupportedConfigs": {
+                    "browseEndpointContextMusicConfig": {
+                     "pageType": "MUSIC_PAGE_TYPE_NON_MUSIC_AUDIO_TRACK_PAGE"
+                    }
+                   }
+                  }
+                 }
+                }
+               ]
+              },
+              "secondTitle": {
+               "runs": [
+                {
+                 "text": "The Diary Of A CEO",
+                 "navigationEndpoint": {
+                  "browseEndpoint": {
+                   "browseId": "MPSPPL22egh3ok4cP0T7UZRmP6TMLErZYWMN-l",
+                   "params": "ggMEgAKvCQ%3D%3D",
+                   "browseEndpointContextSupportedConfigs": {
+                    "browseEndpointContextMusicConfig": {
+                     "pageType": "MUSIC_PAGE_TYPE_PODCAST_SHOW_DETAIL_PAGE"
+                    }
+                   }
+                  }
+                 }
+                }
+               ]
+              },
+              "description": {
+               "runs": [
+                {
+                 "text": "Is political corruption and extreme inequality pushing the working class to the breaking point? Representative James Talarico reveals the hidden systemic forces dismantling the American middle class and shares his radical blueprint to fix a rigged political system.\n\nJames Talarico is an 8th-generation Texan, former public school teacher, and current Democratic State Representative. As the potential first Democratic Senator elected in Texas since 1988, he campaigns on a progressive platform rooted in comprehensive political reform and unrigging the economy.\n\n_This episode was recorded on September 8, 2026._\n\n*In this episode, he explains:*\n■ *The Rigged System:* Why the last 50 years of “trickle-down economics” is not an economic theory, but a deliberate theft designed to transfer wealth from the middle class to the ultra-rich.\n■ *Crony Capitalism:* How monopolies in healthcare and lax campaign finance laws allow corporations to essentially purchase politicians, eliminating true competition and driving up prices for average citizens.\n■ *The AI Threat:* Why leaving the development of artificial intelligence entirely to profit-driven billionaires threatens to create mass unemployment without any shared public benefits or worker protections.\n■ *False Immigration Choices:* How politicians use extreme border rhetoric to divide voters, when the real solution requires simultaneous border security and clear, legal pathways to citizenship for undocumented residents.\n■ *Systemic Overhaul:* Why simply electing new politicians changes nothing unless we first dismantle the corrupt incentive structures of gerrymandering, the two-party system, and unregulated corporate lobbying.\n\n00:00:00 Intro\n00:02:14 Growing Up With a Single Mom Who Escaped Abuse\n00:07:35 Why He Won't Run for President\n00:13:58 Who Should the Democrats Run in 2028?\n00:15:41 The Rise of Democratic Socialism and the Powell Memo\n00:20:32 How to Rebuild the American Middle Class\n00:24:57 Is the Texas Governor Corrupt?\n00:27:44 Is It a Spiritual Sickness to Be a Trillionaire?\n00:31:40 How Do You Tax Wealth That Isn't Cash?\n00:35:51 Will Billionaires Just Leave the State?\n00:38:20 Breaking Up Healthcare Monopolies\n00:40:23 Ads\n00:42:27 The 3 Things He'd Prioritize to Regulate AI\n00:46:59 Should Billionaires Write the Rules for AI?\n00:49:29 Will Self-Driving Cars Wipe Out Driving Jobs?\n00:51:52 Is AI Headed Toward 30% Unemployment?\n00:55:53 Did Woke Politics Hurt the Democrats?\n00:57:30 Why Did Democrats Lose to Trump?\n01:00:53 What Does He Really Think of Trump?\n01:02:06 How to Fix Immigration Without Extremism\n01:05:19 Ads\n01:06:27 How Does America Get Out of the Iran War?\n01:13:27 His Advice to Trump and Hopes for the Midterms\n01:16:57 The Good Samaritan and the Faith That Shapes Him\n01:20:26 Does He Love His Rival Ken Paxton?\n01:23:03 Why He Went to Seminary at 31\n01:27:23 Where Does His Faith in God Come From?\n01:30:59 How Is He Different From Other Politicians?\n01:34:23 His Biggest Challenge: Winning Texas\n\n*Follow* *James Talarico:*\nX - https://link.thediaryofaceo.com/DWpLDxD\nInstagram - https://link.thediaryofaceo.com/9QJd2c5\nTikTok - https://link.thediaryofaceo.com/EdwWBpg\nFacebook - https://link.thediaryofaceo.com/4iwFlgP\nYouTube - https://link.thediaryofaceo.com/G7H9N44\n\n*The Diary Of A CEO:*\n◼ Join DOAC circle here - https://doaccircle.com/\n◼ Buy The Diary Of A CEO book here - https://link.thediaryofaceo.com/BWjLTZK\n◼ Shop The Diary Of A CEO collection: https://thediary.com/collections/shop\n◼ Get email updates - https://link.thediaryofaceo.com/5IB1H6E\n◼ Follow Steven - https://link.thediaryofaceo.com/AGU9QP4\n◼ DOAC Bookshelf - https://link.thediaryofaceo.com/BBnuCf6\n\n*Sponsors:*\nFunction Health - https://functionhealth.com/DOAC\nCometeer - http://cometeer.com/steven use code STEVEN for $30"
+                }
+               ]
+              },
+              "displayStyle": "MUSIC_MULTI_ROW_LIST_ITEM_DISPLAY_STYLE_EXPANDED"
+             }
+            },
+            {
+             "musicMultiRowListItemRenderer": {
+              "thumbnail": {
+               "musicThumbnailRenderer": {
+                "thumbnail": {
+                 "thumbnails": [
+                  {
+                   "url": "https://i.ytimg.com/vi/yHMU5ql7O6o/hqdefault.jpg?sqp=-oaymwEWCJADEOEBIAQqCggAEOADGC0guwJIWg&rs=AMzJL3mdCoSTgr9msiqEjwY4QTpJtSxRWw",
+                   "width": 400,
+                   "height": 225
+                  },
+                  {
+                   "url": "https://i.ytimg.com/vi/yHMU5ql7O6o/hq720.jpg?sqp=-oaymwEKCKAGEMIDIABIWg&rs=AMzJL3mVUuAxUucYVgsi9CaLU2A-se1iRA",
+                   "width": 800,
+                   "height": 450
+                  },
+                  {
+                   "url": "https://i.ytimg.com/vi/yHMU5ql7O6o/hq720.jpg?sqp=-oaymwEKCNUGEN8DIABIWg&rs=AMzJL3nJbW1CY05ozJ0RRuuIfJVeePhGGA",
+                   "width": 853,
+                   "height": 479
+                  }
+                 ]
+                },
+                "thumbnailCrop": "MUSIC_THUMBNAIL_CROP_UNSPECIFIED",
+                "thumbnailScale": "MUSIC_THUMBNAIL_SCALE_ASPECT_FIT"
+               }
+              },
+              "overlay": {
+               "musicItemThumbnailOverlayRenderer": {
+                "background": {
+                 "verticalGradient": {
+                  "gradientLayerColors": [
+                   "3422552064",
+                   "3422552064"
+                  ]
+                 }
+                },
+                "content": {
+                 "musicPlayButtonRenderer": {
+                  "playNavigationEndpoint": {
+                   "watchEndpoint": {
+                    "videoId": "yHMU5ql7O6o",
+                    "params": "8gEDmAEI",
+                    "watchEndpointMusicSupportedConfigs": {
+                     "watchEndpointMusicConfig": {
+                      "musicVideoType": "MUSIC_VIDEO_TYPE_PODCAST_EPISODE"
+                     }
+                    }
+                   }
+                  },
+                  "playIcon": {
+                   "iconType": "PLAY_ARROW"
+                  },
+                  "pauseIcon": {
+                   "iconType": "PAUSE"
+                  },
+                  "iconColor": 4294967295,
+                  "backgroundColor": 0,
+                  "activeBackgroundColor": 0,
+                  "loadingIndicatorColor": 14745645,
+                  "playingIcon": {
+                   "iconType": "VOLUME_UP"
+                  },
+                  "iconLoadingColor": 0,
+                  "activeScaleFactor": 1,
+                  "buttonSize": "MUSIC_PLAY_BUTTON_SIZE_SMALL",
+                  "rippleTarget": "MUSIC_PLAY_BUTTON_RIPPLE_TARGET_SELF"
+                 }
+                },
+                "contentPosition": "MUSIC_ITEM_THUMBNAIL_OVERLAY_CONTENT_POSITION_CENTERED",
+                "displayStyle": "MUSIC_ITEM_THUMBNAIL_OVERLAY_DISPLAY_STYLE_PERSISTENT"
+               }
+              },
+              "onTap": {
+               "watchEndpoint": {
+                "videoId": "yHMU5ql7O6o",
+                "params": "8gEDmAEI",
+                "watchEndpointMusicSupportedConfigs": {
+                 "watchEndpointMusicConfig": {
+                  "musicVideoType": "MUSIC_VIDEO_TYPE_PODCAST_EPISODE"
+                 }
+                }
+               }
+              },
+              "menu": {
+               "menuRenderer": {
+                "items": [
+                 {
+                  "menuNavigationItemRenderer": {
+                   "text": {
+                    "runs": [
+                     {
+                      "text": "Go to podcast"
+                     }
+                    ]
+                   },
+                   "icon": {
+                    "iconType": "BROADCAST"
+                   },
+                   "navigationEndpoint": {
+                    "browseEndpoint": {
+                     "browseId": "MPSPPL1wpF5k0tdIve4idTp3-FX2ZY7ks_BKeU",
+                     "params": "ggMEgAKvCQ%3D%3D",
+                     "browseEndpointContextSupportedConfigs": {
+                      "browseEndpointContextMusicConfig": {
+                       "pageType": "MUSIC_PAGE_TYPE_PODCAST_SHOW_DETAIL_PAGE"
+                      }
+                     }
+                    }
+                   }
+                  }
+                 }
+                ]
+               }
+              },
+              "subtitle": {
+               "runs": [
+                {
+                 "text": "294K views"
+                },
+                {
+                 "text": " • "
+                },
+                {
+                 "text": "2d ago"
+                }
+               ]
+              },
+              "playbackProgress": {
+               "musicPlaybackProgressRenderer": {
+                "playbackProgressPercentage": 0,
+                "playbackProgressText": {
+                 "runs": [
+                  {
+                   "text": " • "
+                  },
+                  {
+                   "text": "2 hr 18 min"
+                  }
+                 ]
+                },
+                "durationText": {
+                 "runs": [
+                  {
+                   "text": " • "
+                  },
+                  {
+                   "text": "2 hr 18 min"
+                  }
+                 ]
+                },
+                "playedText": {
+                 "runs": [
+                  {
+                   "text": " • "
+                  },
+                  {
+                   "text": "Played",
+                   "textColor": 4294921797
+                  }
+                 ]
+                }
+               }
+              },
+              "title": {
+               "runs": [
+                {
+                 "text": "AI’s Stock Market Fallout, Google’s Profit Problem, and Altman’s “Hold My Beer” Moment | #307",
+                 "navigationEndpoint": {
+                  "browseEndpoint": {
+                   "browseId": "MPEDyHMU5ql7O6o",
+                   "params": "ggMEgAKvCQ%3D%3D",
+                   "browseEndpointContextSupportedConfigs": {
+                    "browseEndpointContextMusicConfig": {
+                     "pageType": "MUSIC_PAGE_TYPE_NON_MUSIC_AUDIO_TRACK_PAGE"
+                    }
+                   }
+                  }
+                 }
+                }
+               ]
+              },
+              "secondTitle": {
+               "runs": [
+                {
+                 "text": "Moonshots with Peter Diamandis",
+                 "navigationEndpoint": {
+                  "browseEndpoint": {
+                   "browseId": "MPSPPL1wpF5k0tdIve4idTp3-FX2ZY7ks_BKeU",
+                   "params": "ggMEgAKvCQ%3D%3D",
+                   "browseEndpointContextSupportedConfigs": {
+                    "browseEndpointContextMusicConfig": {
+                     "pageType": "MUSIC_PAGE_TYPE_PODCAST_SHOW_DETAIL_PAGE"
+                    }
+                   }
+                  }
+                 }
+                }
+               ]
+              },
+              "description": {
+               "runs": [
+                {
+                 "text": "The mates sit down with Emad Mostaque to discuss AI’s impact on the stock market, Google’s growing profitability challenges, and Sam Altman’s surprising admissions about AI models. From market volatility to the escalating AI race, they explore what it all means for the future of the industry.\n\nGet access to metatrends 10+ years before anyone else - https://qr.diamandis.com/metatrends  \n\nPeter H. Diamandis, MD, is the Founder of XPRIZE, Singularity University, ZeroG, and A360\n\nSalim Ismail is the founder of Open ExO, a GP at Exponential Venture Capital/The Organizational Singularity Fund and a sought after global speaker and thought leader.\n\nDave Blundin is the founder & GP of Link Ventures\n\nDr. Alexander Wissner-Gross is a computer scientist and founder of Reified\n\nEmad Mostaque is the founder of Intelligent Internet ( https://www.ii.inc ) \n\nRead Emad’s latest papers exploring the future of society, law, personhood and governance: https://ii.inc/common-wealth\n\nRead Emad’s Book: https://thelasteconomy.com \n\n\nChapters: \n0:00 – Bitcoin, Crypto Hacks, and AI Security Risks\n8:42 – Welcome to Moonshots\n12:55 – Google's Gemini 4 Carbon and the AI Race\n24:15 – Google Genie 4 and the Future of Simulated Worlds\n35:58 – AI, the Future of Work, and Human Purpose\n41:45 – Alphabet's Worst Stock Day Ever and the AI Market Crash\n53:44 – Sam Altman's \"Hold My Beer\" Moment\n1:01:00 – OpenAI's Plan for Self-Replicating Data Centers\n1:10:30 – Tesla Optimus and the Humanoid Robot Race\n1:22:36 – Tesla Cybercab vs. Waymo\n1:32:35 – The Fight Against Driverless Taxis\n1:42:00 – AI's Impact on Computer Science and MBA Degrees\n1:53:19 – Anduril, Qualcomm, and American-Made Chips\n2:02:00 – AMA: AI Economics, Technology, and the Future\n2:16:51 – Closing Thoughts and Singulitarians\n\n–\n\nThis episode is brought to you by:\n\nRead Peter’s new 6 Forks Report on the six shifts reshaping the next decade: https://hubs.li/Q04yWNLS0 \nGet the blueprint for generative media https://goo.gle/startupgenmedia \n\nGo to Blitzy to book a free demo and start building today: https://qr.diamandis.com/blitzy \n\nYour body is incredibly good at hiding disease. Schedule a call with Fountain Life to add healthy decades to your life, and to learn more about their Memberships: https://www.fountainlife.com/peter \n\n_\n\nConnect with Peter:\nX: https://qr.diamandis.com/twitter \nInstagram: https://qr.diamandis.com/instagram \nSubstack: https://substack.com/@peterdiamandis \nWebsite: https://www.diamandis.com/  \nXprize: http://www.xprize.org \nA360: https://www.abundance360.com/ \n\nConnect with Dave\nWeb: https://db2.ai\nX: https://x.com/DaveBlundin?s=20   \nLinkedIn: https://www.linkedin.com/in/dave-blundin\nInstagram: https://www.instagram.com/dave.blundin\nTikTok: https://www.tiktok.com/@daveblundin\n\nConnect with Salim:\nLinkedin: https://www.linkedin.com/in/salimismail/ \nX: https://x.com/salimismail \nJoin Salim’s 10x Shift: https://openexo.com/10x-shift?channel=moonshots \nSubscribe to Salim’s channel: https://www.youtube.com/@SalimIsmail \nExponential Venture Capital: https://organizationalsingularity.fund \n\nConnect with Alex\nWeb: https://www.alexwg.org\nLinkedIn: https://www.linkedin.com/in/alexwg/\nX: https://x.com/alexwg\nEmail: alexwg@alexwg.org\nSubstack: https://theinnermostloop.substack.com/ \nSpotify: https://open.spotify.com/show/1thtZk5vHTXbtDHezPT7tl \nThreads: https://www.threads.com/@alexwissnergross \n\nConnect with Emad \nX: https://x.com/emostaque \nLinkedin: https://www.linkedin.com/in/emad-mostaque-9840ba274/\nLearn about Intelligent Internet: https://www.ii.inc\nRead Emad’s Book: https://thelasteconomy.com \n\nListen to MOONSHOTS:\nApple: https://qr.diamandis.com/applepodcast \nSpotify: https://qr.diamandis.com/spotifypodcast \n\nFollow MOONSHOTS: \nInstagram: https://www.instagram.com/moonshots_pod/ \nTikTok: https://www.tiktok.com/@moonshots_pod\nX: https://x.com/moonshots_pod\nThreads: https://www.threads.com/@moonshots_pod\n\n–\n\n*Recorded on October 30th, 2026\n*The views expressed by me and all guests are personal opinions and do not constitute Financial, Medical, or Legal advice."
+                }
+               ]
+              },
+              "displayStyle": "MUSIC_MULTI_ROW_LIST_ITEM_DISPLAY_STYLE_EXPANDED"
+             }
+            }
+           ],
+           "itemSize": "COLLECTION_STYLE_ITEM_SIZE_MEDIUM",
+           "numItemsPerColumn": "3",
+           "shelfId": "8ed30259-fe6f-41b6-b657-7728cc3327bb"
+          }
+         }
+        ],
+        "continuations": [
+         {
+          "nextContinuationData": {
+           "continuation": "4qmFsgKJAxIMRkVtdXNpY19ob21lGvgCQ0FONnl3RkhTbkUxTm5OSGFEZEtZMFJYYjFGQ1EyOUZRa05wVWpWa1JqbDNXVmRrYkZnelRuVlpXRUo2WVVjNU1GZ3lNVEZqTW14cVdETkNhRm95Vm1aamJWWnVZVmM1ZFZsWGQxTklNVVkxWkcwNU1WbFhVWGxVVm1SS1dsWkdVVlpxWkZGU01qRlhUMFZ2TVU1SFNuSlJWM2hJWVVjNFlVOUZNVEZqTW14cVVrZHNlbGt5T1RKYVdFbzFWVWRHYmxwV1RteGpibHB3V1RKVmRGSXlWakJUUnpsMFdsWkNhRm95VlVGQlVVSnNZbWRCUWxaV1RVRkJWVVpXUVVGRlFrRjNSVTB0Y0hwSWRsRnJRME5CVVlJRFFrb0VDQXdRQTBvRUNBUVFBVW9FQ0FrUUFVb0VDQWdRQVVvRUNBY1FBVW9FQ0E0UUFVb0VDQU1RQVVvRUNBMFFBVW9FQ0FvUUFVb0VDQVlRQVVvRUNBVVFBUSUzRCUzRA%3D%3D"
+          }
+         }
+        ],
+        "header": {
+         "chipCloudRenderer": {
+          "chips": [
+           {
+            "chipCloudChipRenderer": {
+             "style": {
+              "styleType": "STYLE_LARGE_TRANSLUCENT_AND_SELECTED_WHITE"
+             },
+             "text": {
+              "runs": [
+               {
+                "text": "Podcasts"
+               }
+              ]
+             },
+             "navigationEndpoint": {
+              "browseEndpoint": {
+               "browseId": "FEmusic_home",
+               "params": "ggNCSgQIDBADSgQIBBABSgQICRABSgQICBABSgQIBxABSgQIDhABSgQIAxABSgQIDRABSgQIChABSgQIBhABSgQIBRAB"
+              }
+             },
+             "isSelected": true,
+             "onDeselectedCommand": {
+              "browseEndpoint": {
+               "browseId": "FEmusic_home",
+               "params": "ggNCSgQIDBABSgQIBBABSgQICRABSgQICBABSgQIBxABSgQIDhABSgQIAxABSgQIDRABSgQIChABSgQIBhABSgQIBRAB"
+              }
+             }
+            }
+           },
+           {
+            "chipCloudChipRenderer": {
+             "style": {
+              "styleType": "STYLE_LARGE_TRANSLUCENT_AND_SELECTED_WHITE"
+             },
+             "text": {
+              "runs": [
+               {
+                "text": "Workout"
+               }
+              ]
+             },
+             "navigationEndpoint": {
+              "browseEndpoint": {
+               "browseId": "FEmusic_home",
+               "params": "ggNCSgQIDBABSgQIBBADSgQICRABSgQICBABSgQIBxABSgQIDhABSgQIAxABSgQIDRABSgQIChABSgQIBhABSgQIBRAB"
+              }
+             },
+             "isSelected": false,
+             "onDeselectedCommand": {
+              "browseEndpoint": {
+               "browseId": "FEmusic_home",
+               "params": "ggNCSgQIDBABSgQIBBABSgQICRABSgQICBABSgQIBxABSgQIDhABSgQIAxABSgQIDRABSgQIChABSgQIBhABSgQIBRAB"
+              }
+             }
+            }
+           },
+           {
+            "chipCloudChipRenderer": {
+             "style": {
+              "styleType": "STYLE_LARGE_TRANSLUCENT_AND_SELECTED_WHITE"
+             },
+             "text": {
+              "runs": [
+               {
+                "text": "Energize"
+               }
+              ]
+             },
+             "navigationEndpoint": {
+              "browseEndpoint": {
+               "browseId": "FEmusic_home",
+               "params": "ggNCSgQIDBABSgQIBBABSgQICRADSgQICBABSgQIBxABSgQIDhABSgQIAxABSgQIDRABSgQIChABSgQIBhABSgQIBRAB"
+              }
+             },
+             "isSelected": false,
+             "onDeselectedCommand": {
+              "browseEndpoint": {
+               "browseId": "FEmusic_home",
+               "params": "ggNCSgQIDBABSgQIBBABSgQICRABSgQICBABSgQIBxABSgQIDhABSgQIAxABSgQIDRABSgQIChABSgQIBhABSgQIBRAB"
+              }
+             }
+            }
+           },
+           {
+            "chipCloudChipRenderer": {
+             "style": {
+              "styleType": "STYLE_LARGE_TRANSLUCENT_AND_SELECTED_WHITE"
+             },
+             "text": {
+              "runs": [
+               {
+                "text": "Feel good"
+               }
+              ]
+             },
+             "navigationEndpoint": {
+              "browseEndpoint": {
+               "browseId": "FEmusic_home",
+               "params": "ggNCSgQIDBABSgQIBBABSgQICRABSgQICBADSgQIBxABSgQIDhABSgQIAxABSgQIDRABSgQIChABSgQIBhABSgQIBRAB"
+              }
+             },
+             "isSelected": false,
+             "onDeselectedCommand": {
+              "browseEndpoint": {
+               "browseId": "FEmusic_home",
+               "params": "ggNCSgQIDBABSgQIBBABSgQICRABSgQICBABSgQIBxABSgQIDhABSgQIAxABSgQIDRABSgQIChABSgQIBhABSgQIBRAB"
+              }
+             }
+            }
+           },
+           {
+            "chipCloudChipRenderer": {
+             "style": {
+              "styleType": "STYLE_LARGE_TRANSLUCENT_AND_SELECTED_WHITE"
+             },
+             "text": {
+              "runs": [
+               {
+                "text": "Relax"
+               }
+              ]
+             },
+             "navigationEndpoint": {
+              "browseEndpoint": {
+               "browseId": "FEmusic_home",
+               "params": "ggNCSgQIDBABSgQIBBABSgQICRABSgQICBABSgQIBxADSgQIDhABSgQIAxABSgQIDRABSgQIChABSgQIBhABSgQIBRAB"
+              }
+             },
+             "isSelected": false,
+             "onDeselectedCommand": {
+              "browseEndpoint": {
+               "browseId": "FEmusic_home",
+               "params": "ggNCSgQIDBABSgQIBBABSgQICRABSgQICBABSgQIBxABSgQIDhABSgQIAxABSgQIDRABSgQIChABSgQIBhABSgQIBRAB"
+              }
+             }
+            }
+           },
+           {
+            "chipCloudChipRenderer": {
+             "style": {
+              "styleType": "STYLE_LARGE_TRANSLUCENT_AND_SELECTED_WHITE"
+             },
+             "text": {
+              "runs": [
+               {
+                "text": "Party"
+               }
+              ]
+             },
+             "navigationEndpoint": {
+              "browseEndpoint": {
+               "browseId": "FEmusic_home",
+               "params": "ggNCSgQIDBABSgQIBBABSgQICRABSgQICBABSgQIBxABSgQIDhADSgQIAxABSgQIDRABSgQIChABSgQIBhABSgQIBRAB"
+              }
+             },
+             "isSelected": false,
+             "onDeselectedCommand": {
+              "browseEndpoint": {
+               "browseId": "FEmusic_home",
+               "params": "ggNCSgQIDBABSgQIBBABSgQICRABSgQICBABSgQIBxABSgQIDhABSgQIAxABSgQIDRABSgQIChABSgQIBhABSgQIBRAB"
+              }
+             }
+            }
+           },
+           {
+            "chipCloudChipRenderer": {
+             "style": {
+              "styleType": "STYLE_LARGE_TRANSLUCENT_AND_SELECTED_WHITE"
+             },
+             "text": {
+              "runs": [
+               {
+                "text": "Commute"
+               }
+              ]
+             },
+             "navigationEndpoint": {
+              "browseEndpoint": {
+               "browseId": "FEmusic_home",
+               "params": "ggNCSgQIDBABSgQIBBABSgQICRABSgQICBABSgQIBxABSgQIDhABSgQIAxADSgQIDRABSgQIChABSgQIBhABSgQIBRAB"
+              }
+             },
+             "isSelected": false,
+             "onDeselectedCommand": {
+              "browseEndpoint": {
+               "browseId": "FEmusic_home",
+               "params": "ggNCSgQIDBABSgQIBBABSgQICRABSgQICBABSgQIBxABSgQIDhABSgQIAxABSgQIDRABSgQIChABSgQIBhABSgQIBRAB"
+              }
+             }
+            }
+           },
+           {
+            "chipCloudChipRenderer": {
+             "style": {
+              "styleType": "STYLE_LARGE_TRANSLUCENT_AND_SELECTED_WHITE"
+             },
+             "text": {
+              "runs": [
+               {
+                "text": "Romance"
+               }
+              ]
+             },
+             "navigationEndpoint": {
+              "browseEndpoint": {
+               "browseId": "FEmusic_home",
+               "params": "ggNCSgQIDBABSgQIBBABSgQICRABSgQICBABSgQIBxABSgQIDhABSgQIAxABSgQIDRADSgQIChABSgQIBhABSgQIBRAB"
+              }
+             },
+             "isSelected": false,
+             "onDeselectedCommand": {
+              "browseEndpoint": {
+               "browseId": "FEmusic_home",
+               "params": "ggNCSgQIDBABSgQIBBABSgQICRABSgQICBABSgQIBxABSgQIDhABSgQIAxABSgQIDRABSgQIChABSgQIBhABSgQIBRAB"
+              }
+             }
+            }
+           },
+           {
+            "chipCloudChipRenderer": {
+             "style": {
+              "styleType": "STYLE_LARGE_TRANSLUCENT_AND_SELECTED_WHITE"
+             },
+             "text": {
+              "runs": [
+               {
+                "text": "Sad"
+               }
+              ]
+             },
+             "navigationEndpoint": {
+              "browseEndpoint": {
+               "browseId": "FEmusic_home",
+               "params": "ggNCSgQIDBABSgQIBBABSgQICRABSgQICBABSgQIBxABSgQIDhABSgQIAxABSgQIDRABSgQIChADSgQIBhABSgQIBRAB"
+              }
+             },
+             "isSelected": false,
+             "onDeselectedCommand": {
+              "browseEndpoint": {
+               "browseId": "FEmusic_home",
+               "params": "ggNCSgQIDBABSgQIBBABSgQICRABSgQICBABSgQIBxABSgQIDhABSgQIAxABSgQIDRABSgQIChABSgQIBhABSgQIBRAB"
+              }
+             }
+            }
+           },
+           {
+            "chipCloudChipRenderer": {
+             "style": {
+              "styleType": "STYLE_LARGE_TRANSLUCENT_AND_SELECTED_WHITE"
+             },
+             "text": {
+              "runs": [
+               {
+                "text": "Focus"
+               }
+              ]
+             },
+             "navigationEndpoint": {
+              "browseEndpoint": {
+               "browseId": "FEmusic_home",
+               "params": "ggNCSgQIDBABSgQIBBABSgQICRABSgQICBABSgQIBxABSgQIDhABSgQIAxABSgQIDRABSgQIChABSgQIBhADSgQIBRAB"
+              }
+             },
+             "isSelected": false,
+             "onDeselectedCommand": {
+              "browseEndpoint": {
+               "browseId": "FEmusic_home",
+               "params": "ggNCSgQIDBABSgQIBBABSgQICRABSgQICBABSgQIBxABSgQIDhABSgQIAxABSgQIDRABSgQIChABSgQIBhABSgQIBRAB"
+              }
+             }
+            }
+           },
+           {
+            "chipCloudChipRenderer": {
+             "style": {
+              "styleType": "STYLE_LARGE_TRANSLUCENT_AND_SELECTED_WHITE"
+             },
+             "text": {
+              "runs": [
+               {
+                "text": "Sleep"
+               }
+              ]
+             },
+             "navigationEndpoint": {
+              "browseEndpoint": {
+               "browseId": "FEmusic_home",
+               "params": "ggNCSgQIDBABSgQIBBABSgQICRABSgQICBABSgQIBxABSgQIDhABSgQIAxABSgQIDRABSgQIChABSgQIBhABSgQIBRAD"
+              }
+             },
+             "isSelected": false,
+             "onDeselectedCommand": {
+              "browseEndpoint": {
+               "browseId": "FEmusic_home",
+               "params": "ggNCSgQIDBABSgQIBBABSgQICRABSgQICBABSgQIBxABSgQIDhABSgQIAxABSgQIDRABSgQIChABSgQIBhABSgQIBRAB"
+              }
+             }
+            }
+           }
+          ],
+          "horizontalScrollable": true
+         }
+        }
+       }
+      },
+      "icon": {
+       "iconType": "TAB_HOME"
+      },
+      "tabIdentifier": "FEmusic_home"
+     }
+    }
+   ]
+  }
+ },
+ "background": {
+  "musicThumbnailRenderer": {
+   "thumbnail": {
+    "thumbnails": [
+     {
+      "url": "https://www.gstatic.com/youtube/media/ytm/images/home_backgrounds/podcast-afternoon@1500x844.png",
+      "width": 1500,
+      "height": 844
+     }
+    ]
+   },
+   "thumbnailCrop": "MUSIC_THUMBNAIL_CROP_UNSPECIFIED",
+   "thumbnailScale": "MUSIC_THUMBNAIL_SCALE_UNSPECIFIED"
+  }
+ }
+}

@@ -563,13 +563,16 @@ std::optional<VideoFrame> VideoDeck::frameAt(double position) {
             lastCatchUpUs_ = now;
             std::fprintf(stderr, "[%9.1f] [%s] %.2f s behind, jumping to %.2f\n", meloLogMs(), name_.c_str(),
                          position - newest, position);
-            const VideoFrame held = lastShown_;
+            VideoFrame held = lastShown_;
+            held.behind = true;
             lk.unlock();
             seekTo(position);
             return held;
         }
     }
-    return lastShown_;
+    VideoFrame shown = lastShown_;
+    shown.behind = !current || (!branch_ && !ended && position - newest > 0.5);
+    return shown;
 }
 
 void VideoDeck::markArrival() {

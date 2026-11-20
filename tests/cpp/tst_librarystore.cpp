@@ -249,6 +249,28 @@ private slots:
         QCOMPARE(art["gone"], QStringLiteral("https://example.invalid/gone.jpg"));
         cfg.remove();
     }
+    // Now Playing asks for thumbs/<id>-large.jpg only once it is on disk.
+    void largeArtIsOnlyThereWhenKept() {
+        QTemporaryDir dl;
+        QVERIFY(dl.isValid());
+        QDir(dl.path()).mkpath(QStringLiteral("thumbs"));
+        QFile cfg(dir_.path() + QStringLiteral("/settings.v2.json"));
+        QVERIFY(cfg.open(QIODevice::WriteOnly));
+        cfg.write(QJsonDocument(QJsonObject{{"downloadPath", dl.path()}}).toJson());
+        cfg.close();
+        SettingsStore settings(sidecar_);
+        QVERIFY(settings.loadLocal());
+        LibraryStore s(sidecar_, &settings);
+
+        QVERIFY(!s.hasLargeArt(QStringLiteral("F5V5fxKVLXo")));
+        QFile large(dl.path() + QStringLiteral("/thumbs/F5V5fxKVLXo-large.jpg"));
+        QVERIFY(large.open(QIODevice::WriteOnly));
+        large.close();
+        QVERIFY(s.hasLargeArt(QStringLiteral("F5V5fxKVLXo")));
+        QVERIFY(!s.hasLargeArt(QStringLiteral("../thumbs/F")));
+        QVERIFY(!s.hasLargeArt(QString()));
+        cfg.remove();
+    }
 };
 
 QTEST_MAIN(TstLibraryStore)

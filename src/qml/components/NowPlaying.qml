@@ -20,7 +20,7 @@ Item {
     readonly property string vid: track ? (track.id || "") : ""
     // the next size down when a video has none (artsizes.js)
     readonly property string thumb: track ? (track.thumbnail || "") : ""
-    readonly property var artSizes: ArtSizes.sizes(thumb)
+    readonly property var artSizes: ArtSizes.sizes(thumb, id => Library.hasLargeArt(id))
     property int artTry: 0
     onArtSizesChanged: artTry = 0
     readonly property string art: artSizes[Math.min(artTry, artSizes.length - 1)]

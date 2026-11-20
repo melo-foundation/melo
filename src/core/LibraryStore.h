@@ -51,6 +51,8 @@ public:
     Q_INVOKABLE void downloadAll(const QStringList& ids);
     Q_INVOKABLE bool isInLibrary(const QString& id) const;
     Q_INVOKABLE bool isDownloaded(const QString& id) const;
+    // thumbs/<id>-large.jpg is on disk (library.ts cacheLargeArt)
+    Q_INVOKABLE bool hasLargeArt(const QString& id) const;
     Q_INVOKABLE bool hasPlaylist(const QString& playlistId) const;
     Q_INVOKABLE QVariantMap playlistMeta(const QString& playlistId) const;
     Q_INVOKABLE void createPlaylist(const QString& title, const QString& trackId = {});

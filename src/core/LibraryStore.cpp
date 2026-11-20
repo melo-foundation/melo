@@ -3,6 +3,7 @@
 #include <QFileInfo>
 #include <QJsonDocument>
 #include <QRandomGenerator>
+#include <QRegularExpression>
 #include <QUrl>
 #include <algorithm>
 
@@ -324,6 +325,13 @@ QVariantMap LibraryStore::playlistMeta(const QString& playlistId) const {
 bool LibraryStore::isDownloaded(const QString& id) const {
     const int i = trackAt(id);
     return i >= 0 && rawTracks_[i].toObject()["downloaded"].toBool();
+}
+
+bool LibraryStore::hasLargeArt(const QString& id) const {
+    static const QRegularExpression videoId(QStringLiteral("^[A-Za-z0-9_-]{11}$"));
+    const QString dl = settings_->downloadPath();
+    return !dl.isEmpty() && videoId.match(id).hasMatch()
+        && QFileInfo::exists(dl + QStringLiteral("/thumbs/") + id + QStringLiteral("-large.jpg"));
 }
 
 void LibraryStore::createPlaylist(const QString& title, const QString& trackId) {
