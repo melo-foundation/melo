@@ -697,6 +697,11 @@ void PluginWindowHost::setFrozen(bool on) {
 
 // Every plugin window is filtered from build(); see setFrozen.
 bool PluginWindowHost::eventFilter(QObject* obj, QEvent* ev) {
+    // the pointer over a window, for its backing's Blur mode
+    if (ev->type() == QEvent::Enter || ev->type() == QEvent::Leave)
+        for (const QString& id : order_)
+            if (const Win& w = wins_[id]; w.win == obj && w.backing)
+                w.backing->setProperty("hovered", ev->type() == QEvent::Enter);
     // A grip is held: melo's window and every plugin window EXCEPT the one
     // being resized hold their last frame. See beginHold.
     if (!holdId_.isEmpty()) {

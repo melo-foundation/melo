@@ -2220,14 +2220,16 @@ QJsonObject ThemeStore::currentBody(const QString& kind) const {
 bool ThemeStore::exportCurrent(const QString& kind, const QString& name,
                                const QString& path) {
     if (meloRefuseFromPlugin("ThemeBackend.exportCurrent")) return false;
+    const QString shown = name.isEmpty() ? kind : name;
+    const auto fail = [this](const QString& why) { lastError_ = why; emit lastErrorChanged(); return false; };
     const QJsonObject body = currentBody(kind);
-    if (body.isEmpty()) return false;
-    const QJsonObject p{{"id", kind}, {"name", name.isEmpty() ? kind : name},
-                        {"kind", kind}, {"body", body}};
-    QSaveFile f(portalPath(path));
-    if (!f.open(QIODevice::WriteOnly)) return false;
-    f.write(QJsonDocument(p).toJson(QJsonDocument::Indented));
-    return f.commit();
+    if (body.isEmpty()) return fail(QStringLiteral("%1 has nothing to export.").arg(shown));
+    const QJsonObject p{{"id", kind}, {"name", shown}, {"kind", kind}, {"body", body}};
+    const QString file = portalPath(path);
+    QSaveFile f(file);
+    if (!f.open(QIODevice::WriteOnly) || f.write(QJsonDocument(p).toJson(QJsonDocument::Indented)) < 0 || !f.commit())
+        return fail(QStringLiteral("Could not write %1. Pick another folder.").arg(file));
+    return true;
 }
 
 // Does everything this preset asserts still hold? A subset test, recursing

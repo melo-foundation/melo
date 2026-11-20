@@ -441,6 +441,20 @@ Item {
         function settings() { return findChild(picker, "fillSettings") }
         function optRow(name) { return findChild(findChild(settings(), "fillSettingsBody"), "fillOption_" + name) }
 
+        // the shipped themes' slow speeds, fine bevels and hairline edges sit on a lever step
+        function test_fine_values_sit_on_a_step() {
+            open(400, 380, 1, "bevel", [])
+            const on = (v, s) => Math.abs(v / s - Math.round(v / s)) < 1e-6
+            const sp = picker.levers.find(l => l.key === "stSpeed")
+            for (const v of [-0.035, 0.055, 0.12]) verify(on(v, sp.step), "speed " + v)
+            const t = Theme.fillOptionTables.bevel
+            verify(on(0.45, t.find(o => o.name === "shine").step))
+            verify(on(0.35, t.find(o => o.name === "ambient").step))
+            verify(on(1.2, t.find(o => o.name === "edge").step))
+            part("pickerLever_stSpeed").apply(0.055)
+            mouseClick(part("pickerAccept"))
+            compare(committed.params.speed, 0.055)
+        }
         function test_a_kinds_own_options_are_set_and_committed() {
             open(460, 460, 1, "raster", [])
             verify(part("pickerFillSettings").visible, "raster names options of its own")

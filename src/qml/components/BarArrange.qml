@@ -296,6 +296,15 @@ Item {
         picked = c >= 0 && c < cells.length ? Keys.cellPick(r, Keys.cellKeys(cells)[c]) : ""
     }
     function setRowHeight(r, h) { setRowKnob(r, "height", h) }
+    // the bar's own height, the variant's under a narrow window; edge rows keep their place from the bottom
+    // a bar-wide key: `top` the variant's in force, the rest the document's
+    function setDocKey(key, value) {
+        withDoc((d, v) => { const o = key === "top" ? v : d; if (value === undefined) delete o[key]; else o[key] = value })
+    }
+    function setBarHeight(h) {
+        const at = rows.map((row, r) => row.at === "bottom" ? positionOf(r) : undefined)
+        withDoc((d, v) => B.withBarHeight(d, v, h, at))
+    }
     function addRow() {
         withDoc((d, v) => { v.rows.push({ height: 24, gap: 8, cells: [] }); v.height = (v.height || d.height || 77) + 24 + (d.rowGap || 4) })
     }
@@ -714,6 +723,45 @@ Item {
                     }
                 }
             }
+            // the bar's own knobs, whatever is picked
+            Flow {
+                objectName: "barKnobs"
+                width: parent.width
+                spacing: Theme.gap(18)
+                Knob { name: "Bar height"
+                       Num { objectName: "barHeight"; key: "height"; lo: 24; hi: 160; value: ed.docHeight()
+                             write: (k, v) => ed.setBarHeight(v) } }
+                Knob { name: "Pad"
+                       Num { objectName: "barPad"; key: "pad"; lo: 0; hi: 64; value: ed.doc.pad !== undefined ? ed.doc.pad : 12
+                             write: (k, v) => ed.setDocKey(k, v) } }
+                Knob { name: "Row gap"
+                       Num { objectName: "barRowGap"; key: "rowGap"; lo: 0; hi: 24; value: ed.doc.rowGap !== undefined ? ed.doc.rowGap : 4
+                             write: (k, v) => ed.setDocKey(k, v) } }
+                Knob { name: "Top"
+                       Num { objectName: "barTop"; key: "top"; lo: 0; hi: 32
+                             value: { const v = ed.narrow && ed.doc.variants && ed.doc.variants[0] ? ed.doc.variants[0] : ed.doc; return v.top || 0 }
+                             write: (k, v) => ed.setDocKey(k, v === 0 ? undefined : v) } }
+                Knob { name: "Centre rows"
+                       Row {
+                           anchors.verticalCenter: parent.verticalCenter
+                           spacing: Theme.gap(2)
+                           Repeater {
+                               model: [ { v: true, l: "On" }, { v: false, l: "Off" } ]
+                               SelectTab {
+                                   required property var modelData
+                                   objectName: "barVcenter:" + modelData.l
+                                   style: Theme.chips
+                                   label: modelData.l
+                                   active: (ed.doc.vcenter === true) === modelData.v
+                                   hover: vcMa.containsMouse; pressed: vcMa.pressed
+                                   fontSize: 11
+                                   width: implicitWidth; height: Theme.ctl(22)
+                                   MouseArea { id: vcMa; anchors.fill: parent; hoverEnabled: true
+                                               onClicked: ed.setDocKey("vcenter", parent.modelData.v ? true : undefined) }
+                               }
+                           }
+                       } }
+            }
             // the knobs of what is picked: a strip, the rest behind More
             Column {
                 id: knobs
@@ -796,6 +844,7 @@ Item {
                     property string key
                     property string current: ""
                     property string none: "None"
+                    property var write: (k, v) => ed.setKnob(k, v)
                     anchors.verticalCenter: parent.verticalCenter
                     width: Theme.sp(140)
                     label: rh.current.length ? rh.current : rh.none
@@ -803,24 +852,25 @@ Item {
                     onClicked: {
                         const p = rh.mapToItem(null, 0, rh.height + 2)
                         roleMenu.openAt(ed.Window.window, p.x, p.y,
-                            [ { label: rh.none, act: () => ed.setKnob(rh.key, undefined), rule: true } ]
-                                .concat(ed.roleList().map(r => ({ label: r, act: () => ed.setKnob(rh.key, r) }))), rh)
+                            [ { label: rh.none, act: () => rh.write(rh.key, undefined), rule: true } ]
+                                .concat(ed.roleList().map(r => ({ label: r, act: () => rh.write(rh.key, r) }))), rh)
                     }
                 }
                 component RowKnobs: Flow {
                     width: knobs.width
                     spacing: Theme.gap(18)
                     Knob { visible: !knobs.edge; name: "Height"
-                           Num { key: "height"; lo: 16; hi: 64; value: knobs.row ? (knobs.row.height || 24) : 24; write: (k, v) => ed.setRowKnob(knobs.r, k, v) } }
+                           Num { key: "height"; lo: 8; hi: 64
+                                 value: knobs.row ? (knobs.row.height || 24) : 24; write: (k, v) => ed.setRowKnob(knobs.r, k, v) } }
                     Knob { visible: knobs.edge; name: "Position"
                            Num { key: "position"; lo: 0; hi: ed.docHeight(); value: (ed.bands, ed.positionOf(knobs.r)); write: (k, v) => ed.setRowKnob(knobs.r, k, v) } }
                     Knob { name: "Gap"
                            Num { key: "gap"; lo: 0; hi: 32; value: knobs.row ? (knobs.row.gap !== undefined ? knobs.row.gap : 8) : 8; write: (k, v) => ed.setRowKnob(knobs.r, k, v) } }
                     Knob { name: "Pad left"
-                           Num { key: "padLeft"; lo: 0; hi: 64; write: (k, v) => ed.setRowKnob(knobs.r, k, v)
+                           Num { key: "padLeft"; lo: 0; hi: 160; write: (k, v) => ed.setRowKnob(knobs.r, k, v)
                                  value: knobs.row && knobs.row.padLeft !== undefined ? knobs.row.padLeft : (ed.rowRects[knobs.r] ? Math.round(ed.rowRects[knobs.r].x) : 0) } }
                     Knob { name: "Pad right"
-                           Num { key: "padRight"; lo: 0; hi: 64; write: (k, v) => ed.setRowKnob(knobs.r, k, v)
+                           Num { key: "padRight"; lo: 0; hi: 160; write: (k, v) => ed.setRowKnob(knobs.r, k, v)
                                  value: knobs.row && knobs.row.padRight !== undefined ? knobs.row.padRight
                                       : (ed.rowRects[knobs.r] ? Math.round(ed.width - ed.rowRects[knobs.r].x - ed.rowRects[knobs.r].width) : 0) } }
                     Knob { visible: !knobs.edge; name: "Pad top"
@@ -829,6 +879,15 @@ Item {
                     Knob { visible: !knobs.edge; name: "Pad bottom"
                            Num { key: "padBottom"; lo: 0; hi: 32; value: knobs.row ? (knobs.row.padBottom || 0) : 0
                                  write: (k, v) => ed.setRowKnob(knobs.r, k, v === 0 ? undefined : v) } }
+                    Knob { name: "Panel"
+                           Role { key: "role"; current: knobs.row && knobs.row.role !== undefined ? String(knobs.row.role) : ""
+                                  write: (k, v) => ed.setRowKnob(knobs.r, k, v) } }
+                    Knob { visible: knobs.row !== null && knobs.row !== undefined && knobs.row.role !== undefined; name: "Panel radius"
+                           Num { key: "radius"; lo: 0; hi: 24; value: knobs.row ? (knobs.row.radius || 0) : 0
+                                 write: (k, v) => ed.setRowKnob(knobs.r, k, v === 0 ? undefined : v) } }
+                    Knob { name: "Ink"
+                           Role { key: "ink"; current: knobs.row && knobs.row.ink !== undefined ? String(knobs.row.ink) : ""
+                                  write: (k, v) => ed.setRowKnob(knobs.r, k, v) } }
                 }
                 // what it is, its main knobs, More
                 Flow {
@@ -845,8 +904,12 @@ Item {
                                     options: [ { v: 0, l: "Own" }, { v: 1, l: "Flex" }, { v: 2, l: "Flex ×2" } ]
                                     map: (v) => v === 0 ? undefined : v } }
                     Knob { visible: knobs.type === "thumb"; name: "Size"
-                           Num { key: "w"; lo: 24; hi: 96; value: knobs.cell ? (knobs.cell.w || 48) : 48
+                           Num { key: "w"; lo: 16; hi: 96; value: knobs.cell ? (knobs.cell.w || 48) : 48
                                  write: (k, v) => { ed.setKnob("w", v); ed.setKnob("h", Math.round(v * 28 / 48)) } } }
+                    Knob { visible: knobs.type === "thumb"; name: "Height"
+                           Num { key: "h"; lo: 12; hi: 96; value: knobs.cell ? (knobs.cell.h || 28) : 28 } }
+                    Knob { visible: knobs.type === "thumb"; name: "Corners"
+                           Num { key: "r"; lo: 0; hi: 48; value: knobs.cell ? (knobs.cell.r !== undefined ? knobs.cell.r : 2) : 2 } }
                     Knob { visible: knobs.type === "title"; name: "Text size"
                            Num { key: "size"; lo: 9; hi: 18; value: knobs.cell ? (knobs.cell.size || (knobs.cell.lines === 1 ? 12 : 13)) : 13 } }
                     Knob { visible: knobs.type === "title"; name: "Lines"
@@ -859,10 +922,30 @@ Item {
                                  write: (k, v) => ed.setKnob(k, v > 0 ? v : undefined) } }
                     Knob { visible: knobs.key; name: "Size"
                            Num { key: "size"; lo: 18; hi: 40; value: knobs.cell ? (knobs.cell.size || 28) : 28 } }
+                    Knob { visible: knobs.key; name: "Glyph"
+                           Num { key: "glyph"; lo: 8; hi: 32; value: knobs.cell ? (knobs.cell.glyph || Math.round(0.62 * (knobs.cell.size || 28))) : 17 } }
+                    Knob { visible: knobs.key && knobs.type !== "playdisc"; name: "Disc"
+                           Choice { key: "disc"; current: knobs.cell ? knobs.cell.disc === true : false; options: knobs.onOff
+                                    map: (v) => v ? true : undefined } }
                     Knob { visible: knobs.key; name: "Face"
                            Role { key: "face"; current: knobs.cell ? (knobs.cell.face || "") : ""; none: "Accent" } }
+                    Knob { visible: knobs.key && (knobs.cell.disc === true || knobs.type === "playdisc"); name: "Disc width"
+                           Num { key: "w"; lo: 0; hi: 96; value: knobs.cell ? (knobs.cell.w || 0) : 0
+                                 write: (k, v) => ed.setKnob(k, v > 0 ? v : undefined) } }
+                    Knob { visible: knobs.key && (knobs.cell.disc === true || knobs.type === "playdisc"); name: "Disc height"
+                           Num { key: "h"; lo: 0; hi: 64; value: knobs.cell ? (knobs.cell.h || 0) : 0
+                                 write: (k, v) => ed.setKnob(k, v > 0 ? v : undefined) } }
                     Knob { visible: knobs.type === "scrub"; name: "Track"
-                           Num { key: "track"; lo: 2; hi: 12; value: knobs.cell ? (knobs.cell.track || 6) : 6 } }
+                           Num { key: "track"; lo: 2; hi: 16; value: knobs.cell ? (knobs.cell.track || 6) : 6 } }
+                    Knob { visible: knobs.type === "scrub"; name: "Height"
+                           Num { key: "h"; lo: 4; hi: 40; value: knobs.cell ? (knobs.cell.h || 24) : 24 } }
+                    Knob { visible: knobs.type === "scrub"; name: "Hover"
+                           Num { key: "hover"; lo: 0; hi: 24; value: knobs.cell ? (knobs.cell.hover !== undefined ? knobs.cell.hover : (knobs.cell.track || 6) + 2) : 8 } }
+                    Knob { visible: knobs.type === "scrub"; name: "Corners"
+                           Num { key: "radius"; lo: 0; hi: 12; value: knobs.cell ? (knobs.cell.radius !== undefined ? knobs.cell.radius : Math.round((knobs.cell.track || 6) / 2)) : 3 } }
+                    Knob { visible: knobs.type === "scrub"; name: "Bubble"
+                           Choice { key: "bubble"; current: knobs.cell ? knobs.cell.bubble !== false : true; options: knobs.onOff
+                                    map: (v) => v ? undefined : false } }
                     Knob { visible: knobs.type === "scrub"; name: "Own width"
                            Num { key: "w"; lo: 80; hi: 600; step: 10; value: knobs.cell ? (knobs.cell.w || 200) : 200 } }
                     Knob { visible: knobs.type === "time"; name: "After the elapsed"
@@ -906,9 +989,8 @@ Item {
                            Num { key: "gapAfter"; lo: 0; hi: 40; value: knobs.cell ? (knobs.cell.gapAfter || 0) : 0
                                  write: (k, v) => ed.setKnob(k, v === 0 ? undefined : v) } }
                     Knob { name: "Hide under"
-                           Choice { key: "minWidth"; current: knobs.cell ? (knobs.cell.minWidth || 0) : 0
-                                    options: [ { v: 0, l: "Never" }, { v: 431, l: "430" }, { v: 500, l: "500" }, { v: 640, l: "640" }, { v: 800, l: "800" } ]
-                                    map: (v) => v === 0 ? undefined : v } }
+                           Num { key: "minWidth"; lo: 0; hi: 1200; value: knobs.cell ? (knobs.cell.minWidth || 0) : 0
+                                 write: (k, v) => ed.setKnob(k, v > 0 ? v : undefined) } }
                     Knob { name: "Vertical offset"
                            Num { key: "dy"; lo: -12; hi: 12; value: knobs.cell ? (knobs.cell.dy || 0) : 0
                                  write: (k, v) => ed.setKnob(k, v === 0 ? undefined : v) } }
@@ -929,8 +1011,8 @@ Item {
                            Num { key: "backingDrop"; lo: -16; hi: 32; value: knobs.cell ? (knobs.cell.backingDrop || 0) : 0
                                  write: (k, v) => ed.setKnob(k, v === 0 ? undefined : v) } }
                     Knob { visible: knobs.plate; name: "Plate neck"
-                           Num { key: "backingNeck"; lo: 0; hi: 3; step: 0.1; value: knobs.cell ? (knobs.cell.backingNeck || 0) : 0
-                                 write: (k, v) => ed.setKnob(k, v === 0 ? undefined : Math.round(v * 10) / 10) } }
+                           Num { key: "backingNeck"; lo: 0; hi: 240; value: knobs.cell ? (knobs.cell.backingNeck || 0) : 0
+                                 write: (k, v) => ed.setKnob(k, v === 0 ? undefined : v) } }
                     Knob { visible: knobs.plate; name: "Plate tail"
                            Num { key: "backingTail"; lo: 0; hi: 96; value: knobs.cell ? (knobs.cell.backingTail || 0) : 0
                                  write: (k, v) => ed.setKnob(k, v === 0 ? undefined : v) } }

@@ -25,16 +25,16 @@ var ELEMENTS = [
             { value: "500", label: "Medium" }, { value: "600", label: "Semibold" } ] },
         { k: "cornerStyle", l: "Corners", kind: "select", options: [
             { value: "rounded", label: "Rounded" }, { value: "squared", label: "Squared" } ] },
-        { k: "windowRadius", l: "Corner radius", kind: "slider", from: 0, to: 16, step: 1 },
+        { k: "windowRadius", l: "Corner radius", kind: "slider", from: 0, to: 24, step: 1 },
         { k: "blur", l: "Blur", kind: "toggle" } ] },
 
     { id: "window", label: "Window", parent: "theme",
       roles: [ { r: "window", l: "Ground" }, { r: "page", l: "Page" }, { r: "border", l: "Border" },
                { r: "windowBorder", l: "Window border" } ],
       keys: [ { k: "windowBorder", l: "Border", kind: "toggle" },
-              { k: "windowBorderWidth", l: "Border width", kind: "slider", from: 1, to: 16, step: 1 },
+              { k: "windowBorderWidth", l: "Border width", kind: "slider", from: 1, to: 32, step: 1 },
               { k: "borderMaximized", l: "Border when maximised", kind: "toggle" },
-              { k: "windowRadiusBottom", l: "Bottom corners", kind: "slider", from: -1, to: 16, step: 1 },
+              { k: "windowRadiusBottom", l: "Bottom corners", kind: "slider", from: -1, to: 24, step: 1 },
               { k: "pageCorners", l: "Page corners", kind: "select", options: [
                   { value: "none", label: "Square" }, { value: "bottom", label: "Bottom" },
                   { value: "all", label: "All" } ] },
@@ -67,7 +67,8 @@ var ELEMENTS = [
       keys: [ { k: "header", l: "Layout", kind: "select", options: [
                   { value: "stacked", label: "Stacked" }, { value: "combined", label: "Combined" } ] },
               { k: "headerGroup", l: "Surfaces", kind: "select", options: [
-                  { value: "separate", label: "Separate" }, { value: "all", label: "One surface" } ] },
+                  { value: "separate", label: "Separate" }, { value: "titleSearch", label: "Title and search" },
+                  { value: "searchTabs", label: "Search and tabs" }, { value: "all", label: "One surface" } ] },
               { k: "inputSelects", l: "Dropdowns", kind: "toggle" },
               { k: "insets", sub: "header", l: "Inset", kind: "inset" },
               { k: "insets", sub: "input", l: "Field inset", kind: "inset" } ] },
@@ -124,7 +125,8 @@ var ELEMENTS = [
               { k: "buttonPress", l: "Press", kind: "select", options: [
                   { value: "none", label: "None" }, { value: "face", label: "Face" }, { value: "sink", label: "Sink" } ] },
               { k: "buttonGap", l: "Gap", kind: "slider", from: 0, to: 16, step: 1 },
-              { k: "toolButtons", l: "Page tools", kind: "select", options: iconStyles } ] },
+              { k: "toolButtons", l: "Page tools", kind: "select", options: iconStyles },
+              { k: "toggles", l: "Choice strips", kind: "select", options: tabStyles } ] },
 
     { id: "textInput", label: "Text input", parent: "header",
       roles: [ { r: "input", l: "Face" }, { r: "inputFocus", l: "Focus" }, { r: "border", l: "Border" }, { r: "borderStrong", l: "Border focus" },
@@ -138,7 +140,7 @@ var ELEMENTS = [
               { k: "sliderKnobShape", l: "Knob", kind: "select", options: knobShapes },
               { k: "sliderKnobAspect", l: "Knob aspect", kind: "slider", from: 0.2, to: 3, step: 0.05 },
               { k: "sliderTrackShape", l: "Track", kind: "select", options: knobShapes },
-              { k: "sliderKnobInset", l: "Knob inset", kind: "slider", from: -12, to: 24, step: 1 } ] },
+              { k: "sliderKnobInset", l: "Knob inset", kind: "slider", from: -12, to: 24, step: 0.5 } ] },
 
     { id: "toggle", label: "Toggle", parent: "window",
       roles: [ { r: "toggleOff", l: "Off" }, { r: "toggleOn", l: "On" }, { r: "toggleKnob", l: "Knob" },
@@ -150,7 +152,8 @@ var ELEMENTS = [
               { k: "toggleHeight", l: "Height", kind: "slider", from: 12, to: 40, step: 1 },
               { k: "toggleKnobShape", l: "Knob", kind: "select", options: knobShapes },
               { k: "checkboxRadius", l: "Box corners", kind: "slider", from: 0, to: 12, step: 1 },
-              { k: "checkboxBorder", l: "Box edge", kind: "slider", from: 0, to: 4, step: 1 } ] },
+              { k: "checkboxBorder", l: "Box edge", kind: "slider", from: 0, to: 4, step: 1 },
+              { k: "checkWeight", l: "Check weight", kind: "slider", from: 1, to: 4, step: 0.5 } ] },
 
     { id: "scrollbar", label: "Scrollbar", parent: "window",
       roles: [ { r: "scrollbar", l: "Face" }, { r: "scrollbarTrack", l: "Track" }, { r: "scrollbarThumb", l: "Thumb" } ],
@@ -190,14 +193,16 @@ var ELEMENTS = [
               { k: "scrubberKnobSize", l: "Knob size", kind: "slider", from: 0, to: 24, step: 1 },
               { k: "scrubberKnobShape", l: "Knob", kind: "select", options: knobShapes },
               { k: "scrubberKnobAspect", l: "Knob aspect", kind: "slider", from: 0.2, to: 3, step: 0.05 },
-              { k: "scrubberKnobInset", l: "Knob inset", kind: "slider", from: -12, to: 24, step: 1 } ] },
+              { k: "scrubberKnobInset", l: "Knob inset", kind: "slider", from: -12, to: 24, step: 0.5 } ] },
 
     { id: "volume", label: "Player bar · Volume", parent: "playerBar",
       roles: [ { r: "volumeTrack", l: "Track" }, { r: "volumeFill", l: "Fill" }, { r: "volumeKnob", l: "Knob" } ],
       keys: [ { k: "volumeTrackHeight", l: "Track height", kind: "slider", from: 0, to: 16, step: 1 },
               { k: "volumeKnobSize", l: "Knob size", kind: "slider", from: 0, to: 32, step: 1 },
               { k: "volumeKnobShape", l: "Knob", kind: "select", options: volumeShapes },
-              { k: "volumeTrackShape", l: "Track", kind: "select", options: volumeShapes } ] },
+              { k: "volumeTrackShape", l: "Track", kind: "select", options: volumeShapes },
+              { k: "volumeKnobAspect", l: "Knob aspect", kind: "slider", from: 0, to: 3, step: 0.05 },
+              { k: "volumeKnobInset", l: "Knob inset", kind: "slider", from: -1, to: 24, step: 1 } ] },
 
     { id: "queuePanel", label: "Queue panel", parent: "window",
       roles: [ { r: "panel", l: "Face" }, { r: "panelHeader", l: "Header" }, { r: "border", l: "Border" } ],
@@ -214,7 +219,8 @@ var ELEMENTS = [
 
     { id: "dialog", label: "Dialog", parent: "window",
       roles: [ { r: "dialog", l: "Face" }, { r: "border", l: "Border" }, { r: "text", l: "Text" } ],
-      keys: [ { k: "insets", sub: "dialog", l: "Inset", kind: "inset" } ] },
+      keys: [ { k: "insets", sub: "dialog", l: "Inset", kind: "inset" },
+              { k: "insets", sub: "tool", l: "Tool window inset", kind: "inset" } ] },
 
     { id: "toast", label: "Toast", parent: "window",
       roles: [ { r: "toast", l: "Face" }, { r: "text", l: "Text" } ],

@@ -164,5 +164,19 @@ Item {
             Rows.pick(tb, "dark", list, "dark")
             compare(calls, ["custom:dark", "dark:dark"])
         }
+        // the theme editor's one list carries the Custom Settings shows for the worn row
+        function test_editor_offers_the_worn_rows_custom() {
+            let tb = backend(true)
+            compare(Rows.wornCustom(tb, colours).name, "Custom")
+            verify(Rows.wornCustom(tb, colours).picked)
+            tb = backend(false)
+            compare(Rows.wornCustom(tb, colours).mode, "dark")
+            tb.wornColour = "light"
+            compare(Rows.wornCustom(tb, colours), null)
+            tb.colourCustoms = { "": { id: "custom", name: "Custom", mode: "", picked: false } }
+            compare(Rows.wornCustom(tb, colours).mode, "")
+            tb.colourCustoms = {}
+            compare(Rows.wornCustom(tb, colours), null)
+        }
     }
 }

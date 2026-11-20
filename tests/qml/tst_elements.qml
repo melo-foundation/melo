@@ -65,6 +65,26 @@ Item {
             }
         }
 
+        // a value a row can write: an option, or a slider stop
+        function reaches(k, v) {
+            for (const e of E.ELEMENTS) for (const r of e.keys) {
+                if (r.k !== k) continue
+                if (r.kind === "select" && r.options.some(o => String(o.value) === String(v))) return true
+                if (r.kind === "slider" && v >= r.from && v <= r.to
+                    && Math.abs(v / r.step - Math.round(v / r.step)) < 1e-6) return true
+            }
+            return false
+        }
+        // values shipped themes carry, each one a row can write
+        function test_shipped_values_are_reachable() {
+            const shipped = [["windowRadius", 22], ["windowRadiusBottom", 20], ["windowBorderWidth", 24],
+                             ["headerGroup", "searchTabs"], ["toggles", "button"], ["checkWeight", 2],
+                             ["volumeKnobInset", 12], ["volumeKnobAspect", 1], ["sliderKnobInset", 6.5],
+                             ["scrubberKnobInset", 3.5]]
+            for (const [k, v] of shipped) verify(reaches(k, v), k + " " + v)
+            // every shipped theme sets the tool windows' inset
+            verify(E.ELEMENTS.some(e => e.keys.some(r => r.kind === "inset" && r.sub === "tool")))
+        }
         function test_the_card_has_its_rows() {
             const c = E.byId("card")
             compare(c.roles.map(r => r.l), ["Face", "Face hover", "Playing face", "Border", "Title", "Subtitle", "Playing title", "Playing subtitle", "Text over art", "Loading"])

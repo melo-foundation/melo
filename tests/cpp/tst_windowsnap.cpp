@@ -17,6 +17,7 @@
 #include <QDBusInterface>
 #include <QDBusReply>
 #include <QDir>
+#include <QEnterEvent>
 #include <QFile>
 #include <QGuiApplication>
 #include <QJSEngine>
@@ -1345,6 +1346,39 @@ private slots:
 
         // a silenced host blurs nothing
         fx.host->setActive(false, false);
+        QVERIFY(!fx.host->backingBlurOn(QStringLiteral("pass")));
+    }
+
+    // the pointer entering and leaving a backed window reaches its backing, so
+    // the hover and away Blur modes follow it
+    void aBackingFollowsThePointer() {
+        WindowController wc;
+        PluginFixture fx;
+        QVERIFY(fx.prepare(&wc, nullptr));
+        QQmlEngine melo;
+        fx.host->setBackingFactory([&](const QString& kind) -> QQuickItem* {
+            QQmlComponent c(&melo);
+            c.setData("import QtQuick\nItem { property string kind; property bool hovered: false; "
+                      "readonly property bool glass: hovered; property real contrast: 1; property real saturation: 1 }\n", QUrl());
+            auto* item = qobject_cast<QQuickItem*>(c.create());
+            if (item) item->setProperty("kind", kind);
+            return item;
+        });
+        const QJsonObject o{{QStringLiteral("id"), QStringLiteral("pass")}, {QStringLiteral("qml"), QStringLiteral("window.qml")},
+                            {QStringLiteral("width"), 440}, {QStringLiteral("height"), 150},
+                            {QStringLiteral("backing"), QStringLiteral("window")}, {QStringLiteral("primary"), true}};
+        QVERIFY2(fx.host->build(QJsonObject{{QStringLiteral("windows"), QJsonArray{o}}}),
+                 qPrintable(fx.host->errorString()));
+        fx.host->setActive(true, false);
+        QTRY_VERIFY(fx.window(QStringLiteral("pass")) && fx.window(QStringLiteral("pass"))->isVisible());
+        QWindow* w = fx.window(QStringLiteral("pass"));
+        QVERIFY(!fx.host->backingBlurOn(QStringLiteral("pass")));
+        QEnterEvent enter(QPointF(20, 20), QPointF(20, 20), QPointF(20, 20));
+        QCoreApplication::sendEvent(w, &enter);
+        QVERIFY(fx.host->backingItem(QStringLiteral("pass"))->property("hovered").toBool());
+        QVERIFY(fx.host->backingBlurOn(QStringLiteral("pass")));
+        QEvent leave(QEvent::Leave);
+        QCoreApplication::sendEvent(w, &leave);
         QVERIFY(!fx.host->backingBlurOn(QStringLiteral("pass")));
     }
 

@@ -54,3 +54,14 @@ function pick(tb, kind, list, id) {
 // Transparency's presets as segment options; past four they go in a list
 function options(glass) { return (glass || []).map((p) => ({ value: p.id, label: p.name })) }
 function segmentsFit(glass) { return (glass || []).length <= 4 }
+
+// The theme editor's one colour list: the Custom of the row the worn colours
+// are in, or null. Picked, it is what the editor shows as worn.
+function wornCustom(tb, presets) {
+    const c = tb.colourCustoms || {}
+    for (const k in c) if (c[k] && c[k].picked) return c[k]
+    if (c[""]) return c[""]
+    const p = (presets || []).find((x) => x.id === tb.wornColour)
+    const row = p && (p.mode === "light" || p.mode === "dark") ? p.mode : tb.colourMode === "light" ? "light" : "dark"
+    return c[row] || null
+}

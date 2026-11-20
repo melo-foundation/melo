@@ -8883,6 +8883,15 @@
                 "sw": 0,
                 "vb": 16
             },
+            "sidebar": {
+                "fill": true,
+                "ink": 12.825,
+                "paths": [
+                    "M1 3H19V5H1ZM1 5H3V15H1ZM7 5H9V15H7ZM17 5H19V15H17ZM1 15H19V17H1Z"
+                ],
+                "sw": 0,
+                "vb": 20
+            },
             "vis": {
                 "fill": true,
                 "ink": 12.825,

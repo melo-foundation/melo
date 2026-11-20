@@ -5,6 +5,7 @@ import "../.."
 import "elements.js" as E
 import "reach.js" as Reach
 import "pick.js" as PickJs
+import "presetrows.js" as PresetRows
 
 // The appearance editor: its own window beside melo. Pick anything in any
 // melo window; the rows show where it sits, how far an edit reaches, and its
@@ -295,12 +296,18 @@ MeloWindow {
         const p = ed.presetOf(ThemeBackend.colourPresets, id)
         ThemeBackend.pickColour(p && p.mode === "light" ? "light" : "dark", id)
     }
+    // the colour list's Custom, as Settings shows it among the swatches
+    readonly property var colourCustom: PresetRows.wornCustom(ThemeBackend, ThemeBackend.colourPresets)
     function presetSelect(from, kind) {
         const list = kind === "transparency" ? ThemeBackend.transparencyPresets : ThemeBackend.colourPresets
-        const worn = kind === "transparency" ? ThemeBackend.wornTransparency : ThemeBackend.wornColour
-        ed.openAt(from, list.map((p, i) => ({ label: String(p.name), check: p.id === worn,
-                                              rule: i > 0 && !p.builtIn && list[i - 1].builtIn,
-                                              act: () => ed.pickPreset(kind, p.id) })))
+        const custom = kind === "transparency" ? null : ed.colourCustom
+        const worn = custom && custom.picked ? "" : kind === "transparency" ? ThemeBackend.wornTransparency : ThemeBackend.wornColour
+        const rows = list.map((p, i) => ({ label: String(p.name), check: p.id === worn,
+                                           rule: i > 0 && !p.builtIn && list[i - 1].builtIn,
+                                           act: () => ed.pickPreset(kind, p.id) }))
+        if (custom) rows.push({ label: String(custom.name), check: custom.picked === true, rule: true,
+                                act: () => ThemeBackend.pickCustomColours(String(custom.mode || "")) })
+        ed.openAt(from, rows)
     }
 
     // ---- the theme's acts ----
@@ -620,7 +627,7 @@ MeloWindow {
                     controlWidth: Theme.sp(130)
                     MSlider {
                         anchors.fill: parent
-                        from: 0; to: 1; step: 0.05
+                        from: 0; to: 1; step: 0.01
                         value: opRow.op
                         onCommitted: (v) => {
                             const m = Object.assign({}, opRow.authored)
@@ -677,7 +684,6 @@ MeloWindow {
                     ARow {
                         objectName: "rowColourPreset"
                         label: "Colour preset"
-                        edited: ThemeBackend.colourCustom
                         valueShown: false
                         controlWidth: Theme.sp(150) + Theme.gap(4) + Theme.ctl(22)
                         Row {
@@ -688,7 +694,8 @@ MeloWindow {
                                 objectName: "editorColourPreset"
                                 width: Theme.sp(150); height: Theme.sp(24)
                                 enabled: ThemeBackend.colourPresets.length > 0
-                                label: (ed.presetOf(ThemeBackend.colourPresets, ThemeBackend.wornColour) || { name: "None" }).name
+                                label: (ed.colourCustom && ed.colourCustom.picked ? ed.colourCustom
+                                        : ed.presetOf(ThemeBackend.colourPresets, ThemeBackend.wornColour) || { name: "None" }).name
                                 menu: editorMenu
                                 onClicked: ed.presetSelect(colourSel, "colours")
                             }

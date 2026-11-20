@@ -105,7 +105,7 @@ MeloWindow {
         { key: "adSat", label: "sat", from: -1, to: 1, step: 0.05 },
         { key: "adOpacity", label: "alpha", from: 0, to: 1, step: 0.05 }
     ] : styled ? [
-        { key: "stSpeed", label: "speed", from: -1, to: 1, step: 0.05 },
+        { key: "stSpeed", label: "speed", from: -1, to: 1, step: 0.005 },
         { key: "stScale", label: sourceMode === "image" ? (imageFit === 5 ? "borders" : "zoom")
                               : sourceMode === "tidal" ? "size" : Theme.fillShape(sourceMode) ? "width" : "scale",
           inverse: sourceMode === "image", from: sourceMode === "image" ? 0.125 : 0.1,
@@ -121,7 +121,7 @@ MeloWindow {
      .concat(layerCount > 1
         ? [{ key: "layerPhase", label: "phase", from: 0, to: 1, step: 0.01 }] : [])
      .concat(advanced && layerMask !== "all"
-        ? [{ key: "layerMaskDist", label: "band", from: 0.5, to: 31.5, step: 0.5 },
+        ? [{ key: "layerMaskDist", label: "band", from: 0.5, to: 31.5, step: 0.1 },
            { key: "layerMaskSoft", label: "soft", from: 0, to: 16, step: 0.5 }] : [])
      .filter(o => sourceMode !== "image" || (imageFit === 0 || !["stSpeed", "layerPhase"].includes(o.key))
                   && (imageFit !== 5 || o.key !== "stAngle"))
@@ -609,7 +609,7 @@ MeloWindow {
         if (layerSpace !== "window") o.space = layerSpace
         if (styled) {
             o.source = sourceMode
-            o.params = ({ speed: Number(stSpeed.toFixed(2)), scale: Number(stScale.toFixed(2)),
+            o.params = ({ speed: Number(stSpeed.toFixed(3)), scale: Number(stScale.toFixed(2)),
                           angle: Math.round(stAngle), colours: liveStops })
             if (Theme.fillImage(sourceMode)) o.params.src = stSrc
             // A kind's own options ride back out, including ones this build has
@@ -1738,7 +1738,8 @@ MeloWindow {
                                     width: Theme.gap(34)
                                     horizontalAlignment: Text.AlignRight
                                     text: stRow.modelData.key === "stSpeed" && stRow.amount === 0 ? "still"
-                                        : stRow.modelData.key === "stAngle" ? Math.round(stRow.amount) + "°" : stRow.amount.toFixed(2)
+                                        : stRow.modelData.key === "stAngle" ? Math.round(stRow.amount) + "°"
+                                        : stRow.modelData.key === "stSpeed" ? String(Number(stRow.amount.toFixed(3))) : stRow.amount.toFixed(2)
                                     ink: "textDim"
                                     font { pixelSize: Theme.fs(11); family: Theme.fontFamily }
                                 }

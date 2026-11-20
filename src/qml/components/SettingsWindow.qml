@@ -757,9 +757,15 @@ Window {
             rows.push({ label: "Rename…", act: () => winPrompt.promptDialog("Preset name", String(mine.name), (n) => { if (n) ThemeBackend.renamePreset(kind, mine.id, n) }) })
             rows.push({ label: "Delete", act: () => ThemeBackend.deletePreset(kind, mine.id) })
         }
-        rows.push({ label: "Export…", act: () => Portal.saveFile("preset-export:" + kind, "Export preset", title + ".json", "Preset", ["*.json"]) })
+        rows.push({ label: "Export…", act: () => win.exportPreset(kind, StylePick.exportName(ThemeBackend, kind, current, title)) })
         rows.push({ label: "Import…", act: () => Portal.openFile("preset-import", "Import preset", "Preset", ["*.json"], false) })
         return rows
+    }
+    // the name the picked file gets inside, carried to Portal's answer
+    property string presetExportName: ""
+    function exportPreset(kind, name) {
+        presetExportName = name
+        Portal.saveFile("preset-export:" + kind, "Export preset", name + ".json", "Preset", ["*.json"])
     }
     function fontFamilies() {
         const seen = {}, out = [{ value: "", label: "Red Hat Display", sub: "default" }]
@@ -1435,9 +1441,8 @@ Window {
                                "Preset name", parent.parent.title,
                                (n) => { if (n) ThemeBackend.savePreset(parent.parent.kind, n) }) }
                     SBtn { label: "Export"
-                           onClicked: Portal.saveFile("preset-export:" + parent.parent.kind,
-                               "Export preset", parent.parent.title + ".json",
-                               "Preset", ["*.json"]) }
+                           onClicked: win.exportPreset(parent.parent.kind, StylePick.exportName(ThemeBackend,
+                               parent.parent.kind, ThemeBackend.matchingPreset(parent.parent.kind), parent.parent.title)) }
                     SBtn { label: "Import"
                            onClicked: Portal.openFile("preset-import", "Import preset",
                                "Preset", ["*.json"], false) }
@@ -2751,7 +2756,7 @@ Window {
                                   options: [{ value: "rounded", label: "Rounded" }, { value: "squared", label: "Squared" }]
                                   onPicked: (v) => ThemeBackend.setThemeSetting("cornerStyle", v) }
                         SSlider { width: Theme.sp(90); anchors.right: undefined
-                                  from: 0; to: 16; step: 1; value: Number(win.ts("windowRadius", 8))
+                                  from: 0; to: 24; step: 1; value: Number(win.ts("windowRadius", 8))
                                   onCommitted: (v) => ThemeBackend.setThemeSetting("windowRadius", Math.round(v)) }
                     }
                 }
@@ -2782,10 +2787,10 @@ Window {
                         required property var modelData
                         name: modelData.l
                         desc: sizeS.shown.toFixed(2)
-                        SSlider { id: sizeS; from: sizeRow.modelData.from; to: sizeRow.modelData.to; step: 0.05
+                        SSlider { id: sizeS; from: sizeRow.modelData.from; to: sizeRow.modelData.to; step: 0.01
                                   value: Number(win.ts(sizeRow.modelData.k, 1))
                                   onCommitted: (v) => settingsFlick.keepRow(sizeRow,
-                                      () => ThemeBackend.setThemeSetting(sizeRow.modelData.k, v)) }
+                                      () => ThemeBackend.setThemeSetting(sizeRow.modelData.k, Math.round(v * 100) / 100)) }
                     }
                 }
                 SRow {
@@ -3274,7 +3279,9 @@ Window {
             // because the file is what is being written
             else if (tag.indexOf("preset-export:") === 0 && paths.length) {
                 const kind = tag.slice("preset-export:".length)
-                ThemeBackend.exportCurrent(kind, kind, paths[0])
+                const r = StylePick.exportTo(ThemeBackend, kind, win.presetExportName || kind, paths[0])
+                win.themeNoticeBad = r.bad
+                win.themeNotice = r.notice
             }
             else if (tag === "preset-import" && paths.length)
                 ThemeBackend.importPreset(paths[0])

@@ -13,6 +13,7 @@ Item {
         x: 100; width: 100; height: 120
         GlassCondition { id: cond; focused: false }
     }
+    PluginBacking { id: backing; kind: "window"; focused: false }
     MeloWindow {
         id: win
         width: 100; height: 100
@@ -78,6 +79,22 @@ Item {
             setMode("unfocus")
             verify(!cond.wanted)
             cond.focused = false
+        }
+
+        // a plugin window's backing follows the mode as melo's own windows do
+        function test_a_plugin_backing_follows_the_mode() {
+            backing.focused = false; backing.hovered = false
+            setMode("focus")
+            verify(!backing.glass)
+            backing.focused = true
+            verify(backing.glass)
+            setMode("hover")
+            verify(!backing.glass)
+            backing.hovered = true
+            verify(backing.glass)
+            setMode("off")
+            verify(!backing.glass)
+            backing.focused = false; backing.hovered = false
         }
 
         // a shown window asks again when its condition moves, not only when it opens

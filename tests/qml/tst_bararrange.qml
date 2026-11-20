@@ -251,6 +251,38 @@ Item {
             compare(lay.height, 100)
             lay.destroy()
         }
+
+        // the bar's own height: stacked rows stay, edge rows keep their cells' distance from the bottom
+        function test_the_bar_height_keeps_edge_rows_on_the_bottom() {
+            const s = JSON.parse(JSON.stringify(stacked))
+            B.withBarHeight(s, s, 60)
+            compare(s.height, 60); compare(s.rows[0].height, 20, "a stacked row keeps its height")
+            const d = JSON.parse(JSON.stringify(hifi))
+            const before = d.rows.map(r => r.at === "bottom" && (r.cells || []).length ? 100 - (r.height - r.padTop + r.padBottom) / 2 : undefined)
+            B.withBarHeight(d, d, 130)
+            compare(d.height, 130)
+            for (let r = 1; r < d.rows.length; ++r) {
+                const row = d.rows[r]
+                compare(row.height, 130, "an edge row is the bar's height")
+                compare(row.padTop + row.padBottom, 130)
+                compare(row.padTop, 130 - (100 - before[r]), "as far above the bottom as before")
+            }
+            B.withBarHeight(d, d, 10)
+            compare(d.height, 24, "24 at least")
+            for (let r = 1; r < d.rows.length; ++r) verify(d.rows[r].padTop >= 0 && d.rows[r].padTop <= 24, "Position within the bar")
+            const lay = layC.createObject(scene, { width: 400, height: 130, doc: (function () { const e = JSON.parse(JSON.stringify(hifi)); B.withBarHeight(e, e, 130); return e })() })
+            settle()
+            const play = lay.cellRect(2, 1, lay)
+            // the test deck's transport sits 23 px above the bottom of its 100 px bar
+            fuzzyCompare(130 - (play.y + play.height / 2), 23, 1, "the transport stays 23 px above the bottom")
+            lay.destroy()
+        }
+        // the shown Position wins over the pads when the arranger passes it
+        function test_the_bar_height_takes_the_shown_position() {
+            const d = { height: 100, rows: [ { at: "bottom", height: 24, cells: [ { type: "play" } ] } ] }
+            B.withBarHeight(d, d, 80, [88])
+            compare([d.rows[0].height, d.rows[0].padTop, d.rows[0].padBottom], [80, 68, 12])
+        }
     }
     Component { id: layC; BarLayout { height: 100 } }
 }

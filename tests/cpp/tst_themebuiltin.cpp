@@ -237,6 +237,17 @@ private slots:
         QVERIFY(!read(dir_.path() + "/presets/palette/" + id + ".json").contains("builtIn"));
     }
 
+    // the file carries the name it was exported under; a failed write says so
+    void presetExportNamesAndFails() {
+        store_->setActive(QStringLiteral("old"));
+        const QString path = dir_.path() + "/named.json";
+        QVERIFY(store_->exportCurrent(QStringLiteral("palette"), QStringLiteral("Midnight"), path));
+        QCOMPARE(read(path)["name"].toString(), QStringLiteral("Midnight"));
+        const QString bad = dir_.path() + "/missing/dir/x.json";
+        QVERIFY(!store_->exportCurrent(QStringLiteral("palette"), QStringLiteral("Midnight"), bad));
+        QVERIFY(store_->lastError().contains(QStringLiteral("Could not write")));
+    }
+
     // The error look (ErrorPanel) reads on every built-in: its words on the
     // dialog face made opaque, its buttons' words on their faces over it, the
     // main button's on the accent, the alert glyph in danger.

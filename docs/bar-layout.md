@@ -110,6 +110,7 @@ Edits stay unsaved (Custom) until **Save** or **Save as**. Keep an edited built-
 |---|---|
 | Reset | slot differs from the theme's own |
 | Export…, Import… | layout menu |
+| Bar height, Pad, Row gap, Top, Centre rows | always; Bar height and Top are the narrow variant's under a narrow window. Bar height keeps edge rows' distance from the bar's bottom |
 
 ## Adding a cell type
 

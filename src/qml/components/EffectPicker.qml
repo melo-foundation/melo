@@ -170,15 +170,15 @@ Item {
                             from: lv.from; to: lv.to; step: lv.step
                             value: lv.amount
                             onLiveChanged: { const o = {}; o[lv.prop] = live; ep.patch(o) }
-                            onCommitted: (v) => { const o = {}; o[lv.prop] = v; ep.patch(o) }
+                            onCommitted: (v) => { const o = {}; o[lv.prop] = Number(v.toFixed(2)); ep.patch(o) }
                         }
                     }
-                    Lever { label: "size"; prop: "size"; from: 0; to: 8; step: 0.5 }
+                    Lever { label: "size"; prop: "size"; from: 0; to: 8; step: 0.05 }
                     Lever { label: "softness"; prop: "soft"; from: 0; to: 1; step: 0.05
                             visible: ep.eff && ep.eff.kind !== "glow" }
-                    Lever { label: "offset x"; prop: "dx"; from: -8; to: 8; step: 1
+                    Lever { label: "offset x"; prop: "dx"; from: -8; to: 8; step: 0.1
                             visible: ep.eff && ep.eff.kind === "shadow" }
-                    Lever { label: "offset y"; prop: "dy"; from: -8; to: 8; step: 1
+                    Lever { label: "offset y"; prop: "dy"; from: -8; to: 8; step: 0.1
                             visible: ep.eff && ep.eff.kind === "shadow" }
                     Lever { label: "opacity"; prop: "opacity"; from: 0; to: 1; step: 0.05 }
                 }

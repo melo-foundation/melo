@@ -183,6 +183,21 @@ function withRowHeight(d, v, r, h) {
     row.height = h
 }
 
+// The bar `H` tall (24 at least). Stacked rows keep their heights; each edge
+// row becomes the new bar's height, its cells as far above the bar's bottom as
+// before: from `at[r]`, the Position shown, else from its own pads.
+function withBarHeight(d, v, H, at) {
+    const D = v.height || d.height || 77, N = Math.max(24, Math.round(H))
+    v.rows.forEach((row, r) => {
+        if (row.at !== "bottom") return
+        const h = row.height || 24, t = Number(row.padTop) > 0 ? Number(row.padTop) : 0
+        const b = Number(row.padBottom) > 0 ? Number(row.padBottom) : 0
+        const c = at && at[r] !== undefined ? at[r] : D - (h - t + b) / 2
+        placeEdgeRow(row, N, N - (D - c))
+    })
+    v.height = N
+}
+
 // An edge row's cells centred `c` px below the top of a bar `D` tall: the
 // row as tall as the bar, its pads splitting it at `c`.
 function placeEdgeRow(row, D, c) {
