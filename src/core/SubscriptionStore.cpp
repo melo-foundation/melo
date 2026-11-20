@@ -39,6 +39,15 @@ void SubscriptionStore::reload(bool fresh) {
         auto* f = sidecar_->call("subs/feed", {});
         connect(f, &RpcCall::finished, this, [this](const QJsonValue& v) { applyFeed(v.toObject()); });
     });
+    connect(c, &RpcCall::failed, this, [this](int, const QString&) { applyListFailed(); });
+}
+
+void SubscriptionStore::applyListFailed() {
+    // a done press is not held past its list: the list there is stays the truth
+    bool any = false;
+    for (auto it = pending_.begin(); it != pending_.end();)
+        if (it->settled) { it = pending_.erase(it); any = true; } else ++it;
+    if (any) emit listChanged();
 }
 
 void SubscriptionStore::refreshFeed(bool force) {
@@ -54,7 +63,10 @@ void SubscriptionStore::refreshFeed(bool force) {
 }
 
 void SubscriptionStore::applyList(const QJsonObject& o) {
+    const QString was = identityKey();
     identity_ = o["identity"].toObject();
+    // another identity: no press made on the last one shows here
+    if (!was.isEmpty() && identityKey() != was) pending_.clear();
     signedIn_ = o["signedIn"].toBool();
     rows_ = o["rows"].toArray();
     QVariantList rows;
@@ -69,6 +81,8 @@ void SubscriptionStore::applyList(const QJsonObject& o) {
         });
     }
     channels_->reset(rows);
+    for (auto it = pending_.begin(); it != pending_.end();)
+        if (it->settled) it = pending_.erase(it); else ++it;
     emit listChanged();
     // each identity's feed is read for what is due once its list is known
     if (!rows_.isEmpty() && refreshedFor_ != identityKey()) {
@@ -107,6 +121,9 @@ QVariantMap SubscriptionStore::stateOf(const QString& channelId, const QStringLi
     QStringList want = otherIds;
     if (!channelId.isEmpty()) want.prepend(channelId);
     if (want.isEmpty()) return {{"subscribed", false}};
+    for (const QString& w : want)
+        if (const auto p = pending_.constFind(w); p != pending_.cend() && p->identity == identityKey())
+            return {{"subscribed", p->on}, {"pending", true}};
     for (const auto& v : rows_) {
         const QJsonObject r = v.toObject();
         QStringList have{r["id"].toString()};
@@ -129,19 +146,44 @@ void SubscriptionStore::unsubscribe(const QVariantMap& channel, const QString& t
     callFlow(channel, false, target);
 }
 
+QStringList SubscriptionStore::idsOf(const QVariantMap& channel) {
+    QStringList out{channel["id"].toString()};
+    const QVariantMap ids = channel["ids"].toMap();
+    for (auto it = ids.begin(); it != ids.end(); ++it) out << it.value().toString();
+    out.removeAll(QString());
+    return out;
+}
+
+// keepUntilList: the flow is done, so the next list has it; otherwise it is undone now
+// only the press it answers: a later press on the same channel stands
+void SubscriptionStore::settle(const QVariantMap& channel, int seq, bool keepUntilList) {
+    bool undone = false;
+    for (const QString& id : idsOf(channel)) {
+        auto p = pending_.find(id);
+        if (p == pending_.end() || (seq && p->seq != seq)) continue;
+        if (keepUntilList) p->settled = true;
+        else { pending_.erase(p); undone = true; }
+    }
+    if (undone) emit listChanged();
+}
+
 void SubscriptionStore::callFlow(const QVariantMap& channel, bool on, const QString& target) {
+    const int seq = ++pressSeq_;
+    for (const QString& id : idsOf(channel)) pending_.insert(id, {on, seq, identityKey(), false});
+    emit listChanged();
     QJsonObject p{{"channel", QJsonObject::fromVariantMap(channel)}};
     if (!target.isEmpty()) p["target"] = target;
     auto* c = sidecar_->call(on ? "subs/subscribe" : "subs/unsubscribe", p, 60000);
-    connect(c, &RpcCall::finished, this, [this, channel, on](const QJsonValue& r) {
-        applyFlow(channel, on, r.toObject());
+    connect(c, &RpcCall::finished, this, [this, channel, on, seq](const QJsonValue& r) {
+        applyFlow(channel, on, r.toObject(), seq);
     });
-    connect(c, &RpcCall::failed, this, [this, channel](int, const QString& m) { emit failed(channel, m); });
+    connect(c, &RpcCall::failed, this, [this, channel, seq](int, const QString& m) { settle(channel, seq, false); emit failed(channel, m); });
 }
 
-void SubscriptionStore::applyFlow(const QVariantMap& channel, bool on, const QJsonObject& r) {
-    if (r["ask"].toBool()) { emit askWhere(channel, on); return; }
-    if (!r["ok"].toBool()) { emit failed(channel, r["error"].toString()); return; }
+void SubscriptionStore::applyFlow(const QVariantMap& channel, bool on, const QJsonObject& r, int seq) {
+    if (r["ask"].toBool()) { settle(channel, seq, false); emit askWhere(channel, on); return; }
+    if (!r["ok"].toBool()) { settle(channel, seq, false); emit failed(channel, r["error"].toString()); return; }
+    settle(channel, seq, true);
     emit done(channel, on, r["where"].toString());
     reloadSoon_.start();
     // a new channel's uploads now, not at the next timed refresh

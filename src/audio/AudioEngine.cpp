@@ -7,9 +7,11 @@
 
 #include <gst/audio/streamvolume.h>
 #include <gst/base/gstaggregator.h>
+#include <gst/audio/gstaudiobasesink.h>
 #include <gst/base/gstbasesink.h>
 #include "../core/LogClock.h"
 
+#include <QThread>
 #include <QUrl>
 #include <algorithm>
 #include <cmath>
@@ -131,6 +133,16 @@ void AudioEngine::buildPipeline() {
                 GstEvent* ev = GST_PAD_PROBE_INFO_EVENT(info);
                 return ev && GST_EVENT_TYPE(ev) == GST_EVENT_EOS ? GST_PAD_PROBE_DROP : GST_PAD_PROBE_OK;
             }, nullptr, nullptr);
+        // the mixer's first buffer after a cut is the new track's: the old deck is off the mixer by then
+        gst_pad_add_probe(mixSrc, GST_PAD_PROBE_TYPE_BUFFER,
+            [](GstPad*, GstPadProbeInfo* info, gpointer self) {
+                auto* e = static_cast<AudioEngine*>(self);
+                const GstClockTime pts = GST_BUFFER_PTS(GST_PAD_PROBE_INFO_BUFFER(info));
+                guint64 none = GST_CLOCK_TIME_NONE;
+                if (e->tailCut_ && GST_CLOCK_TIME_IS_VALID(pts))
+                    e->tailCutFrom_.compare_exchange_strong(none, pts);
+                return GST_PAD_PROBE_OK;
+            }, this, nullptr);
         gst_object_unref(mixSrc);
     }
     preampEl_ = gst_bin_get_by_name(GST_BIN(pipeline_), "preamp");
@@ -146,14 +158,17 @@ void AudioEngine::buildPipeline() {
     // can return it (volume then never reaches the sink; full blast).
     sinkVol_ = gst_bin_get_by_name(GST_BIN(pipeline_), "asink");
     if (!sinkVol_) sinkVol_ = gst_bin_get_by_name(GST_BIN(pipeline_), "fbvol");
-    // pulsesink notifies from its mainloop thread, and reading the property there deadlocks
+    // A set from this thread is melo's own and is not read back: pulsesink's getter waits
+    // on the server. The server's changes notify from the streaming thread, which reads.
     if (sinkVol_) {
-        const auto notify = +[](GObject*, GParamSpec*, gpointer self) {
+        const auto notify = +[](GObject* obj, GParamSpec*, gpointer self) {
             auto* e = static_cast<AudioEngine*>(self);
-            QMetaObject::invokeMethod(e, [e] { e->onSinkVolumeNotify(); }, Qt::QueuedConnection);
+            if (QThread::currentThread() == e->thread()) return;
+            gdouble gain = 1.0;
+            g_object_get(obj, "volume", &gain, nullptr);
+            QMetaObject::invokeMethod(e, [e, gain] { e->onOutsideVolume(gain); }, Qt::QueuedConnection);
         };
         g_signal_connect(sinkVol_, "notify::volume", G_CALLBACK(notify), this);
-        g_signal_connect(sinkVol_, "notify::mute", G_CALLBACK(notify), this);
     }
     std::fprintf(stderr, "[%9.1f] [audio] volume applies at: %s\n", meloLogMs(),
                  sinkVol_ ? GST_OBJECT_NAME(sinkVol_) : "NONE (fakesink test build)");
@@ -162,6 +177,22 @@ void AudioEngine::buildPipeline() {
     audibleSink_ = gst_bin_get_by_name(GST_BIN(pipeline_), "asink");
     if (!audibleSink_) audibleSink_ = gst_bin_get_by_name(GST_BIN(pipeline_), "fsink");
     if (!audibleSink_) audibleSink_ = gst_bin_get_by_name(GST_BIN(pipeline_), "autosink");
+    if (GstPad* in = audibleSink_ ? gst_element_get_static_pad(audibleSink_, "sink") : nullptr) {
+        gst_pad_add_probe(in, GST_PAD_PROBE_TYPE_BUFFER,
+            [](GstPad*, GstPadProbeInfo* info, gpointer self) {
+                auto* e = static_cast<AudioEngine*>(self);
+                if (!e->tailCut_) return GST_PAD_PROBE_OK;
+                const GstClockTime pts = GST_BUFFER_PTS(GST_PAD_PROBE_INFO_BUFFER(info));
+                const guint64 from = e->tailCutFrom_;
+                // what the old track wrote before this buffer is still in the server
+                e->clearSinkBuffer();
+                if (from == GST_CLOCK_TIME_NONE || !GST_CLOCK_TIME_IS_VALID(pts) || pts < from)
+                    return GST_PAD_PROBE_DROP;
+                e->tailCut_ = false;
+                return GST_PAD_PROBE_OK;
+            }, this, nullptr);
+        gst_object_unref(in);
+    }
 
     GstCaps* caps = gst_caps_from_string(
         "audio/x-raw,format=F32LE,rate=48000,channels=2,layout=interleaved");
@@ -351,16 +382,20 @@ std::unique_ptr<SourceDeck> AudioEngine::makeDeck(const QString& pathOrUri, bool
             // queue and kill the fade). The INCOMING deck ending does count
             // (short track + long fade).
             if (incoming_) {
-                if (incoming_.get() == raw) emit trackEnded();
+                if (incoming_.get() == raw) { currentEnded_ = true; emit trackEnded(); }
                 return;
             }
-            if (current_.get() == raw) emit trackEnded();
+            if (current_.get() == raw) { currentEnded_ = true; emit trackEnded(); }
         }, Qt::QueuedConnection);
     });
     return deck;
 }
 
 void AudioEngine::loadTrack(const QString& pathOrUri, const QString& trackId) {
+    if (!pipeline_) return;
+    // A track that has not reached its end is cut by the user: its tail is dropped.
+    // One that ended plays its tail out. The sink's mute is the user's, never melo's.
+    const bool cut = tailCut_ || ((current_ || incoming_) && !currentEnded_);
     fadeTimer_.stop();
     forgetReplacement();
     incoming_.reset();
@@ -380,16 +415,8 @@ void AudioEngine::loadTrack(const QString& pathOrUri, const QString& trackId) {
         gst_element_set_state(pipeline_, GST_STATE_NULL);
         pipelineErrored_ = false;
     }
-    // ~120 ms of the old track sits past the mixer (queue, sink buffer, sound
-    // server). READY drops it, playing or paused; no deck is left on the mixer
-    // timeline it resets.
-    if (GST_STATE_TARGET(pipeline_) > GST_STATE_READY)
-        gst_element_set_state(pipeline_, GST_STATE_READY);
-    // pulsesink hands a stored volume and mute to its first stream only
-    if (sinkVol_) {
-        sendMasterGain(masterGain_);
-        g_object_set(sinkVol_, "mute", streamMuted_ ? TRUE : FALSE, nullptr);
-    }
+    currentEnded_ = false;
+    if (cut) cutTail();
     current_ = makeDeck(pathOrUri);
     gst_element_set_state(pipeline_, GST_STATE_PLAYING);
     current_->syncState();
@@ -404,6 +431,7 @@ bool AudioEngine::pipelinePlaying() const {
 }
 
 void AudioEngine::crossfadeTo(const QString& pathOrUri, double seconds, const QString& trackId) {
+    if (!pipeline_) return;
     // From pause it is a hard cut. There is nothing playing to fade out, and
     // the fade path never sets the pipeline playing: it would mark the engine
     // unpaused over a paused pipeline, silence that play cannot undo.
@@ -475,10 +503,12 @@ void AudioEngine::promoteIncoming() {
     currentTrack_ = std::move(incomingTrack_);
     incomingTrack_.clear();
     videoCurrent_ = std::move(videoIncoming_);
+    currentEnded_ = false;
     clearHold();
 }
 
 void AudioEngine::stop(bool keepPreparedVideo) {
+    const bool cut = (current_ || incoming_) && !currentEnded_;
     dropVideoDecks(keepPreparedVideo);
     fadeTimer_.stop();
     forgetReplacement();
@@ -487,7 +517,25 @@ void AudioEngine::stop(bool keepPreparedVideo) {
     current_.reset();
     currentTrack_.clear();
     incomingTrack_.clear();
-    if (pipeline_) gst_element_set_state(pipeline_, GST_STATE_PAUSED);
+    currentEnded_ = false;
+    if (!pipeline_) return;
+    if (cut) cutTail();
+    gst_element_set_state(pipeline_, GST_STATE_PAUSED);
+}
+
+// Main thread, with the old decks off the mixer.
+void AudioEngine::cutTail() {
+    tailCutFrom_ = GST_CLOCK_TIME_NONE;
+    tailCut_ = true;
+    clearSinkBuffer();
+}
+
+// What the sound server holds is dropped: pulsesink's clear is a stream flush that does
+// not wait, and neither resets the mixer's timeline nor recreates the stream.
+void AudioEngine::clearSinkBuffer() {
+    if (!audibleSink_ || !GST_IS_AUDIO_BASE_SINK(audibleSink_)) return;
+    if (GstAudioRingBuffer* ring = GST_AUDIO_BASE_SINK(audibleSink_)->ringbuffer)
+        gst_audio_ring_buffer_clear_all(ring);
 }
 
 void AudioEngine::setPaused(bool paused) {
@@ -631,6 +679,11 @@ void AudioEngine::watchVideo() {
 
 void AudioEngine::setVideoWanted(bool on) {
     videoWanted_ = on;
+    if (on && qEnvironmentVariableIsSet("MELO_LAZY_WARM")) {   // hand test only
+        std::vector<std::string> codecs;
+        for (const QString& c : videoCodecs_) codecs.push_back(c.toStdString());
+        VideoDeck::warmDecoders(codecs);
+    }
     if (!on) clearHold();
     // a muxed picture costs no download to bring back, so it stops decoding at once
     bool any = false;
@@ -798,25 +851,17 @@ void AudioEngine::setMasterVolume(double v) {
     // KDE's mixer and spreads usable levels across the slider's travel.
     const double gain = vol * vol * vol;
     masterGain_ = gain;
-    if (sinkVol_) sendMasterGain(gain);   // pulsesink: server-side, instant; fbvol: element fallback
-    if (vizVol_) g_object_set(vizVol_, "volume", gain, nullptr);
-}
-
-void AudioEngine::sendMasterGain(double gain) {
     const qint64 now = qint64(meloLogMs());
     sentGains_.erase(std::remove_if(sentGains_.begin(), sentGains_.end(),
                                     [now](const auto& s) { return now - s.second > 2000; }), sentGains_.end());
     sentGains_.emplace_back(gain, now);
-    g_object_set(sinkVol_, "volume", gain, nullptr);
+    if (sinkVol_)   // pulsesink: server-side, instant; fbvol: element fallback
+        g_object_set(sinkVol_, "volume", gain, nullptr);
+    if (vizVol_) g_object_set(vizVol_, "volume", gain, nullptr);
 }
 
-// GUI thread. The server rounds a volume to its own steps: an echo matches within 0.002 on the slider scale.
-void AudioEngine::onSinkVolumeNotify() {
-    if (!sinkVol_) return;
-    gdouble gain = 1.0;
-    gboolean mute = FALSE;
-    g_object_get(sinkVol_, "volume", &gain, "mute", &mute, nullptr);
-    streamMuted_ = mute;
+// The server rounds a volume to its own steps: an echo matches within 0.002 on the slider scale.
+void AudioEngine::onOutsideVolume(double gain) {
     const double v = std::cbrt(std::max(gain, 0.0));
     const auto near = [v](double g) { return std::abs(std::cbrt(g) - v) < 0.002; };
     if (near(masterGain_)) return;

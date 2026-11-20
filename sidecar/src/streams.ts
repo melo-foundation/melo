@@ -215,6 +215,7 @@ async function playableInfo(
   yt: Innertube, videoId: string, tag: string,
 ): Promise<{ info: Awaited<ReturnType<Innertube["getBasicInfo"]>>; client: string } | { why: string; region?: string }> {
   const why: string[] = [];
+  // set only while every client so far has said region
   let region: string | undefined;
   for (const client of FAST_CLIENTS) {
     try {
@@ -227,9 +228,11 @@ async function playableInfo(
       // YTMUSIC says "Video unavailable" and puts the cause in the subreason
       const sub = (st?.error_screen as { subreason?: { toString(): string } } | undefined)?.subreason?.toString();
       const said = [st?.reason, sub && sub !== "N/A" ? sub : ""].filter(Boolean).join(": ");
-      if (!region && isRegionLocked(said)) region = sub && isRegionLocked(sub) ? sub : st?.reason;
+      if (!isRegionLocked(said)) region = "";
+      else if (region !== "") region ??= sub && isRegionLocked(sub) ? sub : st?.reason;
       why.push(`${client} ${st?.status ?? "unknown"}${said ? ` (${said})` : ""}`);
     } catch (e) {
+      region = "";
       why.push(`${client} failed: ${String(e).split("\n")[0]}`);
     }
   }
@@ -1144,12 +1147,15 @@ export async function runYtdlpStream(videoId: string, id: Identity): Promise<Str
       console.error(`[streams] ${client ?? "default"} failed for ${videoId}: ${msg}`);
     }
   }
-  // one client naming the country outranks the others' bare "Video unavailable"
-  if (regionReason) throw new ResolveFailed(regionReason, lastRaw, false);
-  if (wallReason) throw botWallError(wallReason, id[0]);
+  if (wallReason) {
+    const e = botWallError(wallReason, id[0]);
+    if (regionReason && !refused) (e.data as { region?: string }).region = regionReason;
+    throw e;
+  }
   // a URL at all: the video exists, so a later client's "unavailable" is only that client's
   if (refused) throw new ResolveFailed(REFUSED_STREAM, lastRaw, true);
-  throw new ResolveFailed(ytdlpReason(lastRaw), lastRaw, identity);
+  // one client naming the country outranks the others' bare "Video unavailable"
+  throw new ResolveFailed(regionReason || ytdlpReason(lastRaw), lastRaw, identity);
 }
 
 // yt-dlp's reason, without its "ERROR: [youtube] id: " prefix. stderr can open
@@ -1237,6 +1243,7 @@ async function resolveStream(videoId: string): Promise<StreamResult | StreamErro
       const ytdlpSaid = (e.data as { ytdlp?: string } | undefined)?.ytdlp ?? e.message;
       console.error(`[streams] innertube declined: ${declined.why ?? "not tried"}; yt-dlp: ${ytdlpSaid} (${id[0]})`);
       wall = e;
+      region ||= (e.data as { region?: string } | undefined)?.region ?? "";
       if (id[0] === "browser") browser = { name: id[1], outcome: "walled", reason: ytdlpSaid };
     };
     try {
@@ -1253,7 +1260,8 @@ async function resolveStream(videoId: string): Promise<StreamResult | StreamErro
           declined.why = String(e).split("\n")[0];
           console.error(`[streams] innertube failed: ${declined.why}`);
         }
-        // the country is the address's, so yt-dlp and other cookies meet it too
+        // every innertube client said region: yt-dlp asks from the same address
+        // with no geo bypass for YouTube, and cookies never change the country
         if (declined.region) { region = declined.region; break; }
       }
       const t0 = Date.now();
@@ -1275,7 +1283,7 @@ async function resolveStream(videoId: string): Promise<StreamResult | StreamErro
       }
       if (e instanceof RpcError) { noteWall(e); continue; }
       if (e instanceof ResolveFailed && e.message === REFUSED_STREAM) refused = true;
-      if (e instanceof ResolveFailed && isRegionLocked(e.message)) { region = e.message; break; }
+      if (e instanceof ResolveFailed && isRegionLocked(e.message)) region ||= e.message;
       lastMsg = rawOf(e);
       if (id[0] === "browser") {
         const reason = ytdlpReason(lastMsg);
@@ -1287,8 +1295,8 @@ async function resolveStream(videoId: string): Promise<StreamResult | StreamErro
       if (!cookiesMatter) break;
     }
   }
-  // a thrown RpcError reaches the player with its code
-  if (region) throw new RpcError(REGION_LOCKED, region);
+  // a thrown RpcError reaches the player with its code; a URL outranks region
+  if (region && !refused) throw new RpcError(REGION_LOCKED, region);
   if (wall) return wallOutcome(videoId, wall, browser);
   if (refused) return { ok: false, error: REFUSED_STREAM };
   maybeReportStale(lastMsg);

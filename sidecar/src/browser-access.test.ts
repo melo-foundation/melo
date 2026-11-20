@@ -11,7 +11,7 @@ import {
 import { dumpBrowserCookies, importBrowserCookies, readChromeCookies } from "./guest-cookies";
 import { clearCookieCache, resolveCookies } from "./innertube";
 import { cookieArgs, streamCookieArgs } from "./streams";
-import { runYtdlp } from "./ytdlp-proc";
+import { runYtdlp, stopBrowserRuns } from "./ytdlp-proc";
 import { readBrowserStorage, readBrowserStorageAll } from "./browser-storage";
 import * as fx from "./browser-storage-fixtures";
 
@@ -36,6 +36,7 @@ describe.skipIf(!unix)("reading a browser needs its permission", () => {
     process.env.MELO_FAKE_RUNS = runs;
     writeFileSync(fake, `#!/bin/bash
 echo "$*" >> "$MELO_FAKE_RUNS"
+[ -n "$MELO_FAKE_SLOW" ] && sleep "$MELO_FAKE_SLOW"
 shift 2
 f="$4"
 { echo "# Netscape HTTP Cookie File"
@@ -117,6 +118,42 @@ exit 1
     await expect(read).rejects.toBeInstanceOf(BrowserNotAllowedError);
   });
 
+  it("an import turned off while it reads keeps nothing", async () => {
+    allow({ chrome: true });
+    process.env.MELO_FAKE_SLOW = "0.6";
+    try {
+      const imp = importBrowserCookies("chrome", "Default");
+      await new Promise((r) => setTimeout(r, 150));
+      allow({ chrome: false });
+      await expect(imp).rejects.toBeInstanceOf(BrowserNotAllowedError);
+    } finally { delete process.env.MELO_FAKE_SLOW; }
+    const jar = join(root, "guest-cookies", "Default.json");
+    expect(existsSync(jar) ? readFileSync(jar, "utf8") : "").not.toContain("SAPISID");
+  });
+
+  it("turning a browser off ends the yt-dlp runs reading it, and only those", async () => {
+    allow({ chrome: true, firefox: true });
+    process.env.MELO_FAKE_SLOW = "5";
+    try {
+      const t0 = Date.now();
+      const chrome = runYtdlp(fake, ["--cookies-from-browser", "chrome", "-j", "x"]);
+      const firefox = runYtdlp(fake, ["--cookies-from-browser", "firefox", "-j", "x"]);
+      await new Promise((r) => setTimeout(r, 150));
+      expect(stopBrowserRuns("chrome")).toBe(1);
+      await expect(chrome).rejects.toBeInstanceOf(BrowserNotAllowedError);
+      expect(Date.now() - t0).toBeLessThan(4000);
+      expect(stopBrowserRuns("firefox")).toBe(1);
+      await expect(firefox).rejects.toBeInstanceOf(BrowserNotAllowedError);
+    } finally { delete process.env.MELO_FAKE_SLOW; }
+  }, 15000);
+
+  it("no prefix of --cookies-from-browser yt-dlp would expand gets past", async () => {
+    for (const args of [["--cookies-from-b", "chrome"], ["--cookies-", "chrome"], ["--cookies-f=chrome"],
+                        ["--cookies-from-browser=chrome"], ["-j", "--cookies-from-browse", "chrome:Profile 1"]])
+      await expect(runYtdlp(fake, [...args, "x"]), args.join(" ")).rejects.toBeInstanceOf(BrowserNotAllowedError);
+    expect(ran()).toEqual([]);
+  });
+
   it("is kept in settings, by yt-dlp's browser name", () => {
     allow({ chrome: true });
     expect(loadSettings().browserAccess).toEqual({ chrome: true });
@@ -133,6 +170,9 @@ describe("browser names and switches", () => {
     expect(cookieBrowsersIn(["-j", "--cookies-from-browser", "Firefox", "--cookies-from-browser=brave:x"]))
       .toEqual(["firefox", "brave"]);
     expect(cookieBrowsersIn(["--cookies", "/tmp/c.txt"])).toEqual([]);
+    expect(cookieBrowsersIn(["--no-cookies-from-browser", "--cookies=/tmp/c.txt"])).toEqual([]);
+    expect(cookieBrowsersIn(["--cookies-from-br", "Brave", "--cookies-fr=edge"])).toEqual(["brave", "edge"]);
+    expect(cookieBrowsersIn(["--cookies-from-browser"])).toEqual([""]);
   });
 
   it("finds the browsers a patch turns off", () => {

@@ -496,6 +496,7 @@ async function importChromeViaCDP(profile: string): Promise<number> {
   if (!chromeDataDir) throw new Error("Chrome user data not found");
 
   const ytCookies = fromCdpCookies(await readChromeCookies(chromeExe, chromeDataDir));
+  assertBrowserAllowed("chrome");   // turned off while Chrome was asked
   if (ytCookies.length > 0) {
     mergeGuestCookies(profile, ytCookies);
     console.log(`[guest-cookies:${profile}] Imported ${ytCookies.length} cookies from Chrome via CDP`);
@@ -597,8 +598,10 @@ export async function dumpBrowserCookies(browser: string): Promise<GuestCookie[]
   if (browser === "firefox" && firefoxDirect && canReadFirefox()) {
     const db = newestFirefoxCookieDb(firefoxRoots());
     if (db) {
-      try { return readFirefoxYoutubeCookies(db); }
+      let got: GuestCookie[] | null = null;
+      try { got = readFirefoxYoutubeCookies(db); }
       catch (e) { console.error(`[guest-cookies] firefox read through yt-dlp: ${String(e).split("\n")[0]}`); }
+      if (got) { assertBrowserAllowed(browser); return got; }
     }
   }
   const dir = makeTempDir("melo-cookies-");
@@ -624,6 +627,7 @@ export async function dumpBrowserCookies(browser: string): Promise<GuestCookie[]
       try { await run(); } catch (e) { exitError = e; }
       all = existsSync(file) ? parseNetscapeCookieFile(file) : [];
     }
+    assertBrowserAllowed(browser);   // turned off while the read ran
     const yt = youtubeCookies(all);
     // a Chromium read that ran out of time was waiting on a keyring prompt;
     // a keyring complaint with the sign-in cookies read anyway is not a denial
@@ -661,6 +665,7 @@ export async function importBrowserCookies(browser: string, profile: string): Pr
     throw e;
   }
 
+  assertBrowserAllowed(browser);   // turned off while the read ran: nothing is kept
   const ytCookies = youtubeCookies(all);
   if (ytCookies.length > 0) {
     mergeGuestCookies(profile, ytCookies);

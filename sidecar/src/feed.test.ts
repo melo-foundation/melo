@@ -272,6 +272,39 @@ describe("the merged feed", () => {
   });
 });
 
+describe("channel names", () => {
+  // 佐藤乃子 as YouTube and its RSS name her; her row as melo resolved it
+  const jp = (id: string, at: string) => entry(id, at).replace("<name>Chan</name>", "<name>佐藤乃子</name>");
+
+  it("an upload read by RSS shows its subscription's name, not the RSS author", async () => {
+    answers[ch(1)] = { status: 200, text: xml(jp("aaaaaaaaaa1", "2026-10-20T00:00:00Z")) };
+    await feed.refreshChannels([ch(1)]);
+    const id = subs.identityOf("guest", "", "A");
+    subs.addChannel(id.key, { id: ch(1), name: "sato noco" });
+    expect(feed.feedFor(id, subs.rowsFor(id, null), false).items[0].channel).toBe("sato noco");
+  });
+
+  it("a row without a name keeps the RSS author", async () => {
+    answers[ch(1)] = { status: 200, text: xml(jp("aaaaaaaaaa1", "2026-10-20T00:00:00Z")) };
+    await feed.refreshChannels([ch(1)]);
+    const id = subs.identityOf("guest", "", "A");
+    subs.addChannel(id.key, { id: ch(1), name: "" });
+    expect(feed.feedFor(id, subs.rowsFor(id, null), false).items[0].channel).toBe("佐藤乃子");
+  });
+
+  it("YouTube's own feed: a channel's upload takes the row's name, a collab byline stays", async () => {
+    const yt: FeedItem[] = [
+      { id: "solo0000001", title: "S", channel: "TAK / DORIDORI", channelId: ch(1), thumbnail: "", duration: 60, publishedAt: now - 1000, source: "youtube" },
+      { id: "collab00001", title: "C", channel: "HoYoFair & TAK", channelId: ch(1), thumbnail: "", duration: 60, publishedAt: now - 2000, source: "youtube" },
+    ];
+    feed.setFeedNet({ youtubeFeed: async () => yt, now: () => now, sleep: async () => {} });
+    const id = subs.identityOf("browser", "firefox", "");
+    await feed.refreshYoutubeFeed(id.key);
+    const rows: subs.SubscriptionRow[] = [{ id: ch(1), name: "タク", listed: "TAK / DORIDORI", origin: "youtube", hidden: false, addedAt: 0 }];
+    expect(feed.feedFor(id, rows, true).items.map((x) => x.channel)).toEqual(["タク", "HoYoFair & TAK"]);
+  });
+});
+
 describe("RSS titles", () => {
   it("reads a stored title the way every other source does", () => {
     const items = feed.parseRss(xml(entry("-VjYd81vSOU", "2026-10-20T00:00:00+00:00", "Promise { &amp;lt;pending&amp;gt; } &amp;amp;lt;")), OAC);

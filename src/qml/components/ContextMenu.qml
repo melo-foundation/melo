@@ -79,9 +79,20 @@ Item {
     }
     signal subClosed()
     function close() {
+        hoverSub.stop()
+        subRow = -1
         if (subOpen) { subOpen = false; subClosed() }
         pop.visible = false
         visible = false
+    }
+    // A panel hung off a row has closed. A press on the menu closes the panel
+    // before the menu sees it, so the menu stays while the pointer is on it
+    // (another row was picked, as QMenu switches submenus) and goes otherwise.
+    function subGone() {
+        if (!visible) return
+        subOpen = false
+        subRow = -1
+        Qt.callLater(() => { if (visible && !subOpen && !menuHover.hovered) close() })
     }
 
     // A press in any melo window but the menu closes it before that window gets it,
@@ -107,6 +118,14 @@ Item {
     // set while a submenu is up: it is a focus-taking popup, so the host
     // window goes inactive and the rule below would shut the menu under it
     property bool subOpen: false
+    property int subRow: -1   // the row whose panel is up
+    // resting on a › row opens its panel, the delay QMenu's styles use
+    Timer {
+        id: hoverSub
+        interval: 250
+        property var row: null
+        onTriggered: if (row && row.hovered && menuLayer.subRow !== row.index) row.openSub()
+    }
 
     Connections {
         target: menuLayer.hostWin
@@ -142,6 +161,7 @@ Item {
         Surface {
             id: menuBox
             anchors.fill: parent
+            HoverHandler { id: menuHover }
             radius: Theme.radiusMd
             role: "menu"   // theme's context menu opacity
             borderWidth: 1
@@ -162,6 +182,12 @@ Item {
                         id: itemRow
                         objectName: "menuRow"
                         required property var modelData
+                        required property int index
+                        readonly property bool hovered: itemMa.containsMouse
+                        onHoveredChanged: {
+                            if (hovered && isSub) { hoverSub.row = itemRow; hoverSub.restart() }
+                            else if (hoverSub.row === itemRow) hoverSub.stop()
+                        }
                         // an entry carrying `sub` opens a panel beside the menu
                         // and leaves it standing, rather than acting and closing
                         readonly property bool isSub: modelData.sub === true
@@ -177,8 +203,12 @@ Item {
                         // the panel hangs off the menu's right edge, level with
                         // the row it belongs to
                         function openSub() {
+                            hoverSub.stop()
                             const g = itemFrame.mapToItem(null, itemFrame.width, 0)
+                            // one panel at a time: the open one goes first
+                            if (menuLayer.subOpen) menuLayer.subClosed()
                             menuLayer.subOpen = true
+                            menuLayer.subRow = index
                             modelData.act(pop.x + g.x + 4, pop.y + g.y)
                         }
                         Surface {
@@ -216,8 +246,11 @@ Item {
                                 id: itemMa
                                 anchors.fill: parent
                                 hoverEnabled: true
+                                // a › row opens on the press: the press has just closed
+                                // the open panel, and the panel is back in the same pass
+                                onPressed: if (itemRow.isSub) itemRow.openSub()
                                 onClicked: {
-                                    if (itemRow.isSub) { itemRow.openSub(); return }
+                                    if (itemRow.isSub) return
                                     menuLayer.close()
                                     modelData.act()
                                 }

@@ -1232,7 +1232,7 @@ Window {
         (miniPlayer ? (miniHover.hovered || (miniQueueShown && mainHover.hovered))
                     : mainHover.hovered)
         || contextMenu.visible || metadataEditor.visible
-        || playlistFlyout.visible || promptDialog.visible || onboarding.visible
+        || playlistFlyout.visible || channelFlyout.visible || promptDialog.visible || onboarding.visible
     property bool effHovered: false
     onRawHoveredChanged: {
         if (rawHovered) {
@@ -3271,13 +3271,19 @@ Window {
     PlaylistFlyout {
         id: playlistFlyout
         prompt: promptDialog
-        // the menu it hangs off goes with it
-        onVisibleChanged: if (!visible) contextMenu.close()
+        // the menu it hangs off goes with it, unless another of its rows was picked
+        onVisibleChanged: if (!visible) contextMenu.subGone()
     }
-    // and it goes when the menu does
+    ChannelFlyout {
+        id: channelFlyout
+        store: typeof Subscriptions !== "undefined" ? Subscriptions : null
+        nav: CreatorNav
+        onVisibleChanged: if (!visible) contextMenu.subGone()
+    }
+    // and they go when the menu does
     Connections {
         target: contextMenu
-        function onSubClosed() { playlistFlyout.close() }
+        function onSubClosed() { playlistFlyout.close(); channelFlyout.close() }
     }
     // Built when first opened: these two windows were half the QML JS heap, which
     // every GC walks, and melo collected several times a second while idle, each
@@ -3427,7 +3433,8 @@ Window {
     }
     // Go to channel and Subscribe, the same in every menu (creatormenu.js)
     function creatorActs(t) {
-        return CreatorMenu.creatorActs(t, typeof Subscriptions !== "undefined" ? Subscriptions : null, CreatorNav)
+        return CreatorMenu.creatorActs(t, typeof Subscriptions !== "undefined" ? Subscriptions : null, CreatorNav,
+                                       (gx, gy, cs) => channelFlyout.openAt(contextMenu.hostWin || root, gx, gy, cs))
     }
 
     // a detached window's right click: its picture's entries, then the window's

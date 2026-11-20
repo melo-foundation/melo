@@ -7,7 +7,8 @@
 //   no account — no cookies; always listed, and the whole list when nothing is set up
 // Browsers list only when installed (cookies/browsers), plus the one in use even
 // if detection missed it. A browser is read only once picked, and only with its
-// permission (`access`); the one in use says whose it is. `status` fills in from cookies/status, keyed
+// permission (`access`), when an account menu opens and when it is picked;
+// one read says whose it is. `status` fills in from cookies/status, keyed
 // statusKey(kind, id). A saved profile name that no longer exists marks nothing.
 
 function statusKey(kind, id) {
@@ -35,8 +36,8 @@ function entries(o) {
         const id = browsers[i]
         const active = o.cookieSource === "browser" && o.browser === id
         const allowed = allowedIn(o.access, id)
-        const st = allowed && active ? status[statusKey("browser", id)] : undefined
-        const busy = allowed && active && checking[statusKey("browser", id)] === true
+        const st = allowed ? status[statusKey("browser", id)] : undefined
+        const busy = allowed && checking[statusKey("browser", id)] === true
         const detail = busy ? "checking…" : detailOf(st)
         out.push({ kind: "browser", id: id, key: "browser:" + id, name: browserLabel(id),
                    label: browserLabel(id) + (detail ? " · " + detail : ""),
@@ -94,11 +95,12 @@ function allowedIn(access, browser) {
     return !!access && access[String(browser || "").toLowerCase()] === true
 }
 
-// The browsers a list refresh reads: only the one in use, and only with its
-// permission. A menu opening reads none.
-function browsersToAsk(browsers, cookieSource, browser, access) {
-    if (cookieSource !== "browser" || !allowedIn(access, browser)) return []
-    return (browsers || []).filter((b) => b === browser)
+// The browsers a list refresh reads, each only with its permission: all of them
+// when an account menu opens (`menu`), else the one in use.
+function browsersToAsk(browsers, menu, cookieSource, browser, access) {
+    const list = (browsers || []).filter((b) => allowedIn(access, b))
+    if (menu) return list
+    return cookieSource === "browser" ? list.filter((b) => b === browser) : []
 }
 
 // What picking an entry does: "ask" for a browser melo may not read, else "use".

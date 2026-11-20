@@ -9,6 +9,7 @@
 #include <QTimer>
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <cmath>
 #include <memory>
 #include <vector>
@@ -133,12 +134,18 @@ private:
     GstElement* pan_      = nullptr;   // audiopanorama (balance); null if unavailable
     GstElement* vizVol_   = nullptr;   // viz-branch volume (visualizer parity)
     GstElement* sinkVol_  = nullptr;   // GstStreamVolume sink (audible, instant)
-    // The sink stream's volume and mute, as the sound server reports them: a mixer
-    // app can change both. Notifications matching a send of the last 2 s are echoes.
-    void sendMasterGain(double gain);
-    void onSinkVolumeNotify();
-    bool streamMuted_ = false;
+    // A mixer app's change to the stream volume reaches melo; its own sends of the
+    // last 2 s come back as echoes and are not one.
+    void onOutsideVolume(double gain);
     std::vector<std::pair<double, qint64>> sentGains_;   // linear gain, meloLogMs
+    double masterGain_ = 1.0;   // linear
+    // A cut the user made drops what is queued past the mixer: every buffer at the
+    // sink until the first one the mixer made after the cut.
+    void cutTail();
+    void clearSinkBuffer();
+    bool currentEnded_ = false;   // the current deck reached its own end
+    std::atomic<bool> tailCut_{false};
+    std::atomic<guint64> tailCutFrom_{GST_CLOCK_TIME_NONE};   // PTS of the mixer's first buffer after the cut
     GstElement* appsink_  = nullptr;
 
     bool messageIsFromCurrentDeck(GstObject* src) const;
@@ -176,7 +183,6 @@ private:
     std::array<double, 10> eqBands_ = {0,0,0,0,0,0,0,0,0,0};
     double preampDb_ = 0.0;     // dB; converted to a linear factor at the element
     double balance_ = 0.0;
-    double masterGain_ = 1.0;   // linear; a new sink stream starts without it
 
     std::unique_ptr<VideoDeck> makeVideoDeck(const QString& url);
     std::unique_ptr<VideoDeck> videoCurrent_;    // bound to current_

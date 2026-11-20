@@ -99,6 +99,18 @@ Window {
         return Math.min(screenW, Math.max(owner && owner.width ? Math.ceil(owner.width) : 0, w))
     }
 
+    // WindowCtl, for X11's work area; a test hands in its own
+    property var screenCtl: typeof WindowCtl !== "undefined" ? WindowCtl : null
+    // the global point asked for, kept so a refit is placed by the same rule
+    property real askX: 0
+    property real askY: 0
+    // the compositor keeps a Wayland popup on the screen; X11 places it as asked
+    function place() {
+        const p = ScreenFit.fit(pop.screenCtl, transientParent, askX, askY, width, height)
+        x = p.x
+        y = p.y
+    }
+
     function openAt(parentWindow, wx, wy, actionList, owner_) {
         transientParent = parentWindow
         dpr = parentWindow.devicePixelRatio || 1
@@ -106,13 +118,9 @@ Window {
         owner = owner_ === undefined ? null : owner_
         openedAt = Date.now()
         width = fitWidth(actionList)
-        x = parentWindow.x + wx
-        y = parentWindow.y + wy
-        // the compositor keeps a Wayland popup on the screen; X11 places it as asked
-        const p = ScreenFit.fit(typeof WindowCtl !== "undefined" ? WindowCtl : null, parentWindow,
-                                x, y, width, height)
-        x = p.x
-        y = p.y
+        askX = parentWindow.x + wx
+        askY = parentWindow.y + wy
+        place()
         // the arrows start on the ticked row, scrolled to the middle
         hi = actionList.findIndex(a => a.check === true)
         let top = 0
@@ -131,7 +139,13 @@ Window {
     function close() { visible = false }
     // rows relabelled while open (an account answering) widen the menu, not elide
     onActionsChanged: if (visible) Qt.callLater(pop.refit)
-    function refit() { if (visible) width = Math.max(width, fitWidth(actions)) }
+    function refit() {
+        if (!visible) return
+        const w = Math.max(width, fitWidth(actions))
+        if (w === width) return
+        width = w
+        place()   // wider: kept on the screen as an opening is
+    }
 
     // the row the arrows and Enter act on; the pointer moves it too
     property int hi: -1

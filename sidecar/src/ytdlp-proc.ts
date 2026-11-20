@@ -261,9 +261,21 @@ export function linkPathArgs(args: string[], runDir: string): { argv: string[]; 
 
 /** Runs yt-dlp like execFile: resolves with its output on exit 0, rejects with
  *  an Error carrying code, signal, killed, stdout and stderr otherwise. */
+// Runs reading a browser's cookies, so turning the browser off ends them.
+const browserRuns = new Map<ChildProcess, { browsers: string[]; revoke: (browser: string) => void }>();
+
+/** Ends every running yt-dlp that reads `browser`'s cookies; each rejects with
+ *  BrowserNotAllowedError. Returns how many were stopped. */
+export function stopBrowserRuns(browser: string): number {
+  let n = 0;
+  for (const [, run] of browserRuns) if (run.browsers.includes(browser)) { run.revoke(browser); n++; }
+  return n;
+}
+
 export function runYtdlp(bin: string, args: string[], opts: RunOptions = {}): Promise<RunResult> {
   // no run reads a browser melo may not read
-  const denied = cookieBrowsersIn(args).find((b) => !browserAllowed(b));
+  const reads = cookieBrowsersIn(args);
+  const denied = reads.find((b) => !browserAllowed(b));
   if (denied !== undefined) return Promise.reject(new BrowserNotAllowedError(denied));
   const maxBuffer = opts.maxBuffer ?? 1024 * 1024;
   const split = splitConfigArgs(args);
@@ -291,9 +303,12 @@ export function runYtdlp(bin: string, args: string[], opts: RunOptions = {}): Pr
     } catch (e) { unlinkAll(); removeTempDir(tmp); reject(e); return; }
     if (config) { child.stdin!.on("error", () => { /* exited first */ }); child.stdin!.end(config); }
     running.add(child);
+    let revoked = "";
+    if (reads.length) browserRuns.set(child, { browsers: reads, revoke: (b) => { revoked = b; stop(); } });
     // what the run left (an unpack, a cookie database copy) goes with it
     const finished = (): void => {
       running.delete(child);
+      browserRuns.delete(child);
       unlinkAll();
       removeTempDir(tmp);
       if (running.size === 0) sweepStale();
@@ -314,6 +329,7 @@ export function runYtdlp(bin: string, args: string[], opts: RunOptions = {}): Pr
     child.on("close", (code, signal) => {
       if (timer) clearTimeout(timer);
       finished();
+      if (revoked) { reject(new BrowserNotAllowedError(revoked)); return; }
       if (code === 0 && !killed) { resolve({ stdout, stderr }); return; }
       const why = overflow ? "output exceeded maxBuffer"
         : killed ? `timed out after ${opts.timeout} ms`

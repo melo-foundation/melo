@@ -769,7 +769,7 @@ int main(int argc, char** argv) {
     // the root component, and no unit suite instantiates the real root.
     std::fprintf(stderr, "[melo] ui ready\n");
     // the first picture of the session must not wait for the hardware decoder's first open
-    QTimer::singleShot(2000, &engine, [&engine] {
+    if (!qEnvironmentVariableIsSet("MELO_LAZY_WARM")) QTimer::singleShot(2000, &engine, [&engine] {   // hand test only
         std::vector<std::string> codecs;
         for (const QString& c : engine.videoCodecs()) codecs.push_back(c.toStdString());
         VideoDeck::warmDecoders(codecs);

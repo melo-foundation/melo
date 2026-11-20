@@ -4,8 +4,9 @@ import "accounts.js" as Accounts
 
 // The accounts, held once, so the title-bar menu, the wizard's dropdown and
 // the settings window's Account choice change together.
-// A browser is read only when picked, and only once melo may read it; at
-// start only the browser in use is read. A menu opening reads none.
+// A browser is read only once melo may read it: at start the one in use, when
+// an account menu opens every allowed one (a login changes outside melo), and
+// when it is picked.
 QtObject {
     id: store
 
@@ -91,9 +92,16 @@ QtObject {
     }
 
     // The lists, and the identities on them. `menu`: an account menu opened,
-    // which reads no browser.
+    // which re-reads every allowed browser.
     function refresh(menu) {
         if (!ready()) return
+        // checking from the first frame: the browser list is a round trip away
+        if (menu) {
+            const c = Object.assign({}, store.checking)
+            for (const b of store.browsers)
+                if (Accounts.allowedIn(store.access, b)) c[Accounts.statusKey("browser", b)] = true
+            store.checking = c
+        }
         sidecar.rpc("cookies/profiles", {}, (r) => {
             const list = r.ok && r.result ? r.result.profiles : null
             store.profiles = (list && list.length) ? list : []
@@ -101,9 +109,11 @@ QtObject {
         })
         sidecar.rpc("cookies/browsers", {}, (r) => {
             store.browsers = r.ok && r.result && r.result.browsers ? r.result.browsers : []
-            if (menu) return
-            for (const b of Accounts.browsersToAsk(store.browsers, Settings.cookieSource, Settings.browser, store.access))
-                store.ask("browser", b, false)
+            const ask = Accounts.browsersToAsk(store.browsers, menu, Settings.cookieSource, Settings.browser, store.access)
+            for (const k in store.checking)
+                if (!ask.some((b) => Accounts.statusKey("browser", b) === k)
+                        && k !== Accounts.statusKey("browser", Settings.browser)) store.settle(k)
+            for (const b of ask) store.ask("browser", b, menu)
         })
     }
 

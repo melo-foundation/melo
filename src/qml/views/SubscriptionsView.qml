@@ -29,9 +29,10 @@ Item {
     // the clock the ages read; ticks once a minute while shown
     property double now: Date.now()
     Timer { interval: 60000; repeat: true; running: view.visible; onTriggered: view.now = Date.now() }
-    // shown: the clock, and a refresh of what is due
+    // shown: the clock, Videos, and a refresh of what is due
     onVisibleChanged: if (visible) {
         now = Date.now()
+        if (reader) reader.setFilter("videos")
         if (subs && subs.count > 0) subs.refreshFeed(false)
     }
 
@@ -52,6 +53,16 @@ Item {
         if (shuffle)
             for (let i = ts.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); const t = ts[i]; ts[i] = ts[j]; ts[j] = t }
         player.playQueue(ts, 0)
+    }
+    // Play All's menu, as the Library's; New Only while the selection has new uploads
+    function playAllActs() {
+        const acts = [
+            { label: "In Order", act: () => view.play(view.reader.playAllTracks(view.reader.selection)) },
+            { label: "Shuffle", act: () => view.play(view.reader.playAllTracks(view.reader.selection), true) },
+        ]
+        if (view.selNew > 0)
+            acts.push({ label: "New Only", rule: true, act: () => view.play(view.reader.newTracks(view.reader.selection)) })
+        return acts
     }
     function playRow(index, row) {
         if (!SF.playable(row)) return
@@ -533,25 +544,15 @@ Item {
                     onClicked: view.nav.openCreator({ id: view.selectedChannel, name: view.reader.selectionLabel })
                 }
                 PushButton {
+                    id: playAllBtn
                     readonly property string themeScope: "subs.playAll"
                     objectName: "playAll"
                     visible: list.count > 0
-                    label: "Play all"
-                    onClicked: view.play(view.reader.playAllTracks(view.reader.selection))
-                }
-                PushButton {
-                    readonly property string themeScope: "subs.shuffle"
-                    objectName: "shuffleAll"
-                    visible: list.count > 0
-                    label: "Shuffle"
-                    onClicked: view.play(view.reader.playAllTracks(view.reader.selection), true)
-                }
-                PushButton {
-                    readonly property string themeScope: "subs.playAllNew"
-                    objectName: "playAllNew"
-                    visible: view.selNew > 0
-                    label: "Play all new"
-                    onClicked: view.play(view.reader.newTracks(view.reader.selection))
+                    label: "Play All"
+                    onClicked: {
+                        const p = playAllBtn.mapToItem(null, 0, playAllBtn.height)
+                        view.contextMenu.open(p.x, p.y, view.playAllActs(), undefined, undefined, true)
+                    }
                 }
                 PushButton {
                     id: markBtn

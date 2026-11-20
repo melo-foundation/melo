@@ -5,14 +5,15 @@ import { join } from "node:path";
 // Fixtures: guest responses for Oasis (OAC UCUDVBtnOQi4c7E8jebpjc9Q, Topic
 // UCmMUZbaYdNH0bEd1PAlAqsA) and Veritasium, trimmed by scripts to three items a
 // list, with tracking, player and visitor data removed.
+const locale = { hl: "en", gl: "US" };
 vi.mock("./settings", async (orig) => ({
   ...(await orig<typeof import("./settings")>()),
   loadSettings: () => ({ ui: { thumbQuality: "medium" } }),
-  localePref: () => ({ hl: "en", gl: "US" }),
+  localePref: () => locale,
 }));
 
 import {
-  parseMusicArtistPage, parseWebChannelPage, normalizeCreator, setCreatorFetchersForTest, resolveCreator, artistSections, parseAbout, originalLanguage, withOriginalNames, topSongs, channelBanner, artistBanner,
+  parseMusicArtistPage, parseWebChannelPage, normalizeCreator, setCreatorFetchersForTest, resolveCreator, resolveFull, artistSections, parseAbout, originalLanguage, withOriginalNames, topSongs, channelBanner, artistBanner,
 } from "./creators";
 import { parseMusicListItem } from "./innertube";
 
@@ -209,6 +210,21 @@ describe("names in the creator's own script", () => {
     expect(asked).toEqual([undefined, "ja"]);
     expect(creator.lang).toBe("ja");
     expect((sections[0].items[0] as any).track.title).toBe("恋は渾沌の隷也");
+    setCreatorFetchersForTest(null);
+  });
+});
+
+describe("the creator cache", () => {
+  it("holds a creator per language: a language change reads it again", async () => {
+    let reads = 0;
+    setCreatorFetchersForTest({ music: async () => { reads++; return fx("ytm-artist"); }, web: async () => fx("web-oac") });
+    await resolveFull(OAC, guest);
+    await resolveFull(OAC, guest);
+    expect(reads).toBe(1);
+    locale.hl = "fr";
+    await resolveFull(OAC, guest);
+    expect(reads).toBe(2);
+    locale.hl = "en";
     setCreatorFetchersForTest(null);
   });
 });

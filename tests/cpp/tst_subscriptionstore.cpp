@@ -61,6 +61,75 @@ private slots:
         QVERIFY(!s.isSubscribed(QString()));
     }
 
+    // a menu opened again before the list reloads reads the press: Unsubscribe, not Subscribe
+    void pressReadsAtOnce() {
+        SubscriptionStore s(sidecar_);
+        s.applyList(list());
+        const QVariantMap c{{"id", ch(8)}, {"name", "New"}, {"ids", QVariantMap{{"topic", ch(9)}}}};
+        QVERIFY(!s.isSubscribed(ch(9)));
+        QSignalSpy changed(&s, &SubscriptionStore::listChanged);
+        s.subscribe(c);
+        QVERIFY(changed.count() >= 1);
+        QVERIFY(s.isSubscribed(ch(8)));
+        QVERIFY(s.isSubscribed(ch(9)));
+        // done: it holds until the list that has it lands
+        s.applyFlow(c, true, {{"ok", true}, {"where", "add"}});
+        QVERIFY(s.isSubscribed(ch(9)));
+        s.applyList(list());
+        QVERIFY(!s.isSubscribed(ch(9)));   // this list stands in without it
+        // asked where, or refused: back as it was at once
+        s.unsubscribe({{"id", ch(4)}});
+        QVERIFY(!s.isSubscribed(ch(4)));
+        s.applyFlow({{"id", ch(4)}}, false, {{"ask", true}});
+        QVERIFY(s.isSubscribed(ch(4)));
+        s.subscribe(c);
+        s.applyFlow(c, true, {{"ok", false}, {"error", "no"}});
+        QVERIFY(!s.isSubscribed(ch(8)));
+    }
+
+    // the list after a done press does not come back: the press stops showing
+    void pressClearsWhenItsListFails() {
+        SubscriptionStore s(sidecar_);
+        s.applyList(list());
+        const QVariantMap c{{"id", ch(8)}};
+        s.subscribe(c);
+        s.applyFlow(c, true, {{"ok", true}, {"where", "add"}}, s.lastPressForTest());
+        QVERIFY(s.isSubscribed(ch(8)));
+        QSignalSpy changed(&s, &SubscriptionStore::listChanged);
+        s.applyListFailed();
+        QCOMPARE(changed.count(), 1);
+        QVERIFY(!s.isSubscribed(ch(8)));
+    }
+
+    // a press made on one account does not show on the next
+    void pressStaysWithItsIdentity() {
+        SubscriptionStore s(sidecar_);
+        s.applyList(list());
+        s.subscribe({{"id", ch(8)}});
+        QVERIFY(s.isSubscribed(ch(8)));
+        QJsonObject other = list();
+        other["identity"] = QJsonObject{{"kind", "guest"}, {"key", "guest:A"}};
+        other["rows"] = QJsonArray{};
+        s.applyList(other);
+        QVERIFY(!s.isSubscribed(ch(8)));
+    }
+
+    // two presses on one channel: the first one's answer leaves the second standing
+    void laterPressOutlivesEarlierAnswer() {
+        SubscriptionStore s(sidecar_);
+        s.applyList(list());
+        const QVariantMap c{{"id", ch(4)}};
+        s.unsubscribe(c);
+        const int first = s.lastPressForTest();
+        s.subscribe(c);
+        s.applyFlow(c, false, {{"ok", false}, {"error", "no"}}, first);
+        QVERIFY(s.isSubscribed(ch(4)));
+        s.unsubscribe(c);
+        const int third = s.lastPressForTest();
+        s.applyFlow(c, true, {{"ask", true}}, third - 1);
+        QVERIFY(!s.isSubscribed(ch(4)));
+    }
+
     void feedRowsAndState() {
         SubscriptionStore s(sidecar_);
         QSignalSpy changed(&s, &SubscriptionStore::feedChanged);

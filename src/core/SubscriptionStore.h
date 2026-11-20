@@ -3,6 +3,8 @@
 #include <QJsonObject>
 #include <QObject>
 #include <QTimer>
+#include <QHash>
+#include <QSet>
 #include <QVariantMap>
 
 #include "JsonRowModel.h"
@@ -66,7 +68,11 @@ public:
     // a subs/list and a subs/feed reply, handed in (tests feed them directly)
     void applyList(const QJsonObject& o);
     void applyFeed(const QJsonObject& o);
-    void applyFlow(const QVariantMap& channel, bool on, const QJsonObject& reply);
+    // seq: the press it answers (0: whichever is pending for the channel)
+    void applyFlow(const QVariantMap& channel, bool on, const QJsonObject& reply, int seq = 0);
+    // the subs/list after a change did not come back
+    void applyListFailed();
+    int lastPressForTest() const { return pressSeq_; }
 
 signals:
     void listChanged();
@@ -79,6 +85,8 @@ signals:
 
 private:
     void callFlow(const QVariantMap& channel, bool on, const QString& target);
+    static QStringList idsOf(const QVariantMap& channel);
+    void settle(const QVariantMap& channel, int seq, bool keepUntilList);
     SidecarService* sidecar_;
     QJsonObject identity_;
     QJsonArray rows_;
@@ -92,6 +100,11 @@ private:
     QString refreshedFor_;   // the identity whose feed was refreshed on its first list
     JsonRowModel* channels_;
     JsonRowModel* feed_;
+    // a press reads as done from the moment it is made, until the list that has it lands
+    // per id: the press, its number and the identity it was made on
+    struct Press { bool on = false; int seq = 0; QString identity; bool settled = false; };
+    QHash<QString, Press> pending_;
+    int pressSeq_ = 0;
     QTimer reloadSoon_;   // coalesces a burst of change notices into one reload
     SubscriptionReader* reader_;
 };

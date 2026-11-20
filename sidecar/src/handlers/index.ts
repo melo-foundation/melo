@@ -13,6 +13,7 @@ import * as wt from "../watchtime";
 import * as gc from "../guest-cookies";
 import { detectSilence, getCachedSilence, forgetSilence } from "../silence";
 import { updateNow } from "../ytdlp";
+import { stopBrowserRuns } from "../ytdlp-proc";
 import { parseCodecs } from "../video-formats";
 import { LOCALES, REGIONS } from "../locales";
 import * as plug from "../plugins/manager";
@@ -351,7 +352,7 @@ export function registerHandlers(): void {
     // a browser turned off: nothing read from it stays, and an identity on it goes to Guest
     const revoked = patch?.browserAccess ? revokedBy(before, saved.browserAccess) : [];
     if (revoked.length) {
-      for (const b of revoked) { it.forgetBrowser(b); it.retryBrowser(b); }
+      for (const b of revoked) { it.forgetBrowser(b); it.retryBrowser(b); stopBrowserRuns(b); }
       const fallback = fallbackAfterRevoke(saved, revoked);
       if (Object.keys(fallback).length) saved = saveSettings(fallback);
       it.clearCookieCache();

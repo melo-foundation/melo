@@ -27,13 +27,23 @@ export function assertBrowserAllowed(browser: string): void {
   if (!browserAllowed(browser)) throw new BrowserNotAllowedError(browserKey(browser));
 }
 
-/** The browsers a yt-dlp argv reads through --cookies-from-browser. */
+const FROM_BROWSER = "--cookies-from-browser";
+
+// yt-dlp's optparse takes any unique prefix of a long option: past "--cookies"
+// (its own option) every prefix of --cookies-from-browser is that option.
+function readsBrowser(opt: string): boolean {
+  return opt.length > "--cookies".length && FROM_BROWSER.startsWith(opt);
+}
+
+/** The browsers a yt-dlp argv reads through --cookies-from-browser, spelled
+ *  whole or as any prefix yt-dlp expands to it, spaced or with "=". */
 export function cookieBrowsersIn(args: string[]): string[] {
   const out: string[] = [];
   for (let i = 0; i < args.length; i++) {
     const a = args[i];
-    if (a === "--cookies-from-browser" && i + 1 < args.length) out.push(browserKey(args[++i]));
-    else if (a.startsWith("--cookies-from-browser=")) out.push(browserKey(a.slice(a.indexOf("=") + 1)));
+    const eq = a.indexOf("=");
+    if (eq > 0 && a.startsWith("--") && readsBrowser(a.slice(0, eq))) out.push(browserKey(a.slice(eq + 1)));
+    else if (readsBrowser(a)) out.push(i + 1 < args.length ? browserKey(args[++i]) : "");
   }
   return out;
 }

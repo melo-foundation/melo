@@ -443,8 +443,8 @@ private slots:
     }
 
     // A mixer app (pavucontrol, a desktop's per-app volume) sets the sink
-    // stream itself: the engine takes that volume and keeps it, and its mute,
-    // across a cut. Its own sets are not reported back.
+    // stream itself: the engine takes that volume and a cut keeps it. Its own
+    // sets are not reported back.
     void aVolumeSetOutsideMeloSurvivesACut() {
         const QString tone = makeSeekFixture(10, "sine");
         QVERIFY(!tone.isEmpty());
@@ -461,7 +461,7 @@ private slots:
         QCOMPARE(outside.count(), 0);
 
         // the sound server reports on its own thread
-        std::thread([stream] { g_object_set(stream, "volume", 0.125, "mute", TRUE, nullptr); }).join();
+        std::thread([stream] { g_object_set(stream, "volume", 0.125, nullptr); }).join();
         QTRY_COMPARE_WITH_TIMEOUT(outside.count(), 1, 2000);
         QVERIFY(std::abs(outside.at(0).at(0).toDouble() - 0.5) < 0.002);
         QVERIFY(std::abs(eng->masterVolume() - 0.5) < 0.002);
@@ -470,14 +470,82 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(!eng->pipelinePlaying(), 5000);
         eng->loadTrack(tone);
         QTRY_VERIFY_WITH_TIMEOUT(eng->pipelinePlaying(), 5000);
-        gdouble gain = 0; gboolean mute = FALSE;
-        g_object_get(stream, "volume", &gain, "mute", &mute, nullptr);
+        gdouble gain = 0;
+        g_object_get(stream, "volume", &gain, nullptr);
         QVERIFY2(std::abs(gain - 0.125) < 1e-6, qPrintable(QStringLiteral("the cut set the stream to %1").arg(gain)));
-        QVERIFY(mute);
 
         eng->setMasterVolume(0.3);
         QTest::qWait(100);
         QCOMPARE(outside.count(), 1);
+        gst_object_unref(stream);
+    }
+
+    // A track that ends on its own plays its last buffers before the next one:
+    // only a cut drops them.
+    void aTrackThatEndsPlaysItsTail() {
+        const QString tone = makeSeekFixture(1, "sine");
+        const QString silence = makeSeekFixture(10, "silence");
+        QVERIFY(!tone.isEmpty() && !silence.isEmpty());
+        auto eng = makeEngine();
+        std::atomic<int> loud{0};
+        std::atomic<bool> armed{false};
+        GstPad* pad = gst_element_get_static_pad(eng->audibleSink(), "sink");
+        struct Ctx { std::atomic<int>* loud; std::atomic<bool>* armed; } ctx{&loud, &armed};
+        const gulong probe = gst_pad_add_probe(pad, GST_PAD_PROBE_TYPE_BUFFER,
+            [](GstPad* p, GstPadProbeInfo* info, gpointer user) {
+                auto* c = static_cast<Ctx*>(user);
+                if (!*c->armed) return GST_PAD_PROBE_OK;
+                bool isFloat = true;
+                if (GstCaps* caps = gst_pad_get_current_caps(p)) {
+                    const gchar* fmt = gst_structure_get_string(gst_caps_get_structure(caps, 0), "format");
+                    isFloat = !fmt || g_str_has_prefix(fmt, "F32");
+                    gst_caps_unref(caps);
+                }
+                GstMapInfo m;
+                GstBuffer* b = GST_PAD_PROBE_INFO_BUFFER(info);
+                if (gst_buffer_map(b, &m, GST_MAP_READ)) {
+                    bool hit = false;
+                    if (isFloat) {
+                        const float* f = reinterpret_cast<const float*>(m.data);
+                        for (gsize i = 0; i < m.size / sizeof(float) && !hit; ++i) hit = std::fabs(f[i]) > 0.01f;
+                    } else {
+                        const gint16* q = reinterpret_cast<const gint16*>(m.data);
+                        for (gsize i = 0; i < m.size / sizeof(gint16) && !hit; ++i) hit = std::abs(q[i]) > 327;
+                    }
+                    gst_buffer_unmap(b, &m);
+                    if (hit) (*c->loud)++;
+                }
+                return GST_PAD_PROBE_OK;
+            }, &ctx, nullptr);
+        connect(eng.get(), &AudioEngine::trackEnded, this, [&] { armed = true; eng->loadTrack(silence); });
+        eng->loadTrack(tone);
+        QTRY_VERIFY_WITH_TIMEOUT(armed, 5000);
+        QTest::qWait(500);
+        gst_pad_remove_probe(pad, probe);
+        gst_object_unref(pad);
+        QVERIFY2(loud > 0, "the ended track's last buffers were dropped");
+    }
+
+    // The stream's mute is the user's: one set in a mixer app during play is
+    // still set after the track ends into the next.
+    void aMixerMuteSurvivesATrackChange() {
+        const QString tone = makeSeekFixture(1, "sine");
+        QVERIFY(!tone.isEmpty());
+        auto eng = makeEngine();
+        GstObject* bin = gst_element_get_parent(eng->audibleSink());
+        GstElement* stream = gst_bin_get_by_name(GST_BIN(bin), "fbvol");
+        gst_object_unref(bin);
+        QVERIFY(stream);
+        bool ended = false;
+        connect(eng.get(), &AudioEngine::trackEnded, this, [&] { ended = true; eng->loadTrack(tone); });
+        eng->loadTrack(tone);
+        QTRY_VERIFY_WITH_TIMEOUT(eng->pipelinePlaying(), 5000);
+        std::thread([stream] { g_object_set(stream, "mute", TRUE, nullptr); }).join();
+        QTRY_VERIFY_WITH_TIMEOUT(ended, 5000);
+        QTest::qWait(500);
+        gboolean mute = FALSE;
+        g_object_get(stream, "mute", &mute, nullptr);
+        QVERIFY2(mute, "the track change unmuted the stream");
         gst_object_unref(stream);
     }
 

@@ -211,12 +211,17 @@ TestCase {
         compare(got.unread, true)
     }
 
-    function test_only_the_browser_in_use_is_read_and_only_when_allowed() {
+    function test_a_refresh_reads_the_browser_in_use_only_when_allowed() {
         const all = { firefox: true, chromium: true }
-        compare(Accounts.browsersToAsk(browsers, "guest", "firefox", all), [])
-        compare(Accounts.browsersToAsk(browsers, "browser", "chromium", all), ["chromium"])
-        compare(Accounts.browsersToAsk(browsers, "browser", "chromium", { firefox: true }), [])
-        compare(Accounts.browsersToAsk(browsers, "browser", "chromium", {}), [])
+        compare(Accounts.browsersToAsk(browsers, false, "guest", "firefox", all), [])
+        compare(Accounts.browsersToAsk(browsers, false, "browser", "chromium", all), ["chromium"])
+        compare(Accounts.browsersToAsk(browsers, false, "browser", "chromium", { firefox: true }), [])
+        compare(Accounts.browsersToAsk(browsers, false, "browser", "chromium", {}), [])
+    }
+    function test_a_menu_opening_reads_exactly_the_allowed_browsers() {
+        compare(Accounts.browsersToAsk(browsers, true, "guest", "firefox", { firefox: true, chromium: true }), browsers)
+        compare(Accounts.browsersToAsk(browsers, true, "guest", "firefox", { chromium: true }), ["chromium"])
+        compare(Accounts.browsersToAsk(browsers, true, "browser", "firefox", { firefox: false }), [])
     }
 
     // a browser is a name until picked; melo asks before it reads one
@@ -237,15 +242,16 @@ TestCase {
         const e = list({ cookieSource: "browser", status: { "browser:chromium": ada } })
         compare(e.find((x) => x.id === "chromium").label, "Chromium · Ada Lovelace")
     }
-    function test_a_browser_not_in_use_is_its_name() {
+    function test_an_allowed_browser_read_says_whose_it_is() {
         const e = list({ status: { "browser:chromium": ada } })
-        compare(e.find((x) => x.id === "chromium").label, "Chromium")
+        compare(e.find((x) => x.id === "chromium").label, "Chromium · Ada Lovelace")
     }
     function test_the_browser_in_use_being_read_is_busy() {
         const e = list({ cookieSource: "browser", checking: { "browser:chromium": true } })
         verify(Accounts.busyOf(e))
         verify(!Accounts.busyOf(list({ cookieSource: "browser" })))
         verify(!Accounts.busyOf(list({ checking: { "browser:chromium": true } })))
+        compare(list({ checking: { "browser:chromium": true } }).find((x) => x.id === "chromium").label, "Chromium · checking…")
     }
     function test_profiles_and_no_account_are_used_at_once() {
         const e = list({ access: {} })

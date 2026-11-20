@@ -12,7 +12,8 @@
 class FakeSource : public VideoFrameSource {
 public:
     VideoView v;
-    VideoView videoView() override { return v; }
+    int calls = 0;
+    VideoView videoView() override { ++calls; return v; }
 };
 
 static std::shared_ptr<const VideoPixels> solid(int w, int h, QColor c, int pad = 0) {
@@ -71,6 +72,7 @@ private slots:
         QVERIFY(surf_);
         clear_ = pixelAt(32, 32);
     }
+    void cleanup() { surf_->parentItem()->setVisible(true); surf_->setProperty("frozen", false); }
     void drawsTheMainFrame() {
         src_.v = {solid(8, 8, Qt::red), nullptr, 0, QString()};
         QTRY_COMPARE_WITH_TIMEOUT(pixelAt(32, 32), QColor(Qt::red), 2000);
@@ -275,6 +277,39 @@ private slots:
         src_.v = {solid(8, 8, Qt::cyan), nullptr, 0, QStringLiteral("t2")};
         QTRY_COMPARE_WITH_TIMEOUT(pixelAt(32, 32), QColor(Qt::cyan), 2000);
         surf_->setProperty("frozen", false);
+    }
+    // A running surface whose window closes (its parent hidden) keeps its picture:
+    // paused, a reopen draws the paused picture at once
+    void aHiddenPausedSurfaceShowsItsPictureOnReopen() {
+        QQuickItem* host = surf_->parentItem();
+        surf_->setProperty("frozen", false);
+        surf_->setProperty("running", true);
+        src_.v = {solid(8, 8, Qt::darkGreen), nullptr, 0, QStringLiteral("p")};
+        QTRY_COMPARE_WITH_TIMEOUT(pixelAt(32, 32), QColor(Qt::darkGreen), 2000);
+        surf_->setProperty("frozen", true);   // paused
+        host->setVisible(false);              // the window closes
+        QTest::qWait(100);
+        host->setVisible(true);               // and reopens, still paused
+        QCOMPARE(surf_->property("hasFrame").toBool(), true);
+        QTRY_COMPARE_WITH_TIMEOUT(pixelAt(32, 32), QColor(Qt::darkGreen), 500);
+        surf_->setProperty("frozen", false);
+    }
+    // ...and playing, follows the deck at a tenth of the rate while hidden
+    void aHiddenSurfaceFollowsTheDeckSlowly() {
+        QQuickItem* host = surf_->parentItem();
+        surf_->setProperty("frozen", false);
+        surf_->setProperty("running", true);
+        src_.v = {solid(8, 8, Qt::darkGreen), nullptr, 0, QStringLiteral("p")};
+        host->setVisible(false);
+        const int before = src_.calls;
+        QTest::qWait(1000);
+        const int hidden = src_.calls - before;
+        QVERIFY2(hidden >= 5 && hidden <= 15, qPrintable(QString::number(hidden)));
+        src_.v = {solid(8, 8, Qt::darkCyan), nullptr, 0, QStringLiteral("p")};
+        QTest::qWait(200);
+        host->setVisible(true);
+        QCOMPARE(surf_->property("hasFrame").toBool(), true);
+        QTRY_COMPARE_WITH_TIMEOUT(pixelAt(32, 32), QColor(Qt::darkCyan), 500);
     }
     // an empty view for another track drops the held picture
     void anotherTracksEmptyViewDropsThePicture() {

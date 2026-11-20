@@ -8,6 +8,7 @@
 // and the avatar.
 import type { CookieSource } from "./settings";
 import { localePref } from "./settings";
+import { setName } from "./subscriptions";
 import { captureResponseCookies } from "./guest-cookies";
 import { USER_AGENT } from "./platform";
 import {
@@ -471,7 +472,8 @@ function namesLanguage(ytm: MusicArtistPage | null): string {
 }
 
 export async function resolveFull(id: string, who: Ident): Promise<Resolved> {
-  const ik = identityKey(...who);
+  // cached per language: the names come back in it
+  const ik = identityKey(...who) + "|" + localePref().hl;
   const hit = cached(`${ik}|${id}`);
   if (hit) return hit;
   const ytmData = await net.music({ browseId: id }, who).catch(() => null);
@@ -491,6 +493,9 @@ export async function resolveFull(id: string, who: Ident): Promise<Resolved> {
   // the channel page names a Topic channel in the user's language too: the original wins
   if (lang && ytm?.name) creator.name = ytm.name.trim();
   if (lang) creator.lang = lang;
+  // the name a subscription row shows, by id
+  if (!id.startsWith("MPSP"))
+    try { setName([id, creator.id, ...Object.values(creator.ids)], creator.name); } catch { /* the page still opens */ }
   const r: Resolved = { at: Date.now(), creator, ytm, web, webId };
   remember([...new Set([id, creator.id, ...Object.values(creator.ids)])].filter(Boolean).map((k) => `${ik}|${k}`), r);
   webData = null;

@@ -159,8 +159,17 @@ private slots:
         QCOMPARE(sidecar_.browsersAsked(), QStringList{});
     }
 
-    void accountMenuReadsNoBrowser() {
-        settings_.browserAccess = {{"chrome", true}, {"firefox", true}};
+    // a menu opening re-reads exactly the browsers melo may read
+    void accountMenuReadsOnlyAllowedBrowsers() {
+        settings_.browserAccess = {{"chrome", true}};
+        std::unique_ptr<QObject> o(make("import QtQuick\nimport \".\"\nQtObject { function menu() { AccountStore.refresh(true) } }"));
+        QVERIFY(o);
+        QMetaObject::invokeMethod(o.get(), "menu");
+        QTRY_COMPARE(sidecar_.freshAsked, QStringList{"browser:chrome"});
+        QTest::qWait(50);
+        QCOMPARE(sidecar_.browsersAsked(), QStringList{"browser:chrome"});
+    }
+    void accountMenuReadsNoBrowserNoneAllowed() {
         std::unique_ptr<QObject> o(make("import QtQuick\nimport \".\"\nQtObject { function menu() { AccountStore.refresh(true) } }"));
         QVERIFY(o);
         QMetaObject::invokeMethod(o.get(), "menu");
@@ -350,16 +359,16 @@ private slots:
         QCOMPARE(sidecar_.browsersAsked(), QStringList{});
     }
 
-    // Browser mode: setup and Settings re-read no store, nor does the account
-    // menu opening; the browser in use answers from the sidecar's one read
-    void browserModeReReadsNoStoreOnOpening() {
+    // Browser mode: setup and Settings re-read no store; the account dropdown
+    // re-reads the allowed browsers only
+    void browserModeDropdownReReadsAllowedOnly() {
         const QtMessageHandler prev = qInstallMessageHandler([](QtMsgType t, const QMessageLogContext&, const QString& m) {
             if (t != QtWarningMsg) std::fprintf(stderr, "%s\n", qPrintable(m));
         });
         auto restore = qScopeGuard([prev] { qInstallMessageHandler(prev); });
         settings_.cookieSource = "browser";
         settings_.browser = "chrome";
-        settings_.browserAccess = {{"chrome", true}, {"firefox", true}};
+        settings_.browserAccess = {{"chrome", true}};
         std::unique_ptr<QObject> setup(make("import QtQuick\nimport \"components\"\nOnboardingWindow { }"));
         std::unique_ptr<QObject> win(make("import QtQuick\nimport \"components\"\nSettingsWindow { }"));
         QVERIFY(setup && win);
@@ -372,8 +381,7 @@ private slots:
         QObject* select = win->findChild<QObject*>("accountSelect");
         QVERIFY(select);
         QMetaObject::invokeMethod(select, "clicked");
-        QTest::qWait(50);
-        QCOMPARE(sidecar_.freshAsked, QStringList{});
+        QTRY_COMPARE(sidecar_.freshAsked, QStringList{"browser:chrome"});
         QVERIFY(!sidecar_.browsersAsked().contains("browser:firefox"));
     }
 };

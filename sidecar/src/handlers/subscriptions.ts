@@ -6,7 +6,7 @@ import * as it from "../innertube";
 import * as yt from "../yt-subscriptions";
 import type { CookieSource } from "../settings";
 import * as feed from "../feed";
-import { net as creatorNet, resolveFull } from "../creators";
+import { net as creatorNet, resolveFull, normalizeCreator, parseMusicArtistPage } from "../creators";
 
 import { log } from "../rpc";
 import { planSubscribe, planUnsubscribe, modeOf, type Target } from "../subscribe-flow";
@@ -104,6 +104,67 @@ export function refreshInBackground(force: boolean): Promise<void> {
     });
 }
 
+// A row without its other ids is looked up once: one YouTube Music page, no
+// cookies, outside the creator cache; one every 2 s, 20 a session. A failure
+// comes back after 1-2 h; a refusal (429) stops every lookup for an hour.
+export const LINK_GAP_MS = 2000;
+export const LINK_SESSION_MAX = 20;
+const LINK_RETRY_MS = 60 * 60_000;
+const linkRetryAt = new Map<string, number>();
+let linking: Promise<void> | null = null;
+let linkLookups = 0;
+let linkPausedUntil = 0;
+/** The creator's other ids; null when YouTube Music has no page for it. Throws when it was not reached. */
+export type LinkLookup = (id: string) => Promise<subs.LinkedIds | null>;
+
+export const lookupLinks: LinkLookup = async (id) => {
+  let data: any;
+  try { data = await creatorNet.music({ browseId: id }, ["none", "", ""]); }
+  catch (e) {
+    const status = Number(/failed: (\d{3})/.exec(String(e))?.[1] ?? 0);
+    if (status >= 400 && status < 500 && status !== 429) return null;
+    throw e;
+  }
+  return normalizeCreator(id, parseMusicArtistPage(data), null).ids;
+};
+let linkNet: { lookup: LinkLookup; sleep: (ms: number) => Promise<void> } = {
+  lookup: lookupLinks, sleep: (ms) => new Promise((ok) => setTimeout(ok, ms)),
+};
+/** @internal tests */
+export function setLinkNetForTest(n: Partial<typeof linkNet> | null): void {
+  linkNet = { lookup: n?.lookup ?? lookupLinks, sleep: n?.sleep ?? ((ms) => new Promise((ok) => setTimeout(ok, ms))) };
+  linkRetryAt.clear(); linking = null; linkLookups = 0; linkPausedUntil = 0;
+}
+
+/** Learns the other ids of the rows that came without them, announcing every 10 and at the end. */
+export function linkRows(rows: subs.SubscriptionRow[]): Promise<void> {
+  if (linking) return linking;
+  const now = Date.now();
+  const todo = subs.unlinked(rows).filter((id) => (linkRetryAt.get(id) ?? 0) <= now);
+  if (!todo.length || linkLookups >= LINK_SESSION_MAX || now < linkPausedUntil) return Promise.resolve();
+  linking = (async () => {
+    let learnt = 0, first = true;
+    for (const id of todo) {
+      if (linkLookups >= LINK_SESSION_MAX) break;
+      if (!first) await linkNet.sleep(LINK_GAP_MS);
+      first = false;
+      linkLookups++;
+      try {
+        const found = await linkNet.lookup(id);
+        const ids: subs.LinkedIds = {};
+        for (const k of ["oac", "topic", "artist"] as const) if (found?.[k] && found[k] !== id) ids[k] = found[k];
+        subs.setLinks(id, ids);
+        if (Object.keys(ids).length && ++learnt % 10 === 0) changed();
+      } catch (e) {
+        linkRetryAt.set(id, Date.now() + LINK_RETRY_MS + Math.floor(Math.random() * LINK_RETRY_MS));
+        if (/failed: 429/.test(String(e))) { linkPausedUntil = Date.now() + LINK_RETRY_MS; break; }
+      }
+    }
+    if (learnt % 10) changed();
+  })().finally(() => { linking = null; });
+  return linking;
+}
+
 function channelOf(c: any): subs.StoredChannel {
   const id = String(c?.id ?? c?.channelId ?? "");
   if (!/^UC[\w-]{22}$/.test(id)) throw new Error("not a channel id");
@@ -119,7 +180,7 @@ async function flow(raw: unknown, on: boolean, rawTarget: unknown): Promise<{ ok
   // its Topic channel) and keeps every id it has; the creator is cached
   if (on) {
     const c = await resolveFull(ch.id, who()).then((r) => r.creator).catch(() => null);
-    if (c) ch = { ...ch, id: c.id, name: ch.name || c.name, kind: c.kind,
+    if (c) ch = { ...ch, id: c.id, name: c.name || ch.name, kind: c.kind,
                   ...(c.avatar ? { avatar: c.avatar } : {}),
                   ids: { ...(c.ids.oac ? { oac: c.ids.oac } : {}), ...(c.ids.topic ? { topic: c.ids.topic } : {}),
                          ...(c.ids.artist ? { artist: c.ids.artist } : {}) } };
@@ -140,18 +201,22 @@ async function flow(raw: unknown, on: boolean, rawTarget: unknown): Promise<{ ok
       if (!ok) return { ok: false, error: "YouTube did not take it" };
       yt.patchYoutubeList(id.key, yes ? ch : { ...ch, id: real }, yes);
       if (yes) subs.unhide(id.key, subs.idsOf(ch));
+      // off YouTube is off in melo too: melo's own copy under it would keep it subscribed
+      else for (const i of new Set([real, ...subs.idsOf(ch)])) subs.removeChannel(id.key, i);
       break;
     }
     case "unhide": subs.unhide(id.key, [...subs.idsOf(ch), real]); break;
     case "hide": subs.hide(id.key, real); break;
     case "add": subs.addChannel(step.list === "every" ? subs.EVERY : id.key, ch); break;
-    case "remove": subs.removeChannel(step.list === "every" ? subs.EVERY : id.key, real); break;
+    case "remove": for (const i of new Set([real, ...subs.idsOf(ch)])) subs.removeChannel(step.list === "every" ? subs.EVERY : id.key, i); break;
   }
   changed();
   return { ok: true, where: step.do };
 }
 
+let pruned = false;
 export function registerSubscriptionHandlers(): void {
+  pruned = false;
 
   // channel tabs and RSS are read without cookies: no identity is involved
   feed.setFeedNet({
@@ -187,7 +252,11 @@ export function registerSubscriptionHandlers(): void {
   method("subs/list", async ({ fresh }) => {
     const id = currentIdentity();
     const real = await youtubeList(id, fresh === true);
-    return { identity: id, signedIn: real !== null, youtubeAt: real?.at ?? 0, rows: subs.rowsFor(id, real?.channels ?? null) };
+    // once a session: links of channels no identity lists any more
+    if (!pruned) { pruned = true; subs.pruneLinks(); }
+    const rows = subs.rowsFor(id, real?.channels ?? null);
+    void linkRows(rows);
+    return { identity: id, signedIn: real !== null, youtubeAt: real?.at ?? 0, rows };
   });
   // on YouTube itself, one channel; the copy of the real list follows
   method("subs/youtubeSet", async ({ channel, on }) => {

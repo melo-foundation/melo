@@ -72,10 +72,25 @@ export function parsePanelCard(data: any, playlistId: string): it.SearchPlaylist
            thumbnail: it.pickThumb(first?.thumbnail?.thumbnails), ...(channelId ? { channelId } : {}) };
 }
 
-/** The MPRE page of an album's OLAK5uy_ list: what its tracks link to as their album. */
+/** The MPRE page of an album's OLAK5uy_ list: the album its own track shelf's
+ *  album column links to most, never another album the page shows. */
 export function albumPageOf(data: any): string {
-  const m = JSON.stringify(data ?? {}).match(/"(MPRE[A-Za-z0-9_-]+)"/);
-  return m ? m[1] : "";
+  const shelf = it.findKey(data?.contents?.twoColumnBrowseResultsRenderer?.secondaryContents
+                           ?? data?.contents?.singleColumnBrowseResultsRenderer, "musicPlaylistShelfRenderer");
+  const count = new Map<string, number>();
+  for (const row of shelf?.contents ?? []) {
+    for (const col of row?.musicResponsiveListItemRenderer?.flexColumns ?? []) {
+      for (const run of col?.musicResponsiveListItemFlexColumnRenderer?.text?.runs ?? []) {
+        const be = run?.navigationEndpoint?.browseEndpoint;
+        const id = String(be?.browseId ?? "");
+        if (id.startsWith("MPRE") && be?.browseEndpointContextSupportedConfigs?.browseEndpointContextMusicConfig?.pageType === "MUSIC_PAGE_TYPE_ALBUM")
+          count.set(id, (count.get(id) ?? 0) + 1);
+      }
+    }
+  }
+  let best = "", n = 0;
+  for (const [id, c] of count) if (c > n) { best = id; n = c; }
+  return best;
 }
 
 async function albumCard(playlistId: string, who: Who): Promise<it.SearchPlaylistResult | null> {

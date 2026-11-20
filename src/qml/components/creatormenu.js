@@ -2,8 +2,9 @@
 
 // The creator entries every track, card, queue row and Now Playing menu ends
 // with: Go to channel, and Subscribe or Unsubscribe as the current identity
-// stands. One helper, so the menus cannot drift apart. Nothing shows until a
-// channel id is known (the library backfill fills old entries in).
+// stands; several channels share one Go to channel row and its panel. One
+// helper, so the menus cannot drift apart. Nothing shows until a channel id is
+// known (the library backfill fills old entries in).
 //
 // store: Subscriptions (stateOf(id, otherIds), subscribe(ch), unsubscribe(ch))
 // nav:   CreatorNav (available, openCreator(ref))
@@ -49,23 +50,22 @@ function toggleSubscription(store, c) {
     else store.subscribe(c)
 }
 
-function creatorActs(t, store, nav) {
+// panel: (gx, gy, creators) opens the channel list beside the menu (ChannelFlyout)
+function creatorActs(t, store, nav, panel) {
     const cs = creatorsOf(t)
     if (!cs.length) return []
     const acts = []
-    if (nav && nav.available) {
-        if (cs.length === 1)
-            acts.push({ label: "Go to channel", act: () => nav.openCreator(cs[0]) })
-        else
-            for (const c of cs) acts.push({ label: "Go to " + c.name, act: () => nav.openCreator(c) })
-    }
-    if (store) {
+    if (cs.length > 1) {
+        // several channels: one row to a list of them, each with its own subscribe
+        if (panel && nav && nav.available)
+            acts.push({ label: "Go to channel", sub: true, act: (gx, gy) => panel(gx, gy, cs) })
+    } else {
         const c = cs[0]
-        const named = cs.length > 1
-        if (isSubscribed(store, c))
-            acts.push({ label: named ? "Unsubscribe from " + c.name : "Unsubscribe", act: () => store.unsubscribe(c) })
-        else
-            acts.push({ label: named ? "Subscribe to " + c.name : "Subscribe", act: () => store.subscribe(c) })
+        if (nav && nav.available) acts.push({ label: "Go to channel", act: () => nav.openCreator(c) })
+        if (store) {
+            if (isSubscribed(store, c)) acts.push({ label: "Unsubscribe", act: () => store.unsubscribe(c) })
+            else acts.push({ label: "Subscribe", act: () => store.subscribe(c) })
+        }
     }
     if (acts.length) acts[0] = Object.assign({ rule: true }, acts[0])
     return acts

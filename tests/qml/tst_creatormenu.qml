@@ -51,15 +51,25 @@ Item {
             compare(store.calls, ["unsub " + a])
         }
 
-        function test_several_artists_one_entry_each_to_go_to() {
+        function test_several_artists_one_go_to_channel_panel() {
             // a search row holds them one a line; a queue row as lists
             for (const t of [{ id: "v", channelId: a, artists: "A\nB", artistIds: a + "\n" + b },
                              { id: "v", channelId: a, artists: ["A", "B"], artistIds: [a, b] }]) {
-                const acts = CM.creatorActs(t, store, nav)
-                compare(labels(acts), ["Go to A", "Go to B", "Subscribe to A"])
-                acts[1].act()
+                let opened = null
+                const acts = CM.creatorActs(t, store, nav, (gx, gy, cs) => opened = { gx: gx, gy: gy, cs: cs })
+                compare(labels(acts), ["Go to channel"])
+                verify(acts[0].sub === true)
+                verify(acts[0].rule === true)
+                acts[0].act(40, 50)
+                compare(opened, { gx: 40, gy: 50, cs: [{ id: a, name: "A" }, { id: b, name: "B" }] })
             }
-            compare(nav.opened, [b + " B", b + " B"])
+            compare(nav.opened, [])
+            compare(store.calls, [])
+        }
+
+        function test_several_artists_no_creator_view_no_panel() {
+            nav.available = false
+            compare(CM.creatorActs({ id: "v", channelId: a, artists: ["A", "B"], artistIds: [a, b] }, store, nav, () => {}), [])
         }
 
         function test_an_artist_card_is_its_own_channel() {

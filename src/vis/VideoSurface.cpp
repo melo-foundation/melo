@@ -247,7 +247,10 @@ void VideoSurface::fetch() {
 
 void VideoSurface::retick() {
     // Not gated on isVisible(): QML shows the surface on hasFrame, which only the tick sets.
+    // Under a hidden parent (a closed window) it only keeps the deck current: 100 ms.
     const bool on = running_ && (!frozen_ || thawed()) && window();
+    const QQuickItem* p = parentItem();
+    tick_.setInterval(p && !p->isVisible() ? 100 : 16);
     if (on && !tick_.isActive()) tick_.start();
     if (!on) tick_.stop();
 }
@@ -297,7 +300,8 @@ void VideoSurface::itemChange(ItemChange change, const ItemChangeData& value) {
     QQuickItem::itemChange(change, value);
     if (change == ItemVisibleHasChanged || change == ItemSceneChange) retick();
     if (change == ItemVisibleHasChanged && value.boolValue) update();   // changes skipped while hidden
-    if (change == ItemVisibleHasChanged && !value.boolValue) dropPicture();
+    // a running surface keeps its picture hidden, and the tick keeps it current
+    if (change == ItemVisibleHasChanged && !value.boolValue && !running_) dropPicture();
 }
 
 void VideoSurface::geometryChange(const QRectF& newGeometry, const QRectF& oldGeometry) {

@@ -364,9 +364,12 @@ export function feedFor(id: Identity, rows: SubscriptionRow[], signedIn: boolean
   const hidden = rows.filter((r) => r.hidden);
   const owner = (channelId: string) => live.find((r) => idsOf(r).includes(channelId));
   const items: FeedView["items"] = [];
+  // a creator shows its row's name; YouTube's own byline only where it names the channel alone
+  const nameOf = (x: FeedItem, r: SubscriptionRow) =>
+    r.name && (x.source !== "youtube" || x.channel === (r.listed ?? r.name)) ? r.name : x.channel;
   const put = (x: FeedItem, r: SubscriptionRow) => {
     if (items.some((i) => i.id === x.id)) return;
-    items.push({ ...x, subscriptionId: r.id, origin: r.origin });
+    items.push({ ...x, channel: nameOf(x, r), subscriptionId: r.id, origin: r.origin });
   };
   if (signedIn) {
     for (const x of ytFeed(id.key)?.items ?? []) {
