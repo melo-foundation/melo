@@ -70,6 +70,7 @@ private slots:
         sidecar_ = new SidecarService(this);
         settings_ = new SettingsStore(sidecar_, this);
         store_ = new ThemeStore(settings_, this);
+        store_->addBundledThemes(QStringLiteral(MELO_SOURCE_DIR "/src/qml/themes"));
         store_->setActive(QStringLiteral("t1"));
         QCOMPARE(store_->activeId(), QStringLiteral("t1"));
     }
@@ -96,7 +97,7 @@ private slots:
     void anotherThemesOwnAreUntouched() {
         // the override is the ACTIVE theme's; a built-in asked by id answers
         // with its own (none)
-        QCOMPARE(store_->themeSwatches(QStringLiteral("dark-default")).size(), 0);
+        QCOMPARE(store_->themeSwatches(QStringLiteral("modern")).size(), 0);
     }
 
     void saveWritesTheUnion() {
@@ -194,7 +195,7 @@ private slots:
         QCOMPARE(idsOf(saved["swatches"].toArray()), QStringList{QStringLiteral("own1")});
         QCOMPARE(idsOf(store_->themeSwatches()), QStringList{QStringLiteral("own1")});
         QCOMPARE(store_->palette().value("card").toMap().value("colour").toString(), QStringLiteral("#445566"));
-        store_->setActive(QStringLiteral("dark-default"));
+        store_->setActive(QStringLiteral("modern"));
         store_->setPaletteColor(QStringLiteral("card"), QVariantMap{{"colour", "#445566"}});
         QVERIFY(!store_->saveActive());
         QVERIFY(store_->dirty());
@@ -212,7 +213,7 @@ private slots:
     void pickingAnotherThemeDropsIt() {
         store_->setActive(QStringLiteral("t1"));
         store_->setThemeSwatches({swatch("c", "gone")});
-        store_->setActive(QStringLiteral("dark-default"));
+        store_->setActive(QStringLiteral("modern"));
         QCOMPARE(store_->themeSwatches().size(), 0);
         store_->setActive(QStringLiteral("t1"));
         QCOMPARE(idsOf(store_->themeSwatches()), QStringList{QStringLiteral("own1")});
@@ -295,20 +296,29 @@ private slots:
         store_->discardRoles({}, true);
     }
 
-    // Dark and Light: accent is the desktop accent, accentHover it at alpha 0xdd,
-    // through their Desktop accent tint
+    // Modern's Dark and Light, solid and frosted: accent is the desktop accent,
+    // accentHover it at alpha 0xdd, through their Desktop accent tint
     void builtInsFollowTheirDesktopTint() {
         setDesktop("#3daee9", "#202830");
-        for (const char* id : {"dark-solid", "light", "dark-default"}) {
-            store_->setActive(QLatin1String(id));
+        store_->setActive(QStringLiteral("modern"));
+        const struct { const char* colours; const char* transparency; } looks[] = {
+            {"dark", "solid"}, {"light", "solid"}, {"dark", "frosted"}};
+        for (const auto& l : looks) {
+            store_->setColourMode(QLatin1String(l.colours));
+            store_->pickColour(QLatin1String(l.colours), QLatin1String(l.colours));
+            store_->pickTransparency(QLatin1String(l.transparency));
+            QCOMPARE(store_->wornColour(), QLatin1String(l.colours));
             QTRY_COMPARE(store_->palette().value("accent").toString(), QStringLiteral("#3daee9"));
             QCOMPARE(store_->palette().value("accentHover").toString(), QStringLiteral("#dd3daee9"));
-            QCOMPARE(store_->tints().size(), 1);
-            QCOMPARE(store_->tints()[0].toMap().value("entry").toString(), QStringLiteral("systemaccent:#cc3333"));
+            QString desktop;
+            for (const QVariant& v : store_->tints())
+                if (v.toMap().value("id").toString() == QLatin1String("desktop")) desktop = v.toMap().value("entry").toString();
+            QCOMPARE(desktop, QStringLiteral("systemaccent:#cc3333"));
         }
         setDesktop("#e04080", "#202830");
         QTRY_COMPARE(store_->palette().value("accent").toString(), QStringLiteral("#e04080"));
         QCOMPARE(store_->palette().value("accentHover").toString(), QStringLiteral("#dde04080"));
+        store_->setColourMode(QStringLiteral("auto"));
         store_->setActive(QStringLiteral("t1"));
     }
 

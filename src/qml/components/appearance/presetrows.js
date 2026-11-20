@@ -1,0 +1,48 @@
+.pragma library
+
+// The colour swatch rows Appearance and first run show: Light and Dark, each
+// with the desktop presets too, or one Colours row when the theme has one kind
+// (it is worn in any mode).
+
+function hasKind(colours, mode) { return (colours || []).some((p) => p.mode === mode) }
+function bothKinds(colours) { return hasKind(colours, "light") && hasKind(colours, "dark") }
+
+// how many rows: one on a one-kind theme, else Light and Dark. A Repeater's
+// model, so a pick or a switch between two-kind themes rebuilds no row.
+function count(colours) {
+    const c = colours || []
+    return c.length > 0 && !bothKinds(c) ? 1 : 2
+}
+
+// row `index`'s head: { kind: "light"|"dark"|"", label }
+function head(colours, index) {
+    return count(colours) === 1 ? { kind: "", label: "Colours" }
+         : index === 0 ? { kind: "light", label: "Light" } : { kind: "dark", label: "Dark" }
+}
+
+// a row's presets: its kind and the desktop ones; a Colours row's, all
+function listOf(colours, kind) {
+    const c = colours || []
+    return kind === "" ? c : c.filter((p) => p.mode === kind || p.mode === "desktop")
+}
+
+// the row's pick; a Colours row's is the worn one
+function pickOf(tb, kind) {
+    return kind === "light" ? tb.lightPick : kind === "dark" ? tb.darkPick : tb.wornColour
+}
+
+function nameOf(list, id) {
+    for (const p of list || []) if (p.id === id) return String(p.name)
+    return ""
+}
+
+// the row's value: the pick's name, or Custom while the worn pick is edited
+function shown(tb, colours, id) {
+    return tb.colourCustom && id === tb.wornColour ? "Custom" : nameOf(colours, id)
+}
+
+// a swatch in a row lands in the row's kind; on a Colours row, in its own
+function pick(tb, kind, list, id) {
+    const p = (list || []).find((x) => x.id === id)
+    tb.pickColour(kind || (p && p.mode === "light" ? "light" : "dark"), id)
+}

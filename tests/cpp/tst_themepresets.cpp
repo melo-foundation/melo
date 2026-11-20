@@ -1,0 +1,312 @@
+#include <QtTest>
+#include <QJsonArray>
+#include <QJsonObject>
+#include "ThemePresets.h"
+
+// Wearing a preset: JSON Pointer edits, a colour preset's tints and refs,
+// a transparency preset's settings keys, advanced entries and their `when`.
+class TestThemePresets : public QObject {
+    Q_OBJECT
+
+    static QJsonObject themeWith(const QJsonObject& presets) {
+        return QJsonObject{
+            {"version", 12}, {"id", "t"}, {"name", "T"},
+            {"tints", QJsonArray{QJsonObject{{"id", "ground"}, {"colour", "#000000"}}}},
+            {"palette", QJsonObject{{"hover", "#222222"},
+                                    {"text", QJsonObject{{"colour", "#eeeeee"}}},
+                                    {"card", QJsonObject{{"layers", QJsonArray{QJsonObject{{"kind", "a"}}}}}},
+                                    {"player", QJsonObject{{"layers", QJsonArray{QJsonObject{{"kind", "p0"}},
+                                                                                 QJsonObject{{"kind", "p1"}}}}}}}},
+            {"settings", QJsonObject{{"fontWeight", 400},
+                                     {"opacity", QJsonObject{{"window", 1.0}, {"card", 0.65}}}}},
+            {"presets", presets}};
+    }
+
+private slots:
+    void pointerRoundTrip() {
+        QJsonObject doc{{"a", QJsonObject{{"b", QJsonArray{1, 2}}}}};
+        QCOMPARE(ThemePresets::pointerGet(doc, "/a/b/1").toInt(), 2);
+        QVERIFY(ThemePresets::pointerGet(doc, "/a/x/y").isUndefined());
+        QVERIFY(ThemePresets::pointerGet(doc, "/a/b/5").isUndefined());
+
+        QVERIFY(ThemePresets::pointerAdd(doc, "/a/b/-", 3));
+        QVERIFY(ThemePresets::pointerAdd(doc, "/a/b/0", 0));
+        QCOMPARE(doc["a"].toObject()["b"].toArray(), (QJsonArray{0, 1, 2, 3}));
+
+        QVERIFY(ThemePresets::pointerSet(doc, "/a/b/1", 10));
+        QVERIFY(ThemePresets::pointerSet(doc, "/n/m", "deep"));   // creates /n
+        QCOMPARE(doc["n"].toObject()["m"].toString(), QString("deep"));
+
+        QVERIFY(ThemePresets::pointerSet(doc, "/k~1ey/x~0y", true));
+        QVERIFY(doc["k/ey"].toObject()["x~y"].toBool());
+        QVERIFY(ThemePresets::pointerGet(doc, "/k~1ey/x~0y").toBool());
+
+        QVERIFY(ThemePresets::pointerRemove(doc, "/a/b/0"));
+        QCOMPARE(doc["a"].toObject()["b"].toArray(), (QJsonArray{10, 2, 3}));
+        QVERIFY(ThemePresets::pointerRemove(doc, "/n"));
+        QVERIFY(!doc.contains("n"));
+        QVERIFY(!ThemePresets::pointerRemove(doc, "/n"));
+    }
+
+    void coloursSetTintAndRefs() {
+        QJsonObject theme{
+            {"tints", QJsonArray{QJsonObject{{"id", "ground"}, {"colour", "#000000"}}}},
+            {"palette", QJsonObject{{"hover", "#222222"},
+                                    {"player", QJsonObject{{"params", QJsonObject{{"tints", QJsonArray{QJsonValue()}}}}}}}},
+            {"settings", QJsonObject{{"fontWeight", 400}}}};
+        const QJsonObject preset{
+            {"tints", QJsonObject{{"ground", "#101010"}}},
+            {"refs", QJsonObject{
+                {"/hover", QJsonObject{{"id", "ground"}, {"l", 0.1}, {"c", 1}, {"h", 0}}},
+                {"/player/params/tints/0", QJsonObject{{"id", "ground"}, {"l", 0}, {"c", 1}, {"h", 0}}}}}};
+        const QJsonObject out = ThemePresets::withColours(theme, preset);
+        QCOMPARE(out["tints"].toArray()[0].toObject()["colour"].toString(), QString("#101010"));
+        const QJsonObject hover = out["palette"].toObject()["hover"].toObject();
+        QCOMPARE(hover["tint"].toObject()["l"].toDouble(), 0.1);
+        QCOMPARE(hover["colour"].toString(), QString("#222222"));
+        const QJsonObject stop = out["palette"].toObject()["player"].toObject()["params"].toObject()
+                                     ["tints"].toArray()[0].toObject();
+        QCOMPARE(stop["id"].toString(), QString("ground"));
+        QVERIFY(!stop.contains("tint"));
+        QCOMPARE(out["settings"], theme["settings"]);
+    }
+
+    void coloursSetShiftOnlyWhenGiven() {
+        const QJsonObject theme{{"tints", QJsonArray{QJsonObject{{"id", "ground"}, {"colour", "#000000"}},
+                                                    QJsonObject{{"id", "ink"}, {"colour", "#ffffff"}}}},
+                                {"shift", QJsonObject{{"l", 0.1}}}};
+        const QJsonObject shift{{"l", 0.05}, {"c", 1}, {"h", 0}};
+        const QJsonObject preset{{"tints", QJsonObject{
+            {"ground", QJsonObject{{"colour", "#111111"}, {"shift", shift}}}, {"ink", "#eeeeee"}}}};
+        const QJsonObject out = ThemePresets::withColours(theme, preset);
+        const QJsonArray tints = out["tints"].toArray();
+        QCOMPARE(tints[0].toObject()["colour"].toString(), QString("#111111"));
+        QCOMPARE(tints[0].toObject()["shift"].toObject(), shift);
+        QCOMPARE(tints[1].toObject()["colour"].toString(), QString("#eeeeee"));
+        QVERIFY(!tints[1].toObject().contains("shift"));
+        QCOMPARE(out["shift"], theme["shift"]);   // All colours stays
+    }
+
+    void scopeRef() {
+        const QJsonObject theme{{"scopes", QJsonObject{{"player", QJsonObject{{"Surface.Control.Button", "#4a3a5c"}}}}}};
+        const QJsonObject ref{{"id", "ground"}, {"l", 0.2}, {"c", 1}, {"h", 0}};
+        const QJsonObject out = ThemePresets::withColours(
+            theme, QJsonObject{{"refs", QJsonObject{{"/scopes/player/Surface.Control.Button", ref}}}});
+        const QJsonObject slot = out["scopes"].toObject()["player"].toObject()["Surface.Control.Button"].toObject();
+        QCOMPARE(slot["tint"].toObject(), ref);
+        QCOMPARE(slot["colour"].toString(), QString("#4a3a5c"));
+        QVERIFY(!out.contains("palette"));
+    }
+
+    void transparencyWritesOnlyItsKeys() {
+        const QJsonObject theme = themeWith({});
+        const QJsonObject opacity{{"window", 0.35}, {"card", 0.2275}};
+        const QJsonObject preset{{"id", "frosted"}, {"opacity", opacity}, {"blur", true},
+                                 {"menuBlur", "on"}, {"fontWeight", 700}};
+        const QJsonObject out = ThemePresets::withTransparency(theme, preset);
+        const QJsonObject s = out["settings"].toObject();
+        QCOMPARE(s["opacity"].toObject(), opacity);
+        QCOMPARE(s["blur"].toBool(), true);
+        QCOMPARE(s["menuBlur"].toString(), QString("on"));
+        QCOMPARE(s["fontWeight"].toInt(), 400);
+        QVERIFY(!s.contains("id"));
+        QCOMPARE(out["palette"], theme["palette"]);
+        QCOMPARE(out["tints"], theme["tints"]);
+    }
+
+    void advancedWhen() {
+        const QJsonObject theme = themeWith({});
+        const QJsonArray entries{
+            QJsonObject{{"set", QJsonObject{{"fontWeight", 500}}}},
+            QJsonObject{{"when", QJsonObject{{"transparency", "clear"}}},
+                        {"set", QJsonObject{{"/palette/text/effect", QJsonObject{{"kind", "outline"}}}}}},
+            QJsonObject{{"when", QJsonObject{{"mode", "dark"}}},
+                        {"add", QJsonObject{{"/palette/card/layers/-", QJsonObject{{"kind", "x"}}}}}},
+            QJsonObject{{"remove", QJsonArray{"/palette/player/layers/1"}}}};
+
+        const QJsonObject a = ThemePresets::withAdvanced(theme, entries, "clear", "light");
+        QCOMPARE(a["settings"].toObject()["fontWeight"].toInt(), 500);
+        const QJsonObject pa = a["palette"].toObject();
+        QCOMPARE(pa["text"].toObject()["effect"].toObject()["kind"].toString(), QString("outline"));
+        QCOMPARE(pa["card"], theme["palette"].toObject()["card"]);
+        QCOMPARE(pa["player"].toObject()["layers"].toArray(), (QJsonArray{QJsonObject{{"kind", "p0"}}}));
+
+        const QJsonObject b = ThemePresets::withAdvanced(theme, entries, "solid", "dark");
+        const QJsonObject pb = b["palette"].toObject();
+        QVERIFY(!pb["text"].toObject().contains("effect"));
+        const QJsonArray cardLayers = pb["card"].toObject()["layers"].toArray();
+        QCOMPARE(cardLayers.size(), 2);
+        QCOMPARE(cardLayers[1].toObject()["kind"].toString(), QString("x"));
+
+        // a list of transparency ids: any one of them holds
+        const QJsonArray listed{QJsonObject{{"when", QJsonObject{{"transparency", QJsonArray{"frosted", "clear"}},
+                                                                  {"mode", "light"}}},
+                                            {"set", QJsonObject{{"fontWeight", 600}}}}};
+        QCOMPARE(ThemePresets::withAdvanced(theme, listed, "clear", "light")["settings"].toObject()["fontWeight"].toInt(), 600);
+        QCOMPARE(ThemePresets::withAdvanced(theme, listed, "clear", "dark")["settings"].toObject()["fontWeight"].toInt(), 400);
+        QCOMPARE(ThemePresets::withAdvanced(theme, listed, "solid", "light")["settings"].toObject()["fontWeight"].toInt(), 400);
+    }
+
+    // a settings key's map merges role by role; a pointer still replaces
+    void advancedMapMerges() {
+        QJsonObject theme = themeWith({});
+        QJsonObject st = theme["settings"].toObject();
+        st["opacity"] = QJsonObject{{"window", 0.35}, {"card", 0.2275}};
+        theme["settings"] = st;
+        const QJsonArray entries{QJsonObject{{"set", QJsonObject{{"opacity", QJsonObject{{"card", 0.9}}}}}}};
+        const QJsonObject op = ThemePresets::withAdvanced(theme, entries, "solid", "dark")["settings"].toObject()["opacity"].toObject();
+        QCOMPARE(op, (QJsonObject{{"window", 0.35}, {"card", 0.9}}));
+        // the theme has no map of its own: merged over the base given
+        const QJsonObject base{{"opacity", QJsonObject{{"window", 1}, {"card", 1}}}};
+        const QJsonObject d = ThemePresets::withAdvanced(themeWith({}), entries, "solid", "dark", base)["settings"].toObject()["opacity"].toObject();
+        QCOMPARE(d, (QJsonObject{{"window", 1}, {"card", 0.9}}));
+        const QJsonArray ptr{QJsonObject{{"set", QJsonObject{{"/settings/opacity", QJsonObject{{"card", 0.9}}}}}}};
+        QCOMPARE(ThemePresets::withAdvanced(theme, ptr, "solid", "dark")["settings"].toObject()["opacity"].toObject(),
+                 (QJsonObject{{"card", 0.9}}));
+    }
+
+    // wear merges a map entry as the store does: over the base when the theme has no map
+    void wearMergesOverBase() {
+        QJsonObject theme = themeWith({});
+        theme["presets"] = QJsonObject{{"colours", QJsonArray{QJsonObject{
+            {"id", "dark"}, {"name", "Dark"}, {"mode", "dark"},
+            {"advanced", QJsonArray{QJsonObject{{"set", QJsonObject{{"opacity", QJsonObject{{"card", 0.9}}}}}}}}}}}};
+        const QJsonObject base{{"opacity", QJsonObject{{"window", 1}, {"card", 1}}}};
+        const QJsonObject worn = ThemePresets::wear(theme, "dark", "", "dark", base);
+        QCOMPARE(worn["settings"].toObject()["opacity"].toObject(), (QJsonObject{{"window", 1}, {"card", 0.9}}));
+    }
+
+    void wearOrder() {
+        const QJsonObject presets{
+            {"transparency", QJsonArray{QJsonObject{{"id", "frosted"}, {"name", "Frosted"},
+                                                    {"opacity", QJsonObject{{"window", 0.35}, {"card", 0.2275}}}}}},
+            {"colours", QJsonArray{QJsonObject{
+                {"id", "dark"}, {"name", "Dark"}, {"mode", "dark"},
+                {"tints", QJsonObject{{"ground", "#0f0f0f"}}},
+                {"advanced", QJsonArray{QJsonObject{{"set", QJsonObject{{"/settings/opacity/window", 0.5}}}}}}}}},
+            {"default", QJsonObject{{"colours", "dark"}, {"transparency", "frosted"}}}};
+        const QJsonObject theme = themeWith(presets);
+        const QJsonObject out = ThemePresets::wear(theme, "dark", "frosted", "dark");
+        const QJsonObject op = out["settings"].toObject()["opacity"].toObject();
+        QCOMPARE(op["window"].toDouble(), 0.5);
+        QCOMPARE(op["card"].toDouble(), 0.2275);
+        QCOMPARE(out["tints"].toArray()[0].toObject()["colour"].toString(), QString("#0f0f0f"));
+
+        QCOMPARE(ThemePresets::defaults(theme)["colours"].toString(), QString("dark"));
+        QCOMPARE(ThemePresets::findPreset(ThemePresets::colourPresets(theme), "dark")["name"].toString(), QString("Dark"));
+        QVERIFY(ThemePresets::findPreset(ThemePresets::transparencyPresets(theme), "clear").isEmpty());
+    }
+
+    void unknownIdsSkip() {
+        const QJsonObject theme = themeWith(QJsonObject{
+            {"colours", QJsonArray{QJsonObject{{"id", "dark"}, {"tints", QJsonObject{{"ground", "#0f0f0f"}}}}}}});
+        QCOMPARE(ThemePresets::wear(theme, "nope", "nope", "dark"), theme);
+        QCOMPARE(ThemePresets::wear(theme, "", "", "dark"), theme);
+        const QJsonObject bare{{"palette", QJsonObject{{"hover", "#222222"}}}};
+        QCOMPARE(ThemePresets::colourPresets(bare), QJsonArray());
+        QCOMPARE(ThemePresets::transparencyPresets(bare), QJsonArray());
+        QCOMPARE(ThemePresets::defaults(bare), QJsonObject());
+    }
+
+    void transparencyKeysAreThePart() {
+        QCOMPARE(ThemePresets::transparencyKeys(),
+                 (QStringList{"opacity", "blur", "menuBlur", "glassContrast", "glassSaturation",
+                              "videoOpacityMode", "videoOpacity", "visualizerOpacityMode", "visualizerOpacity"}));
+    }
+
+    static QJsonObject frosted() {
+        return QJsonObject{{"opacity", QJsonObject{{"window", 0.35}, {"card", 0.2275}, {"menu", 0.65},
+                                                   {"tooltip", 0.8}, {"dialog", 0.7}, {"scale", 3}}},
+                           {"blur", true}, {"menuBlur", "on"}};
+    }
+
+    void amountKeepsRatios() {
+        const double amount = (1 - 0.5) / (1 - 0.35);
+        const auto d = ThemePresets::drawnTransparency(frosted(), amount, true);
+        QVERIFY(qAbs(d.opacity["window"].toDouble() - 0.5) < 1e-9);
+        QVERIFY(qAbs(d.opacity["card"].toDouble() - 0.325) < 1e-9);
+        QCOMPARE(d.opacity["menu"].toDouble(), 0.65);
+        QCOMPARE(d.opacity["dialog"].toDouble(), 0.7);
+        QCOMPARE(d.opacity["scale"].toInt(), 3);   // not a surface role
+        QVERIFY(qAbs(d.ground - 0.5) < 1e-9);
+        QVERIFY(d.blur);
+        QVERIFY(d.menuBlur);
+    }
+
+    void solidGroundUnchanged() {
+        const QJsonObject op{{"window", 1.0}, {"card", 0.9}, {"menu", 0.6}};
+        const auto d = ThemePresets::drawnTransparency(QJsonObject{{"opacity", op}, {"menuBlur", true}}, 1.8, true);
+        QCOMPARE(d.opacity, op);
+        QCOMPARE(d.ground, 1.0);
+        QVERIFY(!d.blur);
+        QVERIFY(d.menuBlur);
+        // no window key reads as a ground of 1
+        const QJsonObject noWindow{{"card", 0.4}};
+        QCOMPARE(ThemePresets::drawnTransparency(QJsonObject{{"opacity", noWindow}}, 0.3, true).opacity, noWindow);
+    }
+
+    // a role in one scope scales as the role does; effects off puts a scoped menu at 1
+    void scopedKeysScaleWithTheirRole() {
+        const QJsonObject s{{"opacity", QJsonObject{{"window", 0.5}, {"card", 0.4}, {"card@home", 0.4}, {"menu@player", 0.3}}}};
+        const auto d = ThemePresets::drawnTransparency(s, 0.5, true);
+        QCOMPARE(d.opacity["card@home"].toDouble(), d.opacity["card"].toDouble());
+        QVERIFY(d.opacity["card@home"].toDouble() != 0.4);
+        QCOMPARE(d.opacity["menu@player"].toDouble(), 0.3);   // floating: left alone
+        QCOMPARE(ThemePresets::drawnTransparency(s, 1, false).opacity["menu@player"].toDouble(), 1.0);
+    }
+
+    void windowZeroRule() {
+        const QJsonObject s{{"opacity", QJsonObject{{"window", 0.0}, {"card", 0.4}, {"menu", 0.3}}}};
+        const auto d = ThemePresets::drawnTransparency(s, 0.5, true);
+        QCOMPARE(d.opacity["window"].toDouble(), 0.5);
+        QCOMPARE(d.opacity["card"].toDouble(), 0.7);
+        QCOMPARE(d.opacity["menu"].toDouble(), 0.3);
+        const auto big = ThemePresets::drawnTransparency(s, 2, true);
+        QCOMPARE(big.opacity["window"].toDouble(), 0.0);   // clamped 0 ... 1
+        QCOMPARE(big.opacity["card"].toDouble(), 0.0);
+        // effects off draws as amount 0: every non-floating surface at 1
+        const auto off = ThemePresets::drawnTransparency(s, 1, false);
+        QCOMPARE(off.opacity["window"].toDouble(), 1.0);
+        QCOMPARE(off.opacity["card"].toDouble(), 1.0);
+        QCOMPARE(off.opacity["menu"].toDouble(), 1.0);
+        QCOMPARE(off.ground, 1.0);
+    }
+
+    void effectsOff() {
+        const auto d = ThemePresets::drawnTransparency(frosted(), 1.5, false);
+        QCOMPARE(d.opacity["window"].toDouble(), 1.0);
+        QVERIFY(qAbs(d.opacity["card"].toDouble() - 0.65) < 1e-9);
+        QCOMPARE(d.opacity["menu"].toDouble(), 1.0);
+        QCOMPARE(d.opacity["tooltip"].toDouble(), 1.0);
+        QCOMPARE(d.opacity["dialog"].toDouble(), 0.7);
+        QCOMPARE(d.ground, 1.0);
+        QVERIFY(!d.blur);
+        QVERIFY(!d.menuBlur);
+    }
+
+    // Amount 1 leaves every map as authored, a ground below the clamp included
+    void amountOneIsIdentity() {
+        const QJsonObject thin{{"opacity", QJsonObject{{"window", 0.01}, {"card", 0.005}, {"menu", 0.4}}}};
+        const QJsonObject none{{"opacity", QJsonObject{{"window", 0.0}, {"card", 0.3}, {"menu", 0.4}}}};
+        for (const QJsonObject& s : {frosted(), thin, none}) {
+            const auto d = ThemePresets::drawnTransparency(s, 1, true);
+            const QJsonObject op = s["opacity"].toObject();
+            for (const QString& k : op.keys())
+                QVERIFY2(qAbs(d.opacity[k].toDouble() - op[k].toDouble()) < 1e-12, qPrintable(k));
+            QVERIFY(qAbs(d.ground - op["window"].toDouble()) < 1e-12);
+        }
+    }
+
+    void amountClamp() {
+        const auto d = ThemePresets::drawnTransparency(frosted(), 2, true);
+        QCOMPARE(d.ground, 0.05);
+        QCOMPARE(d.opacity["window"].toDouble(), 0.05);
+        QVERIFY(qAbs(d.opacity["card"].toDouble() - 0.2275 / 0.35 * 0.05) < 1e-9);
+        // ratios above the ground stop at 1
+        const QJsonObject s{{"opacity", QJsonObject{{"window", 0.5}, {"card", 0.9}}}};
+        QCOMPARE(ThemePresets::drawnTransparency(s, 0, true).opacity["card"].toDouble(), 1.0);
+    }
+};
+
+QTEST_GUILESS_MAIN(TestThemePresets)
+#include "tst_themepresets.moc"
