@@ -270,7 +270,9 @@ Rectangle {
                 bar.dragStarted()
             }
         }
-        onDoubleClicked: {
+        onDoubleClicked: (m) => {
+            // a left double-click only: a right one is a second menu click
+            if (m.button !== Qt.LeftButton) return
             if (typeof CommandMap === "undefined" || !CommandMap) return
             // the mini bar has no title bar, so a mini player on the title bar comes back here
             if (bar.mini && CommandMap.commandForGesture("titleBar.doubleClick") === "toggleCompact")

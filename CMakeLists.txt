@@ -647,6 +647,12 @@ if(Qt6Test_FOUND)
     add_test(NAME themekeys COMMAND tst_themekeys)
 
     # The theme format's pure functions. Links the real ThemeFormat.
+    add_executable(tst_contextmenuguard tests/cpp/tst_contextmenuguard.cpp)
+    target_include_directories(tst_contextmenuguard PRIVATE src/core)
+    target_link_libraries(tst_contextmenuguard PRIVATE Qt6::Quick Qt6::Test)
+    add_test(NAME contextmenuguard COMMAND tst_contextmenuguard)
+    set_tests_properties(contextmenuguard PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+
     add_executable(tst_apng tests/cpp/tst_apng.cpp src/core/Apng.cpp src/core/AnimatedImages.cpp src/core/AnimationClock.cpp)
     target_include_directories(tst_apng PRIVATE src/core)
     target_compile_definitions(tst_apng PRIVATE MELO_TEST_DATA="${CMAKE_CURRENT_SOURCE_DIR}/tests/cpp/data")

@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls as QQC
 import ".."
+import "screenfit.js" as ScreenFit
 
 // "Add to playlist" as a flyout rather than a modal: a search field, Create
 // at the top, then the playlists filtered as you type. A Qt.Popup window like
@@ -37,8 +38,10 @@ Window {
         rows = allRows()
         filterField.text = ""
         transientParent = parentWindow
-        x = gx
-        y = gy
+        const p = ScreenFit.fit(typeof WindowCtl !== "undefined" ? WindowCtl : null, parentWindow,
+                                gx, gy, width, height)
+        x = p.x
+        y = p.y
         visible = true
         filterField.forceActiveFocus()
     }

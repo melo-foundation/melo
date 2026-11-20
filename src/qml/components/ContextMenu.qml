@@ -1,6 +1,7 @@
 import QtQuick
 import ".."
 import "appearance"
+import "screenfit.js" as ScreenFit
 
 // Context menu driven by open(x, y, actions:[{label, act}]).
 // A real window (xdg-popup on Wayland) so it can extend past the app window, but
@@ -59,10 +60,20 @@ Item {
         pop.transientParent = host
         // host-window content coords -> global (Wayland reports the host at
         // 0,0, so this is a no-op there; X11 adds the real position)
-        pop.x = host.x + x
-        pop.y = host.y + y
+        atX = host.x + x
+        atY = host.y + y
+        place()
         pop.visible = true
         visible = true
+    }
+    property real atX: 0
+    property real atY: 0
+    // the pointer, kept on screen: a menu that does not fit opens to its left or above it
+    function place() {
+        const p = ScreenFit.fit(typeof WindowCtl !== "undefined" ? WindowCtl : null, menuLayer.hostWin,
+                                atX, atY, pop.width, pop.height, atX, atY)
+        pop.x = p.x
+        pop.y = p.y
     }
     signal subClosed()
     function close() {
@@ -122,7 +133,7 @@ Item {
         }
         onVisibleChanged: applyGlass()
         onWidthChanged: applyGlass()
-        onHeightChanged: applyGlass()
+        onHeightChanged: { if (visible) menuLayer.place(); applyGlass() }
         width: 200
         height: menuColumn.implicitHeight + menuLayer.pad("top") + menuLayer.pad("bottom")
 

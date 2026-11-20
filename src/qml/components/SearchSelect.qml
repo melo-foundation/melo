@@ -3,6 +3,7 @@ import QtQuick.Window
 import ".."
 import "appearance"
 import "locales.js" as Locales
+import "screenfit.js" as ScreenFit
 
 // SSelect with a filter box, for lists too long to scan (locales). Closed it looks
 // like SSelect; open, typing filters, Enter takes the highlighted row, Up/Down
@@ -111,8 +112,11 @@ Rectangle {
             const host = root.Window.window
             const below = root.mapToItem(null, root.width, root.height + 4)
             popup.transientParent = host
-            popup.x = host.x + below.x - popup.width
-            popup.y = host.y + below.y
+            const p = ScreenFit.fit(typeof WindowCtl !== "undefined" ? WindowCtl : null, host,
+                                    host.x + below.x - popup.width, host.y + below.y, popup.width, popup.height,
+                                    undefined, host.y + below.y - root.height - 8)
+            popup.x = p.x
+            popup.y = p.y
             visible = true
             filterField.forceActiveFocus()
             list.positionViewAtIndex(list.currentIndex, ListView.Center)

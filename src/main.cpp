@@ -95,6 +95,7 @@ static void onQuitSignal(int sig) {
 #include "PluginFills.h"
 #include "PortalDialog.h"
 #include "LogFile.h"
+#include "ContextMenuGuard.h"
 #include "UiActivity.h"
 #include "AppImageUpdater.h"
 #include <memory>
@@ -303,6 +304,8 @@ int main(int argc, char** argv) {
     QCoreApplication::setAttribute(Qt::AA_ShareOpenGLContexts);
 
     QGuiApplication app(argc, argv);
+    ContextMenuGuard contextMenuGuard;
+    app.installEventFilter(&contextMenuGuard);
     app.setApplicationName("melo");
     app.setApplicationVersion(QStringLiteral(MELO_VERSION));   // project(VERSION) in CMakeLists.txt
 #ifdef Q_OS_UNIX

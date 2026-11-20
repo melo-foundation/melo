@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Window
 import ".."
+import "screenfit.js" as ScreenFit
 
 // Visualizer config popover (projectM knobs).
 // Controls hold their own state, loaded in open(): a binding to Settings.uiGet()
@@ -93,8 +94,11 @@ Window {
         const host = anchor.Window.window
         const below = anchor.mapToItem(null, anchor.width, anchor.height + Theme.gap(6))
         panel.transientParent = host
-        panel.x = host.x + below.x - panel.width
-        panel.y = host.y + below.y
+        const p = ScreenFit.fit(typeof WindowCtl !== "undefined" ? WindowCtl : null, host,
+                                host.x + below.x - panel.width, host.y + below.y, panel.width, panel.height,
+                                undefined, host.y + below.y - anchor.height - Theme.gap(12))
+        panel.x = p.x
+        panel.y = p.y
         visible = true
     }
 

@@ -3,6 +3,7 @@ import QtQuick.Controls
 import QtQuick.Window
 import ".."
 import "appearance"
+import "screenfit.js" as ScreenFit
 
 // A REAL dropdown: a Qt.Popup window (xdg-popup on Wayland), so it can
 // extend past its parent window's edge and the compositor constrains it to
@@ -108,10 +109,10 @@ Window {
         x = parentWindow.x + wx
         y = parentWindow.y + wy
         // the compositor keeps a Wayland popup on the screen; X11 places it as asked
-        if (Qt.platform.pluginName !== "wayland" && typeof WindowCtl !== "undefined" && WindowCtl) {
-            const a = WindowCtl.availableGeometry(parentWindow)
-            if (a.height > 0 && y + height > a.y + a.height) y = Math.max(a.y, a.y + a.height - height)
-        }
+        const p = ScreenFit.fit(typeof WindowCtl !== "undefined" ? WindowCtl : null, parentWindow,
+                                x, y, width, height)
+        x = p.x
+        y = p.y
         // the arrows start on the ticked row, scrolled to the middle
         hi = actionList.findIndex(a => a.check === true)
         let top = 0
