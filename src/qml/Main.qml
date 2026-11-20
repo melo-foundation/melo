@@ -2146,7 +2146,9 @@ Window {
     // a point given (a right-click) is picked at once.
     function editAppearance(x, y) {
         if (root.miniPlayer) root.toggleMini()
-        themeEditor.openBeside(x === undefined)
+        themeEditorLoader.active = true
+        const editor = themeEditorLoader.item as ThemeEditorWindow
+        editor.openBeside(x === undefined)
         if (x !== undefined) ThemeEdit.pick(mainPickHost.pickAt(x, y, 1), root)
     }
     function arrangeFromInspector(slot) {
@@ -2189,11 +2191,16 @@ Window {
     PickHost { id: mainPickHost }
     // the window is a scope, the mini player another (Theme.scopeName)
     Binding { target: root.contentItem; property: "objectName"; value: root.miniPlayer ? "scope:mini" : "scope:window" }
-    ThemeEditorWindow {
-        id: themeEditor
-        hostWindow: root
-        transientParent: root
-        openSample: (k) => root.openSample(k)
+    // Built when opened and freed when closed, as Settings: 6,000 objects and 41 MB idle
+    Loader {
+        id: themeEditorLoader
+        active: false
+        sourceComponent: ThemeEditorWindow {
+            hostWindow: root
+            transientParent: root
+            openSample: (k) => root.openSample(k)
+            onVisibleChanged: if (!visible) root.releaseWindow(themeEditorLoader)
+        }
     }
     // the arranger's moves are theme edits: one step each
     Shortcut { sequence: "Ctrl+Z"; enabled: Theme.arranging; onActivated: ThemeBackend.undo() }
@@ -2202,7 +2209,7 @@ Window {
     Shortcut {
         sequence: "Ctrl+Shift+A"
         context: Qt.ApplicationShortcut
-        onActivated: { if (!themeEditor.visible) root.editAppearance(); else PickBridge.active = true }
+        onActivated: { if (!(themeEditorLoader.item && themeEditorLoader.item.visible)) root.editAppearance(); else PickBridge.active = true }
     }
     // the view the bar draws for: the now-playing view once its page has
     // been drawn — Qt's frameSwapped after it turned visible — any other at once
@@ -3292,9 +3299,24 @@ Window {
             onGuestReset: homeView.refresh()
             onEditAppearanceRequested: root.editAppearance()
             mainAreaRatio: (root.lastFullWidth * root.lastFullHeight) / 2073600
+            onVisibleChanged: if (!visible) root.releaseWindow(settingsLoader)
         }
     }
     function settingsWindow() { settingsLoader.active = true; return settingsLoader.item }
+    // a closed Settings or editor is freed after its own close handlers run, and the
+    // heap it leaves is handed back once the collector has run
+    function releaseWindow(loader) {
+        Qt.callLater(() => { if (loader.item && !loader.item.visible) { loader.active = false; trimTimer.interval = 2000; trimTimer.restart() } })
+    }
+    Timer {
+        id: trimTimer
+        interval: 30000   // first: once startup has settled; after a close, 2 s
+        running: true
+        onTriggered: {
+            gc()
+            if (typeof WindowCtl !== "undefined" && WindowCtl) WindowCtl.trimMemory()
+        }
+    }
     // each theme worn, first among the recents; written later, since the write
     // emits themeChanged (activeId's signal) inside this handler
     readonly property string wornThemeId: typeof ThemeBackend !== "undefined" ? ThemeBackend.activeId : ""
@@ -4365,8 +4387,8 @@ Window {
                 break
             case "openSettings":
                 if (InterceptMap.offer("openSettings")) break
-                settingsLoader.item && settingsLoader.item.visible
-                    ? settingsLoader.item.visible = false
+                settingsLoader.item && (settingsLoader.item as SettingsWindow).visible
+                    ? (settingsLoader.item as SettingsWindow).visible = false
                     : root.settingsWindow().open()
                 break
             case "toggleClickThrough":

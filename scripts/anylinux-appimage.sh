@@ -152,9 +152,9 @@ if [ -z "${RES_OPTIONS+x}" ] && read -r _k 2>/dev/null < /proc/sys/kernel/osrele
 fi
 EOF
 
-# zstd 22 and 1 MiB blocks, as the full AppImage
+# zstd 22 and 128 KiB blocks, as the full AppImage: the FUSE helper caches decompressed blocks, 80 MB at 1 MiB
 mksquashfs "$APPDIR" "$T/fs" -root-owned -noappend -no-xattrs -quiet -no-progress \
-	-comp zstd -Xcompression-level 22 -b 1M
+	-comp zstd -Xcompression-level 22 -b 128K
 cp "$T/uruntime" "$OUT/$NAME"
 "$OUT/$NAME" --appimage-addupdinfo "$UPINFO"
 "$OUT/$NAME" --appimage-addenvs "$T/runtime.env"
