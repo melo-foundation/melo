@@ -523,6 +523,39 @@ describe("fetchStreamUrl identities", () => {
     expect(h.ytdlp.mock.calls.some(([a]) => (a as string[]).includes("--cookies-from-browser"))).toBe(false);
   });
 
+  it("asks yt-dlp when only one innertube client says region", async () => {
+    h.poTokenSession.mockResolvedValue({ visitorData: "vd", mint: async () => "tok" });
+    h.settings = { ...guestThenBrowser, streamCookieSource: "same" };
+    const ytm = Parser.parseResponse(JSON.parse(regionFx("player-ytmusic.json"))).playability_status;
+    setSessionBuilderForTest(async () => ({
+      session: { player: {} },
+      getBasicInfo: async (_id: string, o: { client: string }) => ({ playability_status: o.client === "YTMUSIC" ? ytm
+        : { status: "LOGIN_REQUIRED", reason: "Sign in to confirm your age" } }),
+    }) as never);
+    ytdlpAnswers(() => ({ url: GOOD }));
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    try { expect((await fetchStreamUrl("idR4")).ok).toBe(true); } finally { log.mockRestore(); }
+  });
+
+  it("tries the browser when one client says region and another met the wall", async () => {
+    ytdlpAnswers((identity, client) => identity === "browser" ? { url: GOOD }
+      : client === "web_music" ? { err: REGION_TEXT } : { err: WALL });
+    expect((await fetchStreamUrl("idR5")).ok).toBe(true);
+  });
+
+  it("says region once every identity failed and one said region", async () => {
+    setBrowserSignedInForTest(async () => true);
+    ytdlpAnswers((identity, client) => identity === "browser" ? { err: "Video unavailable" }
+      : client === "web_music" ? { err: REGION_TEXT } : { err: WALL });
+    await expect(fetchStreamUrl("idR6")).rejects.toMatchObject({ code: -32042, message: REGION_TEXT });
+  });
+
+  it("keeps a refused URL ahead of another client's region", async () => {
+    h.settings = { ...guestThenBrowser, streamCookieSource: "same" };
+    ytdlpAnswers((_i, client) => client === "default" ? { url: WALLED } : { err: REGION_TEXT });
+    expect(await fetchStreamUrl("idR7")).toEqual({ ok: false, error: REFUSED_STREAM });
+  });
+
   it("keeps a bare Video unavailable an ordinary failure", async () => {
     ytdlpAnswers(() => ({ err: "Video unavailable" }));
     expect(await fetchStreamUrl("idR3")).toEqual({ ok: false, error: "Video unavailable" });
