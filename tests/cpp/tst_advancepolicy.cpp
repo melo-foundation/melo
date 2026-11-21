@@ -573,6 +573,57 @@ private slots:
         state_.setIsPlaying(false);
         VideoDeck::joinAllTeardowns();
     }
+
+    // A SponsorBlock range at the end ends the track where it starts, crossfade or not,
+    // and with nothing after it the deck stops there instead of playing the range.
+    void anEndRangeEndsTheTrackWhetherOrNotSomethingFollows_data() {
+        QTest::addColumn<int>("rows");
+        QTest::addColumn<double>("crossfade");
+        QTest::newRow("last row, crossfade") << 1 << 2.0;
+        QTest::newRow("last row, no crossfade") << 1 << 0.0;
+        QTest::newRow("a row after, no crossfade") << 2 << 0.0;
+        // last: its fade waits on a resolve this harness never answers, which holds the next advance
+        QTest::newRow("a row after, crossfade") << 2 << 2.0;
+    }
+    void anEndRangeEndsTheTrackWhetherOrNotSomethingFollows() {
+        QFETCH(int, rows);
+        QFETCH(double, crossfade);
+        seedQueue(rows, 0);
+        settings_->setCrossfadeSeconds(crossfade);
+        settings_->uiSet(QStringLiteral("sponsorBlock"), true);
+        state_.setLoading(false);
+        state_.setIsPlaying(true);
+        state_.setDuration(252.2);
+        // Gangnam Style: off-topic from 222.3 to the end
+        coord_->adoptSponsor(QJsonArray{QJsonObject{{"start", 222.3}, {"end", 252.2},
+                                                    {"category", "music_offtopic"}, {"videoDuration", 252.2}}});
+        QCOMPARE(coord_->bounds().end, 222.3);
+        const auto tick = [this](double pos) {
+            QVERIFY(QMetaObject::invokeMethod(engine_.get(), "positionTick", Q_ARG(double, pos), Q_ARG(double, 252.2)));
+        };
+        tick(219.0);
+        QVERIFY(plays_.isEmpty());
+        QVERIFY(state_.isPlaying());
+        tick(220.5);   // inside the crossfade's two seconds
+        if (rows > 1 && crossfade > 0) {
+            QCOMPARE(plays_, QList<int>{1});   // fading to the next row
+        } else {
+            QVERIFY(plays_.isEmpty());
+            QVERIFY(state_.isPlaying());
+            tick(222.4);   // at the range
+            if (rows > 1) QCOMPARE(plays_, QList<int>{1});
+            else {
+                QVERIFY(plays_.isEmpty());
+                QVERIFY(!state_.isPlaying());
+                QVERIFY(engine_->paused());   // not playing the range under a stopped player
+            }
+        }
+        settings_->setCrossfadeSeconds(0);
+        settings_->uiSet(QStringLiteral("sponsorBlock"), false);
+        engine_->stop();
+        engine_->setPaused(false);
+        state_.setIsPlaying(false);
+    }
 };
 QTEST_MAIN(TestAdvancePolicy)
 #include "tst_advancepolicy.moc"

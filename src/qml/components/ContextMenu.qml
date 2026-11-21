@@ -235,7 +235,8 @@ Item {
                                 anchors.verticalCenter: parent.verticalCenter
                                 anchors.left: parent.left
                                 anchors.leftMargin: Theme.gap(10)
-                                anchors.right: keysText.left
+                                // a row without keys runs to the chevron
+                                anchors.right: keysText.visible ? keysText.left : arrow.left
                                 anchors.rightMargin: keysText.visible ? Theme.gap(12) : 0
                                 elide: Text.ElideRight
                                 text: modelData.label
@@ -247,9 +248,10 @@ Item {
                                 objectName: "menuKeys"
                                 anchors.verticalCenter: parent.verticalCenter
                                 anchors.right: arrow.left
-                                anchors.rightMargin: visible ? Theme.gap(4) : 0
+                                anchors.rightMargin: Theme.gap(4)
                                 visible: !!modelData.keys
-                                width: visible ? implicitWidth : 0
+                                // sized by its own text: a width bound to implicitWidth loops when a
+                                // row built hidden lays its text out late, as it shows
                                 text: modelData.keys || ""
                                 ink: itemMa.containsMouse ? "textOnHover" : "textDim"
                                 font { pixelSize: Theme.fs(12); family: Theme.fontFamily }

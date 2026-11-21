@@ -161,6 +161,9 @@ public:
     QVariantList sponsorRanges() const { return sponsorMid_; }
     // where the playing track starts and ends; public for tests
     SkipBounds::Bounds bounds(double duration = -1) const;
+    // detectSilence's and SponsorBlock's answers for the playing track; public for tests
+    void adoptSilence(double start, double end);
+    void adoptSponsor(const QJsonArray& segments);
 
 signals:
     void sponsorRangesChanged();
@@ -323,6 +326,7 @@ private:
     void moveTo(double seconds, bool cutFade);
     // the track's music is over: crossfade to the next or end it
     void leaveTrack(bool crossfade);
+    double crossfadeOut();
 
     // scrub made while the track was still loading; applied on first tick
     double pendingLoadSeek_ = -1;

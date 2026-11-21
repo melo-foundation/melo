@@ -49,7 +49,7 @@ PlaybackCoordinator::PlaybackCoordinator(AudioEngine* engine, SidecarService* si
     endAt_.setTimerType(Qt::PreciseTimer);
     connect(&endAt_, &QTimer::timeout, this, [this] {
         if (engine_->paused() || crossfadeTriggered_ || state_->loading()) return;
-        leaveTrack(settings_->crossfadeSeconds() > 0);
+        leaveTrack(crossfadeOut() > 0);
     });
     connect(sidecar_, &SidecarService::streamDropped, this, [this](const QString& url, qint64 at) {
         if (url.isEmpty() || url != streamUrl_) return;
@@ -79,8 +79,7 @@ PlaybackCoordinator::PlaybackCoordinator(AudioEngine* engine, SidecarService* si
             if (sponsorOn() && sponsorSegments_.isEmpty() && !currentTrackId_.isEmpty())
                 fetchSponsor(t, [this, id = currentTrackId_](const QJsonArray& segs) {
                     if (currentTrackId_ != id) return;
-                    sponsorSegments_ = segs;
-                    edgesChanged();
+                    adoptSponsor(segs);
                 });
             edgesChanged();
         });
@@ -289,8 +288,7 @@ void PlaybackCoordinator::playTrack(const Track& t, int forceCrossfade, PlayInte
         sponsorSegments_ = pf["sponsor"].toArray();
         if (!pf.contains("sponsor")) fetchSponsor(t, [this, gen](const QJsonArray& segs) {
             if (playGen_ != gen) return;
-            sponsorSegments_ = segs;
-            edgesChanged();
+            adoptSponsor(segs);
         });
         edgesChanged();
         // the deck starts at the first audible moment: the crossfade and the fade-in begin on music
@@ -341,8 +339,7 @@ void PlaybackCoordinator::playTrack(const Track& t, int forceCrossfade, PlayInte
     edgesChanged();
     fetchSponsor(t, [this, gen](const QJsonArray& segs) {
         if (playGen_ != gen) return;
-        sponsorSegments_ = segs;
-        edgesChanged();
+        adoptSponsor(segs);
     });
     connect(c, &RpcCall::failed, this, [this, t, gen](int code, const QString& m) {
         if (playGen_ != gen) return;
@@ -402,9 +399,7 @@ void PlaybackCoordinator::onStreamResolved(const Track& t, quint64 gen,
         connect(sc, &RpcCall::finished, this, [this, id = t.id](const QJsonValue& r) {
             if (currentTrackId_ != id) return;
             const QJsonObject o = r.toObject();
-            skipStart_ = o["skipStart"].toDouble();
-            skipEnd_ = o["skipEnd"].toDouble();
-            edgesChanged();
+            adoptSilence(o["skipStart"].toDouble(), o["skipEnd"].toDouble());
         });
     }
 }
@@ -704,7 +699,7 @@ void PlaybackCoordinator::onPositionTick(double pos, double dur) {
     if (!startHeld_ && b.start > startApplied_ + 0.05 && pos >= b.start - 0.25) startApplied_ = b.start;
     const bool startMissed = !startHeld_ && pos < b.start - 0.25 && startSoughtAt_.isValid()
                              && startSoughtAt_.elapsed() > 1500;
-    const double cfSec = settings_->crossfadeSeconds();
+    const double cfSec = crossfadeOut();
     const SkipBounds::Tick tk = SkipBounds::tick(pos, b, cfSec, startMissed ? -1 : startApplied_, startHeld_, dur);
     if (tk.seekTo >= 0) {
         std::fprintf(stderr, "[%9.1f] [edges] %.2f -> start %.2f\n", meloLogMs(), pos, tk.seekTo);
@@ -740,12 +735,37 @@ void PlaybackCoordinator::leaveTrack(bool crossfade) {
     endAt_.stop();
     std::fprintf(stderr, "[%9.1f] [edges] %.2f %s at %.2f\n", meloLogMs(), engine_->position(),
                  crossfade ? "crossfade to end" : "end", bounds().end);
-    if (!crossfade) { onTrackEnded(); return; }
+    if (!crossfade) {
+        // the deck is still playing the range or silence past the end: nothing of it is heard
+        if (engine_->position() < state_->duration() - 0.5) engine_->setPaused(true);
+        onTrackEnded();
+        return;
+    }
     crossfadeTriggered_ = true;
     if (crossfadeHandling_) return;   // re-entry guard
     crossfadeHandling_ = true;
     pushHistory();
     advance(true);
+}
+
+// The fade out of this track: none when nothing follows it, so it ends where its music does.
+double PlaybackCoordinator::crossfadeOut() {
+    const double cf = settings_->crossfadeSeconds();
+    if (cf <= 0) return 0;
+    const bool next = upcomingIndex(/*honorRepeatOne=*/true) >= 0 || suggestions_->autoplayTrack().isValid()
+                      || (state_->repeat() == PlayerState::RepeatOne && state_->hasTrack());
+    return next ? cf : 0;
+}
+
+void PlaybackCoordinator::adoptSilence(double start, double end) {
+    skipStart_ = start;
+    skipEnd_ = end;
+    edgesChanged();
+}
+
+void PlaybackCoordinator::adoptSponsor(const QJsonArray& segments) {
+    sponsorSegments_ = segments;
+    edgesChanged();
 }
 
 SkipBounds::Bounds PlaybackCoordinator::bounds(double duration) const {

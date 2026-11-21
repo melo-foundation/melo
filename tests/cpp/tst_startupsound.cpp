@@ -104,6 +104,47 @@ private slots:
         QVERIFY(s.active());
     }
 
+    // A theme's startSound: its file, played to the end on the fake sink.
+    void playsTheThemesFile() {
+        QByteArray pcm;
+        for (int i = 0; i < 8820; ++i) {   // 0.2 s of a 441 Hz tone, 44.1 kHz mono 16-bit
+            const qint16 v = qint16(8000 * ((i / 50) % 2 ? 1 : -1));
+            pcm.append(char(v & 0xff)).append(char((v >> 8) & 0xff));
+        }
+        const auto le32 = [](quint32 v) { QByteArray b(4, 0); for (int i = 0; i < 4; ++i) b[i] = char(v >> (8 * i)); return b; };
+        const auto le16 = [](quint16 v) { QByteArray b(2, 0); b[0] = char(v & 0xff); b[1] = char(v >> 8); return b; };
+        const QByteArray wav = "RIFF" + le32(36 + pcm.size()) + "WAVEfmt " + le32(16) + le16(1) + le16(1)
+                               + le32(44100) + le32(88200) + le16(2) + le16(16) + "data" + le32(pcm.size()) + pcm;
+        QTemporaryDir dir;
+        const QString path = dir.path() + "/chime.wav";
+        {
+            QFile f(path);
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write(wav);
+        }
+        QCOMPARE(StartupSound::themeSound(QVariantMap{{"src", QUrl::fromLocalFile(path).toString()}}), wav);
+        QVERIFY(StartupSound::themeSound(QVariantMap{}).isEmpty());
+        QVERIFY(StartupSound::themeSound(QVariantMap{{"src", QUrl::fromLocalFile(dir.path() + "/gone.wav").toString()}}).isEmpty());
+
+        PcmQueue q;
+        AudioEngine engine(q);
+        StartupSound s;
+        GstElement* sink = engine.makeOutputSink(nullptr);
+        QCOMPARE(QByteArray(gst_plugin_feature_get_name(GST_PLUGIN_FEATURE(gst_element_get_factory(sink)))),
+                 QByteArray("fakesink"));
+        std::atomic<int> buffers{0};
+        GstPad* pad = gst_element_get_static_pad(sink, "sink");
+        gst_pad_add_probe(pad, GST_PAD_PROBE_TYPE_BUFFER, [](GstPad*, GstPadProbeInfo*, gpointer n) {
+            static_cast<std::atomic<int>*>(n)->fetch_add(1);
+            return GST_PAD_PROBE_OK;
+        }, &buffers, nullptr);
+        gst_object_unref(pad);
+        QSignalSpy done(&s, &StartupSound::finished);
+        QVERIFY(s.play(StartupSound::themeSound(QVariantMap{{"src", QUrl::fromLocalFile(path).toString()}}), sink, 0.5));
+        QVERIFY(done.wait(10000));
+        QVERIFY(buffers.load() > 0);
+    }
+
     // A muted melo stays silent: no pipeline at volume 0.
     void mutedBuildsNothing() {
         StartupSound s;

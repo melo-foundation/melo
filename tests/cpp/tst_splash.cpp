@@ -1,5 +1,10 @@
 #include <QElapsedTimer>
+#include <QImage>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QProcess>
+#include <QTemporaryDir>
 #include <QtTest>
 
 #include "../../src/core/SelfLaunch.h"
@@ -8,16 +13,133 @@
 // gone, and never longer.
 class TstSplash : public QObject {
     Q_OBJECT
+    QTemporaryDir config_;   // never the user's: the splash reads <config>/splash.json
 
-    static void startSplash(QProcess& p) {
+    QProcessEnvironment env() const {
         QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
         env.insert(QStringLiteral("QT_QPA_PLATFORM"), QStringLiteral("offscreen"));
-        p.setProcessEnvironment(env);
+        env.insert(QStringLiteral("MELO_CONFIG_DIR"), config_.path());
+        env.insert(QStringLiteral("MELO_QML_DIR"), QStringLiteral(MELO_SOURCE_DIR) + QStringLiteral("/src/qml"));
+        return env;
+    }
+    void choose(const QJsonObject& record) {
+        QFile f(config_.path() + QStringLiteral("/splash.json"));
+        QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Truncate));
+        f.write(QJsonDocument(record).toJson());
+    }
+    // the frame the splash would paint first, or a null image when it shows nothing
+    QImage firstFrame(bool gpu = false, const QString& screenScale = {}) {
+        const QString out = config_.path() + QStringLiteral("/first.png");
+        QFile::remove(out);
+        QProcess p;
+        QProcessEnvironment e = env();
+        // a 4K screen at that display scale
+        if (!screenScale.isEmpty()) {
+            const QString cfg = config_.path() + QStringLiteral("/screen.json");
+            QFile f(cfg);
+            if (f.open(QIODevice::WriteOnly | QIODevice::Truncate))
+                f.write(QJsonDocument(QJsonObject{{"screens", QJsonArray{QJsonObject{{"name", "s"}, {"x", 0}, {"y", 0},
+                    {"width", 3840}, {"height", 2160}, {"logicalDpi", 96}, {"logicalBaseDpi", 96},
+                    {"dpr", screenScale.toDouble()}}}}}).toJson());
+            // relative: the platform argument splits on ':', so "C:/..." would end at the drive letter
+            e.insert(QStringLiteral("QT_QPA_PLATFORM"), QStringLiteral("offscreen:configfile=screen.json"));
+            p.setWorkingDirectory(config_.path());
+        }
+        // offscreen, Qt Quick renders only when told to use the RHI
+        if (gpu) { e.insert(QStringLiteral("QT_QUICK_BACKEND"), QStringLiteral("rhi")); e.insert(QStringLiteral("QSG_RHI_BACKEND"), QStringLiteral("opengl")); }
+        p.setProcessEnvironment(e);
+        p.start(QStringLiteral(MELO_BIN), {QStringLiteral("--splash"), QStringLiteral("--first=") + out});
+        if (!p.waitForFinished(60000)) { p.kill(); p.waitForFinished(); return {}; }
+        return QImage(out).convertToFormat(QImage::Format_ARGB32);
+    }
+    void startSplash(QProcess& p) {
+        p.setProcessEnvironment(env());
         p.start(QStringLiteral(MELO_BIN), {QStringLiteral("--splash")});
         QVERIFY(p.waitForStarted(5000));
     }
 
 private slots:
+    void initTestCase() { QVERIFY(config_.isValid()); }
+
+    // the worn theme's splash (SplashChoice.h) is the first thing on screen
+    void showsTheThemesPicture() {
+        QImage pic(96, 40, QImage::Format_ARGB32);
+        pic.fill(QColor(20, 200, 90));
+        const QString path = config_.path() + QStringLiteral("/theme-splash.png");
+        QVERIFY(pic.save(path));
+        choose({{"show", "theme"}, {"image", path}});
+        QCOMPARE(firstFrame(), pic);
+    }
+    // the window takes the size: a picture at half its pixels times scale, a look 560x200 times it
+    void takesTheSize() {
+        QImage pic(200, 80, QImage::Format_ARGB32);
+        pic.fill(QColor(20, 200, 90));
+        const QString path = config_.path() + QStringLiteral("/sized.png");
+        QVERIFY(pic.save(path));
+        choose({{"show", "theme"}, {"image", path}, {"scale", 2}});
+        QVERIFY(!firstFrame().isNull());
+        QVERIFY2(err_.contains("size 200x80"), qPrintable(err_));
+        choose({{"show", "theme"}, {"look", "aurora"}, {"scale", 0.5}});
+        QVERIFY(!firstFrame().isNull());
+        QVERIFY2(err_.contains("size 280x100"), qPrintable(err_));
+        choose({{"show", "theme"}, {"look", "aurora"}});
+        QVERIFY(!firstFrame().isNull());
+        QVERIFY2(err_.contains("size 560x200"), qPrintable(err_));
+    }
+    // a literal size is logical px: 560 x 200 at display scale 2 covers 1120 x 400 device px
+    void takesALiteralSize() {
+        QImage pic(300, 50, QImage::Format_ARGB32);
+        pic.fill(QColor(200, 120, 40));
+        const QString path = config_.path() + QStringLiteral("/literal.png");
+        QVERIFY(pic.save(path));
+        choose({{"show", "theme"}, {"image", path}, {"size", QJsonObject{{"w", 560}, {"h", 200}}}});
+        QVERIFY(!firstFrame().isNull());
+        QVERIFY2(err_.contains("size 560x200, device 560x200"), qPrintable(err_));
+        QVERIFY(!firstFrame(false, QStringLiteral("2")).isNull());
+        QVERIFY2(err_.contains("size 560x200, device 1120x400"), qPrintable(err_));
+        choose({{"show", "theme"}, {"look", "aurora"}, {"size", QJsonObject{{"w", 420}, {"h", 150}}}});
+        QVERIFY(!firstFrame().isNull());
+        QVERIFY2(err_.contains("size 420x150"), qPrintable(err_));
+    }
+    // Actual pixels and device px: one picture px to a device px, and a size after the display scale
+    void takesDevicePixels() {
+        QImage pic(1120, 400, QImage::Format_ARGB32);
+        pic.fill(QColor(40, 160, 220));
+        const QString path = config_.path() + QStringLiteral("/actual.png");
+        QVERIFY(pic.save(path));
+        choose({{"show", "theme"}, {"image", path}, {"size", "actual"}});
+        QVERIFY(!firstFrame(false, QStringLiteral("2")).isNull());
+        QVERIFY2(err_.contains("size 560x200, device 1120x400"), qPrintable(err_));
+        QVERIFY(!firstFrame(false, QStringLiteral("1")).isNull());
+        QVERIFY2(err_.contains("size 1120x400, device 1120x400"), qPrintable(err_));
+        choose({{"show", "theme"}, {"image", path}, {"size", QJsonObject{{"w", 840}, {"h", 300}, {"unit", "device"}}}});
+        QVERIFY(!firstFrame(false, QStringLiteral("2")).isNull());
+        QVERIFY2(err_.contains("size 420x150, device 840x300"), qPrintable(err_));
+    }
+    void showsTheLookTheThemeNames() {
+        choose({{"show", "theme"}, {"look", "aurora"}});
+        const QImage still = QImage(QStringLiteral(MELO_SOURCE_DIR) + QStringLiteral("/src/qml/splash/stills/aurora.webp"))
+                                 .convertToFormat(QImage::Format_ARGB32);
+        QVERIFY(!still.isNull());
+        QCOMPARE(firstFrame(), still);
+    }
+    // a look of the theme's own with no still yet: its own first frame, rendered before showing
+    void showsTheThemesOwnLook() {
+        choose({{"show", "theme"}, {"look", QJsonObject{{"cut", true}, {"parts", QJsonObject{{"tile", "#e04030"}}}}},
+                {"still", config_.path() + QStringLiteral("/none.png")}});
+        const QImage first = firstFrame(true);
+        QVERIFY(!first.isNull());
+        // the tile's red, not one of melo's looks
+        const QColor c = first.pixelColor(first.width() / 10, first.height() / 2);
+        QVERIFY2(c.red() > 200 && c.green() < 100 && c.blue() < 100, qPrintable(c.name()));
+    }
+    void showsNothingWhenOff() {
+        choose({{"show", "off"}});
+        QVERIFY(firstFrame().isNull());
+        choose({{"show", "melo"}});
+        QVERIFY(!firstFrame().isNull());
+    }
+
     void staysUpUntilTold() {
         QProcess p;
         startSplash(p);

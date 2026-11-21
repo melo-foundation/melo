@@ -423,7 +423,8 @@ Item {
             height: view.compact ? Theme.sp(head ? 30 : 26)
                   : head ? Theme.sp(34) : trk ? Theme.sp(byOthers ? 42 : 30) : rel ? Theme.sp(58) : Theme.sp(GridUi.rowH(width))
             // compact: one line, the release's or video's meta after its title
-            readonly property string meta: rel ? Disco.releaseMeta(model) : vid ? Disco.videoMeta(model) : byOthers ? model.channel : ""
+            readonly property string meta: rel ? Disco.releaseMeta(model)
+                                         : Downloads.prefix(model.vid) + (vid ? Disco.videoMeta(model) : byOthers ? model.channel : "")
             radius: Theme.radiusMd
             role: head ? "" : current ? "selected" : ma.containsMouse || playMa.containsMouse ? "hover" : ""
             opacity: vid && !model.playable ? 0.6 : 1
@@ -508,7 +509,8 @@ Item {
                     SkeletonText {
                         visible: !view.compact && (!r.trk || r.byOthers)
                         width: parent.width
-                        text: r.rel ? Disco.releaseMeta(r.model) : r.vid ? Disco.videoMeta(r.model) : r.model.channel
+                        text: r.rel ? Disco.releaseMeta(r.model)
+                              : Downloads.prefix(r.model.vid) + (r.vid ? Disco.videoMeta(r.model) : r.model.channel)
                         ink: "textDim"
                         hoverSource: ma
                         loading: r.ph && !r.trk

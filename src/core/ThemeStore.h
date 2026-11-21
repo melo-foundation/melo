@@ -181,6 +181,11 @@ public:
     // An SVG as a glyph entry: {ok: true, entry: {vb, ink, fill, sw, paths}}
     // or {ok: false, error} — the settings row shows the error as it is.
     Q_INVOKABLE QVariantMap importGlyph(const QString& path) const;
+    // the names of melo's splash looks (<qml>/splash/looks.json)
+    Q_INVOKABLE QStringList splashLooks() const;
+    // A picture or a sound for the theme's splash or startup sound: {ok, ref} with
+    // ref a file URL, or {ok: false, error}
+    Q_INVOKABLE QVariantMap startupFile(const QString& path) const;
 
     // The swatches a theme travels with. An entry applied from a swatch keeps
     // its id as `from`, and a saved or exported theme inlines the ones its
@@ -689,6 +694,7 @@ private:
     // themes() as last built: 13 QML readers each took a deep copy (+32 MB after Settings)
     mutable QVariantList themesCache_;
     mutable bool themesStale_ = true;
+    QString splashDir_;   // <qml>/splash
     QStringList bundledLayouts_;   // layout ids the bundled themes bring
     QList<ListedTheme> userThemes_;
     // a user theme of format 13 or older: the keys pinRoleTree wrote into it at load

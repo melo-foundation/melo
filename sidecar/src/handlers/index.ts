@@ -192,6 +192,9 @@ export function registerHandlers(): void {
 
   // --- Library ---
   method("library/get", () => lib.getLibrary());
+  // every download's state as it changes, and all of them at once for a late reader
+  lib.onDownloadState((s) => notify("download/state", s as unknown as Record<string, unknown>));
+  method("library/downloads", () => lib.downloadsNow());
   method("library/addTrack", ({ track: sent, download }) => {
     // a YouTube Music track's album, artists and year become its tags, not track keys
     const { track, extras } = splitMusicExtras(sent);

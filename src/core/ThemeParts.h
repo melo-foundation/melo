@@ -21,6 +21,7 @@
     "glyphs",
     "barMain", "barNp", "barMini", "barTransition", "barSwapMs",
     "backMain", "backNp", "backMini", "barResize", "floatInset", "floatOffset",
+    "splash", "startSound",
 };
 
 // The parts of a look. Every key in kAppearanceKeys belongs to exactly one
@@ -64,6 +65,9 @@
                                      "backMain", "backNp", "backMini", "barResize", "barSwapMs",
                                      "floatInset", "floatOffset" };
 [[maybe_unused]] static const char* kBackgroundKeys[] = { "background" };
+// What a launch shows and plays before the window: the splash and the startup
+// sound, files carried with the theme (docs/theme-format.md, startup).
+[[maybe_unused]] static const char* kStartupKeys[] = { "splash", "startSound" };
 // How big everything is. Its own part because it is the one people change
 // first and change often, and because "compact" is a choice about size, not
 // about how the window is painted.
@@ -81,5 +85,5 @@
 
 // the parts a theme is made of, in the order the strip shows them
 [[maybe_unused]] static const char* kThemeParts[] = {
-    "palette", "window", "type", "surfaces", "transparency", "behaviour", "size", "background", "controls", "glyphs", "player", "insets",
+    "palette", "window", "type", "surfaces", "transparency", "behaviour", "size", "background", "controls", "glyphs", "player", "insets", "startup",
 };

@@ -210,7 +210,8 @@ function stopTree(child: ChildProcess, grace = true): void {
   }, INT_GRACE_MS).unref();
 }
 
-export interface RunOptions { timeout?: number; maxBuffer?: number }
+// onLine: each whole stdout line as it comes; one it returns true for is not kept in stdout
+export interface RunOptions { timeout?: number; maxBuffer?: number; onLine?: (line: string) => boolean }
 export interface RunResult { stdout: string; stderr: string }
 
 // The best stereo opus, then AAC: Premium's 774/141 where the account has them,
@@ -320,8 +321,14 @@ export function runYtdlp(bin: string, args: string[], opts: RunOptions = {}): Pr
     // decoded across chunks: a character split between two reads stays whole
     child.stdout!.setEncoding("utf8");
     child.stderr!.setEncoding("utf8");
+    let partial = "";
+    const lines = (chunk: string): string => {
+      const all = (partial + chunk).split("\n");
+      partial = all.pop() ?? "";
+      return all.filter((l) => !opts.onLine!(l)).map((l) => l + "\n").join("");
+    };
     const take = (which: "out" | "err") => (chunk: string): void => {
-      if (which === "out") stdout += chunk; else stderr += chunk;
+      if (which === "out") stdout += opts.onLine ? lines(chunk) : chunk; else stderr += chunk;
       if (stdout.length + stderr.length > maxBuffer && !overflow) { overflow = true; stop(); }
     };
     child.stdout!.on("data", take("out"));
@@ -331,6 +338,7 @@ export function runYtdlp(bin: string, args: string[], opts: RunOptions = {}): Pr
       if (timer) clearTimeout(timer);
       finished();
       if (revoked) { reject(new BrowserNotAllowedError(revoked)); return; }
+      if (partial && !(opts.onLine && opts.onLine(partial))) stdout += partial;
       if (code === 0 && !killed) { resolve({ stdout, stderr }); return; }
       const why = overflow ? "output exceeded maxBuffer"
         : killed ? `timed out after ${opts.timeout} ms`

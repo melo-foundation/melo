@@ -8,9 +8,10 @@
 
 #include <functional>
 
-// A theme's pictures: names relative to the theme, the archive that carries a
-// theme with them, and the checks an imported picture passes. A picture is any
-// string under a `src` or `image` key, anywhere in the theme.
+// A theme's pictures and sounds: names relative to the theme, the archive that
+// carries a theme with them, and the checks an imported file passes. A file is any
+// string under a `src` or `image` key, anywhere in the theme; a sound is one
+// named .ogg .oga .opus .mp3 .flac or .wav.
 namespace ThemeAssets {
 
 // Limits on untrusted input, per picture and per theme.
@@ -52,6 +53,10 @@ QJsonObject relativized(const QJsonObject& theme, const QString& dir);
 
 // Empty when `bytes` is a picture melo takes under `name`; otherwise what is wrong.
 QString checkPicture(const QString& name, const QByteArray& bytes);
+bool isSoundName(const QString& name);
+// the same for a sound, and for either by its name
+QString checkSound(const QString& name, const QByteArray& bytes);
+QString checkAsset(const QString& name, const QByteArray& bytes);
 
 // A theme as read, with its pictures by relative name.
 struct Bundle {

@@ -145,7 +145,8 @@ QtObject {
     // ---- a theme tile's menu ----------------------------------------------
     readonly property var partLabels: ({ palette: "Colours", window: "Window", type: "Font", surfaces: "Surfaces",
                                          transparency: "Transparency", background: "Background", controls: "Controls",
-                                         glyphs: "Glyphs", player: "Player bar", insets: "Spacing", borders: "Borders" })
+                                         glyphs: "Glyphs", player: "Player bar", insets: "Spacing", borders: "Borders",
+                                         startup: "Startup" })
     // the parts a tile offers, Borders after Window
     function takeableParts() {
         const l = ThemeBackend.themeParts().slice()

@@ -146,6 +146,26 @@ Item {
             verify(cm.fitWidth([{ label: lab, keys: "Delete" }]) > cm.fitWidth([{ label: lab }]))
             cm.close()
         }
+        // rows with and without keys, reopened with other keys, lay out without a binding loop
+        function test_h_keys_without_a_binding_loop() {
+            failOnWarning(/Binding loop/)
+            cm.close()
+            // rows built while the menu's box is hidden, then shown
+            cm.menuItem.visible = false
+            cm.open(10, 10, [{ label: "Rename", act: () => {} }, { label: "Remove", keys: "Delete", act: () => {} }])
+            wait(30)
+            cm.menuItem.visible = true
+            wait(30)
+            cm.close()
+            cm.open(10, 10, [{ label: "Undo", keys: "Ctrl+Z", act: () => {} }, { label: "Remove", keys: "Backspace", act: () => {} },
+                             { label: "Rename", act: () => {} }])
+            wait(30)
+            let keys = null, label = null
+            function walk(it) { if (it.objectName === "menuKeys" && it.visible && !keys) keys = it; for (const c of it.children) walk(c) }
+            walk(cm.menuItem)
+            verify(keys !== null && keys.width > 0, "the keys show")
+            cm.close()
+        }
         // a right-click menu gets the window's extra entry; a picker opened by a button does not
         function test_f_picker_has_no_extra() {
             cm.close()

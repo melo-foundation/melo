@@ -376,28 +376,41 @@ private slots:
                  QString("USB DAC is not connected. Playing on the system default."));
     }
 
-    // Startup sound: on unless switched off, stored as ui.startupSound
-    void startupSoundRow() {
+    // Splash and Startup sound: Theme's, melo's or Off. The sound's Off is
+    // ui.startupSound; the others pick ui.startupSoundSource.
+    void startupRows() {
         setUp(false);
         std::unique_ptr<QObject> o(make("import QtQuick\nimport \"components\"\nSettingsWindow { }"));
         QVERIFY(o);
         QMetaObject::invokeMethod(o.get(), "open", Q_ARG(QVariant, QVariant(QStringLiteral("general"))));
         QTest::qWait(50);
+        QObject* splashRow = o->findChild<QObject*>("splashRow");
+        QObject* splash = o->findChild<QObject*>("splashSelect");
         QObject* row = o->findChild<QObject*>("startupSoundRow");
-        QVERIFY(row);
-        QVERIFY(shown(row));
+        QObject* sound = o->findChild<QObject*>("startupSoundSelect");
+        QVERIFY(splashRow && splash && row && sound);
+        QVERIFY(shown(splashRow) && shown(row));
+        QCOMPARE(splashRow->property("name").toString(), QString("Splash"));
         QCOMPARE(row->property("name").toString(), QString("Startup sound"));
-        QObject* toggle = nullptr;
-        for (QObject* c : row->findChildren<QObject*>())
-            if (c->metaObject()->indexOfSignal("toggled(bool)") >= 0) { toggle = c; break; }
-        QVERIFY(toggle);
-        QVERIFY(toggle->property("checked").toBool());
-        QMetaObject::invokeMethod(toggle, "toggled", Q_ARG(bool, false));
+        QCOMPARE(splash->property("label").toString(), QString("Theme's"));
+        QCOMPARE(sound->property("label").toString(), QString("Theme's"));
+
+        QMetaObject::invokeMethod(splash, "picked", Q_ARG(QString, QStringLiteral("off")));
+        QCOMPARE(settings_.ui.value("splashSource"), QVariant("off"));
+        QTRY_COMPARE(splash->property("label").toString(), QString("Off"));
+        QMetaObject::invokeMethod(splash, "picked", Q_ARG(QString, QStringLiteral("melo")));
+        QTRY_COMPARE(splash->property("label").toString(), QString("melo's"));
+
+        QMetaObject::invokeMethod(sound, "picked", Q_ARG(QString, QStringLiteral("off")));
         QCOMPARE(settings_.ui.value("startupSound"), QVariant(false));
-        // the switch shows what was saved
-        QTRY_VERIFY(!toggle->property("checked").toBool());
-        QMetaObject::invokeMethod(toggle, "toggled", Q_ARG(bool, true));
-        QTRY_VERIFY(toggle->property("checked").toBool());
+        QTRY_COMPARE(sound->property("label").toString(), QString("Off"));
+        QMetaObject::invokeMethod(sound, "picked", Q_ARG(QString, QStringLiteral("melo")));
+        QCOMPARE(settings_.ui.value("startupSound"), QVariant(true));
+        QCOMPARE(settings_.ui.value("startupSoundSource"), QVariant("melo"));
+        QTRY_COMPARE(sound->property("label").toString(), QString("melo's"));
+        // a switch saved off before shows Off
+        settings_.uiSet("startupSound", false);
+        QTRY_COMPARE(sound->property("label").toString(), QString("Off"));
     }
 
     // What's new: a section per release, newest first, and the three answers

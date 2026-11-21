@@ -26,6 +26,14 @@ function railMark(id, st) {
 function widthFor(width, column, pinning) {
     return pinning ? width + column : width - column
 }
+// The window's size as it opens, Layers unpinned: the saved { w, h } when it
+// holds numbers, else the defaults; at least the minimum, at most the screen
+function sizeFor(saved, defW, defH, minW, minH, maxW, maxH) {
+    const s = saved !== null && typeof saved === "object" ? saved : {}
+    const pick = (v, d) => typeof v === "number" && isFinite(v) && v > 0 ? v : d
+    const fit = (v, lo, hi) => Math.max(lo, hi > lo ? Math.min(v, hi) : v)
+    return { w: fit(pick(s.w, defW), minW, maxW), h: fit(pick(s.h, defH), minH, maxH) }
+}
 // a saved state, each value it cannot hold replaced
 function restore(saved) {
     const s = saved !== null && typeof saved === "object" ? saved : {}

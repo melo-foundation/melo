@@ -801,7 +801,7 @@ Item {
                                    placeholderWidth: Theme.sp(180 + ((rrow.index * 53) % 260)); barHeight: 13
                                    font { pixelSize: Theme.fs(13); weight: Theme.weightMedium; family: Theme.fontFamily } }
                     SkeletonText { width: parent.width
-                                   text: rrow.model.channel
+                                   text: Downloads.prefix(rrow.model.vid) + rrow.model.channel
                                          + SkeletonModel.albumPart(rrow.model)
                                          + (rrow.model.views ? " · " + rrow.model.views : "")
                                          + (rrow.model.age ? " · " + rrow.model.age : "")
@@ -830,7 +830,7 @@ Item {
                     anchors.verticalCenter: parent.verticalCenter
                     spacing: parent.spacing
                     title: rrow.model.title
-                    meta: rrow.model.channel
+                    meta: Downloads.prefix(rrow.model.vid) + rrow.model.channel
                           + SkeletonModel.albumPart(rrow.model)
                           + (rrow.model.duration > 0 ? " · " + view.fmtDur(rrow.model.duration) : "")
                     titleInk: Theme.selInk("text", rrow.sel)

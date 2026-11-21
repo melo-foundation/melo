@@ -1723,11 +1723,29 @@ Window {
                     }
                 }
                 SRow {
+                    themeKey: "splash"
+                    objectName: "splashRow"
+                    name: "Splash"
+                    SSelect { objectName: "splashSelect"
+                              value: (win.uiGen, String(Settings.uiGet("splashSource", "theme")))
+                              options: [{ value: "theme", label: "Theme's" }, { value: "melo", label: "melo's" },
+                                        { value: "off", label: "Off" }]
+                              onPicked: (v) => Settings.uiSet("splashSource", v) }
+                }
+                // Off is the startupSound switch; the other two pick the file
+                SRow {
                     themeKey: "startupSound"
                     objectName: "startupSoundRow"
                     name: "Startup sound"
-                    SToggle { checked: (win.uiGen, Settings.uiGet("startupSound", true) !== false)
-                              onToggled: (v) => Settings.uiSet("startupSound", v) }
+                    SSelect { objectName: "startupSoundSelect"
+                              value: (win.uiGen, Settings.uiGet("startupSound", true) === false ? "off"
+                                      : String(Settings.uiGet("startupSoundSource", "theme")))
+                              options: [{ value: "theme", label: "Theme's" }, { value: "melo", label: "melo's" },
+                                        { value: "off", label: "Off" }]
+                              onPicked: (v) => {
+                                  if (v !== "off") Settings.uiSet("startupSoundSource", v)
+                                  Settings.uiSet("startupSound", v !== "off")
+                              } }
                 }
                 SRow {
                     themeKey: "discordRichPresence"

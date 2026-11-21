@@ -357,6 +357,52 @@ Item {
             compare(layers.mapToItem(null, 0, 0).x, x0)
             verify(!lay.visible)
         }
+        // the editor opens at its own size, never the main window's height; a size the user leaves it at is kept
+        function availH(ed) { return ed.screen ? ed.screen.desktopAvailableHeight : 0 }
+        function test_the_editor_opens_at_its_own_size() {
+            main.height = 900
+            main.editAppearance()
+            const ed = editor()
+            const want = Math.max(ed.minimumHeight, availH(ed) > ed.minimumHeight ? Math.min(Theme.sp(640), availH(ed)) : Theme.sp(640))
+            compare(ed.height, want)
+            main.height = 500
+            ed.visible = false
+            tryVerify(() => editor() === null)
+            main.editAppearance()
+            compare(editor().height, want, "the main window's height is not the editor's")
+            compare(editor().width, Theme.sp(380))
+        }
+        function test_a_resized_editor_keeps_its_size() {
+            const saved = ({})
+            ThemeEdit.store = { uiGet: (k, d) => saved[k] !== undefined ? saved[k] : d,
+                                uiSet: (k, v) => saved[k] = JSON.parse(JSON.stringify(v)) }
+            main.editAppearance()
+            let ed = editor()
+            ed.width = Theme.sp(420); ed.height = Theme.sp(400)
+            tryVerify(() => saved.editorSize !== undefined && saved.editorSize.h === Math.round(Theme.sp(400)), 2000)
+            compare(saved.editorSize.w, Math.round(Theme.sp(420)))
+            // pinned, the size kept is the window less the Layers column
+            ThemeEdit.pin()
+            compare(ed.width, Theme.sp(420) + Theme.sp(220))
+            wait(600)
+            compare(saved.editorSize.w, Math.round(Theme.sp(420)))
+            ed.visible = false
+            tryVerify(() => editor() === null)
+            ThemeEdit.apply({ panel: "look", pinned: false, last: "look" })
+            main.editAppearance()
+            ed = editor()
+            compare(ed.height, Theme.sp(400))
+            compare(ed.width, Theme.sp(420))
+            // a saved size past the screen opens within it
+            if (availH(ed) > 0) {
+                ed.visible = false
+                tryVerify(() => editor() === null)
+                saved.editorSize = { w: 300, h: 100000 }
+                main.editAppearance()
+                compare(editor().height, availH(editor()))
+                compare(editor().width, Theme.sp(320), "never under the minimum")
+            }
+        }
         function test_panel_and_pin_survive_reopen() {
             const saved = ({})
             // the stubs have no Settings: a stand-in store; rail.sh reads the real one

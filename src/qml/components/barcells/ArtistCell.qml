@@ -12,7 +12,8 @@ SkeletonText {
     loading: !PlayerState.hasTrack
     shimmer: PlayerState.loading
     placeholderWidth: 80; barHeight: 9
-    text: PlayerState.hasTrack ? PlayerState.trackChannel : ""
+    // its download's mark first, as every other place the track shows
+    text: PlayerState.hasTrack ? Downloads.prefix(PlayerState.currentTrack.id) + PlayerState.trackChannel : ""
     ink: host.inkOr("textDim")
     font { pixelSize: Theme.fs(host.doc.size || 11); family: Theme.fontFamily; weight: Theme.weightBase }
     TextMetrics { id: metrics; font: artist.font; text: artist.text }

@@ -119,6 +119,11 @@ private slots:
         put(src_.path() + "/elsewhere/face.png", png());
         put(themes() + "/abs-own.json",
             QJsonDocument(theme("abs-own", QUrl::fromLocalFile(src_.path() + "/elsewhere/face.png").toString())).toJson());
+        // and a sound elsewhere
+        put(src_.path() + "/elsewhere/chime.ogg", ogg());
+        QJsonObject withSound = startupTheme("", QUrl::fromLocalFile(src_.path() + "/elsewhere/chime.ogg").toString());
+        withSound["id"] = "abs-sound";
+        put(themes() + "/abs-sound.json", QJsonDocument(withSound).toJson());
         sidecar_ = new SidecarService(this);
         settings_ = new SettingsStore(sidecar_, this);
         store_ = new ThemeStore(settings_, this);
@@ -291,6 +296,111 @@ private slots:
         QVERIFY(QFile::exists(themes() + "/" + id + "/keys/rest@2x.png"));
         QCOMPARE(buttonSrc(read(themes() + "/" + id + ".json")["palette"].toObject().toVariantMap()),
                  QString("keys/rest.png"));
+    }
+
+    // The splash and the startup sound go everywhere the theme goes: import,
+    // the worn settings, Save as, export and back.
+    static QByteArray ogg() { return QByteArray("OggS") + QByteArray(60, '\x01'); }
+    static QJsonObject startupTheme(const QString& image, const QString& sound) {
+        QJsonObject t = theme("startup", "#ffffff");
+        t["palette"] = QJsonObject{{"window", "#101010"}};
+        t["settings"] = QJsonObject{
+            {"splash", QJsonObject{{"image", image},
+                                   {"look", QJsonObject{{"cut", true}, {"parts", QJsonObject{{"tile", "#ff2020"}}}}}}},
+            {"startSound", QJsonObject{{"src", sound}}}};
+        return t;
+    }
+    static QString splashImage(const QJsonObject& t) {
+        return t["settings"].toObject()["splash"].toObject()["image"].toString();
+    }
+    static QString soundSrc(const QJsonObject& t) {
+        return t["settings"].toObject()["startSound"].toObject()["src"].toString();
+    }
+    void startupKeysTravelWithTheTheme() {
+        const QString id = importBytes("startup.melotheme",
+            archive(startupTheme("splash.png", "sounds/start.ogg"), {{"splash.png", png(32, 12)}, {"sounds/start.ogg", ogg()}}));
+        QVERIFY2(!id.isEmpty(), qPrintable(store_->lastError()));
+        const QString own = themes() + "/" + id;
+        QVERIFY(QFile::exists(own + "/splash.png"));
+        QVERIFY(QFile::exists(own + "/sounds/start.ogg"));
+        const QJsonObject file = read(themes() + "/" + id + ".json");
+        QCOMPARE(splashImage(file), QString("splash.png"));
+        QCOMPARE(soundSrc(file), QString("sounds/start.ogg"));
+        QCOMPARE(file["settings"].toObject()["splash"].toObject()["look"].toObject()["parts"].toObject()["tile"].toString(),
+                 QString("#ff2020"));
+
+        // worn: the settings name the files in the theme's folder
+        store_->setActive(id);
+        QCOMPARE(store_->settings().value("splash").toMap().value("image").toString(),
+                 QUrl::fromLocalFile(own + "/splash.png").toString());
+        QCOMPARE(store_->settings().value("startSound").toMap().value("src").toString(),
+                 QUrl::fromLocalFile(own + "/sounds/start.ogg").toString());
+
+        // Save as keeps copies of its own
+        const QString copy = store_->saveThemeAs("Startup copy", {});
+        QVERIFY(!copy.isEmpty());
+        QVERIFY(QFile::exists(themes() + "/" + copy + "/splash.png"));
+        QVERIFY(QFile::exists(themes() + "/" + copy + "/sounds/start.ogg"));
+        const QJsonObject copied = read(themes() + "/" + copy + ".json");
+        QCOMPARE(splashImage(copied), QString("splash.png"));
+        QCOMPARE(soundSrc(copied), QString("sounds/start.ogg"));
+
+        // export carries both, and imports as the same theme
+        QVERIFY(store_->exportTheme(id, src_.path() + "/startup-out.melotheme"));
+        QFile f(src_.path() + "/startup-out.melotheme");
+        QVERIFY(f.open(QIODevice::ReadOnly));
+        const ZipReader z(f.readAll());
+        QVERIFY(z.entryNames().contains("splash.png"));
+        QVERIFY(z.entryNames().contains("sounds/start.ogg"));
+        QCOMPARE(z.read("sounds/start.ogg"), ogg());
+        const QJsonObject out = QJsonDocument::fromJson(z.read("theme.json")).object();
+        QCOMPARE(out["settings"].toObject()["splash"], file["settings"].toObject()["splash"]);
+        QCOMPARE(out["settings"].toObject()["startSound"], file["settings"].toObject()["startSound"]);
+        const QString back = store_->importTheme(src_.path() + "/startup-out.melotheme");
+        QVERIFY2(!back.isEmpty(), qPrintable(store_->lastError()));
+        QCOMPARE(read(themes() + "/" + back + ".json")["settings"], file["settings"]);
+        store_->setActive("abs-own");
+        // a theme without them: melo's
+        QVERIFY(store_->settings().value("splash").toMap().isEmpty());
+        QVERIFY(store_->settings().value("startSound").toMap().isEmpty());
+        for (const QString& i : {id, copy, back}) store_->deleteTheme(i);
+    }
+
+    // A file picked in the editor is the theme's once saved: the original can go.
+    void aPickedStartupFileIsKeptByTheTheme() {
+        const QString orig = src_.path() + "/picked/bell.ogg";
+        put(orig, ogg());
+        const QVariantMap r = store_->startupFile(orig);
+        QVERIFY2(r.value("ok").toBool(), qPrintable(r.value("error").toString()));
+        QVERIFY(!store_->startupFile(src_.path() + "/elsewhere/face.png").value("ref").toString().isEmpty());
+        put(src_.path() + "/picked/fake.ogg", "<html>");
+        QVERIFY(!store_->startupFile(src_.path() + "/picked/fake.ogg").value("ok").toBool());
+        store_->setActive("custom-rel");
+        store_->setThemeSetting("startSound", QVariantMap{{"src", r.value("ref")}});
+        const QString id = store_->saveThemeAs("Picked", {});
+        QVERIFY(!id.isEmpty());
+        QFile::remove(orig);
+        QVERIFY(QFile::exists(themes() + "/" + id + "/bell.ogg"));
+        QCOMPARE(soundSrc(read(themes() + "/" + id + ".json")), QString("bell.ogg"));
+        store_->setActive("abs-own");
+        store_->deleteTheme(id);
+    }
+
+    // a sound of your own elsewhere goes under sounds/; a sound in name only is refused
+    void aSoundIsCheckedAndCopiedIn() {
+        QVERIFY(store_->exportTheme("abs-sound", src_.path() + "/sound-out.melotheme"));
+        QFile f(src_.path() + "/sound-out.melotheme");
+        QVERIFY(f.open(QIODevice::ReadOnly));
+        const ZipReader z(f.readAll());
+        QVERIFY(z.entryNames().contains("sounds/chime.ogg"));
+        QCOMPARE(soundSrc(QJsonDocument::fromJson(z.read("theme.json")).object()), QString("sounds/chime.ogg"));
+
+        QVERIFY(importBytes("fake.melotheme",
+            archive(startupTheme("", "start.ogg"), {{"start.ogg", "<html>"}})).isEmpty());
+        QVERIFY2(store_->lastError().contains("is not a sound"), qPrintable(store_->lastError()));
+        QVERIFY(ThemeAssets::checkSound("a.wav", QByteArrayLiteral("RIFF\0\0\0\0WAVEfmt ")).isEmpty());
+        QVERIFY(ThemeAssets::checkSound("a.mp3", QByteArray("ID3\x04")).isEmpty());
+        QVERIFY(!ThemeAssets::checkSound("a.txt", ogg()).isEmpty());
     }
 
     void theAllColoursShiftBakesThePictures() {

@@ -24,6 +24,14 @@ TestCase {
         compare(W.pin({ panel: "layers", pinned: false, last: "glyphs" }).panel, "glyphs")
         compare(JSON.stringify(W.restore({ panel: "glyphs", pinned: false, last: "glyphs" })), JSON.stringify({ panel: "glyphs", pinned: false, last: "glyphs" }))
     }
+    // its own size: the saved one when it holds numbers, else the defaults; within the minimum and the screen
+    function test_sizeFor() {
+        compare(JSON.stringify(W.sizeFor(null, 380, 640, 320, 360, 1920, 1000)), JSON.stringify({ w: 380, h: 640 }))
+        compare(JSON.stringify(W.sizeFor({ w: 500, h: 700 }, 380, 640, 320, 360, 1920, 1000)), JSON.stringify({ w: 500, h: 700 }))
+        compare(JSON.stringify(W.sizeFor({ w: "x", h: -4 }, 380, 640, 320, 360, 1920, 1000)), JSON.stringify({ w: 380, h: 640 }))
+        compare(JSON.stringify(W.sizeFor({ w: 100, h: 5000 }, 380, 640, 320, 360, 1920, 1000)), JSON.stringify({ w: 320, h: 1000 }))
+        compare(JSON.stringify(W.sizeFor(null, 380, 640, 320, 360, 0, 0)), JSON.stringify({ w: 380, h: 640 }), "no screen known")
+    }
     function test_restore_keeps_a_good_state() {
         compare(JSON.stringify(W.restore({ panel: "layers", pinned: false, last: "layout" })), JSON.stringify({ panel: "layers", pinned: false, last: "layout" }))
         compare(JSON.stringify(W.restore({ panel: "theme", pinned: "yes", last: "layers" })), JSON.stringify({ panel: "theme", pinned: false, last: "look" }))

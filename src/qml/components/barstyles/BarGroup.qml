@@ -92,6 +92,7 @@ Row {
         case "like":  return Likes.playingLiked
         case "dislike": return Likes.playingDisliked
         case "subscribe": return subscribed
+        case "download": return PlayerState.hasTrack && Downloads.mark(PlayerState.currentTrack.id) === "active"
         }
         return false
     }
@@ -103,6 +104,7 @@ Row {
         if (id === "shuffle") return Player.radioStarting || Queue.count - Queue.currentIndex > 2
         // as the track menu's Download: a library track not yet downloaded
         if (id === "download") return PlayerState.hasTrack && inLibrary && !downloaded
+                                      && Downloads.mark(PlayerState.currentTrack.id) !== "active"
         if (id === "lyrics") return PlayerState.hasTrack && !(bar && bar.lyricsMissing === true)
         if (id === "like" || id === "dislike") return Likes.playingId.length > 0
         if (id === "channel") return creator !== null && CreatorNav.available

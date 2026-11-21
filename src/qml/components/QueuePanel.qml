@@ -428,7 +428,7 @@ Rectangle {
                             }
                             ScrollText {
                                 width: parent.width
-                                text: row.model.channel
+                                text: Downloads.prefix(row.model.trackId) + row.model.channel
                                       + (row.model.duration > 0 ? " · " + panel.fmtDur(row.model.duration) : "")
                                 ink: Theme.selInk("textDim", row.sel)
                                 hoverSource: rowMa

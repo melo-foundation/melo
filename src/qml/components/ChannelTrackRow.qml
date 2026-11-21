@@ -36,7 +36,8 @@ Surface {
     // plays only once the row has room for them beside the title; the length always
     readonly property bool roomForPlays: width >= Theme.sp(compact ? 520 : 600)
     readonly property string artistLine: artists.length ? artists.map((a) => a.name).join(", ") : byline
-    readonly property string meta: [artistLine, album].filter((s) => s.length).join(" · ")
+    // its download's mark first, as on every track
+    readonly property string meta: Downloads.prefix(videoId) + [artistLine, album].filter((s) => s.length).join(" · ")
 
     height: Theme.sp(compact ? 26 : GridUi.rowH(width))
     readonly property string themeElement: "listRow"

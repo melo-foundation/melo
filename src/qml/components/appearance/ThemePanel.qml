@@ -4,8 +4,8 @@ import ".."
 import "../.."
 import "presetrows.js" as PresetRows
 
-// The whole theme: its colour and transparency presets, advanced entries, tints
-// and the shift over every colour.
+// The whole theme: its colour and transparency presets, advanced entries, tints,
+// the shift over every colour, and its splash and startup sound.
 Flickable {
     id: tp
     property var ed: null
@@ -83,6 +83,125 @@ Flickable {
         if (custom) rows.push({ label: String(custom.name), check: custom.picked === true, rule: true,
                                 act: () => ThemeBackend.pickCustomColours(String(custom.mode || "")) })
         tp.ed.openAt(from, rows)
+    }
+
+    // ---- startup: the splash and the startup sound (theme-format.md, startup) ----
+    readonly property var splash: { const v = ThemeBackend.authoredSettings.splash; return v && typeof v === "object" ? v : ({}) }
+    readonly property var startSound: { const v = ThemeBackend.authoredSettings.startSound; return v && typeof v === "object" ? v : ({}) }
+    function fileName(ref) { return decodeURIComponent(String(ref).split("/").pop()) }
+    function splashLabel() {
+        const l = tp.splash.look
+        if (typeof l === "string" && l.length) return l
+        if (l && typeof l === "object") return "Theme colours"
+        if (typeof tp.splash.image === "string" && tp.splash.image.length) return tp.fileName(tp.splash.image)
+        return "melo's"
+    }
+    // the lockup in the theme's own entries: they may move
+    function colourLook() {
+        const p = ThemeBackend.palette
+        return { name: "theme", cut: true, parts: { tile: p.accent || "#3060ff", glyph: p.text || "#ffffff", wordmark: p.text || "#ffffff" } }
+    }
+    function splashMenu(from) {
+        const rows = [{ label: "melo's", check: tp.splashLabel() === "melo's", act: () => AppearanceDraft.setKey("splash", {}) },
+                      { label: "Theme colours", act: () => AppearanceDraft.setKey("splash", { look: tp.colourLook() }) },
+                      { label: "Picture…", act: () => Portal.openFile("editor-splash", "Splash picture", "Images",
+                                                                       ["*.png", "*.webp", "*.jpg", "*.jpeg", "*.gif", "*.bmp", "*.svg"], false) }]
+        ThemeBackend.splashLooks().forEach((n, i) => rows.push({ label: n, rule: i === 0, check: tp.splash.look === n,
+                                                                 act: () => AppearanceDraft.setKey("splash", tp.sized({ look: n })) }))
+        tp.ed.openAt(from, rows)
+    }
+    // the splash's size: 100% is the picture at half its pixels, a look at 560x200
+    readonly property var splashScales: [0.5, 0.75, 1, 1.25, 1.5, 2]
+    readonly property real splashScale: typeof tp.splash.scale === "number" && tp.splash.scale > 0 ? tp.splash.scale : 1
+    // a new splash keeps the size picked
+    function sized(o) {
+        if (tp.literal) o.size = JSON.parse(JSON.stringify(tp.literal))
+        else if (tp.splash.size === "actual" && o.image) o.size = "actual"
+        else if (tp.splashScale !== 1) o.scale = tp.splashScale
+        return o
+    }
+    function scaleMenu(from) {
+        const rows = tp.splashScales.map((k) => ({ label: Math.round(k * 100) + "%",
+            check: !tp.literal && !tp.actual && Math.abs(tp.splashScale - k) < 0.001,
+            act: () => {
+                const sp = JSON.parse(JSON.stringify(tp.splash))
+                delete sp.size
+                if (k === 1) delete sp.scale; else sp.scale = k
+                AppearanceDraft.setKey("splash", sp)
+            } }))
+        // a picture one picture pixel to a device pixel, as image viewers' actual size
+        if (tp.isPicture) rows.push({ label: "Actual pixels", rule: true, check: tp.actual, act: () => {
+            const sp = JSON.parse(JSON.stringify(tp.splash))
+            delete sp.scale
+            sp.size = "actual"
+            AppearanceDraft.setKey("splash", sp)
+        } })
+        tp.ed.openAt(from, rows)
+    }
+    // A literal size, in logical px (before the display scale) or device px (after it):
+    // it takes the place of scale. The natural size: a picture's half pixels, a look's 560 x 200.
+    Image { id: natImg; visible: false; asynchronous: false; source: typeof tp.splash.image === "string" ? tp.splash.image : "" }
+    readonly property bool isPicture: typeof tp.splash.image === "string" && tp.splash.image.length > 0 && !tp.splash.look
+    readonly property size pictureSize: natImg.status === Image.Ready && natImg.implicitWidth > 0
+                                        ? Qt.size(natImg.implicitWidth, natImg.implicitHeight) : Qt.size(1120, 400)
+    readonly property size natural: tp.isPicture ? Qt.size(tp.pictureSize.width / 2, tp.pictureSize.height / 2) : Qt.size(560, 200)
+    readonly property var literal: { const v = tp.splash.size; return v && typeof v === "object" && v.w > 0 && v.h > 0 ? v : null }
+    readonly property bool actual: tp.splash.size === "actual" && tp.isPicture
+    readonly property real dpr: Screen.devicePixelRatio > 0 ? Screen.devicePixelRatio : 1
+    // the unit the fields show: the literal size's, else the one last picked
+    property string unitPick: "px"
+    readonly property string sizeUnit: tp.literal ? (tp.literal.unit === "device" ? "device" : "px") : tp.unitPick
+    readonly property size shownSize: {
+        const k = tp.sizeUnit === "device" ? tp.dpr : 1
+        if (tp.literal) return Qt.size(tp.literal.w, tp.literal.h)
+        if (tp.actual) return Qt.size(Math.round(tp.pictureSize.width / tp.dpr * k), Math.round(tp.pictureSize.height / tp.dpr * k))
+        return Qt.size(Math.round(tp.natural.width * tp.splashScale * k), Math.round(tp.natural.height * tp.splashScale * k))
+    }
+    // W and H move together until unlinked; a size off the natural aspect starts unlinked
+    property bool sizeLinked: true
+    onLiteralChanged: if (tp.literal) tp.sizeLinked = Math.abs(tp.literal.w / tp.literal.h - tp.natural.width / tp.natural.height) < 0.02
+    function writeSize(w, h, unit) {
+        const sp = JSON.parse(JSON.stringify(tp.splash))
+        delete sp.scale
+        sp.size = unit === "device" ? { w: w, h: h, unit: "device" } : { w: w, h: h }
+        AppearanceDraft.setKey("splash", sp)
+    }
+    function setSide(side, text) {
+        const n = Math.round(Number(String(text).trim()))
+        if (!(n >= 16 && n <= 8192)) return false
+        const ar = tp.natural.width / tp.natural.height
+        let w = tp.shownSize.width, h = tp.shownSize.height
+        if (side === "w") { w = n; if (tp.sizeLinked) h = Math.max(16, Math.round(n / ar)) }
+        else { h = n; if (tp.sizeLinked) w = Math.max(16, Math.round(n * ar)) }
+        tp.writeSize(w, h, tp.sizeUnit)
+        return true
+    }
+    // the same size in the other unit
+    function setUnit(unit) {
+        if (unit === tp.sizeUnit) return
+        const k = unit === "device" ? tp.dpr : 1 / tp.dpr
+        const w = Math.round(tp.shownSize.width * k), h = Math.round(tp.shownSize.height * k)
+        tp.unitPick = unit
+        if (tp.literal) tp.writeSize(w, h, unit)
+    }
+    function unitMenu(from) {
+        tp.ed.openAt(from, [{ label: "px", check: tp.sizeUnit === "px", act: () => tp.setUnit("px") },
+                            { label: "device px", check: tp.sizeUnit === "device", act: () => tp.setUnit("device") }])
+    }
+    function soundMenu(from) {
+        tp.ed.openAt(from, [{ label: "melo's", act: () => AppearanceDraft.setKey("startSound", {}) },
+                            { label: "File…", act: () => Portal.openFile("editor-start-sound", "Startup sound", "Sounds",
+                                                                         ["*.ogg", "*.oga", "*.opus", "*.mp3", "*.flac", "*.wav"], false) }])
+    }
+    Connections {
+        target: typeof Portal !== "undefined" ? Portal : null
+        function onPicked(tag, paths) {
+            if ((tag !== "editor-splash" && tag !== "editor-start-sound") || !paths.length) return
+            const r = ThemeBackend.startupFile(paths[0]) || ({})
+            if (!r.ok) { tp.ed.say("Could not use " + tp.fileName(paths[0]) + ": " + String(r.error || "unreadable")); return }
+            if (tag === "editor-splash") AppearanceDraft.setKey("splash", { image: r.ref })
+            else AppearanceDraft.setKey("startSound", { src: r.ref })
+        }
     }
 
     Column {
@@ -169,5 +288,37 @@ Flickable {
             }
         }
         TintShiftRows { all: true; menu: tp.ed.menu }
+
+        Rectangle { width: parent.width; height: 1; color: Theme.border }
+        ARow {
+            objectName: "rowSplash"
+            label: "Splash"
+            valueShown: false
+            controlWidth: Theme.sp(150)
+            SelectHead {
+                id: splashSel
+                objectName: "editorSplash"
+                anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
+                width: Theme.sp(150); height: Theme.sp(24)
+                label: tp.splashLabel()
+                menu: tp.ed.menu
+                onClicked: tp.splashMenu(splashSel)
+            }
+        }
+        ARow {
+            objectName: "rowStartSound"
+            label: "Startup sound"
+            valueShown: false
+            controlWidth: Theme.sp(150)
+            SelectHead {
+                id: soundSel
+                objectName: "editorStartSound"
+                anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
+                width: Theme.sp(150); height: Theme.sp(24)
+                label: typeof tp.startSound.src === "string" && tp.startSound.src.length ? tp.fileName(tp.startSound.src) : "melo's"
+                menu: tp.ed.menu
+                onClicked: tp.soundMenu(soundSel)
+            }
+        }
     }
 }

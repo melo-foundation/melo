@@ -3305,7 +3305,9 @@ Window {
         miniCutR = on ? Math.max(0, miniShape.intrusion("right", 0, miniWin.height)) : 0
 
     }
-    Connections { target: miniShape; function onShapeApplied() { root.readMiniCuts() } }
+    // after the turn: the cut pads the bar, the bar sets the window's height and the
+    // height re-applies the shape, so a read inside the apply re-enters the bar's layout
+    Connections { target: miniShape; function onShapeApplied() { Qt.callLater(root.readMiniCuts) } }
     ClickThroughBadge {
         id: mainClickBadge
         // "title": in the title row, left of its buttons

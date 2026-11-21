@@ -271,7 +271,7 @@ Item {
                                    font { pixelSize: Theme.fs(13); weight: Theme.weightMedium; family: Theme.fontFamily } }
                     SkeletonText { width: parent.width
                                    // views and age come down with every result
-                                   text: row.model.channel
+                                   text: (row.model.isPlaylist ? "" : Downloads.prefix(row.model.vid)) + row.model.channel
                                          + SkeletonModel.albumPart(row.model)
                                          + (row.model.views ? " · " + row.model.views : "")
                                          + (row.model.age ? " · " + row.model.age : "")
@@ -338,7 +338,7 @@ Item {
                     text: row.model.isPlaylist
                           ? row.model.channel + " · " + SkeletonModel.playlistLabel(row.model, false)
                             + (row.model.duration > 0 ? " · " + view.fmtDur(row.model.duration) : "")
-                          : row.model.channel
+                          : Downloads.prefix(row.model.vid) + row.model.channel
                             + SkeletonModel.albumPart(row.model)
                             + (row.model.duration > 0 ? " · " + view.fmtDur(row.model.duration) : "")
                     ink: "textDim"

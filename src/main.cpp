@@ -84,6 +84,7 @@ static void onQuitSignal(int sig) {
 #include "SidecarService.h"
 #include "StableQmlDir.h"
 #include "Splash.h"
+#include "SplashSync.h"
 #include "SingleInstance.h"
 #include "LogClock.h"
 #include "NodeBootstrap.h"
@@ -555,9 +556,11 @@ int main(int argc, char** argv) {
     }
 #endif
 
-    // up until the window shows (Splash.h); MELO_NO_SPLASH=1 turns it off
+    // up until the window shows (Splash.h); MELO_NO_SPLASH=1 or Splash Off turns it off
     SplashLauncher splash;
-    if (!smoke && gstCheckDir.isEmpty() && !qEnvironmentVariableIsSet("MELO_NO_SPLASH")) splash.start();
+    if (!smoke && gstCheckDir.isEmpty() && !qEnvironmentVariableIsSet("MELO_NO_SPLASH")
+            && SplashChoice::read(meloConfigDir()).value(QLatin1String("show")).toString() != QLatin1String("off"))
+        splash.start();
 
     // After the splash: with no registry yet (a first start) this scans every
     // shipped GStreamer plugin (scripts/gst-plugins.txt)
@@ -1014,11 +1017,42 @@ int main(int argc, char** argv) {
     StartupSound startupSound;
     const auto playStartupSound = [&] {
         if (smoke) return;
-        QFile f(QStringLiteral(":/melo/sounds/startup.mp3"));
-        if (!f.open(QIODevice::ReadOnly)) return;
-        startupSound.start(settings.uiGet(QString::fromLatin1(StartupSound::kSettingKey)), f.readAll(),
+        // the worn theme's under Theme's, else melo's
+        const bool theirs = settings.uiGet(QString::fromLatin1(SplashChoice::kSoundKey)).toString() != QLatin1String("melo");
+        QByteArray bytes = theirs ? StartupSound::themeSound(themeStore.settings().value(QStringLiteral("startSound"))) : QByteArray();
+        if (bytes.isEmpty()) {
+            QFile f(QStringLiteral(":/melo/sounds/startup.mp3"));
+            if (!f.open(QIODevice::ReadOnly)) return;
+            bytes = f.readAll();
+        } else {
+            std::fprintf(stderr, "[%9.1f] [audio] startup sound: the theme's\n", meloLogMs());
+        }
+        startupSound.start(settings.uiGet(QString::fromLatin1(StartupSound::kSettingKey)), bytes,
                            engine.makeOutputSink(audioDevices.createPlayingSink()), engine.masterGain());
     };
+    // <config>/splash.json follows the worn theme's splash and the Splash setting;
+    // a theme look's still renders in a splash process of its own, for the next start
+    SplashSync splashSync(&themeStore, &settings, meloConfigDir(),
+                          [&app](const QString& still, std::function<void(bool)> done) {
+        auto* p = new QProcess(&app);
+        QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
+        // offscreen, Qt Quick takes its software adaptation unless told otherwise
+        env.insert(QStringLiteral("QT_QPA_PLATFORM"), QStringLiteral("offscreen"));
+        env.insert(QStringLiteral("QT_QUICK_BACKEND"), QStringLiteral("rhi"));
+        env.insert(QStringLiteral("QSG_RHI_BACKEND"), QStringLiteral("opengl"));
+        env.insert(QStringLiteral("MELO_CONFIG_DIR"), meloConfigDir());
+        p->setProcessEnvironment(env);
+        p->setStandardOutputFile(QProcess::nullDevice());
+        p->setStandardErrorFile(QProcess::nullDevice());
+        QObject::connect(p, &QProcess::finished, &app, [p, done](int code, QProcess::ExitStatus st) {
+            p->deleteLater();
+            done(st == QProcess::NormalExit && code == 0);
+        });
+        p->start(selfLaunchPath(QCoreApplication::applicationFilePath(), qEnvironmentVariable("SHARUN_DIR")),
+                 {QStringLiteral("--splash"), QStringLiteral("--still=") + still});
+    });
+    // once settled: the file is for the next start
+    if (!smoke) QTimer::singleShot(2000, &app, [&splashSync] { splashSync.sync(); });
     // the splash goes with the first frame that shows the window's content
     if (auto* win = qobject_cast<QQuickWindow*>(qml.rootObjects().value(0))) {
         auto* shown = new QMetaObject::Connection;

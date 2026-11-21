@@ -43,6 +43,8 @@ case "$1" in
   stubborn) d="$TMPDIR/yt_dlptest$$"; mkdir -p "$d"; echo x > "$d/temporary.sqlite"; trap '' INT TERM
             echo "$$ $d" > "$2"; while :; do sleep 0.05; done ;;
   args) printf '%s\n' "\${all[@]}"; echo ---; exit 0 ;;
+  # progress lines as --newline writes them, one split across two writes, then a result
+  progress) printf 'melo-progress 1 4\nmelo-pro'; sleep 0.2; printf 'gress 4 4\nresult line\nmelo-progress 9 9'; exit 0 ;;
   # a check mark and an e-acute, each split across two writes
   split) printf '\\xe2\\x9c'; sleep 0.2; printf '\\x93\\n'; printf '\\xc3' >&2; sleep 0.2; printf '\\xa9\\n' >&2; exit 0 ;;
   --config-locations) printf '%s\n' "\${all[@]}"; echo ---; cat; exit 0 ;;
@@ -97,6 +99,15 @@ esac`);
     expect(argv).not.toContain("VD");
     expect(argv.trim().split("\n")).toEqual(["--ignore-config", "--no-plugin-dirs", "--config-locations", "-", "args", "-j"]);
     expect(stdin.trim()).toBe("--extractor-args 'youtube:po_token=web.gvs+SECRET;visitor_data=VD'");
+  });
+
+  it("hands stdout over a line at a time, keeping only the lines it is not given", async () => {
+    const seen: string[] = [];
+    const { stdout } = await runYtdlp(fake, ["progress"], {
+      onLine: (l) => { if (!l.startsWith("melo-progress")) return false; seen.push(l); return true; },
+    });
+    expect(seen).toEqual(["melo-progress 1 4", "melo-progress 4 4", "melo-progress 9 9"]);
+    expect(stdout).toBe("result line\n");
   });
 
   it("reads a character split across two chunks whole", async () => {

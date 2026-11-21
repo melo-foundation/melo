@@ -70,8 +70,12 @@ QJsonObject normalisedBuiltIn(const QJsonObject& in, QStringList* problems) {
     for (const char* k : kSizeKeys) app.insert(QLatin1String(k));
     for (const char* k : kBehaviourKeys) app.insert(QLatin1String(k));
     for (const QString& k : app) if (s.contains(k)) bad << QStringLiteral("settings.%1: an app setting").arg(k);
+    // a built-in carries no startup part: melo's splash and sound are its own
+    QSet<QString> optional;
+    for (const char* k : kStartupKeys) optional.insert(QLatin1String(k));
     for (const char* k : kAppearanceKeys)
-        if (!app.contains(QLatin1String(k)) && !s.contains(QLatin1String(k))) bad << QStringLiteral("settings.%1: missing").arg(QLatin1String(k));
+        if (!app.contains(QLatin1String(k)) && !optional.contains(QLatin1String(k)) && !s.contains(QLatin1String(k)))
+            bad << QStringLiteral("settings.%1: missing").arg(QLatin1String(k));
     if (s.contains(QLatin1String("menuBlur")) && !s.value(QLatin1String("menuBlur")).isBool()) bad << QStringLiteral("settings.menuBlur: not a bool");
     if (problems) *problems = bad;
     return t;
@@ -844,7 +848,7 @@ static QJsonObject stacked(const QJsonObject& doc) {
 // The parts a theme may carry, the format's list; ThemeStore's kThemeParts
 // must say the same, and tst_themekeys checks that it does
 QStringList partKinds() {
-    return {"palette", "window", "type", "surfaces", "transparency", "behaviour", "size", "background", "controls", "glyphs", "player", "insets"};
+    return {"palette", "window", "type", "surfaces", "transparency", "behaviour", "size", "background", "controls", "glyphs", "player", "insets", "startup"};
 }
 static bool hasOwnPart(const QJsonObject& theme, const QString& part, const QMap<QString, QStringList>& keysOfPart) {
     if (part == QLatin1String("palette")) return !theme["palette"].toObject().isEmpty();

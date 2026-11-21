@@ -556,7 +556,7 @@ Item {
                                    font { pixelSize: Theme.fs(13); weight: Theme.weightMedium; family: Theme.fontFamily } }
                     SkeletonText { width: parent.width
                                    // views and age arrive with every row
-                                   text: row.model.channel
+                                   text: Downloads.prefix(row.model.vid) + row.model.channel
                                          + (row.model.views ? " · " + row.model.views : "")
                                          + (row.model.age ? " · " + row.model.age : "")
                                    ink: Theme.selInk("textDim", row.active)
@@ -600,7 +600,7 @@ Item {
                     visible: list.compact
                     anchors.verticalCenter: parent.verticalCenter
                     width: Math.max(0, parent.width - 22 - parent.spacing * 2 - pcTitle.width)
-                    text: row.model.channel
+                    text: Downloads.prefix(row.model.vid) + row.model.channel
                           + (row.model.duration > 0 ? " · " + view.fmtDur(row.model.duration) : "")
                     ink: Theme.selInk("textDim", row.active)
                     hoverSource: ma

@@ -34,6 +34,8 @@ Item {
     }
     readonly property string title: track ? (track.title || "") : ""
     readonly property string channel: track ? (track.channel || "") : ""
+    // the artist line as shown: the track's download first, as everywhere
+    readonly property string shownChannel: (track && track.id ? Downloads.prefix(track.id) : "") + channel
     readonly property var info: PlayerState.trackInfo
 
     property int tab: 0             // 0 info, 1 lyrics — the record's column

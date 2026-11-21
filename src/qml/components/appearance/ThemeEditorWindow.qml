@@ -21,6 +21,7 @@ MeloWindow {
     modality: Qt.NonModal
     resizable: true
     width: Theme.sp(380)
+    height: Theme.sp(640)
     minimumWidth: ed.wide ? W.widthFor(Theme.sp(320), ed.column, true) : Theme.sp(320)
     minimumHeight: Theme.sp(360)
     property var hostWindow: null      // melo's main window, for placing beside it
@@ -63,14 +64,38 @@ MeloWindow {
         Theme.arranging = ed.arrangeNow
     }
 
-    // above a bar window, else beside the host
-    function openBeside(pickNow, bar) {
+    // ---- its own size: a default, then the size the user left it at (Layers unpinned) ----
+    property bool sizing: false
+    function restoreSize() {
+        const st = ThemeEdit.store
+        const sz = W.sizeFor(st ? st.uiGet("editorSize", null) : null, Theme.sp(380), Theme.sp(640),
+                             Theme.sp(320), ed.minimumHeight, ed.screen ? ed.screen.desktopAvailableWidth : 0,
+                             ed.screen ? ed.screen.desktopAvailableHeight : 0)
+        ed.sizing = true
+        if (ed.wide) { ed.wide = false }
+        ed.width = sz.w
+        ed.height = sz.h
         ed.fitPin()
+        ed.sizing = false
+    }
+    function saveSize() {
+        const st = ThemeEdit.store
+        if (!st || !ed.visible) return
+        const sz = { w: Math.round(ed.wide ? W.widthFor(ed.width, ed.column, false) : ed.width), h: Math.round(ed.height) }
+        const was = st.uiGet("editorSize", null)
+        if (!was || was.w !== sz.w || was.h !== sz.h) st.uiSet("editorSize", sz)
+    }
+    Timer { id: sizeSave; interval: 400; onTriggered: ed.saveSize() }
+    onWidthChanged: if (ed.visible && !ed.sizing) sizeSave.restart()
+    onHeightChanged: if (ed.visible && !ed.sizing) sizeSave.restart()
+
+    // above a bar window, else beside the host, at its own size
+    function openBeside(pickNow, bar) {
+        ed.restoreSize()
         if (bar) {
             x = bar.x + bar.width - width
             y = Math.max(0, bar.y - height - 8)
         } else if (hostWindow) {
-            height = Math.max(minimumHeight, hostWindow.height)
             x = hostWindow.x + hostWindow.width + 8
             y = hostWindow.y
         }

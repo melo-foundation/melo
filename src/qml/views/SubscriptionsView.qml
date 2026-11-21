@@ -817,9 +817,11 @@ Item {
                     anchors.rightMargin: Theme.gap(10)
                     anchors.verticalCenter: parent.verticalCenter
                     height: view.compact ? rowTitle.height : rowTitle.height + Theme.gap(2) + rowMeta.height
+                    // the title's own run, measured apart: a width bound to its own implicitWidth loops
+                    TextMetrics { id: rowTitleRun; text: rowTitle.text; font: rowTitle.font }
                     InkText {
                         id: rowTitle
-                        width: view.compact ? Math.min(implicitWidth, parent.width * 0.7) : parent.width
+                        width: view.compact ? Math.min(Math.ceil(rowTitleRun.advanceWidth), parent.width * 0.7) : parent.width
                         elide: Text.ElideRight
                         text: row.model.title
                         ink: row.playable ? "text" : "textDim"
@@ -832,7 +834,7 @@ Item {
                         y: view.compact ? rowTitle.baselineOffset - baselineOffset : rowTitle.height + Theme.gap(2)
                         width: Math.max(0, parent.width - x)
                         elide: Text.ElideRight
-                        text: row.model.channel + " · " + SF.age(row.model.publishedAt, view.now)
+                        text: Downloads.prefix(row.model.videoId) + row.model.channel + " · " + SF.age(row.model.publishedAt, view.now)
                         ink: "textDim"
                         font { pixelSize: Theme.fs(11); family: Theme.fontFamily }
                     }

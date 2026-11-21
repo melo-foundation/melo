@@ -176,7 +176,7 @@ private slots:
                                   "kTransparencyKeys[] = {", "kBehaviourKeys[] = {",
                                   "kBackgroundKeys[] = {", "kSizeKeys[] = {", "kControlsKeys[] = {", "kInsetsKeys[] = {",
                                   "kGlyphsKeys[] = {",
-                                  "kPlayerKeys[] = {"})
+                                  "kPlayerKeys[] = {", "kStartupKeys[] = {"})
             for (const QString& k : quotedIn(src, QLatin1String(table), QLatin1Char('}'))) seen[k]++;
         QStringList none, twice;
         for (const QString& k : all) {

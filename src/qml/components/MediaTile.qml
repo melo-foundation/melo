@@ -22,6 +22,8 @@ Rectangle {
     readonly property alias hovered: tileMa.containsMouse
     // the video a click plays, if any: its SponsorBlock ranges are asked ahead
     property string videoId: ""
+    // its download, beside the subtitle as Spotify and YouTube Music mark one
+    readonly property string dlPrefix: videoId.length ? Downloads.prefix(videoId) : ""
 
     signal clicked_(real sx, real sy)
     signal menu(real sx, real sy)
@@ -178,7 +180,7 @@ Rectangle {
             }
             SkeletonText {
                 width: parent.width
-                text: tile.meta_
+                text: tile.dlPrefix + tile.meta_
                 ink: Theme.selInk("textDim", tile.selected)
                 loading: tile.loading
                 morph: false

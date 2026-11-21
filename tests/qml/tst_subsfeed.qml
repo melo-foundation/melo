@@ -420,6 +420,39 @@ Item {
             sv.layout = "list"
         }
 
+        // a hidden page keeps its layout: a card that moved would decode its picture again on every show
+        function test_hidden_page_keeps_its_layout() {
+            sv.layout = "grid"
+            const cards = find(sv, "subsCards")
+            tryCompare(cards, "count", 2)
+            const head = find(sv, "pageHeader")
+            const was = [cards.width, cards.cellWidth, cards.cellHeight, head.height]
+            try {
+                sv.visible = false
+                compare([cards.width, cards.cellWidth, cards.cellHeight, head.height], was)
+                sv.visible = true
+                compare([cards.width, cards.cellWidth, cards.cellHeight, head.height], was)
+            } finally { sv.visible = true; sv.layout = "list" }
+        }
+
+        // compact titles laid out while the page is hidden show without a binding loop, sized to their run
+        function test_compact_titles_without_a_binding_loop() {
+            failOnWarning(/Binding loop/)
+            const items = find(sv, "subsItems")
+            tryCompare(items, "count", 2)
+            sv.visible = false
+            sv.layout = "compact"
+            itemModel.setProperty(0, "title", "A much longer title than the row had before it was hidden")
+            itemModel.setProperty(1, "title", "Two again")
+            wait(30)
+            sv.visible = true
+            wait(50)
+            let short = null
+            ;(function walk(it) { if (!short && it.text === "Two again" && it.elide !== undefined) short = it; for (let i = 0; i < it.children.length; i++) walk(it.children[i]) })(items)
+            verify(short !== null, "the short title")
+            verify(Math.abs(short.width - short.implicitWidth) <= 1, short.width + " vs " + short.implicitWidth)
+            sv.layout = "list"
+        }
         function test_empty_states() {
             const empty = find(sv, "subsEmptyText")
             itemModel.clear()

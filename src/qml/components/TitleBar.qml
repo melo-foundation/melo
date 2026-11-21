@@ -249,8 +249,8 @@ Rectangle {
         AccountButton {
             readonly property string themeScope: "title.account"
             readonly property string themeLabel: "Account"
+            // the Row skips it hidden; a width bound to implicitWidth could loop
             visible: titleBar.showAccount
-            width: visible ? implicitWidth : 0
             anchors.verticalCenter: parent.verticalCenter
             prompt: titleBar.prompt
             onNewProfileRequested: titleBar.newProfileRequested()

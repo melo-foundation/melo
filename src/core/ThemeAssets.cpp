@@ -18,6 +18,11 @@
 
 namespace ThemeAssets {
 
+bool isSoundName(const QString& name) {
+    static const QStringList s{"ogg", "oga", "opus", "mp3", "flac", "wav"};
+    return s.contains(QFileInfo(name).suffix().toLower());
+}
+
 namespace {
 
 bool pictureKey(const QString& key) {
@@ -55,6 +60,9 @@ const QStringList& pictureSuffixes() {
 bool pictureSuffix(const QString& name) {
     return pictureSuffixes().contains(QFileInfo(name).suffix().toLower());
 }
+
+// a file a theme carries: a picture, or a sound (the startup sound)
+bool assetSuffix(const QString& name) { return pictureSuffix(name) || isSoundName(name); }
 
 // the archive's shared leading folder, when theme.json is not at its root
 QString sharedPrefix(const QStringList& names) {
@@ -147,6 +155,25 @@ QJsonObject relativized(const QJsonObject& theme, const QString& dir) {
     });
 }
 
+QString checkSound(const QString& name, const QByteArray& bytes) {
+    if (!isSoundName(name)) return QStringLiteral("%1 is not a sound.").arg(name);
+    if (bytes.size() > kMaxPictureBytes)
+        return QStringLiteral("%1 is over %2 MB.").arg(name).arg(kMaxPictureBytes >> 20);
+    // by content: Ogg, FLAC, WAVE, MP3 with an ID3 tag or a frame sync
+    const bool ogg = bytes.startsWith("OggS"), flac = bytes.startsWith("fLaC");
+    const bool wav = bytes.startsWith("RIFF") && bytes.mid(8, 4) == "WAVE";
+    const bool mp3 = bytes.startsWith("ID3")
+        || (bytes.size() > 1 && uchar(bytes[0]) == 0xff && (uchar(bytes[1]) & 0xe0) == 0xe0);
+    if (!ogg && !flac && !wav && !mp3) return QStringLiteral("%1 is not a sound.").arg(name);
+    return {};
+}
+
+QString checkAsset(const QString& name, const QByteArray& bytes) {
+    if (isSoundName(name)) return checkSound(name, bytes);
+    if (!pictureSuffix(name)) return QStringLiteral("%1 is not a picture or a sound.").arg(name);
+    return checkPicture(name, bytes);
+}
+
 QString checkPicture(const QString& name, const QByteArray& bytes) {
     if (!pictureSuffix(name)) return QStringLiteral("%1 is not a picture.").arg(name);
     if (bytes.size() > kMaxPictureBytes)
@@ -214,7 +241,7 @@ Bundle readArchive(const QByteArray& bytes) {
             if (size > kMaxThemeBytes) { b.error = bad; return b; }
             continue;
         }
-        if (!pictureSuffix(name)) { b.error = QStringLiteral("%1 is not a picture.").arg(name); return b; }
+        if (!assetSuffix(name)) { b.error = QStringLiteral("%1 is not a picture or a sound.").arg(name); return b; }
         if (size > kMaxPictureBytes) {
             b.error = QStringLiteral("%1 is over %2 MB.").arg(name).arg(kMaxPictureBytes >> 20);
             return b;
@@ -231,7 +258,7 @@ Bundle readArchive(const QByteArray& bytes) {
         const QString name = entry.mid(prefix.size());
         const QByteArray data = zip.read(entry);
         if (data.isEmpty()) { b.error = QStringLiteral("%1 in the archive is damaged.").arg(name); return b; }
-        const QString why = checkPicture(name, data);
+        const QString why = checkAsset(name, data);
         if (!why.isEmpty()) { b.error = why; return b; }
         if (name.startsWith(tileFolder(), Qt::CaseInsensitive)) b.tiles[QFileInfo(name).completeBaseName()] = data;
         else b.pictures[name] = data;
@@ -289,7 +316,7 @@ Bundle readLoose(const QString& jsonPath, const QByteArray& json) {
         QFile f(fi.filePath());
         if (!f.open(QIODevice::ReadOnly)) { b.error = QStringLiteral("Could not read %1.").arg(n); return b; }
         const QByteArray data = f.read(kMaxPictureBytes + 1);
-        const QString why = checkPicture(n, data);
+        const QString why = checkAsset(n, data);
         if (!why.isEmpty()) { b.error = why; return b; }
         b.pictures[n] = data;
     }
@@ -334,7 +361,7 @@ QByteArray pack(const QJsonObject& theme, const QString& ownDir, int* count, con
     const QJsonObject out = mapPictures(theme, [&](const QString& ref) {
         const QString path = localPath(ref);
         if (path.isEmpty()) return ref;
-        if (!pictureSuffix(path)) return QString();
+        if (!assetSuffix(path)) return QString();
         if (named.contains(path)) return named[path];
         QByteArray data, data2;
         const bool has1 = readPicture(path, &data);
@@ -344,7 +371,8 @@ QByteArray pack(const QJsonObject& theme, const QString& ownDir, int* count, con
         if (name.startsWith(tileFolder(), Qt::CaseInsensitive)) name.clear();   // the tile's folder
         if (name.isEmpty()) {
             const QFileInfo fi(path);
-            const QString stem = QStringLiteral("pictures/") + fi.completeBaseName();
+            const QString stem = (isSoundName(path) ? QStringLiteral("sounds/") : QStringLiteral("pictures/"))
+                                 + fi.completeBaseName();
             const QString ext = fi.suffix().isEmpty() ? QString() : QLatin1Char('.') + fi.suffix();
             name = stem + ext;
             for (int i = 2; taken.contains(name.toLower()) || taken.contains(variant2x(name).toLower()); ++i)

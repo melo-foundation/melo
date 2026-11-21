@@ -536,6 +536,10 @@ Item {
             readonly property string themeScope: "row"
             radius: Theme.radiusMd
             readonly property bool sel: view.isActive(model)
+            // its download leads the meta line, as on every card and row
+            readonly property string dlPrefix: Downloads.prefix(model.trackId)
+                                               || (model.downloading ? "\u2193 queued \u00b7 " : "")
+            readonly property bool dlActive: dlPrefix.startsWith("\u2193")
             role: sel ? "selected"
                  : ma.containsMouse ? "hover" : ""
             readonly property bool faced: Theme.rowFaced
@@ -590,10 +594,9 @@ Item {
                             visible: !rowLinks.showing
                             // artist and album: the artist alone reads as an
                             // empty line at a wide column
-                            text: (row.model.downloading ? "downloading… · " : "")
-                                  + row.model.channel
+                            text: row.dlPrefix + row.model.channel
                                   + (row.model.album ? " · " + row.model.album : "")
-                            ink: row.model.downloading ? "highlight" : Theme.selInk("textDim", row.sel)
+                            ink: row.dlActive ? "highlight" : Theme.selInk("textDim", row.sel)
                             hoverSource: ma
                             font { pixelSize: Theme.fs(11); family: Theme.fontFamily }
                         }
@@ -603,7 +606,7 @@ Item {
                             width: parent.width
                             anchors.verticalCenter: parent.verticalCenter
                             plainShown: false
-                            active: ma.containsMouse && !row.model.downloading
+                            active: ma.containsMouse && !row.dlActive
                             names: row.model.artists || []
                             ids: row.model.artistIds || []
                             suffix: row.model.album ? " · " + row.model.album : ""
@@ -623,13 +626,6 @@ Item {
                         text: view.fmtAdded(row.model.addedAt)
                         ink: Theme.selInk("textSoft", row.sel)
                         font { pixelSize: Theme.fs(11); family: Theme.fontFamily }
-                    }
-                    Icon {
-                        anchors.verticalCenter: parent.verticalCenter
-                        visible: row.model.downloaded === true
-                        width: visible ? 12 : 0
-                        name: "check"; size: Theme.glyph(12)
-                        ink: Theme.selInk("textSoft", row.sel)
                     }
                     InkText {
                         anchors.verticalCenter: parent.verticalCenter
@@ -657,9 +653,9 @@ Item {
                     visible: list.compact
                     anchors.verticalCenter: parent.verticalCenter
                     width: Math.max(0, parent.width - parent.spacing - cTitle.width)
-                    text: row.model.channel
+                    text: row.dlPrefix + row.model.channel
                           + (row.model.duration > 0 ? " · " + view.fmtDur(row.model.duration) : "")
-                    ink: Theme.selInk("textDim", row.sel)
+                    ink: row.dlActive ? "highlight" : Theme.selInk("textDim", row.sel)
                     font { pixelSize: Theme.fs(11); family: Theme.fontFamily }
                     elide: Text.ElideRight
                 }

@@ -869,6 +869,23 @@ if(Qt6Test_FOUND)
     set_tests_properties(themeswatches PROPERTIES
         ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 
+    # the splash a launch shows: the record for the worn theme, and the file following a switch
+    add_executable(tst_splashchoice
+        tests/cpp/tst_splashchoice.cpp
+        src/core/ThemeStore.cpp
+        src/core/ThemeAssets.cpp src/core/PictureBake.cpp src/plugins/ZipReader.cpp src/plugins/ZipWriter.cpp
+        src/core/ThemeFormat.cpp src/core/ThemePresets.cpp src/core/ThemeMigration.cpp src/core/LegacyThemes.cpp src/core/ThemeTree.cpp
+        src/core/SettingsStore.cpp
+        src/core/LogFile.cpp
+        src/rpc/SidecarService.cpp
+        src/rpc/SidecarProcess.cpp
+        src/rpc/RpcClient.cpp
+        src/rpc/NodeBootstrap.cpp)
+    target_include_directories(tst_splashchoice PRIVATE src/core src/rpc src/plugins)
+    target_link_libraries(tst_splashchoice PRIVATE Qt6::Gui Qt6::Qml Qt6::Test ZLIB::ZLIB)
+    add_test(NAME splashchoice COMMAND tst_splashchoice)
+    set_tests_properties(splashchoice PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+
     # the Discord plugin against a fake Discord socket; skipped where plugins/ is absent
     find_program(MELO_NODE node)
     if(MELO_NODE AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/plugins/discord-presence.test.mjs")
@@ -1300,8 +1317,9 @@ if(Qt6Test_FOUND)
         ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 
     add_executable(tst_splash tests/cpp/tst_splash.cpp)
-    target_compile_definitions(tst_splash PRIVATE MELO_BIN="$<TARGET_FILE:${MELO_EXE_TARGET}>")
-    target_link_libraries(tst_splash PRIVATE Qt6::Core Qt6::Test)
+    target_compile_definitions(tst_splash PRIVATE MELO_BIN="$<TARGET_FILE:${MELO_EXE_TARGET}>"
+                               MELO_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
+    target_link_libraries(tst_splash PRIVATE Qt6::Gui Qt6::Test)
     add_dependencies(tst_splash ${MELO_EXE_TARGET})
     add_test(NAME splash COMMAND tst_splash)
 

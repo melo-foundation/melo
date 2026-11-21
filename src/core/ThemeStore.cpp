@@ -106,6 +106,7 @@ static QStringList keysFor(const QString& kind) {
     else if (kind == QLatin1String("player")) take(kPlayerKeys);
     else if (kind == QLatin1String("insets")) take(kInsetsKeys);
     else if (kind == QLatin1String("glyphs")) take(kGlyphsKeys);
+    else if (kind == QLatin1String("startup")) take(kStartupKeys);
     else if (kind == QLatin1String("borders")) take(kBorderKeys);
     return out;   // "palette" carries no settings keys; it is the palette object
 }
@@ -527,6 +528,7 @@ ThemeStore::ThemeStore(SettingsStore* settings, QObject* parent)
 
 void ThemeStore::addBundledThemes(const QString& dir) {
     const QDir root(dir);
+    splashDir_ = QFileInfo(dir).absolutePath() + QStringLiteral("/splash");
     // the default theme leads the list, the rest by name
     QStringList ids = root.entryList(QDir::Dirs | QDir::NoDotAndDotDot, QDir::Name);
     if (ids.removeOne(QStringLiteral("modern"))) ids.prepend(QStringLiteral("modern"));
@@ -1907,6 +1909,36 @@ QVariantMap ThemeStore::importGlyph(const QString& path) const {
     if (!f.open(QIODevice::ReadOnly))
         return QJsonObject{{"ok", false}, {"error", QStringLiteral("cannot read the file")}}.toVariantMap();
     return ThemeFormat::importGlyphFile(portalPath(path), f.readAll()).toVariantMap();
+}
+
+QStringList ThemeStore::splashLooks() const {
+    QFile f(splashDir_ + QStringLiteral("/looks.json"));
+    QStringList out;
+    if (splashDir_.isEmpty() || !f.open(QIODevice::ReadOnly)) return out;
+    for (const QJsonValue& v : QJsonDocument::fromJson(f.readAll()).array())
+        out << v.toObject().value(QStringLiteral("name")).toString();
+    return out;
+}
+
+QVariantMap ThemeStore::startupFile(const QString& path) const {
+    if (meloRefuseFromPlugin("ThemeBackend.startupFile")) return {};
+    const QString p = portalPath(path);
+    QFile f(p);
+    if (!f.open(QIODevice::ReadOnly))
+        return QJsonObject{{"ok", false}, {"error", QStringLiteral("cannot read the file")}}.toVariantMap();
+    const QByteArray bytes = f.read(ThemeAssets::kMaxPictureBytes + 1);
+    const QString name = QFileInfo(p).fileName();
+    const QString why = ThemeAssets::checkAsset(name, bytes);
+    if (!why.isEmpty()) return QJsonObject{{"ok", false}, {"error", why}}.toVariantMap();
+    // A copy under the themes folder: Save copies it into the theme's own
+    // (adoptPictures), so the theme keeps it when the original moves.
+    const QString clean = ThemeAssets::cleanName(name);
+    const QString staged = themesDir_ + QStringLiteral("/.picked/") + clean;
+    QDir().mkpath(QFileInfo(staged).absolutePath());
+    QSaveFile out(staged);
+    if (clean.isEmpty() || !out.open(QIODevice::WriteOnly) || out.write(bytes) != bytes.size() || !out.commit())
+        return QJsonObject{{"ok", false}, {"error", QStringLiteral("cannot copy the file")}}.toVariantMap();
+    return QJsonObject{{"ok", true}, {"ref", QUrl::fromLocalFile(staged).toString()}}.toVariantMap();
 }
 
 QString ThemeStore::importTheme(const QString& path) {

@@ -384,7 +384,9 @@ Item {
                     InkText {
                         objectName: "layerLabel"
                         anchors.left: glyphMark.right; anchors.leftMargin: Theme.gap(2)
-                        anchors.right: eyeMark.left; anchors.rightMargin: Theme.gap(4)
+                        // a row without an eye runs to the edge
+                        anchors.right: eyeMark.visible ? eyeMark.left : parent.right
+                        anchors.rightMargin: eyeMark.visible ? Theme.gap(4) : Theme.gap(6)
                         anchors.verticalCenter: parent.verticalCenter
                         text: row.label
                         ink: Theme.selInk(row.hidden ? "textDim" : "text", row.picked)
@@ -398,7 +400,8 @@ Item {
                         visible: row.depth > 0 && !row.glyph
                         anchors.right: parent.right; anchors.rightMargin: Theme.gap(6)
                         anchors.verticalCenter: parent.verticalCenter
-                        width: visible ? implicitWidth : 0
+                        // sized by its own text: a width bound to implicitWidth loops when a hidden
+                        // row's text is laid out late, as it shows
                         text: row.hides ? "◎" : "◉"
                         ink: Theme.selInk(row.hidden ? "textDim" : "text", row.picked)
                         font { pixelSize: Theme.fs(11); family: Theme.fontFamily }

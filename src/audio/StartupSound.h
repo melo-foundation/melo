@@ -1,6 +1,9 @@
 #pragma once
 #include <gst/gst.h>
 #include <QByteArray>
+#include <QFile>
+#include <QUrl>
+#include <QVariantMap>
 #include <QObject>
 #include <QString>
 #include <QVariant>
@@ -21,6 +24,16 @@ public:
         if (env != "1" && qEnvironmentVariableIsSet("MELO_FAKE_SINK"))
             return false;
         return !setting.isValid() || setting.toBool();
+    }
+
+    // The file a theme's startSound ({"src": file URL}) names, at most 16 MB; empty when it has none.
+    static QByteArray themeSound(const QVariant& startSound) {
+        const QString src = startSound.toMap().value(QStringLiteral("src")).toString();
+        const QString path = src.startsWith(QLatin1String("file:")) ? QUrl(src).toLocalFile()
+                           : src.startsWith(QLatin1Char('/')) ? src : QString();
+        QFile f(path);
+        if (path.isEmpty() || f.size() > (16 << 20) || !f.open(QIODevice::ReadOnly)) return {};
+        return f.readAll();
     }
 
     // sink: floating, always taken; gain: linear. False when nothing plays:

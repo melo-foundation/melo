@@ -244,16 +244,68 @@ export function downloadError(videoId: string): string {
   return downloadErrors.get(videoId) ?? "";
 }
 
+// ---- what each download is doing, for every place a track shows ----
+export interface DownloadState {
+  videoId: string;
+  kind: "audio" | "video";   // a video download includes its audio step
+  state: "queued" | "active" | "done" | "failed";
+  progress: number;          // 0..1, the whole download's
+}
+const downloading = new Map<string, DownloadState>();
+let stateListener: (s: DownloadState) => void = () => {};
+export function onDownloadState(fn: (s: DownloadState) => void): void { stateListener = fn; }
+function report(s: DownloadState): void {
+  if (s.state === "done" || s.state === "failed") downloading.delete(s.videoId);
+  else downloading.set(s.videoId, s);
+  stateListener(s);
+}
+/** Downloads under way, and the ids whose audio or video is downloaded. */
+export function downloadsNow(): { active: DownloadState[]; audio: string[]; video: string[] } {
+  return {
+    active: [...downloading.values()],
+    audio: library.tracks.filter((t) => t.downloaded).map((t) => t.id),
+    video: library.tracks.filter((t) => t.videoFile).map((t) => t.id),
+  };
+}
+
+// yt-dlp's progress, as PROGRESS_ARGS ask for it: done bytes, total bytes, estimated total
+export const PROGRESS_ARGS = ["--newline", "--progress-template",
+  "download:melo-progress %(progress.downloaded_bytes)s %(progress.total_bytes)s %(progress.total_bytes_estimate)s"];
+export function progressOf(line: string): number | null {
+  const m = /^melo-progress (\S+) (\S+) (\S+)/.exec(line);
+  if (!m) return null;
+  const done = Number(m[1]), total = Number(m[2]) || Number(m[3]);
+  return Number.isFinite(done) && total > 0 ? Math.min(1, done / total) : null;
+}
+
+// A step's progress, scaled into its share of the whole: a rise of 1% sent at most 5 times a
+// second, or 5% at once.
+function progressReporter(s: DownloadState, from: number, to: number): (line: string) => boolean {
+  let at = 0;
+  return (line) => {
+    const p = progressOf(line);
+    if (p === null) return line.startsWith("melo-progress");
+    const whole = from + (to - from) * p;
+    const rise = whole - s.progress, now = Date.now();
+    if (rise >= 0.05 || (rise >= 0.01 && now - at >= 200) || (p === 1 && rise > 0)) {
+      at = now;
+      report({ ...s, progress: whole });
+      s.progress = whole;
+    }
+    return true;
+  };
+}
+
 /** The yt-dlp arguments a download tries, one set per client, each built only when it is reached. */
 export type DownloadAttempts = (videoId: string) => Array<() => Promise<string[]>>;
 
 /** yt-dlp once per client until one leaves a file; the last client's error is kept for the report. */
 async function viaClients(videoId: string, attempts: DownloadAttempts, args: string[], timeout: number,
-                          found: () => string | undefined): Promise<string> {
+                          found: () => string | undefined, onLine?: (line: string) => boolean): Promise<string> {
   let err: unknown = null;
   for (const client of attempts(videoId)) {
     try {
-      await ytdlp([...(await client()), ...args], { timeout });
+      await ytdlp([...(await client()), ...(onLine ? PROGRESS_ARGS : []), ...args], { timeout, onLine });
       const got = found();
       if (got) return got;
       err = new Error("yt-dlp finished without a file");
@@ -266,12 +318,26 @@ async function viaClients(videoId: string, attempts: DownloadAttempts, args: str
 
 export function downloadTrack(videoId: string, attempts: DownloadAttempts): Promise<boolean> {
   return new Promise((resolve) => {
-    downloadQueue.push({ run: () => doDownload(videoId, attempts), resolve });
+    const s: DownloadState = { videoId, kind: "audio", state: "queued", progress: 0 };
+    report({ ...s });
+    downloadQueue.push({ run: () => tracked(s, (on) => doDownload(videoId, attempts, on)), resolve });
     processQueue();
   });
 }
 
-async function doDownload(videoId: string, attempts: DownloadAttempts): Promise<boolean> {
+// A job's states around its run: active from the start, done or failed at the end.
+async function tracked(s: DownloadState, run: (s: DownloadState) => Promise<boolean>): Promise<boolean> {
+  s.state = "active";
+  report({ ...s });
+  let ok = false;
+  try { ok = await run(s); } finally {
+    report({ ...s, state: ok ? "done" : "failed", progress: ok ? 1 : s.progress });
+  }
+  return ok;
+}
+
+async function doDownload(videoId: string, attempts: DownloadAttempts, s?: DownloadState,
+                          share: [number, number] = [0, 1]): Promise<boolean> {
   const track = library.tracks.find((t) => t.id === videoId);
   downloadErrors.delete(videoId);
   if (!track) { downloadErrors.set(videoId, "not in the library"); return false; }
@@ -285,7 +351,8 @@ async function doDownload(videoId: string, attempts: DownloadAttempts): Promise<
         "--no-playlist",
         `https://www.youtube.com/watch?v=${videoId}`,
       ], 120000,
-      () => readdirSync(downloadPath).find((f) => f.startsWith(videoId + ".") && !f.endsWith(".part")));
+      () => readdirSync(downloadPath).find((f) => f.startsWith(videoId + ".") && !f.endsWith(".part")),
+      s ? progressReporter(s, share[0], share[1]) : undefined);
     track.downloaded = true;
     saveLibrary();
     cacheLargeArt(videoId).catch(() => {});
@@ -313,20 +380,27 @@ export function videoFormat(maxHeight: number, codecs: string[]): string {
 export function downloadVideo(videoId: string, attempts: DownloadAttempts,
                               maxHeight: number, codecs: string[]): Promise<boolean> {
   return new Promise((resolve) => {
-    downloadQueue.push({ run: () => doDownloadVideo(videoId, attempts, maxHeight, codecs), resolve });
+    const s: DownloadState = { videoId, kind: "video", state: "queued", progress: 0 };
+    report({ ...s });
+    downloadQueue.push({ run: () => tracked(s, (on) => doDownloadVideo(videoId, attempts, maxHeight, codecs, on)), resolve });
     processQueue();
   });
 }
 
+// the audio step is the first quarter of a video download that needs it
+const AUDIO_SHARE = 0.25;
+
 async function doDownloadVideo(videoId: string, attempts: DownloadAttempts,
-                               maxHeight: number, codecs: string[]): Promise<boolean> {
+                               maxHeight: number, codecs: string[], s?: DownloadState): Promise<boolean> {
   const track = library.tracks.find((t) => t.id === videoId);
   downloadErrors.delete(videoId);
   if (!track) { downloadErrors.set(videoId, "not in the library"); return false; }
   if (!isSafeIdForPath(videoId) || videoId.startsWith("local-")) {
     downloadErrors.set(videoId, "not a YouTube video"); return false;
   }
-  if (!(await doDownload(videoId, attempts))) return false;
+  const needsAudio = !(track.downloaded && track.fileName && existsSync(join(downloadPath, track.fileName)));
+  const audioShare = needsAudio ? AUDIO_SHARE : 0;
+  if (!(await doDownload(videoId, attempts, s, [0, audioShare]))) return false;
   const dir = join(downloadPath, VIDEO_DIR);
   if (track.videoFile && existsSync(join(dir, track.videoFile))) return true;
   try {
@@ -337,7 +411,8 @@ async function doDownloadVideo(videoId: string, attempts: DownloadAttempts,
         "--no-playlist",
         `https://www.youtube.com/watch?v=${videoId}`,
       ], 600000,
-      () => readdirSync(dir).find((f) => f.startsWith(videoId + ".") && !f.endsWith(".part") && !f.endsWith(".ytdl")));
+      () => readdirSync(dir).find((f) => f.startsWith(videoId + ".") && !f.endsWith(".part") && !f.endsWith(".ytdl")),
+      s ? progressReporter(s, audioShare, 1) : undefined);
     saveLibrary();
     return true;
   } catch (err) {

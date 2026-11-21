@@ -401,6 +401,33 @@ Item {
             // the row's own item, Play, though the arranged root holds Next at [0]
             compare(ThemeEdit.layoutPick, 'item:["play"]')
         }
+        // glyph rows shown, picked, hidden and gone again lay out without a binding loop
+        function test_glyph_rows_lay_out_without_a_binding_loop() {
+            failOnWarning(/Binding loop/)
+            mouseClick(find(panel, "open:" + L.rowKey("barMain", [0])))
+            mouseClick(find(panel, "open:" + L.rowKey("barMain", [0, 0])))
+            const key = L.glyphKey(L.rowKey("barMain", [0, 0]), "play")
+            const g = find(panel, "layer:" + key)
+            verify(g !== null)
+            mouseClick(g, 80, g.height / 2)
+            compare(panel.pickedKey, key)
+            // the eye beside the button, none beside its glyphs
+            verify(find(panel, "eye:" + L.rowKey("barMain", [0, 0])).visible)
+            verify(!find(panel, "eye:" + key).visible, "no eye beside a glyph")
+            // rows built while the panel is hidden (another panel open), then shown
+            panel.visible = false
+            panel.open = ({})
+            wait(50)
+            panel.open = ({ "barMain:[0]": true, "barMain:[0,0]": true, "barMini:[]": false })
+            wait(50)
+            panel.visible = true
+            wait(50)
+            verify(find(panel, "eye:" + L.rowKey("barMain", [0, 0])).visible)
+            verify(!find(panel, "eye:" + key).visible, "no eye beside a glyph")
+            // a glyph's label runs to the row's edge, an item's stops at its eye
+            const gl = find(find(panel, "layer:" + key), "layerLabel"), il = find(layerRow("barMain", [0, 0]), "layerLabel")
+            verify(gl.x + gl.width > il.x + il.width, "glyph label " + (gl.x + gl.width) + " item label " + (il.x + il.width))
+        }
         // a button's double-click opens it and picks its glyph; the glyph row shows picked
         function test_a_button_double_click_drills_into_its_glyph() {
             mouseClick(find(panel, "open:" + L.rowKey("barMain", [0])))

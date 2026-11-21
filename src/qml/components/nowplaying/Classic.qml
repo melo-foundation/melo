@@ -100,7 +100,7 @@ Item {
                 readonly property string themeLabel: "Artist"
                 width: parent.width
                 horizontalAlignment: Text.AlignHCenter
-                text: pane.np ? pane.np.channel : ""
+                text: pane.np ? pane.np.shownChannel : ""
                 ink: "textDim"
                 font { pixelSize: Theme.fs(14); family: Theme.fontFamily; weight: Theme.weightBase }
             }

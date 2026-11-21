@@ -31,7 +31,9 @@
 #include <thread>
 
 #include "SelfLaunch.h"
+#include "SplashChoice.h"
 #include "SplashShape.h"
+#include "paths.h"
 #include "WindowMask.h"
 #ifdef MELO_X11
 #include "X11Effects.h"
@@ -47,6 +49,10 @@
 // A plain window paints the look's still frame at once. The look renders live
 // offscreen meanwhile and takes over once it has settled, since its first
 // render compiles shaders (~1.6 s on a GPU). A software renderer keeps the still.
+//
+// The worn theme may bring its own (SplashChoice.h): a picture, one of melo's
+// looks, or a look of its own. A theme look with no still yet shows once its
+// first frame has rendered, never melo's in the meantime.
 
 inline constexpr QSize kSplashSize(560, 200);
 
@@ -75,7 +81,7 @@ inline QString splashSlug(const QString& name) {
 
 class SplashWindow : public QRasterWindow {
 public:
-    SplashWindow() {
+    explicit SplashWindow(QSize size = kSplashSize) {
 #ifdef Q_OS_WIN
         // topmost and not activated: the foreground stays melo's to take (see SplashLauncher)
         setFlags(Qt::SplashScreen | Qt::FramelessWindowHint | Qt::WindowStaysOnTopHint);
@@ -87,7 +93,7 @@ public:
         QSurfaceFormat f = format();
         f.setAlphaBufferSize(8);   // see-through around the logo
         setFormat(f);
-        resize(kSplashSize);
+        resize(size);
         // placed only where the client may place itself (X11, Windows)
         if (QScreen* s = QGuiApplication::primaryScreen())
             setPosition(s->availableGeometry().center() - QPoint(width() / 2, height() / 2));
@@ -254,41 +260,112 @@ inline QImage settleSplash(SplashRenderer& r, const std::function<bool()>& stop 
     return prev;
 }
 
-// `melo --splash [--look=<name>] [--still=<file>]`: up until a byte arrives on
-// stdin or stdin closes (melo showed its window, or melo is gone), then fades
-// out. --still writes the look's still frame instead.
+// `melo --splash [--look=<name>] [--still=<file>] [--first=<file>]`: up until a
+// byte arrives on stdin or stdin closes (melo showed its window, or melo is
+// gone), then fades out. --still writes the look's still frame instead; with
+// no --look, the worn theme's look. --first writes the frame the window would
+// paint first, and exits.
 inline int runSplash(int argc, char** argv, QString (*qmlDir)()) {
     QQuickWindow::setGraphicsApi(QSGRendererInterface::OpenGL);
     QGuiApplication app(argc, argv);
     app.setApplicationName(QStringLiteral("melo"));   // melo's cache folders
-    QString wantLook, stillOut;
+    QString wantLook, stillOut, firstOut;
     for (const QString& a : QCoreApplication::arguments()) {
         if (a.startsWith(QStringLiteral("--look="))) wantLook = a.mid(7);
         if (a.startsWith(QStringLiteral("--still="))) stillOut = a.mid(8);
+        if (a.startsWith(QStringLiteral("--first="))) firstOut = a.mid(8);
     }
+    // the worn theme's, unless a look is named
+    using SplashChoice::Plan;
+    const Plan plan = wantLook.isEmpty() ? SplashChoice::plan(SplashChoice::read(meloConfigDir())) : Plan{};
+    if (plan.kind == Plan::Off && stillOut.isEmpty()) return 0;
+    const bool themeLook = plan.kind == Plan::Look && plan.lookName.isEmpty();
+    if (plan.kind == Plan::Look && !themeLook) wantLook = plan.lookName;
 
     const QString dir = qmlDir() + QStringLiteral("/splash");
-    QFile f(dir + QStringLiteral("/looks.json"));
-    if (!f.open(QIODevice::ReadOnly)) return 0;
-    QJsonArray pool;
-    for (const QJsonValue& v : QJsonDocument::fromJson(f.readAll()).array())
-        if (wantLook.isEmpty() || v.toObject()[QStringLiteral("name")].toString() == wantLook)
-            pool.append(v);
-    if (pool.isEmpty()) return 0;
-    const QJsonObject look = pool.at(QRandomGenerator::global()->bounded(int(pool.size()))).toObject();
-    const QString slug = splashSlug(look[QStringLiteral("name")].toString());
+    QJsonObject look;
+    QImage still;
     bool moves = false;
-    for (const QJsonValue& p : look[QStringLiteral("parts")].toObject())
-        moves = moves || splashPartMoves(p);
+    QSize size = kSplashSize;
+    if (plan.kind == Plan::Picture) {
+        QImageReader r(plan.image);
+        r.setAutoTransform(true);
+        still = r.read();
+        if (still.isNull()) return 0;
+        const QScreen* screen = QGuiApplication::primaryScreen();
+        const qreal dpr = screen ? screen->devicePixelRatio() : 1.0;
+        size = SplashChoice::windowSize(QSizeF(still.size()) / 2, screen ? screen->availableGeometry().size() : QSize(),
+                                        plan.scale, SplashChoice::givenSize(plan.actual, plan.size, plan.sizeDevice, still.size(), dpr));
+    } else if (themeLook) {
+        look = plan.look;
+        if (!plan.image.isEmpty()) still = QImage(plan.image);
+    } else {
+        // --still alone renders the theme's look, or nothing
+        if (!stillOut.isEmpty() && wantLook.isEmpty()) return 1;
+        QFile f(dir + QStringLiteral("/looks.json"));
+        if (!f.open(QIODevice::ReadOnly)) return 0;
+        const QJsonArray all = QJsonDocument::fromJson(f.readAll()).array();
+        QJsonArray pool;
+        for (const QJsonValue& v : all)
+            if (wantLook.isEmpty() || v.toObject()[QStringLiteral("name")].toString() == wantLook) pool.append(v);
+        // a theme naming a look this melo lacks: melo's
+        if (pool.isEmpty() && plan.kind == Plan::Look) pool = all;
+        if (pool.isEmpty()) return 0;
+        look = pool.at(QRandomGenerator::global()->bounded(int(pool.size()))).toObject();
+        // one of melo's at another size: the first frame rendered at that size, once there
+        if (stillOut.isEmpty() && !plan.image.isEmpty()) still = QImage(plan.image);
+        if (stillOut.isEmpty() && still.isNull())
+            still = QImage(dir + QStringLiteral("/stills/") + splashSlug(look[QStringLiteral("name")].toString())
+                           + QStringLiteral(".webp"));
+    }
+    // a look at its scale: the window, and every frame rendered at its pixels
+    if (plan.kind != Plan::Picture) {
+        const QScreen* screen = QGuiApplication::primaryScreen();
+        const qreal dpr = screen ? screen->devicePixelRatio() : 1.0;
+        size = SplashChoice::windowSize(QSizeF(kSplashSize), screen ? screen->availableGeometry().size() : QSize(),
+                                        plan.scale, SplashChoice::givenSize(false, plan.size, plan.sizeDevice, QSize(), dpr));
+    }
+    // rendered at the window's pixels; a size off the look's aspect stretches it
+    const qreal lookScale = qMax(qreal(size.width()) / kSplashSize.width(), qreal(size.height()) / kSplashSize.height());
+    if (!look.isEmpty())
+        for (const QJsonValue& p : look[QStringLiteral("parts")].toObject())
+            moves = moves || splashPartMoves(p);
 
     if (!stillOut.isEmpty()) {
+        if (look.isEmpty()) return 1;
         SplashRenderer r;
-        if (!r.start(dir, look, 2.0)) return 1;
-        return settleSplash(r).save(stillOut) ? 0 : 1;
+        if (!r.start(dir, look, 2.0 * lookScale)) return 1;
+        // whole or not at all: the splash reads it at its next start
+        const QString part = stillOut + QStringLiteral(".part");
+        if (!settleSplash(r).save(part, "PNG")) return 1;
+        QFile::remove(stillOut);
+        return QFile::rename(part, stillOut) ? 0 : 1;
     }
 
-    SplashWindow w;
-    const QImage still(dir + QStringLiteral("/stills/") + slug + QStringLiteral(".webp"));
+    // A theme look with no still: its first frame renders before the window
+    // shows. Nothing shows when it cannot.
+    SplashRenderer live;
+    bool liveStarted = false;
+    if (still.isNull() && themeLook) {
+        const QScreen* screen = QGuiApplication::primaryScreen();
+        if (!live.start(dir, look, (screen ? screen->devicePixelRatio() : 1.0) * lookScale)) {
+            std::fprintf(stderr, "[splash] the theme's look has no still and cannot render\n");
+            return 0;
+        }
+        liveStarted = true;
+        still = settleSplash(live);
+        live.setHold(false);
+    }
+    if (still.isNull()) return 0;
+    if (!firstOut.isEmpty()) {
+        // logical px, then the device px the window covers at the screen's scale
+        const qreal dpr = QGuiApplication::primaryScreen() ? QGuiApplication::primaryScreen()->devicePixelRatio() : 1.0;
+        std::fprintf(stderr, "[splash] size %dx%d, device %dx%d\n", size.width(), size.height(),
+                     qRound(size.width() * dpr), qRound(size.height() * dpr));
+        return still.save(firstOut, "PNG") ? 0 : 1;
+    }
+
+    SplashWindow w(size);
 #ifdef MELO_X11
     if (!x11CompositorRunning()) {
         w.shapeTo(still);
@@ -297,7 +374,7 @@ inline int runSplash(int argc, char** argv, QString (*qmlDir)()) {
 #endif
     w.setFrame(still);
     w.show();
-    splashLog("splash", QStringLiteral("shown"));
+    splashLog("splash", plan.kind == Plan::Melo ? QStringLiteral("shown") : QStringLiteral("shown: the theme's"));
     // "x": melo is ready; "h<window>\n": ready, and the splash gives that window the foreground
     std::thread([&w] {
         char c = 0;
@@ -311,13 +388,18 @@ inline int runSplash(int argc, char** argv, QString (*qmlDir)()) {
     // no time limit: a first start can take minutes, and stdin closes with melo
 
     // live once the still is on screen
-    SplashRenderer live;
     QTimer tick;
+    const auto run = [&] {
+        std::fprintf(stderr, "[splash] live, look %s\n", qPrintable(look[QStringLiteral("name")].toString()));
+        QObject::connect(&tick, &QTimer::timeout, &app, [&] { w.setFrame(live.render()); });
+        tick.start(16);
+    };
     // a look that does not move is its still: nothing to render
     // melo can show before the live look is ready (its shaders compile
     // slowly on a new GPU driver); from then on the look is not wanted
-    if (moves) w.afterFirstPaint = [&] {
-        if (!live.start(dir, look, w.devicePixelRatio())) {
+    if (moves && liveStarted) w.afterFirstPaint = run;
+    else if (moves) w.afterFirstPaint = [&] {
+        if (!live.start(dir, look, w.devicePixelRatio() * lookScale)) {
             std::fprintf(stderr, "[splash] still only\n");
             return;
         }
@@ -326,9 +408,7 @@ inline int runSplash(int argc, char** argv, QString (*qmlDir)()) {
         if (w.fading()) return;
         w.setFrame(settled);
         live.setHold(false);
-        std::fprintf(stderr, "[splash] live, look %s\n", qPrintable(look[QStringLiteral("name")].toString()));
-        QObject::connect(&tick, &QTimer::timeout, &app, [&] { w.setFrame(live.render()); });
-        tick.start(16);
+        run();
     };
     return app.exec();
 }

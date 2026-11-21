@@ -23,6 +23,22 @@ Item {
             saved = ({}); Theme.tsChanged(); wait(20)
         }
 
+        // the account button hidden and shown again lays out without a binding loop, and takes no room hidden
+        function test_account_button_shows_without_a_binding_loop() {
+            failOnWarning(/Binding loop/)
+            const row = title.buttonRow
+            title.showAccount = false
+            wait(30)
+            const w = row.width
+            title.showAccount = true
+            wait(30)
+            verify(row.width > w, "the shown button takes room: " + row.width + " vs " + w)
+            title.showAccount = false
+            wait(30)
+            compare(row.width, w)
+            title.showAccount = true
+            wait(30)
+        }
         function themeFile(id) {
             const r = new XMLHttpRequest()
             r.open("GET", Qt.resolvedUrl("../../src/qml/themes/" + id + "/theme.json"), false)
