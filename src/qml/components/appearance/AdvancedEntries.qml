@@ -85,22 +85,29 @@ Column {
         if (mode.length) w.mode = mode
         ThemeBackend.setAdvancedWhen(e.index, w, e)
     }
-    function entryMenu(from, e) {
+    // a checklist: ticking keeps it open; Remove closes it
+    function entryRows(e) {
         const w = e.when || {}, ids = adv.idsOf(w), mode = w.mode === "light" || w.mode === "dark" ? String(w.mode) : ""
         const rows = [{ label: "Transparency", heading: true },
-                      { label: "Any", check: ids.length === 0, act: () => adv.setWhen(e, [], mode) }]
+                      { label: "Any", check: ids.length === 0, keep: true, act: () => adv.setWhen(e, [], mode) }]
         for (const p of ThemeBackend.transparencyPresets) {
             const on = ids.indexOf(p.id) >= 0
-            rows.push({ label: String(p.name), check: on,
+            rows.push({ label: String(p.name), check: on, keep: true,
                         act: () => adv.setWhen(e, on ? ids.filter(i => i !== p.id) : ids.concat([p.id]), mode) })
         }
         rows.push({ label: "Mode", heading: true, rule: true })
-        rows.push({ label: "Any", check: mode === "", act: () => adv.setWhen(e, ids, "") })
-        rows.push({ label: "Light", check: mode === "light", act: () => adv.setWhen(e, ids, "light") })
-        rows.push({ label: "Dark", check: mode === "dark", act: () => adv.setWhen(e, ids, "dark") })
+        rows.push({ label: "Any", check: mode === "", keep: true, act: () => adv.setWhen(e, ids, "") })
+        rows.push({ label: "Light", check: mode === "light", keep: true, act: () => adv.setWhen(e, ids, "light") })
+        rows.push({ label: "Dark", check: mode === "dark", keep: true, act: () => adv.setWhen(e, ids, "dark") })
         rows.push({ label: "Remove", rule: true, act: () => ThemeBackend.removeAdvanced(e.index, e) })
+        return rows
+    }
+    function entryMenu(from, e) {
         const p = from.mapToItem(null, 0, from.height + 2)
-        adv.menu.openAt(adv.hostWindow, p.x, p.y, rows, from)
+        // after a tick, the entry as it now stands
+        const fresh = () => adv.entryRows(ThemeBackend.advancedEntries().find((x) => x.index === e.index) || e)
+        adv.menu.openAt(adv.hostWindow, p.x, p.y, adv.entryRows(e), from)
+        adv.menu.rowsOf = fresh
     }
 
     ARow {

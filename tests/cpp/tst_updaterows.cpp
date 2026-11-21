@@ -44,7 +44,11 @@ public:
     QString streamCookieSource = "same", metadataAutoEnrich = "new", lastfmApiKey, dataDir = "/nonexistent";
     bool tagLastfm = false;
     Q_INVOKABLE QVariant uiGet(const QString& k, const QVariant& fallback = {}) const { return ui.value(k, fallback); }
-    Q_INVOKABLE void uiSet(const QString& k, const QVariant& v) { ui[k] = v; emit changed(); }
+    // stored as SettingsStore stores it: a JS array becomes a list
+    Q_INVOKABLE void uiSet(const QString& k, const QVariant& v) {
+        ui[k] = v.canConvert<QJSValue>() ? v.value<QJSValue>().toVariant() : v;
+        emit changed();
+    }
 signals:
     void changed();
 };
@@ -269,6 +273,80 @@ private slots:
         QCOMPARE(updater_.asked.last(), QString("restart"));
     }
 
+    // the menu a head opened in this window (an offscreen popup never maps), and its rows' labels and ticks
+    static QObject* openMenu(QObject* win, QObject* head) {
+        for (QObject* m : win->findChildren<QObject*>())
+            if (m->metaObject()->indexOfMethod("openAt(QVariant,QVariant,QVariant,QVariant,QVariant)") >= 0
+                && m->property("owner").value<QQuickItem*>() == head) return m;
+        return nullptr;
+    }
+    static QString ticks(QObject* menu) {
+        QStringList out;
+        for (const QVariant& r : menu->property("actions").value<QJSValue>().toVariant().toList()) {
+            const QVariantMap m = r.toMap();
+            out << m.value("label").toString() + (m.value("check").toBool() ? "+" : "-");
+        }
+        return out.join(' ');
+    }
+
+    // SponsorBlock: one row, its switch and the categories in one list; the list
+    // reads All, None, one name or a count, and both read back from a fresh window
+    void sponsorBlockRows() {
+        setUp(false);
+        std::unique_ptr<QObject> o(make("import QtQuick\nimport \"components\"\nSettingsWindow { }"));
+        QVERIFY(o);
+        QMetaObject::invokeMethod(o.get(), "open", Q_ARG(QVariant, QVariant(QStringLiteral("general"))));
+        QTest::qWait(50);
+        QObject* row = o->findChild<QObject*>("sponsorBlockRow");
+        QObject* sw = row ? toggleIn(row) : nullptr;
+        QObject* cats = o->findChild<QObject*>("sponsorBlockCategories");
+        QVERIFY(row && sw && cats);
+        QCOMPARE(row->property("name").toString(), QString("SponsorBlock"));
+        QCOMPARE(sw->property("checked").toBool(), false);   // off until chosen
+        QCOMPARE(cats->property("enabled").toBool(), false);
+        QCOMPARE(cats->property("label").toString(), QString("All"));
+        QVERIFY(!findIn(o.get(), "sponsorBlockRow.filler"));   // no row per category
+
+        QMetaObject::invokeMethod(sw, "toggled", Q_ARG(bool, true));
+        QCOMPARE(settings_.ui.value("sponsorBlock"), QVariant(true));
+        QCOMPARE(sw->property("checked").toBool(), true);
+        QCOMPARE(cats->property("enabled").toBool(), true);
+
+        QMetaObject::invokeMethod(cats, "clicked");
+        QObject* menu = openMenu(o.get(), cats);
+        QVERIFY(menu);
+        QCOMPARE(ticks(menu), QString("Non-music+ Sponsor+ Self-promotion+ Interaction reminder+ Intro+ Outro+ Preview+ Hook+ Filler+"));
+        QMetaObject::invokeMethod(menu, "activate", Q_ARG(QVariant, 8));   // Filler
+        QCOMPARE(settings_.ui.value("sponsorBlockSkip").toStringList(),
+                 (QStringList { "music_offtopic", "sponsor", "selfpromo", "interaction", "intro", "outro", "preview", "hook" }));
+        QCOMPARE(cats->property("label").toString(), QString("8 of 9"));
+        // the list stays up with its ticks redrawn: a second tick in the same opening
+        QVERIFY(ticks(menu).endsWith("Hook+ Filler-"));
+        QMetaObject::invokeMethod(menu, "activate", Q_ARG(QVariant, 7));   // Hook
+        QVERIFY(ticks(menu).endsWith("Hook- Filler-"));
+        QCOMPARE(cats->property("label").toString(), QString("7 of 9"));
+        QMetaObject::invokeMethod(menu, "activate", Q_ARG(QVariant, 7));   // Hook back on
+        QCOMPARE(cats->property("label").toString(), QString("8 of 9"));
+
+        // a new window over the stored values, as after a restart
+        o.reset();
+        const QVariantMap kept = settings_.ui;
+        setUp(false);
+        settings_.ui = kept;
+        o.reset(make("import QtQuick\nimport \"components\"\nSettingsWindow { }"));
+        QVERIFY(o);
+        QMetaObject::invokeMethod(o.get(), "open", Q_ARG(QVariant, QVariant(QStringLiteral("general"))));
+        QTest::qWait(50);
+        QCOMPARE(toggleIn(o->findChild<QObject*>("sponsorBlockRow"))->property("checked").toBool(), true);
+        cats = o->findChild<QObject*>("sponsorBlockCategories");
+        QCOMPARE(cats->property("label").toString(), QString("8 of 9"));
+        // one left reads by its name, none left reads None
+        settings_.uiSet("sponsorBlockSkip", QVariantList { "sponsor" });
+        QCOMPARE(cats->property("label").toString(), QString("Sponsor"));
+        settings_.uiSet("sponsorBlockSkip", QVariantList {});
+        QCOMPARE(cats->property("label").toString(), QString("None"));
+    }
+
     // Playback device: System default first, a pick goes to AudioDevices, a gone device is named
     void playbackDeviceRow() {
         setUp(false);
@@ -472,6 +550,37 @@ private slots:
         for (QObject* c : row->findChildren<QObject*>())
             if (c->metaObject()->indexOfSignal("toggled(bool)") >= 0) return c;
         return nullptr;
+    }
+
+    // SponsorBlock in first run: off until chosen; the switch flips and is stored
+    // as the settings window stores it, and a second run reads it back
+    void onboardingSponsorBlock() {
+        setUp(false);
+        std::unique_ptr<QObject> o(make("import QtQuick\nimport \"components\"\nOnboardingWindow { }"));
+        QVERIFY(o);
+        QMetaObject::invokeMethod(o.get(), "open");
+        QTest::qWait(50);
+        QObject* item = o->findChild<QObject*>("obSponsorBlock");
+        QObject* sw = item ? toggleIn(item) : nullptr;
+        QVERIFY(item && sw);
+        QCOMPARE(sw->property("checked").toBool(), false);
+        QMetaObject::invokeMethod(sw, "toggled", Q_ARG(bool, true));
+        QCOMPARE(sw->property("checked").toBool(), true);
+        QCOMPARE(settings_.ui.value("sponsorBlock"), QVariant(true));
+        // Skip keeps what was chosen
+        QVERIFY(QMetaObject::invokeMethod(o.get(), "finish", Q_ARG(QVariant, QVariant())));
+        QCOMPARE(settings_.ui.value("sponsorBlock"), QVariant(true));
+        o.reset();
+        const QVariantMap kept = settings_.ui;
+        setUp(false);
+        settings_.ui = kept;
+        o.reset(make("import QtQuick\nimport \"components\"\nOnboardingWindow { }"));
+        QVERIFY(o);
+        QMetaObject::invokeMethod(o.get(), "open");
+        QTest::qWait(50);
+        QCOMPARE(toggleIn(o->findChild<QObject*>("obSponsorBlock"))->property("checked").toBool(), true);
+        QMetaObject::invokeMethod(toggleIn(o->findChild<QObject*>("obSponsorBlock")), "toggled", Q_ARG(bool, false));
+        QCOMPARE(settings_.ui.value("sponsorBlock"), QVariant(false));
     }
 
     // Add to applications menu: an AppImage's, on by default, written on Done only

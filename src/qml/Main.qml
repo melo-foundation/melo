@@ -2804,10 +2804,13 @@ Window {
                 // second edge beside the border's.
                 // ...and inside the page's own edge band, which the art and rows would cover
                 readonly property real rim: Theme.hasPage ? Theme.rimOf(pageGround.r) : 0
+                // its band from the parent's: a fill whose margins read its own height is an anchor loop
+                readonly property real bandTop: (mainShape.generation, parent.y, root.height, parent.mapToItem(null, 0, 0).y + rim)
+                readonly property real bandBottom: bandTop + parent.height - 2 * rim
                 anchors.fill: parent
                 anchors.topMargin: rim; anchors.bottomMargin: rim
-                anchors.leftMargin: Math.max(rim, root.shaped ? root.cutLOf(viewArea) : 0)
-                anchors.rightMargin: Math.max(rim, root.shaped ? root.cutROf(viewArea) : 0)
+                anchors.leftMargin: Math.max(rim, root.shaped ? root.cutL(bandTop, bandBottom) : 0)
+                anchors.rightMargin: Math.max(rim, root.shaped ? root.cutR(bandTop, bandBottom) : 0)
 
                 layer.enabled: root.pageFoot > 0
                 layer.effect: MultiEffect {
@@ -4130,6 +4133,8 @@ Window {
                            () => Likes.rate(videoId, rating))
         }
     }
+    // SponsorBlock skips whether or not a seek bar is showing
+    readonly property bool sponsorBlockOn: SponsorBlock.enabled
     Connections {
         target: Player
         function onRadioFailed(reason) { root.showError("radio", "", ErrorText.radio(reason), { error: reason }) }

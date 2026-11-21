@@ -295,6 +295,32 @@ private slots:
         SourceDeck::joinAllTeardowns();
     }
 
+    // A track that starts past silence or a SponsorBlock range starts there, hard cut or crossfade.
+    void aTrackStartsAtItsFirstAudibleMoment() {
+        const QString fixture = makeSeekFixture();
+        QVERIFY2(!fixture.isEmpty(), "could not create the WebM/Opus seek fixture");
+        auto eng = makeEngine();
+        eng->loadTrack(fixture, QStringLiteral("A"), 4.0);
+        // the deck plays from 4 s: no position between its first buffer and 4 s is ever played
+        QElapsedTimer t;
+        t.start();
+        while (eng->position() < 4.0 && t.elapsed() < 6000) {
+            QVERIFY2(eng->position() < 0.5, qPrintable(QStringLiteral("played %1 s before the start").arg(eng->position())));
+            QTest::qWait(10);
+        }
+        QTRY_VERIFY_WITH_TIMEOUT(eng->position() > 4.3, 3000);
+        // the incoming deck fades in from 6 s; its position is what the engine reports
+        eng->crossfadeTo(fixture, 1.0, QStringLiteral("B"), 6.0);
+        t.restart();
+        while (eng->position() < 6.0 && t.elapsed() < 6000) {
+            QVERIFY2(eng->position() < 0.5, qPrintable(QStringLiteral("faded in at %1 s").arg(eng->position())));
+            QTest::qWait(10);
+        }
+        QVERIFY(eng->position() >= 6.0);
+        eng.reset();
+        SourceDeck::joinAllTeardowns();
+    }
+
     // A sink that will not start gives way to the next one on the following track.
     void aSinkThatWillNotStartIsReplaced() {
         if (!have("fakeaudiosink")) QSKIP("fakeaudiosink missing");

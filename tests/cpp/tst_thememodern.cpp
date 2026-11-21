@@ -214,7 +214,9 @@ private slots:
         // every role as each draws it: the legacy look by the chain of its day
         const QJsonObject wj = QJsonObject::fromVariantMap(want), gj = QJsonObject::fromVariantMap(got);
         for (const QString& k : ThemeFormat::legacyRoles()) {
-            if (mode == QLatin1String("light") && k == QLatin1String("sliderKnob")) continue;
+            // the ring reaches the volume knob and the scroll thumb, which follow the slider knob
+            if (mode == QLatin1String("light") && (k == QLatin1String("sliderKnob") || k == QLatin1String("volumeKnob")
+                                                 || k == QLatin1String("scrollbarThumb"))) continue;
             const QVariant w = ThemeFormat::drawnEntry(wj, k, true).toVariant(), g = ThemeFormat::drawnEntry(gj, k).toVariant();
             QVERIFY2(hexOf(w) == hexOf(g), qPrintable(QStringLiteral("%1: %2, worn %3").arg(k, hexOf(w), hexOf(g))));
         }

@@ -4,12 +4,14 @@
 #include <QJsonArray>
 #include <QJsonObject>
 #include <QTimer>
+#include <QElapsedTimer>
 #include <QList>
 #include <QSet>
 #include <QVariantList>
 #include <QVariantMap>
 #include <functional>
 #include "Track.h"
+#include "SkipBounds.h"
 
 class AudioEngine;
 class SidecarService;
@@ -56,6 +58,8 @@ public:
     void nextBuiltin();
     void previousBuiltin();
     Q_INVOKABLE void seek(double seconds);
+    // past a range inside the track: a crossfade under way carries on
+    Q_INVOKABLE void skipTo(double seconds);
     Q_INVOKABLE void setVolume(double v);
     Q_INVOKABLE void setBalance(double v);                      // -1 left .. 0 centre .. +1 right
     // 10-band EQ: live band updates from the EQ window; disabled = flat
@@ -144,7 +148,15 @@ public:
     // cannot draw from the shuffle pool.
     int upcomingIndex(bool honorRepeatOne);
 
+    // SponsorBlock's ranges inside the playing track, [{start, end, category}];
+    // a range at either edge moves the track's start or end instead
+    Q_PROPERTY(QVariantList sponsorRanges READ sponsorRanges NOTIFY sponsorRangesChanged)
+    QVariantList sponsorRanges() const { return sponsorMid_; }
+    // where the playing track starts and ends; public for tests
+    SkipBounds::Bounds bounds(double duration = -1) const;
+
 signals:
+    void sponsorRangesChanged();
     void loadingMoreChanged();
     void suggestionChipsChanged();
     void uiFrozenChanged();
@@ -281,9 +293,24 @@ private:
     bool radioFetching_ = false;
     bool radioStarting_ = false;
 
-    // silence
+    // silence and SponsorBlock: the track's edges
     double skipStart_ = 0, skipEnd_ = 0;
-    bool silenceApplied_ = false;
+    QJsonArray sponsorSegments_;     // the playing track's, every category
+    QVariantList sponsorMid_;
+    double startApplied_ = -1;       // the start last sought to
+    QElapsedTimer startSoughtAt_;
+    bool startHeld_ = false;         // the listener's scrub outranks the start
+    QString sponsorConfig_;          // on/off and categories, to notice a change
+    QTimer endAt_;                   // an early end lands between ticks
+    bool sponsorOn() const;
+    QStringList sponsorCategories() const;
+    // the edges changed: a start found late is sought to, the mid ranges are published
+    void edgesChanged();
+    // false: nothing asked (off, or not a YouTube video)
+    bool fetchSponsor(const Track& t, std::function<void(const QJsonArray&)> done);
+    void moveTo(double seconds, bool cutFade);
+    // the track's music is over: crossfade to the next or end it
+    void leaveTrack(bool crossfade);
 
     // scrub made while the track was still loading; applied on first tick
     double pendingLoadSeek_ = -1;

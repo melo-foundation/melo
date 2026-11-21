@@ -1586,6 +1586,12 @@ if(Qt6Test_FOUND)
     target_link_libraries(tst_pcmqueue PRIVATE Qt6::Core Qt6::Test)
     add_test(NAME pcmqueue COMMAND tst_pcmqueue)
 
+    # where a track starts and ends with silence, SponsorBlock and the crossfade
+    add_executable(tst_skipbounds tests/cpp/tst_skipbounds.cpp src/core/SkipBounds.h)
+    target_include_directories(tst_skipbounds PRIVATE src/core)
+    target_link_libraries(tst_skipbounds PRIVATE Qt6::Core Qt6::Test)
+    add_test(NAME skipbounds COMMAND tst_skipbounds)
+
     add_executable(tst_tscontinuity tests/cpp/tst_tscontinuity.cpp src/audio/TsContinuity.h)
     target_include_directories(tst_tscontinuity PRIVATE src/audio)
     target_link_libraries(tst_tscontinuity PRIVATE Qt6::Core Qt6::Test ${MELO_GST_LIB})

@@ -11,6 +11,7 @@
 #include <cstdio>
 
 #include <QDateTime>
+#include <memory>
 #include <QJsonArray>
 #include <QRandomGenerator>
 #include <algorithm>
@@ -39,6 +40,12 @@ PlaybackCoordinator::PlaybackCoordinator(AudioEngine* engine, SidecarService* si
     endHold_.setSingleShot(true);
     endHold_.setInterval(500);
     connect(&endHold_, &QTimer::timeout, this, &PlaybackCoordinator::onTrackEnded);
+    endAt_.setSingleShot(true);
+    endAt_.setTimerType(Qt::PreciseTimer);
+    connect(&endAt_, &QTimer::timeout, this, [this] {
+        if (engine_->paused() || crossfadeTriggered_ || state_->loading()) return;
+        leaveTrack(settings_->crossfadeSeconds() > 0);
+    });
     connect(sidecar_, &SidecarService::streamDropped, this, [this](const QString& url, qint64 at) {
         if (url.isEmpty() || url != streamUrl_) return;
         std::fprintf(stderr, "[%9.1f] [melo] the relay dropped the stream at byte %lld\n",
@@ -58,6 +65,20 @@ PlaybackCoordinator::PlaybackCoordinator(AudioEngine* engine, SidecarService* si
         const auto applySync = [this] { engine_->setVideoSyncMs(settings_->uiGet("videoSyncMs", 0).toInt()); };
         applySync();
         connect(settings_, &SettingsStore::changed, this, applySync);
+        sponsorConfig_ = QString::number(sponsorOn()) + sponsorCategories().join(',');
+        connect(settings_, &SettingsStore::changed, this, [this] {
+            const QString c = QString::number(sponsorOn()) + sponsorCategories().join(',');
+            if (c == sponsorConfig_) return;
+            sponsorConfig_ = c;
+            const Track t = state_->currentTrack();
+            if (sponsorOn() && sponsorSegments_.isEmpty() && !currentTrackId_.isEmpty())
+                fetchSponsor(t, [this, id = currentTrackId_](const QJsonArray& segs) {
+                    if (currentTrackId_ != id) return;
+                    sponsorSegments_ = segs;
+                    edgesChanged();
+                });
+            edgesChanged();
+        });
     }
     const QStringList codecs = engine_->videoCodecs();
     state_->setVideoSupported(!codecs.isEmpty());
@@ -224,7 +245,11 @@ void PlaybackCoordinator::playTrack(const Track& t, int forceCrossfade, PlayInte
 
     // reset per-track state
     skipStart_ = skipEnd_ = 0;
-    silenceApplied_ = false;
+    sponsorSegments_ = {};
+    startApplied_ = -1;
+    startSoughtAt_.invalidate();
+    startHeld_ = false;
+    endAt_.stop();
     crossfadeTriggered_ = false;
     currentTrackId_ = t.id;
     state_->setVideoPending(false);
@@ -256,17 +281,27 @@ void PlaybackCoordinator::playTrack(const Track& t, int forceCrossfade, PlayInte
         state_->setDuration(merged.duration);
         skipStart_ = pf["skipStart"].toDouble();
         skipEnd_ = pf["skipEnd"].toDouble();
+        sponsorSegments_ = pf["sponsor"].toArray();
+        if (!pf.contains("sponsor")) fetchSponsor(t, [this, gen](const QJsonArray& segs) {
+            if (playGen_ != gen) return;
+            sponsorSegments_ = segs;
+            edgesChanged();
+        });
+        edgesChanged();
+        // the deck starts at the first audible moment: the crossfade and the fade-in begin on music
+        const double startAt = bounds(merged.duration).start;
+        startApplied_ = startAt;
+        if (startAt > 0) startSoughtAt_.start();
 
         const QString url = pf["url"].toString();
         setStreamUrl(url);
         if (pluginVideoUrls_.value(t.id) == url) engine_->setMuxedVideo(url);
-        if (wantCrossfade) engine_->crossfadeTo(url, cfDur, t.id);
-        else engine_->loadTrack(url, t.id);
+        if (wantCrossfade) engine_->crossfadeTo(url, cfDur, t.id, startAt);
+        else engine_->loadTrack(url, t.id, startAt);
         if (state_->videoWanted() && !engine_->hasVideoDeck()) requestVideo(t, false);
         else std::fprintf(stderr, "[%9.1f] [video] not asked at play (wanted %d, deck %d)\n", meloLogMs(),
                           int(state_->videoWanted()), int(engine_->hasVideoDeck()));
-        // pre-seek past leading silence
-        if (skipStart_ > 0) { engine_->seekTo(skipStart_, /*cutFade=*/false); silenceApplied_ = true; }
+        if (startAt > 0) state_->setPosition(startAt);
         beginAudio(intent);
         crossfadeHandling_ = false;
 
@@ -297,6 +332,12 @@ void PlaybackCoordinator::playTrack(const Track& t, int forceCrossfade, PlayInte
         : sidecar_->call("yt/getStream", params, sidecar_->ytdlpTimeoutMs(60000));
     connect(c, &RpcCall::finished, this, [this, t, gen, wantCrossfade, intent](const QJsonValue& r) {
         onStreamResolved(t, gen, r.toObject(), wantCrossfade, intent);
+    });
+    edgesChanged();
+    fetchSponsor(t, [this, gen](const QJsonArray& segs) {
+        if (playGen_ != gen) return;
+        sponsorSegments_ = segs;
+        edgesChanged();
     });
     connect(c, &RpcCall::failed, this, [this, t, gen](int code, const QString& m) {
         if (playGen_ != gen) return;
@@ -332,8 +373,13 @@ void PlaybackCoordinator::onStreamResolved(const Track& t, quint64 gen,
     // one stream, one download: the audio deck feeds the picture
     if (pluginVideoUrls_.value(t.id) == url) engine_->setMuxedVideo(url);
     const double cfDur = settings_->crossfadeSeconds();
-    if (wantCrossfade) engine_->crossfadeTo(url, cfDur, t.id);   // the deck buffers fast; no preload step
-    else engine_->loadTrack(url, t.id);
+    // ranges that came in while the stream resolved start the deck past them
+    const double startAt = bounds(merged.duration).start;
+    startApplied_ = startAt;
+    if (startAt > 0) startSoughtAt_.start();
+    if (wantCrossfade) engine_->crossfadeTo(url, cfDur, t.id, startAt);   // the deck buffers fast; no preload step
+    else engine_->loadTrack(url, t.id, startAt);
+    if (startAt > 0) state_->setPosition(startAt);
     if (state_->videoWanted() && !engine_->hasVideoDeck()) requestVideo(t, false);
     else std::fprintf(stderr, "[%9.1f] [video] not asked at play (wanted %d, deck %d)\n", meloLogMs(),
                       int(state_->videoWanted()), int(engine_->hasVideoDeck()));
@@ -353,6 +399,7 @@ void PlaybackCoordinator::onStreamResolved(const Track& t, quint64 gen,
             const QJsonObject o = r.toObject();
             skipStart_ = o["skipStart"].toDouble();
             skipEnd_ = o["skipEnd"].toDouble();
+            edgesChanged();
         });
     }
 }
@@ -630,11 +677,14 @@ void PlaybackCoordinator::onPositionTick(double pos, double dur) {
     if (pendingLoadSeek_ >= 0) {
         const double s = pendingLoadSeek_;
         pendingLoadSeek_ = -1;
-        silenceApplied_ = true;   // the user's scrub outranks skipStart
+        startHeld_ = true;   // the listener's scrub outranks the start
         engine_->seekTo(s);
         state_->setPosition(s);
         return;
     }
+    // the deck is still on its way to the start: the bar stays at the start
+    if (!startHeld_ && pos < startApplied_ - 0.25 && startSoughtAt_.isValid() && startSoughtAt_.elapsed() < 1500)
+        return;
     // Frozen during interactive resizes: a position update mid-resize
     // re-renders the scene between compositor configures and visibly distorts
     // content, which paused playback never does. Playback logic below still
@@ -644,15 +694,23 @@ void PlaybackCoordinator::onPositionTick(double pos, double dur) {
         if (dur > 0) state_->setDuration(dur);
     }
 
-    // retroactive skipStart (silence data arrived after start)
-    if (!silenceApplied_ && skipStart_ > 0) {
-        if (pos >= skipStart_) silenceApplied_ = true;
-        else if (pos > 0.5) { engine_->seekTo(skipStart_, /*cutFade=*/false); silenceApplied_ = true; }
+    // the start is sought to once; a seek that has not landed in 1.5 s is sent again
+    const SkipBounds::Bounds b = bounds(dur);
+    if (!startHeld_ && b.start > startApplied_ + 0.05 && pos >= b.start - 0.25) startApplied_ = b.start;
+    const bool startMissed = !startHeld_ && pos < b.start - 0.25 && startSoughtAt_.isValid()
+                             && startSoughtAt_.elapsed() > 1500;
+    const double cfSec = settings_->crossfadeSeconds();
+    const SkipBounds::Tick tk = SkipBounds::tick(pos, b, cfSec, startMissed ? -1 : startApplied_, startHeld_, dur);
+    if (tk.seekTo >= 0) {
+        std::fprintf(stderr, "[%9.1f] [edges] %.2f -> start %.2f\n", meloLogMs(), pos, tk.seekTo);
+        engine_->seekTo(tk.seekTo, /*cutFade=*/false);
+        startApplied_ = tk.seekTo;
+        startSoughtAt_.start();
+        return;
     }
 
-    const double effectiveEnd = skipEnd_ > 0 ? skipEnd_ : dur;
+    const double effectiveEnd = b.end;
     if (effectiveEnd <= 0) return;
-    const double cfSec = settings_->crossfadeSeconds();
 
     topUpMixQueue();     // cheap: return immediately unless the queue is running low
     topUpRadioQueue();
@@ -662,20 +720,63 @@ void PlaybackCoordinator::onPositionTick(double pos, double dur) {
     if (pfPercent == 0 || (dur > 0 && pos / dur >= pfPercent / 100.0)) requestPrefetch();
     if (cfSec > 0 && pos >= effectiveEnd - cfSec - 15 && effectiveEnd - cfSec - 15 > 0) requestPrefetch();
 
-    // crossfade trigger
-    if (!crossfadeTriggered_ && cfSec > 0 && effectiveEnd > cfSec && effectiveEnd - pos <= cfSec) {
-        crossfadeTriggered_ = true;
-        if (!crossfadeHandling_) {   // re-entry guard
-            crossfadeHandling_ = true;
-            pushHistory();
-            advance(true);
-        }
+    // the crossfade finishes, or the track ends, where its music does; inside the last tick it lands on time
+    if ((tk.crossfade || tk.end) && !crossfadeTriggered_) {
+        leaveTrack(tk.crossfade);
         return;
     }
+    const double leaveAt = effectiveEnd - std::max(0.0, cfSec);
+    const bool early = cfSec > 0 || effectiveEnd < dur - 0.05;
+    if (early && !crossfadeTriggered_ && pos < leaveAt && leaveAt - pos <= 0.3 && !endAt_.isActive())
+        endAt_.start(int((leaveAt - pos) * 1000));
+}
 
-    // early end at skipEnd (no crossfade configured)
-    if (skipEnd_ > 0 && pos >= skipEnd_ && !crossfadeTriggered_ && cfSec <= 0)
-        onTrackEnded();
+void PlaybackCoordinator::leaveTrack(bool crossfade) {
+    endAt_.stop();
+    std::fprintf(stderr, "[%9.1f] [edges] %.2f %s at %.2f\n", meloLogMs(), engine_->position(),
+                 crossfade ? "crossfade to end" : "end", bounds().end);
+    if (!crossfade) { onTrackEnded(); return; }
+    crossfadeTriggered_ = true;
+    if (crossfadeHandling_) return;   // re-entry guard
+    crossfadeHandling_ = true;
+    pushHistory();
+    advance(true);
+}
+
+SkipBounds::Bounds PlaybackCoordinator::bounds(double duration) const {
+    const double dur = duration >= 0 ? duration : state_->duration();
+    const QVector<SkipBounds::Range> rs = sponsorOn()
+        ? SkipBounds::ranges(sponsorSegments_, sponsorCategories(), dur) : QVector<SkipBounds::Range>{};
+    return SkipBounds::bounds(rs, skipStart_, skipEnd_, dur);
+}
+
+bool PlaybackCoordinator::sponsorOn() const {
+    return settings_ && settings_->uiGet("sponsorBlock", false).toBool();
+}
+
+QStringList PlaybackCoordinator::sponsorCategories() const {
+    const QVariant v = settings_ ? settings_->uiGet("sponsorBlockSkip") : QVariant();
+    return v.canConvert<QStringList>() && v.typeId() != QMetaType::QString && v.isValid()
+        ? v.toStringList() : SkipBounds::defaultCategories();
+}
+
+void PlaybackCoordinator::edgesChanged() {
+    const SkipBounds::Bounds b = bounds();
+    const QVariantList mid = SkipBounds::toVariant(b.mid);
+    if (!currentTrackId_.isEmpty()) std::fprintf(stderr, "[%9.1f] [edges] %s start %.2f end %.2f, %d inside\n", meloLogMs(),
+                 qPrintable(currentTrackId_), b.start, b.end, int(b.mid.size()));
+    if (mid == sponsorMid_) return;
+    sponsorMid_ = mid;
+    emit sponsorRangesChanged();
+}
+
+bool PlaybackCoordinator::fetchSponsor(const Track& t, std::function<void(const QJsonArray&)> done) {
+    const QString id = ytIdOf(t);
+    if (!sponsorOn() || id.isEmpty() || (!t.source.isEmpty() && t.source != "youtube")) return false;
+    auto* c = sidecar_->call("sponsorblock/segments", {{"videoId", id}}, 10000);
+    connect(c, &RpcCall::finished, this, [done](const QJsonValue& r) { done(r.toObject()["segments"].toArray()); });
+    connect(c, &RpcCall::failed, this, [done](int, const QString&) { done({}); });
+    return true;
 }
 
 void PlaybackCoordinator::onEngineEnded() {
@@ -886,7 +987,14 @@ void PlaybackCoordinator::previous() {
 void PlaybackCoordinator::previousBuiltin() {
     // while loading, "restart current" would seek the OUTGOING deck —
     // treat previous as go-to-previous and orphan the pending resolve
-    if (!state_->loading() && engine_->position() > 3) { engine_->seekTo(0); return; }
+    // the track starts again at its first audible moment
+    const double start = bounds().start;
+    if (!state_->loading() && engine_->position() > start + 3) {
+        startHeld_ = false;
+        startApplied_ = start;
+        moveTo(start, true);
+        return;
+    }
     if (state_->loading()) { playGen_++; state_->setLoading(false); }
     if (queue_->currentIndex() > 0) {
         queue_->setCurrentIndex(queue_->currentIndex() - 1);
@@ -925,7 +1033,10 @@ void PlaybackCoordinator::pauseBuiltin() {
 }
 void PlaybackCoordinator::stopBuiltin() {
     pauseBuiltin();
-    seek(0);
+    if (state_->loading()) { seek(0); return; }
+    startHeld_ = false;
+    startApplied_ = bounds().start;
+    moveTo(startApplied_, true);
 }
 void PlaybackCoordinator::stop() {
     if (offer(QStringLiteral("stop"))) return;
@@ -933,6 +1044,7 @@ void PlaybackCoordinator::stop() {
 }
 
 void PlaybackCoordinator::seek(double seconds) {
+    startHeld_ = true;
     if (state_->loading()) {
         // remember the scrub and apply it once the track starts, or a scrub
         // during load still starts at 0:00
@@ -940,7 +1052,17 @@ void PlaybackCoordinator::seek(double seconds) {
         state_->setPosition(pendingLoadSeek_);
         return;
     }
-    engine_->seekTo(seconds);
+    moveTo(seconds, true);
+}
+
+void PlaybackCoordinator::skipTo(double seconds) {
+    if (state_->loading()) return;
+    moveTo(seconds, false);
+}
+
+void PlaybackCoordinator::moveTo(double seconds, bool cutFade) {
+    endAt_.stop();
+    engine_->seekTo(seconds, cutFade);
     // position ticks only flow during playback — while paused the UI would
     // keep showing the pre-seek time until resume; reflect the seek now
     const double pos = std::max(0.0, seconds);
@@ -1244,25 +1366,31 @@ void PlaybackCoordinator::requestPrefetch() {
                        {"channel", o["channel"]}, {"channelId", o["channelId"]}, {"duration", o["duration"]},
 
                        {"skipStart", 0.0}, {"skipEnd", 0.0}};
+        // the prefetch counts once silence and SponsorBlock have both answered
+        auto ready = std::make_shared<QJsonObject>(pf);
+        auto waiting = std::make_shared<int>(1);
+        const auto settle = [this, ready, waiting] {
+            if (--*waiting > 0) return;
+            prefetched_ = *ready;
+            prefetching_ = false;
+        };
         if (settings_->silenceSkip() && !o["video"].toBool()) {
+            ++*waiting;
             auto* sc = sidecar_->call("audio/detectSilence",
                 {{"source", o["url"].toString()}, {"duration", o["duration"].toDouble()},
                  {"videoId", next.id}});
-            connect(sc, &RpcCall::finished, this, [this, pf](const QJsonValue& sr) mutable {
+            connect(sc, &RpcCall::finished, this, [ready, settle](const QJsonValue& sr) {
                 const QJsonObject so = sr.toObject();
-                pf["skipStart"] = so["skipStart"];
-                pf["skipEnd"] = so["skipEnd"];
-                prefetched_ = pf;
-                prefetching_ = false;
+                (*ready)["skipStart"] = so["skipStart"];
+                (*ready)["skipEnd"] = so["skipEnd"];
+                settle();
             });
-            connect(sc, &RpcCall::failed, this, [this, pf](int, const QString&) {
-                prefetched_ = pf;
-                prefetching_ = false;
-            });
-        } else {
-            prefetched_ = pf;
-            prefetching_ = false;
+            connect(sc, &RpcCall::failed, this, [settle](int, const QString&) { settle(); });
         }
+        ++*waiting;
+        if (!fetchSponsor(next, [ready, settle](const QJsonArray& segs) { (*ready)["sponsor"] = segs; settle(); }))
+            --*waiting;
+        settle();
     });
     connect(c, &RpcCall::failed, this, [this, next](int, const QString&) {
         prefetching_ = false;

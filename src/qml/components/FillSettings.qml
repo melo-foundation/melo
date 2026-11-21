@@ -5,11 +5,10 @@ import ".."
 // A fill kind's own options (a grain, a pitch, the horizon) beyond speed, scale
 // and angle, built from the kind's table in Theme. A window rather than a row in
 // the picker: up to eight per kind would push OK off the bottom.
-Window {
+MeloWindow {
     id: fs
     property var picker: null
-    visible: false
-    color: "transparent"
+    heading: picker ? Theme.sourceName(picker.sourceMode) : ""
     title: "melo fill settings"
     flags: Qt.Dialog | Qt.FramelessWindowHint   // a child window: above its parent, no taskbar entry
     minimumWidth: Theme.sp(260)
@@ -34,13 +33,7 @@ Window {
         requestActivate()
     }
     function fitHeight() {
-        height = Math.max(minimumHeight, Math.round(titleBar.height + rows.implicitHeight + pad + padB))
-    }
-    GlassCondition { id: glass; onWantedChanged: if (fs.visible) fs.applyGlass() }
-    function applyGlass() {
-        if (typeof WindowCtl === "undefined") return
-        WindowCtl.setBlurRadius(Theme.windowRadius)
-        WindowCtl.setBlurBehind(fs, glass.wanted)
+        height = Math.max(minimumHeight, Math.round(chromeHeight + rows.implicitHeight + pad + padB))
     }
     // a kind with nothing of its own has nothing to show, and the picker
     // going away takes this with it
@@ -58,65 +51,12 @@ Window {
         function onVisibleChanged() { if (!fs.picker.visible) fs.visible = false }
     }
 
-    Surface {
-        anchors.fill: parent
-        role: "window"
-        radius: Theme.windowRadius
-    }
-    Surface {   // the page below the title bar, as the main window's below its header
-        anchors.fill: parent
-        anchors.topMargin: titleBar.height
-        role: "page"
-        topLeftRadius: 0; topRightRadius: 0
-        bottomLeftRadius: Theme.windowRadius; bottomRightRadius: Theme.windowRadius
-        visible: Theme.hasPage
-    }
-    Surface {
-        anchors.fill: parent
-        role: ""
-        radius: Theme.windowRadius
-        borderRole: "windowBorder"
-        borderWidth: Theme.windowBorderWidth
-        visible: Theme.windowBorder
-        z: 1000
-    }
-    Surface {
-        id: titleBar
-        width: parent.width
-        height: Theme.titleBarH
-        role: "title"
-        topLeftRadius: Theme.windowRadius
-        topRightRadius: Theme.windowRadius
-        MouseArea { anchors.fill: parent; onPressed: fs.startSystemMove() }
-        InkText {
-            anchors.verticalCenter: parent.verticalCenter
-            anchors.verticalCenterOffset: (Theme.inset("title", "top") - Theme.inset("title", "bottom")) / 2
-            anchors.left: parent.left; anchors.leftMargin: Theme.inset("title", "left")
-            text: fs.picker ? Theme.sourceName(fs.picker.sourceMode) : ""
-            ink: "textOnTitle"
-            font { pixelSize: Theme.fs(12); family: Theme.fontFamily; weight: Theme.weightMedium }
-        }
-        Item {
-            anchors.right: parent.right; anchors.rightMargin: Theme.inset("title", "right")
-            anchors.verticalCenter: parent.verticalCenter
-            anchors.verticalCenterOffset: (Theme.inset("title", "top") - Theme.inset("title", "bottom")) / 2
-            width: Theme.ctl(26); height: Theme.ctl(20)
-            IconButton {   // the same close as the main window's: its inks, its frame, its press
-                anchors.centerIn: parent; name: "close"; size: Theme.glyph(12)
-                ink: xMa.containsMouse ? "closeHover" : "close"
-                face: "close"; framed: Theme.titleButtons === "button"
-                hovered: xMa.containsMouse; pressed: xMa.pressed
-                frameWidth: Theme.iconBtn; frameHeight: Math.min(Theme.iconBtn, Theme.ctl(20) + Theme.inset("title", "top") + Theme.inset("title", "bottom")) }
-            MouseArea { id: xMa; anchors.fill: parent; hoverEnabled: true
-                        onClicked: fs.visible = false }
-        }
-    }
-
     Column {
         id: rows
         objectName: "fillSettingsBody"
+        parent: fs.body
         anchors.left: parent.left; anchors.right: parent.right
-        anchors.top: titleBar.bottom
+        anchors.top: parent.top
         anchors.leftMargin: Theme.inset("tool", "left"); anchors.rightMargin: Theme.inset("tool", "right")
         anchors.topMargin: fs.pad; anchors.bottomMargin: fs.padB
         spacing: Theme.gap(2)
@@ -197,7 +137,4 @@ Window {
             }
         }
     }
-
-    // only while this window has the keys: Qt counts every window of a transient family active
-    Shortcut { sequence: "Escape"; enabled: fs.contentItem.focus; onActivated: fs.visible = false }
 }

@@ -725,7 +725,7 @@ std::unique_ptr<SourceDeck> AudioEngine::makeDeck(const QString& pathOrUri, bool
     return deck;
 }
 
-void AudioEngine::loadTrack(const QString& pathOrUri, const QString& trackId) {
+void AudioEngine::loadTrack(const QString& pathOrUri, const QString& trackId, double startAt) {
     if (!pipeline_) return;
     // A track that has not reached its end is cut by the user: its tail is dropped.
     // One that ended plays its tail out. The sink's mute is the user's, never melo's.
@@ -754,6 +754,20 @@ void AudioEngine::loadTrack(const QString& pathOrUri, const QString& trackId) {
     currentEnded_ = false;
     if (cut) cutTail();
     current_ = makeDeck(pathOrUri);
+    // a deck cannot seek before its first buffer: it plays silent until then
+    if (startAt > 0) {
+        SourceDeck* raw = current_.get();
+        raw->setVolume(0.0);
+        raw->onFirstBuffer([this, raw, startAt] {
+            QMetaObject::invokeMethod(this, [this, raw, startAt] {
+                if (current_.get() != raw) return;
+                std::fprintf(stderr, "[%9.1f] [audio] starting at %.2f\n", meloLogMs(), startAt);
+                // the seek detaches the branch, so nothing before startAt reaches the mixer once the volume is back
+                raw->seekTo(startAt);
+                raw->setVolume(1.0);
+            }, Qt::QueuedConnection);
+        });
+    }
     if (gst_element_set_state(pipeline_, GST_STATE_PLAYING) == GST_STATE_CHANGE_FAILURE)
         std::fprintf(stderr, "[%9.1f] [audio] pipeline refused PLAYING\n", meloLogMs());
     current_->syncState();
@@ -767,12 +781,12 @@ bool AudioEngine::pipelinePlaying() const {
     return st == GST_STATE_PLAYING || pending == GST_STATE_PLAYING;
 }
 
-void AudioEngine::crossfadeTo(const QString& pathOrUri, double seconds, const QString& trackId) {
+void AudioEngine::crossfadeTo(const QString& pathOrUri, double seconds, const QString& trackId, double startAt) {
     if (!pipeline_) return;
     // From pause it is a hard cut. There is nothing playing to fade out, and
     // the fade path never sets the pipeline playing: it would mark the engine
     // unpaused over a paused pipeline, silence that play cannot undo.
-    if (!current_ || seconds <= 0 || pipelineErrored_ || paused_) { loadTrack(pathOrUri, trackId); return; }
+    if (!current_ || seconds <= 0 || pipelineErrored_ || paused_) { loadTrack(pathOrUri, trackId, startAt); return; }
     // A previous fade still running: finish it instantly.
     if (incoming_) {
         fadeTimer_.stop();
@@ -791,7 +805,7 @@ void AudioEngine::crossfadeTo(const QString& pathOrUri, double seconds, const QS
     if (videoIncoming_) videoIncoming_->start();
     emit videoChanged();
     incoming_->setVolume(0.0);
-    pendingIncomingSeek_ = -1;
+    pendingIncomingSeek_ = startAt > 0 ? startAt : -1;
     // The fade starts only when the incoming deck actually produces audio —
     // starting on URL arrival fades the outgoing track into preroll silence.
     SourceDeck* raw = incoming_.get();

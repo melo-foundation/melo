@@ -9,6 +9,7 @@ Item {
     // The picker is a window of its own: what things have to fit inside is
     // its content area.
     ColorPicker { id: picker }
+    MetadataEditor { id: mdEditor }
     ColorPicker {
         id: tintPicker; single: true
         property int glassed: 0
@@ -35,6 +36,7 @@ Item {
             delete Theme.ts.uiScale
             delete Theme.ts.fontScale
             delete Theme.ts.controlScale
+            delete Theme.ts.windowBorder; delete Theme.ts.windowBorderWidth; delete Theme.ts.borderTitle
             Theme.tsChanged()
             delete Theme.p.accent; delete Theme.p.vfd; Theme.pChanged()
             committed = null
@@ -137,6 +139,44 @@ Item {
                 verify(committed !== null)
                 compare(Theme.sourceOf(committed), kind)
                 committed = null
+            }
+        }
+        // the picker's tool windows and the metadata editor wear the Colour window's frame: a thick border with the title in it
+        function test_fill_window_frame_data() {
+            return [ { tag: "plain", border: false, width: 1, inTitle: false },
+                     { tag: "thick", border: true, width: 10, inTitle: true },
+                     { tag: "thick-apart", border: true, width: 6, inTitle: false } ]
+        }
+        function test_fill_window_frame(data) {
+            Theme.ts.windowBorder = data.border
+            Theme.ts.windowBorderWidth = data.width
+            Theme.ts.borderTitle = data.inTitle
+            Theme.tsChanged()
+            open(480, 520, 1, "raster")
+            const heading = (w) => {
+                const kids = w.titleBarItem.children
+                for (let i = 0; i < kids.length; ++i) if (kids[i].text === w.heading) return kids[i]
+                return null
+            }
+            const at = (it) => it.mapToItem(null, 0, 0)
+            const ph = heading(picker)
+            for (const [name, title] of [["fillSelect", "Fill"], ["fillSettings", "raster"], ["swatchShelf", "Swatches"], ["", "Edit metadata"]]) {
+                const fs = name ? findChild(picker, name) : mdEditor
+                if (name) fs.openBeside(); else fs.visible = true
+                wait(40)
+                compare(fs.heading, title)
+                for (const k of ["frL", "frT", "frR", "frB", "titleGap", "chromeHeight"]) compare(fs[k], picker[k], name + " " + k)
+                compare(at(fs.titleBarItem), at(picker.titleBarItem))
+                compare(fs.titleBarItem.height, picker.titleBarItem.height)
+                compare(fs.width - fs.titleBarItem.width, picker.width - picker.titleBarItem.width)
+                const fh = heading(fs)
+                verify(fh && ph, name + ": both windows show their heading")
+                compare(at(fh).x, at(ph).x)
+                compare(fh.font.pixelSize, ph.font.pixelSize)
+                verify(!fh.truncated && at(fh).x >= fs.frL, name + ": the heading clears the border")
+                compare(at(fs.body), at(picker.body))
+                if (!name) compare(fs.titleBarItem.themeScope, "tags.titleBar")
+                fs.visible = false
             }
         }
         function test_palette_and_controls_still_edit() {

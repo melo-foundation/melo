@@ -5,12 +5,11 @@ import ".."
 // The fill for one layer, in its own window: every kind (melo's and plugins')
 // drawn live in that layer's colour and levers. Picking applies at once and the
 // window stays open, so each kind shows on the real surface behind it.
-Window {
+MeloWindow {
     id: sel
     property var picker: null
-    visible: false
-    color: "transparent"
     title: "melo fill"
+    heading: "Fill"
     flags: Qt.Dialog | Qt.FramelessWindowHint   // a child window: above its parent, no taskbar entry
     minimumWidth: Theme.sp(300)
     minimumHeight: Theme.ctl(180)
@@ -51,18 +50,12 @@ Window {
         // change while flipping through kinds
         if (picker && picker.visible) {
             width = Math.max(minimumWidth, Math.round(Theme.sp(460)))
-            height = Math.max(minimumHeight, Math.round(titleBar.height + body.wanted + pad + padB))
+            height = Math.max(minimumHeight, Math.round(chromeHeight + fillBody.wanted + pad + padB))
             x = picker.x + picker.width + Theme.gap(8)
             y = picker.y
         }
         visible = true
         requestActivate()
-    }
-    GlassCondition { id: glass; onWantedChanged: if (sel.visible) sel.applyGlass() }
-    function applyGlass() {
-        if (typeof WindowCtl === "undefined") return
-        WindowCtl.setBlurRadius(Theme.windowRadius)
-        WindowCtl.setBlurBehind(sel, glass.wanted)
     }
     // the picker going away takes this with it: a fill selector with nothing
     // to select for is a window nobody can dismiss meaningfully
@@ -78,65 +71,11 @@ Window {
     readonly property bool compact: width < Theme.sp(420)
     readonly property real tileHeight: Theme.ctl(compact ? 18 : 26) + Theme.fs(12) + Theme.gap(2)
 
-    Surface {
-        anchors.fill: parent
-        role: "window"
-        radius: Theme.windowRadius
-    }
-    Surface {   // the page below the title bar, as the main window's below its header
-        anchors.fill: parent
-        anchors.topMargin: titleBar.height
-        role: "page"
-        topLeftRadius: 0; topRightRadius: 0
-        bottomLeftRadius: Theme.windowRadius; bottomRightRadius: Theme.windowRadius
-        visible: Theme.hasPage
-    }
-    Surface {
-        anchors.fill: parent
-        role: ""
-        radius: Theme.windowRadius
-        borderRole: "windowBorder"
-        borderWidth: Theme.windowBorderWidth
-        visible: Theme.windowBorder
-        z: 1000
-    }
-    Surface {
-        id: titleBar
-        width: parent.width
-        height: Theme.titleBarH
-        role: "title"
-        topLeftRadius: Theme.windowRadius
-        topRightRadius: Theme.windowRadius
-        MouseArea { anchors.fill: parent; onPressed: sel.startSystemMove() }
-        InkText {
-            anchors.verticalCenter: parent.verticalCenter
-            anchors.verticalCenterOffset: (Theme.inset("title", "top") - Theme.inset("title", "bottom")) / 2
-            anchors.left: parent.left; anchors.leftMargin: Theme.inset("title", "left")
-            text: "Fill"
-            ink: "textOnTitle"
-            font { pixelSize: Theme.fs(12); family: Theme.fontFamily; weight: Theme.weightMedium }
-        }
-        Item {
-            anchors.right: parent.right; anchors.rightMargin: Theme.inset("title", "right")
-            anchors.verticalCenter: parent.verticalCenter
-            anchors.verticalCenterOffset: (Theme.inset("title", "top") - Theme.inset("title", "bottom")) / 2
-            width: Theme.ctl(26); height: Theme.ctl(20)
-            IconButton {   // the same close as the main window's: its inks, its frame, its press
-                anchors.centerIn: parent; name: "close"; size: Theme.glyph(12)
-                ink: xMa.containsMouse ? "closeHover" : "close"
-                face: "close"; framed: Theme.titleButtons === "button"
-                hovered: xMa.containsMouse; pressed: xMa.pressed
-                frameWidth: Theme.iconBtn; frameHeight: Math.min(Theme.iconBtn, Theme.ctl(20) + Theme.inset("title", "top") + Theme.inset("title", "bottom")) }
-            MouseArea { id: xMa; anchors.fill: parent; hoverEnabled: true
-                        onClicked: sel.visible = false }
-        }
-    }
-
     Item {
-        id: body
+        id: fillBody
         objectName: "fillSelectBody"
-        anchors.left: parent.left; anchors.right: parent.right
-        anchors.top: titleBar.bottom; anchors.bottom: parent.bottom
+        parent: sel.body
+        anchors.fill: parent
         anchors.leftMargin: Theme.inset("tool", "left"); anchors.rightMargin: Theme.inset("tool", "right")
         anchors.topMargin: sel.pad; anchors.bottomMargin: sel.padB
 
@@ -286,13 +225,10 @@ Window {
     }
     onVisibleChanged: if (visible) fitHeight()
     function fitHeight() {
-        height = Math.max(minimumHeight, Math.round(titleBar.height + body.wanted + sel.pad + padB))
+        height = Math.max(minimumHeight, Math.round(chromeHeight + fillBody.wanted + sel.pad + padB))
     }
     Connections {
-        target: sel.visible ? body : null
+        target: sel.visible ? fillBody : null
         function onWantedChanged() { sel.fitHeight() }
     }
-
-    // only while this window has the keys: Qt counts every window of a transient family active
-    Shortcut { sequence: "Escape"; enabled: sel.contentItem.focus; onActivated: sel.visible = false }
 }

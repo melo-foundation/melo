@@ -6,6 +6,7 @@ import "onboarding.js" as Onboarding
 import "locales.js" as Locales
 import "commands.js" as CMD
 import "appearance/stylepick.js" as StylePick
+import "sponsorblock.js" as SB
 
 // First run, in its own window: the look, the account, playback. Shown until
 // Settings.ui.onboardingDone, which Skip and Done both set. Every pick applies as
@@ -49,6 +50,7 @@ MeloWindow {
     property int themeGen: 0   // bumped when a look pick lands, so the rows re-read what is on
     property bool cfOnSkip: false
     property bool checkUpdates: true
+    property bool sponsorBlock: false
     readonly property bool updatable: typeof Updater !== "undefined" && Updater !== null && Updater.supported
     readonly property bool menuable: typeof AppMenu !== "undefined" && AppMenu !== null && AppMenu.available
     property bool addToMenu: true
@@ -66,6 +68,7 @@ MeloWindow {
     function open() {
         cfOnSkip = Settings.uiGet("crossfadeOnSkip", false) === true
         checkUpdates = Settings.uiGet("checkUpdates", true) !== false
+        sponsorBlock = Settings.uiGet("sponsorBlock", SB.DEFAULT_ON) === true
         addToMenu = true
         const rawG = Settings.uiGet("gestures", null), g = {}
         if (rawG) for (const k in rawG) if (rawG[k]) g[k] = rawG[k]
@@ -544,6 +547,26 @@ MeloWindow {
                             anchors.verticalCenter: parent.verticalCenter
                             checked: Settings.silenceSkip
                             onToggled: (v) => Settings.silenceSkip = v
+                        }
+                    }
+
+                    Item {
+                        readonly property string themeScope: "onboarding.sponsorBlock"
+                        readonly property string themeLabel: "SponsorBlock"
+                        objectName: "obSponsorBlock"
+                        width: parent.width
+                        height: obw.rowH
+                        InkText {
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: "SponsorBlock"
+                            ink: "text"
+                            font { pixelSize: Theme.fs(12); family: Theme.fontFamily }
+                        }
+                        MToggle {
+                            anchors.right: parent.right
+                            anchors.verticalCenter: parent.verticalCenter
+                            checked: obw.sponsorBlock
+                            onToggled: (v) => { obw.sponsorBlock = v; Settings.uiSet("sponsorBlock", v) }
                         }
                     }
 

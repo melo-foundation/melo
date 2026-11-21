@@ -45,9 +45,10 @@ public:
     // control); internal seeks (silence skipStart) pass false and seek the
     // incoming deck without disturbing the fade envelope.
     void seekTo(double seconds, bool cutFade = true);
-    void loadTrack(const QString& pathOrUri, const QString& trackId = {});
+    // startAt: the first audible moment; the deck is silent until it is there
+    void loadTrack(const QString& pathOrUri, const QString& trackId = {}, double startAt = 0);
     // Crossfade: new deck fades in over `seconds` while current fades out.
-    void crossfadeTo(const QString& pathOrUri, double seconds, const QString& trackId = {});
+    void crossfadeTo(const QString& pathOrUri, double seconds, const QString& trackId = {}, double startAt = 0);
     void stop(bool keepPreparedVideo = false);   // tear down all decks
 
     void setPaused(bool paused);

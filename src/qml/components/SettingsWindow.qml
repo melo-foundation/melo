@@ -15,6 +15,7 @@ import "bgcontrols.js" as Bg
 import "report.js" as Report
 import "errortext.js" as ErrorText
 import "errorui.js" as ErrorUi
+import "sponsorblock.js" as SB
 
 // Settings in a frameless window of its own, 480x520 by default:
 // title bar, tab strip, full-width hoverable rows, glass background.
@@ -1681,6 +1682,43 @@ Window {
                     name: "Skip on dislike"
                     SToggle { checked: (win.uiGen, Settings.uiGet("dislikeSkips", true) !== false)
                               onToggled: (v) => Settings.uiSet("dislikeSkips", v) }
+                }
+                SRow {
+                    id: sbRow
+                    themeKey: "sponsorBlock"
+                    objectName: "sponsorBlockRow"
+                    name: "SponsorBlock"
+                    reserve: sbCats.width + Theme.gap(10) + sbSwitch.width + Theme.gap(16)
+                    readonly property bool on: (win.uiGen, Settings.uiGet("sponsorBlock", SB.DEFAULT_ON) !== false)
+                    readonly property var skip: (win.uiGen, SB.skipList(Settings.uiGet(SB.SKIP_KEY, null)))
+                    Row {
+                        anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
+                        spacing: Theme.gap(10)
+                        // the categories that skip, ticked in one list
+                        SelectHead {
+                            id: sbCats
+                            objectName: "sponsorBlockCategories"
+                            anchors.verticalCenter: parent.verticalCenter
+                            enabled: sbRow.on
+                            label: SB.summary(sbRow.skip)
+                            menu: winMenu
+                            function rows() {
+                                return SB.CATEGORIES.map((c) => ({ label: c.label, check: sbRow.skip.indexOf(c.key) >= 0, keep: true,
+                                    act: () => Settings.uiSet(SB.SKIP_KEY, SB.toggled(sbRow.skip, c.key, sbRow.skip.indexOf(c.key) < 0)) }))
+                            }
+                            onClicked: {
+                                const p = sbCats.mapToItem(null, 0, sbCats.height + 2)
+                                winMenu.openAt(win, p.x, p.y, sbCats.rows(), sbCats)
+                                winMenu.rowsOf = () => sbCats.rows()
+                            }
+                        }
+                        MToggle {
+                            id: sbSwitch
+                            anchors.verticalCenter: parent.verticalCenter
+                            checked: (win.uiGen, Settings.uiGet("sponsorBlock", SB.DEFAULT_ON) !== false)
+                            onToggled: (v) => Settings.uiSet("sponsorBlock", v)
+                        }
+                    }
                 }
                 SRow {
                     themeKey: "startupSound"

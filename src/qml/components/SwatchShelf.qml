@@ -6,11 +6,10 @@ import ".."
 // file is complete on its own. Theme swatches stamp the entry with `from: id`;
 // editing the swatch rewrites every stamped role, and a deleted swatch's stamp is
 // inert. Personal swatches are never stamped.
-Window {
+MeloWindow {
     id: shelf
     property var picker: null
-    visible: false
-    color: "transparent"
+    heading: "Swatches"
     title: "melo swatches"
     flags: Qt.Dialog | Qt.FramelessWindowHint   // a child window: above its parent, no taskbar entry
     minimumWidth: Theme.sp(340)
@@ -123,16 +122,10 @@ Window {
         requestActivate()
     }
     function fitHeight() {
-        height = Math.max(minimumHeight, Math.round(titleBar.height + body.implicitHeight + pad + padB))
-    }
-    GlassCondition { id: glass; onWantedChanged: if (shelf.visible) shelf.applyGlass() }
-    function applyGlass() {
-        if (typeof WindowCtl === "undefined") return
-        WindowCtl.setBlurRadius(Theme.windowRadius)
-        WindowCtl.setBlurBehind(shelf, glass.wanted)
+        height = Math.max(minimumHeight, Math.round(chromeHeight + shelfBody.implicitHeight + pad + padB))
     }
     Connections {
-        target: shelf.visible ? body : null
+        target: shelf.visible ? shelfBody : null
         function onImplicitHeightChanged() { shelf.fitHeight() }
     }
     Connections {
@@ -140,65 +133,12 @@ Window {
         function onVisibleChanged() { if (!shelf.picker.visible) shelf.visible = false }
     }
 
-    Surface {
-        anchors.fill: parent
-        role: "window"
-        radius: Theme.windowRadius
-    }
-    Surface {   // the page below the title bar, as the main window's below its header
-        anchors.fill: parent
-        anchors.topMargin: titleBar.height
-        role: "page"
-        topLeftRadius: 0; topRightRadius: 0
-        bottomLeftRadius: Theme.windowRadius; bottomRightRadius: Theme.windowRadius
-        visible: Theme.hasPage
-    }
-    Surface {
-        anchors.fill: parent
-        role: ""
-        radius: Theme.windowRadius
-        borderRole: "windowBorder"
-        borderWidth: Theme.windowBorderWidth
-        visible: Theme.windowBorder
-        z: 1000
-    }
-    Surface {
-        id: titleBar
-        width: parent.width
-        height: Theme.titleBarH
-        role: "title"
-        topLeftRadius: Theme.windowRadius
-        topRightRadius: Theme.windowRadius
-        MouseArea { anchors.fill: parent; onPressed: shelf.startSystemMove() }
-        InkText {
-            anchors.verticalCenter: parent.verticalCenter
-            anchors.verticalCenterOffset: (Theme.inset("title", "top") - Theme.inset("title", "bottom")) / 2
-            anchors.left: parent.left; anchors.leftMargin: Theme.inset("title", "left")
-            text: "Swatches"
-            ink: "textOnTitle"
-            font { pixelSize: Theme.fs(12); family: Theme.fontFamily; weight: Theme.weightMedium }
-        }
-        Item {
-            anchors.right: parent.right; anchors.rightMargin: Theme.inset("title", "right")
-            anchors.verticalCenter: parent.verticalCenter
-            anchors.verticalCenterOffset: (Theme.inset("title", "top") - Theme.inset("title", "bottom")) / 2
-            width: Theme.ctl(26); height: Theme.ctl(20)
-            IconButton {   // the same close as the main window's: its inks, its frame, its press
-                anchors.centerIn: parent; name: "close"; size: Theme.glyph(12)
-                ink: xMa.containsMouse ? "closeHover" : "close"
-                face: "close"; framed: Theme.titleButtons === "button"
-                hovered: xMa.containsMouse; pressed: xMa.pressed
-                frameWidth: Theme.iconBtn; frameHeight: Math.min(Theme.iconBtn, Theme.ctl(20) + Theme.inset("title", "top") + Theme.inset("title", "bottom")) }
-            MouseArea { id: xMa; anchors.fill: parent; hoverEnabled: true
-                        onClicked: shelf.visible = false }
-        }
-    }
-
     Column {
-        id: body
+        id: shelfBody
         objectName: "swatchShelfBody"
+        parent: shelf.body
         anchors.left: parent.left; anchors.right: parent.right
-        anchors.top: titleBar.bottom
+        anchors.top: parent.top
         anchors.leftMargin: Theme.inset("tool", "left"); anchors.rightMargin: Theme.inset("tool", "right")
         anchors.topMargin: shelf.pad; anchors.bottomMargin: shelf.padB
         spacing: shelf.gap
@@ -501,7 +441,4 @@ Window {
             }
         }
     }
-
-    // only while this window has the keys: Qt counts every window of a transient family active
-    Shortcut { sequence: "Escape"; enabled: shelf.contentItem.focus; onActivated: shelf.visible = false }
 }

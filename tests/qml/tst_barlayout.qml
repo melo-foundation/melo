@@ -717,7 +717,7 @@ Item {
             lay.bar = bar; settle()
             compare(panel.fitH, Theme.bar(24))
             // a stack with a child is its child's size
-            const full = laid({ dir: "down", height: 40, items: [ { type: "panel", dir: "across", items: [ { type: "spacer", w: 10 } ] } ] }, Object.assign({}, bar, { dragHold: 60 }))
+            const full = laid({ dir: "down", height: 40, items: [ { type: "panel", dir: "across", items: [ { type: "spacer", width: 10 } ] } ] }, Object.assign({}, bar, { dragHold: 60 }))
             compare(full.itemAt([0]).fitW, 10)
             full.destroy()
             lay.destroy()
@@ -775,13 +775,13 @@ Item {
         // while the child builds off the frame
         function test_an_empty_box_stays_drawn_while_its_first_child_builds() {
             const doc = (kids) => ({ dir: "down", gap: 4, height: 40, padLeft: 0, padRight: 0, items: [
-                { type: "panel", dir: "across", gap: 8, maxH: 40, items: [ { type: "spacer", w: 10 }, { type: "panel", dir: "across", items: kids } ] } ] })
+                { type: "panel", dir: "across", gap: 8, maxH: 40, items: [ { type: "spacer", width: 10 }, { type: "panel", dir: "across", items: kids } ] } ] })
             const lay = laid(doc([]), Object.assign(arranging(true), { dragHold: 60 }))
             const box = lay.itemAt([0, 1])
             verify(box.shown); compare(box.fitH, Theme.bar(28))
             let hidden = 0
             box.shownChanged.connect(() => { if (!box.shown) ++hidden })
-            lay.doc = doc([ { type: "spacer", w: 30 } ])
+            lay.doc = doc([ { type: "spacer", width: 30 } ])
             verify(!lay.itemAt([0, 1, 0]).ready, "the child builds off the frame")
             verify(box.shown); compare(box.fitH, Theme.bar(28), "its empty size meanwhile")
             settle()
@@ -804,7 +804,7 @@ Item {
         // While the arranger's drag is in flight the bar keeps its height: a preview with a
         // row more does not grow it, and the drop sizes it
         function test_a_held_bar_keeps_its_height() {
-            const row = { type: "panel", dir: "across", maxH: 20, items: [ { type: "spacer", w: 10 } ] }
+            const row = { type: "panel", dir: "across", maxH: 20, items: [ { type: "spacer", width: 10 } ] }
             const doc = { dir: "down", gap: 4, height: 30, padLeft: 0, padRight: 0, items: [ row ] }
             const lay = ownHC.createObject(scene, { width: 300, doc: doc })
             settle()
@@ -820,7 +820,7 @@ Item {
         // A preview row below the last row of a held bar: the held height is a floor, the bar
         // grows to hold the row while it is previewed and returns to the held height after
         function test_a_held_bar_makes_room_for_a_preview_row() {
-            const row = { type: "panel", dir: "across", maxH: 20, items: [ { type: "spacer", w: 10 } ] }
+            const row = { type: "panel", dir: "across", maxH: 20, items: [ { type: "spacer", width: 10 } ] }
             const doc = { dir: "down", gap: 4, height: 30, padLeft: 0, padRight: 0, items: [ row, row ] }
             const lay = ownHC.createObject(scene, { width: 300, doc: doc })
             settle()
@@ -899,7 +899,7 @@ Item {
         // it, so the arranger offers the root no gap and the row's own sides instead
         function test_an_edges_row_over_the_whole_bar_shuts_the_root_to_drops() {
             const doc = { height: 100, padLeft: 1, padRight: 1, items: [
-                { type: "panel", dir: "across", reach: "edges", height: 100, padLeft: 13, items: [
+                { type: "panel", dir: "across", reach: "bottom", height: 100, padLeft: 13, items: [
                     { type: "panel", dir: "down", width: "fill", height: "fill", items: [
                         { type: "panel", height: 54, items: [ sp(20) ] }, { type: "panel", height: "fill", items: [ sp(30) ] } ] } ] } ] }
             const lay = laid(doc)

@@ -224,8 +224,13 @@ class TestThemeMigration : public QObject {
         if (palette) {
             // a role as each draws it: the older look by the chain of its day
             const QJsonObject wp = QJsonObject::fromVariantMap(was.palette), ip = QJsonObject::fromVariantMap(is.palette);
+            // a light look's white knob gained a ring in its borderStrong; the volume knob and the scroll thumb follow it
+            const QJsonValue ring = norm(QJsonObject{{"layers", QJsonArray{"#ffffff",
+                QJsonObject{{"colour", is.palette.value("borderStrong").toString()}, {"mask", "edge"}, {"maskDist", 1}}}}});
             for (const QString& k : ThemeFormat::legacyRoles()) {
                 const QJsonValue a = norm(ThemeFormat::drawnEntry(wp, k, true)), b = norm(ThemeFormat::drawnEntry(ip, k));
+                if ((k == QLatin1String("sliderKnob") || k == QLatin1String("volumeKnob") || k == QLatin1String("scrollbarThumb"))
+                    && b == ring) continue;
                 QVERIFY2(a == b, qPrintable(QStringLiteral("%1 palette %2: %3 became %4").arg(tag, k, js(a), js(b))));
             }
             QStringList keys = was.palette.keys() + is.palette.keys();
@@ -234,9 +239,6 @@ class TestThemeMigration : public QObject {
                 if (k.contains('@') || k.contains("::") || !ThemeFormat::nodeOf(k).isEmpty()) continue;
                 const QJsonValue a = norm(QJsonValue::fromVariant(was.palette.value(k)));
                 const QJsonValue b = norm(QJsonValue::fromVariant(is.palette.value(k)));
-                // a light look's white knob gained a ring in its borderStrong
-                const QJsonValue ring = norm(QJsonObject{{"layers", QJsonArray{"#ffffff",
-                    QJsonObject{{"colour", is.palette.value("borderStrong").toString()}, {"mask", "edge"}, {"maskDist", 1}}}}});
                 if (k == QLatin1String("sliderKnob") && a.isNull() && b == ring) continue;
                 QVERIFY2(a == b, qPrintable(QStringLiteral("%1 palette %2: %3 became %4").arg(tag, k, js(a), js(b))));
             }

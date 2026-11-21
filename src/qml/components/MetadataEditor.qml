@@ -7,34 +7,31 @@ import "errortext.js" as ErrorText
 // Edit Metadata window: artist/title/album/year/
 // genre fields, heuristic suggestion, API lookup chain, art source picker
 // with custom art file, Save / Clear / Cancel.
-Window {
+MeloWindow {
     // NOT "layer" — Item has a built-in layer property that shadows the id
     // inside any Repeater delegate, silently. See tst_themekeys.
     id: editor
     width: 400
     height: Math.min(col.implicitHeight + Theme.inset("dialog", "top")
-                     + Theme.inset("dialog", "bottom") + titleBar.height, 700)
+                     + Theme.inset("dialog", "bottom") + chromeHeight, 700)
     minimumWidth: 340
     minimumHeight: 260
-    visible: false
-    color: "transparent"
+    themeScope: "tags"
+    heading: "Edit metadata"
     title: "melo metadata"
     flags: Qt.Dialog | Qt.FramelessWindowHint   // a child window: above its parent, no taskbar entry
 
     // its own surface, so it takes the same glass the other windows do
     // instead of riding on whatever the main window happened to be doing
-    GlassCondition { id: glass; onWantedChanged: if (editor.visible) editor.applyGlass() }
+    GlassCondition { id: glass }
     function applyGlass() {
+        if (typeof WindowCtl === "undefined") return
         const on = glass.wanted
         WindowCtl.setBlurRadius(Theme.windowRadius)
         WindowCtl.setBlurBehind(editor, on)
         WindowCtl.setBackgroundContrast(editor, on, Theme.glassContrast, Theme.glassSaturation)
     }
     onVisibleChanged: if (visible) { applyGlass(); requestActivate() }
-    Connections {
-        target: ThemeBackend
-        function onThemeChanged() { if (editor.visible) editor.applyGlass() }
-    }
 
     property string trackId
     property var track: null
@@ -216,76 +213,9 @@ Window {
         }
     }
 
-    Surface {
-        anchors.fill: parent
-        role: "window"
-        radius: Theme.windowRadius
-    }
-    Surface {   // the page below the title bar, as the main window's below its header
-        readonly property string themeScope: "tags.page"
-        readonly property string themeLabel: "Page"
-        anchors.fill: parent
-        anchors.topMargin: titleBar.height
-        role: "page"
-        topLeftRadius: 0; topRightRadius: 0
-        bottomLeftRadius: Theme.windowRadius; bottomRightRadius: Theme.windowRadius
-        visible: Theme.hasPage
-    }
-    Surface {   // the window border, above the title bar, as in the other windows
-        readonly property string themeScope: "tags.border"
-        readonly property string themeLabel: "Window border"
-        anchors.fill: parent
-        role: ""
-        radius: Theme.windowRadius
-        borderRole: "windowBorder"
-        borderWidth: Theme.windowBorderWidth
-        visible: Theme.windowBorder
-        z: 1000
-    }
-
-    Surface {   // title bar
-        id: titleBar
-        readonly property string themeScope: "tags.titleBar"
-        readonly property string themeLabel: "Title bar"
-        width: parent.width
-        height: Theme.titleBarH
-        role: "title"
-        topLeftRadius: Theme.windowRadius
-        topRightRadius: Theme.windowRadius
-        MouseArea { anchors.fill: parent; onPressed: editor.startSystemMove() }
-        InkText {
-            readonly property string themeScope: "tags.heading"
-            readonly property string themeLabel: "Window heading"
-            anchors.verticalCenter: parent.verticalCenter
-            anchors.verticalCenterOffset: (Theme.inset("title", "top") - Theme.inset("title", "bottom")) / 2
-            anchors.left: parent.left; anchors.leftMargin: Theme.inset("title", "left")
-            text: "Edit metadata"
-            ink: "textOnTitle"
-            font { pixelSize: Theme.fs(12); family: Theme.fontFamily; weight: Theme.weightMedium }
-        }
-        Item {
-            readonly property string themeScope: "tags.close"
-            readonly property string themeLabel: "Close"
-            anchors.right: parent.right; anchors.rightMargin: Theme.inset("title", "right")
-            anchors.verticalCenter: parent.verticalCenter
-            anchors.verticalCenterOffset: (Theme.inset("title", "top") - Theme.inset("title", "bottom")) / 2
-            width: Theme.ctl(26); height: Theme.ctl(20)
-            IconButton {   // the same close as the main window's: its inks, its frame, its press
-                anchors.centerIn: parent; name: "close"; size: Theme.glyph(12)
-                ink: mdCloseMa.containsMouse ? "closeHover" : "close"
-                face: "close"; framed: Theme.titleButtons === "button"
-                hovered: mdCloseMa.containsMouse; pressed: mdCloseMa.pressed
-                frameWidth: Theme.iconBtn; frameHeight: Math.min(Theme.iconBtn, Theme.ctl(20) + Theme.inset("title", "top") + Theme.inset("title", "bottom")) }
-            MouseArea { id: mdCloseMa; anchors.fill: parent; hoverEnabled: true
-                        onClicked: editor.visible = false }
-        }
-    }
-
     Item {
-        anchors.top: titleBar.bottom
-        anchors.left: parent.left
-        anchors.right: parent.right
-        anchors.bottom: parent.bottom
+        parent: editor.body
+        anchors.fill: parent
 
         Column {
             id: col
@@ -557,8 +487,4 @@ Window {
     }
 
     DropMenu { id: mdMenu }
-    Binding { target: editor.contentItem; property: "objectName"; value: "scope:tags" }   // Theme.scopeName
-
-    // only while this window has the keys: Qt counts every window of a transient family active
-    Shortcut { sequence: "Escape"; enabled: editor.contentItem.focus; onActivated: editor.visible = false }
 }

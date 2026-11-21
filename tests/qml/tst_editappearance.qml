@@ -59,7 +59,7 @@ Item {
             layersPin: "layers", "chip:Volume": "layout", "slot:Main": "layout", layoutPicker: "layout", resetButton: "layout", "num:height": "layout",
             "dir:Across": "layout", pickLabel: "layout", "num:gap": "layout", "justify:Start": "layout",
             wrapButton: "layout", unwrapButton: "layout", lookKnob: "look", "shape:Box": "look",
-            "num:size": "layout", faceKnob: "look", "num:minWidth": "layout", "num:gapBefore": "layout",
+            "num:size": "layout", faceKnob: "look", "num:hideUnder": "layout", "num:gapBefore": "layout",
             "num:padTop": "layout", "reach:Off": "layout", "num:dy": "layout", "num:insetTop": "layout"
         })
         readonly property var picked: ({ partFace: "window", swatchFace: "window", partMenuFace: "window",
@@ -68,7 +68,7 @@ Item {
                                          "num:height": "arr:root", "dir:Across": "arr:root", pickLabel: "arr:play",
                                          "num:gap": "arr:stack", "justify:Start": "arr:stack", wrapButton: "arr:stack",
                                          unwrapButton: "arr:stack", lookKnob: "arr:stack", "shape:Box": "arr:stack",
-                                         "num:size": "arr:play", faceKnob: "arr:play", "num:minWidth": "arr:volume",
+                                         "num:size": "arr:play", faceKnob: "arr:play", "num:hideUnder": "arr:volume",
                                          "num:gapBefore": "arr:volume", "num:padTop": "arr:more", "reach:Off": "arr:more",
                                          "num:dy": "arr:more", "num:insetTop": "arr:looked" })
         // The arranger as the Layout and Look panels read it, set to a pick: the stubs have no

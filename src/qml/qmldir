@@ -12,3 +12,4 @@ singleton SkeletonClock 1.0 style/SkeletonClock.qml
 singleton CreatorNav 1.0 components/CreatorNav.qml
 singleton Likes 1.0 components/Likes.qml
 singleton AccountPlaylists 1.0 components/AccountPlaylists.qml
+singleton SponsorBlock 1.0 components/SponsorBlock.qml

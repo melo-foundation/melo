@@ -9,6 +9,7 @@ import * as lib from "../library";
 import * as meta from "../metadata";
 import { enrichTrack, splitMusicExtras } from "../tagging";
 import * as ly from "../lyrics";
+import { getSegments } from "../sponsorblock";
 import * as wt from "../watchtime";
 import * as gc from "../guest-cookies";
 import { detectSilence, getCachedSilence, forgetSilence } from "../silence";
@@ -116,6 +117,8 @@ export function registerHandlers(): void {
   method("lyrics/get", ({ videoId, artist, title, album, duration }) =>
     ly.getLyrics({ videoId, artist, title, album, duration,
                    allowAuto: loadSettings().lyricsAutoCaptions === true }));
+  // SponsorBlock's ranges for a video, every category; [] when it has none or the lookup failed
+  method("sponsorblock/segments", ({ videoId }) => getSegments(String(videoId ?? "")).then((segments) => ({ segments })));
   method("yt/getPlaylistTracks", ({ playlistId }) => st.fetchPlaylistTracks(playlistId));
   // a YouTube Music album page (MPRE…), whole; playlistId is the fallback
   method("yt/getAlbum", ({ browseId, playlistId }) => st.fetchAlbumTracks(browseId, playlistId ?? ""));

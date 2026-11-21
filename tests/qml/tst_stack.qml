@@ -316,16 +316,16 @@ Item {
             compare(b.fitH, 10 + 6)
             b.destroy()
         }
-        // a fit edges child holds the bar to its own height; one with its own px or fill does not
-        function test_a_fit_edges_child_holds_the_bars_height() {
-            const b = stack({ items: [ { type: "panel", dir: "down", reach: "edges",
+        // a fit bottom child holds the bar to its own height; one with its own px or fill does not
+        function test_a_fit_bottom_child_holds_the_bars_height() {
+            const b = stack({ items: [ { type: "panel", dir: "down", reach: "bottom",
                                          items: [ { type: "a", w: 20, h: 30 }, { type: "panel", height: 40, items: [ { type: "b", w: 10, h: 10 } ] } ] },
-                                       { type: "e", h: 50, reach: "edges" } ] },
+                                       { type: "e", h: 50, reach: "bottom" } ] },
                             { root: true, height: 70 })
             compare(b.edgeFitH, 70)
             const w = b.slotAt(0)
             compare(w.y, 0); compare(w.height, 70); compare(w.width, 300)
-            compare(b.slotAtPath([0, 1]).y, 30, "the edges row stands on the bottom")
+            compare(b.slotAtPath([0, 1]).y, 30, "the bottom row stands on the bottom")
             compare(b.slotAtPath([0, 1]).width, 300)
             b.destroy()
         }

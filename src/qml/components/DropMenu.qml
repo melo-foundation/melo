@@ -12,7 +12,8 @@ import "screenfit.js" as ScreenFit
 // A row is { label, act } plus any of: rule (a hairline above), check (the
 // choice in force), entry (a chip), picture (a theme id or
 // "variant:<kind>:<preset>", drawn before the label), heading (a
-// group's name, not a choice).
+// group's name, not a choice), keep (a checklist's row: picking it leaves the
+// list open, rebuilt from rowsOf).
 Window {
     id: pop
     Component.onCompleted: contentItem.objectName = "scope:menu"   // Theme.scopeName
@@ -144,7 +145,11 @@ Window {
         y = p.y
     }
 
+    // a checklist's rows, asked again after a keep row is picked; set after openAt,
+    // which clears it (C++ callers open with five arguments)
+    property var rowsOf: null
     function openAt(parentWindow, wx, wy, actionList, owner_) {
+        rowsOf = null
         transientParent = parentWindow
         dpr = parentWindow.devicePixelRatio || 1
         actions = actionList
@@ -215,6 +220,11 @@ Window {
     function activate(i) {
         const a = actions[i]
         if (!a || a.heading === true) return
+        if (a.keep === true) {
+            a.act()
+            if (rowsOf) actions = rowsOf()
+            return
+        }
         close()
         a.act()
     }
