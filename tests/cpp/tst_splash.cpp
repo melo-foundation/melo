@@ -49,6 +49,9 @@ private slots:
     }
 
     void startsThroughSharunInTheAnylinuxAppImage() {
+#ifdef Q_OS_WIN
+        QSKIP("the AppImage is Linux-only");
+#endif
         QTemporaryDir root;
         QVERIFY(QDir(root.path()).mkpath(QStringLiteral("bin")));
         QVERIFY(QDir(root.path()).mkpath(QStringLiteral("shared/bin")));

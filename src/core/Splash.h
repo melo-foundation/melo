@@ -19,10 +19,12 @@
 #include <QRasterWindow>
 #include <QScreen>
 #include <QSurfaceFormat>
+#include <QTime>
 #include <QTimer>
 #include <QUrl>
 #include <QVariantAnimation>
 #include <cstdio>
+#include <cstdlib>
 #include <functional>
 #include <memory>
 #include <rhi/qrhi.h>
@@ -34,6 +36,9 @@
 #ifdef MELO_X11
 #include "X11Effects.h"
 #endif
+#ifdef Q_OS_WIN
+#include <windows.h>
+#endif
 
 // The startup splash: melo runs itself again as `melo --splash`, which shows
 // one of the logo looks in <qml>/splash until melo's window shows. A process
@@ -44,6 +49,12 @@
 // render compiles shaders (~1.6 s on a GPU). A software renderer keeps the still.
 
 inline constexpr QSize kSplashSize(560, 200);
+
+// wall clock: melo's lines and the splash's interleave in one log
+inline void splashLog(const char* who, const QString& what) {
+    std::fprintf(stderr, "[%s] %s %s\n", who, qPrintable(QTime::currentTime().toString(QStringLiteral("HH:mm:ss.zzz"))),
+                 qPrintable(what));
+}
 
 // a fill with a layer that moves
 inline bool splashPartMoves(const QJsonValue& part) {
@@ -65,7 +76,13 @@ inline QString splashSlug(const QString& name) {
 class SplashWindow : public QRasterWindow {
 public:
     SplashWindow() {
+#ifdef Q_OS_WIN
+        // topmost and not activated: the foreground stays melo's to take (see SplashLauncher)
+        setFlags(Qt::SplashScreen | Qt::FramelessWindowHint | Qt::WindowStaysOnTopHint);
+        setProperty("_q_showWithoutActivating", true);
+#else
         setFlags(Qt::SplashScreen | Qt::FramelessWindowHint);
+#endif
         setTitle(QStringLiteral("melo"));
         QSurfaceFormat f = format();
         f.setAlphaBufferSize(8);   // see-through around the logo
@@ -91,9 +108,23 @@ public:
     // runs once, after the first paint: the window knows its scale by then
     std::function<void()> afterFirstPaint;
     // painted, not QWindow::setOpacity: Wayland has no window opacity
-    void fadeOut() {
+    void fadeOut(const QString& why, WId handTo = 0) {
         if (fading_) return;
         fading_ = true;
+        splashLog("splash", QStringLiteral("closes: ") + why);
+#ifdef Q_OS_WIN
+        // a click made the splash the foreground: only it may give it to melo's window
+        if (handTo) {
+            DWORD fgPid = 0;
+            GetWindowThreadProcessId(GetForegroundWindow(), &fgPid);
+            const bool ours = fgPid == GetCurrentProcessId();
+            const bool ok = ours && SetForegroundWindow(reinterpret_cast<HWND>(handTo));
+            splashLog("splash", QStringLiteral("foreground to melo: ")
+                                    + QLatin1StringView(!ours ? "not the splash's" : ok ? "yes" : "refused"));
+        }
+#else
+        Q_UNUSED(handTo);
+#endif
         // an opaque window fades to black
         if (shaped_) {
             QTimer::singleShot(0, qApp, &QCoreApplication::quit);
@@ -122,7 +153,7 @@ protected:
         p.drawImage(QRectF(QPointF(0, 0), QSizeF(size())), frame_);
         if (painted_) return;
         painted_ = true;
-        std::fprintf(stderr, "[splash] first frame\n");
+        splashLog("splash", QStringLiteral("first frame"));
         if (afterFirstPaint) QTimer::singleShot(0, this, afterFirstPaint);
     }
 
@@ -266,13 +297,18 @@ inline int runSplash(int argc, char** argv, QString (*qmlDir)()) {
 #endif
     w.setFrame(still);
     w.show();
+    splashLog("splash", QStringLiteral("shown"));
+    // "x": melo is ready; "h<window>\n": ready, and the splash gives that window the foreground
     std::thread([&w] {
-        char c;
-        (void)std::fread(&c, 1, 1, stdin);
-        QMetaObject::invokeMethod(&w, [&w] { w.fadeOut(); }, Qt::QueuedConnection);
+        char c = 0;
+        WId handTo = 0;
+        const bool told = std::fread(&c, 1, 1, stdin) == 1;
+        char line[32] = {};
+        if (told && c == 'h' && std::fgets(line, sizeof line, stdin)) handTo = WId(std::strtoull(line, nullptr, 10));
+        const QString why = told ? QStringLiteral("melo is ready") : QStringLiteral("melo is gone");
+        QMetaObject::invokeMethod(&w, [&w, why, handTo] { w.fadeOut(why, handTo); }, Qt::QueuedConnection);
     }).detach();
-    // a melo that hangs before its window must not leave this up for good
-    QTimer::singleShot(30000, &app, &QCoreApplication::quit);
+    // no time limit: a first start can take minutes, and stdin closes with melo
 
     // live once the still is on screen
     SplashRenderer live;
@@ -310,22 +346,48 @@ public:
         env.remove(QStringLiteral("DESKTOP_STARTUP_ID"));
         proc_.setProcessEnvironment(env);
         proc_.setStandardOutputFile(QProcess::nullDevice());
+#ifdef Q_OS_WIN
+        // its lines go to melo.log beside melo's
+        proc_.setProcessChannelMode(QProcess::ForwardedErrorChannel);
+#else
         // MELO_SPLASH_LOG=1 lets its log through
         if (qEnvironmentVariableIsSet("MELO_SPLASH_LOG")) proc_.setProcessChannelMode(QProcess::ForwardedErrorChannel);
         else proc_.setStandardErrorFile(QProcess::nullDevice());
+#endif
+        // no AllowSetForegroundWindow for it: a grant to another process ends melo's own
         proc_.start();
+        splashLog("melo", QStringLiteral("splash started"));
     }
-    void close() {
-        if (proc_.state() == QProcess::NotRunning) return;
+    // why: for the log; handTo: the window that takes the foreground (Windows)
+    void close(const QString& why, WId handTo = 0) {
+        if (told_ || proc_.state() == QProcess::NotRunning) return;
+        told_ = true;
+        splashLog("melo", QStringLiteral("splash closes: ") + why);
+#ifdef Q_OS_WIN
+        // melo's launch right first; refused, the splash gives it if a click made it the foreground
+        if (handTo) {
+            const HWND hwnd = reinterpret_cast<HWND>(handTo);
+            const bool own = GetForegroundWindow() == hwnd || SetForegroundWindow(hwnd);
+            splashLog("melo", QStringLiteral("foreground: ") + QLatin1StringView(own ? "own" : "refused, asking the splash"));
+            if (!own) {
+                proc_.write("h" + QByteArray::number(quint64(handTo)) + "\n");
+                proc_.closeWriteChannel();
+                return;
+            }
+        }
+#else
+        Q_UNUSED(handTo);
+#endif
         proc_.write("x", 1);
         proc_.closeWriteChannel();
     }
     ~SplashLauncher() {
-        close();
+        close(QStringLiteral("melo quits"));
         // the fade is 150 ms; melo quitting before then takes the splash with it
         if (!proc_.waitForFinished(500)) proc_.kill();
     }
 
 private:
     QProcess proc_;
+    bool told_ = false;
 };
