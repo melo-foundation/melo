@@ -28,6 +28,8 @@ inline QString tileFolder() { return QStringLiteral("preview/"); }
 // A copy of `theme` with every picture reference passed through `fn`.
 QJsonObject mapPictures(const QJsonObject& theme, const std::function<QString(const QString&)>& fn);
 QStringList pictures(const QJsonObject& theme);
+// A copy with every file: or absolute picture reference set to "".
+QJsonObject withoutLocal(const QJsonObject& theme);
 
 // No scheme and not absolute: a name relative to the theme.
 bool isRelative(const QString& ref);

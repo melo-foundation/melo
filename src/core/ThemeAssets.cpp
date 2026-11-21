@@ -76,6 +76,10 @@ QJsonObject mapPictures(const QJsonObject& theme, const std::function<QString(co
     return mapObject(theme, fn);
 }
 
+QJsonObject withoutLocal(const QJsonObject& theme) {
+    return mapObject(theme, [](const QString& s) { return localPath(s).isEmpty() ? s : QString(); });
+}
+
 QStringList pictures(const QJsonObject& theme) {
     QStringList out;
     mapObject(theme, [&out](const QString& s) { out.append(s); return s; });
@@ -161,11 +165,11 @@ bool looksLikeArchive(const QByteArray& bytes) {
 }
 
 // Every relative picture the theme names, or its @2x, must be in `have`;
-// only those are kept.
+// only those are kept. A package names nothing outside itself but qrc: and data:.
 static void keepNamed(Bundle& b) {
     QMap<QString, QByteArray> kept;
     for (const QString& ref : pictures(b.theme)) {
-        if (!isRelative(ref)) continue;
+        if (ref.startsWith(QLatin1String("qrc:")) || ref.startsWith(QLatin1String("data:"))) continue;
         const QString n = cleanName(ref);
         if (n.isEmpty()) { b.error = QStringLiteral("Unsafe picture path %1.").arg(ref); return; }
         const QString n2 = variant2x(n);
@@ -245,6 +249,8 @@ Bundle readLoose(const QString& jsonPath, const QByteArray& json) {
     const QJsonDocument doc = QJsonDocument::fromJson(json);
     if (!doc.isObject()) { b.error = QStringLiteral("Not a melo theme file. Pick a .json exported by melo."); return b; }
     b.theme = doc.object();
+    const QString what = b.theme.value(QStringLiteral("kind")).toString() == QLatin1String("layout")
+        ? QStringLiteral("layout") : QStringLiteral("theme");
     const QString base = QFileInfo(jsonPath).absoluteDir().canonicalPath();
     qint64 total = 0;
     QSet<QString> wanted;
@@ -256,13 +262,13 @@ Bundle readLoose(const QString& jsonPath, const QByteArray& json) {
         wanted.insert(variant2x(n));
     }
     if (wanted.size() > 2 * kMaxPictures) {
-        b.error = QStringLiteral("The theme names more than %1 pictures.").arg(kMaxPictures);
+        b.error = QStringLiteral("The %1 names more than %2 pictures.").arg(what).arg(kMaxPictures);
         return b;
     }
     for (const QString& n : wanted) {
         const QFileInfo fi(base + QLatin1Char('/') + n);
         if (!fi.exists() && !fi.isSymLink()) continue;
-        if (fi.isSymLink()) { b.error = QStringLiteral("%1 is a link. Put the picture itself beside the theme file.").arg(n); return b; }
+        if (fi.isSymLink()) { b.error = QStringLiteral("%1 is a link. Put the picture itself beside the %2 file.").arg(n, what); return b; }
         if (!fi.isFile() || !fi.canonicalFilePath().startsWith(base + QLatin1Char('/'))) {
             b.error = QStringLiteral("%1 is not a picture.").arg(n);
             return b;
@@ -284,7 +290,7 @@ Bundle readLoose(const QString& jsonPath, const QByteArray& json) {
         b.pictures[n] = data;
     }
     keepNamed(b);
-    if (!b.error.isEmpty()) b.error = b.error.chopped(1) + QStringLiteral(". Put it beside the theme file.");
+    if (!b.error.isEmpty()) b.error = b.error.chopped(1) + QStringLiteral(". Put it beside the %1 file.").arg(what);
     return b;
 }
 
@@ -323,12 +329,13 @@ QByteArray pack(const QJsonObject& theme, const QString& ownDir, int* count, con
     };
     const QJsonObject out = mapPictures(theme, [&](const QString& ref) {
         const QString path = localPath(ref);
-        if (path.isEmpty() || !pictureSuffix(path)) return ref;
+        if (path.isEmpty()) return ref;
+        if (!pictureSuffix(path)) return QString();
         if (named.contains(path)) return named[path];
         QByteArray data, data2;
         const bool has1 = readPicture(path, &data);
         const bool has2 = readPicture(variant2x(path), &data2);
-        if (!has1 && !has2) return ref;
+        if (!has1 && !has2) return QString();   // a package names nothing outside itself
         QString name = !root.isEmpty() && path.startsWith(root) ? cleanName(path.mid(root.size())) : QString();
         if (name.startsWith(tileFolder(), Qt::CaseInsensitive)) name.clear();   // the tile's folder
         if (name.isEmpty()) {

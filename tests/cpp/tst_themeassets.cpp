@@ -114,6 +114,10 @@ private slots:
         put(themes() + "/tinted-pic.json", QJsonDocument(tintedTheme()).toJson());
         put(themes() + "/tinted-pic/led.png", strip(1));
         put(themes() + "/tinted-pic/led@2x.png", strip(2));
+        // a theme of your own naming a picture elsewhere on this machine
+        put(src_.path() + "/elsewhere/face.png", png());
+        put(themes() + "/abs-own.json",
+            QJsonDocument(theme("abs-own", QUrl::fromLocalFile(src_.path() + "/elsewhere/face.png").toString())).toJson());
         sidecar_ = new SidecarService(this);
         settings_ = new SettingsStore(sidecar_, this);
         store_ = new ThemeStore(settings_, this);
@@ -206,14 +210,13 @@ private slots:
         QVERIFY(!QFile::exists(themes() + "/" + id + "/play.png"));
     }
 
-    void anAbsolutePictureStaysAndExportCopiesItIn() {
-        const QString abs = src_.path() + "/elsewhere/face.png";
-        put(abs, png());
-        const QString url = QUrl::fromLocalFile(abs).toString();
-        const QString id = importBytes("abs.json", QJsonDocument(theme("x", url)).toJson());
-        QVERIFY2(!id.isEmpty(), qPrintable(store_->lastError()));
-        QCOMPARE(paletteSrc(id), url);
-        QVERIFY(store_->exportTheme(id, src_.path() + "/abs-out.melotheme"));
+    // an imported theme names no picture outside itself; your own goes out with it
+    void anAbsolutePictureIsRefusedAndExportCopiesItIn() {
+        const QString url = QUrl::fromLocalFile(src_.path() + "/elsewhere/face.png").toString();
+        QVERIFY(importBytes("abs.json", QJsonDocument(theme("x", url)).toJson()).isEmpty());
+        QCOMPARE(store_->lastError(), QString("Unsafe picture path %1. Put it beside the theme file.").arg(url));
+        QCOMPARE(paletteSrc("abs-own"), url);
+        QVERIFY(store_->exportTheme("abs-own", src_.path() + "/abs-out.melotheme"));
         QFile f(src_.path() + "/abs-out.melotheme");
         QVERIFY(f.open(QIODevice::ReadOnly));
         const ZipReader z(f.readAll());
