@@ -1,5 +1,7 @@
 #include "PickBridge.h"
 #include <QCoreApplication>
+#include <QGuiApplication>
+#include <QStyleHints>
 #include <QKeyEvent>
 #include <QMouseEvent>
 
@@ -17,12 +19,14 @@ void PickBridge::setActive(bool on) {
     emit activeChanged();
 }
 
-// A second click on the same spot counts up, so the editor can cycle the
-// stack of items under it (Qt Creator's double click).
+// A second click on the same spot within the double-click interval counts up,
+// so the editor can step down the stack of items under it (Qt Creator's double click).
 void PickBridge::onPress(QQuickWindow* w, QPointF pos, int clicks) {
-    if (clicks <= 1)
-        clicks_ = (w == lastWin_ && (pos - lastPos_).manhattanLength() < 3) ? clicks_ + 1 : 1;
+    const bool again = w == lastWin_ && (pos - lastPos_).manhattanLength() < 3 && lastPress_.isValid()
+                       && lastPress_.elapsed() <= QGuiApplication::styleHints()->mouseDoubleClickInterval();
+    if (clicks <= 1) clicks_ = again ? clicks_ + 1 : 1;
     else clicks_ = clicks;
+    lastPress_.start();
     lastWin_ = w;
     lastPos_ = pos;
     if (w && !w->isActive()) w->requestActivate();   // the picking click activates the window it picks in
@@ -75,8 +79,10 @@ bool PickBridge::eventFilter(QObject* obj, QEvent* ev) {
     case QEvent::HoverEnter:
     case QEvent::HoverMove:
         return true;   // nothing under the pointer takes its hover face while picking
-    case QEvent::MouseButtonPress:
-    case QEvent::MouseButtonDblClick: {
+    // Qt sends a double click after its second press: swallowed, not counted again
+    case QEvent::MouseButtonDblClick:
+        return true;
+    case QEvent::MouseButtonPress: {
         auto* me = static_cast<QMouseEvent*>(ev);
         if (me->button() != Qt::LeftButton) return true;
         swallowRelease_ = true;

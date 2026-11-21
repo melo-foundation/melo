@@ -56,6 +56,8 @@ QtObject {
     property string lastPanel: "look"
     // the glyph the Glyphs panel shows: a pick on a glyph selects it
     property string glyph: "play"
+    // the pick is a glyph: its button's child in Layers, its rows in Look
+    property bool inGlyph: false
     // where they are kept between sessions: Settings, or a test's stand-in
     property var store: typeof Settings !== "undefined" ? Settings : null
     // read from the store once a session, as the editor is first built
@@ -114,8 +116,9 @@ QtObject {
         const names = typeof ThemeBackend !== "undefined" ? ThemeBackend.nodeNames : ({})
         return names[role] !== undefined ? String(names[role]) : role
     }
-    // `edge`: the press was on the surface's border, so its edge leads
-    function pick(it, win, edge) {
+    // `edge`: the press was on the surface's border, so its edge leads; `glyph`
+    // false: a glyph picked stands for its faceless button
+    function pick(it, win, edge, glyph) {
         te.item = it
         te.window = win
         te.role = te.roleOf(it)
@@ -129,17 +132,28 @@ QtObject {
         te.element = el ? PickJs.ownElement(el) : ""
         te.reachIndex = Reach.ownIndex(te.scopes)
         te.stateName = ""
-        if (te.isInk(it) && typeof it.name === "string" && Theme.glyphNames.indexOf(it.name) >= 0) te.glyph = it.name
+        te.inGlyph = te.isGlyph(it) && glyph !== false
+        if (te.isGlyph(it)) te.glyph = it.name
         te.pickGen++
     }
     function clear() { pick(null, null) }
+    function isGlyph(it) { return te.isInk(it) && typeof it.name === "string" && Theme.glyphNames.indexOf(it.name) >= 0 }
+    // the first shown glyph at or under `it`, depth first; null none
+    function glyphIn(it) {
+        if (!it || !it.visible) return null
+        if (te.isGlyph(it)) return it
+        const kids = it.children || []
+        for (let i = 0; i < kids.length; ++i) { const g = te.glyphIn(kids[i]); if (g) return g }
+        return null
+    }
 
-    // a pick on the bar: its key, then the colours of `target`; none keeps the colour pick
-    function pickInLayout(key, target, win) {
+    // a pick on the bar: its key, then the colours of `target`; none keeps the colour pick.
+    // `glyph`: the item's glyph picked; else a glyph target stands for its faceless button
+    function pickInLayout(key, target, win, glyph) {
         te.layoutPick = key
         if (!target) return
         te.fromLayout = true
-        try { te.pick(target, win) } finally { te.fromLayout = false }
+        try { te.pick(target, win, false, glyph === true) } finally { te.fromLayout = false }
     }
     // The colour item a layout slot maps to: a leaf's own ground, else its first
     // part; a stack's (or the bar root's) look, else its container's ground

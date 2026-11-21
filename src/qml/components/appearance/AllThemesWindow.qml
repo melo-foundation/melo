@@ -171,7 +171,11 @@ MeloWindow {
                 const rows = AppearanceDraft.tileRows(id, allChoice, (t) => take.begin(t), all.favourites.indexOf(id) >= 0,
                                                       (t) => Prefs.toggleFavourite(Settings, t))
                 // wearing or taking moves the glass and can take the focus: this window keeps it
-                for (const r of rows) if (r.act) { const a = r.act; r.act = () => { a(); refocus.restart() } }
+                const keep = (r) => {
+                    if (r.act) { const a = r.act; r.act = () => { a(); refocus.restart() } }
+                    if (r.glyphAct) { const g = r.glyphAct; r.glyphAct = () => { g(); refocus.restart() } }
+                }
+                for (const r of rows) { keep(r); for (const s of r.rows || []) keep(s) }
                 tileMenu.openAt(all, p.x, p.y, rows, point ? null : at)
             }
             onBrowse: (id) => ThemeBackend.setActive(id)
@@ -193,6 +197,11 @@ MeloWindow {
             property string from: ""
             property var has: []
             property var chosen: []
+            // the parts of it edited, each with its revert glyph
+            property var edited: []
+            // its colour presets, default first, and the one Colours takes; none under two
+            property var palettes: []
+            property string chosenPalette: ""
             visible: false
             anchors.centerIn: parent
             width: Math.min(parent.width - Theme.gap(20), Theme.sp(320))
@@ -201,14 +210,35 @@ MeloWindow {
             role: "dialog"
             borderRole: "border"; borderWidth: 1
             readonly property var labels: AppearanceDraft.partLabels
-            function begin(id) { from = id; has = ThemeBackend.partsOfTheme(id); chosen = []; visible = true }
+            function begin(id) {
+                from = id; has = ThemeBackend.partsOfTheme(id); chosen = []; edited = ThemeBackend.editedParts(id)
+                const list = ThemeBackend.colourPresetsOf(id)
+                palettes = list.length > 1 ? list : []
+                chosenPalette = palettes.length ? palettes[0].id : ""
+                visible = true
+            }
+            function taken() { return chosen.map(p => p === "palette" && chosenPalette.length ? "palette:" + chosenPalette : p) }
             function toggle(part, on) {
                 const c = chosen.filter(p => p !== part)
                 if (on) c.push(part)
                 chosen = c
-                ThemeBackend.previewTakeParts(from, chosen)
+                ThemeBackend.previewTakeParts(from, taken())
             }
-            function finish(apply) { ThemeBackend.endTakeParts(apply, from, chosen); visible = false; chosen = [] }
+            // picking a palette takes Colours in it
+            function pickPalette(id) {
+                chosenPalette = id
+                if (chosen.indexOf("palette") < 0) toggle("palette", true)
+                else ThemeBackend.previewTakeParts(from, taken())
+            }
+            // the preview ends, the part goes back, the preview is taken again over it
+            function revert(part) {
+                ThemeBackend.endTakeParts(false, from, [])
+                ThemeBackend.revertPart(from, part)
+                edited = ThemeBackend.editedParts(from)
+                has = ThemeBackend.partsOfTheme(from)
+                if (chosen.length) ThemeBackend.previewTakeParts(from, taken())
+            }
+            function finish(apply) { ThemeBackend.endTakeParts(apply, from, taken()); visible = false; chosen = [] }
             Column {
                 id: takeCol
                 x: Theme.gap(12); y: Theme.gap(12)
@@ -221,19 +251,47 @@ MeloWindow {
                     font { pixelSize: Theme.fs(13); family: Theme.fontFamily; weight: Theme.weightMedium }
                 }
                 Repeater {
-                    model: ThemeBackend.themeParts()
+                    model: AppearanceDraft.takeableParts()
                     Row {
+                        id: partRow
                         required property string modelData
                         objectName: "takePart:" + modelData
                         readonly property bool there: take.has.indexOf(modelData) >= 0
+                        readonly property bool edited: take.edited.indexOf(modelData) >= 0
                         spacing: Theme.gap(8)
                         height: Theme.ctl(26)
-                        opacity: there ? 1 : 0.4
+                        opacity: there || edited ? 1 : 0.4
                         MToggle { anchors.verticalCenter: parent.verticalCenter; enabled: parent.there
                                   checked: take.chosen.indexOf(parent.modelData) >= 0
                                   onToggled: (v) => take.toggle(parent.modelData, v) }
                         InkText { anchors.verticalCenter: parent.verticalCenter; text: take.labels[parent.modelData] || parent.modelData; ink: "text"
                                   font { pixelSize: Theme.fs(12); family: Theme.fontFamily } }
+                        IconButton {
+                            objectName: "takeRevert:" + parent.modelData
+                            anchors.verticalCenter: parent.verticalCenter
+                            visible: parent.edited
+                            name: "revert"
+                            size: Theme.glyph(11)
+                            ink: revertHit.containsMouse ? "text" : "textSoft"
+                            hovered: revertHit.containsMouse
+                            MouseArea { id: revertHit; anchors.fill: parent; hoverEnabled: true
+                                        onClicked: take.revert(partRow.modelData) }
+                        }
+                        SelectHead {
+                            id: paletteHead
+                            objectName: "takePalette"
+                            anchors.verticalCenter: parent.verticalCenter
+                            visible: parent.modelData === "palette" && take.palettes.length > 0
+                            enabled: parent.there
+                            width: Theme.sp(140)
+                            label: (take.palettes.find(c => c.id === take.chosenPalette) || ({ name: "" })).name
+                            menu: tileMenu
+                            onClicked: {
+                                const p = paletteHead.mapToItem(null, 0, paletteHead.height + 2)
+                                tileMenu.openAt(all, p.x, p.y, take.palettes.map(c => ({ label: String(c.name), check: c.id === take.chosenPalette,
+                                                                                         act: () => take.pickPalette(c.id) })), paletteHead)
+                            }
+                        }
                     }
                 }
                 Row {

@@ -13,7 +13,9 @@ import "screenfit.js" as ScreenFit
 // choice in force), entry (a chip), picture (a theme id or
 // "variant:<kind>:<preset>", drawn before the label), heading (a
 // group's name, not a choice), keep (a checklist's row: picking it leaves the
-// list open, rebuilt from rowsOf).
+// list open, rebuilt from rowsOf), sub with rows (a submenu of those rows,
+// opened beside the row), glyph with glyphAct (a glyph button at the row's
+// end that runs glyphAct in place of act).
 Window {
     id: pop
     Component.onCompleted: contentItem.objectName = "scope:menu"   // Theme.scopeName
@@ -35,6 +37,7 @@ Window {
         applyGlass()
         // its pictures are no longer waited on
         if (!visible && pictures && typeof PreviewBaker !== "undefined" && PreviewBaker) PreviewBaker.calm()
+        if (!visible && parentMenu) parentMenu.subGone()
     }
     onWidthChanged: applyGlass()
     onHeightChanged: applyGlass()
@@ -94,6 +97,8 @@ Window {
     height: Math.min(maxH, listH) + Theme.inset("menu", "top") + Theme.inset("menu", "bottom")
 
     property var actions: []
+    // a row with a check or a submenu arrow: the column they share at the row's end
+    readonly property bool trailColumn: actions.some(a => a.check === true || a.sub === true)
 
 
     // (wx, wy) are parent-window coordinates. Wayland reports parent
@@ -174,7 +179,44 @@ Window {
                         "popup", pop.x, pop.y, pop.width + "x" + pop.height,
                         "screen", Screen.width + "x" + Screen.height)
     }
-    function close() { visible = false }
+    function close() { closeSub(); visible = false }
+    // ---- a submenu: another DropMenu beside its row, a popup of this one ----
+    property var parentMenu: null
+    property int subRow: -1
+    readonly property var sub: subLoader.item
+    readonly property bool subShown: subRow >= 0 && sub !== null && sub.visible
+    Loader { id: subLoader; active: false; source: "DropMenu.qml" }
+    function openSub(i, focusIt) {
+        const a = actions[i]
+        if (!a || a.sub !== true) return
+        subHover.stop()
+        if (subShown && subRow === i) { if (focusIt) sub.focusFirst(); return }
+        closeSub()
+        subLoader.active = true
+        const r = menuColumn.children[i]
+        if (!r || !sub) return
+        const at = r.frame.mapToItem(pop.contentItem, r.frame.width, 0)
+        sub.parentMenu = pop
+        subRow = i
+        sub.openAt(pop, at.x + Theme.inset("menu", "right"), at.y - Theme.inset("menu", "top"), a.rows || [])
+        sub.hi = -1
+        if (focusIt) sub.focusFirst()
+    }
+    function closeSub() {
+        subHover.stop()
+        const i = subRow
+        subRow = -1
+        if (i >= 0 && sub && sub.visible) { sub.visible = false; if (visible) requestActivate() }
+    }
+    function focusFirst() { hi = -1; step(1) }
+    // the submenu closed itself (Esc, Left, a press elsewhere): the keys come back here
+    function subGone() {
+        if (subRow < 0) return
+        subRow = -1
+        if (visible) requestActivate()
+    }
+    // resting on a submenu row opens it, as a desktop menu's
+    Timer { id: subHover; interval: 250; property int row: -1; onTriggered: pop.openSub(row, false) }
     // The opening scroll waits for the view and its rows at their new sizes: set
     // sooner, the Flickable puts it back inside the old bounds.
     property real wantY: -1
@@ -220,18 +262,20 @@ Window {
     function activate(i) {
         const a = actions[i]
         if (!a || a.heading === true) return
+        if (a.sub === true) { openSub(i, true); return }
         if (a.keep === true) {
             a.act()
             if (rowsOf) actions = rowsOf()
             return
         }
         close()
+        if (parentMenu) parentMenu.close()
         a.act()
     }
 
     // held open by the dev harness for a shot; a menu otherwise closes as it loses focus
     property bool held: false
-    onActiveChanged: if (!active && visible && !held) visible = false
+    onActiveChanged: if (!active && visible && !held && !subShown) visible = false
     // the parent's ratio, which the pictures are baked at
     property real dpr: 1
 
@@ -240,8 +284,8 @@ Window {
         focus: true
         Keys.onUpPressed: pop.stepRow(-1)
         Keys.onDownPressed: pop.stepRow(1)
-        Keys.onLeftPressed: if (pop.tiles) pop.step(-1)
-        Keys.onRightPressed: if (pop.tiles) pop.step(1)
+        Keys.onLeftPressed: if (pop.tiles) pop.step(-1); else if (pop.parentMenu) pop.close()
+        Keys.onRightPressed: if (pop.tiles) pop.step(1); else if (pop.hi >= 0) pop.openSub(pop.hi, true)
         Keys.onReturnPressed: pop.activate(pop.hi)
         Keys.onEnterPressed: pop.activate(pop.hi)
         Keys.onEscapePressed: pop.close()
@@ -371,7 +415,7 @@ Window {
                             anchors.left: rowItem.tile ? parent.left : rowPic.right
                             anchors.leftMargin: rowItem.tile ? Math.round((parent.width - tileW + tickW) / 2)
                                               : rowChip.visible || rowPic.visible ? Theme.gap(6) : Theme.gap(10)
-                            anchors.right: rowItem.tile ? undefined : rowCheck.left
+                            anchors.right: rowItem.tile ? undefined : rowGlyph.left
                             anchors.rightMargin: Theme.gap(6)
                             // a tile's label: centred under the picture with its tick
                             readonly property real tickW: rowCheck.visible ? rowCheck.width + Theme.gap(4) : 0
@@ -394,17 +438,53 @@ Window {
                             anchors.verticalCenter: rowItem.tile ? rowLabel.verticalCenter : parent.verticalCenter
                             anchors.right: rowItem.tile ? rowLabel.left : parent.right
                             anchors.rightMargin: rowItem.tile ? Theme.gap(4) : Theme.gap(8)
-                            visible: modelData.check === true
-                            width: visible ? Theme.ctl(10) : 0
+                            visible: modelData.check === true || modelData.sub === true
+                            // a glyph row keeps the column, so every glyph lines up
+                            width: visible || (rowGlyph.visible && pop.trailColumn) ? Theme.ctl(10) : 0
                             size: Theme.glyph(10)
-                            name: "check"
+                            name: modelData.sub === true ? "chevron" : "check"
                             color: pop.hi === rowItem.index ? Theme.text : Theme.textSoft
+                        }
+                        // above the row's own hit area: a press here is the glyph's
+                        Item {
+                            id: rowGlyph
+                            objectName: "menuGlyph"
+                            z: 1
+                            visible: typeof modelData.glyph === "string" && !rowItem.tile
+                            anchors.verticalCenter: parent.verticalCenter
+                            anchors.right: rowCheck.left
+                            anchors.rightMargin: visible ? Theme.gap(4) : 0
+                            width: visible ? Theme.ctl(18) : 0; height: Theme.ctl(18)
+                            Surface { anchors.fill: parent; radius: Theme.radiusSm; role: glyphHit.containsMouse ? "buttonHover" : ""; visible: glyphHit.containsMouse }
+                            Icon {
+                                anchors.centerIn: parent
+                                size: Theme.glyph(11)
+                                name: rowGlyph.visible ? modelData.glyph : ""
+                                color: glyphHit.containsMouse || pop.hi === rowItem.index ? Theme.text : Theme.textSoft
+                            }
+                            MouseArea {
+                                id: glyphHit
+                                anchors.fill: parent
+                                hoverEnabled: true
+                                onContainsMouseChanged: if (containsMouse) { pop.hi = rowItem.index; subHover.stop(); pop.closeSub() }
+                                onClicked: {
+                                    const a = modelData.glyphAct
+                                    pop.close()
+                                    if (pop.parentMenu) pop.parentMenu.close()
+                                    if (a) a()
+                                }
+                            }
                         }
                         MouseArea {
                             anchors.fill: parent
                             enabled: !rowItem.heading
                             hoverEnabled: true
-                            onContainsMouseChanged: if (containsMouse) pop.hi = rowItem.index
+                            onContainsMouseChanged: {
+                                if (!containsMouse) return
+                                pop.hi = rowItem.index
+                                if (modelData.sub === true) { subHover.row = rowItem.index; subHover.restart() }
+                                else { subHover.stop(); pop.closeSub() }
+                            }
                             onClicked: pop.activate(rowItem.index)
                         }
                     }
@@ -416,5 +496,6 @@ Window {
                      policy: pop.scrolls ? ScrollBar.AsNeeded : ScrollBar.AlwaysOff }
     }
 
-    PopupScrim { host: pop.transientParent; active: pop.visible; onDismissed: if (!pop.held) pop.close() }
+    // a submenu's parent is a menu: a press there is that menu's
+    PopupScrim { host: pop.transientParent; active: pop.visible && !pop.parentMenu; onDismissed: if (!pop.held) pop.close() }
 }

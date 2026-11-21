@@ -330,7 +330,7 @@ Item {
             const e = { layers: [ { colour: "#112233" },
                                   { source: "pixelate", params: { own: { size: 16 } }, opacity: 0.5 } ] }
             const code = Theme.entryToCode(e)
-            verify(code.split("+")[1].indexOf("f01k13a") > 0, "a filter by its place, then its options, no levers: " + code)
+            verify(code.split("+")[1].indexOf("f01k23aff") > 0, "a filter by its place, then its options, no levers: " + code)
             const back = Theme.codeToEntry(code)
             compare(back.layers.length, 2)
             compare(back.layers[1].source, "pixelate")

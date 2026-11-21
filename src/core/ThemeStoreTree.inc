@@ -958,16 +958,55 @@ void ThemeStore::endTakeParts(bool apply, const QString& id, const QStringList& 
     takePartsInto(id, parts);
 }
 void ThemeStore::takePartsInto(const QString& id, const QStringList& parts) {
-    QStringList settingsParts = parts;
-    const bool colours = settingsParts.removeAll(QStringLiteral("palette")) > 0;
+    QStringList settingsParts;
+    bool colours = false;
+    QString preset;
+    for (const QString& p : parts) {
+        if (p == QLatin1String("palette")) colours = true;
+        else if (p.startsWith(QLatin1String("palette:"))) { colours = true; preset = p.mid(8); }
+        else settingsParts << p;
+    }
+    const bool borders = settingsParts.removeAll(QStringLiteral("borders")) > 0;
     if (!settingsParts.isEmpty()) applyThemeParts(id, settingsParts);
-    if (colours) takePaletteFrom(id);
+    if (colours) takePaletteFrom(id, preset);
+    if (borders) takeBordersFrom(id);
+}
+QVariantList ThemeStore::colourPresetsOf(const QString& id) const {
+    const QJsonObject theme = findTheme(id);
+    const QString def = ThemePresets::defaults(theme).value("colours").toString();
+    QVariantList out;
+    for (const QJsonValue& v : ThemePresets::colourPresets(theme)) {
+        const QJsonObject p = v.toObject();
+        const QVariantMap row{{"id", p.value("id").toString()}, {"name", p.value("name").toString()},
+                              {"mode", p.value("mode").toString()}};
+        if (row.value("id").toString() == def) out.prepend(row);
+        else out.append(row);
+    }
+    return out;
+}
+// The theme as wearing `preset` draws it: its palette inlined, the preset's
+// colours and its advanced entries for the worn transparency, in the preset's mode.
+QJsonObject ThemeStore::themeInPreset(const QString& id, const QString& preset) const {
+    QJsonObject t = findTheme(id);
+    const QJsonObject cp = ThemePresets::findPreset(ThemePresets::colourPresets(t), preset);
+    if (t.isEmpty() || cp.isEmpty()) return t;
+    const QJsonObject src = paletteSource(t);
+    if (src != t) {
+        t["palette"] = src.value("palette");
+        for (const char* k : {"scopes", "tints", "shift"})
+            if (!t.contains(QLatin1String(k)) && src.contains(QLatin1String(k))) t[QLatin1String(k)] = src.value(QLatin1String(k));
+    }
+    t = ThemePresets::withColours(t, cp);
+    const QString m = cp.value("mode").toString();
+    const QString mode = m == QLatin1String("light") || m == QLatin1String("dark") ? m : wornKind();
+    return ThemePresets::withAdvanced(t, cp.value("advanced").toArray(), wornTransparency(), mode,
+                                      merged(defaults_, themeSettingsOf(t)), effectsOn());
 }
 // The other theme's palette as edits of the worn one: every key it sets,
 // its scoped keys and parts with them, the worn theme's own keys it lacks
 // unset; its tints join the worn theme's, renamed where an id is taken.
-void ThemeStore::takePaletteFrom(const QString& id) {
-    const QJsonObject theme = findTheme(id);
+void ThemeStore::takePaletteFrom(const QString& id, const QString& preset) {
+    const QJsonObject theme = preset.isEmpty() ? findTheme(id) : themeInPreset(id, preset);
     if (theme.isEmpty()) return;
     EditStep step(this);
     const QJsonObject other = themeTree(theme);
@@ -979,7 +1018,7 @@ void ThemeStore::takePaletteFrom(const QString& id) {
     // the other's All colours shift comes with its colours, in place of the worn one's
     for (int i = tints.size() - 1; i >= 0; --i)
         if (tints[i].toObject().value("id").toString() == ThemeFormat::kAllShiftId) tints.removeAt(i);
-    for (const QJsonValue& v : baseTints(id)) {
+    for (const QJsonValue& v : preset.isEmpty() ? baseTints(id) : tintsOf(paletteSource(theme))) {
         QJsonObject t = v.toObject();
         QString tid = t.value("id").toString();
         if (tid == ThemeFormat::kAllShiftId) { tints.prepend(t); continue; }
@@ -1011,4 +1050,117 @@ void ThemeStore::takePaletteFrom(const QString& id) {
         if (!other.contains(it.key())) set[it.key()] = QVariant::fromValue(nullptr);
     writeTints(tints);
     writeOverrides(set);
+}
+
+// ---- Borders, and going back -----------------------------------------------------
+// a line role's or an edge's key, any scope
+static bool isBorderKey(const QString& k) {
+    if (k.startsWith(QLatin1Char('@')) || k.startsWith(QLatin1Char('~'))) return false;
+    const ThemeFormat::Selector sel = ThemeFormat::parseSelector(k);
+    return sel.part == QLatin1String("edge") || (!sel.key.isEmpty() && ThemeFormat::roleClass(sel.key) == QLatin1String("Lines"));
+}
+// a frame, widths or edges that plain has not: the line colours alone are plain
+bool ThemeStore::hasBorders(const QJsonObject& theme) const {
+    if (theme.isEmpty()) return false;
+    const QJsonObject ts = themeSettingsOf(theme);
+    for (const QString& k : keysFor(QStringLiteral("borders")))
+        if (ts.contains(k) && ts[k] != defaults_.value(k)) return true;
+    const QJsonObject tree = themeTree(theme);
+    for (auto it = tree.constBegin(); it != tree.constEnd(); ++it)
+        if (!it.key().startsWith(QLatin1Char('@')) && ThemeFormat::parseSelector(it.key()).part == QLatin1String("edge")) return true;
+    return false;
+}
+QStringList ThemeStore::borderOverrides() const {
+    QStringList out;
+    const QVariantMap over = settings_->uiGet("paletteOverrides", QVariantMap{}).toMap();
+    for (auto it = over.constBegin(); it != over.constEnd(); ++it)
+        if (isBorderKey(it.key())) out << it.key();
+    return out;
+}
+// The other theme's borders on the worn one: its border settings, and its line
+// and edge entries as literals in the palette it wears in the worn mode.
+void ThemeStore::takeBordersFrom(const QString& id) {
+    const QJsonObject base = findTheme(id);
+    if (base.isEmpty()) return;
+    EditStep step(this);
+    const QJsonObject def = ThemePresets::defaults(base);
+    const QString preset = def.value(wornKind()).toString(def.value(QStringLiteral("colours")).toString());
+    const QJsonObject theme = preset.isEmpty() ? base : themeInPreset(id, preset);
+    const QJsonObject other = themeTree(theme);
+    const QJsonArray tints = tintsOf(paletteSource(theme));
+    // settings: the theme's, else the default
+    const QJsonObject ts = merged(defaults_, themeSettingsOf(base));
+    QVariantMap patch;
+    QStringList clear;
+    for (const QString& k : keysFor(QStringLiteral("borders"))) {
+        if (!ts.contains(k)) { clear << k; continue; }
+        QJsonValue v = ts[k];
+        if (k == QLatin1String("windowFrame")) {
+            QJsonObject f = v.toObject();
+            QJsonArray bands = f.value(QStringLiteral("bands")).toArray();
+            for (auto b = bands.begin(); b != bands.end(); ++b) {
+                QJsonObject o = b->toObject();
+                if (o.contains(QStringLiteral("colour"))) o[QStringLiteral("colour")] = ThemeFormat::resolveRefs(o.value(QStringLiteral("colour")), liveTints(tints));
+                *b = o;
+            }
+            if (!bands.isEmpty()) { f[QStringLiteral("bands")] = bands; v = f; }
+        }
+        patch[k] = v.toVariant();
+    }
+    // the palette: what it sets, and what the worn one sets that it does not unset
+    QVariantMap set;
+    for (auto it = other.constBegin(); it != other.constEnd(); ++it)
+        if (isBorderKey(it.key())) set[it.key()] = ThemeFormat::resolveRefs(it.value(), tintsIn(other, it.key(), tints)).toVariant();
+    const QJsonObject worn = rawPalette();
+    for (auto it = worn.constBegin(); it != worn.constEnd(); ++it)
+        if (isBorderKey(it.key()) && !other.contains(it.key())) set[it.key()] = QVariant::fromValue(nullptr);
+    settings_->uiApply(patch, clear);
+    writeOverrides(set);
+}
+
+QStringList ThemeStore::editedParts(const QString& id) const {
+    if (id != activeId_) return customsOf(id).isEmpty() ? QStringList{} : QStringList{QStringLiteral("palette")};
+    QStringList out;
+    for (const QString& p : lookParts()) {
+        bool edited = partDirty(p);
+        if (p == QLatin1String("palette"))
+            edited = edited || colourCustom() || !customsOf(id).isEmpty();
+        if (edited) out << p;
+        if (p == QLatin1String("window") && partDirty(QStringLiteral("borders"))) out << QStringLiteral("borders");
+    }
+    return out;
+}
+void ThemeStore::revertPart(const QString& id, const QString& part) {
+    EditStep step(this);
+    QVariantMap customs = settings_->uiGet(QStringLiteral("customColours"), QVariantMap{}).toMap();
+    if (part == QLatin1String("palette") && customs.remove(id)) settings_->uiSet(QStringLiteral("customColours"), customs);
+    if (id != activeId_) return;
+    if (part == QLatin1String("borders")) {
+        const QStringList roles = borderOverrides();
+        settings_->uiApply({}, keysFor(part));
+        if (!roles.isEmpty()) discardRoles(roles, false);
+        return;
+    }
+    if (part != QLatin1String("palette")) { discardPart(part); return; }
+    // the colours: overrides, tints, theme swatches and the preset's advanced edits
+    QVariantMap edits = settings_->uiGet(QStringLiteral("presetEdits"), QVariantMap{}).toMap();
+    QVariantMap patch{{QStringLiteral("paletteOverrides"), QVariantMap{}}};
+    if (edits.remove(id)) patch[QStringLiteral("presetEdits")] = edits;
+    settings_->uiApply(patch, {QStringLiteral("tints"), QStringLiteral("themeSwatches")});
+    applyPalette();
+    rebuildSettings();
+    emit themeSwatchesChanged();
+}
+void ThemeStore::revertTheme(const QString& id) {
+    if (id != activeId_) { revertPart(id, QStringLiteral("palette")); return; }
+    // Discard, kept as one step: it clears the history as a switch does
+    emit stepping();
+    const QVariantMap before = draftSnapshot();
+    const QList<QVariantMap> kept = undo_;
+    discard();
+    undo_ = kept;
+    undo_.append(before);
+    if (undo_.size() > kUndoDepth) undo_.removeFirst();
+    redo_.clear();
+    emit historyChanged();
 }

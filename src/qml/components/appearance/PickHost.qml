@@ -36,8 +36,9 @@ Item {
             const k = ThemeEdit.kindItemOf(items[i])
             if (k && out.indexOf(k) < 0 && PickJs.pickable(k)) out.push(k)
         }
-        return PickJs.withBox(items, out)
+        return PickJs.withBox(items, PickJs.glyphsUnder(out, ThemeEdit.isGlyph, host.faceOf))
     }
+    function faceOf(g) { return PickJs.faceOf(g, ThemeEdit.surfaceOf) }
     // the stack under the pointer and the one of it Tab has reached
     property var stack: []
     property int stackIndex: -1
@@ -46,6 +47,14 @@ Item {
     function pickAt(x, y, clicks) {
         const s = stackAt(x, y)
         return s.length ? s[(Math.max(1, clicks) - 1) % s.length] : null
+    }
+    // The pick a click makes, `clicks` its count on the spot: a glyph with no face
+    // stands for its button on the first, is its own on the second
+    function pickHere(x, y, clicks) {
+        const s = stackAt(x, y), n = Math.max(1, clicks)
+        const lone = s.length > 0 && ThemeEdit.isGlyph(s[0]) && host.faceOf(s[0]) === null
+        const it = !s.length ? null : lone ? s[Math.max(0, n - 2) % s.length] : s[(n - 1) % s.length]
+        ThemeEdit.pick(it, host.win, host.edgeAt(it, x, y), !(lone && n === 1))
     }
     // a press on a surface's border picks its edge: within the border and two
     // pixels, never more than a sixth of the surface
@@ -103,8 +112,8 @@ Item {
         function onPressed(w, pos, clicks) {
             if (w !== host.win) return
             // what Tab reached, else the click count's step down the stack
-            const it = clicks <= 1 && host.stackIndex > 0 && host.hoverItem ? host.hoverItem : host.pickAt(pos.x, pos.y, clicks)
-            ThemeEdit.pick(it, w, host.edgeAt(it, pos.x, pos.y))
+            if (clicks <= 1 && host.stackIndex > 0 && host.hoverItem) ThemeEdit.pick(host.hoverItem, w, host.edgeAt(host.hoverItem, pos.x, pos.y))
+            else host.pickHere(pos.x, pos.y, clicks)
         }
         function onEnded() { host.hoverItem = null; host.stack = []; host.stackIndex = -1 }
     }

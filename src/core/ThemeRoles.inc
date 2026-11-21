@@ -98,6 +98,7 @@
 {"windowBorder", "borderStrong", "line", "", "Window", "", false, false},
 {"windowBorderInner", "windowBorder", "line", "", "Inner", "", false, false},
 {"windowBorderOuter", "windowBorder", "line", "", "Outer", "", false, false},
+{"windowBorderLight", "windowBorder", "line", "", "Light", "", false, false},
 {"checkBoxBorder", "borderStrong", "line", "", "CheckBox", "", false, false},
 {"checkBoxInner", "Line", "line", "", "CheckBoxInner", "", false, false},
 {"Knob", "", "", "", "Knob", "", false, true},

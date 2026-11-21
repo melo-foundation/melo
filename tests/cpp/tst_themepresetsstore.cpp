@@ -7,6 +7,9 @@
 #include <QFile>
 #include <QJsonObject>
 #include <QPalette>
+#include <QQmlComponent>
+#include <QQmlContext>
+#include <QQmlEngine>
 #include <QStyleHints>
 #include <QTemporaryDir>
 #include "SettingsStore.h"
@@ -2330,6 +2333,286 @@ private slots:
         QCOMPARE(drawn().value("text"), want.value("text"));
         store_->setActive(QStringLiteral("modern"));
         store_->deleteTheme(id);
+    }
+
+    // ---- Take > Colours > a palette ----
+    // Take > Colours > a palette draws what wearing the theme in that palette draws
+    void takeColoursInAPaletteIsWearingIt_data() {
+        QTest::addColumn<QString>("source");
+        QTest::addColumn<QString>("preset");
+        QTest::addColumn<QString>("wearer");
+        QTest::newRow("gel graphite onto hifi") << "gel" << "graphite" << "hifi";
+        QTest::newRow("gel aqua dark onto modern") << "gel" << "aqua-dark" << "modern";
+        QTest::newRow("hifi amber onto gel") << "hifi" << "amber" << "gel";
+        QTest::newRow("hifi green light onto concrete") << "hifi" << "green-vfd-light" << "concrete";
+        QTest::newRow("modern midnight onto gel") << "modern" << "midnight" << "gel";
+        QTest::newRow("modern sepia onto raw") << "modern" << "sepia" << "raw";
+    }
+    void takeColoursInAPaletteIsWearingIt() {
+        QFETCH(QString, source);
+        QFETCH(QString, preset);
+        QFETCH(QString, wearer);
+        // a shifted picture is baked off the thread and shows when it lands: read once nothing moves
+        const auto settled = [&] {
+            QVariantMap was = store_->palette();
+            for (int quiet = 0, n = 0; quiet < 3 && n < 50; ++n) {
+                QTest::qWait(100);
+                const QVariantMap now = store_->palette();
+                quiet = now == was ? quiet + 1 : 0;
+                was = now;
+            }
+            return was;
+        };
+        store_->setActive(source);
+        QString mode;
+        for (const QVariant& v : store_->colourPresetsOf(source))
+            if (v.toMap().value("id").toString() == preset) mode = v.toMap().value("mode").toString();
+        QVERIFY(!mode.isEmpty());
+        store_->setColourMode(mode);
+        store_->pickColour(mode, preset);
+        QCOMPARE(store_->wornColour(), preset);
+        const QVariantMap want = settled();
+        store_->setActive(wearer);
+        store_->discard();
+        QVERIFY(store_->palette() != want);
+        store_->endTakeParts(true, source, {QStringLiteral("palette:") + preset});
+        const QVariantMap took = settled();
+        QStringList differ;
+        for (auto it = want.constBegin(); it != want.constEnd(); ++it)
+            if (took.value(it.key()) != it.value()) differ << it.key();
+        QVERIFY2(differ.isEmpty(), qPrintable(differ.join(", ")));
+        store_->discard();
+    }
+    // the tile menu: Colours lists a theme's palettes, its default first; one palette or none is a plain row
+    void tileMenuListsEachPalette() {
+        const QString two = importJson(QJsonObject{
+            {"version", 12}, {"name", "Two"},
+            {"tints", QJsonArray{QJsonObject{{"id", "hue"}, {"name", "Hue"}, {"colour", "#ff0000"}}}},
+            {"palette", QJsonObject{{"accent", QJsonObject{{"colour", "#ff0000"},
+                                                           {"tint", QJsonObject{{"id", "hue"}, {"l", 0.0}, {"dc", 0.0}}}}}}},
+            {"presets", QJsonObject{
+                {"colours", QJsonArray{
+                    QJsonObject{{"id", "ash"}, {"name", "Ash"}, {"mode", "dark"}, {"tints", QJsonObject{{"hue", "#00ff00"}}}},
+                    QJsonObject{{"id", "birch"}, {"name", "Birch"}, {"mode", "dark"}, {"tints", QJsonObject{{"hue", "#0000ff"}}}}}},
+                {"default", QJsonObject{{"colours", "birch"}}}}}});
+        const QString one = importJson(QJsonObject{
+            {"version", 12}, {"name", "One"}, {"palette", QJsonObject{{"accent", "#123456"}}},
+            {"presets", QJsonObject{{"colours", QJsonArray{QJsonObject{{"id", "only"}, {"name", "Only"}, {"mode", "dark"}}}}}}});
+        const QString none = importJson(QJsonObject{{"version", 12}, {"name", "None"}, {"palette", QJsonObject{{"accent", "#654321"}}}});
+        QVERIFY(!two.isEmpty() && !one.isEmpty() && !none.isEmpty());
+
+        QQmlEngine engine;
+        engine.rootContext()->setContextProperty(QStringLiteral("ThemeBackend"), store_);
+        QQmlComponent c(&engine);
+        c.setData("import QtQuick\nimport \"file://" MELO_SOURCE_DIR "/src/qml\"\nQtObject {\n"
+                  "function colours(id) { return AppearanceDraft.tileRows(id, null, () => {}, false, () => {})"
+                  ".find(r => r.label === 'Colours') }\n"
+                  "function names(id) { const r = colours(id); return r && r.sub === true ? r.rows.map(x => x.label) : [] }\n"
+                  "function plain(id) { const r = colours(id); return !!r && r.sub !== true && typeof r.act === 'function' }\n"
+                  "function take(id, i) { colours(id).rows[i].act() }\n"
+                  "}", QUrl());
+        std::unique_ptr<QObject> o(c.create());
+        QVERIFY2(o, qPrintable(c.errorString()));
+        const auto names = [&](const QString& id) {
+            QVariant r;
+            QMetaObject::invokeMethod(o.get(), "names", Q_RETURN_ARG(QVariant, r), Q_ARG(QVariant, id));
+            return r.toStringList();
+        };
+        const auto plain = [&](const QString& id) {
+            QVariant r;
+            QMetaObject::invokeMethod(o.get(), "plain", Q_RETURN_ARG(QVariant, r), Q_ARG(QVariant, id));
+            return r.toBool();
+        };
+        QCOMPARE(names(two), (QStringList{"Birch", "Ash"}));
+        QCOMPARE(names(QStringLiteral("gel")).first(), QStringLiteral("Aqua"));
+        QCOMPARE(names(QStringLiteral("gel")).size(), 12);
+        QVERIFY(plain(one));
+        QVERIFY(plain(none));
+        QVERIFY(names(one).isEmpty());
+
+        // a palette's row takes the colours in it
+        store_->setActive(QStringLiteral("concrete"));
+        store_->discard();
+        QMetaObject::invokeMethod(o.get(), "take", Q_ARG(QVariant, two), Q_ARG(QVariant, 1));
+        QCOMPARE(colourOf("accent"), QStringLiteral("#ff00ff00"));
+        QMetaObject::invokeMethod(o.get(), "take", Q_ARG(QVariant, two), Q_ARG(QVariant, 0));
+        QCOMPARE(colourOf("accent"), QStringLiteral("#ff0000ff"));
+        store_->discard();
+        store_->setActive(QStringLiteral("modern"));
+        for (const QString& id : {two, one, none}) store_->deleteTheme(id);
+    }
+
+    // ---- Borders, and going back ----
+    // the menu's labels, and a row's act by label (a heading's rows follow it)
+    std::unique_ptr<QObject> tileMenu(QQmlEngine& engine) {
+        engine.rootContext()->setContextProperty(QStringLiteral("ThemeBackend"), store_);
+        QQmlComponent c(&engine);
+        c.setData("import QtQuick\nimport \"file://" MELO_SOURCE_DIR "/src/qml\"\nQtObject {\n"
+                  "function rows(id) { return AppearanceDraft.tileRows(id, null, () => {}, false, () => {}) }\n"
+                  "function labels(id) { return rows(id).map(r => (r.heading ? '#' : '') + r.label) }\n"
+                  "function under(id, head) { const r = rows(id), out = []; let i = r.findIndex(x => x.heading && x.label === head);\n"
+                  "  if (i < 0) return out; for (++i; i < r.length && !r[i].heading && !r[i].rule; ++i) out.push(r[i].label); return out }\n"
+                  "function act(id, head, label) { const r = rows(id); let i = head ? r.findIndex(x => x.heading && x.label === head) : -1;\n"
+                  "  for (++i; i < r.length; ++i) if (r[i].label === label) { r[i].act(); return true } return false }\n"
+                  "function glyphs(id) { return rows(id).filter(r => r.glyph === 'revert' && typeof r.glyphAct === 'function').map(r => r.label) }\n"
+                  "function revert(id, label) { const r = rows(id).find(x => x.label === label && x.glyph); if (!r) return false; r.glyphAct(); return true }\n"
+                  "}", QUrl());
+        std::unique_ptr<QObject> o(c.create());
+        if (!o) qWarning() << c.errorString();
+        return o;
+    }
+    QStringList call(QObject* o, const char* fn, const QString& id, const QString& head = {}) {
+        QVariant r;
+        if (head.isNull()) QMetaObject::invokeMethod(o, fn, Q_RETURN_ARG(QVariant, r), Q_ARG(QVariant, id));
+        else QMetaObject::invokeMethod(o, fn, Q_RETURN_ARG(QVariant, r), Q_ARG(QVariant, id), Q_ARG(QVariant, head));
+        return r.toStringList();
+    }
+    bool revert(QObject* o, const QString& id, const QString& label) {
+        QVariant r;
+        QMetaObject::invokeMethod(o, "revert", Q_RETURN_ARG(QVariant, r), Q_ARG(QVariant, id), Q_ARG(QVariant, label));
+        return r.toBool();
+    }
+    bool act(QObject* o, const QString& id, const QString& head, const QString& label) {
+        QVariant r;
+        QMetaObject::invokeMethod(o, "act", Q_RETURN_ARG(QVariant, r), Q_ARG(QVariant, id), Q_ARG(QVariant, head), Q_ARG(QVariant, label));
+        return r.toBool();
+    }
+    static QStringList borderSettingKeys() {
+        return {"windowBorder", "windowBorderWidth", "borderSides", "borderLeft", "borderTop", "borderRight", "borderBottom",
+                "borderOuterWidth", "borderInnerWidth", "borderSoftOuter", "borderSoftInner", "borderSoftBands", "borderSoftCurve",
+                "windowFrame", "borderMaximized", "rowEdge", "rowEdgeWidth", "checkboxBorder"};
+    }
+    static QStringList borderRoles() {
+        return {"border", "borderStrong", "menuRule", "titleButtonBorder", "titleButtonBorderHover", "windowBorder",
+                "windowBorderInner", "windowBorderOuter", "windowBorderLight", "checkBoxBorder", "checkBoxInner"};
+    }
+
+    // Gel's borders on Modern: Gel's frame, widths and line colours, nothing else
+    void takeBordersFromGel() {
+        QVERIFY(store_->partsOfTheme(QStringLiteral("gel")).contains(QStringLiteral("borders")));
+        QVERIFY(!store_->partsOfTheme(QStringLiteral("modern")).contains(QStringLiteral("borders")));
+        const auto authored = [&] { return store_->authoredSettings(); };
+        // what wearing Gel draws
+        store_->setActive(QStringLiteral("gel"));
+        const QVariantMap gelSet = authored();
+        QMap<QString, QString> gelLines;
+        for (const QString& r : borderRoles()) gelLines[r] = colourOf(qPrintable(r));
+        store_->setActive(QStringLiteral("modern"));
+        const QVariantMap before = authored();
+        const QVariantMap palBefore = store_->palette();
+
+        store_->endTakeParts(true, QStringLiteral("gel"), {QStringLiteral("borders")});
+        const QVariantMap after = authored();
+        QStringList moved;
+        for (const QString& k : before.keys() + after.keys())
+            if (before.value(k) != after.value(k) && !moved.contains(k)) moved << k;
+        for (const QString& k : moved) QVERIFY2(borderSettingKeys().contains(k), qPrintable(k));
+        for (const QString& k : borderSettingKeys()) QCOMPARE(after.value(k), gelSet.value(k));
+        QVERIFY(moved.contains(QStringLiteral("windowFrame")));
+        for (const QString& r : borderRoles()) QCOMPARE(colourOf(qPrintable(r)), gelLines.value(r));
+        // every palette key that moved is a line or an edge
+        const QVariantMap palAfter = store_->palette();
+        for (const QString& k : palBefore.keys() + palAfter.keys()) {
+            if (palBefore.value(k) == palAfter.value(k)) continue;
+            const QString role = k.section(QLatin1Char('@'), 0, 0).section(QStringLiteral("::"), 0, 0);
+            QVERIFY2(k.contains(QStringLiteral("::edge")) || borderRoles().contains(role), qPrintable(k));
+        }
+        QCOMPARE(colourOf("accent"), QColor(palBefore.value("accent").toString()).name(QColor::HexArgb));
+        QCOMPARE(store_->editedParts(QStringLiteral("modern")).contains(QStringLiteral("borders")), true);
+        store_->discard();
+    }
+    // the menu offers Borders under Take for Gel, not for Modern
+    void tileMenuTakesBorders() {
+        QQmlEngine engine;
+        auto o = tileMenu(engine);
+        QVERIFY(o);
+        QVERIFY(call(o.get(), "under", QStringLiteral("gel"), QStringLiteral("Take")).contains(QStringLiteral("Borders")));
+        QVERIFY(!call(o.get(), "under", QStringLiteral("modern"), QStringLiteral("Take")).contains(QStringLiteral("Borders")));
+        QVERIFY(act(o.get(), QStringLiteral("gel"), QStringLiteral("Take"), QStringLiteral("Borders")));
+        QCOMPARE(live("borderSides").toBool(), true);
+        QCOMPARE(store_->activeId(), QStringLiteral("modern"));
+        store_->discard();
+    }
+    // an unedited theme's menu is as it was: wear it, take parts, no revert glyph
+    void tileMenuUneditedIsUnchanged() {
+        QQmlEngine engine;
+        auto o = tileMenu(engine);
+        QVERIFY(o);
+        const QStringList l = call(o.get(), "labels", QStringLiteral("modern"));
+        QCOMPARE(l.first(), QStringLiteral("Wear whole theme"));
+        QCOMPARE(l.at(1), QStringLiteral("Take parts…"));
+        QCOMPARE(l.at(2), QStringLiteral("#Take"));
+        QVERIFY(!l.contains(QStringLiteral("Revert")));
+        QVERIFY(call(o.get(), "glyphs", QStringLiteral("modern")).isEmpty());
+        QCOMPARE(call(o.get(), "labels", QStringLiteral("gel")).first(), QStringLiteral("Wear whole theme"));
+        QVERIFY(call(o.get(), "glyphs", QStringLiteral("gel")).isEmpty());
+    }
+    // edited: Revert in place of Wear whole theme, and a revert glyph on each edited part's row
+    void tileMenuReverts() {
+        QQmlEngine engine;
+        auto o = tileMenu(engine);
+        QVERIFY(o);
+        const QString accent = colourOf("accent");
+        const QVariant font = store_->authoredSetting(QStringLiteral("font"));
+        store_->setPaletteColor(QStringLiteral("accent"), QStringLiteral("#ff1188"));
+        store_->setThemeSetting(QStringLiteral("font"), QStringLiteral("Serif"));
+        QVERIFY(store_->dirty());
+        QStringList l = call(o.get(), "labels", QStringLiteral("modern"));
+        QCOMPARE(l.first(), QStringLiteral("Revert"));
+        QVERIFY(!l.contains(QStringLiteral("Wear whole theme")));
+        QCOMPARE(call(o.get(), "glyphs", QStringLiteral("modern")), (QStringList{"Colours", "Font"}));
+        // the rows stay under Take, no group of their own
+        QCOMPARE(call(o.get(), "under", QStringLiteral("modern"), QStringLiteral("Take")).first(), QStringLiteral("Colours"));
+        // another theme's menu is unchanged
+        QCOMPARE(call(o.get(), "labels", QStringLiteral("gel")).first(), QStringLiteral("Wear whole theme"));
+
+        // Colours alone goes back
+        QVERIFY(revert(o.get(), QStringLiteral("modern"), QStringLiteral("Colours")));
+        QCOMPARE(colourOf("accent"), accent);
+        QCOMPARE(store_->authoredSetting(QStringLiteral("font")).toString(), QStringLiteral("Serif"));
+        QCOMPARE(call(o.get(), "glyphs", QStringLiteral("modern")), (QStringList{"Font"}));
+
+        // a border edit marks Borders and Window; Borders alone goes back, listed though Modern has none
+        store_->setPaletteColor(QStringLiteral("accent"), QStringLiteral("#ff1188"));
+        store_->setThemeSetting(QStringLiteral("windowBorderWidth"), 6);
+        store_->setThemeSetting(QStringLiteral("windowRadius"), 11);
+        QCOMPARE(call(o.get(), "glyphs", QStringLiteral("modern")), (QStringList{"Colours", "Window", "Borders", "Font"}));
+        QVERIFY(revert(o.get(), QStringLiteral("modern"), QStringLiteral("Borders")));
+        QCOMPARE(store_->authoredSetting(QStringLiteral("windowBorderWidth")), store_->themeValue(QStringLiteral("windowBorderWidth")));
+        QCOMPARE(store_->authoredSetting(QStringLiteral("windowRadius")).toInt(), 11);
+        QCOMPARE(colourOf("accent"), QStringLiteral("#ffff1188"));
+        QCOMPARE(store_->authoredSetting(QStringLiteral("font")).toString(), QStringLiteral("Serif"));
+        QVERIFY(!call(o.get(), "labels", QStringLiteral("modern")).contains(QStringLiteral("Borders")));
+
+        // the whole theme goes back, one undo step
+        QVERIFY(act(o.get(), QStringLiteral("modern"), QString(), QStringLiteral("Revert")));
+        QVERIFY(!store_->dirty());
+        QCOMPARE(colourOf("accent"), accent);
+        QCOMPARE(store_->authoredSetting(QStringLiteral("font")), font);
+        QCOMPARE(call(o.get(), "labels", QStringLiteral("modern")).first(), QStringLiteral("Wear whole theme"));
+        QVERIFY(store_->canUndo());
+        store_->undo();
+        QVERIFY(store_->dirty());
+        QCOMPARE(colourOf("accent"), QStringLiteral("#ffff1188"));
+        QCOMPARE(store_->authoredSetting(QStringLiteral("windowRadius")).toInt(), 11);
+        store_->discard();
+    }
+    // a theme left with Custom colours keeps them: Revert wears it as shipped
+    void tileMenuRevertsALeftTheme() {
+        QQmlEngine engine;
+        auto o = tileMenu(engine);
+        QVERIFY(o);
+        const QString accent = colourOf("accent");
+        store_->setPaletteColor(QStringLiteral("accent"), QStringLiteral("#ff1188"));
+        store_->setActive(QStringLiteral("gel"));
+        QCOMPARE(store_->editedParts(QStringLiteral("modern")), (QStringList{"palette"}));
+        QCOMPARE(call(o.get(), "labels", QStringLiteral("modern")).first(), QStringLiteral("Revert"));
+        QCOMPARE(call(o.get(), "glyphs", QStringLiteral("modern")), (QStringList{"Colours"}));
+        QVERIFY(act(o.get(), QStringLiteral("modern"), QString(), QStringLiteral("Revert")));
+        QCOMPARE(store_->activeId(), QStringLiteral("modern"));
+        QVERIFY(!store_->dirty());
+        QVERIFY(store_->editedParts(QStringLiteral("modern")).isEmpty());
+        QCOMPARE(colourOf("accent"), accent);
     }
 };
 

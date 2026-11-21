@@ -27,6 +27,14 @@ Rectangle {
             Rectangle { width: parent.width / 2; height: parent.height; color: "white" }
         }
     }
+    // a card's fill, laid out at 2x under scale 0.5 as a MediaTile's
+    Item {
+        id: card
+        visible: false; z: 1
+        width: 128; height: 128; scale: 0.5; transformOrigin: Item.TopLeft
+        StyledFill { id: cardFill; anchors.fill: parent; local: true }
+    }
+    StyledFill { id: strip; visible: false; z: 1; y: 200; width: 120; height: 3; local: true }
 
     TestCase {
         name: "StyledFills"
@@ -57,6 +65,8 @@ Rectangle {
             fill.mask = null; fill.visible = true; fill.opacity = 1; fill.colourA = "#315080"
             fill.layers = null; fill.kind = "rainbow"
             scene.width = 320; scene.height = 240
+            card.visible = false; card.scale = 0.5; cardFill.layers = null
+            strip.visible = false; strip.layers = null; strip.width = 120
         }
 
         function paint(speed, time, scale, angle, colours) {
@@ -460,6 +470,83 @@ Rectangle {
             compare(lo, 0, "scanlines at full darkness go to black")
             verify(Math.abs(hi - 128) <= 2, "and leave the other rows alone: " + hi)
             fill.layers = null
+        }
+
+        // The dither patterns keep a flat tone: half white for mid grey, and in
+        // linear light the share of light it has, 22%.
+        function test_dither_patterns_keep_the_tone() {
+            for (const [pattern, gamma, want] of [[0, 0, 512], [1, 0, 512], [2, 0, 512], [0, 1, 224]]) {
+                fill.layers = Theme.layersOf({ layers: ["#ff808080", ({ source: "dither",
+                    params: ({ size: 1, levels: 2, pattern: pattern, gamma: gamma }) })] })
+                const img = shot(0)
+                let white = 0
+                for (let y = 104; y < 136; ++y) for (let x = 144; x < 176; ++x) if (img.red(x, y) > 127) ++white
+                verify(Math.abs(white - want) <= 40, "pattern " + pattern + " gamma " + gamma + ": " + white + " of 1024 white, expected " + want)
+            }
+        }
+        // Dither cells are device pixels on screen: a card laid out at 2x under
+        // scale 0.5 dithers as the same fill at 1x does.
+        function test_dither_cells_are_screen_pixels_on_a_scaled_card() {
+            const L = ["#ff808080", ({ source: "dither", params: ({ size: 1, levels: 2 }) })]
+            fill.layers = Theme.layersOf({ layers: L })
+            cardFill.layers = Theme.layersOf({ layers: L })
+            card.visible = true
+            const img = shot(0)
+            let off = 0
+            for (let y = 0; y < 64; ++y) for (let x = 0; x < 64; ++x) if (img.red(x, y) !== img.red(x + 64, y + 64)) ++off
+            compare(off, 0, "pixels where the card's pattern differs from the fill's")
+            // a scale that moves (a hover animation) is followed on the next frame's flush
+            card.scale = 0.25
+            GridBus.flush()
+            const img2 = shot(0)
+            off = 0
+            for (let y = 0; y < 32; ++y) for (let x = 0; x < 32; ++x) if (img2.red(x, y) !== img2.red(x + 64, y + 64)) ++off
+            compare(off, 0, "pixels where the card at 0.25 differs from the fill")
+        }
+        // A pixelate cell taller than its item takes its colour from inside the
+        // item: a 3 px strip of a red-to-blue ramp is one colour, the middle.
+        function test_pixelate_on_a_thin_strip_takes_the_strip() {
+            strip.layers = Theme.layersOf({ layers: [({ source: "gradient", space: "item", colour: "#ff0000",
+                params: ({ colours: ["#0000ff"], angle: 90, fit: 1 }) }), ({ source: "pixelate", params: ({ size: 8 }) })] })
+            strip.visible = true
+            const img = shot(0)
+            for (const x of [4, 60, 116]) {
+                for (let y = 200; y < 203; ++y) {
+                    compare(img.red(x, y), img.red(x, 200), "row " + y + " at " + x + " is the cell's colour")
+                    verify(img.red(x, y) > 70 && img.red(x, y) < 185, "the middle of the ramp, not an edge: " + img.pixel(x, y))
+                }
+            }
+        }
+
+        // Cell runs along a pixelated red-to-blue strip: whole cells at every
+        // width, all within a pixel of each other; centred, the cut cells match
+        // to a pixel.
+        function cellRuns(img, w) {
+            const runs = []
+            let from = 0
+            for (let x = 1; x <= w; ++x)
+                if (x === w || Math.abs(img.red(x, 201) - img.red(x - 1, 201)) > 2) { runs.push(x - from); from = x }
+            return runs
+        }
+        function test_pixelate_fits_whole_cells_to_any_width() {
+            strip.visible = true
+            for (const w of [37, 50, 61, 83, 100, 119]) {
+                strip.width = w
+                for (const fit of [2, 1]) {
+                    strip.layers = Theme.layersOf({ layers: [({ source: "gradient", space: "item", colour: "#ff0000",
+                        params: ({ colours: ["#0000ff"], fit: 1 }) }), ({ source: "pixelate", params: ({ size: 8, fit: fit }) })] })
+                    const runs = cellRuns(shot(0), w)
+                    if (fit === 2) {
+                        const n = Math.max(1, Math.round(w / 8))
+                        compare(runs.length, n, "width " + w + ": " + n + " whole cells, got " + runs)
+                        for (const r of runs)
+                            verify(r >= Math.floor(w / n) && r <= Math.ceil(w / n), "width " + w + ": a cell of " + r + " in " + runs)
+                    } else {
+                        verify(Math.abs(runs[0] - runs[runs.length - 1]) <= 1, "width " + w + ": centred, the edge cells match: " + runs)
+                        for (let i = 1; i < runs.length - 1; ++i) compare(runs[i], 8, "width " + w + ": inner cells are 8: " + runs)
+                    }
+                }
+            }
         }
 
         // The edge in pixels: a bevel a set depth deep on a card and on a

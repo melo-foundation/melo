@@ -125,6 +125,18 @@ Item {
             compare(lay.merged(lay.variant).items.length, 2); compare(lay.barHeight, Theme.bar(77))
             lay.destroy()
         }
+        // the bar keeps the drawn arrangement's height while the incoming one builds
+        function test_the_height_waits_for_the_arrangement_drawn() {
+            const lay = flexC.createObject(null, { width: 500, doc:
+                { dir: "down", gap: 4, height: 77, padLeft: 0, padRight: 0, variants: [ { dir: "down", gap: 4, height: 56, maxWidth: 400, padLeft: 0, padRight: 0, items: [ { type: "panel", dir: "across", gap: 8, maxH: 20, items: [ { type: "spacer", width: 10 } ] } ] } ], items: [ { type: "panel", dir: "across", gap: 8, maxH: 20, items: [ { type: "spacer", width: 10 } ] }, { type: "panel", dir: "across", gap: 8, maxH: 20, items: [ { type: "spacer", width: 10 } ] } ] } })
+            settle()
+            lay.width = 300
+            verify(lay.alt); verify(!lay.altLaid); verify(!lay.showsAlt)
+            compare(lay.barHeight, Theme.bar(77))
+            tryVerify(() => lay.showsAlt)
+            compare(lay.barHeight, Theme.bar(56))
+            lay.destroy()
+        }
         function test_a_gap_on_the_first_cell_insets_it_from_the_edge() {
             const lay = flexC.createObject(null, { width: 300, doc:
                 { dir: "down", gap: 4, height: 40, padLeft: 0, padRight: 0, items: [ { type: "panel", dir: "across", gap: 10, maxH: 20, items: [ { type: "spacer", gapBefore: 20, width: 50 }, { type: "spacer", width: "fill" }, { type: "spacer", centre: true, width: 60 }, { type: "spacer", width: "fill" }, { type: "spacer", gapBefore: 5, width: 30 } ] } ] } })

@@ -2656,6 +2656,15 @@
                 "l": -0.042
             }
         },
+        "windowBorderLight": {
+            "colour": "#d0eaea",
+            "tint": {
+                "c": 0.634,
+                "h": 0.343,
+                "id": "aqua",
+                "l": 0.096
+            }
+        },
         "windowBorderOuter": {
             "colour": "#a2c7c7",
             "params": {
@@ -2706,39 +2715,6 @@
                 }
             },
             {
-                "advanced": [
-                    {
-                        "set": {
-                            "/settings/windowFrame/bands/1/colour": {
-                                "colour": "#e4e4e4",
-                                "tint": {
-                                    "dc": 0,
-                                    "hue": 90,
-                                    "id": "aqua",
-                                    "l": 0.096
-                                }
-                            },
-                            "/settings/windowFrame/bands/2/colour": {
-                                "colour": "#d0d0d0",
-                                "tint": {
-                                    "dc": 0,
-                                    "hue": 89.884,
-                                    "id": "aqua",
-                                    "l": 0.033
-                                }
-                            },
-                            "/settings/windowFrame/bands/3/colour": {
-                                "colour": "#e4e4e4",
-                                "tint": {
-                                    "dc": 0,
-                                    "hue": 90,
-                                    "id": "aqua",
-                                    "l": 0.096
-                                }
-                            }
-                        }
-                    }
-                ],
                 "id": "graphite",
                 "mode": "light",
                 "name": "Graphite",
@@ -2764,39 +2740,6 @@
                 }
             },
             {
-                "advanced": [
-                    {
-                        "set": {
-                            "/settings/windowFrame/bands/1/colour": {
-                                "colour": "#17333c",
-                                "tint": {
-                                    "c": 0.931,
-                                    "h": 3.596,
-                                    "id": "aqua",
-                                    "l": 0.079
-                                }
-                            },
-                            "/settings/windowFrame/bands/2/colour": {
-                                "colour": "#002731",
-                                "tint": {
-                                    "c": 1.134,
-                                    "h": 1.715,
-                                    "id": "aqua",
-                                    "l": 0.027
-                                }
-                            },
-                            "/settings/windowFrame/bands/3/colour": {
-                                "colour": "#17333c",
-                                "tint": {
-                                    "c": 0.931,
-                                    "h": 3.596,
-                                    "id": "aqua",
-                                    "l": 0.079
-                                }
-                            }
-                        }
-                    }
-                ],
                 "id": "aqua-dark",
                 "mode": "dark",
                 "name": "Aqua Dark",
@@ -3779,6 +3722,12 @@
                         "id": "aqua",
                         "l": -0.069
                     },
+                    "/palette/windowBorderLight": {
+                        "c": 0.931,
+                        "h": 3.596,
+                        "id": "aqua",
+                        "l": 0.079
+                    },
                     "/palette/windowBorderOuter": {
                         "c": 0.929,
                         "h": 2.444,
@@ -3806,39 +3755,6 @@
                 }
             },
             {
-                "advanced": [
-                    {
-                        "set": {
-                            "/settings/windowFrame/bands/1/colour": {
-                                "colour": "#d7e5f9",
-                                "tint": {
-                                    "c": 0.634,
-                                    "h": 0.343,
-                                    "id": "aqua",
-                                    "l": 0.096
-                                }
-                            },
-                            "/settings/windowFrame/bands/2/colour": {
-                                "colour": "#bad2f0",
-                                "tint": {
-                                    "c": 1.016,
-                                    "h": 0.018,
-                                    "id": "aqua",
-                                    "l": 0.033
-                                }
-                            },
-                            "/settings/windowFrame/bands/3/colour": {
-                                "colour": "#d7e5f9",
-                                "tint": {
-                                    "c": 0.634,
-                                    "h": 0.343,
-                                    "id": "aqua",
-                                    "l": 0.096
-                                }
-                            }
-                        }
-                    }
-                ],
                 "id": "blueberry",
                 "mode": "light",
                 "name": "Blueberry",
@@ -3850,39 +3766,6 @@
                 }
             },
             {
-                "advanced": [
-                    {
-                        "set": {
-                            "/settings/windowFrame/bands/1/colour": {
-                                "colour": "#f8dcde",
-                                "tint": {
-                                    "c": 0.634,
-                                    "h": 0.343,
-                                    "id": "aqua",
-                                    "l": 0.096
-                                }
-                            },
-                            "/settings/windowFrame/bands/2/colour": {
-                                "colour": "#eec2c6",
-                                "tint": {
-                                    "c": 1.016,
-                                    "h": 0.018,
-                                    "id": "aqua",
-                                    "l": 0.033
-                                }
-                            },
-                            "/settings/windowFrame/bands/3/colour": {
-                                "colour": "#f8dcde",
-                                "tint": {
-                                    "c": 0.634,
-                                    "h": 0.343,
-                                    "id": "aqua",
-                                    "l": 0.096
-                                }
-                            }
-                        }
-                    }
-                ],
                 "id": "strawberry",
                 "mode": "light",
                 "name": "Strawberry",
@@ -3894,39 +3777,6 @@
                 }
             },
             {
-                "advanced": [
-                    {
-                        "set": {
-                            "/settings/windowFrame/bands/1/colour": {
-                                "colour": "#dbe9d4",
-                                "tint": {
-                                    "c": 0.634,
-                                    "h": 0.343,
-                                    "id": "aqua",
-                                    "l": 0.096
-                                }
-                            },
-                            "/settings/windowFrame/bands/2/colour": {
-                                "colour": "#c1d8b6",
-                                "tint": {
-                                    "c": 1.016,
-                                    "h": 0.018,
-                                    "id": "aqua",
-                                    "l": 0.033
-                                }
-                            },
-                            "/settings/windowFrame/bands/3/colour": {
-                                "colour": "#dbe9d4",
-                                "tint": {
-                                    "c": 0.634,
-                                    "h": 0.343,
-                                    "id": "aqua",
-                                    "l": 0.096
-                                }
-                            }
-                        }
-                    }
-                ],
                 "id": "lime",
                 "mode": "light",
                 "name": "Lime",
@@ -3938,39 +3788,6 @@
                 }
             },
             {
-                "advanced": [
-                    {
-                        "set": {
-                            "/settings/windowFrame/bands/1/colour": {
-                                "colour": "#e9dff5",
-                                "tint": {
-                                    "c": 0.634,
-                                    "h": 0.343,
-                                    "id": "aqua",
-                                    "l": 0.096
-                                }
-                            },
-                            "/settings/windowFrame/bands/2/colour": {
-                                "colour": "#d7c7ea",
-                                "tint": {
-                                    "c": 1.016,
-                                    "h": 0.018,
-                                    "id": "aqua",
-                                    "l": 0.033
-                                }
-                            },
-                            "/settings/windowFrame/bands/3/colour": {
-                                "colour": "#e9dff5",
-                                "tint": {
-                                    "c": 0.634,
-                                    "h": 0.343,
-                                    "id": "aqua",
-                                    "l": 0.096
-                                }
-                            }
-                        }
-                    }
-                ],
                 "id": "grape",
                 "mode": "light",
                 "name": "Grape",
@@ -3982,39 +3799,6 @@
                 }
             },
             {
-                "advanced": [
-                    {
-                        "set": {
-                            "/settings/windowFrame/bands/1/colour": {
-                                "colour": "#2f2f2f",
-                                "tint": {
-                                    "dc": 0,
-                                    "hue": 89.876,
-                                    "id": "aqua",
-                                    "l": 0.083
-                                }
-                            },
-                            "/settings/windowFrame/bands/2/colour": {
-                                "colour": "#232323",
-                                "tint": {
-                                    "dc": 0,
-                                    "hue": 89.876,
-                                    "id": "aqua",
-                                    "l": 0.034
-                                }
-                            },
-                            "/settings/windowFrame/bands/3/colour": {
-                                "colour": "#2f2f2f",
-                                "tint": {
-                                    "dc": 0,
-                                    "hue": 89.876,
-                                    "id": "aqua",
-                                    "l": 0.083
-                                }
-                            }
-                        }
-                    }
-                ],
                 "id": "graphite-dark",
                 "mode": "dark",
                 "name": "Graphite Dark",
@@ -5015,6 +4799,12 @@
                         "id": "aqua",
                         "l": -0.063
                     },
+                    "/palette/windowBorderLight": {
+                        "dc": 0,
+                        "hue": 89.876,
+                        "id": "aqua",
+                        "l": 0.083
+                    },
                     "/palette/windowBorderOuter": {
                         "dc": 0,
                         "hue": 89.876,
@@ -5042,39 +4832,6 @@
                 }
             },
             {
-                "advanced": [
-                    {
-                        "set": {
-                            "/settings/windowFrame/bands/1/colour": {
-                                "colour": "#1d3147",
-                                "tint": {
-                                    "c": 0.665,
-                                    "h": -3.342,
-                                    "id": "aqua",
-                                    "l": 0.082
-                                }
-                            },
-                            "/settings/windowFrame/bands/2/colour": {
-                                "colour": "#072145",
-                                "tint": {
-                                    "c": 1.043,
-                                    "h": 2.371,
-                                    "id": "aqua",
-                                    "l": 0.027
-                                }
-                            },
-                            "/settings/windowFrame/bands/3/colour": {
-                                "colour": "#1d3147",
-                                "tint": {
-                                    "c": 0.665,
-                                    "h": -3.342,
-                                    "id": "aqua",
-                                    "l": 0.082
-                                }
-                            }
-                        }
-                    }
-                ],
                 "id": "blueberry-dark",
                 "mode": "dark",
                 "name": "Blueberry Dark",
@@ -6057,6 +5814,12 @@
                         "id": "aqua",
                         "l": -0.068
                     },
+                    "/palette/windowBorderLight": {
+                        "c": 0.665,
+                        "h": -3.342,
+                        "id": "aqua",
+                        "l": 0.082
+                    },
                     "/palette/windowBorderOuter": {
                         "c": 0.913,
                         "h": -1.741,
@@ -6084,39 +5847,6 @@
                 }
             },
             {
-                "advanced": [
-                    {
-                        "set": {
-                            "/settings/windowFrame/bands/1/colour": {
-                                "colour": "#442428",
-                                "tint": {
-                                    "c": 0.676,
-                                    "h": -1.702,
-                                    "id": "aqua",
-                                    "l": 0.079
-                                }
-                            },
-                            "/settings/windowFrame/bands/2/colour": {
-                                "colour": "#3e0e19",
-                                "tint": {
-                                    "c": 1.035,
-                                    "h": -3.334,
-                                    "id": "aqua",
-                                    "l": 0.027
-                                }
-                            },
-                            "/settings/windowFrame/bands/3/colour": {
-                                "colour": "#442428",
-                                "tint": {
-                                    "c": 0.676,
-                                    "h": -1.702,
-                                    "id": "aqua",
-                                    "l": 0.079
-                                }
-                            }
-                        }
-                    }
-                ],
                 "id": "strawberry-dark",
                 "mode": "dark",
                 "name": "Strawberry Dark",
@@ -7099,6 +6829,12 @@
                         "id": "aqua",
                         "l": -0.066
                     },
+                    "/palette/windowBorderLight": {
+                        "c": 0.676,
+                        "h": -1.702,
+                        "id": "aqua",
+                        "l": 0.079
+                    },
                     "/palette/windowBorderOuter": {
                         "c": 0.965,
                         "h": -3.875,
@@ -7126,39 +6862,6 @@
                 }
             },
             {
-                "advanced": [
-                    {
-                        "set": {
-                            "/settings/windowFrame/bands/1/colour": {
-                                "colour": "#24351b",
-                                "tint": {
-                                    "c": 0.743,
-                                    "h": -0.652,
-                                    "id": "aqua",
-                                    "l": 0.082
-                                }
-                            },
-                            "/settings/windowFrame/bands/2/colour": {
-                                "colour": "#122900",
-                                "tint": {
-                                    "c": 1.084,
-                                    "h": -2.027,
-                                    "id": "aqua",
-                                    "l": 0.028
-                                }
-                            },
-                            "/settings/windowFrame/bands/3/colour": {
-                                "colour": "#24351b",
-                                "tint": {
-                                    "c": 0.743,
-                                    "h": -0.652,
-                                    "id": "aqua",
-                                    "l": 0.082
-                                }
-                            }
-                        }
-                    }
-                ],
                 "id": "lime-dark",
                 "mode": "dark",
                 "name": "Lime Dark",
@@ -8141,6 +7844,12 @@
                         "id": "aqua",
                         "l": -0.065
                     },
+                    "/palette/windowBorderLight": {
+                        "c": 0.743,
+                        "h": -0.652,
+                        "id": "aqua",
+                        "l": 0.082
+                    },
                     "/palette/windowBorderOuter": {
                         "c": 0.922,
                         "h": -0.779,
@@ -8168,39 +7877,6 @@
                 }
             },
             {
-                "advanced": [
-                    {
-                        "set": {
-                            "/settings/windowFrame/bands/1/colour": {
-                                "colour": "#352942",
-                                "tint": {
-                                    "c": 0.614,
-                                    "h": 0.587,
-                                    "id": "aqua",
-                                    "l": 0.082
-                                }
-                            },
-                            "/settings/windowFrame/bands/2/colour": {
-                                "colour": "#2a163e",
-                                "tint": {
-                                    "c": 0.988,
-                                    "h": -0.604,
-                                    "id": "aqua",
-                                    "l": 0.026
-                                }
-                            },
-                            "/settings/windowFrame/bands/3/colour": {
-                                "colour": "#352942",
-                                "tint": {
-                                    "c": 0.614,
-                                    "h": 0.587,
-                                    "id": "aqua",
-                                    "l": 0.082
-                                }
-                            }
-                        }
-                    }
-                ],
                 "id": "grape-dark",
                 "mode": "dark",
                 "name": "Grape Dark",
@@ -9183,6 +8859,12 @@
                         "id": "aqua",
                         "l": -0.065
                     },
+                    "/palette/windowBorderLight": {
+                        "c": 0.614,
+                        "h": 0.587,
+                        "id": "aqua",
+                        "l": 0.082
+                    },
                     "/palette/windowBorderOuter": {
                         "c": 0.847,
                         "h": -1.599,
@@ -9842,39 +9524,15 @@
                     "width": 2
                 },
                 {
-                    "colour": {
-                        "colour": "#d0eaea",
-                        "tint": {
-                            "c": 0.634,
-                            "h": 0.343,
-                            "id": "aqua",
-                            "l": 0.096
-                        }
-                    },
+                    "role": "windowBorderLight",
                     "width": 2
                 },
                 {
-                    "colour": {
-                        "colour": "#afd9d9",
-                        "tint": {
-                            "c": 1.016,
-                            "h": 0.018,
-                            "id": "aqua",
-                            "l": 0.033
-                        }
-                    },
+                    "role": "windowBorder",
                     "width": 2
                 },
                 {
-                    "colour": {
-                        "colour": "#d0eaea",
-                        "tint": {
-                            "c": 0.634,
-                            "h": 0.343,
-                            "id": "aqua",
-                            "l": 0.096
-                        }
-                    },
+                    "role": "windowBorderLight",
                     "width": 2
                 },
                 {

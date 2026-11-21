@@ -75,17 +75,19 @@ QtObject {
         return draft.depth === 1 ? "1 edit" : draft.depth > 1 ? draft.depth + " edits" : "the edits"
     }
     // picking the active theme again does nothing; with edits, it asks
-    function pick(id, dlg) {
-        if (id === ThemeBackend.activeId) return
-        if (!ThemeBackend.dirty) { ThemeBackend.setActive(id); clear(); return }
+    function pick(id, dlg, then) {
+        if (id === ThemeBackend.activeId) { if (then) then(); return }
+        if (!ThemeBackend.dirty) { ThemeBackend.setActive(id); clear(); if (then) then(); return }
         const n = draft.depth
         const msg = ThemeBackend.activeName + " has " + (n > 0 ? (n === 1 ? "1 unsaved edit." : n + " unsaved edits.") : "unsaved edits.")
         const labels = ThemeBackend.activeBuiltIn ? ["Save as…", "Discard", "Cancel"] : ["Save", "Save as…", "Discard", "Cancel"]
         dlg.ask(msg, labels, (i) => {
             const what = labels[i]
             if (what === "Save") { ThemeBackend.saveActive(); ThemeBackend.setActive(id); clear() }
-            else if (what === "Save as…") saveAs(dlg, () => { ThemeBackend.setActive(id); clear() })
+            else if (what === "Save as…") saveAs(dlg, () => { ThemeBackend.setActive(id); clear(); if (then) then() })
             else if (what === "Discard") { ThemeBackend.setActive(id); clear() }
+            else return
+            if (then && what !== "Save as…") then()
         })
     }
     // Save writes a user theme's edits; Custom colours are saved as a swatch (saveColours)
@@ -143,17 +145,35 @@ QtObject {
     // ---- a theme tile's menu ----------------------------------------------
     readonly property var partLabels: ({ palette: "Colours", window: "Window", type: "Font", surfaces: "Surfaces",
                                          transparency: "Transparency", background: "Background", controls: "Controls",
-                                         glyphs: "Glyphs", player: "Player bar", insets: "Spacing" })
-    // wear it, take several parts (takeParts(id)), take one part now, favourite it, rename your own
+                                         glyphs: "Glyphs", player: "Player bar", insets: "Spacing", borders: "Borders" })
+    // the parts a tile offers, Borders after Window
+    function takeableParts() {
+        const l = ThemeBackend.themeParts().slice()
+        l.splice(l.indexOf("window") + 1, 0, "borders")
+        return l
+    }
+    // wear it (Revert once edited: as shipped), take several parts (takeParts(id)),
+    // take one part now, its revert glyph when edited; favourite it, rename your own
     function tileRows(id, dlg, takeParts, favourite, toggleFavourite) {
-        const rows = [{ label: "Wear whole theme", act: () => pick(id, dlg) }]
+        const edited = ThemeBackend.editedParts(id)
+        const rows = [edited.length ? { label: "Revert", act: () => pick(id, dlg, () => ThemeBackend.revertTheme(id)) }
+                                    : { label: "Wear whole theme", act: () => pick(id, dlg) }]
         // a recording is single-element edits: no Take while it runs
         const recording = ThemeBackend.recordAdvanced
         if (!recording) rows.push({ label: "Take parts…", act: () => takeParts(id) })
         const has = recording ? [] : ThemeBackend.partsOfTheme(id)
-        const parts = ThemeBackend.themeParts().filter(p => has.indexOf(p) >= 0)
+        const parts = recording ? [] : takeableParts().filter(p => has.indexOf(p) >= 0 || edited.indexOf(p) >= 0)
         if (parts.length) rows.push({ label: "Take", heading: true, rule: true })
-        for (const p of parts) rows.push({ label: partLabels[p] || p, act: () => ThemeBackend.endTakeParts(true, id, [p]) })
+        for (const p of parts) {
+            const take = (part) => () => ThemeBackend.endTakeParts(true, id, [part])
+            // two or more palettes: Colours opens them, its default first
+            const palettes = p === "palette" ? ThemeBackend.colourPresetsOf(id) : []
+            const row = palettes.length > 1
+                ? { label: partLabels[p], sub: true, rows: palettes.map(c => ({ label: String(c.name), act: take("palette:" + c.id) })) }
+                : { label: partLabels[p] || p, act: has.indexOf(p) >= 0 ? take(p) : () => ThemeBackend.revertPart(id, p) }
+            if (edited.indexOf(p) >= 0) { row.glyph = "revert"; row.glyphAct = () => ThemeBackend.revertPart(id, p) }
+            rows.push(row)
+        }
         rows.push({ label: favourite ? "Unfavourite" : "Favourite", rule: true, act: () => toggleFavourite(id) })
         if (!isBuiltIn(id)) rows.push({ label: "Rename…", act: () => rename(id, dlg) })
         return rows

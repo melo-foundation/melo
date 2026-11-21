@@ -1,4 +1,5 @@
 #pragma once
+#include <QElapsedTimer>
 #include <QObject>
 #include <QPointF>
 #include <QPointer>
@@ -54,4 +55,5 @@ private:
     QPointF lastPos_;
     QPointer<QQuickWindow> lastWin_;
     int clicks_ = 0;
+    QElapsedTimer lastPress_;
 };

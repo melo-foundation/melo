@@ -202,7 +202,7 @@ Item {
             compare(root.roleWrites[root.roleWrites.length - 1], ({ r: "windowBorderOuter", c: "#00ff00" }))
             // follow a role, then own colour again, then remove
             mouseClick(find(b, "bandMenu:2"))
-            compare(menuStub.rows.map(r => r.label), ["Own colour", "Border", "Outer line", "Inner line", "Remove"])
+            compare(menuStub.rows.map(r => r.label), ["Own colour", "Border", "Outer line", "Inner line", "Light", "Remove"])
             verify(menuStub.act("Inner line"))
             compare(JSON.stringify(last().v.bands[2]), JSON.stringify({ width: 2, role: "windowBorderInner" }))
             mouseClick(find(b, "bandMenu:1"))

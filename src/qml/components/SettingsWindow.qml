@@ -38,7 +38,8 @@ Window {
     // the frame's roles: a band follows one; they are the window's, not the theme's own
     readonly property var bandRoles: [{ k: "windowBorder", l: "Border" },
                                       { k: "windowBorderOuter", l: "Outer line" },
-                                      { k: "windowBorderInner", l: "Inner line" }]
+                                      { k: "windowBorderInner", l: "Inner line" },
+                                      { k: "windowBorderLight", l: "Light" }]
     // What the window's shape cuts from each edge (WindowShapeItem.intrusion):
     // the title bar's ends, and the body under it. A cut deeper than the frame
     // would otherwise take the words and the controls drawn there.

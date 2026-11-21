@@ -27,12 +27,33 @@ Item {
         Item { id: miniPlay } }
     Item { id: npBar; property string layout: "barNp:centre"; property string settleLayout: "" }
 
+    // a button: what takes its presses holds a face and a glyph; another draws its glyph on the bar alone
+    Item { id: btn; MouseArea { anchors.fill: parent }
+        Rectangle { id: btnFace }
+        Item { id: btnGlyph } }
+    Item { id: bareBtn; MouseArea { anchors.fill: parent }
+        Item { id: bareGlyph } }
+
     TestCase {
         name: "PickStack"
         when: windowShown
 
         function names(list) { return list.map(i => i.objectName).filter(n => n.length > 0) }
 
+        // a glyph goes under the face it sits on: one click the button, two its glyph
+        function test_glyphs_go_under_their_face() {
+            const glyph = { n: "glyph" }, face = { n: "face" }, bar = { n: "bar" }, other = { n: "other" }
+            const isG = it => it === glyph, faceOf = it => it === glyph ? face : null
+            compare(PickJs.glyphsUnder([glyph, face, bar], isG, faceOf).map(x => x.n), ["face", "glyph", "bar"])
+            compare(PickJs.glyphsUnder([glyph, other, face], isG, faceOf).map(x => x.n), ["other", "face", "glyph"])
+            compare(PickJs.glyphsUnder([glyph, bar], isG, faceOf).map(x => x.n), ["glyph", "bar"], "no face under it")
+            compare(PickJs.glyphsUnder([face, glyph], isG, faceOf).map(x => x.n), ["face", "glyph"])
+        }
+        function test_a_glyph_face_is_inside_its_button() {
+            compare(PickJs.faceOf(btnGlyph, g => btnFace), btnFace)
+            compare(PickJs.faceOf(bareGlyph, g => bar), null, "the bar is not its face")
+            compare(PickJs.faceOf(bareGlyph, g => null), null)
+        }
         function test_paintOrder() {
             // over the pill: pill, seek bar, player bar, then the one z put under
             compare(names(PickJs.itemsAt(scene, 65, 150, [])), ["pill", "seek", "bar", "under"])

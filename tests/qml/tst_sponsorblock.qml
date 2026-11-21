@@ -10,15 +10,17 @@ TestCase {
     function offtopic() { return [{ start: 0, end: 20, category: "music_offtopic" },
                                   { start: 200, end: 215, category: "music_offtopic" }] }
 
-    function test_off_until_chosen_then_every_category_skips() {
+    function test_off_until_chosen_then_every_category_but_filler_skips() {
         compare(SB.DEFAULT_ON, false)
         const all = SB.CATEGORIES.map((c) => c.key)
         compare(all, ["music_offtopic", "sponsor", "selfpromo", "interaction", "intro",
                       "outro", "preview", "hook", "filler"])
-        compare(SB.defaultSkip(), all)
-        compare(SB.skipList(undefined), all)
+        const defaults = all.filter((k) => k !== "filler")
+        compare(SB.defaultSkip(), defaults)
+        compare(SB.skipList(undefined), defaults)
         compare(SB.skipList([]), [])
-        compare(SB.skipList("sponsor"), all)
+        compare(SB.skipList("sponsor"), defaults)
+        compare(SB.skipList(all), all)
     }
 
     function test_toggled_keeps_settings_order() {
@@ -65,7 +67,8 @@ TestCase {
     }
 
     function test_the_closed_list_reads_all_none_one_or_a_count() {
-        const all = SB.defaultSkip()
+        compare(SB.summary(SB.defaultSkip()), "8 of 9")
+        const all = SB.toggled(SB.defaultSkip(), "filler", true)
         compare(SB.summary(all), "All")
         compare(SB.summary([]), "None")
         compare(SB.summary(["sponsor"]), "Sponsor")

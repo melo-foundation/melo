@@ -19,6 +19,8 @@ ShaderEffect {
     property vector4d msk: Qt.vector4d(0, 3, 0, 0)
     property vector4d par2: Qt.vector4d(0, 0, 0, 0)
     property vector4d par3: Qt.vector4d(0, 0, 0, 0)
+    // device px per px, and the item's scale on screen: the pixelate and dither grid
+    property vector4d scr: Qt.vector4d(1, 1, 0, 0)
 
     fragmentShader: Qt.resolvedUrl("stackblend.frag.qsb")
     blending: true

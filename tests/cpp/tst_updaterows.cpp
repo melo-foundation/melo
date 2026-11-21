@@ -304,7 +304,7 @@ private slots:
         QCOMPARE(row->property("name").toString(), QString("SponsorBlock"));
         QCOMPARE(sw->property("checked").toBool(), false);   // off until chosen
         QCOMPARE(cats->property("enabled").toBool(), false);
-        QCOMPARE(cats->property("label").toString(), QString("All"));
+        QCOMPARE(cats->property("label").toString(), QString("8 of 9"));   // Filler off until chosen
         QVERIFY(!findIn(o.get(), "sponsorBlockRow.filler"));   // no row per category
 
         QMetaObject::invokeMethod(sw, "toggled", Q_ARG(bool, true));
@@ -315,18 +315,18 @@ private slots:
         QMetaObject::invokeMethod(cats, "clicked");
         QObject* menu = openMenu(o.get(), cats);
         QVERIFY(menu);
-        QCOMPARE(ticks(menu), QString("Non-music+ Sponsor+ Self-promotion+ Interaction reminder+ Intro+ Outro+ Preview+ Hook+ Filler+"));
+        QCOMPARE(ticks(menu), QString("Non-music+ Sponsor+ Self-promotion+ Interaction reminder+ Intro+ Outro+ Preview+ Hook+ Filler-"));
         QMetaObject::invokeMethod(menu, "activate", Q_ARG(QVariant, 8));   // Filler
         QCOMPARE(settings_.ui.value("sponsorBlockSkip").toStringList(),
-                 (QStringList { "music_offtopic", "sponsor", "selfpromo", "interaction", "intro", "outro", "preview", "hook" }));
-        QCOMPARE(cats->property("label").toString(), QString("8 of 9"));
+                 (QStringList { "music_offtopic", "sponsor", "selfpromo", "interaction", "intro", "outro", "preview", "hook", "filler" }));
+        QCOMPARE(cats->property("label").toString(), QString("All"));
         // the list stays up with its ticks redrawn: a second tick in the same opening
-        QVERIFY(ticks(menu).endsWith("Hook+ Filler-"));
+        QVERIFY(ticks(menu).endsWith("Hook+ Filler+"));
         QMetaObject::invokeMethod(menu, "activate", Q_ARG(QVariant, 7));   // Hook
-        QVERIFY(ticks(menu).endsWith("Hook- Filler-"));
-        QCOMPARE(cats->property("label").toString(), QString("7 of 9"));
-        QMetaObject::invokeMethod(menu, "activate", Q_ARG(QVariant, 7));   // Hook back on
+        QVERIFY(ticks(menu).endsWith("Hook- Filler+"));
         QCOMPARE(cats->property("label").toString(), QString("8 of 9"));
+        QMetaObject::invokeMethod(menu, "activate", Q_ARG(QVariant, 7));   // Hook back on
+        QCOMPARE(cats->property("label").toString(), QString("All"));
 
         // a new window over the stored values, as after a restart
         o.reset();
@@ -339,7 +339,7 @@ private slots:
         QTest::qWait(50);
         QCOMPARE(toggleIn(o->findChild<QObject*>("sponsorBlockRow"))->property("checked").toBool(), true);
         cats = o->findChild<QObject*>("sponsorBlockCategories");
-        QCOMPARE(cats->property("label").toString(), QString("8 of 9"));
+        QCOMPARE(cats->property("label").toString(), QString("All"));
         // one left reads by its name, none left reads None
         settings_.uiSet("sponsorBlockSkip", QVariantList { "sponsor" });
         QCOMPARE(cats->property("label").toString(), QString("Sponsor"));

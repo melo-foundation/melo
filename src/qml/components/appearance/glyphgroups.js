@@ -7,7 +7,7 @@ const GROUPS = [
                   "like", "dislike", "download"]],
     ["Window", ["close", "minimize", "maximize", "restore", "pin", "lock", "sidebar"]],
     ["Pages", ["search", "filter", "settings", "plus", "minus", "link", "channel", "subscribe", "alert", "check",
-               "checkBox", "chevron"]],
+               "checkBox", "chevron", "revert"]],
     ["Layout", ["layoutList", "layoutGrid", "layoutCompact"]]
 ]
 const FALLBACK = "Pages"

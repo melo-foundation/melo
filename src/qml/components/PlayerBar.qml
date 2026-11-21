@@ -467,7 +467,11 @@ Rectangle {
         toH = next.barHeight
         holdH = shownItem ? height : 0
         shownItem = next; next.frozenH = 0; next.frozenEdge = -1; next.frozenEdgeR = -1; next.role = "in"
-        if (!leavingItem || swap === "none" || quiet) { layoutT = 1; pending = null; return }
+        if (!leavingItem || swap === "none" || quiet) {
+            // a cut shows the arriving rows on this frame: built now, never a blank bar
+            if (leavingItem && !quiet && !next.ready) next.finish()
+            layoutT = 1; pending = null; return
+        }
         layoutT = 0
         // a renderer still building finishes now, on this frame, rather
         // than the swap waiting on a build that may be queued behind others

@@ -1151,7 +1151,8 @@ static const QHash<QString, QString>& legacyNodeIds() {
 }
 static const char* kLegacyParents[][2] = {
     {"title", "chrome"}, {"skeleton", "button"}, {"windowBorder", "borderStrong"},
-    {"windowBorderInner", "windowBorder"}, {"windowBorderOuter", "windowBorder"}, {"panelHeader", "panel"},
+    {"windowBorderInner", "windowBorder"}, {"windowBorderOuter", "windowBorder"}, {"windowBorderLight", "windowBorder"},
+    {"panelHeader", "panel"},
     {"scrubber", "accent"}, {"graph", "accent"}, {"tabLine", "accent"}, {"highlight", "accent"},
     {"input", "button"}, {"buttonHover", "hover"}, {"buttonPress", "hover"}, {"closeFace", "button"},
     {"closeFaceHover", "buttonHover"}, {"titleButton", "button"}, {"titleButtonHover", "buttonHover"},

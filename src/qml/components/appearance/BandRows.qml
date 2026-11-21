@@ -31,7 +31,8 @@ Column {
         return out
     }
     readonly property var roles: [ { k: "windowBorder", l: "Border" }, { k: "windowBorderOuter", l: "Outer line" },
-                                   { k: "windowBorderInner", l: "Inner line" } ]
+                                   { k: "windowBorderInner", l: "Inner line" },
+                                   { k: "windowBorderLight", l: "Light" } ]
     function roleLabel(k) {
         for (const r of br.roles) if (r.k === k) return r.l
         return k

@@ -1,4 +1,5 @@
 singleton FollowBus 1.0 components/FollowBus.qml
+singleton GridBus 1.0 components/GridBus.qml
 singleton Theme 1.0 style/Theme.qml
 singleton Tip 1.0 style/Tip.qml
 singleton Parts 1.0 style/Parts.qml

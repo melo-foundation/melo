@@ -103,6 +103,7 @@ var NODES = [
 {"id": "windowBorder", "parent": "borderStrong", "type": "line", "label": "Window"},
 {"id": "windowBorderInner", "parent": "windowBorder", "type": "line", "label": "Inner"},
 {"id": "windowBorderOuter", "parent": "windowBorder", "type": "line", "label": "Outer"},
+{"id": "windowBorderLight", "parent": "windowBorder", "type": "line", "label": "Light"},
 {"id": "checkBoxBorder", "parent": "borderStrong", "type": "line", "label": "CheckBox"},
 {"id": "checkBoxInner", "parent": "Line", "type": "line", "label": "CheckBoxInner"},
 {"id": "Knob", "parent": "", "group": true, "label": "Knob"},

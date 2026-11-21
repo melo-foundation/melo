@@ -14,34 +14,60 @@ function stackName(item) {
     return n.length ? n : item && item.dir === "down" ? "Column" : "Row"
 }
 
+// The glyphs a bar item draws, by Theme.glyphNames name: a key's states, a button's id
+var KEY_GLYPHS = { play: ["play", "pause"], playdisc: ["play", "pause"], prev: ["prev"], next: ["next"] }
+function glyphsOf(item, names) {
+    if (!item || isStack(item)) return []
+    let g = KEY_GLYPHS[item.type]
+    if (!g && item.type === "button") {
+        const id = String(item.id || "").split("#")[0]
+        g = id === "library" ? ["plus", "check"] : [id]
+    }
+    return (g || []).filter(n => (names || []).indexOf(n) >= 0)
+}
+// a glyph row's key: its item's, then the glyph
+function glyphKey(itemKey, name) { return itemKey + "/" + name }
+// "layoutList" -> "Layout list glyph"
+function glyphLabel(name) {
+    const s = String(name).replace(/([A-Z])/g, " $1").toLowerCase()
+    return s.charAt(0).toUpperCase() + s.slice(1) + " glyph"
+}
+
 // Every shown row, depth first: a root is open unless open[key] is false, a
-// stack only when open[key] is true; an item hidden greys all under it
-function rows(roots, open, labelOf) {
+// stack only when open[key] is true; an item hidden greys all under it.
+// `glyphsOf(item)`: an item's glyphs, its children while it is open; none without it
+function rows(roots, open, labelOf, glyphsOf) {
     const out = [], o = open || {}
     const visit = (rootId, item, path, depth, hidden) => {
         const key = rowKey(rootId, path), box = isStack(item), kids = box ? (item.items || []) : []
-        const isOpen = box && kids.length > 0 && o[key] === true
+        const glyphs = !box && glyphsOf ? glyphsOf(item) : []
+        const n = box ? kids.length : glyphs.length
+        const isOpen = n > 0 && o[key] === true
         const hid = hidden || item.hidden === true
         out.push({ key: key, root: rootId, path: path, depth: depth, label: box ? stackName(item) : String(labelOf(item)),
-                   box: box, kids: kids.length, open: isOpen, hidden: hid, hides: item.hidden === true })
-        if (isOpen) for (let i = 0; i < kids.length; ++i) if (kids[i]) visit(rootId, kids[i], path.concat([i]), depth + 1, hid)
+                   box: box, kids: n, open: isOpen, hidden: hid, hides: item.hidden === true, glyph: "" })
+        if (isOpen && box) for (let i = 0; i < kids.length; ++i) if (kids[i]) visit(rootId, kids[i], path.concat([i]), depth + 1, hid)
+        if (isOpen && !box) for (const g of glyphs)
+            out.push({ key: glyphKey(key, g), root: rootId, path: path, depth: depth + 1, label: glyphLabel(g),
+                       box: false, kids: 0, open: false, hidden: hid, hides: false, glyph: g })
     }
     for (const r of roots || []) {
         if (!r || !r.doc) continue
         const key = rowKey(r.id, []), kids = r.doc.items || []
         const isOpen = o[key] !== false
         out.push({ key: key, root: r.id, path: [], depth: 0, label: String(r.label), box: true, kids: kids.length,
-                   open: isOpen, hidden: false, hides: false })
+                   open: isOpen, hidden: false, hides: false, glyph: "" })
         if (isOpen) for (let i = 0; i < kids.length; ++i) if (kids[i]) visit(r.id, kids[i], [i], 1, false)
     }
     return out
 }
 
 // `open` with the root and every stack above `path` open: the row at `path`
-// shows; `open` itself when they all are
-function reveal(open, rootId, path) {
+// shows; `self`: its own children too. `open` itself when they all are
+function reveal(open, rootId, path, self) {
     const was = open || {}, keys = [rowKey(rootId, [])]
-    for (let i = 1; i < (path || []).length; ++i) keys.push(rowKey(rootId, path.slice(0, i)))
+    const n = (path || []).length + (self === true ? 1 : 0)
+    for (let i = 1; i < n; ++i) keys.push(rowKey(rootId, path.slice(0, i)))
     // a root is open unless marked false, a stack only when marked true
     const shut = keys.filter((k, i) => i === 0 ? was[k] === false : was[k] !== true)
     if (!shut.length) return open
@@ -51,7 +77,7 @@ function reveal(open, rootId, path) {
 }
 
 // a row's fields a ListModel holds; its key and path are read from the list
-const ROW_ROLES = ["root", "depth", "label", "box", "kids", "open", "hidden", "hides"]
+const ROW_ROLES = ["root", "depth", "label", "box", "kids", "open", "hidden", "hides", "glyph"]
 function rowEntry(r) {
     const e = { key: r.key }
     for (const n of ROW_ROLES) e[n] = r[n]
@@ -84,10 +110,10 @@ function under(p, q) { return p.length >= q.length && q.every((v, i) => v === p[
 
 // The place a row dragged from `from` takes at `zone` of row `to`, as
 // stackedit.js moveItem reads it ({ path, i }), or null: never another root,
-// never into itself, a root only inside. `kids`: `to`'s children. `from.path`
+// never into itself or onto a glyph, a root only inside. `kids`: `to`'s children. `from.path`
 // null: from the shelf.
 function dropAt(from, to, zone, kids) {
-    if (!from || !to || from.root !== to.root) return null
+    if (!from || !to || from.root !== to.root || to.glyph) return null
     const fp = from.path, tp = to.path || []
     if (fp && under(tp, fp)) return null
     if (zone === "inside") return to.box === false ? null : { path: tp, i: kids }
@@ -179,10 +205,12 @@ function addAt(row) {
 }
 
 // A row's menu, by entry: what makes no sense for it is left out. `rows`: the
-// bar takes a new row (stackedit.js rowAfter not null)
-function menuFor(row, rows) {
+// bar takes a new row (stackedit.js rowAfter not null); `own`: a glyph row's
+// glyph is the theme's own, as the Glyphs panel's cell menu
+function menuFor(row, rows, own) {
     if (!row) return []
-    const isRoot = !(row.path || []).length, out = ["look", "layout"]
+    if (row.glyph) return own ? ["import", "builtin"] : ["import"]
+    const isRoot = !(row.path || []).length, out = []
     if (!isRoot && row.box) out.push("rename")
     if (!isRoot) out.push(row.hides ? "show" : "hide")
     out.push("add")
@@ -191,4 +219,4 @@ function menuFor(row, rows) {
     return out
 }
 // the menu's groups, a hairline between each
-var MENU_GROUPS = { look: 0, layout: 0, rename: 1, hide: 1, show: 1, add: 2, row: 2, remove: 3 }
+var MENU_GROUPS = { import: 0, builtin: 0, rename: 1, hide: 1, show: 1, add: 2, row: 2, remove: 3 }

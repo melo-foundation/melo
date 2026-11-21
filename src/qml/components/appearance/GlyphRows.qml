@@ -13,7 +13,9 @@ Column {
     property var theirs: (gr.settings, typeof ThemeBackend !== "undefined" ? ThemeBackend.themeValue("glyphs") : undefined)
     property var writer: (k, v) => AppearanceDraft.setKey(k, v)
     property var importer: (path) => ThemeBackend.importGlyph(path)
-    property var opener: () => Portal.openFile("editor-glyph-import", "Import glyph", "Images",
+    // the file dialog's tag: each copy of the rows imports only its own
+    property string tag: "editor-glyph-import"
+    property var opener: () => Portal.openFile(gr.tag, "Import glyph", "Images",
                                                ["*.svg", "*.png", "*.webp", "*.jpg", "*.jpeg", "*.gif", "*.bmp"], false)
 
     readonly property var map: gr.settings && gr.settings.glyphs && typeof gr.settings.glyphs === "object" ? gr.settings.glyphs : ({})
@@ -48,7 +50,7 @@ Column {
     }
     Connections {
         target: typeof Portal !== "undefined" ? Portal : null
-        function onPicked(tag, paths) { if (tag === "editor-glyph-import" && paths.length) gr.importFrom(paths[0]) }
+        function onPicked(tag, paths) { if (tag === gr.tag && paths.length) gr.importFrom(paths[0]) }
     }
 
     ARow {

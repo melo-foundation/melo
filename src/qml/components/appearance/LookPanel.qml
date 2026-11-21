@@ -385,14 +385,14 @@ Flickable {
             hostWindow: lp.ed
             picker: lp.ed.picker
         }
-        // a picked glyph: its own rows are the Glyphs panel's
+        // a picked glyph: its own rows under its colours; the Glyphs panel holds the whole set
+        Rectangle { width: parent.width; height: 1; color: Theme.border; visible: glyphLink.visible }
         ARow {
+            id: glyphLink
             objectName: "rowGlyphLink"
-            readonly property bool glyph: ThemeEdit.isInk(ThemeEdit.item) && typeof ThemeEdit.item.name === "string"
-                                          && Theme.glyphNames.indexOf(ThemeEdit.item.name) >= 0
-            visible: glyph && !lp.ed.reach.everything
+            visible: ThemeEdit.inGlyph && !lp.ed.reach.everything
             label: "Glyph"
-            value: glyph ? G.label(ThemeEdit.item.name) : ""
+            value: ThemeEdit.inGlyph ? G.label(ThemeEdit.glyph) : ""
             controlWidth: glyphsBtn.implicitWidth
             PushButton {
                 id: glyphsBtn
@@ -401,6 +401,13 @@ Flickable {
                 height: Theme.sp(22); label: "Glyphs"; fontSize: 11
                 onClicked: ThemeEdit.choose("glyphs")
             }
+        }
+        GlyphRows {
+            objectName: "lookGlyphRows"
+            width: body.width
+            visible: glyphLink.visible
+            name: ThemeEdit.glyph
+            tag: "editor-glyph-import-look"
         }
 
         // the scope's tints, when Everything is chosen

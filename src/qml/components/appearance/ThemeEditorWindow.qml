@@ -351,7 +351,7 @@ MeloWindow {
                 }
                 LookPanel { id: lookPanel; anchors.fill: parent; ed: ed }
                 LayoutPanel { anchors.fill: parent; ed: ed }
-                GlyphsPanel { anchors.fill: parent; menu: rowMenuItem }
+                GlyphsPanel { id: glyphsPanel; anchors.fill: parent; menu: rowMenuItem }
                 ThemePanel { id: themePanel; anchors.fill: parent; ed: ed }
             }
         }
@@ -457,6 +457,12 @@ MeloWindow {
     DropMenu { id: editorMenu }
     function menuWindow() { return editorMenu }   // test hooks
     readonly property var rowMenu: rowMenuItem
+    // the Glyphs panel's rows: a glyph row's menu writes through them, its import's error is the notice
+    readonly property var glyphRows: glyphsPanel.rows
+    Connections {
+        target: glyphsPanel.rows
+        function onErrorsChanged() { const r = glyphsPanel.rows, e = r.errors[r.importFor]; if (e && ThemeEdit.panel !== "glyphs") ed.say(e) }
+    }
     // the row menu's Add: the elements beside it, at a point on the screen; the menu goes with it
     DropMenu { id: addMenuItem; objectName: "layersAdd"; maxRows: 0; onVisibleChanged: if (!visible) rowMenuItem.subGone() }
     readonly property var addMenu: addMenuItem

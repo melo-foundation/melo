@@ -7,11 +7,12 @@ import "../barkeys.js" as K
 import "../stackedit.js" as S
 import "../shortcuts.js" as SC
 
-// Layers: each bar a root, then its stacks and items. A row's press is the bar's
-// pick; a pick anywhere opens and scrolls to its row. A row dragged moves its
-// item, previewed on the bar; a shelf element dropped on a row adds one; the eye
-// hides it; a stack's double-click renames it; a right-click picks the row and
-// opens its menu. The pin in its header puts it beside the open panel.
+// Layers: each bar a root, then its stacks and items, a button's glyphs under it.
+// A row's press is the bar's pick; a pick anywhere opens and scrolls to its row.
+// A row dragged moves its item, previewed on the bar; a shelf element dropped on
+// a row adds one; the eye hides it; a stack's double-click renames it, a button's
+// picks its glyph; a right-click picks the row and opens its menu. The pin in
+// its header puts it beside the open panel.
 Item {
     id: lyr
     property var ed: null
@@ -66,8 +67,15 @@ Item {
     // the rows as a drag began: held while it is in flight, as the bar's handles are
     property var held: null
     readonly property var list: lyr.held !== null ? lyr.held
-                              : lyr.arranger && lyr.arranger.roots ? L.rows(lyr.arranger.roots, lyr.open, lyr.arranger.labelOf) : []
-    readonly property string pickedKey: lyr.arranger && lyr.arranger.pickedPath ? L.rowKey(Theme.arrangeSlot, lyr.arranger.pickedPath) : ""
+                              : lyr.arranger && lyr.arranger.roots ? L.rows(lyr.arranger.roots, lyr.open, lyr.arranger.labelOf, lyr.glyphsOf) : []
+    function glyphsOf(c) { return L.glyphsOf(c, Theme.glyphNames) }
+    readonly property string pickedKey: lyr.keyOfPick(lyr.arranger ? lyr.arranger.pickedPath : null, ThemeEdit.inGlyph, ThemeEdit.glyph)
+    // the picked row's key; read afresh in handlers, where pickedKey may not have followed yet
+    function keyOfPick(path, inGlyph, glyph) {
+        if (!path) return ""
+        const k = L.rowKey(Theme.arrangeSlot, path)
+        return inGlyph && path.length ? L.glyphKey(k, glyph) : k
+    }
 
     // a row's pick: keyed in its own document, then its root arranged; a key
     // finds its item there even where the arranged root is a narrow variant
@@ -77,6 +85,14 @@ Item {
         const key = K.pickAt(r ? r.doc : lyr.arranger.root, row.path)
         if (Theme.arrangeSlot !== row.root) Theme.arrangeSlot = row.root
         lyr.arranger.setPick(key)
+        if (row.glyph && lyr.arranger.pickGlyph) lyr.arranger.pickGlyph(row.glyph)
+    }
+    // a button's double-click: its glyph rows shown, the one it draws now picked
+    function drill(row) {
+        if (row.box || !row.kids || row.glyph || !lyr.arranger || !lyr.arranger.pickGlyph) return
+        if (!row.open) lyr.toggle(row)
+        lyr.pickRow(row)
+        lyr.arranger.pickGlyph("")
     }
     // a row's item as the arranged root holds it: picked first under another root
     function arrangedPath(row) {
@@ -85,7 +101,7 @@ Item {
         return lyr.arranger.pickedPath
     }
     function eye(row) {
-        if (!lyr.arranger || !row.path.length) return
+        if (!lyr.arranger || !row.path.length || row.glyph) return
         const path = lyr.arrangedPath(row)
         if (path) lyr.arranger.setHidden(path, !row.hides)
     }
@@ -113,6 +129,7 @@ Item {
         return lyr.list.find(r => r.key === L.rowKey(slot, path)) || null
     }
     function menuActs(row) {
+        if (row.glyph) return lyr.glyphActs(row)
         const ar = lyr.arranger
         // picked already by its press
         const doc = ((ar.roots || []).find(x => x.id === row.root) || { doc: ar.root }).doc
@@ -130,8 +147,6 @@ Item {
         for (const e of L.menuFor(r, rowAt !== null)) {
             let a = null
             switch (e) {
-            case "look": a = { label: "Edit look", act: now(x => { lyr.pickRow(x); ThemeEdit.choose("look") }) }; break
-            case "layout": a = { label: "Edit layout", act: now(x => { lyr.pickRow(x); ThemeEdit.choose("layout") }) }; break
             case "rename": a = { label: "Rename", act: now(x => lyr.rename(x)) }; break
             case "hide": case "show": a = { label: e === "hide" ? "Hide" : "Show", act: now(x => lyr.eye(x)) }; break
             case "add":
@@ -141,13 +156,21 @@ Item {
             case "row": a = { label: "Add row", act: now(x => lyr.addRow(x)) }; break
             case "remove": a = { label: "Remove", keys: rm, act: now(x => lyr.remove(x)) }; break
             }
-            // a hairline between the groups: edit, the row itself, add, remove
+            // a hairline between the groups: the row itself, add, remove
             const g = L.MENU_GROUPS[e]
             a.rule = group >= 0 && g !== group
             group = g
             acts.push(a)
         }
         return acts
+    }
+    // a glyph row's menu: the Glyphs panel cell's, through its rows; picked by its press
+    function glyphActs(row) {
+        const gr = lyr.ed ? lyr.ed.glyphRows : null, n = row.glyph
+        if (!gr) return []
+        return L.menuFor(row, false, gr.hasOwn(n)).map(e => e === "import"
+            ? { label: "Import…", act: () => gr.startImport(n) }
+            : { label: "Built-in", act: () => gr.setGlyph(n, undefined) })
     }
     // the row's menu at a point in its window
     function openMenu(row, wx, wy) {
@@ -178,6 +201,7 @@ Item {
     readonly property bool inFlight: (lyr.treeDragging && !!lyr.arranger && lyr.arranger.dragItem !== null && lyr.arranger.dragDriver === "tree")
                                      || (lyr.shelfOver && !!lyr.arranger && lyr.arranger.dragItem !== null)
     function beginTreeDrag(row) {
+        if (row.glyph) return
         const path = lyr.arrangedPath(row)
         if (!path || !path.length) return
         lyr.held = lyr.list
@@ -258,13 +282,14 @@ Item {
     property string revealed: ""
     function reveal() {
         const path = lyr.arranger ? lyr.arranger.pickedPath : null
-        const at = Theme.arrangeSlot + "|" + (lyr.arranger ? lyr.arranger.picked : "") + "|" + JSON.stringify(path)
+        const key = lyr.keyOfPick(path, ThemeEdit.inGlyph, ThemeEdit.glyph)
+        const at = Theme.arrangeSlot + "|" + (lyr.arranger ? lyr.arranger.picked : "") + "|" + key
         if (at === lyr.revealed) return
         lyr.revealed = at
         if (!path) return
-        const o = L.reveal(lyr.open, Theme.arrangeSlot, path)
+        const o = L.reveal(lyr.open, Theme.arrangeSlot, path, key !== L.rowKey(Theme.arrangeSlot, path))
         if (o !== lyr.open) lyr.open = o
-        const key = L.rowKey(Theme.arrangeSlot, path), i = lyr.list.findIndex(r => r.key === key)
+        const i = lyr.list.findIndex(r => r.key === key)
         if (i < 0) return
         const top = i * lyr.rowH, max = Math.max(0, lyr.list.length * lyr.rowH + Theme.gap(12) - flick.height)
         if (top < lyr.contentY) lyr.contentY = Math.min(top, max)
@@ -275,6 +300,7 @@ Item {
         target: lyr.arranger
         function onPickedPathChanged() { lyr.reveal() }
     }
+    onPickedKeyChanged: lyr.reveal()
     property int hoverIndex: rowsMa.containsMouse ? Math.floor(rowsMa.mouseY / lyr.rowH) : -1
 
     // ---- a shelf element dragged across windows: a row of the arranged bar takes it, previewed on the bar
@@ -318,6 +344,7 @@ Item {
                     required property bool open
                     required property bool hidden
                     required property bool hides
+                    required property string glyph
                     readonly property bool picked: row.key === lyr.pickedKey
                     objectName: "layer:" + row.key
                     y: row.index * lyr.rowH
@@ -334,7 +361,7 @@ Item {
                         x: Theme.gap(6) + row.depth * Theme.gap(12)
                         width: Theme.gap(12)
                         anchors.verticalCenter: parent.verticalCenter
-                        visible: row.box && row.kids > 0
+                        visible: row.kids > 0
                         text: row.open ? "▾" : "▸"
                         ink: Theme.selInk("textDim", row.picked)
                         font { pixelSize: Theme.fs(10); family: Theme.fontFamily }
@@ -344,9 +371,19 @@ Item {
                             onClicked: lyr.toggle(lyr.list[row.index])
                         }
                     }
+                    Icon {
+                        id: glyphMark
+                        objectName: "glyphMark:" + row.key
+                        visible: row.glyph.length > 0
+                        anchors.left: tri.right; anchors.leftMargin: visible ? Theme.gap(2) : 0
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: visible ? size : 0
+                        name: row.glyph; size: Theme.glyph(12)
+                        ink: Theme.selInk(row.hidden ? "textDim" : "text", row.picked)
+                    }
                     InkText {
                         objectName: "layerLabel"
-                        anchors.left: tri.right; anchors.leftMargin: Theme.gap(2)
+                        anchors.left: glyphMark.right; anchors.leftMargin: Theme.gap(2)
                         anchors.right: eyeMark.left; anchors.rightMargin: Theme.gap(4)
                         anchors.verticalCenter: parent.verticalCenter
                         text: row.label
@@ -357,11 +394,11 @@ Item {
                     InkText {
                         id: eyeMark
                         objectName: "eye:" + row.key
-                        // a root has no eye; depth 0 is a root
-                        visible: row.depth > 0
+                        // a root has no eye, nor a glyph; depth 0 is a root
+                        visible: row.depth > 0 && !row.glyph
                         anchors.right: parent.right; anchors.rightMargin: Theme.gap(6)
                         anchors.verticalCenter: parent.verticalCenter
-                        width: row.depth > 0 ? implicitWidth : 0
+                        width: visible ? implicitWidth : 0
                         text: row.hides ? "◎" : "◉"
                         ink: Theme.selInk(row.hidden ? "textDim" : "text", row.picked)
                         font { pixelSize: Theme.fs(11); family: Theme.fontFamily }
@@ -422,7 +459,12 @@ Item {
             }
             onReleased: (m) => { if (m.button === Qt.RightButton) return; row = null; if (lyr.treeDragging) lyr.endTreeDrag(true) }
             onCanceled: { row = null; if (lyr.treeDragging) lyr.endTreeDrag(false) }
-            onDoubleClicked: (m) => { if (m.button !== Qt.LeftButton) return; const r = rowAt(m.y); if (r) lyr.rename(r) }
+            onDoubleClicked: (m) => {
+                if (m.button !== Qt.LeftButton) return
+                const r = rowAt(m.y)
+                if (r && r.box) lyr.rename(r)
+                else if (r) lyr.drill(r)
+            }
         }
         DropArea {
             id: shelfDrop

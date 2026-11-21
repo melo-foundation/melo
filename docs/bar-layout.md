@@ -2,10 +2,7 @@
 
 A bar layout is a layout (`docs/layout.md`) drawn by the player bar. The theme settings `barMain`, `barNp` and `barMini` each name one by id; defaults `rows`, `centre`, `rows`. An unknown id draws `rows`. Built in: `rows` `centre` `strip` `ministrip`.
 
-To edit a slot's layout, use one of:
-
-- Right-click the player bar › **Edit layout**. The editor opens at **Layout** on the slot the bar is showing.
-- Press Ctrl+Shift+A, or pick **Edit appearance** in a right-click menu, then click **Layout** on the rail and pick the bar in **Layers** or on screen.
+To edit a slot's layout, right-click the player bar › **Edit appearance** (or press Ctrl+Shift+A), then click **Layout** on the rail.
 
 Edits stay unsaved (Custom) until **Save** or **Save as**. Keep an edited built-in with **Save as**.
 

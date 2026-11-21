@@ -10,7 +10,7 @@ var CATEGORIES = [
     { key: "outro",          label: "Outro",                on: true },
     { key: "preview",        label: "Preview",              on: true },
     { key: "hook",           label: "Hook",                 on: true },
-    { key: "filler",         label: "Filler",               on: true }
+    { key: "filler",         label: "Filler",               on: false }
 ]
 
 // ui key holding the categories that skip; absent means each category's `on`

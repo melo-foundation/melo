@@ -17,6 +17,7 @@
 #include "ThemePresets.h"
 #include "BuiltInLooks.h"
 #include "ThemeStore.h"
+#include "ThemeParts.h"
 
 // builtIn marks the bundled themes and presets only: files in themes/
 // never carry it, older files that do load and lose it, and a forged true
@@ -448,6 +449,55 @@ private slots:
         const int n = store_->themes().size();
         store_->addBundledThemes(QStringLiteral(MELO_SOURCE_DIR "/src/qml/themes"));
         QCOMPARE(store_->themes().size(), n);
+    }
+    // Take > Colours from one built-in onto another: every line the palette draws is the
+    // taken theme's, and no setting the wearer keeps holds a colour of its own
+    void takenColoursDrawEveryEdge_data() {
+        QTest::addColumn<QString>("wearer");
+        QTest::addColumn<QString>("source");
+        const QStringList ids{"concrete", "gel", "hifi", "modern", "raw"};
+        for (const QString& w : ids)
+            for (const QString& s : ids)
+                if (w != s) QTest::newRow(qPrintable(w + QStringLiteral("<") + s)) << w << s;
+    }
+    void takenColoursDrawEveryEdge() {
+        QFETCH(QString, wearer);
+        QFETCH(QString, source);
+        store_->setActive(wearer);
+        store_->discard();
+        const QVariantMap theirs = store_->themePalette(source);
+        store_->endTakeParts(true, source, {QStringLiteral("palette")});
+        const QVariantMap took = store_->palette();
+        int lines = 0;
+        for (const QString& k : ThemeFormat::legacyRoles()) {
+            if (ThemeFormat::roleType(k) != QLatin1String("line")) continue;
+            ++lines;
+            QVERIFY2(took.value(k) == theirs.value(k), qPrintable(k));
+        }
+        QVERIFY(lines > 5);
+        for (auto it = theirs.constBegin(); it != theirs.constEnd(); ++it)
+            if (it.key().contains(QLatin1String("::"))) QVERIFY2(took.value(it.key()) == it.value(), qPrintable(it.key()));
+        for (auto it = took.constBegin(); it != took.constEnd(); ++it)
+            if (it.key().contains(QLatin1String("::"))) QVERIFY2(theirs.contains(it.key()), qPrintable(it.key()));
+        const QRegularExpression hex(QStringLiteral("^#([0-9a-fA-F]{6}|[0-9a-fA-F]{8})$"));
+        QStringList own;
+        std::function<void(const QString&, const QVariant&)> walk = [&](const QString& at, const QVariant& v) {
+            if (v.typeId() == QMetaType::QVariantMap) {
+                const QVariantMap m = v.toMap();
+                for (auto it = m.constBegin(); it != m.constEnd(); ++it) walk(at + QLatin1Char('/') + it.key(), it.value());
+            } else if (v.typeId() == QMetaType::QVariantList) {
+                const QVariantList l = v.toList();
+                for (int i = 0; i < l.size(); ++i) walk(at + QLatin1Char('/') + QString::number(i), l[i]);
+            } else if (hex.match(v.toString()).hasMatch()) {
+                own << at + QLatin1Char('=') + v.toString();
+            }
+        };
+        for (const char* k : kAppearanceKeys) walk(QLatin1String(k), store_->drawnSetting(QLatin1String(k)));
+        QVERIFY2(own.isEmpty(), qPrintable(own.join(QLatin1Char(' '))));
+        // the frame's bands name roles the taken palette sets
+        for (const QVariant& b : store_->drawnSetting(QStringLiteral("windowFrame")).toMap().value("bands").toList())
+            QVERIFY(!b.toMap().value("role").toString().isEmpty());
+        store_->setActive(QStringLiteral("modern"));
     }
 };
 

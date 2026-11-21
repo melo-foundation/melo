@@ -167,6 +167,15 @@ TestCase {
     function key(k, mods) { return k === Qt.Key_Escape ? "Escape" : SC.fromKeyEvent({ key: k, modifiers: mods || 0, text: "" }) }
     function act(k, mods, st, b) { return B.keyAction(key(k, mods), st, b || binds) }
 
+    // Enter into a button's glyph, Shift+Enter back out to the button
+    function test_enter_and_shift_enter_step_through_a_glyph() {
+        compare(act(Qt.Key_Return, 0, { picked: true, item: true, glyph: true }), "glyph")
+        compare(act(Qt.Key_Return, 0, { picked: true, item: true, kids: true }), "into")
+        compare(act(Qt.Key_Return, 0, { picked: true, item: true }), "")
+        compare(act(Qt.Key_Return, Qt.ShiftModifier, { picked: true, item: true, inGlyph: true }), "button")
+        compare(act(Qt.Key_Return, Qt.ShiftModifier, { picked: true, item: true }), "out")
+    }
+
     // Shift+A wraps the pick, not the bar, not while a drag is in flight
     function test_shift_a_wraps_the_pick() {
         const st = { picked: true, item: true, dragging: false }

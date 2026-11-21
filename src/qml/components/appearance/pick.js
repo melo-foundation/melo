@@ -90,15 +90,29 @@ function pickable(item) {
     if (!empty) return true
     // a MouseArea, or a pointer handler, on it or on what holds it up to its element
     for (var it = item; it; it = it.parent) {
-        var ds = it.data || []
-        for (var i = 0; i < ds.length; ++i) {
-            var d = ds[i]
-            if (!d || d.enabled === false) continue
-            if ((d.containsMouse !== undefined && d.acceptedButtons !== undefined) || d.grabPermissions !== undefined) return true
-        }
+        if (presses(it)) return true
         if (ownElement(it) !== "") break
     }
     return false
+}
+// an item holding a MouseArea or a pointer handler
+function presses(it) {
+    var ds = it.data || []
+    for (var i = 0; i < ds.length; ++i) {
+        var d = ds[i]
+        if (!d || d.enabled === false) continue
+        if ((d.containsMouse !== undefined && d.acceptedButtons !== undefined) || d.grabPermissions !== undefined) return true
+    }
+    return false
+}
+// A glyph's face: the surface it sits on (surfaceOf), when that is inside the
+// button that takes its presses; null for a glyph drawn with no face of its own
+function faceOf(glyph, surfaceOf) {
+    var b = null
+    for (var it = glyph.parent; it && !b; it = it.parent) if (presses(it)) b = it
+    var s = b ? surfaceOf(glyph) : null
+    for (var x = s; x; x = x.parent) if (x === b) return s
+    return null
 }
 
 // The element under the point: the first item, topmost first, whose climb
@@ -114,6 +128,21 @@ function pickAt(root, x, y, skip) {
         if (!fallback) fallback = { id: id, item: it }
     }
     return fallback ? fallback : { id: "window", item: null }
+}
+
+// The pick stack with each glyph under the face it sits on: a click picks the
+// button, the second its glyph (Figma's double-click into a group).
+// isGlyph(item), faceOf(item): the surface it sits on, or null
+function glyphsUnder(stack, isGlyph, faceOf) {
+    var out = stack.slice()
+    for (var i = out.length - 1; i >= 0; --i) {
+        if (!isGlyph(out[i])) continue
+        var j = out.indexOf(faceOf(out[i]))
+        if (j <= i) continue
+        var g = out.splice(i, 1)[0]
+        out.splice(j, 0, g)
+    }
+    return out
 }
 
 // The pick stack with the element whose air the point is in: an element no

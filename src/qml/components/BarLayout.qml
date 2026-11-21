@@ -82,7 +82,8 @@ Item {
         enabled: lay.onScreen && !(lay.bar && lay.bar.quiet === true)
         NumberAnimation { duration: Theme.motionMove; easing.type: Theme.motionEase }
     }
-    readonly property real docHeight: variant && variant.height !== undefined ? variant.height : (doc.height || 77)
+    // the height of the arrangement drawn: one still building keeps the one going at its own height
+    readonly property real docHeight: showsAlt && altDoc && altDoc.height !== undefined ? altDoc.height : (doc.height || 77)
     // its fit, edge children left out but for a `fit` one's own height; empty children give up their room down the bar.
     // `holdH` above 0 is the height instead: the arranger holds it while a drag is in flight;
     // with `holdFloor` it is the least height, so a row the preview adds has room
@@ -90,7 +91,7 @@ Item {
     property bool holdFloor: false
     readonly property real barHeight: {
         if (holdH > 0 && !holdFloor) return holdH
-        const r = alt ? rootAlt : rootMain
+        const r = showsAlt ? rootAlt : rootMain
         return Math.max(holdH, Theme.bar(24), Theme.bar(docHeight) - (r.frame.dir === "down" ? r.collapsedExtent : 0), r.fitH, r.edgeFitH)
     }
     // A bar on its way out keeps its padding, frozen like its height: `backing` is

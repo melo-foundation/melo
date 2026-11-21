@@ -114,8 +114,10 @@ function arrowStep(key, dir) {
 // What a key does in the arranger, "" nothing. `seq` is the key as
 // shortcuts.js fromKeyEvent records it ("shift+KeyA"), `binds` the merged
 // shortcut map, `st` { dragging, picked, item: an item but the bar, stack: a
-// stack but the bar, kids: a stack with children, the bar included }.
-// The moves are "left" "right" "up" "down" (arrowStep's), "next" "prev" Tab's; "out" picks the stack round the pick.
+// stack but the bar, kids: a stack with children, the bar included, glyph: an
+// item drawing a glyph not picked, inGlyph: its glyph picked }.
+// The moves are "left" "right" "up" "down" (arrowStep's), "next" "prev" Tab's; "out" picks the stack round the pick,
+// "glyph" the item's glyph, "button" the item round its glyph.
 function keyAction(seq, st, binds) {
     const s = st || {}, b = binds || {}
     const is = id => !!seq && b[id] === seq
@@ -124,8 +126,8 @@ function keyAction(seq, st, binds) {
     if (is("editWrap")) return s.item ? "wrap" : ""
     if (is("editUnwrap")) return s.stack ? "unwrap" : ""
     if (is("editRemove") || is("editRemoveAlt")) return s.item ? "remove" : ""
-    if (is("editInto")) return s.kids ? "into" : ""
-    if (is("editOut")) return s.item ? "out" : ""
+    if (is("editInto")) return s.kids ? "into" : s.glyph ? "glyph" : ""
+    if (is("editOut")) return s.inGlyph ? "button" : s.item ? "out" : ""
     for (const k of ["left", "right", "up", "down"])
         if (is("edit" + k.charAt(0).toUpperCase() + k.slice(1))) return s.picked ? k : ""
     if (is("editNext")) return "next"

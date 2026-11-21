@@ -2336,9 +2336,9 @@ Window {
         themeEditorLoader.active = true
         const editor = themeEditorLoader.item as ThemeEditorWindow
         editor.openBeside(x === undefined, mini ? miniWin : null)
-        if (x !== undefined) ThemeEdit.pick((mini ? miniPickHost : mainPickHost).pickAt(x, y, 1), mini ? miniWin : root)
+        if (x !== undefined) (mini ? miniPickHost : mainPickHost).pickHere(x, y, 1)
     }
-    // the bar's layout: the editor open on the full window's bar, arranging the slot
+    // the editor open at Layout on a slot, for scripts and dev hooks; no menu offers it
     function editLayout(slot) {
         if (root.miniPlayer) root.toggleMini()
         // after the editor is built: a new editor takes the slot of the last colour pick
@@ -3757,14 +3757,12 @@ Window {
     function openBarMenu(sx, sy, host) {
         const acts = PlayerState.hasTrack && PlayerState.currentTrack
                    ? trackActs(PlayerState.currentTrack) : []
-        const slot = root.miniPlayer ? "barMini" : root.barView === 5 ? "barNp" : "barMain"
         if (root.pinToggles)
             acts.push({ label: "Keep melo above", check: root.alwaysOnTop, rule: acts.length > 0,
                         act: () => CommandMap.invoke("togglePin") })
         acts.push({ label: root.miniPlayer ? "Switch to full player" : "Switch to mini player",
                     act: () => CommandMap.invoke("toggleCompact") })
-        // the arranger stands on the full window's bar, the mini slot included
-        acts.push({ label: "Edit layout", act: () => root.editLayout(slot) })
+        // Edit appearance comes last, from the menu's extraAct
         contextMenu.open(sx, sy, acts, host)
     }
 

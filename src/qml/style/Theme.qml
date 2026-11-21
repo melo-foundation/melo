@@ -546,7 +546,8 @@ QtObject {
                    { name: "edgeAuto",  label: "edge",  toggle: ["px", "auto"],                        value: 1,    slot: 4 },
                    { name: "edgeScale", label: "edge",  unit: "%",  from: 25,   to: 400,  step: 5,    value: 100,  slot: 5, when: { edgeAuto: 1 } }],
         // THE FILTERS. A filter is nothing but its options.
-        pixelate:  [{ name: "size",     label: "size",     from: 2,    to: 64,   step: 1,    value: 8,    slot: 0 }],
+        pixelate:  [{ name: "size",     label: "size",     from: 2,    to: 64,   step: 1,    value: 8,    slot: 0 },
+                    { name: "fit",      label: "fit",      toggle: ["corner", "centre", "whole"],         value: 2,    slot: 1 }],
         posterize: [{ name: "levels",   label: "levels",   from: 2,    to: 16,   step: 1,    value: 4,    slot: 0 }],
         threshold: [{ name: "level",    label: "level",    from: 0.02, to: 0.98, step: 0.01, value: 0.5,  slot: 0 }],
         hueshift:  [{ name: "degrees",  label: "degrees",  from: 0,    to: 360,  step: 1,    value: 180,  slot: 0 }],
@@ -554,7 +555,10 @@ QtObject {
         saturate:  [{ name: "amount",   label: "amount",   from: 0,    to: 3,    step: 0.05, value: 2,    slot: 0 }],
         dither:    [{ name: "size",     label: "size",     from: 1,    to: 8,    step: 1,    value: 2,    slot: 0 },
                     { name: "levels",   label: "levels",   from: 2,    to: 8,    step: 1,    value: 2,    slot: 1 },
-                    { name: "strength", label: "strength", from: 0,    to: 1,    step: 0.05, value: 1,    slot: 2 }],
+                    { name: "strength", label: "strength", from: 0,    to: 1,    step: 0.05, value: 1,    slot: 2 },
+                    { name: "pattern",  label: "pattern",  toggle: ["bayer", "noise", "dots"],             value: 0,    slot: 3 },
+                    { name: "gamma",    label: "gamma",    toggle: ["sRGB", "linear"],                     value: 0,    slot: 4 },
+                    { name: "fit",      label: "fit",      toggle: ["corner", "centre", "whole"],         value: 2,    slot: 5 }],
         scanlines: [{ name: "pitch",    label: "pitch",    from: 2,    to: 16,   step: 1,    value: 4,    slot: 0 },
                     { name: "darkness", label: "darkness", from: 0,    to: 1,    step: 0.05, value: 0.5,  slot: 1 }]
     })
@@ -2453,7 +2457,9 @@ QtObject {
         layoutGrid:    { fill: true, vb: 14, ink: 14.0, paths: ["M0 0H6V6H0Z", "M8 0H14V6H8Z", "M0 8H6V14H0Z", "M8 8H14V14H8Z"] },
         layoutCompact: { fill: true, vb: 14, ink: 14.0, paths: ["M0 0.5H14V2.5H0Z", "M0 4H14V6H0Z", "M0 7.5H14V9.5H0Z", "M0 11H14V13H0Z"] },
         // a window with its left pane: a page's sidebar shown or folded
-        sidebar: { fill: false, ink: 18.0, paths: ["M3 5H21V19H3Z", "M9 5V19"] }
+        sidebar: { fill: false, ink: 18.0, paths: ["M3 5H21V19H3Z", "M9 5V19"] },
+        // back to how it was shipped
+        revert: { fill: false, ink: 20.0, paths: ["M1 4V10H7", "M3.51 15A9 9 0 1 0 5.64 5.64L1 10"] }
     })
     // a glyph that draws another until a theme gives it its own
     readonly property var glyphParents: ({ checkBox: "check" })

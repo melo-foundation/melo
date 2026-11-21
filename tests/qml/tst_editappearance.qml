@@ -386,6 +386,44 @@ Item {
             verify(ThemeEdit.pinned)
             compare(editor().width, Theme.sp(380) + Theme.sp(220))
         }
+        // a right-click menu in melo's window ends in Edit appearance, which opens the editor;
+        // the bar's own menu (it needs PlayerState) is checked by scripts/bar-editor/onemenu.sh
+        function barMenu() {
+            for (const o of main.data) if (o && o.extraAct !== undefined && typeof o.menuItemCount === "function") return o
+            return null
+        }
+        function test_menus_end_in_edit_appearance() {
+            const cm = barMenu()
+            verify(cm !== null, "no context menu")
+            const edit = cm.extraAct(main, 40, main.height - 30)
+            compare(edit.label, "Edit appearance")
+            edit.act()
+            verify(editor() !== null && editor().visible, "the editor did not open")
+        }
+        // a picked glyph: its rows in Look under its colours, the open panel kept
+        function test_a_picked_glyph_shows_its_rows_in_look() {
+            main.editAppearance()
+            ThemeEdit.panel = "look"
+            let icon = null
+            const walk = (it) => { if (icon) return; if (ThemeEdit.isGlyph(it) && it.visible) { icon = it; return } for (const c of it.children) walk(c) }
+            walk(main.contentItem)
+            verify(icon !== null, "no glyph in the window")
+            ThemeEdit.pick(icon, main)
+            verify(ThemeEdit.inGlyph)
+            compare(ThemeEdit.panel, "look")
+            const rows = find(editor().contentItem, "lookGlyphRows")
+            verify(rows.visible)
+            compare(rows.name, icon.name)
+            ThemeEdit.pick(windowGround(), main)
+            verify(!ThemeEdit.inGlyph)
+            verify(!rows.visible)
+        }
+        // a glyph row's menu writes through the Glyphs panel's rows
+        function test_glyph_row_menus_write_through_the_glyphs_panel() {
+            main.editAppearance()
+            verify(editor().glyphRows !== null && editor().glyphRows !== undefined)
+            verify(editor().glyphRows === find(editor().contentItem, "glyphRows"))
+        }
         function test_edit_layout_opens_layout() {
             ThemeEdit.panel = "theme"
             main.editLayout("barMain")

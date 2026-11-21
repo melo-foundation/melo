@@ -777,6 +777,13 @@ if(Qt6Test_FOUND)
     add_test(NAME dragoutcome COMMAND tst_dragoutcome)
     set_tests_properties(dragoutcome PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 
+    # the editor's click count: a double click is one step down the stack
+    add_executable(tst_pickbridge tests/cpp/tst_pickbridge.cpp src/core/PickBridge.cpp)
+    target_include_directories(tst_pickbridge PRIVATE src/core)
+    target_link_libraries(tst_pickbridge PRIVATE Qt6::Gui Qt6::Quick Qt6::Test)
+    add_test(NAME pickbridge COMMAND tst_pickbridge)
+    set_tests_properties(pickbridge PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+
     add_executable(tst_apng tests/cpp/tst_apng.cpp src/core/Apng.cpp src/core/AnimatedImages.cpp src/core/AnimationClock.cpp)
     target_include_directories(tst_apng PRIVATE src/core)
     target_compile_definitions(tst_apng PRIVATE MELO_TEST_DATA="${CMAKE_CURRENT_SOURCE_DIR}/tests/cpp/data")

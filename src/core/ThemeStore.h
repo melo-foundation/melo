@@ -121,11 +121,14 @@ public:
     // Take parts…: another theme's parts shown on the worn one while chosen,
     // nothing recorded; ended with apply as edits of the worn theme in one
     // undo step, or put back. Colours come as the worn theme's palette
-    // edits, with the tints and scoped values they use.
+    // edits, with the tints and scoped values they use; the part
+    // "palette:<preset>" takes them with that colour preset worn.
     Q_INVOKABLE void previewTakeParts(const QString& id, const QStringList& parts);
     Q_INVOKABLE void endTakeParts(bool apply, const QString& id, const QStringList& parts);
     Q_INVOKABLE QStringList themeParts() const;   // every part, in order
     Q_INVOKABLE QStringList partsOfTheme(const QString& id) const;   // the parts a theme has
+    // a theme's colour presets [{id, name, mode}], its default first
+    Q_INVOKABLE QVariantList colourPresetsOf(const QString& id) const;
     // One part at a time: whether it differs from the active theme's — an
     // edit, or another theme's preset over it — and the way back. A part the
     // theme lacks is measured against the defaults, which is what the theme
@@ -133,6 +136,13 @@ public:
     Q_INVOKABLE bool partDirty(const QString& part) const;
     Q_INVOKABLE void discardPart(const QString& part);
     Q_INVOKABLE bool rolesDirty(const QStringList& roles, bool others = false) const;
+    // a theme's parts that differ from it as shipped, "borders" among them;
+    // a theme not worn has only the Custom colours it keeps
+    Q_INVOKABLE QStringList editedParts(const QString& id) const;
+    // one part back to the theme's own, one undo step
+    Q_INVOKABLE void revertPart(const QString& id, const QString& part);
+    // the worn theme as shipped, one undo step
+    Q_INVOKABLE void revertTheme(const QString& id);
     Q_INVOKABLE void discardRoles(const QStringList& roles, bool others = false);
     // the active theme's own entry for a role, before any edit; invalid when
     // the theme does not name it
@@ -547,7 +557,11 @@ private:
     QVariantMap takeSnap_;   // the draft before Take parts… began
     bool taking_ = false;
     void takePartsInto(const QString& id, const QStringList& parts);
-    void takePaletteFrom(const QString& id);
+    void takePaletteFrom(const QString& id, const QString& preset = {});
+    void takeBordersFrom(const QString& id);
+    bool hasBorders(const QJsonObject& theme) const;
+    QStringList borderOverrides() const;   // the palette overrides on border keys
+    QJsonObject themeInPreset(const QString& id, const QString& preset) const;
     friend struct EditStep;
     friend class TestBarPanels;   // the syncInline benchmark
     void pushUndo();

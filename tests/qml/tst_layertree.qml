@@ -41,6 +41,36 @@ Item {
             compare(r.map(x => x.hidden), [false, false, false, true])
             compare(JSON.stringify(r[2].path), "[0,0]"); compare(r[2].root, "barMain")
         }
+        // a button's glyphs: its children while it is open; a key's states, the library's two
+        function test_glyphsOf_names_what_an_item_draws() {
+            const names = ["play", "pause", "next", "plus", "check", "eq"]
+            compare(L.glyphsOf({ type: "play" }, names), ["play", "pause"])
+            compare(L.glyphsOf({ type: "playdisc" }, names), ["play", "pause"])
+            compare(L.glyphsOf({ type: "next" }, names), ["next"])
+            compare(L.glyphsOf({ type: "button", id: "library" }, names), ["plus", "check"])
+            compare(L.glyphsOf({ type: "button", id: "eq#2" }, names), ["eq"])
+            compare(L.glyphsOf({ type: "button", id: "plugin:x.y" }, names), [])
+            compare(L.glyphsOf({ type: "volume" }, names), [])
+            compare(L.glyphsOf({ type: "panel", items: [] }, names), [])
+        }
+        function test_an_open_button_lists_its_glyphs_under_it() {
+            const g = c => L.glyphsOf(c, ["play", "pause"])
+            const shut = L.rows(rootsR, { "barMain:[0]": true }, c => c.type, g)
+            compare(shut[2].kids, 2); verify(!shut[2].open); compare(shut.length, 4)
+            const r = L.rows(rootsR, { "barMain:[0]": true, "barMain:[0,0]": true }, c => c.type, g)
+            compare(r.map(x => x.label), ["Player bar", "Row", "play", "Play glyph", "Pause glyph", "volume"])
+            compare(r.map(x => x.depth), [0, 1, 2, 3, 3, 1])
+            compare(r[3].key, L.glyphKey(L.rowKey("barMain", [0, 0]), "play")); compare(r[4].glyph, "pause")
+            compare(JSON.stringify(r[3].path), "[0,0]"); verify(!r[3].box)
+            compare(r[2].glyph, "")
+        }
+        function test_reveal_self_opens_the_row_itself() {
+            compare(L.reveal({}, "barMain", [0, 0], true)["barMain:[0,0]"], true)
+            compare(L.reveal({}, "barMain", [0, 0])["barMain:[0,0]"], undefined)
+        }
+        function test_nothing_drops_on_a_glyph() {
+            compare(L.dropAt({ root: "barMain", path: [1] }, { root: "barMain", path: [0, 0], glyph: "play" }, "above", 0), null)
+        }
         function test_a_closed_root_shows_only_itself() { compare(L.rows(rootsR, { "barMain:[]": false }, c => c.type).length, 1) }
         // a drag in the tree: where the pointer is in a row, and the place that gives
         readonly property var a: ({ root: "barMain", path: [0] })
@@ -149,9 +179,12 @@ Item {
             compare(JSON.stringify(L.addAt({ path: [0, 1], box: false, kids: 0 })), JSON.stringify({ path: [0], i: 2 }))
         }
         function test_menuFor_leaves_out_what_makes_no_sense() {
-            compare(L.menuFor({ path: [], box: true }, true), ["look", "layout", "add", "row"])
-            compare(L.menuFor({ path: [0], box: true, hides: false }, true), ["look", "layout", "rename", "hide", "add", "row", "remove"])
-            compare(L.menuFor({ path: [1], box: false, hides: true }, false), ["look", "layout", "show", "add", "remove"])
+            compare(L.menuFor({ path: [], box: true }, true), ["add", "row"])
+            compare(L.menuFor({ path: [0], box: true, hides: false }, true), ["rename", "hide", "add", "row", "remove"])
+            compare(L.menuFor({ path: [1], box: false, hides: true }, false), ["show", "add", "remove"])
+            // a glyph's: the Glyphs panel cell's
+            compare(L.menuFor({ path: [1], glyph: "play" }, true, false), ["import"])
+            compare(L.menuFor({ path: [1], glyph: "play" }, true, true), ["import", "builtin"])
         }
         function test_sync_rows_keeps_rows_by_key() {
             const m = Qt.createQmlObject("import QtQuick; ListModel {}", root)
@@ -198,7 +231,10 @@ Item {
         function dndDrop() { return endDrag() }
         function keyPress(e, fromTree) { return false }
         function labelOf(c) { return K.cellLabel(c, null) }
-        function setPick(p) { ThemeEdit.layoutPick = p }
+        function setPick(p) { ThemeEdit.layoutPick = p; ThemeEdit.inGlyph = false }
+        // the real one picks the glyph item it draws; the stand-in marks the pick
+        function pickGlyph(name) { if (!fake.pickedPath || fake.pickedPath.length === 0) return false
+                                   calls = calls.concat([["glyph", name]]); ThemeEdit.inGlyph = true; ThemeEdit.glyph = name || "play"; return true }
         property var binds: ({ editRemove: "Delete" })
         readonly property var elements: [ { type: "play", label: "Play" }, { type: "panel", label: "Stack" } ]
         function rowPlaceAfter(path) { const k = S.rowAfter(fake.root, path); return k === null ? null : { path: [], i: 1, row: true, rowAt: k } }
@@ -212,6 +248,14 @@ Item {
         property var addRows: []
         readonly property QtObject rowMenu: QtObject { function open(x, y, acts, host) { fakeEd.acts = acts } }
         function openAdd(gx, gy, rows) { fakeEd.addRows = rows }
+        readonly property QtObject glyphRows: QtObject {
+            id: fakeGlyphs
+            property var own: []
+            property var calls: []
+            function hasOwn(n) { return own.indexOf(n) >= 0 }
+            function startImport(n) { calls = calls.concat(["import " + n]) }
+            function setGlyph(n, e) { calls = calls.concat([(e === undefined ? "clear " : "set ") + n]) }
+        }
         function springAt(p) { }
     }
     LayersPanel {
@@ -235,7 +279,7 @@ Item {
         function layerRow(rootId, path) { return find(panel, "layer:" + L.rowKey(rootId, path)) }
         // the rows under the panel's header
         function rows() { return find(panel, "layersRows") }
-        function init() { Theme.arrangeSlot = "barMain"; ThemeEdit.layoutPick = ""; panel.open = ({}); panel.contentY = 0; panel.height = 120 + rows().y; fake.calls = []; fake.dragItem = null }
+        function init() { Theme.arrangeSlot = "barMain"; ThemeEdit.layoutPick = ""; ThemeEdit.inGlyph = false; panel.open = ({}); panel.contentY = 0; panel.height = 120 + rows().y; fake.calls = []; fake.dragItem = null; fakeGlyphs.own = []; fakeGlyphs.calls = [] }
         function last(kind) { const l = fake.calls.filter(c => c[0] === kind); return l.length ? l[l.length - 1] : null }
 
         // a pick or a stack opened builds only the rows it adds
@@ -351,11 +395,53 @@ Item {
             const row = layerRow("barMini", [0])
             verify(row !== null)
             // the slot switch rebuilds the rows: the release goes to the panel
-            const p = row.mapToItem(panel, 20, row.height / 2)
+            const p = row.mapToItem(panel, 60, row.height / 2)   // past the disclosure: Play holds its glyphs
             mousePress(panel, p.x, p.y); mouseRelease(panel, p.x, p.y)
             compare(Theme.arrangeSlot, "barMini")
             // the row's own item, Play, though the arranged root holds Next at [0]
             compare(ThemeEdit.layoutPick, 'item:["play"]')
+        }
+        // a button's double-click opens it and picks its glyph; the glyph row shows picked
+        function test_a_button_double_click_drills_into_its_glyph() {
+            mouseClick(find(panel, "open:" + L.rowKey("barMain", [0])))
+            const row = layerRow("barMain", [0, 0])
+            verify(row !== null)
+            mouseDoubleClickSequence(row, 80, row.height / 2)
+            compare(JSON.stringify(last("glyph")), JSON.stringify(["glyph", ""]))
+            compare(ThemeEdit.layoutPick, K.pickAt(fake.root, [0, 0]))
+            const g = find(panel, "layer:" + L.glyphKey(L.rowKey("barMain", [0, 0]), "play"))
+            verify(g !== null, "the glyph rows show")
+            tryVerify(() => g.picked)
+            verify(!layerRow("barMain", [0, 0]).picked)
+            verify(find(panel, "layer:" + L.glyphKey(L.rowKey("barMain", [0, 0]), "pause")) !== null)
+            verify(!find(panel, "eye:" + L.glyphKey(L.rowKey("barMain", [0, 0]), "play")).visible, "a glyph has no eye")
+        }
+        // a glyph row's press picks its button, then that glyph; its right-click opens the Glyphs cell menu
+        function test_a_glyph_row_picks_that_glyph() {
+            mouseClick(find(panel, "open:" + L.rowKey("barMain", [0])))
+            mouseClick(find(panel, "open:" + L.rowKey("barMain", [0, 0])))
+            const key = L.glyphKey(L.rowKey("barMain", [0, 0]), "pause")
+            const g = find(panel, "layer:" + key)
+            verify(g !== null)
+            mouseClick(g, 80, g.height / 2)
+            compare(JSON.stringify(last("glyph")), JSON.stringify(["glyph", "pause"]))
+            compare(panel.pickedKey, key)
+            // its menu: Import…, and Built-in for the theme's own glyph, written through the Glyphs panel's rows
+            fakeEd.acts = []
+            mouseClick(g, 80, g.height / 2, Qt.RightButton)
+            compare(labels(), ["Import…"])
+            act("Import…")
+            compare(fakeGlyphs.calls, ["import pause"])
+            fakeGlyphs.own = ["pause"]
+            mouseClick(g, 80, g.height / 2, Qt.RightButton)
+            compare(labels(), ["Import…", "Built-in"])
+            act("Built-in")
+            compare(fakeGlyphs.calls, ["import pause", "clear pause"])
+            compare(panel.pickedKey, key, "the right-click keeps the glyph picked")
+            // the button row again: the button
+            const b = layerRow("barMain", [0, 0])
+            mouseClick(b, 80, b.height / 2)
+            compare(panel.pickedKey, L.rowKey("barMain", [0, 0]))
         }
         function test_the_disclosure_opens_a_stack() {
             verify(layerRow("barMain", [0, 0]) === null)
@@ -379,12 +465,13 @@ Item {
         function test_a_right_click_picks_and_opens_the_menu() {
             rightClick("barMain", [1])
             compare(JSON.stringify(fake.pickedPath), "[1]")
-            compare(labels(), ["Edit look", "Edit layout", "|Show", "|Add", "Add row", "|Remove Delete"])
+            compare(labels(), ["Show", "|Add", "Add row", "|Remove Delete"])
             rightClick("barMain", [0])
             compare(JSON.stringify(fake.pickedPath), "[0]")
-            compare(labels(), ["Edit look", "Edit layout", "|Rename", "Hide", "|Add", "Add row", "|Remove Delete"])
+            compare(labels(), ["Rename", "Hide", "|Add", "Add row", "|Remove Delete"])
             rightClick("barMain", [])
-            compare(labels(), ["Edit look", "Edit layout", "|Add", "Add row"])
+            compare(labels(), ["Add", "Add row"])
+            verify(!fakeEd.acts.some(a => a.label === "Edit look" || a.label === "Edit layout"), "no panel switches")
         }
         function test_the_menu_entries_act_on_the_row() {
             rightClick("barMain", [1])
@@ -407,11 +494,6 @@ Item {
             rightClick("barMain", [0])
             act("Add row")
             compare(JSON.stringify(last("add")), JSON.stringify(["add", { type: "panel" }, { path: [], i: 1, row: true, rowAt: 1 }]))
-            rightClick("barMain", [0])
-            act("Edit layout")
-            compare(ThemeEdit.panel, "layout")
-            act("Edit look")
-            compare(ThemeEdit.panel, "look")
         }
         // an act after an edit moved its row away finds nothing to do
         function test_an_act_whose_row_went_does_nothing() {

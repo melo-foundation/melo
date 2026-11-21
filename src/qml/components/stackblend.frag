@@ -20,6 +20,7 @@ layout(std140, binding = 0) uniform buf {
     vec4  geo;      // the item's size in px, hasMask, spare
     vec4  par2;     // a filter's own options, four floats it names itself
     vec4  par3;     // and four more
+    vec4  scr;      // device px per px, this item's scale on screen, spare, spare
 };
 
 // Filters are rungs with no fill: they modify the layers below (belowTex), like
@@ -40,6 +41,42 @@ float bayer8(vec2 p) {
     float x = mod(floor(p.x), 8.0), y = mod(floor(p.y), 8.0);
     return (4.0 * bayer4(mod(x, 4.0), mod(y, 4.0)) + bayer2(floor(x / 4.0), floor(y / 4.0)) + 0.5) / 64.0;
 }
+// 4x4 clustered dot, its rows as vectors rather than an array
+float dots4(vec2 p) {
+    float x = mod(p.x, 4.0), y = mod(p.y, 4.0);
+    vec4 row = y < 0.5 ? vec4(12.0, 5.0, 6.0, 13.0) : y < 1.5 ? vec4(4.0, 0.0, 1.0, 7.0)
+             : y < 2.5 ? vec4(11.0, 3.0, 2.0, 8.0) : vec4(15.0, 10.0, 9.0, 14.0);
+    float v = x < 0.5 ? row.x : x < 1.5 ? row.y : x < 2.5 ? row.z : row.w;
+    return (v + 0.5) / 16.0;
+}
+// interleaved gradient noise (Jimenez): a threshold per cell with no grid
+float ign(vec2 p) { return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715)))); }
+vec3 toLinear(vec3 c) { return pow(max(c, vec3(0.0)), vec3(2.2)); }
+// Pixelate and dither cells: whole device pixels on screen from the item's
+// corner, whatever its size or scale. `size` px is round(size * dpr).
+float cellPx(float size) { return max(1.0, floor(size * scr.x + 0.5)); }
+// the device pixel a fragment falls in, by its centre
+vec2 devPx(vec2 uv) { return floor((floor(uv * geo.xy * scr.x) + 0.5) * scr.y) + 0.5; }
+// Which cell, and its box inside the item. fit 0: from the corner, the far
+// edges cut; 1: centred, the cut split between both edges; 2: whole cells,
+// as many as fit, at most a device pixel apart in size.
+void cellOf(vec2 d, vec2 e, float cs, float fit, out vec2 cell, out vec2 a, out vec2 b) {
+    if (fit > 1.5) {
+        vec2 w = e / max(vec2(1.0), floor(e / cs + 0.5));
+        cell = floor(d / w);
+        a = cell * w; b = a + w;
+    } else {
+        vec2 o = fit > 0.5 ? floor(mod(e, cs) * 0.5) : vec2(0.0);
+        cell = floor((d - o) / cs);
+        a = max(o + cell * cs, vec2(0.0)); b = min(o + cell * cs + cs, e);
+    }
+}
+// a cell's colour: four taps across its box
+vec4 cellColour(vec2 a, vec2 b, vec2 e) {
+    vec2 q0 = mix(a, b, 0.25) / e, q1 = mix(a, b, 0.75) / e;
+    return texture(belowTex, q0) + texture(belowTex, vec2(q1.x, q0.y))
+         + texture(belowTex, vec2(q0.x, q1.y)) + texture(belowTex, q1);
+}
 // the same distance as styled.frag's, so a filter bands where a fill would
 float edgeDistance(vec2 uv) {
     if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) return 0.0;
@@ -54,13 +91,23 @@ float edgeDistance(vec2 uv) {
 vec4 filtered(int f, vec2 uv) {
     vec4 d = texture(belowTex, uv);
     vec3 c = d.a > 0.0 ? d.rgb / d.a : vec3(0.0);
-    if (f == 1) {                                     // pixelate: one sample per cell
-        vec2 cell = max(vec2(par2.x), vec2(1.0)) / max(geo.xy, vec2(1.0));
-        vec2 q = (floor(uv / cell) + 0.5) * cell;
-        d = texture(belowTex, q);
-        return d;
-    }
-    if (f == 2) {                                     // posterize: n levels a channel
+    if (f == 1 || f == 10) {                          // pixelate, dither: one colour a cell, alpha a pixel
+        float cs = cellPx(par2.x);
+        vec2 e = geo.xy * scr.x * scr.y, cell, a, b;
+        cellOf(devPx(uv), e, cs, f == 1 ? par2.y : par3.y, cell, a, b);
+        vec4 s = cellColour(a, b, e);
+        if (s.a > 0.0) c = s.rgb / s.a;
+        if (f == 10) {                                // ordered dither to n levels a channel
+            float n = max(par2.y, 2.0) - 1.0;
+            float th = par2.w > 1.5 ? dots4(cell) : par2.w > 0.5 ? ign(cell) : bayer8(cell);
+            float t = 0.5 - (th - 0.5) * par2.z;
+            vec3 lo = min(floor(c * n), vec3(n - 1.0)) / n, hi = lo + 1.0 / n;
+            // linear: the fraction of light between the two levels, so the mix keeps the tone
+            vec3 fr = par3.x > 0.5 ? (toLinear(c) - toLinear(lo)) / (toLinear(hi) - toLinear(lo))
+                                   : (c - lo) * n;
+            c = mix(lo, hi, step(vec3(t), fr));
+        }
+    } else if (f == 2) {                              // posterize: n levels a channel
         float n = max(par2.x, 2.0) - 1.0;
         c = floor(c * n + 0.5) / n;
     } else if (f == 3) {                              // threshold: black or white about a level
@@ -78,10 +125,6 @@ vec4 filtered(int f, vec2 uv) {
         c = (c - 0.5) * par2.x + 0.5;
     } else if (f == 9) {                              // saturate: away from its own grey
         c = mix(vec3(lumOf(c)), c, par2.x);
-    } else if (f == 10) {                             // ordered dither to n levels, a channel each
-        vec2 px = uv * geo.xy / max(par2.x, 1.0);
-        float n = max(par2.y, 2.0) - 1.0, t = (bayer8(px) - 0.5) * par2.z / n;
-        c = floor((c + t) * n + 0.5) / n;
     } else if (f == 11) {                             // scanlines: every other band of `pitch` rows, darkened
         float pitch = max(par2.x, 2.0);
         float row = mod(uv.y * geo.y + msk.z * pitch, pitch);

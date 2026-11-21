@@ -192,10 +192,11 @@ Item {
         const path = p.length ? K.pathOfPick(root, p) : null
         const it = path ? slotAt(path) : null
         pendingColours = path !== null && it === null
+        pendingGlyph = null
         ThemeEdit.pickInLayout(p, it ? ThemeEdit.layoutTarget(it) : null, bar ? bar.Window.window : null)
     }
     // the same pick re-keyed after an edit, or none: the colours stay
-    function rekey(p) { if (previewing) return; if (stepping && pickBefore === null) pickBefore = ThemeEdit.layoutPick; pendingColours = false; ThemeEdit.layoutPick = p }
+    function rekey(p) { if (previewing) return; if (stepping && pickBefore === null) pickBefore = ThemeEdit.layoutPick; pendingColours = false; pendingGlyph = null; ThemeEdit.layoutPick = p }
     property bool pendingColours: false
     function slotAt(path) { const lay = bar ? bar.shownItem as BarLayout : null; return lay ? lay.itemAt(path) : null }
     function takeColours() {
@@ -204,6 +205,20 @@ Item {
         if (!it) return
         pendingColours = false
         ThemeEdit.pickInLayout(picked, ThemeEdit.layoutTarget(it), bar.Window.window)
+        if (pendingGlyph !== null) pickGlyph(pendingGlyph)
+    }
+    // the picked item's glyph, its colours and rows: `name` ("" the one it draws now);
+    // a slot not built yet takes it on the next laidOut. False when it draws none
+    property var pendingGlyph: null
+    function glyphItem() { const it = pickedPath && !pickedIsBox ? slotAt(pickedPath) : null; return it ? ThemeEdit.glyphIn(it) : null }
+    function pickGlyph(name) {
+        pendingGlyph = null
+        if (pendingColours) { pendingGlyph = name; return true }
+        const g = glyphItem()
+        if (!g) return false
+        ThemeEdit.pickInLayout(picked, g, bar.Window.window, true)
+        if (name.length) ThemeEdit.glyph = name
+        return true
     }
     // where a colour pick sits in the edited root: null off the bar, [] the bar
     // or outside every item, else the deepest item holding it
@@ -246,7 +261,8 @@ Item {
     }
     function pickItem(path) { setPick(path ? K.pickAt(root, path) : "") }
     // a click picks an item and a second unpicks it; on a picked container,
-    // raised over its children, it picks the child under the point
+    // raised over its children, it picks the child under the point, on a picked
+    // button its glyph (Figma's double-click into a group)
     function clickPick(pick, path, bx, by) {
         if (picked !== pick) { setPick(pick); return }
         const it = path ? S.itemAt(root, path) : null
@@ -256,6 +272,7 @@ Item {
             const under = S.stackAt(kids, bx, by)
             if (under.length) { setPick(K.pickAt(root, kids[under[0]].path)); return }
         }
+        if (!ThemeEdit.inGlyph && pickGlyph("")) return
         setPick("")
     }
 
@@ -330,7 +347,8 @@ Item {
         const seq = e.key === Qt.Key_Escape ? "Escape" : SC.fromKeyEvent(e)
         const act = B.keyAction(seq,
             { dragging: dragItem !== null, picked: pickedPath !== null, item: pickedPath !== null && pickedPath.length > 0,
-              stack: pickedIsBox && pickedPath.length > 0, kids: pickedIsBox && (pickedItem.items || []).length > 0 }, binds)
+              stack: pickedIsBox && pickedPath.length > 0, kids: pickedIsBox && (pickedItem.items || []).length > 0,
+              inGlyph: pickedPath !== null && ThemeEdit.inGlyph, glyph: !ThemeEdit.inGlyph && glyphItem() !== null }, binds)
         if (act !== "cancel" && !B.keysLive(ThemeEdit.panel, fromTree)) return false
         switch (act) {
         case "left": case "right": case "up": case "down": return arrowKey(act)
@@ -342,6 +360,8 @@ Item {
         case "cancel": cancelDrag(); return true
         case "into": pickItem(pickedPath.concat([0])); return true
         case "out": pickItem(pickedPath.slice(0, -1)); return true
+        case "glyph": pickGlyph(""); return true
+        case "button": setPick(picked); return true
         }
         return false
     }

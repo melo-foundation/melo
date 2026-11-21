@@ -87,9 +87,16 @@ class TestThemeModern : public QObject {
         store_->setActive(QStringLiteral("gel"));
         store_->setColourMode(mode);
         store_->pickColour(mode, id);
+        return shownBands();
+    }
+    // the worn frame's three middle bands; a band naming a role draws the palette's
+    QStringList shownBands() const {
         const QVariantList bs = store_->drawnSetting(QStringLiteral("windowFrame")).toMap().value("bands").toList();
         QStringList out;
-        for (int i = 1; i <= 3; ++i) out << hexOf(bs.value(i).toMap().value("colour"));
+        for (int i = 1; i <= 3; ++i) {
+            const QVariantMap b = bs.value(i).toMap();
+            out << hexOf(b.contains("role") ? store_->palette().value(b.value("role").toString()) : b.value("colour"));
+        }
         return out;
     }
     // an entry with its pictures as drawn: a picture above the bottom layer draws no colour,
@@ -682,6 +689,18 @@ private slots:
             o["layers"] = ls;
             wantFilled["primaryFace"] = o;
         }
+        // and draws the frame's own bands from roles: a band the colour of windowBorder from it,
+        // the other from windowBorderLight
+        QVariantList wantBands = wantSet.value("windowFrame").toMap().value("bands").toList();
+        for (QVariant& b : wantBands) {
+            QVariantMap bm = b.toMap();
+            const QVariant c = bm.take("colour");
+            if (!c.isValid()) continue;
+            const QString role = bare(c) == bare(wantPal.value("windowBorder")) ? QStringLiteral("windowBorder") : QStringLiteral("windowBorderLight");
+            if (role == QLatin1String("windowBorderLight")) wantFilled[role] = c;
+            bm["role"] = role;
+            b = bm;
+        }
         if (!wantFilled.contains("primaryFacePress")) wantFilled["primaryFacePress"] = wantPal.value("accent");
         // and gives the card under the pointer the card's layers, each moved as the button's on hover
         if (!wantFilled.contains("cardHover")) {
@@ -738,6 +757,10 @@ private slots:
             }
             if (k == QLatin1String("opacity")) {
                 QVERIFY2(opacityDiffers(wantPal, wantSet, gotPal, gotSet).isEmpty(), qPrintable(opacityDiffers(wantPal, wantSet, gotPal, gotSet)));
+                continue;
+            }
+            if (k == QLatin1String("windowFrame")) {
+                QCOMPARE(bare(gotSet.value(k).toMap().value("bands")), bare(wantBands));
                 continue;
             }
             // Gel wears opacity rule B
@@ -945,23 +968,22 @@ private slots:
     }
     // moving Gel's tint moves the frame's bands with it, in every look
     void gelBandsFollowTheTint() {
+        const QJsonObject gelPalette = bundled(QStringLiteral("gel"))["palette"].toObject();
         for (const QJsonValue& v : ThemePresets::colourPresets(bundled(QStringLiteral("gel")))) {
             const QString id = v.toObject()["id"].toString(), mode = v.toObject()["mode"].toString();
             const QStringList before = gelBands(id, mode);
             const QString was = v.toObject()["tints"].toObject()["aqua"].toString();
             store_->setTint(QStringLiteral("aqua"), QStringLiteral("#c03030"));
-            const QVariantList bs = store_->drawnSetting(QStringLiteral("windowFrame")).toMap().value("bands").toList();
+            const QStringList moved = shownBands();
             const QVariantList authored = store_->settings().value("windowFrame").toMap().value("bands").toList();
             for (int i = 1; i <= 3; ++i) {
-                const QString got = hexOf(bs.value(i).toMap().value("colour"));
-                const QVariantMap ref = authored.value(i).toMap().value("colour").toMap().value("tint").toMap();
-                QCOMPARE(ref.value("id").toString(), QStringLiteral("aqua"));
-                QVERIFY2(got != before[i - 1], qPrintable(QStringLiteral("%1 band %2").arg(id).arg(i)));
-                QCOMPARE(got, QColor(store_->tintColour(ref)).name(QColor::HexArgb));
+                // the band names a role, and the role follows the tint
+                const QString role = authored.value(i).toMap().value("role").toString();
+                QCOMPARE(ThemeFormat::tintsOf(gelPalette[role]), QStringList{"aqua"});
+                QVERIFY2(moved[i - 1] != before[i - 1], qPrintable(QStringLiteral("%1 band %2").arg(id).arg(i)));
             }
             store_->setTint(QStringLiteral("aqua"), was);
-            const QVariantList back = store_->drawnSetting(QStringLiteral("windowFrame")).toMap().value("bands").toList();
-            for (int i = 1; i <= 3; ++i) QCOMPARE(hexOf(back.value(i).toMap().value("colour")), before[i - 1]);
+            QCOMPARE(shownBands(), before);
         }
         store_->setColourMode(QStringLiteral("auto"));
     }

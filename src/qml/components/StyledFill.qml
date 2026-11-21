@@ -141,11 +141,12 @@ Item {
         // the slow tick re-maps every visible fill, so unconditional writes would repaint
         // an idle app three times a second.
         // the content mapping is only paid for where a layer asks for it
-        if (wantsScroll && scroller) {
+        if ((stackNeeds & 1) && scroller) {
             const c = mapToItem(scroller.contentItem, 0, 0)
             if (geoScroll.x !== c.x || geoScroll.y !== c.y || geoScroll.z !== ww || geoScroll.w !== hh)
                 geoScroll = Qt.vector4d(c.x, c.y, ww, hh)
         }
+        if (stackNeeds & 2) updateGrid()
         // where it was when it was still, for followContent()
         restOx = p.x; restOy = p.y
         if (scroller) { restCx = scroller.contentX; restCy = scroller.contentY }
@@ -166,9 +167,31 @@ Item {
                            restOy - (scroller.contentY - restCy),
                            Math.max(1, width), Math.max(1, height))
     }
-    readonly property bool wantsScroll: {
-        for (const L of stack) if (String(L.space) === "scroll") return true
-        return false
+    // What the stack needs past a plain draw: 1, its position in the scrolled
+    // content; 2, a pixelate or dither grid, kept in device pixels by GridBus.
+    readonly property int stackNeeds: {
+        let n = 0
+        for (const L of stack) {
+            if (String(L.space) === "scroll") n |= 1
+            if (L.source === "pixelate" || L.source === "dither") n |= 2
+        }
+        return n
+    }
+    // A grid rung's cell is whole device pixels on screen: the window's ratio and
+    // this item's scale there, written to the rung only when either moves.
+    function updateGrid() {
+        const w = root.Window.window
+        const chain = chainLoad.item as Item
+        if (!w || !chain || width <= 0) return
+        const p = mapToItem(null, 0, 0), q = mapToItem(null, width, 0)
+        const s = (q.x - p.x) / width
+        if (!(s > 0)) return
+        const r = w.devicePixelRatio, kids = chain.children[0].children
+        for (let i = 0; i < kids.length; ++i) {
+            const k = kids[i]
+            if ((k.filter === 1 || k.filter === 10) && (k.scr.x !== r || k.scr.y !== s))
+                k.scr = Qt.vector4d(r, s, 0, 0)
+        }
     }
     // Synchronous, because the shader reads geo0 this frame: deferred, a
     // window-anchored pattern paints at the previous step's offset and the surface
@@ -177,13 +200,15 @@ Item {
     onHeightChanged: updateOrigin()
     // a stack that has just asked for the content mapping has never had one:
     // scrolling no longer re-maps, so nothing else would fill it in
-    onWantsScrollChanged: updateOrigin()
-    Component.onCompleted: { scroller = findScroller(); updateOrigin(); Qt.callLater(rebindField) }
+    onStackNeedsChanged: { GridBus.track(root, (stackNeeds & 2) !== 0); updateOrigin() }
+    Component.onCompleted: { scroller = findScroller(); updateOrigin(); Qt.callLater(rebindField)
+                             if (stackNeeds & 2) GridBus.track(root, true) }
     Window.onWindowChanged: { scroller = findScroller(); updateOrigin(); Qt.callLater(rebindField) }
     // REQUIRED, not housekeeping: a queued fill that is destroyed without
     // forget() leaves a dead QObject in FollowBus.pending, and the next flush
     // throws on it. Delegates are destroyed mid-scroll, so this fires.
     Component.onDestruction: { if (heldField.length > 0 && fieldCache) fieldCache.release(heldField)
+                               if (stackNeeds & 2) GridBus.track(root, false)
                                if (root.frameHook) FollowBus.forget(root) }
     // Refreshed on Theme's slow tick, not per frame: per-frame mapToItem for several
     // hundred fills is most of a core while idle. A moving label carries its pattern
@@ -463,6 +488,7 @@ Item {
     // undrawn source hands over an empty texture. Not built without a chain (four
     // objects per fill that most entries never use).
     Loader {
+        id: chainLoad
         anchors.fill: parent
         active: root.chained
         sourceComponent: Item {

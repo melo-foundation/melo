@@ -106,6 +106,7 @@ static QStringList keysFor(const QString& kind) {
     else if (kind == QLatin1String("player")) take(kPlayerKeys);
     else if (kind == QLatin1String("insets")) take(kInsetsKeys);
     else if (kind == QLatin1String("glyphs")) take(kGlyphsKeys);
+    else if (kind == QLatin1String("borders")) take(kBorderKeys);
     return out;   // "palette" carries no settings keys; it is the palette object
 }
 // the transparency keys a file older than the video and visualizer modes has
@@ -1214,6 +1215,13 @@ QStringList ThemeStore::partsOfTheme(const QString& id) const {
     const QJsonObject t = findTheme(id);
     QStringList out = ThemeFormat::partsOf(t, keysOfParts(), [this](const QString& i) { return findTheme(i); });
     out.removeIf([](const QString& p) { return isAppPart(p); });
+    // Borders sits after Window
+    if (hasBorders(t)) {
+        const qsizetype w = lookParts().indexOf(QStringLiteral("window"));
+        qsizetype at = 0;
+        while (at < out.size() && lookParts().indexOf(out[at]) <= w) ++at;
+        out.insert(at, QStringLiteral("borders"));
+    }
     return out;
 }
 // the theme's settings with its pointers followed, its size and behaviour keys dropped
@@ -1262,6 +1270,7 @@ QVariant ThemeStore::themeValue(const QString& key) const {
 bool ThemeStore::partDirty(const QString& part) const {
     if (part == QLatin1String("palette")) return rolesDirty({}, true) || tintsDirty();
     if (part == QLatin1String("player") && anyLayoutOverride()) return true;
+    if (part == QLatin1String("borders") && rolesDirty(borderOverrides())) return true;
     const QJsonObject ts = wornSettings();
     for (const QString& k : keysFor(part)) {
         if (!settings_->uiHas(k)) continue;

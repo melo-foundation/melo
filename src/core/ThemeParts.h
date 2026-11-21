@@ -71,6 +71,14 @@
     "uiScale", "fontScale", "spacingScale", "controlScale", "artScale", "barScale",
 };
 
+// Borders: the window's frame and the elements' edges, taken and put back on
+// their own; a slice across window and controls, not a part of the format
+[[maybe_unused]] static const char* kBorderKeys[] = {
+    "windowBorder", "windowBorderWidth", "borderSides", "borderLeft", "borderTop", "borderRight", "borderBottom",
+    "borderOuterWidth", "borderInnerWidth", "borderSoftOuter", "borderSoftInner", "borderSoftBands", "borderSoftCurve",
+    "windowFrame", "borderMaximized", "rowEdge", "rowEdgeWidth", "checkboxBorder",
+};
+
 // the parts a theme is made of, in the order the strip shows them
 [[maybe_unused]] static const char* kThemeParts[] = {
     "palette", "window", "type", "surfaces", "transparency", "behaviour", "size", "background", "controls", "glyphs", "player", "insets",
