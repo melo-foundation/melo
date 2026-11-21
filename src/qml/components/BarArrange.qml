@@ -578,65 +578,6 @@ Item {
         onPressed: ed.takeKeys()
         onWheel: (w) => w.accepted = true
     }
-    // ---- a stacked row's height, dragged on the seam under it; drawn only
-    // under the pointer. Previewed live, committed on release: writing the
-    // document per frame would put a settings write and a full re-read on each.
-    property real rowDragH: 0
-    function previewRowHeight(r, h) {
-        const d = JSON.parse(JSON.stringify(doc))
-        const v = narrow && d.variants && d.variants[0] ? d.variants[0] : d
-        if (!v.rows[r]) return
-        B.withRowHeight(d, v, r, h)
-        previewDoc = d
-    }
-    Repeater {
-        model: ed.flat.length
-        Item {
-            required property int index
-            readonly property var e: ed.flat[index]
-            readonly property var rr: ed.rowRects[index]
-            // a top-level row's seam; an edge row is the bar's whole height, there is no seam to pull
-            readonly property bool draggable: rr !== undefined && rr !== null && e !== undefined
-                                              && e.p.length === 0 && e.row.at !== "bottom"
-            visible: draggable && ed.dragCell === null
-            x: 0
-            y: rr ? rr.y + rr.height - Theme.sp(3) : 0
-            width: ed.width
-            height: Theme.sp(7)
-            z: 22
-            Rectangle {
-                anchors.left: parent.left; anchors.right: parent.right
-                anchors.verticalCenter: parent.verticalCenter
-                height: Math.max(1, Theme.sp(2))
-                radius: height / 2
-                color: Theme.accent
-                visible: rowMa.containsMouse || rowMa.pressed
-            }
-            MouseArea {
-                id: rowMa
-                anchors.fill: parent
-                hoverEnabled: true
-                cursorShape: Qt.SizeVerCursor
-                // Measured in the window: the bar is anchored to the window's bottom, so a row
-                // that grows moves this item's origin up, and a delta taken here would feed on itself.
-                property real originY: 0
-                onPressed: (m) => {
-                    originY = mapToItem(null, m.x, m.y).y
-                    ed.rowDragH = parent.e ? (parent.e.row.height || 24) : 24
-                }
-                onPositionChanged: (m) => {
-                    if (!pressed) return
-                    const dy = mapToItem(null, m.x, m.y).y - originY
-                    const rg = B.range(16, 64, ed.rowDragH)
-                    ed.previewRowHeight(parent.e.r, Math.max(rg.from, Math.min(rg.to, Math.round(ed.rowDragH + dy))))
-                }
-                onReleased: {
-                    if (ed.previewDoc) { const d = ed.previewDoc; ed.previewDoc = null; ed.commit(d) }
-                }
-                onCanceled: ed.previewDoc = null
-            }
-        }
-    }
     // ---- an empty stacked row, a panel's too: room to drop into, outlined, and picked to remove;
     // any row, outlined while picked
     Repeater {
@@ -680,8 +621,7 @@ Item {
     function rebuildHandles() {
         const l = []
         flat.forEach((e, k) => { for (let c = 0; c < (e.row.cells || []).length; ++c) l.push({ k: k, p: e.p, r: e.r, c: c }) })
-        // only when the shape changed: a row being resized writes a document a
-        // frame with the same cells, which would churn every handle
+        // only when the shape changed: a knob write keeps the cells, and a new model would churn every handle
         if (l.length === handleModel.length
             && l.every((e, i) => ed.placeKey(e.p, e.r, e.c) === ed.placeKey(handleModel[i].p, handleModel[i].r, handleModel[i].c))) return
         handleModel = l

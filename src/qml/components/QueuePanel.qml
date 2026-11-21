@@ -43,6 +43,8 @@ Rectangle {
     }
     Surface { id: ground; anchors.fill: parent; z: -1; role: panel.miniHost ? "window" : "panel"; overBackground: panel.mainWindow
               visible: panel.grounded }
+    // the ground's edge band: the rows stop above it
+    readonly property real rim: grounded ? Theme.rimOf(ground.r) : 0
     clip: true
     // no corners or outline of its own: the popup and the queue window draw the
     // theme's corners and frame round it
@@ -246,7 +248,7 @@ Rectangle {
             id: list
             QQC.ScrollBar.vertical: listBar
             width: parent.width - panel.cutRight
-            height: parent.height - y
+            height: parent.height - y - panel.rim
             clip: true
             model: panel.queueMode ? Queue : Suggestions
             // no rows: a drag goes through to what is under the list (the queue window's move)
@@ -650,7 +652,8 @@ Rectangle {
         Component.onCompleted: rowsBuilt = rows
         y: list.y
         width: list.width - panel.gutter
-        height: panel.height - list.y
+        height: list.height
+        clip: true
         visible: radio || (!panel.queueMode && list.count === 0 && Player.suggestionsLoading)
         Surface { anchors.fill: parent; role: "panel"; visible: skel.radio }
         Column {

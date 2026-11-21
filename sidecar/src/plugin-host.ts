@@ -126,14 +126,14 @@ const storagePath = join(dataDir, "storage.json");
 let storage: Record<string, unknown> = {};
 try { if (existsSync(storagePath)) storage = JSON.parse(readFileSync(storagePath, "utf8")); } catch {}
 
-// The plugin's own settings values (plugins.settings.<id>): the sidecar hands
-// them over in the environment at spawn and sends `settings` after every write.
+// The plugin's own settings values (plugins.settings.<id>): the sidecar's first
+// stdin line is a `settings` notification, read before activate(), and it sends
+// another after every write.
 let settings: Record<string, unknown> = {};
-try { settings = JSON.parse(process.env.MELO_PLUGIN_SETTINGS || "{}") ?? {}; } catch {}
-delete process.env.MELO_PLUGIN_SETTINGS;
 const settingsListeners: ((key: string, value: unknown) => void)[] = [];
-function applySettings(values: Record<string, unknown>) {
-  const next = values && typeof values === "object" ? values : {};
+function applySettings(values: unknown) {
+  const next = values && typeof values === "object" && !Array.isArray(values)
+    ? values as Record<string, unknown> : {};
   const keys = new Set([...Object.keys(settings), ...Object.keys(next)]);
   const prev = settings;
   settings = { ...next };
@@ -149,7 +149,8 @@ const melo = {
   registerSource(def: SourceDef) { sources.set(def.id, def); },
   settings: {
     get: (k: string) => settings[k],
-    // Write one of the plugin's OWN settings (plugins.settings.<id>.<key>): the
+    all: (): Record<string, unknown> => ({ ...settings }),
+    // Write one of the plugin's own settings (plugins.settings.<id>.<key>): the
     // parent persists it against the manifest schema and pushes the bag back, so
     // this plugin's `changed` listeners and QML's MeloUi.settings.values follow.
     set: (k: string, v: unknown): Promise<void> =>
@@ -190,6 +191,21 @@ const melo = {
 };
 
 // --- boot the plugin, then serve requests from the parent ---
+// stdin is read from the start: replies to calls activate() makes of the parent
+// arrive while it runs. Exit with the sidecar: a plugin holding a timer would
+// keep this running.
+let firstLine: (() => void) | null = null;
+const settingsReady = new Promise<void>((r) => { firstLine = r; });
+const input = createInterface({ input: process.stdin });
+input.on("close", () => process.exit(0));
+input.on("line", (line) => {
+  const done = firstLine;
+  firstLine = null;
+  void onLine(line);   // a `settings` line applies synchronously
+  done?.();
+});
+await settingsReady;
+
 // A load failure (bad entry, syntax error, throwing activate()) is reported
 // as a structured `fatal` message so the parent can mark the plugin failed,
 // rather than dying with a bare stack trace.
@@ -211,10 +227,7 @@ notifyParent("registered", {
   events: [...listeners.keys()],
 });
 
-// Exit with the sidecar: a plugin holding a timer would keep this running.
-const input = createInterface({ input: process.stdin });
-input.on("close", () => process.exit(0));
-input.on("line", async (line) => {
+async function onLine(line: string) {
   if (!line.trim()) return;
   let msg: any;
   try { msg = JSON.parse(line); } catch { return; }
@@ -251,4 +264,4 @@ input.on("line", async (line) => {
   } catch (e) {
     reply({ error: { code: -32000, message: String(e) } });
   }
-});
+}

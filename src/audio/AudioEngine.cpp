@@ -36,7 +36,7 @@ AudioEngine::AudioEngine(PcmQueue& vizQueue, QObject* parent)
         SourceDeck* d = incoming_ ? incoming_.get() : current_.get();
         if (!d || paused_) { stallTicks_ = 0; return; }
         const double pos = position();
-        watchStall(pos);
+        if (!currentEnded_) watchStall(pos);   // a track that ended stands still
         watchVideo();
         emit positionTick(pos, duration());
     });

@@ -137,8 +137,15 @@ PlaybackCoordinator::PlaybackCoordinator(AudioEngine* engine, SidecarService* si
                               {"duration", t.duration}, {"source", t.source}, {"thumbnail", t.thumbnail},
                               {"youtubeId", t.youtubeId}, {"channelId", t.channelId}};
             if (trackExtras_) track.insert(trackExtras_(t.id));
+            // once a play: a resolve that only brings the length is the same track
+            QVariantMap same = track;
+            same.remove(QStringLiteral("duration"));
+            if (trackEventGen_ == playGen_ && trackEventSent_ == same) return;
+            trackEventGen_ = playGen_;
+            trackEventSent_ = same;
             sidecar_->sendPlayerEvent("trackChanged", {{"track", track}});
         } else {
+            trackEventSent_.clear();
             sidecar_->sendPlayerEvent("stopped", {});
         }
     });

@@ -9,7 +9,8 @@ import "appearance/stylepick.js" as StylePick
 
 // First run, in its own window: the look, the account, playback. Shown until
 // Settings.ui.onboardingDone, which Skip and Done both set. Every pick applies as
-// it is made, so the look previews on the real window and Skip keeps it.
+// it is made, so the look previews on the real window and Skip keeps it; the
+// applications-menu entry is written on Done only.
 // The look rows are OnboardingLook's theme picks and the settings window's
 // player presets; the account list is accounts.js, shared with the title bar
 // and settings.
@@ -49,6 +50,8 @@ MeloWindow {
     property bool cfOnSkip: false
     property bool checkUpdates: true
     readonly property bool updatable: typeof Updater !== "undefined" && Updater !== null && Updater.supported
+    readonly property bool menuable: typeof AppMenu !== "undefined" && AppMenu !== null && AppMenu.available
+    property bool addToMenu: true
     // the services are auto-tag's; with it off they are disabled, not rewritten
     readonly property bool autoTagOn: Settings.metadataAutoEnrich === "new"
 
@@ -63,6 +66,7 @@ MeloWindow {
     function open() {
         cfOnSkip = Settings.uiGet("crossfadeOnSkip", false) === true
         checkUpdates = Settings.uiGet("checkUpdates", true) !== false
+        addToMenu = true
         const rawG = Settings.uiGet("gestures", null), g = {}
         if (rawG) for (const k in rawG) if (rawG[k]) g[k] = rawG[k]
         gestures = g
@@ -76,14 +80,15 @@ MeloWindow {
     function tryFinish() {
         if (autoTagOn && Settings.tagLastfm && !Settings.lastfmApiKey.trim().length) {
             obPrompt.askDialog("Last.fm needs an API key", "Turn Last.fm off", "Add key", "", (off) => {
-                if (off) { Settings.tagLastfm = false; obw.finish() }
+                if (off) { Settings.tagLastfm = false; obw.finish(true) }
                 else { obw.step = 2; keyInput.forceActiveFocus() }
             })
             return
         }
-        finish()
+        finish(true)
     }
-    function finish() {
+    function finish(done) {
+        if (done === true && menuable) AppMenu.integrated = addToMenu
         Settings.uiSet("onboardingDone", true)
         visible = false
     }
@@ -579,6 +584,27 @@ MeloWindow {
                             anchors.verticalCenter: parent.verticalCenter
                             checked: obw.checkUpdates
                             onToggled: (v) => { obw.checkUpdates = v; Settings.uiSet("checkUpdates", v) }
+                        }
+                    }
+
+                    Item {
+                        readonly property string themeScope: "onboarding.addToApplicationsMenu"
+                        readonly property string themeLabel: "Add to applications menu"
+                        objectName: "obAppMenu"
+                        visible: obw.menuable
+                        width: parent.width
+                        height: obw.rowH
+                        InkText {
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: "Add to applications menu"
+                            ink: "text"
+                            font { pixelSize: Theme.fs(12); family: Theme.fontFamily }
+                        }
+                        MToggle {
+                            anchors.right: parent.right
+                            anchors.verticalCenter: parent.verticalCenter
+                            checked: obw.addToMenu
+                            onToggled: (v) => obw.addToMenu = v
                         }
                     }
 

@@ -361,6 +361,23 @@ private slots:
         coord_->stop();
     }
 
+    // Plugins hear one trackChanged per play: the resolve's length alone is not a new track.
+    void aPlayTellsPluginsOfItsTrackOnce() {
+        freshPlayer();
+        QJsonArray arr{track("whole6")};
+        coord_->playQueue(arr, 0);
+        QTRY_VERIFY_WITH_TIMEOUT(state_.isPlaying(), 10000);
+        QTRY_COMPARE(state_.duration(), 2.0);
+        QTest::qWait(300);
+        int told = 0;
+        for (const auto& r : requests())
+            if (r["m"].toString() == "player/event" && r["p"].toObject()["type"].toString() == "trackChanged"
+                && r["p"].toObject()["payload"].toObject()["track"].toObject()["id"].toString() == "whole6")
+                ++told;
+        QCOMPARE(told, 1);
+        coord_->stop();
+    }
+
     void skipPlaysTheNextTrack() {
         playFails({"unavailable2", "guestwall3"});
         QCOMPARE(queue_.currentIndex(), 0);

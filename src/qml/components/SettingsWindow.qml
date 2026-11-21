@@ -1728,6 +1728,14 @@ Window {
                     }
                 }
                 SRow {
+                    themeKey: "applicationsMenu"
+                    objectName: "appMenuRow"
+                    visible: typeof AppMenu !== "undefined" && AppMenu !== null && AppMenu.available
+                    name: "Applications menu"
+                    SToggle { checked: typeof AppMenu !== "undefined" && AppMenu !== null && AppMenu.integrated
+                              onToggled: (v) => AppMenu.integrated = v }
+                }
+                SRow {
                     themeKey: "addToLibrary"
                     name: "Add to Library"
                     SSelect { value: String(Settings.uiGet("libraryDefault", "library"))

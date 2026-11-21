@@ -1600,6 +1600,22 @@ QtObject {
         }
         return name
     }
+    // How far a resolved role's edge reaches in: its deepest edge or core band, or a
+    // bevel's set edge. What scrolls over the surface stops there.
+    function rimOf(r) {
+        const ls = (r !== null && r !== undefined && isList(r.layers)) ? r.layers : null
+        if (ls === null) return 0
+        let d = 0
+        for (let i = 0; i < ls.length; ++i) {
+            const l = ls[i]
+            if (!l) continue
+            if (l.mask !== "all") d = Math.max(d, l.maskDist + l.maskSoft)
+            const own = l.params ? l.params.own : null
+            if (l.source === "bevel" && own && paramNum(own.edgeAuto, 1) === 0)
+                d = Math.max(d, paramNum(own.edge, 4))
+        }
+        return Math.ceil(d)
+    }
     // the edge of a face role: a node's ::edge first, else the component's own role
     function edgeOf(face, item, fallback) {
         if (partsOn && face.length > 0) {

@@ -56,7 +56,8 @@ PluginUiHost::PluginUiHost(QString pluginId, QString pluginDir, QObject* bridge,
     engine_->rootContext()->setContextProperty(QStringLiteral("MeloUi"), bridge);
 
     // plugin QML warnings must be attributable, like the sidecar's
-    // [plugin:<id>] stderr prefix
+    // [plugin:<id>] stderr prefix, and print once
+    engine_->setOutputWarningsToStandardError(false);
     connect(engine_.get(), &QQmlEngine::warnings, this,
             [this](const QList<QQmlError>& errs) {
         for (const auto& e : errs)

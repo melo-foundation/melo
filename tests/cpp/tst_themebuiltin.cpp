@@ -250,6 +250,42 @@ private slots:
 
     // The error look (ErrorPanel) reads on every built-in: its words on the
     // dialog face made opaque, its buttons' words on their faces over it, the
+    // Hi-Fi's playing row is a dark lit strip in every preset: its position number reads on it
+    void hifiPlayingRowNumberReads() {
+        const auto base = [](const QVariant& v, const auto& self) -> QColor {
+            if (v.typeId() == QMetaType::QString) return QColor(v.toString());
+            const QVariantMap m = v.toMap();
+            if (m.contains("layers")) return self(m.value("layers").toList().value(0), self);
+            return self(m.value("colour"), self);
+        };
+        const auto lum = [](const QColor& c) {
+            const auto lin = [](double x) { return x <= 0.04045 ? x / 12.92 : std::pow((x + 0.055) / 1.055, 2.4); };
+            return lin(c.redF()) * 0.2126 + lin(c.greenF()) * 0.7152 + lin(c.blueF()) * 0.0722;
+        };
+        const QString was = store_->activeId();
+        store_->setActive(QStringLiteral("hifi"));
+        int n = 0;
+        for (const QVariant& v : store_->colourPresets()) {
+            const QVariantMap preset = v.toMap();
+            const QString id = preset.value("id").toString(), mode = preset.value("mode").toString();
+            for (const char* glass : {"opaque", "frosted"}) {
+                store_->setColourMode(mode);
+                store_->pickColour(mode, id);
+                store_->pickTransparency(QLatin1String(glass));
+                const QVariantMap pal = store_->palette();
+                const QColor row = base(pal.value("selected@queue"), base);
+                const QVariant ink = pal.contains("highlight@queue") ? pal.value("highlight@queue") : pal.value("highlight");
+                const double a = lum(base(ink, base)), b = lum(row);
+                const double ratio = (std::max(a, b) + 0.05) / (std::min(a, b) + 0.05);
+                QVERIFY2(ratio >= 4.5, qPrintable(QStringLiteral("%1 %2: the number is %3:1 on the playing row")
+                                                      .arg(id, QLatin1String(glass)).arg(ratio, 0, 'f', 2)));
+                ++n;
+            }
+        }
+        QCOMPARE(n, 12);
+        store_->setActive(was);
+    }
+
     // main button's on the accent, the alert glyph in danger.
     void errorLookReadsOnEveryBuiltIn() {
         const auto colourOf = [](const QVariant& v, const auto& self) -> QColor {

@@ -435,7 +435,7 @@ export function registerHandlers(): void {
     const p = plug.listPlugins().find((x) => x.id === id);
     if (!p) return { values: {} };
     const values = setPluginSetting(id, p.settings, key, value);
-    plug.pushPluginSettings(id, values);
+    plug.pushPluginSettings(id);
     return { values };
   });
   method("plugin/search", ({ sourceId, query, continuation }) => plug.pluginSearch(sourceId, query, continuation));

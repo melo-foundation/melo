@@ -70,6 +70,8 @@
 
 **[Latest alpha](https://github.com/melo-foundation/melo/releases/latest)**: tested before release. Linux only for now: AppImage, `.deb`, `.rpm` and Arch package.
 
+To add the AppImage to the applications menu, leave **Add to applications menu** on in setup, or turn on **Applications menu** in Settings > General.
+
 **[Package repositories](https://melo-foundation.github.io/packages)**: install through apt, dnf, zypper or pacman and get automatic updates.
 
 **[Nightly](https://github.com/melo-foundation/melo/releases/tag/nightly)**: built daily from the newest commit and not tested.

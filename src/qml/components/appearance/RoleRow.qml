@@ -17,7 +17,7 @@ ARow {
     readonly property var pal: ThemeBackend.palette
     readonly property var entry: (rr.pal, Theme.entryOf(rr.roleName))
     readonly property string follows: rr.entry === undefined ? Theme.roleParent(rr.roleName) : ""
-    edited: (rr.pal, ThemeBackend.rolesDirty([rr.roleName], false))
+    edited: (ThemeBackend.revision, ThemeBackend.rolesDirty([rr.roleName], false))
     value: {
         if (rr.entry === undefined)
             return rr.follows.length ? "follows " + E.roleLabel(rr.follows) : "Default"

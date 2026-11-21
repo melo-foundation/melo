@@ -6,6 +6,7 @@
 #include <cstring>
 #include <mutex>
 #include <thread>
+#include <utility>
 #include "../core/LogClock.h"
 
 namespace {
@@ -626,6 +627,30 @@ GstPadProbeReturn SourceDeck::eosProbe(GstPad*, GstPadProbeInfo* info, gpointer 
     if (!self) return GST_PAD_PROBE_REMOVE;
     GstEvent* ev = GST_PAD_PROBE_INFO_EVENT(info);
     if (ev && GST_EVENT_TYPE(ev) == GST_EVENT_EOS) {
+        // A seek at or past the end brings EOS and no buffer: it has landed. One
+        // with a newer target behind it is asked again and its EOS dropped.
+        std::function<void()> reseek;
+        gulong segmentProbe = 0, bufferProbe = 0;
+        {
+            std::lock_guard<std::mutex> lock(self->seekMutex_);
+            if (self->seekInFlight_ && self->seekSegmentSeen_.load(std::memory_order_acquire)) {
+                if (self->requestedSeek_ != self->inFlightSeek_ && self->reseekCb_) {
+                    self->seekSegmentSeen_.store(false, std::memory_order_release);
+                    if (!self->reseekPosted_) {
+                        self->reseekPosted_ = true;
+                        reseek = self->reseekCb_;
+                    }
+                } else {
+                    self->seekInFlight_ = false;
+                    self->reseekPosted_ = false;
+                    segmentProbe = std::exchange(self->seekSegmentProbeId_, 0);
+                    bufferProbe = std::exchange(self->seekProbeId_, 0);
+                }
+            }
+        }
+        if (reseek) { reseek(); return GST_PAD_PROBE_DROP; }
+        if (segmentProbe) gst_pad_remove_probe(self->ghostSrc_, segmentProbe);
+        if (bufferProbe) gst_pad_remove_probe(self->ghostSrc_, bufferProbe);
         std::fprintf(stderr, "[%9.1f] [%s] EOS\n", meloLogMs(), self->name_.c_str());
         if (self->eosCb_) self->eosCb_();   // on GStreamer's streaming thread: the receiver marshals
     }

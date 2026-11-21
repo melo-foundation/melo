@@ -297,7 +297,11 @@ else()
 endif()
 if(NOT WIN32)
     # the AppImage updater: flock, POSIX file calls
-    target_sources(melo PRIVATE src/core/Zsync.cpp src/core/ZsyncJob.cpp src/core/AppImageUpdater.cpp)
+    target_sources(melo PRIVATE src/core/Zsync.cpp src/core/ZsyncJob.cpp src/core/AppImageUpdater.cpp
+                                src/core/DesktopEntry.cpp)
+    # the applications-menu entry an AppImage writes
+    qt_add_resources(melo "melo_desktop_entry" PREFIX "/melo/desktop" BASE resources
+                     FILES resources/melo.desktop resources/melo.png)
 endif()
 if(WIN32)
     # PortalDialog.h listed: AUTOMOC pairs a header only with a same-name source
@@ -1076,13 +1080,19 @@ if(Qt6Test_FOUND)
                                  -DOUT=${CMAKE_BINARY_DIR}/qmltest-${qt_name}.txt
                                  -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/cmake/run_qmltest.cmake)
             endif()
+            set(_melo_test_env "${_melo_qml_env}")
+            # a suite that reads the shipped files marks itself
+            file(STRINGS ${qt_file} _melo_reads REGEX "^// ctest: file reads$")
+            if(_melo_reads)
+                list(APPEND _melo_test_env "QML_XHR_ALLOW_FILE_READ=1")
+            endif()
             set_tests_properties(${qt_name} PROPERTIES
-                ENVIRONMENT "${_melo_qml_env}")
+                ENVIRONMENT "${_melo_test_env}")
             # a suite that loads Main.qml marks itself, and gets stand-ins for melo's C++ types
             file(STRINGS ${qt_file} _melo_stubs REGEX "^// ctest: melo stubs$")
             if(_melo_stubs)
                 set_tests_properties(${qt_name} PROPERTIES ENVIRONMENT
-                    "${_melo_qml_env};QML_IMPORT_PATH=${CMAKE_CURRENT_SOURCE_DIR}/tests/qml/stubs")
+                    "${_melo_test_env};QML_IMPORT_PATH=${CMAKE_CURRENT_SOURCE_DIR}/tests/qml/stubs")
             endif()
         endforeach()
         # an SVG picture's reported size depends on the device pixel ratio
@@ -1505,6 +1515,16 @@ if(Qt6Test_FOUND)
             MELO_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
         target_link_libraries(tst_appimageupdate PRIVATE Qt6::Core Qt6::Network Qt6::Test)
         add_test(NAME appimageupdate COMMAND tst_appimageupdate)
+
+        # the AppImage's applications-menu entry, under a scratch XDG_DATA_HOME
+        add_executable(tst_desktopentry tests/cpp/tst_desktopentry.cpp src/core/DesktopEntry.cpp)
+        target_include_directories(tst_desktopentry PRIVATE src/core)
+        qt_add_resources(tst_desktopentry "tst_desktop_entry" PREFIX "/melo/desktop" BASE resources
+                         FILES resources/melo.desktop resources/melo.png)
+        target_compile_definitions(tst_desktopentry PRIVATE
+            MELO_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
+        target_link_libraries(tst_desktopentry PRIVATE Qt6::Core Qt6::Test)
+        add_test(NAME desktopentry COMMAND tst_desktopentry)
     endif()
 
     # a second launch hands its files to the running melo

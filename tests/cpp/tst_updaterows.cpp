@@ -11,7 +11,8 @@
 
 // Check for updates is offered only where melo can update itself: an AppImage.
 // The settings row and the first-run item are hidden for packages and source
-// builds, and both store the switch as `checkUpdates`.
+// builds, and both store the switch as `checkUpdates`. The applications-menu
+// rows follow the same rule.
 
 class FakeSettings : public QObject {
     Q_OBJECT
@@ -104,6 +105,20 @@ signals:
     void changed();
 };
 
+// DesktopEntry as QML sees it
+class FakeAppMenu : public QObject {
+    Q_OBJECT
+    Q_PROPERTY(bool available MEMBER available NOTIFY changed)
+    Q_PROPERTY(bool integrated READ integrated WRITE setIntegrated NOTIFY changed)
+public:
+    bool available = false, on = false;
+    QList<bool> set;
+    bool integrated() const { return on; }
+    void setIntegrated(bool v) { set << v; on = v; emit changed(); }
+signals:
+    void changed();
+};
+
 // counts every connection: a page that loads nothing makes none
 class Watch : public QObject {
 public:
@@ -140,6 +155,7 @@ class TstUpdateRows : public QObject {
     FakeThemes themes_;
     FakeUpdater updater_;
     FakeDevices devices_;
+    FakeAppMenu appMenu_;
 
     QObject* make(const QByteArray& qml) {
         QQmlComponent c(engine_.get());
@@ -156,6 +172,10 @@ class TstUpdateRows : public QObject {
         updater_.state.clear();
         updater_.notes.clear();
         settings_.ui.clear();
+        appMenu_.available = appImage;
+        appMenu_.on = false;
+        appMenu_.set.clear();
+        engine_->rootContext()->setContextProperty("AppMenu", &appMenu_);
         engine_->rootContext()->setContextProperty("Settings", &settings_);
         engine_->rootContext()->setContextProperty("sidecar", &sidecar_);
         engine_->rootContext()->setContextProperty("ThemeBackend", &themes_);
@@ -422,6 +442,72 @@ private slots:
         QVERIFY(item);
         QCOMPARE(shown(item), appImage);
         QCOMPARE(o->property("checkUpdates").toBool(), false);   // the stored choice
+    }
+
+    static QObject* toggleIn(QObject* row) {
+        for (QObject* c : row->findChildren<QObject*>())
+            if (c->metaObject()->indexOfSignal("toggled(bool)") >= 0) return c;
+        return nullptr;
+    }
+
+    // Add to applications menu: an AppImage's, on by default, written on Done only
+    void onboardingAppMenu_data() {
+        QTest::addColumn<bool>("appImage");
+        QTest::addColumn<bool>("turnOff");
+        QTest::addColumn<bool>("done");
+        QTest::newRow("Done") << true << false << true;
+        QTest::newRow("Done, off") << true << true << true;
+        QTest::newRow("Skip") << true << false << false;
+        QTest::newRow("package") << false << false << true;
+    }
+    void onboardingAppMenu() {
+        QFETCH(bool, appImage);
+        QFETCH(bool, turnOff);
+        QFETCH(bool, done);
+        setUp(appImage);
+        std::unique_ptr<QObject> o(make("import QtQuick\nimport \"components\"\nOnboardingWindow { }"));
+        QVERIFY(o);
+        QMetaObject::invokeMethod(o.get(), "open");
+        QTest::qWait(50);
+        QObject* item = o->findChild<QObject*>("obAppMenu");
+        QVERIFY(item);
+        QCOMPARE(shown(item), appImage);
+        QObject* toggle = toggleIn(item);
+        QVERIFY(toggle);
+        QCOMPARE(toggle->property("checked").toBool(), true);
+        if (turnOff) QMetaObject::invokeMethod(toggle, "toggled", Q_ARG(bool, false));
+        QVERIFY(appMenu_.set.isEmpty());   // nothing before the end
+        if (done) QMetaObject::invokeMethod(o.get(), "tryFinish");
+        else QMetaObject::invokeMethod(o.get(), "finish", Q_ARG(QVariant, QVariant()));
+        QCOMPARE(settings_.ui.value("onboardingDone"), QVariant(true));
+        if (!appImage || !done) QVERIFY(appMenu_.set.isEmpty());
+        else QCOMPARE(appMenu_.set, QList<bool> { !turnOff });
+    }
+
+    void settingsAppMenu_data() { settingsRow_data(); }
+    void settingsAppMenu() {
+        QFETCH(bool, appImage);
+        setUp(appImage);
+        std::unique_ptr<QObject> o(make("import QtQuick\nimport \"components\"\nSettingsWindow { }"));
+        QVERIFY(o);
+        QMetaObject::invokeMethod(o.get(), "open", Q_ARG(QVariant, QVariant(QStringLiteral("general"))));
+        QTest::qWait(50);
+        QObject* row = o->findChild<QObject*>("appMenuRow");
+        QVERIFY(row);
+        QCOMPARE(shown(row), appImage);
+        if (!appImage) return;
+        QObject* toggle = toggleIn(row);
+        QVERIFY(toggle);
+        QCOMPARE(toggle->property("checked").toBool(), false);
+        QMetaObject::invokeMethod(toggle, "toggled", Q_ARG(bool, true));
+        QCOMPARE(appMenu_.set, QList<bool> { true });
+        QCOMPARE(toggle->property("checked").toBool(), true);
+        QMetaObject::invokeMethod(toggle, "toggled", Q_ARG(bool, false));
+        QCOMPARE(appMenu_.set, (QList<bool> { true, false }));
+        // another integrator's entry: no row
+        appMenu_.available = false;
+        emit appMenu_.changed();
+        QVERIFY(!shown(row));
     }
 };
 

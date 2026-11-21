@@ -9,6 +9,7 @@
 //
 // If this fails, fix the containment, never the assertion.
 #include <QtTest>
+#include <QSignalSpy>
 #include <QRegularExpression>
 #include "MeloEngineOnly.h"
 #include <QGuiApplication>
@@ -42,6 +43,7 @@
 #include "PluginUiHost.h"
 #include "PluginImportDir.h"
 #include "PluginJsGuard.h"
+#include "PluginSettingsOpen.h"
 #include "SkinImageProvider.h"
 #include "BlendItem.h"
 
@@ -100,6 +102,7 @@ public:
 
     QObject* archivesObject() const { return archives; }
     QString pluginId() const { return id; }
+    QObject* meloRoot = nullptr;   // where openPluginSettings() opens melo's Settings
 
     bool flag(const char* k) const { return results.value(QString::fromLatin1(k)).toBool(); }
     QString str(const char* k) const { return results.value(QString::fromLatin1(k)).toString(); }
@@ -108,6 +111,8 @@ public:
 public slots:
     void report(const QString& k, const QVariant& v) { results[k] = v; }
     void done() { finished = true; }
+    // MeloUi.app.openPluginSettings(), whose signal main.cpp connects to this call
+    void openPluginSettings() { meloOpenPluginSettings(meloRoot, id); }
 };
 
 // A plugin data dir laid out as the sidecar lays one out, plus the files a
@@ -1420,6 +1425,81 @@ private slots:
         QVERIFY2(probe.flag("found"), "the plugin never found the Connections target: this test tests nothing");
         QVERIFY2(store.attempted.contains(QStringLiteral("cookieSource")), "the store was never called");
         QCOMPARE(store.passed, QStringList{QStringLiteral("own")});
+    }
+
+    // A plugin QML error prints once, under the plugin's [plugin:<id>] prefix:
+    // never again through Qt's own handler.
+    void aPluginQmlErrorPrintsOnce() {
+        QTest::failOnWarning(QRegularExpression(QStringLiteral("ReferenceError")));
+        QTemporaryDir pluginDir;
+        QVERIFY(writeQml(pluginDir.filePath(QStringLiteral("Bad.qml")),
+            "import QtQuick\n"
+            "Item { property int n: noSuchThing + 1; Component.onCompleted: MeloUi.done() }"));
+        Probe probe;
+        PluginUiHost host(QStringLiteral("bad"), pluginDir.path(), &probe);
+        QVERIFY2(host.engine() != nullptr, qPrintable(host.errorString()));
+        QSignalSpy warned(host.engine(), &QQmlEngine::warnings);
+        QQuickItem gate;
+        QVERIFY2(host.createSlotContent(QStringLiteral("Bad.qml"), &gate) != nullptr, qPrintable(host.errorString()));
+        QTRY_VERIFY_WITH_TIMEOUT(probe.finished, 5000);
+        QTRY_VERIFY_WITH_TIMEOUT(!warned.isEmpty(), 2000);
+    }
+
+    // MeloUi.app.openPluginSettings() opens melo's Settings at the plugin's page,
+    // closed or open, and the page reads the stored values as melo: the plugin's
+    // JS is off the stack by then.
+    void openPluginSettingsLoadsThePageAsMelo_data() {
+        QTest::addColumn<bool>("alreadyOpen");
+        QTest::newRow("closed") << false;
+        QTest::newRow("open") << true;
+    }
+    void openPluginSettingsLoadsThePageAsMelo() {
+#ifndef MELO_HAVE_QML_PRIVATE
+        QSKIP("built without Qt6::QmlPrivate: the guard is compiled out");
+#endif
+        QFETCH(bool, alreadyOpen);
+        QQmlEngine melo;
+        RpcRecorder sidecar;
+        melo.rootContext()->setContextProperty(QStringLiteral("sidecar"), &sidecar);
+        std::unique_ptr<QObject> meloRoot;
+        QQuickItem* shell = createItem(&melo,
+            "import QtQuick\n"
+            "Item {\n"
+            "  Loader { id: settingsLoader; active: false\n"
+            "    sourceComponent: Item { id: win; objectName: \"settingsWin\"\n"
+            "      property string tab: \"\"; property string page: \"\"; property bool shown: false\n"
+            "      function open(tab) { if (tab) win.tab = tab; win.page = \"\"; win.shown = true }\n"
+            "      function openPluginSettings(id) { win.page = id; sidecar.rpc(\"plugins/getSettings\", ({ id: id }), null) } } }\n"
+            "  function settingsWindow() { settingsLoader.active = true; return settingsLoader.item }\n"
+            "}",
+            "file:///melo-main.qml", meloRoot);
+        QVERIFY(shell);
+        if (alreadyOpen) {
+            QVariant w;
+            QVERIFY(QMetaObject::invokeMethod(shell, "settingsWindow", Q_RETURN_ARG(QVariant, w)));
+            QVERIFY(QMetaObject::invokeMethod(w.value<QObject*>(), "open", Q_ARG(QVariant, QVariant(QStringLiteral("general")))));
+        }
+
+        QTemporaryDir pluginDir;
+        QVERIFY(writeQml(pluginDir.filePath(QStringLiteral("Open.qml")),
+            "import QtQuick\n"
+            "Item { Timer { interval: 1; running: true; onTriggered: { MeloUi.openPluginSettings(); MeloUi.done() } } }"));
+        Probe probe;
+        probe.id = QStringLiteral("opener");
+        probe.meloRoot = shell;
+        PluginUiHost host(QStringLiteral("opener"), pluginDir.path(), &probe);
+        QVERIFY2(host.engine() != nullptr, qPrintable(host.errorString()));
+        QQuickItem gate;
+        QVERIFY2(host.createSlotContent(QStringLiteral("Open.qml"), &gate) != nullptr, qPrintable(host.errorString()));
+        QTRY_VERIFY_WITH_TIMEOUT(probe.finished, 5000);
+
+        QTRY_VERIFY_WITH_TIMEOUT(sidecar.attempted.contains(QStringLiteral("plugins/getSettings")), 2000);
+        auto* win = shell->findChild<QObject*>(QStringLiteral("settingsWin"));
+        QVERIFY2(win, "Settings was never built");
+        QCOMPARE(win->property("shown").toBool(), true);
+        QCOMPARE(win->property("tab").toString(), QStringLiteral("plugins"));
+        QCOMPARE(win->property("page").toString(), QStringLiteral("opener"));
+        QCOMPARE(sidecar.passed, QStringList{QStringLiteral("plugins/getSettings")});
     }
 };
 

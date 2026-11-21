@@ -2731,6 +2731,7 @@ Window {
                 groundOrder: 0
                 asDrawn: true
                 Surface {
+                    id: pageGround
                     anchors.fill: parent
                     role: "page"
                     backdrop: ground
@@ -2762,9 +2763,12 @@ Window {
                 // they sit on runs to the frame: a surface stopping short of
                 // the cut leaves a wedge of window beside it, which reads as a
                 // second edge beside the border's.
+                // ...and inside the page's own edge band, which the art and rows would cover
+                readonly property real rim: Theme.hasPage ? Theme.rimOf(pageGround.r) : 0
                 anchors.fill: parent
-                anchors.leftMargin: root.shaped ? root.cutLOf(viewArea) : 0
-                anchors.rightMargin: (root.shaped ? root.cutROf(viewArea) : 0)
+                anchors.topMargin: rim; anchors.bottomMargin: rim
+                anchors.leftMargin: Math.max(rim, root.shaped ? root.cutLOf(viewArea) : 0)
+                anchors.rightMargin: Math.max(rim, root.shaped ? root.cutROf(viewArea) : 0)
 
                 layer.enabled: root.pageFoot > 0
                 layer.effect: MultiEffect {

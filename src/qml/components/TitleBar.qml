@@ -155,6 +155,8 @@ Rectangle {
             property bool sysPress: false
             readonly property bool hot: ma.containsMouse || sysHover
             signal clicked()
+            // centred in a row the account makes taller than the keys, on a whole pixel
+            y: Math.round((tbRow.height - height) / 2)
             // As wide as its face when it has one, so the gap between two is
             // the theme's buttonGap and nothing else; bare, the 26 hit box
             width: Theme.titleButtons === "button" ? Theme.titleBtn : Theme.ctl(26)

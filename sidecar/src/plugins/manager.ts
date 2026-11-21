@@ -29,6 +29,8 @@ interface Runtime {
   nextId: number;
   pending: Map<number, { resolve: (v: any) => void; reject: (e: Error) => void; timer: NodeJS.Timeout }>;
   storageRead: Record<string, number>;   // last browser-storage read per site, ms
+  settingsOpen: boolean;           // the spawn bag is written; pushes may follow it
+  settingsStale: boolean;          // a write landed while the spawn bag was being read
 }
 let plugins = new Map<string, Runtime>();
 let cfg: { pluginsDir: string; pluginDataRoot: string; hostPath: string;
@@ -119,6 +121,7 @@ export function initPlugins(opts: { pluginsDir: string; pluginDataRoot: string; 
         enabled: false, grants: EMPTY_GRANTS, state: "error",
         error: `duplicate plugin id "${id}": already loaded from another directory`,
         proc: null, sources: [], events: [], restarts: [], nextId: 1, pending: new Map(), storageRead: {},
+        settingsOpen: false, settingsStale: false,
       });
       continue;
     }
@@ -127,6 +130,7 @@ export function initPlugins(opts: { pluginsDir: string; pluginDataRoot: string; 
       grants: sanitizeGrants(opts.grants[id], loaded),
       state: loaded.error ? "error" : "stopped", error: loaded.error,
       proc: null, sources: [], events: [], restarts: [], nextId: 1, pending: new Map(), storageRead: {},
+      settingsOpen: false, settingsStale: false,
     };
     plugins.set(id, rt);
     if (rt.enabled && !loaded.error) {
@@ -163,10 +167,17 @@ function spawnPlugin(id: string): void {
      `--allow-fs-read=${fsAllowGlob(distDir)}`,
      `--allow-fs-write=${fsAllowGlob(dataDir)}`,
      cfg.hostPath, rt.loaded.dir, dataDir, JSON.stringify(rt.grants)],
-    // the plugin's own settings only; the environment, not argv, which any user can list
-    { stdio: ["pipe", "pipe", "pipe"], windowsHide: true,
-      env: { ...process.env, MELO_PLUGIN_SETTINGS: JSON.stringify(settingsOf(id, rt)) } });
+    { stdio: ["pipe", "pipe", "pipe"], windowsHide: true });
+  // A dead child's pipe errors asynchronously; its exit is handled below.
+  p.stdin!.on("error", () => {});
+  // Settings are the first stdin line, never argv or env (other processes read
+  // those); a write landing during the read is pushed right after it.
   rt.proc = p;
+  rt.settingsOpen = false;
+  rt.settingsStale = false;
+  writeSettings(p, settingsOf(id, rt));
+  rt.settingsOpen = true;
+  if (rt.settingsStale) pushPluginSettings(id);
   rt.error = null;
   // state becomes "running" only when the host reports `registered` (sources
   // ready) — not at spawn, else callers race an empty source list
@@ -187,11 +198,18 @@ function settingsOf(id: string, rt: Runtime): Record<string, unknown> {
   catch { return {}; }
 }
 
-// After a settings write: the running plugin gets its whole value bag.
-export function pushPluginSettings(id: string, values: Record<string, unknown>): void {
+function writeSettings(p: ChildProcess, values: Record<string, unknown>): void {
+  try { p.stdin?.write(JSON.stringify({ jsonrpc: "2.0", method: "settings", params: { values } }) + "\n"); }
+  catch { /* host gone */ }
+}
+
+// After a settings write: the running plugin gets its own whole bag, re-read
+// from the store through its manifest schema, never a caller's values.
+export function pushPluginSettings(id: string): void {
   const rt = plugins.get(id);
-  if (!rt?.proc?.stdin || rt.proc.exitCode !== null) return;
-  rt.proc.stdin.write(JSON.stringify({ jsonrpc: "2.0", method: "settings", params: { values } }) + "\n");
+  if (!rt?.proc || rt.proc.exitCode !== null) return;
+  if (!rt.settingsOpen) { rt.settingsStale = true; return; }
+  writeSettings(rt.proc, settingsOf(id, rt));
 }
 
 function onHostLine(id: string, line: string): void {
@@ -221,7 +239,7 @@ function onHostLine(id: string, line: string): void {
     const values = key && cfg?.setSettingFor
       ? cfg.setSettingFor(id, rt.loaded.manifest?.settings ?? [], key, msg.params?.value)
       : settingsOf(id, rt);
-    pushPluginSettings(id, values);
+    pushPluginSettings(id);
     replyToHost(rt, msg.id, { result: { ok: true, values } });
     cfg?.onSettingsChanged?.(id);
   } else if (msg.method === "fatal") {
@@ -456,6 +474,7 @@ export function rescanPlugins(): PluginInfo[] {
       grants: sanitizeGrants(cfg.grants[id], loaded),
       state: loaded.error ? "error" : "stopped", error: loaded.error,
       proc: null, sources: [], events: [], restarts: [], nextId: 1, pending: new Map(), storageRead: {},
+      settingsOpen: false, settingsStale: false,
     });
   }
   // forget plugins whose folder was removed (kill if somehow still running)

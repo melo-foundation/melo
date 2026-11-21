@@ -12,7 +12,7 @@ QtObject {
     // ---- undo ------------------------------------------------------------
     // ThemeStore's: one step per commit wherever it came from (the editor,
     // Settings, the arranger); a switch, Save and Discard clear it
-    readonly property int depth: (ThemeBackend.dirty, ThemeBackend.palette, ThemeBackend.editCount())
+    readonly property int depth: (ThemeBackend.dirty, ThemeBackend.revision, ThemeBackend.editCount())
     readonly property bool canUndo: ThemeBackend.canUndo
     readonly property bool canRedo: ThemeBackend.canRedo
     function push(step) { }

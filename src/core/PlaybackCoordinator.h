@@ -228,6 +228,8 @@ private:
     // guards
     QString currentTrackId_;
     quint64 playGen_ = 0;
+    quint64 trackEventGen_ = 0;     // the play the last plugin trackChanged was for
+    QVariantMap trackEventSent_;    // that event's track, less its duration
     bool crossfadeHandling_ = false;
     bool crossfadeTriggered_ = false;
 

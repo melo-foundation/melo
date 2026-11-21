@@ -815,7 +815,7 @@ MeloWindow {
                     ARow {
                         id: tr
                         readonly property var modelData: tcol.modelData
-                        readonly property var scoped: (ThemeBackend.palette, ed.reach.everything ? ThemeBackend.scopeTints(ed.reach.scope) : ({}))
+                        readonly property var scoped: (ThemeBackend.revision, ed.reach.everything ? ThemeBackend.scopeTints(ed.reach.scope) : ({}))
                         readonly property var own: tr.scoped[tr.modelData.id]
                         readonly property string colour: tr.own && tr.own.colour ? String(tr.own.colour) : String(tr.modelData.colour)
                         readonly property bool shifted: {

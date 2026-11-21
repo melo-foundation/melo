@@ -16,6 +16,7 @@ A plugin is a folder in the user plugin directory:
 
 - Linux: `~/.config/melo/plugins/<id>/`
 - Windows: `%USERPROFILE%\.config\melo\plugins\<id>\`
+- With `MELO_CONFIG_DIR` set: `$MELO_CONFIG_DIR/plugins/<id>/`
 
 Its data dir is `plugin-data/<id>/` beside `plugins/`.
 
@@ -27,15 +28,40 @@ my-plugin/
   assets/          # optional (e.g. a source icon)
 ```
 
-Templates in the repo: `sidecar/test-fixtures/sample-source/` (a source),
+Templates in [melo-foundation/melo](https://github.com/melo-foundation/melo):
+`sidecar/test-fixtures/sample-source/` (a source),
 `sidecar/test-fixtures/hello-ui/` (a `ui` plugin).
 
 1. Copy the folder into the plugin directory (**Settings → Plugins → Open
    folder** opens it).
 2. Open **Settings → Plugins**. The tab rescans the folder; no restart.
 3. Turn the plugin on. A plugin with a ⚠ warning needs **Enable anyway**; every
-   `ui` and `rawNetwork` plugin has one. Enabling grants `ui` and `rawNetwork`.
+   `ui` and `rawNetwork` plugin has one. Enabling grants `ui`, `rawNetwork` and
+   `browserStorage`.
 4. Turn on the row under it for each `intercept` action you allow.
+
+### Enabling without Settings
+
+Write the plugin's keys into `<config>/settings.v2.json` while melo is closed;
+`<config>` is `~/.config/melo`, or `$MELO_CONFIG_DIR`:
+
+```json
+"plugins": {
+  "enabled": { "my-plugin": true },
+  "grants": { "my-plugin": { "intercept": ["play"] } }
+}
+```
+
+| key | value |
+|---|---|
+| `plugins.enabled.<id>` | `true`: the plugin loads at launch with `ui`, `rawNetwork` and `browserStorage` granted, as **Enable** grants them |
+| `plugins.grants.<id>.intercept` | the `permissions.intercept` actions to grant, e.g. `["play"]` |
+| `plugins.grants.<id>.ui` | `true` or `false`; set at launch for an enabled plugin |
+| `plugins.grants.<id>.rawNetwork` | `true` or `false`; set at launch for an enabled plugin |
+| `plugins.grants.<id>.browserStorage` | sites, e.g. `["soundcloud.com"]`; set at launch for an enabled plugin |
+
+A grant the manifest does not declare is dropped. A plugin folder added while
+melo runs loads turned off, whatever the file says.
 
 ## manifest.json
 
@@ -73,7 +99,7 @@ disables the plugin and shows the message in the Plugins tab.
 | `permissions.network` | hostnames `fetch` may reach. `*.x.com` matches `x.com` and any subdomain |
 | `permissions.rawNetwork` | `true` to request `node:net`/`tls`/`dgram`/`http`/`https`/`http2` and `WebSocket`. Granted when the user enables the plugin; the `network` allowlist does not apply to those sockets |
 | `permissions.intercept` | [catalog](#intercepts) actions to handle before melo does. Each becomes a grant row the user turns on |
-| `permissions.browserStorage` | sites whose browser localStorage/sessionStorage `melo.auth.browserStorage` may read. Each becomes a grant row, off until turned on; sites limited to `network` hosts, sign-in domains refused. See [`melo.auth.browserStorage`](#meloauthbrowserstorageorigin-key) |
+| `permissions.browserStorage` | sites whose browser localStorage/sessionStorage `melo.auth.browserStorage` may read. Granted when the user enables the plugin; sites limited to `network` hosts, sign-in domains refused. See [`melo.auth.browserStorage`](#meloauthbrowserstorageorigin-key) |
 
 `entry` needs `sidecar`, `qml`, or both. A permissions key other than these four
 loads with the warning `manifest.json: unknown permission "<key>" — ignored, and
@@ -96,7 +122,7 @@ export default function activate(melo) {
   })
 
   // --- playback events ---
-  melo.player.on("trackChanged", ({ track }) => {})   // { id,title,channel,duration,source,thumbnail,youtubeId }; album, albumArt for a library track
+  melo.player.on("trackChanged", ({ track }) => {})   // { id,title,channel,channelId,duration,source,thumbnail,youtubeId }; album, albumArt for a library track
   melo.player.on("stateChanged", ({ playing, position, duration }) => {})
   melo.player.on("seeked",       ({ position, duration }) => {})
   melo.player.on("stopped",      () => {})            // no track loaded
@@ -105,8 +131,9 @@ export default function activate(melo) {
   melo.storage.get(key)
   melo.storage.set(key, value)
 
-  // --- settings (this plugin's own rows) ---
-  melo.settings.get(key)
+  // --- settings (this plugin's own rows); see melo.settings below ---
+  melo.settings.get(key)                // value, synchronous
+  melo.settings.all()                   // { key: value } copy, synchronous
   await melo.settings.set(key, value)   // writes one of this plugin's own keys
   melo.settings.on("changed", (key, value) => {})
 
@@ -121,6 +148,29 @@ export default function activate(melo) {
   // --- logging (-> melo's stderr, prefixed [plugin:<id>]) ---
   melo.log("hello")
 }
+```
+
+### `melo.settings`
+
+Your plugin's own values from its [`settings` rows](#settings-schema), in every
+`apiVersion`.
+
+| Member | Returns |
+|---|---|
+| `get(key)` | the value, or its `default`, or `undefined`. Synchronous |
+| `all()` | a copy of every value, `{ key: value }`. Synchronous |
+| `set(key, value)` | `Promise<void>`; a key the schema does not declare is ignored |
+| `on("changed", (key, value) => {})` | called once per key whose value changed |
+
+- In `activate()` the values are already the stored ones.
+- A change in Settings reaches a running plugin without a restart.
+- A restart or crash restart starts with the stored values again.
+- Only keys your manifest declares arrive; `action` rows carry no value.
+- On a melo build without it, `melo.settings` is `undefined`; on one without
+  `all()`, `melo.settings.all` is `undefined`:
+
+```js
+const region = melo.settings ? melo.settings.get("region") : "AUTO"
 ```
 
 ### `melo.auth.browserStorage(origin, key)`
@@ -141,8 +191,7 @@ Grant it with `permissions.browserStorage`:
 "permissions": { "network": ["soundcloud.com"], "browserStorage": ["soundcloud.com"] }
 ```
 
-- One grant row per site, off until the user turns it on; enabling the plugin
-  does not grant it. A site a plugin update adds starts off and is re-asked.
+- Enabling the plugin grants every site it lists.
 - A site must be the host, or the registrable domain of a host, of a
   `permissions.network` entry. Any other site is a manifest error. A plugin
   with no `network` cannot request storage.
@@ -162,12 +211,39 @@ Grant it with `permissions.browserStorage`:
   title, channel, duration /* seconds */, thumbnail /* url */ }
 ```
 
+`id` is required; `title`, `channel`, `duration` and `thumbnail` are optional.
+A track with no `thumbnail` shows a blank tile.
+
 Do not use `youtube` as a source id; melo resolves those tracks itself.
 
-`resolveStream` returns a directly playable `url`. Optional fields: `duration`
-(seconds, used when above 0), `title` (used when the track has none), `channel`
-(replaces the track's). `headers` and `mime` are not read: put any credentials
-the CDN needs into the URL.
+### Search
+
+Every search goes to YouTube and to each enabled source. **All** shows every
+source's results. A chip per source, labelled with the `name` you registered,
+shows that source alone. melo plays a result through the source that returned
+it.
+
+### `resolveStream`
+
+`resolveStream` returns a directly playable `url`: `https://`, `http://` or
+`file://`. The `network` allowlist does not apply to it. A `file://` URL plays
+any file melo can read; for a file in your plugin folder use
+`new URL("assets/a.wav", import.meta.url).href`.
+
+Optional fields: `duration` (seconds, used when above 0), `title` (used when the
+track has none), `channel` (replaces the track's). `headers` and `mime` are not
+read: put any credentials the CDN needs into the URL.
+
+melo calls `resolveStream` on every play of a track, once ahead for the next
+track in the queue, and again after a stream error. Return a URL that is valid
+for the whole track each time.
+
+When a track plays to its end, the next track's `trackChanged` follows. Without
+crossfade, `stateChanged` reports `playing: false` before it and `playing: true`
+after it. At the end of the queue, `stateChanged` reports `playing: false` and
+no `trackChanged` follows. `trackChanged` fires once per play, and again during
+it only when a field other than `duration` changes (the resolve filling in
+`channelId`).
 
 Add `video: true` when the `url` also carries the picture; Now Playing's video shows it.
 
@@ -379,8 +455,8 @@ preset. While the user has melo's EQ off, your writes still reach the audio,
 melo's EQ window does not show them, and turning the EQ back on re-applies the
 user's curve. melo's EQ switch does not reset `preamp`.
 
-`MeloUi.app.openPluginSettings()` opens your plugin's page in **Settings →
-Plugins**.
+`MeloUi.app.openPluginSettings()` opens **Settings → Plugins** at your plugin's
+page, with Settings closed or already open. The page shows the stored values.
 
 `MeloUi.app.setScale(x)` scales your whole window group: geometry, masks, resize
 steps and snap distance. Range 0.5–4.0, clamped.
@@ -408,10 +484,11 @@ A `ui` plugin declares commands in its manifest:
 ]
 ```
 
-Each entry needs `id` (a lowercase letter, then letters or digits) and
-`label`. `default` is optional: a catalog gesture id (`playerBar.doubleClick`,
-`titleBar.doubleClick`) or a `KeyboardEvent.code` key string
-(`Space`, `ctrl+KeyL`). A default containing `.` that is not a catalog gesture
+Each entry needs `id` and `label`. `id` is a lowercase letter followed by
+letters of either case or digits (`toggleGroup`, `eq2`); `-`, `_` and `.` are
+the manifest error `command id must be a slug: <id>`. `default` is optional: a
+catalog gesture id (`playerBar.doubleClick`, `titleBar.doubleClick`) or a
+`KeyboardEvent.code` key string (`Space`, `ctrl+KeyL`). A default containing `.` that is not a catalog gesture
 is a manifest error. A key default that another command already holds loads
 with the warning `<pluginId>.<id>: default key already taken` and is cleared.
 melo binds no default: the user binds every plugin command.
@@ -625,7 +702,8 @@ Ask for the plain name (`main.bmp`).
 ### Settings schema
 
 `settings` is an array of rows on your plugin's page, **Settings → Plugins → ⚙**.
-Read the values as `MeloUi.settings.values`.
+Read the values as `MeloUi.settings.values` in QML and with
+[`melo.settings`](#melosettings) in sidecar code.
 
 | `type` | extra fields | control |
 |---|---|---|
@@ -653,7 +731,7 @@ QtObject {
 - A key with no stored value reads as its `default`.
 - `set()` on a key the schema does not declare, or on an `action` key, is
   ignored. A stored key the schema no longer declares is dropped.
-- Values reach you as soon as they are written.
+- Values reach your QML and your sidecar code as soon as they are written.
 - An `action` row shows only while your QML is loaded.
 
 Your plugin's page holds these rows, a binding row per command, and a toggle
@@ -769,6 +847,9 @@ pass:
 Test your QML by running it.
 
 ## Debugging
+
+melo copies everything it writes to stderr into `<config>/logs/melo.log`:
+`~/.config/melo/logs/melo.log`, or `$MELO_CONFIG_DIR/logs/melo.log`.
 
 **Plugin process** (`activate(melo)`): `melo.log`, `console.log` and stderr go
 to melo's stderr prefixed `[plugin:<id>]`. A load failure's message shows in the

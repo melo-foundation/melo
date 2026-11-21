@@ -555,10 +555,53 @@ private slots:
             o["layers"] = ls;
             return QVariant(o);
         };
-        wantFilled["scrollbarThumb"] = litAlong(wantPal.value("sliderKnob"), 45);
-        wantFilled["scrollbarTrack"] = litAlong(wantPal.value("sliderTrack"), 45);
+        // the scrollbar Aqua's: a raised gel thumb, its shine a gradient across it, in a white channel
+        {
+            QVariantMap o = litAlong(wantPal.value("buttonActive"), 45).toMap();
+            QVariantList ls = o.value("layers").toList();
+            const ThemeFormat::Rgb core = ThemeFormat::parseHex(ls.size() > 1 ? ls[1].toMap().value("colour").toString() : QString());
+            for (QVariant& l : ls) {
+                QVariantMap lm = l.toMap();
+                const QString src = lm.value("source").toString();
+                if (src == QLatin1String("bevel")) {
+                    QVariantMap pm = lm.value("params").toMap();
+                    pm["inset"] = 0;
+                    lm["params"] = pm;
+                } else if (src == QLatin1String("gloss") && core.ok) {
+                    const ThemeFormat::Lch c = ThemeFormat::lchOf(core);
+                    auto stop = [&](double dL, double kC) {
+                        return ThemeFormat::toHex(ThemeFormat::fromLch({std::clamp(c.L + dL, 0.0, 1.0), c.C * kC, c.h}, 1));
+                    };
+                    lm = QVariantMap{{"colour", stop(0.1, 0.5)}, {"mask", "core"}, {"maskDist", lm.value("maskDist")},
+                                     {"opacity", 0.7}, {"source", "gradient"}, {"space", "item"},
+                                     {"params", QVariantMap{{"angle", 0}, {"fit", 1}, {"scale", 1}, {"speed", 0},
+                                                            {"colours", QVariantList{stop(-0.08, 1.2), stop(0.12, 0.45), stop(0.02, 1.1),
+                                                                                     stop(-0.04, 1.25), stop(0.04, 1)}}}}};
+                }
+                l = lm;
+            }
+            o["layers"] = ls;
+            wantFilled["scrollbarThumb"] = o;
+        }
+        wantFilled["scrollbarTrack"] = litAlong(wantPal.value("input"), 45);
         for (const char* k : {"sliderKnob", "sliderTrack", "scrubberKnob", "scrubberTrack"})
             wantFilled[QLatin1String(k)] = litAlong(wantPal.value(QLatin1String(k)), 315);
+        // and stands the primary button raised on the accent, sunk only while held
+        if (!wantFilled.contains("primaryFace")) {
+            QVariantMap o = wantPal.value("accent").toMap();
+            QVariantList ls = o.value("layers").toList();
+            for (QVariant& l : ls) {
+                QVariantMap lm = l.toMap();
+                if (lm.value("source").toString() != QLatin1String("bevel")) continue;
+                QVariantMap pm = lm.value("params").toMap();
+                pm["inset"] = 0;
+                lm["params"] = pm;
+                l = lm;
+            }
+            o["layers"] = ls;
+            wantFilled["primaryFace"] = o;
+        }
+        if (!wantFilled.contains("primaryFacePress")) wantFilled["primaryFacePress"] = wantPal.value("accent");
         // and gives the card under the pointer the card's layers, each moved as the button's on hover
         if (!wantFilled.contains("cardHover")) {
             QVariantMap o = wantPal.value("card").toMap();
@@ -586,7 +629,19 @@ private slots:
                                                                       QString::fromUtf8(QJsonDocument::fromVariant(bare(gotPal.value(k))).toJson(QJsonDocument::Compact)))));
         keys = wantSet.keys() + gotSet.keys();
         keys.removeDuplicates();
+        // the thumb fills its channel, as Aqua's does
+        QCOMPARE(gotSet.value("scrollbarWidth").toInt(), 14);
+        // and centres the title bar's contents below the frame's 4 px rim: 5/1, maximised 3/3
+        {
+            QVariantMap insets = wantSet.value("insets").toMap(), title = insets.value("title").toMap();
+            title["top"] = 5;
+            title["bottom"] = 1;
+            insets["title"] = title;
+            insets["maximized"] = QVariantMap{{"title", QVariantMap{{"top", 3}, {"bottom", 3}}}};
+            QCOMPARE(bare(gotSet.value("insets")), bare(insets));
+        }
         for (const QString& k : keys) {
+            if (k == QLatin1String("scrollbarWidth") || k == QLatin1String("insets")) continue;
             if (k == QLatin1String("barMain") || k == QLatin1String("barNp") || k == QLatin1String("barMini")) {
                 QCOMPARE(gotSet.value(k).toString(), QStringLiteral("gel-player"));
                 continue;
@@ -641,6 +696,19 @@ private slots:
                 const double r = wcag(colourAt(pal, QLatin1String(p.ink)), colourAt(pal, QLatin1String(p.ground), p.layer));
                 QVERIFY2(r >= p.floor, qPrintable(QStringLiteral("%1: %2 on %3 %4").arg(id, QLatin1String(p.ink), QLatin1String(p.ground)).arg(r)));
             }
+            // the primary button wears the dark accent: raised at rest, sunk while held
+            const QVariantList accent = pal.value("accent").toMap().value("layers").toList();
+            const QVariantList face = pal.value("primaryFace").toMap().value("layers").toList();
+            const QVariantList held = pal.value("primaryFacePress").toMap().value("layers").toList();
+            QVERIFY(!accent.isEmpty());
+            QCOMPARE(face.size(), accent.size());
+            QCOMPARE(held.size(), accent.size());
+            for (int i = 0; i < accent.size(); ++i) {
+                QCOMPARE(hexOf(face[i]), hexOf(accent[i]));
+                QCOMPARE(hexOf(held[i]), hexOf(accent[i]));
+            }
+            QCOMPARE(face[0].toMap().value("params").toMap().value("inset").toInt(), 0);
+            QCOMPARE(held[0].toMap().value("params").toMap().value("inset").toInt(), 1);
         }
     }
 

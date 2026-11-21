@@ -2165,9 +2165,9 @@
    },
    "title": {
     "left": 12,
-    "top": 3,
+    "top": 2,
     "right": 5,
-    "bottom": 1
+    "bottom": 4
    },
    "player": {
     "left": 0,
@@ -4726,6 +4726,18 @@
       "l": -0.4174,
       "c": 1.0,
       "h": 0.0
+     },
+     "/textOnSelected": {
+      "id": "amber",
+      "l": -0.4174,
+      "c": 1.0,
+      "h": 0.0
+     },
+     "/textDimOnSelected": {
+      "id": "metal",
+      "l": -0.4695,
+      "dc": 0.003,
+      "hue": 260.72
      }
     },
     "advanced": [
@@ -7785,16 +7797,201 @@
         "from": "#d1d1d2",
         "range": 0.2
        },
-       "/palette/selected/layers/0": "#0d0e10",
-       "/scopes/row/hover/layers/0": "#dfe1e4",
-       "/scopes/queue/hover/layers/0": "#dfe1e4",
-       "/palette/cardSelected/layers/1/params/from": "#363a3e",
-       "/palette/cardSelected/layers/1/params/range": 0.1,
-       "/palette/menu/layers/1/params/from": "#1f2124",
-       "/palette/menu/layers/1/params/range": 0.1,
-       "/palette/input/layers/1/params/from": "#0c0d10",
-       "/palette/input/layers/1/params/range": 0.12,
-       "/palette/card/layers/1/params": {
+       "/scopes/bar.eq/button/layers/1/params": {
+        "speed": 0,
+        "scale": 2,
+        "angle": 0,
+        "src": "pictures/light/aux-rest.png",
+        "fit": 4,
+        "anchor": 4,
+        "from": "#d1d1d2",
+        "range": 0.2
+       },
+       "/scopes/bar.eq/buttonHover/layers/1/params": {
+        "speed": 0,
+        "scale": 2,
+        "angle": 0,
+        "src": "pictures/light/aux-hover.png",
+        "fit": 4,
+        "anchor": 4,
+        "from": "#d1d1d2",
+        "range": 0.2
+       },
+       "/scopes/bar.eq/buttonPress/layers/1/params": {
+        "speed": 0,
+        "scale": 2,
+        "angle": 0,
+        "src": "pictures/light/aux-press.png",
+        "fit": 4,
+        "anchor": 4,
+        "from": "#d1d1d2",
+        "range": 0.2
+       },
+       "/scopes/bar.eq/buttonActive/layers/1/params": {
+        "speed": 0,
+        "scale": 2,
+        "angle": 0,
+        "src": "pictures/light/aux-rest.png",
+        "fit": 4,
+        "anchor": 4,
+        "from": "#d1d1d2",
+        "range": 0.2
+       },
+       "/scopes/bar.vis/button/layers/1/params": {
+        "speed": 0,
+        "scale": 2,
+        "angle": 0,
+        "src": "pictures/light/aux-rest.png",
+        "fit": 4,
+        "anchor": 4,
+        "from": "#d1d1d2",
+        "range": 0.2
+       },
+       "/scopes/bar.vis/buttonHover/layers/1/params": {
+        "speed": 0,
+        "scale": 2,
+        "angle": 0,
+        "src": "pictures/light/aux-hover.png",
+        "fit": 4,
+        "anchor": 4,
+        "from": "#d1d1d2",
+        "range": 0.2
+       },
+       "/scopes/bar.vis/buttonPress/layers/1/params": {
+        "speed": 0,
+        "scale": 2,
+        "angle": 0,
+        "src": "pictures/light/aux-press.png",
+        "fit": 4,
+        "anchor": 4,
+        "from": "#d1d1d2",
+        "range": 0.2
+       },
+       "/scopes/bar.vis/buttonActive/layers/1/params": {
+        "speed": 0,
+        "scale": 2,
+        "angle": 0,
+        "src": "pictures/light/aux-rest.png",
+        "fit": 4,
+        "anchor": 4,
+        "from": "#d1d1d2",
+        "range": 0.2
+       },
+       "/scopes/bar.queue/button/layers/1/params": {
+        "speed": 0,
+        "scale": 2,
+        "angle": 0,
+        "src": "pictures/light/aux-rest.png",
+        "fit": 4,
+        "anchor": 4,
+        "from": "#d1d1d2",
+        "range": 0.2
+       },
+       "/scopes/bar.queue/buttonHover/layers/1/params": {
+        "speed": 0,
+        "scale": 2,
+        "angle": 0,
+        "src": "pictures/light/aux-hover.png",
+        "fit": 4,
+        "anchor": 4,
+        "from": "#d1d1d2",
+        "range": 0.2
+       },
+       "/scopes/bar.queue/buttonPress/layers/1/params": {
+        "speed": 0,
+        "scale": 2,
+        "angle": 0,
+        "src": "pictures/light/aux-press.png",
+        "fit": 4,
+        "anchor": 4,
+        "from": "#d1d1d2",
+        "range": 0.2
+       },
+       "/scopes/bar.queue/buttonActive/layers/1/params": {
+        "speed": 0,
+        "scale": 2,
+        "angle": 0,
+        "src": "pictures/light/aux-rest.png",
+        "fit": 4,
+        "anchor": 4,
+        "from": "#d1d1d2",
+        "range": 0.2
+       },
+       "/scopes/title.minimize/titleButton/layers/1/params": {
+        "speed": 0,
+        "scale": 2,
+        "angle": 0,
+        "src": "pictures/light/tbn-rest.png",
+        "fit": 4,
+        "anchor": 4,
+        "from": "#d1d1d2",
+        "range": 0.2
+       },
+       "/scopes/title.minimize/titleButtonHover/layers/1/params": {
+        "speed": 0,
+        "scale": 2,
+        "angle": 0,
+        "src": "pictures/light/tbn-hover.png",
+        "fit": 4,
+        "anchor": 4,
+        "from": "#d1d1d2",
+        "range": 0.2
+       },
+       "/scopes/title.minimize/titleButtonPress/layers/1/params": {
+        "speed": 0,
+        "scale": 2,
+        "angle": 0,
+        "src": "pictures/light/tbn-press.png",
+        "fit": 4,
+        "anchor": 4,
+        "from": "#d1d1d2",
+        "range": 0.2
+       },
+       "/scopes/title.maximize/titleButton/layers/1/params": {
+        "speed": 0,
+        "scale": 2,
+        "angle": 0,
+        "src": "pictures/light/tbn-rest.png",
+        "fit": 4,
+        "anchor": 4,
+        "from": "#d1d1d2",
+        "range": 0.2
+       },
+       "/scopes/title.maximize/titleButtonHover/layers/1/params": {
+        "speed": 0,
+        "scale": 2,
+        "angle": 0,
+        "src": "pictures/light/tbn-hover.png",
+        "fit": 4,
+        "anchor": 4,
+        "from": "#d1d1d2",
+        "range": 0.2
+       },
+       "/scopes/title.maximize/titleButtonPress/layers/1/params": {
+        "speed": 0,
+        "scale": 2,
+        "angle": 0,
+        "src": "pictures/light/tbn-press.png",
+        "fit": 4,
+        "anchor": 4,
+        "from": "#d1d1d2",
+        "range": 0.2
+       },
+       "/scopes/tabs/button/layers/1/params": {
+        "speed": 0,
+        "scale": 2,
+        "angle": 0,
+        "src": "pictures/light/tog-rest.png",
+        "fit": 5,
+        "anchor": 4,
+        "sliceLeft": 26,
+        "sliceTop": 20,
+        "sliceRight": 20,
+        "sliceBottom": 20,
+        "from": "#d1d1d2",
+        "range": 0.2
+       },
+       "/scopes/tabs/buttonHover/layers/1/params": {
         "speed": 0,
         "scale": 2,
         "angle": 0,
@@ -7822,7 +8019,21 @@
         "from": "#d1d1d2",
         "range": 0.2
        },
-       "/palette/primaryFace/layers/1/params": {
+       "/scopes/home.chips/button/layers/1/params": {
+        "speed": 0,
+        "scale": 2,
+        "angle": 0,
+        "src": "pictures/light/tog-rest.png",
+        "fit": 5,
+        "anchor": 4,
+        "sliceLeft": 26,
+        "sliceTop": 20,
+        "sliceRight": 20,
+        "sliceBottom": 20,
+        "from": "#d1d1d2",
+        "range": 0.2
+       },
+       "/scopes/home.chips/buttonHover/layers/1/params": {
         "speed": 0,
         "scale": 2,
         "angle": 0,
@@ -8769,93 +8980,26 @@
         "sliceTop": 20,
         "sliceRight": 20,
         "sliceBottom": 20,
-        "from": "#d1d1d2",
-        "range": 0.2
+        "src": "pictures/lens/tog-lens-green.png",
+        "from": "#1f4017",
+        "range": 1.0
+       },
+       "/scopes/flyout.filter/buttonPress/layers/2/params": {
+        "speed": 0,
+        "scale": 2,
+        "angle": 0,
+        "fit": 5,
+        "anchor": 4,
+        "sliceLeft": 26,
+        "sliceTop": 20,
+        "sliceRight": 20,
+        "sliceBottom": 20,
+        "src": "pictures/lens/tog-lens-press-green.png",
+        "from": "#1f4017",
+        "range": 1.0
        }
       }
      },
-     {
-      "when": {
-       "transparency": "frosted"
-      },
-      "set": {
-       "/palette/textDim": {
-        "colour": "#36393e",
-        "tint": {
-         "id": "metal",
-         "l": -0.4849,
-         "dc": 0.0032,
-         "hue": 260.72
-        }
-       },
-       "/palette/textFaint": {
-        "colour": "#36393e",
-        "tint": {
-         "id": "metal",
-         "l": -0.4849,
-         "dc": 0.0032,
-         "hue": 260.72
-        }
-       },
-       "/palette/lyricRest": {
-        "colour": "#36393e",
-        "tint": {
-         "id": "metal",
-         "l": -0.4849,
-         "dc": 0.0032,
-         "hue": 260.72
-        }
-       },
-       "/scopes/title.account/textOnTitle": {
-        "colour": "#36393e",
-        "tint": {
-         "id": "metal",
-         "l": -0.4849,
-         "dc": 0.0032,
-         "hue": 260.72
-        }
-       },
-       "/scopes/bar.queue/textDim": {
-        "colour": "#36393e",
-        "tint": {
-         "id": "metal",
-         "l": -0.4849,
-         "dc": 0.0032,
-         "hue": 260.72
-        }
-       },
-       "/palette/highlight": {
-        "colour": "#513300",
-        "tint": {
-         "id": "amber",
-         "l": -0.4724,
-         "c": 1.0,
-         "h": 0.0
-        }
-       },
-       "/palette/lyricCurrent": {
-        "colour": "#513300",
-        "tint": {
-         "id": "amber",
-         "l": -0.4724,
-         "c": 1.0,
-         "h": 0.0
-        }
-       }
-      }
-     }
-    ]
-   },
-   {
-    "id": "blue-vfd",
-    "name": "Blue VFD",
-    "mode": "dark",
-    "tints": {
-     "amber": "#3fd8ff",
-     "metal": "#36393d",
-     "keys": "#444445"
-    },
-    "advanced": [
      {
       "when": {
        "transparency": "frosted"
@@ -9048,147 +9192,24 @@
       "l": -0.5065,
       "c": 1.0,
       "h": 0.0
+     },
+     "/textOnSelected": {
+      "id": "amber",
+      "l": -0.5065,
+      "c": 1.0,
+      "h": 0.0
+     },
+     "/textDimOnSelected": {
+      "id": "metal",
+      "l": -0.4695,
+      "dc": 0.003,
+      "hue": 260.72
      }
     },
     "advanced": [
      {
       "set": {
-       "/palette/textOnButton": "#1a1c1f",
-       "/palette/textDimOnButton": "#3a3d42",
-       "/palette/textOnPrimary": "#1a1c1f",
-       "/palette/control": "#3a3d42",
-       "/palette/controlHover": "#1a1c1f",
-       "/palette/titleGlyph": "#3a3d42",
-       "/palette/titleGlyphHover": "#1a1c1f",
-       "/scopes/bar.prev/textOnAccent": "#1a1c1f",
-       "/scopes/bar.play/textOnAccent": "#1a1c1f",
-       "/scopes/bar.next/textOnAccent": "#1a1c1f",
-       "/palette/textOnHover": "#e3e4e1",
-       "/palette/textOnTitle/effect": {
-        "kind": "shadow",
-        "size": 0.5,
-        "soft": 0,
-        "dx": 0,
-        "dy": 1.0,
-        "colour": "#f2f3f5",
-        "opacity": 0.7
-       },
-       "/palette/danger": "#7e1e10",
-       "/palette/border": "#64686e",
-       "/palette/windowBorder": "#3c3f44",
-       "/palette/windowBorderOuter": "#3c3f44",
-       "/palette/windowBorderInner": "#eef0f2",
-       "/palette/page/layers/1/colour": "#7b7f85",
-       "/palette/dialog": {
-        "layers": [
-         "#d3d6da",
-         {
-          "colour": "#7b7f85",
-          "mask": "edge",
-          "maskDist": 1.0
-         }
-        ]
-       },
-       "/palette/toast": {
-        "layers": [
-         "#d3d6da",
-         {
-          "colour": "#7b7f85",
-          "mask": "edge",
-          "maskDist": 1.0
-         }
-        ]
-       },
-       "/palette/tooltip": {
-        "layers": [
-         "#e4e6e9",
-         {
-          "colour": "#7b7f85",
-          "mask": "edge",
-          "maskDist": 1.0
-         }
-        ]
-       },
-       "/palette/selected/layers/0": "#0d0e10",
-       "/scopes/row/hover/layers/0": "#dfe1e4",
-       "/scopes/queue/hover/layers/0": "#dfe1e4",
-       "/palette/cardSelected/layers/1/params/from": "#363a3e",
-       "/palette/cardSelected/layers/1/params/range": 0.1,
-       "/palette/menu/layers/1/params/from": "#1f2124",
-       "/palette/menu/layers/1/params/range": 0.1,
-       "/palette/input/layers/1/params/from": "#0c0d10",
-       "/palette/input/layers/1/params/range": 0.12,
-       "/palette/card/layers/1/params": {
-        "speed": 0,
-        "scale": 2,
-        "angle": 0,
-        "src": "pictures/light/card.png",
-        "fit": 5,
-        "anchor": 4,
-        "sliceLeft": 32,
-        "sliceTop": 30,
-        "sliceRight": 18,
-        "sliceBottom": 18,
-        "from": "#c4c7cb",
-        "range": 0.06
-       },
-       "/scopes/card/hover/layers/1/params": {
-        "speed": 0,
-        "scale": 2,
-        "angle": 0,
-        "src": "pictures/light/card-hover.png",
-        "fit": 5,
-        "anchor": 4,
-        "sliceLeft": 32,
-        "sliceTop": 30,
-        "sliceRight": 18,
-        "sliceBottom": 18,
-        "from": "#c4c7cb",
-        "range": 0.06
-       },
-       "/palette/primaryFace/layers/1/params": {
-        "speed": 0,
-        "scale": 2,
-        "angle": 0,
-        "src": "pictures/light/key-rest.png",
-        "fit": 5,
-        "anchor": 4,
-        "sliceLeft": 16,
-        "sliceTop": 16,
-        "sliceRight": 16,
-        "sliceBottom": 16,
-        "from": "#d1d1d2",
-        "range": 0.2
-       },
-       "/palette/primaryFaceHover/layers/1/params": {
-        "speed": 0,
-        "scale": 2,
-        "angle": 0,
-        "src": "pictures/light/key-hover.png",
-        "fit": 5,
-        "anchor": 4,
-        "sliceLeft": 16,
-        "sliceTop": 16,
-        "sliceRight": 16,
-        "sliceBottom": 16,
-        "from": "#d1d1d2",
-        "range": 0.2
-       },
-       "/palette/primaryFacePress/layers/1/params": {
-        "speed": 0,
-        "scale": 2,
-        "angle": 0,
-        "src": "pictures/light/key-press.png",
-        "fit": 5,
-        "anchor": 4,
-        "sliceLeft": 16,
-        "sliceTop": 16,
-        "sliceRight": 16,
-        "sliceBottom": 16,
-        "from": "#d1d1d2",
-        "range": 0.2
-       },
-       "/palette/iconFace/layers/1/params": {
+       "/palette/iconFace/layers/2/params": {
         "speed": 0,
         "scale": 2,
         "angle": 0,
@@ -9756,69 +9777,9 @@
         "sliceTop": 20,
         "sliceRight": 20,
         "sliceBottom": 20,
-        "from": "#d1d1d2",
-        "range": 0.2
-       }
-      }
-     },
-     {
-      "when": {
-       "transparency": "frosted"
-      },
-      "set": {
-       "/palette/textDim": {
-        "colour": "#36393e",
-        "tint": {
-         "id": "metal",
-         "l": -0.4849,
-         "dc": 0.0032,
-         "hue": 260.72
-        }
-       },
-       "/palette/textFaint": {
-        "colour": "#36393e",
-        "tint": {
-         "id": "metal",
-         "l": -0.4849,
-         "dc": 0.0032,
-         "hue": 260.72
-        }
-       },
-       "/palette/lyricRest": {
-        "colour": "#36393e",
-        "tint": {
-         "id": "metal",
-         "l": -0.4849,
-         "dc": 0.0032,
-         "hue": 260.72
-        }
-       },
-       "/scopes/title.account/textOnTitle": {
-        "colour": "#36393e",
-        "tint": {
-         "id": "metal",
-         "l": -0.4849,
-         "dc": 0.0032,
-         "hue": 260.72
-        }
-       },
-       "/scopes/bar.queue/textDim": {
-        "colour": "#36393e",
-        "tint": {
-         "id": "metal",
-         "l": -0.4849,
-         "dc": 0.0032,
-         "hue": 260.72
-        }
-       },
-       "/palette/highlight": {
-        "colour": "#003f4e",
-        "tint": {
-         "id": "amber",
-         "l": -0.4801,
-         "c": 1.0,
-         "h": 0.0
-        }
+        "src": "pictures/lens/tog-lens-press-green.png",
+        "from": "#1f4017",
+        "range": 1.0
        },
        "/scopes/flyout.filter/button/layers/2/params": {
         "speed": 0,
@@ -9864,122 +9825,6 @@
        }
       }
      },
-     "/scopes/title.account/textOnTitle": {
-      "id": "metal",
-      "l": -0.4695,
-      "dc": 0.003,
-      "hue": 260.72
-     },
-     "/scopes/bar.queue/textDim": {
-      "id": "metal",
-      "l": -0.4695,
-      "dc": 0.003,
-      "hue": 260.72
-     },
-     "/scrollbar": {
-      "id": "metal",
-      "l": -0.3552,
-      "dc": 0.0044,
-      "hue": 258.36
-     },
-     "/scrollbarThumb": {
-      "id": "metal",
-      "l": -0.3552,
-      "dc": 0.0044,
-      "hue": 258.36
-     },
-     "/page/layers/0": {
-      "id": "metal",
-      "l": -0.0503,
-      "dc": 0.0001,
-      "hue": 255.48
-     },
-     "/card/layers/1": {
-      "id": "metal",
-      "l": 0.0,
-      "dc": 0.0,
-      "hue": 255.48
-     },
-     "/cardSelected/layers/1": {
-      "id": "metal",
-      "l": 0.0,
-      "dc": 0.0,
-      "hue": 255.48
-     },
-     "/scopes/card/hover/layers/1": {
-      "id": "metal",
-      "l": 0.0,
-      "dc": 0.0,
-      "hue": 255.48
-     },
-     "/menu/layers/1": {
-      "id": "metal",
-      "l": 0.0464,
-      "dc": -0.0001,
-      "hue": 255.48
-     },
-     "/input/layers/1": {
-      "id": "metal",
-      "l": 0.1106,
-      "dc": -0.003,
-      "hue": 247.86
-     },
-     "/highlight": {
-      "id": "amber",
-      "l": -0.5065,
-      "c": 1.0,
-      "h": 0.0
-     },
-     "/tabLine": {
-      "id": "amber",
-      "l": -0.5065,
-      "c": 1.0,
-      "h": 0.0
-     },
-     "/lyricCurrent": {
-      "id": "amber",
-      "l": -0.5065,
-      "c": 1.0,
-      "h": 0.0
-     },
-     "/newDot": {
-      "id": "amber",
-      "l": -0.5065,
-      "c": 1.0,
-      "h": 0.0
-     },
-     "/graph": {
-      "id": "amber",
-      "l": -0.5065,
-      "c": 1.0,
-      "h": 0.0
-     },
-     "/scopes/card/hover::edge": {
-      "id": "amber",
-      "l": -0.5065,
-      "c": 1.0,
-      "h": 0.0
-     },
-     "/textOnActive": {
-      "id": "amber",
-      "l": -0.5065,
-      "c": 1.0,
-      "h": 0.0
-     },
-     "/titleGlyphActive": {
-      "id": "amber",
-      "l": -0.5065,
-      "c": 1.0,
-      "h": 0.0
-     },
-     "/cardSelected::edge": {
-      "id": "amber",
-      "l": -0.5065,
-      "c": 1.0,
-      "h": 0.0
-     }
-    },
-    "advanced": [
      {
       "set": {
        "/palette/textOnButton": "#1a1c1f",
@@ -10038,15 +9883,72 @@
          }
         ]
        },
-       "/palette/selected/layers/0": "#0d0e10",
        "/scopes/row/hover/layers/0": "#dfe1e4",
        "/scopes/queue/hover/layers/0": "#dfe1e4",
-       "/palette/cardSelected/layers/1/params/from": "#363a3e",
-       "/palette/cardSelected/layers/1/params/range": 0.1,
        "/palette/menu/layers/1/params/from": "#1f2124",
        "/palette/menu/layers/1/params/range": 0.1,
        "/palette/input/layers/1/params/from": "#0c0d10",
        "/palette/input/layers/1/params/range": 0.12,
+       "/palette/selected/layers/0": {
+        "colour": "#c7e8ce",
+        "tint": {
+         "id": "amber",
+         "l": 0.0035,
+         "c": 0.269,
+         "h": 0.0
+        }
+       },
+       "/palette/selected/layers/1": {
+        "colour": "#005426",
+        "tint": {
+         "id": "amber",
+         "l": -0.5065,
+         "c": 1.0,
+         "h": 0.0
+        },
+        "mask": "edge",
+        "maskDist": 1.0
+       },
+       "/scopes/row/selected/layers/0": {
+        "colour": "#c7e8ce",
+        "tint": {
+         "id": "amber",
+         "l": 0.0035,
+         "c": 0.269,
+         "h": 0.0
+        }
+       },
+       "/scopes/row/selected/layers/1": {
+        "colour": "#005426",
+        "tint": {
+         "id": "amber",
+         "l": -0.5065,
+         "c": 1.0,
+         "h": 0.0
+        },
+        "mask": "edge",
+        "maskDist": 1.0
+       },
+       "/scopes/queue/selected/layers/0": {
+        "colour": "#c7e8ce",
+        "tint": {
+         "id": "amber",
+         "l": 0.0035,
+         "c": 0.269,
+         "h": 0.0
+        }
+       },
+       "/scopes/queue/selected/layers/1": {
+        "colour": "#005426",
+        "tint": {
+         "id": "amber",
+         "l": -0.5065,
+         "c": 1.0,
+         "h": 0.0
+        },
+        "mask": "edge",
+        "maskDist": 1.0
+       },
        "/palette/card/layers/1/params": {
         "speed": 0,
         "scale": 2,
@@ -10066,6 +9968,20 @@
         "scale": 2,
         "angle": 0,
         "src": "pictures/light/card-hover.png",
+        "fit": 5,
+        "anchor": 4,
+        "sliceLeft": 32,
+        "sliceTop": 30,
+        "sliceRight": 18,
+        "sliceBottom": 18,
+        "from": "#c4c7cb",
+        "range": 0.06
+       },
+       "/palette/cardSelected/layers/1/params": {
+        "speed": 0,
+        "scale": 2,
+        "angle": 0,
+        "src": "pictures/light/card.png",
         "fit": 5,
         "anchor": 4,
         "sliceLeft": 32,
@@ -10896,6 +10812,33 @@
         "sliceBottom": 20,
         "from": "#d1d1d2",
         "range": 0.2
+       }
+      },
+      "add": {
+       "/palette/cardSelected/layers/-": {
+        "colour": "#c7e8ce",
+        "tint": {
+         "id": "amber",
+         "l": 0.0035,
+         "c": 0.269,
+         "h": 0.0
+        },
+        "source": "image",
+        "space": "item",
+        "params": {
+         "speed": 0,
+         "scale": 2,
+         "angle": 0,
+         "src": "pictures/light/card-panel.png",
+         "fit": 5,
+         "anchor": 4,
+         "sliceLeft": 32,
+         "sliceTop": 30,
+         "sliceRight": 18,
+         "sliceBottom": 18,
+         "from": "#e7e7e7",
+         "range": 1.0
+        }
        }
       }
      },

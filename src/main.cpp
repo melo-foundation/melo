@@ -104,6 +104,7 @@ static void onQuitSignal(int sig) {
 #endif
 #include "MeloUi.h"
 #include "PluginUiHost.h"
+#include "PluginSettingsOpen.h"
 #include "PluginUiHub.h"
 #include "PluginWindowHost.h"
 #include "PluginWindowsHub.h"
@@ -118,6 +119,9 @@ static void onQuitSignal(int sig) {
 #include "UiActivity.h"
 #ifndef Q_OS_WIN
 #include "AppImageUpdater.h"
+#include "DesktopEntry.h"
+#else
+#include "ReleaseCheck.h"
 #endif
 #include <memory>
 #include <utility>
@@ -674,6 +678,9 @@ int main(int argc, char** argv) {
     SettingsStore settings(&sidecar);
 #ifndef Q_OS_WIN
     AppImageUpdater updater(smoke ? QString() : AppImageUpdater::runningAppImage());
+    DesktopEntry appMenu(smoke ? QString() : AppImageUpdater::runningAppImage());
+#else
+    ReleaseCheck updater;
 #endif
     ThemeStore themeStore(&settings);
     PickBridge pickBridge;   // before the engine, so it outlives every binding reading it
@@ -831,10 +838,9 @@ int main(int argc, char** argv) {
     qml.rootContext()->setContextProperty("NodeSetup", &nodeSetup);
     qml.rootContext()->setContextProperty("Updater", &updater);   // Windows: ReleaseCheck, check-only
 #ifndef Q_OS_WIN
-    qml.rootContext()->setContextProperty("Updater", &updater);
+    qml.rootContext()->setContextProperty("AppMenu", &appMenu);
 #else
-    // the AppImage updater is Linux-only: QML reads a null Updater as "no updates here"
-    qml.rootContext()->setContextProperty("Updater", QVariant::fromValue<QObject*>(nullptr));
+    qml.rootContext()->setContextProperty("AppMenu", QVariant::fromValue<QObject*>(nullptr));
 #endif
     // non-empty on lite builds whose system GStreamer lacks pieces
     qml.rootContext()->setContextProperty("MELO_MISSING_GST", missingGst.join(", "));
@@ -1325,18 +1331,7 @@ int main(int argc, char** argv) {
             // hub would send plugin A's Run button into plugin B's entry.qml.
             pluginUiHub->add(id, host);
             QObject::connect(bridge->appObj(), &MeloUiApp::pluginSettingsRequested, qmlRoot,
-                             [qmlRoot, id] {
-                if (auto* sw = qmlRoot->findChild<QObject*>("settingsWin")) {
-                    sw->setProperty("tab", QStringLiteral("plugins"));
-                    QMetaObject::invokeMethod(sw, "open");
-                    // LAST, not first: both the tab change and open() reset the
-                    // settings window to the plugin LIST, so targeting the page
-                    // before them lands the user one screen short of where the
-                    // plugin's own control said it was going.
-                    QMetaObject::invokeMethod(sw, "openPluginSettings",
-                                              Q_ARG(QVariant, QVariant(id)));
-                }
-            });
+                             [qmlRoot, id] { meloOpenPluginSettings(qmlRoot, id); });
             // A plugin's windows get the FFT whatever melo's background is set
             // to; the host follows window visibility and releases on teardown.
             stack.windows = std::make_unique<PluginWindowHost>(host, bridge, mainWindow,

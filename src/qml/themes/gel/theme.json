@@ -1118,6 +1118,128 @@
                 }
             ]
         },
+        "primaryFace": {
+            "layers": [
+                {
+                    "colour": "#72bbbb",
+                    "params": {
+                        "ambient": 0.4,
+                        "angle": 0,
+                        "colours": [
+                        ],
+                        "edge": 2,
+                        "edgeAuto": 0,
+                        "height": 1.1,
+                        "inset": 0,
+                        "scale": 1,
+                        "sharpness": 32,
+                        "shine": 0.45,
+                        "speed": 0
+                    },
+                    "source": "bevel",
+                    "space": "item",
+                    "tint": {
+                        "c": 1.692,
+                        "h": -0.647,
+                        "id": "aqua",
+                        "l": -0.078
+                    }
+                },
+                {
+                    "colour": "#a3dddd",
+                    "mask": "core",
+                    "maskDist": 2,
+                    "tint": {
+                        "c": 1.368,
+                        "h": -0.237,
+                        "id": "aqua",
+                        "l": 0.036
+                    }
+                },
+                {
+                    "colour": "#31bcbc",
+                    "mask": "core",
+                    "maskDist": 2,
+                    "opacity": 0.28,
+                    "params": {
+                        "angle": 90,
+                        "colours": [
+                        ],
+                        "scale": 1,
+                        "speed": 0
+                    },
+                    "source": "gloss",
+                    "space": "item",
+                    "tint": {
+                        "c": 0.892,
+                        "h": 0.178,
+                        "id": "display",
+                        "l": -0.018
+                    }
+                }
+            ]
+        },
+        "primaryFacePress": {
+            "layers": [
+                {
+                    "colour": "#72bbbb",
+                    "params": {
+                        "ambient": 0.4,
+                        "angle": 0,
+                        "colours": [
+                        ],
+                        "edge": 2,
+                        "edgeAuto": 0,
+                        "height": 1.1,
+                        "inset": 1,
+                        "scale": 1,
+                        "sharpness": 32,
+                        "shine": 0.45,
+                        "speed": 0
+                    },
+                    "source": "bevel",
+                    "space": "item",
+                    "tint": {
+                        "c": 1.692,
+                        "h": -0.647,
+                        "id": "aqua",
+                        "l": -0.078
+                    }
+                },
+                {
+                    "colour": "#a3dddd",
+                    "mask": "core",
+                    "maskDist": 2,
+                    "tint": {
+                        "c": 1.368,
+                        "h": -0.237,
+                        "id": "aqua",
+                        "l": 0.036
+                    }
+                },
+                {
+                    "colour": "#31bcbc",
+                    "mask": "core",
+                    "maskDist": 2,
+                    "opacity": 0.28,
+                    "params": {
+                        "angle": 90,
+                        "colours": [
+                        ],
+                        "scale": 1,
+                        "speed": 0
+                    },
+                    "source": "gloss",
+                    "space": "item",
+                    "tint": {
+                        "c": 0.892,
+                        "h": 0.178,
+                        "id": "display",
+                        "l": -0.018
+                    }
+                }
+            ]
+        },
         "scrollbar": {
             "layers": [
                 {
@@ -1161,13 +1283,13 @@
         "scrollbarThumb": {
             "layers": [
                 {
-                    "colour": "#b9c3c3",
+                    "colour": "#72bbbb",
                     "params": {
                         "ambient": 0.4,
                         "angle": 45,
                         "colours": [
                         ],
-                        "edge": 1.5,
+                        "edge": 2,
                         "edgeAuto": 0,
                         "height": 1.1,
                         "inset": 0,
@@ -1179,21 +1301,80 @@
                     "source": "bevel",
                     "space": "item",
                     "tint": {
-                        "dc": 0.007,
-                        "hue": 196.938,
-                        "id": "silver",
-                        "l": -0.033
+                        "c": 1.692,
+                        "h": -0.647,
+                        "id": "aqua",
+                        "l": -0.078
                     }
                 },
                 {
-                    "colour": "#e5e7e7",
+                    "colour": "#a3dddd",
                     "mask": "core",
-                    "maskDist": 1.5,
+                    "maskDist": 2,
                     "tint": {
-                        "dc": -0.002,
-                        "hue": 197.12,
-                        "id": "silver",
-                        "l": 0.084
+                        "c": 1.368,
+                        "h": -0.237,
+                        "id": "aqua",
+                        "l": 0.036
+                    }
+                },
+                {
+                    "colour": "#dbf8f8",
+                    "mask": "core",
+                    "maskDist": 2,
+                    "opacity": 0.7,
+                    "params": {
+                        "angle": 0,
+                        "colours": [
+                            "#7fc5c6",
+                            "#e4fefe",
+                            "#a4e5e5",
+                            "#89d3d3",
+                            "#b0eaea"
+                        ],
+                        "fit": 1,
+                        "scale": 1,
+                        "speed": 0,
+                        "tints": [
+                            {
+                                "c": 1.63,
+                                "h": 0.612,
+                                "id": "aqua",
+                                "l": -0.044
+                            },
+                            {
+                                "c": 0.625,
+                                "h": 0.377,
+                                "id": "aqua",
+                                "l": 0.156
+                            },
+                            {
+                                "c": 1.511,
+                                "h": -0.315,
+                                "id": "aqua",
+                                "l": 0.056
+                            },
+                            {
+                                "c": 1.703,
+                                "h": -0.533,
+                                "id": "aqua",
+                                "l": -0.003
+                            },
+                            {
+                                "c": 1.359,
+                                "h": -0.188,
+                                "id": "aqua",
+                                "l": 0.076
+                            }
+                        ]
+                    },
+                    "source": "gradient",
+                    "space": "item",
+                    "tint": {
+                        "c": 0.698,
+                        "h": 0.318,
+                        "id": "aqua",
+                        "l": 0.136
                     }
                 }
             ]
@@ -1201,13 +1382,13 @@
         "scrollbarTrack": {
             "layers": [
                 {
-                    "colour": "#c5cccc",
+                    "colour": "#b7c5c5",
                     "params": {
                         "ambient": 0.4,
                         "angle": 45,
                         "colours": [
                         ],
-                        "edge": 1.5,
+                        "edge": 2,
                         "edgeAuto": 0,
                         "height": 1.1,
                         "inset": 1,
@@ -1219,21 +1400,21 @@
                     "source": "bevel",
                     "space": "item",
                     "tint": {
-                        "dc": 0.003,
-                        "hue": 197.01,
-                        "id": "silver",
-                        "l": -0.002
+                        "dc": 0.015,
+                        "hue": 196.855,
+                        "id": "field",
+                        "l": -0.187
                     }
                 },
                 {
-                    "colour": "#e5e7e7",
+                    "colour": "#ffffff",
                     "mask": "core",
-                    "maskDist": 1.5,
+                    "maskDist": 2,
                     "tint": {
-                        "dc": -0.002,
-                        "hue": 197.12,
-                        "id": "silver",
-                        "l": 0.084
+                        "dc": 0,
+                        "hue": 89.876,
+                        "id": "field",
+                        "l": 0
                     }
                 }
             ]
@@ -2814,6 +2995,42 @@
                         "id": "silver",
                         "l": 0.061
                     },
+                    "/primaryFace/layers/0": {
+                        "c": 0.442,
+                        "h": 1.194,
+                        "id": "aqua",
+                        "l": -0.126
+                    },
+                    "/primaryFace/layers/1": {
+                        "c": 0.787,
+                        "h": 0.296,
+                        "id": "aqua",
+                        "l": -0.048
+                    },
+                    "/primaryFace/layers/2": {
+                        "c": 1.395,
+                        "h": -0.274,
+                        "id": "display",
+                        "l": 0.166
+                    },
+                    "/primaryFacePress/layers/0": {
+                        "c": 0.442,
+                        "h": 1.194,
+                        "id": "aqua",
+                        "l": -0.126
+                    },
+                    "/primaryFacePress/layers/1": {
+                        "c": 0.787,
+                        "h": 0.296,
+                        "id": "aqua",
+                        "l": -0.048
+                    },
+                    "/primaryFacePress/layers/2": {
+                        "c": 1.395,
+                        "h": -0.274,
+                        "id": "display",
+                        "l": 0.166
+                    },
                     "/scrollbar/layers/0": {
                         "c": 2.835,
                         "h": 5.543,
@@ -2827,28 +3044,58 @@
                         "l": 0.056
                     },
                     "/scrollbarThumb/layers/0": {
-                        "c": 2.835,
-                        "h": 5.543,
-                        "id": "silver",
-                        "l": 0.217
+                        "c": 1.507,
+                        "h": 1.205,
+                        "id": "aqua",
+                        "l": 0.111
                     },
                     "/scrollbarThumb/layers/1": {
-                        "c": 0.647,
-                        "h": 9.156,
-                        "id": "silver",
-                        "l": 0.056
+                        "c": 0.787,
+                        "h": 0.296,
+                        "id": "aqua",
+                        "l": -0.048
+                    },
+                    "/scrollbarThumb/layers/2": {
+                        "c": 1.088,
+                        "h": 0.301,
+                        "id": "aqua",
+                        "l": 0.019
+                    },
+                    "/scrollbarThumb/layers/2/params/tints/0": {
+                        "c": 0.559,
+                        "h": 1.724,
+                        "id": "aqua",
+                        "l": -0.1
+                    },
+                    "/scrollbarThumb/layers/2/params/tints/1": {
+                        "c": 1.148,
+                        "h": 1.314,
+                        "id": "aqua",
+                        "l": 0.031
+                    },
+                    "/scrollbarThumb/layers/2/params/tints/2": {
+                        "c": 0.851,
+                        "h": 1.769,
+                        "id": "aqua",
+                        "l": -0.036
+                    },
+                    "/scrollbarThumb/layers/2/params/tints/3": {
+                        "c": 0.659,
+                        "h": 1.304,
+                        "id": "aqua",
+                        "l": -0.078
+                    },
+                    "/scrollbarThumb/layers/2/params/tints/4": {
+                        "c": 0.91,
+                        "h": -0.377,
+                        "id": "aqua",
+                        "l": -0.02
                     },
                     "/scrollbarTrack/layers/0": {
-                        "c": 1.587,
-                        "h": 4.779,
-                        "id": "silver",
-                        "l": -0.003
-                    },
-                    "/scrollbarTrack/layers/1": {
-                        "c": 0.647,
-                        "h": 9.156,
-                        "id": "silver",
-                        "l": 0.056
+                        "dc": 0.013,
+                        "hue": 233.508,
+                        "id": "field",
+                        "l": -0.096
                     },
                     "/scrubberKnob/layers/0": {
                         "c": 2.835,
@@ -3948,6 +4195,42 @@
                         "id": "silver",
                         "l": 0.063
                     },
+                    "/primaryFace/layers/0": {
+                        "dc": 0,
+                        "hue": 89.876,
+                        "id": "aqua",
+                        "l": -0.125
+                    },
+                    "/primaryFace/layers/1": {
+                        "dc": 0,
+                        "hue": 89.876,
+                        "id": "aqua",
+                        "l": -0.044
+                    },
+                    "/primaryFace/layers/2": {
+                        "dc": 0,
+                        "hue": 89.876,
+                        "id": "display",
+                        "l": 0.045
+                    },
+                    "/primaryFacePress/layers/0": {
+                        "dc": 0,
+                        "hue": 89.876,
+                        "id": "aqua",
+                        "l": -0.125
+                    },
+                    "/primaryFacePress/layers/1": {
+                        "dc": 0,
+                        "hue": 89.876,
+                        "id": "aqua",
+                        "l": -0.044
+                    },
+                    "/primaryFacePress/layers/2": {
+                        "dc": 0,
+                        "hue": 89.876,
+                        "id": "display",
+                        "l": 0.045
+                    },
                     "/scrollbar/layers/0": {
                         "dc": 0,
                         "hue": 89.876,
@@ -3963,26 +4246,56 @@
                     "/scrollbarThumb/layers/0": {
                         "dc": 0,
                         "hue": 89.876,
-                        "id": "silver",
-                        "l": 0.215
+                        "id": "aqua",
+                        "l": 0.111
                     },
                     "/scrollbarThumb/layers/1": {
                         "dc": 0,
                         "hue": 89.876,
-                        "id": "silver",
-                        "l": 0.058
+                        "id": "aqua",
+                        "l": -0.044
+                    },
+                    "/scrollbarThumb/layers/2": {
+                        "dc": 0,
+                        "hue": 89.876,
+                        "id": "aqua",
+                        "l": 0.021
+                    },
+                    "/scrollbarThumb/layers/2/params/tints/0": {
+                        "dc": 0,
+                        "hue": 89.876,
+                        "id": "aqua",
+                        "l": -0.1
+                    },
+                    "/scrollbarThumb/layers/2/params/tints/1": {
+                        "dc": 0,
+                        "hue": 89.876,
+                        "id": "aqua",
+                        "l": 0.034
+                    },
+                    "/scrollbarThumb/layers/2/params/tints/2": {
+                        "dc": 0,
+                        "hue": 89.876,
+                        "id": "aqua",
+                        "l": -0.035
+                    },
+                    "/scrollbarThumb/layers/2/params/tints/3": {
+                        "dc": 0,
+                        "hue": 89.876,
+                        "id": "aqua",
+                        "l": -0.073
+                    },
+                    "/scrollbarThumb/layers/2/params/tints/4": {
+                        "dc": 0,
+                        "hue": 89.876,
+                        "id": "aqua",
+                        "l": -0.018
                     },
                     "/scrollbarTrack/layers/0": {
                         "dc": 0,
                         "hue": 89.876,
-                        "id": "silver",
-                        "l": 0
-                    },
-                    "/scrollbarTrack/layers/1": {
-                        "dc": 0,
-                        "hue": 89.876,
-                        "id": "silver",
-                        "l": 0.058
+                        "id": "field",
+                        "l": -0.092
                     },
                     "/scrubber": {
                         "dc": 0,
@@ -4924,6 +5237,42 @@
                         "id": "silver",
                         "l": 0.062
                     },
+                    "/primaryFace/layers/0": {
+                        "c": 0.433,
+                        "h": -1.126,
+                        "id": "aqua",
+                        "l": -0.127
+                    },
+                    "/primaryFace/layers/1": {
+                        "c": 0.805,
+                        "h": -0.178,
+                        "id": "aqua",
+                        "l": -0.049
+                    },
+                    "/primaryFace/layers/2": {
+                        "c": 1.177,
+                        "h": 0.418,
+                        "id": "display",
+                        "l": 0.08
+                    },
+                    "/primaryFacePress/layers/0": {
+                        "c": 0.433,
+                        "h": -1.126,
+                        "id": "aqua",
+                        "l": -0.127
+                    },
+                    "/primaryFacePress/layers/1": {
+                        "c": 0.805,
+                        "h": -0.178,
+                        "id": "aqua",
+                        "l": -0.049
+                    },
+                    "/primaryFacePress/layers/2": {
+                        "c": 1.177,
+                        "h": 0.418,
+                        "id": "display",
+                        "l": 0.08
+                    },
                     "/scrollbar/layers/0": {
                         "c": 2.419,
                         "h": 9.749,
@@ -4937,28 +5286,58 @@
                         "l": 0.06
                     },
                     "/scrollbarThumb/layers/0": {
-                        "c": 2.419,
-                        "h": 9.749,
-                        "id": "silver",
-                        "l": 0.217
+                        "c": 1.496,
+                        "h": -1.011,
+                        "id": "aqua",
+                        "l": 0.111
                     },
                     "/scrollbarThumb/layers/1": {
-                        "c": 0.421,
-                        "h": -6.967,
-                        "id": "silver",
-                        "l": 0.06
+                        "c": 0.805,
+                        "h": -0.178,
+                        "id": "aqua",
+                        "l": -0.049
+                    },
+                    "/scrollbarThumb/layers/2": {
+                        "c": 0.895,
+                        "h": 1.199,
+                        "id": "aqua",
+                        "l": 0.019
+                    },
+                    "/scrollbarThumb/layers/2/params/tints/0": {
+                        "c": 0.553,
+                        "h": -0.796,
+                        "id": "aqua",
+                        "l": -0.102
+                    },
+                    "/scrollbarThumb/layers/2/params/tints/1": {
+                        "c": 0.476,
+                        "h": 2.558,
+                        "id": "aqua",
+                        "l": 0.033
+                    },
+                    "/scrollbarThumb/layers/2/params/tints/2": {
+                        "c": 0.88,
+                        "h": 0.126,
+                        "id": "aqua",
+                        "l": -0.035
+                    },
+                    "/scrollbarThumb/layers/2/params/tints/3": {
+                        "c": 0.673,
+                        "h": -0.186,
+                        "id": "aqua",
+                        "l": -0.078
+                    },
+                    "/scrollbarThumb/layers/2/params/tints/4": {
+                        "c": 0.909,
+                        "h": -0.763,
+                        "id": "aqua",
+                        "l": -0.023
                     },
                     "/scrollbarTrack/layers/0": {
-                        "c": 1.376,
-                        "h": 0.992,
-                        "id": "silver",
-                        "l": -0.001
-                    },
-                    "/scrollbarTrack/layers/1": {
-                        "c": 0.421,
-                        "h": -6.967,
-                        "id": "silver",
-                        "l": 0.06
+                        "dc": 0.01,
+                        "hue": 194.769,
+                        "id": "field",
+                        "l": -0.098
                     },
                     "/scrubberKnob/layers/0": {
                         "c": 2.419,
@@ -5882,6 +6261,42 @@
                         "id": "silver",
                         "l": 0.063
                     },
+                    "/primaryFace/layers/0": {
+                        "c": 0.542,
+                        "h": 2.461,
+                        "id": "aqua",
+                        "l": -0.127
+                    },
+                    "/primaryFace/layers/1": {
+                        "c": 0.976,
+                        "h": -3.097,
+                        "id": "aqua",
+                        "l": -0.048
+                    },
+                    "/primaryFace/layers/2": {
+                        "c": 1.207,
+                        "h": -0.121,
+                        "id": "display",
+                        "l": 0.099
+                    },
+                    "/primaryFacePress/layers/0": {
+                        "c": 0.542,
+                        "h": 2.461,
+                        "id": "aqua",
+                        "l": -0.127
+                    },
+                    "/primaryFacePress/layers/1": {
+                        "c": 0.976,
+                        "h": -3.097,
+                        "id": "aqua",
+                        "l": -0.048
+                    },
+                    "/primaryFacePress/layers/2": {
+                        "c": 1.207,
+                        "h": -0.121,
+                        "id": "display",
+                        "l": 0.099
+                    },
                     "/scrollbar/layers/0": {
                         "c": 2.799,
                         "h": -8.005,
@@ -5895,28 +6310,58 @@
                         "l": 0.06
                     },
                     "/scrollbarThumb/layers/0": {
-                        "c": 2.799,
-                        "h": -8.005,
-                        "id": "silver",
-                        "l": 0.22
+                        "c": 1.859,
+                        "h": -2.11,
+                        "id": "aqua",
+                        "l": 0.112
                     },
                     "/scrollbarThumb/layers/1": {
-                        "c": 0.648,
-                        "h": -0.719,
-                        "id": "silver",
-                        "l": 0.06
+                        "c": 0.976,
+                        "h": -3.097,
+                        "id": "aqua",
+                        "l": -0.048
+                    },
+                    "/scrollbarThumb/layers/2": {
+                        "c": 1.001,
+                        "h": -4.014,
+                        "id": "aqua",
+                        "l": 0.019
+                    },
+                    "/scrollbarThumb/layers/2/params/tints/0": {
+                        "c": 0.675,
+                        "h": -3.255,
+                        "id": "aqua",
+                        "l": -0.102
+                    },
+                    "/scrollbarThumb/layers/2/params/tints/1": {
+                        "c": 0.531,
+                        "h": -4.704,
+                        "id": "aqua",
+                        "l": 0.032
+                    },
+                    "/scrollbarThumb/layers/2/params/tints/2": {
+                        "c": 1.046,
+                        "h": -1.612,
+                        "id": "aqua",
+                        "l": -0.035
+                    },
+                    "/scrollbarThumb/layers/2/params/tints/3": {
+                        "c": 0.827,
+                        "h": -1.754,
+                        "id": "aqua",
+                        "l": -0.075
+                    },
+                    "/scrollbarThumb/layers/2/params/tints/4": {
+                        "c": 1.116,
+                        "h": -1.565,
+                        "id": "aqua",
+                        "l": -0.022
                     },
                     "/scrollbarTrack/layers/0": {
-                        "c": 1.785,
-                        "h": -14.974,
-                        "id": "silver",
-                        "l": 0
-                    },
-                    "/scrollbarTrack/layers/1": {
-                        "c": 0.648,
-                        "h": -0.719,
-                        "id": "silver",
-                        "l": 0.06
+                        "dc": 0.01,
+                        "hue": 194.769,
+                        "id": "field",
+                        "l": -0.098
                     },
                     "/scrubberKnob/layers/0": {
                         "c": 2.799,
@@ -6840,6 +7285,42 @@
                         "id": "silver",
                         "l": 0.063
                     },
+                    "/primaryFace/layers/0": {
+                        "c": 0.416,
+                        "h": -1.296,
+                        "id": "aqua",
+                        "l": -0.129
+                    },
+                    "/primaryFace/layers/1": {
+                        "c": 0.765,
+                        "h": -1.068,
+                        "id": "aqua",
+                        "l": -0.049
+                    },
+                    "/primaryFace/layers/2": {
+                        "c": 1.622,
+                        "h": -0.237,
+                        "id": "display",
+                        "l": 0.24
+                    },
+                    "/primaryFacePress/layers/0": {
+                        "c": 0.416,
+                        "h": -1.296,
+                        "id": "aqua",
+                        "l": -0.129
+                    },
+                    "/primaryFacePress/layers/1": {
+                        "c": 0.765,
+                        "h": -1.068,
+                        "id": "aqua",
+                        "l": -0.049
+                    },
+                    "/primaryFacePress/layers/2": {
+                        "c": 1.622,
+                        "h": -0.237,
+                        "id": "display",
+                        "l": 0.24
+                    },
                     "/scrollbar/layers/0": {
                         "c": 2.784,
                         "h": 1.7,
@@ -6853,28 +7334,58 @@
                         "l": 0.059
                     },
                     "/scrollbarThumb/layers/0": {
-                        "c": 2.784,
-                        "h": 1.7,
-                        "id": "silver",
-                        "l": 0.22
+                        "c": 1.456,
+                        "h": -1.591,
+                        "id": "aqua",
+                        "l": 0.112
                     },
                     "/scrollbarThumb/layers/1": {
-                        "c": 0.645,
-                        "h": 12.409,
-                        "id": "silver",
-                        "l": 0.059
+                        "c": 0.765,
+                        "h": -1.068,
+                        "id": "aqua",
+                        "l": -0.049
+                    },
+                    "/scrollbarThumb/layers/2": {
+                        "c": 1.07,
+                        "h": -0.832,
+                        "id": "aqua",
+                        "l": 0.019
+                    },
+                    "/scrollbarThumb/layers/2/params/tints/0": {
+                        "c": 0.524,
+                        "h": -1.296,
+                        "id": "aqua",
+                        "l": -0.104
+                    },
+                    "/scrollbarThumb/layers/2/params/tints/1": {
+                        "c": 1.145,
+                        "h": -0.167,
+                        "id": "aqua",
+                        "l": 0.033
+                    },
+                    "/scrollbarThumb/layers/2/params/tints/2": {
+                        "c": 0.809,
+                        "h": -1.804,
+                        "id": "aqua",
+                        "l": -0.037
+                    },
+                    "/scrollbarThumb/layers/2/params/tints/3": {
+                        "c": 0.655,
+                        "h": -1.429,
+                        "id": "aqua",
+                        "l": -0.074
+                    },
+                    "/scrollbarThumb/layers/2/params/tints/4": {
+                        "c": 0.888,
+                        "h": -0.826,
+                        "id": "aqua",
+                        "l": -0.022
                     },
                     "/scrollbarTrack/layers/0": {
-                        "c": 1.471,
-                        "h": 3.559,
-                        "id": "silver",
-                        "l": -0.003
-                    },
-                    "/scrollbarTrack/layers/1": {
-                        "c": 0.645,
-                        "h": 12.409,
-                        "id": "silver",
-                        "l": 0.059
+                        "dc": 0.01,
+                        "hue": 194.769,
+                        "id": "field",
+                        "l": -0.098
                     },
                     "/scrubberKnob/layers/0": {
                         "c": 2.784,
@@ -7798,6 +8309,42 @@
                         "id": "silver",
                         "l": 0.064
                     },
+                    "/primaryFace/layers/0": {
+                        "c": 0.676,
+                        "h": -1.181,
+                        "id": "aqua",
+                        "l": -0.125
+                    },
+                    "/primaryFace/layers/1": {
+                        "c": 1.194,
+                        "h": -0.447,
+                        "id": "aqua",
+                        "l": -0.049
+                    },
+                    "/primaryFace/layers/2": {
+                        "c": 0.997,
+                        "h": 0.197,
+                        "id": "display",
+                        "l": 0.019
+                    },
+                    "/primaryFacePress/layers/0": {
+                        "c": 0.676,
+                        "h": -1.181,
+                        "id": "aqua",
+                        "l": -0.125
+                    },
+                    "/primaryFacePress/layers/1": {
+                        "c": 1.194,
+                        "h": -0.447,
+                        "id": "aqua",
+                        "l": -0.049
+                    },
+                    "/primaryFacePress/layers/2": {
+                        "c": 0.997,
+                        "h": 0.197,
+                        "id": "display",
+                        "l": 0.019
+                    },
                     "/scrollbar/layers/0": {
                         "c": 1.937,
                         "h": 2.363,
@@ -7811,28 +8358,58 @@
                         "l": 0.06
                     },
                     "/scrollbarThumb/layers/0": {
-                        "c": 1.937,
-                        "h": 2.363,
-                        "id": "silver",
-                        "l": 0.221
+                        "c": 2.307,
+                        "h": -0.539,
+                        "id": "aqua",
+                        "l": 0.113
                     },
                     "/scrollbarThumb/layers/1": {
-                        "c": 0.583,
-                        "h": 2.03,
-                        "id": "silver",
-                        "l": 0.06
+                        "c": 1.194,
+                        "h": -0.447,
+                        "id": "aqua",
+                        "l": -0.049
+                    },
+                    "/scrollbarThumb/layers/2": {
+                        "c": 1.06,
+                        "h": 0.718,
+                        "id": "aqua",
+                        "l": 0.021
+                    },
+                    "/scrollbarThumb/layers/2/params/tints/0": {
+                        "c": 0.822,
+                        "h": 1.827,
+                        "id": "aqua",
+                        "l": -0.102
+                    },
+                    "/scrollbarThumb/layers/2/params/tints/1": {
+                        "c": 0.543,
+                        "h": 2.502,
+                        "id": "aqua",
+                        "l": 0.034
+                    },
+                    "/scrollbarThumb/layers/2/params/tints/2": {
+                        "c": 1.287,
+                        "h": -0.369,
+                        "id": "aqua",
+                        "l": -0.036
+                    },
+                    "/scrollbarThumb/layers/2/params/tints/3": {
+                        "c": 1.005,
+                        "h": 0.975,
+                        "id": "aqua",
+                        "l": -0.076
+                    },
+                    "/scrollbarThumb/layers/2/params/tints/4": {
+                        "c": 1.395,
+                        "h": 0.068,
+                        "id": "aqua",
+                        "l": -0.019
                     },
                     "/scrollbarTrack/layers/0": {
-                        "c": 1.23,
-                        "h": -3.879,
-                        "id": "silver",
-                        "l": 0.001
-                    },
-                    "/scrollbarTrack/layers/1": {
-                        "c": 0.583,
-                        "h": 2.03,
-                        "id": "silver",
-                        "l": 0.06
+                        "dc": 0.01,
+                        "hue": 194.769,
+                        "id": "field",
+                        "l": -0.098
                     },
                     "/scrubberKnob/layers/0": {
                         "c": 1.937,
@@ -8929,6 +9506,12 @@
                 "right": 10,
                 "top": 0
             },
+            "maximized": {
+                "title": {
+                    "bottom": 3,
+                    "top": 3
+                }
+            },
             "menu": 6,
             "miniPlayer": {
                 "bottom": 6,
@@ -8976,10 +9559,10 @@
                 "top": 2
             },
             "title": {
-                "bottom": 0,
+                "bottom": 1,
                 "left": 1,
                 "right": -1,
-                "top": 6
+                "top": 5
             },
             "toast": {
                 "bottom": 6,
@@ -9032,7 +9615,7 @@
         "pageCorners": "none",
         "pageTabs": "button",
         "scrollbarGrip": "none",
-        "scrollbarWidth": 0,
+        "scrollbarWidth": 14,
         "scrollbars": "slider",
         "scrubberHover": "still",
         "scrubberKnobAspect": 1,

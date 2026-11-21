@@ -1,4 +1,5 @@
 #include <QtTest>
+#include <QDataStream>
 #include <QElapsedTimer>
 #include <QFile>
 #include <QRegularExpression>
@@ -517,6 +518,40 @@ private slots:
             QTest::qWait(2500);
             QCOMPARE(errors.count(), 1);
             QCOMPARE(server.requests.loadRelaxed(), 3);   // one replacement, no loop
+        }
+        SourceDeck::joinAllTeardowns();
+    }
+
+    // A seek to the end lands on the end: the track ends once, and the seek is
+    // not taken for a stalled stream.
+    void aSeekToTheEndEndsTheTrack() {
+        // 5 s of 16-bit mono silence at 22.05 kHz: a WAV ends a seek to its length without a buffer
+        if (!tempDir_) tempDir_ = std::make_unique<QTemporaryDir>();
+        const QString fixture = tempDir_->filePath(QStringLiteral("five.wav"));
+        {
+            QFile f(fixture);
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            const quint32 rate = 22050, bytes = rate * 2 * 5;
+            QDataStream d(&f);
+            d.setByteOrder(QDataStream::LittleEndian);
+            f.write("RIFF"); d << quint32(36 + bytes); f.write("WAVEfmt ");
+            d << quint32(16) << quint16(1) << quint16(1) << rate << quint32(rate * 2) << quint16(2) << quint16(16);
+            f.write("data"); d << bytes;
+            f.write(QByteArray(int(bytes), '\0'));
+        }
+        {
+            auto eng = makeEngine();
+            QSignalSpy errors(eng.get(), &AudioEngine::pipelineError);
+            QSignalSpy ended(eng.get(), &AudioEngine::trackEnded);
+            eng->setSeekTimeoutMs(1000);
+            eng->loadTrack(fixture);
+            QTRY_VERIFY_WITH_TIMEOUT(eng->position() > 0.3, 5000);
+            eng->seekTo(5.0);
+            QTRY_COMPARE_WITH_TIMEOUT(ended.count(), 1, 3000);
+            QTRY_VERIFY_WITH_TIMEOUT(!eng->seekPending(), 1000);
+            QTest::qWait(2500);
+            QVERIFY2(errors.isEmpty(), errors.isEmpty() ? "" : qPrintable(errors.first().first().toString()));
+            QCOMPARE(ended.count(), 1);
         }
         SourceDeck::joinAllTeardowns();
     }
