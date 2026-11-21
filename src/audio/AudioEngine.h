@@ -12,6 +12,7 @@
 #include <atomic>
 #include <cmath>
 #include <memory>
+#include <string>
 #include <vector>
 
 class PcmQueue;
@@ -73,6 +74,12 @@ public:
     // claims: the two drifting apart is silence with the play button lit
     bool pipelinePlaying() const;
     GstElement* audibleSink() const { return audibleSink_; }   // what the speakers get
+    // The output: a device's sink (floating ref taken), or null for the system default.
+    // Mid-track it waits for the output branch to idle, so the position carries on.
+    // False when the sink will not open; the current output stays.
+    bool useOutput(GstElement* sink);
+    bool outputSwapPending() const { return swapProbe_ != 0; }
+    GstElement* outputDevice() const { return audibleReal_; }   // the sink itself, inside its convert
     void setBalance(double v);            // -1 left .. 0 centre .. +1 right
     double position() const;              // current-track seconds (or -1)
     double mixerPositionSeconds() const;  // master timeline (diagnostics)
@@ -122,6 +129,25 @@ signals:
 private:
     static GstFlowReturn onNewSample(GstAppSink* sink, gpointer user);
     void buildPipeline();
+    void watchSink();
+    void logSink();
+    void swapSink();
+    void installSink(GstElement* upstream, GstElement* next);
+    GstElement* makeDefaultSink() const;
+    void connectVolumeNotify();
+    void finishOutputSwap();
+    static void markSwapReady(AudioEngine* e);
+    bool fromSink(GstObject* src) const;
+    enum class DefaultSink { Pulse, Fake, Auto };
+    DefaultSink defaultSink_ = DefaultSink::Auto;
+    GstElement* pendingSink_ = nullptr;   // the chosen output, until the branch idles
+    GstPad* swapPad_ = nullptr;           // the branch's pad into the sink, blocked for the swap
+    gulong swapProbe_ = 0, idleProbe_ = 0;
+    std::atomic<bool> swapReady_{false}, idleFired_{false};
+    std::string sinkLogged_;
+    QSet<QByteArray> failedSinks_;   // factories that would not start this run
+    bool sinkStarted_ = false;       // the audible sink reached PAUSED since the last NULL reset
+    bool swapSinkPending_ = false;
     std::unique_ptr<SourceDeck> makeDeck(const QString& pathOrUri, bool deferLink = false);
     void onFadeTick();
     void seekToDecks(double seconds, bool cutFade);
@@ -213,7 +239,8 @@ private:
     OutputLead outputLeadParts() const;
     void logOutputLeadOnce();
     GstElement* audioQueue_  = nullptr;
-    GstElement* audibleSink_ = nullptr;   // pulsesink, fakesink or autoaudiosink
+    GstElement* audibleSink_ = nullptr;   // pulsesink, fakesink or autoaudiosink, or a bin of convert and sink
+    GstElement* audibleReal_ = nullptr;   // the sink element in audibleSink_
     int videoSyncMs_ = 0;
     bool outputLeadLogged_ = false;
 };

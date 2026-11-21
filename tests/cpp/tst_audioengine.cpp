@@ -19,6 +19,28 @@
 #include "SourceDeck.h"
 #include "VideoDeck.h"
 
+// A fakesink standing in for a device's sink, counting what reaches it.
+struct CountingSink {
+    GstElement* el = nullptr;
+    std::shared_ptr<std::atomic<int>> buffers = std::make_shared<std::atomic<int>>(0);
+    explicit CountingSink(GstElement* e) : el(e) {
+        gst_object_ref(el);   // the test's own; the engine takes the floating one
+        GstPad* pad = gst_element_get_static_pad(el, "sink");
+        using Count = std::shared_ptr<std::atomic<int>>;
+        gst_pad_add_probe(pad, GST_PAD_PROBE_TYPE_BUFFER, [](GstPad*, GstPadProbeInfo*, gpointer n) {
+            (*static_cast<Count*>(n))->fetch_add(1);
+            return GST_PAD_PROBE_OK;
+        }, new Count(buffers), [](gpointer n) { delete static_cast<Count*>(n); });
+        gst_object_unref(pad);
+    }
+    ~CountingSink() { gst_object_unref(el); }
+    static GstElement* fake() {
+        GstElement* e = gst_element_factory_make("fakesink", nullptr);
+        g_object_set(e, "sync", TRUE, nullptr);
+        return e;
+    }
+};
+
 // A stream whose second request (the first seek) is never answered; every
 // other request gets its range. Own thread, since a seek may wait on the
 // source from the calling thread.
@@ -242,6 +264,162 @@ private slots:
         }
     }
 
+    // A Windows shared-mode device takes only its mix format; SteelSeries
+    // Sonar's virtual devices run 8 channels at 96 kHz.
+    void aDeviceThatTakesOnlyItsOwnFormatPlays_data() {
+        QTest::addColumn<QString>("caps");
+        QTest::newRow("7.1 at 96 kHz") << QStringLiteral(
+            "audio/x-raw,format=F32LE,rate=96000,channels=8,channel-mask=(bitmask)0xc3f,layout=interleaved");
+        QTest::newRow("stereo at 44.1 kHz") << QStringLiteral(
+            "audio/x-raw,format=S16LE,rate=44100,channels=2,layout=interleaved");
+        QTest::newRow("7.1, 24 bits in 32, at 96 kHz") << QStringLiteral(
+            "audio/x-raw,format=S24_32LE,rate=96000,channels=8,channel-mask=(bitmask)0xc3f,layout=interleaved");
+        QTest::newRow("7.1 at 48 kHz") << QStringLiteral(
+            "audio/x-raw,format=S32LE,rate=48000,channels=8,channel-mask=(bitmask)0xc3f,layout=interleaved");
+        QTest::newRow("mono at 48 kHz") << QStringLiteral(
+            "audio/x-raw,format=F32LE,rate=48000,channels=1,layout=interleaved");
+    }
+    void aDeviceThatTakesOnlyItsOwnFormatPlays() {
+        QFETCH(QString, caps);
+        const QString fixture = makeSeekFixture();
+        QVERIFY2(!fixture.isEmpty(), "could not create the WebM/Opus seek fixture");
+        qputenv("MELO_FAKE_SINK_CAPS", caps.toUtf8());
+        auto eng = makeEngine();
+        qunsetenv("MELO_FAKE_SINK_CAPS");
+        QSignalSpy errors(eng.get(), &AudioEngine::pipelineError);
+        eng->loadTrack(fixture);
+        QTRY_VERIFY_WITH_TIMEOUT(eng->position() > 1.0 || !errors.isEmpty(), 6000);
+        QVERIFY2(errors.isEmpty(), errors.isEmpty() ? "" : qPrintable(errors.first().first().toString()));
+        eng.reset();
+        SourceDeck::joinAllTeardowns();
+    }
+
+    // A sink that will not start gives way to the next one on the following track.
+    void aSinkThatWillNotStartIsReplaced() {
+        if (!have("fakeaudiosink")) QSKIP("fakeaudiosink missing");
+        const QString fixture = makeSeekFixture();
+        QVERIFY2(!fixture.isEmpty(), "could not create the WebM/Opus seek fixture");
+        qputenv("MELO_FAKE_SINK_FAILS", "1");
+        qputenv("MELO_SINK_FALLBACKS", "fakesink,fakeaudiosink");
+        auto eng = makeEngine();
+        qunsetenv("MELO_FAKE_SINK_FAILS");
+        QSignalSpy errors(eng.get(), &AudioEngine::pipelineError);
+        eng->loadTrack(fixture);
+        QTRY_VERIFY_WITH_TIMEOUT(!errors.isEmpty(), 5000);
+        eng->loadTrack(fixture);
+        QTRY_VERIFY_WITH_TIMEOUT(eng->position() > 1.0, 6000);
+        QCOMPARE(errors.size(), 1);
+        qunsetenv("MELO_SINK_FALLBACKS");
+        eng.reset();
+        SourceDeck::joinAllTeardowns();
+    }
+
+    // A new device mid-track: the track plays on from where it was, on the new sink.
+    void aDeviceChosenMidTrackTakesOverWithoutLosingThePlace() {
+        const QString fixture = makeSeekFixture();
+        QVERIFY2(!fixture.isEmpty(), "could not create the WebM/Opus seek fixture");
+        auto eng = makeEngine();
+        QSignalSpy errors(eng.get(), &AudioEngine::pipelineError);
+        eng->loadTrack(fixture);
+        QTRY_VERIFY_WITH_TIMEOUT(eng->position() > 1.5, 6000);
+        const double before = eng->position();
+        GstElement* old = eng->audibleSink();
+
+        CountingSink a(CountingSink::fake());
+        QVERIFY(eng->useOutput(a.el));
+        QTRY_VERIFY_WITH_TIMEOUT(!eng->outputSwapPending(), 2000);
+        QCOMPARE(eng->outputDevice(), a.el);
+        QVERIFY(GST_OBJECT_PARENT(eng->audibleSink()) != nullptr);
+        QTRY_VERIFY_WITH_TIMEOUT(a.buffers->load() > 20, 3000);
+        QVERIFY(eng->position() >= before);
+        QTRY_VERIFY_WITH_TIMEOUT(eng->position() > before + 0.5, 3000);
+        QVERIFY(eng->audibleSink() != old);
+
+        // a device that takes one format only: the branch converts for it
+        GstElement* s16 = gst_element_factory_make("appsink", nullptr);
+        GstCaps* caps = gst_caps_from_string("audio/x-raw,format=S16LE,rate=44100,channels=2,layout=interleaved");
+        g_object_set(s16, "caps", caps, "sync", TRUE, "max-buffers", 1u, "drop", TRUE, nullptr);
+        gst_caps_unref(caps);
+        CountingSink b(s16);
+        const double mid = eng->position();
+        QVERIFY(eng->useOutput(b.el));
+        QTRY_VERIFY_WITH_TIMEOUT(b.buffers->load() > 20, 3000);
+        QVERIFY(GST_OBJECT_PARENT(GST_OBJECT_PARENT(a.el)) == nullptr);   // the old sink left the pipeline
+        QTRY_VERIFY_WITH_TIMEOUT(eng->position() > mid + 0.5, 3000);
+
+        // back to the system default
+        QVERIFY(eng->useOutput(nullptr));
+        QTRY_VERIFY_WITH_TIMEOUT(!eng->outputSwapPending(), 2000);
+        QVERIFY(eng->outputDevice() != b.el);
+        const double last = eng->position();
+        QTRY_VERIFY_WITH_TIMEOUT(eng->position() > last + 0.5, 3000);
+        QVERIFY2(errors.isEmpty(), errors.isEmpty() ? "" : qPrintable(errors.first().first().toString()));
+        eng.reset();
+        SourceDeck::joinAllTeardowns();
+    }
+
+    // Paused, the device changes at once in the setting and on the next buffer in the sink.
+    void aDeviceChosenWhilePausedPlaysOnResume() {
+        const QString fixture = makeSeekFixture();
+        QVERIFY2(!fixture.isEmpty(), "could not create the WebM/Opus seek fixture");
+        auto eng = makeEngine();
+        QSignalSpy errors(eng.get(), &AudioEngine::pipelineError);
+        eng->loadTrack(fixture);
+        QTRY_VERIFY_WITH_TIMEOUT(eng->position() > 1.0, 6000);
+        eng->setPaused(true);
+        QTest::qWait(200);
+        const double held = eng->position();
+        CountingSink a(CountingSink::fake());
+        QVERIFY(eng->useOutput(a.el));
+        QTest::qWait(200);
+        QVERIFY(std::abs(eng->position() - held) < 0.25);
+        eng->setPaused(false);
+        QTRY_VERIFY_WITH_TIMEOUT(!eng->outputSwapPending(), 2000);
+        QCOMPARE(eng->outputDevice(), a.el);
+        QTRY_VERIFY_WITH_TIMEOUT(a.buffers->load() > 20, 3000);
+        QTRY_VERIFY_WITH_TIMEOUT(eng->position() > held + 0.5, 3000);
+        QVERIFY(errors.isEmpty());
+        eng.reset();
+        SourceDeck::joinAllTeardowns();
+    }
+
+    // Chosen before anything plays: the first track starts on it.
+    void aDeviceChosenBeforePlayingIsWhereTheFirstTrackPlays() {
+        const QString fixture = makeSeekFixture();
+        QVERIFY2(!fixture.isEmpty(), "could not create the WebM/Opus seek fixture");
+        auto eng = makeEngine();
+        CountingSink a(CountingSink::fake());
+        QVERIFY(eng->useOutput(a.el));
+        QVERIFY(!eng->outputSwapPending());
+        QCOMPARE(eng->outputDevice(), a.el);
+        QSignalSpy errors(eng.get(), &AudioEngine::pipelineError);
+        eng->loadTrack(fixture);
+        QTRY_VERIFY_WITH_TIMEOUT(eng->position() > 1.0, 6000);
+        QVERIFY(a.buffers->load() > 0);
+        QVERIFY(errors.isEmpty());
+        eng.reset();
+        SourceDeck::joinAllTeardowns();
+    }
+
+    // A device that will not open leaves the output where it was.
+    void aDeviceThatWillNotOpenKeepsTheCurrentOutput() {
+        const QString fixture = makeSeekFixture();
+        QVERIFY2(!fixture.isEmpty(), "could not create the WebM/Opus seek fixture");
+        auto eng = makeEngine();
+        eng->loadTrack(fixture);
+        QTRY_VERIFY_WITH_TIMEOUT(eng->position() > 1.0, 6000);
+        GstElement* before = eng->audibleSink();
+        GstElement* bad = CountingSink::fake();
+        gst_util_set_object_arg(G_OBJECT(bad), "state-error", "null-to-ready");
+        QVERIFY(!eng->useOutput(bad));
+        QVERIFY(!eng->outputSwapPending());
+        QCOMPARE(eng->audibleSink(), before);
+        const double at = eng->position();
+        QTRY_VERIFY_WITH_TIMEOUT(eng->position() > at + 0.5, 3000);
+        eng.reset();
+        SourceDeck::joinAllTeardowns();
+    }
+
     void seekCannotDeadlockTheMixerBranch() {
         const QString fixture = makeSeekFixture();
         QVERIFY2(!fixture.isEmpty(), "could not create the WebM/Opus seek fixture");
@@ -431,9 +609,10 @@ private slots:
                     s->buffers++;
                     return GST_PAD_PROBE_OK;
                 }, &seen, nullptr);
-            seen.armed = true;
             if (qstrcmp(how, "paused via stop") == 0) eng->stop();
             eng->loadTrack(silence);
+            // armed once the cut has returned: a buffer before it is still A playing
+            seen.armed = true;
             QTRY_VERIFY_WITH_TIMEOUT(seen.buffers > 50, 5000);
             gst_pad_remove_probe(pad, probe);
             gst_object_unref(pad);

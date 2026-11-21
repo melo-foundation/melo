@@ -15,6 +15,7 @@
 #include <QUrl>
 #include <algorithm>
 #include <cmath>
+#include <memory>
 #include <cstdio>
 #include <utility>
 
@@ -47,6 +48,13 @@ AudioEngine::AudioEngine(PcmQueue& vizQueue, QObject* parent)
 
 AudioEngine::~AudioEngine() {
     if (sinkVol_) g_signal_handlers_disconnect_by_data(sinkVol_, this);
+    if (swapProbe_) gst_pad_remove_probe(swapPad_, swapProbe_);
+    if (idleProbe_ && !idleFired_) gst_pad_remove_probe(swapPad_, idleProbe_);
+    if (swapPad_) gst_object_unref(swapPad_);
+    if (pendingSink_) {
+        gst_element_set_state(pendingSink_, GST_STATE_NULL);
+        gst_object_unref(pendingSink_);
+    }
     if (pipeline_) {
         gst_element_set_state(pipeline_, GST_STATE_NULL);
         videoCurrent_.reset();
@@ -55,8 +63,12 @@ AudioEngine::~AudioEngine() {
         current_.reset();
         incoming_.reset();
         retiring_.clear();
-        for (GstElement* e : {audioQueue_, audibleSink_, appsink_})
+        for (GstElement* e : {audioQueue_, audibleSink_, audibleReal_, appsink_})
             if (e) gst_object_unref(e);
+        if (GstBus* bus = gst_element_get_bus(pipeline_)) {
+            gst_bus_set_sync_handler(bus, nullptr, nullptr, nullptr);
+            gst_object_unref(bus);
+        }
         gst_object_unref(pipeline_);
     }
 }
@@ -88,7 +100,7 @@ void AudioEngine::buildPipeline() {
         return gst_parse_launch(QStringLiteral(
             "audiomixer name=mix ! volume name=preamp ! equalizer-10bands name=eq ! %2tee name=t "
             "t. ! queue name=aq max-size-time=40000000 max-size-buffers=0 max-size-bytes=0 "
-            "   ! audioconvert ! %1 "
+            "   ! audioconvert ! audioresample ! %1 "
             "t. ! queue leaky=downstream max-size-time=200000000 "
             "   ! volume name=vizvol ! appsink name=viz")
             .arg(sink, panStage).toUtf8().constData(), &err);
@@ -114,12 +126,23 @@ void AudioEngine::buildPipeline() {
     if (!fakeSink && !pulseUsable)
         std::fprintf(stderr, "[%9.1f] [audio] pulsesink will not open a device — falling back to autoaudiosink\n", meloLogMs());
 
+    // Tests: MELO_FAKE_SINK_CAPS pins the fake device to one format, as a WASAPI mix
+    // format does; MELO_FAKE_SINK_FAILS makes it refuse to start.
+    const QString fakeCaps = qEnvironmentVariable("MELO_FAKE_SINK_CAPS");
+    QString fakeSinkDesc = fakeCaps.isEmpty()
+        ? QStringLiteral("volume name=fbvol ! fakesink name=fsink sync=true")
+        : QStringLiteral("volume name=fbvol ! audioconvert ! capsfilter caps=\"%1\" ! fakesink name=fsink sync=true").arg(fakeCaps);
+    if (qEnvironmentVariableIsSet("MELO_FAKE_SINK_FAILS")) fakeSinkDesc += QStringLiteral(" state-error=ready-to-paused");
     pipeline_ = (fakeSink || pulseUsable)
-        ? build(fakeSink ? "volume name=fbvol ! fakesink name=fsink sync=true"
-                         : "pulsesink name=asink sync=false buffer-time=80000 latency-time=20000")
+        ? build(fakeSink ? fakeSinkDesc
+                         : QStringLiteral("pulsesink name=asink sync=false buffer-time=80000 latency-time=20000"))
         : nullptr;
     // Fallback keeps a volume element in the audio branch (buffered but correct).
-    if (!pipeline_ && !fakeSink) pipeline_ = build("volume name=fbvol ! autoaudiosink name=autosink");
+    // A WASAPI shared-mode device takes only its mix format (Sonar: 8 ch, 96 kHz);
+    // the convert after the volume reaches formats volume lacks, such as S24_32LE.
+    if (!pipeline_ && !fakeSink)
+        pipeline_ = build("volume name=fbvol ! audioconvert ! autoaudiosink name=autosink");
+    defaultSink_ = fakeSink ? DefaultSink::Fake : pulseUsable ? DefaultSink::Pulse : DefaultSink::Auto;
     if (!pipeline_) {
         std::fprintf(stderr, "[%9.1f] [audio] pipeline build failed: %s\n", meloLogMs(), err ? err->message : "?");
         return;
@@ -158,18 +181,7 @@ void AudioEngine::buildPipeline() {
     // can return it (volume then never reaches the sink; full blast).
     sinkVol_ = gst_bin_get_by_name(GST_BIN(pipeline_), "asink");
     if (!sinkVol_) sinkVol_ = gst_bin_get_by_name(GST_BIN(pipeline_), "fbvol");
-    // A set from this thread is melo's own and is not read back: pulsesink's getter waits
-    // on the server. The server's changes notify from the streaming thread, which reads.
-    if (sinkVol_) {
-        const auto notify = +[](GObject* obj, GParamSpec*, gpointer self) {
-            auto* e = static_cast<AudioEngine*>(self);
-            if (QThread::currentThread() == e->thread()) return;
-            gdouble gain = 1.0;
-            g_object_get(obj, "volume", &gain, nullptr);
-            QMetaObject::invokeMethod(e, [e, gain] { e->onOutsideVolume(gain); }, Qt::QueuedConnection);
-        };
-        g_signal_connect(sinkVol_, "notify::volume", G_CALLBACK(notify), this);
-    }
+    connectVolumeNotify();
     std::fprintf(stderr, "[%9.1f] [audio] volume applies at: %s\n", meloLogMs(),
                  sinkVol_ ? GST_OBJECT_NAME(sinkVol_) : "NONE (fakesink test build)");
     appsink_ = gst_bin_get_by_name(GST_BIN(pipeline_), "viz");
@@ -177,22 +189,8 @@ void AudioEngine::buildPipeline() {
     audibleSink_ = gst_bin_get_by_name(GST_BIN(pipeline_), "asink");
     if (!audibleSink_) audibleSink_ = gst_bin_get_by_name(GST_BIN(pipeline_), "fsink");
     if (!audibleSink_) audibleSink_ = gst_bin_get_by_name(GST_BIN(pipeline_), "autosink");
-    if (GstPad* in = audibleSink_ ? gst_element_get_static_pad(audibleSink_, "sink") : nullptr) {
-        gst_pad_add_probe(in, GST_PAD_PROBE_TYPE_BUFFER,
-            [](GstPad*, GstPadProbeInfo* info, gpointer self) {
-                auto* e = static_cast<AudioEngine*>(self);
-                if (!e->tailCut_) return GST_PAD_PROBE_OK;
-                const GstClockTime pts = GST_BUFFER_PTS(GST_PAD_PROBE_INFO_BUFFER(info));
-                const guint64 from = e->tailCutFrom_;
-                // what the old track wrote before this buffer is still in the server
-                e->clearSinkBuffer();
-                if (from == GST_CLOCK_TIME_NONE || !GST_CLOCK_TIME_IS_VALID(pts) || pts < from)
-                    return GST_PAD_PROBE_DROP;
-                e->tailCut_ = false;
-                return GST_PAD_PROBE_OK;
-            }, this, nullptr);
-        gst_object_unref(in);
-    }
+    audibleReal_ = audibleSink_ ? GST_ELEMENT(gst_object_ref(audibleSink_)) : nullptr;
+    watchSink();
 
     GstCaps* caps = gst_caps_from_string(
         "audio/x-raw,format=F32LE,rate=48000,channels=2,layout=interleaved");
@@ -211,15 +209,332 @@ void AudioEngine::buildPipeline() {
     cbs.new_sample = &AudioEngine::onNewSample;
     gst_app_sink_set_callbacks(GST_APP_SINK(appsink_), &cbs, this, nullptr);
 
+    // Handed to Qt's event loop, not a GLib bus watch: Qt on Windows never runs
+    // the default GLib context, so a watch there is never dispatched.
     GstBus* bus = gst_element_get_bus(pipeline_);
-    gst_bus_add_watch(bus, [](GstBus*, GstMessage* msg, gpointer user) -> gboolean {
-        static_cast<AudioEngine*>(user)->onBusMessage(msg);
-        return TRUE;
-    }, this);
+    gst_bus_set_sync_handler(bus, [](GstBus*, GstMessage* msg, gpointer user) -> GstBusSyncReply {
+        constexpr int kHandled = GST_MESSAGE_ERROR | GST_MESSAGE_WARNING | GST_MESSAGE_REQUEST_STATE
+                               | GST_MESSAGE_CLOCK_LOST | GST_MESSAGE_STATE_CHANGED;
+        if (GST_MESSAGE_TYPE(msg) & kHandled) {
+            auto* self = static_cast<AudioEngine*>(user);
+            std::shared_ptr<GstMessage> m(gst_message_ref(msg), gst_message_unref);
+            QMetaObject::invokeMethod(self, [self, m] { self->onBusMessage(m.get()); }, Qt::QueuedConnection);
+        }
+        return GST_BUS_DROP;
+    }, this, nullptr);
     gst_object_unref(bus);
 }
 
-// Main thread (the bus watch runs on the default GLib context).
+// A set from this thread is melo's own and is not read back: pulsesink's getter waits
+// on the server. The server's changes notify from the streaming thread, which reads.
+void AudioEngine::connectVolumeNotify() {
+    if (!sinkVol_) return;
+    const auto notify = +[](GObject* obj, GParamSpec*, gpointer self) {
+        auto* e = static_cast<AudioEngine*>(self);
+        if (QThread::currentThread() == e->thread()) return;
+        gdouble gain = 1.0;
+        g_object_get(obj, "volume", &gain, nullptr);
+        QMetaObject::invokeMethod(e, [e, gain] { e->onOutsideVolume(gain); }, Qt::QueuedConnection);
+    };
+    g_signal_connect(sinkVol_, "notify::volume", G_CALLBACK(notify), this);
+}
+
+// The tail-cut probe sits on whatever element is the audible sink now.
+void AudioEngine::watchSink() {
+    if (GstPad* in = audibleSink_ ? gst_element_get_static_pad(audibleSink_, "sink") : nullptr) {
+        gst_pad_add_probe(in, GST_PAD_PROBE_TYPE_BUFFER,
+            [](GstPad*, GstPadProbeInfo* info, gpointer self) {
+                auto* e = static_cast<AudioEngine*>(self);
+                if (!e->tailCut_) return GST_PAD_PROBE_OK;
+                const GstClockTime pts = GST_BUFFER_PTS(GST_PAD_PROBE_INFO_BUFFER(info));
+                const guint64 from = e->tailCutFrom_;
+                // what the old track wrote before this buffer is still in the server
+                e->clearSinkBuffer();
+                if (from == GST_CLOCK_TIME_NONE || !GST_CLOCK_TIME_IS_VALID(pts) || pts < from)
+                    return GST_PAD_PROBE_DROP;
+                e->tailCut_ = false;
+                return GST_PAD_PROBE_OK;
+            }, this, nullptr);
+        gst_object_unref(in);
+    }
+}
+
+// The element that really plays: autoaudiosink's child, else the sink itself.
+static GstElement* realSink(GstElement* sink) {
+    if (!sink) return nullptr;
+    if (!GST_IS_BIN(sink)) return GST_ELEMENT(gst_object_ref(sink));
+    GstElement* found = nullptr;
+    GstIterator* it = gst_bin_iterate_sinks(GST_BIN(sink));
+    GValue v = G_VALUE_INIT;
+    if (gst_iterator_next(it, &v) == GST_ITERATOR_OK) {
+        found = GST_ELEMENT(gst_object_ref(g_value_get_object(&v)));
+        g_value_unset(&v);
+    }
+    gst_iterator_free(it);
+    return found ? found : GST_ELEMENT(gst_object_ref(sink));
+}
+
+static std::string factoryOf(GstElement* e) {
+    GstElementFactory* f = e ? gst_element_get_factory(e) : nullptr;
+    return f ? gst_plugin_feature_get_name(GST_PLUGIN_FEATURE(f)) : (e ? GST_OBJECT_NAME(e) : "none");
+}
+
+// Once per device and format: which sink plays and what it takes.
+void AudioEngine::logSink() {
+    GstElement* real = realSink(audibleSink_);
+    if (!real) return;
+    std::string line = factoryOf(real);
+    if (GstPad* pad = gst_element_get_static_pad(real, "sink")) {
+        if (GstCaps* caps = gst_pad_query_caps(pad, nullptr)) {
+            gchar* str = gst_caps_to_string(caps);
+            line += ", caps ";
+            line += str;
+            g_free(str);
+            gst_caps_unref(caps);
+        }
+        gst_object_unref(pad);
+    }
+    gst_object_unref(real);
+    if (line == sinkLogged_) return;
+    sinkLogged_ = line;
+    std::fprintf(stderr, "[%9.1f] [audio] sink: %.600s\n", meloLogMs(), line.c_str());
+}
+
+bool AudioEngine::fromSink(GstObject* src) const {
+    return src && audibleSink_ && (src == GST_OBJECT(audibleSink_)
+                                   || gst_object_has_as_ancestor(src, GST_OBJECT(audibleSink_)));
+}
+
+// Pipeline in NULL: the failed sink makes way for the next platform sink that opens.
+void AudioEngine::swapSink() {
+    swapSinkPending_ = false;
+    if (!audibleSink_) return;
+    GstPad* in = gst_element_get_static_pad(audibleSink_, "sink");
+    GstPad* up = in ? gst_pad_get_peer(in) : nullptr;
+    GstElement* upstream = up ? gst_pad_get_parent_element(up) : nullptr;
+    if (up) gst_object_unref(up);
+    if (in) gst_object_unref(in);
+    if (!upstream) return;
+    QStringList candidates = qEnvironmentVariable("MELO_SINK_FALLBACKS").split(',', Qt::SkipEmptyParts);
+    if (candidates.isEmpty())
+#ifdef Q_OS_WIN
+        candidates = {QStringLiteral("wasapi2sink"), QStringLiteral("wasapisink"), QStringLiteral("directsoundsink")};
+#else
+        candidates = {QStringLiteral("pulsesink"), QStringLiteral("alsasink")};
+#endif
+    GstElement* next = nullptr;
+    for (const QString& name : candidates) {
+        const QByteArray f = name.toUtf8();
+        if (failedSinks_.contains(f)) continue;
+        GstElement* e = gst_element_factory_make(f.constData(), nullptr);
+        if (!e) continue;
+        if (gst_element_set_state(e, GST_STATE_READY) == GST_STATE_CHANGE_FAILURE) {
+            failedSinks_.insert(f);
+            std::fprintf(stderr, "[%9.1f] [audio] sink failed to start: %s will not open a device\n",
+                         meloLogMs(), f.constData());
+            gst_element_set_state(e, GST_STATE_NULL);
+            gst_object_unref(e);
+            continue;
+        }
+        gst_element_set_state(e, GST_STATE_NULL);
+        next = GST_ELEMENT(gst_object_ref_sink(e));
+        break;
+    }
+    if (!next) {
+        std::fprintf(stderr, "[%9.1f] [audio] no other sink to try\n", meloLogMs());
+        gst_object_unref(upstream);
+        return;
+    }
+    std::fprintf(stderr, "[%9.1f] [audio] sink: trying %s\n", meloLogMs(), factoryOf(next).c_str());
+    installSink(upstream, next);
+    gst_object_unref(upstream);
+}
+
+// Takes `next`'s ref. The old sink leaves the pipeline; a sink that carried the
+// stream volume hands it on, at the slider's level.
+void AudioEngine::installSink(GstElement* upstream, GstElement* next) {
+    const bool hadVolume = sinkVol_ && sinkVol_ == audibleReal_;
+    gst_element_unlink(upstream, audibleSink_);
+    gst_element_set_state(audibleSink_, GST_STATE_NULL);
+    gst_bin_remove(GST_BIN(pipeline_), audibleSink_);
+    if (hadVolume) {
+        g_signal_handlers_disconnect_by_data(sinkVol_, this);
+        gst_object_unref(sinkVol_);
+        sinkVol_ = nullptr;
+    }
+    gst_object_unref(audibleSink_);
+    audibleSink_ = next;
+    if (audibleReal_) gst_object_unref(audibleReal_);
+    audibleReal_ = realSink(next);
+    gst_bin_add(GST_BIN(pipeline_), next);
+    if (!gst_element_link(upstream, next))
+        std::fprintf(stderr, "[%9.1f] [audio] %s would not link to the output branch\n", meloLogMs(),
+                     factoryOf(next).c_str());
+    if (hadVolume && audibleReal_ && GST_IS_STREAM_VOLUME(audibleReal_)) {
+        sinkVol_ = GST_ELEMENT(gst_object_ref(audibleReal_));
+        connectVolumeNotify();
+    }
+    setMasterVolume(masterVolume());
+    sinkLogged_.clear();
+    sinkStarted_ = false;
+    watchSink();
+}
+
+// A fresh copy of the sink the pipeline was built with: it follows the system's default device.
+GstElement* AudioEngine::makeDefaultSink() const {
+    GstElement* e = nullptr;
+    switch (defaultSink_) {
+    case DefaultSink::Fake:
+        e = gst_element_factory_make("fakesink", nullptr);
+        if (e) g_object_set(e, "sync", TRUE, nullptr);
+        break;
+    case DefaultSink::Pulse:
+        e = gst_element_factory_make("pulsesink", nullptr);
+        break;
+    case DefaultSink::Auto:
+        e = gst_element_factory_make("autoaudiosink", nullptr);
+        break;
+    }
+    return e;
+}
+
+static bool hasProperty(GstElement* e, const char* name) {
+    return e && g_object_class_find_property(G_OBJECT_GET_CLASS(e), name);
+}
+
+// A sink joining a running pipeline does not wait to preroll, or the pipeline
+// loses its state; autoaudiosink's child is the one that waits.
+static void setSinkAsync(GstElement* sink, bool on) {
+    GstElement* real = realSink(sink);
+    if (hasProperty(real, "async")) g_object_set(real, "async", on ? TRUE : FALSE, nullptr);
+    if (real) gst_object_unref(real);
+}
+
+bool AudioEngine::useOutput(GstElement* sink) {
+    GstElement* next = sink ? GST_ELEMENT(gst_object_ref_sink(sink)) : nullptr;
+    if (!pipeline_ || !audibleSink_) {
+        if (next) gst_object_unref(next);
+        return false;
+    }
+    if (!next) {
+        GstElement* d = makeDefaultSink();
+        if (!d) return false;
+        next = GST_ELEMENT(gst_object_ref_sink(d));
+    }
+    // the same buffering as the sink built with the pipeline
+    if (factoryOf(next) == "pulsesink")
+        g_object_set(next, "sync", FALSE, "buffer-time", gint64(80000), "latency-time", gint64(20000), nullptr);
+    // a chosen device that goes away mid-track is replaced by the system default, not an error
+    if (sink && hasProperty(next, "continue-on-error")) g_object_set(next, "continue-on-error", TRUE, nullptr);
+    const std::string factory = factoryOf(next);
+    // The branch is negotiated for the old device; the convert takes that format and
+    // makes the new device's, so the sink can change between two buffers.
+    {
+        GstElement* bin = gst_bin_new(nullptr);
+        GstElement* conv = gst_element_factory_make("audioconvert", nullptr);
+        GstElement* res = gst_element_factory_make("audioresample", nullptr);
+        gst_bin_add_many(GST_BIN(bin), conv, res, next, nullptr);   // the bin takes a ref of next
+        gst_object_unref(next);
+        gst_element_link_many(conv, res, next, nullptr);
+        GstPad* in = gst_element_get_static_pad(conv, "sink");
+        gst_element_add_pad(bin, gst_ghost_pad_new("sink", in));
+        gst_object_unref(in);
+        next = GST_ELEMENT(gst_object_ref_sink(bin));
+    }
+    if (gst_element_set_state(next, GST_STATE_READY) == GST_STATE_CHANGE_FAILURE) {
+        std::fprintf(stderr, "[%9.1f] [audio] %s will not open its device\n", meloLogMs(), factory.c_str());
+        gst_element_set_state(next, GST_STATE_NULL);
+        gst_object_unref(next);
+        return false;
+    }
+    setSinkAsync(next, false);
+    // a newer choice replaces one still waiting
+    if (pendingSink_) {
+        gst_element_set_state(pendingSink_, GST_STATE_NULL);
+        gst_object_unref(pendingSink_);
+    }
+    pendingSink_ = next;
+    if (!swapProbe_) {
+        GstPad* in = gst_element_get_static_pad(audibleSink_, "sink");
+        swapPad_ = in ? gst_pad_get_peer(in) : nullptr;
+        if (in) gst_object_unref(in);
+        if (!swapPad_) {
+            pendingSink_ = nullptr;
+            gst_element_set_state(next, GST_STATE_NULL);
+            gst_object_unref(next);
+            return false;
+        }
+        swapReady_ = false;
+        idleFired_ = false;
+        // Data that arrives waits in the blocking probe; the idle probe says no push is
+        // under way. Either one means the sink can be pulled out from under nothing.
+        swapProbe_ = gst_pad_add_probe(swapPad_, GST_PAD_PROBE_TYPE_BLOCK_DOWNSTREAM,
+            [](GstPad*, GstPadProbeInfo*, gpointer self) {
+                markSwapReady(static_cast<AudioEngine*>(self));
+                return GST_PAD_PROBE_OK;
+            }, this, nullptr);
+        idleProbe_ = gst_pad_add_probe(swapPad_, GST_PAD_PROBE_TYPE_IDLE,
+            [](GstPad*, GstPadProbeInfo* info, gpointer self) {
+                // an idle probe also sees passing data: only idle counts
+                if (!(GST_PAD_PROBE_INFO_TYPE(info) & GST_PAD_PROBE_TYPE_IDLE)) return GST_PAD_PROBE_PASS;
+                auto* e = static_cast<AudioEngine*>(self);
+                e->idleFired_ = true;
+                markSwapReady(e);
+                return GST_PAD_PROBE_REMOVE;
+            }, this, nullptr);
+    }
+    if (swapReady_) finishOutputSwap();
+    return true;
+}
+
+// Any thread: the branch into the sink is between buffers.
+void AudioEngine::markSwapReady(AudioEngine* e) {
+    if (e->swapReady_.exchange(true)) return;
+    if (QThread::currentThread() != e->thread())
+        QMetaObject::invokeMethod(e, [e] { e->finishOutputSwap(); }, Qt::QueuedConnection);
+}
+
+// Main thread, with the output branch blocked between buffers.
+void AudioEngine::finishOutputSwap() {
+    if (!swapProbe_ || !swapReady_) return;
+    GstElement* next = pendingSink_;
+    pendingSink_ = nullptr;
+    bool newClock = false;
+    if (next) {
+        // the pipeline's clock leaves with a sink that provided it
+        GstClock* pipeClock = gst_element_get_clock(pipeline_);
+        GstClock* sinkClock = gst_element_provide_clock(audibleSink_);
+        newClock = pipeClock && pipeClock == sinkClock;
+        if (pipeClock) gst_object_unref(pipeClock);
+        if (sinkClock) gst_object_unref(sinkClock);
+        GstElement* upstream = gst_pad_get_parent_element(swapPad_);
+        installSink(upstream, next);
+        if (upstream) gst_object_unref(upstream);
+        gst_element_sync_state_with_parent(next);
+        setSinkAsync(next, true);
+        logSink();
+        // the new device may take another format: the branch renegotiates on its next buffer
+        gst_pad_send_event(swapPad_, gst_event_new_reconfigure());
+    }
+    if (!idleFired_) gst_pad_remove_probe(swapPad_, idleProbe_);
+    idleProbe_ = 0;
+    gst_pad_remove_probe(swapPad_, swapProbe_);
+    swapProbe_ = 0;
+    swapReady_ = false;
+    gst_object_unref(swapPad_);
+    swapPad_ = nullptr;
+    if (newClock && !paused_) {
+        GstState st = GST_STATE_NULL;
+        gst_element_get_state(pipeline_, &st, nullptr, 0);
+        // PAUSED and back picks the new sink's clock
+        if (st == GST_STATE_PLAYING) {
+            gst_element_set_state(pipeline_, GST_STATE_PAUSED);
+            gst_element_set_state(pipeline_, GST_STATE_PLAYING);
+        }
+    }
+}
+
+// Main thread, queued from the bus's sync handler.
 void AudioEngine::onBusMessage(GstMessage* msg) {
     const char* from = GST_OBJECT_NAME(msg->src);
     switch (GST_MESSAGE_TYPE(msg)) {
@@ -258,6 +573,10 @@ void AudioEngine::onBusMessage(GstMessage* msg) {
         GstState was = GST_STATE_VOID_PENDING, now = GST_STATE_VOID_PENDING,
                  pending = GST_STATE_VOID_PENDING;
         gst_message_parse_state_changed(msg, &was, &now, &pending);
+        if (GST_ELEMENT_CAST(msg->src) == audibleSink_) {
+            if (was == GST_STATE_NULL && now == GST_STATE_READY) logSink();
+            if (now >= GST_STATE_PAUSED) sinkStarted_ = true;
+        }
         std::fprintf(stderr, "[%9.1f] [bus] %s %s -> %s%s%s\n", meloLogMs(), from,
                      gst_element_state_get_name(was), gst_element_state_get_name(now),
                      pending != GST_STATE_VOID_PENDING ? ", pending " : "",
@@ -274,6 +593,15 @@ void AudioEngine::onBusMessage(GstMessage* msg) {
 // the coordinator already shows the incoming track; one from a retiring or
 // torn-down deck is logged and dropped.
 void AudioEngine::handleBusError(GstObject* src, const QString& message) {
+    if (fromSink(src) && !sinkStarted_ && !swapSinkPending_) {
+        GstElement* real = realSink(audibleSink_);
+        const std::string f = factoryOf(real);
+        if (real) gst_object_unref(real);
+        std::fprintf(stderr, "[%9.1f] [audio] sink failed to start: %s: %s\n", meloLogMs(), f.c_str(),
+                     message.toUtf8().constData());
+        failedSinks_.insert(QByteArray::fromStdString(f));
+        swapSinkPending_ = true;   // the next track's NULL reset swaps it
+    }
     for (SourceDeck* d : {current_.get(), incoming_.get()})
         if (d && d->ownsVideoElement(src)) {
             std::fprintf(stderr, "[%9.1f] [video] %s's picture failed; the audio plays on\n", meloLogMs(),
@@ -414,11 +742,14 @@ void AudioEngine::loadTrack(const QString& pathOrUri, const QString& trackId) {
     if (pipelineErrored_) {
         gst_element_set_state(pipeline_, GST_STATE_NULL);
         pipelineErrored_ = false;
+        sinkStarted_ = false;
+        if (swapSinkPending_) swapSink();
     }
     currentEnded_ = false;
     if (cut) cutTail();
     current_ = makeDeck(pathOrUri);
-    gst_element_set_state(pipeline_, GST_STATE_PLAYING);
+    if (gst_element_set_state(pipeline_, GST_STATE_PLAYING) == GST_STATE_CHANGE_FAILURE)
+        std::fprintf(stderr, "[%9.1f] [audio] pipeline refused PLAYING\n", meloLogMs());
     current_->syncState();
     paused_ = false;
 }
@@ -533,8 +864,8 @@ void AudioEngine::cutTail() {
 // What the sound server holds is dropped: pulsesink's clear is a stream flush that does
 // not wait, and neither resets the mixer's timeline nor recreates the stream.
 void AudioEngine::clearSinkBuffer() {
-    if (!audibleSink_ || !GST_IS_AUDIO_BASE_SINK(audibleSink_)) return;
-    if (GstAudioRingBuffer* ring = GST_AUDIO_BASE_SINK(audibleSink_)->ringbuffer)
+    if (!audibleReal_ || !GST_IS_AUDIO_BASE_SINK(audibleReal_)) return;
+    if (GstAudioRingBuffer* ring = GST_AUDIO_BASE_SINK(audibleReal_)->ringbuffer)
         gst_audio_ring_buffer_clear_all(ring);
 }
 
@@ -765,12 +1096,12 @@ AudioEngine::OutputLead AudioEngine::outputLeadParts() const {
         l.queue = double(ns) / GST_SECOND;
     }
     // The sink's own buffer is its buffer-time; get_latency is the pipeline's, a fallback only.
-    if (audibleSink_ && g_object_class_find_property(G_OBJECT_GET_CLASS(audibleSink_), "buffer-time")) {
+    if (audibleReal_ && g_object_class_find_property(G_OBJECT_GET_CLASS(audibleReal_), "buffer-time")) {
         gint64 us = 0;
-        g_object_get(audibleSink_, "buffer-time", &us, nullptr);
+        g_object_get(audibleReal_, "buffer-time", &us, nullptr);
         l.sink = double(us) / 1e6;
-    } else if (audibleSink_ && GST_IS_BASE_SINK(audibleSink_)) {
-        l.sink = double(gst_base_sink_get_latency(GST_BASE_SINK(audibleSink_))) / GST_SECOND;
+    } else if (audibleReal_ && GST_IS_BASE_SINK(audibleReal_)) {
+        l.sink = double(gst_base_sink_get_latency(GST_BASE_SINK(audibleReal_))) / GST_SECOND;
     }
     return l;
 }
