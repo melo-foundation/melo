@@ -134,57 +134,37 @@ Item {
         }
     }
 
-    Loader {
-        anchors.fill: parent
-        active: root.borderWidth > 0 && root.borderStyled
-        sourceComponent: Item {
-            Item {
-                width: 0; height: 0; clip: true
-                Rectangle {
-                    id: ring
-                    width: root.width; height: root.height
-                    layer.enabled: true
-                    color: "transparent"
-                    radius: root.radius
-                    topLeftRadius: root.topLeftRadius >= 0 ? root.topLeftRadius : root.radius
-                    topRightRadius: root.topRightRadius >= 0 ? root.topRightRadius : root.radius
-                    bottomLeftRadius: root.bottomLeftRadius >= 0 ? root.bottomLeftRadius : root.radius
-                    bottomRightRadius: root.bottomRightRadius >= 0 ? root.bottomRightRadius : root.radius
-                    border.color: "#ffffff"
-                    border.width: root.borderWidth
-                }
-            }
-            StyledFill {
-                anchors.fill: parent
-                visible: Theme.layered(root.borderR)
-                mask: ring
-                kind: root.borderR.source
-                params: root.borderR.params
-                colourA: root.borderR.colour
-                layers: root.borderR.layers
-                backdrop: root.backdrop
-                opacity: root.borderR.opacity
-            }
-            HueLum {
-                anchors.fill: parent
-                visible: root.borderR.source === "adaptive"
-                backdrop: visible ? root.backdrop : null
-                mask: ring
-                hue: root.borderR.amounts.x; lum: root.borderR.amounts.y; sat: root.borderR.amounts.z
-                opacity: root.borderR.amounts.w * root.borderR.opacity
-            }
+    // Built while wanted, hidden as they are dropped, as a Loader does
+    readonly property bool bgOverWanted: overBackground && Theme.bgOverDrawn
+    property Item bgOverPart: null
+    onBgOverWantedChanged: syncBgOver()
+    function syncBgOver() {
+        if (bgOverWanted && !bgOverPart) {
+            const p = Parts.make("BackgroundOver.qml", root, { host: root, z: -0.75 })
+            if (!p) return
+            p.anchors.fill = root
+            bgOverPart = p
+        } else if (!bgOverWanted && bgOverPart) {
+            bgOverPart.visible = false
+            bgOverPart.destroy()
+            bgOverPart = null
         }
     }
-    Rectangle {
-        anchors.fill: parent
-        visible: root.borderWidth > 0 && root.borderColor.a > 0 && !root.borderStyled
-        color: "transparent"
-        radius: root.radius
-        topLeftRadius: root.topLeftRadius >= 0 ? root.topLeftRadius : root.radius
-        topRightRadius: root.topRightRadius >= 0 ? root.topRightRadius : root.radius
-        bottomLeftRadius: root.bottomLeftRadius >= 0 ? root.bottomLeftRadius : root.radius
-        bottomRightRadius: root.bottomRightRadius >= 0 ? root.bottomRightRadius : root.radius
-        border.color: root.borderColor
-        border.width: root.borderWidth
+    // Built only for a surface with a border: the two kinds cost 10 KB a surface
+    property Item borderPart: null
+    // a binding, not onBorderWidthChanged: a literal width sends no change, and building
+    // from onCompleted instead loops borderR (tst_bindingloops)
+    readonly property bool borderWanted: borderWidth > 0
+    onBorderWantedChanged: syncBorder()
+    function syncBorder() {
+        if (borderWidth > 0 && !borderPart) {
+            const p = Parts.make("SurfaceBorder.qml", root, { host: root, z: -0.5 })
+            if (!p) return
+            borderPart = p
+        } else if (!(borderWidth > 0) && borderPart) {
+            borderPart.visible = false
+            borderPart.destroy()
+            borderPart = null
+        }
     }
 }

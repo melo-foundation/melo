@@ -80,10 +80,99 @@ async function inProcess(): Promise<Session> {
   };
 }
 
+function inWorker(): Promise<Session> {
+  return new Promise((resolve, reject) => {
+    const worker = new Worker(new URL("./melo-potoken.mjs", import.meta.url),
+      { workerData: { cookie: withConsent("") } });
+    worker.unref();
+    const pending = new Map<number, { ok(t: string): void; fail(e: Error): void }>();
+    let next = 0, ready = false;
+    worker.on("message", (msg: FromWorker) => {
+      if ("ready" in msg) {
+        if (!msg.ready) { void worker.terminate(); reject(new Error(msg.error)); return; }
+        ready = true;
+        noteClientVersion(msg.page);
+        log(`[potoken] session ready in a worker (ttl ${msg.ttlSecs}s)`);
+        resolve({
+          visitorData: msg.visitorData, expiresAt: expiry(msg.ttlSecs), releasable: true,
+          mint: (binding) => new Promise((ok, fail) => {
+            const id = ++next;
+            pending.set(id, { ok, fail });
+            worker.postMessage({ id, binding } satisfies ToWorker);
+          }),
+          end: () => { void worker.terminate(); },
+        });
+        return;
+      }
+      const p = pending.get(msg.id);
+      if (!p) return;
+      pending.delete(msg.id);
+      if (msg.token) p.ok(msg.token); else p.fail(new Error(msg.error ?? "mint failed"));
+    });
+    const died = (e: Error) => {
+      for (const p of pending.values()) p.fail(e);
+      pending.clear();
+      if (!ready) reject(e);
+    };
+    worker.on("error", died);
+    worker.on("exit", (code) => died(new Error(`potoken worker exited (${code})`)));
+  });
+}
+
+// the level is read when a session is built: a change applies from the next build
+function createSession(): Promise<Session> {
+  return releaseAfterMs() ? inWorker() : inProcess();
+}
+
+// The next session is built beside the old one, which mints until it is ready,
+// so no play waits on the ~2s rebuild when the integrity token runs out.
+function armRefresh(s: Session, at = s.expiresAt): void {
+  if (refreshTimer) clearTimeout(refreshTimer);
+  refreshTimer = setTimeout(() => {
+    createSession().then((next) => {
+      session = Promise.resolve(next);
+      s.end();
+      armRefresh(next);
+      log("[potoken] refreshed before expiry");
+    }, (e) => {
+      log(`[potoken] refresh failed: ${String(e).split("\n")[0]}`);
+      // tried again a minute on; past expiry the next mint builds it instead
+      if (Date.now() + 60_000 < s.expiresAt + TTL_SAFETY_MS) armRefresh(s, Date.now() + 60_000);
+    });
+  }, Math.max(at - Date.now(), 0));
+  refreshTimer.unref();
+}
+
+// every use pushes a worker session's release back
+function armRelease(): void {
+  if (idleTimer) clearTimeout(idleTimer);
+  idleTimer = null;
+  const ms = releaseAfterMs();
+  if (!ms || !session) return;
+  const held = session;
+  idleTimer = setTimeout(() => {
+    void held.then((s) => {
+      if (!s.releasable || session !== held) return;
+      session = null;
+      if (refreshTimer) clearTimeout(refreshTimer);
+      s.end();
+      log("[potoken] released");
+    }, () => {});
+  }, ms);
+  idleTimer.unref();
+}
+
 function getSession(): Promise<Session> {
-  if (!session) session = createSession().catch((e) => { session = null; throw e; });
+  if (!session) {
+    session = createSession().catch((e) => { session = null; throw e; });
+    session.then((s) => armRefresh(s), () => {});
+  }
+  armRelease();
   return session.then((s) => {
-    if (Date.now() < s.expiresAt) return s;
+    // a refresh is due from expiresAt; the token itself lasts TTL_SAFETY_MS more
+    if (Date.now() < s.expiresAt + TTL_SAFETY_MS) return s;
+    // past its expiry without a refresh (a machine that slept): built now
+    s.end();
     session = null;
     return getSession();
   });

@@ -6,6 +6,7 @@ import Melo 1.0
 import "components"
 import "components/appearance"
 import "components/barstyles"
+import "components/videoentries.js" as VideoEntries
 import "components/skeletonmodel.js" as SkeletonModel
 import "components/searchmerge.js" as SearchMerge
 import "components/searchnav.js" as SearchNav
@@ -927,6 +928,8 @@ Window {
             if (MELO_GEOM_DEBUG) switchInsets.restart()
         }
         if (restoringMini) finishRestore()
+        // the closed mini player's heap is handed back: 7 MB median
+        if (expanding) { trimTimer.interval = 2000; trimTimer.restart() }
     }
     Timer {
         id: flipReport
@@ -1023,6 +1026,11 @@ Window {
     property var detached: ({ queue: false, vis: false, video: false })
     function inWindow(kind) { return detached[kind] === true || !WindowCtl.canPlaceWindows }
     function winOf(kind) { return kind === "queue" ? queueWin : kind === "vis" ? visWin : videoWin }
+    // A window a drag or a click can bring in at once is made ahead: making one takes
+    // ~0.3-0.6 s. The attached popup's own, and the other media window's while one is pointed at.
+    function prepareWindow(kind) { if (WindowCtl.canPlaceWindows) winOf(kind).whenBuilt(() => {}) }
+    onMiniQueueShownChanged: if (miniQueueShown) prepareWindow(popupKind)
+    onPopupKindChanged: if (miniQueueShown) prepareWindow(popupKind)
     function setDetached(kind, on) {
         const d = Object.assign({}, detached); d[kind] = on; detached = d
         winOf(kind).remember({ detached: on })
@@ -1067,9 +1075,11 @@ Window {
         dest.height = from.height
         if (!dest.mapped) { from.hide(); dest.show(); return }
         mediaSwap = { from: from, to: dest }
-        dest.open = true          // draws at opacity 0 first
-        dest.awaitingFrame = true
-        dest.applyGlass()
+        dest.whenBuilt(() => {
+            dest.open = true          // draws at opacity 0 first
+            dest.awaitingFrame = true
+            dest.applyGlass()
+        })
     }
     function finishMediaSwap() {
         const from = mediaSwap.from, dest = mediaSwap.to
@@ -1110,9 +1120,11 @@ Window {
         popupSwap = 1
         swapWin = w
         syncMiniQueue()              // main stays up, held on its last frame, until the swap
-        w.open = true                // the content draws in the window, still at opacity 0
-        w.awaitingFrame = true
-        w.applyGlass()
+        w.whenBuilt(() => {
+            w.open = true            // the content draws in the window, still at opacity 0
+            w.awaitingFrame = true
+            w.applyGlass()
+        })
     }
     function finishDetach(w) {
         popupSwap = 0
@@ -1877,6 +1889,7 @@ Window {
     DetachedWindow {
         id: visWin
         kind: "vis"
+        onHoveredChanged: if (hovered && PlayerState.videoSupported) root.prepareWindow("video")
         failShown: root.failHost === kind
         failChoices: root.failBrowsers
         failBusy: root.failChecking
@@ -1920,6 +1933,7 @@ Window {
     DetachedWindow {
         id: videoWin
         kind: "video"
+        onHoveredChanged: if (hovered && MELO_HAS_GL) root.prepareWindow("vis")
         failShown: root.failHost === kind
         failChoices: root.failBrowsers
         failBusy: root.failChecking
@@ -2147,6 +2161,12 @@ Window {
             cutRight: shaped ? Math.max(root.frR, root.miniCutR) : 0
             cutTop: framedWindow && shaped ? root.frTop : 0
             cutBottom: framedWindow && shaped ? root.frB : 0
+            // a theme's own shape: a rounded window's backing stays under the frame
+            readonly property bool ownShape: framedWindow && shaped && Theme.windowShape !== null
+            groundLeft: ownShape ? root.frL : 0
+            groundTop: ownShape ? root.frTop : 0
+            groundRight: ownShape ? root.frR : 0
+            groundBottom: ownShape ? root.frB : 0
             otherCutLeft: playerBar.cutLeft
             otherCutRight: playerBar.cutRight
             otherCutTop: playerBar.cutTop
@@ -2213,6 +2233,9 @@ Window {
         cutLeft: root.shaped ? root.cutBarL : 0
         cutRight: root.shaped ? root.cutBarR : 0
         cutBottom: root.shaped ? root.barInB : 0
+        groundLeft: root.ownShape ? root.barInL : 0
+        groundRight: root.ownShape ? root.barInR : 0
+        groundBottom: root.ownShape ? root.barInB : 0
         otherCutLeft: miniBar.cutLeft
         otherCutRight: miniBar.cutRight
         otherCutTop: miniBar.cutTop
@@ -2418,9 +2441,9 @@ Window {
     Surface {   // the header rows' shared surface, when the theme groups them
         readonly property string themeScope: "header.band"
         readonly property string themeLabel: "Header band"
-        x: root.shaped || (root.headTitle && Theme.borderTitle) ? 0 : root.frL
+        x: (root.shaped && !root.ownShape) || (root.headTitle && Theme.borderTitle) ? 0 : root.frL
         y: root.headY + root.contentTop
-        width: parent.width - x - (root.shaped || (root.headTitle && Theme.borderTitle) ? 0 : root.frR)
+        width: parent.width - x - ((root.shaped && !root.ownShape) || (root.headTitle && Theme.borderTitle) ? 0 : root.frR)
         height: root.headH
         visible: Theme.headerGroup !== "separate" && root.fullBarVisible && height > 0
         opacity: root.fullBaseOpacity
@@ -2539,6 +2562,9 @@ Window {
 
             Surface {
                 anchors.fill: parent
+                // inside the frame, which a shaped window's row runs under
+                anchors.leftMargin: root.ownShape ? root.frL : 0
+                anchors.rightMargin: root.ownShape ? root.frR : 0
                 z: -1
                 visible: !root.headSearch
                 role: "chrome"
@@ -2773,6 +2799,9 @@ Window {
                 Surface {
                     id: pageGround
                     anchors.fill: parent
+                    // inside the frame, which a shaped window's body runs under
+                    anchors.leftMargin: root.ownShape ? root.frL : 0
+                    anchors.rightMargin: root.ownShape ? root.frR : 0
                     role: "page"
                     backdrop: ground
                     overBackground: true
@@ -3214,6 +3243,9 @@ Window {
     // frame alone, a surface stops short wherever the shape cuts deeper, and
     // the window shows through between it and the border.
     readonly property bool shaped: mainShape.active && mainShape.hasShape
+    // ...by a theme's own shape: then a backing stops inside the frame, so its
+    // bevel shows; a rounded window's stays under it
+    readonly property bool ownShape: shaped && Theme.windowShape !== null
     // What the shape eats over one band of the window. Asked per row rather
     // than per window: inset by the deepest cut anywhere, a row the cut does
     // not reach stands off the edge for no reason. `generation` is read so the
@@ -3678,10 +3710,8 @@ Window {
             const video = Library.videoInfo(t.id)
             if (!isDownloaded)
                 acts.push({ label: "Download", act: () => Library.download(t.id) })
-            if (!t.id.startsWith("local-") && !video.downloaded && !video.downloading)
-                acts.push({ label: "Download video", act: () => Library.downloadVideo(t.id) })
-            acts.push(video.linked ? { label: "Remove video", act: () => Library.clearLocalVideo(t.id) }
-                                   : { label: "Add video\u2026", act: () => root.pickTrackVideo(t.id) })
+            for (const e of Downloads.deleteEntries(t.id)) acts.push(e)
+            for (const e of VideoEntries.entries(t.id, video, Library, root.pickTrackVideo)) acts.push(e)
             acts.push({ label: "Edit Metadata", act: () => metadataEditor.openFor(t.id) })
             acts.push({ label: "Remove from Library", act: () => {
                 if (isDownloaded || video.downloaded)

@@ -101,21 +101,22 @@ Window {
     // The tab strip cannot elide, wrap or scroll, so the window's minimum width
     // follows it; a fixed 480 cut "Plugins" off at a large font scale.
     minimumWidth: Math.max(400, tabsRow.implicitWidth + 20)
-    // Qt grows a window to meet a rising minimum but never shrinks it back
-    // when the minimum falls, so raising the font size would widen this
-    // window permanently. If the window was only that wide BECAUSE of the minimum,
-    // it follows the minimum back down; a width you chose yourself is kept.
+    // the width the window opens at: 480, or the minimum when that is wider
+    readonly property int autoWidth: Math.max(480, minimumWidth)
+    // Qt grows a window to meet a rising minimum but never shrinks it back.
+    // A window at its automatic width follows autoWidth, so it is the same
+    // after a theme or font change as opened fresh; a width you chose is kept.
     property int heldAt: 0
-    onMinimumWidthChanged: {
-        if (win.width <= win.heldAt) win.width = win.minimumWidth
-        win.heldAt = win.minimumWidth
+    onAutoWidthChanged: {
+        if (win.width <= win.heldAt) win.width = win.autoWidth
+        win.heldAt = win.autoWidth
     }
     PickHost { }   // the appearance editor picks in this window
     // the theme's edits, one step at a time, on the Appearance page
     Shortcut { sequence: "Ctrl+Z"; enabled: win.tab === "appearance"; onActivated: ThemeBackend.undo() }
     Shortcut { sequence: "Ctrl+Shift+Z"; enabled: win.tab === "appearance"; onActivated: ThemeBackend.redo() }
     Component.onCompleted: {
-        win.heldAt = win.minimumWidth
+        win.heldAt = win.autoWidth
         contentItem.objectName = "scope:settings"   // Theme.scopeName
     }
     minimumHeight: 380
@@ -903,9 +904,9 @@ Window {
         readonly property string themeLabel: "Page"
         anchors.fill: parent
         anchors.topMargin: tabsBar.y + tabsBar.height
-        anchors.leftMargin: win.shaped ? 0 : win.frL
-        anchors.rightMargin: win.shaped ? 0 : win.frR
-        anchors.bottomMargin: win.shaped ? 0 : win.frB
+        anchors.leftMargin: win.shaped && Theme.windowShape === null ? 0 : win.frL
+        anchors.rightMargin: win.shaped && Theme.windowShape === null ? 0 : win.frR
+        anchors.bottomMargin: win.shaped && Theme.windowShape === null ? 0 : win.frB
         role: "page"
         topLeftRadius: 0; topRightRadius: 0
         bottomLeftRadius: Math.max(0, Theme.windowRadiusBottom - Math.max(win.frL, win.frB))

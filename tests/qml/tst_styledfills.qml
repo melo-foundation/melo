@@ -61,6 +61,18 @@ Rectangle {
             }
             fail("the picture never settled")
         }
+        // The runner's window takes the scene's size some event turns later, and until
+        // it does a grab is the window's white past the old size. With the fill hidden
+        // the scene is one colour, so its far corner says when it is drawn whole.
+        function sized() {
+            fill.visible = false
+            tryVerify(() => {
+                const img = grabImage(scene)
+                return img.width === scene.width && img.height === scene.height
+                    && Qt.colorEqual(img.pixel(scene.width - 1, scene.height - 1), scene.color)
+            }, 5000, "the window draws the scene at " + scene.width + "x" + scene.height)
+            fill.visible = true
+        }
         function cleanup() {
             fill.mask = null; fill.visible = true; fill.opacity = 1; fill.colourA = "#315080"
             fill.layers = null; fill.kind = "rainbow"
@@ -291,6 +303,7 @@ Rectangle {
             // and much smaller changes between neighbouring 60Hz frames.
             fill.kind = data.kind
             scene.width = data.tile ? 60 : 320; scene.height = data.tile ? 26 : 240
+            sized()
             const minMean = ({ agate: 30, mercury: data.tile ? 25 : 35, gyroid: 12, kaleido: 18, raster: 8, cloud: 2, comic: 10 })[data.kind]
             const minFraction = ({ agate: 0.6, mercury: 0.3, gyroid: 0.35, kaleido: 0.6, raster: 0.15, cloud: 0.02, comic: 0.2 })[data.kind]
             for (const start of [0, 6, 14]) {

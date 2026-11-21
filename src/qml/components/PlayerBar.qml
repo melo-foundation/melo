@@ -90,6 +90,12 @@ Rectangle {
     // over the bar rather than moving the bar in, so the rows stay clear of it
     property real cutTop: 0
     property real cutBottom: 0
+    // ...and the frame drawn over the bar: the backing stops inside it, so its own
+    // edge (a bevel) shows; the rows keep their place
+    property real groundLeft: 0
+    property real groundTop: 0
+    property real groundRight: 0
+    property real groundBottom: 0
     // ...and the other bar's, for a renderer of its slot drawn here (BarLayout.asOther)
     property real otherCutLeft: cutLeft
     property real otherCutRight: cutRight
@@ -104,10 +110,10 @@ Rectangle {
         property string kind: "surface"
         readonly property bool card: kind === "floating"
         anchors.fill: parent
-        anchors.leftMargin: card ? bar.inset : 0
-        anchors.rightMargin: card ? bar.inset : 0
-        anchors.bottomMargin: card ? bar.cardBottom : 0
-        anchors.topMargin: card ? bar.cardTop : 0
+        anchors.leftMargin: card ? bar.inset : bar.groundLeft
+        anchors.rightMargin: card ? bar.inset : bar.groundRight
+        anchors.bottomMargin: card ? bar.cardBottom : bar.groundBottom
+        anchors.topMargin: card ? bar.cardTop : bar.groundTop
         z: -1
         role: kind === "none" ? "" : "player"
         radius: card ? Theme.radiusLg : 0

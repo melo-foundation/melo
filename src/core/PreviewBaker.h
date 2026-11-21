@@ -98,6 +98,10 @@ private:
     bool finish();
     // the scene is built in slices this long, input answered between them
     static constexpr int kSliceMs = 4;
+    // a bake waits this long at most for the scene's bar to settle
+    static constexpr int kSettleMs = 2000;
+    bool settled() const;
+    qint64 placedAt_ = 0;
     QQmlIncubationController incubation_;
     class QQmlIncubator* inc_ = nullptr;
     int slices_ = 0;

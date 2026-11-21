@@ -20,6 +20,7 @@ Item {
     readonly property var params: host ? host.styledParams : Theme.styledOf(null)
     readonly property var layers: host ? host.styledLayers : null
     readonly property real fillOpacity: host ? host.fillOpacity : 1
+    readonly property Item backdrop: host ? host.backdrop : null
     // the plain fill's bottom picture is on screen; Surface then paints no ground
     readonly property bool pictureDrawn: styledPlain.visible && styledPlain.pictureDrawn
 
@@ -105,9 +106,10 @@ Item {
     Component.onDestruction: if (heldKey.length > 0 && cache) cache.release(heldKey)
 
     // Only the path that draws is built; a styled surface with no mode builds no
-    // blended twin, adaptive shader, adaptive twin or BlendRect. Latched once built,
-    // like Surface's `everBlended`: a list row flips `role` on hover, and a mode on
-    // one side only would build and tear down a render target twice per row.
+    // blended twin, adaptive shader, adaptive twin or BlendRect. Each is made the first
+    // time it is wanted and kept, like Surface's `everBlended`: a list row flips `role`
+    // on hover, and a mode on one side only would build and tear down a render target
+    // twice per row. None is built until then: a Loader per path cost 3.5 KB a surface.
     readonly property bool wantSource: styled && blend.length > 0
     readonly property bool wantAdaptivePlain: adaptive && blend.length === 0
     readonly property bool wantAdaptiveSource: adaptive && blend.length > 0
@@ -117,19 +119,25 @@ Item {
     // never draws.
     readonly property bool wantRect: host !== null
         && !((host.adaptive || host.styled) && host.blend.length === 0)
-    property bool hadSource: false
-    property bool hadAdaptivePlain: false
-    property bool hadAdaptiveSource: false
-    property bool hadRect: false
-    onWantSourceChanged: if (wantSource) hadSource = true
-    onWantAdaptivePlainChanged: if (wantAdaptivePlain) hadAdaptivePlain = true
-    onWantAdaptiveSourceChanged: if (wantAdaptiveSource) hadAdaptiveSource = true
-    onWantRectChanged: if (wantRect) hadRect = true
+    // var: the parts name BlendSurface, so naming theirs here would be a cycle
+    property var styledSource: null
+    property var adaptivePlain: null
+    property var adaptiveSource: null
+    property var rectPart: null
+    // z keeps the paths in this order whichever is made first
+    function part(file, z) { return Qt.createComponent(file).createObject(bs, { bs: bs, z: z }) }
+    onWantSourceChanged: if (wantSource && !styledSource) styledSource = part("BlendStyledSource.qml", 1)
+    onWantAdaptivePlainChanged: if (wantAdaptivePlain && !adaptivePlain) adaptivePlain = part("BlendAdaptivePlain.qml", 2)
+    onWantAdaptiveSourceChanged: if (wantAdaptiveSource && !adaptiveSource) adaptiveSource = part("BlendAdaptiveSource.qml", 3)
+    onWantRectChanged: if (wantRect && !rectPart) rectPart = part("BlendRectPart.qml", 4)
     // ...for this palette only, the same end Surface's own latch takes.
+    function drop(it) { if (it) it.destroy(); return null }
     readonly property int palGen: Theme.paletteGen
     onPalGenChanged: {
-        hadSource = wantSource; hadAdaptivePlain = wantAdaptivePlain
-        hadAdaptiveSource = wantAdaptiveSource; hadRect = wantRect
+        if (!wantSource) styledSource = drop(styledSource)
+        if (!wantAdaptivePlain) adaptivePlain = drop(adaptivePlain)
+        if (!wantAdaptiveSource) adaptiveSource = drop(adaptiveSource)
+        if (!wantRect) rectPart = drop(rectPart)
     }
 
     // styled: the fill drawn plainly, or to a texture BlendRect draws with the mode
@@ -139,7 +147,7 @@ Item {
         visible: bs.styled && bs.blend.length === 0
         kind: bs.kind; params: bs.params; colourA: bs.colour
         layers: bs.layers
-        backdrop: bs.host ? bs.host.backdrop : null
+        backdrop: bs.backdrop
         pictureScale: bs.pictureScale
         mask: bs.cornerMask
         maskKey: bs.maskKey
@@ -148,78 +156,5 @@ Item {
         opacity: bs.fillOpacity
         // drawn straight over Surface's ground, which paints the role colour
         groundColour: bs.host ? bs.host.color : "transparent"
-    }
-    // The Loader IS the zero-sized clip: a source only has a texture if it
-    // actually renders, and one that renders also draws unless something clips
-    // it away.
-    Loader {
-        id: styledSource
-        width: 0; height: 0; clip: true
-        visible: bs.wantSource
-        active: bs.wantSource || bs.hadSource
-        sourceComponent: StyledFill {
-            width: bs.width; height: bs.height
-            kind: bs.kind; params: bs.params; colourA: bs.colour
-            layers: bs.layers
-            backdrop: bs.host ? bs.host.backdrop : null
-            pictureScale: bs.pictureScale
-            mask: bs.cornerMask
-            maskKey: bs.maskKey
-            rad: bs.rad
-            coarseField: true
-            opacity: bs.fillOpacity
-            layer.enabled: true
-        }
-    }
-
-    // Plain alpha-over: the source alone, no hardware mode to apply.
-    Loader {
-        anchors.fill: parent
-        visible: bs.wantAdaptivePlain
-        active: bs.wantAdaptivePlain || bs.hadAdaptivePlain
-        sourceComponent: HueLum {
-            anchors.fill: parent
-            backdrop: bs.wantAdaptivePlain && bs.host ? bs.host.backdrop : null
-            mask: bs.cornerMask
-            hue: bs.amounts.x
-            lum: bs.amounts.y
-            sat: bs.amounts.z
-            opacity: bs.amounts.w
-        }
-    }
-
-    // Adaptive AND a mode: the shader renders to a texture and BlendRect draws
-    // that texture with the hardware factors.
-    Loader {
-        id: adaptiveSource
-        width: 0; height: 0; clip: true
-        visible: bs.wantAdaptiveSource
-        active: bs.wantAdaptiveSource || bs.hadAdaptiveSource
-        sourceComponent: HueLum {
-            width: bs.width
-            height: bs.height
-            backdrop: bs.adaptive && bs.host ? bs.host.backdrop : null
-            mask: bs.cornerMask
-            hue: bs.amounts.x
-            lum: bs.amounts.y
-            sat: bs.amounts.z
-            opacity: bs.amounts.w
-            layer.enabled: true
-        }
-    }
-
-    Loader {
-        anchors.fill: parent
-        visible: bs.wantRect
-        active: bs.wantRect || bs.hadRect
-        sourceComponent: BlendRect {
-            anchors.fill: parent
-            // Full alpha: opacity sliders do not apply to a hardware mode (half an invert is
-            // not expressible). White for a plain invert, a tint for the rest.
-            color: Qt.rgba(bs.colour.r, bs.colour.g, bs.colour.b, 1)
-            source: bs.blend.length > 0
-                    ? (bs.adaptive ? adaptiveSource.item : bs.styled ? styledSource.item : null) : null
-            mode: bs.hwMode
-        }
     }
 }

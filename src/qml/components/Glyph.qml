@@ -161,7 +161,11 @@ Item {
                     fillMode: Image.PreserveAspectFit
                     smooth: g.spec.smooth !== false
                     mipmap: smooth
-                    sourceSize: smooth ? Qt.size(Math.ceil(width * g.dpr), Math.ceil(height * g.dpr)) : undefined
+                    // Qt applies the window's ratio itself to image:// and vector sources
+                    readonly property bool scalable: String(source).startsWith("image:")
+                                                     || /(svgz?|pdf)$/.test(String(source).split(/[?#]/)[0])
+                    readonly property real ratio: scalable ? 1 : g.dpr
+                    sourceSize: smooth ? Qt.size(Math.ceil(width * ratio), Math.ceil(height * ratio)) : undefined
                 }
             }
             // tinted: the glyph's colour, the picture's alpha as its coverage

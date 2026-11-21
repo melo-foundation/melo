@@ -28,8 +28,12 @@
 #include <QDBusInterface>
 #endif
 #include <QFileInfo>
+#include <QPointer>
+#include <QQuickItem>
+#include <QSet>
 #include <cstdio>
 #include <QDateTime>
+#include <cstdlib>
 #include <gst/gst.h>
 #ifdef Q_OS_WIN
 #include <QFile>
@@ -81,6 +85,7 @@ static void onQuitSignal(int sig) {
 #include "StableQmlDir.h"
 #include "Splash.h"
 #include "SingleInstance.h"
+#include "LogClock.h"
 #include "NodeBootstrap.h"
 #include "PlayerState.h"
 #include "QueueModel.h"
@@ -222,7 +227,10 @@ class FrameClock : public QObject {
 public:
     using QObject::QObject;
     void watch(QQuickWindow* w) {
-        QObject::connect(w, &QQuickWindow::frameSwapped, this, [this, w] { emit swapped(w->title()); }, Qt::QueuedConnection);
+        // guarded: the window can be destroyed with a relayed frame still queued
+        QObject::connect(w, &QQuickWindow::frameSwapped, this, [this, p = QPointer<QQuickWindow>(w)] {
+            if (p) emit swapped(p->title());
+        }, Qt::QueuedConnection);
         // Before sync, so a shader uniform written here lands in this frame
         // (from frameSwapped it paints one frame stale). Direct: under the basic
         // render loop this is the GUI thread, and a queued call misses the sync.
@@ -531,6 +539,8 @@ int main(int argc, char** argv) {
     if (!allowSecond) instanceServer.listen(meloInstanceName(meloConfigDir()));
 
     LogFile::startTee(meloConfigDir() + QStringLiteral("/logs"), smoke);
+    // every return from here: a running tee worker at exit is std::terminate
+    struct TeeStop { ~TeeStop() { LogFile::stopTee(); } } teeStop;
 
 #ifdef Q_OS_LINUX
     // Without XDG_RUNTIME_DIR (Ubuntu 10.04, su) Mesa makes /tmp/xdg-runtime-mesa-<uid>
@@ -553,6 +563,9 @@ int main(int argc, char** argv) {
     // shipped GStreamer plugin (scripts/gst-plugins.txt)
     QElapsedTimer gstTimer;
     gstTimer.start();
+    // GStreamer's crash handler calls exit() for a crash on any thread while a plugin
+    // loads: a hang or heap corruption instead of a core
+    gst_segtrap_set_enabled(FALSE);
     gst_init(&argc, &argv);
     splashLog("melo", QStringLiteral("gstreamer ready in %1 ms").arg(gstTimer.elapsed()));
 
@@ -656,12 +669,21 @@ int main(int argc, char** argv) {
     // owns spawn their final teardown workers) but BEFORE ~QGuiApplication:
     // the workers' gst frees would race Qt shutdown and corrupt the heap
     // (intermittent exit SIGABRT).
+    // A warm-up wedged in the video driver skips the rest of the teardown: settings and
+    // the library are saved by now, and nothing may race the driver's exit handlers.
     struct DeckTeardownJoiner {
+        QLockFile& lock;
         ~DeckTeardownJoiner() {
             SourceDeck::joinAllTeardowns();
-            VideoDeck::joinAllTeardowns();
+            const bool joined = VideoDeck::joinAllTeardowns();
+            std::fprintf(stderr, "[%9.1f] [melo] exit%s\n", meloLogMs(), joined ? "" : " now: warm-up still busy");
+            if (joined) return;
+            LogFile::stopTee();
+            lock.unlock();
+            std::fflush(nullptr);
+            std::_Exit(0);
         }
-    } deckTeardownJoiner;
+    } deckTeardownJoiner{instanceLock};
 
     // --- object graph ---
     PcmQueue pcmQueue;
@@ -779,6 +801,32 @@ int main(int argc, char** argv) {
     UiActivity uiActivity;   // declared before the engine: bindings read it until teardown
     DragOutcome dragOutcome;
     QQmlApplicationEngine qml;
+    // Before the objects declared above go: the engine's windows, and the deletes they
+    // post (a Loader's item), which would otherwise wait for the exit handlers.
+    struct QmlTeardown {
+        QQmlApplicationEngine& qml;
+        ~QmlTeardown() {
+            qDeleteAll(qml.rootObjects());
+            flush();
+            // A QML item tree nothing owns (a view's popup left parentless) is found through
+            // its window: alive, its bindings run on a dead context when a backend it holds goes.
+            QSet<QObject*> orphans;
+            for (QWindow* w : QGuiApplication::allWindows()) {
+                QObject* top = w;
+                QStringList path;
+                for (; top->parent(); top = top->parent()) path.prepend(QString::fromLatin1(top->metaObject()->className()));
+                if (!qobject_cast<QQuickItem*>(top) || orphans.contains(top)) continue;
+                orphans.insert(top);
+                path.prepend(QString::fromLatin1(top->metaObject()->className()));
+                std::fprintf(stderr, "[melo] quit: a QML tree without an owner: %s \"%s\"\n",
+                             qPrintable(path.join(QStringLiteral(" > "))), qPrintable(w->objectName()));
+            }
+            qDeleteAll(orphans);
+            flush();
+        }
+        // a pass runs only the deletes posted before it: nested Loaders take one each
+        static void flush() { for (int i = 0; i < 8; ++i) QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete); }
+    } qmlTeardown{qml};
     meloOwnEngine() = &qml;   // the one engine Melo 1.0 types may live in
 
     qml.rootContext()->setContextProperty("CommandMap", &commandMap);
@@ -1511,6 +1559,11 @@ int main(int argc, char** argv) {
     for (QWindow* w : QGuiApplication::allWindows())
         if (auto* qw = qobject_cast<QQuickWindow*>(w)) if (!qw->property("frameClockWatched").toBool()) { qw->setProperty("frameClockWatched", true); frameClock->watch(qw); }
     const int rc = app.exec();
+    // quit looks instant: the windows and the sound go before any teardown wait
+    for (QWindow* w : QGuiApplication::allWindows()) w->hide();
+    engine.stop();
+    QCoreApplication::processEvents(QEventLoop::ExcludeUserInputEvents);
+    std::fprintf(stderr, "[%9.1f] [melo] quit: windows hidden, sound stopped\n", meloLogMs());
     if (smoke) {
         const int n = g_smokeQmlErrors.load();
         std::fprintf(stderr, "[melo] smoke: %d QML diagnostic(s)\n", n);

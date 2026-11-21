@@ -5,6 +5,7 @@
 #include <QCoreApplication>
 #include <QDateTime>
 #include <QEvent>
+#include <QEventLoop>
 #include <QFile>
 #include <QImage>
 #include <QSet>
@@ -134,8 +135,12 @@ PreviewBaker::~PreviewBaker() { teardown(); }
 
 // the window, render control, GL context and engine, ~23 MB, built again by the next bake
 void PreviewBaker::teardown() {
+    // a Ready incubator does not delete its object: a scene still building its rows is ours
+    if (inc_ && inc_->isReady()) delete inc_->object();
     delete inc_; inc_ = nullptr;
     delete root_; root_ = nullptr;
+    // the deletes those post (a Loader's item, a half-built scene) need this engine: run them before it goes
+    if (own_) for (int i = 0; i < 8; ++i) QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
     if (rc_) releaseTarget();
     delete comp_; comp_ = nullptr;
     delete detail_; detail_ = nullptr;
@@ -193,6 +198,16 @@ void PreviewBaker::step() {
         return;
     }
     if (busy_) {
+        // the bar mid-animation is no picture: a frame at a time until it is still
+        if (!settled() && QDateTime::currentMSecsSinceEpoch() - placedAt_ < kSettleMs) {
+            rc_->polishItems();
+            rc_->beginFrame();
+            rc_->sync();
+            rc_->render();
+            rc_->endFrame();
+            idle_.start(16);
+            return;
+        }
         QElapsedTimer clock; clock.start();
         const bool ok = finish();
         ++(ok ? baked_ : failed_);
@@ -351,6 +366,7 @@ bool PreviewBaker::place() {
     root_->setParentItem(win_->contentItem());
     QMetaObject::invokeMethod(root_, "settle");
     busy_ = true;
+    placedAt_ = QDateTime::currentMSecsSinceEpoch();
     rc_->polishItems();
     rc_->beginFrame();
     rc_->sync();
@@ -361,9 +377,16 @@ bool PreviewBaker::place() {
 
 // second half: two more frames (a fill's shared masks are drawn in the frame
 // before they are read), the last read back and stored
+bool PreviewBaker::settled() const {
+    // a scene without the property (a style's picture) has no bar to wait on
+    const QVariant v = root_ ? root_->property("settled") : QVariant();
+    return !v.isValid() || v.toBool();
+}
+
 bool PreviewBaker::finish() {
     busy_ = false;
     if (!root_) return false;
+    if (!settled()) std::fprintf(stderr, "[preview] %s: its bar never settled\n", qPrintable(current_.id));
     QMetaObject::invokeMethod(root_, "settle");
     QRhi* rhi = rc_->rhi();
     QRhiReadbackResult result;
@@ -400,6 +423,12 @@ bool PreviewBaker::finish() {
 bool PreviewBaker::bakeNow(const QString& themeId, qreal dpr, int w, int h) {
     if (!begin(job(themeId, dpr, w, h, false), true)) return false;
     QCoreApplication::processEvents();
+    QElapsedTimer waited; waited.start();
+    while (!settled() && waited.elapsed() < kSettleMs) {
+        QEventLoop frame;
+        QTimer::singleShot(16, &frame, &QEventLoop::quit);
+        frame.exec();
+    }
     return finish();
 }
 

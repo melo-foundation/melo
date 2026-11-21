@@ -127,9 +127,9 @@ Window {
             readonly property string themeScope: win.themeScope.length ? win.themeScope + ".page" : ""
             anchors.fill: parent
             anchors.topMargin: titleBar.y + titleBar.height + win.titleGap
-            anchors.leftMargin: win.shaped ? 0 : win.frL
-            anchors.rightMargin: win.shaped ? 0 : win.frR
-            anchors.bottomMargin: win.shaped ? 0 : win.frB
+            anchors.leftMargin: win.shaped && Theme.windowShape === null ? 0 : win.frL
+            anchors.rightMargin: win.shaped && Theme.windowShape === null ? 0 : win.frR
+            anchors.bottomMargin: win.shaped && Theme.windowShape === null ? 0 : win.frB
             readonly property string themeLabel: "Page"
             role: "page"
             backdrop: null

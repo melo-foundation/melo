@@ -4,7 +4,7 @@ import ".."
 import "layoutstate.js" as LayoutState
 
 // The queue, the visualizer or the video in a window of its own. Where KWin can
-// set its opacity it stays mapped from start to quit, and open means opacity 1
+// set its opacity it stays mapped from its first open to quit, and open means opacity 1
 // and input, as melo and melo-mini swap: it never animates. Elsewhere it is
 // shown and hidden. Its place, size, controls, keep-above and whether it is open
 // are kept under "window.<kind>".
@@ -12,6 +12,15 @@ MeloWindow {
     id: dw
     required property string kind              // "queue" | "vis" | "video"
     readonly property bool mapped: WindowCtl.canPlaceWindows
+    // the window and its graphics exist from its first open: ~33 MB of VRAM each
+    property bool built: false
+    // f once the window is mapped, closed and click-through: at once, or on its first frame
+    property var _whenBuilt: null
+    function whenBuilt(f) {
+        if (settled || !mapped) { f(); return }
+        _whenBuilt = f
+        built = true
+    }
     property bool open: false
     // the player controls over the picture: this window's choice, else the default
     property string defaultControls: "bar"
@@ -45,7 +54,7 @@ MeloWindow {
     width: 420
     height: 400
     hideOnClose: false
-    visible: mapped
+    visible: mapped && built
     onCloseRequested: hide()
     // nothing drawn while closed, under the compositor's opacity 0 as well
     Binding { target: dw.contentItem; property: "opacity"; value: dw.open ? 1 : 0 }
@@ -74,6 +83,7 @@ MeloWindow {
     // open where it was left
     function show() {
         if (open) return
+        if (mapped && !settled) { built = true; reopenPending = true; return }
         open = true
         if (!mapped) {
             // X11 without KWin: Qt places it, at its saved place if that is on a screen
@@ -93,21 +103,23 @@ MeloWindow {
         if (keepAbove) WindowCtl.setWindowKeepAbove(dw, true)
         WindowCtl.raisePopupWindow(dw.title)
         // shown once its content is drawn, as Chrome holds a page until its first paint
-        if (contentReady()) { reveal(true); return }
         revealHeld = true
         revealHold.start()
     }
     // whether the content can be shown: the queue's rows and thumbnails
     property var contentReady: () => true
     property bool revealHeld: false
-    Timer {   // checks each frame, and shows it anyway after 300 ms
+    // a frame drawn since it opened: until then the compositor holds an empty one
+    property bool drawnOpen: false
+    Timer {   // checks each frame; once drawn, shown anyway after 300 ms (1 s undrawn)
         id: revealHold
         interval: 16
         repeat: true
         property double since: 0
         onRunningChanged: if (running) since = Date.now()
         onTriggered: {
-            if (dw.contentReady() || Date.now() - since >= 300) {
+            const ms = Date.now() - since
+            if ((dw.drawnOpen && (dw.contentReady() || ms >= 300)) || ms >= 1000) {
                 stop()
                 dw.revealHeld = false
                 dw.reveal(true)
@@ -118,11 +130,14 @@ MeloWindow {
     property bool reopenPending: false
     function reopen() {
         if (settled || !mapped) show()
-        else reopenPending = true
+        else { built = true; reopenPending = true }
     }
     // whether it is open, kept with its place; off while melo quits
     property bool recordOpen: false
-    onOpenChanged: if (recordOpen) remember({ open: open })
+    onOpenChanged: {
+        if (open) drawnOpen = false
+        if (recordOpen) remember({ open: open })
+    }
     function hide() {
         if (!open) return
         open = false
@@ -148,9 +163,19 @@ MeloWindow {
     onFrameSwapped: {
         if (!settled) {
             settled = true
+            if (mapped && !open) reveal(false)
             if (reopenPending) { reopenPending = false; show() }
-            else if (mapped && !open) reveal(false)
-        } else if (awaitingFrame) {
+            if (_whenBuilt) { const f = _whenBuilt; _whenBuilt = null; f() }
+            return
+        }
+        if (open) drawnOpen = true
+        // shown on the frame its content is ready in, not at the hold's next check
+        if (revealHeld && open && contentReady()) {
+            revealHold.stop()
+            revealHeld = false
+            reveal(true)
+        }
+        if (awaitingFrame) {
             awaitingFrame = false
             frameShown()
         }

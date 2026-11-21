@@ -422,6 +422,7 @@ MeloWindow {
             // the picture Now Playing shows: a linked file, the downloaded video, or YouTube's
             Item {
                 readonly property string themeScope: "tags.video"
+                id: videoRow
                 readonly property string themeLabel: "Video"
                 readonly property var info: (Library.videoGen, Library.videoInfo(editor.trackId))
                 width: col.width
@@ -440,7 +441,7 @@ MeloWindow {
                     anchors.right: videoBtns.left; anchors.rightMargin: Theme.gap(8)
                     anchors.verticalCenter: parent.verticalCenter
                     elide: Text.ElideMiddle
-                    readonly property var i: parent.info || {}
+                    readonly property var i: videoRow.info || {}
                     text: i.linked ? i.linkedName + (i.linkedAway ? "  \u00b7  not found" : "")
                         : i.downloaded ? "Downloaded"
                         : i.downloading ? "Downloading\u2026"
@@ -452,7 +453,7 @@ MeloWindow {
                     id: videoBtns
                     anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
                     spacing: Theme.gap(6)
-                    EBtn { visible: !!(parent.parent.info && parent.parent.info.linked); label: "Remove"
+                    EBtn { visible: !!(videoRow.info && videoRow.info.linked); label: "Remove"
                            onClicked: Library.clearLocalVideo(editor.trackId) }
                     EBtn { label: "Choose\u2026"; onClicked: videoDialog.open() }
                 }

@@ -52,7 +52,7 @@ public:
     bool failed();                                 // sticky once the pipeline posts an error
     const char* name() const { return name_.c_str(); }   // "vdeckN"
 
-    static void joinAllTeardowns();   // and a warm-up still running
+    static bool joinAllTeardowns();   // and a warm-up still running: false when it is after 10 s
     static int livePipelines();       // separate decks' pipelines not yet freed
     // Opens and closes the codecs' hardware decoders once, on a worker, so the
     // session's first picture does not wait on the first open (~1.8 s on NVDEC).

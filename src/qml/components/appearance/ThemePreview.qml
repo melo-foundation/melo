@@ -14,6 +14,13 @@ Item {
     Component.onCompleted: Theme.held = true   // still frames
     // the bar's rows build over idle frames; the baker asks for them now
     function settle() { bar.finishShown() }
+    // the bar on its layout, built and still: the baker reads the picture once this is true
+    // (bar-golden.sh's settled test, less the frame swap a baker's window never makes)
+    readonly property bool settled: {
+        const lay = bar.shownItem as BarLayout
+        return !!lay && bar.shownLayout === bar.layout && lay.ready && !bar.swapping && !bar.pending && !bar.morphing
+            && lay.fade === (lay.alt ? 1 : 0) && Math.abs(bar.height - bar.settledHeight) < 0.5
+    }
 
     // the desk under a see-through theme
     Rectangle {

@@ -14,6 +14,8 @@
 static std::mutex s_teardownMutex;
 static std::condition_variable s_teardownsCv;
 static int s_teardownsActive = 0;
+// the decoder warm-up: a worker still in the driver when the exit handlers run crashes
+static bool s_warming = false;
 static std::atomic<int> s_livePipelines{0};
 
 // videoconvert's library core, for a renderer that cannot draw planes.
@@ -311,11 +313,16 @@ VideoDeck::~VideoDeck() {
 
 int VideoDeck::livePipelines() { return s_livePipelines.load(); }
 
-void VideoDeck::joinAllTeardowns() {
+bool VideoDeck::joinAllTeardowns() {
     std::unique_lock<std::mutex> l(s_teardownMutex);
+    if (!s_teardownsCv.wait_for(l, std::chrono::seconds(10), [] { return !s_warming; })) {
+        std::fprintf(stderr, "[%9.1f] [vdeck] decoder warm-up still busy at exit\n", meloLogMs());
+        return false;
+    }
     if (!s_teardownsCv.wait_for(l, std::chrono::seconds(5), [] { return s_teardownsActive == 0; }))
         std::fprintf(stderr, "[%9.1f] [vdeck] %d teardown worker(s) still busy at exit\n", meloLogMs(),
                      s_teardownsActive);
+    return true;
 }
 
 std::vector<std::string> VideoDeck::hardwareDecoders(const std::vector<std::string>& codecs) {
@@ -343,7 +350,7 @@ void VideoDeck::warmDecoders(const std::vector<std::string>& codecs) {
     static std::atomic<bool> done{false};
     const std::vector<std::string> names = hardwareDecoders(codecs);
     if (names.empty() || done.exchange(true)) return;
-    { std::lock_guard<std::mutex> l(s_teardownMutex); ++s_teardownsActive; }
+    { std::lock_guard<std::mutex> l(s_teardownMutex); s_warming = true; }
     std::thread([names] {
         const double t0 = meloLogMs();
         for (const std::string& n : names) {
@@ -358,7 +365,8 @@ void VideoDeck::warmDecoders(const std::vector<std::string>& codecs) {
         std::fprintf(stderr, "[%9.1f] [video] decoders warmed in %.0f ms: %s\n", meloLogMs(), meloLogMs() - t0,
                      list.c_str());
         std::lock_guard<std::mutex> l(s_teardownMutex);
-        if (--s_teardownsActive == 0) s_teardownsCv.notify_all();
+        s_warming = false;
+        s_teardownsCv.notify_all();
     }).detach();
 }
 

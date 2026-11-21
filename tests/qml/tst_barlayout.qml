@@ -30,7 +30,7 @@ Item {
         function test_flex_shares_the_leftover() {
             const lay = flexC.createObject(null, { width: 300, doc:
                 { dir: "down", gap: 4, height: 40, padLeft: 0, padRight: 0, items: [ { type: "panel", dir: "across", gap: 10, maxH: 20, items: [ { type: "spacer", width: 50 }, { type: "spacer", width: "fill" }, { type: "spacer", width: 30 } ] } ] } })
-            settle()
+            lay.finish(); settle()
             compare(cell(lay, 0, 0).x, 0); compare(cell(lay, 0, 0).width, 50)
             compare(cell(lay, 0, 1).x, 60); compare(cell(lay, 0, 1).width, 200)
             compare(cell(lay, 0, 2).x, 270); compare(cell(lay, 0, 2).width, 30)
@@ -41,7 +41,7 @@ Item {
         function test_a_side_can_be_padded_on_its_own() {
             const flexed = (doc) => {
                 const lay = flexC.createObject(null, { width: 300, doc: doc })
-                settle(); return lay
+                lay.finish(); settle(); return lay
             }
             let lay = flexed({ dir: "down", gap: 4, height: 40, padLeft: 10, padRight: 10, items: [ { type: "panel", dir: "across", gap: 8, maxH: 20, items: [ { type: "spacer", width: "fill" } ] } ] })
             compare(cell(lay, 0, 0).width, 280, "pad takes off both ends")
@@ -61,7 +61,7 @@ Item {
         function test_a_cell_can_hold_the_space_after_it() {
             const flexed = (doc) => {
                 const lay = flexC.createObject(null, { width: 300, doc: doc })
-                settle(); return lay
+                lay.finish(); settle(); return lay
             }
             let lay = flexed({ dir: "down", gap: 4, height: 40, padLeft: 0, padRight: 0, items: [ { type: "panel", dir: "across", gap: 0, maxH: 20, items: [ { type: "spacer", width: 50 }, { type: "spacer", gapAfter: 30, width: "fill" } ] } ] })
             compare(cell(lay, 0, 1).x, 50, "the run still starts where it did")
@@ -82,7 +82,7 @@ Item {
         function test_a_flex_cell_stops_at_its_maxW() {
             const lay = flexC.createObject(null, { width: 300, doc:
                 { dir: "down", gap: 4, height: 40, padLeft: 0, padRight: 0, items: [ { type: "panel", dir: "across", gap: 10, maxH: 20, items: [ { type: "spacer", maxW: 60, width: "fill" }, { type: "spacer", width: "fill" }, { type: "spacer", width: 10 } ] } ] } })
-            settle()
+            lay.finish(); settle()
             compare(cell(lay, 0, 0).width, 60)
             compare(cell(lay, 0, 1).x, 70); compare(cell(lay, 0, 1).width, 210)
             lay.destroy()
@@ -90,7 +90,7 @@ Item {
         function test_a_centred_cell_and_its_sides() {
             const lay = flexC.createObject(null, { width: 300, doc:
                 { dir: "down", gap: 4, height: 40, padLeft: 0, padRight: 0, items: [ { type: "panel", dir: "across", gap: 10, maxH: 20, items: [ { type: "spacer", width: 40 }, { type: "spacer", centre: true, width: 100 }, { type: "spacer", width: 40 } ] } ] } })
-            settle()
+            lay.finish(); settle()
             compare(cell(lay, 0, 1).x, 100)           // centred
             compare(cell(lay, 0, 0).x, 50)            // hugs the centre, a gap before it
             compare(cell(lay, 0, 2).x, 210)           // hugs the centre, a gap after it
@@ -99,7 +99,7 @@ Item {
         function test_a_side_with_flex_fills_its_half() {
             const lay = flexC.createObject(null, { width: 300, doc:
                 { dir: "down", gap: 4, height: 40, padLeft: 0, padRight: 0, items: [ { type: "panel", dir: "across", gap: 10, maxH: 20, items: [ { type: "spacer", width: 20 }, { type: "spacer", width: "fill" }, { type: "spacer", centre: true, width: 100 }, { type: "spacer", width: "fill" }, { type: "spacer", width: 20 } ] } ] } })
-            settle()
+            lay.finish(); settle()
             compare(cell(lay, 0, 0).x, 0)             // from the edge
             compare(cell(lay, 0, 1).width, 60)        // 90 to the centre, less 20 and two gaps
             compare(cell(lay, 0, 4).x, 280)           // to the edge
@@ -108,7 +108,7 @@ Item {
         function test_a_cell_under_its_hideUnder_steps_aside() {
             const lay = flexC.createObject(null, { width: 300, doc:
                 { dir: "down", gap: 4, height: 40, padLeft: 0, padRight: 0, items: [ { type: "panel", dir: "across", gap: 10, maxH: 20, items: [ { type: "spacer", hideUnder: 500, width: 50 }, { type: "spacer", width: "fill" } ] } ] } })
-            settle()
+            lay.finish(); settle()
             verify(!cell(lay, 0, 0).visible)
             compare(cell(lay, 0, 1).x, 0); compare(cell(lay, 0, 1).width, 300)
             lay.width = 600; settle()
@@ -119,7 +119,7 @@ Item {
         function test_a_variant_replaces_the_rows_under_its_width() {
             const lay = flexC.createObject(null, { width: 300, doc:
                 { dir: "down", gap: 4, height: 77, padLeft: 0, padRight: 0, variants: [ { dir: "down", gap: 4, height: 56, maxWidth: 400, padLeft: 0, padRight: 0, items: [ { type: "panel", dir: "across", gap: 8, maxH: 20, items: [ { type: "spacer", width: 10 } ] } ] } ], items: [ { type: "panel", dir: "across", gap: 8, maxH: 20, items: [ { type: "spacer", width: 10 } ] }, { type: "panel", dir: "across", gap: 8, maxH: 20, items: [ { type: "spacer", width: 10 } ] } ] } })
-            settle()
+            lay.finish(); settle()
             compare(lay.merged(lay.variant).items.length, 1); compare(lay.barHeight, Theme.bar(56))
             lay.width = 500; settle()
             compare(lay.merged(lay.variant).items.length, 2); compare(lay.barHeight, Theme.bar(77))
@@ -129,7 +129,7 @@ Item {
         function test_the_height_waits_for_the_arrangement_drawn() {
             const lay = flexC.createObject(null, { width: 500, doc:
                 { dir: "down", gap: 4, height: 77, padLeft: 0, padRight: 0, variants: [ { dir: "down", gap: 4, height: 56, maxWidth: 400, padLeft: 0, padRight: 0, items: [ { type: "panel", dir: "across", gap: 8, maxH: 20, items: [ { type: "spacer", width: 10 } ] } ] } ], items: [ { type: "panel", dir: "across", gap: 8, maxH: 20, items: [ { type: "spacer", width: 10 } ] }, { type: "panel", dir: "across", gap: 8, maxH: 20, items: [ { type: "spacer", width: 10 } ] } ] } })
-            settle()
+            lay.finish(); settle()
             lay.width = 300
             verify(lay.alt); verify(!lay.altLaid); verify(!lay.showsAlt)
             compare(lay.barHeight, Theme.bar(77))
@@ -140,7 +140,7 @@ Item {
         function test_a_gap_on_the_first_cell_insets_it_from_the_edge() {
             const lay = flexC.createObject(null, { width: 300, doc:
                 { dir: "down", gap: 4, height: 40, padLeft: 0, padRight: 0, items: [ { type: "panel", dir: "across", gap: 10, maxH: 20, items: [ { type: "spacer", gapBefore: 20, width: 50 }, { type: "spacer", width: "fill" }, { type: "spacer", centre: true, width: 60 }, { type: "spacer", width: "fill" }, { type: "spacer", gapBefore: 5, width: 30 } ] } ] } })
-            settle()
+            lay.finish(); settle()
             compare(cell(lay, 0, 0).x, 20)            // the box's gap does not apply at the edge; the child's own does
             compare(cell(lay, 0, 2).x, 120)           // centred
             compare(cell(lay, 0, 3).x, 190)           // the first after the centre: its gap is the gap from the centre, no inset
@@ -150,7 +150,7 @@ Item {
         function test_both_arrangements_stay_built_across_the_threshold() {
             const lay = flexC.createObject(null, { width: 300, doc:
                 { dir: "down", gap: 4, height: 77, padLeft: 0, padRight: 0, variants: [ { dir: "down", gap: 4, height: 56, maxWidth: 400, padLeft: 0, padRight: 0, items: [ { type: "panel", dir: "across", gap: 8, maxH: 20, items: [ { type: "spacer", width: 10 } ] } ] } ], items: [ { type: "panel", dir: "across", gap: 8, maxH: 20, items: [ { type: "spacer", width: 10 }, { type: "spacer", width: 20 } ] } ] } })
-            settle()
+            lay.finish(); settle()
             const built = Theme.cellBuilds
             verify(lay.alt); compare(box(lay, [0]).slotCount(), 1)
             lay.width = 500; settle()
@@ -166,7 +166,7 @@ Item {
         function test_a_morph_squeezes_cells_in_and_out() {
             const lay = flexC.createObject(null, { width: 300, bar: { morphing: false, docOverride: null, customising: false }, doc:
                 { dir: "down", gap: 4, height: 40, padLeft: 0, padRight: 0, items: [ { type: "panel", dir: "across", gap: 10, maxH: 20, items: [ { type: "spacer", width: 50 }, { type: "spacer", width: 30 }, { type: "spacer", width: 20 } ] } ] } })
-            settle()
+            lay.finish(); settle()
             compare(cell(lay, 0, 2).x, 100)
             lay.bar = { morphing: true, docOverride: null, customising: false }
             lay.doc = { dir: "down", gap: 4, height: 40, padLeft: 0, padRight: 0, items: [ { type: "panel", dir: "across", gap: 10, maxH: 20, items: [ { type: "spacer", width: 50 }, { type: "spacer", width: 20 }, { type: "spacer", width: 40 } ] } ] }
@@ -189,7 +189,7 @@ Item {
         function test_a_cell_added_by_an_edit_opens_where_it_belongs() {
             const lay = flexC.createObject(null, { width: 300, bar: { morphing: false, docOverride: null, customising: false }, doc:
                 { dir: "down", gap: 4, height: 40, padLeft: 0, padRight: 0, items: [ { type: "panel", dir: "across", gap: 10, maxH: 20, items: [ { type: "spacer", width: 50 }, { type: "spacer", width: 40 } ] } ] } })
-            settle()
+            lay.finish(); settle()
             compare(cell(lay, 0, 1).x, 60)
             verify(!cell(lay, 0, 0).gliding)          // nothing is moving yet
             lay.doc = { dir: "down", gap: 4, height: 40, padLeft: 0, padRight: 0, items: [ { type: "panel", dir: "across", gap: 10, maxH: 20, items: [ { type: "spacer", width: 50 }, { type: "spacer", width: 30 }, { type: "spacer", width: 40 } ] } ] }
@@ -250,19 +250,22 @@ Item {
             const lay = flexC.createObject(null, { width: 400,
                 bar: { morphing: false, docOverride: null, customising: false }, doc:
                 { dir: "down", gap: 4, height: 40, padLeft: 0, padRight: 0, items: [ { type: "panel", dir: "across", gap: 10, maxH: 30, items: [ { type: "thumb", height: 28, width: 48 }, { type: "spacer", width: 20 } ] } ] } })
-            wait(150)
+            lay.finish(); wait(150)
             const thumb = cell(lay, 0, 0)
             const builds = Theme.cellBuilds
             compare(thumb.width, Theme.art(48))
             lay.doc = { dir: "down", gap: 4, height: 40, padLeft: 0, padRight: 0, items: [ { type: "panel", dir: "across", gap: 10, maxH: 30, items: [ { type: "thumb", height: 37, width: 64 }, { type: "spacer", width: 20 } ] } ] }
+            // every width it passes through, so a loaded run cannot step over the glide
+            const seen = []
+            const note = () => seen.push(thumb.width)
+            thumb.widthChanged.connect(note)
             wait(25)
             compare(Theme.cellBuilds, builds)         // nothing was rebuilt
             compare(cell(lay, 0, 0), thumb)           // the same item
             compare(box(lay, [0]).slotCount(), 2)     // no insert, no remove
-            const w = cell(lay, 0, 0).width
-            verify(w > Theme.art(48) && w < Theme.art(64))   // gliding, not re-opening
-            wait(400)
-            compare(cell(lay, 0, 0).width, Theme.art(64))
+            tryCompare(thumb, "width", Theme.art(64), 2000)
+            thumb.widthChanged.disconnect(note)
+            verify(seen.some(w => w > Theme.art(48) && w < Theme.art(64)), "glides: " + seen)   // gliding, not re-opening
             lay.destroy()
         }
         // A width change is laid out in the same frame. Deferred through
@@ -272,7 +275,7 @@ Item {
         function test_a_width_change_is_laid_out_before_the_frame() {
             const lay = flexC.createObject(null, { width: 300, doc:
                 { dir: "down", gap: 4, height: 40, padLeft: 0, padRight: 0, items: [ { type: "panel", dir: "across", gap: 10, maxH: 20, items: [ { type: "spacer", width: 50 }, { type: "spacer", width: "fill" }, { type: "spacer", width: 30 } ] } ] } })
-            settle()
+            lay.finish(); settle()
             compare(cell(lay, 0, 2).x, 270)
             lay.width = 500
             compare(cell(lay, 0, 2).x, 470)      // no wait: before anything is drawn
@@ -294,7 +297,7 @@ Item {
             const inc = ownHC.incubateObject(null, { width: 300, doc: doc }, data.mode)
             tryVerify(() => inc.status === Component.Ready, 2000)
             const lay = inc.object
-            settle()
+            lay.finish(); settle()
             compare(lay.itemAt([]).collapsedExtent, Theme.bar(20) + Theme.bar(4))
             compare(lay.height, lay.barHeight)
             lay.destroy()
@@ -302,7 +305,7 @@ Item {
         function test_rows_stack_and_centre() {
             const lay = flexC.createObject(null, { width: 300, height: 77, doc:
                 { dir: "down", gap: 4, height: 77, justify: "centre", offset: 2, padLeft: 0, padRight: 0, items: [ { type: "panel", dir: "across", gap: 8, maxH: 28, items: [ { type: "spacer", width: 10 } ] }, { type: "panel", dir: "across", gap: 8, maxH: 24, items: [ { type: "spacer", width: 10 } ] } ] } })
-            settle()
+            lay.finish(); settle()
             // 28 + 4 + 24 = 56 centred in 77, plus the offset
             compare(lay.itemAt([0]).y, (77 - 56) / 2 + 2)
             compare(lay.itemAt([1]).y, (77 - 56) / 2 + 2 + 28 + 4)
@@ -325,7 +328,7 @@ Item {
             const doc = { dir: "across", gap: 8, height: 56, padLeft: 0, padRight: 0, items: [ { type: "spacer", width: 10 } ] }
             const own = flexC.createObject(null, { width: 300, height: 56, bar: fakeBar, doc: doc })
             const other = flexC.createObject(null, { width: 300, height: 56, bar: fakeBar, asOther: true, doc: doc })
-            settle()
+            own.finish(); other.finish(); settle()
             // the spacer has no height: its y is the middle
             compare(own.itemAt([0]).y, (56 - 0 - 1 - 24) / 2 + 12)
             compare(other.itemAt([0]).y, 1 + (56 - 1 - 1 - 24) / 2 + 12)
@@ -345,7 +348,7 @@ Item {
         function test_the_theme_inset_adds_to_the_side_pad() {
             const lay = flexC.createObject(null, { width: 300, doc:
                 { dir: "down", gap: 4, height: 40, padLeft: 12, padRight: 12, items: [ { type: "panel", dir: "across", gap: 8, maxH: 20, items: [ { type: "spacer", width: "fill" } ] } ] } })
-            settle()
+            lay.finish(); settle()
             compare(lay.itemAt([0]).x, 12); compare(lay.itemAt([0]).width, 276)
             Theme.held = true
             Theme.ts.insets = { player: { left: 4, right: 18 } }; Theme.tsChanged(); settle()
@@ -369,7 +372,7 @@ Item {
         function test_a_row_pads_above_and_below_its_cells() {
             const lay = flexC.createObject(null, { width: 300, doc:
                 { dir: "down", gap: 4, height: 80, padLeft: 0, padRight: 0, items: [ { type: "panel", dir: "across", gap: 8, maxH: 60, padBottom: 9, padTop: 4, items: [ { type: "thumb", height: 20, width: 10 } ] } ] } })
-            settle()
+            lay.finish(); settle()
             const row = lay.itemAt([0]), c = cell(lay, 0, 0)
             compare(row.height, c.fitH + 13)
             compare(c.y, 4)
@@ -387,7 +390,7 @@ Item {
             const lay = flexC.createObject(null, { width: 300, doc:
                 { dir: "down", gap: 4, height: 100, padLeft: 0, padRight: 0, items: [ { type: "panel", dir: "down", height: "fill", justify: "end", padBottom: 0, reach: "bottom", items: [ { type: "panel", dir: "across", gap: 8, height: 108, padLeft: 0, padRight: 0, items: [ { type: "spacer", width: "fill" } ] } ] } ] } })
             lay.height = Qt.binding(() => lay.barHeight)
-            settle()
+            lay.finish(); settle()
             // the line: half the band's height above the bottom
             const at = () => lay.height - Theme.bar(108) / 2
             fuzzyCompare(lay.itemRectAt([0, 0, 0], lay).y, at(), 0.01)
@@ -407,7 +410,7 @@ Item {
             const lay = flexC.createObject(scene, { width: 300, doc:
                 { dir: "down", gap: 4, height: 100, id: "edge-test", name: "Edge rows", padLeft: 12, padRight: 12, items: [ { type: "panel", dir: "across", gap: 6, maxH: 24, items: [ { type: "spacer", width: 30 } ] }, { type: "panel", dir: "down", height: "fill", justify: "end", padBottom: 49, reach: "bottom", items: [ { type: "panel", dir: "across", gap: 8, height: 14, padLeft: 20, padRight: 12, items: [ { type: "spacer", width: 40 } ] }, { type: "panel", dir: "across", gap: 8, gapBefore: 3, height: 10, padLeft: 12, padRight: 12, items: [ { type: "spacer", width: 50 } ] }, { type: "panel", dir: "across", gap: 2, gapBefore: 0, height: 10, padLeft: 12, padRight: 12, items: [ { type: "spacer", width: 60 } ] } ] } ] } })
             lay.height = Qt.binding(() => lay.barHeight)
-            settle()
+            lay.finish(); settle()
             compare(lay.height, Theme.bar(100))
             const centre = (path) => { const r = lay.itemRectAt(path, lay); return r.y + r.height / 2 }
             compare(centre([1, 0, 0]), 21)
@@ -486,7 +489,7 @@ Item {
         function test_a_hidden_arrangement_is_laid_out_when_it_returns() {
             const lay = flexC.createObject(scene, { width: 500, doc:
                 { dir: "down", gap: 4, height: 40, padLeft: 0, padRight: 0, variants: [ { dir: "down", gap: 4, height: 40, maxWidth: 400, padLeft: 0, padRight: 0, items: [ { type: "panel", dir: "across", gap: 8, maxH: 20, items: [ { type: "spacer", width: 10 } ] } ] } ], items: [ { type: "panel", dir: "across", gap: 8, maxH: 20, items: [ { type: "spacer", width: "fill" }, { type: "spacer", hideUnder: 450, width: 20 } ] } ] } })
-            settle()
+            lay.finish(); settle()
             verify(!lay.alt); verify(lay.mainLaid); verify(lay.altLaid)
             compare(lay.fade, 0)
             const main = lay.itemAt([])
@@ -523,7 +526,8 @@ Item {
         }
         function laid(doc, bar) {
             const lay = flexC.createObject(scene, bar ? { width: 300, bar: bar, doc: doc } : { width: 300, doc: doc })
-            settle(); return lay
+            // leaves build a slice at a time; a loaded run is not done after settle()
+            lay.finish(); settle(); return lay
         }
         function arranging(on) { return { morphing: false, docOverride: null, customising: on, dragHold: 0 } }
         // pad 6, padLeft 10, two 20px spacers 4 apart: 10 + 20 + 4 + 20 + 6
@@ -654,7 +658,7 @@ Item {
             let lay = flexC.createObject(scene, { width: 300, doc:
                 { dir: "down", gap: 4, height: 100, padLeft: 0, padRight: 0, items: [ { type: "panel", dir: "down", height: "fill", justify: "end", padBottom: 0, reach: "bottom", items: [ { type: "panel", dir: "across", gap: 8, height: 100, padLeft: 0, padRight: 0, items: [ { type: "panel", dir: "across", gap: 8, height: "fill", items: [ { type: "thumb", height: 20, width: 10 } ] } ] } ] } ] } })
             lay.height = Qt.binding(() => lay.barHeight)
-            settle()
+            lay.finish(); settle()
             const panel = lay.itemAt([0, 0, 0])
             compare(panel.mapToItem(lay, 0, 0).y, 0); compare(panel.height, lay.height)
             lay.destroy()
@@ -667,7 +671,7 @@ Item {
             const lay = flexC.createObject(scene, { width: 300, doc:
                 { dir: "down", gap: 4, height: 100, padLeft: 0, padRight: 0, items: [ { type: "panel", dir: "down", height: "fill", justify: "end", padBottom: 0, reach: "bottom", items: [ { type: "panel", dir: "across", gap: 8, height: 108, padLeft: 0, padRight: 0, items: [ { type: "panel", dir: "down", insetBottom: 0, insetTop: 8, width: "fill", items: [ { type: "panel", dir: "across", gap: 8, height: 108, padLeft: 0, padRight: 0, items: [ { type: "thumb", height: 20, width: 10 } ] } ] } ] } ] } ] } })
             lay.height = Qt.binding(() => lay.barHeight)
-            settle()
+            lay.finish(); settle()
             const r = lay.itemRectAt([0, 0, 0, 0, 0], lay)
             compare(r.y + r.height / 2, lay.height - Theme.bar(54))
             verify(!lay.itemAt([0, 0, 0, 0]).layer.enabled)
@@ -739,7 +743,7 @@ Item {
             const lay = flexC.createObject(scene, { width: 300, doc:
                 { dir: "down", gap: 4, height: 100, padLeft: 0, padRight: 0, items: [ { type: "panel", dir: "down", height: "fill", justify: "end", padBottom: 0, reach: "bottom", items: [ { type: "panel", dir: "across", gap: 8, height: 100, padLeft: 13, padRight: 136, items: [ { type: "panel", height: "fill", look: "accent", width: "fill", items: [  ] } ] } ] } ] } })
             lay.height = Qt.binding(() => lay.barHeight)
-            settle()
+            lay.finish(); settle()
             const panel = lay.itemAt([0, 0, 0]), look = findChild(panel, "stackLook")
             verify(panel.visible)
             verify(look !== null && look.visible)
@@ -819,7 +823,7 @@ Item {
             const row = { type: "panel", dir: "across", maxH: 20, items: [ { type: "spacer", width: 10 } ] }
             const doc = { dir: "down", gap: 4, height: 30, padLeft: 0, padRight: 0, items: [ row ] }
             const lay = ownHC.createObject(scene, { width: 300, doc: doc })
-            settle()
+            lay.finish(); settle()
             const h0 = lay.barHeight
             lay.holdH = h0
             lay.doc = Object.assign({}, doc, { items: [ row, row, row ] }); settle()
@@ -835,7 +839,7 @@ Item {
             const row = { type: "panel", dir: "across", maxH: 20, items: [ { type: "spacer", width: 10 } ] }
             const doc = { dir: "down", gap: 4, height: 30, padLeft: 0, padRight: 0, items: [ row, row ] }
             const lay = ownHC.createObject(scene, { width: 300, doc: doc })
-            settle()
+            lay.finish(); settle()
             const h0 = lay.barHeight
             lay.holdH = h0
             lay.doc = Object.assign({}, doc, { items: [ row, row, row ] }); settle()
@@ -888,7 +892,7 @@ Item {
             const doc = { height: 56, items: [ { type: "panel", height: 24, items: [ sp(10) ] } ] }
             const own = flexC.createObject(scene, { width: 300, height: 56, bar: fakeBar, doc: doc })
             const other = flexC.createObject(scene, { width: 300, height: 56, bar: fakeBar, asOther: true, doc: doc })
-            settle()
+            own.finish(); other.finish(); settle()
             compare(own.itemAt([0]).y, (56 - 0 - 1 - 24) / 2)
             compare(other.itemAt([0]).y, 1 + (56 - 1 - 1 - 24) / 2)
             own.destroy(); other.destroy()
@@ -898,7 +902,7 @@ Item {
             const lay = flexC.createObject(scene, { width: 300, height: 80, bar: bar({ backing: "floating", inset: 8, cardTop: 6, cardBottom: 6 }),
                 doc: { height: 80, padLeft: 12, items: [ sp(10),
                     { type: "panel", reach: "bottom", height: 20, padLeft: 5, items: [ sp(30, { height: "fill" }) ] } ] } })
-            settle()
+            lay.finish(); settle()
             compare(lay.itemRectAt([0], lay).x, 20)
             compare(lay.itemRectAt([1, 0], lay).x, 5)
             const edge = lay.itemRectAt([1], lay)
@@ -1013,7 +1017,7 @@ Item {
             if (scene.GraphicsInfo.api === GraphicsInfo.Software) skip("the mask needs an RHI shader backend")
             const lay = flexC.createObject(scene, { width: 300, height: 60, bar: bar({ edgeRadius: 20 }),
                 doc: { height: 60, items: [ { type: "panel", reach: "bottom", height: 30, look: "accent" } ] } })
-            settle(); wait(60)
+            lay.finish(); settle(); wait(60)
             const im = grabImage(lay)
             const bg = im.pixel(150, 10)
             verify(Qt.colorEqual(im.pixel(1, 59), bg))
