@@ -199,14 +199,14 @@ Item {
         findCell(c => { if (c.type === "button" && c.shown && c.body) rr = c.body.rectOf(id, target); return rr !== null })
         return rr
     }
-    // The bottom of the first leaf of an `edges` child, in the arrangement in force:
+    // The bottom of the first leaf of a `reach: "bottom"` child, in the arrangement in force:
     // it must sit flush with the bar's bottom edge, reported against the layout's
     // own bottom, which is where it should be zero.
     function edgeProbe(target) {
         const b = alt ? rootAlt : rootMain
         for (let i = 0; i < b.slotCount(); ++i) {
             const s = b.slotAt(i)
-            if (!s || !s.shown || s.spec.reach !== "edges") continue
+            if (!s || !s.shown || s.spec.reach !== "bottom") continue
             let c = s.isBox ? null : s
             if (s.isBox && s.body) s.body.eachSlot(x => { if (x.isBox) return false; c = x; return true })
             if (!c || !c.shown) continue

@@ -15,14 +15,20 @@
 // See the top of ThemeStore.cpp for what the format is and why.
 namespace ThemeFormat {
 // 13: a theme's bars under `bars` as stacks (docs/bar-layout.md)
-constexpr int kThemeVersion = 13;
+// 14: the role tree: a state follows its part, a narrower scope wins (pinRoleTree)
+constexpr int kThemeVersion = 14;
+constexpr int kRoleTreeVersion = 14;
 // files from this version on fold transparency as today's
 constexpr int kTransparencyVersion = 12;
 // the oldest file this build reads as it is; older ones are skipped
 constexpr int kThemeMinVersion = 10;
+// a saved or exported bar layout's `format`; a newer file loads and keeps its own
+constexpr int kLayoutFormat = 13;
 
-QStringList surfaceRoles();
+QStringList surfaceRoles();                  // every role of type surface (the role table)
 bool isSurfaceRole(const QString& key);
+QStringList legacySurfaceRoles();            // format 12 and older: the 27 Amount scaled
+bool isLegacySurfaceRole(const QString& key);
 // panel, dialog, menu, toast, tooltip: their own opacity under Amount
 bool isFloatingRole(const QString& key);
 // one number per surface role, `content` for the ones contentOpacity used to multiply
@@ -38,11 +44,19 @@ QJsonObject foldOpacityScale(const QJsonObject& settings);
 // theme's transparency keys) a theme that has none of them drops the key
 // instead, so it does not gain a transparency part.
 QJsonObject migrateSettings(const QJsonObject& settings, const QStringList& partKeys = {});
+// A built-in theme as its generators write it, the one normaliser they share:
+// empty top-level blocks dropped. Each of these is a problem, its key named: a
+// retired key, an app setting (size, behaviour), a look setting missing, a
+// menuBlur that is not a bool. Keys sort when the document is written.
+QJsonObject normalisedBuiltIn(const QJsonObject& theme, QStringList* problems);
+// menuBlur as a bool: an older "on" is true, "off" false
+QJsonValue menuBlurValue(const QJsonValue& v);
 
 // The built-in bar layouts as stacked documents (docs/bar-layout.md): rows,
 // centre, strip, ministrip.
 QJsonObject builtInLayout(const QString& id);
 QStringList builtInLayoutIds();
+QString builtInLayoutName(const QString& id);   // "" for none
 // A bar look or ink given inline (an object, or a string starting '#'),
 // drawn under a palette key of its own: "~" + 16 hex digits of its SHA-1.
 // Such keys are drawn only, never written.
@@ -58,9 +72,10 @@ QString faceKey(const QJsonValue& v);
 // (docs/bar-layout.md); a document without them comes back equal.
 QJsonObject panelLayout(const QJsonObject& doc);
 // A bar layout as stacks (docs/bar-layout.md): its rows, edge rows, panels'
-// rows and variants as containers, after panelLayout; a document with
-// `items` and no `rows` comes back equal.
-QJsonObject stackLayout(const QJsonObject& doc);
+// rows and variants as containers, after panelLayout. A document from a
+// source older than `format` 13, or one with rows, also takes format 13's
+// renames; a current document comes back equal.
+QJsonObject stackLayout(const QJsonObject& doc, int format = 0);
 // A theme is the parts it has: `palette` when it has colours; a settings
 // part when any of the part's keys is in `settings`; and a part named in
 // `parts` as a pointer to another theme, when that theme has it. The parts,
@@ -94,23 +109,57 @@ QJsonObject importGlyphSvg(const QByteArray& svg);
 // SVG or picture is {"image": "<file url>"}, drawn in its own colours.
 QJsonObject importGlyphFile(const QString& localPath, const QByteArray& bytes);
 
-// ---- the kind tree (docs/theme-format.md, "Kinds and scopes") -------------
-// A node is Kind[:state]; a legacy role is an alias of its node. The parents
-// are the legacy chain (Theme.qml roleParents and inkFrom) with five class
-// roots and Surface.Control above the legacy roots.
-QString nodeOf(const QString& legacyRole);   // "card" -> "Surface.Card"; "" when unknown
-QString legacyOf(const QString& node);       // "Surface.Card" -> "card"; "" for a class node
-QString canonicalKey(const QString& nodeOrRole);   // a node's palette key: its legacy name, else itself
-QStringList legacyRoles();                   // every role a palette may set by name
-QString legacyParent(const QString& role);   // "" for a root
+// ---- the role tree (docs/theme-format.md, "The role tree") ------------------
+// One table, src/qml/style/roles.js: a role or a group, its parent, its type.
+// A role's file key is its id ("card"); its node is its path ("Surface.Card",
+// "Surface.Control.Button:hover"), what the editor shows.
+QString nodeOf(const QString& role);         // "card" -> "Surface.Card"; "" when unknown
+QString legacyOf(const QString& node);       // "Surface.Card" -> "card"; "" for a group
+QString canonicalKey(const QString& nodeOrRole);   // a node's palette key: its id
+QStringList legacyRoles();                   // every role, in table order
+QString roleParent(const QString& id);       // the part a state is of, the role or group above a part
+QString roleType(const QString& id);         // surface ink line knob accent; "" for a group
+QString roleDefault(const QString& id);      // the first default up its chain, "" for none
+QJsonArray roleTable();                      // every row, with its node and chain
 QJsonObject nodeParents();                   // node -> parent node ("" for a root)
-// canonical keys from the node up to its root, the node first
+// format 13 and older: the role a role followed, "" for a root
+QString legacyParent(const QString& role);
+QStringList legacyChain(const QString& role);
+// A file of format 13 or older with every role the old chain drew differently
+// written out (palette, scopes, opacity maps, preset pointers): it draws the same.
+// reach: also where a scope's key now reaches a role it did not, the role's own
+// look said in that scope; a built-in says those itself, for what is drawn there.
+QJsonObject pinRoleTree(QJsonObject theme, QStringList* pinned = nullptr, bool reach = true);
+// what format 13 and older drew a role at from a map
+double legacyRoleOpacity(const QJsonObject& rawPalette, const QJsonObject& opacity, const QString& role);
+// Edits kept from a format 13 build (ui.paletteOverrides, ui.opacity), over the worn
+// theme's flat palette and opacity map: the roles that followed an edited one then
+// and would not now, each with what it drew, to add to the edits.
+struct RoleTreeEdits { QJsonObject palette, opacity; };
+RoleTreeEdits editsForRoleTree(const QJsonObject& themeFlat, const QStringList& pinned, const QJsonObject& overrides,
+                               const QJsonObject& themeOpacity, const QJsonObject& uiOpacity);
+// the keys format 14 wrote into a built-in of format 13 (pinRoleTree); pinned, above
+QStringList builtInPins(const QString& id);
+// the entry a role draws from a palette: the nearest set up its chain, else its default;
+// legacy: by the chain format 13 and older drew by
+QJsonValue drawnEntry(const QJsonObject& palette, const QString& role, bool legacy = false);
+// a role's opacity from a map: its own, else its chain's while the palette
+// leaves it unset; followTree: its chain's whether set or not
+double roleOpacity(const QJsonObject& rawPalette, const QJsonObject& opacity, const QString& role, bool followTree);
+// The ids an unset node draws from, itself first: a state's part at rest, the same
+// state of the part's parent, that parent, and up to the groups.
 QStringList kindChain(const QString& nodeOrRole);
 QStringList scopeNames();                    // the containers; an element scope (<container>.<element>) besides
 // Palette keys: <key>, <key>@<scope>, <key>::<part>, <key>::<part>@<scope>,
 // and @<scope> for a scope's tint overrides.
 struct Selector { QString key, part, scope; };
 Selector parseSelector(const QString& k);
+// A theme's own palette key: "own.<name>", a prefix no role takes. Its entry
+// may carry "kind" (a role or class): scopes reach it as they reach that kind,
+// and an entry holding only "kind" draws the kind's.
+inline const QString kOwnPrefix = QStringLiteral("own.");
+bool isOwnKey(const QString& key);
+QString ownKind(const QJsonValue& entry);   // the canonical kind it names, "" for none
 QString selectorKey(const QString& key, const QString& part, const QString& scope);
 
 // ---- tints ------------------------------------------------------------------------

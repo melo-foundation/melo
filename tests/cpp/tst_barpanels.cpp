@@ -125,10 +125,10 @@ private slots:
         const QJsonObject look{{"colour", "#ffb444"}, {"tint", QJsonObject{{"id", "amber"}, {"l", 0}, {"c", 1}, {"h", 0}}}};
         store_->setLayoutOverride(QStringLiteral("barMain"), panelBar(look));
         const QString k = ThemeFormat::inlineKey(look);
-        QCOMPARE(hexOf(store_->palette()[k]), hexOf(store_->palette()["vfdInk"]));
+        QCOMPARE(hexOf(store_->palette()[k]), hexOf(store_->palette()["own.vfdInk"]));
         const QString amber = hexOf(store_->palette()[k]);
         store_->pickColour(QStringLiteral("dark"), QStringLiteral("green-vfd"));
-        QCOMPARE(hexOf(store_->palette()[k]), hexOf(store_->palette()["vfdInk"]));
+        QCOMPARE(hexOf(store_->palette()[k]), hexOf(store_->palette()["own.vfdInk"]));
         QVERIFY(hexOf(store_->palette()[k]) != amber);
         store_->pickColour(QStringLiteral("dark"), QStringLiteral("amber"));
     }
@@ -353,7 +353,7 @@ private slots:
         QJsonParseError pe{};
         const QJsonDocument doc = QJsonDocument::fromJson(f.readAll(), &pe);
         QCOMPARE(pe.error, QJsonParseError::NoError);
-        QCOMPARE(doc.object()["kind"].toString(), QStringLiteral("layout"));
+        QCOMPARE(doc.object()["kind"].toString(), QStringLiteral("bar"));
     }
     // a layout with a picture exports as .melolayout, a plain one as .json
     void aLayoutsSuffixFollowsItsPictures() {

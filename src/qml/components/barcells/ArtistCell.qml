@@ -3,11 +3,11 @@ import ".."
 import "../.."
 
 // The artist on its own, a skeleton bar while there is no track: as wide as the
-// name (`w` fixes it, `flex` shares the row as the title does), in the row's ink.
+// name (`width` fixes it or shares the row as the title does), in the row's ink.
 SkeletonText {
     id: artist
     required property var host
-    implicitWidth: host.doc.w > 0 ? Theme.bar(host.doc.w) : loading ? placeholderWidth : Math.ceil(metrics.advanceWidth)
+    implicitWidth: loading ? placeholderWidth : Math.ceil(metrics.advanceWidth)
     implicitHeight: Theme.sp(14)
     loading: !PlayerState.hasTrack
     shimmer: PlayerState.loading

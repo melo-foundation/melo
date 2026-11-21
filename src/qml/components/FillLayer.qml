@@ -9,6 +9,8 @@ import ".."
 ShaderEffect {
     id: fill
     property Item host: null
+    // the scale a native or nine-slice picture is drawn at: its fill's
+    property real pictureScale: Theme.uiScale
     property var modelData: null
     // the picture for an image layer, which the host builds one of per layer
     property var picture: null
@@ -63,7 +65,7 @@ ShaderEffect {
     // follow the interface size, as the controls they paint do.
     readonly property bool sourceSized: lImage && par2.x >= 4
     property vector4d par: Qt.vector4d(host.lineHeightPx,
-                                       sourceSized ? (Number(lPrm.scale) || 0) / Theme.uiScale : lPrm.scale,
+                                       sourceSized ? (Number(lPrm.scale) || 0) / pictureScale : lPrm.scale,
                                        lPrm.angle, lPrm.speed)
     // Only imagefill reads this: decoded source pixels and the chosen
     // coordinate space's box, for fitting and fixed-size corner caps.

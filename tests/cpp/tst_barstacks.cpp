@@ -114,13 +114,182 @@ private slots:
         QVERIFY(!id.isEmpty());
         const QJsonObject file = readJson(path(QStringLiteral("presets/bar/%1.json").arg(id)));
         QCOMPARE(file["format"].toInt(), 13);
-        QCOMPARE(file["kind"].toString(), QStringLiteral("layout"));
+        QCOMPARE(file["kind"].toString(), QStringLiteral("bar"));
         QCOMPARE(file["id"].toString(), id);
         QCOMPARE(file["name"].toString(), QStringLiteral("Saved"));
         QVERIFY(stacked(file["doc"].toObject()));
+        QVERIFY(!file["doc"].toObject().contains("id"));
+        QVERIFY(!file["doc"].toObject().contains("name"));
+        QCOMPARE(store_->layoutName(id), QStringLiteral("Saved"));
+        QCOMPARE(store_->layoutName(QStringLiteral("centre")), QStringLiteral("Centre"));
         QVERIFY(!file.contains("body"));
         QCOMPARE(filesUnder(QStringLiteral("presets/layout")), QStringList{});
         QVERIFY(stacked(store_->layoutDoc(id)));
+    }
+    // a layout file newer than this build draws; a save keeps its format and what the build does not know
+    void aNewerLayoutKeepsWhatItDoesNotKnow() {
+        const int newer = ThemeFormat::kLayoutFormat + 1;
+        QJsonObject doc = QJsonObject::fromVariantMap(store_->layoutDoc(QStringLiteral("strip")));
+        doc["futureKey"] = QJsonObject{{"a", 1}};
+        QJsonArray items = doc["items"].toArray();
+        QJsonObject first = items[0].toObject();
+        first["futureItemKey"] = 7;
+        items[0] = first;
+        doc["items"] = items;
+        const QString file = path(QStringLiteral("presets/bar/next.json"));
+        writeJson(file, QJsonObject{{"id", "next"}, {"name", "Next"}, {"kind", "layout"}, {"format", newer}, {"doc", doc}});
+        ThemeStore* again = reloaded(settings_);
+        QVariantMap shown = again->layoutDoc(QStringLiteral("next"));
+        QCOMPARE(shown.value("futureKey").toMap().value("a").toInt(), 1);
+        shown["height"] = 66;
+        again->setLayoutDoc(QStringLiteral("next"), shown);
+        const QJsonObject written = readJson(file);
+        QCOMPARE(written["format"].toInt(), newer);
+        QCOMPARE(written["doc"].toObject()["height"].toInt(), 66);
+        QCOMPARE(written["doc"].toObject()["futureKey"].toObject()["a"].toInt(), 1);
+        QCOMPARE(written["doc"].toObject()["items"].toArray()[0].toObject()["futureItemKey"].toInt(), 7);
+        // import takes it, and keeps its format
+        QTemporaryDir out;
+        const QString loose = out.path() + QStringLiteral("/next.json");
+        writeJson(loose, written);
+        const QString id = again->importPreset(loose);
+        QVERIFY2(!id.isEmpty(), qPrintable(again->lastError()));
+        QCOMPARE(readJson(path(QStringLiteral("presets/bar/%1.json").arg(id)))["format"].toInt(), newer);
+        again->deletePreset(QStringLiteral("layout"), id);
+        again->deletePreset(QStringLiteral("layout"), QStringLiteral("next"));
+        delete again;
+    }
+    // format 13: centreScrub is the bar document's
+    void centreCarriesItsCentreScrub() {
+        QCOMPARE(store_->layoutDoc(QStringLiteral("centre")).value("centreScrub").toString(), QStringLiteral("auto"));
+        const QJsonObject oldEdit{{"id", "centre"}, {"items", QJsonArray{}}};
+        QCOMPARE(ThemeFormat::stackLayout(oldEdit)["centreScrub"].toString(), QStringLiteral("auto"));
+        const QJsonObject other{{"items", QJsonArray{}}};
+        QCOMPARE(ThemeFormat::stackLayout(other), other);
+        QCOMPARE(ThemeFormat::stackLayout(QJsonObject{{"id", "mine"}, {"items", QJsonArray{}}}), other);
+    }
+    // an id is unique in its tree: on load a later copy takes <id>#<n>; a variant is a tree of its own
+    void aDuplicateIdTakesAFreshOne() {
+        const QJsonObject eq{{"type", "button"}, {"id", "eq"}};
+        const QJsonObject doc{{"items", QJsonArray{eq, QJsonObject{{"type", "panel"}, {"items", QJsonArray{eq, eq}}}}},
+                              {"variants", QJsonArray{QJsonObject{{"maxWidth", 400}, {"items", QJsonArray{eq}}}}}};
+        const QJsonObject now = ThemeFormat::stackLayout(doc);
+        const QJsonArray items = now["items"].toArray();
+        QCOMPARE(items[0].toObject()["id"].toString(), QStringLiteral("eq"));
+        const QJsonArray inner = items[1].toObject()["items"].toArray();
+        QCOMPARE(inner[0].toObject()["id"].toString(), QStringLiteral("eq#2"));
+        QCOMPARE(inner[1].toObject()["id"].toString(), QStringLiteral("eq#3"));
+        QCOMPARE(now["variants"].toArray()[0].toObject()["items"].toArray()[0].toObject()["id"].toString(), QStringLiteral("eq"));
+        QCOMPARE(ThemeFormat::stackLayout(now), now);
+    }
+    // each built-in player preset keeps its centreScrub, and gives it to every slot drawing Centre
+    void playerPresetsKeepTheirCentreScrub() {
+        const QHash<QString, QString> want{{"bi-ply-classic", "auto"}, {"bi-ply-centre", "auto"}, {"bi-ply-rows", "auto"},
+                                           {"bi-ply-floating", "under"}, {"bi-ply-strip", "auto"}, {"bi-ply-ministrip", "auto"}};
+        store_->setActive(QStringLiteral("modern"));
+        int seen = 0;
+        for (const QVariant& v : store_->presets(QStringLiteral("player"))) {
+            const QVariantMap p = v.toMap();
+            const QString id = p.value("id").toString();
+            if (!want.contains(id)) continue;
+            ++seen;
+            store_->applyPreset(QStringLiteral("player"), id);
+            int centres = 0;
+            for (const char* s : {"barMain", "barNp", "barMini"}) {
+                const QString slot = QLatin1String(s);
+                if (store_->settings().value(slot).toString() != QLatin1String("centre")) continue;
+                ++centres;
+                const QVariantMap doc = store_->hasLayoutOverride(slot) ? store_->layoutOverride(slot) : store_->layoutDoc(QStringLiteral("centre"));
+                QVERIFY2(doc.value("centreScrub").toString() == want.value(id), qPrintable(id + " " + slot));
+            }
+            if (id != QLatin1String("bi-ply-rows") && id != QLatin1String("bi-ply-strip")) QVERIFY2(centres > 0, qPrintable(id));
+            QCOMPARE(store_->matchingPreset(QStringLiteral("player")), id);
+            store_->discard();
+        }
+        QCOMPARE(seen, 6);
+        // an older saved player preset keeps its own
+        writeJson(path(QStringLiteral("presets/player/old-floating.json")),
+                  QJsonObject{{"id", "old-floating"}, {"name", "Old"}, {"kind", "player"},
+                              {"body", QJsonObject{{"barNp", "centre"}, {"centreScrub", "edge"}}}});
+        ThemeStore* again = reloaded(settings_);
+        again->setActive(QStringLiteral("modern"));
+        again->applyPreset(QStringLiteral("player"), QStringLiteral("old-floating"));
+        QCOMPARE(again->layoutOverride(QStringLiteral("barNp")).value("centreScrub").toString(), QStringLiteral("edge"));
+        again->discard();
+        delete again;
+        QFile::remove(path(QStringLiteral("presets/player/old-floating.json")));
+    }
+    void aThemesCentreScrubMovesOntoACopy() {
+        writeJson(path(QStringLiteral("themes/scrub12.json")),
+                  QJsonObject{{"version", 12}, {"id", "scrub12"}, {"name", "Scrub"},
+                              {"palette", QJsonObject{{"accent", "#3daee9"}}},
+                              {"settings", QJsonObject{{"barMain", "rows"}, {"barNp", "centre"}, {"centreScrub", "edge"}}}});
+        writeJson(path(QStringLiteral("themes/scrubauto.json")),
+                  QJsonObject{{"version", 12}, {"id", "scrubauto"}, {"name", "Scrub auto"},
+                              {"palette", QJsonObject{{"accent", "#3daee9"}}},
+                              {"settings", QJsonObject{{"barNp", "centre"}, {"centreScrub", "auto"}}}});
+        ThemeStore* again = reloaded(settings_);
+        const QJsonObject file = readJson(path(QStringLiteral("themes/scrub12.json")));
+        QCOMPARE(file["version"].toInt(), 12);
+        const QJsonObject ts = file["settings"].toObject();
+        QVERIFY(!ts.contains("centreScrub"));
+        QCOMPARE(ts["barMain"].toString(), QStringLiteral("rows"));
+        const QString lid = ts["barNp"].toString();
+        QVERIFY(lid != QLatin1String("centre"));
+        const QVariantMap doc = again->layoutDoc(lid);
+        QCOMPARE(doc.value("centreScrub").toString(), QStringLiteral("edge"));
+        QVERIFY(!doc.value("variants").toList().isEmpty());
+        const QJsonObject autoFile = readJson(path(QStringLiteral("themes/scrubauto.json")));
+        QVERIFY(!autoFile["settings"].toObject().contains("centreScrub"));
+        QCOMPARE(autoFile["settings"].toObject()["barNp"].toString(), QStringLiteral("centre"));
+        delete again;
+        QFile::remove(path(QStringLiteral("themes/scrub12.json")));
+        QFile::remove(path(QStringLiteral("themes/scrubauto.json")));
+    }
+    void aStoredCentreScrubMovesOntoTheEdit() {
+        store_->setActive(QStringLiteral("modern"));
+        settings_->uiSet(QStringLiteral("centreScrub"), QStringLiteral("under"));
+        QVERIFY(!settings_->uiHas(QStringLiteral("centreScrub")));
+        QCOMPARE(store_->layoutOverride(QStringLiteral("barNp")).value("centreScrub").toString(), QStringLiteral("under"));
+        QVERIFY(!store_->hasLayoutOverride(QStringLiteral("barMain")));
+        settings_->uiSet(QStringLiteral("centreScrub"), QStringLiteral("auto"));
+        QVERIFY(!settings_->uiHas(QStringLiteral("centreScrub")));
+    }
+    // a format-13 file from before kind "bar": its kind "layout", its document holding id and name
+    void anEarlierFormat13FileLoads() {
+        QJsonObject doc = QJsonObject::fromVariantMap(store_->layoutDoc(QStringLiteral("strip")));
+        doc["id"] = QStringLiteral("early");
+        doc["name"] = QStringLiteral("Early");
+        const QString file = path(QStringLiteral("presets/bar/early.json"));
+        writeJson(file, QJsonObject{{"id", "early"}, {"name", "Early"}, {"kind", "layout"}, {"format", 13}, {"doc", doc}});
+        ThemeStore* again = reloaded(settings_);
+        const QVariantMap shown = again->layoutDoc(QStringLiteral("early"));
+        QVERIFY(!shown.contains("id"));
+        QVERIFY(!shown.contains("name"));
+        QCOMPARE(again->layoutName(QStringLiteral("early")), QStringLiteral("Early"));
+        QTemporaryDir out;
+        const QString loose = out.path() + QStringLiteral("/early.json");
+        writeJson(loose, readJson(file));
+        const QString id = again->importPreset(loose);
+        QVERIFY2(!id.isEmpty(), qPrintable(again->lastError()));
+        const QJsonObject stored = readJson(path(QStringLiteral("presets/bar/%1.json").arg(id)));
+        QCOMPARE(stored["kind"].toString(), QStringLiteral("bar"));
+        QVERIFY(!stored["doc"].toObject().contains("id"));
+        // a theme whose bars entry is the document itself
+        const QString tfile = out.path() + QStringLiteral("/early-theme.json");
+        writeJson(tfile, QJsonObject{{"version", 13}, {"id", "early-theme"}, {"name", "Early theme"},
+                                     {"palette", QJsonObject{{"accent", "#3daee9"}}},
+                                     {"settings", QJsonObject{{"barMain", "early"}}}, {"bars", QJsonObject{{"early", doc}}}});
+        const QString tid = again->importTheme(tfile);
+        QVERIFY2(!tid.isEmpty(), qPrintable(again->lastError()));
+        const QString lid = readJson(path(QStringLiteral("themes/%1.json").arg(tid)))["settings"].toObject()["barMain"].toString();
+        QCOMPARE(again->layoutName(lid), QStringLiteral("Early"));
+        QCOMPARE(again->layoutDoc(lid).value("height").toInt(), doc["height"].toInt());
+        again->deletePreset(QStringLiteral("layout"), id);
+        again->deletePreset(QStringLiteral("layout"), lid);
+        again->deletePreset(QStringLiteral("layout"), QStringLiteral("early"));
+        again->deleteTheme(tid);
+        delete again;
     }
     void anOldSavedLayoutLoadsConverted() {
         const QString file = path(QStringLiteral("presets/layout/x.json"));
@@ -242,7 +411,7 @@ private slots:
         QVERIFY(store_->exportLayoutDoc(doc, file));
         const QJsonObject p = readJson(file);
         QCOMPARE(p["format"].toInt(), 13);
-        QCOMPARE(p["kind"].toString(), QStringLiteral("layout"));
+        QCOMPARE(p["kind"].toString(), QStringLiteral("bar"));
         QVERIFY(stacked(p["doc"].toObject()));
         QVERIFY(!p.contains("body"));
         const QString id = store_->importPreset(file);
@@ -269,23 +438,25 @@ private slots:
         const QString live = out.path() + QStringLiteral("/live") + ThemeAssets::archiveSuffix();
         QVERIFY(store_->exportLive(live));
         const QJsonObject lt = exportedTheme(live);
-        QCOMPARE(lt["version"].toInt(), 13);
+        QCOMPARE(lt["version"].toInt(), ThemeFormat::kThemeVersion);
         QVERIFY(!lt.contains("layouts"));
-        const QJsonObject lbar = lt["bars"].toObject()[lt["settings"].toObject()["barMain"].toString()].toObject();
+        const QJsonObject lbar = lt["bars"].toObject()[lt["settings"].toObject()["barMain"].toString()].toObject()["doc"].toObject();
         QVERIFY(stacked(lbar));
         QCOMPARE(lbar["height"].toInt(), 93);
         // saved, then exported
         const QString id = store_->saveThemeAs(QStringLiteral("Stacked"), {});
         QVERIFY(!id.isEmpty());
         const QJsonObject saved = readJson(path(QStringLiteral("themes/%1.json").arg(id)));
-        QCOMPARE(saved["version"].toInt(), 13);
+        QCOMPARE(saved["version"].toInt(), ThemeFormat::kThemeVersion);
         QVERIFY(!saved.contains("layouts"));
         const QString file = out.path() + QStringLiteral("/saved") + ThemeAssets::archiveSuffix();
         QVERIFY(store_->exportTheme(id, file));
         const QJsonObject t = exportedTheme(file);
-        QCOMPARE(t["version"].toInt(), 13);
+        QCOMPARE(t["version"].toInt(), ThemeFormat::kThemeVersion);
         QVERIFY(!t.contains("layouts"));
-        const QJsonObject bar = t["bars"].toObject()[t["settings"].toObject()["barMain"].toString()].toObject();
+        const QJsonObject entry = t["bars"].toObject()[t["settings"].toObject()["barMain"].toString()].toObject();
+        QVERIFY(!entry["name"].toString().isEmpty());
+        const QJsonObject bar = entry["doc"].toObject();
         QVERIFY(stacked(bar));
         QCOMPARE(bar["height"].toInt(), 93);
         // and it comes back in
@@ -390,13 +561,14 @@ private slots:
     }
     void gelsBarIsStacks() {
         const QJsonObject gel = readJson(QStringLiteral(MELO_SOURCE_DIR "/src/qml/themes/gel/theme.json"));
-        QCOMPARE(gel["version"].toInt(), 13);
+        QCOMPARE(gel["version"].toInt(), ThemeFormat::kThemeVersion);
         QVERIFY(!gel.contains("layouts"));
-        const QJsonObject bar = gel["bars"].toObject()["gel-player"].toObject();
+        QCOMPARE(gel["bars"].toObject()["gel-player"].toObject()["name"].toString(), QStringLiteral("Gel"));
+        const QJsonObject bar = gel["bars"].toObject()["gel-player"].toObject()["doc"].toObject();
         QVERIFY(stacked(bar));
         QCOMPARE(bar, ThemeFormat::stackLayout(fixture("gel-player.json")));
         const QJsonObject hifi = readJson(QStringLiteral(MELO_SOURCE_DIR "/src/qml/themes/hifi/theme.json"));
-        QCOMPARE(hifi["version"].toInt(), 13);
+        QCOMPARE(hifi["version"].toInt(), ThemeFormat::kThemeVersion);
         QVERIFY(!hifi.contains("layouts"));
         QVERIFY(hifi["bars"].toObject().contains("hifi-deck"));
     }

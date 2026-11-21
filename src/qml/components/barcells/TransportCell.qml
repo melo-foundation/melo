@@ -19,6 +19,6 @@ TransportButton {
     glyphSize: Theme.ctl(host.doc.glyph || (host.doc.size || 28) * 0.62)
     // a pill, when the document gives it a width and a height of its own
     // a pill disc, or a key wider than it is high
-    pillW: host.doc.w > 0 ? Theme.ctl(host.doc.w) : 0
-    pillH: host.doc.h > 0 ? Theme.ctl(host.doc.h) : 0
+    pillW: host.doc.discW > 0 ? Theme.ctl(host.doc.discW) : 0
+    pillH: host.doc.discH > 0 ? Theme.ctl(host.doc.discH) : 0
 }

@@ -36,6 +36,16 @@ class TestThemeModern : public QObject {
             if (t["id"].toString() == id) return t;
         return {};
     }
+    // every role at the opacity each store draws it: a map names what the other leaves to the chain
+    static QString opacityDiffers(const QVariantMap& wantPal, const QVariantMap& wantSet, const QVariantMap& gotPal, const QVariantMap& gotSet) {
+        const QJsonObject wp = QJsonObject::fromVariantMap(wantPal), gp = QJsonObject::fromVariantMap(gotPal);
+        const QJsonObject wo = QJsonObject::fromVariantMap(wantSet.value("opacity").toMap()), go = QJsonObject::fromVariantMap(gotSet.value("opacity").toMap());
+        for (const QString& r : ThemeFormat::legacyRoles()) {
+            const double w = ThemeFormat::roleOpacity(wp, wo, r, false), g = ThemeFormat::roleOpacity(gp, go, r, false);
+            if (std::abs(w - g) > 1e-9) return QStringLiteral("opacity of %1: %2, now %3").arg(r).arg(w).arg(g);
+        }
+        return {};
+    }
     static QVariantMap drawn(const QJsonObject& theme) {
         const QJsonObject raw = ThemeFormat::flattenScopes(theme["palette"].toObject(), theme["scopes"].toObject());
         return ThemeStore::drawnPalette(raw, theme["tints"].toArray());
@@ -198,16 +208,15 @@ private slots:
         QVERIFY(!ThemePresets::findPreset(ThemePresets::transparencyPresets(modern), transparency).isEmpty());
         const QJsonObject worn = ThemePresets::wear(modern, colours, transparency, mode);
 
-        const QVariantMap want = drawn(old);
-        QVariantMap got = drawn(worn);
+        const QVariantMap want = drawn(old), got = drawn(worn);
         // a light look's knob gained its ring: modernLightKnobsHaveARing
-        if (mode == QLatin1String("light")) QVERIFY(!want.contains("sliderKnob") && got.remove("sliderKnob") == 1);
-        QStringList keys = want.keys() + got.keys();
-        keys.removeDuplicates();
-        for (const QString& k : keys) {
-            QVERIFY2(want.contains(k) && got.contains(k), qPrintable(k + QStringLiteral(": only on one side")));
-            QVERIFY2(hexOf(want[k]) == hexOf(got[k]),
-                     qPrintable(QStringLiteral("%1: %2, worn %3").arg(k, hexOf(want[k]), hexOf(got[k]))));
+        if (mode == QLatin1String("light")) QVERIFY(!want.contains("sliderKnob") && got.contains("sliderKnob"));
+        // every role as each draws it: the legacy look by the chain of its day
+        const QJsonObject wj = QJsonObject::fromVariantMap(want), gj = QJsonObject::fromVariantMap(got);
+        for (const QString& k : ThemeFormat::legacyRoles()) {
+            if (mode == QLatin1String("light") && k == QLatin1String("sliderKnob")) continue;
+            const QVariant w = ThemeFormat::drawnEntry(wj, k, true).toVariant(), g = ThemeFormat::drawnEntry(gj, k).toVariant();
+            QVERIFY2(hexOf(w) == hexOf(g), qPrintable(QStringLiteral("%1: %2, worn %3").arg(k, hexOf(w), hexOf(g))));
         }
         QCOMPARE(got["text"].toMap().value("effect"), want["text"].toMap().value("effect"));
 
@@ -218,10 +227,16 @@ private slots:
                                                                        : 1.0;
         const QJsonObject wantOp = os["opacity"].toObject();
         const QJsonObject gotOp = ThemePresets::drawnTransparency(ws, amount, true).opacity;
-        QCOMPARE(gotOp.keys(), wantOp.keys());
+        // every role at the opacity each draws it: the legacy look by the chain of its day
+        const QJsonObject wantRaw = ThemeFormat::flattenScopes(old["palette"].toObject(), old["scopes"].toObject());
+        const QJsonObject gotRaw = ThemeFormat::flattenScopes(worn["palette"].toObject(), worn["scopes"].toObject());
         for (const QString& k : wantOp.keys())
-            QVERIFY2(std::abs(gotOp[k].toDouble() - wantOp[k].toDouble()) < 1e-6,
+            QVERIFY2(gotOp.contains(k) && std::abs(gotOp[k].toDouble() - wantOp[k].toDouble()) < 1e-6,
                      qPrintable(QStringLiteral("opacity %1: %2, worn %3").arg(k).arg(wantOp[k].toDouble()).arg(gotOp[k].toDouble())));
+        for (const QString& r : ThemeFormat::legacyRoles()) {
+            const double w = ThemeFormat::legacyRoleOpacity(wantRaw, wantOp, r), g = ThemeFormat::roleOpacity(gotRaw, gotOp, r, false);
+            QVERIFY2(std::abs(w - g) < 1e-6, qPrintable(QStringLiteral("opacity of %1: %2, worn %3").arg(r).arg(w).arg(g)));
+        }
         QCOMPARE(ws["fontWeight"].toInt(), os["fontWeight"].toInt());
     }
 
@@ -323,7 +338,7 @@ private slots:
         QCOMPARE(bare(drawn(worn)), bare(drawn(hifi)));
         const QVariantMap amber = drawn(worn);
         QCOMPARE(hexOf(amber["accent"]), QStringLiteral("#ffffb444"));
-        QCOMPARE(hexOf(amber["vfdInk"]), QStringLiteral("#ffffb444"));
+        QCOMPARE(hexOf(amber["own.vfdInk"]), QStringLiteral("#ffffb444"));
 
         // through a real store: bundled Hi-Fi at Amber draws what the file before it drew
         store_->setColourMode(QStringLiteral("dark"));
@@ -335,14 +350,25 @@ private slots:
         store_->setActive(QStringLiteral("hifi"));
         QCOMPARE(store_->activeId(), QStringLiteral("hifi"));
         QCOMPARE(store_->wornColour(), QStringLiteral("amber"));
-        const QVariantMap gotPal = store_->palette(), gotSet = store_->settings();
+        QVariantMap gotPal = store_->palette();
+        const QVariantMap gotSet = store_->settings();
+        // Hi-Fi's own keys are own.<key>; the file before it named them bare
+        for (const QString& k : gotPal.keys())
+            if (k.startsWith(QLatin1String("own."))) gotPal[k.mid(4)] = gotPal.take(k);
         QVERIFY(wantPal.size() > 50);
+        // A key as each draws it: its own entry, else the nearest up its chain. The file before
+        // is pinned as it loads, so the two hold different keys and draw the same.
+        const auto drawnKey = [](const QVariantMap& pal, const QString& k) {
+            if (pal.contains(k) || ThemeFormat::nodeOf(k).isEmpty()) return pal.value(k);
+            return ThemeFormat::drawnEntry(QJsonObject::fromVariantMap(pal), k).toVariant();
+        };
         QStringList keys = wantPal.keys() + gotPal.keys();
         keys.removeDuplicates();
         for (const QString& k : keys) {
             if (k == QLatin1String("vfdDim")) continue;  // gone with the display panel
-            QVariant w = rooted(bare(unmoved(wantPal.value(k))), todayDir);
-            const QVariant g = rooted(bare(unmoved(gotPal.value(k))), nowDir);
+            if (k.contains(QLatin1Char('@')) || k.contains(QLatin1String("::"))) continue;   // by scope chain, below
+            QVariant w = rooted(bare(unmoved(drawnKey(wantPal, k))), todayDir);
+            const QVariant g = rooted(bare(unmoved(drawnKey(gotPal, k))), nowDir);
             // re-cut to the display's height: the picture 80x96, its bottom slice 16
             if (k == QLatin1String("vfd")) {
                 const auto slice = [](const QVariant& v) { return v.toMap()["layers"].toList().value(1).toMap()["params"].toMap()["sliceBottom"]; };
@@ -356,25 +382,52 @@ private slots:
             }
             QVERIFY2(w == g, qPrintable(QStringLiteral("%1: %2, Hi-Fi %3").arg(k, json(w), json(g))));
         }
+        // every role in every scope chain an item reads it in (scripts/theme-tree/drawn-pairs.json), its states with it
+        {
+            QFile f(QStringLiteral(MELO_SOURCE_DIR "/scripts/theme-tree/drawn-pairs.json"));
+            QVERIFY(f.open(QIODevice::ReadOnly));
+            const QJsonArray pairs = QJsonDocument::fromJson(f.readAll()).array();
+            QVERIFY(pairs.size() > 1000);
+            const auto in = [&](const QVariantMap& pal, const QString& key, const QStringList& chain) {
+                const bool edge = key.endsWith(QLatin1String("::edge"));
+                for (const QString& sc : chain)
+                    if (pal.contains(key + QLatin1Char('@') + sc)) return pal.value(key + QLatin1Char('@') + sc);
+                return edge ? pal.value(key) : drawnKey(pal, key);
+            };
+            for (const QJsonValue& v : pairs) {
+                const QString key = v.toArray()[0].toString();
+                const QStringList chain = v.toArray()[1].toString().split(QLatin1Char('<'));
+                // a card's own edge under the pointer came from the component; the scope's is compared
+                if (key == QLatin1String("cardHover::edge") && !chain.contains(QStringLiteral("card"))) continue;
+                if (ThemeFormat::nodeOf(key.section(QLatin1String("::"), 0, 0)).isEmpty()) continue;   // a theme's own key: above
+                const QVariant w = rooted(bare(unmoved(in(wantPal, key, chain))), todayDir);
+                const QVariant g = rooted(bare(unmoved(in(gotPal, key, chain))), nowDir);
+                QVERIFY2(w == g, qPrintable(QStringLiteral("%1 in %2: %3, Hi-Fi %4").arg(key, chain.join('<'), json(w), json(g))));
+            }
+        }
         keys = wantSet.keys() + gotSet.keys();
         keys.removeDuplicates();
         for (const QString& k : keys) {
             if (k == QLatin1String("barMain") || k == QLatin1String("barNp") || k == QLatin1String("barMini")) continue;
+            if (k == QLatin1String("opacity")) { QVERIFY2(opacityDiffers(wantPal, wantSet, gotPal, gotSet).isEmpty(), qPrintable(opacityDiffers(wantPal, wantSet, gotPal, gotSet))); continue; }
+            // Hi-Fi wears opacity rule B
+            if (k == QLatin1String("opacityInherit")) { QVERIFY(gotSet.value(k).toBool()); continue; }
             const QVariant w = rooted(bare(wantSet.value(k)), todayDir), g = rooted(bare(gotSet.value(k)), nowDir);
             QVERIFY2(w == g, qPrintable(QStringLiteral("setting %1: %2, Hi-Fi %3").arg(k, json(w), json(g))));
         }
         QVERIFY(!wantBar.isEmpty());
         const QVariantMap gotBar = store_->layoutDoc(gotSet["barMain"].toString());
         // built from stacks: one edge panel the bar's height, the display only as tall as its three lines
-        const QVariantMap deck = hifi["bars"].toObject()["hifi-deck"].toObject().toVariantMap();
+        QCOMPARE(hifi["bars"].toObject()["hifi-deck"].toObject()["name"].toString(), QStringLiteral("Hi-Fi — Deck"));
+        const QVariantMap deck = hifi["bars"].toObject()["hifi-deck"].toObject()["doc"].toObject().toVariantMap();
         QVERIFY(!deck.contains("rows"));
         const QVariantMap group = deck["items"].toList()[0].toMap();
-        QCOMPARE(group["reach"].toString(), QStringLiteral("edges"));
+        QCOMPARE(group["reach"].toString(), QStringLiteral("bottom"));
         QCOMPARE(group["height"].toInt(), 100);
         const QVariantMap panel = group["items"].toList()[0].toMap()["items"].toList()[0].toMap();
         QCOMPARE(panel["type"].toString(), QStringLiteral("panel"));
-        QCOMPARE(panel["look"].toString(), QStringLiteral("vfd"));
-        QCOMPARE(panel["text"].toString(), QStringLiteral("vfdInk"));
+        QCOMPARE(panel["look"].toString(), QStringLiteral("own.vfd"));
+        QCOMPARE(panel["text"].toString(), QStringLiteral("own.vfdInk"));
         QCOMPARE(panel["dir"].toString(), QStringLiteral("down"));
         QCOMPARE(panel["height"].toInt(), 54);
         QCOMPARE(panel["items"].toList().size(), qsizetype(3));
@@ -386,7 +439,7 @@ private slots:
             const QString want = QColor(p["tints"].toObject()["amber"].toString()).name(QColor::HexArgb);
             const QVariantMap d = drawn(ThemePresets::wear(hifi, QLatin1String(id), {}, QStringLiteral("dark")));
             QCOMPARE(hexOf(d["accent"]), want);
-            QCOMPARE(hexOf(d["vfdInk"]), want);
+            QCOMPARE(hexOf(d["own.vfdInk"]), want);
             QCOMPARE(hexOf(d["scrubber"].toMap()["layers"].toList()[1]), want);
         }
     }
@@ -416,9 +469,9 @@ private slots:
             const QVariantMap pal = drawn(ThemePresets::wear(hifi, light["id"].toString(), QStringLiteral("opaque"), QStringLiteral("light")));
             const QVariant window = pal["window"], page = pal["page"].toMap()["layers"].toList()[0];
             QVERIFY(ThemeFormat::lchOf(ThemeFormat::parseHex(hexOf(window))).L > 0.75);
-            QCOMPARE(hexOf(pal["vfdInk"]), display);
+            QCOMPARE(hexOf(pal["own.vfdInk"]), display);
             QCOMPARE(hexOf(pal["scrubber"].toMap()["layers"].toList()[1]), display);
-            QCOMPARE(hexOf(pal["vfd"].toMap()["layers"].toList()[1]), QStringLiteral("#ff050404"));
+            QCOMPARE(hexOf(pal["own.vfd"].toMap()["layers"].toList()[1]), QStringLiteral("#ff050404"));
             for (const char* k : {"text", "textSoft", "textDim", "textFaint", "highlight", "lyricCurrent", "danger"}) {
                 QVERIFY2(contrast(pal[QLatin1String(k)], window) >= 4.5, qPrintable(QStringLiteral("%1 %2 on window: %3").arg(QLatin1String(id), QLatin1String(k)).arg(contrast(pal[QLatin1String(k)], window))));
                 QVERIFY2(contrast(pal[QLatin1String(k)], page) >= 4.5, qPrintable(QStringLiteral("%1 %2 on page: %3").arg(QLatin1String(id), QLatin1String(k)).arg(contrast(pal[QLatin1String(k)], page))));
@@ -557,8 +610,14 @@ private slots:
 
         QStringList keys = wantPal.keys() + gotPal.keys();
         keys.removeDuplicates();
+        // the file as it is on disk: what the load pinned is drawn, not held
+        QFile aquaFile(QStringLiteral(MELO_SOURCE_DIR "/tests/cpp/data/gel/custom-translucent-aqua.json"));
+        QVERIFY(aquaFile.open(QIODevice::ReadOnly));
+        const QJsonObject aquaPalette = QJsonDocument::fromJson(aquaFile.readAll()).object()["palette"].toObject();
         // Gel sets the dim ink on selected faces that the file left to Theme.qml: the words above it
         QVariantMap wantFilled = wantPal;
+        for (const QString& k : wantPal.keys())
+            if (!ThemeFormat::nodeOf(k).isEmpty() && !aquaPalette.contains(k)) wantFilled.remove(k);
         if (!wantFilled.contains("textDimOnSelected")) wantFilled["textDimOnSelected"] = wantPal.value("textOnSelected");
         // and lights its rails and knobs along their run, the scrollbar's from the slider's
         auto litAlong = [](QVariant e, double angle) {
@@ -643,8 +702,17 @@ private slots:
             o["layers"] = ls;
             wantFilled["cardHover"] = o;
         }
+        const auto drawnKey = [](const QVariantMap& pal, const QString& k) {
+            if (pal.contains(k) || ThemeFormat::nodeOf(k).isEmpty()) return pal.value(k);
+            return ThemeFormat::drawnEntry(QJsonObject::fromVariantMap(pal), k).toVariant();
+        };
+        // the file by the chain of its day, Gel by the tree
+        const auto drawnWant = [&](const QString& k) {
+            if (wantFilled.contains(k) || ThemeFormat::nodeOf(k).isEmpty()) return wantFilled.value(k);
+            return ThemeFormat::drawnEntry(QJsonObject::fromVariantMap(wantFilled), k, true).toVariant();
+        };
         for (const QString& k : keys)
-            QVERIFY2(bare(wantFilled.value(k)) == bare(gotPal.value(k)),
+            QVERIFY2(bare(drawnWant(k)) == bare(drawnKey(gotPal, k)),
                      qPrintable(QStringLiteral("%1: %2, Gel %3").arg(k, QString::fromUtf8(QJsonDocument::fromVariant(bare(wantPal.value(k))).toJson(QJsonDocument::Compact)),
                                                                       QString::fromUtf8(QJsonDocument::fromVariant(bare(gotPal.value(k))).toJson(QJsonDocument::Compact)))));
         keys = wantSet.keys() + gotSet.keys();
@@ -666,6 +734,12 @@ private slots:
                 QCOMPARE(gotSet.value(k).toString(), QStringLiteral("gel-player"));
                 continue;
             }
+            if (k == QLatin1String("opacity")) {
+                QVERIFY2(opacityDiffers(wantPal, wantSet, gotPal, gotSet).isEmpty(), qPrintable(opacityDiffers(wantPal, wantSet, gotPal, gotSet)));
+                continue;
+            }
+            // Gel wears opacity rule B
+            if (k == QLatin1String("opacityInherit")) { QVERIFY(gotSet.value(k).toBool()); continue; }
             QVERIFY2(bare(wantSet.value(k)) == bare(gotSet.value(k)),
                      qPrintable(QStringLiteral("setting %1: %2, Gel %3").arg(k, QString::fromUtf8(QJsonDocument::fromVariant(QVariantMap{{"v", wantSet.value(k)}}).toJson(QJsonDocument::Compact)),
                                                                               QString::fromUtf8(QJsonDocument::fromVariant(QVariantMap{{"v", gotSet.value(k)}}).toJson(QJsonDocument::Compact)))));

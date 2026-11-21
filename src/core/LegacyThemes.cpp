@@ -18,9 +18,9 @@ QJsonObject defaultSettingsJson() {
         {"fadeMode", "off"}, {"miniFadeMode", "off"},
         {"videoOpacityMode", "opaque"}, {"videoOpacity", 1.0},
         {"visualizerOpacityMode", "opaque"}, {"visualizerOpacity", 1.0},
-        {"opacityScale", 1.0}, {"opacity", opacityJson(0.65)},
+        {"opacityScale", 1.0}, {"opacity", opacityJson(0.65)}, {"opacityInherit", false},
         {"glassBlur", "off"}, {"glassContrast", 1.0}, {"glassSaturation", 1.0},
-        {"glassHoverDelay", 0}, {"hoverFadeMs", 180}, {"menuBlur", "off"},
+        {"glassHoverDelay", 0}, {"hoverFadeMs", 180}, {"menuBlur", false},
         {"cornerStyle", "rounded"}, {"header", "stacked"},
         {"windowRadius", 4}, {"pageCorners", "none"}, {"windowBorderFit", "window"}, {"headerGroup", "separate"},
         {"borderSides", false}, {"borderLeft", 1}, {"borderTop", 1}, {"borderRight", 1}, {"borderBottom", 1},
@@ -177,7 +177,8 @@ QList<QJsonObject> legacyBuiltIns() {
     };
     auto mk = [](const QString& id, const QString& name, const QJsonObject& palette,
                  const QJsonObject& settings) {
-        return withDesktopTint(QJsonObject{{"version", kThemeVersion}, {"id", id}, {"name", name},
+        // as the last format before the role tree drew them: a state follows the generic hover
+        return withDesktopTint(QJsonObject{{"version", ThemeFormat::kRoleTreeVersion - 1}, {"id", id}, {"name", name},
                            {"palette", palette},
                            // the scheme's master, folded into the map it has to
                            // reach — see ThemeFormat::foldOpacityScale

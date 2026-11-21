@@ -4,7 +4,7 @@ import ".."
 MSlider {
     required property var host
     parts: "volume"
-    implicitWidth: host.doc.w || 90; implicitHeight: 20
+    implicitWidth: Theme.ctl(90); implicitHeight: 20
     // the volume the bar's wheel changes, so the two agree
     from: 0; to: 1; value: PlayerState.volume
     // Heard while it moves. Other sliders apply on release; a volume is

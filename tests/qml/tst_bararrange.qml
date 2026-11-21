@@ -72,6 +72,13 @@ TestCase {
         compare(B.ghostAt(100, 50, null, { width: 40, height: 20 }), { x: 80, y: 40, width: 40, height: 20 })
     }
 
+    // the shelf never adds a child whose id the tree holds: that child is moved
+    function test_a_placed_id_moves_from_the_shelf() {
+        const root = { items: [ { type: "play" }, { type: "panel", items: [ { type: "button", id: "eq" } ] } ] }
+        compare(B.shelfFrom(root, { type: "button", id: "eq" }), [1, 0])
+        compare(B.shelfFrom(root, { type: "button", id: "queue" }), null)
+        compare(B.shelfFrom(root, { type: "spacer" }), null)
+    }
     // Over the editor window an item from the bar comes off; a shelf element goes back
     function test_only_the_editor_removes() {
         compare(B.releaseAction(true, true, null), "remove"); compare(B.releaseAction(true, false, null), "cancel")

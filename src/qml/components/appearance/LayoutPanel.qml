@@ -89,6 +89,10 @@ Flickable {
         KnobNum { visible: yp.barRows; arranger: yp.arranger; label: "Bar height"; key: "height"; lo: 24; hi: 160
                   value: yp.arranger ? yp.arranger.docHeight() : 0
                   write: (k, v) => yp.arranger.setBarHeight(v) }
+        KnobChoice { visible: yp.barRows && !!yp.arranger && (yp.arranger.storedDoc.variants || []).length > 0
+                     arranger: yp.arranger; label: "Centre scrub"; key: "centreScrub"; current: yp.arranger ? yp.arranger.storedDoc.centreScrub : ""
+                     options: [ { v: "auto", l: "Auto" }, { v: "under", l: "Under" }, { v: "edge", l: "Window edge" } ]
+                     write: (k, v) => yp.arranger.setCentreScrub(v) }
 
         // a stack's own, the bar's too
         KnobChoice { visible: yp.box; arranger: yp.arranger; label: "Direction"; key: "dir"; current: yp.dir
@@ -123,10 +127,10 @@ Flickable {
 
         // an item's own, a stack's included: its size, then what its type has
         KnobSize { visible: yp.item !== null && !yp.isRoot; arranger: yp.arranger; label: "Size"; key: yp.sizeKey; tag: "size" }
-        KnobNum { visible: yp.type === "thumb"; arranger: yp.arranger; label: "Art"; key: "w"; lo: 16; hi: 96; value: yp.px("w", 48)
-                  write: (k, v) => yp.arranger.setKnobs({ w: v, h: Math.round(v * 28 / 48) }) }
-        KnobNum { visible: yp.type === "thumb"; arranger: yp.arranger; label: "Art height"; key: "h"; lo: 12; hi: 96; value: yp.px("h", 28) }
-        KnobNum { visible: yp.type === "thumb"; arranger: yp.arranger; label: "Corners"; key: "r"; lo: 0; hi: 48; value: yp.px("r", 2) }
+        KnobNum { visible: yp.type === "thumb"; arranger: yp.arranger; label: "Art"; key: "width"; tag: "art"; lo: 16; hi: 96; value: yp.px("width", 48)
+                  write: (k, v) => yp.arranger.setKnobs({ width: v, height: Math.round(v * 28 / 48) }) }
+        KnobNum { visible: yp.type === "thumb"; arranger: yp.arranger; label: "Art height"; key: "height"; tag: "artHeight"; lo: 12; hi: 96; value: yp.px("height", 28) }
+        KnobNum { visible: yp.type === "thumb"; arranger: yp.arranger; label: "Corners"; key: "corners"; lo: 0; hi: 48; value: yp.px("corners", 2) }
         KnobNum { visible: yp.type === "title"; arranger: yp.arranger; label: "Text size"; key: "size"; lo: 9; hi: 18
                   value: yp.px("size", yp.item && yp.item.lines === 1 ? 12 : 13) }
         // the artist's place is the title's line count: below is 2, inline is 1
@@ -141,18 +145,18 @@ Flickable {
                   value: yp.px("glyph", Math.round(0.62 * yp.px("size", 28))) }
         KnobChoice { visible: yp.key && yp.type !== "playdisc"; arranger: yp.arranger; label: "Disc"; key: "disc"
                      current: yp.item ? yp.item.disc === true : false; options: yp.onOff; map: (v) => v ? true : undefined }
-        KnobNum { visible: yp.disc; arranger: yp.arranger; label: "Disc width"; key: "w"; lo: 0; hi: 96; value: yp.px("w", 0)
+        KnobNum { visible: yp.disc; arranger: yp.arranger; label: "Disc width"; key: "discW"; lo: 0; hi: 96; value: yp.px("discW", 0)
                   write: (k, v) => yp.arranger.setKnob(k, v > 0 ? v : undefined) }
-        KnobNum { visible: yp.disc; arranger: yp.arranger; label: "Disc height"; key: "h"; lo: 0; hi: 64; value: yp.px("h", 0)
+        KnobNum { visible: yp.disc; arranger: yp.arranger; label: "Disc height"; key: "discH"; lo: 0; hi: 64; value: yp.px("discH", 0)
                   write: (k, v) => yp.arranger.setKnob(k, v > 0 ? v : undefined) }
         KnobNum { visible: yp.type === "scrub"; arranger: yp.arranger; label: "Track"; key: "track"; lo: 2; hi: 16; value: yp.px("track", 6) }
-        KnobNum { visible: yp.type === "scrub"; arranger: yp.arranger; label: "Height"; key: "h"; lo: 4; hi: 40; value: yp.px("h", 24) }
+        KnobNum { visible: yp.type === "scrub"; arranger: yp.arranger; label: "Height"; key: "height"; tag: "scrubHeight"; lo: 4; hi: 40; value: yp.px("height", 24) }
         KnobNum { visible: yp.type === "scrub"; arranger: yp.arranger; label: "Hover"; key: "hover"; lo: 0; hi: 24; value: yp.px("hover", yp.px("track", 6) + 2) }
-        KnobNum { visible: yp.type === "scrub"; arranger: yp.arranger; label: "Corners"; key: "radius"; lo: 0; hi: 12
-                  value: yp.px("radius", Math.round(yp.px("track", 6) / 2)) }
+        KnobNum { visible: yp.type === "scrub"; arranger: yp.arranger; label: "Corners"; key: "corners"; tag: "scrubCorners"; lo: 0; hi: 12
+                  value: yp.px("corners", Math.round(yp.px("track", 6) / 2)) }
         KnobChoice { visible: yp.type === "scrub"; arranger: yp.arranger; label: "Bubble"; key: "bubble"
                      current: yp.item ? yp.item.bubble !== false : true; options: yp.onOff; map: (v) => v ? undefined : false }
-        KnobNum { visible: yp.type === "scrub"; arranger: yp.arranger; label: "Own width"; key: "w"; lo: 80; hi: 600; step: 10; value: yp.px("w", 200) }
+        KnobNum { visible: yp.type === "scrub"; arranger: yp.arranger; label: "Own width"; key: "width"; tag: "scrubWidth"; lo: 80; hi: 600; step: 10; value: yp.px("width", 200) }
         KnobChoice { visible: yp.type === "time"; arranger: yp.arranger; label: "After the elapsed"; key: "second"
                      current: yp.item ? (yp.item.second || "total") : "total"
                      options: [ { v: "total", l: "Total" }, { v: "countdown", l: "Countdown" } ]
@@ -160,14 +164,14 @@ Flickable {
         KnobNum { visible: yp.type === "button"; arranger: yp.arranger; label: "Button size"; key: "size"; lo: 16; hi: 32; value: yp.px("size", 22) }
         KnobNum { visible: ["elapsed", "total", "countdown", "time", "artist"].indexOf(yp.type) >= 0; arranger: yp.arranger
                   label: "Text size"; key: "size"; lo: 9; hi: 16; value: yp.px("size", 11) }
-        KnobNum { visible: yp.type === "spacer"; arranger: yp.arranger; label: "Spacer"; key: "w"; lo: 0; hi: 240; step: 2; value: yp.px("w", 16) }
-        KnobNum { visible: yp.type === "volume"; arranger: yp.arranger; label: "Length"; key: "w"; lo: 40; hi: 240; step: 2; value: yp.px("w", 90) }
+        KnobNum { visible: yp.type === "spacer"; arranger: yp.arranger; label: "Spacer"; key: "width"; tag: "spacer"; lo: 0; hi: 240; step: 2; value: yp.px("width", 16) }
+        KnobNum { visible: yp.type === "volume"; arranger: yp.arranger; label: "Length"; key: "width"; tag: "length"; lo: 40; hi: 240; step: 2; value: yp.px("width", 90) }
         KnobNum { visible: yp.item !== null && !yp.isRoot; arranger: yp.arranger; label: "Gap before"; key: "gapBefore"; lo: 0; hi: 40
                   value: yp.px("gapBefore", yp.parentGap) }
         KnobNum { visible: yp.item !== null && !yp.isRoot; arranger: yp.arranger; label: "Gap after"; key: "gapAfter"; lo: 0; hi: 40
                   value: yp.px("gapAfter", 0); write: (k, v) => yp.arranger.setKnob(k, v === 0 ? undefined : v) }
-        KnobNum { visible: yp.item !== null && !yp.isRoot; arranger: yp.arranger; label: "Hide under"; key: "minWidth"; lo: 0; hi: 1200
-                  value: yp.px("minWidth", 0); write: (k, v) => yp.arranger.setKnob(k, v > 0 ? v : undefined) }
+        KnobNum { visible: yp.item !== null && !yp.isRoot; arranger: yp.arranger; label: "Hide under"; key: "hideUnder"; lo: 0; hi: 1200
+                  value: yp.px("hideUnder", 0); write: (k, v) => yp.arranger.setKnob(k, v > 0 ? v : undefined) }
 
         // More: a stack's sides, an item's place in its stack
         Item {
@@ -196,10 +200,10 @@ Flickable {
             KnobSize { visible: yp.item !== null && !yp.isRoot; arranger: yp.arranger; label: "Cross"; key: yp.crossKey; tag: "cross" }
             // a child of the bar: Sides runs it to the bar's sides, only down a down bar
             KnobChoice { visible: yp.path !== null && yp.path.length === 1; arranger: yp.arranger; label: "Edge"; key: "reach"
-                         current: yp.item && (yp.item.reach === "sides" || yp.item.reach === "edges") ? yp.item.reach : ""
+                         current: yp.item && (yp.item.reach === "sides" || yp.item.reach === "bottom") ? yp.item.reach : ""
                          options: yp.arranger && yp.arranger.root && yp.arranger.root.dir === "down"
-                                  ? [ { v: "", l: "Off" }, { v: "sides", l: "Sides" }, { v: "edges", l: "On" } ]
-                                  : [ { v: "", l: "Off" }, { v: "edges", l: "On" } ]
+                                  ? [ { v: "", l: "Off" }, { v: "sides", l: "Sides" }, { v: "bottom", l: "On" } ]
+                                  : [ { v: "", l: "Off" }, { v: "bottom", l: "On" } ]
                          map: (v) => v === "" ? undefined : v }
             KnobChoice { visible: yp.item !== null && !yp.isRoot && yp.parentDir === "across"; arranger: yp.arranger; label: "Centre"; key: "centre"
                          current: yp.item ? yp.item.centre === true : false; options: yp.onOff; map: (v) => v ? true : undefined }

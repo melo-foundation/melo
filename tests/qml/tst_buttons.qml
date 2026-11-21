@@ -167,7 +167,7 @@ Item {
         // the disc's press face and glyph ink; a framed key may be wider than high
         function test_disc_press_face_glyph_ink_and_wide_keys() {
             compare(disc.pressRole, "accentPress")
-            compare(Theme.roleParents.accentPress, "accentHover")
+            compare(Theme.chainOf("accentPress"), ["accentPress", "accentHover", "accent"])
             compare(vdisc.hoverRole, "vfd", "no vfdHover, none derived: the face itself")
             compare(vdisc.pressRole, vdisc.hoverRole, "a face with no press of its own keeps its hover")
             compare(findChild(disc, "transportButton").ink, "textOnAccent")
@@ -358,8 +358,8 @@ Item {
             Theme.pChanged(); wait(20)
             compare(find(plain, "btnLabel").color, Qt.color("#101010"))
             compare(find(head, "selLabel").color, Qt.color("#101010"))
-            // unset, the secondary words are the button's own
-            compare(Theme.inkFrom(Theme.p, ({}), "textDimOnButton"), Theme.inkFrom(Theme.p, ({}), "textOnButton"))
+            // unset, the secondary words are the dim text: a theme that inks buttons says its dim words too
+            compare(Theme.inkFrom(Theme.p, ({}), "textDimOnButton"), Theme.inkFrom(Theme.p, ({}), "textDim"))
             compare(Theme.btnInk("textSoft"), "textDimOnButton")
             for (const k in Theme.p) delete Theme.p[k]
             Object.assign(Theme.p, before)

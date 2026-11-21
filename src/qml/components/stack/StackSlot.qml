@@ -18,7 +18,9 @@ Item {
     property bool down: false
     readonly property bool isBox: !!surface && doc.type === surface.containerType
     function scaled(px) { return surface ? surface.scale(px) : px }
-    readonly property var spec: { const s = Stack.spec(doc, scaled); if (!atRoot) s.reach = ""; return s }
+    // its own width and height, as the surface scales a box of its type
+    function boxScaled(px) { return surface && typeof surface.boxScale === "function" ? surface.boxScale(doc, px) : scaled(px) }
+    readonly property var spec: { const s = Stack.spec(doc, scaled, boxScaled); if (!atRoot) s.reach = ""; return s }
     property var _body: null
     readonly property var body: _body
     property bool _loaded: false
@@ -27,7 +29,7 @@ Item {
     property bool built: false
     onReadyChanged: if (ready) built = true
     // `hidden`: drawn nowhere, no room, no gap
-    readonly property bool shown: built && doc.hidden !== true && (doc.minWidth === undefined || (surface ? surface.width : 0) >= doc.minWidth)
+    readonly property bool shown: built && doc.hidden !== true && (doc.hideUnder === undefined || (surface ? surface.width : 0) >= doc.hideUnder)
                                   && !(isBox && body && !body.occupied)
     readonly property real fitW: body ? (isBox ? body.fitW : body.implicitWidth) : 0
     readonly property real fitH: body ? (isBox ? body.fitH : body.implicitHeight) : 0
@@ -47,13 +49,13 @@ Item {
     // a child of a box not yet laid at a size takes its size at once: the box opens round it;
     // an edges child is the bar's width, never opened
     property bool instant: false
-    Behavior on width { enabled: slot.gliding && !slot.down && !slot.instant && slot.spec.reach !== "edges"; NumberAnimation { duration: Theme.motionMove; easing.type: Theme.motionEase } }
+    Behavior on width { enabled: slot.gliding && !slot.down && !slot.instant && slot.spec.reach !== "bottom"; NumberAnimation { duration: Theme.motionMove; easing.type: Theme.motionEase } }
     Behavior on y { enabled: slot.gliding && slot.placed && slot.down; NumberAnimation { duration: Theme.motionMove; easing.type: Theme.motionEase } }
     Behavior on height { enabled: slot.gliding && slot.down && !slot.instant; NumberAnimation { duration: Theme.motionMove; easing.type: Theme.motionEase } }
 
     // masked to the window's bottom corners; the layer is touched only on such a child
     property Component edgeMask: null
-    readonly property bool edged: spec.reach === "edges" && !!surface && surface.edgeRadius > 0 && edgeMask !== null
+    readonly property bool edged: spec.reach === "bottom" && !!surface && surface.edgeRadius > 0 && edgeMask !== null
     property bool _layered: false
     function applyEdge() {
         if (!edged && !_layered) return

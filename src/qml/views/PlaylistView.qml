@@ -13,6 +13,8 @@ import "../components/accountplaylists.js" as AP
 // start radio at that index; normal playlists queue from that index.
 Item {
     id: view
+    // a container scope: everything on the page
+    readonly property string themeScope: "playlist"
     property var contextMenu: null
     property var trackMenu: null
     property string layout: "list"

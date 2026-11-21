@@ -69,6 +69,8 @@ Item {
 
     // on whole device pixels, the knob the track's parity — see GridUi.knobOn
     readonly property real trackH: GridUi.snap(Theme.ctl(sld.partTrackH))
+    // its pictures follow the control scale, as its track and knob do
+    readonly property real pictureScale: Theme.uiScale * Theme.controlScale
     readonly property real knobSize: GridUi.knobOn(Theme.ctl(sld.partKnobSize), Theme.ctl(sld.partTrackH))
     readonly property real trackY: GridUi.centreIn(height, trackH)
 
@@ -77,6 +79,7 @@ Item {
         width: parent.width; height: sld.trackH; radius: Theme.trackRadius(sld.partTrackShape, height)
         objectName: "sliderTrack"
         role: sld.trackRole
+        pictureScale: sld.pictureScale
     }
     // the fill is laid out at the track's width and clipped to the value, so a
     // fill that changes along the track is revealed rather than squeezed; a volume
@@ -95,6 +98,7 @@ Item {
             width: sld.width; height: parent.height
             radius: Theme.trackRadius(sld.partTrackShape, height)
             role: sld.fillRole
+            pictureScale: sld.pictureScale
         }
     }
     Surface {
@@ -104,6 +108,7 @@ Item {
         radius: Theme.knobRadius(sld.partKnobShape, Math.min(width, height))
         objectName: "sliderKnob"
         role: sld.knobRole
+        pictureScale: sld.pictureScale
         // the focus ring sits OUTSIDE the knob, in the slider's own fill: a
         // border on the knob itself read as the knob changing colour
         Surface {

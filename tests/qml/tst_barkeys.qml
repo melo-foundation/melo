@@ -9,10 +9,16 @@ import "../../src/qml/components/barkeys.js" as Keys
 TestCase {
     name: "BarKeys"
 
+    // a duplicate given a fresh id on load is still its button
+    function test_a_fresh_id_keeps_its_button() {
+        compare(Keys.buttonId({ type: "button", id: "eq#2" }), "eq")
+        compare(Keys.cellLabel({ type: "button", id: "eq#2" }, null), "EQ")
+        compare(Keys.elementKey({ type: "button", id: "eq#2" }), "button:eq")
+    }
     function test_a_cells_key_is_its_kind_not_its_document() {
         // the same cell through an edit
-        compare(Keys.cellKey({ type: "thumb", w: 48, h: 28 }),
-                Keys.cellKey({ type: "thumb", w: 64, h: 37 }))
+        compare(Keys.cellKey({ type: "thumb", width: 48, height: 28 }),
+                Keys.cellKey({ type: "thumb", width: 64, height: 37 }))
         compare(Keys.cellKey({ type: "title", lines: 2 }),
                 Keys.cellKey({ type: "title", lines: 1 }))
         // different kinds are different cells

@@ -120,7 +120,7 @@ function setDir(root, path, dir) {
 
 function otherDir(dir) { return dir === "down" ? "across" : "down" }
 // what places an item in its container, as against what it is: a wrap hands these to the new stack
-var PLACE_KEYS = ["gapBefore", "gapAfter", "centre", "minWidth", "reach", "dy", "weight"]
+var PLACE_KEYS = ["gapBefore", "gapAfter", "centre", "hideUnder", "reach", "dy", "weight"]
 // how a container lays its children out, its padding aside
 var BOX_KEYS = ["gap", "align", "justify", "offset"]
 
@@ -192,7 +192,7 @@ function unwrapItem(root, path) {
 // edges child that fills the bar's height cannot grow with a row.
 function rowHost(root) {
     const items = (root && root.items) || []
-    const edges = items.filter(c => c && c.reach === "edges")
+    const edges = items.filter(c => c && c.reach === "bottom")
     if (items.length === edges.length && edges.length === 1) {
         const e = edges[0]
         return e.type === "panel" && e.height !== "fill" ? items.indexOf(e) : null
@@ -212,12 +212,12 @@ function rowAfter(root, path) {
 }
 // The edges child `it` in a new down stack at the bar's bottom edge, `it`
 // unchanged: a `reach` below the bar's own children does nothing.
-function edgeColumn(it) { return { type: "panel", dir: "down", reach: "edges", items: [it] } }
+function edgeColumn(it) { return { type: "panel", dir: "down", reach: "bottom", items: [it] } }
 // a stack edgeColumn made, holding one element
 function isEdgeColumn(w) {
     return !!w && same(Object.keys(w).filter(k => k !== "_left" && w[k] !== undefined).sort(), ["dir", "items", "reach", "type"])
-        && w.type === "panel" && w.dir === "down" && w.reach === "edges"
-        && (w.items || []).length === 1 && !!w.items[0] && w.items[0].reach === "edges"
+        && w.type === "panel" && w.dir === "down" && w.reach === "bottom"
+        && (w.items || []).length === 1 && !!w.items[0] && w.items[0].reach === "bottom"
 }
 
 // A drop with the bar as a column of rows. `to.row` (rowPlace): the item goes
@@ -267,7 +267,7 @@ function dropItem(root, from, to, item, mark) {
         if (mark) c._drag = true
         // below: after the last row, the bar's edges children kept last
         let i = to.rowAt !== undefined ? Math.max(0, Math.min(to.rowAt, host.items.length)) : to.i > 0 ? host.items.length : 0
-        while (i > 0 && !hp.length && host.items[i - 1] && host.items[i - 1].reach === "edges") i--
+        while (i > 0 && !hp.length && host.items[i - 1] && host.items[i - 1].reach === "bottom") i--
         host.items.splice(i, 0, bare ? { type: "panel", dir: "across", items: [c] } : c)
         return hp.concat(bare ? [i, 0] : [i])
     }
@@ -376,7 +376,7 @@ function boxesOf(flat, rectOf, padOf) {
         const items = e.item.items || []
         out.push({ path: e.path, dir: e.item.dir === "down" ? "down" : "across", rect: r,
                    kids: items.map((c, i) => rectOf(e.path.concat([i])) || null),
-                   edges: items.map(c => !e.path.length && !!c && c.reach === "edges"), pad: padOf(e.path) || {},
+                   edges: items.map(c => !e.path.length && !!c && c.reach === "bottom"), pad: padOf(e.path) || {},
                    host: e.path.length ? undefined : rowHost(e.item) })
     }
     return out

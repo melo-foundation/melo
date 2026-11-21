@@ -121,7 +121,12 @@ class TestThemeMigration : public QObject {
             for (const QString& c : chain)
                 if (op.contains(c)) { op.insert(name, op.value(c)); break; }
         if (op.contains(name)) return op[name].toDouble();
-        return ThemeFormat::isFloatingRole(base) || !ThemeFormat::isSurfaceRole(base) ? 1.0 : scale;
+        return ThemeFormat::isFloatingRole(base) || !ThemeFormat::isLegacySurfaceRole(base) ? 1.0 : scale;
+    }
+    // the same of a look this build draws: by the role tree
+    static double drawnOpacityNow(const QJsonObject& op, const QVariantMap& pal, const QString& name) {
+        if (name.contains("::") || name.contains('@') || ThemeFormat::nodeOf(name).isEmpty()) return op.contains(name) ? op[name].toDouble() : 1.0;
+        return ThemeFormat::roleOpacity(QJsonObject::fromVariantMap(pal), op, name, false);
     }
     // an unset page or row is transparent (Theme.qml roleFallback): no opacity shows
     static bool drawsNothing(const QVariantMap& pal, const QString& name) {
@@ -134,7 +139,8 @@ class TestThemeMigration : public QObject {
         QVariantMap palette;
         QJsonObject opacity;   // the map as merged, before roleFrom reads it
         double scale = 1;      // what a surface without its own drew at
-        QString glassBlur, menuBlur;
+        QString glassBlur;
+        bool menuBlur = false;   // an older "on" is on
         double video = 1, visualizer = 1;   // as drawn: opaque 1, master the master, custom its own
         int fontWeight = 0;
         QJsonValue background;
@@ -170,7 +176,7 @@ class TestThemeMigration : public QObject {
         l.opacity = op;
         l.scale = scale;
         l.glassBlur = s["glassBlur"].toString();
-        l.menuBlur = s["menuBlur"].toString();
+        l.menuBlur = ThemeFormat::menuBlurValue(s["menuBlur"]).toBool();
         l.video = modeOpacity(s["videoOpacityMode"].toString(), s["videoOpacity"].toDouble(1), scale);
         l.visualizer = modeOpacity(s["visualizerOpacityMode"].toString(), s["visualizerOpacity"].toDouble(1), scale);
         l.fontWeight = s["fontWeight"].toInt();
@@ -183,7 +189,7 @@ class TestThemeMigration : public QObject {
         l.palette = store.palette();
         l.opacity = QJsonObject::fromVariantMap(st.value("opacity").toMap());
         l.glassBlur = st.value("glassBlur").toString();
-        l.menuBlur = st.value("menuBlur").toString();
+        l.menuBlur = ThemeFormat::menuBlurValue(QJsonValue::fromVariant(st.value("menuBlur"))).toBool();
         const double ground = st.value("groundLevel", 1).toDouble();
         l.video = modeOpacity(st.value("videoOpacityMode").toString(), st.value("videoOpacity", 1).toDouble(), ground);
         l.visualizer = modeOpacity(st.value("visualizerOpacityMode").toString(), st.value("visualizerOpacity", 1).toDouble(), ground);
@@ -216,10 +222,16 @@ class TestThemeMigration : public QObject {
     // modes, the master they read, the weight and the background
     static void sameLook(const Look& was, const Look& is, const QString& tag, bool palette = true) {
         if (palette) {
+            // a role as each draws it: the older look by the chain of its day
+            const QJsonObject wp = QJsonObject::fromVariantMap(was.palette), ip = QJsonObject::fromVariantMap(is.palette);
+            for (const QString& k : ThemeFormat::legacyRoles()) {
+                const QJsonValue a = norm(ThemeFormat::drawnEntry(wp, k, true)), b = norm(ThemeFormat::drawnEntry(ip, k));
+                QVERIFY2(a == b, qPrintable(QStringLiteral("%1 palette %2: %3 became %4").arg(tag, k, js(a), js(b))));
+            }
             QStringList keys = was.palette.keys() + is.palette.keys();
             keys.removeDuplicates();
             for (const QString& k : keys) {
-                if (k.contains('@') || k.contains("::")) continue;
+                if (k.contains('@') || k.contains("::") || !ThemeFormat::nodeOf(k).isEmpty()) continue;
                 const QJsonValue a = norm(QJsonValue::fromVariant(was.palette.value(k)));
                 const QJsonValue b = norm(QJsonValue::fromVariant(is.palette.value(k)));
                 // a light look's white knob gained a ring in its borderStrong
@@ -234,7 +246,7 @@ class TestThemeMigration : public QObject {
         roles.removeDuplicates();
         for (const QString& r : roles) {
             if (drawsNothing(was.palette, r) && drawsNothing(is.palette, r)) continue;
-            const double a = drawnOpacity(was.opacity, was.palette, was.scale, r), b = drawnOpacity(is.opacity, is.palette, is.scale, r);
+            const double a = drawnOpacity(was.opacity, was.palette, was.scale, r), b = drawnOpacityNow(is.opacity, is.palette, r);
             QVERIFY2(std::abs(a - b) < 1e-6, qPrintable(QStringLiteral("%1 opacity %2: %3 became %4").arg(tag, r).arg(a).arg(b)));
         }
         QCOMPARE(is.glassBlur, was.glassBlur);
@@ -369,7 +381,7 @@ private slots:
         {
             // the master slider at 0.6: every non-floating surface at it
             QVariantMap op = QJsonObject(ThemeFormat::opacityJson(0.65)).toVariantMap();
-            for (const QString& r : ThemeFormat::surfaceRoles()) if (!ThemeFormat::isFloatingRole(r)) op[r] = 0.6;
+            for (const QString& r : ThemeFormat::legacySurfaceRoles()) if (!ThemeFormat::isFloatingRole(r)) op[r] = 0.6;
             op["menu"] = 0.65;
             master = {{"opacityScale", 0.6}, {"opacity", op},
                       {"paletteOverrides", QVariantMap{{"window", "#203040"},
@@ -662,6 +674,70 @@ private slots:
         QCOMPARE(ThemeMigration::foldTransparency(v12)["settings"].toObject()["visualizerOpacityMode"].toString(), QStringLiteral("master"));
     }
 
+    // a v10 file saved with only a settings part edited says it is folded: a
+    // master at its scale's level stays a master on the next load
+    void aSavedOlderFileKeepsItsMaster() {
+        const QJsonObject pal = legacy("dark-solid")["palette"].toObject();
+        QJsonObject op = ThemeFormat::opacityJson(0.65);
+        op["window"] = 0.5;
+        const QJsonObject file{{"version", 10}, {"id", "custom-ten"}, {"name", "Ten"}, {"palette", pal},
+                               {"settings", QJsonObject{{"opacityScale", 0.5}, {"opacity", op}, {"tabGap", 2},
+                                                        {"visualizerOpacityMode", "master"}}}};
+        QJsonObject saved;
+        {
+            Melo m({file});
+            m.load({{"activeThemeId", "custom-ten"}});
+            QCOMPARE(m.store->activeId(), QStringLiteral("custom-ten"));
+            QCOMPARE(m.store->themeResolved("custom-ten").value("settings").toMap().value("visualizerOpacityMode").toString(),
+                     QStringLiteral("master"));
+            m.store->setThemeSetting(QStringLiteral("tabGap"), 4);
+            QVERIFY(m.store->saveActive());
+            saved = read(m.path("custom-ten"));
+        }
+        QCOMPARE(saved["version"].toInt(), ThemeFormat::kThemeVersion);
+        QCOMPARE(saved["settings"].toObject()["tabGap"].toInt(), 4);
+        Melo again({saved});
+        again.load({{"activeThemeId", "custom-ten"}});
+        const QVariantMap st = again.store->themeResolved("custom-ten").value("settings").toMap();
+        QCOMPARE(st.value("visualizerOpacityMode").toString(), QStringLiteral("master"));
+    }
+
+    // a file newer than this build draws, and a save keeps what the build
+    // does not know and the file's version; import takes it
+    void aNewerThemeKeepsWhatItDoesNotKnow() {
+        const int newer = ThemeFormat::kThemeVersion + 1;
+        QJsonObject pal = legacy("dark-solid")["palette"].toObject();
+        pal["futureRole"] = "#123456";
+        const QJsonObject future{{"anything", QJsonArray{1, 2}}};
+        const QJsonObject file{{"version", newer}, {"id", "custom-next"}, {"name", "Next"}, {"palette", pal},
+                               {"future", future},
+                               {"settings", QJsonObject{{"tabGap", 2}, {"futureSetting", 3}}}};
+        Melo m({file});
+        m.load({{"activeThemeId", "custom-next"}});
+        QCOMPARE(m.store->activeId(), QStringLiteral("custom-next"));
+        m.store->setThemeSetting(QStringLiteral("tabGap"), 4);
+        m.store->setPaletteColor(QStringLiteral("text"), QStringLiteral("#ff0000"));
+        QVERIFY(m.store->saveActive());
+        const QJsonObject saved = read(m.path("custom-next"));
+        QCOMPARE(saved["version"].toInt(), newer);
+        QCOMPARE(saved["future"].toObject(), future);
+        QCOMPARE(saved["settings"].toObject()["futureSetting"].toInt(), 3);
+        QCOMPARE(saved["settings"].toObject()["tabGap"].toInt(), 4);
+        QCOMPARE(saved["palette"].toObject()["futureRole"].toString(), QStringLiteral("#123456"));
+        QCOMPARE(saved["palette"].toObject()["text"].toString(), QStringLiteral("#ff0000"));
+
+        const QString loose = m.dir.path() + QStringLiteral("/next.json");
+        QFile f(loose);
+        QVERIFY(f.open(QIODevice::WriteOnly));
+        f.write(QJsonDocument(file).toJson());
+        f.close();
+        const QString id = m.store->importTheme(loose);
+        QVERIFY2(!id.isEmpty(), qPrintable(m.store->lastError()));
+        const QJsonObject imported = read(m.path(id));
+        QCOMPARE(imported["version"].toInt(), newer);
+        QCOMPARE(imported["future"].toObject(), future);
+    }
+
     // a v12 file already drew a master at its ground: a newer version does not fold it again
     void aVersion12FileIsNotMigratedAgain() {
         const QJsonObject v12{{"version", 12}, {"id", "custom-twelve"}, {"name", "Twelve"},
@@ -797,7 +873,9 @@ private slots:
                      qPrintable(QStringLiteral("%1: %2 drew %3").arg(it.key()).arg(it.value().toDouble()).arg(drawn.value(it.key()).toDouble())));
         // filled once: the map in ui names every role the worn map does
         const QVariantMap mine = m.ui("opacity").toMap();
-        for (const QString& r : drawn.keys()) QVERIFY2(mine.contains(r), qPrintable(r));
+        // (the surfaces format 12 listed that followed none: the rest are filled as the store draws them)
+        for (const QString& r : drawn.keys())
+            if (ThemeFormat::isLegacySurfaceRole(r) && ThemeFormat::legacyParent(r).isEmpty()) QVERIFY2(mine.contains(r), qPrintable(r));
     }
 
     // The user's Bubblegum under their ui: opacityScale 0.82 over a partial map

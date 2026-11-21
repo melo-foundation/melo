@@ -8,6 +8,8 @@ import ".."
 Item {
     id: bs
     property Item host: null
+    // the host Surface's: the scale its native and nine-slice pictures are drawn at
+    property real pictureScale: Theme.uiScale
     readonly property bool adaptive: host ? host.adaptive : false
     readonly property string blend: host ? host.blend : ""
     readonly property string hwMode: host ? host.hwMode : "normal"
@@ -138,6 +140,7 @@ Item {
         kind: bs.kind; params: bs.params; colourA: bs.colour
         layers: bs.layers
         backdrop: bs.host ? bs.host.backdrop : null
+        pictureScale: bs.pictureScale
         mask: bs.cornerMask
         maskKey: bs.maskKey
         rad: bs.rad
@@ -159,6 +162,7 @@ Item {
             kind: bs.kind; params: bs.params; colourA: bs.colour
             layers: bs.layers
             backdrop: bs.host ? bs.host.backdrop : null
+            pictureScale: bs.pictureScale
             mask: bs.cornerMask
             maskKey: bs.maskKey
             rad: bs.rad

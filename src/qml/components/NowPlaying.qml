@@ -6,6 +6,8 @@ import "nowplaying/artsizes.js" as ArtSizes
 // fetch and the tab state; nowplaying/ owns the look and nothing else.
 Item {
     id: pane
+    // a container scope: everything on the page
+    readonly property string themeScope: "np"
     // ON SCREEN once, at the first frame the window swaps after this page
     // is shown: the page's first build stalls the thread, and the bar's
     // layout swap waits for this rather than guessing at the stall

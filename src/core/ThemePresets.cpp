@@ -108,7 +108,7 @@ QJsonArray presetList(const QJsonObject& theme, const QString& kind) {
 // A ref on a `params/tints` element replaces it; any other slot keeps its
 // value and takes the ref in its `tint` field.
 void applyRef(QJsonObject& theme, const QString& key, const QJsonValue& ref) {
-    const QString ptr = key.startsWith(QStringLiteral("/scopes/")) ? key : QStringLiteral("/palette") + key;
+    const QString ptr = refPointer(key);
     QStringList segs;
     if (!split(ptr, segs) || segs.size() < 2) return;
     const qsizetype n = segs.size();
@@ -127,8 +127,60 @@ void applyRef(QJsonObject& theme, const QString& key, const QJsonValue& ref) {
 
 }   // namespace
 
-bool holds(const QJsonObject& when, const QString& transparencyId, const QString& mode) {
+QString refPointer(const QString& key) {
+    if (key.startsWith(QStringLiteral("/palette/")) || key.startsWith(QStringLiteral("/scopes/"))) return key;
+    return QStringLiteral("/palette") + key;
+}
+QJsonObject currentRefs(const QJsonObject& refs) {
+    QJsonObject out;
+    for (auto it = refs.begin(); it != refs.end(); ++it) out[refPointer(it.key())] = it.value();
+    return out;
+}
+QJsonArray currentAdvanced(const QJsonArray& entries) {
+    QJsonArray out;
+    for (const QJsonValue& v : entries) {
+        QJsonObject e = v.toObject();
+        if (e.contains(QStringLiteral("set"))) {
+            QJsonObject set;
+            const QJsonObject given = e.value(QStringLiteral("set")).toObject();
+            for (auto it = given.begin(); it != given.end(); ++it)
+                set[it.key().startsWith(u'/') ? it.key() : QStringLiteral("/settings/") + escape(it.key())] = it.value();
+            e[QStringLiteral("set")] = set;
+        }
+        // an older melo wore `solid` with Transparency effects off: the entry holds
+        // with effects on as it says, and a twin holds with them off
+        const QJsonObject when = e.value(QStringLiteral("when")).toObject();
+        const QJsonValue t = when.value(QStringLiteral("transparency"));
+        if (!when.contains(QStringLiteral("effects"))
+            && ((t.isString() && t.toString() == u"solid") || (t.isArray() && t.toArray().contains(QStringLiteral("solid"))))) {
+            QJsonObject on = when, off = when;
+            on[QStringLiteral("effects")] = true;
+            off.remove(QStringLiteral("transparency"));
+            off[QStringLiteral("effects")] = false;
+            e[QStringLiteral("when")] = on;
+            out << e;
+            QJsonObject twin = e;
+            twin[QStringLiteral("when")] = off;
+            out << twin;
+            continue;
+        }
+        out << e;
+    }
+    return out;
+}
+QJsonObject currentColourPreset(QJsonObject preset) {
+    if (preset.contains(QStringLiteral("refs")))
+        preset[QStringLiteral("refs")] = currentRefs(preset.value(QStringLiteral("refs")).toObject());
+    if (preset.contains(QStringLiteral("advanced")))
+        preset[QStringLiteral("advanced")] = currentAdvanced(preset.value(QStringLiteral("advanced")).toArray());
+    return preset;
+}
+
+bool holds(const QJsonObject& when, const QString& transparencyId, const QString& mode, bool effects) {
+    const QJsonValue fx = when.value(QStringLiteral("effects"));
+    if (fx.isBool() && fx.toBool() != effects) return false;
     const QJsonValue t = when.value(QStringLiteral("transparency"));
+    if (!effects && (t.isString() || t.isArray())) return false;
     if (t.isString() && t.toString() != transparencyId) return false;
     if (t.isArray() && !t.toArray().contains(transparencyId)) return false;
     const QJsonValue m = when.value(QStringLiteral("mode"));
@@ -159,8 +211,20 @@ bool pointerSet(QJsonObject& doc, const QString& ptr, const QJsonValue& v) { ret
 bool pointerAdd(QJsonObject& doc, const QString& ptr, const QJsonValue& v) { return edit(doc, ptr, Op::Add, v); }
 bool pointerRemove(QJsonObject& doc, const QString& ptr) { return edit(doc, ptr, Op::Remove, {}); }
 
-QJsonArray colourPresets(const QJsonObject& theme) { return presetList(theme, QStringLiteral("colours")); }
-QJsonArray transparencyPresets(const QJsonObject& theme) { return presetList(theme, QStringLiteral("transparency")); }
+QJsonArray colourPresets(const QJsonObject& theme) {
+    QJsonArray out;
+    for (const QJsonValue& v : presetList(theme, QStringLiteral("colours"))) out << currentColourPreset(v.toObject());
+    return out;
+}
+QJsonArray transparencyPresets(const QJsonObject& theme) {
+    QJsonArray out;
+    for (const QJsonValue& v : presetList(theme, QStringLiteral("transparency"))) {
+        QJsonObject p = v.toObject();
+        if (p.contains(QStringLiteral("menuBlur"))) p[QStringLiteral("menuBlur")] = ThemeFormat::menuBlurValue(p.value(QStringLiteral("menuBlur")));
+        out << p;
+    }
+    return out;
+}
 
 QJsonObject findPreset(const QJsonArray& list, const QString& id) {
     for (const QJsonValue& v : list) {
@@ -231,18 +295,18 @@ QJsonObject withTransparency(QJsonObject theme, const QJsonObject& preset) {
 }
 
 QJsonObject withAdvanced(QJsonObject theme, const QJsonArray& entries, const QString& transparencyId,
-                         const QString& mode, const QJsonObject& settingsBase) {
-    for (const QJsonValue& ev : entries) {
+                         const QString& mode, const QJsonObject& settingsBase, bool effects) {
+    for (const QJsonValue& ev : currentAdvanced(entries)) {
         const QJsonObject e = ev.toObject();
-        if (!holds(e.value(QStringLiteral("when")).toObject(), transparencyId, mode)) continue;
+        if (!holds(e.value(QStringLiteral("when")).toObject(), transparencyId, mode, effects)) continue;
         const QJsonObject set = e.value(QStringLiteral("set")).toObject();
         for (auto it = set.begin(); it != set.end(); ++it) {
-            if (it.key().startsWith(u'/')) { pointerSet(theme, it.key(), it.value()); continue; }
             QJsonValue v = it.value();
-            // a settings key's map (opacity per role) merges: the roles it does not name keep theirs
-            if (v.isObject()) {
+            // the opacity map merges: the roles it does not name keep theirs
+            if (it.key() == u"/settings/opacity" && v.isObject()) {
                 const QJsonObject settings = theme.value(QStringLiteral("settings")).toObject();
-                const QJsonValue cur = settings.contains(it.key()) ? settings.value(it.key()) : settingsBase.value(it.key());
+                const QJsonValue cur = settings.contains(QStringLiteral("opacity")) ? settings.value(QStringLiteral("opacity"))
+                                                                                   : settingsBase.value(QStringLiteral("opacity"));
                 if (cur.isObject()) {
                     QJsonObject m = cur.toObject();
                     const QJsonObject given = v.toObject();
@@ -250,7 +314,7 @@ QJsonObject withAdvanced(QJsonObject theme, const QJsonArray& entries, const QSt
                     v = m;
                 }
             }
-            pointerSet(theme, QStringLiteral("/settings/") + escape(it.key()), v);
+            pointerSet(theme, it.key(), v);
         }
         const QJsonObject add = e.value(QStringLiteral("add")).toObject();
         for (auto it = add.begin(); it != add.end(); ++it) pointerAdd(theme, it.key(), it.value());
@@ -275,7 +339,7 @@ QJsonObject wear(const QJsonObject& theme, const QString& colourId, const QStrin
 namespace {
 // the ref `key` reaches in the theme as it is, Undefined where the slot follows no tint
 QJsonValue refAt(const QJsonObject& theme, const QString& key) {
-    const QString ptr = key.startsWith(QStringLiteral("/scopes/")) ? key : QStringLiteral("/palette") + key;
+    const QString ptr = refPointer(key);
     QStringList segs;
     if (!split(ptr, segs) || segs.size() < 2) return QJsonValue(QJsonValue::Undefined);
     const qsizetype n = segs.size();
@@ -303,7 +367,7 @@ QJsonObject wornAsOwn(QJsonObject theme, const QJsonObject& picks, const QJsonOb
             ownTints.insert(v.toObject().value(QStringLiteral("id")).toString(), v.toObject());
         // each other preset takes, as its own, what it drew from the values replaced
         for (qsizetype i = 0; i < colours.size(); ++i) {
-            QJsonObject p = colours[i].toObject();
+            QJsonObject p = currentColourPreset(colours[i].toObject());
             if (p.value(QStringLiteral("id")) == cp.value(QStringLiteral("id"))) continue;
             QJsonObject pr = p.value(QStringLiteral("refs")).toObject(), pt = p.value(QStringLiteral("tints")).toObject();
             for (auto it = refs.begin(); it != refs.end(); ++it)
@@ -495,15 +559,15 @@ QJsonObject desktopColoursInPreset(QJsonObject preset, const QJsonObject& theme,
         ++it;
     }
     if (made.isEmpty() && shifted.isEmpty() && given == preset.value(QStringLiteral("tints")).toObject()) return preset;
-    QJsonObject refs = preset.value(QStringLiteral("refs")).toObject();
-    QJsonArray advanced = preset.value(QStringLiteral("advanced")).toArray();
+    QJsonObject refs = currentRefs(preset.value(QStringLiteral("refs")).toObject());
+    QJsonArray advanced = currentAdvanced(preset.value(QStringLiteral("advanced")).toArray());
     // a ref onto one of them at no offset: the slot holds the desktop colour
     QSet<QString> followed;
     QJsonObject set;
     QJsonArray remove;
     for (auto it = refs.begin(); it != refs.end();) {
         const QString id = it.value().toObject().value(QStringLiteral("id")).toString();
-        const QString ptr = it.key().startsWith(QStringLiteral("/scopes/")) ? it.key() : QStringLiteral("/palette") + it.key();
+        const QString ptr = refPointer(it.key());
         const QJsonValue there = pointerGet(theme, ptr);
         const QJsonValue at = ThemeFormat::desktopAtZero(QJsonObject{{QStringLiteral("colour"), there.isObject() ? there.toObject().value(QStringLiteral("colour")) : there},
                                                                      {QStringLiteral("tint"), it.value()}}, made, desktop);
@@ -528,7 +592,7 @@ QJsonObject desktopColoursInPreset(QJsonObject preset, const QJsonObject& theme,
     const ThemeFormat::TintMap live = ThemeFormat::tintMap(shifted, desktop);
     for (const QJsonValue& v : shifted)
         followShifted(v.toObject(), theme.value(QStringLiteral("palette")).toObject(), live, [&](const QString& key, const QJsonValue& e) {
-            const QString k = QLatin1Char('/') + key;
+            const QString k = QStringLiteral("/palette/") + key;
             if (!refs.contains(k) && e.toObject().value(QStringLiteral("tint")).isObject()) refs[k] = e.toObject().value(QStringLiteral("tint"));
         });
     if (!set.isEmpty()) {
@@ -564,7 +628,7 @@ Drawn drawnTransparency(const QJsonObject& settings, double amount, bool effects
     d.ground = level <= 0 ? op.value(QStringLiteral("window")).toDouble(1) : level < 1 ? ground : 1;
     d.blur = effects && settings.value(QStringLiteral("blur")).toBool();
     const QJsonValue mb = settings.value(QStringLiteral("menuBlur"));
-    d.menuBlur = effects && (mb.toBool() || mb.toString() == QLatin1String("on"));
+    d.menuBlur = effects && ThemeFormat::menuBlurValue(mb).toBool();
     if (!effects) {
         op[QStringLiteral("menu")] = 1.0;
         op[QStringLiteral("tooltip")] = 1.0;

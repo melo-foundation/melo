@@ -222,7 +222,13 @@ Item {
         // is a button unless the theme draws it as an input
         function test_an_input_follows_the_button_unless_set() {
             compare(Theme.roleFrom(pal, op, "input").colour.toString(), Theme.roleFrom(pal, op, "button").colour.toString())
-            compare(Theme.roleFrom(pal, op, "buttonHover").colour.toString(), Theme.roleFrom(pal, op, "hover").colour.toString())
+            // a state follows its part: a button under the pointer is the button until a theme sets its hover
+            compare(Theme.roleFrom(pal, op, "buttonHover").colour.toString(), Theme.roleFrom(pal, op, "button").colour.toString())
+            const ph = Object.assign({}, pal, { buttonHover: "#345678" })
+            compare(Theme.roleFrom(ph, op, "buttonHover").colour.toString(), "#345678")
+            compare(Theme.roleFrom(ph, op, "tabFaceHover").colour.toString(), "#345678", "the same state of the part above")
+            compare(Theme.roleFrom(Object.assign({}, ph, { tabFace: "#111111" }), op, "tabFaceHover").colour.toString(), "#111111",
+                    "its own part at rest first")
             const p2 = Object.assign({}, pal, { input: "#123456" })
             compare(Theme.roleFrom(p2, op, "input").colour.toString(), "#123456")
             compare(Theme.faceOf("button", false), "button"); compare(Theme.faceOf("button", true), "buttonHover")
@@ -235,8 +241,10 @@ Item {
         // A held button has a face of its own, and only when a theme asks
         // for one: `none` leaves press looking like rest.
         function test_the_press_face_follows_hover_and_only_shows_when_asked() {
+            // press tries the button's hover, then the button
             compare(Theme.roleFrom(pal, op, "buttonPress").colour.toString(),
-                    Theme.roleFrom(pal, op, "hover").colour.toString())
+                    Theme.roleFrom(pal, op, "button").colour.toString())
+            compare(Theme.roleFrom(Object.assign({}, pal, { buttonHover: "#345678" }), op, "buttonPress").colour.toString(), "#345678")
             const p2 = Object.assign({}, pal, { buttonPress: "#654321" })
             compare(Theme.roleFrom(p2, op, "buttonPress").colour.toString(), "#654321")
             delete Theme.ts.buttonPress; Theme.tsChanged()
@@ -265,9 +273,9 @@ Item {
                     { tag: "toggleOff", key: "toggleOff", parent: "button" },
                     { tag: "sliderFill", key: "sliderFill", parent: "accent" },
                     { tag: "toggleOn", key: "toggleOn", parent: "accent" },
-                    { tag: "buttonActive", key: "buttonActive", parent: "selected" },
-                    { tag: "cardSelected", key: "cardSelected", parent: "selected" },
-                    { tag: "cardHover", key: "cardHover", parent: "hover" },
+                    { tag: "buttonActive", key: "buttonActive", parent: "button" },
+                    { tag: "cardSelected", key: "cardSelected", parent: "card" },
+                    { tag: "cardHover", key: "cardHover", parent: "card" },
                     { tag: "scrubberTrack", key: "scrubberTrack", parent: "button" },
                     { tag: "checkBox", key: "checkBox", parent: "input" },
                     { tag: "checkBoxOn", key: "checkBoxOn", parent: "checkBox" },
@@ -320,8 +328,10 @@ Item {
         }
 
         function test_the_hover_control_follows_text_unless_set() {
-            const p2 = Object.assign({}, pal, { text: "#e0e0e0" })
-            compare(Theme.inkFrom(p2, ({}), "controlHover").colour.toString(), "#e0e0e0")
+            // a state follows its part: the transport glyph under the pointer is the glyph at rest
+            const p2 = Object.assign({}, pal, { text: "#e0e0e0", textSoft: "#aaaaaa" })
+            compare(Theme.inkFrom(p2, ({}), "controlHover").colour.toString(), "#aaaaaa")
+            compare(Theme.inkFrom(Object.assign({}, p2, { control: "#445566" }), ({}), "controlHover").colour.toString(), "#445566")
             const p3 = Object.assign({}, p2, { controlHover: "#ff8800" })
             compare(Theme.inkFrom(p3, ({}), "controlHover").colour.toString(), "#ff8800")
             verify(Theme.inkRoles.indexOf("controlHover") >= 0)
@@ -344,11 +354,12 @@ Item {
             compare(Theme.inkFrom(p1, ({}), "textDimOnSelected"), Theme.inkFrom(p1, ({}), "textDim"))
             const p2 = Object.assign({}, p1, { textOnSelected: "#ffffff" })
             compare(Theme.inkFrom(p2, ({}), "textDimOnSelected"), Theme.inkFrom(p2, ({}), "textDim"))
+            // one parent: a theme that inks selection says its dim words too (an older file has them written as it loads)
             const p3 = Object.assign({}, p1, { textOnSelected: "#112233" })
-            compare(Theme.inkFrom(p3, ({}), "textDimOnSelected"), Theme.inkFrom(p3, ({}), "textOnSelected"))
+            compare(Theme.inkFrom(p3, ({}), "textDimOnSelected"), Theme.inkFrom(p3, ({}), "textDim"))
             compare(Theme.inkFrom(p1, ({}), "textDimOnButton"), Theme.inkFrom(p1, ({}), "textDim"))
             const p5 = Object.assign({}, p1, { textOnButton: "#112233" })
-            compare(Theme.inkFrom(p5, ({}), "textDimOnButton"), Theme.inkFrom(p5, ({}), "textOnButton"))
+            compare(Theme.inkFrom(p5, ({}), "textDimOnButton"), Theme.inkFrom(p5, ({}), "textDim"))
             fuzzyCompare(Theme.inkFrom(p5, ({ textDimOnButton: 0.5 }), "textDimOnButton").opacity, 0.5, 0.001)
             const p4 = Object.assign({}, p3, { textDimOnSelected: "#445566" })
             compare(Theme.inkFrom(p4, ({}), "textDimOnSelected").colour.toString(), "#445566")
@@ -398,7 +409,8 @@ Item {
             compare(o.colour.toString(), "#e0e0e0")
             compare(o.source, "adaptive")
             compare(o.blend, "multiply")
-            fuzzyCompare(o.opacity, 1, 0.001)
+            // and its opacity with it, as a surface takes its parent's
+            fuzzyCompare(o.opacity, 0.5, 0.001)
         }
 
         // The glass gate. Blur only shows where the surface is see-through:

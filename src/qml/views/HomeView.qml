@@ -16,6 +16,8 @@ import "../components/feedfeedback.js" as FeedFeedback
 // playlists, albums and songs, the next shelves loaded as the page scrolls.
 Item {
     id: view
+    // a container scope: everything on the page
+    readonly property string themeScope: "home"
     property var contextMenu: null
     property var trackMenu: null
     property string layout: "list"

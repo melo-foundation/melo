@@ -84,7 +84,7 @@ QJsonObject setRoles(const QJsonObject& palette, const QJsonObject& scopes) {
 // a surface the map lacks drew at the master
 void fillMaster(QJsonObject& op, double scale, const QJsonObject& roles) {
     if (scale == 1.0) return;
-    for (const QString& r : ThemeFormat::surfaceRoles())
+    for (const QString& r : ThemeFormat::legacySurfaceRoles())
         if (!ThemeFormat::isFloatingRole(r) && !op.contains(r) && roles.contains(r) && !roles.value(r).isNull())
             op[r] = scale;
 }
@@ -102,7 +102,7 @@ double oldOpacity(const QJsonObject& op, const QJsonObject& pal, double scale, c
         c = ThemeFormat::legacyParent(c);
         if (op.contains(c)) return op.value(c).toDouble();
     }
-    return ThemeFormat::isFloatingRole(base) || !ThemeFormat::isSurfaceRole(base) ? 1.0 : scale;
+    return ThemeFormat::isFloatingRole(base) || !ThemeFormat::isLegacySurfaceRole(base) ? 1.0 : scale;
 }
 // a role's opacity as roleFrom draws it from `op`: a surface without one at
 // `scale` before v12, at 1 since
@@ -229,6 +229,16 @@ QJsonObject foldTransparency(QJsonObject theme) {
     return theme;
 }
 
+QJsonObject upToFormat(const QJsonObject& theme, QStringList* pinned) {
+    QJsonObject t = foldTransparency(theme);
+    // a palette another theme holds is that theme's to pin
+    if (t.value(QStringLiteral("version")).toInt() < ThemeFormat::kRoleTreeVersion
+        && !t.value(QStringLiteral("palette")).toObject().isEmpty()
+        && !t.value(QStringLiteral("parts")).toObject().contains(QStringLiteral("palette")))
+        t = ThemeFormat::pinRoleTree(t, pinned);
+    return t;
+}
+
 QJsonObject inlineRetired(QJsonObject theme, const QList<QJsonObject>& legacy,
                           const QMap<QString, QStringList>& livePartKeys) {
     const QMap<QString, QStringList> keysOfPart = withRetired(livePartKeys);
@@ -264,7 +274,7 @@ QJsonObject inlineRetired(QJsonObject theme, const QList<QJsonObject>& legacy,
     if (parts.isEmpty()) theme.remove(QStringLiteral("parts"));
     else theme[QStringLiteral("parts")] = parts;
     // written now, so it says what it is
-    theme = foldTransparency(theme);
+    theme = upToFormat(theme);
     theme[QStringLiteral("version")] = ThemeFormat::kThemeVersion;
     return theme;
 }
@@ -391,9 +401,9 @@ MigrationResult migrateToPresets(const QVariantMap& ui, const QList<QJsonObject>
             n = theme;
             n[QStringLiteral("id")] = starsId;
             n[QStringLiteral("name")] = QStringLiteral("Midnight Stars");
-            n[QStringLiteral("version")] = ThemeFormat::kThemeVersion;
             n.remove(QStringLiteral("builtIn"));
-            n = foldTransparency(n);
+            n = upToFormat(n);
+            n[QStringLiteral("version")] = ThemeFormat::kThemeVersion;
             r.newThemes << n;
         }
         newId = starsId;
@@ -410,7 +420,7 @@ MigrationResult migrateToPresets(const QVariantMap& ui, const QList<QJsonObject>
             const QString pid = v.toObject().value(QStringLiteral("id")).toString();
             if (!order.contains(pid)) order << pid;
         }
-        const bool menuWas = was.value(QStringLiteral("menuBlur")).toString() == QLatin1String("on");
+        const bool menuWas = ThemeFormat::menuBlurValue(was.value(QStringLiteral("menuBlur"))).toBool();
         const QJsonObject modernRoles = rolesOf(ThemePresets::wear(modern, colours, QLatin1String(row->transparency), kind, defs), before);
         QString pick;
         double amount = 1;
@@ -426,7 +436,7 @@ MigrationResult migrateToPresets(const QVariantMap& ui, const QList<QJsonObject>
             }
             if (!sameMap(ThemePresets::drawnTransparency(QJsonObject{{"opacity", po}}, a, true).opacity, filled(po, modernRoles))) continue;
             const bool agrees = p.value(blurKey).toBool() == blurWas
-                                && (p.value(QStringLiteral("menuBlur")).toString() == QLatin1String("on")) == menuWas;
+                                && ThemeFormat::menuBlurValue(p.value(QStringLiteral("menuBlur"))).toBool() == menuWas;
             if (pick.isEmpty() || (agrees && !agreed)) { pick = pid; amount = a; agreed = agrees; }
             if (agrees) break;
         }
@@ -479,7 +489,9 @@ MigrationResult migrateToPresets(const QVariantMap& ui, const QList<QJsonObject>
         if (moves && sameMap(mine, theirs)) drop(QStringLiteral("opacity"));
         else if (ui.contains(QStringLiteral("opacity")) || !sameMap(mine, theirs)) put(QStringLiteral("opacity"), mine.toVariantMap());
     }
-    // the rest of the transparency: an edit where it differs from what is worn
+    // the rest of the transparency: an edit where it differs from what is worn; menuBlur as a bool
+    if (was.contains(QStringLiteral("menuBlur")))
+        was[QStringLiteral("menuBlur")] = ThemeFormat::menuBlurValue(was.value(QStringLiteral("menuBlur")));
     for (const QString& k : transparencyKeys) {
         if (k == QLatin1String("opacityScale") || k == glassKey || k == blurKey) continue;
         if (!same(was.value(k), orDefault(is, k))) put(k, was.value(k).toVariant());

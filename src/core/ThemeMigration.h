@@ -33,6 +33,9 @@ MigrationResult migrateToPresets(const QVariantMap& ui, const QList<QJsonObject>
 // A theme file's opacityScale given to each non-floating surface its palette
 // sets and its map lacks, then dropped; glassBlur read as `blur` and dropped.
 QJsonObject foldTransparency(QJsonObject theme);
+// a file as this build draws it: transparency folded, then the roles format 13 and older
+// drew by their old chain written out (ThemeFormat::pinRoleTree)
+QJsonObject upToFormat(const QJsonObject& theme, QStringList* pinned = nullptr);
 
 // `parts` pointers to a retired built-in replaced by that built-in's values,
 // then folded; the theme as it was when it points at none.

@@ -9,166 +9,130 @@
 
 namespace ThemeFormat {
 
-// a legacy role and the node it is an alias of
-static const char* kNodeNames[][2] = {
-    {"window", "Surface.Window"}, {"page", "Surface.Page"}, {"chrome", "Surface.Chrome"},
-    {"player", "Surface.Player"}, {"panel", "Surface.Panel"}, {"dialog", "Surface.Dialog"},
-    {"menu", "Surface.Menu"}, {"toast", "Surface.Toast"}, {"tooltip", "Surface.Tooltip"},
-    {"card", "Surface.Card"}, {"scrollbar", "Surface.Scrollbar"},
-    {"hover", "Surface:hover"}, {"selected", "Surface:selected"},
-    {"title", "Surface.Chrome.Title"}, {"panelHeader", "Surface.Panel.Header"},
-    {"cardSelected", "Surface.Card:playing"}, {"cardHover", "Surface.Card:hover"},
-    {"button", "Surface.Control.Button"}, {"buttonHover", "Surface.Control.Button:hover"},
-    {"buttonPress", "Surface.Control.Button:press"}, {"buttonActive", "Surface.Control.Button:active"},
-    {"input", "Surface.Control.Input"}, {"skeleton", "Surface.Control.Skeleton"},
-    {"sliderTrack", "Surface.Control.Track"}, {"scrubberTrack", "Surface.Control.ScrubTrack"},
-    {"toggleOff", "Surface.Control.ToggleOff"}, {"titleButton", "Surface.Control.TitleButton"},
-    {"closeFace", "Surface.Control.Close"},
-    {"tabFace", "Surface.Control.Tab"}, {"tabFaceHover", "Surface.Control.Tab:hover"},
-    {"tabFacePress", "Surface.Control.Tab:press"}, {"tabFaceActive", "Surface.Control.Tab:active"},
-    {"roundFace", "Surface.Control.Round"}, {"roundFaceHover", "Surface.Control.Round:hover"},
-    {"roundFacePress", "Surface.Control.Round:press"}, {"roundFaceDisabled", "Surface.Control.Round:disabled"},
-    {"primaryFace", "Accent.Primary"}, {"primaryFaceHover", "Accent.Primary:hover"},
-    {"primaryFacePress", "Accent.Primary:press"}, {"textOnPrimary", "Ink.OnPrimary"},
-    {"iconFace", "Surface.Control.Icon"}, {"iconFaceHover", "Surface.Control.Icon:hover"},
-    {"iconFacePress", "Surface.Control.Icon:press"}, {"iconFaceActive", "Surface.Control.Icon:active"},
-    {"volumeTrack", "Surface.Control.Track.Volume"}, {"scrollbarTrack", "Surface.Control.Track.Scroll"},
-    {"checkBox", "Surface.Control.CheckBox"}, {"checkBoxOn", "Surface.Control.CheckBox:on"},
-    {"checkBoxHover", "Surface.Control.CheckBox:hover"}, {"checkBoxOnHover", "Surface.Control.CheckBox:on:hover"},
-    {"titleButtonHover", "Surface.Control.TitleButton:hover"},
-    {"titleButtonActive", "Surface.Control.TitleButton:active"},
-    {"titleButtonPress", "Surface.Control.TitleButton:press"},
-    {"closeFaceHover", "Surface.Control.Close:hover"}, {"closeFacePress", "Surface.Control.Close:press"},
-    {"buttonDisabled", "Surface.Control.Button:disabled"}, {"buttonFocus", "Surface.Control.Button:focus"},
-    {"inputFocus", "Surface.Control.Input:focus"},
-    {"textOnHover", "Ink.OnHover"}, {"menuRule", "Line.MenuRule"},
-    {"row", "Surface.Row"}, {"rowAlt", "Surface.Row:alt"},
-    {"cardArt", "Surface.Card.Art"}, {"badge", "Surface.Badge"}, {"badgeInk", "Ink.Badge"},
-    {"mark", "Surface.Badge.Mark"}, {"markInk", "Ink.Badge.Mark"}, {"newDot", "Accent.NewDot"},
-    {"link", "Ink.Highlight.Link"}, {"lyricCurrent", "Ink.Lyric"}, {"lyricRest", "Ink.Lyric:rest"},
-    {"accent", "Accent"}, {"accentHover", "Accent:hover"}, {"accentPress", "Accent:press"}, {"sliderFill", "Accent.Fill"},
-    {"toggleOn", "Accent.ToggleOn"}, {"scrubber", "Accent.Scrub"}, {"graph", "Accent.Graph"},
-    {"tabLine", "Accent.TabLine"}, {"volumeFill", "Accent.Fill.Volume"},
-    {"text", "Ink.Text"}, {"textSoft", "Ink.Soft"}, {"textDim", "Ink.Dim"}, {"textFaint", "Ink.Faint"},
-    {"textOverArt", "Ink.OverArt"}, {"textOnAccent", "Ink.OnAccent"}, {"danger", "Ink.Danger"},
-    {"textOnSelected", "Ink.OnSelected"}, {"textDimOnSelected", "Ink.DimOnSelected"},
-    {"textOnButton", "Ink.OnButton"}, {"textDimOnButton", "Ink.DimOnButton"},
-    {"textOnActive", "Ink.OnActive"},
-    {"textOnTitle", "Ink.OnTitle"}, {"close", "Ink.Close"}, {"closeHover", "Ink.Close:hover"},
-    {"controlHover", "Ink.Control:hover"}, {"control", "Ink.Control"}, {"controlOff", "Ink.Control:off"},
-    {"highlight", "Ink.Highlight"}, {"checkMark", "Ink.CheckMark"}, {"titleGlyph", "Ink.TitleGlyph"},
-    {"titleGlyphHover", "Ink.TitleGlyph:hover"}, {"titleGlyphActive", "Ink.TitleGlyph:active"},
-    {"border", "Line.Border"}, {"borderStrong", "Line.Strong"}, {"checkBoxInner", "Line.CheckBoxInner"},
-    {"windowBorder", "Line.Window"}, {"checkBoxBorder", "Line.CheckBox"},
-    {"titleButtonBorderHover", "Line.TitleButton:hover"}, {"windowBorderInner", "Line.Window.Inner"},
-    {"windowBorderOuter", "Line.Window.Outer"}, {"titleButtonBorder", "Line.TitleButton"},
-    {"sliderKnob", "Knob.Slider"}, {"toggleKnob", "Knob.Toggle"}, {"scrubberKnob", "Knob.Scrub"},
-    {"volumeKnob", "Knob.Volume"}, {"scrollbarThumb", "Knob.Scroll"},
-};
-// Theme.qml roleParents, and inkFrom's chain for the inks; tst_themetree
-// checks the QML says the same
-static const char* kLegacyParents[][2] = {
-    {"title", "chrome"}, {"skeleton", "button"}, {"windowBorder", "borderStrong"},
-    {"windowBorderInner", "windowBorder"}, {"windowBorderOuter", "windowBorder"}, {"panelHeader", "panel"},
-    {"scrubber", "accent"}, {"graph", "accent"}, {"tabLine", "accent"}, {"highlight", "accent"},
-    {"input", "button"}, {"buttonHover", "hover"}, {"buttonPress", "hover"}, {"closeFace", "button"},
-    {"closeFaceHover", "buttonHover"}, {"titleButton", "button"}, {"titleButtonHover", "buttonHover"},
-    {"titleButtonActive", "buttonActive"}, {"titleButtonBorder", "border"},
-    {"titleButtonBorderHover", "borderStrong"}, {"titleButtonPress", "buttonPress"},
-    {"tabFace", "button"}, {"tabFaceHover", "buttonHover"}, {"tabFacePress", "buttonPress"},
-    {"tabFaceActive", "buttonActive"}, {"roundFace", "button"}, {"roundFaceHover", "buttonHover"},
-    {"roundFacePress", "buttonPress"}, {"primaryFace", "accent"}, {"primaryFaceHover", "accentHover"},
-    {"primaryFacePress", "accentPress"}, {"textOnPrimary", "textOnAccent"},
-    {"iconFace", "button"}, {"iconFaceHover", "buttonHover"}, {"iconFacePress", "buttonPress"},
-    {"iconFaceActive", "buttonActive"}, {"roundFaceDisabled", "buttonDisabled"},
-    {"mark", "badge"}, {"markInk", "badgeInk"}, {"newDot", "accent"}, {"link", "highlight"},
-    {"lyricCurrent", "text"}, {"lyricRest", "textDim"},
-    {"closeFacePress", "buttonPress"}, {"sliderTrack", "button"}, {"sliderFill", "accent"},
-    {"buttonDisabled", "button"}, {"buttonFocus", "button"}, {"inputFocus", "input"},
-    {"accentPress", "accentHover"}, {"textOnHover", "text"}, {"menuRule", "border"}, {"rowAlt", "row"},
-    {"toggleOff", "button"}, {"toggleOn", "accent"}, {"buttonActive", "selected"},
-    {"scrubberTrack", "button"}, {"scrollbarTrack", "sliderTrack"}, {"scrollbarThumb", "sliderKnob"},
-    {"volumeTrack", "sliderTrack"}, {"volumeFill", "sliderFill"}, {"volumeKnob", "sliderKnob"},
-    {"cardSelected", "selected"}, {"cardHover", "hover"}, {"checkBox", "input"}, {"checkBoxOn", "checkBox"},
-    {"checkBoxHover", "checkBox"}, {"checkBoxOnHover", "checkBoxOn"}, {"checkBoxBorder", "borderStrong"},
-    {"textOverArt", "text"}, {"control", "textSoft"}, {"controlOff", "borderStrong"},
-    {"controlHover", "text"}, {"textOnSelected", "text"}, {"textDimOnSelected", "textDim"},
-    {"textOnButton", "text"}, {"textDimOnButton", "textDim"},
-    {"textOnActive", "textOnSelected"},
-    {"close", "textDim"}, {"closeHover", "text"}, {"titleGlyph", "textDim"}, {"titleGlyphHover", "text"},
-    {"titleGlyphActive", "textOnActive"}, {"checkMark", "toggleOn"}, {"textOnTitle", "textDim"},
-};
-// the class a legacy root sits under: the only links the tree adds
-static const char* kRootClass[][2] = {
-    {"window", "Surface"}, {"page", "Surface"}, {"chrome", "Surface"}, {"player", "Surface"},
-    {"panel", "Surface"}, {"dialog", "Surface"}, {"menu", "Surface"}, {"toast", "Surface"},
-    {"tooltip", "Surface"}, {"card", "Surface"}, {"scrollbar", "Surface"}, {"hover", "Surface"},
-    {"selected", "Surface"}, {"button", "Surface.Control"},
-    {"text", "Ink"}, {"textSoft", "Ink"}, {"textDim", "Ink"}, {"textFaint", "Ink"},
-    {"textOnAccent", "Ink"}, {"danger", "Ink"},
-    {"border", "Line"}, {"borderStrong", "Line"}, {"checkBoxInner", "Line"},
-    {"sliderKnob", "Knob"}, {"toggleKnob", "Knob"}, {"scrubberKnob", "Knob"},
-};
-static const char* kClassParents[][2] = {
-    {"Surface", ""}, {"Surface.Control", "Surface"}, {"Ink", ""}, {"Line", ""}, {"Knob", ""},
+// ---- the role tree (src/qml/style/roles.js) ----------------------------------------
+struct RoleRow { const char *id, *parent, *type, *state, *label, *def; bool floating, group; };
+static const RoleRow kRoles[] = {
+#include "ThemeRoles.inc"
 };
 
 struct Tables {
-    QHash<QString, QString> nodeOf, legacyOf, legacyParent, rootClass, classParent;
-    QStringList legacy;
+    QHash<QString, const RoleRow*> row;
+    QHash<QString, QString> nodeOf, idOf;          // id -> dotted name and back
+    QHash<QString, QStringList> chain;
+    QHash<QString, QString> stateNode;             // "<part>:<state>" -> id
+    QStringList roles, groups;
 };
+static QString nameOf(const QHash<QString, const RoleRow*>& row, const QString& id) {
+    const RoleRow* r = row.value(id);
+    if (!r) return {};
+    if (r->group) return id;
+    const QString up = nameOf(row, QLatin1String(r->parent));
+    return *r->state ? up + QLatin1Char(':') + QLatin1String(r->state) : up + QLatin1Char('.') + QLatin1String(r->label);
+}
+// An unset node draws from its chain: a state from its part at rest, then the same state of
+// the part's parent, then that parent at rest, and so on up; press tries hover first.
+static QStringList chainOf(const Tables& t, const QString& id) {
+    QStringList out, carried;
+    const auto add = [&out](const QString& n) { if (!n.isEmpty() && !out.contains(n)) out << n; };
+    const RoleRow* r = t.row.value(id);
+    if (!r) return out;
+    add(id);
+    QString part = id;
+    if (*r->state) {
+        carried << QLatin1String(r->state);
+        if (carried.first() == QLatin1String("press")) carried << QStringLiteral("hover");
+        part = QLatin1String(r->parent);
+        for (const QString& st : std::as_const(carried)) add(t.stateNode.value(part + QLatin1Char(':') + st));
+        add(part);
+    }
+    for (int guard = 0; guard < 32; ++guard) {
+        const RoleRow* p = t.row.value(part);
+        if (!p || !*p->parent) break;
+        const QString up = QLatin1String(p->parent);
+        for (const QString& st : std::as_const(carried)) add(t.stateNode.value(up + QLatin1Char(':') + st));
+        add(up);
+        part = up;
+    }
+    return out;
+}
 static const Tables& tables() {
     static const Tables t = [] {
         Tables o;
-        for (const auto& r : kNodeNames) {
-            o.nodeOf[QLatin1String(r[0])] = QLatin1String(r[1]);
-            o.legacyOf[QLatin1String(r[1])] = QLatin1String(r[0]);
-            o.legacy << QLatin1String(r[0]);
+        for (const RoleRow& r : kRoles) {
+            const QString id = QLatin1String(r.id);
+            o.row[id] = &r;
+            (r.group ? o.groups : o.roles) << id;
+            if (*r.state) o.stateNode[QLatin1String(r.parent) + QLatin1Char(':') + QLatin1String(r.state)] = id;
         }
-        for (const auto& r : kLegacyParents) o.legacyParent[QLatin1String(r[0])] = QLatin1String(r[1]);
-        for (const auto& r : kRootClass) o.rootClass[QLatin1String(r[0])] = QLatin1String(r[1]);
-        for (const auto& r : kClassParents) o.classParent[QLatin1String(r[0])] = QLatin1String(r[1]);
+        for (const RoleRow& r : kRoles) {
+            const QString id = QLatin1String(r.id), name = nameOf(o.row, id);
+            o.nodeOf[id] = name;
+            o.idOf[name] = id;
+        }
+        for (const RoleRow& r : kRoles) o.chain[QLatin1String(r.id)] = chainOf(o, QLatin1String(r.id));
         return o;
     }();
     return t;
 }
+static bool isGroup(const QString& k) { const RoleRow* r = tables().row.value(k); return r && r->group; }
 
 QString nodeOf(const QString& r) {
     const Tables& t = tables();
     if (t.nodeOf.contains(r)) return t.nodeOf[r];
-    if (t.legacyOf.contains(r) || t.classParent.contains(r)) return r;
-    return {};
+    return t.idOf.contains(r) ? r : QString();
 }
-QString legacyOf(const QString& node) { return tables().legacyOf.value(node); }
+QString legacyOf(const QString& node) {
+    if (isGroup(node)) return {};
+    const QString id = canonicalKey(node);
+    return tables().row.contains(id) ? id : QString();
+}
+static const QHash<QString, QString>& legacyNodeIds();
 QString canonicalKey(const QString& x) {
     const Tables& t = tables();
-    if (t.nodeOf.contains(x) || t.classParent.contains(x)) return x;
-    return t.legacyOf.value(x, x);
+    if (t.row.contains(x)) return x;
+    const auto it = t.idOf.constFind(x);
+    if (it != t.idOf.constEnd()) return *it;
+    // "Accent" is the group now; every other name of formats 11 to 13 is its role
+    return legacyNodeIds().value(x, x);
 }
-QStringList legacyRoles() { return tables().legacy; }
-QString legacyParent(const QString& role) { return tables().legacyParent.value(role); }
-static QString parentKey(const QString& c) {
-    const Tables& t = tables();
-    if (t.classParent.contains(c)) return t.classParent[c];
-    const QString lp = t.legacyParent.value(c);
-    return lp.isEmpty() ? t.rootClass.value(c) : lp;
+QStringList legacyRoles() { return tables().roles; }
+QString roleParent(const QString& id) { const RoleRow* r = tables().row.value(id); return r ? QLatin1String(r->parent) : QString(); }
+QString roleType(const QString& id) { const RoleRow* r = tables().row.value(id); return r ? QLatin1String(r->type) : QString(); }
+QString roleDefault(const QString& id) {
+    for (const QString& k : kindChain(id)) { const RoleRow* r = tables().row.value(k); if (r && *r->def) return QLatin1String(r->def); }
+    return {};
 }
 QJsonObject nodeParents() {
     QJsonObject out;
     const Tables& t = tables();
-    for (auto it = t.classParent.constBegin(); it != t.classParent.constEnd(); ++it) out[it.key()] = it.value();
-    for (const QString& r : t.legacy) out[t.nodeOf[r]] = nodeOf(parentKey(r));
+    for (const RoleRow& r : kRoles) out[t.nodeOf[QLatin1String(r.id)]] = t.nodeOf.value(QLatin1String(r.parent));
     return out;
 }
-QStringList kindChain(const QString& x) {
+QStringList kindChain(const QString& x) { return tables().chain.value(canonicalKey(x)); }
+QJsonArray roleTable() {
+    QJsonArray out;
+    const Tables& t = tables();
+    for (const RoleRow& r : kRoles) {
+        const QString id = QLatin1String(r.id);
+        out.append(QJsonObject{{"id", id}, {"parent", QLatin1String(r.parent)}, {"type", QLatin1String(r.type)},
+                               {"state", QLatin1String(r.state)}, {"label", QLatin1String(r.label)},
+                               {"default", QLatin1String(r.def)}, {"floating", r.floating}, {"group", r.group},
+                               {"node", t.nodeOf[id]}, {"chain", QJsonArray::fromStringList(t.chain[id])}});
+    }
+    return out;
+}
+bool isSurfaceRole(const QString& key) { return roleType(key) == QLatin1String("surface"); }
+bool isFloatingRole(const QString& key) { const RoleRow* r = tables().row.value(key); return r && r->floating; }
+QStringList surfaceRoles() {
     QStringList out;
-    for (QString c = canonicalKey(x); !c.isEmpty() && out.size() < 16; c = parentKey(c)) out << c;
+    for (const QString& r : tables().roles) if (isSurfaceRole(r)) out << r;
     return out;
 }
 QStringList scopeNames() {
     return {"window", "mini", "title", "header", "tabs", "page", "pageHeader", "card", "row", "player",
             "queue", "panel", "dialog", "menu", "toast", "tooltip", "settings", "eq", "picker",
-            "queueWindow", "visWindow", "videoWindow", "onboarding", "notes", "tags", "flyout", "effect"};
+            "queueWindow", "visWindow", "videoWindow", "onboarding", "notes", "tags", "flyout", "effect",
+            "home", "library", "search", "playlist", "np", "channel", "subs"};
 }
 Selector parseSelector(const QString& k) {
     Selector s;
@@ -192,7 +156,7 @@ QString roleClass(const QString& role) {
     if (root == QLatin1String("Ink")) return QStringLiteral("Text");
     if (root == QLatin1String("Line")) return QStringLiteral("Lines");
     if (root == QLatin1String("Knob")) return QStringLiteral("Knobs");
-    if (root == QLatin1String("accent") || root == QLatin1String("accentHover")) return QStringLiteral("Accent");
+    if (root == QLatin1String("Accent")) return QStringLiteral("Accent");
     return QStringLiteral("Surfaces");
 }
 
@@ -963,24 +927,22 @@ QJsonObject canonicalTree(const QJsonObject& raw) {
     }
     return tree;
 }
+// The innermost scope that sets a node of the chain wins, and in it the nearest
+// node; with no such scope, the nearest node set unscoped.
 Hit resolveScoped(const QJsonObject& rawIn, const QString& nodeOrRole, const QStringList& scopes,
                   const QString& part) {
     const QJsonObject raw = canonicalTree(rawIn);
-    // A scope beats the top level, except that a role the theme sets unscoped
-    // outranks a scoped parent role: a scope's hover never reaches a button
-    // whose own hover the theme sets. A scoped class still reaches every role.
     const QStringList chain = kindChain(nodeOrRole);
-    Hit own;
-    for (const QString& k : chain) {
-        const bool cls = tables().classParent.contains(k);
-        for (const QString& s : scopes) {
+    for (const QString& s : scopes)
+        for (const QString& k : chain) {
             const QString key = selectorKey(k, part, s);
-            if (isSet(raw, key) && (own.key.isEmpty() || cls)) return {key, raw.value(key)};
+            if (isSet(raw, key)) return {key, raw.value(key)};
         }
+    for (const QString& k : chain) {
         const QString key = selectorKey(k, part, {});
-        if (own.key.isEmpty() && isSet(raw, key)) own = {key, raw.value(key)};
+        if (isSet(raw, key)) return {key, raw.value(key)};
     }
-    return own;
+    return {};
 }
 // a scope's tints over the theme's
 static TintMap scopeTints(const QJsonObject& raw, const QString& scope, const TintMap& base) {
@@ -995,17 +957,35 @@ static TintMap scopeTints(const QJsonObject& raw, const QString& scope, const Ti
     return m;
 }
 
+bool isOwnKey(const QString& key) { return key.startsWith(kOwnPrefix) && key.size() > kOwnPrefix.size(); }
+QString ownKind(const QJsonValue& entry) {
+    const QString k = canonicalKey(entry.toObject().value(QStringLiteral("kind")).toString());
+    return tables().row.contains(k) ? k : QString();
+}
+
 QJsonObject resolveTree(const QJsonObject& raw, const TintMap& tints) {
     QJsonObject out;
     QSet<QString> scopes;
     bool anyTree = false, anyParts = false;
+    // an own key naming a kind: its chain is itself, then the kind's
+    QHash<QString, QStringList> ownChains;
+    QSet<QString> bareOwn;   // holding only its kind
     for (auto it = raw.constBegin(); it != raw.constEnd(); ++it) {
         const QString& k = it.key();
         if (k.startsWith('@')) { scopes.insert(k.mid(1)); anyTree = true; continue; }
         const Selector s = parseSelector(k);
         if (!s.scope.isEmpty()) scopes.insert(s.scope);
         if (!s.part.isEmpty()) anyParts = true;
-        if (s.scope.isEmpty() && s.part.isEmpty() && !tables().classParent.contains(s.key))
+        if (s.scope.isEmpty() && s.part.isEmpty() && isOwnKey(s.key) && it.value().isObject()
+            && it.value().toObject().contains(QStringLiteral("kind"))) {
+            QJsonObject rest = it.value().toObject();
+            rest.remove(QStringLiteral("kind"));
+            if (!rest.isEmpty()) out[s.key] = resolveRefs(rest, tints); else bareOwn.insert(s.key);
+            const QString kind = ownKind(it.value());
+            if (!kind.isEmpty()) { ownChains[s.key] = QStringList{s.key} + kindChain(kind); anyTree = true; }
+            continue;
+        }
+        if (s.scope.isEmpty() && s.part.isEmpty() && !isGroup(s.key))
             out[s.key] = resolveRefs(it.value(), tints);   // a legacy role, by any of its names
         else anyTree = true;
     }
@@ -1018,46 +998,49 @@ QJsonObject resolveTree(const QJsonObject& raw, const TintMap& tints) {
         tree[selectorKey(s.key, s.part, s.scope)] = it.value();
     }
     const QStringList roles = legacyRoles();
-    // a legacy root under a set class node takes the class's entry
+    // with no role of its chain set, the topmost role takes the nearest set group's entry
     for (const QString& r : roles) {
-        if (isSet(tree, r)) continue;
-        const QString pk = parentKey(r);
-        if (pk.isEmpty() || !tables().classParent.contains(pk)) continue;
-        for (QString c = pk; !c.isEmpty(); c = parentKey(c))
+        if (isSet(tree, r) || !isGroup(roleParent(r))) continue;
+        for (const QString& c : kindChain(r).mid(1))
             if (isSet(tree, c)) { out[r] = resolveRefs(tree.value(c), tints); break; }
     }
+    // an own key holding only its kind draws the nearest entry set on the kind's chain
+    for (auto it = ownChains.constBegin(); it != ownChains.constEnd(); ++it) {
+        if (out.contains(it.key())) continue;
+        for (const QString& k : it.value().mid(1))
+            if (isSet(tree, k)) { out[it.key()] = resolveRefs(tree.value(k), tints); break; }
+    }
+    const QString edge = QStringLiteral("edge");
     for (const QString& s : scopes) {
         const TintMap st = scopeTints(tree, s, tints);
         const QJsonObject ov = tree.value(QLatin1Char('@') + s).toObject();
+        for (auto it = ownChains.constBegin(); it != ownChains.constEnd(); ++it)
+            for (const QString& k : it.value()) {
+                const QString key = selectorKey(k, {}, s);
+                if (isSet(tree, key)) { out[it.key() + QLatin1Char('@') + s] = resolveRefs(tree.value(key), st); break; }
+            }
         for (const QString& r : roles) {
             const QStringList chain = kindChain(r);
             QJsonValue hit(QJsonValue::Undefined);
-            bool own = false;   // as resolveScoped
             for (const QString& k : chain) {
-                const bool cls = tables().classParent.contains(k);
                 const QString key = selectorKey(k, {}, s);
-                if (isSet(tree, key) && (!own || cls)) { hit = tree.value(key); break; }
-                own = own || isSet(tree, k);
+                if (isSet(tree, key)) { hit = tree.value(key); break; }
             }
             if (hit.isUndefined() && !ov.isEmpty()) {
                 const Hit h = resolveScoped(tree, r, {}, {});
                 for (const QString& t : tintsOf(h.entry)) if (ov.contains(t)) { hit = h.entry; break; }
             }
             if (!hit.isUndefined()) out[r + QLatin1Char('@') + s] = resolveRefs(hit, st);
-            if (anyParts) {
-                bool ownEdge = false;
+            if (anyParts)
                 for (const QString& k : chain) {
-                    const bool cls = tables().classParent.contains(k);
-                    const QString key = selectorKey(k, QStringLiteral("edge"), s);
-                    if (isSet(tree, key) && (!ownEdge || cls)) { out[r + QLatin1String("::edge@") + s] = resolveRefs(tree.value(key), st); break; }
-                    ownEdge = ownEdge || isSet(tree, selectorKey(k, QStringLiteral("edge"), {}));
+                    const QString key = selectorKey(k, edge, s);
+                    if (isSet(tree, key)) { out[r + QLatin1String("::edge@") + s] = resolveRefs(tree.value(key), st); break; }
                 }
-            }
         }
     }
     if (anyParts)
         for (const QString& r : roles) {
-            const Hit h = resolveScoped(tree, r, {}, QStringLiteral("edge"));
+            const Hit h = resolveScoped(tree, r, {}, edge);
             if (!h.key.isEmpty()) out[r + QLatin1String("::edge")] = resolveRefs(h.entry, tints);
         }
     if (!scopes.isEmpty()) out[QStringLiteral("@scoped")] = true;
@@ -1095,6 +1078,393 @@ QJsonObject splitScopes(const QJsonObject& flat, QJsonObject* scopesOut) {
     }
     if (scopesOut) *scopesOut = scopes;
     return pal;
+}
+
+
+// ---- format 13 and older: the chain those files were drawn by ---------------------------
+// Frozen. A state followed the generic state (buttonHover -> hover), a scoped role did not
+// reach a role set unscoped, and two inks had a second parent. pinRoleTree writes what that
+// drew into a file, so it draws the same by the tree above.
+// the dotted name a role had in formats 11 to 13: read as its id
+static const char* kLegacyNodeNames[][2] = {
+    {"window", "Surface.Window"}, {"page", "Surface.Page"}, {"chrome", "Surface.Chrome"},
+    {"player", "Surface.Player"}, {"panel", "Surface.Panel"}, {"dialog", "Surface.Dialog"},
+    {"menu", "Surface.Menu"}, {"toast", "Surface.Toast"}, {"tooltip", "Surface.Tooltip"},
+    {"card", "Surface.Card"}, {"scrollbar", "Surface.Scrollbar"},
+    {"hover", "Surface:hover"}, {"selected", "Surface:selected"},
+    {"title", "Surface.Chrome.Title"}, {"panelHeader", "Surface.Panel.Header"},
+    {"cardSelected", "Surface.Card:playing"}, {"cardHover", "Surface.Card:hover"},
+    {"button", "Surface.Control.Button"}, {"buttonHover", "Surface.Control.Button:hover"},
+    {"buttonPress", "Surface.Control.Button:press"}, {"buttonActive", "Surface.Control.Button:active"},
+    {"input", "Surface.Control.Input"}, {"skeleton", "Surface.Control.Skeleton"},
+    {"sliderTrack", "Surface.Control.Track"}, {"scrubberTrack", "Surface.Control.ScrubTrack"},
+    {"toggleOff", "Surface.Control.ToggleOff"}, {"titleButton", "Surface.Control.TitleButton"},
+    {"closeFace", "Surface.Control.Close"},
+    {"tabFace", "Surface.Control.Tab"}, {"tabFaceHover", "Surface.Control.Tab:hover"},
+    {"tabFacePress", "Surface.Control.Tab:press"}, {"tabFaceActive", "Surface.Control.Tab:active"},
+    {"roundFace", "Surface.Control.Round"}, {"roundFaceHover", "Surface.Control.Round:hover"},
+    {"roundFacePress", "Surface.Control.Round:press"}, {"roundFaceDisabled", "Surface.Control.Round:disabled"},
+    {"primaryFace", "Accent.Primary"}, {"primaryFaceHover", "Accent.Primary:hover"},
+    {"primaryFacePress", "Accent.Primary:press"}, {"textOnPrimary", "Ink.OnPrimary"},
+    {"iconFace", "Surface.Control.Icon"}, {"iconFaceHover", "Surface.Control.Icon:hover"},
+    {"iconFacePress", "Surface.Control.Icon:press"}, {"iconFaceActive", "Surface.Control.Icon:active"},
+    {"volumeTrack", "Surface.Control.Track.Volume"}, {"scrollbarTrack", "Surface.Control.Track.Scroll"},
+    {"checkBox", "Surface.Control.CheckBox"}, {"checkBoxOn", "Surface.Control.CheckBox:on"},
+    {"checkBoxHover", "Surface.Control.CheckBox:hover"}, {"checkBoxOnHover", "Surface.Control.CheckBox:on:hover"},
+    {"titleButtonHover", "Surface.Control.TitleButton:hover"},
+    {"titleButtonActive", "Surface.Control.TitleButton:active"},
+    {"titleButtonPress", "Surface.Control.TitleButton:press"},
+    {"closeFaceHover", "Surface.Control.Close:hover"}, {"closeFacePress", "Surface.Control.Close:press"},
+    {"buttonDisabled", "Surface.Control.Button:disabled"}, {"buttonFocus", "Surface.Control.Button:focus"},
+    {"inputFocus", "Surface.Control.Input:focus"},
+    {"textOnHover", "Ink.OnHover"}, {"menuRule", "Line.MenuRule"},
+    {"row", "Surface.Row"}, {"rowAlt", "Surface.Row:alt"},
+    {"cardArt", "Surface.Card.Art"}, {"badge", "Surface.Badge"}, {"badgeInk", "Ink.Badge"},
+    {"mark", "Surface.Badge.Mark"}, {"markInk", "Ink.Badge.Mark"}, {"newDot", "Accent.NewDot"},
+    {"link", "Ink.Highlight.Link"}, {"lyricCurrent", "Ink.Lyric"}, {"lyricRest", "Ink.Lyric:rest"},
+    {"accent", "Accent"}, {"accentHover", "Accent:hover"}, {"accentPress", "Accent:press"}, {"sliderFill", "Accent.Fill"},
+    {"toggleOn", "Accent.ToggleOn"}, {"scrubber", "Accent.Scrub"}, {"graph", "Accent.Graph"},
+    {"tabLine", "Accent.TabLine"}, {"volumeFill", "Accent.Fill.Volume"},
+    {"text", "Ink.Text"}, {"textSoft", "Ink.Soft"}, {"textDim", "Ink.Dim"}, {"textFaint", "Ink.Faint"},
+    {"textOverArt", "Ink.OverArt"}, {"textOnAccent", "Ink.OnAccent"}, {"danger", "Ink.Danger"},
+    {"textOnSelected", "Ink.OnSelected"}, {"textDimOnSelected", "Ink.DimOnSelected"},
+    {"textOnButton", "Ink.OnButton"}, {"textDimOnButton", "Ink.DimOnButton"},
+    {"textOnActive", "Ink.OnActive"},
+    {"textOnTitle", "Ink.OnTitle"}, {"close", "Ink.Close"}, {"closeHover", "Ink.Close:hover"},
+    {"controlHover", "Ink.Control:hover"}, {"control", "Ink.Control"}, {"controlOff", "Ink.Control:off"},
+    {"highlight", "Ink.Highlight"}, {"checkMark", "Ink.CheckMark"}, {"titleGlyph", "Ink.TitleGlyph"},
+    {"titleGlyphHover", "Ink.TitleGlyph:hover"}, {"titleGlyphActive", "Ink.TitleGlyph:active"},
+    {"border", "Line.Border"}, {"borderStrong", "Line.Strong"}, {"checkBoxInner", "Line.CheckBoxInner"},
+    {"windowBorder", "Line.Window"}, {"checkBoxBorder", "Line.CheckBox"},
+    {"titleButtonBorderHover", "Line.TitleButton:hover"}, {"windowBorderInner", "Line.Window.Inner"},
+    {"windowBorderOuter", "Line.Window.Outer"}, {"titleButtonBorder", "Line.TitleButton"},
+    {"sliderKnob", "Knob.Slider"}, {"toggleKnob", "Knob.Toggle"}, {"scrubberKnob", "Knob.Scrub"},
+    {"volumeKnob", "Knob.Volume"}, {"scrollbarThumb", "Knob.Scroll"},
+};
+static const QHash<QString, QString>& legacyNodeIds() {
+    static const QHash<QString, QString> m = [] {
+        QHash<QString, QString> o;
+        for (const auto& r : kLegacyNodeNames) o[QLatin1String(r[1])] = QLatin1String(r[0]);
+        return o;
+    }();
+    return m;
+}
+static const char* kLegacyParents[][2] = {
+    {"title", "chrome"}, {"skeleton", "button"}, {"windowBorder", "borderStrong"},
+    {"windowBorderInner", "windowBorder"}, {"windowBorderOuter", "windowBorder"}, {"panelHeader", "panel"},
+    {"scrubber", "accent"}, {"graph", "accent"}, {"tabLine", "accent"}, {"highlight", "accent"},
+    {"input", "button"}, {"buttonHover", "hover"}, {"buttonPress", "hover"}, {"closeFace", "button"},
+    {"closeFaceHover", "buttonHover"}, {"titleButton", "button"}, {"titleButtonHover", "buttonHover"},
+    {"titleButtonActive", "buttonActive"}, {"titleButtonBorder", "border"},
+    {"titleButtonBorderHover", "borderStrong"}, {"titleButtonPress", "buttonPress"},
+    {"tabFace", "button"}, {"tabFaceHover", "buttonHover"}, {"tabFacePress", "buttonPress"},
+    {"tabFaceActive", "buttonActive"}, {"roundFace", "button"}, {"roundFaceHover", "buttonHover"},
+    {"roundFacePress", "buttonPress"}, {"primaryFace", "accent"}, {"primaryFaceHover", "accentHover"},
+    {"primaryFacePress", "accentPress"}, {"textOnPrimary", "textOnAccent"},
+    {"iconFace", "button"}, {"iconFaceHover", "buttonHover"}, {"iconFacePress", "buttonPress"},
+    {"iconFaceActive", "buttonActive"}, {"roundFaceDisabled", "buttonDisabled"},
+    {"mark", "badge"}, {"markInk", "badgeInk"}, {"newDot", "accent"}, {"link", "highlight"},
+    {"lyricCurrent", "text"}, {"lyricRest", "textDim"},
+    {"closeFacePress", "buttonPress"}, {"sliderTrack", "button"}, {"sliderFill", "accent"},
+    {"buttonDisabled", "button"}, {"buttonFocus", "button"}, {"inputFocus", "input"},
+    {"accentPress", "accentHover"}, {"textOnHover", "text"}, {"menuRule", "border"}, {"rowAlt", "row"},
+    {"toggleOff", "button"}, {"toggleOn", "accent"}, {"buttonActive", "selected"},
+    {"scrubberTrack", "button"}, {"scrollbarTrack", "sliderTrack"}, {"scrollbarThumb", "sliderKnob"},
+    {"volumeTrack", "sliderTrack"}, {"volumeFill", "sliderFill"}, {"volumeKnob", "sliderKnob"},
+    {"cardSelected", "selected"}, {"cardHover", "hover"}, {"checkBox", "input"}, {"checkBoxOn", "checkBox"},
+    {"checkBoxHover", "checkBox"}, {"checkBoxOnHover", "checkBoxOn"}, {"checkBoxBorder", "borderStrong"},
+    {"textOverArt", "text"}, {"control", "textSoft"}, {"controlOff", "borderStrong"},
+    {"controlHover", "text"}, {"textOnSelected", "text"}, {"textDimOnSelected", "textDim"},
+    {"textOnButton", "text"}, {"textDimOnButton", "textDim"},
+    {"textOnActive", "textOnSelected"},
+    {"close", "textDim"}, {"closeHover", "text"}, {"titleGlyph", "textDim"}, {"titleGlyphHover", "text"},
+    {"titleGlyphActive", "textOnActive"}, {"checkMark", "toggleOn"}, {"textOnTitle", "textDim"},
+};
+// the class a legacy root sits under: the only links the tree adds
+static const char* kLegacyRootClass[][2] = {
+    {"window", "Surface"}, {"page", "Surface"}, {"chrome", "Surface"}, {"player", "Surface"},
+    {"panel", "Surface"}, {"dialog", "Surface"}, {"menu", "Surface"}, {"toast", "Surface"},
+    {"tooltip", "Surface"}, {"card", "Surface"}, {"scrollbar", "Surface"}, {"hover", "Surface"},
+    {"selected", "Surface"}, {"button", "Surface.Control"},
+    {"text", "Ink"}, {"textSoft", "Ink"}, {"textDim", "Ink"}, {"textFaint", "Ink"},
+    {"textOnAccent", "Ink"}, {"danger", "Ink"},
+    {"border", "Line"}, {"borderStrong", "Line"}, {"checkBoxInner", "Line"},
+    {"sliderKnob", "Knob"}, {"toggleKnob", "Knob"}, {"scrubberKnob", "Knob"},
+};
+static const QHash<QString, QString>& legacyParents() {
+    static const QHash<QString, QString> m = [] {
+        QHash<QString, QString> o;
+        for (const auto& r : kLegacyParents) o[QLatin1String(r[0])] = QLatin1String(r[1]);
+        for (const auto& r : kLegacyRootClass) o[QLatin1String(r[0])] = QLatin1String(r[1]);
+        o[QStringLiteral("Surface.Control")] = QStringLiteral("Surface");
+        return o;
+    }();
+    return m;
+}
+QString legacyParent(const QString& role) {
+    const QString p = legacyParents().value(role);
+    return isGroup(p) ? QString() : p;
+}
+QStringList legacyChain(const QString& role) {
+    QStringList out;
+    for (QString c = role; !c.isEmpty() && out.size() < 16; c = legacyParents().value(c)) out << c;
+    return out;
+}
+static bool legacyGroup(const QString& k) {
+    return k == QLatin1String("Surface") || k == QLatin1String("Surface.Control") || k == QLatin1String("Ink")
+        || k == QLatin1String("Line") || k == QLatin1String("Knob");
+}
+// an unset root's colour: a surface's first default up its chain, an ink's own or the text's
+static QString legacyDefault(const QString& role) {
+    static const QHash<QString, QString> ink{{"text", "#e0e0e0"}, {"textSoft", "#aaaaaa"}, {"textDim", "#888888"},
+                                             {"textFaint", "#666666"}, {"textOnAccent", "#ffffff"}, {"badgeInk", "#ffffff"}};
+    const RoleRow* row = tables().row.value(role);
+    if (row && QLatin1String(row->type) == QLatin1String("ink")) {
+        // the five that took their parent's whole ink fell back as it did
+        static const QHash<QString, QString> whole{{"textOnPrimary", "textOnAccent"}, {"link", "highlight"}, {"markInk", "badgeInk"},
+                                                   {"lyricCurrent", "text"}, {"lyricRest", "textDim"}, {"textOnTitle", "textDim"},
+                                                   {"textDimOnSelected", "textDim"}, {"textDimOnButton", "textDim"}};
+        if (whole.contains(role)) return legacyDefault(whole.value(role));
+        return ink.value(role, ink.value(QStringLiteral("text")));
+    }
+    for (const QString& k : legacyChain(role)) { const RoleRow* r = tables().row.value(k); if (r && *r->def) return QLatin1String(r->def); }
+    return QStringLiteral("#000000");
+}
+namespace {
+struct Won { QString key; QJsonValue entry; bool set = false; };
+// the raw key a role's face or edge drew from, unscoped
+Won legacyWon(const QJsonObject& raw, const QString& role, const QString& part) {
+    if (part.isEmpty()) {
+        static const QHash<QString, QString> dimOn{{"textDimOnSelected", "textOnSelected"}, {"textDimOnButton", "textOnButton"}};
+        const QString on = dimOn.value(role);
+        if (!on.isEmpty() && !isSet(raw, role) && isSet(raw, on)) {
+            const Won t = legacyWon(raw, QStringLiteral("text"), {});
+            if (!t.set || raw.value(on) != t.entry) return {on, raw.value(on), true};
+        }
+    }
+    for (const QString& k : legacyChain(role)) {
+        const QString key = selectorKey(k, part, {});
+        if (isSet(raw, key)) return {key, raw.value(key), true};
+    }
+    return {};
+}
+Won legacyWonIn(const QJsonObject& raw, const QString& role, const QString& part, const QString& scope) {
+    bool own = false;
+    for (const QString& k : legacyChain(role)) {
+        const QString key = selectorKey(k, part, scope);
+        if (isSet(raw, key) && (!own || legacyGroup(k))) return {key, raw.value(key), true};
+        own = own || isSet(raw, selectorKey(k, part, {}));
+    }
+    return {};
+}
+Won nowWon(const QJsonObject& raw, const QString& role, const QString& part, const QString& scope) {
+    for (const QString& k : kindChain(role)) {
+        const QString key = selectorKey(k, part, scope);
+        if (isSet(raw, key)) return {key, raw.value(key), true};
+    }
+    return {};
+}
+// what a role's opacity was: its own, else its parents' while the palette left it unset
+double legacyOpacity(const QJsonObject& raw, const QJsonObject& op, const QString& role) {
+    static const QSet<QString> whole{"textOnPrimary", "link", "markInk", "lyricCurrent", "lyricRest", "textOnTitle",
+                                     "textDimOnSelected", "textDimOnButton"};
+    if (op.contains(role)) return op.value(role).toDouble(1);
+    const bool ink = roleType(role) == QLatin1String("ink");
+    if (ink && !whole.contains(role)) return 1;
+    if (isSet(raw, role)) return 1;
+    if (ink) {
+        const Won w = legacyWon(raw, role, {});
+        const QString up = w.set && w.key != role && !legacyGroup(w.key) ? w.key : legacyParent(role);
+        return up.isEmpty() || up == role ? 1 : legacyOpacity(raw, op, up);
+    }
+    for (QString c = legacyParent(role); !c.isEmpty(); c = legacyParent(c)) {
+        if (op.contains(c)) return op.value(c).toDouble(1);
+        if (isSet(raw, c)) break;
+    }
+    return 1;
+}
+}   // namespace
+QJsonValue drawnEntry(const QJsonObject& palette, const QString& role, bool legacy) {
+    const Won w = legacy ? legacyWon(palette, role, {}) : nowWon(palette, role, {}, {});
+    if (w.set) return w.entry;
+    if (legacy) return legacyDefault(role);
+    const QString d = roleDefault(role);
+    return !d.isEmpty() ? d : roleType(role) == QLatin1String("ink") ? QStringLiteral("#e0e0e0") : QStringLiteral("#000000");
+}
+double roleOpacity(const QJsonObject& raw, const QJsonObject& op, const QString& role, bool followTree) {
+    if (op.contains(role)) return op.value(role).toDouble(1);
+    if (!followTree && isSet(raw, role)) return 1;
+    for (const QString& c : kindChain(role).mid(1)) {
+        if (isGroup(c)) break;
+        if (op.contains(c)) return op.value(c).toDouble(1);
+        if (!followTree && isSet(raw, c)) break;
+    }
+    return 1;
+}
+
+double legacyRoleOpacity(const QJsonObject& raw, const QJsonObject& op, const QString& role) { return legacyOpacity(raw, op, role); }
+
+// Frozen: the keys format 14's generators wrote into the built-ins of format 13, each
+// saying what it followed there.
+QStringList builtInPins(const QString& id) {
+    if (id == QLatin1String("modern"))
+        return {"cardSelected", "cardHover", "buttonHover", "buttonActive", "controlHover", "controlOff", "closeHover",
+                "titleGlyphHover", "titleGlyphActive", "titleButtonBorderHover", "checkBoxHover"};
+    if (id == QLatin1String("gel")) return {"primaryFaceHover"};
+    return {};
+}
+RoleTreeEdits editsForRoleTree(const QJsonObject& themeFlat, const QStringList& pinned, const QJsonObject& over,
+                               const QJsonObject& themeOpacity, const QJsonObject& uiOpacity) {
+    RoleTreeEdits out;
+    // the theme as the old chain read it: without the keys that say again what they followed
+    QJsonObject was = themeFlat, now = themeFlat;
+    for (const QString& k : pinned) was.remove(k);
+    const QJsonObject wasTheme = was;
+    for (auto it = over.constBegin(); it != over.constEnd(); ++it) {
+        if (it->isNull()) { was.remove(it.key()); now.remove(it.key()); }
+        else { was[it.key()] = it.value(); now[it.key()] = it.value(); }
+    }
+    QStringList roles = legacyRoles();
+    std::stable_sort(roles.begin(), roles.end(), [](const QString& a, const QString& b) { return kindChain(a).size() < kindChain(b).size(); });
+    if (!over.isEmpty())
+        for (const QString& r : std::as_const(roles)) {
+            const QJsonValue want = drawnEntry(was, r, true), have = drawnEntry(now, r, false);
+            if (want == have) continue;
+            now[r] = want;
+            out.palette[r] = want;
+        }
+    if (uiOpacity.isEmpty() && out.palette.isEmpty()) return out;
+    // and its map without the numbers written for them
+    QJsonObject wasMap = themeOpacity, nowMap = themeOpacity;
+    for (const QString& k : pinned)
+        if (wasMap.contains(k) && std::abs(legacyOpacity(wasTheme, [&] { QJsonObject m = wasMap; m.remove(k); return m; }(), k)
+                                           - wasMap.value(k).toDouble(1)) < 1e-9)
+            wasMap.remove(k);
+    for (auto it = uiOpacity.constBegin(); it != uiOpacity.constEnd(); ++it) { wasMap[it.key()] = it.value(); nowMap[it.key()] = it.value(); }
+    for (const QString& r : std::as_const(roles)) {
+        const double want = legacyOpacity(was, wasMap, r), have = roleOpacity(now, nowMap, r, false);
+        if (std::abs(want - have) < 1e-9) continue;
+        nowMap[r] = want;
+        out.opacity[r] = want;
+    }
+    return out;
+}
+
+static QString pointerOf(const QString& flatKey) {
+    const Selector s = parseSelector(flatKey);
+    const QString k = selectorKey(s.key, s.part, {});
+    return s.scope.isEmpty() ? QStringLiteral("/palette/") + k : QStringLiteral("/scopes/") + s.scope + QLatin1Char('/') + k;
+}
+// every pointer at or under `from` again at `to`, where the map has none there
+static QJsonObject alsoAt(QJsonObject map, const QString& from, const QString& to) {
+    QJsonObject add;
+    for (auto it = map.constBegin(); it != map.constEnd(); ++it) {
+        if (it.key() != from && !it.key().startsWith(from + QLatin1Char('/'))) continue;
+        const QString k = to + it.key().mid(from.size());
+        if (!map.contains(k)) add[k] = it.value();
+    }
+    for (auto it = add.constBegin(); it != add.constEnd(); ++it) map[it.key()] = it.value();
+    return map;
+}
+
+QJsonObject pinRoleTree(QJsonObject theme, QStringList* pinned, bool reach) {
+    const QJsonObject was = canonicalTree(flattenScopes(theme.value("palette").toObject(), theme.value("scopes").toObject()));
+    QJsonObject raw = was;
+    QStringList roles = legacyRoles();
+    std::stable_sort(roles.begin(), roles.end(), [](const QString& a, const QString& b) { return kindChain(a).size() < kindChain(b).size(); });
+    QSet<QString> scopes;
+    bool parts = false;
+    for (auto it = was.constBegin(); it != was.constEnd(); ++it) {
+        if (it.key().startsWith('@')) continue;
+        const Selector s = parseSelector(it.key());
+        if (!s.scope.isEmpty()) scopes.insert(s.scope);
+        parts = parts || !s.part.isEmpty();
+    }
+    QList<QPair<QString, QString>> copies;   // a pinned key and the key it copies
+    const auto pin = [&](const QString& key, const Won& from, const QJsonValue& literal) {
+        raw[key] = from.set ? from.entry : literal;
+        if (from.set) copies.append({key, from.key});
+        if (pinned) pinned->append(key);
+    };
+    const QString edge = QStringLiteral("edge");
+    for (const QString& r : std::as_const(roles)) {
+        const Won o = legacyWon(was, r, {}), n = nowWon(raw, r, {}, {});
+        // with nothing set: the first default up the chain, else the text's for an ink and black
+        QString now = roleDefault(r);
+        if (now.isEmpty()) now = roleType(r) == QLatin1String("ink") ? QStringLiteral("#e0e0e0") : QStringLiteral("#000000");
+        const QJsonValue ov = o.set ? o.entry : QJsonValue(legacyDefault(r)), nv = n.set ? n.entry : QJsonValue(now);
+        if (ov != nv) pin(r, o, ov);
+    }
+    if (parts)
+        for (const QString& r : std::as_const(roles)) {
+            const Won o = legacyWon(was, r, edge), n = nowWon(raw, r, edge, {});
+            if (o.set && (!n.set || n.entry != o.entry)) pin(selectorKey(r, edge, {}), o, {});
+        }
+    for (const QString& s : std::as_const(scopes))
+        for (const QString& r : std::as_const(roles)) {
+            for (const QString& part : parts ? QStringList{QString(), edge} : QStringList{QString()}) {
+                const Won o = legacyWonIn(was, r, part, s), n = nowWon(raw, r, part, s);
+                if (o.set && (!n.set || n.entry != o.entry)) pin(selectorKey(r, part, s), o, {});
+                else if (reach && !o.set && n.set) {
+                    // a scope that did not reach the role: its unscoped look, said in the scope
+                    const Won u = legacyWon(was, r, part);
+                    if (u.set) pin(selectorKey(r, part, s), u, {});
+                    else if (part.isEmpty()) pin(selectorKey(r, part, s), {}, legacyDefault(r));
+                }
+            }
+        }
+    QJsonObject scopesOut, palette = splitScopes(raw, &scopesOut);
+    // a null stays: it says the role is nothing, and stops what follows it
+    const QJsonObject given = theme.value("palette").toObject();
+    for (auto it = given.constBegin(); it != given.constEnd(); ++it)
+        if (it->isNull() && !palette.contains(it.key())) palette[it.key()] = QJsonValue(QJsonValue::Null);
+    theme["palette"] = palette;
+    if (!scopesOut.isEmpty()) theme["scopes"] = scopesOut;
+    // opacity: what each role drew at, named where the tree now gives another number
+    const auto pinOpacity = [&](QJsonObject op) {
+        for (const QString& r : std::as_const(roles)) {
+            const double o = legacyOpacity(was, op, r), n = roleOpacity(raw, op, r, false);
+            if (std::abs(o - n) > 1e-9) op[r] = o;
+        }
+        return op;
+    };
+    QJsonObject settings = theme.value("settings").toObject();
+    if (settings.value("opacity").isObject()) {
+        settings["opacity"] = pinOpacity(settings.value("opacity").toObject());
+        theme["settings"] = settings;
+    }
+    QJsonObject presets = theme.value("presets").toObject();
+    if (!presets.isEmpty()) {
+        QJsonArray glass = presets.value("transparency").toArray();
+        for (int i = 0; i < glass.size(); ++i) {
+            QJsonObject g = glass[i].toObject();
+            if (g.value("opacity").isObject()) { g["opacity"] = pinOpacity(g.value("opacity").toObject()); glass[i] = g; }
+        }
+        if (!glass.isEmpty()) presets["transparency"] = glass;
+        // a preset that moves a colour moves its copies
+        QJsonArray colours = presets.value("colours").toArray();
+        for (int i = 0; i < colours.size(); ++i) {
+            QJsonObject c = colours[i].toObject();
+            QJsonObject refs = c.value("refs").toObject();
+            QJsonArray adv = c.value("advanced").toArray();
+            for (const auto& cp : std::as_const(copies)) {
+                const QString to = pointerOf(cp.first), from = pointerOf(cp.second);
+                refs = alsoAt(refs, from, to);
+                for (int j = 0; j < adv.size(); ++j) {
+                    QJsonObject a = adv[j].toObject();
+                    for (const char* k : {"set", "add"})
+                        if (a.value(QLatin1String(k)).isObject()) a[QLatin1String(k)] = alsoAt(a.value(QLatin1String(k)).toObject(), from, to);
+                    adv[j] = a;
+                }
+            }
+            if (c.contains("refs") || !refs.isEmpty()) c["refs"] = refs;
+            if (c.contains("advanced")) c["advanced"] = adv;
+            colours[i] = c;
+        }
+        if (!colours.isEmpty()) presets["colours"] = colours;
+        theme["presets"] = presets;
+    }
+    return theme;
 }
 
 }

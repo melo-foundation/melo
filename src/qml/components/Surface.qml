@@ -12,6 +12,8 @@ Item {
     // individual properties below stay settable for the few callers that
     // paint something the palette has no role for.
     property string role: ""
+    // the scale a native or nine-slice picture is drawn at: the interface's, or a control's
+    property real pictureScale: Theme.uiScale
     // A large structural surface (title, header, page, panel): the window's
     // background draws over its fill and under what sits on it
     property bool overBackground: false
@@ -130,11 +132,6 @@ Item {
             item.host = root
             blend.pictureScale = Qt.binding(() => root.pictureScale)
         }
-    }
-    Loader {
-        anchors.fill: parent
-        active: root.overBackground && Theme.bgOverDrawn
-        sourceComponent: BackgroundOver { host: root }
     }
 
     Loader {

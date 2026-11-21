@@ -787,6 +787,11 @@ if(Qt6Test_FOUND)
     target_include_directories(tst_themeformat PRIVATE src/core)
     target_link_libraries(tst_themeformat PRIVATE Qt6::Core Qt6::Test)
     add_test(NAME themeformat COMMAND tst_themeformat)
+    # docs/theme-format.md's settings and parts tables are the code's
+    find_program(MELO_PYTHON3 python3)
+    if(MELO_PYTHON3)
+        add_test(NAME themetables COMMAND ${MELO_PYTHON3} -I ${CMAKE_CURRENT_SOURCE_DIR}/scripts/theme-tables.py --check)
+    endif()
 
     add_executable(tst_themepresets tests/cpp/tst_themepresets.cpp src/core/ThemePresets.cpp
         src/core/ThemeFormat.cpp src/core/ThemeTree.cpp)

@@ -35,17 +35,19 @@ function box(doc, scale) {
              keepTop: 0, keepRight: 0, keepBottom: 0, keepLeft: 0 }
 }
 
-function spec(doc, scale) {
+// boxScale, when given, scales the child's own width and height; scale every other length
+function spec(doc, scale, boxScale) {
     const d = doc || {}
     const w = num(d.weight, 1)
-    return { width: size(d.width, scale), height: size(d.height, scale), weight: w > 0 ? w : 1,
+    const box = boxScale || scale
+    return { width: size(d.width, box), height: size(d.height, box), weight: w > 0 ? w : 1,
              maxW: num(d.maxW, 0) > 0 ? scale(Number(d.maxW)) : Infinity,
              maxH: num(d.maxH, 0) > 0 ? scale(Number(d.maxH)) : Infinity,
              // null: the parent's gap; either may be negative, an overlap
              gapBefore: num(d.gapBefore, null) === null ? null : scale(Number(d.gapBefore)),
              gapAfter: scale(num(d.gapAfter, 0)),
              centre: d.centre === true, dy: scale(num(d.dy, 0)),
-             reach: d.reach === "sides" || d.reach === "edges" ? d.reach : "" }
+             reach: d.reach === "sides" || d.reach === "bottom" ? d.reach : "" }
 }
 
 // identity keys in order, copies of one key numbered apart
@@ -104,7 +106,7 @@ function natural(k, ax) {
 function fills(k, ax) { return !k.leaving && k.spec[ax.len] === "fill" }
 // laid by the run: shown, in the flow, with a length or a share of one
 function inRun(k, ax) {
-    return k.shown && k.spec.reach !== "edges" && (k.leaving || fills(k, ax) || natural(k, ax) > 0)
+    return k.shown && k.spec.reach !== "bottom" && (k.leaving || fills(k, ax) || natural(k, ax) > 0)
 }
 function holds(b, kids) { const ax = axes(b); return kids.some(k => inRun(k, ax)) }
 
@@ -184,10 +186,10 @@ function lay(b, kids, W, H) {
         }
     }
     // an edges child on its way out with another in its place: the new one stands for it
-    const edgeIn = kids.some(k => k.shown && !k.leaving && k.spec.reach === "edges")
+    const edgeIn = kids.some(k => k.shown && !k.leaving && k.spec.reach === "bottom")
     return kids.map(k => {
-        if (k.shown && k.leaving && edgeIn && k.spec.reach === "edges") return { x: 0, y: 0, w: 0, h: 0, out: true }
-        if (k.shown && k.spec.reach === "edges") {
+        if (k.shown && k.leaving && edgeIn && k.spec.reach === "bottom") return { x: 0, y: 0, w: 0, h: 0, out: true }
+        if (k.shown && k.spec.reach === "bottom") {
             // out of the flow: the whole width, on the bottom edge, its own height
             const s = k.spec.height
             const h = Math.min(s === "fill" ? H : s === "fit" ? k.fitH : s, k.spec.maxH)
@@ -219,7 +221,7 @@ function lay(b, kids, W, H) {
 function edgeFit(kids) {
     let h = 0
     for (const k of kids)
-        if (k.shown && !k.leaving && k.spec.reach === "edges" && k.spec.height === "fit") h = Math.max(h, Math.min(k.fitH, k.spec.maxH))
+        if (k.shown && !k.leaving && k.spec.reach === "bottom" && k.spec.height === "fit") h = Math.max(h, Math.min(k.fitH, k.spec.maxH))
     return h
 }
 

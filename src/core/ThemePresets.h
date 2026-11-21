@@ -21,7 +21,16 @@ bool pointerSet(QJsonObject& doc, const QString& ptr, const QJsonValue& v);
 bool pointerAdd(QJsonObject& doc, const QString& ptr, const QJsonValue& v);
 bool pointerRemove(QJsonObject& doc, const QString& ptr);
 
-// `theme.presets.colours|transparency`, [] when none
+// Every preset pointer starts at the theme: a ref's key is `/palette/…` or
+// `/scopes/…`, an advanced `set` key a pointer. An older one reads as today's: a
+// ref key `/hover` is `/palette/hover`, a set key `fontWeight` is
+// `/settings/fontWeight`, and an entry whose `when.transparency` names `solid`
+// holds as well where Transparency effects are off (`when.effects: false`).
+QString refPointer(const QString& key);
+QJsonObject currentRefs(const QJsonObject& refs);
+QJsonArray currentAdvanced(const QJsonArray& entries);
+QJsonObject currentColourPreset(QJsonObject preset);
+// `theme.presets.colours|transparency`, [] when none; colour presets as currentColourPreset
 QJsonArray colourPresets(const QJsonObject& theme);
 QJsonArray transparencyPresets(const QJsonObject& theme);
 // the entry with `id`, {} when none
@@ -37,13 +46,14 @@ QStringList transparencyKeys();
 QJsonObject withColours(QJsonObject theme, const QJsonObject& preset);
 // Writes every transparencyKeys() key the preset has into `theme.settings`.
 QJsonObject withTransparency(QJsonObject theme, const QJsonObject& preset);
-// whether an advanced entry's `when` holds for the worn transparency and mode
-bool holds(const QJsonObject& when, const QString& transparencyId, const QString& mode);
+// whether an advanced entry's `when` holds for the worn transparency, mode and
+// Transparency effects; with effects off no `transparency` holds
+bool holds(const QJsonObject& when, const QString& transparencyId, const QString& mode, bool effects = true);
 // Applies the entries whose `when` holds for the worn transparency and mode.
-// A map set at a settings key merges key by key into the theme's map, else into
+// A map set at `/settings/opacity` merges role by role into the theme's map, else into
 // `settingsBase`'s (the settings the theme resolves to, defaults included).
 QJsonObject withAdvanced(QJsonObject theme, const QJsonArray& entries, const QString& transparencyId,
-                         const QString& mode, const QJsonObject& settingsBase = {});
+                         const QString& mode, const QJsonObject& settingsBase = {}, bool effects = true);
 // `mode` is `light` or `dark`; an empty or unknown id skips its step. `settingsBase`
 // is withAdvanced's: the settings a key the theme lacks resolves to.
 QJsonObject wear(const QJsonObject& theme, const QString& colourId, const QString& transparencyId,

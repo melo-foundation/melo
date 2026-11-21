@@ -425,18 +425,18 @@ private slots:
         store_->pickColour(QStringLiteral("dark"), QStringLiteral("dark"));
         store_->pickTransparency(QStringLiteral("clear"));
         QCOMPARE(pal("text").value("effect").toMap().value("kind").toString(), QStringLiteral("outline"));
-        QCOMPARE(live("menuBlur").toString(), QStringLiteral("on"));
+        QCOMPARE(live("menuBlur").toBool(), true);
         QCOMPARE(live("opacity").toMap().value("menu").toDouble(), 0.65);
         settings_->uiSet(QStringLiteral("transparencyEffects"), false);
         QVERIFY(pal("text").value("effect").toMap().value("kind").toString() != QLatin1String("outline"));
         QCOMPARE(live("opacity").toMap().value("menu").toDouble(), 1.0);
         QCOMPARE(live("opacity").toMap().value("window").toDouble(), 1.0);
-        QCOMPARE(live("menuBlur").toString(), QStringLiteral("off"));
+        QCOMPARE(live("menuBlur").toBool(), false);
         QCOMPARE(live("glassBlur").toString(), QStringLiteral("off"));
         QVERIFY(!store_->dirty());
         settings_->uiSet(QStringLiteral("transparencyEffects"), true);
         QCOMPARE(pal("text").value("effect").toMap().value("kind").toString(), QStringLiteral("outline"));
-        QCOMPARE(live("menuBlur").toString(), QStringLiteral("on"));
+        QCOMPARE(live("menuBlur").toBool(), true);
         QCOMPARE(live("opacity").toMap().value("menu").toDouble(), 0.65);
     }
 
@@ -451,7 +451,7 @@ private slots:
         QVERIFY(spy.count() >= 1);
         QCOMPARE(live("opacity").toMap().value("menu").toDouble(), 1.0);
         QCOMPARE(live("opacity").toMap().value("window").toDouble(), 1.0);
-        QCOMPARE(live("menuBlur").toString(), QStringLiteral("off"));
+        QCOMPARE(live("menuBlur").toBool(), false);
         QCOMPARE(live("glassBlur").toString(), QStringLiteral("off"));
         QVERIFY(pal("text").value("effect").toMap().value("kind").toString() != QLatin1String("outline"));
         QVERIFY(settings_->uiGet(QStringLiteral("transparencyEffects"), true).toBool());
@@ -459,7 +459,7 @@ private slots:
         store_->setOsReducedTransparency(false);
         QVERIFY(!store_->effectsForced());
         QCOMPARE(live("opacity").toMap().value("menu").toDouble(), 0.65);
-        QCOMPARE(live("menuBlur").toString(), QStringLiteral("on"));
+        QCOMPARE(live("menuBlur").toBool(), true);
         QCOMPARE(pal("text").value("effect").toMap().value("kind").toString(), QStringLiteral("outline"));
     }
 
@@ -1213,7 +1213,7 @@ private slots:
         // a setting is its key
         store_->setThemeSetting(QStringLiteral("fontWeight"), 600);
         QCOMPARE(advancedCount(), before + 2);
-        QCOMPARE(advancedAt(before + 1).value("set").toMap().value("fontWeight").toInt(), 600);
+        QCOMPARE(advancedAt(before + 1).value("set").toMap().value("/settings/fontWeight").toInt(), 600);
         QVERIFY(!settings_->uiHas(QStringLiteral("fontWeight")));
         QCOMPARE(live("fontWeight").toInt(), 600);
         // the editor's node writers record too
@@ -1883,7 +1883,7 @@ private slots:
         store_->setRecordAdvanced(false);
         QVERIFY(!settings_->uiHas(QStringLiteral("barMain")));
         QCOMPARE(advancedCount(), before + 1);
-        QCOMPARE(advancedAt(before).value("set").toMap().value("barMain").toString(), QStringLiteral("strip"));
+        QCOMPARE(advancedAt(before).value("set").toMap().value("/settings/barMain").toString(), QStringLiteral("strip"));
         QCOMPARE(live("barMain").toString(), QStringLiteral("strip"));
         store_->discard();
     }
@@ -1907,7 +1907,7 @@ private slots:
             const QJsonObject s = QJsonObject::fromVariantMap(v.toMap()).value("set").toObject();
             for (auto it = s.begin(); it != s.end(); ++it) set[it.key()] = it.value();
         }
-        QCOMPARE(set["background"].toObject()["blur"].toInt(), 7);
+        QCOMPARE(set["/settings/background"].toObject()["blur"].toInt(), 7);
         QCOMPARE(live("background").toMap().value("blur").toInt(), 7);
         store_->discard();
         store_->deletePreset(QStringLiteral("background"), pid);
@@ -1952,13 +1952,13 @@ private slots:
         store_->setThemeSetting(QStringLiteral("opacity"), op);
         QCOMPARE(advancedCount(), before + 1);
         QCOMPARE(advancedAt(before).value("set").toMap(),
-                 (QVariantMap{{"opacity", QVariantMap{{"card", 0.9}}}}));
+                 (QVariantMap{{"/settings/opacity", QVariantMap{{"card", 0.9}}}}));
         op = store_->authoredSetting("opacity").toMap();
         op["window"] = 0.5;
         store_->setThemeSetting(QStringLiteral("opacity"), op);
         QCOMPARE(advancedCount(), before + 1);
         QCOMPARE(advancedAt(before).value("set").toMap(),
-                 (QVariantMap{{"opacity", QVariantMap{{"card", 0.9}, {"window", 0.5}}}}));
+                 (QVariantMap{{"/settings/opacity", QVariantMap{{"card", 0.9}, {"window", 0.5}}}}));
         store_->setRecordAdvanced(false);
         QVERIFY(!settings_->uiHas("opacity"));
         store_->discard();
@@ -2001,7 +2001,7 @@ private slots:
         store_->setThemeSetting(QStringLiteral("opacity"), op);
         store_->setRecordAdvanced(false);
         QCOMPARE(advancedCount(), before + 1);
-        QCOMPARE(advancedAt(before).value("set").toMap(), (QVariantMap{{"opacity", QVariantMap{{"card", 0.9}}}}));
+        QCOMPARE(advancedAt(before).value("set").toMap(), (QVariantMap{{"/settings/opacity", QVariantMap{{"card", 0.9}}}}));
         QCOMPARE(settings_->uiGet("opacity").toMap().value("window").toDouble(), 0.5);
         QVERIFY(!settings_->uiGet("opacity").toMap().contains("card"));
         QVERIFY(store_->transparencyCustom());
@@ -2026,7 +2026,7 @@ private slots:
         op = store_->authoredSetting("opacity").toMap();
         op["card"] = card;
         store_->setThemeSetting(QStringLiteral("opacity"), op);
-        QCOMPARE(advancedAt(before).value("set").toMap(), (QVariantMap{{"opacity", QVariantMap{{"window", 0.5}}}}));
+        QCOMPARE(advancedAt(before).value("set").toMap(), (QVariantMap{{"/settings/opacity", QVariantMap{{"window", 0.5}}}}));
         op = store_->authoredSetting("opacity").toMap();
         op["window"] = 0.35;
         store_->setThemeSetting(QStringLiteral("opacity"), op);

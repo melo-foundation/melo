@@ -40,23 +40,23 @@ Item {
         // one button alone: the minimise button's own reach, written at its own scope
         function test_one_title_button_alone() {
             const scopes = ["title.minimize", "title", "window"], labels = { "title.minimize": "Minimise" }
-            const opts = Reach.options("Surface.Control.TitleButton", scopes, labels)
+            const opts = Reach.options("Surface.Control.Button.TitleButton", scopes, labels)
             compare(opts.map(r => r.label).slice(0, 3),
                     ["Title bar buttons everywhere", "Minimise only", "Title bar buttons in Title bar"])
             fake.calls = []
-            Reach.setColour(fake, "Surface.Control.TitleButton", opts[1], "face", "#c02040", scopes)
-            compare(fake.calls[0], ["colour", "Surface.Control.TitleButton+Surface.Control.Close", "title.minimize", "", "#c02040"])
-            compare(Reach.crumbs("Surface.Control.TitleButton", scopes, labels), ["Window", "Title bar", "Minimise", "Title bar button"])
+            Reach.setColour(fake, "Surface.Control.Button.TitleButton", opts[1], "face", "#c02040", scopes)
+            compare(fake.calls[0], ["colour", "Surface.Control.Button.TitleButton+Surface.Control.Button.Close", "title.minimize", "", "#c02040", false])
+            compare(Reach.crumbs("Surface.Control.Button.TitleButton", scopes, labels), ["Window", "Title bar", "Minimise", "Title bar button"])
         }
         // the close is one of the title bar's buttons: a pick of either reaches both,
         // at the states each has
         function test_close_is_a_title_bar_button() {
-            compare(Reach.options("Surface.Control.Close", ["title.close", "title", "window"], { "title.close": "Close" }).map(r => r.label).slice(0, 2),
+            compare(Reach.options("Surface.Control.Button.Close", ["title.close", "title", "window"], { "title.close": "Close" }).map(r => r.label).slice(0, 2),
                     ["Title bar buttons everywhere", "Close only"])
-            compare(Reach.selectorFor("Surface.Control.Close:hover", { everything: false }, "face"),
-                    "Surface.Control.TitleButton:hover+Surface.Control.Close:hover")
-            compare(Reach.selectorFor("Surface.Control.TitleButton:active", { everything: false }, "face"), "Surface.Control.TitleButton:active")
-            compare(Reach.selectorFor("Ink.TitleGlyph", { everything: false }, "ink"), "Ink.TitleGlyph+Ink.Close")
+            compare(Reach.selectorFor("Surface.Control.Button.Close:hover", { everything: false }, "face"),
+                    "Surface.Control.Button.TitleButton:hover+Surface.Control.Button.Close:hover")
+            compare(Reach.selectorFor("Surface.Control.Button.TitleButton:active", { everything: false }, "face"), "Surface.Control.Button.TitleButton:active")
+            compare(Reach.selectorFor("Ink.Dim.TitleGlyph", { everything: false }, "ink"), "Ink.Dim.TitleGlyph+Ink.Dim.Close")
             compare(Reach.selectorFor("Ink.Text", { everything: false }, "ink"), "Ink.Text")
         }
         // one tab alone, named by the words on it: its own crumb and "<it> only"
@@ -86,10 +86,10 @@ Item {
             verify(all !== undefined)
             Reach.setColour(fake, "Surface.Control.Button", all, "face", "#2a1f36", scopes)
             Reach.setColour(fake, "Surface.Control.Button", all, "edge", "#445566", scopes)
-            Reach.setColour(fake, "Ink.Control", all, "ink", "#ffffff", scopes)
-            compare(fake.calls[0], ["colour", "Surface", "player", "", "#2a1f36"])
-            compare(fake.calls[1], ["colour", "Line", "player", "edge", "#445566"])
-            compare(fake.calls[2], ["colour", "Ink", "player", "", "#ffffff"])
+            Reach.setColour(fake, "Ink.Soft.Control", all, "ink", "#ffffff", scopes)
+            compare(fake.calls[0], ["colour", "Surface", "player", "", "#2a1f36", false])
+            compare(fake.calls[1], ["colour", "Line", "player", "edge", "#445566", false])
+            compare(fake.calls[2], ["colour", "Ink", "player", "", "#ffffff", false])
         }
         function test_assigning_a_part_to_a_tint() {
             fake.calls = []

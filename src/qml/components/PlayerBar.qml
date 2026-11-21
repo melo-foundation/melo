@@ -404,7 +404,8 @@ Rectangle {
         // cell destroyed mid-incubation stalls Qt's incubator queue.
         const it = layoutC.createObject(morphClip, { key: key, bar: bar, width: morphClip.width })
         pool[key] = it
-        // a new object: the same one re-assigned notifies nothing
+        // a new object: assigning the same one notifies nothing, and settledHeight would keep a
+        // renderer it read before this one existed
         pool = Object.assign({}, pool)
         return it
     }

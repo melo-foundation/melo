@@ -10,6 +10,8 @@ import ".."
 Item {
     id: root
     property Item mask: null
+    // the scale a native or nine-slice picture is drawn at
+    property real pictureScale: Theme.uiScale
     property string kind: "rainbow"
     property var params: Theme.styledOf(null)
     // an entry that has no levers yet reads as the defaults, never as undefined
@@ -378,6 +380,7 @@ Item {
             objectName: "fillLayer_" + index
             anchors.fill: parent
             host: root
+            pictureScale: root.pictureScale
             modelData: root.stack[index]
             // the Image for this layer, once the Repeater has built it
             picture: lImage && pictures.built >= 0 && pictures.count > index ? pictures.itemAt(index) : null
@@ -473,6 +476,7 @@ Item {
                         required property int index
                         width: root.width; height: root.height
                         host: root
+                        pictureScale: root.pictureScale
                         modelData: root.stack[index]
                         picture: lImage && pictures.built >= 0 && pictures.count > index ? pictures.itemAt(index) : null
                         // a filter has nothing of its own to render: no texture

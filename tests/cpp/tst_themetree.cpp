@@ -121,12 +121,16 @@ private slots:
             QCOMPARE(n.keys(), g.keys());
             for (const QString& id : g.keys()) {
                 const QJsonObject gp = g[id].toObject(), np = n[id].toObject();
-                for (const QString& role : gp.keys())
-                    if (gp[role] != np[role])
+                // the golden is what format 12 drew: each role by the chain of its day
+                for (const QString& role : ThemeFormat::legacyRoles()) {
+                    const QJsonValue was = ThemeFormat::drawnEntry(gp, role, true), is = ThemeFormat::drawnEntry(np, role);
+                    if (was != is)
                         QFAIL(qPrintable(QStringLiteral("%1 %2: %3 became %4").arg(id, role,
-                              QString::fromUtf8(QJsonDocument(QJsonArray{gp[role]}).toJson(QJsonDocument::Compact)),
-                              QString::fromUtf8(QJsonDocument(QJsonArray{np[role]}).toJson(QJsonDocument::Compact)))));
-                QCOMPARE(np.keys(), gp.keys());
+                              QString::fromUtf8(QJsonDocument(QJsonArray{was}).toJson(QJsonDocument::Compact)),
+                              QString::fromUtf8(QJsonDocument(QJsonArray{is}).toJson(QJsonDocument::Compact)))));
+                }
+                for (const QString& key : gp.keys())
+                    if (ThemeFormat::nodeOf(key).isEmpty()) QCOMPARE(np[key], gp[key]);
                 ++themes;
             }
         }
@@ -194,11 +198,12 @@ private slots:
                         it.value() = it.value().toString().replace(QLatin1String("308cc6"), QLatin1String("cc3333"));
             QVERIFY2(!gp.isEmpty(), qPrintable(id));
             const QJsonObject np = QJsonObject::fromVariantMap(legacyOnly(store.palette()));
-            for (const QString& role : gp.keys())
-                QVERIFY2(same(gp[role], np[role]), qPrintable(QStringLiteral("%1 %2: %3 became %4").arg(id, role,
-                         QString::fromUtf8(QJsonDocument(QJsonArray{gp[role]}).toJson(QJsonDocument::Compact)),
-                         QString::fromUtf8(QJsonDocument(QJsonArray{np[role]}).toJson(QJsonDocument::Compact)))));
-            QCOMPARE(np.keys(), gp.keys());
+            for (const QString& role : ThemeFormat::legacyRoles()) {
+                const QJsonValue was = ThemeFormat::drawnEntry(gp, role, true), is = ThemeFormat::drawnEntry(np, role);
+                QVERIFY2(same(was, is), qPrintable(QStringLiteral("%1 %2: %3 became %4").arg(id, role,
+                         QString::fromUtf8(QJsonDocument(QJsonArray{was}).toJson(QJsonDocument::Compact)),
+                         QString::fromUtf8(QJsonDocument(QJsonArray{is}).toJson(QJsonDocument::Compact)))));
+            }
             // worn as it is, no look reads as Edited
             QVERIFY2(!golden.contains("edited:" + id) && !store.dirty(), qPrintable(id));
         };
@@ -367,14 +372,38 @@ private slots:
         QCOMPARE(out["chrome"].toString(), QStringLiteral("#204060"));
     }
 
+    // a theme's own key: drawn as it is; naming a kind, scopes reach it and a bare one draws the kind's
+    void ownKeysFollowTheirKind() {
+        const QJsonObject raw{{"button", "#112233"}, {"Surface@player", "#aa0000"}, {"button@card", "#00aa00"},
+                              {"own.bare", QJsonObject{{"kind", "Surface.Control.Button"}}},
+                              {"own.set", QJsonObject{{"kind", "button"}, {"colour", "#445566"}}},
+                              {"own.plain", "#778899"},
+                              {"own.lost", QJsonObject{{"kind", "noSuchRole"}, {"colour", "#010203"}}}};
+        const QJsonObject out = ThemeFormat::resolveTree(raw, {});
+        QCOMPARE(out["own.bare"].toString(), QStringLiteral("#112233"));
+        QCOMPARE(out["own.bare@player"].toString(), QStringLiteral("#aa0000"));
+        QCOMPARE(out["own.bare@card"].toString(), QStringLiteral("#00aa00"));
+        QCOMPARE(out["own.set"].toObject(), (QJsonObject{{"colour", "#445566"}}));
+        QCOMPARE(out["own.set@player"].toString(), QStringLiteral("#aa0000"));   // a scoped group reaches it
+        QCOMPARE(out["own.set@card"].toString(), QStringLiteral("#00aa00"));     // and a scoped role: the scope is narrower
+        QCOMPARE(out["own.plain"].toString(), QStringLiteral("#778899"));
+        QVERIFY(!out.contains("own.plain@player"));
+        QCOMPARE(out["own.lost"].toObject(), (QJsonObject{{"colour", "#010203"}}));
+        QVERIFY(!out.contains("own.lost@player"));
+        QVERIFY(ThemeFormat::isOwnKey("own.vfd"));
+        QVERIFY(!ThemeFormat::isOwnKey("own."));
+        QVERIFY(!ThemeFormat::isOwnKey("vfd"));
+        for (const QString& r : ThemeFormat::legacyRoles()) QVERIFY2(!ThemeFormat::isOwnKey(r), qPrintable(r));
+    }
+
     void scopeBeatsKind() {
         const QJsonObject raw{{"button", "#111111"}, {"Surface.Control.Button@player", "#aa0000"}};
         const ThemeFormat::Hit inPlayer = ThemeFormat::resolveScoped(raw, "button", {"player", "window"}, {});
         QCOMPARE(inPlayer.key, QStringLiteral("button@player"));
         const ThemeFormat::Hit inPage = ThemeFormat::resolveScoped(raw, "button", {"page", "window"}, {});
         QCOMPARE(inPage.key, QStringLiteral("button"));
-        // a hover face in the player is a Button:hover, whose chain is not Button's
-        QCOMPARE(ThemeFormat::resolveScoped(raw, "buttonHover", {"player"}, {}).key, QString());
+        // a hover face in the player is the button's until the scope says its own
+        QCOMPARE(ThemeFormat::resolveScoped(raw, "buttonHover", {"player"}, {}).key, QStringLiteral("button@player"));
         const QJsonObject out = ThemeFormat::resolveTree(raw, {});
         QCOMPARE(out["button@player"].toString(), QStringLiteral("#aa0000"));
         QCOMPARE(out["input@player"].toString(), QStringLiteral("#aa0000"));   // a Button's child
@@ -382,45 +411,56 @@ private slots:
         QVERIFY(out["@scoped"].toBool());
     }
 
-    // a scope's hover or selected never reaches a button face the theme sets itself
-    void scopedParentLeavesAChildsOwnFace() {
+    // a scope's hover or selected is the row's and the list's: a button is not under them
+    void aScopesHoverIsNotAButtons() {
         const QJsonObject raw{{"hover", "#202020"}, {"selected", "#303030"}, {"buttonHover", "#00aa00"},
-                              {"buttonPress", "#008800"}, {"buttonActive", "#00ff00"},
                               {"hover@row", "#aa0000"}, {"selected@row", "#bb0000"}};
         const QJsonObject out = ThemeFormat::resolveTree(raw, {});
         QCOMPARE(out["hover@row"].toString(), QStringLiteral("#aa0000"));
         QCOMPARE(out["selected@row"].toString(), QStringLiteral("#bb0000"));
-        for (const char* r : {"buttonHover@row", "buttonPress@row", "buttonActive@row"})
+        for (const char* r : {"buttonHover@row", "buttonPress@row", "buttonActive@row", "cardHover@row"})
             QVERIFY2(!out.contains(r), r);
         QCOMPARE(ThemeFormat::resolveScoped(raw, "buttonHover", {"row"}, {}).key, QStringLiteral("buttonHover"));
-        QCOMPARE(ThemeFormat::resolveScoped(raw, "buttonActive", {"row"}, {}).key, QStringLiteral("buttonActive"));
     }
-    // a child the theme leaves unset still follows its parent in the scope, and
-    // a scope that sets the child itself wins
-    void scopedParentReachesAnUnsetChild() {
-        const QJsonObject raw{{"hover", "#202020"}, {"selected", "#303030"}, {"buttonActive", "#00ff00"},
-                              {"hover@row", "#aa0000"}, {"selected@row", "#bb0000"}, {"buttonActive@row", "#cc0000"}};
+    // The narrower scope wins: a scope's key reaches every role under it, set unscoped or not.
+    // Within one scope the nearer node wins.
+    void theNarrowerScopeWins() {
+        const QJsonObject raw{{"button", "#111111"}, {"buttonActive", "#00ff00"}, {"tabFace", "#222222"},
+                              {"button@row", "#aa0000"}, {"buttonHover@row", "#bb0000"}, {"Surface@queue", "#dd0000"},
+                              {"button@queue", "#ee0000"}};
         const QJsonObject out = ThemeFormat::resolveTree(raw, {});
-        QCOMPARE(out["buttonHover@row"].toString(), QStringLiteral("#aa0000"));
-        QCOMPARE(out["buttonPress@row"].toString(), QStringLiteral("#aa0000"));
-        QCOMPARE(out["buttonActive@row"].toString(), QStringLiteral("#cc0000"));
-        QCOMPARE(ThemeFormat::resolveScoped(raw, "buttonHover", {"row"}, {}).key, QStringLiteral("hover@row"));
-        // a scoped class reaches every role under it, set or not
-        const QJsonObject cls{{"buttonHover", "#00aa00"}, {"Surface@row", "#dd0000"}};
-        QCOMPARE(ThemeFormat::resolveTree(cls, {})["buttonHover@row"].toString(), QStringLiteral("#dd0000"));
+        QCOMPARE(out["buttonActive@row"].toString(), QStringLiteral("#aa0000"));   // the scope's button, over the unscoped state
+        QCOMPARE(out["tabFace@row"].toString(), QStringLiteral("#aa0000"));
+        QCOMPARE(out["tabFaceHover@row"].toString(), QStringLiteral("#bb0000"));   // in the scope: the state of the part above
+        QCOMPARE(out["buttonPress@row"].toString(), QStringLiteral("#bb0000"));    // press tries hover first
+        QCOMPARE(out["tabFace@queue"].toString(), QStringLiteral("#ee0000"));      // the nearer node in one scope
+        QCOMPARE(out["card@queue"].toString(), QStringLiteral("#dd0000"));         // the group reaches the rest
+        // innermost first
+        QCOMPARE(ThemeFormat::resolveScoped(raw, "tabFace", {"row", "queue"}, {}).key, QStringLiteral("button@row"));
+        QCOMPARE(ThemeFormat::resolveScoped(raw, "tabFace", {"queue", "row"}, {}).key, QStringLiteral("button@queue"));
+        QCOMPARE(ThemeFormat::resolveScoped(raw, "card", {"row", "queue"}, {}).key, QStringLiteral("Surface@queue"));
+        QCOMPARE(ThemeFormat::resolveScoped(raw, "tabFace", {"page"}, {}).key, QStringLiteral("tabFace"));
     }
 
-    // a card under the pointer is the hover face, its scopes and its edge, until a theme gives it its own
-    void cardHoverFollowsHover() {
-        QCOMPARE(ThemeFormat::legacyParent("cardHover"), QStringLiteral("hover"));
+    // a card under the pointer is the card until a theme gives it a face, in a scope and for its edge
+    void aStateFollowsItsPart() {
+        QCOMPARE(ThemeFormat::legacyParent("cardHover"), QStringLiteral("hover"));   // format 13 and older
+        QCOMPARE(ThemeFormat::roleParent("cardHover"), QStringLiteral("card"));
         QCOMPARE(ThemeFormat::nodeOf("cardHover"), QStringLiteral("Surface.Card:hover"));
-        const QJsonObject raw{{"hover", "#202020"}, {"hover@card", "#aa0000"}, {"hover::edge", "#00aa00"}};
-        QCOMPARE(ThemeFormat::resolveScoped(raw, "cardHover", {}, {}).key, QStringLiteral("hover"));
+        const QJsonObject raw{{"hover", "#202020"}, {"card", "#101010"}, {"card@queue", "#aa0000"}, {"card::edge", "#00aa00"}};
+        QCOMPARE(ThemeFormat::resolveScoped(raw, "cardHover", {}, {}).key, QStringLiteral("card"));
         const QJsonObject out = ThemeFormat::resolveTree(raw, {});
-        QCOMPARE(out["cardHover@card"].toString(), QStringLiteral("#aa0000"));
+        QCOMPARE(out["cardHover@queue"].toString(), QStringLiteral("#aa0000"));
         QCOMPARE(out["cardHover::edge"].toString(), QStringLiteral("#00aa00"));
-        const QJsonObject own{{"hover", "#202020"}, {"cardHover", "#303030"}, {"hover@card", "#aa0000"}};
-        QCOMPARE(ThemeFormat::resolveScoped(own, "cardHover", {"card"}, {}).key, QStringLiteral("cardHover"));
+        QVERIFY(!out.contains("cardHover"));   // unset: QML follows the chain to card
+        QCOMPARE(ThemeFormat::kindChain("tabFacePress"),
+                 (QStringList{"tabFacePress", "tabFaceHover", "tabFace", "buttonPress", "buttonHover", "button", "Surface.Control", "Surface"}));
+        QCOMPARE(ThemeFormat::kindChain("checkBoxOnHover"),
+                 (QStringList{"checkBoxOnHover", "checkBoxOn", "checkBoxHover", "checkBox", "input", "buttonHover", "button",
+                              "Surface.Control", "Surface"}));
+        QCOMPARE(ThemeFormat::kindChain("titleGlyphHover"), (QStringList{"titleGlyphHover", "titleGlyph", "textDim", "Ink"}));
+        QCOMPARE(ThemeFormat::kindChain("highlight"), (QStringList{"highlight", "accent", "Accent"}));
+        QCOMPARE(ThemeFormat::kindChain("lyricRest"), (QStringList{"lyricRest", "textDim", "Ink"}));
     }
 
     // a primary button follows the accent in a scope, as unscoped
@@ -430,9 +470,12 @@ private slots:
         const QJsonObject out = ThemeFormat::resolveTree(raw, {});
         QCOMPARE(out["primaryFace@subs.find"].toString(), QStringLiteral("#202020"));
         QCOMPARE(out["textOnPrimary@subs.find"].toString(), QStringLiteral("#eeeeee"));
-        QCOMPARE(ThemeFormat::nodeOf("primaryFacePress"), QStringLiteral("Accent.Primary:press"));
+        QCOMPARE(ThemeFormat::nodeOf("primaryFacePress"), QStringLiteral("Accent.Colour.Primary:press"));
         QCOMPARE(ThemeFormat::kindChain("primaryFacePress"),
-                 (QStringList{"primaryFacePress", "accentPress", "accentHover"}));
+                 (QStringList{"primaryFacePress", "primaryFaceHover", "primaryFace", "accentPress", "accentHover", "accent", "Accent"}));
+        // the group reaches every accent in a scope
+        const QJsonObject grp{{"accent", "#cc3333"}, {"sliderFill", "#445566"}, {"Accent@eq", "#00aa00"}};
+        QCOMPARE(ThemeFormat::resolveTree(grp, {})["sliderFill@eq"].toString(), QStringLiteral("#00aa00"));
     }
 
     void lineInDialogIsGrey() {
@@ -473,21 +516,117 @@ private slots:
         QVERIFY(out["@parts"].toBool());
     }
 
-    // the C++ table says what Theme.qml's roleParents says
-    void qmlParentsAgree() {
-        QFile f(QStringLiteral(MELO_SOURCE_DIR "/src/qml/style/Theme.qml"));
+    // One table: ThemeRoles.inc is roles.js, and Theme.qml keeps no list of its own.
+    void theTableIsOne() {
+        QFile f(QStringLiteral(MELO_SOURCE_DIR "/src/qml/style/roles.js"));
         QVERIFY(f.open(QIODevice::ReadOnly));
-        const QString src = QString::fromUtf8(f.readAll());
-        const int at = src.indexOf("readonly property var roleParents: ({");
-        QVERIFY(at > 0);
-        const QString body = src.mid(at, src.indexOf("})", at) - at);
-        static const QRegularExpression pair(R"((\w+): \"(\w+)\")");
-        int n = 0;
-        for (auto m = pair.globalMatch(body); m.hasNext(); ++n) {
-            const auto mm = m.next();
-            QCOMPARE(ThemeFormat::legacyParent(mm.captured(1)), mm.captured(2));
+        const QByteArray src = f.readAll();
+        const int at = src.indexOf("var NODES = "), end = src.indexOf("\n]\n", at);
+        QVERIFY(at > 0 && end > at);
+        const QJsonArray js = QJsonDocument::fromJson(src.mid(at + 12, end + 2 - at - 12)).array();
+        const QJsonArray cpp = ThemeFormat::roleTable();
+        QCOMPARE(js.size(), cpp.size());
+        QVERIFY(js.size() > 120);
+        for (int i = 0; i < js.size(); ++i) {
+            const QJsonObject a = js[i].toObject(), b = cpp[i].toObject();
+            for (const char* k : {"id", "parent", "type", "state", "label", "default"})
+                QVERIFY2(a.value(QLatin1String(k)).toString() == b.value(QLatin1String(k)).toString(),
+                         qPrintable(a.value("id").toString() + " " + k + ": python3 scripts/theme-tree/gen.py"));
+            QCOMPARE(a.value("floating").toBool(), b.value("floating").toBool());
+            QCOMPARE(a.value("group").toBool(), b.value("group").toBool());
         }
-        QVERIFY(n > 30);
+        QFile t(QStringLiteral(MELO_SOURCE_DIR "/src/qml/style/Theme.qml"));
+        QVERIFY(t.open(QIODevice::ReadOnly));
+        const QString theme = QString::fromUtf8(t.readAll());
+        for (const char* gone : {"roleParents: ({", "entryParents: ({", "inkParents", "surfaceRoles: [", "inkRoles: [", "roleFallback: ({", "inkFallback"})
+            QVERIFY2(!theme.contains(QLatin1String(gone)), gone);
+    }
+    // every role under one of five groups, a node's name its parent's and its own word, no cycle
+    void theTreeIsATree() {
+        const QJsonObject parents = ThemeFormat::nodeParents();
+        const QStringList roots{"Surface", "Ink", "Line", "Knob", "Accent"};
+        QSet<QString> names;
+        for (const QJsonValue& v : ThemeFormat::roleTable()) {
+            const QJsonObject r = v.toObject();
+            const QString id = r["id"].toString(), node = r["node"].toString();
+            QVERIFY2(!names.contains(node), qPrintable(node));
+            names.insert(node);
+            QStringList chain;
+            for (const QJsonValue& c : r["chain"].toArray()) chain << c.toString();
+            QCOMPARE(chain.first(), id);
+            QVERIFY2(roots.contains(chain.last()), qPrintable(id));
+            QCOMPARE(QSet<QString>(chain.begin(), chain.end()).size(), chain.size());
+            if (r["group"].toBool()) continue;
+            const QString up = parents.value(node).toString();
+            QVERIFY2(node == up + (r["state"].toString().isEmpty() ? "." + r["label"].toString() : ":" + r["state"].toString()),
+                     qPrintable(node + " under " + up));
+            QCOMPARE(ThemeFormat::canonicalKey(node), id);
+        }
+        // a name of formats 11 to 13 still reads as its role
+        QCOMPARE(ThemeFormat::canonicalKey("Surface.Control.TitleButton"), QStringLiteral("titleButton"));
+        QCOMPARE(ThemeFormat::canonicalKey("Ink.OnHover"), QStringLiteral("textOnHover"));
+        QCOMPARE(ThemeFormat::canonicalKey("Accent"), QStringLiteral("Accent"));   // the group
+    }
+    // A format 13 file drawn by its chain and the same file pinned and drawn by the tree: the same,
+    // unscoped and in every scope it writes; and a pinned file needs no pin.
+    void aPinnedFileDrawsAsItDid() {
+        const QJsonObject theme{{"version", 13},
+            {"palette", QJsonObject{{"button", "#111111"}, {"hover", "#222222"}, {"selected", "#333333"}, {"card", "#444444"},
+                                    {"text", "#eeeeee"}, {"textDim", "#888888"}, {"textOnSelected", "#ffcc00"},
+                                    {"accent", "#cc3333"}, {"accentHover", "#dd4444"}, {"primaryFace", "#aa2222"},
+                                    {"borderStrong", "#555555"}, {"tabFace", "#191919"}, {"hover::edge", "#00aa00"}}},
+            {"scopes", QJsonObject{{"row", QJsonObject{{"hover", "#0000aa"}, {"button", "#00aa00"}}},
+                                   {"dialog", QJsonObject{{"Line", "#999999"}}}}},
+            {"settings", QJsonObject{{"opacity", QJsonObject{{"hover", 0.5}, {"button", 0.7}, {"selected", 0.6}}}}}};
+        QStringList pinned;
+        const QJsonObject now = ThemeFormat::pinRoleTree(theme, &pinned);
+        const QJsonObject was = ThemeFormat::flattenScopes(theme["palette"].toObject(), theme["scopes"].toObject());
+        const QJsonObject is = ThemeFormat::flattenScopes(now["palette"].toObject(), now["scopes"].toObject());
+        for (const char* k : {"buttonHover", "buttonActive", "cardHover", "cardSelected", "closeHover", "controlOff",
+                              "textDimOnSelected", "primaryFaceHover", "tabFace@row"})
+            QVERIFY2(pinned.contains(QLatin1String(k)), k);
+        QCOMPARE(is["buttonHover"].toString(), QStringLiteral("#222222"));
+        QCOMPARE(is["textDimOnSelected"].toString(), QStringLiteral("#ffcc00"));   // the second parent it had
+        QCOMPARE(is["tabFace@row"].toString(), QStringLiteral("#191919"));         // the scope did not reach it
+        QCOMPARE(is["tabFaceHover@row"].toString(), QStringLiteral("#0000aa"));    // and its hover was the scope's
+        const QJsonObject wop = theme["settings"].toObject()["opacity"].toObject();
+        const QJsonObject nop = now["settings"].toObject()["opacity"].toObject();
+        for (const QString& r : ThemeFormat::legacyRoles()) {
+            QVERIFY2(ThemeFormat::drawnEntry(was, r, true) == ThemeFormat::drawnEntry(is, r), qPrintable(r));
+            QVERIFY2(std::abs(ThemeFormat::legacyRoleOpacity(was, wop, r) - ThemeFormat::roleOpacity(is, nop, r, false)) < 1e-9, qPrintable(r));
+        }
+        QCOMPARE(nop["buttonHover"].toDouble(), 0.5);
+        QStringList again;
+        QJsonObject stamped = now;
+        ThemeFormat::pinRoleTree(stamped, &again);
+        QVERIFY2(again.isEmpty(), qPrintable(again.join(' ')));
+        // without reach, a scope's key is left to reach what it now reaches
+        QStringList some;
+        ThemeFormat::pinRoleTree(theme, &some, false);
+        QVERIFY(!some.contains("tabFace@row"));
+        QVERIFY(some.contains("buttonHover"));
+    }
+    // each built-in is pinned: read by the chain of format 13 it draws the same
+    void theBuiltInsNeedNoPin() {
+        for (const char* id : {"modern", "gel", "hifi"}) {
+            QFile f(QStringLiteral(MELO_SOURCE_DIR "/src/qml/themes/%1/theme.json").arg(QLatin1String(id)));
+            QVERIFY(f.open(QIODevice::ReadOnly));
+            const QJsonObject t = QJsonDocument::fromJson(f.readAll()).object();
+            QCOMPARE(t["version"].toInt(), ThemeFormat::kThemeVersion);
+            QStringList pinned;
+            ThemeFormat::pinRoleTree(t, &pinned, false);
+            QVERIFY2(pinned.isEmpty(), qPrintable(QLatin1String(id) + QLatin1Char(' ') + pinned.join(' ')));
+        }
+    }
+    // opacity: a set role is solid unless the map names it; opacityInherit gives it the nearest named above it
+    void opacityFollowsTheTreeWhereAThemeAsks() {
+        const QJsonObject pal{{"button", "#111111"}, {"tabFace", "#222222"}, {"hover", "#333333"}};
+        const QJsonObject op{{"button", 0.5}};
+        QCOMPARE(ThemeFormat::roleOpacity(pal, op, "tabFace", false), 1.0);
+        QCOMPARE(ThemeFormat::roleOpacity(pal, op, "tabFace", true), 0.5);
+        QCOMPARE(ThemeFormat::roleOpacity(pal, op, "tabFaceHover", false), 1.0);   // unset: up to the role it draws
+        QCOMPARE(ThemeFormat::roleOpacity(pal, op, "buttonHover", false), 0.5);
+        QCOMPARE(ThemeFormat::roleOpacity(pal, op, "hover", true), 1.0);
     }
 
     // A store over one theme: a tint made from a colour, places assigned

@@ -26,7 +26,7 @@ Item {
     readonly property bool custom: { const dep = Theme.layoutGen, d2 = ThemeBackend.settings; return ThemeBackend.hasLayoutOverride(slot) }
     // the bar is not the theme's own for this slot: another layout, or arranged
     readonly property bool slotDirty: { const dep = Theme.layoutGen, d2 = ThemeBackend.settings; return ThemeBackend.layoutSlotDirty(slot) }
-    readonly property string layoutName: (doc.name || id) + (custom ? " · Custom" : "")
+    readonly property string layoutName: { const dep = Theme.layoutGen; return ThemeBackend.layoutName(id) + (custom ? " · Custom" : "") }
     readonly property bool narrow: bar ? bar.narrowVariant : false
     // The root as edited: the document's, or under a narrow window the
     // variant's keys over the document's, as the bar draws it
@@ -429,7 +429,8 @@ Item {
     // `driver`: "bar" unless given
     function beginDrag(from, entry, grab, driver) {
         refresh()
-        const f = from && from.length ? from : null
+        // from the shelf, an element already on the bar is moved, never added twice
+        const f = from && from.length ? from : B.shelfFrom(root, entry)
         const it = f ? S.itemAt(root, f) : null
         if (f && !it) return
         const r = f ? rects[pathKey(f)] : null
@@ -653,21 +654,21 @@ Item {
     function shelfCell(entry) {
         const c = defaultCell(entry)
         if (c.type === "title") { delete c.width; c.lines = 1; c.artist = c.artist === "none" ? "none" : "inline" }
-        if (c.type === "scrub") { delete c.width; c.w = 48 }
-        if (c.type === "spacer") c.w = 24
+        if (c.type === "scrub") c.width = 48
+        if (c.type === "spacer") c.width = 24
         return c
     }
     function defaultCell(entry) {
         const e = typeof entry === "string" ? { type: entry } : entry
         switch (e.type) {
-        case "thumb": return { type: "thumb", w: 48, h: 28 }
+        case "thumb": return { type: "thumb", width: 48, height: 28 }
         case "title": return e.artist === "none" ? { type: "title", width: "fill", lines: 1, artist: "none" }
                                                  : { type: "title", width: "fill", lines: 2, artist: "below" }
         case "prev": case "play": case "playdisc": case "next": return { type: e.type, size: 24 }
-        case "scrub": return { type: "scrub", width: "fill", h: 24 }
+        case "scrub": return { type: "scrub", width: "fill", height: 24 }
         case "button": return { type: "button", id: e.id }
-        case "spacer": return { type: "spacer", w: 16 }
-        case "volume": return { type: "volume", w: 90 }
+        case "spacer": return { type: "spacer", width: 16 }
+        case "volume": return { type: "volume", width: 90 }
         case "panel": return { type: "panel", dir: "across", items: [] }
         }
         return { type: e.type }
@@ -756,6 +757,10 @@ Item {
     }
     // the bar's own height, the variant's under a narrow window: its height alone, its items left to the document's
     function setBarHeight(h) { const d = JSON.parse(JSON.stringify(doc)); S.editRoot(d, narrow).height = h; commit(d) }
+    // the document as stored, its variants whatever centreScrub does to them on the bar
+    readonly property var storedDoc: { const dep = Theme.layoutGen, d2 = ThemeBackend.settings
+                                       return ThemeBackend.hasLayoutOverride(slot) ? ThemeBackend.layoutOverride(slot) : ThemeBackend.layoutDoc(id) }
+    function setCentreScrub(v) { const d = JSON.parse(JSON.stringify(storedDoc)); d.centreScrub = v; commit(d) }
 
     // ---- looks and inks, in the colour picker: built on first use, previewed
     // through previewDoc (no undo step), written on OK, untouched on Cancel
@@ -825,7 +830,7 @@ Item {
         target: Portal
         function onPicked(tag, paths) {
             if (tag === "layout-export" && paths.length) {
-                if (!ThemeBackend.exportLayoutDoc(ed.doc, paths[0])) ed.noticed("Could not write " + paths[0] + ".")
+                if (!ThemeBackend.exportLayoutDoc(ed.doc, paths[0], ThemeBackend.layoutName(ed.id), ed.id)) ed.noticed("Could not write " + paths[0] + ".")
             } else if (tag === "layout-import" && paths.length) {
                 const lid = ThemeBackend.importPreset(paths[0], "layout")
                 if (lid) ed.pickLayout(lid)

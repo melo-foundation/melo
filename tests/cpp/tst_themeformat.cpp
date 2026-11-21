@@ -98,10 +98,13 @@ private slots:
         QCOMPARE(migrateSettings(plain), plain);
     }
     void theRoleListIsTheFormats() {
+        // a surface is a role of that type in the table; the 27 of format 12 are among them
         const QStringList roles = ThemeFormat::surfaceRoles();
-        QCOMPARE(roles.size(), 27);
+        QCOMPARE(ThemeFormat::legacySurfaceRoles().size(), 27);
+        for (const QString& r : ThemeFormat::legacySurfaceRoles()) QVERIFY2(roles.contains(r), qPrintable(r));
         for (const QString& r : roles) QVERIFY(ThemeFormat::isSurfaceRole(r));
-        QVERIFY(!ThemeFormat::isSurfaceRole(QStringLiteral("text")));
+        for (const char* r : {"tabFace", "row", "badge", "checkBox", "titleButton"}) QVERIFY(ThemeFormat::isSurfaceRole(QLatin1String(r)));
+        for (const char* r : {"text", "accent", "sliderFill", "border", "sliderKnob", "Surface"}) QVERIFY(!ThemeFormat::isSurfaceRole(QLatin1String(r)));
         for (const char* f : {"panel", "dialog", "menu", "toast", "tooltip"})
             QVERIFY(ThemeFormat::isFloatingRole(QLatin1String(f)));
         QVERIFY(!ThemeFormat::isFloatingRole(QStringLiteral("card")));
@@ -266,13 +269,13 @@ private slots:
     void aStackedRowIsAnAcrossChild() {
         const QJsonObject s = STACKED("rows.json");
         QJsonObject root = s; root.remove("items");
-        QCOMPARE(text(root), text(obj(R"({"id": "rows-test", "name": "Rows", "height": 77, "dir": "down", "gap": 4,
+        QCOMPARE(text(root), text(obj(R"({"height": 77, "dir": "down", "gap": 4,
             "padLeft": 12, "padRight": 12, "justify": "centre", "offset": 2})")));
         const QJsonArray items = s["items"].toArray();
         QCOMPARE(text(items[0]), text(obj(R"({"type": "panel", "dir": "across", "gap": 8, "maxH": 28, "items": [
-            { "type": "thumb", "w": 48, "h": 28 }, { "type": "title", "width": "fill", "lines": 2 } ]})")));
+            { "type": "thumb", "width": 48, "height": 28 }, { "type": "title", "width": "fill", "lines": 2 } ]})")));
         QCOMPARE(text(items[1]), text(obj(R"({"type": "panel", "dir": "across", "gap": 8, "maxH": 24, "items": [
-            { "type": "play", "size": 22 }, { "type": "scrub", "width": "fill", "h": 24 }, { "type": "button", "id": "queue" } ]})")));
+            { "type": "play", "size": 22 }, { "type": "scrub", "width": "fill", "height": 24 }, { "type": "button", "id": "queue" } ]})")));
     }
     void aSingleCentredRowIsTheBar() {
         const QJsonObject s = ThemeFormat::stackLayout(ThemeFormat::builtInLayout("strip"));
@@ -296,14 +299,14 @@ private slots:
     void edgeRowsStackByWhereTheyDraw() {
         const QJsonArray items = STACKED("edge-rows.json")["items"].toArray();
         QCOMPARE(items.size(), 2);
-        QCOMPARE(text(items[1]), text(obj(R"({"type": "panel", "dir": "down", "reach": "edges", "height": "fill",
+        QCOMPARE(text(items[1]), text(obj(R"({"type": "panel", "dir": "down", "reach": "bottom", "height": "fill",
             "justify": "end", "padBottom": 49, "items": [
             { "type": "panel", "dir": "across", "gap": 8, "padLeft": 20, "padRight": 12, "height": 14,
-              "items": [ { "type": "spacer", "w": 40 } ] },
+              "items": [ { "type": "spacer", "width": 40 } ] },
             { "type": "panel", "dir": "across", "gap": 8, "padLeft": 12, "padRight": 12, "height": 10, "gapBefore": 3,
-              "items": [ { "type": "spacer", "w": 50 } ] },
+              "items": [ { "type": "spacer", "width": 50 } ] },
             { "type": "panel", "dir": "across", "gap": 2, "padLeft": 12, "padRight": 12, "height": 10, "gapBefore": 0,
-              "items": [ { "type": "spacer", "w": 60 } ] } ]})")));
+              "items": [ { "type": "spacer", "width": 60 } ] } ]})")));
     }
     // only a full-height panel makes a band the bar's height; a fill-height leaf stays on its line
     void aFillHeightLeafIsNoWholeBand() {
@@ -317,16 +320,16 @@ private slots:
     }
     void aShortEdgeRowIsAFitBand() {
         const QJsonObject v = ThemeFormat::stackLayout(ThemeFormat::builtInLayout("centre"))["variants"].toArray()[0].toObject();
-        QCOMPARE(text(v["items"].toArray()[1]), text(obj(R"({"type": "panel", "dir": "down", "reach": "edges", "height": "fill",
+        QCOMPARE(text(v["items"].toArray()[1]), text(obj(R"({"type": "panel", "dir": "down", "reach": "bottom", "height": "fill",
             "justify": "end", "padBottom": 0, "items": [ { "type": "panel", "dir": "across", "gap": 8, "height": "fit",
             "maxH": 10, "padLeft": 0, "padRight": 0, "items": [
-            { "type": "scrub", "width": "fill", "h": 10, "edge": true, "track": 3, "hover": 8 } ] } ]})")));
+            { "type": "scrub", "width": "fill", "height": 10, "edge": true, "track": 3, "hover": 8 } ] } ]})")));
     }
     // Hi-Fi's screen is one band holding its three, its look reaching the bar's top and bottom
     void hifisDisplayIsOneBandWithItsLook() {
         const QJsonArray items = STACKED("hifi-panels.json")["items"].toArray();
         QCOMPARE(items.size(), 1);
-        QCOMPARE(text(items[0]), text(obj(R"({"type": "panel", "dir": "down", "reach": "edges", "height": "fill",
+        QCOMPARE(text(items[0]), text(obj(R"({"type": "panel", "dir": "down", "reach": "bottom", "height": "fill",
             "justify": "end", "padBottom": 10, "items": [
             { "type": "panel", "dir": "across", "gap": 8, "padLeft": 13, "padRight": 136, "height": 34, "items": [
               { "type": "panel", "width": "fill", "look": "vfd", "text": "vfdInk", "dir": "down",
@@ -337,18 +340,18 @@ private slots:
                 { "type": "panel", "dir": "across", "gap": 8, "padLeft": 12, "padRight": 12, "height": 10, "gapBefore": 3,
                   "items": [ { "type": "artist", "size": 11, "width": "fill" } ] },
                 { "type": "panel", "dir": "across", "gap": 8, "padLeft": 12, "padRight": 12, "height": 4, "gapBefore": 3,
-                  "items": [ { "type": "scrub", "width": "fill", "h": 6, "track": 6, "hover": 6, "radius": 0, "bubble": true } ] } ] } ] },
+                  "items": [ { "type": "scrub", "width": "fill", "height": 6, "track": 6, "hover": 6, "corners": 0, "bubble": true } ] } ] } ] },
             { "type": "panel", "dir": "across", "gap": 8, "padLeft": 0, "padRight": 0, "height": 4, "gapBefore": 0,
-              "items": [ { "type": "spacer", "width": "fill" }, { "type": "volume", "w": 124 } ] },
+              "items": [ { "type": "spacer", "width": "fill" }, { "type": "volume", "width": 124 } ] },
             { "type": "panel", "dir": "across", "gap": 0, "padLeft": 13, "padRight": 136, "height": 26, "gapBefore": 12,
               "items": [
-              { "type": "prev", "disc": true, "face": "trKey", "w": 40, "h": 26, "size": 26, "glyph": 11 },
-              { "type": "play", "disc": true, "face": "playKey", "w": 54, "h": 30, "size": 30, "glyph": 13, "gapBefore": 6 },
-              { "type": "next", "disc": true, "face": "trKey", "w": 40, "h": 26, "size": 26, "glyph": 11, "gapBefore": 6 },
-              { "type": "spacer", "w": 24 },
-              { "type": "button", "id": "eq", "size": 28, "minWidth": 410 },
-              { "type": "button", "id": "vis", "size": 28, "gapBefore": 6, "minWidth": 410 },
-              { "type": "button", "id": "queue", "size": 28, "gapBefore": 6, "minWidth": 410 },
+              { "type": "prev", "disc": true, "face": "trKey", "discW": 40, "discH": 26, "size": 26, "glyph": 11 },
+              { "type": "play", "disc": true, "face": "playKey", "discW": 54, "discH": 30, "size": 30, "glyph": 13, "gapBefore": 6 },
+              { "type": "next", "disc": true, "face": "trKey", "discW": 40, "discH": 26, "size": 26, "glyph": 11, "gapBefore": 6 },
+              { "type": "spacer", "width": 24 },
+              { "type": "button", "id": "eq", "size": 28, "hideUnder": 410 },
+              { "type": "button", "id": "vis", "size": 28, "gapBefore": 6, "hideUnder": 410 },
+              { "type": "button", "id": "queue", "size": 28, "gapBefore": 6, "hideUnder": 410 },
               { "type": "spacer", "width": "fill" } ] } ]})")));
     }
     // A line at 70 inside the display's span (49 to 83) with other pads stays
@@ -375,12 +378,12 @@ private slots:
     void panelsBecomeContainers() {
         const QJsonArray cells = STACKED("panels.json")["items"].toArray()[0].toObject()["items"].toArray();
         QCOMPARE(text(cells[0]), text(obj(R"({"type": "panel", "pad": 6, "padLeft": 13, "look": "accent", "dir": "across",
-            "gap": 4, "maxH": 32, "items": [ { "type": "spacer", "w": 20 }, { "type": "spacer", "w": 20 } ]})")));
+            "gap": 4, "maxH": 32, "items": [ { "type": "spacer", "width": 20 }, { "type": "spacer", "width": 20 } ]})")));
         QCOMPARE(text(cells[1]), text(obj(R"({"type": "panel", "width": 120, "dir": "down", "gap": 4, "items": [
-            { "type": "panel", "dir": "across", "gap": 8, "maxH": 10, "items": [ { "type": "spacer", "w": 10 } ] },
-            { "type": "panel", "dir": "across", "gap": 2, "maxH": 12, "items": [ { "type": "spacer", "w": 12 } ] },
+            { "type": "panel", "dir": "across", "gap": 8, "maxH": 10, "items": [ { "type": "spacer", "width": 10 } ] },
+            { "type": "panel", "dir": "across", "gap": 2, "maxH": 12, "items": [ { "type": "spacer", "width": 12 } ] },
             { "type": "panel", "dir": "across", "gap": 8, "maxH": 14, "padLeft": 1, "padRight": 1,
-              "items": [ { "type": "spacer", "w": 14 } ] } ]})")));
+              "items": [ { "type": "spacer", "width": 14 } ] } ]})")));
     }
     void variantsAreConvertedToo() {
         const QJsonObject s = STACKED("variants.json");

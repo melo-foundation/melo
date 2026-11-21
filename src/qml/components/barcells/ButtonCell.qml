@@ -6,6 +6,6 @@ import "../.."
 BarGroup {
     required property var host
     bar: host.bar
-    explicitIds: [host.doc.id]
+    explicitIds: [String(host.doc.id || "").split("#")[0]]
     size: Theme.ctl(host.doc.size || 22)
 }

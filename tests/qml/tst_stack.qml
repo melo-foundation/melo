@@ -173,8 +173,8 @@ Item {
             compare(b.slotAt(1).x, 10); compare(b.slotAt(1).width, 0, "an element without a width hugs to none")
             b.destroy()
         }
-        function test_minWidth_hides_a_child_under_the_surfaces_width() {
-            const b = stack({ gap: 10, items: [ { type: "a", w: 20, minWidth: 400 }, { type: "b", w: 20 } ] })
+        function test_hideUnder_hides_a_child_under_the_surfaces_width() {
+            const b = stack({ gap: 10, items: [ { type: "a", w: 20, hideUnder: 400 }, { type: "b", w: 20 } ] })
             verify(!b.slotAt(0).visible)
             compare(b.slotAt(1).x, 0)
             surf.width = 500; settle()
@@ -222,7 +222,7 @@ Item {
             b.destroy()
         }
         function test_a_box_whose_items_all_hide_takes_no_room() {
-            const b = stack({ gap: 10, items: [ { type: "panel", items: [ { w: 50, minWidth: 500 } ] }, { type: "b", width: "fill" } ] })
+            const b = stack({ gap: 10, items: [ { type: "panel", items: [ { w: 50, hideUnder: 500 } ] }, { type: "b", width: "fill" } ] })
             const panel = b.slotAt(0).body
             verify(panel.ready)
             verify(!panel.occupied); compare(panel.fitW, 0)
@@ -234,7 +234,7 @@ Item {
             b.destroy()
         }
         function test_a_capped_row_of_hidden_items_keeps_its_cap() {
-            const b = stack({ dir: "down", items: [ { type: "panel", maxH: 24, items: [ { w: 50, minWidth: 500 } ] },
+            const b = stack({ dir: "down", items: [ { type: "panel", maxH: 24, items: [ { w: 50, hideUnder: 500 } ] },
                                                      { type: "b", h: 10 } ] }, { height: 100 })
             verify(b.slotAt(0).body.occupied)
             compare(b.slotAt(0).height, 24)
@@ -303,9 +303,9 @@ Item {
             compare(b.slotAtPath([0, 0]).ink, "link")
             b.destroy()
         }
-        function test_an_edges_child_sits_on_the_bottom_and_alone_is_masked() {
+        function test_a_bottom_child_sits_on_the_bottom_and_alone_is_masked() {
             surf.edgeRadius = 4
-            const b = stack({ dir: "down", items: [ { type: "a", w: 20, h: 10 }, { type: "e", h: 12, reach: "edges" } ] },
+            const b = stack({ dir: "down", items: [ { type: "a", w: 20, h: 10 }, { type: "e", h: 12, reach: "bottom" } ] },
                             { root: true, height: 100, extraPadBottom: 6 })
             const edge = b.slotAt(1), other = b.slotAt(0)
             compare(edge.y + edge.height, 100)

@@ -14,6 +14,8 @@
 #include "SidecarService.h"
 #include "ThemeAssets.h"
 #include "ThemeFormat.h"
+#include "ThemePresets.h"
+#include "BuiltInLooks.h"
 #include "ThemeStore.h"
 
 // builtIn marks the bundled themes and presets only: files in themes/
@@ -378,6 +380,48 @@ private slots:
 
     // The themes shipped in melo-qml/themes are built in, their pictures
     // resolve beside them, and the bar they name is a built-in layout.
+    // a built-in's own tints, palette refs and transparency keys are its default presets'
+    void ownValuesAreTheDefaultPresets_data() {
+        QTest::addColumn<QString>("id");
+        for (const char* id : {"modern", "gel", "hifi"}) QTest::newRow(id) << QString::fromLatin1(id);
+    }
+    void ownValuesAreTheDefaultPresets() {
+        QFETCH(QString, id);
+        const QJsonObject t = read(QStringLiteral(MELO_SOURCE_DIR "/src/qml/themes/") + id + "/theme.json");
+        const QJsonObject def = ThemePresets::defaults(t);
+        const QJsonObject cp = ThemePresets::findPreset(ThemePresets::colourPresets(t), def.value("colours").toString());
+        const QJsonObject tp = ThemePresets::findPreset(ThemePresets::transparencyPresets(t), def.value("transparency").toString());
+        QVERIFY(!cp.isEmpty());
+        QVERIFY(!tp.isEmpty());
+        const QJsonObject worn = ThemePresets::withTransparency(ThemePresets::withColours(t, cp), tp);
+        QCOMPARE(worn["tints"], t["tints"]);
+        QCOMPARE(worn["palette"], t["palette"]);
+        QCOMPARE(worn["scopes"], t["scopes"]);
+        for (const QString& k : ThemePresets::transparencyKeys())
+            QVERIFY2(worn["settings"].toObject()[k] == t["settings"].toObject()[k], qPrintable(k));
+    }
+    // each built-in is what the generators' shared normaliser writes
+    void builtInsAreNormalised_data() { ownValuesAreTheDefaultPresets_data(); }
+    void builtInsAreNormalised() {
+        QFETCH(QString, id);
+        QFile f(QStringLiteral(MELO_SOURCE_DIR "/src/qml/themes/") + id + "/theme.json");
+        QVERIFY(f.open(QIODevice::ReadOnly));
+        const QByteArray bytes = f.readAll();
+        QStringList problems;
+        const QJsonObject t = ThemeFormat::normalisedBuiltIn(QJsonDocument::fromJson(bytes).object(), &problems);
+        QVERIFY2(problems.isEmpty(), qPrintable(problems.join("; ")));
+        QVERIFY2(QJsonDocument(t).toJson(QJsonDocument::Indented) == bytes, "not as theme-normalise writes it");
+    }
+    // the looks shipped for the picker are the built-ins' own; when they move, paste the printed table into BuiltInLooks.h
+    void shippedLooksMatchTheThemes() {
+        const QJsonObject want = QJsonDocument::fromJson(QByteArray(kBuiltInLooks)).object();
+        QJsonObject have;
+        for (const char* id : {"concrete", "gel", "hifi", "modern", "raw"})
+            have[QLatin1String(id)] = QJsonObject::fromVariantMap(store_->resolvedLook(QLatin1String(id)));
+        if (have != want) qWarning().noquote() << "BuiltInLooks.h:" << QJsonDocument(have).toJson(QJsonDocument::Compact);
+        QCOMPARE(have, want);
+    }
+
     void bundledThemesAreBuiltIn() {
         store_->addBundledThemes(QStringLiteral(MELO_SOURCE_DIR "/src/qml/themes"));
         const QVariantMap hifi = listed(QStringLiteral("hifi"));
@@ -386,7 +430,8 @@ private slots:
         const QJsonObject t = QJsonObject::fromVariantMap(store_->themeResolved(QStringLiteral("hifi")));
         const QString bar = t["settings"].toObject()["barMain"].toString();
         QVERIFY(store_->isBuiltInLayout(bar));
-        QCOMPARE(store_->layoutDoc(bar).value("id").toString(), bar);
+        QCOMPARE(store_->layoutName(bar), QStringLiteral("Hi-Fi — Deck"));
+        QVERIFY(!store_->layoutDoc(bar).value("items").toList().isEmpty());
         // every picture the theme names is a file beside it
         int pictures = 0;
         std::function<void(const QJsonValue&)> walk = [&](const QJsonValue& v) {

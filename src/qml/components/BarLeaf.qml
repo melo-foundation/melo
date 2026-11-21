@@ -16,10 +16,18 @@ Item {
     readonly property var layout: host.surface ? host.surface.layout : null
     // the ink the enclosing box asks its words to take, if it asks for one
     readonly property string ink: host.ink || ""
-    // bar.<id> for a button, bar.<type> for the rest: one leaf can differ from the next
-    readonly property string themeScope: "bar." + (doc.id || type)
+    // bar.<id>, else bar.<type>: one leaf can differ from the next
+    readonly property string themeScope: (host.surface && host.surface.scope ? host.surface.scope : "bar") + "." + (doc.id || type)
     readonly property string themeLabel: Keys.cellLabel(doc, typeof BarButtons !== "undefined" ? BarButtons : null)
     readonly property string type: doc.type || "spacer"
+    // a document length in px, at the bar's scale
+    function scaled(px) { return host && typeof host.scaled === "function" ? host.scaled(px) : Theme.bar(px) }
+    // its own width and height, as the surface scales a box of its type
+    function boxScaled(px) {
+        if (host && typeof host.boxScaled === "function") return host.boxScaled(px)
+        const ctl = type === "prev" || type === "play" || type === "playdisc" || type === "next" || type === "button" || type === "volume"
+        return type === "thumb" ? Theme.art(px) : ctl ? Theme.ctl(px) : Theme.bar(px)
+    }
     function inkOr(def) { return ink.length > 0 && !Theme.scopeHas(def, themeScope) ? ink : def }
     function fmt(v) {
         if (!isFinite(v) || v <= 0) return "0:00"
@@ -31,8 +39,10 @@ Item {
     readonly property var body: content.item
     readonly property bool ready: content.status === Loader.Ready
     // a button without an id is nothing
-    implicitWidth: content.item && !(type === "button" && !doc.id) ? content.item.implicitWidth : 0
-    implicitHeight: content.item ? content.item.implicitHeight : 0
+    // a px width or height is the leaf's box; else the element's own size
+    implicitWidth: type === "button" && !doc.id ? 0 : typeof doc.width === "number" ? boxScaled(doc.width)
+                   : content.item ? content.item.implicitWidth : 0
+    implicitHeight: typeof doc.height === "number" ? boxScaled(doc.height) : content.item ? content.item.implicitHeight : 0
     // built now; a Row content sizes itself at the next polish, forceLayout sizes it now
     function finish() {
         content.asynchronous = false

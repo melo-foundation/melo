@@ -184,8 +184,6 @@ var ELEMENTS = [
                   { value: "ease", label: "Ease" }, { value: "spring", label: "Spring" }, { value: "snap", label: "Snap" } ] },
               { k: "barSwapMs", l: "Transition speed", kind: "slider", from: 0, to: 800, step: 20 },
               { k: "transportButtons", l: "Transport glyphs", kind: "select", options: iconStyles },
-              { k: "centreScrub", l: "Centre scrub", kind: "select", options: [
-                  { value: "auto", label: "Auto" }, { value: "under", label: "Under" }, { value: "edge", label: "Window edge" } ] },
               { k: "insets", sub: "player", l: "Inset", kind: "inset" },
               { k: "insets", sub: "miniPlayer", l: "Mini inset", kind: "inset" } ] },
 
@@ -217,8 +215,7 @@ var ELEMENTS = [
 
     { id: "menu", label: "Menu", parent: "window",
       roles: [ { r: "menu", l: "Face" }, { r: "hover", l: "Hover" }, { r: "text", l: "Text" }, { r: "textDim", l: "Text dim" } ],
-      keys: [ { k: "menuBlur", l: "Blur", kind: "select", options: [
-                  { value: "off", label: "Off" }, { value: "on", label: "On" } ] },
+      keys: [ { k: "menuBlur", l: "Blur", kind: "toggle" },
               { k: "insets", sub: "menu", l: "Inset", kind: "inset" } ] },
 
     { id: "dialog", label: "Dialog", parent: "window",

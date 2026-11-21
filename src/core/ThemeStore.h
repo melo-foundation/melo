@@ -244,7 +244,9 @@ public:
     // One undo step: the slot names `id`, its override dropped; the theme's own id clears the key.
     Q_INVOKABLE void setSlotLayout(const QString& slot, const QString& id);
     Q_INVOKABLE void resetLayoutSlot(const QString& slot);
-    Q_INVOKABLE bool exportLayoutDoc(const QVariantMap& doc, const QString& path);   // as a layout file
+    // as a layout file; `id` names the folder its pictures are kept in
+    Q_INVOKABLE bool exportLayoutDoc(const QVariantMap& doc, const QString& path, const QString& name = {}, const QString& id = {});
+    Q_INVOKABLE QString layoutName(const QString& id) const;   // a layout's name, by id
     Q_INVOKABLE QString layoutSuffix(const QVariantMap& doc) const;   // what exportLayoutDoc writes: .melolayout or .json
     // An inline look or ink (docs/bar-layout.md) is drawn under its key: the
     // slots' documents' values always, a registered one until the next commit.
@@ -642,7 +644,10 @@ private:
     bool refreshInline();   // whether the set moved
     void syncInline();      // refreshInline, and the palette drawn again when it moved
     void rebuildSettings();
-    bool writeUserTheme(const QJsonObject& theme);   // false when the file was not written
+    // false when the file was not written; asIs keeps the file's version as it is,
+    // for a load-time move the model migration reads after
+    bool writeUserTheme(const QJsonObject& theme, bool asIs = false);
+    QJsonObject centreScrubMoved(QJsonObject theme);   // format 13: settings.centreScrub onto a document
 
     SettingsStore* settings_;
     QString themesDir_;
@@ -660,7 +665,9 @@ private:
     mutable QVariantList themesCache_;
     mutable bool themesStale_ = true;
     QStringList bundledLayouts_;   // layout ids the bundled themes bring
-    QList<QJsonObject> userThemes_;
+    QList<ListedTheme> userThemes_;
+    // a user theme of format 13 or older: the keys pinRoleTree wrote into it at load
+    QHash<QString, QStringList> pinnedKeys_;
     QString activeId_;
     bool dirty_ = false;
     QVariantMap resolvedPalette_;

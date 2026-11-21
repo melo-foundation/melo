@@ -394,7 +394,14 @@ MeloWindow {
     function affectedRoles() {
         if (!ThemeEdit.role.length || ed.reach.everything) return []
         const parents = ThemeBackend.nodeParents, names = ed.names
-        const chainOf = (n) => { const out = []; for (let x = n; x && out.length < 32; x = parents[x]) out.push(x); return out }
+        const ids = {}
+        for (const r in names) ids[String(names[r])] = r
+        // the nodes an unset one draws from: a role's chain (a state's part, then the same state above), then its groups
+        const chainOf = (n) => {
+            const out = ids[n] !== undefined ? Theme.chainOf(ids[n]).map(r => String(names[r])) : [n]
+            for (let x = parents[out[out.length - 1]]; x && out.length < 32; x = parents[x]) out.push(x)
+            return out
+        }
         const out = []
         for (const r in names) {
             const n = String(names[r])

@@ -9,6 +9,8 @@ import "../components/attach.js" as Attach
 // source chips and the LayoutToggle. Model injected from Main.
 Item {
     id: view
+    // a container scope: everything on the page
+    readonly property string themeScope: "search"
     property var model: null
     property var contextMenu: null
     property var trackMenu: null    // shared Main.openTrackMenu(t, sx, sy)

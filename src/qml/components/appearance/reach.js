@@ -2,7 +2,7 @@
 // reach makes. Pure: a backend is handed in, so a test can hand a fake.
 .pragma library
 
-// a kind's name on screen, by its node's last segment: [singular, plural]
+// a kind's name on screen, by its node's last segment (its label in roles.js): [singular, plural]
 var KIND_WORDS = {
     "Text": ["Title", "Titles"], "Soft": ["Subtitle", "Subtitles"], "Dim": ["Dim text", "Dim text"],
     "Faint": ["Faint text", "Faint text"], "OverArt": ["Text over art", "Text over art"],
@@ -25,7 +25,8 @@ var KIND_WORDS = {
     "Accent": ["Accent", "Accents"], "Control.Button": ["Button", "Buttons"],
     "Primary": ["Primary button", "Primary buttons"], "OnPrimary": ["Text on primary", "Text on primary"], "Icon": ["Icon toggle", "Icon toggles"], "Round": ["Round button", "Round buttons"],
     "Mark": ["Mark", "Marks"], "Link": ["Link", "Links"], "NewDot": ["New upload dot", "New upload dots"],
-    "Lyric": ["Lyrics", "Lyrics"]
+    "Lyric": ["Lyrics", "Lyrics"], "LyricRest": ["Lyrics at rest", "Lyrics at rest"], "Colour": ["Accent", "Accents"],
+    "Hover": ["Hover face", "Hover faces"], "Selected": ["Selected face", "Selected faces"]
 }
 // a scope's name: [singular, as a reach ("in Cards")]
 var SCOPE_WORDS = {
@@ -48,9 +49,9 @@ function baseNode(node) { var i = node.indexOf(":"); return i >= 0 ? node.slice(
 function stateOf(node) { var i = node.indexOf(":"); return i >= 0 ? node.slice(i + 1) : "" }
 // words for a whole node where its last segment alone says the wrong thing
 var NODE_WORDS = {
-    "Knob.Scrub": ["Scrub knob", "Scrub knobs"], "Knob.Volume": ["Volume knob", "Volume knobs"],
-    "Knob.Scroll": ["Scrollbar thumb", "Scrollbar thumbs"], "Accent.Fill.Volume": ["Volume fill", "Volume fills"],
-    "Surface.Control.Track.Volume": ["Volume track", "Volume tracks"], "Accent.Scrub": ["Scrub fill", "Scrub fills"]
+    "Knob.Scrub": ["Scrub knob", "Scrub knobs"], "Knob.Slider.Volume": ["Volume knob", "Volume knobs"],
+    "Knob.Slider.Scroll": ["Scrollbar thumb", "Scrollbar thumbs"], "Accent.Colour.Fill.Volume": ["Volume fill", "Volume fills"],
+    "Surface.Control.Button.Track.Volume": ["Volume track", "Volume tracks"], "Accent.Colour.Scrub": ["Scrub fill", "Scrub fills"]
 }
 function kindWords(node) {
     var b = baseNode(node), segs = b.split("."), last = segs[segs.length - 1]
@@ -121,8 +122,8 @@ function opacityKey(role, part, reach) {
 // bar's buttons and its close are one row of buttons to the eye. The first
 // names the family.
 var FAMILIES = [
-    [["Surface.Control.TitleButton", ["", "hover", "active", "press"]], ["Surface.Control.Close", ["", "hover", "press"]]],
-    [["Ink.TitleGlyph", ["", "hover", "active"]], ["Ink.Close", ["", "hover"]]]
+    [["Surface.Control.Button.TitleButton", ["", "hover", "active", "press"]], ["Surface.Control.Button.Close", ["", "hover", "press"]]],
+    [["Ink.Dim.TitleGlyph", ["", "hover", "active"]], ["Ink.Dim.Close", ["", "hover"]]]
 ]
 function familyOf(node) {
     var b = baseNode(node)

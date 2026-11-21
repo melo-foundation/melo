@@ -22,6 +22,9 @@ Item {
     property real keepBottom: 0
     property real keepLeft: 0
     property bool root: false
+    // a container child's scope, as the surface names it
+    readonly property string themeScope: !root && surface && surface.scope && doc && doc.type
+                                         ? surface.scope + "." + (doc.id || doc.type) : ""
 
     function scaled(px) { return surface ? surface.scale(px) : px }
     readonly property var items: doc && doc.items ? doc.items : []
@@ -75,7 +78,7 @@ Item {
         let e = 0
         for (const it of items) {
             if (!it || it.type !== surface.containerType || (it.items || []).length > 0 || Theme.lookRole(it.look) !== "") continue
-            const s = Stack.spec(it, scaled), cap = down ? s.maxH : s.maxW, own = down ? s.height : s.width
+            const s = Stack.spec(it, scaled, surface && typeof surface.boxScale === "function" ? (px) => surface.boxScale(it, px) : scaled), cap = down ? s.maxH : s.maxW, own = down ? s.height : s.width
             const l = cap < Infinity ? cap : typeof own === "number" ? own : 0
             if (l > 0) e += l + (s.gapBefore !== null ? s.gapBefore : frame.gap)
         }
@@ -224,7 +227,7 @@ Item {
     Component.onCompleted: { syncModel(); if (docItems().length === 0) laid = true; checkReady() }
     onDocChanged: { syncModel(); if (docItems().length === 0) laid = true; checkReady(); later() }
 
-    // one mask for the root's `edges` children
+    // one mask for the root's `reach: "bottom"` children
     Component {
         id: edgeMaskC
         MultiEffect {

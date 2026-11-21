@@ -10,6 +10,19 @@ function commitAction(after, base, current) {
     return current && sameDoc(after, current) ? "none" : "set"
 }
 
+// Where a shelf drag starts: an element whose id the tree already holds is that
+// child, moved; any other is a new one (null). An id is unique in its document.
+function shelfFrom(root, entry) {
+    const id = entry && entry.id
+    if (!id) return null
+    const go = (it, p) => {
+        if (p.length && it && it.id === id) return p
+        for (let i = 0; it && Array.isArray(it.items) && i < it.items.length; ++i) { const r = go(it.items[i], p.concat([i])); if (r) return r }
+        return null
+    }
+    return go(root, [])
+}
+
 // What a release does. Over the editor window: a cell from the bar comes off,
 // one from the shelf goes back. Anywhere else it lands at the last gap shown.
 function releaseAction(overEditor, fromBar, at) {

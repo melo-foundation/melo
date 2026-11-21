@@ -13,6 +13,8 @@ import "../components/attach.js" as Attach
 // into a menu on the header; the header's sidebar button folds it at any width.
 Item {
     id: view
+    // a container scope: everything on the page
+    readonly property string themeScope: "subs"
     property var contextMenu: null
     property var trackMenu: null
     property var prompt: null

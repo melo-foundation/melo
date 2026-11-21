@@ -197,7 +197,7 @@ private slots:
         const QJsonObject p = ThemePresets::desktopColoursInPreset(saved, theme, desk);
         QCOMPARE(p["tints"].toObject(), (QJsonObject{{"ground", "#0f0f0f"},
             {"desktop-hover", QJsonObject{{"name", "Desktop hover"}, {"colour", "system:hover"}}}}));
-        QCOMPARE(p["refs"].toObject().keys(), (QStringList{"/card", "/window"}));
+        QCOMPARE(p["refs"].toObject().keys(), (QStringList{"/palette/card", "/palette/window"}));
         const QJsonObject worn = ThemePresets::withAdvanced(ThemePresets::withColours(theme, p), p["advanced"].toArray(), "", "");
         QCOMPARE(worn["palette"].toObject()["chrome"].toString(), QString("system:base"));
         QCOMPARE(worn["palette"].toObject()["menu"].toObject(), (QJsonObject{{"colour", "system:base"}, {"source", "gloss"}}));
@@ -220,12 +220,12 @@ private slots:
         const QJsonObject theme = themeWith({});
         const QJsonObject opacity{{"window", 0.35}, {"card", 0.2275}};
         const QJsonObject preset{{"id", "frosted"}, {"opacity", opacity}, {"blur", true},
-                                 {"menuBlur", "on"}, {"fontWeight", 700}};
+                                 {"menuBlur", true}, {"fontWeight", 700}};
         const QJsonObject out = ThemePresets::withTransparency(theme, preset);
         const QJsonObject s = out["settings"].toObject();
         QCOMPARE(s["opacity"].toObject(), opacity);
         QCOMPARE(s["blur"].toBool(), true);
-        QCOMPARE(s["menuBlur"].toString(), QString("on"));
+        QCOMPARE(s["menuBlur"].toBool(), true);
         QCOMPARE(s["fontWeight"].toInt(), 400);
         QVERIFY(!s.contains("id"));
         QCOMPARE(out["palette"], theme["palette"]);
@@ -265,7 +265,7 @@ private slots:
         QCOMPARE(ThemePresets::withAdvanced(theme, listed, "solid", "light")["settings"].toObject()["fontWeight"].toInt(), 400);
     }
 
-    // a settings key's map merges role by role; a pointer still replaces
+    // the opacity map merges role by role, as a pointer or an older settings key
     void advancedMapMerges() {
         QJsonObject theme = themeWith({});
         QJsonObject st = theme["settings"].toObject();
@@ -280,7 +280,56 @@ private slots:
         QCOMPARE(d, (QJsonObject{{"window", 1}, {"card", 0.9}}));
         const QJsonArray ptr{QJsonObject{{"set", QJsonObject{{"/settings/opacity", QJsonObject{{"card", 0.9}}}}}}};
         QCOMPARE(ThemePresets::withAdvanced(theme, ptr, "solid", "dark")["settings"].toObject()["opacity"].toObject(),
-                 (QJsonObject{{"card", 0.9}}));
+                 (QJsonObject{{"window", 0.35}, {"card", 0.9}}));
+        // any other map is replaced
+        const QJsonArray ins{QJsonObject{{"set", QJsonObject{{"/settings/insets", QJsonObject{{"page", 4}}}}}}};
+        QJsonObject withInsets = theme;
+        st["insets"] = QJsonObject{{"menu", 5}};
+        withInsets["settings"] = st;
+        QCOMPARE(ThemePresets::withAdvanced(withInsets, ins, "solid", "dark")["settings"].toObject()["insets"].toObject(),
+                 (QJsonObject{{"page", 4}}));
+    }
+
+    // menuBlur is a bool; an older "on" reads as true, "off" as false
+    void menuBlurIsABool() {
+        QCOMPARE(ThemeFormat::menuBlurValue(QJsonValue("on")), QJsonValue(true));
+        QCOMPARE(ThemeFormat::menuBlurValue(QJsonValue("off")), QJsonValue(false));
+        QCOMPARE(ThemeFormat::menuBlurValue(QJsonValue(true)), QJsonValue(true));
+        QCOMPARE(ThemeFormat::migrateSettings(QJsonObject{{"menuBlur", "on"}}), (QJsonObject{{"menuBlur", true}}));
+        QJsonObject theme = themeWith({});
+        theme["presets"] = QJsonObject{{"transparency", QJsonArray{QJsonObject{{"id", "f"}, {"menuBlur", "on"}}}}};
+        QCOMPARE(ThemePresets::transparencyPresets(theme)[0].toObject()["menuBlur"], QJsonValue(true));
+    }
+
+    // every pointer starts at the theme; an older one reads as today's
+    void pointersStartAtTheTheme() {
+        QCOMPARE(ThemePresets::refPointer("/hover"), QStringLiteral("/palette/hover"));
+        QCOMPARE(ThemePresets::refPointer("/palette/hover"), QStringLiteral("/palette/hover"));
+        QCOMPARE(ThemePresets::refPointer("/scopes/player/button"), QStringLiteral("/scopes/player/button"));
+        const QJsonArray old{QJsonObject{{"set", QJsonObject{{"fontWeight", 500}}}},
+                             QJsonObject{{"when", QJsonObject{{"transparency", "solid"}, {"mode", "dark"}}},
+                                         {"set", QJsonObject{{"/palette/text", "#ff0000"}}}}};
+        const QJsonArray now = ThemePresets::currentAdvanced(old);
+        QCOMPARE(now.size(), 3);
+        QCOMPARE(now[0].toObject()["set"].toObject(), (QJsonObject{{"/settings/fontWeight", 500}}));
+        QCOMPARE(now[1].toObject()["when"].toObject(), (QJsonObject{{"transparency", "solid"}, {"mode", "dark"}, {"effects", true}}));
+        QCOMPARE(now[2].toObject()["when"].toObject(), (QJsonObject{{"effects", false}, {"mode", "dark"}}));
+        QCOMPARE(ThemePresets::currentAdvanced(now), now);
+    }
+
+    // with Transparency effects off no transparency holds, and effects: false does
+    void effectsInWhen() {
+        const QJsonObject clear{{"transparency", "clear"}}, off{{"effects", false}}, on{{"effects", true}};
+        QVERIFY(ThemePresets::holds(clear, "clear", "dark", true));
+        QVERIFY(!ThemePresets::holds(clear, "clear", "dark", false));
+        QVERIFY(ThemePresets::holds(off, "clear", "dark", false));
+        QVERIFY(!ThemePresets::holds(off, "clear", "dark", true));
+        QVERIFY(ThemePresets::holds(on, "clear", "dark", true));
+        QVERIFY(ThemePresets::holds(QJsonObject{}, "clear", "dark", false));
+        const QJsonObject theme = themeWith({});
+        const QJsonArray entries{QJsonObject{{"when", off}, {"set", QJsonObject{{"/settings/fontWeight", 600}}}}};
+        QCOMPARE(ThemePresets::withAdvanced(theme, entries, "frosted", "dark", {}, false)["settings"].toObject()["fontWeight"].toInt(), 600);
+        QCOMPARE(ThemePresets::withAdvanced(theme, entries, "frosted", "dark", {}, true)["settings"].toObject()["fontWeight"].toInt(), 400);
     }
 
     // wear merges a map entry as the store does: over the base when the theme has no map

@@ -1,6 +1,7 @@
 pragma Singleton
 import QtQuick
 import "../components/bgcontrols.js" as Bg
+import "roles.js" as Roles
 import QtQuick.Window
 
 // Theme singleton over ThemeBackend (C++ ThemeStore: resolved palette and
@@ -164,14 +165,14 @@ QtObject {
         return false
     }
 
-    readonly property var surfaceRoles: ["window", "page", "chrome", "title", "player", "panel", "dialog", "menu",
-                                         "card", "button", "input", "hover", "buttonHover", "buttonPress", "closeFace", "closeFaceHover", "selected", "cardSelected", "toast",
-                                         "scrollbar", "tooltip", "skeleton", "panelHeader",
-                                         "sliderTrack", "toggleOff", "buttonActive", "scrubberTrack"]
+    // The role table (roles.js), as lookups: chain, parent, type, def, and the lists below.
+    readonly property var tree: Roles.build()
+    // every role a Surface draws with an opacity of its own
+    readonly property var surfaceRoles: tree.surfaces
     // Floating over CONTENT rather than over the desktop: these keep their
     // own opacity under Amount, or a translucent theme would put the view's
     // own text through the panel covering it.
-    readonly property var floatingRoles: ["panel", "dialog", "menu", "toast", "tooltip"]
+    readonly property var floatingRoles: tree.floating
 
     // ---- reading an entry -------------------------------------------------
     // An entry is a colour string or an object; these answer the same for either.
@@ -852,13 +853,7 @@ QtObject {
     // Roles added after themes were written follow a parent until a theme gives
     // them their own. Editors must start a new entry from the inherited entry, not the
     // flat colour, or the fill or contrast is lost.
-    readonly property var entryParents: ({ textOverArt: "text", control: "textSoft", controlOff: "borderStrong", controlHover: "text",
-                                           title: "chrome", skeleton: "button", input: "button", buttonHover: "hover", buttonPress: "hover", closeFace: "button", closeFaceHover: "buttonHover", titleButton: "button", titleButtonHover: "buttonHover", titleButtonActive: "buttonActive", titleButtonBorder: "border", titleButtonBorderHover: "borderStrong", titleButtonPress: "buttonPress", tabFace: "button", tabFaceHover: "buttonHover", tabFacePress: "buttonPress", tabFaceActive: "buttonActive", roundFace: "button", roundFaceHover: "buttonHover", roundFacePress: "buttonPress", primaryFace: "accent", primaryFaceHover: "accentHover", primaryFacePress: "accentPress", textOnPrimary: "textOnAccent", link: "highlight", lyricCurrent: "text", lyricRest: "textDim", iconFace: "button", iconFaceHover: "buttonHover", iconFacePress: "buttonPress", iconFaceActive: "buttonActive", roundFaceDisabled: "buttonDisabled", mark: "badge", markInk: "badgeInk", newDot: "accent", closeFacePress: "buttonPress", buttonDisabled: "button", buttonFocus: "button", inputFocus: "input", accentPress: "accentHover", menuRule: "border", rowAlt: "row", close: "textDim", closeHover: "text", titleGlyph: "textDim", titleGlyphHover: "text", titleGlyphActive: "textOnActive", textOnTitle: "textDim", textOnSelected: "text", textDimOnSelected: "textDim", textOnButton: "text", textDimOnButton: "textDim", textOnActive: "textOnSelected", windowBorder: "borderStrong", windowBorderInner: "windowBorder", windowBorderOuter: "windowBorder", panelHeader: "panel", highlight: "accent",
-                                           scrubber: "accent", graph: "accent", tabLine: "accent",
-                                           sliderTrack: "button", sliderFill: "accent", toggleOff: "button", toggleOn: "accent",
-                                           buttonActive: "selected", cardSelected: "selected", cardHover: "hover", scrubberTrack: "button",
-                                           checkBox: "input", checkBoxOn: "checkBox", checkBoxHover: "checkBox", checkBoxOnHover: "checkBoxOn",
-                                           checkBoxBorder: "borderStrong", checkMark: "toggleOn" })
+    readonly property var entryParents: tree.parent
     // Which roles came from a swatch. `from` is inert provenance — an entry
     // whose stamp names nothing still renders — and rolesFrom is what reads
     // it, so setThemeSwatch can rewrite every role stamped with a swatch.
@@ -1013,8 +1008,8 @@ QtObject {
     function entryOf(key) {
         const pl = pal()
         let k = key
-        const ks = [k]
-        while (pl[k] === undefined && entryParents[k] !== undefined) { k = entryParents[k]; ks.push(k) }
+        const ks = [k], ch = chainOf(key)
+        for (let i = 1; i < ch.length && pl[k] === undefined; ++i) { k = ch[i]; ks.push(k) }
         let c = memo.ent[key]
         if (c === undefined) c = memo.ent[key] = counter()
         follow(c, ks)
@@ -1440,18 +1435,8 @@ QtObject {
     }
 
     // ---- roles --------------------------------------------------------------
-    readonly property var roleFallback: ({
-        // The page is nothing unless a theme says otherwise: it lies over the
-        // window, so following the window would paint a glass theme twice
-        window: "#0f0f0f", page: "#00000000", chrome: "#151515", title: "#151515", skeleton: "#333333", panelHeader: "#151515", player: "#1a1a1a", panel: "#151515",
-        dialog: "#1a1a1a", menu: "#222222", card: "#1a1a1a", button: "#222222",
-        hover: "#333333", selected: "#333333", toast: "#222222", row: "#00000000",
-        scrollbar: "#333333", tooltip: "#222222", scrubber: "#cc3333", graph: "#cc3333", tabLine: "#cc3333", highlight: "#cc3333",
-        badge: "#bf000000", badgeInk: "#ffffff", newDot: "#cc3333",
-        // the knobs follow nothing, so white is where a theme that names
-        // neither leaves them
-        sliderKnob: "#ffffff", toggleKnob: "#ffffff", scrubberKnob: "#ffffff"
-    })
+    // the colour of a role when nothing up its chain is set
+    readonly property var roleFallback: tree.def
     // Stable until its content changes. `ts` is a new map on every settings
     // write, so an object read straight out of it would be a new object every
     // time, and every role — so every surface — would re-resolve on a change
@@ -1499,40 +1484,16 @@ QtObject {
                  ? Math.max(0, Math.min(1, parseFloat(b.opacity))) : 1
         return op < 1 ? Qt.rgba(c.r, c.g, c.b, c.a * op) : c
     }
-    // the role each one follows until a palette sets it (see roleFrom)
-    readonly property var roleParents: ({ title: "chrome", skeleton: "button", windowBorder: "borderStrong",
-                              windowBorderInner: "windowBorder", windowBorderOuter: "windowBorder", panelHeader: "panel", scrubber: "accent", graph: "accent", tabLine: "accent", highlight: "accent",
-                              input: "button", buttonHover: "hover", buttonPress: "hover", closeFace: "button", closeFaceHover: "buttonHover",
-                              titleButton: "button", titleButtonHover: "buttonHover", titleButtonActive: "buttonActive", titleButtonBorder: "border", titleButtonBorderHover: "borderStrong", titleButtonPress: "buttonPress", tabFace: "button", tabFaceHover: "buttonHover", tabFacePress: "buttonPress", tabFaceActive: "buttonActive", roundFace: "button", roundFaceHover: "buttonHover", roundFacePress: "buttonPress", primaryFace: "accent", primaryFaceHover: "accentHover", primaryFacePress: "accentPress", iconFace: "button", iconFaceHover: "buttonHover", iconFacePress: "buttonPress", iconFaceActive: "buttonActive", roundFaceDisabled: "buttonDisabled", mark: "badge", markInk: "badgeInk", newDot: "accent", closeFacePress: "buttonPress", buttonDisabled: "button", buttonFocus: "button", inputFocus: "input", accentPress: "accentHover", menuRule: "border", rowAlt: "row",
-                              // A control's parts follow the control: a track is a
-                              // button face, a fill is the accent, an active button is
-                              // the selected surface.
-                              sliderTrack: "button", sliderFill: "accent", toggleOff: "button", toggleOn: "accent",
-                              buttonActive: "selected",
-                              // the seek bar's groove, wherever a layout puts it
-                              scrubberTrack: "button",
-                              // A scrollbar is not a volume slider: drawn with the
-                              // slider's own parts, a volume thumb cut as a small
-                              // capsule would be stretched the height of a page.
-                              // These follow the slider's until a theme cuts its own.
-                              scrollbarTrack: "sliderTrack", scrollbarThumb: "sliderKnob",
-                              // ...and the volume rail's, for the same reason
-                              volumeTrack: "sliderTrack", volumeFill: "sliderFill", volumeKnob: "sliderKnob",
-                              // the playing card, as the playing row is; the card
-                              // under the pointer, as the row under it is
-                              cardSelected: "selected", cardHover: "hover",
-                              // a checkbox is a field; the on, hover and on-hover boxes
-                              // follow it, and its outline is a control's
-                              checkBox: "input", checkBoxOn: "checkBox", checkBoxHover: "checkBox", checkBoxOnHover: "checkBoxOn",
-                              checkBoxBorder: "borderStrong" })
-    // the role this one follows while the palette does not set it, or ""
+    // the role each one follows until a palette sets it: a state its part, a part the role above it
+    readonly property var roleParents: tree.parent
     function roleParent(name) { return roleParents[name] !== undefined ? roleParents[name] : "" }
+    // the roles an unset one draws from, itself first (roles.js)
+    function chainOf(name) { const c = tree.chain[name]; return c !== undefined ? c : [name] }
     // whether a role draws a colour of its own, here or up its chain, rather than roleFrom's black
     function resolves(name) {
-        const pl = p
-        for (let c = name; c !== undefined; c = roleParents[c])
-            if (pl[c] !== undefined || roleFallback[c] !== undefined) return true
-        return false
+        const pl = p, ch = chainOf(name)
+        for (let i = 0; i < ch.length; ++i) if (pl[ch[i]] !== undefined) return true
+        return roleFallback[name] !== undefined
     }
 
     // ---- scopes ---------------------------------------------------------------
@@ -1655,35 +1616,27 @@ QtObject {
     // PURE, so tests can hand it a palette and an opacity map instead of a
     // running app.
     function roleFrom(pal, opacities, name) {
-        // A role added after themes were written follows an older one unless
-        // a theme gives it its own — entry and opacity both — so every theme
-        // from before it existed looks exactly as it did: the title bar
-        // follows the header, the loading bars follow the field.
-        const parents = roleParents
-        // a scoped or part key reads its role's opacity and fallback
+        // a scoped or part key reads its role's chain, opacity and default
         const base = baseRole(name)
-        if (base !== name && opacities[name] === undefined) {
-            // as the role itself would: its own, else up the chain while unset
-            let c = base
-            while (opacities[c] === undefined && pal[c] === undefined && parents[c] !== undefined) c = parents[c]
-            if (opacities[c] !== undefined) { const o = Object.assign({}, opacities); o[name] = opacities[c]; opacities = o }
-        }
         // up the chain to the first role the palette sets
-        const chain = [name]
-        while (pal[chain[chain.length - 1]] === undefined && parents[chain[chain.length - 1]] !== undefined)
-            chain.push(parents[chain[chain.length - 1]])
-        const inherit = chain.length > 1
-        const v = pal[chain[chain.length - 1]]
-        if (inherit && opacities[name] === undefined) {
-            const from = chain.find(c => opacities[c] !== undefined)
-            if (from !== undefined) { const o = Object.assign({}, opacities); o[name] = opacities[from]; opacities = o }
+        const ch = pal[name] !== undefined ? [name] : chainOf(base)
+        let at = 0
+        while (at < ch.length - 1 && pal[ch[at]] === undefined) ++at
+        const v = pal[ch[at]]
+        // a role's own opacity is absolute; one the palette leaves unset takes the
+        // first its chain names, up to the role it draws; a role without one is solid
+        let own = opacities[name]
+        if (own === undefined && base !== name) own = opacities[base]
+        if (own === undefined && pal[base] === undefined) {
+            const up = chainOf(base)
+            for (let i = 0; i < up.length && own === undefined; ++i) {
+                own = opacities[up[i]]
+                if (pal[up[i]] !== undefined) break
+            }
         }
-        // a role's own opacity is absolute; a role without one is solid
-        const own = opacities[name] !== undefined ? opacities[name] : 1
         return ({
-            // a role that follows another falls back as that one does
-            colour: flatColour(v, chain.concat([base]).map(c => roleFallback[c]).find(c => c !== undefined) || "#000000"),
-            opacity: own,
+            colour: flatColour(v, roleFallback[base] || "#000000"),
+            opacity: own !== undefined ? own : 1,
             source: sourceOf(v),
             blend: blendOf(v),
             amounts: adaptiveOf(v),
@@ -1846,12 +1799,9 @@ QtObject {
     // Named by prominence. Same shape as a surface role, but only ScrollText honours
     // source or blend; plain Text takes the colour with opacity in its alpha. Ink
     // opacity never takes the master's; the window fade handles that.
-    readonly property var inkRoles: ["text", "textSoft", "textDim", "textFaint", "textOverArt", "textOnAccent", "textOnSelected", "textDimOnSelected", "textOnButton", "textDimOnButton", "textOnActive", "textOnTitle", "close", "closeHover", "titleGlyph", "titleGlyphHover", "titleGlyphActive", "control", "controlOff", "controlHover", "highlight", "checkMark", "textOnHover", "textOnPrimary", "link", "markInk", "lyricCurrent", "lyricRest"]
-    readonly property var inkFallback: ({
-        text: "#e0e0e0", textSoft: "#aaaaaa", textDim: "#888888", textFaint: "#666666",
-        textOnAccent: "#ffffff",   // the words on an accent button: white, whatever the text is
-        badgeInk: "#ffffff"
-    })
+    readonly property var inkRoles: tree.inks
+    // an ink with no default up its chain is the text's
+    readonly property string inkDefault: "#e0e0e0"
     // Over artwork the halo is on by default: the over-artwork ink's default
     // effect is an adaptive outline, the inverse of the words, which a theme
     // can change or turn off.
@@ -1859,60 +1809,28 @@ QtObject {
         textOverArt: { kind: "outline", size: 1, soft: 0, dx: 0, dy: 0,
                        colour: { source: "adaptive" }, opacity: 0.85 }
     })
-    // inks added after themes were written that take their parent's whole ink, opacity included
-    readonly property var inkParents: ({ textOnPrimary: "textOnAccent", link: "highlight", markInk: "badgeInk",
-                                         lyricCurrent: "text", lyricRest: "textDim" })
+    // An unset ink is its chain's nearest set one, effect and opacity with it: textOverArt
+    // follows text, source included, so an adaptive `text` adapts over art too.
     function inkFrom(pal, opacities, name) {
-        const up = inkParents[name]
-        if (up !== undefined && pal[name] === undefined) {
-            const inherited = inkFrom(pal, opacities, up)
-            if (opacities[name] !== undefined) inherited.opacity = opacities[name]
-            return inherited
-        }
-        // A blue title bar needs white captions without whitening library
-        // labels. Unset, it takes textDim's whole ink and opacity.
-        if (name === "textOnTitle" && pal[name] === undefined) {
-            const inherited = inkFrom(pal, opacities, "textDim")
-            if (opacities[name] !== undefined) inherited.opacity = opacities[name]
-            return inherited
-        }
-        // Secondary words on a selected face or a button: unset, the face's own words'
-        // whole ink when the theme set them apart from text, else textDim's.
-        const dimOn = ({ textDimOnSelected: "textOnSelected", textDimOnButton: "textOnButton" })[name]
-        if (dimOn !== undefined && pal[name] === undefined) {
-            const on = pal[dimOn] !== undefined ? inkFrom(pal, opacities, dimOn) : null
-            const t = on ? inkFrom(pal, opacities, "text") : null
-            const apart = on && !(Qt.colorEqual(on.colour, t.colour) && on.opacity === t.opacity)
-            const inherited = apart ? on : inkFrom(pal, opacities, "textDim")
-            if (opacities[name] !== undefined) inherited.opacity = opacities[name]
-            return inherited
-        }
-        // Inks added after themes were written follow an older one (textOverArt
-        // follows text, source included, so an adaptive `text` adapts over art too).
-        const v = pal[name] !== undefined ? pal[name]
-                : (name === "textOverArt" ? pal.text : name === "control" ? pal.textSoft
-                   : name === "controlOff" ? pal.borderStrong : name === "controlHover" ? pal.text
-                   : name === "textOnSelected" || name === "textOnButton" ? pal.text
-                   // the words of a row under the pointer
-                   : name === "textOnHover" ? pal.text
-                   // the words on an active button follow the selected surface's: that is
-                   // the face buttonActive follows
-                   : name === "textOnActive" ? (pal.textOnSelected !== undefined ? pal.textOnSelected : pal.text)
-                   : name === "close" ? pal.textDim : name === "closeHover" ? pal.text
-                   // the title bar's other buttons follow the words they sat as
-                   : name === "titleGlyph" ? pal.textDim : name === "titleGlyphHover" ? pal.text
-                   : name === "titleGlyphActive" ? (pal.textOnActive !== undefined ? pal.textOnActive
-                                                   : pal.textOnSelected !== undefined ? pal.textOnSelected : pal.text)
-                   : name === "highlight" ? pal.accent
-                   // the check is drawn in the switch's on colour
-                   : name === "checkMark" ? (pal.toggleOn !== undefined ? pal.toggleOn : pal.accent) : undefined)
         const base = baseRole(name)
-        const own = opacities[name] !== undefined ? opacities[name] : opacities[base] !== undefined ? opacities[base] : 1
+        const ch = pal[name] !== undefined ? [name] : chainOf(base)
+        let at = 0
+        while (at < ch.length - 1 && pal[ch[at]] === undefined) ++at
+        const v = pal[ch[at]]
+        let own = opacities[name]
+        if (own === undefined && base !== name) own = opacities[base]
+        if (own === undefined && pal[base] === undefined) {
+            const up = chainOf(base)
+            for (let i = 0; i < up.length && own === undefined; ++i) {
+                own = opacities[up[i]]
+                if (pal[up[i]] !== undefined) break
+            }
+        }
         const fb = inkEffectFallback[base] !== undefined
                  ? effectOf({ effect: inkEffectFallback[base] }) : undefined
         return ({
-            colour: flatColour(v, inkFallback[base] || inkFallback.text),
-            opacity: own,
+            colour: flatColour(v, roleFallback[base] || inkDefault),
+            opacity: own !== undefined ? own : 1,
             source: sourceOf(v),
             blend: blendOf(v),
             amounts: adaptiveOf(v),
@@ -2590,7 +2508,6 @@ QtObject {
     // the arriving one comes, each with its travel. Taking turns left the
     // bar empty in the middle, which read as a flash.
     function swapOverlaps(swap) { return true }
-    readonly property string centreScrub: ts.centreScrub || "auto"
     // THE BUTTONS a bar can hold, melo's own; a plugin's is "plugin:<pluginId>.<id>"
     readonly property var buttonIds: ["library", "radio", "eq", "queue", "vis", "shuffle", "lyrics", "mini", "download", "link", "like", "dislike", "channel", "subscribe"]
     // instrumentation: how many bar cells have been built since start
@@ -2651,25 +2568,20 @@ QtObject {
         return d
     }
     function slotJson(key, mini) { return JSON.stringify(slotDoc(key, mini)) }
+    // a document's narrow variants kept, dropped or forced per its centreScrub;
+    // in the mini player auto means under
     function centred(d, mini) {
-        if (d.id === "centre") {
-            const mode = mini && centreScrub === "auto" ? "under" : centreScrub
-            if (mode === "under") delete d.variants
-            else if (mode === "edge") for (const v of d.variants || []) v.maxWidth = 1e9
-        }
+        const cs = d.centreScrub
+        if (cs !== "auto" && cs !== "under" && cs !== "edge") return d
+        const mode = mini && cs === "auto" ? "under" : cs
+        if (mode === "under") delete d.variants
+        else if (mode === "edge") for (const v of d.variants || []) v.maxWidth = 1e9
         return d
     }
-    // A layout's document, ready to draw, with centre's narrow variant kept,
-    // dropped or forced per centreScrub; in the mini player auto means under.
+    // A layout's document, ready to draw
     function layoutDoc(id, mini) {
         const dep = layoutGen
-        const d = JSON.parse(JSON.stringify(ThemeBackend.layoutDoc(id)))
-        if (d.id === "centre") {
-            const mode = mini && centreScrub === "auto" ? "under" : centreScrub
-            if (mode === "under") delete d.variants
-            else if (mode === "edge") for (const v of d.variants || []) v.maxWidth = 1e9
-        }
-        return d
+        return centred(JSON.parse(JSON.stringify(ThemeBackend.layoutDoc(id))), mini)
     }
     readonly property real miniHoverOpacity: ts.miniHoverOpacity !== undefined ? ts.miniHoverOpacity : 0.3
     // The plain readers' style. Twenty-odd labels bind style/styleColor to
@@ -2714,7 +2626,7 @@ QtObject {
         return false
     }
     // blur behind the context and drop menus (their own windows)
-    readonly property bool menuBlur: ts.menuBlur === "on" || ts.menuBlur === true
+    readonly property bool menuBlur: ts.menuBlur === true
     // KWin background-contrast knobs (backdrop modulation under the blur).
     // Contrast and saturation only: intensity and frost are not read by any
     // current KWin.

@@ -1,12 +1,14 @@
 #include <QCryptographicHash>
 #include <QJsonDocument>
 #include <QJsonArray>
+#include <QSet>
 #include <algorithm>
 #include <cmath>
 #include <utility>
 #include <QRegularExpression>
 #include <QXmlStreamReader>
 #include "ThemeFormat.h"
+#include "ThemeParts.h"
 #include <QJsonValue>
 #include <QStringList>
 #include <QUrl>
@@ -15,15 +17,17 @@ namespace ThemeFormat {
 
 
 
+// format 12 and older: the surfaces Amount scaled, for folding those files
 static const char* kSurfaceRoles[] = {
     "window", "page", "chrome", "title", "player", "panel", "dialog", "menu", "card", "button", "input",
     "hover", "buttonHover", "buttonPress", "closeFace", "closeFaceHover", "selected", "cardSelected", "toast", "scrollbar", "tooltip", "skeleton", "panelHeader",
     "sliderTrack", "toggleOff", "buttonActive", "scrubberTrack",
 };
-// Floating over CONTENT rather than over the desktop: these keep their own
-// opacity under Amount, or a translucent theme would put the view's own text
-// through the panel covering it.
-static const char* kFloatingRoles[] = { "panel", "dialog", "menu", "toast", "tooltip" };
+// format 12 and older: the surfaces opacityScale left alone
+static bool legacyFloating(const QString& k) {
+    for (const char* r : {"panel", "dialog", "menu", "toast", "tooltip"}) if (k == QLatin1String(r)) return true;
+    return false;
+}
 
 // one number per surface role
 QJsonObject opacityJson(double content) {
@@ -44,15 +48,46 @@ QJsonObject foldOpacityScale(const QJsonObject& settings) {
     if (k == 1.0 || !settings.value(QStringLiteral("opacity")).isObject()) return settings;
     QJsonObject op = settings.value(QStringLiteral("opacity")).toObject();
     for (auto it = op.begin(); it != op.end(); ++it)
-        if (isSurfaceRole(it.key()) && !isFloatingRole(it.key()))
+        if (isLegacySurfaceRole(it.key()) && !legacyFloating(it.key()))
             it.value() = it.value().toDouble() * k;
     QJsonObject out = settings;
     out[QStringLiteral("opacity")] = op;
     return out;
 }
 
+QJsonObject normalisedBuiltIn(const QJsonObject& in, QStringList* problems) {
+    QJsonObject t = in;
+    for (const QString& k : in.keys()) {
+        const QJsonValue v = in.value(k);
+        if ((v.isObject() && v.toObject().isEmpty()) || (v.isArray() && v.toArray().isEmpty())) t.remove(k);
+    }
+    QStringList bad;
+    if (t.contains(QLatin1String("layouts"))) bad << QStringLiteral("layouts: retired");
+    const QJsonObject s = t.value(QLatin1String("settings")).toObject();
+    for (const char* k : {"windowOverBackground", "opacityScale", "glassBlur", "centreScrub", "visualizerBg"})
+        if (s.contains(QLatin1String(k))) bad << QStringLiteral("settings.%1: retired").arg(QLatin1String(k));
+    QSet<QString> app;
+    for (const char* k : kSizeKeys) app.insert(QLatin1String(k));
+    for (const char* k : kBehaviourKeys) app.insert(QLatin1String(k));
+    for (const QString& k : app) if (s.contains(k)) bad << QStringLiteral("settings.%1: an app setting").arg(k);
+    for (const char* k : kAppearanceKeys)
+        if (!app.contains(QLatin1String(k)) && !s.contains(QLatin1String(k))) bad << QStringLiteral("settings.%1: missing").arg(QLatin1String(k));
+    if (s.contains(QLatin1String("menuBlur")) && !s.value(QLatin1String("menuBlur")).isBool()) bad << QStringLiteral("settings.menuBlur: not a bool");
+    if (problems) *problems = bad;
+    return t;
+}
+
+QJsonValue menuBlurValue(const QJsonValue& v) {
+    return v.isString() ? QJsonValue(v.toString() == QLatin1String("on")) : v;
+}
 QJsonObject migrateSettings(const QJsonObject& settings, const QStringList& partKeys) {
     const QString old = QStringLiteral("visualizerBg"), mode = QStringLiteral("visualizerOpacityMode");
+    const QString menu = QStringLiteral("menuBlur");
+    if (settings.value(menu).isString()) {
+        QJsonObject out = settings;
+        out[menu] = menuBlurValue(settings.value(menu));
+        return migrateSettings(out, partKeys);
+    }
     if (!settings.contains(old)) return settings;
     QJsonObject out = settings;
     bool hasPart = partKeys.isEmpty();
@@ -64,20 +99,15 @@ QJsonObject migrateSettings(const QJsonObject& settings, const QStringList& part
     return out;
 }
 
-bool isSurfaceRole(const QString& key) {
+bool isLegacySurfaceRole(const QString& key) {
     for (const char* r : kSurfaceRoles) if (key == QLatin1String(r)) return true;
     return false;
 }
-bool isFloatingRole(const QString& key) {
-    for (const char* r : kFloatingRoles) if (key == QLatin1String(r)) return true;
-    return false;
-}
-QStringList surfaceRoles() {
+QStringList legacySurfaceRoles() {
     QStringList out;
     for (const char* r : kSurfaceRoles) out << QLatin1String(r);
     return out;
 }
-
 
 QJsonObject partsPatch(const QJsonObject& themeSettings, const QJsonObject& current,
                        const QStringList& takenKeys, const QStringList& keptKeys) {
@@ -93,11 +123,11 @@ QJsonObject partsPatch(const QJsonObject& themeSettings, const QJsonObject& curr
 }
 
 QJsonObject builtInLayout(const QString& id) {
-    static const char* kRows = R"({ "dir": "down", "gap": 4, "height": 77, "id": "rows", "justify": "centre", "name": "Rows", "offset": 2, "padLeft": 12, "padRight": 12,
+    static const char* kRows = R"({ "dir": "down", "gap": 4, "height": 77, "justify": "centre", "offset": 2, "padLeft": 12, "padRight": 12,
       "items": [
         { "dir": "across", "gap": 8, "maxH": 28, "type": "panel",
           "items": [
-            {"h": 28, "type": "thumb", "w": 48},
+            {"height": 28, "type": "thumb", "width": 48},
             {"artist": "below", "lines": 2, "type": "title", "width": "fill"} ] },
         { "dir": "across", "gap": 8, "maxH": 24, "type": "panel",
           "items": [
@@ -105,12 +135,12 @@ QJsonObject builtInLayout(const QString& id) {
             {"gapBefore": 3, "glyph": 14, "size": 22, "type": "play"},
             {"gapBefore": 3, "glyph": 14, "size": 22, "type": "next"},
             {"size": 12, "type": "elapsed"},
-            {"glide": true, "h": 24, "hover": 8, "radius": 2, "track": 6, "type": "scrub", "width": "fill"},
+            {"glide": true, "height": 24, "hover": 8, "corners": 2, "track": 6, "type": "scrub", "width": "fill"},
             {"size": 12, "type": "total"},
             {"gapBefore": 16, "id": "eq", "type": "button"},
             {"id": "queue", "type": "button"},
             {"id": "vis", "mini": true, "type": "button"} ] } ] })";
-    static const char* kCentre = R"({ "dir": "down", "gap": 8, "height": 77, "id": "centre", "name": "Centre", "padLeft": 12, "padRight": 12, "padTop": 2,
+    static const char* kCentre = R"({ "centreScrub": "auto", "dir": "down", "gap": 8, "height": 77, "padLeft": 12, "padRight": 12, "padTop": 2,
       "items": [
         { "dir": "across", "gap": 6, "maxH": 28, "type": "panel",
           "items": [
@@ -126,7 +156,7 @@ QJsonObject builtInLayout(const QString& id) {
           "items": [
             {"type": "spacer", "width": "fill"},
             {"size": 11, "type": "elapsed"},
-            {"fitMargin": 114, "fitMax": 532, "h": 22, "hover": 7, "track": 4, "type": "scrub"},
+            {"fitMargin": 114, "fitMax": 532, "height": 22, "hover": 7, "track": 4, "type": "scrub"},
             {"size": 11, "type": "total"},
             {"type": "spacer", "width": "fill"} ] } ],
       "variants": [
@@ -134,7 +164,7 @@ QJsonObject builtInLayout(const QString& id) {
           "items": [
             { "dir": "across", "gap": 6, "maxH": 28, "type": "panel",
               "items": [
-                {"gapBefore": 2, "minWidth": 431, "sep": "  /  ", "type": "time"},
+                {"gapBefore": 2, "hideUnder": 431, "sep": "  /  ", "type": "time"},
                 {"gapBefore": 0, "type": "spacer", "width": "fill"},
                 {"id": "library", "size": 24, "type": "button"},
                 {"id": "radio", "size": 24, "type": "button"},
@@ -144,35 +174,35 @@ QJsonObject builtInLayout(const QString& id) {
                 {"gapBefore": 26, "id": "eq", "size": 24, "type": "button"},
                 {"id": "queue", "size": 24, "type": "button"},
                 {"id": "vis", "mini": true, "size": 24, "type": "button"} ] },
-            { "dir": "down", "height": "fill", "justify": "end", "padBottom": 0, "reach": "edges", "type": "panel",
+            { "dir": "down", "height": "fill", "justify": "end", "padBottom": 0, "reach": "bottom", "type": "panel",
               "items": [
                 { "dir": "across", "gap": 8, "height": "fit", "maxH": 10, "padLeft": 0, "padRight": 0, "type": "panel",
                   "items": [
-                    {"edge": true, "h": 10, "hover": 8, "track": 3, "type": "scrub", "width": "fill"} ] } ] } ] } ] })";
-    static const char* kStrip = R"({ "dir": "across", "gap": 6, "height": 56, "id": "strip", "name": "Strip", "padLeft": 12, "padRight": 12,
+                    {"edge": true, "height": 10, "hover": 8, "track": 3, "type": "scrub", "width": "fill"} ] } ] } ] } ] })";
+    static const char* kStrip = R"({ "dir": "across", "gap": 6, "height": 56, "padLeft": 12, "padRight": 12,
       "items": [
-        {"gapBefore": 8, "h": 24, "type": "thumb", "w": 40},
+        {"gapBefore": 8, "height": 24, "type": "thumb", "width": 40},
         {"artist": "inline", "gapBefore": 8, "lines": 1, "type": "title", "width": "fill"},
         {"gapBefore": 16, "glyph": 15, "size": 24, "type": "prev"},
         {"centre": true, "gapBefore": 8, "glyph": 15, "size": 24, "type": "play"},
         {"gapBefore": 8, "glyph": 15, "size": 24, "type": "next"},
-        {"gapBefore": 14, "id": "library", "minWidth": 640, "type": "button"},
-        {"id": "radio", "minWidth": 640, "type": "button"},
-        {"gapBefore": 14, "h": 20, "hover": 6, "track": 3, "type": "scrub", "width": "fill"},
-        {"gapBefore": 8, "minWidth": 500, "type": "time"},
+        {"gapBefore": 14, "id": "library", "hideUnder": 640, "type": "button"},
+        {"id": "radio", "hideUnder": 640, "type": "button"},
+        {"gapBefore": 14, "height": 20, "hover": 6, "track": 3, "type": "scrub", "width": "fill"},
+        {"gapBefore": 8, "hideUnder": 500, "type": "time"},
         {"gapBefore": 14, "id": "eq", "type": "button"},
         {"id": "queue", "type": "button"},
         {"id": "vis", "mini": true, "type": "button"} ] })";
-    static const char* kMiniStrip = R"({ "dir": "across", "gap": 6, "height": 56, "id": "ministrip", "name": "Mini strip", "padLeft": 12, "padRight": 12,
+    static const char* kMiniStrip = R"({ "dir": "across", "gap": 6, "height": 56, "padLeft": 12, "padRight": 12,
       "items": [
-        {"gapBefore": 8, "h": 24, "type": "thumb", "w": 40},
+        {"gapBefore": 8, "height": 24, "type": "thumb", "width": 40},
         {"artist": "inline", "gapBefore": 8, "lines": 1, "type": "title", "width": "fill"},
         {"gapBefore": 16, "glyph": 15, "size": 24, "type": "prev"},
         {"centre": true, "gapBefore": 8, "glyph": 15, "size": 24, "type": "play"},
         {"gapBefore": 8, "glyph": 15, "size": 24, "type": "next"},
-        {"gapBefore": 14, "h": 20, "hover": 6, "track": 3, "type": "scrub", "width": "fill"},
-        {"gapBefore": 8, "minWidth": 500, "type": "time"},
-        {"gapBefore": 14, "minWidth": 640, "type": "volume", "w": 80},
+        {"gapBefore": 14, "height": 20, "hover": 6, "track": 3, "type": "scrub", "width": "fill"},
+        {"gapBefore": 8, "hideUnder": 500, "type": "time"},
+        {"gapBefore": 14, "hideUnder": 640, "type": "volume", "width": 80},
         {"gapBefore": 14, "id": "eq", "type": "button"},
         {"id": "queue", "type": "button"},
         {"id": "vis", "mini": true, "type": "button"} ] })";
@@ -181,6 +211,13 @@ QJsonObject builtInLayout(const QString& id) {
     return raw ? QJsonDocument::fromJson(raw).object() : QJsonObject{};
 }
 QStringList builtInLayoutIds() { return {"rows", "centre", "strip", "ministrip"}; }
+QString builtInLayoutName(const QString& id) {
+    if (id == QLatin1String("rows")) return QStringLiteral("Rows");
+    if (id == QLatin1String("centre")) return QStringLiteral("Centre");
+    if (id == QLatin1String("strip")) return QStringLiteral("Strip");
+    if (id == QLatin1String("ministrip")) return QStringLiteral("Mini strip");
+    return {};
+}
 
 bool isInlineValue(const QJsonValue& v) {
     return v.isObject() || (v.isString() && v.toString().startsWith(QLatin1Char('#')));
@@ -609,7 +646,7 @@ static QJsonArray levelItems(const QJsonArray& rows, bool root, double levelL, d
     QJsonObject group = edgeGroup(edges, levelL, levelR, root ? docH : 0);
     if (root) {
         // the bar's whole height, as an edge row was: its mask is the window's corners
-        group["reach"] = "edges"; group["height"] = "fill"; group["justify"] = "end";
+        group["reach"] = "bottom"; group["height"] = "fill"; group["justify"] = "end";
     } else if (!items.isEmpty()) {
         items << QJsonObject{{"type", "spacer"}, {"height", "fill"}};
     }
@@ -677,7 +714,100 @@ static const char* kRowsRootKeys[] = { "rows", "pad", "padLeft", "padRight", "ro
 static const struct { const char* key; const char* none; } kStackRootKeys[] = {
     {"justify", "start"}, {"offset", nullptr}, {"padTop", nullptr} };
 
-QJsonObject stackLayout(const QJsonObject& doc) {
+// a child's keys as format 13 names them, at any depth
+static QJsonArray currentItems(const QJsonArray& items, QSet<QString>& ids, bool older);
+// `from` moved to `to`; dropped when the child has its own `to`
+static void fold(QJsonObject& c, const char* from, const char* to) {
+    if (!c.contains(QLatin1String(from))) return;
+    if (!c.contains(QLatin1String(to))) c[QLatin1String(to)] = c.value(QLatin1String(from));
+    c.remove(QLatin1String(from));
+}
+static QJsonObject currentItem(QJsonObject c, QSet<QString>& ids, bool older) {
+    // an id is unique in its tree: a later copy takes <id>#<n>, the first n free from 2
+    const QString id = c.value(QLatin1String("id")).toString();
+    if (!id.isEmpty()) {
+        QString fresh = id;
+        for (int n = 2; ids.contains(fresh); ++n) fresh = id.section(QLatin1Char('#'), 0, 0) + QLatin1Char('#') + QString::number(n);
+        if (fresh != id) c[QLatin1String("id")] = fresh;
+        ids.insert(fresh);
+    }
+    if (c.value(QLatin1String("items")).isArray()) c[QLatin1String("items")] = currentItems(c.value(QLatin1String("items")).toArray(), ids, older);
+    if (!older) return c;
+    // a leaf's box is width and height; a key's disc is discW and discH; a corner is corners
+    const QString type = c.value(QLatin1String("type")).toString();
+    if (type == QLatin1String("prev") || type == QLatin1String("play") || type == QLatin1String("playdisc") || type == QLatin1String("next")) {
+        fold(c, "w", "discW");
+        fold(c, "h", "discH");
+    } else if (type == QLatin1String("spacer") || type == QLatin1String("volume") || type == QLatin1String("artist")) {
+        fold(c, "w", "width");
+    } else if (type == QLatin1String("scrub") || type == QLatin1String("thumb")) {
+        fold(c, "w", "width");
+        fold(c, "h", "height");
+        fold(c, type == QLatin1String("thumb") ? "r" : "radius", "corners");
+    }
+    if (c.value(QLatin1String("reach")).toString() == QLatin1String("edges")) c[QLatin1String("reach")] = QStringLiteral("bottom");
+    if (c.contains(QLatin1String("minWidth"))) {
+        if (!c.contains(QLatin1String("hideUnder"))) c[QLatin1String("hideUnder")] = c.value(QLatin1String("minWidth"));
+        c.remove(QLatin1String("minWidth"));
+    }
+    return c;
+}
+static QJsonArray currentItems(const QJsonArray& items, QSet<QString>& ids, bool older) {
+    QJsonArray out;
+    for (const QJsonValue& v : items) out << (v.isObject() ? QJsonValue(currentItem(v.toObject(), ids, older)) : v);
+    return out;
+}
+// A stacked document as format 13 has it: the id and name are the file's, not
+// the document's; an id is unique in its tree. An older one also takes the
+// renames: Centre and its edits carry centreScrub; each child's keys as
+// currentItem has them
+static QJsonObject current(QJsonObject doc, bool older) {
+    if (older && doc.value(QLatin1String("id")).toString() == QLatin1String("centre") && !doc.contains(QLatin1String("centreScrub")))
+        doc[QLatin1String("centreScrub")] = QStringLiteral("auto");
+    doc.remove(QLatin1String("id"));
+    doc.remove(QLatin1String("name"));
+    QSet<QString> ids;
+    if (doc.value(QLatin1String("items")).isArray()) doc[QLatin1String("items")] = currentItems(doc.value(QLatin1String("items")).toArray(), ids, older);
+    if (doc.value(QLatin1String("variants")).isArray()) {
+        QJsonArray vs;
+        for (const QJsonValue& v : doc.value(QLatin1String("variants")).toArray()) {
+            QJsonObject o = v.toObject();
+            QSet<QString> variantIds;   // a variant is a tree of its own
+            if (o.value(QLatin1String("items")).isArray()) o[QLatin1String("items")] = currentItems(o.value(QLatin1String("items")).toArray(), variantIds, older);
+            vs << o;
+        }
+        doc[QLatin1String("variants")] = vs;
+    }
+    return doc;
+}
+static QJsonObject stacked(const QJsonObject& doc);
+QJsonObject stackLayout(const QJsonObject& doc, int format) {
+    return current(stacked(doc), format < kLayoutFormat || doc.contains("rows"));
+}
+// format 12's lengths and weights; its QML read "30" as 30
+static const char* kRowsNumberKeys[] = {
+    "height", "gap", "rowGap", "pad", "padLeft", "padRight", "padTop", "padBottom", "top", "vOffset", "flex", "w", "h",
+    "radius", "r", "roleTop", "roleRight", "roleBottom", "roleLeft", "backingPad", "backingRadius", "backingNeck",
+    "backingDrop", "backingTail", "inset", "insetTop", "insetRight", "insetBottom", "insetLeft", "maxWidth", "minWidth",
+    "size", "glyph", "dy", "corners" };
+// every number written as a string, at any depth, as a number
+static QJsonObject numbersRead(QJsonObject o) {
+    for (const char* k : kRowsNumberKeys) {
+        const QJsonValue v = o.value(QLatin1String(k));
+        if (!v.isString()) continue;
+        bool ok = false;
+        const double n = v.toString().trimmed().toDouble(&ok);
+        if (ok && std::isfinite(n)) o[QLatin1String(k)] = n;
+    }
+    for (const char* k : {"rows", "cells", "variants"}) {
+        if (!o.value(QLatin1String(k)).isArray()) continue;
+        QJsonArray a = o.value(QLatin1String(k)).toArray();
+        for (qsizetype i = 0; i < a.size(); ++i) if (a[i].isObject()) a[i] = numbersRead(a[i].toObject());
+        o[QLatin1String(k)] = a;
+    }
+    return o;
+}
+static QJsonObject stacked(const QJsonObject& doc) {
     if (!doc.contains("rows") && doc.contains("items")) return doc;
     const QJsonObject d = panelLayout(numbersRead(doc));
     QJsonObject out = d;

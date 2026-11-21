@@ -11,6 +11,8 @@ import "../components/creatorpage.js" as CP
 // Discography mode swaps the shelves for ChannelDiscography under the same header.
 Item {
     id: view
+    // a container scope: everything on the page
+    readonly property string themeScope: "channel"
     property var trackMenu: null
     // the sidecar call; a test hands in its own
     property var rpc: (method, params, cb) => sidecar.rpc(method, params, cb)

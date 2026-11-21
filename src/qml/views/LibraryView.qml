@@ -10,6 +10,8 @@ import "../components/accountplaylists.js" as AP
 // tracks in the shared list / grid / compact layouts. Rows filter live via Library.filter.
 Item {
     id: view
+    // a container scope: everything on the page
+    readonly property string themeScope: "library"
     property var contextMenu: null
     property var trackMenu: null    // shared Main.openTrackMenu(t, sx, sy)
     property var prompt: null       // PromptDialog instance

@@ -39,8 +39,10 @@ function indexOfKey(cells, key) {
 // it is. The disc and the plain play button are one element with a knob, so
 // they answer the same here and differently above.
 // A title without its artist is the Title element; with one, Title + artist.
+// a button's kind: its id, less the "#n" a duplicate is given on load
+function buttonId(c) { return String(c && c.id || "").split("#")[0] }
 function elementKey(c) {
-    return c.type === "button" ? "button:" + c.id
+    return c.type === "button" ? "button:" + buttonId(c)
          : c.type === "playdisc" ? "play"
          : c.type === "title" && c.artist === "none" ? "title:only"
          : c.type
@@ -64,7 +66,7 @@ function cellLabel(c, registry) {
     const t = c.type || "spacer"
     if (t === "title" && c.artist === "none") return "Title"
     if (t !== "button") return CELL_LABELS[t] || t
-    const id = String(c.id || "")
+    const id = buttonId(c)
     if (BUTTON_LABELS[id] !== undefined) return BUTTON_LABELS[id]
     if (id.lastIndexOf("plugin:", 0) === 0 && registry)
         for (const b of registry.all()) if (b.pluginId + "." + b.id === id.slice(7)) return String(b.label)

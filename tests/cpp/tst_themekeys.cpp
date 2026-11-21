@@ -11,6 +11,15 @@
 // are read as text: the array is file-static and the QML is data.
 class TestThemeKeys : public QObject {
     Q_OBJECT
+    // the part key lists (ThemeParts.h), then the store that reads them
+    static QString storeSource() {
+        QString out;
+        for (const char* f : {"/src/core/ThemeParts.h", "/src/core/ThemeStore.cpp"}) {
+            QFile file(QStringLiteral(MELO_SOURCE_DIR) + QLatin1String(f));
+            if (file.open(QIODevice::ReadOnly)) out += QString::fromUtf8(file.readAll());
+        }
+        return out;
+    }
 
 private slots:
     void everyKeyQmlWritesIsAllowed() {
@@ -18,7 +27,7 @@ private slots:
 
         QFile store(root + "/src/core/ThemeStore.cpp");
         QVERIFY2(store.open(QIODevice::ReadOnly), "ThemeStore.cpp not readable");
-        const QString src = QString::fromUtf8(store.readAll());
+        const QString src = storeSource();
         const int from = src.indexOf(QStringLiteral("kAppearanceKeys[] = {"));
         QVERIFY2(from > 0, "kAppearanceKeys not found");
         const int to = src.indexOf(QStringLiteral("};"), from);
@@ -58,7 +67,7 @@ private slots:
         const QString root = QStringLiteral(MELO_SOURCE_DIR);
         QFile store(root + "/src/core/ThemeStore.cpp");
         QVERIFY(store.open(QIODevice::ReadOnly));
-        const QStringList allowed = quotedIn(QString::fromUtf8(store.readAll()),
+        const QStringList allowed = quotedIn(storeSource(),
                                              QStringLiteral("kAppearanceKeys[] = {"), QLatin1Char('}'));
         QVERIFY(allowed.size() > 10);
         QFile js(root + "/src/qml/components/appearance/elements.js");
@@ -93,7 +102,7 @@ private slots:
         const QString root = QStringLiteral(MELO_SOURCE_DIR);
         QFile f(root + "/src/core/ThemeStore.cpp");
         QVERIFY(f.open(QIODevice::ReadOnly));
-        const QStringList store = quotedIn(QString::fromUtf8(f.readAll()), QStringLiteral("kThemeParts[] = {"), QLatin1Char('}'));
+        const QStringList store = quotedIn(storeSource(), QStringLiteral("kThemeParts[] = {"), QLatin1Char('}'));
         QFile g(root + "/src/core/ThemeFormat.cpp");
         QVERIFY(g.open(QIODevice::ReadOnly));
         const QStringList format = quotedIn(QString::fromUtf8(g.readAll()), QStringLiteral("QStringList partKinds() {"), QLatin1Char('}'));
@@ -112,18 +121,18 @@ private slots:
             if (!f.open(QIODevice::ReadOnly)) return QString();
             return QString::fromUtf8(f.readAll());
         };
-        const QStringList store = quotedIn(read("/src/core/ThemeFormat.cpp"),
-                                           QStringLiteral("kSurfaceRoles[] = {"), QLatin1Char('}'));
-        const QStringList theme = quotedIn(read("/src/qml/style/Theme.qml"),
-                                           QStringLiteral("surfaceRoles: ["), QLatin1Char(']'));
-        QVERIFY2(store.size() >= 13, qPrintable("kSurfaceRoles parsed as " + store.join(",")));
-        QCOMPARE(theme, store);
+        // both read the role table: no list of surfaces is written out in either
+        QVERIFY(read("/src/qml/style/Theme.qml").contains(QStringLiteral("readonly property var surfaceRoles: tree.surfaces")));
+        QVERIFY(!read("/src/core/ThemeTree.cpp").contains(QStringLiteral("kSurfaceRoles")));
         const QString sw = read("/src/qml/components/SettingsWindow.qml");
         QVERIFY2(sw.contains(QStringLiteral("blendableKeys: Theme.surfaceRoles.concat(Theme.inkRoles)")),
                  "SettingsWindow keeps its own list of blendable keys instead of "
                  "reading Theme.surfaceRoles");
         // and every role has a colour property in Theme, for the plain readers
         const QString tq = read("/src/qml/style/Theme.qml");
+        // (the surfaces format 12 listed; a newer role is read through role())
+        const QStringList store = quotedIn(read("/src/core/ThemeFormat.cpp"), QStringLiteral("kSurfaceRoles[] = {"), QLatin1Char('}'));
+        QVERIFY(store.size() == 27);
         for (const QString& r : store)
             QVERIFY2(tq.contains(QStringLiteral("readonly property color %1: roleColour(\"%1\")").arg(r)),
                      qPrintable("Theme.qml has no colour property for role " + r));
@@ -160,7 +169,7 @@ private slots:
         const QString root = QStringLiteral(MELO_SOURCE_DIR);
         QFile f(root + "/src/core/ThemeStore.cpp");
         QVERIFY(f.open(QIODevice::ReadOnly));
-        const QString src = QString::fromUtf8(f.readAll());
+        const QString src = storeSource();
         const QStringList all = quotedIn(src, QStringLiteral("kAppearanceKeys[] = {"), QLatin1Char('}'));
         QMap<QString, int> seen;
         for (const char* table : {"kWindowKeys[] = {", "kTypeKeys[] = {", "kSurfacesKeys[] = {",
@@ -269,7 +278,7 @@ private slots:
         const QString root = QStringLiteral(MELO_SOURCE_DIR);
         QFile store(root + "/src/core/ThemeStore.cpp");
         QVERIFY2(store.open(QIODevice::ReadOnly), "ThemeStore.cpp not readable");
-        const QString src = QString::fromUtf8(store.readAll());
+        const QString src = storeSource();
 
         const int kf = src.indexOf(QStringLiteral("kSizeKeys[] = {"));
         QVERIFY2(kf > 0, "kSizeKeys not found");
