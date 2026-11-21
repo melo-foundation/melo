@@ -45,7 +45,9 @@ Item {
             verify(band !== null)
             const row = find(band, isRow)
             verify(row !== null)
-            wait(400)   // the band's open animation
+            // the band's open animation ends at openH, then the row lays out
+            tryVerify(() => band.height === band.openH, 5000)
+            verify(waitForPolish(main, 5000))
             const field = find(band, it => it.themeScope === "search.field")
             const fs = faces(row, [])
             verify(fs.length > 0)

@@ -44,6 +44,8 @@ QString localPath(const QString& ref);
 // The folder holding a theme's pictures, `<themes>/<id>`; empty for an id that
 // is not a plain file name.
 QString assetDir(const QString& themesDir, const QString& id);
+// an id that names one file or folder: no separators, no leading dot
+bool plainId(const QString& id);
 // Relative references as file:// URLs into `dir`, and back.
 QJsonObject resolved(const QJsonObject& theme, const QString& dir);
 QJsonObject relativized(const QJsonObject& theme, const QString& dir);

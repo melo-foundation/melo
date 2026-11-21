@@ -117,9 +117,13 @@ QString localPath(const QString& ref) {
     return {};
 }
 
-QString assetDir(const QString& themesDir, const QString& id) {
+bool plainId(const QString& id) {
     static const QRegularExpression plain(QStringLiteral("^[A-Za-z0-9_-][A-Za-z0-9._-]*$"));
-    if (themesDir.isEmpty() || !plain.match(id).hasMatch()) return {};
+    return plain.match(id).hasMatch();
+}
+
+QString assetDir(const QString& themesDir, const QString& id) {
+    if (themesDir.isEmpty() || !plainId(id)) return {};
     return themesDir + QLatin1Char('/') + id;
 }
 

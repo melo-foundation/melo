@@ -1,0 +1,47 @@
+{
+  "id": "rows-test",
+  "name": "Rows",
+  "height": 77,
+  "pad": 12,
+  "vcenter": true,
+  "vOffset": 2,
+  "rowGap": 4,
+  "rows": [
+    {
+      "height": 28,
+      "gap": 8,
+      "cells": [
+        {
+          "type": "thumb",
+          "w": 48,
+          "h": 28
+        },
+        {
+          "type": "title",
+          "flex": 1,
+          "lines": 2
+        }
+      ]
+    },
+    {
+      "height": 24,
+      "gap": 8,
+      "cells": [
+        {
+          "type": "play",
+          "size": 22
+        },
+        {
+          "type": "scrub",
+          "flex": 1,
+          "h": 24
+        },
+        {
+          "type": "button",
+          "id": "queue",
+          "gap": -1
+        }
+      ]
+    }
+  ]
+}

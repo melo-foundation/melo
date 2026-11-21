@@ -81,11 +81,24 @@ Rectangle {
             fill.lineHeightPx = 0
             probe.coarse = false
             Theme.clock = 0
-            wait(40)
         }
         function cleanupTestCase() { Theme.held = false }
-        function field() { wait(40); return grabImage(probe) }
-        function picture() { wait(40); return grabImage(scene) }
+        // the picture once two grabs an event turn apart agree
+        function settled(item) {
+            wait(0)
+            let last = grabImage(item)
+            for (let i = 0; i < 50; ++i) {
+                wait(i < 5 ? 0 : 10)
+                const img = grabImage(item)
+                if (img.equals(last)) return img
+                last = img
+            }
+            fail("the picture never settled")
+        }
+        function field() { return settled(probe) }
+        function picture() { return settled(scene) }
+        // under the running clock no two grabs agree
+        function live() { wait(40); return grabImage(scene) }
         function distance(image, x, y) { return (image.red(x, y) / 255 + image.green(x, y) / 65025) * 32 }
         function delta(a, b, x, y) {
             return Math.abs(a.red(x, y) - b.red(x, y)) + Math.abs(a.green(x, y) - b.green(x, y))
@@ -111,8 +124,7 @@ Rectangle {
         }
         // A mask finer than its field is read as each texel's area.
         function test_a_finer_mask_gives_its_edge_to_the_sub_pixel() {
-            wait(80)
-            const im = grabImage(slantProbe)
+            const im = settled(slantProbe)
             const a = 20 * Math.PI / 180
             let n = 0, sum = 0
             for (let y = 10; y < 110; ++y) for (let x = 10; x < 150; ++x) {
@@ -240,14 +252,13 @@ Rectangle {
                 verify(Theme.anyAnimated)
                 Theme.held = false
                 tryVerify(() => Theme.clock > 0.05, 1000, "the shared clock starts without opening a picker")
-                const first = picture()
-                wait(600)
-                verify(!first.equals(picture()), "the effect moves under the real animation clock")
+                const first = live()
+                tryVerify(() => !first.equals(live()), 600, "the effect moves under the real animation clock")
                 fill.params = ({ speed: 0, scale: 1, angle: 0, colours: [] })
-                const still = picture(), time = Theme.clock
+                const still = live(), time = Theme.clock
                 wait(160)
-                verify(Theme.clock > time, "other moving styles can keep the clock running")
-                verify(still.equals(picture()), "zero speed freezes this material independently")
+                verify(Theme.clock - time < 0.001, "with no moving layer on screen the clock stands")
+                verify(still.equals(live()), "zero speed freezes this material independently")
             } finally {
                 Theme.held = true
                 if (previous === undefined) delete Theme.p.text

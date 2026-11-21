@@ -81,7 +81,7 @@ class ThemeStore : public QObject {
 public:
     explicit ThemeStore(SettingsStore* settings, QObject* parent = nullptr);
     // Built-in themes with pictures: <dir>/<id>/theme.json, pictures beside it,
-    // its "layouts" built in too. Call before the settings load.
+    // its "bars" (an older file's "layouts") built in too. Call before the settings load.
     void addBundledThemes(const QString& dir);
     // a theme's preview tile, {key, png}, into its export; and a tile an
     // import brought, handed on under the theme's new id
@@ -225,11 +225,15 @@ public:
     Q_INVOKABLE bool isBuiltInLayout(const QString& id) const;
     bool anyLayoutOverride() const;
     bool storedLayoutOverride(const QString& slot) const;   // any, identical ones included
+    QVariantMap storedEdit(const QString& slot) const;       // as stored, before stackLayout
+    QVariantList storedEdits() const;                        // ui.barEdits and ui.layoutOverrides, to compare
+    QVariantMap editsPatch(const QVariantMap& bySlot) const; // the ui patch writing these slots' edits
     QString slotLayoutId(const QString& slot) const;        // the id the slot names now
     QString themeSlotLayoutId(const QString& slot) const;   // the id the worn theme names
     // A slot's unsaved layout: arranging edits a document that no file holds,
-    // kept in ui.layoutOverrides by slot, until Save writes it. As Custom is
-    // for a theme.
+    // kept in ui.barEdits by slot, until Save writes it. As Custom is for a
+    // theme. An older melo's ui.layoutOverrides entry is read while barEdits
+    // has none, and every write empties it.
     Q_INVOKABLE QVariantMap layoutOverride(const QString& slot) const;
     // An override identical to the layout the slot names counts as none.
     Q_INVOKABLE bool hasLayoutOverride(const QString& slot) const;
@@ -623,7 +627,7 @@ private:
     QJsonObject rawPalette() const;
     // the inline values of the three slots' documents, and the registered ones, by key
     QHash<QString, QJsonValue> inline_, previewInline_;
-    // what refreshInline last read: the slots' ids, ui.layoutOverrides and themesGen_
+    // what refreshInline last read: the slots' ids, their stored edits and themesGen_
     QStringList inlineIds_;
     QVariant inlineOver_;
     quint64 inlineGen_ = ~quint64(0);

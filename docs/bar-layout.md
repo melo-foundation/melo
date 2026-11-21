@@ -1,6 +1,6 @@
 # Bar layout
 
-A bar layout is a JSON document of rows of cells. The theme settings `barMain`, `barNp` and `barMini` each name one by id; defaults `rows`, `centre`, `rows`. An unknown id draws `rows`. Built in: `rows` `centre` `strip` `ministrip`.
+A bar layout is a layout (`docs/layout.md`) drawn by the player bar. The theme settings `barMain`, `barNp` and `barMini` each name one by id; defaults `rows`, `centre`, `rows`. An unknown id draws `rows`. Built in: `rows` `centre` `strip` `ministrip`.
 
 `centre`'s narrow variant follows **Centre scrub bar**: **Window edge** always uses it, **Under the controls** never does, **Auto** uses it by width in the main window and never in the mini player.
 
@@ -13,74 +13,71 @@ Edits stay unsaved (Custom) until **Save** or **Save as**. Keep an edited built-
 
 ```json
 {
-  "id": "my-strip", "name": "My strip", "height": 56, "pad": 12, "vcenter": true,
-  "rows": [
-    { "height": 24, "gap": 6, "cells": [
-      { "type": "thumb", "w": 40, "h": 24, "gap": 8 },
-      { "type": "title", "flex": 1, "lines": 1, "gap": 8 },
-      { "type": "prev", "size": 24, "glyph": 15, "gap": 16 },
-      { "type": "play", "size": 24, "glyph": 15, "centre": true, "gap": 8 },
-      { "type": "next", "size": 24, "glyph": 15, "gap": 8 },
-      { "type": "scrub", "flex": 1, "h": 20, "track": 3, "hover": 6, "gap": 14 },
-      { "type": "time", "minWidth": 500, "gap": 8 },
-      { "type": "button", "id": "eq", "gap": 14 },
-      { "type": "button", "id": "queue" },
-      { "type": "button", "id": "vis", "mini": true } ] } ]
+  "id": "my-deck", "name": "My deck", "height": 77, "dir": "across", "gap": 12, "padLeft": 12, "padRight": 12,
+  "items": [
+    { "type": "panel", "dir": "down", "gap": 2, "width": "fill", "look": "panel", "shape": "round", "pad": 6,
+      "items": [
+        { "type": "title", "lines": 1, "artist": "none", "width": "fill" },
+        { "type": "artist" },
+        { "type": "scrub", "width": "fill", "h": 12, "track": 3 } ] },
+    { "type": "panel", "dir": "across", "gap": 8,
+      "items": [
+        { "type": "prev", "size": 24 },
+        { "type": "play", "size": 28 },
+        { "type": "next", "size": 24 } ] },
+    { "type": "volume", "w": 90 },
+    { "type": "button", "id": "vis", "mini": true }
+  ]
 }
 ```
 
 ## Document
 
+The document is the root container (`docs/layout.md`), with these keys of its own:
+
 | key | value | default |
 |---|---|---|
+| `id` | the layout's id | — |
+| `name` | the name the layout menu shows | — |
 | `height` | px, min 24 | 77 |
-| `pad` | px, left and right, plus the theme's player inset | 12 |
-| `padLeft` `padRight` | px, one side; overrides `pad` | `pad` |
-| `top` | px above the first row, plus the theme's player top inset | 0 |
-| `vcenter` | bool, centre the rows vertically | false |
-| `vOffset` | px, with `vcenter` | 0 |
-| `rowGap` | px between rows | 4 |
-| `rows` | list of rows | — |
-| `variants` | list of `{ "maxWidth", "height", "top", "rows" }`; the first whose `maxWidth` is wider than the bar replaces `rows`, `height` and `top` | — |
+| `variants` | as `docs/layout.md`; a variant's `height` is the bar's height while it is drawn | — |
 
-`maxWidth`: px, or `"narrow"` (820).
+The bar is `height` tall, and at least its root's fit. In a `down` root, outside the arranger, each child container with no `items` and no `look` gives up its `maxH` (else its px `height`) and the gap before it.
 
-## Row
+`maxWidth: "narrow"` is 820.
+
+## Child keys of the bar
+
+Every key in *Child* of `docs/layout.md`, plus:
 
 | key | value | default |
 |---|---|---|
-| `height` | px, the most the row grows to; a row whose cells have no height (only spacers) is this tall | 24 |
-| `gap` | px between cells | 8 |
-| `pad` | px, left and right, this row; the theme's inset is not added | the document's |
-| `padLeft` `padRight` | px, one side; overrides `pad` | `pad` |
-| `padTop` `padBottom` | px above / below the cells, counted inside `height` | 0 |
-| `at` | `bottom`: row sits on the bar's bottom edge, full bar height; its cells are centred `(height − padTop + padBottom) / 2` above the bar's bottom edge when the tallest cell + `padTop` + `padBottom` ≥ `height` | — |
-| `cells` | list of cells, left to right | — |
-
-A file's row `role`/`ink` and cell `backing*` load as panels.
-
-## Cell: any type
-
-| key | value | default |
-|---|---|---|
-| `type` | see below | `spacer` |
-| `flex` | share of the row's leftover width | 0 |
-| `maxW` | px, widest the cell is drawn | none |
-| `centre` | bool, one per row; the cell sits at the row's middle and the cells on each side pack against it; a side with a `flex` cell fills its half | false |
-| `gap` | px before the cell | the row's `gap` (0 at a row edge) |
-| `gapAfter` | px after the cell | 0 |
-| `minWidth` | px; a bar narrower than this hides the cell | — |
-| `dy` | px, vertical nudge | 0 |
 | `mini` | bool, shown in `barMini` only | false |
 
+A `reach: "edges"` child takes no part in the bar's height. Its mask is the bar's window corner radius.
+
+## Runtime padding
+
+The root's padding is the document's plus these:
+
+| side | added |
+|---|---|
+| left, right | the theme's `insets.player` side (`insets.miniPlayer` in the mini player) + a floating card's inset + the window shape's cut |
+| top, bottom | a floating card's inset + the window shape's cut |
+| top, bottom, kept | the theme's `insets.player` top and bottom (`insets.miniPlayer` in the mini player), as `keepTop` and `keepBottom` |
+
+`reach: "sides"` and `reach: "edges"` children ignore the root's side padding, these terms included.
+
 ## Cell types
+
+The bar's registry: `src/qml/components/BarLeaf.qml` builds every `type` here; any other `type` draws a `spacer`.
 
 | type | keys | defaults |
 |---|---|---|
 | `thumb` | `w` `h` `r` | 48 · 28 · 2 |
 | `title` | `lines` 1 or 2 · `artist` `none` to hide · `size` · `skeleton` bool, placeholder bars with no track | 2 · shown · 13 (2 lines), 12 (1 line) · true |
-| `artist` | `size` · `w`, px; unset, as wide as the name. Takes the panel's `text` | 11 · — |
-| `prev` `play` `next` | `size` · `glyph` · `disc` bool · `face` the disc · `faceHover` on hover · `facePress` held where the theme presses · `glyphInk` the glyph's ink on a disc · `w` `h` a disc's pill, or a framed key's width and height (`w` alone keeps `size` high). `face` `faceHover` `facePress` `glyphInk`: a palette key, or inline as a panel's `look` | 28 · round(0.62 × size) · false · `accent` · `<face>Hover`; without one, the face's colours 12% lighter on a dark window, 12% darker on a light one · `<face>Press` (`accentPress` for `accent`), else the hover · `textOnAccent` · square |
+| `artist` | `size` · `w`, px; unset, as wide as the name. Takes its container's `text` | 11 · — |
+| `prev` `play` `next` | `size` · `glyph` · `disc` bool · `face` the disc · `faceHover` on hover · `facePress` held where the theme presses · `glyphInk` the glyph's ink on a disc · `w` `h` a disc's pill, or a framed key's width and height (`w` alone keeps `size` high). `face` `faceHover` `facePress` `glyphInk`: a palette key, or inline as a container's `look` | 28 · round(0.62 × size) · false · `accent` · `<face>Hover`; without one, the face's colours 12% lighter on a dark window, 12% darker on a light one · `<face>Press` (`accentPress` for `accent`), else the hover · `textOnAccent` · square |
 | `playdisc` | as `play`, with `disc: true` | |
 | `scrub` | `w` · `fitMax` `fitMargin` (width = min(bar − 2 × fitMargin, fitMax)) · `h` · `track` · `hover` · `radius` (ignored under a square-scrubber theme) · `bubble` · `edge` bool, track on the cell's bottom edge · `glide` · `trackRole` | 200 · — / 0 · 24 · 6 · track + 2 · round, 0 with `edge` · true · false · false · `scrubberTrack` |
 | `elapsed` `total` `countdown` | `size` | 11 |
@@ -88,59 +85,125 @@ A file's row `role`/`ink` and cell `backing*` load as panels.
 | `button` | `id` (required): `library` `radio` `eq` `queue` `vis` `shuffle` `lyrics` `mini` `download` `link` `like` `dislike` (signed in only) `channel` `subscribe` `plugin:<pluginId>.<id>` · `size` | — · 22 |
 | `spacer` | `w` | 0 |
 | `volume` | `w` | 90 |
-| `panel` | see *Panel* | |
+| `panel` | a container: `docs/layout.md` | |
 
-## Panel
-
-| key | value | default |
-|---|---|---|
-| `type` | `"panel"` | |
-| `look` | a palette key, or inline: `"#rrggbb[aa]"`, an entry object (`colour`+`tint`, `layers`, `source`, `params`, `effect`) | none: draws nothing |
-| `shape` | `rect` · `round` · `stadium` · `circles` | `rect` |
-| `corners` | px, with `round` | the theme's control radius |
-| `inset` · `insetTop` `insetRight` `insetBottom` `insetLeft` | px the look stands in from the panel's edges; negative reaches past them; with `circles`, `inset` only: negative grows each circle | 0 |
-| `neck` `drop` `tail` | px, with `circles`: radius of the join between two circles · how far the look extends below the cells, negative raises it · how far it extends right of the last cell | 1.5 × larger radius · 0 · 0 |
-| `pad` · `padTop` `padRight` `padBottom` `padLeft` | px between the panel's edge and its rows | 0 |
-| `text` | an ink: a palette key, or inline as `look` | the enclosing panel's |
-| `rows` | rows as the document's (`height` `gap` `pad*` `at` `cells`); `at: "bottom"` sits on the panel's bottom edge, the panel's height inside its padding | `[]` |
-| `rowGap` | px between rows | 4 |
-| `w` | px, the panel's width when not `flex` | its rows' |
-| `h` | px, or `"fill"`: as tall as its row (an edge row: the bar), no say in the row's height | its rows' |
-
-Plus every key in *Cell: any type*. A string starting `#` is inline; any other string is a palette key. An inline `tint` the theme lacks draws the value's `colour`. A panel takes no room while none of its cells is shown; one with no cells and a `look` takes its size. `text` reaches `title`, `artist` and the times unless the theme sets their ink for that cell's scope (`textDim@bar.artist`).
-
-A place in a document is `{ "p": [[r, c], …], "r", "c" }`: `p` the panels from the top by row and cell index, then the row and cell inside the last one; `"p": []` for a top-level cell.
+A container's `text` reaches `title`, `artist` and the times unless the theme sets their ink for that cell's scope (`textDim@bar.artist`).
 
 ## Files
 
-`~/.config/melo/presets/layout/<id>.json` (`$MELO_CONFIG_DIR/presets/layout/` when set): `{ "id", "name", "kind": "layout", "body": <document> }`. A file with an empty `id` is skipped. An `id` equal to a built-in's draws the built-in. Restart melo to load a file copied in by hand.
+| | written (format 13) | read (older) |
+|---|---|---|
+| saved layout | `~/.config/melo/presets/bar/<id>.json`: `{ "id", "name", "kind": "layout", "format": 13, "doc": <document> }`; pictures in `presets/bar/<id>/` | `presets/layout/<id>.json` with `body`, while no `presets/bar/` file has its id |
+| unsaved edit | `ui.barEdits[<slot>]` in `settings.v2.json`; each write sets `ui.layoutOverrides[<slot>]` to `{}` | `ui.layoutOverrides[<slot>]`, while `ui.barEdits` has no entry for the slot |
+| theme file | `version` 13; its custom layouts under `bars` | `layouts` |
+| export | `.json`, or `.melolayout` (the file as `theme.json` plus its pictures) when the layout names a picture: `format` 13 and `doc` | `body` |
 
-`presets/layout/<id>/` holds the layout's pictures; the file names them relative to it (`pictures/p.png`).
+`$MELO_CONFIG_DIR` replaces `~/.config/melo` when set. A file with an empty `id` is skipped. An `id` equal to a built-in's draws the built-in. Restart melo to load a file copied in by hand. A file names its pictures relative to its folder (`pictures/p.png`).
 
-**Import** takes a file with `"kind": "layout"` and a non-empty `body`, or an archive of that file as `theme.json` with its pictures, and gives it a new id. A file's relative pictures are read from beside it. **Export** writes the file, or an archive when the layout names a picture. An archive passes the checks a `.melotheme` passes.
+Delete removes the `presets/bar/` file, the `presets/layout/` file and both picture folders.
 
-| arranger control | shown |
-|---|---|
-| Reset | slot differs from the theme's own |
-| Export…, Import… | layout menu |
-| Bar height, Pad, Row gap, Top, Centre rows | always; Bar height and Top are the narrow variant's under a narrow window. Bar height keeps edge rows' distance from the bar's bottom |
-| Look | a panel picked: its key, `Own` (inline) or `None`; opens the colour picker |
-| Shape | a panel picked: `Box` `Rounded` `Pill` `Circles` (`rect` `round` `stadium` `circles`) |
-| Corners | a `Rounded` panel picked: 0–24 |
-| Inset | a panel picked: −24–24, writes `inset` and clears the four sides |
-| Padding | a panel picked: 0–32, writes `pad` and clears the four sides |
-| Text | a panel picked: an ink, as Look |
-| Height | a panel picked, under More: `Fit` (no `h`), `Fill` (`h: "fill"`) |
-| Inset top/right/bottom/left, Pad top/right/bottom/left | a panel picked, under More |
-| Neck, Drop, Tail | a `Circles` panel picked, under More |
-| Row N, Add row, Remove row | a panel picked, under More: each inner row's knobs; Remove row on an empty inner row |
-| Face, Hover, Press, Glyph | a `prev` `play` `playdisc` `next` cell picked: `face` `faceHover` `facePress` `glyphInk`, as Look |
-| Tab / Shift+Tab | next / previous element under the pointer, or in order |
+**Import** takes a `.json` with `"kind": "layout"` and a `doc` or a `body`, or a `.melolayout`, and gives it a new id. A file's relative pictures are read from beside it. An archive passes the checks a `.melotheme` passes.
+
+Once `presets/bar/<id>.json` exists, an older build's edits to `presets/layout/<id>.json` are ignored. Once `ui.barEdits` has a slot, an older build's edits to `ui.layoutOverrides[<slot>]` are ignored. Alpha 4.3 draws its default bar for a slot that names a format-13 layout, and refuses to import a format-13 file without a message.
+
+## Arranger
+
+Drag an element from the shelf onto the bar to add it; drag an item off the bar onto the arranger to remove it. Click an item to pick it; click the bar's bare ground to pick the bar. A `fill` item dropped into a `fit` container makes each enclosing container on that axis `fill` too. Under a narrow window the arranger edits the variant in force, given a copy of the document's `items` when it has none; Save writes both.
+
+Drop within 8 px (times the interface size) of a stack's edge to put the item beside that stack. Where stacks share that edge, the band nearest the edge reaches the outermost stack. A container whose inner area an `edges` child covers takes no drop.
+
+| control | shown | writes |
+|---|---|---|
+| Reset | the slot differs from the theme's own | — |
+| Undo | always | — |
+| Layout menu | always: Theme's own, the saved layouts, Export…, Import… | — |
+| Bar height 24–160 | always | `height`; the variant's under a narrow window |
+| Shelf | always: every cell type, each button, Stack, Spacer | Stack adds `{ "type": "panel", "dir": "across", "items": [] }` |
+| Direction `Across` `Down` | a container picked, the bar included | `dir` |
+| Gap 0–32 | a container | `gap` |
+| Padding 0–32 | a container | `pad`; clears the four sides |
+| Align `Start` `Centre` `End` `Stretch` | a container | `align` |
+| Size `Fit` `Fill` `Fixed`, Fixed 0–400 | any item but the bar | `width` in an `across` container, `height` in a `down` one; Fixed starts at the length drawn |
+| Look | a container but the bar: a key, `Own` (inline) or `None`; opens the colour picker | `look` |
+| Shape `Box` `Rounded` `Pill` `Circles` | a container but the bar | `shape`: `rect` `round` `stadium` `circles` |
+| Corners 0–24 | a `Rounded` container | `corners` |
+| Inset −24–24 | a container but the bar | `inset`; clears the four sides |
+| Text | a container but the bar: an ink, as Look | `text` |
+| Art 16–96 · Art height 12–96 · Corners 0–48 | a `thumb` | `w` (and `h` = w × 28 / 48) · `h` · `r` |
+| Text size 9–18 · Artist `Below` `Inline` `None` | a `title` | `size` · `lines` 2, `lines` 1, `artist: "none"` |
+| Max width 0–800 | a `title` or `artist` | `maxW`; 0 clears it |
+| Key size 18–40 · Glyph size 8–32 · Disc `On` `Off` | a `prev` `play` `playdisc` `next`; Disc not on `playdisc` | `size` · `glyph` · `disc` |
+| Face · Hover · Press · Glyph | a `prev` `play` `playdisc` `next` | `face` · `faceHover` · `facePress` · `glyphInk`, as Look |
+| Disc width 0–96 · Disc height 0–64 | a key with a disc | `w` · `h` |
+| Track 2–16 · Height 4–40 · Hover 0–24 · Corners 0–12 · Bubble · Own width 80–600 | a `scrub` | `track` · `h` · `hover` · `radius` · `bubble` · `w` |
+| After the elapsed `Total` `Countdown` | a `time` | `second` |
+| Button size 16–32 | a `button` | `size` |
+| Text size 9–16 | `elapsed` `total` `countdown` `time` `artist` | `size` |
+| Spacer 0–240 | a `spacer` | `w` |
+| Length 40–240 | a `volume` | `w` |
+| More | something picked | — |
+| Pad top/right/bottom/left 0–32 | More, a container | `padTop` `padRight` `padBottom` `padLeft` |
+| Pack `Start` `Centre` `End` | More, a container | `justify` |
+| Offset −16–16 | More, a container with Pack `Centre` | `offset` |
+| Cross `Fit` `Fill` `Fixed` | More, any item but the bar | `height` in an `across` container, `width` in a `down` one |
+| Edge `Off` `Sides` `On` | More, a child of the bar; `Sides` only under a `down` bar | `reach`: none, `"sides"`, `"edges"` |
+| Centre `On` `Off` | More, a child of an `across` container | `centre`; clears its siblings' |
+| Gap before 0–40 · Gap after 0–40 | More, any item but the bar | `gapBefore` · `gapAfter` |
+| Hide under 0–1200 | More, any item but the bar | `minWidth`; 0 clears it |
+| Vertical offset −12–12 | More, any item but the bar | `dy` |
+| Skeleton `On` `Off` | More, a `title` | `skeleton` |
+| Inset top/right/bottom/left −24–24 | More, a container but the bar | `insetTop` `insetRight` `insetBottom` `insetLeft` |
+| Neck 0–240 · Drop −16–32 · Tail 0–96 | More, a `Circles` container | `neck` · `drop` · `tail` |
+| Tab / Shift+Tab | the items under the pointer, innermost first, out to the bar, with "N of M"; off the bar, every item in order | — |
+| ← → in an `across` stack · ↑ ↓ in a `down` stack | something picked | moves it one place, one Undo step each; past either end, beside its stack in the container around it |
 
 ## Adding a cell type
 
-1. Add `src/qml/components/barcells/<Name>Cell.qml` with `required property var host` (the `BarCell`; read keys from `host.doc`), setting `implicitWidth` and `implicitHeight`.
-2. In `src/qml/components/BarCell.qml`, add a `Component` for it and a case in the `sourceComponent` ternary.
+1. Add `src/qml/components/barcells/<Name>Cell.qml` with `required property var host` (the `BarLeaf`; read keys from `host.doc`), setting `implicitWidth` and `implicitHeight`.
+2. In `src/qml/components/BarLeaf.qml`, add a `Component` for it and a case in the `sourceComponent` ternary.
 3. Add it to `elements` in `src/qml/components/BarArrange.qml`, and a case in `defaultCell` if a new cell needs keys set.
 4. Add a row to the cell-type table above.
-5. Add a test in `tests/qml/tst_barlayout.qml` if it lays out differently from a spacer. A cell that builds rows of its own (`PanelCell`) sets `ready` until they are laid and has `finish()`; `BarCell` waits for the one and calls the other.
+5. Add a test in `tests/qml/tst_barlayout.qml` if it lays out differently from a spacer.
+
+## Older layouts
+
+A document with `"rows"` (format 12 and older) converts to a stacked document on load, in memory. The file changes only when it is saved. A document with `items` and no `"rows"` loads unchanged.
+
+Rows' looks first become containers:
+
+| older | converts to |
+|---|---|
+| a run of cells with the same `backing` | a `panel` round them: `look` = `backing`; `shape` = `backingShape` when `rect` `round` `stadium`, else `circles`; `corners` = `backingRadius`; `inset` = −`backingPad`; on a box shape `insetRight` = −(`backingPad` + `backingTail`), `insetBottom` = −(`backingPad` + `backingDrop`); on `circles` `neck` `drop` `tail` = `backingNeck` `backingDrop` `backingTail` |
+| a row with `role` or `ink` | a `panel` with `flex: 1` round its cells: `look` = `role`, `text` = `ink`, `shape: "round"` and `corners` = `radius` (`radius` 0 or unset: `rect`), `insetTop`… = `roleTop`…; on an edge row the panel is `h: "fill"` |
+
+Then, at each level (the document, each variant, each panel); px in document units. A length or weight written as a string (`"30"`) reads as its number.
+
+1. **Cells:** `flex: n` → `width: "fill"` (`weight: n` when n ≠ 1); `gap` → `gapBefore` (a negative `gap` is dropped); a panel's `w: n` → `width: n`, `h: "fill"` → `height: "fill"`, `h: n` → `height: n`.
+2. **A stacked row** → `{ "type": "panel", "dir": "across", "gap": <gap, 8>, "maxH": <height, 24>, "padTop", "padBottom", "items" }`; a negative `padTop` or `padBottom` is 0. At the root, a row with its own `pad`, `padLeft` or `padRight` gets `reach: "sides"` and both `padLeft` and `padRight` (a side it does not set takes the document's). In a panel, a row keeps the side pads it sets.
+3. **The document:** `rowGap` (4) → `gap`; `padLeft` `padRight` (`pad`, 12) written out; `top` → `padTop`; `vcenter` → `justify: "centre"`; `vOffset` → `offset`; `id` `name` `height` kept. One stacked row with `vcenter`, no `vOffset`, no edge row and no row pads → `dir: "across"` holding that row's cells with the row's `gap`. Otherwise `dir: "down"` holding rule-2 children.
+4. **Edge rows** (`at: "bottom"`) of a level → one `down` group after the stacked rows. At the root the group is `reach: "edges"`, `height: "fill"`, `justify: "end"`. In a panel, the panel is `dir: "down"`: `justify: "end"` with edge rows only, else its stacked rows, a `{ "type": "spacer", "height": "fill" }`, then the group.
+   - A row's line sits `d = (height − padTop + padBottom) / 2` above the level's bottom.
+   - Each row is a band `{ "type": "panel", "dir": "across", "gap": <gap, 8>, "padLeft", "padRight", "height": h, "items" }`; the side pads are the row's own, else the level's (the document's at the root, 0 in a panel).
+   - `h` is the smaller distance to a neighbouring line; one band, and the lowest band at most, `2d`.
+   - `h` is trimmed to put the band's top and bottom on whole pixels: even when `d` is whole, odd when `d` is a half; at least 2 (even) or 1 (odd).
+   - Bands run top to bottom by their top edge. Each band's `gapBefore` = the band above's bottom − its own top; the group's `padBottom` = the lowest band's bottom.
+   - A band whose bottom falls below the level's bottom stands on it; the group's `padBottom` is at least 0.
+   - A row with `padTop + padBottom < height` → a band `height: "fit"`, `maxH: height − padTop − padBottom`, standing on `padBottom`; with cells all `h: "fill"` panels, `height: height − padTop − padBottom`.
+5. **A full-height panel** (`h: "fill"`, every row of it an edge row) as each cell of a root edge row: its rows' lines join the level's, raised by the panel's `padBottom`.
+   - The panel becomes one `down` container (`width: "fill"`, its look keys kept) holding its own bands, inside an across band with the outer row's side pads.
+   - Its look gets `insetTop` = its `insetTop` − (document `height` − its bands' top) and `insetBottom` = its `insetBottom` − its bands' bottom.
+   - An outer band whose line falls inside the panel's span and whose side pads equal the panel row's moves into the panel, its side pads less the row's and the panel's. An outer band with other side pads stays outside with a negative `gapBefore`.
+   - Several in one row share one across band, the height of their spans together, and no outer band moves into them. Each keeps its own `width`, is `height: "fill"`, `justify: "end"`, `padBottom` = its bands' bottom − the shared band's bottom, its insets taken against the shared band.
+6. **A root edge row with a full-height panel** (`h: "fill"`) that is not rule 5 → a band the document's `height` tall, first in the group, left out of rule 4's neighbour distances.
+7. **Panels** (format 12 `rows` in a cell): one stacked row → `dir: "across"`, the row's `gap`, the row's pads added to the panel's, `maxH` = row `height` + the panel's `padTop` + `padBottom` (none when the panel has its own height; `height` when the row's cells are all `h: "fill"` panels). Several rows, or an edge row → `dir: "down"`, `gap` = `rowGap` (4), the rows by rules 2 and 4. Look keys unchanged.
+8. **Variants:** converted as the document, with their own `height` and `top` (else the document's) and the document's `pad`, `rowGap`, `vcenter` and `vOffset`; `maxWidth` kept. A root `justify`, `offset` or `padTop` the document has and the variant lacks is written into the variant as `"start"`, 0, 0, also into a variant written with `items`.
+
+Not exact (each draws differently from format 12):
+
+- An edge row without its own side pads loses the theme inset, card inset and window-cut terms on its sides; so does the unset side of a root row with one side pad.
+- A rule-4 `fit` band that is not its group's only band.
+- Rule 5's look reach holds while the bar is its document's `height`.
+- Rule 6: the band's other cells centre in the whole bar, not on the row's line.
+- `vcenter` with `top`: the stack centres with `padTop` inside the room.
+- An `across` root centres each cell in the room, not the row; this differs when the tallest cell does not fit.
+- A `fill` cell's own height counts toward its row's height when the row has other cells.

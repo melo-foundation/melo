@@ -1,0 +1,428 @@
+{
+    "centre": {
+        "height": 77,
+        "id": "centre",
+        "name": "Centre",
+        "pad": 12,
+        "rowGap": 8,
+        "rows": [
+            {
+                "cells": [
+                    {
+                        "id": "library",
+                        "size": 24,
+                        "type": "button"
+                    },
+                    {
+                        "id": "radio",
+                        "size": 24,
+                        "type": "button"
+                    },
+                    {
+                        "gap": 26,
+                        "glyph": 17,
+                        "size": 28,
+                        "type": "prev"
+                    },
+                    {
+                        "centre": true,
+                        "gap": 12,
+                        "glyph": 17,
+                        "size": 28,
+                        "type": "play"
+                    },
+                    {
+                        "gap": 12,
+                        "glyph": 17,
+                        "size": 28,
+                        "type": "next"
+                    },
+                    {
+                        "gap": 26,
+                        "id": "eq",
+                        "size": 24,
+                        "type": "button"
+                    },
+                    {
+                        "id": "queue",
+                        "size": 24,
+                        "type": "button"
+                    },
+                    {
+                        "id": "vis",
+                        "mini": true,
+                        "size": 24,
+                        "type": "button"
+                    }
+                ],
+                "gap": 6,
+                "height": 28
+            },
+            {
+                "cells": [
+                    {
+                        "flex": 1,
+                        "type": "spacer"
+                    },
+                    {
+                        "size": 11,
+                        "type": "elapsed"
+                    },
+                    {
+                        "fitMargin": 114,
+                        "fitMax": 532,
+                        "h": 22,
+                        "hover": 7,
+                        "track": 4,
+                        "type": "scrub"
+                    },
+                    {
+                        "size": 11,
+                        "type": "total"
+                    },
+                    {
+                        "flex": 1,
+                        "type": "spacer"
+                    }
+                ],
+                "gap": 8,
+                "height": 22
+            }
+        ],
+        "top": 2,
+        "variants": [
+            {
+                "height": 56,
+                "maxWidth": "narrow",
+                "rows": [
+                    {
+                        "cells": [
+                            {
+                                "gap": 2,
+                                "minWidth": 431,
+                                "sep": "  /  ",
+                                "type": "time"
+                            },
+                            {
+                                "flex": 1,
+                                "gap": 0,
+                                "type": "spacer"
+                            },
+                            {
+                                "id": "library",
+                                "size": 24,
+                                "type": "button"
+                            },
+                            {
+                                "id": "radio",
+                                "size": 24,
+                                "type": "button"
+                            },
+                            {
+                                "gap": 26,
+                                "glyph": 17,
+                                "size": 28,
+                                "type": "prev"
+                            },
+                            {
+                                "centre": true,
+                                "gap": 12,
+                                "glyph": 17,
+                                "size": 28,
+                                "type": "play"
+                            },
+                            {
+                                "gap": 12,
+                                "glyph": 17,
+                                "size": 28,
+                                "type": "next"
+                            },
+                            {
+                                "gap": 26,
+                                "id": "eq",
+                                "size": 24,
+                                "type": "button"
+                            },
+                            {
+                                "id": "queue",
+                                "size": 24,
+                                "type": "button"
+                            },
+                            {
+                                "id": "vis",
+                                "mini": true,
+                                "size": 24,
+                                "type": "button"
+                            }
+                        ],
+                        "gap": 6,
+                        "height": 28
+                    },
+                    {
+                        "at": "bottom",
+                        "cells": [
+                            {
+                                "edge": true,
+                                "flex": 1,
+                                "h": 10,
+                                "hover": 8,
+                                "track": 3,
+                                "type": "scrub"
+                            }
+                        ],
+                        "height": 10,
+                        "pad": 0
+                    }
+                ],
+                "top": 0
+            }
+        ]
+    },
+    "ministrip": {
+        "height": 56,
+        "id": "ministrip",
+        "name": "Mini strip",
+        "pad": 12,
+        "rows": [
+            {
+                "cells": [
+                    {
+                        "gap": 8,
+                        "h": 24,
+                        "type": "thumb",
+                        "w": 40
+                    },
+                    {
+                        "artist": "inline",
+                        "flex": 1,
+                        "gap": 8,
+                        "lines": 1,
+                        "type": "title"
+                    },
+                    {
+                        "gap": 16,
+                        "glyph": 15,
+                        "size": 24,
+                        "type": "prev"
+                    },
+                    {
+                        "centre": true,
+                        "gap": 8,
+                        "glyph": 15,
+                        "size": 24,
+                        "type": "play"
+                    },
+                    {
+                        "gap": 8,
+                        "glyph": 15,
+                        "size": 24,
+                        "type": "next"
+                    },
+                    {
+                        "flex": 1,
+                        "gap": 14,
+                        "h": 20,
+                        "hover": 6,
+                        "track": 3,
+                        "type": "scrub"
+                    },
+                    {
+                        "gap": 8,
+                        "minWidth": 500,
+                        "type": "time"
+                    },
+                    {
+                        "gap": 14,
+                        "minWidth": 640,
+                        "type": "volume",
+                        "w": 80
+                    },
+                    {
+                        "gap": 14,
+                        "id": "eq",
+                        "type": "button"
+                    },
+                    {
+                        "id": "queue",
+                        "type": "button"
+                    },
+                    {
+                        "id": "vis",
+                        "mini": true,
+                        "type": "button"
+                    }
+                ],
+                "gap": 6,
+                "height": 24
+            }
+        ],
+        "vcenter": true
+    },
+    "rows": {
+        "height": 77,
+        "id": "rows",
+        "name": "Rows",
+        "pad": 12,
+        "rowGap": 4,
+        "rows": [
+            {
+                "cells": [
+                    {
+                        "h": 28,
+                        "type": "thumb",
+                        "w": 48
+                    },
+                    {
+                        "artist": "below",
+                        "flex": 1,
+                        "lines": 2,
+                        "type": "title"
+                    }
+                ],
+                "gap": 8,
+                "height": 28
+            },
+            {
+                "cells": [
+                    {
+                        "glyph": 14,
+                        "size": 22,
+                        "type": "prev"
+                    },
+                    {
+                        "gap": 3,
+                        "glyph": 14,
+                        "size": 22,
+                        "type": "play"
+                    },
+                    {
+                        "gap": 3,
+                        "glyph": 14,
+                        "size": 22,
+                        "type": "next"
+                    },
+                    {
+                        "size": 12,
+                        "type": "elapsed"
+                    },
+                    {
+                        "flex": 1,
+                        "glide": true,
+                        "h": 24,
+                        "hover": 8,
+                        "radius": 2,
+                        "track": 6,
+                        "type": "scrub"
+                    },
+                    {
+                        "size": 12,
+                        "type": "total"
+                    },
+                    {
+                        "gap": 16,
+                        "id": "eq",
+                        "type": "button"
+                    },
+                    {
+                        "id": "queue",
+                        "type": "button"
+                    },
+                    {
+                        "id": "vis",
+                        "mini": true,
+                        "type": "button"
+                    }
+                ],
+                "gap": 8,
+                "height": 24
+            }
+        ],
+        "vOffset": 2,
+        "vcenter": true
+    },
+    "strip": {
+        "height": 56,
+        "id": "strip",
+        "name": "Strip",
+        "pad": 12,
+        "rows": [
+            {
+                "cells": [
+                    {
+                        "gap": 8,
+                        "h": 24,
+                        "type": "thumb",
+                        "w": 40
+                    },
+                    {
+                        "artist": "inline",
+                        "flex": 1,
+                        "gap": 8,
+                        "lines": 1,
+                        "type": "title"
+                    },
+                    {
+                        "gap": 16,
+                        "glyph": 15,
+                        "size": 24,
+                        "type": "prev"
+                    },
+                    {
+                        "centre": true,
+                        "gap": 8,
+                        "glyph": 15,
+                        "size": 24,
+                        "type": "play"
+                    },
+                    {
+                        "gap": 8,
+                        "glyph": 15,
+                        "size": 24,
+                        "type": "next"
+                    },
+                    {
+                        "gap": 14,
+                        "id": "library",
+                        "minWidth": 640,
+                        "type": "button"
+                    },
+                    {
+                        "id": "radio",
+                        "minWidth": 640,
+                        "type": "button"
+                    },
+                    {
+                        "flex": 1,
+                        "gap": 14,
+                        "h": 20,
+                        "hover": 6,
+                        "track": 3,
+                        "type": "scrub"
+                    },
+                    {
+                        "gap": 8,
+                        "minWidth": 500,
+                        "type": "time"
+                    },
+                    {
+                        "gap": 14,
+                        "id": "eq",
+                        "type": "button"
+                    },
+                    {
+                        "id": "queue",
+                        "type": "button"
+                    },
+                    {
+                        "id": "vis",
+                        "mini": true,
+                        "type": "button"
+                    }
+                ],
+                "gap": 6,
+                "height": 24
+            }
+        ],
+        "vcenter": true
+    }
+}

@@ -1,7 +1,6 @@
 import QtQuick
 import QtTest
 import "../../src/qml/components/barkeys.js" as Keys
-import "../../src/qml/components/bararrange.js" as B
 
 // What a bar cell is called. The renderer tells an edit from a replacement
 // with these, and the arranger addresses the cell it is editing with them, so
@@ -55,93 +54,84 @@ TestCase {
 
     function test_a_panel_is_one_element_and_its_copies_are_numbered() {
         compare(Keys.elementKey({ type: "panel" }), "panel")
-        compare(Keys.cellKey({ type: "panel", look: "vfd", rows: [] }), "panel")
-        compare(Keys.cellKeys([ { type: "panel" }, { type: "thumb" }, { type: "panel", w: 40 } ]), ["panel", "thumb", "panel#2"])
+        compare(Keys.cellKey({ type: "panel", look: "vfd", items: [] }), "panel:[]")
+        compare(Keys.CELL_LABELS.panel, "Stack")
+        compare(Keys.cellKeys([ { type: "panel" }, { type: "thumb" }, { type: "panel", w: 40 } ]), ["panel:[]", "thumb", "panel:[]#2"])
     }
 
-    // a panel holding [thumb, title] at row 0, cell 1
-    function panelRows() {
-        return [ { cells: [ { type: "play" }, { type: "panel", rows: [ { cells: [ { type: "thumb" }, { type: "title" } ] } ] },
-                            { type: "button", id: "eq" } ] } ]
+    function test_a_container_is_known_by_what_it_holds() {
+        const a = { type: "panel", items: [ { type: "play" }, { type: "next" } ] }
+        const b = { type: "panel", look: "vfd", items: [ { type: "time" } ] }
+        compare(Keys.cellKey(a), "panel:[next|play]")
+        compare(Keys.cellKey({ type: "panel", items: [ { type: "next" }, { type: "play" } ] }), Keys.cellKey(a), "in any order")
+        compare(Keys.cellKey({ type: "panel", items: [ { type: "play" } ] }) === Keys.cellKey(a), false)
+        // swapped, each pick follows its container
+        const root = { items: [ a, b ] }
+        const pa = Keys.pickAt(root, [0]), pb = Keys.pickAt(root, [1])
+        root.items.reverse()
+        compare(Keys.pathOfPick(root, pa), [1])
+        compare(Keys.pathOfPick(root, pb), [0])
+        // a nested container's list is its own: [stack[a, play]] is not [stack[a], play]
+        verify(Keys.cellKey({ type: "panel", items: [ { type: "panel", items: [ { type: "time" }, { type: "play" } ] } ] })
+               !== Keys.cellKey({ type: "panel", items: [ { type: "panel", items: [ { type: "time" } ] }, { type: "play" } ] }))
+        // two that hold the same are numbered apart
+        compare(Keys.cellKeys([ a, Object.assign({}, a) ]), ["panel:[next|play]", "panel:[next|play]#2"])
     }
 
-    function test_a_pick_reaches_into_a_panel() {
-        const rows = panelRows()
-        const place = { p: [[0, 1]], r: 0, c: 1 }
-        const pick = Keys.cellPickAt(rows, place)
-        verify(Keys.isCell(pick)); verify(!Keys.isRow(pick))
-        compare(Keys.placeOfPick(rows, pick), place)
-        compare(Keys.rowOfPick(rows, pick), { p: [[0, 1]], r: 0 }, "a cell's row")
-        const top = Keys.cellPickAt(rows, { p: [], r: 0, c: 2 })
-        compare(Keys.placeOfPick(rows, top), { p: [], r: 0, c: 2 })
-        const row = Keys.rowPickAt(rows, [[0, 1]], 0)
-        verify(Keys.isRow(row)); verify(!Keys.isCell(row))
-        compare(Keys.rowOfPick(rows, row), { p: [[0, 1]], r: 0 })
-        compare(Keys.placeOfPick(rows, row), null, "a row is no cell")
-        compare(Keys.rowOfPick(rows, Keys.rowPickAt(rows, [], 0)), { p: [], r: 0 })
-        compare(Keys.rowOfPick(rows, Keys.rowPickAt(rows, [], 0).replace('"r":0', '"r":1')), null, "a row gone")
+    // a bar: play, a stack holding [thumb, a stack holding [spacer, title, spacer]], eq
+    function tree() {
+        return { height: 77, items: [ { type: "play" },
+                 { type: "panel", dir: "down", items: [ { type: "thumb" },
+                   { type: "panel", items: [ { type: "spacer", w: 16, gap: 4 }, { type: "title" }, { type: "spacer", w: 16, gap: 4 } ] } ] },
+                 { type: "button", id: "eq" } ] }
     }
 
-    function test_a_pick_round_trips_even_through_a_comma() {
-        // a spacer's key is a document and holds commas, so a comma cannot
-        // tell a cell pick from a row pick, nor one step from the next
-        const sp = { type: "spacer", w: 16, gap: 4 }
-        verify(Keys.cellKey(sp).indexOf(",") >= 0)
-        const rows = [ { cells: [ sp, { type: "panel", rows: [ { cells: [ { type: "thumb" }, sp ] } ] } ] } ]
-        for (const place of [ { p: [], r: 0, c: 0 }, { p: [[0, 1]], r: 0, c: 1 } ]) {
-            const pick = Keys.cellPickAt(rows, place)
-            verify(Keys.isCell(pick)); verify(!Keys.isRow(pick))
-            compare(Keys.placeOfPick(rows, pick), place)
+    function test_a_pick_round_trips_at_any_depth() {
+        const root = tree()
+        verify(Keys.cellKey(root.items[1].items[1].items[2]).indexOf(",") >= 0, "a spacer key holds a comma")
+        for (const path of [ [0], [1], [1, 0], [1, 1], [1, 1, 0], [1, 1, 1], [1, 1, 2], [2] ]) {
+            const pick = Keys.pickAt(root, path)
+            compare(pick.lastIndexOf("item:", 0), 0)
+            compare(Keys.pathOfPick(root, pick), path)
         }
-        compare(Keys.cellPickAt(rows, { p: [], r: 0, c: 0 }), "cell:" + JSON.stringify([[0, Keys.cellKey(sp)]]))
+        verify(Keys.pickAt(root, [1, 1, 0]) !== Keys.pickAt(root, [1, 1, 2]), "copies told apart")
+        compare(Keys.pickAt(root, [1, 1, 2]),
+                "item:" + JSON.stringify([Keys.cellKey(root.items[1]), Keys.cellKey(root.items[1].items[1]),
+                                          Keys.cellKey(root.items[1].items[1].items[2]) + "#2"]))
+        compare(Keys.pickAt(root, [3]), "", "a path that leads nowhere")
+        compare(Keys.pickAt(root, [0, 0]), "", "a leaf holds nothing")
     }
 
-    function test_a_selection_survives_a_reorder() {
-        const before = [ { type: "thumb" }, { type: "title" }, { type: "button", id: "eq" } ]
-        const key = Keys.cellKeys(before)[2]
-        compare(Keys.indexOfKey(before, key), 2)
-        // the same cells, reordered, and one of them edited
-        const after = [ { type: "button", id: "eq" }, { type: "thumb", w: 64 }, { type: "title" } ]
-        compare(Keys.indexOfKey(after, key), 0)
-        // and gone means gone, not "whatever took that slot"
-        compare(Keys.indexOfKey([ { type: "thumb" }, { type: "title" } ], key), -1)
-        // the panel moved to the front, its cells swapped: the inner pick follows the title
-        const rows = panelRows()
-        const pick = Keys.cellPickAt(rows, { p: [[0, 1]], r: 0, c: 1 })
-        const moved = [ { cells: [ { type: "panel", rows: [ { cells: [ { type: "title" }, { type: "thumb" } ] } ] },
-                                   { type: "play" }, { type: "button", id: "eq" } ] } ]
-        compare(Keys.placeOfPick(moved, pick), { p: [[0, 0]], r: 0, c: 0 })
+    function test_the_bar_itself_is_a_pick() {
+        const root = tree()
+        compare(Keys.pickAt(root, []), "item:[]")
+        compare(Keys.pathOfPick(root, "item:[]"), [])
     }
 
-    function test_a_cell_gone_from_its_panel_is_no_pick() {
-        const rows = panelRows()
-        const pick = Keys.cellPickAt(rows, { p: [[0, 1]], r: 0, c: 1 })
-        rows[0].cells[1].rows[0].cells.pop()
-        compare(Keys.placeOfPick(rows, pick), null)
-        compare(Keys.rowOfPick(rows, pick), null)
-        // the panel itself gone
-        compare(Keys.placeOfPick([ { cells: [ { type: "play" } ] } ], pick), null)
-        compare(Keys.placeOfPick(rows, "cell:not json"), null)
+    function test_a_pick_survives_a_reorder() {
+        const root = tree()
+        const pick = Keys.pickAt(root, [1, 1, 1])
+        // the outer stack moved to the front, the title moved first in its own, the thumb edited
+        const moved = tree()
+        const stack = moved.items.splice(1, 1)[0]
+        moved.items.unshift(stack)
+        const inner = stack.items[1].items
+        inner.unshift(inner.splice(1, 1)[0])
+        stack.items[0].w = 64
+        compare(Keys.pathOfPick(moved, pick), [0, 1, 0])
+        compare(Keys.pathOfPick(moved, Keys.pickAt(root, [1, 0])), [0, 0], "an edited item is the same pick")
     }
 
-    // Tab with nothing under the pointer: every row and cell, a panel's rows
-    // and their cells right after the panel, at any depth
-    function test_tab_walks_the_document_depth_first() {
-        const rows = [
-            { cells: [ { type: "thumb" },
-                       { type: "panel", rows: [ { cells: [ { type: "title" },
-                                                           { type: "panel", rows: [ { cells: [ { type: "play" } ] } ] } ] } ] },
-                       { type: "volume" } ] },
-            { cells: [] } ]
-        const order = B.docOrder(rows)
-        compare(order.map(e => JSON.stringify(e.p) + e.r + (e.c !== undefined ? ":" + e.c : "")),
-                [ "[]0", "[]0:0", "[]0:1", "[[0,1]]0", "[[0,1]]0:0", "[[0,1]]0:1", "[[0,1],[0,1]]0", "[[0,1],[0,1]]0:0",
-                  "[]0:2", "[]1" ])
-        const picks = order.map(e => Keys.pickOf(rows, e))
-        verify(picks.every(p => p.length > 0))
-        compare(Keys.placeOfPick(rows, picks[7]), { p: [[0, 1], [0, 1]], r: 0, c: 0 }, "the nested panel's play")
-        compare(Keys.rowOfPick(rows, picks[6]), { p: [[0, 1], [0, 1]], r: 0 }, "the nested panel's row")
-        compare(Keys.rowOfPick(rows, picks[9]), { p: [], r: 1 }, "the empty row")
+    function test_an_item_gone_is_no_pick() {
+        const root = tree()
+        const pick = Keys.pickAt(root, [1, 1, 1])
+        root.items[1].items[1].items.splice(1, 1)
+        compare(Keys.pathOfPick(root, pick), null)
+        // its container gone
+        compare(Keys.pathOfPick({ items: [ { type: "play" } ] }, pick), null)
+        compare(Keys.pathOfPick(root, "item:not json"), null)
+        compare(Keys.pathOfPick(root, "cell:[]"), null)
+        compare(Keys.pathOfPick(root, ""), null)
     }
 
     function test_tab_and_shift_tab_wrap() {

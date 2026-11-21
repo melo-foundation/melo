@@ -1,0 +1,95 @@
+{
+    "height": 90,
+    "id": "gel-player",
+    "name": "Gel",
+    "pad": 12,
+    "rowGap": 3,
+    "rows": [
+        {
+            "cells": [
+                {
+                    "h": 24,
+                    "r": 0,
+                    "type": "thumb",
+                    "w": 24
+                },
+                {
+                    "artist": "inline",
+                    "flex": 1,
+                    "lines": 1,
+                    "size": 12,
+                    "type": "title"
+                },
+                {
+                    "sep": " / ",
+                    "size": 11,
+                    "type": "time"
+                }
+            ],
+            "gap": 8,
+            "height": 24
+        },
+        {
+            "cells": [
+                {
+                    "bubble": false,
+                    "flex": 1,
+                    "h": 16,
+                    "hover": 10,
+                    "radius": 0,
+                    "track": 10,
+                    "type": "scrub"
+                }
+            ],
+            "gap": 0,
+            "height": 16
+        },
+        {
+            "cells": [
+                {
+                    "glyph": 18,
+                    "size": 28,
+                    "type": "prev"
+                },
+                {
+                    "glyph": 18,
+                    "size": 28,
+                    "type": "play"
+                },
+                {
+                    "glyph": 18,
+                    "size": 28,
+                    "type": "next"
+                },
+                {
+                    "flex": 1,
+                    "type": "spacer"
+                },
+                {
+                    "type": "volume",
+                    "w": 90
+                },
+                {
+                    "gap": 10,
+                    "id": "eq",
+                    "size": 26,
+                    "type": "button"
+                },
+                {
+                    "id": "queue",
+                    "size": 26,
+                    "type": "button"
+                },
+                {
+                    "id": "vis",
+                    "minWidth": 480,
+                    "size": 26,
+                    "type": "button"
+                }
+            ],
+            "gap": 3,
+            "height": 28
+        }
+    ],
+    "vcenter": true
+}

@@ -2,8 +2,9 @@
 // of ThemeStore.cpp for its file-local helpers (keysFor, lookParts, merged).
 
 // ---- undo ------------------------------------------------------------------
-// ui keys a step restores as they were, or clears
-static const char* kDraftKeys[] = {"themeSwatches", "tints", "themePresets", "presetEdits", "colourMode", "customColours"};
+// ui keys a step restores as they were, or clears: absent stays absent
+static const char* kDraftKeys[] = {"paletteOverrides", "layoutOverrides", "themeSwatches", "tints", "themePresets",
+                                   "presetEdits", "colourMode", "customColours", "barEdits"};
 QVariantMap ThemeStore::draftSnapshot() const {
     QVariantMap over;
     for (const QString& part : lookParts())

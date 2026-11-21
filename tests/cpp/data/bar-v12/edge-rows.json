@@ -1,0 +1,56 @@
+{
+  "id": "edge-test",
+  "name": "Edge rows",
+  "height": 100,
+  "pad": 12,
+  "rows": [
+    {
+      "height": 24,
+      "gap": 6,
+      "cells": [
+        {
+          "type": "spacer",
+          "w": 30
+        }
+      ]
+    },
+    {
+      "at": "bottom",
+      "height": 100,
+      "padLeft": 20,
+      "padTop": 51,
+      "padBottom": 109,
+      "cells": [
+        {
+          "type": "spacer",
+          "w": 40
+        }
+      ]
+    },
+    {
+      "at": "bottom",
+      "height": 100,
+      "padTop": 66,
+      "padBottom": 94,
+      "cells": [
+        {
+          "type": "spacer",
+          "w": 50
+        }
+      ]
+    },
+    {
+      "at": "bottom",
+      "height": 100,
+      "gap": 2,
+      "padTop": 76,
+      "padBottom": 84,
+      "cells": [
+        {
+          "type": "spacer",
+          "w": 60
+        }
+      ]
+    }
+  ]
+}

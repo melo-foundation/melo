@@ -1,3 +1,4 @@
+// ctest: own run: test_fit
 import QtQuick
 import QtTest
 import "../../src/qml"

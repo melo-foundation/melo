@@ -1,0 +1,23 @@
+import QtQuick
+
+// What a stack is laid out on: its leaf types, its scale, how a child is
+// known across edits, its window corners. One per surface; the bar is one.
+QtObject {
+    // the `type` that makes a child a container
+    property string containerType: "panel"
+    // a child under its `minWidth` is not shown
+    property real width: 0
+    // the editor is open: empty containers are room to drop into
+    property bool arranging: false
+    // children glide to new places rather than jump
+    property bool gliding: false
+    // the window's bottom corners, masked off an `edges` child
+    property real edgeRadius: 0
+    // a box laid its children out: where things are may have moved
+    signal laidOut()
+    function scale(px) { return px }
+    // the Component a leaf is built from, with { host: <StackSlot> }; null builds nothing
+    function leaf(doc) { return null }
+    // a child's identity: an edit keeps it, an insert builds a new one
+    function keyOf(doc) { return doc && doc.type ? String(doc.type) : "" }
+}

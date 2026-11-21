@@ -70,6 +70,14 @@ Item {
         name: "ErrorUi"
         when: windowShown
 
+        // laid out: no polish pending anywhere under it (the scene is static, so no frame comes)
+        function polishPending(it) {
+            if (isPolishScheduled(it)) return true
+            for (const c of it.children) if (polishPending(c)) return true
+            return false
+        }
+        function settle(item) { tryVerify(() => !polishPending(item), 5000, "laid out") }
+
         function test_order_is_report_then_others_then_the_main_one() {
             const o = ErrorUi.ordered([{ id: "browser" }, { id: "retry" }, { id: "skip" }, { id: "report" }])
             compare(o.map((a) => a.id), ["report", "retry", "skip", "browser"])
@@ -78,7 +86,7 @@ Item {
         }
 
         function test_dialog_buttons_left_to_right() {
-            waitForRendering(dialogSize)
+            settle(dialogSize)
             const r = findChild(dialogSize, "d_report"), s = findChild(dialogSize, "d_skip"), t = findChild(dialogSize, "d_retry")
             const x = (i) => i.mapToItem(dialogSize, 0, 0).x
             verify(x(r) < x(s) && x(s) < x(t))
@@ -87,7 +95,7 @@ Item {
         }
 
         function test_bars_stack_above_the_player_bar() {
-            waitForRendering(stack)
+            settle(stack)
             const one = findChild(stack, "notice_one"), two = findChild(stack, "notice_two")
             verify(one && two)
             const b1 = one.mapToItem(root, 0, one.height).y, b2 = two.mapToItem(root, 0, two.height).y
@@ -98,7 +106,7 @@ Item {
         }
 
         function test_a_notice_goes_without_the_alert_glyph() {
-            waitForRendering(updateBar)
+            settle(updateBar)
             compare(updateBar.iconW, 0)
             verify(dialogSize.iconW > 0)
             const notes = findChild(updateBar, "u_notes"), upd = findChild(updateBar, "u_update")
@@ -124,7 +132,7 @@ Item {
                     { tag: "inline", host: inline, text: "inlineText" }]
         }
         function test_the_glyph_lines_up_with_the_first_line(data) {
-            waitForRendering(data.host)
+            settle(data.host)
             const img = grabImage(root)
             const glyph = findChild(data.host, "alertGlyph")
             const words = findChild(data.host, data.text)

@@ -41,6 +41,18 @@ Rectangle {
                 skip("ShaderEffect needs an RHI backend; use the command above")
         }
         function cleanupTestCase() { Theme.held = false }
+        // the picture once two grabs an event turn apart agree
+        function settled(item) {
+            wait(0)
+            let last = grabImage(item)
+            for (let i = 0; i < 50; ++i) {
+                wait(i < 5 ? 0 : 10)
+                const img = grabImage(item)
+                if (img.equals(last)) return img
+                last = img
+            }
+            fail("the picture never settled")
+        }
         function cleanup() {
             fill.mask = null; fill.visible = true; fill.opacity = 1; fill.colourA = "#315080"
             fill.layers = null; fill.kind = "rainbow"
@@ -51,8 +63,7 @@ Rectangle {
             fill.params = ({ speed: speed, scale: scale === undefined ? 1 : scale,
                              angle: angle === undefined ? 0 : angle, colours: colours || [] })
             Theme.clock = time
-            wait(40)
-            return grabImage(scene)
+                        return settled(scene)
         }
         function pixelChange(a, b) {
             let sum = 0, count = 0, changed = 0
@@ -65,7 +76,7 @@ Rectangle {
             }
             return ({ mean: sum / count, fraction: changed / count })
         }
-        function shot(time) { Theme.clock = time; wait(40); return grabImage(scene) }
+        function shot(time) { Theme.clock = time; return settled(scene) }
         function differs(a, b, x, y) {
             return Math.abs(a.red(x, y) - b.red(x, y)) + Math.abs(a.green(x, y) - b.green(x, y))
                  + Math.abs(a.blue(x, y) - b.blue(x, y)) > 12
@@ -305,8 +316,7 @@ Rectangle {
                 if (isF) fill.layers = Theme.layersOf({ layers: [ramp, ({ source: data.kind, params: p })] })
                 else fill.params = p
                 Theme.clock = o.motion ? 3 : 0
-                wait(40)
-                return grabImage(scene)
+                                return settled(scene)
             }
             // Motion options need a running clock; testing wind at time zero
             // would mistake a working slider for a disconnected uniform.
@@ -504,7 +514,6 @@ Rectangle {
                 fill.mask = masked ? coverage : null
                 fill.layers = Theme.layersOf({ colour: "#ff808080", source: "contour",
                                                params: { speed: 0, scale: 1, angle: 0, own: { depth: depth, depthAuto: 0, edge: 4, edgeAuto: 0 } } })
-                wait(60)
                 const img = shot(0)
                 let lo = 255, hi = 0
                 for (let x = 60; x < 72; ++x) { lo = Math.min(lo, img.red(x, 120)); hi = Math.max(hi, img.red(x, 120)) }
@@ -650,8 +659,7 @@ Rectangle {
             fill.kind = "gradient"
             fill.colourA = "#88bef3"
             function profile() {
-                wait(60)
-                const img = grabImage(scene)
+                                const img = settled(scene)
                 const x = Math.round(img.width / 2)
                 const steps = []
                 for (let y = 1; y < img.height; ++y)
@@ -684,8 +692,7 @@ Rectangle {
             fill.params = ({ speed: 0, scale: 1, angle: 90, fit: 1,
                              colours: ["#ffffff", "#000000", "#000000"],
                              stop1: 0.5, stop2: 0.5, stop3: 1 })
-            wait(60)
-            const img = grabImage(scene)
+                        const img = settled(scene)
             const x = Math.round(img.width / 2)
             let worst = 0
             for (let y = 1; y < img.height; ++y)

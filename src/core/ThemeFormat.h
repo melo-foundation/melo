@@ -14,7 +14,10 @@
 // be linked into a test without the store's sidecar and settings behind it.
 // See the top of ThemeStore.cpp for what the format is and why.
 namespace ThemeFormat {
-constexpr int kThemeVersion = 12;
+// 13: a theme's bars under `bars` as stacks (docs/bar-layout.md)
+constexpr int kThemeVersion = 13;
+// files from this version on fold transparency as today's
+constexpr int kTransparencyVersion = 12;
 // the oldest file this build reads as it is; older ones are skipped
 constexpr int kThemeMinVersion = 10;
 
@@ -36,7 +39,7 @@ QJsonObject foldOpacityScale(const QJsonObject& settings);
 // instead, so it does not gain a transparency part.
 QJsonObject migrateSettings(const QJsonObject& settings, const QStringList& partKeys = {});
 
-// The built-in bar layouts as documents (docs/bar-layout.md): rows,
+// The built-in bar layouts as stacked documents (docs/bar-layout.md): rows,
 // centre, strip, ministrip.
 QJsonObject builtInLayout(const QString& id);
 QStringList builtInLayoutIds();
@@ -45,7 +48,7 @@ QStringList builtInLayoutIds();
 // Such keys are drawn only, never written.
 bool isInlineValue(const QJsonValue& v);
 QString inlineKey(const QJsonValue& v);
-// every inline look, text, face, faceHover, facePress and glyphInk of a document's rows and variants, at any depth
+// every inline look, text, face, faceHover, facePress and glyphInk of a document's items and variants, at any depth
 QList<QJsonValue> inlineValues(const QJsonObject& doc);
 // every key cell's `face`, inline or a palette key, that has no `faceHover`, at any depth
 QList<QJsonValue> facesWithoutHover(const QJsonObject& doc);
@@ -54,6 +57,10 @@ QString faceKey(const QJsonValue& v);
 // A bar layout with every row `role`/`ink` and cell `backing*` read as panels
 // (docs/bar-layout.md); a document without them comes back equal.
 QJsonObject panelLayout(const QJsonObject& doc);
+// A bar layout as stacks (docs/bar-layout.md): its rows, edge rows, panels'
+// rows and variants as containers, after panelLayout; a document with
+// `items` and no `rows` comes back equal.
+QJsonObject stackLayout(const QJsonObject& doc);
 // A theme is the parts it has: `palette` when it has colours; a settings
 // part when any of the part's keys is in `settings`; and a part named in
 // `parts` as a pointer to another theme, when that theme has it. The parts,

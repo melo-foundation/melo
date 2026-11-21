@@ -54,8 +54,12 @@ class TestBarPanels : public QObject {
     static QJsonObject pictureLook(const QString& src) {
         return QJsonObject{{"layers", QJsonArray{QJsonObject{{"source", "image"}, {"params", QJsonObject{{"src", src}}}}}}};
     }
+    // panelBar's panel as the store reads it: in the bar's first child
+    static QJsonObject firstPanel(const QVariantMap& doc) {
+        return QJsonObject::fromVariantMap(doc)["items"].toArray()[0].toObject()["items"].toArray()[0].toObject();
+    }
     static QString lookSrc(const QVariantMap& doc) {
-        const QJsonObject panel = QJsonObject::fromVariantMap(doc)["rows"].toArray()[0].toObject()["cells"].toArray()[0].toObject();
+        const QJsonObject panel = firstPanel(doc);
         return panel["look"].toObject()["layers"].toArray()[0].toObject()["params"].toObject()["src"].toString();
     }
     static void writePng(const QString& path) {
@@ -69,9 +73,9 @@ class TestBarPanels : public QObject {
         return f.open(QIODevice::ReadOnly) ? QJsonDocument::fromJson(f.readAll()).object() : QJsonObject{};
     }
     QStringList layoutFolders() const {
-        return QDir(dir_.path() + QStringLiteral("/presets/layout")).entryList(QDir::Dirs | QDir::NoDotAndDotDot);
+        return QDir(dir_.path() + QStringLiteral("/presets/bar")).entryList(QDir::Dirs | QDir::NoDotAndDotDot);
     }
-    QString layoutDir(const QString& id) const { return dir_.path() + QStringLiteral("/presets/layout/") + id; }
+    QString layoutDir(const QString& id) const { return dir_.path() + QStringLiteral("/presets/bar/") + id; }
 
 private slots:
     void initTestCase() {
@@ -277,8 +281,8 @@ private slots:
         QVERIFY(!id.isEmpty());
         const QString pic = layoutDir(id) + QStringLiteral("/pictures/p.png");
         QVERIFY2(QFileInfo::exists(pic), qPrintable(pic));
-        const QJsonObject file = readJson(dir_.path() + QStringLiteral("/presets/layout/") + id + QStringLiteral(".json"));
-        QCOMPARE(lookSrc(file["body"].toObject().toVariantMap()), QStringLiteral("pictures/p.png"));
+        const QJsonObject file = readJson(dir_.path() + QStringLiteral("/presets/bar/") + id + QStringLiteral(".json"));
+        QCOMPARE(lookSrc(file["doc"].toObject().toVariantMap()), QStringLiteral("pictures/p.png"));
         QCOMPARE(lookSrc(store_->layoutDoc(id)), QUrl::fromLocalFile(pic).toString());
         // the picture's own copy outlives the one it came from
         elsewhere.remove();
@@ -312,12 +316,12 @@ private slots:
             store.setActive(QStringLiteral("modern"));
             const QString id = store.importPreset(out);
             QVERIFY2(!id.isEmpty(), qPrintable(store.lastError()));
-            const QString pic = fresh.path() + QStringLiteral("/presets/layout/") + id + QStringLiteral("/pictures/q.png");
+            const QString pic = fresh.path() + QStringLiteral("/presets/bar/") + id + QStringLiteral("/pictures/q.png");
             QVERIFY2(QFileInfo::exists(pic), qPrintable(pic));
             const QVariantMap doc = store.layoutDoc(id);
             QCOMPARE(lookSrc(doc), QUrl::fromLocalFile(pic).toString());
             store.setSlotLayout(QStringLiteral("barMain"), id);
-            const QJsonObject look = QJsonObject::fromVariantMap(doc)["rows"].toArray()[0].toObject()["cells"].toArray()[0].toObject()["look"].toObject();
+            const QJsonObject look = firstPanel(doc)["look"].toObject();
             const QString k = ThemeFormat::inlineKey(look);
             QVERIFY2(store.palette().contains(k), qPrintable(inlineKeys(store.palette()).join(',')));
             const QStringList srcs = ThemeAssets::pictures(QJsonObject{{"v", QJsonValue::fromVariant(store.palette()[k])}});
@@ -427,7 +431,7 @@ private slots:
         QVERIFY(store_->importPreset(out).isEmpty());
         QVERIFY(!store_->lastError().isEmpty());
         QCOMPARE(store_->presets(QStringLiteral("layout")).size(), before);
-        QVERIFY(!QFileInfo::exists(dir_.path() + QStringLiteral("/presets/layout/evil.png")));
+        QVERIFY(!QFileInfo::exists(dir_.path() + QStringLiteral("/presets/bar/evil.png")));
         QCOMPARE(layoutFolders(), folders);
     }
     // a layout, archived or loose, naming a picture outside itself is refused
@@ -515,8 +519,8 @@ private slots:
         QVERIFY(!id.isEmpty());
         QVERIFY(id != src);
         QVERIFY2(QFileInfo::exists(layoutDir(id) + QStringLiteral("/pictures/u.png")), qPrintable(layoutDir(id)));
-        const QJsonObject file = readJson(dir_.path() + QStringLiteral("/presets/layout/") + id + QStringLiteral(".json"));
-        QCOMPARE(lookSrc(file["body"].toObject().toVariantMap()), QStringLiteral("pictures/u.png"));
+        const QJsonObject file = readJson(dir_.path() + QStringLiteral("/presets/bar/") + id + QStringLiteral(".json"));
+        QCOMPARE(lookSrc(file["doc"].toObject().toVariantMap()), QStringLiteral("pictures/u.png"));
         QCOMPARE(file["name"].toString(), QStringLiteral("Styled"));
         const QString out = elsewhere.path() + QStringLiteral("/styled.melolayout");
         QVERIFY2(store_->exportCurrent(QStringLiteral("layout"), QStringLiteral("Styled"), out), qPrintable(store_->lastError()));
@@ -563,7 +567,7 @@ private slots:
         const QStringList before = layoutFolders();
         store_->deletePreset(QStringLiteral("layout"), a);
         QVERIFY(!QFileInfo::exists(layoutDir(a)));
-        QVERIFY(!QFileInfo::exists(dir_.path() + QStringLiteral("/presets/layout/") + a + QStringLiteral(".json")));
+        QVERIFY(!QFileInfo::exists(dir_.path() + QStringLiteral("/presets/bar/") + a + QStringLiteral(".json")));
         QVERIFY(QFileInfo::exists(layoutDir(b) + QStringLiteral("/pictures/b.png")));
         QStringList want = before;
         want.removeOne(a);
@@ -628,7 +632,7 @@ private slots:
         QJsonObject layout{{"height", 40}, {"name", "Bad"}, {"rows", QJsonArray{QJsonObject{{"height", 40}, {"cells", cells}}}}};
         const auto copied = [this]() {
             QStringList out;
-            QDirIterator it(dir_.path() + QStringLiteral("/presets/layout"), QDir::Files, QDirIterator::Subdirectories);
+            QDirIterator it(dir_.path() + QStringLiteral("/presets"), QDir::Files, QDirIterator::Subdirectories);
             while (it.hasNext()) {
                 const QString f = it.next();
                 if (f.contains(QStringLiteral("secret")) || f.contains(QStringLiteral("big"))) out << f;
@@ -657,9 +661,7 @@ private slots:
         const QString id = store_->saveLayoutDoc(panelBar(QJsonValue("accent")), QStringLiteral("Plain"));
         store_->setLayoutDoc(id, layout.toVariantMap());
         QCOMPARE(copied(), QStringList{});
-        const QJsonObject doc = QJsonObject::fromVariantMap(store_->layoutDoc(id));
-        QCOMPARE(doc["rows"].toArray()[0].toObject()["cells"].toArray()[0].toObject()["look"].toObject()["layers"].toArray()[0]
-                     .toObject()["params"].toObject()["src"].toString(), QUrl::fromLocalFile(txt).toString());
+        QCOMPARE(lookSrc(store_->layoutDoc(id)), QUrl::fromLocalFile(txt).toString());
     }
 };
 

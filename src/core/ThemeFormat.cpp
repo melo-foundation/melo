@@ -1,6 +1,8 @@
 #include <QCryptographicHash>
 #include <QJsonDocument>
 #include <QJsonArray>
+#include <algorithm>
+#include <cmath>
 #include <utility>
 #include <QRegularExpression>
 #include <QXmlStreamReader>
@@ -91,85 +93,89 @@ QJsonObject partsPatch(const QJsonObject& themeSettings, const QJsonObject& curr
 }
 
 QJsonObject builtInLayout(const QString& id) {
-    static const char* kRows = R"({
-      "id": "rows", "name": "Rows", "height": 77, "pad": 12, "vcenter": true, "vOffset": 2, "rowGap": 4,
-      "rows": [
-        { "height": 28, "gap": 8, "cells": [
-          { "type": "thumb", "w": 48, "h": 28 },
-          { "type": "title", "flex": 1, "lines": 2, "artist": "below" } ] },
-        { "height": 24, "gap": 8, "cells": [
-          { "type": "prev", "size": 22, "glyph": 14 },
-          { "type": "play", "size": 22, "glyph": 14, "gap": 3 },
-          { "type": "next", "size": 22, "glyph": 14, "gap": 3 },
-          { "type": "elapsed", "size": 12 },
-          { "type": "scrub", "flex": 1, "h": 24, "track": 6, "hover": 8, "radius": 2, "glide": true },
-          { "type": "total", "size": 12 },
-          { "type": "button", "id": "eq", "gap": 16 },
-          { "type": "button", "id": "queue" },
-          { "type": "button", "id": "vis", "mini": true } ] } ] })";
-    static const char* kCentre = R"({
-      "id": "centre", "name": "Centre", "height": 77, "pad": 12, "top": 2, "rowGap": 8,
-      "rows": [
-        { "height": 28, "gap": 6, "cells": [
-          { "type": "button", "id": "library", "size": 24 },
-          { "type": "button", "id": "radio", "size": 24 },
-          { "type": "prev", "size": 28, "glyph": 17, "gap": 26 },
-          { "type": "play", "size": 28, "glyph": 17, "centre": true, "gap": 12 },
-          { "type": "next", "size": 28, "glyph": 17, "gap": 12 },
-          { "type": "button", "id": "eq", "size": 24, "gap": 26 },
-          { "type": "button", "id": "queue", "size": 24 },
-          { "type": "button", "id": "vis", "size": 24, "mini": true } ] },
-        { "height": 22, "gap": 8, "cells": [
-          { "type": "spacer", "flex": 1 },
-          { "type": "elapsed", "size": 11 },
-          { "type": "scrub", "h": 22, "fitMax": 532, "fitMargin": 114, "track": 4, "hover": 7 },
-          { "type": "total", "size": 11 },
-          { "type": "spacer", "flex": 1 } ] } ],
-      "variants": [ { "maxWidth": "narrow", "height": 56, "top": 0, "rows": [
-        { "height": 28, "gap": 6, "cells": [
-          { "type": "time", "sep": "  /  ", "minWidth": 431, "gap": 2 },
-          { "type": "spacer", "flex": 1, "gap": 0 },
-          { "type": "button", "id": "library", "size": 24 },
-          { "type": "button", "id": "radio", "size": 24 },
-          { "type": "prev", "size": 28, "glyph": 17, "gap": 26 },
-          { "type": "play", "size": 28, "glyph": 17, "centre": true, "gap": 12 },
-          { "type": "next", "size": 28, "glyph": 17, "gap": 12 },
-          { "type": "button", "id": "eq", "size": 24, "gap": 26 },
-          { "type": "button", "id": "queue", "size": 24 },
-          { "type": "button", "id": "vis", "size": 24, "mini": true } ] },
-        { "at": "bottom", "height": 10, "pad": 0, "cells": [
-          { "type": "scrub", "flex": 1, "h": 10, "edge": true, "track": 3, "hover": 8 } ] } ] } ] })";
-    static const char* kStrip = R"({
-      "id": "strip", "name": "Strip", "height": 56, "pad": 12, "vcenter": true,
-      "rows": [
-        { "height": 24, "gap": 6, "cells": [
-          { "type": "thumb", "w": 40, "h": 24, "gap": 8 },
-          { "type": "title", "flex": 1, "lines": 1, "artist": "inline", "gap": 8 },
-          { "type": "prev", "size": 24, "glyph": 15, "gap": 16 },
-          { "type": "play", "size": 24, "glyph": 15, "centre": true, "gap": 8 },
-          { "type": "next", "size": 24, "glyph": 15, "gap": 8 },
-          { "type": "button", "id": "library", "minWidth": 640, "gap": 14 },
-          { "type": "button", "id": "radio", "minWidth": 640 },
-          { "type": "scrub", "flex": 1, "h": 20, "track": 3, "hover": 6, "gap": 14 },
-          { "type": "time", "minWidth": 500, "gap": 8 },
-          { "type": "button", "id": "eq", "gap": 14 },
-          { "type": "button", "id": "queue" },
-          { "type": "button", "id": "vis", "mini": true } ] } ] })";
-    static const char* kMiniStrip = R"({
-      "id": "ministrip", "name": "Mini strip", "height": 56, "pad": 12, "vcenter": true,
-      "rows": [
-        { "height": 24, "gap": 6, "cells": [
-          { "type": "thumb", "w": 40, "h": 24, "gap": 8 },
-          { "type": "title", "flex": 1, "lines": 1, "artist": "inline", "gap": 8 },
-          { "type": "prev", "size": 24, "glyph": 15, "gap": 16 },
-          { "type": "play", "size": 24, "glyph": 15, "centre": true, "gap": 8 },
-          { "type": "next", "size": 24, "glyph": 15, "gap": 8 },
-          { "type": "scrub", "flex": 1, "h": 20, "track": 3, "hover": 6, "gap": 14 },
-          { "type": "time", "minWidth": 500, "gap": 8 },
-          { "type": "volume", "w": 80, "minWidth": 640, "gap": 14 },
-          { "type": "button", "id": "eq", "gap": 14 },
-          { "type": "button", "id": "queue" },
-          { "type": "button", "id": "vis", "mini": true } ] } ] })";
+    static const char* kRows = R"({ "dir": "down", "gap": 4, "height": 77, "id": "rows", "justify": "centre", "name": "Rows", "offset": 2, "padLeft": 12, "padRight": 12,
+      "items": [
+        { "dir": "across", "gap": 8, "maxH": 28, "type": "panel",
+          "items": [
+            {"h": 28, "type": "thumb", "w": 48},
+            {"artist": "below", "lines": 2, "type": "title", "width": "fill"} ] },
+        { "dir": "across", "gap": 8, "maxH": 24, "type": "panel",
+          "items": [
+            {"glyph": 14, "size": 22, "type": "prev"},
+            {"gapBefore": 3, "glyph": 14, "size": 22, "type": "play"},
+            {"gapBefore": 3, "glyph": 14, "size": 22, "type": "next"},
+            {"size": 12, "type": "elapsed"},
+            {"glide": true, "h": 24, "hover": 8, "radius": 2, "track": 6, "type": "scrub", "width": "fill"},
+            {"size": 12, "type": "total"},
+            {"gapBefore": 16, "id": "eq", "type": "button"},
+            {"id": "queue", "type": "button"},
+            {"id": "vis", "mini": true, "type": "button"} ] } ] })";
+    static const char* kCentre = R"({ "dir": "down", "gap": 8, "height": 77, "id": "centre", "name": "Centre", "padLeft": 12, "padRight": 12, "padTop": 2,
+      "items": [
+        { "dir": "across", "gap": 6, "maxH": 28, "type": "panel",
+          "items": [
+            {"id": "library", "size": 24, "type": "button"},
+            {"id": "radio", "size": 24, "type": "button"},
+            {"gapBefore": 26, "glyph": 17, "size": 28, "type": "prev"},
+            {"centre": true, "gapBefore": 12, "glyph": 17, "size": 28, "type": "play"},
+            {"gapBefore": 12, "glyph": 17, "size": 28, "type": "next"},
+            {"gapBefore": 26, "id": "eq", "size": 24, "type": "button"},
+            {"id": "queue", "size": 24, "type": "button"},
+            {"id": "vis", "mini": true, "size": 24, "type": "button"} ] },
+        { "dir": "across", "gap": 8, "maxH": 22, "type": "panel",
+          "items": [
+            {"type": "spacer", "width": "fill"},
+            {"size": 11, "type": "elapsed"},
+            {"fitMargin": 114, "fitMax": 532, "h": 22, "hover": 7, "track": 4, "type": "scrub"},
+            {"size": 11, "type": "total"},
+            {"type": "spacer", "width": "fill"} ] } ],
+      "variants": [
+        { "dir": "down", "gap": 8, "height": 56, "maxWidth": "narrow", "padLeft": 12, "padRight": 12, "padTop": 0,
+          "items": [
+            { "dir": "across", "gap": 6, "maxH": 28, "type": "panel",
+              "items": [
+                {"gapBefore": 2, "minWidth": 431, "sep": "  /  ", "type": "time"},
+                {"gapBefore": 0, "type": "spacer", "width": "fill"},
+                {"id": "library", "size": 24, "type": "button"},
+                {"id": "radio", "size": 24, "type": "button"},
+                {"gapBefore": 26, "glyph": 17, "size": 28, "type": "prev"},
+                {"centre": true, "gapBefore": 12, "glyph": 17, "size": 28, "type": "play"},
+                {"gapBefore": 12, "glyph": 17, "size": 28, "type": "next"},
+                {"gapBefore": 26, "id": "eq", "size": 24, "type": "button"},
+                {"id": "queue", "size": 24, "type": "button"},
+                {"id": "vis", "mini": true, "size": 24, "type": "button"} ] },
+            { "dir": "down", "height": "fill", "justify": "end", "padBottom": 0, "reach": "edges", "type": "panel",
+              "items": [
+                { "dir": "across", "gap": 8, "height": "fit", "maxH": 10, "padLeft": 0, "padRight": 0, "type": "panel",
+                  "items": [
+                    {"edge": true, "h": 10, "hover": 8, "track": 3, "type": "scrub", "width": "fill"} ] } ] } ] } ] })";
+    static const char* kStrip = R"({ "dir": "across", "gap": 6, "height": 56, "id": "strip", "name": "Strip", "padLeft": 12, "padRight": 12,
+      "items": [
+        {"gapBefore": 8, "h": 24, "type": "thumb", "w": 40},
+        {"artist": "inline", "gapBefore": 8, "lines": 1, "type": "title", "width": "fill"},
+        {"gapBefore": 16, "glyph": 15, "size": 24, "type": "prev"},
+        {"centre": true, "gapBefore": 8, "glyph": 15, "size": 24, "type": "play"},
+        {"gapBefore": 8, "glyph": 15, "size": 24, "type": "next"},
+        {"gapBefore": 14, "id": "library", "minWidth": 640, "type": "button"},
+        {"id": "radio", "minWidth": 640, "type": "button"},
+        {"gapBefore": 14, "h": 20, "hover": 6, "track": 3, "type": "scrub", "width": "fill"},
+        {"gapBefore": 8, "minWidth": 500, "type": "time"},
+        {"gapBefore": 14, "id": "eq", "type": "button"},
+        {"id": "queue", "type": "button"},
+        {"id": "vis", "mini": true, "type": "button"} ] })";
+    static const char* kMiniStrip = R"({ "dir": "across", "gap": 6, "height": 56, "id": "ministrip", "name": "Mini strip", "padLeft": 12, "padRight": 12,
+      "items": [
+        {"gapBefore": 8, "h": 24, "type": "thumb", "w": 40},
+        {"artist": "inline", "gapBefore": 8, "lines": 1, "type": "title", "width": "fill"},
+        {"gapBefore": 16, "glyph": 15, "size": 24, "type": "prev"},
+        {"centre": true, "gapBefore": 8, "glyph": 15, "size": 24, "type": "play"},
+        {"gapBefore": 8, "glyph": 15, "size": 24, "type": "next"},
+        {"gapBefore": 14, "h": 20, "hover": 6, "track": 3, "type": "scrub", "width": "fill"},
+        {"gapBefore": 8, "minWidth": 500, "type": "time"},
+        {"gapBefore": 14, "minWidth": 640, "type": "volume", "w": 80},
+        {"gapBefore": 14, "id": "eq", "type": "button"},
+        {"id": "queue", "type": "button"},
+        {"id": "vis", "mini": true, "type": "button"} ] })";
     const char* raw = id == QLatin1String("centre") ? kCentre : id == QLatin1String("strip") ? kStrip
                     : id == QLatin1String("rows") ? kRows : id == QLatin1String("ministrip") ? kMiniStrip : nullptr;
     return raw ? QJsonDocument::fromJson(raw).object() : QJsonObject{};
@@ -187,41 +193,39 @@ QString inlineKey(const QJsonValue& v) {
     const QByteArray j = QJsonDocument(QJsonArray{v}).toJson(QJsonDocument::Compact);
     return QLatin1Char('~') + QString::fromLatin1(QCryptographicHash::hash(j, QCryptographicHash::Sha1).toHex().left(16));
 }
-static void collectInline(const QJsonArray& rows, QList<QJsonValue>& out) {
+static void collectInline(const QJsonArray& items, QList<QJsonValue>& out) {
     static const char* kKeys[] = { "look", "text", "face", "faceHover", "facePress", "glyphInk" };
-    for (const QJsonValue& r : rows)
-        for (const QJsonValue& c : r.toObject().value(QLatin1String("cells")).toArray()) {
-            const QJsonObject cell = c.toObject();
-            for (const char* k : kKeys) {
-                const QJsonValue v = cell.value(QLatin1String(k));
-                if (isInlineValue(v)) out << v;
-            }
-            collectInline(cell.value(QLatin1String("rows")).toArray(), out);
+    for (const QJsonValue& c : items) {
+        const QJsonObject item = c.toObject();
+        for (const char* k : kKeys) {
+            const QJsonValue v = item.value(QLatin1String(k));
+            if (isInlineValue(v)) out << v;
         }
+        collectInline(item.value(QLatin1String("items")).toArray(), out);
+    }
 }
 QList<QJsonValue> inlineValues(const QJsonObject& doc) {
     QList<QJsonValue> out;
-    collectInline(doc.value(QLatin1String("rows")).toArray(), out);
+    collectInline(doc.value(QLatin1String("items")).toArray(), out);
     for (const QJsonValue& v : doc.value(QLatin1String("variants")).toArray())
-        collectInline(v.toObject().value(QLatin1String("rows")).toArray(), out);
+        collectInline(v.toObject().value(QLatin1String("items")).toArray(), out);
     return out;
 }
 
-static void collectBareFaces(const QJsonArray& rows, QList<QJsonValue>& out) {
-    for (const QJsonValue& r : rows)
-        for (const QJsonValue& c : r.toObject().value(QLatin1String("cells")).toArray()) {
-            const QJsonObject cell = c.toObject();
-            const QJsonValue face = cell.value(QLatin1String("face"));
-            const bool named = face.isString() && !face.toString().isEmpty() && !isInlineValue(face);
-            if ((named || isInlineValue(face)) && !cell.contains(QLatin1String("faceHover"))) out << face;
-            collectBareFaces(cell.value(QLatin1String("rows")).toArray(), out);
-        }
+static void collectBareFaces(const QJsonArray& items, QList<QJsonValue>& out) {
+    for (const QJsonValue& c : items) {
+        const QJsonObject item = c.toObject();
+        const QJsonValue face = item.value(QLatin1String("face"));
+        const bool named = face.isString() && !face.toString().isEmpty() && !isInlineValue(face);
+        if ((named || isInlineValue(face)) && !item.contains(QLatin1String("faceHover"))) out << face;
+        collectBareFaces(item.value(QLatin1String("items")).toArray(), out);
+    }
 }
 QList<QJsonValue> facesWithoutHover(const QJsonObject& doc) {
     QList<QJsonValue> out;
-    collectBareFaces(doc.value(QLatin1String("rows")).toArray(), out);
+    collectBareFaces(doc.value(QLatin1String("items")).toArray(), out);
     for (const QJsonValue& v : doc.value(QLatin1String("variants")).toArray())
-        collectBareFaces(v.toObject().value(QLatin1String("rows")).toArray(), out);
+        collectBareFaces(v.toObject().value(QLatin1String("items")).toArray(), out);
     return out;
 }
 
@@ -338,6 +342,372 @@ QJsonObject panelLayout(const QJsonObject& doc) {
         }
         out["variants"] = vs;
     }
+    return out;
+}
+
+// ---- rows as stacks (docs/bar-layout.md) --------------------------------------
+static bool isEdgeRow(const QJsonObject& r) { return r.value(QLatin1String("at")).toString() == QLatin1String("bottom"); }
+static double numOf(const QJsonObject& o, const char* k, double d) {
+    const QJsonValue v = o.value(QLatin1String(k));
+    return v.isDouble() ? v.toDouble() : d;
+}
+// a row's own side pad (padLeft/padRight, else pad), or `fallback`
+static double ownSide(const QJsonObject& r, const char* k, double fallback, bool* has = nullptr) {
+    if (has) *has = r.value(QLatin1String(k)).isDouble() || r.value(QLatin1String("pad")).isDouble();
+    return numOf(r, k, numOf(r, "pad", fallback));
+}
+// a row's padTop/padBottom: a negative one is none
+static double rowPad(const QJsonObject& r, const char* k) { return std::max(0.0, numOf(r, k, 0)); }
+
+static QJsonArray stackCells(const QJsonArray& cells);
+static void stackPanelRows(QJsonObject& p);
+
+// flex is a share of the leftover, gap the space before; a negative gap is the row's
+static QJsonObject stackCell(QJsonObject c) {
+    if (c.contains("flex")) {
+        const double n = c.take(QLatin1String("flex")).toDouble();
+        if (n > 0) { c["width"] = "fill"; if (n != 1) c["weight"] = n; }
+    }
+    if (c.contains("gap")) {
+        const QJsonValue g = c.take(QLatin1String("gap"));
+        if (g.isDouble() && g.toDouble() >= 0) c["gapBefore"] = g;
+    }
+    if (c.value(QLatin1String("type")).toString() != QLatin1String("panel")) return c;
+    const QJsonValue w = c.take(QLatin1String("w")), h = c.take(QLatin1String("h"));
+    if (w.isDouble() && w.toDouble() > 0 && !c.contains("width")) c["width"] = w;
+    if (h == QJsonValue("fill")) c["height"] = "fill";
+    else if (h.isDouble() && h.toDouble() > 0) c["height"] = h;
+    if (c.contains("rows")) stackPanelRows(c);
+    return c;
+}
+static QJsonArray stackCells(const QJsonArray& cells) {
+    QJsonArray out;
+    for (const QJsonValue& v : cells) out << stackCell(v.toObject());
+    return out;
+}
+
+// a panel as tall as its row: format 12 gave it no say in the row's height
+static bool fillsRow(const QJsonObject& c) {
+    return c.value(QLatin1String("type")).toString() == QLatin1String("panel") && c.value(QLatin1String("h")) == QJsonValue("fill");
+}
+// every cell a fill panel: nothing measures, so the row is its stated height
+static bool onlyFills(const QJsonArray& cells) {
+    for (const QJsonValue& v : cells) if (!fillsRow(v.toObject())) return false;
+    return !cells.isEmpty();
+}
+
+// a stacked row: an across container, its height at most (exactly, when only fill panels are in it)
+static QJsonObject acrossRow(const QJsonObject& r, bool root, double levelL, double levelR) {
+    const QJsonArray cells = r.value(QLatin1String("cells")).toArray();
+    QJsonObject o{{"type", "panel"}, {"dir", "across"}, {"gap", numOf(r, "gap", 8)},
+                  {onlyFills(cells) ? "height" : "maxH", numOf(r, "height", 24)}, {"items", stackCells(cells)}};
+    if (rowPad(r, "padTop") > 0) o["padTop"] = rowPad(r, "padTop");
+    if (rowPad(r, "padBottom") > 0) o["padBottom"] = rowPad(r, "padBottom");
+    bool hasL = false, hasR = false;
+    const double l = ownSide(r, "padLeft", levelL, &hasL), rr = ownSide(r, "padRight", levelR, &hasR);
+    if (root && (hasL || hasR)) { o["reach"] = "sides"; o["padLeft"] = l; o["padRight"] = rr; }
+    else if (!root) { if (hasL) o["padLeft"] = l; if (hasR) o["padRight"] = rr; }
+    return o;
+}
+
+// An edge row, or a row of a full-height panel: where its line sits above the
+// level's bottom, and the band drawn there
+struct EdgeLine {
+    double d = 0, top = 0, bottom = 0, h = 0;
+    bool fit = false;
+    double fitMax = 0;
+    double padL = 0, padR = 0;
+    QJsonObject row;
+    int panel = -1;     // the full-height panel it is drawn in
+    bool whole = false; // a cell as tall as the bar: the band is the bar's height
+};
+struct FullPanel {
+    QJsonObject cell;   // the panel, its rows gone
+    QJsonObject row;    // the edge row it fills
+    double rowL = 0, rowR = 0, padL = 0, padR = 0;
+    int group = 0;      // the panels of one row share a band
+    bool alone = true;  // the only cell of its row
+};
+static EdgeLine edgeLine(const QJsonObject& r, double lift, double padL, double padR) {
+    EdgeLine e;
+    e.row = r; e.padL = padL; e.padR = padR;
+    const double H = numOf(r, "height", 24), pT = rowPad(r, "padTop"), pB = rowPad(r, "padBottom");
+    if (pT + pB < H) {
+        // as tall as its cells, up to the room its pads leave, standing on padBottom
+        e.fit = true; e.fitMax = H - pT - pB;
+        e.bottom = lift + pB; e.top = e.bottom + e.fitMax; e.d = (e.top + e.bottom) / 2;
+    } else {
+        e.d = lift + (H - pT + pB) / 2;
+    }
+    return e;
+}
+static QJsonObject bandOf(const EdgeLine& e) {
+    QJsonObject b{{"type", "panel"}, {"dir", "across"}, {"gap", numOf(e.row, "gap", 8)},
+                  {"padLeft", e.padL}, {"padRight", e.padR},
+                  {"items", stackCells(e.row.value(QLatin1String("cells")).toArray())}};
+    if (e.fit && onlyFills(e.row.value(QLatin1String("cells")).toArray())) b["height"] = e.fitMax;
+    else if (e.fit) { b["height"] = "fit"; b["maxH"] = e.fitMax; }
+    else b["height"] = e.h;
+    return b;
+}
+struct Placed { double top, bottom; QJsonObject obj; };
+// one after another down, each gap what puts every band back where it was
+static QJsonArray downRun(const QList<Placed>& run) {
+    QJsonArray out;
+    for (int i = 0; i < run.size(); ++i) {
+        QJsonObject o = run[i].obj;
+        if (i > 0) o["gapBefore"] = run[i - 1].bottom - run[i].top;
+        out << o;
+    }
+    return out;
+}
+
+// A level's edge rows as one group on its bottom: bands down, the highest first.
+// docH > 0 is the bar's own level, where a full-height panel's rows join and a
+// row with a cell the bar's height is a band the bar's height.
+static QJsonObject edgeGroup(const QList<QJsonObject>& rows, double levelL, double levelR, double docH) {
+    QList<EdgeLine> lines;
+    QList<FullPanel> panels;
+    int groups = 0;
+    for (const QJsonObject& r : rows) {
+        const double l = ownSide(r, "padLeft", levelL), rr = ownSide(r, "padRight", levelR);
+        const QJsonArray cells = r.value(QLatin1String("cells")).toArray();
+        // rule 5: every cell a fill panel whose rows are all edge rows
+        bool full = docH > 0 && !cells.isEmpty();
+        bool fills = false;
+        for (const QJsonValue& v : cells) {
+            const QJsonObject c = v.toObject();
+            const QJsonArray inner = c.value(QLatin1String("rows")).toArray();
+            bool edges = !inner.isEmpty();
+            for (const QJsonValue& ir : inner) edges = edges && isEdgeRow(ir.toObject());
+            full = full && fillsRow(c) && edges;
+            fills = fills || fillsRow(c);
+        }
+        // a full-height panel that is not rule 5's: a band the bar's height
+        if (!full && fills && docH > 0) {
+            EdgeLine e;
+            e.row = r; e.padL = l; e.padR = rr; e.whole = true;
+            e.h = e.top = docH; e.d = docH / 2;
+            lines << e;
+            continue;
+        }
+        if (!full) { lines << edgeLine(r, 0, l, rr); continue; }
+        for (const QJsonValue& v : cells) {
+            const QJsonObject c = v.toObject();
+            FullPanel p;
+            p.cell = c; p.cell.remove(QLatin1String("rows"));
+            p.row = r; p.rowL = l; p.rowR = rr;
+            p.padL = ownSide(c, "padLeft", 0); p.padR = ownSide(c, "padRight", 0);
+            p.group = groups; p.alone = cells.size() == 1;
+            const double lift = ownSide(c, "padBottom", 0);
+            for (const QJsonValue& iv : c.value(QLatin1String("rows")).toArray()) {
+                const QJsonObject ir = iv.toObject();
+                EdgeLine e = edgeLine(ir, lift, ownSide(ir, "padLeft", 0), ownSide(ir, "padRight", 0));
+                e.panel = panels.size();
+                lines << e;
+            }
+            panels << p;
+        }
+        ++groups;
+    }
+    std::stable_sort(lines.begin(), lines.end(), [](const EdgeLine& a, const EdgeLine& b) { return a.d > b.d; });
+    // a band is as tall as the nearer neighbouring line leaves it; the last reaches no lower than the bottom
+    QList<int> near;
+    for (int i = 0; i < lines.size(); ++i) if (!lines[i].whole) near << i;
+    for (int n = 0; n < near.size(); ++n) {
+        EdgeLine& e = lines[near[n]];
+        if (e.fit) continue;
+        double h = n == near.size() - 1 ? 2 * e.d : qInf();
+        if (n > 0 && lines[near[n - 1]].d - e.d > 0) h = std::min(h, lines[near[n - 1]].d - e.d);
+        if (n + 1 < near.size() && e.d - lines[near[n + 1]].d > 0) h = std::min(h, e.d - lines[near[n + 1]].d);
+        e.h = std::isfinite(h) ? h : 2 * e.d;
+        // whole-pixel edges: the bar's scale rounds every length, so a half would move the line
+        const double twice = 2 * e.d;
+        if (twice == std::floor(twice)) {
+            const int odd = int(std::fmod(twice, 2.0) != 0);
+            e.h = std::max<double>(2 - odd, 2 * std::floor((e.h - odd) / 2) + odd);
+        }
+        e.top = e.d + e.h / 2; e.bottom = e.d - e.h / 2;
+        // a line below the bottom (padTop past the row's height): its band stands on the bottom
+        if (e.bottom < 0) { e.top -= e.bottom; e.d -= e.bottom; e.bottom = 0; }
+    }
+    // a band inside a panel's span, with the panel row's pads, is drawn in the panel when it is its row's only one
+    for (int p = 0; p < panels.size(); ++p) {
+        if (!panels[p].alone) continue;
+        double top = -qInf(), bottom = qInf();
+        for (const EdgeLine& e : std::as_const(lines))
+            if (e.panel == p) { top = std::max(top, e.top); bottom = std::min(bottom, e.bottom); }
+        for (EdgeLine& e : lines)
+            if (e.panel < 0 && e.d > bottom && e.d < top && e.padL == panels[p].rowL && e.padR == panels[p].rowR) {
+                e.panel = p;
+                e.padL -= panels[p].rowL + panels[p].padL;
+                e.padR -= panels[p].rowR + panels[p].padR;
+            }
+    }
+    QList<Placed> run;
+    QList<bool> done(groups, false);
+    for (const EdgeLine& e : std::as_const(lines)) {
+        if (e.panel < 0) { run << Placed{e.top, e.bottom, bandOf(e)}; continue; }
+        const int g = panels[e.panel].group;
+        if (done[g]) continue;
+        done[g] = true;
+        // each panel's bands, and the span of the row's panels together
+        QList<int> members;
+        QList<QList<Placed>> ins;
+        double top = -qInf(), bottom = qInf();
+        for (int m = 0; m < panels.size(); ++m) {
+            if (panels[m].group != g) continue;
+            QList<Placed> in;
+            for (const EdgeLine& x : std::as_const(lines)) if (x.panel == m) in << Placed{x.top, x.bottom, bandOf(x)};
+            if (in.isEmpty()) continue;
+            top = std::max(top, in.first().top); bottom = std::min(bottom, in.last().bottom);
+            members << m; ins << in;
+        }
+        QJsonArray boxes;
+        for (int i = 0; i < members.size(); ++i) {
+            const FullPanel& p = panels[members[i]];
+            QJsonObject box = stackCell(p.cell);
+            if (p.alone) {
+                box.remove(QLatin1String("weight"));
+                box.remove(QLatin1String("height"));
+                box["width"] = "fill";
+            }
+            box["dir"] = "down";
+            if (p.cell.contains("pad") || p.cell.contains("padTop")) box["padTop"] = 0;
+            if (p.cell.contains("pad") || p.cell.contains("padBottom")) box["padBottom"] = 0;
+            // one of several: the row's span tall, its bands on their lines
+            if (!p.alone) { box["justify"] = "end"; box["padBottom"] = ins[i].last().bottom - bottom; }
+            // its look still reaches the bar's top and bottom
+            const double inset = numOf(p.cell, "inset", 0);
+            box["insetTop"] = numOf(p.cell, "insetTop", inset) - (docH - top);
+            box["insetBottom"] = numOf(p.cell, "insetBottom", inset) - bottom;
+            box["items"] = downRun(ins[i]);
+            boxes << box;
+        }
+        const FullPanel& p = panels[e.panel];
+        const QJsonObject band{{"type", "panel"}, {"dir", "across"}, {"gap", numOf(p.row, "gap", 8)},
+                               {"padLeft", p.rowL}, {"padRight", p.rowR}, {"height", top - bottom},
+                               {"items", boxes}};
+        run << Placed{top, bottom, band};
+    }
+    // top to bottom by where each band starts: a band the bar's height comes first, under the rest
+    std::stable_sort(run.begin(), run.end(), [](const Placed& a, const Placed& b) { return a.top > b.top; });
+    return QJsonObject{{"type", "panel"}, {"dir", "down"}, {"padBottom", run.isEmpty() ? 0 : std::max(0.0, run.last().bottom)},
+                       {"items", downRun(run)}};
+}
+
+// a level's rows as items: stacked rows across, its edge rows one group on the bottom
+static QJsonArray levelItems(const QJsonArray& rows, bool root, double levelL, double levelR, double docH) {
+    QJsonArray items;
+    QList<QJsonObject> edges;
+    for (const QJsonValue& v : rows) {
+        const QJsonObject r = v.toObject();
+        if (isEdgeRow(r)) edges << r;
+        else items << acrossRow(r, root, levelL, levelR);
+    }
+    if (edges.isEmpty()) return items;
+    QJsonObject group = edgeGroup(edges, levelL, levelR, root ? docH : 0);
+    if (root) {
+        // the bar's whole height, as an edge row was: its mask is the window's corners
+        group["reach"] = "edges"; group["height"] = "fill"; group["justify"] = "end";
+    } else if (!items.isEmpty()) {
+        items << QJsonObject{{"type", "spacer"}, {"height", "fill"}};
+    }
+    items << group;
+    return items;
+}
+
+// a panel's rows: one row is the panel across, several stack down
+static void stackPanelRows(QJsonObject& p) {
+    const QJsonArray rows = p.take(QLatin1String("rows")).toArray();
+    const QJsonValue rowGap = p.take(QLatin1String("rowGap"));
+    p["items"] = QJsonArray{};
+    if (rows.isEmpty()) return;
+    const QJsonObject r0 = rows[0].toObject();
+    if (rows.size() == 1 && !isEdgeRow(r0)) {
+        const double pad = numOf(p, "pad", 0);
+        p["dir"] = "across";
+        p["gap"] = numOf(r0, "gap", 8);
+        // a panel with a height of its own is that height, not its row's
+        if (!p.contains("height"))
+            p[onlyFills(r0.value(QLatin1String("cells")).toArray()) ? "height" : "maxH"] = numOf(r0, "height", 24) + numOf(p, "padTop", pad) + numOf(p, "padBottom", pad);
+        const struct { const char* key; double add; } sides[] = {
+            {"padLeft", ownSide(r0, "padLeft", 0)}, {"padRight", ownSide(r0, "padRight", 0)},
+            {"padTop", rowPad(r0, "padTop")}, {"padBottom", rowPad(r0, "padBottom")} };
+        for (const auto& s : sides) if (s.add != 0) p[QLatin1String(s.key)] = numOf(p, s.key, pad) + s.add;
+        p["items"] = stackCells(r0.value(QLatin1String("cells")).toArray());
+        return;
+    }
+    bool stacked = false;
+    for (const QJsonValue& v : rows) stacked = stacked || !isEdgeRow(v.toObject());
+    p["dir"] = "down";
+    p["gap"] = rowGap.isDouble() ? rowGap.toDouble() : 4;
+    if (!stacked) p["justify"] = "end";
+    p["items"] = levelItems(rows, false, 0, 0, 0);
+}
+
+// a document's or a variant's rows and keys as the root container
+static QJsonObject stackRoot(const QJsonObject& src, double docH) {
+    const QJsonArray rows = src.value(QLatin1String("rows")).toArray();
+    const double padL = numOf(src, "padLeft", numOf(src, "pad", 12)), padR = numOf(src, "padRight", numOf(src, "pad", 12));
+    const bool vcenter = src.value(QLatin1String("vcenter")).toBool();
+    const double vOffset = numOf(src, "vOffset", 0);
+    QJsonObject o{{"padLeft", padL}, {"padRight", padR}};
+    if (src.value(QLatin1String("top")).isDouble()) o["padTop"] = src.value(QLatin1String("top"));
+    const QJsonObject r0 = rows.size() == 1 ? rows[0].toObject() : QJsonObject{};
+    bool rowPads = false;
+    for (const char* k : {"pad", "padLeft", "padRight", "padTop", "padBottom"}) rowPads = rowPads || r0.contains(QLatin1String(k));
+    // one centred row is the bar itself
+    if (rows.size() == 1 && !isEdgeRow(r0) && vcenter && vOffset == 0 && !rowPads) {
+        o["dir"] = "across";
+        o["gap"] = numOf(r0, "gap", 8);
+        o["items"] = stackCells(r0.value(QLatin1String("cells")).toArray());
+        return o;
+    }
+    o["dir"] = "down";
+    o["gap"] = numOf(src, "rowGap", 4);
+    if (vcenter) o["justify"] = "centre";
+    if (vOffset != 0) o["offset"] = vOffset;
+    o["items"] = levelItems(rows, true, padL, padR, docH);
+    return o;
+}
+
+static const char* kRowsRootKeys[] = { "rows", "pad", "padLeft", "padRight", "rowGap", "top", "vcenter", "vOffset" };
+// the root keys a variant may differ in, and their value when it does not set one
+static const struct { const char* key; const char* none; } kStackRootKeys[] = {
+    {"justify", "start"}, {"offset", nullptr}, {"padTop", nullptr} };
+
+QJsonObject stackLayout(const QJsonObject& doc) {
+    if (!doc.contains("rows") && doc.contains("items")) return doc;
+    const QJsonObject d = panelLayout(numbersRead(doc));
+    QJsonObject out = d;
+    for (const char* k : kRowsRootKeys) out.remove(QLatin1String(k));
+    const double docH = numOf(d, "height", 77);
+    const QJsonObject root = stackRoot(d, docH);
+    for (auto it = root.begin(); it != root.end(); ++it) out[it.key()] = it.value();
+    if (!d.contains("variants")) return out;
+    QJsonArray vs;
+    // the document's root keys reach a variant that does not set them
+    const auto rootKeys = [&root](QJsonObject& o) {
+        for (const auto& k : kStackRootKeys)
+            if (root.contains(QLatin1String(k.key)) && !o.contains(QLatin1String(k.key)))
+                o[QLatin1String(k.key)] = k.none ? QJsonValue(k.none) : QJsonValue(0);
+    };
+    for (const QJsonValue& vv : d.value(QLatin1String("variants")).toArray()) {
+        const QJsonObject v = vv.toObject();
+        if (!v.contains("rows") && v.contains("items")) { QJsonObject o = v; rootKeys(o); vs << o; continue; }
+        // a variant draws with the document's pads, gaps and centring, its own rows, height and top
+        QJsonObject src = d;
+        src.remove(QLatin1String("variants"));
+        for (const char* k : {"rows", "top"}) if (v.contains(QLatin1String(k))) src[QLatin1String(k)] = v.value(QLatin1String(k));
+        const QJsonObject vr = stackRoot(src, numOf(v, "height", docH));
+        QJsonObject o = v;
+        for (const char* k : kRowsRootKeys) o.remove(QLatin1String(k));
+        for (auto it = vr.begin(); it != vr.end(); ++it) o[it.key()] = it.value();
+        rootKeys(o);
+        vs << o;
+    }
+    out["variants"] = vs;
     return out;
 }
 

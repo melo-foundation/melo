@@ -97,7 +97,7 @@ private slots:
         QVERIFY(store_->exportLive(path));
         const QJsonObject f = read(path);
         const QString lid = f["settings"].toObject()["barMain"].toString();
-        QCOMPARE(f["layouts"].toObject()[lid].toObject()["height"].toInt(), 99);
+        QCOMPARE(f["bars"].toObject()[lid].toObject()["height"].toInt(), 99);
     }
 
     void aSwitchLeavesNoEditBehind() {

@@ -17,12 +17,12 @@ Item {
         id: barC
         BarLayout {
             width: 900
-            doc: ({ height: 80, pad: 8, rows: [
-                { height: 40, cells: [ { type: "thumb" }, { type: "title" }, { type: "artist" }, { type: "spacer", flex: 1 },
-                                       { type: "prev" }, { type: "play" }, { type: "next" }, { type: "volume" } ] },
-                { height: 24, cells: [ { type: "elapsed" }, { type: "scrub", flex: 1 }, { type: "total" }, { type: "countdown" }, { type: "time" },
-                                       { type: "button", id: "library" }, { type: "button", id: "radio" }, { type: "button", id: "eq" },
-                                       { type: "button", id: "queue" }, { type: "button", id: "vis" } ] } ] })
+            doc: ({ dir: "down", gap: 4, height: 80, padLeft: 8, padRight: 8, items: [
+                { type: "panel", dir: "across", gap: 8, maxH: 40, items: [ { type: "thumb" }, { type: "title" }, { type: "artist" }, { type: "spacer", width: "fill" },
+                    { type: "prev" }, { type: "play" }, { type: "next" }, { type: "volume" } ] },
+                { type: "panel", dir: "across", gap: 8, maxH: 24, items: [ { type: "elapsed" }, { type: "scrub", width: "fill" }, { type: "total" }, { type: "countdown" }, { type: "time" },
+                    { type: "button", id: "library" }, { type: "button", id: "radio" }, { type: "button", id: "eq" },
+                    { type: "button", id: "queue" }, { type: "button", id: "vis" } ] } ] })
         }
     }
 

@@ -126,7 +126,8 @@ private slots:
     // move no tile's key: a tile is the theme as saved, in its own colours
     void aPickMovesNoKey() {
         themes_->setActive(QStringLiteral("modern"));
-        const QStringList ids{QStringLiteral("modern"), QStringLiteral("gel"), QStringLiteral("hifi")};
+        const QStringList ids{QStringLiteral("modern"), QStringLiteral("gel"), QStringLiteral("hifi"), QStringLiteral("raw"),
+                              QStringLiteral("concrete")};
         const QString style = QStringLiteral("variant:window:bi-win-rounded");
         QStringList before;
         for (const QString& id : ids) before << store_->key(id, 1, 0, 0);

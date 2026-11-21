@@ -63,9 +63,10 @@ Item {
         }
 
         function test_centred_on_the_bar_data() {
-            return [{ tag: "modern" }, { tag: "hifi" }, { tag: "gel" },
+            return [{ tag: "modern" }, { tag: "hifi" }, { tag: "gel" }, { tag: "raw" }, { tag: "concrete" },
                     { tag: "modern maximised", max: true }, { tag: "hifi maximised", max: true },
-                    { tag: "gel maximised", max: true }]
+                    { tag: "gel maximised", max: true }, { tag: "raw maximised", max: true },
+                    { tag: "concrete maximised", max: true }]
         }
         function test_centred_on_the_bar(data) {
             const id = data.tag.split(" ")[0], theme = themeFile(id)

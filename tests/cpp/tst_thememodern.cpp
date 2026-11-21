@@ -6,6 +6,7 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QGuiApplication>
+#include <QImage>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -340,7 +341,19 @@ private slots:
         keys.removeDuplicates();
         for (const QString& k : keys) {
             if (k == QLatin1String("vfdDim")) continue;  // gone with the display panel
-            const QVariant w = rooted(bare(unmoved(wantPal.value(k))), todayDir), g = rooted(bare(unmoved(gotPal.value(k))), nowDir);
+            QVariant w = rooted(bare(unmoved(wantPal.value(k))), todayDir);
+            const QVariant g = rooted(bare(unmoved(gotPal.value(k))), nowDir);
+            // re-cut to the display's height: the picture 80x96, its bottom slice 16
+            if (k == QLatin1String("vfd")) {
+                const auto slice = [](const QVariant& v) { return v.toMap()["layers"].toList().value(1).toMap()["params"].toMap()["sliceBottom"]; };
+                QCOMPARE(slice(g).toInt(), 16);
+                QVariantMap wm = w.toMap();
+                QVariantList layers = wm["layers"].toList();
+                QVariantMap layer = layers.value(1).toMap(), params = layer["params"].toMap();
+                params["sliceBottom"] = 16; layer["params"] = params; layers[1] = layer; wm["layers"] = layers;
+                w = wm;
+                QCOMPARE(QImage(nowDir + QStringLiteral("/pictures/display.png")).size(), QSize(80, 96));
+            }
             QVERIFY2(w == g, qPrintable(QStringLiteral("%1: %2, Hi-Fi %3").arg(k, json(w), json(g))));
         }
         keys = wantSet.keys() + gotSet.keys();
@@ -352,13 +365,20 @@ private slots:
         }
         QVERIFY(!wantBar.isEmpty());
         const QVariantMap gotBar = store_->layoutDoc(gotSet["barMain"].toString());
-        QCOMPARE(gotBar["rows"].toList().size(), qsizetype(3));
-        const QVariantMap panel = gotBar["rows"].toList()[0].toMap()["cells"].toList()[0].toMap();
+        // built from stacks: one edge panel the bar's height, the display only as tall as its three lines
+        const QVariantMap deck = hifi["bars"].toObject()["hifi-deck"].toObject().toVariantMap();
+        QVERIFY(!deck.contains("rows"));
+        const QVariantMap group = deck["items"].toList()[0].toMap();
+        QCOMPARE(group["reach"].toString(), QStringLiteral("edges"));
+        QCOMPARE(group["height"].toInt(), 100);
+        const QVariantMap panel = group["items"].toList()[0].toMap()["items"].toList()[0].toMap();
         QCOMPARE(panel["type"].toString(), QStringLiteral("panel"));
         QCOMPARE(panel["look"].toString(), QStringLiteral("vfd"));
         QCOMPARE(panel["text"].toString(), QStringLiteral("vfdInk"));
-        QCOMPARE(panel["h"].toString(), QStringLiteral("fill"));
-        QCOMPARE(panel["rows"].toList().size(), qsizetype(3));
+        QCOMPARE(panel["dir"].toString(), QStringLiteral("down"));
+        QCOMPARE(panel["height"].toInt(), 54);
+        QCOMPARE(panel["items"].toList().size(), qsizetype(3));
+        QCOMPARE(gotBar["items"], deck["items"]);
 
         // the other two move every Display slot, the pictures following with them
         for (const char* id : {"blue-vfd", "green-vfd"}) {

@@ -195,7 +195,7 @@ QJsonObject foldTransparency(QJsonObject theme) {
     QJsonObject s = given;
     const QString scaleKey = QStringLiteral("opacityScale"), glassKey = QStringLiteral("glassBlur");
     const bool scaled = s.contains(scaleKey);
-    const bool older = theme.value(QStringLiteral("version")).toInt() < ThemeFormat::kThemeVersion;
+    const bool older = theme.value(QStringLiteral("version")).toInt() < ThemeFormat::kTransparencyVersion;
     if (!scaled && !s.contains(glassKey) && !older) return theme;
     const double k = s.value(scaleKey).toDouble(1);
     // a map another theme holds is that theme's to fold
@@ -360,7 +360,7 @@ MigrationResult migrateToPresets(const QVariantMap& ui, const QList<QJsonObject>
     };
     // every branch below draws `map`, so its window is the ground a master reads
     if (ui.contains(QStringLiteral("opacityScale")) || own.contains(QStringLiteral("opacityScale"))
-        || theme.value(QStringLiteral("version")).toInt() < ThemeFormat::kThemeVersion)
+        || theme.value(QStringLiteral("version")).toInt() < ThemeFormat::kTransparencyVersion)
         keepMaster(was, was.value(QStringLiteral("opacityScale")).toDouble(1), map.value(QStringLiteral("window")).toDouble(1));
     const QString blurKey = QStringLiteral("blur"), glassKey = QStringLiteral("glassBlur");
     const bool blurWas = ui.contains(blurKey) ? ui.value(blurKey).toBool()

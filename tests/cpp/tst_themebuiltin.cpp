@@ -87,13 +87,13 @@ private slots:
         store_->addBundledThemes(QStringLiteral(MELO_SOURCE_DIR "/src/qml/themes"));
     }
 
-    // the built-ins are the themes shipped beside the QML, Modern, Hi-Fi and Gel; a fresh store wears Modern
+    // the built-ins are the themes shipped beside the QML, Modern, Hi-Fi, Gel, Raw and Concrete; a fresh store wears Modern
     void builtInsAreModernAndBundled() {
         QStringList ids;
         for (const QVariant& v : store_->themes())
             if (v.toMap().value("builtIn").toBool()) ids << v.toMap().value("id").toString();
         ids.sort();
-        QCOMPARE(ids, (QStringList{"gel", "hifi", "modern"}));
+        QCOMPARE(ids, (QStringList{"concrete", "gel", "hifi", "modern", "raw"}));
         QCOMPARE(fresh_, QStringLiteral("modern"));
         QCOMPARE(store_->activeId(), QStringLiteral("modern"));
         // a retired id is no theme: not listed, and wearing it changes nothing

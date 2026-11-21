@@ -842,7 +842,8 @@ private slots:
         ThemeStore store(&settings);
         store.addBundledThemes(QStringLiteral(MELO_SOURCE_DIR "/src/qml/themes"));
         QJsonObject now;
-        for (const QString& id : {QStringLiteral("modern"), QStringLiteral("hifi"), QStringLiteral("gel")}) {
+        for (const QString& id : {QStringLiteral("modern"), QStringLiteral("hifi"), QStringLiteral("gel"), QStringLiteral("raw"),
+                                  QStringLiteral("concrete")}) {
             store.setActive(id);
             QCOMPARE(store.activeId(), id);
             QStringList glass;

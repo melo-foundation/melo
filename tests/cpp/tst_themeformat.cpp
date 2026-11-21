@@ -11,6 +11,7 @@ static QJsonObject fileObj(const QString& path) {
 }
 static QByteArray text(const QJsonValue& v) { return QJsonDocument(QJsonArray{v}).toJson(QJsonDocument::Compact); }
 static QJsonArray rowsOf(const QJsonObject& doc) { return ThemeFormat::panelLayout(doc)["rows"].toArray(); }
+#define STACKED(fixture) ThemeFormat::stackLayout(fileObj(QFINDTESTDATA("data/bar-v12/" fixture)))
 
 // The theme format's pure pieces: the role lists, the opacityScale fold the
 // built-ins go through, and how a theme's parts are taken and resolved.
@@ -258,6 +259,256 @@ private slots:
             const QJsonObject b = ThemeFormat::builtInLayout(id);
             QCOMPARE(text(ThemeFormat::panelLayout(b)), text(b));
         }
+    }
+
+    // ---- rows as stacks ----
+    // A stacked row is an across child of a down root; a negative gap is the row's
+    void aStackedRowIsAnAcrossChild() {
+        const QJsonObject s = STACKED("rows.json");
+        QJsonObject root = s; root.remove("items");
+        QCOMPARE(text(root), text(obj(R"({"id": "rows-test", "name": "Rows", "height": 77, "dir": "down", "gap": 4,
+            "padLeft": 12, "padRight": 12, "justify": "centre", "offset": 2})")));
+        const QJsonArray items = s["items"].toArray();
+        QCOMPARE(text(items[0]), text(obj(R"({"type": "panel", "dir": "across", "gap": 8, "maxH": 28, "items": [
+            { "type": "thumb", "w": 48, "h": 28 }, { "type": "title", "width": "fill", "lines": 2 } ]})")));
+        QCOMPARE(text(items[1]), text(obj(R"({"type": "panel", "dir": "across", "gap": 8, "maxH": 24, "items": [
+            { "type": "play", "size": 22 }, { "type": "scrub", "width": "fill", "h": 24 }, { "type": "button", "id": "queue" } ]})")));
+    }
+    void aSingleCentredRowIsTheBar() {
+        const QJsonObject s = ThemeFormat::stackLayout(ThemeFormat::builtInLayout("strip"));
+        QCOMPARE(s["dir"].toString(), QStringLiteral("across"));
+        QCOMPARE(s["gap"].toDouble(), 6.0);
+        QVERIFY(!s.contains("justify") && !s.contains("rows") && !s.contains("vcenter"));
+        const QJsonArray items = s["items"].toArray();
+        QCOMPARE(items.size(), 12);
+        QCOMPARE(text(items[1]), text(obj(R"({"type": "title", "width": "fill", "lines": 1, "artist": "inline", "gapBefore": 8})")));
+    }
+    // a root row with its own pad spans the bar's sides and pads itself
+    void aRowsOwnPadReachesTheSides() {
+        const QJsonObject s = ThemeFormat::stackLayout(fileObj(QFINDTESTDATA("data/royale-player.json")));
+        QCOMPARE(text(s["items"].toArray()[0]), text(obj(R"({"type": "panel", "dir": "across", "gap": 8, "maxH": 17,
+            "reach": "sides", "padLeft": 10, "padRight": 10, "items": [ { "type": "panel", "width": "fill", "look": "display",
+            "text": "displayInk", "shape": "rect", "dir": "across", "gap": 8, "maxH": 17, "items": [
+            { "type": "title", "width": "fill", "lines": 1, "artist": "inline", "size": 11 },
+            { "type": "time", "size": 11, "sep": " / " } ] } ]})")));
+    }
+    // lines 79, 64 and 54 above the bottom: each band as tall as its nearer neighbour leaves it, on whole pixels
+    void edgeRowsStackByWhereTheyDraw() {
+        const QJsonArray items = STACKED("edge-rows.json")["items"].toArray();
+        QCOMPARE(items.size(), 2);
+        QCOMPARE(text(items[1]), text(obj(R"({"type": "panel", "dir": "down", "reach": "edges", "height": "fill",
+            "justify": "end", "padBottom": 49, "items": [
+            { "type": "panel", "dir": "across", "gap": 8, "padLeft": 20, "padRight": 12, "height": 14,
+              "items": [ { "type": "spacer", "w": 40 } ] },
+            { "type": "panel", "dir": "across", "gap": 8, "padLeft": 12, "padRight": 12, "height": 10, "gapBefore": 3,
+              "items": [ { "type": "spacer", "w": 50 } ] },
+            { "type": "panel", "dir": "across", "gap": 2, "padLeft": 12, "padRight": 12, "height": 10, "gapBefore": 0,
+              "items": [ { "type": "spacer", "w": 60 } ] } ]})")));
+    }
+    // only a full-height panel makes a band the bar's height; a fill-height leaf stays on its line
+    void aFillHeightLeafIsNoWholeBand() {
+        const auto band = [](const char* cell) {
+            const QJsonObject s = ThemeFormat::stackLayout(obj(QStringLiteral(R"({"height": 77, "rows": [
+                { "at": "bottom", "height": 10, "padTop": 5, "padBottom": 5, "cells": [ %1 ] } ]})").arg(QLatin1String(cell)).toUtf8().constData()));
+            return s["items"].toArray()[0].toObject()["items"].toArray()[0].toObject();
+        };
+        QCOMPARE(band(R"({ "type": "scrub", "width": "fill", "h": "fill" })")["height"].toDouble(), 10.0);
+        QCOMPARE(band(R"({ "type": "panel", "h": "fill", "look": "accent" })")["height"].toDouble(), 77.0);
+    }
+    void aShortEdgeRowIsAFitBand() {
+        const QJsonObject v = ThemeFormat::stackLayout(ThemeFormat::builtInLayout("centre"))["variants"].toArray()[0].toObject();
+        QCOMPARE(text(v["items"].toArray()[1]), text(obj(R"({"type": "panel", "dir": "down", "reach": "edges", "height": "fill",
+            "justify": "end", "padBottom": 0, "items": [ { "type": "panel", "dir": "across", "gap": 8, "height": "fit",
+            "maxH": 10, "padLeft": 0, "padRight": 0, "items": [
+            { "type": "scrub", "width": "fill", "h": 10, "edge": true, "track": 3, "hover": 8 } ] } ]})")));
+    }
+    // Hi-Fi's screen is one band holding its three, its look reaching the bar's top and bottom
+    void hifisDisplayIsOneBandWithItsLook() {
+        const QJsonArray items = STACKED("hifi-panels.json")["items"].toArray();
+        QCOMPARE(items.size(), 1);
+        QCOMPARE(text(items[0]), text(obj(R"({"type": "panel", "dir": "down", "reach": "edges", "height": "fill",
+            "justify": "end", "padBottom": 10, "items": [
+            { "type": "panel", "dir": "across", "gap": 8, "padLeft": 13, "padRight": 136, "height": 34, "items": [
+              { "type": "panel", "width": "fill", "look": "vfd", "text": "vfdInk", "dir": "down",
+                "insetTop": -14, "insetBottom": -52, "items": [
+                { "type": "panel", "dir": "across", "gap": 8, "padLeft": 12, "padRight": 12, "height": 14, "items": [
+                  { "type": "title", "width": "fill", "lines": 1, "artist": "none", "size": 15 },
+                  { "type": "time", "size": 12, "sep": " / " } ] },
+                { "type": "panel", "dir": "across", "gap": 8, "padLeft": 12, "padRight": 12, "height": 10, "gapBefore": 3,
+                  "items": [ { "type": "artist", "size": 11, "width": "fill" } ] },
+                { "type": "panel", "dir": "across", "gap": 8, "padLeft": 12, "padRight": 12, "height": 4, "gapBefore": 3,
+                  "items": [ { "type": "scrub", "width": "fill", "h": 6, "track": 6, "hover": 6, "radius": 0, "bubble": true } ] } ] } ] },
+            { "type": "panel", "dir": "across", "gap": 8, "padLeft": 0, "padRight": 0, "height": 4, "gapBefore": 0,
+              "items": [ { "type": "spacer", "width": "fill" }, { "type": "volume", "w": 124 } ] },
+            { "type": "panel", "dir": "across", "gap": 0, "padLeft": 13, "padRight": 136, "height": 26, "gapBefore": 12,
+              "items": [
+              { "type": "prev", "disc": true, "face": "trKey", "w": 40, "h": 26, "size": 26, "glyph": 11 },
+              { "type": "play", "disc": true, "face": "playKey", "w": 54, "h": 30, "size": 30, "glyph": 13, "gapBefore": 6 },
+              { "type": "next", "disc": true, "face": "trKey", "w": 40, "h": 26, "size": 26, "glyph": 11, "gapBefore": 6 },
+              { "type": "spacer", "w": 24 },
+              { "type": "button", "id": "eq", "size": 28, "minWidth": 410 },
+              { "type": "button", "id": "vis", "size": 28, "gapBefore": 6, "minWidth": 410 },
+              { "type": "button", "id": "queue", "size": 28, "gapBefore": 6, "minWidth": 410 },
+              { "type": "spacer", "width": "fill" } ] } ]})")));
+    }
+    // A line at 70 inside the display's span (49 to 83) with other pads stays
+    // outside: 49 - (70 + 6 / 2) = -24 puts it back. With the display row's pads it is drawn in the display.
+    void anOverlapKeepsItsPixels() {
+        const QJsonObject doc = fileObj(QFINDTESTDATA("data/bar-v12/overlap.json"));
+        QJsonArray bands = ThemeFormat::stackLayout(doc)["items"].toArray()[0].toObject()["items"].toArray();
+        QCOMPARE(bands.size(), 3);
+        QCOMPARE(bands[0].toObject()["height"].toDouble(), 34.0);
+        QCOMPARE(bands[1].toObject()["gapBefore"].toDouble(), -24.0);
+        QCOMPARE(bands[1].toObject()["height"].toDouble(), 6.0);
+        QCOMPARE(bands[2].toObject()["gapBefore"].toDouble(), 29.0);
+        QJsonArray rows = doc["rows"].toArray();
+        QJsonObject over = rows[1].toObject(); over["padLeft"] = 13; over["padRight"] = 136; rows[1] = over;
+        QJsonObject moved = doc; moved["rows"] = rows;
+        bands = ThemeFormat::stackLayout(moved)["items"].toArray()[0].toObject()["items"].toArray();
+        QCOMPARE(bands.size(), 2);
+        const QJsonArray inner = bands[0].toObject()["items"].toArray()[0].toObject()["items"].toArray();
+        QCOMPARE(inner.size(), 4);
+        QCOMPARE(inner[1].toObject()["gapBefore"].toDouble(), 75.0 - 73);
+        QCOMPARE(inner[1].toObject()["padLeft"].toDouble(), 0.0);
+    }
+    // one row: the panel across, the row's pads on its own; several: down, rowGap 4
+    void panelsBecomeContainers() {
+        const QJsonArray cells = STACKED("panels.json")["items"].toArray()[0].toObject()["items"].toArray();
+        QCOMPARE(text(cells[0]), text(obj(R"({"type": "panel", "pad": 6, "padLeft": 13, "look": "accent", "dir": "across",
+            "gap": 4, "maxH": 32, "items": [ { "type": "spacer", "w": 20 }, { "type": "spacer", "w": 20 } ]})")));
+        QCOMPARE(text(cells[1]), text(obj(R"({"type": "panel", "width": 120, "dir": "down", "gap": 4, "items": [
+            { "type": "panel", "dir": "across", "gap": 8, "maxH": 10, "items": [ { "type": "spacer", "w": 10 } ] },
+            { "type": "panel", "dir": "across", "gap": 2, "maxH": 12, "items": [ { "type": "spacer", "w": 12 } ] },
+            { "type": "panel", "dir": "across", "gap": 8, "maxH": 14, "padLeft": 1, "padRight": 1,
+              "items": [ { "type": "spacer", "w": 14 } ] } ]})")));
+    }
+    void variantsAreConvertedToo() {
+        const QJsonObject s = STACKED("variants.json");
+        QCOMPARE(s["dir"].toString(), QStringLiteral("across"));
+        QCOMPARE(text(s["variants"].toArray()[0]), text(obj(R"({"maxWidth": "narrow", "height": 56, "dir": "down", "gap": 4,
+            "padLeft": 12, "padRight": 12, "justify": "centre", "items": [
+            { "type": "panel", "dir": "across", "gap": 8, "maxH": 20, "items": [ { "type": "play" } ] },
+            { "type": "panel", "dir": "across", "gap": 8, "maxH": 16, "items": [ { "type": "scrub", "width": "fill" } ] } ]})")));
+        // a variant across under a document down takes back the document's centring
+        QJsonObject flip = fileObj(QFINDTESTDATA("data/bar-v12/rows.json"));
+        flip["variants"] = QJsonArray{obj(R"({"maxWidth": 300, "rows": [ { "cells": [ { "type": "play" } ] } ]})")};
+        flip.remove("vOffset");
+        const QJsonObject v = ThemeFormat::stackLayout(flip)["variants"].toArray()[0].toObject();
+        QCOMPARE(v["dir"].toString(), QStringLiteral("across"));
+        QCOMPARE(v["justify"].toString(), QStringLiteral("start"));
+    }
+    // a fill panel had no say in its row's height: a row of only those is its stated height
+    void aRowOfFillPanelsKeepsItsHeight() {
+        const QJsonObject row = STACKED("fill-row.json")["items"].toArray()[0].toObject();
+        QCOMPARE(row["height"].toDouble(), 40.0);
+        QVERIFY(!row.contains("maxH"));
+        QCOMPARE(row["items"].toArray()[0].toObject()["height"].toString(), QStringLiteral("fill"));
+        // Concrete before its file was patched: the title and time cards fill their 30 px row
+        const QJsonObject outer = STACKED("concrete-fill.json")["items"].toArray()[0].toObject();
+        QCOMPARE(outer["maxH"].toDouble(), 62.0);
+        const QJsonObject cards = outer["items"].toArray()[1].toObject()["items"].toArray()[0].toObject();
+        QCOMPARE(cards["height"].toDouble(), 30.0);
+        QVERIFY(!cards.contains("maxH"));
+        // a mixed row stays a cap
+        QCOMPARE(outer["items"].toArray()[1].toObject()["items"].toArray()[1].toObject()["maxH"].toDouble(), 29.0);
+        // a panel's one row, and a fit edge band, the same
+        const QJsonObject panel = ThemeFormat::stackLayout(obj(R"({"height": 77, "rows": [ { "height": 50, "cells": [
+            { "type": "panel", "rows": [ { "height": 20, "cells": [ { "type": "panel", "h": "fill", "look": "card", "rows": [] } ] } ] },
+            { "type": "panel", "rows": [ { "at": "bottom", "height": 20, "padTop": 2, "padBottom": 2,
+                "cells": [ { "type": "panel", "h": "fill", "look": "card", "rows": [] } ] } ] } ] } ]})"))["items"].toArray()[0].toObject();
+        const QJsonArray cells = panel["items"].toArray();
+        QCOMPARE(cells[0].toObject()["height"].toDouble(), 20.0);
+        QVERIFY(!cells[0].toObject().contains("maxH"));
+        const QJsonObject band = cells[1].toObject()["items"].toArray()[0].toObject()["items"].toArray()[0].toObject();
+        QCOMPARE(band["height"].toDouble(), 16.0);
+        QVERIFY(!band.contains("maxH"));
+    }
+    // format 12 read "30" as 30
+    void numbersWrittenAsStringsAreRead() {
+        const QJsonObject s = ThemeFormat::stackLayout(obj(R"({"height": "60", "rows": [
+            { "height": "30", "gap": "6", "cells": [ { "type": "play", "flex": "1" }, { "type": "spacer", "gap": "4", "w": "10" } ] } ]})"));
+        QCOMPARE(s["height"].toDouble(), 60.0);
+        QCOMPARE(text(s["items"].toArray()[0]), text(obj(R"({"type": "panel", "dir": "across", "gap": 6, "maxH": 30, "items": [
+            { "type": "play", "width": "fill" }, { "type": "spacer", "gapBefore": 4, "width": 10 } ]})")));
+    }
+    // a padTop past the row's height puts its line under the bar: its band stands on the bottom
+    void anEdgeBandStaysOnTheBar() {
+        const QJsonObject group = ThemeFormat::stackLayout(obj(R"({"height": 77, "rows": [
+            { "at": "bottom", "height": 24, "padTop": 40, "cells": [ { "type": "scrub", "flex": 1 } ] } ]})"))["items"].toArray()[0].toObject();
+        QCOMPARE(group["padBottom"].toDouble(), 0.0);
+        QCOMPARE(group["items"].toArray()[0].toObject()["height"].toDouble(), 2.0);
+    }
+    // rule 5 for each of several full-height panels in one edge row: one band, the panels side by side
+    void twoFullHeightPanelsShareABand() {
+        const QJsonObject group = ThemeFormat::stackLayout(obj(R"({"height": 80, "rows": [ { "at": "bottom", "height": 80, "cells": [
+            { "type": "panel", "h": "fill", "look": "a", "rows": [ { "at": "bottom", "height": 20, "cells": [ { "type": "play" } ] } ] },
+            { "type": "panel", "h": "fill", "look": "b", "flex": 1,
+              "rows": [ { "at": "bottom", "height": 40, "cells": [ { "type": "next" } ] } ] } ] } ]})"))["items"].toArray()[0].toObject();
+        const QJsonArray bands = group["items"].toArray();
+        QCOMPARE(bands.size(), 1);
+        const QJsonObject band = bands[0].toObject();
+        QCOMPARE(band["height"].toDouble(), 40.0);
+        const QJsonArray boxes = band["items"].toArray();
+        QCOMPARE(boxes.size(), 2);
+        QCOMPARE(text(boxes[0]), text(obj(R"({"type": "panel", "look": "a", "height": "fill", "dir": "down", "justify": "end",
+            "padBottom": 0, "insetTop": -40, "insetBottom": 0, "items": [ { "type": "panel", "dir": "across", "gap": 8,
+            "padLeft": 0, "padRight": 0, "height": "fit", "maxH": 20, "items": [ { "type": "play" } ] } ]})")));
+        QCOMPARE(boxes[1].toObject()["width"].toString(), QStringLiteral("fill"));
+        QCOMPARE(boxes[1].toObject()["look"].toString(), QStringLiteral("b"));
+    }
+    // a variant written with items takes the document's root keys it lacks
+    void anItemsVariantTakesTheRootKeys() {
+        const QJsonObject s = ThemeFormat::stackLayout(obj(R"({"height": 77, "vcenter": true, "vOffset": 2, "top": 3,
+            "rows": [ { "height": 24, "cells": [ { "type": "play" } ] }, { "height": 24, "cells": [ { "type": "next" } ] } ],
+            "variants": [ { "maxWidth": 600, "items": [ { "type": "play" } ] } ]})"));
+        QCOMPARE(s["justify"].toString(), QStringLiteral("centre"));
+        QCOMPARE(text(s["variants"].toArray()[0]), text(obj(R"({"maxWidth": 600, "items": [ { "type": "play" } ],
+            "justify": "start", "offset": 0, "padTop": 0})")));
+    }
+    // format 13's renames reach an older document only
+    void aCurrentDocumentKeepsItsKeys() {
+        const QJsonObject doc = obj(R"({"id": "centre", "items": [ { "type": "panel", "minWidth": 300, "items": [
+            { "type": "scrub", "w": 40, "h": 6, "radius": 3 }, { "type": "play", "w": 30 }, { "type": "spacer", "reach": "edges" } ] } ]})");
+        QJsonObject now = doc; now.remove("id");
+        QCOMPARE(text(ThemeFormat::stackLayout(doc, ThemeFormat::kLayoutFormat)), text(now));
+        QCOMPARE(text(ThemeFormat::stackLayout(doc, 12)), text(obj(R"({"centreScrub": "auto", "items": [ { "type": "panel",
+            "hideUnder": 300, "items": [ { "type": "scrub", "width": 40, "height": 6, "corners": 3 }, { "type": "play", "discW": 30 },
+            { "type": "spacer", "reach": "bottom" } ] } ]})")));
+        // a document with rows is older whatever its source says
+        const QJsonObject rows = obj(R"({"rows": [ { "cells": [ { "type": "spacer", "w": 20, "minWidth": 400 } ] } ]})");
+        QCOMPARE(text(ThemeFormat::stackLayout(rows, ThemeFormat::kLayoutFormat)["items"].toArray()[0].toObject()["items"]),
+                 text(QJsonArray{obj(R"({"type": "spacer", "width": 20, "hideUnder": 400})")}));
+    }
+    void aStackedDocumentComesBackEqual() {
+        QList<QJsonObject> docs;
+        for (const char* f : {"rows.json", "edge-rows.json", "overlap.json", "panels.json", "variants.json", "hifi-panels.json"})
+            docs << fileObj(QFINDTESTDATA(QString("data/bar-v12/") + f));
+        docs << fileObj(QFINDTESTDATA("data/royale-player.json"));
+        for (const QString& id : ThemeFormat::builtInLayoutIds()) docs << ThemeFormat::builtInLayout(id);
+        for (const QJsonObject& d : std::as_const(docs)) {
+            QVERIFY(!d.isEmpty());
+            const QJsonObject once = ThemeFormat::stackLayout(d);
+            QVERIFY(once.contains("items") && !once.contains("rows"));
+            QCOMPARE(text(ThemeFormat::stackLayout(once)), text(once));
+        }
+        const QJsonObject items = obj(R"({"height": 40, "items": [ { "type": "play" } ], "variants": [ { "items": [] } ]})");
+        QCOMPARE(text(ThemeFormat::stackLayout(items)), text(items));
+    }
+    void inlineValuesWalkItems() {
+        // moc reads a '#' in a raw string as a directive
+        const QJsonObject doc = obj("{\"items\": [ { \"type\": \"panel\", \"items\": [ { \"type\": \"panel\", \"look\": { \"colour\": \"#336699\" } } ] } ],"
+                                    " \"variants\": [ { \"items\": [ { \"type\": \"play\", \"face\": \"#123456\" } ] } ]}");
+        const QList<QJsonValue> got = ThemeFormat::inlineValues(doc);
+        QCOMPARE(got.size(), 2);
+        QCOMPARE(got[0].toObject()["colour"].toString(), QStringLiteral("#336699"));
+        QCOMPARE(got[1].toString(), QStringLiteral("#123456"));
+    }
+    void facesWithoutHoverWalkItems() {
+        const QJsonObject doc = obj("{\"items\": [ { \"type\": \"panel\", \"items\": [ { \"type\": \"play\", \"face\": \"#abcdef\" },"
+                                    " { \"type\": \"next\", \"face\": \"trKey\", \"faceHover\": \"accent\" } ] } ]}");
+        const QList<QJsonValue> got = ThemeFormat::facesWithoutHover(doc);
+        QCOMPARE(got.size(), 1);
+        QCOMPARE(got[0].toString(), QStringLiteral("#abcdef"));
     }
 };
 

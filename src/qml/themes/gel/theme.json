@@ -1,15 +1,15 @@
 {
-    "id": "gel",
-    "layouts": {
+    "bars": {
         "gel-player": {
+            "dir": "down",
+            "gap": 3,
             "height": 90,
             "id": "gel-player",
-            "name": "Gel",
-            "pad": 12,
-            "rowGap": 3,
-            "rows": [
+            "items": [
                 {
-                    "cells": [
+                    "dir": "across",
+                    "gap": 8,
+                    "items": [
                         {
                             "h": 24,
                             "r": 0,
@@ -18,10 +18,10 @@
                         },
                         {
                             "artist": "inline",
-                            "flex": 1,
                             "lines": 1,
                             "size": 12,
-                            "type": "title"
+                            "type": "title",
+                            "width": "fill"
                         },
                         {
                             "sep": " / ",
@@ -29,26 +29,30 @@
                             "type": "time"
                         }
                     ],
-                    "gap": 8,
-                    "height": 24
+                    "maxH": 24,
+                    "type": "panel"
                 },
                 {
-                    "cells": [
+                    "dir": "across",
+                    "gap": 0,
+                    "items": [
                         {
                             "bubble": false,
-                            "flex": 1,
                             "h": 16,
                             "hover": 10,
                             "radius": 0,
                             "track": 10,
-                            "type": "scrub"
+                            "type": "scrub",
+                            "width": "fill"
                         }
                     ],
-                    "gap": 0,
-                    "height": 16
+                    "maxH": 16,
+                    "type": "panel"
                 },
                 {
-                    "cells": [
+                    "dir": "across",
+                    "gap": 3,
+                    "items": [
                         {
                             "glyph": 18,
                             "size": 28,
@@ -65,15 +69,15 @@
                             "type": "next"
                         },
                         {
-                            "flex": 1,
-                            "type": "spacer"
+                            "type": "spacer",
+                            "width": "fill"
                         },
                         {
                             "type": "volume",
                             "w": 90
                         },
                         {
-                            "gap": 10,
+                            "gapBefore": 10,
                             "id": "eq",
                             "size": 26,
                             "type": "button"
@@ -90,13 +94,17 @@
                             "type": "button"
                         }
                     ],
-                    "gap": 3,
-                    "height": 28
+                    "maxH": 28,
+                    "type": "panel"
                 }
             ],
-            "vcenter": true
+            "justify": "centre",
+            "name": "Gel",
+            "padLeft": 12,
+            "padRight": 12
         }
     },
+    "id": "gel",
     "name": "Gel",
     "palette": {
         "accent": {
@@ -9882,5 +9890,5 @@
             "name": "Field"
         }
     ],
-    "version": 12
+    "version": 13
 }

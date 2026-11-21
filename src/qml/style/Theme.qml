@@ -2640,14 +2640,14 @@ QtObject {
     // here knows what a visualizer is.
     function stripMini(d, keep) {
         if (keep) return d
-        const strip = (rows) => {
-            for (const r of rows || []) {
-                r.cells = (r.cells || []).filter(c => c.mini !== true)
-                for (const c of r.cells) if (c.type === "panel") strip(c.rows)
-            }
+        // items at any depth
+        const stripItems = (items) => {
+            const out = items.filter(c => !c || c.mini !== true)
+            for (const c of out) if (c && Array.isArray(c.items)) c.items = stripItems(c.items)
+            return out
         }
-        strip(d.rows)
-        for (const v of d.variants || []) strip(v.rows)
+        if (Array.isArray(d.items)) d.items = stripItems(d.items)
+        for (const v of d.variants || []) if (Array.isArray(v.items)) v.items = stripItems(v.items)
         return d
     }
     function slotJson(key, mini) { return JSON.stringify(slotDoc(key, mini)) }

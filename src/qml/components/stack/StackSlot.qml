@@ -1,0 +1,93 @@
+import QtQuick
+import "../.."
+import "stack.js" as Stack
+
+// One child of a box: a nested box or the surface's leaf, built off the frame.
+// The box lays it out; this says what it measures and whether it is drawn.
+Item {
+    id: slot
+    property var doc: ({})
+    property var surface
+    // the ink its words take: the enclosing box's text
+    property string ink: ""
+    // a child of the surface's root: `reach` applies
+    property bool atRoot: false
+    // its box is drawing a change to its children
+    property bool animating: false
+    readonly property bool isBox: !!surface && doc.type === surface.containerType
+    function scaled(px) { return surface ? surface.scale(px) : px }
+    readonly property var spec: { const s = Stack.spec(doc, scaled); if (!atRoot) s.reach = ""; return s }
+    property var _body: null
+    readonly property var body: _body
+    property bool _loaded: false
+    readonly property bool ready: _loaded && (body === null || body.ready !== false)
+    // ready once: drawn from then on, while a child arriving in it builds
+    property bool built: false
+    onReadyChanged: if (ready) built = true
+    readonly property bool shown: built && (doc.minWidth === undefined || (surface ? surface.width : 0) >= doc.minWidth)
+                                  && !(isBox && body && !body.occupied)
+    readonly property real fitW: body ? (isBox ? body.fitW : body.implicitWidth) : 0
+    readonly property real fitH: body ? (isBox ? body.fitH : body.implicitHeight) : 0
+    // on its way out of a morph: it squeezes to nothing, then the box drops it
+    readonly property bool leaving: doc._leave === true
+    // laid out once: until then not drawn, so a new child never sits at the edge for a frame
+    property bool placed: true
+    visible: shown && width > 0 && placed
+    // the one being dragged in the editor's preview: its room is held open
+    opacity: doc._drag === true ? 0 : 1
+    readonly property bool gliding: animating || (surface ? surface.gliding === true : false)
+    // squeezing in or out, the content is cut at the edge rather than overflowing it
+    clip: gliding && width < fitW - 0.5
+    // the first placement is instant, later ones glide
+    Behavior on x { enabled: slot.gliding && slot.placed; NumberAnimation { duration: Theme.motionMove; easing.type: Theme.motionEase } }
+    Behavior on width { enabled: slot.gliding; NumberAnimation { duration: Theme.motionMove; easing.type: Theme.motionEase } }
+
+    // masked to the window's bottom corners; the layer is touched only on such a child
+    property Component edgeMask: null
+    readonly property bool edged: spec.reach === "edges" && !!surface && surface.edgeRadius > 0 && edgeMask !== null
+    property bool _layered: false
+    function applyEdge() {
+        if (!edged && !_layered) return
+        _layered = true
+        layer.effect = edged ? edgeMask : null
+        layer.enabled = edged
+    }
+    onEdgedChanged: applyEdge()
+
+    property var _inc: null
+    readonly property var _life: ({ alive: true })
+    function _adopt(o) {
+        if (!_life.alive) { o.destroy(); return }
+        o.anchors.fill = slot
+        if (isBox) {
+            o.doc = Qt.binding(() => slot.doc)
+            o.surface = Qt.binding(() => slot.surface)
+            o.ink = Qt.binding(() => slot.ink)
+        }
+        _body = o
+        _loaded = true
+    }
+    function _load() {
+        // by URL: a box holds slots, and a type cycle hangs the loader
+        const c = isBox ? Qt.createComponent(Qt.resolvedUrl("StackBox.qml"))
+                        : surface ? surface.leaf(doc) : null
+        if (!c) { _loaded = true; return }
+        const inc = c.incubateObject(slot, isBox ? { doc: doc, surface: surface, ink: ink } : { host: slot }, Qt.Asynchronous)
+        if (!inc) { _loaded = true; return }
+        _inc = inc
+        const life = _life
+        if (inc.status === Component.Ready) _adopt(inc.object)
+        else inc.onStatusChanged = function (st) {
+            if (!life.alive) { if (st === Component.Ready) inc.object.destroy(); return }
+            if (st === Component.Ready) _adopt(inc.object)
+            else if (st === Component.Error) _loaded = true
+        }
+    }
+    // built and laid now
+    function finish() {
+        if (_inc && _inc.status === Component.Loading) _inc.forceCompletion()
+        if (body && typeof body.finish === "function") body.finish()
+    }
+    Component.onCompleted: { _load(); applyEdge() }
+    Component.onDestruction: _life.alive = false
+}

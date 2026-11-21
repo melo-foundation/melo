@@ -724,6 +724,19 @@ endif()
 find_package(Qt6 COMPONENTS Test QUIET)
 if(Qt6Test_FOUND)
     enable_testing()
+    # <name>-<i>of<count>: every count-th test function from the i-th, so ctest
+    # runs a suite's slow real-time cases side by side
+    function(melo_add_shards name target count)
+        if(WIN32)
+            add_test(NAME ${name} COMMAND ${target})
+            return()
+        endif()
+        foreach(i RANGE 1 ${count})
+            add_test(NAME ${name}-${i}of${count}
+                     COMMAND sh -c "b=$0; fns=$(\"$b\" -functions | sed -n 's/()$//p' | awk -v i=$1 -v n=$2 '(NR - 1) % n == i - 1'); [ -n \"$fns\" ] || exit 1; exec \"$b\" $fns"
+                             $<TARGET_FILE:${target}> ${i} ${count})
+        endforeach()
+    endfunction()
     # A theme key QML writes but ThemeStore does not allow is a control that
     # silently never latches. Compare the two files.
     add_executable(tst_themekeys tests/cpp/tst_themekeys.cpp)
@@ -872,8 +885,28 @@ if(Qt6Test_FOUND)
     target_include_directories(tst_barpanels PRIVATE src/core src/rpc)
     target_compile_definitions(tst_barpanels PRIVATE MELO_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
     target_link_libraries(tst_barpanels PRIVATE Qt6::Gui Qt6::Qml Qt6::Test)
-    add_test(NAME barpanels COMMAND tst_barpanels)
+    # its benchmark runs once here; ./tst_barpanels syncInlineCost measures it
+    add_test(NAME barpanels COMMAND tst_barpanels -iterations 1)
     set_tests_properties(barpanels PROPERTIES
+        ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+
+    # layouts, edits and themes save as format 13; older ones load converted
+    add_executable(tst_barstacks
+        tests/cpp/tst_barstacks.cpp
+        src/core/ThemeStore.cpp
+        src/core/ThemeAssets.cpp src/core/PictureBake.cpp src/plugins/ZipReader.cpp src/plugins/ZipWriter.cpp
+        src/core/ThemeFormat.cpp src/core/ThemePresets.cpp src/core/ThemeMigration.cpp src/core/LegacyThemes.cpp src/core/ThemeTree.cpp
+        src/core/SettingsStore.cpp
+        src/core/LogFile.cpp
+        src/rpc/SidecarService.cpp
+        src/rpc/SidecarProcess.cpp
+        src/rpc/RpcClient.cpp
+        src/rpc/NodeBootstrap.cpp)
+    target_include_directories(tst_barstacks PRIVATE src/core src/rpc)
+    target_compile_definitions(tst_barstacks PRIVATE MELO_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
+    target_link_libraries(tst_barstacks PRIVATE Qt6::Gui Qt6::Qml Qt6::Test)
+    add_test(NAME barstacks COMMAND tst_barstacks)
+    set_tests_properties(barstacks PROPERTIES
         ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 
     # an older melo's settings, migrated, draw what that melo drew
@@ -1068,20 +1101,29 @@ if(Qt6Test_FOUND)
         endif()
         foreach(qt_file ${MELO_QML_TESTS})
             get_filename_component(qt_name ${qt_file} NAME_WE)
-            # Offscreen defaults to the software scene graph, which skips every
-            # ShaderEffect case. With an X display (xvfb in CI) the offscreen
-            # platform can create a GLX context, so render through OpenGL; with
-            # none, forcing OpenGL crashes the runner, so keep the default.
-            if(UNIX)
-                add_test(NAME ${qt_name}
-                         COMMAND sh -c "if [ -n \"$DISPLAY\" ]; then export QT_QUICK_BACKEND=rhi QSG_RHI_BACKEND=opengl; fi; exec \"$0\" -input \"$1\""
-                                 ${MELO_QMLTESTRUNNER} ${qt_file})
-            else()
-                add_test(NAME ${qt_name}
-                         COMMAND ${CMAKE_COMMAND}
-                                 -DRUNNER=${MELO_QMLTESTRUNNER} -DINPUT=${qt_file}
-                                 -DOUT=${CMAKE_BINARY_DIR}/qmltest-${qt_name}.txt
-                                 -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/cmake/run_qmltest.cmake)
+            # "// ctest: own run: test_x" runs test_x as <file>-test_x and the
+            # file's other functions as <file>, so ctest runs them in parallel
+            file(STRINGS ${qt_file} _melo_own REGEX "^// ctest: own run: test_[A-Za-z0-9_]+$")
+            list(TRANSFORM _melo_own REPLACE "^// ctest: own run: " "")
+            set(_melo_runs ${qt_name})
+            set(_melo_fns_${qt_name} "")
+            if(_melo_own)
+                # the function list is read here, so an edit reconfigures
+                set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${qt_file})
+                file(STRINGS ${qt_file} _melo_case REGEX "^        name: \"[A-Za-z0-9_]+\"$" LIMIT_COUNT 1)
+                string(REGEX REPLACE ".*\"(.*)\"" "\\1" _melo_case "${_melo_case}")
+                file(STRINGS ${qt_file} _melo_fns REGEX "^        function test_[A-Za-z0-9_]+\\(")
+                list(TRANSFORM _melo_fns REPLACE "^        function (test_[A-Za-z0-9_]+)\\(.*" "\\1")
+                list(FILTER _melo_fns EXCLUDE REGEX "_data$")
+                foreach(_fn ${_melo_fns})
+                    if(NOT _fn IN_LIST _melo_own)
+                        list(APPEND _melo_fns_${qt_name} "${_melo_case}::${_fn}")
+                    endif()
+                endforeach()
+                foreach(_fn ${_melo_own})
+                    list(APPEND _melo_runs ${qt_name}-${_fn})
+                    set(_melo_fns_${qt_name}-${_fn} "${_melo_case}::${_fn}")
+                endforeach()
             endif()
             set(_melo_test_env "${_melo_qml_env}")
             # a suite that reads the shipped files marks itself
@@ -1089,14 +1131,30 @@ if(Qt6Test_FOUND)
             if(_melo_reads)
                 list(APPEND _melo_test_env "QML_XHR_ALLOW_FILE_READ=1")
             endif()
-            set_tests_properties(${qt_name} PROPERTIES
-                ENVIRONMENT "${_melo_test_env}")
             # a suite that loads Main.qml marks itself, and gets stand-ins for melo's C++ types
             file(STRINGS ${qt_file} _melo_stubs REGEX "^// ctest: melo stubs$")
             if(_melo_stubs)
-                set_tests_properties(${qt_name} PROPERTIES ENVIRONMENT
-                    "${_melo_test_env};QML_IMPORT_PATH=${CMAKE_CURRENT_SOURCE_DIR}/tests/qml/stubs")
+                list(APPEND _melo_test_env "QML_IMPORT_PATH=${CMAKE_CURRENT_SOURCE_DIR}/tests/qml/stubs")
             endif()
+            foreach(qt_run ${_melo_runs})
+                # Offscreen defaults to the software scene graph, which skips every
+                # ShaderEffect case. With an X display (xvfb in CI) the offscreen
+                # platform can create a GLX context, so render through OpenGL; with
+                # none, forcing OpenGL crashes the runner, so keep the default.
+                if(UNIX)
+                    add_test(NAME ${qt_run}
+                             COMMAND sh -c "if [ -n \"$DISPLAY\" ]; then export QT_QUICK_BACKEND=rhi QSG_RHI_BACKEND=opengl; fi; r=$0; f=$1; shift; exec \"$r\" -input \"$f\" \"$@\""
+                                     ${MELO_QMLTESTRUNNER} ${qt_file} ${_melo_fns_${qt_run}})
+                else()
+                    add_test(NAME ${qt_run}
+                             COMMAND ${CMAKE_COMMAND}
+                                     -DRUNNER=${MELO_QMLTESTRUNNER} -DINPUT=${qt_file}
+                                     "-DFUNCTIONS=${_melo_fns_${qt_run}}"
+                                     -DOUT=${CMAKE_BINARY_DIR}/qmltest-${qt_run}.txt
+                                     -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/cmake/run_qmltest.cmake)
+                endif()
+                set_tests_properties(${qt_run} PROPERTIES ENVIRONMENT "${_melo_test_env}")
+            endforeach()
         endforeach()
         # an SVG picture's reported size depends on the device pixel ratio
         add_test(NAME tst_imagefills_dpr-scaled
@@ -1431,7 +1489,7 @@ if(Qt6Test_FOUND)
     target_include_directories(tst_audioengine PRIVATE src/audio src/core src/vis)
     target_link_libraries(tst_audioengine PRIVATE
         Qt6::Core Qt6::Qml Qt6::Network Qt6::Test ${MELO_GST_LIB})
-    add_test(NAME audioengine COMMAND tst_audioengine)
+    melo_add_shards(audioengine tst_audioengine 4)
 
     # Playback device: the list, the fallback when the chosen one goes, and ui.audioDevice
     add_executable(tst_audiodevices
@@ -1725,7 +1783,7 @@ if(Qt6Test_FOUND)
         MELO_FAKE_SIDECAR="${CMAKE_CURRENT_SOURCE_DIR}/tests/cpp/data/fake-playfail-sidecar.mjs")
     target_link_libraries(tst_playfailure PRIVATE
         Qt6::Gui Qt6::Qml Qt6::Quick Qt6::Network Qt6::Test ZLIB::ZLIB ${MELO_GST_LIB})
-    add_test(NAME playfailure COMMAND tst_playfailure)
+    melo_add_shards(playfailure tst_playfailure 2)
 
     # YouTube Music's Up next chips: the real coordinator against a fake sidecar
     add_executable(tst_queuechips
@@ -2028,7 +2086,9 @@ if(Qt6Test_FOUND)
     set_tests_properties(commandmap        PROPERTIES TIMEOUT 30)
     set_tests_properties(interceptmap      PROPERTIES TIMEOUT 30)
     # gstreamer builds a real pipeline; slower, and slower again on a cold runner
-    set_tests_properties(audioengine       PROPERTIES TIMEOUT 120)
+    get_property(_melo_tests DIRECTORY PROPERTY TESTS)
+    list(FILTER _melo_tests INCLUDE REGEX "^audioengine")
+    set_tests_properties(${_melo_tests}    PROPERTIES TIMEOUT 120)
     set_tests_properties(eqsync            PROPERTIES TIMEOUT 120)
     set_tests_properties(advancepolicy     PROPERTIES TIMEOUT 120)
 

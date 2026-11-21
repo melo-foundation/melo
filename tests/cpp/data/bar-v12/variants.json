@@ -1,0 +1,48 @@
+{
+  "id": "variants-test",
+  "name": "Variants",
+  "height": 77,
+  "pad": 12,
+  "vcenter": true,
+  "rowGap": 4,
+  "rows": [
+    {
+      "height": 24,
+      "gap": 6,
+      "cells": [
+        {
+          "type": "play"
+        },
+        {
+          "type": "title",
+          "flex": 1
+        }
+      ]
+    }
+  ],
+  "variants": [
+    {
+      "maxWidth": "narrow",
+      "height": 56,
+      "rows": [
+        {
+          "height": 20,
+          "cells": [
+            {
+              "type": "play"
+            }
+          ]
+        },
+        {
+          "height": 16,
+          "cells": [
+            {
+              "type": "scrub",
+              "flex": 1
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

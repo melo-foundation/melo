@@ -658,8 +658,31 @@ private slots:
                                  st.value("opacity").toMap().value("window").toDouble()), 1.0);
         }
         QJsonObject v12 = other;
-        v12["version"] = ThemeFormat::kThemeVersion;
+        v12["version"] = 12;
         QCOMPARE(ThemeMigration::foldTransparency(v12)["settings"].toObject()["visualizerOpacityMode"].toString(), QStringLiteral("master"));
+    }
+
+    // a v12 file already drew a master at its ground: a newer version does not fold it again
+    void aVersion12FileIsNotMigratedAgain() {
+        const QJsonObject v12{{"version", 12}, {"id", "custom-twelve"}, {"name", "Twelve"},
+                              {"palette", QJsonObject{{"accent", "#3daee9"}}},
+                              {"settings", QJsonObject{{"visualizerOpacityMode", "master"}, {"videoOpacityMode", "master"},
+                                                       {"opacity", QJsonObject{{"window", 0.4}}}}}};
+        QCOMPARE(ThemeMigration::foldTransparency(v12), v12);
+    }
+
+    // migrating presets holds a worn master at its old level only for a file older than v12
+    void aVersion12FileWornKeepsItsMaster() {
+        for (int version : {11, 12, 13}) {
+            const QJsonObject file{{"version", version}, {"id", "custom-twelve"}, {"name", "Twelve"},
+                                   {"palette", legacy("dark-solid")["palette"].toObject()},
+                                   {"settings", QJsonObject{{"visualizerOpacityMode", "master"}, {"opacity", QJsonObject{{"window", 0.4}}}}}};
+            const QVariantMap ui{{"activeThemeId", "custom-twelve"}, {"visualizerOpacityMode", "master"}};
+            const auto r = ThemeMigration::migrateToPresets(ui, {file}, legacyBuiltIns(), bundled(), ThemeStore::keysOfParts());
+            QCOMPARE(r.set.value("visualizerOpacityMode", "master").toString(),
+                     version < 12 ? QStringLiteral("custom") : QStringLiteral("master"));
+            QVERIFY(r.newThemes.isEmpty());
+        }
     }
 
     // a file that cannot be written leaves the settings for the next start

@@ -1,0 +1,72 @@
+{
+  "id": "panels-test",
+  "name": "Panels",
+  "height": 60,
+  "pad": 0,
+  "rows": [
+    {
+      "height": 50,
+      "gap": 10,
+      "cells": [
+        {
+          "type": "panel",
+          "pad": 6,
+          "padLeft": 10,
+          "look": "accent",
+          "rows": [
+            {
+              "height": 20,
+              "gap": 4,
+              "padLeft": 3,
+              "cells": [
+                {
+                  "type": "spacer",
+                  "w": 20
+                },
+                {
+                  "type": "spacer",
+                  "w": 20
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "panel",
+          "w": 120,
+          "rows": [
+            {
+              "height": 10,
+              "cells": [
+                {
+                  "type": "spacer",
+                  "w": 10
+                }
+              ]
+            },
+            {
+              "height": 12,
+              "gap": 2,
+              "cells": [
+                {
+                  "type": "spacer",
+                  "w": 12
+                }
+              ]
+            },
+            {
+              "height": 14,
+              "pad": 1,
+              "cells": [
+                {
+                  "type": "spacer",
+                  "w": 14
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

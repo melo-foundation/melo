@@ -163,18 +163,12 @@ Rectangle {
     property var docOverride: null
     function buttonRect(id, target) { return shownItem ? shownItem.buttonRect(id, target) : null }
     function transportCentreX(target) { return shownItem ? shownItem.transportCentreX(target) : 0 }
-    function cellRect(r, c, target) { return shownItem ? shownItem.cellRect(r, c, target) : null }
-    function cellRectAt(place, target) { const lay = shownItem as BarLayout; return lay ? lay.cellRectAt(place, target) : null }
-    function rowRectAt(p, r, target) { const lay = shownItem as BarLayout; return lay ? lay.rowRectAt(p, r, target) : null }
-    function dragRect(target) { return shownItem ? shownItem.dragRect(target) : null }
-    // for the arranger: the rows in force at this width, and whether they
-    // are the document's narrow variant's
-    readonly property var shownRows: shownItem ? shownItem.rowDocs : []
+    function itemRectAt(path, target) { const lay = shownItem as BarLayout; return lay ? lay.itemRectAt(path, target) : null }
+    function padAt(path) { const lay = shownItem as BarLayout; return lay ? lay.padAt(path) : null }
+    // for the arranger: whether the root in force is the document's narrow variant's
     readonly property bool narrowVariant: shownItem ? shownItem.variant !== null : false
     signal laidOut()
     Connections { target: bar.shownItem; function onLaidOut() { bar.laidOut() } }
-    function rowRect(r, target) { const row = shownItem ? shownItem.rowAt(r) : null; return row ? row.mapToItem(target, 0, 0, row.width, row.height) : null }
-    function rowCount() { return shownItem ? shownItem.rowDocs.length : 0 }
 
     property bool mini: false
     // LIVE mini-mode state (unlike `mini`, which says which instance this
@@ -404,19 +398,22 @@ Rectangle {
         // cell destroyed mid-incubation stalls Qt's incubator queue.
         const it = layoutC.createObject(morphClip, { key: key, bar: bar, width: morphClip.width })
         pool[key] = it
-        pool = pool   // re-assign so bindings on the pool see it
+        // a new object: the same one re-assigned notifies nothing
+        pool = Object.assign({}, pool)
         return it
     }
     // Kinds of layout change: "same" when both keys name the same document (nothing
-    // moves); "morph" when the rows match and only cells differ (the shown renderer
-    // takes the new document and its cells glide on the move token); "swap"
+    // moves); "morph" when the containers match and only leaves differ (the shown renderer
+    // takes the new document and its leaves glide on the move token); "swap"
     // otherwise, a crossfade between two renderers.
     function bareOf(text) { const d = JSON.parse(text); delete d.id; delete d.name; return JSON.stringify(d) }
+    // a document's containers and their keys, without the leaves
     function shapeOf(text) {
         const d = JSON.parse(text)
-        const strip = rows => (rows || []).map(r => { const o = Object.assign({}, r); delete o.cells; return o })
-        d.rows = strip(d.rows)
-        if (d.variants) d.variants = d.variants.map(v => Object.assign({}, v, { rows: strip(v.rows) }))
+        const boxes = items => (items || []).filter(c => c && c.type === "panel")
+                                            .map(c => Object.assign({}, c, { items: boxes(c.items) }))
+        d.items = boxes(d.items)
+        if (d.variants) d.variants = d.variants.map(v => v.items ? Object.assign({}, v, { items: boxes(v.items) }) : v)
         delete d.id; delete d.name
         return JSON.stringify(d)
     }
@@ -439,7 +436,7 @@ Rectangle {
         // a renderer already warm for the new key takes the old one's: both
         // stay built, nothing is rebuilt at idle
         if (other && other !== it) { other.key = was; pool[was] = other }
-        pool = pool
+        pool = Object.assign({}, pool)
         prevLayout = shownLayout; shownLayout = key
     }
     function arrive(key) {

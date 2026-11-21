@@ -3,12 +3,14 @@ import QtTest
 import "../../src/qml"
 import "../../src/qml/components"
 import "../../src/qml/components/barcells"
-import "../../src/qml/components/barplate.js" as Plate
+import "../../src/qml/components/stack/plate.js" as Plate
+import "../../src/qml/components/stackedit.js" as S
 
 // The bar renderer on a document of spacers, which need nothing from the
-// app: flex cells share what is left, a centred cell's sides lay out from
-// it, a cell under its minWidth steps aside, a variant's rows replace the
-// document's under its width. The numbers are the rule in docs/bar-layout.md.
+// app: fill children share what is left, a centred child's sides lay out from
+// it, a child under its minWidth steps aside, a variant's root replaces the
+// document's under its width. The documents are what older rows documents
+// load as (ThemeFormat::stackLayout); the numbers are docs/bar-layout.md's.
 Item {
     id: scene
     width: 300; height: 100
@@ -16,13 +18,18 @@ Item {
     TestCase {
         name: "BarLayout"
         when: windowShown
-        function cell(lay, r, i) { return lay.rowAt(r).cellAt(i) }
+        // the i-th slot of the r-th child of the root, those on their way out counted
+        function cell(lay, r, i) { const s = lay.itemAt([r]); return s && s.body ? s.body.slotAt(i) : null }
+        function box(lay, path) { const s = lay.itemAt(path); return s ? (s.isBox ? s.body : s) : null }
         function settle() { wait(60) }
+        // the cells read the player's state, which the runner does not have
+        function initTestCase() {
+            Function("return this")().PlayerState = { loading: false, hasTrack: false, trackThumbnail: "", trackChannel: "", isPlaying: false }
+        }
 
         function test_flex_shares_the_leftover() {
-            const lay = flexC.createObject(null, { width: 300, doc: {
-                height: 40, pad: 0, rows: [ { height: 20, gap: 10, cells: [
-                    { type: "spacer", w: 50 }, { type: "spacer", flex: 1 }, { type: "spacer", w: 30 } ] } ] } })
+            const lay = flexC.createObject(null, { width: 300, doc:
+                { dir: "down", gap: 4, height: 40, padLeft: 0, padRight: 0, items: [ { type: "panel", dir: "across", gap: 10, maxH: 20, items: [ { type: "spacer", w: 50 }, { type: "spacer", width: "fill" }, { type: "spacer", w: 30 } ] } ] } })
             settle()
             compare(cell(lay, 0, 0).x, 0); compare(cell(lay, 0, 0).width, 50)
             compare(cell(lay, 0, 1).x, 60); compare(cell(lay, 0, 1).width, 200)
@@ -30,77 +37,59 @@ Item {
             lay.destroy()
         }
         // Either side on its own: a side that names its own padding wins; the
-        // other still takes `pad`.
+        // other still takes the document's.
         function test_a_side_can_be_padded_on_its_own() {
             const flexed = (doc) => {
                 const lay = flexC.createObject(null, { width: 300, doc: doc })
                 settle(); return lay
             }
-            // pad alone: both ends
-            let lay = flexed({ height: 40, pad: 10, rows: [ { height: 20, cells: [
-                { type: "spacer", flex: 1 } ] } ] })
-            // the row is offset by the left pad, so a cell's x is its row's;
-            // what the padding changes is the room the row has
+            let lay = flexed({ dir: "down", gap: 4, height: 40, padLeft: 10, padRight: 10, items: [ { type: "panel", dir: "across", gap: 8, maxH: 20, items: [ { type: "spacer", width: "fill" } ] } ] })
             compare(cell(lay, 0, 0).width, 280, "pad takes off both ends")
             lay.destroy()
-            // padRight alone on the document: the left keeps the theme's
-            lay = flexed({ height: 40, pad: 10, padRight: 40, rows: [ { height: 20, cells: [
-                { type: "spacer", flex: 1 } ] } ] })
+            lay = flexed({ dir: "down", gap: 4, height: 40, padLeft: 10, padRight: 40, items: [ { type: "panel", dir: "across", gap: 8, maxH: 20, items: [ { type: "spacer", width: "fill" } ] } ] })
             compare(cell(lay, 0, 0).width, 250, "only the right end pulls in")
             lay.destroy()
-            // and a row may name one of its own, overriding the document's
-            lay = flexed({ height: 40, pad: 10, rows: [ { height: 20, padRight: 60, cells: [
-                { type: "spacer", flex: 1 } ] } ] })
-            compare(cell(lay, 0, 0).width, 230, "the row's right padding wins")
+            // a child that names its own reaches the sides and pads itself
+            lay = flexed({ dir: "down", gap: 4, height: 40, padLeft: 10, padRight: 10, items: [ { type: "panel", dir: "across", gap: 8, maxH: 20, padLeft: 10, padRight: 60, reach: "sides", items: [ { type: "spacer", width: "fill" } ] } ] })
+            compare(cell(lay, 0, 0).width, 230, "the child's right padding wins")
             lay.destroy()
         }
 
-        // Gap after. `gap` is the space before a cell; `gapAfter` holds the
-        // last cell in a run off the end, and pushes the next cell away
-        // without that cell naming a gap of its own.
+        // Gap after. `gapBefore` is the space before a child; `gapAfter` holds the
+        // last child in a run off the end, and pushes the next one away
+        // without that one naming a gap of its own.
         function test_a_cell_can_hold_the_space_after_it() {
             const flexed = (doc) => {
                 const lay = flexC.createObject(null, { width: 300, doc: doc })
                 settle(); return lay
             }
-            // the flex cell is last: its gapAfter comes off its own width
-            let lay = flexed({ height: 40, pad: 0, rows: [ { height: 20, gap: 0, cells: [
-                { type: "spacer", w: 50 },
-                { type: "spacer", flex: 1, gapAfter: 30 } ] } ] })
+            let lay = flexed({ dir: "down", gap: 4, height: 40, padLeft: 0, padRight: 0, items: [ { type: "panel", dir: "across", gap: 0, maxH: 20, items: [ { type: "spacer", w: 50 }, { type: "spacer", gapAfter: 30, width: "fill" } ] } ] })
             compare(cell(lay, 0, 1).x, 50, "the run still starts where it did")
             compare(cell(lay, 0, 1).width, 220, "the trailing gap is held off the end")
             lay.destroy()
-            // between two cells it ADDS to the next one's own gap
-            lay = flexed({ height: 40, pad: 0, rows: [ { height: 20, gap: 0, cells: [
-                { type: "spacer", w: 50, gapAfter: 12 },
-                { type: "spacer", w: 40, gap: 8 },
-                { type: "spacer", flex: 1 } ] } ] })
+            // between two children it ADDS to the next one's own gap
+            lay = flexed({ dir: "down", gap: 4, height: 40, padLeft: 0, padRight: 0, items: [ { type: "panel", dir: "across", gap: 0, maxH: 20, items: [ { type: "spacer", gapAfter: 12, w: 50 }, { type: "spacer", gapBefore: 8, w: 40 }, { type: "spacer", width: "fill" } ] } ] })
             compare(cell(lay, 0, 1).x, 70, "12 after the first plus 8 before the second")
             compare(cell(lay, 0, 2).x, 110, "and the run carries on from there")
             lay.destroy()
-            // nothing set adds no space
-            lay = flexed({ height: 40, pad: 0, rows: [ { height: 20, gap: 0, cells: [
-                { type: "spacer", w: 50 },
-                { type: "spacer", w: 40 } ] } ] })
+            lay = flexed({ dir: "down", gap: 4, height: 40, padLeft: 0, padRight: 0, items: [ { type: "panel", dir: "across", gap: 0, maxH: 20, items: [ { type: "spacer", w: 50 }, { type: "spacer", w: 40 } ] } ] })
             compare(cell(lay, 0, 1).x, 50, "no gapAfter, no space")
             lay.destroy()
         }
 
-        // A maximum on a flex cell: it stops there, and the flex cell without
+        // A maximum on a fill child: it stops there, and the fill child without
         // one takes what it left. Spacers across 300px, 10px gaps: 280 to share.
         function test_a_flex_cell_stops_at_its_maxW() {
-            const lay = flexC.createObject(null, { width: 300, doc: {
-                height: 40, pad: 0, rows: [ { height: 20, gap: 10, cells: [
-                    { type: "spacer", flex: 1, maxW: 60 }, { type: "spacer", flex: 1 }, { type: "spacer", w: 10 } ] } ] } })
+            const lay = flexC.createObject(null, { width: 300, doc:
+                { dir: "down", gap: 4, height: 40, padLeft: 0, padRight: 0, items: [ { type: "panel", dir: "across", gap: 10, maxH: 20, items: [ { type: "spacer", maxW: 60, width: "fill" }, { type: "spacer", width: "fill" }, { type: "spacer", w: 10 } ] } ] } })
             settle()
             compare(cell(lay, 0, 0).width, 60)
             compare(cell(lay, 0, 1).x, 70); compare(cell(lay, 0, 1).width, 210)
             lay.destroy()
         }
         function test_a_centred_cell_and_its_sides() {
-            const lay = flexC.createObject(null, { width: 300, doc: {
-                height: 40, pad: 0, rows: [ { height: 20, gap: 10, cells: [
-                    { type: "spacer", w: 40 }, { type: "spacer", w: 100, centre: true }, { type: "spacer", w: 40 } ] } ] } })
+            const lay = flexC.createObject(null, { width: 300, doc:
+                { dir: "down", gap: 4, height: 40, padLeft: 0, padRight: 0, items: [ { type: "panel", dir: "across", gap: 10, maxH: 20, items: [ { type: "spacer", w: 40 }, { type: "spacer", centre: true, w: 100 }, { type: "spacer", w: 40 } ] } ] } })
             settle()
             compare(cell(lay, 0, 1).x, 100)           // centred
             compare(cell(lay, 0, 0).x, 50)            // hugs the centre, a gap before it
@@ -108,10 +97,8 @@ Item {
             lay.destroy()
         }
         function test_a_side_with_flex_fills_its_half() {
-            const lay = flexC.createObject(null, { width: 300, doc: {
-                height: 40, pad: 0, rows: [ { height: 20, gap: 10, cells: [
-                    { type: "spacer", w: 20 }, { type: "spacer", flex: 1 }, { type: "spacer", w: 100, centre: true },
-                    { type: "spacer", flex: 1 }, { type: "spacer", w: 20 } ] } ] } })
+            const lay = flexC.createObject(null, { width: 300, doc:
+                { dir: "down", gap: 4, height: 40, padLeft: 0, padRight: 0, items: [ { type: "panel", dir: "across", gap: 10, maxH: 20, items: [ { type: "spacer", w: 20 }, { type: "spacer", width: "fill" }, { type: "spacer", centre: true, w: 100 }, { type: "spacer", width: "fill" }, { type: "spacer", w: 20 } ] } ] } })
             settle()
             compare(cell(lay, 0, 0).x, 0)             // from the edge
             compare(cell(lay, 0, 1).width, 60)        // 90 to the centre, less 20 and two gaps
@@ -119,9 +106,8 @@ Item {
             lay.destroy()
         }
         function test_a_cell_under_its_minWidth_steps_aside() {
-            const lay = flexC.createObject(null, { width: 300, doc: {
-                height: 40, pad: 0, rows: [ { height: 20, gap: 10, cells: [
-                    { type: "spacer", w: 50, minWidth: 500 }, { type: "spacer", flex: 1 } ] } ] } })
+            const lay = flexC.createObject(null, { width: 300, doc:
+                { dir: "down", gap: 4, height: 40, padLeft: 0, padRight: 0, items: [ { type: "panel", dir: "across", gap: 10, maxH: 20, items: [ { type: "spacer", minWidth: 500, w: 50 }, { type: "spacer", width: "fill" } ] } ] } })
             settle()
             verify(!cell(lay, 0, 0).visible)
             compare(cell(lay, 0, 1).x, 0); compare(cell(lay, 0, 1).width, 300)
@@ -131,57 +117,49 @@ Item {
             lay.destroy()
         }
         function test_a_variant_replaces_the_rows_under_its_width() {
-            const lay = flexC.createObject(null, { width: 300, doc: {
-                height: 77, pad: 0,
-                rows: [ { height: 20, cells: [ { type: "spacer", w: 10 } ] }, { height: 20, cells: [ { type: "spacer", w: 10 } ] } ],
-                variants: [ { maxWidth: 400, height: 56, rows: [ { height: 20, cells: [ { type: "spacer", w: 10 } ] } ] } ] } })
+            const lay = flexC.createObject(null, { width: 300, doc:
+                { dir: "down", gap: 4, height: 77, padLeft: 0, padRight: 0, variants: [ { dir: "down", gap: 4, height: 56, maxWidth: 400, padLeft: 0, padRight: 0, items: [ { type: "panel", dir: "across", gap: 8, maxH: 20, items: [ { type: "spacer", w: 10 } ] } ] } ], items: [ { type: "panel", dir: "across", gap: 8, maxH: 20, items: [ { type: "spacer", w: 10 } ] }, { type: "panel", dir: "across", gap: 8, maxH: 20, items: [ { type: "spacer", w: 10 } ] } ] } })
             settle()
-            compare(lay.rowDocs.length, 1); compare(lay.barHeight, Theme.bar(56))
+            compare(lay.merged(lay.variant).items.length, 1); compare(lay.barHeight, Theme.bar(56))
             lay.width = 500; settle()
-            compare(lay.rowDocs.length, 2); compare(lay.barHeight, Theme.bar(77))
+            compare(lay.merged(lay.variant).items.length, 2); compare(lay.barHeight, Theme.bar(77))
             lay.destroy()
         }
         function test_a_gap_on_the_first_cell_insets_it_from_the_edge() {
-            const lay = flexC.createObject(null, { width: 300, doc: {
-                height: 40, pad: 0, rows: [ { height: 20, gap: 10, cells: [
-                    { type: "spacer", w: 50, gap: 20 }, { type: "spacer", flex: 1 },
-                    { type: "spacer", w: 60, centre: true }, { type: "spacer", flex: 1 }, { type: "spacer", w: 30, gap: 5 } ] } ] } })
+            const lay = flexC.createObject(null, { width: 300, doc:
+                { dir: "down", gap: 4, height: 40, padLeft: 0, padRight: 0, items: [ { type: "panel", dir: "across", gap: 10, maxH: 20, items: [ { type: "spacer", gapBefore: 20, w: 50 }, { type: "spacer", width: "fill" }, { type: "spacer", centre: true, w: 60 }, { type: "spacer", width: "fill" }, { type: "spacer", gapBefore: 5, w: 30 } ] } ] } })
             settle()
-            compare(cell(lay, 0, 0).x, 20)            // the row's gap does not apply at the edge; the cell's own does
+            compare(cell(lay, 0, 0).x, 20)            // the box's gap does not apply at the edge; the child's own does
             compare(cell(lay, 0, 2).x, 120)           // centred
             compare(cell(lay, 0, 3).x, 190)           // the first after the centre: its gap is the gap from the centre, no inset
             compare(cell(lay, 0, 4).x, 270)           // to the edge, its gap before it
             lay.destroy()
         }
         function test_both_arrangements_stay_built_across_the_threshold() {
-            const lay = flexC.createObject(null, { width: 300, doc: {
-                height: 77, pad: 0,
-                rows: [ { height: 20, cells: [ { type: "spacer", w: 10 }, { type: "spacer", w: 20 } ] } ],
-                variants: [ { maxWidth: 400, height: 56, rows: [ { height: 20, cells: [ { type: "spacer", w: 10 } ] } ] } ] } })
+            const lay = flexC.createObject(null, { width: 300, doc:
+                { dir: "down", gap: 4, height: 77, padLeft: 0, padRight: 0, variants: [ { dir: "down", gap: 4, height: 56, maxWidth: 400, padLeft: 0, padRight: 0, items: [ { type: "panel", dir: "across", gap: 8, maxH: 20, items: [ { type: "spacer", w: 10 } ] } ] } ], items: [ { type: "panel", dir: "across", gap: 8, maxH: 20, items: [ { type: "spacer", w: 10 }, { type: "spacer", w: 20 } ] } ] } })
             settle()
             const built = Theme.cellBuilds
-            verify(lay.alt); compare(lay.rowAt(0).cellCount(), 1)
+            verify(lay.alt); compare(box(lay, [0]).slotCount(), 1)
             lay.width = 500; settle()
-            verify(!lay.alt); compare(lay.rowAt(0).cellCount(), 2)
+            verify(!lay.alt); compare(box(lay, [0]).slotCount(), 2)
             lay.width = 300; settle()
-            verify(lay.alt); compare(lay.rowAt(0).cellCount(), 1)
+            verify(lay.alt); compare(box(lay, [0]).slotCount(), 1)
             compare(Theme.cellBuilds, built)        // crossing twice built nothing: both sets were kept
             lay.destroy()
         }
         // A morph: the bar says it is morphing, a new document with other
-        // cells arrives — the cell that goes squeezes to nothing where it
+        // leaves arrives — the leaf that goes squeezes to nothing where it
         // stood, the one that comes opens where it belongs, the others glide
         function test_a_morph_squeezes_cells_in_and_out() {
-            const lay = flexC.createObject(null, { width: 300, bar: { morphing: false, docOverride: null, customising: false }, doc: {
-                height: 40, pad: 0, rows: [ { height: 20, gap: 10, cells: [
-                    { type: "spacer", w: 50 }, { type: "spacer", w: 30 }, { type: "spacer", w: 20 } ] } ] } })
+            const lay = flexC.createObject(null, { width: 300, bar: { morphing: false, docOverride: null, customising: false }, doc:
+                { dir: "down", gap: 4, height: 40, padLeft: 0, padRight: 0, items: [ { type: "panel", dir: "across", gap: 10, maxH: 20, items: [ { type: "spacer", w: 50 }, { type: "spacer", w: 30 }, { type: "spacer", w: 20 } ] } ] } })
             settle()
             compare(cell(lay, 0, 2).x, 100)
             lay.bar = { morphing: true, docOverride: null, customising: false }
-            lay.doc = { height: 40, pad: 0, rows: [ { height: 20, gap: 10, cells: [
-                    { type: "spacer", w: 50 }, { type: "spacer", w: 20 }, { type: "spacer", w: 40 } ] } ] }
+            lay.doc = { dir: "down", gap: 4, height: 40, padLeft: 0, padRight: 0, items: [ { type: "panel", dir: "across", gap: 10, maxH: 20, items: [ { type: "spacer", w: 50 }, { type: "spacer", w: 20 }, { type: "spacer", w: 40 } ] } ] }
             wait(20)
-            compare(lay.rowAt(0).cellCount(), 4)      // the one going is still there, on its way out
+            compare(box(lay, [0]).slotCount(), 4)     // the one going is still there, on its way out
             verify(cell(lay, 0, 1).leaving)
             compare(cell(lay, 0, 3).x, 90)            // the one coming is where it belongs from its first frame
             wait(80)
@@ -189,53 +167,49 @@ Item {
             verify(cell(lay, 0, 3).width > 0 && cell(lay, 0, 3).width < 40)    // squeezing in
             verify(cell(lay, 0, 2).x < 90 && cell(lay, 0, 2).x > 60)           // gliding
             wait(300)
-            compare(lay.rowAt(0).cellCount(), 3)      // gone
+            compare(box(lay, [0]).slotCount(), 3)     // gone
             compare(cell(lay, 0, 1).x, 60); compare(cell(lay, 0, 2).x, 90); compare(cell(lay, 0, 2).width, 40)
             lay.destroy()
         }
         // An edit animates like a morph does. No morph is in flight here and
-        // no drag: a row that has drawn once animates any later change to its
-        // cells.
+        // no drag: a box that has drawn once animates any later change to its
+        // children.
         function test_a_cell_added_by_an_edit_opens_where_it_belongs() {
-            const lay = flexC.createObject(null, { width: 300, bar: { morphing: false, docOverride: null, customising: false }, doc: {
-                height: 40, pad: 0, rows: [ { height: 20, gap: 10, cells: [
-                    { type: "spacer", w: 50 }, { type: "spacer", w: 40 } ] } ] } })
+            const lay = flexC.createObject(null, { width: 300, bar: { morphing: false, docOverride: null, customising: false }, doc:
+                { dir: "down", gap: 4, height: 40, padLeft: 0, padRight: 0, items: [ { type: "panel", dir: "across", gap: 10, maxH: 20, items: [ { type: "spacer", w: 50 }, { type: "spacer", w: 40 } ] } ] } })
             settle()
             compare(cell(lay, 0, 1).x, 60)
             verify(!cell(lay, 0, 0).gliding)          // nothing is moving yet
-            lay.doc = { height: 40, pad: 0, rows: [ { height: 20, gap: 10, cells: [
-                    { type: "spacer", w: 50 }, { type: "spacer", w: 30 }, { type: "spacer", w: 40 } ] } ] }
+            lay.doc = { dir: "down", gap: 4, height: 40, padLeft: 0, padRight: 0, items: [ { type: "panel", dir: "across", gap: 10, maxH: 20, items: [ { type: "spacer", w: 50 }, { type: "spacer", w: 30 }, { type: "spacer", w: 40 } ] } ] }
             wait(20)
-            compare(lay.rowAt(0).cellCount(), 3)
-            verify(lay.rowAt(0).animating)            // the row is drawing the change
+            compare(box(lay, [0]).slotCount(), 3)
+            verify(box(lay, [0]).animating)           // the box is drawing the change
             verify(cell(lay, 0, 1).gliding)
             compare(cell(lay, 0, 1).x, 60)            // the new one opens where it belongs
             wait(80)
             verify(cell(lay, 0, 1).width > 0 && cell(lay, 0, 1).width < 30)   // still opening
             wait(400)
             compare(cell(lay, 0, 1).width, 30); compare(cell(lay, 0, 2).x, 100)
-            verify(!lay.rowAt(0).animating)
+            verify(!box(lay, [0]).animating)
             lay.destroy()
         }
-        // A cell is keyed by its kind, so an edit reuses the item: the thumb
+        // A leaf is keyed by its kind, so an edit reuses the item: the thumb
         // keeps its artwork and glides to its new size. Spacers are keyed by
-        // their document (several per row, and a spacer is its width);
+        // their document (several per box, and a spacer is its width);
         // rebuilding one loses nothing.
         function test_an_edit_keeps_the_cell_and_glides() {
             const lay = flexC.createObject(null, { width: 400,
-                bar: { morphing: false, docOverride: null, customising: false }, doc: {
-                height: 40, pad: 0, rows: [ { height: 30, gap: 10, cells: [
-                    { type: "thumb", w: 48, h: 28 }, { type: "spacer", w: 20 } ] } ] } })
+                bar: { morphing: false, docOverride: null, customising: false }, doc:
+                { dir: "down", gap: 4, height: 40, padLeft: 0, padRight: 0, items: [ { type: "panel", dir: "across", gap: 10, maxH: 30, items: [ { type: "thumb", h: 28, w: 48 }, { type: "spacer", w: 20 } ] } ] } })
             wait(150)
             const thumb = cell(lay, 0, 0)
             const builds = Theme.cellBuilds
             compare(thumb.width, Theme.art(48))
-            lay.doc = { height: 40, pad: 0, rows: [ { height: 30, gap: 10, cells: [
-                    { type: "thumb", w: 64, h: 37 }, { type: "spacer", w: 20 } ] } ] }
+            lay.doc = { dir: "down", gap: 4, height: 40, padLeft: 0, padRight: 0, items: [ { type: "panel", dir: "across", gap: 10, maxH: 30, items: [ { type: "thumb", h: 37, w: 64 }, { type: "spacer", w: 20 } ] } ] }
             wait(25)
             compare(Theme.cellBuilds, builds)         // nothing was rebuilt
             compare(cell(lay, 0, 0), thumb)           // the same item
-            compare(lay.rowAt(0).cellCount(), 2)      // no insert, no remove
+            compare(box(lay, [0]).slotCount(), 2)     // no insert, no remove
             const w = cell(lay, 0, 0).width
             verify(w > Theme.art(48) && w < Theme.art(64))   // gliding, not re-opening
             wait(400)
@@ -243,13 +217,12 @@ Item {
             lay.destroy()
         }
         // A width change is laid out in the same frame. Deferred through
-        // Qt.callLater, every frame of a resize would draw cells placed for the
+        // Qt.callLater, every frame of a resize would draw leaves placed for the
         // previous width: jitter, worst in the centre layout, where every
-        // cell's x comes off the width.
+        // leaf's x comes off the width.
         function test_a_width_change_is_laid_out_before_the_frame() {
-            const lay = flexC.createObject(null, { width: 300, doc: {
-                height: 40, pad: 0, rows: [ { height: 20, gap: 10, cells: [
-                    { type: "spacer", w: 50 }, { type: "spacer", flex: 1 }, { type: "spacer", w: 30 } ] } ] } })
+            const lay = flexC.createObject(null, { width: 300, doc:
+                { dir: "down", gap: 4, height: 40, padLeft: 0, padRight: 0, items: [ { type: "panel", dir: "across", gap: 10, maxH: 20, items: [ { type: "spacer", w: 50 }, { type: "spacer", width: "fill" }, { type: "spacer", w: 30 } ] } ] } })
             settle()
             compare(cell(lay, 0, 2).x, 270)
             lay.width = 500
@@ -261,114 +234,139 @@ Item {
         }
         // the arriving renderer of a swap that neither rises nor drops: its own height
         Component { id: ownHC; BarLayout { height: barHeight } }
-        // A layout built with an empty row sums its rows without a binding loop,
-        // built at once or a slice at a time (an asynchronous Loader), and collapses the row
+        // A layout built with an empty child sums its children without a binding loop,
+        // built at once or a slice at a time (an asynchronous Loader), and collapses the child
         function test_an_empty_row_builds_without_a_binding_loop_data() {
             return [ { tag: "sync", mode: Qt.Synchronous }, { tag: "async", mode: Qt.Asynchronous } ]
         }
         function test_an_empty_row_builds_without_a_binding_loop(data) {
             failOnWarning(/Binding loop/)
-            const doc = { height: 77, pad: 0, rows: [
-                { height: 24, cells: [ { type: "spacer", w: 10 } ] },
-                { height: 20, cells: [] },
-                { height: 28, cells: [ { type: "spacer", w: 10 } ] } ] }
+            const doc = { dir: "down", gap: 4, height: 77, padLeft: 0, padRight: 0, items: [ { type: "panel", dir: "across", gap: 8, maxH: 24, items: [ { type: "spacer", w: 10 } ] }, { type: "panel", dir: "across", gap: 8, maxH: 20, items: [  ] }, { type: "panel", dir: "across", gap: 8, maxH: 28, items: [ { type: "spacer", w: 10 } ] } ] }
             const inc = ownHC.incubateObject(null, { width: 300, doc: doc }, data.mode)
             tryVerify(() => inc.status === Component.Ready, 2000)
             const lay = inc.object
             settle()
-            compare(lay.collapsedH, lay.rowAt(1).rowH + lay.rowGap)
+            compare(lay.itemAt([]).collapsedExtent, Theme.bar(20) + Theme.bar(4))
             compare(lay.height, lay.barHeight)
             lay.destroy()
         }
         function test_rows_stack_and_centre() {
-            const lay = flexC.createObject(null, { width: 300, height: 77, doc: {
-                height: 77, pad: 0, vcenter: true, vOffset: 2, rowGap: 4,
-                rows: [ { height: 28, cells: [ { type: "spacer", w: 10 } ] }, { height: 24, cells: [ { type: "spacer", w: 10 } ] } ] } })
+            const lay = flexC.createObject(null, { width: 300, height: 77, doc:
+                { dir: "down", gap: 4, height: 77, justify: "centre", offset: 2, padLeft: 0, padRight: 0, items: [ { type: "panel", dir: "across", gap: 8, maxH: 28, items: [ { type: "spacer", w: 10 } ] }, { type: "panel", dir: "across", gap: 8, maxH: 24, items: [ { type: "spacer", w: 10 } ] } ] } })
             settle()
             // 28 + 4 + 24 = 56 centred in 77, plus the offset
-            compare(lay.rowAt(0).y, (77 - 56) / 2 + 2)
-            compare(lay.rowAt(1).y, (77 - 56) / 2 + 2 + 28 + 4)
-            lay.destroy()
+            compare(lay.itemAt([0]).y, (77 - 56) / 2 + 2)
+            compare(lay.itemAt([1]).y, (77 - 56) / 2 + 2 + 28 + 4)
+            // the theme's inset is room kept clear: the centre stays
+            Theme.held = true
+            Theme.ts.insets = { player: { top: 4, bottom: 6 } }; Theme.tsChanged(); settle()
+            try {
+                compare(lay.itemAt([0]).y, (77 - 56) / 2 + 2)
+                Theme.ts.insets = { player: { top: 14, bottom: 6 } }; Theme.tsChanged(); settle()
+                compare(lay.itemAt([0]).y, 14)
+            } finally {
+                delete Theme.ts.insets; Theme.tsChanged(); Theme.held = false
+                lay.destroy()
+            }
         }
         // A renderer of the other bar's slot (a mini toggle's handover) centres by that
-        // bar's cuts, so its rows sit where they did there: the main bar's foot band
-        // alone puts the row 0.5 higher than the mini bar's two bands
+        // bar's cuts, so its children sit where they did there: the main bar's foot band
+        // alone puts the leaf 0.5 higher than the mini bar's two bands
         function test_the_other_bars_slot_lays_out_by_its_cuts() {
-            const doc = { height: 56, pad: 0, vcenter: true,
-                          rows: [ { height: 24, cells: [ { type: "spacer", w: 10 } ] } ] }
+            const doc = { dir: "across", gap: 8, height: 56, padLeft: 0, padRight: 0, items: [ { type: "spacer", w: 10 } ] }
             const own = flexC.createObject(null, { width: 300, height: 56, bar: fakeBar, doc: doc })
             const other = flexC.createObject(null, { width: 300, height: 56, bar: fakeBar, asOther: true, doc: doc })
             settle()
-            compare(own.rowAt(0).y, (56 - 0 - 1 - 24) / 2)
-            compare(other.rowAt(0).y, 1 + (56 - 1 - 1 - 24) / 2)
+            // the spacer has no height: its y is the middle
+            compare(own.itemAt([0]).y, (56 - 0 - 1 - 24) / 2 + 12)
+            compare(other.itemAt([0]).y, 1 + (56 - 1 - 1 - 24) / 2 + 12)
             compare(other.insetName, "miniPlayer")
             compare(own.insetName, "player")
-            own.destroy(); other.destroy()
+            // across, the theme's inset leaves the middle where it is
+            Theme.held = true
+            Theme.ts.insets = { player: { top: 10, bottom: 6 } }; Theme.tsChanged(); settle()
+            try {
+                compare(own.itemAt([0]).y, (56 - 0 - 1 - 24) / 2 + 12)
+            } finally {
+                delete Theme.ts.insets; Theme.tsChanged(); Theme.held = false
+                own.destroy(); other.destroy()
+            }
         }
-        // The theme's player inset adds to the document's pad, each side its
-        // own; a document that names no pad has 12.
+        // The theme's player inset adds to the document's pad, each side its own
         function test_the_theme_inset_adds_to_the_side_pad() {
-            const row = [ { height: 20, cells: [ { type: "spacer", flex: 1 } ] } ]
-            const lay = flexC.createObject(null, { width: 300, doc: { height: 40, rows: row } })
+            const lay = flexC.createObject(null, { width: 300, doc:
+                { dir: "down", gap: 4, height: 40, padLeft: 12, padRight: 12, items: [ { type: "panel", dir: "across", gap: 8, maxH: 20, items: [ { type: "spacer", width: "fill" } ] } ] } })
             settle()
-            compare(lay.rowAt(0).x, 12); compare(lay.rowAt(0).width, 276)
+            compare(lay.itemAt([0]).x, 12); compare(lay.itemAt([0]).width, 276)
             Theme.held = true
             Theme.ts.insets = { player: { left: 4, right: 18 } }; Theme.tsChanged(); settle()
-            compare(lay.rowAt(0).x, 16); compare(lay.rowAt(0).width, 254)
-            lay.doc = { height: 40, pad: 2, rows: row }; settle()
-            compare(lay.rowAt(0).x, 6); compare(lay.rowAt(0).width, 274)
+            compare(lay.itemAt([0]).x, 16); compare(lay.itemAt([0]).width, 254)
+            // a new document glides its children there
+            lay.doc = { dir: "down", gap: 4, height: 40, padLeft: 2, padRight: 2, items: [ { type: "panel", dir: "across", gap: 8, maxH: 20, items: [ { type: "spacer", width: "fill" } ] } ] }
+            tryCompare(lay.itemAt([0]), "x", 6); tryCompare(lay.itemAt([0]), "width", 274)
             delete Theme.ts.insets; Theme.tsChanged(); Theme.held = false
             lay.destroy()
         }
         function test_a_plate_without_a_tail_ends_at_its_circle() {
-            const lay = laid({ height: 40, pad: 0, rows: [ { height: 20, gap: 10, cells: [
-                { type: "panel", look: "accent", shape: "circles", inset: -10,
-                  rows: [ { height: 20, gap: 10, cells: [ { type: "spacer", w: 20 } ] } ] } ] } ] })
-            const plate = findChild(cell(lay, 0, 0), "panelPlate")
+            const lay = laid({ dir: "down", gap: 4, height: 40, padLeft: 0, padRight: 0, items: [ { type: "panel", dir: "across", gap: 10, maxH: 20, items: [ { type: "panel", dir: "across", gap: 10, inset: -10, look: "accent", maxH: 20, shape: "circles", items: [ { type: "spacer", w: 20 } ] } ] } ] })
+            const plate = findChild(cell(lay, 0, 0), "stackPlate")
             verify(plate !== null)
             verify(plate.outline.indexOf("60.00") < 0, plate.outline)
             lay.destroy()
         }
-        // Room in a panel row: `padTop` and `padBottom` deepen the row past
-        // its tallest cell, up to its height, and the cell sits between them.
-        // A thumb is the one cell that is a stated height without the app.
+        // Room in a box: `padTop` and `padBottom` deepen it past its tallest
+        // leaf, up to its maxH, and the leaf sits between them.
+        // A thumb is the one leaf that is a stated height without the app.
         function test_a_row_pads_above_and_below_its_cells() {
-            const lay = flexC.createObject(null, { width: 300, doc: {
-                height: 80, pad: 0, rows: [ { height: 60, padTop: 4, padBottom: 9, cells: [
-                    { type: "thumb", w: 10, h: 20 } ] } ] } })
+            const lay = flexC.createObject(null, { width: 300, doc:
+                { dir: "down", gap: 4, height: 80, padLeft: 0, padRight: 0, items: [ { type: "panel", dir: "across", gap: 8, maxH: 60, padBottom: 9, padTop: 4, items: [ { type: "thumb", h: 20, w: 10 } ] } ] } })
             settle()
-            const row = lay.rowAt(0), c = cell(lay, 0, 0)
-            compare(row.usedH, c.implicitHeight + 13)
+            const row = lay.itemAt([0]), c = cell(lay, 0, 0)
+            compare(row.height, c.fitH + 13)
             compare(c.y, 4)
-            // the height is still the ceiling
-            lay.doc = { height: 80, pad: 0, rows: [ { height: 30, padTop: 4, padBottom: 9, cells: [
-                { type: "thumb", w: 10, h: 20 } ] } ] }
+            // maxH is still the ceiling
+            lay.doc = { dir: "down", gap: 4, height: 80, padLeft: 0, padRight: 0, items: [ { type: "panel", dir: "across", gap: 8, maxH: 30, padBottom: 9, padTop: 4, items: [ { type: "thumb", h: 20, w: 10 } ] } ] }
             settle()
-            compare(lay.rowAt(0).usedH, 30)
+            compare(lay.itemAt([0]).height, 30)
             lay.destroy()
         }
-        // An edge row is the bar's height, so the interface size reaches its cells
-        // through usedH and the pads, not height: a fixed-height cell (the scrubber)
-        // stays where the pads put it at every size.
+        // An edge band stands on the bar's bottom, so the interface size reaches its
+        // leaves through its height and gaps: the line stays where the band puts it
+        // at every size.
         function test_an_edge_row_follows_the_interface_size() {
             const saved = Theme.ts.uiScale
-            const lay = flexC.createObject(null, { width: 300, doc: {
-                height: 100, pad: 0, rows: [ { height: 100, at: "bottom", padTop: 76, padBottom: 84, cells: [
-                    { type: "spacer", flex: 1 } ] } ] } })
+            const lay = flexC.createObject(null, { width: 300, doc:
+                { dir: "down", gap: 4, height: 100, padLeft: 0, padRight: 0, items: [ { type: "panel", dir: "down", height: "fill", justify: "end", padBottom: 0, reach: "edges", items: [ { type: "panel", dir: "across", gap: 8, height: 108, padLeft: 0, padRight: 0, items: [ { type: "spacer", width: "fill" } ] } ] } ] } })
             lay.height = Qt.binding(() => lay.barHeight)
             settle()
-            const at = () => (lay.rowAt(0).usedH + lay.rowAt(0).padTop - lay.rowAt(0).padBottom) / 2
-            compare(cell(lay, 0, 0).y, at())
+            // the line: half the band's height above the bottom
+            const at = () => lay.height - Theme.bar(108) / 2
+            fuzzyCompare(lay.itemRectAt([0, 0, 0], lay).y, at(), 0.01)
             try {
                 for (const k of [1.6, 0.8, 1.25, 1]) {
-                    Theme.ts.uiScale = k; Theme.tsChanged()
+                    Theme.ts.uiScale = k; Theme.tsChanged(); wait(0)
                     compare(lay.height, Theme.bar(100))
-                    compare(cell(lay, 0, 0).y, at(), "at " + k)
+                    fuzzyCompare(lay.itemRectAt([0, 0, 0], lay).y, at(), 0.01, "at " + k)
                 }
             } finally {
                 Theme.ts.uiScale = saved; Theme.tsChanged()
                 lay.destroy()
             }
+        }
+        // the edge-rows conversion at bar 100: lines 79, 64 and 54 above the bottom
+        function test_converted_edge_bands_keep_their_lines() {
+            const lay = flexC.createObject(scene, { width: 300, doc:
+                { dir: "down", gap: 4, height: 100, id: "edge-test", name: "Edge rows", padLeft: 12, padRight: 12, items: [ { type: "panel", dir: "across", gap: 6, maxH: 24, items: [ { type: "spacer", w: 30 } ] }, { type: "panel", dir: "down", height: "fill", justify: "end", padBottom: 49, reach: "edges", items: [ { type: "panel", dir: "across", gap: 8, height: 14, padLeft: 20, padRight: 12, items: [ { type: "spacer", w: 40 } ] }, { type: "panel", dir: "across", gap: 8, gapBefore: 3, height: 10, padLeft: 12, padRight: 12, items: [ { type: "spacer", w: 50 } ] }, { type: "panel", dir: "across", gap: 2, gapBefore: 0, height: 10, padLeft: 12, padRight: 12, items: [ { type: "spacer", w: 60 } ] } ] } ] } })
+            lay.height = Qt.binding(() => lay.barHeight)
+            settle()
+            compare(lay.height, Theme.bar(100))
+            const centre = (path) => { const r = lay.itemRectAt(path, lay); return r.y + r.height / 2 }
+            compare(centre([1, 0, 0]), 21)
+            compare(centre([1, 1, 0]), 36)
+            compare(centre([1, 2, 0]), 46)
+            compare(lay.itemRectAt([1, 0, 0], lay).x, 20)
+            compare(lay.itemRectAt([1, 1, 0], lay).x, 12)
+            lay.destroy()
         }
         // A transport key's glyph is a control's size, as the key around it is
         function test_a_transport_glyph_follows_the_interface_size() {
@@ -386,15 +384,13 @@ Item {
                 named.destroy(); fallback.destroy()
             }
         }
-        // A drop below nought raises the bottom line into the cells: the
+        // A drop below nought raises the bottom line into the leaves: the
         // circle's bottom is at centre + r + drop, so r 10 and drop -6 put
         // it 4 px under the centre, and the side steps up to meet it.
         function test_a_negative_drop_raises_the_plates_bottom() {
-            const lay = laid({ height: 40, pad: 0, rows: [ { height: 20, gap: 10, cells: [
-                { type: "panel", look: "accent", shape: "circles", inset: -10, drop: -6,
-                  rows: [ { height: 20, gap: 10, cells: [ { type: "spacer", w: 20 } ] } ] } ] } ] })
-            const plate = findChild(cell(lay, 0, 0), "panelPlate")
-            const r = lay.rowAtPlace([[0, 0]], 0), cy = r.y + r.cellAt(0).y
+            const lay = laid({ dir: "down", gap: 4, height: 40, padLeft: 0, padRight: 0, items: [ { type: "panel", dir: "across", gap: 10, maxH: 20, items: [ { type: "panel", dir: "across", drop: -6, gap: 10, inset: -10, look: "accent", maxH: 20, shape: "circles", items: [ { type: "spacer", w: 20 } ] } ] } ] })
+            const plate = findChild(cell(lay, 0, 0), "stackPlate")
+            const cy = lay.itemAt([0, 0, 0]).y
             verify(plate.outline.indexOf(" L20.00 " + (cy - 6).toFixed(2)) >= 0, plate.outline)            // the side, up to the raised line
             verify(plate.outline.indexOf(" A10.00 10.00 0 0 1 0.00 " + (cy - 6).toFixed(2)) >= 0, plate.outline)   // the bottom arc round it
             lay.destroy()
@@ -403,58 +399,50 @@ Item {
         // the right; rect square, round at its corners, stadium round-ended
         function test_a_box_plate_wraps_the_run() {
             for (const shape of ["rect", "round", "stadium"]) {
-                const lay = laid({ height: 40, pad: 0, rows: [ { height: 20, gap: 10, cells: [
-                    { type: "panel", look: "accent", shape: shape, corners: 5, inset: -4, insetBottom: -6, insetRight: -10,
-                      rows: [ { height: 20, gap: 10, cells: [ { type: "thumb", w: 20, h: 16 }, { type: "thumb", w: 30, h: 12 } ] } ] } ] } ] })
-                const row = lay.rowAt(0)
-                const box = findChild(cell(lay, 0, 0), "panelLook")
-                verify(box !== null, shape)
+                const lay = laid({ dir: "down", gap: 4, height: 40, padLeft: 0, padRight: 0, items: [ { type: "panel", dir: "across", gap: 10, maxH: 20, items: [ { type: "panel", corners: 5, dir: "across", gap: 10, inset: -4, insetBottom: -6, insetRight: -10, look: "accent", maxH: 20, shape: shape, items: [ { type: "thumb", h: 16, w: 20 }, { type: "thumb", h: 12, w: 30 } ] } ] } ] })
+                const row = lay.itemAt([0])
+                const look = findChild(cell(lay, 0, 0), "stackLook")
+                verify(look !== null, shape)
                 const at = (c) => c.mapToItem(row, 0, 0)
-                const a = lay.cellAtPlace({ p: [[0, 0]], r: 0, c: 0 }), b = lay.cellAtPlace({ p: [[0, 0]], r: 0, c: 1 })
-                const bx = at(box), ax = at(a), bbx = at(b)
+                const a = lay.itemAt([0, 0, 0]), b = lay.itemAt([0, 0, 1])
+                const bx = at(look), ax = at(a), bbx = at(b)
                 compare(bx.x, ax.x - 4)
                 compare(bx.y, Math.min(ax.y, bbx.y) - 4)
-                compare(box.width, bbx.x + b.width - ax.x + 8 + 6)
-                compare(box.height, Math.max(ax.y + a.implicitHeight, bbx.y + b.implicitHeight) - Math.min(ax.y, bbx.y) + 8 + 2)
-                compare(box.radius, shape === "rect" ? 0 : shape === "round" ? 5 : Math.min(box.width, box.height) / 2)
-                compare(box.role, "accent")
+                compare(look.width, bbx.x + b.width - ax.x + 8 + 6)
+                compare(look.height, Math.max(ax.y + a.fitH, bbx.y + b.fitH) - Math.min(ax.y, bbx.y) + 8 + 2)
+                compare(look.radius, shape === "rect" ? 0 : shape === "round" ? 5 : Math.min(look.width, look.height) / 2)
+                compare(look.role, "accent")
                 lay.destroy()
             }
         }
-        // a row's panel look stands in from the row's edges by its insets
+        // a panel's look stands in from its edges by its insets
         function test_a_row_surface_takes_its_insets() {
-            const lay = laid({ height: 40, pad: 0, rows: [ { height: 30, cells: [
-                { type: "panel", flex: 1, look: "accent", insetTop: 3, insetBottom: 5, insetLeft: 7, insetRight: 11,
-                  rows: [ { height: 30, cells: [ { type: "spacer", w: 20 } ] } ] } ] } ] })
-            const row = lay.rowAt(0), face = findChild(cell(lay, 0, 0), "panelLook")
+            const lay = laid({ dir: "down", gap: 4, height: 40, padLeft: 0, padRight: 0, items: [ { type: "panel", dir: "across", gap: 8, maxH: 30, items: [ { type: "panel", dir: "across", gap: 8, insetBottom: 5, insetLeft: 7, insetRight: 11, insetTop: 3, look: "accent", maxH: 30, width: "fill", items: [ { type: "spacer", w: 20 } ] } ] } ] })
+            const row = lay.itemAt([0]), face = findChild(cell(lay, 0, 0), "stackLook")
             const at = face.mapToItem(row, 0, 0)
             compare(at.y, 3); compare(at.x, 7)
             compare(face.height, row.height - 8); compare(face.width, row.width - 18)
             lay.destroy()
         }
-        // the artist cell takes its panel's text, and `w` when the document gives one
+        // the artist takes its panel's text, and `w` when the document gives one
         function test_the_artist_takes_the_rows_ink_and_width() {
-            const lay = laid({ height: 40, pad: 0, rows: [ { height: 30, cells: [
-                { type: "panel", flex: 1, text: "highlight", rows: [ { height: 30, cells: [
-                    { type: "artist" }, { type: "artist", w: 150 } ] } ] } ] } ] })
-            const a = lay.cellAtPlace({ p: [[0, 0]], r: 0, c: 0 }), b = lay.cellAtPlace({ p: [[0, 0]], r: 0, c: 1 })
-            tryCompare(b, "natural", Theme.bar(150))
-            compare(a.body.ink, "highlight")
+            const lay = laid({ dir: "down", gap: 4, height: 40, padLeft: 0, padRight: 0, items: [ { type: "panel", dir: "across", gap: 8, maxH: 30, items: [ { type: "panel", dir: "across", gap: 8, maxH: 30, text: "highlight", width: "fill", items: [ { type: "artist" }, { type: "artist", w: 150 } ] } ] } ] })
+            const a = lay.itemAt([0, 0, 0]), b = lay.itemAt([0, 0, 1])
+            tryCompare(b, "fitW", Theme.bar(150))
+            compare(a.body.body.ink, "highlight")
             lay.destroy()
         }
-        // the arrangement not in force is laid out        // the arrangement not in force is laid out when it shows, at the width it shows at;
+        // the arrangement not in force is laid out when it shows, at the width it shows at;
         // the one coming in waits until it is laid before it fades in
         function test_a_hidden_arrangement_is_laid_out_when_it_returns() {
-            const lay = flexC.createObject(scene, { width: 500, doc: {
-                height: 40, pad: 0,
-                rows: [ { height: 20, cells: [ { type: "spacer", flex: 1 }, { type: "spacer", w: 20, minWidth: 450 } ] } ],
-                variants: [ { maxWidth: 400, height: 40, rows: [ { height: 20, cells: [ { type: "spacer", w: 10 } ] } ] } ] } })
+            const lay = flexC.createObject(scene, { width: 500, doc:
+                { dir: "down", gap: 4, height: 40, padLeft: 0, padRight: 0, variants: [ { dir: "down", gap: 4, height: 40, maxWidth: 400, padLeft: 0, padRight: 0, items: [ { type: "panel", dir: "across", gap: 8, maxH: 20, items: [ { type: "spacer", w: 10 } ] } ] } ], items: [ { type: "panel", dir: "across", gap: 8, maxH: 20, items: [ { type: "spacer", width: "fill" }, { type: "spacer", minWidth: 450, w: 20 } ] } ] } })
             settle()
             verify(!lay.alt); verify(lay.mainLaid); verify(lay.altLaid)
             compare(lay.fade, 0)
-            const main = lay.rowAt(0)
-            const w0 = main.cellAt(0).width
-            lay.width = 300; settle()                 // main hidden: its row waits
+            const main = lay.itemAt([])
+            const w0 = main.slotAtPath([0, 0]).width
+            lay.width = 300; settle()                 // main hidden: its root waits
             verify(lay.alt)
             tryCompare(lay, "fade", 1)
             verify(!main.visible)
@@ -463,16 +451,13 @@ Item {
             lay.width = 480; settle()                 // back: laid at the new width, minWidth honoured
             verify(!lay.alt)
             tryVerify(() => main.visible)
-            compare(main.cellAt(1).shown, true)
-            compare(main.cellAt(0).width, w0 - 20)
+            compare(main.slotAtPath([0, 1]).shown, true)
+            compare(main.slotAtPath([0, 0]).width, w0 - 20)
             verify(!main.dirty)
             lay.destroy()
         }
 
         // ---- panels ----
-        function panelDoc(panel, rowH) {
-            return { height: 40, pad: 0, rows: [ { height: rowH || 40, cells: [ panel ] } ] }
-        }
         function laid(doc, bar) {
             const lay = flexC.createObject(scene, bar ? { width: 300, bar: bar, doc: doc } : { width: 300, doc: doc })
             settle(); return lay
@@ -480,59 +465,98 @@ Item {
         function arranging(on) { return { morphing: false, docOverride: null, customising: on } }
         // pad 6, padLeft 10, two 20px spacers 4 apart: 10 + 20 + 4 + 20 + 6
         function test_a_panel_lays_its_rows_inside_its_padding() {
-            const lay = laid(panelDoc({ type: "panel", pad: 6, padLeft: 10, rows: [ { height: 20, gap: 4, cells: [
-                { type: "spacer", w: 20 }, { type: "spacer", w: 20 } ] } ] }))
-            compare(cell(lay, 0, 0).natural, 60)
-            compare(lay.rowAtPlace([[0, 0]], 0).x, 10); compare(lay.rowAtPlace([[0, 0]], 0).y, 6)
-            compare(lay.cellAtPlace({ p: [[0, 0]], r: 0, c: 1 }).x, 24)
-            compare(lay.cellAtPlace({ p: [], r: 0, c: 0 }), cell(lay, 0, 0))
-            compare(lay.rowAtPlace([], 0), lay.rowAt(0))
-            compare(lay.cellRectAt({ p: [[0, 0]], r: 0, c: 1 }, lay).x, 34)
-            compare(lay.rowRectAt([[0, 0]], 0, lay).y, cell(lay, 0, 0).mapToItem(lay, 0, 0).y + 6)
-            verify(lay.cellAtPlace({ p: [[0, 1]], r: 0, c: 0 }) === null)
+            const lay = laid({ dir: "down", gap: 4, height: 40, padLeft: 0, padRight: 0, items: [ { type: "panel", dir: "across", gap: 8, maxH: 40, items: [ { type: "panel", dir: "across", gap: 4, maxH: 32, pad: 6, padLeft: 10, items: [ { type: "spacer", w: 20 }, { type: "spacer", w: 20 } ] } ] } ] })
+            compare(cell(lay, 0, 0).fitW, 60)
+            compare(lay.itemAt([0, 0, 0]).x, 10); compare(lay.itemAt([0, 0, 0]).y, 6 + 10)
+            compare(lay.itemAt([0, 0, 1]).x, 34)
+            compare(lay.itemAt([0, 0]), cell(lay, 0, 0))
+            compare(lay.itemRectAt([0, 0, 1], lay).x, 34)
+            compare(lay.itemRectAt([0, 0, 0], lay).y, cell(lay, 0, 0).mapToItem(lay, 0, 0).y + 16)
+            verify(lay.itemAt([0, 1, 0]) === null)
             lay.destroy()
         }
-        // an inner row's padLeft 3: its cells move 3 right and the panel grows by 3
+        // the row's padLeft 3 is on the panel: its leaves move 3 right and the panel grows by 3
         function test_a_panels_row_keeps_its_side_padding() {
-            const lay = laid(panelDoc({ type: "panel", pad: 6, padLeft: 10, rows: [ { height: 20, gap: 4, padLeft: 3, cells: [
-                { type: "spacer", w: 20 }, { type: "spacer", w: 20 } ] } ] }))
-            compare(cell(lay, 0, 0).natural, 63)
-            compare(lay.rowAtPlace([[0, 0]], 0).x, 13)
-            compare(lay.cellRectAt({ p: [[0, 0]], r: 0, c: 1 }, lay).x, 37)
-            compare(lay.rowAtPlace([[0, 0]], 0).width, 63 - 13 - 6)
+            const lay = laid({ dir: "down", gap: 4, height: 40, padLeft: 0, padRight: 0, items: [ { type: "panel", dir: "across", gap: 8, maxH: 40, items: [ { type: "panel", dir: "across", gap: 4, maxH: 32, pad: 6, padLeft: 13, items: [ { type: "spacer", w: 20 }, { type: "spacer", w: 20 } ] } ] } ] })
+            compare(cell(lay, 0, 0).fitW, 63)
+            compare(lay.itemAt([0, 0, 0]).x, 13)
+            compare(lay.itemRectAt([0, 0, 1], lay).x, 37)
+            compare(lay.itemAt([0, 0, 1]).x + 20, 63 - 6)
             lay.destroy()
         }
-        // a row added to or taken from a panel's end leaves the rows that stay as they are
+        // two containers swapped move whole: each keeps its own leaves
+        function test_swapped_containers_keep_their_leaves() {
+            const a = { type: "panel", dir: "across", items: [ { type: "thumb", h: 28, w: 48 } ] }
+            const b = { type: "panel", dir: "across", items: [ { type: "spacer", w: 20 } ] }
+            const lay = laid({ dir: "across", gap: 4, height: 40, padLeft: 0, padRight: 0, items: [ a, b ] })
+            const thumb = lay.itemAt([0, 0]), spacer = lay.itemAt([1, 0])
+            verify(thumb !== null && spacer !== null)
+            const builds = Theme.cellBuilds
+            lay.doc = { dir: "across", gap: 4, height: 40, padLeft: 0, padRight: 0, items: [ b, a ] }
+            wait(25)
+            compare(Theme.cellBuilds, builds)
+            compare(lay.itemAt([1, 0]), thumb)
+            compare(lay.itemAt([0, 0]), spacer)
+            lay.destroy()
+        }
+        // two stacks alike: an item dropped into the first leaves each in its own slot
+        function test_an_edit_of_one_of_two_alike_stacks_moves_neither() {
+            const root = (first) => ({ dir: "across", gap: 4, height: 40, padLeft: 0, padRight: 0, items: [
+                { type: "panel", dir: "across", look: "accent", items: first }, { type: "panel", dir: "across", items: [] } ] })
+            const lay = laid(root([]))
+            const a = lay.itemAt([0]), b = lay.itemAt([1])
+            verify(a !== null && b !== null)
+            lay.doc = root([ { type: "spacer", w: 20 } ])
+            wait(25)
+            verify(lay.itemAt([0]) === a, "the first keeps its slot")
+            verify(lay.itemAt([1]) === b, "the second keeps its slot")
+            compare(a.doc.look, "accent"); verify(b.doc.look === undefined)
+            lay.destroy()
+        }
+        // a stack moved into its later sibling: the sibling keeps its slot and its leaves
+        function test_a_stack_nested_into_its_sibling_keeps_the_siblings_leaves() {
+            const a = { type: "panel", dir: "across", items: [ { type: "thumb", h: 28, w: 48 } ] }
+            const lay = laid({ dir: "across", gap: 4, height: 40, padLeft: 0, padRight: 0, items: [
+                a, { type: "panel", dir: "across", items: [ { type: "spacer", w: 20 } ] } ] })
+            const outer = lay.itemAt([1]), spacer = lay.itemAt([1, 0])
+            lay.doc = { dir: "across", gap: 4, height: 40, padLeft: 0, padRight: 0, items: [
+                { type: "panel", dir: "across", items: [ a, { type: "spacer", w: 20 } ] } ] }
+            wait(25)
+            verify(lay.itemAt([0]) === outer, "the sibling keeps its slot")
+            verify(lay.itemAt([0, 1]) === spacer, "and its leaf")
+            lay.destroy()
+        }
+        // a child added to or taken from a box's end leaves the children that stay as they are
         function test_a_panel_row_count_change_keeps_its_rows() {
-            const one = { type: "spacer", w: 20 }
-            const lay = laid(panelDoc({ type: "panel", rows: [ { height: 20, cells: [ one ] } ] }))
-            const row = lay.rowAtPlace([[0, 0]], 0), inner = lay.cellAtPlace({ p: [[0, 0]], r: 0, c: 0 })
+            const doc = (more) => ({ dir: "down", gap: 4, height: 40, padLeft: 0, padRight: 0, items: [ { type: "panel", dir: "across", gap: 8, maxH: 40, items: [
+                { type: "panel", dir: "down", gap: 4, items: [ { type: "panel", dir: "across", gap: 8, maxH: 20, items: [ { type: "spacer", w: 20 } ] } ].concat(more) } ] } ] })
+            const lay = laid(doc([]))
+            const row = lay.itemAt([0, 0, 0]), inner = lay.itemAt([0, 0, 0, 0])
             verify(row !== null && inner !== null)
             const builds = Theme.cellBuilds
-            lay.doc = panelDoc({ type: "panel", rows: [ { height: 20, cells: [ one ] }, { height: 20, cells: [] } ] })
+            lay.doc = doc([ { type: "panel", dir: "across", gap: 8, maxH: 20, items: [] } ])
             wait(25)
             compare(Theme.cellBuilds, builds)
-            compare(lay.rowAtPlace([[0, 0]], 0), row)
-            compare(lay.cellAtPlace({ p: [[0, 0]], r: 0, c: 0 }), inner)
-            verify(lay.rowAtPlace([[0, 0]], 1) !== null)
-            lay.doc = panelDoc({ type: "panel", rows: [ { height: 20, cells: [ one ] } ] })
-            wait(25)
+            compare(lay.itemAt([0, 0, 0]), row)
+            compare(lay.itemAt([0, 0, 0, 0]), inner)
+            verify(lay.itemAt([0, 0, 1]) !== null)
+            lay.doc = doc([])
+            wait(400)
             compare(Theme.cellBuilds, builds)
-            compare(lay.cellAtPlace({ p: [[0, 0]], r: 0, c: 0 }), inner)
-            verify(lay.rowAtPlace([[0, 0]], 1) === null)
+            compare(lay.itemAt([0, 0, 0, 0]), inner)
+            verify(lay.itemAt([0, 0, 1]) === null)
             lay.destroy()
         }
         function test_a_panel_without_a_look_builds_none() {
-            const lay = laid(panelDoc({ type: "panel", rows: [ { height: 20, cells: [ { type: "spacer", w: 20 } ] } ] }))
-            verify(findChild(cell(lay, 0, 0), "panelLook") === null)
-            verify(findChild(cell(lay, 0, 0), "panelPlate") === null)
+            const lay = laid({ dir: "down", gap: 4, height: 40, padLeft: 0, padRight: 0, items: [ { type: "panel", dir: "across", gap: 8, maxH: 40, items: [ { type: "panel", dir: "across", gap: 8, maxH: 20, items: [ { type: "spacer", w: 20 } ] } ] } ] })
+            verify(findChild(cell(lay, 0, 0), "stackLook") === null)
+            verify(findChild(cell(lay, 0, 0), "stackPlate") === null)
             lay.destroy()
         }
         function test_a_box_look_takes_its_insets_and_corners() {
             for (const shape of ["rect", "round", "stadium"]) {
-                const lay = laid(panelDoc({ type: "panel", look: "accent", shape: shape, corners: 5, insetTop: 2, insetRight: -3,
-                                            rows: [ { height: 20, cells: [ { type: "thumb", w: 10, h: 20 } ] } ] }))
-                const panel = cell(lay, 0, 0), look = findChild(panel, "panelLook")
+                const lay = laid({ dir: "down", gap: 4, height: 40, padLeft: 0, padRight: 0, items: [ { type: "panel", dir: "across", gap: 8, maxH: 40, items: [ { type: "panel", corners: 5, dir: "across", gap: 8, insetRight: -3, insetTop: 2, look: "accent", maxH: 20, shape: shape, items: [ { type: "thumb", h: 20, w: 10 } ] } ] } ] })
+                const panel = cell(lay, 0, 0), look = findChild(panel, "stackLook")
                 verify(look !== null, shape)
                 compare(look.x, 0); compare(look.y, 2)
                 compare(look.width, panel.width + 3); compare(look.height, panel.height - 2)
@@ -543,56 +567,52 @@ Item {
         }
         // one 20px spacer, inset -10: a circle of radius 10; tail 40 and drop 5 as test_a_plate_tail_reaches_its_point
         function test_a_circles_look_draws_the_plate_path() {
-            const lay = laid(panelDoc({ type: "panel", look: "accent", shape: "circles", inset: -10, tail: 40, drop: 5,
-                                        rows: [ { height: 20, cells: [ { type: "spacer", w: 20 } ] } ] }))
-            const plate = findChild(cell(lay, 0, 0), "panelPlate")
+            const lay = laid({ dir: "down", gap: 4, height: 40, padLeft: 0, padRight: 0, items: [ { type: "panel", dir: "across", gap: 8, maxH: 40, items: [ { type: "panel", dir: "across", drop: 5, gap: 8, inset: -10, look: "accent", maxH: 20, shape: "circles", tail: 40, items: [ { type: "spacer", w: 20 } ] } ] } ] })
+            const plate = findChild(cell(lay, 0, 0), "stackPlate")
             verify(plate !== null)
-            verify(findChild(cell(lay, 0, 0), "panelLook") === null)
-            const r = lay.rowAtPlace([[0, 0]], 0), cy = r.y + r.cellAt(0).y
+            verify(findChild(cell(lay, 0, 0), "stackLook") === null)
+            const cy = lay.itemAt([0, 0, 0]).y
             verify(plate.outline.indexOf(" L 60.00 " + (cy - 7).toFixed(2)) >= 0, plate.outline)
             verify(plate.outline.indexOf(" A44.00 22.00 0 0 1 16.00 " + (cy + 15).toFixed(2)) >= 0, plate.outline)
             lay.destroy()
         }
         function test_panels_nest() {
-            const lay = laid(panelDoc({ type: "panel", padLeft: 5, rows: [ { height: 30, cells: [
-                { type: "spacer", w: 10 },
-                { type: "panel", padLeft: 7, rows: [ { height: 20, cells: [ { type: "spacer", w: 20 } ] } ] } ] } ] }))
-            const inner = lay.cellAtPlace({ p: [[0, 0], [0, 1]], r: 0, c: 0 })
+            const lay = laid({ dir: "down", gap: 4, height: 40, padLeft: 0, padRight: 0, items: [ { type: "panel", dir: "across", gap: 8, maxH: 40, items: [ { type: "panel", dir: "across", gap: 8, maxH: 30, padLeft: 5, items: [ { type: "spacer", w: 10 }, { type: "panel", dir: "across", gap: 8, maxH: 20, padLeft: 7, items: [ { type: "spacer", w: 20 } ] } ] } ] } ] })
+            const inner = lay.itemAt([0, 0, 1, 0])
             verify(inner !== null)
-            compare(inner.natural, 20)
-            compare(lay.cellRectAt({ p: [[0, 0], [0, 1]], r: 0, c: 0 }, lay).x, 5 + 10 + 8 + 7)
-            compare(cell(lay, 0, 0).natural, 5 + 10 + 8 + 7 + 20)
+            compare(inner.fitW, 20)
+            compare(lay.itemRectAt([0, 0, 1, 0], lay).x, 5 + 10 + 8 + 7)
+            compare(cell(lay, 0, 0).fitW, 5 + 10 + 8 + 7 + 20)
             lay.destroy()
         }
+        // a panel the bar's height in an edge band is the bar's height; one that
+        // fills a box is the box's height
         function test_a_fill_panel_is_its_rows_height() {
-            let lay = flexC.createObject(scene, { width: 300, doc: { height: 100, pad: 0, rows: [ { height: 100, at: "bottom", cells: [
-                { type: "panel", h: "fill", rows: [ { height: 20, cells: [ { type: "thumb", w: 10, h: 20 } ] } ] } ] } ] } })
+            let lay = flexC.createObject(scene, { width: 300, doc:
+                { dir: "down", gap: 4, height: 100, padLeft: 0, padRight: 0, items: [ { type: "panel", dir: "down", height: "fill", justify: "end", padBottom: 0, reach: "edges", items: [ { type: "panel", dir: "across", gap: 8, height: 100, padLeft: 0, padRight: 0, items: [ { type: "panel", dir: "across", gap: 8, height: "fill", items: [ { type: "thumb", h: 20, w: 10 } ] } ] } ] } ] } })
             lay.height = Qt.binding(() => lay.barHeight)
             settle()
-            compare(cell(lay, 0, 0).y, 0); compare(cell(lay, 0, 0).height, lay.height)
+            const panel = lay.itemAt([0, 0, 0])
+            compare(panel.mapToItem(lay, 0, 0).y, 0); compare(panel.height, lay.height)
             lay.destroy()
-            lay = laid({ height: 80, pad: 0, rows: [ { height: 60, cells: [
-                { type: "thumb", w: 10, h: 20 },
-                { type: "panel", h: "fill", rows: [ { height: 50, cells: [ { type: "thumb", w: 10, h: 40 } ] } ] } ] } ] })
-            compare(lay.rowAt(0).tallest, Theme.art(20))
-            compare(cell(lay, 0, 1).y, 0); compare(cell(lay, 0, 1).height, lay.rowAt(0).height)
+            lay = laid({ dir: "down", gap: 4, height: 80, padLeft: 0, padRight: 0, items: [ { type: "panel", dir: "across", gap: 8, maxH: 60, items: [ { type: "thumb", h: 20, w: 10 }, { type: "panel", dir: "across", gap: 8, height: "fill", items: [ { type: "thumb", h: 40, w: 10 } ] } ] } ] })
+            compare(cell(lay, 0, 1).y, 0); compare(cell(lay, 0, 1).height, lay.itemAt([0]).height)
             lay.destroy()
         }
+        // a panel's own edge row: its line where it was, no mask inside the panel
         function test_an_edge_row_inside_a_panel_sits_on_its_bottom() {
-            const lay = flexC.createObject(scene, { width: 300, doc: { height: 100, pad: 0, rows: [ { height: 100, at: "bottom", cells: [
-                { type: "panel", h: "fill", rows: [ { height: 100, at: "bottom", padTop: 76, padBottom: 84, cells: [
-                    { type: "thumb", w: 10, h: 20 } ] } ] } ] } ] } })
+            const lay = flexC.createObject(scene, { width: 300, doc:
+                { dir: "down", gap: 4, height: 100, padLeft: 0, padRight: 0, items: [ { type: "panel", dir: "down", height: "fill", justify: "end", padBottom: 0, reach: "edges", items: [ { type: "panel", dir: "across", gap: 8, height: 108, padLeft: 0, padRight: 0, items: [ { type: "panel", dir: "down", insetBottom: 0, insetTop: 8, width: "fill", items: [ { type: "panel", dir: "across", gap: 8, height: 108, padLeft: 0, padRight: 0, items: [ { type: "thumb", h: 20, w: 10 } ] } ] } ] } ] } ] } })
             lay.height = Qt.binding(() => lay.barHeight)
             settle()
-            const r = lay.rowAtPlace([[0, 0]], 0), c = r.cellAt(0)
-            compare(r.y, 0); compare(r.height, cell(lay, 0, 0).height)
-            compare(c.y, (r.usedH + r.padTop - r.padBottom) / 2 - c.implicitHeight / 2)
-            verify(!r.layer.enabled)
+            const r = lay.itemRectAt([0, 0, 0, 0, 0], lay)
+            compare(r.y + r.height / 2, lay.height - Theme.bar(54))
+            verify(!lay.itemAt([0, 0, 0, 0]).layer.enabled)
             lay.destroy()
         }
         function test_a_panels_text_reaches_its_cells_unless_their_scope_sets_it() {
-            const lay = laid(panelDoc({ type: "panel", text: "highlight", rows: [ { height: 20, cells: [ { type: "artist" } ] } ] }))
-            const label = lay.cellAtPlace({ p: [[0, 0]], r: 0, c: 0 }).body
+            const lay = laid({ dir: "down", gap: 4, height: 40, padLeft: 0, padRight: 0, items: [ { type: "panel", dir: "across", gap: 8, maxH: 40, items: [ { type: "panel", dir: "across", gap: 8, maxH: 20, text: "highlight", items: [ { type: "artist" } ] } ] } ] })
+            const label = lay.itemAt([0, 0, 0]).body.body
             compare(label.ink, "highlight")
             try {
                 Theme.p["textDim@bar.artist"] = "#808080"; Theme.invalidateRoles()
@@ -603,56 +623,43 @@ Item {
             }
         }
         function test_an_inner_panel_inherits_the_text() {
-            const nested = (text) => panelDoc({ type: "panel", text: "highlight", rows: [ { height: 30, cells: [
-                text ? { type: "panel", text: text, rows: [ { height: 20, cells: [ { type: "artist" } ] } ] }
-                     : { type: "panel", rows: [ { height: 20, cells: [ { type: "artist" } ] } ] } ] } ] })
+            const nested = (text) => ({ dir: "down", gap: 4, height: 40, padLeft: 0, padRight: 0, items: [ { type: "panel", dir: "across", gap: 8, maxH: 40, items: [ { type: "panel", dir: "across", gap: 8, maxH: 30, text: "highlight", items: [
+                text ? { type: "panel", dir: "across", gap: 8, maxH: 20, text: text, items: [ { type: "artist" } ] }
+                     : { type: "panel", dir: "across", gap: 8, maxH: 20, items: [ { type: "artist" } ] } ] } ] } ] })
             const lay = laid(nested(""))
-            const place = { p: [[0, 0], [0, 0]], r: 0, c: 0 }
-            compare(lay.cellAtPlace(place).body.ink, "highlight")
+            const path = [0, 0, 0, 0]
+            compare(lay.itemAt(path).body.body.ink, "highlight")
             lay.doc = nested("link"); settle()
-            compare(lay.cellAtPlace(place).body.ink, "link")
+            compare(lay.itemAt(path).body.body.ink, "link")
             lay.destroy()
         }
-        function test_mini_cells_inside_a_panel_are_stripped() {
-            const doc = () => ({ rows: [ { cells: [ { type: "panel", rows: [ { cells: [ { type: "panel", rows: [ { cells: [
-                { type: "button", id: "vis", mini: true }, { type: "spacer", w: 4 } ] } ] } ] } ] } ] } ],
-                variants: [ { rows: [ { cells: [ { type: "panel", rows: [ { cells: [ { type: "button", id: "vis", mini: true } ] } ] } ] } ] } ] })
-            const deep = (d) => d.rows[0].cells[0].rows[0].cells[0].rows[0].cells
-            const gone = Theme.stripMini(doc(), false)
-            compare(deep(gone).length, 1); compare(deep(gone)[0].type, "spacer")
-            compare(gone.variants[0].rows[0].cells[0].rows[0].cells.length, 0)
-            compare(deep(Theme.stripMini(doc(), true)).length, 2)
-        }
         function test_a_panel_whose_cells_all_hide_takes_no_room() {
-            const lay = laid({ height: 40, pad: 0, rows: [ { height: 40, gap: 10, cells: [
-                { type: "panel", look: "accent", rows: [ { height: 20, cells: [
-                    { type: "spacer", w: 50, minWidth: 500 }, { type: "spacer", w: 50, minWidth: 500 } ] } ] },
-                { type: "spacer", flex: 1 } ] } ] })
+            const lay = laid({ dir: "down", gap: 4, height: 40, padLeft: 0, padRight: 0, items: [ { type: "panel", dir: "across", gap: 10, maxH: 40, items: [ { type: "panel", dir: "across", gap: 8, look: "accent", maxH: 20, items: [ { type: "spacer", minWidth: 500, w: 50 }, { type: "spacer", minWidth: 500, w: 50 } ] }, { type: "spacer", width: "fill" } ] } ] })
             const panel = cell(lay, 0, 0)
-            compare(panel.natural, 0)
-            verify(!panel.shown); verify(!panel.visible)
+            compare(panel.fitW, 0)
+            verify(!panel.visible)
             compare(cell(lay, 0, 1).x, 0); compare(cell(lay, 0, 1).width, 300)
-            const look = findChild(panel, "panelLook")
+            const look = findChild(panel, "stackLook")
             verify(look === null || !look.visible)
             lay.destroy()
         }
         function test_an_empty_panel_is_room_to_drop_into_while_arranging() {
-            const doc = panelDoc({ type: "panel", rows: [ { height: 24, cells: [] } ] })
+            const doc = { dir: "down", gap: 4, height: 40, padLeft: 0, padRight: 0, items: [ { type: "panel", dir: "across", gap: 8, maxH: 40, items: [ { type: "panel", dir: "across", gap: 8, maxH: 24, items: [  ] } ] } ] }
             const lay = laid(doc, arranging(true))
             const panel = cell(lay, 0, 0)
-            compare(panel.natural, Theme.bar(48))
-            compare(panel.height, lay.rowAtPlace([[0, 0]], 0).rowH)
+            compare(panel.fitW, Theme.bar(48))
+            compare(panel.height, Theme.bar(24))
             lay.bar = arranging(false); settle()
-            compare(panel.natural, 0)
+            compare(panel.fitW, 0)
             lay.destroy()
         }
-        // Hi-Fi's screen: an edge row's fill panel with a look and no cells, the row's size
+        // an old Hi-Fi's screen: an edge row's fill panel with a look and no leaves, the bar's size
         function test_an_empty_panel_with_a_look_draws_it() {
-            const lay = flexC.createObject(scene, { width: 300, doc: { height: 100, pad: 0, rows: [ { height: 100, at: "bottom",
-                padLeft: 13, padRight: 136, cells: [ { type: "panel", flex: 1, h: "fill", look: "accent", rows: [] } ] } ] } })
+            const lay = flexC.createObject(scene, { width: 300, doc:
+                { dir: "down", gap: 4, height: 100, padLeft: 0, padRight: 0, items: [ { type: "panel", dir: "down", height: "fill", justify: "end", padBottom: 0, reach: "edges", items: [ { type: "panel", dir: "across", gap: 8, height: 100, padLeft: 13, padRight: 136, items: [ { type: "panel", height: "fill", look: "accent", width: "fill", items: [  ] } ] } ] } ] } })
             lay.height = Qt.binding(() => lay.barHeight)
             settle()
-            const panel = cell(lay, 0, 0), look = findChild(panel, "panelLook")
+            const panel = lay.itemAt([0, 0, 0]), look = findChild(panel, "stackLook")
             verify(panel.visible)
             verify(look !== null && look.visible)
             compare(look.width, 300 - 13 - 136); compare(look.height, lay.height)
@@ -660,9 +667,8 @@ Item {
         }
         // a renderer finished on the frame it is wanted builds its panels at once
         function test_a_panel_finished_while_loading_builds() {
-            const lay = flexC.createObject(scene, { width: 300, doc: { height: 40, pad: 0, rows: [ { height: 40, cells: [
-                { type: "panel", look: "accent", rows: [ { height: 20, cells: [ { type: "spacer", w: 20 } ] } ] },
-                { type: "panel", h: "fill", look: "accent", rows: [] } ] } ] } })
+            const lay = flexC.createObject(scene, { width: 300, doc:
+                { dir: "down", gap: 4, height: 40, padLeft: 0, padRight: 0, items: [ { type: "panel", dir: "across", gap: 8, maxH: 40, items: [ { type: "panel", dir: "across", gap: 8, look: "accent", maxH: 20, items: [ { type: "spacer", w: 20 } ] }, { type: "panel", height: "fill", look: "accent", items: [  ] } ] } ] } })
             wait(0)
             lay.finish()
             settle()
@@ -672,26 +678,201 @@ Item {
             }
             lay.destroy()
         }
+        // A child arriving builds off the frame: the boxes round it, drawn
+        // already, stay drawn on every frame until it is built.
+        function test_a_drawn_box_stays_drawn_while_a_new_child_builds() {
+            const doc = (more) => ({ dir: "down", gap: 4, height: 40, padLeft: 0, padRight: 0, items: [
+                { type: "panel", dir: "across", gap: 8, maxH: 40, look: "accent", items: [
+                    { type: "panel", dir: "across", gap: 8, maxH: 20, items: [ { type: "spacer", w: 20 } ].concat(more) } ] } ] })
+            const lay = laid(doc([]), arranging(true))
+            const outer = lay.itemAt([0]), inner = lay.itemAt([0, 0])
+            verify(outer.shown && inner.shown)
+            verify(lay.mainLaid); compare(lay.fade, 0)
+            let hidden = 0, dimmed = 0
+            const watch = () => { if (!outer.shown || !inner.shown) ++hidden; if (lay.fade !== 0) ++dimmed }
+            outer.shownChanged.connect(watch); inner.shownChanged.connect(watch); lay.fadeChanged.connect(watch)
+            // unanimated, as it is once the bar reads not ready: a fade lands at once
+            lay.onScreen = false
+            lay.doc = doc([ { type: "spacer", w: 30 } ])
+            verify(!lay.itemAt([0, 0, 1]).ready, "the new child builds off the frame")
+            settle()
+            verify(lay.itemAt([0, 0, 1]).shown)
+            compare(hidden, 0, "a box round the new child was hidden while it built")
+            compare(dimmed, 0, "the arrangement faded while a child built")
+            lay.destroy()
+        }
         function test_a_panel_crosses_the_narrow_threshold_without_building() {
-            const panel = (w) => ({ type: "panel", rows: [ { height: 20, cells: [ { type: "spacer", w: w } ] } ] })
-            const lay = laid({ height: 77, pad: 0,
-                rows: [ { height: 20, cells: [ panel(10), { type: "spacer", w: 20 } ] } ],
-                variants: [ { maxWidth: 400, height: 56, rows: [ { height: 20, cells: [ panel(30) ] } ] } ] })
+            const lay = laid({ dir: "down", gap: 4, height: 77, padLeft: 0, padRight: 0, variants: [ { dir: "down", gap: 4, height: 56, maxWidth: 400, padLeft: 0, padRight: 0, items: [ { type: "panel", dir: "across", gap: 8, maxH: 20, items: [ { type: "panel", dir: "across", gap: 8, maxH: 20, items: [ { type: "spacer", w: 30 } ] } ] } ] } ], items: [ { type: "panel", dir: "across", gap: 8, maxH: 20, items: [ { type: "panel", dir: "across", gap: 8, maxH: 20, items: [ { type: "spacer", w: 10 } ] }, { type: "spacer", w: 20 } ] } ] })
             const built = Theme.cellBuilds
-            verify(lay.alt); compare(cell(lay, 0, 0).natural, 30)
+            verify(lay.alt); compare(cell(lay, 0, 0).fitW, 30)
             lay.width = 500; settle()
-            verify(!lay.alt); compare(cell(lay, 0, 0).natural, 10)
+            verify(!lay.alt); compare(cell(lay, 0, 0).fitW, 10)
             lay.width = 300; settle()
             verify(lay.alt)
             compare(Theme.cellBuilds, built)
             lay.destroy()
         }
         function test_the_transport_is_found_inside_a_panel() {
-            const lay = laid(panelDoc({ type: "panel", padLeft: 30, rows: [ { height: 30, cells: [ { type: "play" } ] } ] }))
+            const lay = laid({ dir: "down", gap: 4, height: 40, padLeft: 0, padRight: 0, items: [ { type: "panel", dir: "across", gap: 8, maxH: 40, items: [ { type: "panel", dir: "across", gap: 8, maxH: 30, padLeft: 30, items: [ { type: "play" } ] } ] } ] })
             const rc = lay.transportRect(scene)
             verify(rc !== null)
-            compare(rc.x, lay.cellRectAt({ p: [[0, 0]], r: 0, c: 0 }, scene).x)
+            compare(rc.x, lay.itemRectAt([0, 0, 0], scene).x)
             verify(lay.transportCentreX(scene) > 30)
+            lay.destroy()
+        }
+        // ---- stacked documents ----
+        function bar(props) {
+            return Object.assign({ mini: false, backing: "surface", morphing: false, docOverride: null, customising: false,
+                                   cutLeft: 0, cutRight: 0, cutTop: 0, cutBottom: 0,
+                                   otherCutLeft: 0, otherCutRight: 0, otherCutTop: 0, otherCutBottom: 0 }, props || {})
+        }
+        function sp(w, more) { return Object.assign({ type: "spacer", width: w }, more || {}) }
+        function test_a_stacked_bar_pads_by_the_runtime_and_its_own() {
+            Theme.held = true
+            Theme.ts.insets = { player: { left: 6, right: 0 } }; Theme.tsChanged()
+            const lay = laid({ height: 40, padLeft: 12, items: [ sp(10) ] })
+            try {
+                compare(lay.itemRectAt([0], lay).x, 18)
+            } finally {
+                delete Theme.ts.insets; Theme.tsChanged(); Theme.held = false
+            }
+            settle()
+            compare(lay.itemRectAt([0], lay).x, 12)
+            lay.destroy()
+        }
+        function test_the_other_bars_slot_lays_out_by_its_cuts_stacked() {
+            const doc = { height: 56, items: [ { type: "panel", height: 24, items: [ sp(10) ] } ] }
+            const own = flexC.createObject(scene, { width: 300, height: 56, bar: fakeBar, doc: doc })
+            const other = flexC.createObject(scene, { width: 300, height: 56, bar: fakeBar, asOther: true, doc: doc })
+            settle()
+            compare(own.itemAt([0]).y, (56 - 0 - 1 - 24) / 2)
+            compare(other.itemAt([0]).y, 1 + (56 - 1 - 1 - 24) / 2)
+            own.destroy(); other.destroy()
+        }
+        // a floating card's inset pads the bar, not the edge child
+        function test_an_edges_child_ignores_the_padding_and_sits_on_the_bottom() {
+            const lay = flexC.createObject(scene, { width: 300, height: 80, bar: bar({ backing: "floating", inset: 8, cardTop: 6, cardBottom: 6 }),
+                doc: { height: 80, padLeft: 12, items: [ sp(10),
+                    { type: "panel", reach: "edges", height: 20, padLeft: 5, items: [ sp(30, { height: "fill" }) ] } ] } })
+            settle()
+            compare(lay.itemRectAt([0], lay).x, 20)
+            compare(lay.itemRectAt([1, 0], lay).x, 5)
+            const edge = lay.itemRectAt([1], lay)
+            compare(edge.x, 0); compare(edge.width, 300)
+            compare(edge.y + edge.height, lay.height)
+            compare(lay.edgeProbe(lay), 80)
+            lay.destroy()
+        }
+        // Hi-Fi's shape: one edges row over the whole bar. The root's flow lies under
+        // it, so the arranger offers the root no gap and the row's own sides instead
+        function test_an_edges_row_over_the_whole_bar_shuts_the_root_to_drops() {
+            const doc = { height: 100, padLeft: 1, padRight: 1, items: [
+                { type: "panel", dir: "across", reach: "edges", height: 100, padLeft: 13, items: [
+                    { type: "panel", dir: "down", width: "fill", height: "fill", items: [
+                        { type: "panel", height: 54, items: [ sp(20) ] }, { type: "panel", height: "fill", items: [ sp(30) ] } ] } ] } ] }
+            const lay = laid(doc)
+            const boxes = S.boxesOf(S.flatItems(doc), p => lay.itemRectAt(p, lay), p => lay.padAt(p) || {})
+            compare(boxes.map(b => JSON.stringify(b.path)), ["[]", "[0]", "[0,0]", "[0,0,0]", "[0,0,1]"])
+            compare(boxes[0].edges, [true])
+            verify(S.shut(boxes[0]), "the root's inner rect lies under the row")
+            compare(S.dropPlaces(boxes).filter(p => p.path.length === 0).length, 0, "no place in the root")
+            const low = boxes[4].rect
+            const t = S.dropTarget(boxes, low.x + low.width - 2, low.y + low.height / 2, null, 8)
+            compare(JSON.stringify(t.path) + "/" + t.i, "[0]/1", "beside the column, in the row")
+            compare(S.dropTarget(boxes, 350, low.y, null, 8), null, "off the bar: nowhere")
+            lay.destroy()
+        }
+        function test_a_sides_child_spans_the_bar() {
+            const lay = laid({ height: 60, dir: "down", padLeft: 12, items: [
+                { type: "panel", reach: "sides", padLeft: 10, items: [ sp(20, { height: 10 }) ] },
+                { type: "panel", padLeft: 10, items: [ sp(20, { height: 10 }) ] } ] })
+            compare(lay.itemRectAt([0, 0], lay).x, 10)
+            compare(lay.itemRectAt([1, 0], lay).x, 22)
+            lay.destroy()
+        }
+        function test_the_bar_height_leaves_out_edges_children() {
+            const lay = laid({ height: 56, items: [ sp(10),
+                { type: "panel", reach: "edges", height: 100, items: [ sp(20) ] } ] })
+            compare(lay.barHeight, Theme.bar(56))
+            lay.destroy()
+        }
+        function test_an_empty_child_shrinks_the_bar_by_its_cap_and_gap() {
+            const doc = { height: 77, dir: "down", gap: 4, items: [
+                { type: "panel", maxH: 28, items: [ sp(10) ] }, { type: "panel", maxH: 24 } ] }
+            const lay = laid(doc, bar())
+            compare(lay.barHeight, Theme.bar(77) - Theme.bar(24) - Theme.bar(4))
+            lay.bar = bar({ customising: true }); settle()
+            compare(lay.barHeight, Theme.bar(77))
+            lay.destroy()
+        }
+        function test_a_variant_replaces_the_root_keys_and_items() {
+            const lay = laid({ height: 77, items: [ sp(10), sp(20) ],
+                variants: [ { maxWidth: 400, dir: "down", items: [ sp(30, { height: 10 }), sp(40, { height: 10 }) ] } ] })
+            compare(lay.merged(lay.variant).dir, "down")
+            compare(lay.itemAt([0]).doc.width, 30)
+            verify(lay.itemAt([0]).visible); verify(lay.itemAt([1]).visible)
+            compare(lay.itemAt([1]).y, lay.itemAt([0]).y + 10)
+            lay.width = 500; settle()
+            compare(lay.merged(lay.variant).dir, undefined)
+            compare(lay.itemAt([1]).doc.width, 20)
+            compare(lay.itemAt([1]).x, lay.itemAt([0]).x + 10)
+            lay.destroy()
+        }
+        function test_both_stacked_arrangements_stay_built_across_the_threshold() {
+            const lay = laid({ height: 77, items: [ sp(10), sp(20) ],
+                variants: [ { maxWidth: 400, height: 56, items: [ sp(10) ] } ] })
+            const built = Theme.cellBuilds
+            verify(lay.alt); compare(lay.itemAt([]).slotCount(), 1)
+            lay.width = 500; settle()
+            verify(!lay.alt); compare(lay.itemAt([]).slotCount(), 2)
+            lay.width = 300; settle()
+            verify(lay.alt); compare(lay.itemAt([]).slotCount(), 1)
+            compare(Theme.cellBuilds, built)
+            lay.destroy()
+        }
+        function test_a_nested_leaf_is_found_by_path() {
+            const lay = laid({ height: 77, items: [ { type: "panel", gap: 6, padLeft: 4, items: [ sp(10),
+                { type: "panel", padTop: 3, items: [ { type: "thumb" } ] } ] } ] })
+            const leaf = lay.itemAt([0, 1, 0])
+            verify(leaf !== null)
+            compare(leaf.doc.type, "thumb")
+            compare(lay.itemRectAt([0, 1, 0], scene), leaf.mapToItem(scene, 0, 0, leaf.width, leaf.height))
+            compare(lay.itemRectAt([0, 1, 0], lay).x, 4 + 10 + 6)
+            compare(lay.itemAt([]), lay.itemAt([0]).parent)
+            verify(lay.itemAt([0, 5]) === null)
+            lay.destroy()
+        }
+        function test_the_transport_is_found_at_any_depth() {
+            const lay = laid({ height: 40, items: [ { type: "panel", padLeft: 30, items: [
+                { type: "panel", items: [ { type: "play" } ] } ] } ] })
+            const rc = lay.transportRect(scene)
+            verify(rc !== null)
+            compare(rc.x, lay.itemRectAt([0, 0, 0], scene).x)
+            verify(lay.transportCentreX(scene) > 30)
+            lay.destroy()
+        }
+        function test_mini_items_are_stripped_at_any_depth() {
+            const doc = () => ({ items: [ { type: "panel", items: [ { type: "panel", items: [
+                { type: "button", id: "vis", mini: true }, sp(4) ] } ] }, { type: "button", id: "vis", mini: true } ],
+                variants: [ { items: [ { type: "panel", items: [ { type: "button", id: "vis", mini: true } ] } ] } ] })
+            const deep = (d) => d.items[0].items[0].items
+            const gone = Theme.stripMini(doc(), false)
+            compare(gone.items.length, 1)
+            compare(deep(gone).length, 1); compare(deep(gone)[0].type, "spacer")
+            compare(gone.variants[0].items[0].items.length, 0)
+            const kept = Theme.stripMini(doc(), true)
+            compare(deep(kept).length, 2); compare(kept.items.length, 2)
+        }
+        // the window's bottom corners are cut off an edge child
+        function test_an_edges_child_is_masked_to_the_window_corners() {
+            if (scene.GraphicsInfo.api === GraphicsInfo.Software) skip("the mask needs an RHI shader backend")
+            const lay = flexC.createObject(scene, { width: 300, height: 60, bar: bar({ edgeRadius: 20 }),
+                doc: { height: 60, items: [ { type: "panel", reach: "edges", height: 30, look: "accent" } ] } })
+            settle(); wait(60)
+            const im = grabImage(lay)
+            const bg = im.pixel(150, 10)
+            verify(Qt.colorEqual(im.pixel(1, 59), bg))
+            verify(!Qt.colorEqual(im.pixel(150, 59), bg))
             lay.destroy()
         }
         // ---- inline looks and key faces ----
@@ -706,9 +887,8 @@ Item {
         }
         function test_an_inline_look_draws_through_its_key() {
             withInlineKey(() => {
-                const lay = laid(panelDoc({ type: "panel", look: { colour: "#336699" },
-                                            rows: [ { height: 20, cells: [ { type: "spacer", w: 20 } ] } ] }))
-                try { compare(findChild(cell(lay, 0, 0), "panelLook").role, "~t") } finally { lay.destroy() }
+                const lay = laid({ dir: "down", gap: 4, height: 40, padLeft: 0, padRight: 0, items: [ { type: "panel", dir: "across", gap: 8, maxH: 40, items: [ { type: "panel", dir: "across", gap: 8, look: { colour: "#336699" }, maxH: 20, items: [ { type: "spacer", w: 20 } ] } ] } ] })
+                try { compare(findChild(cell(lay, 0, 0), "stackLook").role, "~t") } finally { lay.destroy() }
             })
         }
         function test_a_key_face_hovers_and_presses_as_set() {

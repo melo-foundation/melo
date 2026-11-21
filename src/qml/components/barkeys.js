@@ -1,23 +1,25 @@
 .pragma library
 
-// What a bar cell is called. One answer, used by the renderer to tell an edit
-// from a replacement and by the arranger to address a cell it is editing, so
-// the editor and the thing it edits name a cell the same way.
+// What a bar item is called. One answer, used by the renderer to tell an edit
+// from a replacement and by the arranger to address an item it is editing, so
+// the editor and the thing it edits name an item the same way.
 
 // Keyed on kind, not the whole document, so an edited cell diffs as the same
-// cell instead of a remove and an insert. Spacers are the exception: a row may
+// cell instead of a remove and an insert. Spacers are the exception: a container may
 // hold several, so a spacer is keyed on its whole document, which is its width
-// (a spacer has no state to lose on rebuild).
+// (a spacer has no state to lose on rebuild). A container is keyed on what it
+// holds, in any order, so two swapped containers move instead of trading contents.
 function cellKey(c) {
     const t = c.type || "spacer"
     if (t === "button") return "button:" + (c.id || "")
+    if (t === "panel") return "panel:[" + cellKeys(c.items).sort().join("|") + "]"
     if (t !== "spacer") return t
     const o = {}
     for (const k of Object.keys(c).sort()) if (k !== "_drag") o[k] = c[k]
     return "spacer:" + JSON.stringify(o)
 }
 
-// a row's cells, in order, with the copies of one kind numbered apart
+// a container's items, in order, with the copies of one kind numbered apart
 function cellKeys(cells) {
     const seen = {}
     return (cells || []).map(function (c) {
@@ -48,7 +50,7 @@ function elementKey(c) {
 // registry (BarButtons) entry
 var CELL_LABELS = { thumb: "Thumb", title: "Title + artist", artist: "Artist", prev: "Previous", play: "Play",
                     playdisc: "Play disc", next: "Next", scrub: "Scrub", elapsed: "Elapsed", total: "Total",
-                    countdown: "Countdown", time: "Time", volume: "Volume", spacer: "Spacer", panel: "Panel" }
+                    countdown: "Countdown", time: "Time", volume: "Volume", spacer: "Spacer", panel: "Stack" }
 var BUTTON_LABELS = { library: "Add to library", radio: "Radio", eq: "EQ", queue: "Queue", vis: "Visualizer",
                       shuffle: "Shuffle", lyrics: "Lyrics", mini: "Mini player", download: "Download",
                       link: "Copy link", like: "Like", dislike: "Dislike", channel: "Go to channel",
@@ -69,68 +71,36 @@ function cellLabel(c, registry) {
     return id
 }
 
-// What is picked, as one string: a cell by its key at each level from the top
-// (each panel's, then its own), a row by its panel's steps and its index. Rows
-// have no identity, so a step is [row index, cell key]. A cell key may contain
-// a comma, so the steps are JSON and the two kinds are told apart by prefix.
-function isRow(p) { return p.lastIndexOf("row:", 0) === 0 }
-function isCell(p) { return p.lastIndexOf("cell:", 0) === 0 }
-
-function cellsOf(rows, r) { return rows && rows[r] ? rows[r].cells || [] : null }
-
-// the panel steps of p as [r, key], or null when p leads nowhere
-function stepsOf(rows, p) {
-    const out = []
-    let cur = rows
-    for (const s of p || []) {
-        const cells = cellsOf(cur, s[0]), c = cells ? cells[s[1]] : undefined
-        if (!c || c.type !== "panel") return null
-        out.push([s[0], cellKeys(cells)[s[1]]])
-        cur = c.rows || []
+// What is picked, as one string: an item by its key at each level from the
+// root, "item:[]" the root. A key may contain a comma, so the keys are JSON.
+function pickAt(root, path) {
+    const keys = []
+    let cur = root
+    for (const i of path || []) {
+        const items = cur && Array.isArray(cur.items) ? cur.items : null
+        if (!items || i < 0 || i >= items.length) return ""
+        keys.push(cellKeys(items)[i])
+        cur = items[i]
     }
-    return { steps: out, rows: cur }
+    return "item:" + JSON.stringify(keys)
 }
-function cellPickAt(rows, place) {
-    const at = stepsOf(rows, place.p), cells = at ? cellsOf(at.rows, place.r) : null
-    if (!cells || place.c < 0 || place.c >= cells.length) return ""
-    return "cell:" + JSON.stringify(at.steps.concat([[place.r, cellKeys(cells)[place.c]]]))
-}
-function rowPickAt(rows, p, r) {
-    const at = stepsOf(rows, p)
-    return at ? "row:" + JSON.stringify({ p: at.steps, r: r }) : ""
-}
-
-// steps by key back to places: { p, rows } at the last panel, or null when a step is gone
-function walk(rows, steps) {
-    const p = []
-    let cur = rows
-    for (const s of steps) {
-        const cells = cellsOf(cur, s[0]), c = cells ? indexOfKey(cells, s[1]) : -1
-        if (c < 0 || cells[c].type !== "panel") return null
-        p.push([s[0], c])
-        cur = cells[c].rows || []
+// a pick's path, or null when an item on the way is gone
+function pathOfPick(root, pick) {
+    let keys = null
+    try { keys = String(pick).lastIndexOf("item:", 0) === 0 ? JSON.parse(pick.slice(5)) : null } catch (e) {}
+    if (!Array.isArray(keys)) return null
+    const path = []
+    let cur = root
+    for (const k of keys) {
+        const items = cur && Array.isArray(cur.items) ? cur.items : null
+        const i = items ? indexOfKey(items, k) : -1
+        if (i < 0) return null
+        path.push(i)
+        cur = items[i]
     }
-    return { p: p, rows: cur }
-}
-function parsed(s) { try { return JSON.parse(s) } catch (e) { return null } }
-function placeOfPick(rows, pick) {
-    const steps = isCell(pick) ? parsed(pick.slice(5)) : null
-    if (!Array.isArray(steps) || steps.length === 0) return null
-    const last = steps[steps.length - 1], at = walk(rows, steps.slice(0, -1))
-    const cells = at ? cellsOf(at.rows, last[0]) : null, c = cells ? indexOfKey(cells, last[1]) : -1
-    return c < 0 ? null : { p: at.p, r: last[0], c: c }
-}
-// a row pick's row, or a cell pick's
-function rowOfPick(rows, pick) {
-    if (isCell(pick)) { const pl = placeOfPick(rows, pick); return pl ? { p: pl.p, r: pl.r } : null }
-    const o = isRow(pick) ? parsed(pick.slice(4)) : null
-    if (!o || !Array.isArray(o.p)) return null
-    const at = walk(rows, o.p)
-    return at && cellsOf(at.rows, o.r) ? { p: at.p, r: o.r } : null
+    return path
 }
 
-// a docOrder element's pick (bararrange.js): a row's or a cell's
-function pickOf(rows, e) { return e.c !== undefined ? cellPickAt(rows, e) : rowPickAt(rows, e.p, e.r) }
 // one step through picks from cur by dir (1 or -1), wrapping; from none, the first or the last
 function nextPick(picks, cur, dir) {
     const n = picks.length
