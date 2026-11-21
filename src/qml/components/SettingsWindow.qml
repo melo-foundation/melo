@@ -1689,6 +1689,13 @@ Window {
                               onToggled: (v) => Settings.uiSet("dislikeSkips", v) }
                 }
                 SRow {
+                    themeKey: "startupSound"
+                    objectName: "startupSoundRow"
+                    name: "Startup sound"
+                    SToggle { checked: (win.uiGen, Settings.uiGet("startupSound", true) !== false)
+                              onToggled: (v) => Settings.uiSet("startupSound", v) }
+                }
+                SRow {
                     themeKey: "discordRichPresence"
                     name: "Discord Rich Presence"
                     SToggle { checked: Settings.discordStatus

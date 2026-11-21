@@ -76,6 +76,20 @@ Item {
             function walk(i) { for (const c of i.children) { if (c.objectName === name) { hit = c; return } walk(c); if (hit) return } }
             walk(from || look); return hit
         }
+        // ten swatches wrap beside the label instead of squeezing it
+        function test_many_swatches_keep_the_label() {
+            const many = []
+            for (let i = 0; i < 10; i++) many.push({ id: "d" + i, name: "D" + i, mode: "dark", swatch: ["#101010"] })
+            tb.colourPresets = many.concat([{ id: "light", name: "Light", mode: "light", swatch: ["#fcfcfc"] }])
+            waitForPolish(look)
+            const row = find("presetRow:dark")
+            verify(row)
+            let label = null
+            for (const c of row.children) if (c.spacing !== undefined && c.children.length === 2) label = c
+            verify(label && label.width >= look.labelW - 1, "label " + (label ? label.width : "none"))
+            verify(row.height > look.swatchRowH)
+            verify(look.fullHeight >= look.rowH * 2 + row.height)
+        }
         // a pick re-lays the column out on the next polish
         function pickTheme(id) { mouseClick(find("themeTile:" + id)); waitForPolish(look) }
         function shown(name) { const i = find(name); return !!i && i.visible }

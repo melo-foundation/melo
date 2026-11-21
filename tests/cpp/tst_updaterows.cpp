@@ -298,6 +298,30 @@ private slots:
                  QString("USB DAC is not connected. Playing on the system default."));
     }
 
+    // Startup sound: on unless switched off, stored as ui.startupSound
+    void startupSoundRow() {
+        setUp(false);
+        std::unique_ptr<QObject> o(make("import QtQuick\nimport \"components\"\nSettingsWindow { }"));
+        QVERIFY(o);
+        QMetaObject::invokeMethod(o.get(), "open", Q_ARG(QVariant, QVariant(QStringLiteral("general"))));
+        QTest::qWait(50);
+        QObject* row = o->findChild<QObject*>("startupSoundRow");
+        QVERIFY(row);
+        QVERIFY(shown(row));
+        QCOMPARE(row->property("name").toString(), QString("Startup sound"));
+        QObject* toggle = nullptr;
+        for (QObject* c : row->findChildren<QObject*>())
+            if (c->metaObject()->indexOfSignal("toggled(bool)") >= 0) { toggle = c; break; }
+        QVERIFY(toggle);
+        QVERIFY(toggle->property("checked").toBool());
+        QMetaObject::invokeMethod(toggle, "toggled", Q_ARG(bool, false));
+        QCOMPARE(settings_.ui.value("startupSound"), QVariant(false));
+        // the switch shows what was saved
+        QTRY_VERIFY(!toggle->property("checked").toBool());
+        QMetaObject::invokeMethod(toggle, "toggled", Q_ARG(bool, true));
+        QTRY_VERIFY(toggle->property("checked").toBool());
+    }
+
     // What's new: a section per release, newest first, and the three answers
     void whatsNew() {
         setUp(true);

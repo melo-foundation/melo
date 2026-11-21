@@ -31,7 +31,21 @@ Column {
     readonly property real swatchRowH: Math.max(rowH, Math.ceil(labelFm.height + Theme.gap(2) + valueFm.height))
     // every row shown: the window keeps this height, so a theme with fewer rows
     // leaves the room below them
-    readonly property real fullHeight: rowH + tileRow.height + rowH + 3 * swatchRowH + 5 * spacing
+    // past what fits beside the label the swatches wrap into even lines, as in Settings
+    readonly property real cellW: Theme.ctl(32) + Theme.gap(4)
+    readonly property int room: Math.max(1, Math.floor((width - labelW - Theme.gap(8) + Theme.gap(4)) / cellW))
+    function columnsFor(n) { return n > room ? Math.ceil(n / Math.ceil(n / room)) : 0 }
+    function swatchRowHFor(n) {
+        const lines = Math.max(1, Math.ceil(n / room))
+        return Math.max(swatchRowH, lines * Theme.ctl(24) + (lines - 1) * Theme.gap(4) + Theme.gap(4))
+    }
+    readonly property real colourRowsH: {
+        let h = 0
+        for (let i = 0; i < Rows.count(colours); i++)
+            h += swatchRowHFor(Rows.listOf(colours, Rows.head(colours, i).kind).length)
+        return Math.max(h, 2 * swatchRowH)
+    }
+    readonly property real fullHeight: rowH + tileRow.height + rowH + colourRowsH + swatchRowH + 5 * spacing
 
     function pickTheme(id) {
         if (backend && id !== backend.activeId) backend.setActive(id)
@@ -107,7 +121,7 @@ Column {
             objectName: "presetRow:" + (kind || "colours")
             visible: list.length > 0
             width: look.width
-            height: look.swatchRowH
+            height: look.swatchRowHFor(list.length)
             Column {
                 anchors.verticalCenter: parent.verticalCenter
                 width: parent.width - swatches.width - Theme.gap(8)
@@ -125,6 +139,7 @@ Column {
                 id: swatches
                 anchors.right: parent.right
                 anchors.verticalCenter: parent.verticalCenter
+                columns: look.columnsFor(swatchRow.list.length)
                 presets: swatchRow.list
                 current: swatchRow.pick
                 onPicked: (id) => Rows.pick(look.backend, swatchRow.kind, swatchRow.list, id)

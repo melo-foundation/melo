@@ -194,3 +194,7 @@ void AudioDevices::reconcile() {
     const bool gone = !chosenId_.isEmpty() && (!want || refused);
     setMissing(gone ? (chosenName_.isEmpty() ? chosenId_ : chosenName_) : QString());
 }
+
+GstElement* AudioDevices::createPlayingSink() const {
+    return applied_.isEmpty() ? nullptr : source_->createSink(applied_);
+}

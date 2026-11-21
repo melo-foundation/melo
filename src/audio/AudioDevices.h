@@ -65,6 +65,7 @@ public:
     QString chosen() const { return chosenId_; }
     QString missing() const { return missing_; }
     QString playing() const { return applied_; }   // "" = the system default
+    GstElement* createPlayingSink() const;          // floating; null = the system default
     Q_INVOKABLE void choose(const QString& id);
     // ui key audioDevice: {id, name}; absent or empty id = the system default
     static constexpr const char* kSettingKey = "audioDevice";

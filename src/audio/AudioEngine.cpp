@@ -402,6 +402,12 @@ static bool hasProperty(GstElement* e, const char* name) {
     return e && g_object_class_find_property(G_OBJECT_GET_CLASS(e), name);
 }
 
+GstElement* AudioEngine::makeOutputSink(GstElement* device) const {
+    if (device && defaultSink_ != DefaultSink::Fake) return device;   // still floating
+    if (device) gst_object_unref(gst_object_ref_sink(device));
+    return makeDefaultSink();
+}
+
 // A sink joining a running pipeline does not wait to preroll, or the pipeline
 // loses its state; autoaudiosink's child is the one that waits.
 static void setSinkAsync(GstElement* sink, bool on) {

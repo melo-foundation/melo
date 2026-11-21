@@ -202,6 +202,7 @@ set(MELO_SOURCES
     src/audio/AudioEngine.cpp
     src/audio/GstCheck.cpp
     src/audio/SourceDeck.cpp
+    src/audio/StartupSound.cpp
     src/audio/VideoDeck.cpp
     src/vis/ProjectMWrapper.cpp
     src/vis/VisualizerItem.cpp
@@ -303,6 +304,8 @@ if(NOT WIN32)
     qt_add_resources(melo "melo_desktop_entry" PREFIX "/melo/desktop" BASE resources
                      FILES resources/melo.desktop resources/melo.png)
 endif()
+qt_add_resources(melo "melo_sounds" PREFIX "/melo/sounds" BASE resources/sounds
+                 FILES resources/sounds/startup.mp3)
 if(WIN32)
     # PortalDialog.h listed: AUTOMOC pairs a header only with a same-name source
     target_sources(melo PRIVATE src/core/PortalDialog.h src/core/PortalDialog_win.cpp src/core/PortalFilter.h)
@@ -1443,6 +1446,31 @@ if(Qt6Test_FOUND)
     target_include_directories(tst_audiodevices PRIVATE src/audio src/core src/rpc)
     target_link_libraries(tst_audiodevices PRIVATE Qt6::Gui Qt6::Qml Qt6::Network Qt6::Test ${MELO_GST_LIB})
     add_test(NAME audiodevices COMMAND tst_audiodevices)
+
+    # The startup sound: its own pipeline, melo's output and volume, off when switched off
+    add_executable(tst_startupsound
+        tests/cpp/tst_startupsound.cpp
+        src/audio/StartupSound.cpp
+        src/audio/AudioDevices.cpp
+        src/audio/AudioEngine.cpp
+        src/audio/SourceDeck.cpp
+        src/audio/VideoDeck.cpp
+        src/vis/SpectrumSource.cpp
+        src/core/SettingsStore.cpp
+        src/core/LogFile.cpp
+        src/rpc/SidecarService.cpp
+        src/rpc/SidecarProcess.cpp
+        src/rpc/RpcClient.cpp
+        src/rpc/NodeBootstrap.cpp)
+    qt_add_resources(tst_startupsound "tst_sounds" PREFIX "/melo/sounds" BASE resources/sounds
+                     FILES resources/sounds/startup.mp3)
+    target_include_directories(tst_startupsound PRIVATE src/audio src/core src/rpc src/vis)
+    target_compile_definitions(tst_startupsound PRIVATE MELO_BIN="$<TARGET_FILE:${MELO_EXE_TARGET}>"
+                              MELO_TEST_CONFIG_SH="${CMAKE_CURRENT_SOURCE_DIR}/scripts/test-config.sh")
+    target_link_libraries(tst_startupsound PRIVATE Qt6::Gui Qt6::Qml Qt6::Network Qt6::Test ${MELO_GST_LIB})
+    add_dependencies(tst_startupsound ${MELO_EXE_TARGET})
+    add_test(NAME startupsound COMMAND tst_startupsound)
+    set_tests_properties(startupsound PROPERTIES ENVIRONMENT "MELO_FAKE_SINK=1")
 
     add_executable(tst_gstcheck tests/cpp/tst_gstcheck.cpp src/audio/GstCheck.cpp)
     target_include_directories(tst_gstcheck PRIVATE src/audio)

@@ -1,0 +1,219 @@
+#include <QFile>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QLockFile>
+#include <QProcess>
+#include <QSignalSpy>
+#include <QTemporaryDir>
+#include <QtTest>
+#include <gst/gst.h>
+#include <atomic>
+#include <memory>
+#include "AudioDevices.h"
+#include "AudioEngine.h"
+#include "PcmQueue.h"
+#include "SettingsStore.h"
+#include "SidecarService.h"
+#include "StartupSound.h"
+
+// A device list standing in for the sound server; each sink is a fakesink named by its id.
+class FakeSource : public DeviceSource {
+public:
+    QList<OutputDevice> list;
+    bool ready() const override { return true; }
+    QList<OutputDevice> devices() const override { return list; }
+    GstElement* createSink(const QString& id) const override {
+        for (const OutputDevice& d : list)
+            if (d.id == id) {
+                GstElement* e = gst_element_factory_make("fakesink", id.toUtf8().constData());
+                g_object_set(e, "sync", TRUE, nullptr);
+                return e;
+            }
+        return nullptr;
+    }
+    QString api() const override { return QStringLiteral("fake"); }
+};
+
+static QByteArray startupMp3() {
+    QFile f(QStringLiteral(":/melo/sounds/startup.mp3"));
+    return f.open(QIODevice::ReadOnly) ? f.readAll() : QByteArray();
+}
+
+static GstElement* fake(const char* name = nullptr) {
+    GstElement* e = gst_element_factory_make("fakesink", name);
+    g_object_set(e, "sync", FALSE, nullptr);
+    return e;
+}
+
+class TstStartupSound : public QObject {
+    Q_OBJECT
+private slots:
+    void initTestCase() {
+        gst_init(nullptr, nullptr);
+        QVERIFY(qEnvironmentVariableIsSet("MELO_FAKE_SINK"));
+        qputenv("MELO_STARTUP_SOUND", "1");
+        QVERIFY(!startupMp3().isEmpty());
+    }
+
+    // Plays to the end on the sink it is given, then takes its pipeline down.
+    void playsTheResourceToTheEnd() {
+        StartupSound s;
+        GstElement* sink = fake();
+        std::atomic<int> buffers{0};
+        GstPad* pad = gst_element_get_static_pad(sink, "sink");
+        gst_pad_add_probe(pad, GST_PAD_PROBE_TYPE_BUFFER, [](GstPad*, GstPadProbeInfo*, gpointer n) {
+            static_cast<std::atomic<int>*>(n)->fetch_add(1);
+            return GST_PAD_PROBE_OK;
+        }, &buffers, nullptr);
+        gst_object_unref(pad);
+        QSignalSpy done(&s, &StartupSound::finished);
+        QVERIFY(s.play(startupMp3(), sink, 0.5));
+        QVERIFY(s.active());
+        QCOMPARE(s.sink(), sink);
+        QVERIFY(done.wait(10000));
+        QVERIFY(!s.active());
+        QVERIFY(buffers.load() > 0);
+    }
+
+    // ui.startupSound: on when absent, off when saved off; off builds nothing.
+    void theSettingTurnsItOff() {
+        QVERIFY(StartupSound::wanted(QVariant()));
+        QVERIFY(StartupSound::wanted(true));
+        QVERIFY(!StartupSound::wanted(false));
+
+        QTemporaryDir dir;
+        qputenv("MELO_CONFIG_DIR", dir.path().toLocal8Bit());
+        {
+            QFile f(dir.path() + "/settings.v2.json");
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write(QJsonDocument(QJsonObject{{"version", 2},
+                {"ui", QJsonObject{{StartupSound::kSettingKey, false}}}}).toJson());
+        }
+        SidecarService sidecar;
+        SettingsStore settings(&sidecar);
+        QVERIFY(settings.loadLocal());
+        const QString key = QString::fromLatin1(StartupSound::kSettingKey);
+        QCOMPARE(settings.uiGet(key), QVariant(false));
+
+        StartupSound s;
+        QVERIFY(!s.start(settings.uiGet(key), startupMp3(), fake(), 1.0));
+        QVERIFY(!s.active());
+        QCOMPARE(s.appliedGain(), -1.0);
+        settings.uiSet(key, true);
+        QVERIFY(s.start(settings.uiGet(key), startupMp3(), fake(), 1.0));
+        QVERIFY(s.active());
+    }
+
+    // A muted melo stays silent: no pipeline at volume 0.
+    void mutedBuildsNothing() {
+        StartupSound s;
+        QVERIFY(!s.play(startupMp3(), fake(), 0.0));
+        QVERIFY(!s.active());
+    }
+
+    // MELO_STARTUP_SOUND=0 skips it for any launch, whatever the setting.
+    void theEnvSwitchTurnsItOff() {
+        qputenv("MELO_STARTUP_SOUND", "0");
+        QVERIFY(!StartupSound::wanted(QVariant()));
+        QVERIFY(!StartupSound::wanted(true));
+        StartupSound s;
+        QVERIFY(!s.start(true, startupMp3(), fake(), 1.0));
+        QVERIFY(!s.active());
+        qputenv("MELO_STARTUP_SOUND", "1");
+        QVERIFY(StartupSound::wanted(true));
+        // unset, a test launch (MELO_FAKE_SINK here) stays silent
+        qunsetenv("MELO_STARTUP_SOUND");
+        QVERIFY(!StartupSound::wanted(true));
+        qputenv("MELO_STARTUP_SOUND", "1");
+    }
+
+    // A scratch config from scripts/test-config.sh keeps the user's own startup sound setting.
+    void testConfigKeepsTheSetting() {
+#ifdef Q_OS_WIN
+        QSKIP("test-config.sh is a bash script");
+#endif
+        QTemporaryDir src, dest;
+        {
+            QFile f(src.path() + "/settings.v2.json");
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write(QJsonDocument(QJsonObject{{"version", 2}, {"downloadPath", src.path() + "/dl"},
+                {"ui", QJsonObject{{StartupSound::kSettingKey, true}}}}).toJson());
+        }
+        QProcess p;
+        QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
+        env.insert(QStringLiteral("MELO_SOURCE_CONFIG"), src.path());
+        p.setProcessEnvironment(env);
+        p.start(QStringLiteral("bash"), {QStringLiteral(MELO_TEST_CONFIG_SH), dest.path() + "/cfg"});
+        QVERIFY(p.waitForFinished(30000));
+        QVERIFY2(p.exitCode() == 0, p.readAllStandardError().constData());
+        QFile f(dest.path() + "/cfg/settings.v2.json");
+        QVERIFY(f.open(QIODevice::ReadOnly));
+        const QJsonValue v = QJsonDocument::fromJson(f.readAll()).object()
+                                 .value("ui").toObject().value(StartupSound::kSettingKey);
+        QVERIFY(v.isBool());
+        QCOMPARE(v.toBool(), true);
+    }
+
+    // The gain is melo's master gain; the sink is the chosen device's, or a fakesink under MELO_FAKE_SINK.
+    void followsMelosVolumeAndOutput() {
+        PcmQueue q;
+        AudioEngine engine(q);
+        engine.setMasterVolume(0.5);
+        StartupSound s;
+        QVERIFY(s.play(startupMp3(), engine.makeOutputSink(nullptr), engine.masterGain()));
+        QCOMPARE(s.appliedGain(), 0.125);
+        GstElementFactory* f = gst_element_get_factory(s.sink());
+        QCOMPARE(QByteArray(gst_plugin_feature_get_name(GST_PLUGIN_FEATURE(f))), QByteArray("fakesink"));
+
+        // a chosen device never bypasses MELO_FAKE_SINK
+        FakeSource src;
+        src.list = {{QStringLiteral("fake:usb-dac"), QStringLiteral("USB DAC")}};
+        AudioDevices devices(&src, [](GstElement* sink) {
+            gst_object_unref(gst_object_ref_sink(sink ? sink : fake()));
+            return true;
+        });
+        QVERIFY(!devices.createPlayingSink());   // the system default
+        devices.choose(QStringLiteral("fake:usb-dac"));
+        GstElement* dev = devices.createPlayingSink();
+        QVERIFY(dev);
+        QCOMPARE(QByteArray(GST_OBJECT_NAME(dev)), QByteArray("fake:usb-dac"));
+        // dev is freed inside, so the fakesink can reuse its address: compare names
+        GstElement* out = engine.makeOutputSink(dev);
+        QVERIFY(out);
+        QVERIFY(QByteArray(GST_OBJECT_NAME(out)) != QByteArray("fake:usb-dac"));
+        QCOMPARE(QByteArray(gst_plugin_feature_get_name(GST_PLUGIN_FEATURE(gst_element_get_factory(out)))),
+                 QByteArray("fakesink"));
+        gst_object_unref(gst_object_ref_sink(out));
+    }
+
+    // A second launch only raises the running melo: it exits before any audio.
+    void aSecondLaunchDoesNotPlay() {
+#ifdef Q_OS_WIN
+        QSKIP("a second launch shows a message box on Windows");
+#endif
+        QTemporaryDir dir;
+        QLockFile lock(dir.path() + QStringLiteral("/melo.lock"));
+        QVERIFY(lock.tryLock(0));
+        QProcess p;
+        QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
+        env.insert(QStringLiteral("MELO_CONFIG_DIR"), dir.path());
+        env.insert(QStringLiteral("QT_QPA_PLATFORM"), QStringLiteral("offscreen"));
+        env.insert(QStringLiteral("MELO_FAKE_SINK"), QStringLiteral("1"));
+        env.insert(QStringLiteral("MELO_NO_SPLASH"), QStringLiteral("1"));
+        // no session bus: the raise must not reach a melo the user is running
+        env.insert(QStringLiteral("DBUS_SESSION_BUS_ADDRESS"), QStringLiteral("unix:path=") + dir.path() + "/nobus");
+        p.setProcessEnvironment(env);
+        p.setProcessChannelMode(QProcess::MergedChannels);
+        p.start(QStringLiteral(MELO_BIN), {});
+        QVERIFY(p.waitForStarted(5000));
+        const bool exited = p.waitForFinished(15000);
+        if (!exited) { p.kill(); p.waitForFinished(); }
+        const QByteArray out = p.readAll();
+        QVERIFY2(exited, out.constData());
+        QVERIFY2(out.contains("already running"), out.constData());
+        QVERIFY2(!out.contains("startup sound"), out.constData());
+    }
+};
+
+QTEST_GUILESS_MAIN(TstStartupSound)
+#include "tst_startupsound.moc"

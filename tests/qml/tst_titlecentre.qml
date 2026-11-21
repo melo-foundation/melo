@@ -55,7 +55,7 @@ Item {
             go(title)
             return out
         }
-        function rectOf(it) { const p = it.mapToItem(title, 0, 0); return { y: p.y, h: it.height } }
+        function rectOf(it) { const p = it.mapToItem(title, 0, 0); return { x: p.x, y: p.y, w: it.width, h: it.height } }
 
         // the rim a frame drawn round the title (Gel) lays over the bar's top; none maximised
         function rim(theme, maxed) {
@@ -100,6 +100,18 @@ Item {
                 compare(r.y, 2, n + " above")
                 compare(face - (r.y + r.h), 2, n + " below")
             }
+        }
+
+        // Hi-Fi's close key keeps as much metal beside it as above it; the name sits 6 in
+        function test_hifi_sides() {
+            wear(themeFile("hifi"))
+            let seen = 0
+            for (const [n, it] of items()) {
+                const r = rectOf(it)
+                if (n === "close") { compare(title.width - (r.x + r.w), r.y, "close key's side"); seen++ }
+                if (n === "name") { compare(r.x, 6, "name's side"); seen++ }
+            }
+            compare(seen, 2, "the name and the close key")
         }
     }
 }

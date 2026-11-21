@@ -57,6 +57,7 @@ public:
     void finishFadeNow();
     void setMasterVolume(double v);       // 0..1 (sink stream volume: instant; viz element mirrors)
     double masterVolume() const { return std::cbrt(masterGain_); }   // 0..1, the slider's scale
+    double masterGain() const { return masterGain_; }                // linear, what the sink applies
     void setEqBand(int band, double db);  // absolute dB, -24..+12
     // The EQ curve the engine applies, in dB, and its only copy: MeloUi.eq.bands
     // reads through to here, so melo's EQ window, applyEqConfig and plugins all
@@ -80,6 +81,9 @@ public:
     bool useOutput(GstElement* sink);
     bool outputSwapPending() const { return swapProbe_ != 0; }
     GstElement* outputDevice() const { return audibleReal_; }   // the sink itself, inside its convert
+    // A fresh sink on melo's output for another pipeline: the device's (floating, taken)
+    // or the system default's; a fakesink under MELO_FAKE_SINK whatever the device.
+    GstElement* makeOutputSink(GstElement* device) const;
     void setBalance(double v);            // -1 left .. 0 centre .. +1 right
     double position() const;              // current-track seconds (or -1)
     double mixerPositionSeconds() const;  // master timeline (diagnostics)

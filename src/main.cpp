@@ -72,6 +72,7 @@ static void onQuitSignal(int sig) {
 #include "WindowShapeItem.h"
 #include "AudioEngine.h"
 #include "AudioDeviceSetting.h"
+#include "StartupSound.h"
 #include "PcmQueue.h"
 #include "SourceDeck.h"
 #include "VideoDeck.h"
@@ -938,6 +939,15 @@ int main(int argc, char** argv) {
                 qputenv("QSG_ATLAS_HEIGHT", "1024");
             }, Qt::SingleShotConnection);
     }
+    // Once, as the window first shows, on melo's output at melo's volume; never under --smoke.
+    StartupSound startupSound;
+    const auto playStartupSound = [&] {
+        if (smoke) return;
+        QFile f(QStringLiteral(":/melo/sounds/startup.mp3"));
+        if (!f.open(QIODevice::ReadOnly)) return;
+        startupSound.start(settings.uiGet(QString::fromLatin1(StartupSound::kSettingKey)), f.readAll(),
+                           engine.makeOutputSink(audioDevices.createPlayingSink()), engine.masterGain());
+    };
     // the splash goes with the first frame that shows the window's content
     if (auto* win = qobject_cast<QQuickWindow*>(qml.rootObjects().value(0))) {
         auto* shown = new QMetaObject::Connection;
@@ -948,7 +958,7 @@ int main(int argc, char** argv) {
         // frame can take seconds (WARP): only a frame drawn while ready counts
         auto drawnReady = std::make_shared<bool>(false);
         // a restored mini player is the window on screen: wait until it is up
-        auto tryClose = [win, &splash, shown, poll, drawnReady](bool frame) {
+        auto tryClose = [win, &splash, shown, poll, drawnReady, &playStartupSound](bool frame) {
             const bool ready = win->property("ready").toBool();
             if (frame && ready) *drawnReady = true;
             if (!ready || win->property("restoringMini").toBool()) return;
@@ -956,6 +966,7 @@ int main(int argc, char** argv) {
             if (!*drawnReady && !mini) return;
             splash.close(mini ? QStringLiteral("mini player up") : QStringLiteral("window drawn"),
                          mini ? WId(0) : win->winId());
+            if (*shown) playStartupSound();
             QObject::disconnect(*shown);
             poll->stop();
             poll->deleteLater();
