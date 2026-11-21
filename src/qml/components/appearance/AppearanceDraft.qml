@@ -152,10 +152,12 @@ QtObject {
         l.splice(l.indexOf("window") + 1, 0, "borders")
         return l
     }
+    // a theme's edited parts, on its own tile only: the worn theme is the one with edits
+    function editedOf(id) { return id === ThemeBackend.activeId ? ThemeBackend.editedParts(id) : [] }
     // wear it (Revert once edited: as shipped), take several parts (takeParts(id)),
     // take one part now, its revert glyph when edited; favourite it, rename your own
     function tileRows(id, dlg, takeParts, favourite, toggleFavourite) {
-        const edited = ThemeBackend.editedParts(id)
+        const edited = editedOf(id)
         const rows = [edited.length ? { label: "Revert", act: () => pick(id, dlg, () => ThemeBackend.revertTheme(id)) }
                                     : { label: "Wear whole theme", act: () => pick(id, dlg) }]
         // a recording is single-element edits: no Take while it runs

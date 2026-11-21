@@ -1793,7 +1793,13 @@
                 "kind": "outline",
                 "opacity": 0.85,
                 "size": 0.8,
-                "soft": 0
+                "soft": 0,
+                "tint": {
+                    "c": 0.893,
+                    "h": -0.963,
+                    "id": "aqua",
+                    "l": -0.506
+                }
             }
         },
         "textSoft": {
@@ -2792,12 +2798,6 @@
                         "id": "aqua",
                         "l": 0.306
                     },
-                    "/palette/button/layers/0": {
-                        "c": 1,
-                        "h": 0,
-                        "id": "silver",
-                        "l": 0
-                    },
                     "/palette/button/layers/1": {
                         "c": 0,
                         "h": 0,
@@ -3241,6 +3241,12 @@
                         "h": 0,
                         "id": "silver",
                         "l": 0.683
+                    },
+                    "/palette/textOverArt/effect": {
+                        "c": 0.958,
+                        "h": -22.233,
+                        "id": "aqua",
+                        "l": 0.091
                     },
                     "/palette/textSoft": {
                         "c": 1.855,
@@ -3758,6 +3764,176 @@
                 "id": "blueberry",
                 "mode": "light",
                 "name": "Blueberry",
+                "refs": {
+                    "/palette/border": {
+                        "dc": 0.009,
+                        "hue": 251.587,
+                        "id": "silver",
+                        "l": -0.05
+                    },
+                    "/palette/button/layers/0": {
+                        "dc": 0,
+                        "hue": 258.327,
+                        "id": "silver",
+                        "l": -0.001
+                    },
+                    "/palette/buttonHover/layers/1": {
+                        "dc": 0.002,
+                        "hue": 255.474,
+                        "id": "silver",
+                        "l": 0.139
+                    },
+                    "/palette/buttonPress/layers/1": {
+                        "dc": 0.012,
+                        "hue": 253.91,
+                        "id": "silver",
+                        "l": 0.058
+                    },
+                    "/palette/card/layers/0": {
+                        "dc": 0.004,
+                        "hue": 253.862,
+                        "id": "silver",
+                        "l": -0.002
+                    },
+                    "/palette/card/layers/1": {
+                        "dc": -0.003,
+                        "hue": 247.839,
+                        "id": "silver",
+                        "l": 0.134
+                    },
+                    "/palette/cardHover/layers/1": {
+                        "dc": -0.001,
+                        "hue": 247.857,
+                        "id": "silver",
+                        "l": 0.151
+                    },
+                    "/palette/hover": {
+                        "dc": 0.008,
+                        "hue": 255.506,
+                        "id": "silver",
+                        "l": 0.114
+                    },
+                    "/palette/input/layers/0": {
+                        "dc": 0.015,
+                        "hue": 254.622,
+                        "id": "field",
+                        "l": -0.186
+                    },
+                    "/palette/menu/layers/1": {
+                        "dc": -0.003,
+                        "hue": 247.839,
+                        "id": "silver",
+                        "l": 0.134
+                    },
+                    "/palette/page/layers/0": {
+                        "dc": 0.013,
+                        "hue": 255.517,
+                        "id": "field",
+                        "l": -0.169
+                    },
+                    "/palette/scrollbar/layers/0": {
+                        "dc": 0.007,
+                        "hue": 256.704,
+                        "id": "silver",
+                        "l": -0.033
+                    },
+                    "/palette/scrollbar/layers/1": {
+                        "dc": -0.002,
+                        "hue": 228.786,
+                        "id": "silver",
+                        "l": 0.085
+                    },
+                    "/palette/scrollbarTrack/layers/0": {
+                        "dc": 0.015,
+                        "hue": 254.622,
+                        "id": "field",
+                        "l": -0.186
+                    },
+                    "/palette/scrubberKnob/layers/0": {
+                        "dc": 0.007,
+                        "hue": 256.704,
+                        "id": "silver",
+                        "l": -0.033
+                    },
+                    "/palette/scrubberKnob/layers/1": {
+                        "dc": -0.002,
+                        "hue": 228.786,
+                        "id": "silver",
+                        "l": 0.085
+                    },
+                    "/palette/scrubberTrack/layers/0": {
+                        "dc": 0.013,
+                        "hue": 256.294,
+                        "id": "silver",
+                        "l": -0.031
+                    },
+                    "/palette/scrubberTrack/layers/1": {
+                        "dc": 0.002,
+                        "hue": 255.477,
+                        "id": "silver",
+                        "l": 0.076
+                    },
+                    "/palette/skeleton": {
+                        "dc": 0.008,
+                        "hue": 255.514,
+                        "id": "silver",
+                        "l": 0.019
+                    },
+                    "/palette/sliderKnob/layers/0": {
+                        "dc": 0.007,
+                        "hue": 256.704,
+                        "id": "silver",
+                        "l": -0.033
+                    },
+                    "/palette/sliderKnob/layers/1": {
+                        "dc": -0.002,
+                        "hue": 228.786,
+                        "id": "silver",
+                        "l": 0.085
+                    },
+                    "/palette/sliderTrack/layers/0": {
+                        "dc": 0.003,
+                        "hue": 247.91,
+                        "id": "silver",
+                        "l": -0.002
+                    },
+                    "/palette/sliderTrack/layers/1": {
+                        "dc": -0.002,
+                        "hue": 228.786,
+                        "id": "silver",
+                        "l": 0.085
+                    },
+                    "/palette/toast/layers/1": {
+                        "dc": 0.008,
+                        "hue": 259.823,
+                        "id": "silver",
+                        "l": 0.133
+                    },
+                    "/palette/toggleKnob/layers/0": {
+                        "dc": 0.007,
+                        "hue": 256.704,
+                        "id": "silver",
+                        "l": -0.033
+                    },
+                    "/palette/toggleKnob/layers/1": {
+                        "dc": -0.002,
+                        "hue": 228.786,
+                        "id": "silver",
+                        "l": 0.085
+                    },
+                    "/palette/toggleOff/layers/1": {
+                        "dc": 0.007,
+                        "hue": 252.097,
+                        "id": "silver",
+                        "l": 0.05
+                    },
+                    "/palette/tooltip/layers/1": {
+                        "dc": -0.001,
+                        "hue": 247.857,
+                        "id": "silver",
+                        "l": 0.151
+                    }
+                },
                 "tints": {
                     "aqua": "#b0c7e5",
                     "display": "#4c94ec",
@@ -3769,6 +3945,176 @@
                 "id": "strawberry",
                 "mode": "light",
                 "name": "Strawberry",
+                "refs": {
+                    "/palette/border": {
+                        "dc": 0.01,
+                        "hue": 12.107,
+                        "id": "silver",
+                        "l": -0.052
+                    },
+                    "/palette/button/layers/0": {
+                        "dc": 0,
+                        "hue": 17.246,
+                        "id": "silver",
+                        "l": 0
+                    },
+                    "/palette/buttonHover/layers/1": {
+                        "dc": 0.002,
+                        "hue": 5.622,
+                        "id": "silver",
+                        "l": 0.139
+                    },
+                    "/palette/buttonPress/layers/1": {
+                        "dc": 0.012,
+                        "hue": 12.812,
+                        "id": "silver",
+                        "l": 0.059
+                    },
+                    "/palette/card/layers/0": {
+                        "dc": 0.005,
+                        "hue": 8.587,
+                        "id": "silver",
+                        "l": -0.003
+                    },
+                    "/palette/card/layers/1": {
+                        "dc": -0.002,
+                        "hue": 17.195,
+                        "id": "silver",
+                        "l": 0.133
+                    },
+                    "/palette/cardHover/layers/1": {
+                        "dc": 0,
+                        "hue": 359.993,
+                        "id": "silver",
+                        "l": 0.149
+                    },
+                    "/palette/hover": {
+                        "dc": 0.008,
+                        "hue": 10.996,
+                        "id": "silver",
+                        "l": 0.113
+                    },
+                    "/palette/input/layers/0": {
+                        "dc": 0.015,
+                        "hue": 12.093,
+                        "id": "field",
+                        "l": -0.187
+                    },
+                    "/palette/menu/layers/1": {
+                        "dc": -0.002,
+                        "hue": 17.195,
+                        "id": "silver",
+                        "l": 0.133
+                    },
+                    "/palette/page/layers/0": {
+                        "dc": 0.014,
+                        "hue": 11.606,
+                        "id": "field",
+                        "l": -0.17
+                    },
+                    "/palette/scrollbar/layers/0": {
+                        "dc": 0.007,
+                        "hue": 17.39,
+                        "id": "silver",
+                        "l": -0.032
+                    },
+                    "/palette/scrollbar/layers/1": {
+                        "dc": -0.002,
+                        "hue": 17.198,
+                        "id": "silver",
+                        "l": 0.084
+                    },
+                    "/palette/scrollbarTrack/layers/0": {
+                        "dc": 0.015,
+                        "hue": 12.093,
+                        "id": "field",
+                        "l": -0.187
+                    },
+                    "/palette/scrubberKnob/layers/0": {
+                        "dc": 0.007,
+                        "hue": 17.39,
+                        "id": "silver",
+                        "l": -0.032
+                    },
+                    "/palette/scrubberKnob/layers/1": {
+                        "dc": -0.002,
+                        "hue": 17.198,
+                        "id": "silver",
+                        "l": 0.084
+                    },
+                    "/palette/scrubberTrack/layers/0": {
+                        "dc": 0.013,
+                        "hue": 12.867,
+                        "id": "silver",
+                        "l": -0.031
+                    },
+                    "/palette/scrubberTrack/layers/1": {
+                        "dc": 0.002,
+                        "hue": 17.276,
+                        "id": "silver",
+                        "l": 0.075
+                    },
+                    "/palette/skeleton": {
+                        "dc": 0.009,
+                        "hue": 11.59,
+                        "id": "silver",
+                        "l": 0.019
+                    },
+                    "/palette/sliderKnob/layers/0": {
+                        "dc": 0.007,
+                        "hue": 17.39,
+                        "id": "silver",
+                        "l": -0.032
+                    },
+                    "/palette/sliderKnob/layers/1": {
+                        "dc": -0.002,
+                        "hue": 17.198,
+                        "id": "silver",
+                        "l": 0.084
+                    },
+                    "/palette/sliderTrack/layers/0": {
+                        "dc": 0.002,
+                        "hue": 17.29,
+                        "id": "silver",
+                        "l": -0.001
+                    },
+                    "/palette/sliderTrack/layers/1": {
+                        "dc": -0.002,
+                        "hue": 17.198,
+                        "id": "silver",
+                        "l": 0.084
+                    },
+                    "/palette/toast/layers/1": {
+                        "dc": 0.007,
+                        "hue": 17.36,
+                        "id": "silver",
+                        "l": 0.134
+                    },
+                    "/palette/toggleKnob/layers/0": {
+                        "dc": 0.007,
+                        "hue": 17.39,
+                        "id": "silver",
+                        "l": -0.032
+                    },
+                    "/palette/toggleKnob/layers/1": {
+                        "dc": -0.002,
+                        "hue": 17.198,
+                        "id": "silver",
+                        "l": 0.084
+                    },
+                    "/palette/toggleOff/layers/1": {
+                        "dc": 0.008,
+                        "hue": 11.021,
+                        "id": "silver",
+                        "l": 0.049
+                    },
+                    "/palette/tooltip/layers/1": {
+                        "dc": 0,
+                        "hue": 359.993,
+                        "id": "silver",
+                        "l": 0.149
+                    }
+                },
                 "tints": {
                     "aqua": "#e3b8bc",
                     "display": "#ed647c",
@@ -3780,6 +4126,176 @@
                 "id": "lime",
                 "mode": "light",
                 "name": "Lime",
+                "refs": {
+                    "/palette/border": {
+                        "dc": 0.01,
+                        "hue": 134.916,
+                        "id": "silver",
+                        "l": -0.051
+                    },
+                    "/palette/button/layers/0": {
+                        "dc": 0,
+                        "hue": 134.854,
+                        "id": "silver",
+                        "l": 0.001
+                    },
+                    "/palette/buttonHover/layers/1": {
+                        "dc": 0.002,
+                        "hue": 137.773,
+                        "id": "silver",
+                        "l": 0.14
+                    },
+                    "/palette/buttonPress/layers/1": {
+                        "dc": 0.012,
+                        "hue": 133.831,
+                        "id": "silver",
+                        "l": 0.059
+                    },
+                    "/palette/card/layers/0": {
+                        "dc": 0.003,
+                        "hue": 132.426,
+                        "id": "silver",
+                        "l": -0.004
+                    },
+                    "/palette/card/layers/1": {
+                        "dc": -0.003,
+                        "hue": 145.562,
+                        "id": "silver",
+                        "l": 0.133
+                    },
+                    "/palette/cardHover/layers/1": {
+                        "dc": 0.003,
+                        "hue": 139.442,
+                        "id": "silver",
+                        "l": 0.151
+                    },
+                    "/palette/hover": {
+                        "dc": 0.007,
+                        "hue": 133.378,
+                        "id": "silver",
+                        "l": 0.113
+                    },
+                    "/palette/input/layers/0": {
+                        "dc": 0.014,
+                        "hue": 134.913,
+                        "id": "field",
+                        "l": -0.187
+                    },
+                    "/palette/menu/layers/1": {
+                        "dc": -0.002,
+                        "hue": 128.493,
+                        "id": "silver",
+                        "l": 0.133
+                    },
+                    "/palette/page/layers/0": {
+                        "dc": 0.012,
+                        "hue": 133.394,
+                        "id": "field",
+                        "l": -0.17
+                    },
+                    "/palette/scrollbar/layers/0": {
+                        "dc": 0.007,
+                        "hue": 136.568,
+                        "id": "silver",
+                        "l": -0.034
+                    },
+                    "/palette/scrollbar/layers/1": {
+                        "dc": -0.002,
+                        "hue": 128.495,
+                        "id": "silver",
+                        "l": 0.085
+                    },
+                    "/palette/scrollbarTrack/layers/0": {
+                        "dc": 0.014,
+                        "hue": 134.913,
+                        "id": "field",
+                        "l": -0.187
+                    },
+                    "/palette/scrubberKnob/layers/0": {
+                        "dc": 0.007,
+                        "hue": 136.568,
+                        "id": "silver",
+                        "l": -0.034
+                    },
+                    "/palette/scrubberKnob/layers/1": {
+                        "dc": -0.002,
+                        "hue": 128.495,
+                        "id": "silver",
+                        "l": 0.085
+                    },
+                    "/palette/scrubberTrack/layers/0": {
+                        "dc": 0.013,
+                        "hue": 137.035,
+                        "id": "silver",
+                        "l": -0.031
+                    },
+                    "/palette/scrubberTrack/layers/1": {
+                        "dc": 0.003,
+                        "hue": 132.419,
+                        "id": "silver",
+                        "l": 0.076
+                    },
+                    "/palette/skeleton": {
+                        "dc": 0.008,
+                        "hue": 133.389,
+                        "id": "silver",
+                        "l": 0.019
+                    },
+                    "/palette/sliderKnob/layers/0": {
+                        "dc": 0.007,
+                        "hue": 136.568,
+                        "id": "silver",
+                        "l": -0.034
+                    },
+                    "/palette/sliderKnob/layers/1": {
+                        "dc": -0.002,
+                        "hue": 128.495,
+                        "id": "silver",
+                        "l": 0.085
+                    },
+                    "/palette/sliderTrack/layers/0": {
+                        "dc": 0.004,
+                        "hue": 139.441,
+                        "id": "silver",
+                        "l": -0.001
+                    },
+                    "/palette/sliderTrack/layers/1": {
+                        "dc": -0.002,
+                        "hue": 128.495,
+                        "id": "silver",
+                        "l": 0.085
+                    },
+                    "/palette/toast/layers/1": {
+                        "dc": 0.009,
+                        "hue": 134.895,
+                        "id": "silver",
+                        "l": 0.133
+                    },
+                    "/palette/toggleKnob/layers/0": {
+                        "dc": 0.007,
+                        "hue": 136.568,
+                        "id": "silver",
+                        "l": -0.034
+                    },
+                    "/palette/toggleKnob/layers/1": {
+                        "dc": -0.002,
+                        "hue": 128.495,
+                        "id": "silver",
+                        "l": 0.085
+                    },
+                    "/palette/toggleOff/layers/1": {
+                        "dc": 0.006,
+                        "hue": 136.563,
+                        "id": "silver",
+                        "l": 0.05
+                    },
+                    "/palette/tooltip/layers/1": {
+                        "dc": 0.006,
+                        "hue": 136.558,
+                        "id": "silver",
+                        "l": 0.149
+                    }
+                },
                 "tints": {
                     "aqua": "#b7cdac",
                     "display": "#7fd146",
@@ -3791,6 +4307,176 @@
                 "id": "grape",
                 "mode": "light",
                 "name": "Grape",
+                "refs": {
+                    "/palette/border": {
+                        "dc": 0.009,
+                        "hue": 305.982,
+                        "id": "silver",
+                        "l": -0.05
+                    },
+                    "/palette/button/layers/0": {
+                        "dc": 0,
+                        "hue": 314.8,
+                        "id": "silver",
+                        "l": -0.001
+                    },
+                    "/palette/buttonHover/layers/1": {
+                        "dc": 0.001,
+                        "hue": 308.396,
+                        "id": "silver",
+                        "l": 0.14
+                    },
+                    "/palette/buttonPress/layers/1": {
+                        "dc": 0.011,
+                        "hue": 306.395,
+                        "id": "silver",
+                        "l": 0.06
+                    },
+                    "/palette/card/layers/0": {
+                        "dc": 0.004,
+                        "hue": 301.33,
+                        "id": "silver",
+                        "l": -0.003
+                    },
+                    "/palette/card/layers/1": {
+                        "dc": -0.003,
+                        "hue": 325.59,
+                        "id": "silver",
+                        "l": 0.132
+                    },
+                    "/palette/cardHover/layers/1": {
+                        "dc": 0,
+                        "hue": 301.427,
+                        "id": "silver",
+                        "l": 0.151
+                    },
+                    "/palette/hover": {
+                        "dc": 0.008,
+                        "hue": 306.027,
+                        "id": "silver",
+                        "l": 0.113
+                    },
+                    "/palette/input/layers/0": {
+                        "dc": 0.015,
+                        "hue": 304.09,
+                        "id": "field",
+                        "l": -0.186
+                    },
+                    "/palette/menu/layers/1": {
+                        "dc": -0.002,
+                        "hue": 308.428,
+                        "id": "silver",
+                        "l": 0.132
+                    },
+                    "/palette/page/layers/0": {
+                        "dc": 0.013,
+                        "hue": 305.994,
+                        "id": "field",
+                        "l": -0.171
+                    },
+                    "/palette/scrollbar/layers/0": {
+                        "dc": 0.007,
+                        "hue": 303.07,
+                        "id": "silver",
+                        "l": -0.033
+                    },
+                    "/palette/scrollbar/layers/1": {
+                        "dc": -0.002,
+                        "hue": 308.426,
+                        "id": "silver",
+                        "l": 0.084
+                    },
+                    "/palette/scrollbarTrack/layers/0": {
+                        "dc": 0.015,
+                        "hue": 304.09,
+                        "id": "field",
+                        "l": -0.186
+                    },
+                    "/palette/scrubberKnob/layers/0": {
+                        "dc": 0.007,
+                        "hue": 303.07,
+                        "id": "silver",
+                        "l": -0.033
+                    },
+                    "/palette/scrubberKnob/layers/1": {
+                        "dc": -0.002,
+                        "hue": 308.426,
+                        "id": "silver",
+                        "l": 0.084
+                    },
+                    "/palette/scrubberTrack/layers/0": {
+                        "dc": 0.012,
+                        "hue": 306.364,
+                        "id": "silver",
+                        "l": -0.03
+                    },
+                    "/palette/scrubberTrack/layers/1": {
+                        "dc": 0.003,
+                        "hue": 304.235,
+                        "id": "silver",
+                        "l": 0.074
+                    },
+                    "/palette/skeleton": {
+                        "dc": 0.01,
+                        "hue": 304.107,
+                        "id": "silver",
+                        "l": 0.019
+                    },
+                    "/palette/sliderKnob/layers/0": {
+                        "dc": 0.007,
+                        "hue": 303.07,
+                        "id": "silver",
+                        "l": -0.033
+                    },
+                    "/palette/sliderKnob/layers/1": {
+                        "dc": -0.002,
+                        "hue": 308.426,
+                        "id": "silver",
+                        "l": 0.084
+                    },
+                    "/palette/sliderTrack/layers/0": {
+                        "dc": 0.003,
+                        "hue": 304.222,
+                        "id": "silver",
+                        "l": -0.003
+                    },
+                    "/palette/sliderTrack/layers/1": {
+                        "dc": -0.002,
+                        "hue": 308.426,
+                        "id": "silver",
+                        "l": 0.084
+                    },
+                    "/palette/toast/layers/1": {
+                        "dc": 0.008,
+                        "hue": 306.032,
+                        "id": "silver",
+                        "l": 0.134
+                    },
+                    "/palette/toggleKnob/layers/0": {
+                        "dc": 0.007,
+                        "hue": 303.07,
+                        "id": "silver",
+                        "l": -0.033
+                    },
+                    "/palette/toggleKnob/layers/1": {
+                        "dc": -0.002,
+                        "hue": 308.426,
+                        "id": "silver",
+                        "l": 0.084
+                    },
+                    "/palette/toggleOff/layers/1": {
+                        "dc": 0.007,
+                        "hue": 303.095,
+                        "id": "silver",
+                        "l": 0.051
+                    },
+                    "/palette/tooltip/layers/1": {
+                        "dc": 0,
+                        "hue": 301.427,
+                        "id": "silver",
+                        "l": 0.151
+                    }
+                },
                 "tints": {
                     "aqua": "#ccbddf",
                     "display": "#9763cc",
@@ -3850,12 +4536,6 @@
                         "hue": 89.876,
                         "id": "aqua",
                         "l": 0.316
-                    },
-                    "/palette/button/layers/0": {
-                        "dc": 0,
-                        "hue": 89.876,
-                        "id": "silver",
-                        "l": 0
                     },
                     "/palette/button/layers/1": {
                         "dc": 0,
@@ -4187,12 +4867,6 @@
                         "id": "field",
                         "l": -0.092
                     },
-                    "/palette/scrubber": {
-                        "dc": 0,
-                        "hue": 89.876,
-                        "id": "display",
-                        "l": 0
-                    },
                     "/palette/scrubberKnob/layers/0": {
                         "dc": 0,
                         "hue": 89.876,
@@ -4228,12 +4902,6 @@
                         "hue": 89.876,
                         "id": "silver",
                         "l": 0.014
-                    },
-                    "/palette/sliderFill": {
-                        "dc": 0,
-                        "hue": 89.876,
-                        "id": "display",
-                        "l": 0
                     },
                     "/palette/sliderKnob/layers/0": {
                         "dc": 0,
@@ -4313,6 +4981,12 @@
                         "id": "silver",
                         "l": 0.685
                     },
+                    "/palette/textOverArt/effect": {
+                        "dc": 0,
+                        "hue": 89.203,
+                        "id": "aqua",
+                        "l": 0.095
+                    },
                     "/palette/textSoft": {
                         "dc": 0,
                         "hue": 89.876,
@@ -4348,12 +5022,6 @@
                         "hue": 89.876,
                         "id": "aqua",
                         "l": 0.013
-                    },
-                    "/palette/title/params/tints/4": {
-                        "dc": 0,
-                        "hue": 89.876,
-                        "id": "aqua",
-                        "l": 0.03
                     },
                     "/palette/title/params/tints/5": {
                         "dc": 0,
@@ -4751,12 +5419,6 @@
                         "id": "silver",
                         "l": 0.032
                     },
-                    "/palette/toggleOn": {
-                        "dc": 0,
-                        "hue": 89.876,
-                        "id": "display",
-                        "l": 0
-                    },
                     "/palette/tooltip/layers/0": {
                         "dc": 0,
                         "hue": 89.876,
@@ -4774,12 +5436,6 @@
                         "hue": 89.876,
                         "id": "silver",
                         "l": 0.063
-                    },
-                    "/palette/windowBorder": {
-                        "dc": 0,
-                        "hue": 89.876,
-                        "id": "aqua",
-                        "l": 0.034
                     },
                     "/palette/windowBorderInner": {
                         "dc": 0,
@@ -4883,12 +5539,6 @@
                         "h": -0.995,
                         "id": "aqua",
                         "l": 0.311
-                    },
-                    "/palette/button/layers/0": {
-                        "c": 1,
-                        "h": 0,
-                        "id": "silver",
-                        "l": 0
                     },
                     "/palette/button/layers/1": {
                         "c": 0,
@@ -5333,6 +5983,12 @@
                         "h": 0,
                         "id": "silver",
                         "l": 0.684
+                    },
+                    "/palette/textOverArt/effect": {
+                        "c": 0.613,
+                        "h": -0.938,
+                        "id": "aqua",
+                        "l": 0.091
                     },
                     "/palette/textSoft": {
                         "c": 1.167,
@@ -5899,12 +6555,6 @@
                         "id": "aqua",
                         "l": 0.336
                     },
-                    "/palette/button/layers/0": {
-                        "c": 1,
-                        "h": 0,
-                        "id": "silver",
-                        "l": 0
-                    },
                     "/palette/button/layers/1": {
                         "c": 0,
                         "h": 0,
@@ -6348,6 +6998,12 @@
                         "h": 0,
                         "id": "silver",
                         "l": 0.685
+                    },
+                    "/palette/textOverArt/effect": {
+                        "c": 0.616,
+                        "h": -3.087,
+                        "id": "aqua",
+                        "l": 0.091
                     },
                     "/palette/textSoft": {
                         "c": 1.185,
@@ -6914,12 +7570,6 @@
                         "id": "aqua",
                         "l": 0.302
                     },
-                    "/palette/button/layers/0": {
-                        "c": 1,
-                        "h": 0,
-                        "id": "silver",
-                        "l": 0
-                    },
                     "/palette/button/layers/1": {
                         "c": 0,
                         "h": 0,
@@ -7363,6 +8013,12 @@
                         "h": 0,
                         "id": "silver",
                         "l": 0.685
+                    },
+                    "/palette/textOverArt/effect": {
+                        "c": 0.683,
+                        "h": -1.917,
+                        "id": "aqua",
+                        "l": 0.093
                     },
                     "/palette/textSoft": {
                         "c": 1.333,
@@ -7929,12 +8585,6 @@
                         "id": "aqua",
                         "l": 0.342
                     },
-                    "/palette/button/layers/0": {
-                        "c": 1,
-                        "h": 0,
-                        "id": "silver",
-                        "l": 0
-                    },
                     "/palette/button/layers/1": {
                         "c": 0,
                         "h": 0,
@@ -8378,6 +9028,12 @@
                         "h": 0,
                         "id": "silver",
                         "l": 0.686
+                    },
+                    "/palette/textOverArt/effect": {
+                        "c": 0.584,
+                        "h": -0.917,
+                        "id": "aqua",
+                        "l": 0.092
                     },
                     "/palette/textSoft": {
                         "c": 1.149,

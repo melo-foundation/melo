@@ -499,6 +499,42 @@ private slots:
             QVERIFY(!b.toMap().value("role").toString().isEmpty());
         store_->setActive(QStringLiteral("modern"));
     }
+    // A Gel look other than Aqua draws nothing in Aqua's cyan: no tinted colour above near-black
+    // at 180-215 degrees
+    void gelLooksDrawTheirOwnHue() {
+        store_->setActive(QStringLiteral("gel"));
+        const QRegularExpression hex(QStringLiteral("^#([0-9a-fA-F]{6}|[0-9a-fA-F]{8})$"));
+        const auto cyan = [](double h) { return h >= 180 && h <= 215; };
+        int looks = 0;
+        for (const QVariant& v : store_->colourPresets()) {
+            const QVariantMap p = v.toMap();
+            const QString id = p.value("id").toString(), mode = p.value("mode").toString();
+            store_->setColourMode(mode);
+            store_->pickColour(mode, id);
+            QCOMPARE(store_->wornColour(), id);
+            const QVariantMap pal = store_->palette();
+            if (id.startsWith(QLatin1String("aqua"))) continue;   // Aqua's own cyan
+            ++looks;
+            QStringList stray;
+            std::function<void(const QString&, const QVariant&)> walk = [&](const QString& at, const QVariant& x) {
+                if (x.typeId() == QMetaType::QVariantMap) {
+                    const QVariantMap m = x.toMap();
+                    for (auto it = m.constBegin(); it != m.constEnd(); ++it) walk(at + QLatin1Char('/') + it.key(), it.value());
+                } else if (x.typeId() == QMetaType::QVariantList) {
+                    const QVariantList l = x.toList();
+                    for (int i = 0; i < l.size(); ++i) walk(at + QLatin1Char('/') + QString::number(i), l[i]);
+                } else if (hex.match(x.toString()).hasMatch()) {
+                    const ThemeFormat::Lch c = ThemeFormat::lchOf(ThemeFormat::parseHex(x.toString()));
+                    if (c.L >= 0.2 && c.C >= 0.01 && cyan(c.h)) stray << at + QLatin1Char('=') + x.toString();
+                }
+            };
+            for (auto it = pal.constBegin(); it != pal.constEnd(); ++it) walk(it.key(), it.value());
+            QVERIFY2(stray.isEmpty(), qPrintable(id + QStringLiteral(": ") + stray.join(QLatin1Char(' '))));
+        }
+        QVERIFY(looks >= 9);
+        store_->setColourMode(QStringLiteral("auto"));
+        store_->setActive(QStringLiteral("modern"));
+    }
 };
 
 QTEST_MAIN(TestThemeBuiltIn)

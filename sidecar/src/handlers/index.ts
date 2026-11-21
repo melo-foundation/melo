@@ -209,7 +209,7 @@ export function registerHandlers(): void {
     if (download) {
       const id = jobId("dl");
       // NB: library tracks key on `id` (SearchResult shape), not videoId
-      lib.downloadTrack(track.id, st.streamCookieArgs).then((ok) => {
+      lib.downloadTrack(track.id, st.downloadAttempts).then((ok) => {
         notify("job/done", { jobId: id, ok, result: { videoId: track.id, error: ok ? "" : lib.downloadError(track.id) } });
         notify("library/changed", {});
       });
@@ -224,7 +224,7 @@ export function registerHandlers(): void {
   });
   method("library/downloadTrack", ({ videoId }) => {
     const id = jobId("dl");
-    lib.downloadTrack(videoId, st.streamCookieArgs).then((ok) => {
+    lib.downloadTrack(videoId, st.downloadAttempts).then((ok) => {
       notify("job/done", { jobId: id, ok, result: { videoId, error: ok ? "" : lib.downloadError(videoId) } });
       notify("library/changed", {});
     });
@@ -236,7 +236,7 @@ export function registerHandlers(): void {
       .filter((vid) => data.tracks.some((t) => t.id === vid && !t.downloaded));
     const id = jobId("dlall");
     for (const vid of ids) {
-      lib.downloadTrack(vid, st.streamCookieArgs).then((ok) => {
+      lib.downloadTrack(vid, st.downloadAttempts).then((ok) => {
         notify("job/done", { jobId: id + ":" + vid, ok, result: { videoId: vid, error: ok ? "" : lib.downloadError(vid) } });
         notify("library/changed", {});
       });
@@ -246,7 +246,7 @@ export function registerHandlers(): void {
   // the picture as well as the audio; maxHeight and codecs as yt/getVideoStream takes them
   method("library/downloadVideo", ({ videoId, maxHeight, codecs }) => {
     const id = jobId("dlv");
-    lib.downloadVideo(videoId, st.streamCookieArgs, Number(maxHeight) || 720, parseCodecs(codecs)).then((ok) => {
+    lib.downloadVideo(videoId, st.downloadAttempts, Number(maxHeight) || 720, parseCodecs(codecs)).then((ok) => {
       notify("job/done", { jobId: id, ok, result: { videoId, error: ok ? "" : lib.downloadError(videoId) } });
       notify("library/changed", {});
     });

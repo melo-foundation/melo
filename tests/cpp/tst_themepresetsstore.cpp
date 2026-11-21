@@ -2597,22 +2597,37 @@ private slots:
         QCOMPARE(store_->authoredSetting(QStringLiteral("windowRadius")).toInt(), 11);
         store_->discard();
     }
-    // a theme left with Custom colours keeps them: Revert wears it as shipped
-    void tileMenuRevertsALeftTheme() {
+    // revert shows on the edited theme's own tile only: never on another theme's
+    void tileMenuRevertsOnItsOwnTileOnly() {
         QQmlEngine engine;
         auto o = tileMenu(engine);
         QVERIFY(o);
-        const QString accent = colourOf("accent");
+        const auto clean = [&](const QString& id) {
+            const QStringList l = call(o.get(), "labels", id);
+            return l.first() == QLatin1String("Wear whole theme") && !l.contains(QStringLiteral("Revert"))
+                   && call(o.get(), "glyphs", id).isEmpty();
+        };
+        // the worn theme edited: the others' tiles show nothing of its edits
         store_->setPaletteColor(QStringLiteral("accent"), QStringLiteral("#ff1188"));
+        store_->setThemeSetting(QStringLiteral("font"), QStringLiteral("Serif"));
+        store_->setThemeSetting(QStringLiteral("windowBorderWidth"), 6);
+        QCOMPARE(call(o.get(), "glyphs", QStringLiteral("modern")), (QStringList{"Colours", "Window", "Borders", "Font"}));
+        for (const QString& id : {QStringLiteral("gel"), QStringLiteral("hifi"), QStringLiteral("concrete")})
+            QVERIFY2(clean(id), qPrintable(id));
+        // a theme left with Custom colours: neither it nor the worn one shows any
         store_->setActive(QStringLiteral("gel"));
         QCOMPARE(store_->editedParts(QStringLiteral("modern")), (QStringList{"palette"}));
+        QVERIFY(!store_->dirty());
+        QVERIFY(clean(QStringLiteral("modern")));
+        QVERIFY(clean(QStringLiteral("gel")));
+        // worn again, its own tile offers its kept Custom back, and Revert drops it
+        store_->setActive(QStringLiteral("modern"));
         QCOMPARE(call(o.get(), "labels", QStringLiteral("modern")).first(), QStringLiteral("Revert"));
         QCOMPARE(call(o.get(), "glyphs", QStringLiteral("modern")), (QStringList{"Colours"}));
+        QVERIFY(clean(QStringLiteral("gel")));
         QVERIFY(act(o.get(), QStringLiteral("modern"), QString(), QStringLiteral("Revert")));
-        QCOMPARE(store_->activeId(), QStringLiteral("modern"));
-        QVERIFY(!store_->dirty());
         QVERIFY(store_->editedParts(QStringLiteral("modern")).isEmpty());
-        QCOMPARE(colourOf("accent"), accent);
+        QVERIFY(clean(QStringLiteral("modern")));
     }
 };
 

@@ -788,6 +788,25 @@ async function streamClientArgs(
   return ["--extractor-args", `youtube:${parts.join(";")}`];
 }
 
+/** A download's yt-dlp arguments, one set per stream client in STREAM_CLIENTS' order, on the
+ *  stream identity, with the JS runtime: the default client alone can come back with only
+ *  storyboards ("Requested format is not available") where web_music still has the file. */
+export function downloadAttempts(videoId: string): Array<() => Promise<string[]>> {
+  let base: Promise<{ id: Identity; cookies: string[]; haveIdentity: boolean }> | null = null;
+  let pot: Promise<PoToken | null> | null = null;
+  const ready = () => base ??= (async () => {
+    const id = streamIdentity(loadSettings());
+    const cookies = await cookieArgsFor(id);
+    return { id, cookies, haveIdentity: cookiesCarryIdentity(cookies) };
+  })();
+  return STREAM_CLIENTS.map((client) => async () => {
+    const b = await ready();
+    // the token costs a jsdom run: minted for the first named client only, then kept
+    const token = client === null ? null : await (pot ??= mintPoToken(videoId).catch(() => null));
+    return [...b.cookies, ...(await streamClientArgs(client, b.haveIdentity, token, b.id)), ...YTDLP_COMMON];
+  });
+}
+
 // A run that went on without the keyring's key still says so on stderr.
 function noteKeyringFrom(cookies: string[], stderr: string | undefined): void {
   if (cookies[0] === "--cookies-from-browser") noteKeyringFailure(cookies[1], stderr);

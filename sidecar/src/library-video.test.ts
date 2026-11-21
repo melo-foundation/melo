@@ -22,7 +22,7 @@ import {
 } from "./library";
 
 const ID = "F5V5fxKVLXo";
-const noCookies = async () => [] as string[];
+const noCookies = () => [async () => [] as string[]];
 const track = (id = ID) => ({ id, title: "t", channel: "c", duration: 200, thumbnail: "" });
 const saved = (dir: string) => JSON.parse(readFileSync(join(dir, "library.v2.json"), "utf-8"));
 
@@ -40,8 +40,8 @@ describe("track videos", () => {
 
   it("asks yt-dlp for a video-only stream in the codecs melo decodes, under the height", () => {
     expect(videoFormat(720, ["vp9", "h264"])).toBe(
-      "bv[height<=720][vcodec^=vp09]/bv[height<=720][vcodec^=vp9]/bv[height<=720][vcodec^=avc1]/bv[height<=720]");
-    expect(videoFormat(1080, ["av1"])).toBe("bv[height<=1080][vcodec^=av01]/bv[height<=1080]");
+      "bv[height<=720][vcodec^=vp09]/bv[height<=720][vcodec^=vp9]/bv[height<=720][vcodec^=avc1]/bv[height<=720]/b[height<=720]/bv/b");
+    expect(videoFormat(1080, ["av1"])).toBe("bv[height<=1080][vcodec^=av01]/bv[height<=1080]/b[height<=1080]/bv/b");
   });
 
   it("downloads the picture as video/<id>.<ext> and the audio beside it", async () => {

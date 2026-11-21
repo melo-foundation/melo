@@ -244,45 +244,52 @@ export function downloadError(videoId: string): string {
   return downloadErrors.get(videoId) ?? "";
 }
 
-export function downloadTrack(videoId: string, cookieArgsFn: () => Promise<string[]>): Promise<boolean> {
+/** The yt-dlp arguments a download tries, one set per client, each built only when it is reached. */
+export type DownloadAttempts = (videoId: string) => Array<() => Promise<string[]>>;
+
+/** yt-dlp once per client until one leaves a file; the last client's error is kept for the report. */
+async function viaClients(videoId: string, attempts: DownloadAttempts, args: string[], timeout: number,
+                          found: () => string | undefined): Promise<string> {
+  let err: unknown = null;
+  for (const client of attempts(videoId)) {
+    try {
+      await ytdlp([...(await client()), ...args], { timeout });
+      const got = found();
+      if (got) return got;
+      err = new Error("yt-dlp finished without a file");
+    } catch (e) {
+      err = e;
+    }
+  }
+  throw err ?? new Error("no client to download with");
+}
+
+export function downloadTrack(videoId: string, attempts: DownloadAttempts): Promise<boolean> {
   return new Promise((resolve) => {
-    downloadQueue.push({ run: () => doDownload(videoId, cookieArgsFn), resolve });
+    downloadQueue.push({ run: () => doDownload(videoId, attempts), resolve });
     processQueue();
   });
 }
 
-async function doDownload(videoId: string, cookieArgsFn: () => Promise<string[]>): Promise<boolean> {
+async function doDownload(videoId: string, attempts: DownloadAttempts): Promise<boolean> {
   const track = library.tracks.find((t) => t.id === videoId);
   downloadErrors.delete(videoId);
   if (!track) { downloadErrors.set(videoId, "not in the library"); return false; }
   if (track.downloaded && track.fileName && existsSync(join(downloadPath, track.fileName))) return true;
 
   try {
-    const cArgs = await cookieArgsFn();
-    const outputTemplate = join(downloadPath, `${videoId}.%(ext)s`);
-    await ytdlp([
-        ...cArgs,
+    // the extension is yt-dlp's choice
+    track.fileName = await viaClients(videoId, attempts, [
         "-f", AUDIO_FORMAT,
-        "-o", outputTemplate,
-        "--no-warnings",
+        "-o", join(downloadPath, `${videoId}.%(ext)s`),
         "--no-playlist",
         `https://www.youtube.com/watch?v=${videoId}`,
-      ],
-      { timeout: 120000 },
-    );
-
-    // Find the downloaded file (extension is determined by yt-dlp)
-    const files = readdirSync(downloadPath);
-    const downloaded = files.find((f) => f.startsWith(videoId + ".") && !f.endsWith(".part"));
-    if (downloaded) {
-      track.fileName = downloaded;
-      track.downloaded = true;
-      saveLibrary();
-      cacheLargeArt(videoId).catch(() => {});
-      return true;
-    }
-    downloadErrors.set(videoId, "yt-dlp finished without a file");
-    return false;
+      ], 120000,
+      () => readdirSync(downloadPath).find((f) => f.startsWith(videoId + ".") && !f.endsWith(".part")));
+    track.downloaded = true;
+    saveLibrary();
+    cacheLargeArt(videoId).catch(() => {});
+    return true;
   } catch (err) {
     console.error(`Download failed for ${videoId}:`, err);
     downloadErrors.set(videoId, String((err as Error)?.message ?? err).split("\n").slice(-3).join(" ").slice(0, 500));
@@ -298,19 +305,20 @@ const YT_CODEC: Record<string, string[]> = { av1: ["av01"], vp9: ["vp09", "vp9"]
 export function videoFormat(maxHeight: number, codecs: string[]): string {
   const h = `[height<=${Math.max(144, Math.round(maxHeight) || 720)}]`;
   const tags = codecs.flatMap((c) => YT_CODEC[c] ?? []);
-  return [...tags.map((t) => `bv${h}[vcodec^=${t}]`), `bv${h}`].join("/");
+  // then any picture at the height, muxed or not, then any height: never "not available" while one exists
+  return [...tags.map((t) => `bv${h}[vcodec^=${t}]`), `bv${h}`, `b${h}`, "bv", "b"].join("/");
 }
 
 /** The audio, if it is not downloaded yet, then the picture as video/<id>.<ext>. */
-export function downloadVideo(videoId: string, cookieArgsFn: () => Promise<string[]>,
+export function downloadVideo(videoId: string, attempts: DownloadAttempts,
                               maxHeight: number, codecs: string[]): Promise<boolean> {
   return new Promise((resolve) => {
-    downloadQueue.push({ run: () => doDownloadVideo(videoId, cookieArgsFn, maxHeight, codecs), resolve });
+    downloadQueue.push({ run: () => doDownloadVideo(videoId, attempts, maxHeight, codecs), resolve });
     processQueue();
   });
 }
 
-async function doDownloadVideo(videoId: string, cookieArgsFn: () => Promise<string[]>,
+async function doDownloadVideo(videoId: string, attempts: DownloadAttempts,
                                maxHeight: number, codecs: string[]): Promise<boolean> {
   const track = library.tracks.find((t) => t.id === videoId);
   downloadErrors.delete(videoId);
@@ -318,24 +326,18 @@ async function doDownloadVideo(videoId: string, cookieArgsFn: () => Promise<stri
   if (!isSafeIdForPath(videoId) || videoId.startsWith("local-")) {
     downloadErrors.set(videoId, "not a YouTube video"); return false;
   }
-  if (!(await doDownload(videoId, cookieArgsFn))) return false;
+  if (!(await doDownload(videoId, attempts))) return false;
   const dir = join(downloadPath, VIDEO_DIR);
   if (track.videoFile && existsSync(join(dir, track.videoFile))) return true;
   try {
     mkdirSync(dir, { recursive: true });
-    await ytdlp([
-        ...(await cookieArgsFn()),
+    track.videoFile = await viaClients(videoId, attempts, [
         "-f", videoFormat(maxHeight, codecs),
         "-o", join(dir, `${videoId}.%(ext)s`),
-        "--no-warnings",
         "--no-playlist",
         `https://www.youtube.com/watch?v=${videoId}`,
-      ],
-      { timeout: 600000 },
-    );
-    const got = readdirSync(dir).find((f) => f.startsWith(videoId + ".") && !f.endsWith(".part") && !f.endsWith(".ytdl"));
-    if (!got) { downloadErrors.set(videoId, "yt-dlp finished without a file"); return false; }
-    track.videoFile = got;
+      ], 600000,
+      () => readdirSync(dir).find((f) => f.startsWith(videoId + ".") && !f.endsWith(".part") && !f.endsWith(".ytdl")));
     saveLibrary();
     return true;
   } catch (err) {

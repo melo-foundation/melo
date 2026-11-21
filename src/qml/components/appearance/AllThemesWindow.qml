@@ -211,7 +211,7 @@ MeloWindow {
             borderRole: "border"; borderWidth: 1
             readonly property var labels: AppearanceDraft.partLabels
             function begin(id) {
-                from = id; has = ThemeBackend.partsOfTheme(id); chosen = []; edited = ThemeBackend.editedParts(id)
+                from = id; has = ThemeBackend.partsOfTheme(id); chosen = []; edited = AppearanceDraft.editedOf(id)
                 const list = ThemeBackend.colourPresetsOf(id)
                 palettes = list.length > 1 ? list : []
                 chosenPalette = palettes.length ? palettes[0].id : ""
@@ -234,7 +234,7 @@ MeloWindow {
             function revert(part) {
                 ThemeBackend.endTakeParts(false, from, [])
                 ThemeBackend.revertPart(from, part)
-                edited = ThemeBackend.editedParts(from)
+                edited = AppearanceDraft.editedOf(from)
                 has = ThemeBackend.partsOfTheme(from)
                 if (chosen.length) ThemeBackend.previewTakeParts(from, taken())
             }
