@@ -2,13 +2,12 @@ import QtQuick
 import ".."
 import "../.."
 
-// A glyph of the theme: the picked one, or any by name with nothing picked;
-// Import reads an SVG or a picture (theme-format.md glyphs).
+// One glyph of the theme, by name: its source, a picture to import (an SVG or a
+// picture, theme-format.md glyphs) and an imported picture's Tint and Pixelated.
 Column {
     id: gr
     width: parent ? parent.width : 300
-    property var menu: null
-    property var hostWindow: null
+    property string name: "play"
     // what the rows read and where they write; tests swap them
     property var settings: typeof ThemeBackend !== "undefined" ? ThemeBackend.authoredSettings : ({})
     property var theirs: (gr.settings, typeof ThemeBackend !== "undefined" ? ThemeBackend.themeValue("glyphs") : undefined)
@@ -17,20 +16,13 @@ Column {
     property var opener: () => Portal.openFile("editor-glyph-import", "Import glyph", "Images",
                                                ["*.svg", "*.png", "*.webp", "*.jpg", "*.jpeg", "*.gif", "*.bmp"], false)
 
-    // the glyph a pick landed on, when it is one
-    readonly property string picked: {
-        const it = ThemeEdit.item
-        return it && ThemeEdit.isInk(it) && typeof it.name === "string" && Theme.glyphNames.indexOf(it.name) >= 0 ? it.name : ""
-    }
-    property string chosen: "play"
-    readonly property string name: gr.picked.length ? gr.picked : gr.chosen
     readonly property var map: gr.settings && gr.settings.glyphs && typeof gr.settings.glyphs === "object" ? gr.settings.glyphs : ({})
     readonly property var own: gr.map[gr.name]
     readonly property bool isImage: gr.own !== undefined && gr.own !== null && typeof gr.own.image === "string"
-    readonly property var names: Theme.glyphNames.slice().sort().map(n => ({ value: n, label: n, sub: gr.map[n] !== undefined ? "own" : "" }))
     // the importer's word on the last file, by glyph name
     property var errors: ({})
 
+    function hasOwn(n) { return gr.map[n] !== undefined }
     function setGlyph(n, entry) {
         const o = JSON.parse(JSON.stringify(gr.map))
         if (entry === undefined) delete o[n]; else o[n] = entry
@@ -43,14 +35,16 @@ Column {
     }
     // the file the dialog gave, for the glyph shown when it opened
     property string importFor: ""
-    function startImport() { gr.importFor = gr.name; gr.opener() }
-    function importFrom(path) {
-        const n = gr.importFor.length ? gr.importFor : gr.name
+    function startImport(n) { gr.importFor = n || gr.name; gr.opener() }
+    function importFrom(path) { gr.importInto(gr.importFor.length ? gr.importFor : gr.name, path) }
+    // a file read for glyph `n`, from the dialog or dropped on its cell; true when it took
+    function importInto(n, path) {
         const r = gr.importer(path) || ({})
         const e = Object.assign({}, gr.errors)
         if (r.ok) { delete e[n]; gr.setGlyph(n, r.entry) }
-        else e[n] = "Could not import " + String(path).split("/").pop() + ": " + String(r.error || "not a picture") + ". Pick an SVG or a picture."
+        else e[n] = "Could not import " + decodeURIComponent(String(path).split("/").pop()) + ": " + String(r.error || "not a picture") + ". Pick an SVG or a picture."
         gr.errors = e
+        return r.ok === true
     }
     Connections {
         target: typeof Portal !== "undefined" ? Portal : null
@@ -58,47 +52,39 @@ Column {
     }
 
     ARow {
-        id: glyphRow
         objectName: "rowGlyph"
         readonly property string themeScope: "editor.glyph"
-        label: "Glyph"
+        label: "Source"
         value: gr.own !== undefined ? "Own" : "Built-in"
         valueShown: false
-        error: gr.errors[gr.name] || ""
         edited: JSON.stringify(gr.own) !== JSON.stringify(gr.theirs && typeof gr.theirs === "object" ? gr.theirs[gr.name] : undefined)
-        controlWidth: Theme.ctl(18) + Theme.sp(100) + importBtn.implicitWidth
-                      + (resetBtn.visible ? resetBtn.implicitWidth + Theme.gap(4) : 0) + 3 * Theme.gap(4)
-        Row {
+        controlWidth: source.width
+        SegmentPick {
+            id: source
+            key: "glyphSource"
             anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
-            spacing: Theme.gap(4)
-            Icon {
-                anchors.verticalCenter: parent.verticalCenter
-                name: gr.name; ink: "text"; size: Theme.ctl(18)
+            options: [{ value: "own", label: "Own" }, { value: "builtin", label: "Built-in" }]
+            value: gr.own !== undefined ? "own" : "builtin"
+            onPicked: (v) => {
+                if (v === "builtin" && gr.own !== undefined) gr.setGlyph(gr.name, undefined)
+                else if (v === "own" && gr.own === undefined) gr.startImport()
             }
-            SearchSelect {
-                objectName: "glyphName"
-                anchors.right: undefined
-                width: Theme.sp(100)
-                enabled: gr.picked.length === 0
-                options: gr.names
-                value: gr.name
-                placeholder: gr.name
-                popupHeight: 300
-                onPicked: (v) => gr.chosen = v
-            }
-            PushButton {
-                id: importBtn
-                objectName: "glyphImport"
-                height: Theme.sp(22); label: "Import"; fontSize: 11
-                onClicked: gr.startImport()
-            }
-            PushButton {
-                id: resetBtn
-                objectName: "glyphReset"
-                visible: gr.own !== undefined
-                height: Theme.sp(22); label: "Built-in"; fontSize: 11
-                onClicked: gr.setGlyph(gr.name, undefined)
-            }
+        }
+    }
+    ARow {
+        objectName: "rowGlyphPicture"
+        readonly property string themeScope: "editor.glyphPicture"
+        label: "Picture"
+        value: ""
+        valueShown: false
+        error: gr.errors[gr.name] || ""
+        controlWidth: importBtn.implicitWidth
+        PushButton {
+            id: importBtn
+            objectName: "glyphImport"
+            anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
+            height: Theme.sp(22); label: "Import…"; fontSize: 11
+            onClicked: gr.startImport()
         }
     }
     ARow {
