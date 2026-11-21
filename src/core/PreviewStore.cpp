@@ -38,13 +38,12 @@ PreviewStore::PreviewStore(ThemeStore* themes, QObject* parent)
         if (!named.contains(f)) QFile::remove(dir_ + QLatin1Char('/') + f);
     // a rename or a save changes nothing a key reads, or everything: the key
     // decides, so only the index entry of a changed file is dropped
-    if (themes_) connect(themes_, &ThemeStore::themesChanged, this, [this] { body_.clear(); ++gen_; emit generationChanged(); });
+    if (themes_) connect(themes_, &ThemeStore::themesChanged, this, [this] { ++gen_; emit generationChanged(); });
     // a tile is the theme as saved, so edits move no key; the profile's
     // size and behaviour are in every theme's; a style's picture is the worn
     // theme with the style on it
     if (themes_) {
         worn_ = themes_->activeId();
-        connect(themes_, &ThemeStore::settingsChanged, this, [this] { body_.clear(); });
         connect(themes_, &ThemeStore::themeChanged, this, [this] {
             if (themes_->activeId() == worn_) return;
             worn_ = themes_->activeId();
@@ -74,18 +73,19 @@ QString PreviewStore::key(const QString& themeId, qreal dpr, int w, int h) const
     return k;
 }
 QByteArray PreviewStore::bodyOf(const QString& themeId) const {
+    const QJsonArray stamp = themes_->savedStamp(themeId);
     auto it = body_.constFind(themeId);
-    if (it == body_.constEnd()) {
-        const QVariantMap r = themes_->themeSaved(themeId);
-        QCryptographicHash h1(QCryptographicHash::Sha256);
-        QByteArray json = QJsonDocument(QJsonObject::fromVariantMap(r)).toJson(QJsonDocument::Compact);
-        // a bundled theme's pictures are named by where melo is installed
-        if (!qmlDir_.isEmpty()) json.replace(qmlDir_.toUtf8(), QByteArrayLiteral("@qml"));
-        h1.addData(json);
-        h1.addData(themes_->resolveFont(r.value("settings").toMap().value("font").toString()).toUtf8());
-        it = body_.insert(themeId, h1.result().toHex().left(32));
-    }
-    return it.value();
+    if (it != body_.constEnd() && it->stamp == stamp && themes_->resolveFont(it->family) == it->font) return it->hash;
+    ++resolved_;
+    const QVariantMap r = themes_->themeSaved(themeId);
+    QCryptographicHash h1(QCryptographicHash::Sha256);
+    QByteArray json = QJsonDocument(QJsonObject::fromVariantMap(r)).toJson(QJsonDocument::Compact);
+    // a bundled theme's pictures are named by where melo is installed
+    if (!qmlDir_.isEmpty()) json.replace(qmlDir_.toUtf8(), QByteArrayLiteral("@qml"));
+    h1.addData(json);
+    const QString family = r.value("settings").toMap().value("font").toString(), font = themes_->resolveFont(family);
+    h1.addData(font.toUtf8());
+    return body_.insert(themeId, Body{stamp, family, font, h1.result().toHex().left(32)})->hash;
 }
 void PreviewStore::setQmlDir(const QString& qmlDir) {
     qmlDir_ = qmlDir.isEmpty() ? QString() : QDir(qmlDir).absolutePath();

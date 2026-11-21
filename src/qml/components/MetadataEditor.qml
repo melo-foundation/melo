@@ -183,6 +183,14 @@ MeloWindow {
         }
     }
     QtObject {
+        id: videoDialog
+        function open() {
+            Portal.openFile("metadata-video", "Choose a video", "Video",
+                            ["*.mp4", "*.m4v", "*.mkv", "*.webm", "*.mov", "*.avi", "*.ogv",
+                             "*.mpg", "*.mpeg", "*.ts", "*.wmv", "*.flv"], false)
+        }
+    }
+    QtObject {
         id: artDialog
         function open() {
             Portal.openFile("metadata-art", "Choose cover art", "Images",
@@ -203,6 +211,7 @@ MeloWindow {
                 })
                 return
             }
+            if (tag === "metadata-video" && paths.length) { Library.setLocalVideo(editor.trackId, paths[0]); return }
             if (tag !== "metadata-art") return
             sidecar.rpc("metadata/importArtFile", { videoId: editor.trackId, path: paths[0] }, (r) => {
                 if (r.ok && r.result && r.result.ok) {
@@ -408,6 +417,53 @@ MeloWindow {
                     if (id === "settings") editor.settingsWanted()
                     else Report.send(Settings, "metadata", "file", { message: t.text, error: editor.fileError })
                 }
+            }
+
+            // the picture Now Playing shows: a linked file, the downloaded video, or YouTube's
+            Item {
+                readonly property string themeScope: "tags.video"
+                readonly property string themeLabel: "Video"
+                readonly property var info: (Library.videoGen, Library.videoInfo(editor.trackId))
+                width: col.width
+                height: 26
+                InkText {
+                    id: videoLbl
+                    width: Math.max(Theme.sp(50), implicitWidth)
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: "Video"
+                    ink: "textDim"
+                    font { pixelSize: Theme.fs(11); family: Theme.fontFamily }
+                }
+                InkText {
+                    objectName: "videoValue"
+                    anchors.left: videoLbl.right; anchors.leftMargin: Theme.gap(6)
+                    anchors.right: videoBtns.left; anchors.rightMargin: Theme.gap(8)
+                    anchors.verticalCenter: parent.verticalCenter
+                    elide: Text.ElideMiddle
+                    readonly property var i: parent.info || {}
+                    text: i.linked ? i.linkedName + (i.linkedAway ? "  \u00b7  not found" : "")
+                        : i.downloaded ? "Downloaded"
+                        : i.downloading ? "Downloading\u2026"
+                        : editor.isLocal && !(editor.track && editor.track.youtubeId) ? "None" : "YouTube"
+                    ink: i.linked && !i.linkedAway ? "text" : "textDim"
+                    font { pixelSize: Theme.fs(12); family: Theme.fontFamily }
+                }
+                Row {
+                    id: videoBtns
+                    anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
+                    spacing: Theme.gap(6)
+                    EBtn { visible: !!(parent.parent.info && parent.parent.info.linked); label: "Remove"
+                           onClicked: Library.clearLocalVideo(editor.trackId) }
+                    EBtn { label: "Choose\u2026"; onClicked: videoDialog.open() }
+                }
+            }
+            VideoDelayRow {
+                objectName: "videoDelayRow"
+                readonly property string themeScope: "tags.videoDelay"
+                visible: !!(info && info.linked)
+                width: col.width
+                trackId: editor.trackId
+                face: editor.face
             }
 
             // art source

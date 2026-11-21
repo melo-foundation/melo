@@ -58,6 +58,41 @@ QtObject {
         scrubbed = false
     }
 
+    // Segments asked ahead of a play: a row or card the pointer rests on or presses,
+    // and the first rows of a list as it opens. A play then finds them in the cache.
+    property var warmed: ({})   // id -> when it was asked
+    function warm(ids) {
+        if (!enabled || typeof sidecar === "undefined" || !sidecar || !sidecar.ready) return
+        const now = Date.now(), out = []
+        for (let i = 0; i < ids.length; i++) {
+            const id = String(ids[i] || "")
+            if (!/^[A-Za-z0-9_-]{11}$/.test(id) || warmed[id] > now - 300000) continue
+            warmed[id] = now
+            out.push(id)
+        }
+        if (!out.length) return
+        if (Object.keys(warmed).length > 500) warmed = ({})
+        sidecar.rpc("sponsorblock/warm", { videoIds: out }, () => {})
+    }
+    // a pointer passing over a grid asks only where it rests: 120 ms
+    property string hoverId: ""
+    function hover(id) { hoverId = id || ""; _hover.restart() }
+    function press(id) { _hover.stop(); warm([id]) }
+    property Timer _hover: Timer { interval: 120; onTriggered: sb.warm([sb.hoverId]) }
+    // the next three in the queue, in order; shuffle's next is the prefetch's
+    function warmUpcoming() {
+        if (!enabled || PlayerState.shuffle) return
+        const ids = []
+        for (let i = Queue.currentIndex + 1; i < Math.min(Queue.count, Queue.currentIndex + 4); i++)
+            ids.push(Queue.data(Queue.index(i, 0), Qt.UserRole + 1))   // QueueModel's IdRole
+        warm(ids)
+    }
+    property Connections _queue: Connections {
+        target: Queue
+        function onCurrentIndexChanged() { Qt.callLater(sb.warmUpcoming) }
+        function onCountChanged() { Qt.callLater(sb.warmUpcoming) }
+    }
+
     property Connections _settings: Connections {
         target: Settings
         function onChanged() { sb.readSettings() }

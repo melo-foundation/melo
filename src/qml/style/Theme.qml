@@ -1362,7 +1362,10 @@ QtObject {
     readonly property string blankTex: "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP4////fwAJ+wP99djxmgAAAABJRU5ErkJggg=="
     readonly property Connections layoutWatch: Connections {
         target: typeof ThemeBackend !== "undefined" ? ThemeBackend : null
+        // a baker's backend has no layoutsChanged
+        ignoreUnknownSignals: true
         function onThemesChanged() { Theme.layoutGen++ }
+        function onLayoutsChanged() { Theme.layoutGen++ }
     }
     // Held during a drag: the clock stays where the drag found it.
     // Every frame while the animation rate is the display's; capped below it,

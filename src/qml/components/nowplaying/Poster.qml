@@ -590,11 +590,13 @@ Item {
         // Under the picture, not instead of it: the art arrives a beat after
         // the track does, and a flat panel in that gap is the page looking
         // broken rather than busy.
+        // a track with no art and a video of its own: the picture shows through, as the art does
         Skeleton {
             anchors.fill: parent
             radius: artBox.radius
             shimmer: PlayerState.loading || s.loading
-            visible: s.loading || artImg.status !== Image.Ready
+            opacity: s.loading ? 1 : s.sleeveCover
+            visible: (s.loading || artImg.status !== Image.Ready) && opacity > 0.01
         }
         Image {
             id: artImg

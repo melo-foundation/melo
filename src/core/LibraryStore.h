@@ -24,8 +24,15 @@ class LibraryStore : public QObject {
     Q_PROPERTY(QString sortKey READ sortKey WRITE setSortKey NOTIFY viewChanged)
     Q_PROPERTY(bool sortAsc READ sortAsc WRITE setSortAsc NOTIFY viewChanged)
     Q_PROPERTY(QString filter READ filter WRITE setFilter NOTIFY viewChanged)
+    // bumped whenever any track's video source, delay or video download changes
+    Q_PROPERTY(int videoGen READ videoGen NOTIFY videoGenChanged)
 
 public:
+    struct Video {
+        QString path;        // the file the picture plays from; empty: YouTube's
+        bool linked = false; // a file the person linked, not a download
+        int offsetMs = 0;    // audio delay; only a linked file has one
+    };
     LibraryStore(SidecarService* sidecar, SettingsStore* settings, QObject* parent = nullptr);
 
     QObject* tracks() { return tracks_; }
@@ -72,11 +79,32 @@ public:
     Q_INVOKABLE QVariantList playlistTracks(const QString& playlistId) const;
     Q_INVOKABLE QVariantList albumTracks(const QString& album) const;
 
+    // ---- a track's video ----
+    // the linked file if it is there, else the downloaded one if it is there
+    Video videoFor(const QString& id) const;
+    // the downloaded audio as a file:// url, or empty
+    QString audioUrlFor(const QString& id) const;
+    // {linked, linkedName, linkedAway, downloaded, downloading, offsetMs}
+    Q_INVOKABLE QVariantMap videoInfo(const QString& id) const;
+    Q_INVOKABLE void downloadVideo(const QString& id);
+    Q_INVOKABLE void deleteVideoDownload(const QString& id);
+    Q_INVOKABLE void setLocalVideo(const QString& id, const QString& path);
+    Q_INVOKABLE void clearLocalVideo(const QString& id);
+    // ms, live; clamped to ±10 minutes
+    Q_INVOKABLE void setVideoOffset(const QString& id, int ms);
+    void setVideoDownloadFormat(int maxHeight, const QStringList& codecs) { videoHeight_ = maxHeight; videoCodecs_ = codecs; }
+    int videoGen() const { return videoGen_; }
+
 signals:
     void countsChanged();
     void viewChanged();
     // a download that ended without its file; error is yt-dlp's last words
     void downloadFailed(const QString& videoId, const QString& error);
+    void videoDownloadFailed(const QString& videoId, const QString& error);
+    void videoSourceChanged(const QString& id);      // linked, unlinked, downloaded or deleted
+    void videoOffsetChanged(const QString& id, int ms);
+    void localVideoFailed(const QString& id, const QString& error);
+    void videoGenChanged();
 
 private:
     void rebuild();
@@ -100,6 +128,12 @@ private:
     QString filter_;
     QString settingsSig_;   // last-seen library-relevant settings
     QSet<QString> downloading_;
+    QSet<QString> videoDownloading_;
+    QHash<QString, QString> videoSources_;   // id -> "linked|downloaded" as last seen
+    int videoGen_ = 0;
+    int videoHeight_ = 720;
+    QStringList videoCodecs_;
+    void bumpVideo() { ++videoGen_; emit videoGenChanged(); }
     JsonRowModel* tracks_;
     JsonRowModel* playlists_;
     JsonRowModel* albums_;

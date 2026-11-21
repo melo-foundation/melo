@@ -670,7 +670,9 @@ Item {
                 anchors.fill: parent
                 hoverEnabled: true
                 acceptedButtons: Qt.LeftButton | Qt.RightButton
+                onPressed: SponsorBlock.press(row.model.trackId)
                 onContainsMouseChanged: {
+                    if (containsMouse) SponsorBlock.hover(row.model.trackId)
                     if (containsMouse) view.hoveredTrackId = row.model.trackId
                     else if (view.hoveredTrackId === row.model.trackId) view.hoveredTrackId = ""
                 }
@@ -779,6 +781,7 @@ Item {
             height: grid.cellHeight
 
             MediaTile {
+                videoId: cell.model.trackId || ""
                 selected: view.isActive(cell.model)
                 id: gcell
                 anchors.fill: parent

@@ -41,6 +41,8 @@ class ThemeStore : public QObject {
     // differs from what the theme resolves to. Size and behaviour never count.
     Q_PROPERTY(bool dirty READ dirty NOTIFY themeChanged)
     Q_PROPERTY(QVariantList themes READ themes NOTIFY themesChanged)
+    // a slot's unsaved arrangement moved: what draws a slot re-reads it; themes and their tiles stay
+    Q_PROPERTY(int layoutsGen READ layoutsGen NOTIFY layoutsChanged)
     // Why the last importTheme() returned nothing. QML shows it rather than
     // leaving a refused import looking like a click that did not register.
     Q_PROPERTY(QString lastError READ lastError NOTIFY lastErrorChanged)
@@ -105,7 +107,8 @@ public:
     QString activeId() const { return activeId_; }
     QString activeName() const;
     bool activeBuiltIn() const;
-    QVariantList themes() const;   // [{id, name, builtIn}]
+    QVariantList themes() const;   // [{id, name, builtIn, modified}] (modified is the source file's epoch ms)
+    int layoutsGen() const { return layoutsGen_; }
     // the desktop tokens resolved; a palette with none is as given
     static QVariantMap tokensResolved(const QJsonObject& pal);
     // what draws: the tree with its tints, the system tokens, then the All colours shift
@@ -377,6 +380,8 @@ public:
     Q_INVOKABLE QVariantMap themeResolved(const QString& id) const;
     // as themeResolved, without unsaved edits: what a preview tile draws
     QVariantMap themeSaved(const QString& id) const;
+    // what themeSaved(id) reads, as shared copies: an equal stamp is an equal result, and comparing is a pointer check
+    QJsonArray savedStamp(const QString& id) const;
     // the theme a tile draws: its file, a desktop default swapped for a fixed one
     QJsonObject tileTheme(const QString& id) const;
     // a setting as drawn: its colours under the All colours shift the palette has
@@ -449,6 +454,7 @@ signals:
     void paletteChanged();
     void settingsChanged();
     void themesChanged();
+    void layoutsChanged();
     // the theme's swatches, as edited — no appearance key moves, so neither
     // of the two above fires for them
     void themeSwatchesChanged();
@@ -535,6 +541,11 @@ private:
     mutable QVariantList presetsCache_;
     QString lastWorn_;
     int themesGen_ = 0;
+    int layoutsGen_ = 0;
+    QVariantList lastLayouts_;   // the stored edits layoutsChanged last announced
+    bool layoutsRead_ = false;
+    QVariantList lastPaletteEdits_;   // ui.paletteOverrides and ui.tints last drawn
+    bool paletteRead_ = false;
     // stale before the signal: QML bindings hear a signal before its connections do
     void announceThemes();
     bool effectsForced_ = false;   // high contrast or osReduced_

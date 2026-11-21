@@ -754,16 +754,21 @@ void AudioEngine::loadTrack(const QString& pathOrUri, const QString& trackId, do
     currentEnded_ = false;
     if (cut) cutTail();
     current_ = makeDeck(pathOrUri);
-    // a deck cannot seek before its first buffer: it plays silent until then
-    if (startAt > 0) {
+    // a deck cannot seek before its first buffer: it plays silent until then.
+    // raiseStart() can still set or move the start until that buffer.
+    {
         SourceDeck* raw = current_.get();
-        raw->setVolume(0.0);
-        raw->onFirstBuffer([this, raw, startAt] {
-            QMetaObject::invokeMethod(this, [this, raw, startAt] {
-                if (current_.get() != raw) return;
-                std::fprintf(stderr, "[%9.1f] [audio] starting at %.2f\n", meloLogMs(), startAt);
-                // the seek detaches the branch, so nothing before startAt reaches the mixer once the volume is back
-                raw->seekTo(startAt);
+        currentStartAt_ = startAt;
+        auto heard = std::make_shared<std::atomic<bool>>(false);
+        currentHeard_ = heard;
+        if (startAt > 0) raw->setVolume(0.0);
+        raw->onFirstBuffer([this, raw, heard] {
+            heard->store(true);
+            QMetaObject::invokeMethod(this, [this, raw] {
+                if (current_.get() != raw || currentStartAt_ <= 0) return;
+                std::fprintf(stderr, "[%9.1f] [audio] starting at %.2f\n", meloLogMs(), currentStartAt_);
+                // the seek detaches the branch, so nothing before the start reaches the mixer once the volume is back
+                raw->seekTo(currentStartAt_);
                 raw->setVolume(1.0);
             }, Qt::QueuedConnection);
         });
@@ -806,6 +811,7 @@ void AudioEngine::crossfadeTo(const QString& pathOrUri, double seconds, const QS
     emit videoChanged();
     incoming_->setVolume(0.0);
     pendingIncomingSeek_ = startAt > 0 ? startAt : -1;
+    incomingFading_ = false;
     // The fade starts only when the incoming deck actually produces audio —
     // starting on URL arrival fades the outgoing track into preroll silence.
     SourceDeck* raw = incoming_.get();
@@ -818,6 +824,7 @@ void AudioEngine::crossfadeTo(const QString& pathOrUri, double seconds, const QS
                 return;
             }
             std::fprintf(stderr, "[%9.1f] [xfade] fade started\n", meloLogMs());
+            incomingFading_ = true;
             if (pendingIncomingSeek_ >= 0) {   // silence-skip that raced preroll
                 incoming_->seekTo(pendingIncomingSeek_);
                 pendingIncomingSeek_ = -1;
@@ -850,6 +857,7 @@ void AudioEngine::onFadeTick() {
 }
 
 void AudioEngine::promoteIncoming() {
+    currentHeard_.reset();   // a faded-in deck has played
     current_ = std::move(incoming_);
     currentTrack_ = std::move(incomingTrack_);
     incomingTrack_.clear();
@@ -915,6 +923,20 @@ void AudioEngine::finishFadeNow() {
     std::fprintf(stderr, "[%9.1f] [xfade] fade cut short\n", meloLogMs());
 }
 
+bool AudioEngine::raiseStart(double seconds) {
+    if (seconds <= 0) return false;
+    if (incoming_) {
+        if (incoming_.get() == replacing_ || incomingFading_) return false;
+        pendingIncomingSeek_ = seconds;   // the fade starts there
+        return true;
+    }
+    if (!current_ || !currentHeard_ || currentHeard_->load()) return false;
+    currentStartAt_ = seconds;
+    current_->setVolume(0.0);
+    // the first buffer may have passed between the check and the mute: its callback still seeks
+    return true;
+}
+
 void AudioEngine::seekTo(double seconds, bool cutFade) {
     seekToDecks(seconds, cutFade);
     emit seeked();
@@ -924,7 +946,7 @@ void AudioEngine::seekToDecks(double seconds, bool cutFade) {
     const double s = std::max(0.0, seconds);
     if (incoming_ && incoming_.get() == replacing_) {
         pendingIncomingSeek_ = s;   // applied on its first buffer
-        if (VideoDeck* v = videoOf(incoming_.get(), videoIncoming_)) v->seekTo(videoPositionFor(s));
+        if (VideoDeck* v = videoOf(incoming_.get(), videoIncoming_)) v->seekTo(videoPositionFor(s, v->offset()));
         return;
     }
     if (incoming_) {
@@ -933,7 +955,7 @@ void AudioEngine::seekToDecks(double seconds, bool cutFade) {
             // fade envelope alone; a deck still prerolling can't seek yet, so
             // park the position and apply it on its first buffer.
             if (!incoming_->seekTo(s)) pendingIncomingSeek_ = s;
-            if (VideoDeck* v = videoOf(incoming_.get(), videoIncoming_)) v->seekTo(videoPositionFor(s));
+            if (VideoDeck* v = videoOf(incoming_.get(), videoIncoming_)) v->seekTo(videoPositionFor(s, v->offset()));
             return;
         }
         // user scrub during a crossfade = they took control of the incoming
@@ -942,7 +964,7 @@ void AudioEngine::seekToDecks(double seconds, bool cutFade) {
         finishFadeNow();
     }
     if (current_) current_->seekTo(s);
-    if (VideoDeck* v = videoOf(current_.get(), videoCurrent_)) v->seekTo(videoPositionFor(s));
+    if (VideoDeck* v = videoOf(current_.get(), videoCurrent_)) v->seekTo(videoPositionFor(s, v->offset()));
 }
 
 std::unique_ptr<VideoDeck> AudioEngine::makeVideoDeck(const QString& url) {
@@ -1070,7 +1092,7 @@ uint64_t AudioEngine::muxedFramesIn() const {
     return d && d->muxedVideo() ? d->muxedVideo()->framesIn() : 0;
 }
 
-void AudioEngine::attachVideo(const QString& url, bool incoming, const QString& trackId) {
+void AudioEngine::attachVideo(const QString& url, bool incoming, const QString& trackId, double offsetSeconds) {
     if (!videoWanted_) {
         std::fprintf(stderr, "[%9.1f] [video] engine ignores %s: not wanted\n", meloLogMs(), qPrintable(trackId));
         return;
@@ -1079,6 +1101,9 @@ void AudioEngine::attachVideo(const QString& url, bool incoming, const QString& 
         logOutputLeadOnce();
         videoPending_ = makeVideoDeck(url);          // prerolls; bound at the next deck switch
         videoPendingTrack_ = trackId;
+        videoPending_->setOffset(offsetSeconds);
+        // a delay past the lead starts it further in; parked until it can seek
+        if (const double at = videoPositionFor(0, offsetSeconds); at > 0.05) videoPending_->seekTo(at);
         return;
     }
     // "current" is whichever audio deck owns the position: the incoming one mid-fade
@@ -1092,8 +1117,9 @@ void AudioEngine::attachVideo(const QString& url, bool incoming, const QString& 
     }
     logOutputLeadOnce();
     auto deck = makeVideoDeck(url);
+    deck->setOffset(offsetSeconds);
     const double pos = audio->positionSeconds();
-    if (pos > 0.05) deck->seekTo(videoPositionFor(pos));
+    if (const double at = videoPositionFor(std::max(pos, 0.0), offsetSeconds); at > 0.05) deck->seekTo(at);
     deck->start();
     if (incoming_) videoIncoming_ = std::move(deck);
     else videoCurrent_ = std::move(deck);
@@ -1139,8 +1165,30 @@ void AudioEngine::logOutputLeadOnce() {
                  meloLogMs(), int(std::lround(l.queue * 1000)), int(std::lround(l.sink * 1000)), videoSyncMs_);
 }
 
-double AudioEngine::videoPositionFor(double audioSeconds) const {
-    return std::max(0.0, audioSeconds - videoLeadSeconds());
+double AudioEngine::videoPositionFor(double audioSeconds, double offsetSeconds) const {
+    return std::max(0.0, audioSeconds - videoLeadSeconds() + offsetSeconds);
+}
+
+// Under a quarter second the ring catches up by itself; past it the deck seeks.
+void AudioEngine::setVideoOffset(const QString& trackId, double seconds) {
+    if (trackId.isEmpty()) return;
+    bool moved = false, found = false;
+    const auto apply = [&](VideoDeck* v, SourceDeck* audio) {
+        if (!v || v->embedded()) return;
+        found = true;
+        const double was = v->offset();
+        if (std::abs(was - seconds) < 1e-6) return;
+        v->setOffset(seconds);
+        const double pos = audio ? audio->positionSeconds() : 0.0;
+        if (std::abs(was - seconds) >= 0.25 || !audio) v->seekTo(videoPositionFor(std::max(pos, 0.0), seconds));
+        moved = true;
+    };
+    if (currentTrack_ == trackId) apply(videoCurrent_.get(), current_.get());
+    if (incomingTrack_ == trackId) apply(videoIncoming_.get(), incoming_.get());
+    if (videoPendingTrack_ == trackId) apply(videoPending_.get(), nullptr);
+    std::fprintf(stderr, "[%9.1f] [video] audio delay for %s: %+.0f ms%s\n", meloLogMs(), qPrintable(trackId),
+                 seconds * 1000, found ? "" : " (no deck)");
+    if (moved) emit seeked();   // a paused picture fetches the new place
 }
 
 VideoView AudioEngine::videoView() {
@@ -1154,17 +1202,17 @@ VideoView AudioEngine::videoView() {
     // under it, and never again once the view has gone empty.
     if (incoming_) {
         if (inc)
-            if (auto f = inc->frameAt(videoPositionFor(position()))) v.incoming = f->px;
+            if (auto f = inc->frameAt(videoPositionFor(position(), inc->offset()))) v.incoming = f->px;
         if (!v.incoming) { dissolveOutgoing_ = false; return v; }
         if (dissolveOutgoing_ && cur && current_)
-            if (auto f = cur->frameAt(videoPositionFor(current_->positionSeconds()))) v.main = f->px;
+            if (auto f = cur->frameAt(videoPositionFor(current_->positionSeconds(), cur->offset()))) v.main = f->px;
         v.mix = fadeProgress();
         if (!v.main) { v.main = v.incoming; v.incoming = nullptr; v.mix = 0; }
         notePicture(v, inc, !v.incoming || v.mix >= 1);
         return v;
     }
     if (cur && current_)
-        if (auto f = cur->frameAt(videoPositionFor(current_->positionSeconds()))) { v.main = f->px; v.behind = f->behind; }
+        if (auto f = cur->frameAt(videoPositionFor(current_->positionSeconds(), cur->offset()))) { v.main = f->px; v.behind = f->behind; }
     if (v.main) notePicture(v, cur, true);
     // a re-attach holds the last picture of the same track until the new deck's first frame
     if (v.main) { lastMainPixels_ = v.main; lastMainTrack_ = v.trackId; }

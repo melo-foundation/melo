@@ -1,4 +1,5 @@
 #include <QtTest>
+#include <QSignalSpy>
 #include <QDir>
 #include <QFile>
 #include <QJsonDocument>
@@ -111,6 +112,36 @@ private slots:
         store_->setActive(QStringLiteral("sized"));
         QCOMPARE(live("glassContrast").toDouble(), 1.0);
         QVERIFY(!store_->dirty());
+    }
+
+    // An arrangement's edit, undo, redo and clear each tell what draws a slot once,
+    // and never re-key the themes' tiles: themesChanged cost 90 ms a scrub change
+    void anArrangementMovesTheLayoutsNotTheThemes() {
+        store_->setActive(QStringLiteral("bare"));
+        const QString slot = QStringLiteral("barNp");
+        QSignalSpy themes(store_, &ThemeStore::themesChanged), layouts(store_, &ThemeStore::layoutsChanged);
+        const int gen = store_->layoutsGen();
+        QVariantMap doc = store_->layoutDoc(QStringLiteral("centre"));
+        doc["centreScrub"] = QStringLiteral("edge");
+        store_->setLayoutOverride(slot, doc);
+        QVERIFY(store_->hasLayoutOverride(slot));
+        QCOMPARE(layouts.count(), 1); QCOMPARE(store_->layoutsGen(), gen + 1);
+        doc["centreScrub"] = QStringLiteral("under");
+        store_->setLayoutOverride(slot, doc);
+        QCOMPARE(layouts.count(), 2);
+        store_->undo();
+        QCOMPARE(store_->layoutOverride(slot).value(QStringLiteral("centreScrub")).toString(), QStringLiteral("edge"));
+        QCOMPARE(layouts.count(), 3);
+        store_->redo();
+        QCOMPARE(store_->layoutOverride(slot).value(QStringLiteral("centreScrub")).toString(), QStringLiteral("under"));
+        QCOMPARE(layouts.count(), 4);
+        store_->clearLayoutOverride(slot);
+        QVERIFY(!store_->hasLayoutOverride(slot));
+        QCOMPARE(layouts.count(), 5);
+        store_->clearLayoutOverride(slot);   // nothing to clear moves nothing
+        QCOMPARE(layouts.count(), 5);
+        QCOMPARE(themes.count(), 0);
+        store_->discard();
     }
 
     // An arranged bar identical to its layout is no edit.

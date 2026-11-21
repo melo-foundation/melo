@@ -29,6 +29,8 @@ Surface {
     signal openArtist(var ref)
 
     readonly property bool hovered: ma.containsMouse || qma.containsMouse
+    // the video a click plays: its SponsorBlock ranges are asked ahead
+    property string videoId: ""
     // YouTube Music album art (googleusercontent / ggpht, sized by its URL) is square; a video frame is 16:9
     readonly property bool squareArt: /^https:\/\/(lh\d|yt\d)\.(googleusercontent|ggpht)\.com\//.test(thumbnail) && /=w\d+-h\d+/.test(thumbnail)
     // plays only once the row has room for them beside the title; the length always
@@ -246,6 +248,8 @@ Surface {
         // an artist's name opens its channel; the rest of the row plays
         readonly property var links: row.compact ? cLinks : metaLinks
         cursorShape: links.hot >= 0 ? Qt.PointingHandCursor : Qt.ArrowCursor
+        onContainsMouseChanged: if (containsMouse && row.videoId.length) SponsorBlock.hover(row.videoId)
+        onPressed: if (row.videoId.length) SponsorBlock.press(row.videoId)
         onPositionChanged: (m) => links.track(ma, m.x, m.y)
         onClicked: (m) => {
             if (row.placeholder) return

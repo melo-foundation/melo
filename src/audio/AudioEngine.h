@@ -50,6 +50,8 @@ public:
     // Crossfade: new deck fades in over `seconds` while current fades out.
     void crossfadeTo(const QString& pathOrUri, double seconds, const QString& trackId = {}, double startAt = 0);
     void stop(bool keepPreparedVideo = false);   // tear down all decks
+    // The newest deck starts at `seconds` if it has played nothing yet; false once it has.
+    bool raiseStart(double seconds);
 
     void setPaused(bool paused);
     bool paused() const { return paused_; }
@@ -105,7 +107,10 @@ public:
     bool videoFromAudioDeck() const;   // the shown picture comes from the audio deck's own pipeline
     uint64_t muxedFramesIn() const;    // compressed frames that audio deck let into its decoder
     // incoming = prerolled for the next track; trackId empty = unknown, binds to whatever plays
-    void attachVideo(const QString& url, bool incoming, const QString& trackId);
+    // offsetSeconds: the track's audio delay against this picture (a linked video file)
+    void attachVideo(const QString& url, bool incoming, const QString& trackId, double offsetSeconds = 0);
+    // a new audio delay for a track's decks, live: playing, fading in or prepared
+    void setVideoOffset(const QString& trackId, double seconds);
     void discardPendingVideo();
     // A prepared deck with no picture this long after it was made is dropped at the switch.
     void setPreparedVideoTimeoutMs(double ms) { preparedVideoTimeoutMs_ = ms; }
@@ -120,7 +125,7 @@ public:
     // Hidden ui key videoSyncMs; positive shows the picture later.
     void setVideoSyncMs(int ms) { videoSyncMs_ = ms; }
     double videoLeadSeconds() const { return outputLatencySeconds() + videoSyncMs_ / 1000.0; }
-    double videoPositionFor(double audioSeconds) const;   // never below 0
+    double videoPositionFor(double audioSeconds, double offsetSeconds = 0) const;   // never below 0
 
 signals:
     void positionTick(double seconds, double duration);   // ~4 Hz while playing
@@ -199,6 +204,9 @@ private:
     std::unique_ptr<SourceDeck> current_;
     std::unique_ptr<SourceDeck> incoming_;   // during crossfade
     double pendingIncomingSeek_ = -1;        // silence-skip landed before the deck prerolled
+    bool incomingFading_ = false;            // the incoming deck's first buffer arrived
+    double currentStartAt_ = 0;              // where a loaded deck starts, until its first buffer
+    std::shared_ptr<std::atomic<bool>> currentHeard_;   // set on its first buffer, from GStreamer's thread
     std::vector<std::unique_ptr<SourceDeck>> retiring_;  // fading out, torn down on fade end
 
     QTimer posTimer_;

@@ -33,7 +33,7 @@ ARow {
         return m === undefined ? null : m
     }
     property int layoutGen: 0
-    Connections { target: ThemeBackend; function onThemesChanged() { kr.layoutGen++ } }
+    Connections { target: ThemeBackend; function onThemesChanged() { kr.layoutGen++ } function onLayoutsChanged() { kr.layoutGen++ } }
     readonly property bool arranged: (kr.settings, kr.layoutGen, kr.kind === "layout" && ThemeBackend.hasLayoutOverride(kr.key))
 
     edited: {

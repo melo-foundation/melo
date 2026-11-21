@@ -545,6 +545,7 @@ Item {
                                 required property int index
                                 required property var model
                                 readonly property var item: placeholder ? null : secCol.items[index]
+                                videoId: item && item.track ? item.track.id : ""
                                 width: rowGrid.cellW
                                 placeholder: model.placeholder === true
                                 num: secCol.songRows ? index + 1 : 0
@@ -586,6 +587,7 @@ Item {
                                 width: view.cellW
                                 height: GridUi.cellHFor(view.cellW)
                                 MediaTile {
+                                    videoId: cell.item && cell.item.track ? cell.item.track.id : ""
                                     anchors.fill: parent
                                     anchors.leftMargin: Theme.gap(4); anchors.rightMargin: Theme.gap(4)
                                     anchors.bottomMargin: Theme.gap(8)
@@ -758,6 +760,7 @@ Item {
             width: grid.cellWidth
             height: grid.cellHeight
             MediaTile {
+                videoId: lcell.item && lcell.item.track ? lcell.item.track.id : ""
                 anchors.fill: parent
                 anchors.leftMargin: Theme.gap(4); anchors.rightMargin: Theme.gap(4)
                 anchors.bottomMargin: Theme.gap(8)
@@ -802,6 +805,7 @@ Item {
             required property int index
             required property var model
             readonly property var item: placeholder ? null : view.listItems[index]
+            videoId: item && item.track ? item.track.id : ""
             width: Math.max(0, moreList.width - Theme.mainScrollGutter)
             placeholder: model.placeholder === true
             seed: index + 1

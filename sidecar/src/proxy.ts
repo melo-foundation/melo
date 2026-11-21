@@ -21,3 +21,23 @@ export function setUpFetch(env: NodeJS.ProcessEnv = process.env): boolean {
     return false;
   }
 }
+
+let kept: typeof fetch | null | undefined;
+/** A fetch whose connection stays open 2 minutes between requests, through the proxy when one is set.
+ *  jsdom's undici fetch: its dispatchers are refused by Node's own fetch. Null when undici will not load. */
+export function keptAliveFetch(env: NodeJS.ProcessEnv = process.env): typeof fetch | null {
+  if (kept !== undefined) return kept;
+  const httpsProxy = env.HTTPS_PROXY || env.https_proxy, httpProxy = env.HTTP_PROXY || env.http_proxy;
+  const keep = { keepAliveTimeout: 120_000, keepAliveMaxTimeout: 600_000, maxHeaderSize };
+  try {
+    const fromJsdom = createRequire(createRequire(import.meta.url).resolve("jsdom"));
+    const { Agent, EnvHttpProxyAgent, fetch: undiciFetch } = fromJsdom("undici");
+    const dispatcher = httpsProxy || httpProxy
+      ? new EnvHttpProxyAgent({ httpProxy, httpsProxy, noProxy: env.NO_PROXY || env.no_proxy, ...keep })
+      : new Agent(keep);
+    kept = ((url: any, init?: any) => undiciFetch(url, { ...init, dispatcher })) as typeof fetch;
+  } catch {
+    kept = null;
+  }
+  return kept;
+}

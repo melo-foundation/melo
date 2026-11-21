@@ -243,6 +243,35 @@ private slots:
         QCOMPARE(next.urlFor(QStringLiteral("hifi"), 2, 216, 135), QStringLiteral("image://preview/") + key);
     }
 
+    // a theme's values are resolved again only when what they read moves: another
+    // theme's save or rename, an edit or a pick leaves its key cached; Hi-Fi costs 46-91 ms
+    void aKeyIsResolvedOnceUntilItsThemeMoves() {
+        themes_->setActive(QStringLiteral("modern"));
+        const QString hifi = store_->key(QStringLiteral("hifi"), 1, 0, 0);
+        const int n = store_->resolvedCount();
+        QCOMPARE(store_->key(QStringLiteral("hifi"), 1, 0, 0), hifi);
+        QCOMPARE(store_->resolvedCount(), n);
+        // an edit, a pick, an arrangement, another theme saved and renamed
+        themes_->setPaletteColor(QStringLiteral("card"), QStringLiteral("#00ffff"));
+        themes_->pickColour(QStringLiteral("dark"), QStringLiteral("rose"));
+        QVariantMap doc = themes_->layoutDoc(QStringLiteral("centre"));
+        doc[QStringLiteral("centreScrub")] = QStringLiteral("edge");
+        themes_->setLayoutOverride(QStringLiteral("barNp"), doc);
+        const QString other = themes_->saveThemeAs(QStringLiteral("Other"), {});
+        QVERIFY(!other.isEmpty());
+        themes_->renameTheme(other, QStringLiteral("Other 2"));
+        QCOMPARE(store_->key(QStringLiteral("hifi"), 1, 0, 0), hifi);
+        QCOMPARE(store_->resolvedCount(), n);
+        // the profile's size is in every tile
+        const double was = settings_->uiGet(QStringLiteral("uiScale"), 1.0).toDouble();
+        settings_->uiSet(QStringLiteral("uiScale"), was + 0.25);
+        store_->key(QStringLiteral("hifi"), 1, 0, 0);
+        QCOMPARE(store_->resolvedCount(), n + 1);
+        settings_->uiSet(QStringLiteral("uiScale"), was);
+        QCOMPARE(store_->key(QStringLiteral("hifi"), 1, 0, 0), hifi);
+        themes_->setActive(QStringLiteral("modern"));
+    }
+
     // a tile is the theme as saved: an edit moves no key, a save does
     void anEditMovesNoKeyASaveDoes() {
         themes_->setActive(QStringLiteral("modern"));

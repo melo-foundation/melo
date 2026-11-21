@@ -249,6 +249,24 @@ function metadataFile(raw) {
     return out("The replacement didn't go through.", "", true)
 }
 
+// Add video…: the file the person picked
+function localVideo(raw) {
+    const s = String(raw || "")
+    if (/file not found/i.test(s)) return out("That file can't be found.", "")
+    if (/not a video file/i.test(s)) return out("That isn't a video file.", "")
+    if (/cannot be read/i.test(s)) return out("That file can't be read.", "")
+    return out("The video wasn't added.", "", true)
+}
+
+// Auto sync: avsync::Match.error, "track: " before the track's own decode failing
+function videoSync(raw) {
+    const s = String(raw || "")
+    if (s === "no audio") return out("The video has no sound to sync by. Set the delay by hand.", "")
+    if (s === "no match") return out("The video's sound doesn't match the track. Set the delay by hand.", "")
+    if (/^track: /.test(s)) return out("The track's audio didn't load. " + CONNECTION, "retry")
+    return out("Auto sync failed.", "retry", true)
+}
+
 function metadataLink(raw) {
     const s = String(raw || "")
     if (/not a YouTube link/i.test(s)) return out("That isn't a YouTube link.", "")

@@ -946,6 +946,7 @@ Item {
                 width: cardGrid.cellWidth
                 height: cardGrid.cellHeight
                 MediaTile {
+                    videoId: card.model.videoId || ""
                     id: tile
                     anchors.fill: parent
                     anchors.leftMargin: Theme.gap(4); anchors.rightMargin: Theme.gap(4)

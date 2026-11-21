@@ -117,6 +117,7 @@ static void onQuitSignal(int sig) {
 #include "PortalDialog.h"
 #include "LogFile.h"
 #include "ContextMenuGuard.h"
+#include "PopupSizeGuard.h"
 #include "UiActivity.h"
 #include "DragOutcome.h"
 #ifndef Q_OS_WIN
@@ -423,6 +424,8 @@ int main(int argc, char** argv) {
     QGuiApplication app(argc, argv);
     ContextMenuGuard contextMenuGuard;
     app.installEventFilter(&contextMenuGuard);
+    PopupSizeGuard popupSizeGuard;
+    app.installEventFilter(&popupSizeGuard);
     app.setApplicationName("melo");
     app.setApplicationVersion(QStringLiteral(MELO_VERSION));   // project(VERSION) in CMakeLists.txt
 #ifdef Q_OS_UNIX
@@ -703,6 +706,23 @@ int main(int argc, char** argv) {
     PlaybackCoordinator coordinator(&engine, &sidecar, &playerState,
                                     &queueModel, &suggestionsModel, &settings);
     coordinator.setTrackExtras([&library](const QString& id) { return library.albumOf(id); });
+    coordinator.setTrackVideo([&library](const QString& id) {
+        const LibraryStore::Video v = library.videoFor(id);
+        return PlaybackCoordinator::TrackVideo{v.path, v.offsetMs / 1000.0, v.linked, library.audioUrlFor(id)};
+    });
+    QObject::connect(&library, &LibraryStore::videoSourceChanged, &coordinator, &PlaybackCoordinator::videoSourceChanged);
+    // an auto sync's answer is the delay until it is nudged, whether or not its row is still open
+    QObject::connect(&coordinator, &PlaybackCoordinator::videoSyncDone, &library,
+                     [&library](const QString& id, bool ok, int ms, const QString&) { if (ok) library.setVideoOffset(id, ms); });
+    QObject::connect(&library, &LibraryStore::videoOffsetChanged, &engine,
+                     [&engine](const QString& id, int ms) { engine.setVideoOffset(id, ms / 1000.0); });
+    {   // a video download takes the picture as Now Playing asks for it
+        const auto format = [&library, &settings, &engine] {
+            library.setVideoDownloadFormat(settings.uiGet("videoQuality", 720).toInt(), engine.videoCodecs());
+        };
+        format();
+        QObject::connect(&settings, &SettingsStore::changed, &library, format);
+    }
     WindowController windowCtl;
 #ifdef Q_OS_WIN
     themeStore.setOsReducedTransparency(windowCtl.osReducedTransparency());

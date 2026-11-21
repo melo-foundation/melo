@@ -32,6 +32,12 @@ export interface LibraryTrack {
   artists?: string[];
   /** When the channel backfill had its answer for this entry (found or gone); never asked again. */
   channelChecked?: number;
+  /** The downloaded picture, in <downloadPath>/video/. */
+  videoFile?: string;
+  /** A video file the person linked; played in place of YouTube's, never copied. */
+  localVideo?: string;
+  /** Audio delay against localVideo, ms; positive plays the audio later. */
+  videoOffsetMs?: number;
 }
 
 export interface LibraryPlaylist {
@@ -57,6 +63,7 @@ export function initLibrary(dlPath: string): void {
   mkdirSync(downloadPath, { recursive: true });
   mkdirSync(join(downloadPath, "thumbs"), { recursive: true });
   mkdirSync(join(downloadPath, "albumart"), { recursive: true });
+  mkdirSync(join(downloadPath, VIDEO_DIR), { recursive: true });
   library = loadLibrary();
   validateDownloads();
 }
@@ -120,6 +127,10 @@ function validateDownloads(): void {
         track.fileName = undefined;
         changed = true;
       }
+    }
+    if (track.videoFile && !existsSync(join(downloadPath, VIDEO_DIR, track.videoFile))) {
+      delete track.videoFile;
+      changed = true;
     }
   }
   if (changed) saveLibrary();
@@ -192,6 +203,8 @@ export function removeTrack(videoId: string, deleteFile: boolean): boolean {
   if (deleteFile && track.downloaded && track.fileName) {
     try { unlinkSync(join(downloadPath, track.fileName)); } catch { /* ignore */ }
   }
+  if (deleteFile && track.videoFile)
+    try { unlinkSync(join(downloadPath, VIDEO_DIR, track.videoFile)); } catch { /* already gone */ }
 
   if (track.thumbnailFile) {
     try { unlinkSync(join(downloadPath, "thumbs", track.thumbnailFile)); } catch { /* ignore */ }
@@ -210,7 +223,7 @@ export function removeTrack(videoId: string, deleteFile: boolean): boolean {
 }
 
 // Download queue — max 3 concurrent
-const downloadQueue: Array<{ videoId: string; cookieArgsFn: () => Promise<string[]>; resolve: (ok: boolean) => void }> = [];
+const downloadQueue: Array<{ run: () => Promise<boolean>; resolve: (ok: boolean) => void }> = [];
 let activeDownloads = 0;
 const MAX_CONCURRENT = 3;
 
@@ -218,7 +231,7 @@ function processQueue(): void {
   while (activeDownloads < MAX_CONCURRENT && downloadQueue.length > 0) {
     const job = downloadQueue.shift()!;
     activeDownloads++;
-    doDownload(job.videoId, job.cookieArgsFn).then(
+    job.run().then(
       (ok) => { activeDownloads--; job.resolve(ok); processQueue(); },
       () => { activeDownloads--; job.resolve(false); processQueue(); },
     );
@@ -233,7 +246,7 @@ export function downloadError(videoId: string): string {
 
 export function downloadTrack(videoId: string, cookieArgsFn: () => Promise<string[]>): Promise<boolean> {
   return new Promise((resolve) => {
-    downloadQueue.push({ videoId, cookieArgsFn, resolve });
+    downloadQueue.push({ run: () => doDownload(videoId, cookieArgsFn), resolve });
     processQueue();
   });
 }
@@ -275,6 +288,118 @@ async function doDownload(videoId: string, cookieArgsFn: () => Promise<string[]>
     downloadErrors.set(videoId, String((err as Error)?.message ?? err).split("\n").slice(-3).join(" ").slice(0, 500));
     return false;
   }
+}
+
+export const VIDEO_DIR = "video";
+
+const YT_CODEC: Record<string, string[]> = { av1: ["av01"], vp9: ["vp09", "vp9"], h264: ["avc1"] };
+
+/** yt-dlp's format for the picture alone: the codecs in melo's order, at or under the height. */
+export function videoFormat(maxHeight: number, codecs: string[]): string {
+  const h = `[height<=${Math.max(144, Math.round(maxHeight) || 720)}]`;
+  const tags = codecs.flatMap((c) => YT_CODEC[c] ?? []);
+  return [...tags.map((t) => `bv${h}[vcodec^=${t}]`), `bv${h}`].join("/");
+}
+
+/** The audio, if it is not downloaded yet, then the picture as video/<id>.<ext>. */
+export function downloadVideo(videoId: string, cookieArgsFn: () => Promise<string[]>,
+                              maxHeight: number, codecs: string[]): Promise<boolean> {
+  return new Promise((resolve) => {
+    downloadQueue.push({ run: () => doDownloadVideo(videoId, cookieArgsFn, maxHeight, codecs), resolve });
+    processQueue();
+  });
+}
+
+async function doDownloadVideo(videoId: string, cookieArgsFn: () => Promise<string[]>,
+                               maxHeight: number, codecs: string[]): Promise<boolean> {
+  const track = library.tracks.find((t) => t.id === videoId);
+  downloadErrors.delete(videoId);
+  if (!track) { downloadErrors.set(videoId, "not in the library"); return false; }
+  if (!isSafeIdForPath(videoId) || videoId.startsWith("local-")) {
+    downloadErrors.set(videoId, "not a YouTube video"); return false;
+  }
+  if (!(await doDownload(videoId, cookieArgsFn))) return false;
+  const dir = join(downloadPath, VIDEO_DIR);
+  if (track.videoFile && existsSync(join(dir, track.videoFile))) return true;
+  try {
+    mkdirSync(dir, { recursive: true });
+    await ytdlp([
+        ...(await cookieArgsFn()),
+        "-f", videoFormat(maxHeight, codecs),
+        "-o", join(dir, `${videoId}.%(ext)s`),
+        "--no-warnings",
+        "--no-playlist",
+        `https://www.youtube.com/watch?v=${videoId}`,
+      ],
+      { timeout: 600000 },
+    );
+    const got = readdirSync(dir).find((f) => f.startsWith(videoId + ".") && !f.endsWith(".part") && !f.endsWith(".ytdl"));
+    if (!got) { downloadErrors.set(videoId, "yt-dlp finished without a file"); return false; }
+    track.videoFile = got;
+    saveLibrary();
+    return true;
+  } catch (err) {
+    console.error(`Video download failed for ${videoId}:`, err);
+    downloadErrors.set(videoId, String((err as Error)?.message ?? err).split("\n").slice(-3).join(" ").slice(0, 500));
+    return false;
+  }
+}
+
+// The downloaded audio goes and the track stays, streamed again; a file the person chose is not a download.
+export function removeAudioDownload(id: string): boolean {
+  const t = library.tracks.find((x) => x.id === id);
+  if (!t?.downloaded || t.ownFile || t.id.startsWith("local-")) return false;
+  if (t.fileName) try { unlinkSync(join(downloadPath, t.fileName)); } catch { /* already gone */ }
+  t.downloaded = false;
+  delete t.fileName;
+  saveLibrary();
+  return true;
+}
+
+export function removeVideoDownload(id: string): boolean {
+  const t = library.tracks.find((x) => x.id === id);
+  if (!t?.videoFile) return false;
+  try { unlinkSync(join(downloadPath, VIDEO_DIR, t.videoFile)); } catch { /* already gone */ }
+  delete t.videoFile;
+  saveLibrary();
+  return true;
+}
+
+// What GStreamer's usual plugins open; the picker offers the same list.
+export const VIDEO_EXTS = new Set([".mp4", ".m4v", ".mkv", ".webm", ".mov", ".avi", ".ogv", ".mpg", ".mpeg", ".ts", ".wmv", ".flv"]);
+
+/** Link a video file to an entry; it plays in place of YouTube's from its own place. */
+export function setLocalVideo(id: string, path: string): { ok: boolean; error?: string } {
+  const t = library.tracks.find((x) => x.id === id);
+  if (!t) return { ok: false, error: "not in the library" };
+  if (!path || !existsSync(path)) return { ok: false, error: "file not found" };
+  if (!VIDEO_EXTS.has(extname(path).toLowerCase())) return { ok: false, error: "not a video file" };
+  try { accessSync(path, fsConstants.R_OK); } catch { return { ok: false, error: "the file cannot be read" }; }
+  if (t.localVideo !== path) delete t.videoOffsetMs;
+  t.localVideo = path;
+  saveLibrary();
+  return { ok: true };
+}
+
+export function clearLocalVideo(id: string): boolean {
+  const t = library.tracks.find((x) => x.id === id);
+  if (!t?.localVideo) return false;
+  delete t.localVideo;
+  delete t.videoOffsetMs;
+  saveLibrary();
+  return true;
+}
+
+export const MAX_VIDEO_OFFSET_MS = 600000;
+
+/** The linked video's audio delay, whole ms within 10 minutes; 0 is stored as none. */
+export function setVideoOffset(id: string, ms: number): boolean {
+  const t = library.tracks.find((x) => x.id === id);
+  if (!t?.localVideo || !Number.isFinite(ms)) return false;
+  const v = Math.max(-MAX_VIDEO_OFFSET_MS, Math.min(MAX_VIDEO_OFFSET_MS, Math.round(ms)));
+  if (v) t.videoOffsetMs = v; else delete t.videoOffsetMs;
+  saveLibrary();
+  return true;
 }
 
 export function getDownloadedUrl(videoId: string): string | null {

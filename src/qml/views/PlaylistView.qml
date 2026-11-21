@@ -28,6 +28,12 @@ Item {
     // a YouTube Music album: "Artist · Album · 2013"
     property string playlistSubtitle: ""
     property bool loading: false
+    // the first rows' SponsorBlock ranges, asked as the list opens
+    function warmFirstRows() {
+        const ids = []
+        for (let i = 0; i < Math.min(plModel.count, 8); i++) ids.push(plModel.get(i).vid)
+        SponsorBlock.warm(ids)
+    }
     // the sidecar call; a test hands in its own
     property var rpc: (method, params, cb) => sidecar.rpc(method, params, cb)
     property bool syncing: false
@@ -273,7 +279,7 @@ Item {
         if ((v.contentHeight > 0 && v.contentHeight <= v.height) || v.atYEnd) loadMore()
     }
     onFetchingMoreChanged: if (!fetchingMore) Qt.callLater(maybeFillViewport)
-    onLoadingChanged: if (!loading) Qt.callLater(maybeFillViewport)
+    onLoadingChanged: if (!loading) { Qt.callLater(maybeFillViewport); warmFirstRows() }
 
     function playAt(index) {
         if (loading) return
@@ -645,6 +651,8 @@ Item {
                 id: ma
                 anchors.fill: parent
                 hoverEnabled: true
+                onContainsMouseChanged: if (containsMouse) SponsorBlock.hover(row.model.vid)
+                onPressed: SponsorBlock.press(row.model.vid)
                 acceptedButtons: Qt.LeftButton | Qt.RightButton
                 onClicked: (m) => {
                     if (row.model.placeholder === true) return
@@ -718,6 +726,7 @@ Item {
             height: grid.cellHeight
 
             MediaTile {
+                videoId: cell.model.vid || ""
                 selected: PlayerState.hasTrack && PlayerState.currentTrack.id === cell.model.vid
                 anchors.fill: parent
                 anchors.leftMargin: Theme.gap(4); anchors.rightMargin: Theme.gap(4)

@@ -8,7 +8,12 @@
 #include "SettingsStore.h"
 #include "VideoRequest.h"
 #include "LogClock.h"
+#include "AvSync.h"
 #include <cstdio>
+#include <QCoreApplication>
+#include <QPointer>
+#include <QThreadPool>
+#include <QUrl>
 
 #include <QDateTime>
 #include <memory>
@@ -762,6 +767,13 @@ QStringList PlaybackCoordinator::sponsorCategories() const {
 
 void PlaybackCoordinator::edgesChanged() {
     const SkipBounds::Bounds b = bounds();
+    // a start found before the deck has played anything: it starts there, nothing heard
+    if (!startHeld_ && !state_->loading() && b.start > startApplied_ + 0.05 && engine_->raiseStart(b.start)) {
+        std::fprintf(stderr, "[%9.1f] [edges] start raised to %.2f before first audio\n", meloLogMs(), b.start);
+        startApplied_ = b.start;
+        startSoughtAt_.start();
+        state_->setPosition(b.start);
+    }
     const QVariantList mid = SkipBounds::toVariant(b.mid);
     if (!currentTrackId_.isEmpty()) std::fprintf(stderr, "[%9.1f] [edges] %s start %.2f end %.2f, %d inside\n", meloLogMs(),
                  qPrintable(currentTrackId_), b.start, b.end, int(b.mid.size()));
@@ -1437,6 +1449,24 @@ void PlaybackCoordinator::requestVideo(const Track& t, bool incoming) {
     if (!state_->videoSupported()) return;
     // a plugin's video: true stream is decoded by its own audio deck (AudioEngine::setMuxedVideo)
     if (!t.source.isEmpty() && t.source != QLatin1String("youtube")) return;
+    // the track's own file needs no answer from anyone, offline too
+    if (const TrackVideo own = trackVideo_ ? trackVideo_(t.id) : TrackVideo{}; !own.path.isEmpty()) {
+        std::fprintf(stderr, "[%9.1f] [video] %s plays its %s video%s\n", meloLogMs(), qPrintable(t.id),
+                     own.linked ? "linked" : "downloaded", incoming ? " (next)" : "");
+        const QString url = QUrl::fromLocalFile(own.path).toString();
+        if (incoming) {
+            if (videoPrefetched_["videoId"].toString() == t.id) return;
+            ++videoPrefetchSeq_;
+            videoPrefetching_ = false;
+            videoPrefetched_ = {{"videoId", t.id}};
+            engine_->attachVideo(url, true, t.id, own.offsetSeconds);
+            return;
+        }
+        ++videoRequestSeq_;   // a stream answer still out is not this picture
+        state_->setVideoPending(false);
+        engine_->attachVideo(url, false, t.id, own.offsetSeconds);
+        return;
+    }
     if (t.id.startsWith(QLatin1String("local-"))) return;
     const QString videoId = ytIdOf(t);
     const QString trackId = t.id;
@@ -1465,12 +1495,13 @@ void PlaybackCoordinator::requestVideo(const Track& t, bool incoming) {
         }
         if (incoming) {
             if (prefetchSeq == videoPrefetchSeq_) videoPrefetching_ = false;
+            else return;   // superseded: the track's own file was prepared meanwhile
             if (!state_->videoWanted() || playGen_ != gen) return;
             videoPrefetched_ = {{"videoId", trackId}};
             if (o["ok"].toBool() && !o["still"].toBool()) engine_->attachVideo(o["url"].toString(), true, trackId);
             return;
         }
-        if (!state_->videoWanted() || playGen_ != gen || currentTrackId_ != trackId) {
+        if (!state_->videoWanted() || playGen_ != gen || currentTrackId_ != trackId || seq != videoRequestSeq_) {
             std::fprintf(stderr, "[%9.1f] [video] answer for %s dropped (wanted %d, same play %d, same track %d)\n",
                          meloLogMs(), qPrintable(videoId), int(state_->videoWanted()), int(playGen_ == gen),
                          int(currentTrackId_ == trackId));
@@ -1483,6 +1514,67 @@ void PlaybackCoordinator::requestVideo(const Track& t, bool incoming) {
     connect(c, &RpcCall::failed, this, [this, incoming, seq, prefetchSeq](int, const QString&) {
         if (!incoming && seq == videoRequestSeq_) state_->setVideoPending(false);
         if (incoming && prefetchSeq == videoPrefetchSeq_) videoPrefetching_ = false;
+    });
+}
+
+void PlaybackCoordinator::videoSourceChanged(const QString& id) {
+    if (id.isEmpty()) return;
+    if (videoPrefetched_["videoId"].toString() == id) {   // asked again at the switch
+        engine_->discardPendingVideo();
+        videoPrefetched_ = {};
+    }
+    if (id != currentTrackId_ || !state_->videoWanted() || state_->loading()) return;
+    const Track t = state_->currentTrack();
+    const TrackVideo own = trackVideo_ ? trackVideo_(id) : TrackVideo{};
+    // an import with nothing left to show lets its picture go; anything else keeps it until the new one's first frame
+    if (own.path.isEmpty() && (id.startsWith(QLatin1String("local-")) && t.youtubeId.isEmpty())) {
+        engine_->dropVideoDecks(true);
+        return;
+    }
+    requestVideo(t, false);
+}
+
+void PlaybackCoordinator::autoSyncVideo(const QString& id) {
+    const TrackVideo own = trackVideo_ ? trackVideo_(id) : TrackVideo{};
+    if (!own.linked || own.path.isEmpty()) { emit videoSyncDone(id, false, 0, QStringLiteral("no video")); return; }
+    if (syncing_.contains(id)) return;
+    syncing_.insert(id);
+    const bool playing = id == currentTrackId_ && !streamUrl_.isEmpty();
+    const double duration = playing ? engine_->duration() : state_->currentTrack().id == id ? state_->currentTrack().duration : 0;
+    const QString audio = !own.audioUrl.isEmpty() ? own.audioUrl : playing ? streamUrl_ : QString();
+    if (!audio.isEmpty()) { runAutoSync(id, audio, own.path, duration); return; }
+    // not playing and not downloaded: its stream, as a play would resolve it
+    auto* c = sidecar_->call("yt/getStream", {{"videoId", id}}, sidecar_->ytdlpTimeoutMs(60000));
+    connect(c, &RpcCall::finished, this, [this, id, path = own.path](const QJsonValue& r) {
+        const QJsonObject o = r.toObject();
+        if (!o["ok"].toBool() || o["url"].toString().isEmpty()) {
+            syncing_.remove(id);
+            emit videoSyncDone(id, false, 0, QStringLiteral("track: no stream"));
+            return;
+        }
+        runAutoSync(id, o["url"].toString(), path, o["duration"].toDouble());
+    });
+    connect(c, &RpcCall::failed, this, [this, id](int, const QString& msg) {
+        syncing_.remove(id);
+        emit videoSyncDone(id, false, 0, QStringLiteral("track: ") + msg);
+    });
+}
+
+// Decoding both sounds and lining them up takes about a second: a pool thread does it.
+void PlaybackCoordinator::runAutoSync(const QString& id, const QString& audio, const QString& video, double duration) {
+    std::fprintf(stderr, "[%9.1f] [video] auto sync for %s\n", meloLogMs(), qPrintable(id));
+    QPointer<PlaybackCoordinator> self(this);
+    const std::string a = audio.toStdString(), v = QUrl::fromLocalFile(video).toString().toStdString();
+    QThreadPool::globalInstance()->start([self, id, a, v, duration] {
+        const avsync::Match m = avsync::find(a, v, duration);
+        QMetaObject::invokeMethod(QCoreApplication::instance(), [self, id, m] {
+            if (!self) return;
+            self->syncing_.remove(id);
+            const int ms = int(std::lround(m.offset * 1000));
+            std::fprintf(stderr, "[%9.1f] [video] auto sync for %s: %s (score %.2f)\n", meloLogMs(), qPrintable(id),
+                         m.ok ? qPrintable(QStringLiteral("%1 ms").arg(ms)) : m.error.c_str(), m.score);
+            emit self->videoSyncDone(id, m.ok, m.ok ? ms : 0, QString::fromStdString(m.error));
+        }, Qt::QueuedConnection);
     });
 }
 

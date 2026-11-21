@@ -36,8 +36,12 @@ LibraryStore::LibraryStore(SidecarService* sidecar, SettingsStore* settings, QOb
     connect(sidecar_, &SidecarService::jobDone, this,
             [this](const QString& job, bool ok, const QJsonObject& result) {
         const QString id = result["videoId"].toString();
-        if (!id.isEmpty() && downloading_.remove(id)) rebuild();
-        if (!ok && job.startsWith(QLatin1String("dl")) && !id.isEmpty())
+        if (job.startsWith(QLatin1String("dlv"))) {
+            if (videoDownloading_.remove(id)) bumpVideo();
+        } else if (!id.isEmpty() && downloading_.remove(id)) rebuild();
+        if (!ok && job.startsWith(QLatin1String("dlv")) && !id.isEmpty())
+            emit videoDownloadFailed(id, result["error"].toString());
+        else if (!ok && job.startsWith(QLatin1String("dl")) && !id.isEmpty())
             emit downloadFailed(id, result["error"].toString());
     });
     // Art URLs depend on downloadPath/artPriority — but rebuild() RESETS the
@@ -104,6 +108,108 @@ void LibraryStore::applyLibrary(const QJsonObject& o) {
     }
     emit countsChanged();
     rebuild();
+    QHash<QString, QString> sources;
+    for (const auto& v : rawTracks_) {
+        const QJsonObject t = v.toObject();
+        const QString key = t["localVideo"].toString() + QLatin1Char('|') + t["videoFile"].toString();
+        if (key.size() > 1) sources.insert(t["id"].toString(), key);
+    }
+    QStringList moved;
+    for (auto it = sources.cbegin(); it != sources.cend(); ++it)
+        if (videoSources_.value(it.key()) != it.value()) moved << it.key();
+    for (auto it = videoSources_.cbegin(); it != videoSources_.cend(); ++it)
+        if (!sources.contains(it.key())) moved << it.key();
+    videoSources_ = std::move(sources);
+    if (!moved.isEmpty()) bumpVideo();
+    for (const QString& id : moved) emit videoSourceChanged(id);
+}
+
+LibraryStore::Video LibraryStore::videoFor(const QString& id) const {
+    const int i = trackAt(id);
+    if (i < 0) return {};
+    const QJsonObject t = rawTracks_[i].toObject();
+    const QString mine = t["localVideo"].toString();
+    if (!mine.isEmpty() && QFileInfo::exists(mine))
+        return {mine, true, t["videoOffsetMs"].toInt()};
+    const QString dl = settings_->downloadPath(), f = t["videoFile"].toString();
+    if (!dl.isEmpty() && !f.isEmpty() && !f.contains(QLatin1Char('/'))) {
+        const QString path = dl + QStringLiteral("/video/") + f;
+        if (QFileInfo::exists(path)) return {path, false, 0};
+    }
+    return {};
+}
+
+QString LibraryStore::audioUrlFor(const QString& id) const {
+    const int i = trackAt(id);
+    if (i < 0) return {};
+    const QJsonObject t = rawTracks_[i].toObject();
+    const QString dl = settings_->downloadPath(), f = t["fileName"].toString();
+    if (!t["downloaded"].toBool() || dl.isEmpty() || f.isEmpty()) return {};
+    const QString path = dl + QLatin1Char('/') + f;
+    return QFileInfo::exists(path) ? QUrl::fromLocalFile(path).toString() : QString();
+}
+
+QVariantMap LibraryStore::videoInfo(const QString& id) const {
+    const int i = trackAt(id);
+    if (i < 0) return {};
+    const QJsonObject t = rawTracks_[i].toObject();
+    const QString mine = t["localVideo"].toString();
+    const QString dl = settings_->downloadPath(), f = t["videoFile"].toString();
+    return { { "linked", !mine.isEmpty() },
+             { "linkedName", QFileInfo(mine).fileName() },
+             { "linkedAway", !mine.isEmpty() && !QFileInfo::exists(mine) },
+             { "downloaded", !f.isEmpty() && !dl.isEmpty() && QFileInfo::exists(dl + QStringLiteral("/video/") + f) },
+             { "downloading", videoDownloading_.contains(id) },
+             { "offsetMs", t["videoOffsetMs"].toInt() } };
+}
+
+void LibraryStore::downloadVideo(const QString& id) {
+    if (meloRefuseFromPlugin("Library.downloadVideo")) return;
+    if (id.isEmpty() || videoDownloading_.contains(id)) return;
+    videoDownloading_.insert(id);
+    bumpVideo();
+    auto* c = sidecar_->call("library/downloadVideo", {{"videoId", id}, {"maxHeight", videoHeight_},
+                                                       {"codecs", QJsonArray::fromStringList(videoCodecs_)}});
+    connect(c, &RpcCall::failed, this, [this, id](int, const QString&) {
+        if (videoDownloading_.remove(id)) bumpVideo();
+    });
+}
+
+void LibraryStore::deleteVideoDownload(const QString& id) {
+    if (meloRefuseFromPlugin("Library.deleteVideoDownload")) return;
+    sidecar_->call("library/removeVideoDownload", {{"videoId", id}});
+}
+
+void LibraryStore::setLocalVideo(const QString& id, const QString& path) {
+    if (meloRefuseFromPlugin("Library.setLocalVideo")) return;
+    auto* c = sidecar_->call("library/setLocalVideo", {{"videoId", id}, {"path", path}});
+    connect(c, &RpcCall::finished, this, [this, id](const QJsonValue& r) {
+        const QJsonObject o = r.toObject();
+        if (!o["ok"].toBool()) emit localVideoFailed(id, o["error"].toString());
+    });
+    connect(c, &RpcCall::failed, this, [this, id](int, const QString& msg) { emit localVideoFailed(id, msg); });
+}
+
+void LibraryStore::clearLocalVideo(const QString& id) {
+    if (meloRefuseFromPlugin("Library.clearLocalVideo")) return;
+    sidecar_->call("library/clearLocalVideo", {{"videoId", id}});
+}
+
+// The copy here changes at once (the picture moves while the sidecar saves);
+// no library/changed comes back, so the lists are never rebuilt for a nudge.
+void LibraryStore::setVideoOffset(const QString& id, int ms) {
+    if (meloRefuseFromPlugin("Library.setVideoOffset")) return;
+    const int i = trackAt(id);
+    if (i < 0) return;
+    QJsonObject t = rawTracks_[i].toObject();
+    if (t["localVideo"].toString().isEmpty()) return;
+    const int v = std::clamp(ms, -600000, 600000);
+    if (t["videoOffsetMs"].toInt() == v) return;   // a field losing focus commits what it shows
+    if (v) t["videoOffsetMs"] = v; else t.remove("videoOffsetMs");
+    rawTracks_[i] = t;
+    sidecar_->call("library/setVideoOffset", {{"videoId", id}, {"ms", v}});
+    emit videoOffsetChanged(id, v);
+    bumpVideo();
 }
 
 QString LibraryStore::displayTitle(const QJsonObject& t) {

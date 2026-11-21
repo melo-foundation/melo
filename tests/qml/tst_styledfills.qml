@@ -728,11 +728,18 @@ Rectangle {
             fill.colourA = "#ff0000"
             const prm = { speed: 0, scale: 1, angle: 90, colours: ["#0000ff"], fit: 1, own: { fit: 1 } }
             fill.params = prm
+            // a width change is grabbed once a frame has drawn the fill out to x
+            const drawnAt = (x) => {
+                waitForRendering(scene)
+                tryVerify(() => grabImage(scene).pixel(x, 120).a > 0, 3000, "the fill is drawn out to x " + x)
+            }
             scene.width = 120
+            drawnAt(60)
             const narrow = shot(0)
             compare(narrow.red(60, 1) > 230 && narrow.blue(60, 1) < 25, true, "top is the colour: " + narrow.pixel(60, 1))
             compare(narrow.blue(60, 238) > 230 && narrow.red(60, 238) < 25, true, "bottom is the last stop: " + narrow.pixel(60, 238))
             scene.width = 480
+            drawnAt(300)
             const wide = shot(0)
             // x stays inside the first 320px: the runner's window keeps its
             // starting size, and on Mesa the grab beyond it is transparent

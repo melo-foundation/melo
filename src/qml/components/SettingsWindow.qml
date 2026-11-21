@@ -1293,7 +1293,7 @@ Window {
                     // make it re-check.
                     value: {
                         const d1 = ThemeBackend.settings, d2 = ThemeBackend.palette
-                        const d3 = ThemeBackend.themes
+                        const d3 = ThemeBackend.themes, d4 = ThemeBackend.layoutsGen
                         if (!win.sectionDirty(parent.kind)) return "Theme"
                         return ThemeBackend.matchingPreset(parent.kind) || "Custom"
                     }

@@ -321,6 +321,36 @@ private slots:
         SourceDeck::joinAllTeardowns();
     }
 
+    // A start found after the load but before the first audio: the deck starts there, nothing before it plays.
+    void aStartRaisedBeforeTheFirstAudioIsWhereItStarts() {
+        const QString fixture = makeSeekFixture();
+        QVERIFY2(!fixture.isEmpty(), "could not create the WebM/Opus seek fixture");
+        auto eng = makeEngine();
+        eng->loadTrack(fixture, QStringLiteral("A"));
+        QVERIFY(eng->raiseStart(4.0));
+        QElapsedTimer t;
+        t.start();
+        while (eng->position() < 4.0 && t.elapsed() < 6000) {
+            QVERIFY2(eng->position() < 0.5, qPrintable(QStringLiteral("played %1 s before the start").arg(eng->position())));
+            QTest::qWait(10);
+        }
+        QTRY_VERIFY_WITH_TIMEOUT(eng->position() > 4.3, 3000);
+        // once it has played, the start is the coordinator's seek to make
+        QVERIFY(!eng->raiseStart(6.0));
+
+        eng->crossfadeTo(fixture, 1.0, QStringLiteral("B"));
+        QVERIFY(eng->raiseStart(6.0));
+        t.restart();
+        while (eng->position() < 6.0 && t.elapsed() < 6000) {
+            QVERIFY2(eng->position() < 0.5, qPrintable(QStringLiteral("faded in at %1 s").arg(eng->position())));
+            QTest::qWait(10);
+        }
+        QVERIFY(eng->position() >= 6.0);
+        QTRY_VERIFY_WITH_TIMEOUT(!eng->raiseStart(8.0), 3000);   // fading in: too late
+        eng.reset();
+        SourceDeck::joinAllTeardowns();
+    }
+
     // A sink that will not start gives way to the next one on the following track.
     void aSinkThatWillNotStartIsReplaced() {
         if (!have("fakeaudiosink")) QSKIP("fakeaudiosink missing");
@@ -965,6 +995,65 @@ private slots:
         QVERIFY(e.videoLeadSeconds() < 0);
         QVERIFY(e.videoPositionFor(0.0) >= 0.0);
         QVERIFY(std::abs(e.videoPositionFor(10.0) - (10.0 - out + 0.5)) < 1e-9);
+    }
+
+    // A linked video's audio delay: positive shows the picture that much further on.
+    void theAudioDelayShiftsTheVideoClock() {
+        AudioEngine e(queue_);
+        const double out = e.outputLatencySeconds();
+        QVERIFY(std::abs(e.videoPositionFor(10.0, 2.5) - (10.0 - out + 2.5)) < 1e-9);
+        QVERIFY(std::abs(e.videoPositionFor(10.0, -2.5) - (10.0 - out - 2.5)) < 1e-9);
+        QCOMPARE(e.videoPositionFor(1.0, -5.0), 0.0);
+    }
+
+    // The picture a playing deck shows follows its delay, set at attach and changed while it plays.
+    void theAudioDelayAppliesWhilePlaying() {
+        if (!have("vp8enc")) QSKIP("vp8enc missing");
+        const QString audio = makeSeekFixture(10);
+        const QString video = makeVideoFixture();
+        QVERIFY(!audio.isEmpty() && !video.isEmpty());
+        {
+            AudioEngine e(queue_);
+            e.setVideoWanted(true);
+            e.loadTrack(audio, QStringLiteral("A"));
+            QTRY_VERIFY_WITH_TIMEOUT(e.position() > 0.5, 5000);
+            e.attachVideo(video, false, QStringLiteral("A"), 3.0);
+            const auto shownNear = [&e](double offset) {
+                QElapsedTimer t; t.start();
+                while (t.elapsed() < 6000) {
+                    const VideoView v = e.videoView();
+                    const double want = e.videoPositionFor(e.position(), offset);
+                    if (v.main && std::abs(v.main->pts - want) < 0.2) return true;
+                    QTest::qWait(16);
+                }
+                return false;
+            };
+            QVERIFY(shownNear(3.0));
+            e.setVideoOffset(QStringLiteral("A"), 0.5);
+            QVERIFY(shownNear(0.5));
+            e.setVideoOffset(QStringLiteral("B"), 4.0);   // another track's: no change
+            QVERIFY(shownNear(0.5));
+        }
+        VideoDeck::joinAllTeardowns();
+    }
+
+    // The deck prepared for the next track starts at its delay, not at frame zero.
+    void aPreparedDeckStartsAtItsDelay() {
+        if (!have("vp8enc")) QSKIP("vp8enc missing");
+        const QString audio = makeSeekFixture(10);
+        const QString video = makeVideoFixture();
+        QVERIFY(!audio.isEmpty() && !video.isEmpty());
+        {
+            AudioEngine e(queue_);
+            e.setVideoWanted(true);
+            e.loadTrack(audio, QStringLiteral("A"));
+            e.attachVideo(video, true, QStringLiteral("B"), 4.0);
+            QTest::qWait(300);
+            e.loadTrack(audio, QStringLiteral("B"));
+            QTRY_VERIFY_WITH_TIMEOUT(e.videoView().main != nullptr, 5000);
+            QVERIFY2(e.videoView().main->pts > 3.5, qPrintable(QString::number(e.videoView().main->pts)));
+        }
+        VideoDeck::joinAllTeardowns();
     }
 
     // Video decks are made only while wanted, outlive "unwanted" until dropped,

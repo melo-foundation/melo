@@ -27,13 +27,16 @@ void ThemeStore::applySnapshot(const QVariantMap& s) {
         if (s.contains(QLatin1String(k))) patch[QLatin1String(k)] = s.value(QLatin1String(k));
         else clear << QLatin1String(k);
     }
+    const QString was = activeId_;
     activeId_ = s.value(QStringLiteral("from")).toString();
     patch[QStringLiteral("activeThemeId")] = activeId_;
+    // an arrangement put back is announced by the settings handler, as layoutsChanged
     settings_->uiApply(patch, clear);
     applyPalette();
     rebuildSettings();
     emit themeSwatchesChanged();
-    announceThemes();
+    // a step back to another theme moves what its presets and styles read
+    if (activeId_ != was) announceThemes();
 }
 static constexpr int kUndoDepth = 100;
 void ThemeStore::pushUndo() {
@@ -305,6 +308,31 @@ QVariantMap ThemeStore::themeSaved(const QString& id) const {
     }
     const QVariantMap r{{"palette", drawnPalette(raw, tints)}, {"settings", shiftedSettings(s.toVariantMap(), tints)}};
     return style ? withStyle(id, r, tints) : r;
+}
+QJsonArray ThemeStore::savedStamp(const QString& id) const {
+    const bool style = id.startsWith(QLatin1String("variant:"));
+    const QString tid = style ? activeId_ : id;
+    QJsonObject profile;
+    for (const char* p : {"size", "behaviour"})
+        for (const QString& k : keysFor(QLatin1String(p)))
+            if (mergedSettings_.contains(k)) profile[k] = QJsonValue::fromVariant(mergedSettings_[k]);
+    // its revisions and those of the themes it takes parts from stand for the
+    // documents: a stamp holding the documents kept every theme read
+    QJsonArray a{id, revsOf(tid), profile};
+    // the layouts its bars name
+    const QStringList bars = barsOf(tid);
+    for (int i = 0; i < 3; ++i) {
+        static const char* const kSlots[] = {"barMain", "barNp", "barMini"};
+        QString lid = bars.value(i);
+        if (lid.isEmpty()) lid = defaultSlotLayout(QLatin1String(kSlots[i]));
+        a.append(lid);
+        a.append(findPreset(QStringLiteral("layout"), lid));
+    }
+    if (style) {
+        const QStringList part = id.split(QLatin1Char(':'));
+        if (part.size() > 2) a.append(findPreset(part[1], part.mid(2).join(QLatin1Char(':'))));
+    }
+    return a;
 }
 QVariantMap ThemeStore::withStyle(const QString& id, QVariantMap r, const QJsonArray& tints) const {
     const int a = id.indexOf(QLatin1Char(':')), b = id.indexOf(QLatin1Char(':'), a + 1);

@@ -1,5 +1,6 @@
 #pragma once
 #include <QHash>
+#include <QJsonArray>
 #include <QImage>
 #include <QList>
 #include <QMutex>
@@ -68,6 +69,8 @@ public:
     // the held images let go; a shown one stays with what shows it
     Q_INVOKABLE void release();
     static constexpr const char* kProviderId = "preview";
+    // how many times a theme's values were resolved and hashed, for the tests
+    int resolvedCount() const { return resolved_; }
 
 signals:
     void generationChanged();
@@ -79,9 +82,11 @@ private:
     ThemeStore* themes_;
     QString dir_;
     QHash<QString, QString> index_;   // slotOf -> key of its image
-    // a theme's resolved values, hashed once until the themes change: a key is
-    // asked per tile per commit, and resolving costs ~0.75 ms
-    mutable QHash<QString, QByteArray> body_;
+    // a theme's resolved values, hashed once until what they are read from moves
+    // (ThemeStore::savedStamp) or its font resolves elsewhere: resolving Hi-Fi costs 46-91 ms
+    struct Body { QJsonArray stamp; QString family, font; QByteArray hash; };
+    mutable QHash<QString, Body> body_;
+    mutable int resolved_ = 0;
     QString qmlDir_;
     QHash<QString, QString> shipped_;   // key -> path of a tile that ships
     QString worn_;   // the active theme whose body last held its edits

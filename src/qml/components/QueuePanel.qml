@@ -464,6 +464,8 @@ Rectangle {
                     id: rowMa
                     anchors.fill: parent
                     hoverEnabled: true
+                    onContainsMouseChanged: if (containsMouse) SponsorBlock.hover(row.model.trackId || row.model.vid || row.model.videoId)
+                    onPressed: SponsorBlock.press(row.model.trackId || row.model.vid || row.model.videoId)
                     acceptedButtons: Qt.LeftButton | Qt.RightButton
                     onClicked: (m) => {
                         if (m.button === Qt.RightButton) {

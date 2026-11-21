@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, vi } from "vitest";
 import { createHash } from "node:crypto";
-import { clearSegmentCache, getSegments, lookupUrl, parseSegments } from "./sponsorblock";
+import { clearSegmentCache, getSegments, lookupUrl, parseSegments, warmSegments } from "./sponsorblock";
 
 const ID = "dQw4w9WgXcQ";
 const answer = [
@@ -103,5 +103,17 @@ describe("getSegments", () => {
     expect(await getSegments("plugin:track/1", f as any)).toEqual([]);
     expect(await getSegments("", f as any)).toEqual([]);
     expect(f).not.toHaveBeenCalled();
+  });
+});
+
+describe("warmSegments", () => {
+  it("asks each valid id once, at most twelve, and play then reads the cache", async () => {
+    const f = reply(200, answer);
+    const ids = [ID, ID, "bad", 5, ...Array.from({ length: 20 }, (_, i) => `abcdefghi${String(i).padStart(2, "0")}`)];
+    expect(warmSegments(ids, f as any)).toBe(12);
+    expect(f).toHaveBeenCalledTimes(12);
+    expect(await getSegments(ID, f as any)).toHaveLength(2);
+    expect(f).toHaveBeenCalledTimes(12);
+    expect(warmSegments("x", f as any)).toBe(0);
   });
 });

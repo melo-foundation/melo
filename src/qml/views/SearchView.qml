@@ -354,6 +354,8 @@ Item {
                 id: ma
                 anchors.fill: parent
                 hoverEnabled: true
+                onContainsMouseChanged: if (containsMouse) SponsorBlock.hover(row.model.isPlaylist ? "" : row.model.vid)
+                onPressed: SponsorBlock.press(row.model.isPlaylist ? "" : row.model.vid)
                 acceptedButtons: Qt.LeftButton | Qt.RightButton
                 onClicked: (m) => {
                     if (row.model.placeholder === true) return
@@ -427,6 +429,7 @@ Item {
             height: grid.cellHeight
 
             MediaTile {
+                videoId: cell.model.isPlaylist ? "" : (cell.model.vid || "")
                 selected: !cell.model.isPlaylist && PlayerState.hasTrack && PlayerState.currentTrack.id === cell.model.vid
                 anchors.fill: parent
                 anchors.leftMargin: Theme.gap(4); anchors.rightMargin: Theme.gap(4)

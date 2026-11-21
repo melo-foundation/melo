@@ -1,3 +1,4 @@
+#include <QDir>
 #include <QElapsedTimer>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -270,6 +271,71 @@ private slots:
         QVERIFY(!s.hasLargeArt(QStringLiteral("../thumbs/F")));
         QVERIFY(!s.hasLargeArt(QString()));
         cfg.remove();
+    }
+
+    // A track's picture: its linked file, else its downloaded one, else YouTube's;
+    // a file that is gone falls through, and the delay belongs to the linked file.
+    void theVideoPlaysFromTheLinkedFileThenTheDownload() {
+        QTemporaryDir dl, elsewhere;
+        QVERIFY(dl.isValid() && elsewhere.isValid());
+        QDir(dl.path()).mkpath(QStringLiteral("video"));
+        const auto touch = [](const QString& p) { QFile f(p); return f.open(QIODevice::WriteOnly); };
+        const QString down = dl.path() + QStringLiteral("/video/F5V5fxKVLXo.webm");
+        const QString mine = elsewhere.path() + QStringLiteral("/clip.mkv");
+        QVERIFY(touch(down) && touch(mine));
+        QFile cfg(dir_.path() + QStringLiteral("/settings.v2.json"));
+        QVERIFY(cfg.open(QIODevice::WriteOnly));
+        cfg.write(QJsonDocument(QJsonObject{{"downloadPath", dl.path()}}).toJson());
+        cfg.close();
+        SettingsStore settings(sidecar_);
+        QVERIFY(settings.loadLocal());
+        LibraryStore s(sidecar_, &settings);
+        QSignalSpy changed(&s, &LibraryStore::videoSourceChanged);
+
+        QJsonObject t = track("F5V5fxKVLXo", "A", "", 1, true);
+        t["videoFile"] = QStringLiteral("F5V5fxKVLXo.webm");
+        s.applyLibrary({{"tracks", QJsonArray{t}}, {"playlists", QJsonArray{}}});
+        QCOMPARE(s.videoFor("F5V5fxKVLXo").path, down);
+        QCOMPARE(s.videoFor("F5V5fxKVLXo").linked, false);
+        QCOMPARE(changed.count(), 1);
+
+        t["localVideo"] = mine;
+        t["videoOffsetMs"] = 1500;
+        s.applyLibrary({{"tracks", QJsonArray{t}}, {"playlists", QJsonArray{}}});
+        QCOMPARE(s.videoFor("F5V5fxKVLXo").path, mine);
+        QCOMPARE(s.videoFor("F5V5fxKVLXo").offsetMs, 1500);
+        QCOMPARE(changed.count(), 2);
+        QCOMPARE(changed.last().first().toString(), QStringLiteral("F5V5fxKVLXo"));
+        s.applyLibrary({{"tracks", QJsonArray{t}}, {"playlists", QJsonArray{}}});
+        QCOMPARE(changed.count(), 2);                  // the same source again is no change
+
+        QFile::remove(mine);                           // a drive that is away
+        QCOMPARE(s.videoFor("F5V5fxKVLXo").path, down);
+        QCOMPARE(s.videoFor("F5V5fxKVLXo").offsetMs, 0);
+        QFile::remove(down);
+        QVERIFY(s.videoFor("F5V5fxKVLXo").path.isEmpty());
+        QVERIFY(s.videoFor("nope").path.isEmpty());
+        cfg.remove();
+    }
+
+    // A nudge changes the delay at once and never rebuilds the lists.
+    void anOffsetNudgeKeepsTheLists() {
+        QTemporaryDir elsewhere;
+        const QString mine = elsewhere.path() + QStringLiteral("/clip.mp4");
+        { QFile f(mine); QVERIFY(f.open(QIODevice::WriteOnly)); }
+        LibraryStore s(sidecar_, settings_);
+        QJsonObject t = track("t1", "A", "", 1);
+        t["localVideo"] = mine;
+        s.applyLibrary({{"tracks", QJsonArray{t}}, {"playlists", QJsonArray{}}});
+        QSignalSpy resets(s.tracks(), SIGNAL(modelAboutToBeReset()));
+        QSignalSpy offset(&s, &LibraryStore::videoOffsetChanged);
+        s.setVideoOffset(QStringLiteral("t1"), -250);
+        QCOMPARE(s.videoFor("t1").offsetMs, -250);
+        QCOMPARE(offset.count(), 1);
+        QCOMPARE(offset.first().at(1).toInt(), -250);
+        QCOMPARE(resets.count(), 0);
+        s.setVideoOffset(QStringLiteral("t1"), 9999999);
+        QCOMPARE(s.videoFor("t1").offsetMs, 600000);
     }
 };
 

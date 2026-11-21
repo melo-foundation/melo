@@ -35,6 +35,14 @@ Item {
     // (host, x, y) -> one more row for the end of every menu, or null
     property var extraAct: null
     function menuItemCount() { return menuRepeater.count }
+    readonly property real rowH: Theme.sp(28)
+    function ruleH(a) { return a.rule === true ? Theme.gap(5) : 0 }
+    // the height from the list: a Column's is 0 until its next polish, after the window is shown
+    readonly property real listH: {
+        let h = 0
+        for (const a of (menuRepeater.model || [])) h += rowH + ruleH(a)
+        return h
+    }
     // A row's label sits between the same margins the row draws with, so it never
     // elides unless it is wider than the cap.
     function fitWidth(actionList) {
@@ -57,6 +65,8 @@ Item {
             const more = extraAct(host, x, y)
             if (more) actionList = actionList.concat([Object.assign({ rule: actionList.length > 0 }, more)])
         }
+        // no rows, no menu
+        if (!actionList || actionList.length === 0) return
         owner = owner_ === undefined ? null : owner_
         menuLayer.hostWin = host
         menuRepeater.model = actionList
@@ -158,7 +168,7 @@ Item {
         onWidthChanged: applyGlass()
         onHeightChanged: { if (visible) menuLayer.place(); applyGlass() }
         width: 200
-        height: menuColumn.implicitHeight + menuLayer.pad("top") + menuLayer.pad("bottom")
+        height: Math.max(1, menuLayer.listH + menuLayer.pad("top") + menuLayer.pad("bottom"))
 
         Surface {
             id: menuBox
@@ -195,10 +205,10 @@ Item {
                         readonly property bool isSub: modelData.sub === true
                         // a row may open a group: a hairline in a gap above it, as DropMenu
                         readonly property bool rule: modelData.rule === true
-                        readonly property real ruleH: rule ? Theme.gap(5) : 0
+                        readonly property real ruleH: menuLayer.ruleH(modelData)
                         readonly property Item frame: itemFrame
                         width: menuColumn.width
-                        height: Theme.sp(28) + ruleH
+                        height: menuLayer.rowH + ruleH
                         // the hairline is outside the row's frame and hit area, centred in its gap
                         Rectangle { objectName: "menuRule"; visible: itemRow.rule; width: parent.width; height: 1
                                     y: Math.floor((itemRow.ruleH - 1) / 2); color: Theme.menuRule }
@@ -218,7 +228,7 @@ Item {
                             objectName: "menuRowFrame"
                             y: itemRow.ruleH
                             width: parent.width
-                            height: Theme.sp(28)
+                            height: menuLayer.rowH
                             radius: Theme.radiusSm
                             role: itemMa.containsMouse ? "hover" : ""
                             InkText {

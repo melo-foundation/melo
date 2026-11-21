@@ -226,6 +226,7 @@ set(MELO_SOURCES
     src/media/ThumbImageProvider.cpp
     src/media/ThumbImageProvider.h
     src/core/PlaybackCoordinator.cpp
+    src/audio/AvSync.cpp
     src/core/SettingsStore.cpp
     src/core/LogFile.cpp
     src/core/ThemeStore.cpp
@@ -765,6 +766,12 @@ if(Qt6Test_FOUND)
     target_link_libraries(tst_contextmenuguard PRIVATE Qt6::Quick Qt6::Test)
     add_test(NAME contextmenuguard COMMAND tst_contextmenuguard)
     set_tests_properties(contextmenuguard PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+
+    add_executable(tst_popupsizeguard tests/cpp/tst_popupsizeguard.cpp)
+    target_include_directories(tst_popupsizeguard PRIVATE src/core)
+    target_link_libraries(tst_popupsizeguard PRIVATE Qt6::Gui Qt6::Test)
+    add_test(NAME popupsizeguard COMMAND tst_popupsizeguard)
+    set_tests_properties(popupsizeguard PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 
     # a drop outside every window told from Esc: the Wayland signal, the stub without it
     add_executable(tst_dragoutcome tests/cpp/tst_dragoutcome.cpp src/core/DragOutcome.cpp)
@@ -1712,6 +1719,12 @@ if(Qt6Test_FOUND)
     target_link_libraries(tst_videodeck PRIVATE Qt6::Core Qt6::Network Qt6::Test ${MELO_GST_LIB})
     add_test(NAME videodeck COMMAND tst_videodeck)
 
+    # Auto sync: a known shift between two sounds is found, through GStreamer too
+    add_executable(tst_avsync tests/cpp/tst_avsync.cpp src/audio/AvSync.cpp)
+    target_include_directories(tst_avsync PRIVATE src/audio)
+    target_link_libraries(tst_avsync PRIVATE Qt6::Core Qt6::Test ${MELO_GST_LIB})
+    add_test(NAME avsync COMMAND tst_avsync)
+
     add_executable(tst_queuemodel tests/cpp/tst_queuemodel.cpp src/core/QueueModel.h src/core/Track.h)
     target_include_directories(tst_queuemodel PRIVATE src/core)
     target_link_libraries(tst_queuemodel PRIVATE Qt6::Core Qt6::Gui Qt6::Qml Qt6::Test)
@@ -1737,6 +1750,7 @@ if(Qt6Test_FOUND)
         src/core/SuggestionsModel.h
         src/core/Track.h
         src/core/PlaybackCoordinator.cpp
+        src/audio/AvSync.cpp
         src/core/SettingsStore.cpp
         src/core/LogFile.cpp
         src/rpc/SidecarService.cpp
@@ -1775,6 +1789,7 @@ if(Qt6Test_FOUND)
         src/core/SuggestionsModel.h
         src/core/Track.h
         src/core/PlaybackCoordinator.cpp
+        src/audio/AvSync.cpp
         src/core/SettingsStore.cpp
         src/core/LogFile.cpp
         src/rpc/SidecarService.cpp
@@ -1811,6 +1826,7 @@ if(Qt6Test_FOUND)
         src/core/SuggestionsModel.h
         src/core/Track.h
         src/core/PlaybackCoordinator.cpp
+        src/audio/AvSync.cpp
         src/core/SettingsStore.cpp
         src/core/LogFile.cpp
         src/rpc/SidecarService.cpp
@@ -1845,6 +1861,7 @@ if(Qt6Test_FOUND)
         src/core/SuggestionsModel.h
         src/core/Track.h
         src/core/PlaybackCoordinator.cpp
+        src/audio/AvSync.cpp
         src/core/SettingsStore.cpp
         src/core/LogFile.cpp
         src/rpc/SidecarService.cpp
@@ -1880,6 +1897,7 @@ if(Qt6Test_FOUND)
         src/core/SuggestionsModel.h
         src/core/Track.h
         src/core/PlaybackCoordinator.cpp
+        src/audio/AvSync.cpp
         src/core/SettingsStore.cpp
         src/core/ThemeStore.cpp
         src/core/ThemeAssets.cpp src/core/PictureBake.cpp src/plugins/ZipReader.cpp src/plugins/ZipWriter.cpp
@@ -1924,6 +1942,7 @@ if(Qt6Test_FOUND)
         src/core/SuggestionsModel.h
         src/core/Track.h
         src/core/PlaybackCoordinator.cpp
+        src/audio/AvSync.cpp
         src/core/SettingsStore.cpp
         src/core/LogFile.cpp
         src/core/WindowController.h
@@ -1971,6 +1990,7 @@ if(Qt6Test_FOUND)
             src/core/SuggestionsModel.h
             src/core/Track.h
             src/core/PlaybackCoordinator.cpp
+            src/audio/AvSync.cpp
             src/core/SettingsStore.cpp
             src/core/LogFile.cpp
             src/core/WindowController.h
@@ -2025,6 +2045,7 @@ if(Qt6Test_FOUND)
         src/core/SuggestionsModel.h
         src/core/Track.h
         src/core/PlaybackCoordinator.cpp
+        src/audio/AvSync.cpp
         src/core/SettingsStore.cpp
         src/core/LogFile.cpp
         src/core/WindowController.h

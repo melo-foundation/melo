@@ -1389,7 +1389,8 @@ Window {
         (miniPlayer ? (miniHover.hovered || (miniQueueShown && mainHover.hovered))
                     : mainHover.hovered)
         || contextMenu.visible || metadataEditor.visible
-        || playlistFlyout.visible || channelFlyout.visible || promptDialog.visible || onboarding.visible
+        || playlistFlyout.visible || channelFlyout.visible || videoDelayFlyout.visible
+        || promptDialog.visible || onboarding.visible
     property bool effHovered: false
     onRawHoveredChanged: {
         if (rawHovered) {
@@ -2804,13 +2805,12 @@ Window {
                 // second edge beside the border's.
                 // ...and inside the page's own edge band, which the art and rows would cover
                 readonly property real rim: Theme.hasPage ? Theme.rimOf(pageGround.r) : 0
-                // its band from the parent's: a fill whose margins read its own height is an anchor loop
-                readonly property real bandTop: (mainShape.generation, parent.y, root.height, parent.mapToItem(null, 0, 0).y + rim)
-                readonly property real bandBottom: bandTop + parent.height - 2 * rim
-                anchors.fill: parent
+                // four anchors, not fill: fill re-sets the height with each margin, and these margins read it
+                anchors.left: parent.left; anchors.right: parent.right
+                anchors.top: parent.top; anchors.bottom: parent.bottom
                 anchors.topMargin: rim; anchors.bottomMargin: rim
-                anchors.leftMargin: Math.max(rim, root.shaped ? root.cutL(bandTop, bandBottom) : 0)
-                anchors.rightMargin: Math.max(rim, root.shaped ? root.cutR(bandTop, bandBottom) : 0)
+                anchors.leftMargin: Math.max(rim, root.shaped ? root.cutLOf(viewArea) : 0)
+                anchors.rightMargin: Math.max(rim, root.shaped ? root.cutROf(viewArea) : 0)
 
                 layer.enabled: root.pageFoot > 0
                 layer.effect: MultiEffect {
@@ -3527,10 +3527,14 @@ Window {
         nav: CreatorNav
         onVisibleChanged: if (!visible) contextMenu.subGone()
     }
+    VideoDelayFlyout {
+        id: videoDelayFlyout
+        onVisibleChanged: if (!visible) contextMenu.subGone()
+    }
     // and they go when the menu does
     Connections {
         target: contextMenu
-        function onSubClosed() { playlistFlyout.close(); channelFlyout.close() }
+        function onSubClosed() { playlistFlyout.close(); channelFlyout.close(); videoDelayFlyout.close() }
     }
     // Built when first opened: these two windows were half the QML JS heap, which
     // every GC walks, and melo collected several times a second while idle, each
@@ -3615,9 +3619,20 @@ Window {
         Portal.openFile("library-import", "Import audio files", "Audio",
                         ["*.mp3", "*.opus", "*.ogg", "*.webm", "*.m4a", "*.flac", "*.wav"], true)
     }
+    // Add video…: the file stays where it is; the library links it
+    property string videoPickFor: ""
+    readonly property var videoPatterns: ["*.mp4", "*.m4v", "*.mkv", "*.webm", "*.mov", "*.avi", "*.ogv",
+                                          "*.mpg", "*.mpeg", "*.ts", "*.wmv", "*.flv"]
+    function pickTrackVideo(id) {
+        root.videoPickFor = id
+        Portal.openFile("track-video", "Choose a video", "Video", root.videoPatterns, false)
+    }
     Connections {
         target: Portal
-        function onPicked(tag, paths) { if (tag === "library-import" && paths.length) root.importAndEdit(paths) }
+        function onPicked(tag, paths) {
+            if (tag === "library-import" && paths.length) root.importAndEdit(paths)
+            if (tag === "track-video" && paths.length && root.videoPickFor) Library.setLocalVideo(root.videoPickFor, paths[0])
+        }
     }
 
     // Shared by search rows and library rows. No "Play" entry (clicking the row plays).
@@ -3660,12 +3675,18 @@ Window {
                         act: (gx, gy) => playlistFlyout.openAt(contextMenu.hostWin || root, gx, gy, t, true) })
 
         if (inLibrary) {
+            const video = Library.videoInfo(t.id)
             if (!isDownloaded)
                 acts.push({ label: "Download", act: () => Library.download(t.id) })
+            if (!t.id.startsWith("local-") && !video.downloaded && !video.downloading)
+                acts.push({ label: "Download video", act: () => Library.downloadVideo(t.id) })
+            acts.push(video.linked ? { label: "Remove video", act: () => Library.clearLocalVideo(t.id) }
+                                   : { label: "Add video\u2026", act: () => root.pickTrackVideo(t.id) })
             acts.push({ label: "Edit Metadata", act: () => metadataEditor.openFor(t.id) })
             acts.push({ label: "Remove from Library", act: () => {
-                if (isDownloaded)
-                    promptDialog.confirmDialog("Delete the downloaded audio file too?",
+                if (isDownloaded || video.downloaded)
+                    promptDialog.confirmDialog(video.downloaded ? "Delete the downloaded files too?"
+                                                                : "Delete the downloaded audio file too?",
                         (del) => Library.removeTrack(t.id, del === true))
                 else
                     Library.removeTrack(t.id, false)
@@ -3724,6 +3745,19 @@ Window {
         const f = String(Settings.uiGet("videoFit", "fill"))
         const acts = []
         for (const e of Likes.menuEntries(PlayerState.currentTrack)) acts.push(e)
+        // the playing track's own video: a linked file, its delay
+        const cur = PlayerState.hasTrack && PlayerState.currentTrack ? PlayerState.currentTrack.id : ""
+        if (cur && Library.isInLibrary(cur)) {
+            const video = Library.videoInfo(cur)
+            const first = acts.length > 0
+            if (video.linked) {
+                acts.push({ label: "Audio delay", sub: true, rule: first,
+                            act: (gx, gy) => videoDelayFlyout.openAt(contextMenu.hostWin || root, gx, gy, cur) })
+                acts.push({ label: "Remove video", act: () => Library.clearLocalVideo(cur) })
+            } else {
+                acts.push({ label: "Add video\u2026", rule: first, act: () => root.pickTrackVideo(cur) })
+            }
+        }
         for (const h of [360, 480, 720, 1080])
             acts.push({ label: h + "p", check: q === h, rule: h === 360 && acts.length > 0,
                         act: () => Settings.uiSet("videoQuality", h) })
@@ -4115,6 +4149,13 @@ Window {
         function onDownloadFailed(videoId, error) {
             root.showError("download", "", ErrorText.download(error), { videoId: videoId, error: error },
                            () => Library.download(videoId))
+        }
+        function onVideoDownloadFailed(videoId, error) {
+            root.showError("download", "video", ErrorText.download(error), { videoId: videoId, error: error },
+                           () => Library.downloadVideo(videoId))
+        }
+        function onLocalVideoFailed(videoId, error) {
+            root.showError("localVideo", "", ErrorText.localVideo(error), { videoId: videoId, error: error })
         }
     }
     // a copy's result, until clicked away or 8 s on

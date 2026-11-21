@@ -454,6 +454,37 @@ private slots:
         QVERIFY(t && t->width == 160 && t->height == 90);
     }
 
+    // A linked video file usually carries its own sound: the deck shows its picture all the same.
+    void aFileWithItsOwnAudioShowsItsPicture() {
+        if (!have("opusenc") || !have("audiotestsrc")) QSKIP("opusenc missing");
+        const QString path = dir_.filePath("withaudio.webm");
+        const QString launch = QStringLiteral(
+            "webmmux name=m ! filesink location=\"%1\" "
+            "videotestsrc num-buffers=75 pattern=ball ! video/x-raw,width=160,height=90,framerate=25/1 "
+            "! vp8enc deadline=1 ! m. "
+            "audiotestsrc num-buffers=150 ! audio/x-raw,rate=48000,channels=2 ! opusenc ! m.").arg(path);
+        GError* err = nullptr;
+        GstElement* p = gst_parse_launch(launch.toUtf8().constData(), &err);
+        QVERIFY(p && !err);
+        gst_element_set_state(p, GST_STATE_PLAYING);
+        GstBus* bus = gst_element_get_bus(p);
+        GstMessage* m = gst_bus_timed_pop_filtered(bus, 10 * GST_SECOND, GstMessageType(GST_MESSAGE_EOS | GST_MESSAGE_ERROR));
+        QVERIFY(m && GST_MESSAGE_TYPE(m) == GST_MESSAGE_EOS);
+        gst_message_unref(m); gst_object_unref(bus);
+        gst_element_set_state(p, GST_STATE_NULL); gst_object_unref(p);
+
+        VideoDeck d(QUrl::fromLocalFile(path).toString().toStdString());
+        d.start();
+        double last = -1;
+        QElapsedTimer t; t.start();
+        for (double pos = 0; pos < 2.0 && t.elapsed() < 8000; ) {
+            if (auto f = d.frameAt(pos)) { last = f->pts; pos += 0.04; }
+            QTest::qWait(5);
+        }
+        QVERIFY2(last > 1.5, qPrintable(QString::number(last)));
+        QVERIFY(!d.failed());
+    }
+
     void cleanupTestCase() { VideoDeck::joinAllTeardowns(); }
 };
 

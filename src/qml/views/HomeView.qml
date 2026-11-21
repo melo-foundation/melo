@@ -950,6 +950,7 @@ Item {
             function undoFeedback() { view.undoFeedback("youtube", model.vid, noticeUndo) }
 
             MediaTile {
+                videoId: rcell.model.vid || ""
                 visible: rcell.notice.length === 0
                 anchors.fill: parent
                 anchors.leftMargin: Theme.gap(4); anchors.rightMargin: Theme.gap(4)

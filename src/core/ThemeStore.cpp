@@ -508,14 +508,19 @@ ThemeStore::ThemeStore(SettingsStore* settings, QObject* parent)
                 applyPalette();
             }
         }
-        // And a slot's arrangement, the same way. What draws a bar reads the
-        // override through a binding that re-runs when the layouts change; the
-        // overrides arrive with the settings after that binding has been
-        // evaluated, so themesChanged is what makes the bar read them.
+        // And a slot's arrangement, the same way: every write of one, an edit's,
+        // an undo's or the sidecar's, is announced here. Not as themesChanged:
+        // that re-keys every theme's tile, 90 ms a scrub change on Hi-Fi's alone.
         {
-            static QVariantList lastLayouts;
             const QVariantList over = storedEdits();
-            if (over != lastLayouts) { lastLayouts = over; syncInline(); announceThemes(); }
+            if (over != lastLayouts_ || !layoutsRead_) {
+                lastLayouts_ = over;
+                syncInline();
+                ++layoutsGen_;
+                emit layoutsChanged();
+                // the first is the settings' arrival: what reads the profile re-reads it
+                if (!layoutsRead_) { layoutsRead_ = true; announceThemes(); }
+            }
         }
     });
 }
@@ -2286,9 +2291,7 @@ void ThemeStore::applyPreset(const QString& kind, const QString& id) {
     if (!own.isEmpty()) settings_->uiApply(own, {});
     if (!recorded.isEmpty()) recordSettings(recorded);
     // A preset that names a slot's layout replaces what that slot draws. The
-    // slot's unsaved arrangement wins over the id it names, so it is cleared,
-    // through clearLayoutOverride so what reads a slot is told (themesChanged,
-    // which a patch does not send).
+    // slot's unsaved arrangement wins over the id it names, so it is cleared.
     for (const QLatin1String slot : { QLatin1String("barMain"), QLatin1String("barNp"), QLatin1String("barMini") })
         if (patch.contains(slot) && storedLayoutOverride(slot)) clearLayoutOverride(slot);
     // a player preset's centreScrub is each Centre slot's document's
@@ -2302,11 +2305,7 @@ void ThemeStore::applyPreset(const QString& kind, const QString& id) {
             doc[QStringLiteral("centreScrub")] = mode;
             bySlot[slot] = doc;
         }
-        if (!bySlot.isEmpty()) {
-            settings_->uiSetMany(editsPatch(bySlot));
-            syncInline();
-            announceThemes();
-        }
+        if (!bySlot.isEmpty()) settings_->uiSetMany(editsPatch(bySlot));   // the settings handler announces it
     }
 }
 
@@ -2742,16 +2741,12 @@ void ThemeStore::setLayoutOverride(const QString& slot, const QVariantMap& doc) 
     const QJsonObject o = QJsonObject::fromVariantMap(unwrapJs(doc).toMap());
     // the layout itself is no override
     const QVariantMap edit = sameJson(o, QJsonObject::fromVariantMap(layoutDoc(slotLayoutId(slot)))) ? QVariantMap{} : o.toVariantMap();
-    settings_->uiSetMany(editsPatch({{slot, edit}}));
-    syncInline();
-    announceThemes();   // what draws a document re-reads it
+    settings_->uiSetMany(editsPatch({{slot, edit}}));   // the settings handler announces it
 }
 void ThemeStore::clearLayoutOverride(const QString& slot) {
     EditStep step(this);
     // a removal never reaches the sidecar; empty reads as none
-    settings_->uiSetMany(editsPatch({{slot, QVariantMap{}}}));
-    syncInline();
-    announceThemes();
+    settings_->uiSetMany(editsPatch({{slot, QVariantMap{}}}));   // the settings handler announces it
 }
 
 bool ThemeStore::anyLayoutOverride() const {

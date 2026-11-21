@@ -40,6 +40,9 @@ public:
     bool seekTo(double seconds);
     std::optional<VideoFrame> frameAt(double position);
     bool hasFrame() const { return sawSample_.load(); }
+    // a linked video's audio delay, s: the picture shown is this far past the audio
+    void setOffset(double s) { offset_.store(s); }
+    double offset() const { return offset_.load(); }
     double builtMs() const { return builtMs_; }   // meloLogMs() when the deck was made
     // Seconds of audio frameAt() has asked past the newest picture this deck
     // could give (none, or over 0.5 s old); 0 while it keeps up or has ended.
@@ -99,6 +102,7 @@ private:
     std::atomic<bool> seekInFlight_{false};
     std::atomic<bool> seekRefused_{false}; // no more catch-up seeks once one is refused
     std::atomic<bool> sawSample_{false};
+    std::atomic<double> offset_{0};
     std::atomic<bool> firstFired_{false};
     std::function<void()> firstFrameCb_;
     std::atomic<double> seekSentMs_{0};    // meloLogMs() of the last sent seek until its first frame

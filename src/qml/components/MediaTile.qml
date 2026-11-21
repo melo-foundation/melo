@@ -20,6 +20,8 @@ Rectangle {
 
     // callers that track which tile the pointer is on
     readonly property alias hovered: tileMa.containsMouse
+    // the video a click plays, if any: its SponsorBlock ranges are asked ahead
+    property string videoId: ""
 
     signal clicked_(real sx, real sy)
     signal menu(real sx, real sy)
@@ -193,6 +195,8 @@ Rectangle {
         anchors.fill: parent
         hoverEnabled: true
         acceptedButtons: Qt.LeftButton | Qt.RightButton
+        onContainsMouseChanged: if (containsMouse && tile.videoId.length) SponsorBlock.hover(tile.videoId)
+        onPressed: if (tile.videoId.length) SponsorBlock.press(tile.videoId)
         onClicked: (m) => {
             if (tile.loading) return
             const p = tileMa.mapToItem(null, m.x, m.y)

@@ -21,6 +21,8 @@ const TITLES = {
     cookies: "Cookie import failed",
     tagging: "Tagging failed",
     metadata: "Metadata editor problem",
+    localVideo: "Add video failed",
+    videoSync: "Auto sync failed",
 }
 
 // `sub`: a cause, a code or a plugin id; never free text

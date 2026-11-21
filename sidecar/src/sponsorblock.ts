@@ -1,5 +1,6 @@
 // SponsorBlock segments for a video, from sponsor.ajay.app's hashed lookup.
 import { createHash } from "node:crypto";
+import { keptAliveFetch } from "./proxy";
 
 export const SB_API = "https://sponsor.ajay.app/api/skipSegments/";
 // every category with a time range; the UI picks which of them skip
@@ -61,7 +62,9 @@ export async function getSegments(videoId: string, fetchImpl: Fetch = fetch, now
   if (pending) return pending;
   const p = (async () => {
     try {
-      const res = await fetchImpl(lookupUrl(videoId), {
+      // one connection kept open: a new one per track cost ~100 ms
+      const get = (fetchImpl === fetch && keptAliveFetch()) || fetchImpl;
+      const res = await get(lookupUrl(videoId), {
         headers: { "User-Agent": "melo (https://github.com/melo-foundation/melo)" },
         signal: AbortSignal.timeout(TIMEOUT_MS),
       });
@@ -78,4 +81,13 @@ export async function getSegments(videoId: string, fetchImpl: Fetch = fetch, now
   inflight.set(videoId, p);
   void p.finally(() => inflight.delete(videoId));
   return p;
+}
+
+// a row, a card or the next tracks: asked ahead so the start is known by play
+const WARM_MAX = 12;
+export function warmSegments(videoIds: unknown, fetchImpl: Fetch = fetch): number {
+  if (!Array.isArray(videoIds)) return 0;
+  const ids = [...new Set(videoIds.filter((v): v is string => typeof v === "string" && VIDEO_ID.test(v)))].slice(0, WARM_MAX);
+  for (const id of ids) void getSegments(id, fetchImpl);
+  return ids.length;
 }

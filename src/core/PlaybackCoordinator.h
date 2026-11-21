@@ -52,6 +52,13 @@ public:
     // extra fields for plugins' trackChanged, by track id (the library's album)
     void setTrackExtras(std::function<QVariantMap(const QString& id)> fn) { trackExtras_ = std::move(fn); }
     void setInterceptOccupied(std::function<bool(const QString& action)> fn);
+    // a track's own video file: linked or downloaded, played in place of YouTube's (LibraryStore)
+    struct TrackVideo { QString path; double offsetSeconds = 0; bool linked = false; QString audioUrl; };
+    void setTrackVideo(std::function<TrackVideo(const QString& id)> fn) { trackVideo_ = std::move(fn); }
+    // a track's video file came, went or changed: the playing picture follows, the prepared one is dropped
+    void videoSourceChanged(const QString& id);
+    // the linked video's audio delay from its own sound; answers with videoSyncDone
+    Q_INVOKABLE void autoSyncVideo(const QString& id);
     void playBuiltin();
     void pauseBuiltin();
     void stopBuiltin();                                         // pauseBuiltin + seek(0)
@@ -171,6 +178,8 @@ signals:
     void seeked(double seconds);
     // radio/start failed; `reason` is the sidecar's line, for the log and a report
     void radioFailed(const QString& reason);
+    // autoSyncVideo's answer: the delay found, or why there is none ("no audio", "no match", ...)
+    void videoSyncDone(const QString& id, bool ok, int ms, const QString& error);
 
 private:
     enum class PlayIntent { UserSelect, Advance };
@@ -226,6 +235,9 @@ private:
     void flushWatchtime();
     void onVideoWantedChanged();
     void requestVideo(const Track& t, bool incoming);   // yt/getVideoStream, then attach
+    std::function<TrackVideo(const QString& id)> trackVideo_;
+    QSet<QString> syncing_;   // tracks with an auto sync running
+    void runAutoSync(const QString& id, const QString& audio, const QString& video, double duration);
 
     AudioEngine* engine_;
     SidecarService* sidecar_;

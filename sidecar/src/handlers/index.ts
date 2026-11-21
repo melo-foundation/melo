@@ -9,7 +9,7 @@ import * as lib from "../library";
 import * as meta from "../metadata";
 import { enrichTrack, splitMusicExtras } from "../tagging";
 import * as ly from "../lyrics";
-import { getSegments } from "../sponsorblock";
+import { getSegments, warmSegments } from "../sponsorblock";
 import * as wt from "../watchtime";
 import * as gc from "../guest-cookies";
 import { detectSilence, getCachedSilence, forgetSilence } from "../silence";
@@ -156,6 +156,8 @@ export function registerHandlers(): void {
                    allowAuto: loadSettings().lyricsAutoCaptions === true }));
   // SponsorBlock's ranges for a video, every category; [] when it has none or the lookup failed
   method("sponsorblock/segments", ({ videoId }) => getSegments(String(videoId ?? "")).then((segments) => ({ segments })));
+  // looked up ahead of a play, answered at once; the lookups land in the cache
+  method("sponsorblock/warm", ({ videoIds }) => ({ asked: warmSegments(videoIds) }));
   method("yt/getPlaylistTracks", ({ playlistId }) => st.fetchPlaylistTracks(playlistId));
   // a YouTube Music album page (MPRE…), whole; playlistId is the fallback
   method("yt/getAlbum", ({ browseId, playlistId }) => st.fetchAlbumTracks(browseId, playlistId ?? ""));
@@ -241,6 +243,37 @@ export function registerHandlers(): void {
     }
     return { jobId: id, count: ids.length };
   });
+  // the picture as well as the audio; maxHeight and codecs as yt/getVideoStream takes them
+  method("library/downloadVideo", ({ videoId, maxHeight, codecs }) => {
+    const id = jobId("dlv");
+    lib.downloadVideo(videoId, st.streamCookieArgs, Number(maxHeight) || 720, parseCodecs(codecs)).then((ok) => {
+      notify("job/done", { jobId: id, ok, result: { videoId, error: ok ? "" : lib.downloadError(videoId) } });
+      notify("library/changed", {});
+    });
+    return { jobId: id };
+  });
+  method("library/removeAudioDownload", ({ videoId }) => {
+    const ok = lib.removeAudioDownload(String(videoId ?? ""));
+    if (ok) notify("library/changed", {});
+    return { ok };
+  });
+  method("library/removeVideoDownload", ({ videoId }) => {
+    const ok = lib.removeVideoDownload(String(videoId ?? ""));
+    if (ok) notify("library/changed", {});
+    return { ok };
+  });
+  method("library/setLocalVideo", ({ videoId, path }) => {
+    const r = lib.setLocalVideo(String(videoId ?? ""), String(path ?? ""));
+    if (r.ok) notify("library/changed", {});
+    return r;
+  });
+  method("library/clearLocalVideo", ({ videoId }) => {
+    const ok = lib.clearLocalVideo(String(videoId ?? ""));
+    if (ok) notify("library/changed", {});
+    return { ok };
+  });
+  // no library/changed: a nudge must not rebuild the library's lists
+  method("library/setVideoOffset", ({ videoId, ms }) => ({ ok: lib.setVideoOffset(String(videoId ?? ""), Number(ms)) }));
   method("library/addPlaylist", ({ playlistId, title, thumbnail, tracks }) => {
     lib.addPlaylist(playlistId, title, thumbnail, tracks);
     notify("library/changed", {});
