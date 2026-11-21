@@ -699,14 +699,16 @@ Window {
             rows.push({ label: "Delete", act: () => ThemeBackend.deletePreset(kind, mine.id) })
         }
         rows.push({ label: "Export…", act: () => win.exportPreset(kind, StylePick.exportName(ThemeBackend, kind, current, title)) })
-        rows.push({ label: "Import…", act: () => Portal.openFile("preset-import", "Import preset", "Preset", ["*.json"], false) })
+        rows.push({ label: "Import…", act: () => Portal.openFile("preset-import", "Import preset", "Preset",
+                                                             kind === "layout" ? ["*.json", "*.melolayout"] : ["*.json"], false) })
         return rows
     }
     // the name the picked file gets inside, carried to Portal's answer
     property string presetExportName: ""
     function exportPreset(kind, name) {
         presetExportName = name
-        Portal.saveFile("preset-export:" + kind, "Export preset", name + ".json", "Preset", ["*.json"])
+        const sfx = ThemeBackend.presetSuffix(kind)
+        Portal.saveFile("preset-export:" + kind, "Export preset", name + sfx, "Preset", ["*" + sfx])
     }
     function fontFamilies() {
         const seen = {}, out = [{ value: "", label: "Red Hat Display", sub: "default" }]
@@ -836,7 +838,7 @@ Window {
         const out = []
         for (const k of Object.keys(ThemeBackend.palette || {}))
             // an invented ink says so in its name and belongs with the text
-            if (seen[k] === undefined && !/Ink$/.test(k)) out.push({ key: k, label: k })
+            if (seen[k] === undefined && !/Ink$/.test(k) && k.charAt(0) !== "~") out.push({ key: k, label: k })
         return out.sort((a, b) => a.key < b.key ? -1 : a.key > b.key ? 1 : 0)
     }
     readonly property var opacityModes: [ { value: "opaque", label: "Opaque" },
@@ -2190,6 +2192,10 @@ Window {
                            readonly property string themeLabel: "Import theme"
                            onClicked: Portal.openFile("theme-import", "Import theme",
                                "Theme", ["*.json", "*.melotheme"], false) }
+                    SBtn { visible: !ThemeBackend.activeBuiltIn; label: "Rename…"
+                           readonly property string themeScope: "settings.theme.rename"
+                           readonly property string themeLabel: "Rename theme"
+                           onClicked: AppearanceDraft.rename(ThemeBackend.activeId, winChoice) }
                     SBtn { visible: !ThemeBackend.activeBuiltIn
                            readonly property string themeScope: "settings.theme.delete"
                            readonly property string themeLabel: "Delete theme"

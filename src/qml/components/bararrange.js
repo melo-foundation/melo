@@ -7,14 +7,16 @@
 
 // A row's target band: down to its tall cells, across its rect (an edge
 // row, which overlaps others: across its cells less end flex spacers). An
-// edge row with no tall cell is a band at its pads; a plate is no target.
+// edge row with no tall cell is a band at its pads; a screen is no target.
 // `s` is the bar's scale (Theme.bar(1)).
 function rowBand(row, rowRect, cellRects, s) {
     if (!rowRect) return null
     const k = s || 1
     const cells = row.cells || []
     const edge = row.at === "bottom"
-    if (cells.length === 0 && row.role !== undefined) return null
+    // a screen (a row of fill panels with nothing in them) is no target
+    if (cells.length > 0 && cells.every(c => c.type === "panel" && c.h === "fill" && !(c.rows || []).some(r => (r.cells || []).length > 0)))
+        return null
     let y0 = Infinity, y1 = -Infinity, x0 = Infinity, x1 = -Infinity
     const rs = cellRects || []
     let first = 0, last = rs.length - 1
@@ -41,13 +43,72 @@ function rowBand(row, rowRect, cellRects, s) {
     return { x: x0, y: y0, width: x1 - x0, height: y1 - y0 }
 }
 
-// A drag's targets, taken once as it begins: per row its band, with the
-// dragged cell in it, and its gaps, without.
-function dragTargets(rows, rowRects, cellRects, from, s) {
+// ---- places: { p: [[r, c], ...], r, c }, as BarLayout's ----
+
+// the rows inside the panel at p (the document's at []), or null
+function rowsAt(rows, p) {
+    let cur = rows
+    for (const s of p || []) {
+        const row = cur ? cur[s[0]] : undefined, c = row ? (row.cells || [])[s[1]] : undefined
+        if (!c || c.type !== "panel") return null
+        cur = c.rows || []
+    }
+    return cur
+}
+function cellAt(rows, place) {
+    const rs = rowsAt(rows, place.p), row = rs ? rs[place.r] : undefined
+    return row ? ((row.cells || [])[place.c] || null) : null
+}
+// every row, depth first: a panel's rows right after the row holding it
+function flatRows(rows, p) {
+    const out = [], at = p || []
+    ;(rows || []).forEach((row, r) => {
+        out.push({ p: at, r: r, row: row })
+        ;(row.cells || []).forEach((c, i) => {
+            if (c.type === "panel") for (const e of flatRows(c.rows, at.concat([[r, i]]))) out.push(e)
+        })
+    })
+    return out
+}
+// flatRows, and each panel without rows as the row a drop makes in it: `open` its place
+function dragRows(rows, p) {
+    const out = [], at = p || []
+    ;(rows || []).forEach((row, r) => {
+        out.push({ p: at, r: r, row: row })
+        ;(row.cells || []).forEach((c, i) => {
+            if (c.type !== "panel") return
+            const q = at.concat([[r, i]])
+            if ((c.rows || []).length === 0) out.push({ p: q, r: 0, row: firstRow(), open: { p: at, r: r, c: i } })
+            else for (const e of dragRows(c.rows, q)) out.push(e)
+        })
+    })
+    return out
+}
+function firstRow() { return { height: 24, gap: 8, cells: [] } }
+function samePath(a, b) {
+    if (a.length !== b.length) return false
+    for (let i = 0; i < a.length; ++i) if (a[i][0] !== b[i][0] || a[i][1] !== b[i][1]) return false
+    return true
+}
+// p passes through the cell at place: a row inside it, at any depth
+function within(p, place) {
+    const q = place.p || [], n = q.length
+    return p.length > n && samePath(p.slice(0, n), q) && p[n][0] === place.r && p[n][1] === place.c
+}
+
+// A drag's targets, taken once as it begins, indexed as `flat` (flatRows):
+// per row its band, with the dragged cell in it, and its gaps, without. The
+// rows inside the dragged cell are no target.
+function dragTargets(flat, rowRects, cellRects, from, s) {
     const bands = [], gaps = []
-    for (let r = 0; r < rows.length; ++r) {
-        bands.push(rowBand(rows[r], rowRects[r], cellRects[r], s))
-        gaps.push(dropGaps(rowRects[r], cellRects[r] || [], from && from.r === r ? from.c : -1))
+    const fp = from ? from.p || [] : null
+    for (let k = 0; k < flat.length; ++k) {
+        const e = flat[k]
+        const b = from && within(e.p, from) ? null : rowBand(e.row, rowRects[k], cellRects[k], s)
+        if (b) b.depth = e.p.length
+        bands.push(b)
+        const own = from && from.r === e.r && samePath(e.p, fp)
+        gaps.push(dropGaps(rowRects[k], cellRects[k] || [], own ? from.c : -1))
     }
     return { bands: bands, gaps: gaps }
 }
@@ -66,18 +127,41 @@ function commitAction(after, base, hasOverride) {
     return "set"
 }
 
-// Take the cell at `from` out of its row and put `cell` at `at` (null: nowhere).
+// Take the cell at `from` ({p, r, c}) out of its row and put `cell` at `at`
+// ({p, r, i}; null: nowhere). The target row is found before the removal, so
+// `at` addresses the rows as they were. A cell never lands inside itself.
 // A centred cell keeps the centre within its row; leaving it, the neighbour takes it.
 function moveCell(rows, from, at, cell, mark) {
+    if (from && at && within(at.p || [], from)) return
     const c = JSON.parse(JSON.stringify(cell))
+    // a panel without rows takes the drop in a first row made for it
+    const ps = at && (at.p || []).length && at.r === 0 ? rowsAt(rows, at.p) : null
+    if (ps && ps.length === 0 && (!from || cellAt(rows, from))) {
+        const last = at.p[at.p.length - 1]
+        cellAt(rows, { p: at.p.slice(0, -1), r: last[0], c: last[1] }).rows = [firstRow()]
+    }
+    const ts = at ? rowsAt(rows, at.p) : null, target = ts && ts[at.r] ? ts[at.r].cells || (ts[at.r].cells = []) : null
+    const fs = from ? rowsAt(rows, from.p) : null
+    // a place that leads nowhere moves nothing
+    if ((at && !target) || (from && !(fs && fs[from.r] && fs[from.r].cells))) return
     if (from) {
-        const cells = rows[from.r].cells
+        const cells = fs[from.r].cells
         const was = cells[from.c] && cells[from.c].centre === true
         cells.splice(from.c, 1)
-        if (was && at && at.r === from.r) c.centre = true
+        if (was && cells === target) c.centre = true
         else if (was && cells.length) cells[Math.min(from.c, cells.length - 1)].centre = true
     }
-    if (at) { if (mark) c._drag = true; rows[at.r].cells.splice(at.i, 0, c) }
+    if (target) { if (mark) c._drag = true; target.splice(at.i, 0, c) }
+}
+
+// A flex cell put in panels at path p: each panel round it sized by its rows
+// (no w, no flex) takes its flex, else the cell would be 0 wide.
+function flexUp(rows, p, cell) {
+    if (!cell || !(cell.flex > 0)) return
+    for (let n = 1; n <= p.length; ++n) {
+        const s = p[n - 1], c = cellAt(rows, { p: p.slice(0, n - 1), r: s[0], c: s[1] })
+        if (c && c.type === "panel" && !(c.w > 0) && !(c.flex > 0)) c.flex = cell.flex
+    }
 }
 
 // The cell in flight: a copy, its centre left to the row it came from.
@@ -94,14 +178,18 @@ function distance(b, px, py) {
 }
 
 // The row a pointer means: the nearest band; between bands that both hold
-// it, the shorter. -1 with no band at all.
+// it, the shorter, then at one height the deeper (a panel's row over the row
+// holding the panel). -1 with no band at all.
 function targetRow(bands, px, py) {
-    let best = -1, bestD = Infinity, bestH = Infinity
+    let best = -1, bestD = Infinity, bestH = Infinity, bestDepth = -1
     for (let r = 0; r < bands.length; ++r) {
         const b = bands[r]
         if (!b) continue
-        const d = distance(b, px, py) + (b.bias || 0)
-        if (d < bestD - 0.5 || (Math.abs(d - bestD) <= 0.5 && b.height < bestH)) { best = r; bestD = d; bestH = b.height }
+        const d = distance(b, px, py) + (b.bias || 0), depth = b.depth || 0
+        const tie = Math.abs(d - bestD) <= 0.5, sameH = Math.abs(b.height - bestH) <= 0.5
+        if (d < bestD - 0.5 || (tie && ((!sameH && b.height < bestH) || (sameH && depth > bestDepth)))) {
+            best = r; bestD = d; bestH = b.height; bestDepth = depth
+        }
     }
     return best
 }

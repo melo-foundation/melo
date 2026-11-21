@@ -230,30 +230,49 @@ Item {
     function cellRect(rowIndex, cellIndex, target) {
         const r = rep().itemAt(rowIndex); return r ? r.cellRect(cellIndex, target) : null
     }
+    // A place: { p: [[r, c], ...], r, c }, the panels from the top by row and
+    // cell index, then the row and cell inside the last one
+    function rowAtPlace(p, r) {
+        let row = null, panel = null
+        for (const step of p || []) {
+            row = panel ? panel.rowAt(step[0]) : rowAt(step[0])
+            const c = row ? row.cellAt(step[1]) : null
+            panel = c && c.type === "panel" ? c.body : null
+            if (!panel) return null
+        }
+        return (panel ? panel.rowAt(r) : rowAt(r)) || null
+    }
+    function cellAtPlace(place) {
+        const row = rowAtPlace(place.p, place.r)
+        return row ? (row.cellAt(place.c) || null) : null
+    }
+    function cellRectAt(place, target) {
+        const c = cellAtPlace(place)
+        return c && c.shown ? c.mapToItem(target, 0, 0, c.width, c.height) : null
+    }
+    function rowRectAt(p, r, target) {
+        const row = rowAtPlace(p, r)
+        return row ? row.mapToItem(target, 0, 0, row.width, row.height) : null
+    }
+    // the first cell of the arrangement in force, depth first through panels, that pred takes
+    function findCell(pred) {
+        const r0 = rep()
+        let found = null
+        for (let i = 0; i < r0.count && !found; ++i) {
+            const r = r0.itemAt(i); if (!r) continue
+            r.eachCell(c => { if (pred(c)) { found = c; return true } return false })
+        }
+        return found
+    }
     // the arranger's preview cell (`_drag`), wherever it has landed in the rows
     function dragRect(target) {
-        const r0 = rep()
-        for (let i = 0; i < r0.count; ++i) {
-            const r = r0.itemAt(i); if (!r) continue
-            for (let j = 0; j < r.cellCount(); ++j) {
-                const c = r.cellAt(j)
-                if (c && c.doc._drag === true && c.shown) return c.mapToItem(target, 0, 0, c.width, c.height)
-            }
-        }
-        return null
+        const c = findCell(c => c.doc._drag === true && c.shown)
+        return c ? c.mapToItem(target, 0, 0, c.width, c.height) : null
     }
     function buttonRect(id, target) {
-        const r0 = rep()
-        for (let i = 0; i < r0.count; ++i) {
-            const r = r0.itemAt(i); if (!r) continue
-            for (let j = 0; j < (r.doc.cells || []).length; ++j) {
-                const c = r.cellAt(j)
-                if (c && c.type === "button" && c.shown && c.children[0].item) {
-                    const rr = c.children[0].item.rectOf(id, target); if (rr) return rr
-                }
-            }
-        }
-        return null
+        let rr = null
+        findCell(c => { if (c.type === "button" && c.shown && c.body) rr = c.body.rectOf(id, target); return rr !== null })
+        return rr
     }
     // The edge row's cell, if this arrangement has one: an "at: bottom" row is
     // the bar's whole height and lays its cells at the foot of it, so its cell
@@ -264,7 +283,8 @@ Item {
             for (let i = 0; i < r0.count; ++i) {
                 const r = r0.itemAt(i)
                 if (!r || !r.onEdge) continue
-                const c = r.cellAt(0)
+                let c = null
+                r.eachCell(x => { if (x.type === "panel") return false; c = x; return true })
                 if (!c || !c.shown) continue
                 const rc = c.mapToItem(target, 0, 0, c.width, c.height)
                 return Math.round(rc.y + rc.height)
@@ -275,27 +295,13 @@ Item {
     // and its distance from the bar's bottom edge is fixed for a given set of
     // rows. If that distance moves while the rows on screen have not, the bar
     // has changed size around the layout it is still showing.
+    function playCell() { return findCell(c => (c.type === "play" || c.type === "playdisc") && c.shown) }
     function transportRect(target) {
-        const r0 = rep()
-        for (let i = 0; i < r0.count; ++i) {
-            const r = r0.itemAt(i); if (!r) continue
-            for (let j = 0; j < (r.doc.cells || []).length; ++j) {
-                const c = r.cellAt(j)
-                if (c && (c.type === "play" || c.type === "playdisc") && c.shown)
-                    return c.mapToItem(target, 0, 0, c.width, c.height)
-            }
-        }
-        return null
+        const c = playCell()
+        return c ? c.mapToItem(target, 0, 0, c.width, c.height) : null
     }
     function transportCentreX(target) {
-        const r0 = rep()
-        for (let i = 0; i < r0.count; ++i) {
-            const r = r0.itemAt(i); if (!r) continue
-            for (let j = 0; j < (r.doc.cells || []).length; ++j) {
-                const c = r.cellAt(j)
-                if (c && (c.type === "play" || c.type === "playdisc") && c.shown) return c.mapToItem(target, c.width / 2, 0).x
-            }
-        }
-        return width / 2
+        const c = playCell()
+        return c ? c.mapToItem(target, c.width / 2, 0).x : width / 2
     }
 }

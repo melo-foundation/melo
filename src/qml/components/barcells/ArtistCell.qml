@@ -13,7 +13,7 @@ SkeletonText {
     shimmer: PlayerState.loading
     placeholderWidth: 80; barHeight: 9
     text: PlayerState.hasTrack ? PlayerState.trackChannel : ""
-    ink: host.ink.length > 0 ? host.ink : "textDim"
+    ink: host.inkOr("textDim")
     font { pixelSize: Theme.fs(host.doc.size || 11); family: Theme.fontFamily; weight: Theme.weightBase }
     TextMetrics { id: metrics; font: artist.font; text: artist.text }
 }

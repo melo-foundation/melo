@@ -164,6 +164,8 @@ Rectangle {
     function buttonRect(id, target) { return shownItem ? shownItem.buttonRect(id, target) : null }
     function transportCentreX(target) { return shownItem ? shownItem.transportCentreX(target) : 0 }
     function cellRect(r, c, target) { return shownItem ? shownItem.cellRect(r, c, target) : null }
+    function cellRectAt(place, target) { const lay = shownItem as BarLayout; return lay ? lay.cellRectAt(place, target) : null }
+    function rowRectAt(p, r, target) { const lay = shownItem as BarLayout; return lay ? lay.rowRectAt(p, r, target) : null }
     function dragRect(target) { return shownItem ? shownItem.dragRect(target) : null }
     // for the arranger: the rows in force at this width, and whether they
     // are the document's narrow variant's

@@ -14,10 +14,14 @@ Item {
     property var doc: ({})
     // the ink the row asks its words to take, if it asks for one
     property string ink: ""
+    // the ink for words that default to `def`: the panel's, unless this cell's scope sets `def`
+    function inkOr(def) { return ink.length > 0 && !Theme.scopeHas(def, themeScope) ? ink : def }
     property var bar
     property var layout                   // the BarLayout, for its width
     readonly property string type: doc.type || "spacer"
     readonly property bool flex: (doc.flex || 0) > 0
+    // `h: "fill"`: as tall as its row
+    readonly property bool fills: doc.h === "fill"
     readonly property real flexWeight: doc.flex || 0
     readonly property bool centre: doc.centre === true
     readonly property real gap: doc.gap !== undefined ? doc.gap : -1   // -1: the row's
@@ -25,11 +29,14 @@ Item {
     // space before, so without this the last cell in a run cannot hold itself
     // off the end and a cell cannot push the next one away on its own
     readonly property real gapAfter: doc.gapAfter > 0 ? Number(doc.gapAfter) : 0
-    // built off the frame; ready when the item exists
-    readonly property bool ready: content.status === Loader.Ready
+    // built off the frame; ready when the item exists and says it is (a panel: its rows laid)
+    readonly property bool ready: content.status === Loader.Ready && (body === null || body.ready !== false)
+    // var: a PanelCell, which this file cannot name (see loadPanel)
+    readonly property var body: content.item
     // drawn at all: wide enough, and laid out by its row at least once
     readonly property bool shown: ready && (doc.minWidth === undefined || (layout ? layout.width : 0) >= doc.minWidth)
                                   && !(type === "button" && !doc.id)
+                                  && !(type === "panel" && body && !body.occupied)
     // positioned by its row at least once: until then it is not drawn, so
     // a new cell never sits at the edge for a frame. A cell outside a row —
     // the arranger's shelf — is placed by whoever holds it.
@@ -37,7 +44,12 @@ Item {
     // a Loader made synchronous completes its incubation at once
     // a Row content sizes itself at the next polish; forceLayout sizes it now
     function finish() {
+        // a Loader made synchronous mid-build drops setSource's properties: a panel loads again
+        const reload = type === "panel" && content.status !== Loader.Ready
+        if (reload) content.source = ""
         content.asynchronous = false
+        if (reload) loadPanel()
+        if (body && typeof body.finish === "function") body.finish()
         const row = content.item as Row
         if (row) row.forceLayout()
     }
@@ -73,7 +85,12 @@ Item {
         return m + ":" + (sec < 10 ? "0" : "") + sec
     }
 
-    Component.onCompleted: Theme.cellBuilds++
+    // by URL: PanelCell holds rows of BarCells, and a type cycle hangs the loader
+    function loadPanel() { content.setSource(Qt.resolvedUrl("barcells/PanelCell.qml"), { host: cell }) }
+    Component.onCompleted: {
+        Theme.cellBuilds++
+        if (type === "panel") loadPanel()
+    }
     Loader {
         id: content
         anchors.fill: parent
@@ -82,7 +99,8 @@ Item {
                        : type === "prev" || type === "play" || type === "playdisc" || type === "next" ? transportC
                        : type === "scrub" ? scrubC
                        : type === "elapsed" || type === "total" || type === "countdown" || type === "time" ? timesC
-                       : type === "button" ? buttonC : type === "volume" ? volumeC : spacerC
+                       : type === "button" ? buttonC : type === "volume" ? volumeC
+                       : type === "panel" ? null : spacerC
     }
 
     Component { id: thumbC;     ThumbCell     { host: cell } }

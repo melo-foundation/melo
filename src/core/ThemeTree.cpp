@@ -900,14 +900,12 @@ QJsonObject withLiterals(const QJsonObject& palette, const TintMap& tints) {
     }
     return out;
 }
-QStringList desktopKindsOf(const QJsonValue& entry) {
-    QStringList out;
-    visitEntry(entry, [&](const QJsonValue& c, const QJsonValue& g) {
-        const QString k = g.isObject() ? QString() : desktopKind(c.toString());
-        if (!k.isEmpty() && !out.contains(k)) out << k;
-        return QJsonValue(QJsonValue::Undefined);
+QJsonValue withDesktopColours(const QJsonValue& entry, const DesktopColour& desktop) {
+    return visitEntry(entry, [&](const QJsonValue& c, const QJsonValue& g) -> QJsonValue {
+        if (g.isObject() || !isDesktopColour(c.toString())) return QJsonValue(QJsonValue::Undefined);
+        const QString hex = desktop(c.toString());
+        return hex.isEmpty() ? QJsonValue(QJsonValue::Undefined) : QJsonValue(hex);
     });
-    return out;
 }
 QJsonValue followDesktop(const QJsonValue& entry, const QHash<QString, QString>& idByKind, const TintMap& tints) {
     return visitEntry(entry, [&](const QJsonValue& c, const QJsonValue& g) -> QJsonValue {
@@ -920,6 +918,20 @@ QJsonValue followDesktop(const QJsonValue& entry, const QHash<QString, QString>&
             ? QJsonObject{{"id", id}, {"l", 0}, {"c", 1}, {"h", 0}}
             : QJsonObject{{"id", id}, {"l", 0}, {"dc", 0}, {"hue", lchOf(t->colour).h}};
         return QJsonObject{{"colour", toHex(placeColour(ref, *t, 1))}, {"tint", ref}};
+    });
+}
+QJsonValue desktopAtZero(const QJsonValue& entry, const QHash<QString, QString>& colourById, const DesktopColour& desktop) {
+    return visitEntry(entry, [&](const QJsonValue& c, const QJsonValue& g) -> QJsonValue {
+        const QJsonObject r = g.toObject();
+        const auto to = colourById.constFind(r.value("id").toString());
+        if (!g.isObject() || to == colourById.constEnd()) return QJsonValue(QJsonValue::Undefined);
+        const bool zero = r.value("l").toDouble() == 0
+            && (r.contains("c") ? r.value("c").toDouble() == 1 && r.value("h").toDouble() == 0 : r.value("dc").toDouble() == 0);
+        const Rgb lit = parseHex(c.toString());
+        const double a = r.value("a").isDouble() ? r.value("a").toDouble() : lit.ok ? lit.a : 1;
+        const Rgb now = parseHex(desktop ? desktop(*to) : QString());
+        if (!zero || std::lround(a * 255) != std::lround((now.ok ? now.a : 1) * 255)) return QJsonValue(QJsonValue::Undefined);
+        return QJsonValue(*to);
     });
 }
 QString firstColour(const QJsonValue& e) {

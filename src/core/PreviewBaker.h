@@ -44,6 +44,9 @@ public:
     Q_INVOKABLE QVariantMap layoutDoc(const QString& id) const;
     Q_INVOKABLE QVariantMap layoutOverride(const QString&) const { return {}; }
     Q_INVOKABLE bool hasLayoutOverride(const QString&) const { return false; }
+    Q_INVOKABLE QString inlineKey(const QVariant& v) const;
+    Q_INVOKABLE void registerInline(const QVariant&) {}
+    Q_INVOKABLE void dropInlinePreviews() {}
 signals:
     void paletteChanged();
     void settingsChanged();

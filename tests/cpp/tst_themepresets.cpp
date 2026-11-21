@@ -128,40 +128,81 @@ private slots:
         QVERIFY(back["presets"].toObject()["colours"].toArray()[1].toObject()["tints"].toObject()["desktop-base"].isNull());
     }
 
-    // a stored list drops the desktop tints its preset takes away, unless edited or followed
-    void storedTintsDropTakenDesktopTints() {
-        const QJsonObject dark{{"tints", QJsonObject{{"desktop-base", QJsonValue::Null}, {"desktop-textSoft", QJsonValue::Null},
-                                                     {"desktop-border", QJsonValue::Null}, {"mine", QJsonValue::Null}}}};
-        const QJsonArray themeTints{QJsonObject{{"id", "desktop-textSoft"}, {"name", "Desktop soft text"}, {"colour", "system:textSoft"}}};
+    static QString desk(const QString& v) { return v.startsWith("systemaccent") ? QStringLiteral("#3daee9") : QStringLiteral("#ff202020"); }
+    static QJsonObject zero(const QString& id) { return {{"id", id}, {"l", 0}, {"c", 1}, {"h", 0}}; }
+
+    // a stored list from before: slots on melo's desktop tints at no offset hold the desktop colour
+    void storedDesktopTintsBecomeSlotColours() {
+        const QJsonObject worn{
+            {"tints", QJsonArray{QJsonObject{{"id", "ground"}, {"name", "Ground"}, {"colour", "system:window"}}}},
+            {"palette", QJsonObject{{"chrome", "system:base"}, {"card", "system:elevated"}, {"window", "#0f0f0f"}}}};
+        const QJsonObject shift{{"l", 0.1}, {"c", 1}, {"h", 0}};
         const QJsonArray stored{
             QJsonObject{{"id", "ground"}, {"name", "Ground"}, {"colour", "#0f0f0f"}},
             QJsonObject{{"id", "desktop-base"}, {"name", "Desktop base"}, {"colour", "system:base"}},
-            QJsonObject{{"id", "desktop-textSoft"}, {"name", "Desktop textSoft"}, {"colour", "system:textSoft"},
-                        {"shift", QJsonObject{{"l", 0.1}, {"c", 1}, {"h", 0}}}},
+            QJsonObject{{"id", "desktop-elevated"}, {"name", "Desktop elevated"}, {"colour", "system:elevated"}, {"shift", shift}},
             QJsonObject{{"id", "desktop-border"}, {"name", "Desktop border"}, {"colour", "system:border"}},
-            QJsonObject{{"id", "mine"}, {"name", "A"}, {"colour", "system:hover"}}};
-        const QJsonObject over{{"card", QJsonObject{{"colour", "#333333"}, {"tint", QJsonObject{{"id", "desktop-border"}, {"l", 0}, {"c", 1}, {"h", 0}}}}}};
-        const QJsonArray kept = ThemePresets::withoutTakenTints(stored, dark, themeTints, over);
+            QJsonObject{{"id", "desktop-textSoft"}, {"name", "Desktop textSoft"}, {"colour", "system:textSoft"}},
+            QJsonObject{{"id", "mine"}, {"name", "Rail"}, {"colour", "system:hover"}}};
+        const QJsonObject over{
+            {"menu", QJsonObject{{"colour", "#202020"}, {"tint", zero("desktop-base")}}},
+            {"toast", QJsonObject{{"colour", "#303030"}, {"tint", QJsonObject{{"id", "desktop-border"}, {"l", 0.1}, {"dc", 0}, {"hue", 0}}}}},
+            {"tooltip", QJsonObject{{"colour", "#202020"}, {"tint", zero("mine")}}},
+            {"panel", QJsonObject{{"colour", "#202020"}, {"tint", zero("desktop-overlay")}}}};
+        const ThemePresets::Stored out = ThemePresets::desktopColoursOnSlots(stored, over, worn, {}, desk);
         QStringList ids;
-        for (const QJsonValue& v : kept) ids << v.toObject()["id"].toString();
-        QCOMPARE(ids, (QStringList{"ground", "desktop-textSoft", "desktop-border", "mine"}));
-        QCOMPARE(kept[1].toObject()["name"].toString(), QString("Desktop soft text"));
-        QCOMPARE(ThemePresets::withoutTakenTints(kept, dark, themeTints, over), kept);
+        for (const QJsonValue& v : out.tints) ids << v.toObject()["id"].toString();
+        // shifted, followed at an offset, or named by you: kept
+        QCOMPARE(ids, (QStringList{"ground", "desktop-elevated", "desktop-border", "mine"}));
+        QCOMPARE(out.overrides["menu"].toString(), QString("system:base"));
+        QCOMPARE(out.overrides["panel"].toString(), QString("system:overlay"));
+        QCOMPARE(out.overrides["toast"], over["toast"]);
+        QCOMPARE(out.overrides["tooltip"], over["tooltip"]);
+        // the slot that followed the shifted tint still does
+        QCOMPARE(out.overrides["card"].toObject()["tint"].toObject()["id"].toString(), QString("desktop-elevated"));
+        QVERIFY(!out.overrides.contains("chrome"));
+        // once is all
+        const ThemePresets::Stored again = ThemePresets::desktopColoursOnSlots(out.tints, out.overrides, worn, {}, desk);
+        QCOMPARE(again.tints, out.tints);
+        QCOMPARE(again.overrides, out.overrides);
     }
 
     // a stored desktop accent the preset now gives fixed, at the same fallback, is that colour
     void storedDesktopAccentTakesTheFixedOne() {
         const QJsonObject dark{{"tints", QJsonObject{{"desktop", "#cc3333"}, {"t1", "#cc3333"}}}};
-        const QJsonArray themeTints{QJsonObject{{"id", "desktop"}, {"name", "Accent"}, {"colour", "system:accent"}}};
+        const QJsonObject worn{{"tints", QJsonArray{QJsonObject{{"id", "desktop"}, {"name", "Accent"}, {"colour", "#cc3333"}}}}};
         const QJsonArray stored{
             QJsonObject{{"id", "desktop"}, {"name", "Accent"}, {"colour", "systemaccent:#cc3333"}},
             QJsonObject{{"id", "t1"}, {"name", "Mine"}, {"colour", "systemaccent:#cc3333"}}};
-        const QJsonArray kept = ThemePresets::withoutTakenTints(stored, dark, themeTints, {});
+        const QJsonArray kept = ThemePresets::desktopColoursOnSlots(stored, {}, worn, dark, desk).tints;
         QCOMPARE(kept[0].toObject()["colour"].toString(), QString("#cc3333"));
         QCOMPARE(kept[1].toObject()["colour"].toString(), QString("systemaccent:#cc3333"));
         const QJsonObject other{{"tints", QJsonObject{{"desktop", "#4a9eff"}}}};
-        QCOMPARE(ThemePresets::withoutTakenTints(stored, other, themeTints, {})[0].toObject()["colour"].toString(),
+        QCOMPARE(ThemePresets::desktopColoursOnSlots(stored, {}, worn, other, desk).tints[0].toObject()["colour"].toString(),
                  QString("systemaccent:#cc3333"));
+    }
+
+    // a preset saved before: a ref onto a desktop tint the theme lacks sets the desktop colour
+    void savedPresetSetsDesktopColours() {
+        const QJsonObject theme{
+            {"tints", QJsonArray{QJsonObject{{"id", "ground"}, {"name", "Ground"}, {"colour", "system:window"}}}},
+            {"palette", QJsonObject{{"chrome", "system:base"}, {"card", "system:elevated"},
+                                    {"menu", QJsonObject{{"colour", "system:overlay"}, {"source", "gloss"}}}}}};
+        const QJsonObject saved{
+            {"tints", QJsonObject{{"ground", "#0f0f0f"}, {"desktop-base", "system:base"}, {"desktop-border", "system:border"},
+                                  {"desktop-overlay", QJsonValue::Null}, {"desktop-hover", "system:hover"}}},
+            {"refs", QJsonObject{{"/chrome", zero("desktop-base")}, {"/menu", zero("desktop-base")},
+                                 {"/card", QJsonObject{{"id", "desktop-hover"}, {"l", 0.1}, {"c", 1}, {"h", 0}}},
+                                 {"/window", QJsonObject{{"id", "ground"}, {"l", 0.1}, {"c", 1}, {"h", 0}}}}}};
+        const QJsonObject p = ThemePresets::desktopColoursInPreset(saved, theme, desk);
+        QCOMPARE(p["tints"].toObject(), (QJsonObject{{"ground", "#0f0f0f"},
+            {"desktop-hover", QJsonObject{{"name", "Desktop hover"}, {"colour", "system:hover"}}}}));
+        QCOMPARE(p["refs"].toObject().keys(), (QStringList{"/card", "/window"}));
+        const QJsonObject worn = ThemePresets::withAdvanced(ThemePresets::withColours(theme, p), p["advanced"].toArray(), "", "");
+        QCOMPARE(worn["palette"].toObject()["chrome"].toString(), QString("system:base"));
+        QCOMPARE(worn["palette"].toObject()["menu"].toObject(), (QJsonObject{{"colour", "system:base"}, {"source", "gloss"}}));
+        QCOMPARE(worn["tints"].toArray().size(), 2);
+        QCOMPARE(ThemePresets::desktopColoursInPreset(p, theme, desk), p);
     }
 
     void scopeRef() {

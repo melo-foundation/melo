@@ -22,7 +22,7 @@ Item {
             : root.host.fmt(PlayerState.position) + (root.host.doc.sep || " / ")
               + (root.host.doc.second === "countdown" ? "-" + root.host.fmt(root.remaining)
                                                       : root.host.fmt(PlayerState.duration))
-        ink: root.host.ink.length > 0 ? root.host.ink : "textSoft"
+        ink: root.host.inkOr("textSoft")
         font { pixelSize: Theme.fs(root.host.doc.size || 11); family: Theme.fontFamily; weight: Theme.weightBase }
     }
 }

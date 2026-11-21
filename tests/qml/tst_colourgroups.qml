@@ -63,6 +63,14 @@ Item {
             compare(red.count, 2)
         }
 
+        // a bar's inline look is no role: recolouring a group never reaches it
+        function test_a_bar_inline_colour_is_in_no_group() {
+            const withBar = Object.assign({}, pal, { "~0123456789abcdef": "#101010", "~fedcba9876543210": { colour: "#3060ff", from: "s1" } })
+            const g = Theme.colourGroups(withBar)[0]
+            compare(g.count, 4)
+            for (let i = 0; i < g.places.length; ++i) verify(g.places[i].role.charAt(0) !== "~")
+        }
+
         function test_a_sentinel_is_not_a_colour() {
             const gs = Theme.colourGroups(pal)
             for (let i = 0; i < gs.length; ++i)

@@ -2122,13 +2122,13 @@ Window {
 
     // ---------- edit appearance ----------
     // The editor is its own window beside melo and picks in every melo window;
-    // a point given (a right-click) is picked at once.
+    // a point given (a right-click) is picked at once; in the mini player it opens and picks there.
     function editAppearance(x, y) {
-        if (root.miniPlayer) root.toggleMini()
+        const mini = root.miniPlayer
         themeEditorLoader.active = true
         const editor = themeEditorLoader.item as ThemeEditorWindow
-        editor.openBeside(x === undefined)
-        if (x !== undefined) ThemeEdit.pick(mainPickHost.pickAt(x, y, 1), root)
+        editor.openBeside(x === undefined, mini ? miniWin : null)
+        if (x !== undefined) ThemeEdit.pick((mini ? miniPickHost : mainPickHost).pickAt(x, y, 1), mini ? miniWin : root)
     }
     function arrangeFromInspector(slot) {
         root.startArrange(slot)
@@ -3136,7 +3136,7 @@ Window {
     // ---------- overlays ----------
     ContextMenu {
         id: contextMenu
-        extraAct: (host, x, y) => host === root && !root.miniPlayer && !Theme.editingAppearance
+        extraAct: (host, x, y) => (host === (root.miniPlayer ? miniWin : root)) && !Theme.editingAppearance
                                   ? { label: "Edit appearance", act: () => root.editAppearance(x, y) } : null
     }
 

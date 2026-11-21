@@ -52,20 +52,47 @@ TestCase {
         verify(Keys.cellKey({ type: "playdisc" }) !== Keys.cellKey({ type: "play" }))
     }
 
+    function test_a_panel_is_one_element_and_its_copies_are_numbered() {
+        compare(Keys.elementKey({ type: "panel" }), "panel")
+        compare(Keys.cellKey({ type: "panel", look: "vfd", rows: [] }), "panel")
+        compare(Keys.cellKeys([ { type: "panel" }, { type: "thumb" }, { type: "panel", w: 40 } ]), ["panel", "thumb", "panel#2"])
+    }
+
+    // a panel holding [thumb, title] at row 0, cell 1
+    function panelRows() {
+        return [ { cells: [ { type: "play" }, { type: "panel", rows: [ { cells: [ { type: "thumb" }, { type: "title" } ] } ] },
+                            { type: "button", id: "eq" } ] } ]
+    }
+
+    function test_a_pick_reaches_into_a_panel() {
+        const rows = panelRows()
+        const place = { p: [[0, 1]], r: 0, c: 1 }
+        const pick = Keys.cellPickAt(rows, place)
+        verify(Keys.isCell(pick)); verify(!Keys.isRow(pick))
+        compare(Keys.placeOfPick(rows, pick), place)
+        compare(Keys.rowOfPick(rows, pick), { p: [[0, 1]], r: 0 }, "a cell's row")
+        const top = Keys.cellPickAt(rows, { p: [], r: 0, c: 2 })
+        compare(Keys.placeOfPick(rows, top), { p: [], r: 0, c: 2 })
+        const row = Keys.rowPickAt(rows, [[0, 1]], 0)
+        verify(Keys.isRow(row)); verify(!Keys.isCell(row))
+        compare(Keys.rowOfPick(rows, row), { p: [[0, 1]], r: 0 })
+        compare(Keys.placeOfPick(rows, row), null, "a row is no cell")
+        compare(Keys.rowOfPick(rows, Keys.rowPickAt(rows, [], 0)), { p: [], r: 0 })
+        compare(Keys.rowOfPick(rows, Keys.rowPickAt(rows, [], 0).replace('"r":0', '"r":1')), null, "a row gone")
+    }
+
     function test_a_pick_round_trips_even_through_a_comma() {
-        const p = Keys.cellPick(1, "button:eq")
-        verify(Keys.isCell(p)); verify(!Keys.isRow(p))
-        compare(Keys.pickRow(p), 1); compare(Keys.pickKey(p), "button:eq")
         // a spacer's key is a document and holds commas, so a comma cannot
-        // tell a cell pick from a row pick
-        const sk = Keys.cellKey({ type: "spacer", w: 16, gap: 4 })
-        verify(sk.indexOf(",") >= 0)
-        const sp = Keys.cellPick(0, sk)
-        verify(Keys.isCell(sp)); verify(!Keys.isRow(sp))
-        compare(Keys.pickRow(sp), 0); compare(Keys.pickKey(sp), sk)
-        const r = Keys.rowPick(2)
-        verify(Keys.isRow(r)); verify(!Keys.isCell(r))
-        compare(Keys.pickRow(r), 2)
+        // tell a cell pick from a row pick, nor one step from the next
+        const sp = { type: "spacer", w: 16, gap: 4 }
+        verify(Keys.cellKey(sp).indexOf(",") >= 0)
+        const rows = [ { cells: [ sp, { type: "panel", rows: [ { cells: [ { type: "thumb" }, sp ] } ] } ] } ]
+        for (const place of [ { p: [], r: 0, c: 0 }, { p: [[0, 1]], r: 0, c: 1 } ]) {
+            const pick = Keys.cellPickAt(rows, place)
+            verify(Keys.isCell(pick)); verify(!Keys.isRow(pick))
+            compare(Keys.placeOfPick(rows, pick), place)
+        }
+        compare(Keys.cellPickAt(rows, { p: [], r: 0, c: 0 }), "cell:" + JSON.stringify([[0, Keys.cellKey(sp)]]))
     }
 
     function test_a_selection_survives_a_reorder() {
@@ -77,5 +104,22 @@ TestCase {
         compare(Keys.indexOfKey(after, key), 0)
         // and gone means gone, not "whatever took that slot"
         compare(Keys.indexOfKey([ { type: "thumb" }, { type: "title" } ], key), -1)
+        // the panel moved to the front, its cells swapped: the inner pick follows the title
+        const rows = panelRows()
+        const pick = Keys.cellPickAt(rows, { p: [[0, 1]], r: 0, c: 1 })
+        const moved = [ { cells: [ { type: "panel", rows: [ { cells: [ { type: "title" }, { type: "thumb" } ] } ] },
+                                   { type: "play" }, { type: "button", id: "eq" } ] } ]
+        compare(Keys.placeOfPick(moved, pick), { p: [[0, 0]], r: 0, c: 0 })
+    }
+
+    function test_a_cell_gone_from_its_panel_is_no_pick() {
+        const rows = panelRows()
+        const pick = Keys.cellPickAt(rows, { p: [[0, 1]], r: 0, c: 1 })
+        rows[0].cells[1].rows[0].cells.pop()
+        compare(Keys.placeOfPick(rows, pick), null)
+        compare(Keys.rowOfPick(rows, pick), null)
+        // the panel itself gone
+        compare(Keys.placeOfPick([ { cells: [ { type: "play" } ] } ], pick), null)
+        compare(Keys.placeOfPick(rows, "cell:not json"), null)
     }
 }

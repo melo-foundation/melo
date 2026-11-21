@@ -1,5 +1,4 @@
 import QtQuick
-import QtQuick.Shapes
 import ".."
 import QtQuick.Effects
 import "barkeys.js" as Keys
@@ -13,36 +12,46 @@ Item {
     property var doc: ({})
     property var bar
     property var layout
+    // the PanelCell this row is inside; null for a row of the bar
+    property Item panel: null
+    // the ink its cells' words take: the panel's text
+    property string ink: ""
     property real rowGap: doc.gap !== undefined ? doc.gap : 8
-    // a row's own side padding, else the layout's. `pad` sets both sides;
+    // a row's own side padding, else the layout's (0 in a panel). `pad` sets both sides;
     // `padLeft` and `padRight` each name one, so a row can hold its left edge
     // where the others are and still pull its right end in.
     readonly property real pad: doc.padLeft !== undefined ? Number(doc.padLeft)
                               : doc.pad !== undefined ? Number(doc.pad)
+                              : panel !== null ? 0
                               : (layout ? layout.edge : 12 + Theme.inset(bar && bar.mini ? "miniPlayer" : "player", "left"))
     readonly property real padRight: doc.padRight !== undefined ? Number(doc.padRight)
                                    : doc.pad !== undefined ? Number(doc.pad)
+                                   : panel !== null ? 0
                                    : (layout ? layout.edgeRight : 12 + Theme.inset(bar && bar.mini ? "miniPlayer" : "player", "right"))
     // in the bar's scale, as the bar's own height is: the cells grow with the UI
     readonly property real rowH: Theme.bar(doc.height || 24)
-    // A row may be a panel. The players this bar comes from put their readout
-    // on a screen — black, with the words on it in the screen's own ink — and
-    // a bar that can only colour its whole deck cannot say that. `role` is the
-    // surface behind this row's cells and `ink` the ink they take.
-    readonly property string rowRole: doc.role !== undefined ? String(doc.role) : ""
-    readonly property string rowInk: doc.ink !== undefined ? String(doc.ink) : ""
     // a row on the bar's bottom edge is the bar's whole height, so a mask
-    // of the window's corners lands where the window's corners are
+    // of the window's corners lands where the window's corners are; in a
+    // panel, on the panel's bottom edge, unmasked
     readonly property bool onEdge: doc.at === "bottom"
     // how tall the things in the row are; cells that hold nothing — a spacer,
-    // a group with no buttons in it — have no say
+    // a group with no buttons in it — have no say, nor a cell as tall as the row
     property int cellGen: 0
     readonly property real tallest: {
         const dep = cellGen
         let h = 0
-        for (let i = 0; i < rep.count; ++i) { const c = rep.itemAt(i); if (c && c.shown) h = Math.max(h, c.implicitHeight) }
+        for (let i = 0; i < rep.count; ++i) { const c = rep.itemAt(i) as BarCell; if (c && c.shown && !c.fills) h = Math.max(h, c.implicitHeight) }
         return h
     }
+    // the cells a relayout lays: shown, with a width or a share of one
+    function laidCells() {
+        const out = []
+        for (let i = 0; i < rep.count; ++i) { const c = rep.itemAt(i) as BarCell; if (c && c.shown && (c.leaving || c.flex || c.natural > 0)) out.push(c) }
+        return out
+    }
+    readonly property var shownCells: { const dep = cellGen; return laidCells() }
+    // what the shown cells want, flex cells nothing, with their gaps
+    readonly property real naturalW: widthOf(shownCells)
     // an empty row — one the document gives no cells — is room to drop into
     // while arranging, and nothing after. From the document, not from the
     // cells' loaded state, so a row whose cells are still loading does not
@@ -54,19 +63,6 @@ Item {
     property bool built: false
     onCollapsedChanged: if (layout && built) layout.rowGen++
     onUsedHChanged: { if (layout && built) layout.rowGen++; relayout() }
-    // inset from the row's edges by `roleTop` `roleBottom` `roleLeft` `roleRight`, px
-    Surface {
-        objectName: "rowFace"
-        anchors { fill: parent
-                  topMargin: Number(row.doc.roleTop) || 0; bottomMargin: Number(row.doc.roleBottom) || 0
-                  leftMargin: Number(row.doc.roleLeft) || 0; rightMargin: Number(row.doc.roleRight) || 0 }
-        z: -1
-        visible: row.rowRole.length > 0
-        role: row.rowRole
-        radius: row.doc.radius !== undefined ? row.doc.radius : 0
-        backdrop: Theme.backdrop
-    }
-
     // LAID once every cell is ready and the row has laid them out: until
     // then a cell is not drawn, so nothing sits at the edge for a frame
     property bool laid: false
@@ -76,7 +72,7 @@ Item {
     // until now
     function checkReady() {
         if (rep.count !== cellsModel.count) return
-        for (let i = 0; i < rep.count; ++i) { const c = rep.itemAt(i); if (!c || !c.ready) return }
+        for (let i = 0; i < rep.count; ++i) { const c = rep.itemAt(i) as BarCell; if (!c || !c.ready) return }
         relayout()
         laid = true
     }
@@ -145,7 +141,7 @@ Item {
     readonly property real usedH: collapsed ? 0 : (tallest > 0 ? Math.min(rowH, tallest + padTop + padBottom) : rowH)
     height: onEdge ? (layout ? layout.height : usedH) : usedH
 
-    layer.enabled: onEdge && (bar ? bar.edgeRadius : Theme.windowRadius) > 0
+    layer.enabled: onEdge && panel === null && (bar ? bar.edgeRadius : Theme.windowRadius) > 0
     layer.effect: MultiEffect {
         maskEnabled: true
         maskSource: cornerMask
@@ -163,197 +159,25 @@ Item {
     }
 
     function cellRect(index, target) {
-        const c = rep.itemAt(index)
+        const c = rep.itemAt(index) as BarCell
         return c && c.shown ? c.mapToItem(target, 0, 0, c.width, c.height) : null
     }
     function cellAt(index) { return rep.itemAt(index) }
     function cellCount() { return rep.count }
-    // built and placed now: a cell left to the deferred relayout is not drawn on the next frame
-    function finish() { for (let i = 0; i < rep.count; ++i) { const c = rep.itemAt(i); if (c) c.finish() }; if (laid) relayout() }
-
-    // The plate a run of cells sits on: a pale backing that swells around each button
-    // and pinches between them. Cells naming the same `backing` share one, from the
-    // first's left edge to the last's right.
-    property int backGen: 0
-    readonly property var backings: {
-        const dep = backGen + cellGen
-        const out = []
-        let run = null
+    // every cell, depth first through panels, until fn returns true
+    function eachCell(fn) {
         for (let i = 0; i < rep.count; ++i) {
-            const c = rep.itemAt(i)
-            const name = c && c.shown && c.doc.backing !== undefined ? String(c.doc.backing) : ""
-            if (run && run.role !== name) { out.push(run); run = null }
-            if (name.length === 0) continue
-            const pad = c.doc.backingPad !== undefined ? Number(c.doc.backingPad) : 0
-            // the tail is the run's, named on any cell of it; the last word wins
-            const tail = c.doc.backingTail !== undefined ? Number(c.doc.backingTail) : -1
-            if (!run) run = ({ role: name, pad: pad, radius: c.doc.backingRadius,
-                               shape: String(c.doc.backingShape || "circles"),
-                               neck: c.doc.backingNeck !== undefined ? Number(c.doc.backingNeck) : 0,
-                               drop: c.doc.backingDrop !== undefined ? Number(c.doc.backingDrop) : 0,
-                               tail: tail > 0 ? tail : 0,
-                               parts: [({ x: c.x, y: c.y, w: c.width, h: c.implicitHeight })],
-                               x: c.x, right: c.x + c.width,
-                               y: c.y, bottom: c.y + c.implicitHeight })
-            else {
-                run.parts.push({ x: c.x, y: c.y, w: c.width, h: c.implicitHeight })
-                run.right = Math.max(run.right, c.x + c.width)
-                run.x = Math.min(run.x, c.x)
-                run.y = Math.min(run.y, c.y)
-                run.bottom = Math.max(run.bottom, c.y + c.implicitHeight)
-                if (tail >= 0) run.tail = tail
-            }
+            const c = rep.itemAt(i) as BarCell; if (!c) continue
+            if (fn(c) === true) return true
+            if (c.type === "panel" && c.body && c.body.eachCell(fn)) return true
         }
-        if (run) out.push(run)
-        return out
+        return false
     }
-    // The plate's outline: a circle round each cell, joined by necks that curve inward
-    // (a metaball union, which a rounded box cannot draw). Each neck is an arc tangent
-    // to both circles, solved from the triangle of the two radii and the neck radius.
-    function fillet(a, b, R) {
-        const d = b.x - a.x
-        if (d <= 0) return null
-        const ra = a.r + R, rb = b.r + R
-        const ax = (ra * ra - rb * rb + d * d) / (2 * d)
-        const h2 = ra * ra - ax * ax
-        if (h2 <= 0.01) return null          // too far apart to be joined
-        const h = Math.sqrt(h2)
-        const fx = a.x + ax, fy = a.y - h    // the neck's centre, above the line
-        const la = Math.hypot(fx - a.x, fy - a.y), lb = Math.hypot(fx - b.x, fy - b.y)
-        return ({ R: R,
-                  ax: a.x + a.r * (fx - a.x) / la, ay: a.y + a.r * (fy - a.y) / la,
-                  bx: b.x + b.r * (fx - b.x) / lb, by: b.y + b.r * (fy - b.y) / lb })
-    }
-    function platePath(run) {
-        const cs = (run.parts || []).map(p => ({ x: p.x + p.w / 2, y: p.y + p.h / 2,
-                                                 r: Math.min(p.w, p.h) / 2 + run.pad }))
-        if (cs.length === 0) return ""
-        const necks = []
-        for (let i = 0; i < cs.length - 1; ++i)
-            necks.push(fillet(cs[i], cs[i + 1], run.neck > 0 ? run.neck
-                                                             : Math.max(cs[i].r, cs[i + 1].r) * 1.5))
-        const A = (r, x, y, sweep) => " A" + r.toFixed(2) + " " + r.toFixed(2) + " 0 0 " + sweep
-                                    + " " + x.toFixed(2) + " " + y.toFixed(2)
-        // How far the plate's bottom runs below the buttons; its top sits tangent to them.
-        // Negative raises the bottom line into the buttons, which then stand proud of it.
-        const drop = run.drop || 0
-        const mirror = (c, y) => 2 * (c.y + drop) - y
-        // The tail: the plate runs `tail` px past the last circle, its top level just
-        // below that circle's crown, and the end sweeps down to the bottom line on a
-        // convex quarter-ellipse twice as wide as the plate is deep.
-        const tail = run.tail > 0 ? run.tail : 0
-        const last = cs[cs.length - 1]
-        const P = (x, y) => " " + x.toFixed(2) + " " + y.toFixed(2)
-        let d = "M" + (cs[0].x - cs[0].r).toFixed(2) + " " + cs[0].y.toFixed(2)
-        for (let i = 0; i < cs.length; ++i) {
-            const n = necks[i]
-            if (i < cs.length - 1 && n) {
-                d += A(cs[i].r, n.ax, n.ay, 1) + A(n.R, n.bx, n.by, 0)
-            } else if (i === cs.length - 1 && tail > 0) {
-                const c = cs[i]
-                const topY = c.y - c.r * 0.7                       // the level top, 0.3 r under the crown
-                const ax = c.x + c.r * 0.7141, ay = topY           // where the circle meets it
-                const tipX = c.x + c.r + tail
-                const botY = c.y + drop + c.r                      // the plate's bottom line
-                const ry = botY - topY, rx = Math.min(ry * 2, tipX - c.x)
-                d += A(c.r, ax, ay, 1)
-                d += " L" + P(tipX, topY)
-                d += " A" + rx.toFixed(2) + " " + ry.toFixed(2) + " 0 0 1" + P(tipX - rx, botY)
-                d += " L" + P(c.x, botY)
-            } else {
-                d += A(cs[i].r, cs[i].x + cs[i].r, cs[i].y, 1)
-                if (i < cs.length - 1) {     // not joined: step across to the next
-                    d += " L" + (cs[i + 1].x - cs[i + 1].r).toFixed(2) + " " + cs[i + 1].y.toFixed(2)
-                }
-            }
-        }
-        if (drop !== 0 && tail <= 0) d += " L" + (last.x + last.r).toFixed(2) + " " + (last.y + drop).toFixed(2)
-        for (let i = cs.length - 1; i >= 0; --i) {
-            const n = necks[i - 1]
-            if (i > 0 && n) {
-                d += A(cs[i].r, n.bx, mirror(cs[i], n.by), 1) + A(n.R, n.ax, mirror(cs[i - 1], n.ay), 0)
-            } else {
-                d += A(cs[i].r, cs[i].x - cs[i].r, (cs[i].y + drop), 1)
-                if (i > 0) d += " L" + (cs[i - 1].x + cs[i - 1].r).toFixed(2) + " " + (cs[i - 1].y + drop).toFixed(2)
-            }
-        }
-        return d + " Z"
-    }
-    // A box plate: one surface round the run, the role drawn as any surface (pictures,
-    // fills); `rect` square, `round` at backingRadius, `stadium` fully round ends.
-    Repeater {
-        model: row.backings.filter(b => b.shape === "rect" || b.shape === "round" || b.shape === "stadium")
-        Surface {
-            required property var modelData
-            readonly property real tail: modelData.tail > 0 ? modelData.tail : 0
-            objectName: "backingBox"
-            z: -1
-            x: modelData.x - modelData.pad
-            y: modelData.y - modelData.pad
-            width: modelData.right - modelData.x + 2 * modelData.pad + tail
-            height: modelData.bottom - modelData.y + 2 * modelData.pad + modelData.drop
-            role: modelData.role
-            radius: modelData.shape === "rect" ? 0
-                  : modelData.shape === "stadium" ? Math.min(width, height) / 2
-                  : modelData.radius !== undefined ? Math.max(0, Number(modelData.radius)) : Theme.radiusMd
-        }
-    }
-    Repeater {
-        model: row.backings.filter(b => b.shape !== "rect" && b.shape !== "round" && b.shape !== "stadium")
-        Shape {
-            id: plate
-            required property var modelData
-            readonly property var roleR: Theme.role(modelData.role)
-            readonly property var stops: (roleR && roleR.source === "gradient" && roleR.params
-                                          && roleR.params.colours) ? roleR.params.colours : []
-            readonly property color flat: roleR ? Qt.rgba(roleR.colour.r, roleR.colour.g, roleR.colour.b,
-                                                          roleR.colour.a * roleR.opacity)
-                                                : "transparent"
-            z: -1
-            anchors.fill: parent
-            preferredRendererType: Shape.CurveRenderer
-            ShapePath {
-                strokeWidth: 0
-                strokeColor: "transparent"
-                fillColor: plate.stops.length === 0 ? plate.flat : "white"
-                fillGradient: plate.stops.length === 0 ? null : plateRamp
-                PathSvg { path: row.platePath(plate.modelData) }
-            }
-            // Every stop the role has, where the role puts it: the plate this
-            // copies is lit from below, which takes the whole ramp and its
-            // places.
-            readonly property var ramp: {
-                const cols = [plate.flat].concat(plate.stops)
-                const prm = plate.roleR && plate.roleR.params ? plate.roleR.params : ({})
-                const n = plate.stops.length
-                const out = []
-                let was = 0
-                for (let i = 0; i < cols.length; ++i) {
-                    let at = 0
-                    if (i > 0) {
-                        const key = Number(prm["stop" + i])
-                        at = Math.max(key > 0 ? key : i / n, was)
-                    }
-                    was = at
-                    out.push({ at: at, c: cols[i] })
-                }
-                return out
-            }
-            function rampAt(i) { return ramp[Math.min(i, ramp.length - 1)] }
-            LinearGradient {
-                id: plateRamp
-                x1: 0; y1: plate.modelData.y - plate.modelData.pad
-                x2: 0; y2: plate.modelData.bottom + plate.modelData.pad
-                GradientStop { position: plate.rampAt(0).at; color: plate.rampAt(0).c }
-                GradientStop { position: plate.rampAt(1).at; color: plate.rampAt(1).c }
-                GradientStop { position: plate.rampAt(2).at; color: plate.rampAt(2).c }
-                GradientStop { position: plate.rampAt(3).at; color: plate.rampAt(3).c }
-                GradientStop { position: plate.rampAt(4).at; color: plate.rampAt(4).c }
-                GradientStop { position: plate.rampAt(5).at; color: plate.rampAt(5).c }
-                GradientStop { position: plate.rampAt(6).at; color: plate.rampAt(6).c }
-            }
-        }
-    }
+    // built and placed now: a cell left to the deferred relayout is not drawn on the next frame
+    function finish() { for (let i = 0; i < rep.count; ++i) { const c = rep.itemAt(i) as BarCell; if (c) c.finish() }; if (laid) relayout() }
+
+    // bumped each lay-out: a panel's plate follows the cells it sits under
+    property int layGen: 0
 
     Repeater {
         id: rep
@@ -361,7 +185,8 @@ Item {
         readonly property bool themeInstances: true
         model: cellsModel
         BarCell {
-            ink: row.rowInk
+            ink: row.ink
+            height: fills ? row.height : implicitHeight
             required property int index
             required property string docJson
             doc: JSON.parse(docJson)
@@ -373,6 +198,7 @@ Item {
             onShownChanged: { row.cellGen++; row.later() }
             onNaturalChanged: { row.cellGen++; row.later() }
             onImplicitHeightChanged: { row.cellGen++; row.later() }
+            onFlexChanged: row.cellGen++
             Component.onCompleted: { row.cellGen++; row.checkReady(); row.later() }
         }
     }
@@ -455,7 +281,7 @@ Item {
         const W = width
         const cells = []
         for (let i = 0; i < rep.count; ++i) {
-            const c = rep.itemAt(i); if (!c) return
+            const c = rep.itemAt(i) as BarCell; if (!c) return
             // a cell with nothing in it — an empty group, no plugins — takes no room and no gap
             // a cell on its way out stays in the run at a width of nothing
             // and no gap: it slides to the seam as it closes, and the cell
@@ -463,9 +289,9 @@ Item {
             if (c.shown && (c.leaving || c.flex || c.natural > 0)) cells.push(c); else c.width = 0
         }
         const top = onEdge ? height - usedH : 0
-        cells.forEach(c => { c.y = top + padTop + (usedH - padTop - padBottom - c.implicitHeight) / 2 + (c.doc.dy || 0) })
+        cells.forEach(c => { c.y = c.fills ? 0 : top + padTop + (usedH - padTop - padBottom - c.implicitHeight) / 2 + (c.doc.dy || 0) })
         const ci = cells.findIndex(c => c.centre)
-        if (ci < 0) { layRun(cells, 0, W); cells.forEach(c => c.placed = true); return }
+        if (ci < 0) { layRun(cells, 0, W); cells.forEach(c => c.placed = true); row.layGen++; return }
         const centre = cells[ci]
         centre.width = centre.natural
         centre.x = (W - centre.width) / 2
@@ -484,7 +310,7 @@ Item {
         }
         // placed once laid out while shown: a cell's first placement is instant
         cells.forEach(c => c.placed = true)
-        row.backGen++   // the plates follow the cells they sit under
+        row.layGen++
     }
     onXChanged: if (layout) layout.laidOut()
     onYChanged: if (layout) layout.laidOut()

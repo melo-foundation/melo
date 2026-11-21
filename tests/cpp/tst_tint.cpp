@@ -341,7 +341,6 @@ private slots:
                                               QJsonObject{{"id", "g"}, {"colour", "#202020"}}});
         const QJsonObject entry{{"layers", QJsonArray{"systemaccent:#cc3333", "#101010",
             QJsonObject{{"colour", "system:window"}, {"opacity", 0.5}}}}};
-        QCOMPARE(desktopKindsOf(entry), (QStringList{"systemaccent", "system:window"}));
         const QJsonValue out = followDesktop(entry, {{"systemaccent", "d"}, {"system:window", "g"}}, tm);
         const QJsonArray ls = out.toObject()["layers"].toArray();
         QCOMPARE(ls[0].toObject()["colour"].toString(), QStringLiteral("#3daee9"));
@@ -350,9 +349,25 @@ private slots:
         QCOMPARE(ls[2].toObject()["tint"].toObject()["id"].toString(), QStringLiteral("g"));
         QCOMPARE(ls[2].toObject()["opacity"].toDouble(), 0.5);
         QCOMPARE(resolveRefs(ls[2], tm).toObject()["colour"].toString(), QStringLiteral("#202020"));
-        QVERIFY(desktopKindsOf(out).isEmpty());
         QVERIFY(!isDesktopColour("systemaccent:nope"));
         QVERIFY(!isDesktopColour("system:"));
+        // and back: at no offset and the desktop's alpha a slot holds the desktop colour
+        const DesktopColour desk = [](const QString& v) {
+            return v == QLatin1String("system:selected") ? QStringLiteral("#40cc3333") : QStringLiteral("#ff202020");
+        };
+        const QJsonValue back = desktopAtZero(out, {{"d", "systemaccent:#cc3333"}, {"g", "system:window"}}, desk);
+        QCOMPARE(back, QJsonValue(QJsonObject{{"layers", QJsonArray{"systemaccent:#cc3333", "#101010",
+            QJsonObject{{"colour", "system:window"}, {"opacity", 0.5}}}}}));
+        // an offset, or another alpha, keeps the tint
+        const QJsonObject off{{"colour", "#303030"}, {"tint", QJsonObject{{"id", "g"}, {"l", 0.1}, {"dc", 0}, {"hue", 0}}}};
+        QCOMPARE(desktopAtZero(off, {{"g", "system:window"}}, desk), QJsonValue(off));
+        const QJsonObject sel{{"colour", "#40cc3333"}, {"tint", QJsonObject{{"id", "s"}, {"l", 0}, {"c", 1}, {"h", 0}}}};
+        QCOMPARE(desktopAtZero(sel, {{"s", "system:selected"}}, desk).toString(), QStringLiteral("system:selected"));
+        QJsonObject opaque = sel; opaque["colour"] = "#cc3333";
+        QCOMPARE(desktopAtZero(opaque, {{"s", "system:selected"}}, desk), QJsonValue(opaque));
+        // every slot of an entry drawn as the desktop gives it
+        const QJsonValue drawn = withDesktopColours(QJsonObject{{"layers", QJsonArray{"system:window", "#101010"}}}, desk);
+        QCOMPARE(drawn.toObject()["layers"].toArray()[0].toString(), QStringLiteral("#ff202020"));
     }
 
     // accent at no offset, at alpha 0xdd: the byte-exact colour, as the

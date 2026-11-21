@@ -339,6 +339,7 @@ private slots:
         QStringList keys = wantPal.keys() + gotPal.keys();
         keys.removeDuplicates();
         for (const QString& k : keys) {
+            if (k == QLatin1String("vfdDim")) continue;  // gone with the display panel
             const QVariant w = rooted(bare(unmoved(wantPal.value(k))), todayDir), g = rooted(bare(unmoved(gotPal.value(k))), nowDir);
             QVERIFY2(w == g, qPrintable(QStringLiteral("%1: %2, Hi-Fi %3").arg(k, json(w), json(g))));
         }
@@ -349,10 +350,15 @@ private slots:
             const QVariant w = rooted(bare(wantSet.value(k)), todayDir), g = rooted(bare(gotSet.value(k)), nowDir);
             QVERIFY2(w == g, qPrintable(QStringLiteral("setting %1: %2, Hi-Fi %3").arg(k, json(w), json(g))));
         }
-        QVariantMap gotBar = store_->layoutDoc(gotSet["barMain"].toString()), wantBody = wantBar;
-        for (QVariantMap* m : {&gotBar, &wantBody}) { m->remove("id"); m->remove("name"); }
-        QVERIFY(!wantBody.isEmpty());
-        QCOMPARE(gotBar, wantBody);
+        QVERIFY(!wantBar.isEmpty());
+        const QVariantMap gotBar = store_->layoutDoc(gotSet["barMain"].toString());
+        QCOMPARE(gotBar["rows"].toList().size(), qsizetype(3));
+        const QVariantMap panel = gotBar["rows"].toList()[0].toMap()["cells"].toList()[0].toMap();
+        QCOMPARE(panel["type"].toString(), QStringLiteral("panel"));
+        QCOMPARE(panel["look"].toString(), QStringLiteral("vfd"));
+        QCOMPARE(panel["text"].toString(), QStringLiteral("vfdInk"));
+        QCOMPARE(panel["h"].toString(), QStringLiteral("fill"));
+        QCOMPARE(panel["rows"].toList().size(), qsizetype(3));
 
         // the other two move every Display slot, the pictures following with them
         for (const char* id : {"blue-vfd", "green-vfd"}) {

@@ -38,6 +38,7 @@ using ThemeFormat::kThemeVersion;
 #include <QStandardPaths>
 #include <functional>
 #include <optional>
+#include <tuple>
 
 // an undo step around an entry point; the ones it calls add none
 struct EditStep {
@@ -388,8 +389,6 @@ ThemeStore::ThemeStore(SettingsStore* settings, QObject* parent)
     : QObject(parent), settings_(settings) {
     themesDir_ = meloConfigDir() + QStringLiteral("/themes");
     presetsDir_ = meloConfigDir() + QStringLiteral("/presets");
-    // every change to the list is announced, and the next read rebuilds it
-    connect(this, &ThemeStore::themesChanged, this, [this] { themesStale_ = true; ++themesGen_; });
     // a theme file rewritten may bring other presets
     connect(this, &ThemeStore::themesChanged, this, &ThemeStore::presetsChanged, Qt::QueuedConnection);
     // the live keys only: the frozen defaults still carry retired ones
@@ -465,7 +464,7 @@ ThemeStore::ThemeStore(SettingsStore* settings, QObject* parent)
         rebuildSettings();
         // the write re-enters here with the stashes folded
         if (foldPresetEdits()) return;
-        if (dropTakenTints()) return;
+        if (desktopColoursOnSlots()) return;
         // an edit is the worn slot's Custom now: the one kept there goes
         if (colourCustom()) {
             QVariantMap customs = settings_->uiGet(QStringLiteral("customColours"), QVariantMap{}).toMap();
@@ -495,7 +494,7 @@ ThemeStore::ThemeStore(SettingsStore* settings, QObject* parent)
         {
             static QVariantMap lastLayouts;
             const QVariantMap over = settings_->uiGet("layoutOverrides", QVariantMap{}).toMap();
-            if (over != lastLayouts) { lastLayouts = over; emit themesChanged(); }
+            if (over != lastLayouts) { lastLayouts = over; syncInline(); announceThemes(); }
         }
     });
 }
@@ -514,7 +513,7 @@ void ThemeStore::addBundledThemes(const QString& dir) {
         const QJsonObject layouts = t.take(QStringLiteral("layouts")).toObject();
         for (auto it = layouts.constBegin(); it != layouts.constEnd(); ++it) {
             if (isBuiltInLayout(it.key())) continue;
-            QJsonObject body = it.value().toObject();
+            QJsonObject body = ThemeAssets::resolved(it.value().toObject(), root.filePath(id));
             body["id"] = it.key();
             builtInPresets_.append(QJsonObject{{"id", it.key()}, {"name", body["name"].toString(it.key())},
                                                {"kind", "layout"}, {"body", body}, {"builtIn", true}});
@@ -526,7 +525,7 @@ void ThemeStore::addBundledThemes(const QString& dir) {
         builtIns_.append(ListedTheme{id, t["name"].toString(), root.filePath(id), true, t["parts"].toObject(), ++revs_, docHash(t),
                                      t.value(QStringLiteral("presets")) != shipped});
     }
-    emit themesChanged();
+    announceThemes();
     // the worn theme may be one of them
     rewear();
     rebuildSettings();
@@ -556,8 +555,9 @@ void ThemeStore::loadUserThemes() {
         if (t.contains("layouts")) {
             const QJsonObject layouts = t["layouts"].toObject();
             QJsonObject ts = t["settings"].toObject();
+            const QString pics = ThemeAssets::assetDir(themesDir_, t["id"].toString());
             for (auto it = layouts.constBegin(); it != layouts.constEnd(); ++it) {
-                const QJsonObject body = it.value().toObject();
+                const QJsonObject body = ThemeAssets::resolved(it.value().toObject(), pics);
                 const QString nid = saveLayoutDoc(body.toVariantMap(), body["name"].toString());
                 for (const char* slot : {"barMain", "barNp", "barMini"})
                     if (ts[QLatin1String(slot)].toString() == it.key()) ts[QLatin1String(slot)] = nid;
@@ -597,7 +597,7 @@ bool ThemeStore::migrateModel() {
     for (const QJsonObject& t : r.newThemes) written = writeUserTheme(t) && written;
     if (!r.newThemes.isEmpty()) {
         loadUserThemes();
-        emit themesChanged();
+        announceThemes();
     }
     if (qEnvironmentVariableIsSet("MELO_THEME_DEBUG"))
         std::fprintf(stderr, "[theme] migrated %s: set %s; unset %s; %d theme files\n",
@@ -712,6 +712,12 @@ QStringList ThemeStore::barsOf(const QString& id) const {
 QString ThemeStore::activeName() const { const ListedTheme* e = listed(activeId_); return e ? e->name : QString(); }
 bool ThemeStore::activeBuiltIn() const { const ListedTheme* e = listed(activeId_); return e && e->builtIn; }
 
+// every change to the list is announced, and the next read rebuilds it
+void ThemeStore::announceThemes() {
+    themesStale_ = true;
+    ++themesGen_;
+    emit themesChanged();
+}
 QVariantList ThemeStore::themes() const {
     if (!themesStale_) return themesCache_;
     QVariantList& out = themesCache_;
@@ -732,6 +738,10 @@ QVariantList ThemeStore::themes() const {
 // One OS colour, by role. Roles QPalette lacks are derived from the ones it
 // has, lighter on a dark scheme and darker on a light one, so a surface is
 // always a step away from its window.
+// "Up" is away from the window's own lightness.
+static QColor stepAway(const QColor& from, int amount, bool dark) {
+    return dark ? from.lighter(100 + amount) : from.darker(100 + amount);
+}
 static QColor systemRole(const QString& role) {
     const QPalette p = QGuiApplication::palette();
     const QColor window = p.color(QPalette::Window);
@@ -740,10 +750,7 @@ static QColor systemRole(const QString& role) {
     // The scheme as the palette itself reports it, not as a setting says: a
     // user with a dark scheme and a light theme file gets what they can see.
     const bool dark = window.lightness() < 128;
-    // "Up" is away from the window's own lightness.
-    auto step = [&](const QColor& from, int amount) {
-        return dark ? from.lighter(100 + amount) : from.darker(100 + amount);
-    };
+    auto step = [&](const QColor& from, int amount) { return stepAway(from, amount, dark); };
     auto fade = [&](int percent) {
         QColor c = text;
         c.setAlpha(255);
@@ -810,6 +817,9 @@ bool ThemeStore::eventFilter(QObject* obj, QEvent* ev) {
     return QObject::eventFilter(obj, ev);
 }
 
+// a `~` key is a bar's inline look, drawn from its layout: never a palette entry
+static bool isInlineKey(const QString& k) { return k.startsWith(QLatin1Char('~')); }
+
 // The palette in use, tokens unresolved: the theme's, through a pointer if it
 // names another's, with the edits made since on top. Those are
 // ui.paletteOverrides, a role to an entry, and no file holds them until Save
@@ -824,6 +834,7 @@ QJsonObject ThemeStore::rawPalette() const {
         if (it.value().isNull()) pal.remove(it.key());
         else pal[it.key()] = QJsonValue::fromVariant(it.value());
     }
+    for (const QString& k : pal.keys()) if (isInlineKey(k)) pal.remove(k);
     return pal;
 }
 
@@ -966,9 +977,17 @@ void ThemeStore::showPictures() {
     if (st != shownSettings_) { shownSettings_ = st; emit settingsChanged(); }
 }
 
-void ThemeStore::applyPalette() {
-    shownTints_ = currentTints();
-    lastDrawn_ = drawnPalette(rawPalette(), shownTints_);
+// a stack of plain colours draws as one colour: no layer renderer
+static QVariant flattened(const QVariant& v) {
+    if (v.typeId() != QMetaType::QVariantMap || !v.toMap().contains(QStringLiteral("layers"))) return v;
+    return ThemeFormat::flatStack(QJsonValue::fromVariant(v)).toVariant();
+}
+// What a palette and its tints draw, its pictures swapped in: a commit and a
+// picker's preview of the same value draw the same bytes.
+QVariantMap ThemeStore::drawFrom(const QJsonObject& raw, const QJsonArray& tints) {
+    shownTints_ = tints;
+    lastDrawn_ = drawnPalette(withInline(raw), tints);
+    deriveInlineHovers(lastDrawn_);
     if (baker_->want(pictureSources(), ThemeFormat::allShift(shownTints_))) {
         const QVariantMap st = withSettingPictures(drawnSettings_);
         if (st != shownSettings_) { shownSettings_ = st; emit settingsChanged(); }
@@ -992,14 +1011,16 @@ void ThemeStore::applyPalette() {
 
 void ThemeStore::publishPalette(const QVariantMap& next) {
     QStringList moved;
-    bool keys = next.size() != resolvedPalette_.size();
+    // an inline key that comes or goes moves only its own readers: no reader enumerates them
+    const auto counts = [](const QString& k) { return !k.startsWith(QLatin1Char('~')); };
+    bool keys = false;
     for (auto it = next.constBegin(); it != next.constEnd(); ++it) {
         const auto was = resolvedPalette_.constFind(it.key());
-        if (was == resolvedPalette_.constEnd()) { keys = true; moved << it.key(); }
+        if (was == resolvedPalette_.constEnd()) { keys = keys || counts(it.key()); moved << it.key(); }
         else if (was.value() != it.value()) moved << it.key();
     }
     for (auto it = resolvedPalette_.constBegin(); it != resolvedPalette_.constEnd(); ++it)
-        if (!next.contains(it.key())) { keys = true; moved << it.key(); }
+        if (!next.contains(it.key())) { keys = keys || counts(it.key()); moved << it.key(); }
     resolvedPalette_ = next;
     // Each moved key notifies its own readers, and a binding reading two of them
     // runs twice; keys that come or go, or most of them moving, move every reader
@@ -1031,7 +1052,8 @@ QVariantMap ThemeStore::tokensResolved(const QJsonObject& pal) {
         // A surface entry may be an object: its `colour` resolves like a plain
         // entry and the rest (source, blend, amounts) rides along untouched.
         if (entry.isObject()) {
-            QVariantMap o = entry.toObject().toVariantMap();
+            // a layer, stop or halo may hold a desktop colour too
+            QVariantMap o = ThemeFormat::withDesktopColours(entry, systemSentinel).toObject().toVariantMap();
             // Only what is there: a stack of layers has no colour of its own,
             // and a default would give it a white one that every reader taking
             // a single value paints.
@@ -1146,6 +1168,8 @@ void ThemeStore::rebuildSettings() {
     if (qEnvironmentVariableIsSet("MELO_THEME_DEBUG"))
         std::fprintf(stderr, "[theme] rebuild %s accent=%s\n", qPrintable(activeId_),
                      qPrintable(resolvedPalette_.value(QStringLiteral("accent")).toString()));
+    // a slot may name another layout now
+    syncInline();
 }
 
 QStringList ThemeStore::themeParts() const { return lookParts(); }
@@ -1478,7 +1502,7 @@ QString ThemeStore::saveThemeAs(const QString& name, const QVariantMap& choices)
     t = adoptPictures(t);
     putTheme(t);
     writeUserTheme(t);
-    emit themesChanged();
+    announceThemes();
     activeId_.clear();
     applyThemeParts(id, themeParts());
     return id;
@@ -1654,7 +1678,7 @@ bool ThemeStore::saveActive() {
     t = adoptPictures(t);
     putTheme(t);
     writeUserTheme(t);
-    emit themesChanged();
+    announceThemes();
     // the file says what the screen does now, so the edits are no longer
     // edits: re-apply it and the overrides go, as Discard's do
     activeId_.clear();
@@ -1866,24 +1890,6 @@ QString ThemeStore::importTheme(const QString& path) {
         emit lastErrorChanged();
         return {};
     }
-    // the layouts it carries become custom layouts here, under fresh ids,
-    // and its slots are pointed at them
-    if (t.contains("layouts")) {
-        const QJsonObject layouts = t["layouts"].toObject();
-        QJsonObject ts = t["settings"].toObject();
-        QHash<QString, QString> fresh;
-        for (auto it = layouts.constBegin(); it != layouts.constEnd(); ++it) {
-            const QJsonObject body = it.value().toObject();
-            fresh[it.key()] = saveLayoutDoc(body.toVariantMap(), body["name"].toString());
-        }
-        for (const char* slot : {"barMain", "barNp", "barMini"}) {
-            const QString lid = ts[QLatin1String(slot)].toString();
-            if (fresh.contains(lid)) ts[QLatin1String(slot)] = fresh[lid];
-        }
-        t["settings"] = ts;
-        t.remove(QStringLiteral("layouts"));
-    }
-
     // Every colour has to be one: Qt.color("nope") throws in QML and the
     // property reads back #000000, so one typo'd key turns the whole UI black,
     // Settings included. Past this point it looks like a chosen colour.
@@ -1932,6 +1938,23 @@ QString ThemeStore::importTheme(const QString& path) {
         }
         t = ThemeAssets::resolved(t, dir);
     }
+    // the layouts it carries become custom layouts here, under fresh ids,
+    // with their pictures, and its slots are pointed at them
+    if (t.contains("layouts")) {
+        const QJsonObject layouts = t["layouts"].toObject();
+        QJsonObject ts = t["settings"].toObject();
+        QHash<QString, QString> fresh;
+        for (auto it = layouts.constBegin(); it != layouts.constEnd(); ++it) {
+            const QJsonObject body = it.value().toObject();
+            fresh[it.key()] = saveLayoutDoc(body.toVariantMap(), body["name"].toString());
+        }
+        for (const char* slot : {"barMain", "barNp", "barMini"}) {
+            const QString lid = ts[QLatin1String(slot)].toString();
+            if (fresh.contains(lid)) ts[QLatin1String(slot)] = fresh[lid];
+        }
+        t["settings"] = ts;
+        t.remove(QStringLiteral("layouts"));
+    }
     userThemes_.append(t);
     writeUserTheme(t);
     if (tileIn_)
@@ -1958,7 +1981,7 @@ QString ThemeStore::importTheme(const QString& path) {
         }
     }
 
-    emit themesChanged();
+    announceThemes();
     return id;
 }
 
@@ -1972,7 +1995,7 @@ void ThemeStore::deleteTheme(const QString& id) {
             if (customs.remove(id)) settings_->uiSet(QStringLiteral("customColours"), customs);
             const QString pics = ThemeAssets::assetDir(themesDir_, id);
             if (!pics.isEmpty()) QDir(pics).removeRecursively();
-            emit themesChanged();
+            announceThemes();
             if (activeId_ == id) setActive(QStringLiteral("modern"));
             return;
         }
@@ -1982,12 +2005,14 @@ void ThemeStore::deleteTheme(const QString& id) {
 // An edit to a colour is an override, not a write to a file: the theme
 // stays what it is and the look is Custom until Save as theme.
 void ThemeStore::setPaletteColor(const QString& key, const QVariant& value) {
-    EditStep step(this);
-    QVariantMap over = settings_->uiGet("paletteOverrides", QVariantMap{}).toMap();
+    if (isInlineKey(key)) { endPreview(); return; }
     // unwrapJs FIRST: the picker hands over a JS object for anything that is
     // not a plain colour, and fromVariant turns an unwrapped one into null.
     const QVariant v = QJsonValue::fromVariant(unwrapJs(value)).toVariant();
-    over[key] = key.startsWith(QLatin1Char('@')) ? v : followingDesktop(v);
+    if (overridesHold({{key, v}})) { endPreview(); return; }
+    EditStep step(this);
+    QVariantMap over = settings_->uiGet("paletteOverrides", QVariantMap{}).toMap();
+    over[key] = v;
     if (recordPalette({{key, over.value(key)}})) return;
     settings_->uiSet("paletteOverrides", over);   // applyPalette runs via changed()
     applyPalette();
@@ -2003,9 +2028,11 @@ void ThemeStore::setPalette(const QVariant& values) {
     QVariantMap over = settings_->uiGet("paletteOverrides", QVariantMap{}).toMap();
     QVariantMap set;
     for (auto it = in.constBegin(); it != in.constEnd(); ++it) {
+        if (isInlineKey(it.key())) continue;
         const QVariant v = QJsonValue::fromVariant(unwrapJs(it.value())).toVariant();
-        over[it.key()] = set[it.key()] = it.key().startsWith(QLatin1Char('@')) ? v : followingDesktop(v);
+        over[it.key()] = set[it.key()] = v;
     }
+    if (set.isEmpty()) { endPreview(); return; }
     if (recordPalette(set)) return;
     settings_->uiSet("paletteOverrides", over);
     applyPalette();
@@ -2014,33 +2041,78 @@ void ThemeStore::setPalette(const QVariant& values) {
 }
 
 void ThemeStore::previewPaletteColor(const QString& key, const QVariant& value) {
-    if (qEnvironmentVariableIsSet("MELO_THEME_DEBUG"))
-        std::fprintf(stderr, "[theme] preview %s <- %s\n", qPrintable(key),
-                     QJsonDocument::fromVariant(unwrapJs(value)).toJson(QJsonDocument::Compact).constData());
-    // The same resolution applyPalette does for a stored value, so a preview
-    // of "systemaccent" or a surface object looks like what saving it would give.
-    auto resolve = [](const QString& color) -> QString {
-        const QString sys = systemSentinel(color);
-        return sys.isEmpty() ? color : sys;
-    };
-    const QVariant v = unwrapJs(value);
-    QVariantMap next = resolvedPalette_;
-    if (v.userType() == QMetaType::QVariantMap) {
-        QVariantMap o = v.toMap();
-        // A stack has no colour of its own; a default one would give it a
-        // white top-level colour that every reader taking a single value uses.
-        // Resolve what is there; add nothing that was not.
-        if (o.contains("colour")) o["colour"] = resolve(o.value("colour").toString());
-        next[key] = o;
-    } else {
-        next[key] = resolve(v.toString());
+    previewPalette(QVariantMap{{key, unwrapJs(value)}});
+}
+// drawn as setPalette's write would be; a null unsets the key
+void ThemeStore::previewPalette(const QVariant& values) {
+    const QVariantMap in = unwrapJs(values).toMap();
+    QJsonObject raw = rawPalette();
+    for (auto it = in.constBegin(); it != in.constEnd(); ++it) {
+        if (isInlineKey(it.key())) continue;
+        if (qEnvironmentVariableIsSet("MELO_THEME_DEBUG"))
+            std::fprintf(stderr, "[theme] preview %s <- %s\n", qPrintable(it.key()),
+                         QJsonDocument::fromVariant(unwrapJs(it.value())).toJson(QJsonDocument::Compact).constData());
+        const QJsonValue e = QJsonValue::fromVariant(unwrapJs(it.value()));
+        if (e.isNull() || e.isUndefined()) raw.remove(it.key());
+        else raw[it.key()] = e;
     }
-    // the palette moved, so the palette's own signal: the interface reads
-    // paletteChanged, not themeChanged
-    publishPalette(next);
+    showPreview(raw, currentTints());
+}
+// a preview drawn by showPreview goes, the store drawn as it is; false when none is
+bool ThemeStore::endPreview() {
+    if (!previewShown_) return false;
+    applyPalette();
+    return true;
 }
 
 // ---- presets: one part of a look, on its own --------------------------
+
+// A saved layout's pictures sit in presets/layout/<id>/.
+static QString layoutPictureDir(const QString& presetsDir, const QString& id) {
+    return ThemeAssets::assetDir(presetsDir + QStringLiteral("/layout"), id);
+}
+static bool sameOrFree(const QString& from, const QString& to) {
+    if (!QFileInfo::exists(to)) return true;
+    QFile a(from), b(to);
+    return a.open(QIODevice::ReadOnly) && b.open(QIODevice::ReadOnly) && a.readAll() == b.readAll();
+}
+// Only what an imported theme's picture may be is copied: a picture, at most 16 MB.
+static bool isPictureFile(const QString& path) {
+    const QFileInfo fi(path);
+    if (!fi.isFile() || fi.size() > ThemeAssets::kMaxPictureBytes) return false;
+    QFile f(path);
+    return f.open(QIODevice::ReadOnly) && ThemeAssets::checkPicture(path, f.readAll()).isEmpty();
+}
+// Pictures kept anywhere else are copied into `dir`, so the layout outlives where they came from.
+static QJsonObject ownedPictures(const QJsonObject& body, const QString& dir) {
+    if (dir.isEmpty()) return body;
+    const QString root = dir + QLatin1Char('/');
+    return ThemeAssets::mapPictures(body, [&](const QString& ref) {
+        const QString path = ThemeAssets::localPath(ref);
+        if (path.isEmpty() || path.startsWith(root)) return ref;
+        const QString hi = ThemeAssets::variant2x(path);
+        const bool has1 = isPictureFile(path), has2 = isPictureFile(hi);
+        if (!has1 && !has2) return ref;
+        const QFileInfo fi(path);
+        const QString stem = QStringLiteral("pictures/") + fi.completeBaseName();
+        const QString ext = fi.suffix().isEmpty() ? QString() : QLatin1Char('.') + fi.suffix();
+        for (int i = 1; i < 1000; ++i) {
+            const QString name = ThemeAssets::cleanName(i == 1 ? stem + ext : stem + QLatin1Char('-') + QString::number(i) + ext);
+            if (name.isEmpty()) return ref;
+            const QString to = root + name, to2 = ThemeAssets::variant2x(to);
+            if (!(has1 ? sameOrFree(path, to) : !QFileInfo::exists(to)) || !(has2 ? sameOrFree(hi, to2) : !QFileInfo::exists(to2))) continue;
+            bool any = false;
+            for (const auto& [from, dest, ok] : {std::tuple{path, to, has1}, std::tuple{hi, to2, has2}}) {
+                if (!ok) continue;
+                QDir().mkpath(QFileInfo(dest).absolutePath());
+                if (QFileInfo::exists(dest)) { any = true; continue; }
+                any = QFile::copy(from, dest) || any;
+            }
+            return any ? QUrl::fromLocalFile(to).toString() : ref;
+        }
+        return ref;
+    });
+}
 
 void ThemeStore::loadUserPresets() {
     userPresets_.clear();
@@ -2054,6 +2126,7 @@ void ThemeStore::loadUserPresets() {
             if (p["id"].toString().isEmpty()) continue;
             p["kind"] = kind;          // the folder is the authority, not the file
             p.remove(QStringLiteral("builtIn"));
+            if (kind == QLatin1String("layout")) p = ThemeAssets::resolved(p, layoutPictureDir(presetsDir_, p["id"].toString()));
             userPresets_.append(p);
         }
     }
@@ -2064,6 +2137,7 @@ void ThemeStore::writeUserPreset(const QJsonObject& in) {
     QJsonObject preset = in;
     preset.remove(QStringLiteral("builtIn"));
     const QString kind = preset["kind"].toString();
+    if (kind == QLatin1String("layout")) preset = ThemeAssets::relativized(preset, layoutPictureDir(presetsDir_, preset["id"].toString()));
     QDir().mkpath(presetsDir_ + "/" + kind);
     QSaveFile f(presetsDir_ + "/" + kind + "/" + preset["id"].toString() + ".json");
     if (!f.open(QIODevice::WriteOnly)) return;
@@ -2095,12 +2169,14 @@ QString ThemeStore::savePreset(const QString& kind, const QString& name) {
     if (meloRefuseFromPlugin("ThemeBackend.savePreset")) return {};
     const QJsonObject body = currentBody(kind);
     if (body.isEmpty()) return {};
+    // a layout keeps its pictures in its own folder
+    if (kind == QLatin1String("layout")) return saveLayoutDoc(body.toVariantMap(), name);
     const QString id = kind + QStringLiteral("-%1").arg(QDateTime::currentMSecsSinceEpoch());
     const QJsonObject p{{"id", id}, {"name", name.isEmpty() ? kind : name},
                         {"kind", kind}, {"body", body}};
     userPresets_.append(p);
     writeUserPreset(p);
-    emit themesChanged();
+    announceThemes();
     return id;
 }
 
@@ -2198,8 +2274,10 @@ void ThemeStore::deletePreset(const QString& kind, const QString& id) {
         if (userPresets_[i]["kind"].toString() != kind) continue;
         if (userPresets_[i]["id"].toString() != id) continue;
         QFile::remove(presetsDir_ + "/" + kind + "/" + id + ".json");
+        if (kind == QLatin1String("layout"))
+            if (const QString pics = layoutPictureDir(presetsDir_, id); !pics.isEmpty()) QDir(pics).removeRecursively();
         userPresets_.removeAt(i);
-        emit themesChanged();
+        announceThemes();
         return;
     }
 }
@@ -2207,8 +2285,11 @@ void ThemeStore::deletePreset(const QString& kind, const QString& id) {
 // the body savePreset would store, without storing it; none for a kind no longer offered
 QJsonObject ThemeStore::currentBody(const QString& kind) const {
     if (!isPresetKind(kind)) return {};
-    if (kind == QLatin1String("palette"))
-        return QJsonObject::fromVariantMap(lastDrawn_);
+    if (kind == QLatin1String("palette")) {
+        QJsonObject body = QJsonObject::fromVariantMap(lastDrawn_);
+        for (const QString& k : body.keys()) if (k.startsWith(QLatin1Char('~'))) body.remove(k);
+        return body;
+    }
     if (kind == QLatin1String("layout"))
         return QJsonObject::fromVariantMap(layoutDoc(mergedSettings_.value(QStringLiteral("barMain"), "rows").toString()));
     QJsonObject body;
@@ -2225,12 +2306,23 @@ bool ThemeStore::exportCurrent(const QString& kind, const QString& name,
     const auto fail = [this](const QString& why) { lastError_ = why; emit lastErrorChanged(); return false; };
     const QJsonObject body = currentBody(kind);
     if (body.isEmpty()) return fail(QStringLiteral("%1 has nothing to export.").arg(shown));
+    // a layout goes with its pictures
+    if (kind == QLatin1String("layout")) {
+        QVariantMap doc = body.toVariantMap();
+        if (!name.isEmpty()) doc[QStringLiteral("name")] = name;
+        return exportLayoutDoc(doc, path)
+            || fail(QStringLiteral("Could not write %1. Pick another folder.").arg(portalPath(path)));
+    }
     const QJsonObject p{{"id", kind}, {"name", shown}, {"kind", kind}, {"body", body}};
     const QString file = portalPath(path);
     QSaveFile f(file);
     if (!f.open(QIODevice::WriteOnly) || f.write(QJsonDocument(p).toJson(QJsonDocument::Indented)) < 0 || !f.commit())
         return fail(QStringLiteral("Could not write %1. Pick another folder.").arg(file));
     return true;
+}
+
+QString ThemeStore::presetSuffix(const QString& kind) const {
+    return kind == QLatin1String("layout") ? layoutSuffix(currentBody(kind).toVariantMap()) : QStringLiteral(".json");
 }
 
 // Does everything this preset asserts still hold? A subset test, recursing
@@ -2287,7 +2379,9 @@ QString ThemeStore::matchingPreset(const QString& kind) const {
     auto consider = [&](const QList<QJsonObject>& from) {
         for (const auto& p : from) {
             if (p["kind"].toString() != kind) continue;
-            const QJsonObject want = p["body"].toObject();
+            // currentBody reads a layout as panels, so its preset is read the same way
+            const QJsonObject want = kind == QLatin1String("layout") ? ThemeFormat::panelLayout(p["body"].toObject())
+                                                                     : p["body"].toObject();
             if (want.isEmpty() || !holds(want, body)) continue;
             int score = 0;
             for (auto it = want.begin(); it != want.end(); ++it)
@@ -2300,20 +2394,62 @@ QString ThemeStore::matchingPreset(const QString& kind) const {
     return best;
 }
 
-QString ThemeStore::importPreset(const QString& path) {
+QString ThemeStore::importPreset(const QString& path, const QString& expectKind) {
     if (meloRefuseFromPlugin("ThemeBackend.importPreset")) return {};
+    lastError_.clear();
+    emit lastErrorChanged();
+    const auto refuse = [&](const QString& why) {
+        lastError_ = why;
+        emit lastErrorChanged();
+        std::fprintf(stderr, "[theme] refusing %s — %s\n", qPrintable(path), qPrintable(lastError_));
+        return QString();
+    };
+    // an archive is only ever a layout; so is a .melolayout, and whatever the layout menu imports
+    const QString notLayout = QStringLiteral("Not a melo layout. Pick a .json or .melolayout exported by melo.");
+    const bool named = expectKind == QLatin1String("layout") || path.endsWith(QLatin1String(".melolayout"), Qt::CaseInsensitive);
     QFile f(portalPath(path));
-    if (!f.open(QIODevice::ReadOnly)) return {};
-    QJsonObject p = migratedPreset(QJsonDocument::fromJson(f.readAll()).object());
+    if (!f.open(QIODevice::ReadOnly)) return refuse(QStringLiteral("Could not read %1.").arg(path));
+    if (f.size() > qint64(64) << 20) return refuse(named ? notLayout : QStringLiteral("Not a melo preset."));
+    const QByteArray bytes = f.readAll();
+    f.close();
+    // a layout comes as JSON, or as an archive with its pictures; a loose one's sit beside it
+    const bool zip = ThemeAssets::looksLikeArchive(bytes);
+    ThemeAssets::Bundle bundle;
+    if (zip) bundle = ThemeAssets::readArchive(bytes);
+    else bundle.theme = QJsonDocument::fromJson(bytes).object();
+    const bool layout = zip || named || bundle.theme["kind"].toString() == QLatin1String("layout");
+    const QString bad = layout ? notLayout : QStringLiteral("Not a melo preset.");
+    if (!zip && bundle.theme["kind"].toString() == QLatin1String("layout"))
+        bundle = ThemeAssets::readLoose(portalPath(path), bytes);
+    // the archive reader's own refusal names a theme
+    if (zip && bundle.error.startsWith(QLatin1String("Not a melo theme"))) return refuse(notLayout);
+    if (!bundle.error.isEmpty()) return refuse(bundle.error);
+    QJsonObject p = migratedPreset(bundle.theme);
     const QString kind = p["kind"].toString();
-    if (!isPresetKind(kind)) return {};
-    if (p["body"].toObject().isEmpty()) return {};
-    p["id"] = kind + QStringLiteral("-%1").arg(QDateTime::currentMSecsSinceEpoch());
+    if (!isPresetKind(kind) || (layout && kind != QLatin1String("layout"))
+        || (!expectKind.isEmpty() && kind != expectKind)) return refuse(bad);
+    if (p["body"].toObject().isEmpty()) return refuse(bad);
+    // a preset brings no picture from outside itself
+    if (kind != QLatin1String("layout")) p = ThemeAssets::withoutLocal(p);
+    qint64 ms = QDateTime::currentMSecsSinceEpoch();
+    while (!findPreset(kind, kind + QStringLiteral("-%1").arg(ms)).isEmpty()) ++ms;
+    p["id"] = kind + QStringLiteral("-%1").arg(ms);
     p.remove(QStringLiteral("builtIn"));
     if (p["name"].toString().isEmpty()) p["name"] = kind;
+    if (kind == QLatin1String("layout")) {
+        const QString dir = layoutPictureDir(presetsDir_, p["id"].toString());
+        QString why;
+        if (!ThemeAssets::install(bundle, dir, &why)) {
+            QDir(dir).removeRecursively();
+            lastError_ = why;
+            emit lastErrorChanged();
+            return {};
+        }
+        p = ThemeAssets::resolved(p, dir);
+    }
     userPresets_.append(p);
     writeUserPreset(p);
-    emit themesChanged();
+    announceThemes();
     return p["id"].toString();
 }
 
@@ -2334,23 +2470,27 @@ bool ThemeStore::isBuiltInLayout(const QString& id) const {
     return bundledLayouts_.contains(id);
 }
 
+// older files' row looks and plates are read as panels; nothing is written back
 QVariantMap ThemeStore::layoutDoc(const QString& id) const {
     if (isBuiltInLayout(id) && !bundledLayouts_.contains(id)) return builtInLayout(id).toVariantMap();
     const QJsonObject p = findPreset(QStringLiteral("layout"), id);
-    if (!p.isEmpty()) return p["body"].toObject().toVariantMap();
+    if (!p.isEmpty()) return ThemeFormat::panelLayout(p["body"].toObject()).toVariantMap();
     return builtInLayout(QStringLiteral("rows")).toVariantMap();   // a slot naming a layout that is gone
 }
 
 QString ThemeStore::saveLayoutDoc(const QVariantMap& doc, const QString& name) {
     if (meloRefuseFromPlugin("ThemeBackend.saveLayoutDoc")) return {};
-    const QString id = QStringLiteral("layout-%1").arg(QDateTime::currentMSecsSinceEpoch());
-    QJsonObject body = QJsonObject::fromVariantMap(unwrapJs(doc).toMap());
+    // two in one millisecond would share an id, and its pictures folder
+    qint64 ms = QDateTime::currentMSecsSinceEpoch();
+    while (!findPreset(QStringLiteral("layout"), QStringLiteral("layout-%1").arg(ms)).isEmpty()) ++ms;
+    const QString id = QStringLiteral("layout-%1").arg(ms);
+    QJsonObject body = ownedPictures(QJsonObject::fromVariantMap(unwrapJs(doc).toMap()), layoutPictureDir(presetsDir_, id));
     body["id"] = id;
     body["name"] = name.isEmpty() ? QStringLiteral("Layout") : name;
     const QJsonObject p{{"id", id}, {"name", body["name"]}, {"kind", "layout"}, {"body", body}};
     userPresets_.append(p);
     writeUserPreset(p);
-    emit themesChanged();
+    announceThemes();
     return id;
 }
 
@@ -2358,18 +2498,19 @@ void ThemeStore::setLayoutDoc(const QString& id, const QVariantMap& doc) {
     if (meloRefuseFromPlugin("ThemeBackend.setLayoutDoc")) return;
     for (auto& p : userPresets_) {
         if (p["kind"].toString() != QLatin1String("layout") || p["id"].toString() != id) continue;
-        QJsonObject body = QJsonObject::fromVariantMap(unwrapJs(doc).toMap());
+        QJsonObject body = ownedPictures(QJsonObject::fromVariantMap(unwrapJs(doc).toMap()), layoutPictureDir(presetsDir_, id));
         body["id"] = id;
         body["name"] = p["name"];
         p["body"] = body;
         writeUserPreset(p);
-        emit themesChanged();
+        announceThemes();
         return;
     }
 }
 
 QVariantMap ThemeStore::layoutOverride(const QString& slot) const {
-    return settings_->uiGet("layoutOverrides", QVariantMap{}).toMap().value(slot).toMap();
+    const QVariantMap o = settings_->uiGet("layoutOverrides", QVariantMap{}).toMap().value(slot).toMap();
+    return o.isEmpty() ? o : ThemeFormat::panelLayout(QJsonObject::fromVariantMap(o)).toVariantMap();
 }
 // JSON equality with every number compared as a double: a document written
 // back from QML carries 100.0 where the file has 100.
@@ -2420,6 +2561,7 @@ void ThemeStore::setSlotLayout(const QString& slot, const QString& id) {
     // a recording takes the pick as its entry; outside one, the theme's own is no key
     if (own && !recordsSetting(slot)) settings_->uiApply({}, {slot});
     else setThemeSetting(slot, id);
+    syncInline();
 }
 void ThemeStore::resetLayoutSlot(const QString& slot) { setSlotLayout(slot, themeSlotLayoutId(slot)); }
 void ThemeStore::setLayoutOverride(const QString& slot, const QVariantMap& doc) {
@@ -2429,14 +2571,16 @@ void ThemeStore::setLayoutOverride(const QString& slot, const QVariantMap& doc) 
     // the layout itself is no override
     all[slot] = sameJson(o, QJsonObject::fromVariantMap(layoutDoc(slotLayoutId(slot)))) ? QVariantMap{} : o.toVariantMap();
     settings_->uiSet("layoutOverrides", all);
-    emit themesChanged();   // what draws a document re-reads it
+    syncInline();
+    announceThemes();   // what draws a document re-reads it
 }
 void ThemeStore::clearLayoutOverride(const QString& slot) {
     EditStep step(this);
     QVariantMap all = settings_->uiGet("layoutOverrides", QVariantMap{}).toMap();
     all[slot] = QVariantMap{};   // a removal never reaches the sidecar; empty reads as none
     settings_->uiSet("layoutOverrides", all);
-    emit themesChanged();
+    syncInline();
+    announceThemes();
 }
 
 bool ThemeStore::anyLayoutOverride() const {
@@ -2484,7 +2628,7 @@ void ThemeStore::foldLayoutOverrides(const QString& ownerThemeId, const QString&
     if (patch.isEmpty() && !dropped) return;
     patch[QStringLiteral("layoutOverrides")] = all;
     settings_->uiApply(patch, {});
-    emit themesChanged();
+    announceThemes();
 }
 
 QString ThemeStore::forkLayout(const QString& id, const QString& name) {
@@ -2509,22 +2653,143 @@ void ThemeStore::renamePreset(const QString& kind, const QString& id, const QStr
         p["name"] = name;
         if (kind == QLatin1String("layout")) { QJsonObject b = p["body"].toObject(); b["name"] = name; p["body"] = b; }
         writeUserPreset(p);
-        emit themesChanged();
+        announceThemes();
         return;
     }
 }
 
-// Export what is on the bar, saved or not, as a layout file
+// a layout document as the preset it exports as
+static QJsonObject layoutPreset(const QVariantMap& doc) {
+    const QJsonObject body = QJsonObject::fromVariantMap(unwrapJs(doc).toMap());
+    return {{"id", body["id"].toString().isEmpty() ? QStringLiteral("layout") : body["id"].toString()},
+            {"name", body["name"].toString().isEmpty() ? QStringLiteral("Layout") : body["name"].toString()},
+            {"kind", "layout"}, {"body", body}};
+}
+QString ThemeStore::layoutSuffix(const QVariantMap& doc) const {
+    const QJsonObject p = layoutPreset(doc);
+    int pictures = 0;
+    ThemeAssets::pack(p, layoutPictureDir(presetsDir_, p["id"].toString()), &pictures);
+    return pictures > 0 ? QStringLiteral(".melolayout") : QStringLiteral(".json");
+}
+// Export what is on the bar, saved or not, as a layout file or archive
 bool ThemeStore::exportLayoutDoc(const QVariantMap& doc, const QString& path) {
     if (meloRefuseFromPlugin("ThemeBackend.exportLayoutDoc")) return false;
-    QJsonObject body = QJsonObject::fromVariantMap(unwrapJs(doc).toMap());
-    const QJsonObject p{{"id", body["id"].toString().isEmpty() ? QStringLiteral("layout") : body["id"].toString()},
-                        {"name", body["name"].toString().isEmpty() ? QStringLiteral("Layout") : body["name"].toString()},
-                        {"kind", "layout"}, {"body", body}};
+    const QJsonObject p = layoutPreset(doc);
+    // one naming a local picture goes as an archive with it
+    int pictures = 0;
+    const QByteArray zip = ThemeAssets::pack(p, layoutPictureDir(presetsDir_, p["id"].toString()), &pictures);
     QSaveFile f(portalPath(path));
     if (!f.open(QIODevice::WriteOnly)) return false;
-    f.write(QJsonDocument(p).toJson(QJsonDocument::Indented));
+    f.write(pictures > 0 ? zip : QJsonDocument(ThemeAssets::withoutLocal(p)).toJson(QJsonDocument::Indented));
     return f.commit();
+}
+
+// ---- inline looks and inks ------------------------------------------------------
+// a document's inline values under their keys
+static QJsonObject inlineOf(const QVariantMap& doc) {
+    QJsonObject out;
+    for (const QJsonValue& v : ThemeFormat::inlineValues(QJsonObject::fromVariantMap(doc)))
+        out.insert(ThemeFormat::inlineKey(v), v);
+    return out;
+}
+QString ThemeStore::inlineKey(const QVariant& v) const {
+    const QJsonValue j = QJsonValue::fromVariant(unwrapJs(v));
+    return ThemeFormat::isInlineValue(j) ? ThemeFormat::inlineKey(j) : QString();
+}
+void ThemeStore::registerInline(const QVariant& v) {
+    const QJsonValue j = QJsonValue::fromVariant(unwrapJs(v));
+    if (!ThemeFormat::isInlineValue(j)) return;
+    const QString k = ThemeFormat::inlineKey(j);
+    if (inline_.contains(k) || previewInline_.contains(k)) return;
+    previewInline_.insert(k, j);
+    // only the new key is drawn; the rest of the palette stands
+    lastDrawn_[k] = flattened(drawnPalette(QJsonObject{{k, j}}, shownTints_).value(k));
+    if (baker_->want(pictureSources(), ThemeFormat::allShift(shownTints_))) { showPictures(); return; }
+    QVariantMap next = resolvedPalette_;
+    next[k] = withPictures(QVariantMap{{k, lastDrawn_.value(k)}}).value(k);
+    publishPalette(next);
+}
+void ThemeStore::dropInlinePreviews() {
+    if (previewInline_.isEmpty()) return;
+    previewInline_.clear();
+    applyPalette();
+}
+QJsonObject ThemeStore::withInline(QJsonObject raw) const {
+    for (const auto* set : {&inline_, &previewInline_})
+        for (auto it = set->constBegin(); it != set->constEnd(); ++it) raw.insert(it.key(), it.value());
+    return raw;
+}
+bool ThemeStore::refreshInline() {
+    // the slots' documents are read only when what names them moved: 0.7 ms on Hi-Fi
+    const QStringList ids{slotLayoutId(QStringLiteral("barMain")), slotLayoutId(QStringLiteral("barNp")),
+                          slotLayoutId(QStringLiteral("barMini"))};
+    const QVariant over = settings_->uiGet(QStringLiteral("layoutOverrides"), QVariantMap{});
+    if (ids == inlineIds_ && over == inlineOver_ && quint64(themesGen_) == inlineGen_) return false;
+    inlineIds_ = ids;
+    inlineOver_ = over;
+    inlineGen_ = quint64(themesGen_);
+    QHash<QString, QJsonValue> next;
+    QHash<QString, QString> hovers;
+    QJsonObject docs;
+    for (const char* s : {"barMain", "barNp", "barMini"}) {
+        const QString slot = QLatin1String(s);
+        // a stored override identical to the layout holds the same values
+        const QVariantMap doc = storedLayoutOverride(slot) ? layoutOverride(slot) : layoutDoc(slotLayoutId(slot));
+        docs.insert(slot, QJsonObject::fromVariantMap(doc));
+        const QJsonObject vals = inlineOf(doc);
+        for (auto it = vals.constBegin(); it != vals.constEnd(); ++it) next.insert(it.key(), it.value());
+        for (const QJsonValue& f : ThemeFormat::inlineFacesWithoutHover(QJsonObject::fromVariantMap(doc))) {
+            const QString k = ThemeFormat::inlineKey(f);
+            hovers.insert(k + QStringLiteral("Hover"), k);
+        }
+    }
+    QSet<QString> was;
+    for (const auto* set : {&inline_, &previewInline_})
+        for (auto it = set->constBegin(); it != set->constEnd(); ++it) was.insert(it.key());
+    for (auto it = inlineHovers_.constBegin(); it != inlineHovers_.constEnd(); ++it) was.insert(it.key());
+    QSet<QString> now;
+    for (auto it = next.constBegin(); it != next.constEnd(); ++it) now.insert(it.key());
+    for (auto it = hovers.constBegin(); it != hovers.constEnd(); ++it) now.insert(it.key());
+    inline_ = next;
+    inlineHovers_ = hovers;
+    // a preview stands until a layout document moves, not past any settings write
+    if (docs != inlineDocs_) { previewInline_.clear(); inlineDocs_ = docs; }
+    for (auto it = previewInline_.constBegin(); it != previewInline_.constEnd(); ++it) now.insert(it.key());
+    return was != now;
+}
+// A bare inline face's hover is the face a step away from the window, as the
+// desktop accent's hover is (systemRole: 12); its press follows the hover.
+void ThemeStore::deriveInlineHovers(QVariantMap& drawn) const {
+    if (inlineHovers_.isEmpty()) return;
+    const QVariant w = drawn.value(QStringLiteral("window"));
+    const QColor window(w.typeId() == QMetaType::QVariantMap ? w.toMap().value(QStringLiteral("colour")).toString() : w.toString());
+    const bool dark = window.isValid() ? window.lightness() < 128 : QGuiApplication::palette().color(QPalette::Window).lightness() < 128;
+    const auto step = [dark](const QVariant& c) -> QVariant {
+        const QColor col(c.toString());
+        return col.isValid() ? QVariant(stepAway(col, 12, dark).name(QColor::HexArgb)) : c;
+    };
+    const auto stepEntry = [&](const QVariant& e) -> QVariant {
+        if (e.typeId() != QMetaType::QVariantMap) return step(e);
+        QVariantMap o = e.toMap();
+        if (o.contains(QStringLiteral("colour"))) o[QStringLiteral("colour")] = step(o.value(QStringLiteral("colour")));
+        return o;
+    };
+    for (auto it = inlineHovers_.constBegin(); it != inlineHovers_.constEnd(); ++it) {
+        if (!drawn.contains(it.value())) continue;
+        const QVariant face = drawn.value(it.value());
+        QVariant out = stepEntry(face);
+        if (face.typeId() == QMetaType::QVariantMap && face.toMap().value(QStringLiteral("layers")).typeId() == QMetaType::QVariantList) {
+            QVariantMap o = out.toMap();
+            QVariantList layers = o.value(QStringLiteral("layers")).toList();
+            for (QVariant& l : layers) l = stepEntry(l);
+            o[QStringLiteral("layers")] = layers;
+            out = o;
+        }
+        drawn[it.key()] = out;
+    }
+}
+void ThemeStore::syncInline() {
+    if (refreshInline()) applyPalette();
 }
 
 #include "ThemeStoreTree.inc"
@@ -2913,23 +3178,25 @@ bool ThemeStore::foldPresetEdits() {
     return true;
 }
 
-bool ThemeStore::dropTakenTints() {
-    if (settings_->uiGet(QStringLiteral("tintsModel"), 0).toInt() >= 2) return false;
+bool ThemeStore::desktopColoursOnSlots() {
+    if (settings_->uiGet(QStringLiteral("tintsModel"), 0).toInt() >= 3) return false;
     const QString tintsKey = QStringLiteral("tints"), overKey = QStringLiteral("paletteOverrides");
-    const auto tintsOfTheme = [this](const QJsonObject& t) {
-        return (t.contains("tints") ? t.value("tints") : paletteSource(t).value("tints")).toArray();
+    // a theme as `preset` draws it: its palette and tints
+    const auto worn = [this](const QJsonObject& theme, const QJsonObject& preset) {
+        const QJsonObject src = paletteSource(theme);
+        return ThemePresets::withColours(QJsonObject{{"palette", src.value("palette")}, {"tints", src.value("tints")}}, preset);
     };
     QVariantMap set;
     QStringList unset;
     const QJsonObject active = findTheme(activeId_);
-    const QJsonArray presets = ThemePresets::colourPresets(active);
-    if (!presets.isEmpty() && settings_->uiHas(tintsKey)) {
+    if (settings_->uiHas(tintsKey) || settings_->uiHas(overKey)) {
+        const QJsonObject preset = ThemePresets::findPreset(ThemePresets::colourPresets(active), wornColour());
         const QJsonArray mine = currentTints();
-        const QJsonArray kept = ThemePresets::withoutTakenTints(
-            mine, ThemePresets::findPreset(presets, wornColour()), tintsOfTheme(active),
-            QJsonObject::fromVariantMap(settings_->uiGet(overKey, QVariantMap{}).toMap()));
-        if (kept == baseTints(activeId_)) unset << tintsKey;
-        else if (kept != mine) set[tintsKey] = kept.toVariantList();
+        const QJsonObject over = QJsonObject::fromVariantMap(settings_->uiGet(overKey, QVariantMap{}).toMap());
+        const ThemePresets::Stored kept = ThemePresets::desktopColoursOnSlots(mine, over, worn(active, preset), preset, systemSentinel);
+        if (kept.tints == baseTints(activeId_)) { if (settings_->uiHas(tintsKey)) unset << tintsKey; }
+        else if (kept.tints != mine) set[tintsKey] = kept.tints.toVariantList();
+        if (kept.overrides != over) set[overKey] = kept.overrides.toVariantMap();
     }
     QVariantMap customs = settings_->uiGet(QStringLiteral("customColours"), QVariantMap{}).toMap();
     bool customsMoved = false;
@@ -2939,23 +3206,25 @@ bool ThemeStore::dropTakenTints() {
         QVariantMap rows = t.value().toMap();
         for (auto r = rows.begin(); r != rows.end(); ++r) {
             QVariantMap c = r.value().toMap();
-            if (!c.contains(tintsKey)) continue;
-            const QJsonArray mine = QJsonValue::fromVariant(c.value(tintsKey)).toArray();
-            const QJsonArray kept = ThemePresets::withoutTakenTints(
-                mine, ThemePresets::findPreset(list, c.value(QStringLiteral("from")).toString()), tintsOfTheme(theme),
-                QJsonObject::fromVariantMap(c.value(overKey).toMap()));
-            if (kept == mine) continue;
-            c[tintsKey] = kept.toVariantList();
+            if (!c.contains(tintsKey) && !c.contains(overKey)) continue;
+            const QJsonObject preset = ThemePresets::findPreset(list, c.value(QStringLiteral("from")).toString());
+            const QJsonObject w = worn(theme, preset);
+            const QJsonArray mine = c.contains(tintsKey) ? QJsonValue::fromVariant(c.value(tintsKey)).toArray() : w.value("tints").toArray();
+            const QJsonObject over = QJsonObject::fromVariantMap(c.value(overKey).toMap());
+            const ThemePresets::Stored kept = ThemePresets::desktopColoursOnSlots(mine, over, w, preset, systemSentinel);
+            if (kept.tints == mine && kept.overrides == over) continue;
+            if (c.contains(tintsKey) || kept.tints != mine) c[tintsKey] = kept.tints.toVariantList();
+            if (c.contains(overKey) || !kept.overrides.isEmpty()) c[overKey] = kept.overrides.toVariantMap();
             r.value() = c;
             customsMoved = true;
         }
         t.value() = rows;
     }
     if (customsMoved) set[QStringLiteral("customColours")] = customs;
-    const bool tintsMoved = set.contains(tintsKey) || unset.contains(tintsKey);
-    set[QStringLiteral("tintsModel")] = 2;
+    const bool moved = !set.isEmpty() || !unset.isEmpty();
+    set[QStringLiteral("tintsModel")] = 3;
     settings_->uiApply(set, unset);
-    if (tintsMoved) applyPalette();
+    if (moved) applyPalette();
     return true;
 }
 
@@ -3201,6 +3470,7 @@ void ThemeStore::loadThemePresets(QJsonObject& t) const {
             // an id names its own file and nothing else
             if (!idRe.match(pid).hasMatch() || pid + QStringLiteral(".json") != name || presetIndex(list, pid) >= 0) continue;
             QJsonObject body = o.value("body").toObject();
+            if (kind == QLatin1String("colours")) body = ThemePresets::desktopColoursInPreset(body, t, systemSentinel);
             body["id"] = pid;
             body["name"] = o.value("name").toString(pid);
             list.append(body);
@@ -3244,34 +3514,27 @@ QString ThemeStore::freePresetId(const QString& kind, const QString& name) const
 }
 
 void ThemeStore::writePresets(const QString& kind, const QJsonArray& list, const QJsonObject& def, bool withDef) {
-    for (QList<QJsonObject>* themes : {&builtIns_, &userThemes_}) {
-        for (QJsonObject& t : *themes) {
-            if (t.value("id").toString() != activeId_) continue;
-            QJsonObject presets = t.value("presets").toObject();
-            if (list.isEmpty()) presets.remove(kind); else presets[kind] = list;
-            if (withDef && def.isEmpty()) presets.remove("default");
-            else if (withDef) presets["default"] = def;
-            if (withDef && themes == &builtIns_) {
-                // the slots that name the user's own presets, beside their files
-                QJsonObject mine;
-                for (auto it = def.constBegin(); it != def.constEnd(); ++it)
-                    if (slotsOf(kind).contains(it.key())
-                        && userThemePresets_.contains(kind + QLatin1Char('/') + activeId_ + QLatin1Char('/') + it.value().toString()))
-                        mine[it.key()] = it.value();
-                const QString path = presetsDir_ + QLatin1Char('/') + kind + QLatin1Char('/') + activeId_ + QStringLiteral("/_default.json");
-                if (mine.isEmpty()) QFile::remove(path);
-                else {
-                    QDir().mkpath(QFileInfo(path).path());
-                    QSaveFile f(path);
-                    if (f.open(QIODevice::WriteOnly)) { f.write(QJsonDocument(mine).toJson(QJsonDocument::Indented)); f.commit(); }
-                }
-            }
-            if (presets.isEmpty()) t.remove("presets"); else t["presets"] = presets;
-            if (themes == &userThemes_) writeUserTheme(t);
-            emit themesChanged();
-            rewear();
-            rebuildSettings();
-            return;
+    const ListedTheme* e = listed(activeId_);
+    if (!e) return;
+    const bool builtIn = e->builtIn;
+    QJsonObject t = findTheme(activeId_);
+    QJsonObject presets = t.value("presets").toObject();
+    if (list.isEmpty()) presets.remove(kind); else presets[kind] = list;
+    if (withDef && def.isEmpty()) presets.remove("default");
+    else if (withDef) presets["default"] = def;
+    if (withDef && builtIn) {
+        // the slots that name the user's own presets, beside their files
+        QJsonObject mine;
+        for (auto it = def.constBegin(); it != def.constEnd(); ++it)
+            if (slotsOf(kind).contains(it.key())
+                && userThemePresets_.contains(kind + QLatin1Char('/') + activeId_ + QLatin1Char('/') + it.value().toString()))
+                mine[it.key()] = it.value();
+        const QString path = presetsDir_ + QLatin1Char('/') + kind + QLatin1Char('/') + activeId_ + QStringLiteral("/_default.json");
+        if (mine.isEmpty()) QFile::remove(path);
+        else {
+            QDir().mkpath(QFileInfo(path).path());
+            QSaveFile f(path);
+            if (f.open(QIODevice::WriteOnly)) { f.write(QJsonDocument(mine).toJson(QJsonDocument::Indented)); f.commit(); }
         }
     }
     if (presets.isEmpty()) t.remove("presets"); else t["presets"] = presets;

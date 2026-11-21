@@ -771,6 +771,25 @@ if(Qt6Test_FOUND)
     set_tests_properties(thememodern PROPERTIES
         ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 
+    # a bar panel's inline look and a key's inline face are drawn under keys of their own
+    add_executable(tst_barpanels
+        tests/cpp/tst_barpanels.cpp
+        src/core/ThemeStore.cpp
+        src/core/ThemeAssets.cpp src/core/PictureBake.cpp src/plugins/ZipReader.cpp src/plugins/ZipWriter.cpp
+        src/core/ThemeFormat.cpp src/core/ThemePresets.cpp src/core/ThemeMigration.cpp src/core/LegacyThemes.cpp src/core/ThemeTree.cpp
+        src/core/SettingsStore.cpp
+        src/core/LogFile.cpp
+        src/rpc/SidecarService.cpp
+        src/rpc/SidecarProcess.cpp
+        src/rpc/RpcClient.cpp
+        src/rpc/NodeBootstrap.cpp)
+    target_include_directories(tst_barpanels PRIVATE src/core src/rpc)
+    target_compile_definitions(tst_barpanels PRIVATE MELO_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
+    target_link_libraries(tst_barpanels PRIVATE Qt6::Gui Qt6::Qml Qt6::Test)
+    add_test(NAME barpanels COMMAND tst_barpanels)
+    set_tests_properties(barpanels PROPERTIES
+        ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+
     # an older melo's settings, migrated, draw what that melo drew
     add_executable(tst_thememigration
         tests/cpp/tst_thememigration.cpp

@@ -13,9 +13,43 @@ Item {
     id: root
     width: 600; height: 400
 
-    Surface { id: card; x: 10; y: 10; width: 200; height: 100; role: "card" }
-    Surface { id: toast; x: 10; y: 200; width: 200; height: 40; role: "toast" }
+    // stands in for ThemeBackend: a part is coloured from "<role>[::edge]"
+    QtObject {
+        id: stub
+        property var places: []
+        property var released: []
+        property int calls: 0
+        // a key handed back at a scope: an untinted entry there, which its items now read
+        property var scoped: ({})
+        function nodeValue(sel, scope, part, chain) {
+            calls++
+            for (const c of chain || []) if (scoped[sel + "@" + c]) return { from: sel + "@" + c, slots: [] }
+            return { from: part.length ? sel + "::" + part : sel, slots: [] }
+        }
+        function tintPlaces(id) { return id === "t1" ? places : [] }
+        function releaseTintPlace(sel, scope, part, tint, chain) {
+            released.push([sel, scope, part, tint].join("|"))
+            const m = scoped; m[sel + "@" + scope] = true; scoped = m
+            ThemeEdit.placesMemo = ({})
+        }
+        property var assigned: []
+        function assignNodeTint(sel, scope, part, tint, slot, chain) { assigned.push([sel, scope, part, tint, slot].join("|")) }
+    }
+
+    Item {
+        property string themeScope: "library"
+        width: 600; height: 400
+        Surface { id: card; x: 10; y: 10; width: 200; height: 100; role: "card" }
+        Surface { id: dialog; x: 10; y: 120; width: 200; height: 60; role: "dialog"; borderRole: "border"; borderWidth: 2 }
+    }
+    Item {
+        id: playerArea
+        property string themeScope: "player"
+        width: 600; height: 400
+        Surface { id: toast; x: 10; y: 200; width: 200; height: 40; role: "toast" }
+    }
     PickHost { id: host }
+    Component { id: lateCard; Surface { x: 300; y: 10; width: 100; height: 60; role: "card" } }
 
     TestCase {
         name: "SelectPlaces"
@@ -38,6 +72,25 @@ Item {
             compare(host.reach, [toast])
             ThemeEdit.outlineRoles = []
             compare(host.reach, [card])
+        }
+        function test_only_the_innermost_item_is_washed() {
+            const outer = createTemporaryObject(nested, root), inner = outer.children[outer.children.length - 1]
+            ThemeEdit.placesOutline = [outer, inner]
+            tryCompare(host, "reachCount", 2)
+            verify(host.reach.indexOf(late) >= 0)
+        }
+        // one reach walk for 2,000 new items: 15 ms; a walk per item takes ~20 s
+        function test_a_build_under_a_hovered_row_is_quick() {
+            ThemeEdit.outlineRoles = ["card"]
+            const t0 = Date.now()
+            dots.model = 2000
+            stub.calls = 0
+            const t0 = Date.now()
+            host.refreshReach()
+            const dt = Date.now() - t0
+            dots.model = 0
+            verify(dt < 2000, dt + " ms")
+            verify(stub.calls < 50, stub.calls + " lookups")
         }
         function test_cleared_places_outline_nothing() {
             ThemeEdit.placesRoles = ["card"]

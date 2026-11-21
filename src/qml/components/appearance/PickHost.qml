@@ -109,15 +109,36 @@ Item {
         function onEnded() { host.hoverItem = null; host.stack = []; host.stackIndex = -1 }
     }
 
-    // the items a hovered row reaches, in this window
-    readonly property var reach: {
+    // the items a hovered row reaches, in this window. Walked from a handler, never
+    // a binding: a binding over the tree re-walks at every item built in the window
+    // (2,413 walks, 28 s, opening the tint popup with its row hovered).
+    property var reach: []
+    readonly property int reachCount: reach.length
+    function refreshReach() {
         const hovered = ThemeEdit.outlineRoles.length > 0
         const sc = hovered ? ThemeEdit.outlineScope : ""
-        if (!host.visible || !scene || !dep || dep.length === 0) return []
-        const all = PickJs.drawingAny(scene, dep, [host], 300)
-        return all.filter(i => (sc === "" || Theme.scopesOf(i).indexOf(sc) >= 0) && host.onScreen(i))
+        const r = !host.visible || !scene || !dep || dep.length === 0 ? []
+                  : PickJs.drawingAny(scene, dep, [host], 300)
+                        .filter(i => (sc === "" || Theme.scopesOf(i).indexOf(sc) >= 0) && host.onScreen(i))
+        if (r.length !== reach.length || r.some((x, i) => x !== reach[i])) reach = r
     }
-    readonly property int reachCount: reach.length
+    Connections {
+        target: ThemeEdit
+        function onOutlineRolesChanged() { host.refreshReach() }
+        function onOutlineScopeChanged() { host.refreshReach() }
+        function onPlacesOutlineChanged() { host.refreshReach() }
+    }
+    onSceneChanged: refreshReach()
+    // a window shown under a hovered row, once its content is built; each second for what scrolls in
+    Connections {
+        target: host.win
+        function onVisibleChanged() { if (host.win.visible) Qt.callLater(host.refreshReach) }
+    }
+    Timer {
+        interval: 1000; repeat: true
+        running: host.visible && (ThemeEdit.outlineRoles.length > 0 || ThemeEdit.placesOutline.length > 0)
+        onTriggered: host.refreshReach()
+    }
 
     // what an edit at the chosen reach changes, in this window: refreshed when
     // the pick or the reach moves, and each second for what scrolls in
@@ -144,7 +165,7 @@ Item {
         target: ThemeEdit
         function onSelGenChanged() { host.refreshSelection() }
     }
-    onVisibleChanged: host.refreshSelection()
+    onVisibleChanged: { host.refreshReach(); host.refreshSelection() }
     Timer {
         interval: 1000; repeat: true
         running: host.visible && ThemeEdit.item !== null

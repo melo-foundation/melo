@@ -122,6 +122,18 @@ QtObject {
             if (then) then()
         })
     }
+    function isBuiltIn(id) {
+        for (const t of ThemeBackend.themes) if (t.id === id) return t.builtIn === true
+        return true
+    }
+    function rename(id, dlg) {
+        dlg.prompt("Rename", themeName(id), (name) => {
+            if (name === null) return
+            const n = String(name).trim()
+            if (!n.length) { dlg.error("Name is empty. Type a name."); return }
+            ThemeBackend.renameTheme(id, n)
+        })
+    }
     function discard(dlg) {
         if (!ThemeBackend.dirty) return
         dlg.ask("Discard " + editCount() + " to " + ThemeBackend.activeName + "?", ["Discard", "Cancel"], (i) => {
@@ -132,7 +144,7 @@ QtObject {
     readonly property var partLabels: ({ palette: "Colours", window: "Window", type: "Font", surfaces: "Surfaces",
                                          transparency: "Transparency", background: "Background", controls: "Controls",
                                          glyphs: "Glyphs", player: "Player bar", insets: "Spacing" })
-    // wear it, take several parts (takeParts(id)), take one part now, favourite it
+    // wear it, take several parts (takeParts(id)), take one part now, favourite it, rename your own
     function tileRows(id, dlg, takeParts, favourite, toggleFavourite) {
         const rows = [{ label: "Wear whole theme", act: () => pick(id, dlg) }]
         // a recording is single-element edits: no Take while it runs
@@ -143,6 +155,7 @@ QtObject {
         if (parts.length) rows.push({ label: "Take", heading: true, rule: true })
         for (const p of parts) rows.push({ label: partLabels[p] || p, act: () => ThemeBackend.endTakeParts(true, id, [p]) })
         rows.push({ label: favourite ? "Unfavourite" : "Favourite", rule: true, act: () => toggleFavourite(id) })
+        if (!isBuiltIn(id)) rows.push({ label: "Rename…", act: () => rename(id, dlg) })
         return rows
     }
 }

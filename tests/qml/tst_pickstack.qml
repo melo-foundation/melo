@@ -22,6 +22,11 @@ Item {
                 property string borderRole: "border"; property real borderWidth: 0
                 MouseArea { anchors.fill: parent } }
 
+    // a player bar (PlayerBar's layout and settleLayout) drawing the mini slot
+    Item { id: miniBar; property string layout: "barMini:rows"; property string settleLayout: ""
+        Item { id: miniPlay } }
+    Item { id: npBar; property string layout: "barNp:centre"; property string settleLayout: "" }
+
     TestCase {
         name: "PickStack"
         when: windowShown
@@ -35,6 +40,14 @@ Item {
             compare(names(PickJs.itemsAt(scene, 5, 105, [])), ["bar", "under"])
             // a skipped subtree is left out
             compare(names(PickJs.itemsAt(scene, 65, 150, [seek])), ["bar", "under"])
+        }
+
+        function test_slotOfPick() {
+            compare(PickJs.slotOf(miniPlay), "barMini")
+            compare(PickJs.slotOf(miniBar), "barMini")
+            compare(PickJs.slotOf(npBar), "barNp")
+            compare(PickJs.slotOf(pill), "")
+            compare(PickJs.slotOf(null), "")
         }
 
         function test_skipsWhatIsNotThere() {

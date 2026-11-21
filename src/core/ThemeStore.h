@@ -187,7 +187,9 @@ public:
     Q_INVOKABLE void deletePreset(const QString& kind, const QString& id);
     Q_INVOKABLE bool exportCurrent(const QString& kind, const QString& name,
                                    const QString& path);
-    Q_INVOKABLE QString importPreset(const QString& path);   // kind is in the file
+    Q_INVOKABLE QString presetSuffix(const QString& kind) const;   // what exportCurrent writes
+    // kind is in the file; expectKind refuses any other
+    Q_INVOKABLE QString importPreset(const QString& path, const QString& expectKind = QString());
     // Which preset, if any, this section currently IS. Compared by value, so
     // it stops naming one the moment you change something in that section
     // rather than claiming to still be it.
@@ -238,6 +240,12 @@ public:
     Q_INVOKABLE void setSlotLayout(const QString& slot, const QString& id);
     Q_INVOKABLE void resetLayoutSlot(const QString& slot);
     Q_INVOKABLE bool exportLayoutDoc(const QVariantMap& doc, const QString& path);   // as a layout file
+    Q_INVOKABLE QString layoutSuffix(const QVariantMap& doc) const;   // what exportLayoutDoc writes: .melolayout or .json
+    // An inline look or ink (docs/bar-layout.md) is drawn under its key: the
+    // slots' documents' values always, a registered one until the next commit.
+    Q_INVOKABLE QString inlineKey(const QVariant& v) const;
+    Q_INVOKABLE void registerInline(const QVariant& v);
+    Q_INVOKABLE void dropInlinePreviews();   // the registered previews go; the documents' keys stay
     Q_INVOKABLE void renamePreset(const QString& kind, const QString& id, const QString& name);
     // While the picker is open. setPaletteColor is a settings write, so
     // driving it from a drag would be a write per mouse move. This moves the
@@ -316,9 +324,6 @@ public:
     // {id, name, colour, entry, desktop, shift: {l, c, h}, places, roles}:
     // colour as it draws, entry as written ("systemaccent:#x" for a desktop one).
     QVariantList tints() const;
-    // the tint of a desktop colour ("systemaccent[:x]", "system:<role>"), made
-    // when the theme has none; its id
-    Q_INVOKABLE QString desktopTint(const QString& sentinel);
     Q_INVOKABLE void setTint(const QString& id, const QString& colour);
     // what the tint adds to every place: lightness, chroma ×, hue °
     // mode "set": h is the hue every place takes; else h turns the hue
@@ -490,9 +495,9 @@ private:
     void refreshCustoms();
     // ui.presetEdits colour stashes of an older melo, as Custom swatches
     bool foldPresetEdits();
-    // once, below ui.tintsModel 2: stored tints lists without the desktop tints
-    // their preset takes away (ThemePresets::withoutTakenTints); true when it wrote
-    bool dropTakenTints();
+    // once, below ui.tintsModel 3: stored tints lists and overrides with slots
+    // holding desktop colours (ThemePresets::desktopColoursOnSlots); true when it wrote
+    bool desktopColoursOnSlots();
     // the live Custom as a new preset of its slot's kind, named after the one it was made on
     QString saveCustomAsPreset();
     QJsonObject presetEdits() const;   // ui.presetEdits.<active theme>
@@ -509,6 +514,8 @@ private:
     mutable QVariantList presetsCache_;
     QString lastWorn_;
     int themesGen_ = 0;
+    // stale before the signal: QML bindings hear a signal before its connections do
+    void announceThemes();
     bool effectsForced_ = false;   // high contrast or osReduced_
     bool highContrast_ = false, osReduced_ = false;
     void updateEffectsForced();
@@ -531,6 +538,7 @@ private:
     void takePartsInto(const QString& id, const QStringList& parts);
     void takePaletteFrom(const QString& id);
     friend struct EditStep;
+    friend class TestBarPanels;   // the syncInline benchmark
     void pushUndo();
     void clearHistory();
     QVariantMap draftSnapshot() const;
@@ -545,11 +553,6 @@ private:
     QJsonArray currentTints() const;
     bool tintsDirty() const;
     void writeTints(const QJsonArray& list);
-    // a desktop tint's id in `list`, appended when missing
-    QString desktopTintIn(QJsonArray& list, const QString& kind) const;
-    // an entry with each desktop-coloured slot following its desktop tint; the
-    // tints it makes are written
-    QVariant followingDesktop(const QVariant& entry);
     void writeOverrides(const QVariantMap& set, const QStringList& unset = {});
     bool overridesHold(const QVariantMap& set) const;
     QJsonValue literalsAt(const QString& key, const QJsonValue& e) const;
@@ -617,6 +620,18 @@ private:
     bool migrationFailed_ = false;   // tried once this run; the next start tries again
     void applyPalette();
     QJsonObject rawPalette() const;
+    // the inline values of the three slots' documents, and the registered ones, by key
+    QHash<QString, QJsonValue> inline_, previewInline_;
+    // what refreshInline last read: the slots' ids, ui.layoutOverrides and themesGen_
+    QStringList inlineIds_;
+    QVariant inlineOver_;
+    quint64 inlineGen_ = ~quint64(0);
+    QHash<QString, QString> inlineHovers_;   // a bare inline face's derived hover key -> the face's key
+    void deriveInlineHovers(QVariantMap& drawn) const;
+    QJsonObject inlineDocs_;   // the three slots' documents previewInline_ was registered over
+    QJsonObject withInline(QJsonObject raw) const;
+    bool refreshInline();   // whether the set moved
+    void syncInline();      // refreshInline, and the palette drawn again when it moved
     void rebuildSettings();
     bool writeUserTheme(const QJsonObject& theme);   // false when the file was not written
 

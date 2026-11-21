@@ -2081,30 +2081,6 @@
     "opacity": 0.55
    }
   },
-  "vfdDim": {
-   "colour": "#cb8d31",
-   "tint": {
-    "id": "amber",
-    "l": -0.1329,
-    "c": 0.8535,
-    "h": -0.51
-   },
-   "effect": {
-    "colour": "#f78c03",
-    "tint": {
-     "id": "amber",
-     "l": -0.0823,
-     "c": 1.1472,
-     "h": -12.86
-    },
-    "kind": "glow",
-    "size": 2.5,
-    "soft": 1,
-    "dx": 0,
-    "dy": 0,
-    "opacity": 0.35
-   }
-  },
   "border": "#08090a",
   "borderStrong": "#00000000",
   "checkBoxBorder": "#00000000",
@@ -11101,63 +11077,71 @@
      "at": "bottom",
      "padLeft": 13,
      "padRight": 136,
-     "role": "vfd",
-     "cells": []
-    },
-    {
-     "height": 100,
-     "at": "bottom",
-     "padLeft": 25,
-     "padRight": 148,
-     "padTop": 51,
-     "padBottom": 109,
      "cells": [
       {
-       "type": "title",
+       "type": "panel",
        "flex": 1,
-       "lines": 1,
-       "artist": "none",
-       "size": 15
-      },
-      {
-       "type": "time",
-       "size": 12,
-       "sep": " / "
-      }
-     ],
-     "ink": "vfdInk"
-    },
-    {
-     "height": 100,
-     "at": "bottom",
-     "padLeft": 25,
-     "padRight": 148,
-     "padTop": 66,
-     "padBottom": 94,
-     "cells": [
-      {
-       "type": "artist",
-       "size": 11,
-       "flex": 1
-      }
-     ]
-    },
-    {
-     "height": 100,
-     "at": "bottom",
-     "padLeft": 25,
-     "padRight": 148,
-     "padTop": 76,
-     "padBottom": 84,
-     "cells": [
-      {
-       "type": "scrub",
-       "flex": 1,
-       "h": 6,
-       "track": 6,
-       "hover": 6,
-       "radius": 0,
-       "bubble": true
+       "h": "fill",
+       "look": "vfd",
+       "text": "vfdInk",
+       "rows": [
+        {
+         "at": "bottom",
+         "height": 100,
+         "padLeft": 12,
+         "padRight": 12,
+         "padTop": 51,
+         "padBottom": 109,
+         "cells": [
+          {
+           "type": "title",
+           "flex": 1,
+           "lines": 1,
+           "artist": "none",
+           "size": 15
+          },
+          {
+           "type": "time",
+           "size": 12,
+           "sep": " / "
+          }
+         ]
+        },
+        {
+         "at": "bottom",
+         "height": 100,
+         "padLeft": 12,
+         "padRight": 12,
+         "padTop": 66,
+         "padBottom": 94,
+         "cells": [
+          {
+           "type": "artist",
+           "size": 11,
+           "flex": 1
+          }
+         ]
+        },
+        {
+         "at": "bottom",
+         "height": 100,
+         "padLeft": 12,
+         "padRight": 12,
+         "padTop": 76,
+         "padBottom": 84,
+         "cells": [
+          {
+           "type": "scrub",
+           "flex": 1,
+           "h": 6,
+           "track": 6,
+           "hover": 6,
+           "radius": 0,
+           "bubble": true
+          }
+         ]
+        }
+       ]
       }
      ]
     },

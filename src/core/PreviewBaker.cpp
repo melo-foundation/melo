@@ -36,6 +36,7 @@ void PreviewBackend::show(const QVariantMap& resolved) {
 bool PreviewBackend::hasFont(const QString& family) const { return themes_->hasFont(family); }
 QString PreviewBackend::resolveFont(const QString& family) const { return themes_->resolveFont(family); }
 QVariantMap PreviewBackend::layoutDoc(const QString& id) const { return themes_->layoutDoc(id); }
+QString PreviewBackend::inlineKey(const QVariant& v) const { return themes_->inlineKey(v); }
 
 // what the app's components read from the root context, as Main has it;
 // ThemeBackend is the theme being baked, and nothing here picks, bakes or asks the sidecar

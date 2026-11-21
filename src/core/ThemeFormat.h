@@ -40,6 +40,18 @@ QJsonObject migrateSettings(const QJsonObject& settings, const QStringList& part
 // centre, strip, ministrip.
 QJsonObject builtInLayout(const QString& id);
 QStringList builtInLayoutIds();
+// A bar look or ink given inline (an object, or a string starting '#'),
+// drawn under a palette key of its own: "~" + 16 hex digits of its SHA-1.
+// Such keys are drawn only, never written.
+bool isInlineValue(const QJsonValue& v);
+QString inlineKey(const QJsonValue& v);
+// every inline look, text, face, faceHover, facePress and glyphInk of a document's rows and variants, at any depth
+QList<QJsonValue> inlineValues(const QJsonObject& doc);
+// every key cell's inline `face` that has no `faceHover`, at any depth
+QList<QJsonValue> inlineFacesWithoutHover(const QJsonObject& doc);
+// A bar layout with every row `role`/`ink` and cell `backing*` read as panels
+// (docs/bar-layout.md); a document without them comes back equal.
+QJsonObject panelLayout(const QJsonObject& doc);
 // A theme is the parts it has: `palette` when it has colours; a settings
 // part when any of the part's keys is in `settings`; and a part named in
 // `parts` as a pointer to another theme, when that theme has it. The parts,
@@ -130,11 +142,14 @@ using DesktopColour = std::function<QString(const QString&)>;
 // A tint's colour may be a desktop colour, drawn as `desktop` gives it; with
 // none, "systemaccent:#x" draws #x and any other is no tint.
 TintMap tintMap(const QJsonArray& tints, const DesktopColour& desktop = {});
-// the desktop kinds an entry's slots name as their colour
-QStringList desktopKindsOf(const QJsonValue& entry);
+// every slot of an entry holding a desktop colour, as `desktop` draws it now
+QJsonValue withDesktopColours(const QJsonValue& entry, const DesktopColour& desktop);
 // each slot whose colour is a desktop colour follows the tint `idByKind` names
 // for its kind, at no offset; its literal is the colour it draws now
 QJsonValue followDesktop(const QJsonValue& entry, const QHash<QString, QString>& idByKind, const TintMap& tints);
+// each slot following a tint of `colourById` at no offset and at the alpha its
+// desktop colour draws holds that desktop colour instead
+QJsonValue desktopAtZero(const QJsonValue& entry, const QHash<QString, QString>& colourById, const DesktopColour& desktop);
 Lch shifted(const TintDef& t);
 // {id, l, c, h} or, for a grey tint, {id, l, dc, hue}
 QJsonObject placeRef(const Rgb& place, const TintDef& t, const QString& id);

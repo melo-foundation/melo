@@ -35,6 +35,7 @@ Item {
             delete Theme.ts.fontScale
             delete Theme.ts.controlScale
             Theme.tsChanged()
+            delete Theme.p.accent; delete Theme.p.vfd; Theme.pChanged()
             committed = null
         }
         function cleanupTestCase() { Theme.held = false }
@@ -673,6 +674,30 @@ Item {
             shelf().visible = false
         }
 
+        // Colour from › Desktop: the colour is the desktop colour itself, no tint; Own is its colour now
+        function test_colour_from_desktop_holds_the_desktop_colour() {
+            open(460, 460, 1, "opal", [])
+            picker.open("#112233", ({ commit: v => committed = v }))
+            wait(30)
+            compare(picker.desktopNow, "")
+            picker.followDesktop("system:window")
+            compare(picker.desktopNow, "system:window")
+            compare(picker.editRef, null)
+            compare(picker.currentValue(), "system:window")
+            compare(picker.current.toString(), Theme.desktop.window.toString())
+            picker.followDesktop("system:base")
+            compare(picker.currentValue(), "system:base")
+            mouseClick(part("pickerAccept"))
+            compare(committed, "system:base")
+            picker.open("system:base", ({ commit: v => committed = v }))
+            wait(30)
+            compare(picker.desktopNow, "system:base")
+            picker.loadOnWheel(Qt.color("#ff0000")); picker.livePreview()
+            compare(picker.desktopNow, "")
+            compare(picker.currentValue(), "#ff0000")
+            picker.reject()
+        }
+
         // the shelf's Desktop section offers every desktop role melo reads
         function test_desktop_swatches_are_every_role() {
             open(460, 460, 1, "opal", [])
@@ -1151,6 +1176,92 @@ Item {
             tintPicker.reject()
         }
 
+        // ---- a palette entry by name ----
+        function keyCtx(got, keys) {
+            return { keys: ["accent", "vfd"], key: "", commit: c => got.push(c), commitKey: k => keys.push(k) }
+        }
+        // the row's menu: Own, then the keys. Not opened: openAt reaches for
+        // WindowCtl, which lives in melo's binary.
+        function choose(label) {
+            const acts = picker.keyChoices()
+            compare(acts.map(a => a.label), ["Own", "accent", "vfd"])
+            acts.find(a => a.label === label).act()
+            return findChild(picker, "paletteKey")
+        }
+        function test_a_palette_entry_commits_its_key() {
+            const got = [], keys = []
+            Theme.p.vfd = "#20e0c0"; Theme.pChanged()
+            picker.open("#112233", keyCtx(got, keys))
+            wait(30)
+            const row = findChild(picker, "paletteKey")
+            verify(row.visible)
+            compare(row.label, "Own")
+            choose("vfd")
+            compare(keys, [], "nothing is committed before OK")
+            compare(row.label, "vfd")
+            picker.accept()
+            compare(keys, ["vfd"])
+            compare(got, [])
+        }
+        function test_cancel_after_a_key_commits_nothing() {
+            const got = [], keys = [], shown = []
+            Theme.p.vfd = "#20e0c0"; Theme.pChanged()
+            const c = keyCtx(got, keys); c.preview = v => shown.push(v)
+            picker.open("#112233", c)
+            wait(30)
+            choose("vfd")
+            tryVerify(() => shown.length > 0, 500, "the key's entry is previewed")
+            compare(Theme.colorOf(shown[shown.length - 1], "#000000").toString(), "#20e0c0")
+            picker.reject()
+            compare(keys, [])
+            compare(got, [])
+            compare(shown[shown.length - 1], "#112233")
+        }
+        function test_ok_on_the_key_it_opened_on_commits_nothing() {
+            const got = [], keys = []
+            Theme.p.vfd = "#20e0c0"; Theme.pChanged()
+            const c = keyCtx(got, keys); c.key = "vfd"
+            picker.open("#20e0c0", c)
+            wait(30)
+            picker.accept()
+            compare(keys, [])
+            compare(got, [])
+        }
+        function test_a_chosen_key_shows_its_entry() {
+            const got = [], keys = []
+            picker.open("#112233", keyCtx(got, keys))
+            wait(30)
+            Theme.p.accent = "#4a9eff"; Theme.pChanged()
+            choose("accent")
+            compare(picker.current.toString(), "#4a9eff")
+        }
+        function test_an_edit_after_a_key_is_own() {
+            const got = [], keys = []
+            picker.open("#112233", keyCtx(got, keys))
+            wait(30)
+            Theme.p.accent = "#4a9eff"; Theme.pChanged()
+            const row = choose("accent")
+            compare(row.label, "accent")
+            picker.loadOnWheel(Qt.color("#804020"))
+            picker.livePreview()
+            compare(row.label, "Own")
+            picker.accept()
+            compare(got.length, 1)
+            compare(Theme.colorOf(got[0], "#000000").toString(), "#804020")
+            compare(keys, [], "an edited key is Own: no key is committed")
+        }
+        function test_the_current_key_is_shown() {
+            const got = [], keys = []
+            const c = keyCtx(got, keys); c.key = "vfd"
+            picker.open("#112233", c)
+            wait(30)
+            compare(findChild(picker, "paletteKey").label, "vfd")
+        }
+        function test_without_keys_there_is_no_palette_row() {
+            picker.open("#112233", ({ commit: v => committed = v }))
+            wait(30)
+            verify(!findChild(picker, "paletteKey").visible)
+        }
         // a tint's popup shows every desktop colour: one click follows one, the followed one current
         function test_tint_popup_offers_desktop_colours() {
             tintPicker.open("#cc3333", ({ tint: { id: "desktop", name: "Accent" }, commit: v => committed = v }))

@@ -26,6 +26,9 @@ MeloWindow {
     property var openSample: null      // fn(kind): shows a sample of a thing that cannot be shown at will
     property string notice: ""
     property string slot: "barMain"     // the player slot the bar rows edit
+    // a pick in a player bar edits the slot that bar draws; the pick outlives a closed editor
+    function slotFromPick() { const s = PickJs.slotOf(ThemeEdit.item); if (s.length) ed.slot = s }
+    Component.onCompleted: slotFromPick()
     property string shiftOpen: ""       // the tint whose shift rows show
     readonly property bool allShifted: { const s = ThemeBackend.allShift; return s.hmode === "set" || s.l !== 0 || s.c !== 1 || s.h % 360 !== 0 }
     onCloseRequested: ThemeEdit.open = false
@@ -36,8 +39,12 @@ MeloWindow {
         if (!visible && typeof PickBridge !== "undefined") PickBridge.active = false
     }
 
-    function openBeside(pickNow) {
-        if (hostWindow) {
+    // above a bar window, else beside the host
+    function openBeside(pickNow, bar) {
+        if (bar) {
+            x = bar.x + bar.width - width
+            y = Math.max(0, bar.y - height - 8)
+        } else if (hostWindow) {
             height = Math.max(minimumHeight, hostWindow.height)
             x = hostWindow.x + hostWindow.width + 8
             y = hostWindow.y
@@ -953,6 +960,7 @@ MeloWindow {
         target: ThemeEdit
         function onPickGenChanged() {
             countTimer.restart()
+            ed.slotFromPick()
             // a tint waiting for a pick takes the picked part, everywhere it is that kind
             if (ThemeEdit.pendingTint.length && ThemeEdit.role.length) {
                 const t = ThemeEdit.pendingTint

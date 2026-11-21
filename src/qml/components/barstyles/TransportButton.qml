@@ -11,12 +11,15 @@ Item {
     // Disc face by role; `<role>Hover` is the hover face. Small buttons take a
     // role of their own because a rim that reads on a 33px disc disappears at 24px.
     property string role: "accent"
+    property string hoverRole: role + "Hover"
+    property string pressRole: pressOf(role)
     // held, where the theme presses: `<role>Press` (accentPress follows accentHover);
     // a role with no press face of its own keeps its hover face
-    readonly property string pressRole: tbtn.role === "accent" ? "accentPress"
-        : Theme.p[tbtn.role + "Press"] !== undefined ? tbtn.role + "Press" : tbtn.role + "Hover"
+    function pressOf(r) {
+        return r === "accent" ? "accentPress" : Theme.p[r + "Press"] !== undefined ? r + "Press" : r + "Hover"
+    }
     readonly property string discRole: tbtn.held && Theme.pressStyle !== "none" ? tbtn.pressRole
-                                     : tbtn.hovered ? tbtn.role + "Hover" : tbtn.role
+                                     : tbtn.hovered ? tbtn.hoverRole : tbtn.role
     // the disc's glyph ink, a palette name; textOnAccent unless the document names one
     property string glyphInk: ""
     property int size: Theme.ctl(28)

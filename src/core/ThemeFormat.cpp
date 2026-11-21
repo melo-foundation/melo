@@ -1,3 +1,4 @@
+#include <QCryptographicHash>
 #include <QJsonDocument>
 #include <QJsonArray>
 #include <utility>
@@ -174,6 +175,167 @@ QJsonObject builtInLayout(const QString& id) {
     return raw ? QJsonDocument::fromJson(raw).object() : QJsonObject{};
 }
 QStringList builtInLayoutIds() { return {"rows", "centre", "strip", "ministrip"}; }
+
+bool isInlineValue(const QJsonValue& v) {
+    return v.isObject() || (v.isString() && v.toString().startsWith(QLatin1Char('#')));
+}
+QString inlineKey(const QJsonValue& v) {
+    // compact JSON writes 100.0 as 100, so a value read back from QML keeps its key
+    const QByteArray j = QJsonDocument(QJsonArray{v}).toJson(QJsonDocument::Compact);
+    return QLatin1Char('~') + QString::fromLatin1(QCryptographicHash::hash(j, QCryptographicHash::Sha1).toHex().left(16));
+}
+static void collectInline(const QJsonArray& rows, QList<QJsonValue>& out) {
+    static const char* kKeys[] = { "look", "text", "face", "faceHover", "facePress", "glyphInk" };
+    for (const QJsonValue& r : rows)
+        for (const QJsonValue& c : r.toObject().value(QLatin1String("cells")).toArray()) {
+            const QJsonObject cell = c.toObject();
+            for (const char* k : kKeys) {
+                const QJsonValue v = cell.value(QLatin1String(k));
+                if (isInlineValue(v)) out << v;
+            }
+            collectInline(cell.value(QLatin1String("rows")).toArray(), out);
+        }
+}
+QList<QJsonValue> inlineValues(const QJsonObject& doc) {
+    QList<QJsonValue> out;
+    collectInline(doc.value(QLatin1String("rows")).toArray(), out);
+    for (const QJsonValue& v : doc.value(QLatin1String("variants")).toArray())
+        collectInline(v.toObject().value(QLatin1String("rows")).toArray(), out);
+    return out;
+}
+
+static void collectBareFaces(const QJsonArray& rows, QList<QJsonValue>& out) {
+    for (const QJsonValue& r : rows)
+        for (const QJsonValue& c : r.toObject().value(QLatin1String("cells")).toArray()) {
+            const QJsonObject cell = c.toObject();
+            const QJsonValue face = cell.value(QLatin1String("face"));
+            if (isInlineValue(face) && !cell.contains(QLatin1String("faceHover"))) out << face;
+            collectBareFaces(cell.value(QLatin1String("rows")).toArray(), out);
+        }
+}
+QList<QJsonValue> inlineFacesWithoutHover(const QJsonObject& doc) {
+    QList<QJsonValue> out;
+    collectBareFaces(doc.value(QLatin1String("rows")).toArray(), out);
+    for (const QJsonValue& v : doc.value(QLatin1String("variants")).toArray())
+        collectBareFaces(v.toObject().value(QLatin1String("rows")).toArray(), out);
+    return out;
+}
+
+static const char* kBackingKeys[] = { "backing", "backingPad", "backingShape", "backingRadius",
+                                      "backingNeck", "backingDrop", "backingTail" };
+static const char* kRowLookKeys[] = { "role", "radius", "roleTop", "roleBottom", "roleLeft", "roleRight", "ink" };
+static QJsonArray panelRows(const QJsonArray& rows);
+
+// A run of cells sharing a `backing`: one panel, the plate its look
+static QJsonObject backingPanel(const QJsonArray& run, const QJsonObject& row) {
+    const QJsonObject first = run.first().toObject(), last = run.last().toObject();
+    const QString shape = first.value(QLatin1String("backingShape")).toString();
+    const bool box = shape == QLatin1String("rect") || shape == QLatin1String("round") || shape == QLatin1String("stadium");
+    const double pad = first.value(QLatin1String("backingPad")).toDouble(), drop = first.value(QLatin1String("backingDrop")).toDouble();
+    double tail = 0, flex = 0;
+    bool centre = false;
+    QJsonArray cells;
+    for (const QJsonValue& v : run) {
+        QJsonObject c = v.toObject();
+        if (c.contains("backingTail")) tail = c.value(QLatin1String("backingTail")).toDouble();
+        flex += c.value(QLatin1String("flex")).toDouble();
+        if (c.value(QLatin1String("centre")).toBool()) { centre = true; c.remove("centre"); }
+        for (const char* k : kBackingKeys) c.remove(QLatin1String(k));
+        cells << c;
+    }
+    QJsonObject first0 = cells.first().toObject(); first0.remove("gap"); cells[0] = first0;
+    QJsonObject lastN = cells.last().toObject(); lastN.remove("gapAfter"); cells[cells.size() - 1] = lastN;
+
+    QJsonObject inner{{"height", row.contains("height") ? row.value(QLatin1String("height")) : QJsonValue(24)}, {"cells", cells}};
+    if (row.contains("gap")) inner["gap"] = row.value(QLatin1String("gap"));
+    QJsonObject p{{"type", "panel"}, {"look", first.value(QLatin1String("backing"))}, {"shape", box ? shape : QStringLiteral("circles")},
+                  {"rows", QJsonArray{inner}}};
+    if (first.contains("backingRadius")) p["corners"] = first.value(QLatin1String("backingRadius"));
+    if (pad != 0) p["inset"] = -pad;
+    if (box) {
+        if (tail > 0) p["insetRight"] = -(pad + tail);
+        if (drop != 0) p["insetBottom"] = -(pad + drop);
+    } else {
+        if (first.contains("backingNeck")) p["neck"] = first.value(QLatin1String("backingNeck"));
+        if (first.contains("backingDrop")) p["drop"] = first.value(QLatin1String("backingDrop"));
+        if (tail > 0) p["tail"] = tail;
+    }
+    if (first.contains("gap")) p["gap"] = first.value(QLatin1String("gap"));
+    if (last.contains("gapAfter")) p["gapAfter"] = last.value(QLatin1String("gapAfter"));
+    if (flex > 0) p["flex"] = flex;
+    if (centre) p["centre"] = true;
+    return p;
+}
+
+static QJsonObject panelRow(QJsonObject row) {
+    // the cells: backing runs as panels, panels' rows read the same way
+    QJsonArray cells;
+    QJsonArray run;
+    const auto endRun = [&] { if (!run.isEmpty()) cells << backingPanel(run, row); run = {}; };
+    for (const QJsonValue& v : row.value(QLatin1String("cells")).toArray()) {
+        QJsonObject c = v.toObject();
+        if (c.contains("rows")) c["rows"] = panelRows(c.value(QLatin1String("rows")).toArray());
+        const QString b = c.value(QLatin1String("backing")).toString();
+        if (!run.isEmpty() && run.first().toObject().value(QLatin1String("backing")).toString() != b) endRun();
+        if (!b.isEmpty()) { run << c; continue; }
+        for (const char* k : kBackingKeys) c.remove(QLatin1String(k));
+        cells << c;
+    }
+    endRun();
+    if (row.contains("cells")) row["cells"] = cells;
+
+    if (!row.contains("role") && !row.contains("ink")) return row;
+    const bool edge = row.value(QLatin1String("at")).toString() == QLatin1String("bottom");
+    if (cells.isEmpty() && !edge) {
+        for (const char* k : kRowLookKeys) row.remove(QLatin1String(k));
+        return row;
+    }
+    // the row's look and ink are a panel round its cells
+    QJsonObject p{{"type", "panel"}, {"flex", 1}};
+    if (edge) p["h"] = "fill";
+    if (row.contains("role")) p["look"] = row.value(QLatin1String("role"));
+    if (row.contains("ink")) p["text"] = row.value(QLatin1String("ink"));
+    if (row.contains("radius")) {
+        const double r = row.value(QLatin1String("radius")).toDouble();
+        p["shape"] = r > 0 ? "round" : "rect";
+        if (r > 0) p["corners"] = row.value(QLatin1String("radius"));
+    }
+    static const char* kInsets[][2] = { {"roleTop", "insetTop"}, {"roleRight", "insetRight"},
+                                        {"roleBottom", "insetBottom"}, {"roleLeft", "insetLeft"} };
+    for (const auto& k : kInsets) if (row.contains(QLatin1String(k[0]))) p[QLatin1String(k[1])] = row.value(QLatin1String(k[0]));
+    QJsonArray inner;
+    if (!(edge && cells.isEmpty())) {
+        QJsonObject r{{"cells", cells}};
+        if (edge) r["at"] = "bottom";
+        for (const char* k : {"height", "gap", "padTop", "padBottom"})
+            if (row.contains(QLatin1String(k))) r[QLatin1String(k)] = row.value(QLatin1String(k));
+        inner << r;
+    }
+    p["rows"] = inner;
+    for (const char* k : kRowLookKeys) row.remove(QLatin1String(k));
+    for (const char* k : {"gap", "padTop", "padBottom"}) row.remove(QLatin1String(k));
+    row["cells"] = QJsonArray{p};
+    return row;
+}
+static QJsonArray panelRows(const QJsonArray& rows) {
+    QJsonArray out;
+    for (const QJsonValue& r : rows) out << panelRow(r.toObject());
+    return out;
+}
+QJsonObject panelLayout(const QJsonObject& doc) {
+    QJsonObject out = doc;
+    if (doc.contains("rows")) out["rows"] = panelRows(doc.value(QLatin1String("rows")).toArray());
+    if (doc.contains("variants")) {
+        QJsonArray vs;
+        for (const QJsonValue& v : doc.value(QLatin1String("variants")).toArray()) {
+            QJsonObject o = v.toObject();
+            if (o.contains("rows")) o["rows"] = panelRows(o.value(QLatin1String("rows")).toArray());
+            vs << o;
+        }
+        out["variants"] = vs;
+    }
+    return out;
+}
 
 // The parts a theme may carry, the format's list; ThemeStore's kThemeParts
 // must say the same, and tst_themekeys checks that it does

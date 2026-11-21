@@ -11,123 +11,19 @@
                 "l": 0
             }
         },
-        "accentHover": {
-            "colour": "#cc3333",
-            "tint": {
-                "c": 1,
-                "h": 0,
-                "id": "desktop-accentHover",
-                "l": 0
-            }
-        },
-        "border": {
-            "colour": "#2a2a2a",
-            "tint": {
-                "c": 1,
-                "h": 0,
-                "id": "desktop-border",
-                "l": 0
-            }
-        },
-        "borderStrong": {
-            "colour": "#444444",
-            "tint": {
-                "c": 1,
-                "h": 0,
-                "id": "desktop-borderStrong",
-                "l": 0
-            }
-        },
-        "button": {
-            "colour": "#222222",
-            "tint": {
-                "c": 1,
-                "h": 0,
-                "id": "desktop-overlay",
-                "l": 0
-            }
-        },
-        "card": {
-            "colour": "#1a1a1a",
-            "tint": {
-                "c": 1,
-                "h": 0,
-                "id": "desktop-elevated",
-                "l": 0
-            }
-        },
-        "chrome": {
-            "colour": "#151515",
-            "tint": {
-                "c": 1,
-                "h": 0,
-                "id": "desktop-base",
-                "l": 0
-            }
-        },
-        "dialog": {
-            "colour": "#1a1a1a",
-            "tint": {
-                "c": 1,
-                "h": 0,
-                "id": "desktop-elevated",
-                "l": 0
-            }
-        },
-        "hover": {
-            "colour": "#333333",
-            "tint": {
-                "c": 1,
-                "h": 0,
-                "id": "desktop-hover",
-                "l": 0
-            }
-        },
-        "menu": {
-            "colour": "#222222",
-            "tint": {
-                "c": 1,
-                "h": 0,
-                "id": "desktop-overlay",
-                "l": 0
-            }
-        },
-        "panel": {
-            "colour": "#151515",
-            "tint": {
-                "c": 1,
-                "h": 0,
-                "id": "desktop-base",
-                "l": 0
-            }
-        },
-        "player": {
-            "colour": "#1a1a1a",
-            "tint": {
-                "c": 1,
-                "h": 0,
-                "id": "desktop-elevated",
-                "l": 0
-            }
-        },
-        "scrollbar": {
-            "colour": "#333333",
-            "tint": {
-                "c": 1,
-                "h": 0,
-                "id": "desktop-hover",
-                "l": 0
-            }
-        },
-        "selected": {
-            "colour": "#40cc3333",
-            "tint": {
-                "c": 1,
-                "h": 0,
-                "id": "desktop-selected",
-                "l": 0
-            }
-        },
+        "accentHover": "system:accentHover",
+        "border": "system:border",
+        "borderStrong": "system:borderStrong",
+        "button": "system:overlay",
+        "card": "system:elevated",
+        "chrome": "system:base",
+        "dialog": "system:elevated",
+        "hover": "system:hover",
+        "menu": "system:overlay",
+        "panel": "system:base",
+        "player": "system:elevated",
+        "scrollbar": "system:hover",
+        "selected": "system:selected",
         "text": {
             "colour": "#e0e0e0",
             "tint": {
@@ -137,51 +33,11 @@
                 "l": 0
             }
         },
-        "textDim": {
-            "colour": "#888888",
-            "tint": {
-                "c": 1,
-                "h": 0,
-                "id": "desktop-textDim",
-                "l": 0
-            }
-        },
-        "textFaint": {
-            "colour": "#666666",
-            "tint": {
-                "c": 1,
-                "h": 0,
-                "id": "desktop-textFaint",
-                "l": 0
-            }
-        },
-        "textSoft": {
-            "colour": "#aaaaaa",
-            "tint": {
-                "c": 1,
-                "h": 0,
-                "id": "desktop-textSoft",
-                "l": 0
-            }
-        },
-        "toast": {
-            "colour": "#222222",
-            "tint": {
-                "c": 1,
-                "h": 0,
-                "id": "desktop-overlay",
-                "l": 0
-            }
-        },
-        "tooltip": {
-            "colour": "#222222",
-            "tint": {
-                "c": 1,
-                "h": 0,
-                "id": "desktop-overlay",
-                "l": 0
-            }
-        },
+        "textDim": "system:textDim",
+        "textFaint": "system:textFaint",
+        "textSoft": "system:textSoft",
+        "toast": "system:overlay",
+        "tooltip": "system:overlay",
         "window": {
             "colour": "#0f0f0f",
             "tint": {
@@ -219,17 +75,6 @@
                 "name": "System",
                 "tints": {
                     "desktop": "system:accent",
-                    "desktop-accentHover": "system:accentHover",
-                    "desktop-base": "system:base",
-                    "desktop-border": "system:border",
-                    "desktop-borderStrong": "system:borderStrong",
-                    "desktop-elevated": "system:elevated",
-                    "desktop-hover": "system:hover",
-                    "desktop-overlay": "system:overlay",
-                    "desktop-selected": "system:selected",
-                    "desktop-textDim": "system:textDim",
-                    "desktop-textFaint": "system:textFaint",
-                    "desktop-textSoft": "system:textSoft",
                     "ground": "system:window",
                     "ink": "system:text"
                 }
@@ -339,7 +184,6 @@
                         "l": 0.153
                     },
                     "/selected": {
-                        "a": 1,
                         "dc": 0,
                         "hue": 89.876,
                         "id": "ground",
@@ -390,17 +234,6 @@
                 },
                 "tints": {
                     "desktop": "#cc3333",
-                    "desktop-accentHover": null,
-                    "desktop-base": null,
-                    "desktop-border": null,
-                    "desktop-borderStrong": null,
-                    "desktop-elevated": null,
-                    "desktop-hover": null,
-                    "desktop-overlay": null,
-                    "desktop-selected": null,
-                    "desktop-textDim": null,
-                    "desktop-textFaint": null,
-                    "desktop-textSoft": null,
                     "ground": "#0f0f0f",
                     "ink": "#e0e0e0"
                 }
@@ -529,7 +362,6 @@
                         "l": -0.137
                     },
                     "/selected": {
-                        "a": 1,
                         "dc": 0,
                         "hue": 89.876,
                         "id": "ground",
@@ -580,17 +412,6 @@
                 },
                 "tints": {
                     "desktop": "#cc3333",
-                    "desktop-accentHover": null,
-                    "desktop-base": null,
-                    "desktop-border": null,
-                    "desktop-borderStrong": null,
-                    "desktop-elevated": null,
-                    "desktop-hover": null,
-                    "desktop-overlay": null,
-                    "desktop-selected": null,
-                    "desktop-textDim": null,
-                    "desktop-textFaint": null,
-                    "desktop-textSoft": null,
                     "ground": "#f5f5f5",
                     "ink": "#1a1a1a"
                 }
@@ -693,7 +514,6 @@
                         "l": 0.163
                     },
                     "/selected": {
-                        "a": 1,
                         "c": 1.833,
                         "h": -6.865,
                         "id": "ground",
@@ -738,17 +558,6 @@
                 },
                 "tints": {
                     "desktop": "#4a9eff",
-                    "desktop-accentHover": null,
-                    "desktop-base": null,
-                    "desktop-border": null,
-                    "desktop-borderStrong": null,
-                    "desktop-elevated": null,
-                    "desktop-hover": null,
-                    "desktop-overlay": null,
-                    "desktop-selected": null,
-                    "desktop-textDim": null,
-                    "desktop-textFaint": null,
-                    "desktop-textSoft": null,
                     "ground": "#0a1018",
                     "ink": "#d8e0ec"
                 }
@@ -864,7 +673,6 @@
                         "l": -0.133
                     },
                     "/selected": {
-                        "a": 1,
                         "dc": 0.024,
                         "hue": 254.021,
                         "id": "ground",
@@ -909,17 +717,6 @@
                 },
                 "tints": {
                     "desktop": "#2870cc",
-                    "desktop-accentHover": null,
-                    "desktop-base": null,
-                    "desktop-border": null,
-                    "desktop-borderStrong": null,
-                    "desktop-elevated": null,
-                    "desktop-hover": null,
-                    "desktop-overlay": null,
-                    "desktop-selected": null,
-                    "desktop-textDim": null,
-                    "desktop-textFaint": null,
-                    "desktop-textSoft": null,
                     "ground": "#eef2f8",
                     "ink": "#1a2030"
                 }
@@ -1002,7 +799,6 @@
                         "l": 0.149
                     },
                     "/selected": {
-                        "a": 1,
                         "c": 1.975,
                         "h": -6.069,
                         "id": "ground",
@@ -1047,17 +843,6 @@
                 },
                 "tints": {
                     "desktop": "#e06088",
-                    "desktop-accentHover": null,
-                    "desktop-base": null,
-                    "desktop-border": null,
-                    "desktop-borderStrong": null,
-                    "desktop-elevated": null,
-                    "desktop-hover": null,
-                    "desktop-overlay": null,
-                    "desktop-selected": null,
-                    "desktop-textDim": null,
-                    "desktop-textFaint": null,
-                    "desktop-textSoft": null,
                     "ground": "#150a10",
                     "ink": "#ece0e4"
                 }
@@ -1140,7 +925,6 @@
                         "l": 0.147
                     },
                     "/selected": {
-                        "a": 1,
                         "dc": 0.014,
                         "hue": 80.557,
                         "id": "ground",
@@ -1191,17 +975,6 @@
                 },
                 "tints": {
                     "desktop": "#e07838",
-                    "desktop-accentHover": null,
-                    "desktop-base": null,
-                    "desktop-border": null,
-                    "desktop-borderStrong": null,
-                    "desktop-elevated": null,
-                    "desktop-hover": null,
-                    "desktop-overlay": null,
-                    "desktop-selected": null,
-                    "desktop-textDim": null,
-                    "desktop-textFaint": null,
-                    "desktop-textSoft": null,
                     "ground": "#1c1a18",
                     "ink": "#d8d0c8"
                 }
@@ -1284,7 +1057,6 @@
                         "l": 0.163
                     },
                     "/selected": {
-                        "a": 1,
                         "c": 2.251,
                         "h": -0.118,
                         "id": "ground",
@@ -1329,17 +1101,6 @@
                 },
                 "tints": {
                     "desktop": "#4daa5c",
-                    "desktop-accentHover": null,
-                    "desktop-base": null,
-                    "desktop-border": null,
-                    "desktop-borderStrong": null,
-                    "desktop-elevated": null,
-                    "desktop-hover": null,
-                    "desktop-overlay": null,
-                    "desktop-selected": null,
-                    "desktop-textDim": null,
-                    "desktop-textFaint": null,
-                    "desktop-textSoft": null,
                     "ground": "#0c120c",
                     "ink": "#d8e4d8"
                 }
@@ -1428,7 +1189,6 @@
                         "l": 0.252
                     },
                     "/selected": {
-                        "a": 1,
                         "dc": 0,
                         "hue": 89.876,
                         "id": "ground",
@@ -1479,17 +1239,6 @@
                 },
                 "tints": {
                     "desktop": "#cc3333",
-                    "desktop-accentHover": null,
-                    "desktop-base": null,
-                    "desktop-border": null,
-                    "desktop-borderStrong": null,
-                    "desktop-elevated": null,
-                    "desktop-hover": null,
-                    "desktop-overlay": null,
-                    "desktop-selected": null,
-                    "desktop-textDim": null,
-                    "desktop-textFaint": null,
-                    "desktop-textSoft": null,
                     "ground": "#000000",
                     "ink": "#e0e0e0"
                 }
@@ -1623,7 +1372,6 @@
                         "l": -0.133
                     },
                     "/selected": {
-                        "a": 1,
                         "c": 4.222,
                         "h": -5.63,
                         "id": "ground",
@@ -1662,17 +1410,6 @@
                 },
                 "tints": {
                     "desktop": "#ad355f",
-                    "desktop-accentHover": null,
-                    "desktop-base": null,
-                    "desktop-border": null,
-                    "desktop-borderStrong": null,
-                    "desktop-elevated": null,
-                    "desktop-hover": null,
-                    "desktop-overlay": null,
-                    "desktop-selected": null,
-                    "desktop-textDim": null,
-                    "desktop-textFaint": null,
-                    "desktop-textSoft": null,
                     "ground": "#f7eff3",
                     "ink": "#2a1c21"
                 }
@@ -1806,7 +1543,6 @@
                         "l": -0.133
                     },
                     "/selected": {
-                        "a": 1,
                         "dc": 0.015,
                         "hue": 79.339,
                         "id": "ground",
@@ -1851,17 +1587,6 @@
                 },
                 "tints": {
                     "desktop": "#ad4e00",
-                    "desktop-accentHover": null,
-                    "desktop-base": null,
-                    "desktop-border": null,
-                    "desktop-borderStrong": null,
-                    "desktop-elevated": null,
-                    "desktop-hover": null,
-                    "desktop-overlay": null,
-                    "desktop-selected": null,
-                    "desktop-textDim": null,
-                    "desktop-textFaint": null,
-                    "desktop-textSoft": null,
                     "ground": "#f3f1f0",
                     "ink": "#281e14"
                 }
@@ -1995,7 +1720,6 @@
                         "l": -0.134
                     },
                     "/selected": {
-                        "a": 1,
                         "dc": 0.025,
                         "hue": 145.282,
                         "id": "ground",
@@ -2040,17 +1764,6 @@
                 },
                 "tints": {
                     "desktop": "#1e7d34",
-                    "desktop-accentHover": null,
-                    "desktop-base": null,
-                    "desktop-border": null,
-                    "desktop-borderStrong": null,
-                    "desktop-elevated": null,
-                    "desktop-hover": null,
-                    "desktop-overlay": null,
-                    "desktop-selected": null,
-                    "desktop-textDim": null,
-                    "desktop-textFaint": null,
-                    "desktop-textSoft": null,
                     "ground": "#eff3ef",
                     "ink": "#152516"
                 }
@@ -2160,7 +1873,6 @@
                         "l": 0.145
                     },
                     "/selected": {
-                        "a": 1,
                         "dc": 0.008,
                         "hue": 258.372,
                         "id": "ground",
@@ -2217,17 +1929,6 @@
                 },
                 "tints": {
                     "desktop": "#e74e49",
-                    "desktop-accentHover": null,
-                    "desktop-base": null,
-                    "desktop-border": null,
-                    "desktop-borderStrong": null,
-                    "desktop-elevated": null,
-                    "desktop-hover": null,
-                    "desktop-overlay": null,
-                    "desktop-selected": null,
-                    "desktop-textDim": null,
-                    "desktop-textFaint": null,
-                    "desktop-textSoft": null,
                     "ground": "#181b1f",
                     "ink": "#ced2d8"
                 }
@@ -2362,7 +2063,6 @@
                         "l": -0.133
                     },
                     "/selected": {
-                        "a": 1,
                         "dc": 0.011,
                         "hue": 257.205,
                         "id": "ground",
@@ -2407,17 +2107,6 @@
                 },
                 "tints": {
                     "desktop": "#cc3333",
-                    "desktop-accentHover": null,
-                    "desktop-base": null,
-                    "desktop-border": null,
-                    "desktop-borderStrong": null,
-                    "desktop-elevated": null,
-                    "desktop-hover": null,
-                    "desktop-overlay": null,
-                    "desktop-selected": null,
-                    "desktop-textDim": null,
-                    "desktop-textFaint": null,
-                    "desktop-textSoft": null,
                     "ground": "#f0f2f5",
                     "ink": "#1c2128"
                 }
@@ -2552,7 +2241,6 @@
                         "l": -0.133
                     },
                     "/selected": {
-                        "a": 1,
                         "c": 0.873,
                         "h": 2.032,
                         "id": "ground",
@@ -2591,17 +2279,6 @@
                 },
                 "tints": {
                     "desktop": "#cc3333",
-                    "desktop-accentHover": null,
-                    "desktop-base": null,
-                    "desktop-border": null,
-                    "desktop-borderStrong": null,
-                    "desktop-elevated": null,
-                    "desktop-hover": null,
-                    "desktop-overlay": null,
-                    "desktop-selected": null,
-                    "desktop-textDim": null,
-                    "desktop-textFaint": null,
-                    "desktop-textSoft": null,
                     "ground": "#f4ecd8",
                     "ink": "#281f09"
                 }
@@ -2711,7 +2388,6 @@
                         "l": 0.161
                     },
                     "/selected": {
-                        "a": 1,
                         "c": 1.782,
                         "h": -4.307,
                         "id": "ground",
@@ -2756,17 +2432,6 @@
                 },
                 "tints": {
                     "desktop": "#e24945",
-                    "desktop-accentHover": null,
-                    "desktop-base": null,
-                    "desktop-border": null,
-                    "desktop-borderStrong": null,
-                    "desktop-elevated": null,
-                    "desktop-hover": null,
-                    "desktop-overlay": null,
-                    "desktop-selected": null,
-                    "desktop-textDim": null,
-                    "desktop-textFaint": null,
-                    "desktop-textSoft": null,
                     "ground": "#160e07",
                     "ink": "#e7dfcb"
                 }
@@ -2901,7 +2566,6 @@
                         "l": -0.099
                     },
                     "/selected": {
-                        "a": 1,
                         "dc": 0,
                         "hue": 89.876,
                         "id": "ground",
@@ -2952,17 +2616,6 @@
                 },
                 "tints": {
                     "desktop": "#b10f1c",
-                    "desktop-accentHover": null,
-                    "desktop-base": null,
-                    "desktop-border": null,
-                    "desktop-borderStrong": null,
-                    "desktop-elevated": null,
-                    "desktop-hover": null,
-                    "desktop-overlay": null,
-                    "desktop-selected": null,
-                    "desktop-textDim": null,
-                    "desktop-textFaint": null,
-                    "desktop-textSoft": null,
                     "ground": "#ffffff",
                     "ink": "#000000"
                 }
@@ -3072,7 +2725,6 @@
                         "l": 0.153
                     },
                     "/selected": {
-                        "a": 1,
                         "dc": 0,
                         "hue": 89.876,
                         "id": "ground",
@@ -3129,17 +2781,6 @@
                 },
                 "tints": {
                     "desktop": "#ff7169",
-                    "desktop-accentHover": null,
-                    "desktop-base": null,
-                    "desktop-border": null,
-                    "desktop-borderStrong": null,
-                    "desktop-elevated": null,
-                    "desktop-hover": null,
-                    "desktop-overlay": null,
-                    "desktop-selected": null,
-                    "desktop-textDim": null,
-                    "desktop-textFaint": null,
-                    "desktop-textSoft": null,
                     "ground": "#0f0f0f",
                     "ink": "#ffffff"
                 }
@@ -3413,61 +3054,6 @@
             "colour": "system:accent",
             "id": "desktop",
             "name": "Accent"
-        },
-        {
-            "colour": "system:base",
-            "id": "desktop-base",
-            "name": "Desktop base"
-        },
-        {
-            "colour": "system:elevated",
-            "id": "desktop-elevated",
-            "name": "Desktop elevated"
-        },
-        {
-            "colour": "system:overlay",
-            "id": "desktop-overlay",
-            "name": "Desktop overlay"
-        },
-        {
-            "colour": "system:hover",
-            "id": "desktop-hover",
-            "name": "Desktop hover"
-        },
-        {
-            "colour": "system:selected",
-            "id": "desktop-selected",
-            "name": "Desktop selected"
-        },
-        {
-            "colour": "system:border",
-            "id": "desktop-border",
-            "name": "Desktop border"
-        },
-        {
-            "colour": "system:borderStrong",
-            "id": "desktop-borderStrong",
-            "name": "Desktop strong border"
-        },
-        {
-            "colour": "system:textSoft",
-            "id": "desktop-textSoft",
-            "name": "Desktop soft text"
-        },
-        {
-            "colour": "system:textDim",
-            "id": "desktop-textDim",
-            "name": "Desktop dim text"
-        },
-        {
-            "colour": "system:textFaint",
-            "id": "desktop-textFaint",
-            "name": "Desktop faint text"
-        },
-        {
-            "colour": "system:accentHover",
-            "id": "desktop-accentHover",
-            "name": "Desktop accent hover"
         }
     ],
     "version": 12

@@ -888,6 +888,7 @@ QtObject {
         const out = []
         if (!swatchId) return out
         for (const k in p) {
+            if (k.charAt(0) === "~") continue   // a bar's inline look, not a role
             const v = p[k]
             if (v !== null && typeof v === "object" && v.from !== undefined
                 && String(v.from) === String(swatchId)) out.push(k)
@@ -932,6 +933,7 @@ QtObject {
                     at(role, path.concat(["params", "colours", j]), e.params.colours[j])
         }
         for (const role in pal) {
+            if (role.charAt(0) === "~") continue   // a bar's inline look: group recolour skips it
             const v = pal[role]
             // A STACK'S OWN colour/params ARE DEAD: layersOf reads the layers
             // and nothing else, so counting the entry's leftover fields would
@@ -1566,6 +1568,19 @@ QtObject {
             m.snPal = pl; m.snR = rg; m.snK = kg; m.sn = out
         }
         return m.sn
+    }
+    // whether the drawn palette sets `name` for one scope
+    function scopeHas(name, scope) {
+        const pl = pal(), dep = keysGen, rg = roleGen
+        return pl[name + "@" + scope] !== undefined
+    }
+    // a bar look or ink as a palette key: a key as is, an inline value ("#rrggbb", an entry) by its key
+    property var inlineKeyOf: typeof ThemeBackend !== "undefined" && ThemeBackend !== null && typeof ThemeBackend.inlineKey === "function"
+                              ? (v) => ThemeBackend.inlineKey(v) : (v) => ""
+    function lookRole(v) {
+        if (v === undefined || v === null || v === "") return ""
+        if (typeof v === "string" && v.charAt(0) !== "#") return v
+        return inlineKeyOf(v)
     }
     function scoped(name, item) {
         if (!scopedOn || !item) return name
@@ -2602,7 +2617,12 @@ QtObject {
     // here knows what a visualizer is.
     function stripMini(d, keep) {
         if (keep) return d
-        const strip = (rows) => { for (const r of rows || []) r.cells = (r.cells || []).filter(c => c.mini !== true) }
+        const strip = (rows) => {
+            for (const r of rows || []) {
+                r.cells = (r.cells || []).filter(c => c.mini !== true)
+                for (const c of r.cells) if (c.type === "panel") strip(c.rows)
+            }
+        }
         strip(d.rows)
         for (const v of d.variants || []) strip(v.rows)
         return d

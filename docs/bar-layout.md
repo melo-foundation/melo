@@ -55,13 +55,9 @@ Edits stay unsaved (Custom) until **Save** or **Save as**. Keep an edited built-
 | `padLeft` `padRight` | px, one side; overrides `pad` | `pad` |
 | `padTop` `padBottom` | px above / below the cells, counted inside `height` | 0 |
 | `at` | `bottom`: row sits on the bar's bottom edge, full bar height; its cells are centred `(height − padTop + padBottom) / 2` above the bar's bottom edge when the tallest cell + `padTop` + `padBottom` ≥ `height` | — |
-| `role` | palette role filled behind the row | — |
-| `radius` | px, with `role` | 0 |
-| `roleTop` `roleBottom` `roleLeft` `roleRight` | px the `role` surface stands in from the row's edges | 0 |
-| `ink` | palette role for the row's text | — |
 | `cells` | list of cells, left to right | — |
 
-`role` and `ink` accept any palette key, including ones the theme adds.
+A file's row `role`/`ink` and cell `backing*` load as panels.
 
 ## Cell: any type
 
@@ -76,13 +72,6 @@ Edits stay unsaved (Custom) until **Save** or **Save as**. Keep an edited built-
 | `minWidth` | px; a bar narrower than this hides the cell | — |
 | `dy` | px, vertical nudge | 0 |
 | `mini` | bool, shown in `barMini` only | false |
-| `backing` | palette role; adjacent cells with the same role share one plate | — |
-| `backingShape` | `circles` (a circle round each cell, joined by curved necks) · `rect` · `round` · `stadium` (one box round the run, square, with `backingRadius` corners, with round ends); a box takes the role as any surface, pictures included; the run's first cell names it | `circles` |
-| `backingRadius` | px, a `round` box's corners | the theme's control radius |
-| `backingPad` | px added to the radius of each circle of the plate; a box's margin round the cells | 0 |
-| `backingNeck` | px, radius of the join between two circles | 1.5 × the larger circle's radius |
-| `backingDrop` | px the plate extends below the cells; negative raises it | 0 |
-| `backingTail` | px the plate extends right of the run's last cell | 0 |
 
 ## Cell types
 
@@ -90,8 +79,8 @@ Edits stay unsaved (Custom) until **Save** or **Save as**. Keep an edited built-
 |---|---|---|
 | `thumb` | `w` `h` `r` | 48 · 28 · 2 |
 | `title` | `lines` 1 or 2 · `artist` `none` to hide · `size` · `skeleton` bool, placeholder bars with no track | 2 · shown · 13 (2 lines), 12 (1 line) · true |
-| `artist` | `size` · `w`, px; unset, as wide as the name. Takes the row's `ink` | 11 · — |
-| `prev` `play` `next` | `size` · `glyph` · `disc` bool · `face` palette role of the disc, `<face>Hover` on hover, `<face>Press` held where the theme presses (`accentPress` for `accent`; the hover face when unset) · `glyphInk` palette ink of the glyph on a disc · `w` `h` a disc's pill, or a framed key's width and height (`w` alone keeps `size` high) | 28 · round(0.62 × size) · false · `accent` · `textOnAccent` · square |
+| `artist` | `size` · `w`, px; unset, as wide as the name. Takes the panel's `text` | 11 · — |
+| `prev` `play` `next` | `size` · `glyph` · `disc` bool · `face` the disc · `faceHover` on hover · `facePress` held where the theme presses · `glyphInk` the glyph's ink on a disc · `w` `h` a disc's pill, or a framed key's width and height (`w` alone keeps `size` high). `face` `faceHover` `facePress` `glyphInk`: a palette key, or inline as a panel's `look` | 28 · round(0.62 × size) · false · `accent` · `<face>Hover`; for an inline `face`, its colours 12% lighter on a dark window, 12% darker on a light one · `<face>Press` (`accentPress` for `accent`), else `<face>Hover`; for an inline `face`, the hover · `textOnAccent` · square |
 | `playdisc` | as `play`, with `disc: true` | |
 | `scrub` | `w` · `fitMax` `fitMargin` (width = min(bar − 2 × fitMargin, fitMax)) · `h` · `track` · `hover` · `radius` (ignored under a square-scrubber theme) · `bubble` · `edge` bool, track on the cell's bottom edge · `glide` · `trackRole` | 200 · — / 0 · 24 · 6 · track + 2 · round, 0 with `edge` · true · false · false · `scrubberTrack` |
 | `elapsed` `total` `countdown` | `size` | 11 |
@@ -99,18 +88,53 @@ Edits stay unsaved (Custom) until **Save** or **Save as**. Keep an edited built-
 | `button` | `id` (required): `library` `radio` `eq` `queue` `vis` `shuffle` `lyrics` `mini` `download` `link` `like` `dislike` (signed in only) `channel` `subscribe` `plugin:<pluginId>.<id>` · `size` | — · 22 |
 | `spacer` | `w` | 0 |
 | `volume` | `w` | 90 |
+| `panel` | see *Panel* | |
+
+## Panel
+
+| key | value | default |
+|---|---|---|
+| `type` | `"panel"` | |
+| `look` | a palette key, or inline: `"#rrggbb[aa]"`, an entry object (`colour`+`tint`, `layers`, `source`, `params`, `effect`) | none: draws nothing |
+| `shape` | `rect` · `round` · `stadium` · `circles` | `rect` |
+| `corners` | px, with `round` | the theme's control radius |
+| `inset` · `insetTop` `insetRight` `insetBottom` `insetLeft` | px the look stands in from the panel's edges; negative reaches past them; with `circles`, `inset` only: negative grows each circle | 0 |
+| `neck` `drop` `tail` | px, with `circles`: radius of the join between two circles · how far the look extends below the cells, negative raises it · how far it extends right of the last cell | 1.5 × larger radius · 0 · 0 |
+| `pad` · `padTop` `padRight` `padBottom` `padLeft` | px between the panel's edge and its rows | 0 |
+| `text` | an ink: a palette key, or inline as `look` | the enclosing panel's |
+| `rows` | rows as the document's (`height` `gap` `pad*` `at` `cells`); `at: "bottom"` sits on the panel's bottom edge, the panel's height inside its padding | `[]` |
+| `rowGap` | px between rows | 4 |
+| `w` | px, the panel's width when not `flex` | its rows' |
+| `h` | px, or `"fill"`: as tall as its row (an edge row: the bar), no say in the row's height | its rows' |
+
+Plus every key in *Cell: any type*. A string starting `#` is inline; any other string is a palette key. An inline `tint` the theme lacks draws the value's `colour`. A panel takes no room while none of its cells is shown; one with no cells and a `look` takes its size. `text` reaches `title`, `artist` and the times unless the theme sets their ink for that cell's scope (`textDim@bar.artist`).
+
+A place in a document is `{ "p": [[r, c], …], "r", "c" }`: `p` the panels from the top by row and cell index, then the row and cell inside the last one; `"p": []` for a top-level cell.
 
 ## Files
 
 `~/.config/melo/presets/layout/<id>.json` (`$MELO_CONFIG_DIR/presets/layout/` when set): `{ "id", "name", "kind": "layout", "body": <document> }`. A file with an empty `id` is skipped. An `id` equal to a built-in's draws the built-in. Restart melo to load a file copied in by hand.
 
-**Import** takes a file with `"kind": "layout"` and a non-empty `body`, and gives it a new id. **Export** writes the same format.
+`presets/layout/<id>/` holds the layout's pictures; the file names them relative to it (`pictures/p.png`).
+
+**Import** takes a file with `"kind": "layout"` and a non-empty `body`, or an archive of that file as `theme.json` with its pictures, and gives it a new id. A file's relative pictures are read from beside it. **Export** writes the file, or an archive when the layout names a picture. An archive passes the checks a `.melotheme` passes.
 
 | arranger control | shown |
 |---|---|
 | Reset | slot differs from the theme's own |
 | Export…, Import… | layout menu |
 | Bar height, Pad, Row gap, Top, Centre rows | always; Bar height and Top are the narrow variant's under a narrow window. Bar height keeps edge rows' distance from the bar's bottom |
+| Look | a panel picked: its key, `Own` (inline) or `None`; opens the colour picker |
+| Shape | a panel picked: `Box` `Rounded` `Pill` `Circles` (`rect` `round` `stadium` `circles`) |
+| Corners | a `Rounded` panel picked: 0–24 |
+| Inset | a panel picked: −24–24, writes `inset` and clears the four sides |
+| Padding | a panel picked: 0–32, writes `pad` and clears the four sides |
+| Text | a panel picked: an ink, as Look |
+| Height | a panel picked, under More: `Fit` (no `h`), `Fill` (`h: "fill"`) |
+| Inset top/right/bottom/left, Pad top/right/bottom/left | a panel picked, under More |
+| Neck, Drop, Tail | a `Circles` panel picked, under More |
+| Row N, Add row, Remove row | a panel picked, under More: each inner row's knobs; Remove row on an empty inner row |
+| Face, Hover, Press, Glyph | a `prev` `play` `playdisc` `next` cell picked: `face` `faceHover` `facePress` `glyphInk`, as Look |
 
 ## Adding a cell type
 
@@ -118,4 +142,4 @@ Edits stay unsaved (Custom) until **Save** or **Save as**. Keep an edited built-
 2. In `src/qml/components/BarCell.qml`, add a `Component` for it and a case in the `sourceComponent` ternary.
 3. Add it to `elements` in `src/qml/components/BarArrange.qml`, and a case in `defaultCell` if a new cell needs keys set.
 4. Add a row to the cell-type table above.
-5. Add a test in `tests/qml/tst_barlayout.qml` if it lays out differently from a spacer.
+5. Add a test in `tests/qml/tst_barlayout.qml` if it lays out differently from a spacer. A cell that builds rows of its own (`PanelCell`) sets `ready` until they are laid and has `finish()`; `BarCell` waits for the one and calls the other.

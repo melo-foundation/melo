@@ -1,6 +1,7 @@
 #include "ThemePresets.h"
 
 #include <algorithm>
+#include <functional>
 
 #include <QHash>
 #include <QSet>
@@ -390,32 +391,155 @@ QJsonObject wornAsOwn(QJsonObject theme, const QJsonObject& picks, const QJsonOb
     return theme;
 }
 
-QJsonArray withoutTakenTints(const QJsonArray& stored, const QJsonObject& preset, const QJsonArray& themeTints,
-                             const QJsonObject& overrides) {
+namespace {
+// a desktop colour's tint under the name melo gave it, unshifted and not one of `own`
+bool melosDesktopTint(const QJsonObject& t, const QSet<QString>& own) {
+    const QString kind = ThemeFormat::desktopKind(t.value(QStringLiteral("colour")).toString());
+    const QString name = t.value(QStringLiteral("name")).toString();
+    return !kind.isEmpty() && !own.contains(t.value(QStringLiteral("id")).toString()) && !t.contains(QStringLiteral("shift"))
+        && (name == ThemeFormat::desktopTintName(kind) || name == ThemeFormat::oldDesktopTintName(kind));
+}
+// a shifted tint of `role`'s old id: each slot of `palette` holding the role's
+// colour follows it at no offset, as it did when the slot followed the tint
+void followShifted(const QJsonObject& t, const QJsonObject& palette, const ThemeFormat::TintMap& live,
+                   const std::function<void(const QString&, const QJsonValue&)>& put) {
+    const QString colour = t.value(QStringLiteral("colour")).toString(), id = t.value(QStringLiteral("id")).toString();
+    if (!t.contains(QStringLiteral("shift")) || !colour.startsWith(QLatin1String("system:"))
+        || id != QStringLiteral("desktop-") + colour.mid(7))
+        return;
+    for (auto it = palette.begin(); it != palette.end(); ++it)
+        if (it.value().toString() == colour)
+            put(it.key(), ThemeFormat::followDesktop(it.value(), {{colour, id}}, live));
+}
+}   // namespace
+
+Stored desktopColoursOnSlots(const QJsonArray& tints, const QJsonObject& overrides, const QJsonObject& worn,
+                             const QJsonObject& preset, const ThemeFormat::DesktopColour& desktop) {
     const QJsonObject given = preset.value(QStringLiteral("tints")).toObject();
-    QSet<QString> followed;
-    for (auto it = overrides.begin(); it != overrides.end(); ++it)
-        for (const QString& id : ThemeFormat::tintsOf(it.value())) followed.insert(id);
-    QHash<QString, QString> names;
-    for (const QJsonValue& v : themeTints)
-        names.insert(v.toObject().value(QStringLiteral("id")).toString(), v.toObject().value(QStringLiteral("name")).toString());
-    QJsonArray out;
-    for (const QJsonValue& v : stored) {
+    QHash<QString, QString> ownNames;
+    QSet<QString> own;
+    for (const QJsonValue& v : worn.value(QStringLiteral("tints")).toArray()) {
+        own.insert(v.toObject().value(QStringLiteral("id")).toString());
+        ownNames.insert(v.toObject().value(QStringLiteral("id")).toString(), v.toObject().value(QStringLiteral("name")).toString());
+    }
+    Stored out{{}, overrides};
+    QHash<QString, QString> made;
+    QJsonArray list;
+    for (const QJsonValue& v : tints) {
         QJsonObject t = v.toObject();
-        const QString id = t.value(QStringLiteral("id")).toString();
-        const QString kind = ThemeFormat::desktopKind(t.value(QStringLiteral("colour")).toString());
-        const QString name = t.value(QStringLiteral("name")).toString();
-        const bool melos = !kind.isEmpty() && (name == ThemeFormat::desktopTintName(kind) || name == ThemeFormat::oldDesktopTintName(kind));
-        if (melos && given.value(id).isNull() && !t.contains(QStringLiteral("shift")) && !followed.contains(id)) continue;
-        if (melos && names.value(id) == ThemeFormat::desktopTintName(kind)) t[QStringLiteral("name")] = names.value(id);
+        const QString id = t.value(QStringLiteral("id")).toString(), colour = t.value(QStringLiteral("colour")).toString();
+        const bool melos = melosDesktopTint(t, {});
+        if (melosDesktopTint(t, own)) made.insert(id, colour);
         // the desktop accent a preset now gives fixed, at the same fallback, is that colour
-        const QString colour = t.value(QStringLiteral("colour")).toString();
-        if (colour.startsWith(QLatin1String("systemaccent:")) && (melos || name == names.value(id))
+        if (colour.startsWith(QLatin1String("systemaccent:")) && (melos || t.value(QStringLiteral("name")).toString() == ownNames.value(id))
             && given.value(id).toString() == colour.mid(13))
             t[QStringLiteral("colour")] = given.value(id);
-        out.append(t);
+        list.append(t);
+    }
+    // a desktop role's tint the theme had and has no more, still followed
+    QSet<QString> ids;
+    for (const QJsonValue& v : list) ids.insert(v.toObject().value(QStringLiteral("id")).toString());
+    for (auto it = overrides.begin(); it != overrides.end(); ++it) {
+        if (it.key().startsWith(u'@')) continue;
+        for (const QString& id : ThemeFormat::tintsOf(it.value())) {
+            const QString role = id.mid(8);
+            if (ids.contains(id) || !id.startsWith(QLatin1String("desktop-")) || ThemeFormat::desktopRoleName(role).isEmpty()) continue;
+            const QString colour = QStringLiteral("system:") + role;
+            list.append(QJsonObject{{QStringLiteral("id"), id}, {QStringLiteral("name"), ThemeFormat::desktopTintName(colour)},
+                                    {QStringLiteral("colour"), colour}});
+            ids.insert(id);
+            made.insert(id, colour);
+        }
+    }
+    const ThemeFormat::TintMap live = ThemeFormat::tintMap(list, desktop);
+    for (const QJsonValue& v : list)
+        followShifted(v.toObject(), worn.value(QStringLiteral("palette")).toObject(), live, [&](const QString& key, const QJsonValue& e) {
+            if (!out.overrides.contains(key)) out.overrides[key] = e;
+        });
+    QSet<QString> followed;
+    for (auto it = out.overrides.begin(); it != out.overrides.end(); ++it) {
+        if (it.key().startsWith(u'@')) continue;
+        it.value() = ThemeFormat::desktopAtZero(it.value(), made, desktop);
+        for (const QString& id : ThemeFormat::tintsOf(it.value())) followed.insert(id);
+    }
+    for (const QJsonValue& v : list) {
+        const QString id = v.toObject().value(QStringLiteral("id")).toString();
+        if (!made.contains(id) || followed.contains(id)) out.tints.append(v);
     }
     return out;
+}
+
+QJsonObject desktopColoursInPreset(QJsonObject preset, const QJsonObject& theme, const ThemeFormat::DesktopColour& desktop) {
+    QJsonObject given = preset.value(QStringLiteral("tints")).toObject();
+    if (given.isEmpty()) return preset;
+    QSet<QString> own;
+    for (const QJsonValue& v : theme.value(QStringLiteral("tints")).toArray()) own.insert(v.toObject().value(QStringLiteral("id")).toString());
+    // what a tint the theme lacks gave: a desktop colour, a shift
+    QHash<QString, QString> made;
+    QJsonArray shifted;
+    for (auto it = given.begin(); it != given.end();) {
+        if (own.contains(it.key())) { ++it; continue; }
+        const QJsonObject go = it.value().toObject();
+        const QString colour = it.value().isString() ? it.value().toString() : go.value(QStringLiteral("colour")).toString();
+        if (it.value().isNull()) { it = given.erase(it); continue; }
+        if (go.contains(QStringLiteral("name")) || !ThemeFormat::isDesktopColour(colour)) { ++it; continue; }
+        const QString name = ThemeFormat::desktopTintName(ThemeFormat::desktopKind(colour));
+        if (go.contains(QStringLiteral("shift"))) {
+            shifted.append(QJsonObject{{QStringLiteral("id"), it.key()}, {QStringLiteral("name"), name},
+                                       {QStringLiteral("colour"), colour}, {QStringLiteral("shift"), go.value(QStringLiteral("shift"))}});
+            it.value() = QJsonObject{{QStringLiteral("name"), name}, {QStringLiteral("colour"), colour}, {QStringLiteral("shift"), go.value(QStringLiteral("shift"))}};
+        } else {
+            made.insert(it.key(), colour);
+            it.value() = QJsonObject{{QStringLiteral("name"), name}, {QStringLiteral("colour"), colour}};
+        }
+        ++it;
+    }
+    if (made.isEmpty() && shifted.isEmpty() && given == preset.value(QStringLiteral("tints")).toObject()) return preset;
+    QJsonObject refs = preset.value(QStringLiteral("refs")).toObject();
+    QJsonArray advanced = preset.value(QStringLiteral("advanced")).toArray();
+    // a ref onto one of them at no offset: the slot holds the desktop colour
+    QSet<QString> followed;
+    QJsonObject set;
+    QJsonArray remove;
+    for (auto it = refs.begin(); it != refs.end();) {
+        const QString id = it.value().toObject().value(QStringLiteral("id")).toString();
+        const QString ptr = it.key().startsWith(QStringLiteral("/scopes/")) ? it.key() : QStringLiteral("/palette") + it.key();
+        const QJsonValue there = pointerGet(theme, ptr);
+        const QJsonValue at = ThemeFormat::desktopAtZero(QJsonObject{{QStringLiteral("colour"), there.isObject() ? there.toObject().value(QStringLiteral("colour")) : there},
+                                                                     {QStringLiteral("tint"), it.value()}}, made, desktop);
+        if (!made.contains(id) || !at.isString()) {
+            if (!id.isEmpty()) followed.insert(id);
+            ++it; continue;
+        }
+        const QJsonObject o = there.toObject();
+        bool plain = true;
+        for (auto k = o.begin(); k != o.end(); ++k) plain = plain && (k.key() == QLatin1String("colour") || k.key() == QLatin1String("tint"));
+        if (plain) {
+            set[ptr] = at;
+        } else {
+            set[ptr + QStringLiteral("/colour")] = at;
+            remove.append(ptr + QStringLiteral("/tint"));
+        }
+        it = refs.erase(it);
+    }
+    for (auto it = made.begin(); it != made.end(); ++it)
+        if (!followed.contains(it.key())) given.remove(it.key());
+    // a shifted one: the theme's slots holding its colour follow it
+    const ThemeFormat::TintMap live = ThemeFormat::tintMap(shifted, desktop);
+    for (const QJsonValue& v : shifted)
+        followShifted(v.toObject(), theme.value(QStringLiteral("palette")).toObject(), live, [&](const QString& key, const QJsonValue& e) {
+            const QString k = QLatin1Char('/') + key;
+            if (!refs.contains(k) && e.toObject().value(QStringLiteral("tint")).isObject()) refs[k] = e.toObject().value(QStringLiteral("tint"));
+        });
+    if (!set.isEmpty()) {
+        QJsonObject entry{{QStringLiteral("set"), set}};
+        if (!remove.isEmpty()) entry[QStringLiteral("remove")] = remove;
+        advanced.append(entry);
+        preset[QStringLiteral("advanced")] = advanced;
+    }
+    if (refs.isEmpty()) preset.remove(QStringLiteral("refs")); else preset[QStringLiteral("refs")] = refs;
+    preset[QStringLiteral("tints")] = given;
+    return preset;
 }
 
 Drawn drawnTransparency(const QJsonObject& settings, double amount, bool effects) {

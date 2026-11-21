@@ -32,7 +32,7 @@ void ThemeStore::applySnapshot(const QVariantMap& s) {
     applyPalette();
     rebuildSettings();
     emit themeSwatchesChanged();
-    emit themesChanged();
+    announceThemes();
 }
 static constexpr int kUndoDepth = 100;
 void ThemeStore::pushUndo() {
@@ -94,7 +94,7 @@ void ThemeStore::renameTheme(const QString& id, const QString& name) {
         t["name"] = name.trimmed();
         putTheme(t);
         writeUserTheme(t);
-        emit themesChanged();
+        announceThemes();
         emit themeChanged();
         return;
     }
@@ -290,7 +290,14 @@ QVariantMap ThemeStore::themeSaved(const QString& id) const {
     for (const char* p : {"size", "behaviour"})
         for (const QString& k : keysFor(QLatin1String(p)))
             if (mergedSettings_.contains(k)) s[k] = QJsonValue::fromVariant(mergedSettings_[k]);
-    const QVariantMap r{{"palette", drawnPalette(themeTree(theme), tints)}, {"settings", shiftedSettings(s.toVariantMap(), tints)}};
+    // the inline looks of the theme's own bar layouts
+    QJsonObject raw = themeTree(theme);
+    for (const char* slot : {"barMain", "barNp", "barMini"}) {
+        const QString lid = s.value(QLatin1String(slot)).toString();
+        const QJsonObject vals = inlineOf(layoutDoc(lid.isEmpty() ? defaultSlotLayout(QLatin1String(slot)) : lid));
+        for (auto it = vals.constBegin(); it != vals.constEnd(); ++it) raw.insert(it.key(), it.value());
+    }
+    const QVariantMap r{{"palette", drawnPalette(raw, tints)}, {"settings", shiftedSettings(s.toVariantMap(), tints)}};
     return style ? withStyle(id, r, tints) : r;
 }
 QVariantMap ThemeStore::withStyle(const QString& id, QVariantMap r, const QJsonArray& tints) const {
@@ -298,10 +305,26 @@ QVariantMap ThemeStore::withStyle(const QString& id, QVariantMap r, const QJsonA
     if (b < 0) return r;
     const QString kind = id.mid(a + 1, b - a - 1), pid = id.mid(b + 1);
     QVariantMap st = r.value("settings").toMap();
-    if (kind == QLatin1String("layout")) st[QStringLiteral("barMain")] = pid;
+    if (kind == QLatin1String("layout")) {
+        st[QStringLiteral("barMain")] = pid;
+        const QJsonObject vals = inlineOf(layoutDoc(pid));
+        if (!vals.isEmpty()) {
+            QVariantMap pal = r.value(QStringLiteral("palette")).toMap();
+            const QVariantMap drawn = drawnPalette(vals, tints);
+            for (auto it = drawn.constBegin(); it != drawn.constEnd(); ++it) pal.insert(it.key(), it.value());
+            r[QStringLiteral("palette")] = pal;
+        }
+    }
     else {
         const QJsonObject body = findPreset(kind, pid).value("body").toObject();
-        if (kind == QLatin1String("palette")) r[QStringLiteral("palette")] = drawnPalette(body, tints);
+        if (kind == QLatin1String("palette")) {
+            // the bar's inline looks stay: they draw under the same tints
+            const QVariantMap was = r.value(QStringLiteral("palette")).toMap();
+            QVariantMap pal = drawnPalette(body, tints);
+            for (auto it = was.constBegin(); it != was.constEnd(); ++it)
+                if (it.key().startsWith(QLatin1Char('~'))) pal.insert(it.key(), it.value());
+            r[QStringLiteral("palette")] = pal;
+        }
         // what applying it would write: the master's opacity map, the menu's own
         else {
             const QVariantMap patch = presetPatch(kind, body, st);
@@ -484,8 +507,7 @@ void ThemeStore::setNode(const QString& selector, const QString& scope, const QS
     if (coverInside) giveWayInside(set, unset, selector, scope, part, chain);
     if (unset.isEmpty() && overridesHold(set)) { endPreview(); return; }
     EditStep step(this);
-    writeOverrides({{ThemeFormat::selectorKey(selector, part, scope),
-                     followingDesktop(QJsonValue::fromVariant(unwrapJs(entry)).toVariant())}});
+    writeOverrides(set, unset);
 }
 // the entry an edit at a reach starts from: what wins there, or a flat colour
 static QJsonValue seedEntry(const QJsonObject& win, const QString& fallback) {
@@ -568,13 +590,8 @@ void ThemeStore::previewTint(const QString& id, const QString& colour, const QSt
     showPreview(raw, tints);
 }
 void ThemeStore::showPreview(const QJsonObject& raw, const QJsonArray& tints) {
-    shownTints_ = tints;
-    lastDrawn_ = drawnPalette(raw, tints);
-    if (baker_->want(pictureSources(), ThemeFormat::allShift(shownTints_))) {
-        const QVariantMap st = withSettingPictures(mergedSettings_);
-        if (st != shownSettings_) { shownSettings_ = st; emit settingsChanged(); }
-    }
-    const QVariantMap resolved = withPictures(lastDrawn_);
+    previewShown_ = true;
+    const QVariantMap resolved = drawFrom(raw, tints);
     if (resolved == resolvedPalette_) return;
     publishPalette(resolved);
 }
@@ -725,43 +742,9 @@ QStringList ThemeStore::tintRoles(const QString& id) const {
     countPlaces();
     return places_.value(id).second;
 }
-QString ThemeStore::desktopTintIn(QJsonArray& list, const QString& kind) const {
-    QSet<QString> ids, names;
-    for (const QJsonValue& v : list) {
-        const QJsonObject o = v.toObject();
-        if (ThemeFormat::desktopKind(o.value("colour").toString()) == kind) return o.value("id").toString();
-        ids.insert(o.value("id").toString());
-        names.insert(o.value("name").toString());
-    }
-    QString id = kind == QLatin1String("systemaccent") ? QStringLiteral("desktop") : QStringLiteral("desktop-") + kind.mid(7);
-    for (int n = 1; ids.contains(id); ++n) id = QStringLiteral("t%1").arg(n);
-    QString name = ThemeFormat::desktopTintName(kind);
-    for (int n = 2; names.contains(name); ++n) name = ThemeFormat::desktopTintName(kind) + QStringLiteral(" %1").arg(n);
-    list.append(QJsonObject{{"id", id}, {"name", name}, {"colour", tintEntry(kind)}});
-    return id;
-}
-QString ThemeStore::desktopTint(const QString& sentinel) {
-    const QString kind = ThemeFormat::desktopKind(sentinel);
-    if (kind.isEmpty()) return {};
-    QJsonArray list = currentTints();
-    const qsizetype was = list.size();
-    const QString id = desktopTintIn(list, kind);
-    if (list.size() != was) { EditStep step(this); writeTints(list); }
-    return id;
-}
-QVariant ThemeStore::followingDesktop(const QVariant& entry) {
-    const QJsonValue e = QJsonValue::fromVariant(entry);
-    const QStringList kinds = ThemeFormat::desktopKindsOf(e);
-    if (kinds.isEmpty()) return entry;
-    QJsonArray list = currentTints();
-    const qsizetype was = list.size();
-    QHash<QString, QString> ids;
-    for (const QString& k : kinds) ids.insert(k, desktopTintIn(list, k));
-    if (list.size() != was) {
-        if (list == baseTints(activeId_)) settings_->uiApply({}, {QStringLiteral("tints")});
-        else settings_->uiSet(QStringLiteral("tints"), list.toVariantList());
-    }
-    return ThemeFormat::followDesktop(e, ids, liveTints(list)).toVariant();
+QVariantList ThemeStore::tintPlaces(const QString& id) const {
+    countPlaces();
+    return placeList_.value(id);
 }
 // one tint's object in the list, changed by `edit`; false when the list has no such tint
 static bool editTintIn(QJsonArray& list, const QString& id, const std::function<void(QJsonObject&)>& edit) {

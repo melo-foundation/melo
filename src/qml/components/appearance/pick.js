@@ -29,6 +29,16 @@ function elementItem(item) {
     return null
 }
 
+// the bar slot a picked item is drawn by: its player bar's layout ("barMini:rows"), or ""
+function slotOf(item) {
+    for (var it = item; it; it = it.parent)
+        if (it.settleLayout !== undefined && typeof it.layout === "string") {
+            var i = it.layout.indexOf(":")
+            return i > 0 ? it.layout.slice(0, i) : ""
+        }
+    return ""
+}
+
 // every visible item under (x, y) of root, topmost first; skip is a list of
 // items whose subtrees are left out, as is any item with pickThrough
 function itemsAt(root, x, y, skip) {

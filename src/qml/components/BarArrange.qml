@@ -22,6 +22,9 @@ Item {
     readonly property string layoutName: (doc.name || id) + (custom ? " · Custom" : "")
     readonly property bool narrow: bar ? bar.narrowVariant : false
     readonly property var rows: bar ? bar.shownRows : []
+    // every row, panels' rows after the row holding them (bararrange.js flatRows)
+    readonly property var flat: B.flatRows(rows)
+    function placeKey(p, r, c) { return JSON.stringify({ p: p, r: r, c: c }) }
 
     // The elements: each its own entry, a plugin's buttons among melo's
     readonly property var buttonLabels: Keys.BUTTON_LABELS
@@ -37,7 +40,7 @@ Item {
         if (typeof BarButtons !== "undefined" && BarButtons)
             for (const b of BarButtons.all()) if (b.bar === "player")
                 l.push({ type: "button", id: "plugin:" + b.pluginId + "." + b.id, label: b.label })
-        l.push({ type: "volume", label: "Volume" }); l.push({ type: "spacer", label: "Spacer" })
+        l.push({ type: "volume", label: "Volume" }); l.push({ type: "panel", label: "Panel" }); l.push({ type: "spacer", label: "Spacer" })
         return l
     }
     function keyOf(c) { return Keys.elementKey(c) }
@@ -45,7 +48,8 @@ Item {
     // the click that picks it: nothing stops a second copy being dragged on.
     function find(e) {
         const key = Keys.elementKey(e.type === "button" ? { type: "button", id: e.id } : e)
-        for (let r = 0; r < rows.length; ++r) for (let c = 0; c < (rows[r].cells || []).length; ++c) if (Keys.elementKey(rows[r].cells[c]) === key) return { r: r, c: c }
+        for (const f of flat) for (let c = 0; c < (f.row.cells || []).length; ++c)
+            if (Keys.elementKey(f.row.cells[c]) === key) return { p: f.p, r: f.r, c: c }
         return null
     }
     function placed(e) { return find(e) !== null }
@@ -78,27 +82,33 @@ Item {
     function docHeight() { const v = narrow && doc.variants && doc.variants[0] ? doc.variants[0] : doc; return v.height || doc.height || 77 }
 
     // Where the cells are, in the bar's space, re-read every frame while shown
-    property var rects: ({})
-    property var rowRects: []
-    property var bands: []               // per row, its target band (bararrange.js rowBand) or null
+    property var rects: ({})             // by placeKey
+    property var rowRects: []            // indexed as flat
+    property var bands: []               // indexed as flat: its target band (bararrange.js rowBand) or null
     property var caretRect: null         // the preview cell's room, while a drag is in flight
-    function cellRectsOf(r) {
+    function cellRectsOf(e) {
         const out = []
-        for (let c = 0; c < (rows[r].cells || []).length; ++c) {
-            const x = bar ? bar.cellRect(r, c, bar) : null
+        for (let c = 0; c < (e.row.cells || []).length; ++c) {
+            const x = bar ? bar.cellRectAt({ p: e.p, r: e.r, c: c }, bar) : null
             out.push(x && x.width > 0 ? x : null)
         }
         return out
     }
+    // the flat index of the row at { p, r }, or -1
+    function flatIndex(p, r) {
+        const k = JSON.stringify(p)
+        for (let i = 0; i < flat.length; ++i) if (flat[i].r === r && JSON.stringify(flat[i].p) === k) return i
+        return -1
+    }
     function refresh() {
         if (!bar) return
         const m = {}, rr = [], bs = []
-        for (let r = 0; r < rows.length; ++r) {
-            const rect = bar.rowRect(r, bar)
+        for (const e of flat) {
+            const rect = bar.rowRectAt(e.p, e.r, bar)
             rr.push(rect)
-            const cs = cellRectsOf(r)
-            for (let c = 0; c < cs.length; ++c) if (cs[c]) m[r + "," + c] = cs[c]
-            bs.push(B.rowBand(rows[r], rect, cs, barScale()))
+            const cs = cellRectsOf(e)
+            for (let c = 0; c < cs.length; ++c) if (cs[c]) m[placeKey(e.p, e.r, c)] = cs[c]
+            bs.push(B.rowBand(e.row, rect, cs, barScale()))
         }
         rects = m; rowRects = rr; bands = bs
         caretRect = dragCell !== null && dragAt !== null && !overPanel ? bar.dragRect(bar) : null
@@ -111,15 +121,15 @@ Item {
     function handleDrift() {
         if (dragCell !== null) return "dragging"
         let worst = 0, worstKey = "", n = 0, out = []
-        for (let r = 0; r < rows.length; ++r)
-            for (let c = 0; c < (rows[r].cells || []).length; ++c) {
-                const live = bar ? bar.cellRect(r, c, bar) : null
-                const snap = rects[r + "," + c]
+        for (const e of flat)
+            for (let c = 0; c < (e.row.cells || []).length; ++c) {
+                const live = bar ? bar.cellRectAt({ p: e.p, r: e.r, c: c }, bar) : null
+                const key = placeKey(e.p, e.r, c), snap = rects[key]
                 if (!live || !snap || live.width <= 0) continue
                 ++n
                 const d = Math.max(Math.abs(live.x - snap.x), Math.abs(live.width - snap.width))
-                if (d > 0.5) out.push(r + "," + c + " off by " + d.toFixed(1))
-                if (d > worst) { worst = d; worstKey = r + "," + c }
+                if (d > 0.5) out.push(key + " off by " + d.toFixed(1))
+                if (d > worst) { worst = d; worstKey = key }
             }
         return "cells=" + n + " worst=" + worst.toFixed(1) + (worstKey.length ? " at " + worstKey : "")
              + (out.length ? " [" + out.join("; ") + "]" : "")
@@ -134,35 +144,31 @@ Item {
     // looked up in the new rows here: pickedCell may not have re-read them yet, and a
     // knob that renames its spacer would read as gone and drop the selection
     onRowsChanged: { settle.restart()
-                     if (Keys.isCell(picked) && (!rows[pickedRow]
-                         || Keys.indexOfKey(rows[pickedRow].cells || [], Keys.pickKey(picked)) < 0)) picked = ""
-                     if (Keys.isRow(picked) && !rows[pickedRow]) picked = ""
+                     if (Keys.isCell(picked) && !Keys.placeOfPick(rows, picked)) picked = ""
+                     if (Keys.isRow(picked) && !Keys.rowOfPick(rows, picked)) picked = ""
                      if (dragCell === null) rebuildHandles() }
     onWidthChanged: settle.restart()
     onVisibleChanged: if (visible) settle.restart()
     Component.onCompleted: { settle.restart(); rebuildHandles() }
     // a pick belongs to one bar: another theme, slot or layout drops it
-    onSlotChanged: { picked = ""; more = false }
-    onIdChanged: picked = ""
+    onSlotChanged: { picked = ""; more = false; closeLook() }
+    onIdChanged: { picked = ""; closeLook() }
     readonly property string themeId: ThemeBackend.activeId
-    onThemeIdChanged: { picked = ""; more = false }
-    Connections { target: Theme; function onArrangingChanged() { if (!Theme.arranging) { ed.picked = ""; ed.more = false } } }
+    onThemeIdChanged: { picked = ""; more = false; closeLook() }
+    Connections { target: Theme; function onArrangingChanged() { if (!Theme.arranging) { ed.picked = ""; ed.more = false; ed.closeLook(); ed.notice = "" } } }
 
-    // What is picked, by identity: a cell's key within its row, not its place
-    // in it, so the selection follows the cell through reorders and edits to
+    // What is picked, by identity (barkeys.js picks): a cell by its key at each
+    // level, so the selection follows the cell through reorders and edits to
     // the row's makeup. Rows keep their index: they have no identity of their own.
     property string picked: ""
     property bool more: false
-    readonly property int pickedRow: Keys.pickRow(picked)
-    readonly property int pickedIndex: {
-        const dep = rows
-        if (!Keys.isCell(picked) || pickedRow < 0 || !rows[pickedRow]) return -1
-        return Keys.indexOfKey(rows[pickedRow].cells || [], Keys.pickKey(picked))
-    }
-    readonly property var pickedCell: {
-        const i = pickedIndex
-        return i < 0 ? null : rows[pickedRow].cells[i]
-    }
+    // the picker previews on the cell it opened on
+    onPickedChanged: closeLook()
+    readonly property var pickedPlace: { const dep = rows; return Keys.isCell(picked) ? Keys.placeOfPick(rows, picked) : null }
+    readonly property var pickedCell: pickedPlace ? B.cellAt(rows, pickedPlace) : null
+    // the picked row, or the picked cell's: { p, r }
+    readonly property var pickedRowAt: { const dep = rows; return picked.length ? Keys.rowOfPick(rows, picked) : null }
+    readonly property var pickedRowDoc: { const rs = pickedRowAt ? B.rowsAt(rows, pickedRowAt.p) : null; return rs ? rs[pickedRowAt.r] || null : null }
 
     // The drag, live. While one is in flight the bar draws a preview: the
     // cell taken from where it was and its room held open where the pointer
@@ -170,23 +176,26 @@ Item {
     // Over the panel a cell from the bar comes off; nowhere else removes.
     property var previewDoc: null
     property var dragCell: null          // the cell in flight
-    property var dragFrom: null          // {r, c} it came from, or null from the shelf
-    property var dragAt: null            // {r, i} it is previewed at, or null
+    property var dragFrom: null          // the place { p, r, c } it came from, or null from the shelf
+    property var dragAt: null            // { k, p, r, i } it is previewed at (k its dragFlat index), or null
     property bool overPanel: false       // the pointer is over the panel
     readonly property bool removing: dragCell !== null && dragFrom !== null && overPanel
     // bands and gaps are taken once as the drag begins: the preview sets cells gliding under a still pointer
     property var dragBands: []
     property var dragGaps: []
+    property var dragFlat: []            // bararrange.js dragRows, as the drag began
     function beginDrag(from, entry) {
         refresh()
         dragFrom = from
-        dragCell = from ? B.lift(rows[from.r].cells[from.c]) : defaultCell(entry)
-        const cs = []
-        for (let r = 0; r < rows.length; ++r) cs.push(cellRectsOf(r))
-        const t = B.dragTargets(rows, rowRects, cs, from, barScale())
-        dragBands = t.bands; dragGaps = t.gaps
+        dragCell = from ? B.lift(B.cellAt(rows, from)) : defaultCell(entry)
+        // a panel without rows is a target as its own rect
+        const fl = B.dragRows(rows)
+        const rr = fl.map(e => e.open ? bar.cellRectAt(e.open, bar) : bar.rowRectAt(e.p, e.r, bar))
+        const t = B.dragTargets(fl, rr, fl.map(e => e.open ? [] : cellRectsOf(e)), from, barScale())
+        dragFlat = fl; dragBands = t.bands; dragGaps = t.gaps
         // from the bar it starts where it was; from the shelf, over the panel
-        dragAt = from ? { r: from.r, i: from.c } : null
+        const k = from ? fl.findIndex(e => !e.open && e.r === from.r && JSON.stringify(e.p) === JSON.stringify(from.p)) : -1
+        dragAt = from ? { k: k, p: from.p, r: from.r, i: from.c } : null
         overPanel = from === null
         previewWith(dragAt)
     }
@@ -195,6 +204,7 @@ Item {
         const d = JSON.parse(JSON.stringify(doc))
         const v = narrow && d.variants && d.variants[0] ? d.variants[0] : d
         B.moveCell(v.rows, dragFrom, at, dragCell, true)
+        if (at) B.flexUp(v.rows, at.p, dragCell)
         previewDoc = d
     }
     function panelHas(x, y) { return B.contains(panel.mapToItem(ed, 0, 0, panel.width, panel.height), x, y) }
@@ -204,10 +214,10 @@ Item {
         let at = dragAt
         if (over) at = null
         else {
-            const r = B.targetRow(dragBands, bx, by)
-            if (r >= 0) { const g = B.nearestGap(dragGaps[r], bx); if (g) at = { r: r, i: g.i } }
+            const k = B.targetRow(dragBands, bx, by)
+            if (k >= 0) { const g = B.nearestGap(dragGaps[k], bx), e = dragFlat[k]; if (g) at = { k: k, p: e.p, r: e.r, i: g.i } }
         }
-        const same = (at === null && dragAt === null) || (at && dragAt && at.r === dragAt.r && at.i === dragAt.i)
+        const same = (at === null && dragAt === null) || (at && dragAt && at.k === dragAt.k && at.i === dragAt.i)
         overPanel = over
         if (same) return
         dragAt = at
@@ -218,7 +228,7 @@ Item {
         const act = B.releaseAction(overPanel, dragFrom !== null, dragAt)
         if (act === "place" || act === "remove") {
             const d = JSON.parse(JSON.stringify(previewDoc))
-            const strip = (rows) => { for (const r of rows || []) for (const c of r.cells || []) delete c._drag }
+            const strip = (rows) => { for (const r of rows || []) for (const c of r.cells || []) { delete c._drag; strip(c.rows) } }
             strip(d.rows); for (const v of d.variants || []) strip(v.rows)
             // committed before the preview goes: with the preview gone first the
             // bar reads the old document for a moment and builds the cell twice
@@ -227,7 +237,7 @@ Item {
         cancelDrag()
         picked = ""
     }
-    function cancelDrag() { dragCell = null; dragFrom = null; dragAt = null; previewDoc = null; dragBands = []; dragGaps = []; overPanel = false; caretRect = null }
+    function cancelDrag() { dragCell = null; dragFrom = null; dragAt = null; previewDoc = null; dragBands = []; dragGaps = []; dragFlat = []; overPanel = false; caretRect = null }
     // the scripted drop, for the shot hook: one move and the drop
     function drop(from, entry, bx, by) { beginDrag(from, entry); moveDrag(bx, by); endDrag() }
     // the element as the shelf shows it: its default, at a width that fits
@@ -249,81 +259,158 @@ Item {
         case "button": return { type: "button", id: e.id }
         case "spacer": return { type: "spacer", w: 16 }
         case "volume": return { type: "volume", w: 90 }
+        case "panel": return { type: "panel", rows: [ { height: 24, gap: 8, cells: [] } ] }
         }
         return { type: e.type }
     }
-    // The palette roles a cell may name: the ones melo knows plus any the
-    // theme invented, because a plate or a face may be a role of the theme's
-    // own making and a fixed list cannot reach it.
-    function roleList() {
-        const seen = {}, out = []
-        const add = (r) => { if (r && seen[r] === undefined) { seen[r] = 1; out.push(r) } }
-        Theme.surfaceRoles.forEach(add)
-        Object.keys(Theme.p || {}).forEach(k => { if (Theme.inkRoles.indexOf(k) < 0) add(k) })
-        return out
+    // The palette keys a look or a face may name: the ones melo knows plus any
+    // the theme invented, because a fixed list cannot reach a theme's own.
+    function themeKeys() { return Object.keys(Theme.p || {}).filter(k => k.charAt(0) !== "~" && Theme.inkRoles.indexOf(k) < 0 && Theme.surfaceRoles.indexOf(k) < 0) }
+    function uniq(l) { return l.filter((k, i) => l.indexOf(k) === i) }
+    function roleList() { return uniq(Theme.surfaceRoles.concat(themeKeys())) }
+    function inkList() { return uniq(Theme.inkRoles.concat(themeKeys())) }
+    // a look's value as the knob shows it: its key, Own (inline) or None
+    function lookLabel(v) {
+        if (v === undefined || v === null || v === "") return "None"
+        return typeof v === "string" && v.charAt(0) !== "#" ? v : "Own"
     }
-    function setKnob(key, value) {
-        if (!picked) return
-        const r = pickedRow, c = pickedIndex
-        if (r < 0 || c < 0) return
-        // A spacer's identity is its width, so a knob that widens one renames
-        // it, and the pick is renamed with it.
+    // the picked cell, edited where it is; a spacer's identity is its width, so
+    // a knob that widens one renames it, and the pick is renamed with it
+    function editPicked(fn) {
+        const pl = pickedPlace
+        if (!pl) return
         withRows(rs => {
-            const cell = rs[r].cells[c]
-            if (value === undefined) delete cell[key]; else cell[key] = value
-            if (key === "centre" && value === true) rs[r].cells.forEach((o, i) => { if (i !== c) delete o.centre })
-            picked = Keys.cellPick(r, Keys.cellKeys(rs[r].cells)[c])
+            const ts = B.rowsAt(rs, pl.p), row = ts ? ts[pl.r] : null, cell = row ? (row.cells || [])[pl.c] : null
+            if (!cell) return
+            fn(cell, row, pl)
+            picked = Keys.cellPickAt(rs, pl)
         })
     }
-    // a row's own key; height keeps a stacked bar's sum, position places an edge row
-    function setRowKnob(r, key, value) {
-        if (r < 0) return
+    // one edit: Below and Inline set the line count, None hides the artist
+    function setTitleArtist(v) {
+        editPicked(cell => {
+            if (v === "none") cell.artist = "none"
+            else { delete cell.artist; cell.lines = v === "inline" ? 1 : 2 }
+        })
+    }
+    function setKnob(key, value) { setKnobs({ [key]: value }) }
+    // several keys, one undo step; undefined removes a key
+    function setKnobs(kv) {
+        editPicked((cell, row, pl) => {
+            for (const key of Object.keys(kv)) {
+                const value = kv[key]
+                if (value === undefined) delete cell[key]; else cell[key] = value
+                if (key === "centre" && value === true) row.cells.forEach((o, i) => { if (i !== pl.c) delete o.centre })
+            }
+        })
+    }
+    // a row's own key at { p, r }; height keeps the bar's sum for a top-level
+    // stacked row, position places an edge row
+    function setRowKnob(rp, key, value) {
+        if (!rp) return
         withDoc((d, v) => {
-            if (!v.rows[r]) return
-            if (key === "height") B.withRowHeight(d, v, r, value)
-            else if (key === "position") B.placeEdgeRow(v.rows[r], v.height || d.height || 77, value)
-            else if (value === undefined) delete v.rows[r][key]
-            else v.rows[r][key] = value
+            const rs = B.rowsAt(v.rows, rp.p), row = rs ? rs[rp.r] : null
+            if (!row) return
+            if (key === "height" && rp.p.length === 0) B.withRowHeight(d, v, rp.r, value)
+            else if (key === "position") { if (rp.p.length === 0) B.placeEdgeRow(row, v.height || d.height || 77, value) }
+            else if (value === undefined) delete row[key]
+            else row[key] = value
         })
     }
     // an edge row's cells' middle, px below the bar's top in the document's units
-    function positionOf(r) { return B.edgePosition(bands[r], height, docHeight(), barScale()) }
-    function removeCell(r, c) { withRows(rs => B.moveCell(rs, { r: r, c: c }, null, rs[r].cells[c])); picked = "" }
-    // pick by place, for a caller that has indices and not identities — the
+    function positionOf(rp) { return rp ? B.edgePosition(bands[flatIndex(rp.p, rp.r)], height, docHeight(), barScale()) : 0 }
+    function removeCell(place) { withRows(rs => { const c = B.cellAt(rs, place); if (c) B.moveCell(rs, place, null, c) }); picked = "" }
+    // pick by place, for a caller that has places and not identities — the
     // test hooks, and anything that has just built a row
-    function pickCell(r, c) {
-        const cells = rows[r] ? (rows[r].cells || []) : []
-        picked = c >= 0 && c < cells.length ? Keys.cellPick(r, Keys.cellKeys(cells)[c]) : ""
-    }
-    function setRowHeight(r, h) { setRowKnob(r, "height", h) }
+    function pickCell(place) { picked = place ? Keys.cellPickAt(rows, place) : "" }
+    function setRowHeight(r, h) { setRowKnob({ p: [], r: r }, "height", h) }
     // the bar's own height, the variant's under a narrow window; edge rows keep their place from the bottom
     // a bar-wide key: `top` the variant's in force, the rest the document's
     function setDocKey(key, value) {
         withDoc((d, v) => { const o = key === "top" ? v : d; if (value === undefined) delete o[key]; else o[key] = value })
     }
     function setBarHeight(h) {
-        const at = rows.map((row, r) => row.at === "bottom" ? positionOf(r) : undefined)
+        const at = rows.map((row, r) => row.at === "bottom" ? positionOf({ p: [], r: r }) : undefined)
         withDoc((d, v) => B.withBarHeight(d, v, h, at))
     }
     function addRow() {
         withDoc((d, v) => { v.rows.push({ height: 24, gap: 8, cells: [] }); v.height = (v.height || d.height || 77) + 24 + (d.rowGap || 4) })
     }
-    function removeRow(r) {
+    // a row at { p, r }: a top-level stacked one gives the bar its height back
+    function removeRow(rp) {
         withDoc((d, v) => {
-            const row = v.rows[r]
-            if (row.at !== "bottom") v.height = Math.max(24, (v.height || d.height || 77) - (row.height || 24) - (d.rowGap || 4))
-            v.rows.splice(r, 1)
+            const rs = B.rowsAt(v.rows, rp.p), row = rs ? rs[rp.r] : null
+            if (!row) return
+            if (rp.p.length === 0 && row.at !== "bottom") v.height = Math.max(24, (v.height || d.height || 77) - (row.height || 24) - (d.rowGap || 4))
+            rs.splice(rp.r, 1)
         })
         picked = ""
     }
+    // the picked panel's rows: one more at the bottom
+    function addPanelRow() { editPicked(cell => { cell.rows = (cell.rows || []).concat([{ height: 24, gap: 8, cells: [] }]) }) }
+
+    // ---- looks and inks, in the colour picker: built on first use, previewed
+    // through previewDoc (no undo step), written on OK, untouched on Cancel
+    property var lookPicker: null
+    Component { id: lookPickerC; ColorPicker { objectName: "barPicker" } }
+    function lookEntry(v) {
+        if (v === undefined || v === null || v === "") return "#808080"
+        if (typeof v === "string" && v.charAt(0) !== "#") { const e = Theme.entryOf(v); return e !== undefined ? e : "#808080" }
+        return v
+    }
+    function openLook(key, at, inks) {
+        if (!pickedCell) return
+        if (!lookPicker) {
+            lookPicker = lookPickerC.createObject(ed, { transientParent: ed.Window.window })
+            lookPicker.visibleChanged.connect(() => { if (!lookPicker.visible) Qt.callLater(ed.dropLookPreview) })
+        }
+        // another knob while open: the window stays up; the last knob's preview is dropped, not restored, so nothing flashes
+        if (lookPicker.visible) { lookPicker.previewCb = null; previewDoc = null }
+        const v = pickedCell[key]
+        lookPicker.open(lookEntry(v), {
+            adaptive: true, tints: true, at: at,
+            keys: inks ? inkList() : roleList(),
+            key: typeof v === "string" && v.charAt(0) !== "#" ? v : "",
+            commit: x => setKnob(key, unstamped(x)),
+            commitKey: k => setKnob(key, k),
+            preview: x => previewKnob(key, unstamped(x))
+        })
+    }
+    // an inline look follows no theme swatch: its `from` stamp goes
+    function unstamped(x) {
+        if (x === null || typeof x !== "object" || x.from === undefined) return x
+        const o = Object.assign({}, x); delete o.from; return o
+    }
+    function previewKnob(key, v) {
+        if (!lookPicker || !lookPicker.visible || !pickedPlace) return
+        ThemeBackend.registerInline(v)
+        const d = JSON.parse(JSON.stringify(doc))
+        const vr = narrow && d.variants && d.variants[0] ? d.variants[0] : d
+        const c = B.cellAt(vr.rows, pickedPlace)
+        if (!c) return
+        c[key] = JSON.parse(JSON.stringify(v))
+        previewDoc = d
+    }
+    // on close, after OK's commit has landed: the preview and its palette keys go
+    function dropLookPreview() {
+        if (lookPicker && lookPicker.visible) return
+        if (dragCell === null) previewDoc = null
+        ThemeBackend.dropInlinePreviews()
+    }
+    function closeLook() { if (lookPicker && lookPicker.visible) lookPicker.reject() }
 
     DropMenu { id: layoutMenu }
-    DropMenu { id: roleMenu }
+    property string notice: ""           // what went wrong with the last export or import
     Connections {
         target: Portal
         function onPicked(tag, paths) {
-            if (tag === "layout-export" && paths.length) ThemeBackend.exportLayoutDoc(ed.doc, paths[0])
-            else if (tag === "layout-import" && paths.length) { const lid = ThemeBackend.importPreset(paths[0]); if (lid) ed.pickLayout(lid) }
+            if (tag === "layout-export" && paths.length)
+                ed.notice = ThemeBackend.exportLayoutDoc(ed.doc, paths[0]) ? "" : "Could not write " + paths[0] + "."
+            else if (tag === "layout-import" && paths.length) {
+                const lid = ThemeBackend.importPreset(paths[0], "layout")
+                ed.notice = lid ? "" : (ThemeBackend.lastError || "Not a melo layout. Pick a .json or .melolayout exported by melo.")
+                if (lid) ed.pickLayout(lid)
+            }
         }
     }
     // ---- the element in flight, up and right of the pointer so the caret
@@ -378,10 +465,15 @@ Item {
     Rectangle {
         id: caret
         objectName: "caret"
-        readonly property var band: ed.dragAt ? (ed.bands[ed.dragAt.r] || ed.dragBands[ed.dragAt.r]) : null
+        // the row's live band where it is still found, else the one taken as the drag began
+        readonly property var band: {
+            if (!ed.dragAt) return null
+            const k = ed.flatIndex(ed.dragAt.p, ed.dragAt.r)
+            return (k >= 0 ? ed.bands[k] : null) || ed.dragBands[ed.dragAt.k]
+        }
         readonly property var gap: {
             if (!ed.dragAt) return null
-            const gs = ed.dragGaps[ed.dragAt.r] || []
+            const gs = ed.dragGaps[ed.dragAt.k] || []
             for (const g of gs) if (g.i === ed.dragAt.i) return g
             return null
         }
@@ -448,13 +540,14 @@ Item {
         previewDoc = d
     }
     Repeater {
-        model: ed.rows.length
+        model: ed.flat.length
         Item {
             required property int index
+            readonly property var e: ed.flat[index]
             readonly property var rr: ed.rowRects[index]
-            // an edge row is the bar's whole height; there is no seam to pull
-            readonly property bool draggable: rr !== undefined && rr !== null
-                                              && ed.rows[index] && ed.rows[index].at !== "bottom"
+            // a top-level row's seam; an edge row is the bar's whole height, there is no seam to pull
+            readonly property bool draggable: rr !== undefined && rr !== null && e !== undefined
+                                              && e.p.length === 0 && e.row.at !== "bottom"
             visible: draggable && ed.dragCell === null
             x: 0
             y: rr ? rr.y + rr.height - Theme.sp(3) : 0
@@ -479,13 +572,13 @@ Item {
                 property real originY: 0
                 onPressed: (m) => {
                     originY = mapToItem(null, m.x, m.y).y
-                    ed.rowDragH = ed.rows[parent.index] ? (ed.rows[parent.index].height || 24) : 24
+                    ed.rowDragH = parent.e ? (parent.e.row.height || 24) : 24
                 }
                 onPositionChanged: (m) => {
                     if (!pressed) return
                     const dy = mapToItem(null, m.x, m.y).y - originY
                     const rg = B.range(16, 64, ed.rowDragH)
-                    ed.previewRowHeight(parent.index, Math.max(rg.from, Math.min(rg.to, Math.round(ed.rowDragH + dy))))
+                    ed.previewRowHeight(parent.e.r, Math.max(rg.from, Math.min(rg.to, Math.round(ed.rowDragH + dy))))
                 }
                 onReleased: {
                     if (ed.previewDoc) { const d = ed.previewDoc; ed.previewDoc = null; ed.commit(d) }
@@ -494,15 +587,17 @@ Item {
             }
         }
     }
-    // ---- an empty stacked row: room to drop into, outlined, and picked to remove
+    // ---- an empty stacked row, a panel's too: room to drop into, outlined, and picked to remove
     Repeater {
-        model: ed.rows.length
+        model: ed.flat.length
         Item {
             required property int index
             readonly property var rr: ed.rowRects[index]
-            readonly property var row: ed.rows[index]
+            readonly property var e: ed.flat[index]
+            readonly property var row: e ? e.row : undefined
+            readonly property string pick: e ? Keys.rowPickAt(ed.rows, e.p, e.r) : ""
             readonly property bool open: rr !== undefined && rr !== null && row !== undefined
-                                         && (row.cells || []).length === 0 && row.at !== "bottom" && row.role === undefined
+                                         && (row.cells || []).length === 0 && row.at !== "bottom"
             visible: open
             x: rr ? rr.x : 0; y: rr ? rr.y : 0
             width: rr ? rr.width : 0; height: rr ? rr.height : 0
@@ -511,16 +606,16 @@ Item {
                 anchors.fill: parent
                 color: "transparent"
                 radius: Theme.radiusSm
-                border.width: ed.picked === Keys.rowPick(parent.index) ? 2 : 1
-                border.color: ed.picked === Keys.rowPick(parent.index) ? Theme.accent : Theme.textDim
-                opacity: ed.picked === Keys.rowPick(parent.index) || emptyMa.containsMouse ? 1 : 0.4
+                border.width: ed.picked === parent.pick ? 2 : 1
+                border.color: ed.picked === parent.pick ? Theme.accent : Theme.textDim
+                opacity: ed.picked === parent.pick || emptyMa.containsMouse ? 1 : 0.4
             }
             MouseArea {
                 id: emptyMa
                 anchors.fill: parent
                 hoverEnabled: true
                 enabled: ed.dragCell === null
-                onClicked: ed.picked = ed.picked === Keys.rowPick(parent.index) ? "" : Keys.rowPick(parent.index)
+                onClicked: ed.picked = ed.picked === parent.pick ? "" : parent.pick
             }
         }
     }
@@ -531,11 +626,11 @@ Item {
     property var handleModel: []
     function rebuildHandles() {
         const l = []
-        for (let r = 0; r < rows.length; ++r) for (let c = 0; c < (rows[r].cells || []).length; ++c) l.push({ r: r, c: c })
+        flat.forEach((e, k) => { for (let c = 0; c < (e.row.cells || []).length; ++c) l.push({ k: k, p: e.p, r: e.r, c: c }) })
         // only when the shape changed: a row being resized writes a document a
         // frame with the same cells, which would churn every handle
         if (l.length === handleModel.length
-            && l.every((e, i) => e.r === handleModel[i].r && e.c === handleModel[i].c)) return
+            && l.every((e, i) => ed.placeKey(e.p, e.r, e.c) === ed.placeKey(handleModel[i].p, handleModel[i].r, handleModel[i].c))) return
         handleModel = l
     }
     onDragCellChanged: if (dragCell === null) rebuildHandles()
@@ -544,14 +639,14 @@ Item {
         Item {
             required property var modelData
             // WHERE it is, for the rectangle; WHAT it is, for the selection.
-            readonly property string key: modelData.r + "," + modelData.c
-            readonly property string pick: Keys.cellPick(modelData.r,
-                Keys.cellKeys(ed.rows[modelData.r] ? ed.rows[modelData.r].cells || [] : [])[modelData.c] || "")
-            readonly property var cell: ed.rows[modelData.r] ? (ed.rows[modelData.r].cells || [])[modelData.c] : undefined
+            readonly property var place: ({ p: modelData.p, r: modelData.r, c: modelData.c })
+            readonly property string key: ed.placeKey(modelData.p, modelData.r, modelData.c)
+            readonly property string pick: { const dep = ed.rows; return Keys.cellPickAt(ed.rows, place) }
+            readonly property var cell: { const c = B.cellAt(ed.rows, place); return c === null ? undefined : c }
             readonly property var rc: ed.rects[key]
             // a spacer's handle is its width down its row's band; a flex spacer has none
             readonly property bool spacer: cell !== undefined && (cell.type || "spacer") === "spacer"
-            readonly property var band: spacer ? ed.bands[modelData.r] : null
+            readonly property var band: spacer ? ed.bands[modelData.k] : null
             readonly property bool has: rc !== undefined && cell !== undefined && !(spacer && (cell.flex || band === null))
             // shown while a drag is in flight: hiding the grabbing MouseArea cancels the drag
             visible: has || ed.dragCell !== null
@@ -570,7 +665,7 @@ Item {
                 border.width: ed.picked === parent.pick ? 2 : 1
                 border.color: ed.picked === parent.pick ? Theme.accent : Theme.textDim
             }
-            Handle { id: hMa; anchors.fill: parent; from: parent.modelData; pick: parent.pick; enabled: parent.has || ed.dragCell !== null }
+            Handle { id: hMa; anchors.fill: parent; from: parent.place; pick: parent.pick; enabled: parent.has || ed.dragCell !== null }
         }
     }
     // ---- the panel, above the bar
@@ -640,8 +735,9 @@ Item {
                                 [ { label: "Theme's own", act: () => ed.reset() } ]
                                 .concat(ed.layoutList.map((l, i) => ({ label: l.name, act: () => ed.pickLayout(l.id), rule: i === 0 })))
                                 .concat([ { label: "Add row", act: () => ed.addRow(), rule: true },
-                                          { label: "Export…", act: () => Portal.saveFile("layout-export", "Export layout", (ed.doc.name || "layout") + ".json", "Layout", ["*.json"]) },
-                                          { label: "Import…", act: () => Portal.openFile("layout-import", "Import layout", "Layout", ["*.json"], false) } ]), lpMa)
+                                          { label: "Export…", act: () => { const sfx = ThemeBackend.layoutSuffix(ed.doc)
+                                              Portal.saveFile("layout-export", "Export layout", (ed.doc.name || "layout") + sfx, "Layout", ["*" + sfx]) } },
+                                          { label: "Import…", act: () => Portal.openFile("layout-import", "Import layout", "Layout", ["*.json", "*.melolayout"], false) } ]), lpMa)
                         }
                     }
                     PushButton { objectName: "resetButton"; label: "Reset"; visible: ed.slotDirty
@@ -653,6 +749,14 @@ Item {
                 PushButton { id: doneBtn; objectName: "doneButton"; label: "Done"; accent: true
                              anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
                              onClicked: Theme.arranging = false }
+            }
+            InkText {
+                objectName: "arrangeNotice"
+                visible: ed.notice.length > 0
+                width: parent.width
+                text: ed.notice
+                color: Theme.danger
+                font { pixelSize: Theme.fs(11); family: Theme.fontFamily }
             }
             // The shelf: the elements as small chips, each drawn by the cell the
             // bar uses at chip size, its name beside it; no box round any
@@ -717,8 +821,7 @@ Item {
                         // cell the window is too narrow to show.
                         Handle { id: pMa; anchors.fill: parent; entry: chip.modelData
                                  pick: chip.placed ? (function() {
-                                     const f = ed.find(chip.modelData); if (!f) return ""
-                                     return Keys.cellPick(f.r, Keys.cellKeys(ed.rows[f.r].cells || [])[f.c] || "")
+                                     const f = ed.find(chip.modelData); return f ? Keys.cellPickAt(ed.rows, f) : ""
                                  })() : "" }
                     }
                 }
@@ -771,12 +874,14 @@ Item {
                 spacing: Theme.gap(6)
                 readonly property var cell: ed.pickedCell
                 readonly property bool isRow: Keys.isRow(ed.picked)
-                readonly property int r: ed.pickedRow
-                readonly property var row: r >= 0 ? ed.rows[r] : null
-                readonly property bool edge: row !== null && row !== undefined && row.at === "bottom"
+                readonly property var rp: ed.pickedRowAt
                 readonly property string type: cell ? cell.type || "spacer" : ""
-                readonly property bool plate: cell !== null && cell !== undefined && cell.backing !== undefined
                 readonly property bool key: type === "prev" || type === "play" || type === "playdisc" || type === "next"
+                readonly property bool isPanel: type === "panel"
+                readonly property string shape: isPanel ? (cell.shape || "rect") : ""
+                // the picked panel's own rows sit at this path
+                readonly property var inner: isPanel && ed.pickedPlace ? ed.pickedPlace.p.concat([[ed.pickedPlace.r, ed.pickedPlace.c]]) : []
+                function px(k, d) { return cell && cell[k] !== undefined ? Number(cell[k]) : d }
                 readonly property var onOff: [ { v: true, l: "On" }, { v: false, l: "Off" } ]
                 component Knob: Row {
                     property string name
@@ -837,57 +942,68 @@ Item {
                               text: String(Math.round(num.value * 10) / 10); ink: "textDim"
                               font { pixelSize: Theme.fs(11); family: Theme.fontFamily } }
                 }
-                // a palette role, off a dropdown: the list is long and a theme
-                // may have added to it, so it is not a row of chips
-                component Role: SelectHead {
-                    id: rh
+                // a look or an ink: its key, Own or the none label; the head opens the picker
+                component Look: Row {
+                    id: lk
                     property string key
-                    property string current: ""
+                    property bool inks: false
                     property string none: "None"
-                    property var write: (k, v) => ed.setKnob(k, v)
+                    readonly property var current: knobs.cell ? knobs.cell[key] : undefined
                     anchors.verticalCenter: parent.verticalCenter
-                    width: Theme.sp(140)
-                    label: rh.current.length ? rh.current : rh.none
-                    menu: roleMenu
-                    onClicked: {
-                        const p = rh.mapToItem(null, 0, rh.height + 2)
-                        roleMenu.openAt(ed.Window.window, p.x, p.y,
-                            [ { label: rh.none, act: () => rh.write(rh.key, undefined), rule: true } ]
-                                .concat(ed.roleList().map(r => ({ label: r, act: () => rh.write(rh.key, r) }))), rh)
+                    spacing: Theme.gap(2)
+                    SelectHead {
+                        id: lkHead
+                        objectName: lk.key + "Knob"
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: Theme.sp(120)
+                        label: { const l = ed.lookLabel(lk.current); return l === "None" ? lk.none : l }
+                        onClicked: ed.openLook(lk.key, lkHead, lk.inks)
+                    }
+                    SelectTab {
+                        style: Theme.chips
+                        label: lk.none
+                        active: ed.lookLabel(lk.current) === "None"
+                        hover: noMa.containsMouse; pressed: noMa.pressed
+                        fontSize: 11
+                        width: implicitWidth; height: Theme.ctl(22)
+                        MouseArea { id: noMa; anchors.fill: parent; hoverEnabled: true; onClicked: ed.setKnob(lk.key, undefined) }
                     }
                 }
+                // a row's knobs at rp ({ p, r }): the picked row's, or one inside the picked panel
                 component RowKnobs: Flow {
+                    id: rk
+                    property var rp: knobs.rp
+                    property bool removable: false
+                    readonly property var row: { const rs = rp ? B.rowsAt(ed.rows, rp.p) : null; return rs ? rs[rp.r] || null : null }
+                    readonly property bool atTop: rp !== null && rp !== undefined && rp.p.length === 0
+                    readonly property bool edge: row !== null && row.at === "bottom"
+                    readonly property var rect: { const k = rp ? ed.flatIndex(rp.p, rp.r) : -1; return atTop && k >= 0 ? ed.rowRects[k] : null }
+                    function write(k, v) { ed.setRowKnob(rk.rp, k, v) }
                     width: knobs.width
                     spacing: Theme.gap(18)
-                    Knob { visible: !knobs.edge; name: "Height"
+                    Knob { visible: !rk.edge; name: "Height"
                            Num { key: "height"; lo: 8; hi: 64
-                                 value: knobs.row ? (knobs.row.height || 24) : 24; write: (k, v) => ed.setRowKnob(knobs.r, k, v) } }
-                    Knob { visible: knobs.edge; name: "Position"
-                           Num { key: "position"; lo: 0; hi: ed.docHeight(); value: (ed.bands, ed.positionOf(knobs.r)); write: (k, v) => ed.setRowKnob(knobs.r, k, v) } }
+                                 value: rk.row ? (rk.row.height || 24) : 24; write: (k, v) => rk.write(k, v) } }
+                    // a panel's edge row is placed by its pads, a bar's by its position
+                    Knob { visible: rk.edge && rk.atTop; name: "Position"
+                           Num { key: "position"; lo: 0; hi: ed.docHeight(); value: (ed.bands, ed.positionOf(rk.rp)); write: (k, v) => rk.write(k, v) } }
                     Knob { name: "Gap"
-                           Num { key: "gap"; lo: 0; hi: 32; value: knobs.row ? (knobs.row.gap !== undefined ? knobs.row.gap : 8) : 8; write: (k, v) => ed.setRowKnob(knobs.r, k, v) } }
+                           Num { key: "gap"; lo: 0; hi: 32; value: rk.row ? (rk.row.gap !== undefined ? rk.row.gap : 8) : 8; write: (k, v) => rk.write(k, v) } }
                     Knob { name: "Pad left"
-                           Num { key: "padLeft"; lo: 0; hi: 160; write: (k, v) => ed.setRowKnob(knobs.r, k, v)
-                                 value: knobs.row && knobs.row.padLeft !== undefined ? knobs.row.padLeft : (ed.rowRects[knobs.r] ? Math.round(ed.rowRects[knobs.r].x) : 0) } }
+                           Num { key: "padLeft"; lo: 0; hi: 160; write: (k, v) => rk.write(k, v)
+                                 value: rk.row && rk.row.padLeft !== undefined ? rk.row.padLeft : (rk.rect ? Math.round(rk.rect.x) : 0) } }
                     Knob { name: "Pad right"
-                           Num { key: "padRight"; lo: 0; hi: 160; write: (k, v) => ed.setRowKnob(knobs.r, k, v)
-                                 value: knobs.row && knobs.row.padRight !== undefined ? knobs.row.padRight
-                                      : (ed.rowRects[knobs.r] ? Math.round(ed.width - ed.rowRects[knobs.r].x - ed.rowRects[knobs.r].width) : 0) } }
-                    Knob { visible: !knobs.edge; name: "Pad top"
-                           Num { key: "padTop"; lo: 0; hi: 32; value: knobs.row ? (knobs.row.padTop || 0) : 0
-                                 write: (k, v) => ed.setRowKnob(knobs.r, k, v === 0 ? undefined : v) } }
-                    Knob { visible: !knobs.edge; name: "Pad bottom"
-                           Num { key: "padBottom"; lo: 0; hi: 32; value: knobs.row ? (knobs.row.padBottom || 0) : 0
-                                 write: (k, v) => ed.setRowKnob(knobs.r, k, v === 0 ? undefined : v) } }
-                    Knob { name: "Panel"
-                           Role { key: "role"; current: knobs.row && knobs.row.role !== undefined ? String(knobs.row.role) : ""
-                                  write: (k, v) => ed.setRowKnob(knobs.r, k, v) } }
-                    Knob { visible: knobs.row !== null && knobs.row !== undefined && knobs.row.role !== undefined; name: "Panel radius"
-                           Num { key: "radius"; lo: 0; hi: 24; value: knobs.row ? (knobs.row.radius || 0) : 0
-                                 write: (k, v) => ed.setRowKnob(knobs.r, k, v === 0 ? undefined : v) } }
-                    Knob { name: "Ink"
-                           Role { key: "ink"; current: knobs.row && knobs.row.ink !== undefined ? String(knobs.row.ink) : ""
-                                  write: (k, v) => ed.setRowKnob(knobs.r, k, v) } }
+                           Num { key: "padRight"; lo: 0; hi: 160; write: (k, v) => rk.write(k, v)
+                                 value: rk.row && rk.row.padRight !== undefined ? rk.row.padRight
+                                      : (rk.rect ? Math.round(ed.width - rk.rect.x - rk.rect.width) : 0) } }
+                    Knob { visible: !rk.edge || !rk.atTop; name: "Pad top"
+                           Num { key: "padTop"; lo: 0; hi: 32; value: rk.row ? (rk.row.padTop || 0) : 0
+                                 write: (k, v) => rk.write(k, v === 0 ? undefined : v) } }
+                    Knob { visible: !rk.edge || !rk.atTop; name: "Pad bottom"
+                           Num { key: "padBottom"; lo: 0; hi: 32; value: rk.row ? (rk.row.padBottom || 0) : 0
+                                 write: (k, v) => rk.write(k, v === 0 ? undefined : v) } }
+                    PushButton { visible: rk.removable && rk.row !== null && (rk.row.cells || []).length === 0
+                                 label: "Remove row"; onClicked: ed.removeRow(rk.rp) }
                 }
                 // what it is, its main knobs, More
                 Flow {
@@ -895,7 +1011,7 @@ Item {
                     spacing: Theme.gap(18)
                     InkText {
                         height: Theme.ctl(26); verticalAlignment: Text.AlignVCenter
-                        text: knobs.isRow ? "Row " + (knobs.r + 1) : (knobs.cell ? ed.labelOf(knobs.cell) : "")
+                        text: knobs.isRow && knobs.rp ? "Row " + (knobs.rp.r + 1) : (knobs.cell ? ed.labelOf(knobs.cell) : "")
                         ink: "text"
                         font { pixelSize: Theme.fs(12); weight: Theme.weightBold; family: Theme.fontFamily }
                     }
@@ -912,23 +1028,44 @@ Item {
                            Num { key: "r"; lo: 0; hi: 48; value: knobs.cell ? (knobs.cell.r !== undefined ? knobs.cell.r : 2) : 2 } }
                     Knob { visible: knobs.type === "title"; name: "Text size"
                            Num { key: "size"; lo: 9; hi: 18; value: knobs.cell ? (knobs.cell.size || (knobs.cell.lines === 1 ? 12 : 13)) : 13 } }
-                    Knob { visible: knobs.type === "title"; name: "Lines"
-                           Choice { key: "lines"; current: knobs.cell ? (knobs.cell.lines || 2) : 2; options: [ { v: 1, l: "1" }, { v: 2, l: "2" } ] } }
+                    // the artist's place is the title's line count: below is 2, inline is 1
                     Knob { visible: knobs.type === "title"; name: "Artist"
-                           Choice { key: "artist"; current: knobs.cell ? (knobs.cell.artist || "below") : "below"
-                                    options: [ { v: "below", l: "Below" }, { v: "inline", l: "Inline" }, { v: "none", l: "None" } ] } }
+                           Choice { key: "artist"
+                                    current: !knobs.cell ? "below" : knobs.cell.artist === "none" ? "none"
+                                           : knobs.cell.lines === 1 ? "inline" : "below"
+                                    options: [ { v: "below", l: "Below" }, { v: "inline", l: "Inline" }, { v: "none", l: "None" } ]
+                                    write: (k, v) => ed.setTitleArtist(v) } }
                     Knob { visible: knobs.type === "title" || knobs.type === "artist"; name: "Max width"
                            Num { key: "maxW"; lo: 0; hi: 800; step: 10; value: knobs.cell ? (knobs.cell.maxW || 0) : 0
                                  write: (k, v) => ed.setKnob(k, v > 0 ? v : undefined) } }
                     Knob { visible: knobs.key; name: "Size"
                            Num { key: "size"; lo: 18; hi: 40; value: knobs.cell ? (knobs.cell.size || 28) : 28 } }
-                    Knob { visible: knobs.key; name: "Glyph"
+                    Knob { visible: knobs.isPanel; name: "Look"; Look { key: "look" } }
+                    Knob { visible: knobs.isPanel; name: "Shape"
+                           Choice { key: "shape"; current: knobs.shape
+                                    options: [ { v: "rect", l: "Box" }, { v: "round", l: "Rounded" },
+                                               { v: "stadium", l: "Pill" }, { v: "circles", l: "Circles" } ]
+                                    map: (v) => v === "rect" ? undefined : v } }
+                    Knob { visible: knobs.shape === "round"; name: "Corners"
+                           Num { key: "corners"; lo: 0; hi: 24; value: knobs.px("corners", Theme.radiusMd) } }
+                    Knob { visible: knobs.isPanel; name: "Inset"
+                           Num { key: "inset"; lo: -24; hi: 24; value: knobs.px("inset", 0)
+                                 write: (k, v) => ed.setKnobs({ inset: v === 0 ? undefined : v, insetTop: undefined, insetRight: undefined,
+                                                                insetBottom: undefined, insetLeft: undefined }) } }
+                    Knob { visible: knobs.isPanel; name: "Padding"
+                           Num { key: "pad"; lo: 0; hi: 32; value: knobs.px("pad", 0)
+                                 write: (k, v) => ed.setKnobs({ pad: v === 0 ? undefined : v, padTop: undefined, padRight: undefined,
+                                                                padBottom: undefined, padLeft: undefined }) } }
+                    Knob { visible: knobs.isPanel; name: "Text"; Look { key: "text"; inks: true; none: "Theme" } }
+                    Knob { visible: knobs.key; name: "Glyph size"
                            Num { key: "glyph"; lo: 8; hi: 32; value: knobs.cell ? (knobs.cell.glyph || Math.round(0.62 * (knobs.cell.size || 28))) : 17 } }
                     Knob { visible: knobs.key && knobs.type !== "playdisc"; name: "Disc"
                            Choice { key: "disc"; current: knobs.cell ? knobs.cell.disc === true : false; options: knobs.onOff
                                     map: (v) => v ? true : undefined } }
-                    Knob { visible: knobs.key; name: "Face"
-                           Role { key: "face"; current: knobs.cell ? (knobs.cell.face || "") : ""; none: "Accent" } }
+                    Knob { visible: knobs.key; name: "Face"; Look { key: "face"; none: "Accent" } }
+                    Knob { visible: knobs.key; name: "Hover"; Look { key: "faceHover"; none: "Theme" } }
+                    Knob { visible: knobs.key; name: "Press"; Look { key: "facePress"; none: "Theme" } }
+                    Knob { visible: knobs.key; name: "Glyph"; Look { key: "glyphInk"; inks: true; none: "Theme" } }
                     Knob { visible: knobs.key && (knobs.cell.disc === true || knobs.type === "playdisc"); name: "Disc width"
                            Num { key: "w"; lo: 0; hi: 96; value: knobs.cell ? (knobs.cell.w || 0) : 0
                                  write: (k, v) => ed.setKnob(k, v > 0 ? v : undefined) } }
@@ -960,8 +1097,8 @@ Item {
                            Num { key: "w"; lo: 0; hi: 240; step: 2; value: knobs.cell ? (knobs.cell.w || 16) : 16 } }
                     Knob { visible: knobs.type === "volume"; name: "Length"
                            Num { key: "w"; lo: 40; hi: 240; step: 2; value: knobs.cell ? (knobs.cell.w || 90) : 90 } }
-                    PushButton { visible: knobs.isRow && knobs.row && (knobs.row.cells || []).length === 0
-                                 label: "Remove row"; onClicked: ed.removeRow(knobs.r) }
+                    PushButton { visible: knobs.isRow && ed.pickedRowDoc !== null && (ed.pickedRowDoc.cells || []).length === 0
+                                 label: "Remove row"; onClicked: ed.removeRow(knobs.rp) }
                     SelectTab {
                         visible: !knobs.isRow
                         style: Theme.chips
@@ -975,7 +1112,7 @@ Item {
                 }
                 // an empty row picked: its own knobs, no fold
                 RowKnobs { visible: knobs.isRow }
-                // More: spacing, plate, the row the cell sits in
+                // More: spacing, a panel's sides and rows, the row the cell sits in
                 Flow {
                     width: parent.width
                     visible: !knobs.isRow && ed.more
@@ -997,29 +1134,52 @@ Item {
                     Knob { visible: knobs.type === "title"; name: "Skeleton"
                            Choice { key: "skeleton"; current: knobs.cell ? knobs.cell.skeleton !== false : true; options: knobs.onOff
                                     map: (v) => v ? undefined : false } }
-                    Knob { name: "Plate"
-                           Role { key: "backing"; current: knobs.cell ? (knobs.cell.backing || "") : "" } }
-                    Knob { visible: knobs.plate; name: "Plate shape"
-                           Choice { key: "backingShape"; current: knobs.cell ? (knobs.cell.backingShape || "circles") : "circles"
-                                    options: [ { v: "circles", l: "Circles" }, { v: "rect", l: "Box" },
-                                               { v: "round", l: "Rounded" }, { v: "stadium", l: "Pill" } ]
-                                    map: (v) => v === "circles" ? undefined : v } }
-                    Knob { visible: knobs.plate; name: "Plate pad"
-                           Num { key: "backingPad"; lo: 0; hi: 24; value: knobs.cell ? (knobs.cell.backingPad || 0) : 0
+                    Knob { visible: knobs.isPanel; name: "Height"
+                           Choice { key: "h"; current: knobs.cell && knobs.cell.h === "fill" ? "fill" : "fit"
+                                    options: [ { v: "fit", l: "Fit" }, { v: "fill", l: "Fill" } ]
+                                    map: (v) => v === "fill" ? "fill" : undefined } }
+                    Repeater {
+                        model: [ { k: "insetTop", l: "Inset top" }, { k: "insetRight", l: "Inset right" },
+                                 { k: "insetBottom", l: "Inset bottom" }, { k: "insetLeft", l: "Inset left" } ]
+                        Knob { id: ik; required property var modelData; visible: knobs.isPanel; name: modelData.l
+                               Num { key: ik.modelData.k; lo: -24; hi: 24; value: knobs.px(ik.modelData.k, knobs.px("inset", 0)) } }
+                    }
+                    Repeater {
+                        model: [ { k: "padTop", l: "Pad top" }, { k: "padRight", l: "Pad right" },
+                                 { k: "padBottom", l: "Pad bottom" }, { k: "padLeft", l: "Pad left" } ]
+                        Knob { id: pk; required property var modelData; visible: knobs.isPanel; name: modelData.l
+                               Num { key: pk.modelData.k; lo: 0; hi: 32; value: knobs.px(pk.modelData.k, knobs.px("pad", 0)) } }
+                    }
+                    Knob { visible: knobs.shape === "circles"; name: "Neck"
+                           Num { key: "neck"; lo: 0; hi: 240; value: knobs.px("neck", 0)
                                  write: (k, v) => ed.setKnob(k, v === 0 ? undefined : v) } }
-                    Knob { visible: knobs.plate; name: "Plate drop"
-                           Num { key: "backingDrop"; lo: -16; hi: 32; value: knobs.cell ? (knobs.cell.backingDrop || 0) : 0
+                    Knob { visible: knobs.shape === "circles"; name: "Drop"
+                           Num { key: "drop"; lo: -16; hi: 32; value: knobs.px("drop", 0)
                                  write: (k, v) => ed.setKnob(k, v === 0 ? undefined : v) } }
-                    Knob { visible: knobs.plate; name: "Plate neck"
-                           Num { key: "backingNeck"; lo: 0; hi: 240; value: knobs.cell ? (knobs.cell.backingNeck || 0) : 0
-                                 write: (k, v) => ed.setKnob(k, v === 0 ? undefined : v) } }
-                    Knob { visible: knobs.plate; name: "Plate tail"
-                           Num { key: "backingTail"; lo: 0; hi: 96; value: knobs.cell ? (knobs.cell.backingTail || 0) : 0
+                    Knob { visible: knobs.shape === "circles"; name: "Tail"
+                           Num { key: "tail"; lo: 0; hi: 96; value: knobs.px("tail", 0)
                                  write: (k, v) => ed.setKnob(k, v === 0 ? undefined : v) } }
                 }
+                // a panel's own rows
+                Repeater {
+                    model: !knobs.isRow && ed.more && knobs.isPanel ? (knobs.cell.rows || []).length : 0
+                    Column {
+                        id: ir
+                        required property int index
+                        width: knobs.width
+                        spacing: Theme.gap(6)
+                        InkText {
+                            text: "Row " + (ir.index + 1)
+                            ink: "text"
+                            font { pixelSize: Theme.fs(12); weight: Theme.weightBold; family: Theme.fontFamily }
+                        }
+                        RowKnobs { rp: ({ p: knobs.inner, r: ir.index }); removable: true }
+                    }
+                }
+                PushButton { visible: !knobs.isRow && ed.more && knobs.isPanel; label: "Add row"; onClicked: ed.addPanelRow() }
                 InkText {
                     visible: !knobs.isRow && ed.more
-                    text: "Row " + (knobs.r + 1)
+                    text: "Row " + (knobs.rp ? knobs.rp.r + 1 : 1)
                     ink: "text"
                     font { pixelSize: Theme.fs(12); weight: Theme.weightBold; family: Theme.fontFamily }
                 }

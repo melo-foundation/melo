@@ -107,7 +107,11 @@ var ELEMENTS = [
     { id: "listRow", label: "List row", parent: "window",
       roles: [ { r: "row", l: "Face" }, { r: "rowAlt", l: "Alternate face" }, { r: "hover", l: "Hover" }, { r: "selected", l: "Selected" }, { r: "textOnSelected", l: "Selected text" }, { r: "textDimOnSelected", l: "Selected subtitle" },
                { r: "text", l: "Title" }, { r: "textDim", l: "Subtitle" }, { r: "highlight", l: "Highlight" } ],
-      keys: [ { k: "insets", sub: "row", l: "Inset", kind: "inset" } ] },
+      keys: [ { k: "insets", sub: "row", l: "Inset", kind: "inset" },
+              { k: "rowEdge", l: "Edge sides", kind: "select", options: [
+                  { value: "bottom", label: "Bottom" }, { value: "top", label: "Top" },
+                  { value: "both", label: "Both" }, { value: "box", label: "Box" } ] },
+              { k: "rowEdgeWidth", l: "Edge width", kind: "slider", from: 1, to: 8, step: 1 } ] },
 
     { id: "button", label: "Button", parent: "window",
       roles: [ { r: "button", l: "Face" }, { r: "buttonHover", l: "Hover" }, { r: "buttonPress", l: "Press" },

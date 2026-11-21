@@ -85,6 +85,11 @@ Item {
             // every shipped theme sets the tool windows' inset
             verify(E.ELEMENTS.some(e => e.keys.some(r => r.kind === "inset" && r.sub === "tool")))
         }
+        function test_the_list_row_reaches_every_edge() {
+            for (const v of ["bottom", "top", "both", "box"]) verify(reaches("rowEdge", v), v)
+            for (const v of [1, 2, 8]) verify(reaches("rowEdgeWidth", v), String(v))
+            verify(E.byId("listRow").keys.some(r => r.k === "rowEdge"))
+        }
         function test_the_card_has_its_rows() {
             const c = E.byId("card")
             compare(c.roles.map(r => r.l), ["Face", "Face hover", "Playing face", "Border", "Title", "Subtitle", "Playing title", "Playing subtitle", "Text over art", "Loading"])

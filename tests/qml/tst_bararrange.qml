@@ -16,29 +16,31 @@ Item {
         name: "BarArrange"
         when: windowShown
         function settle() { wait(60) }
-        function rectsOf(lay, r) {
-            const row = lay.rowAt(r), out = []
+        function rectsOf(lay, p, r) {
+            const row = lay.rowAtPlace(p, r), out = []
             for (let c = 0; c < row.cellCount(); ++c) {
-                const x = lay.cellRect(r, c, lay)
+                const x = lay.cellRectAt({ p: p, r: r, c: c }, lay)
                 out.push(x && x.width > 0 ? x : null)
             }
             return out
         }
-        function rowRectOf(lay, r) { const row = lay.rowAt(r); return row.mapToItem(lay, 0, 0, row.width, row.height) }
-        function bandsOf(lay, doc) {
-            const out = []
-            for (let r = 0; r < doc.rows.length; ++r) out.push(B.rowBand(doc.rows[r], rowRectOf(lay, r), rectsOf(lay, r)))
-            return out
+        function rowRectOf(lay, p, r) { return lay.rowRectAt(p, r, lay) }
+        // the drag's targets over every row, panels' rows included
+        function targetsOf(lay, doc, from) {
+            const flat = B.flatRows(doc.rows)
+            return B.dragTargets(flat, flat.map(e => rowRectOf(lay, e.p, e.r)), flat.map(e => rectsOf(lay, e.p, e.r)), from, 1)
         }
+        function bandsOf(lay, doc) { return targetsOf(lay, doc, null).bands }
+        function mid(lay, place) { const x = lay.cellRectAt(place, lay); return { x: x.x + x.width / 2, y: x.y + x.height / 2 } }
 
         // a stacked row: buttons, a wide flex cell (a scrub), more buttons
         readonly property var stacked: ({ height: 40, pad: 0, rows: [ { height: 20, gap: 10, cells: [
             { type: "thumb", w: 20, h: 16 }, { type: "thumb", w: 20, h: 16, r: 1 },
             { type: "thumb", flex: 1, h: 8 }, { type: "thumb", w: 30, h: 16, r: 3 } ] } ] })
         // Hi-Fi's shape: every row on the bottom edge, the bar's full height;
-        // a plate with no cells, a title line, the transport, a big knob at the right
+        // a screen panel with no cells, a title line, the transport, a big knob at the right
         readonly property var hifi: ({ height: 100, pad: 0, rowGap: 0, rows: [
-            { height: 100, at: "bottom", role: "vfd", cells: [] },
+            { height: 100, at: "bottom", cells: [ { type: "panel", flex: 1, h: "fill", look: "vfd", rows: [] } ] },
             { height: 100, at: "bottom", padLeft: 20, padRight: 120, padTop: 51, padBottom: 109,
               cells: [ { type: "thumb", flex: 1, h: 14 }, { type: "thumb", w: 50, h: 12 } ] },
             { height: 100, at: "bottom", padLeft: 10, padRight: 120, padTop: 107, padBottom: 53, gap: 6,
@@ -50,7 +52,7 @@ Item {
         function test_drops_land_in_the_gaps_between_cells() {
             const lay = layC.createObject(scene, { width: 400, doc: stacked })
             settle()
-            const cs = rectsOf(lay, 0), rr = rowRectOf(lay, 0)
+            const cs = rectsOf(lay, [], 0), rr = rowRectOf(lay, [], 0)
             const gaps = B.dropGaps(rr, cs, -1)
             compare(gaps.length, 5, "both ends and the three gaps")
             // the gap between the second button and the scrub is midway between them
@@ -68,8 +70,8 @@ Item {
         function test_the_cell_in_flight_is_left_out_of_the_gaps() {
             const lay = layC.createObject(scene, { width: 400, doc: stacked })
             settle()
-            const cs = rectsOf(lay, 0)
-            const gaps = B.dropGaps(rowRectOf(lay, 0), cs, 1)
+            const cs = rectsOf(lay, [], 0)
+            const gaps = B.dropGaps(rowRectOf(lay, [], 0), cs, 1)
             compare(gaps.length, 4)
             compare(gaps.map(g => g.i), [0, 1, 2, 3], "indexes count the row without it")
             compare(gaps[1].x, (cs[0].x + cs[0].width + cs[2].x) / 2, "its two neighbours close up")
@@ -80,10 +82,9 @@ Item {
             const lay = layC.createObject(scene, { width: 400, doc: hifi })
             settle()
             const bands = bandsOf(lay, hifi)
-            compare(bands[0], null, "the plate is no target")
+            compare(bands[0], null, "the screen is no target")
             verify(bands[1] && bands[2] && bands[3])
-            const mid = (r, c) => { const x = lay.cellRect(r, c, lay); return { x: x.x + x.width / 2, y: x.y + x.height / 2 } }
-            const title = mid(1, 0), play = mid(2, 1), knob = mid(3, 1)
+            const title = mid(lay, { p: [], r: 1, c: 0 }), play = mid(lay, { p: [], r: 2, c: 1 }), knob = mid(lay, { p: [], r: 3, c: 1 })
             compare(B.targetRow(bands, title.x, title.y), 1, "the title line, not the plate under it")
             compare(B.targetRow(bands, play.x, play.y), 2, "the transport, whose band holds the key")
             compare(B.targetRow(bands, knob.x, knob.y), 3, "the knob's row at the knob")
@@ -113,8 +114,8 @@ Item {
             // scaled with the bar
             const big = B.rowBand(row, { x: 0, y: 0, width: 400, height: 200 }, [], 2)
             fuzzyCompare(big.y + big.height / 2, 100, 0.01)
-            // a plate (a role, no cells) is still no target
-            compare(B.rowBand({ at: "bottom", role: "vfd", cells: [] }, rr, [], 1), null)
+            // a screen (a fill panel with nothing in it) is still no target
+            compare(B.rowBand({ at: "bottom", cells: [ { type: "panel", h: "fill", look: "vfd", rows: [] } ] }, rr, [], 1), null)
             // a stacked one is its own rect: room to drop into
             compare(B.rowBand({ cells: [] }, { x: 0, y: 10, width: 100, height: 24 }, [], 1).height, 24)
         }
@@ -132,14 +133,12 @@ Item {
         function test_the_drag_keeps_its_own_row_a_target() {
             const lay = layC.createObject(scene, { width: 400, doc: hifi })
             settle()
-            const rects = [], rowRs = []
-            for (let r = 0; r < hifi.rows.length; ++r) { rects.push(rectsOf(lay, r)); rowRs.push(rowRectOf(lay, r)) }
-            const t = B.dragTargets(hifi.rows, rowRs, rects, { r: 3, c: 1 }, 1)
+            const t = targetsOf(lay, hifi, { p: [], r: 3, c: 1 })
             verify(t.bands[3] !== null, "the knob's own row")
             const knob = lay.cellRect(3, 1, lay)
             compare(B.targetRow(t.bands, knob.x + knob.width / 2, knob.y + knob.height / 2), 3)
             compare(t.gaps[3].map(g => g.i), [0, 1], "its gaps skip it: before and after the spacer")
-            const none = B.dragTargets(hifi.rows, rowRs, rects, null, 1)
+            const none = targetsOf(lay, hifi, null)
             compare(none.gaps[2].length, 7, "from the shelf every cell bounds a gap")
             lay.destroy()
         }
@@ -174,15 +173,15 @@ Item {
         // neighbour only when the cell leaves the row.
         function test_a_centred_cell_keeps_the_centre_in_its_row() {
             const row = () => [ { cells: [ { type: "prev" }, { type: "play", centre: true }, { type: "next" } ] }, { cells: [ { type: "time" } ] } ]
-            const same = row(); B.moveCell(same, { r: 0, c: 1 }, { r: 0, i: 1 }, B.lift(same[0].cells[1]))
+            const same = row(); B.moveCell(same, { p: [], r: 0, c: 1 }, { p: [], r: 0, i: 1 }, B.lift(same[0].cells[1]))
             verify(B.sameDoc(same, row()), "dropped where it started: the row unchanged")
-            const along = row(); B.moveCell(along, { r: 0, c: 1 }, { r: 0, i: 2 }, B.lift(along[0].cells[1]))
+            const along = row(); B.moveCell(along, { p: [], r: 0, c: 1 }, { p: [], r: 0, i: 2 }, B.lift(along[0].cells[1]))
             compare(along[0].cells.map(c => c.type), ["prev", "next", "play"])
             compare(along[0].cells.filter(c => c.centre === true).map(c => c.type), ["play"], "one slot along: Play still centred")
-            const away = row(); B.moveCell(away, { r: 0, c: 1 }, { r: 1, i: 1 }, B.lift(away[0].cells[1]))
+            const away = row(); B.moveCell(away, { p: [], r: 0, c: 1 }, { p: [], r: 1, i: 1 }, B.lift(away[0].cells[1]))
             compare(away[0].cells.filter(c => c.centre === true).map(c => c.type), ["next"], "to another row: the neighbour takes it")
             verify(away[1].cells[1].centre === undefined)
-            const off = row(); B.moveCell(off, { r: 0, c: 1 }, null, B.lift(off[0].cells[1]))
+            const off = row(); B.moveCell(off, { p: [], r: 0, c: 1 }, null, B.lift(off[0].cells[1]))
             compare(off[0].cells.filter(c => c.centre === true).map(c => c.type), ["next"], "removed: the neighbour takes it")
         }
 
@@ -206,7 +205,7 @@ Item {
         }
 
         function test_only_the_panel_removes() {
-            const at = { r: 0, i: 2 }
+            const at = { p: [], r: 0, i: 2 }
             compare(B.releaseAction(false, true, at), "place", "inside the bar: a drop")
             compare(B.releaseAction(false, true, null), "cancel", "nowhere shown: nothing")
             compare(B.releaseAction(true, true, null), "remove", "over the panel: off the bar")
@@ -282,6 +281,164 @@ Item {
             const d = { height: 100, rows: [ { at: "bottom", height: 24, cells: [ { type: "play" } ] } ] }
             B.withBarHeight(d, d, 80, [88])
             compare([d.rows[0].height, d.rows[0].padTop, d.rows[0].padBottom], [80, 68, 12])
+        }
+
+        // ---- panels ----
+        // a stacked row: a thumb, a panel holding two thumbs as tall as the panel, a thumb
+        readonly property var withPanel: ({ height: 40, pad: 0, rows: [ { height: 20, gap: 10, cells: [
+            { type: "thumb", w: 20, h: 16 },
+            { type: "panel", rows: [ { height: 20, gap: 4, cells: [ { type: "thumb", w: 20, h: 20, r: 1 }, { type: "thumb", w: 20, h: 20, r: 2 } ] } ] },
+            { type: "thumb", w: 20, h: 16, r: 3 } ] } ] })
+        // Hi-Fi's deck: the display a fill panel holding the title and scrub lines,
+        // the transport and the knob over it
+        readonly property var deck: ({ height: 100, pad: 0, rowGap: 0, rows: [
+            { height: 100, at: "bottom", padLeft: 13, padRight: 136, cells: [ { type: "panel", flex: 1, h: "fill", look: "vfd", rows: [
+                { at: "bottom", height: 100, padLeft: 12, padRight: 12, padTop: 51, padBottom: 109, cells: [ { type: "thumb", flex: 1, h: 14 } ] },
+                { at: "bottom", height: 100, padLeft: 12, padRight: 12, padTop: 76, padBottom: 84, cells: [ { type: "thumb", flex: 1, h: 6, r: 1 } ] } ] } ] },
+            { height: 100, at: "bottom", padLeft: 13, padRight: 136, padTop: 107, padBottom: 53, gap: 6,
+              cells: [ { type: "thumb", w: 40, h: 26, r: 2 }, { type: "thumb", w: 54, h: 30, r: 3 }, { type: "thumb", w: 40, h: 26, r: 4 }, { type: "spacer", flex: 1 } ] },
+            { height: 100, at: "bottom", padTop: 80, padBottom: 80, cells: [ { type: "spacer", flex: 1 }, { type: "thumb", w: 60, h: 60, r: 5 } ] } ] })
+
+        function test_the_rows_flatten_depth_first() {
+            const rows = [ { cells: [ { type: "panel", rows: [ { cells: [ { type: "panel", rows: [ { cells: [] } ] } ] }, { cells: [] } ] } ] },
+                           { cells: [ { type: "play" } ] } ]
+            compare(B.flatRows(rows).map(e => JSON.stringify([e.p, e.r])),
+                    ["[[],0]", "[[[0,0]],0]", "[[[0,0],[0,0]],0]", "[[[0,0]],1]", "[[],1]"])
+            verify(B.flatRows(rows)[3].row === rows[0].cells[0].rows[1])
+            verify(B.rowsAt(rows, [[0, 0], [0, 0]]) === rows[0].cells[0].rows[0].cells[0].rows)
+            compare(B.rowsAt(rows, [[1, 0]]), null, "a play key holds no rows")
+            compare(B.cellAt(rows, { p: [], r: 1, c: 0 }).type, "play")
+            compare(B.cellAt(rows, { p: [[0, 0]], r: 0, c: 0 }).type, "panel")
+            compare(B.cellAt(rows, { p: [[0, 0]], r: 1, c: 0 }), null)
+            verify(B.within([[0, 0], [0, 0]], { p: [], r: 0, c: 0 }))
+            verify(B.within([[0, 0], [0, 0]], { p: [[0, 0]], r: 0, c: 0 }))
+            verify(!B.within([[0, 0]], { p: [[0, 0]], r: 0, c: 0 }), "the panel's own row is outside it")
+            verify(!B.within([[1, 0]], { p: [], r: 0, c: 0 }))
+        }
+
+        function test_a_cell_moves_into_a_panel() {
+            const rows = [ { cells: [ { type: "play" }, { type: "next" }, { type: "panel", rows: [ { cells: [ { type: "thumb" } ] } ] } ] } ]
+            B.moveCell(rows, { p: [], r: 0, c: 0 }, { p: [[0, 2]], r: 0, i: 0 }, B.lift(rows[0].cells[0]))
+            compare(rows[0].cells.map(c => c.type), ["next", "panel"])
+            compare(rows[0].cells[1].rows[0].cells.map(c => c.type), ["play", "thumb"], "the panel now at c 1 holds it")
+        }
+
+        function test_a_cell_moves_out_of_a_panel() {
+            const rows = [ { cells: [ { type: "next" }, { type: "panel", rows: [ { cells: [ { type: "thumb" }, { type: "play", centre: true }, { type: "title" } ] } ] } ] } ]
+            B.moveCell(rows, { p: [[0, 1]], r: 0, c: 1 }, { p: [], r: 0, i: 0 }, B.lift(rows[0].cells[1].rows[0].cells[1]), true)
+            compare(rows[0].cells.map(c => c.type), ["play", "next", "panel"])
+            verify(rows[0].cells[0]._drag === true)
+            compare(rows[0].cells[2].rows[0].cells.map(c => c.type), ["thumb", "title"])
+            compare(rows[0].cells[2].rows[0].cells.filter(c => c.centre === true).map(c => c.type), ["title"], "leaving its row, the neighbour takes the centre")
+            // within the panel's row the centre stays with it
+            const within = [ { cells: [ { type: "panel", rows: [ { cells: [ { type: "prev" }, { type: "play", centre: true }, { type: "next" } ] } ] } ] } ]
+            B.moveCell(within, { p: [[0, 0]], r: 0, c: 1 }, { p: [[0, 0]], r: 0, i: 2 }, B.lift(within[0].cells[0].rows[0].cells[1]))
+            compare(within[0].cells[0].rows[0].cells.filter(c => c.centre === true).map(c => c.type), ["play"])
+            // a panel is never put inside itself
+            const self = [ { cells: [ { type: "panel", rows: [ { cells: [] } ] } ] } ]
+            B.moveCell(self, { p: [], r: 0, c: 0 }, { p: [[0, 0]], r: 0, i: 0 }, B.lift(self[0].cells[0]))
+            compare(self[0].cells.length, 1); compare(self[0].cells[0].rows[0].cells.length, 0)
+            // a target row that is gone, or an origin that is: nothing moves, nothing is lost
+            const gone = [ { cells: [ { type: "play" }, { type: "panel", rows: [] } ] } ]
+            B.moveCell(gone, { p: [], r: 0, c: 0 }, { p: [[0, 1]], r: 1, i: 0 }, B.lift(gone[0].cells[0]))
+            B.moveCell(gone, { p: [], r: 0, c: 0 }, { p: [], r: 3, i: 0 }, B.lift(gone[0].cells[0]))
+            B.moveCell(gone, { p: [[0, 0]], r: 0, c: 0 }, { p: [], r: 0, i: 0 }, { type: "next" })
+            B.moveCell(gone, { p: [], r: 2, c: 0 }, null, { type: "next" })
+            compare(gone[0].cells.map(c => c.type), ["play", "panel"])
+        }
+
+        function test_a_drop_into_a_panel_without_rows_makes_its_first() {
+            const rows = [ { cells: [ { type: "play" }, { type: "panel", rows: [] } ] } ]
+            B.moveCell(rows, { p: [], r: 0, c: 0 }, { p: [[0, 1]], r: 0, i: 0 }, B.lift(rows[0].cells[0]))
+            compare(rows[0].cells.map(c => c.type), ["panel"])
+            compare(JSON.stringify(rows[0].cells[0].rows), JSON.stringify([ { height: 24, gap: 8, cells: [ { type: "play" } ] } ]))
+            // its drop target: the panel itself, as row 0 inside it
+            const open = [ { cells: [ { type: "next" }, { type: "panel", rows: [] }, { type: "panel", rows: [ { cells: [] } ] } ] } ]
+            compare(B.dragRows(open).map(e => JSON.stringify([e.p, e.r, e.open || null])),
+                    ["[[],0,null]", "[[[0,1]],0,{\"p\":[],\"r\":0,\"c\":1}]", "[[[0,2]],0,null]"])
+            verify(B.dragRows(open)[1].row.cells.length === 0)
+        }
+
+        function test_a_flex_cell_in_a_panel_widens_the_panels_round_it() {
+            const rows = [ { cells: [ { type: "thumb" }, { type: "panel", rows: [ { cells: [ { type: "panel", rows: [ { cells: [] } ] } ] } ] },
+                                      { type: "panel", w: 80, rows: [ { cells: [] } ] } ] } ]
+            B.flexUp(rows, [[0, 1], [0, 0]], { type: "title", flex: 1 })
+            compare(rows[0].cells[1].flex, 1, "the outer panel")
+            compare(rows[0].cells[1].rows[0].cells[0].flex, 1, "the inner panel")
+            B.flexUp(rows, [[0, 2]], { type: "title", flex: 2 })
+            compare(rows[0].cells[2].flex, undefined, "a panel of its own width keeps it")
+            B.flexUp(rows, [[0, 1]], { type: "play" })
+            compare(rows[0].cells[1].flex, 1, "a cell of its own width changes nothing")
+        }
+
+        function test_the_inner_row_wins_inside_the_panel() {
+            const lay = layC.createObject(scene, { width: 400, doc: withPanel })
+            settle()
+            const bands = bandsOf(lay, withPanel)
+            compare(bands.length, 2)
+            verify(bands[0] && bands[1])
+            compare(bands[1].height, bands[0].height, "the inner band as tall as the outer: the tie goes inside")
+            const inner = mid(lay, { p: [[0, 1]], r: 0, c: 1 }), beside = mid(lay, { p: [], r: 0, c: 0 })
+            compare(B.targetRow(bands, inner.x, inner.y), 1, "inside the panel: its row")
+            compare(B.targetRow(bands, beside.x, beside.y), 0, "beside it: the outer row")
+            lay.destroy()
+        }
+
+        function test_a_panel_never_lands_inside_itself() {
+            const lay = layC.createObject(scene, { width: 400, doc: withPanel })
+            settle()
+            const t = targetsOf(lay, withPanel, { p: [], r: 0, c: 1 })
+            verify(t.bands[0] !== null, "the row it came from")
+            compare(t.bands[1], null, "its own rows")
+            const inner = mid(lay, { p: [[0, 1]], r: 0, c: 1 })
+            compare(B.targetRow(t.bands, inner.x, inner.y), 0)
+            compare(t.gaps[0].map(g => g.i), [0, 1, 2], "its gaps skip it")
+            // a cell from inside it: its row a target, the gaps without it
+            const out = targetsOf(lay, withPanel, { p: [[0, 1]], r: 0, c: 0 })
+            verify(out.bands[1] !== null)
+            compare(out.gaps[1].map(g => g.i), [0, 1])
+            compare(out.gaps[0].map(g => g.i), [0, 1, 2, 3])
+            lay.destroy()
+        }
+
+        function test_a_fill_panel_under_other_rows_gives_way() {
+            const lay = layC.createObject(scene, { width: 400, doc: deck })
+            settle()
+            const bands = bandsOf(lay, deck)
+            compare(bands.length, 5, "the display, its two lines, the transport, the knob")
+            const play = mid(lay, { p: [], r: 1, c: 1 }), title = mid(lay, { p: [[0, 0]], r: 0, c: 0 })
+            const scrub = mid(lay, { p: [[0, 0]], r: 1, c: 0 }), knob = mid(lay, { p: [], r: 2, c: 1 })
+            compare(B.targetRow(bands, play.x, play.y), 3, "the transport keys: the transport, not the display")
+            compare(B.targetRow(bands, title.x, title.y), 1, "the title line inside the display")
+            compare(B.targetRow(bands, scrub.x, scrub.y), 2, "the scrub line inside the display")
+            compare(B.targetRow(bands, knob.x, knob.y), 4)
+            // a display line nearly as tall as the bar still gives way to the transport drawn over it
+            const tall = JSON.parse(JSON.stringify(deck))
+            tall.rows[0].cells[0].rows = [ { at: "bottom", height: 100, cells: [ { type: "thumb", flex: 1, h: 90 } ] } ]
+            tall.rows[1].padTop = 60; tall.rows[1].padBottom = 0
+            const lay3 = layC.createObject(scene, { width: 400, doc: tall })
+            settle()
+            const tb = bandsOf(lay3, tall)
+            compare(tb[1].depth, 1); verify(tb[1].height > tb[2].height)
+            const tplay = mid(lay3, { p: [], r: 1, c: 1 })
+            compare(B.targetRow(tb, tplay.x, tplay.y), 2, "the transport over a tall display line")
+            lay3.destroy()
+            // an empty display takes a drop into its empty row
+            const empty = JSON.parse(JSON.stringify(deck))
+            empty.rows[0].cells[0].rows = [ { cells: [] } ]
+            const lay2 = layC.createObject(scene, { width: 400, doc: empty })
+            settle()
+            const eb = bandsOf(lay2, empty)
+            compare(eb[0], null, "the screen's own row is no target")
+            verify(eb[1] !== null, "its empty row is")
+            const top = lay2.rowRectAt([[0, 0]], 0, lay2)
+            compare(B.targetRow(eb, top.x + 20, top.y + 4), 1)
+            const eplay = mid(lay2, { p: [], r: 1, c: 1 })
+            compare(B.targetRow(eb, eplay.x, eplay.y), 2, "the transport keys over the empty display")
+            const g = B.nearestGap(targetsOf(lay2, empty, null).gaps[1], top.x + 20)
+            compare(g.i, 0)
+            lay2.destroy()
+            lay.destroy()
         }
     }
     Component { id: layC; BarLayout { height: 100 } }

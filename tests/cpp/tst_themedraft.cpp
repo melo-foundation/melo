@@ -3,6 +3,8 @@
 #include <QFile>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QQmlComponent>
+#include <QQmlEngine>
 #include <QTemporaryDir>
 #include "SettingsStore.h"
 #include "SidecarService.h"
@@ -192,6 +194,41 @@ private slots:
         QCOMPARE(f["palette"].toObject()["window"].toString(), QStringLiteral("#203040"));
         QVERIFY(!f["settings"].toObject().contains("uiScale"));
         QVERIFY(!f["settings"].toObject().contains("fadeMode"));
+    }
+
+    // a rename keeps the id, the file, the worn theme and its unsaved edits
+    void renameKeepsTheWornThemeAndItsEdits() {
+        store_->setActive(QStringLiteral("sized"));
+        store_->setPaletteColor(QStringLiteral("text"), QStringLiteral("#00ff00"));
+        QVERIFY(store_->dirty());
+        store_->renameTheme(QStringLiteral("sized"), QStringLiteral("  Renamed  "));
+        QCOMPARE(store_->activeId(), QStringLiteral("sized"));
+        QCOMPARE(store_->activeName(), QStringLiteral("Renamed"));
+        QVERIFY(store_->dirty());
+        const QJsonObject f = read(themes() + "/sized.json");
+        QCOMPARE(f["name"].toString(), QStringLiteral("Renamed"));
+        QCOMPARE(f["palette"].toObject()["text"].toString(), QStringLiteral("#eeeeee"));
+        bool listed = false;
+        for (const QVariant& t : store_->themes())
+            if (t.toMap()["id"] == "sized") listed = t.toMap()["name"] == "Renamed";
+        QVERIFY(listed);
+        store_->renameTheme(QStringLiteral("sized"), QStringLiteral(" "));
+        QCOMPARE(store_->activeName(), QStringLiteral("Renamed"));
+        store_->discard();
+    }
+
+    // QML bindings hear themesChanged before C++ connections: the list they read is already new
+    void aBindingReadsTheRenamedList() {
+        QQmlEngine engine;
+        QQmlComponent c(&engine);
+        c.setData("import QtQml\nQtObject { property var store\n"
+                  "readonly property string n: store ? store.themes.filter(t => t.id === 'bare')[0].name : '' }",
+                  QUrl());
+        std::unique_ptr<QObject> o(c.createWithInitialProperties({{"store", QVariant::fromValue(store_)}}));
+        QVERIFY2(o, qPrintable(c.errorString()));
+        QCOMPARE(o->property("n").toString(), QStringLiteral("bare"));
+        store_->renameTheme(QStringLiteral("bare"), QStringLiteral("Bound"));
+        QCOMPARE(o->property("n").toString(), QStringLiteral("Bound"));
     }
 };
 

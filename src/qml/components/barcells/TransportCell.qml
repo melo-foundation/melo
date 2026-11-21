@@ -9,8 +9,12 @@ TransportButton {
     // transport as discs; `playdisc` is a play that carries one without
     // saying.
     disc: host.type === "playdisc" || host.doc.disc === true
-    role: host.doc.face || "accent"
-    glyphInk: host.doc.glyphInk || ""
+    role: Theme.lookRole(host.doc.face) || "accent"
+    // a bare inline face's hover is drawn under <key>Hover; its press takes the hover
+    readonly property bool inlineFace: role.charAt(0) === "~"
+    hoverRole: host.doc.faceHover ? Theme.lookRole(host.doc.faceHover) : role + "Hover"
+    pressRole: host.doc.facePress ? Theme.lookRole(host.doc.facePress) : inlineFace ? hoverRole : pressOf(role)
+    glyphInk: Theme.lookRole(host.doc.glyphInk)
     size: Theme.ctl(host.doc.size || 28)
     glyphSize: Theme.ctl(host.doc.glyph || (host.doc.size || 28) * 0.62)
     // a pill, when the document gives it a width and a height of its own

@@ -235,6 +235,20 @@ MeloWindow {
         if (layerWide) stopRefs = stops.map((c, i) => { const q = ThemeBackend.tintRef(id, String(c)); return q.ref && !q.grey ? q.ref : (stopRefs[i] || null) })
         livePreview()
     }
+    // the selected colour is a desktop colour itself, no tint between
+    function followDesktop(entry) {
+        hexInput.focus = false
+        setEditRef(null)
+        const was = loading; loading = true
+        loadOnWheel(Theme.colorOf(entry, current.toString()))
+        loading = was
+        desktopEntry = String(entry)
+        desktopHex = current.toString()
+        syncHex(true); livePreview()
+    }
+    // the desktop colour the selected colour is, "" for none
+    readonly property string desktopNow: desktopEntry.length > 0 && editing < 0 && editRef === null
+                                         && current.toString() === desktopHex ? desktopEntry : ""
     // An image layer follows a tint through its modifiable colour (params.from):
     // the picture's pixels near it move as the tint moves (Photoshop's Replace
     // Color). The layer's colour is that colour, so nothing moves until the tint does.
@@ -520,6 +534,10 @@ MeloWindow {
         ownIndex = ownChoice ? ownChoice.index : 0
         adaptable = c.adaptive === true
         tintable = c.tints === true && typeof ThemeBackend !== "undefined"
+        paletteKeys = Theme.isList(c.keys) ? Array.prototype.slice.call(c.keys) : []
+        paletteKey = paletteKeys.length && typeof c.key === "string" ? c.key : ""
+        openedKey = paletteKey
+        keyCb = c.commitKey !== undefined ? c.commitKey : null
         wholePart = false
         // Layers are kept as written, so options this build does not know survive a round
         // trip. Theme.isList: an entry from the settings store carries a QVariantList,
@@ -668,6 +686,24 @@ MeloWindow {
     // to follow swatch changes, so a hand edit here clears it. A personal-shelf
     // swatch is applied by value and never stamps.
     property string entryFrom: ""
+    // ctx.keys: the entry may be a palette key instead, committed by name
+    // through ctx.commitKey on OK; "" is Own
+    property var paletteKeys: []
+    property string paletteKey: ""
+    property string openedKey: ""
+    property var keyCb: null
+    function chooseKey(k) {
+        if (k.length) {
+            const e = Theme.entryOf(k)
+            if (e !== undefined) applySwatch("", e, false)
+        }
+        paletteKey = k
+    }
+    function keyChoices() {
+        return [{ label: "Own", check: paletteKey === "", act: () => chooseKey("") }]
+            .concat(paletteKeys.map((k, i) => ({ label: k, check: paletteKey === k, rule: i === 0,
+                                                 act: () => chooseKey(k) })))
+    }
     function applySwatch(id, entry, stamp) {
         loading = true
         hexInput.focus = false
@@ -676,13 +712,9 @@ MeloWindow {
         muted = layers.map(() => false)
         layerAt = advanced ? 0 : firstDyeable()
         loadLayer(layers[layerAt])
-        // a desktop colour is the desktop's tint, followed at no offset
-        if (tintable && !wholePart && Theme.isSystem(entry)) {
-            const t = ThemeBackend.desktopTint(String(entry))
-            if (t.length) followTint(t)
-        }
         syncHex(true); livePreview()
         entryFrom = stamp === false ? "" : String(id)
+        paletteKey = ""
         loading = false
     }
     onComparingChanged: if (previewCb) sendPreview(previewValue())
@@ -696,6 +728,7 @@ MeloWindow {
     }
     function livePreview() {
         if (!loading) entryFrom = ""   // an edit by hand: no longer the swatch's
+        if (!loading) paletteKey = ""
         if (!loading && editRef) {
             const r = ThemeBackend.tintRef(String(editRef.id), current.toString())
             // a ref with its own alpha takes the picked alpha there
@@ -720,8 +753,13 @@ MeloWindow {
         previewTick.stop()
         const pv = previewCb
         previewCb = null
-        const f = cb; cb = null
+        const key = paletteKey, kf = keyCb
+        const f = key.length ? null : cb; cb = null; keyCb = null
+        // read before close(): closing drops focus from hexInput, whose editingFinished would re-apply text
+        const v = f ? currentValue() : null
+        const own = ownChoice !== null ? ownIndex : -1
         picker.close()
+        if (key.length && key !== openedKey && kf) kf(key)
         if (!f) return
         // nothing moved: what was there before the picker opened stays, drawn as it was
         if (skipUnchanged && valueText(v) === openedText && (own < 0 || own === ownChoice.index)) { if (typeof ThemeBackend !== "undefined" && ThemeBackend) ThemeBackend.endPreview(); return }
@@ -767,11 +805,12 @@ MeloWindow {
         if (sourcePicker && (sourcePicker.visible || sourcePicker.previewCb)) sourcePicker.reject()
         picker.close()
         previewTick.stop()
-        // Put back what was showing before the picker opened. The commit
-        // callback never ran, so this is the only thing that changed.
+        // Put back what was showing before the picker opened. Neither commit
+        // callback ran, so this is the only thing that changed.
         if (previewCb) previewCb(originalRaw)
         previewCb = null
         cb = null
+        keyCb = null
     }
     // #RRGGBB, or #AARRGGBB with alpha (Qt's order, which Copy writes, so a Paste
     // lands here); opaque colours stay six digits. `force` for a load: the field may
@@ -1161,6 +1200,34 @@ MeloWindow {
                     width: parent.width - x
                     spacing: dialog.gap
 
+                    // ---- the palette key this entry is, or its own ----
+                    Item {
+                        width: parent.width
+                        height: Theme.ctl(24)
+                        visible: picker.paletteKeys.length > 0
+                        InkText {
+                            id: pkName
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: Theme.gap(50)
+                            text: "Palette"
+                            ink: "textDim"
+                            font { pixelSize: Theme.fs(11); family: Theme.fontFamily }
+                        }
+                        SelectHead {
+                            id: pkHead
+                            objectName: "paletteKey"
+                            anchors.left: pkName.right; anchors.leftMargin: Theme.gap(8)
+                            anchors.right: parent.right
+                            anchors.verticalCenter: parent.verticalCenter
+                            height: Theme.ctl(22)
+                            label: picker.paletteKey.length ? picker.paletteKey : "Own"
+                            menu: pickerMenu
+                            onClicked: {
+                                const p = pkHead.mapToItem(null, 0, pkHead.height + 2)
+                                pickerMenu.openAt(picker, p.x, p.y, picker.keyChoices(), pkHead)
+                            }
+                        }
+                    }
 
                             // ---- this layer's fill: what it is, and the way to change it ----
                             Surface {
@@ -1347,8 +1414,12 @@ MeloWindow {
                         InkText { text: "Colour from"; ink: "textDim"; height: Theme.ctl(22); verticalAlignment: Text.AlignVCenter
                                   font { pixelSize: Theme.fs(11); family: Theme.fontFamily } }
                         PushButton { objectName: "fromOwn"; height: Theme.ctl(22); fontSize: 10; label: "Own"
-                                     active: sourceRow.from === ""
-                                     onClicked: picker.followTint("") }
+                                     active: sourceRow.from === "" && (picker.wholePart || picker.desktopNow === "")
+                                     onClicked: {
+                                         // off the desktop: the colour it is now, its own
+                                         if (picker.desktopNow !== "") { picker.desktopEntry = ""; picker.livePreview() }
+                                         picker.followTint("")
+                                     } }
                         Repeater {
                             model: picker.tintable ? picker.tintsList() : []
                             PushButton {
@@ -1361,6 +1432,21 @@ MeloWindow {
                                 Rectangle { anchors.right: parent.right; anchors.rightMargin: Theme.gap(5); anchors.verticalCenter: parent.verticalCenter
                                             width: Theme.ctl(10); height: Theme.ctl(10); radius: 2
                                             color: parent.modelData.colour; border.width: 1; border.color: Theme.border }
+                            }
+                        }
+                        PushButton {
+                            id: fromDesktop
+                            objectName: "fromDesktop"
+                            visible: !picker.wholePart && !picker.pictureTintable && picker.editing < 0
+                            height: Theme.ctl(22); fontSize: 10
+                            active: picker.desktopNow !== ""
+                            label: (active ? Theme.desktopWords(picker.desktopNow).replace(/^d/, "D") : "Desktop") + "  \u25be"
+                            onClicked: {
+                                const p = fromDesktop.mapToItem(null, 0, fromDesktop.height + 2)
+                                pickerMenu.openAt(picker, p.x, p.y, swatchShelf.desktopSwatches.map(d => ({
+                                    label: d.name, entry: d.entry,
+                                    check: Theme.desktopWords(d.entry) === Theme.desktopWords(picker.desktopNow),
+                                    act: () => picker.followDesktop(d.entry) })), fromDesktop)
                             }
                         }
                         PushButton { objectName: "fromNew"; height: Theme.ctl(22); fontSize: 10; label: "New tint…"

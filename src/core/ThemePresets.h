@@ -5,6 +5,8 @@
 #include <QString>
 #include <QStringList>
 
+#include "ThemeFormat.h"
+
 // Colour and transparency presets a theme carries under `presets` (format
 // v12), and wearing them: theme -> transparency preset -> colour preset ->
 // its advanced entries. Pure: theme documents in, theme documents out.
@@ -47,13 +49,20 @@ QJsonObject withAdvanced(QJsonObject theme, const QJsonArray& entries, const QSt
 QJsonObject wear(const QJsonObject& theme, const QString& colourId, const QString& transparencyId,
                  const QString& mode, const QJsonObject& settingsBase = {});
 
-// A stored tints list (ui.tints, a Custom's) worn over `preset`: without each
-// desktop tint under a name melo gave it that the preset takes away, has no
-// shift and no slot of `overrides` follows; a melo-given name `theme` now
-// spells otherwise takes the theme's; a melo-named "systemaccent:#x" the preset
-// gives as "#x" is "#x".
-QJsonArray withoutTakenTints(const QJsonArray& stored, const QJsonObject& preset, const QJsonArray& themeTints,
-                             const QJsonObject& overrides);
+// A stored tints list (ui.tints, a Custom's) and its overrides from before a
+// slot could hold a desktop colour itself, worn over `worn` (the theme under
+// `preset`). Each slot following a desktop tint melo named, unshifted, at no
+// offset holds the desktop colour, and the tint goes when nothing follows it; a
+// shifted `desktop-<role>` tint is followed by the slots of `worn` holding that
+// role; a melo-named "systemaccent:#x" the preset gives as "#x" is "#x".
+struct Stored { QJsonArray tints; QJsonObject overrides; };
+Stored desktopColoursOnSlots(const QJsonArray& tints, const QJsonObject& overrides, const QJsonObject& worn,
+                             const QJsonObject& preset, const ThemeFormat::DesktopColour& desktop);
+// A colour preset saved before then, over `theme`: a tint it gives that the
+// theme lacks as a desktop colour is named, as a tint a preset adds; a ref onto
+// one at no offset is an `advanced` set of the desktop colour, and the tint goes
+// when no ref is left on it; a null for a tint the theme lacks goes.
+QJsonObject desktopColoursInPreset(QJsonObject preset, const QJsonObject& theme, const ThemeFormat::DesktopColour& desktop);
 
 // The picked presets' tints, refs and transparency keys as the theme's own, and
 // `presets.default` = picks ({colours, light, dark, transparency}). A ref onto a
