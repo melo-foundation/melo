@@ -42,7 +42,11 @@ function fakeDiscord(sockPath: string, { reject = false } = {}) {
 }
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
-const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), "melo-discord-"));
+const win = process.platform === "win32";
+// a Unix socket in a fresh folder; on Windows a named pipe, as Discord's is
+const tmp = () => win ? `melo-discord-${process.pid}-${Math.random().toString(36).slice(2)}`
+                      : fs.mkdtempSync(path.join(os.tmpdir(), "melo-discord-"));
+const sock = (dir: string) => win ? `\\\\?\\pipe\\${dir}` : path.join(dir, "discord-ipc-0");
 const cleanup: (() => void)[] = [];
 afterEach(() => { while (cleanup.length) cleanup.pop()!(); });
 
@@ -87,8 +91,8 @@ describe("discord activity", () => {
 describe("discord presence", () => {
   it("stays off the socket until turned on, then shows the track already playing", async () => {
     const dir = tmp();
-    const { server, got } = await fakeDiscord(path.join(dir, "discord-ipc-0"));
-    const p = createPresence({ minIntervalMs: 0, paths: [path.join(dir, "discord-ipc-0")] });
+    const { server, got } = await fakeDiscord(sock(dir));
+    const p = createPresence({ minIntervalMs: 0, paths: [sock(dir)] });
     cleanup.push(() => { p.close(); server.close(); });
     p.event("trackChanged", { track });
     p.event("stateChanged", { playing: true, position: 30 });
@@ -102,10 +106,14 @@ describe("discord presence", () => {
   });
   it("follows pause, seek and stop; off drops the connection", async () => {
     const dir = tmp();
-    fs.mkdirSync(path.join(dir, "app", "com.discordapp.Discord"), { recursive: true });
-    const { server, got } = await fakeDiscord(path.join(dir, "app", "com.discordapp.Discord", "discord-ipc-0"));
+    // Flatpak's folder on Linux; the probe walks past missing sockets to it
+    const flatpak = win ? sock(dir) : path.join(dir, "app", "com.discordapp.Discord", "discord-ipc-0");
+    if (!win) fs.mkdirSync(path.dirname(flatpak), { recursive: true });
+    const { server, got } = await fakeDiscord(flatpak);
     const logs: string[] = [];
-    const p = createPresence({ minIntervalMs: 0, paths: socketPaths({ XDG_RUNTIME_DIR: dir }, "linux"), log: (m) => logs.push(m) });
+    // never Discord's own pipe names: a running Discord would answer
+    const paths = win ? [sock(tmp()), flatpak] : socketPaths({ XDG_RUNTIME_DIR: dir }, "linux");
+    const p = createPresence({ minIntervalMs: 0, paths, log: (m) => logs.push(m) });
     cleanup.push(() => { p.close(); server.close(); });
     p.setEnabled(true);
     p.event("trackChanged", { track: { ...track, duration: 0 } });
@@ -129,8 +137,8 @@ describe("discord presence", () => {
   });
   it("sends at most one update per interval, the last one wins", async () => {
     const dir = tmp();
-    const { server, got } = await fakeDiscord(path.join(dir, "discord-ipc-0"));
-    const p = createPresence({ minIntervalMs: 400, paths: [path.join(dir, "discord-ipc-0")] });
+    const { server, got } = await fakeDiscord(sock(dir));
+    const p = createPresence({ minIntervalMs: 400, paths: [sock(dir)] });
     cleanup.push(() => { p.close(); server.close(); });
     p.setEnabled(true);
     p.event("stateChanged", { playing: true, position: 0 });
@@ -146,9 +154,9 @@ describe("discord presence", () => {
   });
   it("logs a rejected Application ID", async () => {
     const dir = tmp();
-    const { server } = await fakeDiscord(path.join(dir, "discord-ipc-0"), { reject: true });
+    const { server } = await fakeDiscord(sock(dir), { reject: true });
     const logs: string[] = [];
-    const p = createPresence({ minIntervalMs: 0, paths: [path.join(dir, "discord-ipc-0")], log: (m) => logs.push(m) });
+    const p = createPresence({ minIntervalMs: 0, paths: [sock(dir)], log: (m) => logs.push(m) });
     cleanup.push(() => { p.close(); server.close(); });
     p.setEnabled(true);
     p.event("trackChanged", { track });
@@ -158,12 +166,12 @@ describe("discord presence", () => {
   });
   it("with no Discord running, does not probe again before the backoff", async () => {
     const dir = tmp();
-    const p = createPresence({ minIntervalMs: 0, probeBackoffMs: 60_000, paths: [path.join(dir, "discord-ipc-0")] });
+    const p = createPresence({ minIntervalMs: 0, probeBackoffMs: 60_000, paths: [sock(dir)] });
     p.setEnabled(true);
     p.event("stateChanged", { playing: true, position: 0 });
     p.event("trackChanged", { track });
     await sleep(100);
-    const { server, got } = await fakeDiscord(path.join(dir, "discord-ipc-0"));
+    const { server, got } = await fakeDiscord(sock(dir));
     cleanup.push(() => { p.close(); server.close(); });
     p.event("seeked", { position: 5 });
     await sleep(100);

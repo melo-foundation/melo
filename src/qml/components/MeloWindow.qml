@@ -256,5 +256,8 @@ Window {
         }
     }
 
-    Shortcut { sequence: "Escape"; onActivated: win.closeRequested() }
+    // false where the window answers Esc itself
+    property bool escCloses: true
+    // only while this window has the keys: Qt counts every window of a transient family active
+    Shortcut { sequence: "Escape"; enabled: win.escCloses && win.contentItem.focus; onActivated: win.closeRequested() }
 }

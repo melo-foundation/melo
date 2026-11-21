@@ -12,6 +12,8 @@ import {
 const ASSET = ytdlpAssetName();
 const GOOD = "#!/bin/sh\necho 2026.09.01\n";
 const OLD = "#!/bin/sh\necho 2025.01.01\n";
+// the fake yt-dlp is a shell script, which Windows cannot run
+const scriptsRun = process.platform !== "win32";
 const DAY_AGO = new Date(Date.now() - 2 * 24 * 60 * 60 * 1000);
 
 interface Keys { privateKey: openpgp.PrivateKey; publicKey: openpgp.PublicKey }
@@ -94,7 +96,7 @@ afterEach(() => {
   trustSigner();
 });
 
-describe("first-run install", () => {
+describe.skipIf(!scriptsRun)("first-run install", () => {
   it("installs a binary whose signed hash matches, leaving no staging file", async () => {
     trustSigner();
     const bin = setupBin(null);
@@ -251,7 +253,7 @@ describe("first-run install", () => {
   });
 });
 
-describe("updates", () => {
+describe.skipIf(!scriptsRun)("updates", () => {
   it("replaces an outdated binary with the verified release", async () => {
     trustSigner();
     const bin = setupBin(OLD);

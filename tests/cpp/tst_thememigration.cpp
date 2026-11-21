@@ -7,6 +7,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QPalette>
+#include <QProcess>
 #include <QTemporaryDir>
 #include <functional>
 #include <memory>
@@ -20,6 +21,20 @@
 
 using ThemeMigration::kStarsId;
 using Lookup = std::function<QJsonObject(const QString&)>;
+
+// A folder that refuses new files. Windows ignores a folder's read-only flag:
+// a deny entry for Everyone stops them instead.
+static void setWritable(const QString& dir, bool writable) {
+#ifdef Q_OS_WIN
+    const QString native = QDir::toNativeSeparators(dir);
+    QProcess::execute(QStringLiteral("icacls"), writable
+        ? QStringList{native, QStringLiteral("/remove:d"), QStringLiteral("*S-1-1-0")}
+        : QStringList{native, QStringLiteral("/deny"), QStringLiteral("*S-1-1-0:(WD,AD)")});
+#else
+    QFile::setPermissions(dir, writable ? QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner
+                                        : QFile::ReadOwner | QFile::ExeOwner);
+#endif
+}
 
 // Spec §13: a settings blob an older melo left behind, migrated by a real
 // ThemeStore, draws what that melo drew. The before side is the old merge
@@ -652,9 +667,9 @@ private slots:
         const Lookup lookup = oldLookup();
         const QVariantMap ui = woreWhole(legacy("midnight-stars"), lookup);
         Melo m;
-        QFile::setPermissions(m.dir.path() + "/themes", QFile::ReadOwner | QFile::ExeOwner);
+        setWritable(m.dir.path() + "/themes", false);
         m.load(ui);
-        QFile::setPermissions(m.dir.path() + "/themes", QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
+        setWritable(m.dir.path() + "/themes", true);
         QVERIFY(!QFile::exists(m.path(kStarsId)));
         QVERIFY(!m.settings.uiHas("themeModel"));
         QCOMPARE(m.ui("activeThemeId").toString(), QStringLiteral("midnight-stars"));
@@ -668,9 +683,9 @@ private slots:
         QVariantMap saved;
         {
             Melo m;
-            QFile::setPermissions(m.dir.path() + "/themes", QFile::ReadOwner | QFile::ExeOwner);
+            setWritable(m.dir.path() + "/themes", false);
             m.load(ui);
-            QFile::setPermissions(m.dir.path() + "/themes", QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
+            setWritable(m.dir.path() + "/themes", true);
             QVERIFY(!m.settings.uiHas("themeModel"));
             m.store->setActive(QStringLiteral("gel"));
             QCOMPARE(m.store->activeId(), QStringLiteral("gel"));

@@ -111,8 +111,25 @@ void SourceDeck::linkToMixer(bool withOffset) {
     if (withOffset)
         gst_pad_set_offset(ghostSrc_, (gint64)mixerTimelineNow());
     mixerPad_ = gst_element_request_pad_simple(mixer_, "sink_%u");
-    if (gst_pad_link(ghostSrc_, mixerPad_) != GST_PAD_LINK_OK)
-        std::fprintf(stderr, "[%9.1f] [%s] FAILED to link to mixer\n", meloLogMs(), name_.c_str());
+    const GstPadLinkReturn r = gst_pad_link(ghostSrc_, mixerPad_);
+    if (r != GST_PAD_LINK_OK)
+        logLinkFailure("FAILED to link to mixer", r, ghostSrc_, mixerPad_);
+}
+
+// What each side would take, so a format the device refuses names itself.
+void SourceDeck::logLinkFailure(const char* what, GstPadLinkReturn r, GstPad* src, GstPad* sink) const {
+    const auto capsOf = [](GstPad* p) {
+        std::string out = "none";
+        if (GstCaps* c = p ? gst_pad_query_caps(p, nullptr) : nullptr) {
+            gchar* str = gst_caps_to_string(c);
+            out = str;
+            g_free(str);
+            gst_caps_unref(c);
+        }
+        return out;
+    };
+    std::fprintf(stderr, "[%9.1f] [%s] %s: %s; out %.300s; in %.300s\n", meloLogMs(), name_.c_str(), what,
+                 gst_pad_link_get_name(r), capsOf(src).c_str(), capsOf(sink).c_str());
 }
 
 void SourceDeck::unlinkFromMixer() {
@@ -453,8 +470,10 @@ void SourceDeck::onPadAdded(GstElement* /*decode*/, GstPad* pad, gpointer user) 
     if (!isAudio) return;
 
     GstPad* sink = gst_element_get_static_pad(self->convert_, "sink");
-    if (!gst_pad_is_linked(sink))
-        gst_pad_link(pad, sink);
+    if (!gst_pad_is_linked(sink)) {
+        const GstPadLinkReturn r = gst_pad_link(pad, sink);
+        if (r != GST_PAD_LINK_OK) self->logLinkFailure("decoder would not link", r, pad, sink);
+    }
     gst_object_unref(sink);
 }
 

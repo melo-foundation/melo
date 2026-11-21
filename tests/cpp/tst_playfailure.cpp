@@ -266,13 +266,14 @@ private slots:
         lf.close();
         const QVariantMap r = settings_->writeReport("playback", coord_->lastFailure());
         QFile f(r.value("path").toString());
-        QVERIFY2(f.open(QIODevice::ReadOnly), qPrintable(r.value("path").toString()));
+        // Text: the report has the platform's line endings, CRLF on Windows
+        QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text), qPrintable(r.value("path").toString()));
         const QString text = QString::fromUtf8(f.readAll());
         QVERIFY(f.fileName().startsWith(dir_.filePath("cfg/reports/playback-")));
         QVERIFY2(text.contains("track: broken1\n"), qPrintable(text));
         // README.txt beside it: where the file goes and that the secrets are out
         QFile readme(dir_.filePath("cfg/reports/README.txt"));
-        QVERIFY(readme.open(QIODevice::ReadOnly));
+        QVERIFY(readme.open(QIODevice::ReadOnly | QIODevice::Text));
         const QString how = QString::fromUtf8(readme.readAll());
         QVERIFY2(how.contains("https://github.com/melo-foundation/melo/issues/new?template=bug_report.yml"), qPrintable(how));
         QVERIFY(how.contains("newest .txt file"));
@@ -284,7 +285,7 @@ private slots:
         const QVariantMap r2 = settings_->writeReport("redact", {{"url", "https://rr1.googlevideo.com/videoplayback?sig=abc"},
                                                                    {"header", "Cookie: SAPISID=secret123"}});
         QFile f2(r2.value("path").toString());
-        QVERIFY(f2.open(QIODevice::ReadOnly));
+        QVERIFY(f2.open(QIODevice::ReadOnly | QIODevice::Text));
         const QString text2 = QString::fromUtf8(f2.readAll());
         QVERIFY2(!text2.contains("secret123") && !text2.contains("googlevideo.com/videoplayback"), qPrintable(text2));
         QVERIFY(text.contains("cause: dropped\n"));

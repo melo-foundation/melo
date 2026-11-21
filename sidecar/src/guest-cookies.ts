@@ -1,5 +1,5 @@
 import { dataDir } from "./env";
-import { join } from "path";
+import { join, win32 } from "path";
 import { readFileSync, writeFileSync, unlinkSync, existsSync, mkdirSync, renameSync, cpSync, readdirSync, chmodSync, openSync, closeSync, constants as fsc } from "fs";
 import { spawn, spawnSync, type ChildProcess } from "child_process";
 import { Socket } from "net";
@@ -370,26 +370,24 @@ export function parseNetscapeCookies(raw: string): GuestCookie[] {
   return cookies;
 }
 
-/**
- * Find Chrome executable on Windows.
- */
-function findChromeExe(): string | null {
-  if (process.platform !== "win32") return null;
-  const candidates = [
-    join(process.env.LOCALAPPDATA || "", "Google", "Chrome", "Application", "chrome.exe"),
-    join(process.env.PROGRAMFILES || "", "Google", "Chrome", "Application", "chrome.exe"),
-    join(process.env["PROGRAMFILES(X86)"] || "", "Google", "Chrome", "Application", "chrome.exe"),
-  ];
-  return candidates.find((p) => existsSync(p)) || null;
-}
+// Where each Chromium browser keeps its program and its user data on Windows
+const CHROMIUM_WIN: Record<string, { app: string[]; data: string[] }> = {
+  chrome: { app: ["Google", "Chrome", "Application", "chrome.exe"], data: ["Google", "Chrome", "User Data"] },
+  edge: { app: ["Microsoft", "Edge", "Application", "msedge.exe"], data: ["Microsoft", "Edge", "User Data"] },
+  brave: { app: ["BraveSoftware", "Brave-Browser", "Application", "brave.exe"], data: ["BraveSoftware", "Brave-Browser", "User Data"] },
+  chromium: { app: ["Chromium", "Application", "chrome.exe"], data: ["Chromium", "User Data"] },
+};
 
-/**
- * Find Chrome's default user data directory on Windows.
- */
-function findChromeDataDir(): string | null {
-  if (process.platform !== "win32") return null;
-  const dir = join(process.env.LOCALAPPDATA || "", "Google", "Chrome", "User Data");
-  return existsSync(dir) ? dir : null;
+/** A Chromium browser's program and user data folder on Windows; null where absent. */
+export function chromiumOnWindows(browser: string, env: Record<string, string | undefined> = process.env,
+                                  exists: (p: string) => boolean = existsSync): { exe: string | null; dataDir: string | null } {
+  const at = CHROMIUM_WIN[browser.toLowerCase()];
+  if (!at) return { exe: null, dataDir: null };
+  const local = env.LOCALAPPDATA || "";
+  const roots = [local, env.PROGRAMFILES || "", env["PROGRAMFILES(X86)"] || ""].filter(Boolean);
+  const exe = roots.map((r) => win32.join(r, ...at.app)).find((p) => exists(p)) ?? null;
+  const data = local ? win32.join(local, ...at.data) : "";
+  return { exe, dataDir: data && exists(data) ? data : null };
 }
 
 /** Splits CDP pipe traffic into messages: each is JSON ended by a NUL. */
@@ -412,7 +410,7 @@ async function endChrome(child: ChildProcess, send: (msg: object) => void): Prom
   try { send({ id: 2, method: "Browser.close" }); } catch { /* pipe gone */ }
   if (await exited(child, 5000)) return;
   if (process.platform === "win32" && child.pid !== undefined)
-    spawn("taskkill", ["/pid", String(child.pid), "/T", "/F"], { stdio: "ignore" });
+    spawn("taskkill", ["/pid", String(child.pid), "/T", "/F"], { stdio: "ignore", windowsHide: true });
   else child.kill("SIGKILL");
   await exited(child, 3000);
 }
@@ -422,8 +420,9 @@ async function endChrome(child: ChildProcess, send: (msg: object) => void): Prom
  * temp copy of the profile, asked Storage.getCookies over --remote-debugging-pipe
  * (fd 3 in, fd 4 out). A pipe, not a port: no other process can ask it.
  */
-export async function readChromeCookies(chromeExe: string, chromeDataDir: string, timeoutMs = 20000): Promise<any[]> {
-  assertBrowserAllowed("chrome");
+export async function readChromeCookies(chromeExe: string, chromeDataDir: string, timeoutMs = 20000,
+                                        browser = "chrome"): Promise<any[]> {
+  assertBrowserAllowed(browser);
   const tmpDir = makeTempDir("melo-chrome-");
   let chrome: ChildProcess | null = null;
   let send: (msg: object) => void = () => {};
@@ -450,7 +449,7 @@ export async function readChromeCookies(chromeExe: string, chromeDataDir: string
       "--disable-extensions",
       "--disable-sync",
       "about:blank",
-    ], { stdio: ["ignore", "ignore", "ignore", "pipe", "pipe"] });
+    ], { stdio: ["ignore", "ignore", "ignore", "pipe", "pipe"], windowsHide: true });
     chrome = proc;
     trackChild(proc);   // quitting melo mid-import ends it too
     const toChrome = proc.stdio[3] as Writable;
@@ -487,19 +486,18 @@ export async function readChromeCookies(chromeExe: string, chromeDataDir: string
   }
 }
 
-/** Chrome's YouTube cookies on Windows, past App-Bound Encryption, into `profile`. */
-async function importChromeViaCDP(profile: string): Promise<number> {
-  assertBrowserAllowed("chrome");
-  const chromeExe = findChromeExe();
-  if (!chromeExe) throw new Error("Chrome not found");
-  const chromeDataDir = findChromeDataDir();
-  if (!chromeDataDir) throw new Error("Chrome user data not found");
+/** A Chromium browser's YouTube cookies on Windows, past App-Bound Encryption, into `profile`. */
+async function importChromiumViaCDP(browser: string, profile: string): Promise<number> {
+  assertBrowserAllowed(browser);
+  const { exe, dataDir } = chromiumOnWindows(browser);
+  if (!exe) throw new Error(`${browser} not found`);
+  if (!dataDir) throw new Error(`${browser} user data not found`);
 
-  const ytCookies = fromCdpCookies(await readChromeCookies(chromeExe, chromeDataDir));
-  assertBrowserAllowed("chrome");   // turned off while Chrome was asked
+  const ytCookies = fromCdpCookies(await readChromeCookies(exe, dataDir, 20000, browser));
+  assertBrowserAllowed(browser);   // turned off while the browser was asked
   if (ytCookies.length > 0) {
     mergeGuestCookies(profile, ytCookies);
-    console.log(`[guest-cookies:${profile}] Imported ${ytCookies.length} cookies from Chrome via CDP`);
+    console.log(`[guest-cookies:${profile}] Imported ${ytCookies.length} cookies from ${browser} via CDP`);
   }
   return ytCookies.length;
 }
@@ -558,7 +556,7 @@ export function useFifoForTest(on: boolean): void { fifoAllowed = on; }
 /** Makes `path` a 0600 FIFO. False where there is none (Windows) or it failed. */
 export function makeFifo(path: string): boolean {
   if (process.platform === "win32") return false;
-  try { return spawnSync("mkfifo", ["-m", "600", path], { stdio: "ignore" }).status === 0; }
+  try { return spawnSync("mkfifo", ["-m", "600", path], { stdio: "ignore", windowsHide: true }).status === 0; }
   catch { return false; }
 }
 
@@ -594,6 +592,15 @@ export async function readThroughFifo(path: string, run: () => Promise<unknown>)
 // KeyringError.
 export async function dumpBrowserCookies(browser: string): Promise<GuestCookie[]> {
   assertBrowserAllowed(browser);
+  // yt-dlp cannot decrypt these (App-Bound Encryption): the browser reads them itself
+  if (process.platform === "win32" && isChromium(browser) && chromiumCdp) {
+    const { exe, dataDir: dir } = chromiumOnWindows(browser);
+    if (exe && dir) {
+      const got = fromCdpCookies(await readChromeCookies(exe, dir, 20000, browser.toLowerCase()));
+      assertBrowserAllowed(browser);
+      return got;
+    }
+  }
   // Firefox read here: yt-dlp mixes in every container's and embed's copy
   if (browser === "firefox" && firefoxDirect && canReadFirefox()) {
     const db = newestFirefoxCookieDb(firefoxRoots());
@@ -654,11 +661,11 @@ export async function importBrowserCookies(browser: string, profile: string): Pr
   } catch (e: any) {
     const stderr = e?.stderr || String(e);
     if (stderr.includes("Failed to decrypt with DPAPI")) {
-      // Chrome on Windows: App-Bound Encryption blocks yt-dlp.
-      // Try extracting via CDP (let Chrome itself decrypt).
-      if (process.platform === "win32" && browser.toLowerCase().startsWith("chrome")) {
-        console.log("[guest-cookies] DPAPI failed, trying Chrome CDP fallback...");
-        return importChromeViaCDP(profile);
+      // Chromium browsers on Windows: App-Bound Encryption blocks yt-dlp;
+      // the browser itself decrypts over CDP.
+      if (process.platform === "win32" && isChromium(browser)) {
+        console.log(`[guest-cookies] DPAPI failed, trying ${browser} over CDP...`);
+        return importChromiumViaCDP(browser.toLowerCase(), profile);
       }
       throw new Error("Failed to decrypt with DPAPI");
     }
@@ -700,6 +707,51 @@ export async function getGuestCookies(profile: string): Promise<Cookie[]> {
 /** Content last written per profile, so an unchanged store skips the write. */
 const lastWritten = new Map<string, string>();
 
+function netscapeBody(cookies: GuestCookie[]): string {
+  const lines = ["# Netscape HTTP Cookie File"];
+  for (const c of cookies) {
+    const flag = c.domain.startsWith(".") ? "TRUE" : "FALSE";
+    const secureTxt = c.secure ? "TRUE" : "FALSE";
+    lines.push(`${c.domain}\t${flag}\t${c.path}\t${secureTxt}\t${c.expiry}\t${c.name}\t${c.value}`);
+  }
+  return lines.join("\n") + "\n";
+}
+
+// A Chromium browser's YouTube cookies on Windows, for yt-dlp: its own
+// --cookies-from-browser cannot decrypt them (App-Bound Encryption). Read by
+// the browser over CDP once and again after this long, kept beside the guest
+// profiles in melo's data folder.
+const BROWSER_JAR_MS = 30 * 60 * 1000;
+const browserJars = new Map<string, { at: number; body: string }>();
+function browserJarPath(browser: string): string {
+  return join(dataDir(), "browser-cookies", `${browser.toLowerCase().replace(/[^a-z]/g, "")}.txt`);
+}
+
+/** The browser's YouTube cookies as a Netscape file for yt-dlp's --cookies. */
+export async function writeBrowserCookieFile(browser: string): Promise<string> {
+  assertBrowserAllowed(browser);
+  let jar = browserJars.get(browser);
+  if (!jar || Date.now() - jar.at > BROWSER_JAR_MS) {
+    jar = { at: Date.now(), body: netscapeBody(await dumpBrowserCookies(browser)) };
+    assertBrowserAllowed(browser);   // turned off while the browser was asked
+    browserJars.set(browser, jar);
+  }
+  const path = browserJarPath(browser);
+  if (!(existsSync(path) && readFileSync(path, "utf8") === jar.body)) {
+    mkdirSync(join(dataDir(), "browser-cookies"), { recursive: true, mode: 0o700 });
+    writeFileSync(path, jar.body, { mode: 0o600 });
+    tighten(path);
+  }
+  return path;
+}
+
+/** Forgets a browser's jar, or every one: the next run asks the browser again. */
+export function dropBrowserCookieFile(browser?: string): void {
+  const names = browser ? [browser] : [...browserJars.keys()];
+  if (!browser) browserJars.clear(); else browserJars.delete(browser);
+  for (const b of names) { try { unlinkSync(browserJarPath(b)); } catch { /* none */ } }
+}
+
 export async function writeNetscapeCookieFile(profile: string): Promise<string> {
   checkProfileName(profile);
   let stored = loadGuestCookies(profile);
@@ -707,15 +759,8 @@ export async function writeNetscapeCookieFile(profile: string): Promise<string> 
     stored = saveFreshGuest(profile, await fetchGuestCookies());
   }
 
-  const lines = ["# Netscape HTTP Cookie File"];
-  for (const c of stored) {
-    const flag = c.domain.startsWith(".") ? "TRUE" : "FALSE";
-    const secureTxt = c.secure ? "TRUE" : "FALSE";
-    lines.push(`${c.domain}\t${flag}\t${c.path}\t${secureTxt}\t${c.expiry}\t${c.name}\t${c.value}`);
-  }
-
   const path = cookiesTxtPath(profile);
-  const body = lines.join("\n") + "\n";
+  const body = netscapeBody(stored);
   // Called on EVERY stream resolve, on the path the player is waiting on.
   // The store usually hasn't changed between tracks, so skip the write when
   // the file already holds exactly this content.

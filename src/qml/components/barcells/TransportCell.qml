@@ -10,9 +10,9 @@ TransportButton {
     // saying.
     disc: host.type === "playdisc" || host.doc.disc === true
     role: Theme.lookRole(host.doc.face) || "accent"
-    // a bare inline face's hover is drawn under <key>Hover; its press takes the hover
+    // a face without faceHover hovers as hoverOf says; an inline one presses on its hover
     readonly property bool inlineFace: role.charAt(0) === "~"
-    hoverRole: host.doc.faceHover ? Theme.lookRole(host.doc.faceHover) : role + "Hover"
+    hoverRole: host.doc.faceHover ? Theme.lookRole(host.doc.faceHover) : hoverOf(role)
     pressRole: host.doc.facePress ? Theme.lookRole(host.doc.facePress) : inlineFace ? hoverRole : pressOf(role)
     glyphInk: Theme.lookRole(host.doc.glyphInk)
     size: Theme.ctl(host.doc.size || 28)

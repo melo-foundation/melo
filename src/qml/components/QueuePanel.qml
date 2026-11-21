@@ -17,6 +17,9 @@ Rectangle {
     property bool mainWindow: false
     function ins(side) { return mainWindow ? Theme.mainInset("panel", side) : Theme.inset("panel", side) }
     readonly property real gutter: mainWindow ? Theme.mainScrollGutter : Theme.scrollGutter
+    // what the window's shape covers on the right: the grounds run under it,
+    // the tabs, buttons, rows and scrollbar stop short of it
+    property real cutRight: 0
 
     // A row sits closer in than the header does (6 against the header's 12)
     // because its thumbnail carries an edge of its own. It keeps that half
@@ -121,6 +124,7 @@ Rectangle {
             Row {
                 id: qtabs
                 anchors.fill: parent
+                anchors.rightMargin: panel.cutRight
                 // underlined tabs share the strip; filled ones and pills sit
                 // at their own width from the left, segments on their track
                 readonly property bool full: Theme.pageTabs === "underline"
@@ -164,7 +168,7 @@ Rectangle {
             }
             Row {
                 anchors.right: parent.right
-                anchors.rightMargin: panel.ins("right")
+                anchors.rightMargin: panel.ins("right") + panel.cutRight
                 anchors.verticalCenter: parent.verticalCenter
                 spacing: Theme.gap(8)
                 Skeleton {
@@ -203,7 +207,7 @@ Rectangle {
             Flickable {
                 id: chipFlick
                 anchors.fill: parent
-                anchors.leftMargin: panel.ins("left"); anchors.rightMargin: panel.ins("right")
+                anchors.leftMargin: panel.ins("left"); anchors.rightMargin: panel.ins("right") + panel.cutRight
                 contentWidth: chipRow.width + 2 * chipTrack.pad
                 contentHeight: height
                 flickableDirection: Flickable.HorizontalFlick
@@ -241,7 +245,7 @@ Rectangle {
         ListView {
             id: list
             QQC.ScrollBar.vertical: listBar
-            width: parent.width
+            width: parent.width - panel.cutRight
             height: parent.height - y
             clip: true
             model: panel.queueMode ? Queue : Suggestions
@@ -662,8 +666,8 @@ Rectangle {
             }
         }
     }
-    // the Column sits at the panel's origin, so the list's y is the panel's
-    MScrollBar { id: listBar; scroller: list; mainWindow: panel.mainWindow
+    // the Column sits at the panel's origin, so the list's x and y are the panel's
+    MScrollBar { id: listBar; scroller: list; edge: list; mainWindow: panel.mainWindow
                  readonly property string themeScope: "queue.scrollbar"
                  readonly property string themeLabel: "Queue scrollbar" }
     // MELO_GEOM_DEBUG: right edges in window coordinates, for the per-frame trace

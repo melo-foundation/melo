@@ -85,6 +85,9 @@ private slots:
         QVERIFY(p);
         QCOMPARE(p->source(), QUrl::fromLocalFile(path).toString());
         QSignalSpy spy(p, &AnimatedPicture::sourceChanged);
+        // Windows sees a rewrite only as a later modification time, which moves
+        // once per clock tick (15.6 ms)
+        QTest::qSleep(50);
         img.fill(Qt::blue);
         QFile::remove(path);
         QVERIFY(img.save(path));

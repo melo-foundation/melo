@@ -76,6 +76,16 @@ Item {
     property string continuation: ""
     property string homeError: ""
     property bool loadedOnce: false
+    // the log says how Home ended; MELO_SMOKE_HOME quits on it (CI)
+    readonly property bool homeShown: loadedOnce && !loadingMain && !loadingChip && homeError === ""
+                                      && (recModel.count > 0 || sections.length > 0)
+    function homeLog(line) {
+        if (typeof WindowCtl !== "undefined") WindowCtl.logLine("[home] " + line)
+        if (typeof MELO_SMOKE_HOME !== "undefined" && MELO_SMOKE_HOME) Qt.callLater(Qt.quit)
+    }
+    onHomeShownChanged: if (homeShown) homeLog("loaded: " + (sections.length ? sections.length + " shelves" : recModel.count + " cards"))
+    onHomeErrorChanged: if (homeError.length) homeLog("failed: " + homeError)
+    onEmptyNowChanged: if (emptyNow) homeLog("empty: " + emptyNow.line)
     // Whether the CURRENT identity is signed in, as AccountStore holds it.
     // Account-only rows and the paused-history empty state need it.
     property bool signedIn: Likes.signedIn

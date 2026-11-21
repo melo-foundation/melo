@@ -191,6 +191,10 @@ describe("browser names and switches", () => {
 
 // Upgrading keeps the browser already in use; every other starts off.
 describe("browser access from before it was asked", () => {
+  // defaultSettings names the download folder, so it needs an env of its own
+  const root = mkdtempSync(join(tmpdir(), "melo-access-saved-"));
+  beforeAll(() => setEnv({ dataDir: root, musicDir: root, ytdlpPath: "", osPrefersDark: false, appVersion: "t" } as any));
+  afterAll(() => rmSync(root, { recursive: true, force: true }));
   it("a browser account keeps its browser", () => {
     expect(fromSaved({ cookieSource: "browser", browser: "chrome" }).browserAccess).toEqual({ chrome: true });
   });

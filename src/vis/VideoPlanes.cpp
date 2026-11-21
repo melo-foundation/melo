@@ -64,13 +64,88 @@ const char* videoPlanesUnusable(QQuickWindow* w) {
     return nullptr;
 }
 
+VideoPlanesShaderFiles& videoPlanesShaderFiles() {
+    static VideoPlanesShaderFiles files{QStringLiteral(":/melo/shaders/videoplanes.vert.qsb"),
+                                        QStringLiteral(":/melo/shaders/videoplanes_nv12.frag.qsb"),
+                                        QStringLiteral(":/melo/shaders/videoplanes_i420.frag.qsb")};
+    return files;
+}
+
+namespace {
+
+QShader loadShader(const QString& file) {
+    QFile f(file);
+    return f.open(QIODevice::ReadOnly) ? QShader::fromSerialized(f.readAll()) : QShader();
+}
+
+// The material's pipeline against a 1x1 target: the program links (or not) here,
+// once, instead of failing in the scene graph on every frame.
+const char* tryPipeline(QRhi* rhi, VideoFormat format) {
+    const VideoPlanesShaderFiles& files = videoPlanesShaderFiles();
+    const QShader vs = loadShader(files.vert);
+    const QShader fs = loadShader(format == VideoFormat::NV12 ? files.nv12 : files.i420);
+    if (!vs.isValid() || !fs.isValid()) return "shader missing";
+    const QList<QShaderDescription::UniformBlock> blocks = fs.description().uniformBlocks();
+    const int ubSize = blocks.isEmpty() ? 16 : blocks.first().size;
+
+    std::unique_ptr<QRhiTexture> target(rhi->newTexture(QRhiTexture::RGBA8, QSize(1, 1), 1, QRhiTexture::RenderTarget));
+    std::unique_ptr<QRhiTexture> plane(rhi->newTexture(QRhiTexture::R8, QSize(1, 1)));
+    std::unique_ptr<QRhiSampler> sampler(rhi->newSampler(QRhiSampler::Linear, QRhiSampler::Linear, QRhiSampler::None,
+                                                         QRhiSampler::ClampToEdge, QRhiSampler::ClampToEdge));
+    std::unique_ptr<QRhiBuffer> ubuf(rhi->newBuffer(QRhiBuffer::Dynamic, QRhiBuffer::UniformBuffer, quint32(ubSize)));
+    if (!target->create() || !plane->create() || !sampler->create() || !ubuf->create()) return "no resources";
+    std::unique_ptr<QRhiTextureRenderTarget> rt(rhi->newTextureRenderTarget({target.get()}));
+    std::unique_ptr<QRhiRenderPassDescriptor> rp(rt->newCompatibleRenderPassDescriptor());
+    rt->setRenderPassDescriptor(rp.get());
+    std::unique_ptr<QRhiShaderResourceBindings> srb(rhi->newShaderResourceBindings());
+    QVarLengthArray<QRhiShaderResourceBinding, 6> bindings;
+    bindings.append(QRhiShaderResourceBinding::uniformBuffer(
+        0, QRhiShaderResourceBinding::VertexStage | QRhiShaderResourceBinding::FragmentStage, ubuf.get()));
+    for (const auto& s : fs.description().combinedImageSamplers())
+        bindings.append(QRhiShaderResourceBinding::sampledTexture(
+            s.binding, QRhiShaderResourceBinding::FragmentStage, plane.get(), sampler.get()));
+    srb->setBindings(bindings.cbegin(), bindings.cend());
+    std::unique_ptr<QRhiGraphicsPipeline> ps(rhi->newGraphicsPipeline());
+    ps->setShaderStages({{QRhiShaderStage::Vertex, vs}, {QRhiShaderStage::Fragment, fs}});
+    QRhiVertexInputLayout layout;   // QSGGeometry::defaultAttributes_TexturedPoint2D()
+    layout.setBindings({{quint32(4 * sizeof(float))}});
+    layout.setAttributes({{0, 0, QRhiVertexInputAttribute::Float2, 0},
+                          {0, 1, QRhiVertexInputAttribute::Float2, quint32(2 * sizeof(float))}});
+    ps->setVertexInputLayout(layout);
+    ps->setTopology(QRhiGraphicsPipeline::TriangleStrip);
+    ps->setShaderResourceBindings(srb.get());
+    ps->setRenderPassDescriptor(rp.get());
+    const char* why = !rt->create() ? "no render target" : !srb->create() ? "no bindings"
+                    : !ps->create() ? "pipeline failed" : nullptr;
+    ps.reset(); srb.reset(); rt.reset(); rp.reset();
+    return why;
+}
+
+}  // namespace
+
+bool videoPlanesBuild(QQuickWindow* w, VideoFormat format) {
+    QRhi* rhi = w ? w->rhi() : nullptr;
+    if (!rhi || format == VideoFormat::RGBA) return false;
+    // per RHI: bit 0 tried, bit 1 builds; NV12 in the low pair, I420 in the next
+    static QHash<QRhi*, int> verdicts;
+    const int shift = format == VideoFormat::NV12 ? 0 : 2;
+    int& v = verdicts[rhi];
+    if (!(v >> shift & 1)) {
+        const char* why = tryPipeline(rhi, format);
+        v |= (why ? 1 : 3) << shift;
+        if (why)
+            std::fprintf(stderr, "[video] planes %s do not draw on %s (%s): RGBA from here\n",
+                         format == VideoFormat::NV12 ? "NV12" : "I420", rhi->backendName(), why);
+    }
+    return v >> shift & 2;
+}
+
 class VideoPlanesShader : public QSGMaterialShader {
 public:
     explicit VideoPlanesShader(VideoFormat f) {
-        setShaderFileName(VertexStage, QStringLiteral(":/melo/shaders/videoplanes.vert.qsb"));
-        setShaderFileName(FragmentStage, f == VideoFormat::NV12
-            ? QStringLiteral(":/melo/shaders/videoplanes_nv12.frag.qsb")
-            : QStringLiteral(":/melo/shaders/videoplanes_i420.frag.qsb"));
+        const VideoPlanesShaderFiles& files = videoPlanesShaderFiles();
+        setShaderFileName(VertexStage, files.vert);
+        setShaderFileName(FragmentStage, f == VideoFormat::NV12 ? files.nv12 : files.i420);
     }
 
     // The upload happens once a frame, where the render state hands out the update batch.

@@ -170,7 +170,8 @@ MeloWindow {
                 objectName: "updateMain"
                 visible: unw.upd !== null && ((unw.offer && unw.upd.canUpdate) || unw.phase === "ready"
                                               || unw.phase === "failed")
-                label: unw.phase === "ready" ? "Restart" : unw.phase === "failed" ? "Try again" : "Update"
+                label: unw.phase === "ready" ? "Restart" : unw.phase === "failed" ? "Try again"
+                     : unw.upd && unw.upd.opensPage === true ? "Download" : "Update"
                 accent: true
                 // as the error bars' main button: words that read on any accent
                 labelColor: ErrorUi.inkOn(Theme.accent)

@@ -220,6 +220,7 @@ public:
     Q_INVOKABLE QVariantMap layoutDoc(const QString& id) const;
     Q_INVOKABLE QString saveLayoutDoc(const QVariantMap& doc, const QString& name);   // a new custom layout
     Q_INVOKABLE void setLayoutDoc(const QString& id, const QVariantMap& doc);         // rewrite a custom one
+    QString addLayout(const QJsonObject& doc, const QString& name, int format);       // saveLayoutDoc, from a source of that format
     Q_INVOKABLE QString forkLayout(const QString& id, const QString& name);           // a copy, custom
     Q_INVOKABLE bool isBuiltInLayout(const QString& id) const;
     bool anyLayoutOverride() const;
@@ -626,7 +627,7 @@ private:
     QStringList inlineIds_;
     QVariant inlineOver_;
     quint64 inlineGen_ = ~quint64(0);
-    QHash<QString, QString> inlineHovers_;   // a bare inline face's derived hover key -> the face's key
+    QHash<QString, QString> inlineHovers_;   // a face's derived hover key (~<face>Hover) -> the face's key
     void deriveInlineHovers(QVariantMap& drawn) const;
     QJsonObject inlineDocs_;   // the three slots' documents previewInline_ was registered over
     QJsonObject withInline(QJsonObject raw) const;

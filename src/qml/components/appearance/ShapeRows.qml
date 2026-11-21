@@ -64,7 +64,7 @@ Column {
     Connections {
         target: typeof Portal !== "undefined" ? Portal : null
         function onPicked(tag, paths) {
-            if (tag === "shape-image" && paths.length && sr.kind === "image") sr.withKey("image", "file://" + paths[0])
+            if (tag === "shape-image" && paths.length && sr.kind === "image") sr.withKey("image", WindowCtl.fileUrl(paths[0]))
         }
     }
 

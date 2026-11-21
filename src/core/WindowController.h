@@ -2,12 +2,16 @@
 #include <QColor>
 #include <cstdio>
 #include <QCursor>
+#include "FileUrl.h"
 #include "FrameHold.h"
 #include "HeapTrim.h"
 #include <QEvent>
 #include <QGuiApplication>
 #include <QObject>
 #include <QQuickWindow>
+#ifdef Q_OS_WIN
+#include <QQuickItem>
+#endif
 #include <QHash>
 #include <QSet>
 #include <QSize>
@@ -146,6 +150,16 @@ class WindowController : public QObject {
     // KWin scripting only (Plasma 6, Wayland or X11); MELO_NO_PLACEMENT=1 forces
     // it off. Fixed for the session.
     Q_PROPERTY(bool canPlaceWindows READ canPlaceWindows CONSTANT)
+#ifdef Q_OS_WIN
+    // The corner radius Windows draws on a system-framed window: 8 on 11, 0 on 10.
+    Q_PROPERTY(int systemCornerRadius READ systemCornerRadius CONSTANT)
+    // setSystemFrame does anything: off with MELO_WIN_OFF=frame
+    Q_PROPERTY(bool systemFrame READ systemFrame CONSTANT)
+    // The maximize button setSystemFrame hands to Windows: 0 idle, 1 hovered, 2 pressed.
+    Q_PROPERTY(int maximizeButtonState READ maximizeButtonState NOTIFY maximizeButtonStateChanged)
+    // the window a mini/full switch keeps shown until the other is on screen: "melo", "melo-mini" or ""
+    Q_PROPERTY(QString heldWindow READ heldWindow NOTIFY heldWindowChanged)
+#endif
     // anyWindowShown, live: false while every melo window is minimised, on
     // another desktop, behind the lock screen or parked at opacity 0.
     Q_PROPERTY(bool anyShown READ anyShown NOTIFY anyShownChanged)
@@ -206,6 +220,8 @@ public:
     // desktop integration, same as the rest of this object: QML has no
     // clipboard type of its own
     Q_INVOKABLE void copyToClipboard(const QString& text);
+    // a local path as a file URL: "file://" + path makes a drive letter the host on Windows
+    Q_INVOKABLE QString fileUrl(const QString& path) const { return meloFileUrl(path); }
     // the file manager on `path`'s folder with the file selected (FileManager1
     // ShowItems, as Firefox and Chromium do), else the folder
     Q_INVOKABLE void showFile(const QString& path);
@@ -377,11 +393,33 @@ public:
 #ifdef Q_OS_WIN
     // Windows Transparency effects is off
     bool osReducedTransparency() const;
+    // A frameless window that snaps, maximizes and casts a shadow as a framed one:
+    // Windows' frame with no visible part. `maxButton` takes the system maximize
+    // button's place (Snap Layouts); `round` asks for Windows 11's corners.
+    Q_INVOKABLE void setSystemFrame(QQuickWindow* win, QQuickItem* maxButton, bool round);
+    // What setBlurBehind shows: "acrylic" or "mica", tinted dark or light.
+    Q_INVOKABLE void setBackdropStyle(const QString& material, bool dark);
+    int systemCornerRadius() const;
+    bool systemFrame() const;
+    // MELO_WIN_OFF names this part of the Windows window work
+    Q_INVOKABLE bool windowsPartOff(const QString& part) const;
+    // MELO_GEOM_DEBUG: a mini/full switch's events until 1 s after, then whether a window covered it
+    Q_INVOKABLE void switchLogBegin();
+    Q_INVOKABLE void switchNote(const QString& text);
+    QString heldWindow() const;
+    int maximizeButtonState() const { return maxButtonState_; }
+    void setMaximizeButtonState(int s) {
+        if (s == maxButtonState_) return;
+        maxButtonState_ = s;
+        emit maximizeButtonStateChanged();
+    }
 #endif
 
 signals:
 #ifdef Q_OS_WIN
     void osReducedTransparencyChanged(bool reduced);
+    void maximizeButtonStateChanged();
+    void heldWindowChanged();
 #endif
     void appActiveChanged();
     void dprGenerationChanged();
@@ -502,5 +540,6 @@ private:
     // Win32 backend state (populated in WindowController_win.cpp)
     void* mainHwnd_ = nullptr;   // HWND, kept as void* to avoid <windows.h> in the header
     void* miniHwnd_ = nullptr;
+    int maxButtonState_ = 0;
 #endif
 };

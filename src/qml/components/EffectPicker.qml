@@ -227,5 +227,5 @@ Item {
             }
         }
     }
-    Shortcut { sequence: "Escape"; enabled: ep.visible; onActivated: ep.reject() }
+    Shortcut { sequence: "Escape"; enabled: ep.visible && ep.Window.window !== null && ep.Window.window.contentItem.focus; onActivated: ep.reject() }
 }

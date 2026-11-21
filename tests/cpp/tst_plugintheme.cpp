@@ -48,8 +48,10 @@ private slots:
         MeloUiThemeFeed feed;
         engine.rootContext()->setContextProperty("Feed", &feed);
         QQmlComponent c(&engine);
-        c.setData(QByteArray("import QtQuick\nimport \"file://" MELO_SOURCE_DIR "/src/qml/components\"\n"
-                             "PluginThemePublisher { feed: Feed }\n"), QUrl("file://" MELO_SOURCE_DIR "/src/qml/inline.qml"));
+        // fromLocalFile: "file://" + "C:/..." makes the drive letter the host
+        const QString components = QUrl::fromLocalFile(QStringLiteral(MELO_SOURCE_DIR "/src/qml/components")).toString();
+        c.setData(("import QtQuick\nimport \"" + components + "\"\nPluginThemePublisher { feed: Feed }\n").toUtf8(),
+                  QUrl::fromLocalFile(QStringLiteral(MELO_SOURCE_DIR "/src/qml/inline.qml")));
         std::unique_ptr<QObject> pub(c.create());
         QVERIFY2(pub, qPrintable(c.errorString()));
 

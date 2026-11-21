@@ -137,7 +137,9 @@ Window {
     visible: true
     color: "transparent"
     title: "melo"
+    // Windows: the system menu (Alt+Space) offers Minimise and Maximise
     flags: Qt.Window | Qt.FramelessWindowHint
+           | (Qt.platform.os === "windows" ? Qt.WindowSystemMenuHint | Qt.WindowMinMaxButtonsHint : 0)
 
     // Mini bar height; the bar is furniture and scales with the UI. The mini
     // window is exactly its bar, one height per layout: a height that followed the
@@ -154,6 +156,12 @@ Window {
     readonly property int cornerRadius:
         root.visibility === Window.Maximized || root.visibility === Window.FullScreen
             ? 0 : Theme.windowRadius
+    // Windows draws the corners (Theme.systemCornerRadius): rounded where the theme rounds
+    readonly property bool sysCorners: Qt.platform.os === "windows" && typeof WindowCtl !== "undefined"
+                                       && WindowCtl.systemFrame
+    readonly property bool sysRound: Theme.themeWindowRadius > 0 || Theme.themeWindowRadiusBottom > 0
+    onSysRoundChanged: applySystemFrame()
+    function applySystemFrame() { if (sysCorners) WindowCtl.setSystemFrame(root, mainTitle.maximizeButton, sysRound) }
     // The top corners as they are drawn. The title bar is what fills them, and
     // a rounded rectangle's corner can be no more than half its height: a 24px
     // bar under a 16px radius draws 12. An outline or a ground at the full
@@ -169,6 +177,7 @@ Window {
     // its widths; with the title in the frame the title bar spans the band's
     // top and sides, and the band starts under it.
     readonly property bool isX11: Qt.platform.pluginName === "xcb"
+    readonly property bool isWindows: Qt.platform.os === "windows"
     readonly property bool frameOff: (root.visibility === Window.Maximized || root.visibility === Window.FullScreen)
                                      && !Theme.borderMaximized
     readonly property real frL: frameOff ? 0 : Theme.borderLeft
@@ -346,6 +355,16 @@ Window {
     readonly property bool layoutRecording: layoutRestored && !quitting
     onClosing: quitting = true
     Connections { target: Qt.application; function onAboutToQuit() { root.quitting = true } }
+    // Windows: closing main or the bar quits, as on Linux. The bar has no transient
+    // parent there, so Qt would keep melo running with it alone.
+    Connections {
+        target: root.isWindows ? root : null
+        function onClosing() { Qt.callLater(Qt.quit) }
+    }
+    Connections {
+        target: root.isWindows ? miniWin : null
+        function onClosing() { root.quitting = true; Qt.callLater(Qt.quit) }
+    }
     // KWin can place the bar only once it has a frame
     property bool miniFramed: false
     property bool restoreWaitsForMini: false
@@ -598,15 +617,30 @@ Window {
     // Two client windows cannot swap opacity atomically (a 1-frame gap or double),
     // so with KWin, visibility is per-window opacity for both windows in one
     // script execution and QML opacity carries only the hover fade. Without KWin,
-    // QML opacity gates it and the 1-frame seam returns.
+    // QML opacity gates it and the 1-frame seam returns. Windows swaps by DWM cloak.
     property bool kwinSwap: true
+    // off for the session if WindowCtl.setWindowOpacities refuses
+    property bool cloakSwap: isWindows
+    readonly property bool windowSwap: kwinSwap || cloakSwap
     readonly property real _r: ready ? 1 : 0   // startup position gate
-    readonly property real fullContentOpacity: ((kwinSwap || !miniPlayer) && !restoringMini ? hoverFade : 0) * _r
+    readonly property real fullContentOpacity: ((windowSwap || !miniPlayer) && !restoringMini ? hoverFade : 0) * _r
     readonly property real fullBaseOpacity: fullContentOpacity
-    readonly property real miniContentOpacity: ((kwinSwap || miniPlayer) ? miniHoverFade : 0) * _r
-    readonly property bool fullBarVisible: !miniPlayer || toggling
+    readonly property real miniContentOpacity: ((windowSwap || miniPlayer) ? miniHoverFade : 0) * _r
+    // Windows: the window going out of a switch keeps its content until it is hidden
+    readonly property string heldOut: !isWindows || typeof WindowCtl === "undefined" || WindowCtl.heldWindow === undefined ? ""
+                                      : WindowCtl.heldWindow !== "" ? WindowCtl.heldWindow : switchingOut
+    // the window a switch is about to leave, from before the flip until its hold starts
+    property string switchingOut: ""
+    property bool activateAfterHold: false
+    function activateShown() {
+        if (!miniPlayer) root.requestActivate()
+        else if (builtinMini) miniWin.requestActivate()
+        winLog("activate " + (miniPlayer ? "mini" : "main"))
+    }
+    onHeldOutChanged: if (heldOut === "" && activateAfterHold) { activateAfterHold = false; activateShown() }
+    readonly property bool fullBarVisible: !miniPlayer || toggling || heldOut === "melo"
     // expandReveal: the bar is still on screen until main has drawn at its full-size place
-    readonly property bool miniVisible: (miniPlayer || toggling || expandReveal) && builtinMini
+    readonly property bool miniVisible: (miniPlayer || toggling || expandReveal || heldOut === "melo-mini") && builtinMini
     // main is opaque in full mode, and in mini mode while the popup is open (it
     // renders inside main); mini is opaque only in mini mode.
     // shellHidden: a plugin stands in for the compact bar. melo's window is placed
@@ -639,7 +673,7 @@ Window {
         // (see kwinSwap); they report opacity 1 while their host is active.
         if (PluginWindows)
             for (const e of PluginWindows.opacityEntries()) wins.push(e)
-        WindowCtl.setWindowOpacities(wins)
+        if (!WindowCtl.setWindowOpacities(wins)) cloakSwap = false
     }
     // Compact is first-party, so no plugin can strand the user in a presentation
     // only it could leave.
@@ -661,7 +695,12 @@ Window {
     // Click through: pointer input passes to what is behind, except over the
     // badge that turns it off. Not saved: a start is always clickable.
     property bool clickThrough: false
-    onClickThroughChanged: { updateMainInput(); syncPluginMini() }
+    onClickThroughChanged: { updateMainInput(); syncPluginMini(); syncPanelInput() }
+    // the queue, visualizer and video windows pass clicks through with the player
+    function syncPanelInput() {
+        for (const w of [queueWin, visWin, videoWin])
+            if (w.visible) WindowCtl.setInputEnabled(w, !clickThrough)
+    }
     function setInputToBadge(win, badge) {
         const p = badge.mapToItem(null, 0, 0)
         WindowCtl.setInputRegion(win, Math.round(p.x), Math.round(p.y),
@@ -672,7 +711,96 @@ Window {
     // Phase 1: resize the destination window to its target width (waking
     // content mid-resize made KWin stretch the first frame), settle 50ms
     // while the incoming side renders invisibly; Phase 2 = the flip.
-    Timer { id: toggleSettleTimer; interval: 50; onTriggered: root.completeToggle() }
+    Timer { id: toggleSettleTimer; interval: 50; onTriggered: { root.settleDone = true; root.flipWhenFramed() } }
+    // Windows: the flip uncloaks whatever the incoming window last presented, so it
+    // waits for a frame drawn since the toggle began; at most 500ms.
+    property bool settleDone: false
+    property bool incomingFramed: false
+    property double toggleStartMs: 0
+    function flipWhenFramed() {
+        if (toggling && settleDone && (incomingFramed || !cloakSwap)) completeToggle()
+    }
+    Timer {
+        id: flipCap
+        interval: 500
+        onTriggered: if (root.toggling && root.settleDone) {
+            root.winLog("no incoming frame, flipping anyway")
+            root.completeToggle()
+        }
+    }
+    Connections {
+        target: root.toggling && root.cloakSwap ? (root.miniPlayer ? root : miniWin) : null
+        function onFrameSwapped() {
+            if (root.incomingFramed) return
+            root.incomingFramed = true
+            root.flipWhenFramed()
+        }
+    }
+    // Windows, MELO_GEOM_DEBUG: every frame of both windows with where QML has them
+    function geomFrame(name, w, bar) {
+        const b = bar.mapToItem(null, 0, 0)
+        WindowCtl.logLine("[frame] " + Date.now() + " " + name + " " + w.x + "," + w.y + " " + w.width + "x" + w.height
+                          + " bar " + b.x.toFixed(2) + "," + b.y.toFixed(2) + " " + bar.width.toFixed(2) + "x" + bar.height.toFixed(2)
+                          + " dpr " + WindowCtl.dprOf(w).toFixed(3)
+                          + " frame " + root.frL + "," + root.frT + "," + root.frR + "," + root.frB
+                          + " radius " + root.cornerRadius + "/" + root.bottomCornerRadius
+                          + " fade " + root.hoverFade.toFixed(3) + "/" + root.miniHoverFade.toFixed(3)
+                          + (root.appFocused ? " focused" : "") + (root.effHovered ? " hovered" : "")
+                          + " vis " + root.visibility
+                          + (root.resizeFreeze ? " frozen" : "") + (root.sysDragging ? " dragging" : "")
+                          + (root.toggling ? " toggling" : ""))
+    }
+    Connections {
+        target: root.isWindows && MELO_GEOM_DEBUG ? root : null
+        function onResizeFreezeChanged() { root.winLog("freeze " + root.resizeFreeze) }
+        function onSysDraggingChanged() { root.winLog("dragging " + root.sysDragging) }
+    }
+    Connections {
+        target: root.isWindows && MELO_GEOM_DEBUG ? root : null
+        function onFrameSwapped() { root.geomFrame("main", root, playerBar) }
+    }
+    Connections {
+        target: root.isWindows && MELO_GEOM_DEBUG ? miniWin : null
+        function onFrameSwapped() { root.geomFrame("mini", miniWin, miniBar) }
+    }
+    // Windows log around a switch: the toggle, the flip and each window's frames until 400ms after;
+    // under MELO_GEOM_DEBUG each line also goes to the switch log
+    function winLog(text) {
+        if (!isWindows) return
+        WindowCtl.logLine("[window] " + Date.now() + " " + text)
+        if (MELO_GEOM_DEBUG) WindowCtl.switchNote(text)
+    }
+    // the bar's controls: how far the first starts from the bar's left and the last ends
+    // from its right. A walk, run once per switch under MELO_GEOM_DEBUG, never bound.
+    function barInsets(bar) {
+        let lo = Infinity, hi = -Infinity
+        const walk = (it) => {
+            if (!it || !it.visible) return
+            if (it.contentW !== undefined && it.placed === true && it.width > 0) {
+                const p = it.mapToItem(bar, 0, 0)
+                lo = Math.min(lo, p.x); hi = Math.max(hi, p.x + it.width)
+            }
+            for (const c of it.children) walk(c)
+        }
+        walk(bar)
+        return lo === Infinity ? "-" : lo.toFixed(1) + "/" + (bar.width - hi).toFixed(1)
+    }
+    Timer {
+        id: switchInsets
+        interval: 700
+        onTriggered: WindowCtl.switchNote("bar inset main=" + root.barInsets(playerBar) + " mini=" + root.barInsets(miniBar)
+                                          + " at widths " + playerBar.width + "/" + miniBar.width)
+    }
+    property bool swapFrameLog: false
+    Timer { id: swapFrameLogEnd; interval: 400; onTriggered: root.swapFrameLog = false }
+    Connections {
+        target: root.swapFrameLog ? root : null
+        function onFrameSwapped() { root.winLog("frame main") }
+    }
+    Connections {
+        target: root.swapFrameLog ? miniWin : null
+        function onFrameSwapped() { root.winLog("frame mini") }
+    }
     // The bar morphs across the toggle, played by the window being revealed
     // after the flip; waiting on the outgoing bar held the press for a third of a
     // second. The incoming bar sits quiet at the outgoing one's layout while
@@ -687,6 +815,15 @@ Window {
     function toggleMini() {
         if (toggling) return
         toggling = true
+        settleDone = false
+        incomingFramed = false
+        if (isWindows) {
+            if (MELO_GEOM_DEBUG) WindowCtl.switchLogBegin()
+            toggleStartMs = Date.now()
+            swapFrameLogEnd.stop()
+            swapFrameLog = true
+            winLog("toggle to " + (miniPlayer ? "full" : "mini") + (cloakSwap ? "" : ", cloaking off"))
+        }
         fadeSnap = true
         fadeSnapTimer.restart()
         if (!miniPlayer) {
@@ -707,6 +844,8 @@ Window {
             // full-size frames would land at the host's height.
             if (isX11 || miniQueueShown) { expandReveal = true; revealPending = true; revealReady = false; applyWindowOpacity() }
             width = miniWin.width                     // main expands at the bar's width
+            // Windows: main is placed while cloaked, so the flip shows a frame drawn at its place
+            if (cloakSwap) WindowCtl.alignForExpand(root.barH, Math.round(root.width), Math.round(root.lastFullHeight))
         }
         // Enable the incoming window's blur during the settle: KWin gates blur by
         // window opacity, so the flip reveals it with the content. Toggled at the flip
@@ -733,13 +872,20 @@ Window {
         // the flip waits only for the window move to land
         toggleSettleTimer.interval = 50
         toggleSettleTimer.restart()
+        if (cloakSwap) {
+            flipCap.restart()
+            if (miniPlayer) root.update(); else miniWin.update()
+        }
     }
     function completeToggle() {
         // collapse alignment already ran during the settle (see toggleMini);
         // expand aligns main here (its width settled over the last 50ms)
+        flipCap.stop()
+        if (isWindows) winLog("flip to " + (miniPlayer ? "full" : "mini") + " after " + (Date.now() - toggleStartMs)
+                              + "ms, incoming " + (incomingFramed ? "framed" : "not framed"))
         if (miniPlayer) {
             miniVisWanted = false
-            WindowCtl.alignForExpand(root.barH, Math.round(root.width), Math.round(root.lastFullHeight))
+            if (!cloakSwap) WindowCtl.alignForExpand(root.barH, Math.round(root.width), Math.round(root.lastFullHeight))
         }
         // Who is behind the flip now, set before the state that moves both
         // bars: the one being revealed plays the change, the one going dark
@@ -748,6 +894,7 @@ Window {
         playerBar.quiet = !miniPlayer     // collapsing: main is the one going dark
         miniBar.quiet = miniPlayer        // expanding: mini is
         const expanding = miniPlayer
+        if (isWindows && cloakSwap) switchingOut = expanding ? "melo-mini" : "melo"
         miniPlayer = !miniPlayer
         toggling = false
         // a frame at the full-size place; already there, no geometry arrives, so the next frame is it
@@ -764,14 +911,21 @@ Window {
         // applyBlur() below disables the outgoing one, already at opacity 0.
         // melo, melo-mini and any plugin windows swap in one composite.
         syncPluginMini()
+        switchingOut = ""   // the hold, if the switch took one, keeps it from here
         // Whichever of melo's own two windows is now the visible one. Plugin
         // windows are never activated from here: the shell has no handle to
         // raise one with, and they are not what a mini/full toggle swaps.
-        if (!miniPlayer) root.requestActivate()
-        else if (builtinMini) miniWin.requestActivate()
+        // Windows: activating raises a window, so the incoming one is activated once the
+        // hold has put it on top; with no hold, now
+        if (isWindows && cloakSwap && WindowCtl.heldWindow !== "") activateAfterHold = true
+        else activateShown()
         syncMiniQueue()
         // where the flip left the window now shown: neither move is the user's, so KWin's watcher misses it
         flipReport.restart()
+        if (isWindows) {
+            swapFrameLogEnd.restart()
+            if (MELO_GEOM_DEBUG) switchInsets.restart()
+        }
         if (restoringMini) finishRestore()
     }
     Timer {
@@ -791,7 +945,8 @@ Window {
         if (!uri) return
         const s = String(uri)
         if (s.startsWith("file://")) {
-            const path = decodeURIComponent(s.substring(7))
+            // file:///C:/x is C:/x on Windows
+            const path = decodeURIComponent(s.substring(7)).replace(/^\/([A-Za-z]:)/, "$1")
             sidecar.rpc("library/importFiles", { paths: [path] }, (res) => {
                 // the callback gets { ok, result }
                 const ts = res && res.ok && res.result ? res.result.tracks : null
@@ -820,6 +975,7 @@ Window {
         root.snapSize()
         root.refreshShortcuts()
         kwinSwap = WindowCtl.kwinAvailable()
+        applySystemFrame()
         WindowCtl.setInputEnabled(miniWin, false)
         applyWindowOpacity()   // full mode: main opaque, mini transparent
         applyBlur()
@@ -1276,6 +1432,10 @@ Window {
         // otherwise show at KWin's DEFAULT placement for a frame or two before
         // the window moves ("spawns in the wrong space")
         if (!ready) { glassOn(root, false); glassOn(miniWin, false); return }
+        if (sysCorners) {
+            const t = Qt.color(Theme.text)
+            WindowCtl.setBackdropStyle(backdropMaterial, 0.299 * t.r + 0.587 * t.g + 0.114 * t.b > 0.5)
+        }
         WindowCtl.setBlurRadius(root.cornerRadius)   // 0 when maximised
         // through an expand's reveal the bar is still up, so it keeps its glass
         glassOn(miniWin, (wantBlur || contrastGlass) && (miniPlayer || expandReveal) && builtinMini)
@@ -1293,6 +1453,18 @@ Window {
     Connections {   // re-apply when the glass knobs move
         target: ThemeBackend
         function onThemeChanged() { root.applyBlur() }
+    }
+    // Windows 11: acrylic or mica behind the glass
+    property string backdropMaterial: "acrylic"
+    Connections {
+        target: Settings
+        enabled: root.isWindows
+        function onChanged() {
+            const m = String(Settings.uiGet("backdrop", "acrylic"))
+            if (m === root.backdropMaterial) return
+            root.backdropMaterial = m
+            root.applyBlur()
+        }
     }
 
     // Everything in the main window sits under this gate. `visible` too:
@@ -1697,6 +1869,7 @@ Window {
         onFrameShown: root.windowFramed(queueWin)
         recordOpen: root.layoutRecording
         onReattachRequested: root.reattach(queueWin)
+        onVisibleChanged: if (visible && root.clickThrough) root.syncPanelInput()
         onResizeStarting: root.beginDetachedResize(queueWin)
         onMenuRequested: (x, y) => root.openWindowMenu(queueWin, x, y)
     }
@@ -1712,6 +1885,7 @@ Window {
         onFrameShown: root.windowFramed(visWin)
         recordOpen: root.layoutRecording
         onReattachRequested: root.reattach(visWin)
+        onVisibleChanged: if (visible && root.clickThrough) root.syncPanelInput()
         onResizeStarting: root.beginDetachedResize(visWin)
         onMenuRequested: (x, y) => root.openWindowMenu(visWin, x, y)
         Item { id: visSlot; parent: visWin.body; anchors.fill: parent }   // the shared viz reparents in
@@ -1754,6 +1928,7 @@ Window {
         onFrameShown: root.windowFramed(videoWin)
         recordOpen: root.layoutRecording
         onReattachRequested: root.reattach(videoWin)
+        onVisibleChanged: if (visible && root.clickThrough) root.syncPanelInput()
         onResizeStarting: root.beginDetachedResize(videoWin)
         onMenuRequested: (x, y) => root.openWindowMenu(videoWin, x, y)
         WindowVideo {
@@ -1800,7 +1975,8 @@ Window {
             if (MELO_FOCUS_DEBUG) console.log("[focus-debug] miniWin.active", active)
             if (active) root.raisePopupHost("active")
         }
-        transientParent: root
+        // Windows: unowned, since an owned window is cloaked with its owner
+        transientParent: root.isWindows ? null : root
         PointHandler {   // a press on the bar, active or not, brings the attached popup up with it
             enabled: root.isX11 && root.miniQueueShown
             onActiveChanged: if (active) root.raisePopupHost("press")
@@ -1810,7 +1986,10 @@ Window {
         minimumWidth: 320
         color: "transparent"
         title: "melo-mini"    // distinct title (bg-rule exclusion, future rules)
+        // Windows: a click on its taskbar button minimises it
         flags: Qt.Window | Qt.FramelessWindowHint
+               | (Qt.platform.os === "windows" && !(typeof WindowCtl !== "undefined" && WindowCtl.windowsPartOff("minibox"))
+                  ? Qt.WindowSystemMenuHint | Qt.WindowMinimizeButtonHint : 0)
         visible: true
 
         HoverHandler { id: miniHover; enabled: root.miniPlayer }
@@ -2233,6 +2412,7 @@ Window {
         TitleBar {
             id: mainTitle
             showAccount: true
+            maximizeState: root.sysCorners ? WindowCtl.maximizeButtonState : 0
             prompt: promptDialog
             overBackground: true
             // Same flow as the settings window's New button, and it switches
@@ -2274,7 +2454,9 @@ Window {
             onPinToggle: CommandMap.invoke("togglePin")
             onSearchToggle: CommandMap.invoke("toggleSearch")
             onSettingsToggle: CommandMap.invoke("openSettings")
-            onMenuRequested: (x, y) => contextMenu.open(x, y, [], root)
+            // Windows: the system window menu
+            onMenuRequested: (x, y) => root.sysCorners ? WindowCtl.showWindowMenu(root, x, y)
+                                                       : contextMenu.open(x, y, [], root)
         }
 
         // the band between a title bar in the frame and what follows it
@@ -2898,6 +3080,7 @@ Window {
             QueuePanel {
                 id: queuePanel
                 mainWindow: true
+                cutRight: root.shaped ? root.cutROf(queuePanel) : 0
                 // Bound means INSTEAD OF: melo's queue and a plugin's cannot
                 // both have the right-hand strip.
                 visible: !root.queueSlotFilled
@@ -3612,7 +3795,7 @@ Window {
         const mb = 1024 * 1024
         if (u.state === "available")
             return { key: "update", message: u.version, alert: false,
-                     actions: u.canUpdate ? [{ id: "update", label: "Update" }] : [] }
+                     actions: u.canUpdate ? [{ id: "update", label: u.opensPage === true ? "Download" : "Update" }] : [] }
         if (u.state === "downloading")
             return { key: "update", message: "Downloading " + u.version + (u.total > 0
                          ? "  " + (u.fetched / mb).toFixed(1) + " / " + (u.total / mb).toFixed(1) + " MB" : ""),
@@ -3644,6 +3827,9 @@ Window {
         if (root.ytdlpStale.length && !PlayerState.failCause && Settings.ytdlpChannel !== "nightly")
             out.push({ key: "ytdlp", message: "yt-dlp is out of date.",
                        actions: [{ id: "nightly", label: "Use yt-dlp nightly" }, { id: "no", label: "Not now" }], sticky: true })
+        if (root.deviceMissing.length && root.deviceMissing !== root.deviceNoticeHidden)
+            out.push({ key: "device", message: root.deviceMissing + " is not connected. Playing on the system default.",
+                       actions: [{ id: "settings", label: "Open Settings" }] })
         if (root.copiedNotice.length)
             out.push({ key: "copied", message: root.copiedNotice, alert: false, actions: [] })
         if (root.snapshotPath.length)
@@ -3657,7 +3843,16 @@ Window {
                                 .concat(c.report ? [report] : []) })
         return out
     }
+    // the chosen playback device is gone; a dismissal lasts until it comes back
+    readonly property string deviceMissing: typeof AudioDevices !== "undefined" && AudioDevices ? AudioDevices.missing : ""
+    property string deviceNoticeHidden: ""
+    onDeviceMissingChanged: if (!deviceMissing.length) deviceNoticeHidden = ""
     function noticeAnswered(key, id) {
+        if (key === "device") {
+            root.deviceNoticeHidden = root.deviceMissing
+            if (id === "settings") root.settingsWindow().open("general")
+            return
+        }
         if (key === "snapshot") {
             if (id === "open") WindowCtl.openFile(root.snapshotPath)
             else if (id === "folder") WindowCtl.showFile(root.snapshotPath)
@@ -3697,6 +3892,7 @@ Window {
         if (id === "settings") root.settingsWindow().open(c.tab || "general")
     }
     function noticeDismissed(key) {
+        if (key === "device") root.deviceNoticeHidden = root.deviceMissing
         if (key === "error") PlayerState.error = ""
         if (key === "copied") root.copiedNotice = ""
         if (key === "snapshot") root.snapshotPath = ""

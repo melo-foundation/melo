@@ -16,12 +16,13 @@ layout(std140, binding = 0) uniform buf {
 // x: the row's distance to its nearest empty pixel, y: the boundary's inset from it
 vec2 horizontal(vec2 p) {
     if (p.y < 0.0 || p.y > 1.0) return vec2(0.0, 0.5);
-    vec3 packed = texture(src, p).rgb;
+    // explicit LOD: an implicit one inside the scan loop fails to compile on Direct3D
+    vec3 packed = textureLod(src, p, 0.0).rgb;
     return vec2((packed.r + packed.g / 255.0) * reach, packed.b * 255.0 / 254.0);
 }
 float cover(vec2 p) {
     if (p.x < 0.0 || p.x > 1.0 || p.y < 0.0 || p.y > 1.0) return 0.0;
-    return texture(mask, p).a;
+    return textureLod(mask, p, 0.0).a;
 }
 float inset(float gap, float inside, float empty) {
     // the two-texel steps past 32 keep the plain half texel

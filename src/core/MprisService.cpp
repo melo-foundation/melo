@@ -1,4 +1,5 @@
 #include "MprisService.h"
+#include "SingleInstance.h"
 
 #include <QCoreApplication>
 #include <QDBusConnection>
@@ -112,10 +113,7 @@ void MprisService::propertiesChanged(const QString& iface, const QVariantMap& pr
 // ---------------- root ----------------
 
 void MprisRootAdaptor::Raise() {
-    if (s_->window()) {
-        s_->window()->show();
-        s_->window()->requestActivate();
-    }
+    meloRaiseWindow(s_->window());
 }
 
 void MprisRootAdaptor::Quit() { QCoreApplication::quit(); }

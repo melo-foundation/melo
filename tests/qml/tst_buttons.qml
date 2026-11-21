@@ -168,7 +168,8 @@ Item {
         function test_disc_press_face_glyph_ink_and_wide_keys() {
             compare(disc.pressRole, "accentPress")
             compare(Theme.roleParents.accentPress, "accentHover")
-            compare(vdisc.pressRole, "vfdHover", "a face with no press of its own keeps its hover")
+            compare(vdisc.hoverRole, "vfd", "no vfdHover, none derived: the face itself")
+            compare(vdisc.pressRole, vdisc.hoverRole, "a face with no press of its own keeps its hover")
             compare(findChild(disc, "transportButton").ink, "textOnAccent")
             compare(findChild(vdisc, "transportButton").ink, "highlight")
             compare(findChild(vdisc, "transportButton").color, Theme.inkColour("highlight"))

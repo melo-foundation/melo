@@ -2,6 +2,7 @@
 #include "VideoFrame.h"
 #include <QSGMaterial>
 #include <QSGMaterialShader>
+#include <QString>
 #include <cstdint>
 #include <memory>
 
@@ -24,6 +25,16 @@ std::unique_ptr<VideoTextures> makeUploadTextures(QQuickWindow* window);
 
 // Why this window cannot draw planes, or nullptr when it can.
 const char* videoPlanesUnusable(QQuickWindow* window);
+
+// The material's shader packs; tests point them at a pair that does not build.
+struct VideoPlanesShaderFiles {
+    QString vert, nv12, i420;
+};
+VideoPlanesShaderFiles& videoPlanesShaderFiles();
+
+// Whether the material's pipeline for `format` builds on this window's RHI.
+// Tried once per RHI and format; a failure is logged once, and the caller draws RGBA.
+bool videoPlanesBuild(QQuickWindow* window, VideoFormat format);
 
 // Draws an NV12 or I420 frame: the planes sampled, YUV→RGB in the fragment
 // shader. The frame's bytes are read at render time, so the frame is held

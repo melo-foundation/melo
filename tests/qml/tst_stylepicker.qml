@@ -79,14 +79,14 @@ Item {
             compare(root.did, "save")
         }
 
-        // taller than half the screen and shorter than it: whole, no scrolling
+        // as tall as the cap allows: whole, no scrolling
         function test_a_list_that_fits_opens_whole() {
-            const n = Math.ceil(dm.Screen.desktopAvailableHeight * 0.7 / dm.heightOf({ picture: "variant:palette:p" }))
+            const n = Math.floor(dm.maxH / dm.heightOf({ picture: "variant:palette:p" }))
             const rows = []
             for (let i = 0; i < n; ++i) rows.push({ label: "Style " + i, picture: "variant:palette:p" + i, act: () => {} })
             dm.openAt(root.Window.window, 0, 40, rows, null)
-            verify(dm.listH > dm.Screen.desktopAvailableHeight * 0.5, "list " + dm.listH)
-            verify(dm.listH < dm.Screen.desktopAvailableHeight, "list " + dm.listH)
+            verify(dm.listH > dm.maxH * 0.75, "list " + dm.listH)
+            verify(!dm.scrolls, "list " + dm.listH)
             compare(dm.height, dm.listH + Theme.inset("menu", "top") + Theme.inset("menu", "bottom"))
             const fl = findChild(dm.contentItem, "menuFlick")
             tryVerify(() => fl.height >= fl.contentHeight - 0.5, 1000, "view " + fl.height + " of " + fl.contentHeight)
@@ -106,7 +106,7 @@ Item {
             dm.openAt(root.Window.window, 0, 40, backgrounds(13), null)
             verify(dm.tiles)
             compare(dm.listH, Math.ceil(13 / 3) * dm.tileH)
-            compare(dm.height, dm.listH + Theme.inset("menu", "top") + Theme.inset("menu", "bottom"))
+            compare(dm.height, Math.min(dm.maxH, dm.listH) + Theme.inset("menu", "top") + Theme.inset("menu", "bottom"))
             const r = rowsOf()
             compare(r.length, 13)
             tryVerify(() => r[1].x > 0 && r[3].x === 0 && r[3].y === dm.tileH, 1000, "tiles " + r[1].x + " " + r[3].x + "," + r[3].y)

@@ -10,11 +10,23 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 if(NOT MSVC)
   add_compile_options(-Wall -Wextra)
 endif()
+if(MSVC)
+  # UTF-8 source literals; M_PI from <cmath>; no min/max macros from <windows.h>
+  add_compile_options(/utf-8)
+  add_compile_definitions(_USE_MATH_DEFINES NOMINMAX)
+endif()
 
 # 6.5 is the minimum: QtQuick.Effects (MultiEffect) and
 # QStyleHints::colorSchemeChanged both landed in 6.5 and have no fallback here.
 # CI and the release builds use 6.12.0.
-find_package(Qt6 6.5 REQUIRED COMPONENTS Core Gui Quick OpenGL DBus Network)
+find_package(Qt6 6.5 REQUIRED COMPONENTS Core Gui Quick OpenGL Network)
+# D-Bus carries MPRIS, the XDG file portal and the KWin scripts: Linux only
+if(UNIX AND NOT APPLE)
+    find_package(Qt6 REQUIRED COMPONENTS DBus)
+    set(MELO_DBUS_LIB Qt6::DBus)
+else()
+    set(MELO_DBUS_LIB "")
+endif()
 # QuickPrivate exposes needsChildWindowStackingOrderUpdate, which arms Qt's
 # whole-tree walk for QQuickWindowContainers (StackingWalkSuppressor, main.cpp):
 # skipping it is 2.8x fewer late frames per pixel scrolled. Optional.
@@ -158,32 +170,37 @@ if(UNIX AND NOT APPLE)
 endif()
 
 if(WIN32)
-    # GStreamer + projectM come from vcpkg (toolchain file passed by CI).
-    # projectM's own CMake package (built + installed in CI with the
-    # caller-FBO patch applied) exports projectM::projectM / ::playlist.
-    find_package(unofficial-gstreamer CONFIG QUIET)      # vcpkg port name
-    find_package(PkgConfig)                              # vcpkg also ships .pc for gstreamer
-    if(PkgConfig_FOUND)
-        pkg_check_modules(GST REQUIRED IMPORTED_TARGET
-            gstreamer-1.0 gstreamer-app-1.0 gstreamer-audio-1.0 gstreamer-pbutils-1.0 gstreamer-video-1.0)
-        set(MELO_GST_LIB PkgConfig::GST)
-    endif()
-    # projectM4 + its playlist are SEPARATE CMake packages; targets are
-    # namespaced libprojectM:: (verified from the installed projectM4Config)
+    # GStreamer: the official MSVC installer's pkg-config. projectM: scripts/setup-vendor-win.ps1
+    find_package(PkgConfig REQUIRED)
+    pkg_check_modules(GST REQUIRED IMPORTED_TARGET
+        gstreamer-1.0 gstreamer-app-1.0 gstreamer-audio-1.0 gstreamer-pbutils-1.0 gstreamer-video-1.0)
+    set(MELO_GST_LIB PkgConfig::GST)
+    list(APPEND CMAKE_PREFIX_PATH "${CMAKE_CURRENT_SOURCE_DIR}/vendor/projectm4")
+    # two CMake packages, targets namespaced libprojectM::
     find_package(projectM4 CONFIG REQUIRED)
     find_package(projectM4Playlist CONFIG REQUIRED)
-    set(MELO_MEDIA_LIBS ${MELO_GST_LIB} libprojectM::projectM libprojectM::playlist)
+    set(MELO_PM_LIBS libprojectM::projectM libprojectM::playlist)
+    # vcpkg's glew32.dll, the one projectM uses: melo calls glewInit for it (ProjectMWrapper.cpp)
+    find_package(GLEW REQUIRED)
+    if(TARGET GLEW::GLEW)
+        list(APPEND MELO_PM_LIBS GLEW::GLEW)
+    else()
+        list(APPEND MELO_PM_LIBS GLEW::glew)
+    endif()
+    set(MELO_MEDIA_LIBS ${MELO_GST_LIB} ${MELO_PM_LIBS})
 endif()
 
 if(WIN32)
-    set(MELO_WINDOWCTL src/core/WindowController_win.cpp)
+    set(MELO_WINDOWCTL src/core/WindowController_win.cpp src/core/AppIdentity_win.cpp)
 else()
     set(MELO_WINDOWCTL src/core/WindowController_kwin.cpp)
 endif()
 
-qt_add_executable(melo
+set(MELO_SOURCES
     src/main.cpp
+    src/audio/AudioDevices.cpp
     src/audio/AudioEngine.cpp
+    src/audio/GstCheck.cpp
     src/audio/SourceDeck.cpp
     src/audio/VideoDeck.cpp
     src/vis/ProjectMWrapper.cpp
@@ -209,8 +226,6 @@ qt_add_executable(melo
     src/core/SubscriptionStore.cpp
     src/core/SubscriptionReader.cpp
     src/core/JsonRowModel.h
-    src/core/MprisService.cpp
-    src/core/PortalDialog.cpp
     src/core/UiActivity.cpp
     src/core/PickBridge.cpp
     src/core/PreviewStore.cpp
@@ -218,9 +233,6 @@ qt_add_executable(melo
     src/core/AnimatedImages.cpp
     src/core/AnimationClock.cpp
     src/core/Apng.cpp
-    src/core/Zsync.cpp
-    src/core/ZsyncJob.cpp
-    src/core/AppImageUpdater.cpp
     ${MELO_WINDOWCTL}
     src/core/WindowController.h
     src/core/PinMode.h
@@ -268,6 +280,35 @@ qt_add_executable(melo
     src/plugins/SkinImageProvider.cpp
     src/plugins/SkinImageProvider.h
 )
+if(WIN32)
+    # melo.dll in app\ beside the libraries it loads; melo.exe on top runs it
+    # in-process (src/exe_win.cpp), so the package's top level is melo.exe + app\
+    qt_add_library(melo SHARED ${MELO_SOURCES})
+    target_compile_definitions(melo PRIVATE MELO_APP_DLL)
+    add_executable(melo_exe WIN32 src/exe_win.cpp resources/melo.rc resources/melo.manifest)
+    # PDB_NAME: melo.dll's would collide; static CRT: nothing to find before app\ is searched
+    set_target_properties(melo_exe PROPERTIES OUTPUT_NAME melo PDB_NAME melo_exe
+                          MSVC_RUNTIME_LIBRARY MultiThreaded)
+    add_dependencies(melo_exe melo)
+    set(MELO_EXE_TARGET melo_exe)
+else()
+    qt_add_executable(melo ${MELO_SOURCES})
+    set(MELO_EXE_TARGET melo)
+endif()
+if(NOT WIN32)
+    # the AppImage updater: flock, POSIX file calls
+    target_sources(melo PRIVATE src/core/Zsync.cpp src/core/ZsyncJob.cpp src/core/AppImageUpdater.cpp)
+endif()
+if(WIN32)
+    # PortalDialog.h listed: AUTOMOC pairs a header only with a same-name source
+    target_sources(melo PRIVATE src/core/PortalDialog.h src/core/PortalDialog_win.cpp src/core/PortalFilter.h)
+    target_sources(melo PRIVATE src/core/CrashLog_win.cpp src/core/CrashLog_win.h)
+    target_sources(melo PRIVATE src/core/SmtcService_win.cpp src/core/SmtcService_win.h)
+    target_sources(melo PRIVATE src/core/ReleaseCheck.cpp src/core/ReleaseCheck.h)
+    target_link_libraries(melo PRIVATE ole32 shell32 runtimeobject)
+else()
+    target_sources(melo PRIVATE src/core/MprisService.cpp src/core/PortalDialog.cpp)
+endif()
 
 target_include_directories(melo PRIVATE src/audio src/vis src/rpc src/core src/plugins src/ui)
 if(TARGET Qt6::QuickPrivate)
@@ -298,7 +339,11 @@ endif()
 # The silence scan's ffmpeg: a 1.6 MB build of only what the scan uses
 # (scripts/build-ffmpeg.sh). Installed beside melo. If it cannot be built,
 # melo falls back to an ffmpeg on PATH, and without one skips no silence.
-set(MELO_FFMPEG "${CMAKE_CURRENT_SOURCE_DIR}/vendor/ffmpeg/bin/ffmpeg")
+if(WIN32)
+    set(MELO_FFMPEG "${CMAKE_CURRENT_SOURCE_DIR}/vendor/ffmpeg/bin/ffmpeg.exe")
+else()
+    set(MELO_FFMPEG "${CMAKE_CURRENT_SOURCE_DIR}/vendor/ffmpeg/bin/ffmpeg")
+endif()
 if(UNIX AND NOT APPLE AND NOT EXISTS "${MELO_FFMPEG}")
     message(STATUS "melo: building the silence scan's ffmpeg (first configure only)")
     execute_process(COMMAND bash "${CMAKE_CURRENT_SOURCE_DIR}/scripts/build-ffmpeg.sh"
@@ -382,7 +427,7 @@ add_dependencies(melo melo_plugin_imports)
 target_compile_definitions(melo PRIVATE
     MELO_DEV_PLUGIN_IMPORT_DIR="${MELO_PLUGIN_IMPORT_DIR}")
 target_link_libraries(melo PRIVATE
-    Qt6::Core Qt6::Gui Qt6::Quick Qt6::OpenGL Qt6::DBus Qt6::Network
+    Qt6::Core Qt6::Gui Qt6::Quick Qt6::OpenGL ${MELO_DBUS_LIB} Qt6::Network
     $<$<TARGET_EXISTS:Qt6::QuickPrivate>:Qt6::QuickPrivate>
     ZLIB::ZLIB
     ${MELO_MEDIA_LIBS}
@@ -429,12 +474,20 @@ if(MELO_STATIC_QT)
     # build; there is no directory of modules to point at. See PluginImportDir.h.
     target_compile_definitions(melo PRIVATE MELO_QT_STATIC=1)
     qt_import_qml_plugins(melo PATH_TO_SCAN ${CMAKE_CURRENT_SOURCE_DIR}/src/qml)
-    find_package(Qt6 COMPONENTS WaylandClient QUIET)
     # QWebpPlugin: finalization does NOT import qtimageformats' plugins —
     # without it YouTube's webp thumbnails render blank in packaged builds
-    foreach(p QWaylandIntegrationPlugin QWaylandEglPlatformIntegrationPlugin
-              QWaylandEglClientBufferPlugin QWaylandBradientDecorationPlugin
-              QOffscreenIntegrationPlugin QWebpPlugin)
+    if(WIN32)
+        # QSvgPlugin: shape images may be SVG (ShapeEditor.qml)
+        set(_melo_static_plugins QWindowsIntegrationPlugin QOffscreenIntegrationPlugin
+            QWebpPlugin QGifPlugin QJpegPlugin QSvgPlugin)
+        find_package(Qt6 COMPONENTS Svg QUIET)
+    else()
+        set(_melo_static_plugins QWaylandIntegrationPlugin QWaylandEglPlatformIntegrationPlugin
+            QWaylandEglClientBufferPlugin QWaylandBradientDecorationPlugin
+            QOffscreenIntegrationPlugin QWebpPlugin)
+        find_package(Qt6 COMPONENTS WaylandClient QUIET)
+    endif()
+    foreach(p ${_melo_static_plugins})
         if(TARGET Qt6::${p})
             qt_import_plugins(melo INCLUDE Qt6::${p})
         else()
@@ -455,17 +508,18 @@ if(MELO_STATIC_QT)
         target_link_options(melo PRIVATE -Wl,--gc-sections)
     endif()
     # Qt built -ltcg emits slim LTO objects: the final link MUST run -flto
-    # (and melo's own objects join the whole-program optimisation)
+    # (and melo's own objects join the whole-program optimisation). The
+    # Windows Qt is built without -ltcg (windows.yml): /Gy + /OPT:REF trim it.
     include(CheckIPOSupported)
     check_ipo_supported(RESULT melo_ipo)
-    if(melo_ipo)
+    if(melo_ipo AND NOT MSVC)
         set_property(TARGET melo PROPERTY INTERPROCEDURAL_OPTIMIZATION ON)
     endif()
 endif()
 if(WIN32)
     target_link_libraries(melo PRIVATE user32 dwmapi advapi32)
-    # GUI subsystem: no console window flashing up behind the app
-    set_property(TARGET melo PROPERTY WIN32_EXECUTABLE ON)
+    # melo_exe: WIN32 (no console window), the icon, and the manifest lifting the
+    # 260-character path limit
 endif()
 
 # --- fonts ---
@@ -476,7 +530,10 @@ target_compile_definitions(melo PRIVATE
 # --- install ---
 # Exe-relative, matching what the packages already assemble: the binary at
 # libexec/melo/, its QML, presets and fonts beside it, and a wrapper on PATH.
-install(TARGETS melo RUNTIME DESTINATION libexec/melo)
+# Windows packages come from scripts/deploy-win.ps1
+if(NOT WIN32)
+    install(TARGETS melo RUNTIME DESTINATION libexec/melo)
+endif()
 if(EXISTS "${MELO_FFMPEG}")
     install(PROGRAMS "${MELO_FFMPEG}" DESTINATION libexec/melo)
     install(FILES "${CMAKE_CURRENT_SOURCE_DIR}/vendor/ffmpeg/COPYING.LGPLv2.1"
@@ -523,13 +580,35 @@ if(NOT MELO_QSB)
     message(FATAL_ERROR "qsb (Qt Shader Tools) not found. Install qt6-qtshadertools-devel "
                         "(Fedora) or qt6-shadertools-dev (Debian, Ubuntu).")
 endif()
+# Windows: HLSL is stored as DXBC compiled here by fxc (qsb -c); HLSL source would
+# be compiled at run time, 4.6 s for styled.frag.
+set(MELO_QSB_CMD ${MELO_QSB})
+set(MELO_QSB_HLSL --hlsl 50)
+if(WIN32 AND MELO_QSB)
+    set(_pf86 "ProgramFiles(x86)")
+    file(GLOB _kits LIST_DIRECTORIES true "$ENV{${_pf86}}/Windows Kits/10/bin/10.*/x64")
+    list(SORT _kits COMPARE NATURAL ORDER DESCENDING)
+    find_program(MELO_FXC NAMES fxc HINTS "$ENV{WindowsSdkVerBinPath}x64" ${_kits})
+    if(NOT MELO_FXC)
+        message(FATAL_ERROR "fxc (Windows SDK) not found. Install the Windows SDK, or build from a "
+                            "Developer PowerShell for VS.")
+    endif()
+    # qsb runs fxc from PATH; env --modify needs CMake 3.25
+    if(CMAKE_VERSION VERSION_LESS 3.25)
+        message(FATAL_ERROR "Windows builds need CMake 3.25 or newer.")
+    endif()
+    get_filename_component(_fxcdir "${MELO_FXC}" DIRECTORY)
+    file(TO_NATIVE_PATH "${_fxcdir}" _fxcdir)
+    set(MELO_QSB_CMD ${CMAKE_COMMAND} -E env --modify "PATH=path_list_prepend:${_fxcdir}" ${MELO_QSB})
+    list(APPEND MELO_QSB_HLSL -c)
+endif()
 if(MELO_QSB)
     set(MELO_SHADER_SRC ${CMAKE_CURRENT_SOURCE_DIR}/src/qml/components/nowplaying/vinyl.frag)
     set(MELO_SHADER_QSB ${MELO_SHADER_SRC}.qsb)
     foreach(halo haloblur halocut halodilate styled imagefill edgex edgey stackblend bordermask coverbox bgover glyphtint textsheen)
         add_custom_command(
             OUTPUT ${CMAKE_CURRENT_SOURCE_DIR}/src/qml/components/${halo}.frag.qsb
-            COMMAND ${MELO_QSB} --glsl "300es,120,150" --hlsl 50 --msl 12
+            COMMAND ${MELO_QSB_CMD} --glsl "300es,120,150" ${MELO_QSB_HLSL} --msl 12
                     -o ${CMAKE_CURRENT_SOURCE_DIR}/src/qml/components/${halo}.frag.qsb
                     ${CMAKE_CURRENT_SOURCE_DIR}/src/qml/components/${halo}.frag
             DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/src/qml/components/${halo}.frag
@@ -539,7 +618,7 @@ if(MELO_QSB)
     # the image shader again with a picture's drive, for driven layers only
     add_custom_command(
         OUTPUT ${CMAKE_CURRENT_SOURCE_DIR}/src/qml/components/imagedrive.frag.qsb
-        COMMAND ${MELO_QSB} --glsl "300es,120,150" --hlsl 50 --msl 12 -DDRIVE
+        COMMAND ${MELO_QSB_CMD} --glsl "300es,120,150" ${MELO_QSB_HLSL} --msl 12 -DDRIVE
                 -o ${CMAKE_CURRENT_SOURCE_DIR}/src/qml/components/imagedrive.frag.qsb
                 ${CMAKE_CURRENT_SOURCE_DIR}/src/qml/components/imagefill.frag
         DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/src/qml/components/imagefill.frag
@@ -548,7 +627,7 @@ if(MELO_QSB)
     # a ShaderEffect's own vertex stage: -b, the batchable variant the renderer needs
     add_custom_command(
         OUTPUT ${CMAKE_CURRENT_SOURCE_DIR}/src/qml/components/bgover.vert.qsb
-        COMMAND ${MELO_QSB} -b --glsl "300es,120,150" --hlsl 50 --msl 12
+        COMMAND ${MELO_QSB_CMD} -b --glsl "300es,120,150" ${MELO_QSB_HLSL} --msl 12
                 -o ${CMAKE_CURRENT_SOURCE_DIR}/src/qml/components/bgover.vert.qsb
                 ${CMAKE_CURRENT_SOURCE_DIR}/src/qml/components/bgover.vert
         DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/src/qml/components/bgover.vert
@@ -557,13 +636,13 @@ if(MELO_QSB)
     set(MELO_HUELUM_SRC ${CMAKE_CURRENT_SOURCE_DIR}/src/qml/components/huelum.frag)
     add_custom_command(
         OUTPUT ${MELO_HUELUM_SRC}.qsb
-        COMMAND ${MELO_QSB} --glsl "300es,120,150" --hlsl 50 --msl 12
+        COMMAND ${MELO_QSB_CMD} --glsl "300es,120,150" ${MELO_QSB_HLSL} --msl 12
                 -o ${MELO_HUELUM_SRC}.qsb ${MELO_HUELUM_SRC}
         DEPENDS ${MELO_HUELUM_SRC}
         COMMENT "qsb huelum.frag")
     add_custom_command(
         OUTPUT ${MELO_SHADER_QSB}
-        COMMAND ${MELO_QSB} --glsl "300es,120,150" --hlsl 50 --msl 12
+        COMMAND ${MELO_QSB_CMD} --glsl "300es,120,150" ${MELO_QSB_HLSL} --msl 12
                 -o ${MELO_SHADER_QSB} ${MELO_SHADER_SRC}
         DEPENDS ${MELO_SHADER_SRC}
         COMMENT "qsb vinyl.frag")
@@ -582,7 +661,7 @@ if(MELO_QSB)
         endif()
         add_custom_command(
             OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/blend.${stage}.qsb
-            COMMAND ${MELO_QSB} ${_b} --glsl "300es,120,150" --hlsl 50 --msl 12
+            COMMAND ${MELO_QSB_CMD} ${_b} --glsl "300es,120,150" ${MELO_QSB_HLSL} --msl 12
                     -o ${CMAKE_CURRENT_BINARY_DIR}/blend.${stage}.qsb
                     ${CMAKE_CURRENT_SOURCE_DIR}/src/ui/shaders/blend.${stage}
             DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/src/ui/shaders/blend.${stage}
@@ -590,7 +669,7 @@ if(MELO_QSB)
         list(APPEND MELO_BLEND_QSB ${CMAKE_CURRENT_BINARY_DIR}/blend.${stage}.qsb)
         add_custom_command(
             OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/blend_tex.${stage}.qsb
-            COMMAND ${MELO_QSB} ${_b} --glsl "300es,120,150" --hlsl 50 --msl 12
+            COMMAND ${MELO_QSB_CMD} ${_b} --glsl "300es,120,150" ${MELO_QSB_HLSL} --msl 12
                     -o ${CMAKE_CURRENT_BINARY_DIR}/blend_tex.${stage}.qsb
                     ${CMAKE_CURRENT_SOURCE_DIR}/src/ui/shaders/blend_tex.${stage}
             DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/src/ui/shaders/blend_tex.${stage}
@@ -598,7 +677,7 @@ if(MELO_QSB)
         list(APPEND MELO_BLEND_QSB ${CMAKE_CURRENT_BINARY_DIR}/blend_tex.${stage}.qsb)
         add_custom_command(
             OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/windowshape.${stage}.qsb
-            COMMAND ${MELO_QSB} ${_b} --glsl "300es,120,150" --hlsl 50 --msl 12
+            COMMAND ${MELO_QSB_CMD} ${_b} --glsl "300es,120,150" ${MELO_QSB_HLSL} --msl 12
                     -o ${CMAKE_CURRENT_BINARY_DIR}/windowshape.${stage}.qsb
                     ${CMAKE_CURRENT_SOURCE_DIR}/src/ui/shaders/windowshape.${stage}
             DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/src/ui/shaders/windowshape.${stage}
@@ -616,7 +695,7 @@ if(MELO_QSB)
             endif()
             add_custom_command(
                 OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/${vs}.qsb
-                COMMAND ${MELO_QSB} ${_b} --glsl "300es,120,150" --hlsl 50 --msl 12
+                COMMAND ${MELO_QSB_CMD} ${_b} --glsl "300es,120,150" ${MELO_QSB_HLSL} --msl 12
                         -o ${CMAKE_CURRENT_BINARY_DIR}/${vs}.qsb
                         ${CMAKE_CURRENT_SOURCE_DIR}/src/vis/shaders/${vs}
                 DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/src/vis/shaders/${vs}
@@ -972,6 +1051,14 @@ if(Qt6Test_FOUND)
                        /usr/lib64/qt6/bin /usr/lib/qt6/bin)
     if(MELO_QMLTESTRUNNER)
         file(GLOB MELO_QML_TESTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/qml/tst_*.qml")
+        # offscreen: these run in CI and over ssh, where there is no display
+        set(_melo_qml_env "QT_QPA_PLATFORM=offscreen")
+        if(WIN32)
+            # Windows' offscreen platform reads only QT_QPA_FONTDIR; with no font every glyph is a box
+            list(APPEND _melo_qml_env "QT_QPA_FONTDIR=${CMAKE_CURRENT_SOURCE_DIR}/assets/fonts")
+            # melo.exe runs Fusion (main.cpp)
+            list(APPEND _melo_qml_env "QT_QUICK_CONTROLS_STYLE=Fusion")
+        endif()
         foreach(qt_file ${MELO_QML_TESTS})
             get_filename_component(qt_name ${qt_file} NAME_WE)
             # Offscreen defaults to the software scene graph, which skips every
@@ -984,16 +1071,18 @@ if(Qt6Test_FOUND)
                                  ${MELO_QMLTESTRUNNER} ${qt_file})
             else()
                 add_test(NAME ${qt_name}
-                         COMMAND ${MELO_QMLTESTRUNNER} -input ${qt_file})
+                         COMMAND ${CMAKE_COMMAND}
+                                 -DRUNNER=${MELO_QMLTESTRUNNER} -DINPUT=${qt_file}
+                                 -DOUT=${CMAKE_BINARY_DIR}/qmltest-${qt_name}.txt
+                                 -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/cmake/run_qmltest.cmake)
             endif()
-            # offscreen: these run in CI and over ssh, where there is no display
             set_tests_properties(${qt_name} PROPERTIES
-                ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+                ENVIRONMENT "${_melo_qml_env}")
             # a suite that loads Main.qml marks itself, and gets stand-ins for melo's C++ types
             file(STRINGS ${qt_file} _melo_stubs REGEX "^// ctest: melo stubs$")
             if(_melo_stubs)
                 set_tests_properties(${qt_name} PROPERTIES ENVIRONMENT
-                    "QT_QPA_PLATFORM=offscreen;QML_IMPORT_PATH=${CMAKE_CURRENT_SOURCE_DIR}/tests/qml/stubs")
+                    "${_melo_qml_env};QML_IMPORT_PATH=${CMAKE_CURRENT_SOURCE_DIR}/tests/qml/stubs")
             endif()
         endforeach()
         # an SVG picture's reported size depends on the device pixel ratio
@@ -1001,13 +1090,13 @@ if(Qt6Test_FOUND)
                  COMMAND ${MELO_QMLTESTRUNNER} -input
                          ${CMAKE_CURRENT_SOURCE_DIR}/tests/qml/tst_imagefills_dpr.qml)
         set_tests_properties(tst_imagefills_dpr-scaled PROPERTIES
-            ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_SCALE_FACTOR=2")
+            ENVIRONMENT "${_melo_qml_env};QT_SCALE_FACTOR=2")
         # outlines at the user's desktop scale
         add_test(NAME tst_outline-1.9
                  COMMAND ${MELO_QMLTESTRUNNER} -input
                          ${CMAKE_CURRENT_SOURCE_DIR}/tests/qml/tst_outline.qml)
         set_tests_properties(tst_outline-1.9 PROPERTIES
-            ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_SCALE_FACTOR=1.9")
+            ENVIRONMENT "${_melo_qml_env};QT_SCALE_FACTOR=1.9")
     else()
         message(WARNING "qmltestrunner not found — the QML suites will not run")
     endif()
@@ -1030,6 +1119,13 @@ if(Qt6Test_FOUND)
     target_include_directories(tst_pinmode PRIVATE src/core)
     target_link_libraries(tst_pinmode PRIVATE Qt6::Core Qt6::Test)
     add_test(NAME pinmode COMMAND tst_pinmode)
+
+    # Mini/full switch placement: the shared rule, and the KWin script it writes
+    # run in a QJSEngine against the previous script.
+    add_executable(tst_minifollow tests/cpp/tst_minifollow.cpp src/core/MiniFollow.h)
+    target_include_directories(tst_minifollow PRIVATE src/core)
+    target_link_libraries(tst_minifollow PRIVATE Qt6::Core Qt6::Qml Qt6::Test)
+    add_test(NAME minifollow COMMAND tst_minifollow)
 
     # Sort clicks, album cards across a sort, id lookups: a real LibraryStore
     # fed a library/get reply, the sidecar never started.
@@ -1089,9 +1185,9 @@ if(Qt6Test_FOUND)
         ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 
     add_executable(tst_splash tests/cpp/tst_splash.cpp)
-    target_compile_definitions(tst_splash PRIVATE MELO_BIN="$<TARGET_FILE:melo>")
+    target_compile_definitions(tst_splash PRIVATE MELO_BIN="$<TARGET_FILE:${MELO_EXE_TARGET}>")
     target_link_libraries(tst_splash PRIVATE Qt6::Core Qt6::Test)
-    add_dependencies(tst_splash melo)
+    add_dependencies(tst_splash ${MELO_EXE_TARGET})
     add_test(NAME splash COMMAND tst_splash)
 
     add_executable(tst_splashshape tests/cpp/tst_splashshape.cpp src/core/SplashShape.h)
@@ -1107,6 +1203,21 @@ if(Qt6Test_FOUND)
     target_include_directories(tst_jsonrowmodel PRIVATE src/core)
     target_link_libraries(tst_jsonrowmodel PRIVATE Qt6::Core Qt6::Test)
     add_test(NAME jsonrowmodel COMMAND tst_jsonrowmodel)
+
+    add_executable(tst_portalfilter tests/cpp/tst_portalfilter.cpp src/core/PortalFilter.h)
+    target_include_directories(tst_portalfilter PRIVATE src/core)
+    target_link_libraries(tst_portalfilter PRIVATE Qt6::Core Qt6::Test)
+    add_test(NAME portalfilter COMMAND tst_portalfilter)
+
+    add_executable(tst_fileurl tests/cpp/tst_fileurl.cpp src/core/FileUrl.h)
+    target_include_directories(tst_fileurl PRIVATE src/core)
+    target_link_libraries(tst_fileurl PRIVATE Qt6::Core Qt6::Test)
+    add_test(NAME fileurl COMMAND tst_fileurl)
+
+    add_executable(tst_paths tests/cpp/tst_paths.cpp src/core/paths.h)
+    target_include_directories(tst_paths PRIVATE src/core)
+    target_link_libraries(tst_paths PRIVATE Qt6::Core Qt6::Test)
+    add_test(NAME paths COMMAND tst_paths)
 
     # Who gets to switch the FFT on: SpectrumSource alone, Qt6::Core only. The
     # host side of the wiring is asserted in tst_windowsnap.
@@ -1187,6 +1298,21 @@ if(Qt6Test_FOUND)
                 PREFIX "/melo/shaders"
                 BASE ${CMAKE_CURRENT_BINARY_DIR}
                 FILES ${MELO_VIDEO_QSB})
+            # a fragment stage that no driver links, for the fallback to RGBA
+            add_custom_command(
+                OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/videoplanes_unlinkable.frag.qsb
+                COMMAND ${MELO_QSB_CMD} --glsl "300es,120,150" ${MELO_QSB_HLSL} --msl 12
+                        -o ${CMAKE_CURRENT_BINARY_DIR}/videoplanes_unlinkable.frag.qsb
+                        ${CMAKE_CURRENT_SOURCE_DIR}/tests/cpp/shaders/videoplanes_unlinkable.frag
+                DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/tests/cpp/shaders/videoplanes_unlinkable.frag
+                        ${CMAKE_CURRENT_SOURCE_DIR}/src/vis/shaders/videoplanes_buf.glsl
+                COMMENT "qsb videoplanes_unlinkable.frag")
+            set_source_files_properties(${CMAKE_CURRENT_BINARY_DIR}/videoplanes_unlinkable.frag.qsb
+                PROPERTIES GENERATED TRUE)
+            qt_add_resources(tst_videoplanes "tst_video_unlinkable"
+                PREFIX "/melo/test"
+                BASE ${CMAKE_CURRENT_BINARY_DIR}
+                FILES ${CMAKE_CURRENT_BINARY_DIR}/videoplanes_unlinkable.frag.qsb)
             add_dependencies(tst_videoplanes melo_shaders)
             add_test(NAME videoplanes COMMAND sh -c "${_melo_gl_run}" $<TARGET_FILE:tst_videoplanes>)
             set_tests_properties(videoplanes PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
@@ -1221,32 +1347,42 @@ if(Qt6Test_FOUND)
     add_test(NAME depthplanes COMMAND tst_depthplanes)
     set_tests_properties(depthplanes PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 
-    # Containment regression test for the plugin QML engine.
-    # MELO_DEV_PLUGIN_IMPORT_DIR is defined on `melo` only, so this target
-    # defines it for PluginImportDir.h. MeloUiArchives takes a settings getter, not a
-    # MeloUiSettings*, so it links without the coordinator/sidecar/gstreamer
-    # world.
-    add_executable(tst_plugincontainment
-        tests/cpp/tst_plugincontainment.cpp
-        src/plugins/PluginUiHost.cpp
-        src/plugins/MeloUiArchives.cpp
-        src/plugins/MeloUiArchives.h
-        src/plugins/SkinArchive.cpp
-        src/plugins/SkinImageProvider.cpp
-        src/plugins/ZipReader.cpp
-        src/ui/BlendItem.cpp)
-    target_include_directories(tst_plugincontainment PRIVATE src/plugins src/core src/vis src/ui)
-    target_compile_definitions(tst_plugincontainment PRIVATE
-        MELO_DEV_PLUGIN_IMPORT_DIR="${MELO_PLUGIN_IMPORT_DIR}"
-        MELO_TEST_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures"
-        # melo's QQmlApplicationEngine cannot be built in a unit test, so
-        # onlyPluginUiHostRegistersTheArchiveProvider() scans the repo (not just
-        # src/, so helpers elsewhere are caught) for addImageProvider calls.
-        MELO_REPO_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
-    target_link_libraries(tst_plugincontainment PRIVATE
-        Qt6::Gui Qt6::Qml Qt6::Quick Qt6::Test ZLIB::ZLIB)
-    add_dependencies(tst_plugincontainment melo_plugin_imports)
-    add_test(NAME plugincontainment COMMAND tst_plugincontainment)
+    # symlink and fifo rows: Unix only for now
+    if(UNIX)
+        # Containment regression test for the plugin QML engine.
+        # MELO_DEV_PLUGIN_IMPORT_DIR is defined on `melo` only, so this target
+        # defines it for PluginImportDir.h. MeloUiArchives takes a settings getter, not a
+        # MeloUiSettings*, so it links without the coordinator/sidecar/gstreamer
+        # world.
+        add_executable(tst_plugincontainment
+            tests/cpp/tst_plugincontainment.cpp
+            src/plugins/PluginUiHost.cpp
+            src/plugins/MeloUiArchives.cpp
+            src/plugins/MeloUiArchives.h
+            src/plugins/SkinArchive.cpp
+            src/plugins/SkinImageProvider.cpp
+            src/plugins/ZipReader.cpp
+            src/ui/BlendItem.cpp)
+        target_include_directories(tst_plugincontainment PRIVATE src/plugins src/core src/vis src/ui)
+        target_compile_definitions(tst_plugincontainment PRIVATE
+            MELO_DEV_PLUGIN_IMPORT_DIR="${MELO_PLUGIN_IMPORT_DIR}"
+            MELO_TEST_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures"
+            # melo's QQmlApplicationEngine cannot be built in a unit test, so
+            # onlyPluginUiHostRegistersTheArchiveProvider() scans the repo (not just
+            # src/, so helpers elsewhere are caught) for addImageProvider calls.
+            MELO_REPO_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
+        target_link_libraries(tst_plugincontainment PRIVATE
+            Qt6::Gui Qt6::Qml Qt6::Quick Qt6::Test ZLIB::ZLIB)
+        add_dependencies(tst_plugincontainment melo_plugin_imports)
+        add_test(NAME plugincontainment COMMAND tst_plugincontainment)
+    endif()
+    # the copy fallback for machines without symlinks builds the same curated set
+    add_test(NAME pluginimports-copy
+             COMMAND ${CMAKE_COMMAND}
+                     -DQT_QML_DIR=${MELO_QT_QML_DIR}
+                     -DOUT_DIR=${CMAKE_BINARY_DIR}/plugin-qml-imports-copytest
+                     -DGENERATOR=${CMAKE_CURRENT_SOURCE_DIR}/cmake/GeneratePluginImports.cmake
+                     -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/cmake/tst_pluginimports_copy.cmake)
 
     # Content fidelity + containment for the queue view a plugin is handed.
     # MeloUiQueueView has its own translation unit precisely so this links
@@ -1283,12 +1419,40 @@ if(Qt6Test_FOUND)
     target_link_libraries(tst_audioengine PRIVATE
         Qt6::Core Qt6::Qml Qt6::Network Qt6::Test ${MELO_GST_LIB})
     add_test(NAME audioengine COMMAND tst_audioengine)
+
+    # Playback device: the list, the fallback when the chosen one goes, and ui.audioDevice
+    add_executable(tst_audiodevices
+        tests/cpp/tst_audiodevices.cpp
+        src/audio/AudioDevices.cpp
+        src/core/SettingsStore.cpp
+        src/core/LogFile.cpp
+        src/rpc/SidecarService.cpp
+        src/rpc/SidecarProcess.cpp
+        src/rpc/RpcClient.cpp
+        src/rpc/NodeBootstrap.cpp)
+    target_include_directories(tst_audiodevices PRIVATE src/audio src/core src/rpc)
+    target_link_libraries(tst_audiodevices PRIVATE Qt6::Gui Qt6::Qml Qt6::Network Qt6::Test ${MELO_GST_LIB})
+    add_test(NAME audiodevices COMMAND tst_audiodevices)
+
+    add_executable(tst_gstcheck tests/cpp/tst_gstcheck.cpp src/audio/GstCheck.cpp)
+    target_include_directories(tst_gstcheck PRIVATE src/audio)
+    target_link_libraries(tst_gstcheck PRIVATE Qt6::Core Qt6::Test ${MELO_GST_LIB})
+    add_test(NAME gstcheck COMMAND tst_gstcheck)
     # scripts/audio-cut: track changes on the real sound server; built on request only, absent from the shipped tree
     if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/scripts/audio-cut/harness.cpp")
         add_executable(audio-cut-harness EXCLUDE_FROM_ALL scripts/audio-cut/harness.cpp
             src/audio/AudioEngine.cpp src/audio/SourceDeck.cpp src/audio/VideoDeck.cpp src/vis/SpectrumSource.cpp)
         target_include_directories(audio-cut-harness PRIVATE src/audio src/core src/vis)
         target_link_libraries(audio-cut-harness PRIVATE Qt6::Core Qt6::Qml Qt6::Network ${MELO_GST_LIB})
+    endif()
+
+    # scripts/audio-device: the Playback device on the real sound server; built on request only
+    if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/scripts/audio-device/harness.cpp")
+        add_executable(audio-device-harness EXCLUDE_FROM_ALL scripts/audio-device/harness.cpp
+            src/audio/AudioDevices.cpp src/audio/AudioEngine.cpp src/audio/SourceDeck.cpp
+            src/audio/VideoDeck.cpp src/vis/SpectrumSource.cpp)
+        target_include_directories(audio-device-harness PRIVATE src/audio src/core src/vis)
+        target_link_libraries(audio-device-harness PRIVATE Qt6::Core Qt6::Qml Qt6::Network ${MELO_GST_LIB})
     endif()
 
     add_executable(tst_pcmqueue tests/cpp/tst_pcmqueue.cpp)
@@ -1313,11 +1477,14 @@ if(Qt6Test_FOUND)
     target_link_libraries(tst_videowanted PRIVATE Qt6::Core Qt6::Test)
     add_test(NAME videowanted COMMAND tst_videowanted)
 
-    # the log file: rotation, redaction, the stderr tee and handler chaining
-    add_executable(tst_logfile tests/cpp/tst_logfile.cpp src/core/LogFile.cpp)
-    target_include_directories(tst_logfile PRIVATE src/core)
-    target_link_libraries(tst_logfile PRIVATE Qt6::Core Qt6::Test)
-    add_test(NAME logfile COMMAND tst_logfile)
+    # the stderr tee is Unix-only
+    if(UNIX)
+        # the log file: rotation, redaction, the stderr tee and handler chaining
+        add_executable(tst_logfile tests/cpp/tst_logfile.cpp src/core/LogFile.cpp)
+        target_include_directories(tst_logfile PRIVATE src/core)
+        target_link_libraries(tst_logfile PRIVATE Qt6::Core Qt6::Test)
+        add_test(NAME logfile COMMAND tst_logfile)
+    endif()
 
     # which browser stores are read: only one picked and allowed
     add_executable(tst_accountreads tests/cpp/tst_accountreads.cpp)
@@ -1328,14 +1495,30 @@ if(Qt6Test_FOUND)
     set_tests_properties(accountreads PROPERTIES
         ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 
-    # AppImage updates: zsync's control file and matching, the Range download, the decision
-    add_executable(tst_appimageupdate tests/cpp/tst_appimageupdate.cpp
-        src/core/Zsync.cpp src/core/ZsyncJob.cpp src/core/AppImageUpdater.cpp)
-    target_include_directories(tst_appimageupdate PRIVATE src/core)
-    target_compile_definitions(tst_appimageupdate PRIVATE
-        MELO_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
-    target_link_libraries(tst_appimageupdate PRIVATE Qt6::Core Qt6::Network Qt6::Test)
-    add_test(NAME appimageupdate COMMAND tst_appimageupdate)
+    # the AppImage updater is Linux-only
+    if(UNIX)
+        # AppImage updates: zsync's control file and matching, the Range download, the decision
+        add_executable(tst_appimageupdate tests/cpp/tst_appimageupdate.cpp
+            src/core/Zsync.cpp src/core/ZsyncJob.cpp src/core/AppImageUpdater.cpp)
+        target_include_directories(tst_appimageupdate PRIVATE src/core)
+        target_compile_definitions(tst_appimageupdate PRIVATE
+            MELO_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
+        target_link_libraries(tst_appimageupdate PRIVATE Qt6::Core Qt6::Network Qt6::Test)
+        add_test(NAME appimageupdate COMMAND tst_appimageupdate)
+    endif()
+
+    # a second launch hands its files to the running melo
+    add_executable(tst_singleinstance tests/cpp/tst_singleinstance.cpp)
+    target_include_directories(tst_singleinstance PRIVATE src/core)
+    target_link_libraries(tst_singleinstance PRIVATE Qt6::Core Qt6::Gui Qt6::Network Qt6::Test)
+    add_test(NAME singleinstance COMMAND tst_singleinstance)
+    set_tests_properties(singleinstance PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+
+    # where melo cannot update itself: the release check behind the update banner
+    add_executable(tst_releasecheck tests/cpp/tst_releasecheck.cpp src/core/ReleaseCheck.cpp)
+    target_include_directories(tst_releasecheck PRIVATE src/core)
+    target_link_libraries(tst_releasecheck PRIVATE Qt6::Core Qt6::Gui Qt6::Network Qt6::Test melo_pluginguard)
+    add_test(NAME releasecheck COMMAND tst_releasecheck)
 
     # the Check for updates rows exist only in an AppImage
     # First run's Player row and the swatch rows over a stand-in theme store
@@ -1356,9 +1539,12 @@ if(Qt6Test_FOUND)
     set_tests_properties(updaterows PROPERTIES
         ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 
-    add_executable(tst_appdir tests/cpp/tst_appdir.cpp)
-    target_link_libraries(tst_appdir PRIVATE Qt6::Core Qt6::Test)
-    add_test(NAME appdir COMMAND tst_appdir)
+    if(NOT WIN32)
+        # melo started through a package's symbolic link, and sharun's AppImage
+        add_executable(tst_appdir tests/cpp/tst_appdir.cpp)
+        target_link_libraries(tst_appdir PRIVATE Qt6::Core Qt6::Test)
+        add_test(NAME appdir COMMAND tst_appdir)
+    endif()
 
     add_executable(tst_hostenv tests/cpp/tst_hostenv.cpp)
     target_link_libraries(tst_hostenv PRIVATE Qt6::Core Qt6::Test)
@@ -1607,60 +1793,63 @@ if(Qt6Test_FOUND)
         MELO_DEV_PLUGIN_IMPORT_DIR="${MELO_PLUGIN_IMPORT_DIR}"
         MELO_DEV_SIDECAR="${CMAKE_CURRENT_SOURCE_DIR}/sidecar/dist/melo-sidecar.mjs")
     target_link_libraries(tst_windowshape PRIVATE
-        Qt6::Gui Qt6::Qml Qt6::Quick Qt6::Network Qt6::DBus Qt6::Test
+        Qt6::Gui Qt6::Qml Qt6::Quick Qt6::Network ${MELO_DBUS_LIB} Qt6::Test
         ZLIB::ZLIB ${MELO_GST_LIB})
     add_dependencies(tst_windowshape melo_plugin_imports)
     add_test(NAME windowshape COMMAND tst_windowshape)
 
-    # Per-window compositor geometry and drag snapping on real QQuickWindows
-    # (same cone as tst_windowshape). Runs the generated KWin script in a
-    # QJSEngine against a fake `workspace` to test the pid guard.
-    add_executable(tst_windowsnap
-        tests/cpp/tst_windowsnap.cpp
-        src/plugins/PluginWindowHost.cpp
-        src/plugins/PluginWindowHost.h
-        src/plugins/PluginUiHost.cpp
-        src/plugins/MeloUi.cpp
-        src/plugins/MeloUi.h
-        src/plugins/MeloUiArchives.cpp
-        src/plugins/MeloUiArchives.h
-        src/plugins/MeloUiQueueView.cpp
-        src/plugins/MeloUiQueueView.h
-        src/plugins/SkinArchive.cpp
-        src/plugins/SkinImageProvider.cpp
-        src/plugins/ZipReader.cpp
-        src/core/PlayerState.h
-        src/core/QueueModel.h
-        src/core/SuggestionsModel.h
-        src/core/Track.h
-        src/core/PlaybackCoordinator.cpp
-        src/core/SettingsStore.cpp
-        src/core/LogFile.cpp
-        src/core/WindowController.h
-        ${MELO_WINDOWCTL}
-        src/rpc/SidecarService.cpp
-        src/rpc/RpcClient.cpp
-        src/rpc/SidecarProcess.cpp
-        src/rpc/NodeBootstrap.cpp
-        src/audio/AudioEngine.cpp
-        src/audio/SourceDeck.cpp
-        src/audio/VideoDeck.cpp
-        src/vis/SpectrumSource.cpp)
-    target_include_directories(tst_windowsnap PRIVATE
-        src/plugins src/core src/rpc src/audio src/vis)
-    target_compile_definitions(tst_windowsnap PRIVATE
-        MELO_DEV_PLUGIN_IMPORT_DIR="${MELO_PLUGIN_IMPORT_DIR}"
-        MELO_DEV_SIDECAR="${CMAKE_CURRENT_SOURCE_DIR}/sidecar/dist/melo-sidecar.mjs"
-        # The window tests hand a REAL multi-window manifest to the real host;
-        # tests/fixtures/skin-plugin carries its declaration.
-        MELO_TEST_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures"
-        # docs/plugins.md is read by everyFacadeMemberIsInTheDocs.
-        MELO_REPO_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
-    target_link_libraries(tst_windowsnap PRIVATE
-        Qt6::Gui Qt6::Qml Qt6::Quick Qt6::Network Qt6::DBus Qt6::Test
-        ZLIB::ZLIB ${MELO_GST_LIB})
-    add_dependencies(tst_windowsnap melo_plugin_imports)
-    add_test(NAME windowsnap COMMAND tst_windowsnap)
+    # KWin script generators and the D-Bus geometry receiver: Linux only
+    if(UNIX AND NOT APPLE)
+        # Per-window compositor geometry and drag snapping on real QQuickWindows
+        # (same cone as tst_windowshape). Runs the generated KWin script in a
+        # QJSEngine against a fake `workspace` to test the pid guard.
+        add_executable(tst_windowsnap
+            tests/cpp/tst_windowsnap.cpp
+            src/plugins/PluginWindowHost.cpp
+            src/plugins/PluginWindowHost.h
+            src/plugins/PluginUiHost.cpp
+            src/plugins/MeloUi.cpp
+            src/plugins/MeloUi.h
+            src/plugins/MeloUiArchives.cpp
+            src/plugins/MeloUiArchives.h
+            src/plugins/MeloUiQueueView.cpp
+            src/plugins/MeloUiQueueView.h
+            src/plugins/SkinArchive.cpp
+            src/plugins/SkinImageProvider.cpp
+            src/plugins/ZipReader.cpp
+            src/core/PlayerState.h
+            src/core/QueueModel.h
+            src/core/SuggestionsModel.h
+            src/core/Track.h
+            src/core/PlaybackCoordinator.cpp
+            src/core/SettingsStore.cpp
+            src/core/LogFile.cpp
+            src/core/WindowController.h
+            ${MELO_WINDOWCTL}
+            src/rpc/SidecarService.cpp
+            src/rpc/RpcClient.cpp
+            src/rpc/SidecarProcess.cpp
+            src/rpc/NodeBootstrap.cpp
+            src/audio/AudioEngine.cpp
+            src/audio/SourceDeck.cpp
+            src/audio/VideoDeck.cpp
+            src/vis/SpectrumSource.cpp)
+        target_include_directories(tst_windowsnap PRIVATE
+            src/plugins src/core src/rpc src/audio src/vis)
+        target_compile_definitions(tst_windowsnap PRIVATE
+            MELO_DEV_PLUGIN_IMPORT_DIR="${MELO_PLUGIN_IMPORT_DIR}"
+            MELO_DEV_SIDECAR="${CMAKE_CURRENT_SOURCE_DIR}/sidecar/dist/melo-sidecar.mjs"
+            # The window tests hand a REAL multi-window manifest to the real host;
+            # tests/fixtures/skin-plugin carries its declaration.
+            MELO_TEST_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures"
+            # docs/plugins.md is read by everyFacadeMemberIsInTheDocs.
+            MELO_REPO_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
+        target_link_libraries(tst_windowsnap PRIVATE
+            Qt6::Gui Qt6::Qml Qt6::Quick Qt6::Network ${MELO_DBUS_LIB} Qt6::Test
+            ZLIB::ZLIB ${MELO_GST_LIB})
+        add_dependencies(tst_windowsnap melo_plugin_imports)
+        add_test(NAME windowsnap COMMAND tst_windowsnap)
+    endif()
 
     # The forwarder Main.qml uses once several plugins own windows. Only the
     # empty hub is driven, but PluginWindowsHub.cpp calls
@@ -1705,7 +1894,7 @@ if(Qt6Test_FOUND)
         MELO_DEV_PLUGIN_IMPORT_DIR="${MELO_PLUGIN_IMPORT_DIR}"
         MELO_DEV_SIDECAR="${CMAKE_CURRENT_SOURCE_DIR}/sidecar/dist/melo-sidecar.mjs")
     target_link_libraries(tst_pluginwindowshub PRIVATE
-        Qt6::Gui Qt6::Qml Qt6::Quick Qt6::Network Qt6::DBus Qt6::Test
+        Qt6::Gui Qt6::Qml Qt6::Quick Qt6::Network ${MELO_DBUS_LIB} Qt6::Test
         ZLIB::ZLIB ${MELO_GST_LIB})
     add_dependencies(tst_pluginwindowshub melo_plugin_imports)
     add_test(NAME pluginwindowshub COMMAND tst_pluginwindowshub)
@@ -1762,8 +1951,13 @@ if(Qt6Test_FOUND)
     # is a hang, e.g. a fifo opened without O_NONBLOCK (MeloUiArchives.cpp),
     # which no in-test timing assertion can catch. Values are generous multiples
     # of observed runtimes; containment races a real symlink swap for 3s.
-    set_tests_properties(plugincontainment PROPERTIES TIMEOUT 60)    # ~3.5s
+    if(TARGET tst_plugincontainment)
+        set_tests_properties(plugincontainment PROPERTIES TIMEOUT 60)    # ~3.5s
+    endif()
     set_tests_properties(jsonrowmodel      PROPERTIES TIMEOUT 30)
+    set_tests_properties(portalfilter      PROPERTIES TIMEOUT 30)
+    set_tests_properties(fileurl           PROPERTIES TIMEOUT 30)
+    set_tests_properties(paths             PROPERTIES TIMEOUT 30)
     set_tests_properties(queueview         PROPERTIES TIMEOUT 30)
     # Two rows WAIT OUT the 16ms analysis timer to observe what did or did not
     # reach the ring, so a broken build hangs in qWait rather than answering
@@ -1776,7 +1970,9 @@ if(Qt6Test_FOUND)
     # Real windows offscreen again, and several rows WAIT OUT the host's 120ms
     # settle timer to prove nothing happened. The cycle row's failure mode is a
     # walk that never returns, so ctest is the outer guard there.
-    set_tests_properties(windowsnap        PROPERTIES TIMEOUT 60)
+    if(TARGET tst_windowsnap)
+        set_tests_properties(windowsnap        PROPERTIES TIMEOUT 60)
+    endif()
     # No windows, no timers: one construction and two reads.
     set_tests_properties(pluginwindowshub  PROPERTIES TIMEOUT 30)
     # Occupancy, key install, typing flag. QShortcut needs QGuiApplication

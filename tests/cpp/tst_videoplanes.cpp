@@ -88,29 +88,65 @@ class TstVideoPlanes : public QObject {
         src_.v = {std::move(main), std::move(incoming), mix, QString()};
     }
 
+    // The planar frame's RGBA twin, as the deck's converter makes it (BT.709 limited only).
+    static void addTwin(const std::shared_ptr<VideoPixels>& px) {
+        px->makeRgba = [p = px.get()]() -> std::shared_ptr<const VideoPixels> {
+            auto buf = std::make_shared<std::vector<unsigned char>>(std::size_t(p->width) * p->height * 4, 255);
+            const VideoPlane& Y = p->planes[0];
+            const VideoPlane& C = p->planes[1];
+            for (int y = 0; y < p->height; ++y)
+                for (int x = 0; x < p->width; ++x) {
+                    const double yy = 1.164 * (Y.data[y * Y.stride + x] - 16);
+                    const double u = C.data[(y / 2) * C.stride + (x / 2) * 2] - 128.0;
+                    const double v = C.data[(y / 2) * C.stride + (x / 2) * 2 + 1] - 128.0;
+                    unsigned char* o = buf->data() + (std::size_t(y) * p->width + x) * 4;
+                    o[0] = (unsigned char)qBound(0.0, yy + 1.793 * v + 0.5, 255.0);
+                    o[1] = (unsigned char)qBound(0.0, yy - 0.213 * u - 0.533 * v + 0.5, 255.0);
+                    o[2] = (unsigned char)qBound(0.0, yy + 2.112 * u + 0.5, 255.0);
+                }
+            auto out = std::make_shared<VideoPixels>();
+            out->width = p->width; out->height = p->height; out->keepAlive = buf;
+            out->planes[0] = {buf->data(), p->width, p->height, p->width * 4};
+            return out;
+        };
+    }
+
+    static int s_linkFails, s_pipelineFails;
+    static QtMessageHandler s_prevHandler;
+    static void countFailures(QtMsgType t, const QMessageLogContext& c, const QString& m) {
+        if (m.contains(QLatin1String("Failed to link shader program"))) ++s_linkFails;
+        if (m.contains(QLatin1String("Failed to build graphics pipeline state"))) ++s_pipelineFails;
+        if (s_prevHandler) s_prevHandler(t, c, m);
+    }
+
+    QQuickView* makeView() {
+        auto* view = new QQuickView;
+        view->setColor(Qt::black);
+        view->setResizeMode(QQuickView::SizeRootObjectToView);
+        QQmlComponent comp(view->engine());
+        comp.setData("import QtQuick\nimport Melo 1.0\n"
+                     "Item { VideoSurface { objectName: \"s\"; anchors.fill: parent; running: true; fit: \"stretch\" } }",
+                     QUrl());
+        auto* rootItem = qobject_cast<QQuickItem*>(comp.create());
+        if (!rootItem) { qWarning() << comp.errorString(); delete view; return nullptr; }
+        rootItem->setParentItem(view->contentItem());
+        view->resize(64, 64);
+        rootItem->setSize(QSizeF(64, 64));
+        view->show();
+        return view;
+    }
+
 private slots:
     void initTestCase() {
         qmlRegisterType<VideoSurface>("Melo", 1, 0, "VideoSurface");
         VideoSurface::setSource(&src_);
-        view_ = new QQuickView;
-        view_->setColor(Qt::black);
-        view_->setResizeMode(QQuickView::SizeRootObjectToView);
-        QQmlComponent comp(view_->engine());
-        comp.setData("import QtQuick\nimport Melo 1.0\n"
-                     "Item { VideoSurface { objectName: \"s\"; anchors.fill: parent; running: true; fit: \"stretch\" } }",
-                     QUrl());
-        QVERIFY2(comp.isReady(), qPrintable(comp.errorString()));
-        auto* rootItem = qobject_cast<QQuickItem*>(comp.create());
-        QVERIFY(rootItem);
-        rootItem->setParentItem(view_->contentItem());
-        view_->resize(64, 64);
-        rootItem->setSize(QSizeF(64, 64));
-        view_->show();
+        view_ = makeView();
+        QVERIFY(view_);
         if (!QTest::qWaitForWindowExposed(view_))
             QSKIP("the window system did not expose a window; run on an unlocked desktop");
         if (view_->rendererInterface()->graphicsApi() == QSGRendererInterface::Software)
             QSKIP("software scene graph: no materials to test here");
-        surf_ = rootItem->findChild<QQuickItem*>("s");
+        surf_ = view_->contentItem()->childItems().value(0)->findChild<QQuickItem*>("s");
         QVERIFY(surf_);
     }
     void nv12GreyIsLimitedRangeGrey() {
@@ -201,6 +237,10 @@ private slots:
         expect(0.5, 0.5, 255, 255, 255);
     }
 };
+
+int TstVideoPlanes::s_linkFails = 0;
+int TstVideoPlanes::s_pipelineFails = 0;
+QtMessageHandler TstVideoPlanes::s_prevHandler = nullptr;
 
 QTEST_MAIN(TstVideoPlanes)
 #include "tst_videoplanes.moc"

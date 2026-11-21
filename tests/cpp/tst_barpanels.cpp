@@ -241,6 +241,18 @@ private slots:
         // never stored
         const QVariantMap over = settings_->uiGet(QStringLiteral("paletteOverrides"), QVariantMap{}).toMap();
         QCOMPARE(inlineKeys(over), QStringList{});
+        // a palette face is derived under ~<face>Hover, never over the theme's own
+        store_->setLayoutOverride(QStringLiteral("barMain"), keyBar(QJsonObject{{"type", "play"}, {"disc", true}, {"face", "window"}}));
+        const QString wh = QStringLiteral("~windowHover");
+        QVERIFY2(store_->palette().contains(wh), qPrintable(inlineKeys(store_->palette()).join(',')));
+        const QColor win(hexOf(store_->palette()[QStringLiteral("window")]));
+        QCOMPARE(hexOf(store_->palette()[wh]), (dark ? win.lighter(112) : win.darker(112)).name(QColor::HexArgb));
+        QVERIFY(!store_->palette().contains(QStringLiteral("windowHover")));
+        // a face whose hover the theme draws: none derived
+        store_->setLayoutOverride(QStringLiteral("barMain"), keyBar(QJsonObject{{"type", "play"}, {"disc", true}, {"face", "accent"}}));
+        QVERIFY(store_->palette().contains(QStringLiteral("accentHover")));
+        QVERIFY(!store_->palette().contains(QStringLiteral("~accentHover")));
+        store_->clearLayoutOverride(QStringLiteral("barMain"));
         store_->setColourMode(QStringLiteral("auto"));
     }
     void anArrangedInlineLookDrawsAfterReload() {

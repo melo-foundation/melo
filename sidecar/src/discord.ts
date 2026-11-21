@@ -32,16 +32,17 @@ function frame(op: number, obj: unknown): Buffer {
 // Every place a Discord build opens its socket: native, Flatpak, Snap, then the temp dirs.
 export function socketPaths(env: NodeJS.ProcessEnv = process.env, platform: string = process.platform): string[] {
   if (platform === "win32") return Array.from({ length: 10 }, (_, i) => `\\\\?\\pipe\\discord-ipc-${i}`);
+  const { join } = path.posix;
   const dirs: string[] = [];
   if (env.XDG_RUNTIME_DIR) {
     dirs.push(env.XDG_RUNTIME_DIR,
-      path.join(env.XDG_RUNTIME_DIR, "app", "com.discordapp.Discord"),
-      path.join(env.XDG_RUNTIME_DIR, "snap.discord"));
+      join(env.XDG_RUNTIME_DIR, "app", "com.discordapp.Discord"),
+      join(env.XDG_RUNTIME_DIR, "snap.discord"));
   }
   for (const k of ["TMPDIR", "TMP", "TEMP"]) if (env[k]) dirs.push(env[k]!);
   dirs.push("/tmp");
   const out: string[] = [];
-  for (const d of [...new Set(dirs)]) for (let i = 0; i < 10; i++) out.push(path.join(d, `discord-ipc-${i}`));
+  for (const d of [...new Set(dirs)]) for (let i = 0; i < 10; i++) out.push(join(d, `discord-ipc-${i}`));
   return out;
 }
 

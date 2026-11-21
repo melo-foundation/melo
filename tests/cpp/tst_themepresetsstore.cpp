@@ -495,9 +495,7 @@ private slots:
         const QString id = store_->saveThemeAs(QStringLiteral("Saved"), {});
         QVERIFY(!id.isEmpty());
         QCOMPARE(store_->activeId(), id);
-        QFile f(dir_.path() + "/themes/" + id + ".json");
-        QVERIFY(f.open(QIODevice::ReadOnly));
-        const QJsonObject file = QJsonDocument::fromJson(f.readAll()).object();
+        const QJsonObject file = themeFile(id);
         const QJsonObject fs = file["settings"].toObject();
         QCOMPARE(fs["blur"].toBool(), true);
         QCOMPARE(fs["opacity"].toObject()["window"].toDouble(), 0.35);
@@ -1032,9 +1030,7 @@ private slots:
         QVERIFY(presetRow(cp, QStringLiteral("midnight")).value("builtIn").toBool());
         // Midnight is left as its file has it
         QVERIFY(stash(QStringLiteral("midnight")).isEmpty());
-        QFile f(presetFile("colours", "modern", id));
-        QVERIFY(f.open(QIODevice::ReadOnly));
-        const QJsonObject file = QJsonDocument::fromJson(f.readAll()).object();
+        const QJsonObject file = readJson(presetFile("colours", "modern", id));
         QCOMPARE(file["kind"].toString(), QStringLiteral("colours"));
         QCOMPARE(file["name"].toString(), QStringLiteral("Night Owl"));
         QCOMPARE(file["body"].toObject()["mode"].toString(), QStringLiteral("dark"));
@@ -1440,9 +1436,7 @@ private slots:
         store_->setRecordAdvanced(false);
         QCOMPARE(live("opacity").toMap().value("card").toDouble(), 0.9);
         store_->updatePreset(QStringLiteral("transparency"), tid);
-        QFile f(presetFile("transparency", "modern", tid));
-        QVERIFY(f.open(QIODevice::ReadOnly));
-        QCOMPARE(QJsonDocument::fromJson(f.readAll()).object()["body"].toObject()["opacity"].toObject()["card"].toDouble(), card);
+        QCOMPARE(readJson(presetFile("transparency", "modern", tid))["body"].toObject()["opacity"].toObject()["card"].toDouble(), card);
         store_->discard();
         store_->deletePreset(QStringLiteral("transparency"), tid);
 
@@ -1771,9 +1765,7 @@ private slots:
         store_->setThemeSetting(QStringLiteral("opacity"), row);
         QCOMPARE(settings_->uiGet("opacity").toMap().value("card").toDouble(), card);
         store_->updatePreset(QStringLiteral("transparency"), tid);
-        QFile f(presetFile("transparency", "modern", tid));
-        QVERIFY(f.open(QIODevice::ReadOnly));
-        const QJsonObject body = QJsonDocument::fromJson(f.readAll()).object()["body"].toObject();
+        const QJsonObject body = readJson(presetFile("transparency", "modern", tid))["body"].toObject();
         QCOMPARE(body["opacity"].toObject()["card"].toDouble(), card);
         QCOMPARE(body["opacity"].toObject()["window"].toDouble(), 0.4);
         store_->discard();

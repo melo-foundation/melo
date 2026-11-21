@@ -17,7 +17,8 @@ layout(std140, binding = 0) uniform buf {
 };
 float cover(vec2 p) {
     if (p.x < 0.0 || p.x > 1.0 || p.y < 0.0 || p.y > 1.0) return 0.0;
-    return texture(src, p).a;
+    // explicit LOD: an implicit one inside the scan loop fails to compile on Direct3D
+    return textureLod(src, p, 0.0).a;
 }
 // from the empty sample back to where coverage crosses 0.5, toward the inside one
 float inset(float gap, float inside, float empty) {

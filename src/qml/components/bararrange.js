@@ -70,6 +70,29 @@ function flatRows(rows, p) {
     })
     return out
 }
+// every row and cell, depth first: a row, then its cells, a panel's rows right
+// after the panel. A row is { p, r }, a cell { p, r, c }.
+function docOrder(rows, p) {
+    const out = [], at = p || []
+    ;(rows || []).forEach((row, r) => {
+        out.push({ p: at, r: r })
+        ;(row.cells || []).forEach((c, i) => {
+            out.push({ p: at, r: r, c: i })
+            if (c.type === "panel") for (const e of docOrder(c.rows, at.concat([[r, i]]))) out.push(e)
+        })
+    })
+    return out
+}
+// The elements of `els` (docOrder's, each with its `rect` or null) under a
+// point, innermost first: the smaller, then the deeper (a row before the panel
+// it fills), then in document order. Indexes into els.
+function stackAt(els, px, py) {
+    const level = (e) => 2 * (e.p || []).length + (e.c !== undefined ? 1 : 0)
+    const area = (e) => Math.round(e.rect.width * e.rect.height)
+    const under = []
+    els.forEach((e, i) => { if (e.rect && contains(e.rect, px, py)) under.push(i) })
+    return under.sort((a, b) => area(els[a]) - area(els[b]) || level(els[b]) - level(els[a]) || a - b)
+}
 // flatRows, and each panel without rows as the row a drop makes in it: `open` its place
 function dragRows(rows, p) {
     const out = [], at = p || []
@@ -293,4 +316,19 @@ function placeEdgeRow(row, D, c) {
     row.height = D
     row.padTop = y
     row.padBottom = D - y
+}
+
+// The palette key a key's unset face, hover, press or glyph is drawn with;
+// `face` is the key's face role ("accent" unset), `resolves(k)` whether the
+// theme has k.
+function drawnKey(knob, cell, face, resolves) {
+    const c = cell || {}
+    const has = k => resolves(k) ? k : ""
+    switch (knob) {
+    case "face": return face
+    case "faceHover": return face === "accent" ? (has("accentHover") || face) : face
+    case "facePress": return face === "accent" ? (has("accentPress") || has("accentHover") || face) : face
+    case "glyphInk": return c.disc === true || c.type === "playdisc" ? "textOnAccent" : "control"
+    }
+    return ""
 }

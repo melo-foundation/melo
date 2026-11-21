@@ -189,7 +189,7 @@ function stopTree(child: ChildProcess, grace = true): void {
   const pid = child.pid;
   if (pid === undefined || child.exitCode !== null || child.signalCode !== null) return;
   if (!unixGroups) {
-    spawn("taskkill", ["/pid", String(pid), "/T", "/F"], { stdio: "ignore" });
+    spawn("taskkill", ["/pid", String(pid), "/T", "/F"], { stdio: "ignore", windowsHide: true });
     return;
   }
   try { process.kill(-pid, grace ? "SIGINT" : "SIGTERM"); } catch { return; }
@@ -299,6 +299,7 @@ export function runYtdlp(bin: string, args: string[], opts: RunOptions = {}): Pr
         detached: unixGroups,
         stdio: [config ? "pipe" : "ignore", "pipe", "pipe"],
         env: run.env,
+        windowsHide: true,
       });
     } catch (e) { unlinkAll(); removeTempDir(tmp); reject(e); return; }
     if (config) { child.stdin!.on("error", () => { /* exited first */ }); child.stdin!.end(config); }

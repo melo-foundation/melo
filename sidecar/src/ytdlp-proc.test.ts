@@ -188,9 +188,10 @@ describe("where yt-dlp unpacks", () => {
   });
   it("skips a folder it cannot use", () => {
     expect(chooseUnpackDir([{ dir: "cache", free: -1 }, { dir: "tmp", free: 0.2 * GB }])).toBe("tmp");
-  });  it("a test config's own folder, never the real cache", () => {
-    expect(ownTmpDirs({ MELO_CONFIG_DIR: "/scratch/cfg", XDG_CACHE_HOME: "/home/u/.cache" })[0]).toBe("/scratch/cfg/tmp");
-    expect(ownTmpDirs({ XDG_CACHE_HOME: "/home/u/.cache" })[0]).toBe("/home/u/.cache/melo/tmp");
+  });
+  it("a test config's own folder, never the real cache", () => {
+    expect(ownTmpDirs({ MELO_CONFIG_DIR: "/scratch/cfg", XDG_CACHE_HOME: "/home/u/.cache" })[0]).toBe(join("/scratch/cfg", "tmp"));
+    expect(ownTmpDirs({ XDG_CACHE_HOME: "/home/u/.cache" })[0]).toBe(join("/home/u/.cache", "melo", "tmp"));
   });
 });
 

@@ -18,10 +18,10 @@
 static bool previewDebug() { static const bool on = qEnvironmentVariableIsSet("MELO_PREVIEW_DEBUG"); return on; }
 
 static QString previewDir() {
-    const QByteArray cache = qgetenv("MELO_CACHE_DIR");
-    if (!cache.isEmpty()) return QString::fromLocal8Bit(cache) + QStringLiteral("/previews");
-    const QByteArray cfg = qgetenv("MELO_CONFIG_DIR");
-    if (!cfg.isEmpty()) return QString::fromLocal8Bit(cfg) + QStringLiteral("/cache/previews");
+    const QString cache = qEnvironmentVariable("MELO_CACHE_DIR");
+    if (!cache.isEmpty()) return cache + QStringLiteral("/previews");
+    const QString cfg = qEnvironmentVariable("MELO_CONFIG_DIR");
+    if (!cfg.isEmpty()) return cfg + QStringLiteral("/cache/previews");
     return QStandardPaths::writableLocation(QStandardPaths::CacheLocation) + QStringLiteral("/previews");
 }
 

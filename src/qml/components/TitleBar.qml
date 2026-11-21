@@ -73,6 +73,9 @@ Rectangle {
     property bool showAccount: false
     property var prompt: null   // the window's PromptDialog, for the account menu
     signal newProfileRequested()
+    // Windows' state of the maximize button it hit-tests itself: 0, 1 hovered, 2 pressed
+    property int maximizeState: 0
+    readonly property Item maximizeButton: maxBtn
     property bool searchActive: false     // search bar shown
     property bool settingsActive: false   // settings window open
 
@@ -147,6 +150,10 @@ Rectangle {
             property bool active: false
             // fire on the press: the window menu needs that press's serial
             property bool onPress: false
+            // hovered or pressed where only the window system sees the pointer
+            property bool sysHover: false
+            property bool sysPress: false
+            readonly property bool hot: ma.containsMouse || sysHover
             signal clicked()
             // As wide as its face when it has one, so the gap between two is
             // the theme's buttonGap and nothing else; bare, the 26 hit box
@@ -188,13 +195,13 @@ Rectangle {
                 name: tb.glyph; size: Theme.glyph(13)
                 // on: the words' ink on an active face, the highlight alone when bare
                 ink: tb.active ? (Theme.titleButtons === "button" ? "titleGlyphActive" : "highlight")
-                   : tb.glyph === "close" ? (ma.containsMouse ? "closeHover" : "close")
-                   : (ma.containsMouse ? "titleGlyphHover" : "titleGlyph")
+                   : tb.glyph === "close" ? (tb.hot ? "closeHover" : "close")
+                   : (tb.hot ? "titleGlyphHover" : "titleGlyph")
                 face: tb.glyph === "close" ? "close" : "title"
                 framed: Theme.titleButtons === "button"
                 active: tb.active
-                hovered: ma.containsMouse
-                pressed: ma.pressed
+                hovered: tb.hot
+                pressed: ma.pressed || tb.sysPress
                 // the button's own box: the bar is 24 high, so a ctl(26)
                 // square face would not fit in it
                 frameWidth: Theme.titleBtn; frameHeight: Theme.mainTitleBtnH
@@ -258,6 +265,9 @@ Rectangle {
         }
         TbBtn { glyph: "minimize"; onClicked: titleBar.win.showMinimized() }
         TbBtn {
+            id: maxBtn
+            sysHover: titleBar.maximizeState > 0
+            sysPress: titleBar.maximizeState === 2
             glyph: titleBar.win && titleBar.win.visibility === Window.Maximized
                    ? "restore" : "maximize"
             onClicked: titleBar.win.visibility === Window.Maximized

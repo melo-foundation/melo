@@ -2,7 +2,7 @@ import { localePref, loadSettings } from "./settings";
 import { createHash } from "crypto";
 import type { CookieSource } from "./settings";
 import { assertBrowserAllowed } from "./browser-access";
-import { getGuestCookies, clearGuestCache, captureResponseCookies, dumpBrowserCookies, hasSignInCookie, KeyringError, KEYRING_FAILED, withConsent } from "./guest-cookies";
+import { getGuestCookies, clearGuestCache, captureResponseCookies, dumpBrowserCookies, dropBrowserCookieFile, hasSignInCookie, KeyringError, KEYRING_FAILED, withConsent } from "./guest-cookies";
 import { USER_AGENT } from "./platform";
 import { withFeedback, feedbackBody, feedbackProcessed, type Feedback } from "./feedback";
 
@@ -119,6 +119,7 @@ export function retryBrowser(browser: string): void {
 
 export function clearCookieCache(): void {
   browserCookies.clear();
+  dropBrowserCookieFile();
   browserReads.clear();
   unreadBrowsers.clear();
   accountCache.clear();
@@ -236,6 +237,7 @@ export function identityKey(source: CookieSource, browser: string, profile: stri
 // again.
 export function forgetBrowser(browser: string): void {
   browserCookies.delete(browser);
+  dropBrowserCookieFile(browser);
   accountCache.delete(identityKey("browser", browser, ""));
   premiumCache.delete(browser);
 }

@@ -10,8 +10,10 @@ import type { Innertube } from "youtubei.js";
 import { loadSettings, localePref, type CookieSource, type SettingsV2 } from "./settings";
 import { dataDir } from "./env";
 import { browserAllowed } from "./browser-access";
+import { isChromium } from "./browsers";
 import {
   writeNetscapeCookieFile,
+  writeBrowserCookieFile,
   parseNetscapeCookieFile,
   mergeGuestCookies,
   cookiesTxtPath,

@@ -129,3 +129,17 @@ function rowOfPick(rows, pick) {
     return at && cellsOf(at.rows, o.r) ? { p: at.p, r: o.r } : null
 }
 
+// a docOrder element's pick (bararrange.js): a row's or a cell's
+function pickOf(rows, e) { return e.c !== undefined ? cellPickAt(rows, e) : rowPickAt(rows, e.p, e.r) }
+// one step through picks from cur by dir (1 or -1), wrapping; from none, the first or the last
+function nextPick(picks, cur, dir) {
+    const n = picks.length
+    if (n === 0) return ""
+    const i = picks.indexOf(cur)
+    return picks[i < 0 ? (dir < 0 ? n - 1 : 0) : (i + (dir < 0 ? n - 1 : 1)) % n]
+}
+// "N of M" for `cur` in the list Tab cycles; "" for a list of one or a pick not in it
+function stackCount(picks, cur) {
+    const i = (picks || []).indexOf(cur)
+    return picks && picks.length > 1 && i >= 0 ? (i + 1) + " of " + picks.length : ""
+}

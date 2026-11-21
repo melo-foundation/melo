@@ -1,6 +1,6 @@
 import QtQuick
 import ".."
-import "barkeys.js" as Keys
+import "barkeys.js" as K
 import "bararrange.js" as B
 
 // The arranger, laid over the live player bar: a handle per cell, and a panel
@@ -27,7 +27,7 @@ Item {
     function placeKey(p, r, c) { return JSON.stringify({ p: p, r: r, c: c }) }
 
     // The elements: each its own entry, a plugin's buttons among melo's
-    readonly property var buttonLabels: Keys.BUTTON_LABELS
+    readonly property var buttonLabels: K.BUTTON_LABELS
     readonly property var elements: {
         const dep = typeof BarButtons !== "undefined" && BarButtons ? BarButtons.generation : 0
         const l = [ { type: "thumb", label: "Thumb" }, { type: "title", artist: "none", label: "Title" },
@@ -36,26 +36,26 @@ Item {
                     { type: "next", label: "Next" }, { type: "scrub", label: "Scrub" },
                     { type: "elapsed", label: "Elapsed" }, { type: "total", label: "Total" }, { type: "countdown", label: "Countdown" },
                     { type: "time", label: "Time" } ]
-        for (const id of Keys.buttonsFor(Theme.buttonIds, true)) l.push({ type: "button", id: id, label: buttonLabels[id] })
+        for (const id of K.buttonsFor(Theme.buttonIds, true)) l.push({ type: "button", id: id, label: buttonLabels[id] })
         if (typeof BarButtons !== "undefined" && BarButtons)
             for (const b of BarButtons.all()) if (b.bar === "player")
                 l.push({ type: "button", id: "plugin:" + b.pluginId + "." + b.id, label: b.label })
         l.push({ type: "volume", label: "Volume" }); l.push({ type: "panel", label: "Panel" }); l.push({ type: "spacer", label: "Spacer" })
         return l
     }
-    function keyOf(c) { return Keys.elementKey(c) }
+    function keyOf(c) { return K.elementKey(c) }
     // Where an element sits in the rows, the first of it, or null. Only for
     // the click that picks it: nothing stops a second copy being dragged on.
     function find(e) {
-        const key = Keys.elementKey(e.type === "button" ? { type: "button", id: e.id } : e)
+        const key = K.elementKey(e.type === "button" ? { type: "button", id: e.id } : e)
         for (const f of flat) for (let c = 0; c < (f.row.cells || []).length; ++c)
-            if (Keys.elementKey(f.row.cells[c]) === key) return { p: f.p, r: f.r, c: c }
+            if (K.elementKey(f.row.cells[c]) === key) return { p: f.p, r: f.r, c: c }
         return null
     }
     function placed(e) { return find(e) !== null }
     function labelOf(c) {
         if (c.type === "button") { for (const e of elements) if (e.type === "button" && e.id === c.id) return e.label; return c.id }
-        for (const e of elements) if (Keys.elementKey(e) === Keys.elementKey(c)) return e.label
+        for (const e of elements) if (K.elementKey(e) === K.elementKey(c)) return e.label
         return c.type
     }
 
@@ -144,11 +144,11 @@ Item {
     // looked up in the new rows here: pickedCell may not have re-read them yet, and a
     // knob that renames its spacer would read as gone and drop the selection
     onRowsChanged: { settle.restart()
-                     if (Keys.isCell(picked) && !Keys.placeOfPick(rows, picked)) picked = ""
-                     if (Keys.isRow(picked) && !Keys.rowOfPick(rows, picked)) picked = ""
+                     if (K.isCell(picked) && !K.placeOfPick(rows, picked)) picked = ""
+                     if (K.isRow(picked) && !K.rowOfPick(rows, picked)) picked = ""
                      if (dragCell === null) rebuildHandles() }
     onWidthChanged: settle.restart()
-    onVisibleChanged: if (visible) settle.restart()
+    onVisibleChanged: if (visible) { settle.restart(); tabKeys.forceActiveFocus() }
     Component.onCompleted: { settle.restart(); rebuildHandles() }
     // a pick belongs to one bar: another theme, slot or layout drops it
     onSlotChanged: { picked = ""; more = false; closeLook() }
@@ -162,12 +162,50 @@ Item {
     // the row's makeup. Rows keep their index: they have no identity of their own.
     property string picked: ""
     property bool more: false
+    // Tab / Shift+Tab: out from the innermost thing under the pointer, wrapping;
+    // off the bar, every row and cell in document order
+    function tabStep(dir) {
+        refresh()
+        const els = B.docOrder(rows).map(e => Object.assign({ pick: K.pickOf(rows, e), rect: shownRect(e) }, e))
+                                    .filter(x => x.pick.length && x.rect)
+        const pt = hover.hovered ? hover.point.position : null
+        const under = pt ? B.stackAt(els, pt.x, pt.y).map(i => els[i]) : []
+        const l = (under.length ? under : els).map(x => x.pick)
+        tabbing = true
+        picked = K.nextPick(l, picked, dir)
+        tabPicks = l
+        tabbing = false
+    }
+    // the list Tab last cycled, for the "N of M" by the pick; any other pick drops it
+    property var tabPicks: []
+    property bool tabbing: false
+    readonly property string tabCount: K.stackCount(tabPicks, picked)
+    // a press on the bar: the keys come here, and the next pick is a single one
+    function takeKeys() { tabKeys.forceActiveFocus(); tabPicks = [] }
+    // where a pick is outlined: a row's rect, a cell's handle; null when it has none
+    function shownRect(e) {
+        const k = flatIndex(e.p, e.r)
+        if (e.c === undefined) return rowRects[k] || null
+        const rc = rects[placeKey(e.p, e.r, e.c)], cell = B.cellAt(rows, e)
+        if (!rc || !cell) return null
+        if ((cell.type || "spacer") !== "spacer") return rc
+        const band = bands[k]
+        return cell.flex || !band ? null : { x: rc.x, y: band.y, width: Math.max(8, rc.width), height: band.height }
+    }
+    HoverHandler { id: hover }
+    // holds the keyboard while the bar is clicked: a knob's field keeps its own Tab
+    Item {
+        id: tabKeys
+        objectName: "barTabKeys"
+        Keys.onTabPressed: (e) => ed.tabStep(e.modifiers & Qt.ShiftModifier ? -1 : 1)
+        Keys.onBacktabPressed: ed.tabStep(-1)
+    }
     // the picker previews on the cell it opened on
-    onPickedChanged: closeLook()
-    readonly property var pickedPlace: { const dep = rows; return Keys.isCell(picked) ? Keys.placeOfPick(rows, picked) : null }
+    onPickedChanged: { closeLook(); if (!tabbing) tabPicks = [] }
+    readonly property var pickedPlace: { const dep = rows; return K.isCell(picked) ? K.placeOfPick(rows, picked) : null }
     readonly property var pickedCell: pickedPlace ? B.cellAt(rows, pickedPlace) : null
     // the picked row, or the picked cell's: { p, r }
-    readonly property var pickedRowAt: { const dep = rows; return picked.length ? Keys.rowOfPick(rows, picked) : null }
+    readonly property var pickedRowAt: { const dep = rows; return picked.length ? K.rowOfPick(rows, picked) : null }
     readonly property var pickedRowDoc: { const rs = pickedRowAt ? B.rowsAt(rows, pickedRowAt.p) : null; return rs ? rs[pickedRowAt.r] || null : null }
 
     // The drag, live. While one is in flight the bar draws a preview: the
@@ -283,7 +321,7 @@ Item {
             const ts = B.rowsAt(rs, pl.p), row = ts ? ts[pl.r] : null, cell = row ? (row.cells || [])[pl.c] : null
             if (!cell) return
             fn(cell, row, pl)
-            picked = Keys.cellPickAt(rs, pl)
+            picked = K.cellPickAt(rs, pl)
         })
     }
     // one edit: Below and Inline set the line count, None hides the artist
@@ -322,7 +360,7 @@ Item {
     function removeCell(place) { withRows(rs => { const c = B.cellAt(rs, place); if (c) B.moveCell(rs, place, null, c) }); picked = "" }
     // pick by place, for a caller that has places and not identities — the
     // test hooks, and anything that has just built a row
-    function pickCell(place) { picked = place ? Keys.cellPickAt(rows, place) : "" }
+    function pickCell(place) { picked = place ? K.cellPickAt(rows, place) : "" }
     function setRowHeight(r, h) { setRowKnob({ p: [], r: r }, "height", h) }
     // the bar's own height, the variant's under a narrow window; edge rows keep their place from the bottom
     // a bar-wide key: `top` the variant's in force, the rest the document's
@@ -353,10 +391,20 @@ Item {
     // through previewDoc (no undo step), written on OK, untouched on Cancel
     property var lookPicker: null
     Component { id: lookPickerC; ColorPicker { objectName: "barPicker" } }
-    function lookEntry(v) {
-        if (v === undefined || v === null || v === "") return "#808080"
-        if (typeof v === "string" && v.charAt(0) !== "#") { const e = Theme.entryOf(v); return e !== undefined ? e : "#808080" }
-        return v
+    // what the picker loads: the set value, else the palette key drawn in its place
+    function lookEntry(v, drawn) {
+        const unset = v === undefined || v === null || v === ""
+        if (unset) v = drawn || ""
+        if (v === "") return "#808080"
+        if (typeof v !== "string" || v.charAt(0) === "#") return v
+        const e = Theme.entryOf(v)
+        if (e !== undefined) return unstamped(e)
+        // an ink drawn from the theme's fallbacks has no entry: its colour
+        return unset && Theme[v] !== undefined ? Theme[v].toString() : "#808080"
+    }
+    function drawnKey(key) {
+        const c = pickedCell || {}
+        return B.drawnKey(key, c, Theme.lookRole(c.face) || "accent", k => Theme.resolves(k))
     }
     function openLook(key, at, inks) {
         if (!pickedCell) return
@@ -366,8 +414,9 @@ Item {
         }
         // another knob while open: the window stays up; the last knob's preview is dropped, not restored, so nothing flashes
         if (lookPicker.visible) { lookPicker.previewCb = null; previewDoc = null }
+        // unset opens on the colour drawn, as its own: the first edit is inline, not a palette link
         const v = pickedCell[key]
-        lookPicker.open(lookEntry(v), {
+        lookPicker.open(lookEntry(v, drawnKey(key)), {
             adaptive: true, tints: true, at: at,
             keys: inks ? inkList() : roleList(),
             key: typeof v === "string" && v.charAt(0) !== "#" ? v : "",
@@ -496,7 +545,7 @@ Item {
         property bool dragging: false
         property real px: 0
         property real py: 0
-        onPressed: (m) => { dragging = false; px = m.x; py = m.y
+        onPressed: (m) => { dragging = false; px = m.x; py = m.y; ed.takeKeys()
                             if (MELO_ARRANGE_DEBUG) console.warn("[arrange] press pick=" + pick + " from=" + JSON.stringify(from)) }
         // a press that moves a little is a click: the drag starts past a
         // threshold, so picking a cell does not turn into a drop of it
@@ -526,6 +575,7 @@ Item {
         z: 15
         acceptedButtons: Qt.AllButtons
         hoverEnabled: true
+        onPressed: ed.takeKeys()
         onWheel: (w) => w.accepted = true
     }
     // ---- a stacked row's height, dragged on the seam under it; drawn only
@@ -587,7 +637,8 @@ Item {
             }
         }
     }
-    // ---- an empty stacked row, a panel's too: room to drop into, outlined, and picked to remove
+    // ---- an empty stacked row, a panel's too: room to drop into, outlined, and picked to remove;
+    // any row, outlined while picked
     Repeater {
         model: ed.flat.length
         Item {
@@ -595,10 +646,11 @@ Item {
             readonly property var rr: ed.rowRects[index]
             readonly property var e: ed.flat[index]
             readonly property var row: e ? e.row : undefined
-            readonly property string pick: e ? Keys.rowPickAt(ed.rows, e.p, e.r) : ""
+            readonly property string pick: e ? K.rowPickAt(ed.rows, e.p, e.r) : ""
             readonly property bool open: rr !== undefined && rr !== null && row !== undefined
                                          && (row.cells || []).length === 0 && row.at !== "bottom"
-            visible: open
+            readonly property bool chosen: ed.picked.length > 0 && ed.picked === pick
+            visible: open || (chosen && rr !== undefined && rr !== null && ed.dragCell === null)
             x: rr ? rr.x : 0; y: rr ? rr.y : 0
             width: rr ? rr.width : 0; height: rr ? rr.height : 0
             z: 19
@@ -614,7 +666,8 @@ Item {
                 id: emptyMa
                 anchors.fill: parent
                 hoverEnabled: true
-                enabled: ed.dragCell === null
+                enabled: parent.open && ed.dragCell === null
+                onPressed: ed.takeKeys()
                 onClicked: ed.picked = ed.picked === parent.pick ? "" : parent.pick
             }
         }
@@ -641,7 +694,7 @@ Item {
             // WHERE it is, for the rectangle; WHAT it is, for the selection.
             readonly property var place: ({ p: modelData.p, r: modelData.r, c: modelData.c })
             readonly property string key: ed.placeKey(modelData.p, modelData.r, modelData.c)
-            readonly property string pick: { const dep = ed.rows; return Keys.cellPickAt(ed.rows, place) }
+            readonly property string pick: { const dep = ed.rows; return K.cellPickAt(ed.rows, place) }
             readonly property var cell: { const c = B.cellAt(ed.rows, place); return c === null ? undefined : c }
             readonly property var rc: ed.rects[key]
             // a spacer's handle is its width down its row's band; a flex spacer has none
@@ -821,7 +874,7 @@ Item {
                         // cell the window is too narrow to show.
                         Handle { id: pMa; anchors.fill: parent; entry: chip.modelData
                                  pick: chip.placed ? (function() {
-                                     const f = ed.find(chip.modelData); return f ? Keys.cellPickAt(ed.rows, f) : ""
+                                     const f = ed.find(chip.modelData); return f ? K.cellPickAt(ed.rows, f) : ""
                                  })() : "" }
                     }
                 }
@@ -873,7 +926,7 @@ Item {
                 visible: ed.picked.length > 0
                 spacing: Theme.gap(6)
                 readonly property var cell: ed.pickedCell
-                readonly property bool isRow: Keys.isRow(ed.picked)
+                readonly property bool isRow: K.isRow(ed.picked)
                 readonly property var rp: ed.pickedRowAt
                 readonly property string type: cell ? cell.type || "spacer" : ""
                 readonly property bool key: type === "prev" || type === "play" || type === "playdisc" || type === "next"
@@ -1010,8 +1063,10 @@ Item {
                     width: parent.width
                     spacing: Theme.gap(18)
                     InkText {
+                        objectName: "pickLabel"
                         height: Theme.ctl(26); verticalAlignment: Text.AlignVCenter
-                        text: knobs.isRow && knobs.rp ? "Row " + (knobs.rp.r + 1) : (knobs.cell ? ed.labelOf(knobs.cell) : "")
+                        text: (knobs.isRow && knobs.rp ? "Row " + (knobs.rp.r + 1) : (knobs.cell ? ed.labelOf(knobs.cell) : ""))
+                              + (ed.tabCount ? "  " + ed.tabCount : "")
                         ink: "text"
                         font { pixelSize: Theme.fs(12); weight: Theme.weightBold; family: Theme.fontFamily }
                     }

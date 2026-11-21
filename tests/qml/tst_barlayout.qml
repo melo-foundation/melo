@@ -715,24 +715,63 @@ Item {
             withInlineKey(() => {
                 const k = transportC.createObject(scene, { host: { type: "play", doc: { disc: true, face: "trKey", faceHover: "accent" } } })
                 try {
-                    compare(k.role, "trKey"); compare(k.hoverRole, "accent"); compare(k.pressRole, "trKeyHover")
+                    compare(k.role, "trKey"); compare(k.hoverRole, "accent"); compare(k.pressRole, "trKey")
                 } finally { k.destroy() }
                 const p = transportC.createObject(scene, { host: { type: "play", doc: { disc: true, face: "trKey", facePress: "#204060", glyphInk: "#ffffff" } } })
                 try {
-                    compare(p.hoverRole, "trKeyHover"); compare(p.pressRole, "~t"); compare(p.glyphInk, "~t")
+                    compare(p.hoverRole, "trKey"); compare(p.pressRole, "~t"); compare(p.glyphInk, "~t")
                 } finally { p.destroy() }
             })
         }
         // a bare inline face hovers and presses on its derived <key>Hover
         function test_an_inline_face_hovers_on_its_derived_key() {
             withInlineKey(() => {
+                Theme.p["~tHover"] = "#4477aa"; Theme.invalidateRoles()
                 const k = transportC.createObject(scene, { host: { type: "play", doc: { disc: true, face: "#336699" } } })
                 try {
                     compare(k.role, "~t"); compare(k.hoverRole, "~tHover"); compare(k.pressRole, "~tHover")
-                } finally { k.destroy() }
+                } finally { k.destroy(); delete Theme.p["~tHover"]; Theme.invalidateRoles() }
                 const h = transportC.createObject(scene, { host: { type: "play", doc: { disc: true, face: "#336699", faceHover: "accent" } } })
                 try { compare(h.hoverRole, "accent"); compare(h.pressRole, "accent") } finally { h.destroy() }
             })
+        }
+        // a palette face with no <face>Hover hovers on its derived ~<face>Hover, else on itself, never black
+        function test_a_palette_face_without_a_hover_is_not_black() {
+            const saved = Theme.p["panel"], savedH = Theme.p["panelHover"]
+            Theme.p["panel"] = "#2a4a6a"; delete Theme.p["panelHover"]; Theme.invalidateRoles()
+            try {
+                const k = transportC.createObject(scene, { host: { type: "play", doc: { disc: true, face: "panel" } } })
+                try {
+                    compare(k.hoverRole, "panel"); compare(k.pressRole, "panel")
+                    compare(String(Theme.roleColour(k.hoverRole)), "#2a4a6a")
+                } finally { k.destroy() }
+                Theme.p["~panelHover"] = "#3b5b7b"; Theme.invalidateRoles()
+                const d = transportC.createObject(scene, { host: { type: "play", doc: { disc: true, face: "panel" } } })
+                try {
+                    compare(d.hoverRole, "~panelHover"); compare(d.pressRole, "~panelHover")
+                    compare(String(Theme.roleColour(d.hoverRole)), "#3b5b7b")
+                } finally { d.destroy() }
+            } finally {
+                delete Theme.p["~panelHover"]
+                if (saved === undefined) delete Theme.p["panel"]; else Theme.p["panel"] = saved
+                if (savedH !== undefined) Theme.p["panelHover"] = savedH
+                Theme.invalidateRoles()
+            }
+        }
+        // a face whose hover the theme has, itself or up its chain, keeps it
+        function test_a_face_with_a_hover_keeps_it() {
+            const saved = Theme.p["accentHover"]
+            Theme.p["accentHover"] = "#dd4444"; Theme.p["~accentHover"] = "#000001"; Theme.invalidateRoles()
+            try {
+                const a = transportC.createObject(scene, { host: { type: "play", doc: { disc: true, face: "accent" } } })
+                try { compare(a.hoverRole, "accentHover"); compare(a.pressRole, "accentPress") } finally { a.destroy() }
+                const b = transportC.createObject(scene, { host: { type: "play", doc: { disc: true, face: "button" } } })
+                try { compare(b.hoverRole, "buttonHover") } finally { b.destroy() }
+            } finally {
+                delete Theme.p["~accentHover"]
+                if (saved === undefined) delete Theme.p["accentHover"]; else Theme.p["accentHover"] = saved
+                Theme.invalidateRoles()
+            }
         }
     }
     Component { id: flexC; BarLayout { height: 40 } }

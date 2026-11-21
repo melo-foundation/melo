@@ -1,4 +1,5 @@
 #include "WindowController.h"
+#include "MiniFollow.h"
 #include "../plugins/PluginJsGuard.h"
 #include "HostEnv.h"
 #include <QProcess>
@@ -498,11 +499,7 @@ static QString findWindowsPrelude() {
 
 bool WindowController::alignForCollapse(int barHeight) {
     if (!kwinAvailable_) return false;
-    return runKwinScript(findWindowsPrelude() + QStringLiteral(
-        "if (main && mini) {\n"
-        "  const g = main.frameGeometry;\n"
-        "  mini.frameGeometry = { x: g.x, y: g.y + g.height - %1 * k, width: g.width, height: %1 * k };\n"
-        "}\n").arg(barHeight));
+    return runKwinScript(findWindowsPrelude() + followMiniJs(barHeight));
 }
 
 bool WindowController::alignForExpand(int barHeight, int width, int height) {
@@ -510,17 +507,7 @@ bool WindowController::alignForExpand(int barHeight, int width, int height) {
     // Whose width wins: the caller's, since QML may have just set a width
     // the compositor has not seen, and g.width would write the mini bar's
     // width back over it.
-    const QString w = width > 0 ? QString::number(width) + QStringLiteral(" * k")
-                                : QStringLiteral("g.width");
-    const QString h = height > 0 ? QString::number(height) + QStringLiteral(" * k")
-                                 : QStringLiteral("g.height");
-    return runKwinScript(findWindowsPrelude() + QStringLiteral(
-        "if (main && mini) {\n"
-        "  const m = mini.frameGeometry;\n"
-        "  const g = main.frameGeometry;\n"
-        "  const h = %3;\n"
-        "  main.frameGeometry = { x: m.x, y: m.y + %1 * k - h, width: %2, height: h };\n"
-        "}\n").arg(QString::number(barHeight), w, h));
+    return runKwinScript(findWindowsPrelude() + followMainJs(barHeight, width, height));
 }
 
 // The popup host's rectangle for a side, shared with the glue script; and the

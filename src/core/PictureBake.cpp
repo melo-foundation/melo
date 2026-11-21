@@ -24,10 +24,10 @@
 namespace PictureBake {
 
 QString cacheRoot() {
-    const QByteArray cache = qgetenv("MELO_CACHE_DIR");
-    if (!cache.isEmpty()) return QString::fromLocal8Bit(cache) + QStringLiteral("/shifted");
-    const QByteArray cfg = qgetenv("MELO_CONFIG_DIR");
-    if (!cfg.isEmpty()) return QString::fromLocal8Bit(cfg) + QStringLiteral("/cache/shifted");
+    const QString cache = qEnvironmentVariable("MELO_CACHE_DIR");
+    if (!cache.isEmpty()) return cache + QStringLiteral("/shifted");
+    const QString cfg = qEnvironmentVariable("MELO_CONFIG_DIR");
+    if (!cfg.isEmpty()) return cfg + QStringLiteral("/cache/shifted");
     return QStandardPaths::writableLocation(QStandardPaths::CacheLocation) + QStringLiteral("/shifted");
 }
 

@@ -94,7 +94,7 @@ Window {
     }
 
     function localArt(sub, f) {
-        return "file://" + Settings.downloadPath + "/" + sub + "/" + f
+        return WindowCtl.fileUrl(Settings.downloadPath + "/" + sub + "/" + f)
     }
     function artUrl() {
         if (!track) return ""
@@ -559,5 +559,6 @@ Window {
     DropMenu { id: mdMenu }
     Binding { target: editor.contentItem; property: "objectName"; value: "scope:tags" }   // Theme.scopeName
 
-    Shortcut { sequence: "Escape"; enabled: editor.visible; onActivated: editor.visible = false }
+    // only while this window has the keys: Qt counts every window of a transient family active
+    Shortcut { sequence: "Escape"; enabled: editor.contentItem.focus; onActivated: editor.visible = false }
 }

@@ -1618,6 +1618,21 @@ Window {
                               onCommitted: (v) => Settings.prefetchPercent = Math.round(v) }
                 }
                 SRow {
+                    id: deviceRow
+                    themeKey: "playbackDevice"
+                    objectName: "playbackDeviceRow"
+                    readonly property var devices: typeof AudioDevices !== "undefined" ? AudioDevices : null
+                    name: "Playback device"
+                    reserve: Theme.sp(240)
+                    error: devices && devices.missing.length
+                           ? devices.missing + " is not connected. Playing on the system default." : ""
+                    SSelect { objectName: "playbackDeviceSelect"
+                              width: Math.min(implicitWidth, Theme.sp(220))
+                              value: deviceRow.devices && !deviceRow.devices.missing.length ? deviceRow.devices.chosen : ""
+                              options: deviceRow.devices ? deviceRow.devices.options : [{ value: "", label: "System default" }]
+                              onPicked: (v) => { if (deviceRow.devices) deviceRow.devices.choose(v) } }
+                }
+                SRow {
                     themeKey: "crossfade"
                     name: "Crossfade"
                     desc: cfS.shown === 0 ? "Off" : cfS.shown.toFixed(1) + "s"
@@ -1708,7 +1723,7 @@ Window {
                         SBtn { objectName: "checkUpdatesNow"; label: "Check now"
                                anchors.verticalCenter: parent.verticalCenter
                                visible: win.updatable && Updater.state !== "downloading" && Updater.state !== "ready"
-                               enabled: !Updater.checking
+                               enabled: win.updatable && !Updater.checking
                                onClicked: Updater.checkNow() }
                     }
                 }
@@ -2734,6 +2749,16 @@ Window {
                               onPicked: (v) => Settings.uiSet("blurMode", v) }
                 }
                 SRow {
+                    themeKey: "backdrop"
+                    objectName: "backdropRow"
+                    name: "Material"
+                    visible: Qt.platform.os === "windows" && WindowCtl.blurAvailable
+                    SSelect { objectName: "backdrop"
+                              value: (win.uiGen, String(Settings.uiGet("backdrop", "acrylic")))
+                              options: [{ value: "acrylic", label: "Acrylic" }, { value: "mica", label: "Mica" }]
+                              onPicked: (v) => Settings.uiSet("backdrop", v) }
+                }
+                SRow {
                     themeKey: "animationRate"
                     objectName: "animationRateRow"
                     name: "Animation rate"
@@ -2803,7 +2828,7 @@ Window {
                     desc: win.pluginList.length === 0 ? "No plugins" : ""
                     SBtn { anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
                            label: "Open folder"
-                           onClicked: Qt.openUrlExternally("file://" + Settings.dataDir + "/plugins") }
+                           onClicked: Qt.openUrlExternally(WindowCtl.fileUrl(Settings.dataDir + "/plugins")) }
                 }
                 Repeater {
                     model: win.tab === "plugins" ? win.pluginList : []
@@ -3030,9 +3055,9 @@ Window {
                                 anchors.verticalCenter: parent.verticalCenter
                                 label: "Open folder"
                                 onClicked: {
-                                    Qt.openUrlExternally("file://" + Settings.dataDir
+                                    Qt.openUrlExternally(WindowCtl.fileUrl(Settings.dataDir
                                         + "/plugin-data/" + win.pluginSettingsFor
-                                        + "/" + (pluginField.modelData.dir || ""))
+                                        + "/" + (pluginField.modelData.dir || "")))
                                     win.fetchPluginSettingFiles(pluginField.modelData.key)
                                 }
                             }
@@ -3148,7 +3173,7 @@ Window {
     Connections {
         target: Portal
         function onPicked(tag, paths) {
-            if (tag === "settings-bg") win.setBg({ src: "file://" + paths[0] })
+            if (tag === "settings-bg") win.setBg({ src: WindowCtl.fileUrl(paths[0]) })
             else if (tag === "settings-import" && paths.length)
                 win.importPaths(paths)
             else if (tag === "theme-export" && paths.length) {
@@ -3178,5 +3203,8 @@ Window {
     }
 
     // off while recording, so Escape reaches the recorder and cancels it
-    Shortcut { sequence: "Escape"; enabled: win.recordingAction === ""; onActivated: win.visible = false }
+    // only while this window has the keys and no effect picker is open: Qt counts
+    // every window of a transient family active
+    Shortcut { sequence: "Escape"; enabled: win.recordingAction === "" && !effectPicker.visible && win.contentItem.focus
+               onActivated: win.visible = false }
 }

@@ -6,6 +6,7 @@ import "../../src/qml/components"
 // Edit appearance from the mini player: the editor opens there, and a pick in
 // a player bar selects the slot that bar draws.
 // Run: QT_QPA_PLATFORM=offscreen qmltestrunner-qt6 -import tests/qml/stubs -input tests/qml/tst_editappearance.qml
+// ctest: melo stubs
 Item {
     id: root
     width: 200; height: 100

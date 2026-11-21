@@ -3,6 +3,7 @@ import QtTest
 import "../../src/qml"
 import "../../src/qml/components"
 import "../../src/qml/components/bararrange.js" as B
+import "../../src/qml/components/barkeys.js" as K
 
 // The arranger's geometry on real laid-out rows: drops land in the gaps
 // between cells, a pointer over overlapping rows (Hi-Fi's) means the row
@@ -231,6 +232,20 @@ Item {
             compare(B.range(16, 64, 24), { from: 16, to: 64 })
         }
 
+        // an unset knob opens the picker on what is drawn in its place
+        function test_an_unset_knob_opens_on_what_is_drawn() {
+            const all = k => true, none = k => false
+            compare(B.drawnKey("face", { type: "play" }, "accent", all), "accent")
+            compare(B.drawnKey("faceHover", { type: "play" }, "accent", all), "accentHover")
+            compare(B.drawnKey("faceHover", { type: "play" }, "accent", none), "accent")
+            compare(B.drawnKey("facePress", { type: "play" }, "accent", k => k === "accentHover"), "accentHover")
+            compare(B.drawnKey("faceHover", { type: "play", face: "trKey" }, "trKey", all), "trKey")
+            compare(B.drawnKey("glyphInk", { type: "play", disc: true }, "accent", all), "textOnAccent")
+            compare(B.drawnKey("glyphInk", { type: "playdisc" }, "accent", all), "textOnAccent")
+            compare(B.drawnKey("glyphInk", { type: "next" }, "accent", all), "control")
+            compare(B.drawnKey("look", { type: "panel" }, "accent", all), "")
+        }
+
         function test_an_edge_row_height_leaves_the_bar() {
             const d = JSON.parse(JSON.stringify(hifi))
             B.withRowHeight(d, d, 2, 37)
@@ -438,6 +453,51 @@ Item {
             const g = B.nearestGap(targetsOf(lay2, empty, null).gaps[1], top.x + 20)
             compare(g.i, 0)
             lay2.destroy()
+            lay.destroy()
+        }
+
+        // Tab's stack: every row and cell under a point, innermost first, named as
+        // "p r" for a row and "p r:c" for a cell
+        function stackOf(lay, doc, pt) {
+            const els = B.docOrder(doc.rows).map(e => Object.assign({ rect: e.c !== undefined
+                ? lay.cellRectAt(e, lay) : lay.rowRectAt(e.p, e.r, lay) }, e))
+            return B.stackAt(els, pt.x, pt.y).map(i => { const e = els[i]
+                return JSON.stringify(e.p) + " " + e.r + (e.c !== undefined ? ":" + e.c : "") })
+        }
+        function test_tab_goes_out_from_a_cell_in_a_panel() {
+            const lay = layC.createObject(scene, { width: 400, doc: withPanel })
+            settle()
+            compare(stackOf(lay, withPanel, mid(lay, { p: [[0, 1]], r: 0, c: 0 })),
+                    [ "[[0,1]] 0:0", "[[0,1]] 0", "[] 0:1", "[] 0" ], "the cell, its row, the panel, the bar's row")
+            compare(stackOf(lay, withPanel, mid(lay, { p: [], r: 0, c: 0 })), [ "[] 0:0", "[] 0" ])
+            compare(stackOf(lay, withPanel, { x: 399, y: 99 }), [], "nothing under the pointer")
+            lay.destroy()
+        }
+        function test_tab_goes_out_through_nested_panels() {
+            const doc = { height: 60, pad: 0, rows: [ { height: 40, cells: [
+                { type: "thumb", w: 20, h: 16 },
+                { type: "panel", pad: 4, rows: [ { height: 32, gap: 4, cells: [ { type: "thumb", w: 20, h: 20, r: 1 },
+                    { type: "panel", pad: 4, rows: [ { height: 24, cells: [ { type: "thumb", w: 20, h: 16, r: 2 } ] } ] } ] } ] } ] } ] }
+            const lay = layC.createObject(scene, { width: 400, doc: doc })
+            settle()
+            compare(stackOf(lay, doc, mid(lay, { p: [[0, 1], [0, 1]], r: 0, c: 0 })),
+                    [ "[[0,1],[0,1]] 0:0", "[[0,1],[0,1]] 0", "[[0,1]] 0:1", "[[0,1]] 0", "[] 0:1", "[] 0" ])
+            lay.destroy()
+        }
+        // Hi-Fi: edge rows the bar's height over and under each other
+        function test_tab_through_overlapping_edge_rows() {
+            const lay = layC.createObject(scene, { width: 400, doc: deck })
+            settle()
+            // the title line in the display: its line, the other line, the display, then the bar's rows
+            compare(stackOf(lay, deck, mid(lay, { p: [[0, 0]], r: 0, c: 0 })),
+                    [ "[[0,0]] 0:0", "[[0,0]] 0", "[[0,0]] 1", "[] 0:0", "[] 0", "[] 1", "[] 2" ])
+            // a transport key over the display
+            const s = stackOf(lay, deck, mid(lay, { p: [], r: 1, c: 1 }))
+            compare(s[0], "[] 1:1", "the key first, as a click picks it")
+            compare(s.slice(-3), [ "[] 0", "[] 1", "[] 2" ], "the bar's rows last")
+            verify(s.indexOf("[] 0:0") >= 0, "the display under it")
+            compare(K.stackCount(s, s[1]), "2 of " + s.length, "Tab once: the second of the stack")
+            compare(K.stackCount(s, s[s.length - 1]), s.length + " of " + s.length)
             lay.destroy()
         }
     }

@@ -8,6 +8,7 @@
 #include <QJsonObject>
 #include <QTemporaryDir>
 #include <QUrl>
+#include <filesystem>
 #include "SettingsStore.h"
 #include "SidecarService.h"
 #include "ThemeAssets.h"
@@ -268,14 +269,18 @@ private slots:
         put(src_.path() + "/inner/theme.json", QJsonDocument(theme("x", "../secret.png")).toJson());
         QVERIFY(store_->importTheme(src_.path() + "/inner/theme.json").isEmpty());
         QVERIFY(store_->lastError().contains("Unsafe picture path"));
-        QVERIFY(QFile::link(src_.path() + "/secret.png", src_.path() + "/inner/rest.png"));
-        put(src_.path() + "/inner/theme.json", QJsonDocument(theme("x", "rest.png")).toJson());
-        QVERIFY(store_->importTheme(src_.path() + "/inner/theme.json").isEmpty());
-        QVERIFY2(store_->lastError().contains("is a link"), qPrintable(store_->lastError()));
         put(src_.path() + "/inner2/theme.json", QJsonDocument(theme("x", "gone.png")).toJson());
         QVERIFY(store_->importTheme(src_.path() + "/inner2/theme.json").isEmpty());
         QVERIFY2(store_->lastError().contains("Missing picture gone.png. Put it beside the theme file."),
                  qPrintable(store_->lastError()));
+        // QFile::link makes a .lnk shortcut on Windows; a symbolic link there needs Developer Mode or admin
+        std::error_code ec;
+        std::filesystem::create_symlink(std::filesystem::path(QString(src_.path() + "/secret.png").toStdU16String()),
+                                        std::filesystem::path(QString(src_.path() + "/inner/rest.png").toStdU16String()), ec);
+        if (ec) QSKIP(qPrintable("no symbolic link: " + QString::fromStdString(ec.message())));
+        put(src_.path() + "/inner/theme.json", QJsonDocument(theme("x", "rest.png")).toJson());
+        QVERIFY(store_->importTheme(src_.path() + "/inner/theme.json").isEmpty());
+        QVERIFY2(store_->lastError().contains("is a link"), qPrintable(store_->lastError()));
     }
 
     void saveAsKeepsItsOwnCopies() {

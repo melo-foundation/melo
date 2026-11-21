@@ -47,10 +47,12 @@ QString SidecarProcess::resolveNode() {
     const QByteArray env = qgetenv("MELO_NODE");
     if (!env.isEmpty()) return QString::fromLocal8Bit(env);
 #ifdef Q_OS_WIN
-    // packaged: node.exe shipped beside melo.exe (see the CI deploy step)
+    // packaged: node.exe in app\ beside melo.dll (scripts/deploy-win.ps1)
     const QString bundled = meloAppDir() + "/node.exe";
-    if (QFileInfo::exists(bundled)) return bundled;
-    return QStandardPaths::findExecutable("node");
+    if (QFileInfo::exists(bundled) && nodeVersionSupported(nodeVersion(bundled))) return bundled;
+    const QString sys = QStandardPaths::findExecutable("node");
+    if (!sys.isEmpty() && nodeVersionSupported(nodeVersion(sys))) return sys;
+    return {};
 #else
     // deb/rpm: node shipped beside melo
     const QString dir = meloAppDir();
@@ -75,9 +77,15 @@ QString SidecarProcess::resolveNode() {
 }
 
 QString SidecarProcess::nodeVersion(const QString& node) {
+#ifdef Q_OS_WIN
+    // Defender scans a freshly unpacked node.exe on its first run
+    constexpr int kVersionWaitMs = 10000;
+#else
+    constexpr int kVersionWaitMs = 3000;
+#endif
     QProcess p;
     p.start(node, {"--version"});
-    if (!p.waitForFinished(3000)) { p.kill(); return {}; }
+    if (!p.waitForFinished(kVersionWaitMs)) { p.kill(); return {}; }
     return QString::fromLatin1(p.readAllStandardOutput()).trimmed();   // "v22.19.0"
 }
 
@@ -97,6 +105,11 @@ bool SidecarProcess::nodeVersionSupported(const QString& v) {
 QString SidecarProcess::resolveBundle() {
     const QByteArray env = qgetenv("MELO_SIDECAR");
     if (!env.isEmpty()) return QString::fromLocal8Bit(env);
+#ifdef Q_OS_WIN
+    // packaged: app\sidecar\ (scripts/deploy-win.ps1)
+    const QString beside = meloAppDir() + "/sidecar/melo-sidecar.mjs";
+    if (QFileInfo::exists(beside)) return beside;
+#endif
     const QString installed = meloAppDir() + "/../share/melo/melo-sidecar.mjs";
     if (QFileInfo::exists(installed)) return installed;
 #ifdef MELO_DEV_SIDECAR
@@ -111,7 +124,7 @@ void SidecarProcess::start() {
     const QString bundle = resolveBundle();
     if (node.isEmpty()) {
 #ifdef Q_OS_WIN
-        emit permanentlyFailed("Node.js not found (need >= 22.22.2; set MELO_NODE)");
+        emit permanentlyFailed("No usable Node.js >= 22.22.2 found (set MELO_NODE)");
 #else
         emit nodeMissing();   // main.cpp starts a NodeBootstrap download, then retries start()
 #endif
@@ -120,6 +133,20 @@ void SidecarProcess::start() {
     std::fprintf(stderr, "[melo] node: %s (%s)\n", node.toUtf8().constData(),
                  nodeVersion(node).toUtf8().constData());
     if (bundle.isEmpty() || !QFileInfo::exists(bundle)) {
+#ifdef Q_OS_WIN
+        // a packaged melo has no source tree for the pnpm hint to mean anything
+        bool devTree = !qEnvironmentVariableIsEmpty("MELO_SIDECAR");
+#ifdef MELO_DEV_SIDECAR
+        devTree = devTree || QFileInfo::exists(
+            QFileInfo(QStringLiteral(MELO_DEV_SIDECAR)).absolutePath() + "/../package.json");
+#endif
+        if (!devTree) {
+            emit permanentlyFailed("melo's sidecar is missing from " +
+                                   QDir::toNativeSeparators(meloAppDir() + "/sidecar") +
+                                   ". Reinstall melo.");
+            return;
+        }
+#endif
         emit permanentlyFailed("sidecar bundle not found: " + bundle +
                                " (run: pnpm -C sidecar build)");
         return;

@@ -1010,5 +1010,7 @@ MeloWindow {
 
     Shortcut { sequence: "Ctrl+Z"; onActivated: ThemeBackend.undo() }
     Shortcut { sequence: "Ctrl+Shift+Z"; onActivated: ThemeBackend.redo() }
-    Shortcut { sequence: "Escape"; enabled: !dlg.visible; onActivated: { if (PickBridge.active) PickBridge.active = false; else ed.closeRequested() } }
+    escCloses: false
+    // only while this window has the keys: Qt counts every window of a transient family active
+    Shortcut { sequence: "Escape"; enabled: !dlg.visible && ed.contentItem.focus; onActivated: { if (PickBridge.active) PickBridge.active = false; else ed.closeRequested() } }
 }

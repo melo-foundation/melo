@@ -10,6 +10,54 @@
 
 #include <atomic>
 
+#ifdef _WIN32
+// projectM calls GL through GLEW's pointers, which stay null until glewInit
+#include <GL/glew.h>
+
+// glewInit with the context current; false, logged, when an entry point projectM calls is missing
+static bool loadGlForProjectM() {
+    glewExperimental = GL_TRUE;
+    const GLenum rc = glewInit();
+    if (rc != GLEW_OK) {
+        std::fprintf(stderr, "[pm4] glewInit failed (%s): the visualizer will not render\n",
+                     reinterpret_cast<const char*>(glewGetErrorString(rc)));
+        return false;
+    }
+    // every GL 1.2+ function projectM 4.1 calls
+#define MELO_GL(f) { #f, reinterpret_cast<const void*>(f) }
+    const struct { const char* name; const void* fn; } need[] = {
+        MELO_GL(glActiveTexture), MELO_GL(glAttachShader), MELO_GL(glBindBuffer),
+        MELO_GL(glBindFramebuffer), MELO_GL(glBindSampler), MELO_GL(glBindVertexArray),
+        MELO_GL(glBlitFramebuffer), MELO_GL(glCheckFramebufferStatus),
+        MELO_GL(glBufferData), MELO_GL(glBufferSubData), MELO_GL(glColorMaski),
+        MELO_GL(glCompileShader), MELO_GL(glCreateProgram), MELO_GL(glCreateShader),
+        MELO_GL(glDeleteBuffers), MELO_GL(glDeleteFramebuffers), MELO_GL(glDeleteProgram),
+        MELO_GL(glDeleteSamplers), MELO_GL(glDeleteShader), MELO_GL(glDeleteVertexArrays),
+        MELO_GL(glDetachShader), MELO_GL(glDisableVertexAttribArray), MELO_GL(glDrawBuffers),
+        MELO_GL(glEnableVertexAttribArray), MELO_GL(glFramebufferTexture2D), MELO_GL(glGenBuffers),
+        MELO_GL(glGenFramebuffers), MELO_GL(glGenSamplers), MELO_GL(glGenVertexArrays),
+        MELO_GL(glGetProgramInfoLog), MELO_GL(glGetProgramiv), MELO_GL(glGetShaderInfoLog),
+        MELO_GL(glGetShaderiv), MELO_GL(glGetUniformLocation), MELO_GL(glLinkProgram),
+        MELO_GL(glSamplerParameteri), MELO_GL(glShaderSource), MELO_GL(glTexImage3D),
+        MELO_GL(glUniform1fv), MELO_GL(glUniform1iv), MELO_GL(glUniform2fv), MELO_GL(glUniform2iv),
+        MELO_GL(glUniform3fv), MELO_GL(glUniform3iv), MELO_GL(glUniform4fv), MELO_GL(glUniform4iv),
+        MELO_GL(glUniformMatrix3x4fv), MELO_GL(glUniformMatrix4fv), MELO_GL(glUseProgram),
+        MELO_GL(glValidateProgram), MELO_GL(glVertexAttrib4f), MELO_GL(glVertexAttribIPointer),
+        MELO_GL(glVertexAttribPointer),
+    };
+#undef MELO_GL
+    for (const auto& n : need) {
+        if (!n.fn) {
+            std::fprintf(stderr, "[pm4] the GL driver has no %s: the visualizer will not render\n", n.name);
+            return false;
+        }
+    }
+    std::fprintf(stderr, "[pm4] glew %s: GL entry points loaded\n",
+                 reinterpret_cast<const char*>(glewGetString(GLEW_VERSION)));
+    return true;
+}
+#endif
+
 struct ProjectMWrapper::Impl {
     projectm_handle pm = nullptr;
     projectm_playlist_handle pl = nullptr;
@@ -37,6 +85,9 @@ ProjectMWrapper::ProjectMWrapper(int fbWidth, int fbHeight,
     // projectm_create() returns NULL when the GL is insufficient, and any call
     // on it would segfault the render thread. This is the second half of
     // main.cpp's OpenGL 3.3 probe, for cases the probe cannot see.
+#ifdef _WIN32
+    if (!loadGlForProjectM()) return;
+#endif
     impl_->pm = projectm_create();   // requires current GL context
     if (!impl_->pm) {
         std::fprintf(stderr, "[pm4] projectm_create() failed — this GL context is not sufficient; "

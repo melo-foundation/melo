@@ -117,6 +117,19 @@ public:
     }
     QString url(const char* path) const { return QStringLiteral("http://127.0.0.1:%1/%2").arg(tcp.serverPort()).arg(path); }
 };
+// The Playback device row's backend, as AudioDevices shows it to QML.
+class FakeDevices : public QObject {
+    Q_OBJECT
+    Q_PROPERTY(QVariantList options MEMBER options NOTIFY changed)
+    Q_PROPERTY(QString chosen MEMBER chosen NOTIFY changed)
+    Q_PROPERTY(QString missing MEMBER missing NOTIFY changed)
+public:
+    QVariantList options;
+    QString chosen, missing;
+    Q_INVOKABLE void choose(const QString& id) { chosen = id; emit changed(); }
+signals:
+    void changed();
+};
 
 class TstUpdateRows : public QObject {
     Q_OBJECT
@@ -126,6 +139,7 @@ class TstUpdateRows : public QObject {
     FakeSidecar sidecar_;
     FakeThemes themes_;
     FakeUpdater updater_;
+    FakeDevices devices_;
 
     QObject* make(const QByteArray& qml) {
         QQmlComponent c(engine_.get());
@@ -146,6 +160,7 @@ class TstUpdateRows : public QObject {
         engine_->rootContext()->setContextProperty("sidecar", &sidecar_);
         engine_->rootContext()->setContextProperty("ThemeBackend", &themes_);
         engine_->rootContext()->setContextProperty("Updater", &updater_);
+        engine_->rootContext()->setContextProperty("AudioDevices", &devices_);
     }
     // by objectName through the item tree: a Repeater's delegates are not QObject children
     static QQuickItem* findItem(QQuickItem* it, const QString& name) {
@@ -232,6 +247,35 @@ private slots:
         QVERIFY(!shown(now));
         QMetaObject::invokeMethod(restart, "clicked");
         QCOMPARE(updater_.asked.last(), QString("restart"));
+    }
+
+    // Playback device: System default first, a pick goes to AudioDevices, a gone device is named
+    void playbackDeviceRow() {
+        setUp(false);
+        devices_.options = { QVariantMap{{"value", ""}, {"label", "System default"}},
+                             QVariantMap{{"value", "pulse:dac"}, {"label", "USB DAC"}} };
+        devices_.chosen.clear();
+        devices_.missing.clear();
+        std::unique_ptr<QObject> o(make("import QtQuick\nimport \"components\"\nSettingsWindow { }"));
+        QVERIFY(o);
+        QMetaObject::invokeMethod(o.get(), "open", Q_ARG(QVariant, QVariant(QStringLiteral("general"))));
+        QTest::qWait(50);
+        QObject* row = o->findChild<QObject*>("playbackDeviceRow");
+        QObject* sel = o->findChild<QObject*>("playbackDeviceSelect");
+        QVERIFY(row && sel);
+        QVERIFY(shown(row));
+        QCOMPARE(row->property("name").toString(), QString("Playback device"));
+        QCOMPARE(sel->property("label").toString(), QString("System default"));
+        QCOMPARE(row->property("error").toString(), QString());
+        QMetaObject::invokeMethod(sel, "picked", Q_ARG(QString, QStringLiteral("pulse:dac")));
+        QCOMPARE(devices_.chosen, QString("pulse:dac"));
+        QCOMPARE(sel->property("label").toString(), QString("USB DAC"));
+        devices_.missing = QStringLiteral("USB DAC");
+        devices_.options.removeLast();
+        emit devices_.changed();
+        QCOMPARE(sel->property("label").toString(), QString("System default"));
+        QCOMPARE(row->property("error").toString(),
+                 QString("USB DAC is not connected. Playing on the system default."));
     }
 
     // What's new: a section per release, newest first, and the three answers

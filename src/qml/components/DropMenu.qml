@@ -38,8 +38,8 @@ Window {
     onWidthChanged: applyGlass()
     onHeightChanged: applyGlass()
     width: 200
-    // As tall as its list, up to the screen's height, then it scrolls. A menu
-    // that does not fit below its anchor is moved up onto the screen.
+    // As tall as its list, up to maxRows plain rows or its screen's height, then
+    // it scrolls. A menu that does not fit below its anchor is moved up onto the screen.
     readonly property real rowH: Theme.sp(28)
     // a picture is the theme tiles' 240x150 at this width
     readonly property int picW: Math.round(Theme.sp(64))
@@ -61,8 +61,17 @@ Window {
     readonly property bool tiles: isTiles(actions)
     readonly property int cols: tiles ? 3 : 1
     readonly property real tileH: picSize("variant:background:").h + Theme.gap(6) + Theme.gap(4) + Theme.sp(18) + Theme.gap(6)
-    readonly property real maxH: Math.max(rowH * 6, Screen.desktopAvailableHeight - Theme.gap(16)
-                                          - Theme.inset("menu", "top") - Theme.inset("menu", "bottom"))
+    // between QComboBox's 10 rows and a Windows combo box's 30
+    readonly property int maxRows: 16
+    // the screen the menu opens over; desktopAvailableHeight spans every screen
+    readonly property real screenH: {
+        const g = screenCtl && transientParent ? screenCtl.availableGeometry(transientParent) : null
+        return g && g.height > 0 ? g.height : pop.Screen.height > 0 ? pop.Screen.height : Screen.desktopAvailableHeight
+    }
+    readonly property real maxH: Math.min(rowH * maxRows,
+                                          Math.max(rowH * 6, screenH - Theme.gap(16)
+                                                   - Theme.inset("menu", "top") - Theme.inset("menu", "bottom")))
+    readonly property bool scrolls: listH > maxH
     function heightOf(a) {
         if (tiles) return tileH
         return (a.heading === true ? Theme.sp(24) : a.picture !== undefined ? picSize(a.picture).h + Theme.gap(8) : rowH)
@@ -107,17 +116,17 @@ Window {
                 const label = menuColumn.children[i].label
                 if (label) t = Math.max(t, Math.ceil(label.implicitWidth) + Theme.ctl(10) + Theme.gap(4))
             }
-            w = cols * (t + 2 * Theme.gap(6)) + Math.ceil(pop.contentItem.width - menuColumn.width) + 1
+            w = cols * (t + 2 * Theme.gap(6)) + Math.ceil(pop.contentItem.width - menuColumn.width - (scrolls ? Theme.scrollGutter : 0)) + 1
         }
         else for (let i = 0; i < menuColumn.children.length; ++i) {
             const row = menuColumn.children[i], label = row.label
             if (!label) continue
             // all from one layout pass, whatever width it ran at
             const tail = row.width - label.x - label.width
-            const outer = pop.contentItem.width - row.width
+            const outer = pop.contentItem.width - row.width - (scrolls ? Theme.scrollGutter : 0)
             w = Math.max(w, Math.ceil(label.x + label.implicitWidth + tail + outer) + 1)
         }
-        if (listH > maxH) w += Theme.scrollGutter
+        if (scrolls) w += Theme.scrollGutter
         const screenW = Screen.desktopAvailableWidth > 0 ? Screen.desktopAvailableWidth - Theme.gap(16) : 4000
         return Math.min(screenW, Math.max(owner && owner.width ? Math.ceil(owner.width) : 0, w))
     }
@@ -148,7 +157,8 @@ Window {
         hi = actionList.findIndex(a => a.check === true)
         const top = topOf(hi)
         const viewH = Math.min(maxH, listH)
-        menuFlick.contentY = hi < 0 ? 0 : Math.max(0, Math.min(listH - viewH, top - viewH / 2))
+        wantY = hi < 0 ? 0 : Math.max(0, Math.min(listH - viewH, top - viewH / 2))
+        settle()
         visible = true
         keys.forceActiveFocus()
         // melo's binary defines this; a test runner does not
@@ -159,6 +169,15 @@ Window {
                         "screen", Screen.width + "x" + Screen.height)
     }
     function close() { visible = false }
+    // The opening scroll waits for the view and its rows at their new sizes: set
+    // sooner, the Flickable puts it back inside the old bounds.
+    property real wantY: -1
+    function settle() {
+        if (wantY < 0 || Math.abs(menuFlick.height - Math.min(maxH, listH)) > 0.5
+                || Math.abs(menuFlick.contentHeight - listH) > 0.5) return
+        menuFlick.contentY = wantY
+        wantY = -1
+    }
     // rows relabelled while open (an account answering) widen the menu, not elide
     onActionsChanged: if (visible) Qt.callLater(pop.refit)
     function refit() {
@@ -215,6 +234,8 @@ Window {
         Keys.onReturnPressed: pop.activate(pop.hi)
         Keys.onEnterPressed: pop.activate(pop.hi)
         Keys.onEscapePressed: pop.close()
+        // Esc is the menu's alone, before any Shortcut of the window under it
+        Keys.onShortcutOverride: (e) => e.accepted = e.key === Qt.Key_Escape
     }
 
     Surface {
@@ -235,15 +256,17 @@ Window {
             clip: true
             interactive: contentHeight > height
             contentHeight: menuColumn.implicitHeight
+            onHeightChanged: pop.settle()
+            onContentHeightChanged: pop.settle()
             contentWidth: width
             // the wheel goes at the speed the settings ask for, here as
             // everywhere else — a menu long enough to scroll is still a scroll
             WheelScroll { parent: menuFlick; target: menuFlick }
             boundsBehavior: Flickable.StopAtBounds
-            ScrollBar.vertical: ScrollBar { policy: parent.interactive ? ScrollBar.AsNeeded : ScrollBar.AlwaysOff }
+            ScrollBar.vertical: menuBar
         Grid {
             id: menuColumn
-            width: parent.width
+            width: parent.width - (pop.scrolls ? Theme.scrollGutter : 0)
             columns: pop.cols
 
             Repeater {
@@ -378,8 +401,9 @@ Window {
             }
         }
         }
+        MScrollBar { id: menuBar; objectName: "menuBar"; scroller: menuFlick; edge: menuFlick
+                     policy: pop.scrolls ? ScrollBar.AsNeeded : ScrollBar.AlwaysOff }
     }
 
-    Shortcut { sequence: "Escape"; onActivated: pop.close() }
     PopupScrim { host: pop.transientParent; active: pop.visible; onDismissed: if (!pop.held) pop.close() }
 }

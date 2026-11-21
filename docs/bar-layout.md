@@ -80,7 +80,7 @@ A file's row `role`/`ink` and cell `backing*` load as panels.
 | `thumb` | `w` `h` `r` | 48 · 28 · 2 |
 | `title` | `lines` 1 or 2 · `artist` `none` to hide · `size` · `skeleton` bool, placeholder bars with no track | 2 · shown · 13 (2 lines), 12 (1 line) · true |
 | `artist` | `size` · `w`, px; unset, as wide as the name. Takes the panel's `text` | 11 · — |
-| `prev` `play` `next` | `size` · `glyph` · `disc` bool · `face` the disc · `faceHover` on hover · `facePress` held where the theme presses · `glyphInk` the glyph's ink on a disc · `w` `h` a disc's pill, or a framed key's width and height (`w` alone keeps `size` high). `face` `faceHover` `facePress` `glyphInk`: a palette key, or inline as a panel's `look` | 28 · round(0.62 × size) · false · `accent` · `<face>Hover`; for an inline `face`, its colours 12% lighter on a dark window, 12% darker on a light one · `<face>Press` (`accentPress` for `accent`), else `<face>Hover`; for an inline `face`, the hover · `textOnAccent` · square |
+| `prev` `play` `next` | `size` · `glyph` · `disc` bool · `face` the disc · `faceHover` on hover · `facePress` held where the theme presses · `glyphInk` the glyph's ink on a disc · `w` `h` a disc's pill, or a framed key's width and height (`w` alone keeps `size` high). `face` `faceHover` `facePress` `glyphInk`: a palette key, or inline as a panel's `look` | 28 · round(0.62 × size) · false · `accent` · `<face>Hover`; without one, the face's colours 12% lighter on a dark window, 12% darker on a light one · `<face>Press` (`accentPress` for `accent`), else the hover · `textOnAccent` · square |
 | `playdisc` | as `play`, with `disc: true` | |
 | `scrub` | `w` · `fitMax` `fitMargin` (width = min(bar − 2 × fitMargin, fitMax)) · `h` · `track` · `hover` · `radius` (ignored under a square-scrubber theme) · `bubble` · `edge` bool, track on the cell's bottom edge · `glide` · `trackRole` | 200 · — / 0 · 24 · 6 · track + 2 · round, 0 with `edge` · true · false · false · `scrubberTrack` |
 | `elapsed` `total` `countdown` | `size` | 11 |
@@ -135,6 +135,7 @@ A place in a document is `{ "p": [[r, c], …], "r", "c" }`: `p` the panels from
 | Neck, Drop, Tail | a `Circles` panel picked, under More |
 | Row N, Add row, Remove row | a panel picked, under More: each inner row's knobs; Remove row on an empty inner row |
 | Face, Hover, Press, Glyph | a `prev` `play` `playdisc` `next` cell picked: `face` `faceHover` `facePress` `glyphInk`, as Look |
+| Tab / Shift+Tab | next / previous element under the pointer, or in order |
 
 ## Adding a cell type
 

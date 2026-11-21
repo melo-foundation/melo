@@ -502,5 +502,6 @@ Window {
         }
     }
 
-    Shortcut { sequence: "Escape"; enabled: shelf.visible; onActivated: shelf.visible = false }
+    // only while this window has the keys: Qt counts every window of a transient family active
+    Shortcut { sequence: "Escape"; enabled: shelf.contentItem.focus; onActivated: shelf.visible = false }
 }

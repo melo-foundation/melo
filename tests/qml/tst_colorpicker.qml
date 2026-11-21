@@ -1180,11 +1180,11 @@ Item {
         function keyCtx(got, keys) {
             return { keys: ["accent", "vfd"], key: "", commit: c => got.push(c), commitKey: k => keys.push(k) }
         }
-        // the row's menu: Own, then the keys. Not opened: openAt reaches for
-        // WindowCtl, which lives in melo's binary.
+        // the Palette chip's menu: the keys; Own is its own chip. Not opened:
+        // openAt reaches for WindowCtl, which lives in melo's binary.
         function choose(label) {
             const acts = picker.keyChoices()
-            compare(acts.map(a => a.label), ["Own", "accent", "vfd"])
+            compare(acts.map(a => a.label), ["accent", "vfd"])
             acts.find(a => a.label === label).act()
             return findChild(picker, "paletteKey")
         }
@@ -1195,10 +1195,13 @@ Item {
             wait(30)
             const row = findChild(picker, "paletteKey")
             verify(row.visible)
-            compare(row.label, "Own")
+            verify(!row.active)
+            verify(findChild(picker, "fromOwn").active)
             choose("vfd")
             compare(keys, [], "nothing is committed before OK")
-            compare(row.label, "vfd")
+            verify(row.active)
+            verify(row.label.indexOf("vfd") === 0)
+            verify(!findChild(picker, "fromOwn").active)
             picker.accept()
             compare(keys, ["vfd"])
             compare(got, [])
@@ -1241,10 +1244,11 @@ Item {
             wait(30)
             Theme.p.accent = "#4a9eff"; Theme.pChanged()
             const row = choose("accent")
-            compare(row.label, "accent")
+            verify(row.active)
             picker.loadOnWheel(Qt.color("#804020"))
             picker.livePreview()
-            compare(row.label, "Own")
+            verify(!row.active)
+            verify(findChild(picker, "fromOwn").active)
             picker.accept()
             compare(got.length, 1)
             compare(Theme.colorOf(got[0], "#000000").toString(), "#804020")
@@ -1255,7 +1259,36 @@ Item {
             const c = keyCtx(got, keys); c.key = "vfd"
             picker.open("#112233", c)
             wait(30)
-            compare(findChild(picker, "paletteKey").label, "vfd")
+            verify(findChild(picker, "paletteKey").label.indexOf("vfd") === 0)
+            verify(!findChild(picker, "fromOwn").active)
+        }
+        // Own leaves the key for the colour it shows, and OK commits that colour
+        function test_own_after_a_key_commits_the_colour() {
+            const got = [], keys = []
+            Theme.p.vfd = "#20e0c0"; Theme.pChanged()
+            const c = keyCtx(got, keys); c.key = "vfd"
+            picker.open("#20e0c0", c)
+            wait(30)
+            const own = findChild(picker, "fromOwn")
+            verify(own.visible)
+            mouseClick(own)
+            compare(picker.paletteKey, "")
+            verify(own.active)
+            picker.accept()
+            compare(keys, [])
+            compare(got.length, 1)
+            compare(Theme.colorOf(got[0], "#000000").toString(), "#20e0c0")
+        }
+        // one row says where the colour comes from: Own first, the Palette chip after
+        function test_palette_chip_sits_on_the_colour_from_row() {
+            const got = [], keys = []
+            picker.open("#112233", keyCtx(got, keys))
+            wait(30)
+            const row = findChild(picker, "pickerSource")
+            verify(row.visible)
+            const own = findChild(row, "fromOwn"), pk = findChild(row, "paletteKey")
+            verify(own !== null && pk !== null)
+            verify(own.x < pk.x || own.y < pk.y)
         }
         function test_without_keys_there_is_no_palette_row() {
             picker.open("#112233", ({ commit: v => committed = v }))

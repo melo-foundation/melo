@@ -97,6 +97,7 @@ private:
     static GstPadProbeReturn seekSegmentProbe(GstPad* pad, GstPadProbeInfo* info, gpointer user);
     static GstPadProbeReturn seekOffsetProbe(GstPad* pad, GstPadProbeInfo* info, gpointer user);
     void linkToMixer(bool withOffset);
+    void logLinkFailure(const char* what, GstPadLinkReturn r, GstPad* src, GstPad* sink) const;
     void unlinkFromMixer();
     bool sendSeek(double seconds);
     // False when no seek was in flight.

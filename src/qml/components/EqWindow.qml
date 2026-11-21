@@ -569,5 +569,6 @@ Window {
         function onThemeChanged() { canvas.repaint(); if (win.visible) win.applyGlass() }
     }
 
-    Shortcut { sequence: "Escape"; onActivated: win.visible = false }
+    // only while this window has the keys: Qt counts every window of a transient family active
+    Shortcut { sequence: "Escape"; enabled: win.contentItem.focus; onActivated: win.visible = false }
 }

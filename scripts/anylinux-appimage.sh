@@ -34,10 +34,11 @@ LLVM_PKG=https://github.com/melo-foundation/build-inputs/releases/download/llvm-
 LLVM_UPSTREAM=https://github.com/pkgforge-dev/archlinux-pkgs-debloated/releases/download/continuous/llvm-libs-nano-x86_64.pkg.tar.zst
 LLVM_SHA256=f186b7d2f8367e3b53f0192a9ad60e69987188efa7a2c0770577fb3f03981170
 
-# the full AppImage's plugin set; videoconvert is videoconvertscale since GStreamer 1.22
-PLUGINS="coreelements app playback typefindfunctions audioconvert audioresample volume
-autodetect audiomixer equalizer audioparsers ogg vorbis opus opusparse faad mpg123 flac
-wavparse isomp4 matroska id3demux soup pulseaudio alsa vpx videoconvertscale videoparsersbad audiofx"
+# the full AppImage's plugin set, from scripts/gst-plugins.txt
+PLUGINS=$(while read -r p where _; do
+	case "$p:$where" in '#'*|:*) ;; *:all|*:linux) echo "$p" ;; esac
+done < "$(dirname "$0")/gst-plugins.txt")
+[ -n "$PLUGINS" ] || { echo "no plugins in $(dirname "$0")/gst-plugins.txt"; exit 1; }
 
 pacman -Syu --noconfirm --needed \
 	patchelf strace binutils wget file findutils xorg-server-xvfb xorg-xauth \

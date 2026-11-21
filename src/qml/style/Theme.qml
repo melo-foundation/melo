@@ -1527,6 +1527,13 @@ QtObject {
                               checkBoxBorder: "borderStrong" })
     // the role this one follows while the palette does not set it, or ""
     function roleParent(name) { return roleParents[name] !== undefined ? roleParents[name] : "" }
+    // whether a role draws a colour of its own, here or up its chain, rather than roleFrom's black
+    function resolves(name) {
+        const pl = p
+        for (let c = name; c !== undefined; c = roleParents[c])
+            if (pl[c] !== undefined || roleFallback[c] !== undefined) return true
+        return false
+    }
 
     // ---- scopes ---------------------------------------------------------------
     // A container names itself with `themeScope`; an item's scopes are its
@@ -2735,7 +2742,16 @@ QtObject {
     readonly property var backgroundColours: JSON.parse(backgroundColoursKey)
 
     // window chrome
-    readonly property int windowRadius: ts.windowRadius !== undefined ? ts.windowRadius : 4
+    // Windows draws the window corners (setSystemFrame): 11 rounds them at its own
+    // radius or not at all, 10 never; every melo window follows, the mini player included
+    readonly property int systemCornerRadius:
+        Qt.platform.os === "windows" && typeof WindowCtl !== "undefined" && WindowCtl && WindowCtl.systemFrame === true
+            ? WindowCtl.systemCornerRadius : -1
+    readonly property int themeWindowRadius: ts.windowRadius !== undefined ? ts.windowRadius : 4
+    readonly property int themeWindowRadiusBottom: ts.windowRadiusBottom !== undefined && Number(ts.windowRadiusBottom) >= 0
+                                                   ? Number(ts.windowRadiusBottom) : themeWindowRadius
+    readonly property int windowRadius: systemCornerRadius < 0 ? themeWindowRadius
+        : themeWindowRadius > 0 || themeWindowRadiusBottom > 0 ? systemCornerRadius : 0
     // which corners of the page surface take the window's radius: none, bottom, all
     readonly property string pageCorners: ts.pageCorners || "none"
     // the window border around the whole window, or around the window above a
@@ -2827,8 +2843,7 @@ QtObject {
     readonly property real borderTitleRim: borderTitle ? Math.max(0, Number(ts.borderTitleRim || 0)) : 0
     // ...and whether the rest of the band fades in beside the title's foot
     readonly property bool borderTitleFade: borderTitle && ts.borderTitleFade === true
-    readonly property int windowRadiusBottom: ts.windowRadiusBottom !== undefined && Number(ts.windowRadiusBottom) >= 0
-                                              ? Number(ts.windowRadiusBottom) : windowRadius
+    readonly property int windowRadiusBottom: systemCornerRadius < 0 ? themeWindowRadiusBottom : windowRadius
     readonly property bool windowBorder: ts.windowBorder === true
     // the window border is the palette role windowBorder; it follows
     // borderStrong unless a theme gives it its own

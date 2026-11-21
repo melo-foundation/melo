@@ -687,7 +687,7 @@ MeloWindow {
     // swatch is applied by value and never stamps.
     property string entryFrom: ""
     // ctx.keys: the entry may be a palette key instead, committed by name
-    // through ctx.commitKey on OK; "" is Own
+    // through ctx.commitKey on OK; "" is Own. Chosen on the Colour from row.
     property var paletteKeys: []
     property string paletteKey: ""
     property string openedKey: ""
@@ -700,9 +700,7 @@ MeloWindow {
         paletteKey = k
     }
     function keyChoices() {
-        return [{ label: "Own", check: paletteKey === "", act: () => chooseKey("") }]
-            .concat(paletteKeys.map((k, i) => ({ label: k, check: paletteKey === k, rule: i === 0,
-                                                 act: () => chooseKey(k) })))
+        return paletteKeys.map(k => ({ label: k, check: paletteKey === k, act: () => chooseKey(k) }))
     }
     function applySwatch(id, entry, stamp) {
         loading = true
@@ -1200,35 +1198,6 @@ MeloWindow {
                     width: parent.width - x
                     spacing: dialog.gap
 
-                    // ---- the palette key this entry is, or its own ----
-                    Item {
-                        width: parent.width
-                        height: Theme.ctl(24)
-                        visible: picker.paletteKeys.length > 0
-                        InkText {
-                            id: pkName
-                            anchors.verticalCenter: parent.verticalCenter
-                            width: Theme.gap(50)
-                            text: "Palette"
-                            ink: "textDim"
-                            font { pixelSize: Theme.fs(11); family: Theme.fontFamily }
-                        }
-                        SelectHead {
-                            id: pkHead
-                            objectName: "paletteKey"
-                            anchors.left: pkName.right; anchors.leftMargin: Theme.gap(8)
-                            anchors.right: parent.right
-                            anchors.verticalCenter: parent.verticalCenter
-                            height: Theme.ctl(22)
-                            label: picker.paletteKey.length ? picker.paletteKey : "Own"
-                            menu: pickerMenu
-                            onClicked: {
-                                const p = pkHead.mapToItem(null, 0, pkHead.height + 2)
-                                pickerMenu.openAt(picker, p.x, p.y, picker.keyChoices(), pkHead)
-                            }
-                        }
-                    }
-
                             // ---- this layer's fill: what it is, and the way to change it ----
                             Surface {
                                 id: fillRow
@@ -1409,37 +1378,52 @@ MeloWindow {
                         objectName: "pickerSource"
                         width: parent.width
                         spacing: Theme.gap(4)
-                        visible: picker.tintable && (picker.needsColour || picker.pictureTintable)
+                        visible: tinting || picker.paletteKeys.length > 0
+                        readonly property bool tinting: picker.tintable && (picker.needsColour || picker.pictureTintable)
                         readonly property string from: picker.wholePart ? picker.wholeTint : (picker.editRef ? String(picker.editRef.id) : "")
                         InkText { text: "Colour from"; ink: "textDim"; height: Theme.ctl(22); verticalAlignment: Text.AlignVCenter
                                   font { pixelSize: Theme.fs(11); family: Theme.fontFamily } }
                         PushButton { objectName: "fromOwn"; height: Theme.ctl(22); fontSize: 10; label: "Own"
-                                     active: sourceRow.from === "" && (picker.wholePart || picker.desktopNow === "")
+                                     active: sourceRow.from === "" && (picker.wholePart || picker.desktopNow === "") && picker.paletteKey === ""
                                      onClicked: {
+                                         if (picker.paletteKey !== "") picker.chooseKey("")
                                          // off the desktop: the colour it is now, its own
                                          if (picker.desktopNow !== "") { picker.desktopEntry = ""; picker.livePreview() }
                                          picker.followTint("")
                                      } }
                         Repeater {
-                            model: picker.tintable ? picker.tintsList() : []
+                            model: sourceRow.tinting ? picker.tintsList() : []
                             PushButton {
                                 required property var modelData
                                 objectName: "from:" + modelData.name
                                 height: Theme.ctl(22); fontSize: 10
                                 label: modelData.name + "   "
-                                active: sourceRow.from === String(modelData.id)
+                                active: sourceRow.from === String(modelData.id) && picker.paletteKey === ""
                                 onClicked: picker.followTint(String(modelData.id))
                                 Rectangle { anchors.right: parent.right; anchors.rightMargin: Theme.gap(5); anchors.verticalCenter: parent.verticalCenter
                                             width: Theme.ctl(10); height: Theme.ctl(10); radius: 2
                                             color: parent.modelData.colour; border.width: 1; border.color: Theme.border }
                             }
                         }
+                        // a palette entry by name (ctx.keys): the whole entry, so the base colour only
+                        PushButton {
+                            id: pkHead
+                            objectName: "paletteKey"
+                            visible: picker.paletteKeys.length > 0 && !picker.wholePart && picker.editing < 0
+                            height: Theme.ctl(22); fontSize: 10
+                            active: picker.paletteKey !== ""
+                            label: (active ? picker.paletteKey : "Palette") + "  \u25be"
+                            onClicked: {
+                                const p = pkHead.mapToItem(null, 0, pkHead.height + 2)
+                                pickerMenu.openAt(picker, p.x, p.y, picker.keyChoices(), pkHead)
+                            }
+                        }
                         PushButton {
                             id: fromDesktop
                             objectName: "fromDesktop"
-                            visible: !picker.wholePart && !picker.pictureTintable && picker.editing < 0
+                            visible: sourceRow.tinting && !picker.wholePart && !picker.pictureTintable && picker.editing < 0
                             height: Theme.ctl(22); fontSize: 10
-                            active: picker.desktopNow !== ""
+                            active: picker.desktopNow !== "" && picker.paletteKey === ""
                             label: (active ? Theme.desktopWords(picker.desktopNow).replace(/^d/, "D") : "Desktop") + "  \u25be"
                             onClicked: {
                                 const p = fromDesktop.mapToItem(null, 0, fromDesktop.height + 2)
@@ -1449,7 +1433,7 @@ MeloWindow {
                                     act: () => picker.followDesktop(d.entry) })), fromDesktop)
                             }
                         }
-                        PushButton { objectName: "fromNew"; height: Theme.ctl(22); fontSize: 10; label: "New tint…"
+                        PushButton { objectName: "fromNew"; visible: sourceRow.tinting; height: Theme.ctl(22); fontSize: 10; label: "New tint…"
                                      onClicked: picker.followTint(ThemeBackend.addTint(picker.pictureTintable && picker.pictureFrom.length
                                                                                        ? picker.pictureFrom : picker.current.toString(), "")) }
                     }
@@ -1853,7 +1837,7 @@ MeloWindow {
                         function onPicked(tag, paths) {
                             if (tag !== "picker-image" || paths.length === 0) return
                             const p = String(paths[0])
-                            picker.stSrc = p.startsWith("file:") ? p : "file://" + p
+                            picker.stSrc = p.startsWith("file:") ? p : WindowCtl.fileUrl(p)
                             picker.livePreview()
                         }
                     }

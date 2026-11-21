@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include <QGuiApplication>
 #include <QFontDatabase>
+#include <QElapsedTimer>
 #include "media/ThumbImageProvider.h"
 #include <QQmlApplicationEngine>
 #include <QStandardPaths>
@@ -22,14 +23,25 @@
 #include <string>
 #include <atomic>
 #include <QUrl>
+#ifndef Q_OS_WIN
 #include <QDBusConnection>
 #include <QDBusInterface>
+#endif
 #include <QFileInfo>
 #include <cstdio>
 #include <QDateTime>
 #include <gst/gst.h>
 #ifdef Q_OS_WIN
+#include <QFile>
 #include <windows.h>
+#include <io.h>
+#include <stdlib.h>
+#include "core/CrashLog_win.h"
+#include "core/AppIdentity_win.h"
+// UTF-16: qputenv's local-8-bit value mangles non-ANSI paths
+static void setEnvW(const wchar_t* name, const QString& value) {
+    _wputenv_s(name, qUtf16Printable(QDir::toNativeSeparators(value)));
+}
 #endif
 #ifdef Q_OS_UNIX
 #include <QSocketNotifier>
@@ -59,12 +71,15 @@ static void onQuitSignal(int sig) {
 #include "BlendItem.h"
 #include "WindowShapeItem.h"
 #include "AudioEngine.h"
+#include "AudioDeviceSetting.h"
 #include "PcmQueue.h"
 #include "SourceDeck.h"
 #include "VideoDeck.h"
+#include "GstCheck.h"
 #include "SidecarService.h"
 #include "StableQmlDir.h"
 #include "Splash.h"
+#include "SingleInstance.h"
 #include "NodeBootstrap.h"
 #include "PlayerState.h"
 #include "QueueModel.h"
@@ -82,7 +97,11 @@ static void onQuitSignal(int sig) {
 #include "SubscriptionStore.h"
 #include "PlaybackCoordinator.h"
 #include "WindowController.h"
+#ifndef Q_OS_WIN
 #include "MprisService.h"
+#else
+#include "SmtcService_win.h"
+#endif
 #include "MeloUi.h"
 #include "PluginUiHost.h"
 #include "PluginUiHub.h"
@@ -97,7 +116,9 @@ static void onQuitSignal(int sig) {
 #include "LogFile.h"
 #include "ContextMenuGuard.h"
 #include "UiActivity.h"
+#ifndef Q_OS_WIN
 #include "AppImageUpdater.h"
+#endif
 #include <memory>
 #include <utility>
 #include <vector>
@@ -252,7 +273,24 @@ static QString meloQmlDir() {
     return qmlDir;
 }
 
+#ifdef MELO_APP_DLL
+#ifdef _MSC_VER
+#include <corecrt_startup.h>
+#endif
+static int meloRun(int argc, char** argv);
+// melo.exe (src/exe_win.cpp) calls this with melo.dll's folder
+extern "C" __declspec(dllexport) int meloMain(const wchar_t* appDir) {
+    meloDllDir() = QDir::fromNativeSeparators(QString::fromWCharArray(appDir));
+#ifdef _MSC_VER
+    // melo.exe's static CRT leaves this DLL's __argv unset; Qt compares argv against it
+    if (!__argv) _configure_narrow_argv(_crt_argv_unexpanded_arguments);
+#endif
+    return meloRun(__argc, __argv);
+}
+static int meloRun(int argc, char** argv) {
+#else
 int main(int argc, char** argv) {
+#endif
     if (argc > 1 && std::string(argv[1]) == "--splash") return runSplash(argc, argv, &meloQmlDir);
     setvbuf(stderr, nullptr, _IONBF, 0);
     const bool smoke = [argc, argv] {
@@ -261,20 +299,93 @@ int main(int argc, char** argv) {
         return false;
     }();
     if (smoke) g_prevHandler = qInstallMessageHandler(&smokeMessageHandler);
+    const QString gstCheckDir = [argc, argv] {
+        for (int i = 1; i + 1 < argc; ++i)
+            if (std::string(argv[i]) == "--check-gst") return QString::fromLocal8Bit(argv[i + 1]);
+        return QString();
+    }();
 #ifdef Q_OS_WIN
     // Packaged layout (portable zip / installer): GStreamer plugins and gio
-    // TLS modules ship beside melo.exe. Both env vars must be set BEFORE
+    // TLS modules ship in app\ beside melo.dll. Both env vars must be set BEFORE
     // gst_init, and QCoreApplication doesn't exist yet — use the Win32 API
     // for the exe dir.
     {
         wchar_t exePath[MAX_PATH];
         GetModuleFileNameW(nullptr, exePath, MAX_PATH);
         const QString exeDir = QFileInfo(QString::fromWCharArray(exePath)).absolutePath();
-        if (QDir(exeDir + "/gst-plugins").exists())
-            qputenv("GST_PLUGIN_PATH", QDir::toNativeSeparators(exeDir + "/gst-plugins").toLocal8Bit());
-        if (QDir(exeDir + "/gio-modules").exists())
-            qputenv("GIO_EXTRA_MODULES", QDir::toNativeSeparators(exeDir + "/gio-modules").toLocal8Bit());
+        const bool portable = QFileInfo::exists(exeDir + "/portable");
+        // the bundled files: app\ under melo.exe
+        const QString appDir = meloDllDir().isEmpty() ? exeDir : meloDllDir();
+
+        // settings, library, the GStreamer registry and the log live here:
+        // a portable folder under Program Files is not writable
+        const QString cfg = meloConfigDirFrom(exeDir);
+        QDir().mkpath(cfg);
+        QFile probe(cfg + "/.melo-write-test");
+        if (!probe.open(QIODevice::WriteOnly)) {
+            std::wstring msg = L"melo can't write to " + QDir::toNativeSeparators(cfg).toStdWString();
+            if (portable)
+                msg += L"\n\nMove the melo folder somewhere you can write to, such as Documents.";
+            // --smoke runs unattended: a modal box would hang CI
+            if (!smoke) MessageBoxW(nullptr, msg.c_str(), L"melo", MB_ICONERROR);
+            return 1;
+        }
+        probe.close();
+        probe.remove();
+
+        // Only the bundled plugins, never a system GStreamer's. The _1_0 names win
+        // over the bare ones, so both are set; an empty value deletes a variable on Windows.
+        const QString bundledPlugins = appDir + "/gst-plugins";
+        if (QDir(bundledPlugins).exists()) {
+            setEnvW(L"GST_PLUGIN_PATH", bundledPlugins);
+            setEnvW(L"GST_PLUGIN_PATH_1_0", bundledPlugins);
+            setEnvW(L"GST_PLUGIN_SYSTEM_PATH_1_0", bundledPlugins);
+            setEnvW(L"GST_REGISTRY_1_0", cfg + "/gst-registry.bin");
+        }
+        if (QFileInfo::exists(appDir + "/gst-plugin-scanner.exe")) {
+            setEnvW(L"GST_PLUGIN_SCANNER", appDir + "/gst-plugin-scanner.exe");
+            setEnvW(L"GST_PLUGIN_SCANNER_1_0", appDir + "/gst-plugin-scanner.exe");
+        }
+        if (QDir(appDir + "/gio-modules").exists())
+            setEnvW(L"GIO_EXTRA_MODULES", appDir + "/gio-modules");
+
+        // Portable writes nothing to %LOCALAPPDATA%: caches go under data\, and Qt's
+        // automatic pipeline cache is off (its file goes under data\ once the API is known)
+        if (portable) {
+            if (!qEnvironmentVariableIsSet("MELO_CACHE_DIR"))
+                setEnvW(L"MELO_CACHE_DIR", cfg + "/cache");
+            if (!qEnvironmentVariableIsSet("QML_DISK_CACHE_PATH"))
+                setEnvW(L"QML_DISK_CACHE_PATH", cfg + "/qmlcache");
+            if (!qEnvironmentVariableIsSet("QT_DISABLE_SHADER_DISK_CACHE"))
+                qputenv("QT_DISABLE_SHADER_DISK_CACHE", "1");
+        }
+
+        // A GUI app's stderr goes nowhere unless the launcher redirected it: then
+        // <config>/logs/melo.log, where Linux keeps it and the bug form looks. Rotated,
+        // not truncated: a second launch must not wipe the running one's log (the
+        // move fails while that one holds it open).
+        const HANDLE err = GetStdHandle(STD_ERROR_HANDLE);
+        if (err == nullptr || err == INVALID_HANDLE_VALUE) {
+            QDir().mkpath(cfg + "/logs");
+            const std::wstring log = QDir::toNativeSeparators(cfg + "/logs/melo.log").toStdWString();
+            const std::wstring old = log + L".old";
+            MoveFileExW(log.c_str(), old.c_str(), MOVEFILE_REPLACE_EXISTING);
+            if (_wfreopen(log.c_str(), L"a", stderr)) {
+                setvbuf(stderr, nullptr, _IONBF, 0);
+                // DLLs writing through the Win32 handle land in the log too
+                SetStdHandle(STD_ERROR_HANDLE, reinterpret_cast<HANDLE>(_get_osfhandle(_fileno(stderr))));
+            }
+        }
+        // else Qt writes to the debugger (OutputDebugString) in a GUI app
+        if (!qEnvironmentVariableIsSet("QT_FORCE_STDERR_LOGGING"))
+            qputenv("QT_FORCE_STDERR_LOGGING", "1");
+        installCrashLog();
+        meloSetAppIdentity(appDir + "/melo.ico", exeDir + "/melo.exe", portable);
     }
+    // Fusion, Qt's default on Linux: Windows' native style rejects melo's custom
+    // contentItem/background. An env default, so -style still wins.
+    if (qEnvironmentVariableIsEmpty("QT_QUICK_CONTROLS_STYLE"))
+        qputenv("QT_QUICK_CONTROLS_STYLE", "Fusion");
 #endif
 
 #ifndef Q_OS_WIN
@@ -352,7 +463,9 @@ int main(int argc, char** argv) {
         qint64 pid = 0; QString host, appName;
         instanceLock.getLockInfo(&pid, &host, &appName);
 
-        // Forward the request over the running instance's MPRIS, then exit.
+        const QString instanceName = meloInstanceName(meloConfigDir());
+        bool handled = false;
+        // Forward a command or file over the running instance's MPRIS, then exit.
         // The desktop file's Actions and MimeType rely on this.
 #ifndef Q_OS_WIN
         const QStringList args = QCoreApplication::arguments().mid(1);
@@ -360,7 +473,6 @@ int main(int argc, char** argv) {
                               QStringLiteral("/org/mpris/MediaPlayer2"),
                               QStringLiteral("org.mpris.MediaPlayer2.Player"),
                               QDBusConnection::sessionBus());
-        bool handled = false;
         if (player.isValid()) {
             for (const QString& a : args) {
                 if (a == QStringLiteral("--play-pause")) { player.call(QStringLiteral("PlayPause")); handled = true; }
@@ -372,13 +484,28 @@ int main(int argc, char** argv) {
                     handled = true;
                 }
             }
-            if (!handled) {   // a bare re-launch: bring the window forward
-                QDBusInterface root(QStringLiteral("org.mpris.MediaPlayer2.melo"),
-                                    QStringLiteral("/org/mpris/MediaPlayer2"),
-                                    QStringLiteral("org.mpris.MediaPlayer2"),
-                                    QDBusConnection::sessionBus());
-                if (root.isValid()) { root.call(QStringLiteral("Raise")); handled = true; }
-            }
+        }
+#endif
+        // a bare re-launch: the running melo's window comes forward, with the
+        // files it was given on Windows (Linux hands them over MPRIS above)
+        QStringList opens;
+#ifdef Q_OS_WIN
+        for (const QString& a : QCoreApplication::arguments().mid(1))
+            if (!a.startsWith(QStringLiteral("--")))
+                opens << QUrl::fromUserInput(a, QDir::currentPath(), QUrl::AssumeLocalFile).toString();
+#endif
+        if (!handled && meloRaiseRunning(instanceName, pid, opens)) {
+            std::fprintf(stderr, "[melo] already running (pid %lld): its window comes forward\n",
+                         static_cast<long long>(pid));
+            return 0;
+        }
+#ifndef Q_OS_WIN
+        if (!handled && player.isValid()) {   // a melo from before the instance socket
+            QDBusInterface root(QStringLiteral("org.mpris.MediaPlayer2.melo"),
+                                QStringLiteral("/org/mpris/MediaPlayer2"),
+                                QStringLiteral("org.mpris.MediaPlayer2"),
+                                QDBusConnection::sessionBus());
+            if (root.isValid()) { root.call(QStringLiteral("Raise")); handled = true; }
         }
         if (handled) return 0;
 #endif
@@ -387,10 +514,12 @@ int main(int argc, char** argv) {
                      "[melo] set MELO_CONFIG_DIR to run a second instance against its own files\n",
                      static_cast<long long>(pid), qPrintable(meloConfigDir()));
 #ifdef Q_OS_WIN
-        MessageBoxW(nullptr, L"melo is already running.", L"melo", MB_ICONINFORMATION);
+        if (!smoke) MessageBoxW(nullptr, L"melo is already running.", L"melo", MB_ICONINFORMATION);
 #endif
         return 0;
     }
+    MeloInstanceServer instanceServer;
+    if (!allowSecond) instanceServer.listen(meloInstanceName(meloConfigDir()));
 
     LogFile::startTee(meloConfigDir() + QStringLiteral("/logs"), smoke);
 
@@ -409,11 +538,14 @@ int main(int argc, char** argv) {
 
     // up until the window shows (Splash.h); MELO_NO_SPLASH=1 turns it off
     SplashLauncher splash;
-    if (!smoke && !qEnvironmentVariableIsSet("MELO_NO_SPLASH")) splash.start();
+    if (!smoke && gstCheckDir.isEmpty() && !qEnvironmentVariableIsSet("MELO_NO_SPLASH")) splash.start();
 
     // After the splash: with no registry yet (a first start) this scans every
-    // GStreamer plugin, ~2 s.
+    // shipped GStreamer plugin (scripts/gst-plugins.txt)
+    QElapsedTimer gstTimer;
+    gstTimer.start();
     gst_init(&argc, &argv);
+    splashLog("melo", QStringLiteral("gstreamer ready in %1 ms").arg(gstTimer.elapsed()));
 
     // Report every element the pipelines need that the system GStreamer lacks:
     // an unbuildable pipeline only logs to stderr and plays nothing.
@@ -427,7 +559,14 @@ int main(int argc, char** argv) {
     QStringList missingGst;
     for (const char* name : {"audiomixer", "equalizer-10bands", "audioconvert",
                              "audioresample", "volume", "appsink", "uridecodebin",
-                             "typefind", "autoaudiosink", "pulsesink", "souphttpsrc", "oggdemux",
+                             "typefind", "autoaudiosink",
+#ifndef Q_OS_WIN
+                             "pulsesink",
+#endif
+#ifdef Q_OS_WIN
+                             "wasapi2sink", "hlsdemux", "tsdemux",
+#endif
+                             "souphttpsrc", "oggdemux",
                              "vorbisdec", "opusdec", "mpg123audiodec",
                              "qtdemux", "matroskademux", "id3demux", "flacdec",
                              "wavparse"}) {
@@ -440,6 +579,11 @@ int main(int argc, char** argv) {
     if (!missingGst.isEmpty())
         std::fprintf(stderr, "[melo] missing GStreamer elements: %s\n",
                      missingGst.join(", ").toUtf8().constData());
+    if (!gstCheckDir.isEmpty()) {
+        const int failed = meloGstCheck(gstCheckDir);
+        LogFile::stopTee();
+        return failed || !missingGst.isEmpty() ? 4 : 0;
+    }
 
     // Fonts melo ships, plus anything the user has dropped in their own fonts
     // folder. The default family is only a default if it is actually there:
@@ -477,8 +621,24 @@ int main(int argc, char** argv) {
         }
     }
 #ifdef Q_OS_WIN
-    if (hasGL) QQuickWindow::setGraphicsApi(QSGRendererInterface::OpenGL);
+    // an `opengl-off` file beside melo.exe, or MELO_GRAPHICS=d3d11, keeps Direct3D on a GL driver that fails
+    const bool glOff = qEnvironmentVariable("MELO_GRAPHICS") == QLatin1String("d3d11")
+        || QFileInfo::exists(QCoreApplication::applicationDirPath() + QStringLiteral("/opengl-off"));
+    if (hasGL && !glOff) QQuickWindow::setGraphicsApi(QSGRendererInterface::OpenGL);
+    else if (hasGL) std::fprintf(stderr, "[melo] OpenGL turned off — D3D11 scene graph, visualizer disabled\n");
     else std::fprintf(stderr, "[melo] no OpenGL 3.3 — D3D11/WARP scene graph, visualizer disabled\n");
+    // Portable: Qt's pipeline cache in data\cache, one file per graphics API. Set after
+    // the splash started, so its process never writes it.
+    if (QFileInfo::exists(QCoreApplication::applicationDirPath() + QStringLiteral("/portable"))
+            && !qEnvironmentVariableIsEmpty("MELO_CACHE_DIR")
+            && !qEnvironmentVariableIsSet("QSG_RHI_PIPELINE_CACHE_SAVE")) {
+        const QString dir = qEnvironmentVariable("MELO_CACHE_DIR") + QStringLiteral("/qtpipelinecache");
+        const QString file = dir + (hasGL ? QStringLiteral("/qqpc_opengl") : QStringLiteral("/qqpc_d3d11"));
+        QDir().mkpath(dir);
+        qputenv("QSG_RHI_PIPELINE_CACHE_SAVE", QFile::encodeName(file));
+        // a missing load file is a warning in the log
+        if (QFileInfo::exists(file)) qputenv("QSG_RHI_PIPELINE_CACHE_LOAD", QFile::encodeName(file));
+    }
 #else
     if (!hasGL) std::fprintf(stderr, "[melo] no OpenGL 3.3 — visualizer disabled\n");
 #endif
@@ -512,7 +672,9 @@ int main(int argc, char** argv) {
     QueueModel queueModel;
     SuggestionsModel suggestionsModel;
     SettingsStore settings(&sidecar);
+#ifndef Q_OS_WIN
     AppImageUpdater updater(smoke ? QString() : AppImageUpdater::runningAppImage());
+#endif
     ThemeStore themeStore(&settings);
     PickBridge pickBridge;   // before the engine, so it outlives every binding reading it
     PreviewStore previewStore(&themeStore);
@@ -523,6 +685,10 @@ int main(int argc, char** argv) {
         readRate();
         QObject::connect(&settings, &SettingsStore::changed, &animationClock, readRate);
     }
+    // Playback device: the saved choice plays when connected, else the system default
+    GstDeviceSource deviceSource;
+    AudioDevices audioDevices(&deviceSource, [&engine](GstElement* sink) { return engine.useOutput(sink); });
+    bindAudioDeviceSetting(settings, audioDevices);
     LibraryStore library(&sidecar, &settings);
     SubscriptionStore subscriptions(&sidecar);
     PlaybackCoordinator coordinator(&engine, &sidecar, &playerState,
@@ -636,6 +802,7 @@ int main(int argc, char** argv) {
     qml.rootContext()->setContextProperty("Portal", &portal);
     SpectrumSource spectrum;
     qml.rootContext()->setContextProperty("Spectrum", &spectrum);
+    qml.rootContext()->setContextProperty("AudioDevices", &audioDevices);
     BackgroundItem::setSpectrum(&spectrum);
     qml.rootContext()->setContextProperty("UiActivity", &uiActivity);
     // false when this machine can't do OpenGL 3.3 (Windows VMs/RDP): the UI
@@ -644,6 +811,7 @@ int main(int argc, char** argv) {
     qml.rootContext()->setContextProperty("MELO_LIB_DEBUG",
                                          qEnvironmentVariableIsSet("MELO_LIB_DEBUG"));
     // MELO_FOCUS_DEBUG=1: trace window-activation state (taskbar-focus bugs)
+    qml.rootContext()->setContextProperty("MELO_SMOKE_HOME", smoke && qEnvironmentVariableIsSet("MELO_SMOKE_HOME"));
     qml.rootContext()->setContextProperty("MELO_FOCUS_DEBUG",
         qEnvironmentVariableIsSet("MELO_FOCUS_DEBUG"));
     // MELO_ARRANGE_DEBUG=1: trace the arranger's drag — press, threshold,
@@ -661,7 +829,13 @@ int main(int argc, char** argv) {
     qml.rootContext()->setContextProperty("MELO_INK_DEBUG",
                                           qEnvironmentVariableIsSet("MELO_INK_DEBUG"));
     qml.rootContext()->setContextProperty("NodeSetup", &nodeSetup);
+    qml.rootContext()->setContextProperty("Updater", &updater);   // Windows: ReleaseCheck, check-only
+#ifndef Q_OS_WIN
     qml.rootContext()->setContextProperty("Updater", &updater);
+#else
+    // the AppImage updater is Linux-only: QML reads a null Updater as "no updates here"
+    qml.rootContext()->setContextProperty("Updater", QVariant::fromValue<QObject*>(nullptr));
+#endif
     // non-empty on lite builds whose system GStreamer lacks pieces
     qml.rootContext()->setContextProperty("MELO_MISSING_GST", missingGst.join(", "));
     // the distro's install command for the missing-plugins bar (lite builds
@@ -721,6 +895,19 @@ int main(int argc, char** argv) {
     qml.rootContext()->setContextProperty("PreviewBaker", &previewBaker);
     // Before the load, so the window is built once, in the saved theme.
     settings.loadLocal();
+#ifdef Q_OS_WIN
+    if (!smoke) {
+        auto syncUpdates = [&settings, &updater] {
+            updater.setSkipped(settings.uiGet(QStringLiteral("updateSkipped"), QString()).toString());
+            updater.setLaterUntil(settings.uiGet(QStringLiteral("updateLaterUntil"), 0).toLongLong());
+            updater.setEnabled(settings.uiGet(QStringLiteral("checkUpdates"), true).toBool());
+        };
+        syncUpdates();
+        QObject::connect(&settings, &SettingsStore::changed, &updater, syncUpdates);
+        QObject::connect(&updater, &ReleaseCheck::remember, &settings,
+                         [&settings](const QString& k, const QVariant& v) { settings.uiSet(k, v); });
+    }
+#else
     if (updater.supported()) {
         auto syncUpdates = [&settings, &updater] {
             updater.setSkipped(settings.uiGet(QStringLiteral("updateSkipped"), QString()).toString());
@@ -732,7 +919,10 @@ int main(int argc, char** argv) {
         QObject::connect(&updater, &AppImageUpdater::remember, &settings,
                          [&settings](const QString& k, const QVariant& v) { settings.uiSet(k, v); });
     }
+#endif
+    splashLog("melo", QStringLiteral("loading the UI"));
     qml.load(QUrl::fromLocalFile(qmlDir + "/Main.qml"));
+    splashLog("melo", QStringLiteral("UI loaded"));
     // Windows set up after main get a 1024 px texture atlas: the driver keeps a copy
     // of each window's atlas until the window is destroyed, 16 MB at a 4K screen's size.
     if (auto* win = qobject_cast<QQuickWindow*>(qml.rootObjects().value(0))) {
@@ -748,19 +938,30 @@ int main(int argc, char** argv) {
         // main may draw no frame once a restored mini player is up: a timer asks too
         auto* poll = new QTimer(&app);
         poll->setInterval(50);
+        // ready can come before any frame (its 500 ms fallback), and a first
+        // frame can take seconds (WARP): only a frame drawn while ready counts
+        auto drawnReady = std::make_shared<bool>(false);
         // a restored mini player is the window on screen: wait until it is up
-        auto tryClose = [win, &splash, shown, poll] {
-            if (!win->property("ready").toBool() || win->property("restoringMini").toBool()) return;
-            splash.close();
+        auto tryClose = [win, &splash, shown, poll, drawnReady](bool frame) {
+            const bool ready = win->property("ready").toBool();
+            if (frame && ready) *drawnReady = true;
+            if (!ready || win->property("restoringMini").toBool()) return;
+            const bool mini = win->property("miniPlayer").toBool();
+            if (!*drawnReady && !mini) return;
+            splash.close(mini ? QStringLiteral("mini player up") : QStringLiteral("window drawn"),
+                         mini ? WId(0) : win->winId());
             QObject::disconnect(*shown);
             poll->stop();
             poll->deleteLater();
         };
-        *shown = QObject::connect(win, &QQuickWindow::frameSwapped, &app, tryClose);
-        QObject::connect(poll, &QTimer::timeout, &app, tryClose);
+        QObject::connect(win, &QQuickWindow::frameSwapped, &app, [] {
+            splashLog("melo", QStringLiteral("main window: first frame"));
+        }, Qt::SingleShotConnection);
+        *shown = QObject::connect(win, &QQuickWindow::frameSwapped, &app, [tryClose] { tryClose(true); });
+        QObject::connect(poll, &QTimer::timeout, &app, [tryClose] { tryClose(false); });
         poll->start();
     } else {
-        splash.close();
+        splash.close(QStringLiteral("no window"));
     }
     if (qml.rootObjects().isEmpty()) {
         std::fprintf(stderr, "[melo] failed to load Main.qml\n");
@@ -772,8 +973,8 @@ int main(int argc, char** argv) {
             std::fprintf(stderr, "[melo]   %s\n", qPrintable(e.toString()));
 #ifdef Q_OS_WIN
         // GUI-subsystem app: stderr is invisible — surface the fatal visibly
-        MessageBoxW(nullptr,
-                    L"melo failed to load its UI (qml folder missing beside melo.exe?)",
+        if (!smoke) MessageBoxW(nullptr,
+                    L"melo failed to load its UI (melo-qml folder missing beside melo.exe?)",
                     L"melo", MB_ICONERROR);
 #endif
         return 1;
@@ -807,6 +1008,11 @@ int main(int argc, char** argv) {
                          QMetaObject::invokeMethod(root, "openExternalUri", Qt::QueuedConnection,
                                                    Q_ARG(QVariant, uri));
                      });
+#else
+    // media keys and the volume flyout
+    SmtcService smtc(&coordinator, &playerState);
+    smtc.setWindow(qobject_cast<QWindow*>(qml.rootObjects().first()));
+#endif
     // Files given to the FIRST instance on its own command line.
     {
         QStringList opens;
@@ -822,13 +1028,18 @@ int main(int argc, char** argv) {
             });
         }
     }
-#endif
 
     // --- ui plugins ---
     // One stack per plugin holding the `ui` grant; the grant is the whole load
     // key. Compact is first-party (Main.qml builtinMini).
     QObject* qmlRoot = qml.rootObjects().first();
     QWindow* mainWindow = qobject_cast<QWindow*>(qmlRoot);
+    instanceServer.onRaise = [w = QPointer<QWindow>(mainWindow)](const QByteArray& token) {
+        meloRaiseWindow(w, token);
+    };
+    instanceServer.onOpen = [qmlRoot](const QString& url) {
+        QMetaObject::invokeMethod(qmlRoot, "openExternalUri", Qt::QueuedConnection, Q_ARG(QVariant, url));
+    };
     struct UiPluginStack {
         // Destroyed in REVERSE declaration order, which is the order that
         // matters: windows first (plugin items lose their visual parent while
@@ -1278,8 +1489,10 @@ int main(int argc, char** argv) {
         return n == 0 ? rc : 3;
     }
     // a verified update Restart was not pressed for: the next launch is the new version
+#ifndef Q_OS_WIN
     if (updater.relaunchPending()) updater.relaunch();
     else updater.applyAtQuit();
+#endif
     LogFile::stopTee();
     return rc;
 

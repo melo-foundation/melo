@@ -5,6 +5,7 @@
 #include <QGuiApplication>
 #include <QLocalServer>
 #include <QLocalSocket>
+#include <QStringList>
 #include <QWindow>
 #include <cstdio>
 #include <functional>
@@ -15,7 +16,8 @@
 
 // One melo per config directory (the lock in main.cpp). A second launch asks
 // the running one over a local socket to bring its window forward, then exits.
-// The message is one line: "raise" plus the launch's Wayland activation token.
+// The message is lines: "open <url>" per file it was given, then "raise" plus
+// the launch's Wayland activation token.
 
 inline QString meloInstanceName(const QString& configDir) {
     const QByteArray key = QDir::cleanPath(configDir).toUtf8();
@@ -24,7 +26,7 @@ inline QString meloInstanceName(const QString& configDir) {
 }
 
 // false: no running melo answered on `name`
-inline bool meloRaiseRunning(const QString& name, qint64 pid) {
+inline bool meloRaiseRunning(const QString& name, qint64 pid, const QStringList& opens = {}) {
 #ifdef Q_OS_WIN
     // a fresh launch holds the foreground right: it passes to the running melo
     if (pid > 0) AllowSetForegroundWindow(DWORD(pid));
@@ -34,10 +36,12 @@ inline bool meloRaiseRunning(const QString& name, qint64 pid) {
     QLocalSocket s;
     s.connectToServer(name);
     if (!s.waitForConnected(2000)) return false;
+    QByteArray msg;
+    for (const QString& u : opens) msg += "open " + u.toUtf8() + '\n';
     QByteArray line = "raise";
     const QByteArray token = qgetenv("XDG_ACTIVATION_TOKEN");
     if (!token.isEmpty()) line += ' ' + token;
-    s.write(line + '\n');
+    s.write(msg + line + '\n');
     // a melo still starting reads nothing yet: the connection alone asks
     s.waitForBytesWritten(2000);
     s.disconnectFromServer();
@@ -79,9 +83,12 @@ public:
                 // drops the line when the launch exits before melo reads it
                 auto done = std::make_shared<bool>(false);
                 auto read = [this, s, done] {
-                    if (*done || !s->canReadLine()) return;
-                    *done = true;
-                    handle(s->readLine().trimmed());
+                    while (!*done && s->canReadLine()) {
+                        const QByteArray line = s->readLine().trimmed();
+                        if (line.startsWith("open ")) { if (onOpen) onOpen(QString::fromUtf8(line.mid(5))); continue; }
+                        *done = true;
+                        handle(line);
+                    }
                 };
                 auto finish = [this, s, done, read] {
                     read();
@@ -98,6 +105,8 @@ public:
     }
     // set once the window exists; a request before then is dropped
     std::function<void(const QByteArray& token)> onRaise;
+    // a file or URL the launch was given; set with onRaise
+    std::function<void(const QString& url)> onOpen;
 
 private:
     void handle(const QByteArray& line) {

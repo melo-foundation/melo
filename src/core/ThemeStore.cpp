@@ -2479,6 +2479,9 @@ QVariantMap ThemeStore::layoutDoc(const QString& id) const {
 }
 
 QString ThemeStore::saveLayoutDoc(const QVariantMap& doc, const QString& name) {
+    return addLayout(QJsonObject::fromVariantMap(unwrapJs(doc).toMap()), name, ThemeFormat::kLayoutFormat);
+}
+QString ThemeStore::addLayout(const QJsonObject& doc, const QString& name, int format) {
     if (meloRefuseFromPlugin("ThemeBackend.saveLayoutDoc")) return {};
     // two in one millisecond would share an id, and its pictures folder
     qint64 ms = QDateTime::currentMSecsSinceEpoch();
@@ -2738,10 +2741,9 @@ bool ThemeStore::refreshInline() {
         docs.insert(slot, QJsonObject::fromVariantMap(doc));
         const QJsonObject vals = inlineOf(doc);
         for (auto it = vals.constBegin(); it != vals.constEnd(); ++it) next.insert(it.key(), it.value());
-        for (const QJsonValue& f : ThemeFormat::inlineFacesWithoutHover(QJsonObject::fromVariantMap(doc))) {
-            const QString k = ThemeFormat::inlineKey(f);
-            hovers.insert(k + QStringLiteral("Hover"), k);
-        }
+        for (const QJsonValue& f : ThemeFormat::facesWithoutHover(QJsonObject::fromVariantMap(doc)))
+            hovers.insert(ThemeFormat::faceKey(f) + QStringLiteral("Hover"),
+                          ThemeFormat::isInlineValue(f) ? ThemeFormat::inlineKey(f) : f.toString());
     }
     QSet<QString> was;
     for (const auto* set : {&inline_, &previewInline_})
@@ -2757,8 +2759,9 @@ bool ThemeStore::refreshInline() {
     for (auto it = previewInline_.constBegin(); it != previewInline_.constEnd(); ++it) now.insert(it.key());
     return was != now;
 }
-// A bare inline face's hover is the face a step away from the window, as the
-// desktop accent's hover is (systemRole: 12); its press follows the hover.
+// A face's derived hover, drawn under ~<face>Hover, is the face a step away from
+// the window, as the desktop accent's hover is (systemRole: 12); its press follows
+// the hover. A palette face only takes it where the theme has no hover of its own.
 void ThemeStore::deriveInlineHovers(QVariantMap& drawn) const {
     if (inlineHovers_.isEmpty()) return;
     const QVariant w = drawn.value(QStringLiteral("window"));
@@ -2776,6 +2779,7 @@ void ThemeStore::deriveInlineHovers(QVariantMap& drawn) const {
     };
     for (auto it = inlineHovers_.constBegin(); it != inlineHovers_.constEnd(); ++it) {
         if (!drawn.contains(it.value())) continue;
+        if (!it.value().startsWith(QLatin1Char('~')) && drawn.contains(it.value() + QStringLiteral("Hover"))) continue;
         const QVariant face = drawn.value(it.value());
         QVariant out = stepEntry(face);
         if (face.typeId() == QMetaType::QVariantMap && face.toMap().value(QStringLiteral("layers")).typeId() == QMetaType::QVariantList) {

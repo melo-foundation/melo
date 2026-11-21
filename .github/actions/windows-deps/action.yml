@@ -1,0 +1,146 @@
+name: melo Windows build dependencies
+description: GStreamer, Node and pnpm, projectM, ffmpeg and the presets, for both Windows jobs
+inputs:
+  gst-version: { required: true }
+  gst-sha256: { required: true }
+  node-version: { required: true }
+  pnpm-version: { required: true }
+runs:
+  using: composite
+  steps:
+    # 1.28 ships one Inno Setup installer; /TYPE=full includes the headers,
+    # .pc files and pkg-config.exe the build needs
+    - name: Restore GStreamer installer
+      id: gst-cache
+      uses: actions/cache/restore@v6
+      with:
+        path: gst-installer
+        key: gst-${{ inputs.gst-version }}-msvc-x86_64
+    - name: Install GStreamer
+      id: gst-install
+      shell: pwsh
+      env:
+        GST_VERSION: ${{ inputs.gst-version }}
+        GST_SHA256: ${{ inputs.gst-sha256 }}
+      run: |
+        $exe = "gst-installer\gstreamer-1.0-msvc-x86_64-$env:GST_VERSION.exe"
+        if (-not (Test-Path $exe)) {
+          New-Item -ItemType Directory -Force gst-installer | Out-Null
+          Invoke-WebRequest -OutFile $exe `
+            "https://gstreamer.freedesktop.org/data/pkg/windows/$env:GST_VERSION/msvc/gstreamer-1.0-msvc-x86_64-$env:GST_VERSION.exe"
+        }
+        if ((Get-FileHash -Algorithm SHA256 $exe).Hash -ne $env:GST_SHA256) { throw "GStreamer installer hash mismatch" }
+        $p = Start-Process -Wait -PassThru $exe -ArgumentList `
+          '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/SP-','/ALLUSERS','/TYPE=full','/DIR=C:\gstreamer'
+        if ($p.ExitCode -ne 0) { throw "GStreamer install failed ($($p.ExitCode))" }
+        if (-not (Test-Path 'C:\gstreamer\bin\pkg-config.exe')) { throw "pkg-config.exe missing" }
+        'C:\gstreamer\bin' | Out-File -Append $env:GITHUB_PATH
+        'GSTREAMER_1_0_ROOT_MSVC_X86_64=C:\gstreamer' | Out-File -Append $env:GITHUB_ENV
+    - name: Save GStreamer installer
+      if: always() && steps.gst-install.outcome == 'success' && steps.gst-cache.outputs.cache-hit != 'true'
+      uses: actions/cache/save@v6
+      with:
+        path: gst-installer
+        key: gst-${{ inputs.gst-version }}-msvc-x86_64
+
+    - uses: pnpm/action-setup@v6
+      with: { version: '${{ inputs.pnpm-version }}' }
+    - uses: actions/setup-node@v7
+      with:
+        node-version: '${{ inputs.node-version }}'
+        cache: pnpm
+        cache-dependency-path: sidecar/pnpm-lock.yaml
+
+    # projectM and the glew32.dll shipped beside it come from the same glew port version
+    - name: glew version
+      id: glew
+      shell: pwsh
+      run: |
+        $port = Get-Content -Raw "$env:VCPKG_INSTALLATION_ROOT\ports\glew\vcpkg.json" | ConvertFrom-Json
+        $v = if ($port.'version-string') { $port.'version-string' } else { $port.version }
+        "version=$v-$($port.'port-version')" | Out-File -Append $env:GITHUB_OUTPUT
+
+    - name: Restore vendor
+      id: vendor-cache
+      uses: actions/cache/restore@v6
+      with:
+        path: |
+          vendor/projectm4
+          vendor/ffmpeg
+          vendor/presets
+        key: vendor-win-glew-${{ steps.glew.outputs.version }}-${{ hashFiles('scripts/setup-vendor-win.ps1', 'scripts/build-ffmpeg.sh', 'scripts/fetch-presets.sh', 'patches/projectm-caller-fbo.patch') }}
+
+    # vcpkg's built packages: glew pulls OpenGL-Registry, a GitHub archive that answers 503/504 for minutes at a time
+    - name: Restore vcpkg packages
+      id: vcpkg-cache
+      uses: actions/cache/restore@v6
+      with:
+        path: ${{ github.workspace }}/vcpkg-bin
+        key: vcpkg-win-glew-${{ steps.glew.outputs.version }}-glm-zlib-v1
+
+    - name: projectM
+      id: projectm
+      shell: pwsh
+      env:
+        VCPKG_BINARY_SOURCES: clear;files,${{ github.workspace }}/vcpkg-bin,readwrite
+      run: |
+        New-Item -ItemType Directory -Force "$env:GITHUB_WORKSPACE\vcpkg-bin" | Out-Null
+        if ('${{ steps.vcpkg-cache.outputs.cache-hit }}' -ne 'true') {
+          # fetch the archive vcpkg would, with patience; vcpkg takes a file already in downloads
+          $sha = 'e8f7cd0e35ac8d6f5667a021ff83d04b1fec41ef'
+          $dest = "$env:VCPKG_INSTALLATION_ROOT\downloads\KhronosGroup-OpenGL-Registry-$sha.tar.gz"
+          curl.exe -fL --retry 12 --retry-delay 20 --retry-all-errors -o $dest "https://codeload.github.com/KhronosGroup/OpenGL-Registry/tar.gz/$sha"
+        }
+        & "$env:VCPKG_INSTALLATION_ROOT\vcpkg.exe" install glew:x64-windows glm:x64-windows zlib:x64-windows
+        if ($LASTEXITCODE) { throw "vcpkg failed" }
+        $env:VCPKG_ROOT = $env:VCPKG_INSTALLATION_ROOT
+        ./scripts/setup-vendor-win.ps1
+        "$env:GITHUB_WORKSPACE\vendor\projectm4\bin" | Out-File -Append $env:GITHUB_PATH
+        "$env:VCPKG_INSTALLATION_ROOT\installed\x64-windows\bin" | Out-File -Append $env:GITHUB_PATH
+        "CMAKE_PREFIX_PATH=$env:CMAKE_PREFIX_PATH;$env:VCPKG_INSTALLATION_ROOT\installed\x64-windows" | Out-File -Append $env:GITHUB_ENV
+
+    # ffmpeg's configure needs a POSIX shell and make; cl.exe comes from the
+    # MSVC environment inherited through path-type: inherit
+    - uses: msys2/setup-msys2@v2
+      if: steps.vendor-cache.outputs.cache-hit != 'true'
+      with:
+        msystem: MSYS
+        path-type: inherit
+        install: make diffutils tar xz
+    - name: ffmpeg
+      id: ffmpeg
+      if: steps.vendor-cache.outputs.cache-hit != 'true'
+      shell: msys2 {0}
+      run: |
+        # MSYS's coreutils link.exe shadows MSVC's link.exe
+        rm -f /usr/bin/link.exe
+        bash scripts/build-ffmpeg.sh
+        test -f vendor/ffmpeg/bin/ffmpeg.exe
+    - name: ffmpeg config.log
+      if: failure() && steps.ffmpeg.outcome == 'failure'
+      shell: bash
+      run: tail -80 vendor/ffmpeg-src/ffmpeg-7.1.1/ffbuild/config.log || true
+    - name: Presets
+      id: presets
+      if: steps.vendor-cache.outputs.cache-hit != 'true'
+      shell: bash
+      run: bash scripts/fetch-presets.sh
+    - name: Save vcpkg packages
+      if: always() && steps.vcpkg-cache.outputs.cache-hit != 'true' && steps.projectm.outcome == 'success'
+      uses: actions/cache/save@v6
+      with:
+        path: ${{ github.workspace }}/vcpkg-bin
+        key: vcpkg-win-glew-${{ steps.glew.outputs.version }}-glm-zlib-v1
+
+    - name: Save vendor
+      if: >-
+        always() && steps.vendor-cache.outputs.cache-hit != 'true'
+        && steps.projectm.outcome == 'success' && steps.ffmpeg.outcome == 'success'
+        && steps.presets.outcome == 'success'
+      uses: actions/cache/save@v6
+      with:
+        path: |
+          vendor/projectm4
+          vendor/ffmpeg
+          vendor/presets
+        key: vendor-win-glew-${{ steps.glew.outputs.version }}-${{ hashFiles('scripts/setup-vendor-win.ps1', 'scripts/build-ffmpeg.sh', 'scripts/fetch-presets.sh', 'patches/projectm-caller-fbo.patch') }}

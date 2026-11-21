@@ -47,8 +47,10 @@ bool isInlineValue(const QJsonValue& v);
 QString inlineKey(const QJsonValue& v);
 // every inline look, text, face, faceHover, facePress and glyphInk of a document's rows and variants, at any depth
 QList<QJsonValue> inlineValues(const QJsonObject& doc);
-// every key cell's inline `face` that has no `faceHover`, at any depth
-QList<QJsonValue> inlineFacesWithoutHover(const QJsonObject& doc);
+// every key cell's `face`, inline or a palette key, that has no `faceHover`, at any depth
+QList<QJsonValue> facesWithoutHover(const QJsonObject& doc);
+// the key a face's derived hover is drawn under, less "Hover": its inline key, or "~" + its palette key
+QString faceKey(const QJsonValue& v);
 // A bar layout with every row `role`/`ink` and cell `backing*` read as panels
 // (docs/bar-layout.md); a document without them comes back equal.
 QJsonObject panelLayout(const QJsonObject& doc);

@@ -293,5 +293,6 @@ Window {
         function onWantedChanged() { sel.fitHeight() }
     }
 
-    Shortcut { sequence: "Escape"; enabled: sel.visible; onActivated: sel.visible = false }
+    // only while this window has the keys: Qt counts every window of a transient family active
+    Shortcut { sequence: "Escape"; enabled: sel.contentItem.focus; onActivated: sel.visible = false }
 }

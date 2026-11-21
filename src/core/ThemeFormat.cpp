@@ -179,6 +179,9 @@ QStringList builtInLayoutIds() { return {"rows", "centre", "strip", "ministrip"}
 bool isInlineValue(const QJsonValue& v) {
     return v.isObject() || (v.isString() && v.toString().startsWith(QLatin1Char('#')));
 }
+QString faceKey(const QJsonValue& v) {
+    return isInlineValue(v) ? inlineKey(v) : QLatin1Char('~') + v.toString();
+}
 QString inlineKey(const QJsonValue& v) {
     // compact JSON writes 100.0 as 100, so a value read back from QML keeps its key
     const QByteArray j = QJsonDocument(QJsonArray{v}).toJson(QJsonDocument::Compact);
@@ -209,11 +212,12 @@ static void collectBareFaces(const QJsonArray& rows, QList<QJsonValue>& out) {
         for (const QJsonValue& c : r.toObject().value(QLatin1String("cells")).toArray()) {
             const QJsonObject cell = c.toObject();
             const QJsonValue face = cell.value(QLatin1String("face"));
-            if (isInlineValue(face) && !cell.contains(QLatin1String("faceHover"))) out << face;
+            const bool named = face.isString() && !face.toString().isEmpty() && !isInlineValue(face);
+            if ((named || isInlineValue(face)) && !cell.contains(QLatin1String("faceHover"))) out << face;
             collectBareFaces(cell.value(QLatin1String("rows")).toArray(), out);
         }
 }
-QList<QJsonValue> inlineFacesWithoutHover(const QJsonObject& doc) {
+QList<QJsonValue> facesWithoutHover(const QJsonObject& doc) {
     QList<QJsonValue> out;
     collectBareFaces(doc.value(QLatin1String("rows")).toArray(), out);
     for (const QJsonValue& v : doc.value(QLatin1String("variants")).toArray())

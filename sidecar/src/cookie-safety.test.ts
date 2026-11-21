@@ -108,15 +108,17 @@ describe("profiles from before names were checked", () => {
 
   it("are renamed once at start, distinct from each other and from valid ones, and the setting follows", () => {
     mkdirSync(profiles, { recursive: true });
-    for (const n of ["Default", "Me", "Mood: Chill", "Work & Play", "Me!", "🎵 Chill", "Zoe\u0301"]) mk(n);
+    // a ':' in a Windows file name opens a stream of "Mood", so no such profile can exist there
+    const colon = unix ? ["Mood: Chill"] : [];
+    for (const n of ["Default", "Me", ...colon, "Work & Play", "Me!", "🎵 Chill", "Zoe\u0301"]) mk(n);
     setEnv({ dataDir: dir, musicDir: dir, ytdlpPath: "/bin/false", osPrefersDark: false, appVersion: "t" } as any);
     const { moved, profile } = migrateProfiles("Mood: Chill");
     expect(Object.fromEntries(moved)).toEqual({
-      "Mood: Chill": "Mood - Chill", "Work & Play": "Work and Play", "Me!": "Me 2", "🎵 Chill": "Chill",
+      ...(unix ? { "Mood: Chill": "Mood - Chill" } : {}), "Work & Play": "Work and Play", "Me!": "Me 2", "🎵 Chill": "Chill",
       "Zoe\u0301": "Zo\u00e9",
     });
     expect(profile).toBe("Mood - Chill");
-    expect(listProfiles()).toEqual(["Chill", "Default", "Me", "Me 2", "Mood - Chill", "Work and Play", "Zo\u00e9"]);
+    expect(listProfiles()).toEqual(["Chill", "Default", "Me", "Me 2", ...(unix ? ["Mood - Chill"] : []), "Work and Play", "Zo\u00e9"]);
     expect(readdirSync(profiles).every((f) => validProfileName(f.replace(/\.(json|txt)$/, "")))).toBe(true);
     // a second start renames nothing; a setting naming no file is made valid
     expect(migrateProfiles("Me!").moved.size).toBe(0);

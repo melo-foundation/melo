@@ -13,6 +13,7 @@
 #ifdef MELO_VIDEO_PLANES
 #include "VideoPlanes.h"
 #include <QSGGeometryNode>
+#include <rhi/qrhi.h>
 #endif
 
 VideoFrameSource* VideoSurface::s_source = nullptr;
@@ -98,7 +99,7 @@ struct Picture {
     bool show(QQuickWindow* win, const std::shared_ptr<const VideoPixels>& px, bool planar) {
         if (px == frame) return true;
 #ifdef MELO_VIDEO_PLANES
-        if (planar && px->format != VideoFormat::RGBA) {
+        if (planar && px->format != VideoFormat::RGBA && videoPlanesBuild(win, px->format)) {
             dropTex();
             auto* mat = geo ? static_cast<VideoPlanesMaterial*>(geo->material()) : nullptr;
             if (mat && mat->format() != px->format) { dropGeo(); mat = nullptr; }
@@ -320,7 +321,8 @@ QSGNode* VideoSurface::updatePaintNode(QSGNode* old, UpdatePaintNodeData*) {
         const char* why = videoPlanesUnusable(window());
         planar_ = !why;
         if (why) std::fprintf(stderr, "[video] textures: RGBA (%s)\n", why);
-        else std::fprintf(stderr, "[video] textures: planes\n");
+        else std::fprintf(stderr, "[video] textures: planes on %s, %s\n", window()->rhi()->backendName(),
+                          window()->rhi()->driverInfo().deviceName.constData());
     }
 #endif
     auto* node = static_cast<Node*>(old);

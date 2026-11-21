@@ -41,7 +41,7 @@ the 7-character commit hash.
 Change the version in each of these files:
 
 ```
-grep -rn "0\.1\.0" CMakeLists.txt scripts/melo.iss \
+grep -rn "0\.1\.0" CMakeLists.txt \
      sidecar/package.json sidecar/src/main.ts sidecar/src/metadata.ts
 ```
 

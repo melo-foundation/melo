@@ -111,15 +111,15 @@ std::FILE* g_stdErr = nullptr;
 bool g_appendQt = false;
 QtMessageHandler g_prev = nullptr;
 
-void writeAll(int fd, const char* p, ssize_t n) {
 #ifdef Q_OS_UNIX
+void writeAll(int fd, const char* p, ssize_t n) {
     while (n > 0) {
         const ssize_t w = ::write(fd, p, size_t(n));
         if (w < 0) { if (errno == EINTR) continue; return; }
         p += w; n -= w;
     }
-#endif
 }
+#endif
 
 // Qt's messages when Qt does not print them to stderr itself
 void teeHandler(QtMsgType type, const QMessageLogContext& ctx, const QString& msg) {

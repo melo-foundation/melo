@@ -1,6 +1,7 @@
 import QtQuick
 import QtTest
 import "../../src/qml/components/barkeys.js" as Keys
+import "../../src/qml/components/bararrange.js" as B
 
 // What a bar cell is called. The renderer tells an edit from a replacement
 // with these, and the arranger addresses the cell it is editing with them, so
@@ -121,5 +122,51 @@ TestCase {
         // the panel itself gone
         compare(Keys.placeOfPick([ { cells: [ { type: "play" } ] } ], pick), null)
         compare(Keys.placeOfPick(rows, "cell:not json"), null)
+    }
+
+    // Tab with nothing under the pointer: every row and cell, a panel's rows
+    // and their cells right after the panel, at any depth
+    function test_tab_walks_the_document_depth_first() {
+        const rows = [
+            { cells: [ { type: "thumb" },
+                       { type: "panel", rows: [ { cells: [ { type: "title" },
+                                                           { type: "panel", rows: [ { cells: [ { type: "play" } ] } ] } ] } ] },
+                       { type: "volume" } ] },
+            { cells: [] } ]
+        const order = B.docOrder(rows)
+        compare(order.map(e => JSON.stringify(e.p) + e.r + (e.c !== undefined ? ":" + e.c : "")),
+                [ "[]0", "[]0:0", "[]0:1", "[[0,1]]0", "[[0,1]]0:0", "[[0,1]]0:1", "[[0,1],[0,1]]0", "[[0,1],[0,1]]0:0",
+                  "[]0:2", "[]1" ])
+        const picks = order.map(e => Keys.pickOf(rows, e))
+        verify(picks.every(p => p.length > 0))
+        compare(Keys.placeOfPick(rows, picks[7]), { p: [[0, 1], [0, 1]], r: 0, c: 0 }, "the nested panel's play")
+        compare(Keys.rowOfPick(rows, picks[6]), { p: [[0, 1], [0, 1]], r: 0 }, "the nested panel's row")
+        compare(Keys.rowOfPick(rows, picks[9]), { p: [], r: 1 }, "the empty row")
+    }
+
+    function test_tab_and_shift_tab_wrap() {
+        const picks = ["a", "b", "c"]
+        compare(Keys.nextPick(picks, "a", 1), "b")
+        compare(Keys.nextPick(picks, "c", 1), "a", "Tab wraps to the first")
+        compare(Keys.nextPick(picks, "a", -1), "c", "Shift+Tab wraps to the last")
+        compare(Keys.nextPick(picks, "b", -1), "a")
+        compare(Keys.nextPick(picks, "", 1), "a", "nothing picked: Tab starts at the first")
+        compare(Keys.nextPick(picks, "gone", -1), "c", "and Shift+Tab at the last")
+        compare(Keys.nextPick(["a"], "a", 1), "a")
+        compare(Keys.nextPick([], "a", 1), "")
+    }
+
+    // the count by the pick: where it is in the list Tab cycles
+    function test_tab_count_is_n_of_m() {
+        const picks = ["a", "b", "c"]
+        compare(Keys.stackCount(picks, "a"), "1 of 3")
+        compare(Keys.stackCount(picks, "c"), "3 of 3")
+        compare(Keys.stackCount(["a"], "a"), "", "a single element: no count")
+        compare(Keys.stackCount(picks, "gone"), "", "a pick from elsewhere: no count")
+        compare(Keys.stackCount([], ""), "")
+        let cur = "a"
+        for (let i = 0; i < 3; ++i) cur = Keys.nextPick(picks, cur, 1)
+        compare(Keys.stackCount(picks, cur), "1 of 3", "Tab around the stack comes back to 1")
+        compare(Keys.stackCount(picks, Keys.nextPick(picks, "a", -1)), "3 of 3", "Shift+Tab from the first")
     }
 }
