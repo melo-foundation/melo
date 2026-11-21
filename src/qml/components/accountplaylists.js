@@ -51,15 +51,16 @@ function merged(local, account, filter) {
     return out
 }
 
-// the card's menu, as action ids; a copy needs tracks to copy
+// the card's menu, as action ids; a copy or a profile needs tracks to take
 function cardActions(c, signedIn) {
     const acts = ["play", "shuffle"]
     if (!c.account) {
         acts.push("download", "rename", "deleteLocal")
         if (signedIn && !c.empty) acts.push("copyToYouTube")
+        if (!c.empty) acts.push("fromPlaylist")
         return acts
     }
-    if (!c.empty) acts.push("copyToMelo", "copyToMeloDownload")
+    if (!c.empty) acts.push("copyToMelo", "copyToMeloDownload", "fromPlaylist")
     if (c.kind === "own") acts.push("rename", "delete")
     if (c.kind === "saved") acts.push("unsave")
     acts.push("copy")

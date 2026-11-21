@@ -1,6 +1,7 @@
 pragma Singleton
 import QtQuick
 import "accounts.js" as Accounts
+import "profileseed.js" as Seed
 
 // The accounts, held once, so the title-bar menu, the wizard's dropdown and
 // the settings window's Account choice change together.
@@ -29,12 +30,30 @@ QtObject {
                 && store.profiles.indexOf(Settings.cookieProfile) < 0
             ? store.profiles.concat([Settings.cookieProfile]) : store.profiles
 
+    // profiles being made from a playlist (profileseed.js), by name
+    property var seeding: ({})
+    readonly property var seedNotices: Seed.notices(store.seeding)
+    function seedDismissed(profile) { store.seeding = Seed.without(store.seeding, profile) }
+    // a playlist's tracks as the history of a new guest profile; `list` is
+    // { title, playlistId, browseId } or { title, tracks }; done(error) on failure
+    function createFromPlaylist(list, done) {
+        if (!ready()) return
+        sidecar.rpc("profile/fromPlaylist", list, (r) => {
+            if (!r.ok) { if (done) done(String(r.error || "")); return }
+            // its first reports can land before this answer
+            if (!(r.result.profile in store.seeding))
+                store.seeding = Seed.merged(store.seeding, { profile: r.result.profile, done: 0, failed: 0,
+                                                              total: r.result.total, state: "seeding" })
+            store.refresh(false)
+        })
+    }
+
     readonly property var access: Settings.browserAccess || ({})
     readonly property var entries: Accounts.entries({
         profiles: store.shownProfiles, browsers: store.browsers,
         cookieSource: Settings.cookieSource, cookieProfile: Settings.cookieProfile,
         browser: Settings.browser, status: store.status, checking: store.checking,
-        access: store.access,
+        access: store.access, seeding: store.seeding,
     })
 
     // a browser turned off forgets what was read from it
@@ -106,6 +125,11 @@ QtObject {
             const list = r.ok && r.result ? r.result.profiles : null
             store.profiles = (list && list.length) ? list : []
             for (const p of store.profiles) store.ask("guest", p, false)
+            // a deleted or renamed profile's count goes with it
+            store.seeding = Seed.pruned(store.seeding, store.profiles)
+        })
+        sidecar.rpc("profile/seeds", {}, (r) => {
+            for (const p of (r.ok && r.result && r.result.seeds) || []) store.seeding = Seed.merged(store.seeding, p)
         })
         sidecar.rpc("cookies/browsers", {}, (r) => {
             store.browsers = r.ok && r.result && r.result.browsers ? r.result.browsers : []
@@ -125,6 +149,9 @@ QtObject {
     property Connections sidecarUp: Connections {
         target: typeof sidecar !== "undefined" ? sidecar : null
         function onReadyChanged() { if (sidecar.ready) store.refresh(false) }
+        function onNotified(method, params) {
+            if (method === "profile/seedProgress") store.seeding = Seed.merged(store.seeding, params)
+        }
     }
     Component.onCompleted: refresh(false)
 }

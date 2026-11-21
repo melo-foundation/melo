@@ -1,4 +1,5 @@
 .pragma library
+.import "profileseed.js" as Seed
 
 // The identity list shared by the title bar menu and the settings window, so
 // the two cannot disagree. An identity is one of:
@@ -48,8 +49,8 @@ function entries(o) {
     for (let i = 0; i < profiles.length; i++) {
         const id = profiles[i]
         const st = status[statusKey("guest", id)]
-        // a guest profile is only worth a detail when it is signed in
-        const detail = st && st.signedIn ? detailOf(st) : ""
+        // a guest profile is only worth a detail when it is signed in, or being made from a playlist
+        const detail = Seed.detail(o.seeding, id) || (st && st.signedIn ? detailOf(st) : "")
         out.push({ kind: "guest", id: id, key: "guest:" + id, name: id,
                    label: id + (detail ? " · " + detail : ""),
                    account: st && st.signedIn ? st.account : null,

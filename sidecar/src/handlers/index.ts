@@ -28,6 +28,7 @@ import * as ct from "../creator-tabs";
 import { registerSubscriptionHandlers, profileRenamed, profileDeleted, currentIdentity } from "./subscriptions";
 import * as ap from "../account-playlists";
 import { editAccountPlaylist } from "../account-edit";
+import * as seed from "../profile-seed";
 
 
 import type { CookieSource } from "../settings";
@@ -47,6 +48,42 @@ const jobId = (prefix: string) => `${prefix}-${++jobSeq}`;
 
 // the channel backfill starts 20 s after launch, off the startup path
 const BACKFILL_DELAY_MS = 20_000;
+
+// one queue for every profile being made from a list; progress goes to Qt as it lands
+const seeds = new seed.SeedQueue({
+  playback: (v, d, p) => wt.reportPlayback(v, d, "guest", "", p),
+  tracked: wt.tracked,
+  delayplay: (v, c, d, p) => wt.reportDelayplay(v, c, d, "guest", "", p),
+  watchtime: (v, c, s, e, d, p) => wt.reportWatchtime(v, c, s, e, d, "guest", "", p),
+  next: (v, p) => it.fetchNext(v, "guest", "", p),
+  activeProfile: () => { const s = loadSettings(); return s.cookieSource === "guest" ? s.cookieProfile : ""; },
+  progress: (p) => notify("profile/seedProgress", p as unknown as Record<string, unknown>),
+});
+
+// a long playlist stops here: 40 pages is ~4,000 tracks
+const SEED_PAGES = 40;
+
+/** The tracks a "from playlist" profile gets: the ones sent, an album's, or a playlist's every page. */
+async function listForSeed(p: any): Promise<{ id?: unknown; youtubeId?: unknown; duration?: unknown }[]> {
+  if (Array.isArray(p?.tracks)) return p.tracks;
+  const playlistId = String(p?.playlistId ?? "");
+  if (p?.browseId) {
+    const a = await st.fetchAlbumTracks(String(p.browseId), playlistId);
+    return a.ok ? a.tracks : [];
+  }
+  if (!playlistId) return [];
+  const first = await st.fetchPlaylistTracks(playlistId);
+  if (!first.ok) throw new RpcError(-32000, String(first.error).split("\n")[0]);
+  const all: any[] = [...first.tracks];
+  let cursor = "cursor" in first ? first.cursor : "";
+  for (let n = 0; cursor && n < SEED_PAGES; n++) {
+    const more = await st.moreList(cursor);
+    if (!more.ok) break;
+    all.push(...more.tracks);
+    cursor = more.cursor;
+  }
+  return all;
+}
 
 export function registerHandlers(): void {
   setTimeout(() => startLibraryBackfill(lib, st.streamsResolving, () => notify("library/changed", {}), log),
@@ -344,11 +381,23 @@ export function registerHandlers(): void {
     st.resetSession();
   });
   method("cookies/create", ({ name }) => gc.createProfile(gc.checkProfileName(name)));
-  method("cookies/delete", ({ name }) => { const n = gc.checkProfileName(name); gc.deleteProfile(n); profileDeleted(n); });
+  method("cookies/delete", ({ name }) => { const n = gc.checkProfileName(name); seeds.drop(n); gc.deleteProfile(n); profileDeleted(n); });
   method("cookies/rename", ({ oldName, newName }) => {
     const o = gc.checkProfileName(oldName), n = gc.checkProfileName(newName);
-    gc.renameProfile(o, n); profileRenamed(o, n);
+    gc.renameProfile(o, n); profileRenamed(o, n); seeds.renamed(o, n);
   });
+
+  // --- Create profile from playlist: a new guest profile with the list as its history ---
+  method("profile/fromPlaylist", async (p: any) => {
+    const tracks = seed.seedTracks(await listForSeed(p));
+    if (!tracks.length) throw new RpcError(-32602, "No tracks to add");
+    const profile = await seed.createSeedProfile(String(p?.title ?? ""), {
+      profiles: gc.listProfiles, create: gc.createProfile, sanitize: gc.sanitizeProfileName,
+    });
+    seeds.run(profile, tracks).catch((e) => log(`[seed] ${profile}: ${String(e)}`));
+    return { profile, total: tracks.length };
+  });
+  method("profile/seeds", () => ({ seeds: seeds.list() }));
 
   // --- Audio analysis ---
   method("audio/detectSilence", ({ source, duration, thresholdDb, scanStart, scanEnd, videoId }) => {

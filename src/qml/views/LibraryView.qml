@@ -61,6 +61,8 @@ Item {
         })
     }
 
+    signal createProfile(var list)
+
     // a playlist card's menu: AP.cardActions names the entries, by where the playlist lives
     function openCardMenu(model, sx, sy) {
         if (!view.contextMenu) return
@@ -89,6 +91,9 @@ Item {
             deleteLocal: { label: "Delete Playlist Only", act: () => Library.removePlaylist(pid) },
             copyToYouTube: { label: "Copy to YouTube", act: () => AccountPlaylists.copyToYouTube(title, pts) },
             copy: { label: "Copy link", act: () => WindowCtl.copyToClipboard(card.link) },
+            fromPlaylist: { label: "Create profile from playlist", act: () => view.createProfile(card.account
+                ? { title: title, playlistId: pid }
+                : { title: title, tracks: pts.map((x) => ({ id: x.id, youtubeId: x.youtubeId || "", duration: x.duration || 0 })) }) },
         }
         const acts = AP.cardActions(card, AccountPlaylists.signedIn).map((id) => entry[id]).filter((e) => !!e)
         view.contextMenu.open(sx, sy, acts)

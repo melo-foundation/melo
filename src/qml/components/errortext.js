@@ -158,6 +158,19 @@ function accountPlaylist(raw, action) {
     return out(what, "retry", true)
 }
 
+// Create profile from playlist: the list or the new profile failed
+function profileFromPlaylist(raw) {
+    const s = String(raw || "")
+    if (/No tracks to add/.test(s)) return out("This list has no YouTube tracks.", "")
+    if (/Switch to another profile/.test(s)) return out("Switch to another profile first.", "")
+    switch (classOf(raw)) {
+    case "unavailable": return out("YouTube says this playlist is unavailable.", "")
+    case "network": return out("The profile wasn't made. " + CONNECTION, "retry")
+    case "server": return out("The profile wasn't made. " + SERVER_TEXT, "retry")
+    }
+    return out("The profile wasn't made.", "retry", true)
+}
+
 // a feed item's Not interested or Don't recommend channel, or its Undo
 function feedback(raw, undo) {
     const what = undo ? "The undo didn't go through." : "YouTube didn't take the feedback."

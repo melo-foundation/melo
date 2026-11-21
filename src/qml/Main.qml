@@ -3061,6 +3061,7 @@ Window {
                     onChangeLayout: (mode) => root.changeTrackLayout(mode)
                     onOpenPlaylist: (pid, title, tracks) => root.openPlaylistView(pid, title, tracks)
                     onImportFiles: root.pickImport()
+                    onCreateProfile: (list) => root.createProfileFrom(list)
                 }
 
                 SubscriptionsView {
@@ -3873,6 +3874,7 @@ Window {
                        actions: [{ id: "settings", label: "Open Settings" }] })
         if (root.copiedNotice.length)
             out.push({ key: "copied", message: root.copiedNotice, alert: false, actions: [] })
+        for (const n of AccountStore.seedNotices) out.push(n)
         if (root.snapshotPath.length)
             out.push({ key: "snapshot", message: "Snapshot saved", alert: false,
                        actions: [{ id: "open", label: "Open" }, { id: "folder", label: "Show in folder" }] })
@@ -3907,6 +3909,12 @@ Window {
             else if (id === "retry") u.retry()
             return
         }
+        if (key.indexOf("seed:") === 0) {
+            const profile = key.slice(5)
+            AccountStore.seedDismissed(profile)
+            if (id === "switch") AccountStore.choose({ kind: "guest", id: profile }, null)
+            return
+        }
         if (key === "backend") { Report.send(Settings, "backend", "", { message: root.notices.find((n) => n.key === "backend").message }); return }
         if (key === "gstreamer") {
             if (id === "copy") { WindowCtl.copyToClipboard(MELO_GST_HINT); return }
@@ -3936,6 +3944,7 @@ Window {
         if (key === "device") root.deviceNoticeHidden = root.deviceMissing
         if (key === "error") PlayerState.error = ""
         if (key === "copied") root.copiedNotice = ""
+        if (key.indexOf("seed:") === 0) AccountStore.seedDismissed(key.slice(5))
         if (key === "snapshot") root.snapshotPath = ""
         if (key !== "update") return
         if (root.updater.state === "available") root.updater.later()
@@ -4485,8 +4494,17 @@ Window {
         acts.push({ label: "Copy link", act: () => WindowCtl.copyToClipboard(album && album.browseId
                         ? "https://music.youtube.com/browse/" + album.browseId
                         : "https://www.youtube.com/playlist?list=" + playlistId) })
+        acts.push({ label: album && album.browseId ? "Create profile from album" : "Create profile from playlist",
+                    act: () => root.createProfileFrom({ title: title || (album && album.title) || "",
+                                                        playlistId: playlistId, browseId: album && album.browseId || "" }) })
         for (const a of root.creatorActs(creator)) acts.push(a)
         contextMenu.open(sx, sy, acts.concat(extra || []))
+    }
+    // a new guest profile with the list's tracks as its YouTube history
+    function createProfileFrom(list) {
+        AccountStore.createFromPlaylist(list, (error) =>
+            root.showError("profileFromPlaylist", "", ErrorText.profileFromPlaylist(error), { error: error },
+                           () => root.createProfileFrom(list)))
     }
 
     // ---------- shortcuts (configurable) ----------

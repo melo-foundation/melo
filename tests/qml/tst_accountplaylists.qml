@@ -61,7 +61,7 @@ TestCase {
 
     function test_card_menus() {
         const card = (id) => AP.merged([], acct, "").find((c) => c.playlistId === id)
-        const copies = ["copyToMelo", "copyToMeloDownload"]
+        const copies = ["copyToMelo", "copyToMeloDownload", "fromPlaylist"]
         compare(AP.cardActions(card("PLown"), true), ["play", "shuffle"].concat(copies, ["rename", "delete", "copy"]))
         compare(AP.cardActions(card("PLsaved"), true), ["play", "shuffle"].concat(copies, ["unsave", "copy"]))
         for (const id of ["FEhistory", "LL", "LM", "WL"])
@@ -69,7 +69,9 @@ TestCase {
         // an empty one has nothing to copy
         compare(AP.cardActions(AP.accountCard({ playlistId: "PLe", title: "E", count: 0 }), true), ["play", "shuffle", "rename", "delete", "copy"])
         const local = AP.localCard({ playlistId: "local-1", title: "Mine", trackCount: 2 })
-        compare(AP.cardActions(local, true), ["play", "shuffle", "download", "rename", "deleteLocal", "copyToYouTube"])
+        compare(AP.cardActions(local, true), ["play", "shuffle", "download", "rename", "deleteLocal", "copyToYouTube", "fromPlaylist"])
+        // a profile needs tracks to take
+        compare(AP.cardActions(AP.localCard({ playlistId: "local-2", title: "E", trackCount: 0 }), true).indexOf("fromPlaylist"), -1)
         // Copy to YouTube only signed in, and with tracks
         compare(AP.cardActions(local, false).indexOf("copyToYouTube"), -1)
         compare(AP.cardActions(AP.localCard({ playlistId: "local-2", title: "E", trackCount: 0 }), true).indexOf("copyToYouTube"), -1)

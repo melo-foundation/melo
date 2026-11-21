@@ -181,4 +181,10 @@ TestCase {
         compare(ErrorText.home("fetch failed").text.indexOf("Check your connection"),
                 ErrorText.home("fetch failed").text.length - "Check your connection and try again.".length)
     }
+
+    function test_profile_from_playlist() {
+        compare(ErrorText.profileFromPlaylist("No tracks to add").text, "This list has no YouTube tracks.")
+        compare(ErrorText.profileFromPlaylist("fetch failed").fix, "retry")
+        compare(ErrorText.profileFromPlaylist("Error: weird").report, true)
+    }
 }
