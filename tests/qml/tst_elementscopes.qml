@@ -138,11 +138,10 @@ Item {
         }
         function test_the_player_bar_cells() {
             const bar = barC.createObject(root)
-            wait(60)
             let cells = 0
             const count = (it) => { if (String(Theme.scopeName(it)).indexOf("bar.") === 0) ++cells; for (const c of it.children) count(c) }
-            count(bar)
-            verify(cells >= 15, "cells built: " + cells)
+            // the cells load off the frame: wait for them, not a fixed time
+            tryVerify(() => { cells = 0; count(bar); return cells >= 15 }, 5000, "15 bar cells built")
             // each button its own element, named as the arranger names it
             let queue = null
             const findQ = (it) => { if (Theme.scopeName(it) === "bar.queue") queue = it; for (const c of it.children) if (!queue) findQ(c) }

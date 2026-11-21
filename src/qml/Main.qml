@@ -2259,6 +2259,35 @@ Window {
         visible: Theme.arranging && root.fullBarVisible
         sourceComponent: BarArrange { bar: playerBar }
     }
+    // A drag across windows over this one while arranging: a shelf element from the
+    // theme editor, or the bar's own item coming back, mapped into the arranger
+    DropArea {
+        id: windowDrop
+        objectName: "windowDrop"
+        anchors.fill: parent
+        z: 13
+        enabled: Theme.arranging && windowDrop.arranger !== null
+        keys: ["application/x-melo-bar-element", "application/x-melo-bar-item"]
+        readonly property BarArrange arranger: barArrange.item as BarArrange
+        function at(d) { return windowDrop.mapToItem(windowDrop.arranger, d.x, d.y) }
+        onEntered: (drag) => {
+            let entry = null
+            if (drag.formats.indexOf("application/x-melo-bar-element") >= 0) {
+                try { entry = JSON.parse(drag.getDataAsString("application/x-melo-bar-element")) } catch (e) { entry = null }
+                if (!entry) { drag.accepted = false; return }
+            } else {
+                // an item from the bar: only the arranged slot's own drag
+                let it = null
+                try { it = JSON.parse(drag.getDataAsString("application/x-melo-bar-item")) } catch (e) { it = null }
+                if (!it || it.slot !== Theme.arrangeSlot) { drag.accepted = false; return }
+            }
+            const p = windowDrop.at(drag)
+            if (!windowDrop.arranger.dndEnter(entry, p.x, p.y)) drag.accepted = false
+        }
+        onPositionChanged: (drag) => { const p = windowDrop.at(drag); windowDrop.arranger.dndMove(p.x, p.y) }
+        onExited: windowDrop.arranger.dndExit()
+        onDropped: (drop) => { drop.accept(); windowDrop.arranger.dndDrop() }
+    }
     // Through the loader's item, which is null until it is opened.
     Binding { target: playerBar; property: "docOverride"
               value: barArrange.item ? barArrange.item.previewDoc : null
@@ -2309,8 +2338,15 @@ Window {
         editor.openBeside(x === undefined, mini ? miniWin : null)
         if (x !== undefined) ThemeEdit.pick((mini ? miniPickHost : mainPickHost).pickAt(x, y, 1), mini ? miniWin : root)
     }
-    function arrangeFromInspector(slot) {
-        root.startArrange(slot)
+    // the bar's layout: the editor open on the full window's bar, arranging the slot
+    function editLayout(slot) {
+        if (root.miniPlayer) root.toggleMini()
+        // after the editor is built: a new editor takes the slot of the last colour pick
+        themeEditorLoader.active = true
+        Theme.arrangeSlot = slot || "barMain"
+        const editor = themeEditorLoader.item as ThemeEditorWindow
+        ThemeEdit.choose("layout")
+        editor.openBeside(false, null)
     }
     // what the editor's Open row shows: things that cannot be shown at will
     property string sampleKind: ""
@@ -2355,14 +2391,17 @@ Window {
         active: false
         sourceComponent: ThemeEditorWindow {
             hostWindow: root
+            arranger: barArrange.item
             transientParent: root
             openSample: (k) => root.openSample(k)
             onVisibleChanged: if (!visible) root.releaseWindow(themeEditorLoader)
         }
     }
-    // the arranger's moves are theme edits: one step each
-    Shortcut { sequence: "Ctrl+Z"; enabled: Theme.arranging; onActivated: ThemeBackend.undo() }
-    Shortcut { sequence: "Ctrl+Shift+Z"; enabled: Theme.arranging; onActivated: ThemeBackend.redo() }
+    // the arranger's moves are theme edits: one step each; the open editor's keys take
+    // over, as two shortcuts on one sequence fire neither; none while a drag is in flight
+    readonly property bool arrangeDragging: { const a = barArrange.item as BarArrange; return !!a && a.dragItem !== null }
+    Shortcut { sequence: SC.toQt(root.sc.editUndo); enabled: Theme.arranging && !ThemeEdit.open && !!root.sc.editUndo && !root.arrangeDragging; onActivated: ThemeBackend.undo() }
+    Shortcut { sequence: SC.toQt(root.sc.editRedo); enabled: Theme.arranging && !ThemeEdit.open && !!root.sc.editRedo && !root.arrangeDragging; onActivated: ThemeBackend.redo() }
     // anywhere in melo: open the editor, and pick
     Shortcut {
         sequence: "Ctrl+Shift+A"
@@ -3722,10 +3761,7 @@ Window {
         acts.push({ label: root.miniPlayer ? "Switch to full player" : "Switch to mini player",
                     act: () => CommandMap.invoke("toggleCompact") })
         // the arranger stands on the full window's bar, the mini slot included
-        acts.push({ label: "Edit layout", act: () => {
-            if (root.miniPlayer) root.toggleMini()
-            root.startArrange(slot)
-        } })
+        acts.push({ label: "Edit layout", act: () => root.editLayout(slot) })
         contextMenu.open(sx, sy, acts, host)
     }
 
@@ -4463,6 +4499,8 @@ Window {
         sc = SC.merged(Settings.uiGet("shortcuts", null))
         const next = []
         for (const id in sc) {
+            // the layout editor reads its own keys while arranging
+            if (SC.isEditor(id)) continue
             const seq = SC.toQt(sc[id])
             CommandMap.setKey(id, seq)
             if (seq) next.push(id)

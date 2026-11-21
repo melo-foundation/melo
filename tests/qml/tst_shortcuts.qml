@@ -117,7 +117,7 @@ Item {
                 verify(SC.ORDER.indexOf(a) >= 0, a)
                 compare(SC.LABELS[a], labels[a])
             }
-            compare(SC.ORDER.length, Object.keys(SC.DEFAULTS).length)
+            compare(SC.ORDER.length + SC.EDITOR_ORDER.length, Object.keys(SC.DEFAULTS).length)
         }
         function test_bar_actions_take_no_key_from_another() {
             const m = SC.merged(null)

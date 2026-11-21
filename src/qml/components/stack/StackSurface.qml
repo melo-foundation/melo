@@ -9,6 +9,8 @@ QtObject {
     property real width: 0
     // the editor is open: empty containers are room to drop into
     property bool arranging: false
+    // the editor's drag is in flight: empty containers open to a row's size
+    property bool dragging: false
     // children glide to new places rather than jump
     property bool gliding: false
     // the window's bottom corners, masked off an `edges` child

@@ -37,6 +37,7 @@ void ThemeStore::applySnapshot(const QVariantMap& s) {
 }
 static constexpr int kUndoDepth = 100;
 void ThemeStore::pushUndo() {
+    emit stepping();
     undo_.append(draftSnapshot());
     if (undo_.size() > kUndoDepth) undo_.removeFirst();
     redo_.clear();
@@ -50,15 +51,19 @@ void ThemeStore::clearHistory() {
 }
 void ThemeStore::undo() {
     if (undo_.isEmpty()) return;
+    emit stepping();
     redo_.append(draftSnapshot());
     applySnapshot(undo_.takeLast());
     emit historyChanged();
+    emit stepped();
 }
 void ThemeStore::redo() {
     if (redo_.isEmpty()) return;
+    emit stepping();
     undo_.append(draftSnapshot());
     applySnapshot(redo_.takeLast());
     emit historyChanged();
+    emit stepped();
 }
 int ThemeStore::editCount() const {
     int n = settings_->uiGet("paletteOverrides", QVariantMap{}).toMap().size();

@@ -2,6 +2,8 @@ pragma Singleton
 import QtQuick
 import "../.."
 import "pick.js" as PickJs
+import "reach.js" as Reach
+import "editorwin.js" as W
 
 // The appearance editor's state, shared by the editor window and the pick
 // overlay in every melo window: what is picked, at which reach, and what the
@@ -41,6 +43,45 @@ QtObject {
     property string pendingTint: ""
     // the overlay in each open window (PickHost), for counts across windows
     property var hosts: []
+    // the bar's pick (a barkeys.js key in Theme.arrangeSlot's edited root), "" none
+    property string layoutPick: ""
+    // true only while pickInLayout picks the colours, so the arranger does not take them back
+    property bool fromLayout: false
+    // the window whose bar the arranger outlines the pick on, null while it is hidden
+    property var layoutWindow: null
+    // the editor's open panel: "layers", "look", "layout", "glyphs" or "theme"; a pick never changes it
+    property string panel: "look"
+    // Layers as a column beside the panel, and the last other panel opened (editorwin.js)
+    property bool pinned: false
+    property string lastPanel: "look"
+    // the glyph the Glyphs panel shows: a pick on a glyph selects it
+    property string glyph: "play"
+    // where they are kept between sessions: Settings, or a test's stand-in
+    property var store: typeof Settings !== "undefined" ? Settings : null
+    // read from the store once a session, as the editor is first built
+    property bool restored: false
+    function state() { return { panel: te.panel, pinned: te.pinned, last: te.lastPanel } }
+    function apply(st) { te.pinned = st.pinned; te.lastPanel = st.last; te.panel = st.panel }
+    function choose(id) { te.apply(W.railClick(id, te.state())) }
+    function pin() { te.apply(W.pin(te.state())) }
+    function recall() {
+        if (te.restored) return
+        te.apply(W.restore(te.store ? te.store.uiGet("editor", null) : null))
+        te.written = JSON.stringify(te.state())
+        te.restored = true
+    }
+    // one write per change, after apply has set all three
+    // each write is a sidecar RPC and a settings file write: none for an unchanged state
+    property string written: ""
+    function remember() {
+        const st = JSON.stringify(te.state())
+        if (!te.restored || !te.store || st === te.written) return
+        te.written = st
+        te.store.uiSet("editor", te.state())
+    }
+    onPanelChanged: Qt.callLater(te.remember)
+    onPinnedChanged: Qt.callLater(te.remember)
+    onLastPanelChanged: Qt.callLater(te.remember)
 
     // the nearest item at or above `it` that draws a kind: a surface by its
     // role, or words and glyphs by their ink
@@ -88,9 +129,46 @@ QtObject {
         te.element = el ? PickJs.ownElement(el) : ""
         te.reachIndex = Reach.ownIndex(te.scopes)
         te.stateName = ""
+        if (te.isInk(it) && typeof it.name === "string" && Theme.glyphNames.indexOf(it.name) >= 0) te.glyph = it.name
         te.pickGen++
     }
     function clear() { pick(null, null) }
+
+    // a pick on the bar: its key, then the colours of `target`; none keeps the colour pick
+    function pickInLayout(key, target, win) {
+        te.layoutPick = key
+        if (!target) return
+        te.fromLayout = true
+        try { te.pick(target, win) } finally { te.fromLayout = false }
+    }
+    // The colour item a layout slot maps to: a leaf's own ground, else its first
+    // part; a stack's (or the bar root's) look, else its container's ground
+    function layoutTarget(slot) {
+        if (!slot) return null
+        if (!(slot.isBox === true || slot.root === true)) {
+            const g = te.groundOf(slot)
+            if (te.isSurface(g)) return g
+            const k = te.firstPart(slot)
+            if (k) return k
+        }
+        for (let x = slot; x; x = x.parent) {
+            const g = te.groundOf(x)
+            if (te.isSurface(g)) return g
+        }
+        return null
+    }
+    // the first visible kind item under `it`, depth first, worth stepping to
+    function firstPart(it) {
+        const kids = it.children || []
+        for (let i = 0; i < kids.length; ++i) {
+            const k = kids[i]
+            if (!k.visible) continue
+            if (te.kindItemOf(k) === k && PickJs.pickable(k)) return k
+            const f = te.firstPart(k)
+            if (f) return f
+        }
+        return null
+    }
 
     // An element scope ("tab.library", "bar.play": one with a dot) names one
     // thing on screen; its name is the words the user sees on it

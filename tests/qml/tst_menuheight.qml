@@ -65,6 +65,21 @@ Item {
             verify(r.width <= flick().width - Theme.scrollGutter + 0.5, "row " + r.width + " of " + flick().width)
         }
 
+        // 0: every row while the screen holds them, as QMenu
+        function test_no_cap_shows_every_row() {
+            dm.maxRows = 0
+            dm.openAt(root.Window.window, 0, 40, root.rows(24, -1), null)
+            const fits = 24 * dm.rowH + insets <= dm.screenH - Theme.gap(16)
+            compare(dm.scrolls, !fits)
+            if (fits) compare(dm.height, 24 * dm.rowH + insets)
+            verify(dm.height <= dm.screenH, "within the screen")
+            dm.close()
+            dm.openAt(root.Window.window, 0, 40, root.rows(400, -1), null)
+            verify(dm.scrolls, "a list taller than the screen scrolls")
+            verify(dm.height <= dm.screenH)
+            dm.maxRows = 16
+        }
+
         function test_it_opens_at_the_ticked_entry() {
             dm.openAt(root.Window.window, 0, 40, root.rows(40, 30), null)
             compare(dm.hi, 30)

@@ -585,6 +585,7 @@ Window {
         SC.ORDER.filter((id) => id !== "togglePin" || WindowCtl.pinMode === "kwin"
                                                     || WindowCtl.pinMode === "flag"),
         SC.LABELS, null)
+    readonly property var editorShortcutRows: CMD.commandRows(SC.EDITOR_ORDER, SC.LABELS, null)
     readonly property var pluginShortcutRows:
         CMD.commandRows([], {}, win.pluginSettingsPlugin ? [win.pluginSettingsPlugin] : [])
     GlassCondition { id: glass; onWantedChanged: if (win.visible) win.applyGlass() }
@@ -720,14 +721,6 @@ Window {
             out.push({ value: f, label: f, sub: "" })
         }
         return out
-    }
-    // Arrange happens on the main window's bar; this window sits over it,
-    // so it steps aside and comes back on Done
-    property bool asideForArrange: false
-    function arrange(slot) { Theme.arrangeSlot = slot; Theme.arranging = true; asideForArrange = true; win.visible = false }
-    Connections {
-        target: Theme
-        function onArrangingChanged() { if (!Theme.arranging && win.asideForArrange) { win.asideForArrange = false; win.visible = true } }
     }
     // the colours that are not a surface: chips above the rows
     readonly property var accentRows: [
@@ -1366,6 +1359,7 @@ Window {
                     }
                     SelectHead {   // gesture picker (catalog ids + clear/default)
                         id: gMa
+                        visible: !SC.isEditor(srow.actionId)
                         label: srow.gestureText
                         menu: winMenu
                         onClicked: {
@@ -2804,6 +2798,22 @@ Window {
 
                 Repeater {
                     model: win.shortcutRows
+                    ShortcutRow { required property var modelData; row: modelData }
+                }
+                Item {
+                    objectName: "editorKeysHead"
+                    width: col.width; height: Theme.sp(34)
+                    InkText {
+                        anchors.verticalCenter: parent.verticalCenter
+                        x: Theme.inset("settings", "left")
+                        text: "Layout editor"
+                        ink: "textFaint"
+                        font { pixelSize: Theme.fs(10); weight: Theme.weightBold
+                               family: Theme.fontFamily; letterSpacing: 0.5 }
+                    }
+                }
+                Repeater {
+                    model: win.editorShortcutRows
                     ShortcutRow { required property var modelData; row: modelData }
                 }
 

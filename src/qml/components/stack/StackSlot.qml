@@ -14,6 +14,8 @@ Item {
     property bool atRoot: false
     // its box is drawing a change to its children
     property bool animating: false
+    // its box runs down: it glides in y and opens in height
+    property bool down: false
     readonly property bool isBox: !!surface && doc.type === surface.containerType
     function scaled(px) { return surface ? surface.scale(px) : px }
     readonly property var spec: { const s = Stack.spec(doc, scaled); if (!atRoot) s.reach = ""; return s }
@@ -24,7 +26,8 @@ Item {
     // ready once: drawn from then on, while a child arriving in it builds
     property bool built: false
     onReadyChanged: if (ready) built = true
-    readonly property bool shown: built && (doc.minWidth === undefined || (surface ? surface.width : 0) >= doc.minWidth)
+    // `hidden`: drawn nowhere, no room, no gap
+    readonly property bool shown: built && doc.hidden !== true && (doc.minWidth === undefined || (surface ? surface.width : 0) >= doc.minWidth)
                                   && !(isBox && body && !body.occupied)
     readonly property real fitW: body ? (isBox ? body.fitW : body.implicitWidth) : 0
     readonly property real fitH: body ? (isBox ? body.fitH : body.implicitHeight) : 0
@@ -37,10 +40,16 @@ Item {
     opacity: doc._drag === true ? 0 : 1
     readonly property bool gliding: animating || (surface ? surface.gliding === true : false)
     // squeezing in or out, the content is cut at the edge rather than overflowing it
-    clip: gliding && width < fitW - 0.5
-    // the first placement is instant, later ones glide
-    Behavior on x { enabled: slot.gliding && slot.placed; NumberAnimation { duration: Theme.motionMove; easing.type: Theme.motionEase } }
-    Behavior on width { enabled: slot.gliding; NumberAnimation { duration: Theme.motionMove; easing.type: Theme.motionEase } }
+    clip: gliding && (width < fitW - 0.5 || (down && height < Math.min(fitH, spec.maxH) - 0.5))
+    // Along its box it glides, the first placement instant; across it, it follows the box at
+    // once: a glide there restarts on every frame the box itself glides, and never gets going
+    Behavior on x { enabled: slot.gliding && slot.placed && !slot.down; NumberAnimation { duration: Theme.motionMove; easing.type: Theme.motionEase } }
+    // a child of a box not yet laid at a size takes its size at once: the box opens round it;
+    // an edges child is the bar's width, never opened
+    property bool instant: false
+    Behavior on width { enabled: slot.gliding && !slot.down && !slot.instant && slot.spec.reach !== "edges"; NumberAnimation { duration: Theme.motionMove; easing.type: Theme.motionEase } }
+    Behavior on y { enabled: slot.gliding && slot.placed && slot.down; NumberAnimation { duration: Theme.motionMove; easing.type: Theme.motionEase } }
+    Behavior on height { enabled: slot.gliding && slot.down && !slot.instant; NumberAnimation { duration: Theme.motionMove; easing.type: Theme.motionEase } }
 
     // masked to the window's bottom corners; the layer is touched only on such a child
     property Component edgeMask: null

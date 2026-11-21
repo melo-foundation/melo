@@ -326,8 +326,8 @@ Item {
             compare(c.y, 4)
             // maxH is still the ceiling
             lay.doc = { dir: "down", gap: 4, height: 80, padLeft: 0, padRight: 0, items: [ { type: "panel", dir: "across", gap: 8, maxH: 30, padBottom: 9, padTop: 4, items: [ { type: "thumb", h: 20, w: 10 } ] } ] }
-            settle()
-            compare(lay.itemAt([0]).height, 30)
+            // a row of a down bar glides to its new height
+            tryCompare(lay.itemAt([0]), "height", 30, 1000)
             lay.destroy()
         }
         // An edge band stands on the bar's bottom, so the interface size reaches its
@@ -462,7 +462,7 @@ Item {
             const lay = flexC.createObject(scene, bar ? { width: 300, bar: bar, doc: doc } : { width: 300, doc: doc })
             settle(); return lay
         }
-        function arranging(on) { return { morphing: false, docOverride: null, customising: on } }
+        function arranging(on) { return { morphing: false, docOverride: null, customising: on, dragHold: 0 } }
         // pad 6, padLeft 10, two 20px spacers 4 apart: 10 + 20 + 4 + 20 + 6
         function test_a_panel_lays_its_rows_inside_its_padding() {
             const lay = laid({ dir: "down", gap: 4, height: 40, padLeft: 0, padRight: 0, items: [ { type: "panel", dir: "across", gap: 8, maxH: 40, items: [ { type: "panel", dir: "across", gap: 4, maxH: 32, pad: 6, padLeft: 10, items: [ { type: "spacer", w: 20 }, { type: "spacer", w: 20 } ] } ] } ] })
@@ -653,6 +653,24 @@ Item {
             compare(panel.fitW, 0)
             lay.destroy()
         }
+        // while a drag is in flight an empty stack opens to a row's size, and closes back after
+        function test_an_empty_panel_opens_while_a_drag_is_in_flight() {
+            const doc = { dir: "down", gap: 4, height: 40, padLeft: 0, padRight: 0, items: [ { type: "panel", dir: "across", gap: 8, maxH: 40, items: [ { type: "panel", dir: "across", items: [  ] } ] } ] }
+            const bar = arranging(true)
+            const lay = laid(doc, bar)
+            const panel = cell(lay, 0, 0)
+            compare(panel.fitW, Theme.bar(48)); compare(panel.fitH, Theme.bar(24))
+            lay.bar = Object.assign({}, bar, { dragHold: 60 }); lay.finish()
+            compare(panel.fitW, Theme.bar(64)); compare(panel.fitH, Theme.bar(28))
+            compare(panel.height, Theme.bar(28), "laid at once")
+            lay.bar = bar; settle()
+            compare(panel.fitH, Theme.bar(24))
+            // a stack with a child is its child's size
+            const full = laid({ dir: "down", height: 40, items: [ { type: "panel", dir: "across", items: [ { type: "spacer", w: 10 } ] } ] }, Object.assign({}, bar, { dragHold: 60 }))
+            compare(full.itemAt([0]).fitW, 10)
+            full.destroy()
+            lay.destroy()
+        }
         // an old Hi-Fi's screen: an edge row's fill panel with a look and no leaves, the bar's size
         function test_an_empty_panel_with_a_look_draws_it() {
             const lay = flexC.createObject(scene, { width: 300, doc:
@@ -684,7 +702,8 @@ Item {
             const doc = (more) => ({ dir: "down", gap: 4, height: 40, padLeft: 0, padRight: 0, items: [
                 { type: "panel", dir: "across", gap: 8, maxH: 40, look: "accent", items: [
                     { type: "panel", dir: "across", gap: 8, maxH: 20, items: [ { type: "spacer", w: 20 } ].concat(more) } ] } ] })
-            const lay = laid(doc([]), arranging(true))
+            // a drag's preview: an edit outside one builds what it adds at once
+            const lay = laid(doc([]), Object.assign(arranging(true), { dragHold: 60 }))
             const outer = lay.itemAt([0]), inner = lay.itemAt([0, 0])
             verify(outer.shown && inner.shown)
             verify(lay.mainLaid); compare(lay.fade, 0)
@@ -701,6 +720,25 @@ Item {
             compare(dimmed, 0, "the arrangement faded while a child built")
             lay.destroy()
         }
+        // An empty stack given its first child in a drag's preview stays drawn at its empty size
+        // while the child builds off the frame
+        function test_an_empty_box_stays_drawn_while_its_first_child_builds() {
+            const doc = (kids) => ({ dir: "down", gap: 4, height: 40, padLeft: 0, padRight: 0, items: [
+                { type: "panel", dir: "across", gap: 8, maxH: 40, items: [ { type: "spacer", w: 10 }, { type: "panel", dir: "across", items: kids } ] } ] })
+            const lay = laid(doc([]), Object.assign(arranging(true), { dragHold: 60 }))
+            const box = lay.itemAt([0, 1])
+            verify(box.shown); compare(box.fitH, Theme.bar(28))
+            let hidden = 0
+            box.shownChanged.connect(() => { if (!box.shown) ++hidden })
+            lay.doc = doc([ { type: "spacer", w: 30 } ])
+            verify(!lay.itemAt([0, 1, 0]).ready, "the child builds off the frame")
+            verify(box.shown); compare(box.fitH, Theme.bar(28), "its empty size meanwhile")
+            settle()
+            verify(lay.itemAt([0, 1, 0]).shown)
+            compare(box.fitW, Theme.bar(30), "then its child's")
+            compare(hidden, 0)
+            lay.destroy()
+        }
         function test_a_panel_crosses_the_narrow_threshold_without_building() {
             const lay = laid({ dir: "down", gap: 4, height: 77, padLeft: 0, padRight: 0, variants: [ { dir: "down", gap: 4, height: 56, maxWidth: 400, padLeft: 0, padRight: 0, items: [ { type: "panel", dir: "across", gap: 8, maxH: 20, items: [ { type: "panel", dir: "across", gap: 8, maxH: 20, items: [ { type: "spacer", w: 30 } ] } ] } ] } ], items: [ { type: "panel", dir: "across", gap: 8, maxH: 20, items: [ { type: "panel", dir: "across", gap: 8, maxH: 20, items: [ { type: "spacer", w: 10 } ] }, { type: "spacer", w: 20 } ] } ] })
             const built = Theme.cellBuilds
@@ -710,6 +748,49 @@ Item {
             lay.width = 300; settle()
             verify(lay.alt)
             compare(Theme.cellBuilds, built)
+            lay.destroy()
+        }
+        // While the arranger's drag is in flight the bar keeps its height: a preview with a
+        // row more does not grow it, and the drop sizes it
+        function test_a_held_bar_keeps_its_height() {
+            const row = { type: "panel", dir: "across", maxH: 20, items: [ { type: "spacer", w: 10 } ] }
+            const doc = { dir: "down", gap: 4, height: 30, padLeft: 0, padRight: 0, items: [ row ] }
+            const lay = ownHC.createObject(scene, { width: 300, doc: doc })
+            settle()
+            const h0 = lay.barHeight
+            lay.holdH = h0
+            lay.doc = Object.assign({}, doc, { items: [ row, row, row ] }); settle()
+            compare(lay.barHeight, h0, "held")
+            compare(lay.height, h0)
+            lay.holdH = 0; settle()
+            compare(lay.barHeight, h0 + Theme.bar(48), "two rows of 20 more and their gaps of 4")
+            lay.destroy()
+        }
+        // A preview row below the last row of a held bar: the held height is a floor, the bar
+        // grows to hold the row while it is previewed and returns to the held height after
+        function test_a_held_bar_makes_room_for_a_preview_row() {
+            const row = { type: "panel", dir: "across", maxH: 20, items: [ { type: "spacer", w: 10 } ] }
+            const doc = { dir: "down", gap: 4, height: 30, padLeft: 0, padRight: 0, items: [ row, row ] }
+            const lay = ownHC.createObject(scene, { width: 300, doc: doc })
+            settle()
+            const h0 = lay.barHeight
+            lay.holdH = h0
+            lay.doc = Object.assign({}, doc, { items: [ row, row, row ] }); settle()
+            const out = lay.itemRectAt([2], lay)
+            verify(!out || out.y + out.height > lay.height + 0.5, "held without a floor: the row is past the bar's foot")
+            lay.holdFloor = true; lay.finish(); settle()
+            compare(lay.barHeight, h0 + Theme.bar(24), "a row of 20 and its gap of 4 more")
+            compare(lay.height, lay.barHeight)
+            tryVerify(() => { const r = lay.itemRectAt([2], lay); return !!r && r.width > 0 && Math.abs(r.height - Theme.bar(20)) < 0.5 }, 2000, "the row is laid")
+            const r = lay.itemRectAt([2], lay)
+            verify(r.y >= 0 && r.y + r.height <= lay.height + 0.5, "inside the bar: " + JSON.stringify(r))
+            // the pointer off the row's place: back to the held height
+            lay.holdFloor = false
+            lay.doc = doc; settle()
+            compare(lay.barHeight, h0)
+            // a floor above the content keeps the held height
+            lay.holdFloor = true; settle()
+            compare(lay.barHeight, h0)
             lay.destroy()
         }
         function test_the_transport_is_found_inside_a_panel() {
@@ -779,7 +860,8 @@ Item {
             const low = boxes[4].rect
             const t = S.dropTarget(boxes, low.x + low.width - 2, low.y + low.height / 2, null, 8)
             compare(JSON.stringify(t.path) + "/" + t.i, "[0]/1", "beside the column, in the row")
-            compare(S.dropTarget(boxes, 350, low.y, null, 8), null, "off the bar: nowhere")
+            compare(S.dropTarget(boxes, 350, 20, null, 8), null, "off the bar's side: nowhere")
+            verify(S.dropTarget(boxes, 150, -200, null, 8).row, "above the bar: a new row")
             lay.destroy()
         }
         function test_a_sides_child_spans_the_bar() {

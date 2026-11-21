@@ -1,0 +1,37 @@
+.pragma library
+
+// The editor window's rail and pin. A state is { panel, pinned, last }: the open
+// panel, whether Layers is pinned beside it, and the last of Look, Layout,
+// Glyphs and Theme opened (what a pin opens beside the tree).
+
+const PANELS = ["layers", "look", "layout", "glyphs", "theme"]
+const OTHERS = ["look", "layout", "glyphs", "theme"]
+
+// a rail icon clicked: Layers unpins; any other keeps the pin
+function railClick(id, st) {
+    if (id === "layers") return { panel: "layers", pinned: false, last: st.last }
+    return { panel: id, pinned: st.pinned, last: id }
+}
+// the tree pinned beside the last other panel
+function pin(st) {
+    return { panel: st.last, pinned: true, last: st.last }
+}
+// the open panel filled, a pinned Layers outlined
+function railMark(id, st) {
+    if (id === st.panel) return "filled"
+    if (id === "layers" && st.pinned) return "outlined"
+    return ""
+}
+// the window's width with the Layers column added or taken away
+function widthFor(width, column, pinning) {
+    return pinning ? width + column : width - column
+}
+// a saved state, each value it cannot hold replaced
+function restore(saved) {
+    const s = saved !== null && typeof saved === "object" ? saved : {}
+    const last = OTHERS.indexOf(s.last) >= 0 ? s.last : "look"
+    const pinned = s.pinned === true
+    let panel = PANELS.indexOf(s.panel) >= 0 ? s.panel : "look"
+    if (pinned && panel === "layers") panel = last
+    return { panel: panel, pinned: pinned, last: last }
+}

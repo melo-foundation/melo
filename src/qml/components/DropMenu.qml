@@ -61,16 +61,17 @@ Window {
     readonly property bool tiles: isTiles(actions)
     readonly property int cols: tiles ? 3 : 1
     readonly property real tileH: picSize("variant:background:").h + Theme.gap(6) + Theme.gap(4) + Theme.sp(18) + Theme.gap(6)
-    // between QComboBox's 10 rows and a Windows combo box's 30
-    readonly property int maxRows: 16
+    // between QComboBox's 10 rows and a Windows combo box's 30; 0: every row the screen holds, as QMenu
+    property int maxRows: 16
     // the screen the menu opens over; desktopAvailableHeight spans every screen
     readonly property real screenH: {
         const g = screenCtl && transientParent ? screenCtl.availableGeometry(transientParent) : null
         return g && g.height > 0 ? g.height : pop.Screen.height > 0 ? pop.Screen.height : Screen.desktopAvailableHeight
     }
-    readonly property real maxH: Math.min(rowH * maxRows,
-                                          Math.max(rowH * 6, screenH - Theme.gap(16)
-                                                   - Theme.inset("menu", "top") - Theme.inset("menu", "bottom")))
+    readonly property real maxH: {
+        const fit = Math.max(rowH * 6, screenH - Theme.gap(16) - Theme.inset("menu", "top") - Theme.inset("menu", "bottom"))
+        return maxRows > 0 ? Math.min(rowH * maxRows, fit) : fit
+    }
     readonly property bool scrolls: listH > maxH
     function heightOf(a) {
         if (tiles) return tileH

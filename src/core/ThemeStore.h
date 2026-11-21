@@ -443,6 +443,10 @@ signals:
 
     void lastErrorChanged();
     void historyChanged();
+    // just before a step is pushed or an Undo or Redo puts a draft back
+    void stepping();
+    // just after an Undo or Redo put a draft back
+    void stepped();
     void revisionChanged();
     void presetsChanged();
     void recordAdvancedChanged();

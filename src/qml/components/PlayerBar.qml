@@ -158,6 +158,10 @@ Rectangle {
     // its buttons: nothing here reacts, every button shows, and the bar
     // says where each button and the transport are.
     property bool customising: false
+    // above 0: the arranger's drag in flight holds the shown layout at this height
+    property real dragHold: 0
+    // the arranger's preview adds a row: the held height is a floor, not the height
+    property bool dragRow: false
     // the arranger's live preview: what the bar draws while a drag is in
     // flight, instead of the saved document
     property var docOverride: null
@@ -355,6 +359,8 @@ Rectangle {
             // keeps its height: the bar takes the shown renderer's height the moment a swap
             // is decided, and filling would restretch the old bar before the crossfade.
             property real frozenH: 0
+            holdH: role === "in" && bar ? bar.dragHold : 0
+            holdFloor: role === "in" && !!bar && bar.dragRow
             anchors.left: parent.left
             anchors.right: parent.right
             anchors.bottom: parent.bottom

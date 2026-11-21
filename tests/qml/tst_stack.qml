@@ -36,6 +36,7 @@ Item {
         }
         function init() { surf.width = 300; surf.arranging = false; surf.gliding = false; surf.edgeRadius = 0 }
 
+        function test_hidden_takes_no_room() { const b = stack({ gap: 10, items: [ { type: "a", w: 20, hidden: true }, { type: "b", w: 20 } ] }); verify(!b.slotAt(0).visible); compare(b.slotAt(1).x, 0); b.destroy() }
         function test_across_lays_with_gap_and_padding() {
             const b = stack({ gap: 10, padLeft: 5, items: [ { w: 20, h: 10 }, { w: 30, h: 10 } ] }, { width: 200, height: 40 })
             verify(b.ready)
@@ -44,11 +45,35 @@ Item {
             compare(b.slotAt(0).width, 20); compare(b.slotAt(1).width, 30)
             b.destroy()
         }
+        // Down with no align of its own: a stack stretches across, an element keeps its
+        // width at the start unless it fills (Figma's hug); Stretch stretches both
         function test_down_stacks_and_stretches() {
-            const b = stack({ dir: "down", gap: 4, padTop: 6, items: [ { h: 10 }, { h: 20 } ] }, { width: 200, height: 100 })
+            const doc = { dir: "down", gap: 4, padTop: 6, items: [ { w: 30, h: 10 }, { h: 20, width: "fill" },
+                          { type: "panel", items: [ { w: 20, h: 10 } ] } ] }
+            let b = stack(doc, { width: 200, height: 100 })
             compare(b.slotAt(0).y, 6); compare(b.slotAt(1).y, 20)
-            compare(b.slotAt(0).width, 200); compare(b.slotAt(1).width, 200)
+            compare(b.slotAt(0).x, 0); compare(b.slotAt(0).width, 30, "an element hugs")
+            compare(b.slotAt(1).width, 200, "fill fills")
+            compare(b.slotAt(2).width, 200, "a stack stretches")
             compare(b.slotAt(1).height, 20)
+            b.destroy()
+            b = stack(Object.assign({}, doc, { align: "stretch" }), { width: 200, height: 100 })
+            compare(b.slotAt(0).width, 200, "Stretch set: every child")
+            b.destroy()
+            b = stack(Object.assign({}, doc, { align: "centre" }), { width: 200, height: 100 })
+            compare(b.slotAt(0).x, 85); compare(b.slotAt(2).width, 20)
+            b.destroy()
+        }
+        // a reorder down a stack glides in y, as one across glides in x
+        function test_a_reorder_down_glides() {
+            surf.gliding = true
+            const b = stack({ dir: "down", items: [ { type: "a", w: 10, h: 10 }, { type: "b", w: 10, h: 30 } ] }, { width: 200, height: 100 })
+            const a = b.slotAt(0)
+            compare(a.y, 0)
+            b.doc = { dir: "down", items: [ { type: "b", w: 10, h: 30 }, { type: "a", w: 10, h: 10 } ] }
+            wait(40)
+            verify(a.y > 0 && a.y < 30, "on its way: " + a.y)
+            tryCompare(a, "y", 30, 1000)
             b.destroy()
         }
         // kept room pads every child but leaves the centre where it was, unless the child would enter it
@@ -145,7 +170,7 @@ Item {
             const b = stack({ dir: "down", padLeft: 10, padRight: 10, items: [ { type: "a", h: 10, reach: "sides" }, { type: "b", h: 10 } ] },
                             { width: 200, height: 100, root: true })
             compare(b.slotAt(0).x, 0); compare(b.slotAt(0).width, 200)
-            compare(b.slotAt(1).x, 10); compare(b.slotAt(1).width, 180)
+            compare(b.slotAt(1).x, 10); compare(b.slotAt(1).width, 0, "an element without a width hugs to none")
             b.destroy()
         }
         function test_minWidth_hides_a_child_under_the_surfaces_width() {
@@ -291,11 +316,66 @@ Item {
             compare(b.fitH, 10 + 6)
             b.destroy()
         }
+        // a fit edges child holds the bar to its own height; one with its own px or fill does not
+        function test_a_fit_edges_child_holds_the_bars_height() {
+            const b = stack({ items: [ { type: "panel", dir: "down", reach: "edges",
+                                         items: [ { type: "a", w: 20, h: 30 }, { type: "panel", height: 40, items: [ { type: "b", w: 10, h: 10 } ] } ] },
+                                       { type: "e", h: 50, reach: "edges" } ] },
+                            { root: true, height: 70 })
+            compare(b.edgeFitH, 70)
+            const w = b.slotAt(0)
+            compare(w.y, 0); compare(w.height, 70); compare(w.width, 300)
+            compare(b.slotAtPath([0, 1]).y, 30, "the edges row stands on the bottom")
+            compare(b.slotAtPath([0, 1]).width, 300)
+            b.destroy()
+        }
         function test_a_width_change_is_laid_out_before_the_frame() {
             const b = stack({ gap: 10, items: [ { type: "a", w: 50 }, { type: "b", width: "fill" }, { type: "c", w: 30 } ] })
             b.width = 500
             compare(b.slotAt(2).x, 470)           // no wait
             compare(b.slotAt(1).width, 400)
+            b.destroy()
+        }
+        // In the editor an edit builds what it adds at once: a stack moved out of another by an
+        // undo is drawn on the next frame. Outside it, a slot builds off the frame.
+        function test_an_edit_in_the_editor_builds_what_it_adds_at_once() {
+            const before = { gap: 10, items: [ { type: "panel", dir: "down", items: [ { type: "panel", items: [ { type: "a", w: 10, h: 10 } ] } ] }, { type: "x", w: 10, h: 10 } ] }
+            const after = { gap: 10, items: [ { type: "panel", dir: "down", items: [] }, { type: "panel", items: [ { type: "a", w: 10, h: 10 } ] }, { type: "x", w: 10, h: 10 } ] }
+            for (const on of [true, false]) {
+                surf.arranging = on; surf.gliding = true
+                const b = stack(before)
+                b.doc = after
+                const s = b.slotAtPath([1, 0])
+                // built now, and it opens from the next frame on
+                if (on) { verify(s !== null && s.ready, "built now"); wait(40); verify(b.slotAtPath([1]).visible); tryCompare(s, "width", 10, 1000) }
+                else verify(s === null || !s.ready, "built off the frame")
+                settle()
+                b.destroy()
+            }
+        }
+        // across its box a child follows the box at once: a column's stack takes the column's new width now
+        function test_across_its_box_a_child_follows_at_once() {
+            surf.gliding = true
+            const b = stack({ dir: "down", items: [ { type: "panel", items: [ { type: "a", w: 10, h: 10 } ] } ] }, { width: 200, height: 100 })
+            const row = b.slotAt(0)
+            compare(row.width, 200)
+            b.width = 120
+            compare(row.width, 120)
+            b.destroy()
+        }
+        // A box whose slot goes while a relayout is queued on it: the slot's context is gone
+        // before the box is deleted, and the queued call must not reach it
+        function test_a_box_gone_with_a_relayout_queued_logs_nothing() {
+            failOnWarning(/invalid context/)
+            const b = stack({ items: [ { type: "panel", items: [ { type: "a", w: 5 } ] }, { type: "x", w: 3 } ] })
+            const inner = b.slotAt(0).body
+            verify(inner !== null)
+            inner.later()
+            // not yet laid: the slot is taken out at once, not squeezed out
+            b.laid = false
+            b.doc = { items: [ { type: "x", w: 3 } ] }
+            settle()
+            compare(b.slotCount(), 1)
             b.destroy()
         }
     }

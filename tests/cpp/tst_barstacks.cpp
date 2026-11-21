@@ -295,6 +295,35 @@ private slots:
         QCOMPARE(store_->layoutDoc(lid).value("height").toInt(), 93);
         store_->setActive(QStringLiteral("modern"));
     }
+    void aHiddenItemAndANameSurviveSaveAndExport() {
+        store_->setActive(QStringLiteral("modern"));
+        const QVariantMap stack{{"type", "panel"}, {"name", "Transport"},
+                                {"items", QVariantList{QVariantMap{{"type", "play"}, {"hidden", true}}}}};
+        QVariantMap doc = store_->layoutDoc(QStringLiteral("rows"));
+        doc["items"] = QVariantList{stack};
+        store_->setLayoutOverride(QStringLiteral("barMain"), doc);
+        const auto carries = [](const QVariantMap& d) {
+            const QVariantMap s = d.value("items").toList().value(0).toMap();
+            return s.value("name").toString() == QLatin1String("Transport")
+                && s.value("items").toList().value(0).toMap().value("hidden").toBool();
+        };
+        // saved as a theme, then read back by a fresh store
+        const QString id = store_->saveThemeAs(QStringLiteral("Hidden and named"), {});
+        QVERIFY(!id.isEmpty());
+        const QString lid = readJson(path(QStringLiteral("themes/%1.json").arg(id)))["settings"].toObject()["barMain"].toString();
+        QVERIFY(!lid.isEmpty());
+        ThemeStore* again = reloaded(settings_);
+        QVERIFY2(carries(again->layoutDoc(lid)), qPrintable(QJsonDocument(QJsonObject::fromVariantMap(again->layoutDoc(lid))).toJson()));
+        delete again;
+        // exported as a layout, then imported
+        QTemporaryDir out;
+        const QString file = out.path() + QStringLiteral("/named") + store_->layoutSuffix(doc);
+        QVERIFY(store_->exportLayoutDoc(doc, file));
+        const QString pid = store_->importPreset(file, QStringLiteral("layout"));
+        QVERIFY2(!pid.isEmpty(), qPrintable(store_->lastError()));
+        QVERIFY(carries(store_->layoutDoc(pid)));
+        store_->setActive(QStringLiteral("modern"));
+    }
     void anOldThemesLayoutsLoadConverted() {
         QJsonObject deck = fixture("rows.json");
         deck["name"] = QStringLiteral("Deck");

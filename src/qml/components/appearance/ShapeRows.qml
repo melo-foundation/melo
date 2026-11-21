@@ -96,7 +96,7 @@ Column {
             objectName: "shapeCorner:" + modelData.i
             readonly property var c: sr.corner(modelData.i)
             label: modelData.l
-            value: Math.round(Number(cRow.c.size) || 0) + ""
+            value: Math.round(sizeSl.live) + ""
             controlWidth: Theme.sp(80) + Theme.gap(4) + Theme.sp(86)
             Row {
                 anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
@@ -111,6 +111,7 @@ Column {
                                                                                act: () => sr.setCorner(cRow.modelData.i, "style", o.value) })))
                 }
                 MSlider {
+                    id: sizeSl
                     objectName: "cornerSize:" + cRow.modelData.i
                     anchors.verticalCenter: parent.verticalCenter
                     width: Theme.sp(86); height: Theme.sp(24)

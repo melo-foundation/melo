@@ -135,12 +135,13 @@ Column {
             readonly property var band: br.bands[index] || ({ width: 0 })
             objectName: "band:" + index
             label: "Band " + (index + 1)
-            value: Math.round(bandRow.band.width) + (bandRow.band.role !== undefined ? " · " + br.roleLabel(bandRow.band.role) : "")
+            value: Math.round(widthSl.live) + (bandRow.band.role !== undefined ? " · " + br.roleLabel(bandRow.band.role) : "")
             controlWidth: Theme.sp(80) + Theme.ctl(40) + Theme.ctl(22) + 2 * Theme.gap(4)
             Row {
                 anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
                 spacing: Theme.gap(4)
                 MSlider {
+                    id: widthSl
                     objectName: "bandWidth:" + bandRow.index
                     anchors.verticalCenter: parent.verticalCenter
                     width: Theme.sp(80); height: Theme.sp(24)

@@ -46,7 +46,7 @@ Item {
         const out = []
         for (let i = 0; i < rep.count; ++i) {
             const s = rep.itemAt(i) as StackSlot
-            if (s) out.push({ spec: s.spec, fitW: s.fitW, fitH: s.fitH, shown: s.shown, leaving: s.leaving })
+            if (s) out.push({ spec: s.spec, fitW: s.fitW, fitH: s.fitH, shown: s.shown, leaving: s.leaving, box: s.isBox, built: s.built })
         }
         return out
     }
@@ -54,13 +54,20 @@ Item {
     readonly property bool holds: Stack.holds(frame, kidList)
     // capped across its own dir: a row of hidden children keeps its height
     readonly property bool capped: frame.dir === "across" ? ownSpec.maxH < Infinity : ownSpec.maxW < Infinity
-    readonly property bool occupied: empty ? (arranging || lookKey !== "") : (holds || capped)
-    readonly property var fitted: empty
-        ? { w: Math.min(scaled(48) + frame.padLeft + frame.padRight, ownSpec.maxW),
-            h: Math.min(scaled(24) + frame.padTop + frame.padBottom, ownSpec.maxH) }
+    // in the editor, children all still building or not yet measured (a Row sizes at its next
+    // polish): drawn at its empty size until one is, not hidden
+    readonly property bool waiting: !empty && arranging && kidList.length > 0
+        && kidList.every(k => !k.leaving && (!k.built || (k.fitW === 0 && k.fitH === 0)))
+    readonly property bool occupied: empty || waiting ? (arranging || lookKey !== "") : (holds || capped)
+    // empty: 48 x 24, while a drag is in flight 64 x 28, a row of Rows
+    readonly property bool dragOpen: (empty || waiting) && arranging && surface.dragging === true
+    readonly property var fitted: empty || waiting
+        ? { w: Math.min(scaled(dragOpen ? 64 : 48) + frame.padLeft + frame.padRight, ownSpec.maxW),
+            h: Math.min(scaled(dragOpen ? 28 : 24) + frame.padTop + frame.padBottom, ownSpec.maxH) }
         : Stack.fit(frame, kidList, ownSpec)
     readonly property real fitW: occupied ? fitted.w : 0
     readonly property real fitH: occupied ? fitted.h : 0
+    readonly property real edgeFitH: Stack.edgeFit(kidList)
     // the room its empty, lookless children would take, given up outside the editor
     readonly property real collapsedExtent: {
         if (arranging || !surface) return 0
@@ -152,14 +159,15 @@ Item {
         const ct = surface ? surface.containerType : ""
         if (ct) {
             const keyOf = d => surface.keyOf(d)
+            const subsOf = d => (d.items || []).filter(c => c && c.type === ct).map(c => Stack.keys(c.items, keyOf))
             const olds = [], news = [], leaving = []
             for (let i = 0; i < slotsModel.count; ++i) {
                 const e = slotsModel.get(i), d = JSON.parse(e.docJson)
                 if (d.type !== ct) continue
                 if (e.leaving) leaving.push(i)
-                else olds.push({ at: i, json: e.docJson, kids: Stack.keys(d.items, keyOf) })
+                else olds.push({ at: i, json: e.docJson, kids: Stack.keys(d.items, keyOf), subs: subsOf(d) })
             }
-            items.forEach((d, i) => { if (d && d.type === ct) news.push({ key: keys[i], json: JSON.stringify(d), kids: Stack.keys(d.items, keyOf) }) })
+            items.forEach((d, i) => { if (d && d.type === ct) news.push({ key: keys[i], json: JSON.stringify(d), kids: Stack.keys(d.items, keyOf), subs: subsOf(d) }) })
             const to = Stack.pairBoxes(olds, news), given = new Set()
             // an old one with no new one goes: its key no longer wanted
             olds.forEach((o, j) => { const k = to[j] >= 0 ? news[to[j]].key : "\u0000" + o.at; given.add(k); slotsModel.setProperty(o.at, "key", k) })
@@ -178,18 +186,26 @@ Item {
         }
         // the wanted children in order, passing over the ones on their way out
         let m = 0
+        const added = []
         for (let i = 0; i < keys.length; ++i) {
             while (m < slotsModel.count && slotsModel.get(m).leaving) m++
             let j = -1
             for (let k = m; k < slotsModel.count; ++k) if (slotsModel.get(k).key === keys[i]) { j = k; break }
             const js = JSON.stringify(items[i])
-            if (j < 0) slotsModel.insert(m, { key: keys[i], docJson: js, leaving: false })
+            if (j < 0) { slotsModel.insert(m, { key: keys[i], docJson: js, leaving: false }); added.push(keys[i]) }
             else {
                 if (j !== m) slotsModel.move(j, m, 1)
                 if (slotsModel.get(m).docJson !== js) slotsModel.setProperty(m, "docJson", js)
             }
             m++
         }
+        // An edit in the editor, a drag aside, builds what it adds now: an undo that moves an
+        // item between stacks would leave it drawn nowhere while its new slot builds
+        if (morph && added.length && arranging && surface.dragging !== true)
+            for (let i = 0; i < rep.count; ++i) {
+                const s = rep.itemAt(i) as StackSlot
+                if (s && !s.ready && added.indexOf(slotsModel.get(i).key) >= 0) s.finish()
+            }
     }
     Timer {
         id: purge
@@ -240,6 +256,7 @@ Item {
             surface: sb.surface
             ink: sb.textKey
             atRoot: sb.root
+            down: sb.frame.dir === "down"
             animating: sb.animating
             edgeMask: sb.root ? edgeMaskC : null
             placed: false
@@ -258,9 +275,20 @@ Item {
     onWidthChanged: relayout()
     onHeightChanged: relayout()
     onFrameChanged: relayout()
-    function later() { Qt.callLater(relayout) }
+    // Deferred through a closure that checks the box is alive: a box whose slot has just been
+    // removed has lost its context before it is deleted, and a call queued on its relayout
+    // would land there and log an internal error
+    readonly property var _life: ({ alive: true, relayout: null })
+    function later() {
+        const life = _life
+        if (!life.relayout) life.relayout = () => { if (life.alive) sb.relayout() }
+        Qt.callLater(life.relayout)
+    }
+    Component.onDestruction: _life.alive = false
     // A hidden box is laid out when it is shown, in that frame, not while hidden.
     property bool dirty: false
+    // laid out at a size once: until then its children take their places at once, the box opening round them
+    property bool sized: false
     onVisibleChanged: if (visible && dirty) relayout()
     function relayout() {
         // a box on its way out can be asked after its functions are gone
@@ -271,19 +299,22 @@ Item {
         for (let i = 0; i < rep.count; ++i) {
             const s = rep.itemAt(i) as StackSlot; if (!s) return
             slots.push(s)
-            ks.push({ spec: s.spec, fitW: s.fitW, fitH: s.fitH, shown: s.shown, leaving: s.leaving })
+            ks.push({ spec: s.spec, fitW: s.fitW, fitH: s.fitH, shown: s.shown, leaving: s.leaving, box: s.isBox })
         }
         const at = Stack.lay(frame, ks, width, height)
         at.forEach((p, i) => {
             const s = slots[i]
             // the width it is given, not read back: while a slot glides it holds the value on its way
             if (p.out) { s.width = 0; return }
+            s.instant = !sized
             s.width = p.w
             s.height = p.h
             s.x = p.x
             s.y = p.y
             s.placed = true
+            s.instant = false
         })
+        if (width > 0 && height > 0) sized = true
         layGen++
         if (surface) surface.laidOut()
     }

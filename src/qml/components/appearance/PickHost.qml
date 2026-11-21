@@ -209,8 +209,13 @@ Item {
         model: host.reach
         Outline { required property var modelData; target: modelData }
     }
-    Outline { target: host.picked; strong: true; border.width: 2 }
-    Outline { target: host.hoverItem !== host.picked ? host.hoverItem : null }
+    // a bar pick is outlined by the arranger alone, in the window it shows in
+    Outline {
+        objectName: "pickedOutline"
+        target: ThemeEdit.layoutPick.length > 0 && ThemeEdit.layoutWindow === host.win ? null : host.picked
+        strong: true; border.width: 2
+    }
+    Outline { target: host.hoverItem !== host.picked && !host.editorOwned ? host.hoverItem : null }
 
     Rectangle {
         id: badge

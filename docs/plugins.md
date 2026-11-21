@@ -313,7 +313,7 @@ Default 10, 0 to turn snapping off, 200 at most.
 
 No limit on count. A `title` button appears once the plugin is enabled; the user
 hides it on your plugin's page. A `player` button appears where the user places
-it in **Settings → Appearance → Player → Arrange**.
+it with the player bar's menu › **Edit layout**.
 
 To take over one of melo's own buttons, declare the matching
 [intercept](#intercepts) (`toggleEq`, `toggleQueue`, …).

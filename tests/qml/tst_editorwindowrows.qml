@@ -41,9 +41,25 @@ Item {
         BandRows { width: 400; menu: menuStub; picker: pickerStub; theirs: ({}) }
     }
 
+    // the arranger as KnobNum calls it: each write marked a preview or a commit
+    QtObject {
+        id: arrStub
+        property var pickedItem: ({})
+        property bool previewing: false
+        property var calls: []
+        function previewEdit(fn) { previewing = true; fn(); previewing = false }
+        function setKnob(k, v) { calls.push({ k: k, v: v, preview: previewing }) }
+        function setKnobs(kv) { for (const k of Object.keys(kv)) setKnob(k, kv[k]) }
+        function dropEditPreview() { calls.push({ drop: true }) }
+    }
+    Component {
+        id: knobC
+        KnobNum { width: 400; arranger: arrStub; label: "Corners"; key: "corners"; lo: 0; hi: 24; value: 6 }
+    }
+
     Component {
         id: glyphC
-        GlyphRows { width: 400; menu: menuStub; theirs: ({}) }
+        GlyphRows { width: 400; theirs: ({}) }
     }
 
     TestCase {
@@ -213,9 +229,9 @@ Item {
             const row = find(g, "rowGlyph")
             verify(row !== null)
             compare(row.themeScope, "editor.glyph")
-            verify(!find(g, "glyphReset").visible)
+            compare(row.value, "Built-in")
             verify(!find(g, "rowGlyphTint").visible)
-            g.chosen = "queue"
+            g.name = "queue"
             let opened = 0
             g.opener = () => ++opened
             const entry = { vb: 24, ink: 18, fill: true, paths: ["M0 0 H24 V24 Z"] }
@@ -225,33 +241,90 @@ Item {
             g.importFrom("/x/queue.svg")
             compare(last().k, "glyphs")
             compare(JSON.stringify(last().v), JSON.stringify({ queue: entry }))
+            // Own with none opens the dialog
+            g.name = "eq"
+            mouseClick(find(g, "glyphSource:own"))
+            compare(opened, 2)
+            compare(g.importFor, "eq")
             // back to the built-in
+            g.name = "queue"
             g.settings = ({ glyphs: { queue: entry, play: entry } })
-            verify(find(g, "glyphReset").visible)
+            compare(row.value, "Own")
             wait(50)
-            mouseClick(find(g, "glyphReset"))
+            mouseClick(find(g, "glyphSource:builtin"))
             compare(JSON.stringify(last().v), JSON.stringify({ play: entry }))
         }
         function test_glyph_import_error_stays_on_its_row() {
             const g = glyphRows(({}))
-            g.chosen = "eq"
+            g.name = "eq"
             g.opener = () => 0
             g.importer = (p) => ({ ok: false, error: "cannot read the file" })
             g.startImport()
             g.importFrom("/x/eq.svg")
             compare(root.writes.length, 0)
-            verify(find(g, "rowGlyph").error.indexOf("Could not import eq.svg") === 0)
-            g.chosen = "play"
-            compare(find(g, "rowGlyph").error, "")
+            verify(find(g, "rowGlyphPicture").error.indexOf("Could not import eq.svg") === 0)
+            g.name = "play"
+            compare(find(g, "rowGlyphPicture").error, "")
         }
         function test_glyph_image_tint_and_pixelated() {
             const g = glyphRows(({ play: { image: "data:image/png;base64,AA", tint: false } }))
+            g.name = "play"
             verify(find(g, "rowGlyphTint").visible)
             compare(find(g, "rowGlyphPixelated").themeScope, "editor.glyphPixelated")
             find(g, "glyphTint").toggled(true)
             compare(JSON.stringify(last().v.play), JSON.stringify({ image: "data:image/png;base64,AA", tint: true }))
             find(g, "glyphPixelated").toggled(true)
             compare(last().v.play.smooth, false)
+        }
+    
+        // a drag: the readout follows the handle, the bar previews, one write on release
+        function drag(sl, fx) {
+            mousePress(sl, sl.width * 0.2, sl.height / 2)
+            mouseMove(sl, sl.width * 0.5, sl.height / 2)
+            mouseMove(sl, sl.width * fx, sl.height / 2)
+        }
+        function test_knob_readout_follows_drag() {
+            arrStub.calls = []
+            const k = createTemporaryObject(knobC, root)
+            const sl = find(k, "numSlider:corners")
+            verify(sl !== null)
+            const row = k.children[0]
+            compare(row.value, "6")
+            drag(sl, 0.9)
+            const want = String(sl.valAt(sl.width * 0.9))
+            verify(want !== "6")
+            compare(row.value, want)
+            verify(arrStub.calls.length > 0)
+            verify(arrStub.calls.every(c => c.preview === true), "written before release")
+            compare(arrStub.calls[arrStub.calls.length - 1].v, Number(want))
+            mouseRelease(sl, sl.width * 0.9, sl.height / 2)
+            const commits = arrStub.calls.filter(c => c.k !== undefined && !c.preview)
+            compare(commits.length, 1)
+            compare(commits[0].v, Number(want))
+            verify(arrStub.calls.some(c => c.drop), "preview dropped")
+        }
+        function test_corner_size_readout_follows_drag() {
+            const s = shapeRows(({ corners: [{ style: "round", size: 4 }, { style: "round", size: 4 },
+                                             { style: "round", size: 4 }, { style: "round", size: 4 }] }))
+            const r = find(s, "shapeCorner:1"), sl = find(s, "cornerSize:1")
+            compare(r.value, "4")
+            drag(sl, 0.9)
+            compare(r.value, String(Math.round(sl.valAt(sl.width * 0.9))))
+            verify(r.value !== "4")
+            compare(root.writes.length, 0)
+            mouseRelease(sl, sl.width * 0.9, sl.height / 2)
+            compare(root.writes.length, 1)
+            compare(String(last().v.corners[1].size), r.value)
+        }
+        function test_band_width_readout_follows_drag() {
+            const b = bandRows(({ bands: [{ colour: "#afd9d9", width: 2 }] }))
+            const r = find(b, "band:0"), sl = find(b, "bandWidth:0")
+            drag(sl, 0.9)
+            compare(r.value, String(Math.round(sl.valAt(sl.width * 0.9))))
+            verify(r.value !== "2")
+            compare(root.writes.length, 0)
+            mouseRelease(sl, sl.width * 0.9, sl.height / 2)
+            compare(root.writes.length, 1)
         }
     }
 }

@@ -3,7 +3,7 @@ import ".."
 import "appearance"
 import "screenfit.js" as ScreenFit
 
-// Context menu driven by open(x, y, actions:[{label, act}]).
+// Context menu driven by open(x, y, actions:[{label, act}]); a row's `keys` is its bound shortcut, shown at its right.
 // A real window (xdg-popup on Wayland) so it can extend past the app window, but
 // non-grabbing (ToolTip, not Popup): a popup grab swallows the press that
 // dismisses it, so right-clicking another row would take two clicks. Presses in
@@ -42,8 +42,10 @@ Item {
         let w = 120
         for (const a of actionList) {
             tm.text = a.label
-            // a submenu row gives up its right end to the chevron, a checked one to the tick
-            w = Math.max(w, tm.advanceWidth + chrome + (a.sub === true || a.check === true ? 10 : 0))
+            let k = 0
+            if (a.keys) { tm.text = a.keys; k = tm.advanceWidth + Theme.gap(16); tm.text = a.label }
+            // a submenu row gives up its right end to the chevron, a checked one to the tick, a bound one to its keys
+            w = Math.max(w, tm.advanceWidth + chrome + k + (a.sub === true || a.check === true ? 10 : 0))
         }
         return Math.min(Theme.sp(420), Math.ceil(w))
     }
@@ -223,10 +225,23 @@ Item {
                                 anchors.verticalCenter: parent.verticalCenter
                                 anchors.left: parent.left
                                 anchors.leftMargin: Theme.gap(10)
-                                anchors.right: arrow.left
+                                anchors.right: keysText.left
+                                anchors.rightMargin: keysText.visible ? Theme.gap(12) : 0
                                 elide: Text.ElideRight
                                 text: modelData.label
                                 ink: itemMa.containsMouse ? "textOnHover" : "text"
+                                font { pixelSize: Theme.fs(12); family: Theme.fontFamily }
+                            }
+                            InkText {
+                                id: keysText
+                                objectName: "menuKeys"
+                                anchors.verticalCenter: parent.verticalCenter
+                                anchors.right: arrow.left
+                                anchors.rightMargin: visible ? Theme.gap(4) : 0
+                                visible: !!modelData.keys
+                                width: visible ? implicitWidth : 0
+                                text: modelData.keys || ""
+                                ink: itemMa.containsMouse ? "textOnHover" : "textDim"
                                 font { pixelSize: Theme.fs(12); family: Theme.fontFamily }
                             }
                             // a drawn chevron, not a character: the font may not carry one,

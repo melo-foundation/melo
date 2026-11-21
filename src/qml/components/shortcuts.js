@@ -37,6 +37,22 @@ var DEFAULTS = {
     copyLink: "",
     subscribe: "",
     refresh: "",
+    // the layout editor's own, live only while arranging; a player key may share one
+    editWrap: "shift+KeyA",
+    editUnwrap: "shift+alt+KeyA",
+    editRemove: "Delete",
+    editRemoveAlt: "Backspace",
+    editUndo: "ctrl+KeyZ",
+    editRedo: "ctrl+shift+KeyZ",
+    editInto: "Enter",
+    editOut: "shift+Enter",
+    editCancel: "Escape",
+    editLeft: "ArrowLeft",
+    editRight: "ArrowRight",
+    editUp: "ArrowUp",
+    editDown: "ArrowDown",
+    editNext: "Tab",
+    editPrev: "shift+Tab",
 }
 
 var ORDER = ["toggleSearch", "back", "playPause", "rewind", "forward", "nextTrack",
@@ -47,6 +63,11 @@ var ORDER = ["toggleSearch", "back", "playPause", "rewind", "forward", "nextTrac
              "toggleVisualizerWindow", "toggleVideoWindow",
              "like", "dislike", "shuffle", "lyrics", "download", "copyLink",
              "subscribe", "refresh"]
+
+var EDITOR_ORDER = ["editWrap", "editUnwrap", "editRemove", "editRemoveAlt", "editUndo", "editRedo",
+                    "editInto", "editOut", "editCancel", "editLeft", "editRight", "editUp", "editDown",
+                    "editNext", "editPrev"]
+function isEditor(id) { return EDITOR_ORDER.indexOf(id) >= 0 }
 
 var LABELS = {
     toggleSearch: "Toggle search",
@@ -78,6 +99,21 @@ var LABELS = {
     copyLink: "Copy link",
     subscribe: "Subscribe",
     refresh: "Refresh",
+    editWrap: "Wrap",
+    editUnwrap: "Unwrap",
+    editRemove: "Remove",
+    editRemoveAlt: "Remove (alt)",
+    editUndo: "Undo",
+    editRedo: "Redo",
+    editInto: "Pick first item",
+    editOut: "Pick stack",
+    editCancel: "Cancel drag",
+    editLeft: "Move left",
+    editRight: "Move right",
+    editUp: "Move up",
+    editDown: "Move down",
+    editNext: "Pick next",
+    editPrev: "Pick previous",
 }
 
 // shortcut id -> the bar button it presses
@@ -102,13 +138,14 @@ function merged(saved) {
 }
 
 // The stored map after binding `seq` to `action`: a key held by another command
-// moves here and leaves that command empty. `seq` "" clears the action.
+// of the same set (the player's, the layout editor's) moves here and leaves
+// that command empty. `seq` "" clears the action.
 function rebind(saved, current, action, seq) {
     const out = {}
     for (const k in saved) out[k] = saved[k]
     if (seq)
         for (const k in current)
-            if (k !== action && current[k] === seq)
+            if (k !== action && current[k] === seq && isEditor(k) === isEditor(action))
                 out[k] = k in DEFAULTS ? NONE : ""
     if (!seq) out[action] = action in DEFAULTS ? NONE : ""
     else out[action] = seq
@@ -202,7 +239,7 @@ function fromKeyEvent(event) {
         map[Qt.Key_Up] = "ArrowUp"; map[Qt.Key_Down] = "ArrowDown"
         map[Qt.Key_Space] = "Space"; map[Qt.Key_Backspace] = "Backspace"
         map[Qt.Key_Delete] = "Delete"; map[Qt.Key_Return] = "Enter"
-        map[Qt.Key_Enter] = "Enter"; map[Qt.Key_Tab] = "Tab"
+        map[Qt.Key_Enter] = "Enter"; map[Qt.Key_Tab] = "Tab"; map[Qt.Key_Backtab] = "Tab"
         map[Qt.Key_BracketLeft] = "BracketLeft"; map[Qt.Key_BracketRight] = "BracketRight"
         map[Qt.Key_Minus] = "Minus"; map[Qt.Key_Equal] = "Equal"
         map[Qt.Key_Comma] = "Comma"; map[Qt.Key_Period] = "Period"

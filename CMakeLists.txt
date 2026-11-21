@@ -67,6 +67,15 @@ if(TARGET Qt6::GuiPrivate)
         endif()
     endforeach()
 endif()
+# Qt's signal-spy hook (QtCore/private/qobject_p.h) tells a drop outside every window
+# from Esc on Wayland (DragOutcome); without the header that reads as Esc.
+find_package(Qt6 COMPONENTS CorePrivate QUIET)
+set(MELO_SIGNAL_SPY OFF)
+if(TARGET Qt6::CorePrivate AND EXISTS
+        "${QT6_INSTALL_PREFIX}/${QT6_INSTALL_HEADERS}/QtCore/${Qt6Core_VERSION}/QtCore/private/qobject_p.h")
+    set(MELO_SIGNAL_SPY ON)
+endif()
+message(STATUS "melo: drag outcome watcher ${MELO_SIGNAL_SPY}")
 find_package(ZLIB REQUIRED)
 qt_standard_project_setup()
 
@@ -228,6 +237,7 @@ set(MELO_SOURCES
     src/core/SubscriptionReader.cpp
     src/core/JsonRowModel.h
     src/core/UiActivity.cpp
+    src/core/DragOutcome.cpp
     src/core/PickBridge.cpp
     src/core/PreviewStore.cpp
     src/core/PreviewBaker.cpp
@@ -320,6 +330,10 @@ endif()
 target_include_directories(melo PRIVATE src/audio src/vis src/rpc src/core src/plugins src/ui)
 if(TARGET Qt6::QuickPrivate)
     target_compile_definitions(melo PRIVATE MELO_HAVE_QUICK_PRIVATE)
+endif()
+if(MELO_SIGNAL_SPY)
+    target_link_libraries(melo PRIVATE Qt6::CorePrivate)
+    target_compile_definitions(melo PRIVATE MELO_HAVE_SIGNAL_SPY)
 endif()
 # One registry of plugin engines per binary: melo and every test link this.
 add_library(melo_pluginguard STATIC src/plugins/PluginJsGuard.cpp src/plugins/PluginJsGuard.h)
@@ -751,6 +765,17 @@ if(Qt6Test_FOUND)
     target_link_libraries(tst_contextmenuguard PRIVATE Qt6::Quick Qt6::Test)
     add_test(NAME contextmenuguard COMMAND tst_contextmenuguard)
     set_tests_properties(contextmenuguard PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+
+    # a drop outside every window told from Esc: the Wayland signal, the stub without it
+    add_executable(tst_dragoutcome tests/cpp/tst_dragoutcome.cpp src/core/DragOutcome.cpp)
+    target_include_directories(tst_dragoutcome PRIVATE src/core)
+    target_link_libraries(tst_dragoutcome PRIVATE Qt6::Gui Qt6::Qml Qt6::Test)
+    if(MELO_SIGNAL_SPY)
+        target_link_libraries(tst_dragoutcome PRIVATE Qt6::CorePrivate)
+        target_compile_definitions(tst_dragoutcome PRIVATE MELO_HAVE_SIGNAL_SPY)
+    endif()
+    add_test(NAME dragoutcome COMMAND tst_dragoutcome)
+    set_tests_properties(dragoutcome PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 
     add_executable(tst_apng tests/cpp/tst_apng.cpp src/core/Apng.cpp src/core/AnimatedImages.cpp src/core/AnimationClock.cpp)
     target_include_directories(tst_apng PRIVATE src/core)

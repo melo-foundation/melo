@@ -23,9 +23,12 @@ function box(doc, scale) {
     const dir = d.dir === "down" ? "down" : "across"
     const pad = num(d.pad, 0)
     const side = k => scale(num(d[k], pad))
+    const own = ALIGNS.indexOf(d.align) >= 0
     return { dir: dir, gap: scale(num(d.gap, 0)),
              padTop: side("padTop"), padRight: side("padRight"), padBottom: side("padBottom"), padLeft: side("padLeft"),
-             align: ALIGNS.indexOf(d.align) >= 0 ? d.align : (dir === "down" ? "stretch" : "centre"),
+             align: own ? d.align : (dir === "down" ? "stretch" : "centre"),
+             // down with no align of its own: containers stretch, elements keep their width at the start (Figma's hug)
+             hug: !own && dir === "down",
              justify: d.justify === "centre" || d.justify === "end" ? d.justify : "start",
              offset: scale(num(d.offset, 0)),
              // padding the surface keeps clear that does not move a centre
@@ -55,9 +58,11 @@ function keys(items, keyOf) {
     })
 }
 
-// Which old container becomes which new one: olds and news are [{ json, kids }] in
-// document order, kids their children's keys. A document unchanged pairs first,
-// then the pair sharing the most children; a tie goes to the nearer place.
+// Which old container becomes which new one: olds and news are [{ json, kids, subs }] in
+// document order, kids their children's keys, subs each child container's kids. A
+// document unchanged pairs first, then the pair sharing the most children; a tie goes
+// to the nearer place. One that shares more with a container inside the other went
+// into it or came out of it (a wrap): those two never pair.
 // Returns, per old, the index of its new container or -1.
 function pairBoxes(olds, news) {
     const to = olds.map(() => -1), taken = news.map(() => false)
@@ -70,6 +75,7 @@ function pairBoxes(olds, news) {
                 news.forEach((n, ni) => {
                     if (taken[ni] || (exact && o.json !== n.json)) return
                     const s = exact ? 0 : shared(o.kids, n.kids), d = Math.abs(oi - ni)
+                    if (!exact && ((n.subs || []).some(k => shared(o.kids, k) > s) || (o.subs || []).some(k => shared(k, n.kids) > s))) return
                     if (!best || s > best.s || (s === best.s && d < best.d)) best = { oi: oi, ni: ni, s: s, d: d }
                 })
             })
@@ -137,7 +143,7 @@ function layRun(b, run, ax, p0, avail, noEdge, at) {
     })
 }
 
-// kids[i] = { spec, fitW, fitH, shown, leaving } -> [{ x, y, w, h, out }];
+// kids[i] = { spec, fitW, fitH, shown, leaving, box } -> [{ x, y, w, h, out }];
 // `out`: not laid, drawn nowhere
 function lay(b, kids, W, H) {
     const ax = axes(b), across = b.dir === "across"
@@ -177,7 +183,10 @@ function lay(b, kids, W, H) {
             layRun(b, right, ax, p0, inner - start, true, at)
         }
     }
+    // an edges child on its way out with another in its place: the new one stands for it
+    const edgeIn = kids.some(k => k.shown && !k.leaving && k.spec.reach === "edges")
     return kids.map(k => {
+        if (k.shown && k.leaving && edgeIn && k.spec.reach === "edges") return { x: 0, y: 0, w: 0, h: 0, out: true }
         if (k.shown && k.spec.reach === "edges") {
             // out of the flow: the whole width, on the bottom edge, its own height
             const s = k.spec.height
@@ -190,19 +199,28 @@ function lay(b, kids, W, H) {
         const sides = !across && k.spec.reach === "sides"
         const lead = sides ? 0 : ax.xLead, room = sides ? X : X - ax.xLead - ax.xTrail
         const s = k.spec[ax.cross]
-        let c = s === "fill" || (s === "fit" && b.align === "stretch") ? room : s === "fit" ? k[ax.fitX] : s
+        const align = b.align === "stretch" && b.hug && !k.box && !sides ? "start" : b.align
+        let c = s === "fill" || (s === "fit" && align === "stretch") ? room : s === "fit" ? k[ax.fitX] : s
         c = Math.max(0, Math.min(c, k.spec[ax.maxX]))
         // one bigger than the room is centred over it
         const kx = sides ? 0 : ax.kxLead, kxt = sides ? 0 : ax.kxTrail
         const cp = c > room ? lead + (room - c) / 2
-                 : b.align === "centre" || b.align === "stretch"
+                 : align === "centre" || align === "stretch"
                    ? Math.max(lead, Math.min(lead + (room + kx + kxt - c) / 2 - kx, lead + room - c))
-                 : b.align === "end" ? lead + room - c : lead
+                 : align === "end" ? lead + room - c : lead
         const r = across ? { x: ax.lead + m.pos, y: cp, w: m.len, h: c } : { x: cp, y: ax.lead + m.pos, w: c, h: m.len }
         r.y += k.spec.dy
         r.out = false
         return r
     })
+}
+
+// An `edges` child with a `fit` height holds the bar to that height: the most of them, 0 for none
+function edgeFit(kids) {
+    let h = 0
+    for (const k of kids)
+        if (k.shown && !k.leaving && k.spec.reach === "edges" && k.spec.height === "fit") h = Math.max(h, Math.min(k.fitH, k.spec.maxH))
+    return h
 }
 
 // content plus padding; fill children count 0 along dir and their fit across it.

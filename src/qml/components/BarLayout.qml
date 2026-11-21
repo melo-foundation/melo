@@ -83,10 +83,15 @@ Item {
         NumberAnimation { duration: Theme.motionMove; easing.type: Theme.motionEase }
     }
     readonly property real docHeight: variant && variant.height !== undefined ? variant.height : (doc.height || 77)
-    // its fit, edge children left out; empty children give up their room down the bar
+    // its fit, edge children left out but for a `fit` one's own height; empty children give up their room down the bar.
+    // `holdH` above 0 is the height instead: the arranger holds it while a drag is in flight;
+    // with `holdFloor` it is the least height, so a row the preview adds has room
+    property real holdH: 0
+    property bool holdFloor: false
     readonly property real barHeight: {
+        if (holdH > 0 && !holdFloor) return holdH
         const r = alt ? rootAlt : rootMain
-        return Math.max(Theme.bar(24), Theme.bar(docHeight) - (r.frame.dir === "down" ? r.collapsedExtent : 0), r.fitH)
+        return Math.max(holdH, Theme.bar(24), Theme.bar(docHeight) - (r.frame.dir === "down" ? r.collapsedExtent : 0), r.fitH, r.edgeFitH)
     }
     // A bar on its way out keeps its padding, frozen like its height: `backing` is
     // not animated and flips to the incoming value at once, so the outgoing items

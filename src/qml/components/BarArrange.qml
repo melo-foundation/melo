@@ -3,21 +3,26 @@ import ".."
 import "barkeys.js" as K
 import "bararrange.js" as B
 import "stackedit.js" as S
+import "shortcuts.js" as SC
+import "appearance/pick.js" as PickJs
+import "appearance/layertree.js" as L
 
-// The arranger, laid over the live player bar: a handle per item, and a panel
-// of slot, layout, Reset, Undo, Done, the shelf and the picked item's knobs. It
-// edits the stack tree in force at the window's width; a built-in forks on the
-// first change. Places are paths (stackedit.js), picks are keys (barkeys.js).
+// The arranger, laid over the live player bar: a handle per item; the shelf and
+// the picked item's knobs are the theme editor's Layout and Look. It edits the
+// stack tree in force at the window's width; a built-in forks on the first
+// change. Places are paths (stackedit.js), picks are keys (barkeys.js).
 Item {
     id: ed
     objectName: "barArrange"
     property PlayerBar bar                       // the live bar, which this fills
-    property real rightClear: 0                  // kept clear on the right: the inspector
     readonly property string slot: Theme.arrangeSlot
-    readonly property string id: String(ThemeBackend.settings[slot] || (slot === "barNp" ? "centre" : "rows"))
+    function layoutOf(s) { return String(ThemeBackend.settings[s] || (s === "barNp" ? "centre" : "rows")) }
+    readonly property string id: layoutOf(slot)
     readonly property bool builtIn: ThemeBackend.isBuiltInLayout(id)
     // the slot's document: its unsaved edits if it has any, else the layout
-    readonly property var doc: Theme.slotDoc(slot + ":" + id, slot === "barMini")
+    readonly property var doc: ed.slotDocOf(slot + ":" + id, slot === "barMini")
+    // where the document comes from: a test without ThemeBackend gives its own
+    property var slotDocOf: (key, mini) => Theme.slotDoc(key, mini)
     readonly property bool custom: { const dep = Theme.layoutGen, d2 = ThemeBackend.settings; return ThemeBackend.hasLayoutOverride(slot) }
     // the bar is not the theme's own for this slot: another layout, or arranged
     readonly property bool slotDirty: { const dep = Theme.layoutGen, d2 = ThemeBackend.settings; return ThemeBackend.layoutSlotDirty(slot) }
@@ -62,23 +67,36 @@ Item {
     function shelfKey(e) { return K.elementKey(e.type === "button" ? { type: "button", id: e.id } : e) }
     function labelOf(c) { return c ? K.cellLabel(c, typeof BarButtons !== "undefined" ? BarButtons : null) : "" }
 
+    // The Layers tree's roots, in order: the arranged slot as edited, the others as their documents
+    readonly property var roots: [["barMain", "Player bar"], ["barMini", "Mini bar"], ["barNp", "Now playing bar"]].map(r => ({
+        id: r[0], label: r[1], doc: r[0] === slot ? root : Theme.slotDoc(r[0] + ":" + layoutOf(r[0]), r[0] === "barMini") }))
+
     // WRITE: the slot's unsaved override, an edit of the theme like any
     // other: the theme's Save writes it, Discard drops it, each change is one
-    // undo step. A document back to the layout's is no override.
+    // undo step. A document back to the layout's is no override; the document in force again is no edit.
     function commit(next) {
         const after = JSON.parse(JSON.stringify(next))
+        if (previewing) { previewDoc = after; return }
         const mini = slot === "barMini"
-        const act = B.commitAction(after, Theme.stripMini(Theme.layoutDoc(id, mini), mini), ThemeBackend.hasLayoutOverride(slot))
+        const act = B.commitAction(after, Theme.stripMini(Theme.layoutDoc(id, mini), mini),
+                                   ThemeBackend.hasLayoutOverride(slot) ? doc : null)
         if (act === "clear") ThemeBackend.clearLayoutOverride(slot)
-        if (act !== "set") return
-        AppearanceDraft.layoutChanged(slot, ThemeBackend.layoutOverride(slot), after)
-        ThemeBackend.setLayoutOverride(slot, after)
+        else if (act === "set") {
+            AppearanceDraft.layoutChanged(slot, ThemeBackend.layoutOverride(slot), after)
+            ThemeBackend.setLayoutOverride(slot, after)
+        }
+        pickBefore = null
     }
+    // the pick an edit started from, while it re-keys the pick before its commit: the undo step goes with it
+    property var pickBefore: null
     // another layout for the slot, the arrangement dropped: one step
-    function pickLayout(lid) { ThemeBackend.setSlotLayout(slot, lid); picked = "" }
-    function reset() { ThemeBackend.resetLayoutSlot(slot); picked = "" }
+    function pickLayout(lid) { ThemeBackend.setSlotLayout(slot, lid); rekey("") }
+    function reset() { ThemeBackend.resetLayoutSlot(slot); rekey("") }
     readonly property var layoutList: { const dep = Theme.layoutGen; return ThemeBackend.presets("layout") }
-    function withDoc(fn) { const d = JSON.parse(JSON.stringify(doc)); fn(d, editedRoot(d)); commit(d) }
+    function withDoc(fn) {
+        if (pickBefore === null && !previewing) pickBefore = ThemeEdit.layoutPick
+        const d = JSON.parse(JSON.stringify(doc)); fn(d, editedRoot(d)); commit(d)
+    }
     // the bar's height in force, in the document's units
     function docHeight() { return root.height || doc.height || 77 }
     function barScale() { return Theme.bar(1000) / 1000 }
@@ -125,25 +143,30 @@ Item {
     // children glide for twice the move after a layout, and mapToItem is not
     // reactive: re-read each frame for that long, then once more
     Timer { id: follow; interval: Theme.motionMove * 2 + 100; onTriggered: ed.refresh() }
-    Connections { target: ed.bar; function onLaidOut() { if (ed.visible) { follow.restart(); ed.refresh(); ed.placeOutline() } } }
+    Connections { target: ed.bar; function onLaidOut() { ed.takeColours(); if (ed.visible) { follow.restart(); ed.refresh(); ed.placeOutline() } } }
     Connections {
         target: ed.visible && follow.running ? ed.Window.window : null
         function onAfterAnimating() { ed.refresh(); ed.placeOutline() }
     }
     // a pick that leads nowhere in the new tree goes; the handles follow the tree's shape
     onRootChanged: {
-        if (picked.length && K.pathOfPick(root, picked) === null) picked = ""
+        if (picked.length && K.pathOfPick(root, picked) === null) rekey("")
         indexPlaced()
         if (dragItem === null) { rebuildHandles(); follow.restart(); refresh() }
     }
     onVisibleChanged: if (visible) { refresh(); follow.restart(); tabKeys.forceActiveFocus() }
     Component.onCompleted: { indexPlaced(); rebuildHandles(); refresh(); follow.restart() }
-    // a pick belongs to one bar: another theme, slot or layout drops it
-    onSlotChanged: { picked = ""; more = false; closeLook() }
-    onIdChanged: { picked = ""; closeLook() }
+    // a pick belongs to one bar: another slot drops it; another theme or layout keeps it where its key still leads
+    onSlotChanged: { rekey(""); more = false; closeLook() }
+    function keepPick() { if (picked.length && K.pathOfPick(root, picked) === null) rekey("") }
+    onIdChanged: { keepPick(); closeLook() }
     readonly property string themeId: ThemeBackend.activeId
-    onThemeIdChanged: { picked = ""; more = false; closeLook() }
-    Connections { target: Theme; function onArrangingChanged() { if (!Theme.arranging) { ed.picked = ""; ed.more = false; ed.closeLook(); ed.notice = "" } } }
+    onThemeIdChanged: { keepPick(); more = false; closeLook() }
+    // a drag ends with arranging; the pick and its Look rows stay while the editor is open
+    // (Pick going off ends arranging, not the edit) and go with it
+    Connections { target: Theme; function onArrangingChanged() { if (!Theme.arranging) { ed.cancelDrag(); ed.more = false; if (!ThemeEdit.open) ed.clearPick() } } }
+    Connections { target: ThemeEdit; function onOpenChanged() { if (!ThemeEdit.open) ed.clearPick() } }
+    function clearPick() { ed.rekey(""); ed.closeLook() }
 
     // Where each shelf element first sits, by its shelf key: a chip's click
     // picks it, the only way to reach an item the window is too narrow to show
@@ -159,8 +182,58 @@ Item {
 
     // What is picked, by identity (barkeys.js pickAt): an item by its key at
     // each level, so the pick follows it through reorders and edits around it
-    property string picked: ""
+    readonly property string picked: ThemeEdit.layoutPick
+    Binding { target: ThemeEdit; property: "layoutWindow"; value: ed.visible ? ed.Window.window : null }
     property bool more: false
+    // A user's pick: the bar's, and the colours of the element it maps to. A
+    // slot not built yet (another slot just switched in) gives its colours on
+    // the next laidOut.
+    function setPick(p) {
+        const path = p.length ? K.pathOfPick(root, p) : null
+        const it = path ? slotAt(path) : null
+        pendingColours = path !== null && it === null
+        ThemeEdit.pickInLayout(p, it ? ThemeEdit.layoutTarget(it) : null, bar ? bar.Window.window : null)
+    }
+    // the same pick re-keyed after an edit, or none: the colours stay
+    function rekey(p) { if (previewing) return; if (stepping && pickBefore === null) pickBefore = ThemeEdit.layoutPick; pendingColours = false; ThemeEdit.layoutPick = p }
+    property bool pendingColours: false
+    function slotAt(path) { const lay = bar ? bar.shownItem as BarLayout : null; return lay ? lay.itemAt(path) : null }
+    function takeColours() {
+        if (!pendingColours) return
+        const path = pickedPath, it = path ? slotAt(path) : null
+        if (!it) return
+        pendingColours = false
+        ThemeEdit.pickInLayout(picked, ThemeEdit.layoutTarget(it), bar.Window.window)
+    }
+    // where a colour pick sits in the edited root: null off the bar, [] the bar
+    // or outside every item, else the deepest item holding it
+    function pathOfItem(item) {
+        if (!bar || !item) return null
+        let under = false
+        for (let x = item; x; x = x.parent) if (x === bar) { under = true; break }
+        if (!under) return null
+        let best = []
+        for (const e of S.flatItems(root)) {
+            if (!e.path.length || e.path.length <= best.length) continue
+            const s = slotAt(e.path)
+            for (let x = item; s && x && x !== bar; x = x.parent) if (x === s) { best = e.path; break }
+        }
+        return best
+    }
+    // a colour pick made outside the bar's own: the row it sits in, another
+    // bar's slot, or none
+    Connections {
+        target: ThemeEdit
+        function onPickGenChanged() {
+            if (ThemeEdit.fromLayout) return
+            const it = ThemeEdit.item
+            const path = it && ThemeEdit.window === ed.bar.Window.window ? ed.pathOfItem(it) : null
+            if (path !== null) { ed.rekey(K.pickAt(ed.root, path)); return }
+            const s = it ? PickJs.slotOf(it) : ""
+            if (s.length) { Theme.arrangeSlot = s; ed.rekey(K.pickAt(ed.root, [])); return }
+            ed.rekey("")
+        }
+    }
     readonly property var pickedPath: picked.length ? K.pathOfPick(root, picked) : null
     readonly property var pickedItem: pickedPath ? S.itemAt(root, pickedPath) : null
     readonly property bool pickedIsBox: pickedPath !== null && pickedItem !== null && S.isBox(pickedItem, pickedPath)
@@ -171,19 +244,19 @@ Item {
         const b = S.boxAt(root, pickedPath.slice(0, -1))
         return b && b.dir === "down" ? "down" : "across"
     }
-    function pickItem(path) { picked = path ? K.pickAt(root, path) : "" }
+    function pickItem(path) { setPick(path ? K.pickAt(root, path) : "") }
     // a click picks an item and a second unpicks it; on a picked container,
     // raised over its children, it picks the child under the point
     function clickPick(pick, path, bx, by) {
-        if (picked !== pick) { picked = pick; return }
+        if (picked !== pick) { setPick(pick); return }
         const it = path ? S.itemAt(root, path) : null
         if (it && S.isBox(it, path)) {
             const kids = flat.filter(e => e.path.length === path.length + 1 && S.within(e.path, path))
                              .map(e => ({ path: e.path, rect: rects[pathKey(e.path)] }))
             const under = S.stackAt(kids, bx, by)
-            if (under.length) { picked = K.pickAt(root, kids[under[0]].path); return }
+            if (under.length) { setPick(K.pickAt(root, kids[under[0]].path)); return }
         }
-        picked = ""
+        setPick("")
     }
 
     // Tab / Shift+Tab: out from the innermost item under the pointer through
@@ -196,7 +269,7 @@ Item {
         const under = pt ? S.stackAt(els, pt.x, pt.y).map(i => els[i]) : []
         const l = (under.length ? under : els).map(x => x.pick)
         tabbing = true
-        picked = K.nextPick(l, picked, dir)
+        setPick(K.nextPick(l, picked, dir))
         tabPicks = l
         tabbing = false
     }
@@ -211,21 +284,25 @@ Item {
     Item {
         id: tabKeys
         objectName: "barTabKeys"
-        Keys.onTabPressed: (e) => ed.tabStep(e.modifiers & Qt.ShiftModifier ? -1 : 1)
-        Keys.onBacktabPressed: ed.tabStep(-1)
-        Keys.onLeftPressed: (e) => e.accepted = ed.arrowKey("left", e)
-        Keys.onRightPressed: (e) => e.accepted = ed.arrowKey("right", e)
-        Keys.onUpPressed: (e) => e.accepted = ed.arrowKey("up", e)
-        Keys.onDownPressed: (e) => e.accepted = ed.arrowKey("down", e)
+        Keys.onPressed: (e) => e.accepted = ed.keyPress(e, false)
     }
-    // melo's bare-key shortcuts (the arrows seek) yield while the editor holds the keys
+    // the editor's keys as Settings › Shortcuts binds them
+    property var binds: SC.merged(Settings.uiGet("shortcuts", null))
+    Connections { target: Settings; function onChanged() { ed.binds = SC.merged(Settings.uiGet("shortcuts", null)) } }
+    function keyLabel(id) { return binds[id] ? "  " + SC.format(binds[id]) : "" }
+    // the Layers tree's key item, in the editor's window
+    property Item treeKeys: null
+    // the theme editor's window holds the keys: a knob's slider or the tree has them
+    property bool editorKeys: false
+    // melo's bare-key shortcuts (the arrows seek) yield while the bar holds the keys with Layout open, or the editor does
     Binding { target: typeof CommandMap !== "undefined" ? CommandMap : null; property: "popupTyping"
-              value: tabKeys.activeFocus; when: ed.visible }
+              value: (B.keysLive(ThemeEdit.panel, false) && B.holdsKeys(ed.Window.activeFocusItem, ed))
+                     || (ed.treeKeys !== null && ed.treeKeys.activeFocus) || ed.editorKeys
+              when: ed.visible && Theme.arranging }
     // An arrow along the pick's container moves it a place, one undo step;
     // taken whenever something is picked, so it never reaches the player
-    function arrowKey(key, e) {
+    function arrowKey(key) {
         if (!picked.length) return false
-        if (e.modifiers & (Qt.ShiftModifier | Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier)) return false
         stepPick(B.arrowStep(key, parentDir))
         return true
     }
@@ -236,28 +313,90 @@ Item {
         const boxes = dropBoxes()
         const isShut = p => boxes.some(b => pathKey(b.path) === pathKey(p) && S.shut(b, path))
         const d = JSON.parse(JSON.stringify(doc)), v = editedRoot(d)
-        const put = S.stepItem(v, path, step, isShut)
+        const box = path.length > 1 ? S.boxAt(v, path.slice(0, -1)) : null
+        if (box) box._left = true
+        const put = S.dropEmptyRows(v, S.stepItem(v, path, step, isShut))
         if (!put) return
         stepping = true
-        picked = K.pickAt(v, put)
+        rekey(K.pickAt(v, put))
         stepping = false
         commit(d)
     }
     property bool stepping: false
+    // the keys bararrange.js keyAction gives a use: taken, so they never reach the player;
+    // `fromTree`: pressed in the Layers tree. Off the tree they are the bar's with Layout open; Esc ends a drag with any
+    function keyPress(e, fromTree) {
+        // Esc ends a recording in Settings, so it is never recorded: it is matched here
+        const seq = e.key === Qt.Key_Escape ? "Escape" : SC.fromKeyEvent(e)
+        const act = B.keyAction(seq,
+            { dragging: dragItem !== null, picked: pickedPath !== null, item: pickedPath !== null && pickedPath.length > 0,
+              stack: pickedIsBox && pickedPath.length > 0, kids: pickedIsBox && (pickedItem.items || []).length > 0 }, binds)
+        if (act !== "cancel" && !B.keysLive(ThemeEdit.panel, fromTree)) return false
+        switch (act) {
+        case "left": case "right": case "up": case "down": return arrowKey(act)
+        case "next": tabStep(1); return true
+        case "prev": tabStep(-1); return true
+        case "wrap": wrapPick(); return true
+        case "unwrap": unwrapPick(); return true
+        case "remove": removeItem(pickedPath); return true
+        case "cancel": cancelDrag(); return true
+        case "into": pickItem(pickedPath.concat([0])); return true
+        case "out": pickItem(pickedPath.slice(0, -1)); return true
+        }
+        return false
+    }
+    // an edit that moves the pick: the pick follows into the new tree, one undo step
+    function rePick(fn) {
+        const path = pickedPath
+        if (!path || dragItem !== null) return
+        const d = JSON.parse(JSON.stringify(doc)), v = editedRoot(d)
+        const put = fn(v, path)
+        if (!put) return
+        stepping = true
+        rekey(K.pickAt(v, put))
+        stepping = false
+        commit(d)
+    }
+    // the pick in a new stack at its place; never the bar, already a column of rows
+    function wrapPick() { if (pickedPath && pickedPath.length) rePick((v, path) => S.wrapItem(v, path)) }
+    // a picked stack's children in its place; the first is picked
+    function unwrapPick() {
+        if (!pickedIsBox || !pickedPath.length) return
+        if (!(pickedItem.items || []).length) { removeItem(pickedPath); return }
+        rePick((v, path) => S.unwrapItem(v, path))
+    }
     // the picker previews on the item it opened on
     onPickedChanged: { closeLook(); if (!tabbing) tabPicks = []; if (!stepping) pickRect = null }
 
     // The drag, live. While one is in flight the bar draws a preview: the item
     // taken from where it was and its room held open where the pointer would
     // drop it, the others gliding aside, and one line at that gap. Over the
-    // panel an item from the bar comes off; nowhere else removes.
+    // editor window an item from the bar comes off; nowhere else removes.
     property var previewDoc: null
     property var dragItem: null          // the item in flight
     property var dragFrom: null          // its path, or null from the shelf
+    // what moves it: "bar", "tree", "dnd" (a drag across windows); the ghost follows only the bar's
+    property string dragDriver: ""
     property var dragAt: null            // { path, i } it is previewed at, or null
     property var dropLine: null          // the line at that gap, in this item's space
-    property bool overPanel: false       // the pointer is over the panel
-    readonly property bool removing: dragItem !== null && dragFrom !== null && overPanel
+    // the pointer is over the editor window (its DropArea sets it): the preview drops the item
+    property bool overEditor: false
+    property var keptAt: null            // the target held while over the editor, back on leaving it
+    property var keptLine: null
+    onOverEditorChanged: {
+        if (dragItem === null) return
+        if (overEditor) {
+            keptAt = dragAt; keptLine = dragLine
+            dragLine = null; dropLine = null; targetRect = null
+            ghostLingers = false
+            if (dragAt !== null) { dragAt = null; previewWith(null) }
+        } else {
+            dragLine = keptLine; placeLine()
+            const at = keptAt
+            keptAt = null; keptLine = null
+            if (!sameAt(at, dragAt)) { dragAt = at; previewWith(at) }
+        }
+    }
     // the containers, taken once as the drag begins: the preview sets items gliding under a still pointer
     property var dragBoxes: []
     // where this stood in the window as the drag began: the preview grows the bar, and this with it,
@@ -274,13 +413,21 @@ Item {
     // The box the drop lands in, as the preview lays it: outlined while the drag holds a place
     property var targetPath: null
     property var targetRect: null
+    // a stack held over itself: it stays where it was, nothing outlined, no line
+    property bool dragHome: false
     function placeOutline() {
         if (dragItem === null) return
-        const r = targetPath && !overPanel ? bar.itemRectAt(targetPath, ed) : null
-        targetRect = r && r.width > 0 ? r : null
+        const r = targetPath && !overEditor && !dragHome ? bar.itemRectAt(targetPath, ed) : null
+        // a stack the drop makes opens from 0 along its box: outlined from its first frame;
+        // the same box between two sizes keeps its outline, a hidden item's box has none to keep
+        const sized = r && (r.width > 0 || (previewRow && r.height > 0)), key = targetPath ? pathKey(targetPath) : ""
+        const keep = !sized && previewRow && r !== null && targetRect !== null && key === targetRectKey && dragItem.hidden !== true
+        if (!keep) { targetRect = sized ? r : null; targetRectKey = sized ? key : "" }
     }
-    // `grab`: the press, in this item's space; a drag from the bar holds the item there
-    function beginDrag(from, entry, grab) {
+    property string targetRectKey: ""    // the path targetRect outlines
+    // `grab`: the press, in this item's space; a drag from the bar holds the item there.
+    // `driver`: "bar" unless given
+    function beginDrag(from, entry, grab, driver) {
         refresh()
         const f = from && from.length ? from : null
         const it = f ? S.itemAt(root, f) : null
@@ -291,70 +438,215 @@ Item {
         const lay = bar.shownItem as BarLayout
         if (f && lay) { const s = lay.itemAt(f); if (s && s.ink) ghostInk = s.ink }
         if (grab) { ghostX = grab.x; ghostY = grab.y }
+        dragGrab = null; grabPending = false; wantHandOff = false; ++dragSerial; ghostLingers = false
+        // the bar keeps its height until the drop, so the rows stay under a still pointer
+        bar.dragHold = lay ? lay.barHeight : bar.height
+        dragRows = rowCount(JSON.parse(JSON.stringify(doc)))
+        // empty stacks open to their drag size now, laid out before the drop boxes are read
+        if (lay) { lay.finish(); refresh() }
         dragBoxes = dropBoxes()
         dragOrigin = ed.mapToItem(null, 0, 0)
         dragFrom = f
         dragLine = null; dropLine = null
-        // from the bar it starts where it was; from the shelf, over the panel
+        // from the bar it starts where it was; from the shelf, nowhere
         dragAt = f ? { path: f.slice(0, -1), i: f[f.length - 1] } : null
-        overPanel = f === null
+        overEditor = false; keptAt = null; keptLine = null
+        dragDriver = driver || "bar"
         dragItem = f ? S.lift(it) : defaultCell(entry)
         previewWith(dragAt)
     }
-    // the preview document with the item at `at`, or nowhere
-    function previewWith(at) {
+    // the preview at `at`, from a pointer off the bar: no line on the bar, the box it lands in outlined
+    function previewAt(at) {
+        if (dragItem === null) return
+        dragLine = null; dropLine = null; dragHome = false
+        if (sameAt(at, dragAt)) return
+        dragAt = at
+        // the outline follows on the bar's laidOut, as a drag on the bar's does
+        previewWith(at)
+    }
+    // the document with the item in flight put at `at`, or nowhere; `drop`: the
+    // drop itself, with the drag marks off, a row it leaves empty gone and a
+    // stack it leaves one element unwrapped
+    function placed(at, drop) {
         const d = JSON.parse(JSON.stringify(doc)), v = editedRoot(d)
-        const put = S.moveItem(v, dragFrom, at, dragItem, true)
+        // a new row runs across the bar's column; a wrap's stack runs across the box it is made in
+        const box = at && !at.row ? S.boxAt(v, at.path) : null
+        const it = dragFrom === null && at ? S.shelfStack(dragItem, at.row ? { dir: "down" } : at.wrap !== undefined && box ? { dir: S.otherDir(box.dir) } : box) : dragItem
+        const left = drop && dragFrom && dragFrom.length > 1 ? S.boxAt(v, dragFrom.slice(0, -1)) : null
+        if (left) left._left = true
+        const was = drop ? L.stackPaths(v) : null
+        const put = S.dropItem(v, dragFrom, at, it, !drop)
         if (put) S.fillUp(v, put.slice(0, -1), S.itemAt(v, put))
+        if (!drop) return { doc: d, put: put }
+        const after = S.dropEmptyRows(v, put)
+        return { doc: d, put: after, moved: L.pathsMoved(was, v) }
+    }
+    // the preview puts the item in a row or a wrap of its own
+    property bool previewRow: false
+    // the rows of the bar's column (stackedit.js rowHost) in a copy of a document, 1 for a bar that is one row
+    function rowCount(d) {
+        const v = editedRoot(d), k = S.rowHost(v)
+        const c = k === null ? null : k >= 0 ? v.items[k] : v
+        return c && c.dir === "down" ? (c.items || []).filter(x => !!x && (k >= 0 || !x.reach)).length : 1
+    }
+    property int dragRows: 0    // rowCount of the document a drag started on
+    function previewWith(at) {
+        const p = placed(at, false), put = p.put
         targetPath = put ? put.slice(0, -1) : null
         if (!put) targetRect = null
-        previewDoc = d
+        const row = !!put && !!at && (!!at.row || put.length > at.path.length + 1)
+        // the bar grows to hold a row the preview adds while the pointer is over its place, and shrinks back after
+        const grows = !!put && rowCount(p.doc) > dragRows
+        const built = row || previewRow || grows || bar.dragRow
+        previewRow = row
+        previewDoc = p.doc
+        bar.dragRow = grows
+        // a row made or unmade, the bar turned into a column or back: it builds now, so no item is drawn nowhere
+        if (built) { const lay = bar.shownItem as BarLayout; if (lay) { lay.finish(); placeOutline() } }
     }
-    function panelHas(x, y) { return S.contains(panel.mapToItem(ed, 0, 0, panel.width, panel.height), x, y) }
-    function sameAt(a, b) { return a === b || (!!a && !!b && a.i === b.i && pathKey(a.path) === pathKey(b.path)) }
+    function sameAt(a, b) { return a === b || (!!a && !!b && a.i === b.i && !a.row === !b.row && a.wrap === b.wrap && pathKey(a.path) === pathKey(b.path)) }
     function moveDrag(bx, by) {
         if (dragItem === null) return
-        const over = panelHas(bx, by)
         let at = dragAt, line = dragLine
-        if (over) { at = null; line = null }
-        else {
-            const p = B.inDragFrame({ x: bx, y: by }, dragOrigin, ed.mapToItem(null, 0, 0))
-            const t = S.dropTarget(dragBoxes, p.x, p.y, dragFrom, dropZone())
-            if (t) { at = { path: t.path, i: t.i }; line = t.line }
-        }
-        overPanel = over
+        const p = B.inDragFrame({ x: bx, y: by }, dragOrigin, ed.mapToItem(null, 0, 0))
+        const t = S.dropTarget(dragBoxes, p.x, p.y, dragFrom, dropZone())
+        if (t) { at = t.row ? { path: t.path, i: t.i, row: true } : t.wrap !== undefined ? { path: t.path, i: t.i, wrap: t.wrap } : { path: t.path, i: t.i }; line = t.line }
+        dragHome = !!(t && t.home)
         dragLine = line
         placeLine()
+        if (dragHome) targetRect = null
         if (sameAt(at, dragAt)) return
         dragAt = at
         previewWith(at)
     }
-    function stripDrag(it) {
-        if (!it || typeof it !== "object") return
-        delete it._drag
-        for (const c of it.items || []) stripDrag(c)
-        for (const v of it.variants || []) stripDrag(v)
-    }
+    // returns { put: where the item landed or null, moved: layertree.js pathsMoved }, null for no edit.
+    // The pick follows the dropped item to its place; a drop that edits nothing keeps the pick it had
     function endDrag() {
-        if (dragItem === null) return
-        const act = B.releaseAction(overPanel, dragFrom !== null, dragAt)
+        if (dragItem === null) return null
+        const act = B.releaseAction(overEditor, dragFrom !== null, dragAt)
+        let put = null
         if (act === "place" || act === "remove") {
-            const d = JSON.parse(JSON.stringify(previewDoc))
-            stripDrag(d)
+            const p = placed(dragAt, true)
+            put = B.sameDoc(p.doc, doc) ? null : { put: p.put, moved: p.moved }
             // committed before the preview goes: with the preview gone first the
-            // bar reads the old document for a moment and builds the item twice
-            commit(d)
+            // bar reads the old document for a moment and builds the item twice;
+            // a drop back in its own place is no edit and no Undo step
+            if (put) {
+                stepping = true
+                rekey(p.put ? K.pickAt(editedRoot(p.doc), p.put) : "")
+                stepping = false
+                commit(p.doc)
+            }
         }
         cancelDrag()
-        picked = ""
+        return put
     }
     function cancelDrag() {
-        dragItem = null; dragFrom = null; dragAt = null; previewDoc = null; dragBoxes = []; dragLine = null; dropLine = null; overPanel = false
-        targetPath = null; targetRect = null
+        if (dragItem === null) return
+        // the hold goes first: the bar then builds what the drop adds at once, as an Undo does
+        bar.dragHold = 0; bar.dragRow = false
+        dragItem = null; dragFrom = null; dragDriver = ""; dragAt = null; previewDoc = null; dragBoxes = []; dragLine = null; dropLine = null
+        overEditor = false; keptAt = null; keptLine = null; ghostLingers = false; wantHandOff = false
+        targetPath = null; targetRect = null; targetRectKey = ""; dragHome = false; previewRow = false
         rebuildHandles(); refresh(); follow.restart()
+    }
+
+    // ---- drags across windows (Drag.Automatic): a shelf element from the editor, or
+    // an item from the bar handed off as the pointer leaves this window. The main
+    // window's DropArea maps its events here, in this item's space.
+    // `entry`: a shelf element, which begins a drag; null: the bar's own drag coming back
+    function dndEnter(entry, x, y) {
+        ghostLingers = false
+        if (dragItem === null) {
+            if (!entry) return false
+            beginDrag(null, entry, null, "dnd")
+            if (dragItem === null) return false
+        }
+        if (x !== undefined && x !== null) moveDrag(x, y)
+        return true
+    }
+    function dndMove(x, y) { ghostLingers = false; moveDrag(x, y) }
+    // out of a window: a shelf element previews nowhere, an item from the bar keeps its last target
+    function dndExit() {
+        if (dragItem === null || dragFrom !== null) return
+        dragLine = null; dropLine = null; dragHome = false; targetRect = null
+        if (dragAt !== null) { dragAt = null; previewWith(null) }
+    }
+    function dndDrop() { return endDrag() }
+    // the drag's end, from its source: a drop no melo window took (B.dndEnd)
+    function dndFinished(action) {
+        ghostLingers = false
+        const outcome = typeof DragOutcome !== "undefined" ? DragOutcome : null
+        if (outcome) outcome.end()
+        if (dragItem !== null) {
+            if (B.dndEnd(action, dragFrom !== null, dragAt, outcome !== null && outcome.dropPerformed) === "place") endDrag()
+            else cancelDrag()
+        }
+        if (!handed) return
+        handed = false
+        dndSource.Drag.active = false
+        // a drop outside every window leaves the pressed handle grabbed (QtWayland sends it no release): rebuilt
+        handleModel = []
+        rebuildHandles()
+    }
+    // the bar's drag handed to a drag across windows: its handle's release and cancel are no longer the drag's
+    property bool handed: false
+    property var dragGrab: null          // the ghost's image, taken as it shows
+    // the hand-off waits for that image, a frame after the ghost shows: the bar's drag and its ghost go on till then
+    property bool grabPending: false
+    property bool wantHandOff: false
+    property int dragSerial: 0
+    function takeGrab(it) {
+        const n = dragSerial
+        grabPending = true
+        it.grabToImage(r => {
+            if (n !== ed.dragSerial) return
+            ed.dragGrab = r; ed.grabPending = false
+            if (ed.wantHandOff) ed.handOff()
+        })
+    }
+    // the ghost stays up after the hand-off until the drag icon is: no frame draws the item nowhere
+    property bool ghostLingers: false
+    Timer { id: iconUp; interval: 50; onTriggered: ed.ghostLingers = false }
+    function handOff() {
+        if (dragItem === null || dragDriver !== "bar" || dragFrom === null) { wantHandOff = false; return }
+        if (grabPending) { wantHandOff = true; return }
+        wantHandOff = false
+        handed = true
+        ghostLingers = true
+        dragDriver = "dnd"
+        dndSource.Drag.mimeData = { "application/x-melo-bar-item": JSON.stringify({ slot: slot, from: dragFrom }) }
+        dndSource.Drag.imageSourceSize = Qt.size(-1, -1)
+        dndSource.Drag.imageSource = dragGrab ? dragGrab.url : ""
+        dndSource.Drag.hotSpot = ghostRect ? Qt.point(ghostRect.x, ghostRect.y) : Qt.point(0, 0)
+        if (typeof DragOutcome !== "undefined") DragOutcome.begin()
+        dndSource.Drag.active = true
+    }
+    Item {
+        id: dndSource
+        objectName: "dndSource"
+        visible: false
+        Drag.dragType: Drag.Automatic
+        Drag.supportedActions: Qt.MoveAction
+        Drag.keys: ["application/x-melo-bar-item"]
+        Drag.onDragStarted: iconUp.restart()
+        Drag.onDragFinished: (a) => ed.dndFinished(a)
     }
     // the scripted drop, for the shot hook: one move and the drop
     function drop(from, entry, bx, by) { beginDrag(from, entry); moveDrag(bx, by); endDrag() }
+    // a shelf element dropped at `at` (stackedit.js dropItem's place): one undo step, the new part picked; as endDrag
+    function addAt(entry, at) {
+        if (dragItem !== null || !at) return null
+        beginDrag(null, entry, null, "menu")
+        if (dragItem === null) return null
+        previewAt(at)
+        return endDrag()
+    }
+    // a new empty row just after the row holding `path`, as dropItem places it; null for a bar that takes no rows
+    function rowPlaceAfter(path) {
+        const k = S.rowAfter(root, path)
+        return k === null ? null : { path: [], i: 1, row: true, rowAt: k }
+    }
     // the index the drag is previewed at, -1 nowhere, for the test hooks
     function previewIndex() { return dragAt ? dragAt.i : -1 }
     // the element as the shelf shows it: its default, at a width that fits
@@ -402,7 +694,7 @@ Item {
             const it = S.itemAt(v, path)
             if (!it) return
             fn(it, path, v)
-            picked = K.pickAt(v, path)
+            rekey(K.pickAt(v, path))
         })
     }
     // one edit: Below and Inline set the line count, None hides the artist
@@ -412,6 +704,10 @@ Item {
             else { delete it.artist; it.lines = v === "inline" ? 1 : 2 }
         })
     }
+    // an edit drawn on the bar and not written: a knob's slider while it is dragged
+    property bool previewing: false
+    function previewEdit(fn) { previewing = true; try { fn() } finally { previewing = false } }
+    function dropEditPreview() { if (dragItem === null && !(lookPicker && lookPicker.visible)) previewDoc = null }
     function setKnob(key, value) { setKnobs({ [key]: value }) }
     // several keys, one undo step; undefined removes a key
     function setKnobs(kv) {
@@ -434,10 +730,29 @@ Item {
             setKnob(key, Math.max(0, Math.min(400, Math.round(l))))
         } else editPicked((it, path, v) => S.setLength(v, path, key, mode === "fill" ? "fill" : undefined))
     }
+    // `hidden`: drawn nowhere, kept in the document; never the bar itself. One undo step.
+    function setHidden(path, on) {
+        const it = path && path.length ? S.itemAt(root, path) : null
+        if (!it || (it.hidden === true) === !!on) return
+        withDoc((d, v) => { const c = S.itemAt(v, path); if (on) c.hidden = true; else delete c.hidden })
+    }
+    // a stack's name in the editor; a blank one is no name. One undo step.
+    function setName(path, name) {
+        const it = path ? S.itemAt(root, path) : null, n = String(name || "").trim()
+        if (!it || it.type !== "panel" || (it.name || "") === n) return
+        withDoc((d, v) => { const c = S.itemAt(v, path); if (n.length) c.name = n; else delete c.name })
+    }
     function setDir(dir) { editPicked((it, path, v) => S.setDir(v, path, dir)) }
     function removeItem(path) {
-        withDoc((d, v) => { const it = S.itemAt(v, path); if (it && path.length) S.moveItem(v, path, null, it) })
-        picked = ""
+        withDoc((d, v) => {
+            const it = S.itemAt(v, path)
+            if (!it || !path.length) return
+            const box = S.boxAt(v, path.slice(0, -1))
+            if (box && path.length > 1) box._left = true
+            S.moveItem(v, path, null, it)
+            S.dropEmptyRows(v)
+        })
+        rekey("")
     }
     // the bar's own height, the variant's under a narrow window: its height alone, its items left to the document's
     function setBarHeight(h) { const d = JSON.parse(JSON.stringify(doc)); S.editRoot(d, narrow).height = h; commit(d) }
@@ -461,12 +776,14 @@ Item {
         const c = pickedItem || {}
         return B.drawnKey(key, c, Theme.lookRole(c.face) || "accent", k => Theme.resolves(k))
     }
+    // `at`: the knob, in the theme editor's window; the picker stands over that window
     function openLook(key, at, inks) {
         if (!pickedItem) return
+        const win = at ? at.Window.window : ed.Window.window
         if (!lookPicker) {
-            lookPicker = lookPickerC.createObject(ed, { transientParent: ed.Window.window })
+            lookPicker = lookPickerC.createObject(ed, { transientParent: win })
             lookPicker.visibleChanged.connect(() => { if (!lookPicker.visible) Qt.callLater(ed.dropLookPreview) })
-        }
+        } else if (!lookPicker.visible) lookPicker.transientParent = win
         // another knob while open: the window stays up; the last knob's preview is dropped, not restored, so nothing flashes
         if (lookPicker.visible) { lookPicker.previewCb = null; previewDoc = null }
         // unset opens on the colour drawn, as its own: the first edit is inline, not a palette link
@@ -502,23 +819,21 @@ Item {
     }
     function closeLook() { if (lookPicker && lookPicker.visible) lookPicker.reject() }
 
-    DropMenu { id: layoutMenu }
-    property string notice: ""           // what went wrong with the last export or import
+    // what went wrong with an export or import of the layout: the theme editor's notice
+    signal noticed(string text)
     Connections {
         target: Portal
         function onPicked(tag, paths) {
-            if (tag === "layout-export" && paths.length)
-                ed.notice = ThemeBackend.exportLayoutDoc(ed.doc, paths[0]) ? "" : "Could not write " + paths[0] + "."
-            else if (tag === "layout-import" && paths.length) {
+            if (tag === "layout-export" && paths.length) {
+                if (!ThemeBackend.exportLayoutDoc(ed.doc, paths[0])) ed.noticed("Could not write " + paths[0] + ".")
+            } else if (tag === "layout-import" && paths.length) {
                 const lid = ThemeBackend.importPreset(paths[0], "layout")
-                ed.notice = lid ? "" : (ThemeBackend.lastError || "Not a melo layout. Pick a .json or .melolayout exported by melo.")
                 if (lid) ed.pickLayout(lid)
+                else ed.noticed(ThemeBackend.lastError || "Not a melo layout. Pick a .json or .melolayout exported by melo.")
             }
         }
     }
-    // ---- the element in flight: from the bar at its own size, held where it
-    // was pressed; from the shelf centred on the pointer; danger red over the
-    // panel, where it comes off
+    // ---- the element in flight on the bar's own drag: at its own size, held where it was pressed
     property real ghostX: 0
     property real ghostY: 0
     property var ghostRect: null         // { x, y: the press inside the item, width, height }
@@ -526,18 +841,19 @@ Item {
     Item {
         id: ghost
         objectName: "ghost"
-        visible: ed.dragItem !== null
+        visible: ed.dragItem !== null && (ed.dragDriver === "bar" || ed.ghostLingers)
         z: 30
-        readonly property bool held: ed.ghostRect !== null && !ed.removing
+        // its image is the drag icon if the drag leaves the window
+        onVisibleChanged: if (visible && width > 0 && height > 0 && ed.dragGrab === null && !ed.grabPending) ed.takeGrab(ghost)
+        readonly property bool held: ed.ghostRect !== null
         readonly property bool boxed: !!ed.dragItem && ed.dragItem.type === "panel"
         readonly property var at: B.ghostAt(ed.ghostX, ed.ghostY, held ? ed.ghostRect : null,
-            ed.removing ? { width: offRow.implicitWidth + Theme.gap(16), height: Theme.ctl(26) }
-            : boxed ? { width: Theme.ctl(48), height: Theme.ctl(28) }
+            boxed ? { width: Theme.ctl(48), height: Theme.ctl(28) }
             : { width: Math.max(8, Math.min(ghostCell.implicitWidth, Theme.sp(160))), height: ghostCell.implicitHeight })
         x: at.x; y: at.y; width: at.width; height: at.height
         BarLeaf {
             id: ghostCell
-            visible: !ed.removing && !ghost.boxed
+            visible: !ghost.boxed
             opacity: 0.7
             host: ({ doc: ed.dragItem ? ed.dragItem : ({}), surface: { bar: ed.bar, layout: null }, ink: ed.ghostInk, shown: true })
             anchors.fill: parent
@@ -546,35 +862,19 @@ Item {
         // a stack: its outline
         Rectangle {
             anchors.fill: parent
-            visible: !ed.removing && ghost.boxed
+            visible: ghost.boxed
             color: "transparent"
             radius: Theme.radiusSm
             border.width: 1
             border.color: Theme.text
             opacity: 0.7
         }
-        Rectangle {
-            anchors.fill: parent
-            visible: ed.removing
-            radius: Theme.radiusMd
-            color: Theme.danger
-        }
-        Row {
-            id: offRow
-            visible: ed.removing
-            anchors.centerIn: parent
-            spacing: Theme.gap(6)
-            Icon { name: "close"; size: Theme.glyph(12); color: Theme.textOnAccent; anchors.verticalCenter: parent.verticalCenter }
-            InkText { text: ed.labelOf(ed.dragItem); color: Theme.textOnAccent
-                      anchors.verticalCenter: parent.verticalCenter
-                      font { pixelSize: Theme.fs(11); family: Theme.fontFamily } }
-        }
     }
     // ---- the one marker of where it lands: a line at the gap, across the
     // container's inner extent; an accent core in a text-coloured edge
     Rectangle {
         objectName: "dropLine"
-        visible: ed.dragItem !== null && ed.dragAt !== null && !ed.overPanel && ed.dropLine !== null
+        visible: ed.dragItem !== null && ed.dragAt !== null && !ed.overEditor && ed.dropLine !== null
         // over the item in flight
         z: 31
         x: ed.dropLine ? ed.dropLine.x : 0
@@ -588,7 +888,7 @@ Item {
     Rectangle {
         objectName: "targetOutline"
         readonly property var rc: ed.targetRect
-        visible: ed.dragItem !== null && ed.dragAt !== null && !ed.overPanel && rc !== null
+        visible: ed.dragItem !== null && ed.dragAt !== null && !ed.overEditor && rc !== null
         x: rc ? rc.x : 0; y: rc ? rc.y : 0
         width: rc ? Math.max(8, rc.width) : 0; height: rc ? Math.max(8, rc.height) : 0
         z: 24
@@ -599,7 +899,6 @@ Item {
     }
     component Handle: MouseArea {
         property var from: null
-        property var entry: null
         property string pick: ""
         hoverEnabled: true
         property bool dragging: false
@@ -610,23 +909,28 @@ Item {
         // a press that moves a little is a click: the drag starts past a
         // threshold, so picking an item does not turn into a drop of it
         onPositionChanged: (m) => {
-            if (!pressed) return
+            if (!pressed || ed.handed) return
             if (!dragging) {
                 if (Math.abs(m.x - px) + Math.abs(m.y - py) < 6) return
                 dragging = true
-                ed.beginDrag(from, entry, mapToItem(ed, px, py))
+                ed.beginDrag(from, null, mapToItem(ed, px, py))
             }
             const p = mapToItem(ed, m.x, m.y)
             ed.ghostX = p.x; ed.ghostY = p.y
             ed.moveDrag(p.x, p.y)
+            // past the bar's band or the window's edge it goes on as a drag across windows, its target
+            // where it left: the editor may be drawn over this window
+            const w = mapToItem(null, m.x, m.y)
+            if (ed.dragItem !== null && (B.outsideBand(p.y, ed.height, ed.dropZone()) || B.outsideWindow(w.x, w.y, ed.Window.width, ed.Window.height))) ed.handOff()
         }
         onReleased: (m) => {
-            if (MELO_ARRANGE_DEBUG) console.warn("[arrange] released dragging=" + dragging + " at=" + JSON.stringify(ed.dragAt) + " overPanel=" + ed.overPanel)
+            if (MELO_ARRANGE_DEBUG) console.warn("[arrange] released dragging=" + dragging + " at=" + JSON.stringify(ed.dragAt) + " handed=" + ed.handed)
+            if (ed.handed) { dragging = false; return }
             if (!dragging) { if (pick.length) { const p = mapToItem(ed, m.x, m.y); ed.clickPick(pick, from, p.x, p.y) } return }
             dragging = false
             ed.endDrag()
         }
-        onCanceled: { dragging = false; ed.cancelDrag() }
+        onCanceled: { dragging = false; if (!ed.handed) ed.cancelDrag() }
     }
     // ---- the bar's own ground: a press or a wheel between the handles ends
     // here, not on a scrub or a volume slider; a click picks the bar
@@ -636,7 +940,7 @@ Item {
         acceptedButtons: Qt.AllButtons
         hoverEnabled: true
         onPressed: ed.takeKeys()
-        onClicked: (m) => { if (m.button === Qt.LeftButton) { const p = K.pickAt(ed.root, []); ed.picked = ed.picked === p ? "" : p } }
+        onClicked: (m) => { if (m.button === Qt.LeftButton) { const p = K.pickAt(ed.root, []); ed.setPick(ed.picked === p ? "" : p) } }
         onWheel: (w) => w.accepted = true
     }
     // ---- the pick's outline, the bar's included
@@ -697,476 +1001,6 @@ Item {
                 opacity: hMa.containsMouse ? 1 : 0.4
             }
             Handle { id: hMa; anchors.fill: parent; from: hd.path; pick: hd.pick; enabled: hd.has || ed.dragItem !== null }
-        }
-    }
-    // ---- the panel, above the bar
-    Surface {
-        id: panel
-        z: 25
-        anchors.left: parent.left
-        anchors.right: parent.right
-        anchors.bottom: parent.top
-        anchors.bottomMargin: Theme.gap(6)
-        anchors.leftMargin: Theme.gap(10)
-        anchors.rightMargin: Theme.gap(10) + ed.rightClear
-        height: panelCol.implicitHeight + Theme.gap(20)
-        radius: Theme.radiusLg
-        role: "dialog"
-        borderRole: "border"; borderWidth: 1
-        // A press, a hover or a wheel on the panel's own ground ends here, so
-        // nothing under the panel is clicked. Nothing outside the panel is
-        // covered, so the now-playing page still swipes around it.
-        MouseArea {
-            anchors.fill: parent
-            acceptedButtons: Qt.AllButtons
-            hoverEnabled: true
-            onWheel: (w) => w.accepted = true
-        }
-        Column {
-            id: panelCol
-            x: Theme.gap(12); y: Theme.gap(10)
-            width: parent.width - Theme.gap(24)
-            spacing: Theme.gap(10)
-            // the header: slot, layout, Reset, Undo … Done
-            Item {
-                width: parent.width
-                height: Math.max(head.height, doneBtn.height)
-                Row {
-                    id: head
-                    spacing: Theme.gap(8)
-                    anchors.verticalCenter: parent.verticalCenter
-                    Row {
-                        spacing: Theme.gap(2)
-                        anchors.verticalCenter: parent.verticalCenter
-                        Repeater {
-                            model: [ { v: "barMain", l: "Main" }, { v: "barNp", l: "Now playing" }, { v: "barMini", l: "Mini player" } ]
-                            SelectTab {
-                                required property var modelData
-                                objectName: "slot:" + modelData.l
-                                style: Theme.chips
-                                label: modelData.l
-                                active: Theme.arrangeSlot === modelData.v
-                                hover: sMa.containsMouse; pressed: sMa.pressed
-                                fontSize: 11
-                                width: implicitWidth; height: Theme.ctl(22)
-                                MouseArea { id: sMa; anchors.fill: parent; hoverEnabled: true
-                                            onClicked: Theme.arrangeSlot = parent.modelData.v }
-                            }
-                        }
-                    }
-                    SelectHead {
-                        id: lpMa
-                        objectName: "layoutPicker"
-                        anchors.verticalCenter: parent.verticalCenter
-                        width: Math.min(Theme.sp(260), Math.max(Theme.sp(140), implicitWidth))
-                        label: ed.layoutName + (ed.narrow ? "  ·  narrow" : "")
-                        menu: layoutMenu
-                        onClicked: {
-                            const p = lpMa.mapToItem(null, 0, lpMa.height + 2)
-                            layoutMenu.openAt(ed.Window.window, p.x, p.y,
-                                [ { label: "Theme's own", act: () => ed.reset() } ]
-                                .concat(ed.layoutList.map((l, i) => ({ label: l.name, act: () => ed.pickLayout(l.id), rule: i === 0 })))
-                                .concat([ { label: "Export…", rule: true, act: () => { const sfx = ThemeBackend.layoutSuffix(ed.doc)
-                                              Portal.saveFile("layout-export", "Export layout", (ed.doc.name || "layout") + sfx, "Layout", ["*" + sfx]) } },
-                                          { label: "Import…", act: () => Portal.openFile("layout-import", "Import layout", "Layout", ["*.json", "*.melolayout"], false) } ]), lpMa)
-                        }
-                    }
-                    PushButton { objectName: "resetButton"; label: "Reset"; visible: ed.slotDirty
-                                 anchors.verticalCenter: parent.verticalCenter; onClicked: ed.reset() }
-                    PushButton { objectName: "undoButton"; label: "Undo"; enabled: ThemeBackend.canUndo
-                                 opacity: enabled ? 1 : 0.5
-                                 anchors.verticalCenter: parent.verticalCenter; onClicked: ThemeBackend.undo() }
-                }
-                PushButton { id: doneBtn; objectName: "doneButton"; label: "Done"; accent: true
-                             anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
-                             onClicked: Theme.arranging = false }
-            }
-            InkText {
-                objectName: "arrangeNotice"
-                visible: ed.notice.length > 0
-                width: parent.width
-                text: ed.notice
-                color: Theme.danger
-                font { pixelSize: Theme.fs(11); family: Theme.fontFamily }
-            }
-            // The shelf: the elements as small chips, each drawn by the leaf the
-            // bar uses at chip size, its name beside it; no box round any
-            Flow {
-                width: parent.width
-                spacing: Theme.gap(4)
-                Repeater {
-                    model: ed.elements
-                    Item {
-                        id: chip
-                        required property var modelData
-                        readonly property var at: chip.modelData.type === "panel" ? undefined : ed.placedAt[ed.shelfKey(chip.modelData)]
-                        readonly property bool placed: at !== undefined
-                        readonly property real boxH: Theme.ctl(20)
-                        width: chipRow.implicitWidth + Theme.gap(12)
-                        height: Theme.ctl(26)
-                        // faint only while it is the one in flight: an element
-                        // may be placed as many times as it is dragged
-                        opacity: ed.dragItem && ed.dragFrom === null && ed.keyOf(ed.dragItem) === ed.keyOf(ed.defaultCell(modelData)) ? 0.35 : 1
-                        Surface { anchors.fill: parent; radius: Theme.radiusSm
-                                  visible: (ed.picked.length > 0 && ed.picked === pMa.pick) || pMa.containsMouse
-                                  role: ed.picked.length && ed.picked === pMa.pick ? "selected" : "hover" }
-                        Row {
-                            id: chipRow
-                            x: Theme.gap(6)
-                            anchors.verticalCenter: parent.verticalCenter
-                            spacing: Theme.gap(5)
-                            // the leaf at chip size, clipped: a theme's knob or plate stays in its chip
-                            Item {
-                                id: box
-                                anchors.verticalCenter: parent.verticalCenter
-                                readonly property real k: shelfCell.implicitHeight > chip.boxH ? chip.boxH / shelfCell.implicitHeight : 1
-                                width: chip.modelData.type === "volume" ? Theme.sp(28)
-                                     : Math.max(4, Math.min(shelfCell.implicitWidth * k, Theme.sp(56)))
-                                height: chip.boxH
-                                clip: true
-                                BarLeaf {
-                                    id: shelfCell
-                                    visible: chip.modelData.type !== "volume"
-                                    host: ({ doc: ed.shelfCell(chip.modelData), surface: { bar: ed.bar, layout: null }, ink: "", shown: true })
-                                    width: Math.max(8, Math.min(implicitWidth, Theme.sp(56) / box.k)); height: implicitHeight
-                                    anchors.centerIn: parent
-                                    scale: box.k
-                                    enabled: false
-                                }
-                                // volume is a bar here whatever the theme draws
-                                Rectangle {
-                                    visible: chip.modelData.type === "volume"
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    width: parent.width; height: Theme.sp(4); radius: height / 2
-                                    color: Theme.textDim
-                                    Rectangle { width: parent.width * 0.6; height: parent.height; radius: parent.radius; color: Theme.accent }
-                                }
-                            }
-                            InkText { anchors.verticalCenter: parent.verticalCenter
-                                      text: chip.modelData.label; ink: Theme.selInk("textSoft", ed.picked.length > 0 && ed.picked === pMa.pick)
-                                      font { pixelSize: Theme.fs(11); family: Theme.fontFamily } }
-                        }
-                        // A drag adds another, always: a second spacer, a
-                        // second button. A click on an element already on the
-                        // bar picks that one.
-                        Handle { id: pMa; anchors.fill: parent; entry: chip.modelData
-                                 pick: { const dep = ed.root; return chip.placed ? K.pickAt(ed.root, chip.at) : "" } }
-                    }
-                }
-            }
-            // the bar's own knobs, whatever is picked
-            Flow {
-                objectName: "barKnobs"
-                width: parent.width
-                spacing: Theme.gap(18)
-                Knob { name: "Bar height"
-                       Num { objectName: "barHeight"; key: "height"; lo: 24; hi: 160; value: ed.docHeight()
-                             write: (k, v) => ed.setBarHeight(v) } }
-            }
-            // the knobs of what is picked: a strip, the rest behind More
-            Column {
-                id: knobs
-                objectName: "knobs"
-                width: parent.width
-                visible: ed.pickedItem !== null
-                spacing: Theme.gap(6)
-                readonly property var item: ed.pickedItem
-                readonly property bool isRoot: ed.pickedPath !== null && ed.pickedPath.length === 0
-                readonly property bool box: ed.pickedIsBox
-                readonly property string dir: box && item && item.dir === "down" ? "down" : "across"
-                readonly property string type: item && !box ? item.type || "spacer" : ""
-                readonly property bool key: type === "prev" || type === "play" || type === "playdisc" || type === "next"
-                readonly property bool look: box && !isRoot
-                readonly property string shape: look && item ? (item.shape || "rect") : ""
-                // the item's size along its container's direction, and across it
-                readonly property string sizeKey: ed.parentDir === "down" ? "height" : "width"
-                readonly property string crossKey: ed.parentDir === "down" ? "width" : "height"
-                function px(k, d) { return item && item[k] !== undefined && typeof item[k] === "number" ? Number(item[k]) : d }
-                function mode(v) { return v === "fill" ? "fill" : typeof v === "number" ? "fixed" : "fit" }
-                readonly property var onOff: [ { v: true, l: "On" }, { v: false, l: "Off" } ]
-                readonly property var sizes: [ { v: "fit", l: "Fit" }, { v: "fill", l: "Fill" }, { v: "fixed", l: "Fixed" } ]
-                // the gap before it, its container's when it has none of its own
-                readonly property real parentGap: { const p = ed.pickedPath; const b = p && p.length ? S.boxAt(ed.root, p.slice(0, -1)) : null; return b && typeof b.gap === "number" ? b.gap : 0 }
-                component Knob: Row {
-                    id: kn
-                    property string name
-                    default property alias content: slot.data
-                    spacing: Theme.gap(8)
-                    height: Theme.ctl(26)
-                    InkText { anchors.verticalCenter: parent.verticalCenter; text: kn.name; ink: "textSoft"
-                              font { pixelSize: Theme.fs(11); family: Theme.fontFamily } }
-                    Item { id: slot; anchors.verticalCenter: parent.verticalCenter; width: childrenRect.width; height: parent.height }
-                }
-                // chips, one active; `tag` names them for the test hooks ("dir:Down")
-                component Choice: Row {
-                    id: ch
-                    property string key
-                    property string tag: key
-                    property var options: []
-                    property var current
-                    property var map: (v) => v
-                    property var write: (k, v) => ed.setKnob(k, v)
-                    anchors.verticalCenter: parent.verticalCenter
-                    spacing: Theme.gap(2)
-                    Repeater {
-                        model: ch.options
-                        SelectTab {
-                            required property var modelData
-                            objectName: ch.tag + ":" + modelData.l
-                            style: Theme.chips
-                            label: modelData.l
-                            active: ch.current === modelData.v
-                            hover: cMa.containsMouse; pressed: cMa.pressed
-                            fontSize: 11
-                            width: implicitWidth; height: Theme.ctl(22)
-                            MouseArea { id: cMa; anchors.fill: parent; hoverEnabled: true
-                                        onClicked: ch.write(ch.key, ch.map(parent.modelData.v)) }
-                        }
-                    }
-                }
-                // a number: its slider's range always holds the value the document has
-                component Num: Row {
-                    id: num
-                    property string key
-                    property string tag: key
-                    property real lo: 0
-                    property real hi: 100
-                    property real step: 1
-                    property real value: 0
-                    property var write: (k, v) => ed.setKnob(k, v)
-                    objectName: "num:" + tag
-                    signal committed(real v)
-                    onCommitted: (v) => write(key, Math.round(v / step) * step)
-                    readonly property var rg: B.range(lo, hi, value)
-                    anchors.verticalCenter: parent.verticalCenter
-                    spacing: Theme.gap(6)
-                    MSlider {
-                        anchors.verticalCenter: parent.verticalCenter
-                        width: Theme.sp(120)
-                        from: num.rg.from; to: num.rg.to; step: num.step
-                        value: num.value
-                        onCommitted: (v) => num.committed(v)
-                    }
-                    InkText { anchors.verticalCenter: parent.verticalCenter
-                              width: Theme.sp(26)
-                              text: String(Math.round(num.value * 10) / 10); ink: "textDim"
-                              font { pixelSize: Theme.fs(11); family: Theme.fontFamily } }
-                }
-                // Fit, Fill or Fixed along one axis, a px slider with Fixed
-                component Size: Row {
-                    id: sz
-                    property string key
-                    property string tag
-                    readonly property var v: knobs.item ? knobs.item[key] : undefined
-                    anchors.verticalCenter: parent.verticalCenter
-                    spacing: Theme.gap(10)
-                    Choice { key: sz.key; tag: sz.tag; current: knobs.mode(sz.v); options: knobs.sizes
-                             write: (k, m) => ed.setSize(k, m) }
-                    Num { visible: typeof sz.v === "number"; key: sz.key; tag: sz.tag; lo: 0; hi: 400
-                          value: typeof sz.v === "number" ? sz.v : 0 }
-                }
-                // a look or an ink: its key, Own or the none label; the head opens the picker
-                component Look: Row {
-                    id: lk
-                    property string key
-                    property bool inks: false
-                    property string none: "None"
-                    readonly property var current: knobs.item ? knobs.item[key] : undefined
-                    anchors.verticalCenter: parent.verticalCenter
-                    spacing: Theme.gap(2)
-                    SelectHead {
-                        id: lkHead
-                        objectName: lk.key + "Knob"
-                        anchors.verticalCenter: parent.verticalCenter
-                        width: Theme.sp(120)
-                        label: { const l = ed.lookLabel(lk.current); return l === "None" ? lk.none : l }
-                        onClicked: ed.openLook(lk.key, lkHead, lk.inks)
-                    }
-                    SelectTab {
-                        style: Theme.chips
-                        label: lk.none
-                        active: ed.lookLabel(lk.current) === "None"
-                        hover: noMa.containsMouse; pressed: noMa.pressed
-                        fontSize: 11
-                        width: implicitWidth; height: Theme.ctl(22)
-                        MouseArea { id: noMa; anchors.fill: parent; hoverEnabled: true; onClicked: ed.setKnob(lk.key, undefined) }
-                    }
-                }
-                // what it is, its main knobs, More
-                Flow {
-                    width: parent.width
-                    spacing: Theme.gap(18)
-                    InkText {
-                        objectName: "pickLabel"
-                        height: Theme.ctl(26); verticalAlignment: Text.AlignVCenter
-                        text: (knobs.isRoot ? "Bar" : ed.labelOf(knobs.item)) + (ed.tabCount ? "  " + ed.tabCount : "")
-                        ink: "text"
-                        font { pixelSize: Theme.fs(12); weight: Theme.weightBold; family: Theme.fontFamily }
-                    }
-                    // a container's own: the bar's too
-                    Knob { visible: knobs.box; name: "Direction"
-                           Choice { key: "dir"; current: knobs.dir
-                                    options: [ { v: "across", l: "Across" }, { v: "down", l: "Down" } ]
-                                    write: (k, v) => ed.setDir(v) } }
-                    Knob { visible: knobs.box; name: "Gap"
-                           Num { key: "gap"; lo: 0; hi: 32; value: knobs.px("gap", 0) } }
-                    Knob { visible: knobs.box; name: "Padding"
-                           Num { key: "pad"; lo: 0; hi: 32; value: knobs.px("pad", 0)
-                                 write: (k, v) => ed.setKnobs({ pad: v === 0 ? undefined : v, padTop: undefined, padRight: undefined,
-                                                                padBottom: undefined, padLeft: undefined }) } }
-                    Knob { visible: knobs.box; name: "Align"
-                           Choice { key: "align"
-                                    current: knobs.item && ["start", "centre", "end", "stretch"].indexOf(knobs.item.align) >= 0
-                                             ? knobs.item.align : (knobs.dir === "down" ? "stretch" : "centre")
-                                    options: [ { v: "start", l: "Start" }, { v: "centre", l: "Centre" },
-                                               { v: "end", l: "End" }, { v: "stretch", l: "Stretch" } ] } }
-                    // an item's own, a container or an element, along its container
-                    Knob { visible: !knobs.isRoot; name: "Size"; Size { key: knobs.sizeKey; tag: "size" } }
-                    // a container's look, the bar's aside
-                    Knob { visible: knobs.look; name: "Look"; Look { key: "look" } }
-                    Knob { visible: knobs.look; name: "Shape"
-                           Choice { key: "shape"; current: knobs.shape
-                                    options: [ { v: "rect", l: "Box" }, { v: "round", l: "Rounded" },
-                                               { v: "stadium", l: "Pill" }, { v: "circles", l: "Circles" } ]
-                                    map: (v) => v === "rect" ? undefined : v } }
-                    Knob { visible: knobs.shape === "round"; name: "Corners"
-                           Num { key: "corners"; lo: 0; hi: 24; value: knobs.px("corners", Theme.radiusMd) } }
-                    Knob { visible: knobs.look; name: "Inset"
-                           Num { key: "inset"; lo: -24; hi: 24; value: knobs.px("inset", 0)
-                                 write: (k, v) => ed.setKnobs({ inset: v === 0 ? undefined : v, insetTop: undefined, insetRight: undefined,
-                                                                insetBottom: undefined, insetLeft: undefined }) } }
-                    Knob { visible: knobs.look; name: "Text"; Look { key: "text"; inks: true; none: "Theme" } }
-                    // an element's own
-                    Knob { visible: knobs.type === "thumb"; name: "Art"
-                           Num { key: "w"; lo: 16; hi: 96; value: knobs.px("w", 48)
-                                 write: (k, v) => ed.setKnobs({ w: v, h: Math.round(v * 28 / 48) }) } }
-                    Knob { visible: knobs.type === "thumb"; name: "Art height"
-                           Num { key: "h"; lo: 12; hi: 96; value: knobs.px("h", 28) } }
-                    Knob { visible: knobs.type === "thumb"; name: "Corners"
-                           Num { key: "r"; lo: 0; hi: 48; value: knobs.px("r", 2) } }
-                    Knob { visible: knobs.type === "title"; name: "Text size"
-                           Num { key: "size"; lo: 9; hi: 18; value: knobs.px("size", knobs.item && knobs.item.lines === 1 ? 12 : 13) } }
-                    // the artist's place is the title's line count: below is 2, inline is 1
-                    Knob { visible: knobs.type === "title"; name: "Artist"
-                           Choice { key: "artist"
-                                    current: !knobs.item ? "below" : knobs.item.artist === "none" ? "none"
-                                           : knobs.item.lines === 1 ? "inline" : "below"
-                                    options: [ { v: "below", l: "Below" }, { v: "inline", l: "Inline" }, { v: "none", l: "None" } ]
-                                    write: (k, v) => ed.setTitleArtist(v) } }
-                    Knob { visible: knobs.type === "title" || knobs.type === "artist"; name: "Max width"
-                           Num { key: "maxW"; lo: 0; hi: 800; step: 10; value: knobs.px("maxW", 0)
-                                 write: (k, v) => ed.setKnob(k, v > 0 ? v : undefined) } }
-                    Knob { visible: knobs.key; name: "Key size"
-                           Num { key: "size"; lo: 18; hi: 40; value: knobs.px("size", 28) } }
-                    Knob { visible: knobs.key; name: "Glyph size"
-                           Num { key: "glyph"; lo: 8; hi: 32; value: knobs.px("glyph", Math.round(0.62 * knobs.px("size", 28))) } }
-                    Knob { visible: knobs.key && knobs.type !== "playdisc"; name: "Disc"
-                           Choice { key: "disc"; current: knobs.item ? knobs.item.disc === true : false; options: knobs.onOff
-                                    map: (v) => v ? true : undefined } }
-                    Knob { visible: knobs.key; name: "Face"; Look { key: "face"; none: "Accent" } }
-                    Knob { visible: knobs.key; name: "Hover"; Look { key: "faceHover"; none: "Theme" } }
-                    Knob { visible: knobs.key; name: "Press"; Look { key: "facePress"; none: "Theme" } }
-                    Knob { visible: knobs.key; name: "Glyph"; Look { key: "glyphInk"; inks: true; none: "Theme" } }
-                    Knob { visible: knobs.key && knobs.item !== null && (knobs.item.disc === true || knobs.type === "playdisc"); name: "Disc width"
-                           Num { key: "w"; lo: 0; hi: 96; value: knobs.px("w", 0)
-                                 write: (k, v) => ed.setKnob(k, v > 0 ? v : undefined) } }
-                    Knob { visible: knobs.key && knobs.item !== null && (knobs.item.disc === true || knobs.type === "playdisc"); name: "Disc height"
-                           Num { key: "h"; lo: 0; hi: 64; value: knobs.px("h", 0)
-                                 write: (k, v) => ed.setKnob(k, v > 0 ? v : undefined) } }
-                    Knob { visible: knobs.type === "scrub"; name: "Track"
-                           Num { key: "track"; lo: 2; hi: 16; value: knobs.px("track", 6) } }
-                    Knob { visible: knobs.type === "scrub"; name: "Height"
-                           Num { key: "h"; lo: 4; hi: 40; value: knobs.px("h", 24) } }
-                    Knob { visible: knobs.type === "scrub"; name: "Hover"
-                           Num { key: "hover"; lo: 0; hi: 24; value: knobs.px("hover", knobs.px("track", 6) + 2) } }
-                    Knob { visible: knobs.type === "scrub"; name: "Corners"
-                           Num { key: "radius"; lo: 0; hi: 12; value: knobs.px("radius", Math.round(knobs.px("track", 6) / 2)) } }
-                    Knob { visible: knobs.type === "scrub"; name: "Bubble"
-                           Choice { key: "bubble"; current: knobs.item ? knobs.item.bubble !== false : true; options: knobs.onOff
-                                    map: (v) => v ? undefined : false } }
-                    Knob { visible: knobs.type === "scrub"; name: "Own width"
-                           Num { key: "w"; lo: 80; hi: 600; step: 10; value: knobs.px("w", 200) } }
-                    Knob { visible: knobs.type === "time"; name: "After the elapsed"
-                           Choice { key: "second"; current: knobs.item ? (knobs.item.second || "total") : "total"
-                                    options: [ { v: "total", l: "Total" }, { v: "countdown", l: "Countdown" } ]
-                                    map: (v) => v === "total" ? undefined : v } }
-                    Knob { visible: knobs.type === "button"; name: "Button size"
-                           Num { key: "size"; lo: 16; hi: 32; value: knobs.px("size", 22) } }
-                    Knob { visible: knobs.type === "elapsed" || knobs.type === "total" || knobs.type === "countdown" || knobs.type === "time" || knobs.type === "artist"; name: "Text size"
-                           Num { key: "size"; lo: 9; hi: 16; value: knobs.px("size", 11) } }
-                    Knob { visible: knobs.type === "spacer"; name: "Spacer"
-                           Num { key: "w"; lo: 0; hi: 240; step: 2; value: knobs.px("w", 16) } }
-                    Knob { visible: knobs.type === "volume"; name: "Length"
-                           Num { key: "w"; lo: 40; hi: 240; step: 2; value: knobs.px("w", 90) } }
-                    SelectTab {
-                        style: Theme.chips
-                        label: "More"
-                        active: ed.more
-                        hover: moreMa.containsMouse; pressed: moreMa.pressed
-                        fontSize: 11
-                        width: implicitWidth; height: Theme.ctl(22)
-                        MouseArea { id: moreMa; anchors.fill: parent; hoverEnabled: true; onClicked: ed.more = !ed.more }
-                    }
-                }
-                // More: a container's sides and packing, an item's place in its container
-                Flow {
-                    width: parent.width
-                    visible: ed.more
-                    spacing: Theme.gap(18)
-                    Repeater {
-                        model: [ { k: "padTop", l: "Pad top" }, { k: "padRight", l: "Pad right" },
-                                 { k: "padBottom", l: "Pad bottom" }, { k: "padLeft", l: "Pad left" } ]
-                        Knob { id: pk; required property var modelData; visible: knobs.box; name: modelData.l
-                               Num { key: pk.modelData.k; lo: 0; hi: 32; value: knobs.px(pk.modelData.k, knobs.px("pad", 0)) } }
-                    }
-                    Knob { visible: knobs.box; name: "Pack"
-                           Choice { key: "justify"; current: knobs.item && (knobs.item.justify === "centre" || knobs.item.justify === "end") ? knobs.item.justify : "start"
-                                    options: [ { v: "start", l: "Start" }, { v: "centre", l: "Centre" }, { v: "end", l: "End" } ]
-                                    map: (v) => v === "start" ? undefined : v } }
-                    Knob { visible: knobs.box && knobs.item !== null && knobs.item.justify === "centre"; name: "Offset"
-                           Num { key: "offset"; lo: -16; hi: 16; value: knobs.px("offset", 0)
-                                 write: (k, v) => ed.setKnob(k, v === 0 ? undefined : v) } }
-                    Knob { visible: !knobs.isRoot; name: "Cross"; Size { key: knobs.crossKey; tag: "cross" } }
-                    // a child of the bar: Sides runs it to the bar's sides, only down a down bar
-                    Knob { visible: ed.pickedPath !== null && ed.pickedPath.length === 1; name: "Edge"
-                           Choice { key: "reach"; current: knobs.item && (knobs.item.reach === "sides" || knobs.item.reach === "edges") ? knobs.item.reach : ""
-                                    options: ed.root.dir === "down" ? [ { v: "", l: "Off" }, { v: "sides", l: "Sides" }, { v: "edges", l: "On" } ]
-                                                                    : [ { v: "", l: "Off" }, { v: "edges", l: "On" } ]
-                                    map: (v) => v === "" ? undefined : v } }
-                    Knob { visible: !knobs.isRoot && ed.parentDir === "across"; name: "Centre"
-                           Choice { key: "centre"; current: knobs.item ? knobs.item.centre === true : false; options: knobs.onOff
-                                    map: (v) => v ? true : undefined } }
-                    Knob { visible: !knobs.isRoot; name: "Gap before"
-                           Num { key: "gapBefore"; lo: 0; hi: 40; value: knobs.px("gapBefore", knobs.parentGap) } }
-                    Knob { visible: !knobs.isRoot; name: "Gap after"
-                           Num { key: "gapAfter"; lo: 0; hi: 40; value: knobs.px("gapAfter", 0)
-                                 write: (k, v) => ed.setKnob(k, v === 0 ? undefined : v) } }
-                    Knob { visible: !knobs.isRoot; name: "Hide under"
-                           Num { key: "minWidth"; lo: 0; hi: 1200; value: knobs.px("minWidth", 0)
-                                 write: (k, v) => ed.setKnob(k, v > 0 ? v : undefined) } }
-                    Knob { visible: !knobs.isRoot; name: "Vertical offset"
-                           Num { key: "dy"; lo: -12; hi: 12; value: knobs.px("dy", 0)
-                                 write: (k, v) => ed.setKnob(k, v === 0 ? undefined : v) } }
-                    Knob { visible: knobs.type === "title"; name: "Skeleton"
-                           Choice { key: "skeleton"; current: knobs.item ? knobs.item.skeleton !== false : true; options: knobs.onOff
-                                    map: (v) => v ? undefined : false } }
-                    Repeater {
-                        model: [ { k: "insetTop", l: "Inset top" }, { k: "insetRight", l: "Inset right" },
-                                 { k: "insetBottom", l: "Inset bottom" }, { k: "insetLeft", l: "Inset left" } ]
-                        Knob { id: ik; required property var modelData; visible: knobs.look; name: modelData.l
-                               Num { key: ik.modelData.k; lo: -24; hi: 24; value: knobs.px(ik.modelData.k, knobs.px("inset", 0)) } }
-                    }
-                    Knob { visible: knobs.shape === "circles"; name: "Neck"
-                           Num { key: "neck"; lo: 0; hi: 240; value: knobs.px("neck", 0)
-                                 write: (k, v) => ed.setKnob(k, v === 0 ? undefined : v) } }
-                    Knob { visible: knobs.shape === "circles"; name: "Drop"
-                           Num { key: "drop"; lo: -16; hi: 32; value: knobs.px("drop", 0)
-                                 write: (k, v) => ed.setKnob(k, v === 0 ? undefined : v) } }
-                    Knob { visible: knobs.shape === "circles"; name: "Tail"
-                           Num { key: "tail"; lo: 0; hi: 96; value: knobs.px("tail", 0)
-                                 write: (k, v) => ed.setKnob(k, v === 0 ? undefined : v) } }
-                }
-            }
         }
     }
 }

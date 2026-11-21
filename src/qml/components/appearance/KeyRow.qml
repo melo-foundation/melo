@@ -53,7 +53,7 @@ ARow {
         switch (kr.ctl) {
         case "toggle": return v === true ? "On" : "Off"
         case "slider": {
-            const s = Number(kr.sp.step || 1), n = Number(v)
+            const s = Number(kr.sp.step || 1), n = Number(keySl.live)
             return isFinite(n) ? (s < 1 ? n.toFixed(2) : String(Math.round(n))) : ""
         }
         case "inset": return v.join(" · ")
@@ -141,14 +141,21 @@ ARow {
         menu: kr.menu
         onClicked: kr.openSelect(sel)
     }
+    // a background knob draws as it is dragged; every slider writes once, on release
     MSlider {
+        id: keySl
+        objectName: "keySlider:" + kr.key + (kr.extra ? ":" + kr.extra.k : "")
         visible: kr.ctl === "slider"
         anchors.fill: parent
         from: Number(kr.sp.from || 0); to: Number(kr.sp.to || 1); step: Number(kr.sp.step || 0)
         value: Number(kr.cur) || 0
-        onCommitted: (v) => kr.commit(Number(kr.sp.step || 1) < 1 ? Math.round(v * 100) / 100 : Math.round(v))
+        function snap(v) { return Number(kr.sp.step || 1) < 1 ? Math.round(v * 100) / 100 : Math.round(v) }
+        onLiveChanged: if (dragging && kr.extra) Theme.bgLive = Bg.extraPatch(kr.extra, kr.settings.background || {}, snap(live))
+        onDraggingChanged: if (!dragging && kr.extra) Qt.callLater(() => { Theme.bgLive = null })
+        onCommitted: (v) => { kr.commit(snap(v)); if (kr.extra) Theme.bgLive = null }
     }
     MToggle {
+        objectName: "keyToggle:" + kr.key
         visible: kr.ctl === "toggle"
         anchors.right: parent.right
         anchors.verticalCenter: parent.verticalCenter

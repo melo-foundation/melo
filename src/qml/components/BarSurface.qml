@@ -11,6 +11,7 @@ StackSurface {
     property Item layout
     width: layout ? layout.width : 0
     arranging: !!bar && bar.customising === true
+    dragging: !!bar && bar.dragHold > 0
     // the arranger's preview, or a morph between two documents
     gliding: bar ? (bar.docOverride !== null && bar.docOverride !== undefined) || bar.morphing === true : false
     edgeRadius: bar && bar.edgeRadius !== undefined ? bar.edgeRadius : Theme.windowRadius

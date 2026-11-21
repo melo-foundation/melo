@@ -118,6 +118,7 @@ static void onQuitSignal(int sig) {
 #include "LogFile.h"
 #include "ContextMenuGuard.h"
 #include "UiActivity.h"
+#include "DragOutcome.h"
 #ifndef Q_OS_WIN
 #include "AppImageUpdater.h"
 #include "DesktopEntry.h"
@@ -756,6 +757,7 @@ int main(int argc, char** argv) {
     });
 
     UiActivity uiActivity;   // declared before the engine: bindings read it until teardown
+    DragOutcome dragOutcome;
     QQmlApplicationEngine qml;
     meloOwnEngine() = &qml;   // the one engine Melo 1.0 types may live in
 
@@ -813,6 +815,7 @@ int main(int argc, char** argv) {
     qml.rootContext()->setContextProperty("AudioDevices", &audioDevices);
     BackgroundItem::setSpectrum(&spectrum);
     qml.rootContext()->setContextProperty("UiActivity", &uiActivity);
+    qml.rootContext()->setContextProperty("DragOutcome", &dragOutcome);
     // false when this machine can't do OpenGL 3.3 (Windows VMs/RDP): the UI
     // runs on D3D11/WARP and QML disables projectM gracefully
     qml.rootContext()->setContextProperty("MELO_HAS_GL", hasGL);

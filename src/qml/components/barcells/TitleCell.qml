@@ -13,7 +13,9 @@ Item {
     // strip until there is something to name. `skeleton` defaults to true.
     readonly property bool bars: root.host.doc.skeleton !== false
     implicitWidth: 200
-    implicitHeight: host.doc.lines === 1 ? Theme.sp(16) : metaCol.implicitHeight
+    // the column's height, from its lines: the column measures 0 while the cell is 0 wide, as a new row's cell is
+    implicitHeight: host.doc.lines === 1 ? Theme.sp(16)
+                  : Theme.sp(14) + (host.doc.artist !== "none" ? Theme.gap(2) + Theme.sp(12) : 0)
 
     Column {
         id: metaCol

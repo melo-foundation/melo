@@ -133,6 +133,19 @@ Item {
             compare(root.lastRow, 2)
         }
 
+        // a bound shortcut shows at its row's right; a row with none shows nothing there, and the menu widens for it
+        function test_g_keys_beside_the_label() {
+            cm.close()
+            cm.open(10, 10, [{ label: "Remove", keys: "Delete", act: () => {} }, { label: "Rename", act: () => {} }])
+            wait(30)
+            const shown = []
+            function walk(it) { if (it.objectName === "menuKeys" && it.visible) shown.push(it.text); for (const c of it.children) walk(c) }
+            walk(cm.menuItem)
+            compare(shown, ["Delete"])
+            const lab = "Remove every element of this stack"
+            verify(cm.fitWidth([{ label: lab, keys: "Delete" }]) > cm.fitWidth([{ label: lab }]))
+            cm.close()
+        }
         // a right-click menu gets the window's extra entry; a picker opened by a button does not
         function test_f_picker_has_no_extra() {
             cm.close()
