@@ -1820,6 +1820,16 @@ Window {
                               onPicked: (v) => { value = v; Settings.uiSet("thumbQuality", v) } }
                 }
                 SRow {
+                    themeKey: "memory"
+                    objectName: "memoryRow"
+                    name: "Memory saver"
+                    SSelect { value: (win.uiGen, String(Settings.uiGet("memory", "smooth")))
+                              options: [ { value: "smooth", label: "Off" },
+                                         { value: "balanced", label: "Balanced" },
+                                         { value: "low", label: "Maximum" } ]
+                              onPicked: (v) => Settings.uiSet("memory", v) }
+                }
+                SRow {
                     themeKey: "scrollSpeed"
                     name: "Scroll speed"
                     desc: Math.round(scS.shown) + (Math.round(scS.shown) === 1 ? " row" : " rows")

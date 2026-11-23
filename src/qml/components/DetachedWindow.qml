@@ -41,6 +41,8 @@ MeloWindow {
     property bool awaitingFrame: false
     signal frameShown()
     signal reattachRequested()
+    // Low: given back after its close; the owner may delete it
+    signal released()
     // a right click anywhere in the window, at (x, y) in its coordinates
     signal menuRequested(real x, real y)
 
@@ -71,6 +73,8 @@ MeloWindow {
         controls = p.controls === "bar" || p.controls === "over" ? p.controls : ""
         keepAbove = p.above === true
     }
+    // made at its first open on Low: its saved place and choices from the start
+    Component.onCompleted: restore()
     function setControls(c) { controls = c; remember({ controls: c }) }
     // above the other windows, remembered; applied whenever it opens
     property bool keepAbove: false

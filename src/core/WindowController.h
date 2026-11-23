@@ -447,6 +447,8 @@ signals:
     void windowGeometry(const QString& caption, int x, int y, int w, int h);
 
 private:
+    // title -> last opacity setWindowOpacities asked the compositor for
+    QHash<QString, double> requestedOpacity_;
     QString pinMode_ = QStringLiteral("none");
     bool isWayland_ = false;
     bool isX11_ = false;

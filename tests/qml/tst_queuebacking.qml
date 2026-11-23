@@ -42,8 +42,8 @@ Item {
             }
             find(main.contentItem)
             verify(panel !== null, "the popup's queue")
-            for (const o of main.data)
-                if (o && o.contentItem !== undefined && o.title === "melo-queue") queueWin = o
+            // made by its Loader at start on Smooth and Balanced
+            queueWin = main.queueWin
             verify(queueWin !== null, "the queue window")
         }
         function cleanupTestCase() {

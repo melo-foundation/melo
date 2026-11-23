@@ -10,6 +10,7 @@ import "../components/report.js" as Report
 import "../components/errortext.js" as ErrorText
 import "../components/attach.js" as Attach
 import "../components/feedfeedback.js" as FeedFeedback
+import "../components/downloads.js" as Dl
 
 // Home: YouTube source = topic chips + recommended feed
 // with continuations; YouTube Music source = mood chips + shelves of
@@ -800,7 +801,9 @@ Item {
                                    loading: rrow.model.placeholder === true
                                    placeholderWidth: Theme.sp(180 + ((rrow.index * 53) % 260)); barHeight: 13
                                    font { pixelSize: Theme.fs(13); weight: Theme.weightMedium; family: Theme.fontFamily } }
-                    SkeletonText { width: parent.width
+                    SkeletonText { id: rrowMeta; width: parent.width
+                                   onTextChanged: Dl.pulse(rrowMeta, text)
+                                   Component.onCompleted: if (text.charAt(0) === "\u2193") Dl.pulse(rrowMeta, text)
                                    text: Downloads.prefix(rrow.model.vid) + rrow.model.channel
                                          + SkeletonModel.albumPart(rrow.model)
                                          + (rrow.model.views ? " · " + rrow.model.views : "")
@@ -825,8 +828,11 @@ Item {
                 }
 
                 CompactPair {
+                    id: rPair
                     visible: recList.compact
                     width: parent.width
+                    onMetaChanged: Dl.pulse(rPair.metaItem, meta)
+                    Component.onCompleted: if (meta.charAt(0) === "\u2193") Dl.pulse(rPair.metaItem, meta)
                     anchors.verticalCenter: parent.verticalCenter
                     spacing: parent.spacing
                     title: rrow.model.title

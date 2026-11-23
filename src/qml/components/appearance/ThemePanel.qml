@@ -92,7 +92,7 @@ Flickable {
     function splashLabel() {
         const l = tp.splash.look
         if (typeof l === "string" && l.length) return l
-        if (l && typeof l === "object") return "Theme colours"
+        if (l && typeof l === "object") return "Own look"
         if (typeof tp.splash.image === "string" && tp.splash.image.length) return tp.fileName(tp.splash.image)
         return "melo's"
     }
@@ -101,11 +101,47 @@ Flickable {
         const p = ThemeBackend.palette
         return { name: "theme", cut: true, parts: { tile: p.accent || "#3060ff", glyph: p.text || "#ffffff", wordmark: p.text || "#ffffff" } }
     }
+    // an own look: its parts' entries and masks (SplashScene.qml)
+    readonly property var ownLook: tp.splash.look && typeof tp.splash.look === "object" ? tp.splash.look : null
+    readonly property var splashParts: [{ id: "tile", label: "Tile" }, { id: "glyph", label: "Glyph" },
+                                        { id: "wordmark", label: "Wordmark" }, { id: "top", label: "Top" }]
+    function editLook(fn) {
+        const look = JSON.parse(JSON.stringify(tp.ownLook || {}))
+        if (!look.parts) look.parts = {}
+        fn(look)
+        if (look.masks && !Object.keys(look.masks).length) delete look.masks
+        AppearanceDraft.setKey("splash", { look: look })
+    }
+    function partEntry(part) {
+        const e = tp.ownLook && tp.ownLook.parts ? tp.ownLook.parts[part] : undefined
+        return e !== undefined ? e : part === "top" ? "#00000000" : "#ffffff"
+    }
+    function maskOf(part) {
+        const m = tp.ownLook && tp.ownLook.masks ? tp.ownLook.masks[part] : null
+        return m && typeof m.image === "string" ? m.image : ""
+    }
+    function editPart(part) {
+        tp.ed.picker.open(tp.partEntry(part), ({ commit: (c) => tp.editLook((l) => { l.parts[part] = c }) }))
+    }
+    function partMenu(from, part) {
+        const rows = [{ label: "Mask…", act: () => Portal.openFile("editor-splash-mask:" + part, "Splash mask", "Images",
+                                                                   ["*.png", "*.webp", "*.svg"], false) },
+                      { label: "melo's mask", check: !tp.maskOf(part).length,
+                        act: () => tp.editLook((l) => { if (l.masks) delete l.masks[part] }) }]
+        if (part === "glyph") rows.push({ label: "Shown", rule: true, check: tp.ownLook && !tp.ownLook.cut,
+                                          act: () => tp.editLook((l) => { l.cut = !l.cut }) })
+        tp.ed.openAt(from, rows)
+    }
     function splashMenu(from) {
         const rows = [{ label: "melo's", check: tp.splashLabel() === "melo's", act: () => AppearanceDraft.setKey("splash", {}) },
-                      { label: "Theme colours", act: () => AppearanceDraft.setKey("splash", { look: tp.colourLook() }) },
-                      { label: "Picture…", act: () => Portal.openFile("editor-splash", "Splash picture", "Images",
-                                                                       ["*.png", "*.webp", "*.jpg", "*.jpeg", "*.gif", "*.bmp", "*.svg"], false) }]
+                      { label: "Theme colours", act: () => AppearanceDraft.setKey("splash", { look: tp.colourLook() }) }]
+        const named = typeof tp.splash.look === "string" ? tp.splash.look : ""
+        if (named.length) rows.push({ label: "Copy of " + named, act: () => {
+            const l = ThemeBackend.splashLook(named)
+            if (l && l.parts) AppearanceDraft.setKey("splash", { look: { name: "theme", cut: l.cut === true, parts: l.parts } })
+        } })
+        rows.push({ label: "Picture…", act: () => Portal.openFile("editor-splash", "Splash picture", "Images",
+                                                                 ["*.png", "*.webp", "*.jpg", "*.jpeg", "*.gif", "*.bmp", "*.svg"], false) })
         ThemeBackend.splashLooks().forEach((n, i) => rows.push({ label: n, rule: i === 0, check: tp.splash.look === n,
                                                                  act: () => AppearanceDraft.setKey("splash", tp.sized({ look: n })) }))
         tp.ed.openAt(from, rows)
@@ -196,10 +232,12 @@ Flickable {
     Connections {
         target: typeof Portal !== "undefined" ? Portal : null
         function onPicked(tag, paths) {
-            if ((tag !== "editor-splash" && tag !== "editor-start-sound") || !paths.length) return
+            const mask = String(tag).indexOf("editor-splash-mask:") === 0 ? String(tag).slice(19) : ""
+            if ((tag !== "editor-splash" && tag !== "editor-start-sound" && !mask.length) || !paths.length) return
             const r = ThemeBackend.startupFile(paths[0]) || ({})
             if (!r.ok) { tp.ed.say("Could not use " + tp.fileName(paths[0]) + ": " + String(r.error || "unreadable")); return }
-            if (tag === "editor-splash") AppearanceDraft.setKey("splash", { image: r.ref })
+            if (mask.length) tp.editLook((l) => { if (!l.masks) l.masks = {}; l.masks[mask] = { image: r.ref } })
+            else if (tag === "editor-splash") AppearanceDraft.setKey("splash", { image: r.ref })
             else AppearanceDraft.setKey("startSound", { src: r.ref })
         }
     }
@@ -303,6 +341,42 @@ Flickable {
                 label: tp.splashLabel()
                 menu: tp.ed.menu
                 onClicked: tp.splashMenu(splashSel)
+            }
+        }
+        Repeater {
+            model: tp.ownLook ? tp.splashParts : []
+            ARow {
+                id: partRow
+                required property var modelData
+                objectName: "splashPart:" + modelData.id
+                label: modelData.label
+                value: tp.maskOf(modelData.id).length ? tp.fileName(tp.maskOf(modelData.id)) : ""
+                controlWidth: Theme.ctl(40) + Theme.gap(4) + Theme.ctl(22)
+                Row {
+                    anchors.right: parent.right
+                    anchors.verticalCenter: parent.verticalCenter
+                    spacing: Theme.gap(4)
+                    Surface {
+                        objectName: "splashSwatch:" + partRow.modelData.id
+                        width: Theme.ctl(40); height: Theme.sp(22); radius: Theme.radiusMd
+                        role: Theme.faceOf("button", pswMa.containsMouse, pswMa.pressed)
+                        borderWidth: 1
+                        borderRole: pswMa.containsMouse ? "borderStrong" : "border"
+                        EntryChip {
+                            anchors.centerIn: parent
+                            width: Theme.ctl(24); height: Theme.ctl(12)
+                            entry: tp.partEntry(partRow.modelData.id)
+                        }
+                        MouseArea { id: pswMa; anchors.fill: parent; hoverEnabled: true; onClicked: tp.editPart(partRow.modelData.id) }
+                    }
+                    PushButton {
+                        id: partMore
+                        objectName: "splashMenu:" + partRow.modelData.id
+                        width: Theme.ctl(22); height: Theme.sp(22); pad: 0
+                        label: "▾"; fontSize: 10
+                        onClicked: tp.partMenu(partMore, partRow.modelData.id)
+                    }
+                }
             }
         }
         ARow {

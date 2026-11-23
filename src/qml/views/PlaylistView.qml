@@ -7,6 +7,7 @@ import "../components/report.js" as Report
 import "../components/errortext.js" as ErrorText
 import "../components/attach.js" as Attach
 import "../components/accountplaylists.js" as AP
+import "../components/downloads.js" as Dl
 
 // Playlist page: back + title + Save [& Download] /
 // Sync header, indexed track rows in the shared layouts. Row click: RD mixes
@@ -554,7 +555,9 @@ Item {
                                    loading: row.model.placeholder === true
                                    placeholderWidth: Theme.sp(180 + ((row.index * 53) % 260)); barHeight: 13
                                    font { pixelSize: Theme.fs(13); weight: Theme.weightMedium; family: Theme.fontFamily } }
-                    SkeletonText { width: parent.width
+                    SkeletonText { id: pMeta; width: parent.width
+                                   onTextChanged: Dl.pulse(pMeta, text)
+                                   Component.onCompleted: if (text.charAt(0) === "\u2193") Dl.pulse(pMeta, text)
                                    // views and age arrive with every row
                                    text: Downloads.prefix(row.model.vid) + row.model.channel
                                          + (row.model.views ? " · " + row.model.views : "")
@@ -602,6 +605,8 @@ Item {
                     width: Math.max(0, parent.width - 22 - parent.spacing * 2 - pcTitle.width)
                     text: Downloads.prefix(row.model.vid) + row.model.channel
                           + (row.model.duration > 0 ? " · " + view.fmtDur(row.model.duration) : "")
+                    onTextChanged: Dl.pulse(pcMeta, text)
+                    Component.onCompleted: if (text.charAt(0) === "\u2193") Dl.pulse(pcMeta, text)
                     ink: Theme.selInk("textDim", row.active)
                     hoverSource: ma
                     loading: row.model.placeholder === true

@@ -366,6 +366,32 @@ private slots:
         for (const QString& i : {id, copy, back}) store_->deleteTheme(i);
     }
 
+    // a look's own masks are the theme's pictures: they travel with it
+    void splashMasksTravelWithTheTheme() {
+        QJsonObject t = startupTheme("", "sounds/start.ogg");
+        QJsonObject look{{"cut", true}, {"parts", QJsonObject{{"tile", "#2050e0"}}},
+                         {"masks", QJsonObject{{"tile", QJsonObject{{"image", "masks/shape.png"}}}}}};
+        QJsonObject st = t["settings"].toObject();
+        st["splash"] = QJsonObject{{"look", look}};
+        t["settings"] = st;
+        const QString id = importBytes("masks.melotheme",
+            archive(t, {{"masks/shape.png", png(56, 20)}, {"sounds/start.ogg", ogg()}}));
+        QVERIFY2(!id.isEmpty(), qPrintable(store_->lastError()));
+        QVERIFY(QFile::exists(themes() + "/" + id + "/masks/shape.png"));
+        store_->setActive(id);
+        QCOMPARE(store_->settings().value("splash").toMap().value("look").toMap().value("masks").toMap()
+                     .value("tile").toMap().value("image").toString(),
+                 QUrl::fromLocalFile(themes() + "/" + id + "/masks/shape.png").toString());
+        QVERIFY(store_->exportTheme(id, src_.path() + "/masks-out.melotheme"));
+        QFile f(src_.path() + "/masks-out.melotheme");
+        QVERIFY(f.open(QIODevice::ReadOnly));
+        const ZipReader z(f.readAll());
+        QVERIFY(z.entryNames().contains("masks/shape.png"));
+        QCOMPARE(QJsonDocument::fromJson(z.read("theme.json")).object()["settings"].toObject()["splash"].toObject()["look"].toObject(), look);
+        store_->setActive("abs-own");
+        store_->deleteTheme(id);
+    }
+
     // A file picked in the editor is the theme's once saved: the original can go.
     void aPickedStartupFileIsKeptByTheTheme() {
         const QString orig = src_.path() + "/picked/bell.ogg";

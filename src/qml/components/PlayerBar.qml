@@ -142,6 +142,8 @@ Rectangle {
                 role: "border"; visible: !bar.mini && bar.backing === "surface" }
 
     signal queueToggle()
+    // the pointer on a key, ahead of its press
+    signal intent(string key)
     signal eqToggle()
     signal visToggle()
     signal lyricsToggle()

@@ -11,6 +11,15 @@
 #include <QTimer>
 #include <QUrl>
 
+#include "Apng.h"
+
+// The frames of an animated GIF, WebP or APNG, whole canvases; none for a still
+// picture, a file over 64 MB or one over the caps.
+namespace AnimatedDecode {
+struct Frames { QList<QImage> frames; QList<int> delays; int loops = 0; };   // loops: 0 forever
+Frames decodeFile(const QString& path, const Apng::Caps& caps = {});
+}
+
 // Animated GIF, WebP and APNG pictures for the image fills and the image
 // background. One decode per picture, shared by every surface showing it; its
 // frames are served as image://anim/<id>/<frame>, so items showing the same

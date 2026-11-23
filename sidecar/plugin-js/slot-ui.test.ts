@@ -68,7 +68,7 @@ describe("the queuePanel slot", () => {
     const at = main.indexOf('objectName: "meloSlot:queuePanel"');
     const gate = main.slice(at, at + 1100);
     expect(gate).toMatch(/kid\.implicitWidth > 0/);
-    expect(gate).toContain("queuePanel.width");
+    expect(gate).toContain("queuePanelLoader.width");
   });
 
   // The gate's width COMES FROM the child, so fit() must not write it back.
@@ -90,8 +90,9 @@ describe("the queuePanel slot", () => {
   });
 
   it("hides melo's own queue while a plugin fills it", () => {
-    const at = main.indexOf("id: queuePanel");
-    expect(main.slice(at, at + 400)).toContain("!root.queueSlotFilled");
+    expect(main).toMatch(/queuePanelWanted:\s*!queueSlotFilled/);
+    const at = main.indexOf("id: queuePanelLoader");
+    expect(main.slice(at, at + 400)).toContain("visible: root.queuePanelShown");
     expect(main).toMatch(/queueSlotFilled:\s*[\s\S]{0,120}SlotMap\.qmlFor\("queuePanel"\)/);
   });
 });

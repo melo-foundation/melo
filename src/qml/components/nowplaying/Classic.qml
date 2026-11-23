@@ -1,6 +1,7 @@
 import QtQuick
 import ".."
 import "../.."
+import "../downloads.js" as Dl
 
 // The plain page at rest: the cover is the screen, with the title and the
 // artist under it, and nothing to read.
@@ -100,7 +101,10 @@ Item {
                 readonly property string themeLabel: "Artist"
                 width: parent.width
                 horizontalAlignment: Text.AlignHCenter
+                id: classicArtist
                 text: pane.np ? pane.np.shownChannel : ""
+                onTextChanged: Dl.pulse(classicArtist, text)
+                Component.onCompleted: if (text.charAt(0) === "\u2193") Dl.pulse(classicArtist, text)
                 ink: "textDim"
                 font { pixelSize: Theme.fs(14); family: Theme.fontFamily; weight: Theme.weightBase }
             }

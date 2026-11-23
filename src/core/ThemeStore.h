@@ -183,6 +183,8 @@ public:
     Q_INVOKABLE QVariantMap importGlyph(const QString& path) const;
     // the names of melo's splash looks (<qml>/splash/looks.json)
     Q_INVOKABLE QStringList splashLooks() const;
+    // one of them, as looks.json has it; empty for a name it lacks
+    Q_INVOKABLE QVariantMap splashLook(const QString& name) const;
     // A picture or a sound for the theme's splash or startup sound: {ok, ref} with
     // ref a file URL, or {ok: false, error}
     Q_INVOKABLE QVariantMap startupFile(const QString& path) const;

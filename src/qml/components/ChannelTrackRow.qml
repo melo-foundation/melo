@@ -1,6 +1,7 @@
 import QtQuick
 import ".."
 import "attach.js" as Attach
+import "downloads.js" as Dl
 
 // One song or video on the channel page, as Library's list rows are: cover,
 // title over "artists · album", plays and length at the row's end; compact,
@@ -46,7 +47,13 @@ Surface {
     role: current ? "selected" : !placeholder && hovered ? "hover" : ""
     readonly property bool faced: Theme.rowFaced
     onFacedChanged: Attach.sync(row, faced, "RowFace.qml", "rowFace")
-    Component.onCompleted: Attach.sync(row, faced, "RowFace.qml", "rowFace")
+    Component.onCompleted: {
+        Attach.sync(row, faced, "RowFace.qml", "rowFace")
+        if (meta.charAt(0) === "\u2193") syncPulse()
+    }
+    // a download under way: the loading pulse behind the meta line, built only then
+    function syncPulse() { Dl.pulse(metaText, meta); Dl.pulse(cPair.metaItem, meta) }
+    onMetaChanged: syncPulse()
 
     function fmtDur(s) {
         if (!s) return ""

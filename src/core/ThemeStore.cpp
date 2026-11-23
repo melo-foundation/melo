@@ -1920,6 +1920,14 @@ QStringList ThemeStore::splashLooks() const {
     return out;
 }
 
+QVariantMap ThemeStore::splashLook(const QString& name) const {
+    QFile f(splashDir_ + QStringLiteral("/looks.json"));
+    if (splashDir_.isEmpty() || !f.open(QIODevice::ReadOnly)) return {};
+    for (const QJsonValue& v : QJsonDocument::fromJson(f.readAll()).array())
+        if (v.toObject().value(QStringLiteral("name")).toString() == name) return v.toObject().toVariantMap();
+    return {};
+}
+
 QVariantMap ThemeStore::startupFile(const QString& path) const {
     if (meloRefuseFromPlugin("ThemeBackend.startupFile")) return {};
     const QString p = portalPath(path);

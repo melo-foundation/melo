@@ -1,6 +1,7 @@
 import QtQuick
 import ".."
 import "attach.js" as Attach
+import "downloads.js" as Dl
 
 // The grid tile: thumbnail, optional duration badge, then title and a line of
 // meta.
@@ -50,7 +51,12 @@ Rectangle {
     readonly property Item artBox: thumb
     readonly property bool artFramed: Theme.partsOn && Theme.edgeKey("cardArt", ground).length > 0
     onArtFramedChanged: Attach.sync(tile, artFramed, "CardArtEdge.qml", "cardArtEdge")
-    Component.onCompleted: if (artFramed) Attach.sync(tile, true, "CardArtEdge.qml", "cardArtEdge")
+    Component.onCompleted: {
+        if (artFramed) Attach.sync(tile, true, "CardArtEdge.qml", "cardArtEdge")
+        if (dlPrefix.length) Dl.pulse(metaLine, dlPrefix)
+    }
+    // a download under way: the loading pulse behind its line, built only then
+    onDlPrefixChanged: Dl.pulse(metaLine, dlPrefix)
     // the edge over the picture, which reaches the card's own edge
     Loader {
         anchors.fill: parent
@@ -180,6 +186,7 @@ Rectangle {
             }
             SkeletonText {
                 width: parent.width
+                id: metaLine
                 text: tile.dlPrefix + tile.meta_
                 ink: Theme.selInk("textDim", tile.selected)
                 loading: tile.loading

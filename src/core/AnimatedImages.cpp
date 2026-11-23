@@ -10,16 +10,13 @@
 #include <QCoreApplication>
 #include <cmath>
 
-namespace {
 // GIF and WebP through Qt's readers; APNG through Apng. Over the caps, or one
 // frame only, there is nothing to play.
-struct Decoded { QList<QImage> frames; QList<int> delays; int loops = 0; };
-Decoded decodeFile(const QString& path) {
-    Decoded out;
+AnimatedDecode::Frames AnimatedDecode::decodeFile(const QString& path, const Apng::Caps& caps) {
+    Frames out;
     QFile f(path);
     if (!f.open(QIODevice::ReadOnly) || f.size() > (64ll << 20)) return out;
     const QByteArray bytes = f.readAll();
-    const Apng::Caps caps;
     if (Apng::isApng(bytes)) {
         const Apng::Animation a = Apng::decode(bytes, caps);
         out.frames = a.frames; out.delays = a.delays; out.loops = a.loops;
@@ -46,6 +43,8 @@ Decoded decodeFile(const QString& path) {
     if (out.frames.size() < 2) return {};
     return out;
 }
+
+namespace {
 quint64 sizeKey(const QSize& s) { return (quint64(quint32(s.width())) << 32) | quint32(s.height()); }
 }
 
@@ -65,7 +64,7 @@ void AnimatedPicture::decode() {
     const QString path = url_.toLocalFile();
     const int stamp = stamp_;
     QThreadPool::globalInstance()->start([guard, path, stamp] {
-        Decoded d = decodeFile(path);
+        AnimatedDecode::Frames d = AnimatedDecode::decodeFile(path);
         QMetaObject::invokeMethod(qApp, [guard, stamp, d = std::move(d)]() mutable {
             if (guard && guard->stamp_ == stamp && !d.frames.isEmpty())
                 guard->setFrames(std::move(d.frames), std::move(d.delays), d.loops);

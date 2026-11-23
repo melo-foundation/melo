@@ -48,8 +48,6 @@ QJsonObject defaultSettingsJson() {
         {"backMain", "surface"}, {"backNp", "none"}, {"backMini", "surface"},
         {"centreScrub", "auto"}, {"barResize", "ease"},
         {"floatInset", 10}, {"floatOffset", 0},
-        // melo's own splash and sound
-        {"splash", QJsonObject{}}, {"startSound", QJsonObject{}},
     };
 }
 

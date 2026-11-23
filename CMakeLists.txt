@@ -204,6 +204,9 @@ if(WIN32)
 else()
     set(MELO_WINDOWCTL src/core/WindowController_kwin.cpp)
 endif()
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    set(MELO_RECLAIM src/core/MemoryReclaimer.cpp src/core/MemoryReclaimer.h src/core/CgroupReclaim.h)
+endif()
 
 set(MELO_SOURCES
     src/main.cpp
@@ -246,6 +249,7 @@ set(MELO_SOURCES
     src/core/AnimationClock.cpp
     src/core/Apng.cpp
     ${MELO_WINDOWCTL}
+    ${MELO_RECLAIM}
     src/core/WindowController.h
     src/core/PinMode.h
     src/core/Track.h
@@ -1318,7 +1322,8 @@ if(Qt6Test_FOUND)
 
     add_executable(tst_splash tests/cpp/tst_splash.cpp)
     target_compile_definitions(tst_splash PRIVATE MELO_BIN="$<TARGET_FILE:${MELO_EXE_TARGET}>"
-                               MELO_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
+                               MELO_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}"
+                               MELO_TEST_DATA="${CMAKE_CURRENT_SOURCE_DIR}/tests/cpp/data")
     target_link_libraries(tst_splash PRIVATE Qt6::Gui Qt6::Test)
     add_dependencies(tst_splash ${MELO_EXE_TARGET})
     add_test(NAME splash COMMAND tst_splash)
@@ -1720,6 +1725,12 @@ if(Qt6Test_FOUND)
         add_test(NAME appdir COMMAND tst_appdir)
     endif()
 
+    if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+        add_executable(tst_cgroupreclaim tests/cpp/tst_cgroupreclaim.cpp src/core/CgroupReclaim.h)
+        target_include_directories(tst_cgroupreclaim PRIVATE src/core)
+        target_link_libraries(tst_cgroupreclaim PRIVATE Qt6::Core Qt6::Test)
+        add_test(NAME cgroupreclaim COMMAND tst_cgroupreclaim)
+    endif()
     add_executable(tst_hostenv tests/cpp/tst_hostenv.cpp)
     target_link_libraries(tst_hostenv PRIVATE Qt6::Core Qt6::Test)
     add_test(NAME hostenv COMMAND tst_hostenv)

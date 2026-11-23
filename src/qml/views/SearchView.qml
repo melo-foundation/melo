@@ -4,6 +4,7 @@ import ".."
 import "../components"
 import "../components/skeletonmodel.js" as SkeletonModel
 import "../components/attach.js" as Attach
+import "../components/downloads.js" as Dl
 
 // Search results: list / grid / compact layouts under a header of Back, the
 // source chips and the LayoutToggle. Model injected from Main.
@@ -269,7 +270,9 @@ Item {
                                    loading: row.model.placeholder === true
                                    placeholderWidth: Theme.sp(180 + ((row.index * 53) % 260)); barHeight: 13
                                    font { pixelSize: Theme.fs(13); weight: Theme.weightMedium; family: Theme.fontFamily } }
-                    SkeletonText { width: parent.width
+                    SkeletonText { id: sMeta; width: parent.width
+                                   onTextChanged: Dl.pulse(sMeta, text)
+                                   Component.onCompleted: if (text.charAt(0) === "\u2193") Dl.pulse(sMeta, text)
                                    // views and age come down with every result
                                    text: (row.model.isPlaylist ? "" : Downloads.prefix(row.model.vid)) + row.model.channel
                                          + SkeletonModel.albumPart(row.model)
@@ -341,6 +344,8 @@ Item {
                           : Downloads.prefix(row.model.vid) + row.model.channel
                             + SkeletonModel.albumPart(row.model)
                             + (row.model.duration > 0 ? " · " + view.fmtDur(row.model.duration) : "")
+                    onTextChanged: Dl.pulse(cMeta, text)
+                    Component.onCompleted: if (text.charAt(0) === "\u2193") Dl.pulse(cMeta, text)
                     ink: "textDim"
                     hoverSource: ma
                     loading: row.model.placeholder === true

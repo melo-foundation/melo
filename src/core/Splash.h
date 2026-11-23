@@ -20,6 +20,7 @@
 #include <QScreen>
 #include <QSurfaceFormat>
 #include <QTime>
+#include <QThread>
 #include <QTimer>
 #include <QUrl>
 #include <QVariantAnimation>
@@ -30,6 +31,7 @@
 #include <rhi/qrhi.h>
 #include <thread>
 
+#include "AnimatedImages.h"
 #include "SelfLaunch.h"
 #include "SplashChoice.h"
 #include "SplashShape.h"
@@ -260,6 +262,16 @@ inline QImage settleSplash(SplashRenderer& r, const std::function<bool()>& stop 
     return prev;
 }
 
+// An animated splash picture: at most 1000 frames and 128 MB of canvases, 4096 px a
+// side; over any of them it shows as its first frame.
+inline Apng::Caps splashFrameCaps() {
+    Apng::Caps c;
+    c.maxFrames = 1000;
+    c.maxSide = 4096;
+    c.maxBytes = 128ll << 20;
+    return c;
+}
+
 // `melo --splash [--look=<name>] [--still=<file>] [--first=<file>]`: up until a
 // byte arrives on stdin or stdin closes (melo showed its window, or melo is
 // gone), then fades out. --still writes the look's still frame instead; with
@@ -386,6 +398,37 @@ inline int runSplash(int argc, char** argv, QString (*qmlDir)()) {
         QMetaObject::invokeMethod(&w, [&w, why, handTo] { w.fadeOut(why, handTo); }, Qt::QueuedConnection);
     }).detach();
     // no time limit: a first start can take minutes, and stdin closes with melo
+
+    // An animated picture plays once its first frame is on screen; the frames
+    // decode off the GUI thread, so a fade asked for meanwhile is not held up.
+    QTimer step;
+    step.setSingleShot(true);
+    auto anim = std::make_shared<AnimatedDecode::Frames>();
+    std::unique_ptr<QThread> decoder;
+    if (plan.kind == Plan::Picture) w.afterFirstPaint = [&] {
+        const QString path = plan.image;
+        decoder.reset(QThread::create([anim, path] { *anim = AnimatedDecode::decodeFile(path, splashFrameCaps()); }));
+        QObject::connect(decoder.get(), &QThread::finished, &app, [&] {
+            if (anim->frames.size() < 2 || w.fading()) return;
+            std::fprintf(stderr, "[splash] picture moves: %d frames\n", int(anim->frames.size()));
+            auto at = std::make_shared<int>(0), played = std::make_shared<int>(0);
+            QObject::connect(&step, &QTimer::timeout, &app, [&, at, played] {
+                const int n = int(anim->frames.size());
+                if (*at == n - 1) {
+                    ++*played;
+                    if (anim->loops > 0 && *played >= anim->loops) return;   // ends on its last frame
+                }
+                *at = (*at + 1) % n;
+                if (*at == 1 && *played == 0) std::fprintf(stderr, "[splash] picture frame 2 of %d\n", n);
+                w.setFrame(anim->frames[*at]);
+                step.start(AnimatedImages::playDelay(anim->delays.value(*at)));
+            });
+            step.start(AnimatedImages::playDelay(anim->delays.value(0)));
+        });
+        decoder->start();
+    };
+    // the decoder outlives no quit
+    struct JoinDecoder { std::unique_ptr<QThread>& t; ~JoinDecoder() { if (t) t->wait(); } } joinDecoder{decoder};
 
     // live once the still is on screen
     QTimer tick;

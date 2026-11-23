@@ -774,6 +774,7 @@ bool WindowController::setWindowOpacities(const QVariantList& windows) {
         // mid-swap.
         if (title.isEmpty() || !numeric) continue;
         want.insert(title, qBound(0.0, opacity, 1.0));
+        requestedOpacity_.insert(title, qBound(0.0, opacity, 1.0));
     }
     recheckShownLater();
     if (want.isEmpty()) return true;   // nothing asked for; KWin is still there

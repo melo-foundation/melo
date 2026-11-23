@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Controls as QQC
 import ".."
 import "attach.js" as Attach
+import "downloads.js" as Dl
 
 // Right-side queue panel:
 // page tabs, edge-to-edge 48px rows (64x36 thumbs), right-aligned header
@@ -427,7 +428,10 @@ Rectangle {
                                 font { pixelSize: Theme.fs(12); family: Theme.fontFamily }
                             }
                             ScrollText {
+                                id: qMeta
                                 width: parent.width
+                                onTextChanged: Dl.pulse(qMeta, text)
+                                Component.onCompleted: if (text.charAt(0) === "\u2193") Dl.pulse(qMeta, text)
                                 text: Downloads.prefix(row.model.trackId) + row.model.channel
                                       + (row.model.duration > 0 ? " · " + panel.fmtDur(row.model.duration) : "")
                                 ink: Theme.selInk("textDim", row.sel)

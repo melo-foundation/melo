@@ -1,6 +1,7 @@
 import QtQuick
 import ".."
 import "../.."
+import "../downloads.js" as Dl
 
 // Two lines: title over artist, skeleton bars while there is no track.
 // One line: the title, the artist inline after a dot.
@@ -40,7 +41,11 @@ Item {
             loading: root.bars && !PlayerState.hasTrack
             shimmer: root.bars && PlayerState.loading
             placeholderWidth: 80; barHeight: 9; barAlign: "bottom"
-            text: PlayerState.trackChannel
+            id: artistLine
+            // its download's mark first, the loading pulse behind it while it runs
+            text: (PlayerState.hasTrack ? Downloads.prefix(PlayerState.currentTrack.id) : "") + PlayerState.trackChannel
+            onTextChanged: Dl.pulse(artistLine, text)
+            Component.onCompleted: if (text.charAt(0) === "\u2193") Dl.pulse(artistLine, text)
             ink: root.host.inkOr("textDim")
             font { pixelSize: Theme.fs(11); family: Theme.fontFamily; weight: Theme.weightBase }
         }
@@ -54,7 +59,7 @@ Item {
         placeholderWidth: 140; barHeight: 10
         text: !PlayerState.hasTrack ? ""
             : PlayerState.trackTitle + (root.host.doc.artist !== "none" && PlayerState.trackChannel.length > 0
-                                        ? "  ·  " + PlayerState.trackChannel : "")
+                                        ? "  ·  " + Downloads.prefix(PlayerState.currentTrack.id) + PlayerState.trackChannel : "")
         ink: root.host.inkOr("text")
         font { pixelSize: Theme.fs(root.host.doc.size || 12); weight: Theme.weightMedium; family: Theme.fontFamily }
     }

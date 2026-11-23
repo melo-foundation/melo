@@ -4,6 +4,7 @@ import ".."
 import "../components"
 import "../components/attach.js" as Attach
 import "../components/accountplaylists.js" as AP
+import "../components/downloads.js" as Dl
 
 // Library page: header (stats, Play All, sort bar), collapsible Playlists
 // (melo's, then the signed-in account's) / Albums card sections, then all
@@ -597,6 +598,8 @@ Item {
                             text: row.dlPrefix + row.model.channel
                                   + (row.model.album ? " · " + row.model.album : "")
                             ink: row.dlActive ? "highlight" : Theme.selInk("textDim", row.sel)
+                            onTextChanged: Dl.pulse(rowMeta, text)
+                            Component.onCompleted: if (text.charAt(0) === "\u2193") Dl.pulse(rowMeta, text)
                             hoverSource: ma
                             font { pixelSize: Theme.fs(11); family: Theme.fontFamily }
                         }
@@ -656,6 +659,8 @@ Item {
                     text: row.dlPrefix + row.model.channel
                           + (row.model.duration > 0 ? " · " + view.fmtDur(row.model.duration) : "")
                     ink: row.dlActive ? "highlight" : Theme.selInk("textDim", row.sel)
+                    onTextChanged: Dl.pulse(cMeta, text)
+                    Component.onCompleted: if (text.charAt(0) === "\u2193") Dl.pulse(cMeta, text)
                     font { pixelSize: Theme.fs(11); family: Theme.fontFamily }
                     elide: Text.ElideRight
                 }

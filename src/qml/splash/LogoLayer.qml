@@ -8,6 +8,7 @@ Item {
     id: part
     property var entry: "#ffffff"
     property url art: ""
+    property bool fit: false   // the mask's own aspect, centred: a theme's own
     readonly property var r: Theme.roleOfEntry(entry)
 
     // the mask is sampled by the fill, never drawn itself
@@ -17,6 +18,7 @@ Item {
             id: shape
             width: part.width; height: part.height
             source: part.art
+            fillMode: part.fit ? Image.PreserveAspectFit : Image.Stretch
             smooth: true
             mipmap: true
         }

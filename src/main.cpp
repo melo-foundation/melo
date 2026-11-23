@@ -11,6 +11,8 @@
 #include <QQmlContext>
 #include <QOpenGLContext>
 #include <QQuickWindow>
+#include <QScreen>
+#include <QtMath>
 #include <QSurfaceFormat>
 #include <QTimer>
 #include <QJsonArray>
@@ -65,6 +67,9 @@ static void onQuitSignal(int sig) {
 #endif
 #ifdef Q_OS_LINUX
 #include "core/FollowTracer.h"
+#endif
+#ifdef __GLIBC__
+#include <malloc.h>
 #endif
 
 #include "VideoSurface.h"
@@ -133,6 +138,9 @@ static void onQuitSignal(int sig) {
 #include "ReleaseCheck.h"
 #endif
 #include <memory>
+#ifdef Q_OS_LINUX
+#include "MemoryReclaimer.h"
+#endif
 #include <utility>
 #include <vector>
 #include <algorithm>
@@ -773,6 +781,11 @@ int main(int argc, char** argv) {
     QObject::connect(&nodeSetup, &NodeBootstrap::finished,
                      &sidecar, [&sidecar](bool ok) { if (ok) sidecar.start(); });
 
+#ifdef Q_OS_LINUX
+    // before the sidecar, so it is born in melo's own group
+    MemoryReclaimer reclaimer(smoke ? QString() : MemoryReclaimer::ensureOwnGroup(),
+                              settings, playerState, windowCtl);
+#endif
     sidecar.start();
 
     // qmlRegisterType is process-global, so plugin engines resolve `import Melo
@@ -976,6 +989,15 @@ int main(int argc, char** argv) {
     qml.rootContext()->setContextProperty("PreviewBaker", &previewBaker);
     // Before the load, so the window is built once, in the saved theme.
     settings.loadLocal();
+#ifdef __GLIBC__
+    // Memory: Low pins glibc's mmap threshold at 128 KB and caps it at two arenas:
+    // 6-15 MB less at rest, 6% more cycles a card while pictures decode
+    if (!qEnvironmentVariableIsSet("GLIBC_TUNABLES")
+        && settings.uiGet(QStringLiteral("memory"), QStringLiteral("smooth")).toString() == QLatin1String("low")) {
+        mallopt(M_MMAP_THRESHOLD, 128 * 1024);
+        mallopt(M_ARENA_MAX, 2);
+    }
+#endif
 #ifdef Q_OS_WIN
     if (!smoke) {
         auto syncUpdates = [&settings, &updater] {
@@ -1004,14 +1026,25 @@ int main(int argc, char** argv) {
     splashLog("melo", QStringLiteral("loading the UI"));
     qml.load(QUrl::fromLocalFile(qmlDir + "/Main.qml"));
     splashLog("melo", QStringLiteral("UI loaded"));
-    // Windows set up after main get a 1024 px texture atlas: the driver keeps a copy
-    // of each window's atlas until the window is destroyed, 16 MB at a 4K screen's size.
+    // The driver keeps a copy of each window's texture atlas until the window is destroyed:
+    // main's is Qt's own size kept under 2048 px (1024 on Memory Low: 24 MB less), windows
+    // set up after main get 1024 px.
     if (auto* win = qobject_cast<QQuickWindow*>(qml.rootObjects().value(0))) {
-        if (!qEnvironmentVariableIsSet("QSG_ATLAS_WIDTH") && !qEnvironmentVariableIsSet("QSG_ATLAS_HEIGHT"))
+        if (!qEnvironmentVariableIsSet("QSG_ATLAS_WIDTH") && !qEnvironmentVariableIsSet("QSG_ATLAS_HEIGHT")) {
+            const bool low = settings.uiGet(QStringLiteral("memory"), QStringLiteral("smooth")).toString() == QLatin1String("low");
+            const quint32 cap = low ? 1024 : 2048;
+            const qreal dpr = win->screen() ? win->screen()->devicePixelRatio() : 1.0;
+            const auto side = [&](int logical) {
+                const quint32 px = quint32(qMax(2, qCeil(logical * dpr)));
+                return QByteArray::number(qMin(cap, qMax(512U, qNextPowerOfTwo(px - 1))));
+            };
+            qputenv("QSG_ATLAS_WIDTH", side(win->width()));
+            qputenv("QSG_ATLAS_HEIGHT", side(win->height()));
             QObject::connect(win, &QQuickWindow::sceneGraphInitialized, &app, [] {
                 qputenv("QSG_ATLAS_WIDTH", "1024");
                 qputenv("QSG_ATLAS_HEIGHT", "1024");
             }, Qt::SingleShotConnection);
+        }
     }
     // Once, as the window first shows, on melo's output at melo's volume; never under --smoke.
     StartupSound startupSound;
@@ -1036,15 +1069,18 @@ int main(int argc, char** argv) {
                           [&app](const QString& still, std::function<void(bool)> done) {
         auto* p = new QProcess(&app);
         QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
-        // offscreen, Qt Quick takes its software adaptation unless told otherwise
-        env.insert(QStringLiteral("QT_QPA_PLATFORM"), QStringLiteral("offscreen"));
+        // melo's own platform: it opens no window, and offscreen OpenGL needs an X
+        // display (GLX); offscreen, as in tests, Qt Quick needs telling to use the RHI
         env.insert(QStringLiteral("QT_QUICK_BACKEND"), QStringLiteral("rhi"));
         env.insert(QStringLiteral("QSG_RHI_BACKEND"), QStringLiteral("opengl"));
         env.insert(QStringLiteral("MELO_CONFIG_DIR"), meloConfigDir());
         p->setProcessEnvironment(env);
         p->setStandardOutputFile(QProcess::nullDevice());
-        p->setStandardErrorFile(QProcess::nullDevice());
+        // MELO_SPLASH_LOG=1 lets its log through, as the splash's
+        if (qEnvironmentVariableIsSet("MELO_SPLASH_LOG")) p->setProcessChannelMode(QProcess::ForwardedErrorChannel);
+        else p->setStandardErrorFile(QProcess::nullDevice());
         QObject::connect(p, &QProcess::finished, &app, [p, done](int code, QProcess::ExitStatus st) {
+            if (code != 0) std::fprintf(stderr, "[splash] still render exited %d\n", code);
             p->deleteLater();
             done(st == QProcess::NormalExit && code == 0);
         });

@@ -95,6 +95,9 @@ Item {
         if (u.length === 0) return ""
         return u.startsWith("http") ? "image://thumb/" + u : u
     }
+    // Memory: "smooth" builds ahead and keeps everything; "balanced" builds on first
+    // use; "low" also gives back what is closed
+    property string memory: "smooth"
     readonly property int rowPx:  thumbQuality === "low" ? 90
                                 : thumbQuality === "high" ? 360 : 180
     // Where a view's top goes when its origin moves, or NaN to leave contentY. A
@@ -118,6 +121,7 @@ Item {
         if (!hasSettings) return
         growth = Number(Settings.uiGet("tileGrowth", 4))
         thumbQuality = String(Settings.uiGet("thumbQuality", "medium"))
+        memory = String(Settings.uiGet("memory", "smooth"))
     }
     Component.onCompleted: refresh()
     Connections {

@@ -5,6 +5,7 @@ import ".."
 import "../components"
 import "../components/subsfeed.js" as SF
 import "../components/attach.js" as Attach
+import "../components/downloads.js" as Dl
 
 // Subscriptions page: a two-pane reader. Left, All, the identity's groups and
 // its channels, each with a new count; right, the selection's uploads as
@@ -835,6 +836,8 @@ Item {
                         width: Math.max(0, parent.width - x)
                         elide: Text.ElideRight
                         text: Downloads.prefix(row.model.videoId) + row.model.channel + " · " + SF.age(row.model.publishedAt, view.now)
+                        onTextChanged: Dl.pulse(rowMeta, text)
+                        Component.onCompleted: if (text.charAt(0) === "\u2193") Dl.pulse(rowMeta, text)
                         ink: "textDim"
                         font { pixelSize: Theme.fs(11); family: Theme.fontFamily }
                     }

@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Controls as QQC
 import ".."
 import "discography.js" as Disco
+import "downloads.js" as Dl
 
 // The channel page's Discography mode: the whole discography as one list of
 // releases that open in place to their tracks, newest first; a channel's
@@ -507,8 +508,11 @@ Item {
                                family: Theme.fontFamily }
                     }
                     SkeletonText {
+                        id: dMeta
                         visible: !view.compact && (!r.trk || r.byOthers)
                         width: parent.width
+                        onTextChanged: Dl.pulse(dMeta, text)
+                        Component.onCompleted: if (text.charAt(0) === "\u2193") Dl.pulse(dMeta, text)
                         text: r.rel ? Disco.releaseMeta(r.model)
                               : Downloads.prefix(r.model.vid) + (r.vid ? Disco.videoMeta(r.model) : r.model.channel)
                         ink: "textDim"

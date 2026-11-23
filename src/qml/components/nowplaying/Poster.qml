@@ -6,6 +6,7 @@ import ".."
 import "../.."
 import "../overlay.js" as Overlay
 import "sleeve.js" as Sleeve
+import "../downloads.js" as Dl
 
 // Poster: artwork fills the page, title across the bottom. Drag, scroll and
 // the page picker all drive one `phase`, which morphs the poster into the sleeve
@@ -794,6 +795,8 @@ Item {
             x: Math.max(0, titleLeft + (parent.titleW - width) / 2 * parent.subCentre)
             width: Math.min(implicitWidth, parent.boxW)
             text: s.np.shownChannel
+            onTextChanged: Dl.pulse(sub, text)
+            Component.onCompleted: if (text.charAt(0) === "\u2193") Dl.pulse(sub, text)
             ink: "textOverArt"
             backdrop: parent.wordBackdrop
             opacity: 0.8

@@ -1,4 +1,5 @@
 .pragma library
+.import "attach.js" as Attach
 
 // Every download's state, for every place a track shows. `st` is
 // { active: { id: { kind, state, progress } }, audio: { id: true }, video: { id: true } }:
@@ -57,4 +58,11 @@ function prefix(st, id) {
     if (m === "video") return "✓ video · "
     if (m === "audio") return "✓ "
     return ""
+}
+
+// A meta line that starts with a download under way gets the loading pulse behind
+// it; the pulse is built then and gone after, so a line with none pays nothing.
+function pulse(host, text) {
+    if (!host) return
+    Attach.sync(host, String(text || "").charAt(0) === "\u2193", "DownloadPulse.qml", "dlPulse")
 }

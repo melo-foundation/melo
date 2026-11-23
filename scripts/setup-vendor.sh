@@ -10,7 +10,7 @@ PM_VER="v4.1.7"
 STATIC=OFF
 [ "${1:-}" = "--static" ] && STATIC=ON
 
-if [ -f "$VENDOR/projectm4/lib64/pkgconfig/projectM-4.pc" ]; then
+if compgen -G "$VENDOR/projectm4/lib*/pkgconfig/projectM-4.pc" > /dev/null; then   # lib64 on Fedora, lib on Ubuntu
     echo "projectM already built at vendor/projectm4 — delete it to rebuild."
     exit 0
 fi

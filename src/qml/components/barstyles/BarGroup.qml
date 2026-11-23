@@ -200,6 +200,8 @@ Row {
                 anchors.fill: parent
                 hoverEnabled: true
                 onClicked: if (btn.on) root.press(btn.modelData)
+                // a pointer resting on a key: what it opens is built ahead (Low)
+                onContainsMouseChanged: if (containsMouse && btn.on && root.bar && root.bar.intent) root.bar.intent(btn.modelData)
             }
         }
     }

@@ -3,6 +3,8 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QPainter>
+#include <QUrl>
 #include <QProcess>
 #include <QTemporaryDir>
 #include <QtTest>
@@ -14,6 +16,7 @@
 class TstSplash : public QObject {
     Q_OBJECT
     QTemporaryDir config_;   // never the user's: the splash reads <config>/splash.json
+    QString err_;            // the last firstFrame()'s stderr
 
     QProcessEnvironment env() const {
         QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
@@ -50,6 +53,7 @@ class TstSplash : public QObject {
         p.setProcessEnvironment(e);
         p.start(QStringLiteral(MELO_BIN), {QStringLiteral("--splash"), QStringLiteral("--first=") + out});
         if (!p.waitForFinished(60000)) { p.kill(); p.waitForFinished(); return {}; }
+        err_ = QString::fromUtf8(p.readAllStandardError());
         return QImage(out).convertToFormat(QImage::Format_ARGB32);
     }
     void startSplash(QProcess& p) {
@@ -128,10 +132,94 @@ private slots:
         choose({{"show", "theme"}, {"look", QJsonObject{{"cut", true}, {"parts", QJsonObject{{"tile", "#e04030"}}}}},
                 {"still", config_.path() + QStringLiteral("/none.png")}});
         const QImage first = firstFrame(true);
-        QVERIFY(!first.isNull());
+        // the splash refuses software GL (llvmpipe) and needs GL at all: CI has neither
+        if (first.isNull() && err_.contains(QStringLiteral("cannot render")))
+            QSKIP("no hardware OpenGL: the splash renders no theme look here");
+        QVERIFY2(!first.isNull(), qPrintable(err_));
         // the tile's red, not one of melo's looks
         const QColor c = first.pixelColor(first.width() / 10, first.height() / 2);
         QVERIFY2(c.red() > 200 && c.green() < 100 && c.blue() < 100, qPrintable(c.name()));
+    }
+    // An animated picture: its first frame is the first thing shown, then it plays.
+    // Its log: "picture moves: <n> frames" once decoded, "picture frame 2 of <n>" on the first step.
+    void playsAnAnimatedPicture_data() {
+        QTest::addColumn<QString>("file");
+        QTest::addColumn<int>("frames");
+        QTest::addColumn<QColor>("first");
+        QTest::newRow("webp") << QStringLiteral("splash-anim.webp") << 3 << QColor(220, 40, 30);
+        QTest::newRow("apng") << QStringLiteral("apng-none.png") << 3 << QColor(Qt::red);
+    }
+    void playsAnAnimatedPicture() {
+        QFETCH(QString, file);
+        QFETCH(int, frames);
+        QFETCH(QColor, first);
+        choose({{"show", "theme"}, {"image", QStringLiteral(MELO_TEST_DATA "/") + file}});
+        const QImage f = firstFrame();
+        QVERIFY2(!f.isNull(), qPrintable(err_));
+        QCOMPARE(f.pixelColor(0, 0).rgb(), first.rgb());
+        QProcess p;
+        p.setProcessChannelMode(QProcess::MergedChannels);
+        QProcessEnvironment e = env();
+        e.insert(QStringLiteral("MELO_SPLASH_LOG"), QStringLiteral("1"));
+        p.setProcessEnvironment(e);
+        p.start(meloTestBin(QStringLiteral(MELO_BIN)), {QStringLiteral("--splash")});
+        QVERIFY(p.waitForStarted(5000));
+        QByteArray out;
+        const QByteArray moves = "picture moves: " + QByteArray::number(frames) + " frames";
+        const QByteArray stepped = "picture frame 2 of " + QByteArray::number(frames);
+        QElapsedTimer t;
+        t.start();
+        while (t.elapsed() < 10000 && !(out.contains(moves) && out.contains(stepped))) {
+            p.waitForReadyRead(200);
+            out += p.readAll();
+        }
+        p.write("x", 1);
+        p.closeWriteChannel();
+        QVERIFY(p.waitForFinished(5000));
+        out += p.readAll();
+        QVERIFY2(out.contains(moves) && out.contains(stepped), out.constData());
+    }
+    // a still picture never plays
+    void aStillPictureStaysStill() {
+        QImage pic(40, 20, QImage::Format_ARGB32);
+        pic.fill(Qt::yellow);
+        const QString path = config_.path() + QStringLiteral("/still.png");
+        QVERIFY(pic.save(path));
+        choose({{"show", "theme"}, {"image", path}});
+        QProcess p;
+        p.setProcessChannelMode(QProcess::MergedChannels);
+        QProcessEnvironment e = env();
+        e.insert(QStringLiteral("MELO_SPLASH_LOG"), QStringLiteral("1"));
+        p.setProcessEnvironment(e);
+        p.start(meloTestBin(QStringLiteral(MELO_BIN)), {QStringLiteral("--splash")});
+        QVERIFY(p.waitForStarted(5000));
+        QTest::qWait(1500);
+        p.write("x", 1);
+        p.closeWriteChannel();
+        QVERIFY(p.waitForFinished(5000));
+        QVERIFY(!p.readAll().contains("picture moves"));
+    }
+    // A theme's own mask: only the parts with one draw, in its own shape, with melo's fills.
+    void drawsTheThemesOwnMask() {
+        QImage mask(1120, 400, QImage::Format_ARGB32);
+        mask.fill(Qt::transparent);
+        {
+            QPainter g(&mask);
+            g.fillRect(QRect(0, 0, 560, 400), Qt::white);   // the left half only
+        }
+        const QString path = config_.path() + QStringLiteral("/mask.png");
+        QVERIFY(mask.save(path));
+        choose({{"show", "theme"}, {"look", QJsonObject{{"cut", true},
+                    {"parts", QJsonObject{{"tile", "#2050e0"}, {"wordmark", "#ffffff"}}},
+                    {"masks", QJsonObject{{"tile", QJsonObject{{"image", QUrl::fromLocalFile(path).toString()}}}}}}},
+                {"still", config_.path() + QStringLiteral("/none2.png")}});
+        const QImage first = firstFrame(true);
+        QVERIFY2(!first.isNull(), qPrintable(err_));
+        const QColor left = first.pixelColor(first.width() / 4, first.height() / 2);
+        const QColor right = first.pixelColor(first.width() * 3 / 4, first.height() / 2);
+        QVERIFY2(left.blue() > 180 && left.red() < 80, qPrintable(left.name(QColor::HexArgb)));
+        // no wordmark (it has no mask) and nothing outside the mask
+        QVERIFY2(right.alpha() < 10, qPrintable(right.name(QColor::HexArgb)));
     }
     void showsNothingWhenOff() {
         choose({{"show", "off"}});

@@ -404,7 +404,7 @@ Window {
         layoutRestored = true
         recordLayout()
         if (MELO_GEOM_DEBUG) console.warn("[layout] " + Date.now() + " restored mini " + miniPlayer + " popup " + miniQueueShown + " " + popupKind
-                                          + " windows " + [queueWin, visWin, videoWin].filter(w => w.open).map(w => w.kind).join(","))
+                                          + " windows " + [queueWin, visWin, videoWin].filter(w => w && w.open).map(w => w.kind).join(","))
     }
     readonly property string popupWants: LayoutState.popupOf(miniVisWanted, PlayerState.showPanel, detached.queue === true)
     function rememberLayout(fields) {
@@ -470,9 +470,9 @@ Window {
         root.refreshShortcuts()
         root.miniPanelH = Number(Settings.uiGet("miniPanelHeight", 400))
         root.readWindowSettings()
-        for (const w of [queueWin, visWin, videoWin]) w.restore()
-        root.detached = ({ queue: queueWin.prefs().detached === true, vis: visWin.prefs().detached === true,
-                           video: videoWin.prefs().detached === true })
+        for (const w of [queueWin, visWin, videoWin]) if (w) w.restore()
+        root.detached = ({ queue: winPrefs("queue").detached === true, vis: winPrefs("vis").detached === true,
+                           video: winPrefs("video").detached === true })
         const plan = LayoutState.plan((k, f) => Settings.uiGet(k, f), WindowCtl.canPlaceWindows)
         root.restorePlan = plan
         root.restoringMini = plan.mini
@@ -700,7 +700,7 @@ Window {
     // the queue, visualizer and video windows pass clicks through with the player
     function syncPanelInput() {
         for (const w of [queueWin, visWin, videoWin])
-            if (w.visible) WindowCtl.setInputEnabled(w, !clickThrough)
+            if (w && w.visible) WindowCtl.setInputEnabled(w, !clickThrough)
     }
     function setInputToBadge(win, badge) {
         const p = badge.mapToItem(null, 0, 0)
@@ -718,9 +718,15 @@ Window {
     property bool settleDone: false
     property bool incomingFramed: false
     property double toggleStartMs: 0
+    property int lastSwitchMs: 0
     function flipWhenFramed() {
-        if (toggling && settleDone && (incomingFramed || !cloakSwap)) completeToggle()
+        if (!toggling || !settleDone || !(incomingFramed || !cloakSwap)) return
+        if (!incomingWhole() && wholeWaitMs < 500) { incomingWait.restart(); return }
+        completeToggle()
     }
+    // Low: polls the incoming content until it is whole, at most 500 ms
+    property int wholeWaitMs: 0
+    Timer { id: incomingWait; interval: 16; onTriggered: { root.wholeWaitMs += interval; root.flipWhenFramed() } }
     Timer {
         id: flipCap
         interval: 500
@@ -816,11 +822,13 @@ Window {
     function toggleMini() {
         if (toggling) return
         toggling = true
+        if (miniPlayer) { mainParkTimer.stop(); mainParked = false }
+        wholeWaitMs = 0
+        toggleStartMs = Date.now()
         settleDone = false
         incomingFramed = false
         if (isWindows) {
             if (MELO_GEOM_DEBUG) WindowCtl.switchLogBegin()
-            toggleStartMs = Date.now()
             swapFrameLogEnd.stop()
             swapFrameLog = true
             winLog("toggle to " + (miniPlayer ? "full" : "mini") + (cloakSwap ? "" : ", cloaking off"))
@@ -882,6 +890,8 @@ Window {
         // collapse alignment already ran during the settle (see toggleMini);
         // expand aligns main here (its width settled over the last 50ms)
         flipCap.stop()
+        lastSwitchMs = Date.now() - toggleStartMs
+        if (wholeWaitMs > 0) console.log("[switch] flip after " + lastSwitchMs + " ms, " + wholeWaitMs + " ms of it building the page")
         if (isWindows) winLog("flip to " + (miniPlayer ? "full" : "mini") + " after " + (Date.now() - toggleStartMs)
                               + "ms, incoming " + (incomingFramed ? "framed" : "not framed"))
         if (miniPlayer) {
@@ -1025,15 +1035,19 @@ Window {
     // cannot sit under the bar. Any of them may be open at once.
     property var detached: ({ queue: false, vis: false, video: false })
     function inWindow(kind) { return detached[kind] === true || !WindowCtl.canPlaceWindows }
-    function winOf(kind) { return kind === "queue" ? queueWin : kind === "vis" ? visWin : videoWin }
+    function winOf(kind) {
+        const l = kind === "queue" ? queueWinLoader : kind === "vis" ? visWinLoader : videoWinLoader
+        l.active = true
+        return l.item
+    }
     // A window a drag or a click can bring in at once is made ahead: making one takes
     // ~0.3-0.6 s. The attached popup's own, and the other media window's while one is pointed at.
-    function prepareWindow(kind) { if (WindowCtl.canPlaceWindows) winOf(kind).whenBuilt(() => {}) }
+    function prepareWindow(kind) { if (WindowCtl.canPlaceWindows && GridUi.memory !== "low") winOf(kind).whenBuilt(() => {}) }
     onMiniQueueShownChanged: if (miniQueueShown) prepareWindow(popupKind)
     onPopupKindChanged: if (miniQueueShown) prepareWindow(popupKind)
     function setDetached(kind, on) {
         const d = Object.assign({}, detached); d[kind] = on; detached = d
-        winOf(kind).remember({ detached: on })
+        Settings.uiSet("window." + kind, Object.assign({}, winPrefs(kind), { detached: on }))
     }
     readonly property bool queueInWindow: inWindow("queue")
     property string detachedControls: "bar"
@@ -1043,14 +1057,15 @@ Window {
         detachedHideBar = Settings.uiGet("detachedHideBar", false) === true
     }
     Connections { target: Settings; function onChanged() { root.readWindowSettings() } }
-    readonly property bool anyWindowOpen: queueWin.open || visWin.open || videoWin.open
+    readonly property bool anyMediaWindowOpen: (visWin !== null && visWin.open) || (videoWin !== null && videoWin.open)
+    readonly property bool anyWindowOpen: (queueWin !== null && queueWin.open) || (visWin !== null && visWin.open) || (videoWin !== null && videoWin.open)
     // the mini bar hides by choice while a window is open; the last window closing brings it back
     readonly property bool hideMiniBar: miniPlayer && detachedHideBar && anyWindowOpen
     onHideMiniBarChanged: syncPluginMini()
     // what the attached popup shows
     readonly property string popupKind: !miniVisWanted ? "queue" : popupVideoMode ? "video" : "vis"
     // the visualizer in its window, unless it is on its way back under the bar
-    readonly property bool vizInVisWin: visWin.open && !(popupSwap === -1 && swapWin === visWin)
+    readonly property bool vizInVisWin: visWin !== null && visWin.open && !(popupSwap === -1 && swapWin === visWin)
     readonly property bool vizInPopup: miniVisWanted && miniQueueShown && !popupVideoMode
 
     // a window by its shortcut: closed, or opened (that kind detached); one the
@@ -1068,8 +1083,10 @@ Window {
     // switch hands it to the other window, which takes this one's place and size.
     property var mediaSwap: null
     function swapMedia(to) {
-        const from = to === "video" ? visWin : videoWin, dest = winOf(to)
-        if (!from.open || dest.open) return
+        const from = to === "video" ? visWin : videoWin
+        if (!from || !from.open) return
+        const dest = winOf(to)
+        if (dest.open) return
         setDetached(to, true)
         dest.width = from.width
         dest.height = from.height
@@ -1205,7 +1222,7 @@ Window {
     readonly property bool videoWanted: VideoWanted.wanted(PlayerState.view, root.miniPlayer,
         npLoader.item ? npLoader.item.showVideo : false,
         root.miniVisWanted, root.miniQueueShown, root.popupVideoMode,
-        root.toggling && root.miniPlayer) || videoWin.open
+        root.toggling && root.miniPlayer) || (videoWin !== null && videoWin.open)
     onVideoWantedChanged: PlayerState.videoWanted = videoWanted
     // A bar resize with the popup open widens its host to that side first; the popup
     // keeps to the bar's right edge through a drag from the left. Cleared once the
@@ -1400,7 +1417,7 @@ Window {
     readonly property bool rawHovered:
         (miniPlayer ? (miniHover.hovered || (miniQueueShown && mainHover.hovered))
                     : mainHover.hovered)
-        || contextMenu.visible || metadataEditor.visible
+        || contextMenu.visible || (metadataEditor !== null && metadataEditor.visible)
         || playlistFlyout.visible || channelFlyout.visible || videoDelayFlyout.visible
         || promptDialog.visible || onboarding.visible
     property bool effHovered: false
@@ -1784,7 +1801,7 @@ Window {
         }
         QueuePanel {
             id: popupQueuePanel
-            parent: root.queueInWindow ? queueWin.body : miniQueueOverlay
+            parent: root.queueInWindow ? (queueWin ? queueWin.body : null) : miniQueueOverlay
             anchors.fill: parent
             // inside the popup's frame, as the bar sits inside its own; the
             // window's body is inside its frame already
@@ -1792,7 +1809,7 @@ Window {
             anchors.topMargin: root.queueInWindow ? 0 : root.frTop
             anchors.rightMargin: root.queueInWindow ? 0 : root.frR
             anchors.bottomMargin: root.queueInWindow ? 0 : root.frB
-            visible: root.queueInWindow ? queueWin.open : !root.miniVisWanted
+            visible: root.queueInWindow ? queueWin !== null && queueWin.open : !root.miniVisWanted
             fullWidth: true
             miniHost: true
             grounded: !root.queueInWindow   // the queue window draws its own
@@ -1971,19 +1988,78 @@ Window {
                 onPicked: (v) => { if (!v) root.swapMedia("vis") }
             }
         }
-        OverlayControls {
-            parent: videoWin.body
-            anchors.horizontalCenter: parent.horizontalCenter
-            anchors.bottom: parent.bottom
-            // as far in as the row at the top: its faces sit inside a segment track,
-            // and a shaped window's body runs under the bottom frame
-            anchors.bottomMargin: Math.max(1, Theme.windowRadius) + Theme.gap(10) + (Theme.toggles === "segment" ? Theme.tabTrackPad : 0)
-                                  + (videoWin.shaped ? videoWin.frB : 0)
-            z: 20
-            shown: videoWin.overlay && videoWin.open && videoWin.hovered
-        }
     }
+    readonly property var visWin: visWinLoader.item
+    Loader {
+        id: videoWinLoader
+        active: GridUi.memory !== "low"
+        sourceComponent: DetachedWindow {
+            id: vdWin
+            kind: "video"
+            // kept while a video plays in the main window's Now Playing
+            releaseClosed: GridUi.memory === "low" && !root.npVideoShown
+            onHoveredChanged: if (hovered && MELO_HAS_GL) root.prepareWindow("vis")
+            failShown: root.failHost === kind
+            failChoices: root.failBrowsers
+            failBusy: root.failChecking
+            failStale: root.ytdlpStale.length > 0
+            onFailAnswered: (a) => root.answerFailure(a)
+            defaultControls: root.detachedControls
+            onFrameShown: root.windowFramed(vdWin)
+            recordOpen: root.layoutRecording
+            onReattachRequested: root.reattach(vdWin)
+            onVisibleChanged: if (visible && root.clickThrough) root.syncPanelInput()
+            onResizeStarting: root.beginDetachedResize(vdWin)
+            onReleased: root.dropWindow(videoWinLoader)
+            onMenuRequested: (x, y) => root.openWindowMenu(vdWin, x, y)
+            readonly property var video: windowVideo
+            WindowVideo {
+                id: windowVideo
+                parent: vdWin.body
+                anchors.fill: parent
+                open: vdWin.open
+                warm: PlayerState.hasVideo
+                poster: PlayerState.trackThumbnail
+                frozen: root.resizeFreeze || !PlayerState.isPlaying
+                fit: root.videoFit
+            }
+            Row {
+                parent: vdWin.body
+                anchors.top: parent.top
+                anchors.left: parent.left
+                anchors.margins: Math.max(1, Theme.windowRadius) + Theme.gap(10)
+                z: 25
+                spacing: Theme.gap(6)
+                opacity: vdWin.hovered ? 1 : 0
+                Behavior on opacity { enabled: Theme.fades; NumberAnimation { duration: 150 } }
+                PopupModeToggle {
+                    visible: MELO_HAS_GL && !(root.visWin !== null && root.visWin.open)
+                    video: true
+                    onPicked: (v) => { if (!v) root.swapMedia("vis") }
+                }
+            }
+            OverlayControls {
+                parent: vdWin.body
+                anchors.horizontalCenter: parent.horizontalCenter
+                anchors.bottom: parent.bottom
+                // as far in as the row at the top: its faces sit inside a segment track,
+                // and a shaped window's body runs under the bottom frame
+                anchors.bottomMargin: Math.max(1, Theme.windowRadius) + Theme.gap(10) + (Theme.toggles === "segment" ? Theme.tabTrackPad : 0)
+                                      + (vdWin.shaped ? vdWin.frB : 0)
+                z: 20
+                shown: vdWin.overlay && vdWin.open && vdWin.hovered
+            }
+        }
 
+    }
+    readonly property var videoWin: videoWinLoader.item
+    readonly property Item visSlot: visWin ? visWin.slot : null
+    // Low: a closed window given back is deleted once its own release has run
+    function dropWindow(loader) {
+        Qt.callLater(() => { if (GridUi.memory === "low" && loader.item && !loader.item.open && !loader.item.built) {
+            loader.active = false; trimTimer.interval = 2000; trimTimer.restart() } })
+    }
+    function winPrefs(kind) { const p = Settings.uiGet("window." + kind, null); return p && typeof p === "object" ? p : ({}) }
     Window {
         id: miniWin
         onActiveChanged: {
@@ -2184,12 +2260,13 @@ Window {
             holdAnims: root.sysDragging
             miniActive: root.miniPlayer
             eqActive: eqLoader.item ? eqLoader.item.visible : false
-            visActive: (root.miniVisWanted && root.miniQueueShown) || visWin.open || videoWin.open
+            visActive: (root.miniVisWanted && root.miniQueueShown) || root.anyMediaWindowOpen
             visAllowed: MELO_HAS_GL
             lyricsActive: root.lyricsShown
             lyricsMissing: root.lyricsMissing
             onLyricsToggle: root.toggleLyrics()
             onQueueToggle: CommandMap.invoke("toggleQueue")
+        onIntent: (key) => root.keyIntent(key)
             onVisToggle: CommandMap.invoke("toggleVisualizer")
             onEqToggle: CommandMap.invoke("toggleEq")
             onDragStarted: root.holdFadeForDrag()
@@ -2256,12 +2333,13 @@ Window {
         holdAnims: root.sysDragging
         miniActive: root.miniPlayer
         eqActive: eqLoader.item ? eqLoader.item.visible : false
-        visActive: visWin.open || videoWin.open
+        visActive: root.anyMediaWindowOpen
         visAllowed: MELO_HAS_GL
         lyricsActive: root.lyricsShown
         lyricsMissing: root.lyricsMissing
         onLyricsToggle: root.toggleLyrics()
         onQueueToggle: CommandMap.invoke("toggleQueue")
+        onIntent: (key) => root.keyIntent(key)
         onVisToggle: CommandMap.invoke("toggleVisualizer")
         onEqToggle: CommandMap.invoke("toggleEq")
         onDragStarted: root.holdFadeForDrag()
@@ -3153,21 +3231,24 @@ Window {
                 }
             }
 
-            QueuePanel {
-                id: queuePanel
-                mainWindow: true
-                cutRight: root.shaped ? root.cutROf(queuePanel) : 0
-                // Bound means INSTEAD OF: melo's queue and a plugin's cannot
-                // both have the right-hand strip.
-                visible: !root.queueSlotFilled
-                         && PlayerState.showPanel && PlayerState.hasTrack
+            Loader {
+                id: queuePanelLoader
+                active: root.queuePanelBuilt
+                visible: root.queuePanelShown
                 anchors.right: parent.right
                 anchors.rightMargin: 0
                 anchors.top: parent.top
                 anchors.bottom: parent.bottom
                 z: 10
-                contextMenu: contextMenu
-                creatorMenu: (t) => root.creatorActs(t)
+                sourceComponent: QueuePanel {
+                    id: qp
+                    mainWindow: true
+                    cutRight: root.shaped ? root.cutROf(qp) : 0
+                    // laid out unseen on Low before it is shown, its thumbnails in
+                    preload: GridUi.memory === "low" || root.queuePanelWanted
+                    contextMenu: contextMenu
+                    creatorMenu: (t) => root.creatorActs(t)
+                }
             }
 
             // The `queuePanel` slot. A panel has a width of its own: the occupant's
@@ -3185,7 +3266,7 @@ Window {
                 width: {
                     const kid = children.length > 0 ? children[0] : null
                     return (kid && kid.implicitWidth > 0) ? kid.implicitWidth
-                                                          : queuePanel.width
+                                                          : queuePanelLoader.width
                 }
                 // The occupant is created in the PLUGIN's engine and reparented
                 // here, so it cannot anchor across the seam — the gate sets its
@@ -3613,10 +3694,24 @@ Window {
     Loader {
         id: eqLoader
         active: false
-        sourceComponent: EqWindow { objectName: "eqWin"; transientParent: root }
+        sourceComponent: EqWindow {
+            objectName: "eqWin"; transientParent: root
+            // Low: freed on close, built again unseen on the next open
+            onVisibleChanged: if (!visible && GridUi.memory === "low") root.releaseWindow(eqLoader)
+        }
     }
     function eqWindow() { eqLoader.active = true; return eqLoader.item }
-    MetadataEditor { id: metadataEditor; onSettingsWanted: root.settingsWindow().open("general") }
+    // On Smooth and Balanced built at start and kept; on Low built when opened and freed on close
+    Loader {
+        id: metadataEditorLoader
+        active: GridUi.memory !== "low"
+        sourceComponent: MetadataEditor {
+            onSettingsWanted: root.settingsWindow().open("general")
+            onVisibleChanged: if (!visible && GridUi.memory === "low") root.releaseWindow(metadataEditorLoader)
+        }
+    }
+    readonly property var metadataEditor: metadataEditorLoader.item
+    function metadataEditorWindow() { metadataEditorLoader.active = true; return metadataEditorLoader.item }
 
     // A library edit reaches the track that is playing: the bar, Now playing
     // and MPRIS take the new name without waiting for the next track
@@ -3635,7 +3730,7 @@ Window {
         sidecar.rpc("library/importFiles", { paths: paths }, (res) => {
             const ts = res && res.ok && res.result && res.result.tracks ? res.result.tracks : []
             root.importQueue = root.importQueue.concat(ts.map((t) => t.id))
-            if (!metadataEditor.visible) root.editNextImport()
+            if (!(metadataEditor !== null && metadataEditor.visible)) root.editNextImport()
         })
     }
     function editNextImport() {
@@ -3643,11 +3738,11 @@ Window {
         const q = root.importQueue.slice()
         const id = q.shift()
         root.importQueue = q
-        metadataEditor.openFor(id)
+        root.metadataEditorWindow().openFor(id)
     }
     Connections {
         target: metadataEditor
-        function onVisibleChanged() { if (!metadataEditor.visible) Qt.callLater(root.editNextImport) }
+        function onVisibleChanged() { if (root.metadataEditor && !root.metadataEditor.visible) Qt.callLater(root.editNextImport) }
     }
     function pickImport() {
         Portal.openFile("library-import", "Import audio files", "Audio",
@@ -3714,7 +3809,7 @@ Window {
                 acts.push({ label: "Download", act: () => Library.download(t.id) })
             for (const e of Downloads.deleteEntries(t.id)) acts.push(e)
             for (const e of VideoEntries.entries(t.id, video, Library, root.pickTrackVideo)) acts.push(e)
-            acts.push({ label: "Edit Metadata", act: () => metadataEditor.openFor(t.id) })
+            acts.push({ label: "Edit Metadata", act: () => root.metadataEditorWindow().openFor(t.id) })
             acts.push({ label: "Remove from Library", act: () => {
                 if (isDownloaded || video.downloaded)
                     promptDialog.confirmDialog(video.downloaded ? "Delete the downloaded files too?"
@@ -3798,7 +3893,7 @@ Window {
             acts.push({ label: label, check: f === v, rule: i === 0, act: () => Settings.uiSet("videoFit", v) }))
         if (PlayerState.hasVideo)
             acts.push({ label: "Take snapshot", rule: true, act: () => {
-                const p = windowVideo.snapshot(PlayerState.currentTrack ? String(PlayerState.currentTrack.title || "") : "")
+                const p = !videoWin ? "" : videoWin.video.snapshot(PlayerState.currentTrack ? String(PlayerState.currentTrack.title || "") : "")
                 if (!p) return
                 root.snapshotPath = p
                 snapshotClear.restart()
@@ -4101,7 +4196,7 @@ Window {
         if (root.active && !root.miniPlayer) return "main"
         if (miniWin.active && root.miniPlayer) return "mini"
         for (const w of [queueWin, visWin, videoWin])
-            if (w.open && w.active) return w.kind
+            if (w && w.open && w.active) return w.kind
         return root.miniPlayer ? "mini" : "main"
     }
     Connections {
@@ -4232,8 +4327,8 @@ Window {
         onAnswered: (a) => root.answerFailure(a)
     }
 
-    Rectangle {   // lite build: one-time Node.js runtime download
-        visible: NodeSetup.active || NodeSetup.error.length > 0
+    // lite build: one-time Node.js runtime download; on Memory Low built only while it shows
+    Loader {
         anchors.fill: parent
         color: Qt.rgba(0, 0, 0, 0.5)
         z: 991
@@ -4278,21 +4373,47 @@ Window {
                     ink: "text"
                     font { pixelSize: Theme.fs(13); family: Theme.fontFamily }
                 }
-                Surface {   // progress track
-                    visible: NodeSetup.active
-                    width: parent.width; height: 6; radius: 3
-                    role: "hover"
-                    Surface {
-                        width: parent.width * NodeSetup.progress
-                        height: parent.height; radius: 3
-                        role: "accent"
+                Surface {
+                    readonly property string themeScope: "node.download"
+                    readonly property string themeLabel: "Node.js download"
+                    visible: NodeSetup.active && NodeSetup.error.length === 0
+                    anchors.centerIn: parent
+                    width: Math.min(380, parent.width - 40)
+                    height: nodeCol.implicitHeight + 32
+                    radius: (Theme.radii.dialog < 0 ? height / 2 : Theme.radii.dialog)
+                    role: "dialog"
+                    borderWidth: 1
+                    borderRole: "border"
+                    Column {
+                        id: nodeCol
+                        anchors.verticalCenter: parent.verticalCenter
+                        anchors.left: parent.left
+                        anchors.right: parent.right
+                        anchors.margins: Theme.gap(16)
+                        spacing: Theme.gap(12)
+
+                        InkText {
+                            text: "Downloading Node.js"
+                            ink: "text"
+                            font { pixelSize: Theme.fs(13); family: Theme.fontFamily }
+                        }
+                        Surface {   // progress track
+                            visible: NodeSetup.active
+                            width: parent.width; height: 6; radius: 3
+                            role: "hover"
+                            Surface {
+                                width: parent.width * NodeSetup.progress
+                                height: parent.height; radius: 3
+                                role: "accent"
+                            }
+                        }
+                        InkText {
+                            visible: NodeSetup.active && NodeSetup.totalMB > 0
+                            text: NodeSetup.receivedMB + " / " + NodeSetup.totalMB + " MB"
+                            ink: "textDim"
+                            font { pixelSize: Theme.fs(11); family: Theme.fontFamily }
+                        }
                     }
-                }
-                InkText {
-                    visible: NodeSetup.active && NodeSetup.totalMB > 0
-                    text: NodeSetup.receivedMB + " / " + NodeSetup.totalMB + " MB"
-                    ink: "textDim"
-                    font { pixelSize: Theme.fs(11); family: Theme.fontFamily }
                 }
             }
         }
@@ -4733,7 +4854,8 @@ Window {
                 if (InterceptMap.offer("toggleVisualizer")) break
                 // full size has no popup: the button opens or closes the window
                 if (!root.miniPlayer) {
-                    if (visWin.open || videoWin.open) { if (visWin.open) visWin.hide(); if (videoWin.open) videoWin.hide() }
+                    const vo = visWin !== null && visWin.open, wo = videoWin !== null && videoWin.open
+                    if (vo || wo) { if (vo) visWin.hide(); if (wo) videoWin.hide() }
                     else root.toggleWindow(root.popupVideoMode ? "video" : "vis")
                     break
                 }
@@ -4746,8 +4868,8 @@ Window {
                 break
             case "toggleEq":
                 if (InterceptMap.offer("toggleEq")) break
-                eqLoader.item && eqLoader.item.visible ? eqLoader.item.visible = false
-                                                       : root.eqWindow().open()
+                eqLoader.item && (eqLoader.item as EqWindow).visible ? (eqLoader.item as EqWindow).visible = false
+                                                                     : root.eqWindow().open()
                 break
             case "openSettings":
                 if (InterceptMap.offer("openSettings")) break
