@@ -1,6 +1,7 @@
 import QtQuick
 import ".."
 import "downloads.js" as Dl
+import "sheen.js" as Sh
 
 // Over a track's card or row while it downloads: the loading placeholders' own sweep
 // or breath (Theme.skeletonStyle, SkeletonClock), see-through and taking no input, so the
@@ -18,19 +19,18 @@ Item {
         const l = Qt.lighter(Qt.rgba(tint.r, tint.g, tint.b, 1), 1.45)
         return Qt.rgba(l.r, l.g, l.b, 0.35)
     }
-    function cl(p) { return Math.max(0, Math.min(1, p)) }
+    readonly property color edge: Qt.rgba(hi.r, hi.g, hi.b, 0)
+    readonly property real c: SkeletonClock.sheen
 
-    Rectangle {   // shimmer: the sheen sweeps across the item
+    Rectangle {   // shimmer: the loading placeholders' sheen sweeps across the item (sheen.js)
         anchors.fill: parent
         radius: sh.radius
         visible: sh.style === "shimmer"
         gradient: Gradient {
             orientation: Gradient.Horizontal
-            GradientStop { position: 0.0; color: "transparent" }
-            GradientStop { position: sh.cl(SkeletonClock.sheen - 0.25); color: "transparent" }
-            GradientStop { position: sh.cl(SkeletonClock.sheen); color: sh.hi }
-            GradientStop { position: sh.cl(SkeletonClock.sheen + 0.25); color: "transparent" }
-            GradientStop { position: 1.0; color: "transparent" }
+            GradientStop { position: Sh.pos(sh.c, -1); color: Sh.mix(sh.edge, sh.hi, Sh.weight(sh.c, -1)) }
+            GradientStop { position: Sh.pos(sh.c, 0); color: Sh.mix(sh.edge, sh.hi, Sh.weight(sh.c, 0)) }
+            GradientStop { position: Sh.pos(sh.c, 1); color: Sh.mix(sh.edge, sh.hi, Sh.weight(sh.c, 1)) }
         }
     }
     Rectangle {   // pulse: the item breathes under a veil; still: the veil holds

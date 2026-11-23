@@ -888,6 +888,23 @@ if(Qt6Test_FOUND)
     set_tests_properties(themeswatches PROPERTIES
         ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 
+    # theme import off the GUI thread: no stall, the synchronous result, cancel and quit
+    add_executable(tst_themeimport
+        tests/cpp/tst_themeimport.cpp
+        src/core/ThemeStore.cpp
+        src/core/ThemeAssets.cpp src/core/PictureBake.cpp src/plugins/ZipReader.cpp src/plugins/ZipWriter.cpp
+        src/core/ThemeFormat.cpp src/core/ThemePresets.cpp src/core/ThemeMigration.cpp src/core/LegacyThemes.cpp src/core/ThemeTree.cpp
+        src/core/SettingsStore.cpp
+        src/core/LogFile.cpp
+        src/rpc/SidecarService.cpp
+        src/rpc/SidecarProcess.cpp
+        src/rpc/RpcClient.cpp
+        src/rpc/NodeBootstrap.cpp)
+    target_include_directories(tst_themeimport PRIVATE src/core src/rpc src/plugins)
+    target_link_libraries(tst_themeimport PRIVATE Qt6::Gui Qt6::Qml Qt6::Test ZLIB::ZLIB)
+    add_test(NAME themeimport COMMAND tst_themeimport)
+    set_tests_properties(themeimport PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+
     # the splash a launch shows: the record for the worn theme, and the file following a switch
     add_executable(tst_splashchoice
         tests/cpp/tst_splashchoice.cpp

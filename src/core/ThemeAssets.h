@@ -109,13 +109,16 @@ struct Bundle {
     QMap<QString, QByteArray> pictures;
     QMap<QString, QByteArray> tiles;   // key -> png
     QString error;
+    bool stopped = false;   // `step` said stop; `error` is empty
 };
+// Called after each file is checked with (checked, of); false stops the read.
+using Step = std::function<bool(int done, int total)>;
 // Empty when `theme` is within the structure limits; otherwise what is over.
 QString checkStructure(const QJsonObject& theme);
 bool looksLikeArchive(const QByteArray& bytes);
-Bundle readArchive(const QByteArray& bytes);
+Bundle readArchive(const QByteArray& bytes, const Step& step = {});
 // The theme in `json`, its relative pictures read from beside `jsonPath`.
-Bundle readLoose(const QString& jsonPath, const QByteArray& json);
+Bundle readLoose(const QString& jsonPath, const QByteArray& json, const Step& step = {});
 // The pictures written under `dir`.
 bool install(const Bundle& bundle, const QString& dir, QString* error);
 

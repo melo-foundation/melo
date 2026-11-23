@@ -404,7 +404,7 @@ static void keepNamed(Bundle& b) {
     b.pictures = kept;
 }
 
-Bundle readArchive(const QByteArray& bytes) {
+Bundle readArchive(const QByteArray& bytes, const Step& step) {
     Bundle b;
     const QString bad = QStringLiteral("Not a melo theme. Pick a %1 or .json exported by melo.").arg(archiveSuffix());
     const ZipReader zip(bytes);
@@ -444,6 +444,8 @@ Bundle readArchive(const QByteArray& bytes) {
         files.append(entry);
     }
     const QByteArray themeBytes = zip.read(prefix + themeEntry());
+    int done = 0;
+    if (step && !step(0, int(files.size()))) { b.stopped = true; return b; }
     for (const QString& entry : files) {
         const QString name = entry.mid(prefix.size());
         const QByteArray data = zip.read(entry);
@@ -452,6 +454,7 @@ Bundle readArchive(const QByteArray& bytes) {
         if (!why.isEmpty()) { b.error = why; return b; }
         if (name.startsWith(tileFolder(), Qt::CaseInsensitive)) b.tiles[QFileInfo(name).completeBaseName()] = data;
         else b.pictures[name] = data;
+        if (step && !step(++done, int(files.size()))) { b.stopped = true; return b; }
     }
     QJsonParseError pe{};
     const QJsonDocument doc = QJsonDocument::fromJson(themeBytes, &pe);
@@ -467,7 +470,7 @@ Bundle readArchive(const QByteArray& bytes) {
     return b;
 }
 
-Bundle readLoose(const QString& jsonPath, const QByteArray& json) {
+Bundle readLoose(const QString& jsonPath, const QByteArray& json, const Step& step) {
     Bundle b;
     if (json.size() > kMaxThemeBytes) {
         b.error = QStringLiteral("The file is over %1 MB. Pick a .json exported by melo.").arg(kMaxThemeBytes >> 20);
@@ -493,9 +496,15 @@ Bundle readLoose(const QString& jsonPath, const QByteArray& json) {
         b.error = QStringLiteral("The %1 names more than %2 pictures.").arg(what).arg(kMaxPictures);
         return b;
     }
+    QStringList present;
     for (const QString& n : wanted) {
         const QFileInfo fi(base + QLatin1Char('/') + n);
-        if (!fi.exists() && !fi.isSymLink()) continue;
+        if (fi.exists() || fi.isSymLink()) present.append(n);
+    }
+    int done = 0;
+    if (step && !step(0, int(present.size()))) { b.stopped = true; return b; }
+    for (const QString& n : std::as_const(present)) {
+        const QFileInfo fi(base + QLatin1Char('/') + n);
         if (fi.isSymLink()) { b.error = QStringLiteral("%1 is a link. Put the picture itself beside the %2 file.").arg(n, what); return b; }
         if (!fi.isFile() || !fi.canonicalFilePath().startsWith(base + QLatin1Char('/'))) {
             b.error = QStringLiteral("%1 is not a picture.").arg(n);
@@ -516,6 +525,7 @@ Bundle readLoose(const QString& jsonPath, const QByteArray& json) {
         const QString why = checkAsset(n, data);
         if (!why.isEmpty()) { b.error = why; return b; }
         b.pictures[n] = data;
+        if (step && !step(++done, int(present.size()))) { b.stopped = true; return b; }
     }
     keepNamed(b);
     if (!b.error.isEmpty()) b.error = b.error.chopped(1) + QStringLiteral(". Put it beside the %1 file.").arg(what);

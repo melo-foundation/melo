@@ -257,6 +257,8 @@ const downloading = new Map<string, DownloadState>();
 let stateListener: (s: DownloadState) => void = () => {};
 export function onDownloadState(fn: (s: DownloadState) => void): void { stateListener = fn; }
 function report(s: DownloadState): void {
+  // every state change goes to the log
+  if (downloading.get(s.videoId)?.state !== s.state) console.error(`[download] ${s.videoId} ${s.kind} ${s.state}`);
   if (s.state === "done" || s.state === "failed") downloading.delete(s.videoId);
   else downloading.set(s.videoId, s);
   stateListener(s);

@@ -27,6 +27,12 @@ MeloWindow {
     property var hostWindow: null      // melo's main window, for placing beside it
     property var openSample: null      // fn(kind): shows a sample of a thing that cannot be shown at will
     property string notice: ""
+    property int importTicket: 0
+    property string importPath: ""
+    readonly property string importLabel: !importTicket ? ""
+        : ThemeBackend.importTicket === importTicket && ThemeBackend.importTotal > 0
+          ? "Importing… " + ThemeBackend.importDone + "/" + ThemeBackend.importTotal : "Importing…"
+    onImportLabelChanged: if (importTicket) { noticeTimer.stop(); ed.notice = importLabel }
     property var arranger: null         // the bar's arranger (BarArrange), once built
     readonly property string slot: Theme.arrangeSlot
     // a pick in a player bar edits the slot that bar draws; the pick outlives a closed editor
@@ -50,6 +56,7 @@ MeloWindow {
     onCloseRequested: { if (arranger) arranger.cancelDrag(); ThemeEdit.open = false }
     onVisibleChanged: {
         if (!visible && arranger) arranger.cancelDrag()
+        if (!visible && importTicket) { ThemeBackend.cancelImport(importTicket); importTicket = 0; notice = "" }
         ThemeEdit.open = visible
         if (!visible && typeof ThemeBackend !== "undefined") ThemeBackend.recordAdvanced = false
         if (typeof PickBridge !== "undefined") PickBridge.editor = visible ? ed : null
@@ -193,7 +200,8 @@ MeloWindow {
         if (ThemeBackend.dirty) rows.push({ label: "Discard", act: () => AppearanceDraft.discard(dlg) })
         rows.push({ label: "Export", rule: true, act: () => Portal.saveFile("editor-export", "Export theme",
                                                                       ThemeBackend.activeName + ".melotheme", "Theme", ["*.melotheme"]) })
-        rows.push({ label: "Import", act: () => Portal.openFile("editor-import", "Import theme", "Theme", ["*.json", "*.melotheme"], false) })
+        rows.push({ label: ed.importTicket ? ed.importLabel : "Import",
+                    act: () => { if (!ed.importTicket) Portal.openFile("editor-import", "Import theme", "Theme", ["*.json", "*.melotheme"], false) } })
         ed.openAt(from, rows)
     }
     function exportTo(path) {
@@ -201,9 +209,23 @@ MeloWindow {
         else ed.say("Exported " + ThemeBackend.activeName)
     }
     function importFrom(path) {
-        const id = ThemeBackend.importTheme(path)
-        if (id && id.length) { ed.say("Imported " + AppearanceDraft.themeName(id)); AppearanceDraft.pick(id, dlg) }
-        else ed.say(ThemeBackend.lastError.length ? ThemeBackend.lastError : "Could not import " + path + ".")
+        if (ed.importTicket) return
+        ed.importPath = path
+        ed.importTicket = ThemeBackend.startImport(path)
+    }
+    Connections {
+        target: typeof ThemeBackend !== "undefined" ? ThemeBackend : null
+        function onImportFinished(ticket, id) {
+            if (ticket !== ed.importTicket) return
+            ed.importTicket = 0
+            ed.say("Imported " + AppearanceDraft.themeName(id))
+            AppearanceDraft.pick(id, dlg)
+        }
+        function onImportFailed(ticket, error) {
+            if (ticket !== ed.importTicket) return
+            ed.importTicket = 0
+            ed.say(error || "Could not import " + ed.importPath + ".")
+        }
     }
     Connections {
         target: typeof Portal !== "undefined" ? Portal : null

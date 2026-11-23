@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Effects
 import ".."
+import "sheen.js" as Sh
 
 // Skeleton placeholder and rounded thumbnail container.
 // - Ground: the skeleton role. A flat role is a plain Rectangle; a role with a
@@ -59,10 +60,11 @@ Item {
         const l = Qt.lighter(Qt.rgba(base.r, base.g, base.b, 1), 1.45)
         return Qt.rgba(l.r, l.g, l.b, Math.min(1, base.a * 1.15))
     }
+    // the ground the sheen fades to: the role's colour, or the sheen's own at no alpha over a styled fill
+    readonly property color edge: styled ? Qt.rgba(hi.r, hi.g, hi.b, 0) : base
     // only a role that would blend gets a Surface built
     readonly property bool styled: Theme.skeletonStyled
     readonly property real sheenPos: moving ? SkeletonClock.sheen : -0.3
-    function cl(p) { return Math.max(0, Math.min(1, p)) }
 
     // children declared at usage sites land in contentItem and get masked
     default property alias content: contentItem.data
@@ -81,11 +83,13 @@ Item {
         Gradient {
             id: sheenGrad
             orientation: Gradient.Horizontal
-            GradientStop { position: 0.0; color: skel.styled ? "transparent" : skel.base }
-            GradientStop { position: skel.cl(skel.sheenPos - 0.25); color: skel.styled ? "transparent" : skel.base }
-            GradientStop { position: skel.cl(skel.sheenPos); color: skel.hi }
-            GradientStop { position: skel.cl(skel.sheenPos + 0.25); color: skel.styled ? "transparent" : skel.base }
-            GradientStop { position: 1.0; color: skel.styled ? "transparent" : skel.base }
+            // the band slides off an edge whole (sheen.js); past the end stops the gradient pads
+            GradientStop { position: Sh.pos(skel.sheenPos, -1)
+                           color: skel.moving ? Sh.mix(skel.edge, skel.hi, Sh.weight(skel.sheenPos, -1)) : skel.edge }
+            GradientStop { position: Sh.pos(skel.sheenPos, 0)
+                           color: skel.moving ? Sh.mix(skel.edge, skel.hi, Sh.weight(skel.sheenPos, 0)) : skel.hi }
+            GradientStop { position: Sh.pos(skel.sheenPos, 1)
+                           color: skel.moving ? Sh.mix(skel.edge, skel.hi, Sh.weight(skel.sheenPos, 1)) : skel.edge }
         }
         // z below the ground's own content: the sheen draws over the fill
         Loader {

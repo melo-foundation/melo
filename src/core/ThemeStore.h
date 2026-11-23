@@ -9,6 +9,10 @@
 #include <QPair>
 #include <QSet>
 #include <functional>
+class QTimer;
+#include <memory>
+
+class QThreadPool;
 
 class SettingsStore;
 class PictureBaker;
@@ -46,6 +50,10 @@ class ThemeStore : public QObject {
     // Why the last importTheme() returned nothing. QML shows it rather than
     // leaving a refused import looking like a click that did not register.
     Q_PROPERTY(QString lastError READ lastError NOTIFY lastErrorChanged)
+    // the import being read: its ticket (0 when none), files checked and of how many
+    Q_PROPERTY(int importTicket READ importTicket NOTIFY importProgressChanged)
+    Q_PROPERTY(int importDone READ importDone NOTIFY importProgressChanged)
+    Q_PROPERTY(int importTotal READ importTotal NOTIFY importProgressChanged)
     Q_PROPERTY(bool canUndo READ canUndo NOTIFY historyChanged)
     Q_PROPERTY(bool canRedo READ canRedo NOTIFY historyChanged)
     // the worn theme's tints: [{id, name, colour, strength, places, roles}]
@@ -82,6 +90,7 @@ class ThemeStore : public QObject {
 
 public:
     explicit ThemeStore(SettingsStore* settings, QObject* parent = nullptr);
+    ~ThemeStore() override;
     // Built-in themes with pictures: <dir>/<id>/theme.json, pictures beside it,
     // its "bars" (an older file's "layouts") built in too. Call before the settings load.
     void addBundledThemes(const QString& dir);
@@ -170,7 +179,16 @@ public:
     Q_INVOKABLE bool exportTheme(const QString& id, const QString& path);
     // what is on screen, edits and unsaved bars included
     Q_INVOKABLE bool exportLive(const QString& path);
-    Q_INVOKABLE QString importTheme(const QString& path);
+    // On the calling thread; QML imports with startImport.
+    QString importTheme(const QString& path);
+    // Reads and checks the file off the GUI thread, one import at a time in the
+    // order asked; importFinished or importFailed carries the ticket. 0: refused.
+    Q_INVOKABLE int startImport(const QString& path);
+    // nothing is kept and neither signal comes
+    Q_INVOKABLE void cancelImport(int ticket);
+    int importTicket() const { return importTicket_; }
+    int importDone() const { return importDone_; }
+    int importTotal() const { return importTotal_; }
     // The picture to load for `src` at device ratio `dpr`: above 1, a local x.png's
     // x@2x.png when there is one (Qt reads an @2x file at half its pixel size).
     // "" for a local file whose content is not the format its name gives, for any
@@ -469,6 +487,9 @@ signals:
     void themeSwatchesChanged();
 
     void lastErrorChanged();
+    void importProgressChanged();
+    void importFinished(int ticket, const QString& id);
+    void importFailed(int ticket, const QString& error);
     void historyChanged();
     // just before a step is pushed or an Undo or Redo puts a draft back
     void stepping();
@@ -572,6 +593,19 @@ private:
     QJsonObject adoptPictures(const QJsonObject& t) const;
     bool layoutUsedElsewhere(const QString& layoutId, const QString& ownerThemeId) const;
     QString lastError_;
+    // imports: read on importPool_, applied here
+    struct ImportJob;
+    std::unique_ptr<QThreadPool> importPool_;
+    std::unique_ptr<ImportJob> importJob_;   // the one being read
+    QList<QPair<int, QString>> importQueue_;   // ticket, file
+    int importSeq_ = 0, importTicket_ = 0, importDone_ = 0, importTotal_ = 0;
+    QString stagingDir(int seq) const;
+    void nextImport();
+    void importRead();
+    struct ImportRead;
+    static ImportRead readImport(const QString& file, const QString& staged, const std::function<bool(int, int)>& step);
+    QString applyImport(const QString& path, ImportRead&& read);
+    QString trustedPictures_;   // pictures under here were checked by the import being applied
     QList<QVariantMap> undo_, redo_;
     int editDepth_ = 0;   // nested entry points are one step
     QVariantMap takeSnap_;   // the draft before Take parts… began

@@ -26,6 +26,8 @@ Window {
     signal editAppearanceRequested()   // Main opens the editor beside melo
     property string themeNotice: ""
     property bool themeNoticeBad: false
+    property int themeImportTicket: 0
+    property string themeImportPath: ""
     readonly property var fadeModes: [ { value: "off", label: "Off" },
                                        { value: "hover", label: "Mouse leaves" },
                                        { value: "focus", label: "Focus leaves" } ]
@@ -247,6 +249,7 @@ Window {
     onVisibleChanged: {
         pluginSettingsFor = ""
         if (!visible) recordingAction = ""
+        if (!visible && themeImportTicket) { ThemeBackend.cancelImport(themeImportTicket); themeImportTicket = 0 }
         refreshPlugins()
         fetchLocales()      // the locale list is fetched on open
     }
@@ -2279,7 +2282,10 @@ Window {
                            readonly property string themeLabel: "Export theme"
                            onClicked: Portal.saveFile("theme-export", "Export theme",
                                ThemeBackend.activeName + ".melotheme", "Theme", ["*.melotheme"]) }
-                    SBtn { label: "Import"
+                    SBtn { label: !win.themeImportTicket ? "Import"
+                                  : ThemeBackend.importTicket === win.themeImportTicket && ThemeBackend.importTotal > 0
+                                    ? "Importing… " + ThemeBackend.importDone + "/" + ThemeBackend.importTotal : "Importing…"
+                           enabled: !win.themeImportTicket
                            readonly property string themeScope: "settings.theme.import"
                            readonly property string themeLabel: "Import theme"
                            onClicked: Portal.openFile("theme-import", "Import theme",
@@ -3254,6 +3260,20 @@ Window {
     Connections {
         target: ThemeBackend
         function onThemeChanged() { if (win.visible) win.applyGlass() }
+        // imported and worn; unsaved edits to the theme worn now are asked about first
+        function onImportFinished(ticket, id) {
+            if (ticket !== win.themeImportTicket) return
+            win.themeImportTicket = 0
+            win.themeNoticeBad = false
+            win.themeNotice = "Imported " + AppearanceDraft.themeName(id)
+            AppearanceDraft.pick(id, winChoice)
+        }
+        function onImportFailed(ticket, error) {
+            if (ticket !== win.themeImportTicket) return
+            win.themeImportTicket = 0
+            win.themeNoticeBad = true
+            win.themeNotice = error || "Could not import " + win.themeImportPath + "."
+        }
     }
 
     QtObject {
@@ -3274,13 +3294,10 @@ Window {
                 win.themeNoticeBad = !ok
                 win.themeNotice = ok ? "Exported " + ThemeBackend.activeName : "Could not write " + paths[0] + ". Pick another folder."
             }
-            else if (tag === "theme-import" && paths.length) {
-                // imported and worn; unsaved edits to the theme worn now are asked about first
-                const id = ThemeBackend.importTheme(paths[0])
-                win.themeNoticeBad = !(id && id.length)
-                win.themeNotice = win.themeNoticeBad ? (ThemeBackend.lastError || "Could not import " + paths[0] + ".")
-                                                     : "Imported " + AppearanceDraft.themeName(id)
-                if (!win.themeNoticeBad) AppearanceDraft.pick(id, winChoice)
+            else if (tag === "theme-import" && paths.length && !win.themeImportTicket) {
+                win.themeNotice = ""
+                win.themeImportPath = paths[0]
+                win.themeImportTicket = ThemeBackend.startImport(paths[0])
             }
             // "preset-export:style" — the kind cannot come from the file here,
             // because the file is what is being written

@@ -33,6 +33,10 @@ using ThemeFormat::kThemeVersion;
 #include <QEvent>
 #include <QSaveFile>
 #include <QFontDatabase>
+#include <QElapsedTimer>
+#include <QFutureWatcher>
+#include <QPromise>
+#include <QThreadPool>
 #include <QImageReader>
 #include <QSet>
 #include <QRegularExpression>
@@ -41,6 +45,22 @@ using ThemeFormat::kThemeVersion;
 #include <functional>
 #include <optional>
 #include <tuple>
+
+// an import, read on importPool_ and applied on the GUI thread
+struct ThemeStore::ImportRead {
+    ThemeAssets::Bundle bundle;   // its pictures already written to `staged`
+    QString staged;               // exists when the theme brought pictures
+    QString installError;
+    bool unreadable = false;
+};
+
+struct ThemeStore::ImportJob {
+    int ticket = 0;
+    QString path, staged;
+    bool cancelled = false;
+    QFutureWatcher<ImportRead>* watcher = nullptr;
+};
+
 
 // an undo step around an entry point; the ones it calls add none
 struct EditStep {
@@ -348,6 +368,9 @@ ThemeStore::ThemeStore(SettingsStore* settings, QObject* parent)
     : QObject(parent), settings_(settings) {
     themesDir_ = meloConfigDir() + QStringLiteral("/themes");
     presetsDir_ = meloConfigDir() + QStringLiteral("/presets");
+    importPool_ = std::make_unique<QThreadPool>();
+    importPool_->setMaxThreadCount(1);   // imports run one after another
+    QDir(themesDir_ + QStringLiteral("/.importing")).removeRecursively();   // a quit mid-import's
     // a theme file rewritten may bring other presets
     connect(this, &ThemeStore::themesChanged, this, &ThemeStore::presetsChanged, Qt::QueuedConnection);
     // the live keys only: the frozen defaults still carry retired ones
@@ -524,6 +547,18 @@ ThemeStore::ThemeStore(SettingsStore* settings, QObject* parent)
             }
         }
     });
+}
+
+static QByteArray docHash(const QJsonObject& t) {
+    return QCryptographicHash::hash(QJsonDocument(t).toJson(QJsonDocument::Compact), QCryptographicHash::Sha1);
+}
+
+// A quit mid-import waits for the picture being checked, then drops the import.
+ThemeStore::~ThemeStore() {
+    importQueue_.clear();
+    if (importJob_) importJob_->watcher->cancel();
+    importPool_->waitForDone();
+    if (importJob_) QDir(importJob_->staged).removeRecursively();
 }
 
 void ThemeStore::addBundledThemes(const QString& dir) {
@@ -1971,37 +2006,142 @@ QVariantMap ThemeStore::startupFile(const QString& path) const {
     return QJsonObject{{"ok", true}, {"ref", QUrl::fromLocalFile(staged).toString()}}.toVariantMap();
 }
 
-QString ThemeStore::importTheme(const QString& path) {
-    if (meloRefuseFromPlugin("ThemeBackend.importTheme")) return {};
-    lastError_.clear();
-    emit lastErrorChanged();
-    const QString notTheme = QStringLiteral("Not a melo theme file. Pick a .json or %1 exported by melo.")
-                                 .arg(ThemeAssets::archiveSuffix());
-    QFile f(portalPath(path));
-    if (!f.open(QIODevice::ReadOnly) || f.size() > qint64(64) << 20) {
-        lastError_ = notTheme; emit lastErrorChanged(); return {};
-    }
+// ---- import: read and checked on importPool_, applied on the GUI thread ----
+
+QString ThemeStore::stagingDir(int seq) const {
+    return themesDir_ + QStringLiteral("/.importing/") + QString::number(seq);
+}
+
+// Touches no GUI object: it runs on importPool_.
+ThemeStore::ImportRead ThemeStore::readImport(const QString& file, const QString& staged,
+                                              const std::function<bool(int, int)>& step) {
+    ImportRead r;
+    r.staged = staged;
+    QFile f(file);
+    if (!f.open(QIODevice::ReadOnly) || f.size() > qint64(64) << 20) { r.unreadable = true; return r; }
     const QByteArray bytes = f.readAll();
     f.close();
     // an archive carries its pictures; a loose file's sit beside it
-    ThemeAssets::Bundle bundle = ThemeAssets::looksLikeArchive(bytes)
-        ? ThemeAssets::readArchive(bytes) : ThemeAssets::readLoose(portalPath(path), bytes);
-    if (!bundle.error.isEmpty()) {
-        lastError_ = bundle.error;
+    r.bundle = ThemeAssets::looksLikeArchive(bytes)
+        ? ThemeAssets::readArchive(bytes, step) : ThemeAssets::readLoose(file, bytes, step);
+    if (!r.bundle.error.isEmpty() || r.bundle.stopped) return r;
+    if (!ThemeAssets::install(r.bundle, staged, &r.installError)) QDir(staged).removeRecursively();
+    r.bundle.pictures.clear();   // on disk now
+    return r;
+}
+
+QString ThemeStore::importTheme(const QString& path) {
+    if (meloRefuseFromPlugin("ThemeBackend.importTheme")) return {};
+    return applyImport(path, readImport(portalPath(path), stagingDir(++importSeq_), {}));
+}
+
+int ThemeStore::startImport(const QString& path) {
+    if (meloRefuseFromPlugin("ThemeBackend.startImport")) return 0;
+    const int ticket = ++importSeq_;
+    importQueue_.append({ticket, path});
+    nextImport();
+    return ticket;
+}
+
+void ThemeStore::cancelImport(int ticket) {
+    if (meloRefuseFromPlugin("ThemeBackend.cancelImport")) return;
+    for (qsizetype i = 0; i < importQueue_.size(); ++i)
+        if (importQueue_[i].first == ticket) { importQueue_.removeAt(i); return; }
+    if (!importJob_ || importJob_->ticket != ticket || importJob_->cancelled) return;
+    importJob_->cancelled = true;
+    importJob_->watcher->cancel();
+    importTicket_ = importDone_ = importTotal_ = 0;
+    emit importProgressChanged();
+}
+
+void ThemeStore::nextImport() {
+    if (importJob_ || importQueue_.isEmpty()) return;
+    const auto [ticket, path] = importQueue_.takeFirst();
+    importJob_ = std::make_unique<ImportJob>();
+    importJob_->ticket = ticket;
+    importJob_->path = path;
+    importJob_->staged = stagingDir(ticket);
+    auto* w = new QFutureWatcher<ImportRead>(this);
+    importJob_->watcher = w;
+    const auto progress = [this, w] {
+        if (!importJob_ || importJob_->watcher != w || importJob_->cancelled) return;
+        importDone_ = w->progressValue();
+        importTotal_ = w->progressMaximum();
+        emit importProgressChanged();
+    };
+    connect(w, &QFutureWatcherBase::progressRangeChanged, this, progress);
+    connect(w, &QFutureWatcherBase::progressValueChanged, this, progress);
+    connect(w, &QFutureWatcherBase::finished, this, &ThemeStore::importRead);
+    auto promise = std::make_shared<QPromise<ImportRead>>();
+    w->setFuture(promise->future());
+    importTicket_ = ticket;
+    importDone_ = importTotal_ = 0;
+    emit importProgressChanged();
+    promise->start();
+    importPool_->start([promise, file = portalPath(path), staged = importJob_->staged] {
+        const auto step = [&promise](int done, int total) {
+            if (promise->isCanceled()) return false;
+            if (done == 0) promise->setProgressRange(0, total);
+            promise->setProgressValue(done);
+            return true;
+        };
+        ImportRead r = readImport(file, staged, step);
+        if (!promise->isCanceled()) promise->addResult(std::move(r));
+        promise->finish();
+    });
+}
+
+void ThemeStore::importRead() {
+    const std::unique_ptr<ImportJob> job = std::move(importJob_);
+    if (!job) return;
+    job->watcher->disconnect(this);
+    job->watcher->deleteLater();
+    const QFuture<ImportRead> f = job->watcher->future();
+    if (job->cancelled || f.isCanceled() || f.resultCount() == 0) {
+        QDir(job->staged).removeRecursively();
+        if (importTicket_) {
+            importTicket_ = importDone_ = importTotal_ = 0;
+            emit importProgressChanged();
+        }
+    } else {
+        // one step on this thread, so the theme arrives whole
+        QElapsedTimer applying;
+        applying.start();
+        const QString id = applyImport(job->path, f.result());
+        std::fprintf(stderr, "[theme] import %d applied in %lld ms\n", job->ticket, qint64(applying.elapsed()));
+        importTicket_ = importDone_ = importTotal_ = 0;
+        emit importProgressChanged();
+        if (id.isEmpty()) emit importFailed(job->ticket, lastError_);
+        else emit importFinished(job->ticket, id);
+    }
+    nextImport();
+}
+
+QString ThemeStore::applyImport(const QString& path, ImportRead&& r) {
+    lastError_.clear();
+    emit lastErrorChanged();
+    const auto fail = [&](const QString& why) {
+        if (!r.staged.isEmpty()) QDir(r.staged).removeRecursively();
+        lastError_ = why;
         emit lastErrorChanged();
-        std::fprintf(stderr, "[theme] refusing %s — %s\n", qPrintable(path), qPrintable(lastError_));
-        return {};
+        return QString();
+    };
+    const QString notTheme = QStringLiteral("Not a melo theme file. Pick a .json or %1 exported by melo.")
+                                 .arg(ThemeAssets::archiveSuffix());
+    if (r.unreadable) return fail(notTheme);
+    if (r.bundle.stopped) return fail({});
+    const ThemeAssets::Bundle& bundle = r.bundle;
+    if (!bundle.error.isEmpty()) {
+        std::fprintf(stderr, "[theme] refusing %s — %s\n", qPrintable(path), qPrintable(bundle.error));
+        return fail(bundle.error);
     }
     QJsonObject t = ThemeMigration::inlineRetired(migratedTheme(bundle.theme), legacyBuiltIns(), keysOfParts());
     t = ThemeMigration::upToFormat(t);
     // a theme without a palette is not one; settings may legitimately be empty
-    if (t.isEmpty() || !t.contains("palette")) { lastError_ = notTheme; emit lastErrorChanged(); return {}; }
-    if (t["version"].toInt() < ThemeFormat::kThemeMinVersion) {
-        lastError_ = QStringLiteral("theme version %1; this build reads %2")
-                         .arg(t["version"].toInt()).arg(ThemeFormat::kThemeMinVersion);
-        emit lastErrorChanged();
-        return {};
-    }
+    if (t.isEmpty() || !t.contains("palette")) return fail(notTheme);
+    if (t["version"].toInt() < ThemeFormat::kThemeMinVersion)
+        return fail(QStringLiteral("theme version %1; this build reads %2")
+                        .arg(t["version"].toInt()).arg(ThemeFormat::kThemeMinVersion));
     // Every colour has to be one: Qt.color("nope") throws in QML and the
     // property reads back #000000, so one typo'd key turns the whole UI black,
     // Settings included. Past this point it looks like a chosen colour.
@@ -2023,11 +2163,9 @@ QString ThemeStore::importTheme(const QString& path) {
             if (!sys && !QColor::isValidColorName(v)) bad << (it.key() + " = " + v);
         }
         if (!bad.isEmpty()) {
-            lastError_ = QStringLiteral("not a colour: %1").arg(bad.join(QStringLiteral(", ")));
-            emit lastErrorChanged();
-            std::fprintf(stderr, "[theme] refusing %s — %s\n",
-                         qPrintable(path), qPrintable(lastError_));
-            return {};
+            const QString why = QStringLiteral("not a colour: %1").arg(bad.join(QStringLiteral(", ")));
+            std::fprintf(stderr, "[theme] refusing %s — %s\n", qPrintable(path), qPrintable(why));
+            return fail(why);
         }
     }
     // never adopt the file's id: it would collide with, and shadow, a theme
@@ -2041,12 +2179,11 @@ QString ThemeStore::importTheme(const QString& path) {
     if (t["name"].toString().isEmpty()) t["name"] = QStringLiteral("Imported theme");
     {
         const QString dir = ThemeAssets::assetDir(themesDir_, id);
-        QString why;
-        if (!ThemeAssets::install(bundle, dir, &why)) {
-            QDir(dir).removeRecursively();
-            lastError_ = why;
-            emit lastErrorChanged();
-            return {};
+        if (!r.installError.isEmpty()) return fail(r.installError);
+        if (QFileInfo::exists(r.staged)) {
+            if (QFileInfo::exists(dir)) QDir(dir).removeRecursively();
+            if (dir.isEmpty() || !QDir().rename(r.staged, dir)) return fail(QStringLiteral("Could not write the theme's pictures."));
+            QDir().rmdir(QFileInfo(r.staged).absolutePath());
         }
         t = ThemeAssets::resolved(t, dir);
     }
@@ -2058,10 +2195,12 @@ QString ThemeStore::importTheme(const QString& path) {
         for (auto it = bars.constBegin(); it != bars.constEnd(); ++it) layouts[it.key()] = it.value();
         QJsonObject ts = t["settings"].toObject();
         QHash<QString, QString> fresh;
+        trustedPictures_ = ThemeAssets::assetDir(themesDir_, id);   // checked as they were read
         for (auto it = layouts.constBegin(); it != layouts.constEnd(); ++it) {
             const BarEntry e = barEntry(it.key(), it.value(), bars.contains(it.key()));
             fresh[it.key()] = addLayout(e.doc, e.name, e.format);
         }
+        trustedPictures_.clear();
         for (const char* slot : {"barMain", "barNp", "barMini"}) {
             const QString lid = ts[QLatin1String(slot)].toString();
             if (fresh.contains(lid)) ts[QLatin1String(slot)] = fresh[lid];
@@ -2197,21 +2336,23 @@ static bool sameOrFree(const QString& from, const QString& to) {
     return a.open(QIODevice::ReadOnly) && b.open(QIODevice::ReadOnly) && a.readAll() == b.readAll();
 }
 // Only what an imported theme's picture may be is copied: a picture, at most 16 MB.
-static bool isPictureFile(const QString& path) {
+// One under `trusted` passed the import's checks already.
+static bool isPictureFile(const QString& path, const QString& trusted = {}) {
     const QFileInfo fi(path);
     if (!fi.isFile() || fi.size() > ThemeAssets::kMaxPictureBytes) return false;
+    if (!trusted.isEmpty() && path.startsWith(trusted + QLatin1Char('/'))) return true;
     QFile f(path);
     return f.open(QIODevice::ReadOnly) && ThemeAssets::checkPicture(path, f.readAll()).isEmpty();
 }
 // Pictures kept anywhere else are copied into `dir`, so the layout outlives where they came from.
-static QJsonObject ownedPictures(const QJsonObject& body, const QString& dir) {
+static QJsonObject ownedPictures(const QJsonObject& body, const QString& dir, const QString& trusted = {}) {
     if (dir.isEmpty()) return body;
     const QString root = dir + QLatin1Char('/');
     return ThemeAssets::mapPictures(body, [&](const QString& ref) {
         const QString path = ThemeAssets::localPath(ref);
         if (path.isEmpty() || path.startsWith(root)) return ref;
         const QString hi = ThemeAssets::variant2x(path);
-        const bool has1 = isPictureFile(path), has2 = isPictureFile(hi);
+        const bool has1 = isPictureFile(path, trusted), has2 = isPictureFile(hi, trusted);
         if (!has1 && !has2) return ref;
         const QFileInfo fi(path);
         const QString stem = QStringLiteral("pictures/") + fi.completeBaseName();
@@ -2708,7 +2849,7 @@ QString ThemeStore::addLayout(const QJsonObject& doc, const QString& name, int f
     qint64 ms = QDateTime::currentMSecsSinceEpoch();
     while (!findPreset(QStringLiteral("layout"), QStringLiteral("layout-%1").arg(ms)).isEmpty()) ++ms;
     const QString id = QStringLiteral("layout-%1").arg(ms);
-    const QJsonObject body = ThemeFormat::stackLayout(ownedPictures(QJsonObject::fromVariantMap(unwrapJs(doc).toMap()), layoutPictureDir(presetsDir_, id)));
+    const QJsonObject body = ThemeFormat::stackLayout(ownedPictures(doc, layoutPictureDir(presetsDir_, id), trustedPictures_), format);
     const QJsonObject p{{"id", id}, {"name", name.isEmpty() ? QStringLiteral("Layout") : name}, {"kind", "layout"}, {"body", body}};
     userPresets_.append(p);
     writeUserPreset(p);
@@ -2720,7 +2861,7 @@ void ThemeStore::setLayoutDoc(const QString& id, const QVariantMap& doc) {
     if (meloRefuseFromPlugin("ThemeBackend.setLayoutDoc")) return;
     for (auto& p : userPresets_) {
         if (p["kind"].toString() != QLatin1String("layout") || p["id"].toString() != id) continue;
-        p["body"] = ThemeFormat::stackLayout(ownedPictures(QJsonObject::fromVariantMap(unwrapJs(doc).toMap()), layoutPictureDir(presetsDir_, id)));
+        p["body"] = ThemeFormat::stackLayout(ownedPictures(QJsonObject::fromVariantMap(unwrapJs(doc).toMap()), layoutPictureDir(presetsDir_, id), trustedPictures_), ThemeFormat::kLayoutFormat);
         writeUserPreset(p);
         announceThemes();
         return;
