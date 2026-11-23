@@ -88,7 +88,9 @@ Item {
     InkText {
         y: tile.tileH + Theme.gap(4)
         width: tile.tileW
-        text: tile.name + (tile.current && typeof ThemeBackend !== "undefined" && ThemeBackend.dirty ? " · Edited" : "")
+        text: typeof AppearanceDraft !== "undefined" && AppearanceDraft.readying === tile.themeId && AppearanceDraft.readyFrom === "tile"
+              ? AppearanceDraft.readyLabel
+              : tile.name + (tile.current && typeof ThemeBackend !== "undefined" && ThemeBackend.dirty ? " · Edited" : "")
         ink: tile.current ? "text" : "textDim"
         elide: Text.ElideRight
         font { pixelSize: Theme.fs(11); family: Theme.fontFamily; weight: tile.current ? Theme.weightMedium : Font.Normal }

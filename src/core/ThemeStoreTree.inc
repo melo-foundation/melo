@@ -309,6 +309,41 @@ QVariantMap ThemeStore::themeSaved(const QString& id) const {
     const QVariantMap r{{"palette", drawnPalette(raw, tints)}, {"settings", shiftedSettings(s.toVariantMap(), tints)}};
     return style ? withStyle(id, r, tints) : r;
 }
+QVariantList ThemeStore::wearPictures(const QString& id) const {
+    if (findTheme(id).isEmpty()) return {};
+    const QJsonObject t = QJsonObject::fromVariantMap(themeSaved(id));
+    const QJsonObject settings = t.value("settings").toObject();
+    QVariantList out;
+    QSet<QString> seen;
+    const double dpr = qApp ? qApp->devicePixelRatio() : 1.0;   // the highest of all screens
+    const auto add = [&](const QString& src, const char* size) {
+        if (src.isEmpty() || seen.contains(QLatin1String(size) + src)) return;
+        seen.insert(QLatin1String(size) + src);
+        out.append(QVariantMap{{"src", src}, {"size", QLatin1String(size)}, {"url", picture(src, dpr)}});
+    };
+    // a layer's picture is params.src; fit 4 and 5 place it at its own pixels (StyledFill)
+    const std::function<void(const QJsonValue&)> walk = [&](const QJsonValue& v) {
+        if (v.isArray()) { for (const QJsonValue& x : v.toArray()) walk(x); return; }
+        if (!v.isObject()) return;
+        const QJsonObject o = v.toObject();
+        const QJsonObject params = o.value("params").toObject();
+        const QString src = params.value("src").toString();
+        if (!src.isEmpty()) {
+            const QJsonObject own = params.value("own").isObject() ? params.value("own").toObject() : params;
+            add(src, own.value("fit").toDouble(0) >= 4 ? "native" : "fill");
+        }
+        for (auto it = o.constBegin(); it != o.constEnd(); ++it) walk(it.value());
+    };
+    walk(t.value("palette"));
+    walk(settings);
+    for (const char* slot : {"barMain", "barNp", "barMini"}) {
+        const QString lid = settings.value(QLatin1String(slot)).toString();
+        walk(QJsonObject::fromVariantMap(layoutDoc(lid.isEmpty() ? defaultSlotLayout(QLatin1String(slot)) : lid)));
+    }
+    const QJsonObject bg = settings.value("background").toObject();
+    if (bg.value("type").toString() == QLatin1String("image")) add(bg.value("src").toString(), "natural");
+    return out;
+}
 QJsonArray ThemeStore::savedStamp(const QString& id) const {
     const bool style = id.startsWith(QLatin1String("variant:"));
     const QString tid = style ? activeId_ : id;

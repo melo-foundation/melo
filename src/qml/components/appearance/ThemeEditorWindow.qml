@@ -33,6 +33,13 @@ MeloWindow {
         : ThemeBackend.importTicket === importTicket && ThemeBackend.importTotal > 0
           ? "Importing… " + ThemeBackend.importDone + "/" + ThemeBackend.importTotal : "Importing…"
     onImportLabelChanged: if (importTicket) { noticeTimer.stop(); ed.notice = importLabel }
+    // a theme the editor wears: its pictures loaded
+    readonly property string wearLabel: AppearanceDraft.readying.length && AppearanceDraft.readyFrom === "editor" ? AppearanceDraft.readyLabel : ""
+    property string shownWear: ""
+    onWearLabelChanged: {
+        if (wearLabel.length) { noticeTimer.stop(); ed.notice = shownWear = wearLabel }
+        else if (ed.notice === shownWear) { ed.notice = shownWear = "" }
+    }
     property var arranger: null         // the bar's arranger (BarArrange), once built
     readonly property string slot: Theme.arrangeSlot
     // a pick in a player bar edits the slot that bar draws; the pick outlives a closed editor
@@ -190,7 +197,7 @@ MeloWindow {
     // ---- the theme's acts ----
     function themeMenu(from) {
         ed.openAt(from, ThemeBackend.themes.map(t => ({ label: t.name, check: t.id === ThemeBackend.activeId,
-                                                        act: () => AppearanceDraft.pick(t.id, dlg) })))
+                                                        act: () => AppearanceDraft.pick(t.id, dlg, null, "editor") })))
     }
     function moreMenu(from) {
         const rows = []
@@ -218,8 +225,10 @@ MeloWindow {
         function onImportFinished(ticket, id) {
             if (ticket !== ed.importTicket) return
             ed.importTicket = 0
-            ed.say("Imported " + AppearanceDraft.themeName(id))
-            AppearanceDraft.pick(id, dlg)
+            // said again once worn: the wait's label takes the notice meanwhile
+            const said = () => ed.say("Imported " + AppearanceDraft.themeName(id))
+            said()
+            AppearanceDraft.pick(id, dlg, said, "editor")
         }
         function onImportFailed(ticket, error) {
             if (ticket !== ed.importTicket) return

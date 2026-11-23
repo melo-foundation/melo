@@ -9,6 +9,9 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QQmlComponent>
+#include <QQmlContext>
+#include <QQmlEngine>
 #include <QRegularExpression>
 #include <QTemporaryDir>
 #include "SettingsStore.h"
@@ -18,7 +21,8 @@
 #include "ZipWriter.h"
 
 // Theme import off the GUI thread: the event loop keeps turning, the result is the
-// synchronous one, and a failure, a cancel or a quit leaves nothing behind.
+// synchronous one, and a failure, a cancel or a quit leaves nothing behind. Wearing
+// a theme waits for its pictures to decode off the GUI thread, then switches at once.
 class TestThemeImport : public QObject {
     Q_OBJECT
 
@@ -249,6 +253,94 @@ private slots:
         QCOMPARE(done.size(), 0);
         QVERIFY(stagingEmpty());
         QCOMPARE(QDir(themes()).entryList({"*.json"}, QDir::Files), before);
+    }
+
+    void wearPicturesListsWhatTheThemeDraws() {
+        const QString id = store_->importTheme(big_);
+        QVERIFY2(!id.isEmpty(), qPrintable(store_->lastError()));
+        const QVariantList pics = store_->wearPictures(id);
+        // the button's seven at their own pixels (fit 5), and the bar's copy of the first
+        QVERIFY2(pics.size() == kBig + 1, qPrintable(QJsonDocument::fromVariant(pics).toJson(QJsonDocument::Compact)));
+        int own = 0;
+        for (const QVariant& v : pics) {
+            QCOMPARE(v.toMap()["size"].toString(), QString("native"));
+            // fromLocalFile: "file://" + "D:/..." would make the drive letter the host
+            own += v.toMap()["src"].toString().startsWith(QUrl::fromLocalFile(themes() + "/" + id + "/pictures/p").toString());
+        }
+        QCOMPARE(own, kBig);
+        QVERIFY(store_->wearPictures("modern").isEmpty() || store_->wearPictures("modern").size() < kBig);
+        store_->deleteTheme(id);
+    }
+
+    void wearingWaitsForThePicturesThenSwitches() {
+        const QString id = store_->importTheme(big_);
+        QVERIFY2(!id.isEmpty(), qPrintable(store_->lastError()));
+        store_->setActive("modern");
+        QQmlEngine engine;
+        engine.rootContext()->setContextProperty("ThemeBackend", store_);
+        engine.rootContext()->setContextProperty("Settings", settings_);
+        QQmlComponent c(&engine);
+        c.setData(("import QtQuick\nimport \"" + QUrl::fromLocalFile(MELO_SOURCE_DIR "/src/qml").toString() + "\"\nQtObject {\n"
+                  "property int worn: 0\n"
+                  "function wear(id) { AppearanceDraft.wear(id, () => worn++) }\n"
+                  "function draft() { return AppearanceDraft }\n"
+                  "function first() { return ThemeBackend.wearPictures(ThemeBackend.activeId)[0].url }\n"
+                  "}").toUtf8(), QUrl());
+        std::unique_ptr<QObject> o(c.create());
+        QVERIFY2(o, qPrintable(c.errorString()));
+        QObject* draft = nullptr;
+        {
+            QVariant r;
+            QMetaObject::invokeMethod(o.get(), "draft", Q_RETURN_ARG(QVariant, r));
+            draft = r.value<QObject*>();
+        }
+        QVERIFY(draft);
+        // a newer wear drops the older: only the last one switches
+        QMetaObject::invokeMethod(o.get(), "wear", Q_ARG(QVariant, id));
+        QCOMPARE(store_->activeId(), QString("modern"));
+        QCOMPARE(draft->property("readying").toString(), id);
+        QCOMPARE(draft->property("readyTotal").toInt(), kBig + 1);
+        QElapsedTimer clock, gap;
+        qint64 maxGap = 0;
+        QTimer tick;
+        tick.setInterval(2);
+        connect(&tick, &QTimer::timeout, this, [&] { maxGap = std::max(maxGap, gap.restart()); });
+        clock.start();
+        gap.start();
+        tick.start();
+        QMetaObject::invokeMethod(o.get(), "wear", Q_ARG(QVariant, id));
+        while (store_->activeId() != id && clock.elapsed() < 60000) QTest::qWait(1);
+        maxGap = std::max(maxGap, gap.elapsed());
+        QCOMPARE(store_->activeId(), id);
+        QCOMPARE(o->property("worn").toInt(), 1);
+        QCOMPARE(draft->property("readying").toString(), QString());
+        qInfo("wear readied in %lld ms, longest event-loop stall %lld ms", clock.elapsed(), maxGap);
+        QVERIFY(maxGap < 100);
+        // what StyledFill then loads in step is already decoded
+        QVariant url;
+        QMetaObject::invokeMethod(o.get(), "first", Q_RETURN_ARG(QVariant, url));
+        QQmlComponent img(&engine);
+        img.setData("import QtQuick\nImage { asynchronous: false; sourceSize: Qt.size(0, 0) }", QUrl());
+        QElapsedTimer t;
+        t.start();
+        std::unique_ptr<QObject> im(img.createWithInitialProperties({{"source", url}}));
+        const qint64 hit = t.elapsed();
+        QVERIFY2(im, qPrintable(img.errorString()));
+        QCOMPARE(im->property("status").toInt(), 1);   // Ready
+        qInfo("a synchronous load after the wear took %lld ms", hit);
+        QVERIFY(hit < 50);
+        // a theme without pictures is worn in the call
+        const QString plainFile = src_.path() + "/plain.json";
+        put(plainFile, QJsonDocument(QJsonObject{{"version", ThemeFormat::kThemeVersion}, {"name", "Plain"},
+                                                 {"palette", QJsonObject{{"window", "#202020"}}}}).toJson());
+        const QString plain = store_->importTheme(plainFile);
+        QVERIFY2(!plain.isEmpty(), qPrintable(store_->lastError()));
+        QVERIFY(store_->wearPictures(plain).isEmpty());
+        QMetaObject::invokeMethod(o.get(), "wear", Q_ARG(QVariant, plain));
+        QCOMPARE(store_->activeId(), plain);
+        QCOMPARE(o->property("worn").toInt(), 2);
+        store_->deleteTheme(plain);
+        store_->deleteTheme(id);
     }
 
     void cleanupTestCase() {

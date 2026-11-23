@@ -407,6 +407,13 @@ public:
     Q_INVOKABLE QVariantMap themeResolved(const QString& id) const;
     // as themeResolved, without unsaved edits: what a preview tile draws
     QVariantMap themeSaved(const QString& id) const;
+    // what the picker sorts a theme by: themeResolved's palette.window and settings.opacity.window
+    Q_INVOKABLE QVariantMap themeLook(const QString& id) const;
+    QVariantMap resolvedLook(const QString& id) const;   // themeLook worked out, for the shipped table's test
+    // the pictures wearing `id` draws, each once: [{src, size, url}], size "fill" (a layer at
+    // most 1024 wide), "native" (a layer at its own pixels) or "natural" (the background);
+    // url is picture(src) at the highest screen ratio
+    Q_INVOKABLE QVariantList wearPictures(const QString& id) const;
     // what themeSaved(id) reads, as shared copies: an equal stamp is an equal result, and comparing is a pointer check
     QJsonArray savedStamp(const QString& id) const;
     // the theme a tile draws: its file, a desktop default swapped for a fixed one

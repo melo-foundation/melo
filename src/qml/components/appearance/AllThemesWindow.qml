@@ -178,7 +178,7 @@ MeloWindow {
                 for (const r of rows) { keep(r); for (const s of r.rows || []) keep(s) }
                 tileMenu.openAt(all, p.x, p.y, rows, point ? null : at)
             }
-            onBrowse: (id) => ThemeBackend.setActive(id)
+            onBrowse: (id) => AppearanceDraft.wear(id)
         }
         InkText { anchors.centerIn: allGrid; visible: all.shownThemes.length === 0; text: "No themes"; ink: "textFaint"
                   font { pixelSize: Theme.fs(12); family: Theme.fontFamily } }
@@ -222,23 +222,35 @@ MeloWindow {
                 const c = chosen.filter(p => p !== part)
                 if (on) c.push(part)
                 chosen = c
-                ThemeBackend.previewTakeParts(from, taken())
+                preview()
+            }
+            // shown once the theme's pictures are decoded
+            function preview() {
+                const f = from, t = taken()
+                AppearanceDraft.whenReady(f, "Previewing", () => ThemeBackend.previewTakeParts(f, t), "take")
             }
             // picking a palette takes Colours in it
             function pickPalette(id) {
                 chosenPalette = id
                 if (chosen.indexOf("palette") < 0) toggle("palette", true)
-                else ThemeBackend.previewTakeParts(from, taken())
+                else preview()
             }
             // the preview ends, the part goes back, the preview is taken again over it
             function revert(part) {
+                AppearanceDraft.cancelReady()
                 ThemeBackend.endTakeParts(false, from, [])
                 ThemeBackend.revertPart(from, part)
                 edited = AppearanceDraft.editedOf(from)
                 has = ThemeBackend.partsOfTheme(from)
-                if (chosen.length) ThemeBackend.previewTakeParts(from, taken())
+                if (chosen.length) preview()
             }
-            function finish(apply) { ThemeBackend.endTakeParts(apply, from, taken()); visible = false; chosen = [] }
+            function finish(apply) {
+                const f = from, t = taken()
+                visible = false
+                chosen = []
+                if (!apply) { AppearanceDraft.cancelReady(); ThemeBackend.endTakeParts(false, f, t); return }
+                AppearanceDraft.whenReady(f, "Taking", () => ThemeBackend.endTakeParts(true, f, t))
+            }
             Column {
                 id: takeCol
                 x: Theme.gap(12); y: Theme.gap(12)
@@ -297,6 +309,9 @@ MeloWindow {
                 Row {
                     anchors.right: parent.right
                     spacing: Theme.gap(6)
+                    InkText { anchors.verticalCenter: parent.verticalCenter; ink: "textDim"
+                              visible: AppearanceDraft.readying === take.from && AppearanceDraft.readyFrom === "take"
+                              text: AppearanceDraft.readyLabel; font { pixelSize: Theme.fs(11); family: Theme.fontFamily } }
                     PushButton { objectName: "takeCancel"; label: "Cancel"; onClicked: take.finish(false) }
                     PushButton { objectName: "takeApply"; label: "Apply"; accent: true; enabled: take.chosen.length > 0; onClicked: take.finish(true) }
                 }

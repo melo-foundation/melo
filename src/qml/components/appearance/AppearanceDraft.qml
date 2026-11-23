@@ -75,20 +75,85 @@ QtObject {
         return draft.depth === 1 ? "1 edit" : draft.depth > 1 ? draft.depth + " edits" : "the edits"
     }
     // picking the active theme again does nothing; with edits, it asks
-    function pick(id, dlg, then) {
-        if (id === ThemeBackend.activeId) { if (then) then(); return }
-        if (!ThemeBackend.dirty) { ThemeBackend.setActive(id); clear(); if (then) then(); return }
+    function pick(id, dlg, then, from) {
+        if (id === ThemeBackend.activeId) { cancelReady(); if (then) then(); return }
+        if (!ThemeBackend.dirty) { wear(id, then, from); return }
         const n = draft.depth
         const msg = ThemeBackend.activeName + " has " + (n > 0 ? (n === 1 ? "1 unsaved edit." : n + " unsaved edits.") : "unsaved edits.")
         const labels = ThemeBackend.activeBuiltIn ? ["Save as…", "Discard", "Cancel"] : ["Save", "Save as…", "Discard", "Cancel"]
         dlg.ask(msg, labels, (i) => {
             const what = labels[i]
-            if (what === "Save") { ThemeBackend.saveActive(); ThemeBackend.setActive(id); clear() }
-            else if (what === "Save as…") saveAs(dlg, () => { ThemeBackend.setActive(id); clear(); if (then) then() })
-            else if (what === "Discard") { ThemeBackend.setActive(id); clear() }
-            else return
-            if (then && what !== "Save as…") then()
+            if (what === "Save") { ThemeBackend.saveActive(); wear(id, then, from) }
+            else if (what === "Save as…") saveAs(dlg, () => wear(id, then, from))
+            else if (what === "Discard") wear(id, then, from)
         })
+    }
+    // worn once its pictures are decoded; an arrow through the themes wears with no questions
+    // `from` names what shows the wait: "tile" (the default), "editor", "import", "take"
+    function wear(id, then, from) {
+        whenReady(id, "Wearing", () => { ThemeBackend.setActive(id); clear(); if (then) then() }, from)
+    }
+
+    // ---- a theme's pictures, decoded before it shows ---------------------
+    // Off-screen Images ask for each picture as StyledFill and BackgroundLayer will,
+    // asynchronously: Qt's reader thread decodes them into its pixmap cache, and the
+    // switch then finds every picture there and shows the theme whole in one frame.
+    // The theme being readied: what it is for, its pictures loaded of how many.
+    property string readying: ""
+    property string readyVerb: ""
+    property string readyFrom: ""
+    property int readyDone: 0
+    property int readyTotal: 0
+    readonly property string readyLabel: readyVerb + "… " + readyDone + "/" + readyTotal
+    property var readyThen: null
+    property var loading: []
+    property var held: []   // the shown theme's: a picture no Image holds leaves Qt's cache
+    readonly property Component warmer: Component { Image { visible: false; asynchronous: true; cache: true } }
+    function whenReady(id, verb, then, from) {
+        for (const im of loading) im.destroy()
+        loading = []
+        readyThen = null
+        const want = []
+        for (const p of ThemeBackend.wearPictures(id)) {
+            const url = String(p.url)
+            // a vector loads in step (StyledFill), an animation through its player
+            if (!/^file:/i.test(url) || /\.(svgz?|pdf)$/i.test(url.split(/[?#]/)[0])) continue
+            want.push(p.size === "natural" ? { source: url }
+                      : { source: url, sourceSize: Qt.size(p.size === "native" ? 0 : 1024, 0) })
+        }
+        readying = id
+        readyVerb = verb
+        readyFrom = from || "tile"
+        readyDone = 0
+        readyTotal = want.length
+        readyThen = then
+        loading = want.map(props => {
+            const im = warmer.createObject(null, props) as Image   // held by these lists
+            im.statusChanged.connect(settle)
+            return im
+        })
+        settle()
+    }
+    // nothing readied runs; what is shown stays
+    function cancelReady() {
+        for (const im of loading) im.destroy()
+        loading = []
+        readyThen = null
+        readying = ""
+        readyTotal = 0
+    }
+    function settle() {
+        const done = loading.filter(im => im.status !== Image.Loading).length
+        readyDone = done
+        if (done < loading.length || !readyThen) return
+        const then = readyThen, old = held
+        readyThen = null
+        held = loading
+        loading = []
+        readying = ""
+        readyTotal = 0
+        then()
+        for (const im of old) im.destroy()
     }
     // Save writes a user theme's edits; Custom colours are saved as a swatch (saveColours)
     readonly property bool canSave: ThemeBackend.dirty && !ThemeBackend.activeBuiltIn
@@ -168,7 +233,7 @@ QtObject {
         const parts = recording ? [] : takeableParts().filter(p => has.indexOf(p) >= 0 || edited.indexOf(p) >= 0)
         if (parts.length) rows.push({ label: "Take", heading: true, rule: true })
         for (const p of parts) {
-            const take = (part) => () => ThemeBackend.endTakeParts(true, id, [part])
+            const take = (part) => () => whenReady(id, "Taking", () => ThemeBackend.endTakeParts(true, id, [part]))
             // two or more palettes: Colours opens them, its default first
             const palettes = p === "palette" ? ThemeBackend.colourPresetsOf(id) : []
             const row = palettes.length > 1

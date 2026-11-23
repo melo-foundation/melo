@@ -901,7 +901,8 @@ if(Qt6Test_FOUND)
         src/rpc/RpcClient.cpp
         src/rpc/NodeBootstrap.cpp)
     target_include_directories(tst_themeimport PRIVATE src/core src/rpc src/plugins)
-    target_link_libraries(tst_themeimport PRIVATE Qt6::Gui Qt6::Qml Qt6::Test ZLIB::ZLIB)
+    target_link_libraries(tst_themeimport PRIVATE Qt6::Gui Qt6::Qml Qt6::Quick Qt6::Test ZLIB::ZLIB)
+    target_compile_definitions(tst_themeimport PRIVATE MELO_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
     add_test(NAME themeimport COMMAND tst_themeimport)
     set_tests_properties(themeimport PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 

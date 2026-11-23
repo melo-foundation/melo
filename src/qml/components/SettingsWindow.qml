@@ -2282,10 +2282,11 @@ Window {
                            readonly property string themeLabel: "Export theme"
                            onClicked: Portal.saveFile("theme-export", "Export theme",
                                ThemeBackend.activeName + ".melotheme", "Theme", ["*.melotheme"]) }
-                    SBtn { label: !win.themeImportTicket ? "Import"
+                    SBtn { label: AppearanceDraft.readying.length && AppearanceDraft.readyFrom === "import" ? AppearanceDraft.readyLabel
+                                  : !win.themeImportTicket ? "Import"
                                   : ThemeBackend.importTicket === win.themeImportTicket && ThemeBackend.importTotal > 0
                                     ? "Importing… " + ThemeBackend.importDone + "/" + ThemeBackend.importTotal : "Importing…"
-                           enabled: !win.themeImportTicket
+                           enabled: !win.themeImportTicket && !(AppearanceDraft.readying.length && AppearanceDraft.readyFrom === "import")
                            readonly property string themeScope: "settings.theme.import"
                            readonly property string themeLabel: "Import theme"
                            onClicked: Portal.openFile("theme-import", "Import theme",
@@ -3266,7 +3267,7 @@ Window {
             win.themeImportTicket = 0
             win.themeNoticeBad = false
             win.themeNotice = "Imported " + AppearanceDraft.themeName(id)
-            AppearanceDraft.pick(id, winChoice)
+            AppearanceDraft.pick(id, winChoice, null, "import")
         }
         function onImportFailed(ticket, error) {
             if (ticket !== win.themeImportTicket) return
