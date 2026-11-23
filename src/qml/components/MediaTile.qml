@@ -53,10 +53,10 @@ Rectangle {
     onArtFramedChanged: Attach.sync(tile, artFramed, "CardArtEdge.qml", "cardArtEdge")
     Component.onCompleted: {
         if (artFramed) Attach.sync(tile, true, "CardArtEdge.qml", "cardArtEdge")
-        if (dlPrefix.length) Dl.pulse(metaLine, dlPrefix)
+        if (dlPrefix.length) Dl.pulse(tile, dlPrefix)
     }
     // a download under way: the loading pulse behind its line, built only then
-    onDlPrefixChanged: Dl.pulse(metaLine, dlPrefix)
+    onDlPrefixChanged: Dl.pulse(tile, dlPrefix)
     // the edge over the picture, which reaches the card's own edge
     Loader {
         anchors.fill: parent

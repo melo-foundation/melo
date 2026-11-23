@@ -15,6 +15,7 @@
 #include "SettingsStore.h"
 #include "SidecarService.h"
 #include "StartupSound.h"
+#include "melotestbin.h"
 
 // A device list standing in for the sound server; each sink is a fakesink named by its id.
 class FakeSource : public DeviceSource {
@@ -245,7 +246,7 @@ private slots:
         env.insert(QStringLiteral("DBUS_SESSION_BUS_ADDRESS"), QStringLiteral("unix:path=") + dir.path() + "/nobus");
         p.setProcessEnvironment(env);
         p.setProcessChannelMode(QProcess::MergedChannels);
-        p.start(QStringLiteral(MELO_BIN), {});
+        p.start(meloTestBin(QStringLiteral(MELO_BIN)), {});
         QVERIFY(p.waitForStarted(5000));
         const bool exited = p.waitForFinished(15000);
         if (!exited) { p.kill(); p.waitForFinished(); }

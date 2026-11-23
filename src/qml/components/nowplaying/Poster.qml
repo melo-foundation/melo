@@ -795,8 +795,8 @@ Item {
             x: Math.max(0, titleLeft + (parent.titleW - width) / 2 * parent.subCentre)
             width: Math.min(implicitWidth, parent.boxW)
             text: s.np.shownChannel
-            onTextChanged: Dl.pulse(sub, text)
-            Component.onCompleted: if (text.charAt(0) === "\u2193") Dl.pulse(sub, text)
+            onTextChanged: function() { Dl.pulse(sub, sub.text) }
+            Component.onCompleted: if (text.charAt(0) === "\u2060") Dl.pulse(sub, text)
             ink: "textOverArt"
             backdrop: parent.wordBackdrop
             opacity: 0.8

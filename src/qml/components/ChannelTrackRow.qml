@@ -49,10 +49,10 @@ Surface {
     onFacedChanged: Attach.sync(row, faced, "RowFace.qml", "rowFace")
     Component.onCompleted: {
         Attach.sync(row, faced, "RowFace.qml", "rowFace")
-        if (meta.charAt(0) === "\u2193") syncPulse()
+        if (meta.charAt(0) === "\u2060") syncPulse()
     }
     // a download under way: the loading pulse behind the meta line, built only then
-    function syncPulse() { Dl.pulse(metaText, meta); Dl.pulse(cPair.metaItem, meta) }
+    function syncPulse() { Dl.pulse(row, meta) }
     onMetaChanged: syncPulse()
 
     function fmtDur(s) {

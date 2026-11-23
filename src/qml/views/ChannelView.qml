@@ -9,7 +9,7 @@ import "../components/creatorpage.js" as CP
 // which). A shelf's More opens its whole list here, or a playlist in the
 // playlist view. Back walks the creators opened from this page, then leaves.
 // Discography mode swaps the shelves for ChannelDiscography under the same header.
-Item {
+HostedView {
     id: view
     // a container scope: everything on the page
     readonly property string themeScope: "channel"
@@ -199,6 +199,32 @@ Item {
             view.sections = next
             view.syncSections()
         })
+    }
+
+    // ViewHost: the creator on show and the way back; none while a page or a More is up
+    property real restoreY: NaN
+    function snapshot() {
+        if (loading || view.mode !== "page" || !view.ref) return null
+        return ({ cur: { ref: view.ref, creator: view.creator, hdr: view.hdr, about: view.about, raw: view.rawSections,
+                         sections: view.sections }, history: view.history, y: flick.contentY })
+    }
+    function restore(k) {
+        const h = k.cur
+        ++view.gen
+        view.history = k.history
+        view.ref = h.ref; view.creator = h.creator; view.hdr = h.hdr; view.sections = h.sections; view.about = h.about; view.aboutLoading = false; view.rawSections = h.raw
+        view.loading = false; view.error = ""
+        syncSections()
+        view.refreshSub()
+        view.syncDisco()
+        restoreY = k.y
+    }
+    function settle() {
+        if (isNaN(restoreY)) return true
+        if (flick.contentHeight <= 0) return false
+        flick.contentY = Math.min(restoreY, Math.max(0, flick.contentHeight - flick.height))
+        restoreY = NaN
+        return true
     }
 
     function goBack() {

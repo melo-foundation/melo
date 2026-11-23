@@ -44,8 +44,8 @@ Item {
             id: artistLine
             // its download's mark first, the loading pulse behind it while it runs
             text: (PlayerState.hasTrack ? Downloads.prefix(PlayerState.currentTrack.id) : "") + PlayerState.trackChannel
-            onTextChanged: Dl.pulse(artistLine, text)
-            Component.onCompleted: if (text.charAt(0) === "\u2193") Dl.pulse(artistLine, text)
+            onTextChanged: function() { Dl.pulse(artistLine, artistLine.text) }
+            Component.onCompleted: if (text.charAt(0) === "\u2060") Dl.pulse(artistLine, text)
             ink: root.host.inkOr("textDim")
             font { pixelSize: Theme.fs(11); family: Theme.fontFamily; weight: Theme.weightBase }
         }

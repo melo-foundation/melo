@@ -152,7 +152,7 @@ Window {
                     color: Theme.text
                     clip: true
                     font { pixelSize: Theme.fs(11); family: Theme.fontFamily }
-                    onTextChanged: pop.rows = pop.rowsFor(text.trim())
+                    onTextChanged: function() { pop.rows = pop.rowsFor(filterField.text.trim()) }
                     Keys.onEscapePressed: pop.close()
                     Keys.onReturnPressed: pop.firstPick() ? pop.pick(pop.firstPick()) : pop.createNew()
                     Keys.onEnterPressed: pop.firstPick() ? pop.pick(pop.firstPick()) : pop.createNew()

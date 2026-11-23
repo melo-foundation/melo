@@ -141,6 +141,24 @@ MeloWindow {
     onOpenChanged: {
         if (open) drawnOpen = false
         if (recordOpen) remember({ open: open })
+        holdRelease()
+    }
+    // Low: closed for 10 s, the window gives back its surface and graphics; its next open is a first open
+    property bool releaseClosed: false
+    onReleaseClosedChanged: holdRelease()
+    function holdRelease() {
+        if (!open && built && releaseClosed && mapped) releaseTimer.restart()
+        else releaseTimer.stop()
+    }
+    Timer {
+        id: releaseTimer
+        interval: 10000
+        onTriggered: {
+            if (dw.open || !dw.built || !dw.releaseClosed) return
+            dw.built = false
+            dw.settled = false
+            Qt.callLater(() => { if (!dw.visible) WindowCtl.releaseWindow(dw); dw.released() })
+        }
     }
     function hide() {
         if (!open) return

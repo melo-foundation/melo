@@ -150,6 +150,30 @@ void ThumbImageProvider::trim() {
     }
 }
 
+qint64 ThumbImageProvider::dropUnused(const QSet<QString>& keepUrls, qint64 keepBytes) {
+    QMutexLocker lock(&mutex_);
+    qint64 freed = 0, kept = 0;
+    QList<QString> stay;
+    stay.reserve(lru_.size());
+    for (const QString& key : std::as_const(lru_)) {   // most recently used first
+        const QImage& img = cache_[key];
+        const qint64 cost = costOf(img);
+        const QString url = key.left(key.lastIndexOf(QLatin1Char('|')));
+        const bool shown = !img.isDetached();          // an Image holds it too
+        const bool library = keepUrls.contains(url) && kept + cost <= keepBytes;
+        if (shown || library) {
+            if (library && !shown) kept += cost;
+            stay.append(key);
+            continue;
+        }
+        freed += cost;
+        bytes_ -= cost;
+        cache_.remove(key);
+    }
+    lru_ = stay;
+    return freed;
+}
+
 ThumbImageProvider::Stats ThumbImageProvider::stats() const {
     QMutexLocker lock(&mutex_);
     return Stats{hits_, misses_, bytes_, static_cast<int>(cache_.size())};

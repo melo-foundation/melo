@@ -11,8 +11,11 @@
 #include <QHash>
 #include <QImage>
 #include <QList>
+#include <QSet>
 #include <QMutex>
+#include <QObject>
 #include <QQuickAsyncImageProvider>
+#include <QStringList>
 #include <QSize>
 #include <QString>
 
@@ -38,6 +41,11 @@ public:
 
     QNetworkAccessManager* nam();
 
+    // Drops what only this cache holds: every frame no Image is showing, except the
+    // library's own (keepUrls), of which the most recently shown keepBytes stay; nothing
+    // an Image still shows is touched. Returns the bytes let go.
+    qint64 dropUnused(const QSet<QString>& keepUrls, qint64 keepBytes);
+
 private:
     void trim();
 
@@ -50,4 +58,23 @@ private:
     mutable qint64 hits_ = 0;
     mutable qint64 misses_ = 0;
     QNetworkAccessManager* nam_ = nullptr;
+};
+
+// ThumbImageProvider for QML, as the ThumbCache context property: the engine owns the
+// provider, so this holds a plain pointer and lives no longer than the engine.
+class ThumbCache : public QObject {
+    Q_OBJECT
+public:
+    // the library's own thumbnails are kept up to this many bytes
+    static constexpr qint64 kLibraryBytes = 24LL * 1024 * 1024;
+    ThumbCache(ThumbImageProvider* provider, QObject* parent) : QObject(parent), p_(provider) {}
+    // what only the cache held, less the library's: MB let go
+    Q_INVOKABLE double dropUnused(const QStringList& libraryUrls) {
+        const QSet<QString> keep(libraryUrls.cbegin(), libraryUrls.cend());
+        return p_ ? p_->dropUnused(keep, kLibraryBytes) / 1048576.0 : 0.0;
+    }
+    Q_INVOKABLE double megabytes() const { return p_ ? p_->stats().bytes / 1048576.0 : 0.0; }
+
+private:
+    ThumbImageProvider* p_;
 };

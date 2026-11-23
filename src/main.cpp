@@ -969,9 +969,9 @@ int main(int argc, char** argv) {
     qml.setNetworkAccessManagerFactory(&meloNamFactory);
     // Decoded once: see ThumbImageProvider. Inert until QML asks for
     // image://thumb/<url>, so adding it changes nothing on its own.
-    qml.addImageProvider(QString::fromLatin1(ThumbImageProvider::kProviderId),
-                         new ThumbImageProvider(meloConfigDir()
-                                                + QStringLiteral("/httpcache")));
+    auto* thumbs = new ThumbImageProvider(meloConfigDir() + QStringLiteral("/httpcache"));
+    qml.addImageProvider(QString::fromLatin1(ThumbImageProvider::kProviderId), thumbs);
+    qml.rootContext()->setContextProperty("ThumbCache", new ThumbCache(thumbs, &qml));
     qml.addImageProvider(QString::fromLatin1(PreviewStore::kProviderId), new PreviewImageProvider(&previewStore));
     qml.addImageProvider(QString::fromLatin1(AnimatedImages::kProviderId), new AnimatedImageProvider(&animatedImages));
 #ifdef MELO_EXTRA_STARTUP

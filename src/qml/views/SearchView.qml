@@ -8,7 +8,7 @@ import "../components/downloads.js" as Dl
 
 // Search results: list / grid / compact layouts under a header of Back, the
 // source chips and the LayoutToggle. Model injected from Main.
-Item {
+HostedView {
     id: view
     // a container scope: everything on the page
     readonly property string themeScope: "search"
@@ -27,6 +27,20 @@ Item {
     // contentY per filter, so a chip and back returns to where it was
     property var scrollMemo: ({})
     function resetScroll() { scrollMemo = {} }
+    // ViewHost: the chip and the place; the results live in Main's model
+    property bool restoring: false
+    property real restoreY: NaN
+    function snapshot() { const v = layout === "grid" ? grid : list
+                          return ({ filter: sourceFilter, memo: scrollMemo, y: v.contentY - v.originY }) }
+    function restore(k) { restoring = true; sourceFilter = k.filter; restoring = false; scrollMemo = k.memo; restoreY = k.y }
+    function settle() {
+        if (isNaN(restoreY)) return true
+        const v = layout === "grid" ? grid : list
+        if (v.count > 0 && v.contentHeight <= 0) return false
+        v.contentY = v.originY + Math.min(restoreY, Math.max(0, v.contentHeight - v.height))
+        restoreY = NaN
+        return true
+    }
     function pickFilter(id) {
         if (id === sourceFilter) return
         const v = layout === "grid" ? grid : list
@@ -271,8 +285,8 @@ Item {
                                    placeholderWidth: Theme.sp(180 + ((row.index * 53) % 260)); barHeight: 13
                                    font { pixelSize: Theme.fs(13); weight: Theme.weightMedium; family: Theme.fontFamily } }
                     SkeletonText { id: sMeta; width: parent.width
-                                   onTextChanged: Dl.pulse(sMeta, text)
-                                   Component.onCompleted: if (text.charAt(0) === "\u2193") Dl.pulse(sMeta, text)
+                                   onTextChanged: function() { Dl.pulse(row, sMeta.text) }
+                                   Component.onCompleted: if (text.charAt(0) === "\u2060") Dl.pulse(row, text)
                                    // views and age come down with every result
                                    text: (row.model.isPlaylist ? "" : Downloads.prefix(row.model.vid)) + row.model.channel
                                          + SkeletonModel.albumPart(row.model)
@@ -344,8 +358,8 @@ Item {
                           : Downloads.prefix(row.model.vid) + row.model.channel
                             + SkeletonModel.albumPart(row.model)
                             + (row.model.duration > 0 ? " · " + view.fmtDur(row.model.duration) : "")
-                    onTextChanged: Dl.pulse(cMeta, text)
-                    Component.onCompleted: if (text.charAt(0) === "\u2193") Dl.pulse(cMeta, text)
+                    onTextChanged: function() { Dl.pulse(row, cMeta.text) }
+                    Component.onCompleted: if (text.charAt(0) === "\u2060") Dl.pulse(row, text)
                     ink: "textDim"
                     hoverSource: ma
                     loading: row.model.placeholder === true

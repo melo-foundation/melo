@@ -430,8 +430,8 @@ Rectangle {
                             ScrollText {
                                 id: qMeta
                                 width: parent.width
-                                onTextChanged: Dl.pulse(qMeta, text)
-                                Component.onCompleted: if (text.charAt(0) === "\u2193") Dl.pulse(qMeta, text)
+                                onTextChanged: function() { Dl.pulse(row, qMeta.text) }
+                                Component.onCompleted: if (text.charAt(0) === "\u2060") Dl.pulse(row, text)
                                 text: Downloads.prefix(row.model.trackId) + row.model.channel
                                       + (row.model.duration > 0 ? " · " + panel.fmtDur(row.model.duration) : "")
                                 ink: Theme.selInk("textDim", row.sel)

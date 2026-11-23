@@ -10,6 +10,7 @@
 #include <QtTest>
 
 #include "../../src/core/SelfLaunch.h"
+#include "melotestbin.h"
 
 // `melo --splash` (Splash.h): up until melo says its window shows, or melo is
 // gone, and never longer.
@@ -51,14 +52,14 @@ class TstSplash : public QObject {
         // offscreen, Qt Quick renders only when told to use the RHI
         if (gpu) { e.insert(QStringLiteral("QT_QUICK_BACKEND"), QStringLiteral("rhi")); e.insert(QStringLiteral("QSG_RHI_BACKEND"), QStringLiteral("opengl")); }
         p.setProcessEnvironment(e);
-        p.start(QStringLiteral(MELO_BIN), {QStringLiteral("--splash"), QStringLiteral("--first=") + out});
+        p.start(meloTestBin(QStringLiteral(MELO_BIN)), {QStringLiteral("--splash"), QStringLiteral("--first=") + out});
         if (!p.waitForFinished(60000)) { p.kill(); p.waitForFinished(); return {}; }
         err_ = QString::fromUtf8(p.readAllStandardError());
         return QImage(out).convertToFormat(QImage::Format_ARGB32);
     }
     void startSplash(QProcess& p) {
         p.setProcessEnvironment(env());
-        p.start(QStringLiteral(MELO_BIN), {QStringLiteral("--splash")});
+        p.start(meloTestBin(QStringLiteral(MELO_BIN)), {QStringLiteral("--splash")});
         QVERIFY(p.waitForStarted(5000));
     }
 

@@ -9,9 +9,9 @@ TestCase {
     function test_an_audio_download_from_queued_to_done() {
         let st = D.withState(D.empty(), { videoId: "a", kind: "audio", state: "queued", progress: 0 })
         compare(D.mark(st, "a"), "active")
-        compare(D.prefix(st, "a"), "↓ queued · ")
+        compare(D.prefix(st, "a"), "\u2060", "a download under way is no words")
         st = D.withState(st, { videoId: "a", kind: "audio", state: "active", progress: 0.426 })
-        compare(D.prefix(st, "a"), "↓ 42% · ")
+        compare(D.prefix(st, "a"), "\u2060")
         st = D.withState(st, { videoId: "a", kind: "audio", state: "done", progress: 1 })
         compare(D.mark(st, "a"), "audio")
         compare(D.prefix(st, "a"), "", "downloaded is no words")
@@ -19,7 +19,7 @@ TestCase {
 
     function test_a_video_download_shows_its_audio_step_as_the_video() {
         let st = D.withState(D.empty(), { videoId: "v", kind: "video", state: "active", progress: 0.1 })
-        compare(D.prefix(st, "v"), "↓ video 10% · ")
+        compare(D.prefix(st, "v"), "\u2060")
         st = D.withState(st, { videoId: "v", kind: "video", state: "done", progress: 1 })
         compare(D.mark(st, "v"), "video")
         compare(D.prefix(st, "v"), "")
@@ -32,6 +32,13 @@ TestCase {
         st = D.withState(st, { videoId: "a", kind: "video", state: "failed", progress: 0.5 })
         compare(D.mark(st, "a"), "audio")
         compare(D.prefix(st, "a"), "", "downloaded is no words")
+    }
+
+    // an imported file is in the library's folder, not downloaded from YouTube
+    function test_a_local_import_has_no_mark() {
+        const st = D.withSnapshot({ active: [], audio: ["local-1"], video: ["local-1"] })
+        compare(D.mark(st, "local-1"), "")
+        compare(D.prefix(st, "local-1"), "")
     }
 
     function test_a_snapshot_and_nothing() {

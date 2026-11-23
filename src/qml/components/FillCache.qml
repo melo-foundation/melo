@@ -55,18 +55,18 @@ Item {
         const e = entries[key]
         if (!e || e.refs <= 0) return
         e.refs -= 1
-        if (e.refs === 0) e.idle = Date.now()
+        if (e.refs === 0) { e.idle = Date.now(); sweepLater.restart() }
     }
+    // once after the last release: a theme without the shape asks for nothing new,
+    // and its masks and fields would stay for good
+    Timer { id: sweepLater; interval: cache.grace + 500; onTriggered: cache.sweep() }
 
     // A grace before it goes. A scrolled list destroys the delegate that
     // leaves the viewport and builds one the same shape at the other end in
     // the same frame; evicting on the release would rebuild the mask and the
     // field for every row that passes.
     readonly property int grace: 2000
-    // Swept when a shape is taken, not on a timer that would wake the render thread
-    // over a still window. Known limit: an unrequested shape is held until the next
-    // new one, bounded by the window's distinct surface sizes; add a clock if a theme
-    // ever generates shapes without end.
+    // Swept when a shape is taken, and once after the last release.
     function sweep() {
         const now = Date.now()
         for (const k in entries) {

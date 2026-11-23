@@ -38,31 +38,37 @@ function withSnapshot(snap) {
 
 // "" | "active" | "video" | "audio": a download under way wins, then the most downloaded
 function mark(st, id) {
-    if (!id) return ""
+    // an imported file is the library's own, not a download
+    if (!id || String(id).startsWith("local-")) return ""
     if (st.active[id]) return "active"
     if (st.video[id]) return "video"
     if (st.audio[id]) return "audio"
     return ""
 }
 
-function percent(p) { return Math.floor(Math.max(0, Math.min(1, p)) * 100) + "%" }
-
-// the start of a track's meta line, wherever it shows: Spotify and YouTube Music
-// mark a download beside the subtitle, a ring while it runs and a check once done
-function prefix(st, id) {
-    const m = mark(st, id)
-    if (m === "active") {
-        const a = st.active[id]
-        return "↓ " + (a.kind === "video" ? "video " : "") + (a.state === "queued" ? "queued" : percent(a.progress)) + " · "
-    }
-    if (m === "video") return "✓ video · "
-    if (m === "audio") return "✓ "
-    return ""
+// A downloaded track's delete entries, audio then video, in its menu: [{ label, act }]. None
+// while a download of it runs. `del(kind, id)` deletes the file and keeps the track.
+function deleteEntries(st, id, del) {
+    if (!id || String(id).startsWith("local-") || st.active[id]) return []
+    const out = []
+    if (st.audio[id]) out.push({ label: "Delete downloaded audio", act: () => del("audio", id) })
+    if (st.video[id]) out.push({ label: "Delete downloaded video", act: () => del("video", id) })
+    return out
 }
 
-// A meta line that starts with a download under way gets the loading pulse behind
-// it; the pulse is built then and gone after, so a line with none pays nothing.
+// A download under way is no words at all: the item shimmers (DownloadShimmer). The
+// line only carries this invisible mark (U+2060, zero width), so the shimmer can follow it.
+const ACTIVE = "\u2060"
+
+// the start of a track's meta line, wherever it shows: the mark while it downloads, else nothing
+function prefix(st, id) { return mark(st, id) === "active" ? ACTIVE : "" }
+
+// `host`, the card or row whose line is `text`, shimmers while its download runs; the
+// overlay is built then and gone after, so an item with none pays nothing.
 function pulse(host, text) {
     if (!host) return
-    Attach.sync(host, String(text || "").charAt(0) === "\u2193", "DownloadPulse.qml", "dlPulse")
+    Attach.sync(host, String(text || "").charAt(0) === ACTIVE, "DownloadShimmer.qml", "dlShimmer")
 }
+
+// the corner radius of the card or row a shimmer covers; a plain Item has none
+function cornerOf(item) { return item && item.radius ? item.radius : 0 }

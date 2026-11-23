@@ -12,7 +12,7 @@ import "../components/downloads.js" as Dl
 // compact rows, newest first, new ones marked. Groups and seen state are
 // Subscriptions.reader's (local, per identity). Narrow, the left pane folds
 // into a menu on the header; the header's sidebar button folds it at any width.
-Item {
+HostedView {
     id: view
     // a container scope: everything on the page
     readonly property string themeScope: "subs"
@@ -45,6 +45,18 @@ Item {
     property var settings: typeof Settings !== "undefined" ? Settings : null
     // folded by hand at any width, or by a window too narrow for the pane
     property bool paneFolded: false
+    // ViewHost: the fold and the place; the feed lives in Subscriptions
+    property real restoreY: NaN
+    function snapshot() { return ({ folded: paneFolded, y: (layout === "grid" ? cardGrid : list).contentY }) }
+    function restore(k) { paneFolded = k.folded; restoreY = k.y }
+    function settle() {
+        if (isNaN(restoreY)) return true
+        const v = layout === "grid" ? cardGrid : list
+        if (v.count > 0 && v.contentHeight <= 0) return false
+        v.contentY = Math.max(v.originY, Math.min(restoreY, v.originY + v.contentHeight - v.height))
+        restoreY = NaN
+        return true
+    }
     function readFold() { paneFolded = !!settings && settings.uiGet("subsPaneFolded", false) === true }
     function setFolded(on) { paneFolded = on; if (settings) settings.uiSet("subsPaneFolded", on) }
     Component.onCompleted: readFold()
@@ -836,8 +848,8 @@ Item {
                         width: Math.max(0, parent.width - x)
                         elide: Text.ElideRight
                         text: Downloads.prefix(row.model.videoId) + row.model.channel + " · " + SF.age(row.model.publishedAt, view.now)
-                        onTextChanged: Dl.pulse(rowMeta, text)
-                        Component.onCompleted: if (text.charAt(0) === "\u2193") Dl.pulse(rowMeta, text)
+                        onTextChanged: function(text) { Dl.pulse(row, text) }
+                        Component.onCompleted: if (text.charAt(0) === "\u2060") Dl.pulse(row, text)
                         ink: "textDim"
                         font { pixelSize: Theme.fs(11); family: Theme.fontFamily }
                     }

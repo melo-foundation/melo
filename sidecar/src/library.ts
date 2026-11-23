@@ -32,6 +32,8 @@ export interface LibraryTrack {
   artists?: string[];
   /** When the channel backfill had its answer for this entry (found or gone); never asked again. */
   channelChecked?: number;
+  /** The audio is a file the person chose (Replace…), not a download. */
+  ownFile?: boolean;
   /** The downloaded picture, in <downloadPath>/video/. */
   videoFile?: string;
   /** A video file the person linked; played in place of YouTube's, never copied. */
@@ -263,8 +265,10 @@ function report(s: DownloadState): void {
 export function downloadsNow(): { active: DownloadState[]; audio: string[]; video: string[] } {
   return {
     active: [...downloading.values()],
-    audio: library.tracks.filter((t) => t.downloaded).map((t) => t.id),
-    video: library.tracks.filter((t) => t.videoFile).map((t) => t.id),
+    // an import's file, or a file the person chose for a track, sits in the download folder,
+    // but it was never downloaded
+    audio: library.tracks.filter((t) => t.downloaded && !t.ownFile && !t.id.startsWith("local-")).map((t) => t.id),
+    video: library.tracks.filter((t) => t.videoFile && !t.id.startsWith("local-")).map((t) => t.id),
   };
 }
 
@@ -345,6 +349,7 @@ async function doDownload(videoId: string, attempts: DownloadAttempts, s?: Downl
 
   try {
     // the extension is yt-dlp's choice
+    delete track.ownFile;
     track.fileName = await viaClients(videoId, attempts, [
         "-f", AUDIO_FORMAT,
         "-o", join(downloadPath, `${videoId}.%(ext)s`),
@@ -736,6 +741,7 @@ export function replaceFile(id: string, path: string): { ok: boolean; error?: st
   }
   t.fileName = dest;
   t.downloaded = true;
+  t.ownFile = true;
   saveLibrary();
   return { ok: true };
 }

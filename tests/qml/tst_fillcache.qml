@@ -65,11 +65,9 @@ Item {
             c.release(scene.key)
             verify(c.entries[scene.key] !== undefined, "and a grace after the last one lets go")
             wait(2200)
-            verify(c.entries[scene.key] !== undefined, "nothing sweeps on a clock")
-            // ...and the sweep is the next shape asked for
-            c.mask("m:33:33:0:0:0:0", ({ width: 33, height: 33 }))
-            verify(c.entries[scene.key] === undefined, "then it goes")
-            c.release("m:33:33:0:0:0:0")
+            verify(c.entries[scene.key] !== undefined, "held through the grace")
+            // ...and swept once after it, with no new shape asked for (a theme that drew it is gone)
+            tryVerify(() => c.entries[scene.key] === undefined, 1500, "then it goes")
         }
 
         // A different shape is a different item, which is the whole of the key.

@@ -12,7 +12,7 @@ import "../components/downloads.js" as Dl
 // Playlist page: back + title + Save [& Download] /
 // Sync header, indexed track rows in the shared layouts. Row click: RD mixes
 // start radio at that index; normal playlists queue from that index.
-Item {
+HostedView {
     id: view
     // a container scope: everything on the page
     readonly property string themeScope: "playlist"
@@ -174,6 +174,31 @@ Item {
     // album: { browseId, artist, kind, year } for a YouTube Music album, which
     // loads whole from its own page; id stays its playlist, for Save and Sync
     property var openArgs: null   // the last open, for Try again
+    // ViewHost: the list as it was, rows and all; none while a page of it is on its way
+    property real restoreY: NaN
+    function snapshot() {
+        if (loading || fetchingMore || syncing) return null
+        const rows = []
+        for (let i = 0; i < plModel.count; i++) rows.push(JSON.parse(JSON.stringify(plModel.get(i))))
+        return ({ openArgs: openArgs, id: playlistId, title: playlistTitle, subtitle: playlistSubtitle,
+                  rows: rows.filter((r) => r.placeholder !== true), cursor: listCursor, error: plError,
+                  errorSync: plErrorSync, y: (layout === "grid" ? grid : list).contentY })
+    }
+    function restore(k) {
+        openArgs = k.openArgs; playlistId = k.id; playlistTitle = k.title; playlistSubtitle = k.subtitle
+        listCursor = k.cursor; plError = k.error; plErrorSync = k.errorSync
+        plModel.clear()
+        for (const r of k.rows) plModel.append(r)
+        restoreY = k.y
+    }
+    function settle() {
+        if (isNaN(restoreY)) return true
+        const v = layout === "grid" ? grid : list
+        if (v.count > 0 && v.contentHeight <= 0) return false
+        v.contentY = Math.max(v.originY, Math.min(restoreY, v.originY + v.contentHeight - v.height))
+        restoreY = NaN
+        return true
+    }
     function open(id, title, initialTracks, album) {
         openArgs = [id, title, album]
         openedAt = Date.now()
@@ -556,8 +581,8 @@ Item {
                                    placeholderWidth: Theme.sp(180 + ((row.index * 53) % 260)); barHeight: 13
                                    font { pixelSize: Theme.fs(13); weight: Theme.weightMedium; family: Theme.fontFamily } }
                     SkeletonText { id: pMeta; width: parent.width
-                                   onTextChanged: Dl.pulse(pMeta, text)
-                                   Component.onCompleted: if (text.charAt(0) === "\u2193") Dl.pulse(pMeta, text)
+                                   onTextChanged: function() { Dl.pulse(row, pMeta.text) }
+                                   Component.onCompleted: if (text.charAt(0) === "\u2060") Dl.pulse(row, text)
                                    // views and age arrive with every row
                                    text: Downloads.prefix(row.model.vid) + row.model.channel
                                          + (row.model.views ? " · " + row.model.views : "")
@@ -605,8 +630,8 @@ Item {
                     width: Math.max(0, parent.width - 22 - parent.spacing * 2 - pcTitle.width)
                     text: Downloads.prefix(row.model.vid) + row.model.channel
                           + (row.model.duration > 0 ? " · " + view.fmtDur(row.model.duration) : "")
-                    onTextChanged: Dl.pulse(pcMeta, text)
-                    Component.onCompleted: if (text.charAt(0) === "\u2193") Dl.pulse(pcMeta, text)
+                    onTextChanged: function() { Dl.pulse(row, pcMeta.text) }
+                    Component.onCompleted: if (text.charAt(0) === "\u2060") Dl.pulse(row, text)
                     ink: Theme.selInk("textDim", row.active)
                     hoverSource: ma
                     loading: row.model.placeholder === true

@@ -245,7 +245,7 @@ Window {
         if (ready) applyBlur()
         applySizeStep()
         recordLayout()
-        if (afterMaximized && visibility === Window.Maximized) runAfterMaximized()
+        if (afterMaximized && root.visibility === Window.Maximized) runAfterMaximized()
     }
     property bool alwaysOnTop: false
     // the modes where melo sets the state itself and so can show it
@@ -466,7 +466,7 @@ Window {
     }
     function applySavedSettings() {
         root.trackLayout = Settings.uiGet("library-layout", "grid")
-        channelView.pageMode = Settings.uiGet("channel-mode", "page") === "discography" ? "discography" : "page"
+        if (channelView) channelView.pageMode = Settings.uiGet("channel-mode", "page") === "discography" ? "discography" : "page"
         root.refreshShortcuts()
         root.miniPanelH = Number(Settings.uiGet("miniPanelHeight", 400))
         root.readWindowSettings()
@@ -480,7 +480,7 @@ Window {
         WindowCtl.watchPopupWindows(true, plan.mini && !root.firstFrameShown)
         if (plan.mini) root.applyWindowOpacity()
         root.miniPopupVideo = Settings.uiGet("miniPopupVideo", false) === true
-        if (npLoader.item) npLoader.item.showVideo = Settings.uiGet("npVideo", false) === true
+        if (root.npItem) root.npItem.showVideo = Settings.uiGet("npVideo", false) === true
         root.readVideoFit()
         PlayerState.videoWanted = root.videoWanted
         // restore last window size (saved on resize, debounced)
@@ -1067,6 +1067,147 @@ Window {
     // the visualizer in its window, unless it is on its way back under the bar
     readonly property bool vizInVisWin: visWin !== null && visWin.open && !(popupSwap === -1 && swapWin === visWin)
     readonly property bool vizInPopup: miniVisWanted && miniQueueShown && !popupVideoMode
+    // the visualizer is on screen: the full view, its window or the mini popup
+    readonly property bool vizShowing: !vizSlotFilled && ((PlayerState.view === 4 && !miniPlayer) || vizInVisWin || vizInPopup)
+    // The page on screen: the one asked for, once it is whole. Only Low ever waits, for a
+    // page it gave back and is building again unseen (at most half a second).
+    property int shownView: PlayerState.view
+    readonly property var homeView: homeHost.item
+    readonly property var libView: libHost.item
+    readonly property var searchView: searchHost.item
+    readonly property var subsView: subsHost.item
+    readonly property var playlistView: playlistHost.item
+    readonly property var channelView: channelHost.item
+    // a page about to be used: built now, from what it left if it was given back
+    function ensureView(host) { host.built = true; return host.item }
+    function hostOf(v) {
+        return ({ 0: homeHost, 1: libHost, 2: searchHost, 3: playlistHost, 5: npLoader, 6: subsHost, 7: channelHost })[v] || null
+    }
+    // A page given back on Low takes the thumbnails only it was showing: the cache keeps
+    // what another page shows and the library's own, up to its cap.
+    Connections { target: homeHost; function onReleased() { pageThumbs.restart() } }
+    Connections { target: libHost; function onReleased() { pageThumbs.restart() } }
+    Connections { target: searchHost; function onReleased() { pageThumbs.restart() } }
+    Connections { target: subsHost; function onReleased() { pageThumbs.restart() } }
+    Connections { target: playlistHost; function onReleased() { pageThumbs.restart() } }
+    Connections { target: channelHost; function onReleased() { pageThumbs.restart() } }
+    Timer {
+        id: pageThumbs
+        interval: 1000
+        onTriggered: {
+            if (typeof ThumbCache === "undefined") return
+            const urls = []
+            for (const t of Library.allTracks()) if (t.thumbnail) urls.push(String(t.thumbnail))
+            ThumbCache.dropUnused(urls)
+            WindowCtl.trimMemory()
+        }
+    }
+    function showWhenWhole() {
+        const h = hostOf(PlayerState.view)
+        if (!h || h.whole()) { wholeWait.stop(); shownView = PlayerState.view; return }
+        wholeWait.waited = 0
+        wholeWait.restart()
+    }
+    Connections { target: PlayerState; function onViewChanged() { root.showWhenWhole() } }
+    // On Low the main window's page is given back after 10 min in the mini player, the same
+    // idle the PO-token minter waits; the window stays mapped (docs/mini-player-windowing.md).
+    // A switch back builds it unseen and flips once it is whole (flipWhenFramed).
+    property bool mainParked: false
+    function syncMainPark() {
+        if (GridUi.memory === "low" && miniPlayer && !toggling) { if (!mainParked) mainParkTimer.restart() }
+        else { mainParkTimer.stop(); mainParked = false }
+    }
+    Connections { target: root; function onMiniPlayerChanged() { root.syncMainPark() } }
+    Connections { target: GridUi; function onMemoryChanged() { root.syncMainPark() } }
+    Timer {
+        id: mainParkTimer
+        interval: 600000
+        onTriggered: if (GridUi.memory === "low" && root.miniPlayer && !root.toggling && PlayerState.view !== 5) root.mainParked = true
+    }
+    // the incoming window's content is whole: on Low a page given back is built again unseen first
+    function incomingWhole() {
+        if (!miniPlayer || GridUi.memory !== "low") return true
+        const h = hostOf(PlayerState.view)
+        return !h || h === npLoader || h.whole()
+    }
+
+    // The main window's queue panel. Bound means INSTEAD OF: melo's queue and a plugin's
+    // cannot both have the right-hand strip. On Low it is built when it opens, laid out
+    // unseen until its rows and thumbnails are in (at most 500 ms), and given back once
+    // it has been hidden for 10 s.
+    readonly property bool queuePanelWanted: !queueSlotFilled && PlayerState.showPanel && PlayerState.hasTrack
+    readonly property var queuePanel: queuePanelLoader.item
+    property bool queuePanelBuilt: GridUi.memory !== "low"
+    property bool queuePanelReady: GridUi.memory !== "low"
+    readonly property bool queuePanelShown: queuePanelWanted && queuePanelReady
+    function syncQueuePanel() {
+        if (GridUi.memory !== "low") { queuePanelRelease.stop(); queuePanelWait.stop(); queuePanelBuilt = true; queuePanelReady = true; return }
+        if (!queuePanelWanted) { queuePanelWait.stop(); queuePanelRelease.restart(); return }
+        queuePanelRelease.stop()
+        if (queuePanelReady && queuePanelBuilt) return
+        queuePanelBuilt = true
+        queuePanelWait.waited = 0
+        queuePanelWait.restart()
+    }
+    onQueuePanelWantedChanged: syncQueuePanel()
+    // Low: the pointer on a bar key builds what it opens unseen; unopened, it goes again after 10 s
+    function keyIntent(key) {
+        if (GridUi.memory !== "low") return
+        if (key === "queue" && !miniPlayer && !queuePanelBuilt) { queuePanelBuilt = true; queuePanelRelease.restart() }
+        if (key === "eq" && !eqLoader.active) { eqLoader.active = true; eqWarmRelease.restart() }
+    }
+    Timer { id: eqWarmRelease; interval: 10000; onTriggered: if (GridUi.memory === "low" && eqLoader.item && !eqLoader.item.visible) root.releaseWindow(eqLoader) }
+    Connections { target: GridUi; function onMemoryChanged() { root.syncQueuePanel() } }
+    Timer {
+        id: queuePanelWait
+        interval: 16; repeat: true
+        property int waited: 0
+        onTriggered: {
+            waited += interval
+            const p = root.queuePanel
+            if ((p && p.settled()) || waited >= 500) { stop(); root.queuePanelReady = true }
+        }
+    }
+    Timer {
+        id: queuePanelRelease
+        interval: 10000
+        onTriggered: if (GridUi.memory === "low" && !root.queuePanelWanted) {
+            root.queuePanelReady = false
+            root.queuePanelBuilt = false
+            WindowCtl.trimMemory()
+        }
+    }
+    Timer {
+        id: wholeWait
+        interval: 16; repeat: true
+        property int waited: 0
+        onTriggered: {
+            const h = root.hostOf(PlayerState.view)
+            waited += interval
+            if (!h || h.whole() || waited >= 500) { stop(); root.shownView = PlayerState.view }
+        }
+    }
+    // a video on screen in the main window's Now Playing
+    readonly property bool npVideoShown: PlayerState.view === 5 && !miniPlayer && !!npItem && npItem.videoShown
+    // the visualizer's preset and history, kept while Low has it given back
+    property var vizKept: null
+    // projectM (56 MB of VRAM at 4K): built ahead on Smooth, at its first show and kept on Balanced,
+    // at each show and given back 10 s after closing on Low; a level change applies at once
+    property bool vizBuilt: false
+    property bool vizShownOnce: false
+    function syncViz() {
+        if (vizShowing) vizShownOnce = true
+        if (vizShowing || GridUi.memory === "smooth") { vizRelease.stop(); vizBuilt = true }
+        else if (GridUi.memory === "low" && vizBuilt) vizRelease.restart()
+        else { vizRelease.stop(); if (vizBuilt && !vizShownOnce) vizBuilt = false }
+    }
+    onVizShowingChanged: syncViz()
+    Connections { target: GridUi; function onMemoryChanged() { root.syncViz(); memorySettle.restart() } }
+    // A theme switch or a level change leaves the old trees to the collector and freed pages
+    // in malloc's arenas: once things are quiet, a collection and a trim give them back.
+    Connections { target: ThemeBackend; function onThemeChanged() { memorySettle.restart() } }
+    Timer { id: memorySettle; interval: 3000; onTriggered: { gc(); WindowCtl.trimMemory() } }
+    Timer { id: vizRelease; interval: 10000; onTriggered: if (!root.vizShowing && GridUi.memory === "low") root.vizBuilt = false }
 
     // a window by its shortcut: closed, or opened (that kind detached); one the
     // attached popup is showing comes off it in place
@@ -1220,7 +1361,7 @@ Window {
     // the saved choice stays; without video support the popup shows the visualizer
     readonly property bool popupVideoMode: miniPopupVideo && PlayerState.videoSupported
     readonly property bool videoWanted: VideoWanted.wanted(PlayerState.view, root.miniPlayer,
-        npLoader.item ? npLoader.item.showVideo : false,
+        root.npItem ? root.npItem.showVideo : false,
         root.miniVisWanted, root.miniQueueShown, root.popupVideoMode,
         root.toggling && root.miniPlayer) || (videoWin !== null && videoWin.open)
     onVideoWantedChanged: PlayerState.videoWanted = videoWanted
@@ -1888,6 +2029,7 @@ Window {
     DetachedWindow {
         id: queueWin
         kind: "queue"
+        releaseClosed: GridUi.memory === "low"
         failShown: root.failHost === kind
         failChoices: root.failBrowsers
         failBusy: root.failChecking
@@ -1906,6 +2048,7 @@ Window {
     DetachedWindow {
         id: visWin
         kind: "vis"
+        releaseClosed: GridUi.memory === "low"
         onHoveredChanged: if (hovered && PlayerState.videoSupported) root.prepareWindow("video")
         failShown: root.failHost === kind
         failChoices: root.failBrowsers
@@ -1950,6 +2093,8 @@ Window {
     DetachedWindow {
         id: videoWin
         kind: "video"
+        // kept while a video plays in the main window's Now Playing
+        releaseClosed: GridUi.memory === "low" && !root.npVideoShown
         onHoveredChanged: if (hovered && MELO_HAS_GL) root.prepareWindow("vis")
         failShown: root.failHost === kind
         failChoices: root.failBrowsers
@@ -2343,7 +2488,7 @@ Window {
         onVisToggle: CommandMap.invoke("toggleVisualizer")
         onEqToggle: CommandMap.invoke("toggleEq")
         onDragStarted: root.holdFadeForDrag()
-        onNeutralClick: if (PlayerState.view === 5 && npLoader.item && npLoader.item.videoShown) npLoader.item.toggleOverlay()
+        onNeutralClick: if (PlayerState.view === 5 && root.npItem && root.npItem.videoShown) root.npItem.toggleOverlay()
     }
 
     // The arranger, over the bar while arranging. Built on first use, since Qt
@@ -2512,7 +2657,7 @@ Window {
     }
     // the view the bar draws for: the now-playing view once its page has
     // been drawn — Qt's frameSwapped after it turned visible — any other at once
-    readonly property int barView: PlayerState.view === 5 && !(npLoader.item && npLoader.item.onScreen) ? root.lastOtherView : PlayerState.view
+    readonly property int barView: PlayerState.view === 5 && !(root.npItem && root.npItem.onScreen) ? root.lastOtherView : PlayerState.view
     property int lastOtherView: PlayerState.view === 5 ? 1 : PlayerState.view
     Connections { target: PlayerState; function onViewChanged() { if (PlayerState.view !== 5) root.lastOtherView = PlayerState.view } }
 
@@ -2814,7 +2959,7 @@ Window {
                     // The search box filters the library live. Synced on EVERY
                     // change (not just while on the Library view) — clearing
                     // the text from another view must clear the filter too.
-                    onTextChanged: Library.filter = text
+                    onTextChanged: function() { Library.filter = searchInput.text }
                     InkText {
                         anchors.verticalCenter: parent.verticalCenter
                         visible: !searchInput.text.length && !searchInput.activeFocus
@@ -2976,7 +3121,8 @@ Window {
                 // machine without OpenGL 3.3 never builds it.
                 Loader {
                     id: vizLoader
-                    active: MELO_HAS_GL
+                    Component.onCompleted: root.syncViz()
+                    active: MELO_HAS_GL && root.vizBuilt
                     sourceComponent: Visualizer {
                         id: viz
                         parent: root.vizInVisWin ? visSlot : root.vizInPopup ? miniVisSlot : vizSlot
@@ -3015,6 +3161,7 @@ Window {
                                 if (presetHistory.length > 128) presetHistory.shift()
                             }
                             lastPresetSeen = currentPreset
+                            root.vizKept = { preset: currentPreset, index: presetNames.indexOf(currentPreset), history: presetHistory.slice() }
                         }
                         function randomPreset() {
                             const n = presetNames.length
@@ -3129,7 +3276,12 @@ Window {
                         // animate and no reason to hold the GPU at 60fps.
                         property bool playingHint: PlayerState.isPlaying && !root.resizeFreeze   // holds through a resize
                         onPlayingHintChanged: viz.setPlaying(playingHint)
-                        Component.onCompleted: { applyVisSettings(); viz.setPlaying(playingHint) }
+                        Component.onCompleted: {
+                            applyVisSettings(); viz.setPlaying(playingHint)
+                            // rebuilt after Low gave it back: the preset it showed, and the way back
+                            const k = root.vizKept
+                            if (k && k.index >= 0) { presetHistory = k.history.slice(); lastPresetSeen = k.preset; navBack = true; playPresetAt(k.index) }
+                        }
                         Connections { target: Settings; function onChanged() { viz.applyVisSettings() } }
                     }
                 }
@@ -3137,10 +3289,15 @@ Window {
                 // Hidden pages are unanchored so a window drag does not relay out all five;
                 // `visible` applies synchronously, so a page switch is laid out in the frame
                 // that shows it. Measured -33% pre-sync on a resize.
-                SearchView {
-                    id: searchView
+                ViewHost {
+                    id: searchHost
+                    anchors.fill: parent
+                    wanted: PlayerState.view === 2 && !root.mainParked
+                    shown: root.shownView === 2 && !root.mainParked
+                    content: SearchView {
                     anchors.fill: visible ? parent : undefined
-                    visible: PlayerState.view === 2
+                    visible: searchHost.shown || searchHost.preparing
+                    opacity: searchHost.shown ? 1 : 0
                     model: searchResults
                     // YouTube is always present; plugin sources join the filter row
                     sources: [{ id: "youtube", name: "YouTube" }].concat(root.pluginSources)
@@ -3151,16 +3308,22 @@ Window {
                     searching: searchInput.searching
                     onChangeLayout: (mode) => root.changeTrackLayout(mode)
                     onNeedMore: root.fetchMoreResults()
-                    onSourceFilterChanged: root.setSearchFilter(sourceFilter)
+                    onSourceFilterChanged: if (!restoring) root.setSearchFilter(sourceFilter)
                     onOpenPlaylist: (pid, title, album) => root.openPlaylistOrPlay(pid, title, album)
                     onPlaylistMenu: (pid, title, album, sx, sy, creator) => root.openPlaylistMenu(pid, title, album, sx, sy, creator)
                     onBack: root.goBack()
                 }
+                }
 
-                LibraryView {
-                    id: libView
+                ViewHost {
+                    id: libHost
+                    anchors.fill: parent
+                    wanted: PlayerState.view === 1 && !root.mainParked
+                    shown: root.shownView === 1 && !root.mainParked
+                    content: LibraryView {
                     anchors.fill: visible ? parent : undefined
-                    visible: PlayerState.view === 1
+                    visible: libHost.shown || libHost.preparing
+                    opacity: libHost.shown ? 1 : 0
                     contextMenu: contextMenu
                     trackMenu: (t, sx, sy) => root.openTrackMenu(t, sx, sy)
                     prompt: promptDialog
@@ -3169,23 +3332,36 @@ Window {
                     onOpenPlaylist: (pid, title, tracks) => root.openPlaylistView(pid, title, tracks)
                     onImportFiles: root.pickImport()
                     onCreateProfile: (list) => root.createProfileFrom(list)
+                    }
                 }
 
-                SubscriptionsView {
-                    id: subsView
+                ViewHost {
+                    id: subsHost
+                    anchors.fill: parent
+                    wanted: PlayerState.view === 6 && !root.mainParked
+                    shown: root.shownView === 6 && !root.mainParked
+                    content: SubscriptionsView {
                     anchors.fill: visible ? parent : undefined
-                    visible: PlayerState.view === 6
+                    visible: subsHost.shown || subsHost.preparing
+                    opacity: subsHost.shown ? 1 : 0
                     contextMenu: contextMenu
                     trackMenu: (t, sx, sy) => root.openTrackMenu(t, sx, sy)
                     prompt: promptDialog
                     layout: root.trackLayout
                     onChangeLayout: (mode) => root.changeTrackLayout(mode)
                 }
+                }
 
-                HomeView {
-                    id: homeView
+                ViewHost {
+                    id: homeHost
+                    anchors.fill: parent
+                    wanted: PlayerState.view === 0 && !root.mainParked
+                    shown: root.shownView === 0 && !root.mainParked
+                    content: HomeView {
+                    store: homeFeedStore
                     anchors.fill: visible ? parent : undefined
-                    visible: PlayerState.view === 0
+                    visible: homeHost.shown || homeHost.preparing
+                    opacity: homeHost.shown ? 1 : 0
                     contextMenu: contextMenu
                     trackMenu: (t, sx, sy, extra) => root.openTrackMenu(t, sx, sy, undefined, extra)
                     layout: root.trackLayout
@@ -3194,32 +3370,46 @@ Window {
                     onPlaylistMenu: (pid, title, album, sx, sy, creator, extra) => root.openPlaylistMenu(pid, title, album, sx, sy, creator, extra)
                     onFeedbackFailed: (error, undo, retry) =>
                         root.showError("feedback", "", ErrorText.feedback(error, undo), { error: error, undo: undo }, retry)
+                    }
                 }
 
-                Loader {
+                ViewHost {
                     id: npLoader
-                    anchors.fill: visible ? parent : undefined
-                    visible: PlayerState.view === 5
-                    sourceComponent: NowPlaying { anchors.fill: parent
-                                                 visible: PlayerState.view === 5
-                                                 videoMenu: (sx, sy) => root.openVideoMenu(sx, sy, root) }
+                    anchors.fill: parent
+                    wanted: PlayerState.view === 5
+                    shown: root.shownView === 5
+                    content: NowPlaying { anchors.fill: parent
+                                          visible: npLoader.shown || npLoader.preparing
+                                          opacity: npLoader.shown ? 1 : 0
+                                          videoMenu: (sx, sy) => root.openVideoMenu(sx, sy, root) }
                 }
 
-                PlaylistView {
-                    id: playlistView
+                ViewHost {
+                    id: playlistHost
+                    anchors.fill: parent
+                    wanted: PlayerState.view === 3 && !root.mainParked
+                    shown: root.shownView === 3 && !root.mainParked
+                    content: PlaylistView {
                     anchors.fill: visible ? parent : undefined
-                    visible: PlayerState.view === 3
+                    visible: playlistHost.shown || playlistHost.preparing
+                    opacity: playlistHost.shown ? 1 : 0
                     contextMenu: contextMenu
                     trackMenu: (t, sx, sy) => root.openTrackMenu(t, sx, sy)
                     layout: root.trackLayout
                     onChangeLayout: (mode) => root.changeTrackLayout(mode)
                     onBack: root.goBack()
                 }
+                }
 
-                ChannelView {
-                    id: channelView
+                ViewHost {
+                    id: channelHost
+                    anchors.fill: parent
+                    wanted: PlayerState.view === 7 && !root.mainParked
+                    shown: root.shownView === 7 && !root.mainParked
+                    content: ChannelView {
                     anchors.fill: visible ? parent : undefined
-                    visible: PlayerState.view === 7
+                    visible: channelHost.shown || channelHost.preparing
+                    opacity: channelHost.shown ? 1 : 0
                     trackMenu: (t, sx, sy) => root.openTrackMenu(t, sx, sy)
                     onBack: PlayerState.view = root.channelReturnView
                     onOpenPlaylist: (pid, title, album) => root.openPlaylistOrPlay(pid, title, album)
@@ -3228,6 +3418,7 @@ Window {
                     onLinkMenu: (c, sx, sy) => contextMenu.open(sx, sy, root.channelLinkActs(c))
                     layout: root.trackLayout
                     onChangeLayout: (mode) => root.changeTrackLayout(mode)
+                }
                 }
             }
 
@@ -3664,7 +3855,7 @@ Window {
             transientParent: root
             onImportPaths: (paths) => root.importAndEdit(paths)
             onUpdateNotesRequested: root.openUpdateNotes()
-            onGuestReset: homeView.refresh()
+            onGuestReset: if (root.homeView) root.homeView.refresh()
             onEditAppearanceRequested: root.editAppearance()
             mainAreaRatio: (root.lastFullWidth * root.lastFullHeight) / 2073600
             onVisibleChanged: if (!visible) root.releaseWindow(settingsLoader)
@@ -4427,6 +4618,8 @@ Window {
     // own buffer and pages, and SearchMerge builds the shown list from them
     // (interleaved for "all", one source's buffer for a chip).
     ListModel { id: searchResults }
+    // Home's feed, kept outside the page so a Home page built again fetches nothing
+    HomeFeedStore { id: homeFeedStore }
     property bool searchFetchingMore: false
     property var searchMerge: null
     property var pluginSources: []          // [{id, name}]
@@ -4464,6 +4657,7 @@ Window {
         const ids = ["youtube"].concat(root.pluginSources.map((s) => s.id))
         // a chip of a source that is gone falls back to all
         root.searchMerge = null
+        const searchView = root.ensureView(searchHost)
         if (ids.indexOf(searchView.sourceFilter) < 0) searchView.sourceFilter = "all"
         searchView.resetScroll()
         root.searchMerge = SearchMerge.create(text, ids, searchView.sourceFilter)
@@ -4597,6 +4791,7 @@ Window {
         const st = root.searchMerge
         if (!st || searchInput.searching || root.searchFetchingMore) return
         // in-model tail: completes the grid's partial row + one full row
+        if (!searchView) return
         const tail = SkeletonModel.paginationTail(trackLayout, searchView.width, searchResults.count,
                                                   GridUi.growth, searchView.gridCols)
         // a page is ~20 rows; in a grid it ends on a full row
@@ -4609,7 +4804,7 @@ Window {
     function setSearchFilter(f) {
         const st = root.searchMerge
         if (!st) return
-        root.issueSearchFetch(SearchMerge.setFilter(st, searchResults, f, searchView.placeholderCount()))
+        root.issueSearchFetch(SearchMerge.setFilter(st, searchResults, f, root.ensureView(searchHost).placeholderCount()))
         root.searchStateChanged()
     }
 
@@ -4618,7 +4813,7 @@ Window {
     function openPlaylistView(playlistId, title, initialTracks, album) {
         // a playlist opened from a playlist keeps the original origin
         if (PlayerState.view !== 3) root.playlistReturnView = PlayerState.view
-        playlistView.open(playlistId, title, initialTracks || null, album || null)
+        root.ensureView(playlistHost).open(playlistId, title, initialTracks || null, album || null)
         PlayerState.view = 3
     }
 
@@ -4628,7 +4823,7 @@ Window {
     function openCreatorView(ref) {
         const inside = PlayerState.view === 7
         if (!inside) root.channelReturnView = PlayerState.view
-        channelView.open(ref, inside)
+        root.ensureView(channelHost).open(ref, inside)
         PlayerState.view = 7
     }
     Connections {
@@ -4825,7 +5020,7 @@ Window {
                 // The same question the menu asks: a keystroke over a hovered
                 // row must not delete the downloaded audio without the
                 // confirmation the context menu gives.
-                if (PlayerState.view === 1 && libView.hoveredTrackId.length) {
+                if (PlayerState.view === 1 && libView && libView.hoveredTrackId.length) {
                     const delId = libView.hoveredTrackId
                     if (Library.isDownloaded(delId))
                         promptDialog.confirmDialog("Delete the downloaded audio file too?",
@@ -4917,8 +5112,8 @@ Window {
                 break
             case "refresh":   // the ↻ of the page on screen
                 if (root.miniPlayer) break
-                if (PlayerState.view === 0) homeView.refresh()
-                else if (PlayerState.view === 6) subsView.refresh()
+                if (PlayerState.view === 0 && homeView) homeView.refresh()
+                else if (PlayerState.view === 6 && subsView) subsView.refresh()
                 break
             }
         }

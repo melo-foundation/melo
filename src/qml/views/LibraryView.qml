@@ -9,7 +9,7 @@ import "../components/downloads.js" as Dl
 // Library page: header (stats, Play All, sort bar), collapsible Playlists
 // (melo's, then the signed-in account's) / Albums card sections, then all
 // tracks in the shared list / grid / compact layouts. Rows filter live via Library.filter.
-Item {
+HostedView {
     id: view
     // a container scope: everything on the page
     readonly property string themeScope: "library"
@@ -183,6 +183,18 @@ Item {
     readonly property real gridCellW: GridUi.cellWFor(cardAvailW, GridUi.growth)
 
     function activeView() { return layout === "grid" ? grid : list }
+    // ViewHost: the place it was left at, set again once the rows are laid out
+    property real restoreY: NaN
+    function snapshot() { return ({ y: activeView().contentY }) }
+    function restore(k) { restoreY = k.y }
+    function settle() {
+        if (isNaN(restoreY)) return true
+        const v = activeView()
+        if (v.contentHeight <= 0) return false
+        v.contentY = Math.max(v.originY, Math.min(restoreY, v.originY + v.contentHeight - v.height))
+        restoreY = NaN
+        return true
+    }
 
     // contentY as it was when the section was clicked. By the time the view
     // reports originY changing, Qt has already clamped contentY into the new
@@ -537,10 +549,9 @@ Item {
             readonly property string themeScope: "row"
             radius: Theme.radiusMd
             readonly property bool sel: view.isActive(model)
-            // its download leads the meta line, as on every card and row
+            // a download under way marks the meta line and shimmers the row
             readonly property string dlPrefix: Downloads.prefix(model.trackId)
-                                               || (model.downloading ? "\u2193 queued \u00b7 " : "")
-            readonly property bool dlActive: dlPrefix.startsWith("\u2193")
+                                               || (model.downloading ? "\u2060" : "")
             role: sel ? "selected"
                  : ma.containsMouse ? "hover" : ""
             readonly property bool faced: Theme.rowFaced
@@ -597,9 +608,9 @@ Item {
                             // empty line at a wide column
                             text: row.dlPrefix + row.model.channel
                                   + (row.model.album ? " · " + row.model.album : "")
-                            ink: row.dlActive ? "highlight" : Theme.selInk("textDim", row.sel)
-                            onTextChanged: Dl.pulse(rowMeta, text)
-                            Component.onCompleted: if (text.charAt(0) === "\u2193") Dl.pulse(rowMeta, text)
+                            ink: Theme.selInk("textDim", row.sel)
+                            onTextChanged: function() { Dl.pulse(row, rowMeta.text) }
+                            Component.onCompleted: if (text.charAt(0) === "\u2060") Dl.pulse(row, text)
                             hoverSource: ma
                             font { pixelSize: Theme.fs(11); family: Theme.fontFamily }
                         }
@@ -609,7 +620,7 @@ Item {
                             width: parent.width
                             anchors.verticalCenter: parent.verticalCenter
                             plainShown: false
-                            active: ma.containsMouse && !row.dlActive
+                            active: ma.containsMouse
                             names: row.model.artists || []
                             ids: row.model.artistIds || []
                             suffix: row.model.album ? " · " + row.model.album : ""
@@ -658,9 +669,9 @@ Item {
                     width: Math.max(0, parent.width - parent.spacing - cTitle.width)
                     text: row.dlPrefix + row.model.channel
                           + (row.model.duration > 0 ? " · " + view.fmtDur(row.model.duration) : "")
-                    ink: row.dlActive ? "highlight" : Theme.selInk("textDim", row.sel)
-                    onTextChanged: Dl.pulse(cMeta, text)
-                    Component.onCompleted: if (text.charAt(0) === "\u2193") Dl.pulse(cMeta, text)
+                    ink: Theme.selInk("textDim", row.sel)
+                    onTextChanged: function(text) { Dl.pulse(row, text) }
+                    Component.onCompleted: if (text.charAt(0) === "\u2060") Dl.pulse(row, text)
                     font { pixelSize: Theme.fs(11); family: Theme.fontFamily }
                     elide: Text.ElideRight
                 }

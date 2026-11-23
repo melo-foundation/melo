@@ -275,6 +275,24 @@ public:
     // Gives the heap's free pages back to the system (glibc keeps them otherwise):
     // 75-92 MB after Settings and the editor close. No-op off glibc.
     Q_INVOKABLE void trimMemory() const { meloTrimHeap(); }
+    // A melo window the user can see: mapped, exposed, not minimised and not
+    // parked at compositor opacity 0 by setWindowOpacities.
+    bool anyWindowShown() const {
+        for (QWindow* w : QGuiApplication::topLevelWindows()) {
+            if (!w->isVisible() || !w->isExposed() || (w->windowStates() & Qt::WindowMinimized)) continue;
+            const auto it = requestedOpacity_.constFind(w->title());
+            if (it != requestedOpacity_.constEnd() && *it <= 0) continue;
+            return true;
+        }
+        return false;
+    }
+    // A hidden window gives back its surface and graphics; shown again, it makes new ones
+    Q_INVOKABLE void releaseWindow(QQuickWindow* win) const {
+        if (!win || win->isVisible()) return;
+        win->releaseResources();
+        win->destroy();
+        meloTrimHeap();
+    }
     // the pointer's global position, for traces
     Q_INVOKABLE QPoint cursorPos() const { return QCursor::pos(); }
     // the window's screen less its panels (KWin's MaximizeArea); empty without a screen

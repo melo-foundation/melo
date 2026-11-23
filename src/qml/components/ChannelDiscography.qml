@@ -511,8 +511,8 @@ Item {
                         id: dMeta
                         visible: !view.compact && (!r.trk || r.byOthers)
                         width: parent.width
-                        onTextChanged: Dl.pulse(dMeta, text)
-                        Component.onCompleted: if (text.charAt(0) === "\u2193") Dl.pulse(dMeta, text)
+                        onTextChanged: function() { Dl.pulse(r, dMeta.text) }
+                        Component.onCompleted: if (text.charAt(0) === "\u2060") Dl.pulse(r, text)
                         text: r.rel ? Disco.releaseMeta(r.model)
                               : Downloads.prefix(r.model.vid) + (r.vid ? Disco.videoMeta(r.model) : r.model.channel)
                         ink: "textDim"

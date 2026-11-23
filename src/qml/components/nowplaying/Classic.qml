@@ -103,8 +103,8 @@ Item {
                 horizontalAlignment: Text.AlignHCenter
                 id: classicArtist
                 text: pane.np ? pane.np.shownChannel : ""
-                onTextChanged: Dl.pulse(classicArtist, text)
-                Component.onCompleted: if (text.charAt(0) === "\u2193") Dl.pulse(classicArtist, text)
+                onTextChanged: function() { Dl.pulse(classicArtist, classicArtist.text) }
+                Component.onCompleted: if (text.charAt(0) === "\u2060") Dl.pulse(classicArtist, text)
                 ink: "textDim"
                 font { pixelSize: Theme.fs(14); family: Theme.fontFamily; weight: Theme.weightBase }
             }

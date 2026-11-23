@@ -506,7 +506,21 @@ Rectangle {
         warmed = true
         for (const k of warmKeys) if (k && k.length) rendererFor(k)
     }
-    onWarmKeysChanged: if (warmed) warmAll()
+    onWarmKeysChanged: { if (warmed) warmAll(); pruneLater.restart() }
+    // Renderers for layouts the warm list no longer names (a theme switch, a changed
+    // layout) go once no swap is using them; the pool's cap alone kept two of them for good.
+    function prune() {
+        if (layoutAnim.running || pending) { pruneLater.restart(); return }
+        let gone = false
+        for (const k of Object.keys(pool)) {
+            const it = pool[k]
+            if (warmKeys.indexOf(k) >= 0 || it === shownItem) continue
+            if (it === leavingItem) leavingItem = null
+            it.destroy(); delete pool[k]; gone = true
+        }
+        if (gone) pool = Object.assign({}, pool)
+    }
+    Timer { id: pruneLater; interval: 500; onTriggered: bar.prune() }
     Timer { id: warm; interval: 300; onTriggered: bar.warmAll() }
     Connections {
         target: bar.warmed || warm.running ? null : FrameClock

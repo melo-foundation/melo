@@ -15,7 +15,7 @@ import "../components/downloads.js" as Dl
 // Home: YouTube source = topic chips + recommended feed
 // with continuations; YouTube Music source = mood chips + shelves of
 // playlists, albums and songs, the next shelves loaded as the page scrolls.
-Item {
+HostedView {
     id: view
     // a container scope: everything on the page
     readonly property string themeScope: "home"
@@ -502,6 +502,7 @@ Item {
     // settings handlers (which set the layout) run first.
     function maybeFirstLoad() {
         if (loadedOnce) return
+        if (store && store.saved && store.saved.key === storeKey) { restoreFeed(store.saved); return }
         if (sidecar.ready && Settings.loaded) { Qt.callLater(refresh); return }
         if (Settings.loaded) Qt.callLater(seedWarmup)
     }
@@ -540,6 +541,63 @@ Item {
     // the sidecar answers in order.
     onIdentityChanged: if (loadedOnce) Qt.callLater(refresh)
     Component.onCompleted: maybeFirstLoad()
+
+    // ---------- the feed kept across a rebuild ----------
+    // A HomeFeedStore outside the page: what this page showed is left there when it is
+    // destroyed and shown again by the next Home page, which then fetches nothing.
+    property var store: null
+    readonly property string storeKey: (ytMusic ? "ytmusic" : "youtube") + "\u0000" + identity
+    function rowsOf(m) {
+        const out = []
+        for (let i = 0; i < m.count; i++) out.push(JSON.parse(JSON.stringify(m.get(i))))
+        return out
+    }
+    function saveFeed() {
+        if (!store) return
+        // a first load or a chip still loading has nothing whole to keep
+        if (!loadedOnce || loadingMain || loadingChip || (ytMusic && sectionsArePlaceholders())) { store.saved = null; return }
+        const v = ytMusic ? ytmFlick : (layout === "grid" ? recGrid : recList)
+        store.saved = {
+            key: storeKey, layout: layout,
+            // a page still arriving keeps its continuation and drops its placeholders
+            rows: rowsOf(recModel).filter((r) => r.placeholder !== true),
+            chips: rowsOf(chipModel), sections: sections,
+            activeChipToken: activeChipToken, continuation: continuation, ytmContinuation: ytmContinuation,
+            ytmNotices: ytmNotices, homeError: homeError, contentY: v.contentY,
+        }
+    }
+    function restoreFeed(k) {
+        loadedOnce = true
+        homeError = k.homeError
+        activeChipToken = k.activeChipToken
+        continuation = k.continuation
+        ytmContinuation = k.ytmContinuation
+        ytmNotices = k.ytmNotices
+        chipModel.clear()
+        for (const c of k.chips) chipModel.append(c)
+        recModel.clear()
+        for (const r of k.rows) recModel.append(r)
+        sections = k.sections
+        restoreY = k.layout === layout ? k.contentY : 0
+    }
+    // the place it was left at, set once the view has laid the rows out
+    property real restoreY: -1
+    function placeRestored() {
+        if (restoreY < 0) return
+        const v = ytMusic ? ytmFlick : (layout === "grid" ? recGrid : recList)
+        v.contentY = Math.min(restoreY, Math.max(0, v.contentHeight - v.height))
+        restoreY = -1
+    }
+    Component.onDestruction: saveFeed()
+    // ViewHost: the feed goes to the store, and the place comes back once the rows are laid out
+    function snapshot() { saveFeed(); return ({}) }
+    function settle() {
+        if (restoreY < 0) return true
+        const v = ytMusic ? ytmFlick : (layout === "grid" ? recGrid : recList)
+        if (v.contentHeight <= 0) return false
+        placeRestored()
+        return true
+    }
 
     // ---------- toolbar: refresh + chip bar + layout toggle ----------
     // The page header spans its insets, so a pick in the air around the row
@@ -802,8 +860,8 @@ Item {
                                    placeholderWidth: Theme.sp(180 + ((rrow.index * 53) % 260)); barHeight: 13
                                    font { pixelSize: Theme.fs(13); weight: Theme.weightMedium; family: Theme.fontFamily } }
                     SkeletonText { id: rrowMeta; width: parent.width
-                                   onTextChanged: Dl.pulse(rrowMeta, text)
-                                   Component.onCompleted: if (text.charAt(0) === "\u2193") Dl.pulse(rrowMeta, text)
+                                   onTextChanged: function() { Dl.pulse(rrow, rrowMeta.text) }
+                                   Component.onCompleted: if (text.charAt(0) === "\u2060") Dl.pulse(rrow, text)
                                    text: Downloads.prefix(rrow.model.vid) + rrow.model.channel
                                          + SkeletonModel.albumPart(rrow.model)
                                          + (rrow.model.views ? " · " + rrow.model.views : "")
@@ -831,8 +889,8 @@ Item {
                     id: rPair
                     visible: recList.compact
                     width: parent.width
-                    onMetaChanged: Dl.pulse(rPair.metaItem, meta)
-                    Component.onCompleted: if (meta.charAt(0) === "\u2193") Dl.pulse(rPair.metaItem, meta)
+                    onMetaChanged: function() { Dl.pulse(rrow, rPair.meta) }
+                    Component.onCompleted: if (meta.charAt(0) === "\u2060") Dl.pulse(rrow, meta)
                     anchors.verticalCenter: parent.verticalCenter
                     spacing: parent.spacing
                     title: rrow.model.title

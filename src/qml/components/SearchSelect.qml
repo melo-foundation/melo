@@ -145,8 +145,8 @@ Rectangle {
                 color: Theme.text
                 clip: true
                 font { pixelSize: Theme.fs(11); family: Theme.fontFamily }
-                onTextChanged: {
-                    popup.model = Locales.filter(root.options, text)
+                onTextChanged: function() {
+                    popup.model = Locales.filter(root.options, filterField.text)
                     list.currentIndex = popup.model.length ? 0 : -1
                 }
                 Keys.onEscapePressed: popup.close()

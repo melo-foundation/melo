@@ -126,7 +126,7 @@ MeloWindow {
                     color: Theme.text
                     clip: true
                     font { pixelSize: Theme.fs(12); family: Theme.fontFamily }
-                    onTextChanged: all.search = text
+                    onTextChanged: function() { all.search = searchField.text }
                     Keys.onEscapePressed: all.visible = false
                 }
                 InkText { x: Theme.gap(28); anchors.verticalCenter: parent.verticalCenter; visible: searchField.text.length === 0

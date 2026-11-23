@@ -795,6 +795,11 @@ if(Qt6Test_FOUND)
     add_test(NAME pickbridge COMMAND tst_pickbridge)
     set_tests_properties(pickbridge PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 
+    add_executable(tst_thumbdrop tests/cpp/tst_thumbdrop.cpp src/media/ThumbImageProvider.cpp)
+    target_include_directories(tst_thumbdrop PRIVATE src/media src/core)
+    target_link_libraries(tst_thumbdrop PRIVATE Qt6::Gui Qt6::Quick Qt6::Network Qt6::Test)
+    add_test(NAME thumbdrop COMMAND tst_thumbdrop)
+
     add_executable(tst_apng tests/cpp/tst_apng.cpp src/core/Apng.cpp src/core/AnimatedImages.cpp src/core/AnimationClock.cpp)
     target_include_directories(tst_apng PRIVATE src/core)
     target_compile_definitions(tst_apng PRIVATE MELO_TEST_DATA="${CMAKE_CURRENT_SOURCE_DIR}/tests/cpp/data")
@@ -1240,6 +1245,9 @@ if(Qt6Test_FOUND)
     if(Qt6_VERSION VERSION_GREATER_EQUAL 6.12 AND EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/scripts/qmllint.sh)
         add_test(NAME qmllint
                  COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/scripts/qmllint.sh)
+        # a change handler reading its signal's value undeclared
+        add_test(NAME signal-params
+                 COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/scripts/signal-params.sh)
         set_tests_properties(qmllint PROPERTIES ENVIRONMENT "MELO_QT=${_melo_qt_bin}/..")
     endif()
     # these draw with the GPU and compare grabs; in parallel they miss frames
