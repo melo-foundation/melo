@@ -13,7 +13,7 @@ import { EMPTY_GRANTS, INTERCEPT_ACTIONS, fsAllowGlob, registrableDomain, storag
          type PluginGrants, type PluginPermissions } from "./permissions";
 import { GESTURE_IDS, type CommandDecl } from "./commands";
 import { log } from "../rpc";
-import { PluginProxy, isPrivateAddress } from "./net-proxy";
+import { serveChannel, isPrivateAddress } from "./net-proxy";
 import { isIP } from "net";
 import { lookup } from "dns/promises";
 import { fileURLToPath } from "url";
@@ -36,11 +36,10 @@ interface Runtime {
   storageRead: Record<string, number>;   // last browser-storage read per site, ms
   settingsOpen: boolean;           // the spawn bag is written; pushes may follow it
   settingsStale: boolean;          // a write landed while the spawn bag was being read
-  proxyToken?: string;             // this process's route through the network proxy
-  awaitingProxy?: boolean;         // a spawn waits for the proxy to listen
+  closeChannel?: () => void;       // this process's network channel (fd 3)
 }
 let plugins = new Map<string, Runtime>();
-let cfg: { pluginsDir: string; pluginDataRoot: string; hostPath: string;
+let cfg: { pluginsDir: string; pluginDataRoot: string; hostPath: string; box: string | null;
            grants: Record<string, PluginGrants>; onChanged: () => void;
            settingsFor?: (id: string, schema: SettingsField[]) => Record<string, unknown>;
            setSettingFor?: (id: string, schema: SettingsField[], key: string, value: unknown) => Record<string, unknown>;
@@ -48,20 +47,14 @@ let cfg: { pluginsDir: string; pluginDataRoot: string; hostPath: string;
            readBrowserStorage?: (origin: string, key: string) => Promise<string | null>;
            readBrowserStorageAll?: (origin: string, key: string) => Promise<string[]> } | null = null;
 
-// One proxy for every plugin process without rawNetwork, started on first use.
-let proxy: PluginProxy | null = null;
-let proxyPort = 0;
-function startedProxy(): PluginProxy {
-  if (!proxy) {
-    const p = proxy = new PluginProxy();
-    p.ready.then((port) => { if (proxy === p) proxyPort = port; }, (e) => log(`[plugins] network proxy failed: ${e}`));
-  }
-  return proxy;
+function dropChannel(rt: Runtime): void {
+  rt.closeChannel?.();
+  rt.closeChannel = undefined;
 }
-function dropProxyRoute(rt: Runtime): void {
-  if (rt.proxyToken) proxy?.remove(rt.proxyToken);
-  rt.proxyToken = undefined;
-}
+
+// melo-plugin-box exits with this when it cannot apply its filter.
+export const BOX_UNAVAILABLE = 111;
+export const BOX_ERROR = "Plugin sandbox unavailable";
 
 export interface PluginInfo {
   id: string; name: string; version: string; description?: string; author?: string;
@@ -178,7 +171,11 @@ function duplicateRow(dir: string, id: string, dirs: string[]): Runtime {
   };
 }
 
+// box: the melo-plugin-box launcher; "" when it is missing, which keeps every
+// plugin with a sidecar entry from starting; null runs node directly (no
+// launcher on this platform yet, and tests).
 export function initPlugins(opts: { pluginsDir: string; pluginDataRoot: string; hostPath: string;
+                                    box: string | null;
                                     enabled: Record<string, boolean>;
                                     grants: Record<string, PluginGrants>; onChanged: () => void;
                                     settingsFor?: (id: string, schema: SettingsField[]) => Record<string, unknown>;
@@ -241,42 +238,39 @@ function spawnPlugin(id: string): void {
     cfg.onChanged();
     return;
   }
-  // without rawNetwork, fetch goes through the proxy; the first spawn waits for it to listen
-  const viaProxy = !rt.grants.rawNetwork;
-  if (viaProxy && proxyPort === 0) {
-    if (!rt.awaitingProxy) {
-      rt.awaitingProxy = true;
-      startedProxy().ready.then(() => {
-        rt.awaitingProxy = false;
-        if (plugins.get(id) === rt && rt.enabled && !rt.proc) spawnPlugin(id);
-      }, () => { rt.awaitingProxy = false; });
-    }
+  if (cfg.box === "") {
+    rt.enabled = false;
+    rt.state = "error";
+    rt.error = BOX_ERROR;
+    log(`[plugins] ${id} not started: melo-plugin-box is missing`);
+    cfg.onChanged();
     return;
   }
-  dropProxyRoute(rt);
-  const env = pluginEnv();
-  let execArgs: string[] = [];
-  if (viaProxy) {
-    const route = proxy!.add({
-      network: rt.loaded.manifest.permissions?.network ?? [],
-      onRefuse: (target, why) => log(`[plugin:${id}] network: refused ${target}: ${why}`),
-    });
-    rt.proxyToken = route.token;
-    Object.assign(env, { NODE_USE_ENV_PROXY: "1", HTTP_PROXY: route.url, HTTPS_PROXY: route.url });
-    execArgs = ["--disable-warning=UNDICI-EHPA"];
-  }
+  dropChannel(rt);
   const distDir = dirname(cfg.hostPath);
   // Node --permission needs the directory-CONTENTS form (trailing /*), one
   // flag per path. fs reach: the plugin's own folder + its data dir + the
   // host bundle dir. Writes: the data dir only.
-  const p = spawn(process.execPath,
-    ["--permission", ...execArgs,
+  const nodeArgs = ["--permission", ...netFlag(),
      `--allow-fs-read=${fsAllowGlob(rt.loaded.dir)}`,
      `--allow-fs-read=${fsAllowGlob(dataDir)}`,
      `--allow-fs-read=${fsAllowGlob(distDir)}`,
      `--allow-fs-write=${fsAllowGlob(dataDir)}`,
-     cfg.hostPath, rt.loaded.dir, dataDir, JSON.stringify(rt.grants)],
-    { stdio: ["pipe", "pipe", "pipe"], windowsHide: true, env });
+     cfg.hostPath, rt.loaded.dir, dataDir, JSON.stringify(rt.grants)];
+  // The box's Landlock rules mirror those flags, plus Node's own install.
+  const [cmd, args] = cfg.box === null ? [process.execPath, nodeArgs] : [cfg.box, [
+    ...(rt.grants.rawNetwork ? ["--raw-network"] : []),
+    "--read", rt.loaded.dir, "--read", distDir, "--read", dirname(dirname(process.execPath)),
+    "--write", dataDir, "--", process.execPath, ...nodeArgs]];
+  // fd 3 is the network channel; a rawNetwork plugin makes its own connections
+  const p = spawn(cmd, args, { stdio: ["pipe", "pipe", "pipe", rt.grants.rawNetwork ? "ignore" : "pipe"],
+                               windowsHide: true, env: pluginEnv() });
+  if (!rt.grants.rawNetwork && p.stdio[3]) {
+    rt.closeChannel = serveChannel(p.stdio[3] as any, {
+      network: rt.loaded.manifest.permissions?.network ?? [],
+      onRefuse: (target, why) => log(`[plugin:${id}] network: refused ${target}: ${why}`),
+    });
+  }
   // A dead child's pipe errors asynchronously; its exit is handled below.
   p.stdin!.on("error", () => {});
   // Settings are the first stdin line, never argv or env (other processes read
@@ -299,6 +293,12 @@ function spawnPlugin(id: string): void {
   p.on("error", (e) => { if (rt.proc === p) { log(`[plugins] ${id} spawn error: ${e}`); onExit(id, -1); } });
   p.on("exit", (code) => { if (rt.proc === p) onExit(id, code ?? -1); });
   cfg.onChanged();
+}
+
+// Node 25+ refuses every socket under --permission, the fd 3 channel included,
+// unless --allow-net is passed; the box is the network rule there.
+export function netFlag(version = process.versions.node): string[] {
+  return Number(version.split(".")[0]) >= 25 ? ["--allow-net"] : [];
 }
 
 // The plugin process sees only locale and time zone: tokens, proxy credentials,
@@ -393,10 +393,18 @@ function onExit(id: string, code: number): void {
   const rt = plugins.get(id);
   if (!rt) return;
   rt.proc = null;
-  dropProxyRoute(rt);
+  dropChannel(rt);
   for (const [, pend] of rt.pending) { clearTimeout(pend.timer); pend.reject(new Error("plugin exited")); }
   rt.pending.clear();
   if (!rt.enabled) { rt.state = rt.state === "error" ? "error" : "stopped"; cfg?.onChanged(); return; }
+  if (code === BOX_UNAVAILABLE && rt.state !== "running") {
+    rt.enabled = false;
+    rt.state = "error";
+    rt.error = BOX_ERROR;
+    log(`[plugins] ${id} not started: the plugin sandbox could not be applied`);
+    cfg?.onChanged();
+    return;
+  }
   const now = Date.now();
   rt.restarts = rt.restarts.filter((t) => now - t < 60000);
   if (rt.restarts.length >= 3) {
@@ -726,8 +734,5 @@ export async function _resetForTests(): Promise<void> {
   for (const rt of plugins.values()) rt.proc?.kill();
   plugins = new Map();
   cfg = null;
-  proxy?.close();
-  proxy = null;
-  proxyPort = 0;
   await new Promise((r) => setTimeout(r, 100));
 }

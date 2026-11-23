@@ -54,7 +54,7 @@ const running = () => listPlugins().find((p) => p.id === ID)?.state === "running
 function boot() {
   initPlugins({
     pluginsDir: join(root, "plugins"), pluginDataRoot: join(root, "plugin-data"),
-    hostPath: HOST, enabled: { [ID]: true }, grants: {}, onChanged: () => {},
+    box: null, hostPath: HOST, enabled: { [ID]: true }, grants: {}, onChanged: () => {},
     readBrowserStorage: async () => SECRET,
     readBrowserStorageAll: async () => [SECRET, SECRET + "-2"],
   });

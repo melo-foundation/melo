@@ -7,6 +7,8 @@ import { tmpdir } from "os";
 import { join, resolve } from "path";
 import { createInterface } from "readline";
 import { fsAllowGlob } from "./permissions";
+import { serveChannel } from "./net-proxy";
+import { netFlag } from "./manager";
 
 const HOST = resolve(__dirname, "../../dist/melo-plugin-host.mjs");
 let procs: ChildProcess[] = [];
@@ -46,11 +48,12 @@ async function probe(body: string, network: string[] = ["127.0.0.1"],
     + "  throw new Error('REPORT ' + JSON.stringify(out));\n"
     + "}\n");
   const dist = resolve(__dirname, "../../dist");
-  const p = spawn(process.execPath, ["--permission",
+  const p = spawn(process.execPath, ["--permission", ...netFlag(),
     `--allow-fs-read=${fsAllowGlob(dir)}`, `--allow-fs-read=${fsAllowGlob(dataDir)}`,
     `--allow-fs-read=${fsAllowGlob(dist)}`, `--allow-fs-write=${fsAllowGlob(dataDir)}`,
-    HOST, dir, dataDir, JSON.stringify(grants)], { stdio: ["pipe", "pipe", "pipe"] });
+    HOST, dir, dataDir, JSON.stringify(grants)], { stdio: ["pipe", "pipe", "pipe", grants.rawNetwork ? "ignore" : "pipe"] });
   procs.push(p);
+  if (!grants.rawNetwork) serveChannel(p.stdio[3] as any, { network });
   p.stdin!.write(JSON.stringify({ jsonrpc: "2.0", method: "settings", params: { values: {} } }) + "\n");
   return new Promise((res, rej) => {
     const t = setTimeout(() => rej(new Error("no report")), 15000);
@@ -178,5 +181,14 @@ describe("plugin process signals", () => {
   it("refuses to signal another process", async () => {
     const r = await probe("return process.kill(process.ppid, 0);");
     expect(r.error).toMatch(/may signal only its own process/);
+  }, 20000);
+
+  it("refuses process._kill", async () => {
+    const r = await probe("return process._kill(process.ppid, 0);");
+    expect(r.error).toMatch(/may signal only its own process/);
+  }, 20000);
+
+  it("still signals its own process", async () => {
+    expect(await probe("process.kill(process.pid, 0); return process._kill(process.pid, 0);")).toEqual({ ok: 0 });
   }, 20000);
 });

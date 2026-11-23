@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Window
 import ".."
 
 // An icon, bare or on a button face, per Theme.titleButtons / toolButtons /
@@ -34,6 +35,9 @@ Item {
     // bar is 24 high) or sizes its buttons itself (the transport)
     property real frameWidth: Theme.iconBtn
     property real frameHeight: frameWidth
+    // the glyph centred on the device pixel grid, not the logical one: an odd glyph
+    // in an even face otherwise lands a device pixel up and left at scale 2
+    property bool exactCentre: true
 
     implicitWidth: framed ? frameWidth : size
     implicitHeight: framed ? frameHeight : size
@@ -53,9 +57,13 @@ Item {
     }
     Icon {
         objectName: "iconGlyph"
-        anchors.centerIn: parent
+        readonly property real dpr: root.Window.window ? root.Window.window.devicePixelRatio : 1
+        anchors.centerIn: root.exactCentre ? undefined : parent
         anchors.horizontalCenterOffset: Theme.pressShift(root.pressed)
         anchors.verticalCenterOffset: Theme.pressShift(root.pressed)
+        // halves round down, as anchors do, so scale 1 keeps its old place
+        x: root.exactCentre ? Math.ceil((root.width - width) / 2 * dpr - 0.5) / dpr + Theme.pressShift(root.pressed) : 0
+        y: root.exactCentre ? Math.ceil((root.height - height) / 2 * dpr - 0.5) / dpr + Theme.pressShift(root.pressed) : 0
         name: root.name; size: root.size; strokeWidth: root.strokeWidth
         ink: root.drawnInk; color: root.color
     }

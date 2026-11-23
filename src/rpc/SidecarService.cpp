@@ -105,6 +105,17 @@ void SidecarService::initialize() {
 #endif
     if (!QFileInfo(ffmpeg).isExecutable()) ffmpeg.clear();
 
+    // The plugin sandbox launcher, found the way ffmpeg is. Empty keeps plugins
+    // with a sidecar entry from starting on Linux.
+    QString pluginBox;
+#ifdef Q_OS_LINUX
+    pluginBox = meloAppDir() + QStringLiteral("/melo-plugin-box");
+#ifdef MELO_DEV_PLUGIN_BOX
+    if (!QFileInfo::exists(pluginBox)) pluginBox = QStringLiteral(MELO_DEV_PLUGIN_BOX);
+#endif
+    if (!QFileInfo(pluginBox).isExecutable()) pluginBox.clear();
+#endif
+
     const bool dark = QGuiApplication::styleHints()->colorScheme() != Qt::ColorScheme::Light;
 
     QJsonObject params{
@@ -113,6 +124,7 @@ void SidecarService::initialize() {
         {"ytdlpPath", ytdlp},
         {"ytdlpSeedPath", ytdlpSeed},
         {"ffmpegPath", ffmpeg},
+        {"pluginBoxPath", pluginBox},
         {"osPrefersDark", dark},
         {"appVersion", QCoreApplication::applicationVersion()},
     };

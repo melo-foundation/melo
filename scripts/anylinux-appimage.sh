@@ -84,7 +84,7 @@ mv "$T"/keep/*.so "$GST"/
 cp "$IN/usr/lib/gstreamer-1.0/libgstdav1d.so" "$GST"/
 
 # quick-sharun takes installed programs
-cp "$IN/usr/bin/melo" "$IN/usr/bin/node" "$IN/usr/bin/ffmpeg" /usr/bin/
+cp "$IN/usr/bin/melo" "$IN/usr/bin/node" "$IN/usr/bin/ffmpeg" "$IN/usr/bin/melo-plugin-box" /usr/bin/
 
 export CI=1   # lets quick-sharun prune the plugin directory
 export APPDIR="$T/AppDir"
@@ -96,7 +96,7 @@ export STRACE_BINARY=melo STRACE_TIME=10
 export MELO_CONFIG_DIR="$T/strace-config" MELO_NO_SPLASH=1
 mkdir -p "$MELO_CONFIG_DIR"
 # Qt opens OpenSSL at runtime for thumbnails and update checks
-"$T/quick-sharun" /usr/bin/melo /usr/bin/node /usr/bin/ffmpeg /usr/lib/gio/modules/libgiognutls.so \
+"$T/quick-sharun" /usr/bin/melo /usr/bin/node /usr/bin/ffmpeg /usr/bin/melo-plugin-box /usr/lib/gio/modules/libgiognutls.so \
 	/usr/lib/libssl.so.3 /usr/lib/libcrypto.so.3
 
 # melo looks for these beside its executable, and in ../share/melo

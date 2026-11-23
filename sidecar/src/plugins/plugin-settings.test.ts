@@ -51,7 +51,7 @@ let stored: Record<string, Record<string, unknown>>;
 beforeEach(() => { stored = { alpha: { token: "a-secret" }, beta: { token: "b-secret" } }; });
 function boot(settingsFor: (id: string, schema?: any) => Record<string, unknown> = (id) => ({ ...(stored[id] ?? {}) })) {
   initPlugins({ pluginsDir: join(root, "plugins"), pluginDataRoot: join(root, "plugin-data"),
-                hostPath: HOST, enabled: { alpha: true, beta: true }, grants: {}, onChanged: () => {},
+                box: null, hostPath: HOST, enabled: { alpha: true, beta: true }, grants: {}, onChanged: () => {},
                 settingsFor });
 }
 const until = (pred: () => boolean, ms = 8000) => new Promise<void>((res, rej) => {
@@ -240,7 +240,7 @@ export default function activate(melo) {
     const store: Record<string, unknown> = { token: "initial" };
     const settingsChanged: string[] = [];
     initPlugins({ pluginsDir: join(root, "plugins"), pluginDataRoot: join(root, "plugin-data"),
-      hostPath: HOST, enabled: { writer: true }, grants: {}, onChanged: () => {},
+      box: null, hostPath: HOST, enabled: { writer: true }, grants: {}, onChanged: () => {},
       onSettingsChanged: (id) => { settingsChanged.push(id); },   // -> C++ refreshes that plugin's QML bridge
       settingsFor: (id) => (id === "writer" ? { ...store } : {}),
       setSettingFor: (id, _schema, key, value) => {

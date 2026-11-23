@@ -3,8 +3,9 @@
 // plugin's filesystem reach is its own folder + data dir, with no child
 // processes or native addons. On top of that:
 //   1. network reaches the plugin only through an allowlisted fetch (the
-//      manifest's `network` domains); socket modules are withheld unless the
-//      user grants `rawNetwork` (declaring it is not enough).
+//      manifest's `network` domains), tunnelled to the sidecar over fd 3;
+//      socket modules are withheld unless the user grants `rawNetwork`
+//      (declaring it is not enough).
 //   2. everything the plugin does reaches melo only through the `melo` API
 //      object below.
 // stdout carries JSON-RPC to the sidecar; plugin logging goes to stderr, which
@@ -14,6 +15,9 @@ import { join } from "path";
 import { pathToFileURL } from "url";
 import { createInterface } from "readline";
 import * as moduleApi from "node:module";
+import { Socket, isIP } from "net";
+import { connect as tlsConnect } from "tls";
+import { ChannelClient } from "./plugins/channel";
 import type { PluginGrants } from "./plugins/permissions";
 import { networkHostAllowed } from "./plugins/hosts";
 
@@ -96,6 +100,47 @@ function checkedRequest(input: any, init?: any): Request {
   return req;
 }
 const realFetch = globalThis.fetch;
+
+// Without rawNetwork every connection is a tunnel over fd 3 (plugins/channel.ts):
+// the sidecar checks each host and address and makes the connection. TLS ends here.
+const dispatcher = grants.rawNetwork ? undefined : channelDispatcher();
+function channelDispatcher(): object | null {
+  const k1 = Symbol.for("undici.globalDispatcher.1"), k2 = Symbol.for("undici.globalDispatcher.2");
+  new HostRequest("http://melo.invalid/");   // loads Node's undici
+  const g = globalThis as any;
+  const base = g[k2] ?? g[k1];
+  const Agent = base?.constructor?.name === "Agent" ? base.constructor : null;
+  if (!Agent) return null;
+  let ch: ChannelClient | null = null;
+  try {
+    const sock = new Socket({ fd: 3, readable: true, writable: true });
+    sock.unref();
+    ch = new ChannelClient(sock);
+  } catch { return null; }
+  const agent = new Agent({
+    connect(opts: any, cb: (err: Error | null, sock?: unknown) => void) {
+      const host = String(opts.hostname ?? "").replace(/^\[|\]$/g, "");
+      const https = opts.protocol === "https:";
+      const port = Number(opts.port) || (https ? 443 : 80);
+      ch!.open(host, port, (err, raw) => {
+        if (err || !raw) return cb(err ?? new Error("melo: no tunnel"));
+        if (!https) return cb(null, raw);
+        const t = tlsConnect({ socket: raw, servername: opts.servername || (isIP(host) ? undefined : host),
+                               ALPNProtocols: ["http/1.1"] });
+        t.once("secureConnect", () => cb(null, t));
+        t.once("error", (e) => cb(e));
+      });
+    },
+  });
+  // fetch without the dispatcher option, and Node's other clients, go the same way;
+  // Node 26 keeps the old interface in slot 1 as a wrapper around slot 2
+  if (g[k2] !== undefined) {
+    g[k2] = agent;
+    const Wrapper = g[k1]?.constructor;
+    g[k1] = typeof Wrapper === "function" && Wrapper !== Agent ? new Wrapper(agent) : agent;
+  } else g[k1] = agent;
+  return agent;
+}
 // Redirects are followed here, one checked hop at a time, at most 20 as in fetch.
 const REDIRECTS = new Set([301, 302, 303, 307, 308]);
 async function allowlistedFetch(input: any, init?: any): Promise<Response> {
@@ -103,7 +148,8 @@ async function allowlistedFetch(input: any, init?: any): Promise<Response> {
   const mode = req.redirect;
   for (let hop = 0; ; hop++) {
     const spare = req.body ? req.clone() : req;
-    const res = await realFetch(req, { redirect: "manual" });
+    if (dispatcher === null) throw new TypeError("melo: this Node has no network channel for plugins");
+    const res = await realFetch(req, { redirect: "manual", ...(dispatcher ? { dispatcher } : {}) } as RequestInit);
     if (!REDIRECTS.has(res.status) || mode === "manual") return res;
     const loc = res.headers.get("location");
     if (loc === null) return res;
@@ -145,6 +191,12 @@ if (!grants.rawNetwork) {
     if (Number(pid) !== process.pid) throw new Error("melo: a plugin may signal only its own process");
     return hostKill(pid, signal);
   }) as typeof process.kill;
+  // process.kill's binding; it skips the wrapper above
+  const hostRawKill = (process as any)._kill.bind(process);
+  (process as any)._kill = (pid: number, signal: number) => {
+    if (Number(pid) !== process.pid) throw new Error("melo: a plugin may signal only its own process");
+    return hostRawKill(pid, signal);
+  };
 }
 
 // --- NDJSON JSON-RPC bridge to the sidecar parent ---

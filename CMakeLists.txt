@@ -411,6 +411,15 @@ add_custom_command(
 add_custom_target(melo_sidecar ALL DEPENDS ${MELO_SIDECAR_OUT})
 add_dependencies(melo melo_sidecar)
 
+# The plugin sandbox launcher: every plugin process starts inside it on Linux.
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64)$")
+    add_executable(melo-plugin-box src/plugin-box/melo-plugin-box.c)
+    target_compile_options(melo-plugin-box PRIVATE -Wall -Wextra)
+    add_dependencies(melo melo-plugin-box)
+    target_compile_definitions(melo PRIVATE MELO_DEV_PLUGIN_BOX="$<TARGET_FILE:melo-plugin-box>")
+    install(TARGETS melo-plugin-box RUNTIME DESTINATION libexec/melo)
+endif()
+
 target_compile_definitions(melo PRIVATE
     USE_PROJECTM4
     MELO_DEV_QML_DIR="${CMAKE_CURRENT_SOURCE_DIR}/src/qml"

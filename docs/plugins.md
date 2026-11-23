@@ -101,7 +101,7 @@ disables the plugin and shows the message in the Plugins tab.
 | `settings` | rows on the plugin's settings page; see [Settings schema](#settings-schema) |
 | `commands` | `{ id, label, default? }[]` for a `ui` plugin, invoked as `<pluginId>.<id>`; see [Commands](#commands) |
 | `permissions.network` | hostnames `fetch` may reach. `*.x.com` matches `x.com` and any subdomain |
-| `permissions.rawNetwork` | `true` to request `node:net`/`tls`/`dgram`/`http`/`https`/`http2`/`dns` and `WebSocket`. Granted when the user enables the plugin; the `network` allowlist does not apply to those sockets |
+| `permissions.rawNetwork` | `true` to request `node:net`/`tls`/`dgram`/`http`/`https`/`http2`/`dns` and `WebSocket`. Granted when the user enables the plugin; the `network` allowlist does not apply to those sockets. On Linux they reach TCP and UDP only, never a Unix socket |
 | `permissions.intercept` | [catalog](#intercepts) actions to handle before melo does. Each becomes a grant row the user turns on |
 | `permissions.browserStorage` | sites whose browser localStorage/sessionStorage `melo.auth.browserStorage` may read. Granted when the user enables the plugin; sites limited to `network` hosts, sign-in domains refused. See [`melo.auth.browserStorage`](#meloauthbrowserstorageorigin-key) |
 
@@ -807,15 +807,24 @@ Working example: `sidecar/test-fixtures/hello-ui/`.
 This section covers `entry.sidecar` only. For `ui` QML see
 [What containment does not stop](#what-containment-does-not-stop).
 
-Each plugin runs as a separate Node process launched with `--permission`:
+Each plugin runs as a separate Node process launched with `--permission`.
+On Linux that process starts inside `melo-plugin-box`:
 
 - **Enforced by Node:** read access to the plugin folder, its data dir and
   melo's plugin host folder; write access to the data dir only; no child
   processes, worker threads or native addons.
+- **Enforced by the Linux kernel (`melo-plugin-box`):** no socket of its own,
+  no `io_uring`, no `ptrace` or reading another process's memory, no new
+  namespaces, and signals to its own process only.
+- **Files on Linux 5.13 and later (Landlock):** read access to the plugin
+  folder, melo's plugin host folder, Node's install and the system libraries;
+  write access to the data dir only.
+- **When the box cannot apply:** the plugin does not start and its row shows
+  `Plugin sandbox unavailable`.
 - **Environment:** `LANG`, `LC_ALL`, `LC_CTYPE`, `LC_MESSAGES` and `TZ` only
   (plus `SystemRoot` on Windows).
-- **Signals:** `process.kill` reaches the plugin's own process only.
-- **Network:** `fetch` only, over `http` or `https`, to the manifest's
+- **Signals:** `process.kill` and `process._kill` reach the plugin's own process only.
+- **Network:** `fetch` only, through melo, over `http` or `https`, to the manifest's
   `network` hostnames, every redirect included. Any other host rejects with
   `melo: <host> is not in this plugin's manifest network allowlist`.
   A host that resolves to a loopback, private or link-local address fails
@@ -828,10 +837,51 @@ Each plugin runs as a separate Node process launched with `--permission`:
   `perf_hooks`, `process`, `punycode`, `querystring`, `readline`, `stream`,
   `string_decoder`, `timers`, `tty`, `url`, `util`, `zlib` and their
   subpaths. Any other builtin throws `melo: <module> is not available to this plugin`.
-- **Limit:** the plugin process has network access of its own. A plugin
-  granted `rawNetwork`, one that builds a connection from Node's internal HTTP
-  client, or one exploiting a Node escape, is not contained. Review a plugin
-  before you install it.
+- **Limit on Linux:** a plugin granted `rawNetwork` reaches any host over TCP
+  and UDP.
+- **Limit on Windows and macOS:** the plugin process has network access of its
+  own. A plugin granted `rawNetwork`, one that builds a connection from Node's
+  internal HTTP client, or one exploiting a Node escape, is not contained.
+  Review a plugin before you install it.
+
+### Network channel
+
+A plugin without `rawNetwork` has no network of its own: every connection is a
+tunnel to the sidecar over the plugin process's inherited fd 3.
+
+- **Spawn:** `stdio: ["pipe", "pipe", "pipe", "pipe"]`; the child opens fd 3
+  with `new net.Socket({ fd: 3 })`. A `rawNetwork` plugin gets no fd 3.
+- **Node 25 and later:** the host gets `--allow-net`, which that `net.Socket`
+  needs under `--permission`.
+- **Frame:** `u32 stream`, `u8 type`, `u32 length` (all big-endian), then
+  `length` bytes of payload, at most 65536.
+- **Stream ids:** chosen by the child, non-zero, increasing, never reused.
+
+| Type | Value | From | Payload |
+|---|---|---|---|
+| `OPEN` | 0 | child | UTF-8 `host:port`, an IPv6 literal as `[addr]:port` |
+| `DATA` | 1 | either | bytes |
+| `CLOSE` | 2 | either | none; the stream ends both ways |
+| `OK` | 3 | sidecar | none |
+| `FAIL` | 4 | sidecar | UTF-8 reason; the stream is gone |
+| `WINDOW` | 5 | either | `u32` big-endian: further bytes the sender accepts on that stream |
+
+- The sidecar answers each `OPEN` once, with `OK` or `FAIL`.
+- `DATA` flows only after `OK`.
+- Each stream starts with a 262144-byte window each way; `DATA` past it closes the stream.
+- At most 64 streams are open per channel; another `OPEN` gets `FAIL too many streams`.
+- Frames for an unknown stream are ignored.
+- A frame over 65536 bytes or of an unknown type closes the channel.
+- `OPEN` passes when the host is in `network` and every address it resolves to
+  is public, or the manifest names that exact host; the sidecar connects to the
+  first checked address.
+- `FAIL` reasons: `not in the manifest network allowlist`, `resolves to a local
+  or private address`, `lookup failed`, `connect failed`, `too many streams`,
+  `bad target`.
+- TLS ends in the plugin process; the sidecar sees host and port only.
+
+Code: `sidecar/src/plugins/channel.ts` (frames, plugin side) and
+`sidecar/src/plugins/net-proxy.ts` (sidecar side).
 
 melo scans the plugin's `.js`/`.mjs`/`.cjs`/`.qml` files on load. Raw-socket
 imports, `eval`/`new Function`/`process.binding`/`process.getBuiltinModule`,

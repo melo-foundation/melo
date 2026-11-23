@@ -1,11 +1,12 @@
 import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from "vitest";
-import { mkdtempSync, cpSync, rmSync, writeFileSync, mkdirSync, symlinkSync, readFileSync } from "fs";
+import { mkdtempSync, cpSync, rmSync, writeFileSync, mkdirSync, symlinkSync, readFileSync, chmodSync } from "fs";
 import { tmpdir } from "os";
 import { join, resolve } from "path";
 import { execSync } from "child_process";
 import { initPlugins, listPlugins, setPluginEnabled, setPluginGrants, pluginSearch,
          pluginResolveStream, dispatchPlayerEvent, sourceList, restartPlugin,
-         rescanPlugins, restartAll, pluginSettingFiles, _resetForTests, CHANGED_WARNING } from "./manager";
+         rescanPlugins, restartAll, pluginSettingFiles, _resetForTests, CHANGED_WARNING,
+         BOX_ERROR, netFlag } from "./manager";
 import type { PluginGrants } from "./permissions";
 
 const HOST = resolve(__dirname, "../../dist/melo-plugin-host.mjs");
@@ -23,7 +24,7 @@ afterEach(async () => { await _resetForTests(); rmSync(root, { recursive: true, 
 
 function boot(enabled: Record<string, boolean> = { sample: true }) {
   initPlugins({ pluginsDir: join(root, "plugins"), pluginDataRoot: join(root, "plugin-data"),
-                hostPath: HOST, enabled, grants: {}, onChanged: () => {} });
+                box: null, hostPath: HOST, enabled, grants: {}, onChanged: () => {} });
 }
 function writeQmlOnly() {
   const qdir = join(root, "plugins", "qmlonly");
@@ -72,7 +73,7 @@ describe("a duplicate plugin id", () => {
     writeTwin(root, "twin");
     writeTwin(root, "a-twin");
     initPlugins({ pluginsDir: root, pluginDataRoot: join(root, "data"),
-                  hostPath: join(root, "host.mjs"), enabled: { twin: true }, grants: {},
+                  box: null, hostPath: join(root, "host.mjs"), enabled: { twin: true }, grants: {},
                   onChanged: () => {} });
     const list = listPlugins();
     expect(list.filter((p) => p.id === "twin")).toHaveLength(0);
@@ -89,7 +90,7 @@ describe("a duplicate plugin id", () => {
     const root = mkdtempSync(join(tmpdir(), "melo-dup-"));
     writeTwin(root, "twin");
     initPlugins({ pluginsDir: root, pluginDataRoot: mkdtempSync(join(tmpdir(), "melo-dupdata-")),
-                  hostPath: HOST, enabled: { twin: true }, grants: {}, onChanged: () => {} });
+                  box: null, hostPath: HOST, enabled: { twin: true }, grants: {}, onChanged: () => {} });
     await until(() => listPlugins()[0].state === "running");
     writeTwin(root, "a-twin");
     const list = rescanPlugins();
@@ -105,7 +106,7 @@ describe("a duplicate plugin id", () => {
 describe("plugin consent", () => {
   function bootWith(grants: Record<string, PluginGrants>, saved?: (g: Record<string, PluginGrants>) => void) {
     initPlugins({ pluginsDir: join(root, "plugins"), pluginDataRoot: join(root, "plugin-data"),
-                  hostPath: HOST, enabled: { sample: true }, grants, onChanged: () => {}, saveGrants: saved });
+                  box: null, hostPath: HOST, enabled: { sample: true }, grants, onChanged: () => {}, saveGrants: saved });
   }
   async function agreed(): Promise<PluginGrants> {
     let stored: Record<string, PluginGrants> = {};
@@ -353,7 +354,7 @@ describe("plugin manager", () => {
   it("rescan picks up a folder dropped in after boot (as stopped), no restart", async () => {
     rmSync(join(root, "plugins", "sample"), { recursive: true, force: true });
     initPlugins({ pluginsDir: join(root, "plugins"), pluginDataRoot: join(root, "plugin-data"),
-                  hostPath: HOST, enabled: {}, grants: {}, onChanged: () => {} });
+                  box: null, hostPath: HOST, enabled: {}, grants: {}, onChanged: () => {} });
     expect(listPlugins().length).toBe(0);
     cpSync(FIXTURE, join(root, "plugins", "sample"), { recursive: true });
     rescanPlugins();
@@ -580,7 +581,7 @@ describe("plugin manager", () => {
     // persisted settings JSON / RPC body are unchecked at runtime
     const bad = { intercept: "play" } as any;
     initPlugins({ pluginsDir: join(root, "plugins"), pluginDataRoot: join(root, "plugin-data"),
-                  hostPath: HOST, enabled: { qmlonly: true },
+                  box: null, hostPath: HOST, enabled: { qmlonly: true },
                   grants: { qmlonly: bad }, onChanged: () => {} });
     expect(listPlugins().find((x) => x.id === "qmlonly")!.grants.intercept).toEqual([]);
     expect(() => setPluginGrants("qmlonly", bad)).not.toThrow();
@@ -604,7 +605,7 @@ describe("plugin stream urls", () => {
       + "    resolveStream: async (id) => ({ url: id, duration: 5, headers: { a: 1 } }) });\n"
       + "}\n");
     initPlugins({ pluginsDir: join(root, "plugins"), pluginDataRoot: join(root, "plugin-data"),
-                  hostPath: HOST, enabled: { echo: true }, grants: {}, onChanged: () => {} });
+                  box: null, hostPath: HOST, enabled: { echo: true }, grants: {}, onChanged: () => {} });
     return dir;
   }
 
@@ -676,7 +677,7 @@ describe("plugin search results", () => {
       + "      { title: 'no id' } ] }) });\n"
       + "}\n");
     initPlugins({ pluginsDir: join(root, "plugins"), pluginDataRoot: join(root, "plugin-data"),
-                  hostPath: HOST, enabled: { liar: true }, grants: {}, onChanged: () => {} });
+                  box: null, hostPath: HOST, enabled: { liar: true }, grants: {}, onChanged: () => {} });
     await until(() => sourceList().some((s) => s.id === "liar"));
     const r = await pluginSearch("liar", "q");
     expect(r.continuation).toBe("c");
@@ -722,5 +723,46 @@ describe("plugin capabilities", () => {
     setPluginEnabled("thief", true);
     await until(() => listPlugins().find((p) => p.id === "thief")!.state === "running");
     expect(sourceList().map((s) => [s.id, s.pluginId]).sort()).toEqual([["sample", "sample"], ["thief", "thief"]]);
+  });
+});
+
+describe("the plugin box", () => {
+  const bootWith = (box: string) =>
+    initPlugins({ pluginsDir: join(root, "plugins"), pluginDataRoot: join(root, "plugin-data"),
+                  box, hostPath: HOST, enabled: { sample: true }, grants: {}, onChanged: () => {} });
+
+  it("keeps a plugin off when the launcher is missing", async () => {
+    bootWith("");
+    expect(listPlugins()[0]).toMatchObject({ state: "error", error: BOX_ERROR, enabled: false });
+  });
+
+  it("keeps a plugin off, without restarts, when the launcher cannot apply its filter", async () => {
+    const box = join(root, "box.sh");
+    writeFileSync(box, `#!/bin/sh\necho run >> "${root}/runs"\nexit 111\n`);
+    chmodSync(box, 0o755);
+    bootWith(box);
+    await until(() => listPlugins()[0].state === "error");
+    expect(listPlugins()[0].error).toBe(BOX_ERROR);
+    await new Promise((r) => setTimeout(r, 300));
+    expect(readFileSync(join(root, "runs"), "utf8")).toBe("run\n");
+  });
+
+  it("starts node through the launcher with the plugin's paths", async () => {
+    const box = join(root, "box.sh");
+    writeFileSync(box, `#!/bin/sh\nprintf '%s\\n' "$@" > "${root}/argv"\nwhile [ "$1" != "--" ]; do shift; done\nshift\nexec "$@"\n`);
+    chmodSync(box, 0o755);
+    bootWith(box);
+    await until(() => listPlugins()[0].state === "running");
+    const argv = readFileSync(join(root, "argv"), "utf8").split("\n");
+    const sep = argv.indexOf("--");
+    expect(argv.slice(0, sep)).toEqual(["--read", join(root, "plugins", "sample"), "--read", resolve(HOST, ".."),
+      "--read", resolve(process.execPath, "../.."), "--write", join(root, "plugin-data", "sample")]);
+    expect(argv[sep + 1]).toBe(process.execPath);
+  });
+
+  it("passes --allow-net to Node 25 and later only", () => {
+    expect(netFlag("22.22.2")).toEqual([]);
+    expect(netFlag("24.1.0")).toEqual([]);
+    expect(netFlag("26.13.0")).toEqual(["--allow-net"]);
   });
 });
