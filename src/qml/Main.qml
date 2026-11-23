@@ -2573,6 +2573,35 @@ Window {
             }
         }
     }
+    // the theme that stopped the last start: Modern is worn instead
+    Surface {
+        id: safeStartToast
+        property bool open: typeof SafeStartNote === "string" && SafeStartNote.length > 0
+        anchors.horizontalCenter: parent.horizontalCenter
+        anchors.bottom: parent.bottom
+        anchors.bottomMargin: playerBar.settledHeight + root.barFoot + root.barRingTop + root.upperFoot
+                              + Theme.gap(44)
+        width: safeStartText.implicitWidth + Theme.inset("toast", "left") + Theme.inset("toast", "right")
+        height: Theme.inset("toast", "top") + 16 + Theme.inset("toast", "bottom")
+        radius: Theme.radiusMd
+        role: "toast"
+        readonly property string themeScope: "toast"
+        visible: open && root.fullBarVisible
+        opacity: root.fullContentOpacity
+        z: 12
+        InkText {
+            id: safeStartText
+            readonly property string themeScope: "toast.safeStart"
+            readonly property string themeLabel: "Safe start"
+            x: Theme.inset("toast", "left")
+            y: Theme.inset("toast", "top") + (16 - implicitHeight) / 2
+            ink: "text"
+            font { pixelSize: Theme.fs(12); family: Theme.fontFamily }
+            text: safeStartToast.open ? SafeStartNote : ""
+        }
+        TapHandler { onTapped: safeStartToast.open = false }
+        Timer { running: safeStartToast.open; interval: 20000; onTriggered: safeStartToast.open = false }
+    }
     function startArrange(slot) { Theme.arrangeSlot = slot || "barMain"; Theme.arranging = true }
 
     // ---------- edit appearance ----------

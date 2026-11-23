@@ -2129,6 +2129,8 @@ QtObject {
     // the ratio is above 1. Qt sizes an @2x file at half its pixels, so cuts stay the 1x's.
     function picture(src, dpr) {
         const s = src ? String(src) : ""
+        // never the network: a scheme but file, qrc, data and image draws nothing
+        if (/^[a-z][a-z0-9+.-]+:/i.test(s) && !/^(file|qrc|data|image):/i.test(s)) return ""
         // a preview's stand-in backend has no lookup
         if (!s.length || typeof ThemeBackend === "undefined" || ThemeBackend === null
             || typeof ThemeBackend.picture !== "function") return s

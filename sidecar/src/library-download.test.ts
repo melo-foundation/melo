@@ -1,7 +1,7 @@
 import { describe, expect, it, beforeEach, vi } from "vitest";
 import { mkdtempSync, writeFileSync } from "fs";
 import { tmpdir } from "os";
-import { join } from "path";
+import { basename, dirname, join } from "path";
 
 // yt-dlp as scripted per test: each call takes the next answer; "file" writes what -o names
 const calls: string[][] = [];
@@ -12,7 +12,7 @@ vi.mock("./ytdlp", () => ({
     const a = answers.shift() ?? "file";
     if (a !== "file") throw new Error(`yt-dlp exited with 1\nERROR: [youtube] F5V5fxKVLXo: ${a}`);
     const out = args[args.indexOf("-o") + 1];
-    writeFileSync(out.replace("%(ext)s", out.includes("/video/") ? "webm" : "opus"), "x");
+    writeFileSync(out.replace("%(ext)s", basename(dirname(out)) === "video" ? "webm" : "opus"), "x");
     return { stdout: "", stderr: "" };
   }),
 }));

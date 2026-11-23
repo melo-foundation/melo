@@ -156,16 +156,16 @@ std::shared_ptr<const SkinArchive> SkinArchive::load(QByteArray bytes,
             QImageReader reader(&buf, name.mid(dot + 1).toLower().toLatin1());
             reader.setAutoDetectImageFormat(false);
             reader.setAutoTransform(false);
-            // Qt's own default is 128MB and applies to the DECODED size; a
-            // skin bitmap that needs more than 64 is not a skin.
-            reader.setAllocationLimit(64);
+            // no setAllocationLimit here: it is process-wide, and main sets it once;
+            // a skin bitmap over 64 MB decoded is not a skin
 
             // The declared size, checked before decoding, refuses a decode
             // bomb without paying for the inflate; the aggregate budget only
             // charges after a decode has run.
             const QSize dim = reader.size();
             if (dim.isValid()
-                && qint64(dim.width()) * qint64(dim.height()) > kMaxImagePixels) continue;
+                && (qint64(dim.width()) * qint64(dim.height()) > kMaxImagePixels
+                    || qint64(dim.width()) * qint64(dim.height()) * 4 > (64LL << 20))) continue;
 
             QImage img = reader.read();
             if (!img.isNull()) {

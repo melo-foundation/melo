@@ -118,6 +118,7 @@ static bool stays(const QString& path) {
     const QString suf = QFileInfo(path).suffix().toLower();
     if (suf == QLatin1String("svg") || suf == QLatin1String("svgz")) return true;
     QImageReader r(path);
+    ThemeAssets::pin(r, path);
     return r.supportsAnimation() && r.imageCount() != 1;
 }
 
@@ -133,6 +134,7 @@ bool bake(const QString& root, const QString& src, const Recipe& s) {
     for (const auto& [from, to] : files) {
         if (!QFileInfo::exists(from) || stays(from)) continue;
         QImageReader r(from);
+        if (!ThemeAssets::pin(r, from)) continue;
         r.setAutoTransform(true);
         const QImage img = r.read();
         if (img.isNull()) continue;

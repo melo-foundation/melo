@@ -25,6 +25,8 @@ public:
                     WindowController& windows, QObject* parent = nullptr);
 
 private:
+    static QString moveToOwnScope(int attempt);
+    bool keepOwnGroup();
     void applyLevel();
     void tick();
     void reclaim();
@@ -37,5 +39,6 @@ private:
     QElapsedTimer hiddenFor_;
     qint64 afterMs_;
     bool doneThisSpell_ = false;
+    int moves_ = 0;
     std::shared_ptr<std::atomic_bool> running_ = std::make_shared<std::atomic_bool>(false);
 };

@@ -57,6 +57,10 @@ class TstSplash : public QObject {
         err_ = QString::fromUtf8(p.readAllStandardError());
         return QImage(out).convertToFormat(QImage::Format_ARGB32);
     }
+    // the splash refuses software GL (llvmpipe) and needs GL at all: CI has neither
+    bool cannotRender(const QImage& first) const {
+        return first.isNull() && err_.contains(QStringLiteral("cannot render"));
+    }
     void startSplash(QProcess& p) {
         p.setProcessEnvironment(env());
         p.start(meloTestBin(QStringLiteral(MELO_BIN)), {QStringLiteral("--splash")});
@@ -133,9 +137,7 @@ private slots:
         choose({{"show", "theme"}, {"look", QJsonObject{{"cut", true}, {"parts", QJsonObject{{"tile", "#e04030"}}}}},
                 {"still", config_.path() + QStringLiteral("/none.png")}});
         const QImage first = firstFrame(true);
-        // the splash refuses software GL (llvmpipe) and needs GL at all: CI has neither
-        if (first.isNull() && err_.contains(QStringLiteral("cannot render")))
-            QSKIP("no hardware OpenGL: the splash renders no theme look here");
+        if (cannotRender(first)) QSKIP("no hardware OpenGL: the splash renders no theme look here");
         QVERIFY2(!first.isNull(), qPrintable(err_));
         // the tile's red, not one of melo's looks
         const QColor c = first.pixelColor(first.width() / 10, first.height() / 2);
@@ -215,6 +217,7 @@ private slots:
                     {"masks", QJsonObject{{"tile", QJsonObject{{"image", QUrl::fromLocalFile(path).toString()}}}}}}},
                 {"still", config_.path() + QStringLiteral("/none2.png")}});
         const QImage first = firstFrame(true);
+        if (cannotRender(first)) QSKIP("no hardware OpenGL: the splash renders no theme look here");
         QVERIFY2(!first.isNull(), qPrintable(err_));
         const QColor left = first.pixelColor(first.width() / 4, first.height() / 2);
         const QColor right = first.pixelColor(first.width() * 3 / 4, first.height() / 2);

@@ -22,9 +22,12 @@ public:
         QObject::connect(settings_, &SettingsStore::changed, &ctx_, [this] { sync(); });
     }
     QJsonObject sync() {
-        const QJsonObject r = SplashChoice::record(
+        QJsonObject r = SplashChoice::record(
             QJsonObject::fromVariantMap(themes_->settings().value(QStringLiteral("splash")).toMap()),
             settings_->uiGet(QString::fromLatin1(SplashChoice::kSettingKey)).toString(), SplashChoice::stillsDir());
+        // the theme's startup sound, for the next start to ready before the theme engine loads
+        r[QStringLiteral("sound")] = SplashChoice::localFile(
+            themes_->settings().value(QStringLiteral("startSound")).toMap().value(QStringLiteral("src")).toString());
         if (r == written_ && !written_.isEmpty()) return r;
         written_ = r;
         if (SplashChoice::write(dir_, r))

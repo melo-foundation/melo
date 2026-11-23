@@ -155,7 +155,7 @@ Item {
                     readonly property bool showing: g.visible && Window.window !== null && Window.window.visible
                                                     && Window.window.visibility !== Window.Minimized
                     onShowingChanged: if (anim) anim.use(this, showing)
-                    onAnimChanged: if (anim) anim.use(this, showing)
+                    onAnimChanged: if (anim) anim.use(this, showing); else if (typeof AnimatedImages !== "undefined" && AnimatedImages) AnimatedImages.drop(this)
                     Component.onDestruction: if (anim) anim.drop(this)
                     source: anim ? anim.source : named
                     fillMode: Image.PreserveAspectFit

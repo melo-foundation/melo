@@ -10,6 +10,6 @@ layout(std140, binding = 0) uniform buf {
 };
 layout(binding = 1) uniform sampler2D shape;
 void main() {
-    float coverage = texture(shape, vTex).a;
+    float coverage = texture(shape, vTex).r;   // one channel
     fragColor = vec4(0.0, 0.0, 0.0, (1.0 - coverage) * qt_Opacity);
 }

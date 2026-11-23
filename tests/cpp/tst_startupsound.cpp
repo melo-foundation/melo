@@ -1,3 +1,4 @@
+#include <QElapsedTimer>
 #include <QFile>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -8,6 +9,7 @@
 #include <QtTest>
 #include <gst/gst.h>
 #include <atomic>
+#include <thread>
 #include <memory>
 #include "AudioDevices.h"
 #include "AudioEngine.h"
@@ -125,6 +127,9 @@ private slots:
         }
         QCOMPARE(StartupSound::themeSound(QVariantMap{{"src", QUrl::fromLocalFile(path).toString()}}), wav);
         QVERIFY(StartupSound::themeSound(QVariantMap{}).isEmpty());
+        // a plain absolute path too: "C:/..." on Windows
+        QCOMPARE(StartupSound::themeSound(QVariantMap{{"src", path}}), wav);
+        QVERIFY(StartupSound::themeSound(QVariantMap{{"src", "chime.wav"}}).isEmpty());
         QVERIFY(StartupSound::themeSound(QVariantMap{{"src", QUrl::fromLocalFile(dir.path() + "/gone.wav").toString()}}).isEmpty());
 
         PcmQueue q;
@@ -141,9 +146,132 @@ private slots:
         }, &buffers, nullptr);
         gst_object_unref(pad);
         QSignalSpy done(&s, &StartupSound::finished);
-        QVERIFY(s.play(StartupSound::themeSound(QVariantMap{{"src", QUrl::fromLocalFile(path).toString()}}), sink, 0.5));
+        QVERIFY(s.play(StartupSound::themeSound(QVariantMap{{"src", QUrl::fromLocalFile(path).toString()}}), sink, 0.5, QStringLiteral("chime.wav")));
         QVERIFY(done.wait(10000));
         QVERIFY(buffers.load() > 0);
+    }
+
+    static QByteArray wavOf(int seconds) {
+        const QByteArray pcm(8000 * 2 * seconds, '\0');   // 8 kHz mono 16-bit silence
+        const auto le32 = [](quint32 v) { QByteArray b(4, 0); for (int i = 0; i < 4; ++i) b[i] = char(v >> (8 * i)); return b; };
+        const auto le16 = [](quint16 v) { QByteArray b(2, 0); b[0] = char(v & 0xff); b[1] = char(v >> 8); return b; };
+        return "RIFF" + le32(36 + pcm.size()) + "WAVEfmt " + le32(16) + le16(1) + le16(1)
+               + le32(8000) + le32(16000) + le16(2) + le16(16) + "data" + le32(pcm.size()) + pcm;
+    }
+    static QByteArray silentWav(int ms) {
+        const QByteArray pcm(16 * ms, '\0');   // 8 kHz mono 16-bit
+        const auto le32 = [](quint32 v) { QByteArray b(4, 0); for (int i = 0; i < 4; ++i) b[i] = char(v >> (8 * i)); return b; };
+        const auto le16 = [](quint16 v) { QByteArray b(2, 0); b[0] = char(v & 0xff); b[1] = char(v >> 8); return b; };
+        return "RIFF" + le32(36 + pcm.size()) + "WAVEfmt " + le32(16) + le16(1) + le16(1)
+               + le32(8000) + le32(16000) + le16(2) + le16(16) + "data" + le32(pcm.size()) + pcm;
+    }
+    static GstElement* syncedFake() {
+        GstElement* e = gst_element_factory_make("fakesink", nullptr);
+        g_object_set(e, "sync", TRUE, nullptr);
+        return e;
+    }
+
+    // No decodebin: the suffix picks one fixed chain, and nothing else is plugged.
+    void aFixedChainPerSuffix() {
+        StartupSound s;
+        QVERIFY(s.play(wavOf(1), fake(), 0.5, QStringLiteral("chime.wav")));
+        QVERIFY(s.active());
+        GstElement* pipe = GST_ELEMENT(gst_object_get_parent(GST_OBJECT(s.sink())));
+        QVERIFY(pipe);
+        GstIterator* it = gst_bin_iterate_elements(GST_BIN(pipe));
+        QStringList names;
+        GValue v = G_VALUE_INIT;
+        while (gst_iterator_next(it, &v) == GST_ITERATOR_OK) {
+            names << QString::fromUtf8(gst_plugin_feature_get_name(GST_PLUGIN_FEATURE(
+                gst_element_get_factory(GST_ELEMENT(g_value_get_object(&v))))));
+            g_value_reset(&v);
+        }
+        g_value_unset(&v);
+        gst_iterator_free(it);
+        gst_object_unref(pipe);
+        QVERIFY2(names.contains("wavparse") && !names.contains("decodebin"), qPrintable(names.join(",")));
+        QSignalSpy done(&s, &StartupSound::finished);
+        QVERIFY(done.wait(10000));
+        // a WAV under an MP3 name, or any other name, plays nothing
+        StartupSound t;
+        QSignalSpy failed(&t, &StartupSound::finished);
+        QVERIFY(t.play(wavOf(1), fake(), 0.5, QStringLiteral("chime.mp3")));
+        QVERIFY(failed.wait(10000));
+        QVERIFY(!t.play(wavOf(1), fake(), 0.5, QStringLiteral("chime.mkv")));
+    }
+
+    // At most kMaxMs; a long file stops there.
+    void aLongSoundStopsAtTheCap() {
+        QCOMPARE(StartupSound::kMaxMs, 10000);
+        StartupSound s;
+        s.setMaxMs(300);
+        QSignalSpy done(&s, &StartupSound::finished);
+        QElapsedTimer t;
+        t.start();
+        QVERIFY(s.play(wavOf(20), syncedFake(), 0.5, QStringLiteral("long.wav")));
+        QVERIFY(done.wait(5000));
+        QVERIFY2(t.elapsed() < 3000, qPrintable(QString::number(t.elapsed())));
+        QVERIFY(!s.active());
+    }
+
+    // Readied, it holds its first buffer at the sink until go(), from any thread.
+    void preparedWaitsForGo() {
+        StartupSound s;
+        GstElement* sink = gst_element_factory_make("fakesink", nullptr);
+        g_object_set(sink, "sync", TRUE, nullptr);
+        std::atomic<int> played{0};
+        g_object_set(sink, "signal-handoffs", TRUE, nullptr);
+        g_signal_connect(sink, "handoff", G_CALLBACK(+[](GstElement*, GstBuffer*, GstPad*, gpointer n) {
+            static_cast<std::atomic<int>*>(n)->fetch_add(1);
+        }), &played);
+        QSignalSpy done(&s, &StartupSound::finished);
+        QVERIFY(s.prepare(silentWav(300), sink, 0.5, QStringLiteral("x.wav")));
+        GstState st = GST_STATE_VOID_PENDING;
+        QCOMPARE(gst_element_get_state(sink, &st, nullptr, 5 * GST_SECOND), GST_STATE_CHANGE_SUCCESS);
+        QCOMPARE(st, GST_STATE_PAUSED);
+        QTest::qWait(400);
+        QCOMPARE(played.load(), 0);
+        QVERIFY(!done.count());
+        std::thread([&s] { s.go(); }).join();
+        QVERIFY(done.wait(5000));
+        QVERIFY(played.load() > 0);
+        // asked before it is ready, it plays as soon as it is
+        StartupSound t;
+        QSignalSpy tDone(&t, &StartupSound::finished);
+        t.go();
+        QVERIFY(t.prepare(silentWav(100), fake(), 0.5, QStringLiteral("x.wav")));
+        QVERIFY(tDone.wait(5000));
+    }
+
+    // What plays, read from the config before the settings and the theme engine load.
+    void theEarlyChoiceReadsTheConfig() {
+        QTemporaryDir dir;
+        const auto write = [&dir](const QString& name, const QJsonObject& o) {
+            QFile f(dir.path() + "/" + name);
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write(QJsonDocument(o).toJson());
+        };
+        write("settings.v2.json", QJsonObject{{"version", 2}, {"ui", QJsonObject{{"volumeUi", 0.5}}}});
+        // a splash.json from before it named the sound: only the theme can tell
+        write("splash.json", QJsonObject{{"show", "melo"}});
+        QVERIFY(!StartupSound::early(dir.path()).known);
+        write("splash.json", QJsonObject{{"show", "melo"}, {"sound", "/x/chime.ogg"}});
+        StartupSound::Early e = StartupSound::early(dir.path());
+        QVERIFY(e.known && e.wanted);
+        QCOMPARE(e.sound, QString("/x/chime.ogg"));
+        QCOMPARE(e.gain, 0.125);
+        // melo's chosen, or switched off
+        write("settings.v2.json", QJsonObject{{"version", 2}, {"ui", QJsonObject{{"startupSoundSource", "melo"},
+                                                                                 {StartupSound::kSettingKey, false}}}});
+        e = StartupSound::early(dir.path());
+        QVERIFY(e.known && !e.wanted && e.sound.isEmpty());
+        QCOMPARE(e.gain, 1.0);
+        // a chosen device: only the device list can tell, outside a fake-sink run
+        write("settings.v2.json", QJsonObject{{"version", 2}, {"ui", QJsonObject{{"audioDevice", "usb"}}}});
+        QVERIFY(StartupSound::early(dir.path()).known);
+        qunsetenv("MELO_FAKE_SINK");
+        QVERIFY(!StartupSound::early(dir.path()).known);
+        qputenv("MELO_FAKE_SINK", "1");
     }
 
     // A muted melo stays silent: no pipeline at volume 0.

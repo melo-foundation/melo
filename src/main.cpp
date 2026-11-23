@@ -82,6 +82,9 @@ static void onQuitSignal(int sig) {
 #include "AudioEngine.h"
 #include "AudioDeviceSetting.h"
 #include "StartupSound.h"
+#include "SafeStart.h"
+#include <QImageReader>
+#include "ThemeAssets.h"
 #include "PcmQueue.h"
 #include "SourceDeck.h"
 #include "VideoDeck.h"
@@ -225,6 +228,29 @@ public:
         QQuickWindowPrivate::get(w)->needsChildWindowStackingOrderUpdate = false;
     }
 };
+
+// The stacking-walk patch, by behaviour: with no window containers, a z change arms
+// Qt's whole-tree walk only in an unpatched qtdeclarative. --smoke prints the answer.
+static void reportStackingPatch(QQuickWindow* w) {
+    auto* parent = new QQuickItem(w->contentItem());
+    auto* a = new QQuickItem(parent);
+    new QQuickItem(parent);
+    // after a frame: an item still dirty from being added is not re-reported to the window
+    QTimer::singleShot(1000, w, [w, parent, a] {
+        auto* wp = QQuickWindowPrivate::get(w);
+        const char* state = "unknown (no frame since the probe was added)";
+        if (QQuickItemPrivate::get(parent)->dirtyAttributes == 0) {
+            const bool was = wp->needsChildWindowStackingOrderUpdate;
+            wp->needsChildWindowStackingOrderUpdate = false;
+            a->setZ(1);
+            const bool armed = wp->needsChildWindowStackingOrderUpdate;
+            wp->needsChildWindowStackingOrderUpdate = was || armed;
+            state = armed ? "missing" : "applied";
+        }
+        std::fprintf(stderr, "[melo] qt stacking patch: %s\n", state);
+        delete parent;
+    });
+}
 #endif
 
 // The frame clock. QQuickWindow::frameSwapped is the last signal of a
@@ -323,6 +349,11 @@ int main(int argc, char** argv) {
         return false;
     }();
     if (smoke) g_prevHandler = qInstallMessageHandler(&smokeMessageHandler);
+    const bool safeTheme = [argc, argv] {
+        for (int i = 1; i < argc; ++i)
+            if (std::string(argv[i]) == "--safe-theme") return true;
+        return false;
+    }();
     const QString gstCheckDir = [argc, argv] {
         for (int i = 1; i + 1 < argc; ++i)
             if (std::string(argv[i]) == "--check-gst") return QString::fromLocal8Bit(argv[i + 1]);
@@ -439,6 +470,8 @@ int main(int argc, char** argv) {
     QCoreApplication::setAttribute(Qt::AA_ShareOpenGLContexts);
 
     QGuiApplication app(argc, argv);
+    // process-wide, so set once: the largest picture a theme may hold
+    QImageReader::setAllocationLimit(int(ThemeAssets::kMaxPictureDecoded >> 20));
     ContextMenuGuard contextMenuGuard;
     app.installEventFilter(&contextMenuGuard);
     PopupSizeGuard popupSizeGuard;
@@ -579,6 +612,29 @@ int main(int argc, char** argv) {
     gst_segtrap_set_enabled(FALSE);
     gst_init(&argc, &argv);
     splashLog("melo", QStringLiteral("gstreamer ready in %1 ms").arg(gstTimer.elapsed()));
+
+    // The startup sound waits at its sink before the main window shows, and plays as
+    // that window's first frame renders (StartupSound::go); never under --smoke.
+    StartupSound startupSound;
+    bool soundEarly = false;
+    if (!smoke && gstCheckDir.isEmpty()) {
+        const StartupSound::Early early = StartupSound::early(meloConfigDir());
+        // nothing to play, or played early; a sink that will not open leaves it to the late path
+        soundEarly = early.known && !(early.wanted && early.gain > 0);
+        if (early.known && early.wanted && early.gain > 0) {
+            QByteArray bytes = early.sound.isEmpty()
+                ? QByteArray() : StartupSound::themeSound(QVariantMap{{QStringLiteral("src"), early.sound}});
+            QString name = QFileInfo(early.sound).fileName();
+            if (!bytes.isEmpty()) std::fprintf(stderr, "[%9.1f] [audio] startup sound: the theme's\n", meloLogMs());
+            QFile f(QStringLiteral(":/melo/sounds/startup.mp3"));
+            if (bytes.isEmpty() && f.open(QIODevice::ReadOnly)) {
+                bytes = f.readAll();
+                name = QStringLiteral("startup.mp3");
+            }
+            splashLog("melo", QStringLiteral("startup sound: readying"));
+            soundEarly = startupSound.prepare(bytes, StartupSound::defaultSink(), early.gain, name);
+        }
+    }
 
     // Report every element the pipelines need that the system GStreamer lacks:
     // an unbuildable pipeline only logs to stderr and plays nothing.
@@ -1023,6 +1079,13 @@ int main(int argc, char** argv) {
                          [&settings](const QString& k, const QVariant& v) { settings.uiSet(k, v); });
     }
 #endif
+    // a theme that stopped the last start short of its first frame is not worn again
+    {
+        const QString worn = themeStore.activeId();
+        const QString note = smoke ? QString() : SafeStart::apply(themeStore, meloConfigDir(), safeTheme);
+        if (!note.isEmpty()) std::fprintf(stderr, "[theme] %s did not start: wearing Modern\n", qPrintable(worn));
+        qml.rootContext()->setContextProperty("SafeStartNote", note);
+    }
     splashLog("melo", QStringLiteral("loading the UI"));
     qml.load(QUrl::fromLocalFile(qmlDir + "/Main.qml"));
     splashLog("melo", QStringLiteral("UI loaded"));
@@ -1046,22 +1109,25 @@ int main(int argc, char** argv) {
             }, Qt::SingleShotConnection);
         }
     }
-    // Once, as the window first shows, on melo's output at melo's volume; never under --smoke.
-    StartupSound startupSound;
+    // Once, as the window first shows, on melo's output at melo's volume, when only the
+    // loaded settings and theme can say what plays (StartupSound::early).
     const auto playStartupSound = [&] {
-        if (smoke) return;
+        if (smoke || soundEarly) return;
         // the worn theme's under Theme's, else melo's
         const bool theirs = settings.uiGet(QString::fromLatin1(SplashChoice::kSoundKey)).toString() != QLatin1String("melo");
-        QByteArray bytes = theirs ? StartupSound::themeSound(themeStore.settings().value(QStringLiteral("startSound"))) : QByteArray();
+        const QVariant theirSound = themeStore.settings().value(QStringLiteral("startSound"));
+        QByteArray bytes = theirs ? StartupSound::themeSound(theirSound) : QByteArray();
+        QString name = StartupSound::themeSoundName(theirSound);
         if (bytes.isEmpty()) {
             QFile f(QStringLiteral(":/melo/sounds/startup.mp3"));
             if (!f.open(QIODevice::ReadOnly)) return;
             bytes = f.readAll();
+            name = QStringLiteral("startup.mp3");
         } else {
             std::fprintf(stderr, "[%9.1f] [audio] startup sound: the theme's\n", meloLogMs());
         }
         startupSound.start(settings.uiGet(QString::fromLatin1(StartupSound::kSettingKey)), bytes,
-                           engine.makeOutputSink(audioDevices.createPlayingSink()), engine.masterGain());
+                           engine.makeOutputSink(audioDevices.createPlayingSink()), engine.masterGain(), name);
     };
     // <config>/splash.json follows the worn theme's splash and the Splash setting;
     // a theme look's still renders in a splash process of its own, for the next start
@@ -1099,7 +1165,7 @@ int main(int argc, char** argv) {
         // frame can take seconds (WARP): only a frame drawn while ready counts
         auto drawnReady = std::make_shared<bool>(false);
         // a restored mini player is the window on screen: wait until it is up
-        auto tryClose = [win, &splash, shown, poll, drawnReady, &playStartupSound](bool frame) {
+        auto tryClose = [win, &splash, shown, poll, drawnReady, &playStartupSound, smoke, soundEarly, &startupSound](bool frame) {
             const bool ready = win->property("ready").toBool();
             if (frame && ready) *drawnReady = true;
             if (!ready || win->property("restoringMini").toBool()) return;
@@ -1107,6 +1173,9 @@ int main(int argc, char** argv) {
             if (!*drawnReady && !mini) return;
             splash.close(mini ? QStringLiteral("mini player up") : QStringLiteral("window drawn"),
                          mini ? WId(0) : win->winId());
+            if (!smoke) SafeStart::drawn(meloConfigDir());
+            // a restored mini player may be the only window drawn
+            if (soundEarly) startupSound.go();
             if (*shown) playStartupSound();
             QObject::disconnect(*shown);
             poll->stop();
@@ -1115,6 +1184,16 @@ int main(int argc, char** argv) {
         QObject::connect(win, &QQuickWindow::frameSwapped, &app, [] {
             splashLog("melo", QStringLiteral("main window: first frame"));
         }, Qt::SingleShotConnection);
+        // the picker's theme looks, resolved while nothing is asked of the app
+        QObject::connect(win, &QQuickWindow::frameSwapped, &app, [&themeStore, &uiActivity, &playerState, &sidecar] {
+            themeStore.fillLooks([&uiActivity, &playerState, &sidecar] {
+                return uiActivity.idle() && !playerState.loading() && !playerState.hasVideo() && sidecar.requestsInFlight() == 0;
+            });
+        }, Qt::SingleShotConnection);
+        // the sound starts as the window's first frame begins to render, about 80 ms before it maps
+        if (soundEarly)
+            QObject::connect(win, &QQuickWindow::beforeRendering, &app, [&startupSound] { startupSound.go(); },
+                             static_cast<Qt::ConnectionType>(Qt::DirectConnection | Qt::SingleShotConnection));
         *shown = QObject::connect(win, &QQuickWindow::frameSwapped, &app, [tryClose] { tryClose(true); });
         QObject::connect(poll, &QTimer::timeout, &app, [tryClose] { tryClose(false); });
         poll->start();
@@ -1150,7 +1229,15 @@ int main(int argc, char** argv) {
     if (smoke) {
         // Long enough for deferred loaders and the sidecar handshake to have
         // thrown if they are going to; short enough to be a CI step.
-        QTimer::singleShot(4000, &app, [] { QGuiApplication::quit(); });
+        // MELO_SMOKE_HOME: until Home loads or fails (HomeView quits), at most 120 s
+        const bool home = qEnvironmentVariableIsSet("MELO_SMOKE_HOME");
+        QTimer::singleShot(home ? 120000 : 4000, &app, [home] {
+            if (home) std::fprintf(stderr, "[home] neither loaded nor failed in 120 s\n");
+            QGuiApplication::quit();
+        });
+#ifdef MELO_HAVE_QUICK_PRIVATE
+        if (auto* w = qobject_cast<QQuickWindow*>(qml.rootObjects().first())) reportStackingPatch(w);
+#endif
     }
 
     // MPRIS: taskbar hover controls, media keys, KDE Connect (Linux only)

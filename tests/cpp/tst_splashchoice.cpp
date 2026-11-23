@@ -45,6 +45,8 @@ private slots:
         put(themes() + "/named.json", QJsonDocument(theme("named", {{"splash", QJsonObject{{"look", "aurora"}}}})).toJson());
         put(themes() + "/own.json", QJsonDocument(theme("own", {{"splash", QJsonObject{{"look", look()}}}})).toJson());
         put(themes() + "/plain.json", QJsonDocument(theme("plain", {})).toJson());
+        put(themes() + "/chime/chime.ogg", "OggS");
+        put(themes() + "/chime.json", QJsonDocument(theme("chime", {{"startSound", QJsonObject{{"src", "chime.ogg"}}}})).toJson());
     }
 
     void theRecordFollowsTheChoice() {
@@ -177,7 +179,8 @@ private slots:
             im.fill(Qt::blue);
             done(im.save(still));
         });
-        const auto file = [this] { return SplashChoice::read(dir_.path()); };
+        // the splash's part; the sound's is checked below
+        const auto file = [this] { QJsonObject r = SplashChoice::read(dir_.path()); r.remove("sound"); return r; };
 
         store.setActive("pic");
         QCOMPARE(file(), (QJsonObject{{"show", "theme"}, {"image", picture()}}));
@@ -202,6 +205,16 @@ private slots:
         QCOMPARE(file(), (QJsonObject{{"show", "melo"}}));
         settings.uiSet(QString::fromLatin1(SplashChoice::kSettingKey), QStringLiteral("theme"));
         QCOMPARE(file()["show"].toString(), QString("theme"));
+
+        // the theme's startup sound, for the next start to ready early; "" when it has none
+        const auto sound = [this] { return SplashChoice::read(dir_.path()).value("sound"); };
+        store.setActive("chime");
+        QCOMPARE(sound(), QJsonValue(themes() + "/chime/chime.ogg"));
+        store.setActive("plain");
+        QCOMPARE(sound(), QJsonValue(QString()));
+        settings.uiSet(QString::fromLatin1(SplashChoice::kSettingKey), QStringLiteral("off"));
+        store.setActive("chime");
+        QCOMPARE(sound(), QJsonValue(themes() + "/chime/chime.ogg"));
     }
 };
 

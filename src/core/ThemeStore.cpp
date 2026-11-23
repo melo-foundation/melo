@@ -578,6 +578,11 @@ void ThemeStore::loadUserThemes() {
                          qPrintable(name), raw["version"].toInt(), ThemeFormat::kThemeMinVersion);
             continue;
         }
+        // a file copied in by hand is held to the import's limits
+        if (const QString why = ThemeAssets::checkStructure(raw); !why.isEmpty()) {
+            std::fprintf(stderr, "[theme] skipped %s: %s\n", qPrintable(name), qPrintable(why));
+            continue;
+        }
         QJsonObject t = migratedTheme(raw);
         // builtIn marks the compiled-in themes: a file never sets it, and one that does loses it
         t.remove(QStringLiteral("builtIn"));
@@ -1813,19 +1818,36 @@ bool ThemeStore::writeExport(const QJsonObject& t, const QString& path, const QP
 }
 
 QString ThemeStore::picture(const QString& src, double dpr) const {
-    const QString path = ThemeAssets::localPath(src);
-    if (!path.isEmpty()) {
-        const QString hi = ThemeAssets::variant2x(path);
-        if ((dpr > 1 || !QFileInfo::exists(path)) && QFileInfo::exists(hi))
-            return QUrl::fromLocalFile(hi).toString();
+    if (src.startsWith(QLatin1String("data:"), Qt::CaseInsensitive)) {
+        auto it = pictureOk_.constFind(src);
+        if (it == pictureOk_.constEnd()) it = pictureOk_.insert(src, ThemeAssets::checkDataUrl(src).isEmpty());
+        return *it ? src : QString();
     }
-    return src;
+    // a theme picture never comes from the network: file, qrc and image only
+    if (!ThemeAssets::localScheme(src)) return {};
+    const QString path = ThemeAssets::localPath(src);
+    if (path.isEmpty()) return src;
+    const QString hi = ThemeAssets::variant2x(path);
+    const bool useHi = (dpr > 1 || !QFileInfo::exists(path)) && QFileInfo::exists(hi);
+    const QString file = useHi ? hi : path;
+    // a file copied in by hand is checked as an import is, once per path
+    if (QFileInfo::exists(file)) {
+        auto it = pictureOk_.constFind(file);
+        if (it == pictureOk_.constEnd()) {
+            const QString why = ThemeAssets::checkPictureFile(file);
+            if (!why.isEmpty()) std::fprintf(stderr, "[theme] picture refused: %s\n", qPrintable(why));
+            it = pictureOk_.insert(file, why.isEmpty());
+        }
+        if (!*it) return {};
+    }
+    return useHi ? QUrl::fromLocalFile(hi).toString() : src;
 }
 
 QString ThemeStore::pictureColour(const QString& src, double x, double y) const {
     const QString path = ThemeAssets::localPath(picture(src, 2));
     if (path.isEmpty()) return {};
     QImageReader r(path);
+    if (!ThemeAssets::pin(r, path)) return {};
     r.setAutoTransform(true);
     const QImage img = r.read();
     if (img.isNull()) return {};
@@ -2579,7 +2601,10 @@ QString ThemeStore::importPreset(const QString& path, const QString& expectKind)
     const bool zip = ThemeAssets::looksLikeArchive(bytes);
     ThemeAssets::Bundle bundle;
     if (zip) bundle = ThemeAssets::readArchive(bytes);
+    else if (bytes.size() > ThemeAssets::kMaxThemeBytes)
+        return refuse(QStringLiteral("The file is over %1 MB. Pick a .json exported by melo.").arg(ThemeAssets::kMaxThemeBytes >> 20));
     else bundle.theme = QJsonDocument::fromJson(bytes).object();
+    if (const QString why = ThemeAssets::checkStructure(bundle.theme); !why.isEmpty()) return refuse(why);
     const bool layout = zip || named || isBarKind(bundle.theme["kind"].toString());
     const QString bad = layout ? notLayout : QStringLiteral("Not a melo preset.");
     if (!zip && isBarKind(bundle.theme["kind"].toString()))

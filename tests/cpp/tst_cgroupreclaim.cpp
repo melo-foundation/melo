@@ -87,6 +87,11 @@ private slots:
         QVERIFY(g.dir.isEmpty());
         QVERIFY(g.why.contains("memory.reclaim"));
     }
+    void familyIsSelfAndDescendants() {
+        // 4866 is melo's parent shell, 7 a stranger
+        const auto f = CgroupReclaim::familyOf(kSelf, {4866, 1002, kSelf, 7, 1001}, parentOf);
+        QCOMPARE(f, (QList<qint64>{kSelf, 1002, 1001}));
+    }
     void stepsDownToFloor() {
         constexpr qint64 MB = 1 << 20;
         QCOMPARE(CgroupReclaim::nextStep(400 * MB, 220 * MB), 32 * MB);

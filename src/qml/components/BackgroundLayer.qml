@@ -144,16 +144,23 @@ Item {
                 readonly property bool showing: root.visible && root.shown && !root.hold && Window.window !== null
                                                 && Window.window.visible && Window.window.visibility !== Window.Minimized
                 onShowingChanged: if (anim) anim.use(this, showing)
-                onAnimChanged: if (anim) anim.use(this, showing)
+                onAnimChanged: if (anim) anim.use(this, showing); else if (typeof AnimatedImages !== "undefined" && AnimatedImages) AnimatedImages.drop(this)
                 Component.onDestruction: if (anim) anim.drop(this)
-                source: anim ? anim.source : wanted
+                readonly property string shown: anim ? anim.source : wanted
+                // A frame, or the file of a picture that moved before (its first frame),
+                // loads in step: set before the source, so nothing blanks
+                function request() {
+                    asynchronous = shown.indexOf("image://anim/") !== 0 && !(anim && anim.moves)
+                    source = shown
+                }
+                onShownChanged: request()
+                Component.onCompleted: request()
                 width: imgCrop.drawW
                 height: imgCrop.drawH
                 // already scaled to the exact size we want it drawn at
                 fillMode: Image.Stretch
                 x: root.cropOffset(imgCrop.width, width, root.cfgCropX)
                 y: root.cropOffset(imgCrop.height, height, root.cfgCropY)
-                asynchronous: String(source).indexOf("image://anim/") !== 0
                 cache: true
                 smooth: root.config.pixels !== "sharp"
             }

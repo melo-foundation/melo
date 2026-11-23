@@ -101,9 +101,9 @@ public:
     bool cropFit() const { return crop_; }
 
     // A texture provider: a signed distance field of the shape's box (logical
-    // pixels, positive inside), nine-sliced by the same slices. Each texel
-    // packs (distance + 32) * 512 into red and green, so sample it NEAREST and
-    // interpolate the decoded values.
+    // pixels, positive inside), nine-sliced by the same slices. Each texel is
+    // (distance + 32) * 512 in 16 bits, the low byte red and the high green, so
+    // sample it NEAREST and interpolate the decoded values.
     bool isTextureProvider() const override { return true; }
     QSGTextureProvider* textureProvider() const override;
 
@@ -161,7 +161,7 @@ private:
     QSizeF box_;                 // logical pixels
     qreal slice_[4] = {0, 0, 0, 0};
     bool crop_ = false;
-    QImage picture_;             // premultiplied white * coverage, device pixels
+    QImage picture_;             // coverage, Alpha8, device pixels
     qreal pictureDpr_ = 1;       // picture pixels per logical pixel
     bool cellOpaque_[9] = {};    // a slice wholly inside the shape draws nothing
     int generation_ = 0;         // bumped whenever picture_ changes
@@ -169,7 +169,7 @@ private:
     // picture pixels — what intrusion() reads
     QVector<QPoint> rowBounds_, colBounds_;
     QRect bounds_;
-    QImage field_;               // the signed distance field, of the drawn-out box
+    QImage field_;               // the signed distance field, of the drawn-out box, Grayscale16
     QSizeF fieldBox_;
     // A shape whose middle is not straight cannot be measured once and
     // stretched: the picture stretches that part and a nine-sliced field does

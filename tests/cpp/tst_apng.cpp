@@ -98,6 +98,78 @@ private slots:
         QVERIFY(img.save(path));
         QTRY_VERIFY_WITH_TIMEOUT(p->source().endsWith("#2"), 3000);
     }
+    // The frames go a second after the last user drops the picture; it is the
+    // file again, whose first frame shows at once, and the next user decodes it again.
+    void framesGoWithTheirLastUser_data() {
+        QTest::addColumn<QString>("file");
+        QTest::newRow("apng") << QStringLiteral("apng-none.png");
+        QTest::newRow("webp") << QStringLiteral("splash-anim.webp");
+    }
+    void framesGoWithTheirLastUser() {
+        QFETCH(QString, file);
+        const QString url = QUrl::fromLocalFile(QStringLiteral(MELO_TEST_DATA "/") + file).toString();
+        AnimatedImages images;
+        AnimatedPicture* p = images.track(url);
+        QVERIFY(p);
+        QObject a, b;
+        p->use(&a, true);
+        QTRY_VERIFY_WITH_TIMEOUT(p->holdsFrames(), 3000);
+        QCOMPARE(p->source(), QStringLiteral("image://anim/%1/0").arg(p->id()));
+        QVERIFY(p->moves());
+        QVERIFY(!p->frame(0, {}).isNull());
+        // a second user keeps them after the first goes
+        p->use(&b, false);
+        p->drop(&a);
+        QTest::qWait(1300);
+        QVERIFY(p->holdsFrames());
+        p->drop(&b);
+        QTRY_VERIFY_WITH_TIMEOUT(!p->holdsFrames(), 3000);
+        QCOMPARE(p->source(), url);
+        QVERIFY(!p->playing());
+        QVERIFY(p->frame(0, {}).isNull());
+        QVERIFY2(p->moves(), "the file loads in step for the next user");
+        // the next user has them again
+        p->use(&a, true);
+        QTRY_VERIFY_WITH_TIMEOUT(p->holdsFrames(), 3000);
+        QCOMPARE(p->source(), QStringLiteral("image://anim/%1/0").arg(p->id()));
+    }
+    // a user that comes back within the second keeps them, and so does a hidden one
+    void aQuickReturnKeepsTheFrames() {
+        const QString url = QUrl::fromLocalFile(QStringLiteral(MELO_TEST_DATA "/apng-none.png")).toString();
+        AnimatedImages images;
+        AnimatedPicture* p = images.track(url);
+        QObject a;
+        p->use(&a, true);
+        QTRY_VERIFY_WITH_TIMEOUT(p->holdsFrames(), 3000);
+        p->drop(&a);
+        QTest::qWait(300);
+        p->use(&a, false);
+        QTest::qWait(1300);
+        QVERIFY(p->holdsFrames());
+        QCOMPARE(p->source(), QStringLiteral("image://anim/%1/0").arg(p->id()));
+    }
+    // a user shows one picture at a time: taking up another, or none, lets the last go
+    void aUserShowsOnePicture() {
+        AnimatedImages images;
+        AnimatedPicture* one = images.track(QUrl::fromLocalFile(QStringLiteral(MELO_TEST_DATA "/apng-none.png")).toString());
+        AnimatedPicture* two = images.track(QUrl::fromLocalFile(QStringLiteral(MELO_TEST_DATA "/splash-anim.webp")).toString());
+        QVERIFY(one && two && one != two);
+        QObject user;
+        one->use(&user, true);
+        QTRY_VERIFY_WITH_TIMEOUT(one->holdsFrames(), 3000);
+        two->use(&user, true);
+        QTRY_VERIFY_WITH_TIMEOUT(two->holdsFrames(), 3000);
+        QTRY_VERIFY_WITH_TIMEOUT(!one->holdsFrames(), 3000);
+        images.drop(&user);
+        QTRY_VERIFY_WITH_TIMEOUT(!two->holdsFrames(), 3000);
+        // ...and a user destroyed lets it go too
+        {
+            QObject gone;
+            one->use(&gone, true);
+            QTRY_VERIFY_WITH_TIMEOUT(one->holdsFrames(), 3000);
+        }
+        QTRY_VERIFY_WITH_TIMEOUT(!one->holdsFrames(), 3000);
+    }
     void delaysPlayAsBrowsersDo() {
         QCOMPARE(AnimatedImages::playDelay(0), 100);
         QCOMPARE(AnimatedImages::playDelay(10), 100);

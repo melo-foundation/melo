@@ -810,9 +810,9 @@ if(Qt6Test_FOUND)
     target_include_directories(tst_themeformat PRIVATE src/core)
     target_link_libraries(tst_themeformat PRIVATE Qt6::Core Qt6::Test)
     add_test(NAME themeformat COMMAND tst_themeformat)
-    # docs/theme-format.md's settings and parts tables are the code's
+    # docs/theme-format.md's settings and parts tables are the code's; skipped where scripts/ is absent
     find_program(MELO_PYTHON3 python3)
-    if(MELO_PYTHON3)
+    if(MELO_PYTHON3 AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/scripts/theme-tables.py")
         add_test(NAME themetables COMMAND ${MELO_PYTHON3} -I ${CMAKE_CURRENT_SOURCE_DIR}/scripts/theme-tables.py --check)
     endif()
 
@@ -871,6 +871,7 @@ if(Qt6Test_FOUND)
         src/rpc/RpcClient.cpp
         src/rpc/NodeBootstrap.cpp)
     target_include_directories(tst_themeassets PRIVATE src/core src/rpc src/plugins)
+    target_compile_definitions(tst_themeassets PRIVATE MELO_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
     target_link_libraries(tst_themeassets PRIVATE Qt6::Gui Qt6::Qml Qt6::Test ZLIB::ZLIB)
     add_test(NAME themeassets COMMAND tst_themeassets)
     set_tests_properties(themeassets PROPERTIES
@@ -1355,6 +1356,11 @@ if(Qt6Test_FOUND)
     target_link_libraries(tst_portalfilter PRIVATE Qt6::Core Qt6::Test)
     add_test(NAME portalfilter COMMAND tst_portalfilter)
 
+    add_executable(tst_trackvideoid tests/cpp/tst_trackvideoid.cpp src/core/TrackVideoId.h)
+    target_include_directories(tst_trackvideoid PRIVATE src/core)
+    target_link_libraries(tst_trackvideoid PRIVATE Qt6::Core Qt6::Test)
+    add_test(NAME trackvideoid COMMAND tst_trackvideoid)
+
     add_executable(tst_fileurl tests/cpp/tst_fileurl.cpp src/core/FileUrl.h)
     target_include_directories(tst_fileurl PRIVATE src/core)
     target_link_libraries(tst_fileurl PRIVATE Qt6::Core Qt6::Test)
@@ -1404,7 +1410,7 @@ if(Qt6Test_FOUND)
         # checked by eye; what it clicks is checked here.
         add_executable(tst_windowmask tests/cpp/tst_windowmask.cpp src/ui/WindowShapeItem.cpp)
         target_include_directories(tst_windowmask PRIVATE src/ui src/core)
-        target_link_libraries(tst_windowmask PRIVATE Qt6::Gui Qt6::Qml Qt6::Quick Qt6::Test)
+        target_link_libraries(tst_windowmask PRIVATE Qt6::Gui Qt6::GuiPrivate Qt6::Qml Qt6::Quick Qt6::Test)
         add_test(NAME windowmask COMMAND tst_windowmask)
         set_tests_properties(windowmask PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
         # ...and again where a device pixel is not a logical one: every
@@ -2220,8 +2226,8 @@ foreach(_t IN LISTS _melo_targets)
     endif()
 endforeach()
 
-# a Settings switch that reads Settings.uiGet must refresh through win.uiGen
-if(BUILD_TESTING OR NOT DEFINED BUILD_TESTING)
+# a Settings switch that reads Settings.uiGet must refresh through win.uiGen; skipped where scripts/ is absent
+if((BUILD_TESTING OR NOT DEFINED BUILD_TESTING) AND EXISTS "${CMAKE_SOURCE_DIR}/scripts/checks/settings-live.sh")
     add_test(NAME settings_live COMMAND bash ${CMAKE_SOURCE_DIR}/scripts/checks/settings-live.sh
              ${CMAKE_SOURCE_DIR}/src/qml/components/SettingsWindow.qml)
 endif()

@@ -3,6 +3,7 @@
 
 #include "../rpc/RpcClient.h"
 #include "../rpc/SidecarService.h"
+#include "../plugins/PluginJsGuard.h"
 
 static const QStringList kChannelRoles = {
     "channelId", "name", "avatar", "origin", "hidden", "kind", "ids",
@@ -151,9 +152,11 @@ void SubscriptionStore::setPlaying(bool on) {
 }
 
 void SubscriptionStore::subscribe(const QVariantMap& channel, const QString& target) {
+    if (meloRefuseFromPlugin("Subscriptions.subscribe")) return;
     callFlow(channel, true, target);
 }
 void SubscriptionStore::unsubscribe(const QVariantMap& channel, const QString& target) {
+    if (meloRefuseFromPlugin("Subscriptions.unsubscribe")) return;
     callFlow(channel, false, target);
 }
 

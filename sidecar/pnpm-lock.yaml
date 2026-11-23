@@ -17,6 +17,9 @@ importers:
       openpgp:
         specifier: ^6.3.2
         version: 6.3.2
+      tldts:
+        specifier: 7.4.10
+        version: 7.4.10
       youtubei.js:
         specifier: ^18.3.0
         version: 18.3.0

@@ -12,6 +12,7 @@
 #include <QQmlEngine>
 #include <QStyleHints>
 #include <QTemporaryDir>
+#include <QUrl>
 #include "SettingsStore.h"
 #include "SidecarService.h"
 #include "ThemePresets.h"
@@ -43,6 +44,11 @@ class TestThemePresetsStore : public QObject {
     SettingsStore* settings_ = nullptr;
     ThemeStore* store_ = nullptr;
 
+    // fromLocalFile: "file://" + "D:/..." makes the drive letter the host
+    static QByteArray qmlHeader() {
+        return "import QtQuick\nimport \""
+            + QUrl::fromLocalFile(QStringLiteral(MELO_SOURCE_DIR "/src/qml")).toString().toUtf8() + "\"\n";
+    }
     QVariant live(const char* key) const { return store_->settings().value(QLatin1String(key)); }
     QVariantMap pal(const char* key) const { return store_->palette().value(QLatin1String(key)).toMap(); }
     QString colourOf(const char* key) const {
@@ -2404,7 +2410,7 @@ private slots:
         QQmlEngine engine;
         engine.rootContext()->setContextProperty(QStringLiteral("ThemeBackend"), store_);
         QQmlComponent c(&engine);
-        c.setData("import QtQuick\nimport \"file://" MELO_SOURCE_DIR "/src/qml\"\nQtObject {\n"
+        c.setData(qmlHeader() + "QtObject {\n"
                   "function colours(id) { return AppearanceDraft.tileRows(id, null, () => {}, false, () => {})"
                   ".find(r => r.label === 'Colours') }\n"
                   "function names(id) { const r = colours(id); return r && r.sub === true ? r.rows.map(x => x.label) : [] }\n"
@@ -2447,7 +2453,7 @@ private slots:
     std::unique_ptr<QObject> tileMenu(QQmlEngine& engine) {
         engine.rootContext()->setContextProperty(QStringLiteral("ThemeBackend"), store_);
         QQmlComponent c(&engine);
-        c.setData("import QtQuick\nimport \"file://" MELO_SOURCE_DIR "/src/qml\"\nQtObject {\n"
+        c.setData(qmlHeader() + "QtObject {\n"
                   "function rows(id) { return AppearanceDraft.tileRows(id, null, () => {}, false, () => {}) }\n"
                   "function labels(id) { return rows(id).map(r => (r.heading ? '#' : '') + r.label) }\n"
                   "function under(id, head) { const r = rows(id), out = []; let i = r.findIndex(x => x.heading && x.label === head);\n"

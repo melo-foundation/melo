@@ -277,6 +277,7 @@ public:
     Q_INVOKABLE void trimMemory() const { meloTrimHeap(); }
     // A melo window the user can see: mapped, exposed, not minimised and not
     // parked at compositor opacity 0 by setWindowOpacities.
+    bool anyShown() const { return anyShown_; }
     bool anyWindowShown() const {
         for (QWindow* w : QGuiApplication::topLevelWindows()) {
             if (!w->isVisible() || !w->isExposed() || (w->windowStates() & Qt::WindowMinimized)) continue;

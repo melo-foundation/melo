@@ -3,16 +3,19 @@
 #include <QDir>
 #include <QFile>
 #include <QImage>
+#include <QImageReader>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QTemporaryDir>
 #include <QUrl>
 #include <filesystem>
+#include <zlib.h>
 #include "SettingsStore.h"
 #include "SidecarService.h"
 #include "ThemeAssets.h"
 #include "PictureBake.h"
+#include "SafeStart.h"
 #include "ThemeFormat.h"
 #include "ThemeStore.h"
 #include "ZipReader.h"
@@ -37,6 +40,19 @@ class TestThemeAssets : public QObject {
         QBuffer b(&out);
         b.open(QIODevice::WriteOnly);
         im.save(&b, "PNG");
+        return out;
+    }
+    static QByteArray encoded(const char* format) {
+        // Qt writes no GIF: a 1x1 one by hand
+        if (QByteArray(format) == "GIF")
+            return QByteArray("GIF89a\x01\x00\x01\x00\x80\x00\x00\xff\x00\x00\x00\x00\x00"
+                              ",\x00\x00\x00\x00\x01\x00\x01\x00\x00\x02\x02\x44\x01\x00;", 35);
+        QImage im(8, 8, QImage::Format_ARGB32);
+        im.fill(Qt::red);
+        QByteArray out;
+        QBuffer b(&out);
+        b.open(QIODevice::WriteOnly);
+        im.save(&b, format);
         return out;
     }
     static void put(const QString& path, const QByteArray& data) {
@@ -231,6 +247,19 @@ private slots:
         QCOMPARE(buttonSrc(t["palette"].toObject().toVariantMap()), QString("pictures/face.png"));
     }
 
+    // a plain absolute path is a file on every platform: "C:/..." on Windows
+    void aPlainAbsolutePathIsLocal() {
+        const QString path = src_.path() + "/elsewhere/face.png";
+        QCOMPARE(ThemeAssets::localPath(path), path);
+        QCOMPARE(ThemeAssets::localPath(QUrl::fromLocalFile(path).toString()), path);
+#ifdef Q_OS_WIN
+        QCOMPARE(ThemeAssets::localPath(QStringLiteral("C:/x/face.png")), QStringLiteral("C:/x/face.png"));
+#endif
+        QVERIFY(ThemeAssets::localPath(QStringLiteral("pictures/face.png")).isEmpty());
+        QVERIFY(ThemeAssets::localPath(QStringLiteral(":/melo/face.png")).isEmpty());
+        QVERIFY(ThemeAssets::localPath(QStringLiteral("https://example.com/face.png")).isEmpty());
+    }
+
     void untrustedArchivesAreRefused_data() {
         QTest::addColumn<QByteArray>("bytes");
         QTest::addColumn<QString>("error");
@@ -246,6 +275,17 @@ private slots:
         QMap<QString, QByteArray> many{{"rest.png", ok}};
         for (int i = 0; i < 5; ++i) many[QString("big%1.png").arg(i)] = QByteArray(15 << 20, '\0');
         QTest::newRow("total") << archive(t, many) << "over 64 MB together";
+        QTest::newRow("tiff named png") << archive(t, {{"rest.png", encoded("TIFF")}}) << "rest.png is in TIFF format. Save it as PNG.";
+        QTest::newRow("jpeg named png") << archive(t, {{"rest.png", encoded("JPEG")}}) << "rest.png is in JPEG format. Save it as PNG.";
+        const QByteArray svg = "<svg xmlns='http://www.w3.org/2000/svg' width='8' height='8'><rect width='8' height='8'/></svg>";
+        QTest::newRow("svg named png") << archive(t, {{"rest.png", svg}}) << "rest.png is in SVG format";
+        QJsonObject vec = theme("x", "rest.svg");
+        QTest::newRow("svg reaching out") << archive(vec, {{"rest.svg",
+            "<svg xmlns='http://www.w3.org/2000/svg' xmlns:xlink='http://www.w3.org/1999/xlink' width='8' height='8'>"
+            "<image xlink:href='file:///etc/passwd' width='8' height='8'/></svg>"}}) << "rest.svg holds links or embedded pictures";
+        QTest::newRow("svg css url") << archive(vec, {{"rest.svg",
+            "<svg xmlns='http://www.w3.org/2000/svg' width='8' height='8'><style>rect{fill:url(/tmp/x.png)}</style>"
+            "<rect width='8' height='8'/></svg>"}}) << "holds links or embedded pictures";
         QTest::newRow("huge picture") << archive(t, {{"rest.png", png(9000, 2)}}) << "pixels a side";
         QJsonObject up = theme("x", "../rest.png");
         QTest::newRow("reference out") << archive(up, {{"rest.png", ok}}) << "Unsafe picture path";
@@ -267,6 +307,219 @@ private slots:
         QVERIFY(id.isEmpty());
         QVERIFY2(store_->lastError().contains(error), qPrintable(store_->lastError()));
         QCOMPARE(QDir(themes()).entryList({"*.json"}).size(), before);
+    }
+
+    // every allowed format under its own name, and a plain SVG, still come in
+    void eachFormatComesInUnderItsOwnName() {
+        for (const auto& [name, format] : QList<QPair<QString, const char*>>{
+                 {"a.png", "PNG"}, {"a.jpg", "JPEG"}, {"a.jpeg", "JPEG"}, {"a.gif", "GIF"}, {"a.bmp", "BMP"},
+                 {"a.ico", "ICO"}, {"a.webp", "WEBP"}}) {
+            const QByteArray bytes = encoded(format);
+            QVERIFY2(!bytes.isEmpty(), format);
+            QVERIFY2(ThemeAssets::checkPicture(name, bytes).isEmpty(), qPrintable(ThemeAssets::checkPicture(name, bytes)));
+        }
+        const QByteArray svg = "<svg xmlns='http://www.w3.org/2000/svg' xmlns:xlink='http://www.w3.org/1999/xlink' width='8' height='8'>"
+                               "<defs><linearGradient id='g'/></defs><rect width='8' height='8' fill='url(#g)'/>"
+                               "<use xlink:href='#g'/></svg>";
+        QVERIFY2(ThemeAssets::checkPicture("a.svg", svg).isEmpty(), qPrintable(ThemeAssets::checkPicture("a.svg", svg)));
+        QVERIFY(!ThemeAssets::checkPicture("a.tiff", encoded("TIFF")).isEmpty());
+    }
+
+    // a theme copied into the folder by hand: a picture whose content is not what its name says draws nothing
+    void aPictureCopiedInByHandIsCheckedToo() {
+        put(themes() + "/hand-tiff.json", QJsonDocument(theme("hand-tiff", "keys/rest.png", "play.png")).toJson());
+        put(themes() + "/hand-tiff/keys/rest.png", encoded("TIFF"));
+        put(themes() + "/hand-tiff/play.png", png());
+        ThemeStore store(settings_);
+        const QString tiff = buttonSrc(store.themeSaved("hand-tiff").value("palette").toMap());
+        QCOMPARE(tiff, QUrl::fromLocalFile(themes() + "/hand-tiff/keys/rest.png").toString());
+        QCOMPARE(store.picture(tiff, 1), QString());
+        const QString ok = QUrl::fromLocalFile(themes() + "/hand-tiff/play.png").toString();
+        QCOMPARE(store.picture(ok, 1), ok);
+        // and melo's own decoders read a name's format only
+        QImageReader r(themes() + "/hand-tiff/keys/rest.png");
+        QVERIFY(ThemeAssets::pin(r, r.fileName()));
+        QVERIFY(r.read().isNull());
+        QFile::remove(themes() + "/hand-tiff.json");
+    }
+
+    // a colour preset's advanced entries name pictures by pointer; they are checked as any other
+    static QJsonObject withAdvanced(const QJsonObject& set, const QJsonObject& add = {}) {
+        QJsonObject t = theme("x", "rest.png");
+        QJsonObject entry{{"set", set}};
+        if (!add.isEmpty()) entry["add"] = add;
+        t["presets"] = QJsonObject{{"colours", QJsonArray{QJsonObject{{"id", "c1"}, {"name", "One"},
+                                                                     {"advanced", QJsonArray{entry}}}}}};
+        return t;
+    }
+    void advancedPicturesAreChecked() {
+        const QByteArray ok = png();
+        for (const QString& bad : {QStringLiteral("https://example.com/p.png"), QStringLiteral("file:///etc/passwd"),
+                                   QStringLiteral("/etc/hosts"), QStringLiteral("../up.png")}) {
+            QVERIFY(importBytes("adv.melotheme", archive(withAdvanced({{"/settings/background/src", bad}}), {{"rest.png", ok}})).isEmpty());
+            QCOMPARE(store_->lastError(), QString("Unsafe picture path %1 in the archive.").arg(bad));
+            QVERIFY(importBytes("adv.melotheme", archive(withAdvanced({{"/settings/startSound/src", bad}}), {{"rest.png", ok}})).isEmpty());
+            QVERIFY(importBytes("adv.melotheme",
+                archive(withAdvanced({}, {{"/settings/glyphs/play/image", bad}}), {{"rest.png", ok}})).isEmpty());
+        }
+        // one it carries comes in, read from the theme's folder
+        const QString id = importBytes("adv.melotheme",
+            archive(withAdvanced({{"/settings/background/src", "bg.png"}}), {{"rest.png", ok}, {"bg.png", ok}}));
+        QVERIFY2(!id.isEmpty(), qPrintable(store_->lastError()));
+        QVERIFY(QFile::exists(themes() + "/" + id + "/bg.png"));
+        const QJsonObject saved = read(themes() + "/" + id + ".json");
+        QCOMPARE(saved["presets"].toObject()["colours"].toArray()[0].toObject()["advanced"].toArray()[0]
+                     .toObject()["set"].toObject()["/settings/background/src"].toString(), QString("bg.png"));
+        // a preset of another kind loses a local one
+        const QJsonObject local = ThemeAssets::withoutLocal(withAdvanced({{"/settings/background/src", "file:///etc/x.png"}}));
+        QCOMPARE(local["presets"].toObject()["colours"].toArray()[0].toObject()["advanced"].toArray()[0]
+                     .toObject()["set"].toObject()["/settings/background/src"].toString(), QString());
+        store_->deleteTheme(id);
+    }
+
+    // a theme picture never reaches the network, and a data: one is checked as a file is
+    void aPictureIsLocalOnly() {
+        for (const char* remote : {"https://example.com/p.png", "http://127.0.0.1/p.png", "HTTP://192.168.1.1/p.png",
+                                   "ftp://example.com/p.png", "smb://host/p.png"})
+            QCOMPARE(store_->picture(remote, 1), QString());
+        for (const char* local : {"qrc:/melo/p.png", "image://anim/1/0"}) QCOMPARE(store_->picture(local, 1), QString(local));
+        const QString ok = "data:image/png;base64," + QString::fromLatin1(png().toBase64());
+        QCOMPARE(store_->picture(ok, 1), ok);
+        for (const QString& bad : {"data:image/png;base64," + QString::fromLatin1(encoded("TIFF").toBase64()),
+                                   "data:image/tiff;base64," + QString::fromLatin1(encoded("TIFF").toBase64()),
+                                   QString("data:text/html,<b>"),
+                                   "data:image/png;base64," + QString(22 << 20, QChar('A'))})
+            QCOMPARE(store_->picture(bad, 1), QString());
+    }
+
+    // an APNG claiming `frames` frames: its acTL chunk after IHDR
+    static QByteArray claimingFrames(const QByteArray& png, quint32 frames) {
+        QByteArray chunk("acTL");
+        for (quint32 v : {frames, 0u}) for (int k = 3; k >= 0; --k) chunk.append(char((v >> (8 * k)) & 0xff));
+        const quint32 crc = quint32(crc32(0, reinterpret_cast<const uchar*>(chunk.constData()), uInt(chunk.size())));
+        QByteArray out = png.left(33);   // signature and IHDR
+        for (int k = 3; k >= 0; --k) out.append(char((8u >> (8 * k)) & 0xff));
+        out += chunk;
+        for (int k = 3; k >= 0; --k) out.append(char((crc >> (8 * k)) & 0xff));
+        return out + png.mid(33);
+    }
+
+    // what the pictures take once decoded is capped, per picture and per theme; data: ones count
+    void decodedSizeIsBudgeted() {
+        const QByteArray many = claimingFrames(png(4096, 4096), 5);   // 320 MB of frames
+        QVERIFY(importBytes("frames.melotheme", archive(theme("x", "rest.png"), {{"rest.png", many}})).isEmpty());
+        QVERIFY2(store_->lastError().contains("rest.png is over 256 MB decoded"), qPrintable(store_->lastError()));
+        // three of 8192x6000 are 576 MB, over the 512 a theme may hold
+        const QByteArray big = png(8192, 6000);
+        QJsonObject t = theme("x", "a.png", "b.png");
+        t["settings"] = QJsonObject{{"glyphs", QJsonObject{{"play", QJsonObject{{"image", "b.png"}}},
+                                                          {"pause", QJsonObject{{"image", "c.png"}}}}}};
+        QVERIFY(importBytes("big.melotheme", archive(t, {{"a.png", big}, {"b.png", big}, {"c.png", big}})).isEmpty());
+        QVERIFY2(store_->lastError().contains("over 512 MB decoded"), qPrintable(store_->lastError()));
+        // a data: picture is checked as a file is, and there are at most 32
+        const QString tiff = "data:image/png;base64," + QString::fromLatin1(encoded("TIFF").toBase64());
+        QVERIFY(importBytes("data.melotheme", archive(theme("x", tiff), {})).isEmpty());
+        QVERIFY2(store_->lastError().startsWith("A data: picture is not a picture"), qPrintable(store_->lastError()));
+        const QString ok = "data:image/png;base64," + QString::fromLatin1(png().toBase64());
+        QJsonObject glyphs;
+        for (int i = 0; i < 33; ++i) glyphs[QString("g%1").arg(i)] = QJsonObject{{"image", ok}};
+        QJsonObject lots = theme("x", ok);
+        lots["settings"] = QJsonObject{{"glyphs", glyphs}};
+        QVERIFY(importBytes("lots.melotheme", archive(lots, {})).isEmpty());
+        QVERIFY2(store_->lastError().startsWith("Over 32 data: pictures"), qPrintable(store_->lastError()));
+        const QString one = importBytes("one.melotheme", archive(theme("x", ok), {}));
+        QVERIFY2(!one.isEmpty(), qPrintable(store_->lastError()));
+        store_->deleteTheme(one);
+    }
+
+    // a loose .json is held to the archive's 4 MB
+    void aLooseFileIsAtMost4MB() {
+        QByteArray json = QJsonDocument(theme("x", "#ffffff")).toJson();
+        json.insert(1, QByteArray(5 << 20, ' '));
+        QVERIFY(importBytes("huge.json", json).isEmpty());
+        QCOMPARE(store_->lastError(), QString("The file is over 4 MB. Pick a .json exported by melo."));
+    }
+
+    // a theme that did not reach its first frame last start is not worn again; a built-in always is
+    void aThemeThatStoppedTheStartFallsBackToModern() {
+        const QString cfg = dir_.path();
+        ThemeStore store(settings_);
+        store.addBundledThemes(QStringLiteral(MELO_SOURCE_DIR "/src/qml/themes"));
+        store.setActive("custom-rel");
+        QVERIFY(SafeStart::apply(store, cfg, false).isEmpty());
+        QCOMPARE(SafeStart::unfinished(cfg), QString("custom-rel"));
+        // the start before stopped short: Modern, and the note says which
+        const QString name = store.activeName();
+        const QString note = SafeStart::apply(store, cfg, false);
+        QCOMPARE(store.activeId(), QString("modern"));
+        QCOMPARE(note, QString("%1 stopped melo starting. Wearing Modern. Pick it in Appearance to try again.").arg(name));
+        QVERIFY(SafeStart::unfinished(cfg).isEmpty());
+        // drawn: the next start keeps it
+        store.setActive("custom-rel");
+        QVERIFY(SafeStart::apply(store, cfg, false).isEmpty());
+        SafeStart::drawn(cfg);
+        QVERIFY(SafeStart::apply(store, cfg, false).isEmpty());
+        QCOMPARE(store.activeId(), QString("custom-rel"));
+        // --safe-theme
+        QVERIFY(!SafeStart::apply(store, cfg, true).isEmpty());
+        QCOMPARE(store.activeId(), QString("modern"));
+        // a built-in never falls back
+        store.setActive("hifi");
+        QCOMPARE(store.activeId(), QString("hifi"));
+        QVERIFY(SafeStart::apply(store, cfg, true).isEmpty());
+        QCOMPARE(store.activeId(), QString("hifi"));
+        QVERIFY(SafeStart::unfinished(cfg).isEmpty());
+        store.setActive("custom-rel");
+    }
+
+    // layers, scopes and paths are capped, at import and for a file copied in by hand
+    void theStructureIsCapped_data() {
+        QTest::addColumn<QJsonObject>("doc");
+        QTest::addColumn<QString>("error");
+        QJsonObject t = theme("x", "#ffffff");
+        QJsonArray seventeen;
+        for (int i = 0; i < 17; ++i) seventeen.append("#10101010");
+        QJsonObject pal = t["palette"].toObject();
+        pal["card"] = QJsonObject{{"layers", seventeen}};
+        QJsonObject layered = t;
+        layered["palette"] = pal;
+        QTest::newRow("layers") << layered << "An entry has over 16 layers. Use fewer layers.";
+        QJsonObject scoped = t;
+        QJsonObject scopes;
+        for (int i = 0; i < 1025; ++i) scopes[QString("s%1").arg(i)] = QJsonObject{};
+        scoped["scopes"] = scopes;
+        QTest::newRow("scopes") << scoped << "The theme has over 1024 scopes. Use fewer scopes.";
+        QJsonObject pathed = t;
+        pathed["settings"] = QJsonObject{{"glyphs", QJsonObject{{"play", QJsonObject{
+            {"vb", 24}, {"paths", QJsonArray{"M0 0" + QString(70000, 'L')}}}}}}};
+        QTest::newRow("glyph path") << pathed << "A path is over 64 KB. Simplify the shape.";
+        QJsonObject shaped = t;
+        shaped["settings"] = QJsonObject{{"windowShape", QJsonObject{{"path", QString(70000, 'L')}}}};
+        QTest::newRow("window shape") << shaped << "A path is over 64 KB. Simplify the shape.";
+    }
+    void theStructureIsCapped() {
+        QFETCH(QJsonObject, doc);
+        QFETCH(QString, error);
+        QVERIFY(importBytes("big.json", QJsonDocument(doc).toJson()).isEmpty());
+        QCOMPARE(store_->lastError(), error);
+        QVERIFY(importBytes("big.melotheme", archive(doc, {})).isEmpty());
+        QCOMPARE(store_->lastError(), error);
+        // copied in by hand, it is not listed
+        QJsonObject own = doc;
+        own["id"] = "hand-big";
+        put(themes() + "/hand-big.json", QJsonDocument(own).toJson());
+        ThemeStore store(settings_);
+        for (const QVariant& v : store.themes()) QVERIFY(v.toMap().value("id").toString() != "hand-big");
+        QFile::remove(themes() + "/hand-big.json");
+    }
+
+    // the decode limit is process-wide: a check leaves it as main set it
+    void aCheckLeavesTheDecodeLimitAlone() {
+        const int before = QImageReader::allocationLimit();
+        QImageReader::setAllocationLimit(32);
+        QVERIFY(ThemeAssets::checkPicture("a.png", png()).isEmpty());
+        QCOMPARE(QImageReader::allocationLimit(), 32);
+        QImageReader::setAllocationLimit(before);
     }
 
     void aLooseFileCannotReachOutOrFollowALink() {
@@ -543,7 +796,8 @@ private slots:
         // nothing beside it, or not a local file: as given
         const QString lone = QUrl::fromLocalFile(src_.path() + "/elsewhere/face.png").toString();
         QCOMPARE(store_->picture(lone, 2), lone);
-        QCOMPARE(store_->picture("data:image/png;base64,AA", 2), QString("data:image/png;base64,AA"));
+        const QString data = "data:image/png;base64," + QString::fromLatin1(png().toBase64());
+        QCOMPARE(store_->picture(data, 2), data);
     }
 };
 

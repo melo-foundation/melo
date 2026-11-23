@@ -110,7 +110,7 @@ Flickable {
         if (!look.parts) look.parts = {}
         fn(look)
         if (look.masks && !Object.keys(look.masks).length) delete look.masks
-        AppearanceDraft.setKey("splash", { look: look })
+        AppearanceDraft.setKey("splash", tp.sized({ look: look }))
     }
     function partEntry(part) {
         const e = tp.ownLook && tp.ownLook.parts ? tp.ownLook.parts[part] : undefined
@@ -134,11 +134,11 @@ Flickable {
     }
     function splashMenu(from) {
         const rows = [{ label: "melo's", check: tp.splashLabel() === "melo's", act: () => AppearanceDraft.setKey("splash", {}) },
-                      { label: "Theme colours", act: () => AppearanceDraft.setKey("splash", { look: tp.colourLook() }) }]
+                      { label: "Theme colours", act: () => AppearanceDraft.setKey("splash", tp.sized({ look: tp.colourLook() })) }]
         const named = typeof tp.splash.look === "string" ? tp.splash.look : ""
         if (named.length) rows.push({ label: "Copy of " + named, act: () => {
             const l = ThemeBackend.splashLook(named)
-            if (l && l.parts) AppearanceDraft.setKey("splash", { look: { name: "theme", cut: l.cut === true, parts: l.parts } })
+            if (l && l.parts) AppearanceDraft.setKey("splash", tp.sized({ look: { name: "theme", cut: l.cut === true, parts: l.parts } }))
         } })
         rows.push({ label: "Picture…", act: () => Portal.openFile("editor-splash", "Splash picture", "Images",
                                                                  ["*.png", "*.webp", "*.jpg", "*.jpeg", "*.gif", "*.bmp", "*.svg"], false) })
@@ -237,7 +237,7 @@ Flickable {
             const r = ThemeBackend.startupFile(paths[0]) || ({})
             if (!r.ok) { tp.ed.say("Could not use " + tp.fileName(paths[0]) + ": " + String(r.error || "unreadable")); return }
             if (mask.length) tp.editLook((l) => { if (!l.masks) l.masks = {}; l.masks[mask] = { image: r.ref } })
-            else if (tag === "editor-splash") AppearanceDraft.setKey("splash", { image: r.ref })
+            else if (tag === "editor-splash") AppearanceDraft.setKey("splash", tp.sized({ image: r.ref }))
             else AppearanceDraft.setKey("startSound", { src: r.ref })
         }
     }
@@ -341,6 +341,84 @@ Flickable {
                 label: tp.splashLabel()
                 menu: tp.ed.menu
                 onClicked: tp.splashMenu(splashSel)
+            }
+        }
+        ARow {
+            objectName: "rowSplashSize"
+            visible: tp.splashLabel() !== "melo's"
+            label: "Size"
+            valueShown: false
+            controlWidth: Theme.sp(56) * 2 + Theme.sp(14) + Theme.ctl(22) * 2 + Theme.sp(76) + Theme.gap(4) * 5
+            Row {
+                anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
+                spacing: Theme.gap(4)
+                Repeater {
+                    model: ["w", "h"]
+                    Row {
+                        id: sideRow
+                        required property string modelData
+                        required property int index
+                        spacing: Theme.gap(4)
+                        InkText {
+                            visible: sideRow.index === 1
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: "×"; ink: "textSoft"
+                            font { pixelSize: Theme.fs(11); family: Theme.fontFamily }
+                        }
+                        Surface {
+                            width: Theme.sp(56); height: Theme.sp(24)
+                            radius: Theme.radiusMd
+                            role: "input"; borderWidth: 1
+                            borderRole: sideIn.activeFocus ? "borderStrong" : "border"
+                            TextInput {
+                                id: sideIn
+                                objectName: "editorSplash" + (sideRow.modelData === "w" ? "W" : "H")
+                                anchors.fill: parent
+                                anchors.leftMargin: Theme.gap(6); anchors.rightMargin: Theme.gap(6)
+                                verticalAlignment: TextInput.AlignVCenter
+                                horizontalAlignment: TextInput.AlignRight
+                                color: Theme.text
+                                clip: true
+                                selectByMouse: true
+                                inputMethodHints: Qt.ImhDigitsOnly
+                                validator: IntValidator { bottom: 0; top: 8192 }
+                                font { pixelSize: Theme.fs(11); family: Theme.fontFamily; features: { "tnum": 1 } }
+                                readonly property int shown: sideRow.modelData === "w" ? tp.shownSize.width : tp.shownSize.height
+                                text: String(shown)
+                                onShownChanged: if (!activeFocus) text = String(shown)
+                                onEditingFinished: if (!tp.setSide(sideRow.modelData, text)) text = String(shown)
+                            }
+                        }
+                    }
+                }
+                IconButton {
+                    objectName: "editorSplashLink"
+                    anchors.verticalCenter: parent.verticalCenter
+                    frameWidth: Theme.ctl(22); frameHeight: Theme.sp(22)
+                    name: "link"
+                    size: Theme.glyph(12)
+                    framed: true
+                    active: tp.sizeLinked
+                    hovered: linkHit.containsMouse
+                    pressed: linkHit.pressed
+                    MouseArea { id: linkHit; anchors.fill: parent; hoverEnabled: true; onClicked: tp.sizeLinked = !tp.sizeLinked }
+                }
+                SelectHead {
+                    id: unitSel
+                    objectName: "editorSplashUnit"
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: Theme.sp(76); height: Theme.sp(24)
+                    label: tp.sizeUnit === "device" ? "device px" : "px"
+                    menu: tp.ed.menu
+                    onClicked: tp.unitMenu(unitSel)
+                }
+                PushButton {
+                    id: scaleSel
+                    objectName: "editorSplashSize"
+                    width: Theme.ctl(22); height: Theme.sp(22); pad: 0
+                    label: "▾"; fontSize: 10
+                    onClicked: tp.scaleMenu(scaleSel)
+                }
             }
         }
         Repeater {

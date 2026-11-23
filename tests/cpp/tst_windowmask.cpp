@@ -189,6 +189,36 @@ private slots:
         QVERIFY(r.item->edgeNormalAt(798, 330).x() > 0.8);      // right
         QVERIFY(r.item->edgeNormalAt(400, 658).y() > 0.8);      // foot
     }
+    // The field reads back the distance in logical pixels, inside and out, and an
+    // image shape is its alpha: what the one-channel field and coverage hold.
+    void theFieldReadsTheDistance() {
+        Rig r(400, 300, corners("round", 24));
+        QVERIFY(r.item->hasShape());
+        QVERIFY(qAbs(r.item->distanceAt(10, 150) - 10) < 0.6);
+        QVERIFY(qAbs(r.item->distanceAt(200, 5) - 5) < 0.6);
+        QVERIFY(r.item->distanceAt(1, 1) < 0);
+        QVERIFY(r.item->distanceAt(200, 150) > 30);
+    }
+    void anImageShapeIsItsAlpha() {
+        QImage pic(40, 40, QImage::Format_ARGB32);
+        pic.fill(QColor(255, 0, 0, 0));
+        for (int y = 0; y < 40; ++y)
+            for (int x = 0; x < 40; ++x)
+                if (x + y < 60) pic.setPixelColor(x, y, QColor(0, 0, 255, 200));
+        QByteArray png;
+        QBuffer buf(&png);
+        QVERIFY(buf.open(QIODevice::WriteOnly) && pic.save(&buf, "PNG"));
+        const QVariantMap spec{{"image", QStringLiteral("data:image/png;base64,") + QString::fromLatin1(png.toBase64())}};
+        Rig r(40, 40, spec);
+        QVERIFY(r.item->hasShape());
+        QVERIFY(r.item->maskAt(5, 5));
+        QVERIFY(!r.item->maskAt(35, 35));
+        QVERIFY(r.item->distanceAt(5, 5) > 0);
+        QVERIFY(r.item->distanceAt(38, 38) < 0);
+        const QRegion m = r.win.mask();
+        QVERIFY(m.contains(QPoint(5, 5)));
+        QVERIFY(!m.contains(QPoint(35, 35)));
+    }
     void noShapeIsTheWholeWindow() {
         Rig r(200, 100, corners("square", 0));
         QVERIFY(!r.item->hasShape());

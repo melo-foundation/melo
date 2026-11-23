@@ -76,10 +76,10 @@ float roundBox(vec2 p, vec2 b, vec4 r) {
     vec2 q = abs(p) - b + vec2(rr);
     return min(max(q.x, q.y), 0.0) + length(max(q, 0.0)) - rr;
 }
-// a texel of the field, decoded: packed (distance + 32) * 512 in red and green
+// a texel of the field, decoded: (distance + 32) * 512, its low byte red and high byte green
 float fieldTexel(vec2 t) {
     vec4 c = texture(field, (clamp(t, vec2(0.0), fieldSize - 1.0) + 0.5) / fieldSize);
-    return (floor(c.r * 255.0 + 0.5) * 256.0 + floor(c.g * 255.0 + 0.5)) / 512.0 - 32.0;
+    return (floor(c.g * 255.0 + 0.5) * 256.0 + floor(c.r * 255.0 + 0.5)) / 512.0 - 32.0;
 }
 // One nine-slice axis: item point to shape box. Cropped keeps the fixed edges
 // and drops middle; squeezed scales them. The middle is offset from the nearer

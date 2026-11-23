@@ -6,6 +6,9 @@
 
 #include "SidecarService.h"
 #include "SubscriptionStore.h"
+#include "../../src/plugins/PluginJsGuard.h"
+#include <QJSEngine>
+#include <QQmlEngine>
 
 // SubscriptionStore over subs/list, subs/feed and flow replies handed in
 // directly; the sidecar never starts.
@@ -26,6 +29,24 @@ class TstSubscriptionStore : public QObject {
     }
 
 private slots:
+    // a ui plugin's JS must not subscribe or unsubscribe on the user's account
+    void pluginJsCannotSubscribe() {
+#ifndef MELO_HAVE_QML_PRIVATE
+        QSKIP("built without Qt6::QmlPrivate: the guard is compiled out");
+#endif
+        SubscriptionStore s(sidecar_);
+        s.applyList(list());
+        QSignalSpy changed(&s, &SubscriptionStore::listChanged);
+        QJSEngine plugin;
+        meloRegisterPluginEngine(&plugin);
+        plugin.globalObject().setProperty(QStringLiteral("store"), plugin.newQObject(&s));
+        QQmlEngine::setObjectOwnership(&s, QQmlEngine::CppOwnership);
+        plugin.evaluate(QStringLiteral("store.subscribe({ id: '%1' }); store.unsubscribe({ id: '%2' })").arg(ch(9), ch(1)));
+        meloUnregisterPluginEngine(&plugin);
+        QCOMPARE(changed.count(), 0);
+        QCOMPARE(s.stateOf(ch(1))["subscribed"].toBool(), true);
+    }
+
     void initTestCase() {
         QVERIFY(dir_.isValid());
         qputenv("MELO_CONFIG_DIR", dir_.path().toLocal8Bit());

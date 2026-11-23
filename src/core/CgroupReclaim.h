@@ -65,6 +65,52 @@ inline Group check(const QString& root, const QString& path, qint64 self,
     return {dir, {}};
 }
 
+// `self` and those of `pids` that descend from it
+inline QList<qint64> familyOf(qint64 self, const QList<qint64>& pids,
+                              const std::function<qint64(qint64)>& parentOf = parentFromProc) {
+    QList<qint64> out{self};
+    for (qint64 p0 : pids) {
+        if (p0 == self) continue;
+        qint64 p = p0;
+        int hops = 0;
+        while (p != self && p > 1 && hops++ < 64) p = parentOf(p);
+        if (p == self) out.append(p0);
+    }
+    return out;
+}
+
+// `self` and its descendants from /proc/<pid>/task/*/children; empty when the
+// kernel has no such file (CONFIG_PROC_CHILDREN)
+inline QList<qint64> familyFromProc(qint64 self) {
+    QList<qint64> out{self};
+    for (int i = 0; i < out.size() && i < 4096; ++i) {
+        const QString tasks = QStringLiteral("/proc/%1/task").arg(out.at(i));
+        const QStringList tids = QDir(tasks).entryList(QDir::Dirs | QDir::NoDotAndDotDot);
+        if (i == 0 && !QFileInfo::exists(tasks + QLatin1Char('/') + tids.value(0) + QStringLiteral("/children")))
+            return {};
+        for (const QString& tid : tids) {
+            QFile f(tasks + QLatin1Char('/') + tid + QStringLiteral("/children"));
+            if (!f.open(QIODevice::ReadOnly)) continue;
+            for (const QByteArray& c : f.readAll().split(' ')) {
+                const qint64 p = c.trimmed().toLongLong();
+                if (p > 0 && !out.contains(p)) out.append(p);
+            }
+        }
+    }
+    return out;
+}
+
+// every pid under /proc
+inline QList<qint64> allPids() {
+    QList<qint64> out;
+    for (const QString& e : QDir(QStringLiteral("/proc")).entryList(QDir::Dirs | QDir::NoDotAndDotDot)) {
+        bool ok = false;
+        const qint64 p = e.toLongLong(&ok);
+        if (ok) out.append(p);
+    }
+    return out;
+}
+
 // next memory.reclaim write: 32 MB steps down to `floor`, 0 once there
 inline qint64 nextStep(qint64 current, qint64 floor) {
     constexpr qint64 step = 32ll << 20;

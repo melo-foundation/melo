@@ -3,6 +3,8 @@
 #include <QFile>
 #include <QGuiApplication>
 #include <QImage>
+#include <QImageReader>
+#include "ThemeAssets.h"
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -301,6 +303,7 @@ inline int runSplash(int argc, char** argv, QString (*qmlDir)()) {
     QSize size = kSplashSize;
     if (plan.kind == Plan::Picture) {
         QImageReader r(plan.image);
+        if (!ThemeAssets::pin(r, plan.image)) return 0;
         r.setAutoTransform(true);
         still = r.read();
         if (still.isNull()) return 0;
@@ -310,7 +313,10 @@ inline int runSplash(int argc, char** argv, QString (*qmlDir)()) {
                                         plan.scale, SplashChoice::givenSize(plan.actual, plan.size, plan.sizeDevice, still.size(), dpr));
     } else if (themeLook) {
         look = plan.look;
-        if (!plan.image.isEmpty()) still = QImage(plan.image);
+        if (!plan.image.isEmpty()) {
+            QImageReader r(plan.image);
+            if (ThemeAssets::pin(r, plan.image)) still = r.read();
+        }
     } else {
         // --still alone renders the theme's look, or nothing
         if (!stillOut.isEmpty() && wantLook.isEmpty()) return 1;

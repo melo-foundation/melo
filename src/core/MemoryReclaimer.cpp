@@ -11,6 +11,7 @@
 #include <QDBusMessage>
 #include <QDBusMetaType>
 #include <QDBusVariant>
+#include <QHash>
 #include <QThread>
 #include <cerrno>
 #include <chrono>
@@ -67,55 +68,94 @@ qint64 readBytes(const std::string& path) {
 
 }  // namespace
 
-QString MemoryReclaimer::ensureOwnGroup() {
+// A new transient scope for melo and its children, checked by re-reading
+// /proc/self/cgroup once the job has run. `attempt` > 0 names it -<attempt>.
+QString MemoryReclaimer::moveToOwnScope(int attempt) {
     const qint64 self = QCoreApplication::applicationPid();
     const QString before = CgroupReclaim::pathFrom(readSelfCgroup());
-    if (before.isEmpty()) {
-        std::fprintf(stderr, "[%9.1f] [memory] no cgroup v2; reclaim off\n", meloLogMs());
-        return {};
-    }
-    CgroupReclaim::Group g = CgroupReclaim::check(kRoot, before, self);
-    if (!g.dir.isEmpty()) {
-        std::fprintf(stderr, "[%9.1f] [memory] own group %s\n", meloLogMs(), qPrintable(before));
-        return g.dir;
-    }
-
     qDBusRegisterMetaType<UnitProp>();
     qDBusRegisterMetaType<QList<UnitProp>>();
     qDBusRegisterMetaType<UnitAux>();
     qDBusRegisterMetaType<QList<UnitAux>>();
-    const QString unit = QStringLiteral("app-melo-%1.scope").arg(self);
+    const QString unit = attempt > 0 ? QStringLiteral("app-melo-%1-%2.scope").arg(self).arg(attempt)
+                                     : QStringLiteral("app-melo-%1.scope").arg(self);
+    QElapsedTimer scan; scan.start();
+    QHash<qint64, qint64> parents;
+    const auto parentOf = [&parents](qint64 p) {
+        auto it = parents.constFind(p);
+        return it != parents.constEnd() ? *it : *parents.insert(p, CgroupReclaim::parentFromProc(p));
+    };
+    QList<qint64> family = CgroupReclaim::familyFromProc(self);
+    if (family.isEmpty()) family = CgroupReclaim::familyOf(self, CgroupReclaim::allPids(), parentOf);
+    QList<uint> pids;
+    for (qint64 p : family) pids.append(uint(p));
+    const qint64 scanMs = scan.elapsed();
     QDBusMessage m = QDBusMessage::createMethodCall(
         QStringLiteral("org.freedesktop.systemd1"), QStringLiteral("/org/freedesktop/systemd1"),
         QStringLiteral("org.freedesktop.systemd1.Manager"), QStringLiteral("StartTransientUnit"));
     const QList<UnitProp> props{
-        {QStringLiteral("PIDs"), QDBusVariant(QVariant::fromValue(QList<uint>{uint(self)}))},
+        {QStringLiteral("PIDs"), QDBusVariant(QVariant::fromValue(pids))},
         {QStringLiteral("Description"), QDBusVariant(QStringLiteral("melo"))},
         {QStringLiteral("CollectMode"), QDBusVariant(QStringLiteral("inactive-or-failed"))}};
     m << unit << QStringLiteral("fail") << QVariant::fromValue(props) << QVariant::fromValue(QList<UnitAux>{});
     QElapsedTimer t; t.start();
     const QDBusMessage r = QDBusConnection::sessionBus().call(m, QDBus::Block, 1000);
     if (r.type() == QDBusMessage::ErrorMessage) {
-        std::fprintf(stderr, "[%9.1f] [memory] no own group (%s; %s); reclaim off\n", meloLogMs(),
-                     qPrintable(g.why), qPrintable(r.errorMessage()));
+        std::fprintf(stderr, "[%9.1f] [memory] reclaim off: systemd refused %s (%s)\n", meloLogMs(),
+                     qPrintable(unit), qPrintable(r.errorMessage()));
         return {};
     }
-    // the job moves melo shortly after the reply
-    QString now;
-    while (t.elapsed() < 1000) {
+    // the reply comes when the job is queued; the move lands when it runs
+    const QString want = QLatin1Char('/') + unit;
+    QString now = before;
+    while (t.elapsed() < 2000) {
         now = CgroupReclaim::pathFrom(readSelfCgroup());
-        if (now != before) break;
+        if (now.endsWith(want)) break;
         QThread::msleep(5);
     }
-    g = CgroupReclaim::check(kRoot, now, self);
-    if (g.dir.isEmpty()) {
-        std::fprintf(stderr, "[%9.1f] [memory] %s rejected (%s); reclaim off\n", meloLogMs(),
-                     qPrintable(now), qPrintable(g.why));
+    const CgroupReclaim::Group g = CgroupReclaim::check(kRoot, now, self);
+    if (!now.endsWith(want) || g.dir.isEmpty()) {
+        std::fprintf(stderr, "[%9.1f] [memory] reclaim off: %s did not take, melo is in %s (%s)\n", meloLogMs(),
+                     qPrintable(unit), qPrintable(now), qPrintable(g.dir.isEmpty() ? g.why : QStringLiteral("not moved")));
         return {};
     }
-    std::fprintf(stderr, "[%9.1f] [memory] moved to %s in %lld ms\n", meloLogMs(), qPrintable(unit),
-                 static_cast<long long>(t.elapsed()));
+    std::fprintf(stderr, "[%9.1f] [memory] moved to %s with %lld processes in %lld ms\n", meloLogMs(),
+                 qPrintable(unit), static_cast<long long>(pids.size()), static_cast<long long>(scanMs + t.elapsed()));
     return g.dir;
+}
+
+QString MemoryReclaimer::ensureOwnGroup() {
+    const QString path = CgroupReclaim::pathFrom(readSelfCgroup());
+    if (path.isEmpty()) {
+        std::fprintf(stderr, "[%9.1f] [memory] reclaim off: no cgroup v2\n", meloLogMs());
+        return {};
+    }
+    const CgroupReclaim::Group g = CgroupReclaim::check(kRoot, path, QCoreApplication::applicationPid());
+    if (!g.dir.isEmpty()) {
+        std::fprintf(stderr, "[%9.1f] [memory] own group %s\n", meloLogMs(), qPrintable(path));
+        return g.dir;
+    }
+    return moveToOwnScope(0);
+}
+
+// Konsole writes a command's pid into its tab's group the first time it looks at
+// it, which can come after melo has moved out; melo moves out again, at most 3 times.
+bool MemoryReclaimer::keepOwnGroup() {
+    const QString path = CgroupReclaim::pathFrom(readSelfCgroup());
+    if (!dir_.isEmpty() && QDir::cleanPath(kRoot + path) == dir_
+        && !CgroupReclaim::check(kRoot, path, QCoreApplication::applicationPid()).dir.isEmpty())
+        return true;
+    if (moves_ >= 3) {
+        std::fprintf(stderr, "[%9.1f] [memory] reclaim off: moved out of my group %d times\n", meloLogMs(), moves_);
+    } else {
+        std::fprintf(stderr, "[%9.1f] [memory] back in %s; moving out again\n", meloLogMs(),
+                     qPrintable(path.section(QLatin1Char('/'), -1)));
+        dir_ = moveToOwnScope(++moves_);
+        if (!dir_.isEmpty()) return true;
+    }
+    dir_.clear();
+    timer_.stop();
+    return false;
 }
 
 MemoryReclaimer::MemoryReclaimer(QString groupDir, SettingsStore& settings, PlayerState& player,
@@ -140,6 +180,7 @@ void MemoryReclaimer::applyLevel() {
 }
 
 void MemoryReclaimer::tick() {
+    if (!keepOwnGroup()) return;
     if (player_.isPlaying() || windows_.anyWindowShown()) {
         hiddenFor_.invalidate();
         doneThisSpell_ = false;
@@ -152,14 +193,8 @@ void MemoryReclaimer::tick() {
 }
 
 void MemoryReclaimer::reclaim() {
-    // the group is checked again: a child may have handed it a stranger since
-    const CgroupReclaim::Group g = CgroupReclaim::check(
-        kRoot, CgroupReclaim::pathFrom(readSelfCgroup()), QCoreApplication::applicationPid());
-    if (g.dir != dir_) {
-        std::fprintf(stderr, "[%9.1f] [memory] reclaim skipped: %s\n", meloLogMs(),
-                     qPrintable(g.dir.isEmpty() ? g.why : g.dir));
-        return;
-    }
+    // checked again: a child may have handed the group a stranger since
+    if (!keepOwnGroup()) return;
     running_->store(true);
     // the write blocks for up to seconds while the kernel swaps; plain POSIX on a detached
     // thread, sharing nothing with melo but the flag

@@ -6,6 +6,7 @@
 #include <QImageReader>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include "LocalPath.h"
 #include <QSaveFile>
 #include <QSize>
 #include <QSizeF>
@@ -14,6 +15,7 @@
 #include <QString>
 #include <QUrl>
 #include <QVariantMap>
+#include "ThemeAssets.h"
 
 // Which splash a launch shows. melo writes <config>/splash.json whenever the
 // worn theme's splash or the Splash setting changes; the splash process reads
@@ -39,10 +41,7 @@ inline QString stillsDir() {
     return QStandardPaths::writableLocation(QStandardPaths::CacheLocation) + QStringLiteral("/splash");
 }
 
-inline QString localFile(const QString& ref) {
-    if (ref.startsWith(QLatin1String("file:"))) return QUrl(ref).toLocalFile();
-    return ref.startsWith(QLatin1Char('/')) ? ref : QString();
-}
+inline QString localFile(const QString& ref) { return meloLocalPath(ref); }
 
 // keyed by what it draws
 inline QString stillFor(const QJsonObject& look, const QString& dir) {
@@ -177,7 +176,8 @@ inline Plan plan(const QJsonObject& r) {
         return p;
     }
     // a theme picture that is gone: melo's
-    if (!imageOk || QImageReader(image).size().isEmpty()) return p;
+    QImageReader reader(image);
+    if (!imageOk || !ThemeAssets::pin(reader, image) || reader.size().isEmpty()) return p;
     p.kind = Plan::Picture;
     p.image = image;
     return p;

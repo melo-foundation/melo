@@ -1,6 +1,8 @@
 #pragma once
 
 #include <QByteArray>
+#include <QFileInfo>
+#include <QImageReader>
 #include <QJsonObject>
 #include <QMap>
 #include <QString>
@@ -10,7 +12,8 @@
 
 // A theme's pictures and sounds: names relative to the theme, the archive that
 // carries a theme with them, and the checks an imported file passes. A file is any
-// string under a `src` or `image` key, anywhere in the theme; a sound is one
+// string under a `src` or `image` key, or a pointer key ending in one, anywhere in
+// the theme; a sound is one
 // named .ogg .oga .opus .mp3 .flac or .wav.
 namespace ThemeAssets {
 
@@ -20,6 +23,19 @@ constexpr qint64 kMaxTotalBytes = 64LL << 20;
 constexpr qint64 kMaxThemeBytes = 4LL << 20;
 constexpr int kMaxPictures = 256;
 constexpr int kMaxPictureSide = 8192;
+// decoded, at 4 bytes a pixel and every frame counted: one picture, and a theme's
+// still and animated pictures together
+constexpr qint64 kMaxPictureDecoded = 256LL << 20;
+constexpr qint64 kMaxStillDecoded = 512LL << 20;
+constexpr qint64 kMaxAnimatedDecoded = 256LL << 20;
+constexpr int kMaxDataPictures = 32;
+
+// Limits on a theme's structure: layers on one entry and in all, scopes, and one
+// path's length (a glyph's or the window shape's).
+constexpr int kMaxLayers = 16;
+constexpr int kMaxLayersTotal = 4096;
+constexpr int kMaxScopes = 1024;
+constexpr int kMaxPathChars = 64 * 1024;
 
 inline QString archiveSuffix() { return QStringLiteral(".melotheme"); }
 inline QString themeEntry() { return QStringLiteral("theme.json"); }
@@ -39,6 +55,11 @@ bool isRelative(const QString& ref);
 QString cleanName(const QString& ref);
 // "keys/rest.png" -> "keys/rest@2x.png"
 QString variant2x(const QString& name);
+// No scheme, or file: qrc: image: (a Windows drive letter counts as none).
+bool localScheme(const QString& ref);
+// Empty when `ref` is a data:image/<format>;base64 URL holding that picture,
+// at most 16 MB; otherwise what is wrong.
+QString checkDataUrl(const QString& ref);
 // The local path a reference names (file:// or absolute); empty otherwise.
 QString localPath(const QString& ref);
 
@@ -51,8 +72,32 @@ bool plainId(const QString& id);
 QJsonObject resolved(const QJsonObject& theme, const QString& dir);
 QJsonObject relativized(const QJsonObject& theme, const QString& dir);
 
-// Empty when `bytes` is a picture melo takes under `name`; otherwise what is wrong.
+// The image format a picture named `name` must hold: png jpeg gif bmp ico webp svg;
+// empty for any other name.
+inline QByteArray pictureFormat(const QString& name) {
+    const QString suf = QFileInfo(name).suffix().toLower();
+    if (suf == QLatin1String("jpg") || suf == QLatin1String("jpeg")) return "jpeg";
+    for (const char* f : {"png", "gif", "bmp", "ico", "webp", "svg"})
+        if (suf == QLatin1String(f)) return f;
+    return {};
+}
+// `reader` decodes only as the format `name` gives; false when the name is no picture.
+inline bool pin(QImageReader& reader, const QString& name) {
+    const QByteArray f = pictureFormat(name);
+    if (f.isEmpty()) return false;
+    reader.setFormat(f);
+    reader.setAutoDetectImageFormat(false);
+    reader.setDecideFormatFromContent(false);
+    return true;
+}
+// Empty when `bytes` is a picture melo takes under `name`: its content is the format
+// its name gives, and an SVG names no other file. Otherwise what is wrong.
 QString checkPicture(const QString& name, const QByteArray& bytes);
+// What a picture takes once decoded, every frame counted; `*frames` how many it has.
+// 0 when it is no picture.
+qint64 decodedBytes(const QString& name, const QByteArray& bytes, int* frames = nullptr);
+// The same for a file on disk, without decoding it: its format, size and sides.
+QString checkPictureFile(const QString& path);
 bool isSoundName(const QString& name);
 // the same for a sound, and for either by its name
 QString checkSound(const QString& name, const QByteArray& bytes);
@@ -65,6 +110,8 @@ struct Bundle {
     QMap<QString, QByteArray> tiles;   // key -> png
     QString error;
 };
+// Empty when `theme` is within the structure limits; otherwise what is over.
+QString checkStructure(const QJsonObject& theme);
 bool looksLikeArchive(const QByteArray& bytes);
 Bundle readArchive(const QByteArray& bytes);
 // The theme in `json`, its relative pictures read from beside `jsonPath`.

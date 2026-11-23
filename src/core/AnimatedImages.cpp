@@ -1,6 +1,7 @@
 #include "AnimatedImages.h"
 #include "AnimationClock.h"
 #include "Apng.h"
+#include "ThemeAssets.h"
 #include <QFile>
 #include <QFileInfo>
 #include <QTimer>
@@ -17,13 +18,14 @@ AnimatedDecode::Frames AnimatedDecode::decodeFile(const QString& path, const Apn
     QFile f(path);
     if (!f.open(QIODevice::ReadOnly) || f.size() > (64ll << 20)) return out;
     const QByteArray bytes = f.readAll();
-    if (Apng::isApng(bytes)) {
+    // decoded only as the format the name gives: APNG is a .png
+    if (Apng::isApng(bytes) && ThemeAssets::pictureFormat(path) == "png") {
         const Apng::Animation a = Apng::decode(bytes, caps);
         out.frames = a.frames; out.delays = a.delays; out.loops = a.loops;
         return out;
     }
     QImageReader r(path);
-    if (!r.supportsAnimation()) return out;
+    if (!ThemeAssets::pin(r, path) || !r.supportsAnimation()) return out;
     const QSize s = r.size();
     if (s.width() > caps.maxSide || s.height() > caps.maxSide) return out;
     qint64 bytesUsed = 0;
@@ -52,22 +54,31 @@ AnimatedPicture::AnimatedPicture(const QUrl& url, int id, QObject* parent)
     : QObject(parent), url_(url), id_(id), source_(url.toString()) {
     timer_.setSingleShot(true);
     connect(&timer_, &QTimer::timeout, this, &AnimatedPicture::step);
+    release_.setSingleShot(true);
+    release_.setInterval(1000);
+    connect(&release_, &QTimer::timeout, this, &AnimatedPicture::release);
 }
 
 QString AnimatedPicture::fileSource() const {
     return stamp_ == 0 ? url_.toString() : url_.toString() + QLatin1Char('#') + QString::number(stamp_);
 }
 
+// one decode at a time, none for a file known to be still; frames that arrive
+// with nobody left to show them are not kept
 void AnimatedPicture::decode() {
-    if (!AnimatedImages::moves(url_.toLocalFile())) return;
+    if (still_ || decoding_ == stamp_ || !AnimatedImages::moves(url_.toLocalFile())) return;
     QPointer<AnimatedPicture> guard(this);
     const QString path = url_.toLocalFile();
-    const int stamp = stamp_;
+    const int stamp = decoding_ = stamp_;
     QThreadPool::globalInstance()->start([guard, path, stamp] {
         AnimatedDecode::Frames d = AnimatedDecode::decodeFile(path);
         QMetaObject::invokeMethod(qApp, [guard, stamp, d = std::move(d)]() mutable {
-            if (guard && guard->stamp_ == stamp && !d.frames.isEmpty())
-                guard->setFrames(std::move(d.frames), std::move(d.delays), d.loops);
+            if (!guard) return;
+            if (guard->decoding_ == stamp) guard->decoding_ = -1;
+            if (guard->stamp_ != stamp) return;
+            if (d.frames.isEmpty()) { guard->still_ = true; return; }
+            if (guard->users_.isEmpty()) return;
+            guard->setFrames(std::move(d.frames), std::move(d.delays), d.loops);
         }, Qt::QueuedConnection);
     });
 }
@@ -82,20 +93,60 @@ void AnimatedPicture::reload() {
     }
     delays_.clear();
     at_ = 0; played_ = 0; done_ = false;
+    still_ = false;
     source_ = fileSource();
     emit sourceChanged();
     emit playingChanged();
-    decode();
+    if (!users_.isEmpty()) decode();
 }
 
 void AnimatedPicture::use(QObject* user, bool active) {
     if (!user) return;
     if (!users_.contains(user)) {
         users_.insert(user);
-        connect(user, &QObject::destroyed, this, [this, user] { active_.remove(user); users_.remove(user); sync(); });
+        connect(user, &QObject::destroyed, this, [this, user] {
+            active_.remove(user); users_.remove(user);
+            if (auto* images = qobject_cast<AnimatedImages*>(parent())) images->unclaim(user, this);
+            sync(); left();
+        });
+        if (auto* images = qobject_cast<AnimatedImages*>(parent())) images->claim(user, this);
+        release_.stop();
+        if (delays_.isEmpty()) decode();
     }
     if (active) active_.insert(user); else active_.remove(user);
     sync();
+}
+
+void AnimatedPicture::drop(QObject* user) {
+    if (!user || !users_.contains(user)) return;
+    disconnect(user, &QObject::destroyed, this, nullptr);
+    active_.remove(user);
+    users_.remove(user);
+    if (auto* images = qobject_cast<AnimatedImages*>(parent())) images->unclaim(user, this);
+    sync();
+    left();
+}
+
+void AnimatedPicture::left() {
+    if (users_.isEmpty() && !delays_.isEmpty()) release_.start();
+}
+
+// Nobody shows it: the frames go, and it is the file again, whose first frame
+// is the next user's at once while the frames decode again.
+void AnimatedPicture::release() {
+    if (!users_.isEmpty()) return;
+    const bool wasPlaying = timer_.isActive();
+    timer_.stop();
+    {
+        QMutexLocker l(&lock_);
+        frames_.clear();
+        scaled_.clear();
+    }
+    delays_.clear();
+    at_ = 0; played_ = 0; done_ = false; carry_ = 0;
+    if (wasPlaying) emit playingChanged();
+    const QString file = fileSource();
+    if (source_ != file) { source_ = file; emit sourceChanged(); }
 }
 
 // plays while someone shows it, from where it stopped; never past its loops
@@ -147,6 +198,7 @@ void AnimatedPicture::setFrames(QList<QImage> frames, QList<int> delays, int loo
     delays_ = std::move(delays);
     loops_ = loops;
     at_ = 0; played_ = 0; done_ = false;
+    if (!moves_ && delays_.size() > 1) { moves_ = true; emit movesChanged(); }
     // frame 0 is what the file showed: switch without a visible change
     if (delays_.size() > 1) { source_ = QStringLiteral("image://anim/%1/0").arg(id_); emit sourceChanged(); }
     sync();
@@ -162,6 +214,8 @@ QImage AnimatedPicture::frame(int i, const QSize& want) {
     // decoded smaller once per size, as the fill's 1024px tile asks
     QSize to = f.size().scaled(want.width() > 0 ? want.width() : f.width(),
                                want.height() > 0 ? want.height() : f.height(), Qt::KeepAspectRatio);
+    // a few sizes at once; a new one past them starts the set again
+    if (!scaled_.contains(sizeKey(to)) && scaled_.size() >= 4) scaled_.clear();
     QList<QImage>& list = scaled_[sizeKey(to)];
     if (list.size() != frames_.size()) list = QList<QImage>(frames_.size());
     if (list[i].isNull()) list[i] = f.scaled(to, Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
@@ -213,6 +267,16 @@ void AnimatedImages::changed(const QString& path) {
         if (AnimatedPicture* p = byPath_.value(path)) p->reload();
     });
     t->start();
+}
+
+void AnimatedImages::claim(QObject* user, AnimatedPicture* p) {
+    AnimatedPicture* was = userOf_.value(user);
+    userOf_.insert(user, p);
+    if (was && was != p) was->drop(user);
+}
+
+void AnimatedImages::unclaim(QObject* user, AnimatedPicture* p) {
+    if (userOf_.value(user) == p) userOf_.remove(user);
 }
 
 AnimatedPicture* AnimatedImages::byId(int id) const {

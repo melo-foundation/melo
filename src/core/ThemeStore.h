@@ -173,6 +173,8 @@ public:
     Q_INVOKABLE QString importTheme(const QString& path);
     // The picture to load for `src` at device ratio `dpr`: above 1, a local x.png's
     // x@2x.png when there is one (Qt reads an @2x file at half its pixel size).
+    // "" for a local file whose content is not the format its name gives, for any
+    // scheme but file: qrc: image: and data:, and for a data: URL that is no picture.
     Q_INVOKABLE QString picture(const QString& src, double dpr) const;
     // the colour of a local picture at (x, y), 0..1 across it, read from its
     // @2x when there is one: #rrggbb, or "" where it is transparent or unread
@@ -607,6 +609,7 @@ private:
     QJsonObject winningEntry(const QString& selector, const QString& scope, const QString& part,
                              const QStringList& chain) const;
     mutable QHash<QString, QJsonArray> tintCache_;
+    mutable QHash<QString, bool> pictureOk_;   // picture(): a local file's checkPictureFile, by path
     int placesGen_ = 0;
     int revision_ = 0;
     mutable int placesAt_ = -1;

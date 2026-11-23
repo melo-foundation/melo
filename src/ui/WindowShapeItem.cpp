@@ -1,5 +1,6 @@
 #include "WindowShapeItem.h"
 #include "WindowMask.h"
+#include "../core/ThemeAssets.h"
 
 #include <QBitmap>
 #include <QBuffer>
@@ -16,6 +17,7 @@
 #include <QSGMaterialShader>
 #include <QSGTexture>
 #include <QUrl>
+#include <rhi/qrhi.h>
 #include <algorithm>
 #include <cmath>
 #include <cstring>
@@ -23,6 +25,58 @@
 namespace {
 
 using GPS = QSGMaterialShader::GraphicsPipelineState;
+
+// One channel on the GPU as on the CPU: Alpha8 as R8, Grayscale16 as RG8 (red
+// the low byte, as little-endian memory has it); RGBA8 with the same red and
+// green where those formats are missing.
+class ChannelTexture : public QSGTexture {
+public:
+    explicit ChannelTexture(const QImage& img) : img_(img) {}
+    ~ChannelTexture() override { delete tex_; }
+    qint64 comparisonKey() const override { return qint64(quintptr(this)); }
+    QRhiTexture* rhiTexture() const override { return tex_; }
+    QSize textureSize() const override { return img_.size(); }
+    bool hasAlphaChannel() const override { return true; }
+    bool hasMipmaps() const override { return false; }
+    void commitTextureOperations(QRhi* rhi, QRhiResourceUpdateBatch* batch) override {
+        if (uploaded_ || img_.isNull()) return;
+        const bool wide = img_.format() == QImage::Format_Grayscale16;
+        const int px = wide ? 2 : 1;
+        const QRhiTexture::Format want = wide ? QRhiTexture::RG8 : QRhiTexture::R8;
+        const bool native = rhi->isTextureFormatSupported(want);
+        if (!tex_) {
+            tex_ = rhi->newTexture(native ? want : QRhiTexture::RGBA8, img_.size());
+            if (!tex_->create()) { delete tex_; tex_ = nullptr; return; }
+        }
+        const int w = img_.width(), h = img_.height(), tight = w * (native ? px : 4);
+        QRhiTextureSubresourceUploadDescription sub;
+        if (native && (img_.bytesPerLine() == tight || rhi->isFeatureSupported(QRhi::ImageDataStride))) {
+            // the image outlives the frame that uploads it
+            sub.setData(QByteArray::fromRawData(reinterpret_cast<const char*>(img_.constBits()), img_.sizeInBytes()));
+            sub.setDataStride(quint32(img_.bytesPerLine()));
+        } else {
+            QByteArray data(qsizetype(tight) * h, Qt::Uninitialized);
+            for (int y = 0; y < h; ++y) {
+                const uchar* from = img_.constScanLine(y);
+                uchar* to = reinterpret_cast<uchar*>(data.data()) + qsizetype(y) * tight;
+                if (native) { std::memcpy(to, from, size_t(tight)); continue; }
+                for (int x = 0; x < w; ++x) {
+                    to[4 * x] = from[px * x];
+                    to[4 * x + 1] = wide ? from[px * x + 1] : 0;
+                    to[4 * x + 2] = 0;
+                    to[4 * x + 3] = 255;
+                }
+            }
+            sub.setData(data);
+        }
+        batch->uploadTexture(tex_, QRhiTextureUploadDescription(QRhiTextureUploadEntry(0, 0, sub)));
+        uploaded_ = true;
+    }
+private:
+    QImage img_;
+    QRhiTexture* tex_ = nullptr;
+    bool uploaded_ = false;
+};
 
 class ShapeShader : public QSGMaterialShader {
 public:
@@ -242,16 +296,25 @@ std::vector<float> edt2d(const std::vector<bool>& site, int w, int h) {
     return g;
 }
 
+// decoded only as the format its name, or a data: URL's type, gives
 QImage loadImage(const QString& src) {
-    QImage img;
     if (src.startsWith(QLatin1String("data:"))) {
         const int comma = src.indexOf(QLatin1Char(','));
-        if (comma > 0) img.loadFromData(QByteArray::fromBase64(src.mid(comma + 1).toLatin1()));
-    } else {
-        const QUrl u(src);
-        img.load(u.isLocalFile() ? u.toLocalFile() : src);
+        const int slash = src.indexOf(QLatin1Char('/'));
+        if (comma <= 0 || slash <= 0 || slash > comma) return {};
+        const QString type = src.mid(slash + 1, comma - slash - 1).section(QLatin1Char(';'), 0, 0).section(QLatin1Char('+'), 0, 0);
+        QBuffer buf;
+        buf.setData(QByteArray::fromBase64(src.mid(comma + 1).toLatin1()));
+        buf.open(QIODevice::ReadOnly);
+        QImageReader r(&buf);
+        if (!ThemeAssets::pin(r, QStringLiteral("x.") + type)) return {};
+        return r.read();
     }
-    return img;
+    const QUrl u(src);
+    const QString path = u.isLocalFile() ? u.toLocalFile() : src;
+    QImageReader r(path);
+    if (!ThemeAssets::pin(r, path)) return {};
+    return r.read();
 }
 
 // One axis of the nine slice: where a point of the item lands in the box.
@@ -442,29 +505,27 @@ void WindowShapeItem::measureField(const QImage& src, qreal dpr, bool drawOutMid
     const int pw = EW + 2, ph = EH + 2;
     // the padding round the picture is outside: a site for the inside distance, not one for the outside
     std::vector<bool> in(size_t(pw) * ph, true), out(size_t(pw) * ph, false);
+    const QImage cover = src.format() == QImage::Format_Alpha8 ? src : src.convertToFormat(QImage::Format_Alpha8);
     for (int y = 0; y < EH; ++y) {
-        const QRgb* line = reinterpret_cast<const QRgb*>(src.constScanLine(qBound(0, srcY(y), H0 - 1)));
+        const uchar* line = cover.constScanLine(qBound(0, srcY(y), H0 - 1));
         for (int x = 0; x < EW; ++x) {
-            const bool inside = qAlpha(line[qBound(0, srcX(x), W0 - 1)]) >= 128;
+            const bool inside = line[qBound(0, srcX(x), W0 - 1)] >= 128;
             in[size_t(y + 1) * pw + x + 1] = !inside;
             out[size_t(y + 1) * pw + x + 1] = inside;
         }
     }
     const std::vector<float> dIn = edt2d(in, pw, ph), dOut = edt2d(out, pw, ph);
-    field_ = QImage(EW, EH, QImage::Format_RGBA8888);
+    field_ = QImage(EW, EH, QImage::Format_Grayscale16);
     fieldBox_ = QSizeF(EW / dpr, EH / dpr);
     for (int y = 0; y < EH; ++y) {
-        uchar* line = field_.scanLine(y);
+        quint16* line = reinterpret_cast<quint16*>(field_.scanLine(y));
         for (int x = 0; x < EW; ++x) {
             const size_t i = size_t(y + 1) * pw + x + 1;
             const float di = std::sqrt(dIn[i]), dO = std::sqrt(dOut[i]);
             const float dev = di > 0 ? di - 0.5f : -(dO - 0.5f);
             const float logical = qBound(-32.0f, dev / float(dpr), 95.99f);
             const int packed = qBound(0, int(std::lround((logical + 32.0f) * 512.0f)), 65535);
-            line[4 * x] = uchar(packed >> 8);
-            line[4 * x + 1] = uchar(packed & 0xff);
-            line[4 * x + 2] = 0;
-            line[4 * x + 3] = 255;
+            line[x] = quint16(packed);
         }
     }
     ++generation_;
@@ -477,6 +538,8 @@ QImage WindowShapeItem::nineSliced(int w, int h, qreal dpr) const {
                QImage::Format_ARGB32_Premultiplied);
     out.fill(Qt::transparent);
     if (picture_.isNull()) return out;
+    // the coverage as four channels while it is drawn, filtered as it always was
+    const QImage picture = picture_.convertToFormat(QImage::Format_ARGB32_Premultiplied);
     QPainter pa(&out);
     pa.setRenderHint(QPainter::SmoothPixmapTransform, true);
     pa.scale(dpr, dpr);
@@ -491,7 +554,7 @@ QImage WindowShapeItem::nineSliced(int w, int h, qreal dpr) const {
     const qreal sy[4] = {0, ay.box(dy[1]) * d, ay.box(dy[2]) * d, bh * d};
     for (int cy = 0; cy < 3; ++cy)
         for (int cx = 0; cx < 3; ++cx)
-            pa.drawImage(QRectF(dx[cx], dy[cy], dx[cx + 1] - dx[cx], dy[cy + 1] - dy[cy]), picture_,
+            pa.drawImage(QRectF(dx[cx], dy[cy], dx[cx + 1] - dx[cx], dy[cy + 1] - dy[cy]), picture,
                          QRectF(sx[cx], sy[cy], sx[cx + 1] - sx[cx], sy[cy + 1] - sy[cy]));
     pa.end();
     return out;
@@ -616,15 +679,8 @@ void WindowShapeItem::rebuild() {
         QImage img = loadImage(m.value(QStringLiteral("image")).toString());
         const qreal scale = qMax<qreal>(0.01, num(m.value(QStringLiteral("scale")), 1));
         if (!img.isNull()) {
-            picture_ = img.convertToFormat(QImage::Format_ARGB32_Premultiplied);
-            // coverage only: white at the image's alpha
-            for (int y = 0; y < picture_.height(); ++y) {
-                QRgb* line = reinterpret_cast<QRgb*>(picture_.scanLine(y));
-                for (int x = 0; x < picture_.width(); ++x) {
-                    const int a = qAlpha(line[x]);
-                    line[x] = qRgba(a, a, a, a);
-                }
-            }
+            // coverage only: the image's alpha
+            picture_ = img.convertToFormat(QImage::Format_Alpha8);
             pictureDpr_ = scale;
             box_ = QSizeF(picture_.width() / scale, picture_.height() / scale);
             slicesFrom(m.value(QStringLiteral("slice")));
@@ -636,13 +692,14 @@ void WindowShapeItem::rebuild() {
 
     if (kind_ == Kind::Path) {
         const QSize px(qMax(1, int(std::ceil(box_.width() * dpr))), qMax(1, int(std::ceil(box_.height() * dpr))));
-        picture_ = QImage(px, QImage::Format_ARGB32_Premultiplied);
-        picture_.fill(Qt::transparent);
-        QPainter pa(&picture_);
+        QImage drawn(px, QImage::Format_ARGB32_Premultiplied);
+        drawn.fill(Qt::transparent);
+        QPainter pa(&drawn);
         pa.setRenderHint(QPainter::Antialiasing, true);
         pa.scale(px.width() / box_.width(), px.height() / box_.height());
         pa.fillPath(path_, Qt::white);
         pa.end();
+        picture_ = drawn.convertToFormat(QImage::Format_Alpha8);
         pictureDpr_ = px.width() / box_.width();
     }
 
@@ -653,10 +710,10 @@ void WindowShapeItem::rebuild() {
         rowBounds_.reserve(picture_.height()); colBounds_.reserve(picture_.width());
         QVector<int> colLo(picture_.width(), picture_.width() + 1), colHi(picture_.width(), -1);
         for (int y = 0; y < picture_.height(); ++y) {
-            const QRgb* line = reinterpret_cast<const QRgb*>(picture_.constScanLine(y));
+            const uchar* line = picture_.constScanLine(y);
             int lo = picture_.width() + 1, hi = -1;
             for (int x = 0; x < picture_.width(); ++x) {
-                if (qAlpha(line[x]) < 128) continue;
+                if (line[x] < 128) continue;
                 lo = qMin(lo, x); hi = qMax(hi, x);
                 colLo[x] = qMin(colLo[x], y); colHi[x] = qMax(colHi[x], y);
             }
@@ -685,9 +742,9 @@ void WindowShapeItem::rebuild() {
             for (int cx = 0; cx < 3; ++cx) {
                 bool opaque = true;
                 for (int y = ys[cy]; opaque && y < ys[cy + 1]; ++y) {
-                    const QRgb* line = reinterpret_cast<const QRgb*>(picture_.constScanLine(y));
+                    const uchar* line = picture_.constScanLine(y);
                     for (int x = xs[cx]; x < xs[cx + 1]; ++x)
-                        if (qAlpha(line[x]) < 255) { opaque = false; break; }
+                        if (line[x] < 255) { opaque = false; break; }
                 }
                 cellOpaque_[cy * 3 + cx] = opaque;
             }
@@ -771,7 +828,7 @@ bool WindowShapeItem::maskAt(qreal x, qreal y) const {
     const Axis ay{slice_[1], slice_[3], box_.height(), height(), crop_};
     const int px = qBound(0, int(ax.box(x) * pictureDpr_), picture_.width() - 1);
     const int py = qBound(0, int(ay.box(y) * pictureDpr_), picture_.height() - 1);
-    return qAlpha(reinterpret_cast<const QRgb*>(picture_.constScanLine(py))[px]) >= 128;
+    return picture_.constScanLine(py)[px] >= 128;
 }
 
 // What the grab ring contains: a point within grabRing inside the shape's
@@ -838,11 +895,8 @@ qreal WindowShapeItem::distanceAt(qreal x, qreal y) const {
     const qreal tx = bx / fieldBox_.width() * field_.width() - 0.5;
     const qreal ty = by / fieldBox_.height() * field_.height() - 0.5;
     auto texel = [&](int i, int j) {
-        // RGBA8888 is red, green, blue, alpha in that order in memory; QRgb is
-        // not, and reading it as one swaps the two bytes the distance is in
-        const uchar* line = field_.constScanLine(qBound(0, j, field_.height() - 1));
-        const int at = 4 * qBound(0, i, field_.width() - 1);
-        return (line[at] * 256.0 + line[at + 1]) / 512.0 - 32.0;
+        const quint16* line = reinterpret_cast<const quint16*>(field_.constScanLine(qBound(0, j, field_.height() - 1)));
+        return line[qBound(0, i, field_.width() - 1)] / 512.0 - 32.0;
     };
     const int i = int(std::floor(tx)), j = int(std::floor(ty));
     const qreal fx = tx - i, fy = ty - j;
@@ -947,8 +1001,7 @@ QSGNode* WindowShapeItem::updatePaintNode(QSGNode* old, UpdatePaintNodeData*) {
     // The field, for readers along the edge, whether or not the mask draws
     if (provider_ && provider_->generation != generation_) {
         delete provider_->tex;
-        provider_->tex = field_.isNull() ? nullptr
-            : window()->createTextureFromImage(field_, QQuickWindow::TextureHasAlphaChannel);
+        provider_->tex = field_.isNull() ? nullptr : new ChannelTexture(field_);
         if (provider_->tex) {
             provider_->tex->setFiltering(QSGTexture::Nearest);
             provider_->tex->setMipmapFiltering(QSGTexture::None);
@@ -966,7 +1019,7 @@ QSGNode* WindowShapeItem::updatePaintNode(QSGNode* old, UpdatePaintNodeData*) {
     if (!node) node = new ShapeNode;
     if (node->generation != generation_) {
         delete node->mat()->texture;
-        node->mat()->texture = window()->createTextureFromImage(picture_, QQuickWindow::TextureHasAlphaChannel);
+        node->mat()->texture = new ChannelTexture(picture_);
         node->generation = generation_;
         node->markDirty(QSGNode::DirtyMaterial);
     }
