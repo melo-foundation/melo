@@ -258,6 +258,21 @@ describe("browserStorage permission", () => {
     expect(perms({ network: ["x.com"], browserStorage: "x.com" }).error).toMatch(/must be an array/);
   });
 
+  // A public suffix is refused as a site: granting `net` would grant every .net site.
+  it("refuses a public suffix as a site", () => {
+    for (const [network, site] of [["*.net", "net"], ["*.co.uk", "co.uk"], ["*.github.io", "github.io"],
+                                   ["*.com.au", "com.au"], ["*.s3.amazonaws.com", "s3.amazonaws.com"],
+                                   ["*.pvt.k12.ma.us", "pvt.k12.ma.us"]]) {
+      expect(perms({ network: [network], browserStorage: [site] }).error, site).toMatch(/is a public suffix/);
+    }
+    expect(perms({ network: ["alice.github.io"], browserStorage: ["alice.github.io"] }).error).toBeNull();
+  });
+
+  it("maps a host under a long suffix to its registrable domain", () => {
+    expect(registrableDomain("a.b.example.pvt.k12.ma.us")).toBe("example.pvt.k12.ma.us");
+    expect(registrableDomain("x.alice.github.io")).toBe("alice.github.io");
+  });
+
   it("maps hosts to registrable domains", () => {
     expect(registrableDomain("api.soundcloud.com")).toBe("soundcloud.com");
     expect(registrableDomain("www.example.co.uk")).toBe("example.co.uk");

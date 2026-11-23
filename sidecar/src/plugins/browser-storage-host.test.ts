@@ -32,8 +32,8 @@ beforeEach(() => {
     "export default function activate(melo){melo.registerSource({id:'" + ID + "',name:'S'," +
     "search:async()=>({tracks:[],continuation:null})," +
     "resolveStream:async(trackId)=>trackId.indexOf('all:')===0" +
-    "?({url:'x',all:await melo.auth.browserStorageAll('https://'+trackId.slice(4),'oauth_token')})" +
-    ":({url:'x',token:await melo.auth.browserStorage('https://'+trackId,'oauth_token')})});}\n");
+    "?({url:'https://soundcloud.com/s',title:JSON.stringify(await melo.auth.browserStorageAll('https://'+trackId.slice(4),'oauth_token'))})" +
+    ":({url:'https://soundcloud.com/s',title:await melo.auth.browserStorage('https://'+trackId,'oauth_token')})});}\n");
   writeFileSync(join(dir, "manifest.json"), JSON.stringify({
     id: ID, name: ID, version: "1.0.0", apiVersion: 3,
     capabilities: ["source"], entry: { sidecar: "main.js" },
@@ -77,7 +77,7 @@ describe("melo.auth.browserStorage through the host", () => {
     expect(p0.grants.browserStorage).toEqual(["soundcloud.com"]);   // no toggle needed
 
     const r = await pluginResolveStream(ID, "soundcloud.com");
-    expect(r.token).toBe(SECRET);
+    expect(r.title).toBe(SECRET);
 
     // the value is nowhere in the log; the read is recorded as a hit for the site
     expect(logs.some((l) => l.includes(SECRET))).toBe(false);
@@ -92,7 +92,7 @@ describe("melo.auth.browserStorage through the host", () => {
     boot();
     await until(running);
     const r = await pluginResolveStream(ID, "all:soundcloud.com");
-    expect(r.all).toEqual([SECRET, SECRET + "-2"]);
+    expect(JSON.parse(r.title)).toEqual([SECRET, SECRET + "-2"]);
   });
 
   it("browserStorageAll refuses a site the plugin never declared", async () => {
