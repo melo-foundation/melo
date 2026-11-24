@@ -1,0 +1,435 @@
+{
+ "results": [
+  {
+   "id": "29739e18-afe0-42a1-867a-cafb66ec5960",
+   "recordings": [
+    {
+     "artists": [
+      {
+       "id": "3d00a629-1faa-44b2-9d52-eabc45ff8395",
+       "joinphrase": " feat. ",
+       "name": "r‐906"
+      },
+      {
+       "id": "fe2b2e2a-b7d1-470e-9c31-050948967a52",
+       "joinphrase": " & ",
+       "name": "夢ノ結唱 ROSE"
+      },
+      {
+       "id": "3c095626-75af-4620-829c-86ae5619150b",
+       "name": "POPY"
+      }
+     ],
+     "duration": 342.4,
+     "id": "1b301bd5-923b-4cfd-a44e-07d727b5aec0",
+     "releasegroups": [
+      {
+       "artists": [
+        {
+         "id": "3d00a629-1faa-44b2-9d52-eabc45ff8395",
+         "name": "r-906"
+        }
+       ],
+       "id": "bd421669-6938-4741-a24c-b6328c8c57c2",
+       "releases": [
+        {
+         "country": "XW",
+         "date": {
+          "day": 12,
+          "month": 7,
+          "year": 2023
+         },
+         "id": "36db1232-cc76-4937-8fdb-a58c4904643e",
+         "medium_count": 1,
+         "releaseevents": [
+          {
+           "country": "XW",
+           "date": {
+            "day": 12,
+            "month": 7,
+            "year": 2023
+           }
+          }
+         ],
+         "track_count": 2
+        }
+       ],
+       "title": "怪電話",
+       "type": "Single"
+      },
+      {
+       "artists": [
+        {
+         "id": "3c095626-75af-4620-829c-86ae5619150b",
+         "name": "夢ノ結唱 POPY"
+        }
+       ],
+       "id": "d1bdfbbe-f661-4478-969a-bc3cb560609f",
+       "releases": [
+        {
+         "country": "XW",
+         "date": {
+          "day": 12,
+          "month": 7,
+          "year": 2023
+         },
+         "id": "95bcee35-d5c6-4d60-9778-cce8831747ba",
+         "medium_count": 1,
+         "releaseevents": [
+          {
+           "country": "XW",
+           "date": {
+            "day": 12,
+            "month": 7,
+            "year": 2023
+           }
+          }
+         ],
+         "track_count": 16
+        },
+        {
+         "country": "JP",
+         "date": {
+          "day": 12,
+          "month": 7,
+          "year": 2023
+         },
+         "id": "2851a8d0-f9b1-4324-ae17-eb5ee24ced69",
+         "medium_count": 1,
+         "releaseevents": [
+          {
+           "country": "JP",
+           "date": {
+            "day": 12,
+            "month": 7,
+            "year": 2023
+           }
+          }
+         ],
+         "track_count": 16
+        },
+        {
+         "country": "JP",
+         "date": {
+          "day": 12,
+          "month": 7,
+          "year": 2023
+         },
+         "id": "6dbdd2d2-7daa-4c31-a3ba-cff87dbbf6d6",
+         "medium_count": 1,
+         "releaseevents": [
+          {
+           "country": "JP",
+           "date": {
+            "day": 12,
+            "month": 7,
+            "year": 2023
+           }
+          }
+         ],
+         "track_count": 16
+        }
+       ],
+       "title": "Infructescence",
+       "type": "Album"
+      },
+      {
+       "artists": [
+        {
+         "id": "fe2b2e2a-b7d1-470e-9c31-050948967a52",
+         "name": "夢ノ結唱 ROSE"
+        }
+       ],
+       "id": "b9412e22-3ab2-46dc-a44a-0fb6bde8bdbc",
+       "releases": [
+        {
+         "country": "XW",
+         "date": {
+          "day": 12,
+          "month": 7,
+          "year": 2023
+         },
+         "id": "33d558cc-e388-403b-a025-bbcfcb5ea53c",
+         "medium_count": 1,
+         "releaseevents": [
+          {
+           "country": "XW",
+           "date": {
+            "day": 12,
+            "month": 7,
+            "year": 2023
+           }
+          }
+         ],
+         "track_count": 13
+        },
+        {
+         "country": "JP",
+         "date": {
+          "day": 12,
+          "month": 7,
+          "year": 2023
+         },
+         "id": "4e455cd7-bd45-43d9-8063-b605401a12cb",
+         "medium_count": 1,
+         "releaseevents": [
+          {
+           "country": "JP",
+           "date": {
+            "day": 12,
+            "month": 7,
+            "year": 2023
+           }
+          }
+         ],
+         "track_count": 13
+        },
+        {
+         "country": "JP",
+         "date": {
+          "day": 12,
+          "month": 7,
+          "year": 2023
+         },
+         "id": "b06b90e4-8632-49d2-bda0-a7ef29b7dc38",
+         "medium_count": 1,
+         "releaseevents": [
+          {
+           "country": "JP",
+           "date": {
+            "day": 12,
+            "month": 7,
+            "year": 2023
+           }
+          }
+         ],
+         "track_count": 13
+        }
+       ],
+       "title": "Blütenstand",
+       "type": "Album"
+      }
+     ],
+     "title": "怪電話"
+    }
+   ],
+   "score": 0.9999341
+  },
+  {
+   "id": "7fe94a77-9205-473f-9a81-df1f0a608c90",
+   "recordings": [
+    {
+     "artists": [
+      {
+       "id": "3d00a629-1faa-44b2-9d52-eabc45ff8395",
+       "joinphrase": " feat. ",
+       "name": "r‐906"
+      },
+      {
+       "id": "fe2b2e2a-b7d1-470e-9c31-050948967a52",
+       "joinphrase": " & ",
+       "name": "夢ノ結唱 ROSE"
+      },
+      {
+       "id": "3c095626-75af-4620-829c-86ae5619150b",
+       "name": "POPY"
+      }
+     ],
+     "duration": 342.4,
+     "id": "1b301bd5-923b-4cfd-a44e-07d727b5aec0",
+     "releasegroups": [
+      {
+       "artists": [
+        {
+         "id": "3d00a629-1faa-44b2-9d52-eabc45ff8395",
+         "name": "r-906"
+        }
+       ],
+       "id": "bd421669-6938-4741-a24c-b6328c8c57c2",
+       "releases": [
+        {
+         "country": "XW",
+         "date": {
+          "day": 12,
+          "month": 7,
+          "year": 2023
+         },
+         "id": "36db1232-cc76-4937-8fdb-a58c4904643e",
+         "medium_count": 1,
+         "releaseevents": [
+          {
+           "country": "XW",
+           "date": {
+            "day": 12,
+            "month": 7,
+            "year": 2023
+           }
+          }
+         ],
+         "track_count": 2
+        }
+       ],
+       "title": "怪電話",
+       "type": "Single"
+      },
+      {
+       "artists": [
+        {
+         "id": "3c095626-75af-4620-829c-86ae5619150b",
+         "name": "夢ノ結唱 POPY"
+        }
+       ],
+       "id": "d1bdfbbe-f661-4478-969a-bc3cb560609f",
+       "releases": [
+        {
+         "country": "XW",
+         "date": {
+          "day": 12,
+          "month": 7,
+          "year": 2023
+         },
+         "id": "95bcee35-d5c6-4d60-9778-cce8831747ba",
+         "medium_count": 1,
+         "releaseevents": [
+          {
+           "country": "XW",
+           "date": {
+            "day": 12,
+            "month": 7,
+            "year": 2023
+           }
+          }
+         ],
+         "track_count": 16
+        },
+        {
+         "country": "JP",
+         "date": {
+          "day": 12,
+          "month": 7,
+          "year": 2023
+         },
+         "id": "2851a8d0-f9b1-4324-ae17-eb5ee24ced69",
+         "medium_count": 1,
+         "releaseevents": [
+          {
+           "country": "JP",
+           "date": {
+            "day": 12,
+            "month": 7,
+            "year": 2023
+           }
+          }
+         ],
+         "track_count": 16
+        },
+        {
+         "country": "JP",
+         "date": {
+          "day": 12,
+          "month": 7,
+          "year": 2023
+         },
+         "id": "6dbdd2d2-7daa-4c31-a3ba-cff87dbbf6d6",
+         "medium_count": 1,
+         "releaseevents": [
+          {
+           "country": "JP",
+           "date": {
+            "day": 12,
+            "month": 7,
+            "year": 2023
+           }
+          }
+         ],
+         "track_count": 16
+        }
+       ],
+       "title": "Infructescence",
+       "type": "Album"
+      },
+      {
+       "artists": [
+        {
+         "id": "fe2b2e2a-b7d1-470e-9c31-050948967a52",
+         "name": "夢ノ結唱 ROSE"
+        }
+       ],
+       "id": "b9412e22-3ab2-46dc-a44a-0fb6bde8bdbc",
+       "releases": [
+        {
+         "country": "XW",
+         "date": {
+          "day": 12,
+          "month": 7,
+          "year": 2023
+         },
+         "id": "33d558cc-e388-403b-a025-bbcfcb5ea53c",
+         "medium_count": 1,
+         "releaseevents": [
+          {
+           "country": "XW",
+           "date": {
+            "day": 12,
+            "month": 7,
+            "year": 2023
+           }
+          }
+         ],
+         "track_count": 13
+        },
+        {
+         "country": "JP",
+         "date": {
+          "day": 12,
+          "month": 7,
+          "year": 2023
+         },
+         "id": "4e455cd7-bd45-43d9-8063-b605401a12cb",
+         "medium_count": 1,
+         "releaseevents": [
+          {
+           "country": "JP",
+           "date": {
+            "day": 12,
+            "month": 7,
+            "year": 2023
+           }
+          }
+         ],
+         "track_count": 13
+        },
+        {
+         "country": "JP",
+         "date": {
+          "day": 12,
+          "month": 7,
+          "year": 2023
+         },
+         "id": "b06b90e4-8632-49d2-bda0-a7ef29b7dc38",
+         "medium_count": 1,
+         "releaseevents": [
+          {
+           "country": "JP",
+           "date": {
+            "day": 12,
+            "month": 7,
+            "year": 2023
+           }
+          }
+         ],
+         "track_count": 13
+        }
+       ],
+       "title": "Blütenstand",
+       "type": "Album"
+      }
+     ],
+     "title": "怪電話"
+    }
+   ],
+   "score": 0.9077004
+  }
+ ],
+ "status": "ok"
+}

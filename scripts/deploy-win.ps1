@@ -95,6 +95,9 @@ Robo "$Root\vendor\presets" "$App\presets"
 # silence scan + licences
 Copy-Item "$Root\vendor\ffmpeg\bin\ffmpeg.exe" $App
 Copy-Item "$Root\vendor\ffmpeg\COPYING.LGPLv2.1" "$App\ffmpeg-COPYING.LGPLv2.1"
+# AcoustID's fingerprinter, built with ffmpeg; the sidecar looks beside ffmpeg.exe
+Copy-Item "$Root\vendor\ffmpeg\bin\fpcalc.exe" $App
+Copy-Item "$Root\vendor\ffmpeg\chromaprint-LICENSE.md" "$App\chromaprint-LICENSE.md"
 Copy-Item "$Root\LICENSE", "$Root\THIRD-PARTY.md" $App
 Robo "$Root\LICENSES" "$App\LICENSES"
 
@@ -130,7 +133,7 @@ if ($missing.Count) { throw "dist is missing DLLs:`n  $($missing.Keys -join "`n 
 
 $top = @(Get-ChildItem $Out -Force | ForEach-Object Name | Sort-Object)
 if (($top -join ',') -ne 'app,melo.exe') { throw "dist\ must hold only melo.exe and app\, found: $($top -join ', ')" }
-foreach ($f in 'melo.dll', 'node.exe', 'ffmpeg.exe', 'gst-plugin-scanner.exe', 'vcruntime140.dll',
+foreach ($f in 'melo.dll', 'node.exe', 'ffmpeg.exe', 'fpcalc.exe', 'gst-plugin-scanner.exe', 'vcruntime140.dll',
                'sidecar\melo-sidecar.mjs', 'melo-qml\Main.qml',
                'gst-plugins\gstwasapi2.dll', 'node-LICENSE', 'LICENSE', 'THIRD-PARTY.md') {
   if (-not (Test-Path "$App\$f")) { throw "dist\app is missing $f" }

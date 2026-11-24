@@ -116,6 +116,7 @@ runs:
         rm -f /usr/bin/link.exe
         bash scripts/build-ffmpeg.sh
         test -f vendor/ffmpeg/bin/ffmpeg.exe
+        test -f vendor/ffmpeg/bin/fpcalc.exe
     - name: ffmpeg config.log
       if: failure() && steps.ffmpeg.outcome == 'failure'
       shell: bash
