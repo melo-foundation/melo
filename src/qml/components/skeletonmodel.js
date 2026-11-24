@@ -114,14 +114,17 @@ function paginationChunk(tail) {
 // Returns true when the caller should fetch another page (placeholders
 // remain unresolved and the source has more).
 function acceptBatch(model, state, rows, hasMore) {
-    for (let i = 0; i < rows.length; i++) {
-        const t = state.fill + i
-        if (t < model.count) model.set(t, toRow(rows[i]))
-        else model.append(toRow(rows[i]))
+    const reuse = Math.min(rows.length, Math.max(0, model.count - state.fill))
+    for (let i = 0; i < reuse; i++) model.set(state.fill + i, toRow(rows[i]))
+    // the rest in one insert: a row at a time, a 5,000-track playlist relaid its list out 5,000 times
+    if (reuse < rows.length) {
+        const tail = []
+        for (let i = reuse; i < rows.length; i++) tail.push(toRow(rows[i]))
+        model.append(tail)
     }
     state.fill += rows.length
     if (!hasMore) {
-        while (model.count > state.fill) model.remove(model.count - 1)
+        if (model.count > state.fill) model.remove(state.fill, model.count - state.fill)
         return false
     }
     return state.fill < model.count
