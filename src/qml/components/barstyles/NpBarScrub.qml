@@ -116,19 +116,31 @@ Item {
                 target: PlayerState
                 function onTrackChanged() { fill.settle(); wAnim.stop(); fill.width = fill.targetW }
             }
+            // a seek from anywhere (keys, media keys, another bar) jumps
+            Connections {
+                target: typeof Player !== "undefined" ? Player : null
+                ignoreUnknownSignals: true
+                function onSeeked() { fill.settle(); wAnim.stop(); fill.width = fill.targetW }
+            }
             onTargetWChanged: {
                 if (!root.gliding) return
                 const d = targetW - width
                 if (!root.holdAnims && !pMa.scrubbing && !settling && pMa.pendingSeek < 0
                     && d > 0 && d < track.width * 0.08) {
-                    wAnim.stop(); wAnim.to = targetW; wAnim.start()
+                    wAnim.stop(); glideW = width; wAnim.to = targetW; wAnim.start()
                 } else {
                     wAnim.stop(); width = targetW
                 }
             }
             // grab instant: kill the glide mid-flight
             onSettlingChanged: if (settling) { wAnim.stop(); width = targetW }
-            NumberAnimation { id: wAnim; target: fill; property: "width"; duration: 250 }
+            // the glide runs on glideW; the fill moves only in half-device-pixel steps
+            property real glideW: 0
+            readonly property real halfPx: 0.5 / Math.max(1, typeof WindowCtl === "undefined" || !WindowCtl ? 1
+                                                         : (WindowCtl.dprGeneration, WindowCtl.dprOf(fill.Window.window)))
+            onGlideWChanged: if (wAnim.running && Math.abs(glideW - width) >= halfPx) width = glideW
+            NumberAnimation { id: wAnim; target: fill; property: "glideW"; duration: 250
+                              onFinished: fill.width = fill.glideW }
         }
         Connections {
             target: root

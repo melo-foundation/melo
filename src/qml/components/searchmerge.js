@@ -20,17 +20,24 @@
 
 const graceMs = 1000
 
-// YouTube's answer as rows: its playlists ahead of its tracks, carrying
-// isPlaylist and videoCount
-function youtubeRows(results, playlists) {
+// YouTube's answer as rows: channels, then playlists, then tracks. A channel
+// row is a playlist-shaped row of kind "Channel" whose byline is its
+// subscriber count.
+function youtubeRows(results, playlists, channels) {
+    const chans = (channels || []).map((c) => ({
+        id: c.channelId, title: c.title, channel: c.subscribers || "",
+        duration: 0, thumbnail: c.thumbnail || "",
+        isPlaylist: true, videoCount: 0, kind: "Channel", channelId: c.channelId }))
     const rows = (playlists || []).map((p) => ({
         id: p.playlistId, title: p.title, channel: p.channel || "",
         duration: 0, thumbnail: p.thumbnail || "",
         isPlaylist: true, videoCount: p.videoCount || 0,
         kind: p.kind || "", year: p.year || 0, albumId: p.browseId || "",
         channelId: p.channelId || "" }))
-    return rows.concat(results || [])
+    return chans.concat(rows, results || [])
 }
+
+function isChannelRow(row) { return row.isPlaylist === true && row.kind === "Channel" }
 
 function create(query, sourceIds, filter) {
     const src = {}

@@ -178,7 +178,7 @@ void SidecarService::search(const QString& query, const QVariantMap& filters) {
     connect(c, &RpcCall::finished, this, [this](const QJsonValue& r) {
         const QJsonObject o = r.toObject();
         emit searchResults(o["results"].toArray(), o["playlists"].toArray(),
-                           o["continuation"].toString(), false);
+                           o["continuation"].toString(), false, o["channels"].toArray());
     });
     connect(c, &RpcCall::failed, this, [this](int, const QString& m) {
         emit rpcFailed("search", m);
@@ -191,7 +191,7 @@ void SidecarService::searchMore(const QString& continuation) {
     connect(c, &RpcCall::finished, this, [this](const QJsonValue& r) {
         const QJsonObject o = r.toObject();
         emit searchResults(o["results"].toArray(), o["playlists"].toArray(),
-                           o["continuation"].toString(), true);
+                           o["continuation"].toString(), true, o["channels"].toArray());
     });
     connect(c, &RpcCall::failed, this, [this](int, const QString& m) {
         emit rpcFailed("search", m);

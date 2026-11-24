@@ -20,6 +20,7 @@
 #include <QJsonObject>
 #include <QStringList>
 #include <QDir>
+#include "core/ProxyEnv.h"
 #include "core/paths.h"
 #include <QLockFile>
 #include <string>
@@ -349,6 +350,7 @@ int main(int argc, char** argv) {
         return false;
     }();
     if (smoke) g_prevHandler = qInstallMessageHandler(&smokeMessageHandler);
+    meloMirrorProxyEnv();
     const bool safeTheme = [argc, argv] {
         for (int i = 1; i < argc; ++i)
             if (std::string(argv[i]) == "--safe-theme") return true;

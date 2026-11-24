@@ -81,6 +81,9 @@ beforeAll(async () => {
   setRelayTuningForTest({ chunk: CHUNK, headersMs: MS, idleMs: MS });
   upstream = http.createServer((req, res) => {
     const n = hits++;
+    // no keep-alive: a socket afterEach closed must not wait in the relay's pool
+    // to fail the next test's request (502 for 504)
+    res.setHeader("connection", "close");
     res.on("close", () => upstreamClosed.push(n));
     behave(req, res, n);
   });

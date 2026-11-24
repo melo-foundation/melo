@@ -61,6 +61,19 @@ Item {
             compare(feedStore.saved, null)
         }
 
+        function test_an_empty_feed_comes_back_settled() {
+            feedStore.saved = null
+            const hv = createTemporaryObject(homeComp, root)
+            if (hv.ytMusic) skip("the YouTube home is what this checks")
+            hv.loadedOnce = true
+            hv.saveFeed()
+            verify(feedStore.saved !== null, "an empty feed is kept")
+            hv.destroy(); wait(20)
+            const again = createTemporaryObject(homeComp, root)
+            compare(again.contentCount, 0)
+            verify(again.settle(), "no rows: nothing to wait for")
+        }
+
         function test_another_source_or_identity_is_not_restored() {
             const hv = createTemporaryObject(homeComp, root)
             hv.loadedOnce = true

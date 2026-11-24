@@ -14,6 +14,7 @@ import { getEnv } from "./env";
 import { loadSettings } from "./settings";
 import { log, notify } from "./rpc";
 import { bundledLibDir, hostIsMusl, runYtdlp, type RunOptions, type RunResult } from "./ytdlp-proc";
+import { FIREFOX_JAR, withFirefoxJar } from "./firefox-jar";
 
 const UPDATE_INTERVAL_MS = 24 * 60 * 60 * 1000;
 // how often a running melo looks at the daily throttle
@@ -271,7 +272,11 @@ export async function ytdlpReady(): Promise<string> {
 /** Runs the installed yt-dlp (see ytdlp-proc.ts), waiting for a first-run
  *  download as ytdlpReady does. */
 export async function ytdlp(args: string[], opts: RunOptions = {}): Promise<RunResult> {
-  return runYtdlp(await ytdlpReady(), args, opts);
+  const bin = await ytdlpReady();
+  const jar = withFirefoxJar(args);
+  // a jar run reads Firefox: gated and stopped with it like --cookies-from-browser
+  const reads = jar.args === args || !args.includes(FIREFOX_JAR) ? opts : { ...opts, cookieBrowser: "firefox" };
+  try { return await runYtdlp(bin, jar.args, reads); } finally { jar.done(); }
 }
 
 /** First-run install from the official releases when no seed exists. */

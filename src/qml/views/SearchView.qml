@@ -5,6 +5,7 @@ import "../components"
 import "../components/skeletonmodel.js" as SkeletonModel
 import "../components/attach.js" as Attach
 import "../components/downloads.js" as Dl
+import "../components/searchmerge.js" as SearchMerge
 
 // Search results: list / grid / compact layouts under a header of Back, the
 // source chips and the LayoutToggle. Model injected from Main.
@@ -79,12 +80,14 @@ HostedView {
     // album: a YouTube Music album row's page and header, or null
     signal openPlaylist(string playlistId, string title, var album)
     signal playlistMenu(string playlistId, string title, var album, real sceneX, real sceneY, var creator)
+    signal creatorMenu(var ref, real sceneX, real sceneY)
 
     function trackOf(m) {
         const t = { id: m.vid, title: m.title, channel: m.channel,
                     duration: m.duration, thumbnail: m.thumbnail,
                     source: m.src || "youtube",    // routes stream resolve by source
                     isPlaylist: m.isPlaylist === true }
+        if (SearchMerge.isChannelRow(m)) return { isChannel: true, id: m.channelId, title: m.title }
         // a playlist row's albumId is its YouTube Music album page
         if (t.isPlaylist) {
             if (m.albumId) t.album = { browseId: m.albumId, artist: m.channel, kind: m.kind, year: m.year }
@@ -106,6 +109,12 @@ HostedView {
         return m + ":" + (Math.floor(s % 60) < 10 ? "0" : "") + Math.floor(s % 60)
     }
     function activate(t, mouseButton, sceneX, sceneY) {
+        if (t.isChannel) {
+            const ref = { id: t.id, name: t.title }
+            if (mouseButton === Qt.RightButton) view.creatorMenu(ref, sceneX, sceneY)
+            else CreatorNav.openCreator(ref)
+            return
+        }
         if (t.isPlaylist) {   // playlist result: open it, or its own menu
             if (mouseButton === Qt.RightButton)
                 view.playlistMenu(t.id, t.title, t.album || null, sceneX, sceneY, { channelId: t.channelId || "", channel: t.channel })
@@ -205,7 +214,8 @@ HostedView {
         width: GridUi.listW(Math.max(0, parent.width - GridUi.padX))
         x: Math.round((parent.width - width) / 2)
         visible: view.layout !== "grid"
-        model: view.model
+        // the layout's other view holds no delegates: it would build and keep a screenful unseen
+        model: view.layout !== "grid" ? view.model : null
         clip: true
         spacing: Theme.gap(2)
         onAtYEndChanged: if (atYEnd && count > 0 && !view.searching) view.needMore()
@@ -418,7 +428,7 @@ HostedView {
         // column below, so an exact-fit width would only move the right edge
         width: availW + Theme.mainScrollGutter
         visible: view.layout === "grid"
-        model: view.model
+        model: view.layout === "grid" ? view.model : null
         clip: true
         onAtYEndChanged: if (atYEnd && count > 0 && !view.searching) view.needMore()
         onCountChanged: Qt.callLater(view.maybeFillViewport)

@@ -770,7 +770,8 @@ HostedView {
         cellWidth: view.cellW
         cellHeight: GridUi.cellHFor(cellWidth)
         visible: view.mode === "list" && view.layout === "grid"
-        model: listModel
+        // the layout's other view holds no delegates: it would build and keep a screenful unseen
+        model: view.layout === "grid" ? listModel : null
         clip: true
         reuseItems: true
         cacheBuffer: 400
@@ -817,7 +818,7 @@ HostedView {
         anchors.left: parent.left; anchors.right: parent.right
         anchors.leftMargin: GridUi.padLeft; anchors.rightMargin: GridUi.padRight
         visible: view.mode === "list" && view.layout !== "grid"
-        model: listModel
+        model: view.layout !== "grid" ? listModel : null
         clip: true
         spacing: Theme.gap(2)
         reuseItems: true

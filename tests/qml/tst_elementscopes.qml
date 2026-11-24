@@ -122,6 +122,14 @@ Item {
             if (bad.length) console.warn("other windows:\n" + bad.join("\n"))
             compare(bad.length, 0, "other windows: " + bad.length + " without a reach of their own")
         }
+        // built only when setup opens, so not among the main window's
+        function test_the_onboarding_window() {
+            const c = Qt.createComponent("../../src/qml/components/OnboardingWindow.qml")
+            verify(c.status === Component.Ready, c.errorString())
+            const w = c.createObject(null)
+            check(w.contentItem, "onboarding")
+            w.destroy()
+        }
         function test_the_settings_window() {
             const c = Qt.createComponent("../../src/qml/components/SettingsWindow.qml")
             verify(c.status === Component.Ready, c.errorString())

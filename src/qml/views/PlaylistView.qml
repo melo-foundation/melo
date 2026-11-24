@@ -498,7 +498,8 @@ HostedView {
         width: GridUi.listW(Math.max(0, parent.width - GridUi.padX))
         x: Math.round((parent.width - width) / 2)
         visible: view.layout !== "grid"
-        model: plModel
+        // the layout's other view holds no delegates: it would build and keep a screenful unseen
+        model: view.layout !== "grid" ? plModel : null
         clip: true
         spacing: Theme.gap(2)
         reuseItems: true
@@ -730,7 +731,7 @@ HostedView {
         // column below, so an exact-fit width would only move the right edge
         width: availW + Theme.mainScrollGutter
         visible: view.layout === "grid"
-        model: plModel
+        model: view.layout === "grid" ? plModel : null
         clip: true
         reuseItems: true
         cacheBuffer: 400

@@ -1,4 +1,5 @@
 #include <QtTest>
+#include <QSignalSpy>
 #include <QColor>
 #include <QOffscreenSurface>
 #include <QOpenGLContext>
@@ -14,6 +15,52 @@
 // BlendRect blends with the real framebuffer, which only a real window and a
 // pixel grab can check (as tst_visualizer does). The background (64, 32, 96) is
 // asymmetric so an ignored or swapped destination fails.
+// A grab once two in a row match, after the window has presented frames.
+static QImage settledGrab(QQuickWindow& win) {
+    QSignalSpy swaps(&win, &QQuickWindow::frameSwapped);
+    QTest::qWaitFor([&] { win.update(); return swaps.count() >= 2; }, 3000);
+    QImage last;
+    for (int i = 0; i < 50; ++i) {
+        const QImage shot = win.grabWindow();
+        if (!shot.isNull() && shot == last) return shot;
+        last = shot;
+        QTest::qWait(20);
+    }
+    return last;
+}
+
+// root drawn in a window of this size and colour, grabbed. The offscreen platform's
+// GLX surface starts as a 100x100 X window; now and then (about one window in five)
+// it never grows and only the left 100 px are ever drawn. Such a window is replaced:
+// it shows a marker colour (content at opacity 0) until both far corners carry it.
+// shown is false when no window was exposed.
+static QImage fullSizeGrab(QQuickItem* root, QSize size, const QColor& ground, bool* shown) {
+    const QColor marker(0x12, 0x34, 0x56);
+    *shown = true;
+    for (int attempt = 0; attempt < 5; ++attempt) {
+        QQuickWindow win;
+        win.resize(size);
+        win.setColor(marker);
+        root->setParentItem(win.contentItem());
+        root->setOpacity(0);
+        win.show();
+        if (!QTest::qWaitForWindowExposed(&win)) { root->setParentItem(nullptr); *shown = false; return {}; }
+        const bool full = QTest::qWaitFor([&] {
+            win.update();
+            const QImage im = win.grabWindow();
+            return !im.isNull() && im.pixelColor(im.width() - 1, 0) == marker
+                && im.pixelColor(im.width() - 1, im.height() - 1) == marker;
+        }, 1000);
+        root->setOpacity(1);
+        if (!full) { root->setParentItem(nullptr); continue; }
+        win.setColor(ground);
+        const QImage shot = settledGrab(win);
+        root->setParentItem(nullptr);
+        return shot;
+    }
+    return {};
+}
+
 class TestBlendModes : public QObject {
     Q_OBJECT
 
@@ -54,8 +101,7 @@ class TestBlendModes : public QObject {
         // is not a blend failure; it is reported apart from a frame that
         // exposes and is wrong.
         if (!QTest::qWaitForWindowExposed(&win)) { exposed_ = false; return QColor(); }
-        QImage shot;
-        for (int i = 0; i < 5 && shot.isNull(); ++i) { shot = win.grabWindow(); QTest::qWait(20); }
+        QImage shot = settledGrab(win);
         if (shot.isNull()) return QColor();
         return shot.pixelColor(kW / 2, kH / 2);
     }
@@ -91,8 +137,7 @@ class TestBlendModes : public QObject {
         root->setParentItem(win.contentItem());
         win.show();
         if (!QTest::qWaitForWindowExposed(&win)) { exposed_ = false; delete root; return QColor(); }
-        QImage shot;
-        for (int i = 0; i < 6 && shot.isNull(); ++i) { shot = win.grabWindow(); QTest::qWait(20); }
+        QImage shot = settledGrab(win);
         const QColor c = shot.isNull() ? QColor() : shot.pixelColor(kW / 2, kH / 2);
         delete root;
         return c;
@@ -155,8 +200,7 @@ private slots:
         win.show();
         if (!QTest::qWaitForWindowExposed(&win))
             QSKIP("the window system would not expose a window (locked session?)");
-        QImage shot;
-        for (int i = 0; i < 5 && shot.isNull(); ++i) { shot = win.grabWindow(); QTest::qWait(20); }
+        QImage shot = settledGrab(win);
         QVERIFY2(!shot.isNull(), "nothing rendered");
         const QColor got = shot.pixelColor(kW / 2, kH / 2);
         QVERIFY2(got.alpha() > 250,
@@ -271,8 +315,7 @@ private slots:
         root->setParentItem(win.contentItem());
         win.show();
         if (!QTest::qWaitForWindowExposed(&win)) { exposed_ = false; return QColor(); }
-        QImage shot;
-        for (int i = 0; i < 6 && shot.isNull(); ++i) { shot = win.grabWindow(); QTest::qWait(20); }
+        QImage shot = settledGrab(win);
         if (shot.isNull()) return QColor();
         return shot.pixelColor(kW / 2, kH / 2);
     }
@@ -339,8 +382,7 @@ private slots:
         // grabWindow returns DEVICE pixels; on a scaled desktop a logical y
         // lands on the wrong row (at 1.9x, a quarter reads as an eighth)
         auto grabAt = [&](int y) -> int {
-            QImage shot;
-            for (int i = 0; i < 6 && shot.isNull(); ++i) { shot = win.grabWindow(); QTest::qWait(20); }
+            QImage shot = settledGrab(win);
             if (shot.isNull()) return -1;
             return qGray(shot.pixel(shot.width() / 2, y * shot.height() / kH));
         };
@@ -373,14 +415,9 @@ private slots:
             if (comp.isError()) { qWarning() << comp.errorString(); return -1; }
             auto* root = qobject_cast<QQuickItem*>(comp.create());
             if (!root) return -1;
-            QQuickWindow win;
-            win.resize(w, h);
-            win.setColor(QColor("#1b2230"));
-            root->setParentItem(win.contentItem());
-            win.show();
-            if (!QTest::qWaitForWindowExposed(&win)) { exposed_ = false; return -1; }
-            QImage shot;
-            for (int i = 0; i < 6 && shot.isNull(); ++i) { shot = win.grabWindow(); QTest::qWait(20); }
+            bool shown = true;
+            const QImage shot = fullSizeGrab(root, QSize(w, h), QColor("#1b2230"), &shown);
+            if (!shown) { exposed_ = false; return -1; }
             if (shot.isNull()) return -1;
             int lit = 0;
             for (int y = 0; y < shot.height(); ++y)
@@ -419,8 +456,7 @@ private slots:
     // about `size` left of the plain words' leftmost column. 1.5px covers the
     // offset-copies path, 5px the blur-and-cut path.
     int leftmostLit(QQuickWindow& win, bool red) {
-        QImage shot;
-        for (int i = 0; i < 8 && shot.isNull(); ++i) { shot = win.grabWindow(); QTest::qWait(30); }
+        QImage shot = settledGrab(win);
         if (shot.isNull()) return -1;
         for (int x = 0; x < shot.width(); ++x)
             for (int y = 0; y < shot.height(); ++y) {
@@ -494,17 +530,12 @@ private slots:
         QVERIFY2(!comp.isError(), qPrintable(comp.errorString()));
         auto* root = qobject_cast<QQuickItem*>(comp.create());
         QVERIFY(root);
-        QQuickWindow win;
-        win.resize(w, h);
-        win.setColor(QColor(0, 0, 0));
-        root->setParentItem(win.contentItem());
-        win.show();
-        if (!QTest::qWaitForWindowExposed(&win)) {
+        bool shown = true;
+        const QImage shot = fullSizeGrab(root, QSize(w, h), QColor(0, 0, 0), &shown);
+        if (!shown) {
             delete root;
             QSKIP("the window system would not expose a window (locked session?)");
         }
-        QImage shot;
-        for (int i = 0; i < 6 && shot.isNull(); ++i) { shot = win.grabWindow(); QTest::qWait(20); }
         QVERIFY2(!shot.isNull(), "nothing rendered");
 
         int lit = 0, total = 0;

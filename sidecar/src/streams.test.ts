@@ -43,7 +43,8 @@ import type { SettingsV2 } from "./settings";
 import { invalidateStreamCache, invalidateVideoCache, primeVideoCacheForTest, primeStreamCacheForTest, videoCacheHas, streamCacheHas } from "./streams";
 import { WALL_MESSAGES, forgetWalls, setBrowserSignedInForTest, videoFormatSelector, setSleepForTest, REFUSED_STREAM, pickAudioFormat,
          setPremiumForTest } from "./streams";
-import { withAdPlaybackContext, isRegionLocked, visitorId } from "./streams";
+import { withAdPlaybackContext, isRegionLocked, visitorId, fastPathPhrase, withFastPath } from "./streams";
+import { RpcError } from "./rpc";
 import { Parser } from "youtubei.js";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -164,6 +165,8 @@ function ytdlpAnswers(table: (identity: string, client: string) => Answer) {
     return { stdout: JSON.stringify({ ...a, title: "t", channel: "c", duration: 1, thumbnail: "" }) };
   });
 }
+// the stand-in PO token session is null, so the fast path declines for that
+const noPot = (m: string) => m.includes(". ") ? m.replace(". ", ". Direct playback: no PO token. ") : `${m} Direct playback: no PO token.`;
 const WALL = "Sign in to confirm you’re not a bot. Use --cookies-from-browser or --cookies for the authentication.";
 const GOOD = "https://rr1.googlevideo.com/videoplayback?expire=9999999999&clen=10&good";
 const WALLED = "https://rr1.googlevideo.com/videoplayback?expire=9999999999&clen=10&walled";
@@ -195,14 +198,14 @@ describe("fetchStreamUrl identities", () => {
     h.settings = { ...guestThenBrowser, streamCookieSource: "same" };
     ytdlpAnswers(() => ({ err: WALL }));
     const e = await fetchStreamUrl("idW1").catch((x) => x);
-    expect(e).toMatchObject({ code: -32040, message: WALL_MESSAGES.guest, data: { identity: "guest" } });
+    expect(e).toMatchObject({ code: -32040, message: noPot(WALL_MESSAGES.guest), data: { identity: "guest" } });
   });
 
   it("does not say guest when no cookies were sent", async () => {
     h.settings = { ...guestThenBrowser, cookieSource: "none", streamCookieSource: "same" };
     ytdlpAnswers(() => ({ err: WALL }));
     const e = await fetchStreamUrl("idW2").catch((x) => x);
-    expect(e).toMatchObject({ code: -32040, message: WALL_MESSAGES.none, data: { identity: "none" } });
+    expect(e).toMatchObject({ code: -32040, message: noPot(WALL_MESSAGES.none), data: { identity: "none" } });
     expect(e.message).not.toMatch(/guest/);
   });
 
@@ -210,7 +213,7 @@ describe("fetchStreamUrl identities", () => {
     setBrowserSignedInForTest(async () => true);
     ytdlpAnswers(() => ({ err: WALL }));
     const e = await fetchStreamUrl("idW3").catch((x) => x);
-    expect(e).toMatchObject({ code: -32041, message: WALL_MESSAGES.browser,
+    expect(e).toMatchObject({ code: -32041, message: noPot(WALL_MESSAGES.browser),
                               data: { identity: "browser", signedIn: true } });
     expect(e.message).not.toMatch(/guest/);
   });
@@ -221,7 +224,7 @@ describe("fetchStreamUrl identities", () => {
     try {
       ytdlpAnswers(() => ({ err: WALL }));
       const e = await fetchStreamUrl("idW3n").catch((x) => x);
-      expect(e).toMatchObject({ code: -32041, message: WALL_MESSAGES.browserNightly });
+      expect(e).toMatchObject({ code: -32041, message: noPot(WALL_MESSAGES.browserNightly) });
       expect(e.message).not.toMatch(/nightly/);
     } finally { h.channel = "stable"; }
   });
@@ -230,14 +233,14 @@ describe("fetchStreamUrl identities", () => {
     setBrowserSignedInForTest(async () => false);
     ytdlpAnswers(() => ({ err: WALL }));
     await expect(fetchStreamUrl("idW4")).rejects.toMatchObject({
-      code: -32041, message: WALL_MESSAGES.browserSignedOut, data: { signedIn: false } });
+      code: -32041, message: noPot(WALL_MESSAGES.browserSignedOut), data: { signedIn: false } });
   });
 
   it("keeps the browser-only wall at -32041", async () => {
     h.settings = { ...guestThenBrowser, cookieSource: "browser" };
     setBrowserSignedInForTest(async () => null);
     ytdlpAnswers(() => ({ err: WALL }));
-    await expect(fetchStreamUrl("idW5")).rejects.toMatchObject({ code: -32041, message: WALL_MESSAGES.browser });
+    await expect(fetchStreamUrl("idW5")).rejects.toMatchObject({ code: -32041, message: noPot(WALL_MESSAGES.browser) });
   });
 
   it("answers a recent wall at once, and asks again when fresh", async () => {
@@ -428,12 +431,12 @@ describe("fetchStreamUrl identities", () => {
       ? { err: WALL }
       : { err: "could not find firefox cookies database in /home/x/.mozilla/firefox" });
     await expect(fetchStreamUrl("idI")).rejects.toMatchObject({
-      code: -32041, message: WALL_MESSAGES.browserUnread, data: { identity: "browser" } });
+      code: -32041, message: noPot(WALL_MESSAGES.browserUnread), data: { identity: "browser" } });
   });
 
   it("reports the browser's wall when the browser finds the video unavailable", async () => {
     ytdlpAnswers((id) => id === "guest" ? { err: WALL } : { err: "Video unavailable" });
-    await expect(fetchStreamUrl("idC")).rejects.toMatchObject({ code: -32041, message: WALL_MESSAGES.browser });
+    await expect(fetchStreamUrl("idC")).rejects.toMatchObject({ code: -32041, message: noPot(WALL_MESSAGES.browser) });
   });
 
   it("stops at an unavailable video without asking the browser", async () => {
@@ -736,7 +739,7 @@ describe("fetchVideoStreamUrl identities", () => {
     setBrowserSignedInForTest(async () => true);
     formatsBy(() => ({ err: WALL }));
     await expect(fetchVideoStreamUrl("vidU4", 720, ["vp9"])).rejects.toMatchObject({
-      code: -32041, message: WALL_MESSAGES.browser });
+      code: -32041, message: noPot(WALL_MESSAGES.browser) });
   });
 });
 
@@ -748,5 +751,28 @@ describe("visitorId", () => {
     expect(visitorId(encodeURIComponent(vd))).toBe("4mXiS6fY2FI");
     expect(visitorId("")).toBe("");
     expect(visitorId("%%")).toBe("");
+  });
+});
+
+describe("the fast path's decline in a wall message", () => {
+  it("names it in a few words", () => {
+    expect(fastPathPhrase("no PO token session")).toBe("no PO token");
+    expect(fastPathPhrase("held token refused; no PO token session")).toBe("no PO token");
+    expect(fastPathPhrase("url walled (403)")).toBe("refused (403)");
+    expect(fastPathPhrase("url walled (no response)")).toBe("no response");
+    expect(fastPathPhrase("playability WEB LOGIN_REQUIRED (Sign in to confirm you’re not a bot), ANDROID ERROR")).toBe("blocked too");
+    expect(fastPathPhrase("playability WEB UNPLAYABLE (This video is private.)")).toBe("This video is private");
+    expect(fastPathPhrase("playability WEB ERROR, ANDROID ERROR")).toBe("WEB ERROR");
+    expect(fastPathPhrase("decipher produced no url")).toBe("");
+    expect(fastPathPhrase(undefined)).toBe("");
+  });
+  it("goes after the first sentence and keeps the code and data", () => {
+    const e = withFastPath(new RpcError(-32040, WALL_MESSAGES.guest, { identity: "guest" }), "url walled (403)");
+    expect(e.message).toBe("YouTube is blocking guest playback from your network. Direct playback: refused (403). Use your browser's YouTube account.");
+    expect(e).toMatchObject({ code: -32040, data: { identity: "guest", fastPath: "url walled (403)" } });
+    expect(withFastPath(new RpcError(-32041, WALL_MESSAGES.browserNightly), "no PO token session").message)
+      .toBe("YouTube is blocking playback from your network, even with your browser's account. Direct playback: no PO token.");
+    const same = new RpcError(-32040, WALL_MESSAGES.guest);
+    expect(withFastPath(same, "decipher produced no url")).toBe(same);
   });
 });

@@ -604,7 +604,7 @@ HostedView {
                     id: playAllBtn
                     readonly property string themeScope: "subs.playAll"
                     objectName: "playAll"
-                    visible: list.count > 0
+                    visible: actions.wantPlay && actions.folded <= 3
                     label: "Play All"
                     onClicked: {
                         const p = playAllBtn.mapToItem(null, 0, playAllBtn.height)
@@ -764,7 +764,8 @@ HostedView {
             spacing: Theme.gap(2)
             reuseItems: true
             cacheBuffer: 400
-            model: view.reader ? view.reader.items : null
+            // the layout's other view holds no delegates: it would build and keep a screenful unseen
+            model: view.reader && view.layout !== "grid" ? view.reader.items : null
 
             delegate: Surface {
                 id: row
@@ -951,7 +952,7 @@ HostedView {
             clip: true
             reuseItems: true
             cacheBuffer: 400
-            model: view.reader ? view.reader.items : null
+            model: view.reader && view.layout === "grid" ? view.reader.items : null
             delegate: Item {
                 id: card
                 GridView.onPooled: visible = false

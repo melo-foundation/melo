@@ -15,6 +15,11 @@ function sqlite(): typeof import("node:sqlite") | null {
 
 export function canReadFirefox(): boolean { return sqlite() !== null; }
 
+let direct = true;
+/** Whether melo reads Firefox's store itself; tests that fake yt-dlp turn it off. */
+export function firefoxDirectOn(): boolean { return direct; }
+export function setFirefoxDirect(on: boolean): void { direct = on; }
+
 /** The cookies.sqlite written last under these folders (profiles one level down), as yt-dlp picks. */
 export function newestFirefoxCookieDb(roots: string[]): string | undefined {
   let best: string | undefined, bestTime = -1;

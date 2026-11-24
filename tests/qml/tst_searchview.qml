@@ -1,5 +1,6 @@
 import QtQuick
 import QtTest
+import "../../src/qml"
 import "../../src/qml/views"
 
 // Hover-marquee test against the REAL SearchView delegate structure.
@@ -20,10 +21,24 @@ Item {
     }
 
     SearchView { id: sv; anchors.fill: parent; model: m; layout: "list" }
+    SignalSpy { id: menuSpy; target: sv; signalName: "creatorMenu" }
+    SignalSpy { id: openSpy; target: CreatorNav; signalName: "creatorRequested" }
 
     TestCase {
         name: "SearchViewMarquee"
         when: windowShown
+
+        function test_channel_row_opens_the_channel_or_its_menu() {
+            const t = sv.trackOf({ vid: "UCx", title: "Lofi Girl", channel: "15.8M subscribers",
+                                   isPlaylist: true, kind: "Channel", channelId: "UCx" })
+            verify(t.isChannel)
+            sv.activate(t, Qt.LeftButton, 0, 0)
+            compare(openSpy.count, 1)
+            compare(openSpy.signalArguments[0][0].id, "UCx")
+            sv.activate(t, Qt.RightButton, 4, 5)
+            compare(menuSpy.count, 1)
+            compare(menuSpy.signalArguments[0][0].name, "Lofi Girl")
+        }
 
         function findScrollTexts(item, out) {
             for (let i = 0; i < item.children.length; i++) {

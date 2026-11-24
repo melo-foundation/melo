@@ -61,7 +61,7 @@ signals:
     void ytdlpProgressChanged();
     void streamStatsChanged();
     void searchResults(const QJsonArray& results, const QJsonArray& playlists,
-                       const QString& continuation, bool append);
+                       const QString& continuation, bool append, const QJsonArray& channels);
     void rpcFailed(const QString& what, const QString& message);
     void nodeMissing();
     void libraryChanged();

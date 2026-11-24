@@ -313,8 +313,9 @@ Window {
         searchSort = "relevance"; searchType = "any"; searchDate = "any"; searchDuration = "any"
     }
     // YouTube disables Upload date and Duration for playlists: they match none
-    readonly property bool playlistSearch: !musicSearch && searchType === "playlist"
-    onPlaylistSearchChanged: if (playlistSearch) { searchDate = "any"; searchDuration = "any" }
+    // YouTube's panel offers no date or duration for playlists and channels
+    readonly property bool undatedSearch: !musicSearch && (searchType === "playlist" || searchType === "channel")
+    onUndatedSearchChanged: if (undatedSearch) { searchDate = "any"; searchDuration = "any" }
     function buildFilters() {
         const f = {}
         if (searchSort !== "relevance") f.sort = searchSort
@@ -531,7 +532,7 @@ Window {
         }
         // first run: the look, the account, done — once, whether finished or skipped
         if (Settings.uiGet("onboardingDone", false) !== true)
-            onboarding.open()
+            openOnboarding()
     }
 
     // persist window size across sessions
@@ -976,6 +977,7 @@ Window {
     }
 
     Component.onCompleted: {
+        shownView = PlayerState.view
         if (Qt.platform.pluginName === "xcb") { WindowCtl.keepBufferInStep(root); WindowCtl.keepBufferInStep(miniWin) }
         if (Settings.loaded) applySavedSettings()
         // Once at startup, or it never runs at all: the window opens at the
@@ -1070,8 +1072,9 @@ Window {
     // the visualizer is on screen: the full view, its window or the mini popup
     readonly property bool vizShowing: !vizSlotFilled && ((PlayerState.view === 4 && !miniPlayer) || vizInVisWin || vizInPopup)
     // The page on screen: the one asked for, once it is whole. Only Low ever waits, for a
-    // page it gave back and is building again unseen (at most half a second).
-    property int shownView: PlayerState.view
+    // page it gave back and is building again unseen. Set once at start, never bound:
+    // a binding would show the first page asked for before it is whole.
+    property int shownView: 0
     readonly property var homeView: homeHost.item
     readonly property var libView: libHost.item
     readonly property var searchView: searchHost.item
@@ -1560,7 +1563,7 @@ Window {
                     : mainHover.hovered)
         || contextMenu.visible || (metadataEditor !== null && metadataEditor.visible)
         || playlistFlyout.visible || channelFlyout.visible || videoDelayFlyout.visible
-        || promptDialog.visible || onboarding.visible
+        || promptDialog.visible || (onboarding !== null && onboarding.visible)
     property bool effHovered: false
     onRawHoveredChanged: {
         if (rawHovered) {
@@ -2919,9 +2922,11 @@ Window {
                     FilterSelect { value: root.searchType; onPicked: (v) => root.searchType = v
                         options: [ { value: "any", label: "Any" },
                                    { value: "video", label: "Video" },
-                                   { value: "playlist", label: "Playlist" } ] } }
+                                   { value: "playlist", label: "Playlist" },
+                                   { value: "channel", label: "Channel" },
+                                   { value: "movie", label: "Movie" } ] } }
                 FilterGroup { label: "Upload date"; themeScope: "search.date"; visible: !root.musicSearch
-                    enabled: !root.playlistSearch
+                    enabled: !root.undatedSearch
                     FilterSelect { value: root.searchDate; onPicked: (v) => root.searchDate = v
                         options: [ { value: "any", label: "Any time" },
                                    { value: "today", label: "Today" },
@@ -2929,7 +2934,7 @@ Window {
                                    { value: "month", label: "This month" },
                                    { value: "year", label: "This year" } ] } }
                 FilterGroup { label: "Duration"; themeScope: "search.duration"; visible: !root.musicSearch
-                    enabled: !root.playlistSearch
+                    enabled: !root.undatedSearch
                     FilterSelect { value: root.searchDuration; onPicked: (v) => root.searchDuration = v
                         options: [ { value: "any", label: "Any" },
                                    { value: "short", label: "Under 3 min" },
@@ -3340,6 +3345,7 @@ Window {
                     onSourceFilterChanged: if (!restoring) root.setSearchFilter(sourceFilter)
                     onOpenPlaylist: (pid, title, album) => root.openPlaylistOrPlay(pid, title, album)
                     onPlaylistMenu: (pid, title, album, sx, sy, creator) => root.openPlaylistMenu(pid, title, album, sx, sy, creator)
+                    onCreatorMenu: (ref, sx, sy) => root.openCreatorMenu(ref, sx, sy)
                     onBack: root.goBack()
                 }
                 }
@@ -3812,7 +3818,10 @@ Window {
         onShowRequested: root.blurShown = true
         onDontShowAgain: Settings.uiSet("blurNoticeOff", true)
     }
-    OnboardingWindow { id: onboarding; transientParent: root }
+    // built when setup first opens: hidden, its theme rows re-read every theme switch (gel: 49 ms)
+    Loader { id: onboardingLoader; active: false; sourceComponent: OnboardingWindow { transientParent: root } }
+    readonly property OnboardingWindow onboarding: onboardingLoader.item as OnboardingWindow
+    function openOnboarding() { onboardingLoader.active = true; onboarding.open() }
 
     // Asked once, on a display where it matters. The fix costs a coarser
     // resize step, so it is not turned on for anyone who would not see the
@@ -4344,7 +4353,7 @@ Window {
     property bool updatePending: false
     property string updateReadyShown: ""
     function updateScreenFree() {
-        return root.ready && !onboarding.visible && !promptDialog.visible && !PlayerState.failCause
+        return root.ready && !(onboarding !== null && onboarding.visible) && !promptDialog.visible && !PlayerState.failCause
     }
     function tryOpenUpdate() {
         if (!root.updatePending || !root.updateScreenFree()) return
@@ -4768,10 +4777,10 @@ Window {
 
     Connections {
         target: sidecar
-        function onSearchResults(results, playlists, continuation, append) {
+        function onSearchResults(results, playlists, continuation, append, channels) {
             const st = root.searchMerge
             if (!st) return
-            results = SearchMerge.youtubeRows(results, playlists)
+            results = SearchMerge.youtubeRows(results, playlists, channels)
             if (!SearchMerge.accept(st, "youtube", results, continuation)) return
             root.searchAnswered()
             if (playlists && playlists.length)

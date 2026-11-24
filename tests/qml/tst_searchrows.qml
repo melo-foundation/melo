@@ -1,6 +1,7 @@
 import QtQuick
 import QtTest
 import "../../src/qml/components/skeletonmodel.js" as Flow
+import "../../src/qml/components/searchmerge.js" as Merge
 
 // Search rows: a YouTube Music album says its kind and year and no count; a
 // count shows only when the source gives one.
@@ -38,6 +39,18 @@ Item {
             compare(r.albumId, "MPREb_ACdoDdB5hLk")
             compare(r.year, 2001)
             compare(r.artists.split("\n"), ["Daft Punk", "Someone Else"])
+        }
+
+        function test_channel_results_lead_as_channel_rows() {
+            const rows = Merge.youtubeRows([{ id: "v1", title: "T", channel: "A" }],
+                                           [{ playlistId: "PL1", title: "P", channel: "A", videoCount: 3 }],
+                                           [{ channelId: "UCx", title: "Lofi Girl", thumbnail: "a", subscribers: "15.8M subscribers" }])
+            compare(rows.map((r) => r.id), ["UCx", "PL1", "v1"])
+            const row = Flow.toRow(rows[0])
+            verify(Merge.isChannelRow(row))
+            verify(!Merge.isChannelRow(Flow.toRow(rows[1])))
+            compare(row.channel + " · " + Flow.playlistLabel(row, true), "15.8M subscribers · Channel")
+            compare(Merge.youtubeRows([], [], undefined).length, 0)
         }
 
         function test_channel_ids_survive_the_model_and_come_back_on_the_track() {

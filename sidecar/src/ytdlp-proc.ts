@@ -211,7 +211,10 @@ function stopTree(child: ChildProcess, grace = true): void {
 }
 
 // onLine: each whole stdout line as it comes; one it returns true for is not kept in stdout
-export interface RunOptions { timeout?: number; maxBuffer?: number; onLine?: (line: string) => boolean }
+export interface RunOptions {
+  timeout?: number; maxBuffer?: number; onLine?: (line: string) => boolean;
+  cookieBrowser?: string;   // a browser the run reads through a jar melo wrote from it
+}
 export interface RunResult { stdout: string; stderr: string }
 
 // The best stereo opus, then AAC: Premium's 774/141 where the account has them,
@@ -275,7 +278,7 @@ export function stopBrowserRuns(browser: string): number {
 
 export function runYtdlp(bin: string, args: string[], opts: RunOptions = {}): Promise<RunResult> {
   // no run reads a browser melo may not read
-  const reads = cookieBrowsersIn(args);
+  const reads = [...cookieBrowsersIn(args), ...(opts.cookieBrowser ? [opts.cookieBrowser] : [])];
   const denied = reads.find((b) => !browserAllowed(b));
   if (denied !== undefined) return Promise.reject(new BrowserNotAllowedError(denied));
   const maxBuffer = opts.maxBuffer ?? 1024 * 1024;

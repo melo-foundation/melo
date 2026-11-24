@@ -393,7 +393,8 @@ Item {
                 font { pixelSize: Theme.fs(12); family: Theme.fontFamily }
             }
         }
-        model: rows
+        // the layout's other view holds no delegates: it would build and keep a screenful unseen
+        model: view.asGrid ? null : rows
         clip: true
         spacing: Theme.gap(2)
         reuseItems: true
@@ -619,7 +620,7 @@ Item {
         cellHeight: GridUi.cellHFor(cellWidth)
         readonly property int slack: GridUi.slackOf(view.gridAvailW, cols, cellWidth)
         header: ListHead { forGrid: true; width: view.gridAvailW }
-        model: cards
+        model: view.asGrid ? cards : null
         clip: true
         reuseItems: true
         cacheBuffer: 400

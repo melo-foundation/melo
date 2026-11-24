@@ -7,8 +7,8 @@ import type { Readable, Writable } from "stream";
 import { USER_AGENT } from "./platform";
 import { ytdlp } from "./ytdlp";
 import { makeTempDir, removeTempDir, trackChild } from "./ytdlp-proc";
-import { canReadFirefox, newestFirefoxCookieDb, readFirefoxYoutubeCookies } from "./firefox-cookies";
-import { firefoxRoots } from "./browsers";
+import { canReadFirefox, firefoxDirectOn, newestFirefoxCookieDb, readFirefoxYoutubeCookies, setFirefoxDirect } from "./firefox-cookies";
+import { firefoxRoots, isChromium } from "./browsers";
 import { assertBrowserAllowed } from "./browser-access";
 
 
@@ -547,9 +547,11 @@ export class KeyringError extends Error {
 const DUMP_TIMEOUT_MS = 45000;
 
 let fifoAllowed = true;
-let firefoxDirect = true;
+let chromiumCdp = true;
+/** @internal test seam: false reads Chromium on Windows through yt-dlp, as elsewhere. */
+export function readChromiumOverCdpForTest(on: boolean): void { chromiumCdp = on; }
 /** Tests that fake yt-dlp turn the direct Firefox read off: it would read this machine's Firefox. */
-export function readFirefoxDirectForTest(on: boolean): void { firefoxDirect = on; }
+export function readFirefoxDirectForTest(on: boolean): void { setFirefoxDirect(on); }
 /** @internal test seam: false takes the no-FIFO path (Windows, root). */
 export function useFifoForTest(on: boolean): void { fifoAllowed = on; }
 
@@ -602,7 +604,7 @@ export async function dumpBrowserCookies(browser: string): Promise<GuestCookie[]
     }
   }
   // Firefox read here: yt-dlp mixes in every container's and embed's copy
-  if (browser === "firefox" && firefoxDirect && canReadFirefox()) {
+  if (browser === "firefox" && firefoxDirectOn() && canReadFirefox()) {
     const db = newestFirefoxCookieDb(firefoxRoots());
     if (db) {
       let got: GuestCookie[] | null = null;

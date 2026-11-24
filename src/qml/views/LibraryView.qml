@@ -481,7 +481,8 @@ HostedView {
         y: libHead.y + libHead.height + view.contentAir
         height: Math.max(0, parent.height - y - GridUi.padBottom)
         visible: view.layout !== "grid"
-        model: Library.tracks
+        // the layout's other view holds no delegates: it would build and keep a screenful unseen
+        model: view.layout !== "grid" ? Library.tracks : null
         clip: true
         spacing: Theme.gap(2)
         // The header sits at negative content y (originY = -headerHeight), so the top
@@ -728,7 +729,7 @@ HostedView {
         // exactly — the delegate hands the floor's leftover out per column.
         width: view.gridAvailW + Theme.mainScrollGutter
         visible: view.layout === "grid"
-        model: Library.tracks
+        model: view.layout === "grid" ? Library.tracks : null
         clip: true
         reuseItems: true
         // 400, not 2000: a big buffer builds far-off delegates that each decode a

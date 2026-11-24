@@ -11,9 +11,9 @@ describe("encodeSearchParams", () => {
     expect(encodeSearchParams({ sort: "date" })).toBeUndefined();
     expect(encodeSearchParams({ sort: "rating" })).toBeUndefined();
   });
-  it("sends no type for Channel or Movie, whose results melo cannot show", () => {
-    expect(encodeSearchParams({ type: "channel" })).toBeUndefined();
-    expect(encodeSearchParams({ type: "movie" })).toBeUndefined();
+  it("sends Channel as 2 and Movie as 4", () => {
+    expect(bytes(encodeSearchParams({ type: "channel" }))).toEqual([18, 2, 16, 2]);
+    expect(bytes(encodeSearchParams({ type: "movie" }))).toEqual([18, 2, 16, 4]);
   });
   it("sends YouTube's own panel values for date, type and duration", () => {
     expect(bytes(encodeSearchParams({ type: "video", uploadDate: "week", duration: "long" })))

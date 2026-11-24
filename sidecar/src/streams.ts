@@ -19,6 +19,7 @@ import {
   cookiesTxtPath,
   withConsent,
 } from "./guest-cookies";
+import { FIREFOX_JAR, firefoxJarPossible } from "./firefox-jar";
 import { getDownloadedUrl, getTrackMetadata } from "./library";
 import { HISTORY_ID, fetchHistoryPage } from "./account-history";
 import {
@@ -835,7 +836,7 @@ function cookieFileHasEntries(path: string): boolean {
 /** True when the cookie args will actually carry an identity to googlevideo. */
 function cookiesCarryIdentity(cookies: string[]): boolean {
   if (cookies[0] === "--cookies-from-browser") return true;
-  if (cookies[0] === "--cookies") return cookieFileHasEntries(cookies[1]);
+  if (cookies[0] === "--cookies") return cookies[1] === FIREFOX_JAR || cookieFileHasEntries(cookies[1]);
   return false;
 }
 
@@ -912,7 +913,19 @@ async function cookieArgsFor([source, browser, profile]: Identity): Promise<stri
   switch (source) {
     case "browser":
       // its keyring said no this session: asking again is another prompt
-      return browserUnread(browser) || !browserAllowed(browser) ? [] : ["--cookies-from-browser", browser];
+      if (browserUnread(browser) || !browserAllowed(browser)) return [];
+      // Windows: yt-dlp cannot decrypt a Chromium browser's cookies; the browser hands them over
+      if (process.platform === "win32" && isChromium(browser)) {
+        try {
+          return ["--cookies", await writeBrowserCookieFile(browser)];
+        } catch (e) {
+          console.error(`[streams] ${browser} cookies: ${String(e).split("\n")[0]}`);
+          return [];
+        }
+      }
+      // written for each run and gone when it ends (ytdlp.ts)
+      if (browser === "firefox" && firefoxJarPossible()) return ["--cookies", FIREFOX_JAR];
+      return ["--cookies-from-browser", browser];
     case "guest":
       return ["--cookies", await writeNetscapeCookieFile(profile)];
     case "none":
@@ -1031,6 +1044,30 @@ function rememberWall(videoId: string, e: RpcError): RpcError {
 }
 /** Forget every remembered wall: a new yt-dlp may get past them. */
 export function forgetWalls(): void { walls.clear(); }
+
+/** The fast path's decline as the error says it: "" when it has nothing to add. */
+export function fastPathPhrase(why: string | undefined): string {
+  if (!why) return "";
+  if (/PO token/i.test(why)) return "no PO token";
+  const walled = /^url walled \((\d+|no response)\)/.exec(why);
+  if (walled) return walled[1] === "no response" ? "no response" : `refused (${walled[1]})`;
+  if (/^playability /.test(why)) {
+    if (/not a bot/i.test(why)) return "blocked too";
+    const said = /\(([^)]+)\)/.exec(why)?.[1];
+    return said ? said.replace(/\.$/, "") : why.slice("playability ".length).split(",")[0];
+  }
+  return "";
+}
+
+/** The wall with the fast path's decline after its first sentence: "Direct playback: no PO token." */
+export function withFastPath(e: RpcError, why: string | undefined): RpcError {
+  const phrase = fastPathPhrase(why);
+  if (!phrase) return e;
+  const at = e.message.indexOf(". ");
+  const message = at < 0 ? `${e.message} Direct playback: ${phrase}.`
+    : `${e.message.slice(0, at + 1)} Direct playback: ${phrase}.${e.message.slice(at + 1)}`;
+  return new RpcError(e.code, message, { ...(e.data as object | undefined), fastPath: why });
+}
 
 function botWallSentence(reason: string): string {
   return /[^.]*confirm you.re not a bot[^.]*\.?/i.exec(reason)?.[0].trim() ?? reason;
@@ -1390,12 +1427,14 @@ async function resolveStream(videoId: string): Promise<StreamResult | StreamErro
   let region = "";
   // what the browser's cookies did, when they were tried
   let browser: { name: string; outcome: BrowserOutcome; reason: string } | null = null;
+  let fastWhy: string | undefined;   // the fast path's decline beside the last wall
   for (const id of resolveIdentities(loadSettings())) {
     const declined: { why?: string; region?: string } = {};
     const noteWall = (e: RpcError) => {
       const ytdlpSaid = (e.data as { ytdlp?: string } | undefined)?.ytdlp ?? e.message;
       console.error(`[streams] innertube declined: ${declined.why ?? "not tried"}; yt-dlp: ${ytdlpSaid} (${id[0]})`);
       wall = e;
+      fastWhy = declined.why;
       region ||= (e.data as { region?: string } | undefined)?.region ?? "";
       if (id[0] === "browser") browser = { name: id[1], outcome: "walled", reason: ytdlpSaid };
     };
@@ -1452,7 +1491,7 @@ async function resolveStream(videoId: string): Promise<StreamResult | StreamErro
   }
   // a thrown RpcError reaches the player with its code; a URL outranks region
   if (region && !refused) throw new RpcError(REGION_LOCKED, region);
-  if (wall) return wallOutcome(videoId, wall, browser);
+  if (wall) return wallOutcome(videoId, wall, browser, true, fastWhy);
   if (refused) return { ok: false, error: REFUSED_STREAM };
   maybeReportStale(lastMsg);
   return { ok: false, error: ytdlpReason(lastMsg) || "Failed to get stream" };
@@ -1464,9 +1503,9 @@ async function resolveStream(videoId: string): Promise<StreamResult | StreamErro
 async function wallOutcome(
   videoId: string, wall: RpcError,
   browser: { name: string; outcome: BrowserOutcome; reason: string } | null,
-  remember = true,
+  remember = true, fastWhy?: string,
 ): Promise<StreamError> {
-  const keep = (e: RpcError) => remember ? rememberWall(videoId, e) : e;
+  const keep = (e: RpcError) => { const w = withFastPath(e, fastWhy); return remember ? rememberWall(videoId, w) : w; };
   if (!browser) throw keep(wall);
   if (isFormatMiss(browser.reason)) return { ok: false, error: browser.reason };
   throw keep(await browserWallError(
@@ -1572,6 +1611,7 @@ export async function fetchVideoStreamUrl(
     let found: CachedVideo | null = null;
     let wall: RpcError | null = null;
     let browser: { name: string; outcome: BrowserOutcome; reason: string } | null = null;
+    let fastWhy: string | undefined;
     for (const id of resolveIdentities(loadSettings())) {
       const declined: { why?: string } = {};
       const last: { reason?: string; identity?: boolean; wall?: string; formatMiss?: string } = {};
@@ -1588,6 +1628,7 @@ export async function fetchVideoStreamUrl(
       if (last.wall && !last.formatMiss) {
         console.error(`[video] innertube declined: ${declined.why ?? "not tried"}; yt-dlp: ${botWallSentence(last.wall)} (${id[0]})`);
         wall = botWallError(last.wall, id[0]);
+        fastWhy = declined.why;
       }
       if (id[0] === "browser") {
         const reason = last.formatMiss ?? last.reason ?? "";
@@ -1597,7 +1638,7 @@ export async function fetchVideoStreamUrl(
       }
       if (!last.identity && !identitySensitive(declined.why ?? "")) break;
     }
-    if (!found && wall) return await wallOutcome(videoId, wall, browser, false);
+    if (!found && wall) return await wallOutcome(videoId, wall, browser, false, fastWhy);
     if (!found) return { ok: false, error: browser?.reason || "No video for this track" };
     videoCache.set(key, found);
     return toVideoResult(found);
@@ -1663,6 +1704,34 @@ function parseFlatPlaylist(stdout: string): { title: string; tracks: FlatTrack[]
   return { title: playlistTitle, tracks };
 }
 
+// A yt-dlp page of a flat playlist: about 2 KB a line, so 1,000 lines stay
+// well inside the 10 MB buffer
+const YTDLP_LIST_PAGE = 1000;
+const YTDLP_LIST_PAGES = 50;
+
+async function flatPlaylistPage(url: string, from: number, to: number) {
+  const { stdout } = await ytdlp([...(await cookieArgs()), ...YTDLP_COMMON, "--flat-playlist", "-j",
+     "--playlist-items", `${from}:${to}`, url],
+    { timeout: 30000, maxBuffer: 10 * 1024 * 1024 },
+  );
+  syncYtDlpCookies();
+  return parseFlatPlaylist(stdout);
+}
+
+/** A whole playlist through yt-dlp, a page at a time until a page comes back short. */
+async function flatPlaylistAll(url: string) {
+  let title = "";
+  const tracks: FlatTrack[] = [];
+  for (let p = 0; p < YTDLP_LIST_PAGES; p++) {
+    const from = p * YTDLP_LIST_PAGE + 1;
+    const page = await flatPlaylistPage(url, from, from + YTDLP_LIST_PAGE - 1);
+    title ||= page.title;
+    tracks.push(...page.tracks);
+    if (page.tracks.length < YTDLP_LIST_PAGE) break;
+  }
+  return { title, tracks };
+}
+
 export async function fetchPlaylistTracks(playlistId: string) {
   if (playlistId === HISTORY_ID) {
     // yt-dlp has no route to it
@@ -1699,12 +1768,7 @@ export async function fetchPlaylistTracks(playlistId: string) {
     } else {
       url = `https://music.youtube.com/playlist?list=${playlistId}`;
     }
-    const { stdout } = await ytdlp([...(await cookieArgs()), ...YTDLP_COMMON, "--flat-playlist", "-j",
-       ...(isMix ? ["--playlist-items", "1:50"] : []), url],
-      { timeout: 30000, maxBuffer: 10 * 1024 * 1024 },
-    );
-    syncYtDlpCookies();
-    const { title, tracks } = parseFlatPlaylist(stdout);
+    const { title, tracks } = isMix ? await flatPlaylistPage(url, 1, 50) : await flatPlaylistAll(url);
     console.error(`[list] ${playlistId} api=yt-dlp tracks=${tracks.length} in ${Date.now() - ytT0}ms`);
     return { ok: true as const, title, tracks };
   } catch (err) {

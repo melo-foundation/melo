@@ -593,6 +593,8 @@ HostedView {
     function snapshot() { saveFeed(); return ({}) }
     function settle() {
         if (restoreY < 0) return true
+        // an empty feed has no place to come back to and never lays out a height
+        if (contentCount === 0) { restoreY = -1; return true }
         const v = ytMusic ? ytmFlick : (layout === "grid" ? recGrid : recList)
         if (v.contentHeight <= 0) return false
         placeRestored()
@@ -763,7 +765,8 @@ HostedView {
         width: GridUi.listW(Math.max(0, parent.width - GridUi.padX))
         x: Math.round((parent.width - width) / 2)
         visible: !view.ytMusic && view.layout !== "grid"
-        model: recModel
+        // the layout's other view holds no delegates: it would build and keep a screenful unseen
+        model: !view.ytMusic && view.layout !== "grid" ? recModel : null
         clip: true
         spacing: Theme.gap(2)
         onAtYEndChanged: if (atYEnd && count > 0) view.loadMore()   // loadMore guards loading states
@@ -956,7 +959,7 @@ HostedView {
         // column below, so an exact-fit width would only move the right edge
         width: availW + Theme.mainScrollGutter
         visible: !view.ytMusic && view.layout === "grid"
-        model: recModel
+        model: !view.ytMusic && view.layout === "grid" ? recModel : null
         clip: true
         onAtYEndChanged: if (atYEnd && count > 0) view.loadMore()   // loadMore guards loading states
         // prefetch EARLY: spawn the skeleton tail while approaching the end

@@ -21,13 +21,12 @@ export type YtdlpChannel = "stable" | "nightly";
 export function localePref(): { hl: string; gl: string | undefined } {
   const st = loadSettings();
   const sys = systemLocale().replace(/_/g, "-");
-  const sysLang = sys.split("-")[0];
   const sysRegion = systemRegion(sys);
 
   // hl decides translated titles; gl steers recommendations and availability.
-  const wantLang = (st.language || "").trim() || sysLang || "";
-  const hl = nearestSupported(wantLang) || nearestSupported(sysLang || "") || "en";
-  if ((st.language || "").trim() && !nearestSupported(wantLang)) {
+  const wantLang = (st.language || "").trim();
+  const hl = (wantLang && nearestSupported(wantLang)) || systemHl(sys) || "en";
+  if (wantLang && !nearestSupported(wantLang)) {
     console.error(`[locale] language "${st.language}" is not a YouTube locale — using ${hl}`);
   }
 
@@ -35,6 +34,15 @@ export function localePref(): { hl: string; gl: string | undefined } {
   // hl as LOCALES spells it: YouTube answers 400 to "en-gb" or "pt-br".
   // A region YouTube does not offer goes as none: undefined drops out of the JSON
   return { hl, gl: isSupportedRegion(wantRegion) ? wantRegion : undefined };
+}
+
+// The system locale as an hl: the full locale first (en-GB, pt-PT), then
+// language-region past a script (zh-Hans-CN is zh-CN), then the language
+export function systemHl(sys: string): string {
+  const loc = sys.replace(/_/g, "-");
+  const lang = loc.split("-")[0];
+  const region = systemRegion(loc);
+  return nearestSupported(loc) || (region ? nearestSupported(`${lang}-${region}`) : "") || nearestSupported(lang);
 }
 
 // The region subtag, past a script or variant: zh-Hans-CN is CN, not "HANS"

@@ -1783,6 +1783,9 @@ if(Qt6Test_FOUND)
     add_executable(tst_hostenv tests/cpp/tst_hostenv.cpp)
     target_link_libraries(tst_hostenv PRIVATE Qt6::Core Qt6::Test)
     add_test(NAME hostenv COMMAND tst_hostenv)
+    add_executable(tst_proxyenv tests/cpp/tst_proxyenv.cpp)
+    target_link_libraries(tst_proxyenv PRIVATE Qt6::Network Qt6::Test)
+    add_test(NAME proxyenv COMMAND tst_proxyenv)
 
     # The app-wide idle clock: silence is idle, any input wakes it.
     add_executable(tst_uiactivity tests/cpp/tst_uiactivity.cpp src/core/UiActivity.cpp)

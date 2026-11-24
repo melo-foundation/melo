@@ -3,7 +3,7 @@ import { mkdtempSync } from "fs";
 import { join } from "path";
 import { tmpdir } from "os";
 import { setEnv } from "./env";
-import { localePref, saveSettings, systemRegion, systemLocale } from "./settings";
+import { localePref, saveSettings, systemRegion, systemLocale, systemHl } from "./settings";
 import { REGIONS, nearestSupported } from "./locales";
 
 // YouTube answers 400 "Request contains an invalid argument" to a regional hl in any
@@ -62,6 +62,19 @@ describe("the system language", () => {
     expect(systemLocale("und", { LC_MESSAGES: "", LANG: "fr_CA.UTF-8" })).toBe("fr_CA");
     expect(systemLocale("und", {})).toBe("en-US");
     expect(systemLocale("ja-JP", { LANG: "de_DE.UTF-8" })).toBe("ja-JP");
+  });
+
+  // YouTube has regional languages a base-language match would miss
+  it("matches the whole system locale before its language", () => {
+    expect(systemHl("en_GB")).toBe("en-GB");
+    expect(systemHl("pt_PT")).toBe("pt-PT");
+    expect(systemHl("pt_BR")).toBe("pt");
+    expect(systemHl("zh_CN")).toBe("zh-CN");
+    expect(systemHl("zh-Hans-CN")).toBe("zh-CN");
+    expect(systemHl("zh-Hant-TW")).toBe("zh-TW");
+    expect(systemHl("en-AU")).toBe("en");
+    expect(systemHl("de_DE")).toBe("de");
+    expect(systemHl("cy_GB")).toBe("");
   });
 
   // YouTube keeps the old codes for Hebrew, Norwegian and Filipino

@@ -342,4 +342,25 @@ describe("search shelves", () => {
     ]));
     expect(r.results.map((x) => x.id)).toEqual([...ids(2, "d"), ...ids(3, "e")]);
   });
+
+  // trimmed from a live type=channel and type=movie answer, 2026-11-17
+  it("reads a channel result with its avatar and subscriber count", () => {
+    const r = parseSearchResponse(page([{ channelRenderer: {
+      channelId: "UCSJ4gkVC6NrvII8umztf0Ow", title: { simpleText: "Lofi Girl" },
+      thumbnail: { thumbnails: [{ url: "//yt3.ggpht.com/a=s88", width: 88, height: 88 },
+                                { url: "//yt3.ggpht.com/a=s176", width: 176, height: 176 }] },
+      videoCountText: { simpleText: "15.8M subscribers" }, subscriberCountText: { simpleText: "@LofiGirl" } } }]));
+    expect(r.channels).toEqual([{ channelId: "UCSJ4gkVC6NrvII8umztf0Ow", title: "Lofi Girl",
+                                  thumbnail: "https://yt3.ggpht.com/a=s176", subscribers: "15.8M subscribers" }]);
+    expect(r.results).toEqual([]);
+  });
+
+  it("reads a movie result as a video", () => {
+    const r = parseSearchResponse(page([{ movieRenderer: {
+      videoId: "5u61BCvBGRk", title: { runs: [{ text: "Rust" }] },
+      thumbnail: { thumbnails: [{ url: "https://i.ytimg.com/vi/5u61BCvBGRk/movieposter_en.jpg", width: 279, height: 402 }] },
+      longBylineText: { runs: [{ text: "YouTube Movies & TV" }] }, lengthText: { simpleText: "2:19:49" } } }]));
+    expect(r.results).toEqual([{ id: "5u61BCvBGRk", title: "Rust", channel: "YouTube Movies & TV", duration: 8389,
+                                 thumbnail: "https://i.ytimg.com/vi/5u61BCvBGRk/movieposter_en.jpg" }]);
+  });
 });

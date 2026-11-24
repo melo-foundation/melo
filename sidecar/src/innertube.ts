@@ -58,6 +58,13 @@ export interface SearchPlaylistResult {
   browseId?: string;       // a YouTube Music album's MPRE page: it opens as that page
 }
 
+export interface SearchChannelResult {
+  channelId: string;
+  title: string;
+  thumbnail: string;
+  subscribers: string;     // "15.8M subscribers"; "" when hidden
+}
+
 // One entry per browser. The account menu asks about every installed browser;
 // with a single slot, asking about Firefox would evict the browser in use, and
 // its next request would pay for a fresh extraction.
@@ -741,6 +748,7 @@ export interface SearchFilters {
 export interface InnerTubeSearchResult {
   results: SearchResult[];
   playlists: SearchPlaylistResult[];
+  channels?: SearchChannelResult[];   // YouTube search only
   continuation?: string;
 }
 
@@ -766,8 +774,7 @@ export function encodeSearchParams(filters: SearchFilters): string | undefined {
     inner.push(8, dateMap[filters.uploadDate]); // inner field 1
   }
 
-  // no channel (2) or movie (4): the results parser reads neither renderer
-  const typeMap: Record<string, number> = { video: 1, playlist: 3 };
+  const typeMap: Record<string, number> = { video: 1, channel: 2, playlist: 3, movie: 4 };
   if (filters.type && typeMap[filters.type]) {
     inner.push(16, typeMap[filters.type]); // inner field 2
   }
@@ -871,12 +878,10 @@ export async function fetchSearchContinuation(
 }
 
 function parseSearchContinuationResponse(data: any): InnerTubeSearchResult {
-  const results: SearchResult[] = [];
-  const playlists: SearchPlaylistResult[] = [];
-  let continuation: string | undefined;
+  const out: InnerTubeSearchResult = { results: [], playlists: [], channels: [] };
 
   const actions = data?.onResponseReceivedCommands;
-  if (!Array.isArray(actions)) return { results, playlists };
+  if (!Array.isArray(actions)) return out;
 
   for (const action of actions) {
     const items = action?.appendContinuationItemsAction?.continuationItems;
@@ -885,16 +890,16 @@ function parseSearchContinuationResponse(data: any): InnerTubeSearchResult {
     for (const item of items) {
       const sectionItems = item?.itemSectionRenderer?.contents;
       if (Array.isArray(sectionItems)) {
-        parseSearchItems(sectionItems, results, playlists);
+        parseSearchItems(sectionItems, out);
       }
     }
 
     // Extract continuation token from the continuationItems array
-    continuation = extractContinuationToken(items);
+    out.continuation = extractContinuationToken(items);
   }
 
-  dropRepeats(results);
-  return { results, playlists, continuation };
+  dropRepeats(out.results);
+  return out;
 }
 
 /** "2,678,290 views" -> "2.7M views": the lockups already write it this way. */
@@ -938,13 +943,14 @@ function dropRepeats(results: SearchResult[]): void {
   results.length = w;
 }
 
-function parseSearchItems(items: any[], results: SearchResult[], playlists: SearchPlaylistResult[]): void {
+function parseSearchItems(items: any[], out: InnerTubeSearchResult): void {
+  const { results, playlists } = out;
   for (const item of items) {
     // A vertical shelf ("Latest from …", "People also watched"): items like the page's own.
     // As many as YouTube shows before its "+6 more" (2), and Shorts likewise (3).
     const list = item?.shelfRenderer?.content?.verticalListRenderer;
     if (Array.isArray(list?.items)) {
-      parseSearchItems(list.items.slice(0, list.collapsedItemCount || undefined), results, playlists);
+      parseSearchItems(list.items.slice(0, list.collapsedItemCount || undefined), out);
       continue;
     }
     const grid = item?.gridShelfViewModel;
@@ -968,6 +974,32 @@ function parseSearchItems(items: any[], results: SearchResult[], playlists: Sear
         views: compactViews(vr.viewCountText?.simpleText || ""),
         age: vr.publishedTimeText?.simpleText || "",
       }, runsChannelId(vr.ownerText?.runs) || runsChannelId(vr.longBylineText?.runs)));
+      continue;
+    }
+
+    // A film: plays as a video, byline "YouTube Movies & TV"
+    const mr = item?.movieRenderer;
+    if (mr?.videoId) {
+      results.push(withChannelId({
+        id: mr.videoId,
+        title: mr.title?.runs?.[0]?.text || mr.title?.simpleText || "",
+        channel: mr.longBylineText?.runs?.[0]?.text || mr.shortBylineText?.runs?.[0]?.text || "",
+        duration: parseDuration(mr.lengthText?.simpleText || ""),
+        thumbnail: pickThumb(mr.thumbnail?.thumbnails),
+      }, runsChannelId(mr.longBylineText?.runs)));
+      continue;
+    }
+
+    const cr = item?.channelRenderer;
+    if (typeof cr?.channelId === "string" && cr.channelId.startsWith("UC")) {
+      // the subscriber count sits in either field; the other holds the @handle
+      const counts = [cr.videoCountText?.simpleText, cr.subscriberCountText?.simpleText];
+      (out.channels ??= []).push({
+        channelId: cr.channelId,
+        title: cr.title?.simpleText || cr.title?.runs?.[0]?.text || "",
+        thumbnail: absoluteUrl(pickThumb(cr.thumbnail?.thumbnails, 176)),
+        subscribers: counts.find((t) => typeof t === "string" && /subscriber/i.test(t)) || "",
+      });
       continue;
     }
 
@@ -1011,26 +1043,29 @@ export function extractContinuationToken(items: any[]): string | undefined {
 }
 
 export function parseSearchResponse(data: any): InnerTubeSearchResult {
-  const results: SearchResult[] = [];
-  const playlists: SearchPlaylistResult[] = [];
-  let continuation: string | undefined;
+  const out: InnerTubeSearchResult = { results: [], playlists: [], channels: [] };
 
   const sections = data?.contents?.twoColumnSearchResultsRenderer
     ?.primaryContents?.sectionListRenderer?.contents;
-  if (!Array.isArray(sections)) return { results, playlists };
+  if (!Array.isArray(sections)) return out;
 
   for (const section of sections) {
     const items = section?.itemSectionRenderer?.contents;
     if (Array.isArray(items)) {
-      parseSearchItems(items, results, playlists);
+      parseSearchItems(items, out);
     }
   }
 
   // Extract continuation token from the sectionListRenderer contents
-  continuation = extractContinuationToken(sections);
-  dropRepeats(results);
+  out.continuation = extractContinuationToken(sections);
+  dropRepeats(out.results);
 
-  return { results, playlists, continuation };
+  return out;
+}
+
+// a channel avatar can come protocol-relative ("//yt3.ggpht.com/…")
+function absoluteUrl(u: string): string {
+  return u.startsWith("//") ? "https:" + u : u;
 }
 
 export function parseLockupVideo(lvm: any, stored = true): SearchResult | null {
