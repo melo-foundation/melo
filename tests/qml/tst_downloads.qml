@@ -65,4 +65,16 @@ TestCase {
         for (const e of D.deleteEntries(D.withSnapshot({ active: [], audio: ["v"], video: ["v"] }), "v", del)) e.act()
         compare(calls, ["audio v", "video v"])
     }
+
+    function test_a_library_delta_rereads_downloads_only_when_they_change() {
+        const st = D.withSnapshot({ active: [], audio: ["a"], video: ["v"] })
+        verify(!D.deltaTouches(st, { tracks: { upsert: [{ id: "n", downloaded: false }], remove: [] } }), "a new track, not downloaded")
+        verify(!D.deltaTouches(st, { tracks: { upsert: [{ id: "a", downloaded: true, title: "retagged" }], remove: [] } }), "a downloaded track retagged")
+        verify(D.deltaTouches(st, { tracks: { upsert: [{ id: "a", downloaded: false }], remove: [] } }), "its download deleted")
+        verify(D.deltaTouches(st, { tracks: { upsert: [{ id: "v", downloaded: true }], remove: [] } }), "its video deleted")
+        verify(D.deltaTouches(st, { tracks: { upsert: [{ id: "n", downloaded: true }], remove: [] } }), "a download finished")
+        verify(!D.deltaTouches(st, { tracks: { upsert: [{ id: "local-1", downloaded: true }], remove: [] } }), "an imported file is not a download")
+        verify(D.deltaTouches(st, { tracks: { upsert: [], remove: ["a"] } }), "a downloaded track removed")
+        verify(!D.deltaTouches(st, { tracks: { upsert: [], remove: ["n"] } }), "a track that had no download removed")
+    }
 }

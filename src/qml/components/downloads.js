@@ -72,3 +72,18 @@ function pulse(host, text) {
 
 // the corner radius of the card or row a shimmer covers; a plain Item has none
 function cornerOf(item) { return item && item.radius ? item.radius : 0 }
+
+// a library delta that changes what is downloaded, against st: by library.ts downloadsNow's rules
+function deltaTouches(st, d) {
+    const t = d && d.tracks
+    if (!t) return true
+    const audio = (st && st.audio) || {}, video = (st && st.video) || {}
+    for (const id of t.remove || []) if (audio[id] || video[id]) return true
+    for (const x of t.upsert || []) {
+        if (!x || !x.id) continue
+        const yt = !String(x.id).startsWith("local-")
+        if (!!audio[x.id] !== !!(x.downloaded && !x.ownFile && yt)) return true
+        if (!!video[x.id] !== !!(x.videoFile && yt)) return true
+    }
+    return false
+}

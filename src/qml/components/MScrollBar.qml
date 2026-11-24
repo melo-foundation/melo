@@ -37,6 +37,10 @@ QQC.ScrollBar {
     readonly property real thick: Math.max(rail, knob)
     policy: QQC.ScrollBar.AsNeeded
     minimumSize: 0.08
+    // the backend's channel lookups wait while a view moves
+    readonly property bool scrolling: !!scroller && (scroller.moving || pressed)
+    onScrollingChanged: if (typeof sidecar !== "undefined" && sidecar && sidecar.ready)
+                            sidecar.rpc("ui/scrolling", { id: String(sb), on: scrolling }, () => {})
     // the rail and thumb sit inside the theme's scrollbar inset: right from
     // the edge (negative runs past it), top and bottom from the scroller's,
     // left the room kept from the content

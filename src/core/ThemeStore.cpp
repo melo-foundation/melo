@@ -2198,6 +2198,12 @@ QString ThemeStore::applyImport(const QString& path, ImportRead&& r) {
         trustedPictures_ = ThemeAssets::assetDir(themesDir_, id);   // checked as they were read
         for (auto it = layouts.constBegin(); it != layouts.constEnd(); ++it) {
             const BarEntry e = barEntry(it.key(), it.value(), bars.contains(it.key()));
+            // a bundled theme's bar, unchanged, stays that bar
+            if (bundledLayouts_.contains(it.key())
+                && findPreset(QStringLiteral("layout"), it.key()).value("body").toObject() == ThemeFormat::stackLayout(e.doc, e.format)) {
+                fresh[it.key()] = it.key();
+                continue;
+            }
             fresh[it.key()] = addLayout(e.doc, e.name, e.format);
         }
         trustedPictures_.clear();

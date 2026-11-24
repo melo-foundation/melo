@@ -65,6 +65,8 @@ signals:
     void rpcFailed(const QString& what, const QString& message);
     void nodeMissing();
     void libraryChanged();
+    // library/delta: {rev, tracks: {upsert, remove}, playlists: {upsert, remove}}
+    void libraryDelta(const QJsonObject& delta);
     // every notification the sidecar sends, for stores that follow their own
     void notified(const QString& method, const QJsonObject& params);
     void jobDone(const QString& jobId, bool ok, const QJsonObject& result);

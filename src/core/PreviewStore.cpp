@@ -12,6 +12,8 @@
 #include <QSet>
 #include <QUrl>
 #include <QElapsedTimer>
+#include <QQuickWindow>
+#include <QSGTexture>
 #include <cstdio>
 
 // MELO_PREVIEW_DEBUG=1: every key, hit and miss on stderr
@@ -166,6 +168,11 @@ bool PreviewStore::save(const QString& themeId, const QString& key, const QImage
     if (image.isNull() || !image.save(stagingPath(key), "PNG")) return false;
     return commit(themeId, key, slot);
 }
+QImage PreviewStore::held(const QString& key, const QSize& size) {
+    const QString held = size.isValid() ? key + QStringLiteral("@%1x%2").arg(size.width()).arg(size.height()) : key;
+    QMutexLocker lock(&memMutex_);
+    return mem_.value(held);
+}
 QImage PreviewStore::image(const QString& key, const QSize& size) {
     const QString held = size.isValid() ? key + QStringLiteral("@%1x%2").arg(size.width()).arg(size.height()) : key;
     {
@@ -198,13 +205,108 @@ void PreviewStore::hold(const QString& key, const QImage& img) {
     while (memBytes_ > kMemBudget && lru_.size() > 1) memBytes_ -= mem_.take(lru_.takeLast()).sizeInBytes();
 }
 void PreviewStore::release() {
-    QMutexLocker lock(&memMutex_);
-    mem_.clear();
-    lru_.clear();
-    memBytes_ = 0;
+    {
+        QMutexLocker lock(&memMutex_);
+        mem_.clear();
+        lru_.clear();
+        memBytes_ = 0;
+    }
+    for (auto it = tex_.begin(); it != tex_.end(); ++it) { it->byKey.clear(); it->lru.clear(); it->bytes = 0; }
+}
+
+namespace {
+// One tile's view of a texture its window shares: every call goes to the shared one,
+// which lives as long as any tile shows it or the store holds it.
+class SharedTexture : public QSGTexture {
+public:
+    explicit SharedTexture(std::shared_ptr<QSGTexture> base) : base_(std::move(base)) {}
+    qint64 comparisonKey() const override { return base_->comparisonKey(); }
+    QRhiTexture* rhiTexture() const override { return base_->rhiTexture(); }
+    QSize textureSize() const override { return base_->textureSize(); }
+    bool hasAlphaChannel() const override { return base_->hasAlphaChannel(); }
+    bool hasMipmaps() const override { return base_->hasMipmaps(); }
+    QRectF normalizedTextureSubRect() const override { return base_->normalizedTextureSubRect(); }
+    bool isAtlasTexture() const override { return base_->isAtlasTexture(); }
+    QSGTexture* removedFromAtlas(QRhiResourceUpdateBatch* updates) const override { return base_->removedFromAtlas(updates); }
+    void commitTextureOperations(QRhi* rhi, QRhiResourceUpdateBatch* updates) override {
+        base_->commitTextureOperations(rhi, updates);
+    }
+private:
+    std::shared_ptr<QSGTexture> base_;
+};
+
+// What Qt holds for an image://preview url: the size, and the texture on demand.
+class PreviewTextureFactory : public QQuickTextureFactory {
+public:
+    PreviewTextureFactory(PreviewStore* store, const QString& key, const QSize& size)
+        : store_(store), key_(key), size_(size) {}
+    QSGTexture* createTexture(QQuickWindow* window) const override {
+        if (!store_) return nullptr;
+        auto shared = store_->texture(window, key_, size_);
+        return shared ? new SharedTexture(std::move(shared)) : nullptr;
+    }
+    QSize textureSize() const override { return size_; }
+    int textureByteCount() const override { return size_.width() * size_.height() * 4; }
+    // Only the picture still held before its upload: Qt asks this for each image's
+    // colour space as it loads, and decoding here would decode every reused tile again.
+    // Drawing, the software scene graph's included, goes through createTexture.
+    QImage image() const override { return store_ ? store_->held(key_, size_) : QImage(); }
+private:
+    QPointer<PreviewStore> store_;
+    QString key_;
+    QSize size_;
+};
+}  // namespace
+
+std::shared_ptr<QSGTexture> PreviewStore::texture(QQuickWindow* window, const QString& key, const QSize& size) {
+    if (!window) return {};
+    const QString held = size.isValid() ? key + QStringLiteral("@%1x%2").arg(size.width()).arg(size.height()) : key;
+    if (!watched_.contains(window)) {
+        // the window's textures go with its graphics: a hidden window releases them, a closed one too
+        watched_.insert(window);
+        connect(window, &QQuickWindow::sceneGraphInvalidated, this, [this, window] { forgetWindow(window); }, Qt::DirectConnection);
+        connect(window, &QObject::destroyed, this, [this, window] { forgetWindow(window); watched_.remove(window); });
+    }
+    WinTex& w = tex_[window];
+    const auto it = w.byKey.constFind(held);
+    if (it != w.byKey.constEnd()) {
+        w.lru.removeOne(held);
+        w.lru.prepend(held);
+        return it->t;
+    }
+    const QImage img = image(key, size);
+    if (img.isNull()) return {};
+    QSGTexture* made = window->createTextureFromImage(img, QQuickWindow::TextureCanUseAtlas);
+    if (!made) return {};
+    std::shared_ptr<QSGTexture> t(made);
+    const qint64 bytes = img.sizeInBytes();
+    w.byKey.insert(held, Tex{t, bytes});
+    w.lru.prepend(held);
+    w.bytes += bytes;
+    while (w.bytes > kMemBudget && w.lru.size() > 1) w.bytes -= w.byKey.take(w.lru.takeLast()).bytes;
+    // the texture holds the picture now: the decoded copy goes once it is uploaded
+    // (QSGPlainTexture drops its own after the upload)
+    {
+        QMutexLocker lock(&memMutex_);
+        const auto m = mem_.find(held);
+        if (m != mem_.end()) { memBytes_ -= m->sizeInBytes(); mem_.erase(m); lru_.removeOne(held); }
+    }
+    return t;
+}
+
+void PreviewStore::forgetWindow(QQuickWindow* window) {
+    tex_.remove(window);
 }
 // a key's image at every size it is held
 void PreviewStore::drop(const QString& key) {
+    for (auto w = tex_.begin(); w != tex_.end(); ++w)
+        for (auto it = w->byKey.begin(); it != w->byKey.end();) {
+            if (it.key() == key || it.key().startsWith(key + QLatin1Char('@'))) {
+                w->bytes -= it->bytes;
+                w->lru.removeOne(it.key());
+                it = w->byKey.erase(it);
+            } else ++it;
+        }
     QMutexLocker lock(&memMutex_);
     for (auto it = mem_.begin(); it != mem_.end();) {
         if (it.key() == key || it.key().startsWith(key + QLatin1Char('@'))) {
@@ -214,11 +316,17 @@ void PreviewStore::drop(const QString& key) {
         } else ++it;
     }
 }
-QImage PreviewImageProvider::requestImage(const QString& id, QSize* size, const QSize& requestedSize) {
-    const bool sized = requestedSize.width() > 0 && requestedSize.height() > 0;
-    const QImage img = store_ ? store_->image(id, sized ? requestedSize : QSize()) : QImage();
-    if (size) *size = img.size();
-    return img;
+QQuickTextureFactory* PreviewImageProvider::requestTexture(const QString& id, QSize* size, const QSize& requestedSize) {
+    if (!store_) return nullptr;
+    QSize at(requestedSize);
+    // the tile's own size needs its file read; a sized request is answered without decoding
+    if (at.width() <= 0 || at.height() <= 0) {
+        const QImage img = store_->image(id);
+        if (img.isNull()) return nullptr;
+        at = img.size();
+    }
+    if (size) *size = at;
+    return new PreviewTextureFactory(store_, id, at);
 }
 void PreviewStore::invalidate(const QString& themeId) {
     // the file stays until a new one replaces it; only the claim goes

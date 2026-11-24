@@ -3,6 +3,7 @@ import { join, basename, extname } from "path";
 import { readFileSync, writeFileSync, existsSync, mkdirSync, readdirSync, copyFileSync, unlinkSync, renameSync,
          accessSync, constants as fsConstants } from "fs";
 import { writeFileAtomic, backupOnce, backupPath } from "./atomic";
+import { LibraryDb, type LibraryChanges, type SortKey } from "./library-db";
 import { isSafeIdForPath } from "./trackid";
 import { randomUUID } from "crypto";
 import { pathToFileURL } from "url";
@@ -57,8 +58,27 @@ export interface LibraryData {
 
 let library: LibraryData = { tracks: [], playlists: [] };
 let downloadPath = "";
+// id -> entry; the first of a repeated id wins, as the list shows it
+const byId = new Map<string, LibraryTrack>();
+// library.db once migrated; before that an in-memory copy of library.v2.json, saved to the JSON
+let db: LibraryDb | null = null;
+let store: "db" | "json" = "json";
+// rows changed since the last save
+const pending: LibraryChanges = { tracks: [], dropTracks: [], playlists: [], dropPlaylists: [] };
 
 const libraryJsonPath = () => join(dataDir(), "library.v2.json");
+const libraryDbPath = () => join(dataDir(), "library.db");
+
+function setLibrary(data: LibraryData): void {
+  library = data;
+  byId.clear();
+  for (const t of library.tracks) if (!byId.has(t.id)) byId.set(t.id, t);
+}
+
+/** The entry with this id, or undefined. */
+export function trackById(id: string): LibraryTrack | undefined {
+  return byId.get(id);
+}
 
 export function initLibrary(dlPath: string): void {
   downloadPath = dlPath;
@@ -66,7 +86,8 @@ export function initLibrary(dlPath: string): void {
   mkdirSync(join(downloadPath, "thumbs"), { recursive: true });
   mkdirSync(join(downloadPath, "albumart"), { recursive: true });
   mkdirSync(join(downloadPath, VIDEO_DIR), { recursive: true });
-  library = loadLibrary();
+  saveDisabled = false;
+  setLibrary(openLibrary());
   validateDownloads();
 }
 
@@ -106,36 +127,190 @@ function loadLibrary(): LibraryData {
   }
 }
 
+// A repeated id keeps its first entry: the database holds one row per id
+function unique(data: LibraryData): LibraryData {
+  const seenT = new Set<string>(), seenP = new Set<string>();
+  const tracks = data.tracks.filter((t) => t && typeof t.id === "string" && !seenT.has(t.id) && !!seenT.add(t.id));
+  const playlists = data.playlists.filter((p) => p && typeof p.playlistId === "string" && !seenP.has(p.playlistId) && !!seenP.add(p.playlistId));
+  const dropped = data.tracks.length - tracks.length + data.playlists.length - playlists.length;
+  if (dropped) process.stderr.write(`[library] ${dropped} repeated entries left out\n`);
+  return { tracks, playlists };
+}
+
+// library.db is the library once it exists. Before that, library.v2.json is read into an
+// in-memory database (the same order, filter and search) and saved whole, as before.
+function openLibrary(): LibraryData {
+  db?.close(); db = null;
+  libraryReadFailed = false;
+  const dbPath = libraryDbPath();
+  if (existsSync(dbPath)) {
+    try {
+      db = new LibraryDb(dbPath);
+      store = "db";
+      return db.loadAll();
+    } catch (e) {
+      // never written over: the session runs empty and saves nothing
+      db?.close(); db = null;
+      libraryReadFailed = true;
+      process.stderr.write(`[library] ${dbPath} will not open (${String(e)}). NOT overwriting it; this session starts empty and will not save.\n`);
+      store = "db";
+      return { tracks: [], playlists: [] };
+    }
+  }
+  store = "json";
+  const data = unique(loadLibrary());
+  db = new LibraryDb(":memory:");
+  db.replaceAll(data);
+  return data;
+}
+
+/** "migrate" when library.v2.json holds a library and library.db does not exist yet. */
+export function libraryStatus(): { store: "db" | "json"; migrate: boolean; tracks: number } {
+  return { store, migrate: store === "json" && !libraryReadFailed && existsSync(libraryJsonPath()),
+           tracks: library.tracks.length };
+}
+
+/** library.v2.json's library written into library.db; the JSON is left as it was, for an older melo. */
+export function migrateLibrary(): { ok: boolean; tracks?: number; playlists?: number; error?: string } {
+  if (store === "db") return { ok: true, tracks: library.tracks.length, playlists: library.playlists.length };
+  if (libraryReadFailed) return { ok: false, error: "library.v2.json will not read" };
+  const dbPath = libraryDbPath(), tmp = `${dbPath}.migrating-${process.pid}`;
+  const data = unique(library);
+  let made: LibraryDb | null = null;
+  try {
+    made = new LibraryDb(tmp);
+    made.replaceAll(data);
+    made.setMeta("migratedFrom", "library.v2.json");
+    made.setMeta("migratedAt", String(Date.now()));
+    made.close(); made = null;
+    // whole or not at all: the file appears under its name only when written
+    renameSync(tmp, dbPath);
+    db?.close();
+    db = new LibraryDb(dbPath);
+    store = "db";
+    setLibrary(data);
+    wholeChanged();
+    process.stderr.write(`[library] migrated ${data.tracks.length} tracks and ${data.playlists.length} playlists into library.db\n`);
+    return { ok: true, tracks: data.tracks.length, playlists: data.playlists.length };
+  } catch (e) {
+    made?.close();
+    for (const f of [tmp, `${tmp}-wal`, `${tmp}-shm`]) try { unlinkSync(f); } catch { /* not made */ }
+    return { ok: false, error: String((e as Error)?.message ?? e) };
+  }
+}
+
+/** The ids in the Library page's order, one a line. */
+export function queryLibrary(sort: SortKey, asc: boolean, filter: string): string {
+  return db ? db.query(sort, asc, filter) : "";
+}
+
 let saveDisabled = false;
 
-function saveLibrary(): void {
-  if (saveDisabled) return;
-  if (libraryReadFailed) {
-
+/** Writes the rows passed, and every row dropped since the last save. */
+function saveLibrary(...rows: Array<LibraryTrack | LibraryPlaylist>): void {
+  for (const r of rows) {
+    if ("playlistId" in r) pending.playlists.push(r as LibraryPlaylist);
+    else pending.tracks.push(r as LibraryTrack);
+  }
+  if (saveDisabled) { clearPending(); return; }
+  if (libraryReadFailed || !db) {
     process.stderr.write("[library] refusing to save over a library that failed to load\n");
+    clearPending();
     return;
   }
-  const path = libraryJsonPath();
-  backupOnce(path);
-  writeFileAtomic(path, JSON.stringify(library, null, 2));
+  // only rows still in the library; a row dropped and then written again in the same save stays
+  const tracks = [...new Map(pending.tracks.filter((t) => byId.get(t.id) === t).map((t) => [t.id, t])).values()];
+  const live = new Set(library.playlists);
+  const playlists = [...new Map(pending.playlists.filter((p) => live.has(p)).map((p) => [p.playlistId, p])).values()];
+  const keptP = new Set(playlists.map((p) => p.playlistId));
+  const changes: LibraryChanges = { tracks, playlists,
+    dropTracks: [...new Set(pending.dropTracks)].filter((id) => !byId.has(id)),
+    dropPlaylists: [...new Set(pending.dropPlaylists)].filter((id) => !keptP.has(id)) };
+  db.write(changes);
+  queueDelta(changes);
+  clearPending();
+  if (store === "json") {
+    const path = libraryJsonPath();
+    backupOnce(path);
+    writeFileAtomic(path, JSON.stringify(library, null, 2));
+  }
+}
+
+function clearPending(): void {
+  pending.tracks.length = 0; pending.dropTracks.length = 0;
+  pending.playlists.length = 0; pending.dropPlaylists.length = 0;
+}
+
+// ---- what changed, for Qt: one delta per 50 ms, numbered so a missed one is noticed ----
+export interface LibraryDelta {
+  rev: number;
+  tracks: { upsert: LibraryTrack[]; remove: string[] };
+  playlists: { upsert: LibraryPlaylist[]; remove: string[] };
+}
+const DELTA_MS = 50;
+let rev = 0;
+const outbox = { upsert: new Map<string, LibraryTrack>(), remove: new Set<string>(),
+                 plUpsert: new Map<string, LibraryPlaylist>(), plRemove: new Set<string>() };
+let deltaListener: ((d: LibraryDelta) => void) | null = null;
+let deltaTimer: ReturnType<typeof setTimeout> | null = null;
+
+export function onLibraryDelta(fn: (d: LibraryDelta) => void): void { deltaListener = fn; }
+
+/** The last delta's number. A whole library read flushes first, so it is the read's revision. */
+export function libraryRev(): number { return rev; }
+
+function queueDelta(c: LibraryChanges): void {
+  for (const id of c.dropTracks) { outbox.upsert.delete(id); outbox.remove.add(id); }
+  for (const t of c.tracks) { outbox.remove.delete(t.id); outbox.upsert.set(t.id, t); }
+  for (const id of c.dropPlaylists) { outbox.plUpsert.delete(id); outbox.plRemove.add(id); }
+  for (const p of c.playlists) { outbox.plRemove.delete(p.playlistId); outbox.plUpsert.set(p.playlistId, p); }
+  if (!deltaTimer && (outbox.upsert.size || outbox.remove.size || outbox.plUpsert.size || outbox.plRemove.size)) {
+    deltaTimer = setTimeout(flushDelta, DELTA_MS);
+    deltaTimer.unref?.();
+  }
+}
+
+/** The changes waiting, sent now; the rows as they are at this moment. */
+export function flushDelta(): void {
+  if (deltaTimer) { clearTimeout(deltaTimer); deltaTimer = null; }
+  if (!outbox.upsert.size && !outbox.remove.size && !outbox.plUpsert.size && !outbox.plRemove.size) return;
+  const d: LibraryDelta = {
+    rev: ++rev,
+    tracks: { upsert: [...outbox.upsert.values()], remove: [...outbox.remove] },
+    playlists: { upsert: [...outbox.plUpsert.values()], remove: [...outbox.plRemove] },
+  };
+  outbox.upsert.clear(); outbox.remove.clear(); outbox.plUpsert.clear(); outbox.plRemove.clear();
+  deltaListener?.(d);
+}
+
+/** Everything changed at once (a migration): Qt reads the whole library again. */
+function wholeChanged(): void {
+  if (deltaTimer) { clearTimeout(deltaTimer); deltaTimer = null; }
+  outbox.upsert.clear(); outbox.remove.clear(); outbox.plUpsert.clear(); outbox.plRemove.clear();
+  rev++;
+}
+
+/** @internal tests: the database closed, so the next initLibrary opens it fresh. */
+export function closeLibrary(): void {
+  db?.close(); db = null;
 }
 
 function validateDownloads(): void {
-  let changed = false;
+  const changed = new Set<LibraryTrack>();
   for (const track of library.tracks) {
     if (track.downloaded && track.fileName) {
       if (!existsSync(join(downloadPath, track.fileName))) {
         track.downloaded = false;
-        track.fileName = undefined;
-        changed = true;
+        delete track.fileName;
+        changed.add(track);
       }
     }
     if (track.videoFile && !existsSync(join(downloadPath, VIDEO_DIR, track.videoFile))) {
       delete track.videoFile;
-      changed = true;
+      changed.add(track);
     }
   }
-  if (changed) saveLibrary();
+  if (changed.size) saveLibrary(...changed);
 }
 
 export function getLibrary(): LibraryData {
@@ -159,7 +334,7 @@ function sentIds(track: { channelId?: unknown; artistIds?: unknown; artists?: un
 }
 
 export function addTrack(track: Omit<LibraryTrack, "downloaded" | "addedAt" | "fileName" | "thumbnailFile">, download: boolean = false): LibraryTrack {
-  const existing = library.tracks.find((t) => t.id === track.id);
+  const existing = trackById(track.id);
   const ids = sentIds(track);
   if (existing) {
     // Update metadata if it changed
@@ -170,7 +345,7 @@ export function addTrack(track: Omit<LibraryTrack, "downloaded" | "addedAt" | "f
     if (ids.channelId) existing.channelId = ids.channelId;
     if (ids.artistIds) existing.artistIds = ids.artistIds;
     if (ids.artists) existing.artists = ids.artists;
-    saveLibrary();
+    saveLibrary(existing);
     if (download && !existing.downloaded) {
       // Queue download handled by caller
     }
@@ -186,7 +361,8 @@ export function addTrack(track: Omit<LibraryTrack, "downloaded" | "addedAt" | "f
     addedAt: Date.now(),
   };
   library.tracks.push(entry);
-  saveLibrary();
+  byId.set(entry.id, entry);
+  saveLibrary(entry);
 
   // Cache thumbnail in background
   if (track.thumbnail) {
@@ -197,10 +373,9 @@ export function addTrack(track: Omit<LibraryTrack, "downloaded" | "addedAt" | "f
 }
 
 export function removeTrack(videoId: string, deleteFile: boolean): boolean {
-  const idx = library.tracks.findIndex((t) => t.id === videoId);
-  if (idx === -1) return false;
-
-  const track = library.tracks[idx];
+  const track = trackById(videoId);
+  if (!track) return false;
+  const idx = library.tracks.indexOf(track);
 
   if (deleteFile && track.downloaded && track.fileName) {
     try { unlinkSync(join(downloadPath, track.fileName)); } catch { /* ignore */ }
@@ -215,12 +390,17 @@ export function removeTrack(videoId: string, deleteFile: boolean): boolean {
     try { unlinkSync(join(downloadPath, "thumbs", `${track.id}-large.jpg`)); } catch { /* none kept */ }
 
   library.tracks.splice(idx, 1);
+  byId.delete(videoId);
+  pending.dropTracks.push(videoId);
 
+  const lists: LibraryPlaylist[] = [];
   for (const pl of library.playlists) {
+    if (!pl.trackIds.includes(videoId)) continue;
     pl.trackIds = pl.trackIds.filter((id) => id !== videoId);
+    lists.push(pl);
   }
 
-  saveLibrary();
+  saveLibrary(...lists);
   return true;
 }
 
@@ -344,7 +524,7 @@ async function tracked(s: DownloadState, run: (s: DownloadState) => Promise<bool
 
 async function doDownload(videoId: string, attempts: DownloadAttempts, s?: DownloadState,
                           share: [number, number] = [0, 1]): Promise<boolean> {
-  const track = library.tracks.find((t) => t.id === videoId);
+  const track = trackById(videoId);
   downloadErrors.delete(videoId);
   if (!track) { downloadErrors.set(videoId, "not in the library"); return false; }
   if (track.downloaded && track.fileName && existsSync(join(downloadPath, track.fileName))) return true;
@@ -361,7 +541,7 @@ async function doDownload(videoId: string, attempts: DownloadAttempts, s?: Downl
       () => readdirSync(downloadPath).find((f) => f.startsWith(videoId + ".") && !f.endsWith(".part")),
       s ? progressReporter(s, share[0], share[1]) : undefined);
     track.downloaded = true;
-    saveLibrary();
+    saveLibrary(track);
     cacheLargeArt(videoId).catch(() => {});
     return true;
   } catch (err) {
@@ -400,7 +580,7 @@ const AUDIO_SHARE = 0.25;
 
 async function doDownloadVideo(videoId: string, attempts: DownloadAttempts,
                                maxHeight: number, codecs: string[], s?: DownloadState): Promise<boolean> {
-  const track = library.tracks.find((t) => t.id === videoId);
+  const track = trackById(videoId);
   downloadErrors.delete(videoId);
   if (!track) { downloadErrors.set(videoId, "not in the library"); return false; }
   if (!isSafeIdForPath(videoId) || videoId.startsWith("local-")) {
@@ -421,7 +601,7 @@ async function doDownloadVideo(videoId: string, attempts: DownloadAttempts,
       ], 600000,
       () => readdirSync(dir).find((f) => f.startsWith(videoId + ".") && !f.endsWith(".part") && !f.endsWith(".ytdl")),
       s ? progressReporter(s, audioShare, 1) : undefined);
-    saveLibrary();
+    saveLibrary(track);
     return true;
   } catch (err) {
     console.error(`Video download failed for ${videoId}:`, err);
@@ -443,11 +623,11 @@ export function removeAudioDownload(id: string): boolean {
 }
 
 export function removeVideoDownload(id: string): boolean {
-  const t = library.tracks.find((x) => x.id === id);
+  const t = trackById(id);
   if (!t?.videoFile) return false;
   try { unlinkSync(join(downloadPath, VIDEO_DIR, t.videoFile)); } catch { /* already gone */ }
   delete t.videoFile;
-  saveLibrary();
+  saveLibrary(t);
   return true;
 }
 
@@ -456,23 +636,23 @@ export const VIDEO_EXTS = new Set([".mp4", ".m4v", ".mkv", ".webm", ".mov", ".av
 
 /** Link a video file to an entry; it plays in place of YouTube's from its own place. */
 export function setLocalVideo(id: string, path: string): { ok: boolean; error?: string } {
-  const t = library.tracks.find((x) => x.id === id);
+  const t = trackById(id);
   if (!t) return { ok: false, error: "not in the library" };
   if (!path || !existsSync(path)) return { ok: false, error: "file not found" };
   if (!VIDEO_EXTS.has(extname(path).toLowerCase())) return { ok: false, error: "not a video file" };
   try { accessSync(path, fsConstants.R_OK); } catch { return { ok: false, error: "the file cannot be read" }; }
   if (t.localVideo !== path) delete t.videoOffsetMs;
   t.localVideo = path;
-  saveLibrary();
+  saveLibrary(t);
   return { ok: true };
 }
 
 export function clearLocalVideo(id: string): boolean {
-  const t = library.tracks.find((x) => x.id === id);
+  const t = trackById(id);
   if (!t?.localVideo) return false;
   delete t.localVideo;
   delete t.videoOffsetMs;
-  saveLibrary();
+  saveLibrary(t);
   return true;
 }
 
@@ -480,16 +660,16 @@ export const MAX_VIDEO_OFFSET_MS = 600000;
 
 /** The linked video's audio delay, whole ms within 10 minutes; 0 is stored as none. */
 export function setVideoOffset(id: string, ms: number): boolean {
-  const t = library.tracks.find((x) => x.id === id);
+  const t = trackById(id);
   if (!t?.localVideo || !Number.isFinite(ms)) return false;
   const v = Math.max(-MAX_VIDEO_OFFSET_MS, Math.min(MAX_VIDEO_OFFSET_MS, Math.round(ms)));
   if (v) t.videoOffsetMs = v; else delete t.videoOffsetMs;
-  saveLibrary();
+  saveLibrary(t);
   return true;
 }
 
 export function getDownloadedUrl(videoId: string): string | null {
-  const track = library.tracks.find((t) => t.id === videoId);
+  const track = trackById(videoId);
   if (track?.downloaded && track.fileName && existsSync(join(downloadPath, track.fileName))) {
     // GStreamer consumes this directly, so it is a real file:// URI.
     return pathToFileURL(join(downloadPath, track.fileName)).href;
@@ -498,25 +678,27 @@ export function getDownloadedUrl(videoId: string): string | null {
 }
 
 export function getTrackMetadata(videoId: string): LibraryTrack | undefined {
-  return library.tracks.find((t) => t.id === videoId);
+  return trackById(videoId);
 }
 
 /** A channel id learned for a library entry elsewhere (a stream resolve, a search row). True when it was new. */
 export function noteChannelId(id: string, channelId: string, save = true): boolean {
-  const t = library.tracks.find((x) => x.id === id || (x.youtubeId && x.youtubeId === id));
+  const t = trackById(id) ?? library.tracks.find((x) => !!x.youtubeId && x.youtubeId === id);
   if (!t || t.channelId || !CHANNEL_ID.test(channelId)) return false;
   t.channelId = channelId;
   t.channelChecked = Date.now();
-  if (save) saveLibrary();
+  if (save) saveLibrary(t); else pending.tracks.push(t);
   return true;
 }
 
 /** The channel backfill's answer for one entry: an id, or none for a video that is gone. */
 export function markChannelChecked(id: string, channelId: string | null, at = Date.now()): void {
-  const t = library.tracks.find((x) => x.id === id);
+  const t = trackById(id);
   if (!t) return;
   if (channelId && CHANNEL_ID.test(channelId)) t.channelId = channelId;
   t.channelChecked = at;
+  // written with the backfill's next save
+  pending.tracks.push(t);
 }
 
 export function saveLibraryNow(): void { saveLibrary(); }
@@ -536,7 +718,10 @@ export function channelIdForName(name: string): string {
 
 /** @internal tests: a library held in memory, never written. */
 export function setLibraryForTest(data: LibraryData): void {
-  library = data;
+  setLibrary(data);
+  db?.close();
+  db = new LibraryDb(":memory:");
+  db.replaceAll(unique(data));
   saveDisabled = true;
 }
 
@@ -547,22 +732,17 @@ export function addPlaylist(playlistId: string, title: string, thumbnail: string
     trackIds.push(t.id);
   }
 
-  const existing = library.playlists.find((p) => p.playlistId === playlistId);
-  if (existing) {
-    existing.title = title;
-    existing.thumbnail = thumbnail;
-    existing.trackIds = trackIds;
+  let pl = library.playlists.find((p) => p.playlistId === playlistId);
+  if (pl) {
+    pl.title = title;
+    pl.thumbnail = thumbnail;
+    pl.trackIds = trackIds;
   } else {
-    library.playlists.push({
-      playlistId,
-      title,
-      thumbnail,
-      trackIds,
-      addedAt: Date.now(),
-    });
+    pl = { playlistId, title, thumbnail, trackIds, addedAt: Date.now() };
+    library.playlists.push(pl);
   }
 
-  saveLibrary();
+  saveLibrary(pl);
 }
 
 export function addTrackToPlaylist(
@@ -579,7 +759,7 @@ export function addTrackToPlaylist(
     if (!playlist.thumbnail && track.thumbnail) {
       playlist.thumbnail = track.thumbnail;
     }
-    saveLibrary();
+    saveLibrary(playlist);
   }
   return library;
 }
@@ -592,7 +772,7 @@ export function removeTrackFromPlaylist(playlistId: string, trackId: string): Li
     const i = playlist.trackIds.indexOf(trackId);
     if (i !== -1) {
       playlist.trackIds.splice(i, 1);
-      saveLibrary();
+      saveLibrary(playlist);
     }
   }
   return library;
@@ -607,7 +787,7 @@ export function createPlaylist(title: string, trackId?: string): LibraryPlaylist
     addedAt: Date.now(),
   };
   library.playlists.push(playlist);
-  saveLibrary();
+  saveLibrary(playlist);
   return playlist;
 }
 
@@ -622,14 +802,18 @@ export function copyPlaylist(title: string, thumbnail: string, tracks: Parameter
 export function rehomePlaylist(playlistId: string): string {
   const pl = library.playlists.find((p) => p.playlistId === playlistId);
   if (!pl || playlistId.startsWith("local-")) return "";
+  const was = pl.playlistId;
   pl.playlistId = `local-${randomUUID()}`;
-  saveLibrary();
+  if (!saveDisabled && !libraryReadFailed) db?.renamePlaylist(was, pl);
+  queueDelta({ tracks: [], dropTracks: [], playlists: [], dropPlaylists: [was] });
+  saveLibrary(pl);
   return pl.playlistId;
 }
 
 export function removePlaylist(playlistId: string): boolean {
   const idx = library.playlists.findIndex((p) => p.playlistId === playlistId);
   if (idx === -1) return false;
+  pending.dropPlaylists.push(playlistId);
   library.playlists.splice(idx, 1);
   saveLibrary();
   return true;
@@ -639,7 +823,7 @@ export function renamePlaylist(playlistId: string, newTitle: string): boolean {
   const pl = library.playlists.find((p) => p.playlistId === playlistId);
   if (!pl) return false;
   pl.title = newTitle;
-  saveLibrary();
+  saveLibrary(pl);
   return true;
 }
 
@@ -671,9 +855,10 @@ export function importLocalFiles(filePaths: string[]): LibraryTrack[] {
       addedAt: Date.now(),
     };
     library.tracks.push(entry);
+    byId.set(entry.id, entry);
     imported.push(entry);
   }
-  if (imported.length > 0) saveLibrary();
+  if (imported.length > 0) saveLibrary(...imported);
   return imported;
 }
 
@@ -703,18 +888,18 @@ export function parseYoutubeId(input: string): string | null {
 
 /** Link an imported file to a YouTube video, or clear the link with "". */
 export function setYoutubeLink(id: string, link: string): { ok: boolean; youtubeId?: string; error?: string } {
-  const t = library.tracks.find((x) => x.id === id);
+  const t = trackById(id);
   if (!t) return { ok: false, error: "not in the library" };
   if (!t.id.startsWith("local-")) return { ok: false, error: "a YouTube track is already its video" };
   if (!String(link ?? "").trim()) {
     delete t.youtubeId;
-    saveLibrary();
+    saveLibrary(t);
     return { ok: true };
   }
   const y = parseYoutubeId(link);
   if (!y) return { ok: false, error: "not a YouTube link" };
   t.youtubeId = y;
-  saveLibrary();
+  saveLibrary(t);
   return { ok: true, youtubeId: y };
 }
 
@@ -723,7 +908,7 @@ const AUDIO_EXTS = new Set([".mp3", ".opus", ".ogg", ".webm", ".m4a", ".flac", "
 /** Use a file the person chose as an entry's audio, replacing any download.
  *  The entry keeps its id, so a YouTube track still counts as its video. */
 export function replaceFile(id: string, path: string): { ok: boolean; error?: string } {
-  const t = library.tracks.find((x) => x.id === id);
+  const t = trackById(id);
   if (!t) return { ok: false, error: "not in the library" };
   if (!isSafeIdForPath(t.id)) return { ok: false, error: "this entry cannot hold a file" };
   if (!downloadPath) return { ok: false, error: "no download folder is set" };
@@ -746,7 +931,7 @@ export function replaceFile(id: string, path: string): { ok: boolean; error?: st
   t.fileName = dest;
   t.downloaded = true;
   t.ownFile = true;
-  saveLibrary();
+  saveLibrary(t);
   return { ok: true };
 }
 
@@ -797,10 +982,10 @@ async function cacheThumbnail(videoId: string, thumbnailUrl: string): Promise<vo
     existsSync(join(thumbDir, `${videoId}.${ext}`)),
   );
   if (existing) {
-    const track = library.tracks.find((t) => t.id === videoId);
+    const track = trackById(videoId);
     if (track && !track.thumbnailFile) {
       track.thumbnailFile = `${videoId}.${existing}`;
-      saveLibrary();
+      saveLibrary(track);
     }
     return;
   }
@@ -821,10 +1006,10 @@ async function cacheThumbnail(videoId: string, thumbnailUrl: string): Promise<vo
     const fileName = `${videoId}.${ext}`;
     writeFileSync(join(thumbDir, fileName), buf);
 
-    const track = library.tracks.find((t) => t.id === videoId);
+    const track = trackById(videoId);
     if (track) {
       track.thumbnailFile = fileName;
-      saveLibrary();
+      saveLibrary(track);
     }
   } catch (err) {
     console.error(`Failed to cache thumbnail for ${videoId}:`, err);
@@ -832,14 +1017,14 @@ async function cacheThumbnail(videoId: string, thumbnailUrl: string): Promise<vo
 }
 
 export function updateTrackMetadata(videoId: string, metadata: TrackMetadata | null): boolean {
-  const track = library.tracks.find((t) => t.id === videoId);
+  const track = trackById(videoId);
   if (!track) return false;
   if (metadata === null) {
     delete track.metadata;
   } else {
     track.metadata = metadata;
   }
-  saveLibrary();
+  saveLibrary(track);
   return true;
 }
 

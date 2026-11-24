@@ -159,7 +159,9 @@ void SidecarProcess::start() {
     if (!env.contains(QStringLiteral("GLIBC_TUNABLES")))
         env.insert(QStringLiteral("GLIBC_TUNABLES"), QStringLiteral("glibc.malloc.mmap_threshold=131072"));
     proc_.setProcessEnvironment(env);
-    proc_.start(node, {QStringLiteral("--max-semi-space-size=4"), QStringLiteral("--optimize-for-size"), bundle});
+    // node:sqlite (the library) is experimental on Node 22 and says so on every start
+    proc_.start(node, {QStringLiteral("--max-semi-space-size=4"), QStringLiteral("--optimize-for-size"),
+                       QStringLiteral("--disable-warning=ExperimentalWarning"), bundle});
     if (!proc_.waitForStarted(5000)) { emit permanentlyFailed("sidecar failed to start"); return; }
     emit started();
 }

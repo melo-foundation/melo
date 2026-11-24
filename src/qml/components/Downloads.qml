@@ -30,6 +30,7 @@ Item {
             if (method === "download/state") dl.st = D.withState(dl.st, params)
             // a download deleted, a track removed: what is downloaded is read again
             else if (method === "library/changed") refreshLater.restart()
+            else if (method === "library/delta" && D.deltaTouches(dl.st, params)) refreshLater.restart()
         }
     }
     Timer { id: refreshLater; interval: 150; onTriggered: dl.refresh() }

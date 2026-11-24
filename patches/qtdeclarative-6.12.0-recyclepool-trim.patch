@@ -1,0 +1,738 @@
+QRecyclePool: hand back pages whose items are all gone
+
+The pool behind QML's binding guards (jsExpressionGuardPool) and property
+triggers never freed a page until the engine was destroyed, so the guards of
+a closed window stayed in the process (QTBUG-100822, closed Out of scope).
+Pages are now one system page each, carved from mapped chunks; each counts
+its live items and keeps its own free list, and new items fill the page most
+recently left non-full, so live items gather in few pages. After every
+garbage collection all but 16 empty pages go back to the system (madvise,
+VirtualFree), and at once when more than 1024 are empty.
+
+Written for melo by melo-foundation, 2026-11-17. Not upstream.
+
+diff --git a/src/qml/CMakeLists.txt b/src/qml/CMakeLists.txt
+index 84d2e061..9062290f 100644
+--- a/src/qml/CMakeLists.txt
++++ b/src/qml/CMakeLists.txt
+@@ -249,7 +249,7 @@ qt_internal_add_qml_module(Qml
+         qml/ftw/qqmlrefcount_p.h
+         qml/ftw/qqmlthread_p.h
+         qml/ftw/qrecursionwatcher_p.h
+-        qml/ftw/qrecyclepool_p.h
++        qml/ftw/qrecyclepool.cpp qml/ftw/qrecyclepool_p.h
+         qml/ftw/qstringhash_p.h
+         qml/qqml.cpp qml/qqml.h
+         qml/qqmlabstractbinding.cpp qml/qqmlabstractbinding_p.h
+diff --git a/src/qml/memory/qv4mm.cpp b/src/qml/memory/qv4mm.cpp
+index 31634ed0..9e5092c1 100644
+--- a/src/qml/memory/qv4mm.cpp
++++ b/src/qml/memory/qv4mm.cpp
+@@ -16,6 +16,7 @@
+ #include <private/qv4qobjectwrapper_p.h>
+ #include <private/qv4setobject_p.h>
+ #include <private/qv4stackframe_p.h>
++#include <private/qqmlengine_p.h>
+ 
+ #include <QtQml/qqmlengine.h>
+ 
+@@ -928,6 +929,18 @@ GCState handleQObjectWrappers(GCStateMachine *that, ExtraData &)
+     return GCState::DoSweep;
+ }
+ 
++// After a sweep, the binding pools hand back pages that no item uses any more.
++static void trimQmlPools(ExecutionEngine *engine)
++{
++    if (engine->inShutdown)
++        return;
++    if (QQmlEngine *qmlEngine = engine->qmlEngine()) {
++        QQmlEnginePrivate *ep = QQmlEnginePrivate::get(qmlEngine);
++        ep->jsExpressionGuardPool.trim();
++        ep->qPropertyTriggerPool.trim();
++    }
++}
++
+ GCState doSweep(GCStateMachine *that, ExtraData &)
+ {
+     auto mm = that->mm;
+@@ -948,6 +961,7 @@ GCState doSweep(GCStateMachine *that, ExtraData &)
+     mm->engine->isGCOngoing = false;
+ 
+     mm->updateUnmanagedHeapSizeGCLimit();
++    trimQmlPools(mm->engine);
+ 
+     return GCState::Invalid;
+ }
+@@ -1220,6 +1234,8 @@ void MemoryManager::sweep(bool lastSweep)
+     usedSlotsAfterLastFullSweep = blockAllocator.usedSlotsAfterLastSweep + icAllocator.usedSlotsAfterLastSweep;
+     updateUnmanagedHeapSizeGCLimit();
+     gcBlocked = MemoryManager::Unblocked;
++    if (!lastSweep)
++        trimQmlPools(engine);
+ }
+ 
+ /*
+diff --git a/src/qml/qml/ftw/qrecyclepool.cpp b/src/qml/qml/ftw/qrecyclepool.cpp
+new file mode 100644
+index 00000000..b36af9e8
+--- /dev/null
++++ b/src/qml/qml/ftw/qrecyclepool.cpp
+@@ -0,0 +1,99 @@
++// Copyright (C) 2026 melo-foundation
++// SPDX-License-Identifier: LicenseRef-Qt-Commercial OR LGPL-3.0-only OR GPL-2.0-only OR GPL-3.0-only
++// Qt-Security score:significant
++
++#include "qrecyclepool_p.h"
++
++#include <QtCore/qglobal.h>
++#include <QtCore/qmalloc.h>
++
++#include <cerrno>
++
++#if defined(Q_OS_WIN)
++#  include <qt_windows.h>
++#elif defined(Q_OS_UNIX) && !defined(Q_OS_WASM)
++#  include <sys/mman.h>
++#  include <unistd.h>
++#  define QT_RECYCLEPOOL_MMAP
++#endif
++
++QT_BEGIN_NAMESPACE
++
++namespace QRecyclePoolMemory {
++
++size_t pageSize()
++{
++    static const size_t size = [] {
++#if defined(Q_OS_WIN)
++        SYSTEM_INFO info;
++        GetSystemInfo(&info);
++        return size_t(info.dwPageSize);
++#elif defined(QT_RECYCLEPOOL_MMAP)
++        const long s = sysconf(_SC_PAGESIZE);
++        return s > 0 ? size_t(s) : size_t(4096);
++#else
++        return size_t(4096);
++#endif
++    }();
++    return size;
++}
++
++void *allocate(size_t bytes)
++{
++#if defined(Q_OS_WIN)
++    void *p = VirtualAlloc(nullptr, bytes, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
++#elif defined(QT_RECYCLEPOOL_MMAP)
++    void *p = mmap(nullptr, bytes, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON, -1, 0);
++    if (p == MAP_FAILED)
++        p = nullptr;
++#else
++    void *p = qMallocAligned(bytes, pageSize());
++#endif
++    Q_CHECK_PTR(p);
++    return p;
++}
++
++void deallocate(void *p, size_t bytes)
++{
++#if defined(Q_OS_WIN)
++    Q_UNUSED(bytes);
++    VirtualFree(p, 0, MEM_RELEASE);
++#elif defined(QT_RECYCLEPOOL_MMAP)
++    munmap(p, bytes);
++#else
++    Q_UNUSED(bytes);
++    qFreeAligned(p);
++#endif
++}
++
++bool release(void *p, size_t bytes)
++{
++#if defined(Q_OS_WIN)
++    return VirtualFree(p, bytes, MEM_DECOMMIT) != 0;
++#elif defined(QT_RECYCLEPOOL_MMAP) && defined(Q_OS_DARWIN)
++    return madvise(p, bytes, MADV_FREE_REUSABLE) == 0;
++#elif defined(QT_RECYCLEPOOL_MMAP)
++    return madvise(p, bytes, MADV_DONTNEED) == 0;
++#else
++    Q_UNUSED(p);
++    Q_UNUSED(bytes);
++    return false;
++#endif
++}
++
++void reuse(void *p, size_t bytes)
++{
++#if defined(Q_OS_WIN)
++    void *q = VirtualAlloc(p, bytes, MEM_COMMIT, PAGE_READWRITE);
++    Q_CHECK_PTR(q);
++#elif defined(QT_RECYCLEPOOL_MMAP) && defined(Q_OS_DARWIN)
++    while (madvise(p, bytes, MADV_FREE_REUSE) == -1 && errno == EAGAIN) { }
++#else
++    Q_UNUSED(p);
++    Q_UNUSED(bytes);
++#endif
++}
++
++} // namespace QRecyclePoolMemory
++
++QT_END_NAMESPACE
+diff --git a/src/qml/qml/ftw/qrecyclepool_p.h b/src/qml/qml/ftw/qrecyclepool_p.h
+index 8810d680..4935b58d 100644
+--- a/src/qml/qml/ftw/qrecyclepool_p.h
++++ b/src/qml/qml/ftw/qrecyclepool_p.h
+@@ -17,50 +17,110 @@
+ //
+ 
+ #include <QtCore/private/qglobal_p.h>
++#include <private/qtqmlglobal_p.h>
+ 
+ #include <QtCore/q20memory.h>
+ 
++#include <vector>
++
+ QT_BEGIN_NAMESPACE
+ 
+ #define QRECYCLEPOOLCOOKIE 0x33218ADF
+ 
++// Whole system pages, so an empty one can be handed back.
++namespace QRecyclePoolMemory {
++Q_QML_EXPORT size_t pageSize();
++Q_QML_EXPORT void *allocate(size_t bytes);
++Q_QML_EXPORT void deallocate(void *p, size_t bytes);
++Q_QML_EXPORT bool release(void *p, size_t bytes);
++Q_QML_EXPORT void reuse(void *p, size_t bytes);
++}
++
++// A page is one system page with its own free list and live count. New items fill the page
++// that most recently stopped being full; trim() hands empty pages back to the system.
+ template<typename T, int Step>
+ class QRecyclePoolPrivate
+ {
+ public:
+-    QRecyclePoolPrivate()
+-    : recyclePoolHold(true), outstandingItems(0), cookie(QRECYCLEPOOLCOOKIE),
+-      currentPage(nullptr), nextAllocated(nullptr)
+-    {
+-    }
+-
+-    bool recyclePoolHold;
+-    int outstandingItems;
+-    quint32 cookie;
+-
++    struct Page;
+     struct PoolType : public T {
+         union {
+-            QRecyclePoolPrivate<T, Step> *pool;
+-            PoolType *nextAllocated;
++            Page *page;
++            PoolType *nextFree;
+         };
+     };
+ 
+     struct Page {
+-        Page *nextPage;
+-        unsigned int free;
+-        union {
+-            char array[Step * sizeof(PoolType)];
+-            qint64 q_for_alignment_1;
+-            double q_for_alignment_2;
+-        };
++        QRecyclePoolPrivate<T, Step> *pool;
++        Page *prev;
++        Page *next;
++        PoolType *freeList;
++        quint32 live;
++        quint32 fresh;      // slots at the end never handed out
+     };
++    static constexpr size_t SlotOffset
++            = (sizeof(Page) + alignof(PoolType) - 1) & ~(alignof(PoolType) - 1);
++    static constexpr qsizetype KeepEmpty = 16;      // pages trim() leaves for the next burst
++    static constexpr qsizetype MaxEmpty = 1024;     // more and the pool trims at once
+ 
+-    Page *currentPage;
+-    PoolType *nextAllocated;
++    QRecyclePoolPrivate()
++    : recyclePoolHold(true), outstandingItems(0), cookie(QRECYCLEPOOLCOOKIE)
++    {
++        const size_t os = QRecyclePoolMemory::pageSize();
++        pageBytes = os;
++        while ((pageBytes - SlotOffset) / sizeof(PoolType) < 16)
++            pageBytes += os;
++        slotsPerPage = quint32((pageBytes - SlotOffset) / sizeof(PoolType));
++        const size_t want = size_t(Step) * sizeof(PoolType) > 256 * 1024
++                ? size_t(Step) * sizeof(PoolType) : 256 * 1024;
++        chunkBytes = (want + pageBytes - 1) / pageBytes * pageBytes;
++    }
++
++    bool recyclePoolHold;
++    int outstandingItems;
++    quint32 cookie;
++
++    Page *partial = nullptr;    // pages with live items and a free slot
++    Page *empty = nullptr;      // resident pages without live items, singly linked
++    qsizetype emptyCount = 0;
++    qsizetype residentPages = 0;
++    std::vector<Page *> released;
++    std::vector<char *> chunks;
++    char *carve = nullptr;
++    char *carveEnd = nullptr;
++    size_t pageBytes;
++    size_t chunkBytes;
++    quint32 slotsPerPage;
+ 
+     inline T *allocate();
+     static inline void dispose(T *);
+     inline void releaseIfPossible();
++    inline void trim(qsizetype keep);
++
++private:
++    static PoolType *slot(Page *p, quint32 i)
++    {
++        return reinterpret_cast<PoolType *>(
++                reinterpret_cast<char *>(p) + SlotOffset + i * sizeof(PoolType));
++    }
++    Page *newPartialPage();
++    void pushPartial(Page *p)
++    {
++        p->prev = nullptr;
++        p->next = partial;
++        if (partial)
++            partial->prev = p;
++        partial = p;
++    }
++    void unlinkPartial(Page *p)
++    {
++        if (p->prev)
++            p->prev->next = p->next;
++        else
++            partial = p->next;
++        if (p->next)
++            p->next->prev = p->prev;
++    }
+ };
+ 
+ template<typename T, int Step = 1024>
+@@ -75,6 +135,12 @@ public:
+ 
+     static inline void Delete(T *);
+ 
++    // Hands empty pages back to the system, keeping a few.
++    void trim() { d->trim(QRecyclePoolPrivate<T, Step>::KeepEmpty); }
++    qsizetype residentPages() const { return d->residentPages; }
++    qsizetype emptyPages() const { return d->emptyCount; }
++    size_t pageBytes() const { return d->pageBytes; }
++
+ private:
+     QRecyclePoolPrivate<T, Step> *d;
+ };
+@@ -112,37 +178,68 @@ void QRecyclePoolPrivate<T, Step>::releaseIfPossible()
+     if (recyclePoolHold || outstandingItems)
+         return;
+ 
+-    Page *p = currentPage;
+-    while (p) {
+-        Page *n = p->nextPage;
+-        free(p);
+-        p = n;
+-    }
++    for (char *c : chunks)
++        QRecyclePoolMemory::deallocate(c, chunkBytes);
+ 
+     delete this;
+ }
+ 
+ template<typename T, int Step>
+-T *QRecyclePoolPrivate<T, Step>::allocate()
++typename QRecyclePoolPrivate<T, Step>::Page *QRecyclePoolPrivate<T, Step>::newPartialPage()
+ {
+-    PoolType *rv = nullptr;
+-    if (nextAllocated) {
+-        rv = nextAllocated;
+-        nextAllocated = rv->nextAllocated;
+-    } else if (currentPage && currentPage->free) {
+-        rv = (PoolType *)(currentPage->array + (Step - currentPage->free) * sizeof(PoolType));
+-        currentPage->free--;
++    Page *p;
++    if (empty) {
++        p = empty;
++        empty = p->next;
++        --emptyCount;
+     } else {
+-        Page *p = (Page *)malloc(sizeof(Page));
+-        p->nextPage = currentPage;
+-        p->free = Step;
+-        currentPage = p;
++        if (!released.empty()) {
++            p = released.back();
++            released.pop_back();
++            QRecyclePoolMemory::reuse(p, pageBytes);
++        } else {
++            if (carve == carveEnd) {
++                chunks.reserve(chunks.size() + 1);
++                carve = static_cast<char *>(QRecyclePoolMemory::allocate(chunkBytes));
++                carveEnd = carve + chunkBytes;
++                chunks.push_back(carve);
++            }
++            p = reinterpret_cast<Page *>(carve);
++            carve += pageBytes;
++        }
++        p->pool = this;
++        ++residentPages;
++    }
++    p->freeList = nullptr;
++    p->fresh = slotsPerPage;
++    p->live = 0;
++    pushPartial(p);
++    return p;
++}
++
++template<typename T, int Step>
++T *QRecyclePoolPrivate<T, Step>::allocate()
++{
++    Page *p = partial;
++    if (Q_UNLIKELY(!p))
++        p = newPartialPage();
+ 
+-        rv = (PoolType *)currentPage->array;
+-        currentPage->free--;
++    PoolType *rv;
++    if (p->freeList) {
++        rv = p->freeList;
++        p->freeList = rv->nextFree;
++    } else {
++        rv = slot(p, slotsPerPage - p->fresh);
++        --p->fresh;
++    }
++    if (++p->live == slotsPerPage) {
++        // full: off the partial list, whose head it is
++        partial = p->next;
++        if (partial)
++            partial->prev = nullptr;
+     }
+ 
+-    rv->pool = this;
++    rv->page = p;
+     ++outstandingItems;
+     return rv;
+ }
+@@ -151,15 +248,53 @@ template<typename T, int Step>
+ void QRecyclePoolPrivate<T, Step>::dispose(T *t)
+ {
+     PoolType *pt = static_cast<PoolType *>(t);
+-    Q_ASSERT(pt->pool && pt->pool->cookie == QRECYCLEPOOLCOOKIE);
++    Page *p = pt->page;
++    Q_ASSERT(p && p->pool && p->pool->cookie == QRECYCLEPOOLCOOKIE);
+ 
+-    QRecyclePoolPrivate<T, Step> *This = pt->pool;
+-    pt->nextAllocated = This->nextAllocated;
+-    This->nextAllocated = pt;
++    QRecyclePoolPrivate<T, Step> *This = p->pool;
++    pt->nextFree = p->freeList;
++    p->freeList = pt;
++    if (p->live-- == This->slotsPerPage)
++        This->pushPartial(p);
++    if (p->live == 0) {
++        This->unlinkPartial(p);
++        p->next = This->empty;
++        This->empty = p;
++        if (++This->emptyCount > MaxEmpty && This->recyclePoolHold)
++            This->trim(MaxEmpty / 2);
++    }
+     --This->outstandingItems;
+     This->releaseIfPossible();
+ }
+ 
++template<typename T, int Step>
++void QRecyclePoolPrivate<T, Step>::trim(qsizetype keep)
++{
++    if (emptyCount <= keep)
++        return;
++
++    Page **link = &empty;
++    for (qsizetype i = 0; i < keep; ++i)
++        link = &(*link)->next;
++    released.reserve(released.size() + size_t(emptyCount - keep));
++    Page *p = *link;
++    *link = nullptr;
++    emptyCount = keep;
++    while (p) {
++        Page *n = p->next;
++        if (!QRecyclePoolMemory::release(p, pageBytes)) {
++            // the platform cannot hand pages back: keep them all
++            *link = p;
++            for (Page *q = p; q; q = q->next)
++                ++emptyCount;
++            return;
++        }
++        released.push_back(p);
++        --residentPages;
++        p = n;
++    }
++}
++
+ QT_END_NAMESPACE
+ 
+ #endif // QRECYCLEPOOL_P_H
+diff --git a/tests/auto/qml/CMakeLists.txt b/tests/auto/qml/CMakeLists.txt
+index 0697055b..fb853d77 100644
+--- a/tests/auto/qml/CMakeLists.txt
++++ b/tests/auto/qml/CMakeLists.txt
+@@ -45,6 +45,7 @@ if(QT_FEATURE_qml_locale)
+ endif()
+ add_subdirectory(qqmlmetaobject)
+ add_subdirectory(qqmlnotifier)
++add_subdirectory(qrecyclepool)
+ add_subdirectory(qqmlqt)
+ add_subdirectory(qqmlxmlhttprequest)
+ add_subdirectory(qqmlpromise)
+diff --git a/tests/auto/qml/qrecyclepool/CMakeLists.txt b/tests/auto/qml/qrecyclepool/CMakeLists.txt
+new file mode 100644
+index 00000000..5fd81987
+--- /dev/null
++++ b/tests/auto/qml/qrecyclepool/CMakeLists.txt
+@@ -0,0 +1,16 @@
++# Copyright (C) 2026 melo-foundation
++# SPDX-License-Identifier: BSD-3-Clause
++
++if(NOT QT_BUILD_STANDALONE_TESTS AND NOT QT_BUILDING_QT)
++    cmake_minimum_required(VERSION 3.16)
++    project(tst_qrecyclepool LANGUAGES CXX)
++    find_package(Qt6BuildInternals REQUIRED COMPONENTS STANDALONE_TEST)
++endif()
++
++qt_internal_add_test(tst_qrecyclepool
++    SOURCES
++        tst_qrecyclepool.cpp
++    LIBRARIES
++        Qt::Qml
++        Qt::QmlPrivate
++)
+diff --git a/tests/auto/qml/qrecyclepool/tst_qrecyclepool.cpp b/tests/auto/qml/qrecyclepool/tst_qrecyclepool.cpp
+new file mode 100644
+index 00000000..f7f1fd37
+--- /dev/null
++++ b/tests/auto/qml/qrecyclepool/tst_qrecyclepool.cpp
+@@ -0,0 +1,222 @@
++// Copyright (C) 2026 melo-foundation
++// SPDX-License-Identifier: LicenseRef-Qt-Commercial OR GPL-3.0-only
++
++#include <QtTest/qtest.h>
++#include <QtQml/qqmlcomponent.h>
++#include <QtQml/qqmlengine.h>
++#include <private/qqmlengine_p.h>
++#include <private/qrecyclepool_p.h>
++
++#include <memory>
++#include <set>
++#include <vector>
++
++#if defined(Q_OS_LINUX)
++#  include <sys/mman.h>
++#endif
++
++class tst_qrecyclepool : public QObject
++{
++    Q_OBJECT
++private slots:
++    void itemsAreDistinctAndReused();
++    void trimKeepsAFewEmptyPages();
++    void survivorsKeepOnlyTheirPages();
++    void releasedPagesAreReused();
++    void burstTrimsWithoutTrimCall();
++    void itemsOutliveThePool();
++    void gcTrimsBindingGuards();
++};
++
++namespace {
++struct Item
++{
++    explicit Item(int v) : value(v), check(~v) {}
++    ~Item() { value = check = 0; }
++    int value;
++    int check;
++};
++using Pool = QRecyclePool<Item>;
++using Private = QRecyclePoolPrivate<Item, 1024>;
++
++qsizetype slotsPerPage(const Pool &pool)
++{
++    return qsizetype((pool.pageBytes() - Private::SlotOffset) / sizeof(Private::PoolType));
++}
++
++void deleteAll(std::vector<Item *> &items)
++{
++    for (Item *i : items)
++        Pool::Delete(i);
++    items.clear();
++}
++
++#if defined(Q_OS_LINUX)
++bool resident(const void *p, size_t pageBytes)
++{
++    const quintptr page = quintptr(p) & ~quintptr(pageBytes - 1);
++    unsigned char vec = 0;
++    if (mincore(reinterpret_cast<void *>(page), 1, &vec) != 0)
++        return true;
++    return vec & 1;
++}
++#endif
++}
++
++void tst_qrecyclepool::itemsAreDistinctAndReused()
++{
++    Pool pool;
++    std::vector<Item *> items;
++    std::set<Item *> seen;
++    for (int i = 0; i < 5000; ++i) {
++        items.push_back(pool.New(i));
++        QVERIFY(seen.insert(items.back()).second);
++    }
++    for (int i = 0; i < 5000; ++i) {
++        QCOMPARE(items[i]->value, i);
++        QCOMPARE(items[i]->check, ~i);
++    }
++    const qsizetype pages = pool.residentPages();
++    QCOMPARE(pages, (5000 + slotsPerPage(pool) - 1) / slotsPerPage(pool));
++    deleteAll(items);
++    for (int i = 0; i < 5000; ++i)
++        items.push_back(pool.New(i));
++    QCOMPARE(pool.residentPages(), pages);
++    deleteAll(items);
++}
++
++void tst_qrecyclepool::trimKeepsAFewEmptyPages()
++{
++    Pool pool;
++    std::vector<Item *> items;
++    const qsizetype pages = 100;
++    for (qsizetype i = 0; i < pages * slotsPerPage(pool); ++i)
++        items.push_back(pool.New(int(i)));
++    QCOMPARE(pool.residentPages(), pages);
++    QCOMPARE(pool.emptyPages(), 0);
++#if defined(Q_OS_LINUX)
++    Item *first = items.front();
++#endif
++    deleteAll(items);
++    QCOMPARE(pool.emptyPages(), pages);
++    pool.trim();
++    QCOMPARE(pool.emptyPages(), Private::KeepEmpty);
++    QCOMPARE(pool.residentPages(), Private::KeepEmpty);
++#if defined(Q_OS_LINUX)
++    // the page emptied first went back to the system
++    QVERIFY(!resident(first, pool.pageBytes()));
++#endif
++}
++
++void tst_qrecyclepool::survivorsKeepOnlyTheirPages()
++{
++    Pool pool;
++    std::vector<Item *> items;
++    const qsizetype pages = 100;
++    const qsizetype per = slotsPerPage(pool);
++    for (qsizetype i = 0; i < pages * per; ++i)
++        items.push_back(pool.New(int(i)));
++    // one survivor in every tenth page
++    std::vector<Item *> survivors;
++    for (qsizetype i = 0; i < pages * per; ++i) {
++        if (i % (per * 10) == per / 2)
++            survivors.push_back(items[i]);
++        else
++            Pool::Delete(items[i]);
++    }
++    items.clear();
++    pool.trim();
++    QCOMPARE(pool.residentPages(), qsizetype(survivors.size()) + Private::KeepEmpty);
++    for (Item *s : survivors)
++        QCOMPARE(s->check, ~s->value);
++    // new items fill the survivors' pages before any empty one
++    const qsizetype resident = pool.residentPages();
++    for (qsizetype i = 0; i < qsizetype(survivors.size()) * (per - 1); ++i)
++        items.push_back(pool.New(int(i)));
++    QCOMPARE(pool.residentPages(), resident);
++    QCOMPARE(pool.emptyPages(), Private::KeepEmpty);
++    deleteAll(items);
++    deleteAll(survivors);
++}
++
++void tst_qrecyclepool::releasedPagesAreReused()
++{
++    Pool pool;
++    std::vector<Item *> items;
++    const qsizetype count = 100 * slotsPerPage(pool);
++    for (qsizetype i = 0; i < count; ++i)
++        items.push_back(pool.New(int(i)));
++    std::set<Item *> before(items.begin(), items.end());
++    deleteAll(items);
++    pool.trim();
++    for (qsizetype i = 0; i < count; ++i)
++        items.push_back(pool.New(int(i)));
++    QCOMPARE(pool.residentPages(), 100);
++    for (qsizetype i = 0; i < count; ++i) {
++        QVERIFY(before.count(items[i]));
++        QCOMPARE(items[i]->value, int(i));
++        QCOMPARE(items[i]->check, ~int(i));
++    }
++    deleteAll(items);
++}
++
++void tst_qrecyclepool::burstTrimsWithoutTrimCall()
++{
++    Pool pool;
++    std::vector<Item *> items;
++    const qsizetype pages = Private::MaxEmpty * 2;
++    for (qsizetype i = 0; i < pages * slotsPerPage(pool); ++i)
++        items.push_back(pool.New(int(i)));
++    deleteAll(items);
++    QVERIFY(pool.emptyPages() <= Private::MaxEmpty);
++    QVERIFY(pool.residentPages() <= Private::MaxEmpty);
++}
++
++void tst_qrecyclepool::itemsOutliveThePool()
++{
++    auto pool = std::make_unique<Pool>();
++    std::vector<Item *> items;
++    for (int i = 0; i < 3000; ++i)
++        items.push_back(pool->New(i));
++    pool.reset();
++    for (int i = 0; i < 3000; ++i)
++        QCOMPARE(items[i]->value, i);
++    deleteAll(items);
++}
++
++// A binding watches each property it reads through a guard from the engine's pool; the
++// guards of destroyed bindings go back to the system at the next garbage collection.
++void tst_qrecyclepool::gcTrimsBindingGuards()
++{
++    QQmlEngine engine;
++    QString qml = QStringLiteral("import QtQml\nQtObject {\n");
++    for (int i = 0; i < 2000; ++i)
++        qml += QStringLiteral("property int p%1: %1\n").arg(i);
++    qml += QStringLiteral("property int sum: { let s = 0; for (let i = 0; i < 2000; ++i)"
++                          " s += this[\"p\" + i]; return s; }\n}\n");
++    QQmlComponent component(&engine);
++    component.setData(qml.toUtf8(), QUrl());
++    QVERIFY2(component.isReady(), qPrintable(component.errorString()));
++
++    auto &pool = QQmlEnginePrivate::get(&engine)->jsExpressionGuardPool;
++    engine.collectGarbage();
++    const qsizetype base = pool.residentPages();
++    std::vector<std::unique_ptr<QObject>> objects;
++    for (int i = 0; i < 50; ++i) {
++        objects.emplace_back(component.create());
++        QVERIFY(objects.back());
++        QCOMPARE(objects.back()->property("sum").toInt(), 1999 * 2000 / 2);
++    }
++    const qsizetype grown = pool.residentPages();
++    QVERIFY2(grown - base >= 50 * 2000 * qsizetype(sizeof(void *)) / qsizetype(pool.pageBytes()),
++             qPrintable(QStringLiteral("%1 -> %2 pages").arg(base).arg(grown)));
++    objects.clear();
++    engine.collectGarbage();
++    using GuardPool = QRecyclePoolPrivate<QQmlJavaScriptExpressionGuard, 1024>;
++    QVERIFY2(pool.residentPages() <= base + GuardPool::KeepEmpty,
++             qPrintable(QStringLiteral("%1 -> %2 -> %3 pages").arg(base).arg(grown).arg(pool.residentPages())));
++}
++
++QTEST_MAIN(tst_qrecyclepool)
++
++#include "tst_qrecyclepool.moc"

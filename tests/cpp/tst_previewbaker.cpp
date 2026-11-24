@@ -2,6 +2,8 @@
 #include <QPalette>
 #include <QGuiApplication>
 #include <QtTest>
+#include <QSGTexture>
+#include <QQuickWindow>
 #include <QDir>
 #include <QFile>
 #include <QImage>
@@ -342,23 +344,60 @@ private slots:
         QCOMPARE(onDisk.size(), QSize(PreviewStore::kTileW, PreviewStore::kTileH));
         PreviewImageProvider provider(store_);
         QSize size;
-        const QImage small = provider.requestImage(key, &size, QSize(400, 250));
+        // the factory answers the size; its picture is what the store decodes for it
+        auto picture = [&](const QSize& asked) {
+            std::unique_ptr<QQuickTextureFactory> f(provider.requestTexture(key, &size, asked));
+            if (!f) return QImage();
+            const QImage img = store_->image(key, asked.isValid() ? asked : QSize());
+            return f->textureSize() == img.size() ? img : QImage();
+        };
+        const QImage small = picture(QSize(400, 250));
         QCOMPARE(size, QSize(400, 250));
         QCOMPARE(small.size(), QSize(400, 250));
         const QRgb a = small.pixel(200, 125), b = onDisk.pixel(480, 300);
         QVERIFY(qAbs(qRed(a) - qRed(b)) <= 24 && qAbs(qGreen(a) - qGreen(b)) <= 24 && qAbs(qBlue(a) - qBlue(b)) <= 24);
-        QCOMPARE(provider.requestImage(key, &size, {}).size(), onDisk.size());
+        QCOMPARE(picture({}).size(), onDisk.size());
+        QCOMPARE(size, onDisk.size());
         // the file renamed away: still answered from memory
         QVERIFY(QFile::rename(store_->pathFor(key), store_->pathFor(key) + QStringLiteral(".away")));
-        QVERIFY(!provider.requestImage(key, &size, QSize(400, 250)).isNull());
+        QVERIFY(!picture(QSize(400, 250)).isNull());
         // released: read from the file again
         store_->release();
-        QVERIFY(provider.requestImage(key, &size, QSize(400, 250)).isNull());
+        QVERIFY(picture(QSize(400, 250)).isNull());
         QVERIFY(QFile::rename(store_->pathFor(key) + QStringLiteral(".away"), store_->pathFor(key)));
         // in the format a texture takes as it is
-        const QImage::Format f = provider.requestImage(key, &size, QSize(400, 250)).format();
+        const QImage::Format f = picture(QSize(400, 250)).format();
         QVERIFY(f == QImage::Format_ARGB32_Premultiplied || f == QImage::Format_RGB32);
-        QVERIFY(provider.requestImage(QStringLiteral("nosuchkey"), &size, {}).isNull());
+        QVERIFY(!provider.requestTexture(QStringLiteral("nosuchkey"), &size, {}));
+    }
+
+    // Uploaded once per window and shared: the decoded copy goes with the upload, a
+    // second tile of the same theme takes the same texture, and release() lets it go.
+    void aTileIsUploadedOnceAndItsPictureDropped() {
+        if (!baker_->available()) QSKIP("no GL context here");
+        QVERIFY(baker_->bakeNow(QStringLiteral("hifi"), 2, 200, 125));
+        const QString key = store_->key(QStringLiteral("hifi"), 1, 0, 0);
+        store_->release();
+        QQuickWindow win;
+        win.resize(200, 120);
+        win.show();
+        if (!QTest::qWaitForWindowExposed(&win)) QSKIP("no window exposed");
+        PreviewImageProvider provider(store_);
+        QSize size;
+        std::unique_ptr<QQuickTextureFactory> f(provider.requestTexture(key, &size, QSize(400, 250)));
+        QVERIFY(f);
+        QCOMPARE(store_->heldBytes(), 0);   // nothing decoded for a sized request
+        std::unique_ptr<QSGTexture> one(f->createTexture(&win));
+        QVERIFY(one);
+        QCOMPARE(one->textureSize(), QSize(400, 250));
+        QCOMPARE(store_->heldBytes(), 0);   // uploaded: the decoded picture went
+        QVERIFY(f->image().isNull());       // and asking for it reads no file
+        std::unique_ptr<QQuickTextureFactory> g(provider.requestTexture(key, &size, QSize(400, 250)));
+        std::unique_ptr<QSGTexture> two(g->createTexture(&win));
+        QCOMPARE(two->comparisonKey(), one->comparisonKey());
+        QCOMPARE(store_->heldBytes(), 0);   // no second decode
+        store_->release();
+        QCOMPARE(one->textureSize(), QSize(400, 250));   // a shown tile keeps its texture
     }
 
     // a theme shown again signals nothing; a moved setting signals the settings only

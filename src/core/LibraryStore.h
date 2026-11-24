@@ -50,8 +50,10 @@ public:
     void setFilter(const QString& f);
 
     Q_INVOKABLE void refresh();
-    // a library/get reply: {tracks, playlists}
+    // a library/get reply: {tracks, playlists, rev}
     void applyLibrary(const QJsonObject& o);
+    // a library/delta: the next revision is applied by id, any other asks for the whole library
+    void applyDelta(const QJsonObject& d);
     Q_INVOKABLE void addTrack(const QVariantMap& track, bool download);
     Q_INVOKABLE void removeTrack(const QString& id, bool deleteFile);
     Q_INVOKABLE void download(const QString& id);
@@ -108,6 +110,8 @@ signals:
 
 private:
     void rebuild();
+    // after the raw lists changed: counts, the page's rows, and which videos moved
+    void changed();
     // Debounces the filter: each pass re-sorts the whole library on the GUI
     // thread and resets the model, which drops the list's scroll position.
     // Only the last keystroke's result is ever seen.
@@ -122,7 +126,10 @@ private:
     SettingsStore* settings_;
     QJsonArray rawTracks_;
     QJsonArray rawPlaylists_;
-    QHash<QString, int> trackIndex_;   // id -> rawTracks_ index, rebuilt per reply
+    QHash<QString, int> trackIndex_;   // id -> rawTracks_ index
+    void reindex();
+    qint64 rev_ = -1;   // the sidecar's revision this copy holds; -1 before the first read
+    bool refreshing_ = false;
     QString sortKey_ = QStringLiteral("addedAt");
     bool sortAsc_ = false;
     QString filter_;

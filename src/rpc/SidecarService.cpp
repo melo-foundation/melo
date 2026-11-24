@@ -39,6 +39,7 @@ SidecarService::SidecarService(QObject* parent)
             [this](const QString& method, const QJsonObject& params) {
         emit notified(method, params);
         if (method == "library/changed") emit libraryChanged();
+        else if (method == "library/delta") emit libraryDelta(params);
         else if (method == "job/done")
             emit jobDone(params["jobId"].toString(), params["ok"].toBool(), params["result"].toObject());
         else if (method == "plugins/changed")

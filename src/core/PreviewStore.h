@@ -8,9 +8,13 @@
 #include <QPair>
 #include <QPointer>
 #include <QQuickImageProvider>
+#include <QSet>
 #include <QString>
+#include <memory>
 
 class ThemeStore;
+class QQuickWindow;
+class QSGTexture;
 
 // Theme preview images on disk, one PNG per content key: a hash of the
 // theme's values as saved, the font and the preview's version. Only a saved
@@ -66,7 +70,15 @@ public:
     // scaled once and held: Qt keeps 2 MB of unreferenced pixmaps, about five
     // tiles, so a scrolled grid decoded each 2.2 times
     QImage image(const QString& key, const QSize& size = {});
-    // the held images let go; a shown one stays with what shows it
+    // the decoded image if it is held now, without reading the file
+    QImage held(const QString& key, const QSize& size = {});
+    // A key's texture at `size` in a window, uploaded once and shared by every tile
+    // that shows it there; its decoded image is let go once uploaded. Kept until
+    // release() or the window's scene graph goes. Null when the image is missing.
+    std::shared_ptr<QSGTexture> texture(QQuickWindow* window, const QString& key, const QSize& size);
+    // decoded bytes held, for the tests
+    qint64 heldBytes() const { return memBytes_; }
+    // the held images and textures let go; a shown one stays with what shows it
     Q_INVOKABLE void release();
     static constexpr const char* kProviderId = "preview";
     // how many times a theme's values were resolved and hashed, for the tests
@@ -95,6 +107,12 @@ private:
     int gen_ = 0;
     void hold(const QString& key, const QImage& img);
     void drop(const QString& key);
+    // uploaded textures per window, by key@size, within kMemBudget per window
+    struct Tex { std::shared_ptr<QSGTexture> t; qint64 bytes = 0; };
+    struct WinTex { QHash<QString, Tex> byKey; QList<QString> lru; qint64 bytes = 0; };
+    QHash<QQuickWindow*, WinTex> tex_;
+    QSet<QQuickWindow*> watched_;
+    void forgetWindow(QQuickWindow* window);
     QMutex memMutex_;
     QHash<QString, QImage> mem_;
     QList<QString> lru_;   // front = most recently used
@@ -102,12 +120,12 @@ private:
     static constexpr qint64 kMemBudget = 64LL * 1024 * 1024;
 };
 
-// image://preview/<key>: PreviewStore::image
+// image://preview/<key>: PreviewStore::texture, decoded on the first upload in a window
 class PreviewImageProvider : public QQuickImageProvider {
 public:
     explicit PreviewImageProvider(PreviewStore* store)
-        : QQuickImageProvider(QQuickImageProvider::Image), store_(store) {}
-    QImage requestImage(const QString& id, QSize* size, const QSize& requestedSize) override;
+        : QQuickImageProvider(QQuickImageProvider::Texture), store_(store) {}
+    QQuickTextureFactory* requestTexture(const QString& id, QSize* size, const QSize& requestedSize) override;
 private:
     QPointer<PreviewStore> store_;
 };

@@ -33,6 +33,7 @@ LibraryStore::LibraryStore(SidecarService* sidecar, SettingsStore* settings, QOb
     albums_->setKeepRowsOnReorder(true);
     connect(sidecar_, &SidecarService::readyChanged, this, [this] { refresh(); });
     connect(sidecar_, &SidecarService::libraryChanged, this, [this] { refresh(); });
+    connect(sidecar_, &SidecarService::libraryDelta, this, &LibraryStore::applyDelta);
     connect(sidecar_, &SidecarService::jobDone, this,
             [this](const QString& job, bool ok, const QJsonObject& result) {
         const QString id = result["videoId"].toString();
@@ -90,15 +91,17 @@ void LibraryStore::setFilter(const QString& f) {
 }
 
 void LibraryStore::refresh() {
+    // deltas that arrive before the reply are in it
+    refreshing_ = true;
     auto* c = sidecar_->call("library/get");
     connect(c, &RpcCall::finished, this, [this](const QJsonValue& r) {
+        refreshing_ = false;
         applyLibrary(r.toObject());
     });
+    connect(c, &RpcCall::failed, this, [this](int, const QString&) { refreshing_ = false; });
 }
 
-void LibraryStore::applyLibrary(const QJsonObject& o) {
-    rawTracks_ = o["tracks"].toArray();
-    rawPlaylists_ = o["playlists"].toArray();
+void LibraryStore::reindex() {
     trackIndex_.clear();
     trackIndex_.reserve(rawTracks_.size());
     // first wins; QHash::tryEmplace would need Qt 6.9
@@ -106,6 +109,59 @@ void LibraryStore::applyLibrary(const QJsonObject& o) {
         const QString id = rawTracks_[i].toObject()["id"].toString();
         if (!trackIndex_.contains(id)) trackIndex_.insert(id, i);
     }
+}
+
+void LibraryStore::applyDelta(const QJsonObject& d) {
+    const qint64 rev = d["rev"].toInteger(-1);
+    if (refreshing_ || (rev_ >= 0 && rev <= rev_)) return;   // in the read on its way, or already held
+    if (rev_ < 0 || rev != rev_ + 1) { refresh(); return; }  // one was missed
+    rev_ = rev;
+    const QJsonObject tracks = d["tracks"].toObject(), lists = d["playlists"].toObject();
+    // tracks: removed ones leave, known ones are replaced in place, new ones go to the end
+    const QJsonArray gone = tracks["remove"].toArray();
+    if (!gone.isEmpty()) {
+        QSet<QString> drop;
+        for (const auto& v : gone) drop.insert(v.toString());
+        QJsonArray kept;
+        for (const auto& v : rawTracks_)
+            if (!drop.contains(v.toObject()["id"].toString())) kept.append(v);
+        rawTracks_ = kept;
+        reindex();
+    }
+    for (const auto& v : tracks["upsert"].toArray()) {
+        const QString id = v.toObject()["id"].toString();
+        const int i = trackAt(id);
+        if (i >= 0) rawTracks_[i] = v;
+        else { trackIndex_.insert(id, int(rawTracks_.size())); rawTracks_.append(v); }
+    }
+    // playlists, by playlistId, the same way
+    QSet<QString> dropLists;
+    for (const auto& v : lists["remove"].toArray()) dropLists.insert(v.toString());
+    if (!dropLists.isEmpty()) {
+        QJsonArray kept;
+        for (const auto& v : rawPlaylists_)
+            if (!dropLists.contains(v.toObject()["playlistId"].toString())) kept.append(v);
+        rawPlaylists_ = kept;
+    }
+    for (const auto& v : lists["upsert"].toArray()) {
+        const QString pid = v.toObject()["playlistId"].toString();
+        int at = -1;
+        for (int i = 0; i < rawPlaylists_.size(); ++i)
+            if (rawPlaylists_[i].toObject()["playlistId"].toString() == pid) { at = i; break; }
+        if (at >= 0) rawPlaylists_[at] = v; else rawPlaylists_.append(v);
+    }
+    changed();
+}
+
+void LibraryStore::applyLibrary(const QJsonObject& o) {
+    rawTracks_ = o["tracks"].toArray();
+    rawPlaylists_ = o["playlists"].toArray();
+    rev_ = o["rev"].toInteger(-1);
+    reindex();
+    changed();
+}
+
+void LibraryStore::changed() {
     emit countsChanged();
     rebuild();
     QHash<QString, QString> sources;

@@ -8,6 +8,7 @@ import * as st from "../streams";
 import { memoryLevelChanged } from "../potoken";
 import { refreshTokensAhead } from "../tokens-ahead";
 import * as lib from "../library";
+import type { SortKey } from "../library-db";
 import * as meta from "../metadata";
 import { enrichTrack, splitMusicExtras } from "../tagging";
 import * as ly from "../lyrics";
@@ -51,6 +52,8 @@ const jobId = (prefix: string) => `${prefix}-${++jobSeq}`;
 
 // the channel backfill starts 20 s after launch, off the startup path
 const BACKFILL_DELAY_MS = 20_000;
+// Download All queues this many a tick, each with its own state notice
+const DOWNLOAD_ALL_SLICE = 200;
 
 // one queue for every profile being made from a list; progress goes to Qt as it lands
 const seeds = new seed.SeedQueue({
@@ -88,8 +91,22 @@ async function listForSeed(p: any): Promise<{ id?: unknown; youtubeId?: unknown;
   return all;
 }
 
+// Views moving now, by the scrollbar that reports them: the channel backfill waits while any moves and
+// 1 s after. A view that never says it stopped counts 10 s.
+const SCROLL_GRACE_MS = 1000, SCROLL_STALE_MS = 10_000;
+const moving = new Map<string, number>();
+let lastMove = 0;
+export function uiScrolling(now = Date.now()): boolean {
+  for (const [k, at] of moving) if (now - at > SCROLL_STALE_MS) moving.delete(k);
+  return moving.size > 0 || now - lastMove < SCROLL_GRACE_MS;
+}
+export function noteScrolling(id: string, on: boolean, now = Date.now()): void {
+  if (on) moving.set(id, now); else moving.delete(id);
+  lastMove = now;
+}
+
 export function registerHandlers(): void {
-  setTimeout(() => startLibraryBackfill(lib, st.streamsResolving, () => notify("library/changed", {}), log),
+  setTimeout(() => startLibraryBackfill(lib, () => st.streamsResolving() || uiScrolling(), () => lib.flushDelta(), log),
              BACKFILL_DELAY_MS).unref?.();
   registerSubscriptionHandlers();
   const discord = createPresence({ log: (m) => log(m) });
@@ -149,7 +166,7 @@ export function registerHandlers(): void {
   method("yt/getStream", async ({ videoId, fresh }) => {
     const r = await st.fetchStreamUrl(videoId, { fresh: fresh === true });
     // a library entry saved without its channel learns it from the resolve
-    if (r.ok && r.channelId && lib.noteChannelId(videoId, r.channelId)) notify("library/changed", {});
+    if (r.ok && r.channelId) lib.noteChannelId(videoId, r.channelId);
     return r;
   });
   method("yt/getVideoStream", ({ videoId, maxHeight, codecs }) =>
@@ -194,22 +211,34 @@ export function registerHandlers(): void {
   method("report/watchtime", ({ videoId, cpn, st: s, et, duration }) => wt.reportWatchtime(videoId, cpn, s, et, duration, ...ck()));
 
   // --- Library ---
-  method("library/get", () => lib.getLibrary());
+  // the whole library and its revision; deltas waiting are sent first, so none is folded in twice
+  method("library/get", () => { lib.flushDelta(); return { ...lib.getLibrary(), rev: lib.libraryRev() }; });
+  lib.onLibraryDelta((d) => notify("library/delta", d as unknown as Record<string, unknown>));
+  // "migrate" while the library is still library.v2.json alone
+  method("library/status", () => lib.libraryStatus());
+  method("library/migrate", () => {
+    const r = lib.migrateLibrary();
+    if (r.ok) notify("library/changed", {});   // everything at once: Qt reads it whole
+    return r;
+  });
+  // the Library page's order: ids, one a line, sorted by addedAt|title|channel|duration, filtered by a substring
+  method("library/query", ({ sort, asc, filter }) =>
+    ({ ids: lib.queryLibrary(String(sort ?? "addedAt") as SortKey, !!asc, String(filter ?? "")) }));
   // every download's state as it changes, and all of them at once for a late reader
   lib.onDownloadState((s) => notify("download/state", s as unknown as Record<string, unknown>));
   method("library/downloads", () => lib.downloadsNow());
+  method("ui/scrolling", ({ id, on }) => { noteScrolling(String(id ?? ""), !!on); return {}; });
   method("library/addTrack", ({ track: sent, download }) => {
     // a YouTube Music track's album, artists and year become its tags, not track keys
     const { track, extras } = splitMusicExtras(sent);
     const added = lib.addTrack(track, false);
-    notify("library/changed", {});
     // Auto-tag new tracks in the background, so adding stays instant; only a
     // track with no tags yet, so adding one again never overwrites tags (a
     // hand edit included).
     const s = loadSettings();
     if (autoTagEnabled(s.metadataAutoEnrich) && !added.metadata) {
       enrichTrack(added, "api", s, extras)
-        .then((tagged) => { if (tagged) notify("library/changed", {}); })
+        .then(() => {})
         .catch((e) => log("[autotag]", String(e)));
     }
     if (download) {
@@ -217,7 +246,6 @@ export function registerHandlers(): void {
       // NB: library tracks key on `id` (SearchResult shape), not videoId
       lib.downloadTrack(track.id, st.downloadAttempts).then((ok) => {
         notify("job/done", { jobId: id, ok, result: { videoId: track.id, error: ok ? "" : lib.downloadError(track.id) } });
-        notify("library/changed", {});
       });
       return { track: added, jobId: id };
     }
@@ -225,36 +253,40 @@ export function registerHandlers(): void {
   });
   method("library/removeTrack", ({ videoId, deleteFile }) => {
     const ok = lib.removeTrack(videoId, !!deleteFile);
-    notify("library/changed", {});
     return { ok };
   });
   method("library/downloadTrack", ({ videoId }) => {
     const id = jobId("dl");
     lib.downloadTrack(videoId, st.downloadAttempts).then((ok) => {
       notify("job/done", { jobId: id, ok, result: { videoId, error: ok ? "" : lib.downloadError(videoId) } });
-      notify("library/changed", {});
     });
     return { jobId: id };
   });
   method("library/downloadAll", ({ trackIds }) => {
-    const data = lib.getLibrary();
-    const ids = ((trackIds && trackIds.length ? trackIds : data.tracks.map((t) => t.id)) as string[])
-      .filter((vid) => data.tracks.some((t) => t.id === vid && !t.downloaded));
+    const all = ((trackIds && trackIds.length ? trackIds : lib.getLibrary().tracks.map((t) => t.id)) as string[]);
+    const needs = (vid: string) => { const t = lib.trackById(String(vid)); return !!t && !t.downloaded; };
+    const count = all.filter(needs).length;
     const id = jobId("dlall");
-    for (const vid of ids) {
-      lib.downloadTrack(vid, st.downloadAttempts).then((ok) => {
-        notify("job/done", { jobId: id + ":" + vid, ok, result: { videoId: vid, error: ok ? "" : lib.downloadError(vid) } });
-        notify("library/changed", {});
-      });
-    }
-    return { jobId: id, count: ids.length };
+    // queued in order, a slice a tick: the first downloads start while the rest is queued
+    let i = 0;
+    const slice = () => {
+      for (const end = Math.min(all.length, i + DOWNLOAD_ALL_SLICE); i < end; i++) {
+        const vid = String(all[i]);
+        if (!needs(vid)) continue;
+        lib.downloadTrack(vid, st.downloadAttempts).then((ok) => {
+          notify("job/done", { jobId: id + ":" + vid, ok, result: { videoId: vid, error: ok ? "" : lib.downloadError(vid) } });
+        });
+      }
+      if (i < all.length) setImmediate(slice);
+    };
+    slice();
+    return { jobId: id, count };
   });
   // the picture as well as the audio; maxHeight and codecs as yt/getVideoStream takes them
   method("library/downloadVideo", ({ videoId, maxHeight, codecs }) => {
     const id = jobId("dlv");
     lib.downloadVideo(videoId, st.downloadAttempts, Number(maxHeight) || 720, parseCodecs(codecs)).then((ok) => {
       notify("job/done", { jobId: id, ok, result: { videoId, error: ok ? "" : lib.downloadError(videoId) } });
-      notify("library/changed", {});
     });
     return { jobId: id };
   });
@@ -265,67 +297,55 @@ export function registerHandlers(): void {
   });
   method("library/removeVideoDownload", ({ videoId }) => {
     const ok = lib.removeVideoDownload(String(videoId ?? ""));
-    if (ok) notify("library/changed", {});
     return { ok };
   });
   method("library/setLocalVideo", ({ videoId, path }) => {
     const r = lib.setLocalVideo(String(videoId ?? ""), String(path ?? ""));
-    if (r.ok) notify("library/changed", {});
     return r;
   });
   method("library/clearLocalVideo", ({ videoId }) => {
     const ok = lib.clearLocalVideo(String(videoId ?? ""));
-    if (ok) notify("library/changed", {});
     return { ok };
   });
   // no library/changed: a nudge must not rebuild the library's lists
   method("library/setVideoOffset", ({ videoId, ms }) => ({ ok: lib.setVideoOffset(String(videoId ?? ""), Number(ms)) }));
   method("library/addPlaylist", ({ playlistId, title, thumbnail, tracks }) => {
     lib.addPlaylist(playlistId, title, thumbnail, tracks);
-    notify("library/changed", {});
   });
   method("library/copyPlaylist", ({ title, thumbnail, tracks }) => {
     const pl = lib.copyPlaylist(title, thumbnail ?? "", tracks ?? []);
-    notify("library/changed", {});
     return { ok: true, playlistId: pl.playlistId };
   });
   method("library/rehomePlaylist", ({ playlistId }) => {
     const id = lib.rehomePlaylist(playlistId);
-    if (id) notify("library/changed", {});
     return { ok: id.length > 0, playlistId: id };
   });
   method("library/removePlaylist", ({ playlistId }) => {
     const ok = lib.removePlaylist(playlistId);
-    notify("library/changed", {});
     return { ok };
   });
   method("library/renamePlaylist", ({ playlistId, title }) => {
     const ok = lib.renamePlaylist(playlistId, title);
-    notify("library/changed", {});
     return { ok };
   });
   method("library/addTrackToPlaylist", ({ playlistId, track }) => {
     lib.addTrackToPlaylist(playlistId, track);
-    notify("library/changed", {});
   });
   method("library/removeTrackFromPlaylist", ({ playlistId, trackId }) => {
     lib.removeTrackFromPlaylist(playlistId, trackId);
-    notify("library/changed", {});
   });
   method("library/createPlaylist", ({ title, trackId }) => lib.createPlaylist(title, trackId));
   method("library/setYoutubeLink", ({ videoId, link }) => {
     const r = lib.setYoutubeLink(videoId, link);
-    if (r.ok) notify("library/changed", {});
     return r;
   });
   method("library/replaceFile", ({ videoId, path }) => {
     const r = lib.replaceFile(videoId, path);
-    if (r.ok) { forgetSilence(videoId); notify("library/changed", {}); }
+    if (r.ok) forgetSilence(videoId);
     return r;
   });
   method("library/importFiles", ({ paths }) => {
     const tracks = lib.importLocalFiles(paths);
-    notify("library/changed", {});
     return { tracks };
   });
 
@@ -333,7 +353,6 @@ export function registerHandlers(): void {
   method("metadata/get", ({ videoId }) => lib.getTrackMetadata(videoId) ?? null);
   method("metadata/save", ({ videoId, metadata }) => {
     const ok = lib.updateTrackMetadata(videoId, metadata);
-    notify("library/changed", {});
     return { ok };
   });
   method("metadata/lookup", async ({ artist, title, rawArtist }) => {
@@ -360,7 +379,7 @@ export function registerHandlers(): void {
     let count = 0;
     for (const track of data.tracks)
       if (await enrichTrack(track, mode, s)) count++;
-    if (count) notify("library/changed", {});
+
     return { count };
   });
 

@@ -162,6 +162,37 @@ private slots:
         QCOMPARE(s.playable(QStringLiteral("t2"))["channelId"].toString(), QStringLiteral("UCKotlEYb1J_68hjk6bWCoTQ"));
     }
 
+    // A library/delta of the next revision changes the rows it names and nothing else.
+    void deltaChangesRowsInPlace() {
+        LibraryStore s(sidecar_, settings_);
+        QJsonObject lib = smallLibrary();
+        lib["rev"] = 5;
+        s.applyLibrary(lib);
+        QJsonObject t2 = track("t2", "Alpha", "Beta", 2, true);
+        t2["channelId"] = QStringLiteral("UCKotlEYb1J_68hjk6bWCoTQ");
+        s.applyDelta({{"rev", 6},
+                      {"tracks", QJsonObject{{"upsert", QJsonArray{t2, track("t5", "Echo", "Beta", 5)}},
+                                             {"remove", QJsonArray{"t4"}}}},
+                      {"playlists", QJsonObject{{"upsert", QJsonArray{playlist("p1", {"t5"}), playlist("p2", {"t1"})}},
+                                                {"remove", QJsonArray{}}}}});
+        QCOMPARE(s.totalCount(), 4);
+        QVERIFY(!s.isInLibrary(QStringLiteral("t4")));
+        QVERIFY(s.isInLibrary(QStringLiteral("t5")));
+        QCOMPARE(s.playable(QStringLiteral("t2"))["channelId"].toString(), QStringLiteral("UCKotlEYb1J_68hjk6bWCoTQ"));
+        QCOMPARE(s.playable(QStringLiteral("t1"))["title"].toString(), QStringLiteral("Charlie"));
+        QCOMPARE(s.playlistTracks(QStringLiteral("p1")).size(), 1);
+        QVERIFY(s.hasPlaylist(QStringLiteral("p2")));
+        auto* m = qobject_cast<JsonRowModel*>(s.tracks());
+        QCOMPARE(m->count(), 4);
+        QCOMPARE(m->get(0)["trackId"].toString(), QStringLiteral("t5"));   // newest first
+
+        // a delta already held, or one after a gap, changes nothing here
+        s.applyDelta({{"rev", 6}, {"tracks", QJsonObject{{"upsert", QJsonArray{}}, {"remove", QJsonArray{"t1"}}}}});
+        QVERIFY(s.isInLibrary(QStringLiteral("t1")));
+        s.applyDelta({{"rev", 9}, {"tracks", QJsonObject{{"upsert", QJsonArray{}}, {"remove", QJsonArray{"t1"}}}}});
+        QVERIFY(s.isInLibrary(QStringLiteral("t1")));
+    }
+
     // Duplicate ids: the first entry answers.
     void duplicateIdAnswersFirst() {
         LibraryStore s(sidecar_, settings_);

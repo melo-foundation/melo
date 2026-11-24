@@ -4198,6 +4198,26 @@ Window {
         onTriggered: root.backendDown = true
     }
     Connections { target: sidecar; function onReadyChanged() { if (sidecar.ready) root.backendDown = false } }
+    // a library still in library.v2.json alone is moved into library.db when the person says so;
+    // asked at each start until then
+    property bool libraryMigrationAsked: false
+    Connections {
+        target: sidecar
+        function onReadyChanged() {
+            if (!sidecar.ready || root.libraryMigrationAsked) return
+            root.libraryMigrationAsked = true
+            sidecar.rpc("library/status", {}, (r) => {
+                if (!r || !r.ok || !r.result || !r.result.migrate) return
+                promptDialog.askDialog("Library format", "Migrate", "Not now", "", (yes) => {
+                    if (yes !== true) return
+                    sidecar.rpc("library/migrate", {}, (m) => {
+                        if (!m || !m.ok || !m.result || !m.result.ok)
+                            promptDialog.noticeDialog("Library not migrated: " + ((m && m.result && m.result.error) || (m && m.error) || "no answer"), "OK", "", () => {})
+                    })
+                })
+            })
+        }
+    }
     Timer {
         id: errorDismiss
         interval: 8000
