@@ -3,8 +3,9 @@
 // playback dies a minute in and scrubbing fails. YouTube validates the token,
 // so a shape-valid placeholder is not enough. One BotGuard run (~2s) per
 // integrity token (~12h), then per-video tokens mint in ~0ms, so the minter is
-// cached, never set up per track. On Memory Low it runs in a worker thread
-// (potoken-worker.ts), ended after 10 idle minutes: ~25 MB back while released.
+// cached, never set up per track. On Memory Balanced and Low it runs in a worker
+// thread (potoken-worker.ts), ended after 10 idle minutes: ~25 MB back while
+// released. Tokens for what plays next are minted before the release.
 
 import { Worker } from "worker_threads";
 import { log } from "./rpc";
@@ -32,15 +33,16 @@ const RELEASE_AFTER_MS = 10 * 60 * 1000;
 let session: Promise<Session> | null = null;
 let refreshTimer: NodeJS.Timeout | null = null;
 let idleTimer: NodeJS.Timeout | null = null;
+let levelSeen = "";
 
-function low(): boolean {
-  return (loadSettings().ui as { memory?: unknown } | undefined)?.memory === "low";
+function memoryLevel(): string {
+  return String((loadSettings().ui as { memory?: unknown } | undefined)?.memory ?? "smooth");
 }
 
 function releaseAfterMs(): number {
-  const env = Number(process.env.MELO_POTOKEN_RELEASE_MS);
-  if (env > 0) return env;
-  return low() ? RELEASE_AFTER_MS : 0;
+  if (memoryLevel() === "smooth") return 0;
+  const env = Number(process.env.MELO_POTOKEN_RELEASE_MS);   // a shorter wait for tests
+  return env > 0 ? env : RELEASE_AFTER_MS;
 }
 
 function expiry(ttlSecs: number): number {
@@ -48,12 +50,12 @@ function expiry(ttlSecs: number): number {
 }
 
 async function inProcess(): Promise<Session> {
-  const { visitorData, ttlSecs, minter, page } = await createMinter(withConsent(""));
+  const { visitorData, ttlSecs, minter, page, dispose } = await createMinter(withConsent(""));
   noteClientVersion(page);
   log(`[potoken] session ready (ttl ${ttlSecs}s)`);
   return {
     visitorData, expiresAt: expiry(ttlSecs), releasable: false,
-    mint: (b) => minter.mintAsWebsafeString(b), end: () => {},
+    mint: (b) => minter.mintAsWebsafeString(b), end: dispose,
   };
 }
 
@@ -98,6 +100,7 @@ function inWorker(): Promise<Session> {
 
 // the level is read when a session is built: a change applies from the next build
 function createSession(): Promise<Session> {
+  levelSeen = memoryLevel();
   return releaseAfterMs() ? inWorker() : inProcess();
 }
 
@@ -110,6 +113,7 @@ function armRefresh(s: Session, at = s.expiresAt): void {
       session = Promise.resolve(next);
       s.end();
       armRefresh(next);
+      void topUp(next);
       log("[potoken] refreshed before expiry");
     }, (e) => {
       log(`[potoken] refresh failed: ${String(e).split("\n")[0]}`);
@@ -128,12 +132,15 @@ function armRelease(): void {
   if (!ms || !session) return;
   const held = session;
   idleTimer = setTimeout(() => {
-    void held.then((s) => {
-      if (!s.releasable || session !== held) return;
+    void held.then(async (s) => {
+      // an in-process session from before a switch to Low or Balanced goes too
+      if (session !== held || !releaseAfterMs()) return;
+      await topUp(s);
+      if (session !== held || !releaseAfterMs()) return;
       session = null;
       if (refreshTimer) clearTimeout(refreshTimer);
       s.end();
-      log("[potoken] released");
+      log(`[potoken] released (${ahead.size} tokens held)`);
     }, () => {});
   }, ms);
   idleTimer.unref();
@@ -142,7 +149,7 @@ function armRelease(): void {
 function getSession(): Promise<Session> {
   if (!session) {
     session = createSession().catch((e) => { session = null; throw e; });
-    session.then((s) => armRefresh(s), () => {});
+    session.then((s) => { armRefresh(s); void topUp(s); }, () => {});
   }
   armRelease();
   return session.then((s) => {
@@ -204,6 +211,103 @@ export function warmPoTokenSession(): void {
 }
 
 /** A released Low session built again as the user browses or points at a track. */
-export function warmReleasedPoTokenSession(): void {
-  if (releaseAfterMs()) warmPoTokenSession();
+export function warmReleasedPoTokenSession(by = ""): void {
+  if (!releaseAfterMs()) return;
+  if (!session && by) log(`[potoken] built again for ${by}`);
+  warmPoTokenSession();
+}
+
+// Tokens minted ahead, for the queue's next tracks (and on Low the library's most
+// recently played), so a play while the worker is released waits on nothing.
+// A token is bound to its video alone and was accepted up to 6 h old.
+const AHEAD_VALID_MS = 6 * 60 * 60 * 1000;
+// a loaded session re-mints older tokens, so a release starts with near 6 h on each
+const AHEAD_REMINT_MS = 30 * 60 * 1000;
+
+interface Held { token: string; at: number; until: number }
+const ahead = new Map<string, Held>();
+let wanted: string[] = [];
+let topping: Promise<void> | null = null;
+let wantedChanged = false;
+
+function topUp(s: Session): Promise<void> {
+  if (!releaseAfterMs()) return Promise.resolve();
+  wantedChanged = true;
+  if (topping) return topping;
+  let done = false;
+  const p: Promise<void> = (async () => {
+    try {
+      // a list that changes while minting is taken up on the next pass
+      while (wantedChanged) {
+        wantedChanged = false;
+        const keep = new Set(wanted);
+        for (const k of [...ahead.keys()]) if (!keep.has(k)) ahead.delete(k);
+        let n = 0;
+        for (const id of wanted) {
+          const h = ahead.get(id);
+          if (h && Date.now() - h.at < AHEAD_REMINT_MS) continue;
+          // MELO_POTOKEN_AHEAD_WRONG: bound to another video, so googlevideo refuses it (fallback test)
+          const token = await s.mint(process.env.MELO_POTOKEN_AHEAD_WRONG ? `${id}x` : id);
+          const at = Date.now();
+          ahead.set(id, { token, at, until: Math.min(at + AHEAD_VALID_MS, s.expiresAt + TTL_SAFETY_MS) });
+          n++;
+        }
+        if (n) log(`[potoken] minted ${n} ahead (${ahead.size} held)`);
+      }
+    } catch (e) {
+      log(`[potoken] minting ahead stopped: ${String(e).split("\n")[0]}`);
+    } finally {
+      done = true;
+      topping = null;
+    }
+  })();
+  // a pass with nothing to mint has finished before this line
+  if (!done) topping = p;
+  return p;
+}
+
+/** The videos to hold tokens for, most wanted first. Minted now if the worker is
+ *  loaded, else when it next is; never loads it. */
+export function setTokensAhead(ids: string[]): void {
+  wanted = [...new Set(ids)];
+  if (!releaseAfterMs()) { ahead.clear(); return; }
+  void session?.then((s) => topUp(s), () => {});
+}
+
+/** Settings were saved; if the Memory level moved, Low and Balanced release at the next idle point, Smooth stops releasing. */
+export function memoryLevelChanged(): void {
+  if (memoryLevel() === levelSeen) return;
+  levelSeen = memoryLevel();
+  if (!releaseAfterMs()) {
+    if (idleTimer) clearTimeout(idleTimer);
+    idleTimer = null;
+    ahead.clear();
+    return;
+  }
+  if (session) { armRelease(); void session.then((s) => topUp(s), () => {}); }
+}
+
+/** A token minted ahead for `videoId`, while it is still good. */
+export function heldPoToken(videoId: string): string | null {
+  const h = ahead.get(videoId);
+  if (!h) return null;
+  if (Date.now() < h.until) return h.token;
+  ahead.delete(videoId);
+  return null;
+}
+
+/** One held token failed: the rest are suspect too. */
+export function dropHeldPoTokens(why: string): void {
+  if (!ahead.size) return;
+  log(`[potoken] ${ahead.size} held tokens dropped: ${why}`);
+  ahead.clear();
+}
+
+export function dropHeldPoToken(videoId: string): void {
+  ahead.delete(videoId);
+}
+
+/** The memory level asks for library tokens too. */
+export function libraryTokensWanted(): boolean {
+  return memoryLevel() === "low";
 }

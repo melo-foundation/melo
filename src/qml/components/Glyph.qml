@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Shapes
 import QtQuick.Window
 import ".."
+import "glyphhint.js" as GlyphHint
 
 // The drawing of an icon, on its own: the paths of a named glyph at a size
 // in a colour. Icon draws itself with one, and its halo draws copies of one
@@ -44,55 +45,8 @@ Item {
     // A fill whose edges all sit on one grid step is pixel art: each step is a whole
     // number of device pixels, or its equal blocks round to unequal widths. Only
     // when that moves the size by 20% or less.
-    readonly property var grid: {
-        if (!spec.fill || p.length === 0 || p.some((s) => /[.e]/.test(s))) return null
-        const nums = p.join(" ").match(/-?\d+/g).map(Number)
-        const gcd = (a, b) => b ? gcd(b, a % b) : a
-        const unit = nums.reduce((a, v) => gcd(a, Math.abs(v - nums[0])), 0)
-        const step = unit * k * dpr, stepDev = Math.round(step)
-        return unit > 0 && stepDev > 0 && Math.abs(stepDev - step) <= 0.2 * step
-            ? { unit: unit, base: nums[0], stepDev: stepDev } : null
-    }
-    readonly property var hinted: hintPaths(p, k, size / 2 - vb / 2 * k, dpr, lineDev)
-    function hintPaths(paths, k, t, d, n) {
-        if (!paths || paths.length === 0) return null
-        // Rounded outward from the glyph's centre, so lines the same distance from it
-        // stay the same distance apart. A stroke's centre sits mid-pixel for an odd
-        // width and on a pixel edge otherwise; a fill's edges sit on pixel edges.
-        const c = size / 2 * d
-        const c0 = n % 2 ? Math.floor(c) + 0.5 : Math.round(c)
-        const gr = grid
-        const o = gr ? Math.round(c + (gr.base - vb / 2) * gr.stepDev / gr.unit) : 0
-        const snap = gr ? (v) => (o + (v - gr.base) * gr.stepDev / gr.unit) / d : (v) => {
-            const off = (v * k + t) * d - c
-            return (c0 + Math.sign(off) * Math.round(Math.abs(off))) / d
-        }
-        const out = []
-        for (const path of paths) {
-            const tok = path.match(/[A-Za-z]|-?\d*\.?\d+(?:e-?\d+)?/g)
-            if (!tok) return null
-            let cmd = "", x = 0, y = 0, sx = 0, sy = 0, s = ""
-            for (let i = 0; i < tok.length;) {
-                if (/[A-Za-z]/.test(tok[i])) cmd = tok[i++]
-                if (cmd === "Z") {
-                    if (i < tok.length && !/[A-Za-z]/.test(tok[i])) return null
-                    s += "Z"; x = sx; y = sy; continue
-                }
-                let nx = x, ny = y
-                if (cmd === "M" || cmd === "L") { nx = +tok[i++]; ny = +tok[i++] }
-                else if (cmd === "H") nx = +tok[i++]
-                else if (cmd === "V") ny = +tok[i++]
-                else return null
-                if (isNaN(nx) || isNaN(ny)) return null
-                if (cmd === "L" && nx !== x && ny !== y) return null   // diagonal
-                s += (cmd === "M" ? "M" : "L") + snap(nx) + " " + snap(ny)
-                if (cmd === "M") { sx = nx; sy = ny; cmd = "L" }
-                x = nx; y = ny
-            }
-            out.push(s)
-        }
-        return out
-    }
+    readonly property var grid: GlyphHint.grid(!!spec.fill, p, k, dpr)
+    readonly property var hinted: GlyphHint.hint(p, k, size / 2 - vb / 2 * k, dpr, lineDev, size, vb, grid)
     readonly property var drawn: hinted ?? p
     // Pixel art lands on the screen's pixels too: where the glyph sits in the
     // window is read once a frame and its fraction of a device pixel taken off.

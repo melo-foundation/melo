@@ -20,10 +20,24 @@ public:
         : themes_(themes), settings_(settings), dir_(std::move(configDir)), bake_(std::move(bake)) {
         QObject::connect(themes_, &ThemeStore::settingsChanged, &ctx_, [this] { sync(); });
         QObject::connect(settings_, &SettingsStore::changed, &ctx_, [this] { sync(); });
+        // a look whose parts name palette roles follows the colours
+        QObject::connect(themes_, &ThemeStore::paletteChanged, &ctx_, [this] { sync(); });
+    }
+    // a role's entry in the worn palette, else the nearest role above it that has one
+    QJsonValue entryOf(const QString& role) const {
+        const QVariantMap pal = themes_->palette();
+        const QVariantMap up = themes_->nodeParents();
+        QString r = role;
+        for (int i = 0; i < 32 && !r.isEmpty(); ++i) {
+            if (pal.contains(r) && pal.value(r).isValid()) return QJsonValue::fromVariant(pal.value(r));
+            r = up.value(r).toString();
+        }
+        return {};
     }
     QJsonObject sync() {
         QJsonObject r = SplashChoice::record(
-            QJsonObject::fromVariantMap(themes_->settings().value(QStringLiteral("splash")).toMap()),
+            SplashChoice::withRoles(QJsonObject::fromVariantMap(themes_->settings().value(QStringLiteral("splash")).toMap()),
+                                    [this](const QString& role) { return entryOf(role); }),
             settings_->uiGet(QString::fromLatin1(SplashChoice::kSettingKey)).toString(), SplashChoice::stillsDir());
         // the theme's startup sound, for the next start to ready before the theme engine loads
         r[QStringLiteral("sound")] = SplashChoice::localFile(

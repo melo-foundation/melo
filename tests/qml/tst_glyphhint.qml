@@ -17,6 +17,9 @@ Rectangle {
     Glyph { id: eq; x: 4; y: 4; name: "eq"; size: 16; color: "black"; glyphs: top.table }
     Glyph { id: queue; x: 30; y: 4; name: "queue"; size: 16; color: "black"; glyphs: top.table }
     Glyph { id: close; x: 56; y: 4; name: "close"; size: 16; color: "black"; glyphs: top.table }
+    // the same glyph again, and at another size: off screen, for the shared snapping
+    Glyph { id: eq2; visible: false; name: "eq"; size: 16; color: "red"; glyphs: top.table }
+    Glyph { id: eqBig; visible: false; name: "eq"; size: 24; color: "black"; glyphs: top.table }
 
     TestCase {
         name: "GlyphHint"
@@ -26,6 +29,13 @@ Rectangle {
             compare(close.hinted, null)
             verify(eq.hinted !== null)
             verify(queue.hinted !== null)
+        }
+
+        // one snapping per glyph, size and screen: a second instance reads the first's
+        function test_the_same_glyph_shares_its_snapping() {
+            verify(eq2.hinted === eq.hinted)
+            verify(eqBig.hinted !== null && eqBig.hinted !== eq.hinted)
+            verify(JSON.stringify(eqBig.hinted) !== JSON.stringify(eq.hinted))
         }
 
         // the middle row of a 1 px line crosses no half-covered pixel

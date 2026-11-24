@@ -2,11 +2,12 @@ import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from "vite
 import { mkdtempSync, cpSync, rmSync, writeFileSync, mkdirSync, symlinkSync, readFileSync, chmodSync } from "fs";
 import { tmpdir } from "os";
 import { join, resolve } from "path";
+import { pathToFileURL, fileURLToPath } from "url";
 import { execSync } from "child_process";
 import { initPlugins, listPlugins, setPluginEnabled, setPluginGrants, pluginSearch,
          pluginResolveStream, dispatchPlayerEvent, sourceList, restartPlugin,
          rescanPlugins, restartAll, pluginSettingFiles, _resetForTests, CHANGED_WARNING,
-         BOX_ERROR, netFlag } from "./manager";
+         BOX_ERROR, netFlag, checkStreamUrl, within } from "./manager";
 import type { PluginGrants } from "./permissions";
 
 const HOST = resolve(__dirname, "../../dist/melo-plugin-host.mjs");
@@ -615,8 +616,41 @@ describe("plugin stream urls", () => {
     expect(await pluginResolveStream("echo", "https://cdn.example.com/a.opus?sig=1"))
       .toEqual({ url: "https://cdn.example.com/a.opus?sig=1", duration: 5 });
     expect((await pluginResolveStream("echo", "http://93.184.216.34/a.mp3")).url).toBe("http://93.184.216.34/a.mp3");
-    const inside = "file://" + join(dir, "assets", "a.wav");
-    expect((await pluginResolveStream("echo", inside)).url).toBe(inside);
+    const inside = pathToFileURL(join(dir, "assets", "a.wav")).href;
+    // Windows spells the same file more than one way (%7E or ~): compare the file
+    expect(fileURLToPath((await pluginResolveStream("echo", inside)).url)).toBe(fileURLToPath(inside));
+  });
+
+  it("compares paths without case on Windows only", () => {
+    expect(within("/nowhere/Plugins/x/a.wav", "/nowhere/plugins/x", true)).toBe(true);
+    expect(within("/nowhere/Plugins/x/a.wav", "/nowhere/plugins/x", false)).toBe(false);
+    expect(within("/nowhere/plugins/xy/a.wav", "/nowhere/plugins/x", true)).toBe(false);
+  });
+
+  it.skipIf(process.platform === "win32")("matches a file not yet there under another spelling of its folder", () => {
+    const real = join(root, "real");
+    mkdirSync(real);
+    symlinkSync(real, join(root, "alias"));
+    expect(within(join(root, "alias", "missing.opus"), real)).toBe(true);
+    expect(within(join(root, "alias", "..", "missing.opus"), real)).toBe(false);
+  });
+
+  it("reads a file url the way the platform spells its paths", async () => {
+    const dir = join(root, "plugins", "echo");
+    mkdirSync(join(dir, "assets"), { recursive: true });
+    writeFileSync(join(dir, "assets", "a.wav"), "");
+    const url = pathToFileURL(join(dir, "assets", "a.wav")).href;
+    const file = fileURLToPath(url);
+    expect(fileURLToPath(await checkStreamUrl(url, [dir]))).toBe(file);
+    // ".." is folded by the URL parser before the check
+    await expect(checkStreamUrl(pathToFileURL(dir).href + "/../../outside.wav", [dir])).rejects.toThrow(/outside/);
+    if (process.platform === "win32") {
+      // drive letter in either case, backslashes, and file://C:\ without the third slash
+      expect(await checkStreamUrl(url.replace(/^file:\/\/\/([A-Z]):/, (_m, d) => `file:///${d.toLowerCase()}:`), [dir]))
+        .toMatch(/^file:\/\/\//);
+      expect(fileURLToPath(await checkStreamUrl("file://" + join(dir, "assets", "a.wav"), [dir]))).toBe(file);
+      await expect(checkStreamUrl(url.replace("/assets/", "/assets%5C..%5C..%5C"), [dir])).rejects.toThrow(/cannot open/);
+    }
   });
 
   it.each(["rtsp://cam.example.com/x", "smb://nas/share/a.mp3", "concat:a|b", "data:audio/wav,x",
@@ -726,7 +760,8 @@ describe("plugin capabilities", () => {
   });
 });
 
-describe("the plugin box", () => {
+// the Linux launcher's contract; Windows: box-win.test.ts and tests/pluginbox
+describe.skipIf(process.platform === "win32")("the plugin box", () => {
   const bootWith = (box: string) =>
     initPlugins({ pluginsDir: join(root, "plugins"), pluginDataRoot: join(root, "plugin-data"),
                   box, hostPath: HOST, enabled: { sample: true }, grants: {}, onChanged: () => {} });

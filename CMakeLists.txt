@@ -411,13 +411,21 @@ add_custom_command(
 add_custom_target(melo_sidecar ALL DEPENDS ${MELO_SIDECAR_OUT})
 add_dependencies(melo melo_sidecar)
 
-# The plugin sandbox launcher: every plugin process starts inside it on Linux.
+# The plugin sandbox launcher: every plugin process starts inside it on Linux and Windows.
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64)$")
     add_executable(melo-plugin-box src/plugin-box/melo-plugin-box.c)
     target_compile_options(melo-plugin-box PRIVATE -Wall -Wextra)
     add_dependencies(melo melo-plugin-box)
     target_compile_definitions(melo PRIVATE MELO_DEV_PLUGIN_BOX="$<TARGET_FILE:melo-plugin-box>")
     install(TARGETS melo-plugin-box RUNTIME DESTINATION libexec/melo)
+elseif(WIN32)
+    # Windows: an AppContainer with no capabilities around the plugin's node.exe
+    add_executable(melo-plugin-box src/plugin-box/melo-plugin-box-win.c)
+    target_compile_definitions(melo-plugin-box PRIVATE UNICODE _UNICODE)
+    target_link_libraries(melo-plugin-box PRIVATE userenv advapi32 shell32 ole32 uuid)
+    set_target_properties(melo-plugin-box PROPERTIES MSVC_RUNTIME_LIBRARY MultiThreaded)
+    add_dependencies(melo_exe melo-plugin-box)   # the package job builds melo_exe only
+    target_compile_definitions(melo PRIVATE MELO_DEV_PLUGIN_BOX="$<TARGET_FILE:melo-plugin-box>")
 endif()
 
 target_compile_definitions(melo PRIVATE

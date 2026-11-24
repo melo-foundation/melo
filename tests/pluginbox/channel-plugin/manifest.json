@@ -1,0 +1,9 @@
+{
+  "id": "melo-box-channel",
+  "name": "Box channel fixture",
+  "version": "1.0.0",
+  "apiVersion": 1,
+  "entry": { "sidecar": "main.mjs" },
+  "capabilities": [],
+  "permissions": { "network": ["127.0.0.1"] }
+}

@@ -808,7 +808,7 @@ This section covers `entry.sidecar` only. For `ui` QML see
 [What containment does not stop](#what-containment-does-not-stop).
 
 Each plugin runs as a separate Node process launched with `--permission`.
-On Linux that process starts inside `melo-plugin-box`:
+On Linux and Windows that process starts inside `melo-plugin-box`:
 
 - **Enforced by Node:** read access to the plugin folder, its data dir and
   melo's plugin host folder; write access to the data dir only; no child
@@ -819,6 +819,11 @@ On Linux that process starts inside `melo-plugin-box`:
 - **Files on Linux 5.13 and later (Landlock):** read access to the plugin
   folder, melo's plugin host folder, Node's install and the system libraries;
   write access to the data dir only.
+- **Enforced by Windows (`melo-plugin-box.exe`, an AppContainer):** no network
+  of its own (`rawNetwork`: the internet only, never loopback or the local
+  network), no named pipes, no other process, no child process; files: read
+  access to the plugin folder and melo's plugin host folder, write access to
+  the data dir only.
 - **When the box cannot apply:** the plugin does not start and its row shows
   `Plugin sandbox unavailable`.
 - **Environment:** `LANG`, `LC_ALL`, `LC_CTYPE`, `LC_MESSAGES` and `TZ` only
@@ -839,8 +844,9 @@ On Linux that process starts inside `melo-plugin-box`:
   subpaths. Any other builtin throws `melo: <module> is not available to this plugin`.
 - **Limit on Linux:** a plugin granted `rawNetwork` reaches any host over TCP
   and UDP.
-- **Limit on Windows and macOS:** the plugin process has network access of its
-  own. A plugin granted `rawNetwork`, one that builds a connection from Node's
+- **Limit on Windows:** a plugin granted `rawNetwork` reaches any internet host.
+- **Limit on macOS:** the plugin process has network access of its own. A
+  plugin granted `rawNetwork`, one that builds a connection from Node's
   internal HTTP client, or one exploiting a Node escape, is not contained.
   Review a plugin before you install it.
 
@@ -849,8 +855,9 @@ On Linux that process starts inside `melo-plugin-box`:
 A plugin without `rawNetwork` has no network of its own: every connection is a
 tunnel to the sidecar over the plugin process's inherited fd 3.
 
-- **Spawn:** `stdio: ["pipe", "pipe", "pipe", "pipe"]`; the child opens fd 3
-  with `new net.Socket({ fd: 3 })`. A `rawNetwork` plugin gets no fd 3.
+- **Spawn:** `stdio: ["pipe", "pipe", "pipe", "pipe"]`, and on Windows
+  `["pipe", "pipe", "pipe", "overlapped"]`; the child opens fd 3 with
+  `new net.Socket({ fd: 3 })`. A `rawNetwork` plugin gets no fd 3.
 - **Node 25 and later:** the host gets `--allow-net`, which that `net.Socket`
   needs under `--permission`.
 - **Frame:** `u32 stream`, `u8 type`, `u32 length` (all big-endian), then

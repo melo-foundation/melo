@@ -232,6 +232,10 @@ private:
     // the row that is playing.
     void resetShufflePool();
     void requestPrefetch();
+    // the playing track and what follows it, for the sidecar to mint PO tokens ahead
+    void sendTokensAhead();
+    QTimer tokensAheadTimer_;
+    QJsonObject tokensAheadSent_;
     void pushHistory();                                         // last 5
     void appendRadioTrackThen(std::function<void(bool)> cont);
     void startWatchtime(const QString& videoId, double duration);

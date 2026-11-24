@@ -70,6 +70,7 @@ Copy-Item "$GstRoot\libexec\gstreamer-1.0\gst-plugin-scanner.exe" $App
 # Node + sidecar; jsdom reads data files beside its package, so it ships unbundled
 $node = (Get-Command node).Source
 Copy-Item $node "$App\node.exe"
+Copy-Item "$Build\melo-plugin-box.exe" $App
 $nodeLicense = Join-Path (Split-Path $node) "LICENSE"
 if (-not (Test-Path $nodeLicense)) { throw "no LICENSE beside $node" }
 Copy-Item $nodeLicense "$App\node-LICENSE"

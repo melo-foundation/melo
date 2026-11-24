@@ -1,5 +1,6 @@
 #pragma once
 #include <QCryptographicHash>
+#include <functional>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -66,6 +67,28 @@ inline QSize sizeOf(const QJsonValue& v) {
 }
 inline bool deviceUnit(const QJsonValue& v) { return v.toObject().value(QLatin1String("unit")).toString() == QLatin1String("device"); }
 inline bool actualSize(const QJsonValue& v) { return v.toString() == QLatin1String("actual"); }
+
+// A look's part may name a palette role, { "role": "<role>" }, as a window frame band
+// does: written out as that role's entry, so the splash process needs no palette.
+inline QJsonObject withRoles(const QJsonObject& splash, const std::function<QJsonValue(const QString&)>& entryOf) {
+    const QJsonValue look = splash.value(QLatin1String("look"));
+    if (!look.isObject()) return splash;
+    QJsonObject l = look.toObject();
+    QJsonObject parts = l.value(QLatin1String("parts")).toObject();
+    bool any = false;
+    for (auto it = parts.begin(); it != parts.end(); ++it) {
+        const QString role = it.value().toObject().value(QLatin1String("role")).toString();
+        if (role.isEmpty()) continue;
+        const QJsonValue e = entryOf(role);
+        it.value() = e.isUndefined() || e.isNull() ? QJsonValue(QStringLiteral("#ffffff")) : e;
+        any = true;
+    }
+    if (!any) return splash;
+    l[QLatin1String("parts")] = parts;
+    QJsonObject out = splash;
+    out[QLatin1String("look")] = l;
+    return out;
+}
 
 // The record for the worn theme's `splash` setting under the Splash choice.
 inline QJsonObject record(const QJsonObject& splash, const QString& choice, const QString& stills) {

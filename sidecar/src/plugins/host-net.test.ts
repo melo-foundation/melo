@@ -51,7 +51,7 @@ async function probe(body: string, network: string[] = ["127.0.0.1"],
   const p = spawn(process.execPath, ["--permission", ...netFlag(),
     `--allow-fs-read=${fsAllowGlob(dir)}`, `--allow-fs-read=${fsAllowGlob(dataDir)}`,
     `--allow-fs-read=${fsAllowGlob(dist)}`, `--allow-fs-write=${fsAllowGlob(dataDir)}`,
-    HOST, dir, dataDir, JSON.stringify(grants)], { stdio: ["pipe", "pipe", "pipe", grants.rawNetwork ? "ignore" : "pipe"] });
+    HOST, dir, dataDir, JSON.stringify(grants)], { stdio: ["pipe", "pipe", "pipe", grants.rawNetwork ? "ignore" : process.platform === "win32" ? "overlapped" : "pipe"] });
   procs.push(p);
   if (!grants.rawNetwork) serveChannel(p.stdio[3] as any, { network });
   p.stdin!.write(JSON.stringify({ jsonrpc: "2.0", method: "settings", params: { values: {} } }) + "\n");

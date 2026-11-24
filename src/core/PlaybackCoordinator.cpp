@@ -39,6 +39,19 @@ PlaybackCoordinator::PlaybackCoordinator(AudioEngine* engine, SidecarService* si
     connect(engine_, &AudioEngine::trackEnded, this, &PlaybackCoordinator::onEngineEnded);
     // a mixer app moved the stream: the slider follows, the engine already has it
     connect(engine_, &AudioEngine::volumeChangedOutside, state_, &PlayerState::setVolume);
+    // queue edits come in bursts: one list a second at most
+    tokensAheadTimer_.setSingleShot(true);
+    tokensAheadTimer_.setInterval(1000);
+    connect(&tokensAheadTimer_, &QTimer::timeout, this, &PlaybackCoordinator::sendTokensAhead);
+    connect(queue_, &QAbstractItemModel::rowsInserted, &tokensAheadTimer_, [this] { tokensAheadTimer_.start(); });
+    connect(queue_, &QAbstractItemModel::rowsRemoved, &tokensAheadTimer_, [this] { tokensAheadTimer_.start(); });
+    connect(queue_, &QAbstractItemModel::rowsMoved, &tokensAheadTimer_, [this] { tokensAheadTimer_.start(); });
+    connect(queue_, &QAbstractItemModel::modelReset, &tokensAheadTimer_, [this] { tokensAheadTimer_.start(); });
+    connect(queue_, &QueueModel::currentIndexChanged, &tokensAheadTimer_, [this] { tokensAheadTimer_.start(); });
+    connect(state_, &PlayerState::shuffleChanged, &tokensAheadTimer_, [this] { tokensAheadTimer_.start(); });
+    connect(state_, &PlayerState::repeatChanged, &tokensAheadTimer_, [this] { tokensAheadTimer_.start(); });
+    connect(state_, &PlayerState::trackChanged, &tokensAheadTimer_, [this] { tokensAheadTimer_.start(); });
+    connect(settings_, &SettingsStore::changed, &tokensAheadTimer_, [this] { tokensAheadTimer_.start(); });
     // the relay speaks before it closes the socket; 500 ms covers its word landing after the end
     endHold_.setSingleShot(true);
     endHold_.setInterval(500);
@@ -1636,4 +1649,36 @@ void PlaybackCoordinator::flushWatchtime() {   // final report for previous trac
     cpn_.clear();
     watchtimeVideoId_.clear();
     lastReportedTime_ = 0;
+}
+
+// The next 50 in play order; under shuffle, where the next draw is unknown, the
+// whole queue up to 200 rows. Minting a token is local and ~0.2 ms.
+void PlaybackCoordinator::sendTokensAhead() {
+    const QList<Track>& rows = queue_->tracks();
+    const int n = int(rows.size());
+    const int cur = queue_->currentIndex();
+    const bool shuffle = state_->shuffle();
+    const int cap = shuffle ? 201 : 51;
+    QJsonArray ids;
+    QSet<QString> seen;
+    const auto add = [&](const Track& t) {
+        const QString y = ytIdOf(t);
+        if (y.isEmpty() || seen.contains(y)) return;
+        seen.insert(y);
+        ids.append(y);
+    };
+    const QString current = state_->hasTrack() ? ytIdOf(state_->currentTrack()) : QString();
+    if (state_->hasTrack()) add(state_->currentTrack());
+    if (shuffle) {
+        for (int i = 0; i < n && ids.size() < cap; ++i) add(rows[i]);
+    } else {
+        for (int i = cur + 1; i < n && ids.size() < cap; ++i) add(rows[i]);
+        if (state_->repeat() == PlayerState::RepeatAll)
+            for (int i = 0; i < std::min(cur, n) && ids.size() < cap; ++i) add(rows[i]);
+    }
+    const QJsonObject params{{"ids", ids}, {"current", current},
+                             {"memory", settings_->uiGet(QStringLiteral("memory"), QStringLiteral("smooth")).toString()}};
+    if (params == tokensAheadSent_) return;
+    tokensAheadSent_ = params;
+    sidecar_->call(QStringLiteral("potoken/ahead"), params);
 }

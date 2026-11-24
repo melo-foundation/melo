@@ -29,7 +29,7 @@ import { AUDIO_FORMAT, UNPACK_FAILED, unpackFailedMessage } from "./ytdlp-proc";
 import { relayUrl } from "./stream-relay";
 import { looksStale, newerNightly, updateOnEvidence, ytdlp, ytdlpChannel } from "./ytdlp";
 import { notify, RpcError } from "./rpc";
-import { mintPoToken, poTokenSession, type PoToken } from "./potoken";
+import { mintPoToken, poTokenSession, heldPoToken, dropHeldPoToken, dropHeldPoTokens, type PoToken } from "./potoken";
 import { noteFast } from "./stream-stats";
 import { isStillAtHeight, isStillFormat, pickVideoFormat, videoCacheKey, type VideoCodec } from "./video-formats";
 import { noteClientVersion } from "./client-version";
@@ -120,6 +120,7 @@ export function resolveIdentities(s: SettingsV2): Identity[] {
 /** Drop the sessions so the next request builds them from the current cookies. */
 export function resetSession(): void {
   sessions.clear();
+  dropHeldPoTokens("session reset");
 }
 
 // locale is part of the session identity: a stale session would keep serving
@@ -247,6 +248,84 @@ async function playableInfo(
   return { why: `playability ${why.join(", ")}`, ...(region ? { region } : {}) };
 }
 
+export interface PlayerTracking {
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  tracking: any;
+  lengthSeconds: string;
+  channelId: string;
+  clientName: string;
+  clientVersion: string;
+}
+
+/** The visitor id inside a visitorData (field 1 of its protobuf), "" when it has none. */
+export function visitorId(visitorData: string): string {
+  try {
+    const b = Buffer.from(decodeURIComponent(visitorData), "base64url");
+    return b[0] === 0x0a && b[1] > 0 && b.length >= 2 + b[1] ? b.subarray(2, 2 + b[1]).toString("latin1") : "";
+  } catch { return ""; }
+}
+
+// One session at a time, per identity and visitor: tracking URLs are issued to the visitor that asks.
+let trackSessionKey = "";
+let trackSessionP: Promise<Innertube> | null = null;
+
+function trackSession([source, browser, profile]: Identity, visitorData: string): Promise<Innertube> {
+  const key = `${source}:${browser}:${profile}:${visitorId(visitorData) || visitorData}`;
+  if (trackSessionP && trackSessionKey === key) return trackSessionP;
+  const p = (async () => {
+    const { Innertube, UniversalCache, Platform } = await import("youtubei.js");
+    installEvalShim(Platform);
+    let cookie: string | undefined;
+    try { cookie = sessionCookie(await resolveCookies(source, browser, profile)); } catch { /* anonymous */ }
+    const pot = await poTokenSession();
+    const { hl, gl } = localePref();
+    return Innertube.create({
+      cache: new UniversalCache(true, join(dataDir(), "yjs-cache")),
+      cookie, lang: hl, location: gl, visitor_data: visitorData,
+      ...(pot ? { po_token: await pot.mint(visitorData) } : {}),
+    });
+  })();
+  p.catch(() => { if (trackSessionP === p) trackSessionP = null; });
+  trackSessionKey = key;
+  trackSessionP = p;
+  return p;
+}
+
+/** playbackTracking from the player endpoint, asked as the visitor the play is reported for.
+ *  A guest watch page walls most music ("not a bot"); this player answers. */
+export async function playerTracking(
+  videoId: string, visitorData: string, source: CookieSource, browser: string, profile: string,
+): Promise<PlayerTracking | null> {
+  if (!FAST_STREAMS) return null;
+  const yt = visitorData ? await trackSession([source, browser, profile], visitorData) : await getSessionFor([source, browser, profile]);
+  const { Constants } = await import("youtubei.js");
+  for (const client of FAST_CLIENTS) {
+    try {
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const r: any = await yt.actions.execute("/player", {
+        videoId, client, racyCheckOk: true, contentCheckOk: true, parse: false,
+        // without the ad context the player walls a guest ("not a bot")
+        playbackContext: { adPlaybackContext: { pyv: true }, contentPlaybackContext: {
+          vis: 0, splay: false, lactMilliseconds: "-1", signatureTimestamp: yt.session.player?.signature_timestamp,
+        } },
+      });
+      const d = r?.data;
+      if (d?.playabilityStatus?.status !== "OK" || !d?.playbackTracking) continue;
+      const c = Constants.CLIENTS[client];
+      return {
+        tracking: d.playbackTracking,
+        lengthSeconds: String(d.videoDetails?.lengthSeconds ?? ""),
+        channelId: String(d.videoDetails?.channelId ?? ""),
+        clientName: c.NAME,
+        clientVersion: c.VERSION,
+      };
+    } catch (e) {
+      console.error(`[streams] ${client} player for tracking failed: ${String(e).split("\n")[0]}`);
+    }
+  }
+  return null;
+}
+
 /** Swap the URL's session-bound `pot=` for one bound to this video. */
 export function withVideoPot(url: string, token: string): string {
   const stripped = url.replace(/([?&])pot=[^&]*/, "$1");
@@ -274,8 +353,10 @@ async function innertubeStream(
     declined.why = why;
     return null;
   };
-  const pot = await poTokenSession();
-  if (!pot) return decline("no PO token session");   // every URL would be walled
+  // a token minted ahead needs no session: a released worker stays released
+  const held = heldPoToken(videoId);
+  const pot = held ? null : await poTokenSession();
+  if (!held && !pot) return decline("no PO token session");   // every URL would be walled
   const yt = await getSessionFor(id);
   const played = await playableInfo(yt, videoId, "streams");
   if ("why" in played) {
@@ -290,16 +371,27 @@ async function innertubeStream(
   const deciphered = await pick.decipher(yt.session.player);
   if (typeof deciphered !== "string" || !deciphered.startsWith("http"))
     return decline("decipher produced no url");
-  const url = withVideoPot(deciphered, await pot.mint(videoId));
+  let url = withVideoPot(deciphered, held ?? await pot!.mint(videoId));
 
   // Verify at the FAR END, not the start. A walled URL still serves its first
   // bytes happily, so a `bytes=0-1` probe passes on a
   // stream that dies a minute in.
   const clen = Number(/[?&]clen=(\d+)/.exec(url)?.[1] ?? 0);
   if (!clen) return decline("url carries no clen");
-  const probe = await fetch(url, { headers: { Range: `bytes=${clen - 1}-${clen - 1}` } })
-    .catch(() => null);
-  probe?.body?.cancel?.();
+  const tail = async (u: string) => {
+    const r = await fetch(u, { headers: { Range: `bytes=${clen - 1}-${clen - 1}` } }).catch(() => null);
+    r?.body?.cancel?.();
+    return r;
+  };
+  let probe = await tail(url);
+  if (held && probe?.status === 403) {
+    // refused: minted now on the same URL, never straight to yt-dlp
+    dropHeldPoTokens(`refused for ${videoId}`);
+    const fresh = await poTokenSession();
+    if (!fresh) return decline("held token refused; no PO token session");
+    url = withVideoPot(deciphered, await fresh.mint(videoId));
+    probe = await tail(url);
+  }
   if (!probe || probe.status !== 206) {
     return decline(`url walled (${probe?.status ?? "no response"})`);
   }
@@ -995,6 +1087,7 @@ async function toStreamResult(c: CachedStream): Promise<StreamResult> {
 
 /** Drop a cached URL — call when a stream 403s so the retry re-resolves. */
 export function invalidateStreamCache(videoId: string): void {
+  dropHeldPoToken(videoId);   // the retry mints afresh
   if (streamCache.delete(videoId)) console.error(`[streams] dropped dead URL for ${videoId}`);
 }
 

@@ -40,8 +40,8 @@ Item {
             compare(st.barOpacity, 1.0)
             tryVerify(() => st.barOpacity > 0.0 && st.barOpacity < 1.0, 1000,
                       "then dissolves")
-            // the bar aims at the TEXT's width, not the placeholder's and
-            // not the empty-text ~1px (the shrink-into-itself bug)
+            // the bar aims at the text's width, not the placeholder's and
+            // not the empty text's ~1px
             verify(Math.abs(st.morphPart.toW - st.implicitWidth) < 2,
                    "bar heads for text width: " + st.morphPart.toW + " vs " + st.implicitWidth)
             const morphPart = st.morphPart

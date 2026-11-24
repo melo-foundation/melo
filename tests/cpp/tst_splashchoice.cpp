@@ -45,6 +45,14 @@ private slots:
         put(themes() + "/named.json", QJsonDocument(theme("named", {{"splash", QJsonObject{{"look", "aurora"}}}})).toJson());
         put(themes() + "/own.json", QJsonDocument(theme("own", {{"splash", QJsonObject{{"look", look()}}}})).toJson());
         put(themes() + "/plain.json", QJsonDocument(theme("plain", {})).toJson());
+        // Theme colours: parts that name palette roles, worn under two palettes
+        const QJsonObject roles{{"look", QJsonObject{{"cut", true}, {"parts", QJsonObject{
+            {"tile", QJsonObject{{"role", "accent"}}}, {"wordmark", QJsonObject{{"role", "text"}}}}}}}};
+        for (const auto& [id, accent] : {std::pair<QString, QString>{"rolesa", "#ff0000"}, {"rolesb", "#00ff00"}}) {
+            QJsonObject t = theme(id, {{"splash", roles}});
+            t["palette"] = QJsonObject{{"window", "#101010"}, {"accent", accent}, {"text", "#eeeeee"}};
+            put(themes() + "/" + id + ".json", QJsonDocument(t).toJson());
+        }
         put(themes() + "/chime/chime.ogg", "OggS");
         put(themes() + "/chime.json", QJsonDocument(theme("chime", {{"startSound", QJsonObject{{"src", "chime.ogg"}}}})).toJson());
     }
@@ -164,6 +172,32 @@ private slots:
         // never over 80% of the screen
         QCOMPARE(SplashChoice::pictureSize(QSize(4000, 2000), QSize(1000, 1000)), QSize(800, 400));
         QCOMPARE(SplashChoice::pictureSize(QSize(), QSize(1000, 1000)), QSize(560, 200));
+    }
+
+    // Parts naming a role are written as the worn palette's entry: a palette change or a
+    // theme switch moves them, and the first frame with them
+    void roleNamedPartsFollowThePalette() {
+        const QJsonObject w = SplashChoice::withRoles(
+            {{"look", QJsonObject{{"parts", QJsonObject{{"tile", QJsonObject{{"role", "accent"}}}, {"glyph", "#123456"}}}}}},
+            [](const QString& r) { return r == "accent" ? QJsonValue("#abcdef") : QJsonValue(); });
+        QCOMPARE(w.value("look").toObject().value("parts").toObject().value("tile").toString(), QString("#abcdef"));
+        QCOMPARE(w.value("look").toObject().value("parts").toObject().value("glyph").toString(), QString("#123456"));
+        SidecarService sidecar;
+        SettingsStore settings(&sidecar);
+        ThemeStore store(&settings);
+        SplashSync sync(&store, &settings, dir_.path());
+        const auto tile = [this] { return SplashChoice::read(dir_.path()).value("look").toObject().value("parts").toObject().value("tile"); };
+        const auto still = [this] { return SplashChoice::read(dir_.path()).value("still").toString(); };
+        store.setActive("rolesa");
+        QCOMPARE(tile().toString(), QString("#ff0000"));
+        const QString a = still();
+        store.setActive("rolesb");
+        QCOMPARE(tile().toString(), QString("#00ff00"));
+        QVERIFY(still() != a);
+        // an edit to the role moves the splash with it
+        store.setPaletteColor("accent", "#0000ff");
+        QTRY_COMPARE(tile().toString().toLower(), QString("#0000ff"));
+        QCOMPARE(SplashChoice::read(dir_.path()).value("look").toObject().value("parts").toObject().value("wordmark").toString(), QString("#eeeeee"));
     }
 
     // The file follows the worn theme and the Splash setting, and asks for a theme

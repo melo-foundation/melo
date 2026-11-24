@@ -1,4 +1,5 @@
 #include <QtTest>
+#include <QElapsedTimer>
 #include <QQuickWindow>
 #include "WindowMask.h"
 
@@ -218,6 +219,32 @@ private slots:
         const QRegion m = r.win.mask();
         QVERIFY(m.contains(QPoint(5, 5)));
         QVERIFY(!m.contains(QPoint(35, 35)));
+    }
+    // a shape worn again reads its field from the memo: the same distances, and a new
+    // generation so the texture is uploaded again
+    void aShapeWornAgainReadsTheSameField() {
+        const QList<QPointF> at{{1, 1}, {3, 3}, {10, 150}, {200, 5}, {6, 6}, {12, 2}, {399, 299}, {390, 10}, {200, 150}};
+        const auto read = [&](WindowShapeItem* it) { QList<qreal> d; for (const QPointF& p : at) d << it->distanceAt(p.x(), p.y()); return d; };
+        Rig r(400, 300, corners("round", 24));
+        const QList<qreal> round = read(r.item);
+        const QSize size = r.item->fieldSize();
+        r.item->setSpec(corners("cut", 40));
+        const QList<qreal> cut = read(r.item);
+        QVERIFY(cut != round);
+        const int gen = r.item->generation();
+        QElapsedTimer t;
+        t.start();
+        r.item->setSpec(corners("round", 24));
+        qInfo("round corners again: %lld us", t.nsecsElapsed() / 1000);
+        QCOMPARE(read(r.item), round);
+        QCOMPARE(r.item->fieldSize(), size);
+        QVERIFY(r.item->generation() > gen);
+        // another window with the shape
+        Rig other(400, 300, corners("round", 24));
+        QCOMPARE(read(other.item), round);
+        // and the one between still reads its own
+        r.item->setSpec(corners("cut", 40));
+        QCOMPARE(read(r.item), cut);
     }
     void noShapeIsTheWholeWindow() {
         Rig r(200, 100, corners("square", 0));

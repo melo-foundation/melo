@@ -97,5 +97,9 @@ Root: HKCU; Subkey: "Software\Classes\AppUserModelId\MeloFoundation.melo"; Flags
 [Tasks]
 Name: "desktopicon"; Description: "Create a &desktop shortcut"; Flags: unchecked
 
+[UninstallRun]
+; the plugin box's grants on the user's files and its AppContainer profiles
+Filename: "{app}\app\melo-plugin-box.exe"; Parameters: "forget-all"; Flags: runhidden waituntilterminated; RunOnceId: "PluginBoxForget"
+
 [Run]
 Filename: "{app}\melo.exe"; Description: "Launch melo"; Flags: nowait postinstall skipifsilent

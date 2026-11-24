@@ -112,7 +112,7 @@ Item {
         if (morph) morphPart.toW = Math.max(1, Math.min(label.implicitWidth, root.width))
         morphPart.restart()
     }
-    // Low only: a refresh that rebuilds 80 bars at once takes 100 ms on 95 Dream
+    // Low only: a refresh that rebuilds 80 bars at once takes 100 ms on a heavily filled theme
     function release() {
         if (loading || !bar || barOpacity >= 0.01 || GridUi.memory !== "low") return
         everLoaded = false

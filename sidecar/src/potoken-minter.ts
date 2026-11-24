@@ -17,7 +17,7 @@ export interface Minter {
 
 /** Install the globals BotGuard's VM expects. Node 22 makes `navigator` a
  *  getter-only global, so Object.assign() throws — defineProperty each one. */
-function installDom(dom: { window: Record<string, unknown> }): void {
+function installDom(dom: { window: Record<string, unknown> }): Record<string, unknown> {
   const w = dom.window as Record<string, any>;
   const globals: Record<string, unknown> = {
     window: w, document: w.document, location: w.location, navigator: w.navigator,
@@ -25,10 +25,18 @@ function installDom(dom: { window: Record<string, unknown> }): void {
   for (const [k, v] of Object.entries(globals)) {
     Object.defineProperty(globalThis, k, { value: v, writable: true, configurable: true });
   }
+  return globals;
+}
+
+// globals a later session installed are its own: only this session's are taken away
+function uninstall(globals: Record<string, unknown>): void {
+  const g = globalThis as Record<string, unknown>;
+  for (const [k, v] of Object.entries(globals)) if (g[k] === v) delete g[k];
 }
 
 /** `page`: youtube.com's clientVersion, for noteClientVersion in the main thread. */
-export async function createMinter(cookie: string): Promise<{ visitorData: string; ttlSecs: number; minter: Minter; page: string }> {
+/** `dispose`: gives the DOM and the VM back to the collector (in process; a worker just ends). */
+export async function createMinter(cookie: string): Promise<{ visitorData: string; ttlSecs: number; minter: Minter; page: string; dispose(): void }> {
   const { JSDOM } = await import("jsdom");
   const { getChallenge, BotGuardClient } = await import("bgutils-js/botguard");
   const { WebPoMinter } = await import("bgutils-js/webpo");
@@ -42,8 +50,8 @@ export async function createMinter(cookie: string): Promise<{ visitorData: strin
   if (!m) throw new Error("no visitorData on youtube.com");
   const visitorData = JSON.parse(`"${m[1]}"`) as string;
 
-  installDom(new JSDOM("<!doctype html><html><body></body></html>",
-    { url: "https://www.youtube.com/" }) as never);
+  const dom = new JSDOM("<!doctype html><html><body></body></html>", { url: "https://www.youtube.com/" });
+  const globals = installDom(dom as never);
 
   const challenge = await getChallenge({
     requestKey: REQUEST_KEY,
@@ -52,6 +60,7 @@ export async function createMinter(cookie: string): Promise<{ visitorData: strin
   const js = challenge.interpreterJavascript?.privateDoNotAccessOrElseSafeScriptWrappedValue;
   if (!js) throw new Error("challenge carried no interpreter");
   new Function(js)();
+  if (challenge.globalName) globals[challenge.globalName] = (globalThis as Record<string, unknown>)[challenge.globalName];
 
   const client = await BotGuardClient.create({
     program: challenge.program,
@@ -75,5 +84,6 @@ export async function createMinter(cookie: string): Promise<{ visitorData: strin
   if (!integrityToken) throw new Error("no integrity token returned");
 
   const minter = await WebPoMinter.create({ integrityToken }, webPoSignalOutput as never);
-  return { visitorData, ttlSecs: ttlSecs ?? 0, minter, page };
+  const dispose = () => { uninstall(globals); dom.window.close(); };
+  return { visitorData, ttlSecs: ttlSecs ?? 0, minter, page, dispose };
 }

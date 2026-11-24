@@ -21,7 +21,8 @@ vi.mock("./guest-cookies", async (orig) => ({
 vi.mock("./ytdlp", () => ({ ytdlp: vi.fn(async () => { throw new Error("no yt-dlp in tests"); }),
                             looksStale: () => false, ytdlpChannel: () => "stable",
                             updateOnEvidence: async () => "skipped" }));
-vi.mock("./potoken", () => ({ poTokenSession: vi.fn(), mintPoToken: async () => null, warmPoTokenSession: () => {} }));
+vi.mock("./potoken", () => ({ poTokenSession: vi.fn(), mintPoToken: async () => null, warmPoTokenSession: () => {},
+  heldPoToken: () => null, dropHeldPoToken: () => {}, dropHeldPoTokens: () => {} }));
 vi.mock("./stream-relay", () => ({ relayUrl: async (raw: string) => raw }));
 
 import { parseMusicAlbum, parseMusicSearch, fetchMusicAlbum, knownMusicInfo, singlesInfo,

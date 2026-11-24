@@ -5,6 +5,7 @@
 #include <QBitmap>
 #include <QBuffer>
 #include <QFile>
+#include <QHashFunctions>
 #include <QPainter>
 #include <QRunnable>
 #include <QTimer>
@@ -474,6 +475,24 @@ void WindowShapeItem::setInput(bool on) {
     }
 }
 
+namespace {
+// Fields already measured, by what they were measured from: a theme switch back to a
+// shape seen before reads its field (a 600 px field is ~45 ms to measure). Matched
+// by every input and the coverage compared whole, at most 32 MB, the least recent dropped.
+struct FieldMemo {
+    size_t hash;
+    QImage cover;
+    qreal dpr;
+    bool out;
+    int X1, X2, Y1, Y2, M;
+    QImage field;
+    QSizeF box;
+    qsizetype bytes() const { return cover.sizeInBytes() + field.sizeInBytes(); }
+};
+QList<FieldMemo>& fieldMemo() { static QList<FieldMemo> m; return m; }
+constexpr qsizetype kFieldMemoBytes = 32 << 20;
+}   // namespace
+
 // The distance field of a coverage picture in logical pixels: distance to the
 // nearest pixel across the edge, less half a pixel. Outside the picture counts
 // as outside. `drawOutMiddle` extends the middle 128 px each way for a field
@@ -502,10 +521,25 @@ void WindowShapeItem::measureField(const QImage& src, qreal dpr, bool drawOutMid
         return oy < Y1 ? oy : oy < Y1 + M && Y2 > Y1 ? Y1 + qMin(Y2 - Y1 - 1, (oy - Y1) * (Y2 - Y1) / M)
                                                     : oy - (Y2 > Y1 ? M : 0) + (Y2 - Y1);
     };
+    const QImage cover = src.format() == QImage::Format_Alpha8 ? src : src.convertToFormat(QImage::Format_Alpha8);
+    // each row's pixels only: the padding past them is not set
+    size_t hash = qHashMulti(0, dpr, drawOutMiddle, X1, X2, Y1, Y2, M, W0, H0);
+    for (int y = 0; y < H0; ++y) hash = qHashBits(cover.constScanLine(y), size_t(W0), hash);
+    QList<FieldMemo>& memo = fieldMemo();
+    for (qsizetype i = 0; i < memo.size(); ++i) {
+        const FieldMemo& e = memo[i];
+        if (e.hash != hash || e.dpr != dpr || e.out != drawOutMiddle || e.X1 != X1 || e.X2 != X2
+            || e.Y1 != Y1 || e.Y2 != Y2 || e.M != M || e.cover != cover)
+            continue;
+        field_ = e.field;
+        fieldBox_ = e.box;
+        memo.move(i, 0);
+        ++generation_;
+        return;
+    }
     const int pw = EW + 2, ph = EH + 2;
     // the padding round the picture is outside: a site for the inside distance, not one for the outside
     std::vector<bool> in(size_t(pw) * ph, true), out(size_t(pw) * ph, false);
-    const QImage cover = src.format() == QImage::Format_Alpha8 ? src : src.convertToFormat(QImage::Format_Alpha8);
     for (int y = 0; y < EH; ++y) {
         const uchar* line = cover.constScanLine(qBound(0, srcY(y), H0 - 1));
         for (int x = 0; x < EW; ++x) {
@@ -527,6 +561,12 @@ void WindowShapeItem::measureField(const QImage& src, qreal dpr, bool drawOutMid
             const int packed = qBound(0, int(std::lround((logical + 32.0f) * 512.0f)), 65535);
             line[x] = quint16(packed);
         }
+    }
+    memo.prepend({hash, cover, dpr, drawOutMiddle, X1, X2, Y1, Y2, M, field_, fieldBox_});
+    qsizetype total = 0;
+    for (qsizetype i = 0; i < memo.size(); ++i) {
+        total += memo[i].bytes();
+        if (i > 0 && total > kFieldMemoBytes) { memo.resize(i); break; }
     }
     ++generation_;
 }

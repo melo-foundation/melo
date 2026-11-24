@@ -4,7 +4,7 @@
 // never affects the sidecar or other plugins.
 import { spawn, type ChildProcess } from "child_process";
 import { createHash } from "crypto";
-import { readdirSync, mkdirSync, readFileSync, lstatSync } from "fs";
+import { readdirSync, mkdirSync, readFileSync, lstatSync, realpathSync } from "fs";
 import { join, dirname, resolve, sep, basename } from "path";
 import { createInterface } from "readline";
 import { loadPluginDir, linkError, type LoadedPlugin } from "./manifest";
@@ -14,6 +14,7 @@ import { EMPTY_GRANTS, INTERCEPT_ACTIONS, fsAllowGlob, registrableDomain, storag
 import { GESTURE_IDS, type CommandDecl } from "./commands";
 import { log } from "../rpc";
 import { serveChannel, isPrivateAddress } from "./net-proxy";
+import { boxedCommand, pruneBoxes } from "./box-win";
 import { isIP } from "net";
 import { lookup } from "dns/promises";
 import { fileURLToPath } from "url";
@@ -210,6 +211,7 @@ export function initPlugins(opts: { pluginsDir: string; pluginDataRoot: string; 
     if (rt.enabled && !loaded.error) startEnabled(id, rt);
   }
   opts.saveGrants?.(opts.grants);
+  pruneRemovedBoxes();
 }
 
 function spawnPlugin(id: string): void {
@@ -258,13 +260,20 @@ function spawnPlugin(id: string): void {
      `--allow-fs-write=${fsAllowGlob(dataDir)}`,
      cfg.hostPath, rt.loaded.dir, dataDir, JSON.stringify(rt.grants)];
   // The box's Landlock rules mirror those flags, plus Node's own install.
-  const [cmd, args] = cfg.box === null ? [process.execPath, nodeArgs] : [cfg.box, [
+  const win = process.platform === "win32";
+  const { command: cmd, args } = cfg.box === null ? { command: process.execPath, args: nodeArgs }
+    // Windows: an AppContainer, granted the same folders
+    : win ? boxedCommand(cfg.box, id, { node: process.execPath, distDir, pluginDir: rt.loaded.dir, dataDir },
+                         rt.grants.rawNetwork, nodeArgs)
+    : { command: cfg.box, args: [
     ...(rt.grants.rawNetwork ? ["--raw-network"] : []),
     "--read", rt.loaded.dir, "--read", distDir, "--read", dirname(dirname(process.execPath)),
-    "--write", dataDir, "--", process.execPath, ...nodeArgs]];
-  // fd 3 is the network channel; a rawNetwork plugin makes its own connections
-  const p = spawn(cmd, args, { stdio: ["pipe", "pipe", "pipe", rt.grants.rawNetwork ? "ignore" : "pipe"],
-                               windowsHide: true, env: pluginEnv() });
+    "--write", dataDir, "--", process.execPath, ...nodeArgs] };
+  // fd 3 is the network channel; a rawNetwork plugin makes its own connections.
+  // Windows: overlapped, or the child's read blocks its own writes on the pipe
+  const channel = rt.grants.rawNetwork ? "ignore" : win ? "overlapped" : "pipe";
+  const p = spawn(cmd, args, { stdio: ["pipe", "pipe", "pipe", channel],
+                                           windowsHide: true, env: pluginEnv() });
   if (!rt.grants.rawNetwork && p.stdio[3]) {
     rt.closeChannel = serveChannel(p.stdio[3] as any, {
       network: rt.loaded.manifest.permissions?.network ?? [],
@@ -627,8 +636,16 @@ export function rescanPlugins(): PluginInfo[] {
   for (const [id, rt] of [...plugins]) {
     if (!seen.has(id)) { rt.enabled = false; rt.proc?.kill(); plugins.delete(id); }
   }
+  pruneRemovedBoxes();
   cfg.onChanged();
   return listPlugins();
+}
+
+// Windows: file grants and profiles of plugins no longer installed go
+function pruneRemovedBoxes(): void {
+  if (process.platform !== "win32" || !cfg?.box) return;
+  const ids = [...plugins.values()].map((rt) => rt.loaded.manifest?.id).filter((i): i is string => !!i);
+  pruneBoxes(cfg.box, ids, log);
 }
 
 function doRestart(id: string): void {
@@ -689,10 +706,24 @@ export async function pluginResolveStream(sourceId: string, trackId: string): Pr
   return out;
 }
 
-const within = (path: string, root: string) => {
-  const p = resolve(path), r = resolve(root);
-  return p === r || p.startsWith(r + sep);
-};
+// Compared as real paths: Windows paths differ in case, 8.3 short names and
+// drive-letter spelling for the same file, and a link would lead outside.
+// A missing file keeps its name under its nearest real ancestor.
+function realOrResolved(p: string): string {
+  let head = resolve(p), tail = "";
+  for (;;) {
+    try { return join(realpathSync.native(head), tail); } catch { /* not there yet */ }
+    const up = dirname(head);
+    if (up === head) return resolve(p);
+    tail = join(basename(head), tail);
+    head = up;
+  }
+}
+export function within(path: string, root: string, win = process.platform === "win32"): boolean {
+  let p = realOrResolved(path), r = realOrResolved(root);
+  if (win) { p = p.toLowerCase(); r = r.toLowerCase(); }
+  return p === r || p.startsWith(r.endsWith(sep) ? r : r + sep);
+}
 async function publicHost(host: string): Promise<boolean> {
   const h = host.replace(/^\[|\]$/g, "").toLowerCase();
   if (h === "localhost" || h.endsWith(".localhost")) return false;

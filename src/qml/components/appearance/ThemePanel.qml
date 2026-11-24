@@ -92,14 +92,27 @@ Flickable {
     function splashLabel() {
         const l = tp.splash.look
         if (typeof l === "string" && l.length) return l
-        if (l && typeof l === "object") return "Own look"
+        if (l && typeof l === "object") return tp.followsTheme ? "Theme colours" : "Custom"
         if (typeof tp.splash.image === "string" && tp.splash.image.length) return tp.fileName(tp.splash.image)
         return "melo's"
     }
-    // the lockup in the theme's own entries: they may move
+    // Custom: the lockup in a copy of the theme's entries now, each then the user's to change
     function colourLook() {
         const p = ThemeBackend.palette
         return { name: "theme", cut: true, parts: { tile: p.accent || "#3060ff", glyph: p.text || "#ffffff", wordmark: p.text || "#ffffff" } }
+    }
+    // Theme colours: the parts name palette roles and follow them
+    readonly property var themeParts: ({ tile: "accent", glyph: "text", wordmark: "text" })
+    function themeLook() {
+        const parts = {}
+        for (const k in tp.themeParts) parts[k] = { role: tp.themeParts[k] }
+        return { name: "theme", cut: true, parts: parts }
+    }
+    readonly property bool followsTheme: {
+        const l = tp.splash.look
+        if (!l || typeof l !== "object" || !l.parts || l.masks) return false
+        const ks = Object.keys(l.parts)
+        return ks.length > 0 && ks.every((k) => l.parts[k] && l.parts[k].role === tp.themeParts[k])
     }
     // an own look: its parts' entries and masks (SplashScene.qml)
     readonly property var ownLook: tp.splash.look && typeof tp.splash.look === "object" ? tp.splash.look : null
@@ -114,6 +127,8 @@ Flickable {
     }
     function partEntry(part) {
         const e = tp.ownLook && tp.ownLook.parts ? tp.ownLook.parts[part] : undefined
+        // a part naming a role draws that role's entry
+        if (e && typeof e === "object" && typeof e.role === "string") return (ThemeBackend.palette, Theme.entryOf(e.role))
         return e !== undefined ? e : part === "top" ? "#00000000" : "#ffffff"
     }
     function maskOf(part) {
@@ -134,7 +149,8 @@ Flickable {
     }
     function splashMenu(from) {
         const rows = [{ label: "melo's", check: tp.splashLabel() === "melo's", act: () => AppearanceDraft.setKey("splash", {}) },
-                      { label: "Theme colours", act: () => AppearanceDraft.setKey("splash", tp.sized({ look: tp.colourLook() })) }]
+                      { label: "Theme colours", check: tp.followsTheme, act: () => AppearanceDraft.setKey("splash", tp.sized({ look: tp.themeLook() })) },
+                      { label: "Custom", check: tp.ownLook !== null && !tp.followsTheme, act: () => AppearanceDraft.setKey("splash", tp.sized({ look: tp.colourLook() })) }]
         const named = typeof tp.splash.look === "string" ? tp.splash.look : ""
         if (named.length) rows.push({ label: "Copy of " + named, act: () => {
             const l = ThemeBackend.splashLook(named)

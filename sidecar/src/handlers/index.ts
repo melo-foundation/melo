@@ -5,6 +5,8 @@ import { installedBrowsers, pickBrowser } from "../browsers";
 import { browserAllowed, fallbackAfterRevoke, revokedBy } from "../browser-access";
 import * as it from "../innertube";
 import * as st from "../streams";
+import { memoryLevelChanged } from "../potoken";
+import { refreshTokensAhead } from "../tokens-ahead";
 import * as lib from "../library";
 import * as meta from "../metadata";
 import { enrichTrack, splitMusicExtras } from "../tagging";
@@ -487,6 +489,7 @@ export function registerHandlers(): void {
       notify("subs/changed", {});   // another identity, another list
     }
     if (patch && "discordStatus" in patch) discord.setEnabled(saved.discordStatus === true);
+    if (patch?.ui && "memory" in patch.ui) { memoryLevelChanged(); refreshTokensAhead(); }
     return saved;
   });
 

@@ -1,0 +1,9 @@
+{
+  "id": "melo-box-hostile",
+  "name": "Box fixture",
+  "version": "1.0.0",
+  "apiVersion": 1,
+  "entry": { "sidecar": "main.mjs" },
+  "capabilities": [],
+  "permissions": { "rawNetwork": true }
+}

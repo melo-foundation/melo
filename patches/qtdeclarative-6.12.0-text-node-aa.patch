@@ -1,0 +1,119 @@
+QSGDistanceFieldGlyphNode: a recycled node keeps the context's antialiasing
+
+recycle() reset the antialiasing mode to gray, and a node taken back from a
+text node's recycle bin is not given the scene graph context's preferred mode
+again (only createGlyphNode() sets it). So a Text whose layout was rebuilt
+drew with gray antialiasing instead of subpixel, depending on whether its
+glyph nodes were new or recycled. The node now remembers the mode it was
+created with and returns to it.
+
+Written for melo by melo-foundation, 2026-11-17. Not upstream.
+
+diff --git a/src/quick/scenegraph/qsgdistancefieldglyphnode.cpp b/src/quick/scenegraph/qsgdistancefieldglyphnode.cpp
+index e695c4e0..1e030765 100644
+--- a/src/quick/scenegraph/qsgdistancefieldglyphnode.cpp
++++ b/src/quick/scenegraph/qsgdistancefieldglyphnode.cpp
+@@ -22,6 +22,7 @@ QSGDistanceFieldGlyphNode::QSGDistanceFieldGlyphNode(QSGRenderContext *context)
+     , m_geometry(QSGGeometry::defaultAttributes_TexturedPoint2D(), 0)
+     , m_style(QQuickText::Normal)
+     , m_antialiasingMode(GrayAntialiasing)
++    , m_contextAntialiasingMode(GrayAntialiasing)
+     , m_texture(nullptr)
+     , m_renderTypeQuality(-1)
+     , m_dirtyGeometry(false)
+@@ -67,7 +68,7 @@ void QSGDistanceFieldGlyphNode::recycle()
+     m_glyphs = QGlyphRun{};
+     m_geometry.allocate(0, 0); // Shrink
+     m_style = QQuickText::Normal;
+-    m_antialiasingMode = GrayAntialiasing;
++    m_antialiasingMode = m_contextAntialiasingMode;
+     m_boundingRect = QRectF{};
+     m_renderTypeQuality = -1;
+     m_dirtyGeometry = true;
+@@ -95,6 +96,11 @@ void QSGDistanceFieldGlyphNode::setRenderTypeQuality(int renderTypeQuality)
+ 
+ void QSGDistanceFieldGlyphNode::setPreferredAntialiasingMode(AntialiasingMode mode)
+ {
++    // The first call is the scene graph context's, from createGlyphNode()
++    if (!m_contextAntialiasingModeSet) {
++        m_contextAntialiasingMode = mode;
++        m_contextAntialiasingModeSet = true;
++    }
+     if (mode == m_antialiasingMode)
+         return;
+     m_antialiasingMode = mode;
+diff --git a/src/quick/scenegraph/qsgdistancefieldglyphnode_p.h b/src/quick/scenegraph/qsgdistancefieldglyphnode_p.h
+index 471027a8..d3948655 100644
+--- a/src/quick/scenegraph/qsgdistancefieldglyphnode_p.h
++++ b/src/quick/scenegraph/qsgdistancefieldglyphnode_p.h
+@@ -76,6 +76,10 @@ private:
+     QQuickText::TextStyle m_style;
+     QColor m_styleColor;
+     AntialiasingMode m_antialiasingMode;
++    // the mode the scene graph context asked for when the node was created: a node
++    // taken from a text node's recycle bin goes back to it, not to gray
++    AntialiasingMode m_contextAntialiasingMode;
++    bool m_contextAntialiasingModeSet = false;
+     QRectF m_boundingRect;
+     const QSGDistanceFieldGlyphCache::Texture *m_texture;
+     int m_renderTypeQuality;
+diff --git a/tests/auto/quick/qquicktext/tst_qquicktext.cpp b/tests/auto/quick/qquicktext/tst_qquicktext.cpp
+index 81ae1352..3f533586 100644
+--- a/tests/auto/quick/qquicktext/tst_qquicktext.cpp
++++ b/tests/auto/quick/qquicktext/tst_qquicktext.cpp
+@@ -119,6 +119,7 @@ private slots:
+     void largeTextObservesViewport();
+     void largeTextInDelayedLoader();
+     void lineLaidOut();
++    void recycledGlyphNodeKeepsAntialiasing();
+     void lineLaidOutRelayout();
+     void lineLaidOutFontUpdate();
+     void lineLaidOutHAlign();
+@@ -5635,4 +5636,47 @@ QT_END_NAMESPACE
+ 
+ QTEST_MAIN(tst_qquicktext)
+ 
++static QList<QSGMaterialType *> glyphMaterialTypes(QQuickItem *item)
++{
++    QList<QSGMaterialType *> types;
++    std::function<void(QSGNode *)> walk = [&](QSGNode *n) {
++        if (n->type() == QSGNode::GeometryNodeType) {
++            if (QSGMaterial *m = static_cast<QSGGeometryNode *>(n)->activeMaterial())
++                types.append(m->type());
++        }
++        for (QSGNode *c = n->firstChild(); c; c = c->nextSibling())
++            walk(c);
++    };
++    if (QSGNode *n = QQuickItemPrivate::get(item)->paintNode)
++        walk(n);
++    return types;
++}
++
++// A glyph node taken from the text node's recycle bin keeps the antialiasing the scene
++// graph context chose; it came back gray, so a text set twice lost subpixel antialiasing.
++void tst_qquicktext::recycledGlyphNodeKeepsAntialiasing()
++{
++    QQuickWindow window;
++    window.resize(400, 100);
++    QQmlEngine engine;
++    QQmlComponent component(&engine);
++    component.setData("import QtQuick\nText { text: \"Antialiasing\"; font.pixelSize: 24;"
++                      " renderType: Text.QtRendering }", QUrl());
++    std::unique_ptr<QQuickItem> text(qobject_cast<QQuickItem *>(component.create()));
++    QVERIFY(text);
++    text->setParentItem(window.contentItem());
++    window.show();
++    QVERIFY(QTest::qWaitForWindowExposed(&window));
++    if (window.rendererInterface()->graphicsApi() == QSGRendererInterface::Software)
++        QSKIP("The software backend draws no distance field text");
++    window.grabWindow();
++    const QList<QSGMaterialType *> first = glyphMaterialTypes(text.get());
++    QVERIFY(!first.isEmpty());
++    text->setProperty("text", QStringLiteral("Recycled"));
++    window.grabWindow();
++    text->setProperty("text", QStringLiteral("Antialiasing"));
++    window.grabWindow();
++    QCOMPARE(glyphMaterialTypes(text.get()), first);
++}
++
+ #include "tst_qquicktext.moc"

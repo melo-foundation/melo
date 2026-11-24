@@ -6,6 +6,8 @@ const h = vi.hoisted(() => ({
   settings: {} as Record<string, unknown>,
   ytdlp: vi.fn(),
   poTokenSession: vi.fn(),
+  held: new Map<string, string>(),
+  dropped: [] as string[],
   mergeGuestCookies: vi.fn(),
   channel: "stable",
 }));
@@ -20,6 +22,9 @@ vi.mock("./settings", async (orig) => ({
 }));
 vi.mock("./potoken", () => ({
   poTokenSession: h.poTokenSession, mintPoToken: async () => null, warmPoTokenSession: () => {},
+  heldPoToken: (id: string) => h.held.get(id) ?? null,
+  dropHeldPoToken: (id: string) => { h.held.delete(id); },
+  dropHeldPoTokens: (why: string) => { h.dropped.push(why); h.held.clear(); },
 }));
 vi.mock("./guest-cookies", async (orig) => ({
   ...(await orig<typeof import("./guest-cookies")>()),
@@ -38,7 +43,7 @@ import type { SettingsV2 } from "./settings";
 import { invalidateStreamCache, invalidateVideoCache, primeVideoCacheForTest, primeStreamCacheForTest, videoCacheHas, streamCacheHas } from "./streams";
 import { WALL_MESSAGES, forgetWalls, setBrowserSignedInForTest, videoFormatSelector, setSleepForTest, REFUSED_STREAM, pickAudioFormat,
          setPremiumForTest } from "./streams";
-import { withAdPlaybackContext, isRegionLocked } from "./streams";
+import { withAdPlaybackContext, isRegionLocked, visitorId } from "./streams";
 import { Parser } from "youtubei.js";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -449,6 +454,37 @@ describe("fetchStreamUrl identities", () => {
     await vi.waitFor(() => expect(h.mergeGuestCookies).toHaveBeenCalledTimes(1));
   });
 
+  const oneAudio = (url: string) => setSessionBuilderForTest(async () => ({
+    session: { player: {} },
+    getBasicInfo: async () => ({
+      playability_status: { status: "OK" },
+      streaming_data: { adaptive_formats: [{ itag: 251, has_audio: true, has_video: false, decipher: async () => url }] },
+      basic_info: { title: "t", author: "a", duration: 1 },
+    }),
+  }) as never);
+
+  it("plays on a token minted ahead without asking for the minter", async () => {
+    h.held.set("idAh1", "ahead"); h.poTokenSession.mockClear();
+    oneAudio(GOOD);
+    const r = await fetchStreamUrl("idAh1");
+    expect(r.ok && r.url).toContain("pot=ahead");
+    expect(h.poTokenSession).not.toHaveBeenCalled();
+    expect(h.ytdlp).not.toHaveBeenCalled();
+  });
+
+  it("mints afresh on the same URL when a token minted ahead is refused, not via yt-dlp", async () => {
+    h.held.set("idAh2", "walled"); h.held.set("other", "x"); h.dropped = [];
+    const mint = vi.fn(async () => "fresh");
+    h.poTokenSession.mockResolvedValue({ visitorData: "vd", mint });
+    oneAudio("https://rr1.googlevideo.com/videoplayback?expire=9999999999&clen=10");
+    const r = await fetchStreamUrl("idAh2");
+    expect(r.ok && r.url).toContain("pot=fresh");
+    expect(mint).toHaveBeenCalledWith("idAh2");
+    expect(h.dropped).toHaveLength(1);
+    expect(h.held.size).toBe(0);
+    expect(h.ytdlp).not.toHaveBeenCalled();
+  });
+
   it("asks MWEB when YTMUSIC throws", async () => {
     h.poTokenSession.mockResolvedValue({ visitorData: "vd", mint: async () => "tok" });
     const asked: string[] = [];
@@ -701,5 +737,16 @@ describe("fetchVideoStreamUrl identities", () => {
     formatsBy(() => ({ err: WALL }));
     await expect(fetchVideoStreamUrl("vidU4", 720, ["vp9"])).rejects.toMatchObject({
       code: -32041, message: WALL_MESSAGES.browser });
+  });
+});
+
+describe("visitorId", () => {
+  it("reads the id out of a visitorData, URL-encoded or not", () => {
+    // field 1 "4mXiS6fY2FI", field 5 a timestamp
+    const vd = Buffer.concat([Buffer.from([0x0a, 11]), Buffer.from("4mXiS6fY2FI"), Buffer.from([0x28, 0x01])]).toString("base64");
+    expect(visitorId(vd)).toBe("4mXiS6fY2FI");
+    expect(visitorId(encodeURIComponent(vd))).toBe("4mXiS6fY2FI");
+    expect(visitorId("")).toBe("");
+    expect(visitorId("%%")).toBe("");
   });
 });

@@ -61,7 +61,8 @@ QtObject {
     // Segments asked ahead of a play: a row or card the pointer rests on or presses,
     // and the first rows of a list as it opens. A play then finds them in the cache.
     property var warmed: ({})   // id -> when it was asked
-    function warm(ids) {
+    // upcoming: queue rows asked by themselves, not by the user pointing at them
+    function warm(ids, upcoming) {
         if (!enabled || typeof sidecar === "undefined" || !sidecar || !sidecar.ready) return
         const now = Date.now(), out = []
         for (let i = 0; i < ids.length; i++) {
@@ -72,7 +73,7 @@ QtObject {
         }
         if (!out.length) return
         if (Object.keys(warmed).length > 500) warmed = ({})
-        sidecar.rpc("sponsorblock/warm", { videoIds: out }, () => {})
+        sidecar.rpc("sponsorblock/warm", { videoIds: out, upcoming: upcoming === true }, () => {})
     }
     // a pointer passing over a grid asks only where it rests: 120 ms
     property string hoverId: ""
@@ -85,7 +86,7 @@ QtObject {
         const ids = []
         for (let i = Queue.currentIndex + 1; i < Math.min(Queue.count, Queue.currentIndex + 4); i++)
             ids.push(Queue.data(Queue.index(i, 0), Qt.UserRole + 1))   // QueueModel's IdRole
-        warm(ids)
+        warm(ids, true)
     }
     property Connections _queue: Connections {
         target: Queue
