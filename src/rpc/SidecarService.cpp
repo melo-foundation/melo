@@ -24,6 +24,7 @@ SidecarService::SidecarService(QObject* parent)
     connect(proc_, &SidecarProcess::exited, this, [this] {
         // a download dies with its process; a restart that needs one reports it again
         if (ytdlpState_ == QLatin1String("downloading")) setYtdlpStatus({}, 0, 0);
+        setStreamStats({});   // the tally is the sidecar's, and dies with it
         if (!ready_) return;
         ready_ = false;
         emit readyChanged();
@@ -50,6 +51,8 @@ SidecarService::SidecarService(QObject* parent)
             emit streamDropped(params.value("url").toString(), params.value("at").toInteger());
         else if (method == "stream/resumed")
             emit streamResumed(params.value("url").toString());
+        else if (method == "streams/stats")
+            setStreamStats(params.value("line").toString());
         else if (method == "ytdlp/status")
             setYtdlpStatus(params.value("state").toString(),
                            params.value("received").toInteger(), params.value("total").toInteger());
@@ -63,6 +66,12 @@ void SidecarService::setYtdlpStatus(const QString& state, qint64 received, qint6
         emit ytdlpProgressChanged();
     }
     if (state != ytdlpState_) { ytdlpState_ = state; emit ytdlpStateChanged(); }
+}
+
+void SidecarService::setStreamStats(const QString& line) {
+    if (line == streamStats_) return;
+    streamStats_ = line;
+    emit streamStatsChanged();
 }
 
 int SidecarService::ytdlpTimeoutMs(int normalMs) const {
@@ -89,8 +98,11 @@ void SidecarService::initialize() {
 #else
     // Never seeded from PATH: a distro's yt-dlp can be months old and would
     // count as fresh for a day. The sidecar downloads the signed release.
-    const QString ytdlp = QDir::homePath() + "/.local/share/melo/bin/yt-dlp";
-    const QString ytdlpSeed;
+    const QString shared = QDir::homePath() + "/.local/share/melo/bin/yt-dlp";
+    // MELO_CONFIG_DIR: a test instance updates its own copy, never the user's binary
+    const bool own = !qEnvironmentVariableIsEmpty("MELO_CONFIG_DIR");
+    const QString ytdlp = own ? meloConfigDir() + "/bin/yt-dlp" : shared;
+    const QString ytdlpSeed = own && QFileInfo::exists(shared) ? shared : QString();
 #endif
 
     // The silence scan's ffmpeg: beside the binary in an install or AppImage,

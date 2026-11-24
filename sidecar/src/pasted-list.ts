@@ -6,6 +6,7 @@ import { localePref } from "./settings";
 import { parseYoutubeId } from "./library";
 import { USER_AGENT } from "./platform";
 import * as it from "./innertube";
+import { webClientVersion } from "./client-version";
 
 export type ListKind = "playlist" | "album" | "mix" | "account";
 
@@ -54,7 +55,7 @@ async function webNext(body: Record<string, unknown>, who: Who): Promise<any | n
   const headers = await it.buildHeaders(origin, ...who);
   const res = await fetch(`${origin}/youtubei/v1/next?prettyPrint=false`, {
     method: "POST", headers,
-    body: JSON.stringify({ context: { client: { clientName: "WEB", clientVersion: "2.20260301.00.00",
+    body: JSON.stringify({ context: { client: { clientName: "WEB", clientVersion: webClientVersion(),
                                                 hl: localePref().hl, gl: localePref().gl } }, ...body }),
   });
   if (who[0] === "guest") captureResponseCookies(who[2], res);
@@ -127,7 +128,7 @@ export async function videoRow(videoId: string): Promise<it.SearchResult | null>
   const res = await fetch(`${origin}/youtubei/v1/player?prettyPrint=false`, {
     method: "POST",
     headers: { "Content-Type": "application/json", "Origin": origin, "Referer": `${origin}/`, "User-Agent": USER_AGENT },
-    body: JSON.stringify({ context: { client: { clientName: "WEB", clientVersion: "2.20260301.00.00",
+    body: JSON.stringify({ context: { client: { clientName: "WEB", clientVersion: webClientVersion(),
                                                 hl: localePref().hl, gl: localePref().gl } }, videoId }),
   });
   return res.ok ? parseVideoRow(await res.json()) : null;

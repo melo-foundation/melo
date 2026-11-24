@@ -11,7 +11,8 @@ vi.mock("./settings", async (orig) => ({
   localePref: () => ({ hl: "en", gl: "US" }),
 }));
 vi.mock("./ytdlp", () => ({ ytdlp: vi.fn(async () => { throw new Error("no yt-dlp in tests"); }),
-                            looksStale: () => false, ytdlpChannel: () => "stable" }));
+                            looksStale: () => false, ytdlpChannel: () => "stable",
+                            updateOnEvidence: async () => "skipped" }));
 vi.mock("./potoken", () => ({ poTokenSession: vi.fn(), mintPoToken: async () => null, warmPoTokenSession: () => {} }));
 vi.mock("./stream-relay", () => ({ relayUrl: async (raw: string) => raw }));
 

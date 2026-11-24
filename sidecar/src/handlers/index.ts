@@ -14,6 +14,7 @@ import * as wt from "../watchtime";
 import * as gc from "../guest-cookies";
 import { detectSilence, getCachedSilence, forgetSilence } from "../silence";
 import { updateNow } from "../ytdlp";
+import { streamStats } from "../stream-stats";
 import { stopBrowserRuns } from "../ytdlp-proc";
 import { parseCodecs } from "../video-formats";
 import { LOCALES, REGIONS } from "../locales";
@@ -449,13 +450,16 @@ export function registerHandlers(): void {
   // the picker reads the list from here so it can never offer a code that
   // localePref() would reject
   method("settings/locales", () => ({ locales: LOCALES, regions: REGIONS() }));
-  // user accepted the nightly prompt: switch channel and pull it now
+  // a channel picked, at the nightly prompt or in Settings: pull it now; either answers the prompt
   method("ytdlp/setChannel", async ({ channel }) => {
-    saveSettings({ ytdlpChannel: channel === "nightly" ? "nightly" : "stable" });
+    saveSettings({ ytdlpChannel: channel === "nightly" ? "nightly" : "stable", ytdlpNightlyAsked: true });
     const ok = await updateNow(channel === "nightly" ? "nightly" : "stable");
     if (ok) st.forgetWalls();   // the new yt-dlp may get past them
     return { ok };
   });
+  // the user said no to nightly: never offered again
+  method("streams/stats", () => streamStats());
+  method("ytdlp/declineNightly", () => { saveSettings({ ytdlpNightlyAsked: true }); return { ok: true }; });
   method("settings/set", ({ patch, removeUi }) => {
     if (patch && patch.cookieProfile !== undefined) patch.cookieProfile = gc.checkProfileName(patch.cookieProfile);
     if (patch && patch.browserAccess !== undefined) {

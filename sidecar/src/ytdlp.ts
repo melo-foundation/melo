@@ -1,7 +1,9 @@
-// yt-dlp lifecycle: seed into a user-writable dir on first run, update at most
-// once per day and when the user switches channel. YouTube breaks extraction
+// yt-dlp lifecycle: seed into a user-writable dir on first run, update once a
+// day while melo runs, at once on a failure that looks like stale extraction, and
+// when the user switches channel. YouTube breaks extraction
 // regularly; updates must not require app releases. Every binary installed here
-// matches a SHA2-256SUMS entry signed by yt-dlp's pinned release key.
+// matches a SHA2-256SUMS entry signed by yt-dlp's pinned release key, and the
+// one it replaced stays beside it until the new one passes its self-test.
 
 import { createHash } from "crypto";
 import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, utimesSync, writeFileSync } from "fs";
@@ -14,6 +16,10 @@ import { log, notify } from "./rpc";
 import { bundledLibDir, hostIsMusl, runYtdlp, type RunOptions, type RunResult } from "./ytdlp-proc";
 
 const UPDATE_INTERVAL_MS = 24 * 60 * 60 * 1000;
+// how often a running melo looks at the daily throttle
+const UPDATE_TICK_MS = 60 * 60 * 1000;
+// a run of failing tracks starts one evidence check, not one each
+const EVIDENCE_GAP_MS = 60 * 60 * 1000;
 
 function touch(bin: string): void {
   const now = new Date();
@@ -142,6 +148,25 @@ function partPath(dest: string): string {
 
 const ELF_MAGIC = Buffer.from([0x7f, 0x45, 0x4c, 0x46]);
 
+/** The binary an update replaced, kept for rollback. */
+export function previousPath(dest: string = getEnv().ytdlpPath): string {
+  return process.platform === "win32" ? dest.replace(/\.exe$/i, "") + ".prev.exe" : dest + ".prev";
+}
+
+/** What is wrong with the binary at `bin`, or "" when it passes: it names a
+ *  version and loads its YouTube extractor. */
+export async function selfTest(bin: string): Promise<string> {
+  try {
+    const v = (await runYtdlp(bin, ["--version"], { timeout: 20000 })).stdout.trim();
+    if (!/^\d{4}\.\d{2}\.\d{2}/.test(v)) return `--version printed ${JSON.stringify(v.slice(0, 40))}`;
+    const x = (await runYtdlp(bin, ["--list-extractors"], { timeout: 30000, maxBuffer: 4 * 1024 * 1024 })).stdout;
+    if (!/^youtube/im.test(x)) return "--list-extractors has no youtube";
+    return "";
+  } catch (e) {
+    return String(e).split("\n")[0];
+  }
+}
+
 /** Download to a staging file beside dest, check it, then rename it over dest,
  *  so dest only ever holds a verified binary. */
 async function installVerified(channel: string, expected: string, onProgress?: Progress): Promise<void> {
@@ -155,22 +180,32 @@ async function installVerified(channel: string, expected: string, onProgress?: P
   if (process.platform === "linux" && trust.checkElf && !buf.subarray(0, 4).equals(ELF_MAGIC))
     throw new Refused(`${url} is not an ELF binary`);
   mkdirSync(dirname(dest), { recursive: true });
+  const prev = previousPath(dest);
+  const had = existsSync(dest);
+  // tested staged, so a failing build never replaces the old one, then in place,
+  // where a failure rolls back
   try {
     writeFileSync(part, buf);
     chmodSync(part, 0o755);
-    try {
-      await runYtdlp(part, ["--version"], { timeout: 20000 });
-    } catch (e) {
-      throw new Refused(`the downloaded binary failed --version: ${String(e).split("\n")[0]}`);
-    }
+    const staged = await selfTest(part);
+    if (staged) throw new Refused(`the downloaded binary failed its self-test (${staged}); not installed`);
+    if (had) copyFileSync(dest, prev);
     renameSync(part, dest);
   } finally {
     rmSync(part, { force: true });
   }
+  const fault = await selfTest(dest);
+  if (fault) {
+    if (had) renameSync(prev, dest);
+    else rmSync(dest, { force: true });
+    throw new Refused(`the installed binary failed its self-test (${fault}); ${had ? "rolled back" : "removed"}`);
+  }
   log(`[ytdlp] installed ${channel} build to ${dest} (${(buf.length / 1048576).toFixed(1)} MB)`);
 }
 
-type Outcome = "ok" | "refused" | "failed";
+// "updated": a new binary replaced the old; "ok": the installed one is current
+type Outcome = "ok" | "updated" | "refused" | "failed";
+const succeeded = (o: Outcome) => o === "ok" || o === "updated";
 
 /** Bring dest to the channel's verified release: nothing to do when the
  *  installed binary already hashes to the signed entry. */
@@ -183,13 +218,14 @@ async function syncOnce(channel: string): Promise<Outcome> {
     const expected = await verifiedHash(channel);
     if (!firstRun && sha256(readFileSync(dest)) === expected) {
       log(`[ytdlp] ${channel} build is current`);
+      outcome = "ok";
     } else {
       // Progress is reported only for the first-run download, the one the UI shows.
       await installVerified(channel, expected, firstRun
         ? (received, total) => notify("ytdlp/status", { state: "downloading", received, total })
         : undefined);
+      outcome = "updated";
     }
-    outcome = "ok";
   } catch (e) {
     outcome = e instanceof Refused ? "refused" : "failed";
     log(outcome === "refused"
@@ -199,7 +235,7 @@ async function syncOnce(channel: string): Promise<Outcome> {
   // A refusal will not clear up within the day, so it holds the throttle too;
   // a network failure does not, and the next launch retries.
   if (outcome !== "failed" && existsSync(dest)) touch(dest);
-  if (firstRun) notify("ytdlp/status", { state: outcome === "ok" ? "" : "failed" });
+  if (firstRun) notify("ytdlp/status", { state: succeeded(outcome) ? "" : "failed" });
   return outcome;
 }
 
@@ -241,7 +277,7 @@ export async function ytdlp(args: string[], opts: RunOptions = {}): Promise<RunR
 /** First-run install from the official releases when no seed exists. */
 export async function downloadYtdlp(): Promise<boolean> {
   if (existsSync(getEnv().ytdlpPath)) return true;
-  return (await sync(ytdlpChannel())) === "ok";
+  return succeeded(await sync(ytdlpChannel()));
 }
 
 /** Configured update channel; stable unless the user opted into nightly. */
@@ -262,11 +298,80 @@ export async function maybeUpdateYtdlp(): Promise<void> {
   await sync(ytdlpChannel());
 }
 
+let ticker: NodeJS.Timeout | null = null;
+/** The daily check, for as long as melo runs. */
+export function startYtdlpUpdates(): void {
+  if (ticker) return;
+  ticker = setInterval(() => { void maybeUpdateYtdlp(); }, UPDATE_TICK_MS);
+  ticker.unref();
+}
+export function stopYtdlpUpdatesForTests(): void {
+  if (ticker) clearInterval(ticker);
+  ticker = null;
+}
+
+let lastEvidence = 0;
+/** For tests: let the next evidence check run at once. */
+export function resetEvidenceForTests(): void { lastEvidence = 0; }
+
+/** A failure that looks like stale extraction checks for a new build now, past the
+ *  daily throttle. "updated": a new build is installed; "current": the installed
+ *  one is the newest; "skipped": not stale, or checked within the hour. */
+export async function updateOnEvidence(message: string): Promise<"updated" | "current" | "skipped" | "failed"> {
+  if (!looksStale(message) || !existsSync(getEnv().ytdlpPath)) return "skipped";
+  if (Date.now() - lastEvidence < EVIDENCE_GAP_MS) return "skipped";
+  lastEvidence = Date.now();
+  log(`[ytdlp] update check on a stale-looking failure (${ytdlpChannel()})`);
+  const o = await sync(ytdlpChannel());
+  return o === "updated" ? "updated" : o === "ok" ? "current" : "failed";
+}
+
 /** Immediate update, used when the user switches channel. */
 export async function updateNow(channel?: string): Promise<boolean> {
   const c = channel ?? ytdlpChannel();
   refused.delete(`${getEnv().ytdlpPath}\n${c}`);
-  return (await sync(c)) === "ok";
+  return succeeded(await sync(c));
+}
+
+/** The installed binary's --version, read once per build. */
+let versionOf: { mtimeMs: number; version: string } | null = null;
+export async function installedVersion(): Promise<string> {
+  const bin = getEnv().ytdlpPath;
+  const mtimeMs = statSync(bin).mtimeMs;
+  if (versionOf?.mtimeMs !== mtimeMs) {
+    const { stdout } = await runYtdlp(bin, ["--version"], { timeout: 20000 });
+    versionOf = { mtimeMs, version: stdout.trim().split("\n")[0] };
+  }
+  return versionOf.version;
+}
+
+/** The newest nightly's tag (2026.11.16.232655), from where releases/latest redirects. */
+export async function latestNightly(): Promise<string> {
+  const res = await fetch(`https://github.com/${releaseRepo("nightly")}/releases/latest`,
+                          { redirect: "manual", signal: AbortSignal.timeout(15000) });
+  res.body?.cancel?.();
+  return /\/releases\/tag\/([\d.]+)$/.exec(res.headers.get("location") ?? "")?.[1] ?? "";
+}
+
+/** a is newer than b, comparing dotted numbers; 2026.11.16.232655 is newer than 2026.11.16 */
+export function newerVersion(a: string, b: string): boolean {
+  const x = a.split(".").map(Number), y = b.split(".").map(Number);
+  for (let i = 0; i < Math.max(x.length, y.length); i++) {
+    const d = (x[i] ?? 0) - (y[i] ?? 0);
+    if (d) return d > 0;
+  }
+  return false;
+}
+
+/** The nightly tag when one is newer than the installed build, else "". */
+export async function newerNightly(): Promise<string> {
+  try {
+    const [tag, have] = await Promise.all([latestNightly(), installedVersion()]);
+    return tag && newerVersion(tag, have) ? tag : "";
+  } catch (e) {
+    log(`[ytdlp] nightly check failed: ${String(e).split("\n")[0]}`);
+    return "";
+  }
 }
 
 export function looksStale(errorMessage: string): boolean {

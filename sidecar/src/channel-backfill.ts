@@ -5,6 +5,7 @@
 import type { LibraryTrack } from "./library";
 import { videoIdOf } from "./tagging";
 import { USER_AGENT } from "./platform";
+import { webClientVersion } from "./client-version";
 
 export type ChannelAnswer =
   | { kind: "found"; channelId: string }
@@ -106,7 +107,7 @@ export async function fetchVideoChannel(videoId: string, fetchFn: typeof fetch =
     res = await fetchFn(`${origin}/youtubei/v1/player?prettyPrint=false`, {
       method: "POST",
       headers: { "Content-Type": "application/json", "Origin": origin, "Referer": `${origin}/`, "User-Agent": USER_AGENT },
-      body: JSON.stringify({ context: { client: { clientName: "WEB", clientVersion: "2.20260301.00.00", hl: "en", gl: "US" } }, videoId }),
+      body: JSON.stringify({ context: { client: { clientName: "WEB", clientVersion: webClientVersion(), hl: "en", gl: "US" } }, videoId }),
     });
   } catch { return { kind: "later" }; }
   const data = await res.json().catch(() => null);

@@ -5,6 +5,7 @@
 import { buildHeaders, textOf, pickThumb } from "./innertube";
 import { localePref } from "./settings";
 import { USER_AGENT } from "./platform";
+import { webClientVersion } from "./client-version";
 
 const WEB_ORIGIN = "https://www.youtube.com";
 const CHANNEL_ID = /(UC[\w-]{22})/;
@@ -20,7 +21,7 @@ async function webPost(endpoint: string, body: Record<string, unknown>): Promise
   headers["User-Agent"] = USER_AGENT;
   const res = await fetch(`${WEB_ORIGIN}/youtubei/v1/${endpoint}?prettyPrint=false`, {
     method: "POST", headers,
-    body: JSON.stringify({ context: { client: { clientName: "WEB", clientVersion: "2.20260301.00.00",
+    body: JSON.stringify({ context: { client: { clientName: "WEB", clientVersion: webClientVersion(),
                                                hl: localePref().hl, gl: localePref().gl } }, ...body }),
   });
   if (!res.ok) throw new Error(`YouTube ${endpoint} failed: ${res.status}`);

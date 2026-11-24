@@ -7,6 +7,7 @@ import { basename, dirname, join } from "path";
 const calls: string[][] = [];
 let answers: Array<"file" | string> = [];
 vi.mock("./ytdlp", () => ({
+  updateOnEvidence: async () => "skipped",
   ytdlp: vi.fn(async (args: string[]) => {
     calls.push(args);
     const a = answers.shift() ?? "file";

@@ -4249,7 +4249,7 @@ Window {
         // while a track's failure is up, its dialog offers the switch instead; on nightly there is none
         if (root.ytdlpStale.length && !PlayerState.failCause && Settings.ytdlpChannel !== "nightly")
             out.push({ key: "ytdlp", message: "yt-dlp is out of date.",
-                       actions: [{ id: "nightly", label: "Use yt-dlp nightly" }, { id: "no", label: "Not now" }], sticky: true })
+                       actions: [{ id: "nightly", label: "Use yt-dlp nightly" }, { id: "no", label: "Stay on stable" }], sticky: true })
         if (root.deviceMissing.length && root.deviceMissing !== root.deviceNoticeHidden)
             out.push({ key: "device", message: root.deviceMissing + " is not connected. Playing on the system default.",
                        actions: [{ id: "settings", label: "Open Settings" }] })
@@ -4310,7 +4310,9 @@ Window {
         }
         if (key === "ytdlp") {
             root.ytdlpStale = ""
+            // either answer is kept: the sidecar never asks again
             if (id === "nightly") sidecar.rpc("ytdlp/setChannel", { channel: "nightly" }, () => Settings.refresh())
+            else sidecar.rpc("ytdlp/declineNightly", {}, () => {})
             return
         }
         // the failure melo raised: its fix, or Report…
@@ -4475,6 +4477,7 @@ Window {
         }
         root.browserPickGen++   // an answer made while the check runs wins over it
         // a dialog that asked about yt-dlp: any answer is the answer to that too
+        // only the notice's "Stay on stable" keeps a no; here the offer just closes
         if (PlayerState.failCause !== "guestWall" && PlayerState.failCause !== "browserWall") root.ytdlpStale = ""
         Player.answerFailure(action)
     }

@@ -15,6 +15,7 @@ import {
   buildHeaders, musicPost, textOf, decodeTitle, findKey, pickThumb, musicThumb, parseMusicListItem, channelIds, identityKey,
   type SearchResult, type SearchPlaylistResult,
 } from "./innertube";
+import { webClientVersion } from "./client-version";
 
 export type CreatorKind = "artist" | "topic" | "ytmArtist" | "channel" | "podcast";
 
@@ -411,7 +412,7 @@ async function webBrowse(body: Record<string, unknown>, who: Ident, hl?: string)
   headers["User-Agent"] = USER_AGENT;
   const res = await fetch(`${WEB_ORIGIN}/youtubei/v1/browse?prettyPrint=false`, {
     method: "POST", headers,
-    body: JSON.stringify({ context: { client: { clientName: "WEB", clientVersion: "2.20260301.00.00",
+    body: JSON.stringify({ context: { client: { clientName: "WEB", clientVersion: webClientVersion(),
                                                hl: hl || localePref().hl, gl: localePref().gl } }, ...body }),
   });
   if (who[0] === "guest") captureResponseCookies(who[2], res);

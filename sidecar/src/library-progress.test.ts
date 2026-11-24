@@ -6,6 +6,7 @@ import { join } from "path";
 // yt-dlp writes progress lines as its template asks, then the file -o names
 let fail = false;
 vi.mock("./ytdlp", () => ({
+  updateOnEvidence: async () => "skipped",
   ytdlp: vi.fn(async (args: string[], opts: { onLine?: (l: string) => boolean }) => {
     if (fail) throw new Error("yt-dlp exited with 1\nERROR: nope");
     for (const [d, t] of [[0, 100], [50, 100], [100, 100]]) opts.onLine?.(`melo-progress ${d} ${t} NA`);

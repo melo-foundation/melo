@@ -6,6 +6,7 @@ import { join } from "path";
 // yt-dlp writes what -o names, with the extension it chose
 const calls: string[][] = [];
 vi.mock("./ytdlp", () => ({
+  updateOnEvidence: async () => "skipped",
   ytdlp: vi.fn(async (args: string[]) => {
     calls.push(args);
     const out = args[args.indexOf("-o") + 1];

@@ -17,6 +17,8 @@ class SidecarService : public QObject {
     // bytes of that download so far; total is 0 until the size is known
     Q_PROPERTY(qint64 ytdlpReceived READ ytdlpReceived NOTIFY ytdlpProgressChanged)
     Q_PROPERTY(qint64 ytdlpTotal READ ytdlpTotal NOTIFY ytdlpProgressChanged)
+    // this run's in-process stream tally: "12 of 15 · walled 2", empty before the first track
+    Q_PROPERTY(QString streamStats READ streamStats NOTIFY streamStatsChanged)
 public:
     explicit SidecarService(QObject* parent = nullptr);
 
@@ -25,6 +27,7 @@ public:
     QString ytdlpState() const { return ytdlpState_; }
     qint64 ytdlpReceived() const { return ytdlpReceived_; }
     qint64 ytdlpTotal() const { return ytdlpTotal_; }
+    QString streamStats() const { return streamStats_; }
 
     // RPC timeout for a call that may need yt-dlp: normalMs, or long enough to
     // outlast the first-run download while one is running (300 s + SUMS fetch).
@@ -56,6 +59,7 @@ signals:
     void readyChanged();
     void ytdlpStateChanged();
     void ytdlpProgressChanged();
+    void streamStatsChanged();
     void searchResults(const QJsonArray& results, const QJsonArray& playlists,
                        const QString& continuation, bool append);
     void rpcFailed(const QString& what, const QString& message);
@@ -89,4 +93,6 @@ private:
     QString ytdlpState_;
     qint64 ytdlpReceived_ = 0;
     qint64 ytdlpTotal_ = 0;
+    QString streamStats_;
+    void setStreamStats(const QString& line);
 };

@@ -27,10 +27,12 @@ import {
 } from "./innertube";
 import { AUDIO_FORMAT, UNPACK_FAILED, unpackFailedMessage } from "./ytdlp-proc";
 import { relayUrl } from "./stream-relay";
-import { looksStale, ytdlp, ytdlpChannel } from "./ytdlp";
+import { looksStale, newerNightly, updateOnEvidence, ytdlp, ytdlpChannel } from "./ytdlp";
 import { notify, RpcError } from "./rpc";
 import { mintPoToken, poTokenSession, type PoToken } from "./potoken";
+import { noteFast } from "./stream-stats";
 import { isStillAtHeight, isStillFormat, pickVideoFormat, videoCacheKey, type VideoCodec } from "./video-formats";
+import { noteClientVersion } from "./client-version";
 
 /** True only for googlevideo CDN URLs that 403 a plain GET. */
 export function needsStreamRelay(url: string): boolean {
@@ -246,7 +248,7 @@ async function playableInfo(
 }
 
 /** Swap the URL's session-bound `pot=` for one bound to this video. */
-function withVideoPot(url: string, token: string): string {
+export function withVideoPot(url: string, token: string): string {
   const stripped = url.replace(/([?&])pot=[^&]*/, "$1");
   return `${stripped}${stripped.includes("?") ? "&" : "?"}pot=${token}`;
 }
@@ -754,7 +756,9 @@ async function guestVisitorData(): Promise<string> {
         headers: { "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) " +
           "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36", Cookie: withConsent("") },
       });
-      const m = /"visitorData":"([^"]+)"/.exec(await res.text());
+      const html = await res.text();
+      noteClientVersion(html);
+      const m = /"visitorData":"([^"]+)"/.exec(html);
       visitorData = m ? (JSON.parse(`"${m[1]}"`) as string) : "";
     } catch {
       visitorData = "";
@@ -882,7 +886,7 @@ type BrowserOutcome = "walled" | "unread" | "other";
 
 /** The wall after the browser's cookies failed too: the message says what the browser had. */
 async function browserWallError(reason: string, browser: string, outcome: BrowserOutcome): Promise<RpcError> {
-  let message: string = ytdlpChannel() === "nightly" ? WALL_MESSAGES.browserNightly : WALL_MESSAGES.browser;
+  let message: string = nightlyOffered() ? WALL_MESSAGES.browser : WALL_MESSAGES.browserNightly;
   let signedIn: boolean | null = null;
   if (outcome === "unread" || browserUnread(browser)) message = WALL_MESSAGES.browserUnread;
   else {
@@ -1212,14 +1216,29 @@ export function ytdlpReason(text: string): string {
 // Report a stale-looking failure to the UI at most once per session: the fix
 // is a yt-dlp channel change, which is the user's call, not something to do
 // behind their back.
+// Asked once: the answer is kept in ytdlpNightlyAsked.
 let staleNotified = false;
-function maybeReportStale(message: string): void {
-  if (staleNotified || !looksStale(message)) return;
-  if (ytdlpChannel() === "nightly") return;   // already on the faster channel
-  staleNotified = true;
-  console.error(`[ytdlp] extraction looks stale on the stable channel: ${message.slice(0, 90)}`);
-  notify("ytdlp/stale", { message: message.slice(0, 200), channel: "stable" });
+/** Whether the switch to nightly may still be offered. */
+export function nightlyOffered(): boolean {
+  return ytdlpChannel() !== "nightly" && !loadSettings().ytdlpNightlyAsked;
 }
+
+/** A stale-looking failure checks for a new yt-dlp now. When the installed stable
+ *  is already the newest and a newer nightly exists, the user is asked about nightly. */
+export async function onStaleFailure(message: string): Promise<void> {
+  const r = await updateOnEvidence(message);
+  if (r === "updated") { forgetWalls(); return; }   // the new build may get past them
+  if (r === "failed" || staleNotified || !looksStale(message) || !nightlyOffered()) return;
+  const nightly = await newerNightly();
+  if (!nightly || staleNotified) return;
+  staleNotified = true;
+  console.error(`[ytdlp] extraction looks stale on the newest stable; nightly ${nightly} is out: ${message.slice(0, 90)}`);
+  notify("ytdlp/stale", { message: message.slice(0, 200), channel: "stable", nightly });
+}
+/** @internal */
+export function resetStaleForTest(): void { staleNotified = false; }
+
+function maybeReportStale(message: string): void { void onStaleFailure(message); }
 
 // One resolve per video at a time: playing a track whose prefetch is still
 // running waits for that run instead of starting a second one.
@@ -1292,6 +1311,7 @@ async function resolveStream(videoId: string): Promise<StreamResult | StreamErro
         const tf = Date.now();
         try {
           const fast = await innertubeStream(videoId, id, declined);
+          noteFast(fast ? undefined : declined.why ?? "error");
           if (fast) {
             streamCache.set(videoId, fast);
             console.error(`[streams] innertube resolved ${videoId} in ${Date.now() - tf}ms (${id[0]}; ${fast.source})`);
@@ -1299,6 +1319,7 @@ async function resolveStream(videoId: string): Promise<StreamResult | StreamErro
           }
         } catch (e) {
           declined.why = String(e).split("\n")[0];
+          noteFast(declined.why);
           console.error(`[streams] innertube failed: ${declined.why}`);
         }
         // every innertube client said region: yt-dlp asks from the same address
@@ -1489,6 +1510,7 @@ export async function fetchVideoStreamUrl(
     return toVideoResult(found);
   } catch (err: any) {
     if (err instanceof RpcError) throw err;
+    maybeReportStale(String(err?.stderr || err));
     return { ok: false, error: ytdlpReason(err?.stderr || String(err)) || "Failed to get video" };
   }
 }

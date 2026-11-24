@@ -259,6 +259,7 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(!state_.failCause().isEmpty(), 10000);
         QCOMPARE(state_.failCause(), QString("dropped"));
         QCOMPARE(state_.failReason(), QString("There was a problem with playback."));
+        QCOMPARE(sidecar_->streamStats(), QString("1 of 3 · walled 2"));
         QDir().mkpath(dir_.filePath("cfg/logs"));
         QFile lf(dir_.filePath("cfg/logs/melo.log"));
         QVERIFY(lf.open(QIODevice::WriteOnly));
@@ -271,6 +272,7 @@ private slots:
         const QString text = QString::fromUtf8(f.readAll());
         QVERIFY(f.fileName().startsWith(dir_.filePath("cfg/reports/playback-")));
         QVERIFY2(text.contains("track: broken1\n"), qPrintable(text));
+        QVERIFY2(text.contains("fast streams: 1 of 3 · walled 2\n"), qPrintable(text));
         // README.txt beside it: where the file goes and that the secrets are out
         QFile readme(dir_.filePath("cfg/reports/README.txt"));
         QVERIFY(readme.open(QIODevice::ReadOnly | QIODevice::Text));
@@ -403,6 +405,18 @@ private slots:
         QVERIFY(setAt >= 0);
         QVERIFY(setAt < streamAt);
         QCOMPARE(streamRequests("guestwall4").last()["fresh"].toBool(), true);
+    }
+
+    // a test instance keeps its own yt-dlp: an update never touches the user's binary
+    void configDirKeepsItsOwnYtdlp() {
+        QString path;
+        for (const auto& r : requests())
+            if (r["m"].toString() == "initialize") path = r["p"].toObject()["ytdlpPath"].toString();
+#ifdef Q_OS_WIN
+        QCOMPARE(path, dir_.filePath("cfg/bin/yt-dlp.exe"));
+#else
+        QCOMPARE(path, dir_.filePath("cfg/bin/yt-dlp"));
+#endif
     }
 
     void updateAnswerPullsNightlyThenRetries() {

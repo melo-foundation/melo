@@ -7,11 +7,20 @@ import * as openpgp from "openpgp";
 import { setEnv } from "./env";
 import {
   maybeUpdateYtdlp, downloadYtdlp, updateNow, ytdlpReady, ytdlpReleaseUrl, ytdlpAssetName, hostIsMusl, setYtdlpTrustForTests,
+  previousPath, updateOnEvidence, newerVersion, latestNightly, resetEvidenceForTests, startYtdlpUpdates, stopYtdlpUpdatesForTests,
 } from "./ytdlp";
 
 const ASSET = ytdlpAssetName();
-const GOOD = "#!/bin/sh\necho 2026.09.01\n";
-const OLD = "#!/bin/sh\necho 2025.01.01\n";
+// a fake yt-dlp: its version, and the extractor list the self-test reads
+const fake = (version: string) =>
+  `#!/bin/sh\ncase " $* " in *" --list-extractors "*) echo youtube;; *) echo ${version};; esac\n`;
+const GOOD = fake("2026.09.01");
+const OLD = fake("2025.01.01");
+// names a version but has lost its YouTube extractor
+const BROKEN = "#!/bin/sh\necho 2026.09.02\n";
+// passes staged, loses its YouTube extractor once in place
+const BREAKS_IN_PLACE =
+  `#!/bin/sh\ncase "$0 $*" in *.part*--list-extractors*) echo youtube;; *) echo 2026.09.03;; esac\n`;
 // the fake yt-dlp is a shell script, which Windows cannot run
 const scriptsRun = process.platform !== "win32";
 const DAY_AGO = new Date(Date.now() - 2 * 24 * 60 * 60 * 1000);
@@ -161,7 +170,7 @@ describe.skipIf(!scriptsRun)("first-run install", () => {
     await expect(ytdlpReady()).rejects.toThrow(/could not be verified/);
     expect(existsSync(bin)).toBe(false);
     expect(existsSync(bin + ".part")).toBe(false);
-    expect(logged()).toMatch(/update refused: the downloaded binary failed --version/);
+    expect(logged()).toMatch(/update refused: the downloaded binary failed its self-test .*; not installed/);
   });
 
   it("does not download a refused binary again in the same session", async () => {
@@ -304,6 +313,131 @@ describe.skipIf(!scriptsRun)("updates", () => {
     expect(await updateNow("stable")).toBe(false);
     expect(readFileSync(bin, "utf8")).toBe(OLD);
     expect(existsSync(bin + ".part")).toBe(false);
+  });
+});
+
+describe.skipIf(!scriptsRun)("rollback", () => {
+  it("keeps the replaced binary beside the new one", async () => {
+    trustSigner();
+    const bin = setupBin(OLD);
+    stubFetch(await release(GOOD));
+    captureLog();
+    expect(await updateNow("stable")).toBe(true);
+    expect(readFileSync(bin, "utf8")).toBe(GOOD);
+    expect(readFileSync(previousPath(bin), "utf8")).toBe(OLD);
+  });
+
+  it("keeps the old binary when the new one fails its self-test staged", async () => {
+    trustSigner();
+    const bin = setupBin(OLD);
+    stubFetch(await release(BROKEN));
+    const logged = captureLog();
+    expect(await updateNow("stable")).toBe(false);
+    expect(readFileSync(bin, "utf8")).toBe(OLD);
+    expect(logged()).toMatch(/downloaded binary failed its self-test \(--list-extractors has no youtube\); not installed/);
+  });
+
+  it("rolls back when the new binary fails its self-test in place", async () => {
+    trustSigner();
+    const bin = setupBin(OLD);
+    stubFetch(await release(BREAKS_IN_PLACE));
+    const logged = captureLog();
+    expect(await updateNow("stable")).toBe(false);
+    expect(readFileSync(bin, "utf8")).toBe(OLD);
+    expect(existsSync(previousPath(bin))).toBe(false);
+    expect(logged()).toMatch(/installed binary failed its self-test \(--list-extractors has no youtube\); rolled back/);
+  });
+
+  it("does not install a first binary that fails its self-test", async () => {
+    trustSigner();
+    const bin = setupBin(null);
+    stubFetch(await release(BROKEN));
+    captureLog();
+    await expect(ytdlpReady()).rejects.toThrow(/could not be verified/);
+    expect(existsSync(bin)).toBe(false);
+  });
+});
+
+describe.skipIf(!scriptsRun)("updates on evidence", () => {
+  const STALE = "ERROR: [youtube] abc: Requested format is not available";
+
+  it("checks at once on a stale-looking failure, inside the daily throttle", async () => {
+    trustSigner();
+    resetEvidenceForTests();
+    const bin = setupBin(OLD);
+    utimesSync(bin, new Date(), new Date());
+    stubFetch(await release(GOOD));
+    captureLog();
+    expect(await updateOnEvidence(STALE)).toBe("updated");
+    expect(readFileSync(bin, "utf8")).toBe(GOOD);
+  });
+
+  it("says current when the installed build is the newest", async () => {
+    trustSigner();
+    resetEvidenceForTests();
+    setupBin(GOOD);
+    const fetchMock = stubFetch(await release(GOOD));
+    captureLog();
+    expect(await updateOnEvidence(STALE)).toBe("current");
+    expect(binaryFetches(fetchMock)).toBe(0);
+  });
+
+  it("ignores failures that are not stale extraction", async () => {
+    trustSigner();
+    resetEvidenceForTests();
+    setupBin(OLD);
+    const fetchMock = stubFetch(await release(GOOD));
+    expect(await updateOnEvidence("ERROR: [youtube] abc: Video unavailable")).toBe("skipped");
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("checks once an hour however many tracks fail", async () => {
+    trustSigner();
+    resetEvidenceForTests();
+    setupBin(OLD);
+    const fetchMock = stubFetch(await release(GOOD));
+    captureLog();
+    await updateOnEvidence(STALE);
+    const calls = fetchMock.mock.calls.length;
+    expect(await updateOnEvidence(STALE)).toBe("skipped");
+    expect(fetchMock.mock.calls.length).toBe(calls);
+  });
+});
+
+describe.skipIf(!scriptsRun)("daily check while running", () => {
+  it("checks again once a day has passed", async () => {
+    trustSigner();
+    const bin = setupBin(OLD);
+    utimesSync(bin, new Date(), new Date());
+    const fetchMock = stubFetch(await release(GOOD));
+    captureLog();
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    try {
+      startYtdlpUpdates();
+      vi.advanceTimersByTime(60 * 60 * 1000);
+      expect(fetchMock).not.toHaveBeenCalled();
+      utimesSync(bin, DAY_AGO, DAY_AGO);
+      vi.advanceTimersByTime(60 * 60 * 1000);
+      await vi.waitFor(() => expect(readFileSync(bin, "utf8")).toBe(GOOD));
+    } finally {
+      stopYtdlpUpdatesForTests();
+      vi.useRealTimers();
+    }
+  });
+});
+
+describe("nightly versions", () => {
+  it("orders dotted dates, a nightly's time after the bare date", () => {
+    expect(newerVersion("2026.11.16.232655", "2026.10.26")).toBe(true);
+    expect(newerVersion("2026.11.16.232655", "2026.11.16")).toBe(true);
+    expect(newerVersion("2026.10.26", "2026.11.15.232800")).toBe(false);
+    expect(newerVersion("2026.10.26", "2026.10.26")).toBe(false);
+  });
+
+  it("reads the newest nightly's tag from the releases/latest redirect", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(null, { status: 302, headers: {
+      location: "https://github.com/yt-dlp/yt-dlp-nightly-builds/releases/tag/2026.11.16.232655" } })));
+    expect(await latestNightly()).toBe("2026.11.16.232655");
   });
 });
 

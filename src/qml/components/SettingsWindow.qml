@@ -2115,6 +2115,16 @@ Window {
                                                            () => Settings.refresh()) }
                 }
                 SRow {
+                    themeKey: "fastStreams"
+                    name: "Fast streams"
+                    reserve: Theme.sp(260)
+                    InkText { objectName: "fastStreamsValue"
+                              anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
+                              width: Theme.sp(250); horizontalAlignment: Text.AlignRight; elide: Text.ElideLeft
+                              text: sidecar.streamStats.length ? sidecar.streamStats : "None"; ink: "textDim"
+                              font { pixelSize: Theme.fs(13); family: Theme.fontFamily } }
+                }
+                SRow {
                     themeKey: "autoTagNewTracks"
                     name: "Auto-tag new tracks"
                     SToggle { checked: Settings.metadataAutoEnrich === "new"

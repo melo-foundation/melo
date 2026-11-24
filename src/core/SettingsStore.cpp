@@ -48,6 +48,8 @@ QVariantMap SettingsStore::writeReport(const QString& kind, const QVariantMap& d
         .arg(QCoreApplication::applicationVersion(), QString::fromLatin1(qVersion()),
              QSysInfo::prettyProductName(), kind,
              QDateTime::currentDateTimeUtc().toString(Qt::ISODate));
+    if (sidecar_) out += QStringLiteral("fast streams: %1\n").arg(sidecar_->streamStats().isEmpty()
+                                                                      ? QStringLiteral("none") : sidecar_->streamStats());
     for (auto it = details.cbegin(); it != details.cend(); ++it) {
         const QVariant v = it.value();
         const QString text = (v.typeId() == QMetaType::QVariantMap || v.typeId() == QMetaType::QVariantList)

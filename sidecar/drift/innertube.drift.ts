@@ -4,11 +4,13 @@ import { CK, DRIFT_DATA_DIR, STABLE_VIDEO, keepResponse, keyPaths } from "./setu
 import {
   fetchNextData,
   fetchMusicHome,
+  fetchRecommendedChips,
   fetchSearch,
   fetchSearchContinuation,
   parseNextResponse,
 } from "../src/innertube";
 import { join } from "path";
+import { webClientVersion, musicClientVersion, refreshMusicClientVersion, resetClientVersionForTest } from "../src/client-version";
 
 describe("innertube drift", () => {
   it("search parses results and continuation chains", async () => {
@@ -24,6 +26,20 @@ describe("innertube drift", () => {
     const more = await fetchSearchContinuation(s.continuation!, ...CK);
     expect(more.results.length).toBeGreaterThanOrEqual(5);
     expect(more.results[0].id).toBeTruthy();
+  });
+
+  it("youtube.com names its clientVersion", async () => {
+    resetClientVersionForTest();
+    const fallback = webClientVersion();
+    await fetchRecommendedChips(...CK);
+    expect(webClientVersion(), "no INNERTUBE_CLIENT_VERSION on youtube.com").not.toBe(fallback);
+  });
+
+  it("music.youtube.com names its clientVersion", async () => {
+    resetClientVersionForTest();
+    const fallback = musicClientVersion();
+    await refreshMusicClientVersion();
+    expect(musicClientVersion(), "no INNERTUBE_CLIENT_VERSION on music.youtube.com").not.toBe(fallback);
   });
 
   it("guest jar captures visitor cookies", async () => {

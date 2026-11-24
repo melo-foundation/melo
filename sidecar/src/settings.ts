@@ -76,6 +76,7 @@ export interface SettingsV2 {
   tagMusicBrainz: boolean;
   tagDeezer: boolean;
   ytdlpChannel: YtdlpChannel;    // nightly tracks YouTube breakage faster
+  ytdlpNightlyAsked: boolean;    // the switch to nightly was offered and answered
   language: string;              // hl — controls title translations; "" = system
   region: string;                // gl — content region; "" = system
   lastfmApiKey: string;
@@ -113,6 +114,7 @@ export function defaultSettings(): SettingsV2 {
     tagMusicBrainz: true,
     tagDeezer: true,
     ytdlpChannel: "stable",
+    ytdlpNightlyAsked: false,
     language: "",
     region: "",
     lastfmApiKey: "",

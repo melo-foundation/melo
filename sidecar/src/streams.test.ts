@@ -11,6 +11,7 @@ const h = vi.hoisted(() => ({
 }));
 vi.mock("./ytdlp", () => ({
   ytdlp: h.ytdlp, looksStale: () => false, ytdlpChannel: () => h.channel,
+  updateOnEvidence: async () => "skipped",
 }));
 vi.mock("./settings", async (orig) => ({
   ...(await orig<typeof import("./settings")>()),

@@ -1,10 +1,9 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import { existsSync, statSync } from "fs";
 import { join } from "path";
-import { DRIFT_DATA_DIR, isBotWall } from "./setup";
+import { DRIFT_DATA_DIR, failure } from "./setup";
 import { ensureYtdlp, downloadYtdlp } from "../src/ytdlp";
 import { getEnv, setEnv } from "../src/env";
-import { setUpFetch } from "../src/proxy";
 import { downloadAttempts } from "../src/streams";
 import { initLibrary, addTrack, getLibrary, downloadTrack, downloadVideo, downloadError, VIDEO_DIR } from "../src/library";
 
@@ -19,11 +18,9 @@ const VIDEOS: Array<[string, string, boolean]> = [
 
 const fileOf = (id: string) => getLibrary().tracks.find((t) => t.id === id);
 const sizeOf = (p: string) => (existsSync(p) ? statSync(p).size : 0);
-const walled = (id: string) => isBotWall(downloadError(id));
 
 describe("downloads drift (yt-dlp)", () => {
   beforeAll(async () => {
-    setUpFetch();   // as main.ts: youtube.com's headers pass undici's 16 KB
     // MELO_DRIFT_YTDLP: a yt-dlp already on this machine, used as it is
     if (process.env.MELO_DRIFT_YTDLP) setEnv({ ...getEnv(), ytdlpPath: process.env.MELO_DRIFT_YTDLP });
     if (!ensureYtdlp() && !(await downloadYtdlp())) throw new Error("could not download yt-dlp");
@@ -35,8 +32,7 @@ describe("downloads drift (yt-dlp)", () => {
       addTrack({ id, title: id, channel: "", duration: 0, thumbnail: "" });
       const ok = picture ? await downloadVideo(id, downloadAttempts, 360, ["av1", "vp9", "h264"])
                          : await downloadTrack(id, downloadAttempts);
-      if (!ok && walled(id)) { console.warn(`[drift] ${id} hit a bot wall:`, downloadError(id)); return; }
-      expect(ok, downloadError(id)).toBe(true);
+      expect(ok, failure(downloadError(id))).toBe(true);
       const t = fileOf(id)!;
       expect(sizeOf(join(DL, t.fileName!))).toBeGreaterThan(10_000);
       if (picture) expect(sizeOf(join(DL, VIDEO_DIR, t.videoFile!))).toBeGreaterThan(10_000);
@@ -54,8 +50,7 @@ describe("downloads drift (yt-dlp)", () => {
       ...downloadAttempts(v).map((a, i) => async () => { tried.push(`client ${i}`); return a(); }),
     ];
     const ok = await downloadTrack(id, imagesFirst);
-    if (!ok && walled(id)) return;
-    expect(ok, downloadError(id)).toBe(true);
+    expect(ok, failure(downloadError(id))).toBe(true);
     expect(tried[0]).toBe("web");
     expect(tried.length).toBeGreaterThan(1);
   });

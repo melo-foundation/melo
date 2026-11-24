@@ -36,8 +36,10 @@ createInterface({ input: process.stdin }).on("line", (line) => {
         return;
       }
       // broken<n>: a file that is not there, so the pipeline errors on every resolve
-      if (kind === "broken")
+      if (kind === "broken") {
+        process.stdout.write(JSON.stringify({ jsonrpc: "2.0", method: "streams/stats", params: { line: "1 of 3 · walled 2" } }) + "\n");
         return reply(msg.id, { result: { ok: true, url: "file:///nonexistent/melo-broken.wav", duration: 100 } });
+      }
       const w = walls[kind];
       if (w) return reply(msg.id, { error: { code: w[0], message: w[1] } });
       return reply(msg.id, { result: { ok: false, error: "This video is unavailable" } });

@@ -14,6 +14,7 @@ import { buildHeaders, textOf, decodeTitle, findKey, pickThumb, musicThumb, firs
 import { tabVideo } from "./creator-tabs";
 import { agoToMs, type FeedItem } from "./feed-item";
 import type { StoredChannel } from "./subscriptions";
+import { webClientVersion, musicClientVersion } from "./client-version";
 
 type Ident = [CookieSource, string, string];
 const CHANNEL_ID = /^UC[\w-]{22}$/;
@@ -151,7 +152,7 @@ async function post(origin: string, endpoint: string, body: Record<string, unkno
   const headers = await buildHeaders(origin, ...who);
   headers["User-Agent"] = USER_AGENT;
   const music = origin.includes("music.");
-  const client = music ? { clientName: "WEB_REMIX", clientVersion: "1.20260301.01.00" } : { clientName: "WEB", clientVersion: "2.20260301.00.00" };
+  const client = music ? { clientName: "WEB_REMIX", clientVersion: musicClientVersion() } : { clientName: "WEB", clientVersion: webClientVersion() };
   const res = await fetch(`${origin}/youtubei/v1/${endpoint}?prettyPrint=false`, {
     method: "POST", headers,
     body: JSON.stringify({ context: { client: { ...client, hl: localePref().hl, gl: localePref().gl } }, ...body }),

@@ -6,7 +6,7 @@ import { writeFileAtomic, backupOnce, backupPath } from "./atomic";
 import { isSafeIdForPath } from "./trackid";
 import { randomUUID } from "crypto";
 import { pathToFileURL } from "url";
-import { ytdlp } from "./ytdlp";
+import { updateOnEvidence, ytdlp } from "./ytdlp";
 import { AUDIO_FORMAT } from "./ytdlp-proc";
 import { type TrackMetadata } from "./metadata";
 
@@ -367,6 +367,7 @@ async function doDownload(videoId: string, attempts: DownloadAttempts, s?: Downl
   } catch (err) {
     console.error(`Download failed for ${videoId}:`, err);
     downloadErrors.set(videoId, String((err as Error)?.message ?? err).split("\n").slice(-3).join(" ").slice(0, 500));
+    void updateOnEvidence(downloadError(videoId));
     return false;
   }
 }
@@ -425,6 +426,7 @@ async function doDownloadVideo(videoId: string, attempts: DownloadAttempts,
   } catch (err) {
     console.error(`Video download failed for ${videoId}:`, err);
     downloadErrors.set(videoId, String((err as Error)?.message ?? err).split("\n").slice(-3).join(" ").slice(0, 500));
+    void updateOnEvidence(downloadError(videoId));
     return false;
   }
 }

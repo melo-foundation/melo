@@ -5,6 +5,7 @@ import { assertBrowserAllowed } from "./browser-access";
 import { getGuestCookies, clearGuestCache, captureResponseCookies, dumpBrowserCookies, dropBrowserCookieFile, hasSignInCookie, KeyringError, KEYRING_FAILED, withConsent } from "./guest-cookies";
 import { USER_AGENT } from "./platform";
 import { withFeedback, feedbackBody, feedbackProcessed, type Feedback } from "./feedback";
+import { webClientVersion, musicClientVersion, noteClientVersion } from "./client-version";
 
 interface Cookie {
   domain: string;
@@ -257,7 +258,7 @@ export async function fetchBrowserPremium(browser: string): Promise<boolean | nu
       method: "POST",
       headers,
       body: JSON.stringify({ browseId: "FEwhat_to_watch", context: { client: {
-        clientName: "WEB", clientVersion: "2.20260301.00.00", hl: localePref().hl, gl: localePref().gl,
+        clientName: "WEB", clientVersion: webClientVersion(), hl: localePref().hl, gl: localePref().gl,
       } } }),
     });
     if (!res.ok) { console.error(`[account] ${browser}: Premium unknown (browse ${res.status})`); return null; }
@@ -294,7 +295,7 @@ export async function fetchAccountInfo(source: CookieSource, browser: string, pr
     method: "POST",
     headers,
     body: JSON.stringify({ context: { client: {
-      clientName: "WEB", clientVersion: "2.20260301.00.00", hl: localePref().hl, gl: localePref().gl,
+      clientName: "WEB", clientVersion: webClientVersion(), hl: localePref().hl, gl: localePref().gl,
     } } }),
   });
   // a refused sign-in: the browser's cookies are read again next time
@@ -388,7 +389,7 @@ export async function fetchMusicHome(cookieSource: CookieSource, browser: string
     context: {
       client: {
         clientName: "WEB_REMIX",
-        clientVersion: "1.20260301.01.00",
+        clientVersion: musicClientVersion(),
         hl: localePref().hl,
         gl: localePref().gl,
       },
@@ -425,7 +426,7 @@ export async function fetchMusicHomeContinuation(token: string, cookieSource: Co
   const origin = "https://music.youtube.com";
   const headers = await buildHeaders(origin, cookieSource, browser, profile);
   const client: Record<string, string | undefined> = {
-    clientName: "WEB_REMIX", clientVersion: "1.20260301.01.00",
+    clientName: "WEB_REMIX", clientVersion: musicClientVersion(),
     hl: localePref().hl, gl: localePref().gl,
   };
   if (musicVisitorData) client.visitorData = musicVisitorData;
@@ -495,6 +496,7 @@ export async function fetchRecommendedChips(cookieSource: CookieSource, browser:
   if (!res.ok) return [];
 
   const html = await res.text();
+  noteClientVersion(html);
   const match = html.match(/var\s+ytInitialData\s*=\s*(\{.+?\});\s*<\/script>/s);
   if (!match) return [];
 
@@ -516,7 +518,7 @@ export async function fetchRecommendedByChip(token: string, cookieSource: Cookie
 
   const client: Record<string, string | undefined> = {
     clientName: "WEB",
-    clientVersion: "2.20260301.00.00",
+    clientVersion: webClientVersion(),
     hl: localePref().hl,
     gl: localePref().gl,
   };
@@ -574,7 +576,7 @@ export async function fetchRecommendedContinuation(
 
   const client: Record<string, string | undefined> = {
     clientName: "WEB",
-    clientVersion: "2.20260301.00.00",
+    clientVersion: webClientVersion(),
     hl: localePref().hl,
     gl: localePref().gl,
   };
@@ -801,7 +803,7 @@ export async function fetchSearch(
     context: {
       client: {
         clientName: "WEB",
-        clientVersion: "2.20260301.00.00",
+        clientVersion: webClientVersion(),
         hl: localePref().hl,
         gl: localePref().gl,
       },
@@ -844,7 +846,7 @@ export async function fetchSearchContinuation(
     context: {
       client: {
         clientName: "WEB",
-        clientVersion: "2.20260301.00.00",
+        clientVersion: webClientVersion(),
         hl: localePref().hl,
         gl: localePref().gl,
       },
@@ -1186,7 +1188,7 @@ export async function fetchNextData(videoId: string, cookieSource: CookieSource,
     context: {
       client: {
         clientName: "WEB",
-        clientVersion: "2.20260301.00.00",
+        clientVersion: webClientVersion(),
         hl: localePref().hl,
         gl: localePref().gl,
       },
@@ -1216,7 +1218,7 @@ export function likeRequest(videoId: string, rating: Rating): { path: string; bo
   return {
     path: `/youtubei/v1/like/${RATING_PATH[rating]}`,
     body: {
-      context: { client: { clientName: "WEB", clientVersion: "2.20260301.00.00", hl: localePref().hl, gl: localePref().gl } },
+      context: { client: { clientName: "WEB", clientVersion: webClientVersion(), hl: localePref().hl, gl: localePref().gl } },
       target: { videoId },
     },
   };
@@ -1260,7 +1262,7 @@ export async function sendFeedback(token: string, service: DataSource, cookieSou
     method: "POST",
     headers,
     body: JSON.stringify({ context: { client: {
-      clientName: "WEB", clientVersion: "2.20260301.00.00", hl: localePref().hl, gl: localePref().gl,
+      clientName: "WEB", clientVersion: webClientVersion(), hl: localePref().hl, gl: localePref().gl,
     } }, ...body }),
   });
   if (res.status === 401 && cookieSource === "browser") forgetBrowser(browser);
@@ -1280,7 +1282,7 @@ export async function fetchNextContinuation(token: string, cookieSource: CookieS
       context: {
         client: {
           clientName: "WEB",
-          clientVersion: "2.20260301.00.00",
+          clientVersion: webClientVersion(),
           hl: localePref().hl,
           gl: localePref().gl,
         },
@@ -1582,7 +1584,7 @@ export async function musicPost(endpoint: string, body: Record<string, unknown>,
   const headers = await buildHeaders(MUSIC_ORIGIN, cookieSource, browser, profile);
   // hl: another language for this one call (a creator's own, for names in their script)
   const client: Record<string, string | undefined> = {
-    clientName: "WEB_REMIX", clientVersion: "1.20260301.01.00",
+    clientName: "WEB_REMIX", clientVersion: musicClientVersion(),
     hl: hl || localePref().hl, gl: localePref().gl,
   };
   if (musicVisitorData) client.visitorData = musicVisitorData;
