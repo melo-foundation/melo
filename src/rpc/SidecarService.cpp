@@ -88,6 +88,12 @@ RpcCall* SidecarService::call(const QString& method, const QJsonObject& params, 
     return rpc_->call(method, params, timeoutMs);
 }
 
+RpcCall* SidecarService::callPrepared(const QString& method, const QJsonObject& params,
+                                      std::function<std::shared_ptr<void>(const QJsonValue&)> prepare,
+                                      int timeoutMs) {
+    return rpc_->callPrepared(method, params, std::move(prepare), timeoutMs);
+}
+
 void SidecarService::initialize() {
     const QString dataDir = meloConfigDir();
     const QString musicDir = QStandardPaths::writableLocation(QStandardPaths::MusicLocation);

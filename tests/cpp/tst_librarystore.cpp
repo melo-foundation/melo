@@ -41,6 +41,29 @@ class TstLibraryStore : public QObject {
                     track("t4", "Delta", "", 4)}},
                 {"playlists", QJsonArray{playlist("p1", {"t3", "gone", "t1"})}}};
     }
+    // the order the library database answers (library-db.ts query), worked out here: no sidecar runs
+    static void useLocalOrder(LibraryStore& s) {
+        s.setQuery([&s](const QString& key, bool asc, const QString& filter,
+                        std::function<void(const QStringList&)> done) {
+            QStringList ids;
+            for (const auto& v : s.allTracks()) ids << v.toMap()["id"].toString();
+            const QString needle = filter.toLower();
+            if (!needle.isEmpty())
+                ids.removeIf([&](const QString& id) {
+                    const QString hay = (s.roleValue(id, 1).toString() + " " + s.roleValue(id, 2).toString()
+                                         + " " + s.roleValue(id, 7).toString()).toLower();
+                    return !hay.contains(needle);
+                });
+            const int role = key == "title" ? 1 : key == "channel" ? 2 : key == "duration" ? 3 : 8;
+            std::stable_sort(ids.begin(), ids.end(), [&](const QString& a, const QString& b) {
+                const QVariant va = s.roleValue(a, role), vb = s.roleValue(b, role);
+                const int cmp = role <= 2 ? QString::compare(va.toString(), vb.toString(), Qt::CaseInsensitive)
+                                          : (va.toDouble() < vb.toDouble() ? -1 : va.toDouble() > vb.toDouble() ? 1 : 0);
+                return asc ? cmp < 0 : cmp > 0;
+            });
+            done(ids);
+        });
+    }
     static QStringList albumOrder(LibraryStore& s) {
         auto* m = qobject_cast<JsonRowModel*>(s.albums());
         QStringList out;
@@ -59,6 +82,7 @@ private slots:
     // The sort bar sets key and direction together: one rebuild, one model reset.
     void setSortRebuildsOnce() {
         LibraryStore s(sidecar_, settings_);
+        useLocalOrder(s);
         s.applyLibrary(smallLibrary());
         QSignalSpy resets(s.tracks(), SIGNAL(modelAboutToBeReset()));
         QSignalSpy view(&s, &LibraryStore::viewChanged);
@@ -69,12 +93,13 @@ private slots:
         QCOMPARE(view.count(), 1);
         QCOMPARE(s.sortKey(), QStringLiteral("title"));
         QCOMPARE(s.sortAsc(), true);
-        auto* m = qobject_cast<JsonRowModel*>(s.tracks());
+        auto* m = qobject_cast<LibraryTrackModel*>(s.tracks());
         QCOMPARE(m->get(0)["trackId"].toString(), QStringLiteral("t2"));
     }
 
     void setSortSameValueIsNoOp() {
         LibraryStore s(sidecar_, settings_);
+        useLocalOrder(s);
         s.applyLibrary(smallLibrary());
         QSignalSpy resets(s.tracks(), SIGNAL(modelAboutToBeReset()));
         QSignalSpy view(&s, &LibraryStore::viewChanged);
@@ -86,6 +111,7 @@ private slots:
     // A sort reorders the album cards in place: no reset, so no card is rebuilt.
     void sortKeepsAlbumRows() {
         LibraryStore s(sidecar_, settings_);
+        useLocalOrder(s);
         s.applyLibrary(smallLibrary());
         // default: newest first
         QCOMPARE(albumOrder(s), (QStringList{"Alef", "Beta", "Gamma"}));
@@ -103,6 +129,7 @@ private slots:
 
     void playlistTracksFollowPlaylistOrder() {
         LibraryStore s(sidecar_, settings_);
+        useLocalOrder(s);
         s.applyLibrary(smallLibrary());
         const QVariantList pts = s.playlistTracks(QStringLiteral("p1"));
         QCOMPARE(pts.size(), 2);   // "gone" is not in the library
@@ -114,6 +141,7 @@ private slots:
     // Lookups answer from the reply most recently applied.
     void lookupsFollowTheLatestLibrary() {
         LibraryStore s(sidecar_, settings_);
+        useLocalOrder(s);
         s.applyLibrary(smallLibrary());
         QVERIFY(s.isInLibrary(QStringLiteral("t2")));
         QVERIFY(s.isDownloaded(QStringLiteral("t2")));
@@ -136,8 +164,11 @@ private slots:
     // dataChanged, no reset, so a row's menu offers Go to channel at once.
     void foundChannelUpdatesTheRow() {
         LibraryStore s(sidecar_, settings_);
-        s.applyLibrary(smallLibrary());
-        auto* m = qobject_cast<JsonRowModel*>(s.tracks());
+        useLocalOrder(s);
+        QJsonObject lib = smallLibrary();
+        lib["rev"] = 0;
+        s.applyLibrary(lib);
+        auto* m = qobject_cast<LibraryTrackModel*>(s.tracks());
         const int role = Qt::UserRole + 1 + 9;   // kTrackRoles: channelId
         QCOMPARE(m->roleNames().value(role), QByteArray("channelId"));
         int row = -1;
@@ -146,15 +177,11 @@ private slots:
         QVERIFY(row >= 0);
         QCOMPARE(m->data(m->index(row), role).toString(), QString());
 
-        QJsonObject lib = smallLibrary();
-        QJsonArray ts = lib["tracks"].toArray();
-        QJsonObject t2 = ts[1].toObject();
+        QJsonObject t2 = smallLibrary()["tracks"].toArray()[1].toObject();
         t2["channelId"] = QStringLiteral("UCKotlEYb1J_68hjk6bWCoTQ");
-        ts[1] = t2;
-        lib["tracks"] = ts;
         QSignalSpy changed(m, &QAbstractItemModel::dataChanged);
         QSignalSpy reset(m, &QAbstractItemModel::modelReset);
-        s.applyLibrary(lib);
+        s.applyDelta({{"rev", 1}, {"tracks", QJsonObject{{"upsert", QJsonArray{t2}}, {"remove", QJsonArray{}}}}});
         QCOMPARE(reset.count(), 0);
         QCOMPARE(changed.count(), 1);
         QCOMPARE(changed[0][0].value<QModelIndex>().row(), row);
@@ -162,9 +189,35 @@ private slots:
         QCOMPARE(s.playable(QStringLiteral("t2"))["channelId"].toString(), QStringLiteral("UCKotlEYb1J_68hjk6bWCoTQ"));
     }
 
+    // A like adds one row and takes it away again: rows inserted and removed, never a reset,
+    // so the list keeps its place.
+    void aLikeIsOneRow() {
+        LibraryStore s(sidecar_, settings_);
+        useLocalOrder(s);
+        QJsonObject lib = smallLibrary();
+        lib["rev"] = 3;
+        s.applyLibrary(lib);
+        auto* m = qobject_cast<LibraryTrackModel*>(s.tracks());
+        QSignalSpy inserted(m, &QAbstractItemModel::rowsInserted);
+        QSignalSpy removed(m, &QAbstractItemModel::rowsRemoved);
+        QSignalSpy reset(m, &QAbstractItemModel::modelReset);
+        s.applyDelta({{"rev", 4}, {"tracks", QJsonObject{{"upsert", QJsonArray{track("t5", "Echo", "", 5)}},
+                                                          {"remove", QJsonArray{}}}}});
+        QCOMPARE(inserted.count(), 1);
+        QCOMPARE(m->count(), 5);
+        QCOMPARE(m->get(0)["trackId"].toString(), QStringLiteral("t5"));
+        s.applyDelta({{"rev", 5}, {"tracks", QJsonObject{{"upsert", QJsonArray{}}, {"remove", QJsonArray{"t5"}}}}});
+        QCOMPARE(removed.count(), 1);
+        QCOMPARE(m->count(), 4);
+        QCOMPARE(reset.count(), 0);
+        QCOMPARE(s.artUrls().size(), 4);
+        QCOMPARE(s.artUrls().first(), QStringLiteral("https://example.invalid/t1.jpg"));
+    }
+
     // A library/delta of the next revision changes the rows it names and nothing else.
     void deltaChangesRowsInPlace() {
         LibraryStore s(sidecar_, settings_);
+        useLocalOrder(s);
         QJsonObject lib = smallLibrary();
         lib["rev"] = 5;
         s.applyLibrary(lib);
@@ -182,9 +235,15 @@ private slots:
         QCOMPARE(s.playable(QStringLiteral("t1"))["title"].toString(), QStringLiteral("Charlie"));
         QCOMPARE(s.playlistTracks(QStringLiteral("p1")).size(), 1);
         QVERIFY(s.hasPlaylist(QStringLiteral("p2")));
-        auto* m = qobject_cast<JsonRowModel*>(s.tracks());
+        auto* m = qobject_cast<LibraryTrackModel*>(s.tracks());
         QCOMPARE(m->count(), 4);
         QCOMPARE(m->get(0)["trackId"].toString(), QStringLiteral("t5"));   // newest first
+        // the album card follows a track added to it
+        auto* al = qobject_cast<JsonRowModel*>(s.albums());
+        int beta = -1;
+        for (int i = 0; i < al->count(); ++i) if (al->get(i)["album"].toString() == QStringLiteral("Beta")) beta = i;
+        QVERIFY(beta >= 0);
+        QCOMPARE(al->get(beta)["trackCount"].toInt(), 2);
 
         // a delta already held, or one after a gap, changes nothing here
         s.applyDelta({{"rev", 6}, {"tracks", QJsonObject{{"upsert", QJsonArray{}}, {"remove", QJsonArray{"t1"}}}}});
@@ -196,6 +255,7 @@ private slots:
     // Duplicate ids: the first entry answers.
     void duplicateIdAnswersFirst() {
         LibraryStore s(sidecar_, settings_);
+        useLocalOrder(s);
         s.applyLibrary({{"tracks", QJsonArray{track("d", "First", "", 1),
                                               track("d", "Second", "", 2, true)}},
                         {"playlists", QJsonArray{}}});
@@ -214,6 +274,7 @@ private slots:
         }
         std::reverse(ids.begin(), ids.end());   // the worst case for a front-to-back scan
         LibraryStore s(sidecar_, settings_);
+        useLocalOrder(s);
         s.applyLibrary({{"tracks", ts}, {"playlists", QJsonArray{playlist("big", ids)}}});
 
         QElapsedTimer t;
@@ -235,6 +296,7 @@ private slots:
     // while a filter is set.
     void playAllFollowsTheView() {
         LibraryStore s(sidecar_, settings_);
+        useLocalOrder(s);
         s.applyLibrary(smallLibrary());
         s.setSort(QStringLiteral("title"), true);
         QCOMPARE(ids(s.playAllTracks(false)), (QStringList{"t2", "t3", "t1", "t4"}));
@@ -242,7 +304,7 @@ private slots:
         QCOMPARE(ids(s.playAllTracks(false)), (QStringList{"t4", "t1", "t3", "t2"}));
 
         s.setFilter(QStringLiteral("alpha"));
-        auto* m = qobject_cast<JsonRowModel*>(s.tracks());
+        auto* m = qobject_cast<LibraryTrackModel*>(s.tracks());
         QTRY_COMPARE(m->count(), 1);
         QCOMPARE(ids(s.playAllTracks(false)), QStringList{"t2"});
         QCOMPARE(ids(s.allTracks()).size(), 4);   // Settings' Download all ignores the filter
@@ -263,6 +325,7 @@ private slots:
         SettingsStore settings(sidecar_);
         QVERIFY(settings.loadLocal());
         LibraryStore s(sidecar_, &settings);
+        useLocalOrder(s);
 
         QJsonObject here = track("here", "Here", "", 1);
         here["thumbnailFile"] = QStringLiteral("here.webp");
@@ -274,7 +337,7 @@ private slots:
 
         s.applyLibrary({{"tracks", QJsonArray{here, gone}}, {"playlists", QJsonArray{}}});
         QHash<QString, QString> art;
-        auto* m = qobject_cast<JsonRowModel*>(s.tracks());
+        auto* m = qobject_cast<LibraryTrackModel*>(s.tracks());
         for (int i = 0; i < m->count(); ++i)
             art[m->get(i)["trackId"].toString()] = m->get(i)["thumbnail"].toString();
         QCOMPARE(art["here"], QUrl::fromLocalFile(kept.fileName()).toString());
@@ -293,6 +356,7 @@ private slots:
         SettingsStore settings(sidecar_);
         QVERIFY(settings.loadLocal());
         LibraryStore s(sidecar_, &settings);
+        useLocalOrder(s);
 
         QVERIFY(!s.hasLargeArt(QStringLiteral("F5V5fxKVLXo")));
         QFile large(dl.path() + QStringLiteral("/thumbs/F5V5fxKVLXo-large.jpg"));
@@ -321,6 +385,7 @@ private slots:
         SettingsStore settings(sidecar_);
         QVERIFY(settings.loadLocal());
         LibraryStore s(sidecar_, &settings);
+        useLocalOrder(s);
         QSignalSpy changed(&s, &LibraryStore::videoSourceChanged);
 
         QJsonObject t = track("F5V5fxKVLXo", "A", "", 1, true);
@@ -355,6 +420,7 @@ private slots:
         const QString mine = elsewhere.path() + QStringLiteral("/clip.mp4");
         { QFile f(mine); QVERIFY(f.open(QIODevice::WriteOnly)); }
         LibraryStore s(sidecar_, settings_);
+        useLocalOrder(s);
         QJsonObject t = track("t1", "A", "", 1);
         t["localVideo"] = mine;
         s.applyLibrary({{"tracks", QJsonArray{t}}, {"playlists", QJsonArray{}}});

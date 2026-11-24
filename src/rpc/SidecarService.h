@@ -3,6 +3,8 @@
 #include <QJsonObject>
 #include <QJsonArray>
 #include <QJSValue>
+#include <functional>
+#include <memory>
 
 class SidecarProcess;
 class RpcClient;
@@ -36,6 +38,10 @@ public:
     // Generic typed access for stores/coordinator (returns self-deleting RpcCall).
     class RpcCall* call(const QString& method, const QJsonObject& params = {}, int timeoutMs = 30000);
     int requestsInFlight() const;   // a page still loading has some
+    // the reply parsed and prepared off the GUI thread (RpcClient::callPrepared)
+    class RpcCall* callPrepared(const QString& method, const QJsonObject& params,
+                                std::function<std::shared_ptr<void>(const QJsonValue&)> prepare,
+                                int timeoutMs = 30000);
 
     // QML-callable; results via signals
     Q_INVOKABLE void search(const QString& query, const QVariantMap& filters = QVariantMap());

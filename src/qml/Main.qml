@@ -1099,9 +1099,7 @@ Window {
         interval: 1000
         onTriggered: {
             if (typeof ThumbCache === "undefined") return
-            const urls = []
-            for (const t of Library.allTracks()) if (t.thumbnail) urls.push(String(t.thumbnail))
-            ThumbCache.dropUnused(urls)
+            ThumbCache.dropUnused(Library.artUrls())
             WindowCtl.trimMemory()
         }
     }

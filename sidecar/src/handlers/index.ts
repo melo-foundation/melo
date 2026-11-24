@@ -211,8 +211,15 @@ export function registerHandlers(): void {
   method("report/watchtime", ({ videoId, cpn, st: s, et, duration }) => wt.reportWatchtime(videoId, cpn, s, et, duration, ...ck()));
 
   // --- Library ---
-  // the whole library and its revision; deltas waiting are sent first, so none is folded in twice
-  method("library/get", () => { lib.flushDelta(); return { ...lib.getLibrary(), rev: lib.libraryRev() }; });
+  // the whole library and its revision; deltas waiting are sent first, so none is folded in twice.
+  // Given the page's sort and filter, the page's order comes with it (ids, one a line).
+  method("library/get", (p: any) => {
+    lib.flushDelta();
+    const out: Record<string, unknown> = { ...lib.getLibrary(), rev: lib.libraryRev() };
+    if (p && typeof p.sort === "string")
+      out.order = lib.queryLibrary(p.sort as SortKey, !!p.asc, String(p.filter ?? ""));
+    return out;
+  });
   lib.onLibraryDelta((d) => notify("library/delta", d as unknown as Record<string, unknown>));
   // "migrate" while the library is still library.v2.json alone
   method("library/status", () => lib.libraryStatus());

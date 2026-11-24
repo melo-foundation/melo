@@ -2,6 +2,7 @@
 #include "SidecarProcess.h"
 
 #include <QJsonDocument>
+#include <QThreadPool>
 #include <QTimer>
 
 RpcClient::RpcClient(SidecarProcess* proc, QObject* parent)
@@ -37,7 +38,51 @@ RpcCall* RpcClient::call(const QString& method, const QJsonObject& params, int t
     return rpcCall;
 }
 
+RpcCall* RpcClient::callPrepared(const QString& method, const QJsonObject& params, Prepare prepare,
+                                 int timeoutMs) {
+    const qint64 id = nextId_;
+    RpcCall* c = call(method, params, timeoutMs);
+    prepare_.insert(id, std::move(prepare));
+    connect(c, &QObject::destroyed, this, [this, id] { prepare_.remove(id); });
+    return c;
+}
+
+// the id of a reply line as the sidecar writes it ({"jsonrpc":"2.0","id":N,...}), or -1
+static qint64 replyId(const QByteArray& line) {
+    static const QByteArray head = QByteArrayLiteral("{\"jsonrpc\":\"2.0\",\"id\":");
+    if (!line.startsWith(head)) return -1;
+    qint64 id = 0;
+    int i = int(head.size());
+    if (i >= line.size() || line[i] < '0' || line[i] > '9') return -1;
+    for (; i < line.size() && line[i] >= '0' && line[i] <= '9'; ++i) id = id * 10 + (line[i] - '0');
+    return id;
+}
+
 void RpcClient::onLine(const QByteArray& line) {
+    if (!prepare_.isEmpty()) {
+        const qint64 id = replyId(line);
+        if (id >= 0 && prepare_.contains(id)) {
+            Prepare prepare = prepare_.take(id);
+            RpcCall* c = pending_.take(id);
+            if (!c) return;   // already timed out
+            QThreadPool::globalInstance()->start([line, prepare = std::move(prepare), c] {
+                QJsonParseError err;
+                const QJsonObject msg = QJsonDocument::fromJson(line, &err).object();
+                if (err.error != QJsonParseError::NoError || msg.contains("error")) {
+                    const QJsonObject e = msg["error"].toObject();
+                    const int code = err.error != QJsonParseError::NoError ? -32700 : e["code"].toInt();
+                    const QString m = err.error != QJsonParseError::NoError ? err.errorString() : e["message"].toString();
+                    QMetaObject::invokeMethod(c, [c, code, m] { emit c->failed(code, m); c->deleteLater(); },
+                                              Qt::QueuedConnection);
+                    return;
+                }
+                std::shared_ptr<void> v = prepare(msg["result"]);
+                QMetaObject::invokeMethod(c, [c, v] { emit c->prepared(v); c->deleteLater(); },
+                                          Qt::QueuedConnection);
+            });
+            return;
+        }
+    }
     QJsonParseError err;
     const QJsonDocument doc = QJsonDocument::fromJson(line, &err);
     if (err.error != QJsonParseError::NoError || !doc.isObject()) return;
