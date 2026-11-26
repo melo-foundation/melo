@@ -10,7 +10,8 @@ import { refreshTokensAhead } from "../tokens-ahead";
 import * as lib from "../library";
 import type { SortKey } from "../library-db";
 import * as meta from "../metadata";
-import { enrichTrack, splitMusicExtras } from "../tagging";
+import { enrichTrack, splitMusicExtras, settleReview } from "../tagging";
+import * as batch from "../batch-tag";
 import * as ly from "../lyrics";
 import { getSegments, warmSegments } from "../sponsorblock";
 import * as wt from "../watchtime";
@@ -353,6 +354,8 @@ export function registerHandlers(): void {
   });
   method("library/importFiles", ({ paths }) => {
     const tracks = lib.importLocalFiles(paths);
+    // their own tags, read after the import answers; each read saves its row
+    void (async () => { for (const t of tracks) await lib.readImportedTags(t.id).catch(() => false); })();
     return { tracks };
   });
 
@@ -360,6 +363,7 @@ export function registerHandlers(): void {
   method("metadata/get", ({ videoId }) => lib.getTrackMetadata(videoId) ?? null);
   method("metadata/save", ({ videoId, metadata }) => {
     const ok = lib.updateTrackMetadata(videoId, metadata);
+    if (ok) lib.setTrackReview(videoId, null);   // a hand edit settles it
     return { ok };
   });
   method("metadata/lookup", async ({ artist, title, rawArtist }) => {
@@ -377,18 +381,27 @@ export function registerHandlers(): void {
   });
   method("metadata/suggest", ({ title, channel }) => meta.suggestMetadata(title, channel));
   method("metadata/cacheAlbumArt", ({ videoId, artUrl }) => lib.cacheAlbumArt(videoId, artUrl).then((path) => ({ path })));
-  // Tags every track not edited by hand. "heuristic" = local cleanup only,
+  // Tags every track not edited by hand and not already tagged by a lookup
+  // from the same inputs, in the background. "heuristic" = local cleanup only,
   // "api+heuristic" = the YouTube Music/Last.fm/MusicBrainz/Deezer chain with
   // the heuristic as fallback.
-  method("metadata/batchEnrich", async ({ mode }) => {
-    const data = lib.getLibrary();
-    const s = loadSettings();
-    let count = 0;
-    for (const track of data.tracks)
-      if (await enrichTrack(track, mode, s)) count++;
-
-    return { count };
+  method("metadata/batchEnrich", ({ mode }) => {
+    const started = batch.startBatch(String(mode || "api+heuristic"), loadSettings(), notify);
+    return { started, ...batch.batchState() };
   });
+  method("metadata/batchState", () => batch.batchState());
+  // answers held under the confidence bar: each track's tags now and the one held
+  method("metadata/reviewList", () => lib.reviewList().map((t) => ({
+    id: t.id, title: t.metadata?.cleanTitle || t.title, artist: t.metadata?.artist || t.channel,
+    album: t.metadata?.album || "", year: t.metadata?.year || 0, suggested: t.review!.result,
+  })));
+  method("metadata/review", async ({ videoId, accept }) => {
+    const track = lib.getTrackMetadata(videoId);
+    // the row's save sends its delta
+    const ok = !!track && await settleReview(track, accept === true, loadSettings());
+    return { ok };
+  });
+  method("metadata/batchStop", () => { batch.stopBatch(); return batch.batchState(); });
 
   // --- Cookies ---
   // Whether the session is signed in, asked of whatever identity is current,
@@ -495,6 +508,7 @@ export function registerHandlers(): void {
       patch.browserAccess = Object.fromEntries(Object.entries(m).map(([k, v]) => [k.toLowerCase(), v === true]));
     }
     const before = loadSettings().browserAccess;
+    const scriptBefore = loadSettings().ui?.nameScript;
     let saved = saveSettings(patch, Array.isArray(removeUi) ? removeUi : []);
     // a browser turned off: nothing read from it stays, and an identity on it goes to Guest
     const revoked = patch?.browserAccess ? revokedBy(before, saved.browserAccess) : [];
@@ -516,6 +530,8 @@ export function registerHandlers(): void {
     }
     if (patch && "discordStatus" in patch) discord.setEnabled(saved.discordStatus === true);
     if (patch?.ui && "memory" in patch.ui) { memoryLevelChanged(); refreshTokensAhead(); }
+    // names in the original script or the app's language: every tagged track follows, as one delta
+    if (saved.ui?.nameScript !== scriptBefore) lib.applyNameScript(saved.ui?.nameScript === "app" ? "app" : "original");
     return saved;
   });
 

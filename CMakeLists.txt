@@ -370,7 +370,9 @@ if(WIN32)
 else()
     set(MELO_FFMPEG "${CMAKE_CURRENT_SOURCE_DIR}/vendor/ffmpeg/bin/ffmpeg")
 endif()
-if(UNIX AND NOT APPLE AND NOT EXISTS "${MELO_FFMPEG}")
+# fpcalc (AcoustID) is built beside it by the same script
+get_filename_component(MELO_FFMPEG_BIN "${MELO_FFMPEG}" DIRECTORY)
+if(UNIX AND NOT APPLE AND (NOT EXISTS "${MELO_FFMPEG}" OR NOT EXISTS "${MELO_FFMPEG_BIN}/fpcalc"))
     message(STATUS "melo: building the silence scan's ffmpeg (first configure only)")
     execute_process(COMMAND bash "${CMAKE_CURRENT_SOURCE_DIR}/scripts/build-ffmpeg.sh"
                     WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"

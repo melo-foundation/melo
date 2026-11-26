@@ -18,9 +18,13 @@ vi.mock("./guest-cookies", async (orig) => ({
   captureResponseCookies: () => {},
 }));
 const stored = new Map<string, any>();
+const reviews = new Map<string, any>();
 vi.mock("./library", () => ({
   updateTrackMetadata: (id: string, m: any) => { stored.set(id, m); return true; },
   cacheAlbumArt: async () => "art.jpg",
+  localFileOf: () => undefined,
+  getTrackMetadata: () => undefined,
+  setTrackReview: (id: string, r: any) => { if (r) reviews.set(id, r); else reviews.delete(id); return true; },
 }));
 
 import { parseMusicSearch, parseMusicNext, parseMusicWatchInfo, bylineInfo } from "./innertube";
@@ -133,7 +137,8 @@ describe("the lookup chain with YouTube Music", () => {
       webCalls.push(u);
       if (u.includes("musicbrainz.org/ws/2/recording")) {
         return new Response(JSON.stringify({ recordings: [{ score: 100, title: "Superheroes",
-          "artist-credit": [{ name: "Daft Punk" }], releases: [{ title: "Discovery", date: "2001-03-12", id: "r1" }] }] }), { status: 200 });
+          "artist-credit": [{ name: "Daft Punk" }], releases: [{ title: "Discovery", date: "2001-03-12", id: "r1", status: "Official",
+                                                     "release-group": { id: "g1", "primary-type": "Album" } }] }] }), { status: 200 });
       }
       return new Response(JSON.stringify({ recordings: [], artists: [], data: [] }), { status: 200 });
     }) as any;
@@ -204,6 +209,7 @@ describe("tagging a library track", () => {
     expect(stored.get(sent.id)).toEqual({
       artist: "Artist A & Artist B", cleanTitle: "Song", album: "The Album", year: 2019, source: "ytmusic",
       albumArt: "https://lh3.googleusercontent.com/abc=w1000-h1000-l90-rj", albumArtFile: "art.jpg",
+      confidence: 1, tagInput: expect.stringMatching(/^[0-9a-f]{16}$/),
     });
   });
 

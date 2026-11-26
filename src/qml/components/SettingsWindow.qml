@@ -530,6 +530,24 @@ Window {
     readonly property bool enrichFailed: enrichResult === "Failed"
     readonly property var enrichFail: enrichFailed ? ErrorText.tagging(enrichError) : null
     property bool enriching: false
+    property int enrichDone: 0
+    property int enrichTotal: 0
+    function readEnrich(st) {
+        win.enriching = !!st.running
+        win.enrichDone = st.done || 0
+        win.enrichTotal = st.total || 0
+    }
+    Connections {
+        target: sidecar
+        function onNotified(method, params) {
+            if (method === "metadata/batchProgress") win.readEnrich(params)
+            else if (method === "metadata/batchDone") {
+                win.readEnrich(params)
+                win.enrichError = params.error ? String(params.error) : ""
+                win.enrichResult = params.error ? "Failed" : "Tagged " + params.tagged + " of " + params.total
+            }
+        }
+    }
     // the installed browsers and any other melo may read
     readonly property var accessBrowsers: {
         const out = AccountStore.browsers.slice()
@@ -563,9 +581,17 @@ Window {
         gestures = g
         importResult = ""
         enrichResult = ""
+        sidecar.rpc("metadata/batchState", {}, (r) => { if (r.ok && r.result) win.readEnrich(r.result) })
         applyGlass()
         visible = true
         requestActivate()
+    }
+    function startEnrich(mode) {
+        win.enrichResult = ""; win.enrichError = ""
+        sidecar.rpc("metadata/batchEnrich", { mode: mode }, (r) => {
+            if (!r.ok) { win.enrichError = String(r.error || ""); win.enrichResult = "Failed"; return }
+            win.readEnrich(r.result)
+        })
     }
     function setShortcut(action, seq) {
         const m = SC.rebind(Settings.uiGet("shortcuts", null) || {}, shortcuts, action, seq)
@@ -2130,6 +2156,13 @@ Window {
                     SToggle { checked: Settings.metadataAutoEnrich === "new"
                               onToggled: (v) => Settings.metadataAutoEnrich = v ? "new" : "off" }
                 }
+                SRow {
+                    themeKey: "names"
+                    name: "Names"
+                    SSelect { value: (win.uiGen, Settings.uiGet("nameScript", "original") === "app" ? "app" : "original")
+                              options: [{ value: "original", label: "Original script" }, { value: "app", label: "App language" }]
+                              onPicked: (v) => Settings.uiSet("nameScript", v) }
+                }
                 // which services tagging may contact — auto-tag, the library's
                 // auto-tag button and the metadata editor's lookup alike
                 SRow {
@@ -2172,9 +2205,25 @@ Window {
                              onCommitted: (v) => Settings.lastfmApiKey = v }
                 }
                 SRow {
+                    themeKey: "tagWithAcoustID"
+                    visible: win.autoTagOn
+                    name: "Tag with AcoustID"
+                    SToggle { checked: (win.uiGen, Settings.uiGet("tagAcoustid", true) !== false)
+                              onToggled: (v) => Settings.uiSet("tagAcoustid", v) }
+                }
+                SRow {
+                    themeKey: "acoustIDAPIKey"
+                    visible: win.autoTagOn && (win.uiGen, Settings.uiGet("tagAcoustid", true) !== false)
+                    name: "AcoustID API key"
+                    SInput { text: (win.uiGen, String(Settings.uiGet("acoustidApiKey", "")))
+                             placeholder: "Default"
+                             onCommitted: (v) => Settings.uiSet("acoustidApiKey", v.trim()) }
+                }
+                SRow {
                     themeKey: "autoTagLibrary"
                     name: "Auto-tag library"
-                    desc: win.enrichFailed ? "" : win.enrichResult
+                    desc: win.enriching ? win.enrichDone + " / " + win.enrichTotal
+                                        : win.enrichFailed ? "" : win.enrichResult
                     error: win.enrichFail ? win.enrichFail.text : ""
                     Row {
                         anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
@@ -2183,30 +2232,13 @@ Window {
                                label: "Report…"
                                onClicked: Report.send(Settings, "tagging", "", { message: win.enrichFail.text,
                                                                                 error: win.enrichError }) }
-                        SBtn { label: win.enriching ? "..." : "Heuristic"
-                               // one pass at a time
-                               enabled: !win.enriching
-                               onClicked: {
-                                   win.enriching = true; win.enrichResult = ""
-                                   sidecar.rpc("metadata/batchEnrich", { mode: "heuristic" }, (r) => {
-                                       win.enriching = false
-                                       win.enrichError = r.ok ? "" : String(r.error || "")
-                                       win.enrichResult = (r.ok && r.result && r.result.count !== undefined)
-                                           ? "Tagged " + r.result.count + " tracks (heuristic)" : "Failed"
-                                   }, 600000)
-                               } }
-                        SBtn { label: win.enriching ? "..." : "API"
-                               // one pass at a time
-                               enabled: !win.enriching
-                               onClicked: {
-                                   win.enriching = true; win.enrichResult = ""
-                                   sidecar.rpc("metadata/batchEnrich", { mode: "api+heuristic" }, (r) => {
-                                       win.enriching = false
-                                       win.enrichError = r.ok ? "" : String(r.error || "")
-                                       win.enrichResult = (r.ok && r.result && r.result.count !== undefined)
-                                           ? "Tagged " + r.result.count + " tracks (API + heuristic)" : "Failed"
-                                   }, 600000)
-                               } }
+                        // one pass at a time
+                        SBtn { visible: !win.enriching; label: "Heuristic"
+                               onClicked: win.startEnrich("heuristic") }
+                        SBtn { visible: !win.enriching; label: "API"
+                               onClicked: win.startEnrich("api+heuristic") }
+                        SBtn { visible: win.enriching; label: "Stop"
+                               onClicked: sidecar.rpc("metadata/batchStop", {}, () => {}) }
                     }
                 }
                 SRow {

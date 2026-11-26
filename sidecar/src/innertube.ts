@@ -2058,10 +2058,11 @@ export function parseMusicWatchInfo(data: any, videoId: string): MusicWatchInfo 
   return null;
 }
 
-/** One track's YouTube Music info: /next for the video alone, one request. */
-export async function fetchMusicWatchInfo(videoId: string, cookieSource: CookieSource, browser: string, profile: string): Promise<MusicWatchInfo | null> {
+/** One track's YouTube Music info: /next for the video alone, one request; hl asks for another language's names. */
+export async function fetchMusicWatchInfo(videoId: string, cookieSource: CookieSource, browser: string, profile: string,
+                                          hl?: string): Promise<MusicWatchInfo | null> {
   const data = await musicPost("next", { videoId, isAudioOnly: true, enablePersistentPlaylistPanel: true },
-                               cookieSource, browser, profile);
+                               cookieSource, browser, profile, hl);
   return parseMusicWatchInfo(data, videoId);
 }
 

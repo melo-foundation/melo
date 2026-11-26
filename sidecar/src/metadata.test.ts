@@ -65,7 +65,7 @@ describe("title-only fallback", () => {
     }
   });
 
-  it("still takes a result that is the same track", async () => {
+  it("takes a result that is the same track by an artist asked about", { timeout: 20000 }, async () => {
     const real = globalThis.fetch;
     globalThis.fetch = (async (url: any) => {
       if (String(url).includes("deezer.com/search")) {
@@ -79,9 +79,12 @@ describe("title-only fallback", () => {
                           { status: 200 });
     }) as any;
     try {
-      const r = await lookupMetadata("NAKISO", "いますぐ輪廻");
+      // the channel names the artist the way Deezer does
+      const r = await lookupMetadata("NAKISO", "いますぐ輪廻", undefined, "なきそ");
       expect(r?.cleanTitle).toBe("いますぐ輪廻");
       expect(r?.artist).toBe("なきそ");
+      // nobody asked about なきそ: the same title by someone else is not this track
+      await expect(lookupMetadata("NAKISO", "いますぐ輪廻")).resolves.toBeNull();
     } finally {
       globalThis.fetch = real;
     }

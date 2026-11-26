@@ -8,7 +8,25 @@ export interface TrackMetadata {
   year?: number;
   genre?: string;
   artSource?: "album" | "custom" | "thumbnail" | "default";
-  source?: "manual" | "heuristic" | "ytmusic" | "lastfm" | "musicbrainz" | "deezer";
+  source?: "manual" | "file" | "heuristic" | "ytmusic" | "lastfm" | "musicbrainz" | "deezer" | "acoustid";
+  /** How sure the lookup was, 0 to 1; results under MIN_CONFIDENCE are never applied. */
+  confidence?: number;
+  /** Names in the song's original script and in the app's language, when YouTube Music gave both. */
+  names?: { original: NameSet; app: NameSet };
+  /** What the tagging run was given (tagInputKey); a run with the same inputs skips the track. */
+  tagInput?: string;
+}
+
+export interface NameSet { artist?: string; cleanTitle?: string; album?: string }
+export type NameScript = "original" | "app";
+
+/** The tags with the names of the chosen script in front; no names, no change. */
+export function chooseNames<T extends TrackMetadata>(m: T, script: NameScript): T {
+  const n = m.names?.[script];
+  if (!n) return m;
+  const out = { ...m };
+  for (const k of ["artist", "cleanTitle", "album"] as const) if (n[k]) out[k] = n[k];
+  return out;
 }
 
 // --- Heuristic parsing ---
@@ -276,8 +294,8 @@ export function cleanForQuery(artist: string, title: string): { artist: string; 
   a = a.replace(/^@/, "");
   // Strip "(CV: name)" voice actor credits
   a = a.replace(/\s*\(CV[:：]\s*[^)]+\)/gi, "").trim();
-  // Strip "feat./ft. X" from artist
-  a = a.replace(/\s*(?:feat\.?|ft\.?)\s*.+$/i, "").trim();
+  // Strip "feat./ft. X" from artist, as words: "Daft Punk" keeps its "ft"
+  a = a.replace(/\s+[([]?(?:feat\.?|ft\.?)\s+.+$/i, "").trim();
   // Strip everything after "/" in artist (use first artist only): "beatMARIO / COOL&CREATE" → "beatMARIO"
   a = a.replace(/\s*\/\s*.+$/, "").trim();
   // Strip "・altName" from Japanese artist names: "はろける・HALLO CEL" → "はろける"
@@ -291,7 +309,7 @@ export function cleanForQuery(artist: string, title: string): { artist: string; 
   // Strip "(CV: name)" voice actor credits from title
   t = t.replace(/\s*\(CV[:：]\s*[^)]+\)/gi, "").trim();
   // Strip parenthesized format/version/credit tags (comprehensive)
-  t = t.replace(/\s*\((?:Lyrics?|Visuali[sz]er?|Official\s+[^)]*(?:Video|Audio)|Official\s*(?:Music\s*)?(?:Video|Audio)|Music\s*Video|Performance\s*Video|Full\s*(?:Ver\.?|Version)?|Short\s*(?:Ver\.?|Version)?|Studio\s*(?:Ver(?:sion)?\.?)?|Live\s+(?:at|in|from|Version)\b[^)]*|Remaster(?:ed)?[^)]*|Acoustic(?:\s*Ver(?:sion)?\.?)?|Unplugged|Demo|Radio(?:\s*(?:Edit|Ver(?:sion)?))?|Extended(?:\s*(?:Ver(?:sion)?|Mix))?|Album\s*Track|HD|HQ|High\s*Quality|AC3[^)]*|Stereo|Uncensored!?|Cover\s+by\s+[^)]*|Prod\.?\s+by\s+[^)]*|Theme\s+for\s+[^)]*|From\s+[^)]*|WSHH[^)]*|cover|カバー)\)/gi, "").trim();
+  t = t.replace(/\s*\((?:Lyrics?|Visuali[sz]er?|Official\s+[^)]*(?:Video|Audio)|Official\s*(?:Music\s*)?(?:Video|Audio)|Music\s*Video|Performance\s*Video|Full\s*(?:Ver\.?|Version)?|Short\s*(?:Ver\.?|Version)?|Studio\s*(?:Ver(?:sion)?\.?)?|Live\s+(?:at|in|from|Version)\b[^)]*|(?:\d+K\s+|HD\s+)?Remaster(?:ed)?[^)]*|Acoustic(?:\s*Ver(?:sion)?\.?)?|Unplugged|Demo|Radio(?:\s*(?:Edit|Ver(?:sion)?))?|Extended(?:\s*(?:Ver(?:sion)?|Mix))?|Album\s*Track|HD|HQ|High\s*Quality|AC3[^)]*|Stereo|Uncensored!?|Cover\s+by\s+[^)]*|Prod\.?\s+by\s+[^)]*|Theme\s+for\s+[^)]*|From\s+[^)]*|WSHH[^)]*|cover|カバー)\)/gi, "").trim();
   // Strip trailing (YEAR): (1988), (2020), etc.
   t = t.replace(/\s*\(\d{4}\)/g, "").trim();
   // Strip trailing (text, YEAR): "(Atlantic Records,1991)", "(Sinfonia..., 1985)"

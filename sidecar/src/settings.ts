@@ -192,9 +192,12 @@ export function loadSettings(): SettingsV2 {
 // The services tagging may contact, as metadata.ts takes them. Separate keys
 // because saveSettings merges patches shallowly, so one object would have to
 // be sent whole by every toggle.
-export function tagServicesOf(s: Pick<SettingsV2, "tagYoutubeMusic" | "tagLastfm" | "tagMusicBrainz" | "tagDeezer">): TagServices {
+export function tagServicesOf(s: Pick<SettingsV2, "tagYoutubeMusic" | "tagLastfm" | "tagMusicBrainz" | "tagDeezer"> & { ui?: Record<string, unknown> }): TagServices {
   return { ytmusic: s.tagYoutubeMusic !== false, lastfm: s.tagLastfm !== false,
-           musicbrainz: s.tagMusicBrainz !== false, deezer: s.tagDeezer !== false };
+           musicbrainz: s.tagMusicBrainz !== false, deezer: s.tagDeezer !== false,
+           // ui-owned: AcoustID on or off, and a key in place of melo's own
+           acoustid: s.ui?.tagAcoustid !== false,
+           acoustidKey: typeof s.ui?.acoustidApiKey === "string" ? s.ui.acoustidApiKey : "" };
 }
 
 export function autoTagEnabled(v: string | undefined): boolean {

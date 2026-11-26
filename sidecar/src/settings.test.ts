@@ -50,7 +50,8 @@ describe("defaultSettings", () => {
   });
 
   it("tags with every keyless service on new installs", () => {
-    expect(tagServicesOf(defaultSettings())).toEqual({ ytmusic: true, lastfm: false, musicbrainz: true, deezer: true });
+    expect(tagServicesOf(defaultSettings())).toEqual({ ytmusic: true, lastfm: false, musicbrainz: true, deezer: true,
+                                                     acoustid: true, acoustidKey: "" });
   });
 
   it("keeps Last.fm as a saved file has it", () => {

@@ -21,6 +21,35 @@ HostedView {
 
     property bool playlistsCollapsed: Settings.uiGet("libPlaylistsCollapsed", false) === true
     property bool albumsCollapsed: Settings.uiGet("libAlbumsCollapsed", false) === true
+    property bool reviewCollapsed: Settings.uiGet("libReviewCollapsed", false) === true
+    onReviewCollapsedChanged: Settings.uiSet("libReviewCollapsed", reviewCollapsed)
+    // auto-tag answers held under the confidence bar, each to accept or reject
+    property var reviewItems: []
+    function refreshReview() {
+        if (!sidecar.ready) return
+        sidecar.rpc("metadata/reviewList", {}, (r) => { if (r.ok) view.reviewItems = r.result || [] })
+    }
+    // a delta row that carries a review entry, or settles one on the list
+    function deltaTouchesReview(d) {
+        const tr = (d && d.tracks) || {}
+        const listed = new Set(view.reviewItems.map((x) => x.id))
+        for (const t of tr.upsert || []) if (t.review || listed.has(t.id)) return true
+        for (const id of tr.remove || []) if (listed.has(id)) return true
+        return false
+    }
+    function settleReview(id, accept) {
+        view.reviewItems = view.reviewItems.filter((x) => x.id !== id)
+        sidecar.rpc("metadata/review", { videoId: id, accept: accept }, () => {})
+    }
+    Connections {
+        target: sidecar
+        function onReadyChanged() { view.refreshReview() }
+        function onNotified(method, params) {
+            if (method === "library/changed" || (method === "library/delta" && view.deltaTouchesReview(params)))
+                reviewLater.restart()
+        }
+    }
+    Timer { id: reviewLater; interval: 150; onTriggered: view.refreshReview() }
     onPlaylistsCollapsedChanged: Settings.uiSet("libPlaylistsCollapsed", playlistsCollapsed)
     onAlbumsCollapsedChanged: Settings.uiSet("libAlbumsCollapsed", albumsCollapsed)
     // for the deleteTrack shortcut, which acts on the hovered row
@@ -51,7 +80,7 @@ HostedView {
         function onViewChanged() { cardFilter.restart() }
     }
     Timer { id: cardFilter; interval: 120; onTriggered: view.syncCards() }
-    Component.onCompleted: syncCards()
+    Component.onCompleted: { syncCards(); refreshReview() }
     onVisibleChanged: if (visible) AccountPlaylists.refresh(true)
 
     // an account playlist's first page, as the queue takes it; [] when it fails
@@ -278,6 +307,23 @@ HostedView {
         }
 
         SectionTitle {
+            id: reviewTitle
+            label: "REVIEW · " + view.reviewItems.length
+            visible: view.reviewItems.length > 0
+            collapsed: view.reviewCollapsed
+            onToggled: {
+                view.beginToggle()
+                view.reviewCollapsed = !view.reviewCollapsed
+            }
+        }
+        ReviewList {
+            width: parent.width
+            visible: view.reviewItems.length > 0 && !view.reviewCollapsed
+            items: view.reviewItems
+            onSettled: (id, accepted) => view.settleReview(id, accepted)
+        }
+
+        SectionTitle {
             label: "PLAYLISTS"
             visible: plCards.count > 0
             id: playlistsTitle
@@ -360,13 +406,13 @@ HostedView {
         SectionTitle {
             label: "TRACKS"
             collapsible: false
-            visible: plCards.count > 0 || Library.albums.count > 0
+            visible: plCards.count > 0 || Library.albums.count > 0 || view.reviewItems.length > 0
         }
     }
 
     // the header's air down to the first thing drawn: a section label's own lead counts
     readonly property real contentAir: Math.max(0, Theme.pageHeaderAir
-        - (plCards.count > 0 || Library.albums.count > 0 ? playlistsTitle.lead : 0))
+        - (plCards.count > 0 || Library.albums.count > 0 || view.reviewItems.length > 0 ? playlistsTitle.lead : 0))
 
     // ---------- tracks: list / compact ----------
     // The page's heading — the title row and the sort bar — sits above the

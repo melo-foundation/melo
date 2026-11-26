@@ -9,7 +9,8 @@ import { randomUUID } from "crypto";
 import { pathToFileURL } from "url";
 import { updateOnEvidence, ytdlp } from "./ytdlp";
 import { AUDIO_FORMAT } from "./ytdlp-proc";
-import { type TrackMetadata } from "./metadata";
+import { type TrackMetadata, type NameScript, chooseNames } from "./metadata-heuristic";
+import { writeFileTags, fileTagsOf, readFileTags } from "./file-tags";
 
 
 export interface LibraryTrack {
@@ -23,6 +24,8 @@ export interface LibraryTrack {
   fileName?: string;
   addedAt: number;
   metadata?: TrackMetadata;
+  /** A lookup's answer held under the confidence bar, until it is accepted or rejected. */
+  review?: { result: TrackMetadata; at: number };
   /** An imported file's linked YouTube video: its plays and suggestions count as that video. */
   youtubeId?: string;
   /** The uploader's channel (UC…); on a YouTube Music track its first artist's. */
@@ -542,7 +545,7 @@ async function doDownload(videoId: string, attempts: DownloadAttempts, s?: Downl
       s ? progressReporter(s, share[0], share[1]) : undefined);
     track.downloaded = true;
     saveLibrary(track);
-    cacheLargeArt(videoId).catch(() => {});
+    cacheLargeArt(videoId).catch(() => {}).finally(() => tagFileSoon(videoId, 0));
     return true;
   } catch (err) {
     console.error(`Download failed for ${videoId}:`, err);
@@ -675,6 +678,13 @@ export function getDownloadedUrl(videoId: string): string | null {
     return pathToFileURL(join(downloadPath, track.fileName)).href;
   }
   return null;
+}
+
+/** The track's audio file on disk, when it has one. */
+export function localFileOf(track: Pick<LibraryTrack, "downloaded" | "fileName">): string | undefined {
+  if (!track.downloaded || !track.fileName) return undefined;
+  const p = join(downloadPath, track.fileName);
+  return existsSync(p) ? p : undefined;
 }
 
 export function getTrackMetadata(videoId: string): LibraryTrack | undefined {
@@ -862,6 +872,36 @@ export function importLocalFiles(filePaths: string[]): LibraryTrack[] {
   return imported;
 }
 
+/**
+ * An imported file's own tags become its tags (source "file", which auto-tag
+ * leaves alone, as it does hand edits), its length the track's, its embedded
+ * picture the cover. True when anything was read.
+ */
+export async function readImportedTags(id: string): Promise<boolean> {
+  const t = trackById(id);
+  if (!t?.fileName) return false;
+  const r = await readFileTags(join(downloadPath, t.fileName));
+  if (r.duration && !t.duration) t.duration = r.duration;
+  const md: TrackMetadata = { source: "file" };
+  if (r.artist) md.artist = r.artist;
+  if (r.title) md.cleanTitle = r.title;
+  if (r.album) md.album = r.album;
+  if (r.year) md.year = r.year;
+  if (r.genre) md.genre = r.genre;
+  if (r.cover) {
+    const artFile = `file-${id}.${r.cover.ext}`;
+    try {
+      mkdirSync(join(downloadPath, "albumart"), { recursive: true });
+      writeFileSync(join(downloadPath, "albumart", artFile), r.cover.img);
+      md.albumArtFile = artFile;
+    } catch (e) { console.error(`[tags] cover of ${id}:`, e); }
+  }
+  const any = Object.keys(md).length > 1;
+  if (any && t.metadata?.source !== "manual") t.metadata = md;
+  if (any || r.duration) saveLibrary(t);
+  return any;
+}
+
 const VIDEO_ID = /^[A-Za-z0-9_-]{11}$/;
 
 /** A YouTube video id from what a person pastes: a bare id, or a watch,
@@ -1025,7 +1065,86 @@ export function updateTrackMetadata(videoId: string, metadata: TrackMetadata | n
     track.metadata = metadata;
   }
   saveLibrary(track);
+  tagFileSoon(videoId);
   return true;
+}
+
+// --- tags inside downloaded files ---
+
+/** A download melo made, which carries melo's tags: not a file the person chose or imported. */
+function carriesTags(t: LibraryTrack): boolean {
+  return !!(t.downloaded && t.fileName && !t.ownFile && !t.id.startsWith("local-"));
+}
+
+/** The picture a downloaded file carries: the chosen cover, the album's, else the video's. */
+function coverFileOf(t: LibraryTrack): string | undefined {
+  const m = t.metadata;
+  const cands = [m?.customArtFile && join(downloadPath, "albumart", m.customArtFile),
+                 m?.albumArtFile && join(downloadPath, "albumart", m.albumArtFile),
+                 join(downloadPath, "thumbs", `${t.id}-large.jpg`),
+                 t.thumbnailFile && join(downloadPath, "thumbs", t.thumbnailFile)];
+  return cands.find((p): p is string => !!p && existsSync(p));
+}
+
+const tagTimers = new Map<string, ReturnType<typeof setTimeout>>();
+let tagChain: Promise<void> = Promise.resolve();
+
+/** Writes a downloaded track's tags into its file after its tags settle; one file at a time. */
+export function tagFileSoon(videoId: string, delayMs = 1000): void {
+  const t = trackById(videoId);
+  if (!t || !carriesTags(t) || saveDisabled) return;
+  clearTimeout(tagTimers.get(videoId));
+  tagTimers.set(videoId, setTimeout(() => {
+    tagTimers.delete(videoId);
+    tagChain = tagChain.then(() => tagFile(videoId)).then(() => {}, (e) => console.error(`[tags] ${videoId}:`, e));
+  }, delayMs));
+}
+
+/** Writes the track's tags and cover into its downloaded file now; WebM becomes .opus. */
+export async function tagFile(videoId: string): Promise<boolean> {
+  const t = trackById(videoId);
+  if (!t || !carriesTags(t)) return false;
+  const path = join(downloadPath, t.fileName!);
+  const out = await writeFileTags(path, fileTagsOf(t), coverFileOf(t));
+  if (!out) return false;
+  const name = basename(out);
+  if (name !== t.fileName) { t.fileName = name; saveLibrary(t); }
+  console.log(`[tags] ${name}: "${fileTagsOf(t).artist}" - "${fileTagsOf(t).title}"`);
+  return true;
+}
+
+/** Puts a held-back answer on the review list, or takes the track off it (null). */
+export function setTrackReview(videoId: string, result: TrackMetadata | null, at = Date.now()): boolean {
+  const track = trackById(videoId);
+  if (!track) return false;
+  if (!result && !track.review) return true;
+  if (result) track.review = { result, at };
+  else delete track.review;
+  saveLibrary(track);
+  return true;
+}
+
+/** Shows every track's names in the chosen script, where both are stored; the number changed. */
+export function applyNameScript(script: NameScript): number {
+  const changed = new Set<LibraryTrack>();
+  let n = 0;
+  for (const t of library.tracks) {
+    if (t.metadata?.names && t.metadata.source !== "manual") {
+      const next = chooseNames(t.metadata, script);
+      if (JSON.stringify(next) !== JSON.stringify(t.metadata)) { t.metadata = next; n++; changed.add(t); tagFileSoon(t.id); }
+    }
+    if (t.review?.result.names) {
+      const next = chooseNames(t.review.result, script);
+      if (JSON.stringify(next) !== JSON.stringify(t.review.result)) { t.review.result = next; changed.add(t); }
+    }
+  }
+  if (changed.size) saveLibrary(...changed);
+  return n;
+}
+
+/** The tracks on the review list, oldest first. */
+export function reviewList(): LibraryTrack[] {
+  return library.tracks.filter((t) => t.review).sort((a, b) => a.review!.at - b.review!.at);
 }
 
 /** Copy a user-picked local image into albumart/. */

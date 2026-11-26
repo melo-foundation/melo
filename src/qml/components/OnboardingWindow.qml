@@ -469,6 +469,32 @@ MeloWindow {
                             onPicked: (v) => Settings.region = v
                         }
                     }
+
+                    Item {
+                        readonly property string themeScope: "onboarding.names"
+                        readonly property string themeLabel: "Names"
+                        width: parent.width
+                        height: obw.rowH
+                        InkText {
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: "Names"
+                            ink: "text"
+                            font { pixelSize: Theme.fs(12); family: Theme.fontFamily }
+                        }
+                        SelectHead {
+                            id: namesHead
+                            readonly property var options: [ { value: "original", label: "Original script" },
+                                                             { value: "app", label: "App language" } ]
+                            property string current: Settings.uiGet("nameScript", "original") === "app" ? "app" : "original"
+                            anchors.right: parent.right
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: parent.width - obw.labelW
+                            label: current === "app" ? "App language" : "Original script"
+                            menu: obMenu
+                            onClicked: obw.choiceMenu(namesHead, options, current,
+                                                     (v) => { namesHead.current = v; Settings.uiSet("nameScript", v) })
+                        }
+                    }
                 }
 
                 // ---------- 3 · playback ----------
