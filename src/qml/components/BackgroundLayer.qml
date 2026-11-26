@@ -261,6 +261,8 @@ Item {
     readonly property bool animated: animatedTypes.indexOf(type) >= 0
     readonly property var shaderTypes: ["orbs","aurora","mesh","bokeh"]
     readonly property bool shaderType: shaderTypes.indexOf(type) >= 0
+    // what BackgroundItem paints (src/vis/BackgroundItem.cpp)
+    readonly property var paintedTypes: ["waves", "starfield", "vis-bars", "vis-radial", "vis-oscilloscope"]
 
     property real tNow: 0
     // on AnimClock's one ticker; a timer only where none runs (tests)
@@ -411,7 +413,10 @@ Item {
         // rebuild; this QQuickPaintedItem (src/vis/BackgroundItem.cpp) updates inside
         // the scene-graph frame, and both instances share a fixed seed and 33ms clock,
         // so they render identical frames.
-        visible: !root.shaderType && root.type !== "particles" && root.shown
+        // Only the types paint() draws: shown for any other, it held a window-sized
+        // transparent texture, re-filled and uploaded on every resize (33 MB at 4K)
+        // and blended over the whole window every frame.
+        visible: root.paintedTypes.indexOf(root.type) >= 0 && root.shown
         opacity: root.bgOpacity
         // shader/geometry-rendered types hand the painted item an inert config
         config: root.shaderType || root.type === "particles" ? ({ type: "none" }) : root.config

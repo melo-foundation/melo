@@ -503,14 +503,15 @@ Window {
         }
         if (start.maximizeNow && !root.firstFrameShown) root.visibility = Window.Maximized
         const place = () => {
-            if (saved && root.visibility !== Window.Maximized) WindowCtl.applyMainPosition(px, py, start.maximizeByKwin)
-            WindowCtl.watchMainGeometry()
             // reveal content only after the KWin position move, or the
             // window shows at KWin's default placement for a frame before
             // it jumps to the saved position
             const reveal = () => { playerBar.finishShown(); miniBar.finishShown(); root.ready = true; root.restoreLayout() }
-            if (start.maximizeByKwin) whenMaximized(reveal)
-            else reveal()
+            const placed = () => { if (start.maximizeByKwin) whenMaximized(reveal); else reveal() }
+            // the move is KWin's, run without holding the frames: revealed when it has run
+            if (saved && root.visibility !== Window.Maximized) WindowCtl.applyMainPositionThen(px, py, start.maximizeByKwin, placed)
+            else placed()
+            WindowCtl.watchMainGeometry()
         }
         if (root.firstFrameShown) Qt.callLater(place)
         else root.placeWhenFramed = place
@@ -665,7 +666,7 @@ Window {
         enabled: !root.firstFrame
         function onFrameSwapped() { root.firstFrame = true; root.applyWindowOpacity() }
     }
-    function applyWindowOpacity() {
+    function applyWindowOpacity(wait) {
         const mainOp = shellHidden || popupSwap === -1 || revealPending || !firstFrame || restoringMini ? 0
                      : ((!miniPlayer || miniQueueShown || popupSwap === 1) ? 1 : 0)
         const wins = [{ title: "melo",      opacity: mainOp },
@@ -675,7 +676,7 @@ Window {
         // (see kwinSwap); they report opacity 1 while their host is active.
         if (PluginWindows)
             for (const e of PluginWindows.opacityEntries()) wins.push(e)
-        if (!WindowCtl.setWindowOpacities(wins)) cloakSwap = false
+        if (!WindowCtl.setWindowOpacities(wins, wait !== false)) cloakSwap = false
     }
     // Compact is first-party, so no plugin can strand the user in a presentation
     // only it could leave.
@@ -992,7 +993,7 @@ Window {
         kwinSwap = WindowCtl.kwinAvailable()
         applySystemFrame()
         WindowCtl.setInputEnabled(miniWin, false)
-        applyWindowOpacity()   // full mode: main opaque, mini transparent
+        applyWindowOpacity(false)   // full mode: main opaque, mini transparent
         applyBlur()
         // Pre-place the mini window under main's bar at startup; otherwise its first
         // reveal is its first map and KWin cascade-places it for a frame. Retried over
@@ -1011,8 +1012,9 @@ Window {
             if (root.toggling || ++root.prewarmTries > 8) { stop(); return }
             // Re-assert opacity too, in either mode: the onCompleted applyWindowOpacity()
             // can race mapping, and KWin starts the bar at 0 (watchPopupWindows).
-            if (!root.miniPlayer) WindowCtl.alignForCollapse(root.barH)
-            applyWindowOpacity()
+            // re-asserts, sent without waiting: a swap that waits still lands after them
+            if (!root.miniPlayer) WindowCtl.alignForCollapse(root.barH, false)
+            applyWindowOpacity(false)
         }
     }
     // Do not gate root.contentItem.visible for mini-mode silence: the render root
@@ -3639,7 +3641,10 @@ Window {
         parent: root.contentItem
         anchors.fill: parent
         z: 10000000
-        spec: Theme.shapeFor(root.topCornerRadius, root.bottomCornerRadius)
+        // maximised, read from the visibility itself: the two radii settle one after the
+        // other, and the shape between them had its distance field measured on that frame
+        spec: root.visibility === Window.Maximized || root.visibility === Window.FullScreen
+              ? Theme.shapeFor(0, 0) : Theme.shapeFor(root.topCornerRadius, root.bottomCornerRadius)
         // a maximised window is the screen's shape
         active: spec !== null && root.visibility !== Window.Maximized && root.visibility !== Window.FullScreen
     }
@@ -4196,31 +4201,23 @@ Window {
         onTriggered: root.backendDown = true
     }
     Connections { target: sidecar; function onReadyChanged() { if (sidecar.ready) root.backendDown = false } }
-    // a library still in library.v2.json alone is moved into library.db when the person says so;
-    // asked at each start until then
-    property bool libraryMigrationAsked: false
+    // the library moves into library.db by itself on the first start; when that failed it runs
+    // from library.v2.json and the bar says why, with Retry
+    property string libraryMigrateError: ""
     Connections {
         target: sidecar
         function onReadyChanged() {
-            if (!sidecar.ready || root.libraryMigrationAsked) return
-            root.libraryMigrationAsked = true
+            if (!sidecar.ready) return
             sidecar.rpc("library/status", {}, (r) => {
-                if (!r || !r.ok || !r.result || !r.result.migrate) return
-                promptDialog.askDialog("Library format", "Migrate", "Not now", "", (yes) => {
-                    if (yes !== true) return
-                    sidecar.rpc("library/migrate", {}, (m) => {
-                        if (!m || !m.ok || !m.result || !m.result.ok)
-                            promptDialog.noticeDialog("Library not migrated: " + ((m && m.result && m.result.error) || (m && m.error) || "no answer"), "OK", "", () => {})
-                    })
-                })
+                root.libraryMigrateError = r && r.ok && r.result ? String(r.result.migrateError || "") : ""
             })
         }
     }
-    Timer {
-        id: errorDismiss
-        interval: 8000
-        running: PlayerState.error.length > 0
-        onTriggered: PlayerState.error = ""
+    function retryLibraryMigration() {
+        sidecar.rpc("library/migrate", {}, (m) => {
+            root.libraryMigrateError = m && m.ok && m.result && m.result.ok ? ""
+                : String((m && m.result && m.result.error) || (m && m.error) || "no answer")
+        })
     }
     Connections { target: PlayerState; function onErrorChanged() { if (PlayerState.error.length) errorDismiss.restart() } }
     property bool gstDismissed: false
@@ -4260,6 +4257,9 @@ Window {
         const report = { id: "report", label: "Report…" }
         const upd = root.updateNotice()
         if (upd) out.push(upd)
+        if (root.libraryMigrateError.length)
+            out.push({ key: "library", message: "The library couldn't be updated: " + root.libraryMigrateError,
+                       actions: [{ id: "retry", label: "Retry" }], sticky: true })
         if (root.backendDown && !sidecar.ready)
             out.push({ key: "backend", message: "melo's backend isn't running.",
                        actions: [report], sticky: true })
@@ -4299,6 +4299,10 @@ Window {
     property string deviceNoticeHidden: ""
     onDeviceMissingChanged: if (!deviceMissing.length) deviceNoticeHidden = ""
     function noticeAnswered(key, id) {
+        if (key === "library") {
+            if (id === "retry") root.retryLibraryMigration()
+            return
+        }
         if (key === "device") {
             root.deviceNoticeHidden = root.deviceMissing
             if (id === "settings") root.settingsWindow().open("general")

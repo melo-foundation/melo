@@ -629,7 +629,7 @@ void WindowController::copyToClipboard(const QString& text) {
 }
 // The bar goes over main's bar, kept on main's screen; the bar is cloaked, so the
 // resize renders before the flip shows it.
-bool WindowController::alignForCollapse(int barHeight) {
+bool WindowController::alignForCollapse(int barHeight, bool) {
     QWindow* main = meloWindow("melo");
     QWindow* mini = meloWindow("melo-mini");
     if (!main || !mini) return false;
@@ -1136,7 +1136,7 @@ QString WindowController::heldWindow() const {
 // left alone. Uncloaks run first, so a swap split over two DWM frames shows both
 // windows, one on the other's bar, rather than neither. false: not cloaking, QML
 // opacity hides the window instead.
-bool WindowController::setWindowOpacities(const QVariantList& windows) {
+bool WindowController::setWindowOpacities(const QVariantList& windows, bool) {
     QWindow* main = meloWindow("melo");
     QWindow* mini = meloWindow("melo-mini");
     int wantMain = -1, wantMini = -1;
@@ -1427,5 +1427,9 @@ bool WindowController::watchWindowGeometry(const QStringList&) { return false; }
 // on this platform (only Wayland hides a window's position from its client).
 bool WindowController::reportMainGeometry() { return false; }
 bool WindowController::applyMainPosition(int, int, bool) { return false; }
+void WindowController::applyMainPositionThen(int, int, bool, const QJSValue& then) {
+    QJSValue cb = then;
+    if (cb.isCallable()) cb.call();
+}
 bool WindowController::applyMiniGeometry(int, int, int, int) { return false; }
 bool WindowController::applyMainGeometry(int, int, int, int) { return false; }

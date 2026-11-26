@@ -1,15 +1,14 @@
 import QtQuick
 import QtQuick.Effects
 import ".."
-import "sheen.js" as Sh
 
 // Skeleton placeholder and rounded thumbnail container.
 // - Ground: the skeleton role. A flat role is a plain Rectangle; a role with a
 //   fill gets a Surface under it. Hundreds are live and a GridView builds dozens
 //   mid-drag inside polish, so Theme.skeletonStyled is asked once, not per item.
-// - Style (Theme.skeletonStyle): shimmer, pulse or still. The shimmer is the
-//   ground Rectangle's own gradient, so it stays inside the rounded shape (an
-//   overlaid sweep clips square).
+// - Style (Theme.skeletonStyle): shimmer, pulse or still. The shimmer is
+//   SkeletonClock's gradient on the ground Rectangle, so it stays inside the
+//   rounded shape (an overlaid sweep clips square).
 // - Children (thumbnails, badges) are masked to the rounded shape, since QML
 //   clip is rectangular. bottomRadius can differ (grid cards: square bottom).
 Item {
@@ -53,18 +52,10 @@ Item {
     readonly property bool sweeping: shimmer && style === "shimmer"
     readonly property bool pulsing: shimmer && style === "pulse"
 
-    // the skeleton role: its colour, and the sheen a step lighter at the
-    // same alpha
+    // the skeleton role's colour; the sweep's colours are SkeletonClock's
     property color base: Theme.skeleton
-    property color hi: {
-        const l = Qt.lighter(Qt.rgba(base.r, base.g, base.b, 1), 1.45)
-        return Qt.rgba(l.r, l.g, l.b, Math.min(1, base.a * 1.15))
-    }
-    // the ground the sheen fades to: the role's colour, or the sheen's own at no alpha over a styled fill
-    readonly property color edge: styled ? Qt.rgba(hi.r, hi.g, hi.b, 0) : base
     // only a role that would blend gets a Surface built
     readonly property bool styled: Theme.skeletonStyled
-    readonly property real sheenPos: moving ? SkeletonClock.sheen : -0.3
 
     // children declared at usage sites land in contentItem and get masked
     default property alias content: contentItem.data
@@ -79,18 +70,8 @@ Item {
         bottomLeftRadius: skel.bottomRadius
         bottomRightRadius: skel.bottomRadius
         opacity: skel.breathing ? SkeletonClock.breath : 1
-        gradient: skel.sweeping ? sheenGrad : null
-        Gradient {
-            id: sheenGrad
-            orientation: Gradient.Horizontal
-            // the band slides off an edge whole (sheen.js); past the end stops the gradient pads
-            GradientStop { position: Sh.pos(skel.sheenPos, -1)
-                           color: skel.moving ? Sh.mix(skel.edge, skel.hi, Sh.weight(skel.sheenPos, -1)) : skel.edge }
-            GradientStop { position: Sh.pos(skel.sheenPos, 0)
-                           color: skel.moving ? Sh.mix(skel.edge, skel.hi, Sh.weight(skel.sheenPos, 0)) : skel.hi }
-            GradientStop { position: Sh.pos(skel.sheenPos, 1)
-                           color: skel.moving ? Sh.mix(skel.edge, skel.hi, Sh.weight(skel.sheenPos, 1)) : skel.edge }
-        }
+        // the clock's, shared: only a sweeping skeleton on screen listens to it
+        gradient: skel.moving ? SkeletonClock.gradient : null
         // z below the ground's own content: the sheen draws over the fill
         Loader {
             objectName: "skeletonFill"

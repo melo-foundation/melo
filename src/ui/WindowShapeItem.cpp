@@ -453,6 +453,9 @@ void WindowShapeItem::setSpec(const QVariant& s) {
 void WindowShapeItem::setActive(bool on) {
     if (on == active_) return;
     active_ = on;
+    // an exact field is measured only while it is drawn: now, before the frame that
+    // first draws it, at the size it has
+    if (on && isComponentComplete() && !refused_) remeasureAtSize();
     emit activeChanged();
     update();
     applyMask();
@@ -623,7 +626,9 @@ bool WindowShapeItem::middleIsStraight() const {
 // same edge, whatever the middle does.
 void WindowShapeItem::remeasureAtSize() {
     const int w = int(width()), h = int(height());
-    if (!exact_ || kind_ == Kind::None || w <= 0 || h <= 0) return;
+    // Inactive (a maximised window) nothing draws or reads it, and at 4K it is a
+    // distance transform of 8M pixels; setActive measures it on the way back.
+    if (!exact_ || !active_ || kind_ == Kind::None || w <= 0 || h <= 0) return;
     if (fieldFor_ == QSize(w, h)) return;
     const qreal dpr = window() ? window()->effectiveDevicePixelRatio() : 1.0;
     QImage at(qMax(1, int(std::ceil(w * dpr))), qMax(1, int(std::ceil(h * dpr))),
@@ -995,7 +1000,7 @@ void WindowShapeItem::geometryChange(const QRectF& now, const QRectF& before) {
     }
     // A field measured at size is measured again when the size settles, not on
     // every step of a drag: it is a distance transform of the whole window.
-    if (exact_) {
+    if (exact_ && active_) {
         if (!resize_) {
             resize_ = new QTimer(this);
             resize_->setSingleShot(true);

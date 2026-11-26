@@ -42,9 +42,10 @@ class TstLibraryStore : public QObject {
                 {"playlists", QJsonArray{playlist("p1", {"t3", "gone", "t1"})}}};
     }
     // the order the library database answers (library-db.ts query), worked out here: no sidecar runs
-    static void useLocalOrder(LibraryStore& s) {
-        s.setQuery([&s](const QString& key, bool asc, const QString& filter,
-                        std::function<void(const QStringList&)> done) {
+    static void useLocalOrder(LibraryStore& s, int* asked = nullptr) {
+        s.setQuery([&s, asked](const QString& key, bool asc, const QString& filter,
+                               std::function<void(const QStringList&)> done) {
+            if (asked) ++*asked;
             QStringList ids;
             for (const auto& v : s.allTracks()) ids << v.toMap()["id"].toString();
             const QString needle = filter.toLower();
@@ -212,6 +213,37 @@ private slots:
         QCOMPARE(reset.count(), 0);
         QCOMPARE(s.artUrls().size(), 4);
         QCOMPARE(s.artUrls().first(), QStringLiteral("https://example.invalid/t1.jpg"));
+    }
+
+    // A delta that says where its tracks now stand moves only those rows: no reset, no new query.
+    void aDeltaPlacesItsRows() {
+        LibraryStore s(sidecar_, settings_);
+        int asked = 0;
+        useLocalOrder(s, &asked);
+        QJsonObject lib = smallLibrary();
+        lib["rev"] = 3;
+        s.applyLibrary(lib);
+        QCOMPARE(asked, 1);
+        auto* m = qobject_cast<LibraryTrackModel*>(s.tracks());
+        QCOMPARE(m->order(), (QStringList{"t4", "t3", "t2", "t1"}));   // newest first
+        QSignalSpy reset(m, &QAbstractItemModel::modelReset);
+        QJsonObject t1 = track("t1", "Charlie", "Gamma", 10);   // now the newest
+        s.applyDelta({{"rev", 4},
+                      {"tracks", QJsonObject{{"upsert", QJsonArray{track("t5", "Echo", "", 5), t1}},
+                                             {"remove", QJsonArray{"t3"}}}},
+                      {"order", QJsonObject{{"view", "addedAt|0|"},
+                                            {"at", QJsonArray{QJsonArray{"t5", 1}, QJsonArray{"t1", 0}}}}}});
+        QCOMPARE(m->order(), (QStringList{"t1", "t5", "t4", "t2"}));
+        QCOMPARE(asked, 1);
+        QCOMPARE(reset.count(), 0);
+        QCOMPARE(m->get(1)["trackId"].toString(), QStringLiteral("t5"));
+        // places for another question than the page's: the order is asked for again
+        s.applyDelta({{"rev", 5},
+                      {"tracks", QJsonObject{{"upsert", QJsonArray{track("t6", "Foxtrot", "", 6)}}, {"remove", QJsonArray{}}}},
+                      {"order", QJsonObject{{"view", "title|1|"}, {"at", QJsonArray{QJsonArray{"t6", 3}}}}}});
+        QCOMPARE(asked, 2);
+        QCOMPARE(m->order().first(), QStringLiteral("t1"));
+        QVERIFY(m->order().contains(QStringLiteral("t6")));
     }
 
     // A library/delta of the next revision changes the rows it names and nothing else.

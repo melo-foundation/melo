@@ -18,6 +18,7 @@
 #include <QString>
 #include <QStringList>
 #include <QScreen>
+#include <QJSValue>
 #include <QVariantList>
 #include <QtGlobal>
 
@@ -250,7 +251,8 @@ public:
     // blocking; pure moves — sizes must already match):
     //  collapse: place "melo-mini" over the bottom barHeight px of "melo"
     //  expand:   place "melo" so its bar region lands under "melo-mini"
-    Q_INVOKABLE bool alignForCollapse(int barHeight);
+    // wait: false sends it and returns; a later call that waits still lands after it
+    Q_INVOKABLE bool alignForCollapse(int barHeight, bool wait = true);
     // `width` is what the caller wants the window to end up; 0 keeps whatever
     // the compositor currently has. QML sets the width and then asks for this
     // in the same turn, and the compositor has not seen that set yet — reading
@@ -323,7 +325,8 @@ public:
     // client-side swap leaves a 1-frame gap or double. Unlisted captions are
     // untouched, and the pid guard protects other melo instances' windows.
     // false = no KWin (QML fallback).
-    Q_INVOKABLE bool setWindowOpacities(const QVariantList& windows);
+    // wait: false sends it and returns, as alignForCollapse's
+    Q_INVOKABLE bool setWindowOpacities(const QVariantList& windows, bool wait = true);
     // Move several windows by caption ({ "title", "x", "y" } maps) in one
     // script run, with setWindowOpacities' pid guard and own-property lookup.
     // Wayland clients cannot position themselves, so this is the only way to
@@ -374,6 +377,8 @@ public:
     Q_INVOKABLE bool reportMainGeometry();
     // maximize: maximised once there, so it maximises on that screen
     Q_INVOKABLE bool applyMainPosition(int x, int y, bool maximize = false);
+    // ...without waiting: `then` runs once KWin has placed it (at once without KWin)
+    Q_INVOKABLE void applyMainPositionThen(int x, int y, bool maximize, const QJSValue& then);
     // The mini bar at (x, y) and w x h in one step, clamped into the work area like
     // applyMainPosition: a move after alignForCollapse's resize loses to it.
     Q_INVOKABLE bool applyMiniGeometry(int x, int y, int w, int h);
@@ -528,6 +533,7 @@ private:
     int popupWatchId_ = -1;
     QString popupWatchPath_, popupWatchName_;
     int watchScriptId_ = -1;
+    bool watchScriptPending_ = false;
     QString watchScriptPath_, watchScriptName_;
     // The per-window watcher (watchWindowGeometry). Separate from the main
     // watcher above because it is REPLACED when the watched set changes and

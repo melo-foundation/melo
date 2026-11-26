@@ -1,6 +1,10 @@
 #pragma once
 #include "MeloEngineOnly.h"
-#include <QQuickPaintedItem>
+#include <QQuickItem>
+#include <QSGGeometry>
+#include <QPointF>
+#include <QPolygonF>
+#include <QRectF>
 #include <QVariantMap>
 #include <QTimer>
 #include <QColor>
@@ -8,12 +12,13 @@
 
 class SpectrumSource;
 
-// Procedural theme backgrounds (waves, starfield, vis-*). QQuickPaintedItem,
-// not Canvas: Canvas can run paints that never display until a node rebuild,
+// Procedural theme backgrounds (waves, starfield, vis-*), drawn as scene-graph
+// geometry: a painted item held a window-sized image and texture (20.5 MB measured).
+// Not Canvas: Canvas can run paints that never display until a node rebuild,
 // so the full-window and mini-bar instances freeze on different frames.
 // Layouts seed from a fixed mulberry32 stream and animation is a function of the
 // wall clock quantized to 33ms, so both instances draw identical frames.
-class BackgroundItem : public QQuickPaintedItem {
+class BackgroundItem : public QQuickItem {
     Q_OBJECT
 public:
     // Melo's own QML only — see MeloEngineOnly.h. `import Melo 1.0` resolves in
@@ -21,7 +26,7 @@ public:
     // type has to refuse itself rather than rely on an import path that cannot
     // gate it.
     void componentComplete() override {
-        QQuickPaintedItem::componentComplete();
+        QQuickItem::componentComplete();
         meloEngineOwns(this, "BackgroundItem", true);
         // a visualizer type draws the live spectrum in the main engine only, a
         // held stand-in elsewhere
@@ -40,7 +45,23 @@ public:
 
     static void setSpectrum(SpectrumSource* s) { s_spectrum = s; }
 
-    void paint(QPainter* p) override;
+    // The same picture through QPainter, at the item's size: what the geometry
+    // is checked against (tst_bgpicture).
+    void paint(QPainter* p);
+    // The triangles the scene graph draws, premultiplied, at a device pixel ratio
+    void buildMesh(double dpr, std::vector<QSGGeometry::ColoredPoint2D>& verts, std::vector<quint32>& idx);
+
+    // What one frame draws, for a painter or a mesh to turn into pixels
+    struct Sink {
+        virtual ~Sink() = default;
+        // the region under a line from (0, bottom) through `top` to (w, bottom)
+        virtual void fillUnder(const QPolygonF& top, double bottom, const QColor& c) = 0;
+        virtual void disc(QPointF c, double r, const QColor& col) = 0;
+        virtual void rect(const QRectF& r, const QColor& c) = 0;
+        // a pen of `width`: round caps (line) or round joins and square ends (polyline)
+        virtual void line(QPointF a, QPointF b, double width, const QColor& c) = 0;
+        virtual void polyline(const QPolygonF& pts, double width, const QColor& c) = 0;
+    };
 
 signals:
     void configChanged();
@@ -48,8 +69,13 @@ signals:
 
 protected:
     void itemChange(ItemChange change, const ItemChangeData& value) override;
+    void geometryChange(const QRectF& now, const QRectF& before) override;
+    QSGNode* updatePaintNode(QSGNode* old, UpdatePaintNodeData*) override;
 
 private:
+    void draw(Sink& s, double w, double h, double T);
+    double frameTime();
+    double heldT_ = -1;   // the clock while held: a resize redraws the frame it froze
     void reseed();
     void syncTimer();
     bool animated() const;

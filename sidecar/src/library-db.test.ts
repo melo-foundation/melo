@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync, existsSync, statSync } from "fs";
 import { join } from "path";
 import { tmpdir } from "os";
@@ -22,33 +22,22 @@ beforeEach(() => {
 });
 afterEach(() => { lib.closeLibrary(); rmSync(dir, { recursive: true, force: true }); });
 
-describe("before migration", () => {
-  it("a new install saves library.v2.json and asks nothing", () => {
+describe("migration on the first start", () => {
+  it("a new install starts in library.db", () => {
     open();
-    expect(lib.libraryStatus()).toMatchObject({ store: "json", migrate: false });
+    expect(lib.libraryStatus()).toMatchObject({ store: "db", migrateError: "" });
     lib.addTrack(sent("aaaaaaaaaaa"));
-    expect(JSON.parse(readFileSync(json(), "utf-8")).tracks.map((x: LibraryTrack) => x.id)).toEqual(["aaaaaaaaaaa"]);
-    expect(existsSync(dbFile())).toBe(false);
-  });
-
-  it("an existing library.v2.json asks to migrate, loads, and saves to the JSON as before", () => {
-    writeJson({ tracks: [t("aaaaaaaaaaa")], playlists: [] });
+    expect(existsSync(json())).toBe(false);
     open();
-    expect(lib.libraryStatus()).toMatchObject({ store: "json", migrate: true, tracks: 1 });
-    lib.addTrack(sent("bbbbbbbbbbb"));
-    expect(JSON.parse(readFileSync(json(), "utf-8")).tracks).toHaveLength(2);
-    expect(lib.queryLibrary("addedAt", true, "")).toBe("aaaaaaaaaaa\nbbbbbbbbbbb");
+    expect(lib.getLibrary().tracks.map((x) => x.id)).toEqual(["aaaaaaaaaaa"]);
   });
-});
 
-describe("migration", () => {
-  it("writes library.db and leaves library.v2.json byte for byte", () => {
+  it("library.v2.json moves into library.db by itself and is left byte for byte", () => {
     writeJson({ tracks: [t("aaaaaaaaaaa"), t("bbbbbbbbbbb")], playlists: [{ playlistId: "local-1", title: "P", thumbnail: "", trackIds: ["bbbbbbbbbbb"], addedAt: 1 }] });
-    open();
     const before = readFileSync(json());
     const mtime = statSync(json()).mtimeMs;
-    expect(lib.migrateLibrary()).toMatchObject({ ok: true, tracks: 2, playlists: 1 });
-    expect(lib.libraryStatus()).toMatchObject({ store: "db", migrate: false });
+    open();
+    expect(lib.libraryStatus()).toMatchObject({ store: "db", migrateError: "", tracks: 2 });
     lib.addTrack(sent("ccccccccccc"));
     lib.removeTrack("aaaaaaaaaaa", false);
     expect(readFileSync(json()).equals(before)).toBe(true);
@@ -62,20 +51,38 @@ describe("migration", () => {
   it("a repeated id keeps its first entry", () => {
     writeJson({ tracks: [t("aaaaaaaaaaa", { title: "first" }), t("aaaaaaaaaaa", { title: "second" })], playlists: [] });
     open();
-    lib.migrateLibrary();
     open();
     expect(lib.getLibrary().tracks).toEqual([expect.objectContaining({ title: "first" })]);
   });
 
-  it("a migration that fails leaves no library.db and the JSON as it was", () => {
-    writeJson({ tracks: [t("aaaaaaaaaaa")], playlists: [] });
-    open();
+  it("a failed migration runs from library.v2.json, says why, and a retry moves it all, nothing lost", () => {
+    writeJson({ tracks: [t("aaaaaaaaaaa")], playlists: [{ playlistId: "local-1", title: "P", thumbnail: "", trackIds: ["aaaaaaaaaaa"], addedAt: 1 }] });
     // the working file cannot be made
-    mkdirSync(`${dbFile()}.migrating-${process.pid}`);
-    const r = lib.migrateLibrary();
-    expect(r.ok).toBe(false);
+    const blocker = `${dbFile()}.migrating-${process.pid}`;
+    mkdirSync(blocker);
+    open();
+    const st = lib.libraryStatus();
+    expect(st.store).toBe("json");
+    expect(st.migrateError).not.toBe("");
     expect(existsSync(dbFile())).toBe(false);
-    expect(lib.libraryStatus()).toMatchObject({ store: "json", migrate: true });
+    // the session keeps working on the JSON, as before the database
+    lib.addTrack(sent("bbbbbbbbbbb"));
+    expect(JSON.parse(readFileSync(json(), "utf-8")).tracks).toHaveLength(2);
+    expect(lib.queryLibrary("addedAt", true, "")).toBe("aaaaaaaaaaa\nbbbbbbbbbbb");
+    rmSync(blocker, { recursive: true });
+    expect(lib.migrateLibrary()).toMatchObject({ ok: true, tracks: 2, playlists: 1 });
+    expect(lib.libraryStatus()).toMatchObject({ store: "db", migrateError: "" });
+    open();
+    expect(lib.getLibrary().tracks.map((x) => x.id)).toEqual(["aaaaaaaaaaa", "bbbbbbbbbbb"]);
+    expect(lib.getLibrary().playlists[0].trackIds).toEqual(["aaaaaaaaaaa"]);
+  });
+
+  it("a library.v2.json that will not read is never migrated over", () => {
+    writeFileSync(json(), "{ torn");
+    open();
+    expect(lib.libraryStatus().store).toBe("json");
+    expect(existsSync(dbFile())).toBe(false);
+    expect(readFileSync(json(), "utf-8")).toBe("{ torn");
   });
 
   it("a library.db that will not open is never written over", () => {
@@ -116,6 +123,36 @@ describe("every change survives a restart", () => {
     lib.removePlaylist(re);
     open();
     expect(lib.getLibrary().playlists.map((p) => p.title)).toEqual(["Mine 2"]);
+  });
+});
+
+describe("removals survive a restart", () => {
+  it("a deleted download, a deleted video, a removed track and a removed playlist, each written as it happens", () => {
+    const dl = join(dir, "dl");
+    mkdirSync(join(dl, "video"), { recursive: true });
+    writeFileSync(join(dl, "aaaaaaaaaaa.webm"), "");
+    writeFileSync(join(dl, "video", "bbbbbbbbbbb.mp4"), "");
+    writeJson({ tracks: [t("aaaaaaaaaaa", { downloaded: true, fileName: "aaaaaaaaaaa.webm" }),
+                         t("bbbbbbbbbbb", { videoFile: "bbbbbbbbbbb.mp4" }), t("ccccccccccc")],
+                playlists: [{ playlistId: "local-1", title: "P", thumbnail: "", trackIds: ["ccccccccccc"], addedAt: 1 }] });
+    open();
+    lib.migrateLibrary();
+    const said: string[] = [];
+    const spy = vi.spyOn(process.stderr, "write").mockImplementation((m: any) => { said.push(String(m)); return true; });
+    expect(lib.removeAudioDownload("aaaaaaaaaaa")).toBe(true);
+    expect(lib.removeVideoDownload("bbbbbbbbbbb")).toBe(true);
+    expect(lib.removeTrack("ccccccccccc", false)).toBe(true);
+    expect(lib.removePlaylist("local-1")).toBe(true);
+    spy.mockRestore();
+    expect(said.filter((m) => m.includes("named no rows"))).toEqual([]);
+    lib.closeLibrary();
+    lib.initLibrary(dl);
+    const byId = Object.fromEntries(lib.getLibrary().tracks.map((x) => [x.id, x]));
+    expect(byId.aaaaaaaaaaa).toMatchObject({ downloaded: false });
+    expect(byId.aaaaaaaaaaa.fileName).toBeUndefined();
+    expect(byId.bbbbbbbbbbb.videoFile).toBeUndefined();
+    expect(byId.ccccccccccc).toBeUndefined();
+    expect(lib.getLibrary().playlists).toEqual([]);
   });
 });
 

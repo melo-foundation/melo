@@ -32,6 +32,7 @@ static const QStringList kAlbumRoles = {
 LibraryTrackModel::LibraryTrackModel(LibraryStore* store) : QAbstractListModel(store), store_(store) {}
 
 void LibraryTrackModel::reindex() {
+    posStale_ = false;
     pos_.clear();
     pos_.reserve(order_.size());
     for (int i = 0; i < order_.size(); ++i) pos_.insert(order_[i], i);
@@ -70,10 +71,37 @@ void LibraryTrackModel::setOrder(const QStringList& ids) {
     if (oldN != newN) emit countChanged();
 }
 
+int LibraryTrackModel::rowOf(const QString& id) {
+    if (posStale_) { reindex(); posStale_ = false; }
+    return pos_.value(id, -1);
+}
+
 void LibraryTrackModel::rowChanged(const QString& id) {
-    const auto it = pos_.constFind(id);
-    if (it == pos_.cend()) return;
-    emit dataChanged(index(it.value()), index(it.value()));
+    const int r = rowOf(id);
+    if (r >= 0) emit dataChanged(index(r), index(r));
+}
+
+void LibraryTrackModel::removeIds(const QSet<QString>& ids) {
+    QList<int> rows;
+    for (const QString& id : ids) if (const int r = rowOf(id); r >= 0) rows << r;
+    if (rows.isEmpty()) return;
+    std::sort(rows.begin(), rows.end(), std::greater<int>());
+    for (const int r : rows) {
+        beginRemoveRows({}, r, r);
+        order_.removeAt(r);
+        endRemoveRows();
+    }
+    posStale_ = true;
+    emit countChanged();
+}
+
+void LibraryTrackModel::insertAt(int at, const QString& id) {
+    at = std::clamp(at, 0, int(order_.size()));
+    beginInsertRows({}, at, at);
+    order_.insert(at, id);
+    endInsertRows();
+    posStale_ = true;
+    emit countChanged();
 }
 
 void LibraryTrackModel::allChanged() {
@@ -254,12 +282,20 @@ void LibraryStore::setFilter(const QString& f) {
     filterDebounce_.start();
 }
 
+QString LibraryStore::viewKey() const {
+    return sortKey_ + QLatin1Char('|') + (sortAsc_ ? QLatin1Char('1') : QLatin1Char('0')) + QLatin1Char('|') + filter_;
+}
+
 void LibraryStore::requery() {
     filterDebounce_.stop();
     if (!query_) return;
     const int seq = ++querySeq_;
-    query_(sortKey_, sortAsc_, filter_, [this, seq](const QStringList& ids) {
+    const QString key = viewKey();
+    queryPending_ = true;
+    query_(sortKey_, sortAsc_, filter_, [this, seq, key](const QStringList& ids) {
         if (seq != querySeq_) return;   // a newer question is on its way
+        queryPending_ = false;
+        orderKey_ = key;
         setOrder(ids);
     });
 }
@@ -277,10 +313,13 @@ void LibraryStore::refresh() {
     // deltas that arrive before the reply are in it
     refreshing_ = true;
     const int seq = ++querySeq_;
+    const QString key = viewKey();
+    queryPending_ = true;
     auto* c = sidecar_->callPrepared("library/get", {{"sort", sortKey_}, {"asc", sortAsc_}, {"filter", filter_}},
                                      [](const QJsonValue& r) { return std::make_shared<Loaded>(load(r.toObject())); });
-    connect(c, &RpcCall::prepared, this, [this, seq](std::shared_ptr<void> p) {
+    connect(c, &RpcCall::prepared, this, [this, seq, key](std::shared_ptr<void> p) {
         refreshing_ = false;
+        if (seq == querySeq_) { queryPending_ = false; orderKey_ = key; }
         {
             Loaded l = std::move(*std::static_pointer_cast<Loaded>(p));
             // the order answered a question since replaced (a sort click, a keystroke)
@@ -291,7 +330,7 @@ void LibraryStore::refresh() {
         // the parse's garbage sits in the pool thread's arena, which nothing else trims: 78 MB at 20,000 tracks
         meloTrimHeap();
     });
-    connect(c, &RpcCall::failed, this, [this](int, const QString&) { refreshing_ = false; });
+    connect(c, &RpcCall::failed, this, [this](int, const QString&) { refreshing_ = false; queryPending_ = false; });
 }
 
 void LibraryStore::swapIn(Loaded&& l) {
@@ -317,10 +356,11 @@ void LibraryStore::applyDelta(const QJsonObject& d) {
     const QJsonObject tracks = d["tracks"].toObject(), lists = d["playlists"].toObject();
     QStringList touched;
     bool reorder = false;
+    // the rows whose place on the page may change: gone, new, or changed in a field the order or search reads
+    QSet<QString> drop, placed;
     // removed tracks leave; known ones change in place; new ones go to the end of the stored order
     const QJsonArray gone = tracks["remove"].toArray();
     if (!gone.isEmpty()) {
-        QSet<QString> drop;
         for (const auto& v : gone) {
             const QString id = v.toString();
             if (const TrackRow* r = row(id)) {
@@ -344,8 +384,10 @@ void LibraryStore::applyDelta(const QJsonObject& d) {
             if (!was->album.isEmpty()) albumsStale_ = true;
             // a change the page's order or search reads asks for the order again
             if (was->displayTitle != t.displayTitle || was->displayArtist != t.displayArtist
-                || was->album != t.album || was->addedAt != t.addedAt || was->duration != t.duration)
+                || was->album != t.album || was->addedAt != t.addedAt || was->duration != t.duration) {
                 reorder = true;
+                placed.insert(id);
+            }
             forgetArt(*was);
             rows_.insert(id, std::move(t));
             tracks_->rowChanged(id);
@@ -353,6 +395,7 @@ void LibraryStore::applyDelta(const QJsonObject& d) {
             stored_ << id;
             rows_.insert(id, std::move(t));
             reorder = true;
+            placed.insert(id);
         }
     }
     // playlists, by playlistId
@@ -374,7 +417,25 @@ void LibraryStore::applyDelta(const QJsonObject& d) {
     }
     if (!dropLists.isEmpty() || !upLists.isEmpty()) rebuildPlaylists();
     emit countsChanged();
-    if (reorder) requery();
+    // the delta says where its tracks now stand in the page's order: those rows move, the rest stay.
+    // Asking for the whole order again cost 5-15 ms of GUI time a like at 20,000 tracks.
+    const QJsonObject ord = d["order"].toObject();
+    if (reorder && !queryPending_ && !orderKey_.isEmpty() && ord["view"].toString() == orderKey_) {
+        QList<QPair<int, QString>> in;
+        QSet<QString> out = drop;
+        for (const auto& v : ord["at"].toArray()) {
+            const QJsonArray pair = v.toArray();
+            const QString id = pair[0].toString();
+            const int at = pair[1].toInt(-1);
+            if (!placed.contains(id)) continue;
+            out.insert(id);
+            if (at >= 0) in.append({at, id});
+        }
+        tracks_->removeIds(out);
+        std::sort(in.begin(), in.end());
+        for (const auto& [at, id] : in) tracks_->insertAt(at, id);
+        if (albumsStale_) rebuildAlbums();
+    } else if (reorder) requery();
     else if (albumsStale_) rebuildAlbums();
     checkVideo(touched, false);
 }

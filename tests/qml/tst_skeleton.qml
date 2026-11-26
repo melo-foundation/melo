@@ -21,6 +21,8 @@ Item {
         function cleanup() { delete Theme.ts.skeletonStyle; Theme.tsChanged(); wait(20) }
         function part(item, name) { for (const c of item.children) if (c.objectName === name) return c; return null }
         function sheen(item) { return part(item, "skeletonGround").gradient != null }   // unset reads undefined
+        // where the band's peak is across the item, -1 with no sheen
+        function band(item) { const g = part(item, "skeletonGround").gradient; return g ? g.stops[1].position : -1 }
         function fill(item) { const f = part(part(item, "skeletonGround"), "skeletonFill"); return f && f.item !== undefined ? f.item : f }
 
         function test_the_ground_is_the_skeleton_role() {
@@ -74,9 +76,9 @@ Item {
         function test_shimmer_sweeps_a_sheen() {
             compare(Theme.skeletonStyle, "shimmer")
             verify(sheen(sk))
-            const p0 = sk.sheenPos
-            wait(200)
-            verify(sk.sheenPos !== p0, "the sheen moves")
+            const p0 = band(sk)
+            // the band rests off an edge for up to ~375 ms between sweeps
+            tryVerify(() => band(sk) !== p0, 1500, "the sheen moves")
             compare(part(sk, "skeletonGround").opacity, 1)
         }
         function test_a_late_placeholder_sweeps_in_step_with_the_rest() {
@@ -84,9 +86,11 @@ Item {
             wait(400)   // the first is part-way through its sweep
             const late = createTemporaryObject(siteC, sk.parent, { y: 150, wait: true })
             wait(20)
-            compare(late.sheenPos, sk.sheenPos, "one sweep for every placeholder")
+            verify(part(late, "skeletonGround").gradient === part(sk, "skeletonGround").gradient,
+                   "one sweep for every placeholder")
+            compare(band(late), band(sk))
             wait(300)
-            compare(late.sheenPos, sk.sheenPos)
+            compare(band(late), band(sk))
         }
         function test_pulse_breathes_the_ground_and_sweeps_nothing() {
             set("skeletonStyle", "pulse")
@@ -117,9 +121,8 @@ Item {
         function test_still_is_still() {
             set("skeletonStyle", "still")
             verify(!sheen(sk))
-            const p0 = sk.sheenPos
             wait(200)
-            compare(sk.sheenPos, p0)
+            verify(!sheen(sk), "nothing sweeps")
             compare(part(sk, "skeletonGround").opacity, 1)
         }
         function test_a_plain_container_never_animates() {

@@ -1,5 +1,5 @@
 import { describe, expect, it, beforeEach, vi } from "vitest";
-import { mkdtempSync, existsSync, readFileSync, writeFileSync, mkdirSync } from "fs";
+import { mkdtempSync, existsSync, readFileSync, writeFileSync, mkdirSync, rmSync } from "fs";
 import { tmpdir } from "os";
 import { join } from "path";
 
@@ -19,13 +19,16 @@ vi.mock("./ytdlp", () => ({
 import { setEnv } from "./env";
 import {
   initLibrary, addTrack, getLibrary, removeTrack, downloadVideo, removeVideoDownload, removeAudioDownload,
-  setLocalVideo, clearLocalVideo, setVideoOffset, videoFormat, VIDEO_DIR,
+  setLocalVideo, clearLocalVideo, setVideoOffset, videoFormat, VIDEO_DIR, closeLibrary,
 } from "./library";
 
 const ID = "F5V5fxKVLXo";
 const noCookies = () => [async () => [] as string[]];
 const track = (id = ID) => ({ id, title: "t", channel: "c", duration: 200, thumbnail: "" });
-const saved = (dir: string) => JSON.parse(readFileSync(join(dir, "library.v2.json"), "utf-8"));
+// what is on disk, read the way a restart reads it
+const saved = (dir: string) => { closeLibrary(); initLibrary(join(dir, "dl")); return getLibrary(); };
+// a library.v2.json written now is one from before library.db: the database goes
+const forgetDb = (dir: string) => { closeLibrary(); for (const f of ["library.db", "library.db-wal", "library.db-shm"]) rmSync(join(dir, f), { force: true }); };
 
 describe("track videos", () => {
   let dir = "";
@@ -67,6 +70,7 @@ describe("track videos", () => {
   });
 
   it("forgets a downloaded video whose file is gone", () => {
+    forgetDb(dir);
     writeFileSync(join(dir, "library.v2.json"), JSON.stringify({ tracks: [
       { ...track(), downloaded: false, videoFile: `${ID}.webm` }], playlists: [] }));
     initLibrary(dl);
@@ -90,7 +94,7 @@ describe("track videos", () => {
     Object.assign(t, { downloaded: true, fileName: `${ID}.opus` });
     expect(removeAudioDownload(ID)).toBe(true);
     expect(existsSync(join(dl, `${ID}.opus`))).toBe(false);
-    const after = saved(dir).tracks.find((x: { id: string }) => x.id === ID);
+    const after = saved(dir).tracks.find((x: { id: string }) => x.id === ID)!;
     expect(after.downloaded).toBe(false);
     expect(after.fileName).toBeUndefined();
     expect(removeAudioDownload(ID)).toBe(false);              // nothing left to delete

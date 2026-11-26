@@ -113,6 +113,25 @@ export class LibraryDb {
     this.db.prepare("UPDATE playlists SET id = ?, data = ? WHERE id = ?").run(p.playlistId, JSON.stringify(p), oldId);
   }
 
+  /** Where the track stands in query(sort, asc, filter)'s answer as it is now, or -1 when the
+   *  filter leaves it out: the rows ahead of it counted on the sort's index. */
+  position(id: string, sort: SortKey, asc: boolean, filter: string): number {
+    const col = SORT_SQL[sort] ?? "added_at";
+    const me = this.db.prepare(`SELECT ${col} AS k, seq, hay FROM tracks WHERE id = ?`).get(id) as
+      { k: number | string; seq: number; hay: string } | undefined;
+    if (!me) return -1;
+    const needle = fold(String(filter ?? ""));
+    if (needle && !me.hay.includes(needle)) return -1;
+    const ahead = `(t.${col} ${asc ? "<" : ">"} ? OR (t.${col} = ? AND t.seq < ?))`;
+    let sql: string, args: Array<string | number>;
+    if (!needle) { sql = `SELECT COUNT(*) AS n FROM tracks t WHERE ${ahead}`; args = [me.k, me.k, me.seq]; }
+    else if ([...needle].length >= 3) {
+      sql = `SELECT COUNT(*) AS n FROM tracks_fts f JOIN tracks t ON t.rowid = f.rowid WHERE tracks_fts MATCH ? AND ${ahead}`;
+      args = [`"${needle.replace(/"/g, '""')}"`, me.k, me.k, me.seq];
+    } else { sql = `SELECT COUNT(*) AS n FROM tracks t WHERE instr(t.hay, ?) > 0 AND ${ahead}`; args = [needle, me.k, me.k, me.seq]; }
+    return Number((this.db.prepare(sql).get(...args) as { n: number }).n);
+  }
+
   getMeta(key: string): string | undefined {
     const r = this.db.prepare("SELECT value FROM meta WHERE key = ?").get(key) as { value: string } | undefined;
     return r?.value;

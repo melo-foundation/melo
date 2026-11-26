@@ -12,6 +12,12 @@
 #include <QDBusMessage>
 #include <QDBusReply>
 #include <QDBusPendingCallWatcher>
+#include <QDBusPendingReply>
+#include <QJSValue>
+#include <QPointer>
+#include <algorithm>
+#include <deque>
+#include <functional>
 #include <QDesktopServices>
 #include <QUrl>
 #include <QFile>
@@ -39,6 +45,97 @@ namespace {
 
 constexpr int kKWinTimeoutMs = 3000;
 
+// Scripts loaded without waiting: KWin answers loadScript with the id that run needs,
+// so each one's run is sent from its reply, in the order the loads went out.
+struct PendingLoad {
+    QDBusPendingCallWatcher* watcher = nullptr;
+    std::function<void(int id, const QString& error)> loaded;
+    bool handled = false;
+};
+std::deque<PendingLoad*>& pendingLoads() { static std::deque<PendingLoad*> q; return q; }
+
+// Handles every reply up to and including `upTo` (all of them for null), waiting
+// for any not yet in: what is sent from a reply then goes out before anything after.
+void handleLoads(PendingLoad* upTo) {
+    auto& q = pendingLoads();
+    while (!q.empty()) {
+        PendingLoad* p = q.front();
+        q.pop_front();
+        p->watcher->waitForFinished();
+        const QDBusPendingReply<int> r = *p->watcher;
+        p->handled = true;
+        p->loaded(r.isValid() ? r.value() : -1, r.isValid() ? QString() : r.error().message());
+        p->watcher->deleteLater();
+        const bool last = p == upTo;
+        delete p;
+        if (last) return;
+    }
+}
+
+QDBusMessage kwinMessage(const QString& path, const QString& iface, const QString& method,
+                         const QVariantList& args) {
+    QDBusMessage m = QDBusMessage::createMethodCall(QStringLiteral("org.kde.KWin"), path, iface, method);
+    m.setArguments(args);
+    return m;
+}
+
+// Replies still to act on, in the order their calls went out.
+struct PendingReply {
+    QDBusPendingCallWatcher* watcher = nullptr;
+    std::function<void()> done;
+};
+std::deque<PendingReply*>& pendingReplies() { static std::deque<PendingReply*> q; return q; }
+
+void handleReply(PendingReply* p) {
+    auto& q = pendingReplies();
+    const auto it = std::find(q.begin(), q.end(), p);
+    if (it == q.end()) return;
+    q.erase(it);
+    p->watcher->deleteLater();
+    const auto done = std::move(p->done);
+    delete p;
+    done();
+}
+
+// Sent now, answered whenever: `done` runs on the reply unless `ctx` is gone.
+void sendKWin(const QDBusMessage& m, QObject* ctx = nullptr, std::function<void()> done = {}) {
+    const QDBusPendingCall call = QDBusConnection::sessionBus().asyncCall(m, kKWinTimeoutMs);
+    if (!done) return;
+    auto* p = new PendingReply;
+    p->watcher = new QDBusPendingCallWatcher(call, qApp);
+    const QPointer<QObject> guard(ctx);
+    p->done = [guard, ctx, done] { if (!ctx || guard) done(); };
+    pendingReplies().push_back(p);
+    QObject::connect(p->watcher, &QDBusPendingCallWatcher::finished, p->watcher, [p] { handleReply(p); });
+}
+
+// Before a call that waits: every script sent so far has loaded and run, as when
+// each of them waited.
+void finishAll() {
+    handleLoads(nullptr);
+    while (!pendingReplies().empty()) {
+        PendingReply* p = pendingReplies().front();
+        p->watcher->waitForFinished();
+        handleReply(p);
+        handleLoads(nullptr);
+    }
+}
+
+void loadScriptAsync(const QString& path, const QString& name,
+                     std::function<void(int id, const QString& error)> loaded) {
+    auto* p = new PendingLoad;
+    p->loaded = std::move(loaded);
+    p->watcher = new QDBusPendingCallWatcher(QDBusConnection::sessionBus().asyncCall(
+        kwinMessage(QStringLiteral("/Scripting"), QStringLiteral("org.kde.kwin.Scripting"),
+                    QStringLiteral("loadScript"), {path, name}), kKWinTimeoutMs), qApp);
+    pendingLoads().push_back(p);
+    QObject::connect(p->watcher, &QDBusPendingCallWatcher::finished, p->watcher, [p] {
+        // a waiting call before it may have handled it already
+        const auto& q = pendingLoads();
+        if (std::find(q.begin(), q.end(), p) != q.end()) handleLoads(p);
+    });
+}
+
 class KWinObject {
 public:
     KWinObject(QString path, QString iface)
@@ -46,6 +143,8 @@ public:
 
     template <typename... Args>
     QDBusMessage call(const QString& method, Args&&... args) const {
+        // a call that waits goes after every script already sent
+        finishAll();
         QDBusMessage m = QDBusMessage::createMethodCall(
             QStringLiteral("org.kde.KWin"), path_, iface_, method);
         m.setArguments(QVariantList{arg(std::forward<Args>(args))...});
@@ -215,16 +314,19 @@ static QString kwinScriptName(const QString& path) {
 }
 
 // Callers treat false as "KWin is not here", so a refused load is logged
-// here or it goes unseen.
-static void warnLoadRefused(const QString& name, const QDBusReply<int>& id) {
+// here or it goes unseen. An empty error: KWin answered, with -1.
+static void warnLoadRefused(const QString& name, const QString& error) {
     std::fprintf(stderr, "[melo] KWin refused to load script '%s' (%s) — window placement and "
                          "the mini/full opacity swap will not run\n",
                  name.toUtf8().constData(),
-                 id.isValid() ? "already loaded under this name"
-                              : id.error().message().toUtf8().constData());
+                 error.isEmpty() ? "already loaded under this name" : error.toUtf8().constData());
+}
+static void warnLoadRefused(const QString& name, const QDBusReply<int>& id) {
+    warnLoadRefused(name, id.isValid() ? QString() : id.error().message());
 }
 
 WindowController::~WindowController() {
+    finishAll();   // ids still on their way back are needed to unload
     const KWinObject scripting("/Scripting", "org.kde.kwin.Scripting");
     const auto unload = [&scripting](int id, const QString& path, const QString& name) {
         if (id < 0) return;
@@ -466,6 +568,43 @@ static bool runKwinScript(const QString& body) {
     return ok;
 }
 
+// runKwinScript without waiting: the GUI thread goes on while KWin runs it, and
+// `done` (if given) runs once it has. A call that waits sends after it.
+static bool runKwinScriptAsync(const QString& body, QObject* ctx = nullptr,
+                               std::function<void(bool)> done = {}) {
+    static int seq = 0;
+    const QString path = QStandardPaths::writableLocation(QStandardPaths::TempLocation)
+                         + QStringLiteral("/melo-kwin-a%1-%2.js")
+                               .arg(QCoreApplication::applicationPid()).arg(++seq);
+    QFile f(path);
+    if (!f.open(QIODevice::WriteOnly | QIODevice::Truncate)) return false;
+    f.write(body.toUtf8());
+    f.close();
+    const QString name = kwinScriptName(path);
+    loadScriptAsync(path, name, [path, name, ctx, done](int id, const QString& error) {
+        const auto unload = [path, name] {
+            sendKWin(kwinMessage(QStringLiteral("/Scripting"), QStringLiteral("org.kde.kwin.Scripting"),
+                                 QStringLiteral("unloadScript"), {name}), nullptr, [path] { QFile::remove(path); });
+        };
+        if (id < 0) {
+            warnLoadRefused(name, error);
+            if (done) done(false);
+            unload();
+            return;
+        }
+        // KWin reads the file on a thread and answers run once the script has run: a
+        // stop sent before that answer deletes it unrun
+        const QString runner = QStringLiteral("/Scripting/Script%1").arg(id), ri = QStringLiteral("org.kde.kwin.Script");
+        sendKWin(kwinMessage(runner, ri, QStringLiteral("run"), {}), nullptr, [runner, ri, unload, ctx, done,
+                                                                              guard = QPointer<QObject>(ctx)] {
+            sendKWin(kwinMessage(runner, ri, QStringLiteral("stop"), {}));
+            unload();
+            if (done && (!ctx || guard)) done(true);
+        });
+    });
+    return true;
+}
+
 // KWin units per Qt unit, as a JS expression. Wayland: both are logical
 // pixels. X11: KWin counts X pixels over its Xwayland scale (1 on Plasma X11),
 // Qt counts X pixels over its DPR from Xft.dpi, and they need not match (1.9
@@ -497,9 +636,10 @@ static QString findWindowsPrelude() {
         "}\n").arg(QString::number(QCoreApplication::applicationPid()), kwinScaleJs());
 }
 
-bool WindowController::alignForCollapse(int barHeight) {
+bool WindowController::alignForCollapse(int barHeight, bool wait) {
     if (!kwinAvailable_) return false;
-    return runKwinScript(findWindowsPrelude() + followMiniJs(barHeight));
+    const QString js = findWindowsPrelude() + followMiniJs(barHeight);
+    return wait ? runKwinScript(js) : runKwinScriptAsync(js);
 }
 
 bool WindowController::alignForExpand(int barHeight, int width, int height) {
@@ -758,7 +898,7 @@ void WindowController::startSystemResize(QQuickWindow* win, int edges, QQuickWin
 // N-window opacity in one script execution. Not findWindowsPrelude(), which
 // hardcodes the built-in captions, but its pid guard is kept: instances share
 // captions, and one melo would otherwise set another's opacity.
-bool WindowController::setWindowOpacities(const QVariantList& windows) {
+bool WindowController::setWindowOpacities(const QVariantList& windows, bool wait) {
     if (!kwinAvailable_) return false;
     // caption -> opacity as a JSON object literal (valid JS, and it quotes
     // arbitrary plugin-supplied titles) — see the U+2028 note below for the
@@ -785,7 +925,7 @@ bool WindowController::setWindowOpacities(const QVariantList& windows) {
     json.replace(QChar(0x2028), QLatin1String("\\u2028"));
     json.replace(QChar(0x2029), QLatin1String("\\u2029"));
 
-    return runKwinScript(QStringLiteral(
+    const QString js = QStringLiteral(
         "const want = %1;\n"
         "for (const w of workspace.windowList()) {\n"
         "  if (w.pid !== %2) continue;\n"
@@ -797,7 +937,8 @@ bool WindowController::setWindowOpacities(const QVariantList& windows) {
         "}\n")
         // One two-argument arg(), never a chain: chained arg rescans substituted
         // text, so a "%1" in a title would eat the pid and break the script.
-        .arg(json, QString::number(QCoreApplication::applicationPid())));
+        .arg(json, QString::number(QCoreApplication::applicationPid()));
+    return wait ? runKwinScript(js) : runKwinScriptAsync(js);
 }
 
 // Move N windows by caption in one script execution; Wayland clients cannot
@@ -1180,7 +1321,7 @@ bool WindowController::setPluginWindowGlue(const QVariantList& links) {
 // after every completed user move/resize. No polling; programmatic moves
 // (applyMainPosition) don't fire it, so restore can't echo back.
 void WindowController::watchMainGeometry() {
-    if (!kwinAvailable_ || watchScriptId_ >= 0) return;
+    if (!kwinAvailable_ || watchScriptId_ >= 0 || watchScriptPending_) return;
     // No destination = a watcher that reports into the void. Refuse rather than
     // fall back to a name another instance may own.
     if (geoService_.isEmpty()) return;
@@ -1242,16 +1383,21 @@ void WindowController::watchMainGeometry() {
              kwinScaleJs(), qEnvironmentVariableIsSet("MELO_GEOM_DEBUG") ? QStringLiteral("true") : QStringLiteral("false"))).toUtf8());
     f.close();
 
-    const KWinObject scripting("/Scripting", "org.kde.kwin.Scripting");
-    QDBusReply<int> id = scripting.call("loadScript", watchScriptPath_, watchScriptName_);
-    if (!id.isValid() || id.value() < 0) {
-        warnLoadRefused(watchScriptName_, id);
-        watchScriptName_.clear();
-        return;
-    }
-    watchScriptId_ = id.value();
-    const KWinObject runner(QStringLiteral("/Scripting/Script%1").arg(watchScriptId_), "org.kde.kwin.Script");
-    runner.call("run");   // stays loaded for the app's lifetime
+    // loaded and run without waiting; stays loaded for the app's lifetime
+    watchScriptPending_ = true;
+    const QPointer<WindowController> self(this);
+    loadScriptAsync(watchScriptPath_, watchScriptName_, [self](int id, const QString& error) {
+        if (!self) return;
+        self->watchScriptPending_ = false;
+        if (id < 0) {
+            warnLoadRefused(self->watchScriptName_, error);
+            self->watchScriptName_.clear();
+            return;
+        }
+        self->watchScriptId_ = id;
+        sendKWin(kwinMessage(QStringLiteral("/Scripting/Script%1").arg(id), QStringLiteral("org.kde.kwin.Script"),
+                             QStringLiteral("run"), {}));
+    });
 }
 
 // The watcher's report(), fired once on demand. Separate from
@@ -1478,13 +1624,12 @@ static QString areaAtJs() {
         "};\n");
 }
 
-bool WindowController::applyMainPosition(int x, int y, bool maximize) {
-    if (!kwinAvailable_) return false;
+static QString mainPositionJs(int x, int y, bool maximize) {
     // A saved position can land off the current screen: a different display
     // scale, a monitor unplugged, or the window parked at an edge. KWin
     // places it there without complaint and the window then sits in the
     // taskbar drawing nothing. Clamp into the work area before applying.
-    return runKwinScript(findWindowsPrelude() + areaAtJs() + QStringLiteral(
+    return findWindowsPrelude() + areaAtJs() + QStringLiteral(
         "if (main) {\n"
         "  const g = main.frameGeometry;\n"
         "  let nx = %1 * k, ny = %2 * k;\n"
@@ -1495,8 +1640,22 @@ bool WindowController::applyMainPosition(int x, int y, bool maximize) {
         "  }\n"
         "  main.frameGeometry = { x: nx, y: ny, width: g.width, height: g.height };\n"
         "  if (%3) main.setMaximize(true, true);\n"
-        "}\n").arg(x).arg(y).arg(maximize ? QStringLiteral("true") : QStringLiteral("false")));
+        "}\n").arg(x).arg(y).arg(maximize ? QStringLiteral("true") : QStringLiteral("false"));
 }
+
+bool WindowController::applyMainPosition(int x, int y, bool maximize) {
+    if (!kwinAvailable_) return false;
+    return runKwinScript(mainPositionJs(x, y, maximize));
+}
+
+void WindowController::applyMainPositionThen(int x, int y, bool maximize, const QJSValue& then) {
+    const auto call = [then] { if (then.isCallable()) then.call(); };
+    // queued: a call that waits may be what hands back the answer, mid-handler
+    if (!kwinAvailable_ || !runKwinScriptAsync(mainPositionJs(x, y, maximize), this, [this, call](bool) {
+            QMetaObject::invokeMethod(this, call, Qt::QueuedConnection); }))
+        call();
+}
+
 
 bool WindowController::applyMiniGeometry(int x, int y, int w, int h) {
     if (!kwinAvailable_) return false;

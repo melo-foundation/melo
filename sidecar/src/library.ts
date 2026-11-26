@@ -91,6 +91,8 @@ export function initLibrary(dlPath: string): void {
   mkdirSync(join(downloadPath, VIDEO_DIR), { recursive: true });
   saveDisabled = false;
   setLibrary(openLibrary());
+  // the first start moves the library into library.db by itself; library.v2.json stays as it was, the backup
+  if (store === "json" && !libraryReadFailed) migrateLibrary();
   validateDownloads();
 }
 
@@ -167,20 +169,28 @@ function openLibrary(): LibraryData {
   return data;
 }
 
-/** "migrate" when library.v2.json holds a library and library.db does not exist yet. */
-export function libraryStatus(): { store: "db" | "json"; migrate: boolean; tracks: number } {
-  return { store, migrate: store === "json" && !libraryReadFailed && existsSync(libraryJsonPath()),
-           tracks: library.tracks.length };
+// why the last migration failed; the session runs from library.v2.json until one succeeds
+let migrateError = "";
+let failedOnceForTest = false;
+
+/** migrateError: the last migration's failure, while the library still runs from library.v2.json. */
+export function libraryStatus(): { store: "db" | "json"; migrateError: string; tracks: number } {
+  return { store, migrateError: store === "json" ? migrateError : "", tracks: library.tracks.length };
 }
 
 /** library.v2.json's library written into library.db; the JSON is left as it was, for an older melo. */
 export function migrateLibrary(): { ok: boolean; tracks?: number; playlists?: number; error?: string } {
   if (store === "db") return { ok: true, tracks: library.tracks.length, playlists: library.playlists.length };
-  if (libraryReadFailed) return { ok: false, error: "library.v2.json will not read" };
+  if (libraryReadFailed) return { ok: false, error: "library.v2.json cannot be read" };
   const dbPath = libraryDbPath(), tmp = `${dbPath}.migrating-${process.pid}`;
   const data = unique(library);
   let made: LibraryDb | null = null;
   try {
+    // test switch: MELO_LIBRARY_MIGRATE_FAIL=1 fails the first attempt, so the error and Retry can be checked
+    if (process.env.MELO_LIBRARY_MIGRATE_FAIL === "1" && !failedOnceForTest) {
+      failedOnceForTest = true;
+      throw new Error("forced by MELO_LIBRARY_MIGRATE_FAIL");
+    }
     made = new LibraryDb(tmp);
     made.replaceAll(data);
     made.setMeta("migratedFrom", "library.v2.json");
@@ -192,18 +202,26 @@ export function migrateLibrary(): { ok: boolean; tracks?: number; playlists?: nu
     db = new LibraryDb(dbPath);
     store = "db";
     setLibrary(data);
+    migrateError = "";
     wholeChanged();
     process.stderr.write(`[library] migrated ${data.tracks.length} tracks and ${data.playlists.length} playlists into library.db\n`);
     return { ok: true, tracks: data.tracks.length, playlists: data.playlists.length };
   } catch (e) {
     made?.close();
     for (const f of [tmp, `${tmp}-wal`, `${tmp}-shm`]) try { unlinkSync(f); } catch { /* not made */ }
-    return { ok: false, error: String((e as Error)?.message ?? e) };
+    migrateError = String((e as Error)?.message ?? e);
+    process.stderr.write(`[library] migration failed, running from library.v2.json: ${migrateError}\n`);
+    return { ok: false, error: migrateError };
   }
 }
 
+// the page's last question: each delta says where its tracks now stand in that answer
+let view: { sort: SortKey; asc: boolean; filter: string } = { sort: "addedAt", asc: false, filter: "" };
+const viewKey = (v: typeof view) => `${v.sort}|${v.asc ? 1 : 0}|${v.filter}`;
+
 /** The ids in the Library page's order, one a line. */
 export function queryLibrary(sort: SortKey, asc: boolean, filter: string): string {
+  view = { sort, asc, filter: String(filter ?? "") };
   return db ? db.query(sort, asc, filter) : "";
 }
 
@@ -216,6 +234,12 @@ function saveLibrary(...rows: Array<LibraryTrack | LibraryPlaylist>): void {
     else pending.tracks.push(r as LibraryTrack);
   }
   if (saveDisabled) { clearPending(); return; }
+  // a save that names nothing changed something it did not say: every row is written, and the caller logged
+  if (!pending.tracks.length && !pending.dropTracks.length && !pending.playlists.length && !pending.dropPlaylists.length) {
+    process.stderr.write(`[library] a save named no rows, so all were written: ${new Error().stack?.split("\n")[2]?.trim() ?? "?"}\n`);
+    pending.tracks.push(...library.tracks);
+    pending.playlists.push(...library.playlists);
+  }
   if (libraryReadFailed || !db) {
     process.stderr.write("[library] refusing to save over a library that failed to load\n");
     clearPending();
@@ -249,6 +273,9 @@ export interface LibraryDelta {
   rev: number;
   tracks: { upsert: LibraryTrack[]; remove: string[] };
   playlists: { upsert: LibraryPlaylist[]; remove: string[] };
+  // each upserted track's index in the page's order after this delta (-1: not on the page),
+  // for the question `view` names (sort|asc 0/1|filter)
+  order?: { view: string; at: Array<[string, number]> };
 }
 const DELTA_MS = 50;
 let rev = 0;
@@ -282,6 +309,8 @@ export function flushDelta(): void {
     tracks: { upsert: [...outbox.upsert.values()], remove: [...outbox.remove] },
     playlists: { upsert: [...outbox.plUpsert.values()], remove: [...outbox.plRemove] },
   };
+  if (db && d.tracks.upsert.length)
+    d.order = { view: viewKey(view), at: d.tracks.upsert.map((t) => [t.id, db!.position(t.id, view.sort, view.asc, view.filter)]) };
   outbox.upsert.clear(); outbox.remove.clear(); outbox.plUpsert.clear(); outbox.plRemove.clear();
   deltaListener?.(d);
 }
@@ -616,12 +645,12 @@ async function doDownloadVideo(videoId: string, attempts: DownloadAttempts,
 
 // The downloaded audio goes and the track stays, streamed again; a file the person chose is not a download.
 export function removeAudioDownload(id: string): boolean {
-  const t = library.tracks.find((x) => x.id === id);
+  const t = trackById(id);
   if (!t?.downloaded || t.ownFile || t.id.startsWith("local-")) return false;
   if (t.fileName) try { unlinkSync(join(downloadPath, t.fileName)); } catch { /* already gone */ }
   t.downloaded = false;
   delete t.fileName;
-  saveLibrary();
+  saveLibrary(t);
   return true;
 }
 
@@ -711,7 +740,9 @@ export function markChannelChecked(id: string, channelId: string | null, at = Da
   pending.tracks.push(t);
 }
 
-export function saveLibraryNow(): void { saveLibrary(); }
+export function saveLibraryNow(): void {
+  if (pending.tracks.length || pending.dropTracks.length || pending.playlists.length || pending.dropPlaylists.length) saveLibrary();
+}
 
 /** The one channel id the library pairs with this name, or "" when it has none or several. */
 export function channelIdForName(name: string): string {

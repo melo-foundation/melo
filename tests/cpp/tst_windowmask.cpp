@@ -246,6 +246,23 @@ private slots:
         r.item->setSpec(corners("cut", 40));
         QCOMPARE(read(r.item), cut);
     }
+    // a shape whose middle is not straight is measured at the window's size; inactive
+    // (maximised) it waits, and is measured at once when it is drawn again
+    void aFieldAtSizeWaitsWhileInactive() {
+        const QVariantMap spec{{"path", "M0 0 H40 L50 10 H70 L80 0 H120 V60 H0 Z"},
+                               {"box", QVariantList{120, 60}}, {"slice", QVariantList{15, 15, 15, 15}}};
+        Rig r(500, 300, spec);
+        QCOMPARE(r.item->fieldSlices(), QRectF(0, 0, 0, 0));   // measured at size
+        QCOMPARE(r.item->fieldSize(), QSize(500, 300));
+        r.item->setActive(false);
+        r.item->setSize(QSizeF(800, 500));
+        QTest::qWait(150);   // past the settle timer
+        QCOMPARE(r.item->fieldSize(), QSize(500, 300));
+        r.item->setActive(true);
+        QCOMPARE(r.item->fieldSize(), QSize(800, 500));
+        QVERIFY(r.item->distanceAt(1, 250) < 3);   // the left edge of the new size
+        QVERIFY(r.item->distanceAt(400, 250) > 30);
+    }
     void noShapeIsTheWholeWindow() {
         Rig r(200, 100, corners("square", 0));
         QVERIFY(!r.item->hasShape());

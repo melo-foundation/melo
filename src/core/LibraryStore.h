@@ -42,6 +42,11 @@ public:
     void setOrder(const QStringList& ids);
     // the row's fields changed in place
     void rowChanged(const QString& id);
+    // single rows out and in, as a delta places them: no reset, every other row kept
+    void removeIds(const QSet<QString>& ids);
+    void insertAt(int at, const QString& id);
+    // the row the id is at, or -1
+    int rowOf(const QString& id);
     void allChanged();
     Q_INVOKABLE QVariantMap get(int i) const;
     int rowCount(const QModelIndex& = {}) const override { return int(order_.size()); }
@@ -54,6 +59,7 @@ private:
     LibraryStore* store_;
     QStringList order_;
     QHash<QString, int> pos_;
+    bool posStale_ = false;   // rebuilt when next asked, not on every insert
 };
 
 // Qt mirror of the sidecar library: tracks, playlists, album groups. The order, filter and
@@ -205,6 +211,11 @@ private:
     qint64 rev_ = -1;   // the sidecar's revision this copy holds; -1 before the first read
     bool refreshing_ = false;
     int querySeq_ = 0;
+    // the question (sort|asc|filter) the page's order answers, and whether a newer one is on its way:
+    // a delta's places apply only to the same question
+    QString orderKey_;
+    bool queryPending_ = false;
+    QString viewKey() const;
     // the album cards are rebuilt with the next order only after a sort, a search, a load,
     // or a change to a track that has an album: 2,500 cards a like otherwise
     bool albumsStale_ = true;

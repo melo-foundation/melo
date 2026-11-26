@@ -78,7 +78,10 @@ describe("library deltas", () => {
     lib.closeLibrary();
     rmSync(join(dir, "library.db"), { force: true });
     writeFileSync(join(dir, "library.v2.json"), JSON.stringify({ tracks: [{ ...sent("aaaaaaaaaaa"), downloaded: false, addedAt: 1 }], playlists: [] }));
-    open();
+    // the first start's migration fails, the retry moves it
+    process.env.MELO_LIBRARY_MIGRATE_FAIL = "1";
+    try { open(); } finally { delete process.env.MELO_LIBRARY_MIGRATE_FAIL; }
+    expect(lib.libraryStatus().store).toBe("json");
     const before = lib.libraryRev();
     expect(lib.migrateLibrary().ok).toBe(true);
     vi.advanceTimersByTime(50);
