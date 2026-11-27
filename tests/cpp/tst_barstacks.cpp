@@ -248,12 +248,19 @@ private slots:
     }
     void aStoredCentreScrubMovesOntoTheEdit() {
         store_->setActive(QStringLiteral("modern"));
+        // Modern draws no slot with Centre: the key goes and nothing is edited
+        settings_->uiSet(QStringLiteral("centreScrub"), QStringLiteral("under"));
+        QVERIFY(!settings_->uiHas(QStringLiteral("centreScrub")));
+        QVERIFY(!store_->hasLayoutOverride(QStringLiteral("barNp")));
+        // Now playing chosen as Centre: its edit takes the mode
+        settings_->uiSet(QStringLiteral("barNp"), QStringLiteral("centre"));
         settings_->uiSet(QStringLiteral("centreScrub"), QStringLiteral("under"));
         QVERIFY(!settings_->uiHas(QStringLiteral("centreScrub")));
         QCOMPARE(store_->layoutOverride(QStringLiteral("barNp")).value("centreScrub").toString(), QStringLiteral("under"));
         QVERIFY(!store_->hasLayoutOverride(QStringLiteral("barMain")));
         settings_->uiSet(QStringLiteral("centreScrub"), QStringLiteral("auto"));
         QVERIFY(!settings_->uiHas(QStringLiteral("centreScrub")));
+        settings_->uiApply({}, {QStringLiteral("barNp")});
     }
     // a format-13 file from before kind "bar": its kind "layout", its document holding id and name
     void anEarlierFormat13FileLoads() {

@@ -27,8 +27,6 @@ HostedView {
     property string layout: "grid"
     signal changeLayout(string mode)
 
-    Component.onCompleted: CreatorNav.available = true
-
     // ---------- geometry: the music grids' tile math ----------
     readonly property int availW: Math.max(0, width - GridUi.padX - Theme.mainScrollGutter)
     readonly property int cols: GridUi.colsFor(availW, GridUi.growth)
@@ -83,7 +81,7 @@ HostedView {
 
     // push: opened from this page, so Back comes back to it
     function open(r, push) {
-        if (!r || !r.id) return
+        if (!r || !(r.id || r.videoId)) return
         if (push && view.ref) {
             view.history = view.history.concat([{ ref: view.ref, creator: view.creator, hdr: view.hdr, about: view.about, raw: view.rawSections,
                                                   sections: view.sections, y: flick.contentY }])
@@ -92,7 +90,7 @@ HostedView {
     }
     function load(r) {
         const g = ++view.gen
-        console.log("[channel-ui] open " + r.id)
+        console.log("[channel-ui] open " + (r.id || "video " + r.videoId))
         const t0 = Date.now()
         view.mode = "page"
         view.ref = r
@@ -110,6 +108,19 @@ HostedView {
         view.rawSections = []
         if (view.pageMode !== "discography") disco.reset()
         view.syncDisco()
+        // a video's channel: found first, then opened as any other
+        if (!r.id) {
+            view.rpc("creator/resolve", { videoId: r.videoId, name: r.name || "" }, (res) => {
+                if (g !== view.gen) return
+                const c = res.ok && res.result && res.result.id ? res.result : null
+                if (c) { view.load({ id: c.id, name: c.name || r.name || "" }); return }
+                view.loading = false
+                view.sections = []
+                syncSections()
+                view.error = (res.error && (res.error.message || res.error)) || "Channel not found"
+            })
+            return
+        }
         view.rpc("creator/sections", { id: r.id }, (res) => {
             if (g !== view.gen) return
             view.loading = false
@@ -652,6 +663,7 @@ HostedView {
                                 Keys.onSpacePressed: view.activate(pcell.item, secCol.items)
                                 readonly property bool lit: pMa.containsMouse || pcell.activeFocus
                                 Skeleton {
+                                    picture: pImg
                                     id: pAv
                                     anchors.horizontalCenter: parent.horizontalCenter
                                     y: Theme.gap(8)
@@ -663,7 +675,12 @@ HostedView {
                                             source: GridUi.art(pcell.model.thumbnail)
                                             fillMode: Image.PreserveAspectCrop; asynchronous: true
                                             sourceSize.width: GridUi.rowPx
-                                            opacity: status === Image.Ready ? 1 : 0; Behavior on opacity { NumberAnimation { duration: 150 } } }
+                                            opacity: status === Image.Ready ? 1 : 0; Behavior on opacity { enabled: Theme.fades; NumberAnimation { duration: 150 } } }
+                                    Rectangle {
+                                        visible: Theme.channelEdge > 0
+                                        anchors.fill: parent; radius: pAv.radius
+                                        color: "transparent"; border.width: Theme.channelEdge; border.color: Theme.border
+                                    }
                                 }
                                 Rectangle {
                                     objectName: "avatarRing"

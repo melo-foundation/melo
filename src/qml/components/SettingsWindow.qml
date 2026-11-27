@@ -1254,7 +1254,9 @@ Window {
                     for (const o of options) if (o.value === v) return o.label
                     return v
                 }
-                function rows() { return ss.options.map(o => ({ label: o.label, act: () => ss.picked(o.value) })) }
+                // a list menu marks the value in force
+                function rows() { return ss.options.map(o => ({ label: o.label, check: Theme.listMenus && o.value === ss.value,
+                                                                act: () => ss.picked(o.value) })) }
                 label: labelFor(value) + note
                 menu: winMenu
                 onClicked: {
@@ -2412,6 +2414,26 @@ Window {
                                   from: 0; to: 2; step: 0.05
                                   value: (win.uiGen, Number(Settings.uiGet("transparencyAmount", 1)))
                                   onCommitted: (v) => Settings.uiSet("transparencyAmount", Math.round(v * 100) / 100) }
+                    }
+                    // the worn theme's own option rows
+                    Repeater {
+                        model: ThemeBackend.themeOptions
+                        SRow {
+                            id: optRow
+                            required property var modelData
+                            objectName: "optionRow:" + modelData.id
+                            name: modelData.name
+                            reserve: optSeg.width + Theme.gap(12)
+                            SegmentPick {
+                                id: optSeg
+                                objectName: "optionSegment:" + optRow.modelData.id
+                                key: "option:" + optRow.modelData.id
+                                anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
+                                options: optRow.modelData.values
+                                value: optRow.modelData.value
+                                onPicked: (v) => ThemeBackend.pickOption(optRow.modelData.id, v)
+                            }
+                        }
                     }
                 }
                 // the window background: its type by picture, then the same four controls for every type

@@ -1,4 +1,5 @@
 #include <QtTest>
+#include "NextModern.h"
 #include <QColor>
 #include <functional>
 #include <QDir>
@@ -198,9 +199,19 @@ private slots:
             QVERIFY2(!gp.isEmpty(), qPrintable(id));
             const QJsonObject np = QJsonObject::fromVariantMap(legacyOnly(store.palette()));
             for (const QString& role : ThemeFormat::legacyRoles()) {
-                // a light look's words over art are the dark looks' light ink (tst_thememodern)
-                if (role == QLatin1String("textOverArt") && id.startsWith(QLatin1String("light"))) continue;
-                const QJsonValue was = ThemeFormat::drawnEntry(gp, role, true), is = ThemeFormat::drawnEntry(np, role);
+                // a light look's words over art are the dark looks' light ink, and on Clear their
+                // outline is 0.85, not text's (tst_thememodern)
+                if (role == QLatin1String("textOverArt")
+                    && (id.startsWith(QLatin1String("light")) || id.endsWith(QLatin1String("-transparent")))) continue;
+                // the roles the next Modern's picks restyle (tst_thememodern)
+                if (id != QLatin1String("midnight-stars") && kNextModernTaken.contains(role)) continue;
+                QJsonValue was = ThemeFormat::drawnEntry(gp, role, true);
+                const QJsonValue is = ThemeFormat::drawnEntry(np, role);
+                // Modern Clear no longer applies an outline effect to text (or roles inheriting from it)
+                if (id.endsWith(QLatin1String("-transparent")) && was.isObject()
+                    && was.toObject().value(QStringLiteral("effect")).toObject().value(QStringLiteral("kind")).toString() == QLatin1String("outline")
+                    && was.toObject().size() == 2 && was.toObject().contains(QStringLiteral("colour")))
+                    was = was.toObject().value(QStringLiteral("colour"));
                 QVERIFY2(same(was, is), qPrintable(QStringLiteral("%1 %2: %3 became %4").arg(id, role,
                          QString::fromUtf8(QJsonDocument(QJsonArray{was}).toJson(QJsonDocument::Compact)),
                          QString::fromUtf8(QJsonDocument(QJsonArray{is}).toJson(QJsonDocument::Compact)))));

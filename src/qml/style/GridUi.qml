@@ -105,12 +105,16 @@ Item {
         if (u.length === 0) return ""
         if (u.startsWith("//")) u = "https:" + u   // YouTube's channel avatars come scheme-relative
         if (Theme.artGrey) return "image://thumb/grey:" + u
+        if (Theme.artTint) return "image://thumb/tint:" + Theme.artTintCode + ":" + u
         return u.startsWith("http") ? "image://thumb/" + u : u
     }
-    // a picture shown by its own url, greyscale under the theme's artTone
+    // a picture shown by its own url, toned under the theme's artTone
     function tone(url) {
         const u = url || ""
-        return u.length > 0 && Theme.artGrey ? "image://thumb/grey:" + u : u
+        if (u.length === 0) return u
+        if (Theme.artGrey) return "image://thumb/grey:" + u
+        if (Theme.artTint) return "image://thumb/tint:" + Theme.artTintCode + ":" + u
+        return u
     }
     // Memory: "smooth" builds ahead and keeps everything; "balanced" builds on first
     // use; "low" also gives back what is closed

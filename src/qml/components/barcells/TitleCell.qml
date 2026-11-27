@@ -14,12 +14,17 @@ Item {
     // strip until there is something to name. `skeleton` defaults to true.
     readonly property bool bars: root.host.doc.skeleton !== false
     // `size`: px or a size step; 0 is the line's own
-    readonly property real size: Theme.sizeBase(host.doc.size)
-    // `hug` on one line: as wide as its words, at most 480 bar px
-    implicitWidth: host.doc.lines === 1 && host.doc.hug === true ? Math.min(oneLine.implicitWidth, Theme.bar(480)) : 200
+    readonly property real size: Theme.sizeBase(root.host.doc.size)
+    // `hug`: as wide as its words (one line, or the wider of title and artist on two,
+    // falling back to 120 px with no track), at most 480 bar px
+    readonly property real hugWidth: root.host.doc.lines === 1
+        ? oneLine.implicitWidth
+        : (!PlayerState.hasTrack ? 120
+           : Math.max(titleLine.implicitWidth, root.host.doc.artist !== "none" ? artistLine.implicitWidth : 0))
+    implicitWidth: root.host.doc.hug === true ? Math.min(Math.ceil(root.hugWidth), Theme.bar(480)) : 200
     // the column's height, from its lines: the column measures 0 while the cell is 0 wide, as a new row's cell is
-    implicitHeight: host.doc.lines === 1 ? Theme.sp(16)
-                  : Theme.sp(14) + (host.doc.artist !== "none" ? Theme.gap(2) + Theme.sp(12) : 0)
+    implicitHeight: root.host.doc.lines === 1 ? Theme.sp(16)
+                  : Theme.sp(14) + (root.host.doc.artist !== "none" ? Theme.gap(2) + Theme.sp(12) : 0)
 
     Column {
         id: metaCol
@@ -28,6 +33,7 @@ Item {
         anchors.verticalCenter: parent.verticalCenter
         spacing: Theme.gap(2)
         SkeletonText {
+            id: titleLine
             width: parent.width
             height: Theme.sp(14)
             loading: root.bars && !PlayerState.hasTrack

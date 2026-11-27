@@ -69,7 +69,7 @@ Item {
             text: acct.title
             ink: "textOnTitle"
             opacity: acctMa.containsMouse ? 1 : 0.8
-            Behavior on opacity { NumberAnimation { duration: 140 } }
+            Behavior on opacity { enabled: Theme.fades; NumberAnimation { duration: 140 } }
             font { pixelSize: Theme.fs(Theme.titleFontSize); family: Theme.fontFamily }
         }
         Spinner {

@@ -651,7 +651,7 @@ endif()
 if(MELO_QSB)
     set(MELO_SHADER_SRC ${CMAKE_CURRENT_SOURCE_DIR}/src/qml/components/nowplaying/vinyl.frag)
     set(MELO_SHADER_QSB ${MELO_SHADER_SRC}.qsb)
-    foreach(halo haloblur halocut halodilate styled imagefill edgex edgey stackblend bordermask coverbox bgover glyphtint textsheen shadow)
+    foreach(halo haloblur halocut halodilate styled imagefill edgex edgey stackblend bordermask coverbox bgover glyphtint textsheen shadow roundpicture)
         add_custom_command(
             OUTPUT ${CMAKE_CURRENT_SOURCE_DIR}/src/qml/components/${halo}.frag.qsb
             COMMAND ${MELO_QSB_CMD} --glsl "300es,120,150" ${MELO_QSB_HLSL} --msl 12
@@ -1120,6 +1120,7 @@ if(Qt6Test_FOUND)
     add_executable(tst_previewbaker
         tests/cpp/tst_previewbaker.cpp
         src/core/PreviewBaker.cpp
+        src/core/PlayerState.h src/core/Track.h
         src/core/PreviewStore.cpp
         src/core/ThemeStore.cpp
         src/core/ThemeAssets.cpp src/core/PictureBake.cpp src/plugins/ZipReader.cpp src/plugins/ZipWriter.cpp
@@ -1257,6 +1258,8 @@ if(Qt6Test_FOUND)
         endif()
         foreach(qt_file ${MELO_QML_TESTS})
             get_filename_component(qt_name ${qt_file} NAME_WE)
+            # its "// ctest:" lines are read here, so an edit to it reconfigures
+            set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${qt_file})
             # "// ctest: own run: test_x" runs test_x as <file>-test_x and the
             # file's other functions as <file>, so ctest runs them in parallel
             file(STRINGS ${qt_file} _melo_own REGEX "^// ctest: own run: test_[A-Za-z0-9_]+$")
@@ -1264,8 +1267,6 @@ if(Qt6Test_FOUND)
             set(_melo_runs ${qt_name})
             set(_melo_fns_${qt_name} "")
             if(_melo_own)
-                # the function list is read here, so an edit reconfigures
-                set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${qt_file})
                 file(STRINGS ${qt_file} _melo_case REGEX "^        name: \"[A-Za-z0-9_]+\"$" LIMIT_COUNT 1)
                 string(REGEX REPLACE ".*\"(.*)\"" "\\1" _melo_case "${_melo_case}")
                 file(STRINGS ${qt_file} _melo_fns REGEX "^        function test_[A-Za-z0-9_]+\\(")

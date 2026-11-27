@@ -506,7 +506,7 @@ HostedView {
         reuseItems: true
         cacheBuffer: 400
         onAtYEndChanged: if (atYEnd && count > 0) view.loadMore()
-        remove: Transition { NumberAnimation { property: "opacity"; to: 0; duration: 150 } }
+        remove: Transition { enabled: Theme.fades; NumberAnimation { property: "opacity"; to: 0; duration: 150 } }
         add: AddFade {}
 
         readonly property bool compact: view.layout === "compact"
@@ -530,6 +530,7 @@ HostedView {
             radius: (Theme.radii.row < 0 ? height / 2 : Theme.radii.row)
             readonly property string themeElement: "listRow"
             readonly property string themeScope: "row"
+            HoverMark { on: ma.containsMouse }
             role: active ? (ma.containsMouse ? "selectedHover" : "selected") : ma.containsMouse ? (ma.pressed ? "hoverPress" : "hover") : ""
             borderWidth: Theme.stateEdges ? 1 : 0
             borderRole: Theme.stateEdges ? Theme.stateEdgeOf(role, row) : ""
@@ -551,6 +552,7 @@ HostedView {
 
                 InkText {   // index: known from the row position, never loaded —
                          // skeletoning it only hid information we already have
+                    id: plIdx
                     width: Math.max(Theme.sp(20), implicitWidth)
                     anchors.verticalCenter: parent.verticalCenter
                     horizontalAlignment: Text.AlignRight
@@ -559,12 +561,14 @@ HostedView {
                     font { pixelSize: Theme.fs(11); family: Theme.fontFamily }
                 }
                 Skeleton {
+                    id: plThumb
+                    picture: rowImg
                     visible: !list.compact
                     width: GridUi.rowThumbW(parent.width)
                     height: Math.round(width * 9 / 16); radius: Theme.radii.small
                     anchors.verticalCenter: parent.verticalCenter
                     shimmer: row.model.placeholder === true
-                    Image { anchors.fill: parent
+                    Image { id: rowImg; anchors.fill: parent
                             // see MediaTile: not fetched while the page is hidden, and
                             // kept once it has been shown
                             property bool everShown: false
@@ -573,11 +577,11 @@ HostedView {
                             source: !(visible || everShown) ? "" : GridUi.art(row.model.thumbnail)
                             fillMode: Image.PreserveAspectCrop; asynchronous: true
                             sourceSize.width: GridUi.rowPx
-                            opacity: status === Image.Ready ? 1 : 0; Behavior on opacity { NumberAnimation { duration: 150 } } }
+                            opacity: status === Image.Ready ? 1 : 0; Behavior on opacity { enabled: Theme.fades; NumberAnimation { duration: 150 } } }
                 }
                 Column {
                     visible: !list.compact
-                    width: Math.max(0, parent.width - 22 - 10 - 64 - 10 - plDur.width - 10)
+                    width: Math.max(0, parent.width - plIdx.width - plThumb.width - plDur.width - 3 * parent.spacing)
                     anchors.verticalCenter: parent.verticalCenter
                     spacing: Theme.gap(2)
                     SkeletonText { width: parent.width; text: row.model.title; ink: Theme.selInk("text", row.active)
@@ -740,7 +744,7 @@ HostedView {
         reuseItems: true
         cacheBuffer: 400
         onAtYEndChanged: if (atYEnd && count > 0) view.loadMore()
-        remove: Transition { NumberAnimation { property: "opacity"; to: 0; duration: 150 } }
+        remove: Transition { enabled: Theme.fades; NumberAnimation { property: "opacity"; to: 0; duration: 150 } }
         add: AddFade {}
 
         // scaled fixed-design text block — see HomeView's recGrid

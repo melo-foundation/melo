@@ -183,7 +183,7 @@ Item {
             verify(local[4].check === true)
             local[0].act()
             compare(player.played[0].id, "all:c:" + c1)
-            const every = SF.channelActs(row("c:" + c2, "channel", "NASA", 0, { channelId: c2, origin: "every" }), ctx(false, { available: true }))
+            const every = SF.channelActs(row("c:" + c2, "channel", "NASA", 0, { channelId: c2, origin: "every" }), ctx(false, { openCreator: () => {} }))
             compare(labels(every), ["Play all", "Shuffle all", "Go to channel", "Music", "New group…", "Move to this account", "Unsubscribe"])
             verify(every[3].check === false)
             const yt = SF.channelActs(row("c:" + c2, "channel", "NASA", 0, { channelId: c2, origin: "youtube" }), ctx(true, null))
@@ -207,7 +207,7 @@ Item {
         // Go to channel, from the row's menu and from the header of a selected channel
         function test_go_to_channel() {
             const opened = []
-            const nav = { available: true, openCreator: (r) => opened.push(r) }
+            const nav = { openCreator: (r) => opened.push(r) }
             const acts = SF.channelActs(row("c:" + c2, "channel", "NASA", 0, { channelId: c2, origin: "every" }), ctx(false, nav))
             acts[2].act()
             compare(opened[0].id, c2)
@@ -228,7 +228,7 @@ Item {
         // a channel row's menu copies its link and opens it in the browser
         function test_channel_links_in_the_menu() {
             const copied = [], opened = []
-            const c = Object.assign(ctx(false, { available: true }), { copy: (t) => copied.push(t), openUrl: (u) => opened.push(u) })
+            const c = Object.assign(ctx(false, { openCreator: () => {} }), { copy: (t) => copied.push(t), openUrl: (u) => opened.push(u) })
             const acts = SF.channelActs(row("c:" + c2, "channel", "NASA", 0, { channelId: c2, origin: "every" }), c)
             const labels = acts.map((a) => a.label)
             compare(labels.slice(2, 5), ["Go to channel", "Copy link", "Open in browser"])

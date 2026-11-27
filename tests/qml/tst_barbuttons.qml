@@ -61,7 +61,6 @@ Item {
         function cleanup() {
             group.signedIn = false; stubBar.lyricsActive = false; stubBar.miniActive = false
             group.creator = null; store.subscribed = ({}); store.calls = []; navSpy.clear()
-            CreatorNav.available = false
         }
         function button(id) {
             for (const c of group.children)
@@ -120,7 +119,6 @@ Item {
         }
 
         function test_channel_and_subscribe_are_shown_but_off_without_a_creator() {
-            CreatorNav.available = true
             for (const id of ["channel", "subscribe"]) {
                 tryCompare(button(id), "width", group.size)
                 verify(!group.enabledOf(id), id)
@@ -129,13 +127,9 @@ Item {
             group.creator = creatorA
             verify(group.enabledOf("channel"))
             verify(group.enabledOf("subscribe"))
-            // no creator page to open into: off, as the menu leaves the entry out
-            CreatorNav.available = false
-            verify(!group.enabledOf("channel"))
         }
 
         function test_channel_opens_the_creator() {
-            CreatorNav.available = true
             group.creator = creatorA
             group.press("channel")
             compare(navSpy.count, 1)

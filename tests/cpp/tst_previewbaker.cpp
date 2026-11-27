@@ -1,3 +1,4 @@
+#include "ThemeFormat.h"
 #include <QUrl>
 #include <QPalette>
 #include <QGuiApplication>
@@ -14,6 +15,7 @@
 #include <QTemporaryDir>
 #include <memory>
 #include "BundledFonts.h"
+#include "PlayerState.h"
 #include "PreviewBaker.h"
 #include "PreviewStore.h"
 #include "SettingsStore.h"
@@ -77,12 +79,18 @@ private slots:
         store_->setQmlDir(QStringLiteral(MELO_SOURCE_DIR "/src/qml"));
         const QStringList ids = QDir(themes).entryList(QDir::Dirs | QDir::NoDotAndDotDot);
         QVERIFY(ids.size() >= 5);
-        QStringList stale;
+        QStringList stale, otherFont;
         for (const QString& id : ids) {
+            // a tile shows the theme in its font; where that font is missing the key names the
+            // fallback, and the tile is baked on the machine (Liberation Sans on Windows)
+            const QString font = ThemeFormat::fontList(themes_->themeSaved(id).value("settings").toMap().value("font").toString()).value(0);
+            if (!font.isEmpty() && themes_->resolveFont(font, false) != font) { otherFont << id + " (" + font + ")"; continue; }
             const QString key = store_->key(id, 1, 0, 0);
             if (!QFile::exists(themes + "/" + id + "/" + PreviewStore::kTileFolder + "/" + key + ".png")) stale << id + " " + key;
         }
         store_->setQmlDir(QString());
+        if (!otherFont.isEmpty()) qWarning("drawn in another font here, not checked: %s", qPrintable(otherFont.join(", ")));
+        QVERIFY(otherFont.size() < ids.size());
         QVERIFY2(stale.isEmpty(), qPrintable("no shipped tile for the computed key: " + stale.join(", ")));
     }
     void cleanupTestCase() {
@@ -216,8 +224,13 @@ private slots:
         QCoreApplication::processEvents();
         const QVariantMap tilePal = themes_->themeSaved(QStringLiteral("modern")).value("palette").toMap();
         const QVariantMap worn = themes_->themeResolved(QStringLiteral("modern")).value("palette").toMap();
+        // a stack's `@flat` is the colour it composites to, cached on the worn palette only
+        const auto unflat = [](QVariant v) {
+            if (v.typeId() == QMetaType::QVariantMap) { QVariantMap m = v.toMap(); m.remove(QStringLiteral("@flat")); v = m; }
+            return v;
+        };
         for (auto it = tilePal.constBegin(); it != tilePal.constEnd(); ++it)
-            QVERIFY2(worn.value(it.key()) == it.value(), qPrintable(it.key()));
+            QVERIFY2(unflat(worn.value(it.key())) == unflat(it.value()), qPrintable(it.key()));
         QGuiApplication::setPalette(was);
         QCoreApplication::processEvents();
         themes_->setColourMode(QStringLiteral("auto"));
@@ -350,6 +363,22 @@ private slots:
         QVERIFY(baker_->bakeNow(QStringLiteral("hifi"), 1, 240, 150));
         const QImage other(store_->pathFor(store_->key(QStringLiteral("hifi"), 1, 240, 150)));
         QVERIFY(other.pixel(480, 300) != img.pixel(480, 300) || other.pixel(120, 80) != img.pixel(120, 80));
+    }
+
+    // the scene plays its own still track: the app's player is neither read nor moved
+    void aBakeLeavesTheAppsPlayerAlone() {
+        PlayerState app;
+        engine_->rootContext()->setContextProperty("PlayerState", &app);
+        PreviewBaker baker(engine_, QUrl::fromLocalFile(QStringLiteral(MELO_SOURCE_DIR "/src/qml/components/appearance/ThemePreview.qml")),
+                           themes_, store_);
+        const bool ok = baker.bakeNow(QStringLiteral("modern"), 1, 0, 0);
+        engine_->rootContext()->setContextProperty("PlayerState", QVariant());
+        if (!baker.available()) QSKIP("no GL context here");
+        QVERIFY(ok);
+        QVERIFY(!app.hasTrack());
+        QCOMPARE(app.view(), int(PlayerState::Home));
+        const QImage img(store_->pathFor(store_->key(QStringLiteral("modern"), 1, 0, 0)));
+        QCOMPARE(img.size(), QSize(PreviewStore::kTileW, PreviewStore::kTileH));
     }
 
     // a tile is decoded and scaled once per size asked, then held: the

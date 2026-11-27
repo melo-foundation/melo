@@ -4,6 +4,7 @@ import type { AddressInfo } from "node:net";
 import { createRequire } from "node:module";
 import { relayUrl, setRelayTuningForTest } from "./stream-relay";
 import { notify } from "./rpc";
+import { setUpFetch } from "./proxy";
 
 vi.mock("./rpc", () => ({ notify: vi.fn() }));
 const notified = () => vi.mocked(notify).mock.calls.filter((c) => c[0] === "stream/dropped").map((c) => c[1]);
@@ -78,17 +79,22 @@ async function until(cond: () => boolean, ms = 3000): Promise<void> {
   }
 }
 
-// The relay's fetches keep no connection between requests: a socket afterEach
-// closed must not wait in the pool to fail the next test's request (502 for
-// 504). Closed by the client, not the server: a server close while undici's
-// parser is paused trips its "!this.paused" assertion on Windows.
+// The relay fetches through the dispatcher melo installs (setUpFetch: jsdom's
+// undici), not Node's own. Each test gets its own upstream: a socket an earlier
+// test closed must not wait in the pool to fail the next request (502 for 504).
 const undici = createRequire(createRequire(import.meta.url).resolve("jsdom"))("undici");
 let dispatcherBefore: unknown;
 
-beforeAll(async () => {
+beforeAll(() => {
   setRelayTuningForTest({ chunk: CHUNK, headersMs: MS, idleMs: MS });
   dispatcherBefore = undici.getGlobalDispatcher();
-  undici.setGlobalDispatcher(new undici.Agent({ pipelining: 0 }));
+  setUpFetch({});
+});
+
+afterAll(() => { undici.setGlobalDispatcher(dispatcherBefore); });
+
+let spy: ReturnType<typeof vi.spyOn>;
+beforeEach(async () => {
   upstream = http.createServer((req, res) => {
     const n = hits++;
     res.on("close", () => upstreamClosed.push(n));
@@ -96,25 +102,16 @@ beforeAll(async () => {
   });
   await new Promise<void>((r) => upstream.listen(0, "127.0.0.1", r));
   base = `http://127.0.0.1:${(upstream.address() as AddressInfo).port}`;
-});
-
-afterAll(async () => {
-  undici.setGlobalDispatcher(dispatcherBefore);
-  upstream.closeAllConnections();
-  await new Promise((r) => upstream.close(r));
-});
-
-let spy: ReturnType<typeof vi.spyOn>;
-beforeEach(() => {
   lines = [];
   hits = 0;
   upstreamClosed.length = 0;
   vi.mocked(notify).mockClear();
   spy = vi.spyOn(console, "error").mockImplementation((...a: unknown[]) => { lines.push(a.join(" ")); });
 });
-afterEach(() => {
+afterEach(async () => {
   spy.mockRestore();
   upstream.closeAllConnections();
+  await new Promise((r) => upstream.close(r));
 });
 
 const fresh = (vid = "vid12345678") => relayUrl(`${base}/v${seq++}?secret=sig`, undefined, undefined, vid);
@@ -258,6 +255,41 @@ describe("stream relay", () => {
     const got = await get(first, "bytes=0-");
     expect(got.status).toBe(404);
     expect(relayLines(" 404 evicted evictme0001")).toHaveLength(1);
+  });
+});
+
+// undici #5360: a peer that closes after a body the reader has not taken yet left
+// the parser paused, and Node 22's undici (6.x) threw an uncatchable assertion
+// that ended the sidecar. melo's dispatcher (undici 8.6+, #5474) completes it.
+describe("stream relay, an upstream that closes each connection", () => {
+  const BIG = Buffer.alloc(1024 * 1024 + 80 * 1024);
+  for (let i = 0; i < BIG.length; i++) BIG[i] = (i * 13 + (i >> 10)) & 0xff;
+
+  it("serves the whole file to a player that holds off, its last chunk read after the close", async () => {
+    setRelayTuningForTest({ chunk: 1024 * 1024 });
+    try {
+      behave = (req, res) => {
+        const m = /bytes=(\d+)-(\d+)/.exec(req.headers.range || "")!;
+        const s = +m[1], e = Math.min(+m[2], BIG.length - 1);
+        res.writeHead(206, { "content-type": "audio/webm", connection: "close",
+          "content-range": `bytes ${s}-${e}/${BIG.length}`, "content-length": String(e - s + 1) });
+        res.end(BIG.subarray(s, e + 1));
+      };
+      const url = await fresh();
+      // the 80 KB last chunk is prefetched, sent and closed while the first one waits on the player
+      const body = await new Promise<Buffer>((resolve, reject) => {
+        http.get(url, { headers: { Range: "bytes=0-" } }, (res) => {
+          const parts: Buffer[] = [];
+          res.pause();
+          setTimeout(() => { res.on("data", (d: Buffer) => parts.push(d)); res.resume(); }, 600);
+          res.on("end", () => resolve(Buffer.concat(parts)));
+          res.on("error", reject);
+        }).on("error", reject);
+      });
+      expect(body.length).toBe(BIG.length);
+      expect(body.equals(BIG)).toBe(true);
+      expect(hits).toBe(2);
+    } finally { setRelayTuningForTest({ chunk: CHUNK }); }
   });
 });
 

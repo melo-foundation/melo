@@ -120,7 +120,7 @@ function setDir(root, path, dir) {
 
 function otherDir(dir) { return dir === "down" ? "across" : "down" }
 // what places an item in its container, as against what it is: a wrap hands these to the new stack
-var PLACE_KEYS = ["gapBefore", "gapAfter", "centre", "hideUnder", "reach", "dy", "weight"]
+var PLACE_KEYS = ["gapBefore", "gapAfter", "centre", "hideUnder", "dropOrder", "replaces", "reach", "dy", "weight"]
 // how a container lays its children out, its padding aside
 var BOX_KEYS = ["gap", "align", "justify", "offset"]
 

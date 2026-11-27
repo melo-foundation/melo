@@ -81,7 +81,7 @@ QQC.ScrollBar {
             radius: sb.slider ? Theme.knobRadius(Theme.sliderKnobShape, Math.min(width, height)) : Theme.pill(Math.min(width, height) / 2)
             role: sb.slider ? "scrollbarThumb" : (sb.pressed ? "accent" : "scrollbar")
             opacity: sb.slider || sb.active || sb.hovered ? 1 : 0.35
-            Behavior on opacity { NumberAnimation { duration: 160 } }
+            Behavior on opacity { enabled: Theme.fades; NumberAnimation { duration: 160 } }
             // Ridges, when the theme asks for them: three lines across the
             // thumb's middle, hidden once the thumb is too short to hold them
             // clear of its ends.

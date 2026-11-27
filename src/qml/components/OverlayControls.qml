@@ -9,7 +9,7 @@ Row {
     spacing: Theme.gap(8)
     opacity: shown ? 1 : 0
     visible: opacity > 0.01
-    Behavior on opacity { NumberAnimation { duration: 200 } }
+    Behavior on opacity { enabled: Theme.fades; NumberAnimation { duration: 200 } }
     Repeater {
         model: ["prev", "play", "next"]
         TransportButton {

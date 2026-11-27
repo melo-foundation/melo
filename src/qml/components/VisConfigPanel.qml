@@ -183,6 +183,7 @@ Window {
         }
 
         InputField {   // preset search
+            searchBox: true
             textInput: presetSearch
             width: parent.width; height: 24
             radius: Theme.radii.small

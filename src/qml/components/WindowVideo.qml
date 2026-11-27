@@ -31,7 +31,7 @@ GroundPicture {
         fit: wv.fit
         property real fade: hasFrame ? 1 : 0
         // fades only in an open window: one opening on a picture shows it at once
-        Behavior on fade { enabled: wv.open; NumberAnimation { duration: 300 } }
+        Behavior on fade { enabled: wv.open && Theme.fades; NumberAnimation { duration: 300 } }
         opacity: fade * Theme.videoOpacity
         visible: opacity > 0.01
     }

@@ -15,8 +15,11 @@
 #include <QDBusPendingReply>
 #include <QJSValue>
 #include <QPointer>
+#include <QTimer>
 #include <algorithm>
 #include <deque>
+#include <map>
+#include <set>
 #include <functional>
 #include <QDesktopServices>
 #include <QUrl>
@@ -121,19 +124,84 @@ void finishAll() {
     }
 }
 
-void loadScriptAsync(const QString& path, const QString& name,
-                     std::function<void(int id, const QString& error)> loaded) {
+// KWin numbers a script by how many are loaded, so a new one can get the number of one
+// still loaded and land on its D-Bus path: run there starts nothing, and stop deletes the
+// other one (the main watcher, which left every resize held). Scripts are unloaded by name
+// only, and a load given a number melo holds is loaded again under another name.
+std::map<QString, int>& ownIds() { static std::map<QString, int> m; return m; }
+std::multiset<int>& retiringIds() { static std::multiset<int> s; return s; }
+constexpr int kLoadAttempts = 8;
+constexpr int kRetireMs = 2000;   // KWin deletes an unloaded script on a later turn of its loop
+
+bool idTaken(int id) {
+    if (retiringIds().count(id)) return true;
+    for (const auto& [name, held] : ownIds()) if (held == id) return true;
+    return false;
+}
+
+QString attemptName(const QString& name, int attempt) {
+    return attempt == 0 ? name : name + QStringLiteral("-r%1").arg(attempt);
+}
+
+QDBusMessage kwinUnloadMessage(const QString& name) {
+    return kwinMessage(QStringLiteral("/Scripting"), QStringLiteral("org.kde.kwin.Scripting"),
+                       QStringLiteral("unloadScript"), {name});
+}
+
+// The name leaves melo's numbers; its number stays taken until KWin has deleted it.
+void forgetScript(const QString& name) {
+    const auto it = ownIds().find(name);
+    if (it == ownIds().end()) return;
+    const int id = it->second;
+    ownIds().erase(it);
+    if (!qApp) return;
+    retiringIds().insert(id);
+    QTimer::singleShot(kRetireMs, qApp, [id] {
+        const auto r = retiringIds().find(id);
+        if (r != retiringIds().end()) retiringIds().erase(r);
+    });
+}
+
+void unloadScriptAsync(const QString& name, std::function<void()> done = {});
+
+void loadScriptAsyncTry(const QString& path, const QString& name, int attempt, QStringList duds,
+                        std::function<void(int id, const QString& error, const QString& as)> loaded) {
     auto* p = new PendingLoad;
-    p->loaded = std::move(loaded);
+    const QString as = attemptName(name, attempt);
+    p->loaded = [path, name, attempt, duds, as, loaded = std::move(loaded)](int id, const QString& error) mutable {
+        if (id >= 0 && idTaken(id) && attempt + 1 < kLoadAttempts) {
+            if (qEnvironmentVariableIsSet("MELO_GEOM_DEBUG"))
+                std::fprintf(stderr, "[kwin] %s got script number %d, which melo holds; loading it again\n",
+                             qPrintable(as), id);
+            duds << as;   // stays loaded, so the next load gets a higher number
+            loadScriptAsyncTry(path, name, attempt + 1, duds, std::move(loaded));
+            return;
+        }
+        if (id >= 0) ownIds()[as] = id;
+        for (const QString& d : duds) unloadScriptAsync(d);
+        loaded(id, error, as);
+    };
     p->watcher = new QDBusPendingCallWatcher(QDBusConnection::sessionBus().asyncCall(
         kwinMessage(QStringLiteral("/Scripting"), QStringLiteral("org.kde.kwin.Scripting"),
-                    QStringLiteral("loadScript"), {path, name}), kKWinTimeoutMs), qApp);
+                    QStringLiteral("loadScript"), {path, as}), kKWinTimeoutMs), qApp);
     pendingLoads().push_back(p);
     QObject::connect(p->watcher, &QDBusPendingCallWatcher::finished, p->watcher, [p] {
         // a waiting call before it may have handled it already
         const auto& q = pendingLoads();
         if (std::find(q.begin(), q.end(), p) != q.end()) handleLoads(p);
     });
+}
+
+void unloadScriptAsync(const QString& name, std::function<void()> done) {
+    if (name.isEmpty()) return;
+    forgetScript(name);
+    sendKWin(kwinUnloadMessage(name), nullptr, std::move(done));
+}
+
+// `loaded` gets the name the script went in under: the one that unloads it.
+void loadScriptAsync(const QString& path, const QString& name,
+                     std::function<void(int id, const QString& error, const QString& as)> loaded) {
+    loadScriptAsyncTry(path, name, 0, {}, std::move(loaded));
 }
 
 class KWinObject {
@@ -161,6 +229,43 @@ private:
     QString path_;
     QString iface_;
 };
+
+// Unloads by name, never by the numbered path (see ownIds). Empty names are ignored.
+void unloadScript(const QString& name) {
+    if (name.isEmpty()) return;
+    forgetScript(name);
+    KWinObject(QStringLiteral("/Scripting"), QStringLiteral("org.kde.kwin.Scripting")).call("unloadScript", name);
+}
+
+// loadScript and run, waiting for both. -1 when KWin refused it (`error` says why);
+// `name` becomes the name it went in under.
+int loadAndRun(const QString& path, QString& name, QString* error = nullptr) {
+    const KWinObject scripting(QStringLiteral("/Scripting"), QStringLiteral("org.kde.kwin.Scripting"));
+    QStringList duds;
+    int id = -1;
+    QString as;
+    for (int attempt = 0; attempt < kLoadAttempts; ++attempt) {
+        as = attemptName(name, attempt);
+        const QDBusReply<int> r = scripting.call("loadScript", path, as);
+        id = r.isValid() ? r.value() : -1;
+        if (id < 0) {
+            if (error) *error = r.isValid() ? QString() : r.error().message();
+            break;
+        }
+        if (!idTaken(id) || attempt + 1 == kLoadAttempts) break;
+        if (qEnvironmentVariableIsSet("MELO_GEOM_DEBUG"))
+            std::fprintf(stderr, "[kwin] %s got script number %d, which melo holds; loading it again\n",
+                         qPrintable(as), id);
+        duds << as;
+    }
+    if (id >= 0) {
+        ownIds()[as] = id;
+        name = as;
+        KWinObject(QStringLiteral("/Scripting/Script%1").arg(id), QStringLiteral("org.kde.kwin.Script")).call("run");
+    }
+    for (const QString& d : duds) unloadScript(d);
+    return id;
+}
 
 }  // namespace
 
@@ -321,18 +426,12 @@ static void warnLoadRefused(const QString& name, const QString& error) {
                  name.toUtf8().constData(),
                  error.isEmpty() ? "already loaded under this name" : error.toUtf8().constData());
 }
-static void warnLoadRefused(const QString& name, const QDBusReply<int>& id) {
-    warnLoadRefused(name, id.isValid() ? QString() : id.error().message());
-}
 
 WindowController::~WindowController() {
-    finishAll();   // ids still on their way back are needed to unload
-    const KWinObject scripting("/Scripting", "org.kde.kwin.Scripting");
-    const auto unload = [&scripting](int id, const QString& path, const QString& name) {
+    finishAll();   // names still on their way back are needed to unload
+    const auto unload = [](int id, const QString& path, const QString& name) {
         if (id < 0) return;
-        const KWinObject runner(QStringLiteral("/Scripting/Script%1").arg(id), "org.kde.kwin.Script");
-        runner.call("stop");
-        scripting.call("unloadScript", name);
+        unloadScript(name);
         QFile::remove(path);
     };
     unload(watchScriptId_, watchScriptPath_, watchScriptName_);
@@ -561,17 +660,11 @@ static bool runKwinScript(const QString& body) {
     f.write(body.toUtf8());
     f.close();
 
-    const KWinObject scripting("/Scripting", "org.kde.kwin.Scripting");
-    const QString name = kwinScriptName(path);
-    QDBusReply<int> id = scripting.call("loadScript", path, name);
-    const bool ok = id.isValid() && id.value() >= 0;
-    if (!ok) warnLoadRefused(name, id);
-    if (ok) {
-        const KWinObject runner(QStringLiteral("/Scripting/Script%1").arg(id.value()), "org.kde.kwin.Script");
-        runner.call("run");     // blocking: geometry applied when this returns
-        runner.call("stop");
-    }
-    scripting.call("unloadScript", name);
+    QString name = kwinScriptName(path), error;
+    // blocking: geometry applied when this returns
+    const bool ok = loadAndRun(path, name, &error) >= 0;
+    if (!ok) warnLoadRefused(name, error);
+    unloadScript(name);
     QFile::remove(path);
     return ok;
 }
@@ -589,23 +682,19 @@ static bool runKwinScriptAsync(const QString& body, QObject* ctx = nullptr,
     f.write(body.toUtf8());
     f.close();
     const QString name = kwinScriptName(path);
-    loadScriptAsync(path, name, [path, name, ctx, done](int id, const QString& error) {
-        const auto unload = [path, name] {
-            sendKWin(kwinMessage(QStringLiteral("/Scripting"), QStringLiteral("org.kde.kwin.Scripting"),
-                                 QStringLiteral("unloadScript"), {name}), nullptr, [path] { QFile::remove(path); });
-        };
+    loadScriptAsync(path, name, [path, ctx, done](int id, const QString& error, const QString& as) {
+        const auto unload = [path, as] { unloadScriptAsync(as, [path] { QFile::remove(path); }); };
         if (id < 0) {
-            warnLoadRefused(name, error);
+            warnLoadRefused(as, error);
             if (done) done(false);
             unload();
             return;
         }
-        // KWin reads the file on a thread and answers run once the script has run: a
-        // stop sent before that answer deletes it unrun
-        const QString runner = QStringLiteral("/Scripting/Script%1").arg(id), ri = QStringLiteral("org.kde.kwin.Script");
-        sendKWin(kwinMessage(runner, ri, QStringLiteral("run"), {}), nullptr, [runner, ri, unload, ctx, done,
-                                                                              guard = QPointer<QObject>(ctx)] {
-            sendKWin(kwinMessage(runner, ri, QStringLiteral("stop"), {}));
+        // KWin reads the file on a thread and answers run once the script has run: an
+        // unload sent before that answer deletes it unrun
+        sendKWin(kwinMessage(QStringLiteral("/Scripting/Script%1").arg(id), QStringLiteral("org.kde.kwin.Script"),
+                             QStringLiteral("run"), {}), nullptr,
+                 [unload, ctx, done, guard = QPointer<QObject>(ctx)] {
             unload();
             if (done && (!ctx || guard)) done(true);
         });
@@ -736,12 +825,9 @@ bool WindowController::placePopupWindowBeside(const QString& caption) {
 
 bool WindowController::watchPopupWindows(bool on, bool hideMain) {
     if (!kwinAvailable_) return false;
-    const KWinObject scripting("/Scripting", "org.kde.kwin.Scripting");
     if (!on || popupWatchId_ >= 0) {
         if (popupWatchId_ >= 0) {
-            const KWinObject runner(QStringLiteral("/Scripting/Script%1").arg(popupWatchId_), "org.kde.kwin.Script");
-            runner.call("stop");
-            scripting.call("unloadScript", popupWatchName_);
+            unloadScript(popupWatchName_);
             QFile::remove(popupWatchPath_);
             popupWatchId_ = -1;
             popupWatchName_.clear();
@@ -803,15 +889,14 @@ bool WindowController::watchPopupWindows(bool on, bool hideMain) {
                                                  qEnvironmentVariableIsSet("MELO_GEOM_DEBUG") ? QStringLiteral("true") : QStringLiteral("false"),
                                                  isX11_ || hideMain ? QStringLiteral("true") : QStringLiteral("false"))).toUtf8());
     f.close();
-    QDBusReply<int> id = scripting.call("loadScript", popupWatchPath_, popupWatchName_);
-    if (!id.isValid() || id.value() < 0) {
-        warnLoadRefused(popupWatchName_, id);
+    QString loadError;
+    const int id = loadAndRun(popupWatchPath_, popupWatchName_, &loadError);
+    if (id < 0) {
+        warnLoadRefused(popupWatchName_, loadError);
         popupWatchName_.clear();
         return false;
     }
-    popupWatchId_ = id.value();
-    const KWinObject runner(QStringLiteral("/Scripting/Script%1").arg(popupWatchId_), "org.kde.kwin.Script");
-    runner.call("run");
+    popupWatchId_ = id;
     return true;
 }
 
@@ -1080,18 +1165,16 @@ void WindowController::installPinHold() {
         .arg(QCoreApplication::applicationPid()).toUtf8());
     f.close();
 
-    const KWinObject scripting("/Scripting", "org.kde.kwin.Scripting");
-    QDBusReply<int> id = scripting.call("loadScript", pinHoldScriptPath_, pinHoldScriptName_);
-    if (!id.isValid() || id.value() < 0) {
-        warnLoadRefused(pinHoldScriptName_, id);
+    QString loadError;
+    const int id = loadAndRun(pinHoldScriptPath_, pinHoldScriptName_, &loadError);
+    if (id < 0) {
+        warnLoadRefused(pinHoldScriptName_, loadError);
         QFile::remove(pinHoldScriptPath_);
         pinHoldScriptName_.clear();
         pinHoldScriptPath_.clear();
         return;
     }
-    pinHoldScriptId_ = id.value();
-    const KWinObject runner(QStringLiteral("/Scripting/Script%1").arg(pinHoldScriptId_), "org.kde.kwin.Script");
-    runner.call("run");
+    pinHoldScriptId_ = id;
 }
 
 #ifdef MELO_NATIVE_BLUR
@@ -1115,12 +1198,9 @@ bool WindowController::showWindowMenu(QQuickWindow*, int, int) { return false; }
 bool WindowController::setMiniQueueGlue(bool on) {
     if (!kwinAvailable_) return false;
 
-    const KWinObject scripting("/Scripting", "org.kde.kwin.Scripting");
     if (!on) {
         if (glueScriptId_ >= 0) {
-            const KWinObject runner(QStringLiteral("/Scripting/Script%1").arg(glueScriptId_), "org.kde.kwin.Script");
-            runner.call("stop");
-            scripting.call("unloadScript", glueScriptName_);
+            unloadScript(glueScriptName_);
             QFile::remove(glueScriptPath_);
             glueScriptId_ = -1;
             glueScriptName_.clear();
@@ -1183,15 +1263,15 @@ bool WindowController::setMiniQueueGlue(bool on) {
         "}\n").arg(geoService_)).toUtf8());
     f.close();
 
-    QDBusReply<int> id = scripting.call("loadScript", glueScriptPath_, glueScriptName_);
-    if (!id.isValid() || id.value() < 0) {
-        warnLoadRefused(glueScriptName_, id);
+    // blocking: initial glue() applied on return; stays loaded
+    QString loadError;
+    const int id = loadAndRun(glueScriptPath_, glueScriptName_, &loadError);
+    if (id < 0) {
+        warnLoadRefused(glueScriptName_, loadError);
         glueScriptName_.clear();
         return false;
     }
-    glueScriptId_ = id.value();
-    const KWinObject runner(QStringLiteral("/Scripting/Script%1").arg(glueScriptId_), "org.kde.kwin.Script");
-    runner.call("run");   // blocking: initial glue() applied on return; stays loaded
+    glueScriptId_ = id;
     return true;
 }
 
@@ -1276,10 +1356,7 @@ QString WindowController::pluginWindowGlueScript(const QVariantList& input, qint
 
 void WindowController::unloadPluginWindowGlue() {
     if (pluginGlueScriptId_ < 0) return;
-    const KWinObject scripting("/Scripting", "org.kde.kwin.Scripting");
-    const KWinObject runner(QStringLiteral("/Scripting/Script%1").arg(pluginGlueScriptId_), "org.kde.kwin.Script");
-    runner.call("stop");
-    scripting.call("unloadScript", pluginGlueScriptName_);
+    unloadScript(pluginGlueScriptName_);
     QFile::remove(pluginGlueScriptPath_);
     pluginGlueScriptId_ = -1;
     pluginGlueScriptPath_.clear();
@@ -1309,20 +1386,17 @@ bool WindowController::setPluginWindowGlue(const QVariantList& links) {
     f.write(body.toUtf8());
     f.close();
 
-    const KWinObject scripting("/Scripting", "org.kde.kwin.Scripting");
-    QDBusReply<int> id = scripting.call("loadScript", pluginGlueScriptPath_,
-                                        pluginGlueScriptName_);
-    if (!id.isValid() || id.value() < 0) {
-        warnLoadRefused(pluginGlueScriptName_, id);
+    QString loadError;
+    const int id = loadAndRun(pluginGlueScriptPath_, pluginGlueScriptName_, &loadError);
+    if (id < 0) {
+        warnLoadRefused(pluginGlueScriptName_, loadError);
         QFile::remove(pluginGlueScriptPath_);
         pluginGlueScriptPath_.clear();
         pluginGlueScriptName_.clear();
         return false;
     }
-    pluginGlueScriptId_ = id.value();
+    pluginGlueScriptId_ = id;
     pluginGlueBody_ = body;
-    const KWinObject runner(QStringLiteral("/Scripting/Script%1").arg(pluginGlueScriptId_), "org.kde.kwin.Script");
-    runner.call("run");
     return true;
 }
 
@@ -1395,15 +1469,16 @@ void WindowController::watchMainGeometry() {
     // loaded and run without waiting; stays loaded for the app's lifetime
     watchScriptPending_ = true;
     const QPointer<WindowController> self(this);
-    loadScriptAsync(watchScriptPath_, watchScriptName_, [self](int id, const QString& error) {
-        if (!self) return;
+    loadScriptAsync(watchScriptPath_, watchScriptName_, [self](int id, const QString& error, const QString& as) {
+        if (!self) { if (id >= 0) unloadScriptAsync(as); return; }
         self->watchScriptPending_ = false;
         if (id < 0) {
-            warnLoadRefused(self->watchScriptName_, error);
+            warnLoadRefused(as, error);
             self->watchScriptName_.clear();
             return;
         }
         self->watchScriptId_ = id;
+        self->watchScriptName_ = as;
         sendKWin(kwinMessage(QStringLiteral("/Scripting/Script%1").arg(id), QStringLiteral("org.kde.kwin.Script"),
                              QStringLiteral("run"), {}));
     });
@@ -1474,13 +1549,10 @@ QString WindowController::windowGeometryScript(const QStringList& captions,
 
 void WindowController::unloadWindowWatcher() {
     if (winWatchScriptId_ < 0) return;
-    const KWinObject scripting("/Scripting", "org.kde.kwin.Scripting");
-    const KWinObject runner(QStringLiteral("/Scripting/Script%1").arg(winWatchScriptId_), "org.kde.kwin.Script");
-    runner.call("stop");
     // By name, never by path (see kwinScriptName()): unloadScript(path) matches
     // nothing, the script stays loaded forever, and every later loadScript in
     // this session returns -1.
-    scripting.call("unloadScript", winWatchScriptName_);
+    unloadScript(winWatchScriptName_);
     QFile::remove(winWatchScriptPath_);
     winWatchScriptId_ = -1;
     winWatchScriptName_.clear();
@@ -1519,10 +1591,7 @@ bool WindowController::setPluginWindowsAlwaysUp(const QStringList& captions, boo
     if (alwaysUpScriptId_ >= 0 && body == alwaysUpBody_) return true;
 
     if (alwaysUpScriptId_ >= 0) {
-        const KWinObject scripting("/Scripting", "org.kde.kwin.Scripting");
-        const KWinObject runner(QStringLiteral("/Scripting/Script%1").arg(alwaysUpScriptId_), "org.kde.kwin.Script");
-        runner.call("stop");
-        scripting.call("unloadScript", alwaysUpScriptName_);   // by name; see kwinScriptName()
+        unloadScript(alwaysUpScriptName_);   // by name; see kwinScriptName()
         QFile::remove(alwaysUpScriptPath_);
         alwaysUpScriptId_ = -1;
         alwaysUpScriptName_.clear();
@@ -1557,19 +1626,17 @@ bool WindowController::setPluginWindowsAlwaysUp(const QStringList& captions, boo
     f.write(body.toUtf8());
     f.close();
 
-    const KWinObject scripting("/Scripting", "org.kde.kwin.Scripting");
-    QDBusReply<int> id = scripting.call("loadScript", alwaysUpScriptPath_, alwaysUpScriptName_);
-    if (!id.isValid() || id.value() < 0) {
-        warnLoadRefused(alwaysUpScriptName_, id);
+    QString loadError;
+    const int id = loadAndRun(alwaysUpScriptPath_, alwaysUpScriptName_, &loadError);
+    if (id < 0) {
+        warnLoadRefused(alwaysUpScriptName_, loadError);
         QFile::remove(alwaysUpScriptPath_);
         alwaysUpScriptName_.clear();
         alwaysUpScriptPath_.clear();
         return false;
     }
-    alwaysUpScriptId_ = id.value();
+    alwaysUpScriptId_ = id;
     alwaysUpBody_ = body;
-    const KWinObject runner(QStringLiteral("/Scripting/Script%1").arg(alwaysUpScriptId_), "org.kde.kwin.Script");
-    runner.call("run");
     return true;
 }
 
@@ -1599,19 +1666,18 @@ bool WindowController::watchWindowGeometry(const QStringList& captions) {
     f.write(body.toUtf8());
     f.close();
 
-    const KWinObject scripting("/Scripting", "org.kde.kwin.Scripting");
-    QDBusReply<int> id = scripting.call("loadScript", winWatchScriptPath_, winWatchScriptName_);
-    if (!id.isValid() || id.value() < 0) {
-        warnLoadRefused(winWatchScriptName_, id);
+    QString loadError;
+    const int id = loadAndRun(winWatchScriptPath_, winWatchScriptName_, &loadError);
+    if (id < 0) {
+        warnLoadRefused(winWatchScriptName_, loadError);
         QFile::remove(winWatchScriptPath_);
         winWatchScriptName_.clear();
         winWatchScriptPath_.clear();
         return false;
     }
-    winWatchScriptId_ = id.value();
+    winWatchScriptId_ = id;
     winWatchBody_ = body;
-    const KWinObject runner(QStringLiteral("/Scripting/Script%1").arg(winWatchScriptId_), "org.kde.kwin.Script");
-    runner.call("run");   // stays loaded until the set changes or the host goes away
+    // stays loaded until the set changes or the host goes away
     return true;
 }
 

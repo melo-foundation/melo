@@ -29,8 +29,8 @@ class PreviewStore : public QObject {
     // moves on every commit, for bindings that ask urlFor
     Q_PROPERTY(int generation READ generation NOTIFY generationChanged)
 public:
-    static constexpr int kPreviewVersion = 6;
-    // the preview scene as laid out, 1:1: a 468-wide tile at scale 2 is not upscaled
+    static constexpr int kPreviewVersion = 7;
+    // a tile's pixels: a 468-wide tile at scale 2 is not upscaled
     static constexpr int kTileW = 960, kTileH = 600;
     explicit PreviewStore(ThemeStore* themes, QObject* parent = nullptr);
     int generation() const { return gen_; }

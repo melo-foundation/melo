@@ -25,6 +25,7 @@ Item {
         : id_ === "download" ? qsTr("download") : id_ === "link" ? qsTr("link")
         : id_ === "like" ? qsTr("like") : id_ === "dislike" ? qsTr("dislike")
         : id_ === "channel" ? qsTr("channel") : id_ === "subscribe" ? qsTr("subscribe")
+        : id_ === "volume" ? qsTr("vol")
         : id_
     // a button's state, as its glyph has it
     readonly property BarGroup group: logic.item as BarGroup
@@ -63,7 +64,7 @@ Item {
         if (type === "prev") Player.previous()
         else if (type === "next") Player.next()
         else if (type === "play") Player.togglePlay()
-        else if (group) group.press(id_)
+        else if (group) group.press(id_, root)
     }
     MouseArea {
         id: ma

@@ -75,6 +75,8 @@ class ThemeStore : public QObject {
     // [{id, name, mode, swatch: [hex…], builtIn}]; the swatch's first colour is the ground
     Q_PROPERTY(QVariantList colourPresets READ colourPresets NOTIFY presetsChanged)
     Q_PROPERTY(QVariantList transparencyPresets READ transparencyPresets NOTIFY presetsChanged)
+    // the worn theme's option rows: [{ id, name, values: [{ value, label }], value }]
+    Q_PROPERTY(QVariantList themeOptions READ themeOptions NOTIFY presetsChanged)
     Q_PROPERTY(QString lightPick READ lightPick NOTIFY presetsChanged)
     Q_PROPERTY(QString darkPick READ darkPick NOTIFY presetsChanged)
     Q_PROPERTY(QString wornColour READ wornColour NOTIFY presetsChanged)
@@ -450,6 +452,7 @@ public:
     void setColourMode(const QString& mode);
     QVariantList colourPresets() const;
     QVariantList transparencyPresets() const;
+    QVariantList themeOptions() const;
     QString lightPick() const { return pickOf(QStringLiteral("light")); }
     QString darkPick() const { return pickOf(QStringLiteral("dark")); }
     QString wornColour() const;
@@ -468,6 +471,7 @@ public:
     // kind is light or dark; a desktop preset is both picks
     Q_INVOKABLE void pickColour(const QString& kind, const QString& id);
     Q_INVOKABLE void pickTransparency(const QString& id);
+    Q_INVOKABLE void pickOption(const QString& option, const QString& value);
     // ---- the editor's presets: kind is "colours" or "transparency" ----
     // what is on screen as a new preset of the active theme, worn; its id
     // mode is light or dark

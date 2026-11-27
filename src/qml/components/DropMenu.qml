@@ -365,6 +365,9 @@ Window {
                     // the hairline is outside the row's frame and hit area, centred in its gap
                     Rectangle { objectName: "menuRule"; visible: rowItem.rule; width: parent.width; height: 1
                                 y: Math.floor((rowItem.ruleH - 1) / 2); color: Theme.menuRule }
+                    // a list menu's rows are ruled apart, as a list's
+                    Rectangle { objectName: "menuRowRule"; visible: Theme.listMenus && !rowItem.tile && rowItem.index < pop.actions.length - 1
+                                anchors.bottom: parent.bottom; width: parent.width; height: 1; color: Theme.menuRule }
                     Surface {
                         id: rowFrame
                         objectName: "menuRowFrame"
@@ -372,6 +375,7 @@ Window {
                         width: parent.width
                         height: parent.height - rowItem.ruleH
                         radius: (Theme.radii.menuItem < 0 ? height / 2 : Theme.radii.menuItem)
+                        HoverMark { on: !rowItem.heading && pop.hi === rowItem.index }
                         role: !rowItem.heading && pop.hi === rowItem.index ? (rowMa.pressed ? "hoverPress" : "hover") : ""
                         borderWidth: Theme.stateEdges ? 1 : 0
                         borderRole: Theme.stateEdges ? Theme.stateEdgeOf(role, rowFrame) : ""
@@ -449,8 +453,10 @@ Window {
                             height: rowItem.tile ? Theme.sp(18) : implicitHeight
                             verticalAlignment: Text.AlignVCenter
                             elide: Text.ElideRight
-                            text: modelData.label
-                            ink: rowItem.heading ? "textFaint" : pop.hi === rowItem.index ? "textOnHover" : "text"
+                            // a list menu: link words, the one in force in brackets
+                            text: Theme.listMenus && !rowItem.heading && modelData.check === true ? "[" + modelData.label + "]" : modelData.label
+                            ink: rowItem.heading ? "textFaint" : Theme.listMenus ? (modelData.check === true ? "text" : "link")
+                                 : pop.hi === rowItem.index ? "textOnHover" : "text"
                             step: Theme.typeOn && !rowItem.heading ? "label@12" : ""
                             font { pixelSize: rowItem.heading ? Theme.fs(11) : Theme.fs(12, "label"); family: Theme.fontFamily
                                    weight: rowItem.heading ? Font.Normal : Theme.fw(Font.Normal, "label@12") }
@@ -463,7 +469,7 @@ Window {
                             anchors.verticalCenter: rowItem.tile ? rowLabel.verticalCenter : parent.verticalCenter
                             anchors.right: rowItem.tile ? rowLabel.left : parent.right
                             anchors.rightMargin: rowItem.tile ? Theme.gap(4) : Theme.gap(8)
-                            visible: modelData.check === true || modelData.sub === true
+                            visible: (modelData.check === true && !Theme.listMenus) || modelData.sub === true
                             // a glyph row keeps the column, so every glyph lines up
                             width: visible || (rowGlyph.visible && pop.trailColumn) ? Theme.ctl(10) : 0
                             size: Theme.glyph(10)

@@ -94,13 +94,13 @@ Item {
         NumberAnimation { target: bar; property: "width"; to: morphSeq.toW
                           duration: 180; easing.type: Easing.OutCubic }
         ParallelAnimation {
-            NumberAnimation { target: bar; property: "opacity"; to: 0; duration: 220 }
-            NumberAnimation { target: label; property: "opacity"; to: 1; duration: 220 }
+            NumberAnimation { target: bar; property: "opacity"; to: 0; duration: Theme.fades ? (220) : 0 }
+            NumberAnimation { target: label; property: "opacity"; to: 1; duration: Theme.fades ? (220) : 0 }
         }
     }
     ParallelAnimation {
         id: fadePar
-        NumberAnimation { target: bar; property: "opacity"; to: 0; duration: 250 }
-        NumberAnimation { target: label; property: "opacity"; to: 1; duration: 250 }
+        NumberAnimation { target: bar; property: "opacity"; to: 0; duration: Theme.fades ? (250) : 0 }
+        NumberAnimation { target: label; property: "opacity"; to: 1; duration: Theme.fades ? (250) : 0 }
     }
 }

@@ -1,3 +1,4 @@
+// ctest: file reads
 import QtQuick
 import QtTest
 import "../../src/qml"
@@ -28,6 +29,54 @@ Item {
                                                       position: 0, duration: 0, trackTitle: "", currentTrack: null }
         }
 
+        // Modern's bars, as shipped, at every window width from the mini player's narrowest to 4K's 1920:
+        // every cell drawn is drawn whole, side by side and inside its box, transport and queue always;
+        // wide/medium bars (>= 700) centre play with a usable seek bar, narrow bars (< 700) switch to
+        // transport-left hug-title.
+        function test_moderns_bars_fit_every_width() {
+            const r = new XMLHttpRequest()
+            r.open("GET", Qt.resolvedUrl("../../src/qml/themes/modern/theme.json"), false)
+            r.send()
+            verify(r.responseText.length > 0, "Modern's theme.json unread: the runner needs QML_XHR_ALLOW_FILE_READ=1")
+            const bars = JSON.parse(r.responseText).bars
+            const g = Function("return this")()
+            const was = g.PlayerState, dl = g.Downloads, keep = { Library: g.Library, Queue: g.Queue, Settings: g.Settings }
+            g.PlayerState = Object.assign({}, was, { hasTrack: true, duration: 240, position: 30,
+                trackTitle: "An Exceedingly Long Song Title That Keeps Going Well Past Any Bar", trackChannel: "Artist", currentTrack: { id: "t" } })
+            if (!g.Downloads) g.Downloads = { prefix: () => "", mark: () => "" }
+            // the queue button counts a queue of 12 beside its glyph
+            g.Library = libStub; g.Queue = { count: 12, currentIndex: 0 }; g.Settings = { cookieSource: "", uiGet: () => undefined }
+            for (const id of ["modern-row", "modern-np"]) {
+                const doc = bars[id].doc
+                const lay = flexC.createObject(scene, { width: 1920, height: doc.height, doc: doc })
+                lay.finish(); settle()
+                for (let w = 320; w <= 1920; w += 16) {
+                    lay.width = w; wait(20)
+                    const cells = []
+                    for (let i = 0; i < doc.items.length; ++i) {
+                        const s = lay.itemAt([i])
+                        if (s && s.visible && s.width > 0.5) cells.push({ s: s, t: doc.items[i].type + (doc.items[i].id ? ":" + doc.items[i].id : "") })
+                    }
+                    const at = id + " at " + w + ": "
+                    for (let i = 0; i < cells.length; ++i) {
+                        const c = cells[i]
+                        verify(c.s.x >= doc.padLeft - 0.5 && c.s.x + c.s.width <= w - doc.padRight + 0.5, at + c.t + " inside the bar: " + c.s.x + "+" + c.s.width)
+                        if (i > 0) verify(c.s.x >= cells[i - 1].s.x + cells[i - 1].s.width - 0.5, at + c.t + " clear of " + cells[i - 1].t)
+                        const d = doc.items[doc.items.indexOf(doc.items.find((d, j) => lay.itemAt([j]) === c.s))]
+                        if (d.type === "spacer") continue
+                        if (d.shrink === true) verify(c.s.width >= 40, at + c.t + " usable: " + c.s.width)
+                        else if (d.width !== "fill")
+                            verify(c.s.width >= c.s.fitW - 0.5, at + c.t + " whole: " + c.s.width + " < " + c.s.fitW)
+                        else verify(c.s.width >= 60, at + c.t + " usable: " + c.s.width)
+                    }
+                    for (const need of ["prev", "play", "next", "button:queue"])
+                        verify(cells.some(c => c.t === need), at + need + " drawn")
+                }
+                lay.destroy()
+            }
+            g.PlayerState = was; if (!dl) delete g.Downloads
+            for (const k in keep) { if (keep[k] === undefined) delete g[k]; else g[k] = keep[k] }
+        }
         function test_flex_shares_the_leftover() {
             const lay = flexC.createObject(null, { width: 300, doc:
                 { dir: "down", gap: 4, height: 40, padLeft: 0, padRight: 0, items: [ { type: "panel", dir: "across", gap: 10, maxH: 20, items: [ { type: "spacer", width: 50 }, { type: "spacer", width: "fill" }, { type: "spacer", width: 30 } ] } ] } })
@@ -183,6 +232,150 @@ Item {
             compare(box(lay, [0]).slotCount(), 3)     // gone
             compare(cell(lay, 0, 1).x, 60); compare(cell(lay, 0, 2).x, 90); compare(cell(lay, 0, 2).width, 40)
             lay.destroy()
+        }
+        // `fold: "clip"`: a cell hidden by a morph stays drawn while its width glides to nothing on the
+        // move token, and one shown opens from nothing; the leaf keeps its own width and is cut at the
+        // cell's edge, so its words never squeeze or elide. Without `fold` a hidden cell goes at once.
+        function foldDoc(fold, hidden) {
+            const d = { dir: "down", gap: 4, height: 40, padLeft: 0, padRight: 0, items: [ { type: "panel", dir: "across", gap: 10, maxH: 28, items: [
+                { type: "spacer", width: 50 }, { type: "thumb", width: 48, height: 28, hidden: hidden }, { type: "spacer", width: 30 } ] } ] }
+            if (fold) d.fold = fold
+            return d
+        }
+        // samples `c` every 5 ms until its width is `to`, calling `each` on the way; returns the samples on the way
+        function glide(c, to, each) {
+            let n = 0
+            for (let i = 0; i < 600 && c.width !== to; ++i) {
+                if (c.width > 0 && c.width < Math.max(to, c.restW)) { each(); ++n }
+                wait(5)
+            }
+            compare(c.width, to)
+            return n
+        }
+        function test_fold_clip_keeps_a_hidden_cell_drawn_while_it_closes() {
+            Theme.ts.motion = { move: 800 }; Theme.tsChanged()
+            const lay = flexC.createObject(null, { width: 300, bar: { morphing: false, docOverride: null, customising: false }, doc: foldDoc("clip", false) })
+            lay.finish(); settle()
+            const thumb = cell(lay, 0, 1)
+            compare(thumb.width, 48)
+            lay.bar = { morphing: true, docOverride: null, customising: false }
+            lay.doc = foldDoc("clip", true)
+            // sampled by frame, not at set times: an offscreen GL window runs animations faster than the clock
+            let last = 48
+            let n = glide(thumb, 0, () => {
+                verify(thumb.visible, "drawn while it closes")
+                verify(thumb.width <= last, "closing on the move: " + thumb.width)
+                compare(thumb.body.width, 48)        // the leaf keeps its own width
+                verify(thumb.clip)                   // and is cut at the cell's edge
+                last = thumb.width
+            })
+            verify(n >= 3, "closed over several frames: " + n)
+            verify(!thumb.visible)
+            compare(box(lay, [0]).slotCount(), 3)    // nothing was destroyed
+            // shown again: it opens from nothing, its leaf at its own width the whole way
+            lay.doc = foldDoc("clip", false)
+            last = 0
+            n = glide(thumb, 48, () => {
+                verify(thumb.visible, "drawn while it opens")
+                verify(thumb.width >= last, "opening on the move: " + thumb.width)
+                compare(thumb.body.width, 48)
+                last = thumb.width
+            })
+            verify(n >= 3, "opened over several frames: " + n)
+            compare(thumb.width, 48)
+            lay.destroy()
+            delete Theme.ts.motion; Theme.tsChanged()
+        }
+        // two folding side by side: each closes at its seam, so the one after them never runs under either
+        function test_fold_clip_closes_at_the_seam() {
+            Theme.ts.motion = { move: 800 }; Theme.tsChanged()
+            const doc = h => ({ dir: "down", gap: 4, height: 40, padLeft: 0, padRight: 0, fold: "clip", items: [ { type: "panel", dir: "across", gap: 10, maxH: 28, items: [
+                { type: "spacer", width: 50 }, { type: "thumb", width: 48, height: 28, hidden: h }, { type: "thumb", width: 48, height: 28, hidden: h },
+                { type: "spacer", width: 30 } ] } ] })
+            const lay = flexC.createObject(null, { width: 400, bar: { morphing: false, docOverride: null, customising: false }, doc: doc(false) })
+            lay.finish(); settle()
+            const a = cell(lay, 0, 1), b = cell(lay, 0, 2), after = cell(lay, 0, 3)
+            lay.bar = { morphing: true, docOverride: null, customising: false }
+            const check = what => {
+                verify(b.x >= a.x + a.width - 0.5, what + ": the second at or after the first's edge: " + b.x + " < " + (a.x + a.width))
+                verify(after.x >= b.x + b.width - 0.5, what + ": the next at or after the second's edge: " + after.x + " < " + (b.x + b.width))
+            }
+            lay.doc = doc(true)
+            for (const t of [150, 150, 150, 150]) { wait(t); check("closing") }
+            wait(500)
+            compare(a.width, 0); compare(b.width, 0)
+            compare(after.x, 60)                     // where it sits with neither: the spacer and one gap
+            verify(a.x <= b.x && b.x <= after.x)
+            lay.doc = doc(false)
+            for (const t of [150, 150, 150, 150]) { wait(t); check("opening") }
+            lay.destroy()
+            delete Theme.ts.motion; Theme.tsChanged()
+        }
+        // a fill title opening in a narrow bar: its leaf is laid at the width it ends at from the start, not at
+        // its natural width, so its words are laid once and never re-elide as the glide ends
+        function test_fold_clip_opens_at_the_width_it_ends_at() {
+            const g = Function("return this")()
+            const was = g.PlayerState, dl = g.Downloads
+            g.PlayerState = Object.assign({}, was, { hasTrack: true, trackTitle: "An Exceedingly Long Song Title", trackChannel: "Artist",
+                                                     currentTrack: { id: "t" } })
+            if (!g.Downloads) g.Downloads = { prefix: () => "" }
+            Theme.ts.motion = { move: 800 }; Theme.tsChanged()
+            const doc = h => ({ dir: "down", gap: 4, height: 40, padLeft: 0, padRight: 0, fold: "clip", items: [ { type: "panel", dir: "across", gap: 10, maxH: 28, items: [
+                { type: "spacer", width: 20 }, { type: "title", lines: 2, artist: "below", width: "fill", maxW: 220, hidden: h }, { type: "spacer", width: 30 } ] } ] })
+            // 110 of room: under the title's natural 200
+            const lay = flexC.createObject(null, { width: 180, bar: { morphing: false, docOverride: null, customising: false }, doc: doc(true) })
+            lay.finish(); settle()
+            const title = cell(lay, 0, 1)
+            compare(title.width, 0)
+            lay.bar = { morphing: true, docOverride: null, customising: false }
+            lay.doc = doc(false)
+            const n = glide(title, 110, () => compare(title.body.width, 110))
+            verify(n >= 3, "opened over several frames: " + n)
+            lay.destroy()
+            delete Theme.ts.motion; Theme.tsChanged()
+            g.PlayerState = was; if (!dl) delete g.Downloads
+        }
+        // the title folding: its words keep their layout and are cut, never elided, at every sample
+        function test_fold_clip_never_elides_the_title() {
+            const g = Function("return this")()
+            const was = g.PlayerState, dl = g.Downloads
+            g.PlayerState = Object.assign({}, was, { hasTrack: true, trackTitle: "Morning Static", trackChannel: "Artist",
+                                                     currentTrack: { id: "t" } })
+            if (!g.Downloads) g.Downloads = { prefix: () => "" }
+            Theme.ts.motion = { move: 800 }; Theme.tsChanged()
+            const doc = h => ({ dir: "down", gap: 4, height: 40, padLeft: 0, padRight: 0, fold: "clip", items: [ { type: "panel", dir: "across", gap: 10, maxH: 28, items: [
+                { type: "spacer", width: 20 }, { type: "title", lines: 2, artist: "below", width: 220, hidden: h }, { type: "spacer", width: 30 } ] } ] })
+            const lay = flexC.createObject(null, { width: 400, bar: { morphing: false, docOverride: null, customising: false }, doc: doc(false) })
+            lay.finish(); settle()
+            const title = cell(lay, 0, 1)
+            const texts = []
+            const walk = o => { for (const c of o.children) { if (!c.visible) continue; if (c.hasOwnProperty("truncated") && c.text) texts.push(c); walk(c) } }
+            walk(title.body)
+            verify(texts.length > 0, "the title's words")
+            const restW = texts.map(t => t.width)
+            lay.bar = { morphing: true, docOverride: null, customising: false }
+            lay.doc = doc(true)
+            const n = glide(title, 0, () => {
+                verify(title.visible, "drawn while it closes: " + title.width)
+                texts.forEach((x, i) => { verify(!x.truncated, "not elided: " + x.text); compare(x.width, restW[i]) })
+            })
+            verify(n >= 3, "closed over several frames: " + n)
+            lay.destroy()
+            delete Theme.ts.motion; Theme.tsChanged()
+            g.PlayerState = was; if (!dl) delete g.Downloads
+        }
+        function test_without_fold_a_hidden_cell_goes_at_once() {
+            Theme.ts.motion = { move: 800 }; Theme.tsChanged()
+            const lay = flexC.createObject(null, { width: 300, bar: { morphing: false, docOverride: null, customising: false }, doc: foldDoc("", false) })
+            lay.finish(); settle()
+            const thumb = cell(lay, 0, 1)
+            lay.bar = { morphing: true, docOverride: null, customising: false }
+            lay.doc = foldDoc("", true)
+            wait(200)
+            verify(!thumb.visible)                   // today's: no longer drawn
+            compare(thumb.body.width, thumb.width)   // and the leaf fills the cell
+            lay.destroy()
+            delete Theme.ts.motion; Theme.tsChanged()
         }
         // An edit animates like a morph does. No morph is in flight here and
         // no drag: a box that has drawn once animates any later change to its
@@ -1170,6 +1363,7 @@ Item {
         }
     }
     Component { id: flexC; BarLayout { height: 40 } }
+    QtObject { id: libStub; signal countsChanged(); function isInLibrary(id) { return false } function isDownloaded(id) { return false } }
     Component { id: transportC; TransportCell {} }
     Component { id: scrubC; ScrubCell {} }
     Component { id: titleC; TitleCell {} }

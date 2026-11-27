@@ -26,7 +26,7 @@ Item {
         function initTestCase() { Theme.held = true; pBefore = Object.assign({}, Theme.p) }
         function cleanupTestCase() { cleanup(); Theme.held = false }
         function cleanup() {
-            for (const k of ["cardGap", "edgeMerge", "artTone", "homeTitle", "badgePlace", "chipSeparator"]) delete Theme.ts[k]
+            for (const k of ["cardGap", "edgeMerge", "artTone", "homeTitle", "badgePlace", "chipSeparator", "artDark", "artLight"]) delete Theme.ts[k]
             Theme.tsChanged()
             for (const k in Theme.p) delete Theme.p[k]
             Object.assign(Theme.p, pBefore)
@@ -91,16 +91,34 @@ Item {
             set("artTone", "colour")
             compare(GridUi.art("http://a/b.jpg"), "image://thumb/http://a/b.jpg")
         }
+        // tint: the lightness between two roles, the darker first, both in the url the cache keys on
+        function test_tint_art_carries_its_two_colours() {
+            set("artTone", "tint")
+            const code = Theme.artTintCode
+            verify(/^[0-9a-f]{6}-[0-9a-f]{6}$/.test(code), code)
+            compare(GridUi.art("http://a/b.jpg"), "image://thumb/tint:" + code + ":http://a/b.jpg")
+            compare(GridUi.tone("file:///a.jpg"), "image://thumb/tint:" + code + ":file:///a.jpg")
+            const lum = (h) => parseInt(h.slice(0, 2), 16) + parseInt(h.slice(2, 4), 16) + parseInt(h.slice(4, 6), 16)
+            verify(lum(code.slice(0, 6)) <= lum(code.slice(7)), "the darker end first: " + code)
+            set("artTone", "colour")
+        }
         // badgePlace: the duration badge in the picture's bottom left corner; unset, the right
         function test_the_badge_takes_its_corner() {
             tile.duration = 61; wait(20)
             const badge = findChild(tile, "durationBadge")
             verify(badge)
             compare(badge.x + badge.width + Theme.gap(4), badge.parent.width)
+            const w = badge.width
             set("badgePlace", "left")
             compare(badge.x, Theme.gap(4))
+            compare(badge.width, w, "a live switch keeps the badge its own width")
             set("badgePlace", "right")
             compare(badge.x + badge.width + Theme.gap(4), badge.parent.width)
+            compare(badge.width, w)
+            // caption: no badge, the duration ends the meta line
+            set("badgePlace", "caption")
+            verify(!badge.visible)
+            verify(String(findChild(tile, "cardMeta").text).indexOf("1:01") >= 0, findChild(tile, "cardMeta").text)
             tile.duration = 0
         }
         // the keys build nothing on a card

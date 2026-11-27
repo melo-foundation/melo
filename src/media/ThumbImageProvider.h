@@ -23,7 +23,10 @@ class QNetworkAccessManager;
 
 class ThumbImageProvider : public QQuickAsyncImageProvider {
 public:
-    // "thumb": source is image://thumb/<percent-encoded url>, or image://thumb/grey:<url> in greyscale
+    // a frame's lightness mapped from `dark` (black) to `light` (white), through a 256-step table
+    static QImage tint(const QImage& src, QRgb dark, QRgb light);
+    // "thumb": source is image://thumb/<percent-encoded url>, or image://thumb/grey:<url> in greyscale,
+    // image://thumb/tint:RRGGBB-RRGGBB:<url> mapped from the first colour (black) to the second (white)
     static constexpr const char* kProviderId = "thumb";
 
     explicit ThumbImageProvider(QString cacheDir, qint64 budgetBytes = 96LL * 1024 * 1024);

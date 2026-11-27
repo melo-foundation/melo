@@ -111,6 +111,7 @@ MeloWindow {
             width: parent.width
             spacing: Theme.gap(8)
             InputField {
+                searchBox: true
                 textInput: searchField
                 width: parent.width; height: Theme.ctl(28)
                 radius: Theme.radii.medium

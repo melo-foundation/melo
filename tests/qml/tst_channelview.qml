@@ -284,6 +284,29 @@ Item {
             cv.back.disconnect(f)
         }
 
+        // a video with no channel id: its channel is found, then its page opens as any other
+        function test_video_opens_its_channel() {
+            cv.open({ id: "", videoId: "dQw4w9WgXcQ", name: "Oasis" }, false)
+            compare(cv.hdr.name, "Oasis")
+            verify(cv.loading)
+            compare(rootItem.asked("creator/resolve").length, 1)
+            compare(rootItem.asked("creator/resolve")[0].params.videoId, "dQw4w9WgXcQ")
+            compare(rootItem.asked("creator/sections").length, 0)
+            verify(rootItem.answer("creator/resolve", { id: rootItem.oac, name: "Oasis" }))
+            compare(cv.ref.id, rootItem.oac)
+            compare(rootItem.asked("creator/sections")[0].params.id, rootItem.oac)
+            rootItem.answer("creator/sections", rootItem.oasisReply())
+            wait(30)
+            compare(cv.creator.id, rootItem.oac)
+        }
+
+        function test_video_with_no_channel_says_so() {
+            cv.open({ id: "", videoId: "dQw4w9WgXcQ" }, false)
+            rootItem.calls[0].cb({ ok: false, error: "no channel for that" })
+            compare(cv.error, "no channel for that")
+            verify(!cv.loading)
+        }
+
         function test_failed_page_says_so() {
             cv.open({ id: rootItem.oac }, false)
             rootItem.calls[0].cb({ ok: false, error: "no page for that" })

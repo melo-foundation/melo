@@ -732,10 +732,25 @@ Item {
         transformOrigin: Item.TopLeft
         scale: k
         width: boxW
-        height: childrenRect.height
+        // to the artist's foot, as its words stack; the plate reaching past them is not counted
+        height: sub.y + sub.height
         visible: opacity > 0.01
         layer.enabled: s.blurring
         layer.effect: MultiEffect { blurEnabled: true; blur: s.away; blurMax: 24 }
+
+        // npText "plate": a solid plate under the block's words, as wide as its widest line
+        Surface {
+            objectName: "npPlate"
+            readonly property string themeScope: "np.plate"
+            readonly property string themeLabel: "Words plate"
+            visible: Theme.npPlates
+            readonly property real w: Math.min(parent.boxW, Math.max(parent.titleW, sub.width, meta.visible ? meta.implicitWidth : 0))
+            x: (parent.align === Text.AlignHCenter ? (parent.boxW - w) / 2 : 0) - Theme.npPlatePad
+            y: -Theme.npPlatePad
+            width: w + 2 * Theme.npPlatePad
+            height: sub.y + sub.height + 2 * Theme.npPlatePad
+            role: "window"
+        }
 
         // Every line on the picture takes the over-artwork ink (its colour,
         // its halo, and its source if it adapts), the others at a lower
@@ -985,6 +1000,21 @@ Item {
         visible: opacity > 0.01
     }
 
+    // npText "plate": the narrow layout's toggles on a solid plate
+    Surface {
+        objectName: "npTogglePlate"
+        readonly property string themeScope: "np.togglePlate"
+        readonly property string themeLabel: "Toggles plate"
+        visible: Theme.npPlates && (wordsBtn.visible || videoBtn.visible)
+        opacity: wordsBtn.visible ? wordsBtn.opacity : videoBtn.opacity
+        readonly property Item first: wordsBtn.visible ? wordsBtn : videoBtn
+        readonly property Item last: videoBtn.visible ? videoBtn : wordsBtn
+        x: first.x - Theme.npPlatePad
+        y: first.y - Theme.npPlatePad / 2
+        width: last.x + last.width - first.x + 2 * Theme.npPlatePad
+        height: first.height + Theme.npPlatePad
+        role: "window"
+    }
     SelectTab {   // the narrow layout's stand-in for Info | Lyrics
         id: wordsBtn
         readonly property string themeScope: "np.lyrics"

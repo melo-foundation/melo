@@ -4,7 +4,7 @@ import "../../src/qml/views"
 import "../../src/qml/components/creatormenu.js" as CM
 
 // A library entry's menu: Go to channel and Subscribe name the uploader, not
-// the tag artist the row shows.
+// the tag artist the row shows; with no channel id, Go to channel finds it.
 Item {
     width: 500; height: 300
     readonly property string a: "UCKotlEYb1J_68hjk6bWCoTQ"
@@ -19,9 +19,8 @@ Item {
     }
     QtObject {
         id: nav
-        property bool available: true
         property var opened: []
-        function openCreator(ref) { opened = opened.concat([ref.id + " " + ref.name]) }
+        function openCreator(ref) { opened = opened.concat([(ref.id || "video:" + ref.videoId) + " " + ref.name]) }
     }
 
     TestCase {
@@ -40,9 +39,14 @@ Item {
             compare(store.calls, [a + " namitape"])
         }
 
-        function test_b_a_row_without_a_channel_has_no_entries() {
+        // no channel id yet: Go to channel alone, which finds it from the video
+        function test_b_a_row_without_a_channel_id_finds_it() {
             pv.open("lib-2", "Mine", [{ id: "aaaaaaaaaaa", title: "T", channel: "C", duration: 1, thumbnail: "" }])
-            compare(CM.creatorActs(pv.allTracks()[0], store, nav), [])
+            const acts = CM.creatorActs(pv.allTracks()[0], store, nav)
+            compare(acts.map((x) => x.label), ["Go to channel"])
+            nav.opened = []
+            acts[0].act()
+            compare(nav.opened, ["video:aaaaaaaaaaa C"])
         }
     }
 }

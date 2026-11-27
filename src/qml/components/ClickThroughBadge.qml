@@ -20,7 +20,7 @@ Item {
     Item {
         anchors.fill: parent
         opacity: hover.hovered ? 1 : 0
-        Behavior on opacity { NumberAnimation { duration: 150 } }
+        Behavior on opacity { enabled: Theme.fades; NumberAnimation { duration: 150 } }
         Icon {
             visible: badge.look === "glyph"
             anchors.centerIn: parent

@@ -320,6 +320,7 @@ Rectangle {
                 z: dragging ? 2 : 0
                 transform: Translate { y: row.dragOffset }
                 readonly property bool sel: dragging || (panel.queueMode && model.active)
+                HoverMark { on: rowMa.containsMouse }
                 role: sel ? (rowMa.containsMouse && !dragging ? "selectedHover" : "selected")
                      : (autoplayItem || rowMa.containsMouse) ? (rowMa.pressed ? "hoverPress" : "hover")
                      : ""
@@ -417,7 +418,7 @@ Rectangle {
                                     source: !(visible || everShown || panel.preload) ? "" : GridUi.art(row.model.thumbnail)
                                     fillMode: Image.PreserveAspectCrop; asynchronous: true
                                     sourceSize.width: GridUi.rowPx
-                                    opacity: status === Image.Ready ? 1 : 0; Behavior on opacity { NumberAnimation { duration: 150 } } }
+                                    opacity: status === Image.Ready ? 1 : 0; Behavior on opacity { enabled: Theme.fades; NumberAnimation { duration: 150 } } }
                         }
                         Column {
                             width: Math.max(0, parent.width - (panel.queueMode ? 24 + 10 : 0) - 64 - 10)

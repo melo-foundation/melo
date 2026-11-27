@@ -446,16 +446,33 @@ def family_look(name):
 def save_png(im, path, colours=None):
     if colours: im = im.quantize(colours, method=Image.Quantize.MEDIANCUT if im.mode == 'RGB' else Image.Quantize.FASTOCTREE, dither=Image.Dither.NONE)
     im.save(path, 'PNG', optimize=True)
+def question_icon():
+    # a 32 px question icon in the Windows 98 idiom: a white speech bubble, black edge, grey shadow, blue mark
+    k = 8; im = Image.new('RGBA', (32 * k, 32 * k), (0, 0, 0, 0)); d = ImageDraw.Draw(im)
+    def bubble(dx, dy, fill, outline):
+        d.ellipse([(2 + dx) * k, (1 + dy) * k, (28 + dx) * k, (24 + dy) * k], fill=fill, outline=outline, width=k)
+        d.polygon([((8 + dx) * k, (19 + dy) * k), ((15 + dx) * k, (22 + dy) * k), ((6 + dx) * k, (30 + dy) * k)], fill=fill, outline=outline)
+    bubble(2, 2, (128, 128, 128, 255), (128, 128, 128, 255))
+    bubble(0, 0, (0, 0, 0, 255), (0, 0, 0, 255))
+    d.ellipse([3 * k, 2 * k, 27 * k, 23 * k], fill=(255, 255, 255, 255))
+    d.polygon([(9 * k, 19 * k), (14 * k, 21 * k), (8 * k, 27 * k)], fill=(255, 255, 255, 255))
+    f = ImageFont.truetype(font_path('Bold'), 20 * k); tw = d.textlength('?', font=f)
+    d.text(((30 * k - tw) / 2, 1 * k), '?', font=f, fill=(0, 0, 255, 255))
+    return im.resize((32, 32), Image.LANCZOS)
+
 def skin(out, lks, glyph):
     # the wizard looks' pictures for melo.iss: the caption icon, the welcome images and the VFD readout's bezel
     art = look_art(backdrops(), lks, glyph)
     for px in range(16, 49):   # the Win95 caption's icon at every ScaleX(16) up to 300%
         save_png(glyph.resize((px, px), Image.LANCZOS), out / f'icon-{px}.png')
+    q = question_icon()
+    for px in range(32, 97):   # the Win95 exit question's icon at every ScaleX(32) up to 300%
+        save_png(q.resize((px, px), Image.LANCZOS) if px != 32 else q, out / f'question-{px}.png')
     for k in (1, 2):
         S = lambda im, name: save_png(im, out / f'{name}-{k}.png')
         S(art['dark large'].resize((164 * k, 314 * k), Image.LANCZOS), 'wz-dark')
         S(art['hifi tile'].resize((100 * k, 100 * k), Image.LANCZOS), 'wz-vfd')
-        S(glyph.resize((44 * k, 44 * k), Image.LANCZOS), 'wzs')   # the inner pages' corner image
+        S(glyph.resize((40 * k, 40 * k), Image.LANCZOS), 'wzs')   # the inner pages' corner image
         # the readout's bezel in three parts: the middle is stretched
         src = Image.open(HIFI / 'display.png').convert('RGBA'); src = src.crop(src.getbbox())
         strip = nine(src, (120 * k, 34 * k), 6 * k)

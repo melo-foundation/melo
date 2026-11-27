@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { createServer, type Server } from "http";
 import { createRequire } from "module";
-import { setUpFetch } from "./proxy";
+import { setUpFetch, undiciVersion } from "./proxy";
 
 // Node's fetch ignores HTTP(S)_PROXY, and the undici jsdom loads replaces Node's
 // dispatcher anyway.
@@ -13,6 +13,12 @@ describe("a proxy in the environment", () => {
     url = `http://127.0.0.1:${(server.address() as any).port}/`;
   });
   afterAll(() => server.close());
+
+  // undici #5474 (8.6.0): a peer closing on a paused body no longer ends the process
+  it("comes from an undici with the paused-parser fix", () => {
+    const [major, minor] = undiciVersion().split(".").map(Number);
+    expect(major > 8 || (major === 8 && minor >= 6)).toBe(true);
+  });
 
   it("is not used when none is set", () => {
     expect(setUpFetch({})).toBe(false);

@@ -77,6 +77,7 @@ Row {
     }
     function glyphOf(id) {
         return id === "library" ? (inLibrary ? "check" : "plus")
+             : id === "volume" ? (PlayerState.volume > 0 ? "volume" : "volumeMute")
              : id === "repeat" ? (PlayerState.repeat === 1 ? "repeatOne" : "repeat") : id
     }
     function activeOf(id) {
@@ -101,7 +102,7 @@ Row {
     }
     function enabledOf(id) {
         if (id.startsWith("plugin:")) return true
-        if (id === "eq" || id === "mini" || id === "repeat") return true
+        if (id === "eq" || id === "mini" || id === "repeat" || id === "volume") return true
         if (id === "radio" || id === "link") return PlayerState.hasTrack && !localTrack
         // as the queue's own shuffle: a radio's queue comes with more than enough
         if (id === "shuffle") return Player.radioStarting || Queue.count - Queue.currentIndex > 2
@@ -110,11 +111,12 @@ Row {
                                       && Downloads.mark(PlayerState.currentTrack.id) !== "active"
         if (id === "lyrics") return PlayerState.hasTrack && !(bar && bar.lyricsMissing === true)
         if (id === "like" || id === "dislike") return Likes.playingId.length > 0
-        if (id === "channel") return creator !== null && CreatorNav.available
+        if (id === "channel") return creator !== null
         if (id === "subscribe") return creator !== null && subs !== null
         return PlayerState.hasTrack
     }
-    function press(id) {
+    // `key`: the item the volume's slider opens over
+    function press(id, key) {
         // the creator's two act on what refreshCreator found, not the track
         if (id === "channel") { CreatorNav.openCreator(creator); return }
         if (id === "subscribe") { CreatorMenu.toggleSubscription(subs, creator); return }
@@ -127,6 +129,7 @@ Row {
             refresh(); break
         case "radio": if (t && t.id) Player.startRadio(t.id); break
         case "eq":    if (bar) bar.eqToggle(); break
+        case "volume": if (bar && bar.volumeOpen) bar.volumeOpen(key || root); break
         case "queue": if (bar) bar.queueToggle(); break
         case "vis":   if (bar) bar.visToggle(); break
         case "shuffle": Player.shuffleQueue(); break
@@ -168,7 +171,7 @@ Row {
                 smooth: true
                 source: btn.plugin ? btn.plugin.icon : ""
                 opacity: ma.containsMouse ? 1 : 0.75
-                Behavior on opacity { NumberAnimation { duration: Theme.motionFast; easing.type: Theme.motionEase; easing.bezierCurve: Theme.motionBezier } }
+                Behavior on opacity { enabled: Theme.fades; NumberAnimation { duration: Theme.motionFast; easing.type: Theme.motionEase; easing.bezierCurve: Theme.motionBezier } }
             }
             IconButton {
                 id: glyph
@@ -204,7 +207,13 @@ Row {
                 id: ma
                 anchors.fill: parent
                 hoverEnabled: true
-                onClicked: if (btn.on) root.press(btn.modelData)
+                // the volume key's middle click mutes and gives the level back
+                acceptedButtons: btn.modelData === "volume" ? Qt.LeftButton | Qt.MiddleButton : Qt.LeftButton
+                onClicked: (m) => {
+                    if (!btn.on) return
+                    if (m.button === Qt.MiddleButton) { if (root.bar && root.bar.volumeMute) root.bar.volumeMute() }
+                    else root.press(btn.modelData, btn)
+                }
                 // a pointer resting on a key: what it opens is built ahead (Low)
                 onContainsMouseChanged: if (containsMouse && btn.on && root.bar && root.bar.intent) root.bar.intent(btn.modelData)
             }

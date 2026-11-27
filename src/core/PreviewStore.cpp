@@ -82,8 +82,12 @@ QByteArray PreviewStore::bodyOf(const QString& themeId) const {
     const QVariantMap r = themes_->themeSaved(themeId);
     QCryptographicHash h1(QCryptographicHash::Sha256);
     QByteArray json = QJsonDocument(QJsonObject::fromVariantMap(r)).toJson(QJsonDocument::Compact);
-    // a bundled theme's pictures are named by where melo is installed
-    if (!qmlDir_.isEmpty()) json.replace(qmlDir_.toUtf8(), QByteArrayLiteral("@qml"));
+    // a bundled theme's pictures are named by where melo is installed: its file URL is
+    // file://@qml on every system (file:///C:/… on Windows), a bare path @qml
+    if (!qmlDir_.isEmpty()) {
+        json.replace(QUrl::fromLocalFile(qmlDir_).toString().toUtf8(), QByteArrayLiteral("file://@qml"));
+        json.replace(qmlDir_.toUtf8(), QByteArrayLiteral("@qml"));
+    }
     h1.addData(json);
     // naming the family is enough for the key; drawing the tile loads it
     const QString family = r.value("settings").toMap().value("font").toString(), font = themes_->resolveFont(family, false);

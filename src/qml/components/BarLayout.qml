@@ -79,7 +79,7 @@ Item {
     // old window width, and the resize that follows would crossfade the centred
     // scrubber out.
     Behavior on fade {
-        enabled: lay.onScreen && !(lay.bar && lay.bar.quiet === true)
+        enabled: lay.onScreen && !(lay.bar && lay.bar.quiet === true) && Theme.fades
         NumberAnimation { duration: Theme.motionMove; easing.type: Theme.motionEase; easing.bezierCurve: Theme.motionBezier }
     }
     // the height of the arrangement drawn: one still building keeps the one going at its own height

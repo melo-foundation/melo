@@ -226,7 +226,7 @@ HostedView {
         cacheBuffer: 400
         // model corrections must animate, not pop: excess placeholders fade
         // out, appended pages fade in, shifted rows slide
-        remove: Transition { NumberAnimation { property: "opacity"; to: 0; duration: 150 } }
+        remove: Transition { enabled: Theme.fades; NumberAnimation { property: "opacity"; to: 0; duration: 150 } }
         add: AddFade {}
 
         readonly property bool compact: view.layout === "compact"
@@ -248,6 +248,7 @@ HostedView {
             radius: (Theme.radii.row < 0 ? height / 2 : Theme.radii.row)
             readonly property string themeElement: "listRow"
             readonly property string themeScope: "row"
+            HoverMark { on: ma.containsMouse }
             role: ma.containsMouse ? (ma.pressed ? "hoverPress" : "hover") : ""
             borderWidth: Theme.stateEdges ? 1 : 0
             borderRole: Theme.stateEdges ? Theme.stateEdgeOf(role, row) : ""
@@ -269,12 +270,13 @@ HostedView {
                 spacing: list.compact ? 8 : 10
 
                 Skeleton {
+                    picture: rowImg
                     visible: !list.compact
                     width: GridUi.rowThumbW(parent.width)
                     height: Math.round(width * 9 / 16); radius: Theme.radii.small
                     anchors.verticalCenter: parent.verticalCenter
                     shimmer: row.model.placeholder === true
-                    Image { anchors.fill: parent
+                    Image { id: rowImg; anchors.fill: parent
                             // see MediaTile: not fetched while the page is hidden, and
                             // kept once it has been shown
                             property bool everShown: false
@@ -283,7 +285,7 @@ HostedView {
                             source: !(visible || everShown) ? "" : GridUi.art(row.model.thumbnail)
                             fillMode: Image.PreserveAspectCrop; asynchronous: true
                             sourceSize.width: GridUi.rowPx
-                            opacity: status === Image.Ready ? 1 : 0; Behavior on opacity { NumberAnimation { duration: 150 } } }
+                            opacity: status === Image.Ready ? 1 : 0; Behavior on opacity { enabled: Theme.fades; NumberAnimation { duration: 150 } } }
                 }
 
                 // list layout: stacked title / channel (placeholder rows morph)
@@ -439,7 +441,7 @@ HostedView {
         onHeightChanged: { toTop(); Qt.callLater(view.maybeFillViewport) }
         reuseItems: true
         cacheBuffer: 400
-        remove: Transition { NumberAnimation { property: "opacity"; to: 0; duration: 150 } }
+        remove: Transition { enabled: Theme.fades; NumberAnimation { property: "opacity"; to: 0; duration: 150 } }
         add: AddFade {}
 
         // scaled fixed-design text block — see HomeView's recGrid

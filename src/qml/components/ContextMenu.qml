@@ -250,6 +250,7 @@ Item {
                             width: parent.width
                             height: menuLayer.rowH
                             radius: (Theme.radii.menuItem < 0 ? height / 2 : Theme.radii.menuItem)
+                            HoverMark { on: itemMa.containsMouse }
                             role: itemMa.containsMouse ? (itemMa.pressed ? "hoverPress" : "hover") : ""
                             borderWidth: Theme.stateEdges ? 1 : 0
                             borderRole: Theme.stateEdges ? Theme.stateEdgeOf(role, itemFrame) : ""
@@ -257,7 +258,7 @@ Item {
                             InkText {
                                 anchors.verticalCenter: parent.verticalCenter
                                 anchors.left: parent.left
-                                anchors.leftMargin: Theme.gap(10)
+                                anchors.leftMargin: Theme.gap(10) + (Theme.hoverMarker ? Theme.fs(12) : 0)   // the marker's column
                                 // a row without keys runs to the chevron
                                 anchors.right: keysText.visible ? keysText.left : arrow.left
                                 anchors.rightMargin: keysText.visible ? Theme.gap(12) : 0

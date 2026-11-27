@@ -182,6 +182,108 @@ Item {
             compare(b.slotAt(1).x, 30)
             b.destroy()
         }
+        // while the run overflows its room, `dropOrder` children hide, the lowest order first and equal orders
+        // together; a fill child counts its least length; they come back as the room does
+        function test_drop_order_hides_before_anything_moves() {
+            const b = stack({ gap: 10, items: [ { type: "a", w: 100 }, { type: "s", width: "fill", minW: 40, h: 10, dropOrder: 3 },
+                                                { type: "t", w: 20, dropOrder: 2 }, { type: "u", w: 20, dropOrder: 2 },
+                                                { type: "v", w: 50, dropOrder: 1 } ] }, { width: 400 })
+            const at = (w) => { b.width = w; settle(); return [0, 1, 2, 3, 4].map(i => b.slotAt(i).shown) }
+            compare(at(400), [true, true, true, true, true]); compare(b.slotAt(1).width, 170)
+            compare(at(270), [true, true, true, true, true]); compare(b.slotAt(1).width, 40, "the fill at its least")
+            compare(at(269), [true, true, true, true, false], "order 1 first")
+            compare(b.slotAt(1).width, 99)
+            compare(at(209), [true, true, false, false, false], "equal orders together")
+            compare(b.slotAt(1).width, 99)
+            compare(at(149), [true, false, false, false, false])
+            compare(at(60), [true, false, false, false, false], "nothing left to drop: it overflows")
+            compare(b.slotAt(0).x, 0)
+            compare(at(400), [true, true, true, true, true], "back with the room")
+            b.destroy()
+        }
+        // a `shrink` container given less than it wants drops its own `dropOrder` children, and measures
+        // as if none were dropped, so they come back as its room does
+        function test_a_squeezed_container_drops_its_children() {
+            const b = stack({ gap: 10, items: [ { type: "a", w: 100 },
+                                                { type: "panel", gap: 10, shrink: true, items: [ { type: "p", w: 50 }, { type: "q", w: 50, dropOrder: 1 } ] } ] },
+                            { width: 300 })
+            const panel = b.slotAt(1).body
+            verify(panel.slotAt(1).shown); compare(b.slotAt(1).width, 110)
+            b.width = 200; settle()
+            verify(!panel.slotAt(1).shown, "dropped once its container is squeezed")
+            compare(panel.fitW, 110, "measured as if none were dropped")
+            b.width = 300; settle()
+            verify(panel.slotAt(1).shown, "back once the room is")
+            b.destroy()
+        }
+        // a `replaces` child is hidden until its order drops, then stands in its place, and may drop
+        // in turn; its container measures without it
+        function test_a_stand_in_appears_when_its_order_drops() {
+            const b = stack({ gap: 10, items: [ { type: "a", w: 100 }, { type: "s", w: 90, dropOrder: 1 },
+                                                { type: "i", w: 20, replaces: 1, dropOrder: 2 } ] }, { width: 300 })
+            const at = (w) => { b.width = w; settle(); return [0, 1, 2].map(i => b.slotAt(i).shown) }
+            compare(at(300), [true, true, false])
+            compare(b.fitW, 200, "measured without the stand-in")
+            compare(at(200), [true, true, false])
+            compare(at(199), [true, false, true], "in the slider's place at once")
+            compare(b.slotAt(2).x, 110)
+            compare(at(129), [true, false, false], "its own order drops it")
+            compare(at(300), [true, true, false])
+            b.destroy()
+        }
+        // a fill child takes its least length before the others share what is left
+        function test_a_fill_child_takes_its_least_length() {
+            const b = stack({ items: [ { type: "a", width: "fill", minW: 200 }, { type: "b", width: "fill" } ] }, { width: 300 })
+            compare(b.slotAt(0).width, 200); compare(b.slotAt(1).width, 100)
+            b.width = 500; settle()
+            compare(b.slotAt(0).width, 250); compare(b.slotAt(1).width, 250)
+            b.destroy()
+        }
+        // a fit child clamps its natural width between minW and maxW
+        function test_a_fit_child_respects_its_min_and_max() {
+            const b = stack({ gap: 10, items: [
+                { type: "a", w: 40, width: "fit", minW: 90, maxW: 220 },
+                { type: "b", w: 140, width: "fit", minW: 90, maxW: 220 },
+                { type: "c", w: 300, width: "fit", minW: 90, maxW: 220 } ] }, { width: 600 })
+            compare(b.slotAt(0).width, 90)
+            compare(b.slotAt(1).width, 140)
+            compare(b.slotAt(2).width, 220)
+            b.destroy()
+        }
+        // a shrink child with shrinkOrder trims down to its minW floor before drops at or above
+        // that order hide, while short content stays at its natural size and never inflates to minW
+        function test_shrink_order_trims_to_floor_before_dropping() {
+            const b = stack({ gap: 10, items: [
+                { type: "a", w: 100 },
+                { type: "t", w: 200, width: "fit", minW: 80, maxW: 200, shrink: true, shrinkOrder: 1, dropOrder: 2 },
+                { type: "v", w: 40, dropOrder: 1 } ] }, { width: 400 })
+            // 100 + 10 + 200 + 10 + 40 = 360: all fit at natural size
+            compare(b.slotAt(1).width, 200); verify(b.slotAt(2).shown)
+            // 300: t shrinks to 140 (> floor 80), v stays alive
+            b.width = 300; settle()
+            compare(b.slotAt(1).width, 140); verify(b.slotAt(2).shown, "v stays while t has slack")
+            // 240: t hits its floor 80, v still stays (100 + 10 + 80 + 10 + 40 = 240)
+            b.width = 240; settle()
+            compare(b.slotAt(1).width, 80); verify(b.slotAt(2).shown, "v stays at t's floor")
+            // 239: even at floor it overflows -> v (order 1) drops, t gets the freed room back
+            b.width = 239; settle()
+            verify(!b.slotAt(2).shown, "v drops once t hits floor")
+            compare(b.slotAt(1).width, 129)
+            b.destroy()
+
+            // short content (w: 30 < minW: 80): stays 30, keeps v alive down to 190
+            const s = stack({ gap: 10, items: [
+                { type: "a", w: 100 },
+                { type: "t", w: 30, width: "fit", minW: 80, maxW: 200, shrink: true, shrinkOrder: 1, dropOrder: 2 },
+                { type: "v", w: 40, dropOrder: 3 } ] }, { width: 200 })
+            compare(s.slotAt(1).width, 30, "short shrink fit does not inflate to minW")
+            verify(s.slotAt(2).shown)
+            // 189: overflows (100 + 10 + 30 + 10 + 40 = 190) -> t (order 2) drops before v (order 3)
+            s.width = 189; settle()
+            verify(!s.slotAt(1).shown, "t drops before v")
+            verify(s.slotAt(2).shown, "v survives after t drops")
+            s.destroy()
+        }
         function test_a_centred_childs_sides_stop_at_the_box() {
             const b = stack({ gap: 10, items: [ { type: "a", w: 150 }, { type: "b", w: 100, centre: true }, { type: "c", w: 150 } ] })
             compare(b.slotAt(1).x, 100)

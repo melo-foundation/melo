@@ -1590,7 +1590,7 @@ Window {
         (miniPlayer ? (miniHover.hovered || (miniQueueShown && mainHover.hovered))
                     : mainHover.hovered)
         || contextMenu.visible || (metadataEditor !== null && metadataEditor.visible)
-        || playlistFlyout.visible || channelFlyout.visible || videoDelayFlyout.visible
+        || playlistFlyout.visible || channelFlyout.visible || videoDelayFlyout.visible || volumeFlyout.visible
         || promptDialog.visible || (onboarding !== null && onboarding.visible)
     property bool effHovered: false
     onRawHoveredChanged: {
@@ -1872,7 +1872,7 @@ Window {
                 // the gear (queue mode keeps it always on — it reads as
                 // part of the list chrome there)
                 opacity: !root.miniVisWanted || overlayHover.hovered || panelHandle.pressed ? 1 : 0
-                Behavior on opacity { NumberAnimation { duration: 150 } }
+                Behavior on opacity { enabled: Theme.fades; NumberAnimation { duration: 150 } }
             }
         }
         HoverHandler { id: overlayHover }
@@ -2020,7 +2020,7 @@ Window {
                     frozen: root.resizeFreeze || !PlayerState.isPlaying
                     fit: root.videoFit
                     property real fade: hasFrame ? 1 : 0
-                    Behavior on fade { NumberAnimation { duration: 300 } }
+                    Behavior on fade { enabled: Theme.fades; NumberAnimation { duration: 300 } }
                     opacity: fade * Theme.videoOpacity
                     visible: opacity > 0.01
                     TapHandler {
@@ -2051,117 +2051,88 @@ Window {
                 video: root.miniPopupVideo
                 visible: PlayerState.videoSupported
                 opacity: overlayHover.hovered ? 1 : 0
-                Behavior on opacity { NumberAnimation { duration: 150 } }
+                Behavior on opacity { enabled: Theme.fades; NumberAnimation { duration: 150 } }
                 onPicked: (v) => { root.miniPopupVideo = v; Settings.uiSet("miniPopupVideo", v) }
             }
         }
     }
 
-    DetachedWindow {
-        id: queueWin
-        kind: "queue"
-        releaseClosed: GridUi.memory === "low"
-        failShown: root.failHost === kind
-        failChoices: root.failBrowsers
-        failBusy: root.failChecking
-        failStale: root.ytdlpStale.length > 0
-        onFailAnswered: (a) => root.answerFailure(a)
-        listEmpty: popupQueuePanel.empty
-        contentReady: () => popupQueuePanel.settled()
-        defaultControls: root.detachedControls
-        onFrameShown: root.windowFramed(queueWin)
-        recordOpen: root.layoutRecording
-        onReattachRequested: root.reattach(queueWin)
-        onVisibleChanged: if (visible && root.clickThrough) root.syncPanelInput()
-        onResizeStarting: root.beginDetachedResize(queueWin)
-        onMenuRequested: (x, y) => root.openWindowMenu(queueWin, x, y)
+    // The queue, visualizer and video windows. On Smooth and Balanced each is made at start and
+    // kept; on Low each is made at its first open and deleted 10 s after it closes, with its
+    // graphics context (16-20 MB). Place, size and keep-above live in the settings ("window.<kind>").
+    Loader {
+        id: queueWinLoader
+        active: GridUi.memory !== "low"
+        sourceComponent: DetachedWindow {
+            id: qWin
+            kind: "queue"
+            releaseClosed: GridUi.memory === "low"
+            failShown: root.failHost === kind
+            failChoices: root.failBrowsers
+            failBusy: root.failChecking
+            failStale: root.ytdlpStale.length > 0
+            onFailAnswered: (a) => root.answerFailure(a)
+            listEmpty: popupQueuePanel.empty
+            contentReady: () => popupQueuePanel.settled()
+            defaultControls: root.detachedControls
+            onFrameShown: root.windowFramed(qWin)
+            recordOpen: root.layoutRecording
+            onReattachRequested: root.reattach(qWin)
+            onVisibleChanged: if (visible && root.clickThrough) root.syncPanelInput()
+            onResizeStarting: root.beginDetachedResize(qWin)
+            onReleased: root.dropWindow(queueWinLoader)
+            onMenuRequested: (x, y) => root.openWindowMenu(qWin, x, y)
+        }
     }
-    DetachedWindow {
-        id: visWin
-        kind: "vis"
-        releaseClosed: GridUi.memory === "low"
-        onHoveredChanged: if (hovered && PlayerState.videoSupported) root.prepareWindow("video")
-        failShown: root.failHost === kind
-        failChoices: root.failBrowsers
-        failBusy: root.failChecking
-        failStale: root.ytdlpStale.length > 0
-        onFailAnswered: (a) => root.answerFailure(a)
-        defaultControls: root.detachedControls
-        onFrameShown: root.windowFramed(visWin)
-        recordOpen: root.layoutRecording
-        onReattachRequested: root.reattach(visWin)
-        onVisibleChanged: if (visible && root.clickThrough) root.syncPanelInput()
-        onResizeStarting: root.beginDetachedResize(visWin)
-        onMenuRequested: (x, y) => root.openWindowMenu(visWin, x, y)
-        Item { id: visSlot; parent: visWin.body; anchors.fill: parent }   // the shared viz reparents in
-        Row {   // on hover: Visualizer | Video while the video has no window
-            parent: visWin.body
-            anchors.top: parent.top
-            anchors.left: parent.left
-            anchors.margins: Math.max(1, Theme.windowRadius) + Theme.gap(10)
-            z: 25
-            spacing: Theme.gap(6)
-            opacity: visWin.hovered ? 1 : 0
-            Behavior on opacity { NumberAnimation { duration: 150 } }
-            PopupModeToggle {
-                visible: PlayerState.videoSupported && !videoWin.open
-                video: false
-                onPicked: (v) => { if (v) root.swapMedia("video") }
+    readonly property var queueWin: queueWinLoader.item
+    Loader {
+        id: visWinLoader
+        active: GridUi.memory !== "low"
+        sourceComponent: DetachedWindow {
+            id: vWin
+            kind: "vis"
+            releaseClosed: GridUi.memory === "low"
+            onHoveredChanged: if (hovered && PlayerState.videoSupported) root.prepareWindow("video")
+            failShown: root.failHost === kind
+            failChoices: root.failBrowsers
+            failBusy: root.failChecking
+            failStale: root.ytdlpStale.length > 0
+            onFailAnswered: (a) => root.answerFailure(a)
+            defaultControls: root.detachedControls
+            onFrameShown: root.windowFramed(vWin)
+            recordOpen: root.layoutRecording
+            onReattachRequested: root.reattach(vWin)
+            onVisibleChanged: if (visible && root.clickThrough) root.syncPanelInput()
+            onResizeStarting: root.beginDetachedResize(vWin)
+            onReleased: root.dropWindow(visWinLoader)
+            onMenuRequested: (x, y) => root.openWindowMenu(vWin, x, y)
+            readonly property Item slot: visSlot
+            Item { id: visSlot; parent: vWin.body; anchors.fill: parent }   // the shared viz reparents in
+            Row {   // on hover: Visualizer | Video while the video has no window
+                parent: vWin.body
+                anchors.top: parent.top
+                anchors.left: parent.left
+                anchors.margins: Math.max(1, Theme.windowRadius) + Theme.gap(10)
+                z: 25
+                spacing: Theme.gap(6)
+                opacity: vWin.hovered ? 1 : 0
+                Behavior on opacity { enabled: Theme.fades; NumberAnimation { duration: 150 } }
+                PopupModeToggle {
+                    visible: PlayerState.videoSupported && !(root.videoWin !== null && root.videoWin.open)
+                    video: false
+                    onPicked: (v) => { if (v) root.swapMedia("video") }
+                }
             }
-        }
-        OverlayControls {
-            parent: visWin.body
-            anchors.horizontalCenter: parent.horizontalCenter
-            anchors.bottom: parent.bottom
-            // as far in as the row at the top: its faces sit inside a segment track,
-            // and a shaped window's body runs under the bottom frame
-            anchors.bottomMargin: Math.max(1, Theme.windowRadius) + Theme.gap(10) + (Theme.toggles === "segment" ? Theme.tabTrackPad : 0)
-                                  + (visWin.shaped ? visWin.frB : 0)
-            z: 20
-            shown: visWin.overlay && visWin.open && visWin.hovered
-        }
-    }
-    DetachedWindow {
-        id: videoWin
-        kind: "video"
-        // kept while a video plays in the main window's Now Playing
-        releaseClosed: GridUi.memory === "low" && !root.npVideoShown
-        onHoveredChanged: if (hovered && MELO_HAS_GL) root.prepareWindow("vis")
-        failShown: root.failHost === kind
-        failChoices: root.failBrowsers
-        failBusy: root.failChecking
-        failStale: root.ytdlpStale.length > 0
-        onFailAnswered: (a) => root.answerFailure(a)
-        defaultControls: root.detachedControls
-        onFrameShown: root.windowFramed(videoWin)
-        recordOpen: root.layoutRecording
-        onReattachRequested: root.reattach(videoWin)
-        onVisibleChanged: if (visible && root.clickThrough) root.syncPanelInput()
-        onResizeStarting: root.beginDetachedResize(videoWin)
-        onMenuRequested: (x, y) => root.openWindowMenu(videoWin, x, y)
-        WindowVideo {
-            id: windowVideo
-            parent: videoWin.body
-            anchors.fill: parent
-            open: videoWin.open
-            warm: PlayerState.hasVideo
-            poster: PlayerState.trackThumbnail
-            frozen: root.resizeFreeze || !PlayerState.isPlaying
-            fit: root.videoFit
-        }
-        Row {
-            parent: videoWin.body
-            anchors.top: parent.top
-            anchors.left: parent.left
-            anchors.margins: Math.max(1, Theme.windowRadius) + Theme.gap(10)
-            z: 25
-            spacing: Theme.gap(6)
-            opacity: videoWin.hovered ? 1 : 0
-            Behavior on opacity { NumberAnimation { duration: 150 } }
-            PopupModeToggle {
-                visible: MELO_HAS_GL && !visWin.open
-                video: true
-                onPicked: (v) => { if (!v) root.swapMedia("vis") }
+            OverlayControls {
+                parent: vWin.body
+                anchors.horizontalCenter: parent.horizontalCenter
+                anchors.bottom: parent.bottom
+                // as far in as the row at the top: its faces sit inside a segment track,
+                // and a shaped window's body runs under the bottom frame
+                anchors.bottomMargin: Math.max(1, Theme.windowRadius) + Theme.gap(10) + (Theme.toggles === "segment" ? Theme.tabTrackPad : 0)
+                                      + (vWin.shaped ? vWin.frB : 0)
+                z: 20
+                shown: vWin.overlay && vWin.open && vWin.hovered
             }
         }
     }
@@ -2445,6 +2416,8 @@ Window {
         onIntent: (key) => root.keyIntent(key)
             onVisToggle: CommandMap.invoke("toggleVisualizer")
             onEqToggle: CommandMap.invoke("toggleEq")
+            onVolumeOpen: (key) => volumeFlyout.openFor(key)
+            onVolumeMute: volumeFlyout.toggleMute()
             onDragStarted: root.holdFadeForDrag()
         }
         DepthPlane { id: miniOverBar; depth: "overBar"; z: 1; visible: root.miniVisible; opacity: root.miniContentOpacity }
@@ -2518,6 +2491,8 @@ Window {
         onIntent: (key) => root.keyIntent(key)
         onVisToggle: CommandMap.invoke("toggleVisualizer")
         onEqToggle: CommandMap.invoke("toggleEq")
+        onVolumeOpen: (key) => volumeFlyout.openFor(key)
+        onVolumeMute: volumeFlyout.toggleMute()
         onDragStarted: root.holdFadeForDrag()
         onNeutralClick: if (PlayerState.view === 5 && root.npItem && root.npItem.videoShown) root.npItem.toggleOverlay()
     }
@@ -2584,6 +2559,10 @@ Window {
         height: Theme.inset("toast", "top") + 16 + Theme.inset("toast", "bottom")
         radius: (Theme.radii.toast < 0 ? height / 2 : Theme.radii.toast)
         role: "toast"
+        // a toast's `toast::edge`, where the theme sets one
+        readonly property string edgeKey: Theme.edgeKey("toast", this)
+        borderWidth: edgeKey.length ? 1 : 0
+        borderRole: edgeKey
         readonly property string themeScope: "toast"
         visible: sidecar.ytdlpState === "downloading" && root.fullBarVisible
         opacity: root.fullContentOpacity
@@ -2616,6 +2595,10 @@ Window {
         height: Theme.inset("toast", "top") + 16 + Theme.inset("toast", "bottom")
         radius: Theme.radiusMd
         role: "toast"
+        // a toast's `toast::edge`, where the theme sets one
+        readonly property string edgeKey: Theme.edgeKey("toast", this)
+        borderWidth: edgeKey.length ? 1 : 0
+        borderRole: edgeKey
         readonly property string themeScope: "toast"
         visible: open && root.fullBarVisible
         opacity: root.fullContentOpacity
@@ -2680,6 +2663,10 @@ Window {
         height: Theme.inset("toast", "top") + 16 + Theme.inset("toast", "bottom")
         radius: (Theme.radii.toast < 0 ? height / 2 : Theme.radii.toast)
         role: "toast"
+        // a toast's `toast::edge`, where the theme sets one
+        readonly property string edgeKey: Theme.edgeKey("toast", this)
+        borderWidth: edgeKey.length ? 1 : 0
+        borderRole: edgeKey
         InkText {
             id: sampleToastText
             readonly property string themeScope: "toast.sample"
@@ -3000,6 +2987,7 @@ Window {
             }
 
             InputField {
+                searchBox: true
                 textInput: searchInput
                 y: searchBarRect.yFor(height)
                 anchors.left: searchBarRect.combined ? tabBar.right : parent.left
@@ -3292,11 +3280,15 @@ Window {
                             height: Theme.inset("toast", "top") + 16 + Theme.inset("toast", "bottom")
                             radius: (Theme.radii.toast < 0 ? height / 2 : Theme.radii.toast)
                             role: "toast"
+                            // a toast's `toast::edge`, where the theme sets one
+                            readonly property string edgeKey: Theme.edgeKey("toast", this)
+                            borderWidth: edgeKey.length ? 1 : 0
+                            borderRole: edgeKey
                             readonly property string themeScope: "toast"
                             opacity: 0
                             visible: opacity > 0
                             z: 9
-                            Behavior on opacity { NumberAnimation { duration: 250 } }
+                            Behavior on opacity { enabled: Theme.toastFade; NumberAnimation { duration: 250 } }
                             InkText {
                                 id: presetToastText
                                 readonly property string themeScope: "toast.preset"
@@ -3330,20 +3322,36 @@ Window {
                             visible: viz.visible
                             onVisibleChanged: if (!visible) vizConfigPanel.visible = false
                             HoverHandler { id: vizHover }
-                            IconButton {
+                            // the gear, or its word where the theme's tool buttons are words
+                            Item {
                                 id: vizGearBtn
                                 readonly property string themeScope: "visualizer.settings"
                                 readonly property string themeLabel: "Visualizer settings"
+                                readonly property bool words: Theme.toolButtons === "text"
                                 anchors.top: parent.top
                                 anchors.right: parent.right
                                 anchors.margins: Theme.gap(10)
-                                framed: true; face: "icon"
-                                name: "settings"; size: Theme.glyph(16)
-                                active: vizConfigPanel.visible
-                                ink: active ? "textOnActive" : "text"
-                                hovered: vizGearMa.containsMouse; pressed: vizGearMa.pressed
+                                width: words ? gearWord.implicitWidth : gearIcon.width
+                                height: words ? gearWord.implicitHeight : gearIcon.height
                                 opacity: vizHover.hovered || vizConfigPanel.visible ? 1 : 0
-                                Behavior on opacity { NumberAnimation { duration: 150 } }
+                                Behavior on opacity { enabled: Theme.fades; NumberAnimation { duration: 150 } }
+                                IconButton {
+                                    id: gearIcon
+                                    visible: !vizGearBtn.words
+                                    framed: true; face: "icon"
+                                    name: "settings"; size: Theme.glyph(16)
+                                    active: vizConfigPanel.visible
+                                    ink: active ? "textOnActive" : "text"
+                                    hovered: vizGearMa.containsMouse; pressed: vizGearMa.pressed
+                                }
+                                TextKey {
+                                    id: gearWord
+                                    visible: vizGearBtn.words
+                                    word: qsTr("settings")
+                                    ink: vizConfigPanel.visible ? "text" : "link"
+                                    active: vizConfigPanel.visible
+                                    pressed: vizGearMa.pressed
+                                }
                                 MouseArea {
                                     id: vizGearMa
                                     anchors.fill: parent
@@ -3826,12 +3834,7 @@ Window {
         function drop() { if (visible || owner) { visible = false; owner = null } }
         Component.onCompleted: Tip.impl = textTipPopup
         // gone with its item, the item's window and melo's focus
-        Connections {
-            target: textTipPopup.visible ? textTipPopup.owner : null
-            ignoreUnknownSignals: true
-            function onVisibleChanged() { if (!textTipPopup.owner.visible) textTipPopup.drop() }
-            function onDestroyed() { textTipPopup.drop() }
-        }
+        TipOwnerWatch { popup: textTipPopup }
         Connections {
             target: textTipPopup.visible ? textTipPopup.transientParent : null
             ignoreUnknownSignals: true
@@ -3952,6 +3955,8 @@ Window {
         id: videoDelayFlyout
         onVisibleChanged: if (!visible) contextMenu.subGone()
     }
+    // the bar's volume key: its slider
+    VolumeFlyout { id: volumeFlyout }
     // and they go when the menu does
     Connections {
         target: contextMenu

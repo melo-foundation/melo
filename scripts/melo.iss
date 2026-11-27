@@ -28,6 +28,7 @@ ChangesAssociations=yes
 LicenseFile=..\LICENSE
 SetupIconFile=..\resources\melo.ico
 DisableWelcomePage=no
+DisableReadyPage=yes
 WizardStyle=modern
 WizardImageFile={#ArtDir}\wz-classic-1.png,{#ArtDir}\wz-classic-2.png
 WizardSmallImageFile={#ArtDir}\wzs-1.png,{#ArtDir}\wzs-2.png
@@ -125,6 +126,7 @@ function SetWindowLong(Wnd: HWND; Index: Integer; NewLong: Longword): Longword; 
 function CallWindowProc(Proc: Longword; Wnd: HWND; Msg, WParam, LParam: Longint): Longint; external 'CallWindowProcW@user32.dll stdcall';
 function GetTickCount: Longword; external 'GetTickCount@kernel32.dll stdcall';
 function GetCurrentProcessId: Longword; external 'GetCurrentProcessId@kernel32.dll stdcall';
+function KillTimer(Wnd, Id: Longword): Boolean; external 'KillTimer@user32.dll stdcall';
 function GetAsyncKeyState(Key: Integer): Integer; external 'GetAsyncKeyState@user32.dll stdcall';
 type TPt = record X, Y: Longint; end;
 function GetCursorPos(var P: TPt): Boolean; external 'GetCursorPos@user32.dll stdcall';
@@ -138,6 +140,8 @@ var
   SkinPrefix: String;
   Readout: TNewStaticText;
   OldProc: Longword;
+  TimerId: Longword;
+  Done: Boolean;
   Close: TBitmapButton;
   Bar: TBitmapButton;
   BarNow: Integer;
@@ -495,6 +499,7 @@ var Y: Integer;
 begin
   { the drawn caption answers hit tests as a title bar, so Windows moves the window by it }
   Result := CallWindowProc(OldProc, Wnd, Msg, WParam, LParam);
+  if Done then Exit;
   if (Msg = $0084) and (Result = 1) then begin   { WM_NCHITTEST on the client area }
     Y := (LParam shr 16) and $FFFF;
     if Y > 32767 then Y := Y - 65536;
@@ -502,7 +507,7 @@ begin
   end;
 end;
 
-function Win95Close(W, H: Integer; Pressed: Boolean): TBitmap;
+function Win95CloseOf(W, H: Integer; Pressed, Disabled: Boolean): TBitmap;
 var C: TCanvas; Lt, Dk, Hi, Sh: TColor; S: Extended; GW, GH, T, X, Y, OX, OY: Integer;
 begin
   { Windows 98's caption close button (DrawFrameControl, DFCS_CAPTIONCLOSE): a raised 16x14 face, the Marlett "r" cross }
@@ -521,11 +526,25 @@ begin
   GW := Round(8 * S); GH := Round(7 * S); T := Round(2 * S);
   OX := (W - GW) div 2; OY := (H - GH) div 2;
   if Pressed then begin OX := OX + 1; OY := OY + 1; end;
+  if Disabled then begin
+    { a disabled caption button: the cross in grey with a white copy 1 px down-right }
+    for Y := 0 to GH - 1 do begin
+      if GH > 1 then X := Round(Y * (GW - T) / (GH - 1)) else X := 0;
+      Box(C, OX + X + 1, OY + Y + 1, OX + X + T + 1, OY + Y + 2, Hi);
+      Box(C, OX + GW - X - T + 1, OY + Y + 1, OX + GW - X + 1, OY + Y + 2, Hi);
+    end;
+    Dk := Sh;
+  end;
   for Y := 0 to GH - 1 do begin
     if GH > 1 then X := Round(Y * (GW - T) / (GH - 1)) else X := 0;
     Box(C, OX + X, OY + Y, OX + X + T, OY + Y + 1, Dk);
     Box(C, OX + GW - X - T, OY + Y, OX + GW - X, OY + Y + 1, Dk);
   end;
+end;
+
+function Win95Close(W, H: Integer; Pressed: Boolean): TBitmap;
+begin
+  Result := Win95CloseOf(W, H, Pressed, False);
 end;
 
 function HiFiClose(W, H: Integer): TBitmap;
@@ -544,7 +563,7 @@ begin
   C.Pen.Width := 1;
 end;
 
-function CaptionBar(const Look, Title: String; W, H: Integer): TBitmap;
+function CaptionBarAt(const Look, Title: String; W, H, TitleX: Integer): TBitmap;
 var C: TCanvas; X, Y: Integer;
 begin
   { the caption drawn at device pixels: Windows 98's gradient or Hi-Fi's graphite, and the title }
@@ -553,13 +572,18 @@ begin
   if Look = 'win95' then begin
     for X := 0 to W - 1 do
       Box(C, X, 0, X + 1, H, Mix(RGB(0, 0, 128), RGB(16, 132, 208), X * 255 div W));
-    PaintText(C, Title, 'Microsoft Sans Serif', ScaleY(11), True, RGB(255, 255, 255), ScaleX(21), (H - ScaleY(13)) div 2);
+    PaintText(C, Title, 'Microsoft Sans Serif', ScaleY(11), True, RGB(255, 255, 255), TitleX, (H - ScaleY(13)) div 2);
   end else begin
     for Y := 0 to H - 1 do
       Box(C, 0, Y, W, Y + 1, Mix(RGB(54, 55, 59), RGB(34, 35, 38), Y * 255 div H));
     Box(C, 0, 0, W, 1, RGB(96, 98, 104));
-    PaintText(C, Title, 'Segoe UI', ScaleY(13), False, RGB(209, 209, 210), ScaleX(24), (H - ScaleY(17)) div 2);
+    PaintText(C, Title, 'Segoe UI', ScaleY(13), False, RGB(209, 209, 210), TitleX, (H - ScaleY(17)) div 2);
   end;
+end;
+
+function CaptionBar(const Look, Title: String; W, H: Integer): TBitmap;
+begin
+  if Look = 'win95' then Result := CaptionBarAt(Look, Title, W, H, ScaleX(21)) else Result := CaptionBarAt(Look, Title, W, H, ScaleX(24));
 end;
 
 function OwnCaption(const Look: String; CapH, Extra, CloseW, CloseH, CloseRight, CloseTop: Integer): Integer;
@@ -640,13 +664,58 @@ end;
 
 { --- keys ------------------------------------------------------------------------------- }
 
-function KeyBitmap(const Cap: String; Enabled, Default: Boolean; W, H: Integer): TBitmap;
+function KeyBitmap(Cap: String; Enabled, Default: Boolean; W, H: Integer): TBitmap;
 var C: TCanvas; Face, Edge, Text: TColor; TX, Lamp, LY: Integer;
 begin
   { a key drawn at the button's device pixel size, its caption in the system font: nothing is scaled }
   Result := NewBitmap(W, H, Ground);
   C := Result.Canvas;
   Lamp := 0;
+  if SkinPrefix = 'win95' then begin
+    { Windows 98's push button (DFCS_BUTTONPUSH): white/light over black/grey; the default one framed in black
+      with the dotted focus rectangle; a disabled caption embossed }
+    Face := RGB(192, 192, 192);
+    Box(C, 0, 0, W, H, Face);
+    Edge := 0;
+    if Default then begin
+      Box(C, 0, 0, W, 1, clBlack); Box(C, 0, 0, 1, H, clBlack); Box(C, 0, H - 1, W, H, clBlack); Box(C, W - 1, 0, W, H, clBlack);
+      Edge := 1;
+    end;
+    Box(C, Edge, Edge, W - Edge, Edge + 1, clWhite); Box(C, Edge, Edge, Edge + 1, H - Edge, clWhite);
+    Box(C, Edge, H - Edge - 1, W - Edge, H - Edge, clBlack); Box(C, W - Edge - 1, Edge, W - Edge, H - Edge, clBlack);
+    Box(C, Edge + 1, H - Edge - 2, W - Edge - 1, H - Edge - 1, RGB(128, 128, 128)); Box(C, W - Edge - 2, Edge + 1, W - Edge - 1, H - Edge - 1, RGB(128, 128, 128));
+    if Default and Enabled then begin
+      TX := Edge + 3;
+      Lamp := 0;
+      while TX < W - Edge - 3 do begin
+        C.Pixels[TX, Edge + 3] := clBlack; C.Pixels[TX, H - Edge - 4] := clBlack; TX := TX + 2;
+      end;
+      TX := Edge + 3;
+      while TX < H - Edge - 3 do begin
+        C.Pixels[Edge + 3, TX] := clBlack; C.Pixels[W - Edge - 4, TX] := clBlack; TX := TX + 2;
+      end;
+    end;
+    C.Brush.Style := bsClear;
+    C.Font.Name := 'Microsoft Sans Serif'; C.Font.Height := -ScaleY(11); C.Font.Style := [];
+    { the access key underlined, as Windows 98 drew it }
+    Lamp := Pos('&', Cap);
+    Edge := 0;
+    if Lamp > 0 then begin
+      Edge := C.TextWidth(Copy(Cap, Lamp + 1, 1));
+      Cap := Copy(Cap, 1, Lamp - 1) + Copy(Cap, Lamp + 1, Length(Cap));
+    end;
+    TX := (W - C.TextWidth(Cap)) div 2;
+    LY := (H - C.TextHeight(Cap)) div 2;
+    if Enabled then begin
+      C.Font.Color := clBlack; C.TextOut(TX, LY, Cap);
+      if Lamp > 0 then Box(C, TX + C.TextWidth(Copy(Cap, 1, Lamp - 1)), LY + C.TextHeight(Cap) - 1,
+        TX + C.TextWidth(Copy(Cap, 1, Lamp - 1)) + Edge, LY + C.TextHeight(Cap), clBlack);
+    end else begin
+      C.Font.Color := clWhite; C.TextOut(TX + 1, LY + 1, Cap);
+      C.Font.Color := RGB(128, 128, 128); C.TextOut(TX, LY, Cap);
+    end;
+    Exit;
+  end;
   if SkinPrefix = 'dark' then begin
     { Windows 11 dark: the default key in the accent, the rest a faint fill inside a 1 px edge, 4 px corners }
     if Default then begin
@@ -666,16 +735,10 @@ begin
     Box(C, ScaleX(3), 1, W - ScaleX(3), 1 + ScaleY(1), RGB(123, 123, 124));
     Box(C, 1, ScaleY(3), 1 + ScaleX(1), H - ScaleY(3), RGB(106, 106, 107));
     Box(C, ScaleX(3), H - 1 - ScaleY(1), W - ScaleX(3), H - 1, RGB(32, 32, 33));
-    if Enabled then Text := RGB(209, 209, 210) else Text := RGB(110, 110, 112);
-    if Default then begin
-      { the lamp window of Hi-Fi's toggle keys (tog-led): a recessed slot left of the label, lit while the key works }
-      LY := (H - ScaleY(6)) div 2;
-      RoundFill(C, ScaleX(9), LY, ScaleX(12), ScaleY(6), ScaleX(2), RGB(20, 20, 21));
-      if Enabled then Face := Tint else Face := RGB(48, 44, 40);
-      RoundFill(C, ScaleX(10), LY + 1, ScaleX(10), ScaleY(6) - 2, ScaleX(1), Face);
-      if Enabled then Box(C, ScaleX(12), LY + 2, ScaleX(18), LY + 3, Mix(Tint, clWhite, 110));
-      Lamp := ScaleX(26);   { the label is centred in what the lamp leaves }
-    end;
+    if not Enabled then Text := RGB(110, 110, 112)
+    else if Default then Text := RGB(246, 246, 247)   { the default key: brighter label and lit top edge }
+    else Text := RGB(196, 196, 198);
+    if Default and Enabled then Box(C, ScaleX(3), 1, W - ScaleX(3), 1 + ScaleY(1), RGB(176, 176, 178));
   end;
   C.Brush.Style := bsClear;
   C.Font.Name := 'Segoe UI';
@@ -696,7 +759,10 @@ begin
     Name := Format('%s|%d|%d|%d', [Plain(B.Caption), Ord(B.Enabled), B.Width, B.Height]);
     if Name <> SkinNow[I] then begin
       SkinNow[I] := Name;
-      Bmp := KeyBitmap(Plain(B.Caption), B.Enabled, I = 1, B.Width, B.Height);
+      if SkinPrefix = 'win95' then begin   { Windows 98 keeps the access key }
+        Name := B.Caption; StringChangeEx(Name, '<', '', True); StringChangeEx(Name, '>', '', True); Name := Trim(Name);
+      end else Name := Plain(B.Caption);
+      Bmp := KeyBitmap(Name, B.Enabled, I = 1, B.Width, B.Height);
       try
         Skin[I].Bitmap := Bmp;
       finally
@@ -759,7 +825,8 @@ end;
 procedure Tick(Wnd, Msg, Id, Time: Longword);
 var P: TPt; Down: Integer; Bmp: TBitmap;
 begin
-  if SkinPrefix <> '' then begin SkinSync; BoxSync; BarSync; end;
+  if Done then Exit;
+  if SkinPrefix <> '' then begin SkinSync; BoxSync; if SkinPrefix <> 'win95' then BarSync; end;   { Win95 keeps Windows' unthemed bar }
   if (Close <> nil) and (Inset > 0) then begin
     { the Windows 98 close button shows pressed while the mouse is held on it }
     Down := 0;
@@ -825,14 +892,60 @@ begin
     B := TBitmapButton.Create(F); B.Parent := F; B.SetBounds(X, Y, W, H); B.TabStop := False;
     if Yes then B.Tag := 1 else B.Tag := 0;
     B.OnClick := @AskClick;
-    Bmp := KeyBitmap(Cap, True, Default, W, H);
+    if SkinPrefix = 'win95' then Bmp := KeyBitmap(Cap, True, Default, W, H) else Bmp := KeyBitmap(Plain(Cap), True, Default, W, H);
     try B.Bitmap := Bmp; finally Bmp.Free; end;
+  end;
+end;
+
+function AskExitWin95: Boolean;
+var W, H, Cap, TX, BW, BH, BX, I: Integer; T: TNewStaticText; Img: TBitmapImage; Bmp: TBitmap; B: TBitmapButton; N: TNewButton;
+begin
+  { Windows 98's MessageBox (MB_YESNO, MB_ICONQUESTION, MB_DEFBUTTON2), measured from a Windows 98 SE setup's exit question:
+    3 px frame, 18 px caption with a disabled close button, the 32 px icon 10,11 below the caption, text at 60,
+    95x23 buttons 6 px apart, centred, 11 px from the bottom }
+  W := ScaleX(390); Cap := ScaleY(18); BW := ScaleX(95); BH := ScaleY(23); TX := ScaleX(60);
+  Ask := CreateCustomForm(W, ScaleY(190), False, False);
+  try
+    Ask.Caption := SetupMessage(msgExitSetupTitle);
+    Ask.BorderStyle := bsNone;
+    Ask.Color := Ground;
+    Ask.Font.Name := 'Microsoft Sans Serif'; Ask.Font.Height := -ScaleY(11);
+    Ask.ClientWidth := W;
+    Img := TBitmapImage.Create(Ask); Img.Parent := Ask;
+    Img.SetBounds(3, 3, W - 6, Cap);
+    Bmp := CaptionBarAt('win95', SetupMessage(msgExitSetupTitle), Img.Width, Img.Height, ScaleX(2));   { a message box's caption has no icon }
+    try Img.Bitmap := Bmp; finally Bmp.Free; end;
+    B := TBitmapButton.Create(Ask); B.Parent := Ask; B.Enabled := False; B.TabStop := False;
+    B.SetBounds(W - 3 - ScaleX(2) - ScaleX(16), 3 + ScaleY(2), ScaleX(16), ScaleY(14));
+    Bmp := Win95CloseOf(B.Width, B.Height, False, True);
+    try B.Bitmap := Bmp; finally Bmp.Free; end;
+    I := ScaleX(32); if I > 96 then I := 96;
+    Img := TBitmapImage.Create(Ask); Img.Parent := Ask; Img.BackColor := clNone; Img.Stretch := False;
+    Img.PngImage.LoadFromFile(ArtFile(Format('question-%d.png', [I])));
+    Img.SetBounds(3 + ScaleX(10), 3 + Cap + ScaleY(11), I, I);
+    T := TNewStaticText.Create(Ask); T.Parent := Ask;
+    T.AutoSize := False; T.WordWrap := True; T.Color := Ground; T.Font.Color := clBlack;
+    T.Font.Name := 'Microsoft Sans Serif'; T.Font.Height := -ScaleY(11);
+    T.Caption := SetupMessage(msgExitSetupMessage);
+    T.SetBounds(3 + TX, 3 + Cap + ScaleY(14), W - 3 - TX - ScaleX(14) - 3, ScaleY(20));
+    T.AdjustHeight;
+    H := T.Top + T.Height + ScaleY(18) + BH + ScaleY(11) + 3;
+    Ask.ClientHeight := H;
+    BX := (W - 2 * BW - ScaleX(6)) div 2;
+    AskKey(Ask, '&Yes', True, False, BX, H - 3 - ScaleY(11) - BH, BW, BH);
+    AskKey(Ask, '&No', False, True, BX + BW + ScaleX(6), H - 3 - ScaleY(11) - BH, BW, BH);
+    Ask.ActiveControl := TWinControl(Ask.Controls[Ask.ControlCount - 2]);   { No, as Setup's own question }
+    Win95Frame(Ask);
+    Result := Ask.ShowModal = mrYes;
+  finally
+    Ask.Free;
   end;
 end;
 
 function AskExit: Boolean;
 var W, H, Top, BW, BH, M: Integer; T: TNewStaticText; Bar: TBitmapImage; Bmp: TBitmap; Look: String;
 begin
+  if ArtW = 1 then begin Result := AskExitWin95; Exit; end;
   { Setup's "Exit Setup?" in the wizard's look: caption, ground, text and keys }
   M := ScaleX(24); W := ScaleX(400); BW := WizardForm.CancelButton.Width; BH := WizardForm.CancelButton.Height;
   if ArtW = 1 then Look := 'win95' else Look := 'vfd';
@@ -863,8 +976,8 @@ begin
     T.AdjustHeight;   { the whole message: three paragraphs, the last the question }
     H := T.Top + T.Height + M + BH + M;
     Ask.ClientHeight := H;
-    AskKey(Ask, 'Yes', True, False, W - M - 2 * BW - ScaleX(8), H - M - BH, BW, BH);
-    AskKey(Ask, 'No', False, True, W - M - BW, H - M - BH, BW, BH);
+    AskKey(Ask, '&Yes', True, False, W - M - 2 * BW - ScaleX(8), H - M - BH, BW, BH);   { Y and N answer, as in a message box }
+    AskKey(Ask, '&No', False, True, W - M - BW, H - M - BH, BW, BH);
     Ask.ActiveControl := TWinControl(Ask.Controls[Ask.ControlCount - 1 - Ord(SkinPrefix <> '')]);   { focus on No, as Setup's own question }
     if ArtW = 1 then Win95Frame(Ask);
     if ArtW >= 3 then HiFiEdge(Ask);
@@ -876,15 +989,52 @@ begin
   end;
 end;
 
+procedure Unhook;
+begin
+  { before Setup tears its windows down: no timer or window procedure may call into the script after this }
+  if Done then Exit;
+  Done := True;
+  if TimerId <> 0 then KillTimer(0, TimerId);
+  if OldProc <> 0 then SetWindowLong(WizardForm.Handle, -4, OldProc);
+end;
+
 procedure CancelButtonClick(CurPageID: Integer; var Cancel, Confirm: Boolean);
 begin
   if ArtW <> 0 then begin
     Confirm := False;
     Cancel := AskExit;
+    if Cancel then Unhook;
   end;
 end;
 
 { --- the layout grid -------------------------------------------------------------------- }
+
+var BodyBottom: Integer;
+
+procedure HeaderLayout;
+var P, H, Y: Integer;
+begin
+  { the header fits its text: 12 px above the title and below the subtitle, the page text 12 px under the header,
+    so the subtitle-to-text gap is the 24 px margin on every page and look; the tile sits centred in the header }
+  if ExpandConstant('{param:GRID|1}') = '0' then Exit;
+  P := ScaleY(12);
+  with WizardForm do begin
+    if BodyBottom = 0 then BodyBottom := InnerNotebook.Top + InnerNotebook.Height;
+    if PageNameLabel.Visible then begin
+      PageNameLabel.Top := P; PageNameLabel.AdjustHeight;
+      PageDescriptionLabel.Top := PageNameLabel.Top + PageNameLabel.Height + ScaleY(2);
+    end else
+      PageDescriptionLabel.Top := P;
+    PageDescriptionLabel.AdjustHeight;
+    H := PageDescriptionLabel.Top + PageDescriptionLabel.Height + P;
+    if WizardSmallBitmapImage.Visible and (H < ScaleY(52)) then H := ScaleY(52);   { room for the 40 px tile }
+    MainPanel.Height := H;
+    WizardSmallBitmapImage.SetBounds(MainPanel.Width - ScaleX(24) - Inset - ScaleX(40), (H - ScaleY(40)) div 2, ScaleX(40), ScaleY(40));
+    Bevel1.Top := MainPanel.Top + H;
+    Y := MainPanel.Top + H + P;   { not "Top": inside "with WizardForm" that is the window's own }
+    InnerNotebook.SetBounds(InnerNotebook.Left, Y, InnerNotebook.Width, BodyBottom - Y);
+  end;
+end;
 
 procedure Grid;
 var M, G, W, T, X, I: Integer; C: TControl;
@@ -894,7 +1044,7 @@ begin
   with WizardForm do begin
     { inner pages: title, subtitle and body on one left edge; the tile inset by the margin }
     WizardSmallBitmapImage.Stretch := True;
-    WizardSmallBitmapImage.SetBounds(MainPanel.Width - M - ScaleX(44), (MainPanel.Height - ScaleY(44)) div 2, ScaleX(44), ScaleY(44));
+    WizardSmallBitmapImage.SetBounds(MainPanel.Width - M - ScaleX(40), (MainPanel.Height - ScaleY(40)) div 2, ScaleX(40), ScaleY(40));
     PageNameLabel.SetBounds(M, PageNameLabel.Top, WizardSmallBitmapImage.Left - G - M, PageNameLabel.Height);
     PageDescriptionLabel.SetBounds(M, PageDescriptionLabel.Top, WizardSmallBitmapImage.Left - G - M, PageDescriptionLabel.Height);
     InnerNotebook.SetBounds(M - InnerPage.Left, InnerNotebook.Top, W - 2 * M, InnerNotebook.Height);
@@ -964,6 +1114,7 @@ begin
   end;
   LookImages('win95');
   Win95Frame(WizardForm);
+  SkinButtons('win95');
 end;
 
 
@@ -1013,13 +1164,14 @@ begin
   WizardForm.WizardSmallBitmapImage.Visible := False;
   { the readout shows the page's title; the header keeps its subtitle, moved up }
   WizardForm.PageNameLabel.Visible := False;
-  WizardForm.PageDescriptionLabel.Top := (WizardForm.MainPanel.Height - WizardForm.PageDescriptionLabel.Height) div 2;
+
   WizardForm.PageDescriptionLabel.Font.Color := Ink;
   SkinButtons('hifi');
 end;
 
 procedure InitializeWizard;
 begin
+  if WizardSilent then Exit;   { a silent install shows no wizard: no art, no timer, no hooks }
   K := 1;
   if ScaleX(100) > 125 then K := 2;
   Choose;
@@ -1032,11 +1184,12 @@ begin
   end;
   if ExpandConstant('{param:GRID|1}') <> '0' then Grid;
   ShowBackdrop;   { after the look: the lockup is sized to clear the wizard }
-  SetTimer(0, 0, 40, CreateCallback(@Tick));
+  TimerId := SetTimer(0, 0, 40, CreateCallback(@Tick));
 end;
 
 procedure CurPageChanged(CurPageID: Integer);
 begin
+  if WizardSilent then Exit;
   Log(Format('Page %d', [CurPageID]));
   if Readout <> nil then begin
     case CurPageID of
@@ -1046,11 +1199,23 @@ begin
       Readout.Caption := WizardForm.PageNameLabel.Caption;
     end;
   end;
+  { with no Ready page, the tasks page starts the install }
+  if CurPageID = wpSelectTasks then WizardForm.NextButton.Caption := SetupMessage(msgButtonInstall);
+  HeaderLayout;
   if SkinPrefix <> '' then begin SkinSync; BoxSync; end;
   LogGeometry(CurPageID);
 end;
 
+procedure CurStepChanged(CurStep: TSetupStep);
+begin
+  if CurStep = ssDone then Unhook;
+end;
+
 procedure DeinitializeSetup;
 begin
+  try
+    Unhook;
+  except
+  end;
   if Back <> nil then Back.Free;
 end;

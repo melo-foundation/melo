@@ -498,7 +498,7 @@ private slots:
         QJsonObject ramp = cs["typeRamp"].toObject();
         ramp["barTime"] = QJsonObject{{"weight", 800}};
         const QJsonObject crossed{{"titleButtons", "text"}, {"toolButtons", "text"}, {"windowButtons", "button"},
-                                  {"barMain", "concrete-raw-bar"}, {"barNp", "concrete-raw-bar"}, {"barMini", "concrete-raw-bar"},
+                                  {"barMain", "concrete-raw-bar"}, {"barNp", "concrete-raw-bar"}, {"barMini", "concrete-raw-bar-mini"},
                                   {"typeRamp", ramp}};
         QCOMPARE(ts["typeRamp"].toObject()["pageTitle"].toObject()["size"].toInt(), 76);
         QStringList keys = ts.keys() + cs.keys();
@@ -560,7 +560,7 @@ private slots:
         QVERIFY(!at("home.layout", "highlight").contains("effect"));
         // the bar: Concrete's ruled cells, each key its word in its own cell
         const QJsonObject doc = t["bars"].toObject()["concrete-raw-bar"].toObject()["doc"].toObject();
-        QCOMPARE(doc["height"].toInt(), 68);
+        QCOMPARE(doc["height"].toInt(), 65);
         QStringList words;
         std::function<void(const QJsonObject&, const QJsonObject&)> walk = [&](const QJsonObject& it, const QJsonObject& parent) {
             const QString type = it["type"].toString();
@@ -626,6 +626,16 @@ private slots:
         rawConcrete["windowButtons"] = "text";
         // Raw's 1 px frame
         rawConcrete["windowBorderWidth"] = 1;
+        // controls as words
+        rawConcrete["toggles"] = "bracket"; rawConcrete["pushButtons"] = "link"; rawConcrete["selects"] = "word";
+        rawConcrete["menuRows"] = "list"; rawConcrete["searchFields"] = "bare";
+        rawConcrete["badgePlace"] = "caption"; rawConcrete["npText"] = "plate";
+        rawConcrete["hoverStyle"] = "marker"; rawConcrete["hoverMarker"] = ">";
+        rawConcrete["toastFade"] = false; rawConcrete["volumeToast"] = "meter";
+        rawConcrete["motion"] = QJsonObject{{"fade", "cut"}};
+        // Subscriptions and channels: bracketed chips, square ruled pictures, ruled headings, a typed * and spinner
+        rawConcrete["chips"] = "bracket"; rawConcrete["chipSeparator"] = "none"; rawConcrete["avatarShape"] = "square"; rawConcrete["channelEdge"] = 1;
+        rawConcrete["headingRule"] = 1; rawConcrete["newMark"] = "star"; rawConcrete["spinner"] = "text";
         // ticks and meters: a picture box, no knobs
         rawConcrete["checkboxBorder"] = 0; rawConcrete["scrubberKnobSize"] = 0; rawConcrete["volumeKnobSize"] = 0;
         rawConcrete["volumeTrackHeight"] = 14; rawConcrete["glyphs"] = QJsonObject{{"checkBox", QJsonObject{{"image", "pictures/check.png"}, {"tint", true}}}};
@@ -641,12 +651,12 @@ private slots:
                            {"/palette/mark", "#00000000"}};
         QTest::newRow("concrete-raw") << "concrete-raw" << "concrete"
             << QJsonObject{{"titleButtons", "text"}, {"toolButtons", "text"}, {"windowButtons", "button"},
-                           {"barMain", "concrete-raw-bar"}, {"barNp", "concrete-raw-bar"}, {"barMini", "concrete-raw-bar"},
-                           {"edgeMerge", true}, {"cardGap", 0}, {"artTone", "grey"}, {"homeTitle", true},
+                           {"barMain", "concrete-raw-bar"}, {"barNp", "concrete-raw-bar"}, {"barMini", "concrete-raw-bar-mini"},
+                           {"edgeMerge", true}, {"cardGap", 0}, {"artTone", "tint"}, {"homeTitle", true},
                            {"badgePlace", "left"}, {"pageHeaderRule", 3}}
             << QJsonObject{{"/palette/link", "#0000ee"}, {"/palette/scrubber", "#0000ee"}, {"/palette/accent", "#0a0a0a"},
                            {"/scopes/card/text/effect/kind", "underline"}, {"/scopes/card/textOnSelected", "#f2f2f2"},
-                           {"/scopes/bar.title/text/colour", "#0000ee"}, {"/bars/concrete-raw-bar/doc/height", 68},
+                           {"/scopes/bar.title/text/colour", "#0000ee"}, {"/bars/concrete-raw-bar/doc/height", 65},
                            {"/palette/card::edge/width", 3}};
     }
     void crossesCarryTheirParts() {
@@ -689,16 +699,19 @@ private slots:
         const auto file = [](const QString& t) { return read(QStringLiteral(MELO_SOURCE_DIR "/src/qml/themes/") + t + "/theme.json"); };
         const QJsonObject t = file(QStringLiteral("signal")), b = file(QStringLiteral("raw"));
         QCOMPARE(t["id"].toString(), QStringLiteral("signal"));
-        const QJsonObject crossed{{"edgeMerge", true}, {"windowBorderWidth", 5}, {"rowEdgeWidth", 2}, {"checkboxBorder", 2}, {"checkWeight", 3},
+        const QJsonObject crossed{{"edgeMerge", true}, {"windowBorderWidth", 3}, {"rowEdgeWidth", 2}, {"checkboxBorder", 2}, {"checkWeight", 3},
                                   {"sliderTrackHeight", 10}, {"sliderKnobSize", 14}, {"volumeTrackHeight", 10},
                                   {"viewTabs", "button"}, {"chips", "button"}, {"pageTabs", "button"},
                                   {"tabSeparator", "/"}, {"chipSeparator", "/"}, {"tabGap", 8},
-                                  {"barMain", "signal-bar"}, {"barNp", "signal-bar"}, {"barMini", "signal-bar"}};
+                                  {"barMain", "signal-bar"}, {"barNp", "signal-bar"}, {"barMini", "signal-bar-mini"},
+                                  {"windowButtons", "button"}};
+        // framed window keys, not Raw's bracketed words
+        QVERIFY(!t["settings"].toObject().contains("windowButtonWords"));
         const QJsonObject ts = t["settings"].toObject(), bs = b["settings"].toObject();
         QStringList keys = ts.keys() + bs.keys();
         keys.removeDuplicates();
         for (const QString& k : keys) {
-            if (k == QLatin1String("insets")) continue;
+            if (k == QLatin1String("insets") || k == QLatin1String("windowButtonWords")) continue;
             QVERIFY2(ts[k] == (crossed.contains(k) ? crossed[k] : bs[k]), qPrintable(k));
         }
         QCOMPARE(ts["font"].toString(), QStringLiteral("Liberation Mono"));
@@ -712,7 +725,7 @@ private slots:
                                 {"/palette/scrubberTrack/layers/1/maskDist", 2},
                                 {"/scopes/title.search/titleGlyph/effect/kind", "underline"},
                                 {"/scopes/card/text/effect/kind", "underline"}, {"/scopes/card/textOnSelected", "#000000"},
-                                {"/scopes/toast/text", "#000000"}, {"/bars/signal-bar/doc/height", 68}};
+                                {"/scopes/toast/text", "#000000"}, {"/bars/signal-bar/doc/height", 65}};
         for (auto it = parts.constBegin(); it != parts.constEnd(); ++it) {
             QJsonValue v = t;
             for (const QString& step : it.key().split(QLatin1Char('/'), Qt::SkipEmptyParts))

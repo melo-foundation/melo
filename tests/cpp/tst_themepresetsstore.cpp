@@ -97,6 +97,38 @@ private slots:
         QCOMPARE(store_->activeId(), QStringLiteral("modern"));
     }
 
+    // a theme's option row: its first value worn fresh, a pick redraws at once and is kept per theme
+    void optionPicksRedrawAndStay() {
+        QVERIFY(store_->themeOptions().isEmpty());
+        store_->setActive(QStringLiteral("concrete"));
+        const QVariantList opts = store_->themeOptions();
+        QCOMPARE(opts.size(), 1);
+        const QVariantMap art = opts.first().toMap();
+        QCOMPARE(art.value("id").toString(), QStringLiteral("art"));
+        QCOMPARE(art.value("value").toString(), QStringLiteral("mono"));
+        QCOMPARE(live("artTone").toString(), QStringLiteral("tint"));
+        QSignalSpy moved(store_, &ThemeStore::presetsChanged);
+        store_->pickOption(QStringLiteral("art"), QStringLiteral("colour"));
+        QVERIFY(moved.count() > 0);
+        QCOMPARE(store_->themeOptions().first().toMap().value("value").toString(), QStringLiteral("colour"));
+        QCOMPARE(live("artTone").toString(), QStringLiteral("colour"));
+        QCOMPARE(live("badgePlace").toString(), QStringLiteral("right"));
+        QVERIFY(!live("typeRamp").toMap().contains(QStringLiteral("cardTitle")));
+        QVERIFY(live("typeRamp").toMap().contains(QStringLiteral("pageTitle")));
+        QCOMPARE(settings_->uiGet("themePresets").toMap().value("concrete").toMap().value("options").toMap()
+                     .value("art").toString(), QStringLiteral("colour"));
+        // an unknown value is refused
+        store_->pickOption(QStringLiteral("art"), QStringLiteral("nope"));
+        QCOMPARE(live("artTone").toString(), QStringLiteral("colour"));
+        // Concrete/Raw shows no row
+        store_->setActive(QStringLiteral("concrete-raw"));
+        QVERIFY(store_->themeOptions().isEmpty());
+        store_->setActive(QStringLiteral("concrete"));
+        QCOMPARE(live("artTone").toString(), QStringLiteral("colour"));
+        store_->pickOption(QStringLiteral("art"), QStringLiteral("mono"));
+        QCOMPARE(live("artTone").toString(), QStringLiteral("tint"));
+    }
+
     void freshWearsSystemSolid() {
         QCOMPARE(store_->colourMode(), QStringLiteral("auto"));
         QCOMPARE(store_->wornColour(), QStringLiteral("system"));
@@ -430,6 +462,9 @@ private slots:
     }
 
     void effectsOffDropsClearOnlyEntries() {
+        const QString classic = store_->importTheme(QStringLiteral(MELO_SOURCE_DIR "/extras/themes/modern-classic/theme.json"));
+        QVERIFY(!classic.isEmpty());
+        store_->setActive(classic);
         store_->setColourMode(QStringLiteral("dark"));
         store_->pickColour(QStringLiteral("dark"), QStringLiteral("dark"));
         store_->pickTransparency(QStringLiteral("clear"));
@@ -450,6 +485,9 @@ private slots:
     }
 
     void osReducedForcesOff() {
+        const QString classic = store_->importTheme(QStringLiteral(MELO_SOURCE_DIR "/extras/themes/modern-classic/theme.json"));
+        QVERIFY(!classic.isEmpty());
+        store_->setActive(classic);
         store_->setColourMode(QStringLiteral("dark"));
         store_->pickColour(QStringLiteral("dark"), QStringLiteral("dark"));
         store_->pickTransparency(QStringLiteral("clear"));
@@ -2496,7 +2534,6 @@ private slots:
     // Gel's borders on Modern: Gel's frame, widths and line colours, nothing else
     void takeBordersFromGel() {
         QVERIFY(store_->partsOfTheme(QStringLiteral("gel")).contains(QStringLiteral("borders")));
-        QVERIFY(!store_->partsOfTheme(QStringLiteral("modern")).contains(QStringLiteral("borders")));
         const auto authored = [&] { return store_->authoredSettings(); };
         // what wearing Gel draws
         store_->setActive(QStringLiteral("gel"));
@@ -2521,19 +2558,19 @@ private slots:
         for (const QString& k : palBefore.keys() + palAfter.keys()) {
             if (palBefore.value(k) == palAfter.value(k)) continue;
             const QString role = k.section(QLatin1Char('@'), 0, 0).section(QStringLiteral("::"), 0, 0);
-            QVERIFY2(k.contains(QStringLiteral("::edge")) || borderRoles().contains(role), qPrintable(k));
+            QVERIFY2(k.contains(QStringLiteral("::edge")) || borderRoles().contains(role)
+                     || role == QLatin1String("focusRing"), qPrintable(k));
         }
         QCOMPARE(colourOf("accent"), QColor(palBefore.value("accent").toString()).name(QColor::HexArgb));
         QCOMPARE(store_->editedParts(QStringLiteral("modern")).contains(QStringLiteral("borders")), true);
         store_->discard();
     }
-    // the menu offers Borders under Take for Gel, not for Modern
+    // the menu offers Borders under Take for Gel
     void tileMenuTakesBorders() {
         QQmlEngine engine;
         auto o = tileMenu(engine);
         QVERIFY(o);
         QVERIFY(call(o.get(), "under", QStringLiteral("gel"), QStringLiteral("Take")).contains(QStringLiteral("Borders")));
-        QVERIFY(!call(o.get(), "under", QStringLiteral("modern"), QStringLiteral("Take")).contains(QStringLiteral("Borders")));
         QVERIFY(act(o.get(), QStringLiteral("gel"), QStringLiteral("Take"), QStringLiteral("Borders")));
         QCOMPARE(live("borderSides").toBool(), true);
         QCOMPARE(store_->activeId(), QStringLiteral("modern"));
@@ -2578,7 +2615,7 @@ private slots:
         QCOMPARE(store_->authoredSetting(QStringLiteral("font")).toString(), QStringLiteral("Serif"));
         QCOMPARE(call(o.get(), "glyphs", QStringLiteral("modern")), (QStringList{"Font"}));
 
-        // a border edit marks Borders and Window; Borders alone goes back, listed though Modern has none
+        // a border edit marks Borders and Window; Borders alone goes back
         store_->setPaletteColor(QStringLiteral("accent"), QStringLiteral("#ff1188"));
         store_->setThemeSetting(QStringLiteral("windowBorderWidth"), 6);
         store_->setThemeSetting(QStringLiteral("windowRadius"), 11);
@@ -2588,7 +2625,7 @@ private slots:
         QCOMPARE(store_->authoredSetting(QStringLiteral("windowRadius")).toInt(), 11);
         QCOMPARE(colourOf("accent"), QStringLiteral("#ffff1188"));
         QCOMPARE(store_->authoredSetting(QStringLiteral("font")).toString(), QStringLiteral("Serif"));
-        QVERIFY(!call(o.get(), "labels", QStringLiteral("modern")).contains(QStringLiteral("Borders")));
+        QVERIFY(!call(o.get(), "glyphs", QStringLiteral("modern")).contains(QStringLiteral("Borders")));
 
         // the whole theme goes back, one undo step
         QVERIFY(act(o.get(), QStringLiteral("modern"), QString(), QStringLiteral("Revert")));

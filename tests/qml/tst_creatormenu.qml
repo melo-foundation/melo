@@ -20,14 +20,13 @@ Item {
     }
     QtObject {
         id: nav
-        property bool available: true
         property var opened: []
-        function openCreator(ref) { opened = opened.concat([ref.id + " " + ref.name]) }
+        function openCreator(ref) { opened = opened.concat([(ref.id || "video:" + ref.videoId) + " " + ref.name]) }
     }
 
     TestCase {
         name: "CreatorMenu"
-        function init() { store.subscribed = ({}); store.calls = []; store.learnt = []; nav.opened = []; nav.available = true }
+        function init() { store.subscribed = ({}); store.calls = []; store.learnt = []; nav.opened = [] }
         function labels(acts) { return acts.map((x) => x.label) }
 
         function test_no_channel_id_no_entries() {
@@ -79,9 +78,8 @@ Item {
             compare(store.calls, [])
         }
 
-        function test_several_artists_no_creator_view_no_panel() {
-            nav.available = false
-            compare(CM.creatorActs({ id: "v", channelId: a, artists: ["A", "B"], artistIds: [a, b] }, store, nav, () => {}), [])
+        function test_several_artists_no_panel_no_entry() {
+            compare(CM.creatorActs({ id: "v", channelId: a, artists: ["A", "B"], artistIds: [a, b] }, store, nav), [])
         }
 
         function test_an_artist_card_is_its_own_channel() {
@@ -89,9 +87,24 @@ Item {
                     ["Go to channel", "Subscribe"])
         }
 
-        function test_no_creator_view_yet_no_go_to() {
-            nav.available = false
-            compare(labels(CM.creatorActs({ id: "v", channelId: a, channel: "X" }, store, nav)), ["Subscribe"])
+        // a YouTube video whose result carried no channel id: Go to channel alone, which finds it
+        function test_video_without_channel_id_finds_it() {
+            for (const t of [{ id: "dQw4w9WgXcQ", title: "Song" },
+                             { id: "dQw4w9WgXcQ", channel: "Uploader" },
+                             { id: "dQw4w9WgXcQ", source: "youtube", channelId: "", channel: "Uploader" }]) {
+                nav.opened = []
+                const acts = CM.creatorActs(t, store, nav)
+                compare(labels(acts), ["Go to channel"])
+                verify(acts[0].rule === true)
+                acts[0].act()
+                compare(nav.opened, ["video:dQw4w9WgXcQ " + (t.channel || "")])
+            }
+            compare(store.calls, [])
+        }
+
+        function test_no_youtube_video_no_go_to() {
+            compare(CM.creatorActs({ id: "local-1", source: "local", channel: "X" }, store, nav), [])
+            compare(CM.creatorActs({ id: "dQw4w9WgXcQ", source: "soundcloud" }, store, nav), [])
         }
 
         function test_library_row_uses_the_channel_name() {

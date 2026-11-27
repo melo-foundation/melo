@@ -474,6 +474,7 @@ Item {
                     font { pixelSize: Theme.fs(11); family: Theme.fontFamily }
                 }
                 Skeleton {
+                    picture: artImg
                     id: art
                     visible: (r.rel || r.vid) && !view.compact
                     readonly property real side: r.rel ? Theme.sp(44) : GridUi.rowThumbW(r.width)
@@ -483,6 +484,7 @@ Item {
                     anchors.verticalCenter: parent.verticalCenter
                     shimmer: r.ph
                     Image {
+                        id: artImg
                         anchors.fill: parent
                         // not fetched while the page is hidden, kept once shown (see MediaTile)
                         property bool everShown: false
@@ -492,7 +494,7 @@ Item {
                         fillMode: Image.PreserveAspectCrop; asynchronous: true
                         sourceSize.width: GridUi.rowPx
                         opacity: status === Image.Ready ? 1 : 0
-                        Behavior on opacity { NumberAnimation { duration: 150 } }
+                        Behavior on opacity { enabled: Theme.fades; NumberAnimation { duration: 150 } }
                     }
                 }
                 Column {

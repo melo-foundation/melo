@@ -262,7 +262,7 @@ Rectangle {
                     smooth: true
                     source: modelData.icon
                     opacity: tbPluginMa.containsMouse ? 1 : 0.7
-                    Behavior on opacity { NumberAnimation { duration: 140 } }
+                    Behavior on opacity { enabled: Theme.fades; NumberAnimation { duration: 140 } }
                 }
                 MouseArea {
                     id: tbPluginMa

@@ -10,8 +10,15 @@ Item {
     property var np
     property real titleTop: height        // where the poster's own title starts
 
+    // npText "plate": the stripe solid, the window's own colour
+    Rectangle {
+        visible: Theme.npPlates
+        x: 0; y: stripe.y; width: root.width; height: stripe.height
+        color: Theme.window
+    }
     Rectangle {
         id: stripe
+        visible: !Theme.npPlates
         x: 0
         y: root.height * 0.22
         width: root.width

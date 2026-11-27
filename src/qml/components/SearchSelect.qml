@@ -141,6 +141,7 @@ Rectangle {
 
         InputField {
             id: filterBox
+            searchBox: true
             textInput: filterField
             restRole: "menu"; focusRole: "menu"; restEdge: "accent"; focusEdge: "accent"
             readonly property string shadow: popup.room > 0 ? "menu" : ""

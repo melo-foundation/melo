@@ -22,6 +22,12 @@ export function setUpFetch(env: NodeJS.ProcessEnv = process.env): boolean {
   }
 }
 
+/** The version of jsdom's undici, which every fetch goes through; "" when it will not load. */
+export function undiciVersion(): string {
+  try { return String(createRequire(createRequire(import.meta.url).resolve("jsdom"))("undici/package.json").version); }
+  catch { return ""; }
+}
+
 let kept: typeof fetch | null | undefined;
 /** A fetch whose connection stays open 2 minutes between requests, through the proxy when one is set.
  *  jsdom's undici fetch: its dispatchers are refused by Node's own fetch. Null when undici will not load. */

@@ -730,7 +730,7 @@ HostedView {
                             anchors.fill: parent; radius: chipItem.radius
                             opacity: chipItem.placeholder ? 1 : 0
                             visible: opacity > 0
-                            Behavior on opacity { NumberAnimation { duration: 180 } }
+                            Behavior on opacity { enabled: Theme.fades; NumberAnimation { duration: 180 } }
                         }
                         MouseArea { id: chMa; anchors.fill: parent; hoverEnabled: true
                                     onClicked: view.chipClick({ text: chipItem.text, token: chipItem.token,
@@ -827,7 +827,7 @@ HostedView {
         // pooled). Each delegate's onReused resets what the remove transition left.
         reuseItems: true
         cacheBuffer: 400
-        remove: Transition { NumberAnimation { property: "opacity"; to: 0; duration: 150 } }
+        remove: Transition { enabled: Theme.fades; NumberAnimation { property: "opacity"; to: 0; duration: 150 } }
         add: AddFade { enabled: view.loadedOnce }
 
         readonly property bool compact: view.layout === "compact"
@@ -850,6 +850,7 @@ HostedView {
             readonly property string themeScope: "row"
             radius: (Theme.radii.row < 0 ? height / 2 : Theme.radii.row)
             readonly property bool sel: view.isPlaying(model.vid)
+            HoverMark { on: rma.containsMouse }
             role: sel ? (rma.containsMouse ? "selectedHover" : "selected") : rma.containsMouse ? (rma.pressed ? "hoverPress" : "hover") : ""
             borderWidth: Theme.stateEdges ? 1 : 0
             borderRole: Theme.stateEdges ? Theme.stateEdgeOf(role, rrow) : ""
@@ -879,12 +880,13 @@ HostedView {
                 spacing: recList.compact ? 8 : 10
 
                 Skeleton {
+                    picture: rrowImg
                     visible: !recList.compact
                     width: GridUi.rowThumbW(parent.width)
                     height: Math.round(width * 9 / 16); radius: Theme.radii.small
                     anchors.verticalCenter: parent.verticalCenter
                     shimmer: rrow.model.placeholder === true
-                    Image { anchors.fill: parent
+                    Image { id: rrowImg; anchors.fill: parent
                             // see MediaTile: not fetched while the page is hidden, and
                             // kept once it has been shown
                             property bool everShown: false
@@ -896,7 +898,7 @@ HostedView {
                             // blanks on every drag step. 180 is a quarter of a ~720px
                             // source, which libjpeg scales during decode.
                             sourceSize.width: GridUi.rowPx
-                            opacity: status === Image.Ready ? 1 : 0; Behavior on opacity { NumberAnimation { duration: 150 } } }
+                            opacity: status === Image.Ready ? 1 : 0; Behavior on opacity { enabled: Theme.fades; NumberAnimation { duration: 150 } } }
                 }
                 Column {
                     visible: !recList.compact
@@ -1019,7 +1021,7 @@ HostedView {
         onHeightChanged: { toTop(); Qt.callLater(view.maybeFillViewport) }
         reuseItems: true
         cacheBuffer: 400
-        remove: Transition { NumberAnimation { property: "opacity"; to: 0; duration: 150 } }
+        remove: Transition { enabled: Theme.fades; NumberAnimation { property: "opacity"; to: 0; duration: 150 } }
         add: AddFade { enabled: view.loadedOnce }
 
         // text block is a fixed 144px design transform-scaled with the tile
@@ -1170,6 +1172,7 @@ HostedView {
                                 readonly property string themeScope: "row"
                                 radius: (Theme.radii.row < 0 ? height / 2 : Theme.radii.row)
                                 readonly property bool sel: (song || episode) && view.isPlaying(modelData.videoId)
+                                HoverMark { on: sMa.containsMouse && !ph }
                                 role: sel ? (sMa.containsMouse ? "selectedHover" : "selected") : !ph && sMa.containsMouse ? (sMa.pressed ? "hoverPress" : "hover") : ""
                                 borderWidth: Theme.stateEdges ? 1 : 0
                                 borderRole: Theme.stateEdges ? Theme.stateEdgeOf(role, sRow) : ""
@@ -1202,7 +1205,7 @@ HostedView {
                                             source: sRow.ph ? "" : GridUi.art(sRow.modelData.thumbnail)
                                             fillMode: Image.PreserveAspectCrop; asynchronous: true
                                             sourceSize.width: sRow.song ? 96 : GridUi.rowPx
-                                            opacity: status === Image.Ready ? 1 : 0; Behavior on opacity { NumberAnimation { duration: 150 } } }
+                                            opacity: status === Image.Ready ? 1 : 0; Behavior on opacity { enabled: Theme.fades; NumberAnimation { duration: 150 } } }
                                     // an episode's played part, along the picture's foot
                                     Rectangle { objectName: "episodeProgress"; visible: sRow.episode && (sRow.modelData.progress || 0) > 0
                                                 anchors.left: parent.left; anchors.bottom: parent.bottom
@@ -1314,6 +1317,7 @@ HostedView {
                                 function ins(name, side) { return (Theme.ts, Theme.cardInset(name, side) * unit) }
                                 readonly property real artIn: ins("cardArt", "left")
                                 Skeleton {
+                                    picture: pThumbImg
                                     id: pThumb
                                     visible: pCard.notice.length === 0
                                     x: pCard.ins("cardArt", "left")
@@ -1324,7 +1328,7 @@ HostedView {
                                           : pCard.artIn > 0 ? Theme.radii.small : pCard.radius
                                     bottomRadius: pCard.artIn > 0 ? radius : 0
                                     shimmer: pCard.ph
-                                    Image { anchors.fill: parent
+                                    Image { id: pThumbImg; anchors.fill: parent
                                             // see MediaTile: not fetched while the page is hidden, and
                                             // kept once it has been shown
                                             property bool everShown: false
@@ -1333,7 +1337,7 @@ HostedView {
                                             source: !(visible || everShown) ? "" : GridUi.art(pCard.modelData.thumbnail)
                                             fillMode: Image.PreserveAspectCrop; asynchronous: true
                                             sourceSize.width: GridUi.rowPx
-                                            opacity: status === Image.Ready ? 1 : 0; Behavior on opacity { NumberAnimation { duration: 150 } } }
+                                            opacity: status === Image.Ready ? 1 : 0; Behavior on opacity { enabled: Theme.fades; NumberAnimation { duration: 150 } } }
                                 }
                                 // same fixed-design scaled text block as the rec grid
                                 Item {

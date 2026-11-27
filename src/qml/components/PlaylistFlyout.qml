@@ -150,6 +150,7 @@ Window {
             spacing: Theme.gap(4)
 
             InputField {
+                searchBox: true
                 textInput: filterField
                 readonly property string themeScope: "flyout.filter"
                 readonly property string themeLabel: "Filter field"

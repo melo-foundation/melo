@@ -3313,6 +3313,19 @@ static QString transparencyIn(const QJsonObject& theme, const QVariantMap& picks
 }
 // the ui transparency keys a pick clears and Custom compares
 static QStringList uiTransparencyKeys() { return ThemePresets::transparencyKeys(); }
+// an option's worn value: yours, else the theme's default, else its first
+static QJsonObject optionValueIn(const QJsonObject& option, const QJsonObject& theme, const QVariantMap& picks) {
+    const QJsonArray values = option.value(QStringLiteral("values")).toArray();
+    const QString id = option.value(QStringLiteral("id")).toString();
+    for (const QString& v : {picks.value(QStringLiteral("options")).toMap().value(id).toString(),
+                             ThemePresets::defaults(theme).value(QStringLiteral("options")).toObject().value(id).toString()})
+        for (const QJsonValue& x : values)
+            if (!v.isEmpty() && x.toObject().value(QStringLiteral("id")).toString() == v) return x.toObject();
+    return values.isEmpty() ? QJsonObject{} : values.first().toObject();
+}
+static QJsonArray themeOptionsOf(const QJsonObject& theme) {
+    return theme.value(QStringLiteral("presets")).toObject().value(QStringLiteral("options")).toArray();
+}
 
 QString ThemeStore::colourMode() const {
     const QString m = settings_->uiGet(QStringLiteral("colourMode"), QStringLiteral("auto")).toString();
@@ -3391,6 +3404,8 @@ QString ThemeStore::wornKey() const {
     const QJsonValue adv = presetEdits().value(wornColour()).toObject().value(QStringLiteral("advanced"));
     return QStringList{activeId_, QString::number(themesGen_), colourMode(), wornKind(), lightPick(), darkPick(),
                        wornColour(), wornTransparency(), effectsOn() ? QStringLiteral("1") : QStringLiteral("0"),
+                       QString::fromUtf8(QJsonDocument(QJsonObject::fromVariantMap(
+                           picksOf(settings_, activeId_).value(QStringLiteral("options")).toMap())).toJson(QJsonDocument::Compact)),
                        effectsForced_ ? QStringLiteral("1") : QStringLiteral("0"),
                        adv.isArray() ? QString::fromUtf8(QJsonDocument(adv.toArray()).toJson(QJsonDocument::Compact))
                                      : QString()}
@@ -3411,6 +3426,17 @@ QJsonObject ThemeStore::wornTheme() const {
                                                                            : cp.value(QStringLiteral("advanced")).toArray();
         t = ThemePresets::withAdvanced(t, adv, tid, wornKind(), merged(defaults_, wornBaseSettings()), effectsOn());
     }
+    // then each option's worn value, its `set` and `remove` as one advanced entry
+    QJsonArray picked;
+    const QVariantMap picks = picksOf(settings_, activeId_);
+    for (const QJsonValue& o : themeOptionsOf(t)) {
+        QJsonObject e = optionValueIn(o.toObject(), t, picks);
+        e.remove(QStringLiteral("id"));
+        e.remove(QStringLiteral("name"));
+        if (!e.isEmpty()) picked.append(e);
+    }
+    if (!picked.isEmpty())
+        t = ThemePresets::withAdvanced(t, picked, tid, wornKind(), merged(defaults_, wornBaseSettings()), effectsOn());
     wornAt_ = key;
     wornCache_ = t;
     return t;
@@ -3512,6 +3538,38 @@ QVariantList ThemeStore::transparencyPresets() const {
                            {"builtIn", theme.value("builtIn").toBool()
                                            && !userPreset(QStringLiteral("transparency"), v.toObject().value("id").toString())}};
     return out;
+}
+
+QVariantList ThemeStore::themeOptions() const {
+    const QJsonObject theme = findTheme(activeId_);
+    const QVariantMap picks = picksOf(settings_, activeId_);
+    QVariantList out;
+    for (const QJsonValue& v : themeOptionsOf(theme)) {
+        const QJsonObject o = v.toObject();
+        QVariantList values;
+        for (const QJsonValue& x : o.value(QStringLiteral("values")).toArray())
+            values << QVariantMap{{"value", x.toObject().value("id").toString()}, {"label", x.toObject().value("name").toString()}};
+        out << QVariantMap{{"id", o.value("id").toString()}, {"name", o.value("name").toString()}, {"values", values},
+                           {"value", optionValueIn(o, theme, picks).value("id").toString()}};
+    }
+    return out;
+}
+void ThemeStore::pickOption(const QString& option, const QString& value) {
+    bool known = false;
+    for (const QJsonValue& v : themeOptionsOf(findTheme(activeId_)))
+        if (v.toObject().value("id").toString() == option)
+            for (const QJsonValue& x : v.toObject().value("values").toArray())
+                known = known || x.toObject().value("id").toString() == value;
+    if (!known) return;
+    EditStep step(this);
+    QVariantMap all = settings_->uiGet(QStringLiteral("themePresets"), QVariantMap{}).toMap();
+    QVariantMap mine = all.value(activeId_).toMap();
+    QVariantMap options = mine.value(QStringLiteral("options")).toMap();
+    if (options.value(option).toString() == value) return;
+    options[option] = value;
+    mine[QStringLiteral("options")] = options;
+    all[activeId_] = mine;
+    settings_->uiApply(QVariantMap{{QStringLiteral("themePresets"), all}}, {});   // rewears via changed()
 }
 
 // the theme offers Light and Dark rows: then each keeps its own Custom

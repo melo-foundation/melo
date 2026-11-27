@@ -15,10 +15,10 @@
     "header", "pageCorners", "windowBorderFit", "headerGroup",
     "borderSides", "borderLeft", "borderTop", "borderRight", "borderBottom", "borderOuterWidth", "borderInnerWidth", "borderSoftOuter", "borderSoftInner", "borderSoftBands", "borderSoftCurve", "borderTitle", "borderTitleRim", "borderTitleFade", "windowShape", "windowFrame", "borderMaximized", "windowRadiusBottom",
     "background",
-    "viewTabs", "chips", "pageTabs", "toggles", "tabGap", "tabSeparator", "chipSeparator", "tabActiveWeight", "pageTabGap", "tabHeight", "tabTrackPad", "rowEdge", "rowEdgeWidth", "tabPad", "pageHeaderHeight", "buttonGap", "homeTitle", "cardGap", "edgeMerge", "artTone", "badgePlace", "pageHeaderRule", "inputSelects", "inputFocus", "buttonHeight", "iconButtonSize", "titleButtonSize", "glyphSize", "buttonPress",
+    "viewTabs", "chips", "pageTabs", "toggles", "tabGap", "tabSeparator", "chipSeparator", "tabActiveWeight", "pageTabGap", "tabHeight", "tabTrackPad", "rowEdge", "rowEdgeWidth", "tabPad", "pageHeaderHeight", "buttonGap", "homeTitle", "cardGap", "edgeMerge", "artTone", "artDark", "artLight", "badgePlace", "pageHeaderRule", "inputSelects", "inputFocus", "buttonHeight", "iconButtonSize", "titleButtonSize", "glyphSize", "buttonPress",
     "sliderTrackHeight", "sliderKnobSize", "sliderKnobShape", "sliderKnobAspect", "sliderTrackShape", "volumeTrackHeight", "volumeKnobSize", "volumeKnobAspect", "volumeKnobShape", "volumeTrackShape", "volumeKnobInset", "sliderKnobInset", "scrollbars", "scrollbarGrip", "scrollbarWidth", "skeletonStyle", "scrubberShape", "scrubberHover", "scrubberKnobSize", "scrubberKnobShape", "scrubberKnobAspect", "scrubberKnobInset", "toggleWidth", "toggleHeight", "toggleKnobShape", "toggleStyle", "checkboxRadius", "checkboxBorder", "checkWeight",
     "toggleTrackHeight", "toggleKnobSize", "menuRowHeight", "selectedWeight", "tabLineHeight", "tabLineInset", "tabLineRadius",
-    "titleButtons", "windowButtons", "windowButtonWords", "toolButtons", "transportButtons", "pageActions", "lockStyle", "lockPlace", "popupFrame", "cardArtCorners", "insets",
+    "titleButtons", "windowButtons", "windowButtonWords", "toolButtons", "transportButtons", "pageActions", "pushButtons", "selects", "menuRows", "searchFields", "npText", "hoverStyle", "hoverMarker", "toastFade", "volumeToast", "avatarShape", "channelEdge", "headingRule", "newMark", "spinner", "lockStyle", "lockPlace", "popupFrame", "cardArtCorners", "insets",
     "focusRingWidth", "focusRingOffset",
     "glyphs",
     "barMain", "barNp", "barMini", "barTransition", "barSwapMs",
@@ -28,9 +28,9 @@
 
 // appearance keys a built-in leaves unset: their defaults live in Theme.qml (the startup
 // part: melo's own splash and sound), so a theme without them keeps its tile key
-[[maybe_unused]] static const char* kUnsetKeys[] = { "radii", "motion", "typeRamp", "tabularFigures", "inputFocus", "focusRingWidth", "focusRingOffset", "splash", "startSound", "pageActions", "toggleTrackHeight", "toggleKnobSize", "menuRowHeight", "selectedWeight", "tabLineHeight", "tabLineInset", "tabLineRadius",
+[[maybe_unused]] static const char* kUnsetKeys[] = { "radii", "motion", "typeRamp", "tabularFigures", "inputFocus", "focusRingWidth", "focusRingOffset", "splash", "startSound", "pageActions", "pushButtons", "selects", "menuRows", "searchFields", "npText", "hoverStyle", "hoverMarker", "toastFade", "volumeToast", "avatarShape", "channelEdge", "headingRule", "newMark", "spinner", "toggleTrackHeight", "toggleKnobSize", "menuRowHeight", "selectedWeight", "tabLineHeight", "tabLineInset", "tabLineRadius",
                                                     "tabSeparator", "chipSeparator", "tabActiveWeight", "windowButtons", "windowButtonWords",
-                                                    "homeTitle", "cardGap", "edgeMerge", "artTone", "badgePlace", "pageHeaderRule" };
+                                                    "homeTitle", "cardGap", "edgeMerge", "artTone", "artDark", "artLight", "badgePlace", "pageHeaderRule" };
 
 // The parts of a look. Every key in kAppearanceKeys belongs to exactly one
 // part, and the palette is another, so applying one part leaves the others
@@ -55,9 +55,9 @@
 // How a strip draws its selected one: the header's view tabs, the chips
 // on the home and library pages, the page tabs of the settings window and
 // the queue panel. Each takes filled, pill or underline.
-[[maybe_unused]] static const char* kControlsKeys[] = { "viewTabs", "chips", "pageTabs", "toggles", "tabGap", "tabSeparator", "chipSeparator", "tabActiveWeight", "pageTabGap", "tabHeight", "tabTrackPad", "rowEdge", "rowEdgeWidth", "tabPad", "pageHeaderHeight", "buttonGap", "homeTitle", "cardGap", "edgeMerge", "artTone", "badgePlace", "pageHeaderRule",
+[[maybe_unused]] static const char* kControlsKeys[] = { "viewTabs", "chips", "pageTabs", "toggles", "tabGap", "tabSeparator", "chipSeparator", "tabActiveWeight", "pageTabGap", "tabHeight", "tabTrackPad", "rowEdge", "rowEdgeWidth", "tabPad", "pageHeaderHeight", "buttonGap", "homeTitle", "cardGap", "edgeMerge", "artTone", "artDark", "artLight", "badgePlace", "pageHeaderRule",
                                       "inputSelects", "inputFocus", "buttonPress", "cardArtCorners", "buttonHeight", "iconButtonSize", "titleButtonSize", "glyphSize", "titleButtons", "windowButtons", "windowButtonWords", "toolButtons",
-                                      "transportButtons", "pageActions", "lockStyle", "lockPlace", "popupFrame", "sliderTrackHeight", "sliderKnobSize", "sliderKnobShape", "sliderKnobAspect", "volumeTrackHeight", "volumeKnobSize", "volumeKnobAspect", "volumeKnobShape", "volumeTrackShape", "volumeKnobInset",
+                                      "transportButtons", "pageActions", "pushButtons", "selects", "menuRows", "searchFields", "npText", "hoverStyle", "hoverMarker", "toastFade", "volumeToast", "avatarShape", "channelEdge", "headingRule", "newMark", "spinner", "lockStyle", "lockPlace", "popupFrame", "sliderTrackHeight", "sliderKnobSize", "sliderKnobShape", "sliderKnobAspect", "volumeTrackHeight", "volumeKnobSize", "volumeKnobAspect", "volumeKnobShape", "volumeTrackShape", "volumeKnobInset",
                                       "sliderTrackShape", "sliderKnobInset", "scrollbars", "scrollbarGrip", "scrollbarWidth", "skeletonStyle", "scrubberShape", "scrubberHover", "scrubberKnobSize", "scrubberKnobShape", "scrubberKnobAspect", "scrubberKnobInset", "toggleWidth", "toggleHeight", "toggleKnobShape", "toggleStyle", "checkboxRadius", "checkboxBorder", "checkWeight", "focusRingWidth", "focusRingOffset", "motion", "toggleTrackHeight", "toggleKnobSize", "menuRowHeight", "selectedWeight", "tabLineHeight", "tabLineInset", "tabLineRadius" };
 // How far in a surface's content sits from its edge, per structure, four
 // sides each: `insets` is an object keyed by structure, with the defaults in

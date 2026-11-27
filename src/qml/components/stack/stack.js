@@ -43,6 +43,14 @@ function spec(doc, scale, boxScale) {
     return { width: size(d.width, box), height: size(d.height, box), weight: w > 0 ? w : 1,
              maxW: num(d.maxW, 0) > 0 ? scale(Number(d.maxW)) : Infinity,
              maxH: num(d.maxH, 0) > 0 ? scale(Number(d.maxH)) : Infinity,
+             // a fill or fit child's least length; a shrink child's floor before drops after shrinkOrder
+             minW: num(d.minW, 0) > 0 ? scale(Number(d.minW)) : 0,
+             minH: num(d.minH, 0) > 0 ? scale(Number(d.minH)) : 0,
+             dropOrder: num(d.dropOrder, 0) > 0 ? Number(d.dropOrder) : 0,
+             // 1 or more: this shrink child gives up room down to its min before drops at or above this order
+             shrinkOrder: num(d.shrinkOrder, 0) > 0 ? Number(d.shrinkOrder) : 0,
+             // drawn only once its run has dropped this order
+             replaces: num(d.replaces, 0) > 0 ? Number(d.replaces) : 0,
              // null: the parent's gap; either may be negative, an overlap
              gapBefore: num(d.gapBefore, null) === null ? null : scale(Number(d.gapBefore)),
              gapAfter: scale(num(d.gapAfter, 0)),
@@ -90,10 +98,10 @@ function pairBoxes(olds, news) {
 
 function axes(b) {
     return b.dir === "across"
-        ? { len: "width", cross: "height", max: "maxW", maxX: "maxH", fit: "fitW", fitX: "fitH",
+        ? { len: "width", cross: "height", max: "maxW", min: "minW", maxX: "maxH", fit: "fitW", fitX: "fitH",
             lead: b.padLeft, trail: b.padRight, xLead: b.padTop, xTrail: b.padBottom,
             kLead: b.keepLeft, kTrail: b.keepRight, kxLead: b.keepTop, kxTrail: b.keepBottom }
-        : { len: "height", cross: "width", max: "maxH", maxX: "maxW", fit: "fitH", fitX: "fitW",
+        : { len: "height", cross: "width", max: "maxH", min: "minH", maxX: "maxW", fit: "fitH", fitX: "fitW",
             lead: b.padTop, trail: b.padBottom, xLead: b.padLeft, xTrail: b.padRight,
             kLead: b.keepTop, kTrail: b.keepBottom, kxLead: b.keepLeft, kxTrail: b.keepRight }
 }
@@ -101,9 +109,23 @@ function axes(b) {
 function natural(k, ax) {
     if (k.leaving) return 0
     const s = k.spec[ax.len]
-    return Math.min(s === "fit" || s === "fill" ? k[ax.fit] : s, k.spec[ax.max])
+    const base = s === "fit" ? (!k.spec.shrink && k.spec[ax.min] > 0 ? Math.max(k[ax.fit], k.spec[ax.min]) : k[ax.fit])
+               : s === "fill" ? k[ax.fit] : s
+    return Math.min(base, k.spec[ax.max])
 }
 function fills(k, ax) { return !k.leaving && k.spec[ax.len] === "fill" }
+// the least a shrink child gives down to before later drops run (never wider than its natural size)
+function shrinkFloor(k, ax) {
+    const n = natural(k, ax)
+    return k.spec[ax.min] > 0 ? Math.min(n, k.spec[ax.min]) : 0
+}
+// along dir as its run counts it: a fill child its least length; a shrink child in play its floor
+function counted(k, ax, shrinkAt) {
+    if (fills(k, ax)) return Math.min(k.spec[ax.min], k.spec[ax.max])
+    if (shrinkAt > 0 && k.spec.shrink && k.spec.shrinkOrder > 0 && k.spec.shrinkOrder <= shrinkAt)
+        return shrinkFloor(k, ax)
+    return natural(k, ax)
+}
 // laid by the run: shown, in the flow, with a length or a share of one
 function inRun(k, ax) {
     return k.shown && k.spec.reach !== "bottom" && (k.leaving || fills(k, ax) || natural(k, ax) > 0)
@@ -115,25 +137,26 @@ function before(k, b) { return k.leaving ? 0 : k.spec.gapBefore !== null ? k.spe
 function edge(k) { return k.leaving ? 0 : k.spec.gapBefore !== null ? k.spec.gapBefore : 0 }
 function after(k) { return k.leaving ? 0 : k.spec.gapAfter }
 
-function total(b, run, ax, noEdge) {
+function total(b, run, ax, noEdge, shrinkAt) {
     let t = 0
-    run.forEach((k, i) => { t += (fills(k, ax) ? 0 : natural(k, ax)) + after(k)
+    run.forEach((k, i) => { t += counted(k, ax, shrinkAt) + after(k)
                                  + (i > 0 ? before(k, b) : (noEdge ? 0 : edge(k))) })
     return t
 }
 // lay a run from p0 into avail, fill children sharing the leftover by weight;
 // one over its max takes the max and the rest is shared again
 function layRun(b, run, ax, p0, avail, noEdge, at) {
-    let fixed = 0, weights = 0
-    run.forEach(k => { if (fills(k, ax)) weights += k.spec.weight; else fixed += natural(k, ax) })
-    let room = Math.max(0, avail - fixed - (total(b, run, ax, noEdge) - fixed))
-    const share = new Map()
     let open = run.filter(k => fills(k, ax))
+    // the room left past the rest, the fill children's least lengths given back
+    let room = Math.max(0, avail - total(b, run, ax, noEdge) + open.reduce((a, k) => a + counted(k, ax), 0))
+    const share = new Map()
     while (open.length) {
         const sum = open.reduce((a, k) => a + k.spec.weight, 0)
-        const over = open.filter(k => room * k.spec.weight / sum > k.spec[ax.max])
+        // one under its least length takes it, then one over its max takes the max; the rest is shared again
+        const under = open.filter(k => room * k.spec.weight / sum < counted(k, ax))
+        const over = under.length ? under : open.filter(k => room * k.spec.weight / sum > k.spec[ax.max])
         if (!over.length) { open.forEach(k => share.set(k, room * k.spec.weight / sum)); break }
-        over.forEach(k => { share.set(k, k.spec[ax.max]); room -= k.spec[ax.max] })
+        over.forEach(k => { const l = under.length ? counted(k, ax) : k.spec[ax.max]; share.set(k, l); room = Math.max(0, room - l) })
         open = open.filter(k => over.indexOf(k) < 0)
     }
     let p = p0
@@ -143,6 +166,41 @@ function layRun(b, run, ax, p0, avail, noEdge, at) {
         at.set(k, { pos: p, len: l })
         p += l + after(k)
     })
+}
+
+// How far a run overflows its room, past each side of a centred child: 0 or less fits
+function overflow(b, run, ax, inner, shrinkAt) {
+    const ci = b.dir === "across" ? run.findIndex(k => k.spec.centre && !k.leaving) : -1
+    if (ci < 0) return total(b, run, ax, false, shrinkAt) - inner
+    const c = run[ci], cl = natural(c, ax)
+    const cp = cl > inner ? (inner - cl) / 2
+             : Math.max(0, Math.min((inner + ax.kLead + ax.kTrail - cl) / 2 - ax.kLead, inner - cl))
+    const left = run.slice(0, ci), right = run.slice(ci + 1)
+    let o = cl - inner
+    if (left.length) o = Math.max(o, total(b, left, ax, false, shrinkAt) - (cp - before(c, b)))
+    if (right.length) o = Math.max(o, total(b, right, ax, true, shrinkAt) - (inner - (cp + cl + after(c) + before(right[0], b))))
+    return o
+}
+
+// Which children `dropOrder` hides: while the run overflows, the lowest order left goes,
+// one order at a time, equal orders together; a `shrinkOrder` child gives up room down to
+// its floor before drops at or above its order run; a `replaces: n` child is hidden until
+// order n goes, then stands in its place. kids as lay's, `shown` before any drop -> [bool]
+function drops(b, kids, W, H) {
+    const ax = axes(b)
+    const inner = Math.max(0, (b.dir === "across" ? W : H) - ax.lead - ax.trail)
+    const out = kids.map(() => false)
+    const can = k => k.shown && !k.leaving && k.spec.dropOrder > 0 && k.spec.reach !== "bottom"
+    const orders = kids.filter(can).map(k => k.spec.dropOrder).filter((o, i, a) => a.indexOf(o) === i).sort((x, y) => x - y)
+    kids.forEach((k, i) => { if (k.spec.replaces > 0) out[i] = true })
+    for (const o of orders) {
+        if (overflow(b, kids.filter((k, i) => !out[i] && inRun(k, ax)), ax, inner, o) <= 0.5) break
+        kids.forEach((k, i) => {
+            if (can(k) && k.spec.dropOrder === o) out[i] = true
+            else if (k.spec.replaces === o && !(k.spec.dropOrder > 0 && k.spec.dropOrder <= o)) out[i] = false
+        })
+    }
+    return out
 }
 
 // kids[i] = { spec, fitW, fitH, shown, leaving, box } -> [{ x, y, w, h, out }];
@@ -233,7 +291,7 @@ function fit(b, kids, caps) {
     let measured = 0, cross = 0
     run.forEach(k => {
         if (k.leaving) return
-        measured += fills(k, ax) ? 0 : natural(k, ax)
+        measured += counted(k, ax)
         const s = k.spec[ax.cross]
         cross = Math.max(cross, Math.min(s === "fit" || s === "fill" ? k[ax.fitX] : s, k.spec[ax.maxX]))
     })

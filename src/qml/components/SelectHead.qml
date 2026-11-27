@@ -21,7 +21,9 @@ Item {
     readonly property int shift: Theme.pressShift(ma.pressed)
     signal clicked()
 
-    implicitWidth: lbl.implicitWidth + pad + 18
+    // a link word and its ▾, no box (Theme.selects "word")
+    readonly property bool word: Theme.wordSelects
+    implicitWidth: word ? lbl.implicitWidth + caret.implicitWidth + 4 : lbl.implicitWidth + pad + 18
     implicitHeight: Theme.btnH
 
     onActiveFocusChanged: if (activeFocus && Theme.focusRingOn && FocusRings.byKeys(typeof UiActivity !== "undefined" ? UiActivity : null)) FocusRings.sync(selFace, () => root.activeFocus, () => selFace.radius)
@@ -29,6 +31,7 @@ Item {
         id: selFace
         objectName: "selFace"
         anchors.fill: parent
+        visible: !root.word
         radius: (Theme.radii.button < 0 ? height / 2 : Theme.radii.button)
         role: Theme.faceOf("select", root.hovered, root.pressed, root.open, !root.enabled, root.activeFocus)
         borderWidth: 1
@@ -37,19 +40,19 @@ Item {
     InkText {
         id: lbl
         objectName: "selLabel"
-        anchors { left: parent.left; leftMargin: root.pad + root.shift
+        anchors { left: root.word ? undefined : parent.left; leftMargin: root.word ? 0 : root.pad + root.shift
                   right: caret.left; rightMargin: 4
-                  verticalCenter: parent.verticalCenter; verticalCenterOffset: root.shift }
+                  verticalCenter: parent.verticalCenter; verticalCenterOffset: root.word ? 0 : root.shift }
         // disabled drops to the theme's off-control ink, not item opacity
-        text: root.label; ink: root.enabled ? Theme.btnInk(root.ink, !Theme.inputSelects) : "controlOff"
+        text: root.label; ink: !root.enabled ? "controlOff" : root.word ? "link" : Theme.btnInk(root.ink, !Theme.inputSelects)
         elide: Text.ElideRight
         font { pixelSize: Theme.fs(11); family: Theme.fontFamily }
     }
     InkText {
         id: caret
-        anchors { right: parent.right; rightMargin: 6 - root.shift
-                  verticalCenter: parent.verticalCenter; verticalCenterOffset: root.shift }
-        text: "▾"; ink: !root.enabled ? "controlOff" : Theme.buttonInked && !Theme.inputSelects ? "textDimOnButton" : "textFaint"; font { pixelSize: Theme.fs(9) }
+        anchors { right: parent.right; rightMargin: root.word ? 0 : 6 - root.shift
+                  verticalCenter: parent.verticalCenter; verticalCenterOffset: root.word ? 0 : root.shift }
+        text: "▾"; ink: !root.enabled ? "controlOff" : root.word ? "text" : Theme.buttonInked && !Theme.inputSelects ? "textDimOnButton" : "textFaint"; font { pixelSize: Theme.fs(9) }
     }
     MouseArea { id: ma; anchors.fill: parent; hoverEnabled: true; onClicked: root.clicked() }
 }

@@ -116,6 +116,10 @@ Flickable {
                      current: yp.item && (yp.item.justify === "centre" || yp.item.justify === "end") ? yp.item.justify : "start"
                      options: [ { v: "start", l: "Start" }, { v: "centre", l: "Centre" }, { v: "end", l: "End" } ]
                      map: (v) => v === "start" ? undefined : v }
+        KnobChoice { visible: yp.box; arranger: yp.arranger; label: "Fold"; key: "fold"
+                     current: yp.item && yp.item.fold === "clip" ? "clip" : "squeeze"
+                     options: [ { v: "squeeze", l: "Squeeze" }, { v: "clip", l: "Clip" } ]
+                     map: (v) => v === "squeeze" ? undefined : v }
         KnobNum { visible: yp.box && !!yp.item && yp.item.justify === "centre"; arranger: yp.arranger; label: "Offset"; key: "offset"; lo: -16; hi: 16
                   value: yp.px("offset", 0); write: (k, v) => yp.arranger.setKnob(k, v === 0 ? undefined : v) }
         KnobNum { visible: yp.box; arranger: yp.arranger; label: "Padding"; key: "pad"; lo: 0; hi: 32; value: yp.px("pad", 0)
@@ -189,6 +193,10 @@ Flickable {
                   value: yp.px("gapAfter", 0); write: (k, v) => yp.arranger.setKnob(k, v === 0 ? undefined : v) }
         KnobNum { visible: yp.item !== null && !yp.isRoot; arranger: yp.arranger; label: "Hide under"; key: "hideUnder"; lo: 0; hi: 1200
                   value: yp.px("hideUnder", 0); write: (k, v) => yp.arranger.setKnob(k, v > 0 ? v : undefined) }
+        KnobNum { visible: yp.item !== null && !yp.isRoot; arranger: yp.arranger; label: "Drop order"; key: "dropOrder"; lo: 0; hi: 9
+                  value: yp.px("dropOrder", 0); write: (k, v) => yp.arranger.setKnob(k, v > 0 ? v : undefined) }
+        KnobNum { visible: yp.item !== null && !yp.isRoot; arranger: yp.arranger; label: "Replaces order"; key: "replaces"; lo: 0; hi: 9
+                  value: yp.px("replaces", 0); write: (k, v) => yp.arranger.setKnob(k, v > 0 ? v : undefined) }
 
         // More: a stack's sides, an item's place in its stack
         Item {
@@ -215,6 +223,15 @@ Flickable {
                           lo: 0; hi: 32; value: yp.px(modelData.k, yp.px("pad", 0)) }
             }
             KnobSize { visible: yp.item !== null && !yp.isRoot; arranger: yp.arranger; label: "Cross"; key: yp.crossKey; tag: "cross" }
+            KnobChoice { visible: yp.item !== null && !yp.isRoot && yp.item[yp.sizeKey] !== "fill"; arranger: yp.arranger; label: "Shrink"; key: "shrink"
+                         current: yp.item ? yp.item.shrink === true : false; options: yp.onOff; map: (v) => v ? true : undefined }
+            KnobNum { visible: yp.item !== null && !yp.isRoot && yp.item.shrink === true; arranger: yp.arranger
+                      label: "Shrink order"; key: "shrinkOrder"; lo: 0; hi: 9
+                      value: yp.px("shrinkOrder", 0); write: (k, v) => yp.arranger.setKnob(k, v > 0 ? v : undefined) }
+            KnobNum { visible: yp.item !== null && !yp.isRoot && (typeof yp.item[yp.sizeKey] !== "number" || yp.item.shrink === true); arranger: yp.arranger
+                      label: yp.parentDir === "down" ? "Min height" : "Min width"; key: yp.parentDir === "down" ? "minH" : "minW"; tag: "minLength"
+                      lo: 0; hi: 400; step: 2; value: yp.px(yp.parentDir === "down" ? "minH" : "minW", 0)
+                      write: (k, v) => yp.arranger.setKnob(k, v > 0 ? v : undefined) }
             // a child of the bar: Sides runs it to the bar's sides, only down a down bar
             KnobChoice { visible: yp.path !== null && yp.path.length === 1; arranger: yp.arranger; label: "Edge"; key: "reach"
                          current: yp.item && (yp.item.reach === "sides" || yp.item.reach === "bottom") ? yp.item.reach : ""
@@ -228,6 +245,8 @@ Flickable {
                       write: (k, v) => yp.arranger.setKnob(k, v === 0 ? undefined : v) }
             KnobChoice { visible: yp.type === "title"; arranger: yp.arranger; label: "Skeleton"; key: "skeleton"
                          current: yp.item ? yp.item.skeleton !== false : true; options: yp.onOff; map: (v) => v ? undefined : false }
+            KnobChoice { visible: yp.type === "title"; arranger: yp.arranger; label: "Hug text"; key: "hug"
+                         current: yp.item ? yp.item.hug === true : false; options: yp.onOff; map: (v) => v ? true : undefined }
             Repeater {
                 model: [ { k: "insetTop", l: "Inset top" }, { k: "insetRight", l: "Inset right" }, { k: "insetBottom", l: "Inset bottom" }, { k: "insetLeft", l: "Inset left" } ]
                 KnobNum { required property var modelData; visible: yp.look; arranger: yp.arranger; label: modelData.l; key: modelData.k

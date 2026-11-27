@@ -3,7 +3,7 @@
 // The Glyphs panel's groups, in order. A name not listed goes where its parent
 // (Theme.glyphParents) is, else under Pages.
 const GROUPS = [
-    ["Playback", ["play", "pause", "prev", "next", "shuffle", "repeat", "repeatOne", "radio", "queue", "eq", "vis", "lyrics", "mini",
+    ["Playback", ["play", "pause", "prev", "next", "shuffle", "repeat", "repeatOne", "radio", "queue", "eq", "vis", "lyrics", "mini", "volume", "volumeMute",
                   "like", "dislike", "download"]],
     ["Window", ["close", "minimize", "maximize", "restore", "pin", "lock", "sidebar"]],
     ["Pages", ["search", "filter", "settings", "plus", "minus", "link", "channel", "subscribe", "alert", "check",

@@ -1,4 +1,5 @@
 #include "PreviewBaker.h"
+#include "PlayerState.h"
 #include "PreviewStore.h"
 #include "ThemeStore.h"
 #include "../vis/MeloEngineOnly.h"
@@ -22,6 +23,7 @@
 #include <rhi/qrhi.h>
 #include <cstdio>
 #include <QElapsedTimer>
+#include <QtMath>
 
 PreviewBackend::PreviewBackend(ThemeStore* themes, QObject* parent) : QObject(parent), themes_(themes) {
     // the bar layouts and fonts move with the store's themes
@@ -149,6 +151,7 @@ void PreviewBaker::teardown() {
     delete rc_; rc_ = nullptr;
     if (own_) { meloSceneEngines().remove(own_); delete own_; own_ = nullptr; }
     delete backend_; backend_ = nullptr;
+    delete still_; still_ = nullptr;
     busy_ = false;
 }
 
@@ -266,6 +269,20 @@ bool PreviewBaker::ensureScene() {
         own_->rootContext()->setContextProperty(name, engine_->rootContext()->contextProperty(name));
     }
     playerState_ = engine_->rootContext()->contextProperty(QStringLiteral("PlayerState")).value<QObject*>();
+    // the scene's bar plays the look fixture's first track, paused, on the Library page, whatever the app plays
+    still_ = new PlayerState(this);
+    Track t;
+    t.id = QStringLiteral("local-look-001");
+    t.title = QStringLiteral("Morning Static");
+    t.channel = QStringLiteral("Low Orbit");
+    t.duration = 240;
+    t.thumbnail = qml_.resolved(QUrl(QStringLiteral("preview-art/local-look-001.png"))).toString();
+    still_->setTrack(t);
+    still_->setDuration(240);
+    still_->setPosition(97);
+    still_->setVolume(0.7);
+    still_->setView(PlayerState::Library);
+    own_->rootContext()->setContextProperty(QStringLiteral("PlayerState"), still_);
     backend_ = new PreviewBackend(themes_, this);
     own_->rootContext()->setContextProperty(QStringLiteral("ThemeBackend"), backend_);
     own_->rootContext()->setContextProperty(QStringLiteral("PickBridge"), QVariant());
@@ -292,7 +309,7 @@ void PreviewBaker::releaseTarget() {
 }
 
 bool PreviewBaker::ensureTarget(const QSize& px, qreal dpr) {
-    if (px == px_ && rt_) return true;
+    if (px == px_ && qFuzzyCompare(dpr, dpr_) && rt_) return true;
     releaseTarget();
     QRhi* rhi = rc_->rhi();
     if (!rhi) return false;
@@ -310,11 +327,13 @@ bool PreviewBaker::ensureTarget(const QSize& px, qreal dpr) {
     target.setDevicePixelRatio(dpr);
     win_->setRenderTarget(target);
     px_ = px;
+    dpr_ = dpr;
     return true;
 }
 
-// the scene is laid out at the app's size, the tile's (ThemePreview.qml)
-static const QSize kScene(PreviewStore::kTileW, PreviewStore::kTileH);
+// a theme's tile is drawn at kTileW x kTileH pixels; its scene (ThemePreview.qml) is a window of its
+// own size, set in place() once built, drawn at the ratio that fills the tile
+static const QSize kTilePx(PreviewStore::kTileW, PreviewStore::kTileH);
 
 // "variant:<kind>:<preset>": the kind, else empty
 static QString variantKind(const QString& id) {
@@ -329,14 +348,14 @@ bool PreviewBaker::begin(const Job& j, bool now) {
     if (!ensureScene()) return false;
     const QString kind = variantKind(j.id);
     const bool detail = !kind.isEmpty();
-    const QSize logical = detail ? QSize(j.w, j.h) : kScene;
-    const QSize px = detail ? QSize(qRound(j.w * j.dpr), qRound(j.h * j.dpr)) : kScene;
-    if (!ensureTarget(px, detail ? j.dpr : 1.0)) {
-        std::fprintf(stderr, "[preview] no render target\n");
-        return false;
+    if (detail) {
+        if (!ensureTarget(QSize(qRound(j.w * j.dpr), qRound(j.h * j.dpr)), j.dpr)) {
+            std::fprintf(stderr, "[preview] no render target\n");
+            return false;
+        }
+        win_->setGeometry(0, 0, j.w, j.h);
+        win_->contentItem()->setSize(QSizeF(j.w, j.h));
     }
-    win_->setGeometry(0, 0, logical.width(), logical.height());
-    win_->contentItem()->setSize(QSizeF(logical));
     backend_->show(themes_->themeSaved(j.id), themes_->savedOwnKeys(j.id));
     current_ = j;
     current_.key = store_->key(j.id, j.dpr, j.w, j.h);
@@ -364,6 +383,17 @@ bool PreviewBaker::place() {
         delete o;
         return false;
     }
+    if (variantKind(current_.id).isEmpty()) {
+        const QSizeF size(root_->width(), root_->height());
+        if (size.width() < 1 || !ensureTarget(kTilePx, PreviewStore::kTileW / size.width())) {
+            std::fprintf(stderr, "[preview] no render target\n");
+            delete root_;
+            root_ = nullptr;
+            return false;
+        }
+        win_->setGeometry(0, 0, qCeil(size.width()), qCeil(size.height()));
+        win_->contentItem()->setSize(size);
+    }
     root_->setParentItem(win_->contentItem());
     QMetaObject::invokeMethod(root_, "settle");
     busy_ = true;
@@ -376,18 +406,36 @@ bool PreviewBaker::place() {
     return true;
 }
 
-// second half: two more frames (a fill's shared masks are drawn in the frame
-// before they are read), the last read back and stored
+// a shown picture still loading or still fading in (Image's status 2 is Loading, 1 Ready), or null
+static const QQuickItem* picturePending(const QQuickItem* item) {
+    if (!item->isVisible()) return nullptr;
+    if (item->inherits("QQuickImageBase") && item->property("source").toUrl().isValid()) {
+        const int status = item->property("status").toInt();
+        if (status == 2 || (status == 1 && item->opacity() < 0.999)) return item;
+    }
+    const auto kids = item->childItems();
+    for (const QQuickItem* c : kids)
+        if (const QQuickItem* p = picturePending(c)) return p;
+    return nullptr;
+}
+
 bool PreviewBaker::settled() const {
     // a scene without the property (a style's picture) has no bar to wait on
     const QVariant v = root_ ? root_->property("settled") : QVariant();
-    return !v.isValid() || v.toBool();
+    return (!v.isValid() || v.toBool()) && !(root_ && picturePending(root_));
 }
 
+// second half: two more frames (a fill's shared masks are drawn in the frame
+// before they are read), the last read back and stored
 bool PreviewBaker::finish() {
     busy_ = false;
     if (!root_) return false;
-    if (!settled()) std::fprintf(stderr, "[preview] %s: its bar never settled\n", qPrintable(current_.id));
+    if (!settled()) {
+        const QQuickItem* pic = root_ ? picturePending(root_) : nullptr;
+        std::fprintf(stderr, "[preview] %s: never settled%s\n", qPrintable(current_.id),
+                     pic ? qPrintable(QStringLiteral(", a picture still loading: ") + pic->property("source").toUrl().toString()
+                                      + QStringLiteral(" at opacity %1").arg(pic->opacity())) : "");
+    }
     QMetaObject::invokeMethod(root_, "settle");
     QRhi* rhi = rc_->rhi();
     QRhiReadbackResult result;

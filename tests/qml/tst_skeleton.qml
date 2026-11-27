@@ -11,6 +11,13 @@ Item {
     width: 300; height: 200
     Skeleton { id: sk; width: 160; height: 90 }
     Skeleton { id: plain; y: 100; width: 160; height: 40; shimmer: false }
+    // a card's picture, handed to the skeleton to draw rounded
+    Skeleton { id: pic; x: 170; width: 120; height: 68; radius: 8; bottomRadius: 8; shimmer: false; picture: picImg
+        Image { id: picImg; anchors.fill: parent; fillMode: Image.PreserveAspectCrop; opacity: status === Image.Ready ? 1 : 0
+                source: "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='40' height='30'><rect width='40' height='30' fill='red'/></svg>" } }
+    Skeleton { id: sqPic; x: 170; y: 80; width: 120; height: 68; radius: 0; bottomRadius: 0; shimmer: false; picture: sqImg
+        Image { id: sqImg; anchors.fill: parent; fillMode: Image.PreserveAspectCrop; opacity: status === Image.Ready ? 1 : 0
+                source: picImg.source } }
     // a site's skeleton, as a bar's artwork cell has one
     Component { id: siteC; Skeleton { width: 48; height: 28; radius: 2; shimmer: wait; property bool wait: false } }
 
@@ -124,6 +131,25 @@ Item {
             wait(200)
             verify(!sheen(sk), "nothing sweeps")
             compare(part(sk, "skeletonGround").opacity, 1)
+        }
+        // A rounded picture is drawn by one shader that samples the Image, with no layer
+        // (a masked layer per card was re-rendered at every size of a window resize)
+        function test_a_picture_is_rounded_without_a_layer() {
+            tryCompare(picImg, "status", Image.Ready, 2000)
+            verify(!part(pic, "skeletonContent").layer.enabled, "no masked layer")
+            const fx = part(pic, "skeletonPicture").item
+            verify(fx && fx.visible, "the shader draws the picture")
+            tryCompare(fx, "opacity", 1, 1000)
+            compare(picImg.opacity, 0, "the Image itself draws nothing")
+            const crop = fx.crop
+            verify(crop.w < 1 && crop.z === 1, "a wider box crops the picture's height")
+        }
+        // square corners need no shader: the Image draws itself
+        function test_a_square_picture_draws_itself() {
+            tryCompare(sqImg, "status", Image.Ready, 2000)
+            verify(!part(sqPic, "skeletonPicture").active, "no shader")
+            verify(!part(sqPic, "skeletonContent").layer.enabled, "no layer")
+            compare(sqImg.opacity, 1)
         }
         function test_a_plain_container_never_animates() {
             verify(!sheen(plain))

@@ -32,11 +32,14 @@ Item {
         cellHeight: sec.cardHeight + sec.spacing
         height: sec.shown ? Math.min(sec.height, sec.viewHeight) : 0
         y: Math.max(0, Math.min(sec.height - height, sec.viewTop))
-        // held to y, the rows under the viewport: a model reset moves
-        // contentY back to the top without touching y
-        onYChanged: contentY = y
-        onContentYChanged: if (contentY !== y) contentY = y
-        Component.onCompleted: contentY = y
+        // held to y + originY, the rows under the viewport: a resize with the
+        // first row unbuilt moves the rows off content y 0, and a model reset
+        // moves contentY back to the top without touching y
+        function hold() { if (contentY !== y + originY) contentY = y + originY }
+        onYChanged: hold()
+        onOriginYChanged: hold()
+        onContentYChanged: hold()
+        Component.onCompleted: hold()
         reuseItems: true
         cacheBuffer: sec.shown ? 400 : 0
     }

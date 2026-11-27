@@ -19,6 +19,7 @@ class QRhiTexture;
 class QRhiTextureRenderTarget;
 class ThemeStore;
 class PreviewStore;
+class PlayerState;
 
 // The ThemeBackend of the baker's engine: one theme's resolved values, and
 // the worn store's fonts and bar layouts, so the app's own components draw
@@ -136,6 +137,7 @@ private:
     QRhiTextureRenderTarget* rt_ = nullptr;
     QRhiRenderPassDescriptor* rp_ = nullptr;
     QSize px_;
+    qreal dpr_ = 0;
     bool available_ = true, failedInit_ = false;
     QQueue<Job> queue_;
     Job current_;
@@ -143,7 +145,8 @@ private:
     // an export bakes alone: the queue waits until it is done
     bool exporting_ = false;
     double buildMs_ = 0;
-    QObject* playerState_ = nullptr;
+    QObject* playerState_ = nullptr;   // the app's
+    PlayerState* still_ = nullptr;     // the scene's: a fixed track, paused
     QTimer idle_;
     qint64 lastInput_ = 0;   // ms since epoch of the last pointer, key or window resize event
 };

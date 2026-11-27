@@ -55,7 +55,7 @@ function channelActs(row, ctx) {
         acts.push({ label: "Play all new", act: () => ctx.play(ctx.reader.newTracks(key)) })
         acts.push({ label: "Mark all seen", act: () => ctx.reader.markSeenIn(key) })
     }
-    if (ctx.nav && ctx.nav.available)
+    if (ctx.nav)
         acts.push({ label: "Go to channel", rule: acts.length > 0, act: () => ctx.nav.openCreator(ch) })
     if (ctx.copy && ctx.openUrl) {
         const links = CP.linkActs(ch, ctx.copy, ctx.openUrl)

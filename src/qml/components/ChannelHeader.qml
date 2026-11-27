@@ -57,7 +57,7 @@ Column {
             // a constant: bound to the width it would re-decode on every resize step
             sourceSize.width: head.washed ? 48 : 3840
             opacity: status === Image.Ready ? 1 : 0
-            Behavior on opacity { NumberAnimation { duration: 150 } }
+            Behavior on opacity { enabled: Theme.fades; NumberAnimation { duration: 150 } }
         }
         // `channelEdge`: a rule round the banner
         Rectangle {
@@ -72,6 +72,7 @@ Column {
         width: parent.width
         spacing: head.air
         Skeleton {
+            picture: avatarImg
             id: avatar
             objectName: "channelAvatar"
             y: Math.round(nameFm.ascent + nameFm.tightBoundingRect("H").y)
@@ -88,7 +89,7 @@ Column {
                 asynchronous: true
                 sourceSize.width: 224
                 opacity: status === Image.Ready ? 1 : 0
-                Behavior on opacity { NumberAnimation { duration: 150 } }
+                Behavior on opacity { enabled: Theme.fades; NumberAnimation { duration: 150 } }
             }
             // no picture: the name's first letter
             InkText {

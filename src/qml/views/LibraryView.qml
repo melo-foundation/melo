@@ -602,6 +602,7 @@ HostedView {
             // a download under way marks the meta line and shimmers the row
             readonly property string dlPrefix: Downloads.prefix(model.trackId)
                                                || (model.downloading ? "\u2060" : "")
+            HoverMark { on: ma.containsMouse }
             role: sel ? (ma.containsMouse ? "selectedHover" : "selected")
                  : ma.containsMouse ? (ma.pressed ? "hoverPress" : "hover") : ""
             borderWidth: Theme.stateEdges ? 1 : 0
@@ -623,12 +624,13 @@ HostedView {
                 spacing: list.compact ? 8 : 10
 
                 Skeleton {
+                    picture: rowImg
                     visible: !list.compact
                     width: GridUi.rowThumbW(parent.width)
                     height: Math.round(width * 9 / 16); radius: Theme.radii.small
                     anchors.verticalCenter: parent.verticalCenter
                     shimmer: false
-                    Image { anchors.fill: parent
+                    Image { id: rowImg; anchors.fill: parent
                             // see MediaTile: not fetched while the page is hidden, and
                             // kept once it has been shown
                             property bool everShown: false
@@ -637,7 +639,7 @@ HostedView {
                             source: !(visible || everShown) ? "" : GridUi.art(row.model.thumbnail)
                             fillMode: Image.PreserveAspectCrop; asynchronous: true
                             sourceSize.width: GridUi.rowPx
-                            opacity: status === Image.Ready ? 1 : 0; Behavior on opacity { NumberAnimation { duration: 150 } } }
+                            opacity: status === Image.Ready ? 1 : 0; Behavior on opacity { enabled: Theme.fades; NumberAnimation { duration: 150 } } }
                 }
                 Column {
                     visible: !list.compact

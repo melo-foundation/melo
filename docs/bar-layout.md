@@ -1,6 +1,6 @@
 # Bar layout
 
-A bar layout is a layout (`docs/layout.md`) drawn by the player bar. The theme settings `barMain`, `barNp` and `barMini` each name one by id; defaults `rows`, `centre`, `rows`. An unknown id draws `rows`. Built in: `rows` `centre` `strip` `ministrip`.
+A bar layout is a layout (`docs/layout.md`) drawn by the player bar. The theme settings `barMain`, `barNp` and `barMini` each name one by id; defaults `rows`, `centre`, `rows`. An unknown id draws `rows`. Built in: `rows` `centre` `strip` `ministrip`; `rows` is listed as Modern Classic.
 
 To edit a slot's layout, right-click the player bar › **Edit appearance** (or press Ctrl+Shift+A), then click **Layout** on the rail.
 
@@ -70,14 +70,14 @@ The bar's registry: `src/qml/components/BarLeaf.qml` builds every `type` here; a
 | type | keys | own size · defaults |
 |---|---|---|
 | `thumb` | `corners` | 48 × 28 · 2 |
-| `title` | `lines` 1 or 2 · `artist` `none` to hide · `size` · `skeleton` bool, placeholder bars with no track · `hug` bool: one line as wide as its words, at most 480 | 200 wide · 2 · shown · 13 (2 lines), 12 (1 line) · true · — |
+| `title` | `lines` 1 or 2 · `artist` `none` to hide · `size` · `skeleton` bool, placeholder bars with no track · `hug` bool: as wide as its words (one line, or the wider of title and artist on two, falling back to 120 with no track), at most 480 | 200 wide · 2 · shown · 13 (2 lines), 12 (1 line) · true · — |
 | `artist` | `size`. Takes its container's `text` | as wide as the name · 11 |
 | `prev` `play` `next` | `size` · `glyph` · `disc` bool · `face` the disc · `faceHover` on hover · `facePress` held where the theme presses · `glyphInk` the glyph's ink on a disc · `discW` `discH` a disc's pill, or a framed key's width and height (`discW` alone keeps `size` high). `face` `faceHover` `facePress` `glyphInk`: a palette key, or inline as a container's `look` | `size` square · 28 · round(0.62 × size) · false · `accent` · `<face>Hover`; without one, the face's colours 12% lighter on a dark window, 12% darker on a light one · `<face>Press` (`accentPress` for `accent`), else the hover · `textOnAccent` · square |
 | `playdisc` | as `play`, with `disc: true` | |
 | `scrub` | `fitMax` `fitMargin` (width = min(bar − 2 × fitMargin, fitMax)) · `track` · `hover` · `corners` (ignored under a square-scrubber theme) · `bubble` · `edge` bool, track on the cell's bottom edge · `glide` · `trackRole` · `knob` 0–48, 0 none, −1 the theme's `scrubberKnobSize`; its rest is half of it | 200 × 24 · — / 0 · 6 · track + 2 · round, 0 with `edge` · true · false · false · `scrubberTrack` · −1 |
 | `elapsed` `total` `countdown` | `size` | its text · 11 |
 | `time` | `sep` · `second` `total` or `countdown` · `size` | its text · `" / "` · `total` · 11 |
-| `button` | `id` (required; a copy given `<id>#<n>` is the same button): `library` `radio` `eq` `queue` `vis` `shuffle` `repeat` (off → all → one; glyph `repeat`, `repeatOne` while one) `lyrics` `mini` `download` `link` `like` `dislike` (signed in only) `channel` `subscribe` `plugin:<pluginId>.<id>` · `size` | `size` square · — · 22 |
+| `button` | `id` (required; a copy given `<id>#<n>` is the same button): `library` `radio` `eq` `queue` `vis` `shuffle` `repeat` (off → all → one; glyph `repeat`, `repeatOne` while one) `lyrics` `mini` `download` `link` `like` `dislike` (signed in only) `channel` `subscribe` `volume` (opens the volume slider above it; middle click mutes and gives the level back) `plugin:<pluginId>.<id>` · `size` | `size` square · — · 22 |
 | `prev` `play` `playdisc` `next` `button` | `show`: `glyph` · `word` | `glyph` |
 | `spacer` | — | 0 × 0 |
 | `volume` | `show`: `slider` · `word` (`vol 72`: drag across to change it, click to mute and back, Left and Right step 5) · `size` of the word | 90 × 20 · `slider` · 12 |
@@ -91,6 +91,7 @@ The bar's registry: `src/qml/components/BarLeaf.qml` builds every `type` here; a
 | a size step | `size` of `title` `artist` the times, a key and a `button`: `caption` 10 · `small` 11 · `body` 12 · `bodyLarge` 14 · `subtitle` 16 · `title` 20 · `display` 32, moved by the theme's `typeRamp` |
 | px × the art scale | a `thumb`'s `width` `height` and own size |
 | px, unscaled | `hideUnder` `maxWidth` |
+| a number | `dropOrder` `replaces` |
 
 `show: word` draws the key's word in its glyph's ink, with no face.
 
@@ -168,6 +169,7 @@ The keys work on the bar with **Layout** open, and in the **Layers** tree. Rebin
 | Align `Start` `Centre` `End` `Stretch` | Layout | a container | `align` |
 | Justify `Start` `Centre` `End` | Layout | a container | `justify` |
 | Offset −16–16 | Layout | a container with Justify `Centre` | `offset` |
+| Fold `Squeeze` `Clip` | Layout | a container, the bar included | `fold`; `Squeeze` clears it |
 | Size `Fit` `Fill` `Fixed`, Fixed 0–400 | Layout | any item but the bar | `width` in an `across` container, `height` in a `down` one; Fixed starts at the length drawn |
 | Look | Look | a container but the bar: a key, `Own` (inline) or `None`; opens the colour picker | `look` |
 | Shape `Box` `Rounded` `Pill` `Circles` | Look | a container but the bar | `shape`: `rect` `round` `stadium` `circles` |
@@ -190,16 +192,21 @@ The keys work on the bar with **Layout** open, and in the **Layers** tree. Rebin
 | More | Layout | something picked | — |
 | Pad top/right/bottom/left 0–32 | Layout › More | a container | `padTop` `padRight` `padBottom` `padLeft` |
 | Cross `Fit` `Fill` `Fixed` | Layout › More | any item but the bar | `height` in an `across` container, `width` in a `down` one |
+| Shrink `On` `Off` | Layout › More | any item but the bar, not `fill` along its container | `shrink` |
+| Min width 0–400 · Min height 0–400 | Layout › More | a `fit` or `fill` item, in an `across` · `down` container | `minW` · `minH`; 0 clears it |
 | Edge `Off` `Sides` `On` | Layout › More | a child of the bar; `Sides` only under a `down` bar | `reach`: none, `"sides"`, `"bottom"` |
 | Centre `On` `Off` | Layout › More | a child of an `across` container | `centre`; clears its siblings' |
 | Gap before 0–40 · Gap after 0–40 | Layout | any item but the bar | `gapBefore` · `gapAfter` |
 | Hide under 0–1200 | Layout | any item but the bar | `hideUnder`; 0 clears it |
+| Drop order 0–9 | Layout | any item but the bar | `dropOrder`; 0 clears it |
+| Replaces order 0–9 | Layout | any item but the bar | `replaces`; 0 clears it |
 | Vertical offset −12–12 | Layout › More | any item but the bar | `dy` |
 | Skeleton `On` `Off` | Layout › More | a `title` | `skeleton` |
+| Hug text `On` `Off` | Layout › More | a `title` | `hug` |
 | Inset top/right/bottom/left −24–24 | Layout › More | a container but the bar | `insetTop` `insetRight` `insetBottom` `insetLeft` |
 | Neck 0–240 · Drop −16–32 · Tail 0–96 | Look | a `Circles` container | `neck` · `drop` · `tail` |
 | Tab / Shift+Tab | — | the items under the pointer, innermost first, out to the bar, with "N of M"; off the bar, every item in order | — |
-| Wrap · Shift+A | Layout | an item but the bar picked | the pick in a new `panel` at its place, `dir` across its container, holding the pick's `gapBefore` `gapAfter` `centre` `hideUnder` `reach` `dy` `weight` and a `fill` |
+| Wrap · Shift+A | Layout | an item but the bar picked | the pick in a new `panel` at its place, `dir` across its container, holding the pick's `gapBefore` `gapAfter` `centre` `hideUnder` `dropOrder` `replaces` `reach` `dy` `weight` and a `fill` |
 | Unwrap · Alt+Shift+A | Layout | a container but the bar | its children in its place, the first taking its `gapBefore`, the last its `gapAfter`; a container's only child gives it its `dir` `gap` `align` `justify` `offset`; an empty one is removed |
 | Delete · Backspace | — | an item but the bar picked | removes it, one Undo step |
 | Esc | — | a drag in flight | ends it, nothing moved |

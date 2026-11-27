@@ -13,6 +13,10 @@ Rectangle {
 
     property string title_
     property string meta_
+    readonly property string durationText: {
+        const s = Math.max(0, Math.floor(duration))
+        return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0")
+    }
     property string art
     property int duration: 0            // 0 hides the badge
     property bool loading: false
@@ -93,6 +97,7 @@ Rectangle {
         // fill is not needed behind it — see Skeleton.needed
         needed: art.status !== Image.Ready
         loading: tile.loading
+        picture: art
         Image {
             id: art
             anchors.fill: parent
@@ -114,28 +119,25 @@ Rectangle {
             // one image and re-decodes everything scrolled back to.
             sourceSize.width: GridUi.cardPx
             opacity: status === Image.Ready ? 1 : 0
-            Behavior on opacity { NumberAnimation { duration: 150 } }
+            Behavior on opacity { enabled: Theme.fades; NumberAnimation { duration: 150 } }
         }
         Rectangle {   // duration badge
             objectName: "durationBadge"
-            visible: tile.duration > 0 && !tile.loading
-            anchors.right: Theme.badgeLeft ? undefined : parent.right
-            anchors.left: Theme.badgeLeft ? parent.left : undefined
+            visible: tile.duration > 0 && !tile.loading && !Theme.badgeCaption
+            // x, not swapped anchors: a live switch would hold both and stretch the badge
+            x: Theme.badgeLeft ? Theme.gap(4) : parent.width - width - Theme.gap(4)
             anchors.bottom: parent.bottom
-            anchors.margins: Theme.gap(4)
+            anchors.bottomMargin: Theme.gap(4)
             width: durText.implicitWidth + 8; height: 16
             radius: (Theme.radii.badge < 0 ? height / 2 : Theme.radii.badge); color: Theme.badge
             Text {
                 id: durText
                 anchors.centerIn: parent
-                text: {
-                    const s = Math.max(0, Math.floor(tile.duration))
-                    const m = Math.floor(s / 60)
-                    return m + ":" + String(s % 60).padStart(2, "0")
-                }
+                text: tile.durationText
                 color: Theme.badgeInk
                 // medium at least, as YouTube's: a light face thins out over a picture
-                font { pixelSize: Theme.fs(10); family: Theme.fontFamily; weight: Math.max(Font.Medium, Theme.weightMedium) }
+                font { pixelSize: Theme.fs(10); family: Theme.fontFamily; weight: Math.max(Font.Medium, Theme.weightMedium)
+                       features: Theme.figures }
             }
         }
     }
@@ -186,7 +188,10 @@ Rectangle {
             SkeletonText {
                 width: parent.width
                 id: metaLine
-                text: tile.dlPrefix + tile.meta_
+                objectName: "cardMeta"
+                // badgePlace "caption": the duration ends the meta line, off the picture
+                text: tile.dlPrefix + tile.meta_ + (Theme.badgeCaption && tile.duration > 0
+                                                    ? (tile.meta_.length ? " · " : "") + tile.durationText : "")
                 ink: Theme.selInk("textDim", tile.selected)
                 loading: tile.loading
                 morph: false

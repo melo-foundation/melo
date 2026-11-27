@@ -2358,8 +2358,8 @@ QtObject {
     }
     // a step's tracking and line height for text drawn at px
     function stepTracking(name, px) { const e = step(name); return e.tracking * px / e.ref }
-    // px of a line of `font` alone, times k; 0 without the backend
-    function linePx(font, k) { return typeof ThemeBackend !== "undefined" ? ThemeBackend.lineHeight(font) * k : 0 }
+    // px of a line of `font` alone, times k; 0 without the backend or under the preview baker
+    function linePx(font, k) { return typeof ThemeBackend !== "undefined" && typeof ThemeBackend.lineHeight === "function" ? ThemeBackend.lineHeight(font) * k : 0 }
     function stepLine(name, px) { const e = step(name); return e.line > 0 ? Math.round(e.line * px / e.ref) : 0 }
     // times and counts draw tabular figures when the theme asks
     readonly property bool tabularFigures: ts.tabularFigures === true
@@ -2482,6 +2482,14 @@ QtObject {
     readonly property string transportButtons: ts.transportButtons || "bare"
     // a page's main action (Play all, Save, Refresh): secondary | primary
     readonly property string pageActions: ts.pageActions === "primary" ? "primary" : "secondary"
+    // push buttons: framed faces, or bare link words (danger ones in `danger`)
+    readonly property bool linkButtons: ts.pushButtons === "link"
+    // a dropdown's head: a framed box, or its value as a link word with a ▾
+    readonly property bool wordSelects: ts.selects === "word"
+    // a menu's rows: plain, or a list: ruled apart, link words, the chosen one in brackets
+    readonly property bool listMenus: ts.menuRows === "list"
+    // search fields: boxed like any field, or bare words
+    readonly property bool bareSearch: ts.searchFields === "bare"
     // the air between two tabs, in spacing units; none between segments
     readonly property real tabGap: ts.tabGap !== undefined ? Number(ts.tabGap) : 2
     // a mark between two view tabs, and between two chips: none | "|" | "/"
@@ -2531,10 +2539,52 @@ QtObject {
     readonly property real cardPadB: cardGap < 0 ? gap(8) : cardGap - cardMerge
     // the space between two cards a Flow or Row lays out: `own` unless cardGap is set
     function cardSpace(own) { return cardGap < 0 ? own : cardGap - cardMerge }
-    // pictures in their colours or in greyscale: colour | grey
+    // pictures in their colours, in greyscale, or their lightness between two roles: colour | grey | tint
     readonly property bool artGrey: ts.artTone === "grey"
+    readonly property bool artTint: ts.artTone === "tint"
+    // tint's two roles as RRGGBB-RRGGBB, `artDark` (text) and `artLight` (window), the darker
+    // first: a dark preset's light ink never turns a picture into its negative
+    readonly property string artTintCode: {
+        if (!artTint) return ""
+        const a = roleColour(ts.artDark || "text"), b = roleColour(ts.artLight || "window")
+        const lum = (c) => 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b
+        const hx = (c) => [c.r, c.g, c.b].map(v => ("0" + Math.round(v * 255).toString(16)).slice(-2)).join("")
+        return lum(a) <= lum(b) ? hx(a) + "-" + hx(b) : hx(b) + "-" + hx(a)
+    }
     // a card's duration badge in its picture's bottom left corner, else the bottom right
     readonly property bool badgeLeft: ts.badgePlace === "left"
+    // things fade in and out, or cut: motion.fade "cut" shows and hides at once everywhere a
+    // fade lives (a picture still shows its placeholder until it is ready, then cuts in)
+    readonly property bool fades: !(ts.motion && ts.motion.fade === "cut")
+    // toasts fade in and out, or appear and go at once
+    readonly property bool toastFade: ts.toastFade !== false && fades
+    // the volume toast: "72%", or the bar meters' "vol [#######---] 72"
+    readonly property bool volumeToastMeter: ts.volumeToast === "meter"
+    function volumeMeter(v) {
+        const n = Math.round(v * 10)
+        return "vol [" + "#".repeat(n) + "-".repeat(10 - n) + "] " + Math.round(v * 100)
+    }
+    // a hovered or keyboard-current entry: its `hover` fill, or a marker glyph in its left inset
+    readonly property bool hoverMarker: ts.hoverStyle === "marker"
+    readonly property string hoverMarkerGlyph: typeof ts.hoverMarker === "string" && ts.hoverMarker.length ? ts.hoverMarker : ">"
+    // Now playing's words over the picture: on it, or on a solid plate of `window`
+    readonly property bool npPlates: ts.npText === "plate"
+    readonly property real npPlatePad: 8
+    // the duration on the card's meta line instead, with no badge over the picture
+    readonly property bool badgeCaption: ts.badgePlace === "caption"
+    // the hover marker's column, kept clear at a row's left so the marker never sits on its words
+    readonly property real markerColumn: hoverMarker ? fs(12) : 0
+    // a channel's picture: round (unset), or square
+    readonly property bool avatarSquare: ts.avatarShape === "square"
+    function avatarRadius(w) { return avatarSquare ? 0 : w / 2 }
+    // px of `border` round a channel's picture and banner; 0 none
+    readonly property real channelEdge: Math.max(0, Math.min(4, Number(ts.channelEdge) || 0))
+    // px of `divider` under a shelf's heading; 0 none
+    readonly property real headingRule: Math.max(0, Math.min(4, Number(ts.headingRule) || 0))
+    // a new upload's mark: the dot, or a typed *
+    readonly property bool newStar: ts.newMark === "star"
+    // indeterminate progress: the turning arc, or a typed | / - \
+    readonly property bool textSpinner: ts.spinner === "text"
     // Home's name as a heading over its tool row, in the pageTitle step
     // px of rule round Home's title and its tool row, in `border`; 0 none
     readonly property real pageHeaderRule: Math.max(0, Math.min(8, Number(ts.pageHeaderRule) || 0))
@@ -2837,6 +2887,8 @@ QtObject {
         lyrics: { fill: false, ink: 18.0, paths: ["M12 3A3 3 0 0 0 9 6V11A3 3 0 0 0 15 11V6A3 3 0 0 0 12 3Z",
                                        "M5 11A7 7 0 0 0 19 11", "M12 18V21"] },
         // the main window with the mini player in its corner
+        volume: { fill: false, ink: 18.0, paths: ["M3.5 9H7.5L12.5 5V19L7.5 15H3.5Z", "M16 9A4 4 0 0 1 16 15", "M18.5 6.5A7.5 7.5 0 0 1 18.5 17.5"] },
+        volumeMute: { fill: false, ink: 18.0, paths: ["M3.5 9H7.5L12.5 5V19L7.5 15H3.5Z", "M16 9.5L21 14.5", "M21 9.5L16 14.5"] },
         mini:  { fill: false, ink: 18.0, paths: ["M3 5H21V19H3Z", "M12 12H18V16H12Z"] },
         download: { fill: false, ink: 17.0, paths: ["M12 3V15", "M7 10L12 15L17 10", "M4 20H20"] },
         link:  { fill: false, ink: 20.0, paths: ["M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71",
@@ -2913,7 +2965,7 @@ QtObject {
     // bar empty in the middle, which read as a flash.
     function swapOverlaps(swap) { return true }
     // THE BUTTONS a bar can hold, melo's own; a plugin's is "plugin:<pluginId>.<id>"
-    readonly property var buttonIds: ["library", "radio", "eq", "queue", "vis", "shuffle", "repeat", "lyrics", "mini", "download", "link", "like", "dislike", "channel", "subscribe"]
+    readonly property var buttonIds: ["library", "radio", "eq", "queue", "vis", "shuffle", "repeat", "lyrics", "mini", "download", "link", "like", "dislike", "channel", "subscribe", "volume"]
     // instrumentation: how many bar cells have been built since start
     property int cellBuilds: 0
     // Motion (`motion`): fast for state under the pointer, move for position/size changes,

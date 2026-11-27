@@ -597,7 +597,7 @@ HostedView {
                     id: goBtn
                     readonly property string themeScope: "subs.goToChannel"
                     objectName: "goToChannel"
-                    visible: view.selectedChannel.length > 0 && !!view.nav && view.nav.available
+                    visible: actions.wantGo && actions.folded <= 1
                     label: "Go to channel"
                     onClicked: view.nav.openCreator({ id: view.selectedChannel, name: view.reader.selectionLabel })
                 }
@@ -781,6 +781,7 @@ HostedView {
                 readonly property string themeElement: "listRow"
                 readonly property string themeScope: "row"
                 radius: (Theme.radii.row < 0 ? height / 2 : Theme.radii.row)
+                HoverMark { on: rma.containsMouse }
                 role: active ? (rma.containsMouse ? "selectedHover" : "selected") : rma.containsMouse ? (rma.pressed ? "hoverPress" : "hover") : ""
                 borderWidth: Theme.stateEdges ? 1 : 0
                 borderRole: Theme.stateEdges ? Theme.stateEdgeOf(role, row) : ""
@@ -807,6 +808,7 @@ HostedView {
                     }
                 }
                 Skeleton {
+                    picture: thumbImg
                     id: thumb
                     visible: !view.compact
                     x: dot.x + dot.width + Theme.gap(8)
@@ -817,12 +819,13 @@ HostedView {
                     shimmer: false
                     opacity: row.playable ? 1 : 0.5
                     Image {
+                        id: thumbImg
                         anchors.fill: parent
                         source: GridUi.art(row.model.thumbnail)
                         fillMode: Image.PreserveAspectCrop; asynchronous: true
                         sourceSize.width: GridUi.rowPx
                         opacity: status === Image.Ready ? 1 : 0
-                        Behavior on opacity { NumberAnimation { duration: 150 } }
+                        Behavior on opacity { enabled: Theme.fades; NumberAnimation { duration: 150 } }
                     }
                 }
                 // compact: one line, title then channel · age
@@ -1103,6 +1106,7 @@ HostedView {
                     width: parent.width
                     spacing: Theme.gap(6)
                     InputField {
+                        searchBox: true
                         textInput: addInput
                         focusRole: "input"
                         width: parent.width - findBtn.width - parent.spacing

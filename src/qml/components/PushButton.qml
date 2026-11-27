@@ -15,7 +15,9 @@ Surface {
     property string intent: ""
     readonly property bool primary: accent || (intent === "pageAction" && enabled && Theme.pageActions === "primary")
     property bool active: false        // this one is ON
-    property string ink: primary ? "textOnPrimary" : (active ? "textOnActive" : "textOnButton")
+    // a bare link word: no face or edge (Theme.pushButtons "link"); a round one keeps its disc
+    readonly property bool link: Theme.linkButtons && !round
+    property string ink: link ? (!enabled ? "controlOff" : active ? "text" : "link") : primary ? "textOnPrimary" : (active ? "textOnActive" : "textOnButton")
     // Delete, reset: the label in the danger colour. `danger` is a colour
     // role, not an ink, so it binds the label's color.
     property bool danger: false
@@ -27,17 +29,17 @@ Surface {
 
     readonly property bool hovered: root.enabled && ma.containsMouse
     readonly property bool held: root.enabled && ma.pressed
-    readonly property int shift: Theme.pressShift(held)
+    readonly property int shift: link ? 0 : Theme.pressShift(held)
 
-    implicitWidth: lbl.implicitWidth + pad
+    implicitWidth: lbl.implicitWidth + (link ? 0 : pad)
     implicitHeight: Theme.btnH
     radius: (Theme.radii.button < 0 ? height / 2 : Theme.radii.button)
-    role: primary ? Theme.faceOf("primary", hovered, held, false, false, root.activeFocus)
+    role: link ? "" : primary ? Theme.faceOf("primary", hovered, held, false, false, root.activeFocus)
                  : Theme.faceOf(round ? "round" : "button", hovered, held, active, !root.enabled, root.activeFocus)
     // the primary one has an edge only where the theme sets primaryFace::edge; a
     // framed one takes the border that reacts, and one already on does not react
     readonly property string primaryEdge: primary ? Theme.edgeKey("primaryFace", root) : ""
-    borderWidth: primary ? (primaryEdge.length > 0 ? 1 : 0) : 1
+    borderWidth: link ? 0 : primary ? (primaryEdge.length > 0 ? 1 : 0) : 1
     borderRole: primary ? primaryEdge : hovered && !active ? "borderStrong" : "border"
     // `motion.face`: the face fades on a state change
     FaceFade on color {}

@@ -22,6 +22,9 @@ Item {
     property real keepBottom: 0
     property real keepLeft: 0
     property bool root: false
+    // `fold`: how a child hidden or shown by a change closes and opens; the box's own, else its parent's
+    property string inheritedFold: ""
+    readonly property string fold: doc && doc.fold !== undefined ? String(doc.fold) : inheritedFold
     // a container child's scope, as the surface names it
     readonly property string themeScope: !root && surface && surface.scope && doc && doc.type
                                          ? surface.scope + "." + (doc.id || doc.type) : ""
@@ -49,7 +52,8 @@ Item {
         const out = []
         for (let i = 0; i < rep.count; ++i) {
             const s = rep.itemAt(i) as StackSlot
-            if (s) out.push({ spec: s.spec, fitW: s.fitW, fitH: s.fitH, shown: s.shown, leaving: s.leaving, box: s.isBox, built: s.built })
+            // measured as if none were dropped, and no stand-in drawn: what it wants, so its room can grow back
+            if (s) out.push({ spec: s.spec, fitW: s.fitW, fitH: s.fitH, shown: s.open && !(s.spec.replaces > 0), leaving: s.leaving, box: s.isBox, built: s.built })
         }
         return out
     }
@@ -253,6 +257,7 @@ Item {
         readonly property bool themeInstances: true
         model: slotsModel
         StackSlot {
+            id: repSlot
             required property int index
             required property string docJson
             doc: JSON.parse(docJson)
@@ -261,6 +266,7 @@ Item {
             atRoot: sb.root
             down: sb.frame.dir === "down"
             animating: sb.animating
+            fold: sb.fold
             edgeMask: sb.root ? edgeMaskC : null
             placed: false
             onReadyChanged: sb.checkReady()
@@ -298,11 +304,21 @@ Item {
         if (typeof sb.kids !== "function") return
         if (!visible && laid) { dirty = true; return }
         dirty = false
-        const slots = [], ks = []
+        const slots = []
         for (let i = 0; i < rep.count; ++i) {
             const s = rep.itemAt(i) as StackSlot; if (!s) return
             slots.push(s)
-            ks.push({ spec: s.spec, fitW: s.fitW, fitH: s.fitH, shown: s.shown, leaving: s.leaving, box: s.isBox })
+        }
+        // `dropOrder` children hide while the run overflows; unsized, the last answer stands
+        if ((frame.dir === "across" ? width : height) > 0) {
+            const dropped = Stack.drops(frame, slots.map(s => ({ spec: s.spec, fitW: s.fitW, fitH: s.fitH, shown: s.open, leaving: s.leaving, box: s.isBox })), width, height)
+            slots.forEach((s, i) => { if (s.dropped !== dropped[i]) s.dropped = dropped[i] })
+        }
+        const ks = []
+        for (const s of slots) {
+            // folding, a hidden one is laid as one leaving: no room, at its seam, so it closes there
+            const folded = s.clipFold && !s.shown
+            ks.push({ spec: s.spec, fitW: s.fitW, fitH: s.fitH, shown: s.shown || folded, leaving: s.leaving || folded, box: s.isBox })
         }
         const at = Stack.lay(frame, ks, width, height)
         at.forEach((p, i) => {
@@ -310,6 +326,7 @@ Item {
             // the width it is given, not read back: while a slot glides it holds the value on its way
             if (p.out) { s.width = 0; return }
             s.instant = !sized
+            if (s.shown) s.targetW = p.w
             s.width = p.w
             s.height = p.h
             s.x = p.x

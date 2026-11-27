@@ -14,7 +14,8 @@ class TstBarButtons : public QObject {
         QFile f(QStringLiteral(MELO_SOURCE_DIR "/") + rel);
         return f.open(QIODevice::ReadOnly) ? f.readAll() : QByteArray();
     }
-    // Theme.buttonIds, read from Theme.qml; Add to library draws plus and check, repeat repeat and repeatOne
+    // Theme.buttonIds, read from Theme.qml; Add to library draws plus and check, repeat repeat and repeatOne,
+    // volume volume and volumeMute
     static QStringList builtinGlyphs() {
         const QString qml = QString::fromUtf8(read(QStringLiteral("src/qml/style/Theme.qml")));
         const auto m = QRegularExpression(QStringLiteral("property var buttonIds: \\[([^\\]]*)\\]")).match(qml);
@@ -23,6 +24,7 @@ class TstBarButtons : public QObject {
             const QString id = part.trimmed().remove('"');
             if (id == QLatin1String("library")) out << QStringLiteral("plus") << QStringLiteral("check");
             else if (id == QLatin1String("repeat")) out << id << QStringLiteral("repeatOne");
+            else if (id == QLatin1String("volume")) out << id << QStringLiteral("volumeMute");
             else out << id;
         }
         return out;

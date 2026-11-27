@@ -1,6 +1,7 @@
 // The thumbnail cache gives back what only it holds: never a frame an Image still shows,
 // and the library's own up to its cap, the most recently shown first.
 #include <QtTest>
+#include <QElapsedTimer>
 #include <QQuickImageResponse>
 #include "ThumbImageProvider.h"
 
@@ -57,6 +58,45 @@ private slots:
         const qint64 hits = p.stats().hits;
         QVERIFY(load(QStringLiteral("grey:") + url));
         QCOMPARE(p.stats().hits, hits + 1);
+    }
+    // "tint:RRGGBB-RRGGBB:" maps the frame's lightness between two colours; each pair is its own entry
+    void tintIsItsOwnFrame() {
+        QTemporaryDir dir;
+        const QString path = dir.filePath(QStringLiteral("ramp.png"));
+        QImage ramp(256, 4, QImage::Format_RGB32);
+        for (int x = 0; x < 256; ++x) for (int y = 0; y < 4; ++y) ramp.setPixel(x, y, qRgb(x, x, x));
+        QVERIFY(ramp.save(path));
+        const QString url = QUrl::fromLocalFile(path).toString();
+        ThumbImageProvider p(dir.path());
+        auto load = [&](const QString& id) {
+            QQuickImageResponse* r = p.requestImageResponse(id, QSize(0, 0));
+            QSignalSpy done(r, &QQuickImageResponse::finished);
+            const bool ok = done.wait(5000);
+            r->deleteLater();
+            return ok && r->errorString().isEmpty();
+        };
+        QVERIFY(load(QStringLiteral("tint:102030-f0e0d0:") + url));
+        const QImage t = p.take(url + QStringLiteral("|0x0t102030f0e0d0"));
+        QVERIFY(!t.isNull());
+        QCOMPARE(t.pixelColor(0, 1), QColor(QStringLiteral("#102030")));
+        QCOMPARE(t.pixelColor(255, 1), QColor(QStringLiteral("#f0e0d0")));
+        QVERIFY(load(QStringLiteral("tint:000000-ffffff:") + url));
+        QCOMPARE(p.stats().entries, 2);
+        // a malformed pair reads as the url itself
+        QVERIFY(!load(QStringLiteral("tint:zz:") + url));
+    }
+    // the tint pass over a 360 px frame, against the grey one it extends
+    void tintCost() {
+        QImage src(360, 270, QImage::Format_RGB32);
+        for (int y = 0; y < src.height(); ++y) for (int x = 0; x < src.width(); ++x) src.setPixel(x, y, qRgb(x % 256, y % 256, (x + y) % 256));
+        QElapsedTimer t;
+        t.start();
+        for (int i = 0; i < 200; ++i) (void)src.convertToFormat(QImage::Format_Grayscale8);
+        const double grey = t.nsecsElapsed() / 200.0 / 1000.0;
+        t.restart();
+        for (int i = 0; i < 200; ++i) (void)ThumbImageProvider::tint(src, qRgb(16, 32, 48), qRgb(240, 224, 208));
+        const double tint = t.nsecsElapsed() / 200.0 / 1000.0;
+        qInfo("360x270 frame: grey %.1f us, tint %.1f us", grey, tint);
     }
 };
 QTEST_GUILESS_MAIN(TstThumbDrop)

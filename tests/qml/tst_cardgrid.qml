@@ -115,6 +115,40 @@ Item {
             fuzzyCompare(p.y, r * rowH, 0.01)
         }
 
+        // the rows in view after the viewport or the cards change size under a
+        // scrolled section, then back at the top: a narrowed window or a theme
+        // switch moved the cards up by rows and left a gap below them
+        function test_resizes_keep_the_cards_in_place() {
+            const steps = [
+                () => { grid.viewHeight = 0 }, () => { grid.viewHeight = 600 },
+                () => { grid.cardHeight = 150 }, () => { grid.cardHeight = 230 },
+                () => { grid.cardWidth = 150 }, () => { grid.width = 500 },
+                () => { grid.width = 1000; grid.cardWidth = 196.4; grid.cardHeight = 187.3 },
+                () => { grid.viewHeight = 300 }, () => { grid.viewHeight = 600 },
+            ]
+            const check = (tag) => {
+                if (!grid.shown) return
+                const cols = grid.cols, rowH = grid.cardHeight + grid.spacing
+                const top = Math.max(0, grid.viewTop)
+                const r0 = Math.floor(top / rowH)
+                const r1 = Math.min(grid.rows - 1, Math.floor((top + grid.viewHeight) / rowH))
+                for (let r = r0; r <= r1; ++r) {
+                    const p = cardAt(r * cols)
+                    verify(p !== null, "row " + r + " " + tag)
+                    fuzzyCompare(p.y, r * rowH, 0.01, "row " + r + " " + tag)
+                }
+            }
+            for (const top of [300, 900, 2300]) {
+                grid.viewTop = top; wait(30)
+                for (let i = 0; i < steps.length; ++i) {
+                    steps[i](); wait(30)
+                    check("at top " + top + " after step " + i)
+                }
+                grid.viewTop = 0; wait(30)
+                check("back at the top from " + top)
+            }
+        }
+
         // a page never shown has a 0-tall scroller and tiny cards: build next to nothing
         function test_a_hidden_page_builds_almost_nothing() {
             grid.viewHeight = 0; grid.cardWidth = 2; grid.cardHeight = 3; wait(30)

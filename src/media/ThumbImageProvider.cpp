@@ -1,6 +1,7 @@
 #include "ThumbImageProvider.h"
 
 #include <QBuffer>
+#include <QColor>
 #include <QImageReader>
 #include <QNetworkAccessManager>
 #include <QNetworkDiskCache>
@@ -11,11 +12,32 @@
 
 namespace {
 
-// a grey frame is its own entry, marked after the size so the url stays the part before '|'
-QString keyFor(const QString& url, const QSize& req, bool grey) {
+// a toned frame is its own entry, its tone after the size so the url stays the part before '|':
+// "g" grey, "t<dark><light>" mapped between two colours
+QString keyFor(const QString& url, const QSize& req, const QString& tone) {
     return url + QLatin1Char('|') + QString::number(req.width())
-         + QLatin1Char('x') + QString::number(req.height()) + (grey ? QStringLiteral("g") : QString());
+         + QLatin1Char('x') + QString::number(req.height()) + tone;
 }
+
+}  // namespace
+
+QImage ThumbImageProvider::tint(const QImage& src, QRgb dark, QRgb light) {
+    QImage grey = src.convertToFormat(QImage::Format_Grayscale8);
+    QImage out(grey.size(), QImage::Format_RGB32);
+    QRgb lut[256];
+    for (int i = 0; i < 256; ++i)
+        lut[i] = qRgb(qRed(dark) + (qRed(light) - qRed(dark)) * i / 255,
+                      qGreen(dark) + (qGreen(light) - qGreen(dark)) * i / 255,
+                      qBlue(dark) + (qBlue(light) - qBlue(dark)) * i / 255);
+    for (int y = 0; y < grey.height(); ++y) {
+        const uchar* in = grey.constScanLine(y);
+        auto* row = reinterpret_cast<QRgb*>(out.scanLine(y));
+        for (int x = 0; x < grey.width(); ++x) row[x] = lut[in[x]];
+    }
+    return out;
+}
+
+namespace {
 
 qint64 costOf(const QImage& img) {
     return static_cast<qint64>(img.sizeInBytes());
@@ -26,9 +48,9 @@ qint64 costOf(const QImage& img) {
 class ThumbResponse : public QQuickImageResponse {
     Q_OBJECT
 public:
-    ThumbResponse(ThumbImageProvider* owner, QString url, QSize requested, bool grey)
-        : owner_(owner), url_(std::move(url)), requested_(requested), grey_(grey) {
-        const QImage hit = owner_->take(keyFor(url_, requested_, grey_));
+    ThumbResponse(ThumbImageProvider* owner, QString url, QSize requested, QString tone)
+        : owner_(owner), url_(std::move(url)), requested_(requested), tone_(std::move(tone)) {
+        const QImage hit = owner_->take(keyFor(url_, requested_, tone_));
         if (!hit.isNull()) {
             image_ = hit;
             // Queued: the engine connects to finished() after this constructor
@@ -86,16 +108,18 @@ private:
             emit finished();
             return;
         }
-        if (grey_) img = img.convertToFormat(QImage::Format_Grayscale8);
+        if (tone_ == QLatin1String("g")) img = img.convertToFormat(QImage::Format_Grayscale8);
+        else if (tone_.startsWith(QLatin1Char('t')))
+            img = ThumbImageProvider::tint(img, QColor(QLatin1Char('#') + tone_.mid(1, 6)).rgb(), QColor(QLatin1Char('#') + tone_.mid(7, 6)).rgb());
         image_ = img;
-        owner_->put(keyFor(url_, requested_, grey_), img);
+        owner_->put(keyFor(url_, requested_, tone_), img);
         emit finished();
     }
 
     ThumbImageProvider* owner_;
     QString url_;
     QSize requested_;
-    bool grey_ = false;
+    QString tone_;
     QImage image_;
     QString error_;
     QNetworkReply* reply_ = nullptr;
@@ -185,10 +209,13 @@ ThumbImageProvider::Stats ThumbImageProvider::stats() const {
 QQuickImageResponse* ThumbImageProvider::requestImageResponse(const QString& id,
                                                               const QSize& requestedSize) {
     // The id is the url, percent-decoded by the engine before it lands here; "grey:" before it
-    // asks for the frame in greyscale (the theme's artTone).
-    static const QString grey = QStringLiteral("grey:");
-    if (id.startsWith(grey)) return new ThumbResponse(this, id.mid(grey.size()), requestedSize, true);
-    return new ThumbResponse(this, id, requestedSize, false);
+    // asks for the frame in greyscale, "tint:RRGGBB-RRGGBB:" mapped between two colours (the
+    // theme's artTone)
+    static const QString grey = QStringLiteral("grey:"), tint = QStringLiteral("tint:");
+    if (id.startsWith(grey)) return new ThumbResponse(this, id.mid(grey.size()), requestedSize, QStringLiteral("g"));
+    if (id.startsWith(tint) && id.size() > 19 && id.at(11) == QLatin1Char('-') && id.at(18) == QLatin1Char(':'))
+        return new ThumbResponse(this, id.mid(19), requestedSize, QLatin1Char('t') + id.mid(5, 6) + id.mid(12, 6));
+    return new ThumbResponse(this, id, requestedSize, QString());
 }
 
 #include "ThumbImageProvider.moc"

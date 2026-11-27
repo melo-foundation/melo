@@ -1,5 +1,6 @@
 #include <functional>
 #include <QtTest>
+#include "NextModern.h"
 #include <cmath>
 #include <QColor>
 #include <QDir>
@@ -143,6 +144,69 @@ class TestThemeModern : public QObject {
         QFile::copy(from, toDir + u'/' + QFileInfo(from).fileName());
     }
 
+    void legacyLook(const QJsonObject& modern, const QSet<QString>& taken) {
+        QFETCH(QString, colours);
+        QFETCH(QString, transparency);
+        QFETCH(QString, mode);
+        QJsonObject old = legacy(QString::fromLatin1(QTest::currentDataTag()));
+        QVERIFY(!old.isEmpty());
+        // only System follows the desktop: a legacy look's desktop accent is reproduced at its fallback
+        QJsonArray oldTints = old["tints"].toArray();
+        for (qsizetype i = 0; i < oldTints.size(); ++i) {
+            QJsonObject t = oldTints[i].toObject();
+            const QString c = t["colour"].toString();
+            if (c.startsWith(QLatin1String("systemaccent:"))) { t["colour"] = c.mid(13); oldTints[i] = t; }
+        }
+        if (!oldTints.isEmpty()) old["tints"] = oldTints;
+        QVERIFY(!ThemePresets::findPreset(ThemePresets::colourPresets(modern), colours).isEmpty());
+        QVERIFY(!ThemePresets::findPreset(ThemePresets::transparencyPresets(modern), transparency).isEmpty());
+        const QJsonObject worn = ThemePresets::wear(modern, colours, transparency, mode);
+
+        const QVariantMap want = drawn(old), got = drawn(worn);
+        // a light look's knob gained its ring
+        if (mode == QLatin1String("light")) QVERIFY(!want.contains("sliderKnob") && got.contains("sliderKnob"));
+        // every role as each draws it: the legacy look by the chain of its day
+        const QJsonObject wj = QJsonObject::fromVariantMap(want), gj = QJsonObject::fromVariantMap(got);
+        QStringList moved;
+        for (const QString& k : ThemeFormat::legacyRoles()) {
+            if (taken.contains(k)) continue;
+            // the ring reaches the volume knob and the scroll thumb, which follow the slider knob
+            if (mode == QLatin1String("light") && (k == QLatin1String("sliderKnob") || k == QLatin1String("volumeKnob")
+                                                 || k == QLatin1String("scrollbarThumb"))) continue;
+            // a light look's words over art are the dark looks' light ink: modernLightWordsOverArtAreLight
+            if (mode == QLatin1String("light") && k == QLatin1String("textOverArt")) continue;
+            const QVariant w = ThemeFormat::drawnEntry(wj, k, true).toVariant(), g = ThemeFormat::drawnEntry(gj, k).toVariant();
+            if (hexOf(w) != hexOf(g)) moved << QStringLiteral("%1: %2, worn %3").arg(k, hexOf(w), hexOf(g));
+        }
+        QVERIFY2(moved.isEmpty(), qPrintable(moved.join(QStringLiteral("; "))));
+        if (taken.isEmpty()) QCOMPARE(got["text"].toMap().value("effect"), want["text"].toMap().value("effect"));
+        else QVERIFY(!got["text"].toMap().contains("effect"));
+
+        const QJsonObject os = old["settings"].toObject(), ws = worn["settings"].toObject();
+        const double level = os["opacity"].toObject()["window"].toDouble();
+        const double amount = transparency == QLatin1String("frosted") ? (1 - level) / (1 - 0.35)
+                            : transparency == QLatin1String("clear")   ? (1 - level) / (1 - 0.75)
+                                                                       : 1.0;
+        QJsonObject wantOp = os["opacity"].toObject();
+        // Solid draws every surface the old looks left at 0.65 whole: modernSolidIsWhole
+        if (transparency == QLatin1String("solid"))
+            for (auto it = wantOp.begin(); it != wantOp.end(); ++it)
+                if (std::abs(it.value().toDouble() - 0.65) < 1e-9) it.value() = 1.0;
+        const QJsonObject gotOp = ThemePresets::drawnTransparency(ws, amount, true).opacity;
+        // every role at the opacity each draws it: the legacy look by the chain of its day
+        const QJsonObject wantRaw = ThemeFormat::flattenScopes(old["palette"].toObject(), old["scopes"].toObject());
+        const QJsonObject gotRaw = ThemeFormat::flattenScopes(worn["palette"].toObject(), worn["scopes"].toObject());
+        for (const QString& k : wantOp.keys())
+            QVERIFY2(gotOp.contains(k) && std::abs(gotOp[k].toDouble() - wantOp[k].toDouble()) < 1e-6,
+                     qPrintable(QStringLiteral("opacity %1: %2, worn %3").arg(k).arg(wantOp[k].toDouble()).arg(gotOp[k].toDouble())));
+        for (const QString& r : ThemeFormat::legacyRoles()) {
+            if (taken.contains(r)) continue;
+            const double w = ThemeFormat::legacyRoleOpacity(wantRaw, wantOp, r), g = ThemeFormat::roleOpacity(gotRaw, gotOp, r, false);
+            QVERIFY2(std::abs(w - g) < 1e-6, qPrintable(QStringLiteral("opacity of %1: %2, worn %3").arg(r).arg(w).arg(g)));
+        }
+        QCOMPARE(ws["fontWeight"].toInt(), os["fontWeight"].toInt());
+    }
+
 private slots:
     void initTestCase() {
         QVERIFY(dir_.isValid());
@@ -189,20 +253,15 @@ private slots:
         QTest::newRow("light-blue-glass") << "light-blue" << "frosted" << "light";
         QTest::newRow("light-transparent") << "light" << "clear" << "light";
     }
+    // Modern Classic, today's Modern kept as a theme file: every legacy look exactly
+    void classicReproducesEveryLegacyLook_data() { everyLegacyLookIsReproduced_data(); }
+    void classicReproducesEveryLegacyLook() {
+        QFile f(QStringLiteral(MELO_SOURCE_DIR "/extras/themes/modern-classic/theme.json"));
+        QVERIFY(f.open(QIODevice::ReadOnly));
+        legacyLook(QJsonDocument::fromJson(f.readAll()).object(), {});
+    }
+    // the next Modern: every preset keeps its colours on every role its picks leave alone
     void everyLegacyLookIsReproduced() {
-        QFETCH(QString, colours);
-        QFETCH(QString, transparency);
-        QFETCH(QString, mode);
-        QJsonObject old = legacy(QString::fromLatin1(QTest::currentDataTag()));
-        QVERIFY(!old.isEmpty());
-        // only System follows the desktop: a legacy look's desktop accent is reproduced at its fallback
-        QJsonArray oldTints = old["tints"].toArray();
-        for (qsizetype i = 0; i < oldTints.size(); ++i) {
-            QJsonObject t = oldTints[i].toObject();
-            const QString c = t["colour"].toString();
-            if (c.startsWith(QLatin1String("systemaccent:"))) { t["colour"] = c.mid(13); oldTints[i] = t; }
-        }
-        if (!oldTints.isEmpty()) old["tints"] = oldTints;
         QVariantMap listed;
         for (const QVariant& v : store_->themes())
             if (v.toMap().value("id").toString() == QLatin1String("modern")) listed = v.toMap();
@@ -210,77 +269,64 @@ private slots:
         QVERIFY(listed.value("builtIn").toBool());
         QFile f(QStringLiteral(MELO_SOURCE_DIR "/src/qml/themes/modern/theme.json"));
         QVERIFY(f.open(QIODevice::ReadOnly));
-        const QJsonObject modern = QJsonDocument::fromJson(f.readAll()).object();
-        QVERIFY(!ThemePresets::findPreset(ThemePresets::colourPresets(modern), colours).isEmpty());
-        QVERIFY(!ThemePresets::findPreset(ThemePresets::transparencyPresets(modern), transparency).isEmpty());
-        const QJsonObject worn = ThemePresets::wear(modern, colours, transparency, mode);
-
-        const QVariantMap want = drawn(old), got = drawn(worn);
-        // a light look's knob has its ring: modernLightKnobsHaveARing
-        if (mode == QLatin1String("light")) QVERIFY(!want.contains("sliderKnob") && got.contains("sliderKnob"));
-        // every role as each draws it: the legacy look by the chain of its day
-        const QJsonObject wj = QJsonObject::fromVariantMap(want), gj = QJsonObject::fromVariantMap(got);
-        for (const QString& k : ThemeFormat::legacyRoles()) {
-            // the ring reaches the volume knob and the scroll thumb, which follow the slider knob
-            if (mode == QLatin1String("light") && (k == QLatin1String("sliderKnob") || k == QLatin1String("volumeKnob")
-                                                 || k == QLatin1String("scrollbarThumb"))) continue;
-            // a light look's words over art are the dark looks' light ink: modernLightWordsOverArtAreLight
-            if (mode == QLatin1String("light") && k == QLatin1String("textOverArt")) continue;
-            const QVariant w = ThemeFormat::drawnEntry(wj, k, true).toVariant(), g = ThemeFormat::drawnEntry(gj, k).toVariant();
-            QVERIFY2(hexOf(w) == hexOf(g), qPrintable(QStringLiteral("%1: %2, worn %3").arg(k, hexOf(w), hexOf(g))));
+        legacyLook(QJsonDocument::fromJson(f.readAll()).object(), kNextModernTaken);
+    }
+    // the picks as drawn: a hover is the rest face with its ink over it; Settings and the player bar
+    // draw today's Modern (Modern Classic) in every look
+    void modernStatesAndTodaysSettingsAndBar() {
+        const QJsonObject modern = bundled(QStringLiteral("modern"));
+        QFile f(QStringLiteral(MELO_SOURCE_DIR "/extras/themes/modern-classic/theme.json"));
+        QVERIFY(f.open(QIODevice::ReadOnly));
+        const QJsonObject classic = QJsonDocument::fromJson(f.readAll()).object();
+        for (const QJsonValue& v : ThemePresets::colourPresets(modern)) {
+            const QString id = v.toObject()["id"].toString();
+            const QString mode = v.toObject()["mode"].toString() == QLatin1String("light") ? "light" : "dark";
+            const QVariantMap pal = drawn(ThemePresets::wear(modern, id, QStringLiteral("solid"), mode));
+            const QJsonObject was = QJsonObject::fromVariantMap(drawn(ThemePresets::wear(classic, id, QStringLiteral("solid"), mode)));
+            const QVariantList hover = pal.value("buttonHover").toMap().value("layers").toList();
+            QVERIFY2(hover.size() == 2, qPrintable(id));
+            QCOMPARE(hover[1].toMap().value("@kind").toString(), QStringLiteral("textOnButton"));
+            for (const char* scope : {"settings", "player"})
+                for (const char* r : {"buttonHover", "cardHover", "checkBoxHover", "checkBox", "toggleKnobOn", "sliderKnob"}) {
+                    const QString k = QLatin1String(r) + QLatin1Char('@') + QLatin1String(scope);
+                    QVERIFY2(pal.contains(k), qPrintable(id + QLatin1Char(' ') + k));
+                    const QVariant today = ThemeFormat::drawnEntry(was, QLatin1String(r)).toVariant();
+                    QVERIFY2(hexOf(pal.value(k)) == hexOf(today) || pal.value(k).toMap().contains("layers"),
+                             qPrintable(id + QLatin1Char(' ') + k + QLatin1Char(' ') + hexOf(pal.value(k)) + QStringLiteral(" was ") + hexOf(today)));
+                }
+            QVERIFY2(!pal.contains("settingsRow"), qPrintable(id));
         }
-        QCOMPARE(got["text"].toMap().value("effect"), want["text"].toMap().value("effect"));
-
-        const QJsonObject os = old["settings"].toObject(), ws = worn["settings"].toObject();
-        const double level = os["opacity"].toObject()["window"].toDouble();
-        const double amount = transparency == QLatin1String("frosted") ? (1 - level) / (1 - 0.35)
-                            : transparency == QLatin1String("clear")   ? (1 - level) / (1 - 0.75)
-                                                                       : 1.0;
-        QJsonObject wantOp = os["opacity"].toObject();
-        // Solid draws every surface the old looks left at 0.65 whole: modernSolidIsWhole
-        if (transparency == QLatin1String("solid"))
-            for (auto it = wantOp.begin(); it != wantOp.end(); ++it)
-                if (std::abs(it.value().toDouble() - 0.65) < 1e-9) it.value() = 1.0;
-        const QJsonObject gotOp = ThemePresets::drawnTransparency(ws, amount, true).opacity;
-        // every role at the opacity each draws it: the legacy look by the chain of its day
-        const QJsonObject wantRaw = ThemeFormat::flattenScopes(old["palette"].toObject(), old["scopes"].toObject());
-        const QJsonObject gotRaw = ThemeFormat::flattenScopes(worn["palette"].toObject(), worn["scopes"].toObject());
-        for (const QString& k : wantOp.keys())
-            QVERIFY2(gotOp.contains(k) && std::abs(gotOp[k].toDouble() - wantOp[k].toDouble()) < 1e-6,
-                     qPrintable(QStringLiteral("opacity %1: %2, worn %3").arg(k).arg(wantOp[k].toDouble()).arg(gotOp[k].toDouble())));
-        for (const QString& r : ThemeFormat::legacyRoles()) {
-            const double w = ThemeFormat::legacyRoleOpacity(wantRaw, wantOp, r), g = ThemeFormat::roleOpacity(gotRaw, gotOp, r, false);
-            QVERIFY2(std::abs(w - g) < 1e-6, qPrintable(QStringLiteral("opacity of %1: %2, worn %3").arg(r).arg(w).arg(g)));
-        }
-        QCOMPARE(ws["fontWeight"].toInt(), os["fontWeight"].toInt());
+        const QJsonObject s = modern["settings"].toObject();
+        QCOMPARE(s["transportButtons"].toString(), QStringLiteral("bare"));
+        QCOMPARE(s["scrubberKnobSize"].toInt(), 0);
+        QVERIFY(!modern["scopes"].toObject().contains("player") || !modern["scopes"].toObject()["player"].toObject().contains("button"));
     }
 
-    // a light look's white knob has a 1px ring in its borderStrong (System: the desktop's border); a dark look's knob is unset
-    void modernLightKnobsHaveARing() {
+    // every look's slider knob is Fluent's thumb: the accent in a 4 px ring of the look's ground
+    void modernKnobsAreTheRingedAccent() {
         const QJsonObject modern = bundled(QStringLiteral("modern"));
-        int light = 0;
+        int looks = 0;
         for (const QJsonValue& v : ThemePresets::colourPresets(modern)) {
             const QString id = v.toObject()["id"].toString(), mode = v.toObject()["mode"].toString();
             for (const QString& worn : mode == QLatin1String("desktop") ? QStringList{"light", "dark"} : QStringList{mode}) {
-                const QVariantMap pal = drawn(ThemePresets::wear(modern, id, QStringLiteral("solid"), worn));
+                const QJsonObject theme = ThemePresets::wear(modern, id, QStringLiteral("solid"), worn);
+                const QVariantMap pal = drawn(theme);
                 const QString at = id + QLatin1Char(' ') + worn;
-                if (worn == QLatin1String("dark")) { QVERIFY2(!pal.contains("sliderKnob"), qPrintable(at)); continue; }
                 const QVariantList ls = pal.value("sliderKnob").toMap().value("layers").toList();
                 QVERIFY2(ls.size() == 2, qPrintable(at));
-                QCOMPARE(hexOf(ls[0]), QStringLiteral("#ffffffff"));
-                const QVariantMap ring = ls[1].toMap();
-                QCOMPARE(ring.value("mask").toString(), QStringLiteral("edge"));
-                QCOMPARE(ring.value("maskDist").toDouble(), 1.0);
-                const QString edge = id == QLatin1String("system") ? QStringLiteral("border") : QStringLiteral("borderStrong");
-                QVERIFY2(hexOf(ring) == hexOf(pal.value(edge)),
-                         qPrintable(QStringLiteral("%1: ring %2, %3 %4").arg(at, hexOf(ring), edge, hexOf(pal.value(edge)))));
-                ++light;
+                const QVariantMap thumb = ls[1].toMap();
+                QCOMPARE(thumb.value("mask").toString(), QStringLiteral("core"));
+                QCOMPARE(thumb.value("maskDist").toDouble(), 4.0);
+                QVERIFY2(hexOf(thumb) == hexOf(pal.value("accent")),
+                         qPrintable(QStringLiteral("%1: thumb %2, accent %3").arg(at, hexOf(thumb), hexOf(pal.value("accent")))));
+                ++looks;
             }
         }
-        QCOMPARE(light, 9);
+        QCOMPARE(looks, 19);
     }
 
-    // a light look's words over art are Dark's light text with the adaptive outline; a dark look's follow its text
+    // a light look's words over art are Dark's light text with the adaptive outline; a dark look's follow its text;
+    // every look's outline over art is 0.85
     void modernLightWordsOverArtAreLight() {
         const QJsonObject modern = bundled(QStringLiteral("modern"));
         const QString darkText = hexOf(drawn(legacy(QStringLiteral("dark-solid"))).value("text"));
@@ -291,13 +337,22 @@ private slots:
                 for (const QString& tr : {QStringLiteral("solid"), QStringLiteral("clear")}) {
                     const QVariantMap pal = drawn(ThemePresets::wear(modern, id, tr, worn));
                     const QString at = id + QLatin1Char(' ') + worn + QLatin1Char(' ') + tr;
-                    if (worn == QLatin1String("dark")) { QVERIFY2(!pal.contains("textOverArt"), qPrintable(at)); continue; }
-                    QVERIFY2(hexOf(pal.value("textOverArt")) == darkText,
-                             qPrintable(QStringLiteral("%1: %2").arg(at, hexOf(pal.value("textOverArt")))));
+                    if (worn == QLatin1String("dark")) {
+                        // Clear's text outline stays off the words over art: they keep their own at 0.85
+                        const bool outlined = pal.value("text").toMap().contains("effect");
+                        QVERIFY2(pal.contains("textOverArt") == outlined, qPrintable(at));
+                        if (!outlined) continue;
+                        QVERIFY2(hexOf(pal.value("textOverArt")) == hexOf(pal.value("text")),
+                                 qPrintable(QStringLiteral("%1: %2, text %3").arg(at, hexOf(pal.value("textOverArt")), hexOf(pal.value("text")))));
+                    } else {
+                        QVERIFY2(hexOf(pal.value("textOverArt")) == darkText,
+                                 qPrintable(QStringLiteral("%1: %2").arg(at, hexOf(pal.value("textOverArt")))));
+                        ++lit;
+                    }
                     const QVariantMap e = pal.value("textOverArt").toMap().value("effect").toMap();
                     QCOMPARE(e.value("kind").toString(), QStringLiteral("outline"));
                     QCOMPARE(e.value("colour").toMap().value("source").toString(), QStringLiteral("adaptive"));
-                    ++lit;
+                    QCOMPARE(e.value("opacity").toDouble(), 0.85);
                 }
             }
         }

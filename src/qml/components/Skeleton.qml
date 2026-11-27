@@ -109,12 +109,50 @@ Item {
         if (countedBreath) SkeletonClock.pulsers -= 1
     }
 
+    // An Image filling the container, drawn rounded by a shader that samples it: no
+    // layer. A masked layer per card was re-rendered at every size of a window resize,
+    // 10% of a resize frame. With square corners the Image draws itself, as before; with
+    // rounded ones the site's Image goes to opacity 0 (it stays the texture's provider)
+    // and its other children are left unmasked.
+    property Image picture: null
+    readonly property bool rounded: radius > 0 || bottomRadius > 0
+    Binding { target: skel.picture; property: "opacity"; value: 0; when: skel.picture !== null && skel.rounded }
+    Loader {
+        objectName: "skeletonPicture"
+        anchors.fill: parent
+        active: skel.picture !== null && skel.rounded
+        sourceComponent: ShaderEffect {
+            visible: skel.picture.status === Image.Ready
+            // the picture's own fade, which its Image gives up here
+            opacity: visible ? 1 : 0
+            Behavior on opacity { NumberAnimation { duration: 150 } }
+            // qt_SubRect_src reads it in place in the atlas; supportsAtlasTextures would
+            // move qt_TexCoord0 into atlas space instead
+            property var src: skel.picture
+            // the part PreserveAspectCrop shows, centred, in texture units: Image's own
+            // whole-texel arithmetic (qquickimage.cpp), or it sits a third of a texel off
+            readonly property real iw: Math.max(1, skel.picture.implicitWidth)
+            readonly property real ih: Math.max(1, skel.picture.implicitHeight)
+            property vector4d crop: {
+                const ws = width / iw, hs = height / ih
+                if (ws > hs) { const n = Math.trunc(hs / ws * ih); return Qt.vector4d(0, Math.ceil((ih - n) / 2) / ih, 1, n / ih) }
+                const n = Math.trunc(ws / hs * iw)
+                return Qt.vector4d(Math.ceil((iw - n) / 2) / iw, 0, n / iw, 1)
+            }
+            property vector2d size: Qt.vector2d(width, height)
+            property vector4d radii: Qt.vector4d(skel.radius, skel.radius, skel.bottomRadius, skel.bottomRadius)
+            // GridUi's, not Window.window's: each Window attached user lengthens teardown
+            property real dpr: GridUi.dpr
+            fragmentShader: Qt.resolvedUrl("roundpicture.frag.qsb")
+        }
+    }
+
     Item {
         id: contentItem
+        objectName: "skeletonContent"
         anchors.fill: parent
         // only pay for the mask when there's content and actual rounding
-        layer.enabled: children.length > 0
-                       && (skel.radius > 0 || skel.bottomRadius > 0)
+        layer.enabled: skel.picture === null && children.length > 0 && skel.rounded
         layer.effect: MultiEffect {
             maskEnabled: true
             maskSource: maskRect

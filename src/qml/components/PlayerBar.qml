@@ -148,6 +148,9 @@ Rectangle {
     // the pointer on a key, ahead of its press
     signal intent(string key)
     signal eqToggle()
+    // the volume key: its slider opened over `key`; middle click
+    signal volumeOpen(var key)
+    signal volumeMute()
     signal visToggle()
     signal lyricsToggle()
     signal dragStarted()
@@ -210,7 +213,7 @@ Rectangle {
         const v = Math.max(0, Math.min(1,
             PlayerState.volume + (angleDeltaY > 0 ? 0.05 : -0.05)))
         Player.setVolume(v)
-        volToast.show(Math.round(v * 100) + "%")
+        volToast.show(Theme.volumeToastMeter ? Theme.volumeMeter(v) : Math.round(v * 100) + "%")
     }
     Surface {
         id: volToast
@@ -223,10 +226,14 @@ Rectangle {
         height: 24
         radius: (Theme.radii.toast < 0 ? height / 2 : Theme.radii.toast)
         role: "toast"
+        // a toast's `toast::edge`, where the theme sets one
+        readonly property string edgeKey: Theme.edgeKey("toast", this)
+        borderWidth: edgeKey.length ? 1 : 0
+        borderRole: edgeKey
         opacity: 0
         visible: opacity > 0
         z: 100
-        Behavior on opacity { NumberAnimation { duration: Theme.motionFast; easing.type: Theme.motionEase; easing.bezierCurve: Theme.motionBezier } }
+        Behavior on opacity { enabled: Theme.toastFade; NumberAnimation { duration: Theme.motionFast; easing.type: Theme.motionEase; easing.bezierCurve: Theme.motionBezier } }
         InkText { id: toastText; anchors.centerIn: parent; ink: "text"
                font { pixelSize: Theme.fs(12); family: Theme.fontFamily; weight: Theme.weightBase } }
         Timer { id: toastTimer; interval: 1000; onTriggered: volToast.opacity = 0 }

@@ -520,17 +520,12 @@ MigrationResult migrateToPresets(const QVariantMap& ui, const QList<QJsonObject>
     if (!ui.contains(QStringLiteral("blurMode")) && (row || mode != QLatin1String("off")))
         put(QStringLiteral("blurMode"), mode == QLatin1String("off") ? QStringLiteral("focus") : mode);
 
-    // every other look key: a copy of the old theme goes where the new one
-    // gives the same; a value the new one would change is written down
+    // every other look key: the new theme's own; a value the user set over the old
+    // theme's own stays as their edit
     if (moves) {
         for (const QString& k : lookKeys) {
             if (transparencyKeys.contains(k) || k == QLatin1String("opacity")) continue;
-            const QJsonValue mine = J(ui.value(k)), next = orDefault(is, k);
-            if (ui.contains(k)) {
-                if (same(mine, orDefault(own, k)) && same(mine, next)) drop(k);
-            } else if (!same(was.value(k), next)) {
-                put(k, was.value(k).toVariant());
-            }
+            if (ui.contains(k) && same(J(ui.value(k)), orDefault(own, k))) drop(k);
         }
     }
     // the fade as it draws, the user's from here on

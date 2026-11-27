@@ -55,7 +55,7 @@ Item {
                    : away === 0 ? 1 : away === 1 ? 0.6 : away === 2 ? 0.4 : 0.25
             font { pixelSize: Theme.fs(root.fontSize); family: Theme.fontFamily
                    weight: away === 0 ? Theme.weightBold : Theme.weightBase }
-            Behavior on opacity { NumberAnimation { duration: 220 } }
+            Behavior on opacity { enabled: Theme.fades; NumberAnimation { duration: 220 } }
             MouseArea {
                 anchors.fill: parent
                 onClicked: root.np.seekTo(modelData.t)

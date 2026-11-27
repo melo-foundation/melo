@@ -44,6 +44,7 @@ Surface {
     readonly property string themeElement: "listRow"
     readonly property string themeScope: "row"
     radius: (Theme.radii.row < 0 ? height / 2 : Theme.radii.row)
+    HoverMark { on: hovered && !placeholder }
     role: current ? (hovered ? "selectedHover" : "selected") : !placeholder && hovered ? (ma.pressed ? "hoverPress" : "hover") : ""
     borderWidth: Theme.stateEdges ? 1 : 0
     borderRole: Theme.stateEdges ? Theme.stateEdgeOf(role, row) : ""
@@ -91,6 +92,7 @@ Surface {
             height: Math.round(width * 9 / 16)
             anchors.verticalCenter: parent.verticalCenter
             Skeleton {
+                picture: coverImg
                 objectName: "rowCover"
                 anchors.centerIn: parent
                 width: row.squareArt ? parent.height : parent.width
@@ -98,6 +100,7 @@ Surface {
                 radius: Theme.radii.small
                 shimmer: row.placeholder
                 Image {
+                    id: coverImg
                     anchors.fill: parent
                     property bool everShown: false
                     onVisibleChanged: if (visible) everShown = true
@@ -106,7 +109,7 @@ Surface {
                     fillMode: Image.PreserveAspectCrop; asynchronous: true
                     sourceSize.width: GridUi.rowPx
                     opacity: status === Image.Ready ? 1 : 0
-                    Behavior on opacity { NumberAnimation { duration: 150 } }
+                    Behavior on opacity { enabled: Theme.fades; NumberAnimation { duration: 150 } }
                 }
             }
         }

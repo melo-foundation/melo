@@ -8,9 +8,12 @@
 
 var tabStyles = [ { value: "filled", label: "Filled" }, { value: "pill", label: "Pill" },
                   { value: "underline", label: "Underline" }, { value: "segment", label: "Segment" },
-                  { value: "button", label: "Button" } ]
+                  { value: "button", label: "Button" }, { value: "bracket", label: "Brackets" } ]
 var iconStyles = [ { value: "bare", label: "Bare" }, { value: "button", label: "Button" } ]
 var keyStyles = iconStyles.concat([ { value: "text", label: "Text" } ])
+// the roles a toned picture's dark and light ends take
+var ART_ROLES = [ { value: "text", label: "Text" }, { value: "textDim", label: "Text dim" }, { value: "accent", label: "Accent" },
+                  { value: "window", label: "Window" }, { value: "page", label: "Page" }, { value: "card", label: "Card" } ]
 var separators = [ { value: "none", label: "None" }, { value: "|", label: "|" }, { value: "/", label: "/" } ]
 var activeWeights = [ { value: "0", label: "Medium" }, { value: "400", label: "Normal" },
                       { value: "600", label: "Semibold" }, { value: "700", label: "Bold" } ]
@@ -62,7 +65,9 @@ var MOTION_ROWS = [
     { k: "motion", path: ["toggle"], l: "Switch time", kind: "slider", from: 0, to: 1000, step: 10, def: 100 },
     { k: "motion", path: ["face"], l: "Face fade", kind: "slider", from: 0, to: 1000, step: 10, def: 0 },
     { k: "motion", path: ["curve"], l: "Curve", kind: "select", options: curves, custom: "Custom" },
-    { k: "motion", path: ["faceCurve"], l: "Face curve", kind: "select", options: curves, custom: "Custom" } ]
+    { k: "motion", path: ["faceCurve"], l: "Face curve", kind: "select", options: curves, custom: "Custom" },
+    { k: "motion", path: ["fade"], l: "Show and hide", kind: "select", options: [
+        { value: "fade", label: "Fade" }, { value: "cut", label: "Cut" } ] } ]
 
 var opacityModes = [ { value: "opaque", label: "Opaque" }, { value: "master", label: "Master" },
                      { value: "custom", label: "Custom" } ]
@@ -196,9 +201,18 @@ var ELEMENTS = [
               { k: "insets", sub: "cardText", l: "Text inset", kind: "inset" },
               { k: "cardGap", l: "Gap", kind: "slider", from: -1, to: 32, step: 1, def: -1 },
               { k: "artTone", l: "Art", kind: "select", options: [
-                  { value: "colour", label: "Colour" }, { value: "grey", label: "Grey" } ] },
+                  { value: "colour", label: "Colour" }, { value: "grey", label: "Grey" }, { value: "tint", label: "Palette" } ] },
+              { k: "artDark", l: "Art dark", kind: "select", options: ART_ROLES },
+              { k: "artLight", l: "Art light", kind: "select", options: ART_ROLES },
               { k: "badgePlace", l: "Badge place", kind: "select", options: [
-                  { value: "right", label: "Right" }, { value: "left", label: "Left" } ] },
+                  { value: "right", label: "Right" }, { value: "left", label: "Left" }, { value: "caption", label: "Caption" } ] },
+              { k: "avatarShape", l: "Channel pictures", kind: "select", options: [
+                  { value: "round", label: "Round" }, { value: "square", label: "Square" } ] },
+              { k: "channelEdge", l: "Channel edge", kind: "slider", from: 0, to: 4, step: 1, def: 0 },
+              { k: "newMark", l: "New upload", kind: "select", options: [
+                  { value: "dot", label: "Dot" }, { value: "star", label: "*" } ] },
+              { k: "spinner", l: "Waiting", kind: "select", options: [
+                  { value: "arc", label: "Arc" }, { value: "text", label: "| / - \\" } ] },
               { k: "skeletonStyle", l: "Loading", kind: "select", options: [
                   { value: "shimmer", label: "Shimmer" }, { value: "pulse", label: "Pulse" }, { value: "still", label: "Still" } ] } ]
             .concat(radiusRows("card", "Corners"), radiusRows("badge", "Badge corners"), TYPE_ROWS) },
@@ -236,7 +250,11 @@ var ELEMENTS = [
               { k: "toolButtons", l: "Page tools", kind: "select", options: keyStyles },
               { k: "pageActions", l: "Page actions", kind: "select", options: [
                   { value: "secondary", label: "Secondary" }, { value: "primary", label: "Primary" } ] },
-              { k: "toggles", l: "Choice strips", kind: "select", options: tabStyles } ]
+              { k: "toggles", l: "Choice strips", kind: "select", options: tabStyles },
+              { k: "pushButtons", l: "Buttons", kind: "select", options: [
+                  { value: "framed", label: "Framed" }, { value: "link", label: "Links" } ] },
+              { k: "selects", l: "Dropdowns", kind: "select", options: [
+                  { value: "box", label: "Box" }, { value: "word", label: "Word" } ] } ]
             .concat(radiusRows("button", "Corners"), radiusRows("iconButton", "Icon button corners")) },
 
     { id: "textInput", label: "Text input", parent: "header",
@@ -246,6 +264,8 @@ var ELEMENTS = [
                { r: "selection", l: "Selection" }, { r: "textOnSelection", l: "Selected text" } ],
       keys: [ { k: "inputFocus", l: "Focus style", kind: "select",
                 options: [ { value: "edge", label: "Edge" }, { value: "underline", label: "Underline" }, { value: "ring", label: "Ring" } ] },
+              { k: "searchFields", l: "Search fields", kind: "select", options: [
+                  { value: "box", label: "Box" }, { value: "bare", label: "Bare" } ] },
               { k: "insets", sub: "input", l: "Inset", kind: "inset" } ].concat(radiusRows("input", "Corners")) },
 
     { id: "slider", label: "Slider", parent: "window",
@@ -333,6 +353,11 @@ var ELEMENTS = [
       roles: [ { r: "menu", l: "Face" }, { r: "hover", l: "Hover" }, { r: "text", l: "Text" }, { r: "textDim", l: "Text dim" },
                { r: "menuRule", l: "Separator" } ],
       keys: [ { k: "menuBlur", l: "Blur", kind: "toggle" },
+              { k: "menuRows", l: "Entries", kind: "select", options: [
+                  { value: "plain", label: "Plain" }, { value: "list", label: "List" } ] },
+              { k: "hoverStyle", l: "Hover", kind: "select", options: [
+                  { value: "fill", label: "Fill" }, { value: "marker", label: "Marker" } ] },
+              { k: "hoverMarker", l: "Marker", kind: "word", placeholder: ">" },
               { k: "menuRowHeight", l: "Entry height", kind: "slider", from: 20, to: 48, step: 1, def: 28 },
               { k: "insets", sub: "menu", l: "Inset", kind: "inset" } ]
             .concat(radiusRows("menu", "Corners"), radiusRows("menuItem", "Entry corners"), radiusRows("popover", "Popover corners")) },
@@ -344,7 +369,10 @@ var ELEMENTS = [
 
     { id: "toast", label: "Toast", parent: "window",
       roles: [ { r: "toast", l: "Face" }, { r: "text", l: "Text" } ],
-      keys: [ { k: "insets", sub: "toast", l: "Inset", kind: "inset" } ].concat(radiusRows("toast", "Corners")) },
+      keys: [ { k: "toastFade", l: "Fade", kind: "toggle" },
+              { k: "volumeToast", l: "Volume", kind: "select", options: [
+                  { value: "percent", label: "Percent" }, { value: "meter", label: "Meter" } ] },
+              { k: "insets", sub: "toast", l: "Inset", kind: "inset" } ].concat(radiusRows("toast", "Corners")) },
 
     { id: "tooltip", label: "Tooltip", parent: "window",
       roles: [ { r: "tooltip", l: "Face" }, { r: "text", l: "Text" } ],
@@ -357,7 +385,9 @@ var ELEMENTS = [
             .concat(radiusRows("settingsRow", "Corners"), TYPE_ROWS) },
 
     { id: "lyrics", label: "Lyrics", parent: "window",
-      roles: [ { r: "lyricCurrent", l: "Current line" }, { r: "lyricRest", l: "Other lines" } ], keys: [] },
+      roles: [ { r: "lyricCurrent", l: "Current line" }, { r: "lyricRest", l: "Other lines" }, { r: "textOverArt", l: "Text over art" } ],
+      keys: [ { k: "npText", l: "Words over art", kind: "select", options: [
+                  { value: "art", label: "On the art" }, { value: "plate", label: "On a plate" } ] } ] },
 
     { id: "glyphs", label: "Glyphs", parent: "theme", roles: [],
       keys: [ { k: "glyphSize", l: "Size", kind: "slider", from: 8, to: 28, step: 1 } ] },

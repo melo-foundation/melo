@@ -1,4 +1,5 @@
 #include <QtTest>
+#include "NextModern.h"
 #include <algorithm>
 #include <QColor>
 #include <QDir>
@@ -221,7 +222,9 @@ class TestThemeMigration : public QObject {
     }
     // every palette key, every surface's opacity, the blur, the menu blur, the
     // modes, the master they read, the weight and the background
-    static void sameLook(const Look& was, const Look& is, const QString& tag, bool palette = true) {
+    // `taken`: on Modern, the roles its design picks restyle (NextModern.h)
+    static void sameLook(const Look& was, const Look& is, const QString& tag, bool palette = true,
+                         const QSet<QString>& taken = {}) {
         if (palette) {
             // a role as each draws it: the older look by the chain of its day
             const QJsonObject wp = QJsonObject::fromVariantMap(was.palette), ip = QJsonObject::fromVariantMap(is.palette);
@@ -229,6 +232,7 @@ class TestThemeMigration : public QObject {
             const QJsonValue ring = norm(QJsonObject{{"layers", QJsonArray{"#ffffff",
                 QJsonObject{{"colour", is.palette.value("borderStrong").toString()}, {"mask", "edge"}, {"maskDist", 1}}}}});
             for (const QString& k : ThemeFormat::legacyRoles()) {
+                if (taken.contains(k)) continue;
                 const QJsonValue a = norm(ThemeFormat::drawnEntry(wp, k, true)), b = norm(ThemeFormat::drawnEntry(ip, k));
                 if ((k == QLatin1String("sliderKnob") || k == QLatin1String("volumeKnob") || k == QLatin1String("scrollbarThumb"))
                     && b == ring) continue;
@@ -237,7 +241,7 @@ class TestThemeMigration : public QObject {
             QStringList keys = was.palette.keys() + is.palette.keys();
             keys.removeDuplicates();
             for (const QString& k : keys) {
-                if (k.contains('@') || k.contains("::") || !ThemeFormat::nodeOf(k).isEmpty()) continue;
+                if (k.contains('@') || k.contains("::") || !ThemeFormat::nodeOf(k).isEmpty() || taken.contains(k)) continue;
                 const QJsonValue a = norm(QJsonValue::fromVariant(was.palette.value(k)));
                 const QJsonValue b = norm(QJsonValue::fromVariant(is.palette.value(k)));
                 if (k == QLatin1String("sliderKnob") && a.isNull() && b == ring) continue;
@@ -248,7 +252,9 @@ class TestThemeMigration : public QObject {
         QStringList roles = ThemeFormat::legacyRoles() + was.palette.keys() + is.palette.keys() + was.opacity.keys() + is.opacity.keys();
         roles.removeDuplicates();
         for (const QString& r : roles) {
-            if (drawsNothing(was.palette, r) && drawsNothing(is.palette, r)) continue;
+            // Modern had no scopes before its picks: a scoped role on it is one of them
+            if ((drawsNothing(was.palette, r) && drawsNothing(is.palette, r)) || taken.contains(r)
+                || (!taken.isEmpty() && r.contains(QLatin1Char('@')))) continue;
             const double a = drawnOpacity(was.opacity, was.palette, was.scale, r), b = drawnOpacityNow(is.opacity, is.palette, r);
             QVERIFY2(std::abs(a - b) < 1e-6, qPrintable(QStringLiteral("%1 opacity %2: %3 became %4").arg(tag, r).arg(a).arg(b)));
         }
@@ -274,6 +280,13 @@ class TestThemeMigration : public QObject {
                 {"colour", "#ffe0e0e0"},
                 {"effect", QVariantMap{{"colour", QVariantMap{{"source", "adaptive"}}}, {"dx", 0}, {"dy", 0}, {"kind", "outline"},
                                        {"opacity", 0.85}, {"size", 1}, {"soft", 0}}}};
+        // a dark look on Clear: its words over art are its text with the outline at 0.85
+        else if (transparency == QLatin1String("clear") && was.palette.value("text").toMap().contains("effect")) {
+            QVariantMap over = was.palette.value("text").toMap(), e = over.value("effect").toMap();
+            e["opacity"] = 0.85;
+            over["effect"] = e;
+            was.palette["textOverArt"] = over;
+        }
     }
 
     // a melo over a fresh config: `files` in themes/, the built-ins shipped,
@@ -384,7 +397,7 @@ private slots:
             for (const QString& k : ThemePresets::transparencyKeys()) QVERIFY2(!m.settings.uiHas(k), qPrintable(k));
         }
         // the hi-fi's pictures are baked per store; its palette is untouched
-        sameLook(was, newLook(s), id, id != QLatin1String("hifi"));
+        sameLook(was, newLook(s), id, id != QLatin1String("hifi"), active == QLatin1String("modern") ? kNextModernTaken : QSet<QString>{});
         if (QTest::currentTestFailed()) return;
         QVERIFY2(!s.dirty(), qPrintable(id));
     }
@@ -447,7 +460,7 @@ private slots:
         QCOMPARE(m.store->activeId(), QStringLiteral("modern"));
         QCOMPARE(m.store->wornTransparency(), transparency);
         QVERIFY2(std::abs(m.settings.uiGet("transparencyAmount", 1.0).toDouble() - amount) < 1e-9, qPrintable(m.ui("transparencyAmount").toString()));
-        sameLook(was, newLook(*m.store), QString::fromLatin1(QTest::currentDataTag()));
+        sameLook(was, newLook(*m.store), QString::fromLatin1(QTest::currentDataTag()), true, kNextModernTaken);
         if (QTest::currentTestFailed()) return;
         QCOMPARE(m.store->dirty(), custom);
         QCOMPARE(m.ui("blurMode").toString(), edits.value("glassBlur", "focus").toString() == QLatin1String("off")
@@ -844,6 +857,48 @@ private slots:
     }
 
     // the unfocused overlay stays where it was
+    // a retired look worn whole with one edit lands on the new Modern with that edit alone
+    void retiredLookKeepsOnlyItsEdit() {
+        const Lookup lookup = oldLookup();
+        QVariantMap ui = woreWhole(legacy("dark-solid"), lookup);
+        ui["font"] = "Liberation Sans";
+        Melo m;
+        m.load(ui);
+        ThemeStore& s = *m.store;
+        QCOMPARE(s.activeId(), QStringLiteral("modern"));
+        QStringList kept;
+        for (const QString& k : lookKeys())
+            if (m.settings.uiHas(k) && !ThemePresets::transparencyKeys().contains(k)) kept << k;
+        QCOMPARE(kept, QStringList{QStringLiteral("font")});
+        QCOMPARE(s.settings().value("font").toString(), QStringLiteral("Liberation Sans"));
+        // the picks the edit leaves alone
+        QCOMPARE(s.settings().value("buttonHeight").toInt(), 32);
+        QCOMPARE(s.settings().value("menuRowHeight").toInt(), 32);
+        QVERIFY(s.dirty());
+    }
+
+    // a config that edited Modern before its design picks: every edit still draws over the new Modern
+    void customisedModernKeepsItsEdits() {
+        QVariantMap ui{{"activeThemeId", "modern"}, {"themeModel", 12},
+                       {"paletteOverrides", QVariantMap{{"accent", "#ff1188"}, {"card", "#405060"}, {"buttonHover", "#445566"}}},
+                       {"font", "Liberation Sans"}, {"buttonHeight", 26}, {"windowRadius", 2}};
+        Melo m;
+        m.load(ui);
+        ThemeStore& s = *m.store;
+        QCOMPARE(s.activeId(), QStringLiteral("modern"));
+        const QVariantMap pal = s.palette();
+        const auto hex = [&](const char* k) { return QColor(ThemeFormat::firstColour(QJsonValue::fromVariant(pal.value(k)))).name(QColor::HexArgb); };
+        QCOMPARE(hex("accent"), QStringLiteral("#ffff1188"));
+        QCOMPARE(hex("card"), QStringLiteral("#ff405060"));
+        QCOMPARE(hex("buttonHover"), QStringLiteral("#ff445566"));
+        QCOMPARE(s.settings().value("font").toString(), QStringLiteral("Liberation Sans"));
+        QCOMPARE(s.settings().value("buttonHeight").toInt(), 26);
+        QCOMPARE(s.settings().value("windowRadius").toInt(), 2);
+        // the picks the edits leave alone
+        QCOMPARE(s.settings().value("menuRowHeight").toInt(), 32);
+        QVERIFY(s.dirty());
+    }
+
     void fadeKept() {
         const Lookup lookup = oldLookup();
         QVariantMap ui = woreWhole(legacy("dark-default"), lookup);

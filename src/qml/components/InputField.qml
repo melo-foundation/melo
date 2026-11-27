@@ -8,6 +8,9 @@ import "focusring.js" as FocusRings
 Surface {
     id: field
     property TextInput textInput: null
+    // a search field: bare words under Theme.searchFields "bare"
+    property bool searchBox: false
+    readonly property bool bare: searchBox && Theme.bareSearch
     property string restRole: "input"
     property string focusRole: "inputFocus"
     property string restEdge: "border"
@@ -16,8 +19,8 @@ Surface {
     // ring draws as edge while the palette sets no focusRing
     readonly property string focusStyle: Theme.inputFocusStyle === "ring" && !Theme.focusRingOn ? "edge" : Theme.inputFocusStyle
 
-    role: focused ? focusRole : restRole
-    borderWidth: 1
+    role: bare ? "" : focused ? focusRole : restRole
+    borderWidth: bare ? 0 : 1
     // inputFocus::edge reaches a field whose face stays put on focus too; Surface would
     // take that face's own ::edge first, so the field paints it as a colour itself
     readonly property string focusEdgeKey: Theme.edgeKey("inputFocus", field)

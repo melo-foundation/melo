@@ -56,7 +56,7 @@ var CELL_LABELS = { thumb: "Thumb", title: "Title + artist", artist: "Artist", p
 var BUTTON_LABELS = { library: "Add to library", radio: "Radio", eq: "EQ", queue: "Queue", vis: "Visualizer",
                       shuffle: "Shuffle", repeat: "Repeat", lyrics: "Lyrics", mini: "Mini player", download: "Download",
                       link: "Copy link", like: "Like", dislike: "Dislike", channel: "Go to channel",
-                      subscribe: "Subscribe" }
+                      subscribe: "Subscribe", volume: "Volume button" }
 // the buttons an account needs: shown on the shelf and the bar only while signed in
 var ACCOUNT_BUTTONS = ["like", "dislike"]
 function buttonsFor(ids, signedIn) {
