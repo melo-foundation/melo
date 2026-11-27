@@ -5,11 +5,14 @@
 #include <atomic>
 #include <cstdarg>
 #include <cstdio>
+#include <csignal>
+#include <cwchar>
 
 namespace {
 
 LPTOP_LEVEL_EXCEPTION_FILTER g_prev = nullptr;
 std::atomic<bool> g_inCrash{false};
+wchar_t g_dumpDir[MAX_PATH] = L"";   // where minidumps go; empty: none
 
 void out(const char* fmt, ...) {
     char buf[768];
@@ -98,6 +101,44 @@ void frame(int i, DWORD64 pc, const DbgHelp& dbg) {
         static_cast<unsigned long long>(off), sym);
 }
 
+// melo-<pid>-<tick>.dmp in the log folder: threads, stacks and modules, for a debugger
+void writeDump(EXCEPTION_POINTERS* ep) {
+    if (!g_dumpDir[0]) return;
+    using DumpFn = BOOL(WINAPI*)(HANDLE, DWORD, HANDLE, MINIDUMP_TYPE, PMINIDUMP_EXCEPTION_INFORMATION,
+                                 PMINIDUMP_USER_STREAM_INFORMATION, PMINIDUMP_CALLBACK_INFORMATION);
+    HMODULE dll = LoadLibraryExW(L"dbghelp.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
+    auto dump = dll ? reinterpret_cast<DumpFn>(reinterpret_cast<void*>(GetProcAddress(dll, "MiniDumpWriteDump"))) : nullptr;
+    if (!dump) return;
+    wchar_t path[MAX_PATH + 64];
+    _snwprintf_s(path, _countof(path), _TRUNCATE, L"%ls\\melo-%lu-%llu.dmp", g_dumpDir, GetCurrentProcessId(),
+                 static_cast<unsigned long long>(GetTickCount64()));
+    HANDLE f = CreateFileW(path, GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (f == INVALID_HANDLE_VALUE) { out("[crash] no minidump: cannot create it\n"); return; }
+    MINIDUMP_EXCEPTION_INFORMATION mei = {GetCurrentThreadId(), ep, FALSE};
+    const BOOL ok = dump(GetCurrentProcess(), GetCurrentProcessId(), f,
+                         MINIDUMP_TYPE(MiniDumpWithThreadInfo | MiniDumpWithIndirectlyReferencedMemory),
+                         ep ? &mei : nullptr, nullptr, nullptr);
+    CloseHandle(f);
+    char p8[MAX_PATH * 3] = "";
+    WideCharToMultiByte(CP_UTF8, 0, path, -1, p8, sizeof p8, nullptr, nullptr);
+    out(ok ? "[crash] minidump %s\n" : "[crash] minidump failed: %s\n", p8);
+}
+
+// abort() (qFatal, std::terminate) raises no exception: the stack of the calling thread, then the dump
+void onAbort(int) {
+    if (g_inCrash.exchange(true)) return;
+    out("[crash] abort, thread %lu\n", GetCurrentThreadId());
+    CONTEXT ctx = {};
+    RtlCaptureContext(&ctx);
+    EXCEPTION_RECORD er = {};
+    er.ExceptionCode = 0xE0000003;   // melo's own: "abort"
+#if defined(_M_X64) || defined(__x86_64__)
+    er.ExceptionAddress = reinterpret_cast<PVOID>(ctx.Rip);
+#endif
+    EXCEPTION_POINTERS ep = {&er, &ctx};
+    writeDump(&ep);
+}
+
 LONG WINAPI onCrash(EXCEPTION_POINTERS* ep) {
     if (g_inCrash.exchange(true)) return EXCEPTION_CONTINUE_SEARCH;
     const EXCEPTION_RECORD* er = ep->ExceptionRecord;
@@ -137,6 +178,7 @@ LONG WINAPI onCrash(EXCEPTION_POINTERS* ep) {
         }
     }
 #endif
+    writeDump(ep);
     return g_prev ? g_prev(ep) : EXCEPTION_CONTINUE_SEARCH;
 }
 
@@ -144,4 +186,9 @@ LONG WINAPI onCrash(EXCEPTION_POINTERS* ep) {
 
 void installCrashLog() {
     g_prev = SetUnhandledExceptionFilter(&onCrash);
+    signal(SIGABRT, &onAbort);
+}
+
+void setCrashDumpDir(const wchar_t* dir) {
+    wcsncpy_s(g_dumpDir, dir ? dir : L"", _TRUNCATE);
 }

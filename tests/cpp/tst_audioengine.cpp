@@ -659,7 +659,10 @@ private slots:
         const QString tone = makeSeekFixture(10, "sine");
         const QString silence = makeSeekFixture(10, "silence");
         QVERIFY2(!tone.isEmpty() && !silence.isEmpty(), "could not create the fixtures");
-        for (const char* how : {"paused", "paused via stop", "playing"}) {
+        // MELO_HARDCUT_REPEAT=N cuts from playing N times, for the race between a cut and the mixer
+        QList<const char*> hows{"paused", "paused via stop"};
+        for (int i = qMax(1, qEnvironmentVariableIntValue("MELO_HARDCUT_REPEAT")); i > 0; --i) hows << "playing";
+        for (const char* how : hows) {
             const bool fromPause = qstrcmp(how, "playing") != 0;
             auto eng = makeEngine();
             eng->loadTrack(tone);

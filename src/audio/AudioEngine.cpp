@@ -156,13 +156,14 @@ void AudioEngine::buildPipeline() {
                 GstEvent* ev = GST_PAD_PROBE_INFO_EVENT(info);
                 return ev && GST_EVENT_TYPE(ev) == GST_EVENT_EOS ? GST_PAD_PROBE_DROP : GST_PAD_PROBE_OK;
             }, nullptr, nullptr);
-        // the mixer's first buffer after a cut is the new track's: the old deck is off the mixer by then
+        // the mixer's second buffer after a cut is the new track's: the first may have been
+        // mixed before the old deck came off (1 test run in 50 heard it)
         gst_pad_add_probe(mixSrc, GST_PAD_PROBE_TYPE_BUFFER,
             [](GstPad*, GstPadProbeInfo* info, gpointer self) {
                 auto* e = static_cast<AudioEngine*>(self);
                 const GstClockTime pts = GST_BUFFER_PTS(GST_PAD_PROBE_INFO_BUFFER(info));
                 guint64 none = GST_CLOCK_TIME_NONE;
-                if (e->tailCut_ && GST_CLOCK_TIME_IS_VALID(pts))
+                if (e->tailCut_ && GST_CLOCK_TIME_IS_VALID(pts) && !e->tailCutSkip_.exchange(false))
                     e->tailCutFrom_.compare_exchange_strong(none, pts);
                 return GST_PAD_PROBE_OK;
             }, this, nullptr);
@@ -885,6 +886,7 @@ void AudioEngine::stop(bool keepPreparedVideo) {
 // Main thread, with the old decks off the mixer.
 void AudioEngine::cutTail() {
     tailCutFrom_ = GST_CLOCK_TIME_NONE;
+    tailCutSkip_ = true;
     tailCut_ = true;
     clearSinkBuffer();
 }

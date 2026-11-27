@@ -204,6 +204,8 @@ public:
     // X11 under KWin: the X input shape instead, since setMask there is the
     // bounding shape and would clip the window KWin is about to reveal.
     Q_INVOKABLE void setInputEnabled(QQuickWindow* win, bool enabled);
+    // maximised <-> normal, as the window manager's own maximise button does it
+    Q_INVOKABLE void toggleMaximized(QQuickWindow* win);
     // KWin blur-behind (glass): no-op without MELO_NATIVE_BLUR, MELO_X11 or KF6
     // WindowSystem.
     // NB: blur is a SURFACE property independent of content opacity — a

@@ -48,6 +48,36 @@ export function setRelayTuningForTest(t: Partial<typeof tuning>): void {
   Object.assign(tuning, t);
 }
 
+/** A player's Range: the first byte and the last (Infinity when open), null
+ *  when absent, "inverted" when the last is before the first (RFC 9110 14.1.1). */
+export function clientRange(header: string | undefined): { start: number; end: number } | null | "inverted" {
+  const m = /bytes=(\d+)-(\d+)?/.exec(header || "");
+  if (!m) return null;
+  const start = Number(m[1]), end = m[2] ? Number(m[2]) : Infinity;
+  return end < start ? "inverted" : { start, end };
+}
+
+/** A byte count from a header or URL parameter, or undefined. */
+export function byteCount(s: string | undefined | null): number | undefined {
+  if (!s || !/^\d+$/.test(s)) return undefined;
+  const n = Number(s);
+  return Number.isSafeInteger(n) ? n : undefined;
+}
+
+/** The answer's status and headers once the file's size is known. A range
+ *  starting at or past the end is 416 with bytes *\/size: souphttpsrc turns
+ *  that into end of stream, where a 200 would fail its seek. */
+export function openHead(ranged: boolean, start: number, end: number, total: number, contentType?: string | null):
+    { status: number; headers: Record<string, string> } {
+  const h: Record<string, string> = { "accept-ranges": "bytes" };
+  if (contentType) h["content-type"] = contentType;
+  if (ranged && start >= total) return { status: 416, headers: { ...h, "content-range": `bytes */${total}` } };
+  if (!ranged) return { status: 200, headers: { ...h, "content-length": String(total) } };
+  const last = Math.min(end, total - 1);
+  return { status: 206, headers: { ...h, "content-range": `bytes ${start}-${last}/${total}`,
+                                   "content-length": String(last - start + 1) } };
+}
+
 const tag = (id: string, e?: Entry) => `${id.slice(0, 8)}${e?.videoId ? ` ${e.videoId}` : ""}`;
 
 export async function relayUrl(
@@ -128,10 +158,17 @@ async function handle(req: http.IncomingMessage, res: http.ServerResponse): Prom
   // ffmpeg is the silence scan, not the player
   const isScan = /^Lavf/.test(req.headers["user-agent"] || "");
 
-  // parse client range: "bytes=S-" or "bytes=S-E" (default whole file)
-  const m = /bytes=(\d+)-(\d+)?/.exec(req.headers.range || "");
-  const startPos = m ? parseInt(m[1]) : 0;
-  const clientEnd = m?.[2] ? parseInt(m[2]) : Infinity;
+  // the player's range: "bytes=S-" or "bytes=S-E" (default whole file)
+  const range = clientRange(req.headers.range);
+  if (range === "inverted") {
+    const size = byteCount(/[?&]clen=(\d+)/.exec(entry.url)?.[1]);
+    res.writeHead(416, size === undefined ? {} : { "content-range": `bytes */${size}` });
+    res.end();
+    console.error(`[relay] ${t} 416 range=${req.headers.range}`);
+    return;
+  }
+  const startPos = range?.start ?? 0;
+  const clientEnd = range?.end ?? Infinity;
 
   const t0 = Date.now();
   let closed = false;
@@ -163,6 +200,13 @@ async function handle(req: http.IncomingMessage, res: http.ServerResponse): Prom
       let received = 0;
       try {
         const upstream = await chunk.res;
+        // a start past the end: the player's answer too, with the size upstream gave
+        if (upstream.status === 416 && !res.headersSent) {
+          const cr = upstream.headers.get("content-range");
+          res.writeHead(416, cr ? { "content-range": cr } : {});
+          console.error(`[relay] ${t} 416 at byte ${pos}`);
+          break;
+        }
         if (!(upstream.status === 206 || upstream.status === 200)) {
           console.error(`[relay] ${t} upstream ${upstream.status} at byte ${pos}`);
           entry.onUpstreamError?.(upstream.status);
@@ -183,26 +227,15 @@ async function handle(req: http.IncomingMessage, res: http.ServerResponse): Prom
           // a made-up number: gst maps time to bytes with it, so a wrong total
           // sends every seek to the wrong offset.
           const cr = upstream.headers.get("content-range")?.split("/")[1];
-          if (cr && cr !== "*") total = parseInt(cr);
-          else {
-            const clen = /[?&]clen=(\d+)/.exec(entry.url)?.[1];
-            if (clen) total = parseInt(clen);
-            else if (upstream.status === 200) {
-              const cl = upstream.headers.get("content-length");
-              total = cl ? parseInt(cl) : Number.MAX_SAFE_INTEGER;
-            } else total = Number.MAX_SAFE_INTEGER;
-          }
-          const h: Record<string, string> = { "accept-ranges": "bytes" };
-          const ct = upstream.headers.get("content-type");
-          if (ct) h["content-type"] = ct;
-          const last = Math.min(clientEnd, total - 1);
-          if (req.headers.range) {
-            h["content-range"] = `bytes ${startPos}-${last}/${total}`;
-            h["content-length"] = String(last - startPos + 1);
-            res.writeHead(206, h);
-          } else {
-            h["content-length"] = String(total);
-            res.writeHead(200, h);
+          total = (cr && cr !== "*" ? byteCount(cr) : undefined)
+            ?? byteCount(/[?&]clen=(\d+)/.exec(entry.url)?.[1])
+            ?? (upstream.status === 200 ? byteCount(upstream.headers.get("content-length")) : undefined)
+            ?? Number.MAX_SAFE_INTEGER;
+          const head = openHead(!!req.headers.range, startPos, clientEnd, total, upstream.headers.get("content-type"));
+          res.writeHead(head.status, head.headers);
+          if (head.status === 416) {
+            console.error(`[relay] ${t} 416 range=${req.headers.range} size=${total}`);
+            break;
           }
           const size = total === Number.MAX_SAFE_INTEGER ? "unknown" : String(total);
           console.error(`[relay] ${t} open range=${req.headers.range ?? "none"} status=${res.statusCode} size=${size}`);

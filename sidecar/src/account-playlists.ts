@@ -11,7 +11,7 @@ import { existsSync, readFileSync } from "fs";
 import { dataDir } from "./env";
 import { writeFileAtomic } from "./atomic";
 import type { CookieSource } from "./settings";
-import { textOf, findKey, pickThumb } from "./innertube";
+import { textOf, findKey, pickThumb, absoluteUrl } from "./innertube";
 import { net } from "./yt-subscriptions";
 import { fetchHistoryPage, historyCard } from "./account-history";
 
@@ -39,7 +39,7 @@ function countOf(segments: string[]): number {
 
 function lastThumb(t: any): string {
   const list = t?.musicThumbnailRenderer?.thumbnail?.thumbnails;
-  return Array.isArray(list) && list.length ? String(list[list.length - 1].url ?? "") : "";
+  return Array.isArray(list) && list.length ? absoluteUrl(String(list[list.length - 1].url ?? "")) : "";
 }
 
 // SE (Episodes for later) is a podcast queue YouTube refuses to serve as a playlist

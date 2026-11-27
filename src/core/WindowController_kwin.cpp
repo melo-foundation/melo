@@ -1687,3 +1687,9 @@ bool WindowController::applyMainGeometry(int x, int y, int w, int h) {
         "if (main) main.frameGeometry = { x: %1 * k, y: %2 * k, width: %3 * k, height: %4 * k };\n")
         .arg(x).arg(y).arg(w).arg(h));
 }
+
+void WindowController::toggleMaximized(QQuickWindow* win) {
+    if (!win) return;
+    if (win->visibility() == QWindow::Maximized) win->showNormal();
+    else win->showMaximized();
+}

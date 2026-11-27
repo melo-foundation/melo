@@ -646,7 +646,14 @@ Window {
         else if (builtinMini) miniWin.requestActivate()
         winLog("activate " + (miniPlayer ? "mini" : "main"))
     }
-    onHeldOutChanged: if (heldOut === "" && activateAfterHold) { activateAfterHold = false; activateShown() }
+    onHeldOutChanged: {
+        if (heldOut !== "") return
+        // a switch reversed during its hold left inputs set for the way it was going
+        updateMainInput()
+        if (miniPlayer && builtinMini && clickThrough) setInputToBadge(miniWin, miniClickBadge)
+        else WindowCtl.setInputEnabled(miniWin, miniPlayer && builtinMini && !hideMiniBar)
+        if (activateAfterHold) { activateAfterHold = false; activateShown() }
+    }
     readonly property bool fullBarVisible: !miniPlayer || toggling || heldOut === "melo"
     // expandReveal: the bar is still on screen until main has drawn at its full-size place
     readonly property bool miniVisible: (miniPlayer || toggling || expandReveal || heldOut === "melo-mini") && builtinMini
@@ -720,11 +727,19 @@ Window {
     // Phase 1: resize the destination window to its target width (waking
     // content mid-resize made KWin stretch the first frame), settle 50ms
     // while the incoming side renders invisibly; Phase 2 = the flip.
-    Timer { id: toggleSettleTimer; interval: 50; onTriggered: { root.settleDone = true; root.flipWhenFramed() } }
+    Timer { id: toggleSettleTimer; interval: 50; onTriggered: {
+        root.settleDone = true
+        root.settledFrames = 0
+        if (root.cloakSwap) { if (root.miniPlayer) root.update(); else miniWin.update() }
+        root.flipWhenFramed()
+    } }
     // Windows: the flip uncloaks whatever the incoming window last presented, so it
-    // waits for a frame drawn since the toggle began; at most 500ms.
+    // waits for two frames drawn after the settle at one size: the first lays out at the
+    // window's landed size, the second shows what that layout settled to. At most 500ms.
     property bool settleDone: false
     property bool incomingFramed: false
+    property int settledFrames: 0
+    property size settledSize
     property double toggleStartMs: 0
     property int lastSwitchMs: 0
     function flipWhenFramed() {
@@ -746,7 +761,12 @@ Window {
     Connections {
         target: root.toggling && root.cloakSwap ? (root.miniPlayer ? root : miniWin) : null
         function onFrameSwapped() {
-            if (root.incomingFramed) return
+            if (root.incomingFramed || !root.settleDone) return
+            const w = root.miniPlayer ? root : miniWin
+            if (root.settledFrames > 0 && (w.width !== root.settledSize.width || w.height !== root.settledSize.height))
+                root.settledFrames = 0
+            root.settledSize = Qt.size(w.width, w.height)
+            if (++root.settledFrames < 2) { w.update(); return }
             root.incomingFramed = true
             root.flipWhenFramed()
         }
@@ -835,6 +855,7 @@ Window {
         toggleStartMs = Date.now()
         settleDone = false
         incomingFramed = false
+        settledFrames = 0
         if (isWindows) {
             if (MELO_GEOM_DEBUG) WindowCtl.switchLogBegin()
             swapFrameLogEnd.stop()

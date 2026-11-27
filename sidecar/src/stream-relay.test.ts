@@ -260,3 +260,39 @@ describe("stream relay", () => {
     expect(relayLines(" 404 evicted evictme0001")).toHaveLength(1);
   });
 });
+
+// RFC 9110: an unsatisfiable range is 416 with bytes */size, which souphttpsrc
+// turns into end of stream. Before, an inverted range got an empty 200 and a
+// start past the end a 502.
+describe("unsatisfiable ranges", () => {
+  it("answers an inverted range 416 without asking upstream", async () => {
+    behave = (req, res) => serve(req, res);
+    const url = await relayUrl(`${base}/v${seq++}?clen=${DATA.length}`, undefined, undefined, "vid12345678");
+    const got = await new Promise<{ status: number; cr?: string }>((resolve) =>
+      http.get(url, { headers: { Range: "bytes=100-50" } }, (res) => {
+        res.resume();
+        res.on("end", () => resolve({ status: res.statusCode || 0, cr: res.headers["content-range"] as string }));
+      }));
+    expect(got.status).toBe(416);
+    expect(got.cr).toBe(`bytes */${DATA.length}`);
+    expect(hits).toBe(0);
+  });
+  it("passes upstream's 416 for a start past the end, and keeps the URL", async () => {
+    let dropped = 0;
+    behave = (req, res) => {
+      const s = Number(/bytes=(\d+)-/.exec(req.headers.range || "")![1]);
+      if (s >= DATA.length) { res.writeHead(416, { "content-range": `bytes */${DATA.length}` }); res.end(); return; }
+      serve(req, res);
+    };
+    const url = await relayUrl(`${base}/v${seq++}`, undefined, () => { dropped++; }, "vid12345678");
+    const got = await new Promise<{ status: number; cr?: string }>((resolve) =>
+      http.get(url, { headers: { Range: `bytes=${DATA.length}-` } }, (res) => {
+        res.resume();
+        res.on("end", () => resolve({ status: res.statusCode || 0, cr: res.headers["content-range"] as string }));
+      }));
+    expect(got.status).toBe(416);
+    expect(got.cr).toBe(`bytes */${DATA.length}`);
+    expect(dropped).toBe(0);
+    expect(notified()).toHaveLength(0);
+  });
+});

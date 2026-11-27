@@ -1,6 +1,7 @@
 #pragma once
 #include <QJsonArray>
 #include <QJsonObject>
+#include <QFont>
 #include <QHash>
 #include <QMap>
 #include <QObject>
@@ -248,6 +249,8 @@ public:
     // font), otherwise the one melo ships
     // load false: name it without registering a bundled family
     Q_INVOKABLE QString resolveFont(const QString& family, bool load = true) const;
+    // the font's own line height, as a Text lays out a line of it alone
+    Q_INVOKABLE double lineHeight(const QFont& font) const;
     // loads the bundled family the worn theme names; before any window, so none re-lays out
     void loadWornFont() const;
     // loads the bundled family theme `id` (or a "variant:<kind>:<preset>") names: before a pick

@@ -1224,6 +1224,13 @@ if(Qt6Test_FOUND)
     set_tests_properties(themefonts PROPERTIES
         ENVIRONMENT "QT_QPA_PLATFORM=offscreen;FONTCONFIG_FILE=${CMAKE_CURRENT_SOURCE_DIR}/tests/cpp/data/no-system-fonts.conf")
 
+    # Regional-indicator letters, faces and flags draw from the emoji font, in colour.
+    add_executable(tst_emojitext tests/cpp/tst_emojitext.cpp)
+    target_compile_definitions(tst_emojitext PRIVATE MELO_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
+    target_link_libraries(tst_emojitext PRIVATE Qt6::Gui Qt6::Qml Qt6::Quick Qt6::Test)
+    add_test(NAME emojitext COMMAND tst_emojitext)
+    set_tests_properties(emojitext PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+
     # The QML suites. The runner must come from the Qt we build against: the
     # distro's /usr/bin/qmltestrunner-qt6 fails every suite on a library
     # mismatch. Ask the imported qmake where its own bin directory is, and look

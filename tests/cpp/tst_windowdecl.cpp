@@ -7,6 +7,10 @@
 // A plugin window's manifest numbers at the edges of an int: the declaration
 // check, the quantiser and the shape parser. A negative width must not overflow
 // `want - base`, nor a 2^31-1 width once scaled.
+// One polygon. Spelled QVariant(...): MSVC reads QVariantList{QVariantList{...}}
+// as a copy, which hands over the coordinates as separate polygons.
+static QVariantList one(const QVariantList& flat) { return QVariantList{QVariant(flat)}; }
+
 class TestWindowDecl : public QObject {
     Q_OBJECT
 
@@ -77,13 +81,13 @@ private slots:
     // the shape parser bounds every coordinate before any arithmetic.
     void shapeCoordinatesAtTheLimitsDoNotOverflow() {
         int dropped = -1;
-        const QVariantList huge{QVariantList{-1e300, 0, 1e300, 0, 0, 1e300}};
+        const QVariantList huge = one({-1e300, 0, 1e300, 0, 0, 1e300});
         QVERIFY(windowShapeRegion(huge, &dropped).isEmpty());
         QCOMPARE(dropped, 1);
-        const QVariantList edge{QVariantList{-32767, -32767, 32767, -32767, 32767, 32767, -32767, 32767}};
+        const QVariantList edge = one({-32767, -32767, 32767, -32767, 32767, 32767, -32767, 32767});
         QCOMPARE(windowShapeRegion(edge, &dropped), QRegion(-32767, -32767, 65534, 65534));
         QCOMPARE(dropped, 0);
-        const QVariantList past{QVariantList{0, 0, 32768, 0, 32768, 10}};
+        const QVariantList past = one({0, 0, 32768, 0, 32768, 10});
         QVERIFY(windowShapeRegion(past, &dropped).isEmpty());
         QCOMPARE(dropped, 1);
     }

@@ -57,6 +57,11 @@ describe("subscription lists", () => {
     expect(subs.rowsFor(guestA, null)).toEqual([]);
   });
 
+  it("a saved protocol-relative avatar comes back absolute", () => {
+    expect(subs.rowsFor(firefox, [{ id: ch(1), name: "Real", addedAt: 0, avatar: "//yt3.example.invalid/a.jpg" }])[0].avatar)
+      .toBe("https://yt3.example.invalid/a.jpg");
+  });
+
   it("refuses what is not a channel id", () => {
     expect(() => subs.addChannel(guestA.key, { id: "PL123", name: "x" })).toThrow();
   });

@@ -169,7 +169,7 @@ export function pickThumb(sources: any[] | undefined | null, want?: number): str
   if (!s.length) return "";
   const fits = s.filter((t: any) => (t.width ?? 0) >= target)
                 .sort((a: any, b: any) => (a.width ?? 0) - (b.width ?? 0));
-  return (fits[0] ?? s[s.length - 1]).url;
+  return absoluteUrl((fits[0] ?? s[s.length - 1]).url);
 }
 
 function getCookieValue(cookies: Cookie[], name: string): string | undefined {
@@ -223,7 +223,7 @@ export function parseAccountMenu(data: any): AccountInfo | null {
   return {
     name,
     handle: textOf(h.channelHandle),
-    photo: Array.isArray(thumbs) && thumbs.length ? String(thumbs[thumbs.length - 1].url ?? "") : "",
+    photo: Array.isArray(thumbs) && thumbs.length ? absoluteUrl(String(thumbs[thumbs.length - 1].url ?? "")) : "",
   };
 }
 
@@ -1063,8 +1063,8 @@ export function parseSearchResponse(data: any): InnerTubeSearchResult {
   return out;
 }
 
-// a channel avatar can come protocol-relative ("//yt3.ggpht.com/…")
-function absoluteUrl(u: string): string {
+// a channel avatar can come protocol-relative ("//yt3.ggpht.com/…"); Qt reads that as file://
+export function absoluteUrl(u: string): string {
   return u.startsWith("//") ? "https:" + u : u;
 }
 
@@ -1518,7 +1518,7 @@ export function parseDuration(text: string): number {
 
 function lastThumb(t: any): string {
   const list = t?.musicThumbnailRenderer?.thumbnail?.thumbnails;
-  return Array.isArray(list) && list.length ? String(list[list.length - 1].url ?? "") : "";
+  return Array.isArray(list) && list.length ? absoluteUrl(String(list[list.length - 1].url ?? "")) : "";
 }
 
 // "1 hr 8 min", "9 min 7 sec"
@@ -2071,7 +2071,7 @@ function watchInfoOf(v: any): MusicWatchInfo | null {
   const segs = textOf(v.longBylineText).split(/\s+•\s+/).map((s: string) => s.trim());
   return {
     videoId: v.videoId, type: type.replace(/^MUSIC_VIDEO_TYPE_/, ""), title: decodeTitle(textOf(v.title)),
-    artist: segs[0] || textOf(v.shortBylineText), cover: thumbs.length ? thumbs[thumbs.length - 1].url : "",
+    artist: segs[0] || textOf(v.shortBylineText), cover: thumbs.length ? absoluteUrl(thumbs[thumbs.length - 1].url) : "",
     ...bylineInfo(v.longBylineText?.runs),
   };
 }

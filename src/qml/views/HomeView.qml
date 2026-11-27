@@ -88,7 +88,8 @@ HostedView {
     }
     onHomeShownChanged: if (homeShown) homeLog("loaded: " + (sections.length ? sections.length + " shelves" : recModel.count + " cards"))
     onHomeErrorChanged: if (homeError.length) homeLog("failed: " + homeError)
-    onEmptyNowChanged: if (emptyNow) homeLog("empty: " + emptyNow.line)
+    // emptyNow is a new object on every Settings `changed` (a window move writes two)
+    onEmptyLineChanged: if (emptyLine) homeLog("empty: " + emptyLine)
     // Whether the current identity is signed in, as AccountStore holds it.
     // Account-only rows and the paused-history empty state need it.
     property bool signedIn: Likes.signedIn
@@ -105,6 +106,7 @@ HostedView {
     // One empty state for both sources, outside either source's view, so an
     // empty YouTube feed shows it too.
     readonly property int contentCount: ytMusic ? sections.length : recModel.count
+    readonly property string emptyLine: emptyNow ? emptyNow.line : ""
     readonly property var emptyNow: HomeEmpty.emptyState({
         loadedOnce: view.loadedOnce,
         loading: view.loadingMain || view.loadingChip || view.loadingMore,

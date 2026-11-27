@@ -101,8 +101,9 @@ Item {
     // view was decoded again — see ThumbImageProvider. Only http sources: a
     // local file or a data: url is already cheap and Image handles it.
     function art(url) {
-        const u = url || ""
+        let u = url || ""
         if (u.length === 0) return ""
+        if (u.startsWith("//")) u = "https:" + u   // YouTube's channel avatars come scheme-relative
         if (Theme.artGrey) return "image://thumb/grey:" + u
         return u.startsWith("http") ? "image://thumb/" + u : u
     }

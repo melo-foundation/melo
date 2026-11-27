@@ -285,7 +285,8 @@ export function rowsFor(id: Identity, youtube: StoredChannel[] | null): Subscrip
     const twin = out.find((r) => sameCreator(r, c));
     // the first keeps the row; the others lend it their ids
     if (twin) { if (hasIds(c)) twin.ids = { ...c.ids, ...twin.ids }; return; }
-    out.push({ ...c, origin, hidden });
+    // lists saved before avatars were made absolute keep "//yt3…"
+    out.push({ ...c, ...(c.avatar?.startsWith("//") ? { avatar: "https:" + c.avatar } : {}), origin, hidden });
   };
   const own = getList(id.key);
   const hidden = new Set(own.hidden);

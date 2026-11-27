@@ -36,7 +36,10 @@ Item {
     property real lineHeight: 1.0
     // an element step of the theme's typeRamp: its case, tracking and line height
     property string step: ""
-    onStepChanged: Theme.applyStep(label, step, () => root.lineHeight)
+    onStepChanged: Theme.applyStep(label, step, () => root.linePx > 0 ? root.linePx : root.lineHeight,
+                                   () => root.linePx > 0 ? Text.FixedHeight : Text.ProportionalHeight)
+    // a line is the font's own line: a taller fallback (emoji, CJK) cannot stretch it
+    readonly property real linePx: Theme.linePx(label.font, lineHeight)
 
     // Painted width, for callers centring the text themselves. Not
     // label.contentWidth: it is measured against settledWidth, which lags a window
@@ -211,8 +214,8 @@ Item {
         elide: root.scrolling ? Text.ElideNone : Text.ElideRight
         maximumLineCount: root.maxLines
         wrapMode: root.maxLines > 1 ? Text.Wrap : Text.NoWrap
-        lineHeight: root.lineHeight
-        lineHeightMode: Text.ProportionalHeight
+        lineHeight: root.linePx > 0 ? root.linePx : root.lineHeight
+        lineHeightMode: root.linePx > 0 ? Text.FixedHeight : Text.ProportionalHeight
         // Qt's 1px style is the plain-label fallback; with a real halo on it
         // would stack, so it stands down
         style: root.haloOn ? Text.Normal : root.textStyle

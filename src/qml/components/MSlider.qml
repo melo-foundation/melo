@@ -62,7 +62,11 @@ Item {
     readonly property real inset: Theme.ctl(sld.partKnobInset)
     readonly property real run: Math.max(1, width - 2 * inset)
     readonly property real knobAt: inset + run * frac
+    // a `cells` meter on the track maps the pointer to its own cells (Theme.cellsAt); found on press
+    property var meter: null
     function valAt(x) {
+        const c = Theme.cellsAt(sld.meter, x)
+        if (c >= 0) return from + (to - from) * c
         let v = from + (to - from) * Math.max(0, Math.min(1, (x - inset) / run))
         if (step > 0) v = Math.round(v / step) * step
         return Math.max(from, Math.min(to, v))
@@ -79,6 +83,7 @@ Item {
     readonly property string knobEdge: Theme.edgeKey(knobRole, sld)
 
     Surface {
+        id: trackFace
         y: sld.trackY
         width: parent.width; height: sld.trackH; radius: Theme.trackRadius(sld.partTrackShape, height)
         objectName: "sliderTrack"
@@ -147,6 +152,7 @@ Item {
             const cy = sld.holdFlick ? sld.holdFlick.contentY : 0
             sld.forceActiveFocus()
             if (sld.holdFlick) sld.holdFlick.contentY = cy
+            sld.meter = Theme.cellsLayer(trackFace)
             sld.live = sld.valAt(m.x)
         }
         onPositionChanged: (m) => { if (pressed) sld.live = sld.valAt(m.x) }

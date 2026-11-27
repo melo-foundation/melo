@@ -31,6 +31,7 @@ layout(std140, binding = 0) uniform buf {
 // pal1: turn degrees; round's two ends in degrees; across share; move offset; frame; cells' share
 const int TURN = 1, ROUND = 2, ACROSS = 3, MOVE = 4, FRAMES = 5, CELLS = 6;
 // cells: a nine-slice strip of frames (empty, full, head) down; its caps at the item's ends,
+// (Theme.cellsAt maps a pointer back the same way)
 // between them as many whole cells as fit, scaled together to fill; t in the strip
 vec2 cellAt(vec2 uv, vec2 source, float box) {
     float frames = max(pal0.y, 1.0);
@@ -46,7 +47,9 @@ vec2 cellAt(vec2 uv, vec2 source, float box) {
     if (x < caps.x) sx = x / zoom;
     else if (x > box - caps.y) sx = source.x - (box - x) / zoom;
     else {
-        float c = (x - caps.x) / cellW, i = floor(c), k = floor(clamp(pal1.x, 0.0, 1.0) * n + 0.0001);
+        float c = (x - caps.x) / cellW, i = floor(c);
+        // the head is the cell the value falls in, (i/n, (i+1)/n]: nothing lit at 0, all at 1
+        float k = ceil(clamp(pal1.x, 0.0, 1.0) * n - 0.0001) - 1.0;
         sx = cuts.x + clamp(fract(c), 0.5 / cellSrc, 1.0 - 0.5 / cellSrc) * cellSrc;
         frame = i < k ? 1.0 : (i == k ? 2.0 : 0.0);
         frame = min(frame, frames - 1.0);

@@ -20,6 +20,9 @@ private slots:
             qunsetenv(k);
     }
     void anUppercaseProxyReachesQt() {
+#ifdef Q_OS_WIN
+        QSKIP("Qt takes the proxy from Windows' settings there, not from the environment");
+#endif
         qputenv("HTTPS_PROXY", "http://127.0.0.1:9");
         meloMirrorProxyEnv();
         const QNetworkProxy p = proxyFor("https://i.ytimg.com/vi/x/hqdefault.jpg");
@@ -27,6 +30,9 @@ private slots:
         QCOMPARE(p.port(), quint16(9));
     }
     void aLowercaseProxyWins() {
+#ifdef Q_OS_WIN
+        QSKIP("Qt takes the proxy from Windows' settings there, not from the environment");
+#endif
         qputenv("HTTPS_PROXY", "http://127.0.0.1:9");
         qputenv("https_proxy", "http://127.0.0.1:10");
         meloMirrorProxyEnv();

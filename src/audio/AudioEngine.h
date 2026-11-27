@@ -176,12 +176,13 @@ private:
     std::vector<std::pair<double, qint64>> sentGains_;   // linear gain, meloLogMs
     double masterGain_ = 1.0;   // linear
     // A cut the user made drops what is queued past the mixer: every buffer at the
-    // sink until the first one the mixer made after the cut.
+    // sink until the first one the mixer began after the cut.
     void cutTail();
     void clearSinkBuffer();
     bool currentEnded_ = false;   // the current deck reached its own end
     std::atomic<bool> tailCut_{false};
-    std::atomic<guint64> tailCutFrom_{GST_CLOCK_TIME_NONE};   // PTS of the mixer's first buffer after the cut
+    std::atomic<guint64> tailCutFrom_{GST_CLOCK_TIME_NONE};   // PTS of the mixer's first buffer made after the cut
+    std::atomic<bool> tailCutSkip_{false};   // the buffer in the mixer when the cut came is still the old track's
     GstElement* appsink_  = nullptr;
 
     bool messageIsFromCurrentDeck(GstObject* src) const;

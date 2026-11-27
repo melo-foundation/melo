@@ -205,11 +205,17 @@ Item {
             // letting go of the seek target is itself a step: the fill moves
             // from where the click asked for to where the engine landed
             onPendingSeekChanged: if (pendingSeek < 0) fill.settle()
+            // a `cells` meter on the track maps the pointer to its own cells (Theme.cellsAt);
+            // found as the pointer comes in or presses, never in a binding
+            property var meter: null
+            onEntered: meter = Theme.cellsLayer(track)
             function posAt(x) {
-                return PlayerState.duration > 0
-                       ? Math.max(0, Math.min(1, (x - root.inset) / Math.max(1, track.width - 2 * root.inset))) * PlayerState.duration : 0
+                if (PlayerState.duration <= 0) return 0
+                const c = Theme.cellsAt(meter, x)
+                return (c >= 0 ? c : Math.max(0, Math.min(1, (x - root.inset) / Math.max(1, track.width - 2 * root.inset)))) * PlayerState.duration
             }
             onPressed: (m) => {
+                meter = Theme.cellsLayer(track)
                 if (PlayerState.duration <= 0) return
                 scrubbing = true; scrubX = m.x; scrubPos = posAt(m.x)
             }

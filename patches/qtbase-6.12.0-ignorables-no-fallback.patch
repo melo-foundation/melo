@@ -1,0 +1,21 @@
+Invisible format characters take no fallback font
+
+A joiner, bidi mark or BOM the font lacks was given the first fallback font that
+maps it (Noto Sans Arabic for U+200C), whose ascent and descent then set the
+line height. It is drawn by no font, so it stays in the primary one.
+
+--- a/src/gui/text/qfontengine_p.h
++++ b/src/gui/text/qfontengine_p.h
+@@ -160,6 +160,12 @@
+                || ucs4 == QChar::CarriageReturn
+                || ucs4 == QChar::ParagraphSeparator
+                || (!disableEmojiSegmenter() && (ucs4 & 0xFFF0) == 0xFE00)
++               // invisible format characters (joiners, bidi marks, BOM): a font found
++               // only for them would set the line's height
++               || (ucs4 >= 0x200B && ucs4 <= 0x200F)
++               || (ucs4 >= 0x202A && ucs4 <= 0x202E)
++               || (ucs4 >= 0x2060 && ucs4 <= 0x206F)
++               || ucs4 == 0xFEFF
+                || QChar::category(ucs4) == QChar::Other_Control;
+     }
+ 

@@ -407,18 +407,41 @@ Item {
             const own = {fit:5, sliceLeft:4, sliceRight:4, sliceTop:0, sliceBottom:0,
                          drive:{by:"position", effect:"cells", frames:3}}
             let s = drivenShot(own, 0.5, cells)
-            // 120 wide: 4 px caps, 14 cells of 8 px; half: seven full, the head, six empty
+            // 120 wide: 4 px caps, 14 cells of 8 px; half: six full, the head (the seventh), seven empty
             rgb(s.dark, 1, 36, [255,0,0]); rgb(s.dark, 118, 36, [255,0,255])
             rgb(s.dark, 4 + 3 * 8 + 4, 36, [0,0,255])
-            rgb(s.dark, 4 + 7 * 8 + 4, 36, [255,255,0])
+            rgb(s.dark, 4 + 6 * 8 + 4, 36, [255,255,0])
             rgb(s.dark, 4 + 10 * 8 + 4, 36, [0,255,0])
             // the cell after the head starts on its edge, not mid-cell
-            rgb(s.dark, 4 + 8 * 8 + 1, 36, [0,255,0]); rgb(s.dark, 4 + 7 * 8 + 6, 36, [255,255,0])
+            rgb(s.dark, 4 + 7 * 8 + 1, 36, [0,255,0]); rgb(s.dark, 4 + 6 * 8 + 6, 36, [255,255,0])
+            // nothing lit at 0, so an empty meter is reachable; the head from the first share on
             s = drivenShot(own, 0, cells)
+            rgb(s.dark, 6, 36, [0,255,0]); rgb(s.dark, 20, 36, [0,255,0])
+            s = drivenShot(own, 0.01, cells)
             rgb(s.dark, 6, 36, [255,255,0]); rgb(s.dark, 20, 36, [0,255,0])
+            // full: the head in the last cell
             s = drivenShot(own, 1, cells)
-            rgb(s.dark, 110, 36, [0,0,255]); rgb(s.dark, 118, 36, [255,0,255])
+            rgb(s.dark, 4 + 12 * 8 + 4, 36, [0,0,255]); rgb(s.dark, 4 + 13 * 8 + 4, 36, [255,255,0])
+            rgb(s.dark, 118, 36, [255,0,255])
             compare(Theme.driveShape(Theme.styledOf({ source: "image", params: { drive: own.drive } })).x, 6)
+        }
+        // a pointer maps back onto the cells as drawn: caps give 0 and 1, a cell the middle of its share
+        function test_cells_map_a_pointer_to_its_cell() {
+            const cells = Qt.resolvedUrl("data/image-cells.png").toString()
+            const own = {fit:5, sliceLeft:4, sliceRight:4, sliceTop:0, sliceBottom:0,
+                         drive:{by:"position", effect:"cells", frames:3}}
+            const s = drivenShot(own, 0.5, cells)
+            compare(Theme.cellsLayer(s.layer.parent), s.layer)
+            compare(Theme.cellsAt(s.layer, 2), 0)
+            compare(Theme.cellsAt(s.layer, 117), 1)
+            fuzzyCompare(Theme.cellsAt(s.layer, 4 + 3 * 8 + 1), 3.5 / 14, 1e-6)
+            fuzzyCompare(Theme.cellsAt(s.layer, 4 + 3 * 8 + 7), 3.5 / 14, 1e-6)
+            fuzzyCompare(Theme.cellsAt(s.layer, 4 + 13 * 8 + 7), 13.5 / 14, 1e-6)
+            // the value drawn from it lights the cell under the pointer as the head
+            const at = drivenShot(own, Theme.cellsAt(s.layer, 4 + 9 * 8 + 3), cells)
+            rgb(at.dark, 4 + 9 * 8 + 4, 36, [255,255,0]); rgb(at.dark, 4 + 8 * 8 + 4, 36, [0,0,255])
+            rgb(at.dark, 4 + 10 * 8 + 4, 36, [0,255,0])
+            compare(Theme.cellsAt(null, 10), -1)
         }
         // a narrower item holds fewer cells; the caps stay whole at its ends
         function test_cells_follow_the_width() {

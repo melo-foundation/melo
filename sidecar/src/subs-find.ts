@@ -45,7 +45,7 @@ export function parseChannelSearch(data: any): FoundChannel[] {
     if (r && /^UC[\w-]{22}$/.test(String(r.channelId ?? ""))) {
       if (!out.some((c) => c.id === r.channelId)) {
         const thumb = pickThumb(r.thumbnail?.thumbnails, 88);
-        out.push({ id: r.channelId, name: textOf(r.title), avatar: thumb.startsWith("//") ? "https:" + thumb : thumb,
+        out.push({ id: r.channelId, name: textOf(r.title), avatar: thumb,
                    subtitle: [textOf(r.subscriberCountText), textOf(r.videoCountText)].filter((s) => s).join(" · ") });
       }
       return;

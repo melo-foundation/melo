@@ -1145,6 +1145,36 @@ QtObject {
         return Qt.vector4d(now, 0, 0, 0)
     }
     // Does any picture layer of this resolved role take a drive from `by`.
+    // A `cells` meter drawn on `surface` (its picture layer), or null: found once, on a press
+    // or as the pointer comes in, never in a binding
+    function cellsLayer(surface) {
+        let hit = null
+        const walk = (it) => {
+            if (hit || !it) return
+            if (it.pal0 !== undefined && it.par2 !== undefined && Math.round(it.pal0.x) === 6
+                && Math.round(it.par2.x) === 5 && it.imageGeometry !== undefined) { hit = it; return }
+            for (const c of (it.children || [])) walk(c)
+        }
+        walk(surface)
+        return hit
+    }
+    // The value a pointer at `x` (px along the meter) sets on a `cells` meter, as imagefill
+    // draws it: on the left cap 0, on the right cap 1, on a cell the middle of that cell's
+    // share, so the cell under the pointer is the one lit. -1 without a meter.
+    function cellsAt(layer, x) {
+        if (!layer || layer.imageGeometry.x <= 0) return -1
+        const src = layer.imageGeometry.x, box = Math.max(1, layer.imageGeometry.z)
+        const zoom = 1 / Math.max(layer.par.y, 0.1)
+        const cutL = Math.max(0, layer.par3.x), cutR = Math.max(0, layer.par3.z)
+        const capL = cutL * zoom, capR = cutR * zoom
+        const cellSrc = Math.max(src - cutL - cutR, 1)
+        const centre = Math.max(box - capL - capR, 1)
+        const n = Math.max(1, Math.floor(centre / (cellSrc * zoom) + 0.5))
+        if (x < capL) return 0
+        if (x >= box - capR) return 1
+        const i = Math.max(0, Math.min(n - 1, Math.floor((x - capL) / (centre / n))))
+        return (i + 0.5) / n
+    }
     function drivenBy(r, by) {
         const ls = r && isList(r.layers) ? r.layers : []
         for (let i = 0; i < ls.length; ++i) {
@@ -2317,16 +2347,19 @@ QtObject {
     // A text's step bindings, installed when its site's step is set (sites bind it to typeOn),
     // so an unset ramp costs no binding. Once in they stay: with the ramp off they give the
     // plain values. Tracking reads fontInfo, which writing letterSpacing does not change.
-    function applyStep(t, name, ownLine) {
+    function applyStep(t, name, ownLine, ownMode) {
         if (!name.length) return
         t.font.capitalization = Qt.binding(() => step(name).caps)
         t.font.letterSpacing = Qt.binding(() => stepTracking(name, t.fontInfo.pixelSize))
-        t.lineHeightMode = Qt.binding(() => step(name).line > 0 ? Text.FixedHeight : Text.ProportionalHeight)
+        t.lineHeightMode = Qt.binding(() => step(name).line > 0 ? Text.FixedHeight
+                                            : ownMode ? ownMode() : Text.ProportionalHeight)
         t.lineHeight = Qt.binding(() => step(name).line > 0 ? stepLine(name, t.font.pixelSize) : ownLine())
         if (typeWeightless[name.split("@")[0]]) t.font.weight = Qt.binding(() => fw(Font.Normal, name))
     }
     // a step's tracking and line height for text drawn at px
     function stepTracking(name, px) { const e = step(name); return e.tracking * px / e.ref }
+    // px of a line of `font` alone, times k; 0 without the backend
+    function linePx(font, k) { return typeof ThemeBackend !== "undefined" ? ThemeBackend.lineHeight(font) * k : 0 }
     function stepLine(name, px) { const e = step(name); return e.line > 0 ? Math.round(e.line * px / e.ref) : 0 }
     // times and counts draw tabular figures when the theme asks
     readonly property bool tabularFigures: ts.tabularFigures === true

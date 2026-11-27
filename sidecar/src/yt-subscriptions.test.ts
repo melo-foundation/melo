@@ -26,6 +26,8 @@ describe("signed-in parsing", () => {
     const p = parseChannelsPage(fx("channels"));
     expect(p.channels.map((c) => [c.id, c.name])).toEqual([[A, "Fake Artist"], [B, "Fake Science"]]);
     expect(p.channels[0].avatar).toMatch(/a88/);
+    // FEchannels sends avatars protocol-relative
+    expect(p.channels[1].avatar).toBe("https://example.invalid/b88.jpg");
     expect(p.continuation).toBe("CHANNELS_PAGE_2");
     expect(parseChannelsPage(fx("channels-cont")).channels.map((c) => c.id)).toEqual([C]);
   });

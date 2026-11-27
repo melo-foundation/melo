@@ -16,6 +16,8 @@ using ThemeFormat::kThemeVersion;
 #include "paths.h"
 
 #include <QDateTime>
+#include <QFontMetricsF>
+#include <QtMath>
 #include <QElapsedTimer>
 #include <QCryptographicHash>
 #include <QTimer>
@@ -2712,6 +2714,15 @@ static QString pickFont(QSet<QString>& cache, const QString& family) {
 
 bool ThemeStore::hasFont(const QString& family) const {
     return !pickFont(fontFamilies_, family).isEmpty();
+}
+
+double ThemeStore::lineHeight(const QFont& font) const {
+    // QQuickText rounds a line up, as QTextLine does
+    static QHash<QFont, double> seen;
+    auto it = seen.constFind(font);
+    if (it != seen.constEnd()) return *it;
+    if (seen.size() > 256) seen.clear();
+    return seen[font] = qCeil(QFontMetricsF(font).height());
 }
 
 QString ThemeStore::resolveFont(const QString& family, bool load) const {

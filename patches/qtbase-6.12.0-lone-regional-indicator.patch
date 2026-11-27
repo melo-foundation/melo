@@ -1,0 +1,22 @@
+Lone regional indicators draw from the emoji font
+
+A regional indicator outside a flag pair is Emoji_Presentation (UTS #51). The
+segmenter left it as text, so font fallback drew it from any font with the code
+point (Adwaita Mono: dashed boxes) instead of the emoji font browsers use.
+
+--- a/src/gui/text/qtextengine.cpp
++++ b/src/gui/text/qtextengine.cpp
+@@ -2118,6 +2118,13 @@
+         if (!disableEmojiSegmenter && categoryIt == nextIt) {
+             nextIt = scan_emoji_presentation(categoryIt, categoriesEnd, &isEmoji, &hasVs);
+ 
++            // A regional indicator outside a flag pair is Emoji_Presentation (UTS #51):
++            // draw it from the emoji font, as browsers do
++            if (!isEmoji && *categoryIt == CharacterCategory::REGIONAL_INDICATOR) {
++                isEmoji = true;
++                nextIt = categoryIt + 1;
++            }
++
+             qCDebug(lcEmojiSegmenter) << "Checking character" << (categoryIt - categoriesStart)
+                                       << ", sequence length:" << (nextIt - categoryIt)
+                                       << ", is emoji sequence:" << isEmoji;

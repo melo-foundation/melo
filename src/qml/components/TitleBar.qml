@@ -298,8 +298,8 @@ Rectangle {
             sysPress: titleBar.maximizeState === 2
             glyph: titleBar.win && titleBar.win.visibility === Window.Maximized
                    ? "restore" : "maximize"
-            onClicked: titleBar.win.visibility === Window.Maximized
-                       ? titleBar.win.showNormal() : titleBar.win.showMaximized()
+            onClicked: typeof WindowCtl !== "undefined" ? WindowCtl.toggleMaximized(titleBar.win)
+                       : titleBar.win.visibility === Window.Maximized ? titleBar.win.showNormal() : titleBar.win.showMaximized()
         }
         TbBtn { glyph: "close"; onClicked: titleBar.win.close() }
     }
