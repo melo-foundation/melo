@@ -45,7 +45,13 @@ Item {
     readonly property bool ready: content.status === Loader.Ready
     // a button without an id is nothing
     // a px width or height is the leaf's box; else the element's own size
-    implicitWidth: type === "button" && !doc.id ? 0 : typeof doc.width === "number" ? boxScaled(doc.width)
+    // `edge: n`: the n-th of the theme's edge columns from the right (Theme.edgeColumns), its pitch
+    // less the rule before it, so the cell's rule falls on the column's line
+    // `edgeUnder: px`: under that bar width, its own width again, so a narrow bar keeps its room
+    readonly property real edgeW: typeof doc.edge !== "number" ? 0
+        : typeof doc.edgeUnder === "number" && (host.surface ? host.surface.width : 0) < doc.edgeUnder ? 0
+        : Theme.edgeColumn(doc.edge)
+    implicitWidth: type === "button" && !doc.id ? 0 : edgeW > 0 ? edgeW - Theme.gridRule : typeof doc.width === "number" ? boxScaled(doc.width)
                    : content.item ? content.item.implicitWidth : 0
     implicitHeight: typeof doc.height === "number" ? boxScaled(doc.height) : content.item ? content.item.implicitHeight : 0
     // built now; a Row content sizes itself at the next polish, forceLayout sizes it now

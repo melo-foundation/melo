@@ -25,6 +25,9 @@ layout(std140, binding = 0) uniform buf {
     vec4  par5;
     vec4  par6;     // and eight more again
     vec4  scr;      // device px per px, this item's scale on screen, spare, spare
+    // a palette's colours: OKLab in xyz, rgb packed in w (r 65536 + g 256 + b), w < 0 past the last
+    vec4  pal0; vec4 pal1; vec4 pal2; vec4 pal3; vec4 pal4; vec4 pal5; vec4 pal6; vec4 pal7;
+    vec4  pal8; vec4 pal9; vec4 pal10; vec4 pal11; vec4 pal12; vec4 pal13; vec4 pal14; vec4 pal15;
 };
 
 // Filters are rungs with no fill: they modify the layers below (belowTex), like
@@ -118,6 +121,67 @@ float edgeDistance(vec2 uv) {
     vec2 d = min(uv, vec2(1.0) - uv) * geo.xy;
     return min(min(d.x, d.y), reach - 0.5);
 }
+// sRGB to OKLab (Ottosson), the distance palette mapping measures in
+vec3 oklabOf(vec3 c) {
+    vec3 l = mix(c / 12.92, pow((c + 0.055) / 1.055, vec3(2.4)), step(vec3(0.04045), c));
+    vec3 lms = vec3(dot(l, vec3(0.4122214708, 0.5363325363, 0.0514459929)),
+                    dot(l, vec3(0.2119034982, 0.6806995451, 0.1073969566)),
+                    dot(l, vec3(0.0883024619, 0.2817188376, 0.6299787005)));
+    lms = pow(max(lms, vec3(0.0)), vec3(1.0 / 3.0));
+    return vec3(dot(lms, vec3(0.2104542553, 0.7936177850, -0.0040720468)),
+                dot(lms, vec3(1.9779984951, -2.4285922050, 0.4505937099)),
+                dot(lms, vec3(0.0259040371, 0.7827717662, -0.8086757660)));
+}
+vec3 unpackRgb(float w) {
+    float r = floor(w / 65536.0), g = floor((w - r * 65536.0) / 256.0);
+    return vec3(r, g, w - r * 65536.0 - g * 256.0) / 255.0;
+}
+// the nearest of the palette's colours, by OKLab distance
+void nearestStep(vec3 lab, vec4 p, inout float best, inout float bw) {
+    if (p.w < 0.0) return;
+    vec3 d = lab - p.xyz;
+    float e = dot(d, d);
+    if (e < best) { best = e; bw = p.w; }
+}
+// the two nearest chosen colours, for a dither between them
+// `match`: 0 OKLab lightness alone, 1 OKLab, 2 sRGB, 3 OKLab with hue counted twice
+void nearest2(vec3 c, float match, out vec3 first, out vec3 second) {
+    vec3 cc = clamp(c, 0.0, 1.0);
+    vec3 lab = oklabOf(cc);
+    vec3 wt = match < 0.5 ? vec3(1.0, 0.0, 0.0) : match > 2.5 ? vec3(1.0, 4.0, 4.0) : vec3(1.0);
+    float d1 = 1e9, d2 = 1e9, w1 = -1.0, w2 = -1.0;
+    vec4 ps[16] = vec4[16](pal0, pal1, pal2, pal3, pal4, pal5, pal6, pal7, pal8, pal9, pal10, pal11, pal12, pal13, pal14, pal15);
+    for (int i = 0; i < 16; ++i) {
+        vec4 p = ps[i];
+        if (p.w < 0.0) break;
+        vec3 d = match > 1.5 && match < 2.5 ? cc - unpackRgb(p.w) : lab - p.xyz;
+        float e = match > 1.5 && match < 2.5 ? dot(d, d) : dot(d * d, wt);
+        if (e < d1) { d2 = d1; w2 = w1; d1 = e; w1 = p.w; }
+        else if (e < d2) { d2 = e; w2 = p.w; }
+    }
+    first = w1 < 0.0 ? c : unpackRgb(w1);
+    second = w2 < 0.0 ? first : unpackRgb(w2);
+}
+vec3 fromOklab(vec3 L) {
+    vec3 lms = vec3(L.x + 0.3963377774 * L.y + 0.2158037573 * L.z, L.x - 0.1055613458 * L.y - 0.0638541728 * L.z,
+                    L.x - 0.0894841775 * L.y - 1.2914855480 * L.z);
+    lms = lms * lms * lms;
+    vec3 l = clamp(vec3(dot(lms, vec3(4.0767416621, -3.3077115913, 0.2309699292)),
+                        dot(lms, vec3(-1.2684380046, 2.6097574011, -0.3413193965)),
+                        dot(lms, vec3(-0.0041960863, -0.7034186147, 1.7076147010))), 0.0, 1.0);
+    return mix(l * 12.92, 1.055 * pow(l, vec3(1.0 / 2.4)) - 0.055, step(vec3(0.0031308), l));
+}
+float blueAt(vec2 cell) { return (texture(noiseTex, (mod(floor(cell), 64.0) + 0.5) / 64.0).r * 255.0 + 0.5) / 256.0; }
+vec3 lightOf(vec3 v) { return par3.x > 0.5 ? toLinear(v) : v; }
+vec3 nearestOf(vec3 c) {
+    vec3 lab = oklabOf(clamp(c, 0.0, 1.0));
+    float best = 1e9, bw = 0.0;
+    nearestStep(lab, pal0, best, bw); nearestStep(lab, pal1, best, bw); nearestStep(lab, pal2, best, bw); nearestStep(lab, pal3, best, bw);
+    nearestStep(lab, pal4, best, bw); nearestStep(lab, pal5, best, bw); nearestStep(lab, pal6, best, bw); nearestStep(lab, pal7, best, bw);
+    nearestStep(lab, pal8, best, bw); nearestStep(lab, pal9, best, bw); nearestStep(lab, pal10, best, bw); nearestStep(lab, pal11, best, bw);
+    nearestStep(lab, pal12, best, bw); nearestStep(lab, pal13, best, bw); nearestStep(lab, pal14, best, bw); nearestStep(lab, pal15, best, bw);
+    return unpackRgb(bw);
+}
 vec4 filtered(int f, vec2 uv) {
     vec4 d = texture(belowTex, uv);
     vec3 c = d.a > 0.0 ? d.rgb / d.a : vec3(0.0);
@@ -186,8 +250,23 @@ vec4 filtered(int f, vec2 uv) {
         float pitch = max(par2.x, 2.0);
         float row = mod(uv.y * geo.y + msk.z * pitch, pitch);
         c *= 1.0 - par2.y * step(pitch * 0.5, row);
-    } else if (f == 12) {                             // tint: lightness from par2's colour to par3's
-        c = mix(par2.rgb, par3.rgb, clamp(lumOf(c), 0.0, 1.0));
+    } else if (f == 12) {                             // tint: lightness from par2's colour to par3's, or through its stops
+        c = pal2.w >= 0.0 ? tintRamp(clamp(lumOf(c), 0.0, 1.0)) : mix(par2.rgb, par3.rgb, clamp(lumOf(c), 0.0, 1.0));
+    } else if (f == 13) {                             // palette: the nearest colour, an ordered offset first
+        if (par2.y > 0.5) {
+            vec2 cell = floor(devPx(uv) / cellPx(max(par2.z, 1.0)));
+            c += (bayer8(cell) - 0.5) / (max(par2.x, 2.0) - 1.0);
+        }
+        c = nearestOf(c);
+    } else if (f == 14) {                             // depth: levels a channel, or the nearest of its colours
+        if (par2.x > 0.5) {
+            vec3 n = max(par3.xyz, vec3(2.0)) - 1.0;
+            c = floor(clamp(c, 0.0, 1.0) * n + 0.5) / n;
+        } else if (pal0.w >= 0.0) {
+            vec3 a, b;
+            nearest2(c, par2.y, a, b);
+            c = a;
+        }
     }
     return vec4(clamp(c, 0.0, 1.0) * d.a, d.a);
 }

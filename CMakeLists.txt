@@ -309,6 +309,13 @@ if(WIN32)
                           MSVC_RUNTIME_LIBRARY MultiThreaded)
     add_dependencies(melo_exe melo)
     set(MELO_EXE_TARGET melo_exe)
+    if(MSVC)
+        # PDBs for crash dumps: /Zi changes no code; /OPT:REF,ICF keep the release layout /DEBUG would drop
+        foreach(t melo melo_exe)
+            target_compile_options(${t} PRIVATE $<$<CONFIG:Release>:/Zi /FS>)
+            target_link_options(${t} PRIVATE $<$<CONFIG:Release>:/DEBUG /OPT:REF /OPT:ICF /INCREMENTAL:NO>)
+        endforeach()
+    endif()
 else()
     qt_add_executable(melo ${MELO_SOURCES})
     set(MELO_EXE_TARGET melo)
@@ -844,6 +851,7 @@ if(Qt6Test_FOUND)
     # the media filter on a decoded picture
     add_executable(tst_mediafilter tests/cpp/tst_mediafilter.cpp src/media/MediaFilter.cpp)
     target_include_directories(tst_mediafilter PRIVATE src/media)
+    target_compile_definitions(tst_mediafilter PRIVATE MELO_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
     target_link_libraries(tst_mediafilter PRIVATE Qt6::Gui Qt6::Test)
     add_test(NAME mediafilter COMMAND tst_mediafilter)
 
@@ -1572,6 +1580,24 @@ if(Qt6Test_FOUND)
             set_tests_properties(videoplanes PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
         endif()
 
+        # each C++ material's vertex and fragment stages declare one uniform block
+        add_executable(tst_shaderblocks tests/cpp/tst_shaderblocks.cpp)
+        target_link_libraries(tst_shaderblocks PRIVATE Qt6::Gui Qt6::GuiPrivate Qt6::Test)
+        target_compile_definitions(tst_shaderblocks PRIVATE MELO_BINARY_DIR="${CMAKE_CURRENT_BINARY_DIR}")
+        if(MELO_VIDEO_PLANES)
+            target_compile_definitions(tst_shaderblocks PRIVATE MELO_VIDEO_PLANES)
+        endif()
+        add_dependencies(tst_shaderblocks melo_shaders)
+        add_test(NAME shaderblocks COMMAND tst_shaderblocks)
+
+        # mediafilter.glsl against the CPU filter, the same picture through both
+        add_executable(tst_mediafiltergl tests/cpp/tst_mediafiltergl.cpp src/media/MediaFilter.cpp src/vis/MediaFilterGL.h)
+        target_include_directories(tst_mediafiltergl PRIVATE src/media src/vis)
+        target_compile_definitions(tst_mediafiltergl PRIVATE MELO_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
+        target_link_libraries(tst_mediafiltergl PRIVATE Qt6::Gui Qt6::OpenGL Qt6::Test)
+        add_test(NAME mediafiltergl COMMAND sh -c "${_melo_gl_run}" $<TARGET_FILE:tst_mediafiltergl>)
+        set_tests_properties(mediafiltergl PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+
         add_executable(tst_visualizer
             tests/cpp/tst_visualizer.cpp
             src/vis/VisualizerItem.cpp
@@ -1579,7 +1605,7 @@ if(Qt6Test_FOUND)
             src/vis/ProjectMWrapper.cpp
             src/vis/ProjectMWrapper.h
             src/media/MediaFilter.cpp)
-        target_include_directories(tst_visualizer PRIVATE src/vis src/audio)
+        target_include_directories(tst_visualizer PRIVATE src/vis src/audio src/media)
         target_compile_definitions(tst_visualizer PRIVATE
             USE_PROJECTM4    # same API selection the melo target makes
             MELO_DEV_PRESET_DIR="${CMAKE_CURRENT_SOURCE_DIR}/vendor/presets")
@@ -2348,6 +2374,14 @@ if((BUILD_TESTING OR NOT DEFINED BUILD_TESTING) AND EXISTS "${CMAKE_SOURCE_DIR}/
     if(MELO_NODE)
         add_test(NAME editor_reach COMMAND ${MELO_NODE} ${CMAKE_SOURCE_DIR}/scripts/checks/editor-reach.js
                  --check --out ${CMAKE_CURRENT_BINARY_DIR}/editor-reach.md)
+    endif()
+endif()
+
+# every child process melo or its installer starts on Windows opens no console window
+if((BUILD_TESTING OR NOT DEFINED BUILD_TESTING) AND EXISTS "${CMAKE_SOURCE_DIR}/scripts/checks/no-consoles.js")
+    find_program(MELO_NODE node)
+    if(MELO_NODE)
+        add_test(NAME no_consoles COMMAND ${MELO_NODE} ${CMAKE_SOURCE_DIR}/scripts/checks/no-consoles.js ${CMAKE_SOURCE_DIR})
     endif()
 endif()
 

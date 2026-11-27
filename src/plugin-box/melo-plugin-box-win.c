@@ -328,7 +328,8 @@ static int run(int argc, wchar_t** argv) {
 
   ensureProfileEnv();
   PROCESS_INFORMATION pi;
-  if (!CreateProcessW(NULL, cmd, NULL, NULL, nInherit > 0, EXTENDED_STARTUPINFO_PRESENT | CREATE_SUSPENDED,
+  // no console at all: node in an AppContainer cannot share the box's, and CREATE_NO_WINDOW fails its start (0xC0000142)
+  if (!CreateProcessW(NULL, cmd, NULL, NULL, nInherit > 0, EXTENDED_STARTUPINFO_PRESENT | CREATE_SUSPENDED | DETACHED_PROCESS,
                       NULL, NULL, &si.StartupInfo, &pi)) {
     fail(L"CreateProcess", GetLastError()); return BOX_FAIL;
   }

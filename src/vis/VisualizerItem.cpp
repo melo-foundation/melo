@@ -3,6 +3,7 @@
 #include "ProjectMWrapper.h"
 #include "PcmQueue.h"
 #include "../media/MediaFilter.h"
+#include "MediaFilterGL.h"
 
 #include <QCoreApplication>
 #include <QElapsedTimer>
@@ -235,13 +236,8 @@ private:
             if (!inc.open(QIODevice::ReadOnly)) { programFailed_ = true; return false; }
             const QByteArray head = ctx->isOpenGLES() ? QByteArray("#version 300 es\nprecision highp float;\n")
                                                       : QByteArray("#version 150\n");
-            const QByteArray vs = head + "out vec2 vTex;\n"
-                "void main() { vec2 p = vec2(float(gl_VertexID & 1), float((gl_VertexID >> 1) & 1)) * 2.0 - 1.0;\n"
-                "  vTex = p * 0.5 + 0.5; gl_Position = vec4(p, 0.0, 1.0); }\n";
-            const QByteArray fs = head + "in vec2 vTex;\nout vec4 fragColor;\nuniform sampler2D src;\n"
-                "uniform vec4 mfKind; uniform vec4 mfOpacity; uniform vec4 mfSize; uniform vec4 mfP2[4]; uniform vec4 mfP3[4];\n"
-                "vec3 mfSource(vec2 uv) { return texture(src, uv).rgb; }\n" + inc.readAll() +
-                "\nvoid main() { fragColor = vec4(mfApply(mfSource(vTex), vTex), 1.0); }\n";
+            const QByteArray vs = mediafilter::glVertexSource(head);
+            const QByteArray fs = mediafilter::glFragmentSource(head, inc.readAll());
             program_ = std::make_unique<QOpenGLShaderProgram>();
             if (!program_->addShaderFromSourceCode(QOpenGLShader::Vertex, vs)
                 || !program_->addShaderFromSourceCode(QOpenGLShader::Fragment, fs) || !program_->link()) {
@@ -254,19 +250,13 @@ private:
             vao_->create();
         }
         auto* f = ctx->functions();
-        float kinds[4] = {0, 0, 0, 0}, opac[4] = {0, 0, 0, 0};
-        QVector4D p2[4], p3[4];
-        for (size_t i = 0; i < filter_.size() && i < 4; ++i) {
-            kinds[i] = float(filter_[i].kind); opac[i] = filter_[i].opacity;
-            p2[i] = filter_[i].p2; p3[i] = filter_[i].p3;
-        }
         program_->bind();
         program_->setUniformValue("src", 0);
-        program_->setUniformValue("mfKind", QVector4D(kinds[0], kinds[1], kinds[2], kinds[3]));
-        program_->setUniformValue("mfOpacity", QVector4D(opac[0], opac[1], opac[2], opac[3]));
-        program_->setUniformValue("mfSize", QVector4D(fbSize_.width(), fbSize_.height(), 0, 0));
-        program_->setUniformValueArray("mfP2", p2, 4);
-        program_->setUniformValueArray("mfP3", p3, 4);
+        program_->setUniformValue("mfNoise", 1);
+        mediafilter::glSetUniforms(*program_, filter_, fbSize_);
+        if (!noiseTex_) { noiseTex_ = mediafilter::glNoiseTexture(f); noiseCtx_ = ctx; }
+        f->glActiveTexture(GL_TEXTURE1);
+        f->glBindTexture(GL_TEXTURE_2D, noiseTex_);
         f->glActiveTexture(GL_TEXTURE0);
         f->glBindTexture(GL_TEXTURE_2D, texture);
         f->glViewport(0, 0, fbSize_.width(), fbSize_.height());

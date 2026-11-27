@@ -97,6 +97,12 @@ Item {
                 verify(got.length >= 8, data.tag + ": the name, the account and six keys")
                 for (const [n, it] of got) {
                     const r = rectOf(it)
+                    // a heading fitted to the bar: its capitals span the face, top edge to bottom
+                    if (n === "name" && it.capH !== undefined) {
+                        compare(r.y + it.capTop, top, data.tag + " cap tops on the face's top")
+                        compare(r.y + it.capTop + it.capH, face, data.tag + " baseline on the face's bottom")
+                        continue
+                    }
                     verify(Math.abs(r.y + r.h / 2 - mid) <= 0.5, data.tag + " " + n + " centre " + (r.y + r.h / 2) + ", the face's " + mid)
                     // the account's box is taller than Gel's face; what it draws is not
                     const d = n === "account" ? rectOf(it.children[0]) : r

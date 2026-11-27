@@ -598,15 +598,33 @@ Item {
             radius: artBox.radius
             shimmer: PlayerState.loading || s.loading
             opacity: s.loading ? 1 : s.sleeveCover
-            visible: (s.loading || artImg.status !== Image.Ready) && opacity > 0.01
+            visible: (s.loading || !artImg.shown) && opacity > 0.01
         }
         Image {
             id: artImg
             anchors.fill: parent
-            source: GridUi.tone(s.np.art)
+            source: GridUi.tone(s.np.art, visible, parent); smooth: !GridUi.cellPictures
+            // the same picture at a new size keeps its frame until the new one is decoded
+            property url readySource: ""
+            retainWhileLoading: GridUi.retain || source === readySource
+            readonly property bool shown: status === Image.Ready
+                || status === Image.Loading && implicitWidth > 0 && retainWhileLoading
+            // a dotted picture is decoded at the size of the stop it rests at, never per frame
+            // of the move: a full-bleed dither is 380 ms a decode
+            sourceSize: Qt.size(-1, -1)
+            Binding on sourceSize {
+                when: GridUi.cellPictures && Math.abs(s.phase - Math.round(s.phase)) < 0.001
+                value: GridUi.decodeSize(artImg.width, artImg.height, Screen.devicePixelRatio, -1)
+                restoreMode: Binding.RestoreNone
+            }
+            Binding on sourceSize {
+                when: !GridUi.cellPictures
+                value: Qt.size(-1, -1)
+                restoreMode: Binding.RestoreNone
+            }
             fillMode: Image.PreserveAspectCrop
             asynchronous: true
-            opacity: status !== Image.Ready ? 0 : s.sleeveCover
+            opacity: shown ? s.sleeveCover : 0
             // what Now Playing shows: the file, its decoded size, the box in device pixels
             onStatusChanged: if (status === Image.Ready || status === Image.Error) {
                 if (status === Image.Ready) readySource = source
@@ -974,8 +992,10 @@ Item {
                 readonly property string themeLabel: "No lyrics message"
                 visible: s.np.tab === 1 && !s.np.loading && s.np.emptyBody.length > 0
                 text: s.np.emptyBody
-                ink: "text"
-                font { pixelSize: Theme.fs(13); family: Theme.fontFamily; weight: Theme.weightBase }
+                ink: Theme.emptyInk.length ? Theme.emptyInk : "text"
+                step: Theme.stepSet("placeholder") ? "placeholder@13" : ""
+                font { pixelSize: Theme.stepSet("placeholder") ? Theme.fs(13, "placeholder") : Theme.fs(13); family: Theme.fontFamily
+                       weight: Theme.stepSet("placeholder") ? Theme.fw(Theme.weightBase, "placeholder@13") : Theme.weightBase }
             }
             Spinner { running: s.np.tab === 1 && s.np.loading }
         }

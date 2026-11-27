@@ -234,7 +234,7 @@ MeloWindow {
             anchors.leftMargin: Theme.inset("dialog", "left")
             anchors.topMargin: Theme.inset("dialog", "top")
             anchors.rightMargin: Theme.inset("dialog", "right")
-            spacing: Theme.gap(10)
+            spacing: editor.grid ? 0 : Theme.gap(10)
 
             // original info + art
             Row {
@@ -278,6 +278,7 @@ MeloWindow {
                 }
             }
 
+            Item { visible: editor.grid; width: 1; height: Theme.gap(10); MRule { } }
             // heuristic suggestion
             Surface {
                 readonly property string themeScope: "tags.suggestion"
@@ -294,7 +295,8 @@ MeloWindow {
                     anchors.margins: Theme.gap(8)
                     spacing: Theme.gap(8)
                     InkText {
-                        width: parent.width - 50
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: parent.width - (editor.applyButton ? applyW.width + Theme.gap(8) : 50)
                         text: "Suggested: "
                               + (editor.suggestion ? (editor.suggestion.artist || "?") : "")
                               + " — "
@@ -304,15 +306,25 @@ MeloWindow {
                         font { pixelSize: Theme.fs(11); family: Theme.fontFamily }
                     }
                     InkText {
+                        visible: !editor.applyButton
                         text: "Apply"
                         ink: sugMa.containsMouse ? "highlight" : "text"
                         font { pixelSize: Theme.fs(11); family: Theme.fontFamily }
                         MouseArea { id: sugMa; anchors.fill: parent; hoverEnabled: true
                                     onClicked: editor.applySuggestion(editor.suggestion) }
                     }
+                    // a theme of link words or ruled cells: the theme's own button
+                    PushButton {
+                        id: applyW
+                        visible: editor.applyButton
+                        anchors.verticalCenter: parent.verticalCenter
+                        label: "Apply"
+                        onClicked: editor.applySuggestion(editor.suggestion)
+                    }
                 }
             }
 
+            Item { visible: editor.grid && editor.suggestion !== null; width: 1; height: Theme.gap(10); MRule { } }
             // fields
             component MField: Item {
                 property alias label: lbl.text
@@ -321,13 +333,17 @@ MeloWindow {
                 property alias readOnly: input.readOnly
                 signal edited(string v)
                 width: col.width
-                height: 26
+                height: editor.rowH
+                MRule { }
                 InkText {
                     id: lbl
-                    width: Math.max(Theme.sp(50), implicitWidth)
+                    width: Theme.stepSet("settingsLabel") ? editor.labelW : Math.max(Theme.sp(50), implicitWidth)
                     anchors.verticalCenter: parent.verticalCenter
-                    ink: "textDim"
-                    font { pixelSize: Theme.fs(11); family: Theme.fontFamily }
+                    ink: editor.labelInk
+                    // a setting row's label: the theme's settingsLabel step where it sets one
+                    step: Theme.stepSet("settingsLabel") ? "settingsLabel@11" : ""
+                    font { pixelSize: Theme.stepSet("settingsLabel") ? Theme.fs(11, "settingsLabel") : Theme.fs(11); family: Theme.fontFamily
+                           weight: Theme.stepSet("settingsLabel") ? Theme.fw(Font.Normal, "settingsLabel@11") : Font.Normal }
                 }
                 InputField {
                     textInput: input
@@ -380,14 +396,18 @@ MeloWindow {
                 readonly property string themeScope: "tags.file"
                 readonly property string themeLabel: "File"
                 width: col.width
-                height: 26
+                height: editor.rowH
+                MRule { }
                 InkText {
                     id: fileLbl
-                    width: Math.max(Theme.sp(50), implicitWidth)
+                    width: Theme.stepSet("settingsLabel") ? editor.labelW : Math.max(Theme.sp(50), implicitWidth)
                     anchors.verticalCenter: parent.verticalCenter
                     text: "File"
-                    ink: "textDim"
-                    font { pixelSize: Theme.fs(11); family: Theme.fontFamily }
+                    ink: editor.labelInk
+                    // a setting row's label: the theme's settingsLabel step where it sets one
+                    step: Theme.stepSet("settingsLabel") ? "settingsLabel@11" : ""
+                    font { pixelSize: Theme.stepSet("settingsLabel") ? Theme.fs(11, "settingsLabel") : Theme.fs(11); family: Theme.fontFamily
+                           weight: Theme.stepSet("settingsLabel") ? Theme.fw(Font.Normal, "settingsLabel@11") : Font.Normal }
                 }
                 InkText {
                     anchors.left: fileLbl.right; anchors.leftMargin: Theme.gap(6)
@@ -424,14 +444,18 @@ MeloWindow {
                 readonly property string themeLabel: "Video"
                 readonly property var info: (Library.videoGen, Library.videoInfo(editor.trackId))
                 width: col.width
-                height: 26
+                height: editor.rowH
+                MRule { }
                 InkText {
                     id: videoLbl
-                    width: Math.max(Theme.sp(50), implicitWidth)
+                    width: Theme.stepSet("settingsLabel") ? editor.labelW : Math.max(Theme.sp(50), implicitWidth)
                     anchors.verticalCenter: parent.verticalCenter
                     text: "Video"
-                    ink: "textDim"
-                    font { pixelSize: Theme.fs(11); family: Theme.fontFamily }
+                    ink: editor.labelInk
+                    // a setting row's label: the theme's settingsLabel step where it sets one
+                    step: Theme.stepSet("settingsLabel") ? "settingsLabel@11" : ""
+                    font { pixelSize: Theme.stepSet("settingsLabel") ? Theme.fs(11, "settingsLabel") : Theme.fs(11); family: Theme.fontFamily
+                           weight: Theme.stepSet("settingsLabel") ? Theme.fw(Font.Normal, "settingsLabel@11") : Font.Normal }
                 }
                 InkText {
                     objectName: "videoValue"
@@ -470,13 +494,17 @@ MeloWindow {
                 readonly property string themeScope: "tags.art"
                 readonly property string themeLabel: "Art"
                 width: parent.width
-                height: 26
+                height: editor.rowH
+                MRule { }
                 InkText {
-                    width: Math.max(Theme.sp(50), implicitWidth)
+                    width: Theme.stepSet("settingsLabel") ? editor.labelW : Math.max(Theme.sp(50), implicitWidth)
                     anchors.verticalCenter: parent.verticalCenter
                     text: "Art"
-                    ink: "textDim"
-                    font { pixelSize: Theme.fs(11); family: Theme.fontFamily }
+                    ink: editor.labelInk
+                    // a setting row's label: the theme's settingsLabel step where it sets one
+                    step: Theme.stepSet("settingsLabel") ? "settingsLabel@11" : ""
+                    font { pixelSize: Theme.stepSet("settingsLabel") ? Theme.fs(11, "settingsLabel") : Theme.fs(11); family: Theme.fontFamily
+                           weight: Theme.stepSet("settingsLabel") ? Theme.fw(Font.Normal, "settingsLabel@11") : Font.Normal }
                 }
                 SelectHead {
                     id: artSel
@@ -505,7 +533,7 @@ MeloWindow {
             // footer: lookup + actions
             Item {
                 width: parent.width
-                height: Theme.btnH
+                height: Theme.btnH + (editor.grid ? Theme.gap(10) : 0)
                 component EBtn: PushButton { pad: 20 }
                 Row {
                     spacing: Theme.gap(8)
@@ -542,4 +570,29 @@ MeloWindow {
     }
 
     DropMenu { id: mdMenu }
+
+    // headerGrid: the fields are rows of the window's grid, ruled frame to frame, as Settings' are
+    readonly property bool grid: Theme.headerGrid
+    readonly property bool applyButton: grid || Theme.linkButtons
+    readonly property real rowH: grid ? 26 + Theme.gap(10) : 26
+    readonly property string labelInk: grid ? "text" : "textDim"
+    // under the settingsLabel step the labels share one column, as wide as the widest of them
+    readonly property real labelW: Math.max(Theme.sp(50), widestLabel.implicitWidth)
+    // a measure, never drawn: a plain Text, the step's case and tracking set by hand
+    Text {
+        id: widestLabel
+        parent: editor.contentItem
+        visible: false
+        text: "YouTube"
+        font { pixelSize: Theme.stepSet("settingsLabel") ? Theme.fs(11, "settingsLabel") : Theme.fs(11); family: Theme.fontFamily
+               weight: Theme.stepSet("settingsLabel") ? Theme.fw(Font.Normal, "settingsLabel@11") : Font.Normal
+               capitalization: Theme.stepSet("settingsLabel") ? Theme.step("settingsLabel@11").caps : Font.MixedCase
+               letterSpacing: Theme.stepSet("settingsLabel") ? Theme.stepTracking("settingsLabel@11", Theme.fs(11, "settingsLabel")) : 0 }
+    }
+    component MRule: Rectangle {
+        visible: editor.grid
+        anchors.bottom: parent.bottom
+        x: -col.x; width: editor.width; height: Theme.gridRule
+        color: Theme.roleColour(Theme.scoped("border", this))
+    }
 }

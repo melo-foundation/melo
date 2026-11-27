@@ -161,27 +161,39 @@ public:
                 m->uploaded_ = m->serial_;
         }
         // std140: mat4 at 0, mat4 at 64, float at 128, then the filter: kinds at 144,
-        // opacities at 160, the frame's size at 176, par2[4] at 192, par3[4] at 256
+        // opacities at 160, the frame's size at 176, par2[4] at 192, par3[4] at 256, palette[16] at 320,
+        // each layer's first chosen colour at 576 and their counts at 592, par4[4] at 608, par5[4] at 672, par6[4] at 736
         QByteArray* buf = state.uniformData();
-        Q_ASSERT(buf->size() >= 320);
+        Q_ASSERT(buf->size() >= 800);
         if (state.isMatrixDirty())
             std::memcpy(buf->data(), state.combinedMatrix().constData(), 64);
         // videoColorMatrix is row-major; QMatrix4x4(const float*) reads row-major and
         // constData() is column-major, the layout a GLSL mat4 uniform takes.
         const QMatrix4x4 cm(videoColorMatrix(m->frame_->color).data());
         std::memcpy(buf->data() + 64, cm.constData(), 64);
-        float kinds[4] = {0, 0, 0, 0}, opac[4] = {0, 0, 0, 0}, pars[32] = {};
-        for (size_t i = 0; i < m->filter_.size() && i < 4; ++i) {
-            const mediafilter::Layer& l = m->filter_[i];
-            kinds[i] = float(l.kind);
-            opac[i] = l.opacity;
-            for (int k = 0; k < 4; ++k) { pars[i * 4 + k] = l.p2[k]; pars[16 + i * 4 + k] = l.p3[k]; }
-        }
+        float kinds[4] = {0, 0, 0, 0}, opac[4] = {0, 0, 0, 0}, pars[32] = {}, pal[64] = {}, palAt[4], palN[4], p456[48];
+        mediafilter::packUniforms(m->filter_, kinds, opac, pars, pars + 16, pal, palAt, palN, p456, p456 + 16, p456 + 32);
         const float size[4] = {float(m->frame_->width), float(m->frame_->height), 0, 0};
         std::memcpy(buf->data() + 144, kinds, 16);
         std::memcpy(buf->data() + 160, opac, 16);
         std::memcpy(buf->data() + 176, size, 16);
         std::memcpy(buf->data() + 192, pars, 128);
+        std::memcpy(buf->data() + 320, pal, 256);
+        std::memcpy(buf->data() + 576, palAt, 16);
+        std::memcpy(buf->data() + 592, palN, 16);
+        std::memcpy(buf->data() + 608, p456, 192);
+        // the filter's blue-noise tile, uploaded once
+        if (!m->noise_) {
+            QRhiTexture* rt = state.rhi()->newTexture(QRhiTexture::R8, QSize(64, 64), 1);
+            if (rt->create()) {
+                m->noise_.reset(m->window_->createTextureFromRhiTexture(rt));
+                m->noise_->setFiltering(QSGTexture::Nearest);
+                QRhiTextureSubresourceUploadDescription sub(QByteArray::fromRawData(
+                    reinterpret_cast<const char*>(mediafilter::kBlueNoise64), 64 * 64));
+                sub.setDataStride(64);
+                state.resourceUpdateBatch()->uploadTexture(rt, QRhiTextureUploadDescription(QRhiTextureUploadEntry(0, 0, sub)));
+            } else delete rt;
+        }
         if (state.isOpacityDirty()) {
             const float o = state.opacity();
             std::memcpy(buf->data() + 128, &o, 4);

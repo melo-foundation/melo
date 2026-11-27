@@ -347,7 +347,7 @@ HostedView {
                     Image {
                         id: avImg
                         anchors.fill: parent
-                        source: srow.chan ? GridUi.channel(srow.model.avatar) : ""
+                        source: srow.chan ? GridUi.channel(srow.model.avatar, true) : ""; retainWhileLoading: GridUi.retain; smooth: !GridUi.cellPictures
                         sourceSize: Qt.size(64, 64)
                         fillMode: Image.PreserveAspectCrop
                         asynchronous: true
@@ -356,7 +356,7 @@ HostedView {
                     Rectangle { id: avMask; anchors.fill: parent; radius: Theme.avatarRadius(width); visible: false }
                     OpacityMask {
                         anchors.fill: parent; source: avImg; maskSource: avMask
-                        visible: avImg.status === Image.Ready
+                        visible: avImg.status === Image.Ready || GridUi.held(avImg.status, avImg.implicitWidth)
                     }
                     // `channelEdge`: a rule round the picture
                     Rectangle {
@@ -730,7 +730,7 @@ HostedView {
             Row {
                 id: filterRow
                 objectName: "subsFilters"
-                spacing: Theme.chips === "segment" ? 0 : view.ruled && Theme.chipSeparator === "none" ? -view.rule : Theme.gap(2)
+                spacing: Theme.chipStrip(Theme.gap(2))
                 // cells butt the pane's rule; words parted by a separator keep their air
                 x: view.ruled && Theme.chipSeparator === "none" ? -view.rule : 0
                 // y, not an anchor: an anchor taken away mid-run leaves y where it last put it
@@ -768,7 +768,7 @@ HostedView {
                 anchors.rightMargin: view.ruled && Theme.chipSeparator === "none" ? -view.rule : 0
                 y: view.ruled ? (chips.wrapped ? view.cellH - view.rule : 0)
                    : chips.wrapped ? filterRow.height + Theme.gap(6) : Math.round((parent.height - height) / 2)
-                spacing: Theme.chips === "segment" ? 0 : view.ruled && Theme.chipSeparator === "none" ? -view.rule : Theme.gap(2)
+                spacing: Theme.chipStrip(Theme.gap(2))
                 Repeater {
                     model: [{ v: "newest", l: "Newest" }, { v: "oldest", l: "Oldest" }]
                     Chip { required property var modelData
@@ -878,10 +878,10 @@ HostedView {
                     Image {
                         id: thumbImg
                         anchors.fill: parent
-                        source: GridUi.art(row.model.thumbnail)
+                        source: GridUi.art(row.model.thumbnail, visible, parent); retainWhileLoading: GridUi.retain; smooth: !GridUi.cellPictures
                         fillMode: Image.PreserveAspectCrop; asynchronous: true
-                        sourceSize.width: GridUi.rowPx
-                        opacity: status === Image.Ready ? 1 : 0
+                        sourceSize: GridUi.cellPictures ? GridUi.decodeSize(width, height, Screen.devicePixelRatio, GridUi.rowPx) : Qt.size(GridUi.rowPx, 0)
+                        opacity: status === Image.Ready || GridUi.held(status, implicitWidth) ? 1 : 0
                         Behavior on opacity { enabled: Theme.fades; NumberAnimation { duration: 150 } }
                     }
                 }
@@ -1015,7 +1015,7 @@ HostedView {
             x: view.ruled ? -view.rule : 0
             width: parent.width + (view.ruled ? view.rule : 0)
             visible: view.layout === "grid"
-            readonly property int availW: Math.max(0, width - Theme.mainScrollGutter)
+            readonly property int availW: Math.max(0, width - Theme.mainScrollGutter - (view.ruled ? view.rule : 0))
             readonly property int cols: GridUi.colsFor(availW, GridUi.growth)
             cellWidth: GridUi.cellWFor(availW, GridUi.growth)
             cellHeight: GridUi.cellHFor(cellWidth)
@@ -1076,31 +1076,26 @@ HostedView {
         MScrollBar { readonly property string themeScope: "subs.cardsScrollbar"; readonly property string themeLabel: "Cards scrollbar"; id: cardBar; scroller: cardGrid; mainWindow: true }
 
         // the empty, loading and nothing-here states
-        Column {
+        EmptyNote {
+            id: subsEmpty
             objectName: "subsEmpty"
-            anchors.centerIn: list
-            spacing: Theme.gap(10)
+            area: list
             readonly property string mode: !view.subs ? ""
                 : view.subs.count === 0 ? "none"
                 : (view.layout === "grid" ? cardGrid.count : list.count) > 0 ? ""
                 : view.subs.feed.count === 0 && view.subs.refreshing ? "loading"
                 : view.subs.feed.count === 0 ? "nofeed" : "filtered"
             visible: mode.length > 0
-            Spinner { anchors.horizontalCenter: parent.horizontalCenter; visible: parent.mode === "loading"
-                      running: visible; width: Theme.ctl(22); height: width }
-            InkText {
-                objectName: "subsEmptyText"
-                readonly property string themeScope: "subs.emptyText"
-                readonly property string themeLabel: "Empty state"
-                anchors.horizontalCenter: parent.horizontalCenter
-                text: parent.mode === "none" ? "No subscriptions"
-                    : parent.mode === "loading" ? "Loading…"
-                    : parent.mode === "nofeed" ? "No uploads" : "Nothing here"
-                ink: "textFaint"
-                font { pixelSize: Theme.fs(13); family: Theme.fontFamily }
-            }
+            lead: Spinner { running: subsEmpty.leadShown; width: Theme.ctl(22); height: width }
+            leadShown: mode === "loading"
+            lineName: "subsEmptyText"
+            lineScope: "subs.emptyText"
+            lineLabel: "Empty state"
+            text: mode === "none" ? "No subscriptions"
+                : mode === "loading" ? "Loading…"
+                : mode === "nofeed" ? "No uploads" : "Nothing here"
             Row {
-                anchors.horizontalCenter: parent.horizontalCenter
+                anchors.horizontalCenter: subsEmpty.centred ? parent.horizontalCenter : undefined
                 visible: parent.mode === "none"
                 spacing: Theme.linkButtons ? Theme.gap(14) : Theme.gap(6)
                 PushButton { readonly property string themeScope: "subs.emptyAdd"; label: "Add channel"; onClicked: addPanel.open() }
@@ -1213,8 +1208,10 @@ HostedView {
                     width: parent.width
                     wrapMode: Text.Wrap
                     text: addPanel.status
-                    ink: "textDim"
-                    font { pixelSize: Theme.fs(12); family: Theme.fontFamily }
+                    ink: Theme.emptyInk.length ? Theme.emptyInk : "textDim"
+                    step: Theme.stepSet("placeholder") ? "placeholder@12" : ""
+                    font { pixelSize: Theme.stepSet("placeholder") ? Theme.fs(12, "placeholder") : Theme.fs(12); family: Theme.fontFamily
+                           weight: Theme.stepSet("placeholder") ? Theme.fw(Font.Normal, "placeholder@12") : Font.Normal }
                 }
                 Repeater {
                     model: addPanel.results
@@ -1228,7 +1225,7 @@ HostedView {
                             id: resAv
                             width: Theme.ctl(30); height: width
                             anchors.verticalCenter: parent.verticalCenter
-                            source: GridUi.channel(parent.modelData.avatar)
+                            source: GridUi.channel(parent.modelData.avatar, visible, parent); retainWhileLoading: GridUi.retain; smooth: !GridUi.cellPictures
                             sourceSize: Qt.size(64, 64)
                             fillMode: Image.PreserveAspectCrop; asynchronous: true
                         }

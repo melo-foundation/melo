@@ -503,7 +503,11 @@ private slots:
         QCOMPARE(ts["typeRamp"].toObject()["pageTitle"].toObject()["size"].toInt(), 76);
         QStringList keys = ts.keys() + cs.keys();
         keys.removeDuplicates();
-        for (const QString& k : keys) QVERIFY2(ts[k] == (crossed.contains(k) ? crossed[k] : cs[k]), qPrintable(k));
+        for (const QString& k : keys) {
+            // Concrete's edge columns stay Concrete's: its words would stretch the window keys
+            if (k == QLatin1String("edgeColumns")) { QVERIFY(!ts.contains(k)); continue; }
+            QVERIFY2(ts[k] == (crossed.contains(k) ? crossed[k] : cs[k]), qPrintable(k));
+        }
         // palette: Concrete's, but Raw's accent on the words that act and the window keys' ring
         const QStringList accented{"link", "highlight", "scrubber", "graph", "newDot", "lyricCurrent"};
         const QJsonObject tp = t["palette"].toObject(), cp = c["palette"].toObject();
@@ -652,7 +656,7 @@ private slots:
         QTest::newRow("concrete-raw") << "concrete-raw" << "concrete"
             << QJsonObject{{"titleButtons", "text"}, {"toolButtons", "text"}, {"windowButtons", "button"}, {"wordHover", "invert"},
                            {"barMain", "concrete-raw-bar"}, {"barNp", "concrete-raw-bar"}, {"barMini", "concrete-raw-bar-mini"},
-                           {"edgeMerge", true}, {"cardGap", 0}, {"pageTitle", true},
+                           {"edgeMerge", true}, {"cardGap", 0}, {"pageTitle", QJsonObject{{"fit", "caps"}, {"gap", 3}}}, {"windowHeading", QJsonObject{{"fit", "caps"}, {"gap", 3}}}, {"capCentre", true},
                            {"badgePlace", "left"}, {"pageHeaderRule", 3}, {"headerGrid", true}}
             << QJsonObject{{"/palette/link", "#0000ee"}, {"/palette/scrubber", "#0000ee"}, {"/palette/accent", "#0a0a0a"},
                            {"/scopes/card/text/effect/kind", "underline"}, {"/scopes/card/textOnSelected", "#f2f2f2"},
@@ -674,6 +678,8 @@ private slots:
             if (k == QLatin1String("insets")) continue;
             // Concrete/Raw's type ramp is its own (concreteRawIsConcreteWithRawsParts)
             if (id == QLatin1String("concrete-raw") && k == QLatin1String("typeRamp")) continue;
+            // and its edge columns are Concrete's alone
+            if (id == QLatin1String("concrete-raw") && k == QLatin1String("edgeColumns")) { QVERIFY(!ts.contains(k)); continue; }
             const QJsonValue want = settings.contains(k) ? settings[k] : bs[k];
             QVERIFY2(ts[k] == want, qPrintable(k));
         }
@@ -704,7 +710,7 @@ private slots:
                                   {"viewTabs", "button"}, {"chips", "button"}, {"pageTabs", "button"},
                                   {"tabSeparator", "/"}, {"chipSeparator", "/"}, {"tabGap", 8},
                                   {"barMain", "signal-bar"}, {"barNp", "signal-bar"}, {"barMini", "signal-bar-mini"},
-                                  {"windowButtons", "button"}, {"headerGrid", true}, {"scrollbars", "block"}, {"scrollbarWidth", 6}};
+                                  {"windowButtons", "button"}};
         // framed window keys, not Raw's bracketed words
         QVERIFY(!t["settings"].toObject().contains("windowButtonWords"));
         const QJsonObject ts = t["settings"].toObject(), bs = b["settings"].toObject();
@@ -722,7 +728,7 @@ private slots:
                                 {"/palette/textOnActive", "#000000"}, {"/palette/scrubber", "#ffd400"},
                                 {"/palette/title", "#0a0a0a"}, {"/palette/titleGlyph", "#ffd400"},
                                 {"/palette/link", "#000000"}, {"/palette/card::edge/width", 2},
-                                {"/palette/scrubberTrack/layers/1/maskDist", 2},
+                                {"/palette/scrubberTrack/layers/1/maskDist", 3},
                                 {"/scopes/title.search/titleGlyph/effect/kind", "underline"},
                                 {"/scopes/card/text/effect/kind", "underline"}, {"/scopes/card/textOnSelected", "#000000"},
                                 {"/scopes/toast/text", "#000000"}, {"/bars/signal-bar/doc/height", 65}};

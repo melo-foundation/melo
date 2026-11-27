@@ -445,7 +445,7 @@ HostedView {
             Row {
                 id: modeRow
                 anchors.verticalCenter: parent.verticalCenter
-                spacing: Theme.chips === "segment" ? 0 : view.ruled && Theme.chipSeparator === "none" ? -view.rule : Theme.gap(2)
+                spacing: Theme.chipStrip(Theme.gap(2))
                 Repeater {
                     model: [{ v: "page", l: "Page" }, { v: "discography", l: "Discography" }]
                     SelectTab {
@@ -495,19 +495,21 @@ HostedView {
         objectName: "channelPage"
         QQC.ScrollBar.vertical: flickBar
         anchors.top: topBar.bottom
-        anchors.topMargin: Theme.pageHeaderAir
+        // in the grid the page runs from rule to frame; its column keeps the page inset, the banner runs past it
+        anchors.topMargin: view.ruled ? 0 : Theme.pageHeaderAir
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.bottom: parent.bottom
-        anchors.bottomMargin: GridUi.padBottom
-        anchors.leftMargin: GridUi.padLeft; anchors.rightMargin: GridUi.padRight
+        anchors.bottomMargin: view.ruled ? 0 : GridUi.padBottom
+        anchors.leftMargin: view.ruled ? 0 : GridUi.padLeft; anchors.rightMargin: view.ruled ? 0 : GridUi.padRight
         visible: view.mode === "page" && view.pageMode === "page" && view.error.length === 0
         contentHeight: pageCol.implicitHeight + 20
         clip: true
 
         Column {
             id: pageCol
-            width: parent.width - Theme.mainScrollGutter
+            x: view.ruled ? GridUi.padLeft : 0
+            width: parent.width - Theme.mainScrollGutter - (view.ruled ? GridUi.padLeft + GridUi.padRight : 0)
             spacing: Theme.gap(18)
 
             // ---- header: ChannelHeader sits here in Page mode ----
@@ -700,12 +702,12 @@ HostedView {
                                     width: Math.round((view.cellW - Theme.gap(8)) * 0.7); height: width
                                     radius: Theme.avatarRadius(width)
                                     shimmer: pcell.model.placeholder === true
-                                    needed: pImg.status !== Image.Ready
+                                    needed: pImg.status !== Image.Ready && !GridUi.held(pImg.status, pImg.implicitWidth)
                                     Image { id: pImg; anchors.fill: parent
-                                            source: GridUi.channel(pcell.model.thumbnail)
+                                            source: GridUi.channel(pcell.model.thumbnail, visible, parent); retainWhileLoading: GridUi.retain; smooth: !GridUi.cellPictures
                                             fillMode: Image.PreserveAspectCrop; asynchronous: true
                                             sourceSize.width: GridUi.rowPx
-                                            opacity: status === Image.Ready ? 1 : 0; Behavior on opacity { enabled: Theme.fades; NumberAnimation { duration: 150 } } }
+                                            opacity: status === Image.Ready || GridUi.held(status, implicitWidth) ? 1 : 0; Behavior on opacity { enabled: Theme.fades; NumberAnimation { duration: 150 } } }
                                     Rectangle {
                                         visible: Theme.channelEdge > 0
                                         anchors.fill: parent; radius: pAv.radius
@@ -761,6 +763,14 @@ HostedView {
             }
         }
     }
+    // in the grid: the scrollbar's column ruled off from the page
+    Rectangle {
+        visible: view.ruled && flick.visible
+        x: parent.width - Theme.mainScrollGutter - view.rule
+        y: flick.y
+        width: view.rule; height: Math.max(0, parent.height - y)
+        color: view.ruleColour
+    }
     MScrollBar { readonly property string themeScope: "channel.pageScrollbar"; readonly property string themeLabel: "Page scrollbar"; id: flickBar; scroller: flick; mainWindow: true }
 
     // ---------- Discography: the whole discography as one list ----------
@@ -768,12 +778,13 @@ HostedView {
         id: disco
         objectName: "channelDiscography"
         anchors.top: topBar.bottom
-        anchors.topMargin: Theme.pageHeaderAir
+        // in the grid it runs from rule to frame and keeps the page inset inside (ChannelDiscography.inset)
+        anchors.topMargin: view.ruled ? 0 : Theme.pageHeaderAir
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.bottom: parent.bottom
-        anchors.bottomMargin: GridUi.padBottom
-        anchors.leftMargin: GridUi.padLeft; anchors.rightMargin: GridUi.padRight
+        anchors.bottomMargin: view.ruled ? 0 : GridUi.padBottom
+        anchors.leftMargin: view.ruled ? 0 : GridUi.padLeft; anchors.rightMargin: view.ruled ? 0 : GridUi.padRight
         visible: view.discoShown
         rpc: view.rpc
         layout: view.layout
@@ -787,6 +798,8 @@ HostedView {
     ChannelHeader {
         id: head
         parent: view.discoShown && disco.headSlot ? disco.headSlot : pageSlot
+        bleedL: view.ruled ? GridUi.padLeft : 0
+        bleedR: view.ruled ? GridUi.padRight : 0
         width: parent ? parent.width : 0
         hdr: view.hdr
         about: view.about

@@ -13,8 +13,8 @@ import "appearance/elements.js" as E
 MeloWindow {
     id: picker
     themeScope: "picker"
-    title: "melo colour"
-    heading: "Colour"
+    title: filtersOnly ? "melo filter" : "melo colour"
+    heading: filtersOnly ? "Filter" : "Colour"
     // single: one plain colour (a tint), compact, dropped beside what opened it
     property bool single: false
     property var tintInfo: null
@@ -44,7 +44,7 @@ MeloWindow {
     property bool filtersOnly: false
     // what a stack of filters alone is shown over: a picture, as the media filter's are
     readonly property var filterSample: ({ colour: "#ffffff", source: "image",
-                                           params: ({ src: Qt.resolvedUrl("appearance/preview-art/local-look-001.png").toString(), fit: 1 }) })
+                                           params: ({ src: Qt.resolvedUrl("appearance/preview-art/filter-sample.jpg").toString(), fit: 1 }) })
     function overSample(e) {
         if (!filtersOnly) return e
         const ls = e !== null && typeof e === "object" && Theme.isList(e.layers) ? Array.prototype.slice.call(e.layers) : [e]
@@ -182,6 +182,96 @@ MeloWindow {
         o[name] = val
         // chosen colours switched on, or more slots: what they show is stored as picks
         stOwn = Theme.growChosen(sourceMode, Theme.seedChosen(sourceMode, o), Theme.chosenSlots(sourceMode, before))
+        livePreview()
+    }
+    // A tint's two ends, each a colour, a role or a tint, picked in a colour picker of their own
+    // a row's name column, so the sliders under one another start together
+    readonly property real rowLabelWidth: Theme.sp(72)
+    readonly property var settingsWindow: fillSettings
+    readonly property var fillSelectWindow: fillSelect
+    function tintEnd(name) { return stOwn[name] }
+    // a tint's colours between its ends, evenly spaced: + adds one where the ramp is now, so
+    // nothing moves until it is edited; - takes the last
+    function tintMid(i) { const m = Theme.tintMids(stOwn); return i < m.length ? m[i] : undefined }
+    function addTintMid() {
+        const m = Theme.tintMids(stOwn)
+        if (m.length >= Theme.tintMidsMost) return
+        const n = m.length + 3, at = m.length + 1
+        const o = Object.assign({}, stOwn)
+        o.mids = m.concat([Theme.tintRampAt(stOwn, at / (n - 1)).toString()])
+        if (endEdit !== null && endEdit.name === "mid") endEdit = null
+        stOwn = o
+        livePreview()
+    }
+    function removeTintMid() {
+        const m = Theme.tintMids(stOwn)
+        if (!m.length) return
+        const o = Object.assign({}, stOwn)
+        if (m.length > 1) o.mids = m.slice(0, -1); else delete o.mids
+        if (endEdit !== null && endEdit.name === "mid" && endEdit.index >= m.length - 1) endEdit = null
+        stOwn = o
+        livePreview()
+    }
+    function setTintEnd(name, v) {
+        const o = Object.assign({}, stOwn)
+        if (v === undefined || v === null) delete o[name]; else o[name] = v
+        stOwn = o
+        livePreview()
+    }
+    // One of a filter's colours on the wheel, in this window: a tint end ({ name: "dark",
+    // fallback: "text" }) or one of the chosen colours ({ name: "pal", index }). The wheel, the
+    // role and the tint rows then edit it, and each change is written back as it happens: a
+    // role by name, a colour following a tint, or a colour.
+    property var endEdit: null
+    onSourceModeChanged: endEdit = null
+    function endValue(e) { return e.name === "pal" ? paletteAt(e.index) : tintEnd(e.name) }
+    function endShown(e) {
+        if (e.name === "mid") return Theme.tintEndColour(tintMid(e.index), "text", true)
+        if (e.name !== "pal") return Theme.tintEndColour(tintEnd(e.name), e.fallback, true)
+        const cs = Theme.filterColours(sourceMode, stOwn, true)
+        return e.index < cs.length ? cs[e.index] : Qt.color("#808080")
+    }
+    function editEnd(e) {
+        const v = endValue(e)
+        loading = true
+        endEdit = e
+        loadOnWheel(endShown(e))
+        layerRole = v === undefined || v === null || v === "" ? (e.name === "pal" || e.name === "mid" ? "" : e.fallback) : Theme.tintEndRole(v, "")
+        if (layerRole.length) { const rc = roleShown(layerRole); loadOnWheel(rc) }
+        roleHex = current.toString()
+        baseRef = v !== null && typeof v === "object" && v.tint && typeof v.tint === "object" ? v.tint : null
+        desktopEntry = ""
+        loading = false
+        syncHex(true)
+    }
+    function writeEnd() {
+        const e = endEdit
+        const v = roleNow ? layerRole : baseRef ? ({ colour: current.toString(), tint: baseRef }) : current.toString()
+        const o = Object.assign({}, stOwn)
+        if (e.name === "pal") {
+            const pal = Theme.isList(o.pal) ? Array.prototype.slice.call(o.pal) : []
+            while (pal.length <= e.index) pal.push(null)
+            pal[e.index] = v
+            o.pal = pal
+        } else if (e.name === "mid") {
+            const mids = Theme.tintMids(o)
+            if (e.index >= mids.length) return
+            mids[e.index] = v
+            o.mids = mids
+        } else o[e.name] = v
+        stOwn = o
+    }
+    // A palette filter's colours: each a colour, a role or a tint, unset ones on the ramp
+    function paletteAt(i) { const pal = Theme.isList(stOwn.pal) ? stOwn.pal : []; return i < pal.length ? pal[i] : undefined }
+    function setPaletteAt(i, v) {
+        const seeded = Theme.seedChosen(sourceMode, stOwn)
+        const pal = Theme.isList(seeded.pal) ? Array.prototype.slice.call(seeded.pal) : []
+        while (pal.length <= i) pal.push(null)
+        pal[i] = v === undefined ? null : v
+        while (pal.length && (pal[pal.length - 1] === null || pal[pal.length - 1] === undefined)) pal.pop()
+        const o = Object.assign({}, seeded)
+        if (pal.length) o.pal = pal; else delete o.pal
+        stOwn = o
         livePreview()
     }
     // The wheel edits one colour. A kind with a base shows the entry's colour as the
@@ -1247,12 +1337,10 @@ MeloWindow {
 
                                 // ---- this layer's fill: what it is, and the way to change it ----
                                 Surface {
-                                    id: fillCog
-                                    objectName: "pickerFillSettings"
-                                    visible: Theme.fillOptions(picker.sourceMode).length > 0
-                                    anchors.right: fillArrow.left; anchors.rightMargin: Theme.gap(6)
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    width: Theme.ctl(22); height: Theme.ctl(20)
+                                    id: fillRow
+                                    objectName: "pickerFill"
+                                    width: parent.width
+                                    height: Theme.ctl(28)
                                     radius: Theme.radii.small
                                     role: Theme.faceOf("button", fillMa.containsMouse, fillMa.pressed)
                                     borderWidth: 1

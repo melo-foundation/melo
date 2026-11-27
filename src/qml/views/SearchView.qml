@@ -321,10 +321,10 @@ HostedView {
                             property bool everShown: false
                             onVisibleChanged: if (visible) everShown = true
                             Component.onCompleted: if (visible) everShown = true
-                            source: !(visible || everShown) ? "" : GridUi.art(row.model.thumbnail)
+                            source: !(visible || everShown) ? "" : GridUi.art(row.model.thumbnail, visible, parent); retainWhileLoading: GridUi.retain; smooth: !GridUi.cellPictures
                             fillMode: Image.PreserveAspectCrop; asynchronous: true
-                            sourceSize.width: GridUi.rowPx
-                            opacity: status === Image.Ready ? 1 : 0; Behavior on opacity { enabled: Theme.fades; NumberAnimation { duration: 150 } } }
+                            sourceSize: GridUi.cellPictures ? GridUi.decodeSize(width, height, Screen.devicePixelRatio, GridUi.rowPx) : Qt.size(GridUi.rowPx, 0)
+                            opacity: status === Image.Ready || GridUi.held(status, implicitWidth) ? 1 : 0; Behavior on opacity { enabled: Theme.fades; NumberAnimation { duration: 150 } } }
                 }
 
                 // list layout: stacked title / channel (placeholder rows morph)
@@ -473,7 +473,7 @@ HostedView {
         anchors.bottomMargin: view.ruled ? 0 : GridUi.padBottom
         // x, not an anchor: an anchor taken away mid-run leaves x where it last put it
         x: view.ruled ? -view.rule : Math.round((parent.width - width) / 2)
-        readonly property int availW: view.ruled ? parent.width + view.rule - Theme.mainScrollGutter
+        readonly property int availW: view.ruled ? parent.width - Theme.mainScrollGutter
                                                 : parent.width - GridUi.padX - Theme.mainScrollGutter
         readonly property int gcols: GridUi.colsFor(availW, GridUi.growth)
         cellWidth: GridUi.cellWFor(availW, GridUi.growth)
@@ -541,14 +541,12 @@ HostedView {
                  readonly property string themeScope: "search.gridScrollbar"
                  readonly property string themeLabel: "Results grid scrollbar" }
 
-    InkText {
+    EmptyNote {
         readonly property string themeScope: "search.empty"
         readonly property string themeLabel: "No results"
-        anchors.centerIn: parent
+        area: centred ? view : view.layout === "grid" ? grid : list
         visible: !view.searching && (view.layout === "grid" ? grid.count : list.count) === 0
         text: "no results"
-        ink: "textFaint"
-        font { pixelSize: Theme.fs(13); family: Theme.fontFamily }
     }
 
     // ONE handler, on the view rather than inside a list: a handler that

@@ -32,6 +32,26 @@ private slots:
         QVERIFY(p.take(QStringLiteral("http://lib/0|360x0")).isNull());
         QCOMPARE(p.stats().entries, 2);
     }
+    // a frame under one media filter supersedes the same picture under another, unless shown
+    void aNewFilterSupersedesTheLast() {
+        ThumbImageProvider p(QDir::tempPath());
+        const QString base = QStringLiteral("http://a/x|360x0");
+        p.put(base, frame());
+        const QString url = QStringLiteral("http://a/x");
+        p.put(base + QStringLiteral("f1:1:0"), frame(), url);
+        QImage shown = p.take(base + QStringLiteral("f1:1:0"));
+        p.put(base + QStringLiteral("f1:1:1"), frame(), url);
+        QVERIFY(!p.take(base + QStringLiteral("f1:1:0")).isNull());   // an Image holds it
+        shown = QImage();
+        for (int i = 2; i < 40; ++i) p.put(base + QStringLiteral("f1:1:%1").arg(i), frame(), url);
+        QCOMPARE(p.stats().entries, 2);   // the unfiltered frame and the last
+        QVERIFY(!p.take(base).isNull());
+        QVERIFY(!p.take(base + QStringLiteral("f1:1:39")).isNull());
+        // the same picture filtered at another size supersedes it too
+        p.put(QStringLiteral("http://a/x|274x154f1:1:39"), frame(), url);
+        QVERIFY(p.take(base + QStringLiteral("f1:1:39")).isNull());
+        QVERIFY(!p.take(base).isNull());
+    }
     // "grey:" before the url decodes the frame in greyscale, cached apart from the colour one
     void greyIsItsOwnFrame() {
         QTemporaryDir dir;

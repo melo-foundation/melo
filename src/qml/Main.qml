@@ -1220,6 +1220,30 @@ Window {
             WindowCtl.trimMemory()
         }
     }
+    // Smooth: the tab pages are laid out unseen one at a time after start and after a switch
+    // to Smooth, until whole (at most 2 s each), so a first visit shows them at once
+    property var aheadHosts: [libHost, subsHost]
+    Connections { target: GridUi; function onMemoryChanged() { if (GridUi.memory === "smooth") root.aheadHosts = [libHost, subsHost] } }
+    Timer {
+        id: buildAhead
+        running: root.firstFrameShown && GridUi.memory === "smooth" && (root.aheadHosts.length > 0 || host !== null)
+        interval: 3000; repeat: true
+        property var host: null
+        property int waited: 0
+        onRunningChanged: if (!running && host !== null) { host.ahead = false; host = null; interval = 3000 }
+        onTriggered: {
+            if (host === null) {
+                host = root.aheadHosts[0]
+                root.aheadHosts = root.aheadHosts.slice(1)
+                if (host.shown || host.wanted) { host = null; return }
+                waited = 0; interval = 16; host.ahead = true
+                return
+            }
+            waited += interval
+            if (!host.wanted && !host.whole() && waited < 2000) return
+            host.ahead = false; host = null; interval = 3000
+        }
+    }
     Timer {
         id: wholeWait
         interval: 16; repeat: true
@@ -2014,7 +2038,8 @@ Window {
                 visible: root.popupVideoMode
                 Image {   // under the video, for stills and the first beat
                     anchors.fill: parent
-                    source: GridUi.tone(PlayerState.trackThumbnail)
+                    source: GridUi.tone(PlayerState.trackThumbnail, visible, parent); retainWhileLoading: GridUi.retain; smooth: !GridUi.cellPictures
+                    sourceSize: GridUi.cellPictures ? GridUi.decodeSize(width, height, Screen.devicePixelRatio, -1) : Qt.size(-1, -1)
                     fillMode: Image.PreserveAspectCrop
                     asynchronous: true
                     opacity: 1 - popupVideo.fade
@@ -2879,7 +2904,9 @@ Window {
                 // its word where the theme's tool buttons are words (toolButtons: text), as tall as the field
                 readonly property bool words: Theme.toolButtons === "text"
                 readonly property real wordW: ftWord.item ? (ftWord.item as TextKey).implicitWidth : 0
-                width: searchBarRect.grid ? (words ? wordW + 2 * Theme.ctl(9) + 2 * searchBarRect.rule : searchBarRect.cellH)
+                // on the theme's first edge column: its pitch, and the rule it shares with the frame
+                readonly property real edgeW: searchBarRect.grid ? Theme.edgeColumn(0) : 0
+                width: searchBarRect.grid ? (edgeW > 0 ? edgeW + searchBarRect.rule : words ? wordW + 2 * Theme.ctl(9) + 2 * searchBarRect.rule : searchBarRect.cellH)
                      : words ? wordW : Theme.iconBtn
                 height: searchBarRect.grid ? searchBarRect.cellH : words ? searchBarRect.fieldH : Theme.iconBtn
                 radius: (Theme.radii.iconButton < 0 ? height / 2 : Theme.radii.iconButton)
@@ -3218,14 +3245,12 @@ Window {
                     }
                     // graceful fallback: machine can't do OpenGL 3.3 (Windows
                     // VM/RDP/no GPU drivers) — UI runs on D3D11/WARP, projectM off
-                    InkText {
+                    EmptyNote {
                         readonly property string themeScope: "visualizer.unavailable"
                         readonly property string themeLabel: "Visualizer unavailable"
-                        anchors.centerIn: parent
                         visible: !MELO_HAS_GL && PlayerState.view === 4 && !root.miniPlayer
                         text: "Visualizer unavailable — this system has no OpenGL (GPU) support"
-                        ink: "textFaint"
-                        font { pixelSize: Theme.fs(12); family: Theme.fontFamily }
+                        size: 12
                     }
 
                 }
@@ -3303,6 +3328,7 @@ Window {
                         // cycle, search) — milkdrop convention
                         Surface {
                             id: presetToast
+                            objectName: "presetToast"
                             anchors.left: parent.left
                             anchors.bottom: parent.bottom
                             anchors.margins: Theme.gap(14)
@@ -3357,6 +3383,7 @@ Window {
                             // the gear, or its word where the theme's tool buttons are words
                             Item {
                                 id: vizGearBtn
+                                objectName: "visGear"
                                 readonly property string themeScope: "visualizer.settings"
                                 readonly property string themeLabel: "Visualizer settings"
                                 readonly property bool words: Theme.toolButtons === "text"
@@ -3398,6 +3425,7 @@ Window {
                             // than anchoring inside the visualiser
                             VisConfigPanel {
                                 id: vizConfigPanel
+                                objectName: "visConfigPanel"
                                 viz: viz
                             }
                         }

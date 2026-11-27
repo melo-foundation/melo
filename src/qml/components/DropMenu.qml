@@ -91,7 +91,7 @@ Window {
     function heightOf(a) {
         if (tiles) return tileH
         return (a.heading === true ? Theme.sp(24) : a.picture !== undefined ? picSize(a.picture).h + Theme.gap(8) : rowH)
-               + (a.rule === true ? (Theme.headerGrid ? Theme.gridRule : Theme.gap(5)) : 0)
+               + (a.rule === true && !Theme.headerGrid ? Theme.gap(5) : 0)
     }
     readonly property real listH: tiles ? Math.ceil(actions.length / cols) * tileH
                                         : actions.reduce((h, a) => h + heightOf(a), 0)
@@ -357,7 +357,7 @@ Window {
                     readonly property bool hasPicture: modelData.picture !== undefined
                     // from the list itself: the rows are built before pop.tiles follows it
                     readonly property bool tile: pop.isTiles(pop.actions)
-                    readonly property real ruleH: rule && !tile ? (Theme.headerGrid ? Theme.gridRule : Theme.gap(5)) : 0
+                    readonly property real ruleH: rule && !tile && !Theme.headerGrid ? Theme.gap(5) : 0
                     readonly property Item frame: rowFrame
                     readonly property Item label: rowLabel
                     width: tile ? Math.floor(menuColumn.width / pop.cols) : menuColumn.width

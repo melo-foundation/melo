@@ -309,7 +309,10 @@ private slots:
         // match BlendItem exactly. The source row is where the colour comes
         // from; its "adaptive" is the shader in HueLum.qml, not a factor, so a
         // copy in blendModes would draw nothing.
-        const int sf = qml.indexOf(QStringLiteral("sourceModes: ["));
+        // the list after "sourceModes:" is the palette row; a filters-only picker offers filters alone
+        const int sn = qml.indexOf(QStringLiteral("property var sourceModes:"));
+        QVERIFY2(sn > 0, "sourceModes not found");
+        const int sf = qml.indexOf(QLatin1Char('['), sn);
         QVERIFY2(sf > 0, "sourceModes array not found");
         const int st = qml.indexOf(QLatin1Char(']'), sf);
         QVERIFY(st > sf);

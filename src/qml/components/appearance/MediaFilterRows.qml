@@ -1,10 +1,9 @@
 import QtQuick
 import ".."
 import "../.."
-import "elements.js" as E
 
-// Look › Media filter: the shared stack, edited in the colour picker as a stack of filters,
-// a tint layer's two ends picked as colours, roles or tints; then each target off, on the
+// Look › Media filter: the shared stack, edited in the colour picker as a stack of filters
+// and shown live as it moves; then each target off, on the
 // shared stack, or on its own (mediaFilter { layers, on }, mediaFilterArt … { layers }).
 Column {
     id: mr
@@ -62,17 +61,6 @@ Column {
         const p = from.mapToItem(null, 0, from.height + 2)
         mr.menu.openAt(mr.hostWindow, p.x, p.y, rows, from)
     }
-    // a tint end as the picker starts on it: a role by name becomes its role layer
-    function endEntry(v, def) {
-        if (v === undefined || v === null || v === "") return ({ kind: def })
-        return typeof v === "string" && v.charAt(0) !== "#" && !Theme.isSystem(v) ? ({ kind: v }) : v
-    }
-    // a tint end's role, when it is one
-    function endRole(v, def) {
-        const e = mr.endEntry(v, def)
-        return e && typeof e === "object" && typeof e.kind === "string" ? e.kind : ""
-    }
-
     component StackRows: Column {
         id: sr
         width: mr.width
@@ -80,6 +68,8 @@ Column {
         property string label: "Filter"
         property var layers: []
         property var put: (list) => {}
+        // the picker's value as it moves, shown on every target before OK
+        property var live: (list) => {}
         ARow {
             objectName: "mediaStack:" + sr.tag
             label: sr.label
@@ -93,56 +83,19 @@ Column {
                     id: stackEdit
                     objectName: "mediaStackEdit:" + sr.tag
                     height: Theme.sp(22); label: "Edit"; fontSize: 11
-                    onClicked: if (mr.picker) mr.picker.open({ layers: sr.layers },
-                        ({ filters: true, at: stackEdit, commit: (e) => sr.put(mr.layersFrom(e)) }))
+                    onClicked: {
+                        if (!mr.picker) return
+                        const start = ({ layers: sr.layers })
+                        mr.picker.open(start, ({ filters: true, at: stackEdit,
+                            preview: (e) => e === start ? Theme.endMediaPreview() : sr.live(mr.layersFrom(e)),
+                            commit: (e) => { sr.put(mr.layersFrom(e)); Theme.endMediaPreview() } }))
+                    }
                 }
                 PushButton {
                     id: stackMore
                     objectName: "mediaStackMenu:" + sr.tag
                     width: Theme.ctl(22); height: Theme.sp(22); pad: 0; label: "▾"; fontSize: 10
                     onClicked: mr.openAt(stackMore, [{ label: "None", check: sr.layers.length === 0, act: () => sr.put([]) }])
-                }
-            }
-        }
-        // each tint layer's two ends, picked in the colour picker as a colour, a role or a tint
-        Repeater {
-            model: sr.layers.length
-            Column {
-                id: ly
-                required property int index
-                readonly property var entry: sr.layers[index] || ({})
-                width: sr.width
-                Repeater {
-                    model: Theme.sourceOf(ly.entry) === "tint" ? [ { k: "dark", l: "Dark", def: "text" }, { k: "light", l: "Light", def: "window" } ] : []
-                    ARow {
-                        id: end
-                        required property var modelData
-                        readonly property var now: ly.entry.params ? ly.entry.params[modelData.k] : undefined
-                        objectName: "mediaTint:" + sr.tag + ":" + ly.index + ":" + modelData.k
-                        label: sr.layers.length > 1 ? "Layer " + (ly.index + 1) + " " + modelData.l.toLowerCase() : modelData.l
-                        value: mr.endRole(end.now, end.modelData.def).length ? E.roleLabel(mr.endRole(end.now, end.modelData.def)) : ""
-                        controlWidth: Theme.ctl(40)
-                        Rectangle {
-                            objectName: "mediaTintSwatch:" + sr.tag + ":" + ly.index + ":" + end.modelData.k
-                            anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
-                            width: Theme.ctl(40); height: Theme.sp(22); radius: Theme.radii.medium
-                            color: Theme.tintEndColour(end.now, end.modelData.def)
-                            border.width: 1
-                            border.color: endMa.containsMouse ? Theme.borderStrong : Theme.border
-                            MouseArea {
-                                id: endMa
-                                anchors.fill: parent; hoverEnabled: true
-                                onClicked: if (mr.picker) mr.picker.open(mr.endEntry(end.now, end.modelData.def),
-                                    ({ roles: true, tints: true, at: parent, commit: (c) => {
-                                        const l = JSON.parse(JSON.stringify(sr.layers))
-                                        const p = Object.assign({}, l[ly.index].params || {})
-                                        p[end.modelData.k] = c
-                                        l[ly.index].params = p
-                                        sr.put(l)
-                                    } }))
-                            }
-                        }
-                    }
                 }
             }
         }
@@ -153,6 +106,7 @@ Column {
         label: "Filter"
         layers: mr.sharedLayers
         put: (l) => mr.putShared({ layers: l })
+        live: (l) => Theme.previewMedia("mediaFilter", { layers: l, on: mr.on })
     }
     Rectangle { width: parent.width; height: 1; color: Theme.divider }
     Repeater {
@@ -184,6 +138,7 @@ Column {
                 label: tgt.modelData.l + " filter"
                 layers: tgt.mode === "own" ? mr.listOf(mr.settings[Theme.mediaOwnKey(tgt.modelData.t)]) : []
                 put: (l) => mr.write(Theme.mediaOwnKey(tgt.modelData.t), { layers: l })
+                live: (l) => Theme.previewMedia(Theme.mediaOwnKey(tgt.modelData.t), { layers: l })
             }
         }
     }

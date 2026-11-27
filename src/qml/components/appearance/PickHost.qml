@@ -126,10 +126,27 @@ Item {
     function refreshReach() {
         const hovered = ThemeEdit.outlineRoles.length > 0
         const sc = hovered ? ThemeEdit.outlineScope : ""
-        const r = !host.visible || !scene || !dep || dep.length === 0 ? []
-                  : PickJs.drawingAny(scene, dep, [host], 300)
-                        .filter(i => (sc === "" || Theme.scopesOf(i).indexOf(sc) >= 0) && host.onScreen(i))
-        if (r.length !== reach.length || r.some((x, i) => x !== reach[i])) reach = r
+        const r = !host.visible || !scene ? []
+                  : hovered ? PickJs.drawingAny(scene, ThemeEdit.outlineRoles, [host], 300)
+                                  .filter(i => (sc === "" || Theme.scopesOf(i).indexOf(sc) >= 0) && host.onScreen(i))
+                  : ThemeEdit.placesOutline.filter(i => host.holds(i) && host.onScreen(i))
+        if (r.length !== reach.length || r.some((x, i) => x !== reach[i])) {
+            // a place around another is outlined without the wash, so washes never stack
+            const rs = r.map(i => host.rectOf(i)), holds = new Set()
+            for (let i = 0; i < r.length; ++i) for (let j = 0; j < r.length; ++j) {
+                const a = rs[i], b = rs[j]
+                if (i !== j && b.x >= a.x && b.y >= a.y && b.x + b.width <= a.x + a.width && b.y + b.height <= a.y + a.height
+                    && b.width * b.height < a.width * a.height) { holds.add(r[i]); break }
+            }
+            reachHolds = holds
+            reach = r
+        }
+    }
+    property var reachHolds: new Set()
+    // an item shown in this window
+    function holds(it) {
+        for (let x = it; x; x = x.parent) if (x === scene) return true
+        return false
     }
     Connections {
         target: ThemeEdit
@@ -193,13 +210,16 @@ Item {
     component Outline: Rectangle {
         property Item target: null
         property bool strong: false
+        // a tint's places: thicker, the innermost over a wash of the accent
+        property bool places: false
+        property bool wash: false
         readonly property rect r: (host.tick, target ? host.rectOf(target) : Qt.rect(0, 0, 0, 0))
         visible: target !== null && r.width > 0 && r.height > 0
         x: r.x; y: r.y; width: r.width; height: r.height
-        color: "transparent"
-        border.width: 1
+        color: wash ? Qt.alpha(Theme.accent, 0.16) : "transparent"
+        border.width: places ? 2 : 1
         border.color: Theme.accent
-        opacity: strong ? 1 : 0.85
+        opacity: strong || places ? 1 : 0.85
         // a second line inside, so the outline reads on a face the accent matches
         Rectangle {
             anchors.fill: parent; anchors.margins: parent.border.width
@@ -216,7 +236,8 @@ Item {
     }
     Repeater {
         model: host.reach
-        Outline { required property var modelData; target: modelData }
+        Outline { required property var modelData; target: modelData; places: ThemeEdit.outlineRoles.length === 0
+                  wash: places && !host.reachHolds.has(modelData) }
     }
     // a bar pick is outlined by the arranger alone, in the window it shows in
     Outline {

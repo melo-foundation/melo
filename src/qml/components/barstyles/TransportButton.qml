@@ -79,6 +79,7 @@ Item {
     IconButton {
         id: glyphBtn
         objectName: "transportButton"
+        barCell: true
         anchors.centerIn: parent
         name: tbtn.glyph
         size: tbtn.disc ? tbtn.glyphSize + 2 : tbtn.glyphSize

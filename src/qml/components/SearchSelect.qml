@@ -206,6 +206,9 @@ Rectangle {
                 delegate: Surface {
                     width: list.width; height: root.rowHeight
                     role: index === list.currentIndex ? "selected" : ""
+                    // headerGrid: the rows ruled apart at the grid's weight
+                    Rectangle { visible: Theme.headerGrid && index < list.count - 1; z: 1
+                                anchors.bottom: parent.bottom; width: parent.width; height: Theme.gridRule; color: Theme.menuRule }
                     InkText {
                         anchors { left: parent.left; leftMargin: 8; right: code.left; rightMargin: 6
                                   verticalCenter: parent.verticalCenter }
@@ -229,12 +232,10 @@ Rectangle {
                         onClicked: popup.commit(index)
                     }
                 }
-                InkText {
-                    anchors.centerIn: parent
+                EmptyNote {
                     visible: popup.model.length === 0
                     text: "No matches"
-                    ink: "textFaint"
-                    font { pixelSize: Theme.fs(11); family: Theme.fontFamily }
+                    size: 11
                 }
             }
         }

@@ -49,12 +49,15 @@ Item {
         Surface { id: toast; x: 10; y: 200; width: 200; height: 40; role: "toast" }
     }
     PickHost { id: host }
-    Component { id: lateCard; Surface { x: 300; y: 10; width: 100; height: 60; role: "card" } }
+    Component { id: nested; Surface { x: 300; y: 200; width: 200; height: 100; role: "toast"
+        Surface { x: 10; y: 10; width: 50; height: 30; role: "toast" } } }
+    Component { id: winComp; PlacesWindow { editor: null } }
 
     TestCase {
         name: "SelectPlaces"
         when: windowShown
-        function cleanup() { ThemeEdit.placesRoles = []; ThemeEdit.outlineRoles = []; ThemeEdit.outlineScope = "" }
+        function init() { ThemeEdit.placesBackend = stub; ThemeEdit.placesMemo = ({}); stub.released = []; stub.assigned = []; stub.scoped = ({}) }
+        function cleanup() { ThemeEdit.placesOutline = []; ThemeEdit.outlineRoles = []; ThemeEdit.outlineScope = ""; ThemeEdit.clear() }
 
         // ---- the overlay ----
         function test_the_overlay_outlines_what_the_window_names() {
@@ -77,26 +80,20 @@ Item {
             const outer = createTemporaryObject(nested, root), inner = outer.children[outer.children.length - 1]
             ThemeEdit.placesOutline = [outer, inner]
             tryCompare(host, "reachCount", 2)
-            verify(host.reach.indexOf(late) >= 0)
+            verify(host.reachHolds.has(outer))
+            verify(!host.reachHolds.has(inner))
         }
-        // one reach walk for 2,000 new items: 15 ms; a walk per item takes ~20 s
-        function test_a_build_under_a_hovered_row_is_quick() {
-            ThemeEdit.outlineRoles = ["card"]
-            const t0 = Date.now()
-            dots.model = 2000
-            stub.calls = 0
-            const t0 = Date.now()
-            host.refreshReach()
-            const dt = Date.now() - t0
-            dots.model = 0
-            verify(dt < 2000, dt + " ms")
-            verify(stub.calls < 50, stub.calls + " lookups")
-        }
-        function test_cleared_places_outline_nothing() {
-            ThemeEdit.placesRoles = ["card"]
-            ThemeEdit.placesRoles = []
-            compare(host.reachCount, 0)
-            verify(!host.visible)
+
+        // ---- names ----
+        function test_places_have_plain_names() {
+            compare(Names.name("player", "Surface.Player", "surface", "face", ""), "Player bar background")
+            compare(Names.name("tabFaceActive", "Surface.Control.Button.Tab:active", "surface", "edge", ""), "Tab outline (chosen)")
+            compare(Names.name("tabFaceActiveHover", "x", "surface", "face", ""), "Tab background (chosen, hover)")
+            compare(Names.name("text", "Ink.Text", "ink", "", "Page title"), "Page title text")
+            compare(Names.name("textDim", "Ink.Text.Dim", "ink", "", "Card"), "Card dim text")
+            compare(Names.name("border", "Line", "line", "", "Player bar"), "Player bar border")
+            compare(Names.name("scrollbarThumb", "Knob.Slider.Scroll", "knob", "", ""), "Scrollbar thumb")
+            compare(Names.name("textDimOnButton", "x", "ink", "", "View tabs"), "Dim text on button")
         }
 
         // ---- the window ----

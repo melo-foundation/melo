@@ -1007,17 +1007,13 @@ Window {
         topLeftRadius: Math.min(win.titleCap, height / 2)
         topRightRadius: Math.min(win.titleCap, height / 2)
         MouseArea { anchors.fill: parent; onPressed: win.startSystemMove() }
-        InkText {
-            readonly property string themeScope: "settings.heading"
-            readonly property string themeLabel: "Window heading"
-            anchors.verticalCenter: parent.verticalCenter
-            anchors.verticalCenterOffset: (Theme.inset("title", "top") - Theme.inset("title", "bottom")) / 2
-            anchors.left: parent.left
-            anchors.leftMargin: Theme.inset("title", "left") + win.cutTitleL - (Theme.borderTitle ? 0 : win.frL)
+        HeadingWords {
+            anchors.fill: parent
+            scopeName: "settings.heading"; label: "Window heading"
+            centreOffset: (Theme.inset("title", "top") - Theme.inset("title", "bottom")) / 2
+            leftMargin: Theme.inset("title", "left") + win.cutTitleL - (Theme.borderTitle ? 0 : win.frL)
+            room: parent.width / 2 - leftMargin
             text: "Settings"
-            ink: "textOnTitle"
-            step: Theme.typeOn ? "windowTitle@" + Theme.titleFontSize : ""
-            font { pixelSize: Theme.fs(Theme.titleFontSize, "windowTitle"); family: Theme.fontFamily; weight: Theme.fw(Theme.titleWeight, "windowTitle@" + Theme.titleFontSize) }
         }
         CloseKey {
             themeScope: "settings.close"
@@ -1191,7 +1187,8 @@ Window {
                     radius: (anchors.leftMargin + anchors.topMargin + anchors.rightMargin + anchors.bottomMargin) > 0
                             ? (Theme.radii.settingsRow < 0 ? height / 2 : Theme.radii.settingsRow) : 0
                     role: srHover.hovered ? "hover" : Theme.settingsRowFace ? "settingsRow" : ""
-                    borderRole: Theme.settingsRowEdge ? Theme.edgeKey("settingsRow", srFace) : ""
+                    // in the grid the row's rule is its edge
+                    borderRole: Theme.settingsRowEdge && !win.grid ? Theme.edgeKey("settingsRow", srFace) : ""
                     borderWidth: borderRole.length > 0 ? 1 : 0
                 }
                 // in the grid: the row's bottom rule, butting the frame and the scrollbar's column

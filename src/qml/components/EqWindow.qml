@@ -218,17 +218,13 @@ Window {
         topLeftRadius: Math.min(win.titleCap, height / 2)
         topRightRadius: Math.min(win.titleCap, height / 2)
         MouseArea { anchors.fill: parent; onPressed: win.startSystemMove() }
-        InkText {
-            readonly property string themeScope: "eq.heading"
-            readonly property string themeLabel: "Window heading"
-            anchors.verticalCenter: parent.verticalCenter
-            anchors.verticalCenterOffset: (Theme.inset("title", "top") - Theme.inset("title", "bottom")) / 2
-            anchors.left: parent.left
-            anchors.leftMargin: Theme.inset("title", "left") + win.cutTitleL - (Theme.borderTitle ? 0 : win.frL)
+        HeadingWords {
+            anchors.fill: parent
+            scopeName: "eq.heading"; label: "Window heading"
+            centreOffset: (Theme.inset("title", "top") - Theme.inset("title", "bottom")) / 2
+            leftMargin: Theme.inset("title", "left") + win.cutTitleL - (Theme.borderTitle ? 0 : win.frL)
+            room: parent.width / 2 - leftMargin
             text: "Equalizer"
-            ink: "textOnTitle"
-            step: Theme.typeOn ? "windowTitle@" + Theme.titleFontSize : ""
-            font { pixelSize: Theme.fs(Theme.titleFontSize, "windowTitle"); family: Theme.fontFamily; weight: Theme.fw(Theme.titleWeight, "windowTitle@" + Theme.titleFontSize) }
         }
         CloseKey {
             themeScope: "eq.close"
@@ -268,7 +264,9 @@ Window {
             }
             InkText { anchors.verticalCenter: parent.verticalCenter
                    text: "EQ"; ink: "text"
-                   font { pixelSize: Theme.fs(13); family: Theme.fontFamily } }
+                   step: Theme.stepSet("settingsLabel") ? "settingsLabel@13" : ""
+                   font { pixelSize: Theme.stepSet("settingsLabel") ? Theme.fs(13, "settingsLabel") : Theme.fs(13); family: Theme.fontFamily
+                          weight: Theme.stepSet("settingsLabel") ? Theme.fw(Font.Normal, "settingsLabel@13") : Font.Normal } }
         }
 
         Row {

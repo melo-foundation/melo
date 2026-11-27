@@ -621,25 +621,23 @@ HostedView {
     readonly property real rule: Theme.gridRule
     // `pageTitle`: the page's name over its tool row, built only while the theme asks
     // the title and the air round it, above the tool row's own air; in the grid, its rule over it
-    readonly property real titleH: homeTitle.item ? (ruled ? rule : 0) + Theme.pageHeaderAir + homeTitle.lineH + Theme.pageHeaderAir : 0
+    readonly property real titleH: !homeTitle.item ? 0 : (ruled ? rule : 0)
+        + (homeTitle.words.caps ? homeTitle.words.capH : Theme.pageHeaderAir + homeTitle.lineH + Theme.pageHeaderAir)
     Loader {
         id: homeTitle
         parent: toolbarBox
         active: Theme.pageTitle
         // one line of text keeps its font's height whatever its line height says: a `line`
         // below it trims the air above and below the words evenly
-        readonly property Text words: item as Text
+        readonly property TitleWords words: item as TitleWords
         readonly property real lineH: !words ? 0 : words.lineHeightMode === Text.FixedHeight ? Math.min(words.lineHeight, words.height) : words.height
         x: Theme.inset("pageHeader", "left") + (view.ruled ? view.rule : 0)
-        y: (view.ruled ? view.rule : 0) + Theme.pageHeaderAir - (words ? Math.round((words.height - lineH) / 2) : 0)
-        sourceComponent: InkText {
+        y: !words ? 0 : words.caps ? (view.ruled ? view.rule : 0) - words.capTop
+           : (view.ruled ? view.rule : 0) + Theme.pageHeaderAir - Math.round((words.height - lineH) / 2)
+        sourceComponent: TitleWords {
             objectName: "homeTitle"
-            // drawn by the font engine: a distance-field glyph this large shifts a few steps from run to run
-            renderType: Text.NativeRendering
+            availW: view.width - 2 * Theme.inset("pageHeader", "left") - (view.ruled ? 2 * view.rule : 0)
             text: qsTr("Home")
-            ink: "text"
-            step: Theme.typeOn ? "pageTitle@20" : ""
-            font { pixelSize: Theme.fs(20, "pageTitle"); weight: Theme.fw(Theme.weightBold, "pageTitle@20"); family: Theme.fontFamily }
         }
     }
     // `pageHeaderRule`: the title and the tool row each in a ruled box, one rule between them
@@ -691,11 +689,14 @@ HostedView {
             anchors.verticalCenter: parent.verticalCenter
             x: view.ruled ? -view.rule : 0
             cellH: view.ruled ? toolbar.cellH : 0
+            // over the chip row, which runs under the rule they share: a scrolled chip never covers it
+            z: view.ruled ? 1 : 0
             onClicked: view.refresh()
         }
 
         Flickable {   // chip bar: horizontal drag-scroll with momentum
             id: chipBar
+            objectName: "chipBar"
             anchors.left: refreshBtn.right
             anchors.leftMargin: view.ruled && Theme.chipSeparator === "none" ? -view.rule : Theme.gap(8)
             anchors.right: layoutTgl.left
@@ -721,7 +722,7 @@ HostedView {
                 id: chipRow
                 readonly property string themeScope: "home.chips"
                 readonly property string themeLabel: "Chips"
-                spacing: Theme.chips === "segment" ? 0 : view.ruled && Theme.chipSeparator === "none" ? -view.rule : Theme.chipGap(Theme.gap(6))
+                spacing: Theme.chipStrip(Theme.gap(6))
                 Repeater {
                     model: chipModel
                     SelectTab {
@@ -820,9 +821,10 @@ HostedView {
             }
         }
         // `overflowEdge` "cut": a hard edge, a 1 px rule where the chips are clipped
-        Rectangle { visible: Theme.overflowCut && chipBar.visible && chipBar.fadeLeft; x: chipBar.x; y: chipBar.y
+        // in the grid the refresh cell's rule is that cut
+        Rectangle { visible: Theme.overflowCut && !view.ruled && chipBar.visible && chipBar.fadeLeft; x: chipBar.x; y: chipBar.y
                     width: 1; height: chipBar.height; color: Theme.border }
-        Rectangle { visible: Theme.overflowCut && chipBar.visible && chipBar.fadeRight; x: chipBar.x + chipBar.width - 1; y: chipBar.y
+        Rectangle { visible: Theme.overflowCut && !view.ruled && chipBar.visible && chipBar.fadeRight; x: chipBar.x + chipBar.width - 1; y: chipBar.y
                     width: 1; height: chipBar.height; color: Theme.border }
 
         LayoutToggle {
@@ -832,6 +834,7 @@ HostedView {
             anchors.rightMargin: view.ruled ? -view.rule : 0
             anchors.verticalCenter: parent.verticalCenter
             cellH: view.ruled ? toolbar.cellH : 0
+            z: view.ruled ? 1 : 0
             layout: view.layout
             onChanged_: (mode) => view.changeLayout(mode)
         }
@@ -951,13 +954,13 @@ HostedView {
                             property bool everShown: false
                             onVisibleChanged: if (visible) everShown = true
                             Component.onCompleted: if (visible) everShown = true
-                            source: !(visible || everShown) ? "" : GridUi.art(rrow.model.thumbnail)
+                            source: !(visible || everShown) ? "" : GridUi.art(rrow.model.thumbnail, visible, parent); retainWhileLoading: GridUi.retain; smooth: !GridUi.cellPictures
                             fillMode: Image.PreserveAspectCrop; asynchronous: true
                             // Pinned, never the item's width: a live width re-decodes and
                             // blanks on every drag step. 180 is a quarter of a ~720px
                             // source, which libjpeg scales during decode.
-                            sourceSize.width: GridUi.rowPx
-                            opacity: status === Image.Ready ? 1 : 0; Behavior on opacity { enabled: Theme.fades; NumberAnimation { duration: 150 } } }
+                            sourceSize: GridUi.cellPictures ? GridUi.decodeSize(width, height, Screen.devicePixelRatio, GridUi.rowPx) : Qt.size(GridUi.rowPx, 0)
+                            opacity: status === Image.Ready || GridUi.held(status, implicitWidth) ? 1 : 0; Behavior on opacity { enabled: Theme.fades; NumberAnimation { duration: 150 } } }
                 }
                 Column {
                     visible: !recList.compact
@@ -1069,7 +1072,8 @@ HostedView {
         // the whole grid by ±cols/2 px per resize step)
         anchors.left: parent.left
         anchors.leftMargin: view.ruled ? -view.rule : GridUi.padLeft
-        readonly property int availW: view.ruled ? parent.width + view.rule - Theme.mainScrollGutter
+        // the last card's rule, its merge overhang, is the scrollbar column's
+        readonly property int availW: view.ruled ? parent.width - Theme.mainScrollGutter
                                                 : parent.width - GridUi.padX - Theme.mainScrollGutter
         readonly property int cols: GridUi.colsFor(availW, GridUi.growth)
         cellWidth: GridUi.cellWFor(availW, GridUi.growth)
@@ -1272,10 +1276,10 @@ HostedView {
                                     radius: Theme.radii.small
                                     shimmer: sRow.ph
                                     Image { anchors.fill: parent
-                                            source: sRow.ph ? "" : GridUi.art(sRow.modelData.thumbnail)
+                                            source: sRow.ph ? "" : GridUi.art(sRow.modelData.thumbnail, visible, parent); retainWhileLoading: GridUi.retain; smooth: !GridUi.cellPictures
                                             fillMode: Image.PreserveAspectCrop; asynchronous: true
-                                            sourceSize.width: sRow.song ? 96 : GridUi.rowPx
-                                            opacity: status === Image.Ready ? 1 : 0; Behavior on opacity { enabled: Theme.fades; NumberAnimation { duration: 150 } } }
+                                            sourceSize: GridUi.cellPictures ? GridUi.decodeSize(width, height, Screen.devicePixelRatio, sRow.song ? 96 : GridUi.rowPx) : Qt.size(sRow.song ? 96 : GridUi.rowPx, 0)
+                                            opacity: status === Image.Ready || GridUi.held(status, implicitWidth) ? 1 : 0; Behavior on opacity { enabled: Theme.fades; NumberAnimation { duration: 150 } } }
                                     // an episode's played part, along the picture's foot
                                     Rectangle { objectName: "episodeProgress"; visible: sRow.episode && (sRow.modelData.progress || 0) > 0
                                                 anchors.left: parent.left; anchors.bottom: parent.bottom
@@ -1404,10 +1408,10 @@ HostedView {
                                             property bool everShown: false
                                             onVisibleChanged: if (visible) everShown = true
                                             Component.onCompleted: if (visible) everShown = true
-                                            source: !(visible || everShown) ? "" : GridUi.art(pCard.modelData.thumbnail)
+                                            source: !(visible || everShown) ? "" : GridUi.art(pCard.modelData.thumbnail, visible, parent); retainWhileLoading: GridUi.retain; smooth: !GridUi.cellPictures
                                             fillMode: Image.PreserveAspectCrop; asynchronous: true
-                                            sourceSize.width: GridUi.rowPx
-                                            opacity: status === Image.Ready ? 1 : 0; Behavior on opacity { enabled: Theme.fades; NumberAnimation { duration: 150 } } }
+                                            sourceSize: GridUi.cellPictures ? GridUi.decodeSize(width, height, Screen.devicePixelRatio, GridUi.rowPx) : Qt.size(GridUi.rowPx, 0)
+                                            opacity: status === Image.Ready || GridUi.held(status, implicitWidth) ? 1 : 0; Behavior on opacity { enabled: Theme.fades; NumberAnimation { duration: 150 } } }
                                 }
                                 // same fixed-design scaled text block as the rec grid
                                 Item {
@@ -1462,20 +1466,18 @@ HostedView {
                  readonly property string themeScope: "home.shelfScrollbar"
                  readonly property string themeLabel: "Home shelves scrollbar" }
 
-    Column {
+    EmptyNote {
+        id: homeEmpty
         readonly property string themeScope: "home.empty"
         readonly property string themeLabel: "Empty home"
-        anchors.centerIn: parent
+        area: centred ? view : view.ytMusic ? ytmFlick : view.layout === "grid" ? recGrid : recList
         spacing: Theme.gap(14)
         visible: view.emptyNow !== null
-        InkText {
-            anchors.horizontalCenter: parent.horizontalCenter
-            text: view.emptyNow ? view.emptyNow.line : ""
-            ink: "textDim"
-            font { pixelSize: Theme.fs(15); family: Theme.fontFamily }
-        }
+        text: view.emptyNow ? view.emptyNow.line : ""
+        ink: "textDim"
+        size: 15
         Row {
-            anchors.horizontalCenter: parent.horizontalCenter
+            anchors.horizontalCenter: homeEmpty.centred ? parent.horizontalCenter : undefined
             spacing: Theme.gap(8)
             visible: !!(view.emptyNow && view.emptyNow.actions)
             PushButton {

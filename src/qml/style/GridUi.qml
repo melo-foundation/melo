@@ -100,11 +100,48 @@ Item {
     // unreferenced pixmaps against a 2MB budget, so a row scrolled back into
     // view was decoded again — see ThumbImageProvider. Only http sources: a
     // local file or a data: url is already cheap and Image handles it.
-    function art(url) { return filtered(url, Theme.mediaArtCode, true) }
+    // `shown`: the Image's visible; `item`: where it sits. While the picker previews a filter,
+    // only pictures on screen take it, hidden and scrolled-off ones keep the saved one.
+    function art(url, shown, item) { return filtered(url, live(shown, item) ? Theme.mediaArtCodeShown : Theme.mediaArtCodeSaved, true) }
     // a channel's avatar or banner, under the theme's channel filter
-    function channel(url) { return filtered(url, Theme.mediaChannelsCode, true) }
+    function channel(url, shown, item) { return filtered(url, live(shown, item) ? Theme.mediaChannelsCodeShown : Theme.mediaChannelsCodeSaved, true) }
     // a picture shown by its own url (Now playing, the bar, under the video), filtered as art
-    function tone(url) { return filtered(url, Theme.mediaArtCode, false) }
+    function tone(url, shown, item) { return filtered(url, live(shown, item) ? Theme.mediaArtCodeShown : Theme.mediaArtCodeSaved, false) }
+    function live(shown, item) {
+        if (shown === false) return false
+        if (!Theme.mediaPreviewing || !item) return true
+        const w = item.Window.window
+        if (!w) return true
+        const p = item.mapToItem(null, 0, 0)
+        if (p.x < w.width && p.y < w.height && p.x + item.width > 0 && p.y + item.height > 0) return true
+        // Off screen: asked again on the next look, so one scrolled in takes the preview
+        // without waiting for OK. Only these read it; one on screen follows the code.
+        return lookTick < 0
+    }
+    // While a preview runs, a look every 200 ms at the pictures off screen
+    property int lookTick: 0
+    Timer {
+        interval: 200; repeat: true
+        running: Theme.mediaPreviewing
+        onTriggered: GridUi.lookTick = (GridUi.lookTick + 1) % 1000000
+    }
+    // While a media filter previews, a picture keeps its frame until the re-filtered one is
+    // decoded: retainWhileLoading, and Loading with a frame held counts as shown
+    readonly property bool retain: Theme.mediaHold
+    // A pixelate or a dither on the pictures: each dot a block, drawn without smoothing
+    // ...and decoded at a whole fraction of their size on screen: the smallest k with
+    // size / k within `base`, so k device pixels a picture pixel and the dots land whole. A
+    // card at scale 2 is 548 device px: k 2, a 274 px decode, fewer pixels than the 360 px
+    // one; the device size itself (k 1) cost 2.1x the cycles a card and filled the cache.
+    // `base` < 0: no cap (one large picture).
+    function decodeSize(w, h, dpr, base) {
+        const dw = Math.round(w * dpr), dh = Math.round(h * dpr)
+        if (dw <= 0 || dh <= 0) return Qt.size(Math.max(base, 0), 0)
+        const k = base > 0 ? Math.max(1, Math.ceil(dw / base)) : 1
+        return Qt.size(Math.round(dw / k), Math.round(dh / k))
+    }
+    readonly property bool cellPictures: /(^|;)(1|10):/.test(Theme.mediaArtCodeShown) || /(^|;)(1|10):/.test(Theme.mediaChannelsCodeShown)
+    function held(status, implicitW) { return retain && status === Image.Loading && implicitW > 0 }
     // a filtered picture always goes through the provider: it decodes and filters once
     function filtered(url, code, viaCache) {
         let u = url || ""

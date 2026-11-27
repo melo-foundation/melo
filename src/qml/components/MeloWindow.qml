@@ -181,17 +181,13 @@ Window {
         topLeftRadius: Math.min(win.titleCap, height / 2)
         topRightRadius: Math.min(win.titleCap, height / 2)
         MouseArea { anchors.fill: parent; onPressed: (m) => { win.titleMoveStarting(m.modifiers); win.startSystemMove() } }
-        InkText {
-            anchors.verticalCenter: parent.verticalCenter
-            anchors.verticalCenterOffset: (Theme.inset("title", "top") - Theme.inset("title", "bottom")) / 2
-            anchors.left: parent.left
-            anchors.leftMargin: Theme.inset("title", "left") + win.cutTitleL - (Theme.borderTitle ? 0 : win.frL)
-            readonly property string themeScope: win.themeScope.length ? win.themeScope + ".heading" : ""
-            readonly property string themeLabel: "Window heading"
+        HeadingWords {
+            anchors.fill: parent
+            scopeName: win.themeScope.length ? win.themeScope + ".heading" : ""; label: "Window heading"
+            centreOffset: (Theme.inset("title", "top") - Theme.inset("title", "bottom")) / 2
+            leftMargin: Theme.inset("title", "left") + win.cutTitleL - (Theme.borderTitle ? 0 : win.frL)
+            room: parent.width / 2 - leftMargin
             text: win.heading
-            ink: "textOnTitle"
-            step: Theme.typeOn ? "windowTitle@" + Theme.titleFontSize : ""
-            font { pixelSize: Theme.fs(Theme.titleFontSize, "windowTitle"); family: Theme.fontFamily; weight: Theme.fw(Theme.titleWeight, "windowTitle@" + Theme.titleFontSize) }
         }
         Item {
             id: titleToolsItem

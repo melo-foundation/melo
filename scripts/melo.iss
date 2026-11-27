@@ -167,8 +167,9 @@ end;
 
 function ArtFile(const Name: String): String;
 begin
-  ExtractTemporaryFile(Name);
+  { once: Setup's extractor cannot run while it installs, and the exit question can show then }
   Result := ExpandConstant('{tmp}\' + Name);
+  if not FileExists(Result) then ExtractTemporaryFile(Name);
 end;
 
 function Scaled(const Name: String): String;
@@ -880,6 +881,13 @@ begin
   Ask.Close;
 end;
 
+{ a drawn key closes the question as Cancel, so its answer is AskYes; Y, N, Enter and Esc reach Setup's own buttons }
+function AskAnswer: Boolean;
+begin
+  AskYes := False;
+  Result := (Ask.ShowModal = mrYes) or AskYes;
+end;
+
 procedure AskKey(F: TSetupForm; const Cap: String; Yes, Default: Boolean; X, Y, W, H: Integer);
 var N: TNewButton; B: TBitmapButton; Bmp: TBitmap;
 begin
@@ -936,7 +944,7 @@ begin
     AskKey(Ask, '&No', False, True, BX + BW + ScaleX(6), H - 3 - ScaleY(11) - BH, BW, BH);
     Ask.ActiveControl := TWinControl(Ask.Controls[Ask.ControlCount - 2]);   { No, as Setup's own question }
     Win95Frame(Ask);
-    Result := Ask.ShowModal = mrYes;
+    Result := AskAnswer;
   finally
     Ask.Free;
   end;
@@ -981,9 +989,7 @@ begin
     Ask.ActiveControl := TWinControl(Ask.Controls[Ask.ControlCount - 1 - Ord(SkinPrefix <> '')]);   { focus on No, as Setup's own question }
     if ArtW = 1 then Win95Frame(Ask);
     if ArtW >= 3 then HiFiEdge(Ask);
-    AskYes := False;
-    if Ask.ShowModal = mrYes then AskYes := True;
-    Result := AskYes;
+    Result := AskAnswer;
   finally
     Ask.Free;
   end;
@@ -1088,7 +1094,7 @@ begin
 end;
 
 procedure LookWin95;
-var Fr: TBevel; W, H, I: Integer;
+var Fr: TBevel; W, H, I: Integer; Icon: String;
 begin
   Ground := RGB(192, 192, 192);
   WizardForm.Color := Ground;
@@ -1113,6 +1119,8 @@ begin
     Fr.SetBounds(ScaleX(16) + Inset - 2, ScaleY(16) - 2, W + 4, H + 4);
   end;
   LookImages('win95');
+  I := ScaleX(32); if I > 96 then I := 96;
+  Icon := ArtFile(Format('question-%d.png', [I]));   { the exit question's icon, ready before the install }
   Win95Frame(WizardForm);
   SkinButtons('win95');
 end;

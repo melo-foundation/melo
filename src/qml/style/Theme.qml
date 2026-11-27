@@ -2,6 +2,7 @@ pragma Singleton
 import QtQuick
 import "../components/bgcontrols.js" as Bg
 import "roles.js" as Roles
+import "glyphsets.js" as GlyphSets
 import "../components/shadows.js" as Shadows
 import QtQuick.Window
 
@@ -11,6 +12,7 @@ import QtQuick.Window
 // gives the whole role for Surface.qml; the same-named property gives the colour
 // with opacity folded in, for plain Rectangles.
 QtObject {
+    id: themeRoot
     readonly property var p: typeof ThemeBackend !== "undefined" ? ThemeBackend.palette : ({})
     readonly property var ts: typeof ThemeBackend !== "undefined" ? ThemeBackend.settings : ({})
     // Bumped on palette change to end Surface/BlendSurface latches; otherwise a
@@ -304,7 +306,9 @@ QtObject {
         { kind: "saturate",  name: "saturate"  },
         { kind: "dither",    name: "dither"    },
         { kind: "scanlines", name: "scanlines" },
-        { kind: "tint",      name: "tint"      }
+        { kind: "tint",      name: "tint"      },
+        { kind: "palette",   name: "palette"   },
+        { kind: "depth",     name: "depth"     }
     ]
     readonly property var filterNames: filterKinds.map(f => f.kind)
     function isFilter(source) { return filterNames.indexOf(source) >= 0 }
@@ -593,8 +597,104 @@ QtObject {
                     { name: "edges",    label: "edges",    from: 0,    to: 1,    step: 0.05, value: 1,    slot: 16, needsEdges: true }],
         scanlines: [{ name: "pitch",    label: "pitch",    from: 2,    to: 16,   step: 1,    value: 4,    slot: 0 },
                     { name: "darkness", label: "darkness", from: 0,    to: 1,    step: 0.05, value: 0.5,  slot: 1 }],
-        tint:      []
+        tint:      [],
+        // its colours are `pal`, beside these: see paletteColours
+        palette:   [{ name: "count",    label: "count",  from: 2,    to: 16,   step: 1,    value: 4,    slot: 0 },
+                    { name: "dither",   label: "dither",   toggle: ["none", "ordered"],                    value: 0,    slot: 1 },
+                    { name: "size",     label: "size",     from: 1,    to: 8,    step: 1,    value: 1,    slot: 2, when: { dither: 1 } }],
+        // depth: an old display's colours (depthSet); the rung reads filterPars' vectors, not these slots
+        depth:     [{ name: "mode",     label: "mode",     toggle: ["1-bit", "CGA", "EGA / VGA", "Mac 16", "3-3-2", "web-safe", "high colour 15", "high colour 16", "custom"],
+                      value: 2, slot: 0, menu: true },
+                    { name: "cga",      label: "palette",  toggle: ["0 low", "0 high", "1 low", "1 high"],  value: 3,    slot: 1, when: { mode: 1 } },
+                    { name: "r",        label: "bits R",   from: 1,    to: 8,    step: 1,    value: 4,    slot: 2, when: { mode: 8 } },
+                    { name: "g",        label: "bits G",   from: 1,    to: 8,    step: 1,    value: 4,    slot: 3, when: { mode: 8 } },
+                    { name: "b",        label: "bits B",   from: 1,    to: 8,    step: 1,    value: 4,    slot: 4, when: { mode: 8 } },
+                    { name: "match",    label: "match by", toggle: ["lightness", "colour", "RGB", "hue"],  value: 1,    slot: 5, when: { mode: [0, 1, 2, 3] } }]
     })
+    // The IBM PC's 16 RGBI colours as the 5153 shows them, brown's green halved; EGA's default
+    // palette and VGA's default DAC (6-bit 0x2a, 0x15: x255/63) are the same.
+    // Source: IBM CGA, EGA and VGA Technical References; Wikipedia, "Color Graphics Adapter".
+    readonly property var rgbiColours: ["#000000", "#0000aa", "#00aa00", "#00aaaa", "#aa0000", "#aa00aa", "#aa5500", "#aaaaaa",
+                                        "#555555", "#5555ff", "#55ff55", "#55ffff", "#ff5555", "#ff55ff", "#ffff55", "#ffffff"]
+    // CGA 320x200: colour 0 (black) and three of rgbiColours; palette 0 low, 0 high, 1 low, 1 high.
+    // Source: IBM CGA Technical Reference, colour select register bits 4 and 5.
+    readonly property var cgaSets: [[2, 4, 6], [10, 12, 14], [3, 5, 7], [11, 13, 15]]
+    // The Macintosh 4-bit system palette, each 16-bit channel's high byte.
+    // Source: Apple 'clut' resource 4 (System 7); Wikipedia, "List of software palettes".
+    readonly property var macColours: ["#ffffff", "#fcf305", "#ff6402", "#dd0806", "#f20884", "#4600a5", "#0000d4", "#02abea",
+                                       "#1fb714", "#006411", "#562c05", "#90713a", "#c0c0c0", "#808080", "#404040", "#000000"]
+    // A depth layer's set: `colours` for a fixed palette, else `levels` a channel, 2^bits; the
+    // shaders take each channel to its nearest level, k x 255 / (levels - 1).
+    // Web-safe: 6 a channel, 00 33 66 99 cc ff. Source: Netscape's 216-colour cube; Wikipedia, "Web colors".
+    function depthSet(own) {
+        const p = own || ({})
+        const opt = (k, d, lo, hi) => Math.max(lo, Math.min(hi, Math.round(p[k] !== undefined ? parseFloat(p[k]) || 0 : d)))
+        const mode = opt("mode", 2, 0, 8)
+        if (mode === 0) return ({ colours: ["#000000", "#ffffff"] })
+        if (mode === 1) return ({ colours: ["#000000"].concat(cgaSets[opt("cga", 3, 0, 3)].map(i => rgbiColours[i])) })
+        if (mode === 2) return ({ colours: rgbiColours })
+        if (mode === 3) return ({ colours: macColours })
+        if (mode === 5) return ({ levels: [6, 6, 6] })
+        const bits = mode === 4 ? [3, 3, 2] : mode === 6 ? [5, 5, 5] : mode === 7 ? [5, 6, 5]
+                   : [opt("r", 4, 1, 8), opt("g", 4, 1, 8), opt("b", 4, 1, 8)]
+        return ({ levels: bits.map(b => 1 << b) })
+    }
+    function depthMatch(own) {
+        const v = own && own.match !== undefined ? Math.round(parseFloat(own.match) || 0) : 1
+        return Math.max(0, Math.min(3, v))
+    }
+    // A dither directly under a depth dithers to the depth's set: its colours, or its levels a channel
+    function ditherFed(d, above) {
+        if (d === null || d === undefined || above === null || above === undefined || sourceOf(above) !== "depth") return d
+        const up = styledOf(above).own, s = depthSet(up)
+        const own = Object.assign({}, styledOf(d).own)
+        if (s.colours) { own.set = 1; own.levels = s.colours.length; own.depthPal = s.colours; own.match = depthMatch(up) }
+        else { own.set = 0; own.depthLevels = s.levels }
+        return Object.assign({}, typeof d === "object" ? d : ({}), { source: "dither", params: own })
+    }
+    // tint's two ends and the colours between them: a colour, a role or a tint each, in the fill cog
+    // beside the other filters' options
+    readonly property var tintEndOptions: [{ name: "dark", label: "dark", fallback: "text" },
+                                           { name: "mids", label: "between", mids: true },
+                                           { name: "light", label: "light", fallback: "window" }]
+    // at most 13 between the ends: fifteen colours, what a code's one hex digit counts
+    readonly property int tintMidsMost: 13
+    function tintMids(params) {
+        const p = params && params.own && typeof params.own === "object" ? params.own : (params || ({}))
+        return isList(p.mids) ? Array.prototype.slice.call(p.mids).slice(0, tintMidsMost) : []
+    }
+    // A tint's colours with colours between its ends, evenly spaced over lightness, the darker end
+    // first; [] for a tint of two, which draws as it always has
+    function tintStops(params, written) {
+        const p = params && params.own && typeof params.own === "object" ? params.own : (params || ({}))
+        const mids = tintMids(p)
+        if (mids.length === 0) return []
+        const out = [tintEndColour(p.dark, "text", written)]
+        for (const m of mids) out.push(tintEndColour(m, "text", written))
+        out.push(tintEndColour(p.light, "window", written))
+        const lum = (c) => 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b
+        return lum(out[0]) <= lum(out[out.length - 1]) ? out : out.reverse()
+    }
+    // The tint's own colour at `t` (0 its dark end, 1 its light), blended in OKLab between the
+    // neighbouring stops: what a new colour between the ends starts as, so adding one moves nothing
+    function tintRampAt(params, t) {
+        const p = params && params.own && typeof params.own === "object" ? params.own : (params || ({}))
+        const cs = [tintEndColour(p.dark, "text", true)].concat(tintMids(p).map(m => tintEndColour(m, "text", true)),
+                                                                  [tintEndColour(p.light, "window", true)])
+        const x = Math.max(0, Math.min(1, t)) * (cs.length - 1), k = Math.min(Math.floor(x), cs.length - 2)
+        const a = oklab(cs[k]), b = oklab(cs[k + 1]), f = x - k
+        return fromOklab([a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f, a[2] + (b[2] - a[2]) * f])
+    }
+    // a tint end as the colour picker starts on it: a role by name becomes its role layer
+    function tintEndEntry(v, fallback) {
+        if (v === undefined || v === null || v === "") return ({ kind: fallback })
+        return typeof v === "string" && v.charAt(0) !== "#" && !isSystem(v) ? ({ kind: v }) : v
+    }
+    // the role a tint end follows, "" for a colour or a tint
+    function tintEndRole(v, fallback) {
+        const e = tintEndEntry(v, fallback)
+        return e !== null && typeof e === "object" && typeof e.kind === "string" ? e.kind : ""
+    }
     // How far in the edge field has to be measured for a stack: 32, the
     // field's usual reach, or the deepest contour in it rounded up to 64 or
     // 128 — the scan past 32 costs, so only a stack that asks pays.
@@ -728,6 +828,19 @@ QtObject {
             const lo = optFrom(o), hi = optTo(o)
             out += hex2((v - lo) / (hi - lo) * 255)
         }
+        // a palette's colours: "v", a count byte, then a role byte, ff and the colour, or fe for
+        // one left to the ramp
+        if ((kind === "palette" || kind === "posterize" || kind === "dither") && isList(own.pal) && own.pal.length) {
+            const n = Math.min(16, own.pal.length)
+            out += "v" + hex2(n)
+            for (let i = 0; i < n; ++i) {
+                const r = own.pal[i]
+                if (r === undefined || r === null || r === "") { out += "fe"; continue }
+                const name = typeof r === "string" ? r : typeof r.kind === "string" ? r.kind : ""
+                const k = tintRoles.indexOf(name)
+                out += k >= 0 ? hex2(k) : "ff" + tintEndColour(r, "text").toString().slice(1, 7)
+            }
+        }
         return out
     }
     // an option's range; a toggle has none written down and runs 0 to its last choice
@@ -829,6 +942,17 @@ QtObject {
                 }
                 j += 2
             }
+        }
+        if ((kind === "palette" || kind === "posterize" || kind === "dither") && c[j] === "v" && isHex(c.substr(j + 1, 2))) {
+            const n = Math.min(16, byteOf(c, j + 1)), pal = []
+            j += 3
+            for (let k = 0; k < n && isHex(c.substr(j, 2)); ++k) {
+                const b = byteOf(c, j)
+                if (b === 255 && isHex(c.substr(j + 2, 6))) { pal.push("#" + c.substr(j + 2, 6)); j += 8; continue }
+                pal.push(b === 254 ? null : (tintRoles[b] || null))
+                j += 2
+            }
+            params.pal = pal
         }
         return ({ kind: kind, params: params, next: j })
     }
@@ -2341,7 +2465,7 @@ QtObject {
     readonly property var typeElements: ({ label: 11, cardTitle: 10, cardMeta: 9, rowTitle: 13, rowMeta: 11,
                                            heading: 16, npTitle: 19, npArtist: 14, barTitle: 13, barArtist: 11,
                                            settingsLabel: 13, pageTitle: 20, shelfTitle: 15, barTime: 11,
-                                           windowTitle: 12, placeholder: 13, account: 12 })
+                                           windowTitle: 12, placeholder: 13, account: 12, sectionLabel: 10 })
     function bucketOf(n) {
         let i = 0
         while (n >= typeBuckets[i][1]) ++i
@@ -2429,6 +2553,68 @@ QtObject {
                                             : ownMode ? ownMode() : Text.ProportionalHeight)
         t.lineHeight = Qt.binding(() => step(name).line > 0 ? stepLine(name, t.font.pixelSize) : ownLine())
         if (typeWeightless[name.split("@")[0]]) t.font.weight = Qt.binding(() => fw(Font.Normal, name))
+        // capCentre: a capitals label moved inside its own box so its cap height, not its line box,
+        // sits in the middle; the paddings cancel, so its size and its parent's layout stay. Set,
+        // not bound: the shift reads the box the paddings sit in
+        if (first && holder.capCentreOff !== true) {
+            // after the event that asked: a size change arrives from inside Qt's own text layout,
+            // and a padding written there lays the text out again inside it (Qt 6.12 crashes in
+            // positionInlineImages, as with tracking above)
+            const centre = () => {
+                try {
+                    const d = holder.step ? capShift(t, holder.step) : 0
+                    if (t.topPadding !== d) { t.bottomPadding = -d; t.topPadding = d }
+                } catch (e) {}   // the text went before its turn came
+            }
+            const later = () => Qt.callLater(centre)
+            for (const s of [t.heightChanged, t.yChanged, t.textChanged, t.fontChanged, t.lineHeightChanged, t.lineHeightModeChanged, t.lineCountChanged,
+                             t.verticalAlignmentChanged, t.wrapModeChanged, capCentreChanged, typeRampChanged])
+                s.connect(t, later)
+            if (t.parent) t.parent.heightChanged.connect(t, later)
+            later()
+        }
+    }
+    // `capCentre`: every single-line label set in capitals (its step's case upper) centred on its
+    // cap height in whole device px; mixed case, other scripts and emoji keep the line box
+    readonly property bool capCentre: ts.capCentre === true
+    // a face's ascent, descent and capital H per px, measured once a face at 1000 px
+    property var capFaces: ({})
+    readonly property FontMetrics capProbe: FontMetrics { font.pixelSize: 1000; font.hintingPreference: Font.PreferNoHinting }
+    function capFace(family, weight) {
+        const key = family + "|" + weight
+        let f = capFaces[key]
+        if (f) return f
+        capProbe.font.family = family; capProbe.font.weight = weight
+        f = { ascent: capProbe.ascent / 1000, descent: capProbe.descent / 1000, cap: -capProbe.tightBoundingRect("H").y / 1000 }
+        capFaces[key] = f
+        return f
+    }
+    readonly property var capScripts: /[^\u0000-\u024f\u2000-\u206f\u20a0-\u20cf\u2100-\u214f]/
+    // px a label is moved down so its capitals are centred in it, the baseline on a device px
+    function capShift(t, name) {
+        if (!capCentre || step(name).caps !== Font.AllUppercase) return 0
+        const txt = t.text
+        // one line only: a wrapped label's box is its lines', and centring one line in it moves the rest
+        // over whatever sits below (a card title over its artist)
+        if (!txt || capScripts.test(txt) || txt.indexOf("\n") >= 0 || t.lineCount > 1) return 0
+        const px = t.font.pixelSize > 0 ? t.font.pixelSize : t.font.pointSize * 4 / 3
+        const f = capFace(t.font.family, t.font.weight)
+        const asc = f.ascent * px, line = t.lineHeightMode === Text.FixedHeight ? t.lineHeight
+                                         : (f.ascent + f.descent) * px * (t.lineHeightMode === Text.ProportionalHeight ? t.lineHeight : 1)
+        // the line's top in the box as the Text puts it
+        const h = t.height - t.topPadding - t.bottomPadding
+        // not laid out yet: no box to centre in (its height arrives with a change of its own)
+        if (h <= 0) return 0
+        const top = t.verticalAlignment === Text.AlignVCenter ? (h - line) / 2
+                                : t.verticalAlignment === Text.AlignBottom ? h - line : 0
+        // the baseline where the capitals' middle is the box's; a label centred in its parent (to
+        // the half px anchors round to) takes the parent's middle, so that rounding goes too
+        const p = t.parent, y = t.y
+        const mid = p && p.height > 0 && Math.abs(y + t.height / 2 - p.height / 2) <= 0.51 ? p.height / 2 - y : h / 2
+        const want = mid + f.cap * px / 2
+        const d = (GridUi.dpr > 0 ? GridUi.dpr : 1)
+        // on a device px of the parent, which sits on one
+        return Math.round((y + want) * d) / d - y - (top + asc)
     }
     // a step's tracking and line height for text drawn at px
     function stepTracking(name, px) { const e = step(name); return e.tracking * px / e.ref }
@@ -2564,6 +2750,10 @@ QtObject {
     readonly property bool listMenus: ts.menuRows === "list"
     // a list menu's rule between two entries: on unless the theme turns it off
     readonly property bool menuRules: ts.menuRules !== false
+    // an empty state's words (emptyText): centred (unset), at the view's top-left ("start") or in a
+    // ruled band across its top ("band"); `ink` their ink, unset the site's own
+    readonly property string emptyPlace: ts.emptyText && (ts.emptyText.place === "start" || ts.emptyText.place === "band") ? ts.emptyText.place : ""
+    readonly property string emptyInk: ts.emptyText && typeof ts.emptyText.ink === "string" ? ts.emptyText.ink : ""
     // a scrolling row's clipped edge: fade (unset), cut (a hard edge and a 1 px rule) or dither
     readonly property bool overflowCut: ts.overflowEdge === "cut"
     readonly property bool overflowDither: ts.overflowEdge === "dither"
@@ -2610,12 +2800,14 @@ QtObject {
     // butted neighbours share one rule: a strip with no gap, and cards at cardGap 0, overlap by their ::edge width
     readonly property bool edgeMerge: ts.edgeMerge === true
     // a strip's spacing: `own`, or at 0 under edgeMerge minus the width of `face`'s ::edge
-    function stripGap(own, face) { return edgeMerge && own === 0 ? -edgeWidth(face + "::edge", 1) : own }
+    function stripGap(own, face) { return edgeMerge && own === 0 ? -lineW(edgeWidth(face + "::edge", 1)) : own }
+    // a 1 px line under headerGrid is the grid's rule
+    function lineW(w) { return headerGrid && w === 1 ? gridRule : w }
     // chips have no gap key: under edgeMerge they butt and share their ::edge, unless a separator stands between them
-    function chipGap(own) { return edgeMerge && chipSeparator === "none" ? -edgeWidth("tabFace::edge", 1) : own }
+    function chipGap(own) { return edgeMerge && chipSeparator === "none" ? -lineW(edgeWidth("tabFace::edge", 1)) : own }
     // px between two cards, across and down; below 0 each grid's own
     readonly property real cardGap: ts.cardGap !== undefined && Number(ts.cardGap) >= 0 ? Number(ts.cardGap) : -1
-    readonly property real cardMerge: edgeMerge && cardGap === 0 ? edgeWidth("card::edge", 1) : 0
+    readonly property real cardMerge: edgeMerge && cardGap === 0 ? lineW(edgeWidth("card::edge", 1)) : 0
     // a card's margins in its grid cell, left, right and bottom: by default gap(4), gap(4), gap(8)
     readonly property real cardPadL: cardGap < 0 ? gap(4) : Math.floor(cardGap / 2)
     readonly property real cardPadR: cardGap < 0 ? gap(4) : cardGap - Math.floor(cardGap / 2) - cardMerge
@@ -2645,8 +2837,28 @@ QtObject {
         for (let i = 0; i < list.length; ++i) if (isFilter(sourceOf(list[i]))) out.push(list[i])
         return out
     }
-    function mediaShared() {
-        const mf = ts.mediaFilter
+    // A media filter key as the picker previews it, else as saved
+    property var mediaLive: null
+    function mediaSetting(k, saved) { return !saved && mediaLive !== null && mediaLive.hasOwnProperty(k) ? mediaLive[k] : ts[k] }
+    function previewMedia(k, v) {
+        // what pictures show until the first tick: what they show now
+        if (mediaLive === null) { mediaArtHeld = mediaArtCode; mediaChannelsHeld = mediaChannelsCode }
+        const o = Object.assign({}, mediaLive || ({})); o[k] = v
+        mediaLive = o; mediaHold = true; mediaHoldEnd.stop()
+        mediaShowCodes()
+    }
+    function endMediaPreview() {
+        mediaLive = null
+        mediaShowTick.stop(); mediaShowReady = true; mediaShowDue = false
+        mediaHoldEnd.restart()
+    }
+    // a preview running: what bindings over many pictures read, so a tick does not wake them
+    readonly property bool mediaPreviewing: mediaLive !== null
+    // pictures keep their frame while a re-filtered one decodes, through the last one
+    property bool mediaHold: false
+    readonly property Timer mediaHoldEnd: Timer { interval: 2000; onTriggered: Theme.mediaHold = false }
+    function mediaShared(saved) {
+        const mf = mediaSetting("mediaFilter", saved)
         if (mf !== undefined && mf !== null) return mf
         if (ts.artTone === "grey") return { layers: [{ source: "grey" }] }
         if (ts.artTone === "tint")
@@ -2654,10 +2866,10 @@ QtObject {
         return null
     }
     // the filter layers one target draws through, bottom first
-    function mediaLayers(target) {
-        const own = ts[mediaOwnKey(target)]
+    function mediaLayers(target, saved) {
+        const own = mediaSetting(mediaOwnKey(target), saved)
         if (own !== undefined && own !== null) return mediaStackOf(own)
-        const mf = mediaShared()
+        const mf = mediaShared(saved)
         if (!mf) return []
         const on = mediaOnOf(mf)
         return on.indexOf(target) >= 0 ? mediaStackOf(mf) : []
@@ -2693,6 +2905,64 @@ QtObject {
         const lum = (c) => 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b
         return lum(a) <= lum(b) ? [a, b] : [b, a]
     }
+    // A palette layer's colours, `count` of them: each a role, a colour or a tint as a tint's
+    // ends are, unset ones an even OKLab ramp between the first and the last (Ink, Paper)
+    function paletteColours(params, written) {
+        const p = params && params.own && typeof params.own === "object" ? params.own : (params || ({}))
+        const n = Math.max(2, Math.min(16, Math.round(p.count !== undefined ? parseFloat(p.count) : 4)))
+        const pal = isList(p.pal) ? p.pal : []
+        const set = (i) => i < pal.length && pal[i] !== undefined && pal[i] !== null && pal[i] !== ""
+        const a = tintEndColour(set(0) ? pal[0] : undefined, "text", written), b = tintEndColour(set(n - 1) ? pal[n - 1] : undefined, "window", written)
+        const la = oklab(a), lb = oklab(b), out = []
+        for (let i = 0; i < n; ++i) {
+            if (set(i)) { out.push(tintEndColour(pal[i], "text", written)); continue }
+            const t = i / (n - 1)
+            out.push(fromOklab([la[0] + (lb[0] - la[0]) * t, la[1] + (lb[1] - la[1]) * t, la[2] + (lb[2] - la[2]) * t]))
+        }
+        return out
+    }
+    function srgbToLinear(v) { return v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4) }
+    function linearToSrgb(v) { return v <= 0.0031308 ? v * 12.92 : 1.055 * Math.pow(Math.max(v, 0), 1 / 2.4) - 0.055 }
+    function oklab(c) {
+        const r = srgbToLinear(c.r), g = srgbToLinear(c.g), b = srgbToLinear(c.b)
+        const l = Math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b)
+        const m = Math.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b)
+        const s = Math.cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b)
+        return [0.2104542553 * l + 0.7936177850 * m - 0.0040720468 * s,
+                1.9779984951 * l - 2.4285922050 * m + 0.4505937099 * s,
+                0.0259040371 * l + 0.7827717662 * m - 0.8086757660 * s]
+    }
+    function fromOklab(L) {
+        const l = Math.pow(L[0] + 0.3963377774 * L[1] + 0.2158037573 * L[2], 3)
+        const m = Math.pow(L[0] - 0.1055613458 * L[1] - 0.0638541728 * L[2], 3)
+        const s = Math.pow(L[0] - 0.0894841775 * L[1] - 1.2914855480 * L[2], 3)
+        const c = (v) => Math.max(0, Math.min(1, linearToSrgb(v)))
+        return Qt.rgba(c(4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s),
+                       c(-1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s),
+                       c(-0.0041960863 * l - 0.7034186147 * m + 1.7076147010 * s), 1)
+    }
+    // a palette's colours as the shaders take them, sixteen: rgb packed into one float (r 65536 +
+    // g 256 + b, exact in a float) beside each colour's OKLab
+    // the chosen colours a filter layer draws with: a palette's, posterize's colours style,
+    // a dither to chosen colours; [] for the rest
+    function filterColours(kind, params, written) {
+        const p = params && params.own && typeof params.own === "object" ? params.own : (params || ({}))
+        const opt = (k, d) => p[k] !== undefined ? parseFloat(p[k]) : d
+        if (kind === "palette") return paletteColours(p, written)
+        if (kind === "posterize" && Math.round(opt("style", 0)) === 3) return paletteColours({ count: opt("count", 4), pal: p.pal }, written)
+        if (kind === "dither" && Math.round(opt("set", 0)) === 1) return paletteColours({ count: opt("levels", 2), pal: p.pal }, written)
+        return []
+    }
+    function paletteVecs(kind, raw) {
+        const out = []
+        const cs = filterColours(kind, raw && raw.params)
+        for (let i = 0; i < 16; ++i) {
+            if (i >= cs.length) { out.push(Qt.vector4d(0, 0, 0, -1)); continue }
+            const c = cs[i], L = oklab(c)
+            out.push(Qt.vector4d(L[0], L[1], L[2], Math.round(c.r * 255) * 65536 + Math.round(c.g * 255) * 256 + Math.round(c.b * 255)))
+        }
+        return out
+    }
     // a filter layer's eight floats: its options, or tint's two colours
     function filterPars(kind, raw) {
         if (kind === "tint") {
@@ -2715,16 +2985,26 @@ QtObject {
         return out
     }
     // A target's stack as one string ThumbImageProvider and the video read: per layer
-    // "<kind index>:<opacity>:<eight floats>", ";" between layers; "" is no filter.
-    function mediaCode(target) {
-        const ls = mediaLayers(target)
+    // "<kind index>:<opacity>:<eight floats>" (sixteen for a kind with more options), ";" between
+    // layers; "" is no filter.
+    function mediaCode(target, saved) {
+        const ls = mediaLayers(target, saved)
         const parts = []
         for (let i = 0; i < ls.length; ++i) {
             const k = sourceOf(ls[i]), L = k === "dither" ? ditherFed(ls[i], ls[i + 1]) : ls[i], pp = filterPars(k, L)
             const o = ls[i] && typeof ls[i] === "object" && ls[i].opacity !== undefined ? Math.max(0, Math.min(1, parseFloat(ls[i].opacity) || 0)) : 1
             const f = (x) => String(Math.round(x * 10000) / 10000)
-            parts.push([filterIndex(k), f(o), f(pp[0].x), f(pp[0].y), f(pp[0].z), f(pp[0].w),
-                        f(pp[1].x), f(pp[1].y), f(pp[1].z), f(pp[1].w)].join(":"))
+            const fields = [filterIndex(k), f(o), f(pp[0].x), f(pp[0].y), f(pp[0].z), f(pp[0].w),
+                            f(pp[1].x), f(pp[1].y), f(pp[1].z), f(pp[1].w)]
+            // a kind with more than eight options (dither) adds eight more at a time
+            const most = fillOptions(k).reduce((m, o) => Math.max(m, o.slot === undefined ? 0 : o.slot), 0)
+            for (let b = 2; b + 1 < pp.length && most >= b * 4; b += 2)
+                fields.push(f(pp[b].x), f(pp[b].y), f(pp[b].z), f(pp[b].w), f(pp[b + 1].x), f(pp[b + 1].y), f(pp[b + 1].z), f(pp[b + 1].w))
+            let part = fields.join(":")
+            // a palette's colours after "@", RRGGBB each
+            const chosen = filterColours(k, L && L.params)
+            if (chosen.length) part += "@" + chosen.map(c => c.toString().slice(1, 7)).join(",")
+            parts.push(part)
         }
         return parts.join(";")
     }
@@ -2732,6 +3012,31 @@ QtObject {
     readonly property string mediaChannelsCode: mediaCode("channels")
     readonly property string mediaVideoCode: mediaCode("video")
     readonly property string mediaVisualizerCode: mediaCode("visualizer")
+    // What decoded pictures take while the picker previews: at most one re-filter a 150 ms,
+    // the last value always following; the video and visualizer codes move every tick
+    readonly property string mediaArtCodeShown: mediaPreviewing ? mediaArtHeld : mediaArtCode
+    readonly property string mediaChannelsCodeShown: mediaPreviewing ? mediaChannelsHeld : mediaChannelsCode
+    property string mediaArtHeld: ""
+    property string mediaChannelsHeld: ""
+    // previewMedia's: the codes now, or at the tick's end
+    function mediaShowCodes() {
+        if (mediaShowReady) {
+            mediaArtHeld = mediaArtCode; mediaChannelsHeld = mediaChannelsCode
+            mediaShowReady = false; mediaShowTick.restart()
+        } else mediaShowDue = true
+    }
+    property bool mediaShowReady: true
+    property bool mediaShowDue: false
+    readonly property Timer mediaShowTick: Timer {
+        interval: 150
+        onTriggered: {
+            if (Theme.mediaShowDue) { Theme.mediaShowDue = false; Theme.mediaArtHeld = Theme.mediaArtCode; Theme.mediaChannelsHeld = Theme.mediaChannelsCode; restart() }
+            else Theme.mediaShowReady = true
+        }
+    }
+    // as saved, whatever the picker previews: what hidden pictures keep
+    readonly property string mediaArtCodeSaved: mediaPreviewing ? mediaCode("art", true) : mediaArtCode
+    readonly property string mediaChannelsCodeSaved: mediaPreviewing ? mediaCode("channels", true) : mediaChannelsCode
     // a card's duration badge in its picture's bottom left corner, else the bottom right
     readonly property bool badgeLeft: ts.badgePlace === "left"
     // things fade in and out, or cut: motion.fade "cut" shows and hides at once everywhere a
@@ -2769,11 +3074,39 @@ QtObject {
     // px of rule round a page's title and its tool row, in `border`; 0 none
     readonly property real pageHeaderRule: Math.max(0, Math.min(8, Number(ts.pageHeaderRule) || 0))
     // every top-level page's name in the pageTitle step over its tool row
-    readonly property bool pageTitle: ts.pageTitle === true
+    readonly property bool pageTitle: ts.pageTitle === true || (ts.pageTitle !== null && typeof ts.pageTitle === "object")
+    // `pageTitle.fit` "caps": the capitals span the title box, cap tops on its top rule, baseline on its bottom one
+    readonly property bool pageTitleCaps: pageTitle && typeof ts.pageTitle === "object" && ts.pageTitle.fit === "caps"
+    // `pageTitle.gap`: px between one letter's ink and the next, each letter set on its own; -1 off
+    readonly property real pageTitleGap: pageTitle && typeof ts.pageTitle === "object" && typeof ts.pageTitle.gap === "number"
+                                         ? Math.max(0, Math.min(40, ts.pageTitle.gap)) : -1
+    // `windowHeading`: a window's heading (the main window's "melo") as pageTitle sets a page's,
+    // `fit` "caps" filling its title bar, `gap` its letters' spacing
+    readonly property bool windowHeadingCaps: ts.windowHeading !== null && typeof ts.windowHeading === "object" && ts.windowHeading.fit === "caps"
+    readonly property real windowHeadingGap: ts.windowHeading !== null && typeof ts.windowHeading === "object" && typeof ts.windowHeading.gap === "number"
+                                             ? Math.max(0, Math.min(40, ts.windowHeading.gap)) : -1
     // the title bar's keys, the search row, the tabs and a page's head as one grid of cells that
     // butt the window frame and each other and share one rule, gridRule px in `border`
     readonly property bool headerGrid: ts.headerGrid === true
+    // `edgeColumns`: [px, ...], right to left, the pitch (rule to rule) of the right-most cells of
+    // the title bar, the search row, the tool row and the player bar, so their rules run down the
+    // window as columns: close, the filter key, compact and mini on the first; maximise and grid on
+    // the second; minimise and list on the third. Under headerGrid only.
+    // (an object of "0", "1", "2" as the editor's rows write it reads the same)
+    readonly property var edgeColumns: {
+        const v = ts.edgeColumns
+        const a = Array.isArray(v) ? v : v !== null && typeof v === "object" ? [v[0], v[1], v[2]] : []
+        const out = []
+        for (const w of a) { if (typeof w !== "number" || w <= 0) break; out.push(w) }
+        return out
+    }
+    // the i-th column's pitch from the right, 0 when it has none
+    function edgeColumn(i) { return headerGrid && i >= 0 && i < edgeColumns.length ? ctl(edgeColumns[i]) : 0 }
     readonly property real gridRule: !headerGrid ? 0 : pageHeaderRule > 0 ? pageHeaderRule : Math.max(1, windowBorderWidth)
+    // a chip strip's spacing: segments touch; under headerGrid cells share one rule unless a separator parts them
+    function chipStrip(own) { return chips === "segment" ? 0 : headerGrid && chipSeparator === "none" ? -gridRule : chipGap(own) }
+    // a chip's height: its own, or under headerGrid a cell of a ruled row, rule to rule
+    function chipCell(own) { return headerGrid ? ctl(26) + 2 * gridRule : own }
     // The sizes a button is made of, in pixels at ×1 control scale: a push
     // button's height, a framed icon button's square, and a glyph's size —
     // each then scaled by the control size like everything clickable
@@ -3108,8 +3441,35 @@ QtObject {
     // window whenever anything at all was set.
     readonly property string glyphKey: JSON.stringify(ts.glyphs !== null && typeof ts.glyphs === "object" ? ts.glyphs : ({}))
     readonly property var glyphMap: JSON.parse(glyphKey)
+    // `glyphStyle`: line (the built-ins) · heavy (every stroke at the set's weight, square caps,
+    // mitred joins, its own redraws) · solid (filled silhouettes); one for every glyph, or one per
+    // glyph group ({ "default", "transport", "window", "title", "bar", "layout" }); a theme's own
+    // `glyphs` over either
+    readonly property var glyphGroups: ({ transport: ["prev", "play", "pause", "next"],
+                                          window: ["minimize", "maximize", "restore", "close"],
+                                          title: ["search", "settings", "pin", "filter", "sidebar", "lock"],
+                                          bar: ["plus", "radio", "eq", "queue", "mini", "vis", "lyrics", "volume", "volumeMute"],
+                                          layout: ["layoutList", "layoutGrid", "layoutCompact"] })
+    readonly property string glyphStyleKey: JSON.stringify(ts.glyphStyle !== undefined ? ts.glyphStyle : "line")
+    // a glyph name -> its style
+    readonly property var glyphStyleOf: {
+        const v = JSON.parse(glyphStyleKey)
+        const ok = (s) => s === "heavy" || s === "solid" ? s : "line"
+        const out = ({})
+        const all = typeof v === "string" ? ok(v) : ok(v && v["default"])
+        for (const k in glyphDefaults) out[k] = all
+        if (v !== null && typeof v === "object")
+            for (const g in glyphGroups) if (v[g] !== undefined) for (const k of glyphGroups[g]) out[k] = ok(v[g])
+        return out
+    }
     readonly property var glyphTable: {
-        const t = Object.assign({}, glyphDefaults, glyphMap)
+        const t = Object.assign({}, glyphDefaults)
+        for (const k in t) {
+            const st = glyphStyleOf[k]
+            if (st === "heavy" && !t[k].fill) t[k] = Object.assign({}, t[k], { sw: GlyphSets.heavySw, cap: "square", join: "miter" })
+            if (st !== "line" && GlyphSets.sets[st][k] !== undefined) t[k] = GlyphSets.sets[st][k]
+        }
+        Object.assign(t, glyphMap)
         for (const k in glyphParents) if (t[k] === undefined) t[k] = t[glyphParents[k]]
         return t
     }

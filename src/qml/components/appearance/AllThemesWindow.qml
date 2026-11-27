@@ -203,8 +203,7 @@ MeloWindow {
             }
             onBrowse: (id) => AppearanceDraft.wear(id)
         }
-        InkText { anchors.centerIn: allGrid; visible: all.shownThemes.length === 0; text: "No themes"; ink: "textFaint"
-                  font { pixelSize: Theme.fs(12); family: Theme.fontFamily } }
+        EmptyNote { area: allGrid; visible: all.shownThemes.length === 0; text: "No themes"; size: 12 }
         ChoiceDialog { id: allChoice }
 
         // ---- Take parts from a theme: chosen parts shown live on the worn one ----

@@ -30,8 +30,19 @@ QtObject {
     // these roles, inside `outlineScope` when set
     property var outlineRoles: []
     property string outlineScope: ""
-    // a tint's places (its ▾ › Select places), outlined while no row is hovered
-    property var placesRoles: []
+    // a tint's Places window: the items its hovered or chosen row outlines in every
+    // window, and the tint a Pick there assigns ("" none)
+    property var placesOutline: []
+    property string placesPick: ""
+    // what resolves a part's key (ThemeBackend; a test's stand-in), and the
+    // resolved keys by selector, part and scopes, dropped at each edit
+    property var placesBackend: typeof ThemeBackend !== "undefined" ? ThemeBackend : null
+    property var placesMemo: ({})
+    property Connections placesWatch: Connections {
+        target: typeof ThemeBackend !== "undefined" ? ThemeBackend : null
+        function onRevisionChanged() { te.placesMemo = ({}) }
+        function onPaletteChanged() { te.placesMemo = ({}) }
+    }
     // what an edit at the chosen reach changes, outlined while something is
     // picked: items drawing these roles inside selScope, or with selAll every
     // kind item inside it (the editor sets them; selGen moves with each)

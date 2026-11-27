@@ -54,7 +54,7 @@ function spec(doc, scale, boxScale) {
              // null: the parent's gap; either may be negative, an overlap
              gapBefore: num(d.gapBefore, null) === null ? null : scale(Number(d.gapBefore)),
              gapAfter: scale(num(d.gapAfter, 0)),
-             centre: d.centre === true, dy: scale(num(d.dy, 0)),
+             centre: d.centre === true, dy: scale(num(d.dy, 0)), shrink: d.shrink === true,
              reach: d.reach === "sides" || d.reach === "bottom" ? d.reach : "" }
 }
 
@@ -159,10 +159,34 @@ function layRun(b, run, ax, p0, avail, noEdge, at) {
         over.forEach(k => { const l = under.length ? counted(k, ax) : k.spec[ax.max]; share.set(k, l); room = Math.max(0, room - l) })
         open = open.filter(k => over.indexOf(k) < 0)
     }
+    // a run longer than the room: its `shrink` children give up the overflow, first down to their
+    // shrink floors by their slack, then proportionally if even the floors overflow
+    const over = total(b, run, ax, noEdge) - avail
+    const shrinks = over > 0 ? run.filter(k => k.spec.shrink && !fills(k, ax)) : []
+    const shrunk = new Map()
+    if (shrinks.length) {
+        let rem = over
+        const slackSum = shrinks.reduce((a, k) => a + (natural(k, ax) - shrinkFloor(k, ax)), 0)
+        if (slackSum > 0) {
+            const take = Math.min(rem, slackSum)
+            shrinks.forEach(k => {
+                const n = natural(k, ax), sl = n - shrinkFloor(k, ax)
+                shrunk.set(k, n - take * sl / slackSum)
+            })
+            rem -= take
+        } else {
+            shrinks.forEach(k => shrunk.set(k, natural(k, ax)))
+        }
+        if (rem > 0) {
+            const floorSum = shrinks.reduce((a, k) => a + shrunk.get(k), 0)
+            if (floorSum > 0) shrinks.forEach(k => { const cur = shrunk.get(k); shrunk.set(k, Math.max(0, cur - rem * cur / floorSum)) })
+        }
+    }
     let p = p0
     run.forEach((k, i) => {
         p += i > 0 ? before(k, b) : (noEdge ? 0 : edge(k))
-        const l = fills(k, ax) ? share.get(k) : natural(k, ax)
+        const n = natural(k, ax)
+        const l = fills(k, ax) ? share.get(k) : shrunk.has(k) ? shrunk.get(k) : n
         at.set(k, { pos: p, len: l })
         p += l + after(k)
     })

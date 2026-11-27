@@ -66,6 +66,7 @@ MeloWindow {
         if (!visible && arranger) arranger.cancelDrag()
         if (!visible && importTicket) { ThemeBackend.cancelImport(importTicket); importTicket = 0; notice = "" }
         ThemeEdit.open = visible
+        if (!visible) placesItem.close()
         if (!visible && typeof ThemeBackend !== "undefined") ThemeBackend.recordAdvanced = false
         if (typeof PickBridge !== "undefined") PickBridge.editor = visible ? ed : null
         if (!visible && typeof PickBridge !== "undefined") PickBridge.active = false
@@ -598,11 +599,12 @@ MeloWindow {
     function openAdd(gx, gy, rows) { addMenuItem.openAt(ed, gx - ed.x, gy - ed.y, rows) }
     Connections { target: rowMenuItem; function onSubClosed() { addMenuItem.close() } }
     function pickerWindow() { return pickerItem }
-    // Select places: the outlines stay a while, then go
-    function showPlaces(roles) { ThemeEdit.placesRoles = roles; outlineTimer.restart() }
-    Timer { id: outlineTimer; interval: 4000; onTriggered: ThemeEdit.placesRoles = [] }
-    ColorPicker { id: pickerItem; objectName: "editorPicker"; transientParent: ed }
-    ColorPicker { id: tintPickerItem; objectName: "editorTintPicker"; single: true; transientParent: ed }
+    // a tint's ▾ › Places…: its own window
+    PlacesWindow { id: placesItem; objectName: "editorPlaces"; transientParent: ed; editor: ed }
+    function openPlaces(t) { placesItem.openFor(t) }
+    function placesWindow() { return placesItem }   // test hook
+    ColorPicker { id: pickerItem; objectName: "editorPicker"; transientParent: ed; peer: tintPickerItem }
+    ColorPicker { id: tintPickerItem; objectName: "editorTintPicker"; single: true; transientParent: ed; peer: pickerItem }
     function tintPickerWindow() { return tintPickerItem }   // test hook
 
     // the arranger's Undo and Redo as Settings › Shortcuts binds them, none when unbound; they also

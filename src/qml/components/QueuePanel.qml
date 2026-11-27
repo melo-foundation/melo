@@ -222,7 +222,7 @@ Rectangle {
                     id: chipRow
                     x: Theme.chips === "segment" ? chipTrack.pad : 0
                     anchors.verticalCenter: parent.verticalCenter
-                    spacing: Theme.chips === "segment" ? 0 : Theme.gap(6)
+                    spacing: Theme.chipStrip(Theme.gap(6))
                     Repeater {
                         model: chipBar.chips
                         SelectTab {
@@ -415,10 +415,10 @@ Rectangle {
                                     property bool everShown: false
                                     onVisibleChanged: if (visible) everShown = true
                                     Component.onCompleted: if (visible) everShown = true
-                                    source: !(visible || everShown || panel.preload) ? "" : GridUi.art(row.model.thumbnail)
+                                    source: !(visible || everShown || panel.preload) ? "" : GridUi.art(row.model.thumbnail, visible, parent); retainWhileLoading: GridUi.retain; smooth: !GridUi.cellPictures
                                     fillMode: Image.PreserveAspectCrop; asynchronous: true
-                                    sourceSize.width: GridUi.rowPx
-                                    opacity: status === Image.Ready ? 1 : 0; Behavior on opacity { enabled: Theme.fades; NumberAnimation { duration: 150 } } }
+                                    sourceSize: GridUi.cellPictures ? GridUi.decodeSize(width, height, Screen.devicePixelRatio, GridUi.rowPx) : Qt.size(GridUi.rowPx, 0)
+                                    opacity: status === Image.Ready || GridUi.held(status, implicitWidth) ? 1 : 0; Behavior on opacity { enabled: Theme.fades; NumberAnimation { duration: 150 } } }
                         }
                         Column {
                             width: Math.max(0, parent.width - (panel.queueMode ? 24 + 10 : 0) - 64 - 10)
@@ -689,15 +689,17 @@ Rectangle {
         const row = list.itemAtIndex(list.indexAt(list.width / 2, list.contentY + list.height / 2))
         return "list " + r(list) + " row " + r(row) + " bar " + (listBar.visible ? r(listBar) : "off")
     }
-    InkText {
+    // at the panel's top, centred; under emptyText as an empty view's
+    EmptyNote {
+        id: queueEmpty
         readonly property string themeScope: "queue.empty"
         readonly property string themeLabel: text
+        anchors.centerIn: undefined
         anchors.top: parent.top
-        anchors.topMargin: panel.emptyTop
-        anchors.horizontalCenter: parent.horizontalCenter
+        // the queue's own heading row stays above it
+        anchors.topMargin: centred ? panel.emptyTop : panel.emptyTop - Theme.gap(24) + (band ? 0 : padTop)
+        anchors.horizontalCenter: centred ? parent.horizontalCenter : undefined
         visible: !panel.queueMode && list.count === 0 && !Player.suggestionsLoading && !Player.radioStarting
         text: "No suggestions available"
-        ink: "textFaint"
-        font { pixelSize: Theme.fs(13); family: Theme.fontFamily }
     }
 }

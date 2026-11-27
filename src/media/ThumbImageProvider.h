@@ -37,7 +37,8 @@ public:
 
     // The decoded frame for this exact (url, requested size), or a null image.
     QImage take(const QString& key) const;
-    void put(const QString& key, const QImage& img);
+    // filteredOf: a media-filtered frame's url; its frames under other filters or sizes go
+    void put(const QString& key, const QImage& img, const QString& filteredOf = QString());
     // for the smoke test and for logging
     struct Stats { qint64 hits = 0; qint64 misses = 0; qint64 bytes = 0; int entries = 0; };
     Stats stats() const;

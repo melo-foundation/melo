@@ -13,6 +13,12 @@ layout(std140, binding = 0) uniform buf {
     vec4 mfSize;        // the frame's pixels
     vec4 mfP2[4];
     vec4 mfP3[4];
+    vec4 mfPal[16];     // chosen colours
+    vec4 mfPalAt;       // each layer's first chosen colour
+    vec4 mfPalN;        // and how many
+    vec4 mfP4[4];       // options past eight
+    vec4 mfP5[4];
+    vec4 mfP6[4];       // options past sixteen
 };
 layout(binding = 1) uniform sampler2D yTex;
 layout(binding = 2) uniform sampler2D uvTex;

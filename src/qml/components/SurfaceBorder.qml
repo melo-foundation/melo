@@ -8,9 +8,10 @@ Item {
     objectName: "surfaceRings"
     required property Surface host
     anchors.fill: parent
-    // an ::edge entry's own width, else the caller's
-    readonly property real w: Theme.edgeWidthsOn && sb.host.borderRole.length > 0
+    // an ::edge entry's own width, else the caller's; under headerGrid a control's 1 px frame is the grid's rule
+    readonly property real own: Theme.edgeWidthsOn && sb.host.borderRole.length > 0
         ? Theme.edgeWidth(Theme.edgeOf(sb.host.role, sb.host, sb.host.borderRole), sb.host.borderWidth) : sb.host.borderWidth
+    readonly property real w: Theme.lineW(own)
     Loader {
         anchors.fill: parent
         active: sb.host.borderStyled || sb.host.borderKept

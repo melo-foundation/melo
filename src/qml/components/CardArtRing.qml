@@ -17,6 +17,6 @@ Rectangle {
     bottomRightRadius: box ? box.bottomRadius : radius
     color: "transparent"
     border.color: edge.length > 0 ? Theme.roleColour(edge) : "transparent"
-    border.width: Theme.edgeWidthsOn ? Theme.edgeWidth(edge, 1) : 1
+    border.width: Theme.lineW(Theme.edgeWidthsOn ? Theme.edgeWidth(edge, 1) : 1)
     visible: border.color.a > 0
 }

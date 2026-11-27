@@ -46,36 +46,271 @@ Item {
             if (!g.Downloads) g.Downloads = { prefix: () => "", mark: () => "" }
             // the queue button counts a queue of 12 beside its glyph
             g.Library = libStub; g.Queue = { count: 12, currentIndex: 0 }; g.Settings = { cookieSource: "", uiGet: () => undefined }
-            for (const id of ["modern-row", "modern-np"]) {
-                const doc = bars[id].doc
-                const lay = flexC.createObject(scene, { width: 1920, height: doc.height, doc: doc })
-                lay.finish(); settle()
-                for (let w = 320; w <= 1920; w += 16) {
-                    lay.width = w; wait(20)
-                    const cells = []
-                    for (let i = 0; i < doc.items.length; ++i) {
-                        const s = lay.itemAt([i])
-                        if (s && s.visible && s.width > 0.5) cells.push({ s: s, t: doc.items[i].type + (doc.items[i].id ? ":" + doc.items[i].id : "") })
+            try {
+                for (const id of ["modern-row", "modern-np", "modern-centre"]) {
+                    const doc = bars[id].doc
+                    const lay = flexC.createObject(scene, { width: 1200, height: doc.height, doc: doc })
+                    lay.finish(); settle()
+                    for (const w of [1920, 1200, 960, 800, 720, 700, 696, 600, 500, 420, 380, 340, 320]) {
+                        lay.width = w; lay.finish()
+                        tryVerify(() => lay.ready && !lay.itemAt([]).animating, 2000)
+                        wait(20)
+                        const at = id + " at " + w + ": "
+                        const drawn = []
+                        const checkBox = (path) => {
+                            const parentBox = lay.itemAt(path)
+                            if (!parentBox) return
+                            const bw = path.length === 0 ? w : parentBox.width
+                            const bh = path.length === 0 ? lay.height : parentBox.height
+                            const boxDoc = path.length === 0 ? lay.merged(lay.variant) : parentBox.doc
+                            const minX = path.length === 0 ? (boxDoc.padLeft || 0) : 0
+                            const maxX = path.length === 0 ? bw - (boxDoc.padRight || 0) : bw
+                            const kids = []
+                            for (let i = 0; lay.itemAt(path.concat([i])); ++i) {
+                                const k = lay.itemAt(path.concat([i]))
+                                if (k.visible && k.width > 0.5) kids.push(k)
+                                if (k.isBox) checkBox(path.concat([i]))
+                                else if (k.visible && k.width > 0.5)
+                                    drawn.push({ s: k, t: k.doc.type + (k.doc.id ? ":" + k.doc.id : "") })
+                            }
+                            const across = (boxDoc.dir || "across") !== "down"
+                            for (let i = 0; i < kids.length; ++i) {
+                                const k = kids[i]
+                                verify(k.x >= minX - 0.5 && k.x + k.width <= maxX + 0.5, at + k.doc.type + " x inside box: " + k.x + "+" + k.width + " in " + minX + ".." + maxX)
+                                verify(k.y >= -0.5 && k.y + k.height <= bh + 0.5, at + k.doc.type + " y inside box: " + k.y + "+" + k.height + " in " + bh)
+                                if (i > 0 && across)
+                                    verify(k.x >= kids[i - 1].x + kids[i - 1].width - 0.5, at + k.doc.type + " clear of " + kids[i - 1].doc.type)
+                                if (i > 0 && !across)
+                                    verify(k.y >= kids[i - 1].y + kids[i - 1].height - 0.5, at + k.doc.type + " clear below " + kids[i - 1].doc.type)
+                            }
+                        }
+                        checkBox([])
+                        for (const need of ["prev", "play", "next", "button:queue"])
+                            verify(drawn.some(c => c.t === need), at + need + " drawn")
+                        if (id === "modern-centre" && w >= 700) {
+                            fuzzyCompare(lay.transportCentreX(lay), w / 2, 1.5, at + "play centred in bar")
+                            const seek = drawn.find(c => c.t === "scrub")
+                            verify(seek && seek.s.width >= 200, at + "centred scrub usable")
+                        } else {
+                            const prev = drawn.find(c => c.t === "prev")
+                            fuzzyCompare(prev.s.x, doc.padLeft, 0.5, at + "transport stays anchored left")
+                        }
                     }
-                    const at = id + " at " + w + ": "
-                    for (let i = 0; i < cells.length; ++i) {
-                        const c = cells[i]
-                        verify(c.s.x >= doc.padLeft - 0.5 && c.s.x + c.s.width <= w - doc.padRight + 0.5, at + c.t + " inside the bar: " + c.s.x + "+" + c.s.width)
-                        if (i > 0) verify(c.s.x >= cells[i - 1].s.x + cells[i - 1].s.width - 0.5, at + c.t + " clear of " + cells[i - 1].t)
-                        const d = doc.items[doc.items.indexOf(doc.items.find((d, j) => lay.itemAt([j]) === c.s))]
-                        if (d.type === "spacer") continue
-                        if (d.shrink === true) verify(c.s.width >= 40, at + c.t + " usable: " + c.s.width)
-                        else if (d.width !== "fill")
-                            verify(c.s.width >= c.s.fitW - 0.5, at + c.t + " whole: " + c.s.width + " < " + c.s.fitW)
-                        else verify(c.s.width >= 60, at + c.t + " usable: " + c.s.width)
-                    }
-                    for (const need of ["prev", "play", "next", "button:queue"])
-                        verify(cells.some(c => c.t === need), at + need + " drawn")
+                    lay.destroy()
                 }
+            } finally {
+                g.PlayerState = was; if (!dl) delete g.Downloads
+                for (const k in keep) { if (keep[k] === undefined) delete g[k]; else g[k] = keep[k] }
+            }
+        }
+        // 2-line `hug: true` title falls back to 120 with no track, hugs short titles tightly when shrinkable,
+        // trims to minW before later drops hide, and caps at maxW for long titles.
+        function test_two_line_hug_title_grows_and_shrinks_within_bounds() {
+            const g = Function("return this")()
+            const was = g.PlayerState, dl = g.Downloads
+            const state = Qt.createQmlObject(
+                'import QtQuick; QtObject { property bool hasTrack: false; property bool loading: false; property bool isPlaying: false; property real position: 0; property real duration: 240; property string trackThumbnail: ""; property string trackTitle: ""; property string trackChannel: ""; property var currentTrack: ({ id: "t" }) }',
+                scene)
+            g.PlayerState = state
+            if (!g.Downloads) g.Downloads = { prefix: () => "", mark: () => "" }
+            const savedResize = Theme.ts.barResize
+            Theme.ts.barResize = "snap"; Theme.tsChanged()
+            const doc = {
+                dir: "across", fold: "clip", gap: 10, height: 64, padLeft: 14, padRight: 14,
+                items: [
+                    { type: "prev", size: 26, glyph: 16 },
+                    { type: "title", lines: 2, artist: "below", hug: true, width: "fit", minW: 80, maxW: 220, shrink: true, shrinkOrder: 1, dropOrder: 2 },
+                    { type: "scrub", width: "fill", height: 20, track: 4, hover: 6, minW: 100 },
+                    { type: "button", id: "volume", dropOrder: 3 }
+                ]
+            }
+            const lay = flexC.createObject(scene, { width: 900, height: 64, doc: doc })
+            try {
+                lay.finish(); settle()
+                const prev = lay.itemAt([0]), title = lay.itemAt([1]), scrub = lay.itemAt([2]), vol = lay.itemAt([3])
+                // no track: 120 placeholder fallback
+                compare(title.width, 120, "placeholder width with no track")
+                compare(prev.x, 14)
+
+                // short title + short artist -> hugs tightly below minW without dead air
+                state.hasTrack = true; state.trackTitle = "Hi"; state.trackChannel = "A"
+                tryVerify(() => title.width > 0 && title.width < 80, 1000, "short title hugs tightly: " + title.width)
+                const shortW = title.width
+                const shortScrubW = scrub.width
+                compare(prev.x, 14, "left-anchored prev never moves")
+
+                // medium title -> wider than short, narrower than maxW
+                state.trackTitle = "Midnight City Lights"; state.trackChannel = "Artist"
+                tryVerify(() => title.width > 80 && title.width < 220, 1000, "medium title hugs words: " + title.width)
+                const medW = title.width
+                verify(scrub.width < shortScrubW, "scrub yields space as title grows")
+
+                // wider artist line expands 2-line hug width even when title is short
+                state.trackTitle = "Hi"; state.trackChannel = "The Very Wide Band Name Here"
+                tryVerify(() => title.width > 80, 1000, "wider artist expands 2-line hug: " + title.width)
+
+                // long title -> capped at maxW (220)
+                state.trackTitle = "An Exceedingly Long Song Title That Keeps Going Well Past Any Bar"; state.trackChannel = "Artist"
+                tryCompare(title, "width", 220, 1000, "long title caps at maxW")
+                verify(title.width > medW)
+                compare(prev.x, 14, "left-anchored prev still never moved")
+
+                // contextual narrowing: volume survives while long title shrinks toward minW, and survives when title drops
+                lay.width = 300; settle()
+                verify(vol.visible, "volume button stays while title shrinks to floor")
+                verify(title.width >= 80 - 0.5 && title.width < 220, "long title trims toward floor: " + title.width)
+                // switching to a short title at narrow width lets title fit without dropping volume
+                lay.width = 240; settle()
+                verify(!title.visible && vol.visible, "long title drops before volume button")
+                state.trackTitle = "Hi"; state.trackChannel = "A"
+                tryVerify(() => title.visible && vol.visible, 1000, "short title and volume both fit at narrow width")
+
+                // smooth resize enabled: changing title activates box glide
+                lay.width = 900; settle()
+                Theme.ts.barResize = "ease"; Theme.tsChanged()
+                state.trackTitle = "An Exceedingly Long Song Title That Keeps Going Well Past Any Bar"; state.trackChannel = "Artist"
+                tryVerify(() => lay.itemAt([]).animating, 500, "smooth resize animates hug width change")
+                tryCompare(title, "width", 220, 1500, "settles to maxW")
+                state.trackTitle = "Hi"; state.trackChannel = "A"
+                tryCompare(title, "width", shortW, 1500, "settles back to hugged short width")
+            } finally {
                 lay.destroy()
+                state.destroy()
+                if (savedResize === undefined) delete Theme.ts.barResize; else Theme.ts.barResize = savedResize
+                Theme.tsChanged()
+                g.PlayerState = was; if (!dl) delete g.Downloads
+            }
+        }
+        // Modern's bars narrowing from 4K's 1920 to the mini player's 320: the last part drawn keeps the
+        // bar's end, the volume key stands in for the slider exactly when the slider drops, and in the
+        // narrow transport-left variant the transport stays pinned at padLeft while the volume button
+        // never drops before the title.
+        function test_moderns_transport_holds_until_nothing_else_can_drop() {
+            const r = new XMLHttpRequest()
+            r.open("GET", Qt.resolvedUrl("../../src/qml/themes/modern/theme.json"), false)
+            r.send()
+            const bars = JSON.parse(r.responseText).bars
+            const g = Function("return this")()
+            const was = g.PlayerState, dl = g.Downloads, keep = { Library: g.Library, Queue: g.Queue, Settings: g.Settings }
+            g.PlayerState = Object.assign({}, was, { hasTrack: true, duration: 240, position: 30,
+                trackTitle: "An Exceedingly Long Song Title That Keeps Going Well Past Any Bar", trackChannel: "Artist", currentTrack: { id: "t" } })
+            if (!g.Downloads) g.Downloads = { prefix: () => "", mark: () => "" }
+            g.Library = libStub; g.Queue = { count: 12, currentIndex: 0 }; g.Settings = { cookieSource: "", uiGet: () => undefined }
+            try {
+                for (const id of ["modern-row", "modern-np", "modern-centre"]) {
+                    const doc = bars[id].doc
+                    const lay = flexC.createObject(scene, { width: 1920, height: doc.height, doc: doc })
+                    lay.finish(); settle()
+                    let prevSlider = false
+                    for (let w = 1920; w >= 320; w -= 16) {
+                        lay.width = w; lay.finish()
+                        tryVerify(() => lay.ready && !lay.itemAt([]).animating, 2000)
+                        wait(10)
+                        const activeDoc = lay.merged(lay.variant)
+                        const drawn = (i) => i >= 0 && lay.itemAt([i]).visible && lay.itemAt([i]).width > 0.5
+                        const slider = activeDoc.items.findIndex(d => d.type === "volume")
+                        const key = activeDoc.items.findIndex(d => d.id === "volume")
+                        const titleIdx = activeDoc.items.findIndex(d => d.type === "title")
+                        if (slider >= 0 && key >= 0) {
+                            verify(!(drawn(slider) && drawn(key)), id + " at " + w + ": the slider and its key together")
+                            if (prevSlider && !drawn(slider))
+                                verify(drawn(key), id + " at " + w + ": the slider dropped without its key")
+                        }
+                        if ((id !== "modern-centre" || w < 700) && titleIdx >= 0 && key >= 0 && !activeDoc.items[titleIdx].hidden && drawn(titleIdx))
+                            verify(drawn(slider) || drawn(key), id + " at " + w + ": volume stays while title is drawn")
+                        prevSlider = slider >= 0 && drawn(slider)
+                        let end = 0
+                        for (let i = 0; i < activeDoc.items.length; ++i) {
+                            const s = lay.itemAt([i])
+                            if (s && s.visible && s.width > 0.5) end = Math.max(end, s.x + s.width)
+                        }
+                        compare(Math.round(end), w - activeDoc.padRight, id + " at " + w + ": the end")
+                    }
+                    lay.destroy()
+                }
+            } finally {
+                g.PlayerState = was; if (!dl) delete g.Downloads
+                for (const k in keep) { if (keep[k] === undefined) delete g[k]; else g[k] = keep[k] }
+            }
+        }
+        // the brutalist bars, as shipped, from the narrowest window to 4K's 1920 and in the mini player:
+        // the seek bar at least 120 wide beside a queue of 120, an empty ruled cell 20 or more, every drawn cell clear of its neighbours and
+        // inside its box, the transport always, the queue in the window and the key back in the mini player.
+        // Each theme's own settings draw its words
+        function test_brutalist_bars_keep_a_usable_seek_bar() {
+            const g = Function("return this")()
+            const was = g.PlayerState, dl = g.Downloads, keep = { Library: g.Library, Queue: g.Queue, Settings: g.Settings }
+            g.PlayerState = Object.assign({}, was, { hasTrack: true, duration: 240, position: 30, isPlaying: true,
+                trackTitle: "An Exceedingly Long Song Title That Keeps Going Well Past Any Bar", trackChannel: "Artist", currentTrack: { id: "t" } })
+            if (!g.Downloads) g.Downloads = { prefix: () => "", mark: () => "" }
+            g.Library = libStub; g.Queue = { count: 120, currentIndex: 0 }; g.Settings = { cookieSource: "", uiGet: () => undefined, volume: 0.72 }
+            const tsWas = Object.assign({}, Theme.ts)
+            const strip = items => items.filter(c => c.mini !== true).map(c => c.items ? Object.assign({}, c, { items: strip(c.items) }) : c)
+            for (const theme of ["concrete", "concrete-raw", "signal", "raw", "raw-concrete"]) {
+                const r = new XMLHttpRequest()
+                r.open("GET", Qt.resolvedUrl("../../src/qml/themes/" + theme + "/theme.json"), false)
+                r.send()
+                const t = JSON.parse(r.responseText)
+                for (const k in t.settings) Theme.ts[k] = t.settings[k]
+                Theme.tsChanged()
+                for (const id of [t.settings.barMain, t.settings.barMini]) {
+                    const mini = id === t.settings.barMini && id !== t.settings.barMain
+                    const doc = JSON.parse(JSON.stringify(t.bars[id].doc))
+                    if (!mini) { doc.items = strip(doc.items); for (const v of doc.variants || []) v.items = strip(v.items) }
+                    const lay = flexC.createObject(scene, { width: 1920, height: doc.height, doc: doc })
+                    lay.finish(); settle()
+                    for (let w = 378; w <= 1920; w += 6) {
+                        lay.width = w; wait(20)
+                        // a variant's tree builds off the frame
+                        tryVerify(() => lay.itemAt([0]) && lay.itemAt([0]).visible, 2000)
+                        const at = theme + " " + id + " at " + w + ": "
+                        const drawn = []
+                        const go = (path) => {
+                            const s = lay.itemAt(path)
+                            if (!s || !s.visible || s.width <= 0.5) return
+                            // an empty ruled cell never thins to a double rule
+                            if (s.isBox && s.doc.look && !(s.doc.items || []).length) verify(s.width >= 20, at + "empty cell " + s.width)
+                            if (!s.isBox) { drawn.push({ s: s, t: s.doc.type + (s.doc.id ? ":" + s.doc.id : "") }); return }
+                            const kids = []
+                            for (let i = 0; lay.itemAt(path.concat([i])); ++i) {
+                                const k = lay.itemAt(path.concat([i]))
+                                if (k.visible && k.width > 0.5) kids.push(k)
+                                go(path.concat([i]))
+                            }
+                            for (const k of kids) {
+                                verify(k.x >= -0.5 && k.x + k.width <= s.width + 0.5, at + k.doc.type + " inside its box: " + k.x + "+" + k.width + " in " + s.width)
+                                for (const o of kids) if (o !== k && Math.abs(o.y - k.y) < 0.5)
+                                    verify(o.x >= k.x + k.width - 0.5 || o.x + o.width <= k.x + 0.5, at + k.doc.type + " clear of " + o.doc.type)
+                            }
+                        }
+                        for (let i = 0; lay.itemAt([i]); ++i) go([i])
+                        const seek = drawn.find(c => c.t === "scrub")
+                        verify(seek && seek.s.width >= 120, at + "seek bar " + (seek ? seek.s.width : "not drawn") + " " + drawn.map(c => c.t + "=" + Math.round(c.s.width)).join(" ") + " bar " + lay.width)
+                        for (const need of ["prev", "play", "next", mini ? "button:mini" : "button:queue"])
+                            verify(drawn.some(c => c.t === need), at + need + " drawn")
+                    }
+                    lay.destroy()
+                }
+                for (const k in Theme.ts) if (!(k in tsWas)) delete Theme.ts[k]
+                Object.assign(Theme.ts, tsWas); Theme.tsChanged()
             }
             g.PlayerState = was; if (!dl) delete g.Downloads
             for (const k in keep) { if (keep[k] === undefined) delete g[k]; else g[k] = keep[k] }
+        }
+        // a fit child marked `shrink` gives up what its run overflows by, each by its share of their lengths
+        function test_shrink_children_give_up_the_overflow() {
+            const lay = flexC.createObject(null, { width: 200, doc:
+                { dir: "down", gap: 0, height: 40, padLeft: 0, padRight: 0, items: [ { type: "panel", dir: "across", gap: 10, maxH: 20, items: [
+                    { type: "spacer", width: 150, shrink: true }, { type: "spacer", width: 50, shrink: true }, { type: "spacer", width: 30 } ] } ] } })
+            lay.finish(); settle()
+            // 150 + 50 + 30 + 2 gaps = 250 in 200: 50 over, 37.5 and 12.5 of it
+            compare(cell(lay, 0, 0).width, 112.5)
+            compare(cell(lay, 0, 1).width, 37.5)
+            compare(cell(lay, 0, 2).width, 30)
+            compare(cell(lay, 0, 2).x, 170)
+            lay.width = 400; wait(20)
+            compare(cell(lay, 0, 0).width, 150)
+            lay.destroy()
         }
         function test_flex_shares_the_leftover() {
             const lay = flexC.createObject(null, { width: 300, doc:

@@ -27,7 +27,7 @@ Column {
                 if (name === null) return
                 if (!String(name).trim().length) { trs.ed.dlg.error("Name is empty. Type a name."); return }
                 ThemeBackend.renameTint(t.id, String(name)) }) })
-            rows.push({ label: "Select places", act: () => trs.ed.showPlaces(t.roles) })
+            rows.push({ label: "Places…", act: () => trs.ed.openPlaces(t) })
             rows.push({ label: "Assign by picking…", act: () => {
                 ThemeEdit.pendingTint = String(t.id)
                 if (typeof PickBridge !== "undefined") PickBridge.active = true } })

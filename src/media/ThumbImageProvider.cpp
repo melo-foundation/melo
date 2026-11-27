@@ -6,6 +6,7 @@
 #include <QImageReader>
 #include <QNetworkAccessManager>
 #include <QNetworkDiskCache>
+#include <atomic>
 #include <QNetworkReply>
 #include <QNetworkRequest>
 #include <QQuickImageResponse>
@@ -75,10 +76,17 @@ public:
 
 public slots:
     void settle() { emit finished(); }
+    // A picture no longer wanted (a media filter moved on while it decoded): its fetch is
+    // dropped, or its decode and filter skipped; finished still comes, from onReply
+    void cancel() override {
+        cancelled_ = true;
+        if (reply_ && reply_->isRunning()) reply_->abort();
+    }
 
 private:
     void onReply() {
         reply_->deleteLater();
+        if (cancelled_) { error_ = QStringLiteral("cancelled"); emit finished(); return; }
         if (reply_->error() != QNetworkReply::NoError) {
             error_ = reply_->errorString();
             emit finished();
@@ -118,7 +126,7 @@ private:
         else if (tone_.startsWith(QLatin1Char('t')))
             img = ThumbImageProvider::tint(img, QColor(QLatin1Char('#') + tone_.mid(1, 6)).rgb(), QColor(QLatin1Char('#') + tone_.mid(7, 6)).rgb());
         image_ = img;
-        owner_->put(keyFor(url_, requested_, tone_), img);
+        owner_->put(keyFor(url_, requested_, tone_), img, tone_.startsWith(QLatin1Char('f')) ? url_ : QString());
         emit finished();
     }
 
@@ -129,6 +137,7 @@ private:
     QImage image_;
     QString error_;
     QNetworkReply* reply_ = nullptr;
+    std::atomic<bool> cancelled_{false};
 };
 
 }  // namespace
@@ -162,9 +171,27 @@ QImage ThumbImageProvider::take(const QString& key) const {
     return it.value();
 }
 
-void ThumbImageProvider::put(const QString& key, const QImage& img) {
+void ThumbImageProvider::put(const QString& key, const QImage& img, const QString& filteredOf) {
     if (img.isNull()) return;
     QMutexLocker lock(&mutex_);
+    // A picture under another media filter, or at another size under one, is superseded: a
+    // filter dragged through forty values, or a dotted card decoded at each width its grid
+    // passed through, leaves one frame. One an Image still shows stays.
+    if (!filteredOf.isEmpty()) {
+        const QString stem = filteredOf + QLatin1Char('|');
+        auto filtered = [&](const QString& k) {
+            qsizetype i = stem.size();
+            while (i < k.size() && (k[i].isDigit() || k[i] == QLatin1Char('x'))) ++i;
+            return i < k.size() && k[i] == QLatin1Char('f');
+        };
+        for (auto it = cache_.begin(); it != cache_.end();) {
+            if (it.key() != key && it.key().startsWith(stem) && filtered(it.key()) && it.value().isDetached()) {
+                bytes_ -= costOf(it.value());
+                lru_.removeOne(it.key());
+                it = cache_.erase(it);
+            } else ++it;
+        }
+    }
     if (cache_.contains(key)) {
         bytes_ -= costOf(cache_.value(key));
         lru_.removeOne(key);

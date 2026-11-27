@@ -118,17 +118,13 @@ Rectangle {
         }
     }
 
-    InkText {
-        readonly property string themeScope: "title.name"
-        readonly property string themeLabel: "Window title"
-        anchors.verticalCenter: parent.verticalCenter
-        anchors.verticalCenterOffset: (Theme.mainInset("title", "top") - Theme.mainInset("title", "bottom")) / 2
-        anchors.left: parent.left
-        anchors.leftMargin: Theme.mainInset("title", "left") + titleBar.cutLeft
+    HeadingWords {
+        anchors.fill: parent
+        scopeName: "title.name"; label: "Window title"
+        centreOffset: (Theme.mainInset("title", "top") - Theme.mainInset("title", "bottom")) / 2
+        leftMargin: Theme.mainInset("title", "left") + titleBar.cutLeft
+        room: tbRow.x - leftMargin
         text: "melo"
-        ink: "textOnTitle"
-        step: Theme.typeOn ? "windowTitle@" + Theme.titleFontSize : ""
-        font { pixelSize: Theme.fs(Theme.titleFontSize, "windowTitle"); family: Theme.fontFamily; weight: Theme.fw(Theme.titleWeight, "windowTitle@" + Theme.titleFontSize) }
     }
 
     // where the buttons start, for what sits beside them (the click-through lock)
@@ -175,7 +171,10 @@ Rectangle {
             // As wide as its face when it has one, so the gap between two is
             // the theme's buttonGap and nothing else; bare, the 26 hit box; a word, its word
             readonly property real ownW: words ? (wordKey.item ? (wordKey.item as TextKey).implicitWidth : 0) : look === "button" ? Theme.titleBtn : Theme.ctl(26)
-            width: titleBar.grid ? Theme.gridRule + (words ? ownW + 2 * titleBar.cellPad : Math.max(ownW, titleBar.height + Theme.ctl(6))) : ownW
+            // a window key on one of the theme's edge columns: that pitch, its rule on the column's line
+            readonly property int edgeIndex: glyph === "close" ? 0 : glyph === "maximize" || glyph === "restore" ? 1 : glyph === "minimize" ? 2 : -1
+            readonly property real edgeW: Theme.edgeColumn(edgeIndex)
+            width: titleBar.grid ? (edgeW > 0 ? edgeW : Theme.gridRule + (words ? ownW + 2 * titleBar.cellPad : Math.max(ownW, titleBar.height + Theme.ctl(6)))) : ownW
             height: titleBar.grid ? tbRow.height : look === "button" && Number(Theme.ts.titleButtonSize) > 0 ? Theme.titleBtn : Theme.ctl(20)
             // a cell: its rule, and its face under the pointer, held or on
             CellRule {}
@@ -220,6 +219,8 @@ Rectangle {
                 visible: !tb.words
                 anchors.centerIn: parent
                 anchors.horizontalCenterOffset: titleBar.grid ? Theme.gridRule / 2 : 0
+                // a cell is its rule plus an even interior: rounding the odd whole put the key half a px right
+                anchors.alignWhenCentered: !titleBar.grid
                 name: tb.glyph; size: Theme.glyph(13)
                 // on: the words' ink on an active face, the highlight alone when bare
                 ink: tb.active ? (tb.look === "button" ? "titleGlyphActive" : "highlight")
@@ -240,6 +241,8 @@ Rectangle {
                 active: tb.words
                 anchors.centerIn: parent
                 anchors.horizontalCenterOffset: titleBar.grid ? Theme.gridRule / 2 : 0
+                // a cell is its rule plus an even interior: rounding the odd whole put the key half a px right
+                anchors.alignWhenCentered: !titleBar.grid
                 sourceComponent: TextKey {
                     word: tb.glyph === "minimize" ? Theme.windowWord("minimize", qsTr("minimise"))
                         : tb.glyph === "maximize" ? Theme.windowWord("maximize", qsTr("maximise"))

@@ -268,12 +268,11 @@ Rectangle {
         }
 
         function test_no_field_for_rectangles_or_pattern_only_fills() {
-            const cache = findChild(fill, "edgeFieldCache")
-            verify(cache.active)
+            verify(fill.edgePart !== null)
             fill.kind = "opal"
-            tryCompare(cache, "active", false)
+            tryVerify(() => fill.edgePart === null)
             fill.kind = "bevel"; fill.mask = null
-            tryCompare(cache, "active", false)
+            tryVerify(() => fill.edgePart === null)
             // An analytic rectangle and a full rectangular mask agree away
             // from subpixel coverage. Both include all four texture bounds.
             const analytic = picture()

@@ -20,7 +20,8 @@ Item {
     readonly property real lineH: title.lineHeightMode === Text.FixedHeight ? Math.min(title.lineHeight, title.height) : title.height
     // the cells at the right span the box from its top rule through its bottom one
     readonly property real cellH: height + (grid ? rule : 0)
-    implicitHeight: (grid ? rule : 0) + air + lineH + air
+    // fit "caps": the box's inside is the capitals' height, no air
+    implicitHeight: (grid ? rule : 0) + (title.caps ? title.capH : air + lineH + air)
     height: implicitHeight
 
     Rectangle {
@@ -30,25 +31,23 @@ Item {
         width: parent.width + 2 * box.out; height: parent.height + (box.grid ? box.rule : 0)
         color: "transparent"; border.width: box.rule; border.color: Theme.roleColour(Theme.scoped("border", box))
     }
-    InkText {
+    TitleWords {
         id: title
         objectName: "pageTitle"
-        // drawn by the font engine: a distance-field glyph this large shifts a few steps from run to run
-        renderType: Text.NativeRendering
         x: Theme.inset("pageHeader", "left") + (box.grid ? box.rule : 0)
-        y: (box.grid ? box.rule : 0) + box.air - Math.round((height - box.lineH) / 2)
-        width: Math.min(implicitWidth, Math.max(0, endRow.x - x - Theme.gap(10) - (countText.visible ? countText.implicitWidth + Theme.gap(10) : 0)))
+        y: caps ? (box.grid ? box.rule : 0) - capTop : (box.grid ? box.rule : 0) + box.air - Math.round((height - box.lineH) / 2)
+        readonly property real room: Math.max(0, endRow.x - x - Theme.gap(10) - (countText.visible ? countText.implicitWidth + Theme.gap(10) : 0))
+        availW: room
+        width: Math.min(wordsW, room)
         elide: Text.ElideRight
         text: box.text
-        ink: "text"
-        step: Theme.typeOn ? "pageTitle@20" : ""
-        font { pixelSize: Theme.fs(20, "pageTitle"); weight: Theme.fw(Theme.weightBold, "pageTitle@20"); family: Theme.fontFamily }
     }
     InkText {
         id: countText
         readonly property string themeScope: box.countScope
         readonly property string themeLabel: "Count"
-        visible: box.count.length > 0
+        // in the grid the count is a cell at the box's end
+        visible: box.count.length > 0 && !box.grid
         x: title.x + title.width + Theme.gap(10)
         y: title.y + title.baselineOffset - baselineOffset
         text: box.count
@@ -63,5 +62,24 @@ Item {
         y: box.grid ? 0 : Math.round((box.height - height) / 2)
         height: box.grid ? box.cellH : implicitHeight
         spacing: box.grid ? -box.rule : Theme.gap(6)
+        // the count as a cell of the grid, in the label step, before the page's own cells
+        Surface {
+            objectName: "pageCount"
+            readonly property string themeScope: box.countScope
+            readonly property string themeLabel: "Count"
+            visible: box.grid && box.count.length > 0
+            width: visible ? countCell.implicitWidth + 2 * Theme.ctl(12) + 2 * box.rule : 0
+            height: box.cellH
+            borderWidth: visible ? box.rule : 0
+            borderRole: "border"
+            InkText {
+                id: countCell
+                anchors.centerIn: parent
+                text: box.count
+                ink: "textDim"
+                step: Theme.typeOn ? "label@11" : ""
+                font { pixelSize: Theme.fs(11, "label"); family: Theme.fontFamily; weight: Theme.fw(Font.Normal, "label@11") }
+            }
+        }
     }
 }

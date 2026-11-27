@@ -30,6 +30,8 @@ ARow {
     }
     // `sides`: a key whose number stands for each of these fields (tabPad: 6 is left and right 6)
     function spread(o) {
+        // `whole`: a string standing for every field is that field of an object (glyphStyle's "heavy")
+        if (typeof o === "string" && spec.whole) { const out = {}; out[spec.whole] = o; return out }
         if (typeof o !== "number" || !spec.sides) return o
         const out = {}
         for (const s of spec.sides) out[s] = o

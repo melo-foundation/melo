@@ -45,9 +45,8 @@ Text {
         return k === ink && Theme[ink] !== undefined ? Theme[ink] : Theme.inkColour(k)
     }
     color: twin ? "transparent" : resolved
-    // Qt's 1px style would draw in styleColor regardless of a transparent
-    // fill, and would stack under a real halo
-    Binding { target: root; property: "style"; value: Text.Normal; when: root.twin || root.haloOn }
+    // No InkText sets `style`: Qt's 1px style would draw in styleColor regardless of a
+    // transparent fill, and would stack under a real halo.
 
     // Nothing is built for a hidden label (`visible` reads through the parent chain).
     // The plain Text is transparent whenever there is a twin, so a label coming back

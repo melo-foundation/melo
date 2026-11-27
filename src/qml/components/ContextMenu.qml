@@ -39,8 +39,8 @@ Item {
     property var extraAct: null
     function menuItemCount() { return menuRepeater.count }
     readonly property real rowH: Theme.menuRow(28)
-    // headerGrid: a group's break is one more rule, solid, beside the row rule above it
-    function ruleH(a) { return a.rule === true ? (Theme.headerGrid ? Theme.gridRule : Theme.gap(5)) : 0 }
+    // headerGrid: a group's break is the one full-weight rule under the row above it, flush, no gap
+    function ruleH(a) { return a.rule === true && !Theme.headerGrid ? Theme.gap(5) : 0 }
     // the height from the list: a Column's is 0 until its next polish, after the window is shown
     readonly property real listH: {
         let h = 0

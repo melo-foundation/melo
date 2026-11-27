@@ -24,9 +24,9 @@ QQC.ScrollBar {
     y: scroller ? scroller.y : 0
     height: scroller ? scroller.height : implicitHeight
     // AsNeeded: hidden while the content fits, rail and all
-    // a block is a column of the page's grid: always there
+    // a block is a column of a main-window page's grid: always there; elsewhere while there is somewhere to go
     visible: (!scroller || scroller.visible) && policy !== QQC.ScrollBar.AlwaysOff
-             && (policy === QQC.ScrollBar.AlwaysOn || block || size < 1)
+             && (policy === QQC.ScrollBar.AlwaysOn || (block && mainWindow) || size < 1)
     // a block is a slider of square ends at scrollbarWidth (6 unset), its column the gutter
     readonly property bool block: Theme.scrollbars === "block"
     readonly property bool slider: Theme.scrollbars === "slider" || block

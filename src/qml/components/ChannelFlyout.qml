@@ -109,7 +109,10 @@ Window {
         role: "menu"
         borderWidth: 1
         borderRole: "border"
-        implicitHeight: col.implicitHeight + 8
+        // headerGrid: a menu of the grid: rows ruled apart, butting the frame, in the menu's words
+        readonly property bool grid: Theme.headerGrid
+        readonly property string themeScope: grid ? "menu" : ""
+        implicitHeight: col.implicitHeight + (grid ? 0 : 8)
 
         Item {
             id: keys
@@ -124,8 +127,8 @@ Window {
 
         Column {
             id: col
-            x: 4; y: 4
-            width: parent.width - 8
+            x: box.grid ? 0 : 4; y: box.grid ? 0 : 4
+            width: parent.width - (box.grid ? 0 : 8)
             Repeater {
                 id: rows
                 model: pop.creators
@@ -136,7 +139,9 @@ Window {
                     required property int index
                     readonly property bool on: pop.subscribed(modelData)
                     readonly property bool lit: rowMa.containsMouse || subBtn.hovered || pop.current === index
-                    width: col.width; height: Theme.sp(32)
+                    width: col.width; height: Theme.sp(32) + (box.grid && index < pop.creators.length - 1 ? Theme.gridRule : 0)
+                    Rectangle { visible: box.grid && row.index < pop.creators.length - 1; z: 1
+                                anchors.bottom: parent.bottom; width: parent.width; height: Theme.gridRule; color: Theme.menuRule }
                     radius: (Theme.radii.menuItem < 0 ? height / 2 : Theme.radii.menuItem)
                     role: lit ? "hover" : ""
                     borderWidth: Theme.stateEdges ? 1 : 0
@@ -150,14 +155,17 @@ Window {
                         text: row.modelData.name
                         elide: Text.ElideRight
                         ink: row.lit ? "textOnHover" : "text"
-                        font { pixelSize: Theme.fs(12); family: Theme.fontFamily }
+                        step: box.grid && Theme.typeOn ? "label@12" : ""
+                        font { pixelSize: Theme.fs(12, box.grid ? "label" : ""); family: Theme.fontFamily
+                               weight: box.grid ? Theme.fw(Font.Normal, "label@12") : Font.Normal }
                     }
                     PushButton {
                         id: subBtn
                         objectName: "channelSubscribe"
                         visible: !!pop.store
-                        anchors { right: parent.right; rightMargin: Theme.gap(6); verticalCenter: parent.verticalCenter }
-                        height: Math.min(Theme.btnH, row.height - 6)
+                        // in the grid a cell of its row, from rule to rule, on the frame
+                        anchors { right: parent.right; rightMargin: box.grid ? 0 : Theme.gap(6); verticalCenter: parent.verticalCenter }
+                        height: box.grid ? row.height : Math.min(Theme.btnH, row.height - 6)
                         label: row.on ? "Subscribed" : "Subscribe"
                         pad: 24   // room for a theme's on-lamp beside the word
                         accent: !row.on

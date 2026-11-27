@@ -17,7 +17,8 @@ GroundPicture {
     visible: open
     Image {   // under the video, for stills and the first beat
         anchors.fill: parent
-        source: GridUi.tone(wv.poster)
+        source: GridUi.tone(wv.poster, visible, parent); retainWhileLoading: GridUi.retain; smooth: !GridUi.cellPictures
+        sourceSize: GridUi.cellPictures ? GridUi.decodeSize(width, height, Screen.devicePixelRatio, -1) : Qt.size(-1, -1)
         fillMode: Image.PreserveAspectCrop
         asynchronous: true
         opacity: 1 - video.fade

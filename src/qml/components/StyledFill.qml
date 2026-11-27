@@ -183,7 +183,7 @@ Item {
     // this item's scale there, written to the rung only when either moves.
     function updateGrid() {
         const w = root.Window.window
-        const chain = chainLoad.item as Item
+        const chain = chainPart
         if (!w || !chain || width <= 0) return
         const p = mapToItem(null, 0, 0), q = mapToItem(null, width, 0)
         const s = (q.x - p.x) / width
@@ -203,23 +203,19 @@ Item {
     // a stack that has just asked for the content mapping has never had one:
     // scrolling no longer re-maps, so nothing else would fill it in
     onStackNeedsChanged: { GridBus.track(root, (stackNeeds & 2) !== 0); updateOrigin() }
-    Component.onCompleted: { scroller = findScroller(); updateOrigin(); Qt.callLater(rebindField)
-                             if (stackNeeds & 2) GridBus.track(root, true) }
-    Window.onWindowChanged: { scroller = findScroller(); updateOrigin(); Qt.callLater(rebindField) }
+    Component.onCompleted: { scroller = findScroller(); blank = Theme.blankFor(Window.window); updateOrigin(); Qt.callLater(rebindField)
+                             if (stackNeeds & 2) GridBus.track(root, true)
+                             FollowBus.shown(root, ticked) }
+    Window.onWindowChanged: { scroller = findScroller(); blank = Theme.blankFor(Window.window); updateOrigin(); Qt.callLater(rebindField) }
     // REQUIRED, not housekeeping: a queued fill that is destroyed without
     // forget() leaves a dead QObject in FollowBus.pending, and the next flush
     // throws on it. Delegates are destroyed mid-scroll, so this fires.
     Component.onDestruction: { if (heldField.length > 0 && fieldCache) fieldCache.release(heldField)
                                if (stackNeeds & 2) GridBus.track(root, false)
-                               if (root.frameHook) FollowBus.forget(root) }
+                               FollowBus.leave(root) }
     // Refreshed on Theme's slow tick, not per frame: per-frame mapToItem for several
     // hundred fills is most of a core while idle. A moving label carries its pattern
-    // briefly, then re-aligns.
-    Connections {
-        target: Theme
-        enabled: root.visible && !root.local
-        function onSlowTickChanged() { root.updateOrigin() }
-    }
+    // briefly, then re-aligns. FollowBus holds the one connection for every fill.
     // Except while scrolling, where the slow tick would let the pattern ride along
     // for up to 300ms and then snap back, every card at once. An item in a Flickable
     // moves exactly when its content does, so that is what is followed; only a moving
@@ -240,8 +236,8 @@ Item {
     // Without FrameClock (qmltestrunner) the fill would never flush, so it writes per
     // event instead (tst_scrollfills). Known limit: a hook that exists but stays
     // silent for one window is not covered.
-    // Only the scroller Connections below is gated on `visible`: a fill hidden after
-    // it is queued is still flushed, so its offset cannot go stale while hidden.
+    // Only following the scroller is gated on `visible`: a fill hidden after it is
+    // queued is still flushed, so its offset cannot go stale while hidden.
     readonly property bool frameHook: typeof FrameClock !== "undefined" && FrameClock !== null
     property bool followDirty: false
     function markFollow() {
@@ -250,15 +246,18 @@ Item {
         // calls followContent() on whatever is queued when the frame syncs.
         FollowBus.mark(root)
     }
-    Connections {
-        target: root.visible && !root.local ? root.scroller : null
-        function onContentXChanged() { root.markFollow() }
-        function onContentYChanged() { root.markFollow() }
-    }
-    // what a layer binds when there is nothing to bind: every declared
-    // sampler needs a texture, and the field only exists for some stacks
-    readonly property Item blank: blankTex
-    readonly property Item field: sharedField ? sharedField : edgeField.item
+    // the scroller this fill follows while it is shown; FollowBus holds the connection
+    readonly property Item following: ticked ? scroller : null
+    // shown and window-anchored: what the slow tick re-maps
+    readonly property bool ticked: visible && !local
+    onTickedChanged: FollowBus.shown(root, ticked)
+    property Item followed: null
+    onFollowingChanged: if (following) FollowBus.follow(root, following); else FollowBus.unfollow(root)
+    // What a layer binds when there is nothing to bind: every declared sampler needs a
+    // texture, and the field only exists for some stacks. The window's one white pixel,
+    // set with the window: as a binding it loops through the cache it creates.
+    property Item blank: null
+    readonly property Item field: sharedField ? sharedField : edgePart
     // how far in the field is measured: 32, or as far as a layer's contour
     // reaches — a stack pays for the deeper scan only when it asks
     readonly property real fieldReach: Theme.fieldReach(stack)
@@ -316,25 +315,29 @@ Item {
     // deferred: the mask's own key walks there through the corner radii.
     onFieldKeyChanged: Qt.callLater(rebindField)
     // a texture to bind when there is no mask: every declared sampler binds
-    Item { width: 0; height: 0; clip: true
-           // One texture for the app: an Image is a texture provider on its
-           // own, and the scene graph keeps one copy per source per window, so
-           // every fill in melo naming Theme.blankTex shares a single white
-           // pixel.
-           Image { id: blankTex; source: Theme.blankTex }
-           Loader {
-               id: edgeField
-               objectName: "edgeFieldCache"
-               width: root.width; height: root.height
-               // Only with a size: a sizeless layer is an empty render target the scene graph
-               // still grabs during preprocess, inside the running pass. Not when `fieldKey`
-               // names a shape the window's cache already holds.
-               active: root.wantsField && root.mask !== null
-                       && root.width > 0 && root.height > 0
-                       && root.fieldKey.length === 0
-               sourceComponent: EdgeField { mask: root.mask; reach: root.fieldReach
-                                            coarse: root.fieldCoarse; density: root.fieldDensity }
-           }
+    // Only with a size: a sizeless layer is an empty render target the scene graph
+    // still grabs during preprocess, inside the running pass. Not when `fieldKey`
+    // names a shape the window's cache already holds.
+    readonly property bool edgeWanted: wantsField && mask !== null && width > 0 && height > 0
+                                       && fieldKey.length === 0
+    property Item edgePart: null
+    onEdgeWantedChanged: {
+        if (edgeWanted && !edgePart) {
+            const e = make("EdgeField.qml", clipBox, { objectName: "edgeFieldCache" })
+            if (!e) return
+            e.width = Qt.binding(() => root.width); e.height = Qt.binding(() => root.height)
+            e.mask = Qt.binding(() => root.mask); e.reach = Qt.binding(() => root.fieldReach)
+            e.coarse = Qt.binding(() => root.fieldCoarse); e.density = Qt.binding(() => root.fieldDensity)
+            edgePart = e
+        } else if (!edgeWanted && edgePart) {
+            edgePart.visible = false
+            edgePart.destroy()
+            edgePart = null
+        }
+    }
+    // the pictures, for the side paths
+    readonly property alias pics: pictures
+    Item { id: clipBox; width: 0; height: 0; clip: true
            // The picture for an image layer, at most 1024 wide; none without one. Bound
            // straight to the sampler, the Image's texture is the scene graph's one copy per
            // source per window; a layer would be a private copy per fill. Tiling is fract()
@@ -423,146 +426,24 @@ Item {
             opacity: Theme.layerAlpha(modelData)
         }
     }
-    // The two side paths, built only where taken: an empty Repeater is still an
-    // object per fill, and the plain path (most entries) needs neither.
-    Loader {
-        anchors.fill: parent
-        active: (root.hasBlend && !root.chained) || root.hasAdaptive
-        sourceComponent: Item {
-            anchors.fill: parent
-            // Blended layers: each meets the layers under it through a BlendRect hardware
-            // mode; the bottom layer's mode is the entry's, applied by BlendSurface. Each is a
-            // second copy rendered in the zero-sized clip, since a hidden source hands over an
-            // empty texture (see BlendItem).
-            Repeater {
-                model: root.hasBlend && !root.chained ? root.stack.length : 0
-                Loader {
-                    id: bLoad
-                    required property int index
-                    readonly property var modelData: root.stack[index]
-                    anchors.fill: parent
-                    z: index
-                    active: index > 0 && index >= root.firstDrawn
-                            && String(modelData.blend || "").length > 0
-                    source: "BlendLayer.qml"
-                    // By ID, not `parent`: a Binding is not an Item and has no
-                    // parent to resolve names through.
-                    Binding {
-                        target: bLoad.item; property: "host"; value: root; when: bLoad.item !== null
-                    }
-                    Binding {
-                        target: bLoad.item; property: "entry"; value: bLoad.modelData; when: bLoad.item !== null
-                    }
-                    Binding {
-                        target: bLoad.item; property: "picture"; when: bLoad.item !== null
-                        value: pictures.built >= 0 && pictures.count > bLoad.index ? pictures.itemAt(bLoad.index) : null
-                    }
-                    Binding {
-                        target: bLoad.item; property: "mode"; when: bLoad.item !== null
-                        value: String(bLoad.modelData.blend || "normal")
-                    }
-                }
-            }
-            // The adaptive layers, which read the backdrop instead of
-            // generating a pattern. Nothing is built for a stack that has none,
-            // which is every entry that is not one — and every caller that
-            // hands over no `layers`.
-            Repeater {
-                model: root.hasAdaptive ? root.stack.length : 0
-                HueLum {
-                    required property int index
-                    readonly property var modelData: root.stack[index]
-                    anchors.fill: parent
-                    z: index
-                    visible: index >= root.firstDrawn && Theme.sourceOf(modelData) === "adaptive"
-                    backdrop: visible ? root.backdrop : null
-                    mask: root.mask
-                    readonly property vector4d amt: Theme.adaptiveOf(modelData)
-                    hue: amt.x; lum: amt.y; sat: amt.z
-                    opacity: amt.w * (modelData.opacity !== undefined ? modelData.opacity : 1)
-                             * Theme.colorOf(modelData, "#ffffff").a
-                }
-            }
-        }
+    // The side paths, built only where taken, as a Loader would: most stacks take neither.
+    // FillSide holds the blended and adaptive layers, FillChain the chain.
+    readonly property bool sideWanted: (hasBlend && !chained) || hasAdaptive
+    property Item sidePart: null
+    onSideWantedChanged: sidePart = syncPart(sideWanted, sidePart, "FillSide.qml", 0)
+    // over the side paths whichever is built first; a chained stack has no FillLayers here
+    property Item chainPart: null
+    onChainedChanged: chainPart = syncPart(chained, chainPart, "FillChain.qml", 0.5)
+    // Made in this fill's context, not Parts': a part outlives the fill by a moment, and
+    // its bindings must die with the fill's context rather than run on a null fill.
+    function make(file, parent, props) {
+        const c = Qt.createComponent(file)
+        if (c.status === Component.Error) console.warn("StyledFill:", c.errorString())
+        return c.status === Component.Ready ? c.createObject(parent, props) : null
     }
-    // The chain: each layer rendered to a texture and composited onto the one below;
-    // only the last rung draws on screen. Rungs live in the zero-sized clip, since an
-    // undrawn source hands over an empty texture. Not built without a chain (four
-    // objects per fill that most entries never use).
-    Loader {
-        id: chainLoad
-        anchors.fill: parent
-        active: root.chained
-        sourceComponent: Item {
-            anchors.fill: parent
-            Item {
-                width: 0; height: 0; clip: true
-                Repeater {
-                    id: chainFills
-                    model: root.stack.length
-                    FillLayer {
-                        required property int index
-                        width: root.width; height: root.height
-                        host: root
-                        pictureScale: root.pictureScale
-                        modelData: root.stack[index]
-                        picture: lImage && pictures.built >= 0 && pictures.count > index ? pictures.itemAt(index) : null
-                        // a filter has nothing of its own to render: no texture
-                        readonly property bool isFilter: Theme.isFilter(lKind)
-                        visible: !isFilter
-                        layer.enabled: !isFilter
-                    }
-                }
-                Repeater {
-                    id: chainSteps
-                    model: root.stack.length
-                    BlendStep {
-                        required property int index
-                        readonly property var lay: root.stack[index]
-                        readonly property string lKind: Theme.sourceOf(lay)
-                        width: root.width; height: root.height
-                        blank: blankTex
-                        // the rung under this one — or, for the first rung above
-                        // the bottom layer, that layer's own texture in place of
-                        // a rung
-                        below: index === 0 ? null
-                             : index === 1 && root.bottomIsTexture
-                               ? (chainFills.count > 0 ? chainFills.itemAt(0) : null)
-                               : (chainSteps.count > index ? chainSteps.itemAt(index - 1) : null)
-                        // Null while the layer has no texture: a delegate that becomes a
-                        // filter, or stops being one, only toggles layer.enabled, and a
-                        // ShaderEffect holding the same item keeps sampling its old texture.
-                        above: chainFills.count > index && chainFills.itemAt(index).layer.enabled
-                               ? chainFills.itemAt(index) : null
-                        // ...and then rung 0 is nothing at all: no target, no draw
-                        readonly property bool spare: index === 0 && root.bottomIsTexture
-                        visible: !spare
-                        mode: Theme.blendIndex(lay.blend)
-                        amount: Theme.layerAlpha(lay)
-                        // ...or a filter of what is under it, within its mask
-                        filter: Theme.filterIndex(lKind)
-                        maskItem: root.mask
-                        field: root.field
-                        msk: Qt.vector4d(Math.max(0, Theme.maskModes.indexOf(String(lay.mask))),
-                                         lay.maskDist !== undefined ? lay.maskDist : 3,
-                                         lay.phase !== undefined ? lay.phase : 0, root.fieldReach)
-                        par2: Theme.filterPars(lKind, lay)[0]
-                        par3: Theme.filterPars(lKind, lay)[1]
-                        layer.enabled: !spare
-                    }
-                }
-            }
-            // ...and the last rung, put on screen. A composite with nothing
-            // under it is a plain draw, so this is the same shader rather than
-            // another one.
-            BlendStep {
-                anchors.fill: parent
-                visible: chainSteps.count === root.stack.length
-                blank: blankTex
-                below: null
-                above: chainSteps.count > 0 ? chainSteps.itemAt(chainSteps.count - 1) : null
-                mode: 0
-            }
-        }
+    function syncPart(wanted, part, file, z) {
+        if (wanted && !part) return make(file, root, { fill: root, z: z })
+        if (!wanted && part) { part.visible = false; part.destroy(); return null }
+        return part
     }
 }

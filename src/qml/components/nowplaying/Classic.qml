@@ -68,7 +68,8 @@ Item {
             visible: pane.coverVisible
             Image {
                 anchors.fill: parent
-                source: pane.np ? GridUi.tone(pane.np.art) : ""
+                source: pane.np ? GridUi.tone(pane.np.art, visible, parent) : ""; retainWhileLoading: GridUi.retain; smooth: !GridUi.cellPictures
+                sourceSize: GridUi.cellPictures ? GridUi.decodeSize(width, height, Screen.devicePixelRatio, -1) : Qt.size(-1, -1)
                 fillMode: Image.PreserveAspectCrop
                 asynchronous: true
                 onStatusChanged: if (status === Image.Ready || status === Image.Error)
@@ -115,8 +116,10 @@ Item {
                 horizontalAlignment: Text.AlignHCenter
                 visible: !pane.np || !pane.np.vid
                 text: "Nothing playing"
-                ink: "textFaint"
-                font { pixelSize: Theme.fs(12); family: Theme.fontFamily; weight: Theme.weightBase }
+                ink: Theme.emptyInk.length ? Theme.emptyInk : "textFaint"
+                step: Theme.stepSet("placeholder") ? "placeholder@12" : ""
+                font { pixelSize: Theme.stepSet("placeholder") ? Theme.fs(12, "placeholder") : Theme.fs(12); family: Theme.fontFamily
+                       weight: Theme.stepSet("placeholder") ? Theme.fw(Theme.weightBase, "placeholder@12") : Theme.weightBase }
             }
         }
     }

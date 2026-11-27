@@ -11,9 +11,10 @@ Skeleton {
     Image {
         id: thumbImg
         anchors.fill: parent
-        source: GridUi.tone(PlayerState.trackThumbnail)
+        source: GridUi.tone(PlayerState.trackThumbnail, visible, parent); retainWhileLoading: GridUi.retain; smooth: !GridUi.cellPictures
+        sourceSize: GridUi.cellPictures ? GridUi.decodeSize(width, height, Screen.devicePixelRatio, -1) : Qt.size(-1, -1)
         fillMode: Image.PreserveAspectCrop
-        opacity: status === Image.Ready ? 1 : 0
+        opacity: status === Image.Ready || GridUi.held(status, implicitWidth) ? 1 : 0
         Behavior on opacity { enabled: Theme.fades; NumberAnimation { duration: Theme.motionFast; easing.type: Theme.motionEase; easing.bezierCurve: Theme.motionBezier } }
         asynchronous: true
     }

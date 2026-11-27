@@ -167,10 +167,17 @@ Item {
             Theme.ts.borderTitle = data.inTitle
             Theme.tsChanged()
             open(480, 520, 1, "raster")
+            // the words the title bar shows: inside its heading (HeadingWords), the shown text
             const heading = (w) => {
-                const kids = w.titleBarItem.children
-                for (let i = 0; i < kids.length; ++i) if (kids[i].text === w.heading) return kids[i]
-                return null
+                const find = (it) => {
+                    for (const k of it.children) {
+                        if (k.text === w.heading && k.font !== undefined && k.visible) return k
+                        const inner = k.text === w.heading ? find(k) : null
+                        if (inner) return inner
+                    }
+                    return null
+                }
+                return find(w.titleBarItem)
             }
             const at = (it) => it.mapToItem(null, 0, 0)
             const ph = heading(picker)
@@ -269,6 +276,93 @@ Item {
             picker.open("#00ff00", ({ commit: v => committed = v }))
             wait(30)
             verify(picker.sourceModes.indexOf("colour") >= 0, "the next open offers everything again")
+        }
+
+        // a tint's ends are its options: in the fill cog, each picked in a colour picker of its own
+        // a tint's ends are its options, in the window's own column; selecting one puts the
+        // window's own colour controls on it, with no window of its own
+        function test_a_tints_ends_are_edited_in_the_window() {
+            const seen = []
+            picker.open({ layers: [{ source: "tint", params: { dark: "accent" } }] },
+                        ({ filters: true, preview: v => seen.push(v), commit: v => committed = v }))
+            wait(30)
+            compare(picker.title, "melo filter")
+            compare(picker.heading, "Filter")
+            verify(!part("pickerFillSettings").visible, "a filter's options are in the window, not a cog")
+            verify(!part("saturationValue").visible, "no colour on the wheel until one is chosen")
+            const body = part("pickerFilterOptions"), dark = findChild(body, "tintEnd_dark"), light = findChild(body, "tintEnd_light")
+            verify(dark && light)
+            compare(dark.color, Theme.roleColour("accent"))
+            compare(light.color, Theme.roleColour("window"), "an unset end is its default role")
+            reveal(light)
+            mouseClick(light)
+            compare(picker.endEdit.name, "light")
+            verify(part("saturationValue").visible, "the wheel is on the end")
+            compare(picker.layerRole, "window", "it starts on the end's role")
+            verify(part("fromRole").visible, "the role control is the window's own")
+            verify(part("pickerSource").visible, "and so is the row it sits in")
+            picker.followRole("text")
+            tryVerify(() => { const v = seen.length ? seen[seen.length - 1] : null
+                              return v !== null && v.params && v.params.light === "text" }, 1000,
+                      "the stack previews the end as it moves")
+            compare(light.color, Theme.roleColour("text"))
+            picker.loadOnWheel(Qt.color("#336699")); picker.fromLever()
+            compare(picker.tintEnd("light"), "#336699", "a colour of its own once the wheel moves off the role")
+            mouseClick(part("pickerAccept"))
+            compare(committed.params.light, "#336699")
+            compare(committed.params.dark, "accent")
+            verify(committed.colour === undefined || Theme.isFilter(Theme.sourceOf(committed)), "still a filter")
+            compare(committed.kind, undefined, "the end's role is not the layer's")
+        }
+        // a palette's colours: the same, one swatch at a time
+        function test_a_palettes_colours_are_edited_in_the_window() {
+            picker.open({ layers: [{ source: "palette", params: { count: 3 } }] },
+                        ({ filters: true, commit: v => committed = v }))
+            wait(30)
+            verify(Theme.filterNames.indexOf("palette") >= 0)
+            verify(!part("pickerFillSettings").visible)
+            const body = part("pickerFilterOptions")
+            verify(body.visible)
+            verify(findChild(body, "fillOption_count"))
+            verify(findChild(body, "fillOption_dither"))
+            const ramp = Theme.paletteColours({ count: 3 })
+            compare(ramp.length, 3)
+            compare(ramp[0], Theme.roleColour("text"), "the ramp starts on Ink")
+            compare(ramp[2], Theme.roleColour("window"), "and ends on Paper")
+            const mid = findChild(body, "palColour_1")
+            verify(mid && !findChild(body, "palColour_3"))
+            compare(mid.color, ramp[1])
+            waitForRendering(mid)
+            reveal(mid)
+            mouseClick(mid)
+            compare(picker.endEdit.name, "pal"); compare(picker.endEdit.index, 1)
+            verify(mid.editing, "the swatch being edited is marked")
+            picker.followRole("accent")
+            tryCompare(mid, "color", Theme.roleColour("accent"))
+            mouseClick(part("pickerAccept"))
+            compare(committed.params.pal.length, 2)
+            compare(committed.params.pal[0], null, "the first stays on the ramp")
+            compare(committed.params.pal[1], "accent")
+            // the code carries them
+            const back = Theme.codeToEntry(Theme.entryToCode(committed))
+            compare(back.params.pal[1], "accent")
+            compare(back.params.count, 3)
+        }
+        // posterize to chosen colours and dither to them share the palette's swatches
+        function test_posterize_and_dither_take_chosen_colours() {
+            picker.open({ layers: [{ source: "posterize", params: { style: 3, count: 3 } }] }, ({ filters: true, commit: v => committed = v }))
+            wait(30)
+            let body = part("pickerFilterOptions")
+            verify(findChild(body, "palColour_2") && !findChild(body, "palColour_3"))
+            verify(!findChild(body, "fillOption_levels").visible, "levels are for the bands")
+            picker.setOption("style", 0)
+            tryVerify(() => !findChild(part("pickerFilterOptions"), "palColour_0"))
+            picker.open({ layers: [{ source: "dither", params: { set: 1, levels: 4 } }] }, ({ filters: true, commit: v => committed = v }))
+            wait(30)
+            body = part("pickerFilterOptions")
+            verify(findChild(body, "palColour_3"), "four chosen colours")
+            compare(Theme.filterColours("dither", { set: 1, levels: 4 }).length, 4)
+            compare(Theme.filterColours("dither", { set: 0 }).length, 0)
         }
 
         // ---- the layer stack ----

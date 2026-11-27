@@ -1,0 +1,77 @@
+name: cve
+
+# Every morning: the latest release's SBOM and main's pins, against OSV, the
+# Arch tracker, Qt's vulnerability list, Node.js's security database and NVD.
+# One issue per CVE melo may reach (label "cve"); fixes stay manual.
+# Issues go to CVE_ISSUES_REPO (a repository variable) with CVE_ISSUES_TOKEN,
+# else to this repository with its own token. NVD_API_KEY is optional.
+on:
+  schedule:
+    - cron: '43 5 * * *'
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: cve
+  cancel-in-progress: false
+
+jobs:
+  scan:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: SBOMs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag=$(gh release view --json tagName -q .tagName)
+          echo "TAG=$tag" >> "$GITHUB_ENV"
+          gh release download "$tag" -p melo-sbom.cdx.json -O release.cdx.json \
+            || echo "::warning::$tag has no SBOM; only main's pins are scanned"
+          python3 scripts/sbom.py --workflow .github/workflows/release.yml --ref main -o main.cdx.json
+
+      - name: Restore the advisory cache
+        uses: actions/cache/restore@v6
+        with:
+          path: cve-cache
+          key: cve-cache-${{ github.run_id }}
+          restore-keys: cve-cache-
+
+      - name: Scan
+        env:
+          GH_TOKEN: ${{ secrets.CVE_ISSUES_TOKEN || github.token }}
+          NVD_API_KEY: ${{ secrets.NVD_API_KEY }}
+          ISSUES_REPO: ${{ vars.CVE_ISSUES_REPO || github.repository }}
+        run: |
+          sboms=(main.cdx.json=main)
+          [ -f release.cdx.json ] && sboms+=("release.cdx.json=$TAG")
+          set +e
+          python3 scripts/cve-scan.py "${sboms[@]}" --cache cve-cache \
+            --markdown report.md --json findings.json --issues "$ISSUES_REPO"
+          status=$?
+          cat report.md >> "$GITHUB_STEP_SUMMARY"
+          # 1 is "findings", which the issues carry; 2 is a source that failed
+          [ "$status" -ne 2 ]
+
+      - uses: actions/cache/save@v6
+        if: always()
+        with:
+          path: cve-cache
+          key: cve-cache-${{ github.run_id }}
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: cve-report
+          path: |
+            report.md
+            findings.json
+          retention-days: 30
+          if-no-files-found: ignore

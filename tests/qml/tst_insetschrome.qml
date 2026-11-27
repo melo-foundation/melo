@@ -24,8 +24,14 @@ Item {
                 if (c.spacing !== undefined && c.strip === undefined) return c
             return null
         }
+        // the window's name: the shown words of the heading the title bar holds
         function labelOf(item) {
-            for (const c of item.children) if (c.ink !== undefined) return c
+            for (const c of item.children) {
+                if (c.ink !== undefined && c.visible) return c
+                // inside the heading, which fills the bar from x 0
+                const inner = c.ink === undefined && c.x === 0 ? labelOf(c) : null
+                if (inner) return inner
+            }
             return null
         }
 

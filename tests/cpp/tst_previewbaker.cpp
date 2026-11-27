@@ -11,6 +11,7 @@
 #include <QQmlComponent>
 #include <QQmlContext>
 #include <QQmlEngine>
+#include <QRegularExpression>
 #include <QQmlExpression>
 #include <QTemporaryDir>
 #include <memory>
@@ -363,6 +364,15 @@ private slots:
         QVERIFY(baker_->bakeNow(QStringLiteral("hifi"), 1, 240, 150));
         const QImage other(store_->pathFor(store_->key(QStringLiteral("hifi"), 1, 240, 150)));
         QVERIFY(other.pixel(480, 300) != img.pixel(480, 300) || other.pixel(120, 80) != img.pixel(120, 80));
+    }
+
+    // a tile's pictures are never filtered: Concrete's media filter would ask for image://thumb/mf/…,
+    // a provider the scene does not have
+    void aTilesPicturesAreNotFiltered() {
+        QTest::failOnWarning(QRegularExpression(QStringLiteral("Invalid image provider")));
+        const bool ok = baker_->bakeNow(QStringLiteral("concrete"), 1, 240, 150);
+        if (!baker_->available()) QSKIP("no GL context here");
+        QVERIFY(ok);
     }
 
     // the scene plays its own still track: the app's player is neither read nor moved

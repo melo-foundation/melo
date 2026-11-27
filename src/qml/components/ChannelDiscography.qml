@@ -294,22 +294,28 @@ Item {
         hover: chipMa.containsMouse; pressed: chipMa.pressed
         style: Theme.chips
         fontSize: 11
-        width: implicitWidth; height: 22
+        width: implicitWidth; height: Theme.chipCell(22)
         MouseArea { id: chipMa; anchors.fill: parent; hoverEnabled: true; onClicked: parent.pick(parent.value) }
     }
+    // headerGrid: the page runs to the frame; the toolbar is a ruled row of cells, the cards butt it
+    readonly property bool ruled: Theme.headerGrid
+    readonly property real rule: Theme.gridRule
+    readonly property color ruleColour: Theme.roleColour(Theme.scoped("border", view))
+    // the channel's header keeps the page inset
+    readonly property real inset: ruled ? GridUi.padLeft : 0
     component Toolbar: Flow {
         id: toolbar
-        spacing: Theme.gap(14)
+        spacing: view.ruled ? -view.rule : Theme.gap(14)
 
         Item {
-            width: modeRow.width; height: 26
+            width: modeRow.width; height: Theme.chipCell(26)
             visible: view.modes.length > 1
             SegmentTrack { strip: modeRow; style: Theme.chips; separator: Theme.chipSeparator }
             Row {
                 id: modeRow
                 objectName: "modeRow"
                 anchors.verticalCenter: parent.verticalCenter
-                spacing: Theme.chips === "segment" ? 0 : Theme.gap(2)
+                spacing: Theme.chipStrip(Theme.gap(2))
                 Repeater {
                     model: view.modes
                     Chip { required property var modelData
@@ -320,28 +326,28 @@ Item {
             }
         }
         Item {
-            width: sortRow.width; height: 26
+            width: sortRow.width; height: Theme.chipCell(26)
             visible: view.mode === "releases" && view.music
             SegmentTrack { strip: sortRow; style: Theme.chips; separator: Theme.chipSeparator }
             Row {
                 id: sortRow
                 objectName: "sortRow"
                 anchors.verticalCenter: parent.verticalCenter
-                spacing: Theme.chips === "segment" ? 0 : Theme.gap(2)
+                spacing: Theme.chipStrip(Theme.gap(2))
                 Chip { value: "newest"; label: "Newest"; current: view.sort; onPick: (v) => view.sort = v }
                 Chip { value: "oldest"; label: "Oldest"; current: view.sort; onPick: (v) => view.sort = v }
                 Chip { value: "type"; label: "Type"; current: view.sort; onPick: (v) => view.sort = v }
             }
         }
         Item {
-            width: filterRow.width; height: 26
+            width: filterRow.width; height: Theme.chipCell(26)
             visible: view.mode === "releases" && view.music
             SegmentTrack { strip: filterRow; style: Theme.chips; separator: Theme.chipSeparator }
             Row {
                 id: filterRow
                 objectName: "filterRow"
                 anchors.verticalCenter: parent.verticalCenter
-                spacing: Theme.chips === "segment" ? 0 : Theme.gap(2)
+                spacing: Theme.chipStrip(Theme.gap(2))
                 Chip { value: "all"; label: "All"; current: view.filter; onPick: (v) => view.filter = v }
                 Chip { value: "albums"; label: "Albums"; current: view.filter; onPick: (v) => view.filter = v }
                 Chip { value: "singles"; label: "Singles"; current: view.filter; onPick: (v) => view.filter = v }
@@ -350,16 +356,30 @@ Item {
     }
     // the list's header: the channel's header, then the toolbar
     component ListHead: Column {
+        id: lh
         property bool forGrid: false
-        spacing: Theme.gap(14)
-        bottomPadding: Theme.gap(10)
+        // in the grid the cards' header sits under the frame's rule: its own inset is that much more
+        readonly property real shift: view.ruled && forGrid ? view.rule : 0
+        spacing: view.ruled ? 0 : Theme.gap(14)
+        bottomPadding: view.ruled ? (forGrid ? -view.rule : 0) : Theme.gap(10)
         Item {
-            id: slot
             width: parent.width
-            height: view.headHeight
-            Component.onCompleted: if (parent.forGrid) view.gridSlot = slot; else view.listSlot = slot
+            height: view.headHeight + (view.ruled ? Theme.gap(14) : 0)
+            Item {
+                id: slot
+                x: view.inset + lh.shift
+                width: parent.width - 2 * view.inset - lh.shift
+                height: view.headHeight
+                Component.onCompleted: if (lh.forGrid) view.gridSlot = slot; else view.listSlot = slot
+            }
         }
-        Toolbar { width: parent.width }
+        Item {
+            width: parent.width; height: tb.height
+            Toolbar { id: tb; x: view.ruled && !lh.forGrid ? -view.rule : 0; width: parent.width + (view.ruled ? view.rule * (lh.forGrid ? 1 : 2) : 0) }
+            // in the grid the toolbar's row runs between two rules, frame to frame
+            Rectangle { visible: view.ruled; x: tb.x; width: tb.width; height: view.rule; color: view.ruleColour }
+            Rectangle { visible: view.ruled; x: tb.x; y: tb.height - view.rule; width: tb.width; height: view.rule; color: view.ruleColour }
+        }
     }
 
     // ---------- the list ----------
@@ -382,15 +402,15 @@ Item {
         footer: Item {
             width: list.width - Theme.mainScrollGutter
             height: emptyText.visible ? Theme.sp(80) : 0
-            InkText {
+            EmptyNote {
                 id: emptyText
-                anchors.centerIn: parent
                 visible: view.error.length > 0 || view.empty
                 text: view.error.length ? view.error
                     : view.failed ? "Couldn't load"
                     : view.mode === "releases" ? "No releases" : "Nothing here"
-                ink: view.error.length || view.failed ? "highlight" : "textFaint"
-                font { pixelSize: Theme.fs(12); family: Theme.fontFamily }
+                fault: view.error.length > 0 || view.failed
+                ink: fault ? "highlight" : "textFaint"
+                size: 12
             }
         }
         // the layout's other view holds no delegates: it would build and keep a screenful unseen
@@ -490,10 +510,10 @@ Item {
                         property bool everShown: false
                         onVisibleChanged: if (visible) everShown = true
                         Component.onCompleted: if (visible) everShown = true
-                        source: !(visible || everShown) || !(r.rel || r.vid) ? "" : GridUi.art(r.model.thumbnail)
+                        source: !(visible || everShown) || !(r.rel || r.vid) ? "" : GridUi.art(r.model.thumbnail, visible, parent); retainWhileLoading: GridUi.retain; smooth: !GridUi.cellPictures
                         fillMode: Image.PreserveAspectCrop; asynchronous: true
-                        sourceSize.width: GridUi.rowPx
-                        opacity: status === Image.Ready ? 1 : 0
+                        sourceSize: GridUi.cellPictures ? GridUi.decodeSize(width, height, Screen.devicePixelRatio, GridUi.rowPx) : Qt.size(GridUi.rowPx, 0)
+                        opacity: status === Image.Ready || GridUi.held(status, implicitWidth) ? 1 : 0
                         Behavior on opacity { enabled: Theme.fades; NumberAnimation { duration: 150 } }
                     }
                 }
@@ -617,6 +637,7 @@ Item {
         onVisibleChanged: holdTop()
         QQC.ScrollBar.vertical: cardBar
         anchors.fill: parent
+        anchors.leftMargin: view.ruled ? -view.rule : 0
         visible: view.asGrid
         readonly property int cols: GridUi.colsFor(view.gridAvailW, GridUi.growth)
         cellWidth: GridUi.cellWFor(view.gridAvailW, GridUi.growth)

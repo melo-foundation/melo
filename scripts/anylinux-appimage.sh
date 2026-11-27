@@ -129,6 +129,7 @@ while read -r p v lic; do
 	case "$lic" in *GPL*) sed -n '/^%BASE%$/{n;p;q}' /var/lib/pacman/local/"$p-$v"/desc | sed "s/\$/ $v/" ;; esac
 done < "$L/arch-packages.txt" | sort -u > "$L/arch-sources.txt"
 cp "$L/arch-sources.txt" "$OUT/"
+cp "$L/arch-packages.txt" "$OUT/"   # release.yml's SBOM reads it
 # the full text of every SPDX licence named there
 for id in $(cut -d' ' -f3- "$L/arch-packages.txt" | tr ' ()' '\n\n\n' | sort -u); do
 	f=/usr/share/licenses/spdx/$id.txt

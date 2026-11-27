@@ -86,6 +86,8 @@ private slots:
                 // a size derived from another size is already scaled
                 if (rest.contains(QStringLiteral("Theme.fs"))) continue;
                 if (rest.contains(QStringLiteral("font.pixelSize"))) continue;
+                // a FontMetrics' fixed size, read as a ratio and never drawn
+                if (rest.endsWith(QStringLiteral("// measuring size"))) continue;
                 bad << QFileInfo(path).fileName() + ": pixelSize: " + rest;
             }
         }

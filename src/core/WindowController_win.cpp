@@ -271,6 +271,26 @@ bool WindowController::osReducedTransparency() const { return readReducedTranspa
 // whole window to the client, so none of the frame shows.
 
 static bool isWindows11() { return QOperatingSystemVersion::current() >= QOperatingSystemVersion::Windows11; }
+// Windows 11 rounds windows only with a GPU: on the Basic Render Driver (a VM) and over
+// Remote Desktop every window is square, whatever the corner preference asks
+static bool dwmRounds() {
+    static const bool rounds = [] {
+        if (!isWindows11() || GetSystemMetrics(SM_REMOTESESSION)) return false;
+        IDXGIFactory1* f = nullptr;
+        if (FAILED(CreateDXGIFactory1(__uuidof(IDXGIFactory1), reinterpret_cast<void**>(&f)))) return true;
+        bool hardware = true;
+        IDXGIAdapter1* a = nullptr;
+        if (SUCCEEDED(f->EnumAdapters1(0, &a))) {
+            DXGI_ADAPTER_DESC1 d = {};
+            if (SUCCEEDED(a->GetDesc1(&d)))
+                hardware = !(d.Flags & DXGI_ADAPTER_FLAG_SOFTWARE) && !(d.VendorId == 0x1414 && d.DeviceId == 0x8c);
+            a->Release();
+        }
+        f->Release();
+        return hardware;
+    }();
+    return rounds;
+}
 
 struct SystemFrame {
     QPointer<QQuickWindow> win;
@@ -298,8 +318,9 @@ static void applyDwm(HWND h) {
     const MARGINS m = backdrop ? MARGINS{-1, -1, -1, -1} : framed ? MARGINS{0, 0, 1, 0} : MARGINS{0, 0, 0, 0};
     DwmExtendFrameIntoClientArea(h, &m);
     if (isWindows11()) {
-        // a backdrop fills the window's rectangle, so a frameless one is rounded around it
-        const DWM_WINDOW_CORNER_PREFERENCE c = framed ? (f->round ? DWMWCP_ROUND : DWMWCP_DONOTROUND)
+        // the system's corners unless the theme's are square: Windows rounds only where it can.
+        // A backdrop on a frameless window fills its rectangle, so that one asks to be rounded.
+        const DWM_WINDOW_CORNER_PREFERENCE c = framed ? (f->round ? DWMWCP_DEFAULT : DWMWCP_DONOTROUND)
                                              : backdrop ? DWMWCP_ROUND : DWMWCP_DEFAULT;
         DwmSetWindowAttribute(h, DWMWA_WINDOW_CORNER_PREFERENCE, &c, sizeof(c));
     }
@@ -353,6 +374,8 @@ public:
     explicit SystemFrameFilter(WindowController* owner) : QObject(owner), owner_(owner) {
         qGuiApp->installNativeEventFilter(this);
     }
+    // result is null when Qt's event dispatcher filters a posted message (the mouse ones)
+    // before dispatching it: writing it crashed melo's maximise button
     bool nativeEventFilter(const QByteArray& type, void* message, qintptr* result) override {
         if (type != "windows_generic_MSG") return false;
         const MSG* m = static_cast<const MSG*>(message);
@@ -391,7 +414,7 @@ public:
                                 .arg(before.left).arg(before.top).arg(before.right - before.left).arg(before.bottom - before.top)
                                 .arg(r.left).arg(r.top).arg(r.right - r.left).arg(r.bottom - r.top));
             }
-            *result = 0;
+            if (result) *result = 0;
             return true;
         case WM_WINDOWPOSCHANGED:
             if (geomDebug()) {
@@ -405,7 +428,7 @@ public:
         case WM_NCHITTEST: {
             const POINT pt = {GET_X_LPARAM(m->lParam), GET_Y_LPARAM(m->lParam)};
             if (!overMaxButton(m->hwnd, f, pt)) return false;
-            *result = HTMAXBUTTON;
+            if (result) *result = HTMAXBUTTON;
             return true;
         }
         case WM_NCMOUSEMOVE:
@@ -421,14 +444,14 @@ public:
         case WM_NCLBUTTONDBLCLK:
             if (m->wParam != HTMAXBUTTON) return false;
             owner_->setMaximizeButtonState(2);
-            *result = 0;
+            if (result) *result = 0;
             return true;
         case WM_NCLBUTTONUP: {
             if (m->wParam != HTMAXBUTTON) return false;
             const bool pressed = owner_->maximizeButtonState() == 2;
             owner_->setMaximizeButtonState(1);
             if (pressed) postMaximizeToggle(m->hwnd);
-            *result = 0;
+            if (result) *result = 0;
             return true;
         }
         default:
@@ -439,7 +462,7 @@ private:
     WindowController* owner_;
 };
 
-int WindowController::systemCornerRadius() const { return isWindows11() ? 8 : 0; }
+int WindowController::systemCornerRadius() const { return dwmRounds() ? 8 : 0; }
 bool WindowController::systemFrame() const { return !winOff("frame"); }
 bool WindowController::windowsPartOff(const QString& part) const { return winOff(part.toLatin1().constData()); }
 
@@ -469,6 +492,7 @@ void WindowController::setSystemFrame(QQuickWindow* win, QQuickItem* maxButton, 
     logLine(QStringLiteral("[window] %1 system frame on %2: corners %3, maximize button %4")
                 .arg(QDateTime::currentMSecsSinceEpoch())
                 .arg(win->title(), !isWindows11() ? QStringLiteral("square (Windows 10)")
+                                   : !dwmRounds() ? QStringLiteral("square (no GPU or Remote Desktop: Windows draws every window square)")
                                    : round ? QStringLiteral("round") : QStringLiteral("square"),
                      maxButton ? QStringLiteral("yes") : QStringLiteral("none")));
 }

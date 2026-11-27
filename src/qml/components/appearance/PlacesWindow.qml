@@ -273,8 +273,12 @@ MeloWindow {
                         text: row.isHead ? row.modelData.head : row.modelData.name
                         ink: row.isHead ? "textFaint" : Theme.selInk(row.modelData.dim ? "textFaint" : "text", row.picked)
                         elide: Text.ElideRight
-                        font { pixelSize: Theme.fs(row.isHead ? 10 : 12); family: Theme.fontFamily
-                               weight: row.isHead ? Theme.weightMedium : Font.Normal }
+                        readonly property bool stepped: row.isHead && Theme.stepSet("sectionLabel")
+                        // a head's case and tracking set here, not by `step`: a row reused for a place keeps none
+                        font { pixelSize: stepped ? Theme.fs(10, "sectionLabel") : Theme.fs(row.isHead ? 10 : 12); family: Theme.fontFamily
+                               weight: stepped ? Theme.fw(Theme.weightMedium, "sectionLabel@10") : row.isHead ? Theme.weightMedium : Font.Normal
+                               capitalization: stepped ? Theme.step("sectionLabel@10").caps : Font.MixedCase
+                               letterSpacing: stepped ? Theme.stepTracking("sectionLabel@10", Theme.fs(10, "sectionLabel")) : 0 }
                     }
                     InkText {
                         id: count

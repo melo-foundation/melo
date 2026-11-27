@@ -105,10 +105,10 @@ Surface {
                     property bool everShown: false
                     onVisibleChanged: if (visible) everShown = true
                     Component.onCompleted: if (visible) everShown = true
-                    source: row.placeholder || !(visible || everShown) ? "" : GridUi.art(row.thumbnail)
+                    source: row.placeholder || !(visible || everShown) ? "" : GridUi.art(row.thumbnail, visible, parent); retainWhileLoading: GridUi.retain; smooth: !GridUi.cellPictures
                     fillMode: Image.PreserveAspectCrop; asynchronous: true
-                    sourceSize.width: GridUi.rowPx
-                    opacity: status === Image.Ready ? 1 : 0
+                    sourceSize: GridUi.cellPictures ? GridUi.decodeSize(width, height, Screen.devicePixelRatio, GridUi.rowPx) : Qt.size(GridUi.rowPx, 0)
+                    opacity: status === Image.Ready || GridUi.held(status, implicitWidth) ? 1 : 0
                     Behavior on opacity { enabled: Theme.fades; NumberAnimation { duration: 150 } }
                 }
             }

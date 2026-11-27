@@ -58,7 +58,7 @@ HostedView {
     signal importFiles()
 
     // the playlist cards: Library.playlists, then AccountPlaylists.playlists
-    ListModel { id: plCards }
+    ListModel { id: plCards; objectName: "playlistCards" }
     function syncCards() {
         const local = []
         for (let i = 0; i < Library.playlists.count; i++) local.push(Library.playlists.get(i))
@@ -203,7 +203,7 @@ HostedView {
     // ONE column math for the track grid AND the playlist/album cards —
     // fixed-width cards read smaller the moment the window grows the grid
     // in the grid: from under the frame to the scrollbar's column
-    readonly property int gridAvailW: ruled ? width + rule - Theme.mainScrollGutter : width - GridUi.padX - Theme.mainScrollGutter
+    readonly property int gridAvailW: ruled ? width - Theme.mainScrollGutter : width - GridUi.padX - Theme.mainScrollGutter
     // headerGrid: the head's rows are rows of the window's grid and the content butts its rules
     readonly property bool ruled: Theme.headerGrid
     readonly property real rule: Theme.gridRule
@@ -254,7 +254,9 @@ HostedView {
     // the top of the scroller's viewport, in the card column's coordinates
     readonly property real cardTop: scroller.headerItem ? scroller.contentY - scroller.headerItem.y : 0
     // a track tile's width: the cell less its margins (Theme.cardPadL, cardPadR)
-    readonly property real cardW: gridCellW - Theme.cardPadL - Theme.cardPadR
+    // in the grid the section cards share the floor's leftover too, so their last rule is the scrollbar column's
+    readonly property real cardW: ruled && layout === "grid" ? gridAvailW / gridCols - Theme.cardPadL - Theme.cardPadR
+                                                             : gridCellW - Theme.cardPadL - Theme.cardPadR
     // MediaTile's own implicit height at that width
     readonly property real cardH: GridUi.cellHFor(gridCellW)
 
@@ -262,7 +264,8 @@ HostedView {
         id: cardHead
         parent: view.scroller.headerItem
         width: parent ? parent.width : 0
-        spacing: Theme.gap(4)
+        // in the grid the section bands and card groups share their rules
+        spacing: view.ruled ? -view.rule : Theme.gap(4)
 
         // the collapsible card sections (playlists, albums); the heading is the
         // page's own, above the scroller
@@ -270,9 +273,17 @@ HostedView {
             property string label
             property bool collapsed: false
             property bool collapsible: true
+            // in the grid: a band ruled above and below from frame to frame; under the track grid
+            // the first row of cards draws the rule below
+            property bool ruledBelow: true
             signal toggled()
             width: parent.width
             height: 26
+            Rectangle { visible: view.ruled; x: -view.rule; width: parent.width + 2 * view.rule; height: view.rule
+                        color: Theme.roleColour(Theme.scoped("border", view)) }
+            Rectangle { visible: view.ruled && parent.ruledBelow; x: -view.rule; y: parent.height - view.rule
+                        width: parent.width + 2 * view.rule; height: view.rule
+                        color: Theme.roleColour(Theme.scoped("border", view)) }
             // the air in the row above its label
             readonly property real lead: Math.max(0, Math.floor((height - labelRow.height) / 2))
             Row {
@@ -302,6 +313,16 @@ HostedView {
             cardHeight: view.cardH
             viewTop: view.cardTop - y
             viewHeight: view.scroller.height
+            // in the grid the section's outer rule runs round every column, so a short last row
+            // ends on it and its empty cells read as one cell of the grid
+            Rectangle {
+                visible: view.ruled && parent.rows > 0
+                z: 2
+                width: parent.cols * (parent.cardWidth + parent.spacing) - parent.spacing
+                height: parent.height
+                color: "transparent"
+                border.width: view.rule; border.color: Theme.roleColour(Theme.scoped("border", view))
+            }
         }
         // the tile itself is MediaTile, shared with Home, so a library card
         // reads as the same kind of thing as a Home card
@@ -309,6 +330,9 @@ HostedView {
             // a pooled card keeps whatever opacity it was released at; its shadow hides itself
             GridView.onReused: opacity = 1
             width: view.cardW
+            // in the grid exactly a row of its CardGrid tall, the merge overlap included, so the
+            // section band under it shares its bottom rule
+            height: view.ruled ? view.cardH : implicitHeight
         }
 
         SectionTitle {
@@ -411,6 +435,7 @@ HostedView {
         SectionTitle {
             label: "TRACKS"
             collapsible: false
+            ruledBelow: view.layout !== "grid"
             visible: plCards.count > 0 || Library.albums.count > 0 || view.reviewItems.length > 0
         }
     }
@@ -458,9 +483,11 @@ HostedView {
                     // y, not an anchor: an anchor taken away mid-run leaves y where it last put it
                     y: view.ruled ? 0 : Math.round((parent.height - height) / 2)
                     height: view.ruled ? libTitle.cellH : implicitHeight
+                    // in the grid as wide as the layout cells under it: one rule runs down both rows
+                    width: view.ruled ? libLayoutTgl.width : implicitWidth
                     radius: view.ruled ? 0 : (Theme.radii.button < 0 ? height / 2 : Theme.radii.button)
                     borderWidth: view.ruled ? view.rule : link ? 0 : primary ? (primaryEdge.length > 0 ? 1 : 0) : 1
-                    pad: view.ruled ? 40 : 20
+                    pad: view.ruled ? 12 : 20
                     label: "Play All"
                     onClicked: {
                         const p = playAllBig.mapToItem(null, 0, playAllBig.height)
@@ -475,10 +502,12 @@ HostedView {
             Item {
                 visible: !Theme.pageTitle
                 width: parent.width
-                height: Math.max(titleRow.height, playAllBtn.height)
+                // in the grid a row between the tabs' rule and the sort row's, its words off the frame
+                height: view.ruled ? libHead.cellH - view.rule : Math.max(titleRow.height, playAllBtn.height)
                 Row {
                     id: titleRow
                     spacing: Theme.gap(10)
+                    x: view.ruled ? view.rule + Theme.inset("pageHeader", "left") : 0
                     anchors.verticalCenter: parent.verticalCenter
                     InkText { text: "Library"; ink: "text"
                            readonly property string themeScope: "library.heading"
@@ -498,9 +527,15 @@ HostedView {
                     readonly property string themeScope: "library.playAll"
                     intent: "pageAction"
                     anchors.right: parent.right
-                    anchors.verticalCenter: parent.verticalCenter
+                    // in the grid a cell of the row, rule to rule, on the frame, over the layout cells
+                    anchors.rightMargin: view.ruled ? -view.rule : 0
+                    y: view.ruled ? 0 : Math.round((parent.height - height) / 2)
+                    height: view.ruled ? parent.height + view.rule : implicitHeight
+                    width: view.ruled ? libLayoutTgl.width : implicitWidth
+                    radius: view.ruled ? 0 : (Theme.radii.button < 0 ? height / 2 : Theme.radii.button)
+                    borderWidth: view.ruled ? view.rule : link ? 0 : primary ? (primaryEdge.length > 0 ? 1 : 0) : 1
                     visible: Library.totalCount > 0
-                    pad: 20
+                    pad: view.ruled ? 12 : 20
                     label: "Play All"
                     onClicked: {
                         const p = playAllBtn.mapToItem(null, 0, playAllBtn.height)
@@ -529,7 +564,7 @@ HostedView {
                     id: sortRow
                     readonly property string themeScope: "library.sort"
                     readonly property string themeLabel: "Sort"
-                    spacing: Theme.chips === "segment" ? 0 : view.ruled && Theme.chipSeparator === "none" ? -view.rule : Theme.chipGap(Theme.gap(2))
+                    spacing: Theme.chipStrip(Theme.gap(2))
                     anchors.verticalCenter: parent.verticalCenter
                     x: view.ruled && Theme.chipSeparator === "none" ? -view.rule : 0
                     component SortBtn: SelectTab {
@@ -686,10 +721,10 @@ HostedView {
                             property bool everShown: false
                             onVisibleChanged: if (visible) everShown = true
                             Component.onCompleted: if (visible) everShown = true
-                            source: !(visible || everShown) ? "" : GridUi.art(row.model.thumbnail)
+                            source: !(visible || everShown) ? "" : GridUi.art(row.model.thumbnail, visible, parent); retainWhileLoading: GridUi.retain; smooth: !GridUi.cellPictures
                             fillMode: Image.PreserveAspectCrop; asynchronous: true
-                            sourceSize.width: GridUi.rowPx
-                            opacity: status === Image.Ready ? 1 : 0; Behavior on opacity { enabled: Theme.fades; NumberAnimation { duration: 150 } } }
+                            sourceSize: GridUi.cellPictures ? GridUi.decodeSize(width, height, Screen.devicePixelRatio, GridUi.rowPx) : Qt.size(GridUi.rowPx, 0)
+                            opacity: status === Image.Ready || GridUi.held(status, implicitWidth) ? 1 : 0; Behavior on opacity { enabled: Theme.fades; NumberAnimation { duration: 150 } } }
                 }
                 Column {
                     visible: !list.compact
@@ -937,33 +972,33 @@ HostedView {
     // An empty library and an empty search are different pages: this counts
     // what the filter left, so a search matching nothing shows a message
     // rather than a blank page.
-    InkText {
+    EmptyNote {
         readonly property string themeScope: "library.noResults"
         readonly property string themeLabel: "No results"
-        anchors.centerIn: parent
+        area: centred ? view : view.scroller
         visible: Library.totalCount > 0
                  && Library.tracks.count === 0
                  && plCards.count === 0
                  && Library.albums.count === 0
         text: "No results"
         ink: "textDim"
-        font { pixelSize: Theme.fs(16); weight: Theme.weightMedium; family: Theme.fontFamily }
+        size: 16
+        weight: Theme.weightMedium
     }
 
-    Column {
+    EmptyNote {
+        id: libEmpty
         readonly property string themeScope: "library.empty"
         readonly property string themeLabel: "Library is empty"
-        anchors.centerIn: parent
+        area: centred ? view : view.scroller
         visible: Library.totalCount === 0 && plCards.count === 0
         spacing: Theme.gap(6)
+        text: "Library is empty"
+        ink: "textDim"
+        size: 16
+        weight: Theme.weightMedium
         InkText {
-            anchors.horizontalCenter: parent.horizontalCenter
-            text: "Library is empty"
-            ink: "textDim"
-            font { pixelSize: Theme.fs(16); weight: Theme.weightMedium; family: Theme.fontFamily }
-        }
-        InkText {
-            anchors.horizontalCenter: parent.horizontalCenter
+            anchors.horizontalCenter: libEmpty.centred ? parent.horizontalCenter : undefined
             text: "right-click a search result to add it"
             ink: "textFaint"
             font { pixelSize: Theme.fs(12); family: Theme.fontFamily }

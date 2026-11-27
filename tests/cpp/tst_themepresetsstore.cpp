@@ -104,6 +104,52 @@ private slots:
         QCOMPARE(store_->activeId(), QStringLiteral("modern"));
     }
 
+    // A pale Paper in light, a deep one in dark: every surface that follows Paper takes it, none is left
+    // clamped at white (or black) by an offset past the end of lightness
+    void brutalistPaperReachesEverySurface_data() {
+        QTest::addColumn<QString>("id");
+        QTest::addColumn<QString>("mode");
+        QTest::addColumn<QString>("paper");
+        for (const char* t : {"raw", "concrete", "raw-concrete", "concrete-raw", "signal"}) {
+            // cream, pale yellow, pale blue; then two deep ones
+            for (const char* p : {"#fff0c0", "#fff6b0", "#e6f0ff"})
+                QTest::newRow(qPrintable(QString("%1 light %2").arg(t, p))) << QString(t) << "light" << QString(p);
+            for (const char* p : {"#101830", "#2a1020"})
+                QTest::newRow(qPrintable(QString("%1 dark %2").arg(t, p))) << QString(t) << "dark" << QString(p);
+        }
+    }
+    void brutalistPaperReachesEverySurface() {
+        QFETCH(QString, id);
+        QFETCH(QString, mode);
+        QFETCH(QString, paper);
+        store_->setActive(id);
+        store_->setColourMode(mode);
+        store_->pickColour(mode, mode);
+        const QVariantMap before = store_->palette();
+        store_->pickCustomColours(mode);
+        store_->setTint(QStringLiteral("ground"), paper);
+        const QVariantMap after = store_->palette();
+        const QColor end = mode == QLatin1String("light") ? QColor(Qt::white) : QColor(Qt::black);
+        const auto colourOf = [](const QVariant& v) {
+            return QColor(v.typeId() == QMetaType::QVariantMap ? v.toMap().value("colour").toString() : v.toString()); };
+        const auto dist = [](const QColor& a, const QColor& b) {
+            return std::hypot(a.redF() - b.redF(), a.greenF() - b.greenF(), a.blueF() - b.blueF()); };
+        // Paper's own distance from white (or black): a face that keeps Paper's hue keeps a good part of it
+        const double room = dist(QColor(paper), end);
+        QStringList clamped;
+        for (const char* r : {"window", "page", "chrome", "panel", "dialog", "menu", "card", "button", "input", "tabFace",
+                              "iconFace", "roundFace", "checkBox", "toggleOff", "toggleKnob", "skeleton", "scrollbarTrack"}) {
+            const QString k = QString::fromLatin1(r);
+            if (!before.contains(k) || !after.contains(k)) continue;
+            // a picture or a layered face is not one colour
+            if (after.value(k).typeId() == QMetaType::QVariantMap && after.value(k).toMap().contains("layers")) continue;
+            if (colourOf(after.value(k)).alpha() == 0) continue;   // a clear face shows what is under it
+            // a face clipped past the end of lightness has lost Paper's hue: it sits at white (black)
+            if (dist(colourOf(after.value(k)), end) < 0.4 * room) clamped << k;
+        }
+        QVERIFY2(clamped.isEmpty(), qPrintable(id + " " + mode + ": washed to " + end.name() + " under Paper " + paper + ": " + clamped.join(", ")));
+    }
+
     // Raw's and Raw/Concrete's danger and close-key reds stay their own whatever Ink is set to
     void brutalistRedsIgnoreInk_data() {
         QTest::addColumn<QString>("id");

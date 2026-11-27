@@ -176,6 +176,7 @@ Row {
             IconButton {
                 id: glyph
                 objectName: "barButton"
+                barCell: true
                 visible: btn.plugin === null
                 // centred in the button's square; the queue's count sits
                 // beside that square, not beside the glyph

@@ -1,5 +1,7 @@
 #include <QtTest>
 #include <QImage>
+#include <QSet>
+#include <QElapsedTimer>
 #include "MediaFilter.h"
 #include "Ostromoukhov.h"
 
@@ -38,6 +40,75 @@ private slots:
         QVERIFY(mediafilter::parse(QStringLiteral("99:1:0:0:0:0:0:0:0:0")).empty());   // no such kind
         QVERIFY(mediafilter::parse(QStringLiteral("5:1:0")).empty());                 // too few fields
         QCOMPARE(int(mediafilter::parse(QStringLiteral("x;") + layer(4, 1, {})).size()), 1);
+    }
+    // palette: the colours after "@", each pixel to the nearest of them by OKLab
+    void paletteMapsToTheNearestColour() {
+        const auto ls = mediafilter::parse(layer(13, 1, {4}) + "@000000,ff0000,00ff00,ffffff");
+        QCOMPARE(int(ls.size()), 1);
+        QCOMPARE(int(ls[0].palette.size()), 4);
+        QVERIFY(mediafilter::parse(layer(13, 1, {4})).empty());   // a palette with no colours
+        const auto pick = [&](QColor c) { return mediafilter::apply(solid(4, 4, c), ls).pixelColor(1, 1); };
+        QCOMPARE(pick(QColor(200, 30, 20)), QColor(255, 0, 0));
+        QCOMPARE(pick(QColor(40, 190, 60)), QColor(0, 255, 0));
+        QCOMPARE(pick(QColor(20, 20, 30)), QColor(0, 0, 0));
+        QCOMPARE(pick(QColor(235, 235, 225)), QColor(255, 255, 255));
+        // OKLab, not RGB: mid grey is nearer white than black to the eye
+        const auto bw = mediafilter::parse(layer(13, 1, {2}) + "@000000,ffffff");
+        QCOMPARE(mediafilter::apply(solid(4, 4, QColor(128, 128, 128)), bw).pixelColor(1, 1), QColor(255, 255, 255));
+    }
+    // a palette pass over a card's 360 px frame, against tint's
+    void paletteCost() {
+        QImage src(360, 270, QImage::Format_RGB32);
+        for (int y = 0; y < src.height(); ++y) for (int x = 0; x < src.width(); ++x) src.setPixel(x, y, qRgb(x % 256, y % 256, (x + y) % 256));
+        // every colour in it a new one: the search's worst case
+        const auto time = [&](const QString& code) {
+            const auto ls = mediafilter::parse(code);
+            QElapsedTimer t;
+            t.start();
+            for (int i = 0; i < 20; ++i) (void)mediafilter::apply(src, ls);
+            return t.nsecsElapsed() / 20.0 / 1e6;
+        };
+        const double tint = time(layer(12, 1, {0, 0, 0, 0, 1, 1, 1, 0}));
+        const double p4 = time(layer(13, 1, {4}) + "@000000,555555,aaaaaa,ffffff");
+        const double p16 = time(layer(13, 1, {16, 1, 1}) + "@000000,1d2b53,7e2553,008751,ab5236,5f574f,c2c3c7,fff1e8,ff004d,ffa300,ffec27,00e436,29adff,83769c,ff77a8,ffccaa");
+        qInfo("360x270 frame: tint %.2f ms, palette of 4 %.2f ms, of 16 dithered %.2f ms", tint, p4, p16);
+        // a photo-like picture repeats its colours, so most pixels are the cache's
+        src = QImage(QStringLiteral(MELO_SOURCE_DIR "/src/qml/components/appearance/preview-art/filter-sample.jpg"))
+                  .scaled(360, 203, Qt::IgnoreAspectRatio, Qt::SmoothTransformation).convertToFormat(QImage::Format_RGB32);
+        QVERIFY(!src.isNull());
+        qInfo("360x203 photo: tint %.2f ms, palette of 4 %.2f ms, of 16 dithered %.2f ms",
+              time(layer(12, 1, {0, 0, 0, 0, 1, 1, 1, 0})), time(layer(13, 1, {4}) + "@000000,555555,aaaaaa,ffffff"),
+              time(layer(13, 1, {16, 1, 1}) + "@000000,1d2b53,7e2553,008751,ab5236,5f574f,c2c3c7,fff1e8,ff004d,ffa300,ffec27,00e436,29adff,83769c,ff77a8,ffccaa"));
+        qInfo("360x203 photo: posterize bands %.2f ms, poster %.2f ms, grain %.2f ms; dither blue noise %.2f ms, "
+              "to 4 chosen %.2f ms, diffused to 4 chosen %.2f ms",
+              time(layer(2, 1, {4, 0})), time(layer(2, 1, {4, 1})), time(layer(2, 1, {4, 2})),
+              time(layer(10, 1, {1, 2, 1, 3, 1, 2, 1.25, 0})),
+              time(layer(10, 1, {1, 4, 1, 3, 1, 2, 1.25, 1}) + "@0a0a0a,4c4c4c,9b9b9b,f2f2f2"),
+              time(layer(10, 1, {1, 4, 1, 4, 1, 2, 1.25, 1}) + "@0a0a0a,4c4c4c,9b9b9b,f2f2f2"));
+    }
+    // ordered: a flat tone between two colours becomes a pattern of both
+    void paletteDithersBetweenTwo() {
+        const auto ls = mediafilter::parse(layer(13, 1, {2, 1, 1}) + "@000000,ffffff");
+        const QImage out = mediafilter::apply(solid(16, 16, QColor(110, 110, 110)), ls);
+        int white = 0;
+        for (int y = 0; y < 16; ++y) for (int x = 0; x < 16; ++x) {
+            const QColor c = out.pixelColor(x, y);
+            QVERIFY(c == QColor(Qt::black) || c == QColor(Qt::white));
+            white += c == QColor(Qt::white);
+        }
+        QVERIFY2(white > 32 && white < 224, qPrintable(QString::number(white)));
+    }
+    // the uniforms: two palettes share sixteen colours, each knowing where its own begin
+    void palettesPackInOrder() {
+        const auto ls = mediafilter::parse(layer(13, 1, {2}) + "@000000,ffffff;" + layer(5, 1, {}) + ";" + layer(13, 1, {3}) + "@ff0000,00ff00,0000ff");
+        float k[4], o[4], p2[16], p3[16], pal[64], at[4], n[4], p4[16], p5[16], p6[16];
+        mediafilter::packUniforms(ls, k, o, p2, p3, pal, at, n, p4, p5, p6);
+        QCOMPARE(k[0], 13.0f); QCOMPARE(k[2], 13.0f);
+        QCOMPARE(at[0], 0.0f); QCOMPARE(n[0], 2.0f);
+        QCOMPARE(at[1], 0.0f); QCOMPARE(n[1], 0.0f);   // grey carries none
+        QCOMPARE(at[2], 2.0f); QCOMPARE(n[2], 3.0f);
+        QCOMPARE(pal[2 * 4 + 3], float(255 * 65536));   // red, packed
+        QCOMPARE(pal[5 * 4 + 3], -1.0f);                // past the last
     }
     void nothingLeavesThePictureAlone() {
         const QImage img = solid(4, 4, QColor(10, 200, 30));

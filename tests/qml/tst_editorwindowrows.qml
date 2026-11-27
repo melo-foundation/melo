@@ -351,7 +351,7 @@ Item {
             const steps = rowsOf("theme").find(r => r.kind === "local").options.map(o => o.value)
             for (const st of ["caption", "small", "body", "bodyLarge", "subtitle", "title", "display", "label", "cardTitle", "cardMeta",
                               "rowTitle", "rowMeta", "heading", "npTitle", "npArtist", "barTitle", "barArtist", "settingsLabel",
-                              "pageTitle", "shelfTitle", "barTime", "windowTitle", "placeholder", "account"])
+                              "pageTitle", "shelfTitle", "barTime", "windowTitle", "placeholder", "account", "sectionLabel"])
                 verify(steps.indexOf(st) >= 0, st)
             // a row is a label, its value and its options: no sentence for a label
             for (const el of E.ELEMENTS) for (const r of el.keys) verify(String(r.l).split(" ").length <= 4 && !/[.,;:]/.test(r.l), r.l)

@@ -80,7 +80,10 @@ Item {
                               + (dlg.channel && dlg.channel.name ? dlg.channel.name : "channel")
                         elide: Text.ElideRight
                         ink: "text"
-                        font { pixelSize: Theme.fs(14); family: Theme.fontFamily; bold: true }
+                        // the theme's heading where its ramp names one
+                    step: Theme.stepSet("heading") ? "heading@14" : ""
+                    font { pixelSize: Theme.stepSet("heading") ? Theme.fs(14, "heading") : Theme.fs(14); family: Theme.fontFamily
+                           weight: Theme.stepSet("heading") ? Theme.fw(Font.Bold, "heading@14") : Font.Bold }
                     }
                     Row {
                         spacing: Theme.gap(8)

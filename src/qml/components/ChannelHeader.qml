@@ -33,10 +33,14 @@ Column {
 
     spacing: air
 
+    property real bleedL: 0
+    property real bleedR: 0
     Skeleton {
         id: banner
         objectName: "channelBanner"
-        width: parent.width
+        // the page's own inset the banner runs past, to the frame (headerGrid)
+        x: -head.bleedL
+        width: parent.width + head.bleedL + head.bleedR
         // YouTube channel art is 2560×1440 with its 1546×423 safe area in the middle: at
         // width/5 (never under width/6.05) the safe area is always whole, and more shows above
         // and below it as the window widens. One height for every kind: the kind is known
@@ -45,18 +49,18 @@ Column {
         radius: Theme.radii.large
         shimmer: head.loading
         loading: head.loading
-        needed: bannerImg.status !== Image.Ready
+        needed: bannerImg.status !== Image.Ready && !GridUi.held(bannerImg.status, bannerImg.implicitWidth)
         Image {
             id: bannerImg
             anchors.fill: parent
             // not through the thumbnail cache: one picture this large is decoded per visit
-            source: head.washed ? GridUi.channel(head.hdr.avatar) : GridUi.channel(head.hdr.banner || "")
+            source: head.washed ? GridUi.channel(head.hdr.avatar, visible, parent) : GridUi.channel(head.hdr.banner || "", visible, parent); retainWhileLoading: GridUi.retain; smooth: !GridUi.cellPictures
             fillMode: Image.PreserveAspectCrop
             verticalAlignment: head.artist ? Image.AlignTop : Image.AlignVCenter
             asynchronous: true
             // a constant: bound to the width it would re-decode on every resize step
             sourceSize.width: head.washed ? 48 : 3840
-            opacity: status === Image.Ready ? 1 : 0
+            opacity: status === Image.Ready || GridUi.held(status, implicitWidth) ? 1 : 0
             Behavior on opacity { enabled: Theme.fades; NumberAnimation { duration: 150 } }
         }
         // `channelEdge`: a rule round the banner
@@ -80,15 +84,15 @@ Column {
             radius: Theme.avatarRadius(width)
             shimmer: head.loading
             loading: head.loading
-            needed: avatarImg.status !== Image.Ready
+            needed: avatarImg.status !== Image.Ready && !GridUi.held(avatarImg.status, avatarImg.implicitWidth)
             Image {
                 id: avatarImg
                 anchors.fill: parent
-                source: GridUi.channel(head.hdr.avatar)
+                source: GridUi.channel(head.hdr.avatar, visible, parent); retainWhileLoading: GridUi.retain; smooth: !GridUi.cellPictures
                 fillMode: Image.PreserveAspectCrop
                 asynchronous: true
                 sourceSize.width: 224
-                opacity: status === Image.Ready ? 1 : 0
+                opacity: status === Image.Ready || GridUi.held(status, implicitWidth) ? 1 : 0
                 Behavior on opacity { enabled: Theme.fades; NumberAnimation { duration: 150 } }
             }
             // no picture: the name's first letter

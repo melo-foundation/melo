@@ -15,12 +15,12 @@
     "header", "pageCorners", "windowBorderFit", "headerGroup",
     "borderSides", "borderLeft", "borderTop", "borderRight", "borderBottom", "borderOuterWidth", "borderInnerWidth", "borderSoftOuter", "borderSoftInner", "borderSoftBands", "borderSoftCurve", "borderTitle", "borderTitleRim", "borderTitleFade", "windowShape", "windowFrame", "borderMaximized", "windowRadiusBottom",
     "background",
-    "viewTabs", "chips", "pageTabs", "toggles", "tabGap", "tabSeparator", "chipSeparator", "tabActiveWeight", "pageTabGap", "tabHeight", "tabTrackPad", "rowEdge", "rowEdgeWidth", "tabPad", "pageHeaderHeight", "buttonGap", "cardGap", "edgeMerge", "mediaFilter", "mediaFilterArt", "mediaFilterChannels", "mediaFilterVideo", "mediaFilterVisualizer", "badgePlace", "pageHeaderRule", "pageTitle", "headerGrid", "inputSelects", "inputFocus", "buttonHeight", "iconButtonSize", "titleButtonSize", "glyphSize", "buttonPress",
+    "viewTabs", "chips", "pageTabs", "toggles", "tabGap", "tabSeparator", "chipSeparator", "tabActiveWeight", "pageTabGap", "tabHeight", "tabTrackPad", "rowEdge", "rowEdgeWidth", "tabPad", "pageHeaderHeight", "buttonGap", "cardGap", "edgeMerge", "mediaFilter", "mediaFilterArt", "mediaFilterChannels", "mediaFilterVideo", "mediaFilterVisualizer", "badgePlace", "pageHeaderRule", "pageTitle", "windowHeading", "headerGrid", "capCentre", "edgeColumns", "inputSelects", "inputFocus", "buttonHeight", "iconButtonSize", "titleButtonSize", "glyphSize", "buttonPress",
     "sliderTrackHeight", "sliderKnobSize", "sliderKnobShape", "sliderKnobAspect", "sliderTrackShape", "volumeTrackHeight", "volumeKnobSize", "volumeKnobAspect", "volumeKnobShape", "volumeTrackShape", "volumeKnobInset", "sliderKnobInset", "scrollbars", "scrollbarGrip", "scrollbarWidth", "skeletonStyle", "scrubberShape", "scrubberHover", "scrubberKnobSize", "scrubberKnobShape", "scrubberKnobAspect", "scrubberKnobInset", "toggleWidth", "toggleHeight", "toggleKnobShape", "toggleStyle", "checkboxRadius", "checkboxBorder", "checkWeight",
     "toggleTrackHeight", "toggleKnobSize", "menuRowHeight", "selectedWeight", "tabLineHeight", "tabLineInset", "tabLineRadius",
-    "titleButtons", "windowButtons", "windowButtonWords", "toolButtons", "transportButtons", "pageActions", "pushButtons", "selects", "menuRows", "menuRules", "overflowEdge", "wordHover", "wordDrag", "searchFields", "npText", "hoverStyle", "hoverMarker", "toastFade", "volumeToast", "avatarShape", "channelEdge", "headingRule", "newMark", "spinner", "lockStyle", "lockPlace", "popupFrame", "cardArtCorners", "insets",
+    "titleButtons", "windowButtons", "windowButtonWords", "toolButtons", "transportButtons", "pageActions", "pushButtons", "selects", "menuRows", "menuRules", "emptyText", "overflowEdge", "wordHover", "wordDrag", "searchFields", "npText", "hoverStyle", "hoverMarker", "toastFade", "volumeToast", "avatarShape", "channelEdge", "headingRule", "newMark", "spinner", "lockStyle", "lockPlace", "popupFrame", "cardArtCorners", "insets",
     "focusRingWidth", "focusRingOffset",
-    "glyphs",
+    "glyphs", "glyphStyle",
     "barMain", "barNp", "barMini", "barTransition", "barSwapMs",
     "backMain", "backNp", "backMini", "barResize", "floatInset", "floatOffset",
     "splash", "startSound",
@@ -28,9 +28,9 @@
 
 // appearance keys a built-in leaves unset: their defaults live in Theme.qml (the startup
 // part: melo's own splash and sound), so a theme without them keeps its tile key
-[[maybe_unused]] static const char* kUnsetKeys[] = { "radii", "motion", "typeRamp", "tabularFigures", "inputFocus", "focusRingWidth", "focusRingOffset", "splash", "startSound", "pageActions", "pushButtons", "selects", "menuRows", "menuRules", "overflowEdge", "wordHover", "wordDrag", "searchFields", "npText", "hoverStyle", "hoverMarker", "toastFade", "volumeToast", "avatarShape", "channelEdge", "headingRule", "newMark", "spinner", "toggleTrackHeight", "toggleKnobSize", "menuRowHeight", "selectedWeight", "tabLineHeight", "tabLineInset", "tabLineRadius",
+[[maybe_unused]] static const char* kUnsetKeys[] = { "radii", "motion", "typeRamp", "tabularFigures", "inputFocus", "focusRingWidth", "focusRingOffset", "splash", "startSound", "pageActions", "pushButtons", "selects", "menuRows", "menuRules", "emptyText", "overflowEdge", "wordHover", "wordDrag", "searchFields", "npText", "hoverStyle", "hoverMarker", "toastFade", "volumeToast", "avatarShape", "channelEdge", "headingRule", "newMark", "spinner", "toggleTrackHeight", "toggleKnobSize", "menuRowHeight", "selectedWeight", "tabLineHeight", "tabLineInset", "tabLineRadius",
                                                     "tabSeparator", "chipSeparator", "tabActiveWeight", "windowButtons", "windowButtonWords",
-                                                    "cardGap", "edgeMerge", "mediaFilter", "mediaFilterArt", "mediaFilterChannels", "mediaFilterVideo", "mediaFilterVisualizer", "badgePlace", "pageHeaderRule", "pageTitle", "headerGrid" };
+                                                    "cardGap", "edgeMerge", "mediaFilter", "mediaFilterArt", "mediaFilterChannels", "mediaFilterVideo", "mediaFilterVisualizer", "badgePlace", "pageHeaderRule", "pageTitle", "windowHeading", "headerGrid", "capCentre", "edgeColumns", "glyphStyle" };
 
 // The parts of a look. Every key in kAppearanceKeys belongs to exactly one
 // part, and the palette is another, so applying one part leaves the others
@@ -55,9 +55,9 @@
 // How a strip draws its selected one: the header's view tabs, the chips
 // on the home and library pages, the page tabs of the settings window and
 // the queue panel. Each takes filled, pill or underline.
-[[maybe_unused]] static const char* kControlsKeys[] = { "viewTabs", "chips", "pageTabs", "toggles", "tabGap", "tabSeparator", "chipSeparator", "tabActiveWeight", "pageTabGap", "tabHeight", "tabTrackPad", "rowEdge", "rowEdgeWidth", "tabPad", "pageHeaderHeight", "buttonGap", "cardGap", "edgeMerge", "mediaFilter", "mediaFilterArt", "mediaFilterChannels", "mediaFilterVideo", "mediaFilterVisualizer", "badgePlace", "pageHeaderRule", "pageTitle", "headerGrid",
+[[maybe_unused]] static const char* kControlsKeys[] = { "viewTabs", "chips", "pageTabs", "toggles", "tabGap", "tabSeparator", "chipSeparator", "tabActiveWeight", "pageTabGap", "tabHeight", "tabTrackPad", "rowEdge", "rowEdgeWidth", "tabPad", "pageHeaderHeight", "buttonGap", "cardGap", "edgeMerge", "mediaFilter", "mediaFilterArt", "mediaFilterChannels", "mediaFilterVideo", "mediaFilterVisualizer", "badgePlace", "pageHeaderRule", "pageTitle", "windowHeading", "headerGrid", "capCentre", "edgeColumns",
                                       "inputSelects", "inputFocus", "buttonPress", "cardArtCorners", "buttonHeight", "iconButtonSize", "titleButtonSize", "glyphSize", "titleButtons", "windowButtons", "windowButtonWords", "toolButtons",
-                                      "transportButtons", "pageActions", "pushButtons", "selects", "menuRows", "menuRules", "overflowEdge", "wordHover", "wordDrag", "searchFields", "npText", "hoverStyle", "hoverMarker", "toastFade", "volumeToast", "avatarShape", "channelEdge", "headingRule", "newMark", "spinner", "lockStyle", "lockPlace", "popupFrame", "sliderTrackHeight", "sliderKnobSize", "sliderKnobShape", "sliderKnobAspect", "volumeTrackHeight", "volumeKnobSize", "volumeKnobAspect", "volumeKnobShape", "volumeTrackShape", "volumeKnobInset",
+                                      "transportButtons", "pageActions", "pushButtons", "selects", "menuRows", "menuRules", "emptyText", "overflowEdge", "wordHover", "wordDrag", "searchFields", "npText", "hoverStyle", "hoverMarker", "toastFade", "volumeToast", "avatarShape", "channelEdge", "headingRule", "newMark", "spinner", "lockStyle", "lockPlace", "popupFrame", "sliderTrackHeight", "sliderKnobSize", "sliderKnobShape", "sliderKnobAspect", "volumeTrackHeight", "volumeKnobSize", "volumeKnobAspect", "volumeKnobShape", "volumeTrackShape", "volumeKnobInset",
                                       "sliderTrackShape", "sliderKnobInset", "scrollbars", "scrollbarGrip", "scrollbarWidth", "skeletonStyle", "scrubberShape", "scrubberHover", "scrubberKnobSize", "scrubberKnobShape", "scrubberKnobAspect", "scrubberKnobInset", "toggleWidth", "toggleHeight", "toggleKnobShape", "toggleStyle", "checkboxRadius", "checkboxBorder", "checkWeight", "focusRingWidth", "focusRingOffset", "motion", "toggleTrackHeight", "toggleKnobSize", "menuRowHeight", "selectedWeight", "tabLineHeight", "tabLineInset", "tabLineRadius" };
 // How far in a surface's content sits from its edge, per structure, four
 // sides each: `insets` is an object keyed by structure, with the defaults in
@@ -66,7 +66,7 @@
 // What an icon is drawn from, per glyph name: an object in the table's own
 // shape ({vb, ink, fill, sw, paths}), and a name it lacks draws the built-in
 // in Theme.qml. Its own part because a set of icons travels on its own.
-[[maybe_unused]] static const char* kGlyphsKeys[] = { "glyphs" };
+[[maybe_unused]] static const char* kGlyphsKeys[] = { "glyphs", "glyphStyle" };
 // The player: the layout and the backing each place gets, how the two bars
 // swap.
 [[maybe_unused]] static const char* kPlayerKeys[] = { "barMain", "barNp", "barMini", "barTransition",

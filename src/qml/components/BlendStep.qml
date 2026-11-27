@@ -24,6 +24,25 @@ ShaderEffect {
     property vector4d par6: Qt.vector4d(0, 0, 0, 0)
     // device px per px, and the item's scale on screen: the pixelate and dither grid
     property vector4d scr: Qt.vector4d(1, 1, 0, 0)
+    // a palette filter's sixteen colours (Theme.paletteVecs), each its own uniform
+    property var pal: []
+    readonly property vector4d pal0: palAt(0)
+    readonly property vector4d pal1: palAt(1)
+    readonly property vector4d pal2: palAt(2)
+    readonly property vector4d pal3: palAt(3)
+    readonly property vector4d pal4: palAt(4)
+    readonly property vector4d pal5: palAt(5)
+    readonly property vector4d pal6: palAt(6)
+    readonly property vector4d pal7: palAt(7)
+    readonly property vector4d pal8: palAt(8)
+    readonly property vector4d pal9: palAt(9)
+    readonly property vector4d pal10: palAt(10)
+    readonly property vector4d pal11: palAt(11)
+    readonly property vector4d pal12: palAt(12)
+    readonly property vector4d pal13: palAt(13)
+    readonly property vector4d pal14: palAt(14)
+    readonly property vector4d pal15: palAt(15)
+    function palAt(i) { return i < pal.length ? pal[i] : Qt.vector4d(0, 0, 0, -1) }
 
     fragmentShader: Qt.resolvedUrl("stackblend.frag.qsb")
     blending: true

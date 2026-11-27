@@ -48,6 +48,8 @@ Every key in *Child* of `docs/layout.md`, plus:
 | key | value | default |
 |---|---|---|
 | `mini` | bool, shown in `barMini` only | false |
+| `edge` | 0, 1 or 2: the leaf's width is the theme's `edgeColumns` entry less one `gridRule`, the button centred in it; unset or no such column, its own width | none |
+| `edgeUnder` | px: under that bar width an `edge` leaf takes its own width | none |
 
 A `reach: "bottom"` child takes no part in the bar's height, unless its `height` is `fit`: then the bar is at least that tall. Its mask is the bar's window corner radius.
 

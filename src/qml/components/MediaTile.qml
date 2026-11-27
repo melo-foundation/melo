@@ -95,7 +95,7 @@ Rectangle {
         shimmer: tile.loading
         // the picture covers the container once it is there, so the skeleton's
         // fill is not needed behind it — see Skeleton.needed
-        needed: art.status !== Image.Ready
+        needed: art.status !== Image.Ready && !GridUi.held(art.status, art.implicitWidth)
         loading: tile.loading
         picture: art
         Image {
@@ -111,14 +111,14 @@ Rectangle {
             // unreferenced pixmaps against a hardcoded 2MB (about seven cards), so a card
             // scrolled back into view re-decoded, a fifth of a cached scroll's cycles.
             // Non-http sources (local file, data: url) go straight to Image.
-            source: !(visible || everShown) ? "" : GridUi.art(tile.art)
+            source: !(visible || everShown) ? "" : GridUi.art(tile.art, visible, parent); retainWhileLoading: GridUi.retain; smooth: !GridUi.cellPictures
             fillMode: Image.PreserveAspectCrop
             asynchronous: true
             // Decoded at half the source (see the row thumbnails). A card is
             // drawn at ~274px; decoding it at 720 fills the pixmap cache with
             // one image and re-decodes everything scrolled back to.
-            sourceSize.width: GridUi.cardPx
-            opacity: status === Image.Ready ? 1 : 0
+            sourceSize: GridUi.cellPictures ? GridUi.decodeSize(width, height, Screen.devicePixelRatio, GridUi.cardPx) : Qt.size(GridUi.cardPx, 0)
+            opacity: status === Image.Ready || GridUi.held(status, implicitWidth) ? 1 : 0
             Behavior on opacity { enabled: Theme.fades; NumberAnimation { duration: 150 } }
         }
         Rectangle {   // duration badge

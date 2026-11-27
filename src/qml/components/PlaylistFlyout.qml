@@ -141,20 +141,35 @@ Window {
         role: "menu"
         borderWidth: 1
         borderRole: "border"
-        implicitHeight: col.implicitHeight + 8
+        // headerGrid: a menu of the grid: its entries ruled cells that butt the frame, the menu's words
+        // and inverted hover (the `menu` scope)
+        readonly property bool grid: Theme.headerGrid
+        readonly property string themeScope: grid ? "menu" : ""
+        implicitHeight: col.implicitHeight + (grid ? 0 : 8)
+        component Words: InkText {
+            property real size: 12
+            step: box.grid && Theme.typeOn ? "label@" + size : ""
+            font { pixelSize: Theme.fs(size, box.grid ? "label" : ""); family: Theme.fontFamily
+                   weight: box.grid ? Theme.fw(Font.Normal, "label@" + size) : Font.Normal }
+        }
+        component RowRule: Rectangle {
+            visible: box.grid
+            anchors.bottom: parent.bottom; width: parent.width; height: Theme.gridRule; z: 1
+            color: Theme.menuRule
+        }
 
         Column {
             id: col
-            x: 4; y: 4
-            width: parent.width - 8
-            spacing: Theme.gap(4)
+            x: box.grid ? 0 : 4; y: box.grid ? 0 : 4
+            width: parent.width - (box.grid ? 0 : 8)
+            spacing: box.grid ? 0 : Theme.gap(4)
 
             InputField {
                 searchBox: true
                 textInput: filterField
                 readonly property string themeScope: "flyout.filter"
                 readonly property string themeLabel: "Filter field"
-                width: parent.width; height: Theme.sp(26)
+                width: parent.width; height: Theme.sp(26) + (box.grid ? Theme.gridRule : 0)
                 radius: Theme.radii.small
                 TextInput {
                     id: filterField
@@ -169,12 +184,12 @@ Window {
                     Keys.onReturnPressed: pop.firstPick() ? pop.pick(pop.firstPick()) : pop.createNew()
                     Keys.onEnterPressed: pop.firstPick() ? pop.pick(pop.firstPick()) : pop.createNew()
                 }
-                InkText {
+                Words {
                     anchors { left: parent.left; leftMargin: 8; verticalCenter: parent.verticalCenter }
                     visible: filterField.text.length === 0
                     text: "Find a playlist"
                     ink: "textFaint"
-                    font { pixelSize: Theme.fs(11); family: Theme.fontFamily }
+                    size: 11
                 }
             }
 
@@ -184,11 +199,12 @@ Window {
                 width: parent.width; height: Theme.sp(28)
                 radius: (Theme.radii.menuItem < 0 ? height / 2 : Theme.radii.menuItem)
                 role: createMa.containsMouse ? "hover" : ""
-                InkText {
+                RowRule {}
+                Words {
                     anchors { left: parent.left; leftMargin: 8; verticalCenter: parent.verticalCenter }
+                    anchors.verticalCenterOffset: box.grid ? -Theme.gridRule / 2 : 0
                     text: "Create playlist"
-                    ink: "text"
-                    font { pixelSize: Theme.fs(12); family: Theme.fontFamily }
+                    ink: box.grid && createMa.containsMouse ? "textOnHover" : "text"
                 }
                 MouseArea { id: createMa; anchors.fill: parent; hoverEnabled: true
                             onClicked: pop.createNew() }
@@ -201,16 +217,18 @@ Window {
                 width: parent.width; height: visible ? Theme.sp(28) : 0
                 radius: (Theme.radii.menuItem < 0 ? height / 2 : Theme.radii.menuItem)
                 role: createYtMa.containsMouse ? "hover" : ""
-                InkText {
+                RowRule {}
+                Words {
                     anchors { left: parent.left; leftMargin: 8; verticalCenter: parent.verticalCenter }
+                    anchors.verticalCenterOffset: box.grid ? -Theme.gridRule / 2 : 0
                     text: "Create YouTube playlist"
-                    ink: "text"
-                    font { pixelSize: Theme.fs(12); family: Theme.fontFamily }
+                    ink: box.grid && createYtMa.containsMouse ? "textOnHover" : "text"
                 }
                 MouseArea { id: createYtMa; anchors.fill: parent; hoverEnabled: true
                             onClicked: pop.createOnYouTube() }
             }
-            Rectangle { width: parent.width; height: 1; color: Theme.divider }
+            // the group's break; in the grid the rule under the row above is that break
+            Rectangle { visible: !box.grid; width: parent.width; height: 1; color: Theme.divider }
 
             ListView {
                 id: rowList
@@ -223,26 +241,30 @@ Window {
                 delegate: Surface {
                     id: fRow
                     required property var modelData
-                    width: ListView.view.width - Theme.scrollGutter; height: Theme.sp(modelData.header ? 22 : 28)
+                    required property int index
+                    // in the grid the rows run to the frame while nothing scrolls
+                    width: ListView.view.width - (box.grid && !rowBar.visible ? 0 : Theme.scrollGutter); height: Theme.sp(modelData.header ? 22 : 28) + (box.grid ? Theme.gridRule : 0)
                     radius: (Theme.radii.menuItem < 0 ? height / 2 : Theme.radii.menuItem)
                     role: rowMa.containsMouse && !modelData.header ? "hover" : ""
                     borderWidth: Theme.stateEdges ? 1 : 0
                     borderRole: Theme.stateEdges ? Theme.stateEdgeOf(role, fRow) : ""
                     borderKept: Theme.stateEdgeFill && Theme.stateFillOf(fRow).length > 0
-                    InkText {
+                    RowRule { visible: box.grid && index < fRow.ListView.view.count - 1 }
+                    Words {
                         anchors { left: parent.left; leftMargin: 8; right: cnt.left; rightMargin: 6
                                   verticalCenter: parent.verticalCenter }
+                        anchors.verticalCenterOffset: box.grid ? -Theme.gridRule / 2 : 0
                         text: modelData.title
                         elide: Text.ElideRight
-                        ink: modelData.header ? "textFaint" : "text"
-                        font { pixelSize: Theme.fs(12); family: Theme.fontFamily }
+                        ink: modelData.header ? "textFaint" : box.grid && rowMa.containsMouse ? "textOnHover" : "text"
                     }
-                    InkText {
+                    Words {
                         id: cnt
                         anchors { right: parent.right; rightMargin: 8; verticalCenter: parent.verticalCenter }
+                        anchors.verticalCenterOffset: box.grid ? -Theme.gridRule / 2 : 0
                         text: modelData.count
-                        ink: "textFaint"
-                        font { pixelSize: Theme.fs(10); family: Theme.fontFamily }
+                        ink: box.grid && rowMa.containsMouse ? "textOnHover" : "textFaint"
+                        size: 10
                     }
                     MouseArea { id: rowMa; anchors.fill: parent; hoverEnabled: !modelData.header
                                 enabled: !modelData.header
@@ -255,8 +277,10 @@ Window {
                 visible: pop.rows.length === 0 && filterField.text.length > 0
                 x: 8
                 text: "No match"
-                ink: "textFaint"
-                font { pixelSize: Theme.fs(11); family: Theme.fontFamily }
+                ink: Theme.emptyInk.length ? Theme.emptyInk : "textFaint"
+                step: Theme.stepSet("placeholder") ? "placeholder@11" : ""
+                font { pixelSize: Theme.stepSet("placeholder") ? Theme.fs(11, "placeholder") : Theme.fs(11); family: Theme.fontFamily
+                       weight: Theme.stepSet("placeholder") ? Theme.fw(Font.Normal, "placeholder@11") : Font.Normal }
             }
         }
         MScrollBar { id: rowBar; scroller: rowList; y: col.y + rowList.y

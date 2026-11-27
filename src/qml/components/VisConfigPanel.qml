@@ -12,10 +12,17 @@ import "screenfit.js" as ScreenFit
 Window {
     id: panel
     PickHost { }   // the appearance editor picks in this window
-    flags: Qt.Popup | Qt.FramelessWindowHint
+    // held open for a screenshot: a non-grabbing popup, as DropMenu's
+    property bool held: false
+    flags: (held ? Qt.ToolTip : Qt.Popup) | Qt.FramelessWindowHint
     color: "transparent"
     visible: false
-    width: 260
+    // 260, or wider where a row's name would run into its value or toggle (a mono font, capitals)
+    width: Math.max(260, Math.ceil(Theme.inset("panel", "left") + Theme.inset("panel", "right")
+                                   + Math.max(120 + Theme.gap(8) + Theme.gap(4) + Math.max(beatName.implicitWidth, durName.implicitWidth) + valueRoom.advanceWidth,
+                                              Theme.gap(12) + randClickToggle.width + Math.max(lockName.implicitWidth, shuffleName.implicitWidth, randName.implicitWidth))))
+    // the widest value either slider shows
+    TextMetrics { id: valueRoom; font: beatValue.font; text: "120s" }
     // as tall as its rows plus the panel inset above and below
     height: Math.max(1, col.implicitHeight + Theme.inset("panel", "top") + Theme.inset("panel", "bottom"))
 
@@ -37,7 +44,7 @@ Window {
     property double closedAt: 0
     property QtObject presses: typeof UiActivity !== "undefined" ? UiActivity : null
     function closeIfAway() {
-        if (visible && !active && !(transientParent && transientParent.active)) visible = false
+        if (visible && !held && !active && !(transientParent && transientParent.active)) visible = false
     }
     onActiveChanged: Qt.callLater(closeIfAway)
     Connections {
@@ -52,7 +59,7 @@ Window {
     Connections {
         target: panel.presses
         enabled: panel.visible
-        function onWindowPressed(window) { if (window !== panel) panel.visible = false }
+        function onWindowPressed(window) { if (window !== panel && !panel.held) panel.visible = false }
     }
     // X11 shortcuts would take Backspace from the search otherwise
     Binding { target: typeof CommandMap !== "undefined" ? CommandMap : null; property: "popupTyping"; value: presetSearch.activeFocus; when: panel.visible }
@@ -107,10 +114,25 @@ Window {
     component CToggle: MToggle { }
     component CSlider: MSlider { width: 120; height: 20 }
 
+    // headerGrid: the rows are cells of the menu's grid, ruled frame to frame
+    readonly property bool grid: Theme.headerGrid
+    component PRow: Item {
+        width: col.width
+        height: panel.grid ? 22 + Theme.gap(10) : 22
+        Rectangle { visible: panel.grid; anchors.bottom: parent.bottom; x: -col.x; width: panel.width
+                    height: Theme.gridRule; color: Theme.menuRule }
+    }
+
     component PLabel: InkText {
         anchors.verticalCenter: parent.verticalCenter
         ink: "text"
         font { pixelSize: Theme.fs(12); family: Theme.fontFamily }
+    }
+    // a row's name: the theme's settingsLabel step where it sets one; a value stays a PLabel
+    component PName: PLabel {
+        step: Theme.stepSet("settingsLabel") ? "settingsLabel@12" : ""
+        font { pixelSize: Theme.stepSet("settingsLabel") ? Theme.fs(12, "settingsLabel") : Theme.fs(12); family: Theme.fontFamily
+               weight: Theme.stepSet("settingsLabel") ? Theme.fw(Font.Normal, "settingsLabel@12") : Font.Normal }
     }
 
     Column {
@@ -120,12 +142,12 @@ Window {
         anchors.right: parent.right
         anchors.leftMargin: Theme.inset("panel", "left"); anchors.rightMargin: Theme.inset("panel", "right")
         anchors.topMargin: Theme.inset("panel", "top"); anchors.bottomMargin: Theme.inset("panel", "bottom")
-        spacing: Theme.gap(10)
+        spacing: panel.grid ? 0 : Theme.gap(10)
 
-        Item {
-            width: parent.width; height: 22
-            PLabel { text: "Beat sensitivity" }
+        PRow {
+            PName { id: beatName; text: "Beat sensitivity" }
             PLabel {
+                id: beatValue
                 anchors.right: beatSlider.left; anchors.rightMargin: Theme.gap(8)
                 text: (Math.round(beatSlider.shown * 10) / 10) + "×"
                 color: Theme.textDim
@@ -137,20 +159,19 @@ Window {
                 onCommitted: (v) => Settings.uiSet("visBeatSensitivity", Math.round(v * 10) / 10)
             }
         }
-        Item {
-            width: parent.width; height: 22
-            PLabel { text: "Preset lock" }
+        PRow {
+            PName { id: lockName; text: "Preset lock" }
             CToggle {
                 checked: panel.lock
                 anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
                 onToggled: (v) => { panel.lock = v; Settings.uiSet("visPresetLocked", v) }
             }
         }
-        Item {
+        PRow {
             visible: !panel.lock
-            width: parent.width; height: 22
-            PLabel { text: "Preset duration" }
+            PName { id: durName; text: "Preset duration" }
             PLabel {
+                id: durValue
                 anchors.right: durSlider.left; anchors.rightMargin: Theme.gap(8)
                 text: Math.round(durSlider.shown) + "s"
                 color: Theme.textDim
@@ -162,19 +183,17 @@ Window {
                 onCommitted: (v) => Settings.uiSet("visPresetDuration", Math.round(v))
             }
         }
-        Item {
+        PRow {
             visible: !panel.lock
-            width: parent.width; height: 22
-            PLabel { text: "Shuffle presets" }
+            PName { id: shuffleName; text: "Shuffle presets" }
             CToggle {
                 id: shuffleToggle
                 anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
                 onToggled: (v) => { checked = v; Settings.uiSet("visShuffle", v) }
             }
         }
-        Item {
-            width: parent.width; height: 22
-            PLabel { text: "Random preset on click" }
+        PRow {
+            PName { id: randName; text: "Random preset on click" }
             CToggle {
                 id: randClickToggle
                 anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
@@ -182,26 +201,31 @@ Window {
             }
         }
 
-        InputField {   // preset search
-            searchBox: true
-            textInput: presetSearch
-            width: parent.width; height: 24
-            radius: Theme.radii.small
-            TextInput {
-                id: presetSearch
-                anchors.fill: parent
-                anchors.leftMargin: Theme.gap(8)
-                anchors.rightMargin: Theme.gap(8)
-                verticalAlignment: TextInput.AlignVCenter
-                color: Theme.text
-                clip: true
-                font { pixelSize: Theme.fs(11); family: Theme.fontFamily }
-                InkText {
-                    anchors.verticalCenter: parent.verticalCenter
-                    visible: !presetSearch.text
-                    text: "Search presets"
-                    ink: "textFaint"
-                    font: presetSearch.font
+        // the preset search; under headerGrid a cell of the grid
+        Item {
+            width: parent.width; height: panel.grid ? 24 + Theme.gap(10) : 24
+            InputField {
+                searchBox: true
+                textInput: presetSearch
+                anchors.verticalCenter: parent.verticalCenter
+                width: parent.width; height: 24
+                radius: Theme.radii.small
+                TextInput {
+                    id: presetSearch
+                    anchors.fill: parent
+                    anchors.leftMargin: Theme.gap(8)
+                    anchors.rightMargin: Theme.gap(8)
+                    verticalAlignment: TextInput.AlignVCenter
+                    color: Theme.text
+                    clip: true
+                    font { pixelSize: Theme.fs(11); family: Theme.fontFamily }
+                    InkText {
+                        anchors.verticalCenter: parent.verticalCenter
+                        visible: !presetSearch.text
+                        text: "Search presets"
+                        ink: "textFaint"
+                        font: presetSearch.font
+                    }
                 }
             }
         }
@@ -212,20 +236,28 @@ Window {
             height: Math.min(count, 6) * 24
             clip: true
             model: panel.presetHits
+            // its rows are a menu's: the scope takes a menu's hover
+            readonly property string themeScope: "visualizer.presets"
             WheelScroll { parent: presetList; target: presetList }
             delegate: Surface {
+                id: hit
                 required property var modelData
+                required property int index
                 width: ListView.view.width; height: 24
                 radius: Theme.radii.small
                 role: hitMa.containsMouse ? "hover" : ""
+                HoverMark { on: hitMa.containsMouse; fontSize: 11 }
                 InkText {
                     anchors.verticalCenter: parent.verticalCenter
-                    x: 6; width: parent.width - 12
+                    x: 6 + Theme.markerColumn; width: parent.width - 12 - Theme.markerColumn
                     elide: Text.ElideRight
                     text: modelData.name
-                    ink: "text"
+                    ink: hitMa.containsMouse && Theme.scopeHas("textOnHover", "visualizer.presets") ? "textOnHover" : "text"
                     font { pixelSize: Theme.fs(11); family: Theme.fontFamily }
                 }
+                // headerGrid: ruled apart, as a menu's rows
+                Rectangle { visible: panel.grid && hit.index < panel.presetHits.length - 1; z: 1
+                            anchors.bottom: parent.bottom; width: parent.width; height: Theme.gridRule; color: Theme.menuRule }
                 MouseArea {
                     id: hitMa
                     anchors.fill: parent
@@ -237,8 +269,12 @@ Window {
         InkText {
             visible: presetSearch.text.length >= 2 && panel.presetHits.length === 0
             text: "No matches"
-            ink: "textFaint"
-            font { pixelSize: Theme.fs(11); family: Theme.fontFamily }
+            // in the grid a cell's air below it, as above
+            bottomPadding: panel.grid ? Theme.gap(5) : 0
+            ink: Theme.emptyInk.length ? Theme.emptyInk : "textFaint"
+            step: Theme.stepSet("placeholder") ? "placeholder@11" : ""
+            font { pixelSize: Theme.stepSet("placeholder") ? Theme.fs(11, "placeholder") : Theme.fs(11); family: Theme.fontFamily
+                   weight: Theme.stepSet("placeholder") ? Theme.fw(Font.Normal, "placeholder@11") : Font.Normal }
         }
     }
 }

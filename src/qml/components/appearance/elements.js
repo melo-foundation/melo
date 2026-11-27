@@ -43,9 +43,10 @@ var typeSteps = [ { value: "caption", label: "Caption" }, { value: "small", labe
                   { value: "settingsLabel", label: "Settings label" }, { value: "pageTitle", label: "Page title" },
                   { value: "shelfTitle", label: "Shelf title" }, { value: "barTime", label: "Bar time" },
                   { value: "windowTitle", label: "Window title" }, { value: "placeholder", label: "Placeholder" },
-                  { value: "account", label: "Account" } ]
+                  { value: "account", label: "Account" }, { value: "sectionLabel", label: "Section label" } ]
 var TYPE_STEP_OF = { card: "cardTitle", listRow: "rowTitle", playerBar: "barTitle", pageHeader: "heading", settingsRow: "settingsLabel" }
 function typeStepOf(element) { return TYPE_STEP_OF[element] !== undefined ? TYPE_STEP_OF[element] : "body" }
+var glyphStyles = [ { value: "line", label: "Line" }, { value: "heavy", label: "Heavy" }, { value: "solid", label: "Solid" } ]
 var TYPE_ROWS = [
     { k: "typeRamp", l: "Type", kind: "local", options: typeSteps },
     { k: "typeRamp", path: ["$step", "size"], l: "Type size", kind: "slider", from: 6, to: 120, step: 1 },
@@ -178,8 +179,22 @@ var ELEMENTS = [
       keys: [ { k: "insets", sub: "pageHeader", l: "Inset", kind: "inset" },
               { k: "pageHeaderHeight", l: "Tool row height", kind: "slider", from: 20, to: 80, step: 1, def: 40 },
               { k: "pageTitle", l: "Page titles", kind: "toggle" },
+              { k: "capCentre", l: "Centre capitals", kind: "toggle" },
+              { k: "edgeColumns", path: ["0"], l: "Edge column 1", kind: "slider", from: 0, to: 120, step: 1 },
+              { k: "edgeColumns", path: ["1"], l: "Edge column 2", kind: "slider", from: 0, to: 120, step: 1 },
+              { k: "edgeColumns", path: ["2"], l: "Edge column 3", kind: "slider", from: 0, to: 120, step: 1 },
+              { k: "pageTitle", path: ["fit"], l: "Title fit", kind: "select", options: [
+                  { value: "air", label: "Air" }, { value: "caps", label: "Caps" } ] },
+              { k: "pageTitle", path: ["gap"], l: "Letter gap", kind: "slider", from: 0, to: 20, step: 0.5 },
+              { k: "windowHeading", path: ["fit"], l: "Heading fit", kind: "select", options: [
+                  { value: "air", label: "Air" }, { value: "caps", label: "Caps" } ] },
+              { k: "windowHeading", path: ["gap"], l: "Heading letter gap", kind: "slider", from: 0, to: 20, step: 0.5 },
               { k: "pageHeaderRule", l: "Rule", kind: "slider", from: 0, to: 8, step: 1, def: 0 },
-              { k: "headingRule", l: "Heading rule", kind: "slider", from: 0, to: 4, step: 1, def: 0 } ].concat(TYPE_ROWS) },
+              { k: "headingRule", l: "Heading rule", kind: "slider", from: 0, to: 4, step: 1, def: 0 },
+              { k: "emptyText", path: ["place"], l: "Empty view", kind: "select", options: [
+                  { value: "centre", label: "Centre" }, { value: "start", label: "Start" }, { value: "band", label: "Band" } ] },
+              { k: "emptyText", path: ["ink"], l: "Empty view ink", kind: "select", options: [
+                  { value: "text", label: "Text" }, { value: "textDim", label: "Text dim" }, { value: "textFaint", label: "Text faint" } ] } ].concat(TYPE_ROWS) },
 
     { id: "chips", label: "Chips", parent: "pageHeader",
       roles: [ { r: "button", l: "Face" }, { r: "buttonActive", l: "Active" }, { r: "textOnActive", l: "Active text" },
@@ -396,7 +411,13 @@ var ELEMENTS = [
 
     { id: "mediaFilter", label: "Media filter", parent: "theme", roles: [], keys: [] },
     { id: "glyphs", label: "Glyphs", parent: "theme", roles: [],
-      keys: [ { k: "glyphSize", l: "Size", kind: "slider", from: 8, to: 28, step: 1 } ] },
+      keys: [ { k: "glyphStyle", whole: "default", path: ["default"], l: "Style", kind: "select", options: glyphStyles },
+              { k: "glyphStyle", whole: "default", path: ["transport"], l: "Transport style", kind: "select", options: glyphStyles },
+              { k: "glyphStyle", whole: "default", path: ["window"], l: "Window key style", kind: "select", options: glyphStyles },
+              { k: "glyphStyle", whole: "default", path: ["title"], l: "Title key style", kind: "select", options: glyphStyles },
+              { k: "glyphStyle", whole: "default", path: ["bar"], l: "Bar key style", kind: "select", options: glyphStyles },
+              { k: "glyphStyle", whole: "default", path: ["layout"], l: "Layout key style", kind: "select", options: glyphStyles },
+              { k: "glyphSize", l: "Size", kind: "slider", from: 8, to: 28, step: 1 } ] },
 
     { id: "transparency", label: "Transparency", parent: "theme", roles: [],
       keys: [ { k: "glassContrast", l: "Glass contrast", kind: "slider", from: -2, to: 2, step: 0.05 },

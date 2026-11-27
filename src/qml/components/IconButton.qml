@@ -32,6 +32,8 @@ Item {
     property bool active: false
     // keyboard focus on the control this face belongs to
     property bool focused: false
+    // a cell of a ruled bar: under headerGrid the bar's rules are its edge, so the face draws none
+    property bool barCell: false
     // the face: a square control, unless the site has less room (the title
     // bar is 24 high) or sizes its buttons itself (the transport)
     property real frameWidth: Theme.iconBtn
@@ -54,7 +56,7 @@ Item {
         visible: root.framed
         radius: (Theme.radii.iconButton < 0 ? height / 2 : Theme.radii.iconButton)
         role: Theme.faceOf(root.face, root.hovered, root.pressed, root.active, !root.enabled, root.focused)
-        borderWidth: 1
+        borderWidth: root.barCell && Theme.headerGrid ? 0 : 1
         // the title bar's buttons have edges of their own, which follow the
         // border until a theme sets them
         borderRole: root.face === "title" || root.face === "close"

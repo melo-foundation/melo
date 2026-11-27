@@ -21,7 +21,9 @@ Item {
     property bool flashed: false
     signal resetRequested(Item from)
     default property alias control: slot.data
-    readonly property bool hovered: ma.containsMouse
+    // over the row's controls too: a handler on the row, which the controls' own hover cannot take
+    readonly property bool hovered: rowHover.hovered
+    HoverHandler { id: rowHover }
 
     width: parent ? parent.width : 300
     height: Math.max(Theme.sp(30), slot.childrenRect.height + Theme.gap(6))
@@ -38,14 +40,13 @@ Item {
         anchors.leftMargin: row.carded ? row.card.left : 0; anchors.rightMargin: row.carded ? row.card.right : 0
         anchors.topMargin: row.carded ? row.card.top : 0; anchors.bottomMargin: row.carded ? row.card.bottom : 0
         radius: !row.carded ? Theme.radii.medium : Theme.radii.settingsRow < 0 ? height / 2 : Theme.radii.settingsRow
-        role: ma.containsMouse || row.flashed ? "hover" : row.carded ? "settingsRow" : ""
+        role: rowHover.hovered || row.flashed ? "hover" : row.carded ? "settingsRow" : ""
         borderRole: row.carded && Theme.settingsRowEdge ? Theme.edgeKey("settingsRow", face) : ""
         borderWidth: borderRole.length > 0 ? 1 : 0
     }
     MouseArea {
         id: ma
         anchors.fill: parent
-        hoverEnabled: true
         acceptedButtons: Qt.RightButton
         onClicked: row.resetRequested(row)
     }
@@ -65,7 +66,10 @@ Item {
         text: row.label
         ink: "text"
         elide: Text.ElideRight
-        font { pixelSize: Theme.fs(12); family: Theme.fontFamily }
+        // a setting row's label: the theme's settingsLabel step where it sets one
+        step: Theme.stepSet("settingsLabel") ? "settingsLabel@12" : ""
+        font { pixelSize: Theme.stepSet("settingsLabel") ? Theme.fs(12, "settingsLabel") : Theme.fs(12); family: Theme.fontFamily
+               weight: Theme.stepSet("settingsLabel") ? Theme.fw(Font.Normal, "settingsLabel@12") : Font.Normal }
     }
     InkText {
         id: valueText

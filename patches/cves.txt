@@ -1,0 +1,3 @@
+# <patch file> <CVE id>...: the CVEs a patch here fixes. scripts/sbom.py records them
+# in the SBOM, and scripts/cve-scan.py reports those CVEs as patched.
+qtbase-6.12.0-http-response-limits.patch CVE-2026-116337

@@ -92,9 +92,8 @@ Item {
             try {
                 verify(sharedFieldFill.fieldKey.length > 0, "the key names a shared shape")
                 tryVerify(() => sharedFieldFill.sharedField !== null, 2000)
-                compare(findChild(sharedFieldFill, "edgeFieldCache").active, false,
-                        "and it builds none of its own")
-                verify(findChild(ownField, "edgeFieldCache").active, "while this one does")
+                compare(sharedFieldFill.edgePart, null, "and it builds none of its own")
+                verify(ownField.edgePart !== null, "while this one does")
                 // under a loaded ctest run the shared field can land a few
                 // frames late, so wait for the two to agree before checking
                 // every sample
