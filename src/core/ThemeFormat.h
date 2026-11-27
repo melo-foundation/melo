@@ -198,7 +198,18 @@ constexpr double kGreyTint = 0.01;   // below this chroma a tint has no hue to f
 constexpr double kGreyPlace = 0.015; // below this a slot is a grey: a whole-part assign leaves it
 // a tint, and the shift it gives every place: lightness, chroma ×, hue °; with
 // hueSet ("hmode": "set") shiftH is the hue every place takes
-struct TintDef { Rgb colour; double shiftL = 0, shiftC = 1, shiftH = 0; bool hueSet = false; };
+// which places draw a tint's layers: plain colours, every place but opt-outs, every place
+enum class TintApply { Follow, Forced, Always };
+// where the layers go in a place: in place of its layer, beneath it, above it
+enum class TintPosition { Replace, Under, Over };
+constexpr int kTintLayers = 8;      // layers on one tint
+constexpr int kEntryLayers = 16;    // layers in one resolved entry
+struct TintDef {
+    Rgb colour; double shiftL = 0, shiftC = 1, shiftH = 0; bool hueSet = false;
+    QJsonArray layers;
+    TintApply apply = TintApply::Follow;
+    TintPosition position = TintPosition::Replace;
+};
 using TintMap = QHash<QString, TintDef>;
 // A desktop colour: "systemaccent[:#fallback]" or "system:<role>". Its kind is
 // "systemaccent" for the first, the whole value for the second.
@@ -265,8 +276,14 @@ QJsonObject slotRef(const QJsonValue& entry, int index);
 QJsonValue assignTint(const QJsonValue& entry, int index, const QString& id, const TintDef& t);
 QJsonValue untint(const QJsonValue& entry, int index, const QString& id);
 QJsonValue setOffsets(const QJsonValue& entry, int index, const QJsonObject& offsets);
+// slot `index`'s ref with `layers: false` (on false) or without it
+QJsonValue setPlaceLayers(const QJsonValue& entry, int index, bool on);
+// WCAG contrast of two colours, 1 … 21
+double contrastRatio(const Rgb& a, const Rgb& b);
 QJsonValue setSlotColour(const QJsonValue& entry, int index, const QString& hex);
 QJsonValue resolveRefs(const QJsonValue& e, const TintMap& tints);
+// each place on a tint with layers drawn as that stack in its own colour; refs left for resolveRefs
+QJsonValue expandTintLayers(const QJsonValue& entry, const TintMap& tints);
 // refs kept, each literal brought up to date: what a file holds
 QJsonObject withLiterals(const QJsonObject& palette, const TintMap& tints);
 QString firstColour(const QJsonValue& e);

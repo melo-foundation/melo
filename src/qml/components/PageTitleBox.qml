@@ -20,6 +20,9 @@ Item {
     readonly property real lineH: title.lineHeightMode === Text.FixedHeight ? Math.min(title.lineHeight, title.height) : title.height
     // the cells at the right span the box from its top rule through its bottom one
     readonly property real cellH: height + (grid ? rule : 0)
+    // the box's air over its title's ink
+    readonly property real inkTop: title.y + title.baselineOffset
+        - Theme.wordInk(title.font.family, title.font.weight, Theme.fontPx(title.font)).above
     // fit "caps": the box's inside is the capitals' height, no air
     implicitHeight: (grid ? rule : 0) + (title.caps ? title.capH : air + lineH + air)
     height: implicitHeight

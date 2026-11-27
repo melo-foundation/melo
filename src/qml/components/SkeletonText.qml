@@ -14,6 +14,8 @@ Item {
     id: root
     property alias text: label.text
     property alias ink: label.ink
+    property alias blockHost: label.blockHost
+    readonly property alias inkRole: label.inkRole
     property alias renderType: label.renderType
     property alias color: label.color
     property alias font: label.font

@@ -178,6 +178,7 @@ var ELEMENTS = [
               { k: "tabActiveWeight", l: "Chosen weight", kind: "select", number: true, options: activeWeights },
               { k: "tabHeight", l: "Height", kind: "slider", from: 16, to: 40, step: 1 },
               { k: "tabTrackPad", l: "Track padding", kind: "slider", from: 0, to: 12, step: 1 },
+              { k: "underTabs", l: "Space below", kind: "slider", from: -1, to: 24, step: 0.5, def: -1 },
               { k: "tabLineHeight", l: "Underline height", kind: "slider", from: 1, to: 6, step: 1, def: 2 },
               { k: "tabLineInset", l: "Underline inset", kind: "slider", from: 0, to: 24, step: 1, def: 0 },
               { k: "tabLineRadius", l: "Underline corners", kind: "slider", from: 0, to: 3, step: 1, def: 0 },

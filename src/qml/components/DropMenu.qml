@@ -363,14 +363,14 @@ Window {
                     width: tile ? Math.floor(menuColumn.width / pop.cols) : menuColumn.width
                     height: pop.heightOf(modelData)
                     // the hairline is outside the row's frame and hit area, centred in its gap
-                    Rectangle { objectName: "menuRule"; visible: rowItem.rule; width: parent.width
+                    Rule { role: "menuRule"; objectName: "menuRule"; visible: rowItem.rule; width: parent.width
                                 height: Theme.headerGrid ? rowItem.ruleH : 1
-                                y: Theme.headerGrid ? 0 : Math.floor((rowItem.ruleH - 1) / 2); color: Theme.menuRule }
+                                y: Theme.headerGrid ? 0 : Math.floor((rowItem.ruleH - 1) / 2) }
                     // a list menu's rows are ruled apart, as a list's
                     // headerGrid: at the grid's weight, over the row's face; menuRules off leaves a list menu unruled
                     readonly property bool ruled: ((Theme.listMenus && Theme.menuRules) || Theme.headerGrid) && !rowItem.tile && rowItem.index < pop.actions.length - 1
-                    Rectangle { objectName: "menuRowRule"; visible: rowItem.ruled; z: Theme.headerGrid ? 1 : 0
-                                anchors.bottom: parent.bottom; width: parent.width; height: Theme.headerGrid ? Theme.gridRule : 1; color: Theme.menuRule }
+                    Rule { role: "menuRule"; objectName: "menuRowRule"; visible: rowItem.ruled; z: Theme.headerGrid ? 1 : 0
+                                anchors.bottom: parent.bottom; width: parent.width; height: Theme.headerGrid ? Theme.gridRule : 1 }
                     Surface {
                         id: rowFrame
                         objectName: "menuRowFrame"

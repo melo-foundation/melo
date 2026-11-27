@@ -21,9 +21,17 @@ Column {
     property var menu: null
     // the settings row's face: its margins from each row's edge, null for none
     property var card: null
+    // in a tint's picker: the shift goes to the picker's edit, written on its OK
+    property var write: null
     function put(l, c, h, mode) {
         look.stop()
         const m = mode === undefined ? tsr.mode : mode
+        if (tsr.write) {
+            const sh = ({ l: l, c: c, h: h })
+            if (m === "set") sh.hmode = "set"
+            tsr.write(sh)
+            return
+        }
         if (tsr.all) ThemeBackend.setAllShift(l, c, h, m)
         else ThemeBackend.setTintShift(String(tsr.tint.id), l, c, h, m)
     }

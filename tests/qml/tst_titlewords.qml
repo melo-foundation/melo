@@ -5,6 +5,7 @@ import "../../src/qml/components"
 
 // pageTitle.fit "caps": the title's capitals are the box's height, from the font's own H, and the
 // words shrink to the room they have
+// ctest: melo stubs
 Item {
     id: root
     width: 900; height: 400
@@ -110,6 +111,35 @@ Item {
             Theme.ts.pageTitle = true; Theme.tsChanged(); wait(50)
             verify(!tw.caps)
             fuzzyCompare(drawnPx(), tw.rampPx, 1e-6)
+        }
+        // a lettered heading in a layered ink (a tint's layers): one fill over the letters' own
+        // coverage, every letter once and where it stands; the same ink coverage as the plain ink
+        function test_layered_ink_keeps_the_letters() {
+            if (GraphicsInfo.api === GraphicsInfo.Software) skip("no shaders on the software scene graph")
+            Theme.ts.typeRamp = { pageTitle: { size: 76, weight: 900, "case": "upper", tracking: -2, line: 60 } }
+            Theme.ts.pageTitle = { fit: "caps", gap: 3 }; Theme.tsChanged(); tw.availW = 450
+            const keep = Theme.p.text
+            const shot = () => {
+                wait(100)
+                const img = grabImage(root), out = []
+                for (let y = 0; y < Math.min(root.height, tw.y + tw.height + 4); ++y)
+                    for (let x = 0; x < Math.min(root.width, tw.x + tw.wordsW + 8); ++x) out.push(1 - img.pixel(x, y).r)
+                return out
+            }
+            Theme.p.text = "#000000"; Theme.pChanged()
+            const plain = shot()
+            // a gradient from black to black draws as black: only the coverage can differ
+            Theme.p.text = { layers: [{ colour: "#000000", source: "gradient", params: { colours: ["#000000", "#000000"], speed: 0 } }] }
+            Theme.pChanged()
+            verify(tw.styled && tw.letterFill)
+            compare(tw.twin, false)
+            const layered = shot()
+            let sumP = 0, sumL = 0, off = 0
+            for (let i = 0; i < plain.length; ++i) { sumP += plain[i]; sumL += layered[i]; if (Math.abs(plain[i] - layered[i]) > 0.25) ++off }
+            verify(sumP > 100, "the heading drew")
+            fuzzyCompare(sumL / sumP, 1, 0.03)
+            verify(off < plain.length * 0.002, off + " pixels apart")
+            Theme.p.text = keep; Theme.pChanged()
         }
     }
 }

@@ -20,7 +20,9 @@ Text {
     readonly property var inkRole: Theme.inkRole(Theme.scoped(ink, root))
     readonly property bool adaptive: inkRole.source === "adaptive"
     readonly property bool styled: Theme.layered(inkRole)
-    readonly property bool twin: adaptive || styled || inkRole.blend.length > 0
+    // the layout only, its words drawn elsewhere (TitleWords' letters): no twin, no halo
+    property bool layoutOnly: false
+    readonly property bool twin: !layoutOnly && (adaptive || styled || inkRole.blend.length > 0)
     readonly property var effect: inkRole.effect
     readonly property bool haloOn: effect !== null && effect.kind !== "off" && effect.kind !== "underline"
     // `underline`: a line under the words, the Text's own; no halo. The font is written
@@ -59,7 +61,7 @@ Text {
     // override (PushButton's labelColor) still paints the plain Text.
     property Item halo: null
     property Item twinPart: null
-    readonly property bool haloWanted: haloOn && (visible || keepTwin)
+    readonly property bool haloWanted: haloOn && !layoutOnly && (visible || keepTwin)
     readonly property bool twinWanted: twin && (visible || keepTwin)
     onHaloWantedChanged: {
         if (haloWanted && !halo) {

@@ -108,7 +108,7 @@ Column {
         put: (l) => mr.putShared({ layers: l })
         live: (l) => Theme.previewMedia("mediaFilter", { layers: l, on: mr.on })
     }
-    Rectangle { width: parent.width; height: 1; color: Theme.divider }
+    Rule { role: "divider"; width: parent.width; height: 1 }
     Repeater {
         model: mr.targets
         Column {

@@ -239,13 +239,13 @@ Item {
                         width: menuColumn.width
                         height: menuLayer.rowH + ruleH
                         // the hairline is outside the row's frame and hit area, centred in its gap
-                        Rectangle { objectName: "menuRule"; visible: itemRow.rule; width: parent.width
+                        Rule { role: "menuRule"; objectName: "menuRule"; visible: itemRow.rule; width: parent.width
                                     height: Theme.headerGrid ? itemRow.ruleH : 1
-                                    y: Theme.headerGrid ? 0 : Math.floor((itemRow.ruleH - 1) / 2); color: Theme.menuRule }
+                                    y: Theme.headerGrid ? 0 : Math.floor((itemRow.ruleH - 1) / 2) }
                         // headerGrid: the rows ruled apart at the grid's weight, the last on the frame
                         readonly property bool ruled: Theme.headerGrid && index < menuRepeater.count - 1
-                        Rectangle { objectName: "menuRowRule"; visible: itemRow.ruled; z: 1
-                                    anchors.bottom: parent.bottom; width: parent.width; height: Theme.gridRule; color: Theme.menuRule }
+                        Rule { role: "menuRule"; objectName: "menuRowRule"; visible: itemRow.ruled; z: 1
+                                    anchors.bottom: parent.bottom; width: parent.width; height: Theme.gridRule }
                         // the panel hangs off the menu's right edge, level with
                         // the row it belongs to
                         function openSub() {

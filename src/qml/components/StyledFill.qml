@@ -26,6 +26,8 @@ Item {
     // scene's own is the right default for everything that does not have a
     // backdrop of its own to name.
     property Item backdrop: Theme.backdrop
+    // a text block's one pass: a tint layer's place colours come from the words in `mask`
+    property bool maskColour: false
 
     // Theme.layersOf's shape: source, colour, params, opacity, mask, maskDist
     property var layers: null
@@ -410,6 +412,7 @@ Item {
             objectName: "fillLayer_" + index
             anchors.fill: parent
             host: root
+            maskColour: root.maskColour && root.mask !== null
             pictureScale: root.pictureScale
             modelData: root.stack[index]
             // the Image for this layer, once the Repeater has built it

@@ -1110,8 +1110,8 @@ Window {
             STab { id: tab_plugins; key: "plugins"; label: "Plugins"
                    fillTo: win.grid ? tabsBar.width + win.rule - tabsRow.x : -1 }
         }
-        Rectangle { visible: !win.grid; anchors.bottom: parent.bottom; width: parent.width
-                    height: 1; color: Theme.divider }
+        Rule { role: "divider"; visible: !win.grid; anchors.bottom: parent.bottom; width: parent.width
+                    height: 1 }
     }
 
     // ---------- content: full-width rows ----------
@@ -2696,14 +2696,14 @@ Window {
                         HoverHandler {
                             onHoveredChanged: ThemeEdit.outlineRoles = hovered ? tintRow.modelData.roles : []
                         }
-                        Rectangle {
+                        EntryChip {
                             objectName: "tintSwatch:" + tintRow.modelData.name
                             width: Theme.ctl(36); height: Theme.sp(22); radius: Theme.radii.medium
                             anchors.right: parent.right
                             anchors.verticalCenter: parent.verticalCenter
-                            color: tintRow.modelData.colour
-                            border.width: 1
-                            border.color: tsMa.containsMouse ? Theme.borderStrong : Theme.border
+                            entry: tintRow.modelData.chip !== undefined ? tintRow.modelData.chip : tintRow.modelData.colour
+                            fallback: tintRow.modelData.colour
+                            borderColor: tsMa.containsMouse ? Theme.borderStrong : Theme.border
                             MouseArea {
                                 id: tsMa; anchors.fill: parent; hoverEnabled: true
                                 onClicked: tintPickerWin.open(String(tintRow.modelData.entry || tintRow.modelData.colour), ({ at: parent, tint: tintRow.modelData,

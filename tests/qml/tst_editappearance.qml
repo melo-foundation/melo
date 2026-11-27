@@ -181,6 +181,47 @@ Item {
             for (const n of ["barKnobs", "doneButton", "chip:Volume"])
                 verify(find(editor().arranger, n) === null, n + " over the bar")
         }
+        // no row label is cut short, on any panel at the editor's own width, in each built-in's
+        // type (Concrete's in capitals), for the picks that fill the panels
+        function test_no_row_label_is_elided() {
+            main.editAppearance(undefined, undefined, false)
+            const ed = editor()
+            verify(ed !== null)
+            const cut = []
+            const walk = (it, where) => {
+                if (!it || it.visible === false) return
+                if (it.labelElided === true) cut.push(where + ": " + it.label)
+                for (const c of it.children) walk(c, where)
+            }
+            const types = [{ font: "Selawik" }, { font: "Liberation Sans" }, { font: "Inter" }, { font: "Liberation Mono" },
+                           { font: "Inter Display", textCase: { labels: "upper" }, typeRamp: { settingsLabel: { tracking: 0.5 } } }]
+            const keep = { font: Theme.ts.font, textCase: Theme.ts.textCase, typeRamp: Theme.ts.typeRamp }
+            // a tint's layer rows (the stubs have no tints): under the Tints row, as Layers… shows them
+            ThemeEdit.panel = "theme"
+            wait(0)
+            const tintsRow = find(ed.contentItem, "rowTints")
+            verify(tintsRow !== null)
+            const lc = Qt.createComponent("../../src/qml/components/appearance/TintLayerRows.qml")
+            verify(lc.status === Component.Ready, lc.errorString())
+            const layerRows = lc.createObject(tintsRow.parent, { width: tintsRow.width,
+                tint: { id: "ground", name: "Paper", layers: [{ source: "comic" }], apply: "forced", position: "over", places: 57 } })
+            verify(layerRows !== null)
+            for (const ty of types) {
+                Theme.ts.font = ty.font; Theme.ts.textCase = ty.textCase; Theme.ts.typeRamp = ty.typeRamp; Theme.tsChanged()
+                for (const pick of ["", "window", "bar", "arr:root", "arr:stack", "arr:looked"]) {
+                    pickFor(pick)
+                    for (const panel of ["look", "theme", "layout", "glyphs", "layers"]) {
+                        ThemeEdit.panel = panel
+                        wait(0)
+                        walk(find(ed.contentItem, "panel:" + panel), ty.font + (ty.textCase ? " caps" : "") + " / " + panel)
+                    }
+                }
+            }
+            Theme.ts.font = keep.font; Theme.ts.textCase = keep.textCase; Theme.ts.typeRamp = keep.typeRamp; Theme.tsChanged()
+            ThemeEdit.panel = "look"
+            layerRows.destroy()
+            compare(cut.filter((x, i) => cut.indexOf(x) === i), [], "elided labels at " + Math.round(ed.width) + " px")
+        }
         // the editor closed with a drag in flight: nothing placed, nothing left previewed
         function test_closing_mid_drag_places_nothing() {
             main.editAppearance()

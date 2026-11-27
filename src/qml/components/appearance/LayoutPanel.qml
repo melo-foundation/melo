@@ -256,7 +256,7 @@ Flickable {
 
         // the shelf: always the editor's own arranger
         Item { width: parent.width; height: Theme.gap(10) }
-        Rectangle { x: Theme.gap(10); width: parent.width - Theme.gap(16); height: 1; color: Theme.divider }
+        Rule { role: "divider"; x: Theme.gap(10); width: parent.width - Theme.gap(16); height: 1 }
         LayoutShelf {
             x: Theme.gap(6); width: parent.width - Theme.gap(12)
             topPadding: Theme.gap(8)

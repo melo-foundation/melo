@@ -613,11 +613,17 @@ HostedView {
         z: view.ruled ? 1 : 0
         width: parent.width
         height: view.ruled ? view.titleH + toolbar.height
-              : view.titleH + Theme.pageHeaderAir + toolbar.height + Theme.pageHeaderAir
+              : view.titleH + view.toolbarTop + toolbar.height + Theme.pageHeaderAir
     }
     // headerGrid: the title and the tool row are rows of the window's grid, their cells
     // butting the frame and sharing one rule with the tabs above and each other
     readonly property bool ruled: Theme.headerGrid
+    // the tool row's air over the first thing it draws: faced chips' edge, else the refresh word's ink
+    readonly property real toolbarAir: chipBar.visible && Theme.chips !== "underline" && Theme.chips !== "bracket"
+        ? (toolbar.height - chipBar.height) / 2
+        : Theme.wordAirAbove(toolbar.height, Theme.fontFamily, Theme.weightBase, Theme.fs(12, "label"))
+    // under the title its air; first under the tabs, Theme.underTabsY
+    readonly property real toolbarTop: titleH > 0 ? Theme.pageHeaderAir : Theme.underTabsY(toolbarAir)
     readonly property real rule: Theme.gridRule
     // `pageTitle`: the page's name over its tool row, built only while the theme asks
     // the title and the air round it, above the tool row's own air; in the grid, its rule over it
@@ -676,7 +682,7 @@ HostedView {
         readonly property int colW: view.layout === "grid" ? availW : GridUi.listW(availW)
         // in the grid: the row's cells, from its top rule to its bottom one
         readonly property real cellH: Theme.ctl(26) + 2 * view.rule
-        y: view.ruled ? view.titleH : view.titleH + Theme.pageHeaderAir
+        y: view.ruled ? view.titleH : view.titleH + view.toolbarTop
         x: view.ruled ? 0 : Theme.inset("pageHeader", "left") + Math.round((availW - colW) / 2)
         width: view.ruled ? view.width : colW
         // its tallest control; the chips' height held while they load, so the row never jumps

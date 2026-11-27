@@ -561,11 +561,10 @@ HostedView {
                         width: parent.width
                         height: Theme.sp(24)
                         // `headingRule`: a rule under the heading, inside its height
-                        Rectangle {
+                        Rule { role: "divider";
                             visible: Theme.headingRule > 0
                             anchors.bottom: parent.bottom
                             width: parent.width; height: Theme.headingRule
-                            color: Theme.divider
                         }
                         SkeletonText {
                             font.capitalization: Theme.labelCaps

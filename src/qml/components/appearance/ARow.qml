@@ -23,6 +23,8 @@ Item {
     default property alias control: slot.data
     // over the row's controls too: a handler on the row, which the controls' own hover cannot take
     readonly property bool hovered: rowHover.hovered
+    // the label cut short: tst_editappearance fails on any
+    readonly property bool labelElided: lab.truncated
     HoverHandler { id: rowHover }
 
     width: parent ? parent.width : 300

@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Window
 import ".."
+import "screenfit.js" as ScreenFit
 
 // Saved entries, by name. A swatch click writes a copy into the role, so a theme
 // file is complete on its own. Theme swatches stamp the entry with `from: id`;
@@ -11,7 +12,9 @@ MeloWindow {
     property var picker: null
     heading: "Swatches"
     title: "melo swatches"
-    flags: Qt.Dialog | Qt.FramelessWindowHint   // a child window: above its parent, no taskbar entry
+    // a popup beside the key that opened it, as the dropdowns are: the compositor places it there, and
+    // a pick, Esc or a press anywhere else closes it
+    flags: Qt.Popup | Qt.FramelessWindowHint
     minimumWidth: Theme.sp(340)
     minimumHeight: Theme.ctl(64)
 
@@ -109,17 +112,46 @@ MeloWindow {
         store(swatches.map(s => s.id === id ? ({ id: s.id, name: s.name, entry: picker.currentValue() }) : s))
     }
 
-    function openBeside() {
+    // beside `key` (the picker's Swatches key): to its right, its foot on the key's, so it never
+    // covers the key; a second press on the key closes it
+    function openBeside(key) {
+        if (visible) { close(); return }
+        // the press on the key that closed it: the key's click closes, it does not reopen
+        if (dismissed && Date.now() - dismissedAt < 1000) { dismissed = false; return }
         load()
-        applyGlass()
-        if (picker && picker.visible) {
-            width = Math.max(minimumWidth, Math.round(Theme.sp(380)))
-            x = picker.x - width - Theme.gap(8)
-            y = picker.y
-        }
+        width = Math.max(minimumWidth, Math.round(Theme.sp(380)))
         fitHeight()
+        const at = key && key.Window.window ? key : (picker ? picker.contentItem : null)
+        if (at) {
+            const win = at.Window.window
+            transientParent = win
+            const g = at.mapToGlobal(at.width, at.height), m = Theme.gap(6)
+            const p = ScreenFit.fit(typeof WindowCtl !== "undefined" ? WindowCtl : null, win,
+                                    Math.round(g.x + m), Math.round(g.y - height), width, height)
+            x = p.x
+            y = p.y
+        }
+        applyGlass()
         visible = true
         requestActivate()
+        shelfBody.forceActiveFocus()
+    }
+    function close() { visible = false }
+    property bool dismissed: false
+    property double dismissedAt: 0
+    // a press in another window closes it; on the key, the key's own click then does not reopen it
+    property QtObject presses: typeof UiActivity !== "undefined" ? UiActivity : null
+    Connections {
+        target: shelf.presses
+        function onWindowPressed(window) {
+            shelf.dismissed = window !== shelf && shelf.visible
+            if (shelf.dismissed) { shelf.dismissedAt = Date.now(); shelf.close() }
+        }
+    }
+    // a swatch picked is the shelf's job done
+    function picked(id, entry, stamp) {
+        if (picker) picker.applySwatch(id, entry, stamp)
+        close()
     }
     property bool settling: false
     Timer { id: settleEnd; interval: 300; onTriggered: shelf.settling = false }
@@ -141,6 +173,8 @@ MeloWindow {
         id: shelfBody
         objectName: "swatchShelfBody"
         parent: shelf.body
+        // Esc closes it, from a name field too: a popup's keys reach its items, not window shortcuts
+        Keys.onEscapePressed: shelf.close()
         anchors.left: parent.left; anchors.right: parent.right
         anchors.top: parent.top
         anchors.leftMargin: Theme.inset("tool", "left"); anchors.rightMargin: Theme.inset("tool", "right")
@@ -180,7 +214,7 @@ MeloWindow {
                         MouseArea {
                             id: dswMa
                             anchors.fill: parent; hoverEnabled: true
-                            onClicked: if (shelf.picker) shelf.picker.applySwatch("", dsw.modelData.entry, false)
+                            onClicked: shelf.picked("", dsw.modelData.entry, false)
                         }
                     }
                     InkText {
@@ -232,7 +266,7 @@ MeloWindow {
                         MouseArea {
                             id: tswMa
                             anchors.fill: parent; hoverEnabled: true
-                            onClicked: if (shelf.picker) shelf.picker.applySwatch(tsw.modelData.id, tsw.modelData.entry, true)
+                            onClicked: shelf.picked(tsw.modelData.id, tsw.modelData.entry, true)
                         }
                         Row {
                             anchors.right: parent.right; anchors.top: parent.top
@@ -357,7 +391,7 @@ MeloWindow {
                         MouseArea {
                             id: swMa
                             anchors.fill: parent; hoverEnabled: true
-                            onClicked: if (shelf.picker) shelf.picker.applySwatch(sw.modelData.id, sw.modelData.entry, false)
+                            onClicked: shelf.picked(sw.modelData.id, sw.modelData.entry, false)
                         }
                         Row {
                             anchors.right: parent.right; anchors.top: parent.top

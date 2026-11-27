@@ -207,8 +207,8 @@ Rectangle {
                     width: list.width; height: root.rowHeight
                     role: index === list.currentIndex ? "selected" : ""
                     // headerGrid: the rows ruled apart at the grid's weight
-                    Rectangle { visible: Theme.headerGrid && index < list.count - 1; z: 1
-                                anchors.bottom: parent.bottom; width: parent.width; height: Theme.gridRule; color: Theme.menuRule }
+                    Rule { role: "menuRule"; visible: Theme.headerGrid && index < list.count - 1; z: 1
+                                anchors.bottom: parent.bottom; width: parent.width; height: Theme.gridRule }
                     InkText {
                         anchors { left: parent.left; leftMargin: 8; right: code.left; rightMargin: 6
                                   verticalCenter: parent.verticalCenter }

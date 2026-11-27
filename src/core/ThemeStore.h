@@ -391,6 +391,23 @@ public:
     // what the tint adds to every place: lightness, chroma ×, hue °
     // mode "set": h is the hue every place takes; else h turns the hue
     Q_INVOKABLE void setTintShift(const QString& id, double l, double c, double h, const QString& mode = {});
+    // the stack every place following the tint draws (at most 8); none removes it
+    Q_INVOKABLE void setTintLayers(const QString& id, const QVariantList& layers);
+    Q_INVOKABLE void previewTintLayers(const QString& id, const QVariantList& layers);
+    // which places draw it: "follow" (plain colours), "forced" (all but opt-outs), "always"
+    Q_INVOKABLE void setTintApply(const QString& id, const QString& apply);
+    // where it goes in a place: "replace", "under", "over"
+    Q_INVOKABLE void setTintPosition(const QString& id, const QString& position);
+    // A tint's picker edits as one: `edit` holds any of colour, shift {l, c, h, hmode}, layers,
+    // apply, position. Preview writes nothing; set writes them all as one undo step.
+    Q_INVOKABLE void previewTintEdit(const QString& id, const QVariantMap& edit);
+    Q_INVOKABLE void setTintEdit(const QString& id, const QVariantMap& edit);
+    // slot `slot` of a place draws its tint's layers (on) or its own entry (off)
+    // coverInside: also change places inside the reach with their own entry
+    Q_INVOKABLE void setNodeTintLayers(const QString& selector, const QString& scope, const QString& part,
+                                       int slot, bool on, const QStringList& chain = {});
+    // the lowest contrast of the tint's ink places against the faces they sit on; 0 for none
+    Q_INVOKABLE double tintContrast(const QString& id) const;
     // All colours: lightness, chroma ×, hue ° over every colour slot; preview writes nothing
     QVariantMap allShift() const;
     Q_INVOKABLE void setAllShift(double l, double c, double h, const QString& mode = {});

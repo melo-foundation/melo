@@ -1567,6 +1567,23 @@ Item {
             compare(committed.layers[1].params.colours.length, 2)
         }
 
+        // A tint's layer has an Opacity row, written into the layer; its Colour view never
+        // writes one into the tint's colour (e1099b7d7)
+        function test_a_tint_layer_has_opacity() {
+            tintPicker.open("#6dff9c", { commit: (v) => committed = v, tint: { id: "t1", name: "T" } })
+            const row = findChild(tintPicker, "pickerLayerOpacity")
+            verify(row !== null && !row.visible)
+            tintPicker.tintLayers = true
+            verify(row.visible)
+            verify(tintPicker.levers.every(l => l.key !== "layerOpacity"))
+            findChild(tintPicker, "pickerLayerOpacitySlider").committed(0.4)
+            compare(tintPicker.layerOpacity, 0.4)
+            compare(tintPicker.layerValue().opacity, 0.4)
+            tintPicker.tintLayers = false
+            compare(typeof tintPicker.layerValue(), "string")
+            tintPicker.reject()
+        }
+
         // the compact tint popup is a melo window too: it asks for the glass behind it
         function test_tint_popup_gets_glass() {
             tintPicker.glassed = 0
@@ -1748,6 +1765,39 @@ Item {
             verify(!findChild(picker, "paletteKey").visible)
         }
         // a tint's popup shows every desktop colour: one click follows one, the followed one current
+        // a tint's popup has no swatch shelf key: the shelf holds whole surfaces, not one colour, and
+        // opening a window of its own would close the popup; the Colour window keeps its key, with tips
+        function test_the_swatch_shelf_key_is_the_colour_windows() {
+            tintPicker.open("#cc3333", ({ tint: { id: "desktop", name: "Accent" }, commit: v => committed = v }))
+            wait(30)
+            verify(!findChild(tintPicker, "pickerSwatches").visible, "no shelf in a tint's popup")
+            verify(findChild(tintPicker, "pickerCopy").visible, "copy and paste stay")
+            tintPicker.reject()
+            picker.open("#315080", ({ commit: v => committed = v }))
+            wait(30)
+            const key = part("pickerSwatches")
+            verify(key.visible)
+            compare(key.tip, "Swatches")
+            compare(part("pickerCopy").tip, "Copy colour")
+            compare(part("pickerPaste").tip, "Paste colour")
+            mouseClick(key)
+            const shelf = findChild(picker, "swatchShelf")
+            tryVerify(() => shelf.visible, 1000, "the shelf opens")
+            wait(400)
+            verify(shelf.visible, "and stays open")
+            mouseClick(key)
+            tryVerify(() => !shelf.visible, 1000, "the key closes it again")
+            // a popup: picking a swatch applies it and closes the shelf
+            mouseClick(key)
+            tryVerify(() => shelf.visible, 1000)
+            compare(shelf.flags & Qt.Popup, Qt.Popup, "a popup, placed beside its key")
+            const first = Theme.desktopRoles[0]
+            const sw = findChild(shelf.contentItem, "desktopSwatch_" + first.name)
+            verify(sw, "desktopSwatch_" + first.name)
+            mouseClick(sw)
+            tryVerify(() => !shelf.visible, 1000, "a pick closes it")
+            verify(String(picker.currentValue()).indexOf("system") === 0, "and the pick is applied: " + picker.currentValue())
+        }
         function test_tint_popup_offers_desktop_colours() {
             tintPicker.open("#cc3333", ({ tint: { id: "desktop", name: "Accent" }, commit: v => committed = v }))
             wait(30)

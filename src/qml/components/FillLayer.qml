@@ -28,6 +28,11 @@ ShaderEffect {
     property variant mask: host.mask ? host.mask : host.blank
     property variant shapeMap: host.field ? host.field : host.blank
     property vector4d colourA: Qt.vector4d(lCol.r, lCol.g, lCol.b, 1)
+    // a text block's one pass (its creator says): the place's colours read from the
+    // words under each pixel (styled.frag mcol)
+    property bool maskColour: false
+    property vector4d mcol: maskColour ? Qt.vector4d(modelData.place ? 1 : 0, modelData.placeStops || 0, 0, 0)
+                                       : Qt.vector4d(0, 0, 0, 0)
     // the palette, six stops at most, and how many there are
     function stopAt(i) {
         const list = lPrm.colours || []

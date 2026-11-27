@@ -3,6 +3,7 @@ import QtQuick.Window
 import ".."
 import "appearance"
 import "appearance/elements.js" as E
+import "appearance/tintlayers.js" as TL
 
 // The colour picker window: SV square, hue and alpha strips, code, old/new preview,
 // and the layer stack where the caller allows it.
@@ -18,8 +19,63 @@ MeloWindow {
     // single: one plain colour (a tint), compact, dropped beside what opened it
     property bool single: false
     property var tintInfo: null
-    flags: single ? (Qt.Popup | Qt.FramelessWindowHint)
-                  : (Qt.Dialog | Qt.FramelessWindowHint)   // a child of settings: above it, no taskbar entry
+    // the picker holds a tint's own layers: no place to opt out
+    property bool tintStack: false
+    // A tint opened here has two views, as a fill picker has Solid and Gradient: Colour (its
+    // colour and shift) and Layers (the stack its places draw). Both write on OK only.
+    property bool tintLayers: false
+    property bool tintModesOk: false
+    property var tintColourOpen: null   // the Colour view's ctx, to go back to
+    readonly property bool tintModes: single && tintInfo !== null && tintModesOk && typeof ThemeBackend !== "undefined"
+    // the compact one-colour popup; a tint's Layers view takes the stack's layout in the same window
+    readonly property bool compact: single && !tintLayers
+    // Nothing is written until OK, and Cancel puts the tint back as it was: each view keeps
+    // its value in tintEdit, and the preview shows them all.
+    property var tintEdit: ({})
+    property var tintLayersOut: null
+    function tintEditWith(k, v) { const e = Object.assign({}, tintEdit); e[k] = v; tintEdit = e; return e }
+    function wireTintView() {
+        const id = String(tintInfo.id), key = tintLayers ? "layers" : "colour"
+        const conv = tintLayers ? tintLayersOut : (v) => v
+        const after = tintColourOpen && tintColourOpen.ctx && tintColourOpen.ctx.afterCommit ? tintColourOpen.ctx.afterCommit : null
+        cb = (v) => { ThemeBackend.setTintEdit(id, tintEditWith(key, conv(v))); if (after) after(v) }
+        previewCb = (v) => ThemeBackend.previewTintEdit(id, tintEditWith(key, conv(v)))
+    }
+    function setTintMode(layers) {
+        if (layers === tintLayers || !tintInfo) return
+        previewTick.stop()
+        tintEditWith(tintLayers ? "layers" : "colour", tintLayers ? tintLayersOut(currentValue()) : currentValue())
+        const info = tintInfo, back = tintColourOpen
+        const t = tintById(String(info.id)) || info
+        const id = String(t.id)
+        tintLayers = layers
+        if (layers) {
+            const saved = t.layers || []
+            const before = tintEdit.layers !== undefined ? tintEdit.layers : saved
+            const write = (v) => TL.fromEntry(v, t, saved, (k) => Theme.fillPalette(k))
+            const refAt = (hex) => { const r = ThemeBackend.tintRef(id, String(hex)); return r && r.ref ? r.ref : null }
+            tintStack = true
+            load(TL.toEntry(before, t, refAt, (r) => ThemeBackend.tintColour(r, 1)), ({ blend: true, adaptive: true, tints: true }))
+            // the stack as it opened, written back: untouched, the tint's own layers go back as they were,
+            // not with the levers the picker fills in (open and OK changes nothing)
+            const opened = JSON.stringify(write(currentValue()))
+            tintLayersOut = (v) => { const w = write(v); return JSON.stringify(w) === opened ? before : w }
+        } else {
+            tintStack = false
+            const c = back && back.ctx ? Object.assign({}, back.ctx) : ({})
+            delete c.commit; delete c.preview
+            load(tintEdit.colour !== undefined ? tintEdit.colour : String(t.entry || t.colour), c)
+        }
+        tintInfo = info
+        wireTintView()
+        sizeForMode()
+        ThemeBackend.previewTintEdit(id, tintEdit)
+    }
+    // a tint's two views are a window of their own: its Layers view opens the fill gallery,
+    // which a popup would close on. Set while hidden, in open().
+    property bool popupKind: single
+    flags: popupKind ? (Qt.Popup | Qt.FramelessWindowHint)
+                     : (Qt.Dialog | Qt.FramelessWindowHint)   // a child of settings: above it, no taskbar entry
     onCloseRequested: picker.reject()
     minimumWidth: Theme.sp(300)
     // a floor, not the content: content that grows scrolls inside rather than resizing the window
@@ -75,7 +131,7 @@ MeloWindow {
         }
         return false
     }
-    readonly property bool advanced: advancedPref || !canDye
+    readonly property bool advanced: advancedPref || !canDye || tintLayers
     // The last five entries made or applied, newest first, one of each: what
     // a swatch's right-click offers. Kept by value across sessions, and read
     // when asked, not bound: a var bound to a Settings read is evaluated once
@@ -126,11 +182,11 @@ MeloWindow {
           to: sourceMode === "image" ? 10 : 8, step: sourceMode === "image" ? 0.025 : 0.05 },
         { key: "stAngle", label: sourceMode === "tidal" ? "tilt" : ["contour", "trace", "doodle"].includes(sourceMode) ? "phase"
                                 : Theme.fillShape(sourceMode) ? "light" : "angle", from: 0, to: 360, step: 1 }
-    ] : []).concat(layerCount > 1 || !needsColour
+    ] : []).concat((layerCount > 1 || !needsColour) && !tintLayers
         // A layer with no colour has no alpha either: the strip that carries
         // it belongs to the colour, so its own opacity is the only way to
         // fade a rainbow, an adaptive surface or a filter, whether or not
-        // anything is stacked with it.
+        // anything is stacked with it. A tint's layers have their own Opacity row.
         ? [{ key: "layerOpacity", label: "opacity", from: 0, to: 1, step: 0.01 }] : [])
      .concat(layerCount > 1
         ? [{ key: "layerPhase", label: "phase", from: 0, to: 1, step: 0.01 }] : [])
@@ -223,8 +279,20 @@ MeloWindow {
     // role and the tint rows then edit it, and each change is written back as it happens: a
     // role by name, a colour following a tint, or a colour.
     property var endEdit: null
-    onSourceModeChanged: endEdit = null
-    function endValue(e) { return e.name === "pal" ? paletteAt(e.index) : tintEnd(e.name) }
+    onSourceModeChanged: {
+        endEdit = null
+        // a tint's new fill starts still, its palette the place's colour (a ref to the tint at no offset)
+        if (!tintStack || loading || !tintInfo) return
+        stSpeed = 0
+        if (Theme.fillPalette(sourceMode) && stops.length === 0) {
+            const t = tintById(String(tintInfo.id))
+            if (!t) return
+            const r = ThemeBackend.tintRef(String(t.id), String(t.colour))
+            stops = [String(t.colour)]
+            stopRefs = [r && r.ref ? r.ref : null]
+        }
+    }
+    function endValue(e) { return e.name === "pal" ? paletteAt(e.index) : e.name === "mid" ? tintMid(e.index) : tintEnd(e.name) }
     function endShown(e) {
         if (e.name === "mid") return Theme.tintEndColour(tintMid(e.index), "text", true)
         if (e.name !== "pal") return Theme.tintEndColour(tintEnd(e.name), e.fallback, true)
@@ -346,6 +414,14 @@ MeloWindow {
     }
     function tintsList() { return typeof ThemeBackend !== "undefined" ? ThemeBackend.tints : [] }
     function tintById(id) { const ts = tintsList(); for (let i = 0; i < ts.length; ++i) if (ts[i].id === id) return ts[i]; return null }
+    // the selected place's opt-out from its tint's layers, on its ref
+    function placeLayers(on) {
+        if (!editRef) return
+        const r = Object.assign({}, editRef)
+        if (on) delete r.layers; else r.layers = false
+        setEditRef(r)
+        syncHex(); if (previewCb) previewTick.restart()
+    }
     function setEditRef(r) {
         if (editing < 0) baseRef = r
         else { const a = stopRefs.slice(); while (a.length <= editing) a.push(null); a[editing] = r; stopRefs = a }
@@ -919,6 +995,8 @@ MeloWindow {
             const r = ThemeBackend.tintRef(String(editRef.id), current.toString())
             // a ref with its own alpha takes the picked alpha there
             if (r.ref && editRef.a !== undefined) r.ref.a = current.a
+            // a place's opt-out from its tint's layers stays as the colour moves
+            if (r.ref && editRef.layers === false) r.ref.layers = false
             if (r.ref) setEditRef(r.ref)
         }
         if (!loading && endEdit !== null) writeEnd()
@@ -994,7 +1072,7 @@ MeloWindow {
         previewTick.stop()
         // Put back what was showing before the picker opened. Neither commit
         // callback ran, so this is the only thing that changed.
-        if (previewCb) previewCb(originalRaw)
+        if (previewCb) putBack()
         previewCb = null
         cb = null
         keyCb = null
@@ -1081,9 +1159,20 @@ MeloWindow {
             previewCb = null
             cb = null
         }
+        picker.tintStack = !!(ctx && ctx.tintStack)
+        picker.tintLayers = false
+        // set tint state before load()/openedText so layerValue() never reads stale tintInfo from a previous open
+        tintInfo = ctx && ctx.tint ? ctx.tint : null
+        // a tint's own colour (not a scope's): Colour and Layers
+        tintModesOk = tintInfo !== null && !(ctx && ctx.layers === false)
+        tintColourOpen = tintInfo !== null ? ({ entry: entry, ctx: ctx }) : null
+        tintEdit = ({})
+        if (!visible) picker.popupKind = single && !(ctx && ctx.tint && ctx.layers !== false && typeof ThemeBackend !== "undefined")
         picker.load(entry, ctx)
         openedText = skipUnchanged ? valueText(currentValue()) : ""
-        tintInfo = ctx && ctx.tint ? ctx.tint : null
+        if (tintModes) wireTintView()
+        // what OK would write with nothing moved, for a filter stack
+        openedValue = filtersOnly ? JSON.stringify(currentValue()) : ""
         // blurred behind, the tint popup too
         applyGlass()
         if (single) {
@@ -1147,10 +1236,10 @@ MeloWindow {
     // Each view has its own size: a plain colour, a tint, and a fill with
     // layers. The size kept is the one someone dragged that view to, else
     // the width it is laid out for and the height its content needs.
-    readonly property string sizeMode: single ? "tint" : showSources ? "layers" : "plain"
+    readonly property string sizeMode: compact ? "tint" : showSources ? "layers" : "plain"
     // the view the window is sized for: the larger one where Simple and Advanced both apply,
     // so switching between them changes nothing about the window
-    readonly property string openMode: filtersOnly ? "filters" : !single && canDye && (blendable || adaptable) ? "layers" : sizeMode
+    readonly property string openMode: filtersOnly ? "filters" : !compact && canDye && (blendable || adaptable) ? "layers" : sizeMode
     function sizeForMode() {
         const all = typeof Settings !== "undefined" ? Settings.uiGet("colourPickerSize", null) : null
         const kept = all && typeof all === "object" && all[openMode] ? all[openMode] : null
@@ -1214,7 +1303,7 @@ MeloWindow {
         parent: picker.titleTools
         anchors.verticalCenter: parent.verticalCenter
         // hidden where Simple could not edit the entry anyway
-        visible: picker.canDye && !picker.single && (picker.blendable || picker.adaptable)
+        visible: picker.canDye && !picker.compact && !picker.tintModes && (picker.blendable || picker.adaptable)
         model: ["simple", "advanced"]
         prefix: "pickerMode_"
         value: picker.advanced ? "advanced" : "simple"
@@ -1247,7 +1336,10 @@ MeloWindow {
         readonly property real bodyNeeds: Math.max(layerPane.implicitHeight,
             picker.showSources ? railRows.implicitHeight + Theme.gap(8) + railTools.implicitHeight : 0)
         readonly property real fullHeight: bodyNeeds + footer.height + gap + pad + padB
-        onFullHeightChanged: if (picker.visible && !picker.userSized && picker.settling) picker.fitHeight()
+                                           + (picker.tintModes ? tintModeRow.height + gap : 0)
+        // a tint's Layers view follows its content (a fill's levers come and go), as the
+        // Filter window fits its tallest; the screen caps it, and only then it scrolls
+        onFullHeightChanged: if (picker.visible && !picker.userSized && (picker.settling || picker.tintLayers)) picker.fitHeight()
 
         // Anchored, not a column: the window can be dragged taller, and the footer
         // belongs at the bottom with the body taking what is between.
@@ -1260,10 +1352,24 @@ MeloWindow {
             // Colour and adjustment controls share a row; the footer is outside both. The
             // stack goes down the left, top layer first, since upper rows draw over lower
             // ones; the selected layer's properties, colour included, go down the right.
+            // a tint: its colour, or the layers its places draw
+            ChoiceStrip {
+                id: tintModeRow
+                objectName: "pickerTintMode"
+                anchors.top: parent.top
+                anchors.left: parent.left; anchors.right: parent.right
+                fill: true
+                visible: picker.tintModes
+                model: ["Colour", "Layers"]
+                prefix: "pickerTintMode_"
+                value: picker.tintLayers ? "Layers" : "Colour"
+                onPicked: (choice) => picker.setTintMode(choice === "Layers")
+            }
             Item {
                 id: editorBody
                 objectName: "pickerEditor"
-                anchors.top: parent.top
+                anchors.top: tintModeRow.visible ? tintModeRow.bottom : parent.top
+                anchors.topMargin: tintModeRow.visible ? dialog.gap : 0
                 anchors.left: parent.left
                 anchors.right: parent.right
                 anchors.bottom: footer.top
@@ -1695,6 +1801,22 @@ MeloWindow {
                                          onClicked: picker.followTint(ThemeBackend.addTint(picker.pictureTintable && picker.pictureFrom.length
                                                                                            ? picker.pictureFrom : picker.current.toString(), "")) }
                         }
+                        // a place on a tint with layers draws them or its own entry
+                        Row {
+                            id: tintLayersRow
+                            objectName: "pickerTintLayers"
+                            readonly property var t: picker.editRef && !picker.wholePart && picker.editing < 0 && !picker.tintStack
+                                                     ? picker.tintById(String(picker.editRef.id)) : null
+                            readonly property bool on: !picker.editRef || picker.editRef.layers !== false
+                            visible: t !== null && t.layers !== undefined && t.layers.length > 0
+                            spacing: Theme.gap(4)
+                            InkText { text: "Tint layers"; ink: "textDim"; height: Theme.ctl(22); verticalAlignment: Text.AlignVCenter
+                                      font { pixelSize: Theme.fs(11); family: Theme.fontFamily } }
+                            PushButton { objectName: "tintLayersOn"; height: Theme.ctl(22); fontSize: 10; label: "On"
+                                         active: tintLayersRow.on; onClicked: picker.placeLayers(true) }
+                            PushButton { objectName: "tintLayersOff"; height: Theme.ctl(22); fontSize: 10; label: "Off"
+                                         active: !tintLayersRow.on; onClicked: picker.placeLayers(false) }
+                        }
                         // ---- a colour from a tint: the tint, the offsets, the colour they give ----
                         Column {
                             objectName: "pickerTinted"
@@ -1998,7 +2120,20 @@ MeloWindow {
                                 InkText { text: tintInfoCol.live ? tintInfoCol.live.places + " places" : ""; ink: "textDim"
                                           font { pixelSize: Theme.fs(11); family: Theme.fontFamily } }
                             }
-                            TintShiftRows { width: parent.width; controlWidth: Theme.sp(110); menu: pickerMenu; tint: tintInfoCol.live || ({}) }
+                            TintShiftRows { width: parent.width; controlWidth: Theme.sp(110); menu: pickerMenu
+                                            tint: Object.assign({}, tintInfoCol.live || ({}), picker.tintEdit.shift ? ({ shift: picker.tintEdit.shift }) : ({}))
+                                            write: picker.tintModes ? (sh) => ThemeBackend.previewTintEdit(String(picker.tintInfo.id), picker.tintEditWith("shift", sh)) : null
+                                            visible: !picker.tintLayers }
+                            Loader {
+                                width: parent.width
+                                active: picker.tintLayers
+                                visible: active
+                                sourceComponent: TintLayerRows {
+                                    tint: Object.assign({}, tintInfoCol.live || ({}), picker.tintEdit)
+                                    controlWidth: Theme.sp(190)
+                                    write: (k, v) => { picker.tintEditWith(k, v); if (picker.previewCb) picker.sendPreview(picker.previewValue()) }
+                                }
+                            }
                         }
                         // a tint: the desktop's colours, one click to follow one
                         Column {
@@ -2006,7 +2141,7 @@ MeloWindow {
                             objectName: "pickerDesktopColours"
                             width: parent.width
                             spacing: Theme.gap(4)
-                            visible: tintInfoCol.visible
+                            visible: tintInfoCol.visible && !picker.tintLayers
                             // the desktop role the entry follows, "" for its own colour
                             readonly property string following: {
                                 const v = picker.currentValue()
@@ -2200,6 +2335,25 @@ MeloWindow {
                             }
                         }
 
+                        // ---- a tint's layer: its opacity, a row as Lightness and Saturation are ----
+                        Row {
+                            objectName: "pickerLayerOpacity"
+                            visible: picker.tintLayers
+                            width: parent.width
+                            height: Theme.ctl(22)
+                            spacing: Theme.gap(6)
+                            InkText { width: Theme.sp(70); anchors.verticalCenter: parent.verticalCenter; text: "Opacity"; ink: "textDim"
+                                      font { pixelSize: Theme.fs(11); family: Theme.fontFamily } }
+                            MSlider { objectName: "pickerLayerOpacitySlider"
+                                      width: parent.width - Theme.sp(70) - Theme.sp(48) - 2 * Theme.gap(6); anchors.verticalCenter: parent.verticalCenter
+                                      from: 0; to: 1; step: 0.01; value: picker.layerOpacity; rest: 1
+                                      onLiveChanged: if (dragging) { picker.layerOpacity = live; picker.livePreview() }
+                                      onCommitted: (x) => { picker.layerOpacity = x; picker.livePreview() } }
+                            InkText { width: Theme.sp(48); anchors.verticalCenter: parent.verticalCenter; horizontalAlignment: Text.AlignRight; ink: "text"
+                                      text: picker.layerOpacity.toFixed(2)
+                                      font { pixelSize: Theme.fs(11); family: Theme.fontFamily } }
+                        }
+
                         // ---- where this layer draws: all of the shape, a band at its
                         // edge, or everything inside that band. The distance is measured
                         // from the drawn coverage, so it follows a glyph or a rounded
@@ -2343,45 +2497,57 @@ MeloWindow {
             Row {
                 id: actions
                 spacing: Theme.gap(4)
-                component Preview: Item {
-                    property color show: "transparent"
-                    width: Theme.ctl(20); height: Theme.btnH
-                    Checker { anchors.fill: parent }
-                    Rectangle {
-                        anchors.fill: parent
-                        radius: Theme.radii.small
-                        color: parent.show
-                        border.color: Theme.border
-                    }
+                // the original and the new colour as one swatch, split down the middle, as Photoshop's
+                // picker pairs them; held, the original stands in for the new to compare
+                component Half: Rectangle {
+                    property string tipText
+                    width: Theme.ctl(18); height: parent.height
+                    HoverHandler { id: halfHover; onHoveredChanged: hovered ? Tip.later(parent, () => Tip.show(parent.tipText, parent, parent.Window.window)) : (Tip.cancel(parent), Tip.hide(parent)) }
                 }
                 component CodeTool: GlyphKey { width: Math.round(Theme.btnH * 1.15) }
                 // The whole entry, where its length costs nothing: the box
                 // beside these holds a colour, and a stack of fills with their
                 // own options does not fit in a text box anyone can read.
-                CodeTool { objectName: "pickerCopy"; glyph: "copy"; onGo: picker.copyEntry() }
-                CodeTool { objectName: "pickerPaste"; glyph: "paste"; onGo: picker.pasteEntry() }
+                CodeTool { objectName: "pickerCopy"; glyph: "copy"; tip: "Copy colour"; onGo: picker.copyEntry() }
+                CodeTool { objectName: "pickerPaste"; glyph: "paste"; tip: "Paste colour"; onGo: picker.pasteEntry() }
                 // the swatch shelf: a stack is a lot of work to build, and this
                 // moves one between roles
+                // not in a tint's popup: a tint is one colour, the shelf holds whole surfaces, and
+                // the shelf taking the focus would close the popup under it
                 CodeTool {
+                    id: swatchKey
                     objectName: "pickerSwatches"
-                    glyph: "swatches"
-                    onGo: swatchShelf.visible ? swatchShelf.visible = false : swatchShelf.openBeside()
+                    visible: !picker.single
+                    glyph: "swatches"; tip: "Swatches"
+                    onGo: swatchShelf.openBeside(swatchKey)
                 }
                 // Held, not toggled. Comparing is a glance, and a toggle you
                 // can walk away from leaves the interface showing a value
                 // nobody chose.
-                Preview {
-                    objectName: "pickerBefore"
-                    show: picker.original
+                Item {
+                    objectName: "pickerCompare"
                     visible: picker.needsColour
-                    MouseArea {
+                    width: Theme.ctl(36); height: Theme.btnH
+                    Checker { anchors.fill: parent }
+                    Row {
                         anchors.fill: parent
-                        onPressed: picker.comparing = true
-                        onReleased: picker.comparing = false
-                        onCanceled: picker.comparing = false
+                        Half {
+                            objectName: "pickerBefore"; tipText: "Original"; color: picker.original
+                            MouseArea {
+                                anchors.fill: parent
+                                onPressed: { Tip.hide(parent); picker.comparing = true }
+                                onReleased: picker.comparing = false
+                                onCanceled: picker.comparing = false
+                            }
+                        }
+                        Half { objectName: "pickerAfter"; tipText: "New"; color: picker.current }
+                    }
+                    Rectangle {
+                        anchors.fill: parent
+                        color: "transparent"; radius: Theme.radii.small
+                        border.color: Theme.borderStrong
                     }
                 }
-                Preview { objectName: "pickerAfter"; show: picker.current; visible: picker.needsColour }
                 PushButton {
                     objectName: "pickerAccept"
                     width: Theme.ctl(44)

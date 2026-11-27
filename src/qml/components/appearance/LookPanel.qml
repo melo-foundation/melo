@@ -324,7 +324,7 @@ Flickable {
         }
         // a stack's look and a key's inks, from the bar's arranger
         ArrangerLookRows { width: body.width; arranger: lp.ed ? lp.ed.arranger : null }
-        Rectangle { width: parent.width; height: 1; color: Theme.divider; visible: lp.partRows.length > 0 }
+        Rule { role: "divider"; width: parent.width; height: 1; visible: lp.partRows.length > 0 }
 
         Repeater {
             model: lp.partRows
@@ -477,7 +477,7 @@ Flickable {
         }
 
         // the picked element's colours
-        Rectangle { width: parent.width; height: 1; color: Theme.divider; visible: lp.colourRows.length > 0 }
+        Rule { role: "divider"; width: parent.width; height: 1; visible: lp.colourRows.length > 0 }
         ARow {
             objectName: "colourRows"
             visible: lp.colourRows.length > 0
@@ -558,7 +558,7 @@ Flickable {
             picker: lp.ed.picker
         }
         // a picked glyph: its own rows under its colours; the Glyphs panel holds the whole set
-        Rectangle { width: parent.width; height: 1; color: Theme.divider; visible: glyphLink.visible }
+        Rule { role: "divider"; width: parent.width; height: 1; visible: glyphLink.visible }
         ARow {
             id: glyphLink
             objectName: "rowGlyphLink"
@@ -583,7 +583,7 @@ Flickable {
         }
 
         // the scope's tints, when Everything is chosen
-        Rectangle { width: parent.width; height: 1; color: Theme.divider; visible: lp.ed.reach.everything }
+        Rule { role: "divider"; width: parent.width; height: 1; visible: lp.ed.reach.everything }
         TintRows {
             width: body.width
             ed: lp.ed

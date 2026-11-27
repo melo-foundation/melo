@@ -176,7 +176,7 @@ Flickable {
             }
         }
 
-        Rectangle { width: body.width; height: 1; color: Theme.divider }
+        Rule { role: "divider"; width: body.width; height: 1 }
         Row {
             x: Theme.gap(6)
             spacing: Theme.gap(10)

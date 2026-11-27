@@ -36,6 +36,10 @@ Surface {
     // (below 0, the words' own width); the words elide in it. implicitWidth stays the natural one
     property real squeeze: 0
     property real textRoom: -1
+    // where the drawn words start and end in the tab, the ellipsis included: a separator centres on them
+    readonly property real inkLeft: txt.x + (txt.horizontalAlignment === Text.AlignHCenter ? (txt.width - txt.contentWidth) / 2 : 0)
+    readonly property real inkRight: inkLeft + txt.contentWidth
+    readonly property real wordsBaseline: txt.y + txt.baselineOffset
     // the last of a ruled row runs on to fillTo (an x in its parent's coordinates) when what is left is less than
     // its own width, so the row ends at the next cell with no box of nothing before it (a longer band stays); its label stays in its middle. Sites add fillStretch to their
     // width. Measured after the row's layout: a width bound to its own x loops the row

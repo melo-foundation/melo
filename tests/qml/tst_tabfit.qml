@@ -86,6 +86,78 @@ Item {
             tools.width = 900; wait(50)
             for (const t of ts) { compare(t.squeeze, 0); compare(t.textRoom, -1) }
         }
+        // the drawn words' left and right in the bar: the laid-out (elided) text, where its alignment puts it
+        function inkSpan(t) {
+            const off = t.horizontalAlignment === Text.AlignHCenter ? (t.width - t.contentWidth) / 2 : 0
+            const p = t.mapToItem(bar, off, 0)
+            return [p.x, p.x + t.contentWidth]
+        }
+        function separators() {
+            const out = []
+            const walk = (it) => { for (const c of it.children) { if (c.objectName === "stripSeparator" && c.visible) out.push(c); walk(c) } }
+            walk(bar)
+            return out.sort((a, b) => a.mapToItem(bar, 0, 0).x - b.mapToItem(bar, 0, 0).x)
+        }
+        function test_separators_sit_centred_data() {
+            const out = []
+            for (const s of [{ style: "underline", sep: "|" }, { style: "button", sep: "/" }, { style: "bracket", sep: "|" }])
+                for (const w of [382, 450, 900]) out.push({ tag: s.style + " " + s.sep + " " + w, style: s.style, sep: s.sep, w: w })
+            return out
+        }
+        // every separator has as much air left of it as right, from its glyph to its neighbours' words, at every width
+        function test_separators_sit_centred(data) {
+            setUp(data.style, data.sep)
+            bar.width = data.w; wait(50)
+            const ts = tabs().filter(t => t.visible && t.width > 0).sort((a, b) => a.mapToItem(bar, 0, 0).x - b.mapToItem(bar, 0, 0).x)
+            const ss = separators()
+            compare(ss.length, ts.length - 1)
+            for (let i = 0; i < ss.length; ++i) {
+                const a = inkSpan(words(ts[i])), b = inkSpan(words(ts[i + 1])), s = inkSpan(ss[i])
+                const left = s[0] - a[1], right = b[0] - s[1]
+                verify(Math.abs(left - right) <= 1, ts[i].label + " " + data.sep + " " + ts[i + 1].label + ": " + left.toFixed(1) + " left, " + right.toFixed(1) + " right")
+                verify(left > 0, ts[i].label + " clear of its separator: " + left.toFixed(1))
+            }
+        }
+        // every built-in, and the shipped theme files with faced tabs, at the least window: no tab
+        // past the bar's end, every label inside its tab
+        function test_every_theme_at_least_width_data() {
+            return ["modern", "gel", "hifi", "raw", "concrete", "raw-concrete", "concrete-raw", "signal"]
+                .map(t => ({ tag: t, url: "../../src/qml/themes/" + t + "/theme.json" }))
+                .concat(["translucent-aqua", "ninety-five", "curated/95-dream"].map(t => ({ tag: t, url: "../../resources/themes/" + t + ".json" })))
+        }
+        function test_every_theme_at_least_width(data) {
+            const r = new XMLHttpRequest()
+            r.open("GET", Qt.resolvedUrl(data.url), false)
+            r.send()
+            verify(r.responseText.length > 0, "cannot read " + Qt.resolvedUrl(data.url) + " (QML_XHR_ALLOW_FILE_READ=1?)")
+            const settings = JSON.parse(r.responseText).settings || {}, saved = {}
+            for (const k in settings) { saved[k] = Theme.ts[k]; Theme.ts[k] = settings[k] }
+            for (const k of ["viewTabs", "tabSeparator", "tabPad", "font", "headerGrid"]) if (!(k in settings)) { saved[k] = Theme.ts[k]; delete Theme.ts[k] }
+            Theme.tsChanged()
+            for (const t of tabs()) t.available = true
+            for (const w of [382, 900]) {
+                bar.width = w; wait(80)
+                const ts = tabs().filter(t => t.visible)
+                compare(ts.length, 5)
+                // the grid's last cell runs on under the frame's rule
+                const end = bar.width + (bar.grid ? bar.rule : -Theme.inset("tabs", "right"))
+                for (const t of ts) {
+                    const p = t.mapToItem(bar, 0, 0), wd = words(t)
+                    verify(p.x + t.width <= end + 0.5, data.tag + " at " + w + ": " + t.label + " ends at " + (p.x + t.width) + " past " + end)
+                    verify(wd !== null && wd.x >= -0.5 && wd.x + wd.width <= t.width + 0.5,
+                           data.tag + " at " + w + ": " + t.label + " words " + (wd ? wd.x + " + " + wd.width : "none") + " in " + t.width)
+                    if (w === 900) { compare(t.squeeze, 0, data.tag + " squeezed with room"); compare(t.textRoom, -1, data.tag + " elided with room") }
+                }
+                // squeezed, the grid's last cell takes what is left: it ends on the frame's rule, no box of nothing after it
+                if (bar.grid && w === 382) {
+                    const last = ts[ts.length - 1], q = last.mapToItem(bar, 0, 0)
+                    fuzzyCompare(q.x + last.width, end, 1)
+                }
+            }
+            bar.width = 382
+            for (const k in saved) { if (saved[k] === undefined) delete Theme.ts[k]; else Theme.ts[k] = saved[k] }
+            Theme.tsChanged(); wait(20)
+        }
         function test_least_width_shows_every_tab_data() {
             return [{ tag: "underline |", style: "underline", sep: "|" }, { tag: "button /", style: "button", sep: "/" },
                     { tag: "bracket |", style: "bracket", sep: "|" }, { tag: "segment", style: "segment", sep: "none" },

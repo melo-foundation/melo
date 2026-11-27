@@ -1197,6 +1197,100 @@ private slots:
         QCOMPARE(store.palette()["titleButton"], moved["titleButton"]);
     }
 
+    // a tint's layers, Apply and Position from the store: each writes its key, the
+    // default removes it, one undo step each; a place opts out on its ref
+    void tintLayersFromTheStore() {
+        QTemporaryDir dir;
+        QDir().mkpath(dir.path() + "/themes");
+        const QJsonObject theme{{"version", 11}, {"id", "mine"}, {"name", "Mine"},
+            {"palette", QJsonObject{{"window", "#ffffff"}, {"card", "#e6e6e6"}, {"text", "#202020"}}},
+            {"settings", QJsonObject{}}};
+        {
+            QFile f(dir.path() + "/themes/mine.json");
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write(QJsonDocument(theme).toJson());
+        }
+        qputenv("MELO_CONFIG_DIR", dir.path().toLocal8Bit());
+        SidecarService sidecar;
+        SettingsStore settings(&sidecar);
+        ThemeStore store(&settings);
+        store.setActive("mine");
+        const QString p = store.addTint("#ffffff");
+        store.assignNodeTint("card", "", "", p, 0);
+        store.assignNodeTint("text", "", "", p, 0);
+        const QVariantMap before = store.palette();
+        const auto tint = [&]() { for (const QVariant& t : store.tints()) if (t.toMap()["id"] == p) return t.toMap(); return QVariantMap{}; };
+        store.setTintLayers(p, QVariantList{QVariantMap{{"source", "comic"}, {"params", QVariantMap{{"speed", 0}, {"colours", QVariantList{"place"}}}}}});
+        QCOMPARE(tint()["layers"].toList().size(), 1);
+        const QVariantList cl = store.palette()["card"].toMap()["layers"].toList();
+        QCOMPARE(cl.size(), 1);
+        QCOMPARE(cl[0].toMap()["source"].toString(), QStringLiteral("comic"));
+        QCOMPARE(cl[0].toMap()["colour"].toString(), QStringLiteral("#e6e6e6"));
+        QCOMPARE(store.palette()["text"].toMap()["layers"].toList().size(), 1);   // words take it too
+        store.undo();
+        QVERIFY(!tint().contains("layers"));
+        QCOMPARE(store.palette()["card"], before["card"]);
+        store.setTintLayers(p, QVariantList{QVariantMap{{"source", "comic"}}});
+        store.setTintApply(p, "forced");
+        QCOMPARE(tint()["apply"].toString(), QStringLiteral("forced"));
+        store.setTintApply(p, "follow");
+        QVERIFY(!tint().contains("apply"));
+        store.setTintPosition(p, "over");
+        QCOMPARE(store.palette()["card"].toMap()["layers"].toList().size(), 2);
+        store.setTintPosition(p, "replace");
+        QVERIFY(!tint().contains("position"));
+        // a place's opt-out, and Always over it
+        store.setNodeTintLayers("card", "", "", 0, false);
+        QVERIFY(!store.palette()["card"].toMap().contains("layers"));
+        QCOMPARE(store.nodeValue("card", "", "").value("entry").toMap()["tint"].toMap()["layers"].toBool(), false);
+        store.setTintApply(p, "always");
+        QCOMPARE(store.palette()["card"].toMap()["layers"].toList().size(), 1);
+        store.setNodeTintLayers("card", "", "", 0, true);
+        QVERIFY(!store.nodeValue("card", "", "").value("entry").toMap()["tint"].toMap().contains("layers"));
+        // a preview draws, writes nothing
+        store.previewTintLayers(p, QVariantList{QVariantMap{{"source", "opal"}}});
+        QCOMPARE(store.palette()["card"].toMap()["layers"].toList()[0].toMap()["source"].toString(), QStringLiteral("opal"));
+        QCOMPARE(tint()["layers"].toList()[0].toMap()["source"].toString(), QStringLiteral("comic"));
+        // words #202020 on window #ffffff and card #e6e6e6
+        QVERIFY(store.tintContrast(p) > 10 && store.tintContrast(p) < 17);
+        QCOMPARE(store.tintContrast("none"), 0.0);
+    }
+
+    // the tint's picker: a preview of colour, layers and apply writes nothing; OK writes all
+    // three as one step, and one undo takes all three back
+    void tintEditIsOneStep() {
+        QTemporaryDir dir;
+        QDir().mkpath(dir.path() + "/themes");
+        const QJsonObject theme{{"version", 11}, {"id", "mine"}, {"name", "Mine"},
+            {"palette", QJsonObject{{"window", "#ffffff"}, {"card", "#e6e6e6"}}}, {"settings", QJsonObject{}}};
+        {
+            QFile f(dir.path() + "/themes/mine.json");
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write(QJsonDocument(theme).toJson());
+        }
+        qputenv("MELO_CONFIG_DIR", dir.path().toLocal8Bit());
+        SidecarService sidecar;
+        SettingsStore settings(&sidecar);
+        ThemeStore store(&settings);
+        store.setActive("mine");
+        const QString p = store.addTint("#ffffff");
+        store.assignNodeTint("card", "", "", p, 0);
+        const auto tint = [&]() { for (const QVariant& t : store.tints()) if (t.toMap()["id"] == p) return t.toMap(); return QVariantMap{}; };
+        const QVariantMap before = tint();
+        const QVariantMap edit{{"colour", "#f0e0d0"}, {"apply", "forced"},
+                               {"layers", QVariantList{QVariantMap{{"source", "comic"}}}}};
+        store.previewTintEdit(p, edit);
+        QCOMPARE(store.palette()["card"].toMap()["layers"].toList().size(), 1);
+        QCOMPARE(tint(), before);
+        store.setTintEdit(p, edit);
+        QCOMPARE(tint()["colour"].toString(), QStringLiteral("#f0e0d0"));
+        QCOMPARE(tint()["apply"].toString(), QStringLiteral("forced"));
+        QCOMPARE(tint()["layers"].toList().size(), 1);
+        store.undo();
+        QCOMPARE(tint(), before);
+        QVERIFY(!store.palette()["card"].toMap().contains("layers"));
+    }
+
     // All colours: every slot moves, tinted or not; Reset is the theme exactly;
     // assigning under it moves nothing; Save writes it as "shift" and it loads back
     void allColoursShift() {

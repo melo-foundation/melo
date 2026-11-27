@@ -109,7 +109,11 @@ Item {
     property string ink: ""
     readonly property var inkRole: ink.length > 0 ? Theme.inkRole(Theme.scoped(ink, root)) : null
     readonly property bool adaptive: inkRole !== null && inkRole.source === "adaptive"
+    // the block whose one pass fills these words while it has a `blockStack` (TextBlockFill):
+    // then they draw in their flat colour
+    property var blockHost: null
     readonly property bool styled: inkRole !== null && Theme.layered(inkRole)
+                                   && !(blockHost !== null && blockHost.blockStack !== null)
     readonly property bool twin: inkRole !== null && (adaptive || styled || inkRole.blend.length > 0)
     // what an adaptive ink reads: the scene's ground unless a caller hands
     // over something closer (the poster passes its artwork). Without one the

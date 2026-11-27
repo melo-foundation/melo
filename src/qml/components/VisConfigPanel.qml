@@ -119,8 +119,8 @@ Window {
     component PRow: Item {
         width: col.width
         height: panel.grid ? 22 + Theme.gap(10) : 22
-        Rectangle { visible: panel.grid; anchors.bottom: parent.bottom; x: -col.x; width: panel.width
-                    height: Theme.gridRule; color: Theme.menuRule }
+        Rule { role: "menuRule"; visible: panel.grid; anchors.bottom: parent.bottom; x: -col.x; width: panel.width
+                    height: Theme.gridRule }
     }
 
     component PLabel: InkText {
@@ -258,8 +258,8 @@ Window {
                     font { pixelSize: Theme.fs(11); family: Theme.fontFamily }
                 }
                 // headerGrid: ruled apart, as a menu's rows
-                Rectangle { visible: panel.grid && hit.index < panel.presetHits.length - 1; z: 1
-                            anchors.bottom: parent.bottom; width: parent.width; height: Theme.gridRule; color: Theme.menuRule }
+                Rule { role: "menuRule"; visible: panel.grid && hit.index < panel.presetHits.length - 1; z: 1
+                            anchors.bottom: parent.bottom; width: parent.width; height: Theme.gridRule }
                 MouseArea {
                     id: hitMa
                     anchors.fill: parent

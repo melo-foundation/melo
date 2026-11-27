@@ -267,7 +267,7 @@ Flickable {
 
         ARow {
             objectName: "rowColourPreset"
-            label: "Colour preset"
+            label: "Colours"
             valueShown: false
             controlWidth: Theme.sp(150) + Theme.gap(4) + Theme.ctl(22)
             Row {
@@ -299,7 +299,7 @@ Flickable {
         }
         ARow {
             objectName: "rowTransparencyPreset"
-            label: "Transparency preset"
+            label: "Transparency"
             edited: ThemeBackend.transparencyCustom
             valueShown: false
             controlWidth: Theme.sp(150) + Theme.gap(4) + Theme.ctl(22)
@@ -324,7 +324,7 @@ Flickable {
             }
         }
 
-        Rectangle { width: parent.width; height: 1; color: Theme.divider }
+        Rule { role: "divider"; width: parent.width; height: 1 }
         TintRows {
             width: body.width
             ed: tp.ed
@@ -346,7 +346,7 @@ Flickable {
         }
         TintShiftRows { all: true; menu: tp.ed.menu }
 
-        Rectangle { width: parent.width; height: 1; color: Theme.divider }
+        Rule { role: "divider"; width: parent.width; height: 1 }
         ARow {
             objectName: "rowMediaFilter"
             label: "Media filter"

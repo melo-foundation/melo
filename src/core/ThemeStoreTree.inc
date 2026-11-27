@@ -807,6 +807,7 @@ QVariantList ThemeStore::tints() const {
     for (const QJsonValue& v : list) {
         if (v.toObject().value("id").toString() == ThemeFormat::kAllShiftId) continue;
         QVariantMap m = v.toObject().toVariantMap();
+        const QString id = m.value("id").toString();
         m["entry"] = m.value("colour");
         m["desktop"] = ThemeFormat::isDesktopColour(m.value("colour").toString());
         // a desktop colour under the name melo gave it: one of a desktop look's own
@@ -815,11 +816,19 @@ QVariantList ThemeStore::tints() const {
             && (m.value("name").toString() == ThemeFormat::desktopTintName(kind) || m.value("name").toString() == ThemeFormat::oldDesktopTintName(kind));
         // the desktop colour it follows, by name: "Desktop window"
         m["follows"] = m["desktop"].toBool() ? ThemeFormat::desktopTintName(kind) : QString();
-        if (m["desktop"].toBool()) {
-            const auto t = live.constFind(m.value("id").toString());
-            if (t != live.constEnd()) m["colour"] = ThemeFormat::toHex(t->colour);
+        const auto t = live.constFind(id);
+        if (m["desktop"].toBool() && t != live.constEnd())
+            m["colour"] = ThemeFormat::toHex(t->colour);
+        // Resolved swatch entry: plain colour when unlayered, or the tint's own layer stack.
+        if (t != live.constEnd() && !t->layers.isEmpty()) {
+            const QJsonObject sample{{QStringLiteral("colour"), ThemeFormat::toHex(t->colour)},
+                                     {QStringLiteral("tint"), ThemeFormat::placeRef(t->colour, *t, id)}};
+            const QJsonValue drawn = ThemeFormat::resolveRefs(ThemeFormat::expandTintLayers(sample, live), live);
+            m["chip"] = withPictures(QVariantMap{{QStringLiteral("c"), drawn.toVariant()}}).value(QStringLiteral("c"));
+        } else {
+            m["chip"] = m.value("colour");
         }
-        const auto p = places_.value(m.value("id").toString());
+        const auto p = places_.value(id);
         m["places"] = p.first;
         m["roles"] = p.second;
         out << m;
@@ -869,6 +878,135 @@ void ThemeStore::setTintShift(const QString& id, double l, double c, double h, c
         EditStep step(this);
         writeTints(list);
     } else endPreview();
+}
+static QJsonArray tintLayersOf(const QVariantList& layers) {
+    QJsonArray out;
+    for (const QVariant& v : layers) {
+        if (out.size() >= ThemeFormat::kTintLayers) break;
+        out.append(QJsonValue::fromVariant(unwrapJs(v)));
+    }
+    return out;
+}
+void ThemeStore::setTintLayers(const QString& id, const QVariantList& layers) {
+    const QJsonArray ls = tintLayersOf(unwrapJs(layers).toList());
+    QJsonArray list = currentTints();
+    if (editTintIn(list, id, [&](QJsonObject& o) { if (ls.isEmpty()) o.remove("layers"); else o["layers"] = ls; })
+        && list != currentTints()) {
+        EditStep step(this);
+        writeTints(list);
+    } else endPreview();
+}
+void ThemeStore::previewTintLayers(const QString& id, const QVariantList& layers) {
+    const QJsonArray ls = tintLayersOf(unwrapJs(layers).toList());
+    QJsonArray list = currentTints();
+    editTintIn(list, id, [&](QJsonObject& o) { if (ls.isEmpty()) o.remove("layers"); else o["layers"] = ls; });
+    showPreview(rawPalette(), list);
+}
+void ThemeStore::setTintApply(const QString& id, const QString& apply) {
+    QJsonArray list = currentTints();
+    const bool known = apply == QLatin1String("forced") || apply == QLatin1String("always");
+    if (editTintIn(list, id, [&](QJsonObject& o) { if (known) o["apply"] = apply; else o.remove("apply"); })
+        && list != currentTints()) {
+        EditStep step(this);
+        writeTints(list);
+    } else endPreview();
+}
+void ThemeStore::setTintPosition(const QString& id, const QString& position) {
+    QJsonArray list = currentTints();
+    const bool known = position == QLatin1String("under") || position == QLatin1String("over");
+    if (editTintIn(list, id, [&](QJsonObject& o) { if (known) o["position"] = position; else o.remove("position"); })
+        && list != currentTints()) {
+        EditStep step(this);
+        writeTints(list);
+    } else endPreview();
+}
+// one tint's object with an edit laid over it; false for a colour this cannot write
+static bool editedTint(QJsonObject& o, const QVariantMap& e) {
+    if (e.contains("colour")) {
+        const QString w = tintEntry(e.value("colour").toString());
+        if (w.isEmpty()) return false;
+        o["colour"] = w;
+    }
+    if (e.contains("shift")) {
+        const QJsonObject sh = QJsonObject::fromVariantMap(unwrapJs(e.value("shift")).toMap());
+        const bool set = sh.value("hmode").toString() == QLatin1String("set");
+        if (!set && sh.value("l").toDouble(0) == 0 && sh.value("c").toDouble(1) == 1 && sh.value("h").toDouble(0) == 0) o.remove("shift");
+        else o["shift"] = sh;
+    }
+    if (e.contains("layers")) {
+        const QJsonArray ls = tintLayersOf(unwrapJs(e.value("layers")).toList());
+        if (ls.isEmpty()) o.remove("layers"); else o["layers"] = ls;
+    }
+    if (e.contains("apply")) {
+        const QString a = e.value("apply").toString();
+        if (a == QLatin1String("forced") || a == QLatin1String("always")) o["apply"] = a; else o.remove("apply");
+    }
+    if (e.contains("position")) {
+        const QString p = e.value("position").toString();
+        if (p == QLatin1String("under") || p == QLatin1String("over")) o["position"] = p; else o.remove("position");
+    }
+    return true;
+}
+void ThemeStore::previewTintEdit(const QString& id, const QVariantMap& edit) {
+    const QVariantMap e = unwrapJs(edit).toMap();
+    QJsonArray list = currentTints();
+    bool ok = true;
+    editTintIn(list, id, [&](QJsonObject& o) { ok = editedTint(o, e); });
+    if (!ok) { applyPalette(); return; }
+    showPreview(rawPalette(), list);
+}
+void ThemeStore::setTintEdit(const QString& id, const QVariantMap& edit) {
+    const QVariantMap e = unwrapJs(edit).toMap();
+    if (e.isEmpty()) { applyPalette(); return; }
+    QJsonArray list = currentTints();
+    bool ok = true;
+    if (!editTintIn(list, id, [&](QJsonObject& o) { ok = editedTint(o, e); }) || !ok || list == currentTints()) { applyPalette(); return; }
+    EditStep step(this);
+    writeTints(list);
+}
+void ThemeStore::setNodeTintLayers(const QString& selector, const QString& scope, const QString& part,
+                                   int slot, bool on, const QStringList& chain, bool coverInside) {
+    if (selector.contains(QLatin1Char('+'))) { EditStep step(this); for (const QString& one : familyOf(selector)) setNodeTintLayers(one, scope, part, slot, on, chain, coverInside); return; }
+    const QJsonValue seed = seedEntry(winningEntry(selector, scope, part, chain), {});
+    if (ThemeFormat::slotRef(seed, std::max(0, slot)).isEmpty()) { endPreview(); return; }
+    QVariantMap set{{ThemeFormat::selectorKey(selector, part, scope), ThemeFormat::setPlaceLayers(seed, std::max(0, slot), on).toVariant()}};
+    QStringList unset;
+    if (coverInside) giveWayInside(set, unset, selector, scope, part, chain);
+    if (unset.isEmpty() && overridesHold(set)) { endPreview(); return; }
+    EditStep step(this);
+    writeOverrides(set, unset);
+}
+// an ink and the faces it is read on; an ink not named here is not counted
+static QStringList facesUnder(const QString& ink) {
+    static const QHash<QString, QStringList> m{
+        {"text", {"window", "card"}}, {"textSoft", {"window", "card"}}, {"textDim", {"window", "card"}},
+        {"textFaint", {"window", "card"}}, {"link", {"window"}}, {"lyricCurrent", {"window"}}, {"lyricRest", {"window"}},
+        {"control", {"player"}}, {"controlHover", {"player"}},
+        {"textOnButton", {"button"}}, {"textDimOnButton", {"button"}}, {"textOnSelected", {"selected"}},
+        {"textDimOnSelected", {"selected"}}, {"textOnAccent", {"accent"}}, {"textOnTitle", {"title"}},
+        {"textOnPrimary", {"primaryFace"}}, {"textOnHover", {"hover"}}, {"textOnActive", {"buttonActive"}},
+        {"titleGlyph", {"title"}}, {"checkMark", {"checkBoxOn"}}, {"badgeInk", {"badge"}}, {"close", {"closeFace"}},
+        {"markInk", {"mark"}}};
+    return m.value(ink);
+}
+double ThemeStore::tintContrast(const QString& id) const {
+    countPlaces();
+    const QVariantMap pal = palette();
+    const auto colourOf = [&](const QString& role) {
+        return ThemeFormat::parseHex(ThemeFormat::firstColour(QJsonValue::fromVariant(pal.value(role))));
+    };
+    double low = 0;
+    for (const QString& role : places_.value(id).second) {
+        const ThemeFormat::Rgb fg = colourOf(role);
+        if (!fg.ok) continue;
+        for (const QString& f : facesUnder(role)) {
+            const ThemeFormat::Rgb bg = colourOf(f);
+            if (!bg.ok) continue;
+            const double r = ThemeFormat::contrastRatio(fg, bg);
+            if (low == 0 || r < low) low = r;
+        }
+    }
+    return low;
 }
 // All colours: the tints with the shift entry set to (l, c, h), first; none drops it
 static QJsonArray withAllShift(QJsonArray list, double l, double c, double h, const QString& mode) {

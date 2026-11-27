@@ -1232,6 +1232,21 @@ QtObject {
     }
     // reads the glyph coverage itself (an edge, a level), so a swatch of it says nothing
     function fillImage(kind) { const f = fillOf(kind); return f ? f.image === true : false }
+    // a kind styled.frag draws, so a text block's one pass can (TextBlockFill)
+    function drawsInStyled(kind) { return fillShader(kind) === "" && !fillImage(kind) && kind !== "adaptive" }
+    // a text block's one-pass effect (TextBlockFill), made once and held: layer.effect does not keep it
+    property Component blockEffect: null
+    function textBlockEffect() {
+        if (!blockEffect) blockEffect = Qt.createComponent(Qt.resolvedUrl("../components/TextBlockFill.qml"))
+        return blockEffect
+    }
+    // a tint carries layers: only then does a text block look for one pass
+    readonly property bool tintLayersAny: {
+        if (typeof ThemeBackend === "undefined") return false
+        const ts = ThemeBackend.tints
+        for (let i = 0; i < ts.length; ++i) if (ts[i].layers && ts[i].layers.length > 0) return true
+        return false
+    }
     // A layer's strength: its opacity times its colour's alpha, except a picture, whose
     // colour is only the fallback and never hides it.
     function layerAlpha(L) {
@@ -1472,7 +1487,12 @@ QtObject {
             phase: (e !== null && typeof e === "object" && e.phase !== undefined)
                    ? Math.max(0, Math.min(1, parseFloat(e.phase) || 0)) : 0,
             space: (e !== null && typeof e === "object" && fillSpaces.indexOf(String(e.space)) > 0)
-                   ? String(e.space) : "window"
+                   ? String(e.space) : "window",
+            // a tint's layer (ThemeTree): its id, whether its colour is the place's,
+            // and which stops are; a text block's one pass reads those from the words
+            tint: (e !== null && typeof e === "object" && e["@tint"] !== undefined) ? String(e["@tint"]) : "",
+            place: e !== null && typeof e === "object" && e["@place"] === true,
+            placeStops: (e !== null && typeof e === "object" && e["@placeStops"] !== undefined) ? Number(e["@placeStops"]) : 0
         })
         if (v === null || typeof v !== "object" || !isList(v.layers)) return [one(v)]
         // A layer may be a bare colour string, as a plain colour is written
@@ -2865,6 +2885,34 @@ QtObject {
         const t = inset("pageHeader", "top"), b = inset("pageHeader", "bottom"), f = Math.round(3 * uiScale)
         return Math.max(f, Math.min(Math.round((t + b) / 2), Math.min(t, b) + f))
     }
+    // `underTabs`: px from the view tabs' visible bottom (their words, or their faces) to the visible
+    // top of a page's first row; unset, the row's box sits pageHeaderAir under the bar
+    readonly property real underTabs: typeof ts.underTabs === "number" && ts.underTabs >= 0 ? ts.underTabs * uiScale : -1
+    // Main writes the px from the tabs' visible bottom to the top of the page under them, and from the bar's bottom
+    property real tabsAirBelow: 0
+    property real tabsPageGap: 0
+    // the y of a page's first row under the tabs, given the air its box has above what it draws;
+    // never so high that what it draws reaches into the bar
+    function underTabsY(air) { return underTabs < 0 ? pageHeaderAir : Math.max(-air - tabsPageGap, Math.round((underTabs - tabsAirBelow - air) * (GridUi.dpr || 1)) / (GridUi.dpr || 1)) }
+    // a line of words' ink above and below its baseline at px: ascenders, descenders and an underline
+    function wordInk(family, weight, px) {
+        const key = family + "|" + weight
+        let k = wordInks[key]
+        if (!k) {
+            probeFace(family, weight)
+            const up = capProbe.tightBoundingRect("Hbdfhklt"), down = capProbe.tightBoundingRect("gjpqy")
+            k = wordInks[key] = { above: -up.y / 1000, below: Math.max(down.y + down.height, capProbe.underlinePosition + capProbe.lineWidth) / 1000 }
+        }
+        return { above: k.above * px, below: k.below * px }
+    }
+    property var wordInks: ({})
+    // where one line of words centred in a box h tall puts its baseline: its line box's middle
+    function wordBaseline(h, family, weight, px) {
+        const f = capFace(family, weight)
+        return (h - (f.ascent + f.descent) * px) / 2 + f.ascent * px
+    }
+    // the box's air above such words' ink
+    function wordAirAbove(h, family, weight, px) { return wordBaseline(h, family, weight, px) - wordInk(family, weight, px).above }
     // between two icon buttons in a group: the title bar's window buttons,
     // a page's layout toggle. The player bar's are in its layout.
     readonly property real buttonGap: ts.buttonGap !== undefined ? Number(ts.buttonGap) : 2
@@ -3589,7 +3637,8 @@ QtObject {
         down:  { fill: false, ink: 16.0, paths: ["M5 8.5L12 15.5L19 8.5"] },
         solo:  { fill: false, ink: 18.0, paths: ["M12 20A8 8 0 1 0 12 4A8 8 0 0 0 12 20Z", "M12 12.01V11.99"] },
         copy:  { fill: false, ink: 19.0, paths: ["M10 10H21V21H10Z", "M14 3H3V14"] },
-        paste: { fill: false, ink: 18.0, paths: ["M12 3V13", "M7.5 8.5L12 13L16.5 8.5", "M4 20H20"] },
+        // paste: a clipboard, a board with its clip, as Material, SF Symbols and Fluent draw it
+        paste: { fill: false, ink: 19.0, paths: ["M9 4H5V21H19V4H15", "M9 2.5H15V6.5H9Z"] },
         swatches: { fill: false, ink: 18.0, paths: ["M4 4H20V20H4Z", "M4 12H20"] }
     })
     // a glyph that draws another until a theme gives it its own

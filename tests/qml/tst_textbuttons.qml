@@ -174,7 +174,9 @@ Item {
             const tabs = sepRow.children.filter(c => c.label !== undefined)
             for (let i = 0; i < 2; ++i) {
                 compare(m[i].text, "|")
-                const mid = seg.mapFromItem(sepRow, (tabs[i].x + tabs[i].width + tabs[i + 1].x) / 2, 0).x
+                // midway between the neighbours' drawn words, not their boxes: a box sized for the
+                // chosen weight leaves its words air the mark would otherwise count on one side only
+                const mid = seg.mapFromItem(sepRow, (tabs[i].x + tabs[i].inkRight + tabs[i + 1].x + tabs[i + 1].inkLeft) / 2, 0).x
                 fuzzyCompare(m[i].x + m[i].width / 2, mid, 1)
             }
             seg.separator = "/"; wait(20)
@@ -189,7 +191,8 @@ Item {
             const tabs = sepRow.children.filter(c => c.label !== undefined)
             tabs[0].width = tabs[0].implicitWidth + 40; wait(20)
             verify(marks()[0] === first, "the same mark")
-            fuzzyCompare(first.x, x0 + 40, 1)
+            // its words move half the 40 (centred in it), the next tab's the whole 40: the mark goes midway
+            fuzzyCompare(first.x, x0 + 30, 1)
             tabs[0].width = Qt.binding(() => tabs[0].implicitWidth)
             seg.separator = "none"
         }

@@ -13,7 +13,7 @@ Column {
 
     function editTint(t, colour, at) {
         const scope = trs.scoped ? trs.ed.reach.scope : ""
-        trs.ed.tintPicker.open(colour, ({ at: at, tint: t,
+        trs.ed.tintPicker.open(colour, ({ at: at, tint: t, layers: !scope.length,
             preview: (c) => ThemeBackend.previewTint(String(t.id), String(c), scope),
             commit: (c) => { if (scope.length) ThemeBackend.setScopeTint(scope, String(t.id), String(c))
                              else ThemeBackend.setTint(String(t.id), String(c)) } }))
@@ -63,14 +63,16 @@ Column {
                     return !trs.scoped && !!s && (s.hmode === "set" || Number(s.l || 0) !== 0
                            || (s.c !== undefined && Number(s.c) !== 1) || Number(s.h || 0) % 360 !== 0)
                 }
+                readonly property int layerCount: !trs.scoped && tr.modelData.layers ? tr.modelData.layers.length : 0
                 objectName: (trs.scoped ? "scopedTint:" : "tint:") + tr.modelData.name
                 label: tr.modelData.name
-                edited: tr.own !== undefined || tr.shifted
+                edited: tr.own !== undefined || tr.shifted || tr.layerCount > 0
                 // a desktop colour leads with its name, unless the tint is called that
                 readonly property string follows: tr.modelData.follows && tr.modelData.follows !== tr.modelData.name
                                                   ? tr.modelData.follows + " · " : ""
                 value: trs.scoped ? (tr.own !== undefined ? tr.colour : "theme")
                                   : tr.follows + tr.modelData.places + (tr.modelData.places === 1 ? " place" : " places")
+                                    + (tr.layerCount > 0 ? " · " + tr.layerCount + (tr.layerCount === 1 ? " layer" : " layers") : "")
                 controlWidth: Theme.ctl(40) + Theme.gap(4) + Theme.ctl(22)
                               + (tr.shifted ? tShiftReset.implicitWidth + Theme.gap(4) : 0)
                 onHoveredChanged: {
@@ -87,7 +89,7 @@ Column {
                         height: Theme.sp(22); label: "Reset"; fontSize: 11
                         onClicked: ThemeBackend.setTintShift(String(tr.modelData.id), 0, 1, 0)
                     }
-                    Rectangle {
+                    EntryChip {
                         width: Theme.ctl(40); height: Theme.sp(22); radius: Theme.radii.medium
                         color: tr.colour
                         border.width: 1

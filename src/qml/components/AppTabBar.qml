@@ -17,6 +17,8 @@ Rectangle {
     // headerGrid: a rule over the row, the tabs cells from it down through the next row's rule,
     // the first butting the frame; on its own row only
     property bool ownRow: true
+    // off while the visualizer has its own window
+    property bool visualizerTab: true
     readonly property bool grid: Theme.headerGrid && ownRow
     readonly property real rule: Theme.gridRule
     height: grid ? tabH + rule : tabH + 2 * trackPad + Theme.inset("tabs", "top") + Theme.inset("tabs", "bottom")
@@ -46,6 +48,10 @@ Rectangle {
             : Theme.gap(6) + (Theme.radii.tab < 0 ? tabBar.tabH / 4 : Math.min(Theme.radii.tab, tabBar.tabH / 2) / 2)
         fontSize: 13
     }
+    // the air under the tabs' visible bottom: under a face's edge, else under the words' ink
+    readonly property bool faced: Theme.viewTabs !== "underline" && Theme.viewTabs !== "bracket"
+    readonly property real airBelow: faced ? height - tabRow.y - tabRow.height
+        : height - tabRow.y - firstTab.y - firstTab.wordsBaseline - Theme.wordInk(Theme.fontFamily, Theme.weightBase, Theme.fs(13, "label")).below
     // in the grid the last tab runs to the frame: the row ends with no empty box after it
     readonly property real fillEnd: grid ? width + rule - tabRow.x : -1
 
@@ -138,7 +144,7 @@ Rectangle {
               padLeft: Theme.textAxis > 0 ? Theme.textAxis + tabBar.rule - Theme.inkLead(firstTab.words.toUpperCase(), Theme.fontFamily, Theme.fw(Theme.tabActiveWeight, "label@" + firstTab.fontSize), Theme.fs(firstTab.fontSize, "label")) : -1 }
         Tab { label: "Library"; view: 1 }
         Tab { label: "Subscriptions"; view: 6; fillTo: PlayerState.hasTrack ? -1 : tabBar.fillEnd }
-        Tab { label: "Now playing"; view: 5; available: PlayerState.hasTrack }
-        Tab { label: "Visualizer"; view: 4; available: PlayerState.hasTrack; fillTo: available ? tabBar.fillEnd : -1 }
+        Tab { label: "Now playing"; view: 5; available: PlayerState.hasTrack; fillTo: available && !visTab.available ? tabBar.fillEnd : -1 }
+        Tab { id: visTab; label: "Visualizer"; view: 4; available: PlayerState.hasTrack && tabBar.visualizerTab; fillTo: available ? tabBar.fillEnd : -1 }
     }
 }

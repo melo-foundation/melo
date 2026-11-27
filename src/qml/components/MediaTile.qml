@@ -1,5 +1,6 @@
 import QtQuick
 import ".."
+import "textblock.js" as TB
 import "attach.js" as Attach
 import "downloads.js" as Dl
 
@@ -65,6 +66,8 @@ Rectangle {
     readonly property Item artBox: thumb
     Component.onCompleted: {
         if (frames) framesBuilt = Attach.frames(tile, framesBuilt, frames)
+        // built on a tint's layers: the block's one pass from the start (its handler fires on changes only)
+        if (textBlock.blockStack !== null) TB.wear(textBlock, textBlock.blockStack, Theme.textBlockEffect)
         if (dlPrefix.length) Dl.pulse(tile, dlPrefix)
     }
     // a download under way: the loading pulse behind its line, built only then
@@ -157,6 +160,11 @@ Rectangle {
         readonly property real live: 2
         scale: tscale / live
         transformOrigin: Item.TopLeft
+        // title and meta on one tint's layers: one fill pass for both, at the 2x layout;
+        // with no tint's layers, nothing at all
+        readonly property var blockStack: Theme.tintLayersAny && !tile.loading
+            ? TB.shared([titleText.inkRole, metaLine.inkRole], Theme.drawsInStyled) : null
+        onBlockStackChanged: TB.wear(textBlock, blockStack, Theme.textBlockEffect)
         // The text's inset is from the card's left, right and bottom; the top
         // is the picture. The block is the room under the picture less the
         // inset, and its words sit centred in it.
@@ -173,6 +181,8 @@ Rectangle {
             width: parent.width
             spacing: Math.max(1, Math.round(1 * textBlock.live))
             SkeletonText {
+                id: titleText
+                blockHost: textBlock
                 width: parent.width
                 text: tile.title_
                 ink: Theme.selInk("text", tile.selected)
@@ -190,6 +200,7 @@ Rectangle {
             SkeletonText {
                 width: parent.width
                 id: metaLine
+                blockHost: textBlock
                 objectName: "cardMeta"
                 // badgePlace "caption": the duration ends the meta line, off the picture
                 text: tile.dlPrefix + tile.meta_ + (Theme.badgeCaption && tile.duration > 0

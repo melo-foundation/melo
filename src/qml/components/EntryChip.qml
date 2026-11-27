@@ -17,14 +17,22 @@ Item {
                                                 colours: ["#303030", "#d0d0d0"] }) })
     readonly property bool filterAlone: Theme.isFilter(src) && Theme.layersOf(entry).length === 1
     property real radius: Theme.radii.small
+    property color borderColor: Theme.border
+    property real borderWidth: 1
     readonly property string src: Theme.sourceOf(entry)
     readonly property color colour: Theme.colorOf(entry, fallback)
+    readonly property bool isLayered: Theme.layered(chip.entry)
+    readonly property real plainOpacity: {
+        const ls = Theme.layersOf(chip.entry)
+        return ls.length === 1 && ls[0].opacity !== undefined ? ls[0].opacity : 1
+    }
 
     Rectangle {
         anchors.fill: parent
         radius: chip.radius
         color: chip.colour
-        visible: chip.src === "colour" && !Theme.layered(chip.entry)
+        opacity: chip.plainOpacity
+        visible: chip.src === "colour" && !chip.isLayered
     }
     Row {
         anchors.fill: parent
@@ -34,9 +42,19 @@ Item {
         Rectangle { width: parent.width / 2; height: parent.height
                     color: Theme.adapt(Qt.rgba(1, 1, 1, 1), Theme.adaptiveOf(chip.entry)) }
     }
+    Rectangle {
+        id: roundMask
+        anchors.fill: parent
+        radius: chip.radius
+        color: "#ffffff"
+        visible: false
+        layer.enabled: chip.isLayered && chip.radius > 0
+    }
     StyledFill {
         anchors.fill: parent
-        visible: Theme.layered(chip.entry)
+        visible: chip.isLayered
+        mask: chip.isLayered && chip.radius > 0 ? roundMask : null
+        rad: chip.radius > 0 ? Qt.vector4d(chip.radius, chip.radius, chip.radius, chip.radius) : Qt.vector4d(-1, -1, -1, -1)
         kind: chip.src
         params: Theme.styledOf(chip.entry)
         colourA: chip.colour
@@ -49,6 +67,7 @@ Item {
         anchors.fill: parent
         radius: chip.radius
         color: "transparent"
-        border.color: Theme.border
+        border.width: chip.borderWidth
+        border.color: chip.borderColor
     }
 }

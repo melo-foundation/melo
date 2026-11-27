@@ -5,6 +5,7 @@ import "../components"
 import "../components/attach.js" as Attach
 import "../components/accountplaylists.js" as AP
 import "../components/downloads.js" as Dl
+import "../components/textblock.js" as TB
 
 // Library page: header (stats, Play All, sort bar), collapsible Playlists
 // (melo's, then the signed-in account's) / Albums card sections, then all
@@ -453,7 +454,9 @@ HostedView {
         readonly property int availW: Math.max(0, parent.width - Theme.inset("pageHeader", "left")
                                                               - Theme.inset("pageHeader", "right"))
         readonly property int colW: view.layout === "grid" ? availW : GridUi.listW(availW)
-        y: view.ruled ? 0 : Theme.pageHeaderAir
+        // first under the tabs: Theme.underTabsY, from the title's ink or the sort row's box
+        y: view.ruled ? 0 : Theme.underTabsY(libTitle.visible ? libTitle.inkTop
+            : titleRow.y + libHeading.baselineOffset - Theme.wordInk(libHeading.font.family, libHeading.font.weight, Theme.fontPx(libHeading.font)).above)
         x: view.ruled ? 0 : Theme.inset("pageHeader", "left") + Math.round((availW - colW) / 2)
         width: view.ruled ? view.width : colW
         height: libHeadCol.height
@@ -509,7 +512,7 @@ HostedView {
                     spacing: Theme.gap(10)
                     x: view.ruled ? view.rule + Theme.inset("pageHeader", "left") : 0
                     anchors.verticalCenter: parent.verticalCenter
-                    InkText { text: "Library"; ink: "text"
+                    InkText { id: libHeading; text: "Library"; ink: "text"
                            readonly property string themeScope: "library.heading"
                            readonly property string themeLabel: "Library heading"
                            step: Theme.typeOn ? "heading@16" : ""; font { pixelSize: Theme.fs(16, "heading"); weight: Theme.fw(Theme.weightBold, "heading@16"); family: Theme.fontFamily } }
@@ -747,7 +750,13 @@ HostedView {
                                        - parent.spacing - rowRight.width - 6)
                     anchors.verticalCenter: parent.verticalCenter
                     spacing: Theme.gap(2)
-                    ScrollText { width: parent.width; text: row.model.title; ink: Theme.selInk("text", row.sel)
+                    id: rowText
+                    // title and meta on one tint's layers: one fill pass for both; else nothing
+                    readonly property var blockStack: Theme.tintLayersAny
+                        ? TB.shared([rowTitle.inkRole, rowMeta.inkRole], Theme.drawsInStyled) : null
+                    onBlockStackChanged: TB.wear(rowText, blockStack, Theme.textBlockEffect)
+                    ScrollText { id: rowTitle; blockHost: rowText
+                                 width: parent.width; text: row.model.title; ink: Theme.selInk("text", row.sel)
                                  hoverSource: ma
                                  step: Theme.typeOn ? "rowTitle@13" : ""; font { pixelSize: Theme.fs(13, "rowTitle"); weight: Theme.rowWeight(row.sel, Theme.weightMedium, "rowTitle@13"); family: Theme.fontFamily } }
                     Item {
@@ -755,6 +764,7 @@ HostedView {
                         height: rowMeta.height
                         ScrollText {
                             id: rowMeta
+                            blockHost: rowText
                             width: parent.width
                             visible: !rowLinks.showing
                             // artist and album: the artist alone reads as an
@@ -763,7 +773,10 @@ HostedView {
                                   + (row.model.album ? " · " + row.model.album : "")
                             ink: Theme.selInk("textDim", row.sel)
                             onTextChanged: function() { Dl.pulse(row, rowMeta.text) }
-                            Component.onCompleted: if (text.charAt(0) === "\u2060") Dl.pulse(row, text)
+                            Component.onCompleted: {
+                                if (text.charAt(0) === "\u2060") Dl.pulse(row, text)
+                                if (rowText.blockStack !== null) TB.wear(rowText, rowText.blockStack, Theme.textBlockEffect)
+                            }
                             hoverSource: ma
                             step: Theme.typeOn ? "rowMeta@11" : ""; font { pixelSize: Theme.fs(11, "rowMeta"); family: Theme.fontFamily }
                         }

@@ -381,6 +381,14 @@ TintMap tintMap(const QJsonArray& tints, const DesktopColour& desktop) {
         d.shiftC = s.contains("c") ? s.value("c").toDouble(1) : 1;
         d.shiftH = s.value("h").toDouble(0);
         d.hueSet = s.value("hmode").toString() == QLatin1String("set");
+        const QJsonArray ls = o.value(QStringLiteral("layers")).toArray();
+        for (int i = 0; i < ls.size() && i < kTintLayers; ++i) d.layers.append(ls[i]);
+        const QString ap = o.value(QStringLiteral("apply")).toString();
+        d.apply = ap == QLatin1String("forced") ? TintApply::Forced
+                : ap == QLatin1String("always") ? TintApply::Always : TintApply::Follow;
+        const QString po = o.value(QStringLiteral("position")).toString();
+        d.position = po == QLatin1String("under") ? TintPosition::Under
+                   : po == QLatin1String("over") ? TintPosition::Over : TintPosition::Replace;
         if (d.colour.ok) m.insert(o.value(QStringLiteral("id")).toString(), d);
     }
     return m;
@@ -858,6 +866,21 @@ QJsonValue setOffsets(const QJsonValue& entry, int index, const QJsonObject& off
         return QJsonObject{{"colour", c}, {"tint", r}};
     });
 }
+QJsonValue setPlaceLayers(const QJsonValue& entry, int index, bool on) {
+    int n = 0;
+    return visitEntry(entry, [&](const QJsonValue& c, const QJsonValue& g) -> QJsonValue {
+        if (!(g.isObject() || (c.isString() && parseHex(c.toString()).ok))) return QJsonValue(QJsonValue::Undefined);
+        const int me = n++;
+        if (!g.isObject() || me != index) return QJsonValue(QJsonValue::Undefined);
+        QJsonObject r = g.toObject();
+        if (on) r.remove("layers"); else r["layers"] = false;
+        return QJsonObject{{"colour", c}, {"tint", r}};
+    });
+}
+double contrastRatio(const Rgb& a, const Rgb& b) {
+    const double la = lumY(toLin(a.r), toLin(a.g), toLin(a.b)), lb = lumY(toLin(b.r), toLin(b.g), toLin(b.b));
+    return (std::max(la, lb) + 0.05) / (std::min(la, lb) + 0.05);
+}
 QJsonValue resolveRefs(const QJsonValue& e, const TintMap& tints) {
     return visitEntry(e, [&](const QJsonValue& c, const QJsonValue& g) -> QJsonValue {
         if (!g.isObject()) return QJsonValue(QJsonValue::Undefined);
@@ -867,6 +890,129 @@ QJsonValue resolveRefs(const QJsonValue& e, const TintMap& tints) {
         const Rgb lit = parseHex(c.toString());
         return QJsonValue(toHex(placeColour(r, *it, lit.ok ? lit.a : 1)));
     });
+}
+// ---- tint layers ------------------------------------------------------------------
+// A place on a tint with layers draws the tint's stack in its own colour.
+static bool layerKey(const QString& k) {
+    static const QSet<QString> keys{"colour", "tint", "source", "blend", "opacity", "mask", "maskDist",
+                                    "phase", "space", "amounts", "params"};
+    return keys.contains(k);
+}
+static bool plainPlace(const QJsonObject& l) {
+    const QString src = l.value(QStringLiteral("source")).toString();
+    return (src.isEmpty() || src == QLatin1String("colour")) && !l.contains(QStringLiteral("amounts"));
+}
+// the place's colour moved by an offset without a tint id: lightness +, chroma ×, hue °;
+// against a grey tint, chroma + (dc) and the hue itself (hue)
+static QString offsetFrom(const Rgb& p, const QJsonObject& off) {
+    Lch c = lchOf(p);
+    c.L += off.value("l").toDouble(0);
+    if (off.contains("dc")) {
+        c.C = std::max(0.0, c.C + off.value("dc").toDouble(0));
+        c.h = std::fmod(off.value("hue").toDouble(c.h) + 720, 360);
+        return toHex(fromLch(c, p.a));
+    }
+    c.C *= off.contains("c") ? off.value("c").toDouble(1) : 1;
+    c.h = std::fmod(c.h + off.value("h").toDouble(0) + 720, 360);
+    return toHex(fromLch(c, p.a));
+}
+static QJsonObject tintLayer(const QJsonValue& v, const Rgb& p, double placeOpacity, const QString& id) {
+    QJsonObject o = v.isObject() ? v.toObject() : QJsonObject{{"colour", v}};
+    const QJsonValue t = o.value(QStringLiteral("tint"));
+    const bool ownId = t.isObject() && !t.toObject().value("id").toString().isEmpty();
+    if (t.isObject() && !ownId) {
+        o["colour"] = offsetFrom(p, t.toObject());
+        o.remove("tint");
+    } else if (!t.isObject() && (!o.contains("colour") || o.value("colour").toString() == QLatin1String("place"))) {
+        o["colour"] = toHex(p);
+        o["@place"] = true;
+    }
+    if (o.value("params").isObject()) {
+        QJsonObject pr = o.value("params").toObject();
+        QJsonArray cols = pr.value("colours").toArray(), refs = pr.value("tints").toArray();
+        bool anyRef = false;
+        int placeStops = 0;   // bit j: stop j is the place's colour
+        for (int j = 0; j < cols.size(); ++j) {
+            const QJsonObject r = j < refs.size() ? refs[j].toObject() : QJsonObject{};
+            if (!r.isEmpty() && r.value("id").toString().isEmpty()) { cols[j] = offsetFrom(p, r); refs[j] = QJsonValue::Null; }
+            else if (cols[j].toString() == QLatin1String("place")) {
+                cols[j] = toHex(p);
+                if (j < refs.size()) refs[j] = QJsonValue::Null;
+                if (j < 30) placeStops |= 1 << j;
+            }
+            if (j < refs.size() && refs[j].isObject()) anyRef = true;
+        }
+        if (placeStops) o["@placeStops"] = placeStops;
+        if (pr.contains("colours")) pr["colours"] = cols;
+        if (anyRef) pr["tints"] = refs; else pr.remove("tints");
+        o["params"] = pr;
+    }
+    const double a = placeOpacity * o.value("opacity").toDouble(1);
+    if (a < 1 || o.contains("opacity")) o["opacity"] = a;
+    o["@tint"] = id;
+    return o;
+}
+// one layer of a place's entry as the layers it draws: itself, or with the tint's
+static QJsonArray expandPlace(const QJsonValue& v, const TintMap& tints) {
+    if (!v.isObject()) return {v};
+    const QJsonObject pl = v.toObject();
+    const QJsonObject ref = pl.value(QStringLiteral("tint")).toObject();
+    if (ref.isEmpty()) return {v};
+    const auto it = tints.constFind(ref.value("id").toString());
+    if (it == tints.constEnd() || it->layers.isEmpty()) return {v};
+    const bool optOut = ref.value("layers").isBool() && !ref.value("layers").toBool();
+    const bool take = it->apply == TintApply::Always
+        || (!optOut && (it->apply == TintApply::Forced || plainPlace(pl)));
+    if (!take) return {v};
+    const Rgb lit = parseHex(pl.value("colour").toString());
+    const Rgb p = placeColour(ref, *it, lit.ok ? lit.a : 1);
+    const double po = it->position == TintPosition::Replace ? pl.value("opacity").toDouble(1) : 1;
+    QJsonArray stack;
+    for (const QJsonValue& l : it->layers) stack.append(tintLayer(l, p, po, ref.value("id").toString()));
+    if (it->position == TintPosition::Replace) {
+        QJsonObject b = stack.first().toObject();
+        for (const char* k : {"mask", "maskDist", "blend"})
+            if (pl.contains(QLatin1String(k))) b[QLatin1String(k)] = pl.value(QLatin1String(k));
+        stack[0] = b;
+        return stack;
+    }
+    // the place's own layer, in its own colour: a text block's pass reads it from the words
+    QJsonObject own = pl;
+    own["@place"] = true;
+    own["@tint"] = ref.value("id").toString();
+    if (it->position == TintPosition::Under) { stack.append(own); return stack; }
+    stack.prepend(own);
+    return stack;
+}
+QJsonValue expandTintLayers(const QJsonValue& entry, const TintMap& tints) {
+    if (!entry.isObject()) return entry;
+    bool any = false;
+    for (const TintDef& t : tints) if (!t.layers.isEmpty()) { any = true; break; }
+    if (!any) return entry;
+    QJsonObject o = entry.toObject();
+    QJsonArray out;
+    bool changed = false;
+    if (o.value("layers").isArray()) {
+        for (const QJsonValue& l : o.value("layers").toArray()) {
+            const QJsonArray r = expandPlace(l, tints);
+            changed = changed || r.size() != 1 || r.first() != l;
+            for (const QJsonValue& x : r) out.append(x);
+        }
+    } else {
+        QJsonObject pl;
+        for (auto it = o.constBegin(); it != o.constEnd(); ++it) if (layerKey(it.key())) pl[it.key()] = it.value();
+        out = expandPlace(pl, tints);
+        changed = out.size() != 1 || out.first() != QJsonValue(pl);
+        if (changed) for (const QString& k : pl.keys()) o.remove(k);
+    }
+    if (!changed) return entry;
+    while (out.size() > kEntryLayers) out.removeLast();
+    o["layers"] = out;
+    return o;
+}
+// a face or an edge as drawn: tint layers, then every ref a colour
+static QJsonValue resolveFace(const QJsonValue& e, const TintMap& tints) {
+    return resolveRefs(expandTintLayers(e, tints), tints);
 }
 // every ref's literal brought up to date, the refs kept: what a file holds
 QJsonObject withLiterals(const QJsonObject& palette, const TintMap& tints) {
@@ -1006,7 +1152,7 @@ static QJsonArray drawnKind(const QJsonObject& layer, const QJsonObject& tree, Q
     }
     if (!h.key.isEmpty() && seen.contains(seenId(h.key))) return {};
     QJsonValue e = h.key.isEmpty() ? QJsonValue(roleDefault(k))
-                                   : resolveRefs(h.entry, scope.isEmpty() ? tints : scopeTints(tree, scope, tints));
+                                   : resolveFace(h.entry, scope.isEmpty() ? tints : scopeTints(tree, scope, tints));
     if (e.isString() && e.toString().isEmpty()) return {};
     if (!h.key.isEmpty()) {
         seen << seenId(h.key);
@@ -1169,13 +1315,13 @@ static QJsonObject resolveTreeOnly(const QJsonObject& raw, const TintMap& tints)
             && it.value().toObject().contains(QStringLiteral("kind"))) {
             QJsonObject rest = it.value().toObject();
             rest.remove(QStringLiteral("kind"));
-            if (!rest.isEmpty()) out[s.key] = resolveRefs(rest, tints); else bareOwn.insert(s.key);
+            if (!rest.isEmpty()) out[s.key] = resolveFace(rest, tints); else bareOwn.insert(s.key);
             const QString kind = ownKind(it.value());
             if (!kind.isEmpty()) { ownChains[s.key] = QStringList{s.key} + kindChain(kind); anyTree = true; }
             continue;
         }
         if (s.scope.isEmpty() && s.part.isEmpty() && !isGroup(s.key))
-            out[s.key] = resolveRefs(it.value(), tints);   // a legacy role, by any of its names
+            out[s.key] = resolveFace(it.value(), tints);   // a legacy role, by any of its names
         else anyTree = true;
     }
     if (!anyTree && !anyParts) return out;
@@ -1191,13 +1337,13 @@ static QJsonObject resolveTreeOnly(const QJsonObject& raw, const TintMap& tints)
     for (const QString& r : roles) {
         if (isSet(tree, r) || !isGroup(roleParent(r)) || ownOnly(r)) continue;
         for (const QString& c : kindChain(r).mid(1))
-            if (isSet(tree, c)) { out[r] = resolveRefs(tree.value(c), tints); break; }
+            if (isSet(tree, c)) { out[r] = resolveFace(tree.value(c), tints); break; }
     }
     // an own key holding only its kind draws the nearest entry set on the kind's chain
     for (auto it = ownChains.constBegin(); it != ownChains.constEnd(); ++it) {
         if (out.contains(it.key())) continue;
         for (const QString& k : it.value().mid(1))
-            if (isSet(tree, k)) { out[it.key()] = resolveRefs(tree.value(k), tints); break; }
+            if (isSet(tree, k)) { out[it.key()] = resolveFace(tree.value(k), tints); break; }
     }
     const QString edge = QStringLiteral("edge");
     for (const QString& s : scopes) {
@@ -1206,7 +1352,7 @@ static QJsonObject resolveTreeOnly(const QJsonObject& raw, const TintMap& tints)
         for (auto it = ownChains.constBegin(); it != ownChains.constEnd(); ++it)
             for (const QString& k : it.value()) {
                 const QString key = selectorKey(k, {}, s);
-                if (isSet(tree, key)) { out[it.key() + QLatin1Char('@') + s] = resolveRefs(tree.value(key), st); break; }
+                if (isSet(tree, key)) { out[it.key() + QLatin1Char('@') + s] = resolveFace(tree.value(key), st); break; }
             }
         for (const QString& r : roles) {
             const QStringList chain = kindChain(r);
@@ -1219,18 +1365,18 @@ static QJsonObject resolveTreeOnly(const QJsonObject& raw, const TintMap& tints)
                 const Hit h = resolveScoped(tree, r, {}, {});
                 for (const QString& t : tintsOf(h.entry)) if (ov.contains(t)) { hit = h.entry; break; }
             }
-            if (!hit.isUndefined()) out[r + QLatin1Char('@') + s] = resolveRefs(hit, st);
+            if (!hit.isUndefined()) out[r + QLatin1Char('@') + s] = resolveFace(hit, st);
             if (anyParts)
                 for (const QString& k : stopEdge(chain, edge)) {
                     const QString key = selectorKey(k, edge, s);
-                    if (isSet(tree, key)) { out[r + QLatin1String("::edge@") + s] = edgeEntry(resolveRefs(tree.value(key), st)); break; }
+                    if (isSet(tree, key)) { out[r + QLatin1String("::edge@") + s] = edgeEntry(resolveFace(tree.value(key), st)); break; }
                 }
         }
     }
     if (anyParts)
         for (const QString& r : roles) {
             const Hit h = resolveScoped(tree, r, {}, edge);
-            if (!h.key.isEmpty()) out[r + QLatin1String("::edge")] = edgeEntry(resolveRefs(h.entry, tints));
+            if (!h.key.isEmpty()) out[r + QLatin1String("::edge")] = edgeEntry(resolveFace(h.entry, tints));
         }
     // ::shadow on surfaces: a null ends the chain and is written as no layers
     bool anyShadow = false;

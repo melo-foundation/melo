@@ -1111,6 +1111,21 @@ Window {
     // the visualizer in its window, unless it is on its way back under the bar
     readonly property bool vizInVisWin: visWin !== null && visWin.open && !(popupSwap === -1 && swapWin === visWin)
     readonly property bool vizInPopup: miniVisWanted && miniQueueShown && !popupVideoMode
+    // Its window open, the visualizer has no page: the tab goes, the page shown moves to the
+    // last other page, and asking for the page brings the window forward
+    readonly property bool vizPoppedOut: visWin !== null && visWin.open
+    property int pageBeforeViz: 0
+    function leaveVizPage() { if (PlayerState.view === 4) PlayerState.view = pageBeforeViz === 4 ? 0 : pageBeforeViz }
+    onVizPoppedOutChanged: if (vizPoppedOut) leaveVizPage()
+    Connections {
+        target: PlayerState
+        function onViewChanged() {
+            if (PlayerState.view !== 4) { root.pageBeforeViz = PlayerState.view; return }
+            if (!root.vizPoppedOut) return
+            root.leaveVizPage()
+            root.visWin.raise(); root.visWin.requestActivate()
+        }
+    }
     // the visualizer is on screen: the full view, its window or the mini popup
     readonly property bool vizShowing: !vizSlotFilled && ((PlayerState.view === 4 && !miniPlayer) || vizInVisWin || vizInPopup)
     // The page on screen: the one asked for, once it is whole. Only Low ever waits, for a
@@ -3101,11 +3116,18 @@ Window {
         // the tab bar's own row, empty while the tabs sit in the search row
         Item {
             id: tabsSlot
+            // over the page while a first row reaches into its air: the tabs keep their whole boxes
+            z: Theme.underTabs >= 0 ? 1 : 0
+            Binding { target: Theme; property: "tabsAirBelow"; when: !searchBarRect.combined && !Theme.headerGrid
+                      value: tabBar.airBelow + mainBody.y - tabsSlot.y - tabsSlot.height }
+            Binding { target: Theme; property: "tabsPageGap"; when: !searchBarRect.combined && !Theme.headerGrid
+                      value: mainBody.y - tabsSlot.y - tabsSlot.height }
             x: root.shaped ? 0 : root.frL
             width: parent.width - (root.shaped ? 0 : root.frL + root.frR)
             height: searchBarRect.combined ? 0 : tabBar.height
             AppTabBar {
                 id: tabBar
+                visualizerTab: !root.vizPoppedOut
                 backdrop: ground
                 overBackground: true
                 // the strip starts inside the cut; its row runs to the frame

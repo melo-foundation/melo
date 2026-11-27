@@ -32,7 +32,7 @@ ShaderEffect {
     function onReuse() { pooled = false }
     Component.onDestruction: {
         Shadows.forget(sh)
-        if (poolAt) { poolAt.pooled.disconnect(onPool); poolAt.reused.disconnect(onReuse) }
+        if (poolAt && poolAt.pooled) { poolAt.pooled.disconnect(onPool); poolAt.reused.disconnect(onReuse) }
     }
 
     readonly property bool beside: !boxed && face !== null && face !== surface
@@ -46,14 +46,14 @@ ShaderEffect {
     readonly property real fw: boxed ? bw : face ? face.width : 0
     readonly property real fh: boxed ? bh : face ? face.height : 0
 
-    x: (boxed ? bx : beside ? face.x + (via ? via.x : 0) : 0) - reach
-    y: (boxed ? by : beside ? face.y + (via ? via.y : 0) : 0) - reach
+    x: (boxed ? bx : beside && face ? face.x + (via ? via.x : 0) : 0) - reach
+    y: (boxed ? by : beside && face ? face.y + (via ? via.y : 0) : 0) - reach
     width: fw + 2 * reach
     height: fh + 2 * reach
     visible: count > 0 && !pooled
              && (boxed ? bh > 0 : face !== null && (!beside || face.visible && (!via || via.visible)))
              && (!surface || surface.role.length > 0)
-    opacity: beside ? face.opacity * (via ? via.opacity : 1) : 1
+    opacity: beside && face ? face.opacity * (via ? via.opacity : 1) : 1
     Component.onCompleted: {
         if (beside) transform = face.transform
         const d = beside ? (via || face) : null, kind = Shadows.viewOf(d)

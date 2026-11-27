@@ -30,7 +30,35 @@ layout(std140, binding = 0) uniform buf {
     // rectangle: its distance field is then closed form and exact at any size.
     // -1 means not a rectangle (a glyph, or a shape only EdgeField describes).
     vec4  rad;
+    // A text block's one pass: x 1 takes the base colour, and bit j of y stop j,
+    // from each pixel of the words under it (the mask), so words of several colours
+    // share one fill.
+    vec4  mcol;
 };
+
+vec4 cA, cP0, cP1, cP2, cP3, cP4, cP5;
+float bitOf(float bits, float j) { return mod(floor(bits / exp2(j)), 2.0); }
+void loadColours(vec2 uv) {
+    cA = colourA; cP0 = pal0; cP1 = pal1; cP2 = pal2; cP3 = pal3; cP4 = pal4; cP5 = pal5;
+    if (mcol.x < 0.5 && mcol.y < 0.5) return;
+    vec4 m = texture(mask, uv);
+    vec3 own = m.a > 0.001 ? m.rgb / m.a : colourA.rgb;
+    float bits = floor(mcol.y + 0.5);
+    if (mcol.x > 0.5) cA.rgb = own;
+    if (bitOf(bits, 0.0) > 0.5) cP0.rgb = own;
+    if (bitOf(bits, 1.0) > 0.5) cP1.rgb = own;
+    if (bitOf(bits, 2.0) > 0.5) cP2.rgb = own;
+    if (bitOf(bits, 3.0) > 0.5) cP3.rgb = own;
+    if (bitOf(bits, 4.0) > 0.5) cP4.rgb = own;
+    if (bitOf(bits, 5.0) > 0.5) cP5.rgb = own;
+}
+#define colourA cA
+#define pal0 cP0
+#define pal1 cP1
+#define pal2 cP2
+#define pal3 cP3
+#define pal4 cP4
+#define pal5 cP5
 
 vec3 hsv2rgb(vec3 c) {
     vec3 p = abs(fract(c.xxx + vec3(0.0, 2.0 / 3.0, 1.0 / 3.0)) * 6.0 - 3.0);
@@ -234,6 +262,7 @@ float stopAt(int i) {
 }
 void main() {
     vec2 uv = qt_TexCoord0;
+    loadColours(uv);
     float scale = par.y, ang = radians(par.z), speed = par.w;
     int kind = int(geo1.w + 0.5);
     // window space in a FIXED unit (800px is one pattern), then scaled, so a

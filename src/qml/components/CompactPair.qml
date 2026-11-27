@@ -1,5 +1,6 @@
 import QtQuick
 import ".."
+import "textblock.js" as TB
 
 // A compact row's one line: the title, then its meta right after it. The title
 // takes its own width (a skeleton, its varied guess) and gives way to the meta
@@ -21,9 +22,17 @@ Item {
     implicitHeight: Math.max(titleText.implicitHeight, metaText.implicitHeight)
     height: implicitHeight
 
+    // title and meta on one tint's layers: one fill pass for both; else nothing
+    readonly property var blockStack: Theme.tintLayersAny && !pair.loading
+        ? TB.shared([titleText.inkRole, metaText.inkRole], Theme.drawsInStyled) : null
+    onBlockStackChanged: TB.wear(pair, blockStack, Theme.textBlockEffect)
+
     SkeletonText {
         font.capitalization: Theme.contentCaps
         id: titleText
+        blockHost: pair
+        // built on a tint's layers: the pair's one pass from the start (SkeletonText's own handler is there already)
+        Component.onCompleted: if (pair.blockStack !== null) TB.wear(pair, pair.blockStack, Theme.textBlockEffect)
         anchors.verticalCenter: parent.verticalCenter
         width: Math.max(0, Math.min(implicitWidth,
                Math.max(80, pair.width - pair.spacing - metaText.implicitWidth)))
@@ -38,6 +47,7 @@ Item {
     SkeletonText {
         font.capitalization: Theme.contentCaps
         id: metaText
+        blockHost: pair
         // the second bar morphs alongside the title, like a list row's stacked pair
         x: titleText.width + pair.spacing
         anchors.verticalCenter: parent.verticalCenter

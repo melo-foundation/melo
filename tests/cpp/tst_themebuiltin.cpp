@@ -628,6 +628,8 @@ private slots:
         QJsonObject rawConcrete = rules;
         rawConcrete["barMain"] = "raw-concrete-bar"; rawConcrete["barNp"] = "raw-concrete-bar"; rawConcrete["barMini"] = "raw-concrete-bar";
         rawConcrete["windowButtons"] = "text";
+        // the search words to the tab words: as much air under the tabs
+        rawConcrete["underTabs"] = 11.5;
         // Raw's 1 px frame
         rawConcrete["windowBorderWidth"] = 1;
         // controls as words
@@ -710,7 +712,7 @@ private slots:
                                   {"viewTabs", "button"}, {"chips", "button"}, {"pageTabs", "button"},
                                   {"tabSeparator", "/"}, {"chipSeparator", "/"}, {"tabGap", 8},
                                   {"barMain", "signal-bar"}, {"barNp", "signal-bar"}, {"barMini", "signal-bar-mini"},
-                                  {"windowButtons", "button"}, {"tabHeight", 26}, {"menuRowHeight", 28}};
+                                  {"windowButtons", "button"}, {"tabHeight", 26}, {"menuRowHeight", 28}, {"underTabs", 6}};
         // framed window keys, not Raw's bracketed words
         QVERIFY(!t["settings"].toObject().contains("windowButtonWords"));
         const QJsonObject ts = t["settings"].toObject(), bs = b["settings"].toObject();

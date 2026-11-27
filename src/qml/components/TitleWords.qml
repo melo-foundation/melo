@@ -36,6 +36,10 @@ InkText {
     readonly property int faceWeight: Theme.fw(baseWeight, role + "@" + base)
     renderType: Text.NativeRendering
     ink: "text"
+    // lettered, the word's own Text is the layout and its letters the paint
+    layoutOnly: lettered
+    // a layered ink over the letters: one fill masked by all of them, the letters plain white
+    readonly property bool letterFill: lettered && styled
     color: lettered || twin ? "transparent" : resolved
     step: Theme.typeOn ? role + "@" + base : ""
     // set in points, the one size a font takes in fractions: a fitted cap height is whole device px
@@ -107,6 +111,8 @@ InkText {
         y: tw.capTop
         width: tw.lettersW + Math.max(0, tw.gap); height: tw.caps ? tw.capH : tw.height
         clip: tw.caps
+        layer.enabled: tw.letterFill
+        layer.effect: tw.letterFill ? letterFillFx : null
         Repeater {
             model: tw.glyphs
             InkText {
@@ -118,6 +124,9 @@ InkText {
                 // fringes a stem in colour
                 renderType: Text.CurveRendering
                 ink: tw.ink
+                // under the one fill: coverage only
+                layoutOnly: tw.letterFill
+                color: tw.letterFill ? "#ffffff" : twin ? "transparent" : resolved
                 text: modelData
                 x: pen
                 y: (tw.caps ? tw.capH + tw.overscan / tw.dpr : tw.baselineOffset - lettersBox.y) - baselineOffset
@@ -126,6 +135,24 @@ InkText {
                 // the glyphs carry the case already
                 font { pointSize: tw.sizePx / tw.pxPerPt; weight: tw.faceWeight; family: tw.face; hintingPreference: Font.PreferNoHinting
                        capitalization: Font.MixedCase }
+            }
+        }
+    }
+    // the heading's fill over its letters' coverage, as StyledText's over its glyphs
+    Component {
+        id: letterFillFx
+        Item {
+            id: lfx
+            property var source: null
+            opacity: tw.inkRole.opacity
+            StyledFill {
+                anchors.fill: parent
+                mask: lfx.source
+                kind: tw.inkRole.source
+                params: tw.inkRole.params
+                colourA: tw.inkRole.colour
+                layers: tw.inkRole.layers
+                lineHeightPx: tw.capH
             }
         }
     }

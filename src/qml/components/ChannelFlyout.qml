@@ -140,8 +140,8 @@ Window {
                     readonly property bool on: pop.subscribed(modelData)
                     readonly property bool lit: rowMa.containsMouse || subBtn.hovered || pop.current === index
                     width: col.width; height: Theme.sp(32) + (box.grid && index < pop.creators.length - 1 ? Theme.gridRule : 0)
-                    Rectangle { visible: box.grid && row.index < pop.creators.length - 1; z: 1
-                                anchors.bottom: parent.bottom; width: parent.width; height: Theme.gridRule; color: Theme.menuRule }
+                    Rule { role: "menuRule"; visible: box.grid && row.index < pop.creators.length - 1; z: 1
+                                anchors.bottom: parent.bottom; width: parent.width; height: Theme.gridRule }
                     radius: (Theme.radii.menuItem < 0 ? height / 2 : Theme.radii.menuItem)
                     role: lit ? "hover" : ""
                     borderWidth: Theme.stateEdges ? 1 : 0

@@ -9,6 +9,8 @@ import ".."
 PushButton {
     id: key
     property string glyph
+    // a short name, in the theme's tooltip after the hover delay
+    property string tip
     property bool on: true
     signal go()
     enabled: on
@@ -17,6 +19,11 @@ PushButton {
     implicitWidth: Theme.btnH
     label: ""
     onClicked: key.go()
+    onHoveredChanged: if (tip.length) {
+        if (hovered) Tip.later(key, () => Tip.show(key.tip, key, key.Window.window))
+        else { Tip.cancel(key); Tip.hide(key) }
+    }
+    onHeldChanged: if (tip.length && held) { Tip.cancel(key); Tip.hide(key) }
     Icon {
         objectName: "keyGlyph"
         readonly property real dpr: key.Window.window ? key.Window.window.devicePixelRatio : 1

@@ -152,10 +152,9 @@ Window {
             font { pixelSize: Theme.fs(size, box.grid ? "label" : ""); family: Theme.fontFamily
                    weight: box.grid ? Theme.fw(Font.Normal, "label@" + size) : Font.Normal }
         }
-        component RowRule: Rectangle {
+        component RowRule: Rule { role: "menuRule";
             visible: box.grid
             anchors.bottom: parent.bottom; width: parent.width; height: Theme.gridRule; z: 1
-            color: Theme.menuRule
         }
 
         Column {
@@ -228,7 +227,7 @@ Window {
                             onClicked: pop.createOnYouTube() }
             }
             // the group's break; in the grid the rule under the row above is that break
-            Rectangle { visible: !box.grid; width: parent.width; height: 1; color: Theme.divider }
+            Rule { role: "divider"; visible: !box.grid; width: parent.width; height: 1 }
 
             ListView {
                 id: rowList

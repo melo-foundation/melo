@@ -889,6 +889,12 @@ if(Qt6Test_FOUND)
     target_link_libraries(tst_tint PRIVATE Qt6::Core Qt6::Test)
     add_test(NAME tint COMMAND tst_tint)
 
+    # a tint's layers drawn by its places, as Apply and Position say
+    add_executable(tst_tintlayers tests/cpp/tst_tintlayers.cpp src/core/ThemeFormat.cpp src/core/ThemeTree.cpp)
+    target_include_directories(tst_tintlayers PRIVATE src/core)
+    target_link_libraries(tst_tintlayers PRIVATE Qt6::Core Qt6::Test)
+    add_test(NAME tintlayers COMMAND tst_tintlayers)
+
     # pictures under the All colours shift: baked copies, the sources untouched
     add_executable(tst_picturebake tests/cpp/tst_picturebake.cpp src/core/PictureBake.cpp src/core/ThemeAssets.cpp
         src/plugins/ZipReader.cpp src/plugins/ZipWriter.cpp src/core/ThemeFormat.cpp src/core/ThemeTree.cpp)

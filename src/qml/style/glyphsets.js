@@ -593,6 +593,65 @@ var sets = {
     "M8 8H14V14H8Z"
    ],
    "vb": 14
+  },
+  "up": {
+   "fill": true,
+   "ink": 16,
+   "paths": [
+    "M4 16.5L12 7L20 16.5Z"
+   ]
+  },
+  "down": {
+   "fill": true,
+   "ink": 16,
+   "paths": [
+    "M4 7.5L20 7.5L12 17Z"
+   ]
+  },
+  "left": {
+   "fill": true,
+   "ink": 16,
+   "paths": [
+    "M16 4L16 20L6.5 12Z"
+   ]
+  },
+  "right": {
+   "fill": true,
+   "ink": 16,
+   "paths": [
+    "M8 4L17.5 12L8 20Z"
+   ]
+  },
+  "solo": {
+   "fill": true,
+   "ink": 18,
+   "paths": [
+    "M3 12A9 9 0 1 1 21 12A9 9 0 1 1 3 12ZM6.5 12A5.5 5.5 0 1 0 17.5 12A5.5 5.5 0 1 0 6.5 12Z",
+    "M9.5 12A2.5 2.5 0 1 1 14.5 12A2.5 2.5 0 1 1 9.5 12Z"
+   ]
+  },
+  "copy": {
+   "fill": true,
+   "ink": 19,
+   "paths": [
+    "M9.5 9.5H21V21H9.5Z",
+    "M3 3L14.5 3L14.5 7L7 7L7 14.5L3 14.5Z"
+   ]
+  },
+  "paste": {
+   "fill": true,
+   "ink": 19,
+   "paths": [
+    "M4.5 4H19.5V22H4.5ZM8 9H16V18.5H8Z",
+    "M8.5 1.5H15.5V6.5H8.5Z"
+   ]
+  },
+  "swatches": {
+   "fill": true,
+   "ink": 18,
+   "paths": [
+    "M3 3H21V21H3ZM6.5 6.5H17.5V10.5H6.5ZM6.5 13.5H17.5V17.5H6.5Z"
+   ]
   }
  }
 }

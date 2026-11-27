@@ -223,7 +223,8 @@ HostedView {
             objectName: "subsSidebar"
             QQC.ScrollBar.vertical: sideBar
             anchors.top: parent.top
-            anchors.topMargin: Theme.pageHeaderAir   // level with the header's first row
+            // level with the header's first row; under the tabs, by the first row's face 1 px inside it
+            anchors.topMargin: view.titleH > 0 ? Theme.pageHeaderAir : Theme.underTabsY(1)
             anchors.bottom: paneFoot.top
             anchors.bottomMargin: Theme.gap(6)
             width: parent.width
@@ -279,11 +280,10 @@ HostedView {
                     visible: srow.head
                     anchors.fill: parent
                     // `headingRule`: a rule under the heading
-                    Rectangle {
+                    Rule { role: "divider";
                         visible: Theme.headingRule > 0
                         anchors.bottom: parent.bottom
                         width: parent.width; height: Theme.headingRule
-                        color: Theme.divider
                     }
                     InkText {
                         anchors.left: parent.left
@@ -530,7 +530,7 @@ HostedView {
         Item {
             id: head
             objectName: "pageHeader"
-            y: view.ruled ? 0 : Theme.pageHeaderAir
+            y: view.ruled ? 0 : view.titleH > 0 ? Theme.pageHeaderAir : Theme.underTabsY(1)
             z: view.ruled ? 1 : 0
             width: parent.width
             // its tallest control; in the grid a row of cells from its top rule to its bottom one
@@ -835,13 +835,15 @@ HostedView {
                 readonly property bool active: typeof PlayerState !== "undefined" && PlayerState.hasTrack
                                                && PlayerState.currentTrack.id === model.videoId
                 readonly property bool playable: !model.upcoming && !model.membersOnly
+                // the row under the pointer, its queue button too: the + is part of the row
+                readonly property bool hovered: rma.containsMouse || qma.containsMouse
                 width: Math.max(0, list.width - Theme.mainScrollGutter)
                 height: Theme.sp(view.compact ? 26 : 48)
                 readonly property string themeElement: "listRow"
                 readonly property string themeScope: "row"
                 radius: (Theme.radii.row < 0 ? height / 2 : Theme.radii.row)
-                HoverMark { on: rma.containsMouse }
-                role: active ? (rma.containsMouse ? "selectedHover" : "selected") : rma.containsMouse ? (rma.pressed ? "hoverPress" : "hover") : ""
+                HoverMark { on: row.hovered }
+                role: active ? (row.hovered ? "selectedHover" : "selected") : row.hovered ? (rma.pressed ? "hoverPress" : "hover") : ""
                 borderWidth: Theme.stateEdges ? 1 : 0
                 borderRole: Theme.stateEdges ? Theme.stateEdgeOf(role, row) : ""
                 borderKept: Theme.stateEdgeFill && Theme.stateFillOf(row).length > 0
@@ -951,7 +953,7 @@ HostedView {
                             id: durText
                             anchors.right: parent.right
                             anchors.verticalCenter: parent.verticalCenter
-                            visible: !(rma.containsMouse || qma.containsMouse) || !row.playable
+                            visible: !row.hovered || !row.playable
                             text: SF.duration(row.model.duration)
                             ink: "textSoft"
                             font { pixelSize: Theme.fs(11); family: Theme.fontFamily; features: Theme.figures }
@@ -960,7 +962,7 @@ HostedView {
                             objectName: "queueRow"
                             anchors.right: parent.right
                             anchors.verticalCenter: parent.verticalCenter
-                            visible: row.playable && (rma.containsMouse || qma.containsMouse)
+                            visible: row.playable && row.hovered
                             width: Theme.ctl(22); height: width; radius: width / 2
                             role: qma.containsMouse ? "hover" : ""
                             Icon { anchors.centerIn: parent; name: "plus"; size: Theme.glyph(12)

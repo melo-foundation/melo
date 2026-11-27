@@ -20,6 +20,7 @@ Item {
                 required property int index
                 width: chain.fill.width; height: chain.fill.height
                 host: chain.fill
+                maskColour: chain.fill.maskColour && chain.fill.mask !== null
                 pictureScale: chain.fill.pictureScale
                 modelData: chain.fill.stack[index]
                 picture: lImage && chain.fill.pics.built >= 0 && chain.fill.pics.count > index ? chain.fill.pics.itemAt(index) : null

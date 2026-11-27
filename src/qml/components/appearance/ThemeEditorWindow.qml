@@ -428,10 +428,10 @@ MeloWindow {
                 font { pixelSize: Theme.fs(11); family: Theme.fontFamily }
             }
         }
-        Rectangle {
+        Rule { role: "divider";
             id: headRule
             anchors.top: head.bottom; anchors.topMargin: Theme.gap(6)
-            width: parent.width; height: 1; color: Theme.divider
+            width: parent.width; height: 1
         }
 
         // the rail, the pinned Layers column, then the open panel; every panel is built with the window
@@ -444,11 +444,11 @@ MeloWindow {
             // a panel already shown stays as it is
             onSprung: (id) => { if (id !== ThemeEdit.panel && !(id === "layers" && ThemeEdit.pinned)) ThemeEdit.choose(id) }
         }
-        Rectangle {
+        Rule { role: "divider";
             id: railRule
             anchors.top: headRule.bottom; anchors.bottom: parent.bottom
             anchors.left: rail.right; anchors.leftMargin: Theme.gap(4)
-            width: 1; color: Theme.divider
+            width: 1
         }
         Item {
             id: deck
@@ -462,11 +462,11 @@ MeloWindow {
                 x: Theme.gap(4)
                 width: ed.column - Theme.gap(8) - 1; height: parent.height
             }
-            Rectangle {
+            Rule { role: "divider";
                 visible: ThemeEdit.pinned
                 x: layersColumn.x + layersColumn.width + Theme.gap(4)
                 y: -Theme.gap(4); height: parent.height + Theme.gap(4)
-                width: 1; color: Theme.divider
+                width: 1
             }
             Item {
                 id: panels

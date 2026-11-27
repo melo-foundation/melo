@@ -86,7 +86,9 @@ Item {
             readonly property Item next: seg.tabs[index + 1]
             objectName: "stripSeparator"
             visible: before !== null && after === next && next.visible && next.width > 0
-            x: before && after ? seg.pad + (before.x + before.width + after.x) / 2 - width / 2 : 0
+            // midway between the neighbours' drawn words, so the air is even on both sides at any squeeze
+            x: before && after ? seg.pad + (before.x + (before instanceof SelectTab ? (before as SelectTab).inkRight : before.width)
+                                            + after.x + (after instanceof SelectTab ? (after as SelectTab).inkLeft : 0)) / 2 - width / 2 : 0
             y: before ? seg.pad + before.y + before.height / 2 - height / 2 : 0
             text: seg.separator
             ink: "textDim"
