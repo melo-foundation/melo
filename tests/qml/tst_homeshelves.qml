@@ -153,13 +153,13 @@ Item {
                 wait(50)
             }
         }
-            // homeTitle builds Home's name over its tool row, pageHeaderRule rules both; unset, neither is built
+            // pageTitle builds Home's name over its tool row, pageHeaderRule rules both; unset, neither is built
         function test_home_title_and_its_rules() {
             const named = (n) => all(it => it.objectName === n)
             compare(named("homeTitle").length, 0)
             compare(named("pageHeaderRules").length, 0)
             const boxH = all(it => it.objectName === "pageHeader")[0].height
-            Theme.ts.homeTitle = true; Theme.ts.pageHeaderRule = 3; Theme.tsChanged(); wait(30)
+            Theme.ts.pageTitle = true; Theme.ts.pageHeaderRule = 3; Theme.tsChanged(); wait(30)
             const t = named("homeTitle")
             compare(t.length, 1)
             compare(t[0].text, "Home")
@@ -169,9 +169,29 @@ Item {
             compare(r.length, 1)
             compare(r[0].children[0].border.width, 3)
             compare(r[0].children[1].y, r[0].children[0].height - 3, "one rule between the boxes")
-            delete Theme.ts.homeTitle; delete Theme.ts.pageHeaderRule; Theme.tsChanged(); wait(30)
+            delete Theme.ts.pageTitle; delete Theme.ts.pageHeaderRule; Theme.tsChanged(); wait(30)
             compare(named("homeTitle").length, 0)
             compare(all(it => it.objectName === "pageHeader")[0].height, boxH)
+        }
+        // headerGrid: the boxes run under the frame at both sides and share the tool row's top rule
+        function test_header_grid_boxes() {
+            const named = (n) => all(it => it.objectName === n)
+            Theme.ts.pageTitle = true; Theme.ts.pageHeaderRule = 3; Theme.ts.headerGrid = true; Theme.tsChanged(); wait(30)
+            try {
+                compare(Theme.gridRule, 3)
+                const r = named("pageHeaderRules")
+                compare(r.length, 1)
+                const title = r[0].children[0], tools = r[0].children[1]
+                compare(title.x, -3)
+                compare(title.width, r[0].width + 6)
+                compare(tools.y, title.height - 3, "the title's bottom rule is the tool row's top")
+                const box = named("pageHeader")[0]
+                compare(tools.y + tools.height, box.height)
+            } finally {
+                delete Theme.ts.pageTitle; delete Theme.ts.pageHeaderRule; delete Theme.ts.headerGrid; Theme.tsChanged(); wait(30)
+            }
+            compare(Theme.gridRule, 0)
+            compare(named("pageHeaderRules").length, 0)
         }
     }
 }

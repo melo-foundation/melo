@@ -4,6 +4,7 @@ import QtQuick
 Item {
     property var presetNames
     property var currentPreset
+    property var filter
     function nextPreset() { return undefined }
     function prevPreset() { return undefined }
     function playPresetAt(i) { return undefined }

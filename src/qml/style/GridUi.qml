@@ -100,21 +100,18 @@ Item {
     // unreferenced pixmaps against a 2MB budget, so a row scrolled back into
     // view was decoded again — see ThumbImageProvider. Only http sources: a
     // local file or a data: url is already cheap and Image handles it.
-    function art(url) {
+    function art(url) { return filtered(url, Theme.mediaArtCode, true) }
+    // a channel's avatar or banner, under the theme's channel filter
+    function channel(url) { return filtered(url, Theme.mediaChannelsCode, true) }
+    // a picture shown by its own url (Now playing, the bar, under the video), filtered as art
+    function tone(url) { return filtered(url, Theme.mediaArtCode, false) }
+    // a filtered picture always goes through the provider: it decodes and filters once
+    function filtered(url, code, viaCache) {
         let u = url || ""
         if (u.length === 0) return ""
         if (u.startsWith("//")) u = "https:" + u   // YouTube's channel avatars come scheme-relative
-        if (Theme.artGrey) return "image://thumb/grey:" + u
-        if (Theme.artTint) return "image://thumb/tint:" + Theme.artTintCode + ":" + u
-        return u.startsWith("http") ? "image://thumb/" + u : u
-    }
-    // a picture shown by its own url, toned under the theme's artTone
-    function tone(url) {
-        const u = url || ""
-        if (u.length === 0) return u
-        if (Theme.artGrey) return "image://thumb/grey:" + u
-        if (Theme.artTint) return "image://thumb/tint:" + Theme.artTintCode + ":" + u
-        return u
+        if (code.length) return "image://thumb/mf/" + code + "/" + u
+        return viaCache && u.startsWith("http") ? "image://thumb/" + u : u
     }
     // Memory: "smooth" builds ahead and keeps everything; "balanced" builds on first
     // use; "low" also gives back what is closed

@@ -59,6 +59,22 @@ private slots:
         QVERIFY(load(QStringLiteral("grey:") + url));
         QCOMPARE(p.stats().hits, hits + 1);
     }
+    // both sides asked: the frame covers them, as the Image's crop does, so its pixels are the screen's
+    void bothSidesAreCovered() {
+        QTemporaryDir dir;
+        const QString path = dir.filePath(QStringLiteral("wide.png"));
+        QImage wide(320, 180, QImage::Format_RGB32); wide.fill(Qt::red);
+        QVERIFY(wide.save(path));
+        const QString url = QUrl::fromLocalFile(path).toString();
+        ThumbImageProvider p(dir.path());
+        QQuickImageResponse* r = p.requestImageResponse(url, QSize(100, 100));
+        QSignalSpy done(r, &QQuickImageResponse::finished);
+        QVERIFY(done.wait(5000));
+        r->deleteLater();
+        const QImage got = p.take(url + QStringLiteral("|100x100"));
+        QCOMPARE(got.height(), 100);
+        QVERIFY2(got.width() >= 177 && got.width() <= 178, qPrintable(QString::number(got.width())));
+    }
     // "tint:RRGGBB-RRGGBB:" maps the frame's lightness between two colours; each pair is its own entry
     void tintIsItsOwnFrame() {
         QTemporaryDir dir;

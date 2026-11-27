@@ -128,47 +128,83 @@ HostedView {
         }
     }
 
+    // headerGrid: the head's rows are rows of the window's grid and the content butts its rules
+    readonly property bool ruled: Theme.headerGrid
+    readonly property real rule: Theme.gridRule
+    // pageTitle: the page's name in a box over the layout bar
+    PageTitleBox {
+        id: searchTitle
+        readonly property string themeScope: "search.pageTitle"
+        readonly property string themeLabel: "Page title"
+        visible: Theme.pageTitle
+        z: view.ruled ? 1 : 0
+        width: parent.width
+        text: qsTr("Search")
+    }
     // --- layout bar ---
     Item {
         id: layoutBar
         objectName: "pageHeader"
+        z: view.ruled ? 1 : 0
+        readonly property real cellH: Theme.ctl(26) + 2 * view.rule
         // Measured from the page's own edge, not the page inset: the two name
         // the same visible edge, so adding them moves the block twice. It
         // follows the content column, as Home's does.
         readonly property int availW: Math.max(0, parent.width - Theme.inset("pageHeader", "left")
                                                               - Theme.inset("pageHeader", "right"))
         readonly property int colW: view.layout === "grid" ? availW : GridUi.listW(availW)
-        y: Theme.pageHeaderAir
-        x: Theme.inset("pageHeader", "left") + Math.round((availW - colW) / 2)
-        width: colW
+        y: view.ruled ? (Theme.pageTitle ? searchTitle.height : 0)
+                     : (Theme.pageTitle ? searchTitle.height : 0) + Theme.pageHeaderAir
+        x: view.ruled ? 0 : Theme.inset("pageHeader", "left") + Math.round((availW - colW) / 2)
+        width: view.ruled ? view.width : colW
         // its tallest control
-        height: Math.max(backBtn.height, sourceChips.visible ? sourceChips.height : 0, searchLayoutTgl.height)
+        height: view.ruled ? cellH : Math.max(backBtn.height, sourceChips.visible ? sourceChips.height : 0, searchLayoutTgl.height)
+        // in the grid: its rules, Back a cell
+        Rectangle { visible: view.ruled && !Theme.pageTitle; width: parent.width; height: view.rule; color: Theme.roleColour(Theme.scoped("border", layoutBar)) }
+        Rectangle { visible: view.ruled; x: -view.rule; y: parent.height - view.rule; width: parent.width + 2 * view.rule; height: view.rule
+                    color: Theme.roleColour(Theme.scoped("border", layoutBar)) }
+        Surface {
+            id: backCell
+            visible: view.ruled
+            x: -view.rule
+            width: visible ? backBtn.implicitWidth + 2 * Theme.ctl(9) + 2 * view.rule : 0
+            height: layoutBar.cellH
+            role: visible ? Theme.faceOf("button", backMa.containsMouse, backMa.pressed) : ""
+            borderWidth: visible ? view.rule : 0
+            borderRole: "border"
+        }
         InkText {
             id: backBtn
+            x: view.ruled ? Theme.ctl(9) : 0
             objectName: "searchBack"
             readonly property string themeScope: "search.back"
             readonly property string themeLabel: "Back"
             anchors.verticalCenter: parent.verticalCenter
             text: "← Back"
             ink: backMa.containsMouse ? "text" : "textDim"
-            font { pixelSize: Theme.fs(12); family: Theme.fontFamily }
+            // a cell of the grid's tool row speaks as its other keys do
+            step: view.ruled && Theme.typeOn ? "label@12" : ""
+            font { pixelSize: Theme.fs(12, view.ruled ? "label" : ""); family: Theme.fontFamily
+                   weight: view.ruled ? Theme.fw(Font.Normal, "label@12") : Font.Normal }
             MouseArea { id: backMa; anchors.fill: parent; hoverEnabled: true
                         onClicked: view.back() }
         }
         // source filter chips (merged search) — only when >1 source
         Row {
             id: sourceChips
-            anchors.left: backBtn.right
-            anchors.leftMargin: Theme.gap(12)
+            anchors.left: view.ruled ? backCell.right : backBtn.right
+            anchors.leftMargin: view.ruled ? -view.rule : Theme.gap(12)
             anchors.verticalCenter: parent.verticalCenter
-            spacing: Theme.gap(4)
+            spacing: view.ruled ? -view.rule : Theme.gap(4)
             visible: view.sources.length > 1
             Repeater {
                 model: [{ id: "all", name: "All" }].concat(view.sources)
                 Surface {
                     required property var modelData
-                    width: chipText.implicitWidth + 16; height: 22
+                    width: chipText.implicitWidth + 16 + (view.ruled ? 2 * view.rule : 0); height: view.ruled ? layoutBar.cellH : 22
                     radius: (Theme.radii.chip < 0 ? height / 2 : Theme.radii.chip)
+                    borderWidth: view.ruled ? view.rule : 0
+                    borderRole: "border"
                     role: view.sourceFilter === modelData.id ? "accent"
                          : Theme.faceOf("chip", chipMa.containsMouse)
                     InkText { id: chipText; anchors.centerIn: parent; text: modelData.name
@@ -184,7 +220,9 @@ HostedView {
             id: searchLayoutTgl
             themeScope: "search.layout"
             anchors.right: parent.right
+            anchors.rightMargin: view.ruled ? -view.rule : 0
             anchors.verticalCenter: parent.verticalCenter
+            cellH: view.ruled ? layoutBar.cellH : 0
             layout: view.layout
             onChanged_: (mode) => view.changeLayout(mode)
         }
@@ -208,12 +246,13 @@ HostedView {
         onOriginYChanged: toTop()
         onContentHeightChanged: toTop()
         anchors.top: layoutBar.bottom
-        anchors.topMargin: Theme.pageHeaderAir
+        anchors.topMargin: view.ruled ? 0 : Theme.pageHeaderAir
         anchors.bottom: parent.bottom
-        anchors.bottomMargin: GridUi.padBottom
+        anchors.bottomMargin: view.ruled ? 0 : GridUi.padBottom
         // held to a column and centred; the view carries the wheel handler
-        width: GridUi.listW(Math.max(0, parent.width - GridUi.padX))
-        x: Math.round((parent.width - width) / 2)
+        // in the grid: from under the frame to the scrollbar's column
+        width: view.ruled ? parent.width + view.rule : GridUi.listW(Math.max(0, parent.width - GridUi.padX))
+        x: view.ruled ? -view.rule : Math.round((parent.width - width) / 2)
         visible: view.layout !== "grid"
         // the layout's other view holds no delegates: it would build and keep a screenful unseen
         model: view.layout !== "grid" ? view.model : null
@@ -400,6 +439,13 @@ HostedView {
             }
         }
     }
+    Rectangle {
+        visible: view.ruled
+        x: parent.width - Theme.mainScrollGutter - view.rule
+        y: list.y
+        width: view.rule; height: Math.max(0, parent.height - y)
+        color: Theme.roleColour(Theme.scoped("border", view))
+    }
     MScrollBar { id: listBar; scroller: list; mainWindow: true
                  readonly property string themeScope: "search.listScrollbar"
                  readonly property string themeLabel: "Results scrollbar" }
@@ -422,11 +468,13 @@ HostedView {
         onOriginYChanged: toTop()
         onContentHeightChanged: toTop()
         anchors.top: layoutBar.bottom
-        anchors.topMargin: Theme.pageHeaderAir
+        anchors.topMargin: view.ruled ? -view.rule : Theme.pageHeaderAir
         anchors.bottom: parent.bottom
-        anchors.bottomMargin: GridUi.padBottom
-        anchors.horizontalCenter: parent.horizontalCenter
-        readonly property int availW: parent.width - GridUi.padX - Theme.mainScrollGutter
+        anchors.bottomMargin: view.ruled ? 0 : GridUi.padBottom
+        // x, not an anchor: an anchor taken away mid-run leaves x where it last put it
+        x: view.ruled ? -view.rule : Math.round((parent.width - width) / 2)
+        readonly property int availW: view.ruled ? parent.width + view.rule - Theme.mainScrollGutter
+                                                : parent.width - GridUi.padX - Theme.mainScrollGutter
         readonly property int gcols: GridUi.colsFor(availW, GridUi.growth)
         cellWidth: GridUi.cellWFor(availW, GridUi.growth)
         readonly property int slack: GridUi.slackOf(availW, gcols, cellWidth)

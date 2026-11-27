@@ -45,6 +45,7 @@ Surface {
     FaceFade on color {}
     onActiveFocusChanged: if (activeFocus && Theme.focusRingOn && FocusRings.byKeys(typeof UiActivity !== "undefined" ? UiActivity : null)) FocusRings.sync(root, () => root.activeFocus, () => root.radius)
 
+    WordPlate { word: lbl; on: root.link && root.hovered && !root.active }
     InkText {
         id: lbl
         objectName: "btnLabel"

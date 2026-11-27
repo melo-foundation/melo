@@ -24,6 +24,27 @@ Window {
     signal importPaths(var paths)   // Main imports them and opens the metadata editor
     signal guestReset()             // Main reloads Home
     signal editAppearanceRequested()   // Main opens the editor beside melo
+    // the worn palette's art in the filter picker, as Look › Media filter's Edit: a theme option that
+    // would draw over it (Swiss's Art Mono, Colour) goes first to its choice that leaves the palette's own
+    function editArt(from) {
+        for (const o of ThemeBackend.themeOptions) {
+            if (!o.values.some(v => v.media)) continue
+            const keep = o.values.find(v => !v.media)
+            if (keep && o.value !== keep.value) ThemeBackend.pickOption(o.id, keep.value)
+        }
+        const mf = Theme.ts.mediaFilter
+        const shared = mf !== undefined && mf !== null ? mf : (Theme.mediaShared() || ({ layers: [] }))
+        const raw = typeof shared === "object" && shared.layers !== undefined ? shared.layers : shared
+        const start = ({ layers: Theme.isList(raw) ? Array.prototype.slice.call(raw) : [raw] })
+        const on = Theme.mediaOnOf(shared)
+        const filters = (e) => {
+            const l = e !== null && typeof e === "object" && e.layers !== undefined ? e.layers : e
+            return (Theme.isList(l) ? Array.prototype.slice.call(l) : [l]).filter(x => Theme.isFilter(Theme.sourceOf(x)))
+        }
+        colorPicker.open(start, ({ filters: true, at: from,
+            preview: (e) => e === start ? Theme.endMediaPreview() : Theme.previewMedia("mediaFilter", { layers: filters(e), on: on }),
+            commit: (e) => { AppearanceDraft.setKey("mediaFilter", { layers: filters(e), on: on, onv: 2 }); Theme.endMediaPreview() } }))
+    }
     property string themeNotice: ""
     property bool themeNoticeBad: false
     property int themeImportTicket: 0
@@ -1000,18 +1021,35 @@ Window {
         }
         CloseKey {
             themeScope: "settings.close"
-            anchors.rightMargin: Theme.inset("title", "right") + win.cutTitleR - (Theme.borderTitle ? 0 : win.frR)
+            // under headerGrid a cell butting the frame
+            anchors.rightMargin: (Theme.headerGrid ? 0 : Theme.inset("title", "right")) + win.cutTitleR - (Theme.borderTitle ? 0 : win.frR)
             onClicked: win.visible = false
         }
     }
 
+    // headerGrid: the window's title, tabs and rows are one grid ruled at gridRule
+    readonly property bool grid: Theme.headerGrid
+    readonly property real rule: Theme.gridRule
+    // ---------- pageTitle: the window's name in a box over its tabs ----------
+    PageTitleBox {
+        id: setTitle
+        readonly property string themeScope: "settings.pageTitle"
+        readonly property string themeLabel: "Page title"
+        visible: Theme.pageTitle
+        anchors.top: titleBar.bottom
+        anchors.topMargin: win.titleGap
+        x: win.shaped ? win.cutBodyL : win.frL
+        width: parent.width - x - (win.shaped ? win.cutBodyR : win.frR)
+        height: visible ? implicitHeight : 0
+        text: qsTr("Settings")
+    }
     // ---------- tabs ----------
     Surface {
         id: tabsBar
         readonly property string themeScope: "settings.tabs"
         readonly property string themeLabel: "Settings tabs"
-        anchors.top: titleBar.bottom
-        anchors.topMargin: win.titleGap
+        anchors.top: setTitle.visible ? setTitle.bottom : titleBar.bottom
+        anchors.topMargin: setTitle.visible ? 0 : win.titleGap
         x: win.shaped ? 0 : win.frL
         width: parent.width - (win.shaped ? 0 : win.frL + win.frR)
         // the tabs plus the inset above and below, as the main window's strip
@@ -1019,18 +1057,23 @@ Window {
         // the segment track sits a pad outside the tabs: room for it, as the
         // main window's strip makes (AppTabBar)
         readonly property real trackPad: Theme.pageTabs === "segment" ? Theme.tabTrackPad : 0
-        height: tabH + 2 * trackPad + Theme.inset("pageTabs", "top") + Theme.inset("pageTabs", "bottom")
+        // in the grid: a rule over and under the row, the tabs cells from one to the other
+        height: win.grid ? tabH + 2 * win.rule : tabH + 2 * trackPad + Theme.inset("pageTabs", "top") + Theme.inset("pageTabs", "bottom")
         role: win.headShared ? "" : "chrome"     // a tab strip, as the main window's header is
+        Rectangle { visible: win.grid; width: parent.width; height: win.rule; color: Theme.roleColour(Theme.scoped("border", tabsBar)) }
+        Rectangle { visible: win.grid; y: parent.height - win.rule; width: parent.width; height: win.rule
+                    color: Theme.roleColour(Theme.scoped("border", tabsBar)) }
         SegmentTrack { strip: tabsRow; style: Theme.pageTabs }
         Row {
             id: tabsRow
             anchors.left: parent.left
-            anchors.leftMargin: Theme.inset("pageTabs", "left") + parent.trackPad
+            anchors.leftMargin: win.grid ? -win.rule : Theme.inset("pageTabs", "left") + parent.trackPad
             anchors.top: parent.top
-            anchors.topMargin: Theme.inset("pageTabs", "top") + parent.trackPad
-            height: parent.tabH
+            anchors.topMargin: win.grid ? 0 : Theme.inset("pageTabs", "top") + parent.trackPad
+            height: win.grid ? parent.height : parent.tabH
             // segments share a track, every other style takes the page tab gap
-            spacing: Theme.pageTabs === "segment" ? 0 : Theme.stripGap(Theme.gap(Theme.pageTabGap), "tabFace")
+            spacing: Theme.pageTabs === "segment" ? 0 : win.grid && Theme.tabSeparator === "none" ? -win.rule
+                   : Theme.stripGap(Theme.gap(Theme.pageTabGap), "tabFace")
             component STab: SelectTab {
                 property string key
                 readonly property string themeScope: "settings.tab." + key
@@ -1040,7 +1083,7 @@ Window {
                 style: Theme.pageTabs
                 fontSize: 13
                 width: implicitWidth
-                height: line ? parent.height : (button ? Theme.btnH : Theme.tabHeight)
+                height: line || win.grid ? parent.height : (button ? Theme.btnH : Theme.tabHeight)
                 anchors.verticalCenter: parent.verticalCenter
                 MouseArea { id: stMa; anchors.fill: parent; hoverEnabled: true
                             onClicked: win.tab = parent.key }
@@ -1051,7 +1094,7 @@ Window {
             STab { key: "shortcuts"; label: "Shortcuts" }
             STab { key: "plugins"; label: "Plugins" }
         }
-        Rectangle { anchors.bottom: parent.bottom; width: parent.width
+        Rectangle { visible: !win.grid; anchors.bottom: parent.bottom; width: parent.width
                     height: 1; color: Theme.divider }
     }
 
@@ -1067,8 +1110,8 @@ Window {
         anchors.leftMargin: win.shaped ? 0 : win.frL
         anchors.rightMargin: win.shaped ? 0 : win.frR
         anchors.bottomMargin: win.shaped ? 0 : win.frB
-        anchors.topMargin: Theme.gap(4)
-        contentHeight: col.implicitHeight + 8
+        anchors.topMargin: win.grid ? 0 : Theme.gap(4)
+        contentHeight: col.implicitHeight + (win.grid ? 0 : 8)
         clip: true
         boundsBehavior: Flickable.StopAtBounds
         WheelScroll { target: settingsFlick }
@@ -1150,6 +1193,13 @@ Window {
                     role: srHover.hovered ? "hover" : Theme.settingsRowFace ? "settingsRow" : ""
                     borderRole: Theme.settingsRowEdge ? Theme.edgeKey("settingsRow", srFace) : ""
                     borderWidth: borderRole.length > 0 ? 1 : 0
+                }
+                // in the grid: the row's bottom rule, butting the frame and the scrollbar's column
+                Rectangle {
+                    visible: win.grid
+                    anchors.bottom: parent.bottom
+                    x: -col.x; width: settingsFlick.width - Theme.scrollGutter + col.x; height: win.rule
+                    color: Theme.roleColour(Theme.scoped("border", sRow))
                 }
                 // a handler on the row stays hovered while a control in it is
                 HoverHandler { id: srHover }
@@ -2366,7 +2416,9 @@ Window {
                                                 { label: "Dark", check: own.mode === "dark", act: () => ThemeBackend.setPresetMode(id, "dark") },
                                                 { label: "Delete", rule: true, act: () => winChoice.ask("Delete " + own.name + "?", ["Delete", "Cancel"],
                                                      (i) => { if (i === 0) ThemeBackend.deletePreset("colours", id) }) }]
-                                    if (!rows.length) return
+                                    rows.push({ label: "Edit art…", rule: rows.length > 0, act: () => {
+                                        if (id !== swatchRow.pick) PresetRows.pick(ThemeBackend, swatchRow.kind, swatchRow.list, id)
+                                        win.editArt(from) } })
                                     const p = from.mapToItem(null, point.x, point.y)
                                     winMenu.openAt(win, p.x, p.y, rows, from)
                                 }
@@ -2432,6 +2484,16 @@ Window {
                                 options: optRow.modelData.values
                                 value: optRow.modelData.value
                                 onPicked: (v) => ThemeBackend.pickOption(optRow.modelData.id, v)
+                            }
+                            // a row whose choices draw over the palette's art: right click edits that art
+                            MouseArea {
+                                anchors.fill: parent
+                                acceptedButtons: Qt.RightButton
+                                enabled: optRow.modelData.values.some(v => v.media)
+                                onClicked: (m) => {
+                                    const p = mapToItem(null, m.x, m.y)
+                                    winMenu.openAt(win, p.x, p.y, [{ label: "Edit palette's art…", act: () => win.editArt(optSeg) }])
+                                }
                             }
                         }
                     }
@@ -3195,6 +3257,14 @@ Window {
         }
     }
     // inside what a shaped frame cuts, as the rows are: the page runs to the frame
+    // in the grid: the scrollbar's column ruled off from the rows
+    Rectangle {
+        visible: win.grid
+        x: settingsFlick.x + settingsFlick.width - Theme.scrollGutter - win.rule
+        y: settingsFlick.y
+        width: win.rule; height: settingsFlick.height
+        color: Theme.roleColour(Theme.scoped("border", settingsFlick))
+    }
     MScrollBar { id: settingsBar; scroller: settingsFlick; edge: settingsFlick
                  readonly property string themeScope: "settings.scrollbar"
                  readonly property string themeLabel: "Settings scrollbar"

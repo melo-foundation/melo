@@ -175,7 +175,13 @@ function rows(m) {
         ["key:startSound", "Startup sound · Theme", "startSound " + WORDS.startup, { kind: "panel", panel: "theme", reveal: "rowStartSound" }],
         ["key:colourPreset", "Colour preset · Theme", "colour color preset palette", { kind: "panel", panel: "theme", reveal: "rowColourPreset" }],
         ["key:transparencyPreset", "Transparency preset · Theme", "transparency preset glass", { kind: "panel", panel: "theme", reveal: "rowTransparencyPreset" }],
-        ["key:glyphs", "Glyphs", "glyphs " + WORDS.glyph, { kind: "panel", panel: "glyphs" }]
+        ["key:glyphs", "Glyphs", "glyphs " + WORDS.glyph, { kind: "panel", panel: "glyphs" }],
+        ["key:mediaFilter", "Media filter · Theme", "mediaFilter mediaFilterArt mediaFilterChannels mediaFilterVideo mediaFilterVisualizer media filter picture cover art thumbnail avatar banner channel video visualizer tint grey",
+         { kind: "element", element: "mediaFilter", reveal: "mediaFilterRows" }],
+        ["key:mediaFilterArt", "Cover art · Media filter", "mediaFilterArt cover art thumbnail picture filter", { kind: "element", element: "mediaFilter", reveal: "mediaFilterRows" }],
+        ["key:mediaFilterChannels", "Channel pictures · Media filter", "mediaFilterChannels channel avatar banner picture filter", { kind: "element", element: "mediaFilter", reveal: "mediaFilterRows" }],
+        ["key:mediaFilterVideo", "Video · Media filter", "mediaFilterVideo video filter", { kind: "element", element: "mediaFilter", reveal: "mediaFilterRows" }],
+        ["key:mediaFilterVisualizer", "Visualizer · Media filter", "mediaFilterVisualizer visualizer filter", { kind: "element", element: "mediaFilter", reveal: "mediaFilterRows" }]
     ]
     var parts = [["tile", "Tile"], ["glyph", "Glyph"], ["wordmark", "Wordmark"], ["top", "Top"]]
     for (var p = 0; p < parts.length; ++p)

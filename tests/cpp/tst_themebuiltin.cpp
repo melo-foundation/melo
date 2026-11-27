@@ -497,7 +497,7 @@ private slots:
         // the mockup's shared-rule grid, grey art, ruled HOME and capitals come from Concrete; its bar's time at 800
         QJsonObject ramp = cs["typeRamp"].toObject();
         ramp["barTime"] = QJsonObject{{"weight", 800}};
-        const QJsonObject crossed{{"titleButtons", "text"}, {"toolButtons", "text"}, {"windowButtons", "button"},
+        const QJsonObject crossed{{"titleButtons", "text"}, {"toolButtons", "text"}, {"windowButtons", "button"}, {"wordHover", "invert"},
                                   {"barMain", "concrete-raw-bar"}, {"barNp", "concrete-raw-bar"}, {"barMini", "concrete-raw-bar-mini"},
                                   {"typeRamp", ramp}};
         QCOMPARE(ts["typeRamp"].toObject()["pageTitle"].toObject()["size"].toInt(), 76);
@@ -628,7 +628,7 @@ private slots:
         rawConcrete["windowBorderWidth"] = 1;
         // controls as words
         rawConcrete["toggles"] = "bracket"; rawConcrete["pushButtons"] = "link"; rawConcrete["selects"] = "word";
-        rawConcrete["menuRows"] = "list"; rawConcrete["searchFields"] = "bare";
+        rawConcrete["menuRows"] = "list"; rawConcrete["menuRules"] = false; rawConcrete["searchFields"] = "bare";
         rawConcrete["badgePlace"] = "caption"; rawConcrete["npText"] = "plate";
         rawConcrete["hoverStyle"] = "marker"; rawConcrete["hoverMarker"] = ">";
         rawConcrete["toastFade"] = false; rawConcrete["volumeToast"] = "meter";
@@ -650,10 +650,10 @@ private slots:
                            {"/palette/tabFaceActive", "#000000"}, {"/bars/raw-concrete-bar/doc/height", 64},
                            {"/palette/mark", "#00000000"}};
         QTest::newRow("concrete-raw") << "concrete-raw" << "concrete"
-            << QJsonObject{{"titleButtons", "text"}, {"toolButtons", "text"}, {"windowButtons", "button"},
+            << QJsonObject{{"titleButtons", "text"}, {"toolButtons", "text"}, {"windowButtons", "button"}, {"wordHover", "invert"},
                            {"barMain", "concrete-raw-bar"}, {"barNp", "concrete-raw-bar"}, {"barMini", "concrete-raw-bar-mini"},
-                           {"edgeMerge", true}, {"cardGap", 0}, {"artTone", "tint"}, {"homeTitle", true},
-                           {"badgePlace", "left"}, {"pageHeaderRule", 3}}
+                           {"edgeMerge", true}, {"cardGap", 0}, {"pageTitle", true},
+                           {"badgePlace", "left"}, {"pageHeaderRule", 3}, {"headerGrid", true}}
             << QJsonObject{{"/palette/link", "#0000ee"}, {"/palette/scrubber", "#0000ee"}, {"/palette/accent", "#0a0a0a"},
                            {"/scopes/card/text/effect/kind", "underline"}, {"/scopes/card/textOnSelected", "#f2f2f2"},
                            {"/scopes/bar.title/text/colour", "#0000ee"}, {"/bars/concrete-raw-bar/doc/height", 65},
@@ -693,18 +693,18 @@ private slots:
             QVERIFY2(v == it.value(), qPrintable(it.key() + QStringLiteral(" = ") + QString::fromUtf8(QJsonDocument(QJsonArray{v}).toJson(QJsonDocument::Compact))));
         }
     }
-    // Signal is Raw's table with Concrete's frame, rules, rails and bar, its on and playing in
+    // Signal is Raw's table in a 5 px hazard frame with framed keys and its own ruled bar, its on and playing in
     // yellow with black words; in both looks every colour it draws is grey or that yellow
     void signalIsRawInYellow() {
         const auto file = [](const QString& t) { return read(QStringLiteral(MELO_SOURCE_DIR "/src/qml/themes/") + t + "/theme.json"); };
         const QJsonObject t = file(QStringLiteral("signal")), b = file(QStringLiteral("raw"));
         QCOMPARE(t["id"].toString(), QStringLiteral("signal"));
-        const QJsonObject crossed{{"edgeMerge", true}, {"windowBorderWidth", 3}, {"rowEdgeWidth", 2}, {"checkboxBorder", 2}, {"checkWeight", 3},
+        const QJsonObject crossed{{"edgeMerge", true}, {"overflowEdge", "cut"}, {"windowBorderWidth", 3}, {"rowEdgeWidth", 2}, {"checkboxBorder", 2}, {"checkWeight", 3},
                                   {"sliderTrackHeight", 10}, {"sliderKnobSize", 14}, {"volumeTrackHeight", 10},
                                   {"viewTabs", "button"}, {"chips", "button"}, {"pageTabs", "button"},
                                   {"tabSeparator", "/"}, {"chipSeparator", "/"}, {"tabGap", 8},
                                   {"barMain", "signal-bar"}, {"barNp", "signal-bar"}, {"barMini", "signal-bar-mini"},
-                                  {"windowButtons", "button"}};
+                                  {"windowButtons", "button"}, {"headerGrid", true}, {"scrollbars", "block"}, {"scrollbarWidth", 6}};
         // framed window keys, not Raw's bracketed words
         QVERIFY(!t["settings"].toObject().contains("windowButtonWords"));
         const QJsonObject ts = t["settings"].toObject(), bs = b["settings"].toObject();

@@ -8,5 +8,6 @@ Item {
     property var fit
     property var fillMix
     property var contentRect
+    property var filter
     function snapshot(name) { return undefined }
 }

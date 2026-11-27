@@ -28,7 +28,8 @@ Item {
         id: row
         x: root.pad; y: root.pad
         height: root.rowHeight
-        spacing: root.segmented ? 0 : Theme.gap(2)
+        // under headerGrid framed choices butt and share their rule
+        spacing: root.segmented ? 0 : Theme.headerGrid && Theme.toggles === "button" ? -Theme.gridRule : Theme.gap(2)
         Repeater {
             id: tabs
             model: root.model

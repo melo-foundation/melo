@@ -32,12 +32,13 @@ class PreviewBackend : public QObject {
     Q_PROPERTY(bool dirty READ dirty CONSTANT)
 public:
     explicit PreviewBackend(ThemeStore* themes, QObject* parent = nullptr);
-    void show(const QVariantMap& resolved, const QVariantMap& own);
+    void show(const QVariantMap& resolved, const QVariantMap& own, const QString& themeId = {});
     QVariantMap palette() const { return palette_; }
     QVariantMap settings() const { return settings_; }
     QVariantMap ownSettingKeys() const { return own_; }
     // the settings are shown as drawn already
     Q_INVOKABLE QVariant drawnSetting(const QString& key) const { return settings_.value(key); }
+    Q_INVOKABLE QString tintColour(const QVariantMap& ref, double alpha = 1) const;
     bool dirty() const { return false; }
     Q_INVOKABLE QVariantList themeSwatches(const QString& = {}) const { return {}; }
     Q_INVOKABLE void setThemeSwatches(const QVariantList&) {}
@@ -58,6 +59,7 @@ signals:
     void themesChanged();
 private:
     ThemeStore* themes_;
+    QString themeId_;
     QVariantMap palette_, settings_, own_;
 };
 

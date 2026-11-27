@@ -18,6 +18,36 @@ Item {
     ScrollText { id: twinHost; x: 0; y: 300; width: 200; text: "Twin"; ink: "text"; step: Theme.typeOn ? "rowTitle@13" : ""
                  font { pixelSize: Theme.fs(13, "rowTitle"); family: Theme.fontFamily } }
     Component { id: tileC; MediaTile { width: 160; title_: "Late"; meta_: "meta" } }
+    // stepped text first laid out empty, then given words: the shape of a card coming out of loading
+    Component {
+        id: steppedRowsC
+        Item {
+            width: 600; height: 400
+            property alias rows: rows
+            Repeater {
+                id: rows
+                model: 48
+                ScrollText { required property int index; y: index * 8; width: 40 + index * 8; lineHeight: 1.1
+                             step: "cardMeta@9"; font { pixelSize: 40; family: Theme.fontFamily } }
+            }
+        }
+    }
+    Component {
+        id: steppedGridC
+        GridView {
+            width: 600; height: 400
+            cellWidth: 200; cellHeight: 20
+            reuseItems: true
+            model: ListModel {}
+            delegate: ScrollText {
+                required property int index
+                required property string words
+                width: 40 + (index % 48) * 4; height: 20; lineHeight: 1.1
+                text: words
+                step: "cardMeta@9"; font { pixelSize: 40; family: Theme.fontFamily }
+            }
+        }
+    }
     TimesCell {
         id: times; x: 300
         host: ({ type: "time", doc: ({}), fmt: s => "0:00", inkOr: k => k })
@@ -209,6 +239,34 @@ Item {
             tryCompare(inner(texts()[1]).font, "letterSpacing", 4)
             cleanup()
             tryCompare(inner(texts()[1]).font, "letterSpacing", 0)
+        }
+
+        // Tracking follows the font size, not fontInfo: fontInfo changes inside Qt's own layout,
+        // and a binding on it re-laid the Text there, a crash in Qt 6.12 (positionInlineImages)
+        function test_tracking_set_when_text_arrives() {
+            failOnWarning(/Binding loop/)
+            set("typeRamp", { cardMeta: { tracking: 2 } })
+            const box = createTemporaryObject(steppedRowsC, root)
+            wait(20)
+            for (let i = 0; i < box.rows.count; ++i) box.rows.itemAt(i).text = "ABCDE"
+            wait(20)
+            for (let i = 0; i < box.rows.count; ++i)
+                fuzzyCompare(box.rows.itemAt(i).font.letterSpacing, 2 * 40 / 9, 0.05, "row " + i)
+        }
+        function test_tracking_on_reused_delegates() {
+            set("typeRamp", { cardMeta: { tracking: 2 } })
+            const g = createTemporaryObject(steppedGridC, root)
+            for (let i = 0; i < 400; ++i) g.model.append({ words: "" })
+            wait(20)
+            for (let y = 0; y < 2000; y += 120) { g.contentY = y; wait(10) }
+            for (let pass = 0; pass < 3; ++pass) {
+                for (let i = 0; i < 400; ++i) g.model.setProperty(i, "words", pass % 2 ? "" : "ABCDE")
+                for (let y = 2000; y >= 0; y -= 120) { g.contentY = y; wait(10) }
+            }
+            let n = 0
+            for (const c of g.contentItem.children)
+                if (c.step === "cardMeta@9" && c.visible) { fuzzyCompare(c.font.letterSpacing, 2 * 40 / 9, 0.05); ++n }
+            verify(n > 20)
         }
 
         function test_values_are_clamped() {

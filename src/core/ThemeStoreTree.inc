@@ -1017,6 +1017,23 @@ QString ThemeStore::tintColour(const QVariantMap& ref, double alpha) const {
     if (!tm.contains(id)) return {};
     return ThemeFormat::toHex(ThemeFormat::placeColour(QJsonObject::fromVariantMap(ref), tm.value(id), alpha));
 }
+QString ThemeStore::tintColourOf(const QString& themeId, const QVariantMap& ref, double alpha) const {
+    const bool style = themeId.startsWith(QLatin1String("variant:"));
+    const QJsonObject theme = tileTheme(style ? activeId_ : themeId);
+    const ThemeFormat::TintMap tm = liveTints(tintsOf(paletteSource(theme)));
+    const QString id = ref.value("id").toString();
+    if (!tm.contains(id)) return {};
+    return ThemeFormat::toHex(ThemeFormat::placeColour(QJsonObject::fromVariantMap(ref), tm.value(id), alpha));
+}
+
+QString ThemeStore::drawnColour(const QString& colour) const {
+    const QColor q(colour);
+    if (!q.isValid()) return colour;
+    const ThemeFormat::Shift s = ThemeFormat::allShift(shownTints_);
+    if (s.none()) return colour;
+    const ThemeFormat::Rgb c = ThemeFormat::parseHex(q.name(QColor::HexArgb));
+    return c.ok ? ThemeFormat::toHex(ThemeFormat::shiftColour(c, s)) : colour;
+}
 
 // ---- Take parts… ----------------------------------------------------------------
 void ThemeStore::previewTakeParts(const QString& id, const QStringList& parts) {

@@ -1,4 +1,6 @@
 #include <QtTest>
+#include <cmath>
+#include <cstring>
 #include <QColor>
 #include <QGuiApplication>
 #include <QJsonArray>
@@ -50,6 +52,11 @@ class TestThemePresetsStore : public QObject {
             + QUrl::fromLocalFile(QStringLiteral(MELO_SOURCE_DIR "/src/qml")).toString().toUtf8() + "\"\n";
     }
     QVariant live(const char* key) const { return store_->settings().value(QLatin1String(key)); }
+    // the shared media filter's first layer, as the live settings carry it
+    QString tone() const {
+        const QVariantList ls = live("mediaFilter").toMap().value("layers").toList();
+        return ls.isEmpty() ? QString() : ls.first().toMap().value("source").toString();
+    }
     QVariantMap pal(const char* key) const { return store_->palette().value(QLatin1String(key)).toMap(); }
     QString colourOf(const char* key) const {
         const QVariant v = store_->palette().value(QLatin1String(key));
@@ -97,6 +104,39 @@ private slots:
         QCOMPARE(store_->activeId(), QStringLiteral("modern"));
     }
 
+    // Raw's and Raw/Concrete's danger and close-key reds stay their own whatever Ink is set to
+    void brutalistRedsIgnoreInk_data() {
+        QTest::addColumn<QString>("id");
+        QTest::addColumn<QString>("mode");
+        QTest::addColumn<QString>("danger");
+        QTest::addColumn<QString>("close");
+        QTest::newRow("raw light") << "raw" << "light" << "#ffd00000" << "#ffd00000";
+        QTest::newRow("raw dark") << "raw" << "dark" << "#ffff4d4d" << "#ffff4d4d";
+        QTest::newRow("raw-concrete light") << "raw-concrete" << "light" << "#ffd00000" << "#ffff4d4d";
+        QTest::newRow("raw-concrete dark") << "raw-concrete" << "dark" << "#ffff4d4d" << "#ffff4d4d";
+    }
+    void brutalistRedsIgnoreInk() {
+        QFETCH(QString, id);
+        QFETCH(QString, mode);
+        QFETCH(QString, danger);
+        QFETCH(QString, close);
+        store_->setActive(id);
+        store_->setColourMode(mode);
+        store_->pickColour(mode, mode);
+        QCOMPARE(colourOf("danger"), danger);
+        QCOMPARE(colourOf("closeHover"), close);
+        const QString text = colourOf("text");
+        store_->pickCustomColours(mode);
+        store_->setTint(QStringLiteral("ink"), QStringLiteral("#2050ff"));
+        QVERIFY2(colourOf("text") != text, "Ink moved");
+        QCOMPARE(colourOf("danger"), danger);
+        QCOMPARE(colourOf("closeHover"), close);
+        const QVariant scoped = store_->palette().value(QStringLiteral("closeHover@title.close"));
+        if (scoped.isValid())
+            QCOMPARE(QColor(scoped.typeId() == QMetaType::QVariantMap ? scoped.toMap().value("colour").toString() : scoped.toString())
+                         .name(QColor::HexArgb), close);
+    }
+
     // a theme's option row: its first value worn fresh, a pick redraws at once and is kept per theme
     void optionPicksRedrawAndStay() {
         QVERIFY(store_->themeOptions().isEmpty());
@@ -105,13 +145,18 @@ private slots:
         QCOMPARE(opts.size(), 1);
         const QVariantMap art = opts.first().toMap();
         QCOMPARE(art.value("id").toString(), QStringLiteral("art"));
-        QCOMPARE(art.value("value").toString(), QStringLiteral("mono"));
-        QCOMPARE(live("artTone").toString(), QStringLiteral("tint"));
+        // Palette's by default: the worn palette's own art, Light's the theme's tint
+        QCOMPARE(art.value("value").toString(), QStringLiteral("palette"));
+        // which choices draw over the palette's own art: Mono and Colour do, Palette's does not
+        QStringList media;
+        for (const QVariant& v : art.value("values").toList()) if (v.toMap().value("media").toBool()) media << v.toMap().value("value").toString();
+        QCOMPARE(media, (QStringList{"mono", "colour"}));
+        QCOMPARE(tone(), QStringLiteral("tint"));
         QSignalSpy moved(store_, &ThemeStore::presetsChanged);
         store_->pickOption(QStringLiteral("art"), QStringLiteral("colour"));
         QVERIFY(moved.count() > 0);
         QCOMPARE(store_->themeOptions().first().toMap().value("value").toString(), QStringLiteral("colour"));
-        QCOMPARE(live("artTone").toString(), QStringLiteral("colour"));
+        QCOMPARE(tone(), QString());
         QCOMPARE(live("badgePlace").toString(), QStringLiteral("right"));
         QVERIFY(!live("typeRamp").toMap().contains(QStringLiteral("cardTitle")));
         QVERIFY(live("typeRamp").toMap().contains(QStringLiteral("pageTitle")));
@@ -119,14 +164,14 @@ private slots:
                      .value("art").toString(), QStringLiteral("colour"));
         // an unknown value is refused
         store_->pickOption(QStringLiteral("art"), QStringLiteral("nope"));
-        QCOMPARE(live("artTone").toString(), QStringLiteral("colour"));
+        QCOMPARE(tone(), QString());
         // Concrete/Raw shows no row
         store_->setActive(QStringLiteral("concrete-raw"));
         QVERIFY(store_->themeOptions().isEmpty());
         store_->setActive(QStringLiteral("concrete"));
-        QCOMPARE(live("artTone").toString(), QStringLiteral("colour"));
+        QCOMPARE(tone(), QString());
         store_->pickOption(QStringLiteral("art"), QStringLiteral("mono"));
-        QCOMPARE(live("artTone").toString(), QStringLiteral("tint"));
+        QCOMPARE(tone(), QStringLiteral("tint"));
     }
 
     void freshWearsSystemSolid() {
@@ -1277,6 +1322,84 @@ private slots:
         store_->discard();
         QCOMPARE(advancedCount(), before);
         QVERIFY(!store_->dirty());
+    }
+
+    // a media filter recorded on a palette is saved with it: wearing another palette draws that
+    // palette's filter, wearing it again draws its own
+    void mediaFilterSavesWithAPalette() {
+        if (!shippedTheme(QStringLiteral("swiss"))) QSKIP("not in this tree");
+        store_->setActive(QStringLiteral("swiss"));
+        store_->setColourMode(QStringLiteral("light"));
+        store_->pickColour(QStringLiteral("light"), QStringLiteral("light"));
+        store_->setRecordAdvanced(true);
+        const QVariantMap filt{{"layers", QVariantList{QVariantMap{{"source", "posterize"}, {"params", QVariantMap{{"levels", 3}}}}}},
+                               {"on", QVariantList{"art"}}};
+        store_->setThemeSetting(QStringLiteral("mediaFilter"), filt);
+        QVERIFY(!settings_->uiHas(QStringLiteral("mediaFilter")));
+        const QString id = store_->saveColourPreset(QStringLiteral("Filtered"), QStringLiteral("light"));
+        QVERIFY(!id.isEmpty());
+        store_->setRecordAdvanced(false);
+        const auto drawn = [&] { return QJsonValue::fromVariant(live("mediaFilter")); };
+        store_->pickColour(QStringLiteral("light"), QStringLiteral("moss"));
+        QCOMPARE(drawn().toObject()["layers"].toArray()[0].toObject()["source"].toString(), QStringLiteral("dither"));
+        store_->pickColour(QStringLiteral("light"), id);
+        QCOMPARE(drawn(), QJsonValue::fromVariant(filt));
+        store_->pickColour(QStringLiteral("light"), QStringLiteral("light"));
+        QCOMPARE(drawn().toObject()["layers"].toArray()[0].toObject()["source"].toString(), QStringLiteral("tint"));
+        store_->deletePreset(QStringLiteral("colours"), id);
+        store_->discard();
+    }
+
+    // without Record a media filter edit is still the worn palette's: the theme's setting is not
+    // touched, another palette draws its own, and the edit rides with the palette's Custom, as its
+    // colour edits do, and saves with it
+    void mediaFilterEditIsThePalettes() {
+        if (!shippedTheme(QStringLiteral("swiss"))) QSKIP("not in this tree");
+        store_->setActive(QStringLiteral("swiss"));
+        store_->setColourMode(QStringLiteral("light"));
+        store_->pickColour(QStringLiteral("light"), QStringLiteral("poster-yellow"));
+        QVERIFY(!store_->recordAdvanced());
+        const QVariantMap filt{{"layers", QVariantList{QVariantMap{{"source", "posterize"}, {"params", QVariantMap{{"levels", 3}}}}}},
+                               {"on", QVariantList{"art"}}};
+        const auto drawn = [&] { return QJsonValue::fromVariant(live("mediaFilter")); };
+        const QJsonValue theirs = drawn();
+        store_->setThemeSetting(QStringLiteral("mediaFilter"), filt);
+        QVERIFY(!settings_->uiHas(QStringLiteral("mediaFilter")));
+        QCOMPARE(drawn(), QJsonValue::fromVariant(filt));
+        QVERIFY(store_->colourCustom());
+        store_->pickColour(QStringLiteral("light"), QStringLiteral("sky"));
+        QCOMPARE(drawn(), theirs);
+        store_->pickCustomColours(QStringLiteral("light"));
+        QCOMPARE(drawn(), QJsonValue::fromVariant(filt));
+        const QString id = store_->saveColourPreset(QStringLiteral("Posterized"), QStringLiteral("light"));
+        QVERIFY(!id.isEmpty());
+        store_->pickColour(QStringLiteral("light"), QStringLiteral("sky"));
+        store_->pickColour(QStringLiteral("light"), id);
+        QCOMPARE(drawn(), QJsonValue::fromVariant(filt));
+        store_->deletePreset(QStringLiteral("colours"), id);
+        store_->discard();
+    }
+
+    // Swiss's Art row: Palette (the default) draws the worn palette's own art, Mono the theme's tint,
+    // Colour none
+    void artRowOffersThePalettesArt() {
+        if (!shippedTheme(QStringLiteral("swiss"))) QSKIP("not in this tree");
+        store_->setActive(QStringLiteral("swiss"));
+        store_->setColourMode(QStringLiteral("light"));
+        store_->pickColour(QStringLiteral("light"), QStringLiteral("looseleaf"));
+        const auto first = [&] {
+            const QJsonArray ls = QJsonValue::fromVariant(live("mediaFilter")).toObject()["layers"].toArray();
+            return ls.isEmpty() ? QString() : ls[0].toObject()["source"].toString();
+        };
+        QCOMPARE(first(), QStringLiteral("dither"));
+        store_->pickOption(QStringLiteral("art"), QStringLiteral("mono"));
+        QCOMPARE(first(), QStringLiteral("tint"));
+        store_->pickOption(QStringLiteral("art"), QStringLiteral("colour"));
+        QCOMPARE(first(), QString());
+        store_->pickOption(QStringLiteral("art"), QStringLiteral("palette"));
+        QCOMPARE(first(), QStringLiteral("dither"));
+        store_->pickColour(QStringLiteral("light"), QStringLiteral("light"));
+        QCOMPARE(first(), QStringLiteral("tint"));
     }
 
     void whenEditApplies() {
@@ -2484,6 +2607,64 @@ private slots:
         store_->discard();
         store_->setActive(QStringLiteral("modern"));
         for (const QString& id : {two, one, none}) store_->deleteTheme(id);
+    }
+
+    // ---- Filter colours under All colours ----
+    // a media filter's chosen colours, a tint's end and a colour following a tint draw under the
+    // All colours shift as every other colour slot does, and the filter's code moves with it
+    void filterColoursTakeTheAllColoursShift() {
+        store_->setActive(QStringLiteral("concrete"));
+        store_->discard();
+        const QString tint = store_->addTint(QStringLiteral("#2a60c8"), QStringLiteral("Blue"));
+        QVERIFY(!tint.isEmpty());
+        const QVariantMap ref = store_->tintRef(tint, QStringLiteral("#3070d0")).value("ref").toMap();
+        QVERIFY(!ref.isEmpty());
+        QQmlEngine engine;
+        engine.rootContext()->setContextProperty(QStringLiteral("ThemeBackend"), store_);
+        QQmlComponent c(&engine);
+        c.setData(qmlHeader() + "QtObject {\n"
+                  "property var ref\n"
+                  "function pal() { return Theme.paletteColours({ count: 2, pal: ['#c8402a', '#f2ede0'] })[0].toString() }\n"
+                  "function end() { return Theme.tintEndColour('#c8402a', 'text').toString() }\n"
+                  "function written() { return Theme.tintEndColour('#c8402a', 'text', true).toString() }\n"
+                  "function follows() { return Theme.tintEndColour({ colour: '#3070d0', tint: ref }, 'text').toString() }\n"
+                  "function code() { return Theme.mediaArtCode }\n"
+                  "function preview() { Theme.previewMedia('mediaFilter', { layers: [{ source: 'palette', params: { count: 2, pal: ['#c8402a', '#f2ede0'] } }], on: ['art'] }) }\n"
+                  "function done() { Theme.endMediaPreview() }\n"
+                  "}", QUrl());
+        std::unique_ptr<QObject> o(c.createWithInitialProperties({{"ref", ref}}));
+        QVERIFY2(o, qPrintable(c.errorString()));
+        const auto call = [&](const char* fn) {
+            QVariant r;
+            QMetaObject::invokeMethod(o.get(), fn, Q_RETURN_ARG(QVariant, r));
+            return r.toString();
+        };
+        const auto hue = [](const QString& c) { return ThemeFormat::lchOf(ThemeFormat::parseHex(QColor(c).name(QColor::HexArgb))).h; };
+        const QString followsBefore = call("follows");
+        QCOMPARE(call("pal"), QStringLiteral("#c8402a"));
+        QCOMPARE(call("end"), QStringLiteral("#c8402a"));
+        call("preview");
+        const QString codeBefore = call("code");
+        QVERIFY2(codeBefore.contains(QStringLiteral("@c8402a")), qPrintable(codeBefore));
+        store_->setAllShift(0, 1, -142, QStringLiteral("shift"));
+        for (const char* fn : {"pal", "end", "follows"}) {
+            const QString before = std::strcmp(fn, "follows") == 0 ? followsBefore : QStringLiteral("#c8402a");
+            const QString now = call(fn);
+            QVERIFY2(now != before, fn);
+            const double turn = std::fmod(hue(now) - hue(before) + 540.0, 360.0) - 180.0;
+            QVERIFY2(std::abs(turn + 142) < 4, qPrintable(QStringLiteral("%1: %2 to %3, %4°").arg(fn, before, now).arg(turn)));
+        }
+        // the colour editors keep the colour as written: the shift is the theme's, not the slot's
+        QCOMPARE(call("written"), QStringLiteral("#c8402a"));
+        // the pictures' code carries the shifted colour, so their cache keys move and they re-filter
+        const QString codeAfter = call("code");
+        QVERIFY2(codeAfter != codeBefore && codeAfter.contains(QLatin1Char('@') + call("pal").mid(1)), qPrintable(codeAfter));
+        call("done");
+        store_->setAllShift(0, 1, 0, QStringLiteral("shift"));
+        QCOMPARE(call("pal"), QStringLiteral("#c8402a"));
+        store_->deleteTint(tint);
+        store_->discard();
+        store_->setActive(QStringLiteral("modern"));
     }
 
     // ---- Borders, and going back ----

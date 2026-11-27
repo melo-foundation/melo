@@ -372,27 +372,52 @@ HostedView {
         if (v.count && ((v.contentHeight > 0 && v.contentHeight <= v.height) || v.atYEnd)) listMoreNow()
     }
 
+    // headerGrid: the top bar is a row of the window's grid: Back, the modes and the layout cells
+    // sharing its rules, the frame's at the sides
+    readonly property bool ruled: Theme.headerGrid
+    readonly property real rule: Theme.gridRule
+    readonly property real cellH: Theme.ctl(26) + 2 * rule
+    readonly property color ruleColour: Theme.roleColour(Theme.scoped("border", view))
     // ---------- top bar ----------
     Item {
         id: topBar
-        x: GridUi.padLeft
-        y: Theme.pageHeaderAir
-        width: Math.max(0, parent.width - GridUi.padX)
+        x: view.ruled ? 0 : GridUi.padLeft
+        y: view.ruled ? 0 : Theme.pageHeaderAir
+        z: view.ruled ? 1 : 0
+        width: view.ruled ? parent.width : Math.max(0, parent.width - GridUi.padX)
         // its tallest control; stacked, the Page / Discography strip under Back and the layout
-        readonly property real rowH: Math.max(backBtn.height, layoutTgl.height, modeBox.visible && !stacked ? modeBox.height : 0,
+        readonly property real rowH: view.ruled ? view.cellH : Math.max(backBtn.height, layoutTgl.height, modeBox.visible && !stacked ? modeBox.height : 0,
                                               listTitleText.text.length ? listTitleText.height : 0)
         // too narrow for Back, the strip and the layout on one line: the strip wraps to a second
         readonly property bool stacked: modeBox.visible && backBtn.implicitWidth + modeBox.width + layoutTgl.width + Theme.gap(24) > width
-        height: stacked ? rowH + Theme.gap(6) + modeBox.height : rowH
+        height: view.ruled ? (stacked ? 2 * view.cellH - view.rule : view.cellH)
+              : stacked ? rowH + Theme.gap(6) + modeBox.height : rowH
+        Rectangle { visible: view.ruled; width: parent.width; height: view.rule; color: view.ruleColour }
+        Rectangle { visible: view.ruled; x: -view.rule; y: parent.height - view.rule; width: parent.width + 2 * view.rule; height: view.rule; color: view.ruleColour }
+        Surface {
+            id: backCell
+            visible: view.ruled
+            x: -view.rule
+            width: visible ? backBtn.implicitWidth + 2 * Theme.ctl(9) + 2 * view.rule : 0
+            height: view.cellH
+            role: visible ? Theme.faceOf("button", backMa.containsMouse, backMa.pressed) : ""
+            borderWidth: visible ? view.rule : 0
+            borderRole: "border"
+        }
+        WordPlate { word: backBtn; on: backMa.containsMouse }
         InkText {
             id: backBtn
             objectName: "channelBack"
             readonly property string themeScope: "channel.back"
             readonly property string themeLabel: "Back"
+            x: view.ruled ? Theme.ctl(9) : 0
             y: Math.round((topBar.rowH - height) / 2)
             text: "← Back"
             ink: Theme.linkButtons ? "link" : backMa.containsMouse ? "text" : "textDim"
-            font { pixelSize: Theme.fs(12); family: Theme.fontFamily }
+            // a cell of the grid's tool row speaks as its other keys do
+            step: view.ruled && Theme.typeOn ? "label@12" : ""
+            font { pixelSize: Theme.fs(12, view.ruled ? "label" : ""); family: Theme.fontFamily
+                   weight: view.ruled ? Theme.fw(Font.Normal, "label@12") : Font.Normal }
             MouseArea { id: backMa; anchors.fill: parent; hoverEnabled: true
                         onClicked: view.goBack() }
         }
@@ -400,7 +425,9 @@ HostedView {
             themeScope: "channel.layout"
             id: layoutTgl
             anchors.right: parent.right
-            y: Math.round((topBar.rowH - height) / 2)
+            anchors.rightMargin: view.ruled ? -view.rule : 0
+            cellH: view.ruled ? view.cellH : 0
+            y: view.ruled ? 0 : Math.round((topBar.rowH - height) / 2)
             layout: view.layout
             onChanged_: (mode) => view.changeLayout(mode)
         }
@@ -408,15 +435,17 @@ HostedView {
         Item {
             id: modeBox
             objectName: "channelModes"
-            x: topBar.stacked ? 0 : layoutTgl.x - Theme.gap(12) - width
-            y: topBar.stacked ? topBar.rowH + Theme.gap(6) : Math.round((topBar.rowH - height) / 2)
+            x: view.ruled ? (topBar.stacked ? -view.rule : layoutTgl.x + view.rule - width)
+               : topBar.stacked ? 0 : layoutTgl.x - Theme.gap(12) - width
+            y: view.ruled ? (topBar.stacked ? view.cellH - view.rule : 0)
+               : topBar.stacked ? topBar.rowH + Theme.gap(6) : Math.round((topBar.rowH - height) / 2)
             visible: view.mode === "page"
-            width: modeRow.width; height: 26
+            width: modeRow.width; height: view.ruled ? view.cellH : 26
             SegmentTrack { readonly property string themeScope: "channel.modes"; readonly property string themeLabel: "Page and Discography track"; strip: modeRow; style: Theme.chips; separator: Theme.chipSeparator }
             Row {
                 id: modeRow
                 anchors.verticalCenter: parent.verticalCenter
-                spacing: Theme.chips === "segment" ? 0 : Theme.gap(2)
+                spacing: Theme.chips === "segment" ? 0 : view.ruled && Theme.chipSeparator === "none" ? -view.rule : Theme.gap(2)
                 Repeater {
                     model: [{ v: "page", l: "Page" }, { v: "discography", l: "Discography" }]
                     SelectTab {
@@ -427,7 +456,7 @@ HostedView {
                         hover: mMa.containsMouse; pressed: mMa.pressed
                         style: Theme.chips
                         fontSize: 11
-                        width: implicitWidth; height: 22
+                        width: implicitWidth; height: view.ruled ? view.cellH : 22
                         MouseArea { id: mMa; anchors.fill: parent; hoverEnabled: true
                                     onClicked: view.setPageMode(parent.modelData.v) }
                     }
@@ -436,7 +465,7 @@ HostedView {
         }
         InkText {
             id: listTitleText
-            anchors.left: backBtn.right
+            anchors.left: view.ruled ? backCell.right : backBtn.right
             anchors.leftMargin: Theme.gap(12)
             anchors.right: modeBox.left
             anchors.rightMargin: Theme.gap(12)
@@ -546,6 +575,7 @@ HostedView {
                             placeholderWidth: 160; barHeight: 15
                             font { pixelSize: Theme.fs(16); weight: Theme.weightBold; family: Theme.fontFamily }
                         }
+                        WordPlate { word: moreBtn; on: moreMa.containsMouse }
                         InkText {
                             id: moreBtn
                             objectName: "more-" + secCol.key
@@ -672,7 +702,7 @@ HostedView {
                                     shimmer: pcell.model.placeholder === true
                                     needed: pImg.status !== Image.Ready
                                     Image { id: pImg; anchors.fill: parent
-                                            source: GridUi.art(pcell.model.thumbnail)
+                                            source: GridUi.channel(pcell.model.thumbnail)
                                             fillMode: Image.PreserveAspectCrop; asynchronous: true
                                             sourceSize.width: GridUi.rowPx
                                             opacity: status === Image.Ready ? 1 : 0; Behavior on opacity { enabled: Theme.fades; NumberAnimation { duration: 150 } } }

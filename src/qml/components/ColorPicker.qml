@@ -22,7 +22,8 @@ MeloWindow {
                   : (Qt.Dialog | Qt.FramelessWindowHint)   // a child of settings: above it, no taskbar entry
     onCloseRequested: picker.reject()
     minimumWidth: Theme.sp(300)
-    minimumHeight: Math.round(chromeHeight + dialog.fullHeight)
+    // a floor, not the content: content that grows scrolls inside rather than resizing the window
+    minimumHeight: Math.round(chromeHeight + Theme.ctl(220))
 
     property real hue: 0          // 0..1
     property real sat: 1
@@ -37,7 +38,18 @@ MeloWindow {
     // BlendItem keeps invert for the converter only.
     // Order: sources, fills, then filters, which draw nothing of their own and are
     // offered only where there is something under them.
-    readonly property var sourceModes: ["colour", "adaptive"].concat(Theme.styledKinds).concat(Theme.filterNames)
+    readonly property var sourceModes: filtersOnly ? Theme.filterNames
+                                       : ["colour", "adaptive"].concat(Theme.styledKinds).concat(Theme.filterNames)
+    // ctx.filters: a stack of filters alone (the media filter), every layer one, the bottom one too
+    property bool filtersOnly: false
+    // what a stack of filters alone is shown over: a picture, as the media filter's are
+    readonly property var filterSample: ({ colour: "#ffffff", source: "image",
+                                           params: ({ src: Qt.resolvedUrl("appearance/preview-art/local-look-001.png").toString(), fit: 1 }) })
+    function overSample(e) {
+        if (!filtersOnly) return e
+        const ls = e !== null && typeof e === "object" && Theme.isList(e.layers) ? Array.prototype.slice.call(e.layers) : [e]
+        return ({ layers: [filterSample].concat(ls) })
+    }
     // Every hardware factor BlendItem implements. Pinned against it by
     // tst_themekeys: a mode offered here that it does not have draws nothing.
     readonly property var blendModes: ["normal", "multiply", "screen",
@@ -100,7 +112,7 @@ MeloWindow {
     }
     onAdvancedChanged: if (!advanced && !loading) selectLayer(firstDyeable())
 
-    readonly property bool showSources: advanced && (blendable || adaptable)
+    readonly property bool showSources: advanced && (blendable || adaptable || filtersOnly)
     readonly property var levers: !advanced ? [] : (sourceMode === "adaptive" ? [
         { key: "adHue", label: "hue", from: -1, to: 1, step: 0.05 },
         { key: "adLum", label: "light", from: -1, to: 1, step: 0.05 },
@@ -138,7 +150,7 @@ MeloWindow {
     readonly property bool isFilterKind: Theme.isFilter(sourceMode)
     // the wheel shows whenever there is a colour to edit: a plain colour, a
     // base, or a stop of the palette
-    readonly property bool needsColour: sourceMode === "colour" || hasBase || stops.length > 0
+    readonly property bool needsColour: sourceMode === "colour" || hasBase || stops.length > 0 || endEdit !== null
     // a styled fill's levers
     property real stSpeed: 0.3
     property real stScale: 1
@@ -422,11 +434,12 @@ MeloWindow {
         out[Math.max(0, Math.min(out.length - 1, layerAt))] = layerValue()
         // A stack is usually shades of one idea, so a dye re-tints every layer
         // that has a base colour and leaves the rest alone. Dyeing only the
-        // selected one would leave the others contradicting it.
+        // selected one would leave the others contradicting it. A layer that
+        // follows a role or a tint keeps following it.
         if (!advanced) {
             const c = baseOut(current)
             for (let i = 0; i < out.length; ++i) {
-                if (i === layerAt || roleOf(out[i]).length) continue
+                if (i === layerAt || roleOf(out[i]).length || tintRefOf(out[i]) !== null) continue
                 const src = Theme.sourceOf(out[i])
                 if (src !== "colour" && !Theme.fillBase(src)) continue
                 if (typeof out[i] === "string") { out[i] = c; continue }
@@ -447,8 +460,8 @@ MeloWindow {
     // is asked for rather than handed over.
     function addLayer() {
         const ls = layerEntries()
-        ls.push(({ colour: current.toString(), source: "colour",
-                   params: ({ speed: 0, scale: 1, angle: 0 }) }))
+        ls.push(filtersOnly ? ({ source: "grey" })
+                            : ({ colour: current.toString(), source: "colour", params: ({ speed: 0, scale: 1, angle: 0 }) }))
         layers = ls
         muted = muted.slice(0, ls.length - 1).concat([false])
         layerAt = ls.length - 1
@@ -535,8 +548,9 @@ MeloWindow {
         ownChoice = c.own ? c.own : null
         ownIndex = ownChoice ? ownChoice.index : 0
         adaptable = c.adaptive === true
-        tintable = c.tints === true && typeof ThemeBackend !== "undefined"
-        roleable = c.roles === true
+        tintable = (c.tints === true || c.filters === true) && typeof ThemeBackend !== "undefined"
+        roleable = c.roles === true || c.filters === true
+        filtersOnly = c.filters === true
         paletteKeys = Theme.isList(c.keys) ? Array.prototype.slice.call(c.keys) : []
         paletteKey = paletteKeys.length && typeof c.key === "string" ? c.key : ""
         openedKey = paletteKey
@@ -546,7 +560,9 @@ MeloWindow {
         // trip. Theme.isList: an entry from the settings store carries a QVariantList,
         // which is not an Array.
         layers = (raw !== null && typeof raw === "object" && Theme.isList(raw.layers) && raw.layers.length)
-                 ? Array.prototype.slice.call(raw.layers) : [raw]
+                 ? Array.prototype.slice.call(raw.layers)
+                 : filtersOnly && !(raw !== null && typeof raw === "object" && Theme.isFilter(Theme.sourceOf(raw)))
+                 ? [({ source: "grey" })] : [raw]
         muted = layers.map(() => false)
         soloAt = -1
         layerAt = advanced ? 0 : firstDyeable()
@@ -565,6 +581,7 @@ MeloWindow {
     function loadLayer(raw) {
         const was = loading
         loading = true
+        endEdit = null
         blendMode = Theme.blendOf(raw) || "normal"
         sourceMode = Theme.sourceOf(raw)
         const amt = Theme.adaptiveOf(raw)
@@ -615,6 +632,9 @@ MeloWindow {
     property string roleHex: ""
     property bool roleable: false
     readonly property bool roleNow: layerRole.length > 0 && current.toString() === roleHex
+    function tintRefOf(raw) {
+        return raw !== null && typeof raw === "object" && raw.tint !== null && typeof raw.tint === "object" ? raw.tint : null
+    }
     function roleOf(raw) {
         return raw !== null && typeof raw === "object" && typeof raw.kind === "string" ? raw.kind : ""
     }
@@ -653,12 +673,12 @@ MeloWindow {
     // ("blend:multiply:adaptive:h,l,s,a") makes Qt.color() return invalid and stops
     // the settings window rendering. The halo belongs to the entry, not a layer.
     function layerValue() {
-        if (roleNow) return layerOpacity < 1 ? ({ kind: layerRole, opacity: Number(layerOpacity.toFixed(3)) }) : ({ kind: layerRole })
+        if (roleNow && !isFilterKind) return layerOpacity < 1 ? ({ kind: layerRole, opacity: Number(layerOpacity.toFixed(3)) }) : ({ kind: layerRole })
         if (sourceMode === "colour" && layerOpacity >= 1 && layerPhase <= 0
             && blendMode === "normal" && layerMask === "all" && layerSpace === "window")
             return baseRef ? ({ colour: baseOut(current), tint: baseRef }) : baseOut(current)
         const o = ({ colour: baseOut(colour1) })
-        if (baseRef && (needsColour || sourceMode === "image")) o.tint = baseRef
+        if (baseRef && !isFilterKind && (needsColour || sourceMode === "image")) o.tint = baseRef
         if (blendMode !== "normal") o.blend = blendMode
         if (layerOpacity < 1) o.opacity = Number(layerOpacity.toFixed(2))
         if (layerPhase > 0) o.phase = Number(layerPhase.toFixed(2))
@@ -780,6 +800,7 @@ MeloWindow {
             if (r.ref && editRef.a !== undefined) r.ref.a = current.a
             if (r.ref) setEditRef(r.ref)
         }
+        if (!loading && endEdit !== null) writeEnd()
         syncHex(); if (previewCb) previewTick.restart()
     }
     // Drop the code box's focus before syncing: syncHex skips a focused field, and
@@ -965,11 +986,15 @@ MeloWindow {
         visible = true
         requestActivate()
     }
-    // Follows its content until the user resizes it. A width set in open() does not
-    // reach the gallery until the next polish, so one measurement comes back a column
-    // too narrow and too tall; the content signals when it has settled and the window
-    // re-fits, which also grows it when an entry gains a palette.
+    // One size while open. It is set as it opens, to the largest of what the entry needs then
+    // and what the view can grow to (every filter's options with the colour controls on one of
+    // its colours; a fill's levers, palette and colour), and follows the content only while
+    // the first layout settles: a width set in open() reaches the gallery a polish later, so
+    // the first measurement is a column too narrow. After that what grows scrolls inside.
     property bool userSized: false
+    property bool settling: false
+    Timer { id: settleEnd; interval: 300; onTriggered: picker.settling = false }
+    readonly property real viewFloor: filtersOnly ? Theme.sp(760) : openMode === "layers" ? Theme.sp(620) : 0
     // What we last asked for, not a flag around the assignment. A window's
     // height is set through the platform and comes back as a resize event, so
     // the notification lands well after any flag has been cleared, and every
@@ -977,25 +1002,27 @@ MeloWindow {
     property real fitted: -1
     function fitHeight() {
         const sh = Screen.desktopAvailableHeight > 0 ? Screen.desktopAvailableHeight - Theme.gap(24) : 100000
-        fitted = Math.min(sh, Math.max(minimumHeight, Math.round(chromeHeight + dialog.fullHeight)))
+        fitted = Math.min(sh, Math.max(minimumHeight, Math.round(chromeHeight + dialog.fullHeight), Math.round(viewFloor)))
         height = fitted
     }
     // Each view has its own size: a plain colour, a tint, and a fill with
     // layers. The size kept is the one someone dragged that view to, else
     // the width it is laid out for and the height its content needs.
     readonly property string sizeMode: single ? "tint" : showSources ? "layers" : "plain"
+    // the view the window is sized for: the larger one where Simple and Advanced both apply,
+    // so switching between them changes nothing about the window
+    readonly property string openMode: !single && canDye && (blendable || adaptable) ? "layers" : sizeMode
     function sizeForMode() {
         const all = typeof Settings !== "undefined" ? Settings.uiGet("colourPickerSize", null) : null
-        const kept = all && typeof all === "object" && all[sizeMode] ? all[sizeMode] : null
+        const kept = all && typeof all === "object" && all[openMode] ? all[openMode] : null
         const sw = Screen.desktopAvailableWidth > 0 ? Screen.desktopAvailableWidth - Theme.gap(24) : 100000
         width = Math.min(sw, kept && kept.w > 0 ? Math.max(minimumWidth, kept.w)
-                                                : Math.round(Theme.sp(sizeMode === "layers" ? 460 : 300)))
+                                                : Math.round(Theme.sp(openMode === "layers" ? 460 : 300)))
         userSized = !!(kept && kept.h > 0)
+        settling = true; settleEnd.restart()
         if (userSized) height = Math.max(minimumHeight, kept.h)
         else fitHeight()
     }
-    // Simple and Advanced are different views of one entry
-    onSizeModeChanged: if (visible) sizeForMode()
     // Coalesced: a drag on the frame resizes per motion event, and the point
     // is the size it is let go at.
     onWidthChanged: if (visible) sizeKeep.restart()
@@ -1012,7 +1039,7 @@ MeloWindow {
             // by view; a size from before views had their own is dropped
             const all = was && typeof was === "object" && was.w === undefined ? Object.assign({}, was) : ({})
             // only a height someone chose: one this fitted would stop it fitting again
-            all[picker.sizeMode] = ({ w: Math.round(picker.width), h: picker.userSized ? Math.round(picker.height) : 0 })
+            all[picker.openMode] = ({ w: Math.round(picker.width), h: picker.userSized ? Math.round(picker.height) : 0 })
             Settings.uiSet("colourPickerSize", all)
         }
     }
@@ -1081,7 +1108,7 @@ MeloWindow {
         readonly property real bodyNeeds: Math.max(layerPane.implicitHeight,
             picker.showSources ? railRows.implicitHeight + Theme.gap(8) + railTools.implicitHeight : 0)
         readonly property real fullHeight: bodyNeeds + footer.height + gap + pad + padB
-        onFullHeightChanged: if (picker.visible && !picker.userSized) picker.fitHeight()
+        onFullHeightChanged: if (picker.visible && !picker.userSized && picker.settling) picker.fitHeight()
 
         // Anchored, not a column: the window can be dragged taller, and the footer
         // belongs at the bottom with the body taking what is between.
@@ -1142,7 +1169,7 @@ MeloWindow {
                                     anchors.left: parent.left; anchors.leftMargin: Theme.gap(3)
                                     anchors.verticalCenter: parent.verticalCenter
                                     width: Theme.ctl(26); height: Theme.ctl(16)
-                                    entry: lrow.on ? picker.layerValue() : picker.layers[lrow.at]
+                                    entry: picker.overSample(lrow.on ? picker.layerValue() : picker.layers[lrow.at])
                                     // a filter is shown over what it filters
                                     under: lrow.at > 0 ? picker.layerEntries()[lrow.at - 1] : null
                                     fallback: picker.colour1
@@ -1188,45 +1215,6 @@ MeloWindow {
                         anchors.left: parent.left
                         anchors.right: parent.right
                         spacing: Theme.gap(2)
-                        Row {
-                            objectName: "pickerLayerTools"
-                            width: railRows.width
-                            spacing: Theme.gap(3)
-                            component LTool: Rectangle {
-                                id: lt
-                                property string glyph
-                                property bool on: true
-                                signal go()
-                                // nothing to add, drop, move or solo: the face
-                                // stays flat, because one that lights up under
-                                // the pointer promises a press that does nothing
-                                readonly property bool hovered: lt.on && ltMa.containsMouse
-                                readonly property bool held: lt.on && ltMa.pressed
-                                width: (railTools.width - Theme.gap(12)) / 5
-                                height: Theme.ctl(20)
-                                radius: Theme.radii.small
-                                color: Theme[Theme.faceOf("button", hovered, held)]
-                                border.color: hovered ? Theme.borderStrong : Theme.border
-                                opacity: on ? 1 : 0.4
-                                InkText { anchors.centerIn: parent; text: lt.glyph; ink: Theme.btnInk("textDim")
-                                       anchors.horizontalCenterOffset: Theme.pressShift(lt.held)
-                                       anchors.verticalCenterOffset: Theme.pressShift(lt.held)
-                                       font { pixelSize: Theme.fs(11); family: Theme.fontFamily } }
-                                MouseArea { id: ltMa; anchors.fill: parent; hoverEnabled: true
-                                            onClicked: if (lt.on) lt.go() }
-                            }
-                            LTool { objectName: "pickerLayerAdd"; glyph: "+"; onGo: picker.addLayer() }
-                            LTool { objectName: "pickerLayerDrop"; glyph: "\u2212"
-                                    on: picker.layerCount > 1; onGo: picker.removeLayer() }
-                            // up the list is up the stack: the arrows mean what
-                            // they point at
-                            LTool { objectName: "pickerLayerUp"; glyph: "\u25b2"
-                                    on: picker.layerAt < picker.layerCount - 1; onGo: picker.moveLayer(1) }
-                            LTool { objectName: "pickerLayerDown"; glyph: "\u25bc"
-                                    on: picker.layerAt > 0; onGo: picker.moveLayer(-1) }
-                            LTool { objectName: "pickerLayerSolo"; glyph: "\u25c9"
-                                    on: picker.soloAt === picker.layerAt; onGo: picker.toggleSolo() }
-                        }
                         InkText {
                             objectName: "pickerCost"
                             width: railRows.width
@@ -1239,63 +1227,25 @@ MeloWindow {
                     }
                 }
 
-                Column {
-                    id: layerPane
+                // The selected layer's controls, scrolled when they outgrow the window: the
+                // window keeps the size it opened at whatever is selected or opened in it
+                Flickable {
+                    id: paneScroll
+                    objectName: "pickerPaneScroll"
                     x: editorBody.railW + (picker.showSources ? Theme.gap(10) : 0)
                     width: parent.width - x
-                    spacing: dialog.gap
+                    height: parent.height
+                    contentWidth: width
+                    contentHeight: layerPane.implicitHeight
+                    interactive: contentHeight > height + 0.5
+                    boundsBehavior: Flickable.StopAtBounds
+                    clip: interactive
+                    Column {
+                        id: layerPane
+                        width: paneScroll.width
+                        spacing: dialog.gap
 
-                            // ---- this layer's fill: what it is, and the way to change it ----
-                            Surface {
-                                id: fillRow
-                                objectName: "pickerFill"
-                                width: parent.width
-                                height: Theme.ctl(28)
-                                radius: Theme.radii.small
-                                role: Theme.faceOf("button", fillMa.containsMouse, fillMa.pressed)
-                                borderWidth: 1
-                                borderRole: fillSelect.visible ? "accent"
-                                          : fillMa.containsMouse ? "borderStrong" : "border"
-                                visible: picker.showSources
-                                readonly property int shift: Theme.pressShift(fillMa.pressed)
-                                EntryChip {
-                                    id: fillFace
-                                    anchors.left: parent.left; anchors.leftMargin: Theme.gap(5) + fillRow.shift
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    width: Theme.ctl(34); height: Theme.ctl(18)
-                                    entry: picker.layerValue()
-                                    under: picker.layerAt > 0 ? picker.layerEntries()[picker.layerAt - 1] : null
-                                    fallback: picker.colour1
-                                }
-                                InkText {
-                                    objectName: "pickerFillName"
-                                    anchors.left: fillFace.right; anchors.leftMargin: Theme.gap(8)
-                                    anchors.right: fillCog.visible ? fillCog.left : fillArrow.left
-                                    anchors.rightMargin: Theme.gap(8)
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    anchors.verticalCenterOffset: fillRow.shift
-                                    elide: Text.ElideRight
-                                    text: Theme.sourceName(picker.sourceMode)
-                                    ink: Theme.btnInk("text")
-                                    font { pixelSize: Theme.fs(11); family: Theme.fontFamily }
-                                }
-                                Text {
-                                    id: fillArrow
-                                    anchors.right: parent.right; anchors.rightMargin: Theme.gap(8) - fillRow.shift
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    anchors.verticalCenterOffset: fillRow.shift
-                                    text: "\u203a"
-                                    color: Theme.textDim
-                                    font { pixelSize: Theme.fs(13); family: Theme.fontFamily }
-                                }
-                                MouseArea {
-                                    id: fillMa
-                                    anchors.fill: parent; hoverEnabled: true
-                                    onClicked: fillSelect.visible ? fillSelect.visible = false : fillSelect.openBeside()
-                                }
-                                // Only where there is something to set. Most kinds have only
-                                // the three levers every kind understands, and a button that
-                                // opens an empty window is worse than no button.
+                                // ---- this layer's fill: what it is, and the way to change it ----
                                 Surface {
                                     id: fillCog
                                     objectName: "pickerFillSettings"
@@ -1304,22 +1254,74 @@ MeloWindow {
                                     anchors.verticalCenter: parent.verticalCenter
                                     width: Theme.ctl(22); height: Theme.ctl(20)
                                     radius: Theme.radii.small
-                                    role: Theme.faceOf("button", cogMa.containsMouse, cogMa.pressed)
+                                    role: Theme.faceOf("button", fillMa.containsMouse, fillMa.pressed)
                                     borderWidth: 1
-                                    borderRole: fillSettings.visible ? "accent"
-                                              : cogMa.containsMouse ? "borderStrong" : "border"
-                                    Icon { anchors.centerIn: parent; name: "settings"; size: Theme.glyph(11)
-                                           anchors.horizontalCenterOffset: Theme.pressShift(cogMa.pressed)
-                                           anchors.verticalCenterOffset: Theme.pressShift(cogMa.pressed)
-                                           ink: Theme.btnInk("textDim") }
+                                    borderRole: fillSelect.visible ? "accent"
+                                              : fillMa.containsMouse ? "borderStrong" : "border"
+                                    visible: picker.showSources
+                                    readonly property int shift: Theme.pressShift(fillMa.pressed)
+                                    EntryChip {
+                                        id: fillFace
+                                        anchors.left: parent.left; anchors.leftMargin: Theme.gap(5) + fillRow.shift
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        width: Theme.ctl(34); height: Theme.ctl(18)
+                                        entry: picker.layerValue()
+                                        under: picker.layerAt > 0 ? picker.layerEntries()[picker.layerAt - 1] : null
+                                        fallback: picker.colour1
+                                    }
+                                    InkText {
+                                        objectName: "pickerFillName"
+                                        anchors.left: fillFace.right; anchors.leftMargin: Theme.gap(8)
+                                        anchors.right: fillCog.visible ? fillCog.left : fillArrow.left
+                                        anchors.rightMargin: Theme.gap(8)
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        anchors.verticalCenterOffset: fillRow.shift
+                                        elide: Text.ElideRight
+                                        text: Theme.sourceName(picker.sourceMode)
+                                        ink: Theme.btnInk("text")
+                                        font { pixelSize: Theme.fs(11); family: Theme.fontFamily }
+                                    }
+                                    Text {
+                                        id: fillArrow
+                                        anchors.right: parent.right; anchors.rightMargin: Theme.gap(8) - fillRow.shift
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        anchors.verticalCenterOffset: fillRow.shift
+                                        text: "\u203a"
+                                        color: Theme.textDim
+                                        font { pixelSize: Theme.fs(13); family: Theme.fontFamily }
+                                    }
                                     MouseArea {
-                                        id: cogMa
+                                        id: fillMa
                                         anchors.fill: parent; hoverEnabled: true
-                                        onClicked: fillSettings.visible ? fillSettings.visible = false
-                                                                        : fillSettings.openBeside()
+                                        onClicked: fillSelect.visible ? fillSelect.visible = false : fillSelect.openBeside()
+                                    }
+                                    // Only where there is something to set. Most kinds have only
+                                    // the three levers every kind understands, and a button that
+                                    // opens an empty window is worse than no button.
+                                    Surface {
+                                        id: fillCog
+                                        objectName: "pickerFillSettings"
+                                        visible: !picker.isFilterKind && Theme.fillOptions(picker.sourceMode).length > 0
+                                        anchors.right: fillArrow.left; anchors.rightMargin: Theme.gap(6)
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        width: Theme.ctl(22); height: Theme.ctl(20)
+                                        radius: Theme.radii.small
+                                        role: Theme.faceOf("button", cogMa.containsMouse, cogMa.pressed)
+                                        borderWidth: 1
+                                        borderRole: fillSettings.visible ? "accent"
+                                                  : cogMa.containsMouse ? "borderStrong" : "border"
+                                        Icon { anchors.centerIn: parent; name: "settings"; size: Theme.glyph(11)
+                                               anchors.horizontalCenterOffset: Theme.pressShift(cogMa.pressed)
+                                               anchors.verticalCenterOffset: Theme.pressShift(cogMa.pressed)
+                                               ink: Theme.btnInk("textDim") }
+                                        MouseArea {
+                                            id: cogMa
+                                            anchors.fill: parent; hoverEnabled: true
+                                            onClicked: fillSettings.visible ? fillSettings.visible = false
+                                                                            : fillSettings.openBeside()
+                                        }
                                     }
                                 }
-                            }
 
                             // ---- which colour the wheel edits: the base, then the palette's stops ----
                             Flow {
@@ -1327,7 +1329,7 @@ MeloWindow {
                                 objectName: "paletteStops"
                                 width: parent.width
                                 spacing: Theme.gap(4)
-                                visible: picker.advanced && (picker.twoColours || (picker.tintable && picker.layerCount > 1))
+                                visible: picker.advanced && !picker.isFilterKind && (picker.twoColours || (picker.tintable && picker.layerCount > 1))
                                 readonly property int tools: (picker.hasPalette && picker.stops.length < 6 ? 1 : 0)
                                                            + (picker.hasPalette && picker.editing >= 0 ? 3 : 0)
                                 readonly property real swatchW: Math.min(Theme.ctl(40),
@@ -1363,513 +1365,598 @@ MeloWindow {
                                             color: swc.refTint ? swc.refTint.colour : "transparent"
                                             border.width: 1; border.color: Theme.onFill(swc.color)
                                         }
+                                        MouseArea { anchors.fill: parent; onClicked: picker.target(parent.at) }
                                     }
-                                    MouseArea { anchors.fill: parent; onClicked: picker.target(parent.at) }
+                                    // every colour of the part, greys left as they are
+                                    Rectangle {
+                                        objectName: "chipAll"
+                                        visible: picker.tintable
+                                        width: allText.implicitWidth + Theme.gap(12); height: Theme.ctl(24)
+                                        radius: Theme.radii.small
+                                        color: Theme[Theme.faceOf("button", allMa.containsMouse, false)]
+                                        border.color: picker.wholePart ? Theme.accent : Theme.border
+                                        border.width: picker.wholePart ? 2 : 1
+                                        InkText { id: allText; anchors.centerIn: parent; text: "All colours"; ink: Theme.btnInk("text")
+                                                  font { pixelSize: Theme.fs(11); family: Theme.fontFamily; weight: Theme.weightMedium } }
+                                        MouseArea { id: allMa; anchors.fill: parent; hoverEnabled: true; onClicked: picker.targetAll() }
+                                    }
+                                    Swatch { objectName: "chipBase"; visible: picker.hasBase; at: -1; tag: "base" }
+                                    Repeater {
+                                        model: picker.stops.length
+                                        Swatch { required property int index; objectName: "chip" + (index + 1); at: index; tag: String(index + 1) }
+                                    }
+                                    component Tool: Rectangle {
+                                        id: tool
+                                        property string glyph
+                                        signal go()
+                                        // a stop at the end of the row has nowhere
+                                        // to move: no hover, no press, no sink
+                                        readonly property bool hovered: tool.enabled && tMa.containsMouse
+                                        readonly property bool held: tool.enabled && tMa.pressed
+                                        width: Theme.ctl(24); height: Theme.ctl(24)
+                                        radius: Theme.radii.small
+                                        color: Theme[Theme.faceOf("button", hovered, held)]
+                                        border.color: hovered ? Theme.borderStrong : Theme.border
+                                        InkText { anchors.centerIn: parent; text: tool.glyph; ink: Theme.btnInk("textDim")
+                                               anchors.horizontalCenterOffset: Theme.pressShift(tool.held)
+                                               anchors.verticalCenterOffset: Theme.pressShift(tool.held)
+                                               font { pixelSize: Theme.fs(13); family: Theme.fontFamily } }
+                                        opacity: enabled ? 1 : 0.4
+                                        MouseArea { id: tMa; anchors.fill: parent; hoverEnabled: true; onClicked: tool.go() }
+                                    }
+                                    Tool {
+                                        objectName: "stopLeft"
+                                        visible: picker.hasPalette && picker.editing >= 0
+                                        enabled: picker.editing > 0
+                                        glyph: "◀"; onGo: picker.moveStop(-1)
+                                    }
+                                    Tool {
+                                        objectName: "stopRight"
+                                        visible: picker.hasPalette && picker.editing >= 0
+                                        enabled: picker.editing >= 0 && picker.editing < picker.stops.length - 1
+                                        glyph: "▶"; onGo: picker.moveStop(1)
+                                    }
+                                    Tool { visible: picker.hasPalette && picker.stops.length < 6; glyph: "+"; onGo: picker.addStop() }
+                                    Tool { visible: picker.hasPalette && picker.editing >= 0; glyph: "−"; onGo: picker.removeStop() }
                                 }
-                                // every colour of the part, greys left as they are
-                                Rectangle {
-                                    objectName: "chipAll"
-                                    visible: picker.tintable
-                                    width: allText.implicitWidth + Theme.gap(12); height: Theme.ctl(24)
-                                    radius: Theme.radii.small
-                                    color: Theme[Theme.faceOf("button", allMa.containsMouse, false)]
-                                    border.color: picker.wholePart ? Theme.accent : Theme.border
-                                    border.width: picker.wholePart ? 2 : 1
-                                    InkText { id: allText; anchors.centerIn: parent; text: "All colours"; ink: Theme.btnInk("text")
-                                              font { pixelSize: Theme.fs(11); family: Theme.fontFamily; weight: Theme.weightMedium } }
-                                    MouseArea { id: allMa; anchors.fill: parent; hoverEnabled: true; onClicked: picker.targetAll() }
-                                }
-                                Swatch { objectName: "chipBase"; visible: picker.hasBase; at: -1; tag: "base" }
-                                Repeater {
-                                    model: picker.stops.length
-                                    Swatch { required property int index; objectName: "chip" + (index + 1); at: index; tag: String(index + 1) }
-                                }
-                                component Tool: Rectangle {
-                                    id: tool
-                                    property string glyph
-                                    signal go()
-                                    // a stop at the end of the row has nowhere
-                                    // to move: no hover, no press, no sink
-                                    readonly property bool hovered: tool.enabled && tMa.containsMouse
-                                    readonly property bool held: tool.enabled && tMa.pressed
-                                    width: Theme.ctl(24); height: Theme.ctl(24)
-                                    radius: Theme.radii.small
-                                    color: Theme[Theme.faceOf("button", hovered, held)]
-                                    border.color: hovered ? Theme.borderStrong : Theme.border
-                                    InkText { anchors.centerIn: parent; text: tool.glyph; ink: Theme.btnInk("textDim")
-                                           anchors.horizontalCenterOffset: Theme.pressShift(tool.held)
-                                           anchors.verticalCenterOffset: Theme.pressShift(tool.held)
-                                           font { pixelSize: Theme.fs(13); family: Theme.fontFamily } }
-                                    opacity: enabled ? 1 : 0.4
-                                    MouseArea { id: tMa; anchors.fill: parent; hoverEnabled: true; onClicked: tool.go() }
-                                }
-                                Tool {
-                                    objectName: "stopLeft"
-                                    visible: picker.hasPalette && picker.editing >= 0
-                                    enabled: picker.editing > 0
-                                    glyph: "◀"; onGo: picker.moveStop(-1)
-                                }
-                                Tool {
-                                    objectName: "stopRight"
-                                    visible: picker.hasPalette && picker.editing >= 0
-                                    enabled: picker.editing >= 0 && picker.editing < picker.stops.length - 1
-                                    glyph: "▶"; onGo: picker.moveStop(1)
-                                }
-                                Tool { visible: picker.hasPalette && picker.stops.length < 6; glyph: "+"; onGo: picker.addStop() }
-                                Tool { visible: picker.hasPalette && picker.editing >= 0; glyph: "−"; onGo: picker.removeStop() }
-                            }
 
-                    // ---- where the selected colour comes from: its own, or a tint ----
-                    Flow {
-                        id: sourceRow
-                        objectName: "pickerSource"
-                        width: parent.width
-                        spacing: Theme.gap(4)
-                        visible: tinting || picker.paletteKeys.length > 0 || roleHead.visible
-                        readonly property bool tinting: picker.tintable && (picker.needsColour || picker.pictureTintable)
-                        readonly property string from: picker.wholePart ? picker.wholeTint : (picker.editRef ? String(picker.editRef.id) : "")
-                        InkText { text: "Colour from"; ink: "textDim"; height: Theme.ctl(22); verticalAlignment: Text.AlignVCenter
-                                  font { pixelSize: Theme.fs(11); family: Theme.fontFamily } }
-                        PushButton { objectName: "fromOwn"; height: Theme.ctl(22); fontSize: 10; label: "Own"
-                                     active: sourceRow.from === "" && (picker.wholePart || picker.desktopNow === "") && picker.paletteKey === "" && !picker.roleNow
-                                     onClicked: {
-                                         if (picker.roleNow) picker.followRole("")
-                                         if (picker.paletteKey !== "") picker.chooseKey("")
-                                         // off the desktop: the colour it is now, its own
-                                         if (picker.desktopNow !== "") { picker.desktopEntry = ""; picker.livePreview() }
-                                         picker.followTint("")
-                                     } }
-                        Repeater {
-                            model: sourceRow.tinting ? picker.tintsList() : []
-                            PushButton {
-                                required property var modelData
-                                objectName: "from:" + modelData.name
-                                height: Theme.ctl(22); fontSize: 10
-                                label: modelData.name + "   "
-                                active: sourceRow.from === String(modelData.id) && picker.paletteKey === ""
-                                onClicked: picker.followTint(String(modelData.id))
-                                Rectangle { anchors.right: parent.right; anchors.rightMargin: Theme.gap(5); anchors.verticalCenter: parent.verticalCenter
-                                            width: Theme.ctl(10); height: Theme.ctl(10); radius: 2
-                                            color: parent.modelData.colour; border.width: 1; border.color: Theme.border }
-                            }
-                        }
-                        // a role (ctx.roles): the selected layer draws that role's entry
-                        PushButton {
-                            id: roleHead
-                            objectName: "fromRole"
-                            visible: picker.roleable && !picker.wholePart && picker.editing < 0
-                            height: Theme.ctl(22); fontSize: 10
-                            active: picker.roleNow
-                            label: (active ? E.roleLabel(picker.layerRole) : "Role") + "  \u25be"
-                            onClicked: {
-                                const p = roleHead.mapToItem(null, 0, roleHead.height + 2)
-                                pickerMenu.openAt(picker, p.x, p.y, picker.roleChoices(), roleHead)
-                            }
-                        }
-                        // a palette entry by name (ctx.keys): the whole entry, so the base colour only
-                        PushButton {
-                            id: pkHead
-                            objectName: "paletteKey"
-                            visible: picker.paletteKeys.length > 0 && !picker.wholePart && picker.editing < 0
-                            height: Theme.ctl(22); fontSize: 10
-                            active: picker.paletteKey !== ""
-                            label: (active ? picker.paletteKey : "Palette") + "  \u25be"
-                            onClicked: {
-                                const p = pkHead.mapToItem(null, 0, pkHead.height + 2)
-                                pickerMenu.openAt(picker, p.x, p.y, picker.keyChoices(), pkHead)
-                            }
-                        }
-                        PushButton {
-                            id: fromDesktop
-                            objectName: "fromDesktop"
-                            visible: sourceRow.tinting && !picker.wholePart && !picker.pictureTintable && picker.editing < 0
-                            height: Theme.ctl(22); fontSize: 10
-                            active: picker.desktopNow !== "" && picker.paletteKey === ""
-                            label: (active ? Theme.desktopWords(picker.desktopNow).replace(/^d/, "D") : "Desktop") + "  \u25be"
-                            onClicked: {
-                                const p = fromDesktop.mapToItem(null, 0, fromDesktop.height + 2)
-                                pickerMenu.openAt(picker, p.x, p.y, swatchShelf.desktopSwatches.map(d => ({
-                                    label: d.name, entry: d.entry,
-                                    check: Theme.desktopWords(d.entry) === Theme.desktopWords(picker.desktopNow),
-                                    act: () => picker.followDesktop(d.entry) })), fromDesktop)
-                            }
-                        }
-                        PushButton { objectName: "fromNew"; visible: sourceRow.tinting; height: Theme.ctl(22); fontSize: 10; label: "New tint…"
-                                     onClicked: picker.followTint(ThemeBackend.addTint(picker.pictureTintable && picker.pictureFrom.length
-                                                                                       ? picker.pictureFrom : picker.current.toString(), "")) }
-                    }
-                    // ---- a colour from a tint: the tint, the offsets, the colour they give ----
-                    Column {
-                        objectName: "pickerTinted"
-                        width: parent.width
-                        spacing: Theme.gap(6)
-                        visible: picker.tintable && (picker.needsColour || picker.pictureTintable) && !picker.ownControls
-                                 && (picker.editRef !== null || picker.wholeTint.length > 0)
-                        Row {
-                            spacing: Theme.gap(6)
-                            readonly property var t: picker.tintById(picker.wholePart ? picker.wholeTint : (picker.editRef ? picker.editRef.id : ""))
-                            Rectangle { anchors.verticalCenter: parent.verticalCenter; width: Theme.ctl(22); height: Theme.ctl(22); radius: Theme.radii.small
-                                        color: parent.t ? parent.t.colour : "transparent"; border.width: 1; border.color: Theme.border }
-                            InkText { anchors.verticalCenter: parent.verticalCenter; text: parent.t ? parent.t.name : ""; ink: "text"
-                                      font { pixelSize: Theme.fs(12); family: Theme.fontFamily; weight: Theme.weightMedium } }
-                            InkText { anchors.verticalCenter: parent.verticalCenter; text: parent.t ? parent.t.colour : ""; ink: "textDim"
+                        // ---- where the selected colour comes from: its own, or a tint ----
+                        Flow {
+                            id: sourceRow
+                            objectName: "pickerSource"
+                            width: parent.width
+                            spacing: Theme.gap(4)
+                            // the role button's own test, not its visible: that is false while this row is hidden
+                            visible: (!picker.isFilterKind || picker.endEdit !== null)
+                                     && (tinting || picker.paletteKeys.length > 0 || (picker.roleable && !picker.wholePart && picker.editing < 0))
+                            readonly property bool tinting: picker.tintable && (picker.needsColour || picker.pictureTintable)
+                            readonly property string from: picker.wholePart ? picker.wholeTint : (picker.editRef ? String(picker.editRef.id) : "")
+                            InkText { text: "Colour from"; ink: "textDim"; height: Theme.ctl(22); verticalAlignment: Text.AlignVCenter
                                       font { pixelSize: Theme.fs(11); family: Theme.fontFamily } }
-                            PushButton { objectName: "editTint"; anchors.verticalCenter: parent.verticalCenter; height: Theme.ctl(22); fontSize: 10
-                                         label: "Edit tint…"; onClicked: picker.editTint(String(parent.t.id), this) }
+                            PushButton { objectName: "fromOwn"; height: Theme.ctl(22); fontSize: 10; label: "Own"
+                                         active: sourceRow.from === "" && (picker.wholePart || picker.desktopNow === "") && picker.paletteKey === "" && !picker.roleNow
+                                         onClicked: {
+                                             if (picker.roleNow) picker.followRole("")
+                                             if (picker.paletteKey !== "") picker.chooseKey("")
+                                             // off the desktop: the colour it is now, its own
+                                             if (picker.desktopNow !== "") { picker.desktopEntry = ""; picker.livePreview() }
+                                             picker.followTint("")
+                                         } }
+                            Repeater {
+                                model: sourceRow.tinting ? picker.tintsList() : []
+                                PushButton {
+                                    required property var modelData
+                                    objectName: "from:" + modelData.name
+                                    height: Theme.ctl(22); fontSize: 10
+                                    label: modelData.name + "   "
+                                    active: sourceRow.from === String(modelData.id) && picker.paletteKey === ""
+                                    onClicked: picker.followTint(String(modelData.id))
+                                    Rectangle { anchors.right: parent.right; anchors.rightMargin: Theme.gap(5); anchors.verticalCenter: parent.verticalCenter
+                                                width: Theme.ctl(10); height: Theme.ctl(10); radius: 2
+                                                color: parent.modelData.colour; border.width: 1; border.color: Theme.border }
+                                }
+                            }
+                            // a role (ctx.roles): the selected layer draws that role's entry
+                            PushButton {
+                                id: roleHead
+                                objectName: "fromRole"
+                                visible: picker.roleable && !picker.wholePart && picker.editing < 0
+                                height: Theme.ctl(22); fontSize: 10
+                                active: picker.roleNow
+                                label: (active ? E.roleLabel(picker.layerRole) : "Role") + "  \u25be"
+                                onClicked: {
+                                    const p = roleHead.mapToItem(null, 0, roleHead.height + 2)
+                                    pickerMenu.openAt(picker, p.x, p.y, picker.roleChoices(), roleHead)
+                                }
+                            }
+                            // a palette entry by name (ctx.keys): the whole entry, so the base colour only
+                            PushButton {
+                                id: pkHead
+                                objectName: "paletteKey"
+                                visible: picker.paletteKeys.length > 0 && !picker.wholePart && picker.editing < 0
+                                height: Theme.ctl(22); fontSize: 10
+                                active: picker.paletteKey !== ""
+                                label: (active ? picker.paletteKey : "Palette") + "  \u25be"
+                                onClicked: {
+                                    const p = pkHead.mapToItem(null, 0, pkHead.height + 2)
+                                    pickerMenu.openAt(picker, p.x, p.y, picker.keyChoices(), pkHead)
+                                }
+                            }
+                            PushButton {
+                                id: fromDesktop
+                                objectName: "fromDesktop"
+                                visible: sourceRow.tinting && !picker.wholePart && !picker.pictureTintable && picker.editing < 0
+                                height: Theme.ctl(22); fontSize: 10
+                                active: picker.desktopNow !== "" && picker.paletteKey === ""
+                                label: (active ? Theme.desktopWords(picker.desktopNow).replace(/^d/, "D") : "Desktop") + "  \u25be"
+                                onClicked: {
+                                    const p = fromDesktop.mapToItem(null, 0, fromDesktop.height + 2)
+                                    pickerMenu.openAt(picker, p.x, p.y, swatchShelf.desktopSwatches.map(d => ({
+                                        label: d.name, entry: d.entry,
+                                        check: Theme.desktopWords(d.entry) === Theme.desktopWords(picker.desktopNow),
+                                        act: () => picker.followDesktop(d.entry) })), fromDesktop)
+                                }
+                            }
+                            PushButton { objectName: "fromNew"; visible: sourceRow.tinting; height: Theme.ctl(22); fontSize: 10; label: "New tint…"
+                                         onClicked: picker.followTint(ThemeBackend.addTint(picker.pictureTintable && picker.pictureFrom.length
+                                                                                           ? picker.pictureFrom : picker.current.toString(), "")) }
                         }
-                        // the selected colour against its tint
-                        Repeater {
-                            model: picker.editRef === null || picker.wholePart ? [] : (picker.editRef.dc !== undefined
-                                   ? [{ k: "l", t: "Lightness", f: -0.6, to: 0.6, st: 0.01 }, { k: "dc", t: "Saturation", f: -0.2, to: 0.2, st: 0.002 }]
-                                   : [{ k: "l", t: "Lightness", f: -0.6, to: 0.6, st: 0.01 }, { k: "c", t: "Saturation", f: 0, to: 3, st: 0.02 },
-                                      { k: "h", t: "Hue shift", f: -180, to: 180, st: 1 }])
+                        // ---- a colour from a tint: the tint, the offsets, the colour they give ----
+                        Column {
+                            objectName: "pickerTinted"
+                            width: parent.width
+                            spacing: Theme.gap(6)
+                            visible: picker.tintable && (picker.needsColour || picker.pictureTintable) && !picker.ownControls
+                                     && (picker.editRef !== null || picker.wholeTint.length > 0)
                             Row {
-                                required property var modelData
-                                objectName: "tintOffset:" + modelData.k
+                                spacing: Theme.gap(6)
+                                readonly property var t: picker.tintById(picker.wholePart ? picker.wholeTint : (picker.editRef ? picker.editRef.id : ""))
+                                Rectangle { anchors.verticalCenter: parent.verticalCenter; width: Theme.ctl(22); height: Theme.ctl(22); radius: Theme.radii.small
+                                            color: parent.t ? parent.t.colour : "transparent"; border.width: 1; border.color: Theme.border }
+                                InkText { anchors.verticalCenter: parent.verticalCenter; text: parent.t ? parent.t.name : ""; ink: "text"
+                                          font { pixelSize: Theme.fs(12); family: Theme.fontFamily; weight: Theme.weightMedium } }
+                                InkText { anchors.verticalCenter: parent.verticalCenter; text: parent.t ? parent.t.colour : ""; ink: "textDim"
+                                          font { pixelSize: Theme.fs(11); family: Theme.fontFamily } }
+                                PushButton { objectName: "editTint"; anchors.verticalCenter: parent.verticalCenter; height: Theme.ctl(22); fontSize: 10
+                                             label: "Edit tint…"; onClicked: picker.editTint(String(parent.t.id), this) }
+                            }
+                            // the selected colour against its tint
+                            Repeater {
+                                model: picker.editRef === null || picker.wholePart ? [] : (picker.editRef.dc !== undefined
+                                       ? [{ k: "l", t: "Lightness", f: -0.6, to: 0.6, st: 0.01 }, { k: "dc", t: "Saturation", f: -0.2, to: 0.2, st: 0.002 }]
+                                       : [{ k: "l", t: "Lightness", f: -0.6, to: 0.6, st: 0.01 }, { k: "c", t: "Saturation", f: 0, to: 3, st: 0.02 },
+                                          { k: "h", t: "Hue shift", f: -180, to: 180, st: 1 }])
+                                Row {
+                                    required property var modelData
+                                    objectName: "tintOffset:" + modelData.k
+                                    width: parent.width
+                                    height: Theme.ctl(22)
+                                    spacing: Theme.gap(6)
+                                    readonly property real v: Number(picker.editRef[modelData.k] !== undefined ? picker.editRef[modelData.k]
+                                                                     : (modelData.k === "c" ? 1 : 0))
+                                    InkText { width: Theme.sp(70); anchors.verticalCenter: parent.verticalCenter; text: parent.modelData.t; ink: "textDim"
+                                              font { pixelSize: Theme.fs(11); family: Theme.fontFamily } }
+                                    MSlider { width: parent.width - Theme.sp(70) - Theme.sp(48) - 2 * Theme.gap(6); anchors.verticalCenter: parent.verticalCenter
+                                              from: parent.modelData.f; to: parent.modelData.to; step: parent.modelData.st; value: parent.v
+                                              onLiveChanged: if (dragging) picker.setOffset(parent.modelData.k, live)
+                                              onCommitted: (x) => picker.setOffset(parent.modelData.k, x) }
+                                    InkText { width: Theme.sp(48); anchors.verticalCenter: parent.verticalCenter; horizontalAlignment: Text.AlignRight; ink: "text"
+                                              text: parent.modelData.k === "c" ? "×" + parent.v.toFixed(2)
+                                                    : parent.modelData.k === "h" ? (parent.v >= 0 ? "+" : "") + Math.round(parent.v) + "°"
+                                                    : (parent.v >= 0 ? "+" : "") + parent.v.toFixed(parent.modelData.k === "dc" ? 3 : 2)
+                                              font { pixelSize: Theme.fs(11); family: Theme.fontFamily } }
+                                }
+                            }
+                            // the colour this gives, to read, not to set
+                            Row {
+                                objectName: "tintResult"
+                                visible: !picker.wholePart
+                                spacing: Theme.gap(6)
+                                Rectangle { anchors.verticalCenter: parent.verticalCenter; width: Theme.ctl(40); height: Theme.ctl(22); radius: Theme.radii.small
+                                            color: picker.current; border.width: 1; border.color: Theme.border }
+                                InkText { anchors.verticalCenter: parent.verticalCenter; text: picker.current.toString(); ink: "textDim"
+                                          font { pixelSize: Theme.fs(11); family: Theme.fontFamily } }
+                            }
+                        }
+                        // ---- a picture following a tint: the colour in it that moves, and the range round it ----
+                        Column {
+                            id: picCol
+                            objectName: "pickerPictureColour"
+                            width: parent.width
+                            spacing: Theme.gap(6)
+                            visible: picker.pictureTintable && picker.editRef !== null && !picker.wholePart
+                            property bool picking: false
+                            onVisibleChanged: if (!visible) picking = false
+                            Row {
                                 width: parent.width
                                 height: Theme.ctl(22)
                                 spacing: Theme.gap(6)
-                                readonly property real v: Number(picker.editRef[modelData.k] !== undefined ? picker.editRef[modelData.k]
-                                                                 : (modelData.k === "c" ? 1 : 0))
-                                InkText { width: Theme.sp(70); anchors.verticalCenter: parent.verticalCenter; text: parent.modelData.t; ink: "textDim"
+                                InkText { width: Theme.sp(70); anchors.verticalCenter: parent.verticalCenter; text: "Colour"; ink: "textDim"
+                                          font { pixelSize: Theme.fs(11); family: Theme.fontFamily } }
+                                Rectangle { objectName: "pictureFromSwatch"; anchors.verticalCenter: parent.verticalCenter
+                                            width: Theme.ctl(40); height: Theme.ctl(22); radius: Theme.radii.small
+                                            color: picker.pictureFrom.length ? picker.pictureFrom : "transparent"
+                                            border.width: 1; border.color: Theme.border }
+                                InkText { anchors.verticalCenter: parent.verticalCenter; text: picker.pictureFrom; ink: "textDim"
+                                          font { pixelSize: Theme.fs(11); family: Theme.fontFamily } }
+                                PushButton { objectName: "pictureFromPick"; anchors.verticalCenter: parent.verticalCenter
+                                             height: Theme.ctl(22); fontSize: 10; label: "Pick"
+                                             active: picCol.picking; onClicked: picCol.picking = !picCol.picking }
+                            }
+                            // the picture to pick from, its pixels square
+                            Surface {
+                                objectName: "pictureFromSample"
+                                visible: picCol.picking
+                                width: parent.width
+                                height: Theme.ctl(96)
+                                role: "input"; borderRole: "border"; borderWidth: 1
+                                radius: Theme.radii.small
+                                clip: true
+                                Image {
+                                    id: sample
+                                    anchors.fill: parent
+                                    anchors.margins: Theme.gap(3)
+                                    fillMode: Image.PreserveAspectFit
+                                    smooth: false
+                                    asynchronous: true
+                                    source: picCol.picking && typeof ThemeBackend !== "undefined" ? ThemeBackend.picture(picker.stSrc, 2) : ""
+                                }
+                                MouseArea {
+                                    anchors.fill: parent
+                                    cursorShape: Qt.CrossCursor
+                                    enabled: sample.status === Image.Ready
+                                    onClicked: (m) => {
+                                        const p = mapToItem(sample, m.x, m.y)
+                                        const fx = (p.x - (sample.width - sample.paintedWidth) / 2) / sample.paintedWidth
+                                        const fy = (p.y - (sample.height - sample.paintedHeight) / 2) / sample.paintedHeight
+                                        if (fx < 0 || fx > 1 || fy < 0 || fy > 1) return
+                                        const c = ThemeBackend.pictureColour(picker.stSrc, fx, fy)
+                                        if (!c.length) return
+                                        picker.setPictureColour(c, String(picker.editRef.id))
+                                        picCol.picking = false
+                                    }
+                                }
+                            }
+                            Row {
+                                objectName: "pictureRange"
+                                width: parent.width
+                                height: Theme.ctl(22)
+                                spacing: Theme.gap(6)
+                                InkText { width: Theme.sp(70); anchors.verticalCenter: parent.verticalCenter; text: "Range"; ink: "textDim"
                                           font { pixelSize: Theme.fs(11); family: Theme.fontFamily } }
                                 MSlider { width: parent.width - Theme.sp(70) - Theme.sp(48) - 2 * Theme.gap(6); anchors.verticalCenter: parent.verticalCenter
-                                          from: parent.modelData.f; to: parent.modelData.to; step: parent.modelData.st; value: parent.v
-                                          onLiveChanged: if (dragging) picker.setOffset(parent.modelData.k, live)
-                                          onCommitted: (x) => picker.setOffset(parent.modelData.k, x) }
+                                          from: 0.05; to: 1; step: 0.01; value: picker.pictureRange
+                                          onLiveChanged: if (dragging) picker.setOption("range", live)
+                                          onCommitted: (x) => picker.setOption("range", x) }
                                 InkText { width: Theme.sp(48); anchors.verticalCenter: parent.verticalCenter; horizontalAlignment: Text.AlignRight; ink: "text"
-                                          text: parent.modelData.k === "c" ? "×" + parent.v.toFixed(2)
-                                                : parent.modelData.k === "h" ? (parent.v >= 0 ? "+" : "") + Math.round(parent.v) + "°"
-                                                : (parent.v >= 0 ? "+" : "") + parent.v.toFixed(parent.modelData.k === "dc" ? 3 : 2)
+                                          text: picker.pictureRange.toFixed(2)
                                           font { pixelSize: Theme.fs(11); family: Theme.fontFamily } }
                             }
                         }
-                        // the colour this gives, to read, not to set
-                        Row {
-                            objectName: "tintResult"
-                            visible: !picker.wholePart
-                            spacing: Theme.gap(6)
-                            Rectangle { anchors.verticalCenter: parent.verticalCenter; width: Theme.ctl(40); height: Theme.ctl(22); radius: Theme.radii.small
-                                        color: picker.current; border.width: 1; border.color: Theme.border }
-                            InkText { anchors.verticalCenter: parent.verticalCenter; text: picker.current.toString(); ink: "textDim"
-                                      font { pixelSize: Theme.fs(11); family: Theme.fontFamily } }
-                        }
-                    }
-                    // ---- a picture following a tint: the colour in it that moves, and the range round it ----
-                    Column {
-                        id: picCol
-                        objectName: "pickerPictureColour"
-                        width: parent.width
-                        spacing: Theme.gap(6)
-                        visible: picker.pictureTintable && picker.editRef !== null && !picker.wholePart
-                        property bool picking: false
-                        onVisibleChanged: if (!visible) picking = false
-                        Row {
+                        // ---- SV square: hue base + white->transparent + transparent->black ----
+                        Rectangle {
+                            id: svBox
+                            objectName: "saturationValue"
+                            visible: picker.needsColour && picker.ownControls
                             width: parent.width
-                            height: Theme.ctl(22)
-                            spacing: Theme.gap(6)
-                            InkText { width: Theme.sp(70); anchors.verticalCenter: parent.verticalCenter; text: "Colour"; ink: "textDim"
-                                      font { pixelSize: Theme.fs(11); family: Theme.fontFamily } }
-                            Rectangle { objectName: "pictureFromSwatch"; anchors.verticalCenter: parent.verticalCenter
-                                        width: Theme.ctl(40); height: Theme.ctl(22); radius: Theme.radii.small
-                                        color: picker.pictureFrom.length ? picker.pictureFrom : "transparent"
-                                        border.width: 1; border.color: Theme.border }
-                            InkText { anchors.verticalCenter: parent.verticalCenter; text: picker.pictureFrom; ink: "textDim"
-                                      font { pixelSize: Theme.fs(11); family: Theme.fontFamily } }
-                            PushButton { objectName: "pictureFromPick"; anchors.verticalCenter: parent.verticalCenter
-                                         height: Theme.ctl(22); fontSize: 10; label: "Pick"
-                                         active: picCol.picking; onClicked: picCol.picking = !picCol.picking }
-                        }
-                        // the picture to pick from, its pixels square
-                        Surface {
-                            objectName: "pictureFromSample"
-                            visible: picCol.picking
-                            width: parent.width
-                            height: Theme.ctl(96)
-                            role: "input"; borderRole: "border"; borderWidth: 1
+                            height: Theme.ctl(dialog.compact ? 72 : 104)
                             radius: Theme.radii.small
-                            clip: true
-                            Image {
-                                id: sample
+                            color: Qt.hsva(picker.hue, 1, 1, 1)
+                            Rectangle {
                                 anchors.fill: parent
-                                anchors.margins: Theme.gap(3)
-                                fillMode: Image.PreserveAspectFit
-                                smooth: false
-                                asynchronous: true
-                                source: picCol.picking && typeof ThemeBackend !== "undefined" ? ThemeBackend.picture(picker.stSrc, 2) : ""
+                                radius: parent.radius
+                                gradient: Gradient {
+                                    orientation: Gradient.Horizontal
+                                    GradientStop { position: 0.0; color: "#ffffff" }
+                                    GradientStop { position: 1.0; color: "transparent" }
+                                }
+                            }
+                            Rectangle {
+                                anchors.fill: parent
+                                radius: parent.radius
+                                gradient: Gradient {
+                                    GradientStop { position: 0.0; color: "transparent" }
+                                    GradientStop { position: 1.0; color: "#000000" }
+                                }
+                            }
+                            Rectangle {   // cursor ring
+                                x: picker.sat * parent.width - 6
+                                y: (1 - picker.val) * parent.height - 6
+                                width: Theme.ctl(12); height: Theme.ctl(12); radius: 6
+                                color: "transparent"
+                                border.color: picker.val > 0.6 && picker.sat < 0.5 ? "#000000" : "#ffffff"
+                                border.width: 2
                             }
                             MouseArea {
                                 anchors.fill: parent
-                                cursorShape: Qt.CrossCursor
-                                enabled: sample.status === Image.Ready
-                                onClicked: (m) => {
-                                    const p = mapToItem(sample, m.x, m.y)
-                                    const fx = (p.x - (sample.width - sample.paintedWidth) / 2) / sample.paintedWidth
-                                    const fy = (p.y - (sample.height - sample.paintedHeight) / 2) / sample.paintedHeight
-                                    if (fx < 0 || fx > 1 || fy < 0 || fy > 1) return
-                                    const c = ThemeBackend.pictureColour(picker.stSrc, fx, fy)
-                                    if (!c.length) return
-                                    picker.setPictureColour(c, String(picker.editRef.id))
-                                    picCol.picking = false
+                                function pick(m) {
+                                    picker.sat = Math.max(0, Math.min(1, m.x / width))
+                                    picker.val = Math.max(0, Math.min(1, 1 - m.y / height))
+                                    picker.fromLever()
                                 }
+                                onPressed: (m) => pick(m)
+                                onPositionChanged: (m) => { if (pressed) pick(m) }
                             }
                         }
-                        Row {
-                            objectName: "pictureRange"
+
+                        // ---- hue strip ----
+                        Rectangle {
+                            objectName: "hueStrip"
+                            visible: picker.needsColour && picker.ownControls
                             width: parent.width
-                            height: Theme.ctl(22)
-                            spacing: Theme.gap(6)
-                            InkText { width: Theme.sp(70); anchors.verticalCenter: parent.verticalCenter; text: "Range"; ink: "textDim"
-                                      font { pixelSize: Theme.fs(11); family: Theme.fontFamily } }
-                            MSlider { width: parent.width - Theme.sp(70) - Theme.sp(48) - 2 * Theme.gap(6); anchors.verticalCenter: parent.verticalCenter
-                                      from: 0.05; to: 1; step: 0.01; value: picker.pictureRange
-                                      onLiveChanged: if (dragging) picker.setOption("range", live)
-                                      onCommitted: (x) => picker.setOption("range", x) }
-                            InkText { width: Theme.sp(48); anchors.verticalCenter: parent.verticalCenter; horizontalAlignment: Text.AlignRight; ink: "text"
-                                      text: picker.pictureRange.toFixed(2)
-                                      font { pixelSize: Theme.fs(11); family: Theme.fontFamily } }
-                        }
-                    }
-                    // ---- SV square: hue base + white->transparent + transparent->black ----
-                    Rectangle {
-                        id: svBox
-                        objectName: "saturationValue"
-                        visible: picker.needsColour && picker.ownControls
-                        width: parent.width
-                        height: Theme.ctl(dialog.compact ? 72 : 104)
-                        radius: Theme.radii.small
-                        color: Qt.hsva(picker.hue, 1, 1, 1)
-                        Rectangle {
-                            anchors.fill: parent
-                            radius: parent.radius
-                            gradient: Gradient {
-                                orientation: Gradient.Horizontal
-                                GradientStop { position: 0.0; color: "#ffffff" }
-                                GradientStop { position: 1.0; color: "transparent" }
-                            }
-                        }
-                        Rectangle {
-                            anchors.fill: parent
-                            radius: parent.radius
-                            gradient: Gradient {
-                                GradientStop { position: 0.0; color: "transparent" }
-                                GradientStop { position: 1.0; color: "#000000" }
-                            }
-                        }
-                        Rectangle {   // cursor ring
-                            x: picker.sat * parent.width - 6
-                            y: (1 - picker.val) * parent.height - 6
-                            width: Theme.ctl(12); height: Theme.ctl(12); radius: 6
-                            color: "transparent"
-                            border.color: picker.val > 0.6 && picker.sat < 0.5 ? "#000000" : "#ffffff"
-                            border.width: 2
-                        }
-                        MouseArea {
-                            anchors.fill: parent
-                            function pick(m) {
-                                picker.sat = Math.max(0, Math.min(1, m.x / width))
-                                picker.val = Math.max(0, Math.min(1, 1 - m.y / height))
-                                picker.fromLever()
-                            }
-                            onPressed: (m) => pick(m)
-                            onPositionChanged: (m) => { if (pressed) pick(m) }
-                        }
-                    }
-
-                    // ---- hue strip ----
-                    Rectangle {
-                        objectName: "hueStrip"
-                        visible: picker.needsColour && picker.ownControls
-                        width: parent.width
-                        height: Theme.ctl(14)
-                        radius: Theme.radii.small
-                        gradient: Gradient {
-                            orientation: Gradient.Horizontal
-                            GradientStop { position: 0/6;   color: "#ff0000" }
-                            GradientStop { position: 1/6;   color: "#ffff00" }
-                            GradientStop { position: 2/6;   color: "#00ff00" }
-                            GradientStop { position: 3/6;   color: "#00ffff" }
-                            GradientStop { position: 4/6;   color: "#0000ff" }
-                            GradientStop { position: 5/6;   color: "#ff00ff" }
-                            GradientStop { position: 1.0;   color: "#ff0000" }
-                        }
-                        Rectangle {   // cursor
-                            x: picker.hue * parent.width - 2
-                            width: 4; height: parent.height
-                            color: "transparent"
-                            border.color: "#ffffff"; border.width: 1.5
-                        }
-                        MouseArea {
-                            anchors.fill: parent
-                            function pick(m) {
-                                picker.hue = Math.max(0, Math.min(0.999, m.x / width))
-                                picker.fromLever()
-                            }
-                            onPressed: (m) => pick(m)
-                            onPositionChanged: (m) => { if (pressed) pick(m) }
-                        }
-                    }
-
-                    // ---- alpha strip ----
-                    Item {
-                        objectName: "alphaStrip"
-                        visible: picker.needsColour && picker.ownControls
-                        width: parent.width
-                        height: Theme.ctl(14)
-                        InkText {
-                            id: alphaPct
-                            anchors.right: parent.right
-                            anchors.verticalCenter: parent.verticalCenter
-                            text: Math.round(picker.alpha * 100) + "%"
-                            ink: "textDim"
-                            font { pixelSize: Theme.fs(11); family: Theme.fontFamily }
-                        }
-                        Checker { anchors.fill: parent; anchors.rightMargin: alphaPct.width + Theme.gap(8) }
-                        Rectangle {
-                            id: alphaBar
-                            anchors.fill: parent
-                            anchors.rightMargin: alphaPct.width + Theme.gap(8)
+                            height: Theme.ctl(14)
                             radius: Theme.radii.small
                             gradient: Gradient {
                                 orientation: Gradient.Horizontal
-                                GradientStop { position: 0.0; color: Qt.rgba(picker.opaque.r, picker.opaque.g, picker.opaque.b, 0) }
-                                GradientStop { position: 1.0; color: Qt.rgba(picker.opaque.r, picker.opaque.g, picker.opaque.b, 1) }
+                                GradientStop { position: 0/6;   color: "#ff0000" }
+                                GradientStop { position: 1/6;   color: "#ffff00" }
+                                GradientStop { position: 2/6;   color: "#00ff00" }
+                                GradientStop { position: 3/6;   color: "#00ffff" }
+                                GradientStop { position: 4/6;   color: "#0000ff" }
+                                GradientStop { position: 5/6;   color: "#ff00ff" }
+                                GradientStop { position: 1.0;   color: "#ff0000" }
+                            }
+                            Rectangle {   // cursor
+                                x: picker.hue * parent.width - 2
+                                width: 4; height: parent.height
+                                color: "transparent"
+                                border.color: "#ffffff"; border.width: 1.5
+                            }
+                            MouseArea {
+                                anchors.fill: parent
+                                function pick(m) {
+                                    picker.hue = Math.max(0, Math.min(0.999, m.x / width))
+                                    picker.fromLever()
+                                }
+                                onPressed: (m) => pick(m)
+                                onPositionChanged: (m) => { if (pressed) pick(m) }
                             }
                         }
-                        Rectangle {   // cursor
-                            x: alphaBar.x + picker.alpha * alphaBar.width - 2
-                            width: 4; height: parent.height
-                            color: "transparent"
-                            border.color: "#ffffff"; border.width: 1.5
-                        }
-                        MouseArea {
-                            anchors.fill: alphaBar
-                            function pick(m) {
-                                picker.alpha = Math.max(0, Math.min(1, m.x / width))
-                                picker.fromLever()
-                            }
-                            onPressed: (m) => pick(m)
-                            onPositionChanged: (m) => { if (pressed) pick(m) }
-                        }
-                    }
-                    InputField {   // the colour as hex, beside the colour it is
-                        textInput: hexInput
-                        // ...and gone where there is no colour: a rainbow, an
-                        // adaptive surface and a filter have none
-                        visible: picker.needsColour && picker.ownControls
-                        width: parent.width
-                        height: Theme.ctl(24)
-                        radius: Theme.radii.medium
-                        TextInput {
-                            id: hexInput
-                            objectName: "pickerCode"
-                            anchors.fill: parent
-                            anchors.leftMargin: Theme.gap(8); anchors.rightMargin: Theme.gap(8)
-                            verticalAlignment: TextInput.AlignVCenter
-                            color: Theme.text
-                            font { pixelSize: Theme.fs(12); family: Theme.fontFamily }
-                            clip: true
-                            selectByMouse: true
-                            onTextEdited: if (!picker.loading && picker.applyText(text)) picker.livePreview()
-                            onEditingFinished: {
-                                if (picker.loading) return
-                                // not fromLever: focus is already leaving, and taking
-                                // it again here would emit editingFinished a second time
-                                if (picker.applyText(text)) { picker.syncHex(true); picker.livePreview() }
-                                else picker.syncHex()
-                            }
-                            Keys.onReturnPressed: picker.accept()
-                            Keys.onEscapePressed: picker.reject()
-                        }
-                    }
 
-                    // a tint: its name, how many places follow it, its own shift
-                    Column {
-                        id: tintInfoCol
-                        objectName: "pickerTintInfo"
-                        width: parent.width
-                        spacing: Theme.gap(4)
-                        visible: picker.single && picker.tintInfo !== null
-                        readonly property var live: picker.tintInfo ? picker.tintById(picker.tintInfo.id) : null
-                        Row {
-                            spacing: Theme.gap(8)
-                            InkText { text: tintInfoCol.live ? tintInfoCol.live.name : ""; ink: "text"
-                                      font { pixelSize: Theme.fs(12); family: Theme.fontFamily; weight: Theme.weightMedium } }
-                            InkText { text: tintInfoCol.live ? tintInfoCol.live.places + " places" : ""; ink: "textDim"
-                                      font { pixelSize: Theme.fs(11); family: Theme.fontFamily } }
-                        }
-                        TintShiftRows { width: parent.width; controlWidth: Theme.sp(110); menu: pickerMenu; tint: tintInfoCol.live || ({}) }
-                    }
-                    // a tint: the desktop's colours, one click to follow one
-                    Column {
-                        id: tintDesktop
-                        objectName: "pickerDesktopColours"
-                        width: parent.width
-                        spacing: Theme.gap(4)
-                        visible: tintInfoCol.visible
-                        // the desktop role the entry follows, "" for its own colour
-                        readonly property string following: {
-                            const v = picker.currentValue()
-                            const s = typeof v === "string" ? v : (v && typeof v.colour === "string" ? v.colour : "")
-                            return !Theme.isSystem(s) ? "" : s.startsWith("system:") ? s.slice(7) : "accent"
-                        }
-                        InkText {
-                            text: "desktop"
-                            ink: "textFaint"
-                            font { pixelSize: Theme.fs(11); family: Theme.fontFamily }
-                        }
-                        Grid {
-                            id: tintDesktopGrid
+                        // ---- alpha strip ----
+                        Item {
+                            objectName: "alphaStrip"
+                            visible: picker.needsColour && picker.ownControls
                             width: parent.width
-                            columns: 3
-                            columnSpacing: Theme.gap(4); rowSpacing: Theme.gap(4)
-                            Repeater {
-                                model: tintDesktop.visible ? swatchShelf.desktopSwatches : []
-                                Item {
-                                    id: tdsw
-                                    required property var modelData
-                                    readonly property string role: modelData.entry.startsWith("system:") ? modelData.entry.slice(7) : "accent"
-                                    readonly property bool current: tintDesktop.following === role
-                                    objectName: "pickerDesktop_" + modelData.name
-                                    width: (tintDesktopGrid.width - (tintDesktopGrid.columns - 1) * tintDesktopGrid.columnSpacing) / tintDesktopGrid.columns
-                                    height: Theme.ctl(22) + Theme.fs(12) + Theme.gap(2)
+                            height: Theme.ctl(14)
+                            InkText {
+                                id: alphaPct
+                                anchors.right: parent.right
+                                anchors.verticalCenter: parent.verticalCenter
+                                text: Math.round(picker.alpha * 100) + "%"
+                                ink: "textDim"
+                                font { pixelSize: Theme.fs(11); family: Theme.fontFamily }
+                            }
+                            Checker { anchors.fill: parent; anchors.rightMargin: alphaPct.width + Theme.gap(8) }
+                            Rectangle {
+                                id: alphaBar
+                                anchors.fill: parent
+                                anchors.rightMargin: alphaPct.width + Theme.gap(8)
+                                radius: Theme.radii.small
+                                gradient: Gradient {
+                                    orientation: Gradient.Horizontal
+                                    GradientStop { position: 0.0; color: Qt.rgba(picker.opaque.r, picker.opaque.g, picker.opaque.b, 0) }
+                                    GradientStop { position: 1.0; color: Qt.rgba(picker.opaque.r, picker.opaque.g, picker.opaque.b, 1) }
+                                }
+                            }
+                            Rectangle {   // cursor
+                                x: alphaBar.x + picker.alpha * alphaBar.width - 2
+                                width: 4; height: parent.height
+                                color: "transparent"
+                                border.color: "#ffffff"; border.width: 1.5
+                            }
+                            MouseArea {
+                                anchors.fill: alphaBar
+                                function pick(m) {
+                                    picker.alpha = Math.max(0, Math.min(1, m.x / width))
+                                    picker.fromLever()
+                                }
+                                onPressed: (m) => pick(m)
+                                onPositionChanged: (m) => { if (pressed) pick(m) }
+                            }
+                        }
+                        InputField {   // the colour as hex, beside the colour it is
+                            textInput: hexInput
+                            // ...and gone where there is no colour: a rainbow, an
+                            // adaptive surface and a filter have none
+                            visible: picker.needsColour && picker.ownControls
+                            width: parent.width
+                            height: Theme.ctl(24)
+                            radius: Theme.radii.medium
+                            TextInput {
+                                id: hexInput
+                                objectName: "pickerCode"
+                                anchors.fill: parent
+                                anchors.leftMargin: Theme.gap(8); anchors.rightMargin: Theme.gap(8)
+                                verticalAlignment: TextInput.AlignVCenter
+                                color: Theme.text
+                                font { pixelSize: Theme.fs(12); family: Theme.fontFamily }
+                                clip: true
+                                selectByMouse: true
+                                onTextEdited: if (!picker.loading && picker.applyText(text)) picker.livePreview()
+                                onEditingFinished: {
+                                    if (picker.loading) return
+                                    // not fromLever: focus is already leaving, and taking
+                                    // it again here would emit editingFinished a second time
+                                    if (picker.applyText(text)) { picker.syncHex(true); picker.livePreview() }
+                                    else picker.syncHex()
+                                }
+                                Keys.onReturnPressed: picker.accept()
+                                Keys.onEscapePressed: picker.reject()
+                            }
+                        }
+
+                        // a tint: its name, how many places follow it, its own shift
+                        Column {
+                            id: tintInfoCol
+                            objectName: "pickerTintInfo"
+                            width: parent.width
+                            spacing: Theme.gap(4)
+                            visible: picker.single && picker.tintInfo !== null
+                            readonly property var live: picker.tintInfo ? picker.tintById(picker.tintInfo.id) : null
+                            Row {
+                                spacing: Theme.gap(8)
+                                InkText { text: tintInfoCol.live ? tintInfoCol.live.name : ""; ink: "text"
+                                          font { pixelSize: Theme.fs(12); family: Theme.fontFamily; weight: Theme.weightMedium } }
+                                InkText { text: tintInfoCol.live ? tintInfoCol.live.places + " places" : ""; ink: "textDim"
+                                          font { pixelSize: Theme.fs(11); family: Theme.fontFamily } }
+                            }
+                            TintShiftRows { width: parent.width; controlWidth: Theme.sp(110); menu: pickerMenu; tint: tintInfoCol.live || ({}) }
+                        }
+                        // a tint: the desktop's colours, one click to follow one
+                        Column {
+                            id: tintDesktop
+                            objectName: "pickerDesktopColours"
+                            width: parent.width
+                            spacing: Theme.gap(4)
+                            visible: tintInfoCol.visible
+                            // the desktop role the entry follows, "" for its own colour
+                            readonly property string following: {
+                                const v = picker.currentValue()
+                                const s = typeof v === "string" ? v : (v && typeof v.colour === "string" ? v.colour : "")
+                                return !Theme.isSystem(s) ? "" : s.startsWith("system:") ? s.slice(7) : "accent"
+                            }
+                            InkText {
+                                text: "desktop"
+                                ink: "textFaint"
+                                font { pixelSize: Theme.fs(11); family: Theme.fontFamily }
+                            }
+                            Grid {
+                                id: tintDesktopGrid
+                                width: parent.width
+                                columns: 3
+                                columnSpacing: Theme.gap(4); rowSpacing: Theme.gap(4)
+                                Repeater {
+                                    model: tintDesktop.visible ? swatchShelf.desktopSwatches : []
                                     Item {
-                                        id: tdswFace
-                                        anchors.left: parent.left; anchors.right: parent.right; anchors.top: parent.top
-                                        height: Theme.ctl(22)
-                                        Checker { anchors.fill: parent }
-                                        EntryChip { anchors.fill: parent; entry: tdsw.modelData.entry }
-                                        Rectangle {
-                                            anchors.fill: parent
-                                            color: "transparent"; radius: Theme.radii.small
-                                            border.width: tdsw.current ? 2 : 1
-                                            border.color: tdsw.current ? Theme.text : tdswMa.containsMouse ? Theme.accent : Theme.border
+                                        id: tdsw
+                                        required property var modelData
+                                        readonly property string role: modelData.entry.startsWith("system:") ? modelData.entry.slice(7) : "accent"
+                                        readonly property bool current: tintDesktop.following === role
+                                        objectName: "pickerDesktop_" + modelData.name
+                                        width: (tintDesktopGrid.width - (tintDesktopGrid.columns - 1) * tintDesktopGrid.columnSpacing) / tintDesktopGrid.columns
+                                        height: Theme.ctl(22) + Theme.fs(12) + Theme.gap(2)
+                                        Item {
+                                            id: tdswFace
+                                            anchors.left: parent.left; anchors.right: parent.right; anchors.top: parent.top
+                                            height: Theme.ctl(22)
+                                            Checker { anchors.fill: parent }
+                                            EntryChip { anchors.fill: parent; entry: tdsw.modelData.entry }
+                                            Rectangle {
+                                                anchors.fill: parent
+                                                color: "transparent"; radius: Theme.radii.small
+                                                border.width: tdsw.current ? 2 : 1
+                                                border.color: tdsw.current ? Theme.text : tdswMa.containsMouse ? Theme.accent : Theme.border
+                                            }
+                                            MouseArea {
+                                                id: tdswMa
+                                                anchors.fill: parent; hoverEnabled: true
+                                                onClicked: picker.applySwatch("", tdsw.modelData.entry, false)
+                                            }
                                         }
-                                        MouseArea {
-                                            id: tdswMa
-                                            anchors.fill: parent; hoverEnabled: true
-                                            onClicked: picker.applySwatch("", tdsw.modelData.entry, false)
+                                        InkText {
+                                            anchors.top: tdswFace.bottom; anchors.topMargin: 1
+                                            width: parent.width
+                                            elide: Text.ElideRight
+                                            horizontalAlignment: Text.AlignHCenter
+                                            text: tdsw.modelData.name
+                                            ink: tdsw.current ? "text" : "textDim"
+                                            font { pixelSize: Theme.fs(10); family: Theme.fontFamily }
                                         }
-                                    }
-                                    InkText {
-                                        anchors.top: tdswFace.bottom; anchors.topMargin: 1
-                                        width: parent.width
-                                        elide: Text.ElideRight
-                                        horizontalAlignment: Text.AlignHCenter
-                                        text: tdsw.modelData.name
-                                        ink: tdsw.current ? "text" : "textDim"
-                                        font { pixelSize: Theme.fs(10); family: Theme.fontFamily }
                                     }
                                 }
                             }
                         }
-                    }
-                    EntryChip {
-                        width: parent.width; height: Theme.ctl(100)
-                        visible: !picker.needsColour
-                        entry: picker.currentValue()
-                        fallback: picker.colour1
-                    }
+                        EntryChip {
+                            width: parent.width; height: Theme.ctl(100)
+                            visible: !picker.needsColour
+                            entry: picker.overSample(picker.currentValue())
+                            fallback: picker.colour1
+                        }
+
+                        // ---- the picture, for the image fill ----
+                        Row {
+                            width: parent.width
+                            spacing: Theme.gap(8)
+                            visible: (picker.blendable || picker.adaptable) && Theme.fillImage(picker.sourceMode)
+                            PushButton {
+                                width: Theme.ctl(80)
+                                label: "Choose…"
+                                onClicked: Portal.openFile("picker-image", "Choose image", "Images",
+                                                           ["*.png", "*.jpg", "*.jpeg", "*.webp", "*.bmp", "*.gif"], false)
+                            }
+                            InkText {
+                                font.capitalization: Theme.contentCaps
+                                anchors.verticalCenter: parent.verticalCenter
+                                width: parent.width - Theme.ctl(80) - Theme.gap(8)
+                                elide: Text.ElideMiddle
+                                text: picker.stSrc.length > 0 ? decodeURIComponent(picker.stSrc.split("/").pop()) : ""
+                                ink: "textDim"
+                                font { pixelSize: Theme.fs(11); family: Theme.fontFamily }
+                            }
+                        }
+                        Connections {
+                            target: typeof Portal !== "undefined" ? Portal : null
+                            function onPicked(tag, paths) {
+                                if (tag !== "picker-image" || paths.length === 0) return
+                                const p = String(paths[0])
+                                picker.stSrc = p.startsWith("file:") ? p : WindowCtl.fileUrl(p)
+                                picker.livePreview()
+                            }
+                        }
+
+                // ---- a fill's levers ----
+                        Column {
+                            width: parent.width
+                            spacing: Theme.gap(4)
+                            visible: picker.showSources && picker.levers.length > 0
+                            Repeater {
+                                model: picker.levers
+                                Item {
+                                    id: stRow
+                                    required property var modelData
+                                    objectName: "pickerLever_" + modelData.key
+                                    readonly property real amount: modelData.inverse ? 1 / picker[modelData.key] : picker[modelData.key]
+                                    function apply(v) { picker[modelData.key] = modelData.inverse ? 1 / v : v; picker.livePreview() }
+                                    width: parent.width
+                                    height: Theme.ctl(24)
+                                    InkText {
+                                        id: stName
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        anchors.left: parent.left
+                                        width: picker.rowLabelWidth
+                                        text: stRow.modelData.label
+                                        ink: "textDim"
+                                        font { pixelSize: Theme.fs(11); family: Theme.fontFamily }
+                                    }
+                                    InkText {
+                                        id: stVal
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        anchors.right: parent.right
+                                        width: Theme.gap(34)
+                                        horizontalAlignment: Text.AlignRight
+                                        text: stRow.modelData.key === "stSpeed" && stRow.amount === 0 ? "still"
+                                            : stRow.modelData.key === "stAngle" ? Math.round(stRow.amount) + "°"
+                                            : stRow.modelData.key === "stSpeed" ? String(Number(stRow.amount.toFixed(3))) : stRow.amount.toFixed(2)
+                                        ink: "textDim"
+                                        font { pixelSize: Theme.fs(11); family: Theme.fontFamily }
+                                    }
+                                    MSlider {
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        anchors.left: stName.right
+                                        anchors.leftMargin: Theme.gap(8)
+                                        anchors.right: stVal.left
+                                        anchors.rightMargin: Theme.gap(8)
+                                        from: stRow.modelData.from
+                                        to: stRow.modelData.to
+                                        step: stRow.modelData.step
+                                        value: stRow.amount
+                                        onLiveChanged: stRow.apply(live)
+                                        onCommitted: (v) => stRow.apply(v)
+                                    }
+                                }
+                            }
+                        }
 
                     // ---- the picture, for the image fill ----
                     Row {
@@ -1899,182 +1986,130 @@ MeloWindow {
                             picker.stSrc = p.startsWith("file:") ? p : WindowCtl.fileUrl(p)
                             picker.livePreview()
                         }
-                    }
 
-            // ---- a fill's levers ----
-                    Column {
-                        width: parent.width
-                        spacing: Theme.gap(4)
-                        visible: picker.showSources && picker.levers.length > 0
-                        Repeater {
-                            model: picker.levers
-                            Item {
-                                id: stRow
-                                required property var modelData
-                                objectName: "pickerLever_" + modelData.key
-                                readonly property real amount: modelData.inverse ? 1 / picker[modelData.key] : picker[modelData.key]
-                                function apply(v) { picker[modelData.key] = modelData.inverse ? 1 / v : v; picker.livePreview() }
-                                width: parent.width
-                                height: Theme.ctl(24)
-                                InkText {
-                                    id: stName
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    anchors.left: parent.left
-                                    text: stRow.modelData.label
-                                    ink: "textDim"
-                                    font { pixelSize: Theme.fs(11); family: Theme.fontFamily }
-                                }
-                                InkText {
-                                    id: stVal
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    anchors.right: parent.right
-                                    width: Theme.gap(34)
-                                    horizontalAlignment: Text.AlignRight
-                                    text: stRow.modelData.key === "stSpeed" && stRow.amount === 0 ? "still"
-                                        : stRow.modelData.key === "stAngle" ? Math.round(stRow.amount) + "°"
-                                        : stRow.modelData.key === "stSpeed" ? String(Number(stRow.amount.toFixed(3))) : stRow.amount.toFixed(2)
-                                    ink: "textDim"
-                                    font { pixelSize: Theme.fs(11); family: Theme.fontFamily }
-                                }
-                                MSlider {
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    anchors.left: stName.right
-                                    anchors.leftMargin: Theme.gap(8)
-                                    anchors.right: stVal.left
-                                    anchors.rightMargin: Theme.gap(8)
-                                    from: stRow.modelData.from
-                                    to: stRow.modelData.to
-                                    step: stRow.modelData.step
-                                    value: stRow.amount
-                                    onLiveChanged: stRow.apply(live)
-                                    onCommitted: (v) => stRow.apply(v)
-                                }
-                            }
-                        }
-                    }
-
-                    // ---- what the pattern is anchored to. Only for a kind that has
-                    // a pattern: a flat colour and a contrast look the same wherever
-                    // they are measured from.
-                    Item {
-                        objectName: "pickerSpace"
-                        width: parent.width
-                        height: Math.max(Theme.ctl(24), spStrip.implicitHeight)
-                        visible: picker.advanced && picker.styled && !(picker.sourceMode === "image" && picker.imageFit === 5)
-                        InkText {
-                            id: spName
-                            anchors.verticalCenter: parent.verticalCenter
-                            width: Theme.gap(50)
-                            text: "space"
-                            ink: "textDim"
-                            font { pixelSize: Theme.fs(11); family: Theme.fontFamily }
-                        }
-                        ChoiceStrip {
-                            id: spStrip
-                            anchors.left: spName.right
-                            anchors.leftMargin: Theme.gap(8)
-                            anchors.right: parent.right
-                            anchors.verticalCenter: parent.verticalCenter
-                            fill: true
-                            fontSize: 9
-                            model: Theme.fillSpaces
-                            prefix: "pickerSpace_"
-                            value: picker.layerSpace
-                            onPicked: (choice) => { picker.layerSpace = choice; picker.livePreview() }
-                        }
-                    }
-
-                    // ---- where this layer draws: all of the shape, a band at its
-                    // edge, or everything inside that band. The distance is measured
-                    // from the drawn coverage, so it follows a glyph or a rounded
-                    // corner rather than the item's rectangle.
-                    Item {
-                        objectName: "pickerMask"
-                        width: parent.width
-                        height: Math.max(Theme.ctl(24), mkStrip.implicitHeight)
-                        visible: picker.advanced && picker.showSources
-                        InkText {
-                            id: mkName
-                            anchors.verticalCenter: parent.verticalCenter
-                            width: Theme.gap(50)
-                            text: "mask"
-                            ink: "textDim"
-                            font { pixelSize: Theme.fs(11); family: Theme.fontFamily }
-                        }
-                        ChoiceStrip {
-                            id: mkStrip
-                            anchors.left: mkName.right
-                            anchors.leftMargin: Theme.gap(8)
-                            anchors.right: parent.right
-                            anchors.verticalCenter: parent.verticalCenter
-                            fill: true
-                            fontSize: 9
-                            model: Theme.maskModes
-                            prefix: "pickerMask_"
-                            value: picker.layerMask
-                            onPicked: (choice) => { picker.layerMask = choice; picker.livePreview() }
-                        }
-                    }
-
-                    // ---- blend, as a select: the list is too long for a row of chips.
-                    // The call site says whether the entry may blend against what is behind it; a
-                    // layer above the bottom blends against the layers under it instead.
-                    Item {
-                        objectName: "pickerBlends"
-                        width: parent.width
-                        height: Theme.ctl(24)
-                        // and a filter has no blend: it replaces what is under it
-                        visible: (picker.blendable || picker.layerAt > 0) && !picker.isFilterKind
-                        InkText {
-                            id: blName
-                            anchors.verticalCenter: parent.verticalCenter
-                            width: Theme.gap(50)
-                            text: "blend"
-                            ink: "textDim"
-                            font { pixelSize: Theme.fs(11); family: Theme.fontFamily }
-                        }
-                        Surface {
-                            objectName: "pickerBlendSelect"
-                            anchors.left: blName.right
-                            anchors.leftMargin: Theme.gap(8)
-                            anchors.right: parent.right
-                            anchors.verticalCenter: parent.verticalCenter
-                            height: Theme.ctl(20)
-                            radius: Theme.radii.small
-                            role: "input"
-                            borderWidth: 1
-                            borderRole: blMa.containsMouse ? "accent" : "border"
+                        // ---- what the pattern is anchored to. Only for a kind that has
+                        // a pattern: a flat colour and a contrast look the same wherever
+                        // they are measured from.
+                        Item {
+                            objectName: "pickerSpace"
+                            width: parent.width
+                            height: Math.max(Theme.ctl(24), spStrip.implicitHeight)
+                            visible: picker.advanced && picker.styled && !(picker.sourceMode === "image" && picker.imageFit === 5)
                             InkText {
-                                anchors.left: parent.left; anchors.leftMargin: Theme.gap(8)
-                                anchors.right: blArrow.left; anchors.rightMargin: Theme.gap(4)
+                                id: spName
                                 anchors.verticalCenter: parent.verticalCenter
-                                elide: Text.ElideRight
-                                text: picker.blendMode
-                                ink: "text"
-                                font { pixelSize: Theme.fs(10); family: Theme.fontFamily }
+                                width: Theme.gap(50)
+                                text: "space"
+                                ink: "textDim"
+                                font { pixelSize: Theme.fs(11); family: Theme.fontFamily }
                             }
+                            ChoiceStrip {
+                                id: spStrip
+                                anchors.left: spName.right
+                                anchors.leftMargin: Theme.gap(8)
+                                anchors.right: parent.right
+                                anchors.verticalCenter: parent.verticalCenter
+                                fill: true
+                                fontSize: 9
+                                model: Theme.fillSpaces
+                                prefix: "pickerSpace_"
+                                value: picker.layerSpace
+                                onPicked: (choice) => { picker.layerSpace = choice; picker.livePreview() }
+                            }
+                        }
+
+                        // ---- where this layer draws: all of the shape, a band at its
+                        // edge, or everything inside that band. The distance is measured
+                        // from the drawn coverage, so it follows a glyph or a rounded
+                        // corner rather than the item's rectangle.
+                        Item {
+                            objectName: "pickerMask"
+                            width: parent.width
+                            height: Math.max(Theme.ctl(24), mkStrip.implicitHeight)
+                            visible: picker.advanced && picker.showSources && !picker.filtersOnly
                             InkText {
-                                id: blArrow
-                                anchors.right: parent.right; anchors.rightMargin: Theme.gap(6)
+                                id: mkName
                                 anchors.verticalCenter: parent.verticalCenter
-                                text: "\u25be"; ink: "textFaint"
-                                font { pixelSize: Theme.fs(9); family: Theme.fontFamily }
+                                width: Theme.gap(50)
+                                text: "mask"
+                                ink: "textDim"
+                                font { pixelSize: Theme.fs(11); family: Theme.fontFamily }
                             }
-                            MouseArea {
-                                id: blMa
-                                anchors.fill: parent; hoverEnabled: true
-                                onClicked: {
-                                    const p = blMa.mapToItem(null, 0, parent.height + 2)
-                                    pickerMenu.openAt(picker, p.x, p.y, picker.blendChoices.map(m =>
-                                        ({ label: m, act: () => { picker.blendMode = m; picker.livePreview() } })))
+                            ChoiceStrip {
+                                id: mkStrip
+                                anchors.left: mkName.right
+                                anchors.leftMargin: Theme.gap(8)
+                                anchors.right: parent.right
+                                anchors.verticalCenter: parent.verticalCenter
+                                fill: true
+                                fontSize: 9
+                                model: Theme.maskModes
+                                prefix: "pickerMask_"
+                                value: picker.layerMask
+                                onPicked: (choice) => { picker.layerMask = choice; picker.livePreview() }
+                            }
+                        }
+
+                        // ---- blend, as a select: the list is too long for a row of chips.
+                        // The call site says whether the entry may blend against what is behind it; a
+                        // layer above the bottom blends against the layers under it instead.
+                        Item {
+                            objectName: "pickerBlends"
+                            width: parent.width
+                            height: Theme.ctl(24)
+                            // and a filter has no blend: it replaces what is under it
+                            visible: (picker.blendable || picker.layerAt > 0) && !picker.isFilterKind
+                            InkText {
+                                id: blName
+                                anchors.verticalCenter: parent.verticalCenter
+                                width: Theme.gap(50)
+                                text: "blend"
+                                ink: "textDim"
+                                font { pixelSize: Theme.fs(11); family: Theme.fontFamily }
+                            }
+                            Surface {
+                                objectName: "pickerBlendSelect"
+                                anchors.left: blName.right
+                                anchors.leftMargin: Theme.gap(8)
+                                anchors.right: parent.right
+                                anchors.verticalCenter: parent.verticalCenter
+                                height: Theme.ctl(20)
+                                radius: Theme.radii.small
+                                role: "input"
+                                borderWidth: 1
+                                borderRole: blMa.containsMouse ? "accent" : "border"
+                                InkText {
+                                    anchors.left: parent.left; anchors.leftMargin: Theme.gap(8)
+                                    anchors.right: blArrow.left; anchors.rightMargin: Theme.gap(4)
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    elide: Text.ElideRight
+                                    text: picker.blendMode
+                                    ink: "text"
+                                    font { pixelSize: Theme.fs(10); family: Theme.fontFamily }
+                                }
+                                InkText {
+                                    id: blArrow
+                                    anchors.right: parent.right; anchors.rightMargin: Theme.gap(6)
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    text: "\u25be"; ink: "textFaint"
+                                    font { pixelSize: Theme.fs(9); family: Theme.fontFamily }
+                                }
+                                MouseArea {
+                                    id: blMa
+                                    anchors.fill: parent; hoverEnabled: true
+                                    onClicked: {
+                                        const p = blMa.mapToItem(null, 0, parent.height + 2)
+                                        pickerMenu.openAt(picker, p.x, p.y, picker.blendChoices.map(m =>
+                                            ({ label: m, act: () => { picker.blendMode = m; picker.livePreview() } })))
+                                    }
                                 }
                             }
                         }
-                    }
 
 
 
         
+                    }
                 }
             }
 
@@ -2087,8 +2122,41 @@ MeloWindow {
                 anchors.left: parent.left
                 anchors.right: parent.right
                 spacing: dialog.gap
+            // The layer keys, under the rail and in the footer's row: one key height and
+            // frame with the keys on the right
+            Row {
+                id: railKeys
+                objectName: "pickerLayerTools"
+                visible: picker.showSources
+                width: visible ? editorBody.railW : 0
+                spacing: Theme.gap(3)
+                component LTool: PushButton {
+                    id: lt
+                    property string glyph
+                    property bool on: true
+                    signal go()
+                    // nothing to add, drop, move or solo: the key is off, because one that
+                    // lights up under the pointer promises a press that does nothing
+                    enabled: lt.on
+                    opacity: lt.on ? 1 : 0.4
+                    width: (railKeys.width - Theme.gap(12)) / 5
+                    radius: Theme.radii.small
+                    label: lt.glyph; ink: "textDim"; fontSize: 11
+                    onClicked: lt.go()
+                }
+                LTool { objectName: "pickerLayerAdd"; glyph: "+"; onGo: picker.addLayer() }
+                LTool { objectName: "pickerLayerDrop"; glyph: "\u2212"
+                        on: picker.layerCount > 1; onGo: picker.removeLayer() }
+                // up the list is up the stack: the arrows mean what they point at
+                LTool { objectName: "pickerLayerUp"; glyph: "\u25b2"
+                        on: picker.layerAt < picker.layerCount - 1; onGo: picker.moveLayer(1) }
+                LTool { objectName: "pickerLayerDown"; glyph: "\u25bc"
+                        on: picker.layerAt > 0; onGo: picker.moveLayer(-1) }
+                LTool { objectName: "pickerLayerSolo"; glyph: "\u25c9"
+                        on: picker.soloAt === picker.layerAt; onGo: picker.toggleSolo() }
+            }
             // the tools keep the right
-            Item { width: parent.width - actions.width - dialog.gap; height: 1 }
+            Item { width: parent.width - actions.width - railKeys.width - dialog.gap * (railKeys.visible ? 2 : 1); height: 1 }
             Row {
                 id: actions
                 spacing: Theme.gap(4)

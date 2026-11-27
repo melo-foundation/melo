@@ -12,6 +12,7 @@ layout(binding = 1) uniform sampler2D belowTex;
 layout(binding = 2) uniform sampler2D aboveTex;
 layout(binding = 3) uniform sampler2D mask;       // the shape's coverage, for a filter's mask mode
 layout(binding = 4) uniform sampler2D shapeMap;   // and its distance field
+layout(binding = 5) uniform sampler2D noiseTex;   // the 64 x 64 blue-noise tile (bluenoise64.png)
 layout(std140, binding = 0) uniform buf {
     mat4  qt_Matrix;
     float qt_Opacity;
@@ -20,6 +21,9 @@ layout(std140, binding = 0) uniform buf {
     vec4  geo;      // the item's size in px, hasMask, spare
     vec4  par2;     // a filter's own options, four floats it names itself
     vec4  par3;     // and four more
+    vec4  par4;     // and eight more, for a kind with that many (dither)
+    vec4  par5;
+    vec4  par6;     // and eight more again
     vec4  scr;      // device px per px, this item's scale on screen, spare, spare
 };
 
@@ -77,6 +81,32 @@ vec4 cellColour(vec2 a, vec2 b, vec2 e) {
     return texture(belowTex, q0) + texture(belowTex, vec2(q1.x, q0.y))
          + texture(belowTex, vec2(q0.x, q1.y)) + texture(belowTex, q1);
 }
+// dither's tone: levels (auto levels is a picture's alone), the midtone curve, brightness, contrast
+vec3 toned(vec3 c) {
+    float k = par3.z > 0.0 ? par3.z : 1.0;
+    float mid = par4.z > 0.0 ? 1.0 / par4.z : 1.0;
+    float white = par5.x > 0.0 ? par5.x : 1.0;
+    c = clamp((c - par4.w) / max(white - par4.w, 1e-3), 0.0, 1.0);
+    c = pow(c, vec3(mid));
+    return clamp((c + par4.y - 0.5) * k + 0.5, 0.0, 1.0);
+}
+// how much of an edge the cell a..b sits on, 0..1: MediaFilter.cpp's edgesOf over the eight
+// neighbouring cells, each its centre's toned colour, the far cells repeated
+float edgeOf(vec2 a, vec2 b, vec2 e, float cs, float fit) {
+    vec2 step = fit > 1.5 ? b - a : vec2(cs), mid = (a + b) * 0.5;
+    vec3 n[9];
+    n[4] = vec3(0.0);
+    for (int y = 0; y < 3; ++y)
+        for (int x = 0; x < 3; ++x) {
+            if (x == 1 && y == 1) continue;
+            vec4 s = texture(belowTex, clamp(mid + vec2(float(x - 1), float(y - 1)) * step, vec2(0.5), e - 0.5) / e);
+            n[y * 3 + x] = toned(s.a > 0.0 ? s.rgb / s.a : vec3(0.0));
+        }
+    vec3 gx = (n[2] + 2.0 * n[5] + n[8]) - (n[0] + 2.0 * n[3] + n[6]);
+    vec3 gy = (n[6] + 2.0 * n[7] + n[8]) - (n[0] + 2.0 * n[1] + n[2]);
+    vec3 m = gx * gx + gy * gy;
+    return smoothstep(0.15, 0.9, sqrt(max(m.r, max(m.g, m.b))) * 0.25);
+}
 // the same distance as styled.frag's, so a filter bands where a fill would
 float edgeDistance(vec2 uv) {
     if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) return 0.0;
@@ -97,19 +127,46 @@ vec4 filtered(int f, vec2 uv) {
         cellOf(devPx(uv), e, cs, f == 1 ? par2.y : par3.y, cell, a, b);
         vec4 s = cellColour(a, b, e);
         if (s.a > 0.0) c = s.rgb / s.a;
-        if (f == 10) {                                // ordered dither to n levels a channel
-            float n = max(par2.y, 2.0) - 1.0;
-            float th = par2.w > 1.5 ? dots4(cell) : par2.w > 0.5 ? ign(cell) : bayer8(cell);
-            float t = 0.5 - (th - 0.5) * par2.z;
-            vec3 lo = min(floor(c * n), vec3(n - 1.0)) / n, hi = lo + 1.0 / n;
-            // linear: the fraction of light between the two levels, so the mix keeps the tone
-            vec3 fr = par3.x > 0.5 ? (toLinear(c) - toLinear(lo)) / (toLinear(hi) - toLinear(lo))
-                                   : (c - lo) * n;
-            c = mix(lo, hi, step(vec3(t), fr));
+        if (f == 10) {                                // dither: the cell toned, then reduced to the set
+            c = toned(c);
+            // blue noise where error diffusion (pattern 4) cannot run
+            float th = par2.w > 2.5 ? blueAt(cell) : par2.w > 1.5 ? dots4(cell) : par2.w > 0.5 ? ign(cell) : bayer8(cell);
+            // edges: the dither eased where the toned cells step
+            float ks = par2.z;
+            if (par6.x > 0.0) ks *= 1.0 - clamp(par6.x, 0.0, 1.0) * edgeOf(a, b, e, cs, par3.y);
+            float t = 0.5 - (th - 0.5) * ks;
+            if (par3.w > 0.5 && pal0.w >= 0.0) {      // between the two nearest chosen colours
+                vec3 a, b;
+                nearest2(c, par4.x, a, b);
+                vec3 la = lightOf(a), dd = lightOf(b) - la, lc = lightOf(c) - la;
+                // lightness alone: how far along in luminance
+                if (par4.x < 0.5) { dd = vec3(lumOf(dd)); lc = vec3(lumOf(lc)); }
+                float den = dot(dd, dd);
+                float fr = den > 1e-9 ? clamp(dot(lc, dd) / den, 0.0, 1.0) : 0.0;
+                c = fr > t ? b : a;
+            } else {                                  // to n levels a channel
+                float n = max(par2.y, 2.0) - 1.0;
+                vec3 lo = min(floor(c * n), vec3(n - 1.0)) / n, hi = lo + 1.0 / n;
+                // linear: the fraction of light between the two levels, so the mix keeps the tone
+                vec3 fr = (lightOf(c) - lightOf(lo)) / (lightOf(hi) - lightOf(lo));
+                c = mix(lo, hi, step(vec3(t), fr));
+            }
         }
-    } else if (f == 2) {                              // posterize: n levels a channel
-        float n = max(par2.x, 2.0) - 1.0;
-        c = floor(c * n + 0.5) / n;
+    } else if (f == 2) {                              // posterize: its style
+        if (par2.y > 2.5) {                           // the nearest chosen colour
+            if (pal0.w >= 0.0) c = nearestOf(c);
+        } else {                                      // bands of OKLab lightness (and chroma and hue)
+            float k = max(par2.x, 2.0);
+            vec3 L = oklabOf(clamp(c, 0.0, 1.0));
+            if (par2.y > 1.5) L.x += (blueAt(devPx(uv)) - 0.5) / k;
+            L.x = (floor(clamp(L.x, 0.0, 0.9999) * k) + 0.5) / k;
+            if (par2.y > 0.5 && par2.y < 1.5) {
+                float cs = 0.32 / max(1.0, k - 1.0), hs = 6.28318530718 / (4.0 * k);
+                float C = floor(length(L.yz) / cs + 0.5) * cs, h = floor(atan(L.z, L.y) / hs + 0.5) * hs;
+                L.yz = C * vec2(cos(h), sin(h));
+            }
+            c = fromOklab(L);
+        }
     } else if (f == 3) {                              // threshold: black or white about a level
         c = vec3(lumOf(c) < par2.x ? 0.0 : 1.0);
     } else if (f == 4) {                              // invert
@@ -129,6 +186,8 @@ vec4 filtered(int f, vec2 uv) {
         float pitch = max(par2.x, 2.0);
         float row = mod(uv.y * geo.y + msk.z * pitch, pitch);
         c *= 1.0 - par2.y * step(pitch * 0.5, row);
+    } else if (f == 12) {                             // tint: lightness from par2's colour to par3's
+        c = mix(par2.rgb, par3.rgb, clamp(lumOf(c), 0.0, 1.0));
     }
     return vec4(clamp(c, 0.0, 1.0) * d.a, d.a);
 }

@@ -1,5 +1,6 @@
 #pragma once
 #include "VideoFrame.h"
+#include "MediaFilter.h"
 #include <QSGMaterial>
 #include <QSGMaterialShader>
 #include <QString>
@@ -47,6 +48,8 @@ public:
     int compare(const QSGMaterial* other) const override;
     VideoFormat format() const { return format_; }
     void setFrame(std::shared_ptr<const VideoPixels> frame);
+    // the theme's media filter for video, at most mediafilter::kMaxLayers; false when unchanged
+    bool setFilter(const std::vector<mediafilter::Layer>& layers);
 
 private:
     friend class VideoPlanesShader;
@@ -56,4 +59,6 @@ private:
     uint64_t serial_ = 0;      // bumped by setFrame
     uint64_t uploaded_ = 0;    // serial of the frame in the textures
     std::unique_ptr<VideoTextures> textures_;
+    std::vector<mediafilter::Layer> filter_;
+    std::unique_ptr<QSGTexture> noise_;   // the filter's blue-noise tile
 };

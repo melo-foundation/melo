@@ -121,11 +121,15 @@ MeloWindow {
         visible = true
         requestActivate()
     }
+    property bool settling: false
+    Timer { id: settleEnd; interval: 300; onTriggered: shelf.settling = false }
+    onVisibleChanged: if (visible) { settling = true; settleEnd.restart() }
     function fitHeight() {
         height = Math.max(minimumHeight, Math.round(chromeHeight + shelfBody.implicitHeight + pad + padB))
     }
     Connections {
-        target: shelf.visible ? shelfBody : null
+        // one size while open: the first layout only
+        target: shelf.visible && shelf.settling ? shelfBody : null
         function onImplicitHeightChanged() { shelf.fitHeight() }
     }
     Connections {

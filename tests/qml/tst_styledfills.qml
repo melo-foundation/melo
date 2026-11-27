@@ -334,6 +334,10 @@ Rectangle {
                                                   colours: ["#3060ff", "#ff6030"] }) })
         function test_a_kinds_own_option_changes_the_picture(data) {
             const o = data.opt, isF = Theme.isFilter(data.kind)
+            // an option for decoded pictures alone (dither's spread) has nothing to draw here
+            if (o.picturesOnly) skip(o.name + " acts on decoded pictures only")
+            // a smooth ramp has no edge for an edge option (dither's edges) to act on
+            if (o.needsEdges) skip(o.name + " acts on edges, and a ramp has none")
             fill.kind = isF ? "colour" : data.kind
             const at = (p) => {
                 if (isF) fill.layers = Theme.layersOf({ layers: [ramp, ({ source: data.kind, params: p })] })
@@ -431,8 +435,9 @@ Rectangle {
         function test_the_filters_data() {
             const grey = "#ff808080", red = "#ffff0000", dark = "#ff404040"
             return [
-                { tag: "posterize-2",  under: grey, kind: "posterize", p: { levels: 2 },  want: [255, 255, 255] },
-                { tag: "posterize-3",  under: grey, kind: "posterize", p: { levels: 3 },  want: [128, 128, 128] },
+                // bands of OKLab lightness, each at its middle: mid grey (L 0.6) to 0.75, then to 0.5
+                { tag: "posterize-2",  under: grey, kind: "posterize", p: { levels: 2 },  want: [174, 174, 174] },
+                { tag: "posterize-3",  under: grey, kind: "posterize", p: { levels: 3 },  want: [99, 99, 99] },
                 { tag: "threshold-lo", under: grey, kind: "threshold", p: { level: 0.4 }, want: [255, 255, 255] },
                 { tag: "threshold-hi", under: grey, kind: "threshold", p: { level: 0.6 }, want: [0, 0, 0] },
                 { tag: "invert",       under: grey, kind: "invert",    p: {},             want: [127, 127, 127] },
@@ -454,6 +459,52 @@ Rectangle {
             fill.layers = null
         }
 
+        // depth, each mode on a flat colour: the nearest of its colours, or each channel on its levels
+        function test_depth_data() {
+            const sky = "#ff6496c8", grey = "#ff808080", red = "#ffff0000"
+            return [
+                { tag: "1-bit",          under: grey, p: { mode: 0 },          want: [255, 255, 255] },
+                { tag: "1-bit dark",     under: "#ff5a5a5a", p: { mode: 0 },   want: [0, 0, 0] },
+                { tag: "CGA 1 high",     under: red,  p: { mode: 1 },          want: [255, 85, 255] },
+                { tag: "CGA 0 low",      under: "#ffc86400", p: { mode: 1, cga: 0 }, want: [170, 85, 0] },
+                { tag: "EGA",            under: red,  p: { mode: 2 },          want: [255, 85, 85] },
+                { tag: "EGA by RGB",     under: red,  p: { mode: 2, match: 2 }, want: [170, 0, 0] },
+                { tag: "EGA brown",      under: "#ffaa5500", p: { mode: 2 },   want: [170, 85, 0] },
+                { tag: "Mac 16",         under: red,  p: { mode: 3 },          want: [221, 8, 6] },
+                { tag: "3-3-2",          under: sky,  p: { mode: 4 },          want: [109, 146, 170] },
+                { tag: "web-safe",       under: sky,  p: { mode: 5 },          want: [102, 153, 204] },
+                { tag: "high colour 15", under: sky,  p: { mode: 6 },          want: [99, 148, 197] },
+                { tag: "high colour 16", under: sky,  p: { mode: 7 },          want: [99, 150, 197] },
+                { tag: "custom 1-2-8",   under: sky,  p: { mode: 8, r: 1, g: 2, b: 8 }, want: [0, 170, 200] }
+            ]
+        }
+        function test_depth(data) {
+            fill.mask = null
+            fill.layers = Theme.layersOf({ layers: [data.under, ({ source: "depth", params: data.p })] })
+            const img = shot(0)
+            const got = [img.red(160, 120), img.green(160, 120), img.blue(160, 120)]
+            for (let i = 0; i < 3; ++i)
+                verify(Math.abs(got[i] - data.want[i]) <= 1, JSON.stringify(data.p) + ": got " + got + ", expected " + data.want)
+            fill.layers = null
+        }
+        // a dither under a depth dithers to the depth's set: only its colours, and more than one
+        function test_a_dither_under_a_depth_takes_its_set() {
+            fill.mask = null
+            for (const [p, on] of [[({ mode: 1 }), (c) => ["0,0,0", "85,255,255", "255,85,255", "255,255,255"].indexOf(c.join(",")) >= 0],
+                                   [({ mode: 4 }), (c) => c.every((v, i) => { const n = i < 2 ? 7 : 3; return Math.abs(Math.round(Math.round(v * n / 255) * 255 / n) - v) <= 1 })]]) {
+                fill.layers = Theme.layersOf({ layers: ["#ff6496c8", ({ source: "dither", params: ({ size: 1, pattern: 0 }) }), ({ source: "depth", params: p })] })
+                const img = shot(0), seen = ({})
+                for (let y = 100; y < 140; ++y)
+                    for (let x = 140; x < 180; ++x) {
+                        const c = [img.red(x, y), img.green(x, y), img.blue(x, y)]
+                        verify(on(c), JSON.stringify(p) + ": " + c)
+                        seen[c.join(",")] = true
+                    }
+                verify(Object.keys(seen).length >= 2, JSON.stringify(p) + ": dithered, " + Object.keys(seen).length + " colours")
+            }
+            fill.layers = null
+        }
+
         // the two that make a PATTERN out of a flat colour rather than a value
         function test_dither_and_scanlines_make_a_pattern() {
             fill.mask = null
@@ -462,13 +513,23 @@ Rectangle {
             for (let y = 100; y < 140; ++y) for (let x = 140; x < 180; ++x) { lo = Math.min(lo, img.red(x, y)); hi = Math.max(hi, img.red(x, y)) }
             compare(lo, 0, "a dither of mid grey to two levels has black in it")
             compare(hi, 255, "and white")
-            // and keeps the tone: over whole tiles of the matrix, as many
-            // white as black for a mid grey, and a quarter white for a dark
-            // one, because the thresholds are centred
+            // and keeps the tone in the light it counts in: sRGB by default, where #808080 is
+            // half, so half white; linear, where it is a fifth of the light, a fifth white
             let white = 0
             for (let y = 104; y < 136; ++y) for (let x = 144; x < 176; ++x) if (img.red(x, y) > 127) ++white
+            verify(Math.abs(white - 1024 * 0.5) <= 60, "half of 1024 pixels white for mid grey in sRGB: " + white)
+            fill.layers = Theme.layersOf({ layers: ["#ff808080", ({ source: "dither", params: ({ size: 1, levels: 2, gamma: 1 }) })] })
+            img = shot(0); white = 0
+            for (let y = 104; y < 136; ++y) for (let x = 144; x < 176; ++x) if (img.red(x, y) > 127) ++white
+            verify(Math.abs(white - 1024 * 0.216) <= 60, "a fifth of 1024 pixels white for mid grey in linear light: " + white)
+            // in sRGB, unlifted, against Bayer: as many white as black for a mid grey, and a
+            // quarter white for a dark one, because the thresholds are centred
+            const flat = ({ size: 1, levels: 2, gamma: 0, contrast: 1, pattern: 0 })
+            fill.layers = Theme.layersOf({ layers: ["#ff808080", ({ source: "dither", params: flat })] })
+            img = shot(0); white = 0
+            for (let y = 104; y < 136; ++y) for (let x = 144; x < 176; ++x) if (img.red(x, y) > 127) ++white
             verify(Math.abs(white - 512) <= 40, "half of 1024 pixels white for mid grey: " + white)
-            fill.layers = Theme.layersOf({ layers: ["#ff404040", ({ source: "dither", params: ({ size: 1, levels: 2 }) })] })
+            fill.layers = Theme.layersOf({ layers: ["#ff404040", ({ source: "dither", params: flat })] })
             img = shot(0); white = 0
             for (let y = 104; y < 136; ++y) for (let x = 144; x < 176; ++x) if (img.red(x, y) > 127) ++white
             verify(Math.abs(white - 256) <= 40, "a quarter white for #404040: " + white)

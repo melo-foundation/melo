@@ -1,0 +1,32 @@
+QQuickText: inline images are positioned only on lines that still exist
+
+setupTextLayout() emits fontInfoChanged and implicit size changes in the middle
+of a layout. A binding on one of them that writes the same Text (a
+font.letterSpacing that follows fontInfo.pixelSize) lays the text out again from
+inside that call. When the inner layout elides a single line it clears the line
+list, and the outer call then positions inline images on line 0 of an empty
+layout: QTextLine::textStart() on a null engine. Any Text with extra data
+(lineHeight, padding) is affected, plain text included. New in 6.12 (6.11.2
+does not crash); repro in scripts/qt-patch-tests/inline-images-relayout.
+
+Written for melo by melo-foundation, 2026-11-18. Not upstream.
+
+diff --git a/src/quick/items/qquicktext.cpp b/src/quick/items/qquicktext.cpp
+index 511d275..f222d0a 100644
+--- a/src/quick/items/qquicktext.cpp
++++ b/src/quick/items/qquicktext.cpp
+@@ -1279,10 +1279,12 @@ QRectF QQuickTextPrivate::setupTextLayout(qreal *const baseline)
+     // When eliding, the last visible line comes from the elide layout.
+     if (extra.isAllocated()) {
+         extra->visibleImgTags.clear();
+-        const int mainLineCount = elide ? visibleCount - 1 : visibleCount;
++        // A signal emitted above (fontInfoChanged, implicitWidthChanged) can run a binding that
++        // lays this text out again from inside this call, leaving fewer lines than counted here.
++        const int mainLineCount = qMin(elide ? visibleCount - 1 : visibleCount, layout.lineCount());
+         for (int i = 0; i < mainLineCount; ++i)
+             positionInlineImages(layout.lineAt(i), layout.formats());
+-        if (elideLayout)
++        if (elideLayout && elideLayout->lineCount() > 0)
+             positionInlineImages(elideLayout->lineAt(0), elideLayout->formats());
+     }
+ 

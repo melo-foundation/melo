@@ -13,6 +13,9 @@ Item {
     property real fontSize: 12
     // on, in brackets (a choice among words); as wide as the bracketed word either way
     property bool bracket: false
+    // under the pointer, and the role it sits on (for Theme.wordHover "invert")
+    property bool hovered: false
+    property string ground: "window"
     readonly property string shownWord: bracket && active ? "[" + word + "]" : word
     // the air each side of the word, inside its hit box
     property real pad: Theme.gap(3)
@@ -27,6 +30,7 @@ Item {
         font { pixelSize: txt.font.pixelSize; family: txt.font.family; letterSpacing: txt.font.letterSpacing
                capitalization: txt.font.capitalization; weight: Theme.weightBold }
     }
+    WordPlate { word: txt; on: key.hovered && !key.active; ground: key.ground }
     InkText {
         id: txt
         anchors.centerIn: parent

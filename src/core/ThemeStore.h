@@ -407,6 +407,10 @@ public:
     Q_INVOKABLE QVariantMap tintRef(const QString& id, const QString& colour) const;
     // what a place on a tint draws now
     Q_INVOKABLE QString tintColour(const QVariantMap& ref, double alpha = 1) const;
+    // a tint ref resolved against one saved theme's own tints (for off-screen preview baking)
+    QString tintColourOf(const QString& themeId, const QVariantMap& ref, double alpha = 1) const;
+    // a colour as drawn: under the All colours shift shown now (a preview's included)
+    Q_INVOKABLE QString drawnColour(const QString& colour) const;
     Q_INVOKABLE void renameTint(const QString& id, const QString& name);
     Q_INVOKABLE void deleteTint(const QString& id);
     Q_INVOKABLE QVariantMap scopeTints(const QString& scope) const;

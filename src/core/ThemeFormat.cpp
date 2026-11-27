@@ -64,7 +64,7 @@ QJsonObject normalisedBuiltIn(const QJsonObject& in, QStringList* problems) {
     QStringList bad;
     if (t.contains(QLatin1String("layouts"))) bad << QStringLiteral("layouts: retired");
     const QJsonObject s = t.value(QLatin1String("settings")).toObject();
-    for (const char* k : {"windowOverBackground", "opacityScale", "glassBlur", "centreScrub", "visualizerBg"})
+    for (const char* k : {"windowOverBackground", "opacityScale", "glassBlur", "centreScrub", "visualizerBg", "artTone", "artDark", "artLight"})
         if (s.contains(QLatin1String(k))) bad << QStringLiteral("settings.%1: retired").arg(QLatin1String(k));
     QSet<QString> app;
     for (const char* k : kSizeKeys) app.insert(QLatin1String(k));
@@ -79,10 +79,71 @@ QJsonObject normalisedBuiltIn(const QJsonObject& in, QStringList* problems) {
     return t;
 }
 
+// A preset entry's `set` as today's: an artTone pointer sets the media filter it reads as;
+// artDark and artLight set the tint layer's ends.
+QJsonObject migratePresetSet(const QJsonObject& set) {
+    QJsonObject out;
+    for (auto it = set.begin(); it != set.end(); ++it) {
+        if (it.key() == QLatin1String("/settings/artTone"))
+            out[QStringLiteral("/settings/mediaFilter")] = mediaFilterFromArtTone(it.value().toString(), set.value(QStringLiteral("/settings/artDark")),
+                                                                                set.value(QStringLiteral("/settings/artLight")));
+        else if (it.key() == QLatin1String("/settings/artDark") || it.key() == QLatin1String("/settings/artLight")) {
+            if (set.contains(QStringLiteral("/settings/artTone"))) continue;
+            out[QStringLiteral("/settings/mediaFilter/layers/0/params/") + (it.key().endsWith(QLatin1String("Dark")) ? "dark" : "light")] = it.value();
+        } else out[it.key()] = it.value();
+    }
+    return out;
+}
+
+QJsonObject migratePresets(QJsonObject presets) {
+    auto fixEntries = [](QJsonArray list) {
+        for (int i = 0; i < list.size(); ++i) {
+            QJsonObject e = list[i].toObject();
+            if (e.contains(QStringLiteral("set"))) e[QStringLiteral("set")] = migratePresetSet(e.value(QStringLiteral("set")).toObject());
+            list[i] = e;
+        }
+        return list;
+    };
+    QJsonArray colours = presets.value(QStringLiteral("colours")).toArray();
+    for (int i = 0; i < colours.size(); ++i) {
+        QJsonObject c = colours[i].toObject();
+        if (c.contains(QStringLiteral("advanced"))) c[QStringLiteral("advanced")] = fixEntries(c.value(QStringLiteral("advanced")).toArray());
+        colours[i] = c;
+    }
+    if (presets.contains(QStringLiteral("colours"))) presets[QStringLiteral("colours")] = colours;
+    QJsonArray options = presets.value(QStringLiteral("options")).toArray();
+    for (int i = 0; i < options.size(); ++i) {
+        QJsonObject o = options[i].toObject();
+        if (o.contains(QStringLiteral("values"))) o[QStringLiteral("values")] = fixEntries(o.value(QStringLiteral("values")).toArray());
+        options[i] = o;
+    }
+    if (presets.contains(QStringLiteral("options"))) presets[QStringLiteral("options")] = options;
+    return presets;
+}
+
 QJsonValue menuBlurValue(const QJsonValue& v) {
     return v.isString() ? QJsonValue(v.toString() == QLatin1String("on")) : v;
 }
+QJsonValue mediaFilterFromArtTone(const QString& tone, const QJsonValue& dark, const QJsonValue& light) {
+    if (tone == QLatin1String("grey"))
+        return QJsonObject{{"layers", QJsonArray{QJsonObject{{"source", "grey"}}}}};
+    if (tone == QLatin1String("tint"))
+        return QJsonObject{{"layers", QJsonArray{QJsonObject{{"source", "tint"}, {"params", QJsonObject{
+            {"dark", dark.isString() ? dark : QJsonValue("text")}, {"light", light.isString() ? light : QJsonValue("window")}}}}}}};
+    return QJsonObject{{"layers", QJsonArray{}}};
+}
+
 QJsonObject migrateSettings(const QJsonObject& settings, const QStringList& partKeys) {
+    // artTone, artDark and artLight: the media filter's one grey or tint layer
+    const QString tone = QStringLiteral("artTone"), dk = QStringLiteral("artDark"), lt = QStringLiteral("artLight");
+    if (settings.contains(tone) || settings.contains(dk) || settings.contains(lt)) {
+        QJsonObject out = settings;
+        const QString t = settings.value(tone).toString();
+        if (!out.contains(QStringLiteral("mediaFilter")) && (t == QLatin1String("grey") || t == QLatin1String("tint")))
+            out[QStringLiteral("mediaFilter")] = mediaFilterFromArtTone(t, settings.value(dk), settings.value(lt));
+        out.remove(tone); out.remove(dk); out.remove(lt);
+        return migrateSettings(out, partKeys);
+    }
     const QString old = QStringLiteral("visualizerBg"), mode = QStringLiteral("visualizerOpacityMode");
     const QString menu = QStringLiteral("menuBlur");
     if (settings.value(menu).isString()) {

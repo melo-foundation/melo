@@ -609,24 +609,33 @@ HostedView {
     Item {
         id: toolbarBox
         objectName: "pageHeader"
+        // its rules over the content's top cells, which share them
+        z: view.ruled ? 1 : 0
         width: parent.width
-        height: view.titleH + Theme.pageHeaderAir + toolbar.height + Theme.pageHeaderAir
+        height: view.ruled ? view.titleH + toolbar.height
+              : view.titleH + Theme.pageHeaderAir + toolbar.height + Theme.pageHeaderAir
     }
-    // `homeTitle`: the page's name over its tool row, built only while the theme asks
-    // the title and the air round it, above the tool row's own air
-    readonly property real titleH: homeTitle.item ? Theme.pageHeaderAir + homeTitle.lineH + Theme.pageHeaderAir : 0
+    // headerGrid: the title and the tool row are rows of the window's grid, their cells
+    // butting the frame and sharing one rule with the tabs above and each other
+    readonly property bool ruled: Theme.headerGrid
+    readonly property real rule: Theme.gridRule
+    // `pageTitle`: the page's name over its tool row, built only while the theme asks
+    // the title and the air round it, above the tool row's own air; in the grid, its rule over it
+    readonly property real titleH: homeTitle.item ? (ruled ? rule : 0) + Theme.pageHeaderAir + homeTitle.lineH + Theme.pageHeaderAir : 0
     Loader {
         id: homeTitle
         parent: toolbarBox
-        active: Theme.homeTitle
+        active: Theme.pageTitle
         // one line of text keeps its font's height whatever its line height says: a `line`
         // below it trims the air above and below the words evenly
         readonly property Text words: item as Text
         readonly property real lineH: !words ? 0 : words.lineHeightMode === Text.FixedHeight ? Math.min(words.lineHeight, words.height) : words.height
-        x: Theme.inset("pageHeader", "left")
-        y: Theme.pageHeaderAir - (words ? Math.round((words.height - lineH) / 2) : 0)
+        x: Theme.inset("pageHeader", "left") + (view.ruled ? view.rule : 0)
+        y: (view.ruled ? view.rule : 0) + Theme.pageHeaderAir - (words ? Math.round((words.height - lineH) / 2) : 0)
         sourceComponent: InkText {
             objectName: "homeTitle"
+            // drawn by the font engine: a distance-field glyph this large shifts a few steps from run to run
+            renderType: Text.NativeRendering
             text: qsTr("Home")
             ink: "text"
             step: Theme.typeOn ? "pageTitle@20" : ""
@@ -637,20 +646,24 @@ HostedView {
     Loader {
         parent: toolbarBox
         anchors.fill: parent
-        active: Theme.pageHeaderRule > 0
+        active: Theme.pageHeaderRule > 0 || view.ruled
         visible: active   // an empty one over the row would take its picks
         sourceComponent: Item {
             objectName: "pageHeaderRules"
-            readonly property real w: Theme.pageHeaderRule
+            readonly property real w: view.ruled ? view.rule : Theme.pageHeaderRule
             readonly property color c: Theme.roleColour(Theme.scoped("border", toolbarBox))
+            // in the grid each box runs under the frame at the sides: the frame is its rule there
+            readonly property real out: view.ruled ? w : 0
             Rectangle {
                 visible: view.titleH > 0
-                width: parent.width; height: view.titleH
+                x: -parent.out
+                width: parent.width + 2 * parent.out; height: view.titleH + (view.ruled ? parent.w : 0)
                 color: "transparent"; border.width: parent.w; border.color: parent.c
             }
             Rectangle {
-                y: view.titleH > 0 ? view.titleH - parent.w : 0
-                width: parent.width; height: parent.height - y
+                x: -parent.out
+                y: view.titleH > 0 && !view.ruled ? view.titleH - parent.w : view.titleH
+                width: parent.width + 2 * parent.out; height: parent.height - y
                 color: "transparent"; border.width: parent.w; border.color: parent.c
             }
         }
@@ -663,28 +676,32 @@ HostedView {
         readonly property int availW: Math.max(0, view.width - Theme.inset("pageHeader", "left")
                                                             - Theme.inset("pageHeader", "right"))
         readonly property int colW: view.layout === "grid" ? availW : GridUi.listW(availW)
-        y: view.titleH + Theme.pageHeaderAir
-        x: Theme.inset("pageHeader", "left") + Math.round((availW - colW) / 2)
-        width: colW
+        // in the grid: the row's cells, from its top rule to its bottom one
+        readonly property real cellH: Theme.ctl(26) + 2 * view.rule
+        y: view.ruled ? view.titleH : view.titleH + Theme.pageHeaderAir
+        x: view.ruled ? 0 : Theme.inset("pageHeader", "left") + Math.round((availW - colW) / 2)
+        width: view.ruled ? view.width : colW
         // its tallest control; the chips' height held while they load, so the row never jumps
-        height: Math.max(refreshBtn.height, chipBar.height, layoutTgl.height)
+        height: view.ruled ? cellH : Math.max(refreshBtn.height, chipBar.height, layoutTgl.height)
 
         RefreshKey {
             id: refreshBtn
             themeScope: "home.refresh"
             name: ""
             anchors.verticalCenter: parent.verticalCenter
+            x: view.ruled ? -view.rule : 0
+            cellH: view.ruled ? toolbar.cellH : 0
             onClicked: view.refresh()
         }
 
         Flickable {   // chip bar: horizontal drag-scroll with momentum
             id: chipBar
             anchors.left: refreshBtn.right
-            anchors.leftMargin: Theme.gap(8)
+            anchors.leftMargin: view.ruled && Theme.chipSeparator === "none" ? -view.rule : Theme.gap(8)
             anchors.right: layoutTgl.left
-            anchors.rightMargin: Theme.gap(8)
+            anchors.rightMargin: view.ruled && Theme.chipSeparator === "none" ? -view.rule : Theme.gap(8)
             anchors.verticalCenter: parent.verticalCenter
-            height: 26
+            height: view.ruled ? toolbar.cellH : 26
             visible: chipModel.count > 0
             contentWidth: chipRow.width
             flickableDirection: Flickable.HorizontalFlick
@@ -692,10 +709,11 @@ HostedView {
 
             readonly property bool fadeLeft: contentX > 2
             readonly property bool fadeRight: contentX < contentWidth - width - 2
-            layer.enabled: fadeLeft || fadeRight
+            // Theme.overflowEdge: "cut" clips hard with a rule, the others mask the edge
+            layer.enabled: (fadeLeft || fadeRight) && !Theme.overflowCut
             // OpacityMask, not MultiEffect: MultiEffect's mask is an alpha threshold (at
             // maskThresholdMin 0 nothing is cut), while OpacityMask multiplies by alpha.
-            layer.effect: OpacityMask { maskSource: chipMask }
+            layer.effect: OpacityMask { maskSource: Theme.overflowDither ? chipDither : chipMask }
             SegmentTrack { strip: chipRow; style: Theme.chips; separator: Theme.chipSeparator
                            readonly property string themeScope: "home.chipTrack"
                            readonly property string themeLabel: "Chip track" }
@@ -703,7 +721,7 @@ HostedView {
                 id: chipRow
                 readonly property string themeScope: "home.chips"
                 readonly property string themeLabel: "Chips"
-                spacing: Theme.chips === "segment" ? 0 : Theme.chipGap(Theme.gap(6))
+                spacing: Theme.chips === "segment" ? 0 : view.ruled && Theme.chipSeparator === "none" ? -view.rule : Theme.chipGap(Theme.gap(6))
                 Repeater {
                     model: chipModel
                     SelectTab {
@@ -723,7 +741,7 @@ HostedView {
                         fontSize: 11
                         width: placeholder ? phW : implicitWidth
                         Behavior on width { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
-                        height: 26
+                        height: chipBar.height
                         textOpacity: placeholder ? 0 : 1
                         Behavior on textOpacity { NumberAnimation { duration: 180 } }
                         Skeleton {
@@ -769,11 +787,51 @@ HostedView {
             }
         }
 
+        // `overflowEdge` "dither": the same band as the fade, its alpha an ordered (Bayer 4x4)
+        // pattern of whole pixels, so the chips break up into the ground with no soft alpha
+        Canvas {
+            id: chipDither
+            width: chipBar.width
+            height: chipBar.height
+            visible: false
+            readonly property bool on: Theme.overflowDither
+            readonly property real band: Math.min(chipMask.edge * width, 12)
+            onWidthChanged: if (on) requestPaint()
+            onHeightChanged: if (on) requestPaint()
+            onOnChanged: if (on) requestPaint()
+            Connections { target: chipBar; function onFadeLeftChanged() { chipDither.requestPaint() }
+                                           function onFadeRightChanged() { chipDither.requestPaint() } }
+            onPaint: {
+                const ctx = getContext("2d")
+                ctx.reset()
+                ctx.fillStyle = "#ffffff"
+                const b = Math.max(1, Math.round(band)), w = Math.round(width), h = Math.round(height)
+                ctx.fillRect(b, 0, Math.max(0, w - 2 * b), h)
+                const bayer = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5]
+                for (let x = 0; x < b; x++) {
+                    // how much of the column stays, 0 at the very edge to 1 at the band's end
+                    const keep = (x + 0.5) / b
+                    for (let y = 0; y < h; y++) {
+                        const t = (bayer[(y % 4) * 4 + (x % 4)] + 0.5) / 16
+                        if (!chipBar.fadeLeft || keep > t) ctx.fillRect(x, y, 1, 1)
+                        if (!chipBar.fadeRight || keep > t) ctx.fillRect(w - 1 - x, y, 1, 1)
+                    }
+                }
+            }
+        }
+        // `overflowEdge` "cut": a hard edge, a 1 px rule where the chips are clipped
+        Rectangle { visible: Theme.overflowCut && chipBar.visible && chipBar.fadeLeft; x: chipBar.x; y: chipBar.y
+                    width: 1; height: chipBar.height; color: Theme.border }
+        Rectangle { visible: Theme.overflowCut && chipBar.visible && chipBar.fadeRight; x: chipBar.x + chipBar.width - 1; y: chipBar.y
+                    width: 1; height: chipBar.height; color: Theme.border }
+
         LayoutToggle {
             id: layoutTgl
             themeScope: "home.layout"
             anchors.right: parent.right
+            anchors.rightMargin: view.ruled ? -view.rule : 0
             anchors.verticalCenter: parent.verticalCenter
+            cellH: view.ruled ? toolbar.cellH : 0
             layout: view.layout
             onChanged_: (mode) => view.changeLayout(mode)
         }
@@ -804,10 +862,11 @@ HostedView {
         QQC.ScrollBar.vertical: recListBar
         anchors.top: toolbarBox.bottom
         anchors.bottom: parent.bottom
-        anchors.bottomMargin: GridUi.padBottom
+        anchors.bottomMargin: view.ruled ? 0 : GridUi.padBottom
         // held to a column and centred; the view carries the wheel handler
-        width: GridUi.listW(Math.max(0, parent.width - GridUi.padX))
-        x: Math.round((parent.width - width) / 2)
+        // in the grid: from under the frame to the scrollbar's column
+        width: view.ruled ? parent.width + view.rule : GridUi.listW(Math.max(0, parent.width - GridUi.padX))
+        x: view.ruled ? -view.rule : Math.round((parent.width - width) / 2)
         visible: !view.ytMusic && view.layout !== "grid"
         // the layout's other view holds no delegates: it would build and keep a screenful unseen
         model: !view.ytMusic && view.layout !== "grid" ? recModel : null
@@ -971,6 +1030,14 @@ HostedView {
             }
         }
     }
+    // in the grid: the scrollbar's column ruled off from the rows
+    Rectangle {
+        visible: view.ruled && (recList.visible || recGrid.visible)
+        x: parent.width - Theme.mainScrollGutter - view.rule
+        y: toolbarBox.y + toolbarBox.height - view.rule
+        width: view.rule; height: Math.max(0, parent.height - y)
+        color: Theme.roleColour(Theme.scoped("border", view))
+    }
     MScrollBar { id: recListBar; scroller: recList; mainWindow: true
                  readonly property string themeScope: "home.listScrollbar"
                  readonly property string themeLabel: "Home scrollbar" }
@@ -994,13 +1061,16 @@ HostedView {
         onOriginYChanged: toTop()
         onContentHeightChanged: toTop()
         anchors.top: toolbarBox.bottom
+        // in the grid the cards' top rules are the tool row's, their left the frame's
+        anchors.topMargin: view.ruled ? -view.rule : 0
         anchors.bottom: parent.bottom
-        anchors.bottomMargin: GridUi.padBottom
+        anchors.bottomMargin: view.ruled ? 0 : GridUi.padBottom
         // left-pinned, not centred — see LibraryView's grid (centring shimmied
         // the whole grid by ±cols/2 px per resize step)
         anchors.left: parent.left
-        anchors.leftMargin: GridUi.padLeft
-        readonly property int availW: parent.width - GridUi.padX - Theme.mainScrollGutter
+        anchors.leftMargin: view.ruled ? -view.rule : GridUi.padLeft
+        readonly property int availW: view.ruled ? parent.width + view.rule - Theme.mainScrollGutter
+                                                : parent.width - GridUi.padX - Theme.mainScrollGutter
         readonly property int cols: GridUi.colsFor(availW, GridUi.growth)
         cellWidth: GridUi.cellWFor(availW, GridUi.growth)
         readonly property int slack: GridUi.slackOf(availW, cols, cellWidth)

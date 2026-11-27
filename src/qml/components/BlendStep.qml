@@ -19,6 +19,9 @@ ShaderEffect {
     property vector4d msk: Qt.vector4d(0, 3, 0, 0)
     property vector4d par2: Qt.vector4d(0, 0, 0, 0)
     property vector4d par3: Qt.vector4d(0, 0, 0, 0)
+    property vector4d par4: Qt.vector4d(0, 0, 0, 0)   // and eight more, for a kind with that many
+    property vector4d par5: Qt.vector4d(0, 0, 0, 0)
+    property vector4d par6: Qt.vector4d(0, 0, 0, 0)
     // device px per px, and the item's scale on screen: the pixelate and dither grid
     property vector4d scr: Qt.vector4d(1, 1, 0, 0)
 
@@ -28,6 +31,9 @@ ShaderEffect {
     property variant aboveTex: above ? above : blank
     property variant mask: maskItem ? maskItem : blank
     property variant shapeMap: field ? field : blank
+    // the dither and posterize thresholds' blue-noise tile
+    property variant noiseTex: noise
+    Image { id: noise; visible: false; source: "bluenoise64.png"; smooth: false }
     property vector4d par: Qt.vector4d(mode, below ? 1 : 0, amount, filter)
     property vector4d geo: Qt.vector4d(Math.max(1, width), Math.max(1, height), maskItem ? 1 : 0, 0)
 }

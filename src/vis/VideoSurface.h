@@ -1,6 +1,7 @@
 #pragma once
 #include "MeloEngineOnly.h"
 #include "VideoFrameSource.h"
+#include "MediaFilter.h"
 #include <QDeadlineTimer>
 #include <QList>
 #include <QQuickItem>
@@ -17,6 +18,8 @@ class VideoSurface : public QQuickItem {
     Q_PROPERTY(QString fit READ fit WRITE setFit NOTIFY fitChanged)   // "fill", "fit" or "stretch"
     Q_PROPERTY(qreal fillMix READ fillMix WRITE setFillMix NOTIFY fillMixChanged)   // 0 = the fit setting, 1 = fill
     Q_PROPERTY(QRectF contentRect READ contentRect NOTIFY contentRectChanged)   // the drawn picture
+    // the theme's media filter for video, Theme.mediaCode("video"); drawn with planes only
+    Q_PROPERTY(QString filter READ filter WRITE setFilter NOTIFY filterChanged)
 public:
     VideoSurface();
     ~VideoSurface() override;
@@ -42,6 +45,8 @@ public:
     qreal fillMix() const { return fillMix_; }
     void setFillMix(qreal mix);
     QRectF contentRect() const { return contentRect_; }
+    QString filter() const { return filter_; }
+    void setFilter(const QString& code);
     // The playing frame at its own size, as a PNG in Pictures/melo named after
     // `name` and its place; the file's path, or "" with no frame
     Q_INVOKABLE QString snapshot(const QString& name) const;
@@ -53,6 +58,7 @@ signals:
     void fitChanged();
     void fillMixChanged();
     void contentRectChanged();
+    void filterChanged();
 
 protected:
     QSGNode* updatePaintNode(QSGNode* old, UpdatePaintNodeData*) override;
@@ -75,6 +81,8 @@ private:
     QString fit_ = QStringLiteral("fill");
     qreal fillMix_ = 0;
     QRectF contentRect_;
+    QString filter_;
+    std::vector<mediafilter::Layer> filterLayers_;
     void setContentRect(const QRectF& r);
     VideoView view_;          // what the last paint drew
     VideoView pending_;       // what the tick fetched for the next paint

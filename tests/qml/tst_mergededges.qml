@@ -4,8 +4,8 @@ import "../../src/qml"
 import "../../src/qml/components"
 import "../../src/qml/views"
 
-// cardGap, edgeMerge, artTone and homeTitle: unset, every grid, strip and picture is as before;
-// set, cards and strips overlap by their ::edge width and pictures go through the grey decode.
+// cardGap, edgeMerge, mediaFilter and pageTitle: unset, every grid, strip and picture is as before;
+// set, cards and strips overlap by their ::edge width and pictures go through the filtered decode.
 // Run: QML_IMPORT_PATH=tests/qml/stubs QT_QPA_PLATFORM=offscreen qmltestrunner -input tests/qml/tst_mergededges.qml
 // ctest: melo stubs
 Item {
@@ -26,7 +26,8 @@ Item {
         function initTestCase() { Theme.held = true; pBefore = Object.assign({}, Theme.p) }
         function cleanupTestCase() { cleanup(); Theme.held = false }
         function cleanup() {
-            for (const k of ["cardGap", "edgeMerge", "artTone", "homeTitle", "badgePlace", "chipSeparator", "artDark", "artLight"]) delete Theme.ts[k]
+            for (const k of ["cardGap", "edgeMerge", "artTone", "pageTitle", "badgePlace", "chipSeparator", "artDark", "artLight",
+                             "mediaFilter", "mediaFilterArt", "mediaFilterChannels", "mediaFilterVideo", "mediaFilterVisualizer"]) delete Theme.ts[k]
             Theme.tsChanged()
             for (const k in Theme.p) delete Theme.p[k]
             Object.assign(Theme.p, pBefore)
@@ -48,7 +49,7 @@ Item {
             edges(3)
             compare(Theme.stripGap(0, "tabFace"), 0, "no merge without edgeMerge")
             compare(Theme.chipGap(6), 6)
-            compare(Theme.homeTitle, false)
+            compare(Theme.pageTitle, false)
             compare(GridUi.art("http://a/b.jpg"), "image://thumb/http://a/b.jpg")
             compare(GridUi.art("file:///a.jpg"), "file:///a.jpg")
             compare(GridUi.tone("http://a/b.jpg"), "http://a/b.jpg")
@@ -82,25 +83,62 @@ Item {
             set("chipSeparator", "/")
             compare(Theme.chipGap(6), 6, "a separator keeps the chips apart")
         }
-        function test_grey_art_goes_through_the_grey_decode() {
-            set("artTone", "grey")
-            compare(GridUi.art("http://a/b.jpg"), "image://thumb/grey:http://a/b.jpg")
-            compare(GridUi.art("file:///a.jpg"), "image://thumb/grey:file:///a.jpg")
-            compare(GridUi.tone("http://a/b.jpg"), "image://thumb/grey:http://a/b.jpg")
+        function test_grey_art_goes_through_the_filtered_decode() {
+            set("mediaFilter", { layers: [{ source: "grey" }] })
+            const code = Theme.mediaArtCode
+            compare(code, "5:1:0:0:0:0:0:0:0:0")
+            compare(GridUi.art("http://a/b.jpg"), "image://thumb/mf/" + code + "/http://a/b.jpg")
+            compare(GridUi.art("file:///a.jpg"), "image://thumb/mf/" + code + "/file:///a.jpg")
+            compare(GridUi.tone("http://a/b.jpg"), "image://thumb/mf/" + code + "/http://a/b.jpg")
             compare(GridUi.art(""), "")
-            set("artTone", "colour")
+            set("mediaFilter", { layers: [] })
             compare(GridUi.art("http://a/b.jpg"), "image://thumb/http://a/b.jpg")
+            compare(GridUi.tone("http://a/b.jpg"), "http://a/b.jpg")
         }
         // tint: the lightness between two roles, the darker first, both in the url the cache keys on
-        function test_tint_art_carries_its_two_colours() {
+        function test_tint_carries_its_two_colours() {
+            set("mediaFilter", { layers: [{ source: "tint", params: { dark: "window", light: "text" } }] })
+            const f = Theme.mediaArtCode.split(":").map(Number)
+            compare(f[0], 12)
+            verify(f[2] + f[3] + f[4] <= f[6] + f[7] + f[8], "the darker end first: " + Theme.mediaArtCode)
+        }
+        // a tint's two roles are in its entry code: two tints, two codes, and each reads back
+        function test_a_tints_code_carries_its_roles() {
+            const tint = (d, l) => ({ layers: ["#1a1a1a", { source: "tint", params: { dark: d, light: l } }] })
+            const a = Theme.entryToCode(tint("text", "window")), b = Theme.entryToCode(tint("accent", "page"))
+            verify(a !== b, a + " / " + b)
+            verify(a.endsWith("f0ck20003"), a)
+            const back = Theme.layersOf(Theme.codeToEntry(b))[1]
+            compare(back.source, "tint")
+            compare(Theme.tintEnds(back.params)[0].toString(), Theme.tintEnds({ dark: "accent", light: "page" })[0].toString())
+            const p = Theme.codeToEntry(b).layers[1].params
+            compare(p.dark, "accent"); compare(p.light, "page")
+        }
+        // an older artTone reads as its one layer
+        function test_art_tone_reads_as_a_layer() {
+            set("artTone", "grey")
+            compare(Theme.mediaArtCode, "5:1:0:0:0:0:0:0:0:0")
             set("artTone", "tint")
-            const code = Theme.artTintCode
-            verify(/^[0-9a-f]{6}-[0-9a-f]{6}$/.test(code), code)
-            compare(GridUi.art("http://a/b.jpg"), "image://thumb/tint:" + code + ":http://a/b.jpg")
-            compare(GridUi.tone("file:///a.jpg"), "image://thumb/tint:" + code + ":file:///a.jpg")
-            const lum = (h) => parseInt(h.slice(0, 2), 16) + parseInt(h.slice(2, 4), 16) + parseInt(h.slice(4, 6), 16)
-            verify(lum(code.slice(0, 6)) <= lum(code.slice(7)), "the darker end first: " + code)
+            compare(Theme.mediaArtCode.split(":")[0], "12")
             set("artTone", "colour")
+            compare(Theme.mediaArtCode, "")
+        }
+        // `on` picks the targets; a target's own stack replaces the shared one; only filters count
+        function test_targets_take_the_shared_stack_or_their_own() {
+            set("mediaFilter", { layers: [{ source: "grey" }, "#ff0000", { source: "invert", opacity: 0.5 }] })
+            compare(Theme.mediaLayers("art").length, 2, "a colour is not a filter")
+            compare(Theme.mediaChannelsCode, Theme.mediaArtCode)
+            compare(Theme.mediaVideoCode, Theme.mediaArtCode)
+            compare(Theme.mediaVisualizerCode, Theme.mediaArtCode, "the visualizer is a default target")
+            compare(Theme.mediaArtCode.split(";")[1].split(":").slice(0, 2).join(":"), "4:0.5")
+            set("mediaFilter", { layers: [{ source: "grey" }], on: ["video"] })
+            compare(Theme.mediaArtCode, "")
+            compare(Theme.mediaVideoCode, "5:1:0:0:0:0:0:0:0:0")
+            set("mediaFilterArt", { layers: [{ source: "pixelate", params: { size: 12 } }] })
+            compare(Theme.mediaArtCode.split(":").slice(0, 3).join(":"), "1:1:12")
+            set("mediaFilterVideo", { layers: [] })
+            compare(Theme.mediaVideoCode, "", "an empty own stack is none")
+            compare(GridUi.channel("//yt3.ggpht.com/a"), "image://thumb/https://yt3.ggpht.com/a")
         }
         // badgePlace: the duration badge in the picture's bottom left corner; unset, the right
         function test_the_badge_takes_its_corner() {
@@ -125,7 +163,7 @@ Item {
         function test_a_card_costs_the_same() {
             edges(3)
             const n = items(tile)
-            set("cardGap", 0); set("edgeMerge", true); set("artTone", "grey")
+            set("cardGap", 0); set("edgeMerge", true); set("mediaFilter", { layers: [{ source: "grey" }] })
             compare(items(tile), n)
         }
     }

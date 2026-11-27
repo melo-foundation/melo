@@ -172,15 +172,51 @@ HostedView {
         }
     }
 
+    // headerGrid: the title, the head and chip rows and the channel pane are cells of the
+    // window's grid, sharing its rules
+    readonly property bool ruled: Theme.headerGrid
+    readonly property real rule: Theme.gridRule
+    readonly property real cellH: Theme.ctl(26) + 2 * rule
+    readonly property color ruleColour: Theme.roleColour(Theme.scoped("border", view))
+    // pageTitle: the page's name in a box over both panes
+    PageTitleBox {
+        id: subsTitle
+        readonly property string themeScope: "subs.pageTitle"
+        readonly property string themeLabel: "Page title"
+        visible: Theme.pageTitle
+        z: 1
+        width: parent.width
+        text: qsTr("Subscriptions")
+        count: view.subs && view.subs.count > 0 ? view.subs.count + (view.subs.count === 1 ? " channel" : " channels") : ""
+    }
+    readonly property real titleH: Theme.pageTitle ? subsTitle.height : 0
+    // a push button, in the grid a cell from rule to rule
+    component CellKey: PushButton {
+        height: view.ruled ? view.cellH : implicitHeight
+        radius: view.ruled ? 0 : (Theme.radii.button < 0 ? height / 2 : Theme.radii.button)
+        borderWidth: view.ruled ? view.rule : link ? 0 : primary ? (primaryEdge.length > 0 ? 1 : 0) : 1
+        pad: view.ruled ? 28 : 16
+    }
+    // the rule between the channel pane and the feed
+    Rectangle {
+        visible: view.ruled && pane.visible
+        z: 1
+        x: pane.x + pane.width
+        y: view.titleH
+        width: view.rule; height: Math.max(0, parent.height - y)
+        color: view.ruleColour
+    }
+
     // ---------- left pane ----------
     Item {
         id: pane
         visible: !view.narrow
         width: view.paneW
         anchors.top: parent.top
+        anchors.topMargin: view.titleH + (view.ruled ? view.rule : 0)
         anchors.bottom: parent.bottom
         anchors.left: parent.left
-        anchors.leftMargin: Theme.inset("pageHeader", "left")
+        anchors.leftMargin: view.ruled ? 0 : Theme.inset("pageHeader", "left")
 
         ListView {
             id: side
@@ -311,7 +347,7 @@ HostedView {
                     Image {
                         id: avImg
                         anchors.fill: parent
-                        source: srow.chan ? GridUi.art(srow.model.avatar) : ""
+                        source: srow.chan ? GridUi.channel(srow.model.avatar) : ""
                         sourceSize: Qt.size(64, 64)
                         fillMode: Image.PreserveAspectCrop
                         asynchronous: true
@@ -403,18 +439,20 @@ HostedView {
         }
         MScrollBar { readonly property string themeScope: "subs.sidebarScrollbar"; readonly property string themeLabel: "Channels scrollbar"; id: sideBar; scroller: side; mainWindow: true }
 
+        // in the grid: cells across the pane's foot, from the frame to the pane's rule
         Column {
             id: paneFoot
             anchors.bottom: parent.bottom
-            anchors.bottomMargin: GridUi.padBottom
-            width: parent.width - Theme.mainScrollGutter
-            spacing: Theme.gap(4)
-            PushButton { readonly property string themeScope: "subs.addChannel"; objectName: "addChannel"; width: parent.width; label: "Add channel"; onClicked: addPanel.open() }
+            anchors.bottomMargin: view.ruled ? -view.rule : GridUi.padBottom
+            x: view.ruled ? -view.rule : 0
+            width: view.ruled ? parent.width + 2 * view.rule : parent.width - Theme.mainScrollGutter
+            spacing: view.ruled ? -view.rule : Theme.gap(4)
+            CellKey { readonly property string themeScope: "subs.addChannel"; objectName: "addChannel"; width: parent.width; label: "Add channel"; onClicked: addPanel.open() }
             Row {
                 width: parent.width
-                spacing: Theme.gap(4)
-                PushButton { readonly property string themeScope: "subs.import"; width: (parent.width - parent.spacing) / 2; label: "Import…"; onClicked: view.importList() }
-                PushButton { readonly property string themeScope: "subs.export"; width: (parent.width - parent.spacing) / 2; label: "Export…"
+                spacing: view.ruled ? -view.rule : Theme.gap(4)
+                CellKey { readonly property string themeScope: "subs.import"; width: (parent.width - parent.spacing) / 2; label: "Import…"; onClicked: view.importList() }
+                CellKey { readonly property string themeScope: "subs.export"; width: (parent.width - parent.spacing) / 2; label: "Export…"
                              enabled: view.subs && view.subs.count > 0; onClicked: view.exportList() }
             }
         }
@@ -478,20 +516,26 @@ HostedView {
     Item {
         id: main
         anchors.top: parent.top
+        anchors.topMargin: view.titleH
         anchors.bottom: parent.bottom
-        anchors.left: pane.visible ? pane.right : parent.left
-        anchors.leftMargin: pane.visible ? Theme.gap(12) : Theme.inset("pageHeader", "left")
+        // the conditions, never `visible`: on a hidden page every item reads invisible, and
+        // the cards would be laid out (and their pictures decoded) again at each hide and show
+        anchors.left: view.narrow ? parent.left : pane.right
+        anchors.leftMargin: view.ruled ? (view.narrow ? 0 : view.rule) : view.narrow ? Theme.inset("pageHeader", "left") : Theme.gap(12)
         anchors.right: parent.right
-        anchors.rightMargin: Theme.inset("pageHeader", "right")
+        anchors.rightMargin: view.ruled ? 0 : Theme.inset("pageHeader", "right")
 
         Item {
             id: head
             objectName: "pageHeader"
-            y: Theme.pageHeaderAir
+            y: view.ruled ? 0 : Theme.pageHeaderAir
+            z: view.ruled ? 1 : 0
             width: parent.width
-            // its tallest control
-            height: Math.max(paneToggle.visible ? paneToggle.height : 0, picker.visible ? picker.height : 0,
-                             titleRow.visible ? titleRow.height : 0, actions.height)
+            // its tallest control; in the grid a row of cells from its top rule to its bottom one
+            height: view.ruled ? view.cellH : Math.max(view.tight ? 0 : paneToggle.height, view.narrow ? picker.height : 0,
+                             view.narrow ? 0 : titleRow.height, actions.height)
+            Rectangle { visible: view.ruled && !Theme.pageTitle; x: -view.rule; width: parent.width + 2 * view.rule; height: view.rule; color: view.ruleColour }
+            Rectangle { visible: view.ruled; x: -view.rule; y: parent.height - view.rule; width: parent.width + 2 * view.rule; height: view.rule; color: view.ruleColour }
 
             // hidden while the window is too narrow: there is no pane to unfold
             Surface {
@@ -502,11 +546,12 @@ HostedView {
                 readonly property bool framed: Theme.toolButtons === "button"
                 visible: !view.tight
                 anchors.left: parent.left
+                anchors.leftMargin: view.ruled ? -view.rule : 0
                 anchors.verticalCenter: parent.verticalCenter
-                width: framed ? Theme.iconBtn : Theme.ctl(26); height: width
+                width: view.ruled ? view.cellH : framed ? Theme.iconBtn : Theme.ctl(26); height: width
                 radius: (Theme.radii.iconButton < 0 ? height / 2 : Theme.radii.iconButton)
-                role: framed ? Theme.faceOf("icon", ptMa.containsMouse, ptMa.pressed, false) : ptMa.containsMouse ? "hover" : ""
-                borderWidth: framed ? 1 : 0
+                role: framed || view.ruled ? Theme.faceOf("icon", ptMa.containsMouse, ptMa.pressed, false) : ptMa.containsMouse ? "hover" : ""
+                borderWidth: view.ruled ? view.rule : framed ? 1 : 0
                 borderRole: ptMa.containsMouse ? "borderStrong" : "border"
                 Icon {
                     anchors.centerIn: parent
@@ -525,9 +570,11 @@ HostedView {
                 id: picker
                 objectName: "subsPicker"
                 visible: view.narrow
-                anchors.left: paneToggle.visible ? paneToggle.right : parent.left
-                anchors.leftMargin: paneToggle.visible ? Theme.gap(6) : 0
+                anchors.left: view.tight ? parent.left : paneToggle.right
+                anchors.leftMargin: view.ruled ? -view.rule : view.tight ? 0 : Theme.gap(6)
                 anchors.verticalCenter: parent.verticalCenter
+                height: view.ruled ? view.cellH : implicitHeight
+                borderWidth: view.ruled ? view.rule : link ? 0 : primary ? (primaryEdge.length > 0 ? 1 : 0) : 1
                 // up to the actions; a long name ends in an ellipsis
                 width: Math.min(implicitWidth, Math.max(0, actions.x - x - Theme.gap(10)))
                 label: (view.reader ? view.reader.selectionLabel : "") + (view.selNew > 0 ? "  " + view.selNew : "")
@@ -557,9 +604,10 @@ HostedView {
             Row {
                 id: actions
                 anchors.right: parent.right
+                anchors.rightMargin: view.ruled ? -view.rule : 0
                 anchors.verticalCenter: parent.verticalCenter
-                // link words have no frame to part them: more air between them
-                spacing: Theme.linkButtons ? Theme.gap(14) : Theme.gap(6)
+                // link words have no frame to part them: more air between them; cells share their rules
+                spacing: view.ruled ? -view.rule : Theme.linkButtons ? Theme.gap(14) : Theme.gap(6)
                 // As a toolbar overflows (KDE's, macOS's, Chrome's): the actions that do not fit
                 // fold into a ⋯ menu, least used first; the layout and refresh stay. The picker or
                 // title keeps 110 px.
@@ -591,9 +639,9 @@ HostedView {
                     acts.push({ label: "Mark all seen", act: () => view.reader.markSelectionSeen() })
                     return acts
                 }
-                PushButton { id: addNarrowBtn; readonly property string themeScope: "subs.addChannelNarrow"; objectName: "addChannelNarrow"
+                CellKey { id: addNarrowBtn; readonly property string themeScope: "subs.addChannelNarrow"; objectName: "addChannelNarrow"
                              visible: actions.wantAdd && actions.folded <= 2; label: "Add channel"; onClicked: addPanel.open() }
-                PushButton {
+                CellKey {
                     id: goBtn
                     readonly property string themeScope: "subs.goToChannel"
                     objectName: "goToChannel"
@@ -601,7 +649,7 @@ HostedView {
                     label: "Go to channel"
                     onClicked: view.nav.openCreator({ id: view.selectedChannel, name: view.reader.selectionLabel })
                 }
-                PushButton {
+                CellKey {
                     id: playAllBtn
                     readonly property string themeScope: "subs.playAll"
                     intent: "pageAction"
@@ -613,7 +661,7 @@ HostedView {
                         view.contextMenu.open(p.x, p.y, view.playAllActs(), undefined, undefined, true)
                     }
                 }
-                PushButton {
+                CellKey {
                     id: markBtn
                     readonly property string themeScope: "subs.markAllSeen"
                     objectName: "markAllSeen"
@@ -622,7 +670,7 @@ HostedView {
                     label: "Mark all seen"
                     onClicked: view.reader.markSelectionSeen()
                 }
-                PushButton {
+                CellKey {
                     id: overflowBtn
                     readonly property string themeScope: "subs.more"
                     readonly property string themeLabel: "More actions"
@@ -638,6 +686,7 @@ HostedView {
                     id: layoutKeys
                     themeScope: "subs.layout"
                     anchors.verticalCenter: parent.verticalCenter
+                    cellH: view.ruled ? view.cellH : 0
                     layout: view.layout
                     onChanged_: (mode) => view.changeLayout(mode)
                 }
@@ -646,6 +695,7 @@ HostedView {
                     id: refreshKey
                     themeScope: "subs.refresh"
                     anchors.verticalCenter: parent.verticalCenter
+                    cellH: view.ruled ? view.cellH : 0
                     on: view.canRefresh
                     onClicked: view.refresh()
                 }
@@ -656,11 +706,14 @@ HostedView {
         Item {
             id: chips
             anchors.top: head.bottom
-            anchors.topMargin: Theme.pageHeaderAir
+            anchors.topMargin: view.ruled ? -view.rule : Theme.pageHeaderAir
+            z: view.ruled ? 1 : 0
             width: parent.width
             // too narrow for both strips and a word of status between: the sort goes under the filters
             readonly property bool wrapped: filterRow.width + sortRow.width + Theme.gap(24) + Theme.sp(60) > width
-            height: wrapped ? filterRow.height + Theme.gap(6) + sortRow.height : Math.max(filterRow.height, sortRow.height)
+            height: view.ruled ? (wrapped ? 2 * view.cellH - view.rule : view.cellH)
+                  : wrapped ? filterRow.height + Theme.gap(6) + sortRow.height : Math.max(filterRow.height, sortRow.height)
+            Rectangle { visible: view.ruled; x: -view.rule; y: parent.height - view.rule; width: parent.width + 2 * view.rule; height: view.rule; color: view.ruleColour }
             component Chip: SelectTab {
                 id: chip
                 property string value
@@ -670,16 +723,18 @@ HostedView {
                 hover: cma.containsMouse; pressed: cma.pressed
                 style: Theme.chips
                 fontSize: 11
-                width: implicitWidth; height: 22
+                width: implicitWidth; height: view.ruled ? view.cellH : 22
                 MouseArea { id: cma; anchors.fill: parent; hoverEnabled: true; onClicked: chip.pick(chip.value) }
             }
             SegmentTrack { readonly property string themeScope: "subs.filterTrack"; readonly property string themeLabel: "Filter track"; strip: filterRow; style: Theme.chips; separator: Theme.chipSeparator }
             Row {
                 id: filterRow
                 objectName: "subsFilters"
-                spacing: Theme.chips === "segment" ? 0 : Theme.gap(2)
+                spacing: Theme.chips === "segment" ? 0 : view.ruled && Theme.chipSeparator === "none" ? -view.rule : Theme.gap(2)
+                // cells butt the pane's rule; words parted by a separator keep their air
+                x: view.ruled && Theme.chipSeparator === "none" ? -view.rule : 0
                 // y, not an anchor: an anchor taken away mid-run leaves y where it last put it
-                y: chips.wrapped ? 0 : Math.round((parent.height - height) / 2)
+                y: chips.wrapped || view.ruled ? 0 : Math.round((parent.height - height) / 2)
                 Repeater {
                     model: [{ v: "all", l: "All" }, { v: "videos", l: "Videos" }, { v: "shorts", l: "Shorts" }, { v: "live", l: "Live" }]
                     Chip { required property var modelData
@@ -710,8 +765,10 @@ HostedView {
             Row {
                 id: sortRow
                 anchors.right: parent.right
-                y: chips.wrapped ? filterRow.height + Theme.gap(6) : Math.round((parent.height - height) / 2)
-                spacing: Theme.chips === "segment" ? 0 : Theme.gap(2)
+                anchors.rightMargin: view.ruled && Theme.chipSeparator === "none" ? -view.rule : 0
+                y: view.ruled ? (chips.wrapped ? view.cellH - view.rule : 0)
+                   : chips.wrapped ? filterRow.height + Theme.gap(6) : Math.round((parent.height - height) / 2)
+                spacing: Theme.chips === "segment" ? 0 : view.ruled && Theme.chipSeparator === "none" ? -view.rule : Theme.gap(2)
                 Repeater {
                     model: [{ v: "newest", l: "Newest" }, { v: "oldest", l: "Oldest" }]
                     Chip { required property var modelData
@@ -754,9 +811,9 @@ HostedView {
             objectName: "subsItems"
             QQC.ScrollBar.vertical: listBar
             anchors.top: banner.bottom
-            anchors.topMargin: Theme.pageHeaderAir
+            anchors.topMargin: view.ruled ? 0 : Theme.pageHeaderAir
             anchors.bottom: parent.bottom
-            anchors.bottomMargin: GridUi.padBottom
+            anchors.bottomMargin: view.ruled ? 0 : GridUi.padBottom
             width: parent.width
             visible: view.layout !== "grid"
             clip: true
@@ -936,6 +993,13 @@ HostedView {
             }
             WheelScroll { parent: list; target: list }
         }
+        Rectangle {
+            visible: view.ruled
+            x: parent.width - Theme.mainScrollGutter - view.rule
+            y: chips.y + chips.height - view.rule
+            width: view.rule; height: Math.max(0, parent.height - y)
+            color: view.ruleColour
+        }
         MScrollBar { readonly property string themeScope: "subs.feedScrollbar"; readonly property string themeLabel: "Feed scrollbar"; id: listBar; scroller: list; mainWindow: true }
 
         // grid: the same uploads as cards, new ones dotted
@@ -944,10 +1008,12 @@ HostedView {
             objectName: "subsCards"
             QQC.ScrollBar.vertical: cardBar
             anchors.top: banner.bottom
-            anchors.topMargin: Theme.pageHeaderAir
+            anchors.topMargin: view.ruled ? -view.rule : Theme.pageHeaderAir
             anchors.bottom: parent.bottom
-            anchors.bottomMargin: GridUi.padBottom
-            width: parent.width
+            anchors.bottomMargin: view.ruled ? 0 : GridUi.padBottom
+            // in the grid from under the pane's rule (or the frame) to the scrollbar's column
+            x: view.ruled ? -view.rule : 0
+            width: parent.width + (view.ruled ? view.rule : 0)
             visible: view.layout === "grid"
             readonly property int availW: Math.max(0, width - Theme.mainScrollGutter)
             readonly property int cols: GridUi.colsFor(availW, GridUi.growth)
@@ -1162,7 +1228,7 @@ HostedView {
                             id: resAv
                             width: Theme.ctl(30); height: width
                             anchors.verticalCenter: parent.verticalCenter
-                            source: GridUi.art(parent.modelData.avatar)
+                            source: GridUi.channel(parent.modelData.avatar)
                             sourceSize: Qt.size(64, 64)
                             fillMode: Image.PreserveAspectCrop; asynchronous: true
                         }

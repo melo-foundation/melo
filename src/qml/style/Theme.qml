@@ -303,7 +303,8 @@ QtObject {
         { kind: "contrast",  name: "contrast"  },
         { kind: "saturate",  name: "saturate"  },
         { kind: "dither",    name: "dither"    },
-        { kind: "scanlines", name: "scanlines" }
+        { kind: "scanlines", name: "scanlines" },
+        { kind: "tint",      name: "tint"      }
     ]
     readonly property var filterNames: filterKinds.map(f => f.kind)
     function isFilter(source) { return filterNames.indexOf(source) >= 0 }
@@ -553,19 +554,46 @@ QtObject {
         // THE FILTERS. A filter is nothing but its options.
         pixelate:  [{ name: "size",     label: "size",     from: 2,    to: 64,   step: 1,    value: 8,    slot: 0 },
                     { name: "fit",      label: "fit",      toggle: ["corner", "centre", "whole"],         value: 2,    slot: 1 }],
-        posterize: [{ name: "levels",   label: "levels",   from: 2,    to: 16,   step: 1,    value: 4,    slot: 0 }],
+        // posterize: bands of OKLab lightness; poster also bands chroma and hue, grain breaks
+        // the edges with blue noise, colours takes the nearest of the chosen colours (`pal`)
+        posterize: [{ name: "levels",   label: "levels",   from: 2,    to: 16,   step: 1,    value: 4,    slot: 0, when: { styleNot: 3 } },
+                    { name: "style",    label: "style",    toggle: ["bands", "poster", "grain", "colours"], value: 0, slot: 1 },
+                    { name: "count",    label: "count",    from: 2,    to: 16,   step: 1,    value: 4,    slot: 2, when: { style: 3 } }],
         threshold: [{ name: "level",    label: "level",    from: 0.02, to: 0.98, step: 0.01, value: 0.5,  slot: 0 }],
         hueshift:  [{ name: "degrees",  label: "degrees",  from: 0,    to: 360,  step: 1,    value: 180,  slot: 0 }],
         contrast:  [{ name: "amount",   label: "amount",   from: 0,    to: 3,    step: 0.05, value: 1.5,  slot: 0 }],
         saturate:  [{ name: "amount",   label: "amount",   from: 0,    to: 3,    step: 0.05, value: 2,    slot: 0 }],
-        dither:    [{ name: "size",     label: "size",     from: 1,    to: 8,    step: 1,    value: 2,    slot: 0 },
+        // dither: cells of `size` px, lifted by `contrast`, reduced to `levels` a channel or to
+        // that many chosen colours (`pal`); diffusion is error diffusion where it can run (a
+        // picture at decode: Ostromoukhov's shares by level) and blue noise where it cannot (the shaders)
+        dither:    [{ name: "size",     label: "size",     from: 1,    to: 4,    step: 1,    value: 1,    slot: 0 },
                     { name: "levels",   label: "levels",   from: 2,    to: 8,    step: 1,    value: 2,    slot: 1 },
                     { name: "strength", label: "strength", from: 0,    to: 1,    step: 0.05, value: 1,    slot: 2 },
-                    { name: "pattern",  label: "pattern",  toggle: ["bayer", "noise", "dots"],             value: 0,    slot: 3 },
+                    // noise and dots stay for themes that name them; the window offers the rest
+                    { name: "pattern",  label: "pattern",  toggle: ["bayer", "noise", "dots", "blue", "diffuse"], value: 3, slot: 3, offered: [0, 3, 4] },
                     { name: "gamma",    label: "gamma",    toggle: ["sRGB", "linear"],                     value: 0,    slot: 4 },
-                    { name: "fit",      label: "fit",      toggle: ["corner", "centre", "whole"],         value: 2,    slot: 5 }],
+                    { name: "fit",      label: "fit",      toggle: ["corner", "centre", "whole"],         value: 2,    slot: 5 },
+                    { name: "contrast", label: "contrast", from: 1,    to: 2,    step: 0.05, value: 1.25, slot: 6 },
+                    { name: "set",      label: "colours",  toggle: ["levels", "chosen"],                  value: 0,    slot: 7 },
+                    // which chosen colour is nearest: lightness alone, OKLab, sRGB, or OKLab with hue counted twice
+                    { name: "match",    label: "match by", toggle: ["lightness", "colour", "RGB", "hue"],  value: 1,    slot: 8, when: { set: 1 } },
+                    // tone before the reduction: levels, a midtone curve, an offset; auto levels
+                    // stretch each picture by its own 1st and 99th percentile (art only)
+                    { name: "brightness", label: "brightness", from: -0.5, to: 0.5, step: 0.01, value: 0,   slot: 9 },
+                    { name: "midtones", label: "midtones", from: 0.4,  to: 2.5,  step: 0.05, value: 1,    slot: 10 },
+                    { name: "black",    label: "black",    from: 0,    to: 0.5,  step: 0.01, value: 0,    slot: 11, when: { autoNot: 1 } },
+                    { name: "white",    label: "white",    from: 0.5,  to: 1,    step: 0.01, value: 1,    slot: 12, when: { autoNot: 1 } },
+                    { name: "auto",     label: "auto levels", toggle: ["off", "on"],                      value: 1,    slot: 13 },
+                    // error diffusion's share of the error passed on, and back and forth along rows
+                    // pictures only: a surface and the video draw diffusion as blue noise
+                    { name: "spread",   label: "spread",   from: 0,    to: 1,    step: 0.05, value: 0.8,  slot: 14, when: { pattern: 4 }, picturesOnly: true },
+                    { name: "serpentine", label: "serpentine", toggle: ["off", "on"],                    value: 1,    slot: 15, when: { pattern: 4 } },
+                    // outlines kept: the dither or the carried error eased where the picture has an edge;
+                    // a ramp has no edge for it to act on
+                    { name: "edges",    label: "edges",    from: 0,    to: 1,    step: 0.05, value: 1,    slot: 16, needsEdges: true }],
         scanlines: [{ name: "pitch",    label: "pitch",    from: 2,    to: 16,   step: 1,    value: 4,    slot: 0 },
-                    { name: "darkness", label: "darkness", from: 0,    to: 1,    step: 0.05, value: 0.5,  slot: 1 }]
+                    { name: "darkness", label: "darkness", from: 0,    to: 1,    step: 0.05, value: 0.5,  slot: 1 }],
+        tint:      []
     })
     // How far in the edge field has to be measured for a stack: 32, the
     // field's usual reach, or the deepest contour in it rounded up to 64 or
@@ -674,12 +702,28 @@ QtObject {
     // A kind's own options, a byte each across the option's range, in the
     // order its table declares — which is append-only, so an older code reads
     // the options it has and leaves the rest at their defaults.
+    // tint's two roles in a code: a byte each, its place here (elements.js ART_ROLES' order)
+    readonly property var tintRoles: ["text", "textDim", "accent", "window", "page", "card"]
     function optionsCode(kind, pr) {
+        if (kind === "tint") {
+            const own = (pr && pr.own) || ({})
+            // a role among tintRoles as its byte; any other end as ff and the colour it is now
+            const at = (r, d) => {
+                const name = r === undefined || r === null || r === "" ? d : typeof r === "string" ? r : typeof r.kind === "string" ? r.kind : ""
+                const i = tintRoles.indexOf(name)
+                if (i >= 0) return hex2(i)
+                return "ff" + tintEndColour(r, d).toString().slice(1, 7)
+            }
+            // the count, then dark, the colours between, light
+            const mids = tintMids(own)
+            return "k" + "0123456789abcdef".charAt(2 + mids.length) + at(own.dark, "text") + mids.map(m => at(m, "text")).join("") + at(own.light, "window")
+        }
         const t = fillOptions(kind)
         if (t.length === 0) return ""
         const own = pr.own || ({})
-        let out = "k" + Math.min(15, t.length).toString(16)
-        for (let i = 0; i < Math.min(15, t.length); ++i) {
+        // a count over fifteen: "k0" and the count as a byte
+        let out = t.length > 15 ? "k0" + hex2(t.length) : "k" + t.length.toString(16)
+        for (let i = 0; i < t.length; ++i) {
             const o = t[i], v = own[o.name] !== undefined ? parseFloat(own[o.name]) : o.value
             const lo = optFrom(o), hi = optTo(o)
             out += hex2((v - lo) / (hi - lo) * 255)
@@ -754,9 +798,27 @@ QtObject {
         }
         // the kind's own options, if the code carries them and this build
         // knows the kind: read as many as both sides have
-        if (c[j] === "k" && isHex(c.substr(j + 1, 1))) {
-            const n = parseInt(c[j + 1], 16), t = kind ? fillOptions(kind) : []
+        if (kind === "tint" && c[j] === "k" && isHex(c.substr(j + 1, 1)) && parseInt(c[j + 1], 16) >= 2 && isHex(c.substr(j + 2, 2))) {
+            const stops = parseInt(c[j + 1], 16)
             j += 2
+            const end = (d) => {
+                const b = byteOf(c, j)
+                if (b === 255 && isHex(c.substr(j + 2, 6))) { const v = "#" + c.substr(j + 2, 6); j += 8; return v }
+                j += 2
+                return tintRoles[b] || d
+            }
+            params.dark = end("text")
+            const mids = []
+            for (let k = 2; k < stops && isHex(c.substr(j, 2)); ++k) mids.push(end("text"))
+            if (mids.length) params.mids = mids
+            params.light = end("window")
+            return ({ kind: kind, params: params, next: j })
+        }
+        if (c[j] === "k" && isHex(c.substr(j + 1, 1))) {
+            let n = parseInt(c[j + 1], 16)
+            const t = kind ? fillOptions(kind) : []
+            j += 2
+            if (n === 0 && isHex(c.substr(j, 2))) { n = byteOf(c, j); j += 2 }
             for (let k = 0; k < n && isHex(c.substr(j, 2)); ++k) {
                 if (k < t.length) {
                     // on the step when that writes the same byte back, else as written: a slider
@@ -2279,7 +2341,7 @@ QtObject {
     readonly property var typeElements: ({ label: 11, cardTitle: 10, cardMeta: 9, rowTitle: 13, rowMeta: 11,
                                            heading: 16, npTitle: 19, npArtist: 14, barTitle: 13, barArtist: 11,
                                            settingsLabel: 13, pageTitle: 20, shelfTitle: 15, barTime: 11,
-                                           windowTitle: 12, placeholder: 13 })
+                                           windowTitle: 12, placeholder: 13, account: 12 })
     function bucketOf(n) {
         let i = 0
         while (n >= typeBuckets[i][1]) ++i
@@ -2318,7 +2380,7 @@ QtObject {
         if (e) return e
         const at = key.indexOf("@"), name = at < 0 ? key : key.slice(0, at)
         const el = r.elements[name]
-        if (!el) return typeStepNone
+        if (!el || (typeExplicit[name] && !stepSet(name))) return typeStepNone
         const lit = at < 0 ? typeElements[name] : Number(key.slice(at + 1))
         const bi = bucketOf(lit), b = r.buckets[bi]
         const pick = (f, d) => el[f] ?? b[f] ?? d
@@ -2341,16 +2403,28 @@ QtObject {
         return 0
     }
     // a site's own weight unless its step sets one
+    // steps a site takes only where the ramp names them, not from their literal's bucket
+    readonly property var typeExplicit: ({ account: true })
+    // the ramp names this element step itself: a site new to the ramp takes it only then
+    function stepSet(name) {
+        const e = typeOn && typeRamp.on ? typeRamp.elements[name] : null
+        return !!e && Object.keys(e).some(k => e[k] !== undefined)
+    }
     function fw(w, key) { if (!typeOn) return w; const e = step(key); return e.weight > 0 ? e.weight : w }
     // elements whose sites set no weight: the step's weight is applied to the text itself
-    readonly property var typeWeightless: ({ cardMeta: true, rowMeta: true })
+    readonly property var typeWeightless: ({ cardMeta: true, rowMeta: true, account: true })
     // A text's step bindings, installed when its site's step is set (sites bind it to typeOn),
     // so an unset ramp costs no binding. Once in they stay: with the ramp off they give the
-    // plain values. Tracking reads fontInfo, which writing letterSpacing does not change.
-    function applyStep(t, name, ownLine, ownMode) {
+    // plain values. Tracking follows holder.stepPx, written once a font change is laid out: a
+    // binding on fontInfo writes the font from inside Qt's own layout, which crashes Qt 6.12.
+    function applyStep(t, name, ownLine, ownMode, holder) {
         if (!name.length) return
+        const first = holder.stepPx === 0
+        const px = () => { const f = t.font; holder.stepPx = f.pixelSize > 0 ? f.pixelSize : f.pointSize * 4 / 3 }
+        px()
+        if (first) t.fontChanged.connect(px)
         t.font.capitalization = Qt.binding(() => step(name).caps)
-        t.font.letterSpacing = Qt.binding(() => stepTracking(name, t.fontInfo.pixelSize))
+        t.font.letterSpacing = Qt.binding(() => stepTracking(name, holder.stepPx))
         t.lineHeightMode = Qt.binding(() => step(name).line > 0 ? Text.FixedHeight
                                             : ownMode ? ownMode() : Text.ProportionalHeight)
         t.lineHeight = Qt.binding(() => step(name).line > 0 ? stepLine(name, t.font.pixelSize) : ownLine())
@@ -2488,6 +2562,15 @@ QtObject {
     readonly property bool wordSelects: ts.selects === "word"
     // a menu's rows: plain, or a list: ruled apart, link words, the chosen one in brackets
     readonly property bool listMenus: ts.menuRows === "list"
+    // a list menu's rule between two entries: on unless the theme turns it off
+    readonly property bool menuRules: ts.menuRules !== false
+    // a scrolling row's clipped edge: fade (unset), cut (a hard edge and a 1 px rule) or dither
+    readonly property bool overflowCut: ts.overflowEdge === "cut"
+    readonly property bool overflowDither: ts.overflowEdge === "dither"
+    // a word control under the pointer: as it is, or on a plate of its ink (wordHover "invert")
+    readonly property bool wordInvert: ts.wordHover === "invert"
+    // a word that is a value (the bar's "vol 72") drags up and down, or across ("horizontal")
+    readonly property bool wordDragAcross: ts.wordDrag === "horizontal"
     // search fields: boxed like any field, or bare words
     readonly property bool bareSearch: ts.searchFields === "bare"
     // the air between two tabs, in spacing units; none between segments
@@ -2539,18 +2622,116 @@ QtObject {
     readonly property real cardPadB: cardGap < 0 ? gap(8) : cardGap - cardMerge
     // the space between two cards a Flow or Row lays out: `own` unless cardGap is set
     function cardSpace(own) { return cardGap < 0 ? own : cardGap - cardMerge }
-    // pictures in their colours, in greyscale, or their lightness between two roles: colour | grey | tint
-    readonly property bool artGrey: ts.artTone === "grey"
-    readonly property bool artTint: ts.artTone === "tint"
-    // tint's two roles as RRGGBB-RRGGBB, `artDark` (text) and `artLight` (window), the darker
-    // first: a dark preset's light ink never turns a picture into its negative
-    readonly property string artTintCode: {
-        if (!artTint) return ""
-        const a = roleColour(ts.artDark || "text"), b = roleColour(ts.artLight || "window")
-        const lum = (c) => 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b
-        const hx = (c) => [c.r, c.g, c.b].map(v => ("0" + Math.round(v * 255).toString(16)).slice(-2)).join("")
-        return lum(a) <= lum(b) ? hx(a) + "-" + hx(b) : hx(b) + "-" + hx(a)
+    // THE MEDIA FILTER: filter layers over cover art, channel pictures, video and the
+    // visualizer. `mediaFilter` { layers, on } is the shared stack and where it applies;
+    // `mediaFilterArt` `…Channels` `…Video` `…Visualizer` { layers } replace it for one.
+    // An older artTone (grey, tint with artDark and artLight) reads as one layer.
+    readonly property var mediaTargets: ["art", "channels", "video", "visualizer"]
+    readonly property var mediaOnDefault: ["art", "channels", "video", "visualizer"]
+    // A saved `on` equal to the old default, written before `onv` 2, is the default: the
+    // visualizer joins it. Every write since carries `onv` 2 and stays as saved.
+    function mediaOnOf(mf) {
+        if (!mf || !isList(mf.on)) return mediaOnDefault
+        const on = Array.prototype.slice.call(mf.on)
+        if (mf.onv === undefined && on.length === 3 && ["art", "channels", "video"].every(t => on.indexOf(t) >= 0)) return mediaOnDefault
+        return on
     }
+    function mediaOwnKey(target) { return "mediaFilter" + target.charAt(0).toUpperCase() + target.slice(1) }
+    function mediaStackOf(v) {
+        if (v === null || v === undefined) return []
+        const raw = typeof v === "object" && v.layers !== undefined ? v.layers : v
+        const list = isList(raw) ? raw : [raw]
+        const out = []
+        for (let i = 0; i < list.length; ++i) if (isFilter(sourceOf(list[i]))) out.push(list[i])
+        return out
+    }
+    function mediaShared() {
+        const mf = ts.mediaFilter
+        if (mf !== undefined && mf !== null) return mf
+        if (ts.artTone === "grey") return { layers: [{ source: "grey" }] }
+        if (ts.artTone === "tint")
+            return { layers: [{ source: "tint", params: { dark: ts.artDark || "text", light: ts.artLight || "window" } }] }
+        return null
+    }
+    // the filter layers one target draws through, bottom first
+    function mediaLayers(target) {
+        const own = ts[mediaOwnKey(target)]
+        if (own !== undefined && own !== null) return mediaStackOf(own)
+        const mf = mediaShared()
+        if (!mf) return []
+        const on = mediaOnOf(mf)
+        return on.indexOf(target) >= 0 ? mediaStackOf(mf) : []
+    }
+    // tint's two ends as colours, the darker first: a dark preset's light ink never
+    // turns a picture into its negative
+    // One end of a tint: a role by name, a role layer { kind }, a colour following a tint
+    // ({ colour, tint }), or a colour; unset is `fallback`'s role. As drawn: a role is under the
+    // All colours shift already, a colour and a tint's place take it here; `written`, before
+    // the shift, as the colour editors show and write it.
+    function tintEndColour(v, fallback, written) {
+        const drawn = (c) => written ? c : drawnColour(c)
+        if (v === undefined || v === null || v === "") return roleColour(fallback)
+        if (typeof v === "string") return v.charAt(0) === "#" || isSystem(v) ? drawn(colorOf(v, "#000000")) : roleColour(v)
+        if (typeof v.kind === "string") return roleColour(v.kind)
+        if (v.tint && typeof ThemeBackend !== "undefined" && typeof ThemeBackend.tintColour === "function") {
+            const dep = ThemeBackend.revision, dep2 = p
+            return drawn(Qt.color(ThemeBackend.tintColour(v.tint, 1)))
+        }
+        return drawn(colorOf(v, "#000000"))
+    }
+    // a colour under the All colours shift shown now
+    function drawnColour(c) {
+        if (typeof ThemeBackend === "undefined" || !ThemeBackend.drawnColour) return c
+        // a saved shift bumps the revision; a previewed one moves only the palette
+        const dep = ThemeBackend.revision, dep2 = p
+        return Qt.color(ThemeBackend.drawnColour(c.toString()))
+    }
+    function tintEnds(params) {
+        // as written, or as layersOf normalised it (unknown keys under `own`)
+        const p = params && params.own && typeof params.own === "object" ? params.own : (params || ({}))
+        const a = tintEndColour(p.dark, "text"), b = tintEndColour(p.light, "window")
+        const lum = (c) => 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b
+        return lum(a) <= lum(b) ? [a, b] : [b, a]
+    }
+    // a filter layer's eight floats: its options, or tint's two colours
+    function filterPars(kind, raw) {
+        if (kind === "tint") {
+            const e = tintEnds(raw && raw.params)
+            return [Qt.vector4d(e[0].r, e[0].g, e[0].b, 0), Qt.vector4d(e[1].r, e[1].g, e[1].b, 0)]
+        }
+        const pr = styledOf(raw)
+        // depth: x 0 the nearest of its colours, matched by y; 1 par3's levels a channel
+        if (kind === "depth") {
+            const s = depthSet(pr.own), m = depthMatch(pr.own)
+            return s.colours ? [Qt.vector4d(0, m, 0, 0), Qt.vector4d(0, 0, 0, 0)]
+                             : [Qt.vector4d(1, m, 0, 0), Qt.vector4d(s.levels[0], s.levels[1], s.levels[2], 0)]
+        }
+        const out = [optionVec(kind, pr, 0), optionVec(kind, pr, 4), optionVec(kind, pr, 8), optionVec(kind, pr, 12),
+                     optionVec(kind, pr, 16), optionVec(kind, pr, 20)]
+        // a dither fed by a depth: its levels a channel in par6's yzw
+        const dl = pr.own.depthLevels
+        if (kind === "dither" && isList(dl) && dl.length === 3)
+            out[4] = Qt.vector4d(out[4].x, parseFloat(dl[0]) || 2, parseFloat(dl[1]) || 2, parseFloat(dl[2]) || 2)
+        return out
+    }
+    // A target's stack as one string ThumbImageProvider and the video read: per layer
+    // "<kind index>:<opacity>:<eight floats>", ";" between layers; "" is no filter.
+    function mediaCode(target) {
+        const ls = mediaLayers(target)
+        const parts = []
+        for (let i = 0; i < ls.length; ++i) {
+            const k = sourceOf(ls[i]), L = k === "dither" ? ditherFed(ls[i], ls[i + 1]) : ls[i], pp = filterPars(k, L)
+            const o = ls[i] && typeof ls[i] === "object" && ls[i].opacity !== undefined ? Math.max(0, Math.min(1, parseFloat(ls[i].opacity) || 0)) : 1
+            const f = (x) => String(Math.round(x * 10000) / 10000)
+            parts.push([filterIndex(k), f(o), f(pp[0].x), f(pp[0].y), f(pp[0].z), f(pp[0].w),
+                        f(pp[1].x), f(pp[1].y), f(pp[1].z), f(pp[1].w)].join(":"))
+        }
+        return parts.join(";")
+    }
+    readonly property string mediaArtCode: mediaCode("art")
+    readonly property string mediaChannelsCode: mediaCode("channels")
+    readonly property string mediaVideoCode: mediaCode("video")
+    readonly property string mediaVisualizerCode: mediaCode("visualizer")
     // a card's duration badge in its picture's bottom left corner, else the bottom right
     readonly property bool badgeLeft: ts.badgePlace === "left"
     // things fade in and out, or cut: motion.fade "cut" shows and hides at once everywhere a
@@ -2585,10 +2766,14 @@ QtObject {
     readonly property bool newStar: ts.newMark === "star"
     // indeterminate progress: the turning arc, or a typed | / - \
     readonly property bool textSpinner: ts.spinner === "text"
-    // Home's name as a heading over its tool row, in the pageTitle step
-    // px of rule round Home's title and its tool row, in `border`; 0 none
+    // px of rule round a page's title and its tool row, in `border`; 0 none
     readonly property real pageHeaderRule: Math.max(0, Math.min(8, Number(ts.pageHeaderRule) || 0))
-    readonly property bool homeTitle: ts.homeTitle === true
+    // every top-level page's name in the pageTitle step over its tool row
+    readonly property bool pageTitle: ts.pageTitle === true
+    // the title bar's keys, the search row, the tabs and a page's head as one grid of cells that
+    // butt the window frame and each other and share one rule, gridRule px in `border`
+    readonly property bool headerGrid: ts.headerGrid === true
+    readonly property real gridRule: !headerGrid ? 0 : pageHeaderRule > 0 ? pageHeaderRule : Math.max(1, windowBorderWidth)
     // The sizes a button is made of, in pixels at ×1 control scale: a push
     // button's height, a framed icon button's square, and a glyph's size —
     // each then scaled by the control size like everything clickable
@@ -2631,7 +2816,8 @@ QtObject {
     readonly property bool scrubberGrow: ts.scrubberHover === undefined || ts.scrubberHover === "grow"
     readonly property real scrubberKnobInset: ts.scrubberKnobInset !== undefined && Number(ts.scrubberKnobInset) >= 0 ? Number(ts.scrubberKnobInset) : scrubberKnobSize / 2
     // What a scrollbar is: the thin pill that fades when idle, or a slider —
-    // the slider's rail the whole way, its knob as the thumb, always shown
+    // the slider's rail the whole way, its knob as the thumb, always shown — or a
+    // block: a square `scrollbarThumb` on a `scrollbarTrack` column, always shown
     readonly property string scrollbars: ts.scrollbars || "bar"
     // The ridges on the thumb, as the scrollbars of that era carried: three
     // lines across its middle, in the control ink, drawn only where there is
@@ -2653,10 +2839,13 @@ QtObject {
     // Room beside a scroller's bar: the scrollbar inset's left gap, plus for a
     // slider (always-present rail) the rail and its right inset. The thin bar overlays
     // the content.
+    // a block's column is its own thickness
     readonly property real scrollGutter: inset("scrollbar", "left")
-        + (scrollbars === "slider" ? ctl(Math.max(sliderTrackHeight, sliderKnobSize)) + inset("scrollbar", "right") : 0)
+        + (scrollbars === "slider" ? ctl(Math.max(sliderTrackHeight, sliderKnobSize)) + inset("scrollbar", "right")
+           : scrollbars === "block" ? ctl(scrollbarWidth > 0 ? scrollbarWidth : 6) + inset("scrollbar", "right") : 0)
     readonly property real mainScrollGutter: mainInset("scrollbar", "left")
-        + (scrollbars === "slider" ? ctl(Math.max(sliderTrackHeight, sliderKnobSize)) + mainInset("scrollbar", "right") : 0)
+        + (scrollbars === "slider" ? ctl(Math.max(sliderTrackHeight, sliderKnobSize)) + mainInset("scrollbar", "right")
+           : scrollbars === "block" ? ctl(scrollbarWidth > 0 ? scrollbarWidth : 6) + mainInset("scrollbar", "right") : 0)
     readonly property real toggleWidth: ts.toggleWidth !== undefined ? Number(ts.toggleWidth) : 36
     readonly property real toggleHeight: ts.toggleHeight !== undefined ? Number(ts.toggleHeight) : 20
     // 0: the track is toggleHeight, the knob toggleHeight less 4

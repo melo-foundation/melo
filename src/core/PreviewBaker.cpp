@@ -2,6 +2,7 @@
 #include "PlayerState.h"
 #include "PreviewStore.h"
 #include "ThemeStore.h"
+#include "../media/ThumbImageProvider.h"
 #include "../vis/MeloEngineOnly.h"
 #include <QCoreApplication>
 #include <QDateTime>
@@ -31,11 +32,15 @@ PreviewBackend::PreviewBackend(ThemeStore* themes, QObject* parent) : QObject(pa
 }
 
 // only what moved is signalled: each signal re-reads the whole Theme, 7-30 ms
-void PreviewBackend::show(const QVariantMap& resolved, const QVariantMap& own) {
+void PreviewBackend::show(const QVariantMap& resolved, const QVariantMap& own, const QString& themeId) {
+    themeId_ = themeId;
     const QVariantMap palette = resolved.value("palette").toMap(), settings = resolved.value("settings").toMap();
     if (settings != settings_ || palette != palette_ || own != own_) emit applying();
     if (settings != settings_ || own != own_) { settings_ = settings; own_ = own; emit settingsChanged(); }
     if (palette != palette_) { palette_ = palette; emit paletteChanged(); }
+}
+QString PreviewBackend::tintColour(const QVariantMap& ref, double alpha) const {
+    return themes_->tintColourOf(themeId_, ref, alpha);
 }
 bool PreviewBackend::hasFont(const QString& family) const { return themes_->hasFont(family); }
 QString PreviewBackend::resolveFont(const QString& family) const { return themes_->resolveFont(family); }
@@ -356,7 +361,7 @@ bool PreviewBaker::begin(const Job& j, bool now) {
         win_->setGeometry(0, 0, j.w, j.h);
         win_->contentItem()->setSize(QSizeF(j.w, j.h));
     }
-    backend_->show(themes_->themeSaved(j.id), themes_->savedOwnKeys(j.id));
+    backend_->show(themes_->themeSaved(j.id), themes_->savedOwnKeys(j.id), j.id);
     current_ = j;
     current_.key = store_->key(j.id, j.dpr, j.w, j.h);
     current_.slot = store_->slotOf(j.id);
@@ -411,8 +416,15 @@ static const QQuickItem* picturePending(const QQuickItem* item) {
     if (!item->isVisible()) return nullptr;
     if (item->inherits("QQuickImageBase") && item->property("source").toUrl().isValid()) {
         const int status = item->property("status").toInt();
-        if (status == 2 || (status == 1 && item->opacity() < 0.999)) return item;
+        if (status == 2) return item;
+        // Rounded Skeleton keeps its backing Image at opacity 0 while skeletonPictureShader draws it.
+        const QQuickItem* host = item->parentItem() ? item->parentItem()->parentItem() : nullptr;
+        const bool roundedHost = host && host->property("rounded").toBool()
+                                 && host->property("picture").value<QObject*>() == item;
+        if (status == 1 && !roundedHost && item->opacity() < 0.999) return item;
     }
+    if (item->objectName() == QLatin1String("skeletonPictureShader") && item->opacity() < 0.999)
+        return item;
     const auto kids = item->childItems();
     for (const QQuickItem* c : kids)
         if (const QQuickItem* p = picturePending(c)) return p;

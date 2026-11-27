@@ -1,4 +1,5 @@
 #include "ThumbImageProvider.h"
+#include "MediaFilter.h"
 
 #include <QBuffer>
 #include <QColor>
@@ -96,9 +97,12 @@ private:
             const QSize full = reader.size();
             if (full.isValid() && !full.isEmpty()) {
                 QSize want = full;
+                // both sides asked: cover them, as the Image's crop does, so its pixels are the
+                // screen's (a filter that draws dots asks this); one side: that side
+                const bool both = requested_.width() > 0 && requested_.height() > 0;
                 want.scale(requested_.width() > 0 ? requested_.width() : full.width(),
                            requested_.height() > 0 ? requested_.height() : full.height(),
-                           Qt::KeepAspectRatio);
+                           both ? Qt::KeepAspectRatioByExpanding : Qt::KeepAspectRatio);
                 reader.setScaledSize(want);
             }
         }
@@ -108,7 +112,9 @@ private:
             emit finished();
             return;
         }
-        if (tone_ == QLatin1String("g")) img = img.convertToFormat(QImage::Format_Grayscale8);
+        // on the image reader's thread, where this response lives, as the decode is
+        if (tone_.startsWith(QLatin1Char('f'))) img = mediafilter::apply(img, mediafilter::parse(tone_.mid(1)));
+        else if (tone_ == QLatin1String("g")) img = img.convertToFormat(QImage::Format_Grayscale8);
         else if (tone_.startsWith(QLatin1Char('t')))
             img = ThumbImageProvider::tint(img, QColor(QLatin1Char('#') + tone_.mid(1, 6)).rgb(), QColor(QLatin1Char('#') + tone_.mid(7, 6)).rgb());
         image_ = img;
@@ -211,6 +217,13 @@ QQuickImageResponse* ThumbImageProvider::requestImageResponse(const QString& id,
     // The id is the url, percent-decoded by the engine before it lands here; "grey:" before it
     // asks for the frame in greyscale, "tint:RRGGBB-RRGGBB:" mapped between two colours (the
     // theme's artTone)
+    // "mf/<code>/" before it: the theme's media filter, Theme.mediaCode()'s string
+    static const QString media = QStringLiteral("mf/");
+    if (id.startsWith(media)) {
+        const qsizetype end = id.indexOf(QLatin1Char('/'), media.size());
+        if (end > 0) return new ThumbResponse(this, id.mid(end + 1), requestedSize,
+                                              QLatin1Char('f') + id.mid(media.size(), end - media.size()));
+    }
     static const QString grey = QStringLiteral("grey:"), tint = QStringLiteral("tint:");
     if (id.startsWith(grey)) return new ThumbResponse(this, id.mid(grey.size()), requestedSize, QStringLiteral("g"));
     if (id.startsWith(tint) && id.size() > 19 && id.at(11) == QLatin1Char('-') && id.at(18) == QLatin1Char(':'))

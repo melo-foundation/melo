@@ -25,6 +25,8 @@ public:
     }
     Q_PROPERTY(QStringList presetNames READ presetNames NOTIFY presetNamesChanged)
     Q_PROPERTY(QString currentPreset READ currentPreset NOTIFY currentPresetChanged)
+    // the theme's media filter for the visualizer, Theme.mediaCode("visualizer")
+    Q_PROPERTY(QString filter READ filter WRITE setFilter NOTIFY filterChanged)
 public:
     VisualizerItem();
     ~VisualizerItem() override;
@@ -59,6 +61,13 @@ public:
     }
 
     QString currentPreset() const { return currentPreset_; }
+    QString filter() const { return filter_; }
+    void setFilter(const QString& code) {
+        if (code == filter_) return;
+        filter_ = code;
+        emit filterChanged();
+        update();
+    }
     Q_INVOKABLE void setCurrentPresetIndex(int i) {   // renderer pushes on switch
         currentIndex_ = i;
         const QString name = presetNames_.value(i);
@@ -91,6 +100,7 @@ public:
     static int s_engines;
 
 signals:
+    void filterChanged();
     void presetNamesChanged();
     void currentPresetChanged();
 
@@ -98,6 +108,7 @@ protected:
     void itemChange(ItemChange change, const ItemChangeData& value) override;
 
 private:
+    QString filter_;
     QStringList presetNames_;
     QString currentPreset_;
 };

@@ -139,7 +139,10 @@ Window {
     onGridGenChanged: { pushDpr(); snapSize() }
     width: 400
     height: 650
-    minimumWidth: miniPlayer ? 0 : 384
+    // the full window's least width, the mini player's too: they swap at one width, so a narrower mini
+    // player came back as a full window under its least width
+    readonly property int leastWidth: 384
+    minimumWidth: miniPlayer ? 0 : leastWidth
     minimumHeight: miniPlayer ? 0 : 320
     visible: true
     color: "transparent"
@@ -157,6 +160,15 @@ Window {
     readonly property int barH: Math.max(Theme.bar(Theme.slotDoc("barMini:" + Theme.barMini, true).height || 77),
                                          Math.ceil(miniBar.settledHeight))
                                 + (miniBar.framedWindow && !miniBar.shaped ? Math.round(frT + frB) : 0)
+    // the mini window's least and most height, both its bar's; the bound it moves past goes first, so
+    // the least is never above the most
+    function fitMiniHeight(h) {
+        if (h > miniWin.maximumHeight) { miniWin.maximumHeight = h; miniWin.minimumHeight = h }
+        else { miniWin.minimumHeight = h; miniWin.maximumHeight = h }
+    }
+    onBarHChanged: fitMiniHeight(barH)
+    // the bar's height again, as a binding, so a later barH still carries the window
+    function refitMiniWindow() { if (Math.round(miniWin.height) !== barH) miniWin.height = Qt.binding(() => root.barH) }
     // 0 when maximised or fullscreen: flush with the screen edges, a radius only
     // shows desktop at the corners. Everything rounding the main window reads
     // this; the mini bar and queue card keep their own.
@@ -1937,10 +1949,8 @@ Window {
                     root.popupCornerGrab = NaN
                     root.popupCornerDrag = true
                     root.beginResizeHold()
-                    // A corner, so KWin draws the diagonal cursor through the drag;
-                    // the bar's height is pinned for it, and only for it.
-                    miniWin.maximumHeight = miniWin.height
-                    miniWin.minimumHeight = miniWin.height
+                    // A corner, so KWin draws the diagonal cursor through the drag; the bar's
+                    // height holds, as it always does (fitMiniHeight)
                     root.beginPopupResize(modelData)
                     WindowCtl.startSystemResize(miniWin, modelData | Qt.TopEdge, root)
                 }
@@ -1956,8 +1966,6 @@ Window {
             }
             function onMainGeometry() {
                 root.popupCornerDrag = false
-                miniWin.minimumHeight = 0
-                miniWin.maximumHeight = 16777215   // QWINDOWSIZE_MAX
             }
         }
         Item {   // under the queue: a right click its rows leave opens the popup's menu
@@ -2006,7 +2014,7 @@ Window {
                 visible: root.popupVideoMode
                 Image {   // under the video, for stills and the first beat
                     anchors.fill: parent
-                    source: PlayerState.trackThumbnail
+                    source: GridUi.tone(PlayerState.trackThumbnail)
                     fillMode: Image.PreserveAspectCrop
                     asynchronous: true
                     opacity: 1 - popupVideo.fade
@@ -2019,6 +2027,7 @@ Window {
                              && PlayerState.hasVideo
                     frozen: root.resizeFreeze || !PlayerState.isPlaying
                     fit: root.videoFit
+                    filter: Theme.mediaVideoCode
                     property real fade: hasFrame ? 1 : 0
                     Behavior on fade { enabled: Theme.fades; NumberAnimation { duration: 300 } }
                     opacity: fade * Theme.videoOpacity
@@ -2220,8 +2229,12 @@ Window {
             onActiveChanged: if (active) root.raisePopupHost("press")
         }
         width: 1000     // kept in sync with main while hidden (pure-move constraint)
+        // exactly its bar, and KWin is told so (fitMiniHeight, on completion and every barH change):
+        // unbounded, Meta + drag shrank it to KWin's 20 px floor with the bar squeezed inside
         height: root.barH
-        minimumWidth: 320
+        // a height KWin forces past the bounds (a script, a window rule) is set back to the bar's
+        onHeightChanged: if (Math.round(height) !== root.barH) Qt.callLater(root.refitMiniWindow)
+        minimumWidth: root.leastWidth
         color: "transparent"
         title: "melo-mini"    // distinct title (bg-rule exclusion, future rules)
         // Windows: a click on its taskbar button minimises it
@@ -2233,7 +2246,7 @@ Window {
         HoverHandler { id: miniHover; enabled: root.miniPlayer }
         // the appearance editor picks here too; the bar is the mini player's scope (Theme.scopeName)
         PickHost { id: miniPickHost }
-        Component.onCompleted: contentItem.objectName = "scope:mini"
+        Component.onCompleted: { contentItem.objectName = "scope:mini"; root.fitMiniHeight(root.barH) }
         PlayFailDialog {
             parent: miniWin.contentItem
             z: 9500
@@ -2811,8 +2824,14 @@ Window {
             // the edge, so an uneven pair moves the field with it
             readonly property int topPad: Theme.inset("header", "top")
             readonly property int botPad: Theme.inset("header", "bottom")
-            function yFor(h) { return topPad + (rowH - topPad - botPad - h) / 2 }
-            readonly property int rowH: Math.max(fieldH, Theme.ctl(28)) + topPad + botPad
+            function yFor(h) { return grid ? 0 : topPad + (rowH - topPad - botPad - h) / 2 }
+            // headerGrid: the field and the filter key are cells from the row's top rule down
+            // through the next row's, butting the frame and each other
+            readonly property bool grid: Theme.headerGrid && !combined
+            readonly property real rule: Theme.gridRule
+            readonly property real cellH: rowH + rule
+            readonly property int rowH: grid ? Math.max(fieldH, Theme.ctl(28)) + rule
+                                             : Math.max(fieldH, Theme.ctl(28)) + topPad + botPad
             // The row runs to the frame and what sits on it starts inside,
             // as in every other band of the window: the row is the surface,
             // so the field, the filter toggle and the filter row each owe the
@@ -2821,7 +2840,7 @@ Window {
             readonly property real cutR: root.shaped ? root.cutROf(searchBarRect) : 0
             // the filter row sits the bottom inset under the field and the
             // band ends the bottom inset under it, as the field's row does
-            readonly property real fieldBottom: yFor(fieldH) + fieldH
+            readonly property real fieldBottom: grid ? cellH : yFor(fieldH) + fieldH
             readonly property real openH: fieldBottom + botPad + filterRow.height + botPad
             height: root.showSearch ? (root.showFilters ? openH : rowH) : 0
             // One row or two: a theme may put the tabs beside the search — the
@@ -2856,18 +2875,20 @@ Window {
                 readonly property string themeLabel: "Filters"
                 y: searchBarRect.yFor(height)
                 anchors.right: parent.right
-                anchors.rightMargin: Theme.inset("header", "right") + searchBarRect.cutR
+                anchors.rightMargin: (searchBarRect.grid ? -searchBarRect.rule : Theme.inset("header", "right")) + searchBarRect.cutR
                 // its word where the theme's tool buttons are words (toolButtons: text), as tall as the field
                 readonly property bool words: Theme.toolButtons === "text"
-                width: words ? (ftWord.item ? (ftWord.item as TextKey).implicitWidth : 0) : Theme.iconBtn
-                height: words ? searchBarRect.fieldH : Theme.iconBtn
+                readonly property real wordW: ftWord.item ? (ftWord.item as TextKey).implicitWidth : 0
+                width: searchBarRect.grid ? (words ? wordW + 2 * Theme.ctl(9) + 2 * searchBarRect.rule : searchBarRect.cellH)
+                     : words ? wordW : Theme.iconBtn
+                height: searchBarRect.grid ? searchBarRect.cellH : words ? searchBarRect.fieldH : Theme.iconBtn
                 radius: (Theme.radii.iconButton < 0 ? height / 2 : Theme.radii.iconButton)
                 // a framed button, as every other one: the field with a
                 // border at rest, the hover surface under the pointer, the
                 // active face while the filter row is open, the accent border
                 // when a filter is set
-                role: words ? "" : Theme.faceOf("icon", ftMa.containsMouse, ftMa.pressed, root.showFilters)
-                borderWidth: words ? 0 : 1
+                role: words && !searchBarRect.grid ? "" : Theme.faceOf("icon", ftMa.containsMouse, ftMa.pressed, root.showFilters)
+                borderWidth: searchBarRect.grid ? searchBarRect.rule : words ? 0 : 1
                 borderRole: root.hasFilters ? "accent"
                           // open already: the pointer does not brighten its edge
                           : (ftMa.containsMouse && !root.showFilters) ? "borderStrong" : "border"
@@ -2880,6 +2901,8 @@ Window {
                         word: qsTr("filters")
                         ink: root.hasFilters || root.showFilters ? "highlight" : ftMa.containsMouse ? "textSoft" : "textDim"
                         active: root.showFilters
+                        hovered: ftMa.containsMouse
+                        ground: "chrome"
                         pressed: ftMa.pressed
                     }
                 }
@@ -2994,12 +3017,12 @@ Window {
                 anchors.right: filterToggle.left
                 // the tabs beside it are not an edge: that stays air
                 anchors.leftMargin: searchBarRect.combined ? Theme.gap(4)
-                                                           : Theme.inset("header", "left") + searchBarRect.cutL
-                anchors.rightMargin: Theme.gap(6)
+                                  : (searchBarRect.grid ? -searchBarRect.rule : Theme.inset("header", "left")) + searchBarRect.cutL
+                anchors.rightMargin: searchBarRect.grid ? -searchBarRect.rule : Theme.gap(6)
                 readonly property string themeElement: "textInput"
                 readonly property string themeScope: "search.field"
                 readonly property string themeLabel: "Search field"
-                height: searchBarRect.fieldH
+                height: searchBarRect.grid ? searchBarRect.cellH : searchBarRect.fieldH
                 radius: (Theme.radii.input < 0 ? height / 2 : Theme.radii.input)
 
                 Icon {
@@ -3050,6 +3073,7 @@ Window {
                 // the strip starts inside the cut; its row runs to the frame
                 parent: searchBarRect.combined ? searchBarRect : tabsSlot
                 ground: !searchBarRect.combined && !root.headTabs
+                ownRow: !searchBarRect.combined
                 // In the search row the strip has no edge of its own, so the
                 // row's inset places the first TAB: adding the strip's own on
                 // top of it would inset the same visible edge twice.
@@ -3085,6 +3109,13 @@ Window {
                                bw: Qt.binding(() => mainBody.width), bh: Qt.binding(() => mainBody.y) })
             }
 
+            // headerGrid: the rule under the tabs on every page, shared by a page's own top box
+            Rectangle {
+                objectName: "gridRule"
+                visible: Theme.headerGrid && !searchBarRect.combined
+                width: parent.width; height: Theme.gridRule; z: 50
+                color: Theme.roleColour(Theme.scoped("border", mainBody))
+            }
             // the rule under the header, over the page's top row; built only while set
             Loader {
                 objectName: "headerRule"
@@ -3209,6 +3240,7 @@ Window {
                     sourceComponent: Visualizer {
                         id: viz
                         parent: root.vizInVisWin ? visSlot : root.vizInPopup ? miniVisSlot : vizSlot
+                        filter: Theme.mediaVisualizerCode
                         anchors.fill: parent
                         // ...unless a plugin occupies the slot. Bound means
                         // INSTEAD OF, not on top of — two visualisers drawing
@@ -3350,6 +3382,7 @@ Window {
                                     word: qsTr("settings")
                                     ink: vizConfigPanel.visible ? "text" : "link"
                                     active: vizConfigPanel.visible
+                                    hovered: vizGearMa.containsMouse
                                     pressed: vizGearMa.pressed
                                 }
                                 MouseArea {

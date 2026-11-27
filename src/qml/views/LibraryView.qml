@@ -202,7 +202,11 @@ HostedView {
 
     // ONE column math for the track grid AND the playlist/album cards —
     // fixed-width cards read smaller the moment the window grows the grid
-    readonly property int gridAvailW: width - GridUi.padX - Theme.mainScrollGutter
+    // in the grid: from under the frame to the scrollbar's column
+    readonly property int gridAvailW: ruled ? width + rule - Theme.mainScrollGutter : width - GridUi.padX - Theme.mainScrollGutter
+    // headerGrid: the head's rows are rows of the window's grid and the content butts its rules
+    readonly property bool ruled: Theme.headerGrid
+    readonly property real rule: Theme.gridRule
     // ...but not one width: in list layout the playlist/album cards sit in the
     // list's centred column, so they size off it. Sized off the whole box they
     // wrapped early past ~1020px and shuffled on every resize step.
@@ -275,6 +279,7 @@ HostedView {
                 id: labelRow
                 spacing: Theme.gap(6)
                 anchors.verticalCenter: parent.verticalCenter
+                x: view.ruled ? view.rule + Theme.inset("pageHeader", "left") : 0
                 InkText { text: parent.parent.label; ink: "textFaint"
                        font { pixelSize: Theme.fs(11); weight: Theme.weightBold
                               family: Theme.fontFamily; letterSpacing: 0.5 } }
@@ -411,7 +416,7 @@ HostedView {
     }
 
     // the header's air down to the first thing drawn: a section label's own lead counts
-    readonly property real contentAir: Math.max(0, Theme.pageHeaderAir
+    readonly property real contentAir: ruled ? -rule : Math.max(0, Theme.pageHeaderAir
         - (plCards.count > 0 || Library.albums.count > 0 || view.reviewItems.length > 0 ? playlistsTitle.lead : 0))
 
     // ---------- tracks: list / compact ----------
@@ -423,16 +428,52 @@ HostedView {
         readonly property int availW: Math.max(0, parent.width - Theme.inset("pageHeader", "left")
                                                               - Theme.inset("pageHeader", "right"))
         readonly property int colW: view.layout === "grid" ? availW : GridUi.listW(availW)
-        y: Theme.pageHeaderAir
-        x: Theme.inset("pageHeader", "left") + Math.round((availW - colW) / 2)
-        width: colW
+        y: view.ruled ? 0 : Theme.pageHeaderAir
+        x: view.ruled ? 0 : Theme.inset("pageHeader", "left") + Math.round((availW - colW) / 2)
+        width: view.ruled ? view.width : colW
         height: libHeadCol.height
+        // over the content's top cells, which share its bottom rule
+        z: view.ruled ? 1 : 0
+        // in the grid: the sort row's cells, from its top rule to its bottom one
+        readonly property real cellH: Theme.ctl(26) + 2 * view.rule
         Column {
             id: libHeadCol
             width: parent.width
-            spacing: Theme.pageHeaderAir
+            spacing: view.ruled ? 0 : Theme.pageHeaderAir
+            // pageTitle: the page's name in a box, the count beside it, Play All at its end
+            PageTitleBox {
+                id: libTitle
+                readonly property string themeScope: "library.pageTitle"
+                readonly property string themeLabel: "Page title"
+                visible: Theme.pageTitle
+                width: parent.width
+                text: qsTr("Library")
+                count: Library.downloadedCount + "/" + Library.totalCount + " downloaded"
+                countScope: "library.downloaded"
+                PushButton {
+                    id: playAllBig
+                    readonly property string themeScope: "library.playAll"
+                    intent: "pageAction"
+                    visible: Theme.pageTitle && Library.totalCount > 0
+                    // y, not an anchor: an anchor taken away mid-run leaves y where it last put it
+                    y: view.ruled ? 0 : Math.round((parent.height - height) / 2)
+                    height: view.ruled ? libTitle.cellH : implicitHeight
+                    radius: view.ruled ? 0 : (Theme.radii.button < 0 ? height / 2 : Theme.radii.button)
+                    borderWidth: view.ruled ? view.rule : link ? 0 : primary ? (primaryEdge.length > 0 ? 1 : 0) : 1
+                    pad: view.ruled ? 40 : 20
+                    label: "Play All"
+                    onClicked: {
+                        const p = playAllBig.mapToItem(null, 0, playAllBig.height)
+                        view.contextMenu.open(p.x, p.y, [
+                            { label: "In Order", act: () => Player.playQueue(Library.playAllTracks(false), 0) },
+                            { label: "Shuffle", act: () => Player.playQueue(Library.playAllTracks(true), 0) },
+                        ], undefined, undefined, true)
+                    }
+                }
+            }
             // title row: Library · n/m downloaded · Play All; each row its tallest control
             Item {
+                visible: !Theme.pageTitle
                 width: parent.width
                 height: Math.max(titleRow.height, playAllBtn.height)
                 Row {
@@ -471,10 +512,16 @@ HostedView {
                 }
             }
 
-            // sort bar + layout toggle
+            // sort bar + layout toggle; in the grid a row of cells under the title's rule
             Item {
                 width: parent.width
-                height: Math.max(sortRow.height, libLayoutTgl.height)
+                height: view.ruled ? libHead.cellH : Math.max(sortRow.height, libLayoutTgl.height)
+                // the row's own top rule where it has no title above it
+                Rectangle { visible: view.ruled && !Theme.pageTitle; width: parent.width; height: view.rule
+                            color: Theme.roleColour(Theme.scoped("border", libHead)) }
+                // its bottom rule: the content's top
+                Rectangle { visible: view.ruled; x: -view.rule; y: parent.height - view.rule; width: parent.width + 2 * view.rule; height: view.rule
+                            color: Theme.roleColour(Theme.scoped("border", libHead)) }
                 SegmentTrack { strip: sortRow; style: Theme.chips; separator: Theme.chipSeparator
                                readonly property string themeScope: "library.sortTrack"
                                readonly property string themeLabel: "Sort track" }
@@ -482,8 +529,9 @@ HostedView {
                     id: sortRow
                     readonly property string themeScope: "library.sort"
                     readonly property string themeLabel: "Sort"
-                    spacing: Theme.chips === "segment" ? 0 : Theme.chipGap(Theme.gap(2))
+                    spacing: Theme.chips === "segment" ? 0 : view.ruled && Theme.chipSeparator === "none" ? -view.rule : Theme.chipGap(Theme.gap(2))
                     anchors.verticalCenter: parent.verticalCenter
+                    x: view.ruled && Theme.chipSeparator === "none" ? -view.rule : 0
                     component SortBtn: SelectTab {
                         property string key
                         property string name
@@ -494,7 +542,7 @@ HostedView {
                         style: Theme.chips
                         label: name + (active ? (Library.sortAsc ? " ↑" : " ↓") : "")
                         fontSize: 11
-                        width: implicitWidth; height: 22
+                        width: implicitWidth; height: view.ruled ? libHead.cellH : 22
                         MouseArea { id: sbMa; anchors.fill: parent; hoverEnabled: true
                                     onClicked: {
                                         if (Library.sortKey === parent.key) Library.setSort(parent.key, !Library.sortAsc)
@@ -510,7 +558,9 @@ HostedView {
                     id: libLayoutTgl
                     themeScope: "library.layout"
                     anchors.right: parent.right
+                    anchors.rightMargin: view.ruled ? -view.rule : 0
                     anchors.verticalCenter: parent.verticalCenter
+                    cellH: view.ruled ? libHead.cellH : 0
                     layout: view.layout
                     onChanged_: (mode) => view.changeLayout(mode)
                 }
@@ -525,10 +575,10 @@ HostedView {
         // gives a negative height, and contentY stays parked negative for the session.
         // Held to a centred column (GridUi.listMaxW); the wheel works over the margins
         // because WheelScroll sits on the view.
-        width: GridUi.listW(Math.max(0, parent.width - GridUi.padX))
-        x: Math.round((parent.width - width) / 2)
+        width: view.ruled ? parent.width + view.rule : GridUi.listW(Math.max(0, parent.width - GridUi.padX))
+        x: view.ruled ? -view.rule : Math.round((parent.width - width) / 2)
         y: libHead.y + libHead.height + view.contentAir
-        height: Math.max(0, parent.height - y - GridUi.padBottom)
+        height: Math.max(0, parent.height - y - (view.ruled ? 0 : GridUi.padBottom))
         visible: view.layout !== "grid"
         // the layout's other view holds no delegates: it would build and keep a screenful unseen
         model: view.layout !== "grid" ? Library.tracks : null
@@ -755,6 +805,14 @@ HostedView {
             }
         }
     }
+    // in the grid: the scrollbar's column ruled off from the rows
+    Rectangle {
+        visible: view.ruled
+        x: parent.width - Theme.mainScrollGutter - view.rule
+        y: list.y
+        width: view.rule; height: Math.max(0, parent.height - y)
+        color: Theme.roleColour(Theme.scoped("border", view))
+    }
     MScrollBar { id: listBar; scroller: list; mainWindow: true
                  readonly property string themeScope: "library.listScrollbar"
                  readonly property string themeLabel: "Library scrollbar" }
@@ -766,12 +824,12 @@ HostedView {
         QQC.ScrollBar.vertical: gridBar
         // same reason as the list above: never a negative height
         y: libHead.y + libHead.height + view.contentAir
-        height: Math.max(0, parent.height - y - GridUi.padBottom)
+        height: Math.max(0, parent.height - y - (view.ruled ? 0 : GridUi.padBottom))
         // LEFT-PINNED, not centred: the grid's total width moves in jumps of
         // `cols` px while resizing, and centring made the whole grid shimmy
         // ±cols/2 px on every step (the resize wobble). The remainder is
         // < cols px (≤ ~8px) of right-edge slack — invisible.
-        x: GridUi.padLeft
+        x: view.ruled ? -view.rule : GridUi.padLeft
         readonly property int cols: view.gridCols
         cellWidth: view.gridCellW
         readonly property int slack: GridUi.slackOf(view.gridAvailW, cols, cellWidth)

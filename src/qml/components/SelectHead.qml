@@ -37,6 +37,7 @@ Item {
         borderWidth: 1
         borderRole: root.hovered && !root.open ? "borderStrong" : "border"
     }
+    WordPlate { word: lbl; on: root.word && root.hovered && root.enabled }
     InkText {
         id: lbl
         objectName: "selLabel"

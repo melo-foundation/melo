@@ -32,9 +32,16 @@ MeloWindow {
         visible = true
         requestActivate()
     }
+    // One size while open: every option's row counted, shown or waiting on another, so a
+    // toggle that brings rows in or out leaves the window as it is
     function fitHeight() {
-        height = Math.max(minimumHeight, Math.round(chromeHeight + rows.implicitHeight + pad + padB))
+        const all = image ? rows.implicitHeight
+                          : options.length * Theme.ctl(24) + Math.max(0, options.length - 1) * rows.spacing
+        height = Math.max(minimumHeight, Math.round(chromeHeight + Math.max(rows.implicitHeight, all) + pad + padB))
     }
+    property bool settling: false
+    Timer { id: settleEnd; interval: 300; onTriggered: fs.settling = false }
+    onVisibleChanged: if (visible) { settling = true; settleEnd.restart() }
     // a kind with nothing of its own has nothing to show, and the picker
     // going away takes this with it
     onOptionsChanged: if (visible && options.length === 0) visible = false
@@ -43,7 +50,7 @@ MeloWindow {
     // column that has not been laid out — the window comes up at its minimum
     // and stays there.
     Connections {
-        target: fs.visible ? rows : null
+        target: fs.visible && fs.settling ? rows : null
         function onImplicitHeightChanged() { fs.fitHeight() }
     }
     Connections {

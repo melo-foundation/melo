@@ -62,8 +62,10 @@ Item {
             // At or above the window's own minimum. The offscreen platform
             // does not enforce a minimum size, so a test can put the window
             // somewhere no window manager would let a person drag it.
+            // ...and no shorter than it opened at: it opens to what the entry needs, and keeps it
+            wait(40)
             picker.width = Math.max(picker.minimumWidth, w)
-            picker.height = Math.max(picker.minimumHeight, h)
+            picker.height = Math.max(picker.minimumHeight, picker.fitted, h)
             wait(40)
             return part("colourPickerDialog")
         }
@@ -82,9 +84,21 @@ Item {
             verify(tl.x >= -0.5 && tl.y >= -0.5 && br.x <= h.width + 0.5 && br.y <= h.height + 0.5,
                    item.objectName + " outside " + h.width + "x" + h.height + ": " + tl + " .. " + br)
         }
+        // Nothing scrolls at these sizes: the pane may (it is how the window keeps one size
+        // while its content changes), but here everything fits without it
         function noScroll(item) {
-            verify(item.contentY === undefined, "no scrolling container in the picker")
+            if (item.objectName === "pickerPaneScroll")
+                verify(!item.interactive, "the pane fits: " + item.contentHeight + " in " + item.height)
+            else verify(item.contentY === undefined, "no scrolling container in the picker")
             for (const child of item.children) noScroll(child)
+        }
+        // the pane scrolled so `item` shows, as a person would wheel to it
+        function reveal(item) {
+            const pane = part("pickerPaneScroll")
+            const y = item.mapToItem(pane.contentItem, 0, 0).y
+            if (y < pane.contentY || y + item.height > pane.contentY + pane.height)
+                pane.contentY = Math.max(0, Math.min(pane.contentHeight - pane.height, y - Theme.gap(8)))
+            wait(20)
         }
         function test_fit_data() {
             return [
@@ -216,6 +230,45 @@ Item {
             compare(picker.baseKept, "#00ff00")
             compare(picker.original.toString(), "#00ff00")
             verify(!part("pickerFill").visible, "and nothing the previous call site allowed")
+        }
+
+        // text that reaches the code box without textEdited (an input method's commit, Wayland's
+        // text-input) applies as typed text does, and Enter takes it
+        function test_code_applies_without_text_edited() {
+            picker.open("#112233", ({ commit: v => committed = v }))
+            wait(30)
+            const code = part("pickerCode")
+            code.forceActiveFocus()
+            code.text = "#d2752f"
+            compare(picker.current.toString(), "#d2752f")
+            code.text = "#00ff80"
+            keyClick(Qt.Key_Return)
+            compare(committed, "#00ff80")
+        }
+
+        // ---- a stack of filters alone (the media filter) ----
+        function test_a_filter_stack_offers_filters_alone() {
+            picker.open({ layers: [{ source: "tint", params: { dark: "accent", light: "page" } }] },
+                        ({ filters: true, commit: v => committed = v }))
+            wait(30)
+            compare(picker.sourceModes, Theme.filterNames)
+            compare(picker.sourceMode, "tint")
+            picker.addLayer()
+            compare(picker.layerCount, 2)
+            compare(picker.sourceMode, "grey", "a new layer is a filter")
+            picker.sourceMode = "posterize"
+            mouseClick(part("pickerAccept"))
+            compare(committed.layers.length, 2)
+            compare(Theme.sourceOf(committed.layers[0]), "tint")
+            compare(committed.layers[0].params.dark, "accent", "tint's ends ride through")
+            compare(Theme.sourceOf(committed.layers[1]), "posterize")
+            // an empty stack starts on one filter
+            picker.open({ layers: [] }, ({ filters: true, commit: v => committed = v }))
+            wait(30)
+            compare(picker.sourceMode, "grey")
+            picker.open("#00ff00", ({ commit: v => committed = v }))
+            wait(30)
+            verify(picker.sourceModes.indexOf("colour") >= 0, "the next open offers everything again")
         }
 
         // ---- the layer stack ----
@@ -453,6 +506,20 @@ Item {
             // the wheel was holding
             compare(Theme.colorOf(committed.layers[0], "#000000").toString(), "#c04080")
             compare(Theme.colorOf(committed.layers[1], "#000000").toString(), "#c04080")
+        }
+
+        // a layer following a tint keeps its own shade: opening, or dyeing another layer, leaves it
+        function test_simple_leaves_a_tinted_layer_alone() {
+            picker.setAdvanced(false)
+            const stack = { layers: [ { colour: "#c8cccc", source: "colour" },
+                                      { colour: "#e9e9e9", mask: "core", maskDist: 2, tint: { id: "silver", l: 0.092, dc: -0.004, hue: 89.9 } } ] }
+            picker.open(stack, ({ commit: v => committed = v, blend: true, adaptive: true }))
+            wait(30)
+            compare(Theme.colorOf(picker.currentValue().layers[1], "#000000").toString(), "#e9e9e9", "as opened")
+            picker.loadOnWheel(Qt.color("#c04080"))
+            mouseClick(part("pickerAccept"))
+            compare(Theme.colorOf(committed.layers[1], "#000000").toString(), "#e9e9e9")
+            compare(committed.layers[1].tint.l, 0.092)
         }
 
         function test_simple_and_advanced_lose_nothing_either_way() {
@@ -1004,7 +1071,7 @@ Item {
             const pane = part("pickerFill").parent
             verify(rail !== pane)
             verify(under(rail, part("pickerLayer_0")), "the stack is in the rail")
-            verify(under(rail, part("pickerLayerTools")))
+            verify(under(part("pickerFooter"), part("pickerLayerTools")), "the layer keys sit in the footer's row")
             verify(under(rail, part("pickerCost")))
             for (const n of ["saturationValue", "hueStrip", "alphaStrip", "paletteStops",
                              "pickerFill", "pickerBlends", "pickerMask", "pickerSpace"])
@@ -1012,24 +1079,20 @@ Item {
             verify(under(pane, findChild(part("pickerEditor"), "pickerLever_stSpeed")))
         }
 
-        // What acts on the stack sits under it. The rows grow from the
-        // top and the buttons stay at the foot of the rail, which is the only
-        // place they hold still while layers are added and removed.
-        function test_the_rail_tools_are_at_its_foot() {
+        // What acts on the stack sits under it, in the window's one footer row: the layer keys
+        // under the rail's column, the entry's keys on the right, one baseline, one key height
+        function test_the_layer_keys_share_the_footer_row() {
             open(560, 620, 1, "lucent", stops)
-            const rail = part("pickerLayers")
-            const tools = part("pickerLayerTools")
-            const rows = findChild(rail, "pickerLayer_0").parent
-            const foot = tools.parent
-            verify(rows.y < foot.y, "the stack is above what acts on it")
-            verify(Math.abs((foot.y + foot.height) - rail.height) < 1,
-                   "and the buttons are AT the foot: " + (foot.y + foot.height) + " of " + rail.height)
-            // a layer added grows the list downwards and the buttons stay put
-            // against the bottom, rather than being pushed along by it
-            const gapBefore = foot.y - (rows.y + rows.height)
+            const dlg = part("colourPickerDialog")
+            const rail = part("pickerLayers"), keys = part("pickerLayerTools")
+            const add = part("pickerLayerAdd"), ok = part("pickerAccept")
+            const at = (it) => it.mapToItem(dlg, 0, 0)
+            verify(Math.abs(at(keys).x - at(rail).x) < 1, "under the rail's column: " + at(keys).x + " / " + at(rail).x)
+            verify(Math.abs((at(add).y + add.height) - (at(ok).y + ok.height)) < 1, "one baseline with OK")
+            compare(add.height, ok.height, "one key height")
+            const y = at(add).y
             picker.addLayer(); wait(30)
-            verify(Math.abs((foot.y + foot.height) - rail.height) < 1, "still at the foot")
-            verify(foot.y - (rows.y + rows.height) < gapBefore, "the list grew into the space")
+            compare(at(add).y, y, "a layer added leaves the keys where they are")
         }
 
         // The footer is at the bottom of the window, not at the bottom of a
@@ -1044,11 +1107,9 @@ Item {
             wait(40)
             verify(Math.abs((footer.y + footer.height) - area.height) < 1,
                    "the footer is at the foot: " + (footer.y + footer.height) + " of " + area.height)
-            const rail = part("pickerLayers"), tools = part("pickerLayerTools").parent
+            const rail = part("pickerLayers")
             verify(Math.abs((rail.y + rail.height) - (footer.y - Theme.gap(6))) < 2,
                    "and the rail reaches down to it")
-            verify(Math.abs((tools.y + tools.height) - rail.height) < 1,
-                   "so its buttons land at the real bottom")
         }
 
         // Top layer first, because the row above draws over the row below.
@@ -1184,11 +1245,10 @@ Item {
             verify(!part("pickerSpace").visible, "nothing to anchor: it has no pattern")
             verify(!part("pickerBlends").visible, "no blend: it replaces what is under it")
             verify(part("pickerMask").visible, "but it can be confined to the edge or the interior")
-            verify(part("pickerFillSettings").visible, "and its options are what it is")
+            verify(!part("pickerFillSettings").visible, "no cog: its options are in the window")
+            verify(part("pickerFilterOptions").visible, "and its options are what it is")
             compare(part("pickerFillName").text, "posterize")
-            settings().openBeside(); wait(40)
-            optRow("levels").apply(2); wait(20)
-            settings().visible = false
+            findChild(part("pickerFilterOptions"), "fillOption_levels").apply(2); wait(20)
             mouseClick(part("pickerAccept"))
             compare(committed.layers.length, 2)
             compare(committed.layers[1].source, "posterize")

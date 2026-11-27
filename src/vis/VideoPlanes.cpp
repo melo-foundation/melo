@@ -4,7 +4,11 @@
 #include <QQuickWindow>
 #include <QSGRendererInterface>
 #include <QSGTexture>
+#include "BlueNoise64.h"
 #include <rhi/qrhi.h>
+#include <rhi/qshader.h>
+#include <algorithm>
+#include <cstdio>
 #include <cstring>
 
 namespace {
@@ -156,15 +160,28 @@ public:
             if (m->textures_->update(*m->frame_, state.rhi(), state.resourceUpdateBatch()))
                 m->uploaded_ = m->serial_;
         }
-        // std140: mat4 at 0, mat4 at 64, float at 128
+        // std140: mat4 at 0, mat4 at 64, float at 128, then the filter: kinds at 144,
+        // opacities at 160, the frame's size at 176, par2[4] at 192, par3[4] at 256
         QByteArray* buf = state.uniformData();
-        Q_ASSERT(buf->size() >= 132);
+        Q_ASSERT(buf->size() >= 320);
         if (state.isMatrixDirty())
             std::memcpy(buf->data(), state.combinedMatrix().constData(), 64);
         // videoColorMatrix is row-major; QMatrix4x4(const float*) reads row-major and
         // constData() is column-major, the layout a GLSL mat4 uniform takes.
         const QMatrix4x4 cm(videoColorMatrix(m->frame_->color).data());
         std::memcpy(buf->data() + 64, cm.constData(), 64);
+        float kinds[4] = {0, 0, 0, 0}, opac[4] = {0, 0, 0, 0}, pars[32] = {};
+        for (size_t i = 0; i < m->filter_.size() && i < 4; ++i) {
+            const mediafilter::Layer& l = m->filter_[i];
+            kinds[i] = float(l.kind);
+            opac[i] = l.opacity;
+            for (int k = 0; k < 4; ++k) { pars[i * 4 + k] = l.p2[k]; pars[16 + i * 4 + k] = l.p3[k]; }
+        }
+        const float size[4] = {float(m->frame_->width), float(m->frame_->height), 0, 0};
+        std::memcpy(buf->data() + 144, kinds, 16);
+        std::memcpy(buf->data() + 160, opac, 16);
+        std::memcpy(buf->data() + 176, size, 16);
+        std::memcpy(buf->data() + 192, pars, 128);
         if (state.isOpacityDirty()) {
             const float o = state.opacity();
             std::memcpy(buf->data() + 128, &o, 4);
@@ -175,7 +192,7 @@ public:
     void updateSampledImage(RenderState&, int binding, QSGTexture** texture,
                             QSGMaterial* newMat, QSGMaterial*) override {
         auto* m = static_cast<VideoPlanesMaterial*>(newMat);
-        *texture = m->textures_ ? m->textures_->plane(binding - 1) : nullptr;
+        *texture = binding == 4 ? m->noise_.get() : m->textures_ ? m->textures_->plane(binding - 1) : nullptr;
     }
 };
 
@@ -194,6 +211,19 @@ QSGMaterialShader* VideoPlanesMaterial::createShader(QSGRendererInterface::Rende
 // Two pictures never share a batch: each has its own textures.
 int VideoPlanesMaterial::compare(const QSGMaterial* other) const {
     return this == other ? 0 : (this < other ? -1 : 1);
+}
+
+bool VideoPlanesMaterial::setFilter(const std::vector<mediafilter::Layer>& layers) {
+    std::vector<mediafilter::Layer> l(layers.begin(), layers.begin() + std::min<size_t>(layers.size(), mediafilter::kMaxLayers));
+    // every field the uniforms carry: an option past eight (dither's tone, edges) or a chosen
+    // colour changed is a change, so a playing video takes it
+    auto same = [](const mediafilter::Layer& a, const mediafilter::Layer& b) {
+        return a.kind == b.kind && a.opacity == b.opacity && a.p2 == b.p2 && a.p3 == b.p3 && a.p4 == b.p4
+            && a.p5 == b.p5 && a.p6 == b.p6 && a.p7 == b.p7 && a.palette == b.palette;
+    };
+    if (l.size() == filter_.size() && std::equal(l.begin(), l.end(), filter_.begin(), same)) return false;
+    filter_ = std::move(l);
+    return true;
 }
 
 void VideoPlanesMaterial::setFrame(std::shared_ptr<const VideoPixels> frame) {

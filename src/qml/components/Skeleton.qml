@@ -122,10 +122,11 @@ Item {
         anchors.fill: parent
         active: skel.picture !== null && skel.rounded
         sourceComponent: ShaderEffect {
+            objectName: "skeletonPictureShader"
             visible: skel.picture.status === Image.Ready
             // the picture's own fade, which its Image gives up here
             opacity: visible ? 1 : 0
-            Behavior on opacity { NumberAnimation { duration: 150 } }
+            Behavior on opacity { enabled: Theme.fades && !Theme.held; NumberAnimation { duration: 150 } }
             // qt_SubRect_src reads it in place in the atlas; supportsAtlasTextures would
             // move qt_TexCoord0 into atlas space instead
             property var src: skel.picture

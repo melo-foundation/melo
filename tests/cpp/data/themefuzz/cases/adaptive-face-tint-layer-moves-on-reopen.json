@@ -1,0 +1,35 @@
+{
+    "detail": "shown at OK: {\"value\":{\"layers\":[{\"amounts\":{\"hue\":0,\"lum\":-1,\"opacity\":1,\"sat\":0},\"colour\":\"#c8cccc\",\"source\":\"adaptive\",\"space\":\"item\"},{\"colour\":\"#c8cccc\",\"mask\":\"core\",\"maskDist\":2,\"tint\":{\"dc\":-0.004,\"hue\":89.876,\"id\":\"silver\",\"l\":0.092}}]}}\n  shown on reopen: {\"value\":{\"layers\":[{\"amounts\":{\"hue\":0,\"lum\":-1,\"opacity\":1,\"sat\":0},\"colour\":\"#c8cccc\",\"source\":\"adaptive\",\"space\":\"item\"},{\"colour\":\"#e9e9e9\",\"mask\":\"core\",\"maskDist\":2,\"tint\":{\"dc\":-0.004,\"hue\":89.876,\"id\":\"silver\",\"l\":0.092}}]}}",
+    "inv": "editor-reopen",
+    "level": "editor",
+    "op": "ok",
+    "ops": [
+        {
+            "id": "gel",
+            "op": "wear",
+            "own": true
+        },
+        {
+            "op": "open",
+            "part": "",
+            "scope": "home.chips",
+            "sel": "tabFace",
+            "what": "node"
+        },
+        {
+            "a": {
+                "d": 1,
+                "f": 0.86,
+                "hex": "",
+                "i": 1,
+                "n": "source",
+                "on": false
+            },
+            "op": "act"
+        },
+        {
+            "op": "ok"
+        }
+    ],
+    "status": "fixed"
+}

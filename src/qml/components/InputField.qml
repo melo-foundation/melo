@@ -20,7 +20,8 @@ Surface {
     readonly property string focusStyle: Theme.inputFocusStyle === "ring" && !Theme.focusRingOn ? "edge" : Theme.inputFocusStyle
 
     role: bare ? "" : focused ? focusRole : restRole
-    borderWidth: bare ? 0 : 1
+    // under headerGrid at the grid's rule weight, as every other ruled cell
+    borderWidth: bare ? 0 : Theme.headerGrid ? Theme.gridRule : 1
     // inputFocus::edge reaches a field whose face stays put on focus too; Surface would
     // take that face's own ::edge first, so the field paints it as a colour itself
     readonly property string focusEdgeKey: Theme.edgeKey("inputFocus", field)

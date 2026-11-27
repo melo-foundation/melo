@@ -7,6 +7,9 @@
 #include <QSGRendererInterface>
 #include <vector>
 #include "VideoSurface.h"
+#include <QSGTexture>
+#include "VideoPlanes.h"
+#include "MediaFilter.h"
 
 // The planar material on a real GPU: NV12 and I420 with known YUV come out as
 // the RGB the colour matrix says; padded strides and odd sizes do not shear; a
@@ -235,6 +238,47 @@ private slots:
         expect(0.5, 0.5, 128, 128, 128, 6);
         surf_->setProperty("opacity", 1.0);
         expect(0.5, 0.5, 255, 255, 255);
+    }
+    // the theme's media filter in the planes' shader: grey takes the red half to its
+    // luminance, tint maps it between two colours, and a picture with no filter is as it was
+    void theMediaFilterDrawsInTheShader() {
+        show(planar(VideoFormat::NV12, 8, 8, kRed, kBlue));
+        expect(0.125, 0.5, 255, 0, 0);
+        surf_->setProperty("filter", QStringLiteral("5:1:0:0:0:0:0:0:0:0"));
+        expect(0.125, 0.5, 77, 77, 77, 4);       // 0.3 of red
+        expect(0.875, 0.5, 28, 28, 28, 4);       // 0.11 of blue
+        surf_->setProperty("filter", QStringLiteral("12:1:0:0:1:0:1:1:0:0"));   // blue at black, yellow at white
+        expect(0.125, 0.5, 77, 77, 178, 4);
+        surf_->setProperty("filter", QStringLiteral("4:1:0:0:0:0:0:0:0:0;5:0:0:0:0:0:0:0:0:0"));   // inverted; grey at none
+        expect(0.125, 0.5, 0, 255, 255);
+        surf_->setProperty("filter", QString());
+        expect(0.125, 0.5, 255, 0, 0);
+    }
+    // A playing video takes every change to its filter, an option past eight (dither's tone, edges)
+    // or a chosen colour included, not only the first eight options: each field is its own change
+    void everyFilterFieldIsAChange() {
+        VideoPlanesMaterial m(nullptr, VideoFormat::NV12);
+        const QStringList base = QStringLiteral("10:1:1:2:1:3:1:2:1:1:1:0:1:0:1:0:0.8:1:1:0:0:0:0:0:0:0").split(QLatin1Char(':'));
+        const QString colours = QStringLiteral("@c8402a,f2ede0");
+        QVERIFY(m.setFilter(mediafilter::parse(base.join(QLatin1Char(':')) + colours)));
+        QVERIFY2(!m.setFilter(mediafilter::parse(base.join(QLatin1Char(':')) + colours)), "the same code is no change");
+        for (int i = 1; i < base.size(); ++i) {
+            QStringList f = base;
+            f[i] = QString::number(f[i].toDouble() + (i == 1 ? -0.25 : 0.25));   // opacity stops at 1
+            QVERIFY2(m.setFilter(mediafilter::parse(f.join(QLatin1Char(':')) + colours)), qPrintable(QStringLiteral("field %1").arg(i)));
+            QVERIFY(m.setFilter(mediafilter::parse(base.join(QLatin1Char(':')) + colours)));
+        }
+        QVERIFY2(m.setFilter(mediafilter::parse(base.join(QLatin1Char(':')) + QStringLiteral("@1a1a2e,f2ede0"))), "a chosen colour");
+    }
+    // and draws it: a dither's brightness (past the first eight options) moves a held frame
+    void aDitherToneChangeReachesAHeldFrame() {
+        show(planar(VideoFormat::NV12, 8, 8, kRed, kBlue));
+        // two levels, no texture, sRGB, contrast 1; brightness 0, then +0.5
+        surf_->setProperty("filter", QStringLiteral("10:1:1:2:0:3:0:2:1:0:1:0:1:0:1:0:0.8:1:0:0:0:0:0:0:0:0"));
+        expect(0.125, 0.5, 255, 0, 0);
+        surf_->setProperty("filter", QStringLiteral("10:1:1:2:0:3:0:2:1:0:1:0.5:1:0:1:0:0.8:1:0:0:0:0:0:0:0:0"));
+        expect(0.125, 0.5, 255, 255, 255);
+        surf_->setProperty("filter", QString());
     }
 };
 

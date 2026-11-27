@@ -24,14 +24,17 @@ QQC.ScrollBar {
     y: scroller ? scroller.y : 0
     height: scroller ? scroller.height : implicitHeight
     // AsNeeded: hidden while the content fits, rail and all
+    // a block is a column of the page's grid: always there
     visible: (!scroller || scroller.visible) && policy !== QQC.ScrollBar.AlwaysOff
-             && (policy === QQC.ScrollBar.AlwaysOn || size < 1)
-    readonly property bool slider: Theme.scrollbars === "slider"
+             && (policy === QQC.ScrollBar.AlwaysOn || block || size < 1)
+    // a block is a slider of square ends at scrollbarWidth (6 unset), its column the gutter
+    readonly property bool block: Theme.scrollbars === "block"
+    readonly property bool slider: Theme.scrollbars === "slider" || block
     // As a slider: the rail at the track height, the thumb at the knob size,
     // the wider setting the thickness and the narrower centred in it. A theme
     // scrollbarWidth overrides both, so a wide scrollbar can coexist with a
     // small thumb on the volume rail.
-    readonly property real own: Theme.ctl(Theme.scrollbarWidth)
+    readonly property real own: Theme.ctl(block && !(Theme.scrollbarWidth > 0) ? 6 : Theme.scrollbarWidth)
     readonly property real rail: own > 0 ? own : slider ? Theme.ctl(Theme.sliderTrackHeight) : Theme.ctl(4)
     readonly property real knob: own > 0 ? own : slider ? Theme.ctl(Theme.sliderKnobSize) : Theme.ctl(4)
     readonly property real thick: Math.max(rail, knob)
@@ -60,7 +63,7 @@ QQC.ScrollBar {
         y: sb.topPadding + (sb.vertical ? 0 : (sb.availableHeight - sb.rail) / 2)
         width: sb.vertical ? sb.rail : sb.availableWidth
         height: sb.vertical ? sb.availableHeight : sb.rail
-        radius: Theme.trackRadius(Theme.sliderTrackShape, Math.min(width, height))
+        radius: sb.block ? 0 : Theme.trackRadius(Theme.sliderTrackShape, Math.min(width, height))
         role: "scrollbarTrack"
     }
     // the bar is outside the scroller, so the wheel over it is sent on
@@ -74,11 +77,13 @@ QQC.ScrollBar {
         implicitHeight: sb.thick
         Surface {
             objectName: "scrollThumb"
+            // a block's column stays; its thumb only while there is somewhere to go
+            visible: !sb.block || sb.size < 1
             x: sb.vertical ? (parent.width - width) / 2 : 0
             y: sb.vertical ? 0 : (parent.height - height) / 2
             width: sb.vertical ? sb.knob : parent.width
             height: sb.vertical ? parent.height : sb.knob
-            radius: sb.slider ? Theme.knobRadius(Theme.sliderKnobShape, Math.min(width, height)) : Theme.pill(Math.min(width, height) / 2)
+            radius: sb.block ? 0 : sb.slider ? Theme.knobRadius(Theme.sliderKnobShape, Math.min(width, height)) : Theme.pill(Math.min(width, height) / 2)
             role: sb.slider ? "scrollbarThumb" : (sb.pressed ? "accent" : "scrollbar")
             opacity: sb.slider || sb.active || sb.hovered ? 1 : 0.35
             Behavior on opacity { enabled: Theme.fades; NumberAnimation { duration: 160 } }

@@ -133,6 +133,7 @@ Item {
             id: videoSurf
             anchors.fill: parent
             fit: s.videoFit
+            filter: Theme.mediaVideoCode
             fillMix: Math.min(1, s.p * 2)   // zooms to fill by halfway to the record: the ground always fills
             running: s.np.showVideo && PlayerState.hasVideo && s.visible && PlayerState.videoWanted
             frozen: Player.uiFrozen
@@ -607,10 +608,12 @@ Item {
             asynchronous: true
             opacity: status !== Image.Ready ? 0 : s.sleeveCover
             // what Now Playing shows: the file, its decoded size, the box in device pixels
-            onStatusChanged: if (status === Image.Ready || status === Image.Error)
+            onStatusChanged: if (status === Image.Ready || status === Image.Error) {
+                if (status === Image.Ready) readySource = source
                 console.info("[np-art] poster", status === Image.Ready ? "ready" : "error", source,
                              sourceSize.width + "x" + sourceSize.height, "box",
                              Math.round(width * Screen.devicePixelRatio) + "x" + Math.round(height * Screen.devicePixelRatio))
+            }
         }
         // ---- sleeve chrome: only while it is a sleeve --------------------
         Item {

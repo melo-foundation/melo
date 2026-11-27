@@ -37,7 +37,8 @@ Item {
     // an element step of the theme's typeRamp: its case, tracking and line height
     property string step: ""
     onStepChanged: Theme.applyStep(label, step, () => root.linePx > 0 ? root.linePx : root.lineHeight,
-                                   () => root.linePx > 0 ? Text.FixedHeight : Text.ProportionalHeight)
+                                   () => root.linePx > 0 ? Text.FixedHeight : Text.ProportionalHeight, root)
+    property real stepPx: 0   // the label's font size, for the step's tracking
     // a line is the font's own line: a taller fallback (emoji, CJK) cannot stretch it
     readonly property real linePx: Theme.linePx(label.font, lineHeight)
 

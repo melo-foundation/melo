@@ -82,19 +82,25 @@ MeloWindow {
     }
     Timer { id: refocus; interval: 300; onTriggered: if (all.visible) all.requestActivate() }
 
-    // a row of options, one chosen
+    // headerGrid: the search, the choices and the tiles are one grid ruled at gridRule, butting the frame
+    readonly property bool grid: Theme.headerGrid
+    readonly property real rule: Theme.gridRule
+    // a row of options, one chosen; in the grid each a cell sharing its rules
     component Choice: Row {
         id: ch
         property var options: []        // [{ v, l }]
         property string value
         signal chose(string v)
-        spacing: 0
+        spacing: all.grid ? -all.rule : 0
         Repeater {
             model: ch.options
             PushButton {
                 required property var modelData
                 objectName: "filter:" + modelData.v
-                height: Theme.ctl(24); fontSize: 11
+                height: all.grid ? Theme.ctl(24) + 2 * all.rule : Theme.ctl(24); fontSize: 11
+                radius: all.grid ? 0 : (Theme.radii.button < 0 ? height / 2 : Theme.radii.button)
+                borderWidth: all.grid ? all.rule : link ? 0 : primary ? (primaryEdge.length > 0 ? 1 : 0) : 1
+                pad: all.grid ? 24 : 16
                 label: modelData.l
                 active: ch.value === modelData.v
                 onClicked: ch.chose(modelData.v)
@@ -105,22 +111,26 @@ MeloWindow {
     Item {
         parent: all.body
         anchors.fill: parent
-        anchors.margins: Theme.gap(10)
+        anchors.margins: all.grid ? 0 : Theme.gap(10)
         Column {
             id: head
+            // over the tiles' top rules, which share its bottom one
+            z: all.grid ? 1 : 0
             width: parent.width
-            spacing: Theme.gap(8)
+            spacing: all.grid ? -all.rule : Theme.gap(8)
             InputField {
                 searchBox: true
                 textInput: searchField
-                width: parent.width; height: Theme.ctl(28)
+                // in the grid a cell from the title bar to the choices, under the frame at the sides
+                x: all.grid ? -all.rule : 0
+                width: parent.width + (all.grid ? 2 * all.rule : 0); height: Theme.ctl(28) + (all.grid ? 2 * all.rule : 0)
                 radius: Theme.radii.medium
-                Icon { x: Theme.gap(8); anchors.verticalCenter: parent.verticalCenter; name: "search"; size: Theme.glyph(13); ink: "textFaint" }
+                Icon { x: Theme.gap(8) + (all.grid ? all.rule : 0); anchors.verticalCenter: parent.verticalCenter; name: "search"; size: Theme.glyph(13); ink: "textFaint" }
                 TextInput {
                     id: searchField
                     objectName: "themeSearch"
                     anchors.fill: parent
-                    anchors.leftMargin: Theme.gap(28); anchors.rightMargin: Theme.gap(8)
+                    anchors.leftMargin: Theme.gap(28) + (all.grid ? all.rule : 0); anchors.rightMargin: Theme.gap(8)
                     verticalAlignment: TextInput.AlignVCenter
                     color: Theme.text
                     clip: true
@@ -128,12 +138,20 @@ MeloWindow {
                     onTextChanged: function() { all.search = searchField.text }
                     Keys.onEscapePressed: all.visible = false
                 }
-                InkText { x: Theme.gap(28); anchors.verticalCenter: parent.verticalCenter; visible: searchField.text.length === 0
-                          text: "Search"; ink: "textFaint"; font { pixelSize: Theme.fs(12); family: Theme.fontFamily } }
+                // the placeholder step, where the ramp names one
+                InkText { x: Theme.gap(28) + (all.grid ? all.rule : 0); anchors.verticalCenter: parent.verticalCenter; visible: searchField.text.length === 0
+                          text: "Search"; ink: "textFaint"
+                          font { pixelSize: Theme.fs(12); family: Theme.fontFamily
+                                 capitalization: Theme.stepSet("placeholder") ? Theme.step("placeholder@12").caps : Font.MixedCase
+                                 weight: Theme.stepSet("placeholder") ? Theme.fw(Font.Normal, "placeholder@12") : Font.Normal
+                                 letterSpacing: Theme.stepSet("placeholder") ? Theme.stepTracking("placeholder@12", Theme.fs(12)) : 0 } }
             }
             Flow {
-                width: parent.width
-                spacing: Theme.gap(12)
+                id: choices
+                // in the grid: the cells butt each other and the frame; its rules run the window's width
+                x: all.grid ? -all.rule : 0
+                width: parent.width + (all.grid ? all.rule : 0)
+                spacing: all.grid ? -all.rule : Theme.gap(12)
                 Choice { options: [{ v: "all", l: "All" }, { v: "light", l: "Light" }, { v: "dark", l: "Dark" }]
                          value: all.tone; onChose: (v) => all.tone = v }
                 Choice { options: [{ v: "all", l: "All" }, { v: "mine", l: "Mine" }, { v: "builtIn", l: "Built-in" }]
@@ -143,18 +161,24 @@ MeloWindow {
                 Choice { visible: all.hasGlass
                          options: [{ v: "all", l: "All" }, { v: "glass", l: "Glass" }]
                          value: all.see; onChose: (v) => all.see = v }
-                InkText { height: Theme.ctl(24); verticalAlignment: Text.AlignVCenter; ink: "textDim"
-                          text: all.shownThemes.length + " of " + ThemeBackend.themes.length
-                          font { pixelSize: Theme.fs(11); family: Theme.fontFamily } }
+                Choice { options: [{ v: "name", l: "Name" }, { v: "newest", l: "Newest" },
+                                   { v: "oldest", l: "Oldest" }, { v: "recent", l: "Recent" }]
+                         value: all.order; onChose: (v) => all.setOrder(v) }
             }
         }
+        // in the grid: the choices' row ruled under its whole width
+        Rectangle { visible: all.grid; z: 2; x: -all.rule; y: head.height - all.rule
+                    width: parent.width + 2 * all.rule; height: all.rule
+                    color: Theme.roleColour(Theme.scoped("border", head)) }
         ThemeGrid {
             id: allGrid
             objectName: "allThemesGrid"
-            anchors.top: head.bottom; anchors.topMargin: Theme.gap(10)
-            // the outer half-gaps outside the margins: tiles line up with the search field
+            anchors.top: head.bottom; anchors.topMargin: all.grid ? -all.rule : Theme.gap(10)
+            // the outer half-gaps outside the margins: tiles line up with the search field;
+            // in the grid the tiles are cells sharing their rules, the outer ones the frame's
             anchors.left: parent.left; anchors.right: parent.right; anchors.bottom: parent.bottom
-            anchors.leftMargin: -gap / 2; anchors.rightMargin: -gap / 2
+            anchors.leftMargin: all.grid ? -all.rule : -gap / 2; anchors.rightMargin: all.grid ? 0 : -gap / 2
+            ruled: all.grid ? all.rule : 0
             height: parent.height - head.height - Theme.gap(10)
             themes: all.shownThemes
             currentId: ThemeBackend.activeId

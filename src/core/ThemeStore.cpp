@@ -49,6 +49,9 @@ using ThemeFormat::kThemeVersion;
 #include <optional>
 #include <tuple>
 
+// a palette's own art: a media filter edit while a palette is worn is that palette's, Record or not
+static bool paletteSetting(const QString& key) { return key.startsWith(QLatin1String("mediaFilter")); }
+
 // an import, read on importPool_ and applied on the GUI thread
 struct ThemeStore::ImportRead {
     ThemeAssets::Bundle bundle;   // its pictures already written to `staged`
@@ -146,7 +149,7 @@ static QJsonObject migratedTheme(QJsonObject t) {
             t[QStringLiteral("settings")].toObject(), oldTransparencyKeys());
     // presets as today's: pointers from the theme, menuBlur a bool
     if (t.contains(QStringLiteral("presets"))) {
-        QJsonObject presets = t[QStringLiteral("presets")].toObject();
+        QJsonObject presets = ThemeFormat::migratePresets(t[QStringLiteral("presets")].toObject());
         if (presets.contains(QStringLiteral("colours"))) presets[QStringLiteral("colours")] = ThemePresets::colourPresets(t);
         if (presets.contains(QStringLiteral("transparency"))) presets[QStringLiteral("transparency")] = ThemePresets::transparencyPresets(t);
         t[QStringLiteral("presets")] = presets;
@@ -1201,6 +1204,13 @@ void ThemeStore::rebuildSettings() {
             if (!baseV.isUndefined()) base[key] = baseV.toVariant();
         }
     }
+    // a palette's own art reads as the palette draws it: its editor shows, and writes, the palette's
+    if (!wornColour().isEmpty())
+        for (const char* k : kAppearanceKeys) {
+            const QString key = QLatin1String(k);
+            if (!paletteSetting(key)) continue;
+            if (out.contains(key)) base[key] = out.value(key); else base.remove(key);
+        }
     // x- keys are a theme's own: carried through, ui over the theme
     const auto carry = [](QVariantMap& to, const QString& key, const QJsonValue& v) {
         if (key.startsWith(QLatin1String("x-")) && !v.isUndefined() && !v.isNull()) to[key] = v.toVariant();
@@ -1631,6 +1641,13 @@ void ThemeStore::setThemeSetting(const QString& key, const QVariant& value) {
         && (unset ? !settings_->uiHas(key)
                   : settings_->uiHas(key) && QJsonValue::fromVariant(settings_->uiGet(key)) == QJsonValue::fromVariant(v)))
         return;
+    // ...nor is one the worn palette's entries already draw
+    if (recordsSetting(key)) {
+        const auto now = mergedSettings_.constFind(key);
+        if ((!v.isValid() || v.isNull()) ? now == mergedSettings_.constEnd()
+                                         : now != mergedSettings_.constEnd() && QJsonValue::fromVariant(*now) == QJsonValue::fromVariant(v))
+            return;
+    }
     EditStep step(this);
     // a slot's arrangement identical to its old layout would read as Custom on the new one
     if (slot && storedLayoutOverride(key) && !hasLayoutOverride(key))
@@ -1646,7 +1663,7 @@ void ThemeStore::setThemeSetting(const QString& key, const QVariant& value) {
 
 // size and behaviour are the user's, never a theme's
 bool ThemeStore::recordsSetting(const QString& key) const {
-    return recordAdvanced_ && !wornColour().isEmpty() && !keysFor(QStringLiteral("size")).contains(key)
+    return (recordAdvanced_ || paletteSetting(key)) && !wornColour().isEmpty() && !keysFor(QStringLiteral("size")).contains(key)
            && !keysFor(QStringLiteral("behaviour")).contains(key);
 }
 
@@ -3547,8 +3564,17 @@ QVariantList ThemeStore::themeOptions() const {
     for (const QJsonValue& v : themeOptionsOf(theme)) {
         const QJsonObject o = v.toObject();
         QVariantList values;
-        for (const QJsonValue& x : o.value(QStringLiteral("values")).toArray())
-            values << QVariantMap{{"value", x.toObject().value("id").toString()}, {"label", x.toObject().value("name").toString()}};
+        for (const QJsonValue& x : o.value(QStringLiteral("values")).toArray()) {
+            // media: the choice sets or removes the media filter, over the palette's own art
+            bool media = false;
+            const QJsonObject set = x.toObject().value(QStringLiteral("set")).toObject();
+            for (auto it = set.constBegin(); it != set.constEnd(); ++it)
+                media = media || it.key().startsWith(QLatin1String("/settings/mediaFilter"));
+            for (const QJsonValue& r : x.toObject().value(QStringLiteral("remove")).toArray())
+                media = media || r.toString().startsWith(QLatin1String("/settings/mediaFilter"));
+            values << QVariantMap{{"value", x.toObject().value("id").toString()}, {"label", x.toObject().value("name").toString()},
+                                  {"media", media}};
+        }
         out << QVariantMap{{"id", o.value("id").toString()}, {"name", o.value("name").toString()}, {"values", values},
                            {"value", optionValueIn(o, theme, picks).value("id").toString()}};
     }

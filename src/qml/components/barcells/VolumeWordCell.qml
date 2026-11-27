@@ -2,9 +2,10 @@ import QtQuick
 import ".."
 import "../.."
 
-// The volume as its word and number, "vol 72" (`"show": "word"`). A drag across moves it
-// a hundredth per control px, a click mutes and gives the level back, the arrow keys step
-// it by 5; the bar's wheel moves it as anywhere on the bar.
+// The volume as its word and number, "vol 72" (`"show": "word"`). A drag moves it a hundredth
+// per 2 control px, up louder (Theme.wordDrag "horizontal": right louder), as a DAW's number
+// field; a click mutes and gives the level back, the arrow keys step it by 5; the bar's wheel
+// moves it as anywhere on the bar.
 Item {
     id: root
     required property var host
@@ -32,6 +33,8 @@ Item {
         anchors.centerIn: parent
         word: qsTr("vol") + " " + root.level
         ink: ma.containsMouse || ma.pressed ? "controlHover" : "control"
+        hovered: ma.containsMouse
+        ground: "player"
         pressed: ma.pressed && !ma.moved
         fontSize: Theme.sizeBase(root.host.doc.size) || 12
         pad: 0
@@ -50,16 +53,18 @@ Item {
         objectName: "volumeWordArea"
         anchors.fill: parent
         hoverEnabled: true
-        cursorShape: Qt.SizeHorCursor
+        readonly property bool across: Theme.wordDragAcross
+        cursorShape: across ? Qt.SizeHorCursor : Qt.SizeVerCursor
         // a press that travels 3 px is a drag, else a click
-        property real x0: 0
+        property point p0
         property real v0: 0
         property bool moved: false
-        onPressed: (m) => { x0 = m.x; v0 = PlayerState.volume; moved = false }
+        onPressed: (m) => { p0 = Qt.point(m.x, m.y); v0 = PlayerState.volume; moved = false }
         onPositionChanged: (m) => {
             if (!pressed) return
-            if (Math.abs(m.x - x0) >= 3) moved = true
-            if (moved) root.set(v0 + (m.x - x0) / Theme.ctl(100))
+            const d = across ? m.x - p0.x : p0.y - m.y
+            if (Math.abs(d) >= 3) moved = true
+            if (moved) root.set(v0 + d / Theme.ctl(200))
         }
         onClicked: if (!moved) root.toggleMute()
     }

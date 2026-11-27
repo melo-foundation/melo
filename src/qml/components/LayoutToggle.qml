@@ -4,7 +4,10 @@ import ".."
 // Three 26x26 buttons (list / grid / compact), or their words.
 Row {
     id: toggle
-    spacing: Theme.stripGap(Theme.gap(Theme.buttonGap), "iconFace")
+    spacing: cell ? -Theme.gridRule : Theme.stripGap(Theme.gap(Theme.buttonGap), "iconFace")
+    // cells of a headerGrid tool row this tall, sharing their rules: square, or a word with air
+    property real cellH: 0
+    readonly property bool cell: cellH > 0
 
     property string layout: "list"
     signal changed_(string mode)
@@ -21,16 +24,18 @@ Row {
         readonly property bool active: toggle.layout === mode
         // The active button is already a face, so only the other two take a
         // frame; a frame under the active role would draw twice.
-        readonly property bool framed: Theme.toolButtons === "button" && !lt.active
+        readonly property bool framed: toggle.cell || (Theme.toolButtons === "button" && !lt.active)
         readonly property bool words: Theme.toolButtons === "text"
+        readonly property real wordW: word.item ? (word.item as TextKey).implicitWidth : 0
         // its face's square when it has one, so buttonGap is the whole gap; a word, its word
-        width: lt.words ? (word.item ? (word.item as TextKey).implicitWidth : 0) : lt.framed || lt.active ? Theme.iconBtn : Theme.ctl(26)
-        height: lt.words ? Theme.ctl(26) : width
+        width: toggle.cell ? (lt.words ? wordW + 2 * Theme.ctl(9) + 2 * Theme.gridRule : toggle.cellH)
+             : lt.words ? wordW : lt.framed || lt.active ? Theme.iconBtn : Theme.ctl(26)
+        height: toggle.cell ? toggle.cellH : lt.words ? Theme.ctl(26) : width
         radius: (Theme.radii.iconButton < 0 ? height / 2 : Theme.radii.iconButton)
-        role: lt.words ? ""
+        role: lt.words && !toggle.cell ? ""
              : lt.active || lt.framed ? Theme.faceOf("icon", ma.containsMouse, ma.pressed, lt.active)
              : ma.containsMouse ? "hover" : ""
-        borderWidth: lt.framed ? 1 : 0
+        borderWidth: toggle.cell ? Theme.gridRule : lt.framed ? 1 : 0
         borderRole: ma.containsMouse && !lt.active ? "borderStrong" : "border"
         Icon {
             visible: !lt.words
@@ -46,9 +51,10 @@ Row {
             anchors.centerIn: parent
             sourceComponent: TextKey {
                 word: lt.mode === "list" ? qsTr("list") : lt.mode === "grid" ? qsTr("grid") : qsTr("compact")
-                ink: lt.active ? "highlight" : ma.containsMouse ? "textSoft" : "textDim"
+                ink: lt.active ? (toggle.cell ? "textOnActive" : "highlight") : ma.containsMouse ? "textSoft" : "textDim"
                 active: lt.active
                 bracket: Theme.toggles === "bracket"
+                hovered: ma.containsMouse
                 pressed: ma.pressed
             }
         }

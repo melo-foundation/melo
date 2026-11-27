@@ -203,7 +203,8 @@ Window {
         CloseKey {
             id: closeItem
             themeScope: win.themeScope.length ? win.themeScope + ".close" : ""
-            anchors.rightMargin: Theme.inset("title", "right") + win.cutTitleR - (Theme.borderTitle ? 0 : win.frR)
+            // under headerGrid a cell butting the frame
+            anchors.rightMargin: (Theme.headerGrid ? 0 : Theme.inset("title", "right")) + win.cutTitleR - (Theme.borderTitle ? 0 : win.frR)
             onClicked: win.closeRequested()
         }
     }

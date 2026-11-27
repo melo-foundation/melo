@@ -139,6 +139,15 @@ struct Picture {
         return true;
     }
 
+    void filterWith(const std::vector<mediafilter::Layer>& layers) {
+#ifdef MELO_VIDEO_PLANES
+        if (geo && static_cast<VideoPlanesMaterial*>(geo->material())->setFilter(layers))
+            geo->markDirty(QSGNode::DirtyMaterial);
+#else
+        (void)layers;
+#endif
+    }
+
     QRectF place(const QRectF& bounds, const QString& fit, qreal mix) {
         const Placement p = placement(bounds, size(), fit, mix);
         if (tex) { tex->setSourceRect(p.source); tex->setRect(p.rect); }
@@ -290,6 +299,14 @@ void VideoSurface::setFillMix(qreal mix) {
     fillMix_ = mix; emit fillMixChanged(); update();
 }
 
+void VideoSurface::setFilter(const QString& code) {
+    if (code == filter_) return;
+    filter_ = code;
+    filterLayers_ = mediafilter::parse(code);
+    emit filterChanged();
+    update();
+}
+
 // Set during the scene-graph sync; QML hears of it after the frame.
 void VideoSurface::setContentRect(const QRectF& r) {
     if (r == contentRect_) return;
@@ -340,6 +357,7 @@ QSGNode* VideoSurface::updatePaintNode(QSGNode* old, UpdatePaintNodeData*) {
     if (node && ((frozen_ && !thawed()) || !pending_.main)) {
         // Frozen (and no seek's thaw) or between frames: the held picture still covers the bounds.
         setContentRect(node->main.place(bounds, fit_, fillMix_));
+        node->main.filterWith(filterLayers_);
         if (node->incoming && !node->incoming->empty()) node->incoming->place(bounds, fit_, fillMix_);
         return node;
     }
@@ -355,6 +373,7 @@ QSGNode* VideoSurface::updatePaintNode(QSGNode* old, UpdatePaintNodeData*) {
         return node;
     }
     setContentRect(node->main.place(bounds, fit_, fillMix_));
+    node->main.filterWith(filterLayers_);
 
     const bool dissolving = pending_.incoming && pending_.mix > 0;
     if (dissolving) {
@@ -367,6 +386,7 @@ QSGNode* VideoSurface::updatePaintNode(QSGNode* old, UpdatePaintNodeData*) {
         }
         if (node->incoming->show(window(), pending_.incoming, planar_)) {
             node->incoming->place(bounds, fit_, fillMix_);
+            node->incoming->filterWith(filterLayers_);
             node->fade->setOpacity(std::min(1.0, pending_.mix));
             if (fresh) node->appendChildNode(node->fade);
         } else if (fresh) {

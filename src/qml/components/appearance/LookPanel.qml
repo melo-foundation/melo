@@ -534,6 +534,14 @@ Flickable {
                 hostWindow: lp.ed
             }
         }
+        MediaFilterRows {
+            objectName: "mediaFilterRows"
+            width: body.width
+            visible: !lp.ed.reach.everything && lp.ed.elementId === "mediaFilter"
+            menu: lp.ed.menu
+            hostWindow: lp.ed
+            picker: lp.ed.picker
+        }
         ShapeRows {
             objectName: "shapeRows"
             width: body.width

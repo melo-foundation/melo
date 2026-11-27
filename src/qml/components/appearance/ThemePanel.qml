@@ -348,6 +348,20 @@ Flickable {
 
         Rectangle { width: parent.width; height: 1; color: Theme.divider }
         ARow {
+            objectName: "rowMediaFilter"
+            label: "Media filter"
+            value: Theme.mediaArtCode.length || Theme.mediaVideoCode.length || Theme.mediaChannelsCode.length
+                   || Theme.mediaVisualizerCode.length ? "On" : "None"
+            controlWidth: mfEdit.implicitWidth
+            PushButton {
+                id: mfEdit
+                objectName: "editMediaFilter"
+                anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
+                height: Theme.sp(22); label: "Edit"; fontSize: 11
+                onClicked: { ThemeEdit.clear(); ThemeEdit.element = "mediaFilter"; tp.ed.showIn("look", "mediaFilterRows") }
+            }
+        }
+        ARow {
             objectName: "rowSplash"
             label: "Splash"
             valueShown: false

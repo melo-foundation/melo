@@ -1,9 +1,11 @@
+// ctest: file reads
 import QtQuick
 import QtTest
 import "../../src/qml"
 import "../../src/qml/components"
 
-// A menu is as wide as its longest label needs, theme insets included: no label elides.
+// A menu is as wide as its longest label needs, theme insets included: no label elides, on every
+// built-in theme as it ships (monospace faces, capitals, the hover marker's column).
 Item {
     id: root
     width: 600; height: 400
@@ -97,6 +99,35 @@ Item {
             const col = findChild(cm, "menuColumn")
             verify(col, "the context menu has its column")
             noneCut(col, "context menu")
+        }
+    
+
+        // every built-in theme as it ships: a context menu's and a dropdown's entries are whole
+        function test_shipped_themes_data() {
+            return ["modern", "gel", "hifi", "raw", "concrete", "raw-concrete", "concrete-raw", "signal"].map((t) => ({ tag: t, id: t }))
+        }
+        function test_shipped_themes(data) {
+            const r = new XMLHttpRequest()
+            r.open("GET", Qt.resolvedUrl("../../src/qml/themes/" + data.id + "/theme.json"), false)
+            r.send()
+            const settings = JSON.parse(r.responseText).settings, saved = {}
+            for (const k in settings) { saved[k] = Theme.ts[k]; Theme.ts[k] = settings[k] }
+            Theme.tsChanged(); wait(50)
+            const entries = root.labels.concat([{ label: "Add to Playlist & Download", sub: true, act: () => {} },
+                                                { label: "Remove from Library", act: () => {} },
+                                                { label: "Copy link", keys: "Ctrl+Shift+C", act: () => {} },
+                                                { label: "The one in force", check: true, act: () => {} }])
+            cm.open(10, 10, entries, undefined, undefined, true)
+            wait(50)
+            noneCut(findChild(cm, "menuColumn"), data.id + " context menu")
+            cm.close()
+            drop.actions = entries
+            drop.width = drop.fitWidth(entries)
+            drop.contentItem.width = drop.width
+            wait(50)
+            noneCut(drop.contentItem, data.id + " dropdown")
+            for (const k in saved) { if (saved[k] === undefined) delete Theme.ts[k]; else Theme.ts[k] = saved[k] }
+            Theme.tsChanged(); wait(20)
         }
     }
 }

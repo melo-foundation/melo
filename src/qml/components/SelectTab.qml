@@ -52,13 +52,14 @@ Surface {
         : (pill ? "button" : "")
     // a filled or pill tab rings its hover and selected faces with their ::edge
     readonly property bool ringed: !(blank || line || segment || bracket)
-    borderWidth: ringed && (button || Theme.stateEdges) ? 1 : 0
+    borderWidth: ringed && (button || Theme.stateEdges) ? (button && Theme.headerGrid ? Theme.gridRule : 1) : 0
     borderRole: button ? (hover && !active ? "borderStrong" : "border")
         : ringed && Theme.stateEdges ? Theme.stateEdgeOf(role, tab) : ""
     borderKept: !button && Theme.stateEdgeFill && Theme.stateFillOf(tab).length > 0
     // `motion.face`: the face fades on a state change
     FaceFade on color {}
     onActiveFocusChanged: if (activeFocus && Theme.focusRingOn && FocusRings.byKeys(typeof UiActivity !== "undefined" ? UiActivity : null)) FocusRings.sync(tab, () => tab.activeFocus, () => tab.radius)
+    WordPlate { word: txt; on: (tab.bracket || tab.line) && tab.hover && !tab.active }
     InkText {
         id: txt
         anchors.centerIn: parent

@@ -48,6 +48,8 @@ Item {
         word: root.word
         ink: root.ink
         active: root.isActive
+        hovered: root.on && ma.containsMouse
+        ground: "player"
         pressed: root.on && ma.pressed
         fontSize: Theme.sizeBase(root.host.doc.size) || 12
         pad: 0

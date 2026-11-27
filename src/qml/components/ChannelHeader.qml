@@ -50,7 +50,7 @@ Column {
             id: bannerImg
             anchors.fill: parent
             // not through the thumbnail cache: one picture this large is decoded per visit
-            source: head.washed ? GridUi.art(head.hdr.avatar) : GridUi.tone(head.hdr.banner || "")
+            source: head.washed ? GridUi.channel(head.hdr.avatar) : GridUi.channel(head.hdr.banner || "")
             fillMode: Image.PreserveAspectCrop
             verticalAlignment: head.artist ? Image.AlignTop : Image.AlignVCenter
             asynchronous: true
@@ -84,7 +84,7 @@ Column {
             Image {
                 id: avatarImg
                 anchors.fill: parent
-                source: GridUi.art(head.hdr.avatar)
+                source: GridUi.channel(head.hdr.avatar)
                 fillMode: Image.PreserveAspectCrop
                 asynchronous: true
                 sourceSize.width: 224
@@ -203,6 +203,7 @@ Column {
                     font { pixelSize: Theme.fs(12); family: Theme.fontFamily }
                 }
                 // More right after the cut line; Less under the opened text's left edge
+                WordPlate { word: moreBtn; on: moreMa.containsMouse }
                 InkText {
                     id: moreBtn
                     objectName: "descMore"

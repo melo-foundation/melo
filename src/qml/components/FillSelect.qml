@@ -22,10 +22,13 @@ MeloWindow {
     property bool onlyFilter: false
     // A filter needs something under it, and the bottom layer has nothing
     // under it inside the stack — so none are offered there.
-    readonly property bool filtersApply: picker !== null && picker.layerAt > 0
+    readonly property bool filtersApply: picker !== null && (picker.layerAt > 0 || picker.filtersOnly)
     // ...and a gallery narrowed to filters would be EMPTY there, with the chip
     // that narrowed it hidden — so the chip lets go when the layer does.
     onFiltersApplyChanged: if (!filtersApply) onlyFilter = false
+    // Every kind the picker could show here, filters included: what the window is sized for,
+    // so narrowing with the chips or selecting another layer leaves it as it is
+    readonly property int mostKinds: picker ? picker.sourceModes.length : 0
     readonly property var kinds: {
         const all = picker ? picker.sourceModes : []
         const out = []
@@ -42,7 +45,11 @@ MeloWindow {
     }
     // what a filter's tile filters: the layer under the selected one, as it
     // is right now — the real thing, not a stand-in
-    readonly property var under: filtersApply ? picker.layerEntries()[picker.layerAt - 1] : null
+    // ...and in a stack of filters alone, the picture the picker shows them over, then the layers below
+    readonly property var underLayers: !filtersApply ? []
+        : picker.filtersOnly ? [picker.filterSample].concat(picker.layerEntries().slice(0, picker.layerAt))
+        : [picker.layerEntries()[picker.layerAt - 1]]
+    readonly property var under: underLayers.length ? underLayers[underLayers.length - 1] : null
 
     function openBeside() {
         applyGlass()
@@ -50,7 +57,7 @@ MeloWindow {
         // change while flipping through kinds
         if (picker && picker.visible) {
             width = Math.max(minimumWidth, Math.round(Theme.sp(460)))
-            height = Math.max(minimumHeight, Math.round(chromeHeight + fillBody.wanted + pad + padB))
+            height = Math.max(minimumHeight, Math.round(chromeHeight + fillBody.mostWanted + pad + padB))
             x = picker.x + picker.width + Theme.gap(8)
             y = picker.y
         }
@@ -97,11 +104,13 @@ MeloWindow {
                 MouseArea { id: cMa; anchors.fill: parent; hoverEnabled: true; onClicked: parent.toggled() }
             }
             Chip { objectName: "fillFilter_shape"; label: "shape"; on: sel.onlyShape
+                   visible: !(sel.picker && sel.picker.filtersOnly)
                    onToggled: sel.onlyShape = !sel.onlyShape }
             Chip { objectName: "fillFilter_palette"; label: "palette"; on: sel.onlyPalette
+                   visible: !(sel.picker && sel.picker.filtersOnly)
                    onToggled: sel.onlyPalette = !sel.onlyPalette }
             Chip { objectName: "fillFilter_filter"; label: "filter"; on: sel.onlyFilter
-                   visible: sel.filtersApply
+                   visible: sel.filtersApply && !(sel.picker && sel.picker.filtersOnly)
                    onToggled: sel.onlyFilter = !sel.onlyFilter }
         }
 
@@ -115,8 +124,8 @@ MeloWindow {
                 / (Math.max(Theme.ctl(sel.compact ? 42 : 48), Theme.fs(9) * (sel.compact ? 4.6 : 5.3)) + Theme.gap(4))))
             columnSpacing: Theme.gap(4); rowSpacing: Theme.gap(3)
             readonly property int rowCount: Math.ceil(sel.kinds.length / columns)
-            readonly property real wantedHeight: rowCount * sel.tileHeight
-                                               + Math.max(0, rowCount - 1) * Theme.gap(3)
+            readonly property real wantedHeight: heightFor(sel.kinds.length)
+            function heightFor(n) { const r = Math.ceil(n / columns); return r * sel.tileHeight + Math.max(0, r - 1) * Theme.gap(3) }
 
             Repeater {
                 model: sel.kinds
@@ -180,7 +189,7 @@ MeloWindow {
                             kind: "colour"
                             local: true
                             layers: sel.under !== null && Theme.isFilter(tile.kind)
-                                    ? Theme.layersOf({ layers: [sel.under, ({ source: tile.kind })] }) : null
+                                    ? Theme.layersOf({ layers: sel.underLayers.concat([({ source: tile.kind })]) }) : null
                         }
                         StyledFill {
                             anchors.fill: parent
@@ -222,13 +231,18 @@ MeloWindow {
         }
         // what the grid needs, so the window can be sized to it
         readonly property real wanted: filters.height + sel.gap + grid.wantedHeight
+        readonly property real mostWanted: Math.max(wanted, filters.height + sel.gap + grid.heightFor(sel.mostKinds))
     }
-    onVisibleChanged: if (visible) fitHeight()
+    // one size while open: fitted as it opens, following the first layout only (the grid's
+    // columns come from a width that lands a polish later)
+    property bool settling: false
+    Timer { id: settleEnd; interval: 300; onTriggered: sel.settling = false }
+    onVisibleChanged: if (visible) { settling = true; settleEnd.restart(); fitHeight() }
     function fitHeight() {
-        height = Math.max(minimumHeight, Math.round(chromeHeight + fillBody.wanted + sel.pad + padB))
+        height = Math.max(minimumHeight, Math.round(chromeHeight + fillBody.mostWanted + sel.pad + padB))
     }
     Connections {
-        target: sel.visible ? fillBody : null
-        function onWantedChanged() { sel.fitHeight() }
+        target: sel.visible && sel.settling ? fillBody : null
+        function onMostWantedChanged() { sel.fitHeight() }
     }
 }

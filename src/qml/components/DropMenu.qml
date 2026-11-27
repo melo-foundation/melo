@@ -91,7 +91,7 @@ Window {
     function heightOf(a) {
         if (tiles) return tileH
         return (a.heading === true ? Theme.sp(24) : a.picture !== undefined ? picSize(a.picture).h + Theme.gap(8) : rowH)
-               + (a.rule === true ? Theme.gap(5) : 0)
+               + (a.rule === true ? (Theme.headerGrid ? Theme.gridRule : Theme.gap(5)) : 0)
     }
     readonly property real listH: tiles ? Math.ceil(actions.length / cols) * tileH
                                         : actions.reduce((h, a) => h + heightOf(a), 0)
@@ -357,25 +357,29 @@ Window {
                     readonly property bool hasPicture: modelData.picture !== undefined
                     // from the list itself: the rows are built before pop.tiles follows it
                     readonly property bool tile: pop.isTiles(pop.actions)
-                    readonly property real ruleH: rule && !tile ? Theme.gap(5) : 0
+                    readonly property real ruleH: rule && !tile ? (Theme.headerGrid ? Theme.gridRule : Theme.gap(5)) : 0
                     readonly property Item frame: rowFrame
                     readonly property Item label: rowLabel
                     width: tile ? Math.floor(menuColumn.width / pop.cols) : menuColumn.width
                     height: pop.heightOf(modelData)
                     // the hairline is outside the row's frame and hit area, centred in its gap
-                    Rectangle { objectName: "menuRule"; visible: rowItem.rule; width: parent.width; height: 1
-                                y: Math.floor((rowItem.ruleH - 1) / 2); color: Theme.menuRule }
+                    Rectangle { objectName: "menuRule"; visible: rowItem.rule; width: parent.width
+                                height: Theme.headerGrid ? rowItem.ruleH : 1
+                                y: Theme.headerGrid ? 0 : Math.floor((rowItem.ruleH - 1) / 2); color: Theme.menuRule }
                     // a list menu's rows are ruled apart, as a list's
-                    Rectangle { objectName: "menuRowRule"; visible: Theme.listMenus && !rowItem.tile && rowItem.index < pop.actions.length - 1
-                                anchors.bottom: parent.bottom; width: parent.width; height: 1; color: Theme.menuRule }
+                    // headerGrid: at the grid's weight, over the row's face; menuRules off leaves a list menu unruled
+                    readonly property bool ruled: ((Theme.listMenus && Theme.menuRules) || Theme.headerGrid) && !rowItem.tile && rowItem.index < pop.actions.length - 1
+                    Rectangle { objectName: "menuRowRule"; visible: rowItem.ruled; z: Theme.headerGrid ? 1 : 0
+                                anchors.bottom: parent.bottom; width: parent.width; height: Theme.headerGrid ? Theme.gridRule : 1; color: Theme.menuRule }
                     Surface {
                         id: rowFrame
                         objectName: "menuRowFrame"
                         y: rowItem.ruleH
                         width: parent.width
-                        height: parent.height - rowItem.ruleH
+                        height: parent.height - rowItem.ruleH - (Theme.headerGrid && rowItem.ruled ? Theme.gridRule : 0)
                         radius: (Theme.radii.menuItem < 0 ? height / 2 : Theme.radii.menuItem)
-                        HoverMark { on: !rowItem.heading && pop.hi === rowItem.index }
+                        // the marker at the text's own inset, its column kept clear after it
+                        HoverMark { on: !rowItem.heading && pop.hi === rowItem.index; anchors.leftMargin: Theme.gap(10) }
                         role: !rowItem.heading && pop.hi === rowItem.index ? (rowMa.pressed ? "hoverPress" : "hover") : ""
                         borderWidth: Theme.stateEdges ? 1 : 0
                         borderRole: Theme.stateEdges ? Theme.stateEdgeOf(role, rowFrame) : ""
@@ -441,7 +445,7 @@ Window {
                             anchors.verticalCenter: rowItem.tile ? undefined : parent.verticalCenter
                             anchors.left: rowItem.tile ? parent.left : rowPic.right
                             anchors.leftMargin: rowItem.tile ? Math.round((parent.width - tileW + tickW) / 2)
-                                              : rowChip.visible || rowPic.visible ? Theme.gap(6) : Theme.gap(10)
+                                              : rowChip.visible || rowPic.visible ? Theme.gap(6) : Theme.gap(10) + Theme.markerColumn
                             anchors.right: rowItem.tile ? undefined : rowGlyph.left
                             anchors.rightMargin: Theme.gap(6)
                             // a tile's label: centred under the picture with its tick
@@ -469,12 +473,24 @@ Window {
                             anchors.verticalCenter: rowItem.tile ? rowLabel.verticalCenter : parent.verticalCenter
                             anchors.right: rowItem.tile ? rowLabel.left : parent.right
                             anchors.rightMargin: rowItem.tile ? Theme.gap(4) : Theme.gap(8)
-                            visible: (modelData.check === true && !Theme.listMenus) || modelData.sub === true
+                            // under hoverStyle "marker" a submenu's mark is the marker, typed
+                            readonly property bool typed: modelData.sub === true && Theme.hoverMarker
+                            visible: (modelData.check === true && !Theme.listMenus) || (modelData.sub === true && !typed)
                             // a glyph row keeps the column, so every glyph lines up
-                            width: visible || (rowGlyph.visible && pop.trailColumn) ? Theme.ctl(10) : 0
+                            width: visible || typed || (rowGlyph.visible && pop.trailColumn) ? Theme.ctl(10) : 0
                             size: Theme.glyph(10)
                             name: modelData.sub === true ? "chevron" : "check"
-                            color: pop.hi === rowItem.index ? Theme.text : Theme.textSoft
+                            // on the hovered face: its words' ink
+                            color: pop.hi === rowItem.index ? Theme.inkColour(Theme.scoped("textOnHover", rowCheck)) : Theme.textSoft
+                        }
+                        InkText {
+                            objectName: "menuSubMark"
+                            visible: rowCheck.typed && !rowItem.tile
+                            anchors.verticalCenter: parent.verticalCenter
+                            anchors.right: rowCheck.right
+                            text: Theme.hoverMarkerGlyph
+                            ink: "text"
+                            font { pixelSize: Theme.fs(12); family: Theme.fontFamily }
                         }
                         // above the row's own hit area: a press here is the glyph's
                         Item {

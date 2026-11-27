@@ -227,6 +227,7 @@ set(MELO_SOURCES
     src/ui/QuietTexture.cpp
     src/ui/DepthPlane.cpp
     src/media/ThumbImageProvider.cpp
+    src/media/MediaFilter.cpp
     src/media/ThumbImageProvider.h
     src/core/PlaybackCoordinator.cpp
     src/audio/AvSync.cpp
@@ -333,7 +334,7 @@ else()
     target_sources(melo PRIVATE src/core/MprisService.cpp src/core/PortalDialog.cpp)
 endif()
 
-target_include_directories(melo PRIVATE src/audio src/vis src/rpc src/core src/plugins src/ui)
+target_include_directories(melo PRIVATE src/audio src/vis src/rpc src/core src/plugins src/ui src/media)
 if(TARGET Qt6::QuickPrivate)
     target_compile_definitions(melo PRIVATE MELO_HAVE_QUICK_PRIVATE)
 endif()
@@ -745,6 +746,8 @@ if(MELO_QSB)
                         -o ${CMAKE_CURRENT_BINARY_DIR}/${vs}.qsb
                         ${CMAKE_CURRENT_SOURCE_DIR}/src/vis/shaders/${vs}
                 DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/src/vis/shaders/${vs}
+                        ${CMAKE_CURRENT_SOURCE_DIR}/src/vis/shaders/mediafilter.glsl
+                        ${CMAKE_CURRENT_SOURCE_DIR}/src/vis/shaders/videoplanes_buf.glsl
                 COMMENT "qsb ${vs}")
             list(APPEND MELO_VIDEO_QSB ${CMAKE_CURRENT_BINARY_DIR}/${vs}.qsb)
         endforeach()
@@ -758,6 +761,10 @@ if(MELO_QSB)
     add_custom_target(melo_shaders DEPENDS ${MELO_SHADER_QSB} ${MELO_HUELUM_SRC}.qsb ${MELO_HALO_QSB} ${MELO_BLEND_QSB} ${MELO_VIDEO_QSB})
     add_dependencies(melo melo_shaders)
 endif()
+
+# the media filter's GLSL, which the visualizer compiles at run time (VisualizerItem.cpp)
+qt_add_resources(melo "melo_media_filter" PREFIX "/melo/shaders" BASE src/vis/shaders
+    FILES src/vis/shaders/mediafilter.glsl)
 
 # --- unit tests (built only when Qt6Test is present) ---
 find_package(Qt6 COMPONENTS Test QUIET)
@@ -834,7 +841,13 @@ if(Qt6Test_FOUND)
     add_test(NAME pickbridge COMMAND tst_pickbridge)
     set_tests_properties(pickbridge PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 
-    add_executable(tst_thumbdrop tests/cpp/tst_thumbdrop.cpp src/media/ThumbImageProvider.cpp)
+    # the media filter on a decoded picture
+    add_executable(tst_mediafilter tests/cpp/tst_mediafilter.cpp src/media/MediaFilter.cpp)
+    target_include_directories(tst_mediafilter PRIVATE src/media)
+    target_link_libraries(tst_mediafilter PRIVATE Qt6::Gui Qt6::Test)
+    add_test(NAME mediafilter COMMAND tst_mediafilter)
+
+    add_executable(tst_thumbdrop tests/cpp/tst_thumbdrop.cpp src/media/ThumbImageProvider.cpp src/media/MediaFilter.cpp)
     target_include_directories(tst_thumbdrop PRIVATE src/media src/core)
     target_link_libraries(tst_thumbdrop PRIVATE Qt6::Gui Qt6::Quick Qt6::Network Qt6::Test)
     add_test(NAME thumbdrop COMMAND tst_thumbdrop)
@@ -1122,6 +1135,8 @@ if(Qt6Test_FOUND)
         src/core/PreviewBaker.cpp
         src/core/PlayerState.h src/core/Track.h
         src/core/PreviewStore.cpp
+        src/media/ThumbImageProvider.cpp
+        src/media/MediaFilter.cpp
         src/core/ThemeStore.cpp
         src/core/ThemeAssets.cpp src/core/PictureBake.cpp src/plugins/ZipReader.cpp src/plugins/ZipWriter.cpp
         src/core/ThemeFormat.cpp src/core/ThemePresets.cpp src/core/ThemeMigration.cpp src/core/LegacyThemes.cpp src/core/ThemeTree.cpp
@@ -1131,9 +1146,9 @@ if(Qt6Test_FOUND)
         src/rpc/SidecarProcess.cpp
         src/rpc/RpcClient.cpp
         src/rpc/NodeBootstrap.cpp)
-    target_include_directories(tst_previewbaker PRIVATE src/core src/rpc)
+    target_include_directories(tst_previewbaker PRIVATE src/core src/media src/rpc)
     target_compile_definitions(tst_previewbaker PRIVATE MELO_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
-    target_link_libraries(tst_previewbaker PRIVATE Qt6::Gui Qt6::GuiPrivate Qt6::Qml Qt6::Quick Qt6::Test)
+    target_link_libraries(tst_previewbaker PRIVATE Qt6::Gui Qt6::GuiPrivate Qt6::Network Qt6::Qml Qt6::Quick Qt6::Test)
     add_test(NAME previewbaker COMMAND tst_previewbaker)
     set_tests_properties(previewbaker PROPERTIES
         ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QSG_RHI_BACKEND=opengl")
@@ -1519,8 +1534,9 @@ if(Qt6Test_FOUND)
         target_link_libraries(tst_nextframe PRIVATE Qt6::Gui Qt6::Quick Qt6::Test)
         add_test(NAME nextframe COMMAND tst_nextframe)
         set_tests_properties(nextframe PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QSG_RENDER_LOOP=basic")
-        add_executable(tst_videosurface tests/cpp/tst_videosurface.cpp src/vis/VideoSurface.cpp src/vis/VideoSurface.h)
-        target_include_directories(tst_videosurface PRIVATE src/vis src/audio)
+        add_executable(tst_videosurface tests/cpp/tst_videosurface.cpp src/vis/VideoSurface.cpp src/vis/VideoSurface.h
+                       src/media/MediaFilter.cpp)
+        target_include_directories(tst_videosurface PRIVATE src/vis src/audio src/media)
         target_compile_definitions(tst_videosurface PRIVATE MELO_VIDEOSURFACE_TEST)
         target_link_libraries(tst_videosurface PRIVATE Qt6::Gui Qt6::Qml Qt6::Quick Qt6::Test)
         add_test(NAME videosurface COMMAND tst_videosurface)
@@ -1528,8 +1544,8 @@ if(Qt6Test_FOUND)
         if(MELO_VIDEO_PLANES)
             # The planar material on the GPU; runs like blendmodes.
             add_executable(tst_videoplanes tests/cpp/tst_videoplanes.cpp
-                src/vis/VideoSurface.cpp src/vis/VideoPlanes.cpp)
-            target_include_directories(tst_videoplanes PRIVATE src/vis src/audio)
+                src/vis/VideoSurface.cpp src/vis/VideoPlanes.cpp src/media/MediaFilter.cpp)
+            target_include_directories(tst_videoplanes PRIVATE src/vis src/audio src/media)
             target_compile_definitions(tst_videoplanes PRIVATE MELO_VIDEO_PLANES)
             target_link_libraries(tst_videoplanes PRIVATE Qt6::Gui Qt6::Qml Qt6::Quick Qt6::GuiPrivate Qt6::Test)
             qt_add_resources(tst_videoplanes "tst_video_shaders"
@@ -1561,7 +1577,8 @@ if(Qt6Test_FOUND)
             src/vis/VisualizerItem.cpp
             src/vis/VisualizerItem.h
             src/vis/ProjectMWrapper.cpp
-            src/vis/ProjectMWrapper.h)
+            src/vis/ProjectMWrapper.h
+            src/media/MediaFilter.cpp)
         target_include_directories(tst_visualizer PRIVATE src/vis src/audio)
         target_compile_definitions(tst_visualizer PRIVATE
             USE_PROJECTM4    # same API selection the melo target makes

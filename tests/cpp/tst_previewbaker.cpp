@@ -561,6 +561,38 @@ private slots:
         QVERIFY(back.pictures.isEmpty());
         store_->setQmlDir(QString());
     }
+
+    // a theme's mediaFilter (grey / tint / dither) visibly filters the sample art in its baked tile
+    void aThemeMediaFilterShowsInItsBakedTile() {
+        themes_->setActive(QStringLiteral("modern"));
+        themes_->setThemeSetting(QStringLiteral("mediaFilter"), QVariant());
+        const QString plain = themes_->saveThemeAs(QStringLiteral("Plain Preview"), {});
+        themes_->setThemeSetting(QStringLiteral("mediaFilter"),
+            QVariantMap{{"layers", QVariantList{QVariantMap{{"source", "grey"}}}},
+                        {"on", QVariantList{"art"}}, {"onv", 2}});
+        const QString filtered = themes_->saveThemeAs(QStringLiteral("Grey Preview"), {});
+        QVERIFY(!plain.isEmpty() && !filtered.isEmpty());
+        if (!baker_->bakeNow(plain, 1, 216, 135)) QSKIP("no GL context for preview bake");
+        QVERIFY(baker_->bakeNow(filtered, 1, 216, 135));
+        const QImage imgPlain = store_->image(store_->key(plain, 1, 216, 135));
+        const QImage imgFiltered = store_->image(store_->key(filtered, 1, 216, 135));
+        QVERIFY(!imgPlain.isNull() && !imgFiltered.isNull());
+        QCOMPARE(imgPlain.size(), imgFiltered.size());
+        // Sample the middle card-art band: plain art has colour saturation; grey filter removes it
+        int colouredPlain = 0, colouredFiltered = 0;
+        for (int y = imgPlain.height() * 45 / 100; y < imgPlain.height() * 68 / 100; y += 2) {
+            for (int x = imgPlain.width() * 8 / 100; x < imgPlain.width() * 92 / 100; x += 2) {
+                const QColor a = imgPlain.pixelColor(x, y), b = imgFiltered.pixelColor(x, y);
+                if (std::max({a.red(), a.green(), a.blue()}) - std::min({a.red(), a.green(), a.blue()}) > 24) ++colouredPlain;
+                if (std::max({b.red(), b.green(), b.blue()}) - std::min({b.red(), b.green(), b.blue()}) > 24) ++colouredFiltered;
+            }
+        }
+        QVERIFY2(colouredPlain > 500, qPrintable(QStringLiteral("plain preview art lacked colour: %1").arg(colouredPlain)));
+        QVERIFY2(colouredFiltered < colouredPlain / 3,
+                 qPrintable(QStringLiteral("mediaFilter grey did not desaturate preview art: plain=%1 filtered=%2")
+                            .arg(colouredPlain).arg(colouredFiltered)));
+        themes_->setActive(QStringLiteral("modern"));
+    }
 };
 
 int main(int argc, char** argv) {

@@ -42,7 +42,8 @@ var typeSteps = [ { value: "caption", label: "Caption" }, { value: "small", labe
                   { value: "barTitle", label: "Bar title" }, { value: "barArtist", label: "Bar artist" },
                   { value: "settingsLabel", label: "Settings label" }, { value: "pageTitle", label: "Page title" },
                   { value: "shelfTitle", label: "Shelf title" }, { value: "barTime", label: "Bar time" },
-                  { value: "windowTitle", label: "Window title" }, { value: "placeholder", label: "Placeholder" } ]
+                  { value: "windowTitle", label: "Window title" }, { value: "placeholder", label: "Placeholder" },
+                  { value: "account", label: "Account" } ]
 var TYPE_STEP_OF = { card: "cardTitle", listRow: "rowTitle", playerBar: "barTitle", pageHeader: "heading", settingsRow: "settingsLabel" }
 function typeStepOf(element) { return TYPE_STEP_OF[element] !== undefined ? TYPE_STEP_OF[element] : "body" }
 var TYPE_ROWS = [
@@ -87,7 +88,8 @@ var ELEMENTS = [
         { k: "focusRingOffset", l: "Focus ring gap", kind: "slider", from: -4, to: 6, step: 1, def: 1 },
         { k: "tabularFigures", l: "Tabular figures", kind: "toggle" },
         { k: "opacityInherit", l: "Opacity inherits", kind: "toggle" },
-        { k: "edgeMerge", l: "Merged edges", kind: "toggle" } ].concat(TYPE_ROWS, MOTION_ROWS) },
+        { k: "edgeMerge", l: "Merged edges", kind: "toggle" },
+        { k: "headerGrid", l: "Ruled grid", kind: "toggle" } ].concat(TYPE_ROWS, MOTION_ROWS) },
 
     { id: "window", label: "Window", parent: "theme",
       roles: [ { r: "window", l: "Ground" }, { r: "page", l: "Page" }, { r: "border", l: "Border" },
@@ -175,7 +177,7 @@ var ELEMENTS = [
       roles: [ { r: "text", l: "Title" }, { r: "textDim", l: "Subtitle" }, { r: "highlight", l: "Highlight" } ],
       keys: [ { k: "insets", sub: "pageHeader", l: "Inset", kind: "inset" },
               { k: "pageHeaderHeight", l: "Tool row height", kind: "slider", from: 20, to: 80, step: 1, def: 40 },
-              { k: "homeTitle", l: "Home title", kind: "toggle" },
+              { k: "pageTitle", l: "Page titles", kind: "toggle" },
               { k: "pageHeaderRule", l: "Rule", kind: "slider", from: 0, to: 8, step: 1, def: 0 },
               { k: "headingRule", l: "Heading rule", kind: "slider", from: 0, to: 4, step: 1, def: 0 } ].concat(TYPE_ROWS) },
 
@@ -184,6 +186,8 @@ var ELEMENTS = [
                { r: "segmentActive", l: "Segment" } ],
       keys: [ { k: "chips", l: "Style", kind: "select", options: tabStyles },
               { k: "chipSeparator", l: "Separator", kind: "select", options: separators },
+              { k: "overflowEdge", l: "Overflow edge", kind: "select", options: [
+                  { value: "fade", label: "Fade" }, { value: "cut", label: "Cut" }, { value: "dither", label: "Dither" } ] },
               { k: "tabPad", path: ["left"], sides: ["left", "right"], l: "Label padding left", kind: "slider", from: -1, to: 32, step: 1, def: -1 },
               { k: "tabPad", path: ["right"], sides: ["left", "right"], l: "Label padding right", kind: "slider", from: -1, to: 32, step: 1, def: -1 } ].concat(radiusRows("chip", "Corners")) },
 
@@ -200,10 +204,6 @@ var ELEMENTS = [
               { k: "insets", sub: "cardArt", l: "Art inset", kind: "inset" },
               { k: "insets", sub: "cardText", l: "Text inset", kind: "inset" },
               { k: "cardGap", l: "Gap", kind: "slider", from: -1, to: 32, step: 1, def: -1 },
-              { k: "artTone", l: "Art", kind: "select", options: [
-                  { value: "colour", label: "Colour" }, { value: "grey", label: "Grey" }, { value: "tint", label: "Palette" } ] },
-              { k: "artDark", l: "Art dark", kind: "select", options: ART_ROLES },
-              { k: "artLight", l: "Art light", kind: "select", options: ART_ROLES },
               { k: "badgePlace", l: "Badge place", kind: "select", options: [
                   { value: "right", label: "Right" }, { value: "left", label: "Left" }, { value: "caption", label: "Caption" } ] },
               { k: "avatarShape", l: "Channel pictures", kind: "select", options: [
@@ -253,6 +253,10 @@ var ELEMENTS = [
               { k: "toggles", l: "Choice strips", kind: "select", options: tabStyles },
               { k: "pushButtons", l: "Buttons", kind: "select", options: [
                   { value: "framed", label: "Framed" }, { value: "link", label: "Links" } ] },
+              { k: "wordDrag", l: "Word drag", kind: "select", options: [
+                  { value: "vertical", label: "Up and down" }, { value: "horizontal", label: "Across" } ] },
+              { k: "wordHover", l: "Word hover", kind: "select", options: [
+                  { value: "none", label: "None" }, { value: "invert", label: "Invert" } ] },
               { k: "selects", l: "Dropdowns", kind: "select", options: [
                   { value: "box", label: "Box" }, { value: "word", label: "Word" } ] } ]
             .concat(radiusRows("button", "Corners"), radiusRows("iconButton", "Icon button corners")) },
@@ -295,7 +299,7 @@ var ELEMENTS = [
     { id: "scrollbar", label: "Scrollbar", parent: "window",
       roles: [ { r: "scrollbar", l: "Face" }, { r: "scrollbarTrack", l: "Track" }, { r: "scrollbarThumb", l: "Thumb" } ],
       keys: [ { k: "scrollbars", l: "Style", kind: "select", options: [
-                  { value: "bar", label: "Bar" }, { value: "slider", label: "Slider" } ] },
+                  { value: "bar", label: "Bar" }, { value: "slider", label: "Slider" }, { value: "block", label: "Block" } ] },
               { k: "scrollbarWidth", l: "Width", kind: "slider", from: 0, to: 32, step: 1 },
               { k: "scrollbarGrip", l: "Grip", kind: "select", options: [
                   { value: "none", label: "None" }, { value: "lines", label: "Lines" } ] },
@@ -355,6 +359,7 @@ var ELEMENTS = [
       keys: [ { k: "menuBlur", l: "Blur", kind: "toggle" },
               { k: "menuRows", l: "Entries", kind: "select", options: [
                   { value: "plain", label: "Plain" }, { value: "list", label: "List" } ] },
+              { k: "menuRules", l: "Entry rules", kind: "toggle" },
               { k: "hoverStyle", l: "Hover", kind: "select", options: [
                   { value: "fill", label: "Fill" }, { value: "marker", label: "Marker" } ] },
               { k: "hoverMarker", l: "Marker", kind: "word", placeholder: ">" },
@@ -389,6 +394,7 @@ var ELEMENTS = [
       keys: [ { k: "npText", l: "Words over art", kind: "select", options: [
                   { value: "art", label: "On the art" }, { value: "plate", label: "On a plate" } ] } ] },
 
+    { id: "mediaFilter", label: "Media filter", parent: "theme", roles: [], keys: [] },
     { id: "glyphs", label: "Glyphs", parent: "theme", roles: [],
       keys: [ { k: "glyphSize", l: "Size", kind: "slider", from: 8, to: 28, step: 1 } ] },
 

@@ -32,7 +32,7 @@ Item {
         function cleanupTestCase() { cleanup(); Theme.held = false }
         function cleanup() {
             for (const k of ["toggles", "pushButtons", "selects", "searchFields", "hoverStyle", "hoverMarker",
-                             "avatarShape", "channelEdge", "headingRule", "newMark", "spinner"]) delete Theme.ts[k]
+                             "avatarShape", "channelEdge", "headingRule", "newMark", "spinner", "menuRules"]) delete Theme.ts[k]
             Theme.tsChanged(); wait(20)
         }
         function set(k, v) { Theme.ts[k] = v; Theme.tsChanged(); wait(20) }
@@ -112,6 +112,8 @@ Item {
             set("headingRule", 1); compare(Theme.headingRule, 1)
             set("newMark", "star"); verify(Theme.newStar)
             set("hoverStyle", "marker"); verify(Theme.markerColumn > 0)
+            verify(Theme.menuRules, "a list menu's rules stay unless turned off")
+            set("menuRules", false); verify(!Theme.menuRules)
         }
         function test_a_typed_spinner_steps() {
             set("spinner", "text")

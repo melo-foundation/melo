@@ -345,13 +345,13 @@ Item {
             const flat = { focusRingWidth: "theme", focusRingOffset: "theme", tabularFigures: "theme", toggleTrackHeight: "toggle",
                            toggleKnobSize: "toggle", menuRowHeight: "menu", selectedWeight: "listRow", tabLineHeight: "viewTabs",
                            tabLineInset: "viewTabs", tabLineRadius: "viewTabs", inputFocus: "textInput", pageActions: "button",
-                           cardGap: "card", artTone: "card", badgePlace: "card", edgeMerge: "theme", homeTitle: "pageHeader", pageHeaderRule: "pageHeader" }
+                           cardGap: "card", badgePlace: "card", edgeMerge: "theme", headerGrid: "theme", pageTitle: "pageHeader", pageHeaderRule: "pageHeader" }
             for (const k in flat) verify(hasRow(flat[k], k), k)
             // every step of the ramp is offered
             const steps = rowsOf("theme").find(r => r.kind === "local").options.map(o => o.value)
             for (const st of ["caption", "small", "body", "bodyLarge", "subtitle", "title", "display", "label", "cardTitle", "cardMeta",
                               "rowTitle", "rowMeta", "heading", "npTitle", "npArtist", "barTitle", "barArtist", "settingsLabel",
-                              "pageTitle", "shelfTitle", "barTime", "windowTitle", "placeholder"])
+                              "pageTitle", "shelfTitle", "barTime", "windowTitle", "placeholder", "account"])
                 verify(steps.indexOf(st) >= 0, st)
             // a row is a label, its value and its options: no sentence for a label
             for (const el of E.ELEMENTS) for (const r of el.keys) verify(String(r.l).split(" ").length <= 4 && !/[.,;:]/.test(r.l), r.l)

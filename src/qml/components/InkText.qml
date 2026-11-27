@@ -9,7 +9,8 @@ Text {
     property string ink: "text"
     // an element step of the theme's typeRamp: its case, tracking and line height
     property string step: ""
-    onStepChanged: Theme.applyStep(root, step, () => 1.0)
+    onStepChanged: Theme.applyStep(root, step, () => 1.0, undefined, root)
+    property real stepPx: 0   // the font size, for the step's tracking
     font.family: Theme.fontFamily
     // titles and names are data: AutoText would render a "<i>" in one, or fetch an <img src>
     textFormat: Text.PlainText

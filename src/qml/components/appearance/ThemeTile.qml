@@ -25,8 +25,12 @@ Item {
     // the same menu at (x, y) in the tile
     signal menuAt(real x, real y)
 
-    width: tileW
-    height: tileH + Theme.sp(22)
+    // px: a ruled cell — the picture and the name inside rules of this width, a rule
+    // between them, the name strip inverted while worn; 0 the plain tile
+    property real ruled: 0
+    readonly property real r: ruled
+    width: tileW + 2 * r
+    height: r > 0 ? tileH + Theme.sp(22) + 3 * r : tileH + Theme.sp(22)
     // the grid's ratio: a Window attached object per tile makes every teardown
     // in the window walk all of them
     property real dpr: 0
@@ -47,8 +51,19 @@ Item {
     // the outline's reach past the picture on every side
     readonly property int ring: 2
 
+    Surface {
+        objectName: "tileCell"
+        visible: tile.r > 0
+        anchors.fill: parent
+        role: !visible ? "" : tile.current ? "selected" : ma.containsMouse || tile.selected ? "hover" : "card"
+        borderWidth: visible ? tile.r : 0
+        borderRole: "border"
+        Rectangle { x: 0; y: tile.r + tile.tileH; width: parent.width; height: tile.r
+                    color: Theme.roleColour(Theme.scoped("border", tile)) }
+    }
     Rectangle {
         id: frame
+        visible: tile.r === 0
         width: tile.tileW + 2 * tile.ring; height: tile.tileH + 2 * tile.ring
         x: -tile.ring; y: -tile.ring
         radius: Theme.radii.medium + tile.ring
@@ -58,6 +73,7 @@ Item {
     }
     Item {
         id: shot
+        x: tile.r; y: tile.r
         width: tile.tileW; height: tile.tileH
         clip: true
         Image {
@@ -86,12 +102,13 @@ Item {
         }
     }
     InkText {
-        y: tile.tileH + Theme.gap(4)
-        width: tile.tileW
+        x: tile.r > 0 ? tile.r + Theme.gap(6) : 0
+        y: tile.r > 0 ? tile.tileH + 2 * tile.r + Math.round((Theme.sp(22) - height) / 2) : tile.tileH + Theme.gap(4)
+        width: tile.tileW - (tile.r > 0 ? Theme.gap(12) : 0)
         text: typeof AppearanceDraft !== "undefined" && AppearanceDraft.readying === tile.themeId && AppearanceDraft.readyFrom === "tile"
               ? AppearanceDraft.readyLabel
               : tile.name + (tile.current && typeof ThemeBackend !== "undefined" && ThemeBackend.dirty ? " · Edited" : "")
-        ink: tile.current ? "text" : "textDim"
+        ink: tile.current ? (tile.r > 0 ? "textOnSelected" : "text") : "textDim"
         elide: Text.ElideRight
         font { pixelSize: Theme.fs(11); family: Theme.fontFamily; weight: tile.current ? Theme.weightMedium : Font.Normal }
     }
@@ -116,7 +133,7 @@ Item {
         id: tileMore
         objectName: "tileMenu"
         visible: tile.pinnable && (ma.containsMouse || pinMa.containsMouse || moreMa.containsMouse)
-        x: tile.tileW - 2 * width - 8; y: 4
+        x: tile.r + tile.tileW - 2 * width - 8; y: tile.r + 4
         width: Theme.ctl(22); height: Theme.ctl(22)
         radius: Theme.radii.small
         color: Theme[Theme.faceOf("button", moreMa.containsMouse, moreMa.pressed)]
@@ -127,7 +144,7 @@ Item {
     Rectangle {
         objectName: "tileFavourite"
         visible: tile.pinnable && (tile.pinned || ma.containsMouse || pinMa.containsMouse || moreMa.containsMouse)
-        x: tile.tileW - width - 4; y: 4
+        x: tile.r + tile.tileW - width - 4; y: tile.r + 4
         width: Theme.ctl(22); height: Theme.ctl(22)
         radius: Theme.radii.small
         color: tile.pinned ? Theme.accent : Theme[Theme.faceOf("button", pinMa.containsMouse, pinMa.pressed)]

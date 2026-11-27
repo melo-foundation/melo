@@ -546,8 +546,8 @@ Item {
                         msk: Qt.vector4d(Math.max(0, Theme.maskModes.indexOf(String(lay.mask))),
                                          lay.maskDist !== undefined ? lay.maskDist : 3,
                                          lay.phase !== undefined ? lay.phase : 0, root.fieldReach)
-                        par2: Theme.optionVec(lKind, Theme.styledOf(lay), 0)
-                        par3: Theme.optionVec(lKind, Theme.styledOf(lay), 4)
+                        par2: Theme.filterPars(lKind, lay)[0]
+                        par3: Theme.filterPars(lKind, lay)[1]
                         layer.enabled: !spare
                     }
                 }

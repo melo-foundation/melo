@@ -173,6 +173,28 @@ private slots:
         const QJsonObject plain{{"font", "Inter"}};
         QCOMPARE(migrateSettings(plain), plain);
     }
+    // artTone reads as the media filter's one layer, and a preset's pointer to it the same way
+    void theArtToneIsTheMediaFilter() {
+        using ThemeFormat::migrateSettings;
+        const QJsonObject grey = migrateSettings({{"artTone", "grey"}});
+        QVERIFY(!grey.contains("artTone"));
+        QCOMPARE(grey["mediaFilter"].toObject()["layers"].toArray().first().toObject()["source"].toString(), QStringLiteral("grey"));
+        const QJsonObject tint = migrateSettings({{"artTone", "tint"}, {"artDark", "accent"}});
+        const QJsonObject layer = tint["mediaFilter"].toObject()["layers"].toArray().first().toObject();
+        QCOMPARE(layer["source"].toString(), QStringLiteral("tint"));
+        QCOMPARE(layer["params"].toObject()["dark"].toString(), QStringLiteral("accent"));
+        QCOMPARE(layer["params"].toObject()["light"].toString(), QStringLiteral("window"));
+        QVERIFY(!tint.contains("artDark"));
+        const QJsonObject colour = migrateSettings({{"artTone", "colour"}, {"font", "Inter"}});
+        QCOMPARE(colour, (QJsonObject{{"font", "Inter"}}));
+        // a filter already there wins
+        const QJsonObject both = migrateSettings({{"artTone", "grey"}, {"mediaFilter", QJsonObject{{"layers", QJsonArray{}}}}});
+        QVERIFY(both["mediaFilter"].toObject()["layers"].toArray().isEmpty());
+        const QJsonObject set = ThemeFormat::migratePresetSet({{"/settings/artTone", "colour"}, {"/settings/badgePlace", "right"}});
+        QCOMPARE(set["/settings/mediaFilter"].toObject()["layers"].toArray().size(), 0);
+        QCOMPARE(set["/settings/badgePlace"].toString(), QStringLiteral("right"));
+        QVERIFY(!set.contains("/settings/artTone"));
+    }
     void theRoleListIsTheFormats() {
         // a surface is a role of that type in the table; the 27 of format 12 are among them
         const QStringList roles = ThemeFormat::surfaceRoles();

@@ -1,0 +1,20 @@
+{
+    "detail": "an edit that changed nothing pushed 1 undo step(s)",
+    "inv": "noop-step",
+    "level": "store",
+    "op": "resetNode",
+    "ops": [
+        {
+            "id": "gel",
+            "op": "wear",
+            "own": true
+        },
+        {
+            "op": "resetNode",
+            "part": "",
+            "scope": "card",
+            "sel": "input"
+        }
+    ],
+    "status": "open"
+}

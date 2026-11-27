@@ -1,0 +1,67 @@
+import QtQuick
+import ".."
+
+// A top-level page's name under `pageTitle`, in the pageTitle step, with what the page counts
+// beside it and its own cells (`ends`, e.g. Play All) at the right; ruled in `border` at
+// pageHeaderRule. Under headerGrid it is a row of the window's grid: its rule over it, its
+// sides under the frame, its bottom rule the next row's, the end cells from rule to rule.
+Item {
+    id: box
+    property string text
+    property string count: ""
+    property string countScope: ""
+    default property alias ends: endRow.data
+    readonly property bool grid: Theme.headerGrid
+    readonly property real rule: grid ? Theme.gridRule : Theme.pageHeaderRule
+    readonly property real out: grid ? rule : 0
+    readonly property real air: Theme.pageHeaderAir
+    // one line keeps its font's height whatever its line height says: a `line` below it trims
+    // the air above and below the words evenly
+    readonly property real lineH: title.lineHeightMode === Text.FixedHeight ? Math.min(title.lineHeight, title.height) : title.height
+    // the cells at the right span the box from its top rule through its bottom one
+    readonly property real cellH: height + (grid ? rule : 0)
+    implicitHeight: (grid ? rule : 0) + air + lineH + air
+    height: implicitHeight
+
+    Rectangle {
+        objectName: "pageTitleRule"
+        visible: box.rule > 0
+        x: -box.out
+        width: parent.width + 2 * box.out; height: parent.height + (box.grid ? box.rule : 0)
+        color: "transparent"; border.width: box.rule; border.color: Theme.roleColour(Theme.scoped("border", box))
+    }
+    InkText {
+        id: title
+        objectName: "pageTitle"
+        // drawn by the font engine: a distance-field glyph this large shifts a few steps from run to run
+        renderType: Text.NativeRendering
+        x: Theme.inset("pageHeader", "left") + (box.grid ? box.rule : 0)
+        y: (box.grid ? box.rule : 0) + box.air - Math.round((height - box.lineH) / 2)
+        width: Math.min(implicitWidth, Math.max(0, endRow.x - x - Theme.gap(10) - (countText.visible ? countText.implicitWidth + Theme.gap(10) : 0)))
+        elide: Text.ElideRight
+        text: box.text
+        ink: "text"
+        step: Theme.typeOn ? "pageTitle@20" : ""
+        font { pixelSize: Theme.fs(20, "pageTitle"); weight: Theme.fw(Theme.weightBold, "pageTitle@20"); family: Theme.fontFamily }
+    }
+    InkText {
+        id: countText
+        readonly property string themeScope: box.countScope
+        readonly property string themeLabel: "Count"
+        visible: box.count.length > 0
+        x: title.x + title.width + Theme.gap(10)
+        y: title.y + title.baselineOffset - baselineOffset
+        text: box.count
+        ink: "textFaint"
+        step: Theme.typeOn ? "label@11" : ""
+        font { pixelSize: Theme.fs(11, "label"); family: Theme.fontFamily }
+    }
+    Row {
+        id: endRow
+        anchors.right: parent.right
+        anchors.rightMargin: -box.out
+        y: box.grid ? 0 : Math.round((box.height - height) / 2)
+        height: box.grid ? box.cellH : implicitHeight
+        spacing: box.grid ? -box.rule : Theme.gap(6)
+    }
+}

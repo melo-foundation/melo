@@ -17,7 +17,7 @@ GroundPicture {
     visible: open
     Image {   // under the video, for stills and the first beat
         anchors.fill: parent
-        source: wv.poster
+        source: GridUi.tone(wv.poster)
         fillMode: Image.PreserveAspectCrop
         asynchronous: true
         opacity: 1 - video.fade
@@ -29,6 +29,7 @@ GroundPicture {
         running: wv.warm
         frozen: wv.frozen
         fit: wv.fit
+        filter: Theme.mediaVideoCode
         property real fade: hasFrame ? 1 : 0
         // fades only in an open window: one opening on a picture shows it at once
         Behavior on fade { enabled: wv.open && Theme.fades; NumberAnimation { duration: 300 } }

@@ -14,7 +14,12 @@ Rectangle {
     // bar sized to the tabs alone lets it hang past the header, where the page
     // draws over its bottom edge.
     readonly property real trackPad: Theme.viewTabs === "segment" ? segTrack.pad : 0
-    height: tabH + 2 * trackPad + Theme.inset("tabs", "top") + Theme.inset("tabs", "bottom")
+    // headerGrid: a rule over the row, the tabs cells from it down through the next row's rule,
+    // the first butting the frame; on its own row only
+    property bool ownRow: true
+    readonly property bool grid: Theme.headerGrid && ownRow
+    readonly property real rule: Theme.gridRule
+    height: grid ? tabH + rule : tabH + 2 * trackPad + Theme.inset("tabs", "top") + Theme.inset("tabs", "bottom")
     color: "transparent"
     // as wide as its tabs, for a header that puts it beside the search
     implicitWidth: tabRow.width + 2 * trackPad + Theme.inset("tabs", "left") + Theme.inset("tabs", "right")
@@ -36,16 +41,23 @@ Rectangle {
         overBackground: tabBar.overBackground
     }
 
+    Rectangle {
+        visible: tabBar.grid
+        width: parent.width; height: tabBar.rule
+        color: Theme.roleColour(Theme.scoped("border", tabBar))
+    }
     SegmentTrack { id: segTrack; strip: tabRow; style: Theme.viewTabs; separator: Theme.tabSeparator
                    readonly property string themeScope: "tabs.track"
                    readonly property string themeLabel: "Tab track" }
     Row {
         id: tabRow
         anchors.top: parent.top
-        anchors.topMargin: Theme.inset("tabs", "top") + tabBar.trackPad
-        height: tabBar.tabH
+        anchors.topMargin: tabBar.grid ? 0 : Theme.inset("tabs", "top") + tabBar.trackPad
+        height: tabBar.grid ? tabBar.tabH + 2 * tabBar.rule : tabBar.tabH
         anchors.left: parent.left
-        anchors.leftMargin: Theme.inset("tabs", "left") + tabBar.trackPad
+        // cells butt the frame; words parted by a separator keep the row's inset
+        anchors.leftMargin: tabBar.grid ? (Theme.tabSeparator === "none" ? -tabBar.rule : Theme.inset("tabs", "left"))
+                                        : Theme.inset("tabs", "left") + tabBar.trackPad
         spacing: Theme.viewTabs === "segment" ? 0 : Theme.stripGap(Theme.gap(Theme.tabGap), "tabFace")
 
         component Tab: SelectTab {
@@ -58,7 +70,7 @@ Rectangle {
             visible: available
             style: Theme.viewTabs
             width: implicitWidth
-            height: tabBar.tabH
+            height: tabRow.height
             anchors.verticalCenter: parent.verticalCenter
             active: PlayerState.view === view
             hover: tabMa.containsMouse; pressed: tabMa.pressed

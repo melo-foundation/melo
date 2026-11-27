@@ -133,15 +133,25 @@ Rectangle {
 
     // where the buttons start, for what sits beside them (the click-through lock)
     readonly property Item buttonRow: tbRow
+    // headerGrid: the account and each key a cell of the bar's height, a rule on its left,
+    // the last butting the frame
+    readonly property bool grid: Theme.headerGrid
+    readonly property real cellPad: Theme.ctl(9)
+    component CellRule: Rectangle {
+        visible: titleBar.grid
+        width: Theme.gridRule; height: tbRow.height
+        color: Theme.roleColour(Theme.scoped("titleButtonBorder", titleBar))
+    }
     Row {
         id: tbRow
         anchors.right: parent.right
         // On whole pixels: centring a button in a bar whose height differs
         // from it by an odd number puts the faces and their glyphs on a half
         // pixel, which softens a pixel-drawn glyph
-        y: Math.round((parent.height - height + Theme.mainInset("title", "top") - Theme.mainInset("title", "bottom")) / 2)
-        anchors.rightMargin: Theme.mainInset("title", "right") + titleBar.cutRight
-        spacing: Theme.gap(Theme.buttonGap)
+        y: titleBar.grid ? 0 : Math.round((parent.height - height + Theme.mainInset("title", "top") - Theme.mainInset("title", "bottom")) / 2)
+        height: titleBar.grid ? titleBar.height : implicitHeight
+        anchors.rightMargin: (titleBar.grid ? 0 : Theme.mainInset("title", "right")) + titleBar.cutRight
+        spacing: titleBar.grid ? 0 : Theme.gap(Theme.buttonGap)
 
         component TbBtn: Item {
             id: tb
@@ -157,15 +167,24 @@ Rectangle {
             readonly property bool hot: ma.containsMouse || sysHover
             signal clicked()
             // centred in a row the account makes taller than the keys, on a whole pixel
-            y: Math.round((tbRow.height - height) / 2)
+            y: titleBar.grid ? 0 : Math.round((tbRow.height - height) / 2)
             // minimise, maximise and close take windowButtons; the rest titleButtons
             readonly property string look: glyph === "minimize" || glyph === "maximize" || glyph === "restore"
                                            || glyph === "close" ? Theme.windowButtons : Theme.titleButtons
             readonly property bool words: look === "text"
             // As wide as its face when it has one, so the gap between two is
             // the theme's buttonGap and nothing else; bare, the 26 hit box; a word, its word
-            width: words ? (wordKey.item ? (wordKey.item as TextKey).implicitWidth : 0) : look === "button" ? Theme.titleBtn : Theme.ctl(26)
-            height: look === "button" && Number(Theme.ts.titleButtonSize) > 0 ? Theme.titleBtn : Theme.ctl(20)
+            readonly property real ownW: words ? (wordKey.item ? (wordKey.item as TextKey).implicitWidth : 0) : look === "button" ? Theme.titleBtn : Theme.ctl(26)
+            width: titleBar.grid ? Theme.gridRule + (words ? ownW + 2 * titleBar.cellPad : Math.max(ownW, titleBar.height + Theme.ctl(6))) : ownW
+            height: titleBar.grid ? tbRow.height : look === "button" && Number(Theme.ts.titleButtonSize) > 0 ? Theme.titleBtn : Theme.ctl(20)
+            // a cell: its rule, and its face under the pointer, held or on
+            CellRule {}
+            Surface {
+                visible: titleBar.grid
+                x: Theme.gridRule; width: parent.width - x; height: parent.height
+                role: !visible ? "" : tb.glyph === "close" ? (tb.hot || ma.pressed ? Theme.faceOf("close", tb.hot, ma.pressed || tb.sysPress, false) : "")
+                    : tb.hot || ma.pressed || tb.active ? Theme.faceOf("title", tb.hot, ma.pressed || tb.sysPress, tb.active) : ""
+            }
 
             // The window is frameless, so these ARE the window controls —
             // there is no system titlebar behind them to fall back on. Without
@@ -200,13 +219,14 @@ Rectangle {
                 objectName: "titleButton"
                 visible: !tb.words
                 anchors.centerIn: parent
+                anchors.horizontalCenterOffset: titleBar.grid ? Theme.gridRule / 2 : 0
                 name: tb.glyph; size: Theme.glyph(13)
                 // on: the words' ink on an active face, the highlight alone when bare
                 ink: tb.active ? (tb.look === "button" ? "titleGlyphActive" : "highlight")
                    : tb.glyph === "close" ? (tb.hot ? "closeHover" : "close")
                    : (tb.hot ? "titleGlyphHover" : "titleGlyph")
                 face: tb.glyph === "close" ? "close" : "title"
-                framed: tb.look === "button"
+                framed: tb.look === "button" && !titleBar.grid
                 active: tb.active
                 focused: tb.activeFocus
                 hovered: tb.hot
@@ -219,6 +239,7 @@ Rectangle {
                 id: wordKey
                 active: tb.words
                 anchors.centerIn: parent
+                anchors.horizontalCenterOffset: titleBar.grid ? Theme.gridRule / 2 : 0
                 sourceComponent: TextKey {
                     word: tb.glyph === "minimize" ? Theme.windowWord("minimize", qsTr("minimise"))
                         : tb.glyph === "maximize" ? Theme.windowWord("maximize", qsTr("maximise"))
@@ -230,6 +251,8 @@ Rectangle {
                        : tb.glyph === "close" ? (tb.hot ? "closeHover" : "close")
                        : (tb.hot ? "titleGlyphHover" : "titleGlyph")
                     active: tb.active
+                    hovered: tb.hot && tb.glyph !== "close"
+                    ground: "title"
                     pressed: ma.pressed || tb.sysPress
                     fontSize: Theme.titleFontSize
                 }
@@ -272,6 +295,8 @@ Rectangle {
                 }
             }
         }
+        CellRule { visible: titleBar.grid && titleBar.showAccount }
+        Item { visible: titleBar.grid && titleBar.showAccount; width: titleBar.cellPad; height: 1 }
         AccountButton {
             readonly property string themeScope: "title.account"
             readonly property string themeLabel: "Account"
@@ -281,6 +306,7 @@ Rectangle {
             prompt: titleBar.prompt
             onNewProfileRequested: titleBar.newProfileRequested()
         }
+        Item { visible: titleBar.grid && titleBar.showAccount; width: titleBar.cellPad; height: 1 }
         TbBtn { glyph: "search"; active: titleBar.searchActive; onClicked: titleBar.searchToggle() }
         TbBtn { glyph: "settings"; active: titleBar.settingsActive; onClicked: titleBar.settingsToggle() }
         TbBtn {

@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Window
 import ".."
 import "appearance"
 import "screenfit.js" as ScreenFit
@@ -38,7 +39,8 @@ Item {
     property var extraAct: null
     function menuItemCount() { return menuRepeater.count }
     readonly property real rowH: Theme.menuRow(28)
-    function ruleH(a) { return a.rule === true ? Theme.gap(5) : 0 }
+    // headerGrid: a group's break is one more rule, solid, beside the row rule above it
+    function ruleH(a) { return a.rule === true ? (Theme.headerGrid ? Theme.gridRule : Theme.gap(5)) : 0 }
     // the height from the list: a Column's is 0 until its next polish, after the window is shown
     readonly property real listH: {
         let h = 0
@@ -48,7 +50,8 @@ Item {
     // A row's label sits between the same margins the row draws with, so it never
     // elides unless it is wider than the cap.
     function fitWidth(actionList) {
-        const chrome = pad("left") + pad("right") + Theme.gap(10) + Theme.gap(8) + 2
+        // the hover marker's column sits before the label, as the rows draw it
+        const chrome = pad("left") + pad("right") + Theme.gap(10) + Theme.markerColumn + Theme.gap(8) + 2
         let w = 120
         for (const a of actionList) {
             tm.text = a.label
@@ -57,7 +60,9 @@ Item {
             // a submenu row gives up its right end to the chevron, a checked one to the tick, a bound one to its keys
             w = Math.max(w, tm.advanceWidth + chrome + k + (a.sub === true || a.check === true ? 10 : 0))
         }
-        return Math.min(Theme.sp(420), Math.ceil(w))
+        // as wide as its widest entry, up to the screen
+        const screenW = Screen.desktopAvailableWidth > 0 ? Screen.desktopAvailableWidth - Theme.gap(16) : 4000
+        return Math.min(screenW, Math.ceil(w))
     }
     // picker: a list opened by a button, not a right-click, so no extra entries
     function open(x, y, actionList, host_, owner_, picker) {
@@ -127,6 +132,9 @@ Item {
         font.pixelSize: Theme.fs(12, "label")
         font.family: Theme.fontFamily
         font.weight: Theme.fw(Font.Normal, "label@12")
+        // ...and cases and tracks them, or capitals elide
+        font.capitalization: Theme.typeOn ? Theme.step("label@12").caps : Font.MixedCase
+        font.letterSpacing: Theme.typeOn ? Theme.stepTracking("label@12", Theme.fs(12, "label")) : 0
     }
     // the keys column draws in the plain type
     TextMetrics {
@@ -230,8 +238,13 @@ Item {
                         width: menuColumn.width
                         height: menuLayer.rowH + ruleH
                         // the hairline is outside the row's frame and hit area, centred in its gap
-                        Rectangle { objectName: "menuRule"; visible: itemRow.rule; width: parent.width; height: 1
-                                    y: Math.floor((itemRow.ruleH - 1) / 2); color: Theme.menuRule }
+                        Rectangle { objectName: "menuRule"; visible: itemRow.rule; width: parent.width
+                                    height: Theme.headerGrid ? itemRow.ruleH : 1
+                                    y: Theme.headerGrid ? 0 : Math.floor((itemRow.ruleH - 1) / 2); color: Theme.menuRule }
+                        // headerGrid: the rows ruled apart at the grid's weight, the last on the frame
+                        readonly property bool ruled: Theme.headerGrid && index < menuRepeater.count - 1
+                        Rectangle { objectName: "menuRowRule"; visible: itemRow.ruled; z: 1
+                                    anchors.bottom: parent.bottom; width: parent.width; height: Theme.gridRule; color: Theme.menuRule }
                         // the panel hangs off the menu's right edge, level with
                         // the row it belongs to
                         function openSub() {
@@ -248,9 +261,10 @@ Item {
                             objectName: "menuRowFrame"
                             y: itemRow.ruleH
                             width: parent.width
-                            height: menuLayer.rowH
+                            height: menuLayer.rowH - (itemRow.ruled ? Theme.gridRule : 0)
                             radius: (Theme.radii.menuItem < 0 ? height / 2 : Theme.radii.menuItem)
-                            HoverMark { on: itemMa.containsMouse }
+                            // the marker at the text's own inset, its column kept clear after it
+                            HoverMark { on: itemMa.containsMouse; anchors.leftMargin: Theme.gap(10) }
                             role: itemMa.containsMouse ? (itemMa.pressed ? "hoverPress" : "hover") : ""
                             borderWidth: Theme.stateEdges ? 1 : 0
                             borderRole: Theme.stateEdges ? Theme.stateEdgeOf(role, itemFrame) : ""
@@ -258,7 +272,7 @@ Item {
                             InkText {
                                 anchors.verticalCenter: parent.verticalCenter
                                 anchors.left: parent.left
-                                anchors.leftMargin: Theme.gap(10) + (Theme.hoverMarker ? Theme.fs(12) : 0)   // the marker's column
+                                anchors.leftMargin: Theme.gap(10) + Theme.markerColumn
                                 // a row without keys runs to the chevron
                                 anchors.right: keysText.visible ? keysText.left : arrow.left
                                 anchors.rightMargin: keysText.visible ? Theme.gap(12) : 0
@@ -287,11 +301,23 @@ Item {
                                 anchors.verticalCenter: parent.verticalCenter
                                 anchors.right: parent.right
                                 anchors.rightMargin: Theme.gap(8)
-                                visible: itemRow.isSub || modelData.check === true
-                                width: visible ? 10 : 0
+                                // under hoverStyle "marker" a submenu's mark is the marker, typed
+                                readonly property bool typed: itemRow.isSub && Theme.hoverMarker
+                                visible: (itemRow.isSub && !typed) || modelData.check === true
+                                width: visible || typed ? 10 : 0
                                 size: Theme.glyph(10)
                                 name: itemRow.isSub ? "chevron" : "check"
-                                color: itemMa.containsMouse ? Theme.text : Theme.textFaint
+                                // on the hovered face: its words' ink
+                                color: itemMa.containsMouse ? Theme.inkColour(Theme.scoped("textOnHover", arrow)) : Theme.textFaint
+                            }
+                            InkText {
+                                objectName: "menuSubMark"
+                                visible: arrow.typed
+                                anchors.verticalCenter: parent.verticalCenter
+                                anchors.right: arrow.right
+                                text: Theme.hoverMarkerGlyph
+                                ink: "text"
+                                font { pixelSize: Theme.fs(12); family: Theme.fontFamily }
                             }
                             MouseArea {
                                 id: itemMa
