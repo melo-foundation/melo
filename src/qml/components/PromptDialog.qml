@@ -68,23 +68,32 @@ Item {
     Loader {
         id: body
         anchors.fill: parent
-        color: Qt.rgba(0, 0, 0, 0.5)
-        MouseArea { anchors.fill: parent; onClicked: prompt.reject() }
-    }
+        active: prompt.visible || GridUi.memory !== "low"
+        sourceComponent: Item {
+            anchors.fill: parent
+            property alias panel: panel
+            property alias input: input
+            Rectangle {
+                anchors.fill: parent
+                objectName: "scrim"; color: Theme.scrim
+                MouseArea { anchors.fill: parent; onClicked: prompt.reject() }
+            }
 
-    Surface {
-        id: panel
-        anchors.centerIn: parent
-        width: Math.min(380, parent.width - 40)
-        height: col.implicitHeight + Theme.inset("dialog", "top") + Theme.inset("dialog", "bottom")
-        radius: Theme.radiusLg
-        role: "dialog"
-        borderWidth: 1
-        borderRole: "border"
-        Keys.onReturnPressed: prompt.accept()
-        Keys.onEnterPressed: prompt.accept()
-        Keys.onEscapePressed: prompt.reject()
-        MouseArea { anchors.fill: parent }   // absorb clicks behind controls
+            Surface {
+                id: panel
+                anchors.centerIn: parent
+                readonly property string themeElement: "dialog"
+                readonly property string shadow: "dialog"
+                width: Math.min(380, parent.width - 40)
+                height: col.implicitHeight + Theme.inset("dialog", "top") + Theme.inset("dialog", "bottom")
+                radius: (Theme.radii.dialog < 0 ? height / 2 : Theme.radii.dialog)
+                role: "dialog"
+                borderWidth: 1
+                borderRole: "border"
+                Keys.onReturnPressed: prompt.accept()
+                Keys.onEnterPressed: prompt.accept()
+                Keys.onEscapePressed: prompt.reject()
+                MouseArea { anchors.fill: parent }   // absorb clicks behind controls
 
                 Column {
                     id: col
@@ -107,28 +116,26 @@ Item {
                         font { pixelSize: Theme.fs(13); family: Theme.fontFamily }
                     }
 
-            Surface {
-                readonly property string themeScope: "dialog.field"
-                readonly property string themeLabel: "Text field"
-                visible: prompt.mode === "prompt"
-                width: parent.width
-                height: 28
-                radius: Theme.radiusMd
-                role: input.activeFocus ? "inputFocus" : "input"
-                borderWidth: 1
-                borderRole: input.activeFocus ? "borderStrong" : "border"
-                TextInput {
-                    id: input
-                    anchors.fill: parent
-                    anchors.leftMargin: Theme.gap(8); anchors.rightMargin: Theme.gap(8)
-                    verticalAlignment: TextInput.AlignVCenter
-                    color: Theme.text
-                    clip: true
-                    font { pixelSize: Theme.fs(13); family: Theme.fontFamily }
-                    onAccepted: prompt.accept()
-                    Keys.onEscapePressed: prompt.reject()
-                }
-            }
+                    InputField {
+                        textInput: input
+                        readonly property string themeScope: "dialog.field"
+                        readonly property string themeLabel: "Text field"
+                        visible: prompt.mode === "prompt"
+                        width: parent.width
+                        height: 28
+                        radius: (Theme.radii.input < 0 ? height / 2 : Theme.radii.input)
+                        TextInput {
+                            id: input
+                            anchors.fill: parent
+                            anchors.leftMargin: Theme.gap(8); anchors.rightMargin: Theme.gap(8)
+                            verticalAlignment: TextInput.AlignVCenter
+                            color: Theme.text
+                            clip: true
+                            font { pixelSize: Theme.fs(13); family: Theme.fontFamily }
+                            onAccepted: prompt.accept()
+                            Keys.onEscapePressed: prompt.reject()
+                        }
+                    }
 
                     Row {
                         readonly property string themeScope: "dialog.check"

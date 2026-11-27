@@ -25,6 +25,8 @@ Item {
         function initTestCase() { Theme.held = true }
         function cleanup() {
             delete Theme.ts.insets
+            delete Theme.ts.menuRowHeight
+            delete Theme.ts.typeRamp
             Theme.tsChanged()
             cm.close()
         }
@@ -58,6 +60,33 @@ Item {
             drop.contentItem.width = drop.width
             wait(50)
             noneCut(drop.contentItem, "drop menu")
+        }
+
+        // taller entries: every label still fits and the menu is as tall as its rows
+        function test_context_with_tall_rows() {
+            Theme.ts.menuRowHeight = 32
+            Theme.tsChanged()
+            cm.open(10, 10, root.labels)
+            wait(50)
+            compare(cm.rowH, 32)
+            compare(cm.listH, 4 * 32 + Theme.gap(5))
+            const col = findChild(cm, "menuColumn")
+            noneCut(col, "context menu")
+            const rows = []
+            const walk = (o) => { for (const c of o.children) { if (c.objectName === "menuRowFrame") rows.push(c); walk(c) } }
+            walk(col)
+            verify(rows.length >= 4, "found its entries")
+            for (const r of rows) compare(r.height, 32)
+        }
+
+        // entries in a large, heavy label step, and a keys column in the plain type: nothing is cut
+        function test_context_in_a_label_step() {
+            Theme.ts.typeRamp = { label: { size: 18, weight: 800 } }
+            Theme.tsChanged()
+            const withKeys = root.labels.concat([{ label: "Remove from Library", keys: "Ctrl+Shift+Delete", act: () => {} }])
+            cm.open(10, 10, withKeys)
+            wait(50)
+            noneCut(findChild(cm, "menuColumn"), "context menu in a label step")
         }
 
         function test_context_with_wide_insets() {

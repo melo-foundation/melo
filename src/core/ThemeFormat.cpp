@@ -70,12 +70,10 @@ QJsonObject normalisedBuiltIn(const QJsonObject& in, QStringList* problems) {
     for (const char* k : kSizeKeys) app.insert(QLatin1String(k));
     for (const char* k : kBehaviourKeys) app.insert(QLatin1String(k));
     for (const QString& k : app) if (s.contains(k)) bad << QStringLiteral("settings.%1: an app setting").arg(k);
-    // a built-in carries no startup part: melo's splash and sound are its own
-    QSet<QString> optional;
-    for (const char* k : kStartupKeys) optional.insert(QLatin1String(k));
+    QSet<QString> unset;
+    for (const char* k : kUnsetKeys) unset.insert(QLatin1String(k));
     for (const char* k : kAppearanceKeys)
-        if (!app.contains(QLatin1String(k)) && !optional.contains(QLatin1String(k)) && !s.contains(QLatin1String(k)))
-            bad << QStringLiteral("settings.%1: missing").arg(QLatin1String(k));
+        if (!app.contains(QLatin1String(k)) && !unset.contains(QLatin1String(k)) && !s.contains(QLatin1String(k))) bad << QStringLiteral("settings.%1: missing").arg(QLatin1String(k));
     if (s.contains(QLatin1String("menuBlur")) && !s.value(QLatin1String("menuBlur")).isBool()) bad << QStringLiteral("settings.menuBlur: not a bool");
     if (problems) *problems = bad;
     return t;
@@ -233,6 +231,26 @@ QString inlineKey(const QJsonValue& v) {
     // compact JSON writes 100.0 as 100, so a value read back from QML keeps its key
     const QByteArray j = QJsonDocument(QJsonArray{v}).toJson(QJsonDocument::Compact);
     return QLatin1Char('~') + QString::fromLatin1(QCryptographicHash::hash(j, QCryptographicHash::Sha1).toHex().left(16));
+}
+QStringList fontList(const QString& font) {
+    QStringList out;
+    for (QString f : font.split(QLatin1Char(','))) {
+        f = f.trimmed();
+        if (f.size() >= 2 && (f.front() == QLatin1Char('\'') || f.front() == QLatin1Char('"'))
+            && f.back() == f.front())
+            f = f.mid(1, f.size() - 2).trimmed();
+        if (!f.isEmpty()) out << f;
+    }
+    return out;
+}
+QString pickFont(const QString& font, const std::function<bool(const QString&)>& has,
+                 const QString& fixed) {
+    for (const QString& f : fontList(font)) {
+        if (f.compare(QLatin1String("monospace"), Qt::CaseInsensitive) == 0) {
+            if (!fixed.isEmpty()) return fixed;
+        } else if (has(f)) return f;
+    }
+    return {};
 }
 static void collectInline(const QJsonArray& items, QList<QJsonValue>& out) {
     static const char* kKeys[] = { "look", "text", "face", "faceHover", "facePress", "glyphInk" };

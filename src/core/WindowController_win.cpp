@@ -161,16 +161,12 @@ static void moveTaskbarButton(HWND shown, HWND hidden, HWND mainH) {
     if (shown) tabbed = shown;
 }
 
-// The window coming in goes directly above the one going out: one the user
-// raised meanwhile would otherwise show through where the other was.
 static QString windowName(HWND h) {
     wchar_t t[16] = {};
     GetWindowTextW(h, t, 16);
     return QString::fromWCharArray(t);
 }
-// The incoming window goes directly below the outgoing one, which keeps its place: placing
-// the pair at the incoming window's place sank both under other programs (a burst left one
-// between them)
+// The incoming window goes directly below the outgoing one, which keeps its place in the z-order.
 static void stackUnder(HWND in, HWND out) {
     const UINT f = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER;
     switchCall(QStringLiteral("restack: %1 directly under %2").arg(windowName(in), windowName(out)));
@@ -184,6 +180,8 @@ static void handActivation(HWND going, HWND to) {
     const bool ok = SetForegroundWindow(to);
     switchCall(QStringLiteral("activation handed to %1 %2").arg(windowName(to), ok ? QStringLiteral("ok") : QStringLiteral("failed")));
 }
+// The window coming in goes directly above the one going out: one the user
+// raised meanwhile would otherwise show through where the other was.
 static void stackAbove(HWND top, HWND under) {
     const UINT f = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER;
     switchCall(QStringLiteral("restack: %1 directly above %2").arg(windowName(top), windowName(under)));
@@ -526,7 +524,7 @@ public:
                                                        : keep.isEmpty() ? QStringLiteral("off") : QStringLiteral("in one rect")));
     }
     // The window a switch is leaving keeps taking clicks while it is shown: a click passed
-    // through it reaches the program behind, which comes up over melo (spam switching)
+    // through it reaches the program behind, which comes up over melo (rapid switching)
     void hold(HWND h) { held_ = h; setPassStyle(h, false); }
     void release() {
         const HWND h = held_; held_ = nullptr;
@@ -609,6 +607,9 @@ void WindowController::setBackdropStyle(const QString& material, bool dark) {
 // no part-window backdrop: off, so a window shown only in part never shows a whole-window one
 void WindowController::setBlurRegion(QQuickWindow* win, int, int, int, int) { setBlurBehind(win, false); }
 void WindowController::setBackgroundContrast(QQuickWindow*, bool, double, double) {}
+void WindowController::setContrastRegion(QQuickWindow*, bool, double, double, const QRegion&) {}
+// input off is a window style here (setPassStyle), so an input region leaves drawing whole
+bool WindowController::inputClipsDrawing() const { return false; }
 bool WindowController::blurAvailable() const { return backdropSupported() && !winOff("backdrop"); }
 bool WindowController::contrastAvailable() const { return false; }
 void WindowController::setInputRegion(QQuickWindow* win, int x, int y, int w, int h) {
@@ -685,15 +686,6 @@ static bool g_cloakOff = false;
 // 1 shown, 0 cloaked, - no window
 static QString shownText(HWND h) { return h ? (isCloaked(h) ? QStringLiteral("0") : QStringLiteral("1")) : QStringLiteral("-"); }
 
-// The window going out of a swap stays shown until the one coming in has presented
-// a frame since its uncloak: a window cloaked while it presented shows nothing until
-// its next frame, 80 ms under WARP.
-// MELO_GEOM_DEBUG: a mini/full switch, from its request until 1 s after the last event.
-// A thread reads both windows' cloak, visibility, layered alpha and stacking every
-// 2 ms; the GUI thread adds calls and presents. At the end one line says whether a
-// melo window was on screen throughout: shown = uncloaked, visible, alpha above 0,
-// and presented since its uncloak (a window cloaked while presenting shows nothing
-// until its next frame).
 // MELO_GEOM_DEBUG: what the screen shows during a switch, from the composed desktop
 // (Desktop Duplication): per new desktop frame, three pixels across the bar's middle and
 // one in main's body, against what the bar showed when the switch began. Lines only.
@@ -879,6 +871,11 @@ private:
     std::thread th_;
 };
 
+// MELO_GEOM_DEBUG: a mini/full switch, from its request until 1 s after the last event.
+// A thread reads both windows' cloak, visibility, layered alpha and stacking every
+// 2 ms; the GUI thread adds calls and presents. At the end one line says whether a
+// melo window was on screen throughout: shown = uncloaked, visible, alpha above 0,
+// and presented since its uncloak.
 class SwitchLog {
 public:
     static SwitchLog& it() { static SwitchLog s; return s; }

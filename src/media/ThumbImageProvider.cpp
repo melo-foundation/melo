@@ -11,9 +11,10 @@
 
 namespace {
 
-QString keyFor(const QString& url, const QSize& req) {
+// a grey frame is its own entry, marked after the size so the url stays the part before '|'
+QString keyFor(const QString& url, const QSize& req, bool grey) {
     return url + QLatin1Char('|') + QString::number(req.width())
-         + QLatin1Char('x') + QString::number(req.height());
+         + QLatin1Char('x') + QString::number(req.height()) + (grey ? QStringLiteral("g") : QString());
 }
 
 qint64 costOf(const QImage& img) {
@@ -25,9 +26,9 @@ qint64 costOf(const QImage& img) {
 class ThumbResponse : public QQuickImageResponse {
     Q_OBJECT
 public:
-    ThumbResponse(ThumbImageProvider* owner, QString url, QSize requested)
-        : owner_(owner), url_(std::move(url)), requested_(requested) {
-        const QImage hit = owner_->take(keyFor(url_, requested_));
+    ThumbResponse(ThumbImageProvider* owner, QString url, QSize requested, bool grey)
+        : owner_(owner), url_(std::move(url)), requested_(requested), grey_(grey) {
+        const QImage hit = owner_->take(keyFor(url_, requested_, grey_));
         if (!hit.isNull()) {
             image_ = hit;
             // Queued: the engine connects to finished() after this constructor
@@ -85,14 +86,16 @@ private:
             emit finished();
             return;
         }
+        if (grey_) img = img.convertToFormat(QImage::Format_Grayscale8);
         image_ = img;
-        owner_->put(keyFor(url_, requested_), img);
+        owner_->put(keyFor(url_, requested_, grey_), img);
         emit finished();
     }
 
     ThumbImageProvider* owner_;
     QString url_;
     QSize requested_;
+    bool grey_ = false;
     QImage image_;
     QString error_;
     QNetworkReply* reply_ = nullptr;
@@ -181,8 +184,11 @@ ThumbImageProvider::Stats ThumbImageProvider::stats() const {
 
 QQuickImageResponse* ThumbImageProvider::requestImageResponse(const QString& id,
                                                               const QSize& requestedSize) {
-    // The id is the url, percent-decoded by the engine before it lands here.
-    return new ThumbResponse(this, id, requestedSize);
+    // The id is the url, percent-decoded by the engine before it lands here; "grey:" before it
+    // asks for the frame in greyscale (the theme's artTone).
+    static const QString grey = QStringLiteral("grey:");
+    if (id.startsWith(grey)) return new ThumbResponse(this, id.mid(grey.size()), requestedSize, true);
+    return new ThumbResponse(this, id, requestedSize, false);
 }
 
 #include "ThumbImageProvider.moc"

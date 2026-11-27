@@ -5,10 +5,13 @@
 #include "FileUrl.h"
 #include "FrameHold.h"
 #include "HeapTrim.h"
+#include "ShadowRoom.h"
+#include "WindowMask.h"
 #include <QEvent>
 #include <QGuiApplication>
 #include <QObject>
 #include <QQuickWindow>
+#include <QRegion>
 #ifdef Q_OS_WIN
 #include <QQuickItem>
 #endif
@@ -243,6 +246,25 @@ public:
     bool canPlaceWindows() const { return canPlaceWindows_; }
     // clicks land only inside the given rect; everything else passes through
     Q_INVOKABLE void setInputRegion(QQuickWindow* win, int x, int y, int w, int h);
+    // An input region here also clips what the window draws (Windows, X11 without KWin):
+    // a popup there takes no room for a shadow
+    Q_INVOKABLE bool inputClipsDrawing() const;
+    // A popup's glass and input in one send: with room for its shadow (ShadowRoom.h) input,
+    // blur and contrast on the face only; 0 gives them the whole window
+    Q_INVOKABLE void setShadowRoom(QQuickWindow* win, int margin, bool blur, double contrast, double saturation) {
+        if (!win) return;
+        if (margin <= 0) {
+            setInputEnabled(win, true);
+            setBlurBehind(win, blur);
+            setBackgroundContrast(win, blur, contrast, saturation);
+            return;
+        }
+        const QRect f = meloShadowFace(win->size(), margin);
+        setInputRegion(win, f.x(), f.y(), f.width(), f.height());
+        if (blur) setBlurRegion(win, f.x(), f.y(), f.width(), f.height());
+        else setBlurBehind(win, false);
+        setContrastRegion(win, blur, contrast, saturation, meloRoundedRegion(f, blurRadius_));
+    }
     // NB: child windows (wl_subsurface) were tested for the mini popup and
     // are WORSE than a toplevel — Qt subsurfaces are desynchronized, their
     // commits tear against the parent's interactive resize.
@@ -471,6 +493,8 @@ signals:
     void windowGeometry(const QString& caption, int x, int y, int w, int h);
 
 private:
+    // setBackgroundContrast on a region of the window; empty is the whole window
+    void setContrastRegion(QQuickWindow* win, bool on, double contrast, double saturation, const QRegion& region);
     // title -> last opacity setWindowOpacities asked the compositor for
     QHash<QString, double> requestedOpacity_;
     QString pinMode_ = QStringLiteral("none");

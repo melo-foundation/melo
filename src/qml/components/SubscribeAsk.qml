@@ -37,24 +37,15 @@ Item {
     Loader {
         id: body
         anchors.fill: parent
-        color: Qt.rgba(0, 0, 0, 0.5)
-        MouseArea { anchors.fill: parent; onClicked: dlg.answer("") }
-    }
-
-    Surface {
-        id: panel
-        objectName: "subscribeAskPanel"
-        readonly property string themeScope: "subscribeAsk.panel"
-        readonly property string themeLabel: "Subscribe dialog"
-        anchors.centerIn: parent
-        width: Math.min(Theme.ctl(360), parent.width - Theme.gap(32))
-        height: col.implicitHeight + Theme.inset("dialog", "top") + Theme.inset("dialog", "bottom")
-        radius: Theme.radiusLg
-        role: "dialog"
-        borderWidth: 1
-        borderRole: "border"
-        Keys.onEscapePressed: dlg.answer("")
-        MouseArea { anchors.fill: parent }
+        active: dlg.visible || GridUi.memory !== "low"
+        sourceComponent: Item {
+            anchors.fill: parent
+            property alias panel: panel
+            Rectangle {
+                anchors.fill: parent
+                objectName: "scrim"; color: Theme.scrim
+                MouseArea { anchors.fill: parent; onClicked: dlg.answer("") }
+            }
 
             Surface {
                 id: panel

@@ -155,5 +155,18 @@ Item {
             compare(crumb(visText, mini, "mini"), visSlot)
             mini.visible = false
         }
+
+        // a role picked at an element (Find, Colours): one pick, made with the role it names
+        function test_pick_role_is_one_pick_with_its_role() {
+            const seen = []
+            const f = () => seen.push(ThemeEdit.role + "/" + ThemeEdit.part)
+            ThemeEdit.pickGenChanged.connect(f)
+            ThemeEdit.pickRole("text", toast, null)
+            ThemeEdit.pickRole("toast", toast, null, "edge")
+            ThemeEdit.pickRole("scrim", null, null)
+            ThemeEdit.pickGenChanged.disconnect(f)
+            compare(seen, ["text/ink", "toast/edge", "scrim/face"])
+            compare(ThemeEdit.surfaceRole, "scrim")
+        }
     }
 }

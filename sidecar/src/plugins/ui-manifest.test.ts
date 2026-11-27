@@ -523,8 +523,8 @@ describe("geometry numbers are whole pixels", () => {
     expect(w({ width: 2147483648 })).toMatch(/whole pixels/);
     expect(w({ height: 1e300 })).toMatch(/whole pixels/);
   });
-  // From the property run: stepH 2147483647 loaded and the shell's quantiser
-  // overflowed an int; a size, minimum or step past 16384 is refused on both sides.
+  // stepH 2147483647 would overflow the shell's int quantiser: a size, minimum
+  // or step past 16384 is refused on both sides.
   it("rejects a window size, minimum or step past 16384", () => {
     expect(w({ width: 16385 })).toMatch(/from 1 to 16384/);
     expect(w({ height: 2147483647 })).toMatch(/from 1 to 16384/);
@@ -582,8 +582,8 @@ describe("geometry numbers are whole pixels", () => {
   });
 });
 
-// From the property run: String() on an object whose own toString is not a
-// function throws, and these messages named such ids with it.
+// String() throws on an object whose own toString is not a function: these
+// messages must name such ids without it.
 describe("ui ids that cannot be printed", () => {
   const unprintable = { toString: 1 };
   it("are named as JSON instead of throwing", () => {

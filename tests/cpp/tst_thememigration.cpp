@@ -1,4 +1,5 @@
 #include <QtTest>
+#include <algorithm>
 #include <QColor>
 #include <QDir>
 #include <QFile>
@@ -36,7 +37,7 @@ static void setWritable(const QString& dir, bool writable) {
 #endif
 }
 
-// Spec §13: a settings blob an older melo left behind, migrated by a real
+// A settings blob an older melo left behind, migrated by a real
 // ThemeStore, draws what that melo drew. The before side is the old merge
 // (theme <- ui, opacityScale for a surface the map lacks, glassBlur as the
 // blur) through ThemeStore::drawnPalette; the after side is the store.
@@ -260,6 +261,21 @@ class TestThemeMigration : public QObject {
         QCOMPARE(norm(is.background), norm(was.background));
     }
 
+    // what Modern changed on purpose since the old looks: Solid draws the surfaces it left at
+    // 0.65 whole; a light look draws Now playing's words in light ink, outlined
+    static void approvedChanges(Look& was, const QString& transparency, const QString& mode) {
+        static const QStringList content{"player", "card", "button", "hover", "selected", "scrollbar"};
+        const bool oldSolid = std::all_of(content.begin(), content.end(), [&](const QString& k) {
+            return std::abs(was.opacity.value(k).toDouble(-1) - 0.65) < 1e-9; });
+        if (transparency == QLatin1String("solid") && oldSolid)
+            for (const QString& k : content) was.opacity[k] = 1.0;
+        if (mode == QLatin1String("light"))
+            was.palette["textOverArt"] = QVariantMap{
+                {"colour", "#ffe0e0e0"},
+                {"effect", QVariantMap{{"colour", QVariantMap{{"source", "adaptive"}}}, {"dx", 0}, {"dy", 0}, {"kind", "outline"},
+                                       {"opacity", 0.85}, {"size", 1}, {"soft", 0}}}};
+    }
+
     // a melo over a fresh config: `files` in themes/, the built-ins shipped,
     // then `ui` arriving as the saved settings do
     struct Melo {
@@ -335,7 +351,8 @@ private slots:
         const QJsonObject old = lookup(id);
         QVERIFY(!old.isEmpty());
         const QVariantMap ui = bare ? QVariantMap{{"activeThemeId", id}} : woreWhole(old, lookup);
-        const Look was = oldLook(old, ui, lookup, active == QLatin1String("modern"));
+        Look was = oldLook(old, ui, lookup, active == QLatin1String("modern"));
+        approvedChanges(was, transparency, mode);
 
         Melo m;
         m.load(ui);
@@ -372,7 +389,7 @@ private slots:
         QVERIFY2(!s.dirty(), qPrintable(id));
     }
 
-    // Review Focus 1: Dark Glass with colour, tint, master and blur edits
+    // Dark Glass with colour, tint, master and blur edits
     void migratesEditedDarkGlass_data() {
         QTest::addColumn<QString>("theme");
         QTest::addColumn<QVariantMap>("edits");
@@ -408,6 +425,10 @@ private slots:
         QTest::newRow("light transparent heavier") << "light-transparent" << QVariantMap{{"fontWeight", 600}, {"glassContrast", 1.3}}
                                                    << "clear" << 1.0 << true;
         QTest::newRow("solid made see-through") << "dark-solid" << master << "solid" << 1.0 << true;
+        // an old Solid with one more surface at 0.65 is an edit: it stays Solid's Custom
+        QVariantMap panel = legacy("dark-solid")["settings"].toObject()["opacity"].toObject().toVariantMap();
+        panel["panel"] = 0.65;
+        QTest::newRow("solid with a see-through panel") << "dark-solid" << QVariantMap{{"opacity", panel}} << "solid" << 1.0 << true;
     }
     void migratesEditedDarkGlass() {
         QFETCH(QString, theme);
@@ -418,7 +439,9 @@ private slots:
         const Lookup lookup = oldLookup();
         QVariantMap ui = woreWhole(lookup(theme), lookup);
         for (auto it = edits.begin(); it != edits.end(); ++it) ui[it.key()] = it.value();
-        const Look was = oldLook(lookup(theme), ui, lookup, true);
+        Look was = oldLook(lookup(theme), ui, lookup, true);
+        // an edited map stays the edit; only the light ink is Modern's change
+        approvedChanges(was, QString(), theme.startsWith(QLatin1String("light")) ? QStringLiteral("light") : QString());
         Melo m;
         m.load(ui);
         QCOMPARE(m.store->activeId(), QStringLiteral("modern"));
@@ -458,7 +481,7 @@ private slots:
         QCOMPARE(m.ui("fadeMode").toString(), QStringLiteral("focus"));
     }
 
-    // Review Focus 3: a user theme pointing at retired built-ins draws as before
+    // a user theme pointing at retired built-ins draws as it did
     void retiredPointerFrozen() {
         const QJsonObject ptr{
             {"version", 11}, {"id", "custom-ptr"}, {"name", "Pointer"}, {"palette", QJsonObject{}},
@@ -594,7 +617,7 @@ private slots:
         QCOMPARE(f.readAll(), bytes);
     }
 
-    // the user's own shape: a v10 Frost worn whole, its look keys carried in ui as
+    // a v10 theme worn whole, its look keys carried in ui as
     // the file has them. Not Edited after migration, nor after Modern is picked.
     void frostWornWholeIsNotEdited() {
         const QString path = QStringLiteral(MELO_SOURCE_DIR "/tests/cpp/data/melo-frost-v10.json");
@@ -880,7 +903,7 @@ private slots:
             if (ThemeFormat::isLegacySurfaceRole(r) && ThemeFormat::legacyParent(r).isEmpty()) QVERIFY2(mine.contains(r), qPrintable(r));
     }
 
-    // The user's Bubblegum under their ui: opacityScale 0.82 over a partial map
+    // A user theme under its ui: opacityScale 0.82 over a partial map
     // that lacks buttonActive, which iconFaceActive follows. Every role draws
     // at the opacity it drew, children of a filled surface included.
     void everyRoleKeepsItsOpacity_data() {

@@ -5,11 +5,7 @@ import "../../src/qml/components"
 
 // Edit appearance from the mini player: the editor opens there, and a pick in
 // a player bar selects the slot that bar draws. The editor arranges the bar
-// while it is open; scripts/bar-editor/onepick.sh covers the shared pick and
-// scripts/bar-editor/layers-pick.sh the Layers tree on a laid-out bar, scripts/bar-editor/knobs.sh
-// the arranger's knobs in Layout and Look with the real arranger.
-// Each control sits in the header or behind its rail icon; the rows ThemeBackend
-// builds (each tint's) are checked by scripts/appearance-check/editor-story.txt.
+// while it is open. Each control sits in the header or behind its rail icon.
 // Run: QT_QPA_PLATFORM=offscreen qmltestrunner-qt6 -import tests/qml/stubs -input tests/qml/tst_editappearance.qml
 // ctest: melo stubs
 Item {
@@ -60,7 +56,10 @@ Item {
             "dir:Across": "layout", pickLabel: "layout", "num:gap": "layout", "justify:Start": "layout",
             wrapButton: "layout", unwrapButton: "layout", lookKnob: "look", "shape:Box": "look",
             "num:size": "layout", faceKnob: "look", "num:hideUnder": "layout", "num:gapBefore": "layout",
-            "num:padTop": "layout", "reach:Off": "layout", "num:dy": "layout", "num:insetTop": "layout"
+            "num:padTop": "layout", "reach:Off": "layout", "num:dy": "layout", "num:insetTop": "layout",
+            "num:knob": "layout", "menu:sizeStep": "layout", "chip:Repeat": "layout",
+            "key:radii:small": "look", "key:typeRamp": "look", "key:typeRamp:$step.size": "look", "key:motion:fast": "look",
+            "key:focusRingWidth": "look", "key:tabularFigures": "look", rowEdgeWidth: "look", shadowRows: "look"
         })
         readonly property var picked: ({ partFace: "window", swatchFace: "window", partMenuFace: "window",
                                          "bgKey:type": "window", "key:windowBorder": "window",
@@ -70,9 +69,10 @@ Item {
                                          unwrapButton: "arr:stack", lookKnob: "arr:stack", "shape:Box": "arr:stack",
                                          "num:size": "arr:play", faceKnob: "arr:play", "num:hideUnder": "arr:volume",
                                          "num:gapBefore": "arr:volume", "num:padTop": "arr:more", "reach:Off": "arr:more",
-                                         "num:dy": "arr:more", "num:insetTop": "arr:looked" })
+                                         "num:dy": "arr:more", "num:insetTop": "arr:looked", "num:knob": "arr:scrub",
+                                         "menu:sizeStep": "arr:title" })
         // The arranger as the Layout and Look panels read it, set to a pick: the stubs have no
-        // ThemeBackend to lay out a bar; scripts/bar-editor/knobs.sh checks the real one
+        // ThemeBackend to lay out a bar
         QtObject {
             id: arr
             property string picked: ""
@@ -94,13 +94,14 @@ Item {
             function lookLabel(v) { return v === undefined ? "None" : String(v) }
         }
         function arrange(what) {
-            const play = { type: "play" }, vol = { type: "volume" }
+            const play = { type: "play" }, vol = { type: "volume" }, scrub = { type: "scrub" }, title = { type: "title", lines: 2 }
             const stack = { type: "panel", dir: "across", items: [play, vol] }
             const looked = { type: "panel", dir: "across", look: "panel", items: [play, vol] }
             const root = { dir: "down", items: [stack] }
             const at = { root: [[], root, true, ""], edited: [[], root, true, ""], stack: [[0], stack, true, "down"],
                          more: [[0], stack, true, "down"], looked: [[0], looked, true, "down"],
                          play: [[0, 0], play, false, "across"], volume: [[0, 1], vol, false, "across"],
+                         scrub: [[0, 0], scrub, false, "across"], title: [[0, 0], title, false, "across"],
                          none: [null, null, false, ""] }[what]
             arr.root = root
             arr.pickedPath = at[0]; arr.pickedItem = at[1]; arr.pickedIsBox = at[2]; arr.parentDir = at[3]
@@ -405,7 +406,7 @@ Item {
         }
         function test_panel_and_pin_survive_reopen() {
             const saved = ({})
-            // the stubs have no Settings: a stand-in store; rail.sh reads the real one
+            // the stubs have no Settings: a stand-in store
             ThemeEdit.store = { uiGet: (k, d) => saved[k] !== undefined ? saved[k] : d,
                                 uiSet: (k, v) => saved[k] = JSON.parse(JSON.stringify(v)) }
             main.editAppearance()
@@ -432,8 +433,7 @@ Item {
             verify(ThemeEdit.pinned)
             compare(editor().width, Theme.sp(380) + Theme.sp(220))
         }
-        // a right-click menu in melo's window ends in Edit appearance, which opens the editor;
-        // the bar's own menu (it needs PlayerState) is checked by scripts/bar-editor/onemenu.sh
+        // a right-click menu in melo's window ends in Edit appearance, which opens the editor
         function barMenu() {
             for (const o of main.data) if (o && o.extraAct !== undefined && typeof o.menuItemCount === "function") return o
             return null

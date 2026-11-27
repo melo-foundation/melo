@@ -35,14 +35,14 @@ Flow {
             readonly property string tip: String(preset.name || "")
             readonly property var colours: (preset.swatch || []).slice(0, 5)
             width: ps.cell; height: Theme.ctl(24)
-            radius: Theme.radiusMd + 2
+            radius: Theme.radii.medium + 2
             color: "transparent"
             border.width: 2
             border.color: current ? Theme.accent : swMa.containsMouse ? Theme.borderStrong : "transparent"
             Rectangle {
                 id: chip
                 anchors.fill: parent; anchors.margins: 3
-                radius: Theme.radiusMd
+                radius: Theme.radii.medium
                 objectName: "swatchColour"
                 color: sw.colours.length ? sw.colours[0] : "transparent"
                 border.width: 1
@@ -94,7 +94,7 @@ Flow {
         width: ps.cell; height: Theme.ctl(24)
         Surface {
             anchors.fill: parent; anchors.margins: 3
-            radius: Theme.radiusMd
+            radius: Theme.radii.medium
             role: Theme.faceOf("button", addMa.containsMouse, addMa.pressed)
             borderWidth: 1
             borderRole: addMa.containsMouse ? "borderStrong" : "border"

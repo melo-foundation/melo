@@ -147,10 +147,14 @@ QVariantMap ThemeStore::themeResolved(const QString& id) const {
         return QVariantMap{{"palette", resolvedPalette_}, {"settings", shiftedSettings(shownSettings_, shownTints_)}};
     return themeSaved(id);
 }
+// what themeprefs.js kindOf reads: palette.window, settings.opacity.window, cornerStyle, windowRadius
 static QVariantMap lookOf(const QVariantMap& r) {
     QVariantMap settings;
-    const QVariantMap op = r.value("settings").toMap().value("opacity").toMap();
+    const QVariantMap st = r.value("settings").toMap();
+    const QVariantMap op = st.value("opacity").toMap();
     if (op.contains(QStringLiteral("window"))) settings[QStringLiteral("opacity")] = QVariantMap{{"window", op.value("window")}};
+    for (const char* k : {"cornerStyle", "windowRadius"})
+        if (st.contains(QLatin1String(k))) settings[QLatin1String(k)] = st.value(QLatin1String(k));
     return QVariantMap{{"palette", QVariantMap{{"window", r.value("palette").toMap().value("window")}}}, {"settings", settings}};
 }
 QVariantMap ThemeStore::resolvedLook(const QString& id) const { return lookOf(themeSaved(id)); }
@@ -227,7 +231,7 @@ QByteArray ThemeStore::lookKey(const QString& id) const {
     const ListedTheme* e = listed(id);
     if (!e || e->hash.isEmpty()) return {};
     QCryptographicHash h(QCryptographicHash::Sha1);
-    h.addData(QByteArrayLiteral("look1|") + QCoreApplication::applicationVersion().toUtf8() + '|');
+    h.addData(QByteArrayLiteral("look2|") + QCoreApplication::applicationVersion().toUtf8() + '|');
     h.addData(e->hash);
     for (const QJsonValue& v : e->parts) {
         const ListedTheme* p = listed(v.toString());
@@ -306,8 +310,25 @@ QVariantMap ThemeStore::themeSaved(const QString& id) const {
         const QJsonObject vals = inlineOf(layoutDoc(lid.isEmpty() ? defaultSlotLayout(QLatin1String(slot)) : lid));
         for (auto it = vals.constBegin(); it != vals.constEnd(); ++it) raw.insert(it.key(), it.value());
     }
-    const QVariantMap r{{"palette", drawnPalette(raw, tints)}, {"settings", shiftedSettings(s.toVariantMap(), tints)}};
+    QVariantMap pal = drawnPalette(raw, tints);
+    // a role added to the tree leaves the key of a theme that does not name it
+    for (const QString& k : ThemeFormat::unsetNewerKeys(pal.keys(), raw)) pal.remove(k);
+    const QVariantMap r{{"palette", pal}, {"settings", shiftedSettings(s.toVariantMap(), tints)}};
     return style ? withStyle(id, r, tints) : r;
+}
+QVariantMap ThemeStore::savedOwnKeys(const QString& id) const {
+    const bool style = id.startsWith(QLatin1String("variant:"));
+    const QJsonObject s = themeSettingsOf(tileTheme(style ? activeId_ : id));
+    QVariantMap own;
+    for (const char* k : kAppearanceKeys)
+        if (s.contains(QLatin1String(k))) own[QLatin1String(k)] = true;
+    if (style) {
+        const QVariantMap base = themeSaved(activeId_).value("settings").toMap();
+        const QVariantMap styled = themeSaved(id).value("settings").toMap();
+        for (auto it = styled.constBegin(); it != styled.constEnd(); ++it)
+            if (base.value(it.key()) != it.value()) own[it.key()] = true;
+    }
+    return own;
 }
 QVariantList ThemeStore::wearPictures(const QString& id) const {
     if (findTheme(id).isEmpty()) return {};
@@ -586,8 +607,6 @@ static QJsonValue seedEntry(const QJsonObject& win, const QString& fallback) {
 }
 // A colour picked for a part: its first slot takes it. A slot following a tint
 // keeps following it, with the offsets that give the colour picked.
-// the entry at a reach with one colour slot set; a slot following a tint
-// keeps following it, offsets set so it draws the colour
 QJsonValue ThemeStore::slotColoured(const QString& selector, const QString& scope, const QString& part,
                                     const QString& colour, const QStringList& chain, int slot) const {
     const QColor qc(colour);

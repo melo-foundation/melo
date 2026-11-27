@@ -5,6 +5,7 @@ import "../.."
 import "elements.js" as E
 import "reach.js" as Reach
 import "pick.js" as PickJs
+import "findindex.js" as FindIdx
 import "../shortcuts.js" as SC
 import "../bararrange.js" as B
 import "editorwin.js" as W
@@ -136,56 +137,126 @@ MeloWindow {
     // the element whose rows show: nothing picked is the whole theme
     readonly property string elementId: ThemeEdit.element.length ? ThemeEdit.element : ThemeEdit.role.length ? "" : "theme"
     // ---- Find ----
-    // what is on screen in every melo window, one row per kind and innermost
-    // scope: its label, where it is, how many, and the names it answers to
+    // every themeable thing (findindex.js): what is on screen in every melo window,
+    // one row per kind and innermost scope with its parts, then the rest by name.
+    // Indexed as the list opens, never in a binding: it walks every window
     property var findOptions: []
     property var found: ({})
+    property var findBy: ({})
+    property var seen: ({ elements: {}, glyphs: {}, bars: {}, ground: null })
+    // the tables Find is built from and every entry not tied to the screen: once a session
+    property var findModel: null
+    property var findStatics: []
     function buildFind() {
-        const groups = ({}), order = []
+        if (!ed.findModel) {
+            ed.findModel = FindIdx.model(Theme.tree, (r) => ThemeEdit.nodeOf(r), Theme.glyphNames)
+            ed.findStatics = FindIdx.statics(ed.findModel)
+        }
+        const m = ed.findModel
+        const groups = ({}), order = [], seen = { elements: {}, glyphs: {}, bars: {}, ground: null }
         for (let h = 0; h < ThemeEdit.hosts.length; ++h) {
             const host = ThemeEdit.hosts[h]
             if (host.editorOwned || !host.scene) continue
-            const visit = (it) => {
+            if (!seen.ground && host.win === ed.hostWindow) seen.ground = { item: ThemeEdit.groundOf(host.scene), win: host.win }
+            // the scopes come down the walk (Theme.scopesOf's, innermost first) instead of a climb per item
+            const visit = (it, up) => {
                 if (!it.visible || it.opacity <= 0 || it === host) return
-                if (ThemeEdit.kindItemOf(it) === it && host.onScreen(it)) {
-                    const role = ThemeEdit.roleOf(it), sc = Theme.scopesOf(it)
+                const own = it.themeScope
+                const sc = own ? [String(own)].concat(up) : up
+                if (ThemeEdit.isKind(it) && host.onScreen(it)) {
+                    const role = ThemeEdit.roleOf(it)
                     const key = role + "@" + (sc[0] || "")
-                    if (groups[key] === undefined) {
-                        const el = PickJs.elementItem(it)
-                        groups[key] = { role: role, scope: sc[0] || "", scopes: sc, labels: ThemeEdit.labelsOf(it), items: [], win: host.win,
-                                        element: el ? PickJs.ownElement(el) : "" }
+                    let g = groups[key]
+                    if (g === undefined) {
+                        const el = PickJs.elementItem(it), name = el ? PickJs.ownElement(el) : ""
+                        if (name.length && !seen.elements[name]) seen.elements[name] = { item: el, win: host.win }
+                        if (sc[0] && sc[0].indexOf("bar.") === 0 && !seen.bars[sc[0].slice(4)]) seen.bars[sc[0].slice(4)] = { item: it, win: host.win }
+                        g = groups[key] = { role: role, scope: sc[0] || "", scopes: sc.slice(0, 16), labels: ThemeEdit.labelsOf(it), items: [], win: host.win,
+                                            element: name, edgeItem: null, ink: ThemeEdit.isInk(it) }
                         order.push(key)
                     }
-                    groups[key].items.push(it)
+                    g.items.push(it)
+                    if (!g.edgeItem && !g.ink && it.borderWidth > 0) g.edgeItem = it
+                    if (g.ink && typeof it.name === "string" && !seen.glyphs[it.name] && ThemeEdit.isGlyph(it)) seen.glyphs[it.name] = { item: it, win: host.win }
                 }
-                const kids = it.children || []
-                for (let i = 0; i < kids.length; ++i) visit(kids[i])
+                // a clipping item with nothing on screen hides all it holds
+                if (it.clip && !host.onScreen(it)) return
+                const kids = it.children
+                for (let i = 0; i < kids.length; ++i) visit(kids[i], sc)
             }
-            visit(host.scene)
+            const top = Theme.scopeName(host.scene)
+            visit(host.scene, top && !host.scene.themeScope ? [top] : [])
         }
         ed.found = groups
-        ed.findOptions = [{ value: "@theme", label: E.labelOf("theme"), sub: "", keys: "whole theme presets colours transparency" }].concat(order.map(k => {
+        ed.seen = seen
+        const kinds = order.map(k => {
             const g = groups[k], node = ThemeEdit.nodeOf(g.role)
             const where = g.scopes.filter(s => s !== "window").slice(0, 2).reverse().map(s => Reach.scopeWords(s, g.labels)[0]).join(" › ")
-            return { value: k,
-                     label: Reach.kindWords(node)[0] + (where.length ? " · " + where : ""),
-                     sub: String(g.items.length),
-                     keys: [g.role, node, g.scope, g.element, g.element.length ? "#" + g.element : "",
-                            g.scopes.join(" "), Reach.kindWords(node)[1]].join(" ") }
-        }))
+            return Object.assign({ key: k, role: g.role, label: Reach.kindWords(node)[0], where: where, count: g.items.length,
+                                   element: g.element, scopes: g.scopes.join(" ") }, FindIdx.parts(m, g.role, g.edgeItem !== null))
+        })
+        const opts = FindIdx.merge(ed.findStatics, FindIdx.screen(m, kinds))
+        const by = ({})
+        for (const o of opts) by[o.value] = o
+        ed.findBy = by
+        ed.findOptions = opts
     }
     function outlineFound(v) {
-        const g = v.length ? ed.found[v] : undefined
-        ThemeEdit.outlineRoles = g ? [g.role] : []
+        const o = ed.findBy[v], g = o && o.go.kind === "item" ? ed.found[o.go.key] : undefined
+        ThemeEdit.outlineRoles = g ? [g.role] : o && o.go.kind === "role" ? [o.go.role] : []
         ThemeEdit.outlineScope = g ? g.scope : ""
     }
-    // a found thing picked as a click on it would be: its first instance
+    // an element's first instance on screen, the window's ground for the window; null none
+    function elementAt(id) {
+        if (id === "window") return ed.seen.ground
+        return id.length ? ed.seen.elements[id] || null : null
+    }
+    // the panel a choice shows, and its row once laid out
+    property string revealName: ""
+    Timer { id: revealTimer; interval: 50; onTriggered: ThemeEdit.showRow(ed.revealName) }
+    function showIn(panel, row) {
+        if (ThemeEdit.panel !== panel && !(panel === "layers" && ThemeEdit.pinned)) ThemeEdit.choose(panel)
+        ed.revealName = row || ""
+        if (ed.revealName.length) revealTimer.restart()
+    }
+    // a found thing picked as a click on it would be, with the row it names in view
     function pickFound(v) {
-        const g = ed.found[v]
+        const o = ed.findBy[v]
         ThemeEdit.outlineRoles = []
-        if (v === "@theme") { ThemeEdit.clear(); return }
-        if (!g || !g.items.length) return
-        ThemeEdit.pick(g.items[0], g.win)
+        if (!o) return
+        const go = o.go
+        if (go.kind === "theme") { ThemeEdit.clear(); ed.showIn("look", ""); return }
+        if (go.kind === "item") {
+            const g = ed.found[go.key]
+            if (!g || !g.items.length) return
+            ThemeEdit.pick(go.edge === true && g.edgeItem ? g.edgeItem : g.items[0], g.win, go.edge === true)
+            if (go.state) ThemeEdit.stateName = go.state
+            ed.showIn("look", go.reveal)
+            return
+        }
+        if (go.kind === "role" || go.kind === "element") {
+            const at = ed.elementAt(go.element || "")
+            if (go.kind === "role") ThemeEdit.pickRole(go.role, at ? at.item : null, at ? at.win : null, go.part)
+            else if (at) ThemeEdit.pick(at.item, at.win)
+            else ThemeEdit.clear()
+            if (!at && go.element) ThemeEdit.element = go.element
+            if (go.step) ThemeEdit.typeStep = go.step
+            ed.showIn("look", go.reveal)
+            return
+        }
+        if (go.kind === "glyph") {
+            const at = ed.seen.glyphs[go.glyph]
+            if (at) { ThemeEdit.pick(at.item, at.win, false, true); ed.showIn("look", "rowGlyphLink") }
+            else { ThemeEdit.glyph = go.glyph; ed.showIn("glyphs", "") }
+            return
+        }
+        if (go.kind === "bar") {
+            const at = ed.seen.bars[go.id]
+            if (at) { ThemeEdit.pick(ThemeEdit.groundOf(at.item), at.win); ed.showIn("look", "") }
+            else ed.showIn("layout", "")
+            return
+        }
+        ed.showIn(go.panel, go.reveal)
     }
     function afterWrite() { if (ThemeBackend.lastError.length) ed.say(ThemeBackend.lastError) }
 
@@ -248,6 +319,7 @@ MeloWindow {
     readonly property var picker: pickerItem
     readonly property var tintPicker: tintPickerItem
     readonly property var dlg: dlgItem
+    readonly property var effectPicker: effectPickerItem
 
     TextMetrics { id: editedTm; text: "· Edited"; font.pixelSize: Theme.fs(11); font.family: Theme.fontFamily }
 
@@ -358,7 +430,7 @@ MeloWindow {
         Rectangle {
             id: headRule
             anchors.top: head.bottom; anchors.topMargin: Theme.gap(6)
-            width: parent.width; height: 1; color: Theme.border
+            width: parent.width; height: 1; color: Theme.divider
         }
 
         // the rail, the pinned Layers column, then the open panel; every panel is built with the window
@@ -375,7 +447,7 @@ MeloWindow {
             id: railRule
             anchors.top: headRule.bottom; anchors.bottom: parent.bottom
             anchors.left: rail.right; anchors.leftMargin: Theme.gap(4)
-            width: 1; color: Theme.border
+            width: 1; color: Theme.divider
         }
         Item {
             id: deck
@@ -393,7 +465,7 @@ MeloWindow {
                 visible: ThemeEdit.pinned
                 x: layersColumn.x + layersColumn.width + Theme.gap(4)
                 y: -Theme.gap(4); height: parent.height + Theme.gap(4)
-                width: 1; color: Theme.border
+                width: 1; color: Theme.divider
             }
             Item {
                 id: panels
@@ -412,6 +484,7 @@ MeloWindow {
             }
         }
         ChoiceDialog { id: dlgItem; objectName: "editorDialog" }
+        EffectPicker { id: effectPickerItem; objectName: "editorEffectPicker" }
         // the Layers rows' and the glyph cells' right-click menu
         ContextMenu { id: rowMenuItem; objectName: "layersMenu" }
 

@@ -37,14 +37,17 @@ Surface {
     // plays only once the row has room for them beside the title; the length always
     readonly property bool roomForPlays: width >= Theme.sp(compact ? 520 : 600)
     readonly property string artistLine: artists.length ? artists.map((a) => a.name).join(", ") : byline
-    // its download's mark first, as on every track
+    // a running download's mark first, as on every track
     readonly property string meta: Downloads.prefix(videoId) + [artistLine, album].filter((s) => s.length).join(" · ")
 
     height: Theme.sp(compact ? 26 : GridUi.rowH(width))
     readonly property string themeElement: "listRow"
     readonly property string themeScope: "row"
-    radius: Theme.radiusMd
-    role: current ? "selected" : !placeholder && hovered ? "hover" : ""
+    radius: (Theme.radii.row < 0 ? height / 2 : Theme.radii.row)
+    role: current ? (hovered ? "selectedHover" : "selected") : !placeholder && hovered ? (ma.pressed ? "hoverPress" : "hover") : ""
+    borderWidth: Theme.stateEdges ? 1 : 0
+    borderRole: Theme.stateEdges ? Theme.stateEdgeOf(role, row) : ""
+    borderKept: Theme.stateEdgeFill && Theme.stateFillOf(row).length > 0
     readonly property bool faced: Theme.rowFaced
     onFacedChanged: Attach.sync(row, faced, "RowFace.qml", "rowFace")
     Component.onCompleted: {
@@ -92,7 +95,7 @@ Surface {
                 anchors.centerIn: parent
                 width: row.squareArt ? parent.height : parent.width
                 height: parent.height
-                radius: Theme.radiusSm
+                radius: Theme.radii.small
                 shimmer: row.placeholder
                 Image {
                     anchors.fill: parent
@@ -124,7 +127,7 @@ Surface {
                     hoverSource: ma
                     loading: row.placeholder
                     placeholderWidth: Theme.sp(180 + ((row.seed * 53) % 260)); barHeight: 13
-                    font { pixelSize: Theme.fs(13); weight: Theme.weightMedium; family: Theme.fontFamily }
+                    step: Theme.typeOn ? "rowTitle@13" : ""; font { pixelSize: Theme.fs(13, "rowTitle"); weight: Theme.rowWeight(row.current, Theme.weightMedium, "rowTitle@13"); family: Theme.fontFamily }
                 }
                 Badge { id: badge; anchors.left: titleText.right; anchors.verticalCenter: titleText.verticalCenter }
             }
@@ -138,7 +141,7 @@ Surface {
                     text: row.meta; ink: "textDim"
                     loading: row.placeholder
                     placeholderWidth: Theme.sp(160 + ((row.seed * 29) % 60)); barHeight: 11
-                    font { pixelSize: Theme.fs(11); family: Theme.fontFamily }
+                    step: Theme.typeOn ? "rowMeta@11" : ""; font { pixelSize: Theme.fs(11, "rowMeta"); family: Theme.fontFamily }
                 }
                 ArtistLine {
                     id: metaLinks
@@ -214,7 +217,7 @@ Surface {
                     loading: row.placeholder || (row.durationLoading && row.duration <= 0)
                     placeholderWidth: 30; barHeight: 11
                     color: Theme.textSoft
-                    font { pixelSize: Theme.fs(11); family: Theme.fontFamily }
+                    font { pixelSize: Theme.fs(11); family: Theme.fontFamily; features: Theme.figures }
                 }
                 Surface {
                     objectName: "queueRow"
@@ -239,7 +242,7 @@ Surface {
         visible: row.explicit_ && !row.placeholder
         anchors.leftMargin: Theme.gap(6)
         width: Theme.sp(14); height: width
-        radius: Theme.radiusSm
+        radius: Theme.radii.small
         role: Theme.marksSet ? "mark" : "button"
         borderWidth: Theme.marksSet && Theme.edgeKey("mark", eBox).length > 0 ? 1 : 0
         borderRole: "border"

@@ -21,6 +21,7 @@ Item {
     property alias tip: label.tip
     property alias maxLines: label.maxLines
     property alias lineHeight: label.lineHeight
+    property alias step: label.step
     property bool loading: false
     property bool shimmer: true
     property bool morph: true        // false: crossfade only (grid tiles)

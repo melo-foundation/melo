@@ -72,7 +72,7 @@ ARow {
         spacing: Theme.gap(4)
         Surface {
             objectName: "roleSwatch:" + rr.roleName
-            width: Theme.ctl(40); height: Theme.sp(22); radius: Theme.radiusMd
+            width: Theme.ctl(40); height: Theme.sp(22); radius: Theme.radii.medium
             role: Theme.faceOf("button", swMa.containsMouse, swMa.pressed)
             borderWidth: 1
             borderRole: swMa.containsMouse ? "borderStrong" : "border"

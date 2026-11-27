@@ -74,7 +74,17 @@ Item {
     // 53 is the caption band in 160px design units (MediaTile's 45px text block
     // plus padding, two title lines and one meta line), scaled with type or the third
     // line falls off the card. Read once per theme, not per tile inside cellHFor.
-    readonly property int captionBand: Theme.sp(53)
+    // The card text's line heights over the ones 53 was set for (two title lines at 0.95 of
+    // 10px, one meta line of 9px): a step's line, else the font's own at the step's size.
+    readonly property int captionBand: Theme.sp(53) + captionDelta
+    readonly property int captionDelta: {
+        const r = Theme.typeOn ? Theme.typeRamp : null
+        if (!r || !r.on) return 0
+        const t = Theme.step("cardTitle@10"), m = Theme.step("cardMeta@9")
+        const em = Theme.fmCur.height / Theme.fmCur.font.pixelSize
+        const tl = t.line > 0 ? t.line : 0.95 * em * t.ref, ml = m.line > 0 ? m.line : em * m.ref
+        return Math.round((2 * (tl - 0.95 * em * 10) + (ml - em * 9)) * Theme.uiScale * Theme.fontScale)
+    }
     function cellHFor(cellW) {
         return dev((cellW - 8) * 9 / 16)
              + Math.round(captionBand * (cellW - 8) / 160 * dpr) / dpr
@@ -93,7 +103,13 @@ Item {
     function art(url) {
         const u = url || ""
         if (u.length === 0) return ""
+        if (Theme.artGrey) return "image://thumb/grey:" + u
         return u.startsWith("http") ? "image://thumb/" + u : u
+    }
+    // a picture shown by its own url, greyscale under the theme's artTone
+    function tone(url) {
+        const u = url || ""
+        return u.length > 0 && Theme.artGrey ? "image://thumb/grey:" + u : u
     }
     // Memory: "smooth" builds ahead and keeps everything; "balanced" builds on first
     // use; "low" also gives back what is closed

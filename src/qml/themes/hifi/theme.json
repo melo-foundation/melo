@@ -2978,7 +2978,7 @@
                             },
                             "/scopes/flyout.filter/input/layers/1/params/from": "#0c0d10",
                             "/scopes/flyout.filter/input/layers/1/params/range": 0.12,
-                            "/scopes/home.chips/button/layers/1/params": {
+                            "/scopes/home.chipTrack/button/layers/1/params": {
                                 "anchor": 4,
                                 "angle": 0,
                                 "fit": 5,
@@ -2992,7 +2992,7 @@
                                 "speed": 0,
                                 "src": "pictures/light/tog-rest.png"
                             },
-                            "/scopes/home.chips/buttonHover/layers/1/params": {
+                            "/scopes/home.chipTrack/buttonHover/layers/1/params": {
                                 "anchor": 4,
                                 "angle": 0,
                                 "fit": 5,
@@ -3006,7 +3006,7 @@
                                 "speed": 0,
                                 "src": "pictures/light/tog-hover.png"
                             },
-                            "/scopes/home.chips/buttonPress/layers/1/params": {
+                            "/scopes/home.chipTrack/buttonPress/layers/1/params": {
                                 "anchor": 4,
                                 "angle": 0,
                                 "fit": 5,
@@ -4254,7 +4254,7 @@
                                 "speed": 0,
                                 "src": "pictures/lens/tog-lens-press-blue.png"
                             },
-                            "/scopes/home.chips/button/layers/2/params": {
+                            "/scopes/home.chipTrack/button/layers/2/params": {
                                 "anchor": 4,
                                 "angle": 0,
                                 "fit": 5,
@@ -4268,7 +4268,7 @@
                                 "speed": 0,
                                 "src": "pictures/lens/tog-lens-blue.png"
                             },
-                            "/scopes/home.chips/buttonHover/layers/2/params": {
+                            "/scopes/home.chipTrack/buttonHover/layers/2/params": {
                                 "anchor": 4,
                                 "angle": 0,
                                 "fit": 5,
@@ -4282,7 +4282,7 @@
                                 "speed": 0,
                                 "src": "pictures/lens/tog-lens-blue.png"
                             },
-                            "/scopes/home.chips/buttonPress/layers/2/params": {
+                            "/scopes/home.chipTrack/buttonPress/layers/2/params": {
                                 "anchor": 4,
                                 "angle": 0,
                                 "fit": 5,
@@ -5173,7 +5173,7 @@
                                 "speed": 0,
                                 "src": "pictures/lens/tog-lens-press-blue.png"
                             },
-                            "/scopes/home.chips/button/layers/2/params": {
+                            "/scopes/home.chipTrack/button/layers/2/params": {
                                 "anchor": 4,
                                 "angle": 0,
                                 "fit": 5,
@@ -5187,7 +5187,7 @@
                                 "speed": 0,
                                 "src": "pictures/lens/tog-lens-blue.png"
                             },
-                            "/scopes/home.chips/buttonHover/layers/2/params": {
+                            "/scopes/home.chipTrack/buttonHover/layers/2/params": {
                                 "anchor": 4,
                                 "angle": 0,
                                 "fit": 5,
@@ -5201,7 +5201,7 @@
                                 "speed": 0,
                                 "src": "pictures/lens/tog-lens-blue.png"
                             },
-                            "/scopes/home.chips/buttonPress/layers/2/params": {
+                            "/scopes/home.chipTrack/buttonPress/layers/2/params": {
                                 "anchor": 4,
                                 "angle": 0,
                                 "fit": 5,
@@ -6362,7 +6362,7 @@
                             },
                             "/scopes/flyout.filter/input/layers/1/params/from": "#0c0d10",
                             "/scopes/flyout.filter/input/layers/1/params/range": 0.12,
-                            "/scopes/home.chips/button/layers/1/params": {
+                            "/scopes/home.chipTrack/button/layers/1/params": {
                                 "anchor": 4,
                                 "angle": 0,
                                 "fit": 5,
@@ -6376,7 +6376,7 @@
                                 "speed": 0,
                                 "src": "pictures/light/tog-rest.png"
                             },
-                            "/scopes/home.chips/buttonHover/layers/1/params": {
+                            "/scopes/home.chipTrack/buttonHover/layers/1/params": {
                                 "anchor": 4,
                                 "angle": 0,
                                 "fit": 5,
@@ -6390,7 +6390,7 @@
                                 "speed": 0,
                                 "src": "pictures/light/tog-hover.png"
                             },
-                            "/scopes/home.chips/buttonPress/layers/1/params": {
+                            "/scopes/home.chipTrack/buttonPress/layers/1/params": {
                                 "anchor": 4,
                                 "angle": 0,
                                 "fit": 5,
@@ -7638,7 +7638,7 @@
                                 "speed": 0,
                                 "src": "pictures/lens/tog-lens-press-green.png"
                             },
-                            "/scopes/home.chips/button/layers/2/params": {
+                            "/scopes/home.chipTrack/button/layers/2/params": {
                                 "anchor": 4,
                                 "angle": 0,
                                 "fit": 5,
@@ -7652,7 +7652,7 @@
                                 "speed": 0,
                                 "src": "pictures/lens/tog-lens-green.png"
                             },
-                            "/scopes/home.chips/buttonHover/layers/2/params": {
+                            "/scopes/home.chipTrack/buttonHover/layers/2/params": {
                                 "anchor": 4,
                                 "angle": 0,
                                 "fit": 5,
@@ -7666,7 +7666,7 @@
                                 "speed": 0,
                                 "src": "pictures/lens/tog-lens-green.png"
                             },
-                            "/scopes/home.chips/buttonPress/layers/2/params": {
+                            "/scopes/home.chipTrack/buttonPress/layers/2/params": {
                                 "anchor": 4,
                                 "angle": 0,
                                 "fit": 5,
@@ -8557,7 +8557,7 @@
                                 "speed": 0,
                                 "src": "pictures/lens/tog-lens-press-green.png"
                             },
-                            "/scopes/home.chips/button/layers/2/params": {
+                            "/scopes/home.chipTrack/button/layers/2/params": {
                                 "anchor": 4,
                                 "angle": 0,
                                 "fit": 5,
@@ -8571,7 +8571,7 @@
                                 "speed": 0,
                                 "src": "pictures/lens/tog-lens-green.png"
                             },
-                            "/scopes/home.chips/buttonHover/layers/2/params": {
+                            "/scopes/home.chipTrack/buttonHover/layers/2/params": {
                                 "anchor": 4,
                                 "angle": 0,
                                 "fit": 5,
@@ -8585,7 +8585,7 @@
                                 "speed": 0,
                                 "src": "pictures/lens/tog-lens-green.png"
                             },
-                            "/scopes/home.chips/buttonPress/layers/2/params": {
+                            "/scopes/home.chipTrack/buttonPress/layers/2/params": {
                                 "anchor": 4,
                                 "angle": 0,
                                 "fit": 5,
@@ -9746,7 +9746,7 @@
                             },
                             "/scopes/flyout.filter/input/layers/1/params/from": "#0c0d10",
                             "/scopes/flyout.filter/input/layers/1/params/range": 0.12,
-                            "/scopes/home.chips/button/layers/1/params": {
+                            "/scopes/home.chipTrack/button/layers/1/params": {
                                 "anchor": 4,
                                 "angle": 0,
                                 "fit": 5,
@@ -9760,7 +9760,7 @@
                                 "speed": 0,
                                 "src": "pictures/light/tog-rest.png"
                             },
-                            "/scopes/home.chips/buttonHover/layers/1/params": {
+                            "/scopes/home.chipTrack/buttonHover/layers/1/params": {
                                 "anchor": 4,
                                 "angle": 0,
                                 "fit": 5,
@@ -9774,7 +9774,7 @@
                                 "speed": 0,
                                 "src": "pictures/light/tog-hover.png"
                             },
-                            "/scopes/home.chips/buttonPress/layers/1/params": {
+                            "/scopes/home.chipTrack/buttonPress/layers/1/params": {
                                 "anchor": 4,
                                 "angle": 0,
                                 "fit": 5,
@@ -11721,7 +11721,7 @@
                 ]
             }
         },
-        "home.chips": {
+        "home.chipTrack": {
             "button": {
                 "layers": [
                     "#00000000",

@@ -1,5 +1,6 @@
 import QtQuick
 import ".."
+import "focusring.js" as FocusRings
 
 // A dropdown's head: the button that shows what is chosen and opens the
 // list. It takes the button height, faces and press, or the input's face when
@@ -23,10 +24,12 @@ Item {
     implicitWidth: lbl.implicitWidth + pad + 18
     implicitHeight: Theme.btnH
 
+    onActiveFocusChanged: if (activeFocus && Theme.focusRingOn && FocusRings.byKeys(typeof UiActivity !== "undefined" ? UiActivity : null)) FocusRings.sync(selFace, () => root.activeFocus, () => selFace.radius)
     Surface {
+        id: selFace
         objectName: "selFace"
         anchors.fill: parent
-        radius: Theme.radiusMd
+        radius: (Theme.radii.button < 0 ? height / 2 : Theme.radii.button)
         role: Theme.faceOf("select", root.hovered, root.pressed, root.open, !root.enabled, root.activeFocus)
         borderWidth: 1
         borderRole: root.hovered && !root.open ? "borderStrong" : "border"

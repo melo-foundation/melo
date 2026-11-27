@@ -65,6 +65,7 @@ Item {
                 if (!it || !it.visible) return
                 if (it.themeScope === "title.name") out.push(["name", it])
                 else if (it.objectName === "titleButton") out.push([it.name, it])
+                else if (it.objectName === "textKey") out.push([it.word, it])   // a key drawn as its word
                 else if (it.themeScope === "title.account") out.push(["account", it])
                 for (const c of it.children) go(c)
             }

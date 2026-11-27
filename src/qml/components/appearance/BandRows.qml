@@ -154,7 +154,7 @@ Column {
                     id: chip
                     objectName: "bandColour:" + bandRow.index
                     anchors.verticalCenter: parent.verticalCenter
-                    width: Theme.ctl(40); height: Theme.sp(22); radius: Theme.radiusMd
+                    width: Theme.ctl(40); height: Theme.sp(22); radius: Theme.radii.medium
                     role: Theme.faceOf("button", chipMa.containsMouse, chipMa.pressed)
                     borderWidth: 1
                     borderRole: chipMa.containsMouse ? "borderStrong" : "border"

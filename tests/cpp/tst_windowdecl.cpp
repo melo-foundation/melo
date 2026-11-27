@@ -5,8 +5,8 @@
 #include "WindowShape.h"
 
 // A plugin window's manifest numbers at the edges of an int: the declaration
-// check, the quantiser and the shape parser. Before the fix a negative width
-// overflowed `want - base` and a 2^31-1 width overflowed once scaled.
+// check, the quantiser and the shape parser. A negative width must not overflow
+// `want - base`, nor a 2^31-1 width once scaled.
 class TestWindowDecl : public QObject {
     Q_OBJECT
 
@@ -74,7 +74,7 @@ private slots:
         QCOMPARE(windowdecl::quantiseSize(decl(275, 116), QSize(999, 999)), QSize(275, 116));
     }
 
-    // Refuted: the shape parser bounds every coordinate before any arithmetic.
+    // the shape parser bounds every coordinate before any arithmetic.
     void shapeCoordinatesAtTheLimitsDoNotOverflow() {
         int dropped = -1;
         const QVariantList huge{QVariantList{-1e300, 0, 1e300, 0, 0, 1e300}};

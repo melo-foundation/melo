@@ -62,13 +62,13 @@ Item {
             height: width
             x: (header.width - width) / 2
             y: 0
-            radius: Theme.radiusLg
+            radius: Theme.radii.large
             role: "button"
             clip: true
             visible: pane.coverVisible
             Image {
                 anchors.fill: parent
-                source: pane.np ? pane.np.art : ""
+                source: pane.np ? GridUi.tone(pane.np.art) : ""
                 fillMode: Image.PreserveAspectCrop
                 asynchronous: true
                 onStatusChanged: if (status === Image.Ready || status === Image.Error)
@@ -93,8 +93,8 @@ Item {
                 horizontalAlignment: Text.AlignHCenter
                 text: pane.np ? pane.np.title : ""
                 ink: "text"
-                font { pixelSize: Theme.fs(19); family: Theme.fontFamily
-                       weight: Theme.weightBold }
+                step: Theme.typeOn ? "npTitle@19" : ""; font { pixelSize: Theme.fs(19, "npTitle"); family: Theme.fontFamily
+                       weight: Theme.fw(Theme.weightBold, "npTitle@19") }
             }
             ScrollText {
                 readonly property string themeScope: "np.artist"
@@ -106,7 +106,7 @@ Item {
                 onTextChanged: function() { Dl.pulse(classicArtist, classicArtist.text) }
                 Component.onCompleted: if (text.charAt(0) === "\u2060") Dl.pulse(classicArtist, text)
                 ink: "textDim"
-                font { pixelSize: Theme.fs(14); family: Theme.fontFamily; weight: Theme.weightBase }
+                step: Theme.typeOn ? "npArtist@14" : ""; font { pixelSize: Theme.fs(14, "npArtist"); family: Theme.fontFamily; weight: Theme.fw(Theme.weightBase, "npArtist@14") }
             }
             InkText {
                 readonly property string themeScope: "np.nothing"

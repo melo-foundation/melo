@@ -92,7 +92,7 @@ MeloWindow {
                                 anchors.verticalCenter: heading.verticalCenter
                                 width: securityLabel.implicitWidth + Theme.gap(12)
                                 height: securityLabel.implicitHeight + Theme.gap(4)
-                                radius: Theme.radiusSm
+                                radius: Theme.radii.small
                                 color: Theme.accent
                                 Text {
                                     id: securityLabel
@@ -173,8 +173,8 @@ MeloWindow {
                 label: unw.phase === "ready" ? "Restart" : unw.phase === "failed" ? "Try again"
                      : unw.upd && unw.upd.opensPage === true ? "Download" : "Update"
                 accent: true
-                // as the error bars' main button: words that read on any accent
-                labelColor: ErrorUi.inkOn(Theme.accent)
+                // as the error bars' main button
+                labelColor: ErrorUi.mainInk(Theme)
                 onClicked: unw.answer(unw.phase === "ready" ? "restart" : unw.phase === "failed" ? "retry" : "update")
             }
         }

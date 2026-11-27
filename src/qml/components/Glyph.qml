@@ -81,7 +81,7 @@ Item {
 
     }
     // Grow-only: a ShapePath for each subpath the drawing has needed so far, the rest
-    // drawing an empty path as before. Shape takes paths appended after completion.
+    // drawing an empty path. Shape takes paths appended after completion.
     property int pathsMade: 0
     onDrawnChanged: {
         for (; pathsMade < Math.min(drawn.length, 9); ++pathsMade)

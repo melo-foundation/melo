@@ -33,7 +33,8 @@ Item {
         // ScrollText has none; a Text host centres its one line in its box
         verticalAlignment: tw.host.verticalAlignment === undefined ? Text.AlignTop : tw.host.verticalAlignment
         wrapMode: tw.host.labelWrap
-        lineHeight: tw.host.lineHeight
+        lineHeight: tw.host.labelLineHeight ?? tw.host.lineHeight
+        lineHeightMode: tw.host.labelLineMode ?? tw.host.lineHeightMode
         maximumLineCount: tw.host.maxLines
         elide: tw.host.labelElide
         hue: tw.r.amounts.x
@@ -46,7 +47,8 @@ Item {
         font: tw.host.font
         horizontalAlignment: tw.host.horizontalAlignment
         verticalAlignment: tw.host.verticalAlignment === undefined ? Text.AlignTop : tw.host.verticalAlignment
-        lineHeight: tw.host.lineHeight
+        lineHeight: tw.host.labelLineHeight ?? tw.host.lineHeight
+        lineHeightMode: tw.host.labelLineMode ?? tw.host.lineHeightMode
         wrapMode: tw.host.labelWrap
         maximumLineCount: tw.host.maxLines
         elide: tw.host.labelElide
@@ -102,6 +104,9 @@ Item {
             wrapMode: tw.host.labelWrap
             maximumLineCount: tw.host.maxLines
             elide: tw.host.labelElide
+            // a step's fixed line only: the blend twin never took a proportional one
+            lineHeightMode: tw.host.labelLineMode ?? tw.host.lineHeightMode
+            lineHeight: lineHeightMode === Text.FixedHeight ? tw.host.labelLineHeight ?? tw.host.lineHeight : 1.0
             color: tw.r.colour
             blend: tw.adaptive ? "invert" : tw.mode
             opacity: tw.r.opacity

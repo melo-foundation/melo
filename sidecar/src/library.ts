@@ -143,7 +143,7 @@ function unique(data: LibraryData): LibraryData {
 }
 
 // library.db is the library once it exists. Before that, library.v2.json is read into an
-// in-memory database (the same order, filter and search) and saved whole, as before.
+// in-memory database (the same order, filter and search) and saved whole.
 function openLibrary(): LibraryData {
   db?.close(); db = null;
   libraryReadFailed = false;

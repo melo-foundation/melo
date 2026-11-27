@@ -3,11 +3,14 @@ import QtQuick.Window
 import ".."
 import "../.."
 import "presetrows.js" as PresetRows
+import "editorwin.js" as W
 
 // The whole theme: its colour and transparency presets, advanced entries, tints,
 // the shift over every colour, and its splash and startup sound.
 Flickable {
     id: tp
+    // a Find choice's row: scrolled to and marked
+    Connections { target: ThemeEdit; function onRevealGenChanged() { if (tp.visible) ThemeEdit.flash(W.reveal(tp, ThemeEdit.reveal)) } }
     property var ed: null
     objectName: "panel:theme"
     visible: ThemeEdit.panel === "theme"
@@ -321,7 +324,7 @@ Flickable {
             }
         }
 
-        Rectangle { width: parent.width; height: 1; color: Theme.border }
+        Rectangle { width: parent.width; height: 1; color: Theme.divider }
         TintRows {
             width: body.width
             ed: tp.ed
@@ -343,7 +346,7 @@ Flickable {
         }
         TintShiftRows { all: true; menu: tp.ed.menu }
 
-        Rectangle { width: parent.width; height: 1; color: Theme.border }
+        Rectangle { width: parent.width; height: 1; color: Theme.divider }
         ARow {
             objectName: "rowSplash"
             label: "Splash"

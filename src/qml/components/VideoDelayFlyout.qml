@@ -1,16 +1,18 @@
 import QtQuick
 import ".."
+import "appearance"
 import "screenfit.js" as ScreenFit
 
 // Now Playing's video menu → Audio delay: the delay row in a flyout, beside the
 // menu like PlaylistFlyout, so nudges do not close it.
 Window {
     id: pop
+    PickHost { }   // the appearance editor picks in this window
     flags: Qt.Popup | Qt.FramelessWindowHint
     color: "transparent"
     visible: false
     width: Theme.sp(330)
-    height: box.implicitHeight
+    height: Math.max(1, box.implicitHeight)
     Binding { target: typeof CommandMap !== "undefined" ? CommandMap : null; property: "popupTyping"; value: delay.typing; when: pop.visible }
     Binding { target: pop.contentItem; property: "objectName"; value: "scope:flyout" }   // Theme.scopeName
     property string trackId
@@ -49,7 +51,7 @@ Window {
 
     function applyGlass() {
         if (!pop.visible) return
-        WindowCtl.setBlurRadius(Theme.radiusMd)
+        WindowCtl.setBlurRadius((Theme.radii.popover < 0 ? pop.height / 2 : Theme.radii.popover))
         WindowCtl.setBlurBehind(pop, Theme.menuBlur)
         WindowCtl.setBackgroundContrast(pop, Theme.menuBlur, Theme.glassContrast, Theme.glassSaturation)
     }
@@ -59,7 +61,7 @@ Window {
     Surface {
         id: box
         anchors.fill: parent
-        radius: Theme.radiusMd
+        radius: (Theme.radii.popover < 0 ? height / 2 : Theme.radii.popover)
         role: "menu"
         borderWidth: 1
         borderRole: "border"

@@ -28,7 +28,7 @@ Flow {
             // faint only while it is the one in flight: an element
             // may be placed as many times as it is dragged
             opacity: chip.ar.dragItem && chip.ar.dragFrom === null && chip.ar.keyOf(chip.ar.dragItem) === chip.ar.keyOf(chip.ar.defaultCell(chip.modelData)) ? 0.35 : 1
-            Surface { anchors.fill: parent; radius: Theme.radiusSm
+            Surface { anchors.fill: parent; radius: Theme.radii.small
                       visible: chip.picked || hover.hovered
                       role: chip.picked ? "selected" : "hover" }
             Row {

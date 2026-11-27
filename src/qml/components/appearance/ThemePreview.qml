@@ -15,7 +15,6 @@ Item {
     // the bar's rows build over idle frames; the baker asks for them now
     function settle() { bar.finishShown() }
     // the bar on its layout, built and still: the baker reads the picture once this is true
-    // (bar-golden.sh's settled test, less the frame swap a baker's window never makes)
     readonly property bool settled: {
         const lay = bar.shownItem as BarLayout
         return !!lay && bar.shownLayout === bar.layout && lay.ready && !bar.swapping && !bar.pending && !bar.morphing
@@ -85,7 +84,7 @@ Item {
                 x: 14; y: 9; width: parent.width - 28; height: 28
                 role: "input"
                 borderRole: "border"; borderWidth: 1
-                radius: Theme.radiusMd
+                radius: Theme.radii.medium
                 Icon { x: 9; anchors.verticalCenter: parent.verticalCenter; name: "search"; size: Theme.glyph(14); ink: "textFaint" }
                 InkText { x: 30; anchors.verticalCenter: parent.verticalCenter; text: "Search"; ink: "textFaint"
                           font { pixelSize: Theme.fs(12); family: Theme.fontFamily } }

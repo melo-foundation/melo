@@ -71,7 +71,7 @@ Item {
     readonly property var roots: [["barMain", "Player bar"], ["barMini", "Mini bar"], ["barNp", "Now playing bar"]].map(r => ({
         id: r[0], label: r[1], doc: r[0] === slot ? root : Theme.slotDoc(r[0] + ":" + layoutOf(r[0]), r[0] === "barMini") }))
 
-    // WRITE: the slot's unsaved override, an edit of the theme like any
+    // Writes the slot's unsaved override, an edit of the theme like any
     // other: the theme's Save writes it, Discard drops it, each change is one
     // undo step. A document back to the layout's is no override; the document in force again is no edit.
     function commit(next) {
@@ -889,7 +889,7 @@ Item {
             anchors.fill: parent
             visible: ghost.boxed
             color: "transparent"
-            radius: Theme.radiusSm
+            radius: Theme.radii.small
             border.width: 1
             border.color: Theme.text
             opacity: 0.7
@@ -918,7 +918,7 @@ Item {
         width: rc ? Math.max(8, rc.width) : 0; height: rc ? Math.max(8, rc.height) : 0
         z: 24
         color: "transparent"
-        radius: Theme.radiusSm
+        radius: Theme.radii.small
         border.width: 1
         border.color: Theme.accent
     }
@@ -977,7 +977,7 @@ Item {
         width: rc ? Math.max(8, rc.width) : 0; height: rc ? Math.max(8, rc.height) : 0
         z: 24
         color: "transparent"
-        radius: Theme.radiusSm
+        radius: Theme.radii.small
         border.width: 2
         border.color: Theme.accent
     }
@@ -1020,7 +1020,7 @@ Item {
                 // the one under the pointer; an empty container always, as room to drop into
                 visible: ed.dragItem === null && ed.picked !== hd.pick && (hMa.containsMouse || hd.empty)
                 color: "transparent"
-                radius: Theme.radiusSm
+                radius: Theme.radii.small
                 border.width: 1
                 border.color: Theme.textDim
                 opacity: hMa.containsMouse ? 1 : 0.4

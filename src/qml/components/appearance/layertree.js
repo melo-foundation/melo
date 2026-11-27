@@ -21,7 +21,7 @@ function glyphsOf(item, names) {
     let g = KEY_GLYPHS[item.type]
     if (!g && item.type === "button") {
         const id = String(item.id || "").split("#")[0]
-        g = id === "library" ? ["plus", "check"] : [id]
+        g = id === "library" ? ["plus", "check"] : id === "repeat" ? ["repeat", "repeatOne"] : [id]
     }
     return (g || []).filter(n => (names || []).indexOf(n) >= 0)
 }

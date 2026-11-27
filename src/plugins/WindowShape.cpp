@@ -52,8 +52,8 @@ static bool shapeAxisAlignedRect(const QPolygon& poly, QRect* out) {
         const QPoint a = poly.at(i), c = poly.at((i + 1) % 4);
         if ((a.x() != c.x()) == (a.y() != c.y())) return false;
     }
-    // (c) all four corners actually present. Without this a repeated corner
-    // passes (a) and (b) and a spike is served as a filled rectangle.
+    // (c) all four corners present: a repeated corner passes (a) and (b), and
+    // a spike would be served as a filled rectangle.
     int seen = 0;
     for (const QPoint& p : poly)
         seen |= 1 << ((p.x() == b.right() ? 1 : 0) | (p.y() == b.bottom() ? 2 : 0));
@@ -71,10 +71,9 @@ static long long shapeWork(const QPolygon& poly) {
     return (long long)((poly.size() + 1) / 2) * qMax(1, poly.boundingRect().height());
 }
 
-// One coordinate. qIsFinite FIRST, not qBound: qBound(-32767.0, NaN, 32767.0)
-// returns the LOW bound rather than rejecting, so a NaN corner would silently
-// become a real one at the far edge of the shape instead of invalidating its
-// polygon. (std::clamp differs again and returns the NaN.) Both are wrong here.
+// One coordinate, checked with qIsFinite before any qBound: qBound(-32767.0, NaN,
+// 32767.0) returns the low bound, so a NaN corner would become a real one at the
+// shape's far edge. std::clamp returns the NaN.
 static bool shapeCoordinate(const QVariant& v, int* out) {
     bool ok = false;
     const double d = v.toDouble(&ok);
@@ -117,14 +116,14 @@ static bool shapePolygon(const QVariant& v, QPolygon* out) {
 
     QPolygon poly;
     QPoint p;
-    if (shapePoint(raw.first(), &p)) {              // a list of POINTS
+    if (shapePoint(raw.first(), &p)) {              // a list of points
         if (raw.size() > kMaxPointsPerPolygon) return false;
         poly.reserve(int(raw.size()));
         for (const QVariant& e : raw) {
             if (!shapePoint(e, &p)) return false;
             poly << p;
         }
-    } else {                                        // a FLAT coordinate list
+    } else {                                        // a flat coordinate list
         // What a region.txt `PointList=5,0 270,0 …` line parses to. An odd
         // count is a coordinate without its partner: unusable, not roundable.
         if (raw.size() % 2 != 0) return false;
@@ -136,10 +135,8 @@ static bool shapePolygon(const QVariant& v, QPolygon* out) {
             poly << p;
         }
     }
-    // Fewer than three corners enclose nothing. QRegion would accept them and
-    // produce an empty region, which is the same OUTCOME — saying it here is
-    // what makes "one point" a named rejection that gets counted and reported,
-    // instead of a silent no-op indistinguishable from success.
+    // Fewer than three corners enclose nothing. QRegion would give an empty
+    // region; rejecting here counts and reports it instead.
     if (poly.size() < 3) return false;
     *out = poly;
     return true;
@@ -147,8 +144,8 @@ static bool shapePolygon(const QVariant& v, QPolygon* out) {
 
 QRegion windowShapeRegion(const QVariantList& polygons, int* dropped) {
     int bad = 0;
-    // The excess is DROPPED, not an error: refusing the whole shape over the
-    // 513th polygon would turn a merely greedy skin into a rectangular one.
+    // The excess is dropped: refusing the whole shape over the 513th polygon
+    // would turn a greedy skin rectangular.
     const int n = int(qMin(polygons.size(), qsizetype(kMaxPolygons)));
     bad += int(polygons.size()) - n;
 
@@ -157,9 +154,8 @@ QRegion windowShapeRegion(const QVariantList& polygons, int* dropped) {
     for (int i = 0; i < n; ++i) {
         QPolygon poly;
         if (!shapePolygon(polygons.at(i), &poly)) { ++bad; continue; }
-        // Charged BEFORE the conversion, from the parsed corners: the blow-up
-        // happens inside QRegion's constructor, so a check afterwards would be
-        // a check after the cost has already been paid.
+        // Charged before the conversion, from the parsed corners: the blow-up
+        // happens inside QRegion's constructor.
         const long long cost = shapeWork(poly);
         if (work + cost > kShapeWorkBudget) { ++bad; continue; }
         work += cost;

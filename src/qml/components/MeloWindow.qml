@@ -190,7 +190,8 @@ Window {
             readonly property string themeLabel: "Window heading"
             text: win.heading
             ink: "textOnTitle"
-            font { pixelSize: Theme.fs(Theme.titleFontSize); family: Theme.fontFamily; weight: Theme.titleWeight }
+            step: Theme.typeOn ? "windowTitle@" + Theme.titleFontSize : ""
+            font { pixelSize: Theme.fs(Theme.titleFontSize, "windowTitle"); family: Theme.fontFamily; weight: Theme.fw(Theme.titleWeight, "windowTitle@" + Theme.titleFontSize) }
         }
         Item {
             id: titleToolsItem
@@ -199,24 +200,11 @@ Window {
             anchors.topMargin: Theme.inset("title", "top"); anchors.bottomMargin: Theme.inset("title", "bottom")
             width: childrenRect.width
         }
-        Item {
+        CloseKey {
             id: closeItem
-            readonly property string themeScope: win.themeScope.length ? win.themeScope + ".close" : ""
-            readonly property string themeLabel: "Close"
-            anchors.right: parent.right
+            themeScope: win.themeScope.length ? win.themeScope + ".close" : ""
             anchors.rightMargin: Theme.inset("title", "right") + win.cutTitleR - (Theme.borderTitle ? 0 : win.frR)
-            // on whole pixels, as the main window's buttons are
-            y: Math.round((parent.height - height + Theme.inset("title", "top") - Theme.inset("title", "bottom")) / 2)
-            width: Theme.titleButtons === "button" ? Theme.titleBtn : Theme.ctl(26)
-            height: Theme.titleButtons === "button" && Number(Theme.ts.titleButtonSize) > 0 ? Theme.titleBtn : Theme.ctl(20)
-            IconButton {   // the same close as the main window's: its inks, its frame, its press
-                anchors.centerIn: parent; name: "close"; size: Theme.glyph(13)
-                ink: closeMa.containsMouse ? "closeHover" : "close"
-                face: "close"; framed: Theme.titleButtons === "button"
-                hovered: closeMa.containsMouse; pressed: closeMa.pressed
-                frameWidth: Theme.titleBtn; frameHeight: Theme.titleBtnH }
-            MouseArea { id: closeMa; anchors.fill: parent; hoverEnabled: true
-                        onClicked: win.closeRequested() }
+            onClicked: win.closeRequested()
         }
     }
 

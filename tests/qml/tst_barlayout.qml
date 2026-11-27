@@ -24,7 +24,8 @@ Item {
         function settle() { wait(60) }
         // the cells read the player's state, which the runner does not have
         function initTestCase() {
-            Function("return this")().PlayerState = { loading: false, hasTrack: false, trackThumbnail: "", trackChannel: "", isPlaying: false }
+            Function("return this")().PlayerState = { loading: false, hasTrack: false, trackThumbnail: "", trackChannel: "", isPlaying: false,
+                                                      position: 0, duration: 0, trackTitle: "", currentTrack: null }
         }
 
         function test_flex_shares_the_leftover() {
@@ -67,7 +68,7 @@ Item {
             compare(cell(lay, 0, 1).x, 50, "the run still starts where it did")
             compare(cell(lay, 0, 1).width, 220, "the trailing gap is held off the end")
             lay.destroy()
-            // between two children it ADDS to the next one's own gap
+            // between two children it adds to the next one's own gap
             lay = flexed({ dir: "down", gap: 4, height: 40, padLeft: 0, padRight: 0, items: [ { type: "panel", dir: "across", gap: 0, maxH: 20, items: [ { type: "spacer", gapAfter: 12, width: 50 }, { type: "spacer", gapBefore: 8, width: 40 }, { type: "spacer", width: "fill" } ] } ] })
             compare(cell(lay, 0, 1).x, 70, "12 after the first plus 8 before the second")
             compare(cell(lay, 0, 2).x, 110, "and the run carries on from there")
@@ -434,6 +435,61 @@ Item {
             } finally {
                 Theme.ts.uiScale = saved; Theme.tsChanged()
                 named.destroy(); fallback.destroy()
+            }
+        }
+        // F11: a scrub's knob, a size by step name
+        function named(it, name) {
+            if (!it) return null
+            if (it.objectName === name) return it
+            for (const c of it.children) { const f = named(c, name); if (f) return f }
+            return null
+        }
+        function cellHost(type, doc) {
+            return { type: type, doc: doc, scaled: (px) => px, layout: null, bar: null, inkOr: (d) => d,
+                     fmt: (v) => "0:00" }
+        }
+        // −1 or unset is the theme's knob; a size is this layout's only
+        function test_a_scrub_knob_is_the_layouts_own() {
+            Theme.held = true
+            Theme.ts.scrubberKnobSize = 10; Theme.tsChanged()
+            const own = scrubC.createObject(scene, { width: 200, host: cellHost("scrub", { knob: 16 }) })
+            const theme = scrubC.createObject(scene, { width: 200, host: cellHost("scrub", { knob: -1 }) })
+            const unset = scrubC.createObject(scene, { width: 200, host: cellHost("scrub", {}) })
+            const none = scrubC.createObject(scene, { width: 200, host: cellHost("scrub", { knob: 0 }) })
+            try {
+                compare(own.knobSize, 16); compare(theme.knobSize, 10); compare(unset.knobSize, 10)
+                verify(named(own, "scrubKnob").visible); verify(!named(none, "scrubKnob").visible)
+                compare(named(own, "scrubKnob").height, GridUi.knobOn(Theme.ctl(16), named(own, "scrubTrack").height))
+                compare(named(theme, "scrubKnob").height, GridUi.knobOn(Theme.ctl(10), named(theme, "scrubTrack").height))
+                Theme.ts.scrubberKnobSize = 0; Theme.tsChanged()
+                verify(named(own, "scrubKnob").visible, "a layout's knob draws under a theme with none")
+                verify(!named(unset, "scrubKnob").visible)
+            } finally {
+                own.destroy(); theme.destroy(); unset.destroy(); none.destroy()
+                delete Theme.ts.scrubberKnobSize; Theme.tsChanged(); Theme.held = false
+            }
+        }
+        function titleText(t) { return t.children[0].children[0] }
+        // a size step names its base and moves with the ramp
+        function test_a_size_takes_a_step_name() {
+            compare(Theme.sizeBase("body"), 12); compare(Theme.sizeBase(15), 15); compare(Theme.sizeBase("nope"), 0)
+            const title = titleC.createObject(scene, { width: 200, host: cellHost("title", { size: "body" }) })
+            const time = timesC.createObject(scene, { host: cellHost("elapsed", { size: "caption" }) })
+            const artist = artistC.createObject(scene, { host: cellHost("artist", { size: "bodyLarge" }) })
+            const key = transportC.createObject(scene, { host: { type: "next", doc: { size: "display" } } })
+            Theme.held = true
+            try {
+                compare(titleText(title).font.pixelSize, Theme.fs(12))
+                compare(time.children[0].font.pixelSize, Theme.fs(10))
+                compare(artist.font.pixelSize, Theme.fs(14))
+                compare(key.size, Theme.ctl(32))
+                Theme.ts.typeRamp = { body: { size: 15 }, display: { size: 36 } }; Theme.tsChanged()
+                compare(titleText(title).font.pixelSize, Theme.fs(15, ""))
+                compare(Theme.sizePx("body"), 15)
+                compare(key.size, Theme.ctl(36))
+            } finally {
+                delete Theme.ts.typeRamp; Theme.tsChanged(); Theme.held = false
+                title.destroy(); time.destroy(); artist.destroy(); key.destroy()
             }
         }
         // A drop below nought raises the bottom line into the leaves: the
@@ -1000,6 +1056,16 @@ Item {
             verify(lay.transportCentreX(scene) > 30)
             lay.destroy()
         }
+        // `show: word` draws a key or button as its word; unset, its glyph
+        function test_a_cell_shows_its_word_only_when_asked() {
+            const count = (it, name) => { let n = it.objectName === name ? 1 : 0; for (const c of it.children) n += count(c, name); return n }
+            const lay = laid({ height: 40, items: [ { type: "panel", dir: "across", items: [
+                { type: "prev" }, { type: "next", show: "word" }, { type: "play", show: "glyph" } ] } ] })
+            compare(count(lay, "transportButton"), 2)
+            compare(count(lay, "textKey"), 1)
+            verify(lay.itemRectAt([0, 1], lay).width > 10, "the word gives the cell its width")
+            lay.destroy()
+        }
         function test_mini_items_are_stripped_at_any_depth() {
             const doc = () => ({ items: [ { type: "panel", items: [ { type: "panel", items: [
                 { type: "button", id: "vis", mini: true }, sp(4) ] } ] }, { type: "button", id: "vis", mini: true } ],
@@ -1105,6 +1171,10 @@ Item {
     }
     Component { id: flexC; BarLayout { height: 40 } }
     Component { id: transportC; TransportCell {} }
+    Component { id: scrubC; ScrubCell {} }
+    Component { id: titleC; TitleCell {} }
+    Component { id: timesC; TimesCell {} }
+    Component { id: artistC; ArtistCell {} }
     // the main bar under a framed window: a band over its foot; the mini bar's over both ends
     QtObject {
         id: fakeBar

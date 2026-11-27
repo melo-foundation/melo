@@ -116,7 +116,7 @@ function paginationChunk(tail) {
 function acceptBatch(model, state, rows, hasMore) {
     const reuse = Math.min(rows.length, Math.max(0, model.count - state.fill))
     for (let i = 0; i < reuse; i++) model.set(state.fill + i, toRow(rows[i]))
-    // the rest in one insert: a row at a time, a 5,000-track playlist relaid its list out 5,000 times
+    // the rest in one insert: a row at a time relays the list out once per row
     if (reuse < rows.length) {
         const tail = []
         for (let i = reuse; i < rows.length; i++) tail.push(toRow(rows[i]))

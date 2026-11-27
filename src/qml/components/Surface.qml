@@ -60,13 +60,20 @@ Item {
     property real radius: 0
     // A border, for the callers whose Rectangle had one. Drawn as a ring over
     // the fill so it sits on top of a blend the same way it sat on a colour.
-    property color borderColor: borderR ? Qt.rgba(borderR.colour.r, borderR.colour.g, borderR.colour.b,
-                                                  borderR.colour.a * borderR.opacity) : "transparent"
+    property color borderColor: borderRColour
+    // the border role's colour at its opacity
+    readonly property color borderRColour: borderR ? Qt.rgba(borderR.colour.r, borderR.colour.g, borderR.colour.b,
+                                                             borderR.colour.a * borderR.opacity) : "transparent"
     property real borderWidth: 0
     // A border naming a role takes that role's colour; a fill or contrast role
     // draws the ring as coverage filled like a styled surface. A plain colour keeps
     // Rectangle's border.
     property string borderRole: ""
+    // a fill ring built with the surface, hidden while no edge names one: a state edge
+    // that is a fill is not built on hover
+    property bool borderKept: false
+    // the fill edge a kept ring holds at rest, where it is not a row's state edge (Theme.stateFillOf)
+    property string keptEdge: ""
     readonly property var borderR: borderRole.length > 0 ? Theme.role(Theme.edgeOf(role, root, borderRole)) : null
     readonly property bool borderStyled: borderR !== null
         && (Theme.layered(borderR) || (borderR.source === "adaptive" && sameWindow))
@@ -89,11 +96,14 @@ Item {
     Component.onCompleted: {
         if (blending) everBlended = true
         if (visible) shown = true
+        Theme.syncShadow(root)
     }
     // The latch resets on every palette change (Theme.paletteGen), so a flat
     // theme drops the hidden chain.
     readonly property int palGen: Theme.paletteGen
-    onPalGenChanged: everBlended = blending
+    onPalGenChanged: { everBlended = blending; Theme.syncShadow(root) }
+    // A surface that declares `shadow` (its face at rest: "card", "menu") draws that face's
+    // ::shadow under it while the face or a state of it has one (Theme.syncShadow)
 
     // Stacking is by z, as parts built later are appended after the caller's children:
     // ground and fill -1, background -0.75, border -0.5, the caller's children 0.

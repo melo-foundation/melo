@@ -256,6 +256,61 @@ Item {
             compare(committed.layers[1].params.grain, 0.7)
         }
 
+        // an edge's width is the entry's, not a layer's: a colour edit keeps it
+        function test_an_edge_keeps_its_width() {
+            picker.open({ colour: "#112233", width: 3 }, ({ commit: v => committed = v, tints: false }))
+            wait(30)
+            picker.loadOnWheel(Qt.color("#c04080"))
+            mouseClick(part("pickerAccept"))
+            compare(committed.width, 3)
+            compare(Theme.colorOf(committed, "#000000").toString(), "#c04080")
+            picker.open({ width: 2, layers: [ "#112233", { colour: "#445566", source: "opal", params: { speed: 0 } } ] },
+                        ({ commit: v => committed = v, blend: true }))
+            wait(30)
+            picker.loadOnWheel(Qt.color("#c04080"))
+            mouseClick(part("pickerAccept"))
+            compare(committed.layers.length, 2)
+            compare(committed.width, 2)
+        }
+        // a layer naming a role stays that role, in Simple and Advanced
+        function test_a_role_layer_is_kept() {
+            const recipe = { layers: [ { kind: "Surface.Control.Button" }, { kind: "Ink.Text.OnButton", opacity: 0.08 } ] }
+            picker.setAdvanced(false)
+            picker.open(recipe, ({ commit: v => committed = v, blend: true, tints: false }))
+            wait(30)
+            mouseClick(part("pickerAccept"))
+            compare(JSON.stringify(committed), JSON.stringify(recipe))
+            picker.setAdvanced(true)
+            picker.open(recipe, ({ commit: v => committed = v, blend: true, tints: false }))
+            wait(30)
+            picker.selectLayer(1)
+            picker.selectLayer(0)
+            mouseClick(part("pickerAccept"))
+            compare(JSON.stringify(committed), JSON.stringify(recipe))
+        }
+        // Colour from › a role: the layer is { kind, opacity }, at the layer's opacity
+        function test_a_layer_takes_a_role() {
+            picker.open({ layers: [ "#112233", "#445566" ] }, ({ commit: v => committed = v, blend: true, tints: false }))
+            wait(30)
+            picker.selectLayer(1)
+            picker.followRole("text")
+            compare(picker.layerRole, "text")
+            findChild(part("pickerEditor"), "pickerLever_layerOpacity").apply(0.08)
+            mouseClick(part("pickerAccept"))
+            compare(committed.layers[0], "#112233")
+            compare(committed.layers[1].kind, "text")
+            fuzzyCompare(committed.layers[1].opacity, 0.08, 0.001)
+            verify(committed.layers[1].colour === undefined, "no colour beside the role")
+            // Own puts the role's colour back as the layer's own
+            picker.open(committed, ({ commit: v => committed = v, blend: true, tints: false }))
+            wait(30)
+            picker.selectLayer(1)
+            compare(picker.layerRole, "text")
+            picker.followRole("")
+            mouseClick(part("pickerAccept"))
+            verify(committed.layers[1].kind === undefined)
+        }
+
         function test_reorder_remove_and_mute() {
             picker.open({ layers: [ { colour: "#112233", source: "opal", params: { speed: 0 } },
                                     { colour: "#445566", source: "gloss", params: { speed: 0 } } ] },

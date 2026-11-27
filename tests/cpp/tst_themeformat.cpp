@@ -2,7 +2,9 @@
 #include <QJsonObject>
 #include <QJsonArray>
 #include <QJsonDocument>
+#include <QSet>
 #include "ThemeFormat.h"
+#include "ThemeParts.h"
 
 static QJsonObject obj(const char* json) { return QJsonDocument::fromJson(json).object(); }
 static QJsonObject fileObj(const QString& path) {
@@ -19,6 +21,28 @@ class TestThemeFormat : public QObject {
     Q_OBJECT
 
 private slots:
+    // `font`: one family, or a fallback list where the first available wins;
+    // `monospace` is the system fixed font.
+    void fontTakesAFallbackListOrMonospace() {
+        const QSet<QString> here{"Red Hat Display", "Inter", "Selawik"};
+        const auto has = [&](const QString& f) { return here.contains(f); };
+        const QString fixed = QStringLiteral("DejaVu Sans Mono");
+        // a plain string: itself when there, nothing when not
+        QCOMPARE(ThemeFormat::pickFont("Red Hat Display", has, fixed), QStringLiteral("Red Hat Display"));
+        QCOMPARE(ThemeFormat::pickFont("Segoe UI", has, fixed), QString());
+        QCOMPARE(ThemeFormat::pickFont("", has, fixed), QString());
+        // a list: the first that is there
+        QCOMPARE(ThemeFormat::pickFont("Segoe UI, Selawik, Inter", has, fixed), QStringLiteral("Selawik"));
+        QCOMPARE(ThemeFormat::pickFont("'Segoe UI', \"Inter\"", has, fixed), QStringLiteral("Inter"));
+        QCOMPARE(ThemeFormat::pickFont("Segoe UI, Aptos", has, fixed), QString());
+        // monospace: the fixed family, wherever it stands
+        QCOMPARE(ThemeFormat::pickFont("monospace", has, fixed), fixed);
+        QCOMPARE(ThemeFormat::pickFont("Liberation Mono, monospace", has, fixed), fixed);
+        QCOMPARE(ThemeFormat::pickFont("Inter, monospace", has, fixed), QStringLiteral("Inter"));
+        QCOMPARE(ThemeFormat::fontList(" Segoe UI ,, 'Noto Sans', monospace"),
+                 (QStringList{"Segoe UI", "Noto Sans", "monospace"}));
+    }
+
     // A role's opacity is absolute, so opacityScale is multiplied into every
     // non-floating surface role once.
     void opacityScaleFoldsIntoTheMap() {
@@ -47,6 +71,58 @@ private slots:
         QCOMPARE(pp["clear"].toArray()[0].toString(), QStringLiteral("cornerStyle"));
         QCOMPARE(patch["fontWeight"].toInt(), 400);          // kept: what is, not the theme's 500
         QCOMPARE(patch["font"].toString(), QStringLiteral("Inter"));
+    }
+    // a built-in without `inputFocus` is whole: unset is edge
+    void aBuiltInMayLeaveInputFocusUnset() {
+        QJsonObject settings;
+        for (const char* k : kAppearanceKeys) settings.insert(QLatin1String(k), 1);
+        settings.remove(QStringLiteral("inputFocus"));
+        QStringList problems;
+        ThemeFormat::normalisedBuiltIn(QJsonObject{{"settings", settings}}, &problems);
+        for (const QString& p : problems) QVERIFY2(!p.contains(QLatin1String("inputFocus")), qPrintable(p));
+        const QJsonObject pp = ThemeFormat::partsPatch(QJsonObject{{"inputFocus", "underline"}}, QJsonObject{}, {"inputFocus"}, {});
+        QCOMPARE(pp["patch"].toObject()["inputFocus"].toString(), QStringLiteral("underline"));
+        bool inControls = false;
+        for (const char* k : kControlsKeys) inControls = inControls || QLatin1String(k) == QLatin1String("inputFocus");
+        QVERIFY(inControls);
+    }
+    // a built-in without `pageActions` is whole: unset is secondary
+    void aBuiltInMayLeavePageActionsUnset() {
+        QJsonObject settings;
+        for (const char* k : kAppearanceKeys) settings.insert(QLatin1String(k), 1);
+        settings.remove(QStringLiteral("pageActions"));
+        QStringList problems;
+        ThemeFormat::normalisedBuiltIn(QJsonObject{{"settings", settings}}, &problems);
+        for (const QString& p : problems) QVERIFY2(!p.contains(QLatin1String("pageActions")), qPrintable(p));
+        const QJsonObject pp = ThemeFormat::partsPatch(QJsonObject{{"pageActions", "primary"}}, QJsonObject{}, {"pageActions"}, {});
+        QCOMPARE(pp["patch"].toObject()["pageActions"].toString(), QStringLiteral("primary"));
+        bool inControls = false;
+        for (const char* k : kControlsKeys) inControls = inControls || QLatin1String(k) == QLatin1String("pageActions");
+        QVERIFY(inControls);
+    }
+    // a built-in without the word and separator keys is whole: unset is today's look
+    void aBuiltInMayLeaveTextKeysUnset_data() {
+        QTest::addColumn<QString>("key");
+        QTest::addColumn<QJsonValue>("value");
+        QTest::newRow("tabActiveWeight") << QStringLiteral("tabActiveWeight") << QJsonValue(700);
+        QTest::newRow("windowButtons") << QStringLiteral("windowButtons") << QJsonValue(QStringLiteral("text"));
+        QTest::newRow("tabSeparator") << QStringLiteral("tabSeparator") << QJsonValue(QStringLiteral("|"));
+        QTest::newRow("chipSeparator") << QStringLiteral("chipSeparator") << QJsonValue(QStringLiteral("/"));
+    }
+    void aBuiltInMayLeaveTextKeysUnset() {
+        QFETCH(QString, key);
+        QFETCH(QJsonValue, value);
+        QJsonObject settings;
+        for (const char* k : kAppearanceKeys) settings.insert(QLatin1String(k), 1);
+        settings.remove(key);
+        QStringList problems;
+        ThemeFormat::normalisedBuiltIn(QJsonObject{{"settings", settings}}, &problems);
+        for (const QString& p : problems) QVERIFY2(!p.contains(key), qPrintable(p));
+        const QJsonObject pp = ThemeFormat::partsPatch(QJsonObject{{key, value}}, QJsonObject{}, {key}, {});
+        QCOMPARE(pp["patch"].toObject()[key], value);
+        bool inControls = false;
+        for (const char* k : kControlsKeys) inControls = inControls || QLatin1String(k) == key;
+        QVERIFY(inControls);
     }
     void takingEveryPartIsTheWholeTheme() {
         const QJsonObject theme{{"a", 1}, {"b", 2}};
@@ -406,7 +482,7 @@ private slots:
         QCOMPARE(row["height"].toDouble(), 40.0);
         QVERIFY(!row.contains("maxH"));
         QCOMPARE(row["items"].toArray()[0].toObject()["height"].toString(), QStringLiteral("fill"));
-        // Concrete before its file was patched: the title and time cards fill their 30 px row
+        // a Concrete document with fill cards: the title and time cards fill their 30 px row
         const QJsonObject outer = STACKED("concrete-fill.json")["items"].toArray()[0].toObject();
         QCOMPARE(outer["maxH"].toDouble(), 62.0);
         const QJsonObject cards = outer["items"].toArray()[1].toObject()["items"].toArray()[0].toObject();

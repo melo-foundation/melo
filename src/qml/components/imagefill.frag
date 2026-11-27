@@ -27,9 +27,33 @@ layout(std140, binding = 0) uniform buf {
 };
 
 #ifdef DRIVE
-// pal0: effect (1 turn, 2 round, 3 across, 4 move, 5 frames), frame count, direction or axis
-// pal1: turn degrees; round's two ends in degrees; across share; move offset; frame
-const int TURN = 1, ROUND = 2, ACROSS = 3, MOVE = 4, FRAMES = 5;
+// pal0: effect (1 turn, 2 round, 3 across, 4 move, 5 frames, 6 cells), frame count, direction or axis
+// pal1: turn degrees; round's two ends in degrees; across share; move offset; frame; cells' share
+const int TURN = 1, ROUND = 2, ACROSS = 3, MOVE = 4, FRAMES = 5, CELLS = 6;
+// cells: a nine-slice strip of frames (empty, full, head) down; its caps at the item's ends,
+// between them as many whole cells as fit, scaled together to fill; t in the strip
+vec2 cellAt(vec2 uv, vec2 source, float box) {
+    float frames = max(pal0.y, 1.0);
+    float frameH = source.y / frames;
+    vec2 cuts = max(par3.xz, vec2(0.0));
+    float zoom = 1.0 / max(par.y, 0.1);
+    vec2 caps = cuts * zoom;
+    float cellSrc = max(source.x - cuts.x - cuts.y, 1.0);
+    float centre = max(box - caps.x - caps.y, 1.0);
+    float n = max(1.0, floor(centre / (cellSrc * zoom) + 0.5));
+    float cellW = centre / n;
+    float x = uv.x * box, sx, frame = 0.0;
+    if (x < caps.x) sx = x / zoom;
+    else if (x > box - caps.y) sx = source.x - (box - x) / zoom;
+    else {
+        float c = (x - caps.x) / cellW, i = floor(c), k = floor(clamp(pal1.x, 0.0, 1.0) * n + 0.0001);
+        sx = cuts.x + clamp(fract(c), 0.5 / cellSrc, 1.0 - 0.5 / cellSrc) * cellSrc;
+        frame = i < k ? 1.0 : (i == k ? 2.0 : 0.0);
+        frame = min(frame, frames - 1.0);
+    }
+    float sy = clamp(uv.y * frameH, 0.5, frameH - 0.5);
+    return vec2(sx / max(source.x, 1.0), (frame * frameH + sy) / max(source.y, 1.0));
+}
 int effect() { return int(pal0.x + 0.5); }
 // a frame strip runs down unless it is wider than it is tall
 bool stripDown(vec2 source) {
@@ -113,6 +137,10 @@ void main() {
         source /= down ? vec2(1.0, frames) : vec2(frames, 1.0);
         aspect = source.y / max(source.x, 1.0);
     }
+#endif
+#ifdef DRIVE
+    if (fit == 5 && fx == CELLS) t = cellAt(uv, source, geo0.z);
+    else
 #endif
     if (fit == 5) {
         // Only the straight edges and centre stretch. Rotation, scrolling and

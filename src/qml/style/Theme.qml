@@ -2,6 +2,7 @@ pragma Singleton
 import QtQuick
 import "../components/bgcontrols.js" as Bg
 import "roles.js" as Roles
+import "../components/shadows.js" as Shadows
 import QtQuick.Window
 
 // Theme singleton over ThemeBackend (C++ ThemeStore: resolved palette and
@@ -169,7 +170,7 @@ QtObject {
     readonly property var tree: Roles.build()
     // every role a Surface draws with an opacity of its own
     readonly property var surfaceRoles: tree.surfaces
-    // Floating over CONTENT rather than over the desktop: these keep their
+    // Floating over content rather than over the desktop: these keep their
     // own opacity under Amount, or a translucent theme would put the view's
     // own text through the panel covering it.
     readonly property var floatingRoles: tree.floating
@@ -181,6 +182,7 @@ QtObject {
     // are a QVariantList, which fails Array.isArray, hence isList.
     function isList(x) { return x !== null && x !== undefined && typeof x === "object" && typeof x.length === "number" }
     function base(v) {
+        if (v !== null && typeof v === "object" && v["@flat"] !== undefined) return v["@flat"]
         return (v !== null && typeof v === "object" && isList(v.layers) && v.layers.length)
                ? v.layers[0] : v
     }
@@ -336,8 +338,11 @@ QtObject {
     // counted, not built: asked of every surface on every palette change
     function layered(v) { return anyStyled(v) || anyFilter(v) || layerTotal(v) > 1 }
     // layersOf(v).length
+    // a stack of plain colours as the colour it composites to; any other entry as it is
+    function flatOr(v) { return v !== null && typeof v === "object" && v["@flat"] !== undefined ? v["@flat"] : v }
     function layerTotal(v) {
-        if (v === null || typeof v !== "object" || !isList(v.layers)) return 1
+        // a stack of plain colours, composited when the palette resolved (ThemeFormat::flatStack)
+        if (v === null || typeof v !== "object" || !isList(v.layers) || v["@flat"] !== undefined) return 1
         let n = 0
         for (let i = 0; i < v.layers.length; ++i) if (v.layers[i] !== null && v.layers[i] !== undefined) ++n
         return n || 1
@@ -619,7 +624,7 @@ QtObject {
         // stack, so it is written once, after it.
         const e = effectOf(v)
         if (e.kind !== "off") {
-            out += "e" + ({ glow: 1, outline: 2, shadow: 3 })[e.kind]
+            out += "e" + effectKinds.indexOf(e.kind)
                  + hex2(e.size / 8 * 255) + hex2(e.soft * 255) + hex2((e.dx + 8) / 16 * 255) + hex2((e.dy + 8) / 16 * 255)
                  + hex2(e.opacity * 255)
             // the effect's colour takes the entry's own grammar: contrast, or
@@ -833,7 +838,7 @@ QtObject {
             }
             else if (tag === "e") {
                 if (!has(i + 1, 11)) break
-                const kind = ["off", "glow", "outline", "shadow"][parseInt(c[i + 1], 16)] || "off"
+                const kind = effectKinds[parseInt(c[i + 1], 16)] || "off"
                 const e = ({ kind: kind, size: Number((byteOf(c, i + 2) / 255 * 8).toFixed(1)), soft: Number((byteOf(c, i + 4) / 255).toFixed(2)),
                              dx: Math.round(byteOf(c, i + 6) / 255 * 16 - 8), dy: Math.round(byteOf(c, i + 8) / 255 * 16 - 8),
                              opacity: Number((byteOf(c, i + 10) / 255).toFixed(2)) })
@@ -1063,12 +1068,12 @@ QtObject {
     // A picture layer's drive, `params.drive`: a value (`by`) that sets how the layer is drawn
     // (`effect`). Index + 1 is what the image shader reads.
     readonly property var driveSources: ["volume", "position", "time", "level"]
-    readonly property var driveEffects: ["turn", "round", "across", "move", "frames"]
+    readonly property var driveEffects: ["turn", "round", "across", "move", "frames", "cells"]
     readonly property var driveDirections: ["right", "left", "down", "up"]
     readonly property var driveAxes: ["auto", "across", "down"]
     // what each effect's range is when the drive does not name one
     function driveRange(effect, frames) {
-        if (effect === "across") return [0, 1]
+        if (effect === "across" || effect === "cells") return [0, 1]
         if (effect === "move") return [[0, 0], [0.5, 0]]
         if (effect === "frames") return [0, Math.max(1, frames) - 1]
         return [-135, 135]
@@ -1086,7 +1091,7 @@ QtObject {
         if (d === null || d === undefined || typeof d !== "object" || driveSources.indexOf(d.by) < 0) return null
         const effect = driveEffects.indexOf(d.effect) >= 0 ? String(d.effect) : "turn"
         const num = (x, dflt) => { const n = parseFloat(x); return isFinite(n) ? n : dflt }
-        const frames = Math.max(1, Math.min(256, Math.round(num(d.frames, 2))))
+        const frames = Math.max(1, Math.min(256, Math.round(num(d.frames, effect === "cells" ? 3 : 2))))
         const span = driveRange(effect, frames)
         const pair = (x, dflt) => isList(x) && x.length >= 2 ? [num(x[0], dflt[0]), num(x[1], dflt[1])] : dflt
         return ({ by: String(d.by), effect: effect,
@@ -1094,7 +1099,7 @@ QtObject {
                   to: effect === "move" ? pair(d.to, span[1]) : num(d.to, span[1]),
                   rate: num(d.rate, 1), frames: frames,
                   // whole steps of 1/steps; 0 is none
-                  steps: effect === "frames" ? 0 : Math.max(0, Math.min(256, Math.round(num(d.steps, 0)))),
+                  steps: effect === "frames" || effect === "cells" ? 0 : Math.max(0, Math.min(256, Math.round(num(d.steps, 0)))),
                   direction: driveDirections.indexOf(d.direction) >= 0 ? String(d.direction) : "right",
                   axis: driveAxes.indexOf(d.axis) >= 0 ? String(d.axis) : "auto" })
     }
@@ -1409,8 +1414,9 @@ QtObject {
 
     // An ink's halo, drawn beneath its words; every field has a default. ScrollText
     // renders it as a dilation or blur; a plain Text maps it to Qt's 1px style.
-    // kind: off | glow | outline | shadow; size and dx/dy in logical pixels.
-    readonly property var effectKinds: ["off", "glow", "outline", "shadow"]
+    // kind: off | glow | outline | shadow | underline; size and dx/dy in logical pixels.
+    // underline is a line under the words, drawn by the text itself: no halo.
+    readonly property var effectKinds: ["off", "glow", "outline", "shadow", "underline"]
     readonly property var effectOff: ({ kind: "off", size: 1, soft: 0, dx: 0, dy: 1,
                                         colour: "#000000", opacity: 0.75 })
     function effectOf(v, fallback) {
@@ -1437,7 +1443,7 @@ QtObject {
     }
     // Qt's own style, for a plain Text: the nearest 1px thing to the effect
     function effectStyle(effect) {
-        return effect.kind === "off" ? Text.Normal
+        return effect.kind === "off" || effect.kind === "underline" ? Text.Normal
              : effect.kind === "outline" || effect.kind === "glow" ? Text.Outline : Text.Raised
     }
 
@@ -1511,28 +1517,76 @@ QtObject {
     // in a binding that already reads p, so a palette with none costs nothing.
     // set once per palette, so the check in every face and ink is a bool
     readonly property bool scopedOn: p["@scoped"] === true
-    // a list row's resting face and its edge are built only while the palette has them
-    readonly property var rowKeys: {
+    // the parts the palette names, one pass a palette write; an int, so a write that moves
+    // none notifies nothing: row face 1, row edge 2, settings row face 4, edge 8, a state
+    // edge 16, a fill among them 32, a mark or badge 64, an edge width 128, header rule 256
+    readonly property int keyBits: {
         const pl = p
-        let face = false, edge = false
-        for (const k in pl) {
-            if (k.charCodeAt(0) !== 114) continue
-            if (k === "row" || k === "rowAlt" || k.indexOf("row@") === 0 || k.indexOf("rowAlt@") === 0) face = true
-            else if (k.indexOf("row::edge") === 0 || k.indexOf("rowAlt::edge") === 0) edge = true
-        }
-        return ({ face: face, edge: edge })
-    }
-    readonly property bool rowFaced: rowKeys.face || rowKeys.edge
-    // the small marks (Live, Short, a song's E) are badges once the palette sets a mark or a badge
-    readonly property bool marksSet: {
-        const pl = p
+        const parts = pl["@parts"] === true
+        let b = 0
         for (const k in pl) {
             const c = k.charCodeAt(0)
-            if ((c === 109 && k.indexOf("mark") === 0) || (c === 98 && k.indexOf("badge") === 0)) return true
+            if (c === 114) {
+                if (k === "row" || k === "rowAlt" || k.indexOf("row@") === 0 || k.indexOf("rowAlt@") === 0) b |= 1
+                else if (k.indexOf("row::edge") === 0 || k.indexOf("rowAlt::edge") === 0) b |= 2
+            } else if (c === 115 && k.indexOf("settingsRow") === 0) {
+                if (k.indexOf("settingsRow::edge") === 0) b |= 8
+                else if (k === "settingsRow" || k.indexOf("settingsRow@") === 0) b |= 4
+            } else if ((c === 109 && k.indexOf("mark") === 0) || (c === 98 && k.indexOf("badge") === 0)) {
+                b |= 64
+            } else if (c === 104 && (k === "headerRule" || k === "headerRule@header")) {
+                b |= 256
+            }
+            const i = k.indexOf("::edge")
+            if (i <= 0) continue
+            const v = pl[k]
+            const obj = v !== null && typeof v === "object"
+            if (parts && obj && v.width !== undefined) b |= 128
+            // a state edge counts unscoped or in a scope that holds such a site (stateEdgeScopes)
+            if ((c !== 104 && c !== 115) || stateFaces[k.slice(0, i)] !== true) continue
+            const at = k.indexOf("@", i)
+            if (at >= 0 && stateEdgeScopes[k.slice(at + 1).split(".")[0]] !== true) continue
+            b |= 16
+            if (obj && (layered(v) || v.source === "adaptive")) b |= 32
         }
-        return false
+        return b
     }
+    // a list row's resting face and its edge are built only while the palette has them
+    readonly property bool rowFaceSet: (keyBits & 1) !== 0
+    readonly property bool rowEdgeSet: (keyBits & 2) !== 0
+    readonly property bool rowFaced: (keyBits & 3) !== 0
+    // a settings row's resting face and its edge, likewise
+    readonly property bool settingsRowFace: (keyBits & 4) !== 0
+    readonly property bool settingsRowEdge: (keyBits & 8) !== 0
+    // the containers a list row, queue row, menu entry, flyout row or strip tab sits in
+    readonly property var stateEdgeScopes: ({ row: true, queue: true, menu: true, flyout: true, tabs: true,
+        window: true, mini: true, header: true, page: true, panel: true, queueWindow: true, settings: true,
+        home: true, library: true, search: true, playlist: true, np: true, channel: true, subs: true })
+    readonly property var stateFaces: ({ hover: true, hoverPress: true, selected: true, selectedHover: true })
+    // rows, menu entries and tabs ring their hover and selected faces with that face's ::edge
+    // while the palette sets one, a fill among them
+    readonly property bool stateEdges: (keyBits & 16) !== 0
+    readonly property bool stateEdgeFill: (keyBits & 32) !== 0
+    // the ::edge key a row, menu entry or tab draws in its state `face`, else ""
+    function stateEdgeOf(face, item) { return stateEdges && stateFaces[face] === true ? edgeKey(face, item) : "" }
+    // the first state edge at `item` that is a fill, else "": its ring is built at rest with it
+    function stateFillOf(item) {
+        if (!stateEdgeFill) return ""
+        for (const f in stateFaces) {
+            const k = edgeKey(f, item)
+            if (k.length === 0) continue
+            const v = role(k)
+            if (layered(v) || v.source === "adaptive") return k
+        }
+        return ""
+    }
+    // the small marks (Live, Short, a song's E) are badges once the palette sets a mark or a badge
+    readonly property bool marksSet: (keyBits & 64) !== 0
     readonly property bool partsOn: p["@parts"] === true
+    // any ::edge entry with its own `width`: off, a ring takes its caller's width without a lookup
+    readonly property bool edgeWidthsOn: (keyBits & 128) !== 0
+    // the header's rule is built only while the palette names it, unscoped or in `header`
+    readonly property bool headerRuled: (keyBits & 256) !== 0
     // the names a scope sets ("name" of "name@scope"), once a palette: a name no
     // scope sets skips the walk up the parents (72,000 steps a Hi-Fi pick)
     function scopedNames(pl) {
@@ -1602,6 +1656,114 @@ QtObject {
         const k = edgeOf(face, item, "")
         return k.indexOf("::edge") >= 0 ? k : ""
     }
+    // the faces a card draws its edge in, rest and states
+    readonly property var cardFaces: ["card", "cardHover", "cardPress", "cardSelected", "cardSelectedHover"]
+    readonly property var cardArtFaces: ["cardArt"]
+    // a shelf card has no press or selected-hover face
+    readonly property var shelfCardFaces: ["card", "cardHover", "cardSelected"]
+    // the first ::edge of a face family that is a fill or adaptive, else ""
+    function edgeFillOf(faces, item) {
+        if (!partsOn) return ""
+        for (let i = 0; i < faces.length; ++i) {
+            const e = edgeKey(faces[i], item)
+            if (e.length === 0) continue
+            const v = role(e)
+            if (layered(v) || v.source === "adaptive") return e
+        }
+        return ""
+    }
+    // the ::edge a face family draws over all its states: 0 none, 1 plain colours only (a bare
+    // ring), 2 a fill or adaptive in any state (the full Surface, its fill chain kept built)
+    function edgeKind(faces, item) {
+        if (!partsOn) return 0
+        let k = 0
+        for (let i = 0; i < faces.length; ++i) {
+            const e = edgeKey(faces[i], item)
+            if (e.length === 0) continue
+            const v = role(e)
+            if (layered(v) || v.source === "adaptive") return 2
+            k = 1
+        }
+        return k
+    }
+
+    // ---- shadows: <face>::shadow[@scope], clamped by ThemeFormat::shadowOf ------------
+    readonly property bool shadowsOn: p["@shadows"] === true
+    // a face's role in a state ("hover", "playing"), else the face
+    function stateRole(face, st) { const n = tree.stateNode[face + ":" + st]; return n !== undefined ? n : face }
+    // the layers a face's shadow draws in this item's scopes, [] for none
+    function shadowLayers(face, item) {
+        const pl = p
+        if (pl["@shadows"] !== true || !face) return []
+        let v = undefined
+        if (scopedOn && scopedNames(pl)[face + "::shadow"] === true)
+            for (let it = item; it && v === undefined; it = it.parent) {
+                const s = scopeName(it)
+                if (s) v = pl[face + "::shadow@" + s]
+            }
+        if (v === undefined) v = pl[face + "::shadow"]
+        return v && isList(v.layers) ? v.layers : []
+    }
+    // a Surface's shadow built or dropped for the palette (shadows.js): here, so a Surface
+    // imports no script of its own
+    function syncShadow(s) {
+        const f = Shadows.declared(s)
+        Shadows.sync(s, f, f.length > 0 && shadowAny(f, s))
+    }
+    // a face and the states it draws in: cardHover and cardSelected for card
+    function shadowFamily(face) {
+        const m = memo.shadowFam || (memo.shadowFam = ({}))
+        let f = m[face]
+        if (f === undefined) {
+            f = [face]
+            const ss = tree.surfaces
+            for (let i = 0; i < ss.length; ++i) {
+                const ch = chainOf(ss[i]), at = ch.indexOf(face)
+                let states = at > 0
+                for (let j = 0; j < at && states; ++j) states = tree.state[ch[j]] !== ""
+                if (states) f.push(ss[i])
+            }
+            m[face] = f
+        }
+        return f
+    }
+    // a face's reach over its states, -1 for no layer in any: once a palette for a face no
+    // scope changes
+    function shadowSpan(face, item) {
+        const pl = p, m = memo, f = shadowFamily(face)
+        let scoped = false
+        if (scopedOn) { const sn = scopedNames(pl); for (let i = 0; i < f.length && !scoped; ++i) scoped = sn[f[i] + "::shadow"] === true }
+        if (!scoped && m.spanPal === pl && m.spanGen === paletteGen && m.span[face] !== undefined) return m.span[face]
+        let d = -1
+        for (let i = 0; i < f.length; ++i) {
+            const ls = shadowLayers(f[i], item)
+            for (let j = 0; j < ls.length; ++j)
+                d = Math.max(d, ls[j].blur + ls[j].spread + Math.max(Math.abs(ls[j].dx), Math.abs(ls[j].dy)), 0)
+        }
+        d = d < 0 ? -1 : Math.ceil(d)
+        if (!scoped) {
+            if (m.spanPal !== pl || m.spanGen !== paletteGen) { m.spanPal = pl; m.spanGen = paletteGen; m.span = ({}) }
+            m.span[face] = d
+        }
+        return d
+    }
+    // how far a popup grows round its face for that face's shadow; none where an input region
+    // clips drawing (WindowCtl.inputClipsDrawing)
+    function popupRoom(face, item) {
+        if (typeof WindowCtl !== "undefined" && WindowCtl && WindowCtl.inputClipsDrawing()) return 0
+        return shadowReach(face, item)
+    }
+    // whether a face or any of its states has a shadow
+    function shadowAny(face, item) { return p["@shadows"] === true && shadowSpan(face, item) >= 0 }
+    // how far past the face its shadow reaches in any state: blur + spread + max(|dx|, |dy|)
+    function shadowReach(face, item) { return p["@shadows"] === true ? Math.max(0, shadowSpan(face, item)) : 0 }
+    // an ::edge entry's `width`, whole px 1 … 8 (ThemeFormat clamps it too); without one, own
+    function edgeWidth(key, own) {
+        if (key.indexOf("::edge") < 0) return own
+        const pl = pal(), dep = keysGen, v = pl[key]
+        const w = v !== null && typeof v === "object" && v.width !== undefined ? Number(v.width) : NaN
+        return isFinite(w) ? Math.max(1, Math.min(8, Math.round(w))) : own
+    }
     function scopesOf(item) {
         const out = []
         for (let it = item; it && out.length < 16; it = it.parent)
@@ -1620,7 +1782,7 @@ QtObject {
         const at = name.indexOf("@")
         return at >= 0 ? name.slice(0, at) : name
     }
-    // PURE, so tests can hand it a palette and an opacity map instead of a
+    // Pure, so tests can hand it a palette and an opacity map instead of a
     // running app.
     function roleFrom(pal, opacities, name) {
         // a scoped or part key reads its role's chain, opacity and default
@@ -1650,8 +1812,8 @@ QtObject {
             params: styledOf(v),
             // The whole stack, for what can draw one. The four fields above
             // are the bottom layer of it, which is what everything that takes
-            // a single colour gets.
-            layers: layersOf(v),
+            // a single colour gets. A flat stack draws as its one colour.
+            layers: layersOf(flatOr(v)),
         })
     }
     // ---- the memo -----------------------------------------------------------
@@ -1673,7 +1835,7 @@ QtObject {
     // Compares the parts rather than building a key: this runs on every role() and
     // inkRole() call, and a fresh string each time feeds GUI-thread GC.
     // Two ints and two identities: every role() and inkRole() binding depends on what
-    // this reads (12 us a call was 35 ms a pick). A handler bumping roleGen when one of
+    // this reads (12 us a call, 35 ms a pick). A handler bumping roleGen when one of
     // them changes is a binding loop: their first read runs inside a role() reader.
     function memoGen() {
         const m = memo, rg = roleGen, kg = keysGen, om = opacityMap, sk = styledKinds
@@ -1733,7 +1895,7 @@ QtObject {
     function roleOfEntry(v) {
         return ({ colour: flatColour(v, "#000000"), opacity: 1, source: sourceOf(v),
                   blend: blendOf(v), amounts: adaptiveOf(v), params: styledOf(v),
-                  layers: layersOf(v) })
+                  layers: layersOf(flatOr(v)) })
     }
     // the colour with its opacity folded in: what a surface paints when it is
     // not blending
@@ -1782,6 +1944,10 @@ QtObject {
     readonly property color checkBoxBorder: roleColour("checkBoxBorder")
     readonly property color checkBoxInner: roleColour("checkBoxInner")
     readonly property color menuRule: p.menuRule !== undefined ? roleColour("menuRule") : border
+    // the hairlines between parts, as border unless set
+    readonly property color divider: p.divider !== undefined ? roleColour("divider") : border
+    // the dim behind a modal
+    readonly property color scrim: roleColour("scrim")
     // a card's duration badge and its words
     readonly property color badge: p.badge !== undefined ? roleColour("badge") : Qt.rgba(0, 0, 0, 0.75)
     readonly property color badgeInk: p.badgeInk !== undefined ? roleColour("badgeInk") : "#ffffff"
@@ -1981,9 +2147,28 @@ QtObject {
 
     // "squared" corner style zeroes every radius app-wide
     readonly property bool squared: ts.cornerStyle === "squared"
-    readonly property int radiusSm: squared ? 0 : 2
-    readonly property int radiusMd: squared ? 0 : 4
-    readonly property int radiusLg: squared ? 0 : 8
+    // each kind's class when `radii` leaves it unset: what its sites drew before (scripts/radius-census.sh)
+    readonly property var radiusKinds: ({ card: "large", button: "medium", iconButton: "medium", input: "medium",
+                                          menu: "medium", menuItem: "small", dialog: "large", tooltip: "medium",
+                                          toast: "medium", tab: "medium", chip: "full", row: "medium", badge: 2,
+                                          playerFloat: "large", popover: "medium", settingsRow: "medium" })
+    // class or kind -> px, -1 for full. `ts` is a new map on every settings write: the
+    // resolved string notifies only when a radius differs, so no site re-runs on other edits
+    readonly property string radiiKey: JSON.stringify(radiiOf(ts.radii, squared))
+    readonly property var radii: JSON.parse(radiiKey)
+    function radiiOf(set, sq) {
+        const own = set && typeof set === "object" ? set : ({})
+        const px = v => typeof v === "number" && isFinite(v) ? Math.min(32, Math.max(0, v)) : undefined
+        const out = { small: px(own.small) ?? 2, medium: px(own.medium) ?? 4, large: px(own.large) ?? 8 }
+        const value = v => v === "full" ? -1 : (v === "small" || v === "medium" || v === "large") ? out[v] : px(v)
+        for (const k in radiusKinds) out[k] = value(own[k]) ?? value(radiusKinds[k])
+        // squared zeroes all but an unset badge, which drew a fixed 2 before
+        if (sq) for (const k in out) if (k !== "badge" || own.badge !== undefined) out[k] = 0
+        return out
+    }
+    readonly property real radiusSm: radii.small
+    readonly property real radiusMd: radii.medium
+    readonly property real radiusLg: radii.large
     // pills (chips, toggles, round buttons); callers pass their height/2
     function pill(r) { return squared ? 0 : r }
 
@@ -2002,7 +2187,17 @@ QtObject {
     // player bar. fontScale then moves only the type, relative to that, for
     // people who want the words bigger than the furniture.
     readonly property real uiScale: ts.uiScale || 1
-    function fs(base) { return Math.round(base * uiScale * fontScale) }
+    // `step` names an element step (typeRamp); its own size wins over the site's literal
+    function fs(base, step) {
+        // typeOn first, so an unset ramp reads only a bool; r.on, as either may update first
+        const r = typeOn ? typeRamp : null
+        if (r && r.on) {
+            const own = step ? r.sizes[step] : undefined
+            if (own !== undefined) return Math.round(own * uiScale * fontScale)
+            base += r.shift[bucketOf(base)]
+        }
+        return Math.round(base * uiScale * fontScale)
+    }
 
     // sp() sizes the space text needs (row heights, columns) with the text. Families
     // differ at the same pixelSize (Poppins is a third taller than Red Hat Display at
@@ -2037,13 +2232,107 @@ QtObject {
     function art(base) { return Math.round(base * uiScale * artScale) }
     // the player bar
     function bar(base) { return Math.round(base * uiScale * barScale) }
-    readonly property int weightBase: ts.fontWeight || 400
+    readonly property int weightBase: Math.min(900, Math.max(100, Number(ts.fontWeight) || 400))
     readonly property int weightMedium: Math.min(900, weightBase + 100)
     readonly property int weightBold: Math.min(900, weightBase + 200)
+    // a chosen tab's or chip's words; 0 or unset is weightMedium
+    readonly property int tabActiveWeight: Number(ts.tabActiveWeight) > 0 ? Math.min(900, Math.max(100, Number(ts.tabActiveWeight))) : weightMedium
     // The title bar's words: their size before the scales, and their weight;
     // 0 is medium
     readonly property real titleFontSize: ts.titleFontSize !== undefined ? Number(ts.titleFontSize) : 12
     readonly property int titleWeight: Number(ts.titleFontWeight) > 0 ? Number(ts.titleFontWeight) : weightMedium
+
+    // Type ramp (typeRamp). Size steps bucket fs() literals: [name, below, base].
+    readonly property var typeBuckets: [["caption", 11, 10], ["small", 12, 11], ["body", 14, 12], ["bodyLarge", 16, 14],
+                                        ["subtitle", 20, 16], ["title", 28, 20], ["display", Infinity, 32]]
+    // element steps and the literal a site names when it gives none (`name@literal`)
+    readonly property var typeElements: ({ label: 11, cardTitle: 10, cardMeta: 9, rowTitle: 13, rowMeta: 11,
+                                           heading: 16, npTitle: 19, npArtist: 14, barTitle: 13, barArtist: 11,
+                                           settingsLabel: 13, pageTitle: 20, shelfTitle: 15, barTime: 11,
+                                           windowTitle: 12, placeholder: 13 })
+    function bucketOf(n) {
+        let i = 0
+        while (n >= typeBuckets[i][1]) ++i
+        return i
+    }
+    // a string, so a theme change that leaves the ramp alone re-runs no fs() binding
+    readonly property string typeRampKey: ts.typeRamp && typeof ts.typeRamp === "object" ? JSON.stringify(ts.typeRamp) : ""
+    readonly property var typeRamp: typeRampOf(typeRampKey)
+    // the cheap test text components make first
+    readonly property bool typeOn: typeRampKey.length > 0
+    readonly property var typeStepNone: ({ own: 0, ref: 1, line: 0, weight: 0, tracking: 0, caps: Font.MixedCase })
+    function typeRampOf(key) {
+        const own = key.length ? JSON.parse(key) : null
+        if (!own || typeof own !== "object") return { on: false, shift: [], sizes: ({}), buckets: [], elements: ({}), memo: ({}) }
+        const num = (v, lo, hi) => typeof v === "number" && isFinite(v) ? Math.min(hi, Math.max(lo, v)) : undefined
+        const caps = { none: Font.MixedCase, upper: Font.AllUppercase, smallcaps: Font.SmallCaps }
+        // a step's own fields; undefined where it sets none
+        const fields = o => !o || typeof o !== "object" ? ({})
+            : { size: num(o.size, 6, 120), line: num(o.line, 0, 160), weight: o.weight === 0 ? 0 : num(o.weight, 100, 900),
+                tracking: num(o.tracking, -2, 4), caps: caps[o["case"]] }
+        const buckets = typeBuckets.map(b => fields(own[b[0]]))
+        const shift = buckets.map((b, i) => b.size !== undefined ? b.size - typeBuckets[i][2] : 0)
+        const elements = ({}), sizes = ({})
+        for (const name in typeElements) {
+            elements[name] = fields(own[name])
+            if (elements[name].size !== undefined) sizes[name] = elements[name].size
+        }
+        return { on: true, shift: shift, sizes: sizes, buckets: buckets, elements: elements, memo: ({}) }
+    }
+    // An element step at a site, `name` or `name@literal`: the bucket of the site's literal,
+    // then the element's own fields. Resolved once per ramp change and key.
+    function step(key) {
+        const r = typeOn ? typeRamp : null
+        if (!r || !r.on) return typeStepNone
+        let e = r.memo[key]
+        if (e) return e
+        const at = key.indexOf("@"), name = at < 0 ? key : key.slice(0, at)
+        const el = r.elements[name]
+        if (!el) return typeStepNone
+        const lit = at < 0 ? typeElements[name] : Number(key.slice(at + 1))
+        const bi = bucketOf(lit), b = r.buckets[bi]
+        const pick = (f, d) => el[f] ?? b[f] ?? d
+        e = { own: el.size ?? 0, ref: el.size ?? lit + r.shift[bi], line: pick("line", 0), weight: pick("weight", 0),
+              tracking: pick("tracking", 0), caps: pick("caps", Font.MixedCase) }
+        r.memo[key] = e
+        return e
+    }
+    // A bar cell's `size`: px, or a size step's name. sizeBase gives a step's base, for text that fs() then
+    // moves; sizePx the size the step draws at, for a cell that is not text. 0 for anything else.
+    function sizeBase(v) {
+        if (typeof v === "number") return v
+        for (const b of typeBuckets) if (b[0] === v) return b[2]
+        return 0
+    }
+    function sizePx(v) {
+        if (typeof v === "number") return v
+        for (let i = 0; i < typeBuckets.length; ++i)
+            if (typeBuckets[i][0] === v) return typeBuckets[i][2] + (typeOn && typeRamp.on ? typeRamp.shift[i] : 0)
+        return 0
+    }
+    // a site's own weight unless its step sets one
+    function fw(w, key) { if (!typeOn) return w; const e = step(key); return e.weight > 0 ? e.weight : w }
+    // elements whose sites set no weight: the step's weight is applied to the text itself
+    readonly property var typeWeightless: ({ cardMeta: true, rowMeta: true })
+    // A text's step bindings, installed when its site's step is set (sites bind it to typeOn),
+    // so an unset ramp costs no binding. Once in they stay: with the ramp off they give the
+    // plain values. Tracking reads fontInfo, which writing letterSpacing does not change.
+    function applyStep(t, name, ownLine) {
+        if (!name.length) return
+        t.font.capitalization = Qt.binding(() => step(name).caps)
+        t.font.letterSpacing = Qt.binding(() => stepTracking(name, t.fontInfo.pixelSize))
+        t.lineHeightMode = Qt.binding(() => step(name).line > 0 ? Text.FixedHeight : Text.ProportionalHeight)
+        t.lineHeight = Qt.binding(() => step(name).line > 0 ? stepLine(name, t.font.pixelSize) : ownLine())
+        if (typeWeightless[name.split("@")[0]]) t.font.weight = Qt.binding(() => fw(Font.Normal, name))
+    }
+    // a step's tracking and line height for text drawn at px
+    function stepTracking(name, px) { const e = step(name); return e.tracking * px / e.ref }
+    function stepLine(name, px) { const e = step(name); return e.line > 0 ? Math.round(e.line * px / e.ref) : 0 }
+    // times and counts draw tabular figures when the theme asks
+    readonly property bool tabularFigures: ts.tabularFigures === true
+    readonly property var figures: tabularFigures ? ({ tnum: 1 }) : ({})
+    // a text field's focus: `edge` (borderStrong), `underline` (a line from the middle), `ring`
+    readonly property string inputFocusStyle: ts.inputFocus === "underline" || ts.inputFocus === "ring" ? ts.inputFocus : "edge"
 
     // theme settings surfaced for QML (hover fade, mini)
     readonly property real hoverOpacity: ts.hoverOpacity !== undefined ? ts.hoverOpacity : 0.3
@@ -2085,16 +2374,16 @@ QtObject {
         // A tab's or chip's face is a choice that can be on, so it has faces of
         // its own, which follow the button's until a theme sets them
         if (kind === "tab" && disabled !== true) {
-            if (pressed === true && pressStyle !== "none") return "tabFacePress"
-            if (active === true) return "tabFaceActive"
+            if (pressed === true && pressStyle !== "none") return active === true ? "tabFaceActivePress" : "tabFacePress"
+            if (active === true) return hovered ? "tabFaceActiveHover" : "tabFaceActive"
             if (hovered) return "tabFaceHover"
-            if (focused !== true) return "tabFace"
+            return focused === true ? "tabFaceFocus" : "tabFace"
         }
         // an icon toggle (a page's layout, the search filters, the visualizer's
         // settings) has faces of its own, which follow the button's until set
         if (kind === "icon" && disabled !== true) {
-            if (pressed === true && pressStyle !== "none") return "iconFacePress"
-            if (active === true) return "iconFaceActive"
+            if (pressed === true && pressStyle !== "none") return active === true ? "iconFaceActivePress" : "iconFacePress"
+            if (active === true) return hovered ? "iconFaceActiveHover" : "iconFaceActive"
             if (hovered) return "iconFaceHover"
             if (focused !== true) return "iconFace"
         }
@@ -2105,11 +2394,12 @@ QtObject {
             if (pressed === true && pressStyle !== "none") return "roundFacePress"
             return hovered ? "roundFaceHover" : "roundFace"
         }
+        if (kind === "round" && !(pressed === true && pressStyle !== "none") && active !== true && !hovered) return "roundFaceFocus"
         // A primary push button has faces of its own, which follow the accent's.
         // Held, it never greys: the press face follows accentHover until set.
         if (kind === "primary") {
             if (pressed === true && hovered && pressStyle !== "none") return "primaryFacePress"
-            return hovered ? "primaryFaceHover" : "primaryFace"
+            return hovered ? "primaryFaceHover" : focused === true ? "primaryFaceFocus" : "primaryFace"
         }
         if (kind === "accent") return hovered ? "accentHover" : "accent"
         // a dropdown drawn as an input keeps the input's face: it is a field,
@@ -2121,7 +2411,7 @@ QtObject {
         // not light up under the pointer: hover says "this is what you would
         // pick", and there is nothing to pick — the chosen layout, the open
         // filter row, a tab in the button style all stay put.
-        if (active === true) return "buttonActive"
+        if (active === true) return hovered ? "buttonActiveHover" : "buttonActive"
         if (hovered) return "buttonHover"
         return focused === true ? "buttonFocus" : "button"
     }
@@ -2142,6 +2432,14 @@ QtObject {
     // window buttons, a page's tools, the transport and the bar's buttons.
     // `bare` is the icon alone, the default.
     readonly property string titleButtons: ts.titleButtons || "bare"
+    // minimise, maximise and close, in every window: unset takes titleButtons
+    readonly property string windowButtons: ts.windowButtons || titleButtons
+    // the words windowButtons `text` draws: minimize, maximize, restore, close; a key left unset draws its default
+    readonly property var windowButtonWords: ts.windowButtonWords && typeof ts.windowButtonWords === "object" ? ts.windowButtonWords : ({})
+    function windowWord(key, fallback) {
+        const w = windowButtonWords[key]
+        return typeof w === "string" && w.length > 0 ? w : fallback
+    }
     // The click-through lock: glyph | button | pill | tab, at centre | title | left | right
     readonly property string lockStyle: ts.lockStyle || "glyph"
     readonly property string lockPlace: ts.lockPlace || "centre"
@@ -2149,14 +2447,22 @@ QtObject {
     readonly property string popupFrame: ts.popupFrame || "card"
     readonly property string toolButtons: ts.toolButtons || "bare"
     readonly property string transportButtons: ts.transportButtons || "bare"
+    // a page's main action (Play all, Save, Refresh): secondary | primary
+    readonly property string pageActions: ts.pageActions === "primary" ? "primary" : "secondary"
     // the air between two tabs, in spacing units; none between segments
     readonly property real tabGap: ts.tabGap !== undefined ? Number(ts.tabGap) : 2
+    // a mark between two view tabs, and between two chips: none | "|" | "/"
+    readonly property string tabSeparator: sepOf(ts.tabSeparator)
+    readonly property string chipSeparator: sepOf(ts.chipSeparator)
+    function sepOf(v) { return v === "|" || v === "/" ? v : "none" }
     // the settings window's page tabs; below 0 they take tabGap
     readonly property real pageTabGap: ts.pageTabGap !== undefined && Number(ts.pageTabGap) >= 0 ? Number(ts.pageTabGap) : tabGap
     // the tabs' height in the filled, pill and segment styles — the header's,
     // the settings window's and the queue's — and a segment track's padding
     // around the tabs it holds
     readonly property real tabHeight: ts.tabHeight !== undefined ? Number(ts.tabHeight) : 22
+    // the look keys the theme or a ui override sets, each true; a key absent here is the default
+    property var ownKeys: typeof ThemeBackend !== "undefined" ? ThemeBackend.ownSettingKeys : ({})
     readonly property real tabTrackPad: ts.tabTrackPad !== undefined ? Number(ts.tabTrackPad) : 4
     // a tab's and a chip's label padding, px a side: n or { left, right }; below 0 each style's own
     readonly property var tabPad: ts.tabPad !== undefined ? ts.tabPad : -1
@@ -2177,6 +2483,29 @@ QtObject {
     // between two icon buttons in a group: the title bar's window buttons,
     // a page's layout toggle. The player bar's are in its layout.
     readonly property real buttonGap: ts.buttonGap !== undefined ? Number(ts.buttonGap) : 2
+    // butted neighbours share one rule: a strip with no gap, and cards at cardGap 0, overlap by their ::edge width
+    readonly property bool edgeMerge: ts.edgeMerge === true
+    // a strip's spacing: `own`, or at 0 under edgeMerge minus the width of `face`'s ::edge
+    function stripGap(own, face) { return edgeMerge && own === 0 ? -edgeWidth(face + "::edge", 1) : own }
+    // chips have no gap key: under edgeMerge they butt and share their ::edge, unless a separator stands between them
+    function chipGap(own) { return edgeMerge && chipSeparator === "none" ? -edgeWidth("tabFace::edge", 1) : own }
+    // px between two cards, across and down; below 0 each grid's own
+    readonly property real cardGap: ts.cardGap !== undefined && Number(ts.cardGap) >= 0 ? Number(ts.cardGap) : -1
+    readonly property real cardMerge: edgeMerge && cardGap === 0 ? edgeWidth("card::edge", 1) : 0
+    // a card's margins in its grid cell, left, right and bottom: by default gap(4), gap(4), gap(8)
+    readonly property real cardPadL: cardGap < 0 ? gap(4) : Math.floor(cardGap / 2)
+    readonly property real cardPadR: cardGap < 0 ? gap(4) : cardGap - Math.floor(cardGap / 2) - cardMerge
+    readonly property real cardPadB: cardGap < 0 ? gap(8) : cardGap - cardMerge
+    // the space between two cards a Flow or Row lays out: `own` unless cardGap is set
+    function cardSpace(own) { return cardGap < 0 ? own : cardGap - cardMerge }
+    // pictures in their colours or in greyscale: colour | grey
+    readonly property bool artGrey: ts.artTone === "grey"
+    // a card's duration badge in its picture's bottom left corner, else the bottom right
+    readonly property bool badgeLeft: ts.badgePlace === "left"
+    // Home's name as a heading over its tool row, in the pageTitle step
+    // px of rule round Home's title and its tool row, in `border`; 0 none
+    readonly property real pageHeaderRule: Math.max(0, Math.min(8, Number(ts.pageHeaderRule) || 0))
+    readonly property bool homeTitle: ts.homeTitle === true
     // The sizes a button is made of, in pixels at ×1 control scale: a push
     // button's height, a framed icon button's square, and a glyph's size —
     // each then scaled by the control size like everything clickable
@@ -2247,15 +2576,38 @@ QtObject {
         + (scrollbars === "slider" ? ctl(Math.max(sliderTrackHeight, sliderKnobSize)) + mainInset("scrollbar", "right") : 0)
     readonly property real toggleWidth: ts.toggleWidth !== undefined ? Number(ts.toggleWidth) : 36
     readonly property real toggleHeight: ts.toggleHeight !== undefined ? Number(ts.toggleHeight) : 20
+    // 0: the track is toggleHeight, the knob toggleHeight less 4
+    readonly property real toggleTrackHeight: ts.toggleTrackHeight > 0 ? Math.min(40, Number(ts.toggleTrackHeight)) : 0
+    readonly property real toggleKnobSize: ts.toggleKnobSize > 0 ? Math.min(40, Number(ts.toggleKnobSize)) : 0
+    // a menu entry's height, 20 … 48; 0: each menu's own
+    readonly property real menuRowHeight: ts.menuRowHeight > 0 ? Math.max(20, Math.min(48, Number(ts.menuRowHeight))) : 0
+    function menuRow(own) { return sp(menuRowHeight > 0 ? menuRowHeight : own) }
+    // the playing row's title weight; -1: the row's own
+    readonly property int selectedWeight: ts.selectedWeight === "regular" ? weightBase
+                                        : ts.selectedWeight === "medium" ? weightMedium
+                                        : ts.selectedWeight === "bold" ? weightBold : -1
+    function rowWeight(sel, own, key) { return sel && selectedWeight > 0 ? selectedWeight : key ? fw(own, key) : own }
+    // the underline tab's line: height 1 … 6, inset 0 … 24 a side, corners 0 … 3
+    readonly property real tabLineHeight: ts.tabLineHeight > 0 ? Math.max(1, Math.min(6, Number(ts.tabLineHeight))) : 2
+    readonly property real tabLineInset: ts.tabLineInset > 0 ? Math.min(24, Number(ts.tabLineInset)) : 0
+    readonly property real tabLineRadius: ts.tabLineRadius > 0 ? Math.min(3, Number(ts.tabLineRadius)) : 0
     readonly property string toggleKnobShape: ts.toggleKnobShape || "round"
     readonly property string toggleStyle: ts.toggleStyle || "switch"
     readonly property real checkboxRadius: ts.checkboxRadius !== undefined ? Number(ts.checkboxRadius) : 2
     readonly property real checkboxBorder: ts.checkboxBorder !== undefined ? Number(ts.checkboxBorder) : 1
     readonly property real checkWeight: ts.checkWeight !== undefined ? Number(ts.checkWeight) : 2.5
+    // the keyboard focus ring: drawn only while the palette sets `focusRing`
+    readonly property bool focusRingOn: p.focusRing !== undefined && p.focusRing !== null
+    readonly property real focusRingWidth: clampKey(ts.focusRingWidth, 1, 4, 2)
+    readonly property real focusRingOffset: clampKey(ts.focusRingOffset, -4, 6, 1)
+    function clampKey(v, lo, hi, unset) {
+        const n = Number(v)
+        return v === undefined || v === null || !isFinite(n) ? unset : Math.max(lo, Math.min(hi, n))
+    }
     // A knob's shape is its own key, not the corner style's business: a theme
     // that squares every corner can still want a round knob to grab, and
     // `squared` folding it back would leave the key with nothing to do.
-    function knobRadius(shape, size) { return shape === "square" ? radiusSm : size / 2 }
+    function knobRadius(shape, size) { return shape === "square" ? radii.small : size / 2 }
     // a rail squared is square: at 4px there is no small radius to speak of
     function trackRadius(shape, size) { return shape === "square" ? 0 : size / 2 }
     readonly property real btnH: ctl(buttonHeight)
@@ -2426,6 +2778,14 @@ QtObject {
         minus: { fill: false, ink: 16.0, paths: ["M5 12H19"] },
         shuffle: { fill: false, ink: 20.5, paths: ["M16 3H21V8", "M4 20L21 3", "M21 16V21H16",
                                         "M15 15L21 21", "M4 4L9 9"] },
+        // repeat-one: repeat's loop drawn filled at its stroke weight, a corner badge with a knocked-out 1
+        // (Spotify's small repeat-one); scripts/gen-repeat-one.py prints it
+        repeat: { fill: false, ink: 24.0, paths: ["M18 1L21 4L18 7", "M3 12V8A4 4 0 0 1 7 4H21",
+                                       "M6 23L3 20L6 17", "M21 12V16A4 4 0 0 1 17 20H3"] },
+        repeatOne: { fill: true, ink: 24.75, paths: ["M7 2.62L6.91 2.63L6.39 2.66L6.21 2.69L5.70 2.79L5.52 2.83L5.03 3L4.86 3.07L4.39 3.30L4.24 3.39L3.80 3.68L3.66 3.79L3.26 4.14L3.14 4.26L2.79 4.66L2.68 4.80L2.39 5.24L2.30 5.39L2.07 5.86L2 6.03L1.83 6.52L1.79 6.70L1.69 7.21L1.66 7.39L1.63 7.91L1.62 8L1.62 12L1.67 12.36L1.81 12.69L2.03 12.97L2.31 13.19L2.64 13.33L3 13.38L3.36 13.33L3.69 13.19L3.97 12.97L4.19 12.69L4.33 12.36L4.38 12L4.38 8.05L4.40 7.66L4.47 7.32L4.58 7L4.73 6.69L4.92 6.40L5.15 6.15L5.40 5.92L5.69 5.73L6 5.58L6.32 5.47L6.66 5.40L7.05 5.38L8.20 5.38L8.56 5.33L8.89 5.19L9.17 4.97L9.39 4.69L9.53 4.36L9.57 4L9.53 3.64L9.39 3.31L9.17 3.03L8.89 2.81L8.56 2.67L8.20 2.62Z",
+                                          "M19.62 15.95L19.60 16.34L19.53 16.68L19.42 17L19.27 17.31L19.08 17.60L18.85 17.85L18.60 18.08L18.31 18.27L18 18.42L17.68 18.53L17.34 18.60L16.95 18.62L3 18.62L2.64 18.67L2.31 18.81L2.03 19.03L1.81 19.31L1.67 19.64L1.62 20L1.67 20.36L1.81 20.69L2.03 20.97L2.31 21.19L2.64 21.33L3 21.38L17 21.38L17.09 21.37L17.61 21.34L17.79 21.31L18.30 21.21L18.48 21.17L18.97 21L19.14 20.93L19.61 20.70L19.76 20.61L20.20 20.32L20.34 20.21L20.74 19.86L20.86 19.74L21.21 19.34L21.32 19.20L21.61 18.76L21.70 18.61L21.93 18.14L22 17.97L22.17 17.48L22.21 17.30L22.31 16.79L22.34 16.61L22.37 16.09L22.38 16L22.38 14.20L22.33 13.84L22.19 13.51L21.97 13.23L21.69 13.01L21.36 12.87L21 12.82L20.64 12.87L20.31 13.01L20.03 13.23L19.81 13.51L19.67 13.84L19.62 14.20Z",
+                                          "M4.94 20L6.97 17.97L7.19 17.69L7.33 17.36L7.38 17L7.33 16.64L7.19 16.31L6.97 16.03L6.69 15.81L6.36 15.67L6 15.62L5.64 15.67L5.31 15.81L5.03 16.03L2.03 19.03L1.81 19.31L1.67 19.64L1.62 20L1.67 20.36L1.81 20.69L2.03 20.97L5.03 23.97L5.31 24.19L5.64 24.33L6 24.38L6.36 24.33L6.69 24.19L6.97 23.97L7.19 23.69L7.33 23.36L7.38 23L7.33 22.64L7.19 22.31L6.97 22.03Z",
+                                          "M23.20 5.93L23.04 5.13L22.77 4.36L22.41 3.63L21.96 2.95L21.42 2.33L20.80 1.79L20.12 1.34L19.39 0.98L18.62 0.71L17.82 0.55L17 0.50L16.18 0.55L15.38 0.71L14.61 0.98L13.88 1.34L13.20 1.79L12.58 2.33L12.04 2.95L11.59 3.62L11.23 4.36L10.96 5.13L10.80 5.93L10.75 6.75L10.80 7.57L10.96 8.37L11.23 9.14L11.59 9.87L12.04 10.55L12.58 11.17L13.20 11.71L13.87 12.16L14.61 12.52L15.38 12.79L16.18 12.95L17 13L17.82 12.95L18.62 12.79L19.39 12.52L20.12 12.16L20.80 11.71L21.42 11.17L21.96 10.55L22.41 9.88L22.77 9.14L23.04 8.37L23.20 7.57L23.25 6.75ZM18.50 3.20L18.50 10.30L16.40 10.30L16.40 5.80L14.90 6.80L14.40 5.30L16.40 3.20Z"] },
         filter: { fill: true, ink: 14.0, paths: ["M12 5A2 2 0 1 0 12 9A2 2 0 1 0 12 5Z",
                                       "M12 10A2 2 0 1 0 12 14A2 2 0 1 0 12 10Z",
                                       "M12 15A2 2 0 1 0 12 19A2 2 0 1 0 12 15Z"] },
@@ -2520,27 +2880,65 @@ QtObject {
     // bar empty in the middle, which read as a flash.
     function swapOverlaps(swap) { return true }
     // THE BUTTONS a bar can hold, melo's own; a plugin's is "plugin:<pluginId>.<id>"
-    readonly property var buttonIds: ["library", "radio", "eq", "queue", "vis", "shuffle", "lyrics", "mini", "download", "link", "like", "dislike", "channel", "subscribe"]
+    readonly property var buttonIds: ["library", "radio", "eq", "queue", "vis", "shuffle", "repeat", "lyrics", "mini", "download", "link", "like", "dislike", "channel", "subscribe"]
     // instrumentation: how many bar cells have been built since start
     property int cellBuilds: 0
-    // Motion: fast for state under the pointer, move for position/size changes,
-    // swap for one thing replacing another (bar height, layout swap, backing fade).
-    readonly property int motionFast: 120
-    readonly property int motionMove: 180
-    readonly property int motionSwap: 300
-    // The bar's swap, its ground and its height take this instead of the token:
-    // one thing giving way to another is the motion people watch most, and the
-    // right length for it is a matter of taste. The token stays the default.
+    // Motion (`motion`): fast for state under the pointer, move for position/size changes,
+    // swap for one thing replacing another (bar height, layout swap, backing fade), toggle
+    // a switch's knob, face a control face's colour on a state change (0: at once).
+    // Resolved to a string so only a motion change notifies
+    readonly property string motionKey: JSON.stringify(motionOf(ts.motion))
+    readonly property var motion: JSON.parse(motionKey)
+    function motionOf(set) {
+        const own = set && typeof set === "object" && !Array.isArray(set) ? set : ({})
+        const ms = (v, d) => typeof v === "number" && isFinite(v) ? Math.round(Math.min(1000, Math.max(0, v))) : d
+        // a Qt easing name (`outCubic`) or [x1, y1, x2, y2], x in 0 … 1
+        const curve = (v, d) => {
+            if (Array.isArray(v) && v.length === 4 && v.every(n => typeof n === "number" && isFinite(n))) {
+                const x = n => Math.min(1, Math.max(0, n))
+                return { type: Easing.BezierSpline, bezier: [x(v[0]), v[1], x(v[2]), v[3], 1, 1] }
+            }
+            if (typeof v === "string" && v.length > 0) {
+                const t = Easing[v.charAt(0).toUpperCase() + v.slice(1)]
+                if (typeof t === "number" && t < Easing.BezierSpline) return { type: t, bezier: [] }
+            }
+            return d
+        }
+        const c = curve(own.curve, { type: Easing.OutCubic, bezier: [] })
+        return { fast: ms(own.fast, 120), move: ms(own.move, 180), swap: ms(own.swap, 300),
+                 toggle: ms(own.toggle, 100), face: ms(own.face, 0), curve: c, faceCurve: curve(own.faceCurve, c) }
+    }
+    readonly property int motionFast: motion.fast
+    readonly property int motionMove: motion.move
+    readonly property int motionSwap: motion.swap
+    readonly property int motionToggle: motion.toggle
+    readonly property int motionFace: motion.face
+    // a site binds both: easing.type and easing.bezierCurve ([] unless a bezier)
+    readonly property int motionEase: motion.curve.type
+    readonly property var motionBezier: motion.curve.bezier
+    readonly property int motionFaceEase: motion.faceCurve.type
+    readonly property var motionFaceBezier: motion.faceCurve.bezier
+    // True from a palette or settings apply to the next event-loop turn: a face
+    // fade runs on a state change, never on a pick (ThemeBackend.applying)
+    property bool picking: false
+    readonly property Connections applyWatch: Connections {
+        target: typeof ThemeBackend !== "undefined" ? ThemeBackend : null
+        function onApplying() {
+            if (Theme.picking) return
+            Theme.picking = true
+            Qt.callLater(() => { Theme.picking = false })
+        }
+    }
+    // the bar's swap, its ground and its height take this; unset, the swap token
     readonly property int barSwapMs: {
         const v = Number(ts.barSwapMs)
         return isFinite(v) && v >= 0 ? v : motionSwap
     }
-    readonly property int motionEase: Easing.OutCubic
     // ARRANGING: the main window's bar is being arranged by hand, for a
     // slot; the bar draws that slot's layout and takes the handles
     property bool arranging: false
     property string arrangeSlot: "barMain"
-    // EDIT APPEARANCE: the inspector is docked and the window is pickable;
+    // Edit appearance: the inspector is docked and the window is pickable;
     // inspectElement is the element id from elements.js, "theme" for none
     property bool editingAppearance: false
     property string inspectElement: "theme"

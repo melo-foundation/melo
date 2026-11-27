@@ -13,6 +13,7 @@
 #include <QQmlExpression>
 #include <QTemporaryDir>
 #include <memory>
+#include "BundledFonts.h"
 #include "PreviewBaker.h"
 #include "PreviewStore.h"
 #include "SettingsStore.h"
@@ -53,6 +54,8 @@ private slots:
     void initTestCase() {
         QVERIFY(dir_.isValid());
         qputenv("MELO_CONFIG_DIR", dir_.path().toLocal8Bit());
+        // the fonts melo ships, as main.cpp registers them: a key names the family a theme resolves to
+        BundledFonts::loadAtStart({QStringLiteral(MELO_SOURCE_DIR "/assets/fonts")});
         QDir().mkpath(dir_.path() + "/themes");
         sidecar_ = new SidecarService(this);
         settings_ = new SettingsStore(sidecar_, this);
@@ -66,6 +69,21 @@ private slots:
         engine_->rootContext()->setContextProperty("sidecar", &probe_);
         baker_ = new PreviewBaker(engine_, QUrl::fromLocalFile(QStringLiteral(MELO_SOURCE_DIR "/src/qml/components/appearance/ThemePreview.qml")),
                                   themes_, store_, this);
+    }
+    // every built-in's key names its shipped tile: a default that reaches
+    // themeSaved() moves every key and stales every shipped tile
+    void everyBuiltInKeyNamesItsShippedTile() {
+        const QString themes = QStringLiteral(MELO_SOURCE_DIR "/src/qml/themes");
+        store_->setQmlDir(QStringLiteral(MELO_SOURCE_DIR "/src/qml"));
+        const QStringList ids = QDir(themes).entryList(QDir::Dirs | QDir::NoDotAndDotDot);
+        QVERIFY(ids.size() >= 5);
+        QStringList stale;
+        for (const QString& id : ids) {
+            const QString key = store_->key(id, 1, 0, 0);
+            if (!QFile::exists(themes + "/" + id + "/" + PreviewStore::kTileFolder + "/" + key + ".png")) stale << id + " " + key;
+        }
+        store_->setQmlDir(QString());
+        QVERIFY2(stale.isEmpty(), qPrintable("no shipped tile for the computed key: " + stale.join(", ")));
     }
     void cleanupTestCase() {
         delete baker_;   // its scene belongs to the engine
@@ -290,7 +308,7 @@ private slots:
         themes_->setActive(QStringLiteral("modern"));
     }
 
-    // a picture asks the sidecar nothing: its title bar's account menu did, at every build
+    // a picture asks the sidecar nothing, its title bar's account menu included
     void aBakeAsksTheSidecarNothing() {
         const bool ok = baker_->bakeNow(QStringLiteral("modern"), 1, 240, 150);
         if (!baker_->available()) QSKIP("no GL context here");
@@ -405,18 +423,26 @@ private slots:
         PreviewBackend backend(themes_);
         QSignalSpy settings(&backend, &PreviewBackend::settingsChanged), palette(&backend, &PreviewBackend::paletteChanged);
         QVariantMap r = themes_->themeResolved(QStringLiteral("modern"));
-        backend.show(r);
+        const QVariantMap own = themes_->savedOwnKeys(QStringLiteral("modern"));
+        backend.show(r, own);
         QCOMPARE(settings.count(), 1);
         QCOMPARE(palette.count(), 1);
-        backend.show(r);
+        backend.show(r, own);
         QCOMPARE(settings.count(), 1);
         QCOMPARE(palette.count(), 1);
         QVariantMap s = r.value("settings").toMap();
         s["windowRadius"] = s.value("windowRadius").toInt() + 3;
         r["settings"] = s;
-        backend.show(r);
+        backend.show(r, own);
         QCOMPARE(settings.count(), 2);
         QCOMPARE(palette.count(), 1);
+    }
+    // a tile knows which keys its theme sets, as the app does (Raw's own tabHeight)
+    void aTileKnowsItsThemesOwnKeys() {
+        PreviewBackend backend(themes_);
+        backend.show(themes_->themeSaved(QStringLiteral("raw")), themes_->savedOwnKeys(QStringLiteral("raw")));
+        QCOMPARE(backend.ownSettingKeys().value("tabHeight").toBool(), true);
+        QVERIFY(!backend.ownSettingKeys().contains("motion"));
     }
 
     // a picture wanted now is built on the event loop and lands without input

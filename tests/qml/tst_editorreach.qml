@@ -1,6 +1,11 @@
 import QtQuick
 import QtTest
 import "../../src/qml/components/appearance/reach.js" as Reach
+import "../../src/qml/components/appearance/findindex.js" as FindIdx
+import "../../src/qml/components/appearance/editorwin.js" as W
+import "../../src/qml/components/appearance/elements.js" as E
+import "../../src/qml/components/locales.js" as Locales
+import "../../src/qml/style/roles.js" as Roles
 
 // The editor's reaches for a picked thing and the writes each makes, against
 // a backend that records the calls. tst_themetree checks what ThemeStore does
@@ -123,6 +128,106 @@ Item {
             compare(Reach.fromLabel("Surface@player", names), "Surface @player")
             compare(Reach.fromLabel("card::edge", names), "Surface.Card::edge")
             compare(Reach.fromLabel("", names), "default")
+        }
+        // the State row: a state, then a state on a state (active:hover), each in words
+        function test_states_include_the_states_on_a_state() {
+            const parents = { "Surface.Card": "Surface", "Surface.Card:hover": "Surface.Card", "Surface.Card:press": "Surface.Card",
+                              "Surface.Card:playing": "Surface.Card", "Surface.Card:playing:hover": "Surface.Card:playing",
+                              "Surface.Cardigan": "Surface" }
+            compare(Reach.statesOf(parents, "Surface.Card"), ["", "hover", "press", "playing", "playing:hover"])
+            compare(Reach.stateWords(""), "Rest")
+            compare(Reach.stateWords("active:hover"), "Active hover")
+        }
+        // an edge's width is a field of its entry; a colour without one stays a colour
+        function test_edge_width_is_a_field() {
+            compare(Reach.edgeWithWidth("#3060ff", 3), ({ colour: "#3060ff", width: 3 }))
+            compare(Reach.edgeWithWidth({ colour: "#3060ff", width: 3 }, undefined), "#3060ff")
+            const tinted = { colour: "#3060ff", tint: { id: "t1", l: 0, c: 1, h: 0 } }
+            compare(Reach.edgeWithWidth(tinted, 2), ({ colour: "#3060ff", tint: { id: "t1", l: 0, c: 1, h: 0 }, width: 2 }))
+            const stack = { layers: ["#000000", { colour: "#ffffff", opacity: 0.5 }] }
+            compare(Reach.edgeWithWidth(stack, 4).width, 4)
+            compare(Reach.edgeWithWidth(stack, 4).layers.length, 2)
+        }
+        // ---- Find: every themeable thing has an entry, by its label and the words it answers to ----
+        readonly property var tree: Roles.build()
+        readonly property var nodes: ({ card: "Surface.Card", menu: "Surface.Menu", checkBox: "Surface.Control.Button.Input.CheckBox" })
+        readonly property var fm: FindIdx.model(tree, (r) => nodes[r] !== undefined ? nodes[r] : r, ["play", "close", "layoutList"])
+        function find(kinds) { return FindIdx.build(fm, (kinds || []).map(k => Object.assign({}, k, FindIdx.parts(fm, k.role, k.edge === true)))) }
+        function targets(opts) { const t = {}; for (const o of opts) t[o.target] = true; return t }
+        function test_every_role_key_and_panel_row_has_an_entry() {
+            const t = targets(find())
+            for (const r of tree.roles) verify(t["role:" + r], r)
+            for (const el of E.ELEMENTS)
+                for (const row of el.keys || []) {
+                    if (row.k === "typeRamp") continue
+                    const k = row.kind === "inset" ? "key:insets." + row.sub
+                            : row.path && (row.k === "radii" || row.k === "motion") ? "key:" + row.k + "." + row.path[0] : "key:" + row.k
+                    verify(t[k], el.id + " " + k)
+                }
+            for (const st of E.typeSteps) verify(t["key:typeRamp." + st.value], st.value)
+            for (const k of ["splash", "startSound", "splash.tile", "windowShape", "windowFrame", "background", "glyphs", "barNp", "backMini"])
+                verify(t["key:" + k], k)
+            for (const g of ["play", "close", "layoutList"]) verify(t["glyph:" + g], g)
+            for (const r of E.EDGED) verify(t["edge:" + r], r)
+            verify(t["shadow:card"]); verify(t["effect:text"]); verify(t["bar:play"])
+        }
+        // "border" lists an Edge per on-screen element drawing one, and the Border and Strong border colours
+        function test_border_lists_the_edges() {
+            const kinds = [{ key: "card@home", role: "card", label: "Card", where: "Home", count: 3, element: "card", edge: true },
+                           { key: "button@player", role: "button", label: "Button", where: "Player", count: 2, element: "button", edge: false },
+                           { key: "text@card", role: "text", label: "Title", where: "Card", count: 3, element: "card", ink: true }]
+            const found = Locales.filter(find(kinds), "border")
+            const edge = found.find(o => o.value === "card@home::edge")
+            verify(edge !== undefined)
+            compare(edge.label, "Edge · Card · Home")
+            compare(edge.go.edge, true)
+            compare(edge.go.reveal, "partEdge")
+            verify(!found.some(o => o.value === "button@player::edge"))
+            verify(found.some(o => o.target === "role:border" && o.label.indexOf("Border") === 0))
+            verify(found.some(o => o.target === "role:borderStrong" && o.label.indexOf("Strong border") === 0))
+            // an edge not on screen picks its role, Edge first
+            const hover = found.find(o => o.target === "edge:hover")
+            compare(hover.go.kind, "role"); compare(hover.go.part, "edge"); compare(hover.go.element, "listRow")
+            for (const w of ["edge", "outline"]) verify(Locales.filter(find(kinds), w).some(o => o.value === "card@home::edge"), w)
+        }
+        function test_part_words_find_their_rows() {
+            const opts = find()
+            const has = (q, target) => Locales.filter(opts, q).some(o => o.target === target)
+            verify(has("radius card", "key:radii.card")); verify(has("corner card", "key:radii.card"))
+            verify(has("shadow card", "shadow:card")); verify(has("glow", "effect:text"))
+            verify(has("font", "key:font")); verify(has("icon play", "glyph:play"))
+            verify(has("splash", "key:splash")); verify(has("sound", "key:startSound"))
+            verify(has("hover", "role:hover")); verify(has("scrim", "role:scrim"))
+            const splash = opts.find(o => o.target === "key:splash")
+            compare(splash.go.panel, "theme"); compare(splash.go.reveal, "rowSplash")
+            const corners = opts.find(o => o.value === "key:radii.card@card")
+            verify(opts.some(o => o.value === "key:tabPad@chips:left") && opts.some(o => o.value === "key:tabPad@chips:right"))
+            compare(opts.find(o => o.target === "key:splash.tile").go.reveal, "splashPart:tile|rowSplash")
+            compare(corners.go.element, "card"); compare(corners.go.reveal, "key:radii:card")
+        }
+
+        // what is on screen stands in for the same thing by name; its states' edges come with its edge
+        function test_on_screen_kinds_replace_their_names() {
+            const kinds = [{ key: "checkBox@settings", role: "checkBox", label: "Checkbox", where: "Settings", count: 4, element: "toggle", edge: true },
+                           { key: "scrim@dialog", role: "scrim", label: "Scrim", where: "Dialog", count: 1, element: "dialog" }]
+            const opts = find(kinds)
+            compare(opts.filter(o => o.target === "role:scrim").map(o => o.value), ["scrim@dialog"])
+            const on = opts.find(o => o.target === "edge:checkBoxOnHover")
+            compare(on.go.kind, "item"); compare(on.go.state, "on:hover"); compare(on.go.key, "checkBox@settings")
+            verify(opts.some(o => o.target === "edge:checkBoxHover"))
+            // the names are built once; a screen merges onto them
+            const stat = FindIdx.statics(fm)
+            compare(FindIdx.merge(stat, []).length, stat.length + 1)
+            compare(FindIdx.parts(fm, "card", false).shadow, true)
+            compare(FindIdx.parts(fm, "text", true).edge, false)
+            compare(FindIdx.elementOfRole("scrim"), "dialog")
+        }
+        // a Find choice's row: the first of its names that is shown
+        function test_reveal_takes_the_first_shown() {
+            const f = Qt.createQmlObject('import QtQuick; Flickable { width: 100; height: 50; contentHeight: 400; Column { Item { objectName: "a"; width: 10; height: 300; visible: false } Item { objectName: "b"; width: 10; height: 30 } Item { objectName: "c"; width: 10; height: 30 } } }', scene)
+            compare(W.reveal(f, "a|c").objectName, "c")
+            compare(W.reveal(f, "a"), null)
+            f.destroy()
         }
         function test_contrast() {
             fuzzyCompare(Reach.contrast(Qt.color("#ffffff"), Qt.color("#000000")), 21, 0.01)

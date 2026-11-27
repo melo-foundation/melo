@@ -23,6 +23,10 @@ Item {
               + (root.host.doc.second === "countdown" ? "-" + root.host.fmt(root.remaining)
                                                       : root.host.fmt(PlayerState.duration))
         ink: root.host.inkOr("textSoft")
-        font { pixelSize: Theme.fs(root.host.doc.size || 11); family: Theme.fontFamily; weight: Theme.weightBase }
+        // the barTime step; a layout's own size wins over the step's
+        readonly property real own: Theme.sizeBase(root.host.doc.size)
+        step: Theme.typeOn ? "barTime@" + (own || 11) : ""
+        font { pixelSize: own ? Theme.fs(own) : Theme.fs(11, "barTime"); family: Theme.fontFamily; features: Theme.figures
+               weight: Theme.fw(Theme.weightBase, "barTime@" + (own || 11)) }
     }
 }

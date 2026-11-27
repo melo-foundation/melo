@@ -21,8 +21,9 @@ Item {
     property var commitCb: null
     property var previewCb: null
     property var pickColour: null
-    readonly property var kinds: ["off", "glow", "outline", "shadow"]
-    readonly property bool on: eff !== null && eff.kind !== "off"
+    readonly property var kinds: Theme.effectKinds
+    // an underline has no levers
+    readonly property bool on: eff !== null && eff.kind !== "off" && eff.kind !== "underline"
 
     function openFor(key, commit, preview, colourPicker) {
         inkKey = key
@@ -51,7 +52,7 @@ Item {
 
     Rectangle {
         anchors.fill: parent
-        color: Qt.rgba(0, 0, 0, 0.5)
+        objectName: "scrim"; color: Theme.scrim
         // clicking off the picker keeps what it shows; only Escape puts it back
         MouseArea { anchors.fill: parent; onClicked: ep.accept() }
     }
@@ -60,7 +61,7 @@ Item {
         anchors.centerIn: parent
         width: Math.min(340, ep.width - Theme.gap(24))
         height: Math.min(col.implicitHeight + 24, ep.height - Theme.gap(16))
-        radius: Theme.radiusLg
+        radius: Theme.radii.large
         role: "dialog"
         borderWidth: 1
         borderRole: "border"
@@ -89,7 +90,7 @@ Item {
                     Surface {
                         id: sampleGround
                         anchors.fill: parent
-                        radius: Theme.radiusMd
+                        radius: Theme.radii.medium
                         role: "window"
                         borderWidth: 1; borderColor: Theme.border
                     }
@@ -98,7 +99,8 @@ Item {
                         anchors.centerIn: parent
                         text: "Aa Bb 123"
                         color: ep.inkKey.length > 0 ? Theme[ep.inkKey] : Theme.text
-                        font { pixelSize: Theme.fs(24); family: Theme.fontFamily; weight: Theme.weightMedium }
+                        font { pixelSize: Theme.fs(24); family: Theme.fontFamily; weight: Theme.weightMedium
+                               underline: ep.eff !== null && ep.eff.kind === "underline" }
                         Loader {
                             z: -1
                             active: ep.on
@@ -192,7 +194,7 @@ Item {
                     visible: ep.on
                     Surface {
                         width: Theme.ctl(64); height: Theme.btnH
-                        radius: Theme.radiusMd
+                        radius: Theme.radii.medium
                         role: Theme.faceOf("button", cMa.containsMouse, cMa.pressed)
                         borderWidth: 1
                         borderRole: cMa.containsMouse ? "borderStrong" : "border"

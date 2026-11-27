@@ -584,7 +584,7 @@ Item {
         // `phase`, which eases; easing it again would make it trail the
         // title, which is a function of the same phase and nothing else.
         // The words toggle eases at its source instead (see Classic).
-        radius: Theme.radiusLg * s.q
+        radius: Theme.radii.large * s.q
         // Over the live video the box is glass until it becomes a sleeve.
         color: Qt.alpha(Theme.card, Theme.card.a * s.sleeveCover)
         clip: true
@@ -602,7 +602,7 @@ Item {
         Image {
             id: artImg
             anchors.fill: parent
-            source: s.np.art
+            source: GridUi.tone(s.np.art)
             fillMode: Image.PreserveAspectCrop
             asynchronous: true
             opacity: status !== Image.Ready ? 0 : s.sleeveCover
@@ -778,8 +778,9 @@ Item {
             // tracking once both are scaled to the same size: the copies come
             // out different widths and the dissolve shows two of everything.
             // Proportional keeps them metrically identical.
-            font { pixelSize: Theme.fs(parent.px); family: Theme.fontFamily
-                   weight: Theme.weightBold
+            // its own tracking: the npTitle step gives size, weight and case
+            font { pixelSize: Theme.fs(parent.px, "npTitle"); family: Theme.fontFamily; capitalization: Theme.step("npTitle@" + parent.px).caps
+                   weight: Theme.fw(Theme.weightBold, "npTitle@" + parent.px)
                    letterSpacing: -0.023 * parent.px }
         }
         // Placed against the TITLE, not each copy's own box: the copies align
@@ -801,7 +802,7 @@ Item {
             backdrop: parent.wordBackdrop
             opacity: 0.8
             tip: true   // elides rather than marquees
-            font { pixelSize: Theme.fs(parent.subPx); family: Theme.fontFamily; weight: Theme.weightBase }
+            step: Theme.typeOn ? "npArtist@" + parent.subPx : ""; font { pixelSize: Theme.fs(parent.subPx, "npArtist"); family: Theme.fontFamily; weight: Theme.fw(Theme.weightBase, "npArtist@" + parent.subPx) }
         }
 
     }

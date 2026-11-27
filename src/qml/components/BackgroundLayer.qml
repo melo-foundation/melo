@@ -413,9 +413,9 @@ Item {
         // rebuild; this QQuickPaintedItem (src/vis/BackgroundItem.cpp) updates inside
         // the scene-graph frame, and both instances share a fixed seed and 33ms clock,
         // so they render identical frames.
-        // Only the types paint() draws: shown for any other, it held a window-sized
-        // transparent texture, re-filled and uploaded on every resize (33 MB at 4K)
-        // and blended over the whole window every frame.
+        // Only the types paint() draws: any other would hold a window-sized
+        // transparent texture (33 MB at 4K), re-filled on every resize and blended
+        // over the window every frame.
         visible: root.paintedTypes.indexOf(root.type) >= 0 && root.shown
         opacity: root.bgOpacity
         // shader/geometry-rendered types hand the painted item an inert config

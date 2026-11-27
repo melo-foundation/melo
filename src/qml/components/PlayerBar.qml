@@ -37,6 +37,7 @@ Rectangle {
         enabled: Theme.barResize !== "snap"
         NumberAnimation { duration: Theme.barSwapMs
                           easing.type: Theme.barResize === "spring" ? Easing.OutBack : Theme.motionEase
+                          easing.bezierCurve: Theme.barResize === "spring" ? [] : Theme.motionBezier
                           easing.overshoot: 1.4 }
     }
     // The ground is a Surface child (a root cannot change type without changing every
@@ -77,7 +78,7 @@ Rectangle {
                      + " rowsOut=" + morphOut.toFixed(2) + " h=" + Math.round(height)
                      + " (" + Math.round(fromH) + "->" + Math.round(toH) + ")")
     NumberAnimation { id: backAnim; target: bar; property: "backT"; from: 0; to: 1
-                      duration: Theme.barSwapMs; easing.type: Theme.motionEase }
+                      duration: Theme.barSwapMs; easing.type: Theme.motionEase; easing.bezierCurve: Theme.motionBezier }
     // the corners it has at the window's edge: the window's, or what a frame
     // round it leaves (Main sets it for the full bar)
     property real edgeRadius: Theme.windowRadius
@@ -108,6 +109,8 @@ Rectangle {
     readonly property real cardBottom: Math.max(0, inset - Theme.gap(Theme.floatOffset))
     component Ground: Surface {
         property string kind: "surface"
+        // player::shadow, cast over the page
+        readonly property string shadow: "player"
         readonly property bool card: kind === "floating"
         anchors.fill: parent
         anchors.leftMargin: card ? bar.inset : bar.groundLeft
@@ -116,11 +119,11 @@ Rectangle {
         anchors.topMargin: card ? bar.cardTop : bar.groundTop
         z: -1
         role: kind === "none" ? "" : "player"
-        radius: card ? Theme.radiusLg : 0
-        topLeftRadius: card ? Theme.radiusLg : (bar.mini ? bar.edgeRadius : 0)
-        topRightRadius: card ? Theme.radiusLg : (bar.mini ? bar.edgeRadius : 0)
-        bottomLeftRadius: card ? Theme.radiusLg : bar.edgeRadius
-        bottomRightRadius: card ? Theme.radiusLg : bar.edgeRadius
+        radius: card ? (Theme.radii.playerFloat < 0 ? height / 2 : Theme.radii.playerFloat) : 0
+        topLeftRadius: card ? (Theme.radii.playerFloat < 0 ? height / 2 : Theme.radii.playerFloat) : (bar.mini ? bar.edgeRadius : 0)
+        topRightRadius: card ? (Theme.radii.playerFloat < 0 ? height / 2 : Theme.radii.playerFloat) : (bar.mini ? bar.edgeRadius : 0)
+        bottomLeftRadius: card ? (Theme.radii.playerFloat < 0 ? height / 2 : Theme.radii.playerFloat) : bar.edgeRadius
+        bottomRightRadius: card ? (Theme.radii.playerFloat < 0 ? height / 2 : Theme.radii.playerFloat) : bar.edgeRadius
     }
     Ground { kind: bar.prevBacking; opacity: 1 - bar.groundT; visible: opacity > 0.01 }
     Ground { id: groundShown; kind: bar.shownBacking; opacity: bar.groundT; visible: opacity > 0.01 }
@@ -139,7 +142,7 @@ Rectangle {
     Surface { anchors.top: parent.top; width: parent.width; height: 1
                 readonly property string themeScope: "bar.divider"
                 readonly property string themeLabel: "Bar divider"
-                role: "border"; visible: !bar.mini && bar.backing === "surface" }
+                role: "divider"; visible: !bar.mini && bar.backing === "surface" }
 
     signal queueToggle()
     // the pointer on a key, ahead of its press
@@ -218,12 +221,12 @@ Rectangle {
         y: bar.mini ? 4 : -34   // above the bar; inside it when the bar IS the window
         width: toastText.implicitWidth + 20
         height: 24
-        radius: Theme.radiusMd
+        radius: (Theme.radii.toast < 0 ? height / 2 : Theme.radii.toast)
         role: "toast"
         opacity: 0
         visible: opacity > 0
         z: 100
-        Behavior on opacity { NumberAnimation { duration: Theme.motionFast; easing.type: Theme.motionEase } }
+        Behavior on opacity { NumberAnimation { duration: Theme.motionFast; easing.type: Theme.motionEase; easing.bezierCurve: Theme.motionBezier } }
         InkText { id: toastText; anchors.centerIn: parent; ink: "text"
                font { pixelSize: Theme.fs(12); family: Theme.fontFamily; weight: Theme.weightBase } }
         Timer { id: toastTimer; interval: 1000; onTriggered: volToast.opacity = 0 }
@@ -301,7 +304,7 @@ Rectangle {
     property string prevLayout: layout
     property real layoutT: 1
     NumberAnimation { id: layoutAnim; target: bar; property: "layoutT"; from: 0; to: 1
-                      duration: Theme.barSwapMs; easing.type: Theme.motionEase }
+                      duration: Theme.barSwapMs; easing.type: Theme.motionEase; easing.bezierCurve: Theme.motionBezier }
     readonly property var layoutRank: ({ rows: 0, strip: 1, centre: 2 })
     function idOf(key) { const i = key.indexOf(":"); return i >= 0 ? key.slice(i + 1) : key }
     readonly property bool forward: (layoutRank[idOf(shownLayout)] ?? 0) >= (layoutRank[idOf(prevLayout)] ?? 0)
@@ -508,7 +511,7 @@ Rectangle {
     }
     onWarmKeysChanged: { if (warmed) warmAll(); pruneLater.restart() }
     // Renderers for layouts the warm list no longer names (a theme switch, a changed
-    // layout) go once no swap is using them; the pool's cap alone kept two of them for good.
+    // layout) go once no swap is using them; the pool's cap alone would keep two of them for good.
     function prune() {
         if (layoutAnim.running || pending) { pruneLater.restart(); return }
         let gone = false

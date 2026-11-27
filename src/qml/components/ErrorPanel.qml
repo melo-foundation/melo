@@ -31,7 +31,7 @@ Surface {
     readonly property var faceRole: Theme.role("dialog")
     role: ""
     color: Qt.rgba(faceRole.colour.r, faceRole.colour.g, faceRole.colour.b, 1)
-    radius: blocking ? Theme.radiusLg : Theme.radiusMd
+    radius: blocking ? (Theme.radii.dialog < 0 ? height / 2 : Theme.radii.dialog) : Theme.radii.medium
     borderWidth: 1
     borderRole: "border"
 
@@ -74,7 +74,7 @@ Surface {
         objectName: panel.namePrefix + modelData.id
         label: modelData.label
         accent: modelData.id === panel.primary
-        labelColor: accent ? ErrorUi.inkOn(Theme.accent) : "transparent"
+        labelColor: accent ? ErrorUi.mainInk(Theme) : "transparent"
         enabled: modelData.enabled !== false
         opacity: enabled ? 1 : 0.5
         pad: panel.btnPad; fontSize: panel.btnFont

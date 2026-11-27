@@ -9,6 +9,12 @@ class TstProxyEnv : public QObject {
         return QNetworkProxyFactory::systemProxyForQuery(QNetworkProxyQuery(QUrl(url))).value(0);
     }
 private slots:
+    void initTestCase() {
+#ifdef Q_OS_WIN
+        // Qt on Windows takes WinHTTP's proxy, not the environment's
+        QSKIP("Qt on Windows takes the WinHTTP proxy");
+#endif
+    }
     void init() {
         for (const char* k : { "HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "http_proxy", "NO_PROXY", "no_proxy" })
             qunsetenv(k);

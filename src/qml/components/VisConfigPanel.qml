@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Window
 import ".."
+import "appearance"
 import "screenfit.js" as ScreenFit
 
 // Visualizer config popover (projectM knobs).
@@ -10,19 +11,20 @@ import "screenfit.js" as ScreenFit
 // A Window, not an Item: compositor blur applies per surface.
 Window {
     id: panel
+    PickHost { }   // the appearance editor picks in this window
     flags: Qt.Popup | Qt.FramelessWindowHint
     color: "transparent"
     visible: false
     width: 260
     // as tall as its rows plus the panel inset above and below
-    height: col.implicitHeight + Theme.inset("panel", "top") + Theme.inset("panel", "bottom")
+    height: Math.max(1, col.implicitHeight + Theme.inset("panel", "top") + Theme.inset("panel", "bottom"))
 
     // The height is bound to the content and settles a frame after show, so
     // the glass follows the size rather than being applied once on show —
     // the same reason DropMenu reapplies here.
     function applyGlass() {
         if (!panel.visible) return
-        WindowCtl.setBlurRadius(Theme.radiusMd)
+        WindowCtl.setBlurRadius((Theme.radii.popover < 0 ? panel.height / 2 : Theme.radii.popover))
         WindowCtl.setBlurBehind(panel, Theme.menuBlur)
         WindowCtl.setBackgroundContrast(panel, Theme.menuBlur, Theme.glassContrast, Theme.glassSaturation)
     }
@@ -58,7 +60,7 @@ Window {
     // the panel's ground: the window itself is transparent
     Surface {
         anchors.fill: parent
-        radius: Theme.radiusMd
+        radius: (Theme.radii.popover < 0 ? height / 2 : Theme.radii.popover)
         role: "menu"
         borderWidth: 1
         borderRole: "border"
@@ -180,12 +182,10 @@ Window {
             }
         }
 
-        Surface {   // preset search
+        InputField {   // preset search
+            textInput: presetSearch
             width: parent.width; height: 24
-            radius: Theme.radiusSm
-            role: presetSearch.activeFocus ? "inputFocus" : "input"
-            borderWidth: 1
-            borderRole: presetSearch.activeFocus ? "borderStrong" : "border"
+            radius: Theme.radii.small
             TextInput {
                 id: presetSearch
                 anchors.fill: parent
@@ -215,7 +215,7 @@ Window {
             delegate: Surface {
                 required property var modelData
                 width: ListView.view.width; height: 24
-                radius: Theme.radiusSm
+                radius: Theme.radii.small
                 role: hitMa.containsMouse ? "hover" : ""
                 InkText {
                     anchors.verticalCenter: parent.verticalCenter

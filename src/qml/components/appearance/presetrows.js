@@ -51,6 +51,13 @@ function pick(tb, kind, list, id) {
     tb.pickColour(kind || (p && p.mode === "light" ? "light" : "dark"), id)
 }
 
+// A row with nothing to choose is not shown: Mode while the theme has one kind
+// and no desktop preset, a swatch row of one swatch, Transparency of one preset
+// (unless the user's own Custom is worn there)
+function modeShown(colours) { return bothKinds(colours) || hasKind(colours, "desktop") }
+function swatchesShown(list) { return (list || []).length > 1 }
+function glassShown(glass, custom) { return (glass || []).length > 1 || custom === true }
+
 // Transparency's presets as segment options; past four they go in a list
 function options(glass) { return (glass || []).map((p) => ({ value: p.id, label: p.name })) }
 function segmentsFit(glass) { return (glass || []).length <= 4 }

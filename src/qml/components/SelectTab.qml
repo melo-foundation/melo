@@ -1,5 +1,6 @@
 import QtQuick
 import ".."
+import "focusring.js" as FocusRings
 
 // One selectable in a strip (view tab, chip, page tab), drawn in the theme's
 // style for its kind: filled, pill, underline, segment (words only; the strip
@@ -31,23 +32,30 @@ Surface {
         visible: false
         text: tab.label; textFormat: Text.PlainText
         font { pixelSize: txt.font.pixelSize; family: txt.font.family; letterSpacing: txt.font.letterSpacing
-               weight: tab.weight }
+               capitalization: txt.font.capitalization; weight: Theme.fw(tab.weight, "label@" + tab.fontSize) }
     }
     Text {
         id: chosenW
         visible: false
         text: tab.label; textFormat: Text.PlainText
         font { pixelSize: txt.font.pixelSize; family: txt.font.family; letterSpacing: txt.font.letterSpacing
-               weight: tab.pill ? tab.weight : Theme.weightMedium }
+               capitalization: txt.font.capitalization; weight: Theme.fw(tab.pill ? tab.weight : Theme.tabActiveWeight, "label@" + tab.fontSize) }
     }
-    radius: line ? 0 : (pill ? Theme.pill(height / 2) : Theme.radiusMd)
+    radius: line ? 0 : (pill ? Theme.pill(height / 2) : (Theme.radii.tab < 0 ? height / 2 : Theme.radii.tab))
     role: (blank || line || segment) ? ""
         : button ? Theme.faceOf("tab", hover, pressed, active, !tab.enabled, tab.activeFocus)
         : active ? "selected"
         : hover ? "hover"
         : (pill ? "button" : "")
-    borderWidth: button && !blank ? 1 : 0
-    borderRole: hover && !active ? "borderStrong" : "border"
+    // a filled or pill tab rings its hover and selected faces with their ::edge
+    readonly property bool ringed: !(blank || line || segment)
+    borderWidth: ringed && (button || Theme.stateEdges) ? 1 : 0
+    borderRole: button ? (hover && !active ? "borderStrong" : "border")
+        : ringed && Theme.stateEdges ? Theme.stateEdgeOf(role, tab) : ""
+    borderKept: !button && Theme.stateEdgeFill && Theme.stateFillOf(tab).length > 0
+    // `motion.face`: the face fades on a state change
+    FaceFade on color {}
+    onActiveFocusChanged: if (activeFocus && Theme.focusRingOn && FocusRings.byKeys(typeof UiActivity !== "undefined" ? UiActivity : null)) FocusRings.sync(tab, () => tab.activeFocus, () => tab.radius)
     InkText {
         id: txt
         anchors.centerIn: parent
@@ -61,8 +69,8 @@ Surface {
                         : tab.pill ? "textOnButton" : Theme.btnInk(tab.hover ? "textSoft" : "textDim", tab.button)
         anchors.horizontalCenterOffset: (tab.padL - tab.padR) / 2 + (tab.button ? Theme.pressShift(tab.pressed) : 0)
         anchors.verticalCenterOffset: tab.button ? Theme.pressShift(tab.pressed) : 0
-        font { pixelSize: Theme.fs(tab.fontSize); family: Theme.fontFamily
-               weight: tab.active && !tab.pill ? Theme.weightMedium : tab.weight }
+        step: Theme.typeOn ? "label@" + tab.fontSize : ""; font { pixelSize: Theme.fs(tab.fontSize, "label"); family: Theme.fontFamily
+               weight: Theme.fw(tab.active && !tab.pill ? Theme.tabActiveWeight : tab.weight, "label@" + tab.fontSize) }
     }
     // loading shows on the words, never the box: a picture face's key can sit
     // anywhere inside it
@@ -76,7 +84,9 @@ Surface {
     Surface {
         visible: tab.line && tab.active
         anchors.bottom: parent.bottom
-        width: parent.width; height: 2
+        x: Theme.tabLineInset
+        width: parent.width - 2 * Theme.tabLineInset; height: Theme.tabLineHeight
+        radius: Theme.tabLineRadius
         role: "tabLine"
     }
 }

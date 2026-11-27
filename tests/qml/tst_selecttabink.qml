@@ -63,5 +63,21 @@ Item {
             compare(tab.implicitWidth, own)
             delete Theme.ts.tabPad; Theme.tsChanged()
         }
+        // the underline: 2 px, the tab's width, square until the theme sizes it
+        function test_tab_line_geometry() {
+            tab.style = "underline"; wait(10)
+            let line = null
+            for (const c of tab.children) if (c.role === "tabLine") line = c
+            verify(line !== null && line.visible)
+            compare(line.height, 2); compare(line.x, 0); compare(line.width, 180); compare(line.radius, 0)
+            compare(line.y, 28)
+            Theme.ts.tabLineHeight = 3; Theme.ts.tabLineInset = 8; Theme.ts.tabLineRadius = 2; Theme.tsChanged(); wait(10)
+            compare(line.height, 3); compare(line.x, 8); compare(line.width, 164); compare(line.radius, 2)
+            compare(line.y, 27)
+            Theme.ts.tabLineHeight = 9; Theme.ts.tabLineInset = 40; Theme.ts.tabLineRadius = 5; Theme.tsChanged(); wait(10)
+            compare(line.height, 6); compare(line.x, 24); compare(line.radius, 3)
+            for (const k of ["tabLineHeight", "tabLineInset", "tabLineRadius"]) delete Theme.ts[k]
+            Theme.tsChanged()
+        }
     }
 }

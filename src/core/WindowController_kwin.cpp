@@ -373,6 +373,14 @@ void WindowController::setInputEnabled(QQuickWindow* win, bool enabled) {
                          : QRegion(-100, -100, 1, 1));
 }
 
+// X11 without KWin takes setMask as the bounding shape, which clips drawing too
+bool WindowController::inputClipsDrawing() const {
+#ifdef MELO_X11
+    if (isX11_ && kwinAvailable_) return false;
+#endif
+    return QGuiApplication::platformName() == QLatin1String("xcb");
+}
+
 void WindowController::setInputRegion(QQuickWindow* win, int x, int y, int w, int h) {
     if (!win) return;
 #ifdef MELO_X11
@@ -395,16 +403,7 @@ void WindowController::setInputRegion(QQuickWindow* win, int x, int y, int w, in
 // compositor to call — the stub build below has neither.
 #if defined(MELO_OWN_BLUR) || defined(HAVE_KWINDOWSYSTEM)
 static QRegion roundedRegion(int x, int y, int w, int h, int r) {
-    if (r <= 0) return QRegion(x, y, w, h);
-    r = qMin(r, qMin(w, h) / 2);
-    QRegion reg(x + r, y, w - 2 * r, h);          // centre column, full height
-    reg += QRegion(x, y + r, w, h - 2 * r);        // full width, centre rows
-    // four corner quarter-discs
-    reg += QRegion(x, y, 2 * r, 2 * r, QRegion::Ellipse);
-    reg += QRegion(x + w - 2 * r, y, 2 * r, 2 * r, QRegion::Ellipse);
-    reg += QRegion(x, y + h - 2 * r, 2 * r, 2 * r, QRegion::Ellipse);
-    reg += QRegion(x + w - 2 * r, y + h - 2 * r, 2 * r, 2 * r, QRegion::Ellipse);
-    return reg;
+    return meloRoundedRegion(QRect(x, y, w, h), r);
 }
 #endif
 #ifdef MELO_OWN_BLUR
@@ -439,6 +438,10 @@ void WindowController::setBlurRegion(QQuickWindow* win, int x, int y, int w, int
 // Contrast is Wayland-only here: KWin 6.6 and older, through its own protocol.
 void WindowController::setBackgroundContrast(QQuickWindow* win, bool on,
                                              double contrast, double saturation) {
+    setContrastRegion(win, on, contrast, saturation, QRegion());
+}
+void WindowController::setContrastRegion(QQuickWindow* win, bool on, double contrast, double saturation,
+                                         const QRegion& region) {
 #ifdef MELO_NATIVE_BLUR
     auto* wb = WaylandBlur::instance();
     if (!wb || !win) return;
@@ -446,9 +449,9 @@ void WindowController::setBackgroundContrast(QQuickWindow* win, bool on,
     // an override, so sending 1.0 would replace the user's global blur
     // saturation for melo's window alone.
     const bool neutral = qFuzzyCompare(contrast, 1.0) && qFuzzyCompare(saturation, 1.0);
-    wb->setContrast(win, on && !neutral, contrast, saturation, QRegion());
+    wb->setContrast(win, on && !neutral, contrast, saturation, region);
 #else
-    Q_UNUSED(win) Q_UNUSED(on) Q_UNUSED(contrast) Q_UNUSED(saturation)
+    Q_UNUSED(win) Q_UNUSED(on) Q_UNUSED(contrast) Q_UNUSED(saturation) Q_UNUSED(region)
 #endif
 }
 bool WindowController::blurAvailable() const {
@@ -481,7 +484,11 @@ void WindowController::setBlurRegion(QQuickWindow* win, int x, int y, int w, int
 }
 void WindowController::setBackgroundContrast(QQuickWindow* win, bool on,
                                              double contrast, double saturation) {
-    if (win) KWindowEffects::enableBackgroundContrast(win, on, contrast, 1.0, saturation);
+    setContrastRegion(win, on, contrast, saturation, QRegion());
+}
+void WindowController::setContrastRegion(QQuickWindow* win, bool on, double contrast, double saturation,
+                                         const QRegion& region) {
+    if (win) KWindowEffects::enableBackgroundContrast(win, on, contrast, 1.0, saturation, region);
 }
 // Read when asked, never announced: KWindowEffects has no change signal.
 bool WindowController::blurAvailable() const {
@@ -494,6 +501,7 @@ bool WindowController::contrastAvailable() const {
 void WindowController::setBlurBehind(QQuickWindow*, bool) {}
 void WindowController::setBlurRegion(QQuickWindow*, int, int, int, int) {}
 void WindowController::setBackgroundContrast(QQuickWindow*, bool, double, double) {}
+void WindowController::setContrastRegion(QQuickWindow*, bool, double, double, const QRegion&) {}
 bool WindowController::blurAvailable() const { return false; }
 bool WindowController::contrastAvailable() const { return false; }
 #endif

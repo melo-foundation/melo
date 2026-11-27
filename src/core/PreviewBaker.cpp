@@ -29,9 +29,10 @@ PreviewBackend::PreviewBackend(ThemeStore* themes, QObject* parent) : QObject(pa
 }
 
 // only what moved is signalled: each signal re-reads the whole Theme, 7-30 ms
-void PreviewBackend::show(const QVariantMap& resolved) {
+void PreviewBackend::show(const QVariantMap& resolved, const QVariantMap& own) {
     const QVariantMap palette = resolved.value("palette").toMap(), settings = resolved.value("settings").toMap();
-    if (settings != settings_) { settings_ = settings; emit settingsChanged(); }
+    if (settings != settings_ || palette != palette_ || own != own_) emit applying();
+    if (settings != settings_ || own != own_) { settings_ = settings; own_ = own; emit settingsChanged(); }
     if (palette != palette_) { palette_ = palette; emit paletteChanged(); }
 }
 bool PreviewBackend::hasFont(const QString& family) const { return themes_->hasFont(family); }
@@ -336,7 +337,7 @@ bool PreviewBaker::begin(const Job& j, bool now) {
     }
     win_->setGeometry(0, 0, logical.width(), logical.height());
     win_->contentItem()->setSize(QSizeF(logical));
-    backend_->show(themes_->themeSaved(j.id));
+    backend_->show(themes_->themeSaved(j.id), themes_->savedOwnKeys(j.id));
     current_ = j;
     current_.key = store_->key(j.id, j.dpr, j.w, j.h);
     current_.slot = store_->slotOf(j.id);

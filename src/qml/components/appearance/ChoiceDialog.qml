@@ -53,7 +53,7 @@ Item {
 
     Rectangle {
         anchors.fill: parent
-        color: Qt.rgba(0, 0, 0, 0.5)
+        objectName: "scrim"; color: Theme.scrim
         MouseArea { anchors.fill: parent; onClicked: dlg.cancel() }
     }
     Surface {
@@ -61,7 +61,7 @@ Item {
         anchors.centerIn: parent
         width: Math.min(420, parent.width - 40)
         height: col.implicitHeight + Theme.inset("dialog", "top") + Theme.inset("dialog", "bottom")
-        radius: Theme.radiusLg
+        radius: (Theme.radii.dialog < 0 ? height / 2 : Theme.radii.dialog)
         role: "dialog"
         borderWidth: 1
         borderRole: "border"
@@ -85,15 +85,13 @@ Item {
                 wrapMode: Text.Wrap
                 font { pixelSize: Theme.fs(13); family: Theme.fontFamily }
             }
-            Surface {
+            InputField {
+                textInput: field
                 readonly property string themeScope: "choice.field"
                 readonly property string themeLabel: "Text field"
                 visible: dlg.asking
                 width: parent.width; height: 28
-                radius: Theme.radiusMd
-                role: field.activeFocus ? "inputFocus" : "input"
-                borderWidth: 1
-                borderRole: field.activeFocus ? "borderStrong" : "border"
+                radius: (Theme.radii.input < 0 ? height / 2 : Theme.radii.input)
                 TextInput {
                     id: field
                     objectName: "choiceField"

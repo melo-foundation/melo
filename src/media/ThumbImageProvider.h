@@ -23,7 +23,7 @@ class QNetworkAccessManager;
 
 class ThumbImageProvider : public QQuickAsyncImageProvider {
 public:
-    // "thumb": source is image://thumb/<percent-encoded http url>
+    // "thumb": source is image://thumb/<percent-encoded url>, or image://thumb/grey:<url> in greyscale
     static constexpr const char* kProviderId = "thumb";
 
     explicit ThumbImageProvider(QString cacheDir, qint64 budgetBytes = 96LL * 1024 * 1024);

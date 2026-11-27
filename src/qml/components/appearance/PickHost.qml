@@ -120,7 +120,7 @@ Item {
 
     // the items a hovered row reaches, in this window. Walked from a handler, never
     // a binding: a binding over the tree re-walks at every item built in the window
-    // (2,413 walks, 28 s, opening the tint popup with its row hovered).
+    // (28 s to open the tint popup with its row hovered).
     property var reach: []
     readonly property int reachCount: reach.length
     function refreshReach() {
@@ -237,7 +237,7 @@ Item {
         y: r.y >= height + 2 ? r.y - height - 2 : r.y + r.height + 2 + height <= host.height ? r.y + r.height + 2 : Math.max(0, r.y) + 2
         width: badgeText.implicitWidth + Theme.gap(12)
         height: badgeText.implicitHeight + Theme.gap(6)
-        radius: Theme.radiusMd
+        radius: Theme.radii.medium
         color: Theme.accent
         Text {
             id: badgeText

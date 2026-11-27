@@ -20,7 +20,7 @@ Window {
     id: pop
     Component.onCompleted: contentItem.objectName = "scope:menu"   // Theme.scopeName
     PickHost { }   // the appearance editor picks in this window
-    // held (a dev shot), a non-grabbing popup: a grabbing one needs a real input event
+    // held: a non-grabbing popup, since a grabbing one needs a real input event
     flags: (held ? Qt.ToolTip : Qt.Popup) | Qt.FramelessWindowHint
     color: "transparent"
     visible: false
@@ -29,10 +29,21 @@ Window {
     // follows the size.
     function applyGlass() {
         if (!pop.visible) return
-        WindowCtl.setBlurRadius(Theme.radiusMd)
+        WindowCtl.setBlurRadius((Theme.radii.menu < 0 ? menuFace.height / 2 : Theme.radii.menu))
+        // one send: input, blur and contrast on the face while there is room for a shadow
+        if (room > 0 || roomSet) {
+            WindowCtl.setShadowRoom(pop, room, Theme.menuBlur, Theme.glassContrast, Theme.glassSaturation)
+            roomSet = room > 0
+            return
+        }
         WindowCtl.setBlurBehind(pop, Theme.menuBlur)
         WindowCtl.setBackgroundContrast(pop, Theme.menuBlur, Theme.glassContrast, Theme.glassSaturation)
     }
+    // the menu inset, never negative
+    function pad(side) { return Math.max(0, Theme.inset("menu", side)) }
+    // the window past the face on every side, for menu::shadow
+    readonly property int room: Theme.popupRoom("menu", menuFace)
+    property bool roomSet: false
     onVisibleChanged: {
         applyGlass()
         // its pictures are no longer waited on
@@ -44,7 +55,7 @@ Window {
     width: 200
     // As tall as its list, up to maxRows plain rows or its screen's height, then
     // it scrolls. A menu that does not fit below its anchor is moved up onto the screen.
-    readonly property real rowH: Theme.sp(28)
+    readonly property real rowH: Theme.menuRow(28)
     // a picture is the theme tiles' 240x150 at this width
     readonly property int picW: Math.round(Theme.sp(64))
     readonly property int picH: Math.round(picW * 150 / 240)
@@ -73,7 +84,7 @@ Window {
         return g && g.height > 0 ? g.height : pop.Screen.height > 0 ? pop.Screen.height : Screen.desktopAvailableHeight
     }
     readonly property real maxH: {
-        const fit = Math.max(rowH * 6, screenH - Theme.gap(16) - Theme.inset("menu", "top") - Theme.inset("menu", "bottom"))
+        const fit = Math.max(rowH * 6, screenH - Theme.gap(16) - pad("top") - pad("bottom"))
         return maxRows > 0 ? Math.min(rowH * maxRows, fit) : fit
     }
     readonly property bool scrolls: listH > maxH
@@ -94,7 +105,8 @@ Window {
     // From the list, not from the column. The column's rows are built when
     // the model is assigned and its height follows a frame later, and the
     // compositor places a popup once, with the size it has when it is mapped.
-    height: Math.min(maxH, listH) + Theme.inset("menu", "top") + Theme.inset("menu", "bottom")
+    // never 0 high: Wayland ends melo on a zero-size popup
+    height: Math.max(1, Math.min(maxH, listH) + pad("top") + pad("bottom")) + 2 * room
 
     property var actions: []
     // a row with a check or a submenu arrow: the column they share at the row's end
@@ -123,19 +135,19 @@ Window {
                 const label = menuColumn.children[i].label
                 if (label) t = Math.max(t, Math.ceil(label.implicitWidth) + Theme.ctl(10) + Theme.gap(4))
             }
-            w = cols * (t + 2 * Theme.gap(6)) + Math.ceil(pop.contentItem.width - menuColumn.width - (scrolls ? Theme.scrollGutter : 0)) + 1
+            w = cols * (t + 2 * Theme.gap(6)) + Math.ceil(pop.contentItem.width - 2 * room - menuColumn.width - (scrolls ? Theme.scrollGutter : 0)) + 1
         }
         else for (let i = 0; i < menuColumn.children.length; ++i) {
             const row = menuColumn.children[i], label = row.label
             if (!label) continue
             // all from one layout pass, whatever width it ran at
             const tail = row.width - label.x - label.width
-            const outer = pop.contentItem.width - row.width - (scrolls ? Theme.scrollGutter : 0)
+            const outer = pop.contentItem.width - 2 * room - row.width - (scrolls ? Theme.scrollGutter : 0)
             w = Math.max(w, Math.ceil(label.x + label.implicitWidth + tail + outer) + 1)
         }
         if (scrolls) w += Theme.scrollGutter
         const screenW = Screen.desktopAvailableWidth > 0 ? Screen.desktopAvailableWidth - Theme.gap(16) : 4000
-        return Math.min(screenW, Math.max(owner && owner.width ? Math.ceil(owner.width) : 0, w))
+        return Math.max(1, Math.min(screenW, Math.max(owner && owner.width ? Math.ceil(owner.width) : 0, w))) + 2 * room
     }
 
     // WindowCtl, for X11's work area; a test hands in its own
@@ -145,9 +157,9 @@ Window {
     property real askY: 0
     // the compositor keeps a Wayland popup on the screen; X11 places it as asked
     function place() {
-        const p = ScreenFit.fit(pop.screenCtl, transientParent, askX, askY, width, height)
-        x = p.x
-        y = p.y
+        const p = ScreenFit.fit(pop.screenCtl, transientParent, askX, askY, width - 2 * room, height - 2 * room)
+        x = p.x - room
+        y = p.y - room
     }
 
     // a checklist's rows, asked again after a keep row is picked; set after openAt,
@@ -198,7 +210,7 @@ Window {
         const at = r.frame.mapToItem(pop.contentItem, r.frame.width, 0)
         sub.parentMenu = pop
         subRow = i
-        sub.openAt(pop, at.x + Theme.inset("menu", "right"), at.y - Theme.inset("menu", "top"), a.rows || [])
+        sub.openAt(pop, at.x + pad("right"), at.y - pad("top"), a.rows || [])
         sub.hi = -1
         if (focusIt) sub.focusFirst()
     }
@@ -238,6 +250,10 @@ Window {
 
     // the row the arrows and Enter act on; the pointer moves it too
     property int hi: -1
+    // the highlighted row's theme loads its bundled font before it is picked; none at open
+    property var prefetch: (id) => { if (typeof ThemeBackend !== "undefined") ThemeBackend.prefetchFont(id) }
+    onHiChanged: if (visible && hi >= 0 && hi < actions.length && actions[hi].picture !== undefined)
+                     prefetch(String(actions[hi].picture))
     function step(d) {
         const n = actions.length
         let i = hi < 0 ? (d > 0 ? -1 : n) : hi
@@ -273,7 +289,7 @@ Window {
         a.act()
     }
 
-    // held open by the dev harness for a shot; a menu otherwise closes as it loses focus
+    // held open for a screenshot; a menu otherwise closes as it loses focus
     property bool held: false
     onActiveChanged: if (!active && visible && !held && !subShown) visible = false
     // the parent's ratio, which the pictures are baked at
@@ -294,8 +310,12 @@ Window {
     }
 
     Surface {
+        id: menuFace
+        readonly property string themeElement: "menu"
         anchors.fill: parent
-        radius: Theme.radiusMd
+        anchors.margins: pop.room
+        readonly property string shadow: pop.room > 0 ? "menu" : ""
+        radius: (Theme.radii.menu < 0 ? height / 2 : Theme.radii.menu)
         role: "menu"
         borderWidth: 1
         borderRole: "border"
@@ -303,10 +323,10 @@ Window {
         Flickable {
             id: menuFlick
             anchors.fill: parent
-            anchors.leftMargin: Theme.inset("menu", "left")
-            anchors.topMargin: Theme.inset("menu", "top")
-            anchors.rightMargin: Theme.inset("menu", "right")
-            anchors.bottomMargin: Theme.inset("menu", "bottom")
+            anchors.leftMargin: pad("left")
+            anchors.topMargin: pad("top")
+            anchors.rightMargin: pad("right")
+            anchors.bottomMargin: pad("bottom")
             objectName: "menuFlick"
             clip: true
             interactive: contentHeight > height
@@ -351,8 +371,11 @@ Window {
                         y: rowItem.ruleH
                         width: parent.width
                         height: parent.height - rowItem.ruleH
-                        radius: Theme.radiusSm
-                        role: !rowItem.heading && pop.hi === rowItem.index ? "hover" : ""
+                        radius: (Theme.radii.menuItem < 0 ? height / 2 : Theme.radii.menuItem)
+                        role: !rowItem.heading && pop.hi === rowItem.index ? (rowMa.pressed ? "hoverPress" : "hover") : ""
+                        borderWidth: Theme.stateEdges ? 1 : 0
+                        borderRole: Theme.stateEdges ? Theme.stateEdgeOf(role, rowFrame) : ""
+                        borderKept: Theme.stateEdgeFill && Theme.stateFillOf(rowFrame).length > 0
                         EntryChip {
                             id: rowChip
                             visible: modelData.entry !== undefined
@@ -428,7 +451,9 @@ Window {
                             elide: Text.ElideRight
                             text: modelData.label
                             ink: rowItem.heading ? "textFaint" : pop.hi === rowItem.index ? "textOnHover" : "text"
-                            font { pixelSize: rowItem.heading ? Theme.fs(11) : Theme.fs(12); family: Theme.fontFamily }
+                            step: Theme.typeOn && !rowItem.heading ? "label@12" : ""
+                            font { pixelSize: rowItem.heading ? Theme.fs(11) : Theme.fs(12, "label"); family: Theme.fontFamily
+                                   weight: rowItem.heading ? Font.Normal : Theme.fw(Font.Normal, "label@12") }
                         }
                         // Marks the choice in force in a single-choice menu (the account menu's
                         // identities). Drawn, not a tick character: the theme's font may not carry one.
@@ -455,7 +480,7 @@ Window {
                             anchors.right: rowCheck.left
                             anchors.rightMargin: visible ? Theme.gap(4) : 0
                             width: visible ? Theme.ctl(18) : 0; height: Theme.ctl(18)
-                            Surface { anchors.fill: parent; radius: Theme.radiusSm; role: glyphHit.containsMouse ? "buttonHover" : ""; visible: glyphHit.containsMouse }
+                            Surface { anchors.fill: parent; radius: Theme.radii.small; role: glyphHit.containsMouse ? "buttonHover" : ""; visible: glyphHit.containsMouse }
                             Icon {
                                 anchors.centerIn: parent
                                 size: Theme.glyph(11)
@@ -476,6 +501,7 @@ Window {
                             }
                         }
                         MouseArea {
+                            id: rowMa
                             anchors.fill: parent
                             enabled: !rowItem.heading
                             hoverEnabled: true

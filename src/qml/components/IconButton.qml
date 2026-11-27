@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Window
 import ".."
+import "focusring.js" as FocusRings
 
 // An icon, bare or on a button face, per Theme.titleButtons / toolButtons /
 // transportButtons. Bare, the item is the icon's size; framed, it grows to the
@@ -39,14 +40,19 @@ Item {
     // in an even face otherwise lands a device pixel up and left at scale 2
     property bool exactCentre: true
 
+    // framed, the ring is round the face; bare, a circle the cell's size
+    onFocusedChanged: if (focused && Theme.focusRingOn && FocusRings.byKeys(typeof UiActivity !== "undefined" ? UiActivity : null))
+        FocusRings.sync(root, () => root.focused, () => root.framed ? iconFace.radius : Math.min(root.frameWidth, root.frameHeight) / 2, false,
+                        { w: () => root.framed ? root.width : root.frameWidth, h: () => root.framed ? root.height : root.frameHeight })
     implicitWidth: framed ? frameWidth : size
     implicitHeight: framed ? frameHeight : size
 
     Surface {
+        id: iconFace
         objectName: "iconFace"
         anchors.fill: parent
         visible: root.framed
-        radius: Theme.radiusMd
+        radius: (Theme.radii.iconButton < 0 ? height / 2 : Theme.radii.iconButton)
         role: Theme.faceOf(root.face, root.hovered, root.pressed, root.active, !root.enabled, root.focused)
         borderWidth: 1
         // the title bar's buttons have edges of their own, which follow the
@@ -54,6 +60,8 @@ Item {
         borderRole: root.face === "title" || root.face === "close"
                     ? (root.hovered && !root.active ? "titleButtonBorderHover" : "titleButtonBorder")
                     : root.hovered && !root.active ? "borderStrong" : "border"
+        // `motion.face`: the face fades on a state change
+        FaceFade on color {}
     }
     Icon {
         objectName: "iconGlyph"
@@ -61,7 +69,7 @@ Item {
         anchors.centerIn: root.exactCentre ? undefined : parent
         anchors.horizontalCenterOffset: Theme.pressShift(root.pressed)
         anchors.verticalCenterOffset: Theme.pressShift(root.pressed)
-        // halves round down, as anchors do, so scale 1 keeps its old place
+        // halves round down, as anchors do, so scale 1 lands where anchors put it
         x: root.exactCentre ? Math.ceil((root.width - width) / 2 * dpr - 0.5) / dpr + Theme.pressShift(root.pressed) : 0
         y: root.exactCentre ? Math.ceil((root.height - height) / 2 * dpr - 0.5) / dpr + Theme.pressShift(root.pressed) : 0
         name: root.name; size: root.size; strokeWidth: root.strokeWidth

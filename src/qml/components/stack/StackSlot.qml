@@ -45,13 +45,13 @@ Item {
     clip: gliding && (width < fitW - 0.5 || (down && height < Math.min(fitH, spec.maxH) - 0.5))
     // Along its box it glides, the first placement instant; across it, it follows the box at
     // once: a glide there restarts on every frame the box itself glides, and never gets going
-    Behavior on x { enabled: slot.gliding && slot.placed && !slot.down; NumberAnimation { duration: Theme.motionMove; easing.type: Theme.motionEase } }
+    Behavior on x { enabled: slot.gliding && slot.placed && !slot.down; NumberAnimation { duration: Theme.motionMove; easing.type: Theme.motionEase; easing.bezierCurve: Theme.motionBezier } }
     // a child of a box not yet laid at a size takes its size at once: the box opens round it;
     // an edges child is the bar's width, never opened
     property bool instant: false
-    Behavior on width { enabled: slot.gliding && !slot.down && !slot.instant && slot.spec.reach !== "bottom"; NumberAnimation { duration: Theme.motionMove; easing.type: Theme.motionEase } }
-    Behavior on y { enabled: slot.gliding && slot.placed && slot.down; NumberAnimation { duration: Theme.motionMove; easing.type: Theme.motionEase } }
-    Behavior on height { enabled: slot.gliding && slot.down && !slot.instant; NumberAnimation { duration: Theme.motionMove; easing.type: Theme.motionEase } }
+    Behavior on width { enabled: slot.gliding && !slot.down && !slot.instant && slot.spec.reach !== "bottom"; NumberAnimation { duration: Theme.motionMove; easing.type: Theme.motionEase; easing.bezierCurve: Theme.motionBezier } }
+    Behavior on y { enabled: slot.gliding && slot.placed && slot.down; NumberAnimation { duration: Theme.motionMove; easing.type: Theme.motionEase; easing.bezierCurve: Theme.motionBezier } }
+    Behavior on height { enabled: slot.gliding && slot.down && !slot.instant; NumberAnimation { duration: Theme.motionMove; easing.type: Theme.motionEase; easing.bezierCurve: Theme.motionBezier } }
 
     // masked to the window's bottom corners; the layer is touched only on such a child
     property Component edgeMask: null

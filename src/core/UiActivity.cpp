@@ -37,6 +37,12 @@ void UiActivity::setWindowCursorHidden(QObject* window, bool hidden) {
     if (hidden) w->setCursor(Qt::BlankCursor); else w->unsetCursor();
 }
 
+void UiActivity::setKeyFocus(bool on) {
+    if (on == keyFocus_) return;
+    keyFocus_ = on;
+    emit keyFocusChanged();
+}
+
 bool UiActivity::eventFilter(QObject* watched, QEvent* e) {
     switch (e->type()) {
     case QEvent::MouseMove: {
@@ -54,17 +60,30 @@ bool UiActivity::eventFilter(QObject* watched, QEvent* e) {
             emit inputWoke();
             emit windowPressed(watched);
         }
+        setKeyFocus(false);
         wake();
+        break;
+    case QEvent::FocusIn:
+        switch (static_cast<QFocusEvent*>(e)->reason()) {
+        case Qt::TabFocusReason:
+        case Qt::BacktabFocusReason:
+        case Qt::ShortcutFocusReason: setKeyFocus(true); break;
+        case Qt::MouseFocusReason: setKeyFocus(false); break;
+        default: break;
+        }
         break;
     case QEvent::KeyPress:
     case QEvent::ShortcutOverride:   // Shortcuts eat the KeyPress
         emit inputWoke();
         wake();
         break;
+    case QEvent::TouchBegin:
+        setKeyFocus(false);
+        wake();
+        break;
     case QEvent::MouseButtonRelease:
     case QEvent::MouseButtonDblClick:
     case QEvent::Wheel:
-    case QEvent::TouchBegin:
     case QEvent::TouchUpdate:
         wake();
         break;

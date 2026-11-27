@@ -54,14 +54,12 @@ Flickable {
                 font { pixelSize: Theme.fs(11); family: Theme.fontFamily }
             }
         }
-        Surface {
+        InputField {
+            textInput: search
             x: Theme.gap(6)
             width: body.width - Theme.gap(12)
             height: Theme.ctl(26)
-            radius: Theme.radiusSm
-            role: search.activeFocus ? "inputFocus" : "input"
-            borderWidth: 1
-            borderRole: search.activeFocus ? "borderStrong" : "border"
+            radius: Theme.radii.small
             TextInput {
                 id: search
                 objectName: "glyphSearch"
@@ -114,7 +112,7 @@ Flickable {
                             width: gp.cell; height: gp.cell
                             Surface {
                                 anchors.fill: parent
-                                radius: Theme.radiusMd
+                                radius: Theme.radii.medium
                                 role: gcellMa.containsMouse ? "hover" : "input"
                             }
                             Icon {
@@ -133,7 +131,7 @@ Flickable {
                                 anchors.fill: parent
                                 anchors.margins: gcell.dropOver ? -2 : 0
                                 visible: gcell.on || gcell.dropOver
-                                radius: Theme.radiusMd
+                                radius: Theme.radii.medium
                                 color: "transparent"
                                 border.width: gcell.dropOver ? 2 : 1
                                 border.color: Theme.accent
@@ -178,14 +176,14 @@ Flickable {
             }
         }
 
-        Rectangle { width: body.width; height: 1; color: Theme.border }
+        Rectangle { width: body.width; height: 1; color: Theme.divider }
         Row {
             x: Theme.gap(6)
             spacing: Theme.gap(10)
             Surface {
                 objectName: "glyphLarge"
                 width: Theme.ctl(56); height: width
-                radius: Theme.radiusMd
+                radius: Theme.radii.medium
                 role: "input"
                 borderWidth: 1
                 borderRole: "border"

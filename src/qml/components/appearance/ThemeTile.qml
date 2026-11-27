@@ -51,7 +51,7 @@ Item {
         id: frame
         width: tile.tileW + 2 * tile.ring; height: tile.tileH + 2 * tile.ring
         x: -tile.ring; y: -tile.ring
-        radius: Theme.radiusMd + tile.ring
+        radius: Theme.radii.medium + tile.ring
         color: "transparent"
         border.width: tile.ring
         border.color: tile.current ? Theme.accent : tile.selected || ma.containsMouse ? Theme.borderStrong : "transparent"
@@ -102,7 +102,10 @@ Item {
         hoverEnabled: true
         acceptedButtons: Qt.LeftButton | Qt.RightButton
         property bool held: false
-        onPressed: (m) => held = false
+        // the theme's bundled font loads before a pick, not during it
+        function prefetch() { if (typeof ThemeBackend !== "undefined") ThemeBackend.prefetchFont(tile.themeId) }
+        onContainsMouseChanged: if (containsMouse) prefetch()
+        onPressed: (m) => { held = false; prefetch() }
         onPressAndHold: (m) => { held = true; tile.menuAt(m.x, m.y) }
         onClicked: (m) => {
             if (m.button === Qt.RightButton) tile.menuAt(m.x, m.y)
@@ -115,7 +118,7 @@ Item {
         visible: tile.pinnable && (ma.containsMouse || pinMa.containsMouse || moreMa.containsMouse)
         x: tile.tileW - 2 * width - 8; y: 4
         width: Theme.ctl(22); height: Theme.ctl(22)
-        radius: Theme.radiusSm
+        radius: Theme.radii.small
         color: Theme[Theme.faceOf("button", moreMa.containsMouse, moreMa.pressed)]
         border.width: 1; border.color: Theme.border
         InkText { anchors.centerIn: parent; text: "▾"; ink: Theme.btnInk("text"); font { pixelSize: Theme.fs(11); family: Theme.fontFamily } }
@@ -126,7 +129,7 @@ Item {
         visible: tile.pinnable && (tile.pinned || ma.containsMouse || pinMa.containsMouse || moreMa.containsMouse)
         x: tile.tileW - width - 4; y: 4
         width: Theme.ctl(22); height: Theme.ctl(22)
-        radius: Theme.radiusSm
+        radius: Theme.radii.small
         color: tile.pinned ? Theme.accent : Theme[Theme.faceOf("button", pinMa.containsMouse, pinMa.pressed)]
         border.width: 1; border.color: Theme.border
         // melo's own mark, not a theme's glyph: themes draw the player's icons

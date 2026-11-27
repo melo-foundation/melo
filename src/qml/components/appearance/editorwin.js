@@ -43,3 +43,21 @@ function restore(saved) {
     if (pinned && panel === "layers") panel = last
     return { panel: panel, pinned: pinned, last: last }
 }
+
+// The visible item named `name` under `it`, depth first; null none
+function named(it, name) {
+    if (!it || it.visible === false) return null
+    if (it.objectName === name) return it
+    var kids = it.children || []
+    for (var i = 0; i < kids.length; ++i) { var f = named(kids[i], name); if (f) return f }
+    return null
+}
+// A Find choice's row in a panel (a Flickable), the first shown of "a|b": scrolled into view; the row, or null
+function reveal(flick, name) {
+    var names = name ? String(name).split("|") : [], it = null
+    for (var i = 0; i < names.length && !it; ++i) it = named(flick.contentItem, names[i])
+    if (!it) return null
+    var p = it.mapToItem(flick.contentItem, 0, 0)
+    flick.contentY = Math.max(0, Math.min(p.y - 8, flick.contentHeight - flick.height))
+    return it
+}

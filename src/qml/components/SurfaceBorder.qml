@@ -5,12 +5,21 @@ import ".."
 // writes nothing back.
 Item {
     id: sb
+    objectName: "surfaceRings"
     required property Surface host
     anchors.fill: parent
+    // an ::edge entry's own width, else the caller's
+    readonly property real w: Theme.edgeWidthsOn && sb.host.borderRole.length > 0
+        ? Theme.edgeWidth(Theme.edgeOf(sb.host.role, sb.host, sb.host.borderRole), sb.host.borderWidth) : sb.host.borderWidth
     Loader {
         anchors.fill: parent
-        active: sb.host.borderStyled
+        active: sb.host.borderStyled || sb.host.borderKept
         sourceComponent: Item {
+            id: kept
+            visible: sb.host.borderStyled
+            // at rest a kept ring holds its fill edge, so a hover only shows it
+            readonly property var e: sb.host.borderStyled || !sb.host.borderKept ? sb.host.borderR
+                : Theme.role(sb.host.keptEdge.length > 0 ? sb.host.keptEdge : Theme.stateFillOf(sb.host))
             Item {
                 width: 0; height: 0; clip: true
                 Rectangle {
@@ -24,27 +33,29 @@ Item {
                     bottomLeftRadius: sb.host.bottomLeftRadius >= 0 ? sb.host.bottomLeftRadius : sb.host.radius
                     bottomRightRadius: sb.host.bottomRightRadius >= 0 ? sb.host.bottomRightRadius : sb.host.radius
                     border.color: "#ffffff"
-                    border.width: sb.host.borderWidth
+                    border.width: sb.w
                 }
             }
             StyledFill {
                 anchors.fill: parent
-                visible: Theme.layered(sb.host.borderR)
+                visible: kept.e !== null && Theme.layered(kept.e)
                 mask: ring
-                kind: sb.host.borderR.source
-                params: sb.host.borderR.params
-                colourA: sb.host.borderR.colour
-                layers: sb.host.borderR.layers
+                kind: kept.e ? kept.e.source : "colour"
+                params: kept.e ? kept.e.params : Theme.styledOf(null)
+                colourA: kept.e ? kept.e.colour : "transparent"
+                layers: kept.e ? kept.e.layers : null
                 backdrop: sb.host.backdrop
-                opacity: sb.host.borderR.opacity
+                opacity: kept.e ? kept.e.opacity : 0
             }
             HueLum {
                 anchors.fill: parent
-                visible: sb.host.borderR.source === "adaptive"
+                visible: kept.e !== null && kept.e.source === "adaptive"
                 backdrop: visible ? sb.host.backdrop : null
                 mask: ring
-                hue: sb.host.borderR.amounts.x; lum: sb.host.borderR.amounts.y; sat: sb.host.borderR.amounts.z
-                opacity: sb.host.borderR.amounts.w * sb.host.borderR.opacity
+                hue: kept.e ? kept.e.amounts.x : 0
+                lum: kept.e ? kept.e.amounts.y : 0
+                sat: kept.e ? kept.e.amounts.z : 0
+                opacity: kept.e ? kept.e.amounts.w * kept.e.opacity : 0
             }
         }
     }
@@ -58,6 +69,6 @@ Item {
         bottomLeftRadius: sb.host.bottomLeftRadius >= 0 ? sb.host.bottomLeftRadius : sb.host.radius
         bottomRightRadius: sb.host.bottomRightRadius >= 0 ? sb.host.bottomRightRadius : sb.host.radius
         border.color: sb.host.borderColor
-        border.width: sb.host.borderWidth
+        border.width: sb.w
     }
 }

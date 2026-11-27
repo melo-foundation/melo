@@ -11,7 +11,7 @@ $ErrorActionPreference = "Stop"
 $Root = (Resolve-Path "$PSScriptRoot\..").Path
 
 function Robo($from, $to, [string[]]$extra = @()) {
-  # robocopy copies symlink TARGETS by default
+  # robocopy copies symlink targets by default
   robocopy $from $to /E /NFL /NDL /NJH /NJS /NP @extra | Out-Null
   if ($LASTEXITCODE -ge 8) { throw "robocopy $from -> $to failed ($LASTEXITCODE)" }
   $global:LASTEXITCODE = 0

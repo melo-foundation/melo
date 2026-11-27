@@ -9,6 +9,7 @@
 #include <functional>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QJSEngine>
 #include <QTemporaryDir>
 #include "SettingsStore.h"
 #include "SidecarService.h"
@@ -83,6 +84,12 @@ private slots:
         QJsonObject stars = theme("stars", QJsonValue::Undefined);
         stars["settings"] = QJsonObject{{"background", QJsonObject{{"type", "starfield"}, {"opacity", 0.35}}}};
         write(themes() + "/stars.json", stars);
+        QJsonObject square = theme("square", QJsonValue::Undefined);
+        square["settings"] = QJsonObject{{"cornerStyle", "squared"}, {"windowRadius", 0}};
+        write(themes() + "/square.json", square);
+        QJsonObject round = theme("round", QJsonValue::Undefined);
+        round["settings"] = QJsonObject{{"cornerStyle", "rounded"}, {"windowRadius", 8}};
+        write(themes() + "/round.json", round);
         sidecar_ = new SidecarService(this);
         settings_ = new SettingsStore(sidecar_, this);
         store_ = new ThemeStore(settings_, this);
@@ -90,13 +97,14 @@ private slots:
         store_->addBundledThemes(QStringLiteral(MELO_SOURCE_DIR "/src/qml/themes"));
     }
 
-    // the built-ins are the themes shipped beside the QML, Modern, Hi-Fi, Gel, Raw and Concrete; a fresh store wears Modern
+    // the built-ins are the themes shipped beside the QML, Modern, Hi-Fi, Gel, Raw, Concrete and their crosses;
+    // a fresh store wears Modern
     void builtInsAreModernAndBundled() {
         QStringList ids;
         for (const QVariant& v : store_->themes())
             if (v.toMap().value("builtIn").toBool()) ids << v.toMap().value("id").toString();
         ids.sort();
-        QCOMPARE(ids, (QStringList{"concrete", "gel", "hifi", "modern", "raw"}));
+        QCOMPARE(ids, (QStringList{"concrete", "concrete-raw", "gel", "hifi", "modern", "raw", "raw-concrete", "signal"}));
         QCOMPARE(fresh_, QStringLiteral("modern"));
         QCOMPARE(store_->activeId(), QStringLiteral("modern"));
         // a retired id is no theme: not listed, and wearing it changes nothing
@@ -289,7 +297,7 @@ private slots:
         store_->setActive(was);
     }
 
-    // main button's on the accent, the alert glyph in danger.
+    // main button's on its primary face, the alert glyph in danger.
     void errorLookReadsOnEveryBuiltIn() {
         const auto colourOf = [](const QVariant& v, const auto& self) -> QColor {
             if (v.typeId() == QMetaType::QString) {
@@ -320,7 +328,11 @@ private slots:
             QColor face = colourOf(p.value("dialog"), colourOf); face.setAlphaF(1);
             const QColor text = colourOf(p.value("text"), colourOf);
             const QColor button = over(colourOf(p.value("button"), colourOf), face);
-            const QColor accent = over(colourOf(p.value("accent"), colourOf), face);
+            // errorui.js mainInk: words read on a flat primary face (the accent unless set); a
+            // picture face keeps textOnPrimary where the theme sets one, else reads on the accent
+            const QVariant pf = p.value("primaryFace");
+            const bool picture = pf.toMap().contains("layers") && pf.toMap().value("layers").toList().size() > 1;
+            const QColor accent = over(colourOf(p.value(p.contains("primaryFace") && !picture ? "primaryFace" : "accent"), colourOf), face);
             // errorui.js inkOn and glyphOn, the rules ErrorPanel draws with
             const QColor white("#ffffff"), dark = QColor::fromRgbF(0.08, 0.08, 0.08);
             const QColor onAccent = contrast(white, accent) >= 4.5 || contrast(white, accent) >= contrast(dark, accent) ? white : dark;
@@ -338,7 +350,8 @@ private slots:
             };
             need("text on face", contrast(text, face), 4.5);
             need("text on button", contrast(text, button), 4.5);
-            need("main button", contrast(onAccent, accent), 4.5);
+            if (!(picture && p.contains("textOnPrimary")))
+                need("main button", contrast(onAccent, accent), 4.5);
             need("alert glyph", contrast(danger, face), 3.0);
             ++checked;
         };
@@ -384,7 +397,7 @@ private slots:
     // a built-in's own tints, palette refs and transparency keys are its default presets'
     void ownValuesAreTheDefaultPresets_data() {
         QTest::addColumn<QString>("id");
-        for (const char* id : {"modern", "gel", "hifi"}) QTest::newRow(id) << QString::fromLatin1(id);
+        for (const char* id : {"modern", "gel", "hifi", "raw", "concrete", "raw-concrete", "concrete-raw", "signal"}) QTest::newRow(id) << QString::fromLatin1(id);
     }
     void ownValuesAreTheDefaultPresets() {
         QFETCH(QString, id);
@@ -423,6 +436,29 @@ private slots:
         QCOMPARE(have, want);
     }
 
+    // the shelf's square trait (themeprefs.js kindOf) reads themeLook: shipped, worn, resolved and cached
+    void shelfSquareTraitReadsThemeLook() {
+        QFile src(QStringLiteral(MELO_SOURCE_DIR "/src/qml/components/appearance/themeprefs.js"));
+        QVERIFY(src.open(QIODevice::ReadOnly));
+        QJSEngine js;
+        const QJSValue ok = js.evaluate(QString::fromUtf8(src.readAll()).remove(QStringLiteral(".pragma library")));
+        QVERIFY2(!ok.isError(), qPrintable(ok.toString()));
+        const auto square = [&](const char* id) {
+            const QJSValue look = js.toScriptValue(store_->themeLook(QLatin1String(id)));
+            return js.globalObject().property("kindOf").call({look}).property("square").toBool();
+        };
+        QVERIFY(square("concrete"));
+        QVERIFY(square("gel"));
+        QVERIFY(!square("hifi"));
+        QCOMPARE(store_->activeId(), QStringLiteral("modern"));
+        QVERIFY(!square("modern"));
+        QVERIFY(square("square"));
+        QVERIFY(!square("round"));
+        // a second read comes from the look cache
+        QVERIFY(square("square"));
+        QVERIFY(!square("round"));
+    }
+
     void bundledThemesAreBuiltIn() {
         store_->addBundledThemes(QStringLiteral(MELO_SOURCE_DIR "/src/qml/themes"));
         const QVariantMap hifi = listed(QStringLiteral("hifi"));
@@ -450,12 +486,279 @@ private slots:
         store_->addBundledThemes(QStringLiteral(MELO_SOURCE_DIR "/src/qml/themes"));
         QCOMPARE(store_->themes().size(), n);
     }
+    // T21 Concrete/Raw: Concrete's table, settings and looks, with Raw's accent on the words that
+    // act, its underlined links, its words for keys and a bar of words in Concrete's ruled cells
+    void concreteRawIsConcreteWithRawsParts() {
+        const auto file = [](const QString& t) { return read(QStringLiteral(MELO_SOURCE_DIR "/src/qml/themes/") + t + "/theme.json"); };
+        const QJsonObject t = file(QStringLiteral("concrete-raw")), c = file(QStringLiteral("concrete"));
+        QCOMPARE(t["name"].toString(), QStringLiteral("Concrete/Raw"));
+        // settings: Concrete's, but the keys as words and the bar
+        const QJsonObject ts = t["settings"].toObject(), cs = c["settings"].toObject();
+        // the mockup's shared-rule grid, grey art, ruled HOME and capitals come from Concrete; its bar's time at 800
+        QJsonObject ramp = cs["typeRamp"].toObject();
+        ramp["barTime"] = QJsonObject{{"weight", 800}};
+        const QJsonObject crossed{{"titleButtons", "text"}, {"toolButtons", "text"}, {"windowButtons", "button"},
+                                  {"barMain", "concrete-raw-bar"}, {"barNp", "concrete-raw-bar"}, {"barMini", "concrete-raw-bar"},
+                                  {"typeRamp", ramp}};
+        QCOMPARE(ts["typeRamp"].toObject()["pageTitle"].toObject()["size"].toInt(), 76);
+        QStringList keys = ts.keys() + cs.keys();
+        keys.removeDuplicates();
+        for (const QString& k : keys) QVERIFY2(ts[k] == (crossed.contains(k) ? crossed[k] : cs[k]), qPrintable(k));
+        // palette: Concrete's, but Raw's accent on the words that act and the window keys' ring
+        const QStringList accented{"link", "highlight", "scrubber", "graph", "newDot", "lyricCurrent"};
+        const QJsonObject tp = t["palette"].toObject(), cp = c["palette"].toObject();
+        keys = tp.keys() + cp.keys();
+        keys.removeDuplicates();
+        for (const QString& k : keys) {
+            if (accented.contains(k)) {
+                QCOMPARE(tp[k].toObject()["colour"].toString(), QStringLiteral("#0000ee"));
+                QCOMPARE(tp[k].toObject()["tint"].toObject()["id"].toString(), QStringLiteral("accent"));
+            } else if (!k.startsWith(QLatin1String("titleButtonBorder"))) {
+                QVERIFY2(tp[k] == cp[k], qPrintable(k));
+            }
+        }
+        // Concrete's tints and looks, and Raw's accent in each
+        QStringList tints;
+        for (const QJsonValue& v : t["tints"].toArray()) tints << v.toObject()["id"].toString();
+        QCOMPARE(tints, (QStringList{"ground", "ink", "accent"}));
+        const QJsonArray looks = t["presets"].toObject()["colours"].toArray();
+        QCOMPARE(looks.size(), 2);
+        for (const QJsonValue& v : looks) {
+            const QJsonObject p = v.toObject();
+            const QJsonObject base = ThemePresets::findPreset(ThemePresets::colourPresets(c), p["id"].toString());
+            QVERIFY2(!base.isEmpty(), qPrintable(p["id"].toString()));
+            QCOMPARE(p["tints"].toObject()["ground"], base["tints"].toObject()["ground"]);
+            QCOMPARE(p["tints"].toObject()["ink"], base["tints"].toObject()["ink"]);
+            QCOMPARE(p["tints"].toObject()["accent"].toString(),
+                     p["id"].toString() == QLatin1String("light") ? QStringLiteral("#0000ee") : QStringLiteral("#ffd400"));
+        }
+        // Concrete's scopes stay; Raw's links join them
+        const QJsonObject sc = t["scopes"].toObject(), cc = c["scopes"].toObject();
+        for (auto it = cc.constBegin(); it != cc.constEnd(); ++it)
+            for (const QString& k : it.value().toObject().keys()) {
+                // a card's faces are plain: their rule is the merged ::edge, not a masked layer
+                if (it.key() == QLatin1String("card") && (k == QLatin1String("card") || k == QLatin1String("cardSelected") || k == QLatin1String("hover"))) {
+                    QVERIFY2(sc["card"].toObject()[k] == tp[k == QLatin1String("hover") ? QStringLiteral("cardHover") : k], qPrintable("card/" + k));
+                    continue;
+                }
+                // the title keys are Raw's links, checked below
+                if (it.key().startsWith(QLatin1String("title."))) continue;
+                QVERIFY2(sc[it.key()].toObject()[k] == it.value().toObject()[k], qPrintable(it.key() + "/" + k));
+            }
+        const auto at = [&](const QString& scope, const QString& role) { return sc[scope].toObject()[role].toObject(); };
+        for (const auto& [scope, role] : {std::pair{"card", "text"}, {"bar.title", "text"}, {"player", "control"},
+                                          {"home.layout", "textDim"}, {"home.refresh", "textDim"}, {"search.filters", "textDim"}}) {
+            QVERIFY2(at(scope, role)["colour"].toString() == QLatin1String("#0000ee"), scope);
+            QVERIFY2(at(scope, role)["effect"].toObject()["kind"].toString() == QLatin1String("underline"), scope);
+        }
+        for (const char* scope : {"title.search", "title.settings", "title.pin"}) {
+            QVERIFY2(at(scope, "titleGlyph")["colour"].toString() == QLatin1String("#f2f2f2"), scope);
+            QVERIFY2(at(scope, "titleGlyph")["effect"].toObject()["kind"].toString() == QLatin1String("underline"), scope);
+        }
+        // the chosen layout word is plain ink
+        QCOMPARE(at("home.layout", "highlight")["colour"].toString(), QStringLiteral("#0a0a0a"));
+        QVERIFY(!at("home.layout", "highlight").contains("effect"));
+        // the bar: Concrete's ruled cells, each key its word in its own cell
+        const QJsonObject doc = t["bars"].toObject()["concrete-raw-bar"].toObject()["doc"].toObject();
+        QCOMPARE(doc["height"].toInt(), 68);
+        QStringList words;
+        std::function<void(const QJsonObject&, const QJsonObject&)> walk = [&](const QJsonObject& it, const QJsonObject& parent) {
+            const QString type = it["type"].toString();
+            if (QStringList{"prev", "play", "next", "button"}.contains(type)) {
+                QVERIFY2(it["show"].toString() == QLatin1String("word"), qPrintable(type));
+                QVERIFY2(parent["look"].toString() == QLatin1String("card"), qPrintable(type));
+                words << (type == QLatin1String("button") ? it["id"].toString() : type);
+            }
+            for (const QJsonValue& v : it["items"].toArray()) walk(v.toObject(), it);
+        };
+        walk(doc, {});
+        QCOMPARE(words, (QStringList{"prev", "play", "next", "radio", "eq", "queue", "vis", "mini"}));
+    }
+    // T21 Concrete/Raw: in each look, the words on every inverted face, the links and the title
+    // bar's words read at 4.5:1 or more
+    void concreteRawWordsReadOnTheirFaces_data() {
+        QTest::addColumn<QString>("look");
+        QTest::newRow("light") << "light";
+        QTest::newRow("dark") << "dark";
+    }
+    void concreteRawWordsReadOnTheirFaces() {
+        QFETCH(QString, look);
+        const QJsonObject t = read(QStringLiteral(MELO_SOURCE_DIR "/src/qml/themes/concrete-raw/theme.json"));
+        const QJsonObject worn = ThemePresets::withColours(t, ThemePresets::findPreset(ThemePresets::colourPresets(t), look));
+        const QJsonObject p = worn["palette"].toObject(), sc = worn["scopes"].toObject();
+        const auto colourOf = [&](const QString& key) {
+            const int a = key.indexOf(QLatin1Char('@'));
+            const QString role = a < 0 ? key : key.left(a), scope = a < 0 ? QString() : key.mid(a + 1);
+            QJsonValue v = sc[scope].toObject().contains(role) ? sc[scope].toObject()[role] : p[role];
+            while (v.isObject() && v.toObject().contains("layers")) v = v.toObject()["layers"].toArray().at(0);
+            return QColor(v.isObject() ? v.toObject()["colour"].toString() : v.toString());
+        };
+        const auto lum = [](const QColor& c) {
+            const auto lin = [](double x) { return x <= 0.04045 ? x / 12.92 : std::pow((x + 0.055) / 1.055, 2.4); };
+            return lin(c.redF()) * 0.2126 + lin(c.greenF()) * 0.7152 + lin(c.blueF()) * 0.0722;
+        };
+        const QList<std::pair<const char*, const char*>> pairs{
+            {"textOnActive", "buttonActive"}, {"textOnActive", "tabFaceActive"}, {"textOnActive", "iconFaceActive"},
+            {"textOnAccent", "accent"}, {"textOnPrimary", "primaryFace"}, {"checkMark", "checkBoxOn"},
+            {"textOnSelected", "selected"}, {"textDimOnSelected", "selected"}, {"highlight@row", "selected"},
+            {"textOnSelected@card", "cardSelected"}, {"textDimOnSelected@card", "cardSelected"}, {"badgeInk", "badge"},
+            {"text@toast", "toast"}, {"textDim@toast", "toast"}, {"text@tooltip", "tooltip"}, {"textDim@tooltip", "tooltip"},
+            {"textOnTitle", "title"}, {"titleGlyph@title.search", "title"}, {"textOnTitle@title.account", "title"},
+            {"link", "window"}, {"text@card", "card@card"}, {"text@card", "hover@card"}, {"text@bar.title", "card"},
+            {"control@player", "card"}, {"textDim@home.refresh", "window"}};
+        for (const auto& [ink, face] : pairs) {
+            const double x = lum(colourOf(ink)), y = lum(colourOf(face));
+            const double r = (qMax(x, y) + 0.05) / (qMin(x, y) + 0.05);
+            QVERIFY2(r >= 4.5, qPrintable(QStringLiteral("%1 on %2: %3").arg(ink, face).arg(r, 0, 'f', 2)));
+        }
+    }
+    // A cross is its base's table with the other's parts: every setting the base writes, but
+    // the crossed ones; its tints and presets; then each crossed part, drawn in the default look
+    void crossesCarryTheirParts_data() {
+        QTest::addColumn<QString>("id");
+        QTest::addColumn<QString>("base");
+        QTest::addColumn<QJsonObject>("settings");
+        QTest::addColumn<QJsonObject>("parts");
+        const QJsonObject rules{{"windowBorderWidth", 5}, {"rowEdgeWidth", 2}, {"checkboxBorder", 2}, {"checkWeight", 3},
+                                {"sliderTrackHeight", 10}, {"sliderKnobSize", 14}, {"volumeTrackHeight", 10}};
+        QJsonObject rawConcrete = rules;
+        rawConcrete["barMain"] = "raw-concrete-bar"; rawConcrete["barNp"] = "raw-concrete-bar"; rawConcrete["barMini"] = "raw-concrete-bar";
+        rawConcrete["windowButtons"] = "text";
+        // Raw's 1 px frame
+        rawConcrete["windowBorderWidth"] = 1;
+        // ticks and meters: a picture box, no knobs
+        rawConcrete["checkboxBorder"] = 0; rawConcrete["scrubberKnobSize"] = 0; rawConcrete["volumeKnobSize"] = 0;
+        rawConcrete["volumeTrackHeight"] = 14; rawConcrete["glyphs"] = QJsonObject{{"checkBox", QJsonObject{{"image", "pictures/check.png"}, {"tint", true}}}};
+        rawConcrete["windowButtonWords"] = QJsonObject{{"minimize", "[_]"}, {"maximize", "[□]"}, {"restore", "[=]"}, {"close", "[x]"}};
+        QTest::newRow("raw-concrete") << "raw-concrete" << "raw" << rawConcrete
+            << QJsonObject{{"/palette/title", "#0a0a0a"}, {"/palette/cardSelected", "#000000"},
+                           {"/palette/selected", "#000000"}, {"/palette/textOnSelected", "#ffffff"},
+                           {"/palette/card::edge/width", 2}, {"/palette/scrubberTrack/layers/1/params/drive/effect", "cells"},
+                           {"/palette/volumeTrack/layers/1/params/src", "pictures/volume.png"},
+                           {"/scopes/title.search/titleGlyph/effect/kind", "underline"},
+                           {"/scopes/card/textOnSelected", "#ffffff"}, {"/palette/accent", "#0000ee"},
+                           {"/palette/tabFaceActive", "#000000"}, {"/bars/raw-concrete-bar/doc/height", 64},
+                           {"/palette/mark", "#00000000"}};
+        QTest::newRow("concrete-raw") << "concrete-raw" << "concrete"
+            << QJsonObject{{"titleButtons", "text"}, {"toolButtons", "text"}, {"windowButtons", "button"},
+                           {"barMain", "concrete-raw-bar"}, {"barNp", "concrete-raw-bar"}, {"barMini", "concrete-raw-bar"},
+                           {"edgeMerge", true}, {"cardGap", 0}, {"artTone", "grey"}, {"homeTitle", true},
+                           {"badgePlace", "left"}, {"pageHeaderRule", 3}}
+            << QJsonObject{{"/palette/link", "#0000ee"}, {"/palette/scrubber", "#0000ee"}, {"/palette/accent", "#0a0a0a"},
+                           {"/scopes/card/text/effect/kind", "underline"}, {"/scopes/card/textOnSelected", "#f2f2f2"},
+                           {"/scopes/bar.title/text/colour", "#0000ee"}, {"/bars/concrete-raw-bar/doc/height", 68},
+                           {"/palette/card::edge/width", 3}};
+    }
+    void crossesCarryTheirParts() {
+        QFETCH(QString, id);
+        QFETCH(QString, base);
+        QFETCH(QJsonObject, settings);
+        QFETCH(QJsonObject, parts);
+        const auto file = [](const QString& t) { return read(QStringLiteral(MELO_SOURCE_DIR "/src/qml/themes/") + t + "/theme.json"); };
+        const QJsonObject t = file(id), b = file(base);
+        QCOMPARE(t["id"].toString(), id);
+        const QJsonObject ts = t["settings"].toObject(), bs = b["settings"].toObject();
+        QStringList keys = ts.keys() + bs.keys();
+        keys.removeDuplicates();
+        for (const QString& k : keys) {
+            if (k == QLatin1String("insets")) continue;
+            // Concrete/Raw's type ramp is its own (concreteRawIsConcreteWithRawsParts)
+            if (id == QLatin1String("concrete-raw") && k == QLatin1String("typeRamp")) continue;
+            const QJsonValue want = settings.contains(k) ? settings[k] : bs[k];
+            QVERIFY2(ts[k] == want, qPrintable(k));
+        }
+        // every look the base has, and the base's tints
+        QStringList looks, baseLooks, tints;
+        for (const QJsonValue& p : t["presets"].toObject()["colours"].toArray()) looks << p.toObject()["id"].toString();
+        for (const QJsonValue& p : b["presets"].toObject()["colours"].toArray()) baseLooks << p.toObject()["id"].toString();
+        QCOMPARE(looks, baseLooks);
+        for (const QJsonValue& v : t["tints"].toArray()) tints << v.toObject()["id"].toString();
+        for (const QJsonValue& v : b["tints"].toArray()) QVERIFY2(tints.contains(v.toObject()["id"].toString()), qPrintable(id));
+        for (auto it = parts.constBegin(); it != parts.constEnd(); ++it) {
+            QJsonValue v = t;
+            for (const QString& step : it.key().split(QLatin1Char('/'), Qt::SkipEmptyParts))
+                v = v.isArray() ? v.toArray().at(step.toInt()) : v.toObject().value(step);
+            // a slot is drawn as its colour
+            if (v.isObject() && v.toObject().contains("colour")) v = v.toObject()["colour"];
+            QVERIFY2(v == it.value(), qPrintable(it.key() + QStringLiteral(" = ") + QString::fromUtf8(QJsonDocument(QJsonArray{v}).toJson(QJsonDocument::Compact))));
+        }
+    }
+    // Signal is Raw's table with Concrete's frame, rules, rails and bar, its on and playing in
+    // yellow with black words; in both looks every colour it draws is grey or that yellow
+    void signalIsRawInYellow() {
+        const auto file = [](const QString& t) { return read(QStringLiteral(MELO_SOURCE_DIR "/src/qml/themes/") + t + "/theme.json"); };
+        const QJsonObject t = file(QStringLiteral("signal")), b = file(QStringLiteral("raw"));
+        QCOMPARE(t["id"].toString(), QStringLiteral("signal"));
+        const QJsonObject crossed{{"edgeMerge", true}, {"windowBorderWidth", 5}, {"rowEdgeWidth", 2}, {"checkboxBorder", 2}, {"checkWeight", 3},
+                                  {"sliderTrackHeight", 10}, {"sliderKnobSize", 14}, {"volumeTrackHeight", 10},
+                                  {"viewTabs", "button"}, {"chips", "button"}, {"pageTabs", "button"},
+                                  {"tabSeparator", "/"}, {"chipSeparator", "/"}, {"tabGap", 8},
+                                  {"barMain", "signal-bar"}, {"barNp", "signal-bar"}, {"barMini", "signal-bar"}};
+        const QJsonObject ts = t["settings"].toObject(), bs = b["settings"].toObject();
+        QStringList keys = ts.keys() + bs.keys();
+        keys.removeDuplicates();
+        for (const QString& k : keys) {
+            if (k == QLatin1String("insets")) continue;
+            QVERIFY2(ts[k] == (crossed.contains(k) ? crossed[k] : bs[k]), qPrintable(k));
+        }
+        QCOMPARE(ts["font"].toString(), QStringLiteral("Liberation Mono"));
+        QCOMPARE(ts["toolButtons"].toString(), QStringLiteral("text"));
+        const QJsonObject parts{{"/palette/accent", "#ffd400"}, {"/palette/cardSelected", "#ffd400"},
+                                {"/palette/selected", "#ffd400"}, {"/palette/buttonActive", "#ffd400"},
+                                {"/palette/tabFaceActive", "#ffd400"}, {"/palette/textOnSelected", "#000000"},
+                                {"/palette/textOnActive", "#000000"}, {"/palette/scrubber", "#ffd400"},
+                                {"/palette/title", "#0a0a0a"}, {"/palette/titleGlyph", "#ffd400"},
+                                {"/palette/link", "#000000"}, {"/palette/card::edge/width", 2},
+                                {"/palette/scrubberTrack/layers/1/maskDist", 2},
+                                {"/scopes/title.search/titleGlyph/effect/kind", "underline"},
+                                {"/scopes/card/text/effect/kind", "underline"}, {"/scopes/card/textOnSelected", "#000000"},
+                                {"/scopes/toast/text", "#000000"}, {"/bars/signal-bar/doc/height", 68}};
+        for (auto it = parts.constBegin(); it != parts.constEnd(); ++it) {
+            QJsonValue v = t;
+            for (const QString& step : it.key().split(QLatin1Char('/'), Qt::SkipEmptyParts))
+                v = v.isArray() ? v.toArray().at(step.toInt()) : v.toObject().value(step);
+            if (v.isObject() && v.toObject().contains("colour")) v = v.toObject()["colour"];
+            QVERIFY2(v == it.value(), qPrintable(it.key()));
+        }
+        // the one colour: grey, or the yellow's hue; danger is a warning, not an accent
+        const auto own = [](const QColor& c) {
+            const int s = c.hsvSaturation(), h = c.hsvHue();
+            return c.alpha() == 0 || s < 8 || (h >= 48 && h <= 52);
+        };
+        std::function<void(const QString&, const QVariant&)> walk = [&](const QString& at, const QVariant& v) {
+            if (v.typeId() == QMetaType::QString) {
+                const QColor c(v.toString());
+                if (c.isValid()) QVERIFY2(own(c), qPrintable(at + " " + v.toString()));
+            } else if (v.typeId() == QMetaType::QVariantMap) {
+                const QVariantMap m = v.toMap();
+                for (auto it = m.constBegin(); it != m.constEnd(); ++it)
+                    if (it.key() != QLatin1String("tint")) walk(at + "/" + it.key(), it.value());
+            } else if (v.typeId() == QMetaType::QVariantList) {
+                const QVariantList l = v.toList();
+                for (int i = 0; i < l.size(); ++i) walk(at + "/" + QString::number(i), l[i]);
+            }
+        };
+        store_->setActive(QStringLiteral("signal"));
+        int looks = 0;
+        for (const QVariant& cv : store_->colourPresets()) {
+            const QString cid = cv.toMap().value("id").toString();
+            store_->setColourMode(cid);
+            store_->pickColour(cid, cid);
+            QCOMPARE(store_->wornColour(), cid);
+            QVariantMap p = store_->palette();
+            p.remove(QStringLiteral("danger"));
+            walk(cid, p);
+            ++looks;
+        }
+        store_->setColourMode(QStringLiteral("auto"));
+        QCOMPARE(looks, 2);
+    }
     // Take > Colours from one built-in onto another: every line the palette draws is the
     // taken theme's, and no setting the wearer keeps holds a colour of its own
     void takenColoursDrawEveryEdge_data() {
         QTest::addColumn<QString>("wearer");
         QTest::addColumn<QString>("source");
-        const QStringList ids{"concrete", "gel", "hifi", "modern", "raw"};
+        const QStringList ids{"concrete", "concrete-raw", "gel", "hifi", "modern", "raw", "raw-concrete", "signal"};
         for (const QString& w : ids)
             for (const QString& s : ids)
                 if (w != s) QTest::newRow(qPrintable(w + QStringLiteral("<") + s)) << w << s;

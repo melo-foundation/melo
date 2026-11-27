@@ -66,7 +66,7 @@ describe("migration on the first start", () => {
     expect(st.store).toBe("json");
     expect(st.migrateError).not.toBe("");
     expect(existsSync(dbFile())).toBe(false);
-    // the session keeps working on the JSON, as before the database
+    // the session keeps working on the JSON
     lib.addTrack(sent("bbbbbbbbbbb"));
     expect(JSON.parse(readFileSync(json(), "utf-8")).tracks).toHaveLength(2);
     expect(lib.queryLibrary("addedAt", true, "")).toBe("aaaaaaaaaaa\nbbbbbbbbbbb");
@@ -206,7 +206,7 @@ describe("search follows every change", () => {
   });
 });
 
-// the Library page's order and filter before they moved into the database (LibraryStore::rebuild)
+// the Library page's order and filter, worked out here for the database's answers to match
 function reference(d: LibraryData, key: SortKey, asc: boolean, filter: string): string[] {
   const title = (x: LibraryTrack) => x.metadata?.cleanTitle || x.title;
   const artist = (x: LibraryTrack) => x.metadata?.artist || x.channel;

@@ -249,8 +249,8 @@ HostedView {
     readonly property Flickable scroller: layout === "grid" ? grid : list
     // the top of the scroller's viewport, in the card column's coordinates
     readonly property real cardTop: scroller.headerItem ? scroller.contentY - scroller.headerItem.y : 0
-    // a track tile's width: the cell less its gap(4) each side
-    readonly property real cardW: gridCellW - 2 * Theme.gap(4)
+    // a track tile's width: the cell less its margins (Theme.cardPadL, cardPadR)
+    readonly property real cardW: gridCellW - Theme.cardPadL - Theme.cardPadR
     // MediaTile's own implicit height at that width
     readonly property real cardH: GridUi.cellHFor(gridCellW)
 
@@ -289,10 +289,10 @@ HostedView {
                         onClicked: parent.toggled() }
         }
         component Cards: CardGrid {
-            // in the grid, in line with the track tiles, which sit gap(4) into their cells
-            x: view.layout === "grid" ? Theme.gap(4) : 0
+            // in the grid, in line with the track tiles, which sit cardPadL into their cells
+            x: view.layout === "grid" ? Theme.cardPadL : 0
             width: parent.width - x
-            spacing: 2 * Theme.gap(4)
+            spacing: Theme.cardPadL + Theme.cardPadR
             cardWidth: view.cardW
             cardHeight: view.cardH
             viewTop: view.cardTop - y
@@ -301,7 +301,7 @@ HostedView {
         // the tile itself is MediaTile, shared with Home, so a library card
         // reads as the same kind of thing as a Home card
         component Card: MediaTile {
-            // a pooled card keeps whatever opacity it was released at
+            // a pooled card keeps whatever opacity it was released at; its shadow hides itself
             GridView.onReused: opacity = 1
             width: view.cardW
         }
@@ -442,7 +442,7 @@ HostedView {
                     InkText { text: "Library"; ink: "text"
                            readonly property string themeScope: "library.heading"
                            readonly property string themeLabel: "Library heading"
-                           font { pixelSize: Theme.fs(16); weight: Theme.weightBold; family: Theme.fontFamily } }
+                           step: Theme.typeOn ? "heading@16" : ""; font { pixelSize: Theme.fs(16, "heading"); weight: Theme.fw(Theme.weightBold, "heading@16"); family: Theme.fontFamily } }
                     InkText {
                         readonly property string themeScope: "library.downloaded"
                         readonly property string themeLabel: "Downloaded count"
@@ -455,6 +455,7 @@ HostedView {
                 PushButton {
                     id: playAllBtn
                     readonly property string themeScope: "library.playAll"
+                    intent: "pageAction"
                     anchors.right: parent.right
                     anchors.verticalCenter: parent.verticalCenter
                     visible: Library.totalCount > 0
@@ -474,12 +475,14 @@ HostedView {
             Item {
                 width: parent.width
                 height: Math.max(sortRow.height, libLayoutTgl.height)
-                SegmentTrack { strip: sortRow; style: Theme.chips
-                               readonly property string themeScope: "library.sort"
+                SegmentTrack { strip: sortRow; style: Theme.chips; separator: Theme.chipSeparator
+                               readonly property string themeScope: "library.sortTrack"
                                readonly property string themeLabel: "Sort track" }
                 Row {
                     id: sortRow
-                    spacing: Theme.chips === "segment" ? 0 : Theme.gap(2)
+                    readonly property string themeScope: "library.sort"
+                    readonly property string themeLabel: "Sort"
+                    spacing: Theme.chips === "segment" ? 0 : Theme.chipGap(Theme.gap(2))
                     anchors.verticalCenter: parent.verticalCenter
                     component SortBtn: SelectTab {
                         property string key
@@ -594,13 +597,16 @@ HostedView {
             height: Theme.sp(list.compact ? 26 : GridUi.rowH(width))
             readonly property string themeElement: "listRow"
             readonly property string themeScope: "row"
-            radius: Theme.radiusMd
+            radius: (Theme.radii.row < 0 ? height / 2 : Theme.radii.row)
             readonly property bool sel: view.isActive(model)
             // a download under way marks the meta line and shimmers the row
             readonly property string dlPrefix: Downloads.prefix(model.trackId)
                                                || (model.downloading ? "\u2060" : "")
-            role: sel ? "selected"
-                 : ma.containsMouse ? "hover" : ""
+            role: sel ? (ma.containsMouse ? "selectedHover" : "selected")
+                 : ma.containsMouse ? (ma.pressed ? "hoverPress" : "hover") : ""
+            borderWidth: Theme.stateEdges ? 1 : 0
+            borderRole: Theme.stateEdges ? Theme.stateEdgeOf(role, row) : ""
+            borderKept: Theme.stateEdgeFill && Theme.stateFillOf(row).length > 0
             readonly property bool faced: Theme.rowFaced
             onFacedChanged: Attach.sync(row, faced, "RowFace.qml", "rowFace")
             Component.onCompleted: Attach.sync(row, faced, "RowFace.qml", "rowFace")
@@ -619,7 +625,7 @@ HostedView {
                 Skeleton {
                     visible: !list.compact
                     width: GridUi.rowThumbW(parent.width)
-                    height: Math.round(width * 9 / 16); radius: Theme.radiusSm
+                    height: Math.round(width * 9 / 16); radius: Theme.radii.small
                     anchors.verticalCenter: parent.verticalCenter
                     shimmer: false
                     Image { anchors.fill: parent
@@ -643,7 +649,7 @@ HostedView {
                     spacing: Theme.gap(2)
                     ScrollText { width: parent.width; text: row.model.title; ink: Theme.selInk("text", row.sel)
                                  hoverSource: ma
-                                 font { pixelSize: Theme.fs(13); weight: Theme.weightMedium; family: Theme.fontFamily } }
+                                 step: Theme.typeOn ? "rowTitle@13" : ""; font { pixelSize: Theme.fs(13, "rowTitle"); weight: Theme.rowWeight(row.sel, Theme.weightMedium, "rowTitle@13"); family: Theme.fontFamily } }
                     Item {
                         width: parent.width
                         height: rowMeta.height
@@ -659,7 +665,7 @@ HostedView {
                             onTextChanged: function() { Dl.pulse(row, rowMeta.text) }
                             Component.onCompleted: if (text.charAt(0) === "\u2060") Dl.pulse(row, text)
                             hoverSource: ma
-                            font { pixelSize: Theme.fs(11); family: Theme.fontFamily }
+                            step: Theme.typeOn ? "rowMeta@11" : ""; font { pixelSize: Theme.fs(11, "rowMeta"); family: Theme.fontFamily }
                         }
                         // hovered, each artist's name opens its channel
                         ArtistLine {
@@ -694,7 +700,7 @@ HostedView {
                         width: Math.max(Theme.sp(40), implicitWidth)
                         text: view.fmtDur(row.model.duration)
                         ink: Theme.selInk("textSoft", row.sel)
-                        font { pixelSize: Theme.fs(11); family: Theme.fontFamily }
+                        font { pixelSize: Theme.fs(11); family: Theme.fontFamily; features: Theme.figures }
                     }
                 }
 
@@ -707,7 +713,7 @@ HostedView {
                            Math.max(80, parent.width - parent.spacing - cMeta.implicitWidth)))
                     text: row.model.title; ink: Theme.selInk("text", row.sel)
                     hoverSource: ma
-                    font { pixelSize: Theme.fs(13); weight: Theme.weightMedium; family: Theme.fontFamily }
+                    step: Theme.typeOn ? "rowTitle@13" : ""; font { pixelSize: Theme.fs(13, "rowTitle"); weight: Theme.rowWeight(row.sel, Theme.weightMedium, "rowTitle@13"); family: Theme.fontFamily }
                 }
                 InkText {
                     id: cMeta
@@ -719,7 +725,7 @@ HostedView {
                     ink: Theme.selInk("textDim", row.sel)
                     onTextChanged: function(text) { Dl.pulse(row, text) }
                     Component.onCompleted: if (text.charAt(0) === "\u2060") Dl.pulse(row, text)
-                    font { pixelSize: Theme.fs(11); family: Theme.fontFamily }
+                    step: Theme.typeOn ? "rowMeta@11" : ""; font { pixelSize: Theme.fs(11, "rowMeta"); family: Theme.fontFamily }
                     elide: Text.ElideRight
                 }
             }
@@ -830,7 +836,7 @@ HostedView {
             // A pooled delegate keeps what the remove transition left on it: that
             // transition fades opacity to 0, the item is pooled still at 0, and a
             // reused item is not an added one — so the add transition never runs
-            // and the card comes back invisible, text and all.
+            // and the card comes back invisible, text and all. Its shadow hides itself while pooled.
             GridView.onReused: opacity = 1
             id: cell
             required property int index
@@ -844,8 +850,8 @@ HostedView {
                 selected: view.isActive(cell.model)
                 id: gcell
                 anchors.fill: parent
-                anchors.leftMargin: Theme.gap(4); anchors.rightMargin: Theme.gap(4)
-                anchors.bottomMargin: Theme.gap(8)
+                anchors.leftMargin: Theme.cardPadL; anchors.rightMargin: Theme.cardPadR
+                anchors.bottomMargin: Theme.cardPadB
                 // The floor's leftover pixels, one per column in the gap (GridUi.slackX). A
                 // Translate, not margins: margins relaid the tile every drag step (120 frames over
                 // 33ms became 440); a transform only changes the node's matrix.

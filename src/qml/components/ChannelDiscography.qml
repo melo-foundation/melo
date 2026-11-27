@@ -304,7 +304,7 @@ Item {
         Item {
             width: modeRow.width; height: 26
             visible: view.modes.length > 1
-            SegmentTrack { strip: modeRow; style: Theme.chips }
+            SegmentTrack { strip: modeRow; style: Theme.chips; separator: Theme.chipSeparator }
             Row {
                 id: modeRow
                 objectName: "modeRow"
@@ -322,7 +322,7 @@ Item {
         Item {
             width: sortRow.width; height: 26
             visible: view.mode === "releases" && view.music
-            SegmentTrack { strip: sortRow; style: Theme.chips }
+            SegmentTrack { strip: sortRow; style: Theme.chips; separator: Theme.chipSeparator }
             Row {
                 id: sortRow
                 objectName: "sortRow"
@@ -336,7 +336,7 @@ Item {
         Item {
             width: filterRow.width; height: 26
             visible: view.mode === "releases" && view.music
-            SegmentTrack { strip: filterRow; style: Theme.chips }
+            SegmentTrack { strip: filterRow; style: Theme.chips; separator: Theme.chipSeparator }
             Row {
                 id: filterRow
                 objectName: "filterRow"
@@ -427,7 +427,8 @@ Item {
             // compact: one line, the release's or video's meta after its title
             readonly property string meta: rel ? Disco.releaseMeta(model)
                                          : Downloads.prefix(model.vid) + (vid ? Disco.videoMeta(model) : byOthers ? model.channel : "")
-            radius: Theme.radiusMd
+            radius: (Theme.radii.row < 0 ? height / 2 : Theme.radii.row)
+            HoverMark { on: !r.head && !r.ph && !r.current && (ma.containsMouse || playMa.containsMouse) }
             role: head ? "" : current ? "selected" : ma.containsMouse || playMa.containsMouse ? "hover" : ""
             opacity: vid && !model.playable ? 0.6 : 1
 
@@ -478,7 +479,7 @@ Item {
                     readonly property real side: r.rel ? Theme.sp(44) : GridUi.rowThumbW(r.width)
                     width: side
                     height: r.rel ? side : Math.round(side * 9 / 16)
-                    radius: Theme.radiusSm
+                    radius: Theme.radii.small
                     anchors.verticalCenter: parent.verticalCenter
                     shimmer: r.ph
                     Image {
@@ -536,7 +537,7 @@ Item {
                 loading: r.ph
                 placeholderWidth: 30; barHeight: 11
                 color: Theme.textSoft
-                font { pixelSize: Theme.fs(11); family: Theme.fontFamily }
+                font { pixelSize: Theme.fs(11); family: Theme.fontFamily; features: Theme.figures }
             }
             IconButton {   // play a release whole
                 id: playBtn
@@ -638,8 +639,8 @@ Item {
             MediaTile {
                 videoId: card.model.vid || ""
                 anchors.fill: parent
-                anchors.leftMargin: Theme.gap(4); anchors.rightMargin: Theme.gap(4)
-                anchors.bottomMargin: Theme.gap(8)
+                anchors.leftMargin: Theme.cardPadL; anchors.rightMargin: Theme.cardPadR
+                anchors.bottomMargin: Theme.cardPadB
                 transform: Translate { x: GridUi.slackX(card.index % cardGrid.cols, cardGrid.slack) }
                 selected: card.model.rk === "video" && view.hasPlayer && PlayerState.hasTrack
                           && PlayerState.currentTrack.id === card.model.vid

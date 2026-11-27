@@ -54,12 +54,10 @@ Column {
             anchors.verticalCenter: parent.verticalCenter
             spacing: Theme.gap(4)
             PushButton { objectName: "delayLess"; label: "−"; pad: 18; onClicked: row.set(row.offsetMs - VideoDelay.STEP) }
-            Surface {
+            InputField {
+                textInput: field
                 width: Theme.sp(84); height: Theme.btnH
-                radius: Theme.radiusMd
-                role: field.activeFocus ? "inputFocus" : "input"
-                borderWidth: 1
-                borderRole: field.activeFocus ? "borderStrong" : "border"
+                radius: Theme.radii.medium
                 TextInput {
                     id: field
                     objectName: "delayField"

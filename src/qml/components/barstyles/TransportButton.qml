@@ -25,8 +25,11 @@ Item {
     }
     readonly property string discRole: tbtn.held && Theme.pressStyle !== "none" ? tbtn.pressRole
                                      : tbtn.hovered ? tbtn.hoverRole : tbtn.role
-    // the disc's glyph ink, a palette name; textOnAccent unless the document names one
+    // the disc's glyph ink, a palette name; unless the document names one, textOnAccent on an
+    // accent face or where the button's scope sets it, else textOnButton
     property string glyphInk: ""
+    readonly property string discInk: !disc ? "" : Theme.chainOf(role).indexOf("accent") >= 0
+                                      || Theme.scoped("textOnAccent", tbtn) !== "textOnAccent" ? "textOnAccent" : "textOnButton"
     property int size: Theme.ctl(28)
     property int glyphSize: Math.round(size * 0.62)
     readonly property bool play: which === "play"
@@ -70,6 +73,8 @@ Item {
         radius: Math.min(width, height) / 2
         visible: tbtn.disc
         role: tbtn.discRole
+        // `motion.face`: the disc fades on a state change
+        FaceFade on color {}
     }
     IconButton {
         id: glyphBtn
@@ -80,7 +85,7 @@ Item {
         // The ink the theme puts on its accent: the palette decides what reads
         // on it, and the players this disc comes from draw a dark glyph on a
         // pale glass face.
-        ink: tbtn.disc ? (tbtn.glyphInk.length > 0 ? tbtn.glyphInk : "textOnAccent")
+        ink: tbtn.disc ? (tbtn.glyphInk.length > 0 ? tbtn.glyphInk : tbtn.discInk)
            : !tbtn.enabled_ ? "controlOff" : (tbtn.hovered ? "controlHover" : "control")
         color: tbtn.disc && tbtn.glyphInk.length > 0 ? Theme.inkColour(ink) : Theme[ink]
         // A disc is already a face. Framing one would put a square button

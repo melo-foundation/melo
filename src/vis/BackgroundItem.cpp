@@ -32,7 +32,7 @@ struct Rng {
         return double((t ^ (t >> 14))) / 4294967296.0;
     }
 };
-// wall clock in AnimationClock's whole ticks: both instances render IDENTICAL
+// wall clock in AnimationClock's whole ticks: both instances render identical
 // frames even when they draw a few ms apart
 double absT() {
     if (auto* c = AnimationClock::instance()) return c->seconds();
@@ -151,7 +151,7 @@ bool BackgroundItem::animated() const {
     return true;
 }
 // Colours as a list (`palette`), set only when the background has a Colours
-// choice; empty means the type draws as it always has.
+// choice; empty means the type draws its own colours.
 QList<QColor> BackgroundItem::paletteColours() const {
     QList<QColor> out;
     for (const QVariant& v : opts_.value(QStringLiteral("palette")).toList()) {
@@ -354,7 +354,7 @@ void BackgroundItem::draw(Sink& s, double w, double h, double T) {
 }
 
 namespace {
-// The old painted item's own strokes and fills, for the reference picture
+// The painted reference's strokes and fills, for the reference picture
 struct PainterSink final : BackgroundItem::Sink {
     QPainter* p;
     explicit PainterSink(QPainter* painter) : p(painter) {}

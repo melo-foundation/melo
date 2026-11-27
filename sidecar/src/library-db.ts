@@ -86,7 +86,7 @@ export class LibraryDb {
   }
 
   /** Everything replaced by data, in its order. The indexes and the search table are built once after
-   *  the rows: kept up row by row, 20,000 tracks took 2.6 s, built after, 0.5 s. */
+   *  the rows: 5x faster at 20,000 tracks than keeping them up row by row. */
   replaceAll(data: LibraryData): void {
     this.tx(() => {
       this.derived(false);

@@ -25,6 +25,7 @@ QtObject {
     property string element: ""           // elements.js, for its settings rows
     property int reachIndex: 0
     property string stateName: ""         // a state node of the kind, "" at rest
+    property string typeStep: ""          // the Type rows' step; "" is the element's own (elements.js typeStepOf)
     // what every overlay outlines besides the hover and the pick: items drawing
     // these roles, inside `outlineScope` when set
     property var outlineRoles: []
@@ -94,6 +95,11 @@ QtObject {
         }
         return null
     }
+    // `it` itself draws a kind (kindItemOf(it) === it, without the climb)
+    function isKind(x) {
+        return (x.inkRole !== undefined && typeof x.ink === "string" && x.ink.length > 0)
+            || (x.borderRole !== undefined && x.r !== undefined && typeof x.role === "string" && x.role.length > 0)
+    }
     function isInk(it) { return it !== null && it.inkRole !== undefined }
     // an element's own box draws nothing: no role
     function roleOf(it) { return it === null ? "" : isInk(it) ? String(it.ink) : typeof it.role === "string" ? it.role : "" }
@@ -119,6 +125,11 @@ QtObject {
     // `edge`: the press was on the surface's border, so its edge leads; `glyph`
     // false: a glyph picked stands for its faceless button
     function pick(it, win, edge, glyph) {
+        te.place(it, win, edge, glyph)
+        te.pickGen++
+    }
+    // the pick's fields, without telling anyone
+    function place(it, win, edge, glyph) {
         te.item = it
         te.window = win
         te.role = te.roleOf(it)
@@ -132,11 +143,37 @@ QtObject {
         te.element = el ? PickJs.ownElement(el) : ""
         te.reachIndex = Reach.ownIndex(te.scopes)
         te.stateName = ""
+        te.typeStep = ""
         te.inGlyph = te.isGlyph(it) && glyph !== false
         if (te.isGlyph(it)) te.glyph = it.name
-        te.pickGen++
     }
     function clear() { pick(null, null) }
+    // A role at an element, drawn there or not, picked as a click on it would be:
+    // the element's item drawing it, else the element itself standing for it.
+    // `part` "edge" leads with its Edge row
+    function pickRole(role, el, win, part) {
+        const by = el ? PickJs.drawing(el, role, [], 1) : []
+        te.place(by.length ? by[0] : el, win, part === "edge")
+        const type = Theme.tree.type[role]
+        te.role = role
+        te.part = type === "ink" ? "ink" : part === "edge" ? "edge" : "face"
+        if (type === "line") { te.surfaceItem = null; te.surfaceRole = "" }
+        else if (type !== "ink") { te.surfaceItem = by.length && te.isSurface(by[0]) ? by[0] : null; te.surfaceRole = role }
+        te.inGlyph = false
+        te.pickGen++
+    }
+    // the row a Find choice shows: its panel scrolls to the item of that objectName and marks it
+    property string reveal: ""
+    property int revealGen: 0
+    function showRow(name) { te.reveal = name; te.revealGen++ }
+    // the row a reveal marks, for a moment
+    property var flashItem: null
+    property Timer flashTimer: Timer { interval: 1500; onTriggered: te.flash(null) }
+    function flash(it) {
+        if (te.flashItem && te.flashItem.flashed !== undefined) te.flashItem.flashed = false
+        te.flashItem = it
+        if (it && it.flashed !== undefined) { it.flashed = true; te.flashTimer.restart() }
+    }
     function isGlyph(it) { return te.isInk(it) && typeof it.name === "string" && Theme.glyphNames.indexOf(it.name) >= 0 }
     // the first shown glyph at or under `it`, depth first; null none
     function glyphIn(it) {

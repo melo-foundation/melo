@@ -14,6 +14,7 @@ Item {
     property int horizontalAlignment: Text.AlignLeft
     property int verticalAlignment: Text.AlignTop
     property real lineHeight: 1.0
+    property int lineHeightMode: Text.ProportionalHeight
     property int wrapMode: Text.NoWrap
     property int maximumLineCount: 1
     property int elide: Text.ElideNone
@@ -42,7 +43,7 @@ Item {
             horizontalAlignment: root.horizontalAlignment
             verticalAlignment: root.verticalAlignment
             lineHeight: root.lineHeight
-            lineHeightMode: Text.ProportionalHeight
+            lineHeightMode: root.lineHeightMode
             wrapMode: root.wrapMode
             maximumLineCount: root.maximumLineCount
             elide: root.elide

@@ -65,7 +65,7 @@ Item {
                 objectName: box.namePrefix + modelData.id
                 label: modelData.label
                 accent: box.centred && modelData.id === box.primary
-                labelColor: accent ? ErrorUi.inkOn(Theme.accent) : "transparent"
+                labelColor: accent ? ErrorUi.mainInk(Theme) : "transparent"
                 pad: box.centred ? 24 : 20
                 fontSize: box.centred ? 12 : 11
                 onClicked: box.triggered(modelData.id)

@@ -26,7 +26,7 @@ Item {
         id: ground
         visible: n.card
         anchors.fill: parent
-        radius: Theme.radiusLg
+        radius: (Theme.radii.card < 0 ? height / 2 : Theme.radii.card)
         role: "card"
         // MediaTile's edge, where the theme names one
         borderRole: Theme.edgeKey("card", ground)

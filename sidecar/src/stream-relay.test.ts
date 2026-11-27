@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach, vi } from "vitest";
 import http from "node:http";
 import type { AddressInfo } from "node:net";
+import { createRequire } from "node:module";
 import { relayUrl, setRelayTuningForTest } from "./stream-relay";
 import { notify } from "./rpc";
 
@@ -77,13 +78,19 @@ async function until(cond: () => boolean, ms = 3000): Promise<void> {
   }
 }
 
+// The relay's fetches keep no connection between requests: a socket afterEach
+// closed must not wait in the pool to fail the next test's request (502 for
+// 504). Closed by the client, not the server: a server close while undici's
+// parser is paused trips its "!this.paused" assertion on Windows.
+const undici = createRequire(createRequire(import.meta.url).resolve("jsdom"))("undici");
+let dispatcherBefore: unknown;
+
 beforeAll(async () => {
   setRelayTuningForTest({ chunk: CHUNK, headersMs: MS, idleMs: MS });
+  dispatcherBefore = undici.getGlobalDispatcher();
+  undici.setGlobalDispatcher(new undici.Agent({ pipelining: 0 }));
   upstream = http.createServer((req, res) => {
     const n = hits++;
-    // no keep-alive: a socket afterEach closed must not wait in the relay's pool
-    // to fail the next test's request (502 for 504)
-    res.setHeader("connection", "close");
     res.on("close", () => upstreamClosed.push(n));
     behave(req, res, n);
   });
@@ -92,6 +99,7 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
+  undici.setGlobalDispatcher(dispatcherBefore);
   upstream.closeAllConnections();
   await new Promise((r) => upstream.close(r));
 });

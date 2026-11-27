@@ -1,7 +1,8 @@
 import { describe, it, expect, beforeAll, beforeEach, afterAll, vi } from "vitest";
 import { chmodSync, existsSync, mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "fs";
-import { tmpdir } from "os";
-import { join } from "path";
+import { tmpdir, userInfo } from "os";
+import { spawnSync } from "child_process";
+import { dirname, join, resolve, sep } from "path";
 import { DatabaseSync } from "node:sqlite";
 
 // A synthetic Firefox profile: youtube.com's own cookies, a container's and an
@@ -13,23 +14,26 @@ vi.mock("./settings", async (orig) => ({ ...(await orig<typeof import("./setting
 import { readFirefoxDirectForTest } from "./guest-cookies";
 import { firefoxRoots } from "./browsers";
 import { cookieArgs } from "./streams";
-import { FIREFOX_JAR, jarFolder } from "./firefox-jar";
+import { FIREFOX_JAR, jarFolder, withFirefoxJar } from "./firefox-jar";
 import { ytdlp } from "./ytdlp";
 import { setEnv } from "./env";
 
 const now = Math.floor(Date.now() / 1000);
 const root = mkdtempSync(join(tmpdir(), "melo-ffjar-test-"));
-const ffRoot = join(root, ".mozilla", "firefox");
-const db = join(ffRoot, "fake.default-release", "cookies.sqlite");
+// Firefox's first folder once HOME, XDG_CONFIG_HOME and APPDATA point into root
+let db = "";
 const log = join(root, "seen");
 // tmpfs, as $XDG_RUNTIME_DIR is; skipped where the machine has none
 const runtime = process.env.XDG_RUNTIME_DIR && existsSync(process.env.XDG_RUNTIME_DIR)
   ? mkdtempSync(join(process.env.XDG_RUNTIME_DIR, "melo-ffjar-test-")) : "";
-const saved = { HOME: process.env.HOME, XDG_CONFIG_HOME: process.env.XDG_CONFIG_HOME, XDG_RUNTIME_DIR: process.env.XDG_RUNTIME_DIR };
+const ENV_KEYS = ["HOME", "XDG_CONFIG_HOME", "XDG_RUNTIME_DIR", "APPDATA", "LOCALAPPDATA"] as const;
+const saved = Object.fromEntries(ENV_KEYS.map((k) => [k, process.env[k]]));
+const win = process.platform === "win32";
 
 function sealed(): void {
   const roots = firefoxRoots();
-  if (!roots.length || roots.some((r) => !r.startsWith(root + "/"))) throw new Error(`real Firefox in reach: ${roots}`);
+  const inside = resolve(root) + sep;
+  if (!roots.length || roots.some((r) => !resolve(r).startsWith(inside))) throw new Error(`real Firefox in reach: ${roots}`);
 }
 
 function writeProfile(visitor: string): void {
@@ -51,9 +55,13 @@ function writeProfile(visitor: string): void {
 beforeAll(() => {
   process.env.HOME = root;
   process.env.XDG_CONFIG_HOME = join(root, ".config");
+  process.env.APPDATA = join(root, "AppData", "Roaming");
+  process.env.LOCALAPPDATA = join(root, "AppData", "Local");
   process.env.MELO_CONFIG_DIR = join(root, "config");
   if (runtime) process.env.XDG_RUNTIME_DIR = runtime;
-  mkdirSync(join(ffRoot, "fake.default-release"), { recursive: true });
+  sealed();
+  db = join(firefoxRoots()[0], "fake.default-release", "cookies.sqlite");
+  mkdirSync(join(firefoxRoots()[0], "fake.default-release"), { recursive: true });
   const fake = join(root, "yt-dlp");
   // the cookie argument, the jar's mode and text; or the browser flag it got
   writeFileSync(fake, `#!/bin/bash
@@ -105,7 +113,7 @@ describe("browser mode's yt-dlp cookies from Firefox", () => {
     expect(readFileSync(log, "utf-8")).toContain("\tsecond");
   });
 
-  it("lets yt-dlp read Firefox where no folder is private and off disk", async () => {
+  it.skipIf(win)("lets yt-dlp read Firefox where no folder is private and off disk", async () => {
     writeProfile("mine");
     // /tmp may be tmpfs; the package folder is on disk
     const disk = mkdtempSync(join(__dirname, "..", ".melo-ffjar-disk-"));
@@ -119,6 +127,30 @@ describe("browser mode's yt-dlp cookies from Firefox", () => {
       rmSync(disk, { recursive: true, force: true });
     }
     expect(jarFolder(process.env, "darwin")).toBeNull();
+  });
+
+  it.runIf(win)("on Windows, writes the jar in a temp folder only the user can open, gone when done", () => {
+    writeProfile("mine");
+    const jar = withFirefoxJar(["--cookies", FIREFOX_JAR, "about:blank"]);
+    try {
+      const path = jar.args[1];
+      expect(path.startsWith(resolve(tmpdir()))).toBe(true);
+      const text = readFileSync(path, "utf-8");
+      expect(text).toContain("\tVISITOR_INFO1_LIVE\tmine");
+      for (const no of ["container", "embed", "bank"]) expect(text).not.toContain(no);
+      // the user's own entry, none inherited, and no other account's but the system's
+      const acl = spawnSync("icacls", [dirname(path)], { encoding: "utf-8" }).stdout;
+      const aces = acl.split(/\r?\n/).map((l) => l.replace(dirname(path), "").trim()).filter((l) => /:\(/.test(l));
+      console.error(`[firefox-jar test] ${aces.join(" | ")}`);
+      const user = userInfo().username.toLowerCase();
+      expect(aces.some((a) => a.toLowerCase().includes(user))).toBe(true);
+      for (const a of aces) {
+        expect(a).not.toContain("(I)");
+        const who = a.slice(0, a.indexOf(":(")).toLowerCase();
+        expect(who.endsWith(user) || who === "nt authority\\system" || who === "builtin\\administrators").toBe(true);
+      }
+    } finally { jar.done(); }
+    expect(existsSync(dirname(jar.args[1]))).toBe(false);
   });
 
   it("falls back to yt-dlp's read with no Firefox store", async () => {

@@ -24,8 +24,8 @@ private slots:
         QCOMPARE(frame({"\n\n  \r\n{}\n\n"}), (QList<QByteArray>{"{}"}));
     }
 
-    // From the fuzzer: an id that is not a whole qint64 converted with a cast,
-    // undefined behaviour for 1e300, and 1.5 answered call 1.
+    // An id that is not a whole qint64 answers no call: a cast of 1e300 is
+    // undefined and 1.5 would truncate to 1.
     void anIdThatIsNotAnIntegerAnswersNoCall_data() {
         QTest::addColumn<QByteArray>("id");
         for (const char* id : {"1.5", "1e300", "-1e300", "9.3e18", "\"1\"", "true", "null", "[1]"})

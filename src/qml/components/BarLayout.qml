@@ -11,9 +11,9 @@ Item {
     property var bar
     signal laidOut()   // a box laid out: what asks where things are may ask again
     function emitLaid() { laidOut() }
-    // READY when every box has laid its children out at least once; ON SCREEN
-    // at the first frame the window swaps after that — Qt's frameSwapped is
-    // the last signal of a rendered frame, so this is "drawn", not a guess
+    // ready: every box has laid its children out at least once; onScreen: the
+    // first frame the window swaps after that (frameSwapped is the last signal
+    // of a rendered frame)
     readonly property bool ready: (alt ? rootAlt : rootMain).ready
     property bool onScreen: false
     // an unexposed window swaps nothing: ready counts as on screen there
@@ -80,7 +80,7 @@ Item {
     // scrubber out.
     Behavior on fade {
         enabled: lay.onScreen && !(lay.bar && lay.bar.quiet === true)
-        NumberAnimation { duration: Theme.motionMove; easing.type: Theme.motionEase }
+        NumberAnimation { duration: Theme.motionMove; easing.type: Theme.motionEase; easing.bezierCurve: Theme.motionBezier }
     }
     // the height of the arrangement drawn: one still building keeps the one going at its own height
     readonly property real docHeight: showsAlt && altDoc && altDoc.height !== undefined ? altDoc.height : (doc.height || 77)

@@ -42,7 +42,7 @@ Column {
         // and below it as the window widens. One height for every kind: the kind is known
         // only once the page loads, and the shelves under it hold their places.
         height: Math.round(Math.max(Theme.sp(110), Math.min(Theme.sp(440), width / 5)))
-        radius: Theme.radiusLg
+        radius: Theme.radii.large
         shimmer: head.loading
         loading: head.loading
         needed: bannerImg.status !== Image.Ready
@@ -125,7 +125,7 @@ Column {
                     ink: "text"
                     loading: head.loading && head.hdr.name.length === 0
                     placeholderWidth: Theme.sp(220); barHeight: 22
-                    font { pixelSize: Theme.fs(26); weight: Theme.weightBold; family: Theme.fontFamily }
+                    step: Theme.typeOn ? "heading@26" : ""; font { pixelSize: Theme.fs(26, "heading"); weight: Theme.fw(Theme.weightBold, "heading@26"); family: Theme.fontFamily }
                 }
                 Surface {
                     objectName: "verifiedBadge"
@@ -258,7 +258,7 @@ Column {
                     enabled: head.canSubscribe
                     onClicked: head.subscribe()
                 }
-                PushButton { readonly property string themeScope: "channel.play"; objectName: "playBtn"; label: "Play"; enabled: head.playable > 0; onClicked: head.play() }
+                PushButton { readonly property string themeScope: "channel.play"; objectName: "playBtn"; intent: "pageAction"; label: "Play"; enabled: head.playable > 0; onClicked: head.play() }
                 PushButton { readonly property string themeScope: "channel.shuffle"; label: "Shuffle"; enabled: head.playable > 1; onClicked: head.shuffle() }
                 PushButton { readonly property string themeScope: "channel.radio"; label: "Radio"; enabled: head.playable > 0; onClicked: head.radio() }
                 PushButton {

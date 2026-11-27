@@ -5,6 +5,7 @@
 
 #include <QJsonArray>
 #include <QJsonValue>
+#include <algorithm>
 #include <cmath>
 #include <functional>
 
@@ -13,7 +14,7 @@ namespace {
 
 using Lookup = std::function<QJsonObject(const QString&)>;
 
-// spec §13: a retired built-in as Modern's colour preset, transparency preset and Mode
+// A retired built-in as Modern's colour preset, transparency preset and Mode
 struct Row { const char* id; const char* colours; const char* transparency; const char* mode; };
 const Row kRows[] = {
     {"system", "system", "solid", "auto"},
@@ -434,7 +435,19 @@ MigrationResult migrateToPresets(const QVariantMap& ui, const QList<QJsonObject>
                 a = (1 - map.value(QStringLiteral("window")).toDouble(1)) / (1 - level);
                 if (a < 0 || a > 2) continue;
             }
-            if (!sameMap(ThemePresets::drawnTransparency(QJsonObject{{"opacity", po}}, a, true).opacity, filled(po, modernRoles))) continue;
+            // the old Solid: its six content surfaces at 0.65 (opacityJson(0.65)), which today's
+            // Solid draws whole, with the roles filled from them; any other 0.65 is an edit.
+            // A whole role the preset does not name draws as its parent
+            const QJsonObject drawn = ThemePresets::drawnTransparency(QJsonObject{{"opacity", po}}, a, true).opacity;
+            QJsonObject mine = filled(po, modernRoles);
+            static const QStringList content{"player", "card", "button", "hover", "selected", "scrollbar"};
+            const auto at65 = [&](const QString& k) { return std::abs(mine.value(k).toDouble(-1) - 0.65) < 1e-9; };
+            if (pid == QLatin1String("solid") && std::all_of(content.begin(), content.end(), at65))
+                for (const QString& k : mine.keys()) {
+                    if (at65(k) && (content.contains(k) || !oldMap.contains(k))) mine[k] = 1.0;
+                    if (!drawn.contains(k) && mine.value(k).toDouble() == 1.0) mine.remove(k);
+                }
+            if (!sameMap(drawn, mine)) continue;
             const bool agrees = p.value(blurKey).toBool() == blurWas
                                 && ThemeFormat::menuBlurValue(p.value(QStringLiteral("menuBlur"))).toBool() == menuWas;
             if (pick.isEmpty() || (agrees && !agreed)) { pick = pid; amount = a; agreed = agrees; }

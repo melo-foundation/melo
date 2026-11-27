@@ -110,12 +110,10 @@ MeloWindow {
             id: head
             width: parent.width
             spacing: Theme.gap(8)
-            Surface {
+            InputField {
+                textInput: searchField
                 width: parent.width; height: Theme.ctl(28)
-                radius: Theme.radiusMd
-                role: searchField.activeFocus ? "inputFocus" : "input"
-                borderWidth: 1
-                borderRole: searchField.activeFocus ? "borderStrong" : "border"
+                radius: Theme.radii.medium
                 Icon { x: Theme.gap(8); anchors.verticalCenter: parent.verticalCenter; name: "search"; size: Theme.glyph(13); ink: "textFaint" }
                 TextInput {
                     id: searchField
@@ -206,7 +204,7 @@ MeloWindow {
             anchors.centerIn: parent
             width: Math.min(parent.width - Theme.gap(20), Theme.sp(320))
             height: takeCol.implicitHeight + Theme.gap(24)
-            radius: Theme.radiusLg
+            radius: Theme.radii.large
             role: "dialog"
             borderRole: "border"; borderWidth: 1
             readonly property var labels: AppearanceDraft.partLabels

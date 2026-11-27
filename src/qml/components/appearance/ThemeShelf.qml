@@ -41,7 +41,7 @@ Item {
     // short of a row, built-ins top it up; the same themes keep their places
     readonly property var shown: {
         const dep = shelf.prefsGen
-        // plain copies: the list's entries re-read the live list, so steady() saw a rename as no change
+        // plain copies: the list's entries re-read the live list, so steady() would miss a rename
         const all = typeof ThemeBackend !== "undefined"
                   ? ThemeBackend.themes.map(t => ({ id: t.id, name: t.name, builtIn: t.builtIn })) : []
         const base = Prefs.shelf(all, shelf.currentId, typeof Settings !== "undefined" ? Settings : null).slice(0, shelf.cols)

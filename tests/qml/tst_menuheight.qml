@@ -21,7 +21,7 @@ Item {
     TestCase {
         name: "MenuHeight"
         when: windowShown
-        function cleanup() { dm.close() }
+        function cleanup() { dm.close(); delete Theme.ts.menuRowHeight; Theme.tsChanged() }
 
         readonly property real insets: Theme.inset("menu", "top") + Theme.inset("menu", "bottom")
         function flick() { return findChild(dm.contentItem, "menuFlick") }
@@ -42,6 +42,22 @@ Item {
             const f = flick()
             return Math.abs(f.height - Math.min(dm.maxH, dm.listH)) < 0.5 && Math.abs(f.contentHeight - dm.listH) < 0.5
                 && rowsOf().length === dm.actions.length
+        }
+
+        // menuRowHeight sets every entry's height; unset, each menu keeps its own
+        function test_the_theme_sets_the_row_height() {
+            compare(dm.rowH, 28)
+            Theme.ts.menuRowHeight = 32; Theme.tsChanged()
+            compare(dm.rowH, 32)
+            dm.openAt(root.Window.window, 0, 40, root.rows(5, 2), null)
+            compare(dm.height, 5 * 32 + insets)
+            tryVerify(() => rowsOf().length === 5, 1000)
+            for (const r of rowsOf()) compare(r.height, 32)
+            dm.close()
+            Theme.ts.menuRowHeight = 10; Theme.tsChanged()
+            compare(dm.rowH, 20, "no shorter than 20")
+            Theme.ts.menuRowHeight = 60; Theme.tsChanged()
+            compare(dm.rowH, 48, "no taller than 48")
         }
 
         function test_a_short_list_is_as_tall_as_its_rows() {

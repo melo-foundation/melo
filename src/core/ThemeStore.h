@@ -37,6 +37,8 @@ class ThemeStore : public QObject {
     // the settings as authored, before Amount, Transparency effects and Blur:
     // what an editor reads to write a value back
     Q_PROPERTY(QVariantMap authoredSettings READ authoredSettings NOTIFY settingsChanged)
+    // the look keys the worn theme or a ui override sets, each true; the rest are defaults
+    Q_PROPERTY(QVariantMap ownSettingKeys READ ownSettingKeys NOTIFY settingsChanged)
     Q_PROPERTY(QString activeId READ activeId NOTIFY themeChanged)
     Q_PROPERTY(QString activeName READ activeName NOTIFY themeChanged)
     Q_PROPERTY(bool activeBuiltIn READ activeBuiltIn NOTIFY themeChanged)
@@ -112,6 +114,7 @@ public:
     // before advanced entries, so a map an editor copies and writes back carries
     // no advanced value as an edit; while recording, what the recording writes over
     QVariantMap authoredSettings() const { return recordAdvanced_ ? mergedSettings_ : authoredBase_; }
+    QVariantMap ownSettingKeys() const { return ownKeys_; }
     Q_INVOKABLE QVariant authoredSetting(const QString& key) const { return authoredSettings().value(key); }
     QString activeId() const { return activeId_; }
     QString activeName() const;
@@ -241,8 +244,16 @@ public:
     // machine opening it may not have. Qt substitutes silently, which is the
     // worst of the options: the theme looks wrong and never says so.
     Q_INVOKABLE bool hasFont(const QString& family) const;
-    // the family if it is here, otherwise the one melo ships
-    Q_INVOKABLE QString resolveFont(const QString& family) const;
+    // the first family of the list that is here (`monospace`: the system fixed
+    // font), otherwise the one melo ships
+    // load false: name it without registering a bundled family
+    Q_INVOKABLE QString resolveFont(const QString& family, bool load = true) const;
+    // loads the bundled family the worn theme names; before any window, so none re-lays out
+    void loadWornFont() const;
+    // loads the bundled family theme `id` (or a "variant:<kind>:<preset>") names: before a pick
+    Q_INVOKABLE void prefetchFont(const QString& id) const;
+    // every family the system draws plus the bundled ones, sorted
+    Q_INVOKABLE QStringList fontFamilies() const;
     // live appearance edit (writes ui.<key>, applies immediately)
     Q_INVOKABLE void setThemeSetting(const QString& key, const QVariant& value);
     // palette edit, an override in ui.paletteOverrides until Save as theme:
@@ -407,7 +418,9 @@ public:
     Q_INVOKABLE QVariantMap themeResolved(const QString& id) const;
     // as themeResolved, without unsaved edits: what a preview tile draws
     QVariantMap themeSaved(const QString& id) const;
-    // what the picker sorts a theme by: themeResolved's palette.window and settings.opacity.window
+    // the look keys themeSaved(id)'s theme or style sets itself, each true (ownSettingKeys of a tile)
+    QVariantMap savedOwnKeys(const QString& id) const;
+    // what the picker sorts a theme by: themeResolved's palette.window, settings.opacity.window, cornerStyle and windowRadius
     Q_INVOKABLE QVariantMap themeLook(const QString& id) const;
     QVariantMap resolvedLook(const QString& id) const;   // themeLook worked out, for the shipped table's test
     // the pictures wearing `id` draws, each once: [{src, size, url}], size "fill" (a layer at
@@ -481,6 +494,9 @@ public:
     static QMap<QString, QStringList> keysOfParts();
 
 signals:
+    // just before the settings or the palette move: what changes now is an apply,
+    // not a state (Theme.picking)
+    void applying();
     // the keys whose value changed, just before paletteChanged; `all` when keys
     // came or went: every reader then runs once
     void paletteMoved(const QStringList& keys, bool all);
@@ -659,7 +675,7 @@ private:
     void countPlaces() const;
     QJsonObject findTheme(const QString& id) const;
     // A theme in the list. Its document is read from its file when asked for:
-    // all of them held were 7.7 MB with the user's 82 themes.
+    // holding every document costs 7.7 MB at 82 themes.
     struct ListedTheme {
         QString id, name, path;   // path: a built-in's folder, a user theme's file
         bool builtIn = false;
@@ -701,7 +717,7 @@ private:
     // a built-in's settings, by its revision: builtInMatching reads all five per part
     mutable QHash<QString, QPair<quint64, QJsonObject>> builtInSettings_;
     void loadUserThemes();
-    // spec §13: an older melo's settings and theme files as Modern with presets;
+    // An older melo's settings and theme files as Modern with presets;
     // false, and nothing applied, when a theme file could not be written
     bool migrateModel();
     bool migrationFailed_ = false;   // tried once this run; the next start tries again
@@ -735,6 +751,7 @@ private:
     QJsonObject findPreset(const QString& kind, const QString& id) const;
     QJsonObject currentBody(const QString& kind) const;
     mutable QSet<QString> fontFamilies_;   // enumerating them is not cheap
+    mutable QSet<QString> fontPrefetched_; // ids prefetchFont has done
     QJsonObject defaults_;            // defaultSettingsJson()
     QList<ListedTheme> builtIns_;
     // themes() as last built: 13 QML readers each took a deep copy (+32 MB after Settings)
@@ -753,6 +770,7 @@ private:
     QJsonArray shownTints_;   // the tints resolvedPalette_ was drawn with, a preview's included
     bool paletteQueued_ = false;   // an apply is already on the event loop
     QVariantMap mergedSettings_;      // defaults <- theme.settings <- ui.*
+    QVariantMap ownKeys_;             // the keys of mergedSettings_ not from defaults
     QVariantMap authoredBase_;        // the same over the worn theme before advanced entries
     // Pictures under the All colours shift or following a colour: what QML
     // reads is the drawn palette and the settings with each picture swapped

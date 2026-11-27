@@ -1,7 +1,7 @@
 .pragma library
 // A glyph's pixel-grid snapping, shared by every Glyph: each result is kept by what it
-// was made from, so a theme switch re-reads the glyphs it has drawn before (gel: 906
-// glyphs, 177 ms a switch). Results are shared and read only.
+// was made from, so a theme switch re-reads the glyphs it has drawn before (177 ms a
+// switch on Gel). Results are shared and read only.
 
 var memo = new Map()
 function kept(key, make) {

@@ -10,23 +10,79 @@ var tabStyles = [ { value: "filled", label: "Filled" }, { value: "pill", label: 
                   { value: "underline", label: "Underline" }, { value: "segment", label: "Segment" },
                   { value: "button", label: "Button" } ]
 var iconStyles = [ { value: "bare", label: "Bare" }, { value: "button", label: "Button" } ]
+var keyStyles = iconStyles.concat([ { value: "text", label: "Text" } ])
+var separators = [ { value: "none", label: "None" }, { value: "|", label: "|" }, { value: "/", label: "/" } ]
+var activeWeights = [ { value: "0", label: "Medium" }, { value: "400", label: "Normal" },
+                      { value: "600", label: "Semibold" }, { value: "700", label: "Bold" } ]
 var knobShapes = [ { value: "round", label: "Round" }, { value: "square", label: "Square" } ]
 var volumeShapes = [ { value: "", label: "Slider" }, { value: "round", label: "Round" }, { value: "square", label: "Square" } ]
 var backKinds = [ { value: "surface", label: "Surface" }, { value: "none", label: "None" },
                   { value: "floating", label: "Floating" } ]
+// radii.<kind>: a class, a pill, or Fixed px (the row after it)
+var radiusOptions = [ { value: "", label: "Default" }, { value: "small", label: "Small" }, { value: "medium", label: "Medium" },
+                      { value: "large", label: "Large" }, { value: "full", label: "Full" }, { value: "fixed", label: "Fixed" } ]
+function radiusRows(kind, l) {
+    return [ { k: "radii", path: [kind], l: l, kind: "select", options: radiusOptions, fixedLabel: "Fixed" },
+             { k: "radii", path: [kind], l: l + " px", kind: "slider", from: 0, to: 32, step: 1, fixed: true } ]
+}
+var weights = [ { value: "100", label: "100" }, { value: "200", label: "200" }, { value: "300", label: "Light" },
+                { value: "400", label: "Normal" }, { value: "500", label: "Medium" }, { value: "600", label: "Semibold" },
+                { value: "700", label: "Bold" }, { value: "800", label: "800" }, { value: "900", label: "Black" } ]
+// typeRamp: the step the Type rows edit, and its fields
+var typeSteps = [ { value: "caption", label: "Caption" }, { value: "small", label: "Small" }, { value: "body", label: "Body" },
+                  { value: "bodyLarge", label: "Body large" }, { value: "subtitle", label: "Subtitle" },
+                  { value: "title", label: "Title" }, { value: "display", label: "Display" },
+                  { value: "label", label: "Label" }, { value: "cardTitle", label: "Card title" },
+                  { value: "cardMeta", label: "Card subtitle" }, { value: "rowTitle", label: "Row title" },
+                  { value: "rowMeta", label: "Row subtitle" }, { value: "heading", label: "Heading" },
+                  { value: "npTitle", label: "Now playing title" }, { value: "npArtist", label: "Now playing artist" },
+                  { value: "barTitle", label: "Bar title" }, { value: "barArtist", label: "Bar artist" },
+                  { value: "settingsLabel", label: "Settings label" }, { value: "pageTitle", label: "Page title" },
+                  { value: "shelfTitle", label: "Shelf title" }, { value: "barTime", label: "Bar time" },
+                  { value: "windowTitle", label: "Window title" }, { value: "placeholder", label: "Placeholder" } ]
+var TYPE_STEP_OF = { card: "cardTitle", listRow: "rowTitle", playerBar: "barTitle", pageHeader: "heading", settingsRow: "settingsLabel" }
+function typeStepOf(element) { return TYPE_STEP_OF[element] !== undefined ? TYPE_STEP_OF[element] : "body" }
+var TYPE_ROWS = [
+    { k: "typeRamp", l: "Type", kind: "local", options: typeSteps },
+    { k: "typeRamp", path: ["$step", "size"], l: "Type size", kind: "slider", from: 6, to: 120, step: 1 },
+    { k: "typeRamp", path: ["$step", "line"], l: "Line height", kind: "slider", from: 0, to: 160, step: 1 },
+    { k: "typeRamp", path: ["$step", "weight"], l: "Type weight", kind: "select", number: true,
+      options: [ { value: "", label: "Default" } ].concat(weights) },
+    { k: "typeRamp", path: ["$step", "tracking"], l: "Tracking", kind: "slider", from: -2, to: 4, step: 0.1 },
+    { k: "typeRamp", path: ["$step", "case"], l: "Case", kind: "select", options: [
+        { value: "", label: "Default" }, { value: "none", label: "None" }, { value: "upper", label: "Upper" },
+        { value: "smallcaps", label: "Small caps" } ] } ]
+var curves = [ { value: "", label: "Default" }, { value: "outCubic", label: "Out cubic" }, { value: "outQuad", label: "Out quad" },
+               { value: "inOutQuad", label: "In out quad" }, { value: "inOutCubic", label: "In out cubic" },
+               { value: "outBack", label: "Out back" }, { value: "linear", label: "Linear" } ]
+var MOTION_ROWS = [
+    { k: "motion", path: ["fast"], l: "Hover time", kind: "slider", from: 0, to: 1000, step: 10, def: 120 },
+    { k: "motion", path: ["move"], l: "Move time", kind: "slider", from: 0, to: 1000, step: 10, def: 180 },
+    { k: "motion", path: ["swap"], l: "Swap time", kind: "slider", from: 0, to: 1000, step: 10, def: 300 },
+    { k: "motion", path: ["toggle"], l: "Switch time", kind: "slider", from: 0, to: 1000, step: 10, def: 100 },
+    { k: "motion", path: ["face"], l: "Face fade", kind: "slider", from: 0, to: 1000, step: 10, def: 0 },
+    { k: "motion", path: ["curve"], l: "Curve", kind: "select", options: curves, custom: "Custom" },
+    { k: "motion", path: ["faceCurve"], l: "Face curve", kind: "select", options: curves, custom: "Custom" } ]
+
 var opacityModes = [ { value: "opaque", label: "Opaque" }, { value: "master", label: "Master" },
                      { value: "custom", label: "Custom" } ]
 
 var ELEMENTS = [
     { id: "theme", label: "Whole theme", parent: "", roles: [], keys: [
         { k: "font", l: "Font", kind: "font" },
-        { k: "fontWeight", l: "Font weight", kind: "select", number: true, options: [
-            { value: "300", label: "Light" }, { value: "400", label: "Normal" },
-            { value: "500", label: "Medium" }, { value: "600", label: "Semibold" } ] },
+        { k: "fontWeight", l: "Font weight", kind: "select", number: true, options: weights },
         { k: "cornerStyle", l: "Corners", kind: "select", options: [
             { value: "rounded", label: "Rounded" }, { value: "squared", label: "Squared" } ] },
         { k: "windowRadius", l: "Corner radius", kind: "slider", from: 0, to: 24, step: 1 },
-        { k: "blur", l: "Blur", kind: "toggle" } ] },
+        { k: "radii", path: ["small"], l: "Small corners", kind: "slider", from: 0, to: 32, step: 1, def: 2 },
+        { k: "radii", path: ["medium"], l: "Medium corners", kind: "slider", from: 0, to: 32, step: 1, def: 4 },
+        { k: "radii", path: ["large"], l: "Large corners", kind: "slider", from: 0, to: 32, step: 1, def: 8 },
+        { k: "blur", l: "Blur", kind: "toggle" },
+        { k: "focusRingWidth", l: "Focus ring width", kind: "slider", from: 1, to: 4, step: 1, def: 2 },
+        { k: "focusRingOffset", l: "Focus ring gap", kind: "slider", from: -4, to: 6, step: 1, def: 1 },
+        { k: "tabularFigures", l: "Tabular figures", kind: "toggle" },
+        { k: "opacityInherit", l: "Opacity inherits", kind: "toggle" },
+        { k: "edgeMerge", l: "Merged edges", kind: "toggle" } ].concat(TYPE_ROWS, MOTION_ROWS) },
 
     { id: "window", label: "Window", parent: "theme",
       roles: [ { r: "window", l: "Ground" }, { r: "page", l: "Page" }, { r: "border", l: "Border" },
@@ -38,7 +94,21 @@ var ELEMENTS = [
               { k: "pageCorners", l: "Page corners", kind: "select", options: [
                   { value: "none", label: "Square" }, { value: "bottom", label: "Bottom" },
                   { value: "all", label: "All" } ] },
-              { k: "insets", sub: "page", l: "Page inset", kind: "inset" } ] },
+              { k: "insets", sub: "page", l: "Page inset", kind: "inset" },
+              { k: "windowBorderFit", l: "Border fit", kind: "select", options: [
+                  { value: "window", label: "Window" }, { value: "parts", label: "Parts" } ] },
+              { k: "borderSides", l: "Side widths", kind: "toggle" },
+              { k: "borderLeft", l: "Left width", kind: "slider", from: 0, to: 32, step: 1 },
+              { k: "borderTop", l: "Top width", kind: "slider", from: 0, to: 32, step: 1 },
+              { k: "borderRight", l: "Right width", kind: "slider", from: 0, to: 32, step: 1 },
+              { k: "borderBottom", l: "Bottom width", kind: "slider", from: 0, to: 32, step: 1 },
+              { k: "borderOuterWidth", l: "Outer line", kind: "slider", from: 0, to: 16, step: 1, def: 0 },
+              { k: "borderInnerWidth", l: "Inner line", kind: "slider", from: 0, to: 16, step: 1, def: 0 },
+              { k: "borderSoftOuter", l: "Soft outside", kind: "slider", from: 0, to: 32, step: 1, def: 0 },
+              { k: "borderSoftInner", l: "Soft inside", kind: "slider", from: 0, to: 32, step: 1, def: 0 },
+              { k: "borderSoftBands", l: "Soft between bands", kind: "slider", from: 0, to: 32, step: 1, def: 0 },
+              { k: "borderSoftCurve", l: "Soft curve", kind: "select", options: [
+                  { value: "linear", label: "Linear" }, { value: "smooth", label: "Smooth" }, { value: "glow", label: "Glow" } ] } ] },
 
     { id: "titleBar", label: "Title bar", parent: "window",
       roles: [ { r: "title", l: "Face" }, { r: "textOnTitle", l: "Text" }, { r: "titleGlyph", l: "Buttons" },
@@ -46,13 +116,19 @@ var ELEMENTS = [
                { r: "titleButtonHover", l: "Button face hover" }, { r: "close", l: "Close" },
                { r: "closeHover", l: "Close hover" }, { r: "closeFace", l: "Close face" },
                { r: "closeFaceHover", l: "Close face hover" } ],
-      keys: [ { k: "titleButtons", l: "Buttons", kind: "select", options: iconStyles },
+      keys: [ { k: "titleButtons", l: "Buttons", kind: "select", options: keyStyles },
+              { k: "windowButtons", l: "Window buttons", kind: "select", options: keyStyles },
+              { k: "windowButtonWords", path: ["minimize"], l: "Minimise word", kind: "word", placeholder: "minimise" },
+              { k: "windowButtonWords", path: ["maximize"], l: "Maximise word", kind: "word", placeholder: "maximise" },
+              { k: "windowButtonWords", path: ["restore"], l: "Restore word", kind: "word", placeholder: "restore" },
+              { k: "windowButtonWords", path: ["close"], l: "Close word", kind: "word", placeholder: "close" },
               { k: "titleButtonSize", l: "Button size", kind: "slider", from: 0, to: 44, step: 1 },
               { k: "titleFontSize", l: "Title size", kind: "slider", from: 9, to: 20, step: 1 },
-              { k: "titleFontWeight", l: "Title weight", kind: "select", number: true, options: [
-                  { value: "0", label: "Medium" }, { value: "400", label: "Normal" },
-                  { value: "600", label: "Semibold" }, { value: "700", label: "Bold" } ] },
+              { k: "titleFontWeight", l: "Title weight", kind: "select", number: true,
+                options: [ { value: "0", label: "Default" } ].concat(weights) },
               { k: "borderTitle", l: "In the border", kind: "toggle" },
+              { k: "borderTitleRim", l: "Rim in the border", kind: "slider", from: 0, to: 16, step: 1, def: 0 },
+              { k: "borderTitleFade", l: "Fade in the border", kind: "toggle" },
               { k: "lockStyle", l: "Lock", kind: "select", options: [
                   { value: "glyph", label: "Glyph" }, { value: "button", label: "Title button" },
                   { value: "pill", label: "Pill" }, { value: "tab", label: "Tab" } ] },
@@ -76,66 +152,101 @@ var ELEMENTS = [
     { id: "viewTabs", label: "View tabs", parent: "header",
       roles: [ { r: "chrome", l: "Track" }, { r: "tabFace", l: "Face" }, { r: "tabFaceHover", l: "Face hover" },
                { r: "tabFaceActive", l: "Active" }, { r: "textOnActive", l: "Active text" },
-               { r: "tabLine", l: "Underline" }, { r: "text", l: "Text" } ],
+               { r: "tabLine", l: "Underline" }, { r: "segmentActive", l: "Segment" }, { r: "text", l: "Text" } ],
       keys: [ { k: "viewTabs", l: "Style", kind: "select", options: tabStyles },
               { k: "tabGap", l: "Gap", kind: "slider", from: 0, to: 16, step: 1 },
+              { k: "tabSeparator", l: "Separator", kind: "select", options: separators },
+              { k: "tabPad", path: ["left"], sides: ["left", "right"], l: "Label padding left", kind: "slider", from: -1, to: 32, step: 1, def: -1 },
+              { k: "tabPad", path: ["right"], sides: ["left", "right"], l: "Label padding right", kind: "slider", from: -1, to: 32, step: 1, def: -1 },
+              { k: "tabActiveWeight", l: "Chosen weight", kind: "select", number: true, options: activeWeights },
               { k: "tabHeight", l: "Height", kind: "slider", from: 16, to: 40, step: 1 },
               { k: "tabTrackPad", l: "Track padding", kind: "slider", from: 0, to: 12, step: 1 },
-              { k: "insets", sub: "tabs", l: "Inset", kind: "inset" } ] },
+              { k: "tabLineHeight", l: "Underline height", kind: "slider", from: 1, to: 6, step: 1, def: 2 },
+              { k: "tabLineInset", l: "Underline inset", kind: "slider", from: 0, to: 24, step: 1, def: 0 },
+              { k: "tabLineRadius", l: "Underline corners", kind: "slider", from: 0, to: 3, step: 1, def: 0 },
+              { k: "insets", sub: "tabs", l: "Inset", kind: "inset" } ].concat(radiusRows("tab", "Corners")) },
 
     { id: "pageHeader", label: "Page header", parent: "window",
       roles: [ { r: "text", l: "Title" }, { r: "textDim", l: "Subtitle" }, { r: "highlight", l: "Highlight" } ],
-      keys: [ { k: "insets", sub: "pageHeader", l: "Inset", kind: "inset" } ] },
+      keys: [ { k: "insets", sub: "pageHeader", l: "Inset", kind: "inset" },
+              { k: "pageHeaderHeight", l: "Tool row height", kind: "slider", from: 20, to: 80, step: 1, def: 40 },
+              { k: "homeTitle", l: "Home title", kind: "toggle" },
+              { k: "pageHeaderRule", l: "Rule", kind: "slider", from: 0, to: 8, step: 1, def: 0 },
+              { k: "headingRule", l: "Heading rule", kind: "slider", from: 0, to: 4, step: 1, def: 0 } ].concat(TYPE_ROWS) },
 
     { id: "chips", label: "Chips", parent: "pageHeader",
-      roles: [ { r: "button", l: "Face" }, { r: "buttonActive", l: "Active" }, { r: "textOnActive", l: "Active text" } ],
-      keys: [ { k: "chips", l: "Style", kind: "select", options: tabStyles } ] },
+      roles: [ { r: "button", l: "Face" }, { r: "buttonActive", l: "Active" }, { r: "textOnActive", l: "Active text" },
+               { r: "segmentActive", l: "Segment" } ],
+      keys: [ { k: "chips", l: "Style", kind: "select", options: tabStyles },
+              { k: "chipSeparator", l: "Separator", kind: "select", options: separators },
+              { k: "tabPad", path: ["left"], sides: ["left", "right"], l: "Label padding left", kind: "slider", from: -1, to: 32, step: 1, def: -1 },
+              { k: "tabPad", path: ["right"], sides: ["left", "right"], l: "Label padding right", kind: "slider", from: -1, to: 32, step: 1, def: -1 } ].concat(radiusRows("chip", "Corners")) },
 
     { id: "card", label: "Card", parent: "window",
-      roles: [ { r: "card", l: "Face" }, { r: "cardHover", l: "Face hover" }, { r: "cardSelected", l: "Playing face" },
+      roles: [ { r: "card", l: "Face" }, { r: "cardHover", l: "Face hover" }, { r: "cardPress", l: "Face press" }, { r: "cardSelected", l: "Playing face" }, { r: "cardSelectedHover", l: "Playing face hover" },
                { r: "border", l: "Border" },
                { r: "text", l: "Title" }, { r: "textDim", l: "Subtitle" }, { r: "textOnSelected", l: "Playing title" },
                { r: "textDimOnSelected", l: "Playing subtitle" }, { r: "textOverArt", l: "Text over art" },
-               { r: "skeleton", l: "Loading" } ],
+               { r: "skeleton", l: "Loading" }, { r: "cardArt", l: "Art frame", part: "edge" },
+               { r: "badge", l: "Duration badge" }, { r: "badgeInk", l: "Duration badge text" },
+               { r: "mark", l: "Mark" }, { r: "markInk", l: "Mark text" }, { r: "newDot", l: "New upload dot" } ],
       keys: [ { k: "cardArtCorners", l: "Art corners", kind: "select", options: [
                   { value: "auto", label: "Auto" }, { value: "square", label: "Square" }, { value: "round", label: "Round" } ] },
               { k: "insets", sub: "cardArt", l: "Art inset", kind: "inset" },
               { k: "insets", sub: "cardText", l: "Text inset", kind: "inset" },
+              { k: "cardGap", l: "Gap", kind: "slider", from: -1, to: 32, step: 1, def: -1 },
+              { k: "artTone", l: "Art", kind: "select", options: [
+                  { value: "colour", label: "Colour" }, { value: "grey", label: "Grey" } ] },
+              { k: "badgePlace", l: "Badge place", kind: "select", options: [
+                  { value: "right", label: "Right" }, { value: "left", label: "Left" } ] },
               { k: "skeletonStyle", l: "Loading", kind: "select", options: [
-                  { value: "shimmer", label: "Shimmer" }, { value: "pulse", label: "Pulse" }, { value: "still", label: "Still" } ] } ] },
+                  { value: "shimmer", label: "Shimmer" }, { value: "pulse", label: "Pulse" }, { value: "still", label: "Still" } ] } ]
+            .concat(radiusRows("card", "Corners"), radiusRows("badge", "Badge corners"), TYPE_ROWS) },
 
     { id: "listRow", label: "List row", parent: "window",
-      roles: [ { r: "row", l: "Face" }, { r: "rowAlt", l: "Alternate face" }, { r: "hover", l: "Hover" }, { r: "selected", l: "Selected" }, { r: "textOnSelected", l: "Selected text" }, { r: "textDimOnSelected", l: "Selected subtitle" },
+      roles: [ { r: "row", l: "Face" }, { r: "rowAlt", l: "Alternate face" }, { r: "hover", l: "Hover" }, { r: "hoverPress", l: "Hover press" }, { r: "selected", l: "Selected" }, { r: "selectedHover", l: "Selected hover" }, { r: "textOnSelected", l: "Selected text" }, { r: "textDimOnSelected", l: "Selected subtitle" },
                { r: "text", l: "Title" }, { r: "textDim", l: "Subtitle" }, { r: "highlight", l: "Highlight" } ],
       keys: [ { k: "insets", sub: "row", l: "Inset", kind: "inset" },
               { k: "rowEdge", l: "Edge sides", kind: "select", options: [
                   { value: "bottom", label: "Bottom" }, { value: "top", label: "Top" },
                   { value: "both", label: "Both" }, { value: "box", label: "Box" } ] },
-              { k: "rowEdgeWidth", l: "Edge width", kind: "slider", from: 1, to: 8, step: 1 } ] },
+              { k: "rowEdgeWidth", l: "Side width", kind: "slider", from: 1, to: 8, step: 1 },
+              { k: "selectedWeight", l: "Playing weight", kind: "select", options: [
+                  { value: "", label: "Default" }, { value: "regular", label: "Regular" },
+                  { value: "medium", label: "Medium" }, { value: "bold", label: "Bold" } ] } ]
+            .concat(radiusRows("row", "Corners"), TYPE_ROWS) },
 
     { id: "button", label: "Button", parent: "window",
       roles: [ { r: "button", l: "Face" }, { r: "buttonHover", l: "Hover" }, { r: "buttonPress", l: "Press" },
-               { r: "buttonActive", l: "Active" }, { r: "buttonDisabled", l: "Disabled" }, { r: "buttonFocus", l: "Focus" }, { r: "border", l: "Border" }, { r: "borderStrong", l: "Border hover" },
+               { r: "buttonActive", l: "Active" }, { r: "buttonActiveHover", l: "Active hover" }, { r: "buttonDisabled", l: "Disabled" }, { r: "buttonFocus", l: "Focus" }, { r: "border", l: "Border" }, { r: "borderStrong", l: "Border hover" },
                { r: "textOnButton", l: "Text" }, { r: "textDimOnButton", l: "Subtitle" },
                { r: "primaryFace", l: "Primary" }, { r: "primaryFaceHover", l: "Primary hover" },
-               { r: "primaryFacePress", l: "Primary press" }, { r: "textOnPrimary", l: "Primary text" },
+               { r: "primaryFacePress", l: "Primary press" }, { r: "primaryFaceFocus", l: "Primary focus" }, { r: "textOnPrimary", l: "Primary text" },
                { r: "iconFace", l: "Icon toggle" }, { r: "iconFaceHover", l: "Icon toggle hover" },
                { r: "iconFacePress", l: "Icon toggle press" }, { r: "iconFaceActive", l: "Icon toggle on" },
+               { r: "iconFaceActiveHover", l: "Icon toggle on hover" }, { r: "iconFaceActivePress", l: "Icon toggle on press" },
                { r: "roundFace", l: "Round" }, { r: "roundFaceHover", l: "Round hover" },
-               { r: "roundFacePress", l: "Round press" }, { r: "roundFaceDisabled", l: "Round disabled" } ],
+               { r: "roundFacePress", l: "Round press" }, { r: "roundFaceDisabled", l: "Round disabled" }, { r: "roundFaceFocus", l: "Round focus" } ],
       keys: [ { k: "buttonHeight", l: "Height", kind: "slider", from: 16, to: 40, step: 1 },
               { k: "iconButtonSize", l: "Icon button size", kind: "slider", from: 18, to: 44, step: 1 },
               { k: "glyphSize", l: "Glyph size", kind: "slider", from: 8, to: 28, step: 1 },
               { k: "buttonPress", l: "Press", kind: "select", options: [
                   { value: "none", label: "None" }, { value: "face", label: "Face" }, { value: "sink", label: "Sink" } ] },
               { k: "buttonGap", l: "Gap", kind: "slider", from: 0, to: 16, step: 1 },
-              { k: "toolButtons", l: "Page tools", kind: "select", options: iconStyles },
-              { k: "toggles", l: "Choice strips", kind: "select", options: tabStyles } ] },
+              { k: "toolButtons", l: "Page tools", kind: "select", options: keyStyles },
+              { k: "pageActions", l: "Page actions", kind: "select", options: [
+                  { value: "secondary", label: "Secondary" }, { value: "primary", label: "Primary" } ] },
+              { k: "toggles", l: "Choice strips", kind: "select", options: tabStyles } ]
+            .concat(radiusRows("button", "Corners"), radiusRows("iconButton", "Icon button corners")) },
 
     { id: "textInput", label: "Text input", parent: "header",
       roles: [ { r: "input", l: "Face" }, { r: "inputFocus", l: "Focus" }, { r: "border", l: "Border" }, { r: "borderStrong", l: "Border focus" },
-               { r: "text", l: "Text" }, { r: "textFaint", l: "Placeholder" } ],
-      keys: [ { k: "insets", sub: "input", l: "Inset", kind: "inset" } ] },
+               { r: "text", l: "Text" }, { r: "textFaint", l: "Placeholder" },
+               { r: "inputLine", l: "Line" }, { r: "inputFocusLine", l: "Focus line" },
+               { r: "selection", l: "Selection" }, { r: "textOnSelection", l: "Selected text" } ],
+      keys: [ { k: "inputFocus", l: "Focus style", kind: "select",
+                options: [ { value: "edge", label: "Edge" }, { value: "underline", label: "Underline" }, { value: "ring", label: "Ring" } ] },
+              { k: "insets", sub: "input", l: "Inset", kind: "inset" } ].concat(radiusRows("input", "Corners")) },
 
     { id: "slider", label: "Slider", parent: "window",
       roles: [ { r: "sliderTrack", l: "Track" }, { r: "sliderFill", l: "Fill" }, { r: "sliderKnob", l: "Knob" } ],
@@ -157,7 +268,9 @@ var ELEMENTS = [
               { k: "toggleKnobShape", l: "Knob", kind: "select", options: knobShapes },
               { k: "checkboxRadius", l: "Box corners", kind: "slider", from: 0, to: 12, step: 1 },
               { k: "checkboxBorder", l: "Box edge", kind: "slider", from: 0, to: 4, step: 1 },
-              { k: "checkWeight", l: "Check weight", kind: "slider", from: 1, to: 4, step: 0.5 } ] },
+              { k: "checkWeight", l: "Check weight", kind: "slider", from: 1, to: 4, step: 0.5 },
+              { k: "toggleTrackHeight", l: "Track height", kind: "slider", from: 0, to: 40, step: 1, def: 0 },
+              { k: "toggleKnobSize", l: "Knob size", kind: "slider", from: 0, to: 40, step: 1, def: 0 } ] },
 
     { id: "scrollbar", label: "Scrollbar", parent: "window",
       roles: [ { r: "scrollbar", l: "Face" }, { r: "scrollbarTrack", l: "Track" }, { r: "scrollbarThumb", l: "Thumb" } ],
@@ -185,7 +298,8 @@ var ELEMENTS = [
               { k: "barSwapMs", l: "Transition speed", kind: "slider", from: 0, to: 800, step: 20 },
               { k: "transportButtons", l: "Transport glyphs", kind: "select", options: iconStyles },
               { k: "insets", sub: "player", l: "Inset", kind: "inset" },
-              { k: "insets", sub: "miniPlayer", l: "Mini inset", kind: "inset" } ] },
+              { k: "insets", sub: "miniPlayer", l: "Mini inset", kind: "inset" } ]
+            .concat(radiusRows("playerFloat", "Floating corners"), TYPE_ROWS) },
 
     { id: "scrub", label: "Player bar · Scrub", parent: "playerBar",
       roles: [ { r: "scrubber", l: "Fill" }, { r: "scrubberTrack", l: "Track" }, { r: "scrubberKnob", l: "Knob" } ],
@@ -211,25 +325,39 @@ var ELEMENTS = [
       keys: [ { k: "popupFrame", l: "Detached popup", kind: "select", options: [
                   { value: "card", label: "Card" }, { value: "title", label: "Title bar" } ] },
               { k: "pageTabs", l: "Page tabs", kind: "select", options: tabStyles },
-              { k: "insets", sub: "panel", l: "Inset", kind: "inset" } ] },
+              { k: "pageTabGap", l: "Page tab gap", kind: "slider", from: -1, to: 16, step: 1, def: -1 },
+              { k: "insets", sub: "panel", l: "Inset", kind: "inset" },
+              { k: "insets", sub: "pageTabs", l: "Page tabs inset", kind: "inset" } ] },
 
     { id: "menu", label: "Menu", parent: "window",
-      roles: [ { r: "menu", l: "Face" }, { r: "hover", l: "Hover" }, { r: "text", l: "Text" }, { r: "textDim", l: "Text dim" } ],
+      roles: [ { r: "menu", l: "Face" }, { r: "hover", l: "Hover" }, { r: "text", l: "Text" }, { r: "textDim", l: "Text dim" },
+               { r: "menuRule", l: "Separator" } ],
       keys: [ { k: "menuBlur", l: "Blur", kind: "toggle" },
-              { k: "insets", sub: "menu", l: "Inset", kind: "inset" } ] },
+              { k: "menuRowHeight", l: "Entry height", kind: "slider", from: 20, to: 48, step: 1, def: 28 },
+              { k: "insets", sub: "menu", l: "Inset", kind: "inset" } ]
+            .concat(radiusRows("menu", "Corners"), radiusRows("menuItem", "Entry corners"), radiusRows("popover", "Popover corners")) },
 
     { id: "dialog", label: "Dialog", parent: "window",
-      roles: [ { r: "dialog", l: "Face" }, { r: "border", l: "Border" }, { r: "text", l: "Text" } ],
+      roles: [ { r: "dialog", l: "Face" }, { r: "border", l: "Border" }, { r: "text", l: "Text" }, { r: "scrim", l: "Scrim" } ],
       keys: [ { k: "insets", sub: "dialog", l: "Inset", kind: "inset" },
-              { k: "insets", sub: "tool", l: "Tool window inset", kind: "inset" } ] },
+              { k: "insets", sub: "tool", l: "Tool window inset", kind: "inset" } ].concat(radiusRows("dialog", "Corners")) },
 
     { id: "toast", label: "Toast", parent: "window",
       roles: [ { r: "toast", l: "Face" }, { r: "text", l: "Text" } ],
-      keys: [ { k: "insets", sub: "toast", l: "Inset", kind: "inset" } ] },
+      keys: [ { k: "insets", sub: "toast", l: "Inset", kind: "inset" } ].concat(radiusRows("toast", "Corners")) },
 
     { id: "tooltip", label: "Tooltip", parent: "window",
       roles: [ { r: "tooltip", l: "Face" }, { r: "text", l: "Text" } ],
-      keys: [ { k: "insets", sub: "tooltip", l: "Inset", kind: "inset" } ] },
+      keys: [ { k: "insets", sub: "tooltip", l: "Inset", kind: "inset" } ].concat(radiusRows("tooltip", "Corners")) },
+
+    { id: "settingsRow", label: "Settings row", parent: "window",
+      roles: [ { r: "settingsRow", l: "Face" }, { r: "hover", l: "Hover" } ],
+      keys: [ { k: "insets", sub: "settings", l: "Inset", kind: "inset" },
+              { k: "insets", sub: "settingsHover", l: "Face inset", kind: "inset" } ]
+            .concat(radiusRows("settingsRow", "Corners"), TYPE_ROWS) },
+
+    { id: "lyrics", label: "Lyrics", parent: "window",
+      roles: [ { r: "lyricCurrent", l: "Current line" }, { r: "lyricRest", l: "Other lines" } ], keys: [] },
 
     { id: "glyphs", label: "Glyphs", parent: "theme", roles: [],
       keys: [ { k: "glyphSize", l: "Size", kind: "slider", from: 8, to: 28, step: 1 } ] },
@@ -242,6 +370,12 @@ var ELEMENTS = [
               { k: "visualizerOpacityMode", l: "Visualizer", kind: "select", options: opacityModes },
               { k: "visualizerOpacity", l: "Visualizer opacity", kind: "slider", from: 0, to: 1, step: 0.05 } ] }
 ]
+
+// roles that take an ::edge where their component draws none until it is set
+var EDGED = [ "toggleOff", "toggleOn", "sliderTrack", "sliderKnob", "volumeTrack", "volumeKnob", "hover", "hoverPress",
+              "selected", "selectedHover", "settingsRow", "mark", "row", "rowAlt", "card", "cardArt", "input", "inputFocus" ]
+// kinds that cast a ::shadow, by node
+var SHADOWED = [ "Surface.Card", "Surface.Menu", "Surface.Tooltip", "Surface.Dialog", "Surface.Chrome", "Surface.Player" ]
 
 // the player bar's Layout row: which slot it arranges
 var SLOTS = [ { value: "barMain", label: "Main" }, { value: "barNp", label: "Now playing" },
@@ -266,15 +400,15 @@ function chain(id) {
 // a role's name where it is shown on its own ("follows Selected")
 var ROLE_LABELS = {
     window: "Window", page: "Page", title: "Title bar", chrome: "Header", player: "Player bar",
-    card: "Card", cardSelected: "Card selected", cardHover: "Card hover", button: "Button", input: "Text input", hover: "Hover",
-    buttonHover: "Button hover", buttonPress: "Button press", buttonActive: "Button active",
+    card: "Card", cardSelected: "Card selected", cardHover: "Card hover", cardPress: "Card press", cardSelectedHover: "Card selected hover", button: "Button", input: "Text input", hover: "Hover",
+    buttonHover: "Button hover", buttonPress: "Button press", buttonActive: "Button active", buttonActiveHover: "Button active hover",
     closeFace: "Close face", closeFaceHover: "Close face hover", titleButton: "Title bar button",
     titleButtonHover: "Title bar button hover", tabFace: "Tab face", tabFaceHover: "Tab face hover",
-    tabFacePress: "Tab face press", tabFaceActive: "Tab face on", roundFace: "Round button",
-    roundFaceHover: "Round button hover", roundFacePress: "Round button press", roundFaceDisabled: "Round button disabled", primaryFace: "Primary button",
-    primaryFaceHover: "Primary button hover", primaryFacePress: "Primary button press",
+    tabFacePress: "Tab face press", tabFaceActive: "Tab face on", tabFaceActiveHover: "Tab face on hover", tabFaceActivePress: "Tab face on press", tabFaceFocus: "Tab face focus", roundFace: "Round button",
+    roundFaceHover: "Round button hover", roundFacePress: "Round button press", roundFaceDisabled: "Round button disabled", roundFaceFocus: "Round button focus", primaryFace: "Primary button",
+    primaryFaceHover: "Primary button hover", primaryFacePress: "Primary button press", primaryFaceFocus: "Primary button focus",
     textOnPrimary: "Text on primary button", iconFace: "Icon toggle", iconFaceHover: "Icon toggle hover",
-    iconFacePress: "Icon toggle press", iconFaceActive: "Icon toggle on", selected: "Selected", sliderTrack: "Slider track",
+    iconFacePress: "Icon toggle press", iconFaceActive: "Icon toggle on", iconFaceActiveHover: "Icon toggle on hover", iconFaceActivePress: "Icon toggle on press", selected: "Selected", selectedHover: "Selected hover", hoverPress: "Hover press", sliderTrack: "Slider track",
     sliderFill: "Slider fill", sliderKnob: "Slider knob", volumeTrack: "Volume track",
     volumeFill: "Volume fill", volumeKnob: "Volume knob", toggleOff: "Toggle off", toggleOn: "Toggle on",
     toggleKnob: "Toggle knob", checkBox: "Checkbox", checkBoxOn: "Checkbox on",
@@ -282,13 +416,13 @@ var ROLE_LABELS = {
     scrollbarThumb: "Scrollbar thumb", scrubber: "Scrubber", scrubberTrack: "Scrubber track",
     scrubberKnob: "Scrubber knob", panel: "Panel", panelHeader: "Panel header", dialog: "Dialog",
     menu: "Menu", toast: "Toast", tooltip: "Tooltip", skeleton: "Loading bars", accent: "Accent",
-    accentHover: "Accent hover", accentPress: "Accent press", tabLine: "Tab underline", border: "Border", borderStrong: "Border hover",
+    accentHover: "Accent hover", accentPress: "Accent press", tabLine: "Tab underline", border: "Border", borderStrong: "Strong border",
     windowBorder: "Window border", text: "Text", textSoft: "Text soft", textDim: "Text dim",
     textFaint: "Text faint", textOverArt: "Text over art", control: "Controls", controlOff: "Controls off",
     controlHover: "Controls hover", textOnAccent: "Text on accent", textOnSelected: "Text on selected", textDimOnSelected: "Text dim on selected", textOnButton: "Text on button", textDimOnButton: "Text dim on button",
     textOnActive: "Text on active", textOnTitle: "Text on title bar", close: "Close",
     closeHover: "Close hover", titleGlyph: "Title bar glyphs", titleGlyphHover: "Title bar glyphs hover",
-    highlight: "Highlight", checkMark: "Check mark", row: "Row", rowAlt: "Row alternate",
+    highlight: "Highlight", checkMark: "Check mark", row: "Row", rowAlt: "Row alternate", settingsRow: "Settings row",
     badge: "Duration badge", badgeInk: "Duration badge text", mark: "Mark", markInk: "Mark text",
     newDot: "New upload dot", link: "Link", lyricCurrent: "Lyrics, current line", lyricRest: "Lyrics", graph: "Graph", danger: "Danger"
 }

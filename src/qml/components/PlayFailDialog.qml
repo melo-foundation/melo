@@ -37,13 +37,14 @@ Item {
     Rectangle {
         anchors.fill: parent
         visible: !dlg.compact
-        color: Qt.rgba(0, 0, 0, 0.5)
+        objectName: "scrim"; color: Theme.scrim
         MouseArea { anchors.fill: parent; onClicked: dlg.answer("dismiss") }
     }
 
     ErrorPanel {
         id: panel
         objectName: "playFailPanel"
+        readonly property string shadow: "dialog"
         readonly property string themeScope: "error.playback"
         readonly property string themeLabel: "Playback error"
         blocking: !dlg.compact
@@ -51,7 +52,7 @@ Item {
         width: dlg.compact ? parent.width : Math.min(Theme.ctl(400), parent.width - Theme.gap(32))
         height: dlg.compact ? parent.height : implicitHeight
         maxWidth: width
-        radius: dlg.compact ? 0 : Theme.radiusLg
+        radius: dlg.compact ? 0 : (Theme.radii.dialog < 0 ? height / 2 : Theme.radii.dialog)
         borderWidth: dlg.compact ? 0 : 1
         message: PlayFail.messageFor(dlg.cause, dlg.reason, dlg.stale, dlg.source, dlg.sourceName)
         messageName: dlg.compact ? "playFailReasonCompact" : "playFailReason"

@@ -16,7 +16,7 @@ Item {
                                      params: ({ speed: 0, scale: 1, angle: 0,
                                                 colours: ["#303030", "#d0d0d0"] }) })
     readonly property bool filterAlone: Theme.isFilter(src) && Theme.layersOf(entry).length === 1
-    property real radius: Theme.radiusSm
+    property real radius: Theme.radii.small
     readonly property string src: Theme.sourceOf(entry)
     readonly property color colour: Theme.colorOf(entry, fallback)
 

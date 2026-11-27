@@ -311,7 +311,7 @@ function pickDeezer(tracks: any[], ask: Ask, artists: string[]): TrackMetadata |
 
 /**
  * Deezer: free-text search for artist and title, the result checked here.
- * Its artist:"…" filter answers nothing (0 of 123, 2026-11-17).
+ * Its artist:"…" filter answers nothing.
  */
 export async function lookupDeezer(artist: string, title: string, duration?: number, renditionOf?: string): Promise<TrackMetadata | null> {
   const ask = askOf(artist, title, duration, renditionOf);
@@ -374,7 +374,7 @@ async function ytmSlot(minInterval: number): Promise<void> {
 }
 
 const MUSIC_ART_PX = 1000;   // Deezer's cover_xl size
-// The song search and the matched song's /next, at the guest pace the research held for 397 requests with no refusal
+// The song search and the matched song's /next, at the guest pace
 const YTM_SEARCH_GAP_MS = 1200;
 
 /** YouTube Music's word on a track, as tags; null without an album. */

@@ -33,7 +33,7 @@ Item {
     readonly property bool styledHalo: on && Theme.isStyled(Theme.sourceOf(effect.colour))
     readonly property bool masked: adaptiveHalo || styledHalo
     z: -1
-    readonly property bool on: shape !== null && effect !== null && effect.kind !== "off" && effect.size > 0
+    readonly property bool on: shape !== null && effect !== null && effect.kind !== "off" && effect.kind !== "underline" && effect.size > 0
     readonly property bool ring: on && effect.kind === "outline"
     readonly property bool hardShadow: on && effect.kind === "shadow" && effect.soft < 0.05
     readonly property bool blurred: on && !ring && !hardShadow

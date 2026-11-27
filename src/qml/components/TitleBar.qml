@@ -127,7 +127,8 @@ Rectangle {
         anchors.leftMargin: Theme.mainInset("title", "left") + titleBar.cutLeft
         text: "melo"
         ink: "textOnTitle"
-        font { pixelSize: Theme.fs(Theme.titleFontSize); family: Theme.fontFamily; weight: Theme.titleWeight }
+        step: Theme.typeOn ? "windowTitle@" + Theme.titleFontSize : ""
+        font { pixelSize: Theme.fs(Theme.titleFontSize, "windowTitle"); family: Theme.fontFamily; weight: Theme.fw(Theme.titleWeight, "windowTitle@" + Theme.titleFontSize) }
     }
 
     // where the buttons start, for what sits beside them (the click-through lock)
@@ -157,10 +158,14 @@ Rectangle {
             signal clicked()
             // centred in a row the account makes taller than the keys, on a whole pixel
             y: Math.round((tbRow.height - height) / 2)
+            // minimise, maximise and close take windowButtons; the rest titleButtons
+            readonly property string look: glyph === "minimize" || glyph === "maximize" || glyph === "restore"
+                                           || glyph === "close" ? Theme.windowButtons : Theme.titleButtons
+            readonly property bool words: look === "text"
             // As wide as its face when it has one, so the gap between two is
-            // the theme's buttonGap and nothing else; bare, the 26 hit box
-            width: Theme.titleButtons === "button" ? Theme.titleBtn : Theme.ctl(26)
-            height: Theme.titleButtons === "button" && Number(Theme.ts.titleButtonSize) > 0 ? Theme.titleBtn : Theme.ctl(20)
+            // the theme's buttonGap and nothing else; bare, the 26 hit box; a word, its word
+            width: words ? (wordKey.item ? (wordKey.item as TextKey).implicitWidth : 0) : look === "button" ? Theme.titleBtn : Theme.ctl(26)
+            height: look === "button" && Number(Theme.ts.titleButtonSize) > 0 ? Theme.titleBtn : Theme.ctl(20)
 
             // The window is frameless, so these ARE the window controls —
             // there is no system titlebar behind them to fall back on. Without
@@ -184,29 +189,50 @@ Rectangle {
             }
             Rectangle {
                 anchors.fill: parent
-                radius: Theme.radiusSm
+                radius: Theme.radii.small
                 color: "transparent"
                 border.color: Theme.accent
                 border.width: 2
-                visible: tb.activeFocus
+                visible: tb.activeFocus && !Theme.focusRingOn
             }
 
             IconButton {
                 objectName: "titleButton"
+                visible: !tb.words
                 anchors.centerIn: parent
                 name: tb.glyph; size: Theme.glyph(13)
                 // on: the words' ink on an active face, the highlight alone when bare
-                ink: tb.active ? (Theme.titleButtons === "button" ? "titleGlyphActive" : "highlight")
+                ink: tb.active ? (tb.look === "button" ? "titleGlyphActive" : "highlight")
                    : tb.glyph === "close" ? (tb.hot ? "closeHover" : "close")
                    : (tb.hot ? "titleGlyphHover" : "titleGlyph")
                 face: tb.glyph === "close" ? "close" : "title"
-                framed: Theme.titleButtons === "button"
+                framed: tb.look === "button"
                 active: tb.active
+                focused: tb.activeFocus
                 hovered: tb.hot
                 pressed: ma.pressed || tb.sysPress
                 // the button's own box: the bar is 24 high, so a ctl(26)
                 // square face would not fit in it
                 frameWidth: Theme.titleBtn; frameHeight: Theme.mainTitleBtnH
+            }
+            Loader {
+                id: wordKey
+                active: tb.words
+                anchors.centerIn: parent
+                sourceComponent: TextKey {
+                    word: tb.glyph === "minimize" ? Theme.windowWord("minimize", qsTr("minimise"))
+                        : tb.glyph === "maximize" ? Theme.windowWord("maximize", qsTr("maximise"))
+                        : tb.glyph === "restore" ? Theme.windowWord("restore", qsTr("restore"))
+                        : tb.glyph === "close" ? Theme.windowWord("close", qsTr("close"))
+                        : tb.glyph === "search" ? qsTr("search") : tb.glyph === "settings" ? qsTr("settings")
+                        : tb.glyph === "pin" ? qsTr("pin") : tb.glyph
+                    ink: tb.active ? "highlight"
+                       : tb.glyph === "close" ? (tb.hot ? "closeHover" : "close")
+                       : (tb.hot ? "titleGlyphHover" : "titleGlyph")
+                    active: tb.active
+                    pressed: ma.pressed || tb.sysPress
+                    fontSize: Theme.titleFontSize
+                }
             }
             MouseArea {
                 id: ma

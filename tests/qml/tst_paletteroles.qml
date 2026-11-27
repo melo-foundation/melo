@@ -273,6 +273,8 @@ Item {
                     { tag: "toggleOff", key: "toggleOff", parent: "button" },
                     { tag: "sliderFill", key: "sliderFill", parent: "accent" },
                     { tag: "toggleOn", key: "toggleOn", parent: "accent" },
+                    { tag: "segmentActive", key: "segmentActive", parent: "accent" },
+                    { tag: "inputFocusLine", key: "inputFocusLine", parent: "accent" },
                     { tag: "buttonActive", key: "buttonActive", parent: "button" },
                     { tag: "cardSelected", key: "cardSelected", parent: "card" },
                     { tag: "cardHover", key: "cardHover", parent: "card" },
@@ -281,7 +283,10 @@ Item {
                     { tag: "checkBoxOn", key: "checkBoxOn", parent: "checkBox" },
                     { tag: "checkBoxHover", key: "checkBoxHover", parent: "checkBox" },
                     { tag: "checkBoxOnHover", key: "checkBoxOnHover", parent: "checkBoxOn" },
-                    { tag: "checkBoxBorder", key: "checkBoxBorder", parent: "borderStrong" }]
+                    { tag: "checkBoxBorder", key: "checkBoxBorder", parent: "borderStrong" },
+                    { tag: "toggleKnobOn", key: "toggleKnobOn", parent: "toggleKnob" },
+                    { tag: "toggleKnobOff", key: "toggleKnobOff", parent: "toggleKnob" },
+                    { tag: "divider", key: "divider", parent: "border" }]
         }
         function test_a_controls_parts_follow_the_control(data) {
             const p2 = Object.assign({}, pal, { button: "#222222", accent: "#cc3333",
@@ -295,8 +300,41 @@ Item {
             compare(Theme.roleFrom(own, op, data.key).colour.toString(), "#00ff88")
             compare(Theme.entryParents[data.key], data.parent)
         }
+        // a settings row has no face until the palette names settingsRow
+        function test_a_settings_row_is_clear_until_set() {
+            compare(Theme.roleFrom(pal, op, "settingsRow").colour.a, 0)
+            const p2 = Object.assign({}, pal, { settingsRow: "#203040" })
+            compare(Theme.roleFrom(p2, op, "settingsRow").colour.toString(), "#203040")
+        }
+        // the focus ring follows no role; set, it draws its own colour
+        function test_the_focus_ring_follows_no_role() {
+            compare(Theme.entryParents["focusRing"], undefined)
+            const p2 = Object.assign({}, pal, { focusRing: "#ff00ff" })
+            compare(Theme.roleFrom(p2, op, "focusRing").colour.toString(), "#ff00ff")
+        }
+        // the scrim is black at half until set; the header rule is none until set
+        function test_the_scrim_and_the_header_rule() {
+            compare(Theme.roleFrom(pal, op, "scrim").colour, Qt.color("#80000000"))
+            const p2 = Object.assign({}, pal, { scrim: "#40102030" })
+            compare(Theme.roleFrom(p2, op, "scrim").colour, Qt.color("#40102030"))
+            verify(!Theme.headerRuled)
+            const before = Object.assign({}, Theme.p)
+            Theme.p.headerRule = "#ff0000"; Theme.pChanged()
+            verify(Theme.headerRuled)
+            delete Theme.p.headerRule; Theme.p["headerRule@header"] = "#00ff00"; Theme.pChanged()
+            verify(Theme.headerRuled, "a scoped rule")
+            delete Theme.p["headerRule@header"]; Theme.p["headerRule@page"] = "#00ff00"; Theme.p.Line = "#123456"; Theme.pChanged()
+            verify(!Theme.headerRuled, "another scope or the Line group builds none")
+            for (const k in Theme.p) delete Theme.p[k]
+            Object.assign(Theme.p, before); Theme.pChanged()
+            verify(!Theme.headerRuled)
+            compare(Theme.divider, Theme.border)
+            Theme.p.divider = "#123456"; Theme.pChanged()
+            compare(Theme.divider, Qt.color("#123456"))
+            delete Theme.p.divider; Theme.pChanged()
+        }
         function test_a_knob_is_white_until_a_theme_names_it() {
-            for (const k of ["sliderKnob", "toggleKnob", "scrubberKnob"]) {
+            for (const k of ["sliderKnob", "toggleKnob", "toggleKnobOn", "toggleKnobOff", "scrubberKnob"]) {
                 compare(Theme.roleFrom(pal, op, k).colour.toString(), "#ffffff", k)
                 const p2 = Object.assign({}, pal); p2[k] = "#112233"
                 compare(Theme.roleFrom(p2, op, k).colour.toString(), "#112233", k)
@@ -308,13 +346,14 @@ Item {
         // already picked. Held still wins: press is what the hand is doing now.
         function test_an_active_button_takes_the_active_face() {
             compare(Theme.faceOf("button", false, false, true), "buttonActive")
-            compare(Theme.faceOf("button", true, false, true), "buttonActive", "on does not hover")
+            compare(Theme.faceOf("button", true, false, true), "buttonActiveHover")
+            compare(Theme.chainOf("buttonActiveHover"), ["buttonActiveHover", "buttonActive", "button"], "on does not hover until set")
             compare(Theme.faceOf("button", false, false, false), "button")
             compare(Theme.faceOf("button", true, false), "buttonHover", "no fourth argument is not active")
             Theme.ts.buttonPress = "face"; Theme.tsChanged()
             compare(Theme.faceOf("button", true, true, true), "buttonPress")
             delete Theme.ts.buttonPress; Theme.tsChanged()
-            compare(Theme.faceOf("button", true, true, true), "buttonActive", "none presses nothing")
+            compare(Theme.faceOf("button", true, true, true), "buttonActiveHover", "none presses nothing")
         }
 
         // The primary one keeps its colour while held: only the hover moves it.

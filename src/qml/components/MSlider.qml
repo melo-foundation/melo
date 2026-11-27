@@ -1,5 +1,6 @@
 import QtQuick
 import ".."
+import "focusring.js" as FocusRings
 
 // The app's slider.
 Item {
@@ -73,6 +74,9 @@ Item {
     readonly property real pictureScale: Theme.uiScale * Theme.controlScale
     readonly property real knobSize: GridUi.knobOn(Theme.ctl(sld.partKnobSize), Theme.ctl(sld.partTrackH))
     readonly property real trackY: GridUi.centreIn(height, trackH)
+    // each part's own ::edge only (ThemeTree stops these at the part); the fill wears the track's
+    readonly property string trackEdge: Theme.edgeKey(trackRole, sld)
+    readonly property string knobEdge: Theme.edgeKey(knobRole, sld)
 
     Surface {
         y: sld.trackY
@@ -80,6 +84,8 @@ Item {
         objectName: "sliderTrack"
         role: sld.trackRole
         pictureScale: sld.pictureScale
+        borderRole: sld.trackEdge
+        borderWidth: sld.trackEdge.length > 0 ? 1 : 0
     }
     // the fill is laid out at the track's width and clipped to the value, so a
     // fill that changes along the track is revealed rather than squeezed; a volume
@@ -93,15 +99,20 @@ Item {
         objectName: "sliderFill"
         readonly property alias role: fillFace.role
         readonly property alias radius: fillFace.radius
+        readonly property alias face: fillFace
         Surface {
             id: fillFace
             width: sld.width; height: parent.height
             radius: Theme.trackRadius(sld.partTrackShape, height)
             role: sld.fillRole
             pictureScale: sld.pictureScale
+            borderRole: sld.trackEdge
+            borderWidth: sld.trackEdge.length > 0 ? 1 : 0
         }
     }
+    onActiveFocusChanged: if (activeFocus && Theme.focusRingOn && FocusRings.byKeys(typeof UiActivity !== "undefined" ? UiActivity : null)) FocusRings.sync(knob, () => sld.activeFocus, () => knob.radius)
     Surface {
+        id: knob
         y: sld.trackY + (sld.trackH - height) / 2
         x: GridUi.onGrid(sld.knobAt - width / 2)   // see NpBarScrub's knob
         width: GridUi.snap(sld.knobSize * sld.partKnobAspect); height: sld.knobSize
@@ -109,13 +120,15 @@ Item {
         objectName: "sliderKnob"
         role: sld.knobRole
         pictureScale: sld.pictureScale
+        borderRole: sld.knobEdge
+        borderWidth: sld.knobEdge.length > 0 ? 1 : 0
         // the focus ring sits OUTSIDE the knob, in the slider's own fill: a
         // border on the knob itself read as the knob changing colour
         Surface {
             anchors.centerIn: parent
             width: parent.width + 6; height: parent.height + 6
             radius: Theme.knobRadius(sld.partKnobShape, Math.min(width, height))
-            visible: sld.activeFocus
+            visible: sld.activeFocus && !Theme.focusRingOn
             role: ""
             borderRole: sld.fillRole
             borderWidth: 1

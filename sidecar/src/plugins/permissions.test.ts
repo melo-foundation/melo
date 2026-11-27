@@ -113,8 +113,8 @@ describe("fsAllowGlob", () => {
   });
 });
 
-// From the property run (permissions.fuzz.test.ts): "google.com.." passed the
-// refused-site backstop because it is not spelled "google.com".
+// A refused site in another spelling ("google.com..", "*.google.com") is not a
+// host name and is refused.
 describe("browserStorage sites are plain host names", () => {
   const storage = (s: string) => validatePermissions({ network: [s], browserStorage: [s] }).error;
   it("refuses a refused site in another spelling", () => {

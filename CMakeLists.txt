@@ -594,7 +594,7 @@ install(DIRECTORY src/qml/ DESTINATION libexec/melo/melo-qml
         PATTERN "shaders/common.glsl" EXCLUDE
         PATTERN "shaders/build-shaders.sh" EXCLUDE)
 install(DIRECTORY assets/fonts/ DESTINATION libexec/melo/fonts
-        FILES_MATCHING PATTERN "*.otf" PATTERN "*.txt")
+        FILES_MATCHING PATTERN "*.otf" PATTERN "*.ttf" PATTERN "*.txt")
 if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/vendor/presets")
     install(DIRECTORY vendor/presets/ DESTINATION libexec/melo/presets
             FILES_MATCHING PATTERN "*.milk")
@@ -651,7 +651,7 @@ endif()
 if(MELO_QSB)
     set(MELO_SHADER_SRC ${CMAKE_CURRENT_SOURCE_DIR}/src/qml/components/nowplaying/vinyl.frag)
     set(MELO_SHADER_QSB ${MELO_SHADER_SRC}.qsb)
-    foreach(halo haloblur halocut halodilate styled imagefill edgex edgey stackblend bordermask coverbox bgover glyphtint textsheen)
+    foreach(halo haloblur halocut halodilate styled imagefill edgex edgey stackblend bordermask coverbox bgover glyphtint textsheen shadow)
         add_custom_command(
             OUTPUT ${CMAKE_CURRENT_SOURCE_DIR}/src/qml/components/${halo}.frag.qsb
             COMMAND ${MELO_QSB_CMD} --glsl "300es,120,150" ${MELO_QSB_HLSL} --msl 12
@@ -803,6 +803,12 @@ if(Qt6Test_FOUND)
     target_link_libraries(tst_contextmenuguard PRIVATE Qt6::Quick Qt6::Test)
     add_test(NAME contextmenuguard COMMAND tst_contextmenuguard)
     set_tests_properties(contextmenuguard PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+
+    # a popup's face within the room its shadow takes
+    add_executable(tst_shadowregion tests/cpp/tst_shadowregion.cpp)
+    target_include_directories(tst_shadowregion PRIVATE src/core)
+    target_link_libraries(tst_shadowregion PRIVATE Qt6::Core Qt6::Test)
+    add_test(NAME shadowregion COMMAND tst_shadowregion)
 
     add_executable(tst_popupsizeguard tests/cpp/tst_popupsizeguard.cpp)
     target_include_directories(tst_popupsizeguard PRIVATE src/core)
@@ -1090,7 +1096,7 @@ if(Qt6Test_FOUND)
     set_tests_properties(themedraft PROPERTIES
         ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 
-    # every theme on disk resolves as before the kind tree; the tree, scopes and tints
+    # every theme on disk resolves unchanged; the tree, scopes and tints
     add_executable(tst_themetree
         tests/cpp/tst_themetree.cpp
         src/core/ThemeStore.cpp
@@ -1196,6 +1202,27 @@ if(Qt6Test_FOUND)
         MELO_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
     target_link_libraries(tst_fontreactive PRIVATE Qt6::Core Qt6::Test)
     add_test(NAME fontreactive COMMAND tst_fontreactive)
+
+    # The bundled fonts load; a theme's font list and `monospace` resolve.
+    add_executable(tst_themefonts
+        tests/cpp/tst_themefonts.cpp
+        src/core/PreviewStore.cpp
+        src/core/ThemeStore.cpp
+        src/core/ThemeAssets.cpp src/core/PictureBake.cpp src/plugins/ZipReader.cpp src/plugins/ZipWriter.cpp
+        src/core/ThemeFormat.cpp src/core/ThemePresets.cpp src/core/ThemeMigration.cpp src/core/LegacyThemes.cpp src/core/ThemeTree.cpp
+        src/core/SettingsStore.cpp
+        src/core/LogFile.cpp
+        src/rpc/SidecarService.cpp
+        src/rpc/SidecarProcess.cpp
+        src/rpc/RpcClient.cpp
+        src/rpc/NodeBootstrap.cpp)
+    target_include_directories(tst_themefonts PRIVATE src/core src/rpc)
+    target_compile_definitions(tst_themefonts PRIVATE MELO_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
+    target_link_libraries(tst_themefonts PRIVATE Qt6::Gui Qt6::Qml Qt6::Quick Qt6::Test)
+    add_test(NAME themefonts COMMAND tst_themefonts)
+    # no system fonts, so the result does not depend on what this machine has
+    set_tests_properties(themefonts PROPERTIES
+        ENVIRONMENT "QT_QPA_PLATFORM=offscreen;FONTCONFIG_FILE=${CMAKE_CURRENT_SOURCE_DIR}/tests/cpp/data/no-system-fonts.conf")
 
     # The QML suites. The runner must come from the Qt we build against: the
     # distro's /usr/bin/qmltestrunner-qt6 fails every suite on a library
@@ -1550,7 +1577,7 @@ if(Qt6Test_FOUND)
     add_test(NAME depthplanes COMMAND tst_depthplanes)
     set_tests_properties(depthplanes PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 
-    # symlink and fifo rows: Unix only for now
+    # symlink and fifo rows: Unix only
     if(UNIX)
         # Containment regression test for the plugin QML engine.
         # MELO_DEV_PLUGIN_IMPORT_DIR is defined on `melo` only, so this target
@@ -2107,7 +2134,7 @@ if(Qt6Test_FOUND)
         target_compile_definitions(tst_windowsnap PRIVATE
             MELO_DEV_PLUGIN_IMPORT_DIR="${MELO_PLUGIN_IMPORT_DIR}"
             MELO_DEV_SIDECAR="${CMAKE_CURRENT_SOURCE_DIR}/sidecar/dist/melo-sidecar.mjs"
-            # The window tests hand a REAL multi-window manifest to the real host;
+            # The window tests hand a real multi-window manifest to the real host;
             # tests/fixtures/skin-plugin carries its declaration.
             MELO_TEST_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures"
             # docs/plugins.md is read by everyFacadeMemberIsInTheDocs.
@@ -2267,6 +2294,7 @@ if(Qt6Test_FOUND)
     endif()
 endif()
 
+include(src/dev/gen-tools.cmake OPTIONAL)
 include(src/dev/dev.cmake OPTIONAL)
 
 # every test binary that compiles a QML-facing store gets the guard's registry
@@ -2289,6 +2317,15 @@ if((BUILD_TESTING OR NOT DEFINED BUILD_TESTING) AND EXISTS "${CMAKE_SOURCE_DIR}/
              ${CMAKE_SOURCE_DIR}/src/qml/components/SettingsWindow.qml)
 endif()
 
+# every themeable thing has a Pick, a Find entry and a control in the theme editor
+if((BUILD_TESTING OR NOT DEFINED BUILD_TESTING) AND EXISTS "${CMAKE_SOURCE_DIR}/scripts/checks/editor-reach.js")
+    find_program(MELO_NODE node)
+    if(MELO_NODE)
+        add_test(NAME editor_reach COMMAND ${MELO_NODE} ${CMAKE_SOURCE_DIR}/scripts/checks/editor-reach.js
+                 --check --out ${CMAKE_CURRENT_BINARY_DIR}/editor-reach.md)
+    endif()
+endif()
+
 # every test runs melo silent: fake audio output and no startup sound
 get_property(_melo_tests DIRECTORY PROPERTY TESTS)
 foreach(_t IN LISTS _melo_tests)
@@ -2307,7 +2344,7 @@ if(NOT WIN32)
 endif()
 
 # offscreen tests draw through Qt 6.12's offscreen plugin with its GLX resize fixed
-# (tests/offscreen-plugin): grabs no longer come back drawn only in their first 100x100
+# (tests/offscreen-plugin): the stock plugin can draw grabs only in their first 100x100
 if(UNIX AND NOT APPLE AND Qt6_VERSION VERSION_GREATER_EQUAL 6.12 AND Qt6_VERSION VERSION_LESS 6.13)
     find_package(X11 QUIET)
     find_package(Qt6 QUIET COMPONENTS CorePrivate GuiPrivate)

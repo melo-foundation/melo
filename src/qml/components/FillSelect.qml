@@ -197,7 +197,7 @@ MeloWindow {
                     Rectangle {
                         anchors.fill: face
                         color: "transparent"
-                        radius: Theme.radiusSm
+                        radius: Theme.radii.small
                         border.color: tile.on ? Theme.accent : Theme.border
                         border.width: tile.on ? 2 : 1
                     }

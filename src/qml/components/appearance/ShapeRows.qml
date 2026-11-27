@@ -151,11 +151,11 @@ Column {
         }
         valueShown: false
         controlWidth: Theme.sp(110)
-        Surface {
+        InputField {
+            textInput: nIn
+            focusRole: "input"
             anchors.fill: parent
-            radius: Theme.radiusMd
-            role: "input"; borderWidth: 1
-            borderRole: nIn.activeFocus ? "borderStrong" : "border"
+            radius: Theme.radii.medium
             TextInput {
                 id: nIn
                 objectName: "shapeNums:" + nr.key

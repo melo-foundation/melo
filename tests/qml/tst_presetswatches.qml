@@ -25,6 +25,26 @@ Item {
         onMenuRequested: (id, from, point) => root.menus.push(id)
     }
 
+    // a theme's lists, as ThemeBackend hands them over, and rows bound to them
+    QtObject {
+        id: worn
+        property var colourPresets: []
+        property var transparencyPresets: []
+        property bool transparencyCustom: false
+    }
+    Item {
+        id: modeRow
+        visible: Rows.modeShown(worn.colourPresets)
+    }
+    Item {
+        id: lightRow
+        visible: Rows.swatchesShown(Rows.listOf(worn.colourPresets, "light", null))
+    }
+    Item {
+        id: glassRow
+        visible: Rows.glassShown(worn.transparencyPresets, worn.transparencyCustom)
+    }
+
     TestCase {
         name: "PresetSwatches"
         when: windowShown
@@ -44,6 +64,33 @@ Item {
             const out = []
             function walk(i) { for (const c of i.children) { if (c.objectName === "swatchColour") out.push(c); walk(c) } }
             walk(item); return out
+        }
+
+        // nothing to choose, no row: a Solid-only theme hides Transparency, one with three
+        // shows it; one swatch a kind hides its row; switching themes flips each at once
+        function test_rows_with_one_choice_hide() {
+            const solidOnly = { colours: [{ id: "light", mode: "light" }, { id: "dark", mode: "dark" }],
+                                glass: [{ id: "solid", name: "Solid" }] }
+            const modern = { colours: [{ id: "system", mode: "desktop" }, { id: "dark", mode: "dark" },
+                                       { id: "rose", mode: "dark" }, { id: "light", mode: "light" }, { id: "paper", mode: "light" }],
+                             glass: [{ id: "solid", name: "Solid" }, { id: "frosted", name: "Frosted" }, { id: "clear", name: "Clear" }] }
+            const wear = (t) => { worn.colourPresets = t.colours; worn.transparencyPresets = t.glass }
+            wear(solidOnly)
+            verify(!glassRow.visible, "Solid only: no Transparency row")
+            verify(!lightRow.visible, "one light swatch: no Light row")
+            verify(modeRow.visible, "light and dark: Mode stays")
+            wear(modern)
+            verify(glassRow.visible, "three transparencies: the row")
+            verify(lightRow.visible)
+            verify(modeRow.visible)
+            wear(solidOnly)
+            verify(!glassRow.visible, "back to Solid only, live")
+            worn.transparencyCustom = true
+            verify(glassRow.visible, "a Custom transparency keeps the way back")
+            worn.transparencyCustom = false
+            wear({ colours: [{ id: "a", mode: "dark" }, { id: "b", mode: "dark" }], glass: [] })
+            verify(!modeRow.visible, "one kind: no Mode")
+            verify(!glassRow.visible)
         }
 
         function test_one_swatch_a_preset_in_order() {

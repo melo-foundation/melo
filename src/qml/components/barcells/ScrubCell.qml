@@ -17,6 +17,10 @@ NpBarScrub {
     showTimes: false                   // a time is its own element
     showBubble: host.doc.bubble !== false
     alignBottom: host.doc.edge === true
+    // -1 or unset: the theme's knob; a layout's own rests half of it in
+    readonly property bool ownKnob: typeof host.doc.knob === "number" && host.doc.knob >= 0
+    knobSize: ownKnob ? Math.min(48, host.doc.knob) : Theme.scrubberKnobSize
+    knobInset: ownKnob ? knobSize / 2 : Theme.scrubberKnobInset
     trackRole: host.doc.trackRole || "scrubberTrack"
     glide: host.doc.glide === true
     holdAnims: host.bar ? host.bar.holdAnims === true : false

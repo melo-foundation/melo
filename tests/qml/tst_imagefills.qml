@@ -400,6 +400,44 @@ Item {
             rgb(drivenShot(rows, 0.5).dark, 10, 36, [255,255,0])
             rgb(drivenShot(rows, 1).dark, 110, 36, [255,128,0])
         }
+        // cells: the caps at the ends, whole cells between, as many as the width holds;
+        // below the value full, at it the head, above it empty
+        function test_cells_fill_whole_cells_between_the_caps() {
+            const cells = Qt.resolvedUrl("data/image-cells.png").toString()
+            const own = {fit:5, sliceLeft:4, sliceRight:4, sliceTop:0, sliceBottom:0,
+                         drive:{by:"position", effect:"cells", frames:3}}
+            let s = drivenShot(own, 0.5, cells)
+            // 120 wide: 4 px caps, 14 cells of 8 px; half: seven full, the head, six empty
+            rgb(s.dark, 1, 36, [255,0,0]); rgb(s.dark, 118, 36, [255,0,255])
+            rgb(s.dark, 4 + 3 * 8 + 4, 36, [0,0,255])
+            rgb(s.dark, 4 + 7 * 8 + 4, 36, [255,255,0])
+            rgb(s.dark, 4 + 10 * 8 + 4, 36, [0,255,0])
+            // the cell after the head starts on its edge, not mid-cell
+            rgb(s.dark, 4 + 8 * 8 + 1, 36, [0,255,0]); rgb(s.dark, 4 + 7 * 8 + 6, 36, [255,255,0])
+            s = drivenShot(own, 0, cells)
+            rgb(s.dark, 6, 36, [255,255,0]); rgb(s.dark, 20, 36, [0,255,0])
+            s = drivenShot(own, 1, cells)
+            rgb(s.dark, 110, 36, [0,0,255]); rgb(s.dark, 118, 36, [255,0,255])
+            compare(Theme.driveShape(Theme.styledOf({ source: "image", params: { drive: own.drive } })).x, 6)
+        }
+        // a narrower item holds fewer cells; the caps stay whole at its ends
+        function test_cells_follow_the_width() {
+            const cells = Qt.resolvedUrl("data/image-cells.png").toString()
+            const own = {fit:5, sliceLeft:4, sliceRight:4, sliceTop:0, sliceBottom:0,
+                         drive:{by:"position", effect:"cells", frames:3}}
+            const f = createTemporaryObject(driveFill, scene, { width: 60, layers: Theme.layersOf(entry(own, cells)) })
+            const layer = findChild(f, "fillLayer_0")
+            tryVerify(() => layer.picture !== null && layer.picture.status === Image.Ready)
+            layer.pal1 = Theme.driveNow(layer.lPrm, 0.5)
+            wait(50)
+            scene.Window.window.color = "black"
+            const g = grabImage(f)
+            // 60 wide: 52 between the caps, 6.5 cells round to 7 of 52/7 px; half: three full, the head
+            rgb(g, 1, 36, [255,0,0]); rgb(g, 58, 36, [255,0,255])
+            rgb(g, Math.round(4 + 1.5 * 52 / 7), 36, [0,0,255]); rgb(g, Math.round(4 + 3.5 * 52 / 7), 36, [255,255,0])
+            rgb(g, Math.round(4 + 5.5 * 52 / 7), 36, [0,255,0])
+            f.visible = false
+        }
         function test_drive_values_map_the_range() {
             const pr = (d) => Theme.styledOf({ source: "image", params: { drive: d } })
             compare(Theme.driveNow(pr({by:"volume"}), 0.5).x, 0)                 // turn -135 … 135

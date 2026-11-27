@@ -40,7 +40,7 @@ Column {
         readonly property bool on: rb.mark === "filled"
         objectName: "rail:" + rb.panel
         width: Theme.ctl(26); height: width
-        radius: Theme.radiusMd
+        radius: Theme.radii.medium
         opacity: rb.enabled ? 1 : 0.4
         role: rb.on ? "selected" : rbMa.containsMouse ? "hover" : ""
         borderWidth: rb.mark === "outlined" ? 1 : 0

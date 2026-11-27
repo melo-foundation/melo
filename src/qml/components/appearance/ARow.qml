@@ -17,6 +17,8 @@ Item {
     property real controlWidth: Theme.sp(96)
     // reach: hovering the row names it to whoever outlines its role
     property string reachRole: ""
+    // a Find choice's row, marked a moment
+    property bool flashed: false
     signal resetRequested(Item from)
     default property alias control: slot.data
     readonly property bool hovered: ma.containsMouse
@@ -25,10 +27,20 @@ Item {
     height: Math.max(Theme.sp(30), slot.childrenRect.height + Theme.gap(6))
             + (errText.visible ? errText.implicitHeight + Theme.gap(2) : 0)
 
+    // a settings row's face while the palette sets one: `card` gives its margins
+    property var card: null
+    readonly property bool carded: card !== null && Theme.settingsRowFace
+
     Surface {
+        id: face
+        objectName: "aRowFace"
         anchors.fill: parent
-        radius: Theme.radiusMd
-        role: ma.containsMouse ? "hover" : ""
+        anchors.leftMargin: row.carded ? row.card.left : 0; anchors.rightMargin: row.carded ? row.card.right : 0
+        anchors.topMargin: row.carded ? row.card.top : 0; anchors.bottomMargin: row.carded ? row.card.bottom : 0
+        radius: !row.carded ? Theme.radii.medium : Theme.radii.settingsRow < 0 ? height / 2 : Theme.radii.settingsRow
+        role: ma.containsMouse || row.flashed ? "hover" : row.carded ? "settingsRow" : ""
+        borderRole: row.carded && Theme.settingsRowEdge ? Theme.edgeKey("settingsRow", face) : ""
+        borderWidth: borderRole.length > 0 ? 1 : 0
     }
     MouseArea {
         id: ma

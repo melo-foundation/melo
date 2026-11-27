@@ -19,7 +19,7 @@ QtObject {
         easing.type: Easing.InOutQuad
     }
     // One sweep gradient for every placeholder, its stops moved once a frame: stops of
-    // each skeleton's own made garbage per skeleton per frame, a GC cycle every 1.5 s.
+    // each skeleton's own would make garbage every frame, a GC cycle every 1.5 s.
     // The role's colour, the sheen a step lighter at the same alpha, and the edge the
     // sheen fades to: the role's colour, or the sheen's at no alpha over a styled fill.
     readonly property color base: Theme.skeleton

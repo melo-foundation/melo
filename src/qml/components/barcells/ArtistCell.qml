@@ -18,6 +18,10 @@ SkeletonText {
     ink: host.inkOr("textDim")
     onTextChanged: function() { Dl.pulse(artist, artist.text) }
     Component.onCompleted: if (text.charAt(0) === "\u2060") Dl.pulse(artist, text)
-    font { pixelSize: Theme.fs(host.doc.size || 11); family: Theme.fontFamily; weight: Theme.weightBase }
+    // px or a size step
+    readonly property real size: Theme.sizeBase(host.doc.size)
+    step: Theme.typeOn ? "barArtist@" + (size || 11) : ""
+    font { pixelSize: size ? Theme.fs(size) : Theme.fs(11, "barArtist")
+           family: Theme.fontFamily; weight: Theme.fw(Theme.weightBase, "barArtist@" + (size || 11)) }
     TextMetrics { id: metrics; font: artist.font; text: artist.text }
 }

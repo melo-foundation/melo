@@ -1,5 +1,6 @@
 import QtQuick
 import ".."
+import "appearance"
 
 // Equalizer window: EQ toggle, preset select and Reset, then a Catmull-Rom curve
 // through 10 draggable band nodes (drag sets dB, double-click resets a band).
@@ -9,6 +10,7 @@ import ".."
 // plugin-only; applyEqConfig leaves it alone.
 Window {
     id: win
+    PickHost { }   // the appearance editor picks in this window
     Component.onCompleted: contentItem.objectName = "scope:eq"   // Theme.scopeName
     // A rounded corner is at most half its rectangle's height, so the title bar
     // draws less than the window radius when it is short; the ground and the
@@ -225,25 +227,13 @@ Window {
             anchors.leftMargin: Theme.inset("title", "left") + win.cutTitleL - (Theme.borderTitle ? 0 : win.frL)
             text: "Equalizer"
             ink: "textOnTitle"
-            font { pixelSize: Theme.fs(Theme.titleFontSize); family: Theme.fontFamily; weight: Theme.titleWeight }
+            step: Theme.typeOn ? "windowTitle@" + Theme.titleFontSize : ""
+            font { pixelSize: Theme.fs(Theme.titleFontSize, "windowTitle"); family: Theme.fontFamily; weight: Theme.fw(Theme.titleWeight, "windowTitle@" + Theme.titleFontSize) }
         }
-        Item {
-            readonly property string themeScope: "eq.close"
-            readonly property string themeLabel: "Close"
-            anchors.right: parent.right
+        CloseKey {
+            themeScope: "eq.close"
             anchors.rightMargin: Theme.inset("title", "right") + win.cutTitleR - (Theme.borderTitle ? 0 : win.frR)
-            // on whole pixels, as the main window's buttons are
-            y: Math.round((parent.height - height + Theme.inset("title", "top") - Theme.inset("title", "bottom")) / 2)
-            width: Theme.titleButtons === "button" ? Theme.titleBtn : Theme.ctl(26)
-            height: Theme.titleButtons === "button" && Number(Theme.ts.titleButtonSize) > 0 ? Theme.titleBtn : Theme.ctl(20)
-            IconButton {   // the same close as the main window's: its inks, its frame, its press
-                anchors.centerIn: parent; name: "close"; size: Theme.glyph(13)
-                ink: closeMa.containsMouse ? "closeHover" : "close"
-                face: "close"; framed: Theme.titleButtons === "button"
-                hovered: closeMa.containsMouse; pressed: closeMa.pressed
-                frameWidth: Theme.titleBtn; frameHeight: Theme.titleBtnH }
-            MouseArea { id: closeMa; anchors.fill: parent; hoverEnabled: true
-                        onClicked: win.visible = false }
+            onClicked: win.visible = false
         }
     }
 
@@ -265,7 +255,7 @@ Window {
             spacing: Theme.gap(10)
             anchors.verticalCenter: parent.verticalCenter
             Surface {   // EQ enable checkbox
-                width: Theme.ctl(16); height: Theme.ctl(16); radius: Theme.radiusSm
+                width: Theme.ctl(16); height: Theme.ctl(16); radius: Theme.radii.small
                 anchors.verticalCenter: parent.verticalCenter
                 role: win.eqEnabled ? "accent" : "button"
                 borderWidth: 1

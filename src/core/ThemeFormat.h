@@ -18,7 +18,7 @@ namespace ThemeFormat {
 // 14: the role tree: a state follows its part, a narrower scope wins (pinRoleTree)
 constexpr int kThemeVersion = 14;
 constexpr int kRoleTreeVersion = 14;
-// files from this version on fold transparency as today's
+// files from this version on fold transparency as the current format does
 constexpr int kTransparencyVersion = 12;
 // the oldest file this build reads as it is; older ones are skipped
 constexpr int kThemeMinVersion = 10;
@@ -62,6 +62,12 @@ QString builtInLayoutName(const QString& id);   // "" for none
 // Such keys are drawn only, never written.
 bool isInlineValue(const QJsonValue& v);
 QString inlineKey(const QJsonValue& v);
+// A theme's `font`: one family or a comma list, quotes stripped.
+QStringList fontList(const QString& font);
+// The first family of `font` that `has` holds, `monospace` standing for
+// `fixed`; "" when none is.
+QString pickFont(const QString& font, const std::function<bool(const QString&)>& has,
+                 const QString& fixed);
 // every inline look, text, face, faceHover, facePress and glyphInk of a document's items and variants, at any depth
 QList<QJsonValue> inlineValues(const QJsonObject& doc);
 // every key cell's `face`, inline or a palette key, that has no `faceHover`, at any depth
@@ -124,6 +130,10 @@ QJsonArray roleTable();                      // every row, with its node and cha
 QJsonObject nodeParents();                   // node -> parent node ("" for a root)
 // format 13 and older: the role a role followed, "" for a root
 QString legacyParent(const QString& role);
+// a role the tree gained after format 13
+bool isNewerRole(const QString& role);
+// the drawn keys of newer roles the raw palette never names, bare, scoped or a part
+QStringList unsetNewerKeys(const QStringList& drawnKeys, const QJsonObject& raw);
 QStringList legacyChain(const QString& role);
 // A file of format 13 or older with every role the old chain drew differently
 // written out (palette, scopes, opacity maps, preset pointers): it draws the same.
@@ -265,6 +275,12 @@ QString roleClass(const QString& role);      // Surfaces, Text, Accent, Lines, K
 // <role>@<scope> for a role a scope changes, <role>::edge[@scope] where a node
 // sets the part; tints applied. Unchanged for a palette with no tree keys.
 QJsonObject resolveTree(const QJsonObject& raw, const TintMap& tints);
+// a stack of plain colours with the colour it composites to under `@flat`; any other entry as it is
+QJsonValue flatStack(const QJsonValue& e);
+// a ::shadow entry as QML draws it: { layers: 0 … 4 of { dx, dy, blur, spread, colour } }, clamped
+QJsonObject shadowOf(const QJsonValue& entry);
+// an ::edge entry as QML draws it: `width` whole px 1 … 8, dropped when not a number
+QJsonValue edgeEntry(const QJsonValue& entry);
 // the winning canonical key for a role's part in a scope chain, innermost first
 struct Hit { QString key; QJsonValue entry; };
 Hit resolveScoped(const QJsonObject& raw, const QString& nodeOrRole, const QStringList& scopes,

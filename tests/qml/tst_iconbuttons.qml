@@ -2,18 +2,57 @@ import QtQuick
 import QtTest
 import "../../src/qml"
 import "../../src/qml/components"
+import "../../src/qml/components/barstyles"
 
 // `titleButtons` puts the title bar's window buttons on a framed face; `bare`
 // (default) is the icon alone. The icon does not move between the two.
 // Run: QT_QPA_PLATFORM=offscreen qmltestrunner-qt6 -input tests/qml/tst_iconbuttons.qml
 Item {
-    width: 600; height: 120
+    id: root
+    width: 600; height: 240
     TitleBar { id: title; width: 600 }
+    LayoutToggle { id: lay; x: 10; y: 60; layout: "grid" }
+    // the bar's buttons and the transport sit in `player`
+    Item { id: bar; x: 200; y: 60; width: 300; height: 60
+           readonly property string themeScope: "player" }
+    Component { id: transportC; TransportButton {} }
 
     TestCase {
         name: "IconButtons"
         when: windowShown
-        function cleanup() { delete Theme.ts.titleButtons; Theme.tsChanged(); wait(20) }
+        property var savedP: ({})
+        function initTestCase() {
+            savedP = Object.assign({}, Theme.p)
+            // the transport reacts only with a track
+            Function("return this")().PlayerState = { hasTrack: true, isPlaying: false }
+            Function("return this")().Player = { next() {}, previous() {}, togglePlay() {} }
+        }
+        function cleanup() {
+            mouseMove(root, root.width - 2, root.height - 2); wait(20)
+            for (const k of ["titleButtons", "toolButtons", "transportButtons", "buttonPress"]) delete Theme.ts[k]
+            Theme.tsChanged()
+            for (const k in Theme.p) delete Theme.p[k]
+            Object.assign(Theme.p, savedP); Theme.pChanged(); wait(20)
+        }
+        // the flat-button recipe (docs/theme-format.md, Flat buttons), as ThemeStore draws it
+        function flat(extra) {
+            Object.assign(Theme.p, { "@parts": true, "@scoped": true, button: "#202020", buttonHover: "#808080",
+                                     buttonPress: "#909090", buttonActive: "#405060", accent: "#3060ff",
+                                     titleButton: "#00000000", titleButtonHover: "#808080", titleButtonPress: "#909090",
+                                     titleButtonActive: "#405060", titleButtonBorder: "#00000000", titleButtonBorderHover: "#ff0000",
+                                     closeFace: "#00000000", closeFaceHover: "#808080", closeFacePress: "#909090",
+                                     iconFace: "#00000000", iconFaceHover: "#808080", iconFacePress: "#909090",
+                                     iconFaceActive: "#405060", "iconFace::edge": "#00000000", "iconFaceHover::edge": "#ff0000",
+                                     "button@player": "#00000000", "buttonHover@player": "#808080",
+                                     "buttonPress@player": "#909090", "buttonActive@player": "#405060",
+                                     "button::edge@player": "#00000000", "buttonHover::edge@player": "#ff0000",
+                                     "buttonPress::edge@player": "#ff0000", "buttonActive::edge@player": "#00000000" }, extra || {})
+            Theme.pChanged()
+            Theme.ts.titleButtons = "button"; Theme.ts.toolButtons = "button"; Theme.ts.transportButtons = "button"
+            Theme.ts.buttonPress = "face"; Theme.tsChanged(); wait(20)
+        }
+        function same(a, b) { return Qt.colorEqual(a, Qt.color(b)) }
+        function bareFace(s) { return s.color.a === 0 && (s.borderWidth === 0 || s.borderColor.a === 0) }
         function set(v) { Theme.ts.titleButtons = v; Theme.tsChanged(); wait(20) }
 
         function buttons() {   // every IconButton in the title bar, in order
@@ -109,6 +148,68 @@ Item {
                 compare(Math.round(now.x), Math.round(before[i].x))
                 compare(Math.round(now.y), Math.round(before[i].y))
             }
+        }
+
+        // ---- flat buttons: the button style with a clear rest face ----
+        function test_a_flat_title_button_shows_its_face_only_under_the_pointer() {
+            flat()
+            const b = buttons()[0], f = faceOf(b)
+            verify(bareFace(f), "no face and no edge at rest")
+            mouseMove(b, b.width / 2, b.height / 2); wait(20)
+            verify(same(f.color, "#808080"), "the hover face")
+            verify(same(f.borderColor, "#ff0000"), "the hover frame")
+            mousePress(b, b.width / 2, b.height / 2); wait(20)
+            verify(same(f.color, "#909090"), "the press face")
+            mouseRelease(b, -1, -1); wait(20)
+            // the close button too
+            const bs = buttons(), c = bs[bs.length - 1], cf = faceOf(c)
+            compare(c.face, "close")
+            mouseMove(root, root.width - 2, root.height - 2); wait(20)
+            verify(bareFace(cf), "close: no face and no edge at rest")
+            mouseMove(c, c.width / 2, c.height / 2); wait(20)
+            verify(same(cf.color, "#808080"), "close: the hover face")
+            verify(same(cf.borderColor, "#ff0000"), "close: the hover frame")
+        }
+        function test_a_flat_tool_button_shows_its_face_only_under_the_pointer() {
+            flat()
+            const list = findChild(lay, "layout-list")
+            verify(bareFace(list), "no face and no edge at rest")
+            verify(same(findChild(lay, "layout-grid").color, "#405060"), "the chosen one keeps its face")
+            mouseMove(list, list.width / 2, list.height / 2); wait(20)
+            verify(same(list.color, "#808080"), "the hover face")
+            verify(same(list.borderColor, "#ff0000"), "the hover frame")
+            mousePress(list, list.width / 2, list.height / 2); wait(20)
+            verify(same(list.color, "#909090"), "the press face")
+            mouseRelease(list, -1, -1); wait(20)
+        }
+        function test_a_flat_transport_button_shows_its_face_only_under_the_pointer() {
+            flat()
+            const t = createTemporaryObject(transportC, bar, { which: "next" })
+            const g = findChild(t, "transportButton"), f = faceOf(g)
+            compare(g.framed, true)
+            verify(bareFace(f), "no face and no edge at rest")
+            mouseMove(t, t.width / 2, t.height / 2); wait(20)
+            verify(same(f.color, "#808080"), "the hover face")
+            verify(same(f.borderColor, "#ff0000"), "the hover frame")
+            mousePress(t, t.width / 2, t.height / 2); wait(20)
+            verify(same(f.color, "#909090"), "the press face")
+            verify(same(f.borderColor, "#ff0000"), "the press frame")
+            mouseRelease(t, -1, -1); wait(20)
+        }
+        // the play disc keeps its disc, bare, framed and flat
+        function test_the_play_disc_keeps_its_disc_data() {
+            return [ { tag: "bare", flat: false, style: "bare" }, { tag: "button", flat: false, style: "button" },
+                     { tag: "flat", flat: true, style: "button" } ]
+        }
+        function test_the_play_disc_keeps_its_disc(d) {
+            if (d.flat) flat()
+            else { Theme.p.accent = "#3060ff"; Theme.pChanged(); Theme.ts.transportButtons = d.style; Theme.tsChanged(); wait(20) }
+            const t = createTemporaryObject(transportC, bar, { which: "play", disc: true })
+            let disc = null
+            for (const c of t.children) if (c.radius !== undefined && c.role !== undefined && c.visible) disc = c
+            verify(disc !== null, "a disc is drawn")
+            verify(same(disc.color, "#3060ff"), "on the accent")
+            compare(findChild(t, "transportButton").framed, false, "no frame under the disc")
         }
     }
 }

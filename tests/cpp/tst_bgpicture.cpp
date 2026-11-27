@@ -129,8 +129,8 @@ private slots:
             ref.save(QStringLiteral("%1/%2-painted.png").arg(qEnvironmentVariable("BGPICTURE_DUMP"), type));
             got.save(QStringLiteral("%1/%2-mesh.png").arg(qEnvironmentVariable("BGPICTURE_DUMP"), type));
         }
-        // what moves is edge coverage: a ramp where QPainter takes exact area (2026-11: under 7/255 on
-        // average, at most 1.2% of the pixels past 32/255, the small stars the most)
+        // what moves is edge coverage: a ramp where QPainter takes exact area (at most
+        // 1.2% of pixels past 32/255)
         QVERIFY(drawn > 200);
         QVERIFY2(sum / drawn < 8, "the mean pixel moved");
         QVERIFY2(off < drawn / 50, "more than 2% of the drawn pixels moved past 32/255");

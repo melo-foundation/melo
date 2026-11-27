@@ -20,6 +20,7 @@ import "components/errortext.js" as ErrorText
 import "components/playfail.js" as PlayFail
 import "components/creatormenu.js" as CreatorMenu
 import "components/creatorpage.js" as CreatorPage
+import "components/shadows.js" as Shadows
 import "views"
 import "."
 
@@ -65,6 +66,11 @@ Window {
                                                || key === "Surface") out += key + "=" + tally[key] + " "
                     console.warn("[tb] one tile: objects=" + total + "  " + out)
                     console.warn("[tb] surface roles:", roles.join(", "))
+                    // a card's shadow sits beside the tile, out of its clip
+                    let beside = 0
+                    for (let j = 0; j < tileBench.children.length; j++)
+                        if (tileBench.children[j].objectName === "surfaceShadow") beside++
+                    console.warn("[tb] shadows beside the tiles:", beside, "of", made.length)
                 }
                 const t2 = Date.now()
                 for (const m of made) if (m) m.destroy()
@@ -1688,8 +1694,8 @@ Window {
                 anchors.fill: parent
                 z: 0
                 hold: root.sysDragging
-                // Always the stable lastFull* size, bottom-left anchored: switching to the
-                // live width on `toggling` ran ahead of the window geometry. When idle,
+                // Always the stable lastFull* size, bottom-left anchored: during `toggling`
+                // the live width runs ahead of the window geometry. When idle,
                 // lastFull* equals width/height.
                 renderW: root.lastFullWidth
                 renderH: root.lastFullHeight
@@ -2352,10 +2358,10 @@ Window {
             width: card ? parent.width - 2 * miniBar.inset + root.frL + root.frR : parent.width
             height: card ? parent.height - miniBar.cardTop - miniBar.cardBottom + root.frT + root.frB : parent.height
             borderLeft: root.frL; borderTop: root.frT; borderRight: root.frR; borderBottom: root.frB
-            radiusTL: card ? Theme.radiusLg + Math.max(root.frL, root.frT) : Theme.windowRadius
-            radiusTR: card ? Theme.radiusLg + Math.max(root.frR, root.frT) : Theme.windowRadius
-            radiusBL: card ? Theme.radiusLg + Math.max(root.frL, root.frB) : Theme.windowRadiusBottom
-            radiusBR: card ? Theme.radiusLg + Math.max(root.frR, root.frB) : Theme.windowRadiusBottom
+            radiusTL: card ? (Theme.radii.playerFloat < 0 ? height / 2 : Theme.radii.playerFloat) + Math.max(root.frL, root.frT) : Theme.windowRadius
+            radiusTR: card ? (Theme.radii.playerFloat < 0 ? height / 2 : Theme.radii.playerFloat) + Math.max(root.frR, root.frT) : Theme.windowRadius
+            radiusBL: card ? (Theme.radii.playerFloat < 0 ? height / 2 : Theme.radii.playerFloat) + Math.max(root.frL, root.frB) : Theme.windowRadiusBottom
+            radiusBR: card ? (Theme.radii.playerFloat < 0 ? height / 2 : Theme.radii.playerFloat) + Math.max(root.frR, root.frB) : Theme.windowRadiusBottom
             shape: !card && miniShape.active ? miniShape : null
             visible: root.frameDrawn && root.miniVisible && height > 0
             opacity: root.miniContentOpacity
@@ -2555,7 +2561,7 @@ Window {
         width: ytdlpToastText.implicitWidth + Theme.inset("toast", "left") + Theme.inset("toast", "right")
         // 16 is the row the words sit in
         height: Theme.inset("toast", "top") + 16 + Theme.inset("toast", "bottom")
-        radius: Theme.radiusMd
+        radius: (Theme.radii.toast < 0 ? height / 2 : Theme.radii.toast)
         role: "toast"
         readonly property string themeScope: "toast"
         visible: sidecar.ytdlpState === "downloading" && root.fullBarVisible
@@ -2643,6 +2649,7 @@ Window {
     Surface {
         id: sampleToast
         readonly property string themeScope: "toast"
+        readonly property string themeElement: "toast"
         visible: root.sampleKind === "Toast" || root.sampleKind === "Tooltip"
         opacity: root.sampleKind === "Toast" ? 1 : 0
         anchors.horizontalCenter: parent.horizontalCenter
@@ -2650,7 +2657,7 @@ Window {
         z: 900
         width: sampleToastText.implicitWidth + Theme.inset("toast", "left") + Theme.inset("toast", "right")
         height: Theme.inset("toast", "top") + 16 + Theme.inset("toast", "bottom")
-        radius: Theme.radiusMd
+        radius: (Theme.radii.toast < 0 ? height / 2 : Theme.radii.toast)
         role: "toast"
         InkText {
             id: sampleToastText
@@ -2842,18 +2849,34 @@ Window {
                 y: searchBarRect.yFor(height)
                 anchors.right: parent.right
                 anchors.rightMargin: Theme.inset("header", "right") + searchBarRect.cutR
-                width: Theme.iconBtn; height: Theme.iconBtn
-                radius: Theme.radiusMd
+                // its word where the theme's tool buttons are words (toolButtons: text), as tall as the field
+                readonly property bool words: Theme.toolButtons === "text"
+                width: words ? (ftWord.item ? (ftWord.item as TextKey).implicitWidth : 0) : Theme.iconBtn
+                height: words ? searchBarRect.fieldH : Theme.iconBtn
+                radius: (Theme.radii.iconButton < 0 ? height / 2 : Theme.radii.iconButton)
                 // a framed button, as every other one: the field with a
                 // border at rest, the hover surface under the pointer, the
                 // active face while the filter row is open, the accent border
                 // when a filter is set
-                role: Theme.faceOf("icon", ftMa.containsMouse, ftMa.pressed, root.showFilters)
-                borderWidth: 1
+                role: words ? "" : Theme.faceOf("icon", ftMa.containsMouse, ftMa.pressed, root.showFilters)
+                borderWidth: words ? 0 : 1
                 borderRole: root.hasFilters ? "accent"
                           // open already: the pointer does not brighten its edge
                           : (ftMa.containsMouse && !root.showFilters) ? "borderStrong" : "border"
+                Loader {
+                    id: ftWord
+                    active: filterToggle.words
+                    anchors.centerIn: parent
+                    sourceComponent: TextKey {
+                        objectName: "filtersWord"
+                        word: qsTr("filters")
+                        ink: root.hasFilters || root.showFilters ? "highlight" : ftMa.containsMouse ? "textSoft" : "textDim"
+                        active: root.showFilters
+                        pressed: ftMa.pressed
+                    }
+                }
                 Icon {
+                    visible: !filterToggle.words
                     anchors.centerIn: parent
                     anchors.horizontalCenterOffset: Theme.pressShift(ftMa.pressed)
                     anchors.verticalCenterOffset: Theme.pressShift(ftMa.pressed)
@@ -2955,7 +2978,8 @@ Window {
                 }
             }
 
-            Surface {
+            InputField {
+                textInput: searchInput
                 y: searchBarRect.yFor(height)
                 anchors.left: searchBarRect.combined ? tabBar.right : parent.left
                 anchors.right: filterToggle.left
@@ -2967,10 +2991,7 @@ Window {
                 readonly property string themeScope: "search.field"
                 readonly property string themeLabel: "Search field"
                 height: searchBarRect.fieldH
-                radius: Theme.radiusMd
-                role: searchInput.activeFocus ? "inputFocus" : "input"
-                borderWidth: 1
-                borderRole: searchInput.activeFocus ? "borderStrong" : "border"
+                radius: (Theme.radii.input < 0 ? height / 2 : Theme.radii.input)
 
                 Icon {
                     id: searchIcon
@@ -3000,7 +3021,8 @@ Window {
                         visible: !searchInput.text.length && !searchInput.activeFocus
                         text: "search"
                         ink: "textFaint"
-                        font { pixelSize: Theme.fs(13); family: Theme.fontFamily }
+                        step: Theme.typeOn ? "placeholder@13" : ""
+                        font { pixelSize: Theme.fs(13, "placeholder"); family: Theme.fontFamily; weight: Theme.fw(Font.Normal, "placeholder@13") }
                     }
                 }
             }
@@ -3044,6 +3066,23 @@ Window {
             x: root.shaped ? 0 : root.frL
             width: parent.width - (root.shaped ? 0 : root.frL + root.frR)
             height: Math.max(0, parent.height - mainTitle.height - (Theme.borderTitle ? root.frT : 0) - searchBarRect.height - tabsSlot.height)
+            // chrome::shadow: the header raised over the page, cast down over the views
+            readonly property int palGen: Theme.paletteGen
+            onPalGenChanged: syncShadow()
+            Component.onCompleted: syncShadow()
+            function syncShadow() {
+                Shadows.band(mainBody, "chrome", Theme.shadowAny("chrome", searchBarRect),
+                             { scopeItem: searchBarRect, z: 1000, by: Qt.binding(() => -mainBody.y),
+                               bw: Qt.binding(() => mainBody.width), bh: Qt.binding(() => mainBody.y) })
+            }
+
+            // the rule under the header, over the page's top row; built only while set
+            Loader {
+                objectName: "headerRule"
+                active: Theme.headerRuled
+                width: parent.width; height: 1; z: 50
+                sourceComponent: Surface { readonly property string themeScope: "header"; role: "headerRule" }
+            }
 
             // The surface the views sit on, between the header and the player.
             // Nothing by default, so the window shows through; a theme that
@@ -3230,7 +3269,7 @@ Window {
                                    + Theme.inset("toast", "right")
                             // 16 is the row the words sit in
                             height: Theme.inset("toast", "top") + 16 + Theme.inset("toast", "bottom")
-                            radius: Theme.radiusMd
+                            radius: (Theme.radii.toast < 0 ? height / 2 : Theme.radii.toast)
                             role: "toast"
                             readonly property string themeScope: "toast"
                             opacity: 0
@@ -3643,7 +3682,7 @@ Window {
         anchors.fill: parent
         z: 10000000
         // maximised, read from the visibility itself: the two radii settle one after the
-        // other, and the shape between them had its distance field measured on that frame
+        // other, and a shape built between them would draw for a frame
         spec: root.visibility === Window.Maximized || root.visibility === Window.FullScreen
               ? Theme.shapeFor(0, 0) : Theme.shapeFor(root.topCornerRadius, root.bottomCornerRadius)
         // a maximised window is the screen's shape
@@ -3683,10 +3722,10 @@ Window {
         borderLeft: root.frL; borderTop: root.frT; borderRight: root.frR; borderBottom: root.frB
         // concentric with the card's corners; its own place is square above
         // and the window's below
-        radiusTL: card ? Theme.radiusLg + Math.max(root.frL, root.frT) : 0
-        radiusTR: card ? Theme.radiusLg + Math.max(root.frR, root.frT) : 0
-        radiusBL: card ? Theme.radiusLg + Math.max(root.frL, root.frB) : root.bottomCornerRadius
-        radiusBR: card ? Theme.radiusLg + Math.max(root.frR, root.frB) : root.bottomCornerRadius
+        radiusTL: card ? (Theme.radii.playerFloat < 0 ? height / 2 : Theme.radii.playerFloat) + Math.max(root.frL, root.frT) : 0
+        radiusTR: card ? (Theme.radii.playerFloat < 0 ? height / 2 : Theme.radii.playerFloat) + Math.max(root.frR, root.frT) : 0
+        radiusBL: card ? (Theme.radii.playerFloat < 0 ? height / 2 : Theme.radii.playerFloat) + Math.max(root.frL, root.frB) : root.bottomCornerRadius
+        radiusBR: card ? (Theme.radii.playerFloat < 0 ? height / 2 : Theme.radii.playerFloat) + Math.max(root.frR, root.frB) : root.bottomCornerRadius
         backdrop: ground
         visible: root.frameDrawn && root.borderInParts && root.fullBarVisible && height > 0
         opacity: root.fullBaseOpacity
@@ -3726,15 +3765,24 @@ Window {
         color: "transparent"
         visible: false
         width: Math.min(tipText.implicitWidth + Theme.inset("tooltip", "left")
-                        + Theme.inset("tooltip", "right"), 360)
-        height: tipText.height + Theme.inset("tooltip", "top") + Theme.inset("tooltip", "bottom")
+                        + Theme.inset("tooltip", "right"), 360) + 2 * room
+        height: tipText.height + Theme.inset("tooltip", "top") + Theme.inset("tooltip", "bottom") + 2 * room
         property var owner: null
+        // the window past the face on every side, for tooltip::shadow
+        readonly property int room: Theme.popupRoom("tooltip", tipFace)
+        property bool roomSet: false
 
         // same rule as the menus: the region is built from the size at apply
         // time, and the size follows the text
         function applyGlass() {
             if (!textTipPopup.visible) return
-            WindowCtl.setBlurRadius(Theme.radiusMd)
+            WindowCtl.setBlurRadius((Theme.radii.tooltip < 0 ? tipFace.height / 2 : Theme.radii.tooltip))
+            // one send: input, blur and contrast on the face while there is room for a shadow
+            if (room > 0 || roomSet) {
+                WindowCtl.setShadowRoom(textTipPopup, room, Theme.menuBlur, Theme.glassContrast, Theme.glassSaturation)
+                roomSet = room > 0
+                return
+            }
             WindowCtl.setBlurBehind(textTipPopup, Theme.menuBlur)
             WindowCtl.setBackgroundContrast(textTipPopup, Theme.menuBlur, Theme.glassContrast, Theme.glassSaturation)
         }
@@ -3749,8 +3797,8 @@ Window {
             // window coords, then the host's position (0,0 on Wayland, real on X11)
             transientParent = host
             const p = item.mapToItem(host.contentItem, 0, item.height + 6)
-            x = host.x + Math.max(6, Math.min(p.x, host.width - width - 6))
-            y = host.y + Math.min(p.y, host.height - height - 6)
+            x = host.x + Math.max(6, Math.min(p.x, host.width - tipFace.width - 6)) - room
+            y = host.y + Math.min(p.y, host.height - tipFace.height - 6) - room
             visible = true
         }
         function hideFor(item) { if (owner === item) { visible = false; owner = null } }
@@ -3775,8 +3823,12 @@ Window {
         }
 
         Surface {
+            id: tipFace
+            readonly property string themeElement: "tooltip"
             anchors.fill: parent
-            radius: Theme.radiusMd
+            anchors.margins: textTipPopup.room
+            readonly property string shadow: textTipPopup.room > 0 ? "tooltip" : ""
+            radius: (Theme.radii.tooltip < 0 ? height / 2 : Theme.radii.tooltip)
             role: "tooltip"
             readonly property string themeScope: "tooltip"
             borderWidth: 1
@@ -3822,7 +3874,7 @@ Window {
         onShowRequested: root.blurShown = true
         onDontShowAgain: Settings.uiSet("blurNoticeOff", true)
     }
-    // built when setup first opens: hidden, its theme rows re-read every theme switch (gel: 49 ms)
+    // built when setup first opens: hidden, its theme rows re-read every theme switch (49 ms)
     Loader { id: onboardingLoader; active: false; sourceComponent: OnboardingWindow { transientParent: root } }
     readonly property OnboardingWindow onboarding: onboardingLoader.item as OnboardingWindow
     function openOnboarding() { onboardingLoader.active = true; onboarding.open() }
@@ -4585,48 +4637,31 @@ Window {
     // lite build: one-time Node.js runtime download; on Memory Low built only while it shows
     Loader {
         anchors.fill: parent
-        color: Qt.rgba(0, 0, 0, 0.5)
         z: 991
-        MouseArea { anchors.fill: parent }   // modal
-        // failed: the error dialog; nothing runs without Node.js
-        ErrorPanel {
-            objectName: "nodeError"
-            readonly property string themeScope: "node.error"
-            readonly property string themeLabel: "Node.js error"
-            visible: NodeSetup.error.length > 0
-            blocking: true
-            anchors.centerIn: parent
-            width: Math.min(Theme.ctl(400), parent.width - Theme.gap(32))
-            height: implicitHeight
-            maxWidth: width
-            message: "Node.js didn't download. Check your connection and try again."
-            namePrefix: "node_"
-            actions: [{ id: "retry", label: "Try again" }]
-            onTriggered: (id) => NodeSetup.download()
-        }
-        Surface {
-            readonly property string themeScope: "node.download"
-            readonly property string themeLabel: "Node.js download"
-            visible: NodeSetup.active && NodeSetup.error.length === 0
-            anchors.centerIn: parent
-            width: Math.min(380, parent.width - 40)
-            height: nodeCol.implicitHeight + 32
-            radius: Theme.radiusLg
-            role: "dialog"
-            borderWidth: 1
-            borderRole: "border"
-            Column {
-                id: nodeCol
-                anchors.verticalCenter: parent.verticalCenter
-                anchors.left: parent.left
-                anchors.right: parent.right
-                anchors.margins: Theme.gap(16)
-                spacing: Theme.gap(12)
-
-                InkText {
-                    text: "Downloading Node.js"
-                    ink: "text"
-                    font { pixelSize: Theme.fs(13); family: Theme.fontFamily }
+        active: GridUi.memory !== "low" || NodeSetup.active || NodeSetup.error.length > 0
+        sourceComponent: Item {
+            anchors.fill: parent
+            Rectangle {
+                visible: NodeSetup.active || NodeSetup.error.length > 0
+                anchors.fill: parent
+                objectName: "scrim"; color: Theme.scrim
+                z: 991
+                MouseArea { anchors.fill: parent }   // modal
+                // failed: the error dialog; nothing runs without Node.js
+                ErrorPanel {
+                    objectName: "nodeError"
+                    readonly property string themeScope: "node.error"
+                    readonly property string themeLabel: "Node.js error"
+                    visible: NodeSetup.error.length > 0
+                    blocking: true
+                    anchors.centerIn: parent
+                    width: Math.min(Theme.ctl(400), parent.width - Theme.gap(32))
+                    height: implicitHeight
+                    maxWidth: width
+                    message: "Node.js didn't download. Check your connection and try again."
+                    namePrefix: "node_"
+                    actions: [{ id: "retry", label: "Try again" }]
+                    onTriggered: (id) => NodeSetup.download()
                 }
                 Surface {
                     readonly property string themeScope: "node.download"

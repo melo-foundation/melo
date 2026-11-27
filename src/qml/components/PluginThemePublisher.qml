@@ -12,7 +12,7 @@ QtObject {
         text: Theme.text, textSoft: Theme.textSoft, textDim: Theme.textDim, textFaint: Theme.textFaint,
         accent: Theme.accent, onAccent: Theme.textOnAccent, accentHover: Theme.accentHover,
         field: Theme.input,   // the role melo's own text fields draw on
-        radiusSm: Theme.radiusSm, radiusMd: Theme.radiusMd, radiusLg: Theme.radiusLg,
+        radiusSm: Theme.radii.small, radiusMd: Theme.radii.medium, radiusLg: Theme.radii.large,
         fontFamily: Theme.fontFamily, fontScale: Theme.fontScale })
     function publish() { if (feed) feed.publish(values) }
     onValuesChanged: publish()

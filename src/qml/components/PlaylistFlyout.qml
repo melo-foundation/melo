@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls as QQC
 import ".."
+import "appearance"
 import "screenfit.js" as ScreenFit
 import "accountplaylists.js" as AP
 
@@ -10,11 +11,15 @@ import "accountplaylists.js" as AP
 // on screen; unlike DropMenu it takes focus, because it has a field to type in.
 Window {
     id: pop
+    PickHost { }   // the appearance editor picks in this window
     flags: Qt.Popup | Qt.FramelessWindowHint
     color: "transparent"
     visible: false
-    width: 260
-    height: box.implicitHeight
+    width: 260 + 2 * room
+    height: Math.max(1, box.implicitHeight) + 2 * room
+    // the window past the face on every side, for menu::shadow
+    readonly property int room: Theme.popupRoom("menu", box)
+    property bool roomSet: false
     // X11 shortcuts would take Backspace from the field otherwise
     Binding { target: typeof CommandMap !== "undefined" ? CommandMap : null; property: "popupTyping"; value: filterField.activeFocus; when: pop.visible }
 
@@ -43,9 +48,9 @@ Window {
         filterField.text = ""
         transientParent = parentWindow
         const p = ScreenFit.fit(typeof WindowCtl !== "undefined" ? WindowCtl : null, parentWindow,
-                                gx, gy, width, height)
-        x = p.x
-        y = p.y
+                                gx, gy, width - 2 * room, height - 2 * room)
+        x = p.x - room
+        y = p.y - room
         visible = true
         filterField.forceActiveFocus()
     }
@@ -113,7 +118,13 @@ Window {
     // same rule as the menus: the blur region follows the size
     function applyGlass() {
         if (!pop.visible) return
-        WindowCtl.setBlurRadius(Theme.radiusMd)
+        WindowCtl.setBlurRadius((Theme.radii.popover < 0 ? box.height / 2 : Theme.radii.popover))
+        // one send: input, blur and contrast on the face while there is room for a shadow
+        if (room > 0 || roomSet) {
+            WindowCtl.setShadowRoom(pop, room, Theme.menuBlur, Theme.glassContrast, Theme.glassSaturation)
+            roomSet = room > 0
+            return
+        }
         WindowCtl.setBlurBehind(pop, Theme.menuBlur)
         WindowCtl.setBackgroundContrast(pop, Theme.menuBlur, Theme.glassContrast, Theme.glassSaturation)
     }
@@ -124,7 +135,9 @@ Window {
     Surface {
         id: box
         anchors.fill: parent
-        radius: Theme.radiusMd
+        anchors.margins: pop.room
+        readonly property string shadow: pop.room > 0 ? "menu" : ""
+        radius: (Theme.radii.popover < 0 ? height / 2 : Theme.radii.popover)
         role: "menu"
         borderWidth: 1
         borderRole: "border"
@@ -136,14 +149,12 @@ Window {
             width: parent.width - 8
             spacing: Theme.gap(4)
 
-            Surface {
+            InputField {
+                textInput: filterField
                 readonly property string themeScope: "flyout.filter"
                 readonly property string themeLabel: "Filter field"
                 width: parent.width; height: Theme.sp(26)
-                radius: Theme.radiusSm
-                role: filterField.activeFocus ? "inputFocus" : "input"
-                borderWidth: 1
-                borderRole: filterField.activeFocus ? "borderStrong" : "border"
+                radius: Theme.radii.small
                 TextInput {
                     id: filterField
                     anchors.fill: parent
@@ -170,7 +181,7 @@ Window {
                 readonly property string themeScope: "flyout.create"
                 readonly property string themeLabel: "New playlist"
                 width: parent.width; height: Theme.sp(28)
-                radius: Theme.radiusSm
+                radius: (Theme.radii.menuItem < 0 ? height / 2 : Theme.radii.menuItem)
                 role: createMa.containsMouse ? "hover" : ""
                 InkText {
                     anchors { left: parent.left; leftMargin: 8; verticalCenter: parent.verticalCenter }
@@ -187,7 +198,7 @@ Window {
                 objectName: "createYouTube"
                 visible: pop.toAccount
                 width: parent.width; height: visible ? Theme.sp(28) : 0
-                radius: Theme.radiusSm
+                radius: (Theme.radii.menuItem < 0 ? height / 2 : Theme.radii.menuItem)
                 role: createYtMa.containsMouse ? "hover" : ""
                 InkText {
                     anchors { left: parent.left; leftMargin: 8; verticalCenter: parent.verticalCenter }
@@ -198,7 +209,7 @@ Window {
                 MouseArea { id: createYtMa; anchors.fill: parent; hoverEnabled: true
                             onClicked: pop.createOnYouTube() }
             }
-            Rectangle { width: parent.width; height: 1; color: Theme.border }
+            Rectangle { width: parent.width; height: 1; color: Theme.divider }
 
             ListView {
                 id: rowList
@@ -209,10 +220,14 @@ Window {
                 model: pop.rows
                 WheelScroll { target: parent }
                 delegate: Surface {
+                    id: fRow
                     required property var modelData
                     width: ListView.view.width - Theme.scrollGutter; height: Theme.sp(modelData.header ? 22 : 28)
-                    radius: Theme.radiusSm
+                    radius: (Theme.radii.menuItem < 0 ? height / 2 : Theme.radii.menuItem)
                     role: rowMa.containsMouse && !modelData.header ? "hover" : ""
+                    borderWidth: Theme.stateEdges ? 1 : 0
+                    borderRole: Theme.stateEdges ? Theme.stateEdgeOf(role, fRow) : ""
+                    borderKept: Theme.stateEdgeFill && Theme.stateFillOf(fRow).length > 0
                     InkText {
                         anchors { left: parent.left; leftMargin: 8; right: cnt.left; rightMargin: 6
                                   verticalCenter: parent.verticalCenter }

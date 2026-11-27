@@ -11,10 +11,10 @@ Skeleton {
     Image {
         id: thumbImg
         anchors.fill: parent
-        source: PlayerState.trackThumbnail
+        source: GridUi.tone(PlayerState.trackThumbnail)
         fillMode: Image.PreserveAspectCrop
         opacity: status === Image.Ready ? 1 : 0
-        Behavior on opacity { NumberAnimation { duration: Theme.motionFast; easing.type: Theme.motionEase } }
+        Behavior on opacity { NumberAnimation { duration: Theme.motionFast; easing.type: Theme.motionEase; easing.bezierCurve: Theme.motionBezier } }
         asynchronous: true
     }
 }

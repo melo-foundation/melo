@@ -38,8 +38,10 @@ Item {
     // A knob, if the theme wants one, riding the fill's end. With it the
     // fill and the drag run between the knob's two rests, as a slider's do;
     // without it they run rail end to rail end.
-    readonly property bool hasKnob: Theme.scrubberKnobSize > 0
-    readonly property real inset: hasKnob ? Theme.ctl(Theme.scrubberKnobInset) : 0
+    property real knobSize: Theme.scrubberKnobSize
+    property real knobInset: Theme.scrubberKnobInset
+    readonly property bool hasKnob: knobSize > 0
+    readonly property real inset: hasKnob ? Theme.ctl(knobInset) : 0
 
     implicitHeight: 24
 
@@ -58,7 +60,7 @@ Item {
         horizontalAlignment: Text.AlignHCenter
         text: root.fmt(pMa.scrubbing ? pMa.scrubPos : PlayerState.position)
         ink: pMa.scrubbing ? "text" : root.timeInk
-        font { pixelSize: Theme.fs(root.timeSize); family: Theme.fontFamily; weight: Theme.weightBase }
+        font { pixelSize: Theme.fs(root.timeSize); family: Theme.fontFamily; features: Theme.figures; weight: Theme.weightBase }
     }
     InkText {
         id: total
@@ -69,7 +71,7 @@ Item {
         horizontalAlignment: Text.AlignHCenter
         text: root.fmt(PlayerState.duration)
         ink: root.timeInk
-        font { pixelSize: Theme.fs(root.timeSize); family: Theme.fontFamily; weight: Theme.weightBase }
+        font { pixelSize: Theme.fs(root.timeSize); family: Theme.fontFamily; features: Theme.figures; weight: Theme.weightBase }
     }
 
     Surface {
@@ -88,7 +90,7 @@ Item {
         // track width changes (window resize) snap the fill — the glide
         // would lag it behind the layout
         onWidthChanged: { wAnim.stop(); fill.width = fill.targetW }
-        Behavior on height { NumberAnimation { duration: Theme.motionFast; easing.type: Theme.motionEase } }
+        Behavior on height { NumberAnimation { duration: Theme.motionFast; easing.type: Theme.motionEase; easing.bezierCurve: Theme.motionBezier } }
 
         // scrub > pending seek (anti snap-back) > engine position
         readonly property real shownPos: pMa.scrubbing ? pMa.scrubPos
@@ -156,7 +158,7 @@ Item {
             // which is most of what makes it read as a thumb at all.
             // on whole device pixels from the rail, so moving never reshapes its edges
             x: GridUi.onGrid(Math.max(0, Math.min(parent.width - width, (fill.whole ? fill.valueW : fill.width) - width / 2)))
-            height: GridUi.knobOn(Theme.ctl(Theme.scrubberKnobSize), parent.height)
+            height: GridUi.knobOn(Theme.ctl(root.knobSize), parent.height)
             width: GridUi.snap(height * Theme.scrubberKnobAspect)
             radius: Theme.knobRadius(Theme.scrubberKnobShape, Math.min(width, height))
             role: "scrubberKnob"
@@ -169,14 +171,14 @@ Item {
             y: -26
             width: bubbleText.implicitWidth + 12
             height: 20
-            radius: Theme.radiusMd
+            radius: Theme.radii.medium
             role: "tooltip"
             InkText {
                 id: bubbleText
                 anchors.centerIn: parent
                 text: root.fmt(pMa.scrubbing ? pMa.scrubPos : pMa.posAt(pMa.mouseX))
                 ink: "text"
-                font { pixelSize: Theme.fs(11); family: Theme.fontFamily; weight: Theme.weightBase }
+                font { pixelSize: Theme.fs(11); family: Theme.fontFamily; features: Theme.figures; weight: Theme.weightBase }
             }
         }
 

@@ -6,13 +6,15 @@ import "../../src/qml/views"
 // Home's YouTube Music shelves: a song shelf's rows rest on the row face and carry
 // the row scope, a card shelf's cards carry the card scope and its edges; a podcast
 // shelf is wide rows with the episode's date, length and description, and its menu ends on the podcast;
-// a shelf shows its strapline over the title only when it has one.
+// a shelf shows its strapline over the title only when it has one. Home's chips
+// and Library's sort words carry the home.chips and library.sort scopes.
 // Run: QT_QPA_PLATFORM=offscreen qmltestrunner-qt6 -input tests/qml/tst_homeshelves.qml
 Item {
     id: root
     width: 900; height: 600
 
     HomeView { id: hv; anchors.fill: parent; layout: "grid" }
+    LibraryView { id: lv; width: 900; height: 600; visible: false }
     SignalSpy { id: opened; target: hv; signalName: "openPlaylist" }
 
     TestCase {
@@ -41,6 +43,22 @@ Item {
         function rows() { return all((it) => it.song === true) }
         function cards() { return all((it) => it.artIn !== undefined && it.themeScope === "card") }
 
+        function test_chips_and_sort_words_carry_their_scope() {
+            hv.applyChips([{ text: "Relax", token: "t1" }, { text: "Focus", token: "t2" }])
+            wait(20)
+            const chips = all((it) => it.label === "Relax" && it.style !== undefined)
+            compare(chips.length, 1)
+            Theme.p.button = "#202020"; Theme.p["tabFace@home.chips"] = "#00ff00"; Theme.p["@scoped"] = true
+            Theme.pChanged(); Theme.invalidateRoles(); wait(20)
+            compare(Theme.scoped("tabFace", chips[0]), "tabFace@home.chips")
+            const sorts = []
+            ;(function walk(it) { if (it.key === "title" && it.name === "Title") sorts.push(it); for (let i = 0; i < it.children.length; i++) walk(it.children[i]) })(lv)
+            compare(sorts.length, 1)
+            verify(Theme.scopesOf(sorts[0]).indexOf("library.sort") >= 0, Theme.scopesOf(sorts[0]).join(" "))
+            const tracks = all((it) => it.strip !== undefined && it.themeScope !== undefined)
+            compare(tracks.map((t) => t.themeScope), ["home.chipTrack"])
+        }
+
         function test_song_rows_rest_on_the_row_face() {
             const rs = rows()
             compare(rs.length, 3)
@@ -63,7 +81,7 @@ Item {
             Theme.p["@scoped"] = true; Theme.p["@parts"] = true
             Theme.pChanged(); Theme.invalidateRoles(); wait(20)
             tryVerify(() => part(c, "cardEdge") !== null, 1000)
-            compare(part(c, "cardEdge").borderColor, Qt.color("#ff0000"))
+            compare(part(c, "cardEdge").border.color, Qt.color("#ff0000"))
             c.role = "hover"; wait(20)
             compare(c.color, Qt.color("#303030"), "the cards' hover, not the page's")
         }
@@ -134,6 +152,26 @@ Item {
                 hv.sections = keep
                 wait(50)
             }
+        }
+            // homeTitle builds Home's name over its tool row, pageHeaderRule rules both; unset, neither is built
+        function test_home_title_and_its_rules() {
+            const named = (n) => all(it => it.objectName === n)
+            compare(named("homeTitle").length, 0)
+            compare(named("pageHeaderRules").length, 0)
+            const boxH = all(it => it.objectName === "pageHeader")[0].height
+            Theme.ts.homeTitle = true; Theme.ts.pageHeaderRule = 3; Theme.tsChanged(); wait(30)
+            const t = named("homeTitle")
+            compare(t.length, 1)
+            compare(t[0].text, "Home")
+            const box = all(it => it.objectName === "pageHeader")[0]
+            verify(box.height > boxH + t[0].height - 1, "the tool row moves down under the title")
+            const r = named("pageHeaderRules")
+            compare(r.length, 1)
+            compare(r[0].children[0].border.width, 3)
+            compare(r[0].children[1].y, r[0].children[0].height - 3, "one rule between the boxes")
+            delete Theme.ts.homeTitle; delete Theme.ts.pageHeaderRule; Theme.tsChanged(); wait(30)
+            compare(named("homeTitle").length, 0)
+            compare(all(it => it.objectName === "pageHeader")[0].height, boxH)
         }
     }
 }

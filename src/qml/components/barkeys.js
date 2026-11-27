@@ -54,7 +54,7 @@ var CELL_LABELS = { thumb: "Thumb", title: "Title + artist", artist: "Artist", p
                     playdisc: "Play disc", next: "Next", scrub: "Scrub", elapsed: "Elapsed", total: "Total",
                     countdown: "Countdown", time: "Time", volume: "Volume", spacer: "Spacer", panel: "Stack" }
 var BUTTON_LABELS = { library: "Add to library", radio: "Radio", eq: "EQ", queue: "Queue", vis: "Visualizer",
-                      shuffle: "Shuffle", lyrics: "Lyrics", mini: "Mini player", download: "Download",
+                      shuffle: "Shuffle", repeat: "Repeat", lyrics: "Lyrics", mini: "Mini player", download: "Download",
                       link: "Copy link", like: "Like", dislike: "Dislike", channel: "Go to channel",
                       subscribe: "Subscribe" }
 // the buttons an account needs: shown on the shelf and the bar only while signed in

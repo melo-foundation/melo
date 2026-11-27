@@ -38,7 +38,7 @@ Item {
             anchors.right: parent.right; anchors.rightMargin: Theme.gap(2)
             anchors.verticalCenter: parent.verticalCenter
             width: Theme.ctl(20); height: width
-            radius: Theme.radiusMd
+            radius: Theme.radii.medium
             role: ThemeEdit.pinned ? "selected" : pinMa.containsMouse ? "hover" : ""
             Icon {
                 anchors.centerIn: parent
@@ -351,7 +351,7 @@ Item {
                     width: body.width; height: lyr.rowH
                     Surface {
                         anchors.fill: parent
-                        radius: Theme.radiusSm
+                        radius: Theme.radii.small
                         visible: row.picked || lyr.hoverIndex === row.index
                         role: row.picked ? "selected" : "hover"
                     }

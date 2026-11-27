@@ -26,7 +26,7 @@ Column {
             height: 30
             Surface {
                 width: parent.width; height: 1
-                role: "border"
+                role: "divider"
                 visible: root.rules && parent.index > 0
             }
             Skeleton {
@@ -55,7 +55,7 @@ Column {
             height: 30
             Surface {
                 width: parent.width; height: 1
-                role: "border"
+                role: "divider"
                 visible: root.rules && parent.index > 0
             }
             InkText {

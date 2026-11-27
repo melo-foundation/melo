@@ -138,6 +138,36 @@ private slots:
                      qPrintable("Theme.qml has no colour property for role " + r));
     }
 
+    // F10: the modal dims read the scrim role, the hairlines between parts the divider;
+    // a control's outline keeps border
+    void scrimsAndHairlinesReadTheirRoles() {
+        const QString root = QStringLiteral(MELO_SOURCE_DIR "/src/qml/");
+        auto read = [&root](const char* rel) {
+            QFile f(root + QLatin1String(rel));
+            return f.open(QIODevice::ReadOnly) ? QString::fromUtf8(f.readAll()) : QString();
+        };
+        for (const char* f : {"components/PromptDialog.qml", "components/PlayFailDialog.qml", "components/SubscribeAsk.qml",
+                              "components/appearance/ChoiceDialog.qml", "components/EffectPicker.qml", "Main.qml",
+                              "views/SubscriptionsView.qml"}) {
+            const QString src = read(f);
+            QVERIFY2(src.contains(QStringLiteral("objectName: \"scrim\"; color: Theme.scrim")), f);
+            QVERIFY2(!src.contains(QStringLiteral("Qt.rgba(0, 0, 0, 0.5)")), f);
+        }
+        // the hairline sites: a 1 px line in Theme.divider or role "divider", none left in border
+        const QRegularExpression hair(QStringLiteral(
+            R"((height|width): 1[;\s}][^\n]*(color: Theme\.border\b|role: "border")|color: Theme\.border\s*$)"),
+            QRegularExpression::MultilineOption);
+        for (const char* f : {"components/PlaylistFlyout.qml", "components/SettingsWindow.qml", "components/QueuePanel.qml",
+                              "components/PlayerBar.qml", "components/nowplaying/NpFacts.qml",
+                              "components/appearance/LookPanel.qml", "components/appearance/ThemePanel.qml",
+                              "components/appearance/LayoutPanel.qml", "components/appearance/GlyphsPanel.qml",
+                              "components/appearance/ThemeEditorWindow.qml"}) {
+            const QString src = read(f);
+            QVERIFY2(!src.isEmpty(), f);
+            QVERIFY2(!hair.match(src).hasMatch(), qPrintable(QLatin1String(f) + ": " + hair.match(src).captured(0)));
+        }
+    }
+
     // A palette entry is a colour string or an object. The v2 string
     // "blend:multiply:adaptive:h,l,s" is a value Qt.color() cannot read, and
     // an aborted colour binding takes down every section that shows it, so
@@ -187,6 +217,53 @@ private slots:
             if (!all.contains(it.key())) none << (it.key() + " (in a part but not appearance)");
         if (!none.isEmpty()) QFAIL(qPrintable("in no part: " + none.join(", ")));
         if (!twice.isEmpty()) QFAIL(qPrintable("in two parts: " + twice.join(", ")));
+    }
+
+    // `inputFocus` travels with the controls part and a theme may leave it unset (edge)
+    void inputFocusIsAControlsKeyLeftUnset() {
+        const QString src = storeSource();
+        QVERIFY(quotedIn(src, QStringLiteral("kAppearanceKeys[] = {"), QLatin1Char('}')).contains("inputFocus"));
+        QVERIFY(quotedIn(src, QStringLiteral("kControlsKeys[] = {"), QLatin1Char('}')).contains("inputFocus"));
+        QVERIFY(quotedIn(src, QStringLiteral("kUnsetKeys[] = {"), QLatin1Char('}')).contains("inputFocus"));
+    }
+
+    // the focus ring's width and offset travel with the controls part and default in Theme.qml
+    void focusRingKeysAreControlsKeysLeftUnset() {
+        const QString src = storeSource();
+        for (const char* k : {"focusRingWidth", "focusRingOffset"}) {
+            QVERIFY2(quotedIn(src, QStringLiteral("kAppearanceKeys[] = {"), QLatin1Char('}')).contains(k), k);
+            QVERIFY2(quotedIn(src, QStringLiteral("kControlsKeys[] = {"), QLatin1Char('}')).contains(k), k);
+            QVERIFY2(quotedIn(src, QStringLiteral("kUnsetKeys[] = {"), QLatin1Char('}')).contains(k), k);
+        }
+    }
+
+    // `pageActions` travels with the controls part and a theme may leave it unset (secondary)
+    void pageActionsIsAControlsKeyLeftUnset() {
+        const QString src = storeSource();
+        QVERIFY(quotedIn(src, QStringLiteral("kAppearanceKeys[] = {"), QLatin1Char('}')).contains("pageActions"));
+        QVERIFY(quotedIn(src, QStringLiteral("kControlsKeys[] = {"), QLatin1Char('}')).contains("pageActions"));
+        QVERIFY(quotedIn(src, QStringLiteral("kUnsetKeys[] = {"), QLatin1Char('}')).contains("pageActions"));
+    }
+
+    // words, separators and the chosen tab's weight travel with the controls part and default in Theme.qml
+    void textKeysAreControlsKeysLeftUnset() {
+        const QString src = storeSource();
+        for (const char* k : {"tabActiveWeight", "windowButtons", "windowButtonWords", "tabSeparator", "chipSeparator"}) {
+            QVERIFY2(quotedIn(src, QStringLiteral("kAppearanceKeys[] = {"), QLatin1Char('}')).contains(k), k);
+            QVERIFY2(quotedIn(src, QStringLiteral("kControlsKeys[] = {"), QLatin1Char('}')).contains(k), k);
+            QVERIFY2(quotedIn(src, QStringLiteral("kUnsetKeys[] = {"), QLatin1Char('}')).contains(k), k);
+        }
+    }
+
+    // the card gap, merged edges, the art's tone and Home's title travel with the controls part and default in Theme.qml
+    void cardAndEdgeKeysAreControlsKeysLeftUnset() {
+        const QString src = storeSource();
+        for (const char* k : {"homeTitle", "cardGap", "edgeMerge", "artTone", "badgePlace", "pageHeaderRule",
+                               "avatarShape", "channelEdge", "headingRule", "newMark", "spinner"}) {
+            QVERIFY2(quotedIn(src, QStringLiteral("kAppearanceKeys[] = {"), QLatin1Char('}')).contains(k), k);
+            QVERIFY2(quotedIn(src, QStringLiteral("kControlsKeys[] = {"), QLatin1Char('}')).contains(k), k);
+            QVERIFY2(quotedIn(src, QStringLiteral("kUnsetKeys[] = {"), QLatin1Char('}')).contains(k), k);
+        }
     }
 
     // The blend modes live in a table in BlendItem.cpp and in an array in

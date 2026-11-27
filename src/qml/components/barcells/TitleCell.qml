@@ -13,7 +13,10 @@ Item {
     // sitting in the middle of it, so a document may say no and get an empty
     // strip until there is something to name. `skeleton` defaults to true.
     readonly property bool bars: root.host.doc.skeleton !== false
-    implicitWidth: 200
+    // `size`: px or a size step; 0 is the line's own
+    readonly property real size: Theme.sizeBase(host.doc.size)
+    // `hug` on one line: as wide as its words, at most 480 bar px
+    implicitWidth: host.doc.lines === 1 && host.doc.hug === true ? Math.min(oneLine.implicitWidth, Theme.bar(480)) : 200
     // the column's height, from its lines: the column measures 0 while the cell is 0 wide, as a new row's cell is
     implicitHeight: host.doc.lines === 1 ? Theme.sp(16)
                   : Theme.sp(14) + (host.doc.artist !== "none" ? Theme.gap(2) + Theme.sp(12) : 0)
@@ -32,7 +35,10 @@ Item {
             placeholderWidth: 120; barHeight: 11; barAlign: "top"
             text: PlayerState.hasTrack ? PlayerState.trackTitle : ""
             ink: root.host.inkOr("text")
-            font { pixelSize: Theme.fs(root.host.doc.size || 13); weight: Theme.weightBold; family: Theme.fontFamily }
+            step: Theme.typeOn ? "barTitle@" + (root.size || 13) : ""
+            // a layout's own size wins over the step's
+            font { pixelSize: root.size ? Theme.fs(root.size) : Theme.fs(13, "barTitle")
+                   weight: Theme.fw(Theme.weightBold, "barTitle@" + (root.size || 13)); family: Theme.fontFamily }
         }
         SkeletonText {
             visible: root.host.doc.artist !== "none"
@@ -47,10 +53,11 @@ Item {
             onTextChanged: function() { Dl.pulse(artistLine, artistLine.text) }
             Component.onCompleted: if (text.charAt(0) === "\u2060") Dl.pulse(artistLine, text)
             ink: root.host.inkOr("textDim")
-            font { pixelSize: Theme.fs(11); family: Theme.fontFamily; weight: Theme.weightBase }
+            step: Theme.typeOn ? "barArtist@11" : ""; font { pixelSize: Theme.fs(11, "barArtist"); family: Theme.fontFamily; weight: Theme.fw(Theme.weightBase, "barArtist@11") }
         }
     }
     SkeletonText {
+        id: oneLine
         visible: root.host.doc.lines === 1
         width: parent.width
         anchors.verticalCenter: parent.verticalCenter
@@ -61,6 +68,8 @@ Item {
             : PlayerState.trackTitle + (root.host.doc.artist !== "none" && PlayerState.trackChannel.length > 0
                                         ? "  ·  " + Downloads.prefix(PlayerState.currentTrack.id) + PlayerState.trackChannel : "")
         ink: root.host.inkOr("text")
-        font { pixelSize: Theme.fs(root.host.doc.size || 12); weight: Theme.weightMedium; family: Theme.fontFamily }
+        step: Theme.typeOn ? "barTitle@" + (root.size || 12) : ""
+        font { pixelSize: root.size ? Theme.fs(root.size) : Theme.fs(12, "barTitle")
+               weight: Theme.fw(Theme.weightMedium, "barTitle@" + (root.size || 12)); family: Theme.fontFamily }
     }
 }

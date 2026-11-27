@@ -774,15 +774,13 @@ MeloWindow {
                             ink: "text"
                             font { pixelSize: Theme.fs(12); family: Theme.fontFamily }
                         }
-                        Surface {
+                        InputField {
+                            textInput: keyInput
                             anchors.right: parent.right
                             anchors.verticalCenter: parent.verticalCenter
                             width: parent.width - obw.labelW - Theme.ctl(40)
                             height: Theme.ctl(24)
-                            radius: Theme.radiusMd
-                            role: keyInput.activeFocus ? "inputFocus" : "input"
-                            borderWidth: 1
-                            borderRole: keyInput.activeFocus ? "borderStrong" : "border"
+                            radius: Theme.radii.medium
                             TextInput {
                                 id: keyInput
                                 anchors.fill: parent

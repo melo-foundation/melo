@@ -97,7 +97,7 @@ Item {
     // The ink's effect, beneath the glyph: Halo with this glyph as the shape,
     // the same halo the words get. Loaded by source: an icon with no effect
     // — most of them — builds nothing.
-    readonly property bool haloOn: inkRole !== null && inkRole.effect.kind !== "off" && inkRole.effect.size > 0
+    readonly property bool haloOn: inkRole !== null && inkRole.effect.kind !== "off" && inkRole.effect.kind !== "underline" && inkRole.effect.size > 0
     Loader {
         z: -1
         active: root.haloOn && root.visible

@@ -22,7 +22,7 @@ Column {
         map: (v) => v === "rect" ? undefined : v
     }
     KnobNum { visible: al.shape === "round"; arranger: al.arranger; label: "Corners"; key: "corners"; lo: 0; hi: 24
-              value: al.px("corners", Theme.radiusMd) }
+              value: al.px("corners", Theme.radii.medium) }
     KnobNum { visible: al.look; arranger: al.arranger; label: "Inset"; key: "inset"; lo: -24; hi: 24; value: al.px("inset", 0)
               write: (k, v) => al.arranger.setKnobs({ inset: v === 0 ? undefined : v, insetTop: undefined, insetRight: undefined,
                                                       insetBottom: undefined, insetLeft: undefined }) }

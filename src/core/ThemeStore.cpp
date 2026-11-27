@@ -8,6 +8,7 @@
 #include "ThemeMigration.h"
 #include "ThemeAssets.h"
 #include "PictureBake.h"
+#include "BundledFonts.h"
 #include "jsvalue.h"
 using ThemeFormat::kThemeVersion;
 #include <QColor>
@@ -807,8 +808,8 @@ QVariantList ThemeStore::themes() const {
     QVariantList& out = themesCache_;
     out.clear();
     themesStale_ = false;
-    // names only: a theme's colours are read through themeResolved(), and a
-    // palette per theme here was 4 MB held from the first read
+    // Names and file dates only: a theme's colours are read through themeResolved(), and a
+    // palette per theme here would hold 4 MB from the first read.
     auto add = [&out](const ListedTheme& t) {
         const QString path = t.builtIn ? t.path + QStringLiteral("/theme.json") : t.path;
         out.append(QVariantMap{{"id", t.id}, {"name", t.name}, {"builtIn", t.builtIn},
@@ -1058,7 +1059,7 @@ void ThemeStore::showPictures() {
     const QVariantMap pal = withPictures(lastDrawn_);
     if (pal != resolvedPalette_) publishPalette(pal);
     const QVariantMap st = withSettingPictures(drawnSettings_);
-    if (st != shownSettings_) { shownSettings_ = st; emit settingsChanged(); }
+    if (st != shownSettings_) { shownSettings_ = st; emit applying(); emit settingsChanged(); }
 }
 
 // a stack of plain colours draws as one colour: no layer renderer
@@ -1072,9 +1073,10 @@ QVariantMap ThemeStore::drawFrom(const QJsonObject& raw, const QJsonArray& tints
     shownTints_ = tints;
     lastDrawn_ = drawnPalette(withInline(raw), tints);
     deriveInlineHovers(lastDrawn_);
+    for (auto it = lastDrawn_.begin(); it != lastDrawn_.end(); ++it) it.value() = flattened(it.value());
     if (baker_->want(pictureSources(), ThemeFormat::allShift(shownTints_))) {
         const QVariantMap st = withSettingPictures(drawnSettings_);
-        if (st != shownSettings_) { shownSettings_ = st; emit settingsChanged(); }
+        if (st != shownSettings_) { shownSettings_ = st; emit applying(); emit settingsChanged(); }
     }
     return withPictures(lastDrawn_);
 }
@@ -1113,6 +1115,7 @@ void ThemeStore::publishPalette(const QVariantMap& next) {
     const bool all = keys || moved.size() * 2 > next.size();
     if (qEnvironmentVariableIsSet("MELO_THEME_DEBUG"))
         std::fprintf(stderr, "[theme] palette moved %d of %d keys%s\n", int(moved.size()), int(next.size()), all ? ", all" : "");
+    emit applying();
     emit paletteMoved(all ? QStringList{} : moved, all);
     emit paletteChanged();
     emit themeChanged();
@@ -1181,10 +1184,11 @@ void ThemeStore::rebuildSettings() {
                  << "themeHasBg" << themeSettings.contains("background")
                  << "uiHasBg" << settings_->uiHas("background")
                  << "userThemes" << userThemes_.size() << "dir" << themesDir_;
-    QVariantMap out, base;
+    QVariantMap out, base, own;
     const QJsonObject baseSettings = wornBaseSettings();
     for (const char* k : kAppearanceKeys) {
         const QString key = QLatin1String(k);
+        if (themeSettings.contains(key) || settings_->uiHas(key)) own[key] = true;
         const QJsonValue drawnV = themeSettings.contains(key) ? themeSettings[key] : defaults_.value(key);
         const QJsonValue baseV = baseSettings.contains(key) ? baseSettings[key] : defaults_.value(key);
         if (settings_->uiHas(key)) {
@@ -1194,6 +1198,17 @@ void ThemeStore::rebuildSettings() {
             if (!drawnV.isUndefined()) out[key] = drawnV.toVariant();
             if (!baseV.isUndefined()) base[key] = baseV.toVariant();
         }
+    }
+    // x- keys are a theme's own: carried through, ui over the theme
+    const auto carry = [](QVariantMap& to, const QString& key, const QJsonValue& v) {
+        if (key.startsWith(QLatin1String("x-")) && !v.isUndefined() && !v.isNull()) to[key] = v.toVariant();
+    };
+    for (auto it = themeSettings.constBegin(); it != themeSettings.constEnd(); ++it) carry(out, it.key(), it.value());
+    for (auto it = baseSettings.constBegin(); it != baseSettings.constEnd(); ++it) carry(base, it.key(), it.value());
+    const QVariantMap ui = settings_->uiAll();
+    for (auto it = ui.constBegin(); it != ui.constEnd(); ++it) {
+        carry(out, it.key(), QJsonValue::fromVariant(it.value()));
+        carry(base, it.key(), QJsonValue::fromVariant(it.value()));
     }
     // an unsaved ground-over-background, as a theme's is
     if (settings_->uiGet(QStringLiteral("windowOverBackground"), false).toBool()) {
@@ -1211,7 +1226,7 @@ void ThemeStore::rebuildSettings() {
         if (part == QLatin1String("palette")) continue;
         for (const QString& k : keysFor(part)) {
             if (!settings_->uiHas(k)) continue;
-            const QJsonValue want = themeSettings.contains(k) ? themeSettings[k] : defaults_[k];
+            const QJsonValue want = themeSettings.contains(k) ? themeSettings[k] : defaults_.value(k);
             if (uiOver(settings_, k, want) != want) { dirty = true; break; }
         }
     }
@@ -1228,7 +1243,9 @@ void ThemeStore::rebuildSettings() {
                      op.value(QStringLiteral("chrome"), -1).toDouble(),
                      op.value(QStringLiteral("card"), -1).toDouble(), int(op.size()));
     }
-    if (out != mergedSettings_ || drawn != drawnSettings_ || dirty != dirty_ || base != authoredBase_) {
+    if (out != mergedSettings_ || drawn != drawnSettings_ || dirty != dirty_ || base != authoredBase_ || own != ownKeys_) {
+        const bool ownMoved = own != ownKeys_;
+        ownKeys_ = own;
         const bool settingsMoved = out != mergedSettings_ || drawn != drawnSettings_ || base != authoredBase_;
         // authoredSettings notifies on settingsChanged too, so a move of it alone still tells its readers
         const bool authoredMoved = recordAdvanced_ ? out != mergedSettings_ : base != authoredBase_;
@@ -1241,7 +1258,10 @@ void ThemeStore::rebuildSettings() {
             const QVariantMap st = withSettingPictures(drawnSettings_);
             const bool shownMoved = st != shownSettings_;
             shownSettings_ = st;
-            if (shownMoved || authoredMoved) emit settingsChanged();
+            if (shownMoved || authoredMoved || ownMoved) { emit applying(); emit settingsChanged(); }
+        } else if (ownMoved) {
+            emit applying();
+            emit settingsChanged();
         }
         emit themeChanged();
     }
@@ -1278,6 +1298,10 @@ QJsonObject ThemeStore::themeSettingsOf(const QJsonObject& t) const {
     ThemeFormat::migrateGroundOrder(s, ThemeFormat::resolvedPalette(t, lookup));
     for (const char* p : {"size", "behaviour"})
         for (const QString& k : keysFor(QLatin1String(p))) s.remove(k);
+    // the bar's swap takes the theme's `motion.swap` unless the theme sets its own
+    const QJsonValue swap = s.value(QLatin1String("motion")).toObject().value(QLatin1String("swap"));
+    if (!s.contains(QLatin1String("barSwapMs")) && swap.isDouble())
+        s[QLatin1String("barSwapMs")] = std::clamp(swap.toDouble(), 0.0, 1000.0);
     return s;
 }
 
@@ -1321,7 +1345,7 @@ bool ThemeStore::partDirty(const QString& part) const {
     const QJsonObject ts = wornSettings();
     for (const QString& k : keysFor(part)) {
         if (!settings_->uiHas(k)) continue;
-        const QJsonValue want = ts.contains(k) ? ts[k] : defaults_[k];
+        const QJsonValue want = ts.contains(k) ? ts[k] : defaults_.value(k);
         if (uiOver(settings_, k, want) != want) return true;
     }
     return false;
@@ -1456,7 +1480,7 @@ QString ThemeStore::builtInMatching(const QString& part) const {
         bool has = false, same = true;
         for (const QString& k : keys) {
             if (bs.contains(k)) has = true;
-            const QJsonValue want = bs.contains(k) ? bs[k] : defaults_[k];
+            const QJsonValue want = bs.contains(k) ? bs[k] : defaults_.value(k);
             const QJsonValue have = mergedSettings_.contains(k) ? QJsonValue::fromVariant(mergedSettings_.value(k))
                                                                 : QJsonValue(QJsonValue::Undefined);
             if (have != want) { same = false; break; }
@@ -1609,7 +1633,12 @@ void ThemeStore::setThemeSetting(const QString& key, const QVariant& value) {
     // a slot's arrangement identical to its old layout would read as Custom on the new one
     if (slot && storedLayoutOverride(key) && !hasLayoutOverride(key))
         clearLayoutOverride(key);
-    if (recordsSetting(key)) { recordSettings({{key, unwrapJs(value)}}); return; }
+    if (recordsSetting(key)) { recordSettings({{key, v}}); return; }
+    // nothing, for a key the theme and the defaults leave unset: the override goes
+    if (unset) {
+        settings_->uiApply({}, {key});
+        return;
+    }
     settings_->uiSet(key, value);   // rebuildSettings runs via changed()
 }
 
@@ -2669,17 +2698,58 @@ static bool holds(const QJsonObject& want, const QJsonObject& have) {
 // is always here.
 static const char* kDefaultFont = "Red Hat Display";
 
-bool ThemeStore::hasFont(const QString& family) const {
-    if (family.isEmpty()) return false;
-    if (fontFamilies_.isEmpty()) {
-        const QStringList all = QFontDatabase::families();
-        for (const QString& f : all) fontFamilies_.insert(f);
-    }
-    return fontFamilies_.contains(family);
+// `family` is a theme's `font`: one family, or a list the first available of wins
+static QString pickFont(QSet<QString>& cache, const QString& family) {
+    return ThemeFormat::pickFont(family, [&cache](const QString& f) {
+        if (cache.isEmpty()) {
+            const QStringList all = QFontDatabase::families();
+            for (const QString& a : all) cache.insert(a);
+        }
+        return cache.contains(f) || BundledFonts::isBundled(f);
+    }, family.contains(QLatin1String("monospace"), Qt::CaseInsensitive)
+           ? QFontDatabase::systemFont(QFontDatabase::FixedFont).family() : QString());
 }
 
-QString ThemeStore::resolveFont(const QString& family) const {
-    return hasFont(family) ? family : QString::fromLatin1(kDefaultFont);
+bool ThemeStore::hasFont(const QString& family) const {
+    return !pickFont(fontFamilies_, family).isEmpty();
+}
+
+QString ThemeStore::resolveFont(const QString& family, bool load) const {
+    const QString f = pickFont(fontFamilies_, family);
+    if (f.isEmpty()) return QString::fromLatin1(kDefaultFont);
+    // a bundled family registers on first use, unless the system has it
+    if (load && !fontFamilies_.contains(f) && BundledFonts::isBundled(f) && BundledFonts::ensure(f))
+        fontFamilies_.insert(f);
+    return f;
+}
+
+void ThemeStore::loadWornFont() const {
+    resolveFont(shownSettings_.value(QStringLiteral("font")).toString());
+}
+
+void ThemeStore::prefetchFont(const QString& id) const {
+    if (id.isEmpty() || fontPrefetched_.contains(id)) return;
+    fontPrefetched_.insert(id);
+    QJsonObject s;
+    if (id.startsWith(QLatin1String("variant:"))) {
+        const QStringList p = id.split(QLatin1Char(':'));
+        if (p.size() == 3 && p[1] != QLatin1String("layout")) s = findPreset(p[1], p[2]).value("body").toObject();
+    } else {
+        const QJsonObject t = findTheme(id);
+        if (t.isEmpty()) return;
+        s = ThemeFormat::resolvedSettings(t, keysOfParts(), [this](const QString& i) { return findTheme(i); });
+    }
+    const QString font = s.value(QStringLiteral("font")).toString();
+    if (!font.isEmpty()) resolveFont(font);
+}
+
+QStringList ThemeStore::fontFamilies() const {
+    QStringList all = QFontDatabase::families();
+    for (const auto& fp : BundledFonts::onDemand())
+        if (BundledFonts::isBundled(fp.first)) all << fp.first;
+    all.sort(Qt::CaseInsensitive);
+    all.removeDuplicates();
+    return all;
 }
 
 QString ThemeStore::matchingPreset(const QString& kind) const {
@@ -4027,6 +4097,7 @@ void ThemeStore::setRecordAdvanced(bool on) {
     recordAdvanced_ = on;
     emit recordAdvancedChanged();
     // what the editors read switches between the authored and the recorded settings
+    emit applying();
     emit settingsChanged();
 }
 

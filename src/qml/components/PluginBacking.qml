@@ -14,7 +14,7 @@ Surface {
     readonly property real contrast: Theme.glassContrast
     readonly property real saturation: Theme.glassSaturation
     role: kind
-    radius: kind === "window" ? Theme.windowRadius : Theme.radiusMd
+    radius: kind === "window" ? Theme.windowRadius : Theme.radii.medium
     borderWidth: 1
     borderRole: "border"
 }

@@ -34,6 +34,13 @@ function inkOn(bg) {
     return contrast(white, bg) >= 4.5 || contrast(white, bg) >= contrast(dark, bg) ? white : dark
 }
 
+// The main button's words over its primary face: read on a flat face; a picture face
+// takes the theme's textOnPrimary where it sets one, else reads on the accent
+function mainInk(theme) {
+    if (!theme.layered(theme.entryOf("primaryFace"))) return inkOn(theme.roleColour("primaryFace"))
+    return theme.p.textOnPrimary !== undefined ? Qt.rgba(0, 0, 0, 0) : inkOn(theme.accent)
+}
+
 // The alert glyph: the danger colour, moved toward black on a light face (white
 // on a dark one) in tenths until it reaches 3:1.
 function glyphOn(danger, face) {

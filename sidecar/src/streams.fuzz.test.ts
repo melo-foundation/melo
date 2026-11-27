@@ -22,7 +22,6 @@ const url = fc.tuple(fc.constantFrom("https://", "http://", "HTTPS://", "ftp://"
 
 const isGoogleVideo = (h: string) => h === "googlevideo.com" || h.endsWith(".googlevideo.com");
 
-// From the property run: ws://googlevideo.com/... was a yes.
 describe("stream-URL check regressions", () => {
   it("says no to a googlevideo host on a non-web scheme", () => {
     for (const s of ["ws", "ftp", "file", "data"]) expect(needsStreamRelay(`${s}://r1.googlevideo.com/videoplayback`)).toBe(false);

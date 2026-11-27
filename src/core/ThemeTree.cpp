@@ -10,7 +10,7 @@
 namespace ThemeFormat {
 
 // ---- the role tree (src/qml/style/roles.js) ----------------------------------------
-struct RoleRow { const char *id, *parent, *type, *state, *label, *def; bool floating, group; };
+struct RoleRow { const char *id, *parent, *type, *state, *label, *def, *follows; bool floating, group; };
 static const RoleRow kRoles[] = {
 #include "ThemeRoles.inc"
 };
@@ -30,13 +30,15 @@ static QString nameOf(const QHash<QString, const RoleRow*>& row, const QString& 
     return *r->state ? up + QLatin1Char(':') + QLatin1String(r->state) : up + QLatin1Char('.') + QLatin1String(r->label);
 }
 // An unset node draws from its chain: a state from its part at rest, then the same state of
-// the part's parent, then that parent at rest, and so on up; press tries hover first.
+// the part's parent, then that parent at rest, and so on up; press tries hover first. A node
+// that follows another draws that node's chain.
 static QStringList chainOf(const Tables& t, const QString& id) {
     QStringList out, carried;
     const auto add = [&out](const QString& n) { if (!n.isEmpty() && !out.contains(n)) out << n; };
     const RoleRow* r = t.row.value(id);
     if (!r) return out;
     add(id);
+    if (*r->follows) return out + chainOf(t, QLatin1String(r->follows));
     QString part = id;
     if (*r->state) {
         carried << QLatin1String(r->state);
@@ -109,6 +111,22 @@ QJsonObject nodeParents() {
     return out;
 }
 QStringList kindChain(const QString& x) { return tables().chain.value(canonicalKey(x)); }
+// A part's chain. A toggle's and a slider's ::edge is the part's own: it stops there, so
+// button's or Knob's edge never rings them.
+static QStringList stopEdge(QStringList c, const QString& part) {
+    static const QSet<QString> stops{QStringLiteral("toggleOff"), QStringLiteral("toggleOn"),
+                                     QStringLiteral("sliderTrack"), QStringLiteral("sliderKnob")};
+    if (part != QLatin1String("edge")) return c;
+    for (int i = 0; i < c.size(); ++i)
+        if (stops.contains(c[i])) return c.mid(0, i + 1);
+    return c;
+}
+// the header rule is drawn only where the palette names it: no group or parent fills it in
+static bool ownOnly(const QString& r) { return r == QLatin1String("headerRule"); }
+static QStringList partChain(const QString& x, const QString& part) {
+    const QStringList c = kindChain(x);
+    return part.isEmpty() && !c.isEmpty() && ownOnly(c.first()) ? c.mid(0, 1) : stopEdge(c, part);
+}
 QJsonArray roleTable() {
     QJsonArray out;
     const Tables& t = tables();
@@ -496,6 +514,10 @@ static QJsonValue visitLayer(const QJsonValue& e, const Slot& f) {
     }
     return o;
 }
+// an effect with a colour slot of its own: an underline draws in the words' colour
+static bool haloed(const QJsonValue& ef) {
+    return ef.isObject() && ef.toObject().value(QStringLiteral("kind")).toString() != QLatin1String("underline");
+}
 static QJsonValue visitEntry(const QJsonValue& e, const Slot& f) {
     if (!e.isObject()) return visitLayer(e, f);
     QJsonObject o = e.toObject();
@@ -508,7 +530,7 @@ static QJsonValue visitEntry(const QJsonValue& e, const Slot& f) {
         if (!v.isObject()) return v;
         o = v.toObject();
     }
-    if (o.value("effect").isObject()) {
+    if (haloed(o.value("effect"))) {
         QJsonObject ef = o.value("effect").toObject();
         const QJsonValue r = f(ef.value("colour"), refOf(ef));
         if (!r.isUndefined()) { setSlot(ef, r); o["effect"] = ef; }
@@ -643,7 +665,7 @@ QJsonValue assignTint(const QJsonValue& entry, int index, const QString& id, con
     });
 }
 // ---- suggested tints ---------------------------------------------------------------
-// Up to five tints from a theme (after theme-ux-c 8310b2cc): Ground, Chrome,
+// Up to five tints from a theme: Ground, Chrome,
 // Surface, Accent, Ink, each its group's dominant hue (a vote per coloured
 // role) at the median chroma and lightness of the group's own colours. A slot
 // joins when it is that colour's hue (within 45°, and no more than 0.05 OKLab
@@ -799,7 +821,7 @@ QStringList slotNames(const QJsonValue& entry) {
         const QJsonArray ls = entry.toObject().value("layers").toArray();
         for (int i = 0; i < ls.size(); ++i) layer(ls[i], QStringLiteral("Layer %1").arg(i + 1));
     } else layer(entry, QStringLiteral("Colour"));
-    if (entry.isObject() && entry.toObject().value("effect").isObject()) {
+    if (entry.isObject() && haloed(entry.toObject().value("effect"))) {
         const QJsonObject ef = entry.toObject().value("effect").toObject();
         if (has(ef.value("colour"), refOf(ef))) out << QStringLiteral("Halo");
     }
@@ -932,7 +954,7 @@ QJsonObject canonicalTree(const QJsonObject& raw) {
 Hit resolveScoped(const QJsonObject& rawIn, const QString& nodeOrRole, const QStringList& scopes,
                   const QString& part) {
     const QJsonObject raw = canonicalTree(rawIn);
-    const QStringList chain = kindChain(nodeOrRole);
+    const QStringList chain = partChain(nodeOrRole, part);
     for (const QString& s : scopes)
         for (const QString& k : chain) {
             const QString key = selectorKey(k, part, s);
@@ -963,7 +985,174 @@ QString ownKind(const QJsonValue& entry) {
     return tables().row.contains(k) ? k : QString();
 }
 
+// ---- references and flat stacks ------------------------------------------------------
+static QJsonValue withKinds(const QJsonValue& e, const QJsonObject& tree, const QString& scope,
+                            const TintMap& tints, QStringList& seen);
+// what `seen` holds for a hit: the role, and its scope when the hit is scoped
+static QString seenId(const QString& key) {
+    const Selector s = parseSelector(key);
+    return s.scope.isEmpty() ? s.key : s.key + QLatin1Char('@') + s.scope;
+}
+// A layer `{ "kind": <role or node>, "opacity": a }` is that role's entry as the scope
+// draws it, every layer at a times its own; empty for a role that leads back to itself,
+// unless the scope's entry leads back: then the role as it is drawn outside the scope.
+static QJsonArray drawnKind(const QJsonObject& layer, const QJsonObject& tree, QString scope,
+                            const TintMap& tints, QStringList& seen) {
+    const QString k = canonicalKey(layer.value(QStringLiteral("kind")).toString());
+    Hit h = resolveScoped(tree, k, scope.isEmpty() ? QStringList{} : QStringList{scope}, {});
+    if (!h.key.isEmpty() && seen.contains(seenId(h.key)) && !parseSelector(h.key).scope.isEmpty()) {
+        h = resolveScoped(tree, k, {}, {});
+        scope.clear();
+    }
+    if (!h.key.isEmpty() && seen.contains(seenId(h.key))) return {};
+    QJsonValue e = h.key.isEmpty() ? QJsonValue(roleDefault(k))
+                                   : resolveRefs(h.entry, scope.isEmpty() ? tints : scopeTints(tree, scope, tints));
+    if (e.isString() && e.toString().isEmpty()) return {};
+    if (!h.key.isEmpty()) {
+        seen << seenId(h.key);
+        e = withKinds(e, tree, scope, tints, seen);
+        seen.removeLast();
+    }
+    const double a = layer.contains(QStringLiteral("opacity")) ? std::clamp(layer.value(QStringLiteral("opacity")).toDouble(1), 0.0, 1.0) : 1;
+    const QJsonArray src = e.isObject() && e.toObject().value(QStringLiteral("layers")).isArray()
+        ? e.toObject().value(QStringLiteral("layers")).toArray() : QJsonArray{e};
+    QJsonArray out;
+    for (const QJsonValue& v : src) {
+        QJsonObject o = v.isObject() ? v.toObject() : QJsonObject{{"colour", v}};
+        o.remove(QStringLiteral("effect"));
+        o.remove(QStringLiteral("@flat"));
+        o[QStringLiteral("opacity")] = o.value(QStringLiteral("opacity")).toDouble(1) * a;
+        // drawn, not a reference: written back, it keeps its colour
+        o.remove(QStringLiteral("kind"));
+        o[QStringLiteral("@kind")] = layer.value(QStringLiteral("kind"));
+        out.append(o);
+    }
+    return out;
+}
+static bool namesKind(const QJsonValue& v) {
+    return v.isObject() && tables().row.contains(canonicalKey(v.toObject().value(QStringLiteral("kind")).toString()));
+}
+static QJsonValue withKinds(const QJsonValue& e, const QJsonObject& tree, const QString& scope,
+                            const TintMap& tints, QStringList& seen) {
+    if (!e.isObject()) return e;
+    QJsonObject o = e.toObject();
+    if (o.value(QStringLiteral("layers")).isArray()) {
+        const QJsonArray in = o.value(QStringLiteral("layers")).toArray();
+        bool any = false;
+        QJsonArray ls;
+        for (const QJsonValue& l : in) {
+            if (!namesKind(l)) { ls.append(l); continue; }
+            any = true;
+            for (const QJsonValue& x : drawnKind(l.toObject(), tree, scope, tints, seen)) ls.append(x);
+        }
+        if (!any) return e;
+        o[QStringLiteral("layers")] = ls;
+        return o;
+    }
+    if (!namesKind(e)) return e;
+    const QJsonArray ls = drawnKind(o, tree, scope, tints, seen);
+    QJsonObject r = ls.size() == 1 ? ls.first().toObject() : QJsonObject{{"layers", ls}};
+    if (ls.isEmpty()) r = QJsonObject{{"colour", QStringLiteral("#00000000")}};
+    // the reference's own effect rides on what it draws: { "kind": "textOnTitle", "effect": underline }
+    if (o.value(QStringLiteral("effect")).isObject()) r[QStringLiteral("effect")] = o.value(QStringLiteral("effect"));
+    else if (ls.isEmpty()) return QJsonValue(QStringLiteral("#00000000"));
+    return r;
+}
+static QJsonObject resolveKinds(QJsonObject out, const QJsonObject& raw, const TintMap& tints) {
+    bool any = false;
+    for (auto it = raw.constBegin(); it != raw.constEnd() && !any; ++it) {
+        const QJsonValue& v = it.value();
+        if (namesKind(v) && !isOwnKey(parseSelector(it.key()).key)) any = true;
+        else if (v.isObject() && v.toObject().value(QStringLiteral("layers")).isArray())
+            for (const QJsonValue& l : v.toObject().value(QStringLiteral("layers")).toArray()) if (namesKind(l)) { any = true; break; }
+    }
+    if (!any) return out;
+    const QJsonObject tree = canonicalTree(raw);
+    for (auto it = out.begin(); it != out.end(); ++it) {
+        if (it.key().startsWith('@')) continue;
+        const Selector s = parseSelector(it.key());
+        if (isOwnKey(s.key) && namesKind(it.value()) && !it.value().toObject().value(QStringLiteral("layers")).isArray()) continue;
+        QStringList seen{seenId(it.key())};
+        it.value() = withKinds(it.value(), tree, s.scope, tints, seen);
+    }
+    return out;
+}
+static bool plainLayer(const QJsonValue& l, Rgb* c, double* a) {
+    QJsonValue col = l;
+    double op = 1;
+    if (l.isObject()) {
+        const QJsonObject o = l.toObject();
+        const QString src = o.value(QStringLiteral("source")).toString();
+        if (!src.isEmpty() && src != QLatin1String("colour")) return false;
+        if (!o.value(QStringLiteral("blend")).toString().isEmpty()) return false;
+        if (o.contains(QStringLiteral("amounts"))) return false;
+        const QString m = o.value(QStringLiteral("mask")).toString();
+        if (!m.isEmpty() && m != QLatin1String("all")) return false;
+        col = o.value(QStringLiteral("colour"));
+        op = std::clamp(o.value(QStringLiteral("opacity")).toDouble(1), 0.0, 1.0);
+    }
+    *c = parseHex(col.toString());
+    *a = op;
+    return c->ok;
+}
+QJsonValue flatStack(const QJsonValue& e) {
+    if (!e.isObject()) return e;
+    QJsonObject o = e.toObject();
+    const bool had = o.contains(QStringLiteral("@flat"));
+    o.remove(QStringLiteral("@flat"));
+    const QJsonArray ls = o.value(QStringLiteral("layers")).toArray();
+    const auto plain = [&]() -> bool {
+        if (ls.size() < 2 || !o.value(QStringLiteral("blend")).toString().isEmpty()) return false;
+        Rgb acc{0, 0, 0, 0, true};
+        for (const QJsonValue& l : ls) {
+            Rgb c; double op;
+            if (!plainLayer(l, &c, &op)) return false;
+            const double sa = c.a * op, oa = sa + acc.a * (1 - sa);
+            if (oa > 0) {
+                acc.r = (c.r * sa + acc.r * acc.a * (1 - sa)) / oa;
+                acc.g = (c.g * sa + acc.g * acc.a * (1 - sa)) / oa;
+                acc.b = (c.b * sa + acc.b * acc.a * (1 - sa)) / oa;
+            }
+            acc.a = oa;
+        }
+        o[QStringLiteral("@flat")] = toHex(acc);
+        return true;
+    };
+    if (!plain() && !had) return e;
+    return o;
+}
+
+static QJsonObject resolveTreeOnly(const QJsonObject& raw, const TintMap& tints);
+QJsonObject shadowOf(const QJsonValue& v) {
+    QJsonArray out;
+    const QJsonArray ls = v.toObject().value(QStringLiteral("layers")).toArray();
+    const auto num = [](const QJsonObject& o, const char* k, double lo, double hi) {
+        return std::clamp(o.value(QLatin1String(k)).toDouble(0), lo, hi);
+    };
+    for (int i = 0; i < ls.size() && out.size() < 4; ++i) {
+        const QJsonObject l = ls[i].toObject();
+        const QString cs = l.value(QStringLiteral("colour")).toString();
+        const Rgb c = parseHex(cs);
+        out.append(QJsonObject{{"dx", num(l, "dx", -32, 32)}, {"dy", num(l, "dy", -32, 32)},
+                               {"blur", num(l, "blur", 0, 64)}, {"spread", num(l, "spread", -16, 16)},
+                               {"colour", c.ok ? toHex(c) : isDesktopColour(cs) ? cs : QStringLiteral("#00000000")}});
+    }
+    return QJsonObject{{"layers", out}};
+}
+
+QJsonValue edgeEntry(const QJsonValue& v) {
+    if (!v.isObject() || !v.toObject().contains(QLatin1String("width"))) return v;
+    QJsonObject o = v.toObject();
+    const QJsonValue w = o.value(QLatin1String("width"));
+    if (w.isDouble()) o[QLatin1String("width")] = std::clamp(std::round(w.toDouble()), 1.0, 8.0);
+    else o.remove(QLatin1String("width"));
+    return o;
+}
+
 QJsonObject resolveTree(const QJsonObject& raw, const TintMap& tints) {
+    return resolveKinds(resolveTreeOnly(raw, tints), raw, tints);
+}
+static QJsonObject resolveTreeOnly(const QJsonObject& raw, const TintMap& tints) {
     QJsonObject out;
     QSet<QString> scopes;
     bool anyTree = false, anyParts = false;
@@ -1000,7 +1189,7 @@ QJsonObject resolveTree(const QJsonObject& raw, const TintMap& tints) {
     const QStringList roles = legacyRoles();
     // with no role of its chain set, the topmost role takes the nearest set group's entry
     for (const QString& r : roles) {
-        if (isSet(tree, r) || !isGroup(roleParent(r))) continue;
+        if (isSet(tree, r) || !isGroup(roleParent(r)) || ownOnly(r)) continue;
         for (const QString& c : kindChain(r).mid(1))
             if (isSet(tree, c)) { out[r] = resolveRefs(tree.value(c), tints); break; }
     }
@@ -1022,7 +1211,7 @@ QJsonObject resolveTree(const QJsonObject& raw, const TintMap& tints) {
         for (const QString& r : roles) {
             const QStringList chain = kindChain(r);
             QJsonValue hit(QJsonValue::Undefined);
-            for (const QString& k : chain) {
+            for (const QString& k : partChain(r, {})) {
                 const QString key = selectorKey(k, {}, s);
                 if (isSet(tree, key)) { hit = tree.value(key); break; }
             }
@@ -1032,17 +1221,47 @@ QJsonObject resolveTree(const QJsonObject& raw, const TintMap& tints) {
             }
             if (!hit.isUndefined()) out[r + QLatin1Char('@') + s] = resolveRefs(hit, st);
             if (anyParts)
-                for (const QString& k : chain) {
+                for (const QString& k : stopEdge(chain, edge)) {
                     const QString key = selectorKey(k, edge, s);
-                    if (isSet(tree, key)) { out[r + QLatin1String("::edge@") + s] = resolveRefs(tree.value(key), st); break; }
+                    if (isSet(tree, key)) { out[r + QLatin1String("::edge@") + s] = edgeEntry(resolveRefs(tree.value(key), st)); break; }
                 }
         }
     }
     if (anyParts)
         for (const QString& r : roles) {
             const Hit h = resolveScoped(tree, r, {}, edge);
-            if (!h.key.isEmpty()) out[r + QLatin1String("::edge")] = resolveRefs(h.entry, tints);
+            if (!h.key.isEmpty()) out[r + QLatin1String("::edge")] = edgeEntry(resolveRefs(h.entry, tints));
         }
+    // ::shadow on surfaces: a null ends the chain and is written as no layers
+    bool anyShadow = false;
+    if (anyParts) {
+        const QString shadow = QStringLiteral("shadow");
+        const auto hit = [&](const QStringList& chain, const QString& s) -> QJsonValue {
+            for (const QString& k : chain) {
+                const auto it = tree.constFind(selectorKey(k, shadow, s));
+                if (it != tree.constEnd() && !it->isUndefined()) return *it;
+            }
+            return QJsonValue(QJsonValue::Undefined);
+        };
+        for (const QString& r : roles) {
+            if (!isSurfaceRole(r)) continue;
+            const QStringList chain = kindChain(r);
+            const QJsonValue h = hit(chain, {});
+            if (!h.isUndefined()) {
+                const QJsonObject v = shadowOf(resolveRefs(h, tints));
+                out[r + QLatin1String("::shadow")] = v;
+                anyShadow = anyShadow || !v.value(QStringLiteral("layers")).toArray().isEmpty();
+            }
+            for (const QString& s : scopes) {
+                const QJsonValue hs = hit(chain, s);
+                if (hs.isUndefined()) continue;
+                const QJsonObject v = shadowOf(resolveRefs(hs, scopeTints(tree, s, tints)));
+                out[r + QLatin1String("::shadow@") + s] = v;
+                anyShadow = anyShadow || !v.value(QStringLiteral("layers")).toArray().isEmpty();
+            }
+        }
+    }
+    if (anyShadow) out[QStringLiteral("@shadows")] = true;
     if (!scopes.isEmpty()) out[QStringLiteral("@scoped")] = true;
     if (anyParts) out[QStringLiteral("@parts")] = true;
     return out;
@@ -1153,7 +1372,10 @@ static const char* kLegacyParents[][2] = {
     {"title", "chrome"}, {"skeleton", "button"}, {"windowBorder", "borderStrong"},
     {"windowBorderInner", "windowBorder"}, {"windowBorderOuter", "windowBorder"}, {"windowBorderLight", "windowBorder"},
     {"panelHeader", "panel"},
-    {"scrubber", "accent"}, {"graph", "accent"}, {"tabLine", "accent"}, {"highlight", "accent"},
+    {"scrubber", "accent"}, {"graph", "accent"}, {"tabLine", "accent"},
+    // stays here: Hi-Fi's shipped tile key holds it
+    {"segmentActive", "accent"},
+    {"highlight", "accent"},
     {"input", "button"}, {"buttonHover", "hover"}, {"buttonPress", "hover"}, {"closeFace", "button"},
     {"closeFaceHover", "buttonHover"}, {"titleButton", "button"}, {"titleButtonHover", "buttonHover"},
     {"titleButtonActive", "buttonActive"}, {"titleButtonBorder", "border"},
@@ -1181,6 +1403,19 @@ static const char* kLegacyParents[][2] = {
     {"close", "textDim"}, {"closeHover", "text"}, {"titleGlyph", "textDim"}, {"titleGlyphHover", "text"},
     {"titleGlyphActive", "textOnActive"}, {"checkMark", "toggleOn"}, {"textOnTitle", "textDim"},
 };
+// newer than format 13: each draws what it stood for then
+static const char* kNewerParents[][2] = {
+    {"buttonActiveHover", "buttonActive"}, {"tabFaceActiveHover", "tabFaceActive"}, {"tabFaceActivePress", "tabFacePress"},
+    {"tabFaceFocus", "buttonFocus"},
+    {"roundFaceFocus", "buttonFocus"}, {"iconFaceActiveHover", "iconFaceActive"},
+    {"iconFaceActivePress", "iconFacePress"}, {"cardPress", "cardHover"},
+    {"cardSelectedHover", "cardSelected"}, {"hoverPress", "hover"}, {"selectedHover", "selected"},
+    {"primaryFaceFocus", "primaryFace"},
+    {"inputFocusLine", "accent"}, {"inputLine", "Line"}, {"focusRing", "Line"}, {"selection", "Accent"},
+    {"textOnSelection", "Ink"},
+    {"toggleKnobOn", "toggleKnob"}, {"toggleKnobOff", "toggleKnob"}, {"divider", "border"},
+    {"scrim", "Surface"}, {"headerRule", "Line"}, {"settingsRow", "Surface"},
+};
 // the class a legacy root sits under: the only links the tree adds
 static const char* kLegacyRootClass[][2] = {
     {"window", "Surface"}, {"page", "Surface"}, {"chrome", "Surface"}, {"player", "Surface"},
@@ -1196,11 +1431,28 @@ static const QHash<QString, QString>& legacyParents() {
     static const QHash<QString, QString> m = [] {
         QHash<QString, QString> o;
         for (const auto& r : kLegacyParents) o[QLatin1String(r[0])] = QLatin1String(r[1]);
+        for (const auto& r : kNewerParents) o[QLatin1String(r[0])] = QLatin1String(r[1]);
         for (const auto& r : kLegacyRootClass) o[QLatin1String(r[0])] = QLatin1String(r[1]);
         o[QStringLiteral("Surface.Control")] = QStringLiteral("Surface");
         return o;
     }();
     return m;
+}
+bool isNewerRole(const QString& role) {
+    for (const auto& r : kNewerParents) if (role == QLatin1String(r[0])) return true;
+    return false;
+}
+QStringList unsetNewerKeys(const QStringList& drawnKeys, const QJsonObject& raw) {
+    QSet<QString> set;
+    for (auto it = raw.constBegin(); it != raw.constEnd(); ++it)
+        if (!it.key().startsWith('@')) set.insert(parseSelector(it.key()).key);
+    QStringList out;
+    for (const QString& k : drawnKeys) {
+        if (k.startsWith('@')) continue;
+        const QString r = parseSelector(k).key;
+        if (isNewerRole(r) && !set.contains(r)) out << k;
+    }
+    return out;
 }
 QString legacyParent(const QString& role) {
     const QString p = legacyParents().value(role);
@@ -1243,7 +1495,7 @@ Won legacyWon(const QJsonObject& raw, const QString& role, const QString& part) 
             if (!t.set || raw.value(on) != t.entry) return {on, raw.value(on), true};
         }
     }
-    for (const QString& k : legacyChain(role)) {
+    for (const QString& k : stopEdge(legacyChain(role), part)) {
         const QString key = selectorKey(k, part, {});
         if (isSet(raw, key)) return {key, raw.value(key), true};
     }
@@ -1251,7 +1503,7 @@ Won legacyWon(const QJsonObject& raw, const QString& role, const QString& part) 
 }
 Won legacyWonIn(const QJsonObject& raw, const QString& role, const QString& part, const QString& scope) {
     bool own = false;
-    for (const QString& k : legacyChain(role)) {
+    for (const QString& k : stopEdge(legacyChain(role), part)) {
         const QString key = selectorKey(k, part, scope);
         if (isSet(raw, key) && (!own || legacyGroup(k))) return {key, raw.value(key), true};
         own = own || isSet(raw, selectorKey(k, part, {}));
@@ -1259,7 +1511,7 @@ Won legacyWonIn(const QJsonObject& raw, const QString& role, const QString& part
     return {};
 }
 Won nowWon(const QJsonObject& raw, const QString& role, const QString& part, const QString& scope) {
-    for (const QString& k : kindChain(role)) {
+    for (const QString& k : partChain(role, part)) {
         const QString key = selectorKey(k, part, scope);
         if (isSet(raw, key)) return {key, raw.value(key), true};
     }
@@ -1372,6 +1624,8 @@ QJsonObject pinRoleTree(QJsonObject theme, QStringList* pinned, bool reach) {
     const QJsonObject was = canonicalTree(flattenScopes(theme.value("palette").toObject(), theme.value("scopes").toObject()));
     QJsonObject raw = was;
     QStringList roles = legacyRoles();
+    // a role newer than the file draws the role it follows, which is pinned already
+    roles.removeIf([](const QString& r) { return isNewerRole(r); });
     std::stable_sort(roles.begin(), roles.end(), [](const QString& a, const QString& b) { return kindChain(a).size() < kindChain(b).size(); });
     QSet<QString> scopes;
     bool parts = false;

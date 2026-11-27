@@ -66,7 +66,7 @@ Column {
                 objectName: "imageFit_" + index
                 readonly property bool on: root.fit === index
                 width: (root.width - Theme.gap(6)) / 3; height: Theme.ctl(23)
-                radius: Theme.radiusSm
+                radius: Theme.radii.small
                 role: on ? "accent" : Theme.faceOf("button", fitMouse.containsMouse)
                 borderRole: on ? "accent" : "border"; borderWidth: 1
                 activeFocusOnTab: true
@@ -99,7 +99,7 @@ Column {
                 objectName: "image_" + ch.option + "_" + index
                 readonly property bool on: ch.at === index
                 width: (ch.width - Theme.ctl(52) - Theme.gap(3) * ch.labels.length) / ch.labels.length; height: Theme.ctl(23)
-                radius: Theme.radiusSm
+                radius: Theme.radii.small
                 role: on ? "accent" : Theme.faceOf("button", chMouse.containsMouse)
                 borderRole: on ? "accent" : "border"; borderWidth: 1
                 InkText { anchors.centerIn: parent; text: parent.modelData
@@ -129,7 +129,7 @@ Column {
                 objectName: "drive_" + dc.key + "_" + index
                 readonly property bool on: dc.at === index
                 width: (dc.width - Theme.ctl(52) - Theme.gap(3) * dc.labels.length) / dc.labels.length; height: Theme.ctl(23)
-                radius: Theme.radiusSm
+                radius: Theme.radii.small
                 role: on ? "accent" : Theme.faceOf("button", dcMouse.containsMouse)
                 borderRole: on ? "accent" : "border"; borderWidth: 1
                 activeFocusOnTab: true
@@ -232,7 +232,7 @@ Column {
                         objectName: "imageAnchor_" + index
                         readonly property bool on: root.anchor === index
                         width: Theme.ctl(22); height: Theme.ctl(22)
-                        radius: Theme.radiusSm
+                        radius: Theme.radii.small
                         role: on ? "accent" : Theme.faceOf("button", anchorMouse.containsMouse)
                         borderRole: on ? "accent" : "border"; borderWidth: 1
                         activeFocusOnTab: true
@@ -261,7 +261,7 @@ Column {
                     visible: !root.sliced
                     width: Theme.sp(34); height: parent.height
                     role: Theme.faceOf("button", autoMouse.containsMouse)
-                    radius: Theme.radiusSm
+                    radius: Theme.radii.small
                     activeFocusOnTab: true
                     Accessible.role: Accessible.Button; Accessible.name: "Reset zoom point"
                     Accessible.onPressAction: root.resetFocus()
@@ -349,11 +349,11 @@ Column {
                 width: (root.width - Theme.gap(6)) / 2; height: Theme.ctl(26)
                 InkText { anchors.left: parent.left; anchors.verticalCenter: parent.verticalCenter
                           text: parent.modelData.toLowerCase(); ink: "textDim"; font.pixelSize: Theme.fs(11) }
-                Surface {
+                InputField {
+                    textInput: input
                     anchors.right: parent.right
                     width: parent.width - Theme.sp(45); height: parent.height
-                    role: input.activeFocus ? "inputFocus" : "input"; borderRole: input.activeFocus ? "borderStrong" : "border"; borderWidth: 1
-                    radius: Theme.radiusSm
+                    radius: Theme.radii.small
                     TextInput {
                         id: input
                         objectName: "imageCut_" + parent.parent.modelData
@@ -381,7 +381,7 @@ Column {
     DriveChoices {
         visible: root.drive !== null
         label: "effect"; key: "effect"
-        values: Theme.driveEffects; labels: ["turn", "round", "across", "move", "frames"]
+        values: Theme.driveEffects; labels: ["turn", "round", "across", "move", "frames", "cells"]
         at: root.drive ? Theme.driveEffects.indexOf(root.drive.effect) : 0
     }
     DriveChoices {
@@ -422,10 +422,10 @@ Column {
         spacing: Theme.gap(3)
         InkText { width: Theme.ctl(52); height: Theme.ctl(23); verticalAlignment: Text.AlignVCenter
                   text: "steps"; ink: "textDim"; font.pixelSize: Theme.fs(11) }
-        Surface {
+        InputField {
+            textInput: stepsIn
             width: Theme.ctl(52); height: Theme.ctl(23)
-            role: stepsIn.activeFocus ? "inputFocus" : "input"; borderRole: stepsIn.activeFocus ? "borderStrong" : "border"; borderWidth: 1
-            radius: Theme.radiusSm
+            radius: Theme.radii.small
             TextInput {
                 id: stepsIn
                 objectName: "drive_steps"

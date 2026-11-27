@@ -83,7 +83,7 @@ function sanitizeGrants(g: unknown, loaded: LoadedPlugin): PluginGrants {
   const intercept = Array.isArray(r.intercept) ? r.intercept : [];
   // browserStorage sites are granted by Enable (⚠ on the plugin's row) and kept
   // to the manifest's declared sites: a site the manifest no longer lists drops
-  // its grant. storageSeen is held in sync but no longer drives any UI.
+  // its grant. storageSeen is held in sync; no UI reads it.
   const declaredSites = new Set(loaded.manifest?.permissions?.browserStorage ?? []);
   const keepSites = (xs: unknown): string[] =>
     (Array.isArray(xs) ? xs : []).filter((s): s is string => typeof s === "string" && declaredSites.has(s));
@@ -173,8 +173,8 @@ function duplicateRow(dir: string, id: string, dirs: string[]): Runtime {
 }
 
 // box: the melo-plugin-box launcher; "" when it is missing, which keeps every
-// plugin with a sidecar entry from starting; null runs node directly (no
-// launcher on this platform yet, and tests).
+// plugin with a sidecar entry from starting; null runs node directly (a
+// platform with no launcher, and tests).
 export function initPlugins(opts: { pluginsDir: string; pluginDataRoot: string; hostPath: string;
                                     box: string | null;
                                     enabled: Record<string, boolean>;
@@ -365,7 +365,7 @@ function onHostLine(id: string, line: string): void {
       (values) => replyToHost(rt, msg.id, { result: { values } }),
       (e) => replyToHost(rt, msg.id, { error: { code: -32000, message: String(e?.message ?? e) } }));
   } else if (msg.method === "settings/set" && msg.id !== undefined) {
-    // A plugin writing one of its OWN settings: the child it came from fixes the
+    // A plugin writing one of its own settings: the child it came from fixes the
     // id, so it can only reach plugins.settings.<this id>. The parent persists it
     // (schema is the allowlist), pushes the bag back to this plugin, and fires
     // onSettingsChanged so the shell refreshes this plugin's QML settings bridge.
@@ -446,8 +446,8 @@ async function handleBrowserStorage(id: string, rt: Runtime, params: any): Promi
   return value;
 }
 
-// The same per-site gate, returning EVERY candidate value for the key (across
-// tabs/windows and stores) so the plugin can pick, not just the newest tab's.
+// The same per-site gate, returning every candidate value for the key (across
+// tabs, windows and stores) so the plugin can pick one.
 async function handleBrowserStorageAll(id: string, rt: Runtime, params: any): Promise<string[]> {
   const { origin, site, key } = gateBrowserStorage(rt, params);
   const values = cfg?.readBrowserStorageAll ? await cfg.readBrowserStorageAll(origin, key) : [];

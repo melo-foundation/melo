@@ -77,7 +77,7 @@ QString PreviewStore::key(const QString& themeId, qreal dpr, int w, int h) const
 QByteArray PreviewStore::bodyOf(const QString& themeId) const {
     const QJsonArray stamp = themes_->savedStamp(themeId);
     auto it = body_.constFind(themeId);
-    if (it != body_.constEnd() && it->stamp == stamp && themes_->resolveFont(it->family) == it->font) return it->hash;
+    if (it != body_.constEnd() && it->stamp == stamp && themes_->resolveFont(it->family, false) == it->font) return it->hash;
     ++resolved_;
     const QVariantMap r = themes_->themeSaved(themeId);
     QCryptographicHash h1(QCryptographicHash::Sha256);
@@ -85,7 +85,8 @@ QByteArray PreviewStore::bodyOf(const QString& themeId) const {
     // a bundled theme's pictures are named by where melo is installed
     if (!qmlDir_.isEmpty()) json.replace(qmlDir_.toUtf8(), QByteArrayLiteral("@qml"));
     h1.addData(json);
-    const QString family = r.value("settings").toMap().value("font").toString(), font = themes_->resolveFont(family);
+    // naming the family is enough for the key; drawing the tile loads it
+    const QString family = r.value("settings").toMap().value("font").toString(), font = themes_->resolveFont(family, false);
     h1.addData(font.toUtf8());
     return body_.insert(themeId, Body{stamp, family, font, h1.result().toHex().left(32)})->hash;
 }

@@ -153,8 +153,8 @@ void SidecarProcess::start() {
     }
     framer_.clear();
     // Node keeps glibc's freed blocks and a 16 MB young generation: a 128 KB mmap
-    // threshold and a 4 MB semi-space hold the sidecar 16 MB lower at the same warm-up;
-    // V8's optimize-for-size takes 15 MB more off at rest, 29 at the peak
+    // threshold, a 4 MB semi-space and V8's optimize-for-size hold the sidecar
+    // ~30 MB lower at rest
     QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
     if (!env.contains(QStringLiteral("GLIBC_TUNABLES")))
         env.insert(QStringLiteral("GLIBC_TUNABLES"), QStringLiteral("glibc.malloc.mmap_threshold=131072"));

@@ -90,7 +90,7 @@ index 81ae1352..3f533586 100644
 +}
 +
 +// A glyph node taken from the text node's recycle bin keeps the antialiasing the scene
-+// graph context chose; it came back gray, so a text set twice lost subpixel antialiasing.
++// graph context chose; reset to gray, a text set twice loses subpixel antialiasing.
 +void tst_qquicktext::recycledGlyphNodeKeepsAntialiasing()
 +{
 +    QQuickWindow window;

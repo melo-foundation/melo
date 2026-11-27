@@ -34,6 +34,9 @@ Item {
     property int maxLines: 1
     // CJK line boxes run tall; grid titles tighten this a touch
     property real lineHeight: 1.0
+    // an element step of the theme's typeRamp: its case, tracking and line height
+    property string step: ""
+    onStepChanged: Theme.applyStep(label, step, () => root.lineHeight)
 
     // Painted width, for callers centring the text themselves. Not
     // label.contentWidth: it is measured against settledWidth, which lags a window
@@ -85,7 +88,16 @@ Item {
     // coverage of whatever draws (label or twin), and Qt's 1px style stands down so
     // the two do not stack. One layer while an effect is on, none otherwise.
     readonly property var effect: inkRole !== null ? inkRole.effect : null
-    readonly property bool haloOn: effect !== null && effect.kind !== "off"
+    readonly property bool haloOn: effect !== null && effect.kind !== "off" && effect.kind !== "underline"
+    // `underline`: a line under the words, the label's own; no halo. Written only when
+    // an underline comes or goes
+    property bool lined: false
+    onEffectChanged: {
+        const u = effect !== null && effect.kind === "underline"
+        if (u === lined) return
+        lined = u
+        label.font.underline = u
+    }
     // The ink role. Set it and the colour comes from the theme's ink entry,
     // and if that entry blends or adapts, the words are drawn through a
     // texture twin that can. Unset, this is a plain label whose caller sets
@@ -101,6 +113,9 @@ Item {
     property Item backdrop: Theme.backdrop
     readonly property int labelWrap: label.wrapMode
     readonly property int labelElide: label.elide
+    // what InkTwin draws the twin's lines at: a type step can set them
+    readonly property alias labelLineHeight: label.lineHeight
+    readonly property alias labelLineMode: label.lineHeightMode
     // Theme has a property for every ink melo names, but a theme may name its
     // own (a deck's readout says `displayInk`), and `Theme[name]` is undefined
     // for those: it reaches the label as an invalid colour and draws black.
@@ -150,7 +165,7 @@ Item {
     // stay transparent until the layer lands and its blend joins the fade late.
     property bool keepTwin: false
     // Built while wanted (the change handlers also run on the first evaluation), beneath
-    // the label by z as the Loaders were before it: the halo -1, the twin -0.5.
+    // the label by z: the halo -1, the twin -0.5.
     property Item twinPart: null
     property Item haloPart: null
     readonly property bool twinWanted: twin && (visible || keepTwin)

@@ -4,9 +4,11 @@ import "../../src/qml"
 import "../../src/qml/components"
 
 // The segment pill travels to a newly chosen tab, in either direction, and
-// does not travel when the strip is only laid out again.
+// does not travel when the strip is only laid out again. Underline view tabs
+// take tabHeight where the theme sets it.
 Item {
     width: 400; height: 100
+    AppTabBar { id: tabBar; y: 60; ground: false }
     property int chosen: 0
     SegmentTrack { id: seg; strip: row; style: "segment" }
     Row {
@@ -26,7 +28,7 @@ Item {
         when: windowShown
         function pill() {
             for (let i = seg.children.length - 1; i >= 0; --i)
-                if (seg.children[i].role === "accent") return seg.children[i]
+                if (seg.children[i].role === "segmentActive") return seg.children[i]
             return null
         }
         function tab(i) { let n = 0; for (const c of row.children) { if (c.active !== undefined) { if (n === i) return c; ++n } } return null }
@@ -58,6 +60,18 @@ Item {
             tab(0).width = 120
             wait(16)
             compare(p.x, restX(1))
+        }
+        // as the app draws it: every key filled, the theme's own named in ownKeys
+        function test_underline_tabs_take_tabHeight() {
+            const own = Theme.ownKeys
+            Theme.ts.viewTabs = "underline"; Theme.ts.tabHeight = 22; Theme.tsChanged()
+            Theme.ownKeys = ({ viewTabs: true }); wait(20)
+            compare(tabBar.tabH, 30, "the default tabHeight: 30")
+            Theme.ts.tabHeight = 44; Theme.tsChanged()
+            Theme.ownKeys = ({ viewTabs: true, tabHeight: true }); wait(20)
+            compare(tabBar.tabH, 44)
+            delete Theme.ts.viewTabs; delete Theme.ts.tabHeight; Theme.tsChanged()
+            Theme.ownKeys = own; wait(20)
         }
     }
 }

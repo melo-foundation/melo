@@ -19,7 +19,7 @@ Rectangle {
     // IS the preview — a column of identical labels tells you nothing about
     // what you are choosing.
     property bool previewFont: false
-    property int rowHeight: Theme.sp(previewFont ? 30 : 24)
+    property int rowHeight: previewFont ? Theme.sp(30) : Theme.menuRow(24)
     property string value
     property string placeholder: ""
     property int popupHeight: 220
@@ -67,7 +67,10 @@ Rectangle {
         flags: Qt.Popup | Qt.FramelessWindowHint
         color: "transparent"
         visible: false
-        width: Math.max(root.width, 220, fitW)
+        width: Math.max(root.width, 220, fitW) + 2 * room
+        // the window past the faces on every side, for menu::shadow
+        readonly property int room: Theme.popupRoom("menu", filterBox)
+        property bool roomSet: false
         // the widest row as the rows lay it out: label, its code, both margins
         property real fitW: 0
         TextMetrics { id: rowTm; font.pixelSize: Theme.fs(root.previewFont ? 13 : 11); font.family: Theme.fontFamily }
@@ -81,7 +84,7 @@ Rectangle {
             const screenW = Screen.desktopAvailableWidth > 0 ? Screen.desktopAvailableWidth - 16 : 4000
             fitW = Math.min(screenW, w)
         }
-        height: filterBox.height + 4 + list.height
+        height: filterBox.height + 4 + list.height + 2 * room
 
         property var model: []
         // X11 shortcuts would take Backspace from the field otherwise
@@ -89,7 +92,13 @@ Rectangle {
 
         function applyGlass() {
             if (!popup.visible) return
-            WindowCtl.setBlurRadius(Theme.radiusMd)
+            WindowCtl.setBlurRadius((Theme.radii.menu < 0 ? (popup.height - 2 * room) / 2 : Theme.radii.menu))
+            // one send: input, blur and contrast on the face while there is room for a shadow
+            if (room > 0 || roomSet) {
+                WindowCtl.setShadowRoom(popup, room, Theme.menuBlur, Theme.glassContrast, Theme.glassSaturation)
+                roomSet = room > 0
+                return
+            }
             WindowCtl.setBlurBehind(popup, Theme.menuBlur)
             WindowCtl.setBackgroundContrast(popup, Theme.menuBlur, Theme.glassContrast, Theme.glassSaturation)
         }
@@ -112,11 +121,12 @@ Rectangle {
             const host = root.Window.window
             const below = root.mapToItem(null, root.width, root.height + 4)
             popup.transientParent = host
+            const m = popup.room, fw = popup.width - 2 * m, fh = popup.height - 2 * m
             const p = ScreenFit.fit(typeof WindowCtl !== "undefined" ? WindowCtl : null, host,
-                                    host.x + below.x - popup.width, host.y + below.y, popup.width, popup.height,
+                                    host.x + below.x - fw, host.y + below.y, fw, fh,
                                     undefined, host.y + below.y - root.height - 8)
-            popup.x = p.x
-            popup.y = p.y
+            popup.x = p.x - m
+            popup.y = p.y - m
             visible = true
             filterField.forceActiveFocus()
             list.positionViewAtIndex(list.currentIndex, ListView.Center)
@@ -129,13 +139,16 @@ Rectangle {
             close()
         }
 
-        Surface {
+        InputField {
             id: filterBox
-            width: parent.width; height: Theme.sp(26)
-            radius: Theme.radiusMd
-            role: "menu"
-            borderWidth: 1
-            borderRole: "accent"
+            textInput: filterField
+            restRole: "menu"; focusRole: "menu"; restEdge: "accent"; focusEdge: "accent"
+            readonly property string shadow: popup.room > 0 ? "menu" : ""
+            // over the list below it, and the list's shadow
+            z: 1
+            x: popup.room; y: popup.room
+            width: parent.width - 2 * popup.room; height: Theme.sp(26)
+            radius: (Theme.radii.input < 0 ? height / 2 : Theme.radii.input)
             TextInput {
                 id: filterField
                 anchors.fill: parent
@@ -166,10 +179,12 @@ Rectangle {
         }
 
         Surface {
+            readonly property string shadow: popup.room > 0 ? "menu" : ""
             anchors { top: filterBox.bottom; topMargin: 4 }
-            width: parent.width
+            x: popup.room
+            width: parent.width - 2 * popup.room
             height: list.height
-            radius: Theme.radiusMd
+            radius: (Theme.radii.menu < 0 ? height / 2 : Theme.radii.menu)
             role: "menu"
             borderWidth: 1
             borderRole: "border"

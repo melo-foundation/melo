@@ -11,6 +11,7 @@ import "../../src/qml/components/shortcuts.js" as SC
 // Subscribe acting on the playing track's creator.
 // Run: QT_QPA_PLATFORM=offscreen qmltestrunner-qt6 -input tests/qml/tst_barbuttons.qml
 Item {
+    id: scene
     width: 400; height: 60
 
     QtObject {
@@ -40,6 +41,17 @@ Item {
     readonly property var added: ["shuffle", "lyrics", "mini", "download", "link", "like", "dislike",
                                   "channel", "subscribe"]
     BarGroup { id: group; bar: stubBar; explicitIds: added; signedIn: false; subs: store }
+    // the player's state as MPRIS and the plugin bridge write it: repeat 0 off, 1 one, 2 all
+    QtObject {
+        id: stubState
+        property int repeat: 0
+        property bool hasTrack: false
+        property var currentTrack: null
+        property bool showPanel: false
+        property bool radioActive: false
+        signal trackChanged()
+    }
+    Component { id: groupC; BarGroup { bar: stubBar; signedIn: false; subs: store } }
     SignalSpy { id: navSpy; target: CreatorNav; signalName: "creatorRequested" }
 
     TestCase {
@@ -97,8 +109,14 @@ Item {
             stubBar.lyricsActive = true
             verify(group.activeOf("lyrics"))
             stubBar.miniActive = true
-            verify(group.activeOf("mini"))
             verify(group.enabledOf("mini"))
+        }
+        // the mini button restores the full window: inside the mini player it is not on
+        function test_the_mini_button_is_not_active_in_the_mini_player() {
+            stubBar.miniActive = true
+            verify(!group.activeOf("mini"))
+            const g = button("mini").children[1]
+            verify(!g.active)
         }
 
         function test_channel_and_subscribe_are_shown_but_off_without_a_creator() {
@@ -157,6 +175,42 @@ Item {
             verify(!group.enabledOf("subscribe"))
             group.creator = creatorA
             verify(group.enabledOf("subscribe"))
+        }
+
+        // Repeat cycles off, all, one, as Winamp's; one draws repeatOne
+        function test_repeat_cycles_off_all_one() {
+            compare(Keys.cellLabel({ type: "button", id: "repeat" }, null), "Repeat")
+            verify(Theme.buttonIds.indexOf("repeat") >= 0)
+            verify(Theme.glyphOf("repeat") !== undefined)
+            verify(Theme.glyphOf("repeatOne") !== undefined)
+            Function("return this")().PlayerState = stubState
+            stubState.repeat = 0
+            const g = groupC.createObject(scene, { explicitIds: ["repeat"] })
+            try {
+                const b = g.children[0], glyph = b.children[1]
+                verify(b.on, "repeat needs no track")
+                compare(glyph.name, "repeat"); verify(!glyph.active)
+                g.press("repeat")
+                compare(stubState.repeat, 2); compare(glyph.name, "repeat"); verify(glyph.active)
+                g.press("repeat")
+                compare(stubState.repeat, 1); compare(glyph.name, "repeatOne"); verify(glyph.active)
+                g.press("repeat")
+                compare(stubState.repeat, 0); compare(glyph.name, "repeat"); verify(!glyph.active)
+            } finally { g.destroy(); stubState.repeat = 0 }
+        }
+        // a change from outside (MPRIS LoopStatus, a plugin) shows on the button
+        function test_repeat_follows_the_player() {
+            Function("return this")().PlayerState = stubState
+            const g = groupC.createObject(scene, { explicitIds: ["repeat"] })
+            try {
+                const glyph = g.children[0].children[1]
+                stubState.repeat = 1
+                compare(glyph.name, "repeatOne"); verify(glyph.active)
+                stubState.repeat = 2
+                compare(glyph.name, "repeat"); verify(glyph.active)
+                stubState.repeat = 0
+                verify(!glyph.active)
+            } finally { g.destroy(); stubState.repeat = 0 }
         }
 
         function test_the_bar_acts_on_the_first_of_several_creators() {

@@ -70,25 +70,53 @@ The bar's registry: `src/qml/components/BarLeaf.qml` builds every `type` here; a
 | type | keys | own size · defaults |
 |---|---|---|
 | `thumb` | `corners` | 48 × 28 · 2 |
-| `title` | `lines` 1 or 2 · `artist` `none` to hide · `size` · `skeleton` bool, placeholder bars with no track | its text · 2 · shown · 13 (2 lines), 12 (1 line) · true |
+| `title` | `lines` 1 or 2 · `artist` `none` to hide · `size` · `skeleton` bool, placeholder bars with no track · `hug` bool: one line as wide as its words, at most 480 | 200 wide · 2 · shown · 13 (2 lines), 12 (1 line) · true · — |
 | `artist` | `size`. Takes its container's `text` | as wide as the name · 11 |
 | `prev` `play` `next` | `size` · `glyph` · `disc` bool · `face` the disc · `faceHover` on hover · `facePress` held where the theme presses · `glyphInk` the glyph's ink on a disc · `discW` `discH` a disc's pill, or a framed key's width and height (`discW` alone keeps `size` high). `face` `faceHover` `facePress` `glyphInk`: a palette key, or inline as a container's `look` | `size` square · 28 · round(0.62 × size) · false · `accent` · `<face>Hover`; without one, the face's colours 12% lighter on a dark window, 12% darker on a light one · `<face>Press` (`accentPress` for `accent`), else the hover · `textOnAccent` · square |
 | `playdisc` | as `play`, with `disc: true` | |
-| `scrub` | `fitMax` `fitMargin` (width = min(bar − 2 × fitMargin, fitMax)) · `track` · `hover` · `corners` (ignored under a square-scrubber theme) · `bubble` · `edge` bool, track on the cell's bottom edge · `glide` · `trackRole` | 200 × 24 · — / 0 · 6 · track + 2 · round, 0 with `edge` · true · false · false · `scrubberTrack` |
+| `scrub` | `fitMax` `fitMargin` (width = min(bar − 2 × fitMargin, fitMax)) · `track` · `hover` · `corners` (ignored under a square-scrubber theme) · `bubble` · `edge` bool, track on the cell's bottom edge · `glide` · `trackRole` · `knob` 0–48, 0 none, −1 the theme's `scrubberKnobSize`; its rest is half of it | 200 × 24 · — / 0 · 6 · track + 2 · round, 0 with `edge` · true · false · false · `scrubberTrack` · −1 |
 | `elapsed` `total` `countdown` | `size` | its text · 11 |
 | `time` | `sep` · `second` `total` or `countdown` · `size` | its text · `" / "` · `total` · 11 |
-| `button` | `id` (required; a copy given `<id>#<n>` is the same button): `library` `radio` `eq` `queue` `vis` `shuffle` `lyrics` `mini` `download` `link` `like` `dislike` (signed in only) `channel` `subscribe` `plugin:<pluginId>.<id>` · `size` | `size` square · — · 22 |
+| `button` | `id` (required; a copy given `<id>#<n>` is the same button): `library` `radio` `eq` `queue` `vis` `shuffle` `repeat` (off → all → one; glyph `repeat`, `repeatOne` while one) `lyrics` `mini` `download` `link` `like` `dislike` (signed in only) `channel` `subscribe` `plugin:<pluginId>.<id>` · `size` | `size` square · — · 22 |
+| `prev` `play` `playdisc` `next` `button` | `show`: `glyph` · `word` | `glyph` |
 | `spacer` | — | 0 × 0 |
-| `volume` | — | 90 × 20 |
+| `volume` | `show`: `slider` · `word` (`vol 72`: drag across to change it, click to mute and back, Left and Right step 5) · `size` of the word | 90 × 20 · `slider` · 12 |
 | `panel` | a container: `docs/layout.md` | |
 
 | unit | keys |
 |---|---|
 | px × the bar scale | every length of `docs/layout.md` but a leaf's own `width` `height` below; a spacer's `width` `height`; `corners` `track` `hover` `fitMax` `fitMargin`; the own size of `scrub` |
-| px × the control scale | `size` and `glyph` of a key or `button`; `discW` `discH`; the `width` `height` and own size of a key, a `button` and `volume` |
+| px × the control scale | `size` and `glyph` of a key or `button`; `discW` `discH`; the `width` `height` and own size of a key, a `button` and `volume`; a `scrub`'s `knob` |
 | px × the font scale | `size` of `title`, `artist` and the times |
+| a size step | `size` of `title` `artist` the times, a key and a `button`: `caption` 10 · `small` 11 · `body` 12 · `bodyLarge` 14 · `subtitle` 16 · `title` 20 · `display` 32, moved by the theme's `typeRamp` |
 | px × the art scale | a `thumb`'s `width` `height` and own size |
 | px, unscaled | `hideUnder` `maxWidth` |
+
+`show: word` draws the key's word in its glyph's ink, with no face.
+
+`play` shows `pause` while playing.
+
+`repeat` shows `repeat 1` while it repeats one track.
+
+`mini` shows `main` in the mini player.
+
+A plugin's button keeps its icon.
+
+A cell's `size` wins over `typeRamp.barTitle.size`, `typeRamp.barArtist.size` and `typeRamp.barTime.size`; the ramp's size steps still move it.
+
+The title's weight is `typeRamp.barTitle.weight` (`docs/theme-format.md`):
+
+```json
+"typeRamp": { "barTitle": { "weight": 600 } }
+```
+
+An artist line of its own size is a `title` without its artist, over an `artist` cell with a `size`:
+
+```json
+{ "type": "panel", "dir": "down", "gap": 2, "width": "fill",
+  "items": [ { "type": "title", "lines": 1, "artist": "none", "width": "fill" },
+             { "type": "artist", "size": 14 } ] }
+```
 
 A container's `text` reaches `title`, `artist` and the times unless the theme sets their ink for that cell's scope (`textDim@bar.artist`).
 
@@ -152,10 +180,11 @@ The keys work on the bar with **Layout** open, and in the **Layers** tree. Rebin
 | Key size 18–40 · Glyph size 8–32 · Disc `On` `Off` | Layout | a `prev` `play` `playdisc` `next`; Disc not on `playdisc` | `size` · `glyph` · `disc` |
 | Face · Hover · Press · Glyph | Look | a `prev` `play` `playdisc` `next` | `face` · `faceHover` · `facePress` · `glyphInk`, as Look |
 | Disc width 0–96 · Disc height 0–64 | Layout | a key with a disc | `discW` · `discH` |
-| Track 2–16 · Height 4–40 · Hover 0–24 · Corners 0–12 · Bubble · Own width 80–600 | Layout | a `scrub` | `track` · `height` · `hover` · `corners` · `bubble` · `width` |
+| Track 2–16 · Height 4–40 · Hover 0–24 · Corners 0–12 · Bubble · Own width 80–600 · Knob −1–24 | Layout | a `scrub` | `track` · `height` · `hover` · `corners` · `bubble` · `width` · `knob`; −1 clears it |
 | After the elapsed `Total` `Countdown` | Layout | a `time` | `second` |
 | Button size 16–32 | Layout | a `button` | `size` |
 | Text size 9–16 | Layout | `elapsed` `total` `countdown` `time` `artist` | `size` |
+| Size step `None` `Caption` `Small` `Body` `Body large` `Subtitle` `Title` `Display` | Layout | a `title` `artist`, a time, a key or a `button` | `size`; `None` clears it |
 | Spacer 0–240 | Layout | a `spacer` | `width` |
 | Length 40–240 | Layout | a `volume` | `width` |
 | More | Layout | something picked | — |

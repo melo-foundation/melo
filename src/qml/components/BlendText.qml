@@ -19,6 +19,7 @@ Item {
     property int maximumLineCount: 1
     property int elide: Text.ElideNone
     property real lineHeight: 1.0
+    property int lineHeightMode: Text.ProportionalHeight
     // "" for ordinary text; otherwise one of BlendRect's modes.
     property string blend: ""
     // Chrome the plain path keeps: a legibility halo when it is not blending.
@@ -44,7 +45,7 @@ Item {
         maximumLineCount: root.maximumLineCount
         elide: root.elide
         lineHeight: root.lineHeight
-        lineHeightMode: Text.ProportionalHeight
+        lineHeightMode: root.lineHeightMode
         style: root.textStyle
         styleColor: root.textStyleColor
     }
@@ -71,7 +72,7 @@ Item {
             maximumLineCount: root.maximumLineCount
             elide: root.elide
             lineHeight: root.lineHeight
-            lineHeightMode: Text.ProportionalHeight
+            lineHeightMode: root.lineHeightMode
             layer.enabled: root.blending
         }
     }

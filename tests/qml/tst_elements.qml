@@ -19,6 +19,7 @@ Item {
             for (const r of Theme.inkRoles) out[r] = 1
             for (const r in Theme.roleParents) { out[r] = 1; out[Theme.roleParents[r]] = 1 }
             for (const r in Theme.roleFallback) out[r] = 1
+            for (const r of Theme.tree.roles) out[r] = 1   // the role table
             for (const r of ["accent", "accentHover", "border", "borderStrong", "danger", "windowBorder"]) out[r] = 1
             return out
         }
@@ -47,13 +48,15 @@ Item {
         }
 
         function test_every_row_has_a_kind_it_can_draw() {
-            const kinds = ["select", "slider", "opacity", "toggle", "inset", "layout", "font", "background"]
+            const kinds = ["select", "slider", "opacity", "toggle", "inset", "layout", "font", "background", "local", "word"]
             for (const e of E.ELEMENTS) for (const k of e.keys) {
                 verify(kinds.indexOf(k.kind) >= 0, e.id + "." + k.k + " " + k.kind)
                 verify(String(k.l || "").length > 0, e.id + "." + k.k + " has no label")
                 if (k.kind === "select" || k.kind === "background") verify(k.options.length > 1, e.id + "." + k.k)
                 if (k.kind === "slider" || k.kind === "opacity") verify(k.from < k.to, e.id + "." + k.k)
                 if (k.kind === "inset") verify(String(k.sub || "").length > 0, e.id + "." + k.k)
+                // a word row is KeyRow's text field: it shows the default word while unset
+                if (k.kind === "word") verify(String(k.placeholder || "").length > 0, e.id + "." + k.k)
             }
         }
 
@@ -92,8 +95,9 @@ Item {
         }
         function test_the_card_has_its_rows() {
             const c = E.byId("card")
-            compare(c.roles.map(r => r.l), ["Face", "Face hover", "Playing face", "Border", "Title", "Subtitle", "Playing title", "Playing subtitle", "Text over art", "Loading"])
-            compare(c.roles.length + c.keys.length, 14)
+            compare(c.roles.map(r => r.l), ["Face", "Face hover", "Face press", "Playing face", "Playing face hover", "Border", "Title", "Subtitle", "Playing title", "Playing subtitle", "Text over art", "Loading",
+                                         "Art frame", "Duration badge", "Duration badge text", "Mark", "Mark text", "New upload dot"])
+            compare(c.roles.length + c.keys.length, 35)
             compare(E.labelOf("scrub"), "Player bar · Scrub")
             compare(E.chain("scrub"), ["scrub", "playerBar", "window", "theme"])
         }

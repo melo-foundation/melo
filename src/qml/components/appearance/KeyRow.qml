@@ -12,6 +12,50 @@ ARow {
     property var hostWindow: null
     // the player slot a slotted row edits
     property string slot: "barMain"
+    // a value kept elsewhere (a palette part's field): read and written through these
+    property bool override: false
+    property var overrideValue: undefined
+    property bool overrideEdited: false
+    signal overrideCommit(var v)
+    // the type step a `$step` in a path names
+    property string typeStep: "body"
+
+    // `path`: a field inside the key's object (radii.card, typeRamp.body.size); unset is absent
+    readonly property var path: {
+        const p = spec.path
+        if (p === undefined || p === null || typeof p.length !== "number") return null
+        const out = []
+        for (let i = 0; i < p.length; ++i) out.push(p[i] === "$step" ? kr.typeStep : String(p[i]))
+        return out
+    }
+    // `sides`: a key whose number stands for each of these fields (tabPad: 6 is left and right 6)
+    function spread(o) {
+        if (typeof o !== "number" || !spec.sides) return o
+        const out = {}
+        for (const s of spec.sides) out[s] = o
+        return out
+    }
+    function fieldOf(o) {
+        let v = kr.spread(o)
+        for (const p of kr.path) { if (v === null || v === undefined || typeof v !== "object") return undefined; v = v[p] }
+        return v === null ? undefined : v
+    }
+    // the key's object with the field set, or taken out (and emptied parents with it)
+    function withField(o, v) {
+        o = kr.spread(o)
+        const out = o !== null && o !== undefined && typeof o === "object" ? JSON.parse(JSON.stringify(o)) : ({})
+        const stack = [out]
+        let cur = out
+        for (let i = 0; i < kr.path.length - 1; ++i) {
+            const p = kr.path[i]
+            if (cur[p] === null || cur[p] === undefined || typeof cur[p] !== "object") cur[p] = ({})
+            cur = cur[p]; stack.push(cur)
+        }
+        const last = kr.path[kr.path.length - 1]
+        if (v === undefined || v === null || v === "") delete cur[last]; else cur[last] = v
+        for (let i = stack.length - 1; i > 0; --i) if (Object.keys(stack[i]).length === 0) delete stack[i - 1][kr.path[i - 1]]
+        return out
+    }
 
     readonly property string kind: String(spec.kind || "select")
     // a background knob (bgcontrols.js EXTRAS): a key of the background, or of its options
@@ -21,22 +65,32 @@ ARow {
     readonly property string ctl: kr.extra ? String(kr.extra.kind) : kr.kind
     readonly property string key: spec.slotted === true ? kr.slot
                                 : spec.slotted === "back" ? E.BACKS[kr.slot] : String(spec.k || "")
-    readonly property var settings: ThemeBackend.authoredSettings
+    // what the row reads and where it writes; tests swap them
+    property var settings: typeof ThemeBackend !== "undefined" ? ThemeBackend.authoredSettings : ({})
+    property var themeValueOf: (k) => ThemeBackend.themeValue(k)
+    property var writer: (k, v) => AppearanceDraft.setKey(k, v)
     readonly property var cur: kr.kind === "inset" ? kr.insetNow()
-                             : kr.extra ? Bg.extraValue(kr.extra, kr.settings.background || {}) : kr.settings[kr.key]
+                             : kr.extra ? Bg.extraValue(kr.extra, kr.settings.background || {})
+                             : kr.override ? kr.overrideValue
+                             : kr.kind === "local" ? kr.typeStep
+                             : kr.path ? kr.fieldOf(kr.settings[kr.key]) : kr.settings[kr.key]
     readonly property var theirs: {
         const dep = kr.settings
-        const v = ThemeBackend.themeValue(kr.key)
+        const v = kr.themeValueOf(kr.key)
         if (kr.extra) return Bg.extraValue(kr.extra, v || {})
+        if (kr.kind === "local" || kr.override) return kr.override ? undefined : kr.cur
+        if (kr.path) return kr.fieldOf(v)
         if (kr.kind !== "inset") return v
         const m = (v !== null && typeof v === "object") ? v[spec.sub] : undefined
         return m === undefined ? null : m
     }
     property int layoutGen: 0
-    Connections { target: ThemeBackend; function onThemesChanged() { kr.layoutGen++ } function onLayoutsChanged() { kr.layoutGen++ } }
+    Connections { target: typeof ThemeBackend !== "undefined" ? ThemeBackend : null; function onThemesChanged() { kr.layoutGen++ } function onLayoutsChanged() { kr.layoutGen++ } }
     readonly property bool arranged: (kr.settings, kr.layoutGen, kr.kind === "layout" && ThemeBackend.hasLayoutOverride(kr.key))
 
     edited: {
+        if (kr.override) return kr.overrideEdited
+        if (kr.kind === "local") return false
         if (kr.arranged) return true
         if (kr.kind === "inset") {
             const own = kr.settings.insets !== undefined && kr.settings.insets !== null ? kr.settings.insets[spec.sub] : undefined
@@ -45,7 +99,9 @@ ARow {
         return JSON.stringify(kr.cur) !== JSON.stringify(kr.theirs)
     }
     label: String(spec.l || kr.key)
-    visible: !kr.extra || Bg.extraShown(kr.extra, kr.settings.background || {})
+    // `fixed`: a px row shown while its select says Fixed
+    visible: (!kr.extra || Bg.extraShown(kr.extra, kr.settings.background || {}))
+             && (spec.fixed !== true || typeof kr.cur === "number")
     error: kr.kind === "font" && Theme.fontMissing
            ? "Font \"" + Theme.fontRequested + "\" is not installed. Pick another or install it." : ""
     value: {
@@ -53,6 +109,7 @@ ARow {
         switch (kr.ctl) {
         case "toggle": return v === true ? "On" : "Off"
         case "slider": {
+            if ((kr.path || kr.override) && kr.cur === undefined && kr.sp.def === undefined) return "Default"
             const s = Number(kr.sp.step || 1), n = Number(keySl.live)
             return isFinite(n) ? (s < 1 ? n.toFixed(2) : String(Math.round(n))) : ""
         }
@@ -77,8 +134,19 @@ ARow {
         kr.menu.openAt(kr.hostWindow, p.x, p.y, [{ label: "Theme", act: () => kr.reset() }], from)
     }
 
+    // Fixed starts at the px drawn now
+    function fixedFrom() {
+        const r = kr.key === "radii" && kr.path ? Theme.radii[kr.path[0]] : undefined
+        return typeof r === "number" && r >= 0 ? r : 4
+    }
+    // the row's name for tests and hooks: the key, then its structure or field
+    readonly property string tag: kr.key + (spec.sub ? ":" + spec.sub : "") + (kr.path ? ":" + Array.prototype.join.call(spec.path, ".") : "")
+                                  + (spec.fixed === true ? ":px" : "")
     function labelFor(v) {
         const opts = kr.sp.options || []
+        if (v !== null && typeof v === "object" && typeof v.length === "number" && kr.sp.custom) return String(kr.sp.custom)
+        if (typeof v === "number" && kr.sp.fixedLabel) return String(kr.sp.fixedLabel)
+        if (v === undefined || v === null) v = ""
         for (const o of opts) if (String(o.value) === String(v)) return o.label
         return v === undefined || v === null ? "" : String(v)
     }
@@ -96,13 +164,22 @@ ARow {
         }
         // the arrangement and the slot's layout go back together
         if (kr.kind === "layout") { ThemeBackend.setSlotLayout(kr.key, v); return }
-        AppearanceDraft.setKey(kr.key, v)
+        if (kr.override) { kr.overrideCommit(v); return }
+        if (kr.kind === "local") { ThemeEdit.typeStep = String(v); return }
+        if (kr.path) {
+            const o = kr.withField(kr.settings[kr.key], v)
+            const th = kr.themeValueOf(kr.key)
+            // emptied with the theme setting none: the key goes, as the theme has it
+            kr.writer(kr.key, Object.keys(o).length === 0 && (th === null || th === undefined) ? null : o)
+            return
+        }
+        kr.writer(kr.key, v)
     }
     function reset() {
         if (kr.kind === "inset") {
             const all = Object.assign({}, Theme.insetMap)
             if (kr.theirs === null) delete all[spec.sub]; else all[spec.sub] = kr.theirs
-            AppearanceDraft.setKey("insets", all)
+            kr.writer("insets", all)
             return
         }
         kr.commit(kr.theirs)
@@ -112,16 +189,18 @@ ARow {
         for (const s of Theme.insetSides) cur[s] = Theme.insetOf(spec.sub, s)
         cur[side] = Math.max(-64, Math.min(64, Math.round(Number(v) || 0)))
         all[spec.sub] = cur
-        AppearanceDraft.setKey("insets", all)
+        kr.writer("insets", all)
     }
     function openSelect(from) {
         let opts = kr.sp.options || []
         if (kr.kind === "layout") opts = ThemeBackend.presets("layout").map(p => ({ value: p.id, label: p.name }))
         if (kr.kind === "background") opts = Bg.TYPES
-        const now = kr.kind === "background" ? Bg.typeOf(kr.cur) : String(kr.cur)
+        const now = kr.kind === "background" ? Bg.typeOf(kr.cur) : typeof kr.cur === "number" && kr.sp.fixedLabel ? "fixed"
+                  : kr.cur === undefined || kr.cur === null ? "" : String(kr.cur)
         const rows = opts.map(o => ({ label: o.label, check: String(o.value) === now,
                                       act: () => kr.kind === "background" ? (o.value !== now && kr.pickBackground("bi-bg-" + o.value))
-                                                 : kr.commit(spec.number === true ? Number(o.value) : o.value) }))
+                                                 : o.value === "fixed" ? (now !== "fixed" && kr.commit(kr.fixedFrom()))
+                                                 : kr.commit(spec.number === true && o.value !== "" ? Number(o.value) : o.value) }))
         const p = from.mapToItem(null, 0, from.height + 2)
         kr.menu.openAt(kr.hostWindow, p.x, p.y, rows, from)
     }
@@ -134,8 +213,8 @@ ARow {
 
     SelectHead {
         id: sel
-        objectName: "keySelect:" + kr.key
-        visible: kr.ctl === "select" || kr.kind === "layout" || kr.kind === "background"
+        objectName: "keySelect:" + kr.tag
+        visible: kr.ctl === "select" || kr.ctl === "local" || kr.kind === "layout" || kr.kind === "background"
         anchors.fill: parent
         label: kr.value
         menu: kr.menu
@@ -144,18 +223,18 @@ ARow {
     // a background knob draws as it is dragged; every slider writes once, on release
     MSlider {
         id: keySl
-        objectName: "keySlider:" + kr.key + (kr.extra ? ":" + kr.extra.k : "")
+        objectName: "keySlider:" + kr.tag + (kr.extra ? ":" + kr.extra.k : "")
         visible: kr.ctl === "slider"
         anchors.fill: parent
         from: Number(kr.sp.from || 0); to: Number(kr.sp.to || 1); step: Number(kr.sp.step || 0)
-        value: Number(kr.cur) || 0
+        value: kr.cur === undefined && kr.sp.def !== undefined ? Number(kr.sp.def) : Number(kr.cur) || 0
         function snap(v) { return Number(kr.sp.step || 1) < 1 ? Math.round(v * 100) / 100 : Math.round(v) }
         onLiveChanged: if (dragging && kr.extra) Theme.bgLive = Bg.extraPatch(kr.extra, kr.settings.background || {}, snap(live))
         onDraggingChanged: if (!dragging && kr.extra) Qt.callLater(() => { Theme.bgLive = null })
         onCommitted: (v) => { kr.commit(snap(v)); if (kr.extra) Theme.bgLive = null }
     }
     MToggle {
-        objectName: "keyToggle:" + kr.key
+        objectName: "keyToggle:" + kr.tag
         visible: kr.ctl === "toggle"
         anchors.right: parent.right
         anchors.verticalCenter: parent.verticalCenter
@@ -177,7 +256,7 @@ ARow {
     }
     function fontOptions() {
         const seen = {}, out = [{ value: "", label: "Red Hat Display", sub: "default" }]
-        const fams = Qt.fontFamilies()
+        const fams = ThemeBackend.fontFamilies()
         for (let i = 0; i < fams.length; i++) {
             const f = fams[i]
             if (!f || seen[f] || f.charAt(0) === ".") continue
@@ -213,13 +292,13 @@ ARow {
                         y: side.modelData === "bottom" ? parent.height - height : 0
                     }
                 }
-            Surface {
+            InputField {
+                textInput: tin
+                focusRole: "input"
                 readonly property string modelData: side.modelData
                 readonly property int index: side.index
                 width: Theme.sp(26); height: Theme.sp(22)
-                radius: Theme.radiusMd
-                role: "input"; borderWidth: 1
-                borderRole: tin.activeFocus ? "borderStrong" : "border"
+                radius: Theme.radii.medium
                 TextInput {
                     id: tin
                     anchors.fill: parent
@@ -233,6 +312,39 @@ ARow {
                     onEditingFinished: if (Number(text) !== kr.cur[parent.index]) kr.setInset(parent.modelData, text)
                 }
             }
+            }
+        }
+    }
+    // `word`: a string field; Enter or leaving it writes, an empty one takes the entry out
+    InputField {
+        id: wordBox
+        objectName: "wordField"
+        visible: kr.kind === "word"
+        textInput: wordIn
+        anchors.right: parent.right
+        anchors.verticalCenter: parent.verticalCenter
+        width: Theme.sp(96); height: Theme.sp(22)
+        radius: Theme.radii.medium
+        readonly property string wordNow: kr.kind === "word" && kr.cur !== undefined && kr.cur !== null ? String(kr.cur) : ""
+        onWordNowChanged: if (!wordIn.activeFocus) wordIn.text = wordNow
+        TextInput {
+            id: wordIn
+            anchors.fill: parent
+            anchors.leftMargin: Theme.sp(6); anchors.rightMargin: Theme.sp(6)
+            verticalAlignment: TextInput.AlignVCenter
+            color: Theme.text
+            selectByMouse: true
+            clip: true
+            font { pixelSize: Theme.fs(11); family: Theme.fontFamily }
+            Component.onCompleted: text = wordBox.wordNow
+            onEditingFinished: if (text !== wordBox.wordNow) kr.commit(text)
+            Text {
+                anchors.fill: parent
+                verticalAlignment: Text.AlignVCenter
+                visible: !wordIn.text.length && !wordIn.activeFocus
+                text: String(kr.spec.placeholder || "")
+                color: Theme.textFaint
+                font: wordIn.font
             }
         }
     }

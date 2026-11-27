@@ -144,7 +144,7 @@ Item {
                 spacing: Theme.gap(6)
                 Item {
                     width: tabRow.width; height: tabRow.height
-                    SegmentTrack { strip: tabRow; style: Theme.viewTabs }
+                    SegmentTrack { strip: tabRow; style: Theme.viewTabs; separator: Theme.tabSeparator }
                     Row {
                         id: tabRow
                         spacing: Theme.viewTabs === "segment" ? 0 : Theme.gap(Theme.tabGap)
@@ -161,7 +161,7 @@ Item {
                     Item {
                         width: chipRow.width; height: chipRow.height
                         anchors.verticalCenter: parent.verticalCenter
-                        SegmentTrack { strip: chipRow; style: Theme.chips }
+                        SegmentTrack { strip: chipRow; style: Theme.chips; separator: Theme.chipSeparator }
                         Row {
                             id: chipRow
                             spacing: Theme.chips === "segment" ? 0 : Theme.gap(6)
@@ -192,8 +192,8 @@ Item {
                 spacing: Theme.gap(6)
                 Row {
                     spacing: Theme.gap(8)
-                    Surface { width: Theme.art(36); height: width; radius: Theme.radiusSm; role: "card"; backdrop: null
-                              Rectangle { anchors.fill: parent; anchors.margins: 2; radius: Theme.radiusSm; color: "#6c7a96" } }
+                    Surface { width: Theme.art(36); height: width; radius: Theme.radii.small; role: "card"; backdrop: null
+                              Rectangle { anchors.fill: parent; anchors.margins: 2; radius: Theme.radii.small; color: "#6c7a96" } }
                     Column {
                         anchors.verticalCenter: parent.verticalCenter
                         InkText { text: "Track title"; ink: "text"; font { pixelSize: Theme.fs(13); family: Theme.fontFamily; weight: Theme.weightMedium } }
@@ -222,14 +222,14 @@ Item {
                     required property int index
                     width: (sd.width - 3 * sd.pad) / 2; height: sd.height - 2 * sd.pad
                     role: "window"
-                    radius: Theme.radiusLg
+                    radius: Theme.radii.large
                     backdrop: null
                     opacity: index === 1 && Theme.fadeMode !== "off" ? Theme.hoverOpacity : 1
                     Surface { width: parent.width; height: Theme.sp(14); role: "title"; backdrop: null
-                              topLeftRadius: Theme.radiusLg; topRightRadius: Theme.radiusLg }
+                              topLeftRadius: Theme.radii.large; topRightRadius: Theme.radii.large }
                     Icon { anchors.centerIn: parent; name: "play"; size: Theme.glyph(16); ink: "text" }
                     Surface { anchors.bottom: parent.bottom; width: parent.width; height: Theme.sp(12); role: "player"; backdrop: null
-                              bottomLeftRadius: Theme.radiusLg; bottomRightRadius: Theme.radiusLg }
+                              bottomLeftRadius: Theme.radii.large; bottomRightRadius: Theme.radii.large }
                 }
             }
         }

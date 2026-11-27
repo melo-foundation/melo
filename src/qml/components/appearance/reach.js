@@ -70,7 +70,32 @@ function scopeWords(s, labels) {
     }
     return SCOPE_WORDS[s] !== undefined ? SCOPE_WORDS[s] : [s, s]
 }
-// the breadcrumb: the item's containers outermost first, then the kind
+// the states a kind has in the tree (`parents`: ThemeBackend.nodeParents): rest
+// first, then each state, then the states on a state ("active:hover")
+function statesOf(parents, base) {
+    var one = [""], two = []
+    for (var n in parents)
+        if (n.indexOf(base + ":") === 0) {
+            var st = n.slice(base.length + 1)
+            if (st.indexOf(":") < 0) one.push(st); else two.push(st)
+        }
+    return one.concat(two)
+}
+function stateWords(s) { var w = s.split(":").join(" "); return w.length ? w.charAt(0).toUpperCase() + w.slice(1) : "Rest" }
+// an ::edge entry with its width set, or taken out (undefined); a colour stays a colour
+function edgeWithWidth(base, w) {
+    var e = base !== null && typeof base === "object" ? JSON.parse(JSON.stringify(base)) : { colour: String(base) }
+    if (w === undefined) delete e.width; else e.width = w
+    var keys = Object.keys(e)
+    return keys.length === 1 && keys[0] === "colour" && typeof e.colour === "string" ? e.colour : e
+}
+// the breadcrumb: the item's containers outermost first, then the kind; a
+// scope nested in itself (the bar's panels) is one crumb, its innermost
+function crumbAt(scopes) {
+    var out = []
+    for (var i = 0; i < scopes.length; ++i) if (scopes.indexOf(scopes[i]) === i) out.push(i)
+    return out
+}
 // The trail is shown kind first (crumbs reversed, laid out right to left):
 // entry i > 0 is a container, at its index in `scopes` (innermost first)
 function crumbDepth(index, scopes) { return crumbAt(scopes)[index - 1] }

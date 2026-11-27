@@ -59,7 +59,7 @@ MeloWindow {
         picker.entryFrom = String(id)
     }
     // The desktop's own colours, written as sentinels so a role keeps following
-    // the desktop; the accent carries today's colour for where there is none.
+    // the desktop; the accent carries its current colour for where there is none.
     readonly property var desktopSwatches: Theme.desktopRoles.map(d => ({ name: d.name,
         entry: d.role === "accent" ? "systemaccent:" + Theme.desktop.highlight.toString().slice(0, 7) : "system:" + d.role }))
     function stamped(entry, id) { return Theme.stamped(entry, id) }
@@ -170,7 +170,7 @@ MeloWindow {
                         EntryChip { anchors.fill: parent; entry: dsw.modelData.entry }
                         Rectangle {
                             anchors.fill: parent
-                            color: "transparent"; radius: Theme.radiusSm
+                            color: "transparent"; radius: Theme.radii.small
                             border.color: dswMa.containsMouse ? Theme.accent : Theme.border
                         }
                         MouseArea {
@@ -222,7 +222,7 @@ MeloWindow {
                         EntryChip { anchors.fill: parent; entry: tsw.modelData.entry }
                         Rectangle {
                             anchors.fill: parent
-                            color: "transparent"; radius: Theme.radiusSm
+                            color: "transparent"; radius: Theme.radii.small
                             border.color: tswMa.containsMouse ? Theme.accent : Theme.border
                         }
                         MouseArea {
@@ -289,13 +289,11 @@ MeloWindow {
             width: parent.width
             spacing: Theme.gap(6)
             visible: shelf.themeSection
-            Surface {
+            InputField {
+                textInput: themeNameIn
                 width: parent.width - themeAddBtn.width - Theme.gap(6)
                 height: Theme.ctl(28)
-                radius: Theme.radiusSm
-                role: themeNameIn.activeFocus ? "inputFocus" : "input"
-                borderWidth: 1
-                borderRole: themeNameIn.activeFocus ? "borderStrong" : "border"
+                radius: Theme.radii.small
                 TextInput {
                     id: themeNameIn
                     objectName: "themeSwatchName"
@@ -314,7 +312,7 @@ MeloWindow {
                 objectName: "themeSwatchAdd"
                 enabled: themeNameIn.text.length > 0
                 width: Theme.ctl(56)
-                radius: Theme.radiusSm
+                radius: Theme.radii.small
                 label: "add"; ink: "textDim"
                 onClicked: { shelf.addToTheme(themeNameIn.text); themeNameIn.text = "" }
             }
@@ -349,7 +347,7 @@ MeloWindow {
                         EntryChip { anchors.fill: parent; entry: sw.modelData.entry }
                         Rectangle {
                             anchors.fill: parent
-                            color: "transparent"; radius: Theme.radiusSm
+                            color: "transparent"; radius: Theme.radii.small
                             border.color: swMa.containsMouse ? Theme.accent : Theme.border
                         }
                         MouseArea {
@@ -410,13 +408,11 @@ MeloWindow {
         Row {
             width: parent.width
             spacing: Theme.gap(6)
-            Surface {
+            InputField {
+                textInput: nameIn
                 width: parent.width - saveBtn.width - Theme.gap(6)
                 height: Theme.ctl(28)
-                radius: Theme.radiusSm
-                role: nameIn.activeFocus ? "inputFocus" : "input"
-                borderWidth: 1
-                borderRole: nameIn.activeFocus ? "borderStrong" : "border"
+                radius: Theme.radii.small
                 TextInput {
                     id: nameIn
                     objectName: "swatchName"
@@ -435,7 +431,7 @@ MeloWindow {
                 objectName: "swatchSave"
                 enabled: nameIn.text.length > 0
                 width: Theme.ctl(56)
-                radius: Theme.radiusSm
+                radius: Theme.radii.small
                 label: "save"; ink: "textDim"
                 onClicked: { shelf.add(nameIn.text); nameIn.text = "" }
             }

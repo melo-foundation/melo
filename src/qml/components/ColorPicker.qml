@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Window
 import ".."
 import "appearance"
+import "appearance/elements.js" as E
 
 // The colour picker window: SV square, hue and alpha strips, code, old/new preview,
 // and the layer stack where the caller allows it.
@@ -91,6 +92,7 @@ MeloWindow {
     // colour that changes nothing
     function firstDyeable() {
         for (let i = 0; i < layers.length; ++i) {
+            if (roleOf(layers[i]).length) continue
             const src = Theme.sourceOf(layers[i])
             if (src === "colour" || Theme.fillBase(src)) return i
         }
@@ -424,7 +426,7 @@ MeloWindow {
         if (!advanced) {
             const c = baseOut(current)
             for (let i = 0; i < out.length; ++i) {
-                if (i === layerAt) continue
+                if (i === layerAt || roleOf(out[i]).length) continue
                 const src = Theme.sourceOf(out[i])
                 if (src !== "colour" && !Theme.fillBase(src)) continue
                 if (typeof out[i] === "string") { out[i] = c; continue }
@@ -534,6 +536,7 @@ MeloWindow {
         ownIndex = ownChoice ? ownChoice.index : 0
         adaptable = c.adaptive === true
         tintable = c.tints === true && typeof ThemeBackend !== "undefined"
+        roleable = c.roles === true
         paletteKeys = Theme.isList(c.keys) ? Array.prototype.slice.call(c.keys) : []
         paletteKey = paletteKeys.length && typeof c.key === "string" ? c.key : ""
         openedKey = paletteKey
@@ -598,7 +601,45 @@ MeloWindow {
         const named = raw !== null && typeof raw === "object" ? raw.colour : raw
         desktopEntry = Theme.isSystem(named) ? named : ""
         desktopHex = current.toString()
+        layerRole = roleOf(raw)
+        if (layerRole.length) {
+            const rc = roleShown(layerRole)
+            hue = rc.hsvHue < 0 ? 0 : rc.hsvHue; sat = rc.hsvSaturation; val = rc.hsvValue; alpha = rc.a
+        }
+        roleHex = current.toString()
         loading = was
+    }
+    // A layer `{ kind, opacity }` draws a role's entry. It stays one until the
+    // wheel moves off the role's colour.
+    property string layerRole: ""
+    property string roleHex: ""
+    property bool roleable: false
+    readonly property bool roleNow: layerRole.length > 0 && current.toString() === roleHex
+    function roleOf(raw) {
+        return raw !== null && typeof raw === "object" && typeof raw.kind === "string" ? raw.kind : ""
+    }
+    // a role or a node, as it draws now
+    function roleShown(k) {
+        const names = typeof ThemeBackend !== "undefined" ? ThemeBackend.nodeNames : null
+        let r = k
+        if (names && names[k] === undefined)
+            for (const n in names) if (String(names[n]) === k) { r = n; break }
+        return Theme.roleColour(r)
+    }
+    function followRole(k) {
+        if (k.length) {
+            const rc = roleShown(k)
+            loading = true
+            hue = rc.hsvHue < 0 ? 0 : rc.hsvHue; sat = rc.hsvSaturation; val = rc.hsvValue; alpha = rc.a
+            loading = false
+            layerRole = k; roleHex = current.toString()
+        } else layerRole = ""
+        syncHex(true); livePreview()
+    }
+    function roleChoices() {
+        const names = typeof ThemeBackend !== "undefined" ? ThemeBackend.nodeNames : ({})
+        return Object.keys(names).sort((a, b) => E.roleLabel(a).localeCompare(E.roleLabel(b)))
+                     .map(r => ({ label: E.roleLabel(r), check: picker.roleNow && picker.layerRole === r, act: () => picker.followRole(r) }))
     }
     // A desktop sentinel stays one until the base colour is moved off it, so the
     // role keeps following the desktop.
@@ -612,6 +653,7 @@ MeloWindow {
     // ("blend:multiply:adaptive:h,l,s,a") makes Qt.color() return invalid and stops
     // the settings window rendering. The halo belongs to the entry, not a layer.
     function layerValue() {
+        if (roleNow) return layerOpacity < 1 ? ({ kind: layerRole, opacity: Number(layerOpacity.toFixed(3)) }) : ({ kind: layerRole })
         if (sourceMode === "colour" && layerOpacity >= 1 && layerPhase <= 0
             && blendMode === "normal" && layerMask === "all" && layerSpace === "window")
             return baseRef ? ({ colour: baseOut(current), tint: baseRef }) : baseOut(current)
@@ -656,18 +698,23 @@ MeloWindow {
         const eff = (originalRaw !== null && typeof originalRaw === "object" && originalRaw.effect)
                     ? originalRaw.effect : undefined
         const fr = entryFrom.length > 0 ? entryFrom : undefined
+        // an edge's width is the entry's
+        const wd = (originalRaw !== null && typeof originalRaw === "object" && originalRaw.width !== undefined)
+                   ? originalRaw.width : undefined
         if (ls.length === 0) return "#00000000"
         if (ls.length === 1) {
             const v = ls[0]
-            if (eff === undefined && fr === undefined) return v
+            if (eff === undefined && fr === undefined && wd === undefined) return v
             const o = typeof v === "string" ? ({ colour: v }) : Object.assign({}, v)
             if (eff !== undefined) o.effect = eff
             if (fr !== undefined) o.from = fr
+            if (wd !== undefined) o.width = wd
             return o
         }
         const o = ({ layers: ls })
         if (eff !== undefined) o.effect = eff
         if (fr !== undefined) o.from = fr
+        if (wd !== undefined) o.width = wd
         return o
     }
     function currentValue() { return entryOf(layerEntries()) }
@@ -1087,7 +1134,7 @@ MeloWindow {
                                 // list; the theme decides the look.
                                 Surface {
                                     anchors.fill: parent
-                                    radius: Theme.radiusSm
+                                    radius: Theme.radii.small
                                     role: lrow.on ? "selected" : (lrowMa.containsMouse ? "hover" : "")
                                 }
                                 EntryChip {
@@ -1157,7 +1204,7 @@ MeloWindow {
                                 readonly property bool held: lt.on && ltMa.pressed
                                 width: (railTools.width - Theme.gap(12)) / 5
                                 height: Theme.ctl(20)
-                                radius: Theme.radiusSm
+                                radius: Theme.radii.small
                                 color: Theme[Theme.faceOf("button", hovered, held)]
                                 border.color: hovered ? Theme.borderStrong : Theme.border
                                 opacity: on ? 1 : 0.4
@@ -1204,7 +1251,7 @@ MeloWindow {
                                 objectName: "pickerFill"
                                 width: parent.width
                                 height: Theme.ctl(28)
-                                radius: Theme.radiusSm
+                                radius: Theme.radii.small
                                 role: Theme.faceOf("button", fillMa.containsMouse, fillMa.pressed)
                                 borderWidth: 1
                                 borderRole: fillSelect.visible ? "accent"
@@ -1256,7 +1303,7 @@ MeloWindow {
                                     anchors.right: fillArrow.left; anchors.rightMargin: Theme.gap(6)
                                     anchors.verticalCenter: parent.verticalCenter
                                     width: Theme.ctl(22); height: Theme.ctl(20)
-                                    radius: Theme.radiusSm
+                                    radius: Theme.radii.small
                                     role: Theme.faceOf("button", cogMa.containsMouse, cogMa.pressed)
                                     borderWidth: 1
                                     borderRole: fillSettings.visible ? "accent"
@@ -1294,7 +1341,7 @@ MeloWindow {
                                     readonly property var ref: picker.refAt(at)
                                     readonly property var refTint: ref ? picker.tintById(ref.id) : null
                                     width: Math.max(parent.swatchW, chipRow.implicitWidth + Theme.gap(10)); height: Theme.ctl(24)
-                                    radius: Theme.radiusSm
+                                    radius: Theme.radii.small
                                     color: at < 0 ? picker.colour1 : picker.stopColour(at)
                                     border.color: on ? Theme.accent : Theme.border
                                     border.width: on ? 2 : 1
@@ -1324,7 +1371,7 @@ MeloWindow {
                                     objectName: "chipAll"
                                     visible: picker.tintable
                                     width: allText.implicitWidth + Theme.gap(12); height: Theme.ctl(24)
-                                    radius: Theme.radiusSm
+                                    radius: Theme.radii.small
                                     color: Theme[Theme.faceOf("button", allMa.containsMouse, false)]
                                     border.color: picker.wholePart ? Theme.accent : Theme.border
                                     border.width: picker.wholePart ? 2 : 1
@@ -1346,7 +1393,7 @@ MeloWindow {
                                     readonly property bool hovered: tool.enabled && tMa.containsMouse
                                     readonly property bool held: tool.enabled && tMa.pressed
                                     width: Theme.ctl(24); height: Theme.ctl(24)
-                                    radius: Theme.radiusSm
+                                    radius: Theme.radii.small
                                     color: Theme[Theme.faceOf("button", hovered, held)]
                                     border.color: hovered ? Theme.borderStrong : Theme.border
                                     InkText { anchors.centerIn: parent; text: tool.glyph; ink: Theme.btnInk("textDim")
@@ -1378,14 +1425,15 @@ MeloWindow {
                         objectName: "pickerSource"
                         width: parent.width
                         spacing: Theme.gap(4)
-                        visible: tinting || picker.paletteKeys.length > 0
+                        visible: tinting || picker.paletteKeys.length > 0 || roleHead.visible
                         readonly property bool tinting: picker.tintable && (picker.needsColour || picker.pictureTintable)
                         readonly property string from: picker.wholePart ? picker.wholeTint : (picker.editRef ? String(picker.editRef.id) : "")
                         InkText { text: "Colour from"; ink: "textDim"; height: Theme.ctl(22); verticalAlignment: Text.AlignVCenter
                                   font { pixelSize: Theme.fs(11); family: Theme.fontFamily } }
                         PushButton { objectName: "fromOwn"; height: Theme.ctl(22); fontSize: 10; label: "Own"
-                                     active: sourceRow.from === "" && (picker.wholePart || picker.desktopNow === "") && picker.paletteKey === ""
+                                     active: sourceRow.from === "" && (picker.wholePart || picker.desktopNow === "") && picker.paletteKey === "" && !picker.roleNow
                                      onClicked: {
+                                         if (picker.roleNow) picker.followRole("")
                                          if (picker.paletteKey !== "") picker.chooseKey("")
                                          // off the desktop: the colour it is now, its own
                                          if (picker.desktopNow !== "") { picker.desktopEntry = ""; picker.livePreview() }
@@ -1403,6 +1451,19 @@ MeloWindow {
                                 Rectangle { anchors.right: parent.right; anchors.rightMargin: Theme.gap(5); anchors.verticalCenter: parent.verticalCenter
                                             width: Theme.ctl(10); height: Theme.ctl(10); radius: 2
                                             color: parent.modelData.colour; border.width: 1; border.color: Theme.border }
+                            }
+                        }
+                        // a role (ctx.roles): the selected layer draws that role's entry
+                        PushButton {
+                            id: roleHead
+                            objectName: "fromRole"
+                            visible: picker.roleable && !picker.wholePart && picker.editing < 0
+                            height: Theme.ctl(22); fontSize: 10
+                            active: picker.roleNow
+                            label: (active ? E.roleLabel(picker.layerRole) : "Role") + "  \u25be"
+                            onClicked: {
+                                const p = roleHead.mapToItem(null, 0, roleHead.height + 2)
+                                pickerMenu.openAt(picker, p.x, p.y, picker.roleChoices(), roleHead)
                             }
                         }
                         // a palette entry by name (ctx.keys): the whole entry, so the base colour only
@@ -1447,7 +1508,7 @@ MeloWindow {
                         Row {
                             spacing: Theme.gap(6)
                             readonly property var t: picker.tintById(picker.wholePart ? picker.wholeTint : (picker.editRef ? picker.editRef.id : ""))
-                            Rectangle { anchors.verticalCenter: parent.verticalCenter; width: Theme.ctl(22); height: Theme.ctl(22); radius: Theme.radiusSm
+                            Rectangle { anchors.verticalCenter: parent.verticalCenter; width: Theme.ctl(22); height: Theme.ctl(22); radius: Theme.radii.small
                                         color: parent.t ? parent.t.colour : "transparent"; border.width: 1; border.color: Theme.border }
                             InkText { anchors.verticalCenter: parent.verticalCenter; text: parent.t ? parent.t.name : ""; ink: "text"
                                       font { pixelSize: Theme.fs(12); family: Theme.fontFamily; weight: Theme.weightMedium } }
@@ -1488,7 +1549,7 @@ MeloWindow {
                             objectName: "tintResult"
                             visible: !picker.wholePart
                             spacing: Theme.gap(6)
-                            Rectangle { anchors.verticalCenter: parent.verticalCenter; width: Theme.ctl(40); height: Theme.ctl(22); radius: Theme.radiusSm
+                            Rectangle { anchors.verticalCenter: parent.verticalCenter; width: Theme.ctl(40); height: Theme.ctl(22); radius: Theme.radii.small
                                         color: picker.current; border.width: 1; border.color: Theme.border }
                             InkText { anchors.verticalCenter: parent.verticalCenter; text: picker.current.toString(); ink: "textDim"
                                       font { pixelSize: Theme.fs(11); family: Theme.fontFamily } }
@@ -1510,7 +1571,7 @@ MeloWindow {
                             InkText { width: Theme.sp(70); anchors.verticalCenter: parent.verticalCenter; text: "Colour"; ink: "textDim"
                                       font { pixelSize: Theme.fs(11); family: Theme.fontFamily } }
                             Rectangle { objectName: "pictureFromSwatch"; anchors.verticalCenter: parent.verticalCenter
-                                        width: Theme.ctl(40); height: Theme.ctl(22); radius: Theme.radiusSm
+                                        width: Theme.ctl(40); height: Theme.ctl(22); radius: Theme.radii.small
                                         color: picker.pictureFrom.length ? picker.pictureFrom : "transparent"
                                         border.width: 1; border.color: Theme.border }
                             InkText { anchors.verticalCenter: parent.verticalCenter; text: picker.pictureFrom; ink: "textDim"
@@ -1526,7 +1587,7 @@ MeloWindow {
                             width: parent.width
                             height: Theme.ctl(96)
                             role: "input"; borderRole: "border"; borderWidth: 1
-                            radius: Theme.radiusSm
+                            radius: Theme.radii.small
                             clip: true
                             Image {
                                 id: sample
@@ -1576,7 +1637,7 @@ MeloWindow {
                         visible: picker.needsColour && picker.ownControls
                         width: parent.width
                         height: Theme.ctl(dialog.compact ? 72 : 104)
-                        radius: Theme.radiusSm
+                        radius: Theme.radii.small
                         color: Qt.hsva(picker.hue, 1, 1, 1)
                         Rectangle {
                             anchors.fill: parent
@@ -1621,7 +1682,7 @@ MeloWindow {
                         visible: picker.needsColour && picker.ownControls
                         width: parent.width
                         height: Theme.ctl(14)
-                        radius: Theme.radiusSm
+                        radius: Theme.radii.small
                         gradient: Gradient {
                             orientation: Gradient.Horizontal
                             GradientStop { position: 0/6;   color: "#ff0000" }
@@ -1668,7 +1729,7 @@ MeloWindow {
                             id: alphaBar
                             anchors.fill: parent
                             anchors.rightMargin: alphaPct.width + Theme.gap(8)
-                            radius: Theme.radiusSm
+                            radius: Theme.radii.small
                             gradient: Gradient {
                                 orientation: Gradient.Horizontal
                                 GradientStop { position: 0.0; color: Qt.rgba(picker.opaque.r, picker.opaque.g, picker.opaque.b, 0) }
@@ -1691,16 +1752,14 @@ MeloWindow {
                             onPositionChanged: (m) => { if (pressed) pick(m) }
                         }
                     }
-                    Surface {   // the colour as hex, beside the colour it is
+                    InputField {   // the colour as hex, beside the colour it is
+                        textInput: hexInput
                         // ...and gone where there is no colour: a rainbow, an
                         // adaptive surface and a filter have none
                         visible: picker.needsColour && picker.ownControls
                         width: parent.width
                         height: Theme.ctl(24)
-                        radius: Theme.radiusMd
-                        role: hexInput.activeFocus ? "inputFocus" : "input"
-                        borderWidth: 1
-                        borderRole: hexInput.activeFocus ? "borderStrong" : "border"
+                        radius: Theme.radii.medium
                         TextInput {
                             id: hexInput
                             objectName: "pickerCode"
@@ -1782,7 +1841,7 @@ MeloWindow {
                                         EntryChip { anchors.fill: parent; entry: tdsw.modelData.entry }
                                         Rectangle {
                                             anchors.fill: parent
-                                            color: "transparent"; radius: Theme.radiusSm
+                                            color: "transparent"; radius: Theme.radii.small
                                             border.width: tdsw.current ? 2 : 1
                                             border.color: tdsw.current ? Theme.text : tdswMa.containsMouse ? Theme.accent : Theme.border
                                         }
@@ -1981,7 +2040,7 @@ MeloWindow {
                             anchors.right: parent.right
                             anchors.verticalCenter: parent.verticalCenter
                             height: Theme.ctl(20)
-                            radius: Theme.radiusSm
+                            radius: Theme.radii.small
                             role: "input"
                             borderWidth: 1
                             borderRole: blMa.containsMouse ? "accent" : "border"
@@ -2039,7 +2098,7 @@ MeloWindow {
                     Checker { anchors.fill: parent }
                     Rectangle {
                         anchors.fill: parent
-                        radius: Theme.radiusSm
+                        radius: Theme.radii.small
                         color: parent.show
                         border.color: Theme.border
                     }
@@ -2049,7 +2108,7 @@ MeloWindow {
                     property string glyph
                     signal go()
                     width: Theme.ctl(24)
-                    radius: Theme.radiusSm
+                    radius: Theme.radii.small
                     label: ct.glyph; ink: "textDim"; fontSize: 12
                     onClicked: ct.go()
                 }

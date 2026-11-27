@@ -111,6 +111,27 @@
                         "when": {
                             "mode": "light"
                         }
+                    },
+                    {
+                        "set": {
+                            "/palette/textOverArt": {
+                                "colour": "#e0e0e0",
+                                "effect": {
+                                    "colour": {
+                                        "source": "adaptive"
+                                    },
+                                    "dx": 0,
+                                    "dy": 0,
+                                    "kind": "outline",
+                                    "opacity": 0.85,
+                                    "size": 1,
+                                    "soft": 0
+                                }
+                            }
+                        },
+                        "when": {
+                            "mode": "light"
+                        }
                     }
                 ],
                 "id": "system",
@@ -415,6 +436,24 @@
                                         }
                                     }
                                 ]
+                            }
+                        }
+                    },
+                    {
+                        "set": {
+                            "/palette/textOverArt": {
+                                "colour": "#e0e0e0",
+                                "effect": {
+                                    "colour": {
+                                        "source": "adaptive"
+                                    },
+                                    "dx": 0,
+                                    "dy": 0,
+                                    "kind": "outline",
+                                    "opacity": 0.85,
+                                    "size": 1,
+                                    "soft": 0
+                                }
                             }
                         }
                     },
@@ -935,6 +974,24 @@
                                         }
                                     }
                                 ]
+                            }
+                        }
+                    },
+                    {
+                        "set": {
+                            "/palette/textOverArt": {
+                                "colour": "#e0e0e0",
+                                "effect": {
+                                    "colour": {
+                                        "source": "adaptive"
+                                    },
+                                    "dx": 0,
+                                    "dy": 0,
+                                    "kind": "outline",
+                                    "opacity": 0.85,
+                                    "size": 1,
+                                    "soft": 0
+                                }
                             }
                         }
                     }
@@ -1855,6 +1912,24 @@
                     },
                     {
                         "set": {
+                            "/palette/textOverArt": {
+                                "colour": "#e0e0e0",
+                                "effect": {
+                                    "colour": {
+                                        "source": "adaptive"
+                                    },
+                                    "dx": 0,
+                                    "dy": 0,
+                                    "kind": "outline",
+                                    "opacity": 0.85,
+                                    "size": 1,
+                                    "soft": 0
+                                }
+                            }
+                        }
+                    },
+                    {
+                        "set": {
                             "/palette/closeHover/effect": {
                                 "colour": {
                                     "source": "adaptive"
@@ -2107,6 +2182,24 @@
                                         }
                                     }
                                 ]
+                            }
+                        }
+                    },
+                    {
+                        "set": {
+                            "/palette/textOverArt": {
+                                "colour": "#e0e0e0",
+                                "effect": {
+                                    "colour": {
+                                        "source": "adaptive"
+                                    },
+                                    "dx": 0,
+                                    "dy": 0,
+                                    "kind": "outline",
+                                    "opacity": 0.85,
+                                    "size": 1,
+                                    "soft": 0
+                                }
                             }
                         }
                     },
@@ -2370,6 +2463,24 @@
                                         }
                                     }
                                 ]
+                            }
+                        }
+                    },
+                    {
+                        "set": {
+                            "/palette/textOverArt": {
+                                "colour": "#e0e0e0",
+                                "effect": {
+                                    "colour": {
+                                        "source": "adaptive"
+                                    },
+                                    "dx": 0,
+                                    "dy": 0,
+                                    "kind": "outline",
+                                    "opacity": 0.85,
+                                    "size": 1,
+                                    "soft": 0
+                                }
                             }
                         }
                     },
@@ -2913,6 +3024,24 @@
                     },
                     {
                         "set": {
+                            "/palette/textOverArt": {
+                                "colour": "#e0e0e0",
+                                "effect": {
+                                    "colour": {
+                                        "source": "adaptive"
+                                    },
+                                    "dx": 0,
+                                    "dy": 0,
+                                    "kind": "outline",
+                                    "opacity": 0.85,
+                                    "size": 1,
+                                    "soft": 0
+                                }
+                            }
+                        }
+                    },
+                    {
+                        "set": {
                             "/palette/closeHover/effect": {
                                 "colour": {
                                     "source": "adaptive"
@@ -3172,6 +3301,24 @@
                                         }
                                     }
                                 ]
+                            }
+                        }
+                    },
+                    {
+                        "set": {
+                            "/palette/textOverArt": {
+                                "colour": "#e0e0e0",
+                                "effect": {
+                                    "colour": {
+                                        "source": "adaptive"
+                                    },
+                                    "dx": 0,
+                                    "dy": 0,
+                                    "kind": "outline",
+                                    "opacity": 0.85,
+                                    "size": 1,
+                                    "soft": 0
+                                }
                             }
                         }
                     },
@@ -3669,6 +3816,24 @@
                                         }
                                     }
                                 ]
+                            }
+                        }
+                    },
+                    {
+                        "set": {
+                            "/palette/textOverArt": {
+                                "colour": "#e0e0e0",
+                                "effect": {
+                                    "colour": {
+                                        "source": "adaptive"
+                                    },
+                                    "dx": 0,
+                                    "dy": 0,
+                                    "kind": "outline",
+                                    "opacity": 0.85,
+                                    "size": 1,
+                                    "soft": 0
+                                }
                             }
                         }
                     },
@@ -4230,21 +4395,16 @@
                 "menuBlur": false,
                 "name": "Solid",
                 "opacity": {
-                    "button": 0.65,
-                    "buttonActive": 0.65,
-                    "buttonHover": 0.65,
-                    "card": 0.65,
-                    "cardHover": 0.65,
-                    "cardSelected": 0.65,
-                    "checkBoxHover": 0.65,
+                    "button": 1,
+                    "card": 1,
                     "chrome": 1,
                     "dialog": 1,
-                    "hover": 0.65,
+                    "hover": 1,
                     "menu": 1,
                     "panel": 1,
-                    "player": 0.65,
-                    "scrollbar": 0.65,
-                    "selected": 0.65,
+                    "player": 1,
+                    "scrollbar": 1,
+                    "selected": 1,
                     "text": 1,
                     "textDim": 1,
                     "textFaint": 1,
@@ -4392,21 +4552,16 @@
         "lockStyle": "glyph",
         "menuBlur": false,
         "opacity": {
-            "button": 0.65,
-            "buttonActive": 0.65,
-            "buttonHover": 0.65,
-            "card": 0.65,
-            "cardHover": 0.65,
-            "cardSelected": 0.65,
-            "checkBoxHover": 0.65,
+            "button": 1,
+            "card": 1,
             "chrome": 1,
             "dialog": 1,
-            "hover": 0.65,
+            "hover": 1,
             "menu": 1,
             "panel": 1,
-            "player": 0.65,
-            "scrollbar": 0.65,
-            "selected": 0.65,
+            "player": 1,
+            "scrollbar": 1,
+            "selected": 1,
             "text": 1,
             "textDim": 1,
             "textFaint": 1,

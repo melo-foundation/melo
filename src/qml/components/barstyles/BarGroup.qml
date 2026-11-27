@@ -76,7 +76,8 @@ Row {
         return null
     }
     function glyphOf(id) {
-        return id === "library" ? (inLibrary ? "check" : "plus") : id
+        return id === "library" ? (inLibrary ? "check" : "plus")
+             : id === "repeat" ? (PlayerState.repeat === 1 ? "repeatOne" : "repeat") : id
     }
     function activeOf(id) {
         switch (id) {
@@ -88,7 +89,9 @@ Row {
                              && !(bar && bar.miniActive === true && bar.visAllowed === false)
         case "vis":   return bar ? bar.visActive === true : false
         case "lyrics": return bar ? bar.lyricsActive === true : false
-        case "mini":  return bar ? bar.miniActive === true : false
+        // mini restores the full window, so it is never on
+        case "mini":  return false
+        case "repeat": return PlayerState.repeat !== 0
         case "like":  return Likes.playingLiked
         case "dislike": return Likes.playingDisliked
         case "subscribe": return subscribed
@@ -98,7 +101,7 @@ Row {
     }
     function enabledOf(id) {
         if (id.startsWith("plugin:")) return true
-        if (id === "eq" || id === "mini") return true
+        if (id === "eq" || id === "mini" || id === "repeat") return true
         if (id === "radio" || id === "link") return PlayerState.hasTrack && !localTrack
         // as the queue's own shuffle: a radio's queue comes with more than enough
         if (id === "shuffle") return Player.radioStarting || Queue.count - Queue.currentIndex > 2
@@ -127,6 +130,8 @@ Row {
         case "queue": if (bar) bar.queueToggle(); break
         case "vis":   if (bar) bar.visToggle(); break
         case "shuffle": Player.shuffleQueue(); break
+        // off, all, one: PlayerState counts 0 off, 1 one, 2 all
+        case "repeat": PlayerState.repeat = [2, 0, 1][PlayerState.repeat] ?? 0; break
         case "lyrics": if (bar) bar.lyricsToggle(); break
         case "mini":  CommandMap.invoke("toggleCompact"); break
         case "download": if (t && t.id) Library.download(t.id); break
@@ -153,7 +158,7 @@ Row {
             height: root.size
             clip: true
             visible: width > 0.5
-            Behavior on width { NumberAnimation { duration: Theme.motionMove; easing.type: Theme.motionEase } }
+            Behavior on width { NumberAnimation { duration: Theme.motionMove; easing.type: Theme.motionEase; easing.bezierCurve: Theme.motionBezier } }
             Image {   // a plugin's icon
                 visible: btn.plugin !== null
                 x: (root.size - width) / 2
@@ -163,7 +168,7 @@ Row {
                 smooth: true
                 source: btn.plugin ? btn.plugin.icon : ""
                 opacity: ma.containsMouse ? 1 : 0.75
-                Behavior on opacity { NumberAnimation { duration: Theme.motionFast; easing.type: Theme.motionEase } }
+                Behavior on opacity { NumberAnimation { duration: Theme.motionFast; easing.type: Theme.motionEase; easing.bezierCurve: Theme.motionBezier } }
             }
             IconButton {
                 id: glyph

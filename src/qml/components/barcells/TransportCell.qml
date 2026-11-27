@@ -15,8 +15,10 @@ TransportButton {
     hoverRole: host.doc.faceHover ? Theme.lookRole(host.doc.faceHover) : hoverOf(role)
     pressRole: host.doc.facePress ? Theme.lookRole(host.doc.facePress) : inlineFace ? hoverRole : pressOf(role)
     glyphInk: Theme.lookRole(host.doc.glyphInk)
-    size: Theme.ctl(host.doc.size || 28)
-    glyphSize: Theme.ctl(host.doc.glyph || (host.doc.size || 28) * 0.62)
+    // px or a size step
+    readonly property real ownSize: Theme.sizePx(host.doc.size) || 28
+    size: Theme.ctl(ownSize)
+    glyphSize: Theme.ctl(host.doc.glyph || ownSize * 0.62)
     // a pill, when the document gives it a width and a height of its own
     // a pill disc, or a key wider than it is high
     pillW: host.doc.discW > 0 ? Theme.ctl(host.doc.discW) : 0

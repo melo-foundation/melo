@@ -17,6 +17,8 @@ Item {
     PushButton { id: prim;  y: 100; label: "OK"; accent: true }
     PushButton { id: chosen; x: 200; label: "Grid"; active: true }
     PushButton { id: del; x: 200; y: 50; label: "Delete"; danger: true }
+    PushButton { id: pageAct; x: 420; y: 100; label: "Play all"; intent: "pageAction" }
+    PushButton { id: pageOff; x: 420; y: 130; label: "Refresh"; intent: "pageAction"; enabled: false }
     PushButton { id: roundBtn; x: 300; y: 100; label: "↻"; round: true; width: 28 }
     PushButton { id: roundOff; x: 340; y: 100; label: "↻"; round: true; width: 28; enabled: false }
     // no PlayerState in the test runner, so this one has no track: disabled
@@ -31,6 +33,11 @@ Item {
     TransportButton { id: disc; x: 120; y: 150; which: "play"; disc: true }
     TransportButton { id: vdisc; x: 170; y: 150; which: "play"; disc: true; role: "vfd"; glyphInk: "highlight" }
     TransportButton { id: wide; x: 220; y: 150; which: "next"; pillW: 60; width: implicitWidth; height: implicitHeight }
+    // a disc on a face that is not the accent, bare and inside a scope that sets its words
+    TransportButton { id: paleDisc; x: 260; y: 150; which: "play"; disc: true; role: "button" }
+    Item { x: 300; y: 150; width: 40; height: 40
+           readonly property string themeScope: "bar.play"
+           TransportButton { id: scopedDisc; which: "play"; disc: true; role: "button" } }
     SelectTab { id: ftab; x: 420; y: 200; label: "Focus"; style: "button"; width: implicitWidth; height: Theme.btnH }
     SelectHead { id: head; x: 300; y: 60; label: "Pick"; menu: fakeMenu }
     IconButton { id: pin; x: 300; y: 120; name: "pin"; active: true }
@@ -44,7 +51,7 @@ Item {
 
         function set(k, v) { Theme.ts[k] = v; Theme.tsChanged(); wait(20) }
         function cleanup() {
-            for (const k of ["buttonPress", "buttonHeight", "controlScale", "transportButtons", "toolButtons"])
+            for (const k of ["buttonPress", "buttonHeight", "controlScale", "transportButtons", "toolButtons", "pageActions"])
                 delete Theme.ts[k]
             Theme.tsChanged(); wait(20)
         }
@@ -159,7 +166,8 @@ Item {
             const face = findChild(tb, "transportButton")
             compare(findChild(face, "iconFace").role, "buttonDisabled", "no track: the transport is off")
             ftab.forceActiveFocus()
-            compare(ftab.role, "buttonFocus")
+            compare(ftab.role, "tabFaceFocus")
+            compare(ftab.color, Theme.roleColour("buttonFocus"))
             ftab.focus = false
             compare(ftab.role, "tabFace")
         }
@@ -178,6 +186,25 @@ Item {
             compare(wide.implicitHeight, wide.size)
             compare(face.width, 60)
             compare(face.height, wide.size)
+        }
+
+        // the disc's words: textOnAccent on an accent face or where the button's scope sets it, else textOnButton
+        function test_a_disc_glyph_reads_on_its_face() {
+            const before = Object.assign({}, Theme.p)
+            Theme.p.accent = "#cc3333"; Theme.p.button = "#f0f0f0"
+            Theme.p.textOnAccent = "#ffffff"; Theme.p.textOnButton = "#202020"
+            Theme.pChanged(); wait(20)
+            compare(findChild(disc, "transportButton").ink, "textOnAccent", "accent face")
+            compare(findChild(paleDisc, "transportButton").ink, "textOnButton", "a face that is not the accent")
+            compare(findChild(paleDisc, "transportButton").color, Qt.color("#202020"))
+            compare(findChild(scopedDisc, "transportButton").ink, "textOnButton", "the scope sets nothing")
+            Theme.p["@scoped"] = true; Theme.p["textOnAccent@bar.play"] = "#d4d5d1"
+            Theme.pChanged(); wait(20)
+            compare(findChild(scopedDisc, "transportButton").ink, "textOnAccent", "the scope sets the words")
+            compare(findChild(paleDisc, "transportButton").ink, "textOnButton")
+            for (const k in Theme.p) delete Theme.p[k]
+            Object.assign(Theme.p, before)
+            Theme.pChanged(); wait(20)
         }
 
         // ---- the primary one ----
@@ -218,6 +245,51 @@ Item {
             Theme.pChanged(); wait(20)
         }
 
+        // a page's main action is a plain button until the theme makes page actions primary
+        function test_a_page_action_is_primary_only_where_the_theme_says() {
+            mouseMove(plain, -50, -50); wait(20)
+            compare(Theme.pageActions, "secondary")
+            compare(pageAct.role, "button")
+            compare(pageAct.ink, "textOnButton")
+            set("pageActions", "primary")
+            compare(pageAct.role, "primaryFace")
+            compare(pageAct.ink, "textOnPrimary")
+            compare(del.role, "button", "a button that is no page action stays")
+            mouseMove(pageAct, pageAct.width / 2, pageAct.height / 2); wait(20)
+            compare(pageAct.role, "primaryFaceHover")
+            set("buttonPress", "face")
+            mousePress(pageAct, pageAct.width / 2, pageAct.height / 2); wait(20)
+            compare(pageAct.role, "primaryFacePress", "held")
+            mouseRelease(pageAct, pageAct.width / 2, pageAct.height / 2); wait(20)
+            mouseMove(plain, -50, -50); wait(20)
+            // one that cannot be pressed is a plain disabled button
+            compare(pageOff.role, "buttonDisabled")
+            compare(pageOff.ink, "textOnButton")
+            set("pageActions", "secondary")
+            compare(pageAct.role, "button")
+            compare(pageOff.role, "buttonDisabled")
+        }
+
+        // primaryFace::edge rings the primary button, at rest and under the pointer; unset, no ring
+        function test_a_primary_button_takes_its_edge() {
+            mouseMove(plain, -50, -50); wait(20)
+            compare(prim.borderWidth, 0, "unset: no ring")
+            const before = Object.assign({}, Theme.p)
+            Theme.p["@parts"] = true
+            Theme.p["primaryFace::edge"] = "#ff0000"
+            Theme.pChanged(); wait(20)
+            compare(prim.borderWidth, 1)
+            compare(prim.borderColor, Qt.color("#ff0000"))
+            mouseMove(prim, prim.width / 2, prim.height / 2); wait(20)
+            compare(prim.role, "primaryFaceHover")
+            compare(prim.borderColor, Qt.color("#ff0000"), "the hover face keeps the edge")
+            mouseMove(plain, -50, -50); wait(20)
+            for (const k in Theme.p) delete Theme.p[k]
+            Object.assign(Theme.p, before)
+            Theme.pChanged(); wait(20)
+            compare(prim.borderWidth, 0)
+        }
+
         // ---- on is already the answer ----
         function test_an_active_button_does_not_hover() {
             compare(chosen.role, "buttonActive")
@@ -225,7 +297,8 @@ Item {
             mouseMove(chosen, chosen.width / 2, chosen.height / 2)
             wait(20)
             compare(chosen.hovered, true, "the pointer is on it")
-            compare(chosen.role, "buttonActive", "the chosen one does not light up")
+            compare(chosen.role, "buttonActiveHover")
+            compare(chosen.color, Theme.roleColour("buttonActive"), "the chosen one does not light up until a theme says")
             compare(chosen.borderRole, "border", "nor does its edge")
             // and it still sinks, because a press is what the hand is doing now
             set("buttonPress", "sink")
@@ -235,7 +308,7 @@ Item {
             compare(labelOffset(chosen), 1)
             mouseRelease(chosen, chosen.width / 2, chosen.height / 2)
             wait(20)
-            compare(chosen.role, "buttonActive")
+            compare(chosen.role, "buttonActiveHover")
             // park the pointer off it again for the tests that follow
             mouseMove(plain, -50, -50)
             wait(20)
@@ -268,7 +341,8 @@ Item {
             compare(roundOff.role, "roundFaceDisabled")
             mouseMove(plain, -50, -50); wait(20)
             compare(Theme.roleColour("roundFaceDisabled"), Theme.roleColour("buttonDisabled"))
-            compare(Theme.faceOf("round", false, false, false, false, true), "buttonFocus")
+            compare(Theme.faceOf("round", false, false, false, false, true), "roundFaceFocus")
+            compare(Theme.roleColour("roundFaceFocus"), Theme.roleColour("buttonFocus"))
         }
 
         // an icon toggle takes the icon faces: off, under the pointer, held, on

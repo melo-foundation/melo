@@ -23,9 +23,9 @@ const line = fc.oneof(
   { weight: 1, arbitrary: fc.string() },
 );
 
-// From the property run: an unknown method named by an object whose own
-// toString is not a function threw building its error, so the request got no
-// reply and melo waited out its timeout; "null" threw on destructuring.
+// An unknown method named by an object whose own toString is not a function,
+// and a "null" line, still get a reply; a missing one makes melo wait out its
+// timeout.
 describe("sidecar rpc regressions", () => {
   const reply = async (l: string) => { const out: string[] = []; await handleLine(l, (s) => out.push(s)); return out.map((s) => JSON.parse(s)); };
   it("answers an unknown method it cannot print", async () => {

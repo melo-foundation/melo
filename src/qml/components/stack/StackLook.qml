@@ -34,7 +34,7 @@ Loader {
             role: lk.lookKey
             radius: lk.shape === "rect" ? 0
                   : lk.shape === "stadium" ? Math.min(width, height) / 2
-                  : lk.doc.corners !== undefined ? Math.max(0, lk.box.scaled(Number(lk.doc.corners))) : Theme.radiusMd
+                  : lk.doc.corners !== undefined ? Math.max(0, lk.box.scaled(Number(lk.doc.corners))) : Theme.radii.medium
         }
     }
     // circles: one round each laid child, `inset` negative grows them

@@ -231,7 +231,8 @@ HostedView {
                     anchors.fill: parent
                     anchors.topMargin: 1; anchors.bottomMargin: 1
                     visible: !srow.head
-                    radius: Theme.radiusMd
+                    radius: (Theme.radii.row < 0 ? height / 2 : Theme.radii.row)
+                    HoverMark { on: sma.containsMouse && !srow.picked }
                     role: drop.containsDrag ? "selected" : srow.picked ? "selected" : sma.containsMouse ? "hover" : ""
                     borderWidth: drop.containsDrag ? 1 : 0
                     borderRole: "borderStrong"
@@ -356,7 +357,7 @@ HostedView {
 
                 // a click selects; a press that moves drags a channel into a
                 // group or a group to a new place. One MouseArea does both: a
-                // DragHandler beside it took presses from it.
+                // DragHandler beside it would take its presses.
                 MouseArea {
                     id: sma
                     anchors.fill: parent
@@ -430,7 +431,7 @@ HostedView {
         visible: Drag.active
         width: Math.min(Theme.sp(200), gLabel.implicitWidth + Theme.gap(20))
         height: Theme.sp(26)
-        radius: Theme.radiusMd
+        radius: Theme.radii.medium
         role: "selected"
         borderWidth: 1
         borderRole: "borderStrong"
@@ -503,7 +504,7 @@ HostedView {
                 anchors.left: parent.left
                 anchors.verticalCenter: parent.verticalCenter
                 width: framed ? Theme.iconBtn : Theme.ctl(26); height: width
-                radius: Theme.radiusMd
+                radius: (Theme.radii.iconButton < 0 ? height / 2 : Theme.radii.iconButton)
                 role: framed ? Theme.faceOf("icon", ptMa.containsMouse, ptMa.pressed, false) : ptMa.containsMouse ? "hover" : ""
                 borderWidth: framed ? 1 : 0
                 borderRole: ptMa.containsMouse ? "borderStrong" : "border"
@@ -550,7 +551,7 @@ HostedView {
                     elide: Text.ElideRight
                     text: view.reader ? view.reader.selectionLabel : ""
                     ink: "text"
-                    font { pixelSize: Theme.fs(16); weight: Theme.weightBold; family: Theme.fontFamily }
+                    step: Theme.typeOn ? "heading@16" : ""; font { pixelSize: Theme.fs(16, "heading"); weight: Theme.fw(Theme.weightBold, "heading@16"); family: Theme.fontFamily }
                 }
             }
             Row {
@@ -603,6 +604,7 @@ HostedView {
                 PushButton {
                     id: playAllBtn
                     readonly property string themeScope: "subs.playAll"
+                    intent: "pageAction"
                     objectName: "playAll"
                     visible: actions.wantPlay && actions.folded <= 3
                     label: "Play All"
@@ -639,15 +641,12 @@ HostedView {
                     layout: view.layout
                     onChanged_: (mode) => view.changeLayout(mode)
                 }
-                // Home's round ↻; off while a refresh runs
-                PushButton {
-                    readonly property string themeScope: "subs.refresh"
-                    readonly property string themeLabel: "Refresh"
-                    objectName: "refresh"
+                // Home's; off while a refresh runs
+                RefreshKey {
+                    id: refreshKey
+                    themeScope: "subs.refresh"
                     anchors.verticalCenter: parent.verticalCenter
-                    width: Math.max(Theme.ctl(28), height); radius: Theme.pill(height / 2)
-                    label: "↻"; fontSize: 12; round: true
-                    enabled: view.canRefresh
+                    on: view.canRefresh
                     onClicked: view.refresh()
                 }
             }
@@ -674,7 +673,7 @@ HostedView {
                 width: implicitWidth; height: 22
                 MouseArea { id: cma; anchors.fill: parent; hoverEnabled: true; onClicked: chip.pick(chip.value) }
             }
-            SegmentTrack { readonly property string themeScope: "subs.filterTrack"; readonly property string themeLabel: "Filter track"; strip: filterRow; style: Theme.chips }
+            SegmentTrack { readonly property string themeScope: "subs.filterTrack"; readonly property string themeLabel: "Filter track"; strip: filterRow; style: Theme.chips; separator: Theme.chipSeparator }
             Row {
                 id: filterRow
                 objectName: "subsFilters"
@@ -707,7 +706,7 @@ HostedView {
                 ink: "textFaint"
                 font { pixelSize: Theme.fs(11); family: Theme.fontFamily }
             }
-            SegmentTrack { readonly property string themeScope: "subs.sortTrack"; readonly property string themeLabel: "Sort track"; strip: sortRow; style: Theme.chips }
+            SegmentTrack { readonly property string themeScope: "subs.sortTrack"; readonly property string themeLabel: "Sort track"; strip: sortRow; style: Theme.chips; separator: Theme.chipSeparator }
             Row {
                 id: sortRow
                 anchors.right: parent.right
@@ -781,8 +780,11 @@ HostedView {
                 height: Theme.sp(view.compact ? 26 : 48)
                 readonly property string themeElement: "listRow"
                 readonly property string themeScope: "row"
-                radius: Theme.radiusMd
-                role: active ? "selected" : rma.containsMouse ? "hover" : ""
+                radius: (Theme.radii.row < 0 ? height / 2 : Theme.radii.row)
+                role: active ? (rma.containsMouse ? "selectedHover" : "selected") : rma.containsMouse ? (rma.pressed ? "hoverPress" : "hover") : ""
+                borderWidth: Theme.stateEdges ? 1 : 0
+                borderRole: Theme.stateEdges ? Theme.stateEdgeOf(role, row) : ""
+                borderKept: Theme.stateEdgeFill && Theme.stateFillOf(row).length > 0
                 readonly property bool faced: Theme.rowFaced
                 onFacedChanged: Attach.sync(row, faced, "RowFace.qml", "rowFace")
                 Component.onCompleted: Attach.sync(row, faced, "RowFace.qml", "rowFace")
@@ -811,7 +813,7 @@ HostedView {
                     anchors.verticalCenter: parent.verticalCenter
                     height: parent.height - Theme.gap(8)
                     width: view.compact ? 0 : Math.round(height * 16 / 9)
-                    radius: Theme.radiusSm
+                    radius: Theme.radii.small
                     shimmer: false
                     opacity: row.playable ? 1 : 0.5
                     Image {
@@ -839,8 +841,8 @@ HostedView {
                         elide: Text.ElideRight
                         text: row.model.title
                         ink: row.playable ? "text" : "textDim"
-                        font { pixelSize: Theme.fs(13); family: Theme.fontFamily
-                               weight: row.model.isNew ? Theme.weightMedium : Theme.weightBase }
+                        step: Theme.typeOn ? "rowTitle@13" : ""; font { pixelSize: Theme.fs(13, "rowTitle"); family: Theme.fontFamily
+                               weight: Theme.fw(row.model.isNew ? Theme.weightMedium : Theme.weightBase, "rowTitle@13") }
                     }
                     InkText {
                         id: rowMeta
@@ -852,7 +854,7 @@ HostedView {
                         onTextChanged: function(text) { Dl.pulse(row, text) }
                         Component.onCompleted: if (text.charAt(0) === "\u2060") Dl.pulse(row, text)
                         ink: "textDim"
-                        font { pixelSize: Theme.fs(11); family: Theme.fontFamily }
+                        step: Theme.typeOn ? "rowMeta@11" : ""; font { pixelSize: Theme.fs(11, "rowMeta"); family: Theme.fontFamily }
                     }
                 }
                 Row {
@@ -869,7 +871,7 @@ HostedView {
                         visible: text.length > 0
                         anchors.verticalCenter: parent.verticalCenter
                         width: mk.implicitWidth + Theme.gap(10); height: Theme.sp(18)
-                        radius: Theme.radiusSm
+                        radius: Theme.radii.small
                         role: Theme.marksSet ? "mark" : "button"
                         // a mark has an edge only where the theme gives it one
                         borderWidth: Theme.marksSet && Theme.edgeKey("mark", markBox).length === 0 ? 0 : 1
@@ -890,7 +892,7 @@ HostedView {
                             visible: !(rma.containsMouse || qma.containsMouse) || !row.playable
                             text: SF.duration(row.model.duration)
                             ink: "textSoft"
-                            font { pixelSize: Theme.fs(11); family: Theme.fontFamily }
+                            font { pixelSize: Theme.fs(11); family: Theme.fontFamily; features: Theme.figures }
                         }
                         Surface {
                             objectName: "queueRow"
@@ -967,8 +969,8 @@ HostedView {
                     videoId: card.model.videoId || ""
                     id: tile
                     anchors.fill: parent
-                    anchors.leftMargin: Theme.gap(4); anchors.rightMargin: Theme.gap(4)
-                    anchors.bottomMargin: Theme.gap(8)
+                    anchors.leftMargin: Theme.cardPadL; anchors.rightMargin: Theme.cardPadR
+                    anchors.bottomMargin: Theme.cardPadB
                     transform: Translate { x: GridUi.slackX(card.index % cardGrid.cols, cardGrid.slack) }
                     opacity: card.playable ? 1 : 0.6
                     selected: typeof PlayerState !== "undefined" && PlayerState.hasTrack
@@ -1076,13 +1078,13 @@ HostedView {
                 status = found.length ? "" : "No channels found"
             })
         }
-        Rectangle { anchors.fill: parent; color: Qt.rgba(0, 0, 0, 0.5)
+        Rectangle { anchors.fill: parent; objectName: "scrim"; color: Theme.scrim
                     MouseArea { anchors.fill: parent; onClicked: addPanel.close() } }
         Surface {
             anchors.centerIn: parent
             width: Math.min(Theme.sp(460), parent.width - 40)
             height: addCol.implicitHeight + Theme.inset("dialog", "top") + Theme.inset("dialog", "bottom")
-            radius: Theme.radiusLg
+            radius: (Theme.radii.dialog < 0 ? height / 2 : Theme.radii.dialog)
             role: "dialog"
             readonly property string themeScope: "subs.addDialog"
             readonly property string themeLabel: "Add channel dialog"
@@ -1100,15 +1102,14 @@ HostedView {
                 Row {
                     width: parent.width
                     spacing: Theme.gap(6)
-                    Surface {
+                    InputField {
+                        textInput: addInput
+                        focusRole: "input"
                         width: parent.width - findBtn.width - parent.spacing
                         height: 28
-                        radius: Theme.radiusMd
-                        role: "input"
+                        radius: (Theme.radii.input < 0 ? height / 2 : Theme.radii.input)
                         readonly property string themeScope: "subs.addInput"
                         readonly property string themeLabel: "Channel address field"
-                        borderWidth: 1
-                        borderRole: addInput.activeFocus ? "borderStrong" : "border"
                         TextInput {
                             id: addInput
                             objectName: "addInput"
@@ -1129,7 +1130,8 @@ HostedView {
                             readonly property string themeScope: "subs.addHint"
                             readonly property string themeLabel: "Channel address hint"
                             ink: "textFaint"
-                            font { pixelSize: Theme.fs(12); family: Theme.fontFamily }
+                            step: Theme.typeOn ? "placeholder@12" : ""
+                            font { pixelSize: Theme.fs(12, "placeholder"); family: Theme.fontFamily; weight: Theme.fw(Font.Normal, "placeholder@12") }
                         }
                     }
                     PushButton { readonly property string themeScope: "subs.find"; id: findBtn; label: "Find"; accent: true; enabled: !addPanel.busy; onClicked: addPanel.find() }

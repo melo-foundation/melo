@@ -103,7 +103,7 @@ Column {
                         onClicked: ThemeBackend.setTintShift(String(tr.modelData.id), 0, 1, 0)
                     }
                     Rectangle {
-                        width: Theme.ctl(40); height: Theme.sp(22); radius: Theme.radiusMd
+                        width: Theme.ctl(40); height: Theme.sp(22); radius: Theme.radii.medium
                         color: tr.colour
                         border.width: 1
                         border.color: tMa.containsMouse ? Theme.borderStrong : Theme.border

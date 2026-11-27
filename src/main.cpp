@@ -22,6 +22,7 @@
 #include <QDir>
 #include "core/ProxyEnv.h"
 #include "core/paths.h"
+#include "core/BundledFonts.h"
 #include <QLockFile>
 #include <string>
 #include <atomic>
@@ -363,9 +364,9 @@ int main(int argc, char** argv) {
     }();
 #ifdef Q_OS_WIN
     // Packaged layout (portable zip / installer): GStreamer plugins and gio
-    // TLS modules ship in app\ beside melo.dll. Both env vars must be set BEFORE
-    // gst_init, and QCoreApplication doesn't exist yet — use the Win32 API
-    // for the exe dir.
+    // TLS modules ship in app\ beside melo.dll. Both env vars must be set before
+    // gst_init, before QCoreApplication exists, so the Win32 API gives the exe
+    // dir.
     {
         wchar_t exePath[MAX_PATH];
         GetModuleFileNameW(nullptr, exePath, MAX_PATH);
@@ -688,14 +689,8 @@ int main(int argc, char** argv) {
              << meloAppDir() + QStringLiteral("/../share/melo/fonts")
              << QStringLiteral(MELO_FONT_DIR)
              << meloConfigDir() + QStringLiteral("/fonts");
-        int loaded = 0;
-        for (const QString& d : dirs) {
-            QDir dir(d);
-            if (!dir.exists()) continue;
-            for (const QString& n : dir.entryList({"*.otf", "*.ttf", "*.ttc", "*.woff2"},
-                                                  QDir::Files, QDir::Name))
-                if (QFontDatabase::addApplicationFont(dir.filePath(n)) >= 0) ++loaded;
-        }
+        // the other bundled families load when a theme names them
+        const int loaded = BundledFonts::loadAtStart(dirs);
         if (loaded) qInfo("[fonts] loaded %d", loaded);
     }
 
@@ -1088,6 +1083,7 @@ int main(int argc, char** argv) {
         if (!note.isEmpty()) std::fprintf(stderr, "[theme] %s did not start: wearing Modern\n", qPrintable(worn));
         qml.rootContext()->setContextProperty("SafeStartNote", note);
     }
+    themeStore.loadWornFont();
     splashLog("melo", QStringLiteral("loading the UI"));
     qml.load(QUrl::fromLocalFile(qmlDir + "/Main.qml"));
     splashLog("melo", QStringLiteral("UI loaded"));
@@ -1223,7 +1219,7 @@ int main(int argc, char** argv) {
     // the root component, and no unit suite instantiates the real root.
     std::fprintf(stderr, "[melo] ui ready\n");
     // the first picture of the session must not wait for the hardware decoder's first open
-    if (!qEnvironmentVariableIsSet("MELO_LAZY_WARM")) QTimer::singleShot(2000, &engine, [&engine] {   // hand test only
+    if (!qEnvironmentVariableIsSet("MELO_LAZY_WARM")) QTimer::singleShot(2000, &engine, [&engine] {   // MELO_LAZY_WARM skips the warm-up
         std::vector<std::string> codecs;
         for (const QString& c : engine.videoCodecs()) codecs.push_back(c.toStdString());
         VideoDeck::warmDecoders(codecs);

@@ -33,6 +33,15 @@ Flickable {
     readonly property real parentGap: { const b = path && path.length ? S.boxAt(arranger.root, path.slice(0, -1)) : null; return b && typeof b.gap === "number" ? b.gap : 0 }
     readonly property var onOff: [ { v: true, l: "On" }, { v: false, l: "Off" } ]
     function px(k, d) { return item && typeof item[k] === "number" ? Number(item[k]) : d }
+    // a size that may name a step: the step's base
+    function sz(k, d) { return (item ? Theme.sizeBase(item[k]) : 0) || d }
+    // the size steps a `size` may name; None takes the key away
+    readonly property var steps: [ { v: undefined, l: "None" }, { v: "caption", l: "Caption" }, { v: "small", l: "Small" },
+                                   { v: "body", l: "Body" }, { v: "bodyLarge", l: "Body large" }, { v: "subtitle", l: "Subtitle" },
+                                   { v: "title", l: "Title" }, { v: "display", l: "Display" } ]
+    readonly property bool sized: type === "title" || type === "artist" || key || type === "button"
+                                  || ["elapsed", "total", "countdown", "time"].indexOf(type) >= 0
+    function stepOf(k) { return item && typeof item[k] === "string" ? item[k] : undefined }
     function layoutMenu(from) {
         const a = yp.arranger
         yp.ed.openAt(from, [ { label: "Theme's own", act: () => a.reset() } ]
@@ -132,7 +141,7 @@ Flickable {
         KnobNum { visible: yp.type === "thumb"; arranger: yp.arranger; label: "Art height"; key: "height"; tag: "artHeight"; lo: 12; hi: 96; value: yp.px("height", 28) }
         KnobNum { visible: yp.type === "thumb"; arranger: yp.arranger; label: "Corners"; key: "corners"; lo: 0; hi: 48; value: yp.px("corners", 2) }
         KnobNum { visible: yp.type === "title"; arranger: yp.arranger; label: "Text size"; key: "size"; lo: 9; hi: 18
-                  value: yp.px("size", yp.item && yp.item.lines === 1 ? 12 : 13) }
+                  value: yp.sz("size", yp.item && yp.item.lines === 1 ? 12 : 13) }
         // the artist's place is the title's line count: below is 2, inline is 1
         KnobChoice { visible: yp.type === "title"; arranger: yp.arranger; label: "Artist"; key: "artist"
                      current: !yp.item ? "below" : yp.item.artist === "none" ? "none" : yp.item.lines === 1 ? "inline" : "below"
@@ -140,9 +149,13 @@ Flickable {
                      write: (k, v) => yp.arranger.setTitleArtist(v) }
         KnobNum { visible: yp.type === "title" || yp.type === "artist"; arranger: yp.arranger; label: "Max width"; key: "maxW"; lo: 0; hi: 800; step: 10
                   value: yp.px("maxW", 0); write: (k, v) => yp.arranger.setKnob(k, v > 0 ? v : undefined) }
-        KnobNum { visible: yp.key; arranger: yp.arranger; label: "Key size"; key: "size"; lo: 18; hi: 40; value: yp.px("size", 28) }
+        KnobNum { visible: yp.key; arranger: yp.arranger; label: "Key size"; key: "size"; lo: 18; hi: 40; value: yp.sz("size", 28) }
         KnobNum { visible: yp.key; arranger: yp.arranger; label: "Glyph size"; key: "glyph"; lo: 8; hi: 32
-                  value: yp.px("glyph", Math.round(0.62 * yp.px("size", 28))) }
+                  value: yp.px("glyph", Math.round(0.62 * yp.sz("size", 28))) }
+        KnobChoice { visible: yp.key || (yp.type === "button" && !!yp.item && !String(yp.item.id || "").startsWith("plugin:"))
+                     arranger: yp.arranger; label: "Show"; key: "show"
+                     current: yp.item && yp.item.show === "word" ? "word" : "glyph"
+                     options: [ { v: "glyph", l: "Glyph" }, { v: "word", l: "Word" } ]; map: (v) => v === "word" ? "word" : undefined }
         KnobChoice { visible: yp.key && yp.type !== "playdisc"; arranger: yp.arranger; label: "Disc"; key: "disc"
                      current: yp.item ? yp.item.disc === true : false; options: yp.onOff; map: (v) => v ? true : undefined }
         KnobNum { visible: yp.disc; arranger: yp.arranger; label: "Disc width"; key: "discW"; lo: 0; hi: 96; value: yp.px("discW", 0)
@@ -157,13 +170,17 @@ Flickable {
         KnobChoice { visible: yp.type === "scrub"; arranger: yp.arranger; label: "Bubble"; key: "bubble"
                      current: yp.item ? yp.item.bubble !== false : true; options: yp.onOff; map: (v) => v ? undefined : false }
         KnobNum { visible: yp.type === "scrub"; arranger: yp.arranger; label: "Own width"; key: "width"; tag: "scrubWidth"; lo: 80; hi: 600; step: 10; value: yp.px("width", 200) }
+        KnobNum { visible: yp.type === "scrub"; arranger: yp.arranger; label: "Knob"; key: "knob"; lo: -1; hi: 24; value: yp.px("knob", -1)
+                  write: (k, v) => yp.arranger.setKnob(k, v >= 0 ? v : undefined) }
         KnobChoice { visible: yp.type === "time"; arranger: yp.arranger; label: "After the elapsed"; key: "second"
                      current: yp.item ? (yp.item.second || "total") : "total"
                      options: [ { v: "total", l: "Total" }, { v: "countdown", l: "Countdown" } ]
                      map: (v) => v === "total" ? undefined : v }
-        KnobNum { visible: yp.type === "button"; arranger: yp.arranger; label: "Button size"; key: "size"; lo: 16; hi: 32; value: yp.px("size", 22) }
+        KnobNum { visible: yp.type === "button"; arranger: yp.arranger; label: "Button size"; key: "size"; lo: 16; hi: 32; value: yp.sz("size", 22) }
         KnobNum { visible: ["elapsed", "total", "countdown", "time", "artist"].indexOf(yp.type) >= 0; arranger: yp.arranger
-                  label: "Text size"; key: "size"; lo: 9; hi: 16; value: yp.px("size", 11) }
+                  label: "Text size"; key: "size"; lo: 9; hi: 16; value: yp.sz("size", 11) }
+        KnobMenu { visible: yp.sized; arranger: yp.arranger; ed: yp.ed; label: "Size step"; key: "size"; tag: "sizeStep"
+                   options: yp.steps; current: yp.stepOf("size") }
         KnobNum { visible: yp.type === "spacer"; arranger: yp.arranger; label: "Spacer"; key: "width"; tag: "spacer"; lo: 0; hi: 240; step: 2; value: yp.px("width", 16) }
         KnobNum { visible: yp.type === "volume"; arranger: yp.arranger; label: "Length"; key: "width"; tag: "length"; lo: 40; hi: 240; step: 2; value: yp.px("width", 90) }
         KnobNum { visible: yp.item !== null && !yp.isRoot; arranger: yp.arranger; label: "Gap before"; key: "gapBefore"; lo: 0; hi: 40
@@ -220,7 +237,7 @@ Flickable {
 
         // the shelf: always the editor's own arranger
         Item { width: parent.width; height: Theme.gap(10) }
-        Rectangle { x: Theme.gap(10); width: parent.width - Theme.gap(16); height: 1; color: Theme.border }
+        Rectangle { x: Theme.gap(10); width: parent.width - Theme.gap(16); height: 1; color: Theme.divider }
         LayoutShelf {
             x: Theme.gap(6); width: parent.width - Theme.gap(12)
             topPadding: Theme.gap(8)

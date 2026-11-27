@@ -101,6 +101,51 @@ private slots:
         QTest::mouseRelease(&w, Qt::LeftButton, Qt::NoModifier, QPoint(20, 20));
         QCOMPARE(pressed.count(), 1);
     }
+    // keyFocus: focus reached by Tab, Backtab or a shortcut; a press or a mouse focus ends it
+    void keyFocusFollowsTheLastFocusReason() {
+        UiActivity a;
+        QQmlEngine engine;
+        QQmlComponent c(&engine);
+        c.setData("import QtQuick\n"
+                  "Item { anchors.fill: parent\n"
+                  "  Item { objectName: \"one\"; width: 10; height: 10 }\n"
+                  "  Item { objectName: \"two\"; width: 10; height: 10 } }", QUrl());
+        QQuickWindow w; w.resize(40, 40);
+        std::unique_ptr<QQuickItem> root(qobject_cast<QQuickItem*>(c.create()));
+        QVERIFY2(root, qPrintable(c.errorString()));
+        root->setParentItem(w.contentItem());
+        w.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&w));
+        w.requestActivate();
+        QVERIFY(QTest::qWaitForWindowActive(&w));
+        auto* one = root->findChild<QQuickItem*>("one");
+        auto* two = root->findChild<QQuickItem*>("two");
+        QSignalSpy spy(&a, &UiActivity::keyFocusChanged);
+        QCOMPARE(a.keyFocus(), false);
+        one->forceActiveFocus(Qt::TabFocusReason);
+        QCOMPARE(a.keyFocus(), true);
+        two->forceActiveFocus(Qt::OtherFocusReason);
+        QCOMPARE(a.keyFocus(), true);
+        QTest::mousePress(&w, Qt::LeftButton, Qt::NoModifier, QPoint(30, 30));
+        QCOMPARE(a.keyFocus(), false);
+        QTest::mouseRelease(&w, Qt::LeftButton, Qt::NoModifier, QPoint(30, 30));
+        one->forceActiveFocus(Qt::BacktabFocusReason);
+        QCOMPARE(a.keyFocus(), true);
+        two->forceActiveFocus(Qt::MouseFocusReason);
+        QCOMPARE(a.keyFocus(), false);
+        one->forceActiveFocus(Qt::ShortcutFocusReason);
+        QCOMPARE(a.keyFocus(), true);
+        QCOMPARE(spy.count(), 5);
+        // a touch ends it too
+        QTouchEvent touch(QEvent::TouchBegin);
+        QGuiApplication::sendEvent(&w, &touch);
+        QCOMPARE(a.keyFocus(), false);
+        // the focused item hears of its focus with keyFocus already set, so a ring built then shows
+        bool seen = false;
+        connect(two, &QQuickItem::activeFocusChanged, this, [&](bool on) { if (on) seen = a.keyFocus(); });
+        two->forceActiveFocus(Qt::TabFocusReason);
+        QVERIFY(seen);
+    }
     // The window's cursor blanks at once and comes back on unhide; a null window is ignored.
     void windowCursorHides() {
         UiActivity a;

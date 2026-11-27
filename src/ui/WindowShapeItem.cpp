@@ -581,7 +581,7 @@ QImage WindowShapeItem::nineSliced(int w, int h, qreal dpr) const {
                QImage::Format_ARGB32_Premultiplied);
     out.fill(Qt::transparent);
     if (picture_.isNull()) return out;
-    // the coverage as four channels while it is drawn, filtered as it always was
+    // the coverage as four channels while it is drawn
     const QImage picture = picture_.convertToFormat(QImage::Format_ARGB32_Premultiplied);
     QPainter pa(&out);
     pa.setRenderHint(QPainter::SmoothPixmapTransform, true);

@@ -168,12 +168,13 @@ HostedView {
                 Surface {
                     required property var modelData
                     width: chipText.implicitWidth + 16; height: 22
-                    radius: Theme.pill(11)
+                    radius: (Theme.radii.chip < 0 ? height / 2 : Theme.radii.chip)
                     role: view.sourceFilter === modelData.id ? "accent"
                          : Theme.faceOf("chip", chipMa.containsMouse)
                     InkText { id: chipText; anchors.centerIn: parent; text: modelData.name
                               ink: view.sourceFilter === modelData.id ? "textOnAccent" : "textDim"
-                           font { pixelSize: Theme.fs(11); family: Theme.fontFamily } }
+                           step: Theme.typeOn ? "label@11" : ""
+                           font { pixelSize: Theme.fs(11, "label"); family: Theme.fontFamily; weight: Theme.fw(Font.Normal, "label@11") } }
                     MouseArea { id: chipMa; anchors.fill: parent; hoverEnabled: true
                                 onClicked: view.pickFilter(modelData.id) }
                 }
@@ -235,8 +236,8 @@ HostedView {
             // transition fades opacity to 0, the item is pooled still at 0, and a
             // reused item is not an added one — so the add transition never runs
             // and the card comes back invisible, text and all.
-            // Hidden while pooled: a culled delegate still reads visible, so its skeletons
-            // kept the shimmer clock at 60 fps.
+            // Hidden while pooled: a culled delegate still reads visible, and its skeletons
+            // would keep the shimmer clock running at 60 fps.
             ListView.onPooled: visible = false
             ListView.onReused: { visible = true; opacity = 1 }
             id: row
@@ -244,10 +245,13 @@ HostedView {
             required property var model
             width: Math.max(0, list.width - Theme.mainScrollGutter)
             height: Theme.sp(list.compact ? 26 : GridUi.rowH(width))
-            radius: Theme.radiusMd
+            radius: (Theme.radii.row < 0 ? height / 2 : Theme.radii.row)
             readonly property string themeElement: "listRow"
             readonly property string themeScope: "row"
-            role: ma.containsMouse ? "hover" : ""
+            role: ma.containsMouse ? (ma.pressed ? "hoverPress" : "hover") : ""
+            borderWidth: Theme.stateEdges ? 1 : 0
+            borderRole: Theme.stateEdges ? Theme.stateEdgeOf(role, row) : ""
+            borderKept: Theme.stateEdgeFill && Theme.stateFillOf(row).length > 0
             readonly property bool faced: Theme.rowFaced
             onFacedChanged: Attach.sync(row, faced, "RowFace.qml", "rowFace")
             Component.onCompleted: Attach.sync(row, faced, "RowFace.qml", "rowFace")
@@ -267,7 +271,7 @@ HostedView {
                 Skeleton {
                     visible: !list.compact
                     width: GridUi.rowThumbW(parent.width)
-                    height: Math.round(width * 9 / 16); radius: Theme.radiusSm
+                    height: Math.round(width * 9 / 16); radius: Theme.radii.small
                     anchors.verticalCenter: parent.verticalCenter
                     shimmer: row.model.placeholder === true
                     Image { anchors.fill: parent
@@ -293,7 +297,7 @@ HostedView {
                                    hoverSource: ma
                                    loading: row.model.placeholder === true
                                    placeholderWidth: Theme.sp(180 + ((row.index * 53) % 260)); barHeight: 13
-                                   font { pixelSize: Theme.fs(13); weight: Theme.weightMedium; family: Theme.fontFamily } }
+                                   step: Theme.typeOn ? "rowTitle@13" : ""; font { pixelSize: Theme.fs(13, "rowTitle"); weight: Theme.fw(Theme.weightMedium, "rowTitle@13"); family: Theme.fontFamily } }
                     SkeletonText { id: sMeta; width: parent.width
                                    onTextChanged: function() { Dl.pulse(row, sMeta.text) }
                                    Component.onCompleted: if (text.charAt(0) === "\u2060") Dl.pulse(row, text)
@@ -306,7 +310,7 @@ HostedView {
                                    hoverSource: ma
                                    loading: row.model.placeholder === true
                                    placeholderWidth: Theme.sp(160 + ((row.index * 29) % 60)); barHeight: 11
-                                   font { pixelSize: Theme.fs(11); family: Theme.fontFamily } }
+                                   step: Theme.typeOn ? "rowMeta@11" : ""; font { pixelSize: Theme.fs(11, "rowMeta"); family: Theme.fontFamily } }
                 }
                 Column {
                     id: srchDur
@@ -324,7 +328,7 @@ HostedView {
                         loading: row.model.placeholder === true
                         placeholderWidth: 30; barHeight: 11
                         color: Theme.textSoft
-                        font { pixelSize: Theme.fs(11); family: Theme.fontFamily }
+                        font { pixelSize: Theme.fs(11); family: Theme.fontFamily; features: Theme.figures }
                     }
                     // source badge for non-YouTube (plugin) results
                     InkText {
@@ -351,7 +355,7 @@ HostedView {
                     // morph measures (one tick after the flip) — safe to morph,
                     // same as HomeView's hcTitle and PlaylistView's pcTitle
                     placeholderWidth: Theme.sp(170 + ((row.index * 37) % 200)); barHeight: 13
-                    font { pixelSize: Theme.fs(13); weight: Theme.weightMedium; family: Theme.fontFamily }
+                    step: Theme.typeOn ? "rowTitle@13" : ""; font { pixelSize: Theme.fs(13, "rowTitle"); weight: Theme.fw(Theme.weightMedium, "rowTitle@13"); family: Theme.fontFamily }
                 }
                 SkeletonText {
                     id: cMeta
@@ -375,7 +379,7 @@ HostedView {
                     loading: row.model.placeholder === true
                     // varied: a constant width resolves every row in lockstep
                     placeholderWidth: Theme.sp(70 + ((row.index * 29) % 60)); barHeight: 11
-                    font { pixelSize: Theme.fs(11); family: Theme.fontFamily }
+                    step: Theme.typeOn ? "rowMeta@11" : ""; font { pixelSize: Theme.fs(11, "rowMeta"); family: Theme.fontFamily }
                 }
             }
 
@@ -446,8 +450,8 @@ HostedView {
             // transition fades opacity to 0, the item is pooled still at 0, and a
             // reused item is not an added one — so the add transition never runs
             // and the card comes back invisible, text and all.
-            // Hidden while pooled: a culled delegate still reads visible, so its skeletons
-            // kept the shimmer clock at 60 fps.
+            // Hidden while pooled: a culled delegate still reads visible, and its skeletons
+            // would keep the shimmer clock running at 60 fps.
             GridView.onPooled: visible = false
             GridView.onReused: { visible = true; opacity = 1 }
             id: cell
@@ -461,8 +465,8 @@ HostedView {
                 videoId: cell.model.isPlaylist ? "" : (cell.model.vid || "")
                 selected: !cell.model.isPlaylist && PlayerState.hasTrack && PlayerState.currentTrack.id === cell.model.vid
                 anchors.fill: parent
-                anchors.leftMargin: Theme.gap(4); anchors.rightMargin: Theme.gap(4)
-                anchors.bottomMargin: Theme.gap(8)
+                anchors.leftMargin: Theme.cardPadL; anchors.rightMargin: Theme.cardPadR
+                anchors.bottomMargin: Theme.cardPadB
                 // The floor's leftover pixels, one per column in the gap (GridUi.slackX). A
                 // Translate, not margins: margins relaid the tile every drag step (120 frames over
                 // 33ms became 440); a transform only changes the node's matrix.

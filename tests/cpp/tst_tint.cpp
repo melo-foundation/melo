@@ -128,6 +128,16 @@ private slots:
         }
     }
 
+    // an underline draws in the words' colour: its effect holds no slot, a glow's does
+    void anUnderlineHasNoHalo() {
+        const QJsonValue under = QJsonObject{{"colour", "#0000ee"}, {"effect", QJsonObject{{"kind", "underline"}, {"colour", "#ff0000"}}}};
+        QCOMPARE(slotNames(under), QStringList{"Colour"});
+        QCOMPARE(slotCount(under), 1);
+        const QJsonValue glow = QJsonObject{{"colour", "#0000ee"}, {"effect", QJsonObject{{"kind", "glow"}, {"colour", "#ff0000"}}}};
+        QCOMPARE(slotNames(glow), (QStringList{"Colour", "Halo"}));
+        QCOMPARE(slotCount(glow), 2);
+    }
+
     // a whole part on a tint ties its colours, never its greys; a grey is tied
     // only when picked by itself
     void greysStayOut() {
@@ -370,8 +380,7 @@ private slots:
         QCOMPARE(drawn.toObject()["layers"].toArray()[0].toString(), QStringLiteral("#ff202020"));
     }
 
-    // accent at no offset, at alpha 0xdd: the byte-exact colour, as the
-    // built-ins' old accentHover rule drew it
+    // accent at no offset, at alpha 0xdd: the byte-exact colour
     void noOffsetIsByteExact() {
         const QJsonObject ref{{"id", "d"}, {"l", 0}, {"c", 1}, {"h", 0}};
         int bad = 0;

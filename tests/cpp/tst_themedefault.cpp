@@ -175,6 +175,61 @@ private slots:
         QCOMPARE(store.settings().value("visualizerOpacityMode").toString(), QStringLiteral("custom"));
         QCOMPARE(store.settings().value("visualizerOpacity").toDouble(), 0.5);
     }
+
+    // a theme's `motion.swap` is its bar swap unless it sets `barSwapMs`; one picked after a
+    // theme that set it does not keep that theme's value
+    void theBarSwapFollowsMotionUnlessSet() {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        qputenv("MELO_CONFIG_DIR", dir.path().toLocal8Bit());
+        QVERIFY(QDir().mkpath(dir.path() + "/themes"));
+        auto write = [&](const char* id, const QJsonObject& s) {
+            QFile f(dir.path() + "/themes/" + id + ".json");
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write(QJsonDocument(QJsonObject{{"version", ThemeFormat::kThemeVersion}, {"id", id}, {"name", id},
+                                              {"palette", QJsonObject{{"window", "#101010"}}},
+                                              {"settings", s}}).toJson());
+        };
+        write("instant", {{"barSwapMs", 0}});
+        write("slow", {{"motion", QJsonObject{{"swap", 240}}}});
+        SidecarService sidecar;
+        SettingsStore settings(&sidecar);
+        ThemeStore store(&settings);
+        store.addBundledThemes(QStringLiteral(MELO_SOURCE_DIR "/src/qml/themes"));
+        store.setActive(QStringLiteral("modern"));
+        QCOMPARE(store.settings().value("barSwapMs").toInt(), 300);
+        store.setActive(QStringLiteral("instant"));
+        QCOMPARE(store.settings().value("barSwapMs").toInt(), 0);
+        store.setActive(QStringLiteral("slow"));
+        QCOMPARE(store.settings().value("barSwapMs").toInt(), 240);
+        QVERIFY(!store.dirty());
+        store.setActive(QStringLiteral("modern"));
+        QCOMPARE(store.settings().value("barSwapMs").toInt(), 300);
+    }
+
+    // every settings or palette move is told first by applying(), so Theme.picking is set
+    // before any binding re-reads a colour
+    void applyingComesFirst() {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        qputenv("MELO_CONFIG_DIR", dir.path().toLocal8Bit());
+        SidecarService sidecar;
+        SettingsStore settings(&sidecar);
+        ThemeStore store(&settings);
+        store.addBundledThemes(QStringLiteral(MELO_SOURCE_DIR "/src/qml/themes"));
+        store.setActive(QStringLiteral("modern"));
+        QStringList seen;
+        connect(&store, &ThemeStore::applying, this, [&] { seen << QStringLiteral("applying"); });
+        connect(&store, &ThemeStore::settingsChanged, this, [&] { seen << QStringLiteral("settings"); });
+        connect(&store, &ThemeStore::paletteMoved, this, [&] { seen << QStringLiteral("palette"); });
+        store.pickColour(QStringLiteral("colours"), QStringLiteral("dark"));
+        store.setActive(QStringLiteral("gel"));
+        store.setThemeSetting(QStringLiteral("motion"), QVariantMap{{"face", 100}});
+        QVERIFY(seen.contains("settings") && seen.contains("palette"));
+        for (int i = 0; i < seen.size(); ++i)
+            if (seen[i] == "settings" || seen[i] == "palette")
+                QVERIFY2(i > 0 && seen[i - 1] == "applying", qPrintable(seen.join(" ")));
+    }
 };
 
 QTEST_MAIN(TestThemeDefault)

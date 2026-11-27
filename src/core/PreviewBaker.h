@@ -27,12 +27,14 @@ class PreviewBackend : public QObject {
     Q_OBJECT
     Q_PROPERTY(QVariantMap palette READ palette NOTIFY paletteChanged)
     Q_PROPERTY(QVariantMap settings READ settings NOTIFY settingsChanged)
+    Q_PROPERTY(QVariantMap ownSettingKeys READ ownSettingKeys NOTIFY settingsChanged)
     Q_PROPERTY(bool dirty READ dirty CONSTANT)
 public:
     explicit PreviewBackend(ThemeStore* themes, QObject* parent = nullptr);
-    void show(const QVariantMap& resolved);
+    void show(const QVariantMap& resolved, const QVariantMap& own);
     QVariantMap palette() const { return palette_; }
     QVariantMap settings() const { return settings_; }
+    QVariantMap ownSettingKeys() const { return own_; }
     // the settings are shown as drawn already
     Q_INVOKABLE QVariant drawnSetting(const QString& key) const { return settings_.value(key); }
     bool dirty() const { return false; }
@@ -48,12 +50,14 @@ public:
     Q_INVOKABLE void registerInline(const QVariant&) {}
     Q_INVOKABLE void dropInlinePreviews() {}
 signals:
+    // just before the settings or the palette move, as ThemeStore's (Theme.picking)
+    void applying();
     void paletteChanged();
     void settingsChanged();
     void themesChanged();
 private:
     ThemeStore* themes_;
-    QVariantMap palette_, settings_;
+    QVariantMap palette_, settings_, own_;
 };
 
 // Bakes a theme's preview tile (ThemePreview.qml) into PreviewStore off
@@ -70,6 +74,8 @@ public:
                  QObject* parent = nullptr);
     ~PreviewBaker() override;
     bool available() const { return available_; }
+    // nothing queued or being baked
+    bool idle() const { return queue_.isEmpty() && !busy_ && !inc_; }
     // queued; a theme already queued is not queued twice
     Q_INVOKABLE void bake(const QString& themeId, qreal dpr = 1, int w = 0, int h = 0);
     // every theme in `ids` without an image, in that order, after what is

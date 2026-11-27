@@ -2,6 +2,7 @@ import QtQuick
 import QtTest
 import "../../src/qml"
 import "../../src/qml/components/appearance"
+import "../../src/qml/components/appearance/elements.js" as E
 
 // The theme editor's window rows: each control exists, writes its theme key
 // and clears it.
@@ -55,6 +56,17 @@ Item {
     Component {
         id: knobC
         KnobNum { width: 400; arranger: arrStub; label: "Corners"; key: "corners"; lo: 0; hi: 24; value: 6 }
+    }
+
+    // a theme setting's row, over settings the test hands it
+    property var theirs: ({})
+    Component {
+        id: keyC
+        KeyRow { width: 400; menu: menuStub; themeValueOf: (k) => root.theirs[k] }
+    }
+    Component {
+        id: shadowC
+        ShadowRows { width: 400; menu: menuStub; picker: pickerStub }
     }
 
     Component {
@@ -316,6 +328,201 @@ Item {
             compare(root.writes.length, 1)
             compare(String(last().v.corners[1].size), r.value)
         }
+        // ---- the engine's keys: every one has a row ----
+        function rowsOf(id) { return E.byId(id).keys }
+        function hasRow(id, k, path) {
+            return rowsOf(id).some(r => r.k === k && JSON.stringify(r.path || null) === JSON.stringify(path || null))
+        }
+        function test_every_engine_key_has_a_row() {
+            const kinds = { card: "card", badge: "card", button: "button", iconButton: "button", input: "textInput",
+                            menu: "menu", menuItem: "menu", popover: "menu", dialog: "dialog", tooltip: "tooltip",
+                            toast: "toast", tab: "viewTabs", chip: "chips", row: "listRow", playerFloat: "playerBar",
+                            settingsRow: "settingsRow" }
+            for (const k in kinds) verify(hasRow(kinds[k], "radii", [k]), "radii." + k)
+            for (const c of ["small", "medium", "large"]) verify(hasRow("theme", "radii", [c]), "radii." + c)
+            for (const f of ["size", "line", "weight", "tracking", "case"]) verify(hasRow("theme", "typeRamp", ["$step", f]), "typeRamp " + f)
+            for (const f of ["fast", "move", "swap", "toggle", "face", "curve", "faceCurve"]) verify(hasRow("theme", "motion", [f]), "motion." + f)
+            const flat = { focusRingWidth: "theme", focusRingOffset: "theme", tabularFigures: "theme", toggleTrackHeight: "toggle",
+                           toggleKnobSize: "toggle", menuRowHeight: "menu", selectedWeight: "listRow", tabLineHeight: "viewTabs",
+                           tabLineInset: "viewTabs", tabLineRadius: "viewTabs", inputFocus: "textInput", pageActions: "button",
+                           cardGap: "card", artTone: "card", badgePlace: "card", edgeMerge: "theme", homeTitle: "pageHeader", pageHeaderRule: "pageHeader" }
+            for (const k in flat) verify(hasRow(flat[k], k), k)
+            // every step of the ramp is offered
+            const steps = rowsOf("theme").find(r => r.kind === "local").options.map(o => o.value)
+            for (const st of ["caption", "small", "body", "bodyLarge", "subtitle", "title", "display", "label", "cardTitle", "cardMeta",
+                              "rowTitle", "rowMeta", "heading", "npTitle", "npArtist", "barTitle", "barArtist", "settingsLabel",
+                              "pageTitle", "shelfTitle", "barTime", "windowTitle", "placeholder"])
+                verify(steps.indexOf(st) >= 0, st)
+            // a row is a label, its value and its options: no sentence for a label
+            for (const el of E.ELEMENTS) for (const r of el.keys) verify(String(r.l).split(" ").length <= 4 && !/[.,;:]/.test(r.l), r.l)
+        }
+        // Look adds an "Edge width" row for the picked edge: no element row takes that name, and none repeats one
+        function test_row_labels_are_distinct() {
+            for (const el of E.ELEMENTS) {
+                const seen = {}
+                for (const r of el.keys) {
+                    verify(r.l !== "Edge width", el.id + ": " + r.k)
+                    verify(seen[r.l] === undefined, el.id + ": two rows " + r.l)
+                    seen[r.l] = 1
+                }
+            }
+            const tw = E.byId("titleBar").keys.find(r => r.k === "titleFontWeight").options.map(o => o.value)
+            for (const w of ["100", "200", "300", "400", "500", "600", "700", "800", "900"]) verify(tw.indexOf(w) >= 0, "title weight " + w)
+        }
+        function keyRow(spec, settings) {
+            return createTemporaryObject(keyC, root, { spec: spec, settings: settings, writer: root.writer })
+        }
+        // radii.<kind>: a class, Full, Default (unset) or Fixed px in the row after it
+        function test_a_radius_row_writes_its_field() {
+            root.theirs = ({})
+            const spec = E.byId("card").keys.filter(r => r.k === "radii" && r.path[0] === "card")
+            compare(spec.length, 2)
+            let sel = keyRow(spec[0], ({ radii: { medium: 5 } }))
+            const px = keyRow(spec[1], ({ radii: { medium: 5 } }))
+            compare(sel.value, "Default")
+            verify(!px.visible, "px only with Fixed")
+            sel.openSelect(sel)
+            verify(menuStub.act("Full"))
+            compare(last(), ({ k: "radii", v: { medium: 5, card: "full" } }))
+            sel = keyRow(spec[0], ({ radii: { medium: 5, card: "full" } }))
+            compare(sel.value, "Full")
+            verify(sel.edited)
+            sel.openSelect(sel)
+            verify(menuStub.act("Fixed"))
+            compare(typeof last().v.card, "number")
+            const px2 = keyRow(spec[1], ({ radii: { card: 6 } }))
+            verify(px2.visible)
+            compare(keyRow(spec[0], ({ radii: { card: 6 } })).value, "Fixed")
+            find(px2, "keySlider:radii:card:px").committed(10)
+            compare(last(), ({ k: "radii", v: { card: 10 } }))
+            // Default takes the field out; the last one out takes the key out
+            sel = keyRow(spec[0], ({ radii: { card: 6 } }))
+            sel.openSelect(sel)
+            verify(menuStub.act("Default"))
+            compare(last(), ({ k: "radii", v: null }))
+            // Theme puts back the theme's own
+            root.theirs = ({ radii: { card: 3 } })
+            sel = keyRow(spec[0], ({ radii: { card: 6 } }))
+            sel.reset()
+            compare(last(), ({ k: "radii", v: { card: 3 } }))
+        }
+        // a window key's word: typed and Enter writes windowButtonWords.<name>, cleared takes it out
+        function test_window_key_words_write_and_clear() {
+            root.theirs = ({})
+            const spec = E.byId("titleBar").keys.filter(r => r.k === "windowButtonWords")
+            compare(spec.map(r => r.path[0]).join(" "), "minimize maximize restore close")
+            let row = keyRow(spec[3], ({}))
+            const box = find(row, "wordField")
+            verify(box && box.visible)
+            const tin = box.textInput
+            compare(tin.text, "")
+            tin.forceActiveFocus(); tin.text = "[x]"
+            compare(root.writes.length, 0, "no write per keystroke")
+            tin.editingFinished()
+            compare(last(), ({ k: "windowButtonWords", v: { close: "[x]" } }))
+            row = keyRow(spec[0], ({ windowButtonWords: { close: "[x]" } }))
+            find(row, "wordField").textInput.text = "[_]"; find(row, "wordField").textInput.editingFinished()
+            compare(last(), ({ k: "windowButtonWords", v: { close: "[x]", minimize: "[_]" } }))
+            row = keyRow(spec[3], ({ windowButtonWords: { close: "[x]" } }))
+            const t2 = find(row, "wordField").textInput
+            compare(t2.text, "[x]")
+            t2.text = ""; t2.editingFinished()
+            compare(last(), ({ k: "windowButtonWords", v: null }), "the last word out takes the key out")
+        }
+        // tabPad: a side dragged keeps the other; a number reads as both sides
+        function test_tab_padding_sides() {
+            root.theirs = ({})
+            for (const el of ["viewTabs", "chips"]) {
+                const rows = E.byId(el).keys.filter(r => r.k === "tabPad")
+                compare(rows.map(r => r.path[0]), ["left", "right"], el)
+            }
+            const rows = E.byId("chips").keys.filter(r => r.k === "tabPad")
+            const l = keyRow(rows[0], ({ tabPad: 6 }))
+            compare(l.cur, 6)
+            find(l, "keySlider:tabPad:left").committed(10)
+            compare(last(), ({ k: "tabPad", v: { left: 10, right: 6 } }))
+            const r = keyRow(rows[1], ({ tabPad: { left: 10, right: 6 } }))
+            find(r, "keySlider:tabPad:right").committed(3)
+            compare(last(), ({ k: "tabPad", v: { left: 10, right: 3 } }))
+        }
+        // the Type rows edit the step the Type row names
+        function test_type_rows_edit_their_step() {
+            root.theirs = ({})
+            const rows = E.TYPE_ROWS
+            const size = createTemporaryObject(keyC, root, { spec: rows[1], settings: ({}), writer: root.writer, typeStep: "cardTitle" })
+            compare(size.value, "Default")
+            find(size, "keySlider:typeRamp:$step.size").committed(15)
+            compare(last(), ({ k: "typeRamp", v: { cardTitle: { size: 15 } } }))
+            const cs = createTemporaryObject(keyC, root, { spec: rows[5], settings: ({ typeRamp: { cardTitle: { size: 15 } } }),
+                                                           writer: root.writer, typeStep: "cardTitle" })
+            cs.openSelect(cs)
+            verify(menuStub.act("Upper"))
+            compare(last(), ({ k: "typeRamp", v: { cardTitle: { size: 15, case: "upper" } } }))
+            compare(E.typeStepOf("card"), "cardTitle")
+            compare(E.typeStepOf("theme"), "body")
+            // the step row writes no key
+            const step = createTemporaryObject(keyC, root, { spec: rows[0], settings: ({}), writer: root.writer, typeStep: "body" })
+            compare(step.value, "Body")
+            verify(!step.edited)
+        }
+        // motion: a bezier curve the select cannot name shows as Custom and stays
+        function test_motion_rows() {
+            root.theirs = ({})
+            const curve = E.MOTION_ROWS.find(r => r.path[0] === "curve")
+            const r = keyRow(curve, ({ motion: { curve: [0.2, 0, 0, 1], fast: 90 } }))
+            compare(r.value, "Custom")
+            r.openSelect(r)
+            verify(menuStub.act("Linear"))
+            compare(last(), ({ k: "motion", v: { curve: "linear", fast: 90 } }))
+            const fast = keyRow(E.MOTION_ROWS[0], ({}))
+            compare(Number(find(fast, "keySlider:motion:fast").value), 120)
+        }
+
+        // ---- a surface's shadow ----
+        function shadowRows(entry, edited) {
+            const s = createTemporaryObject(shadowC, root, { entry: entry, edited: edited === true })
+            s.write = (e) => root.writes.push({ k: "shadow", v: e === undefined ? "reset" : JSON.parse(JSON.stringify(e)) })
+            return s
+        }
+        function test_shadow_add_fields_colour_remove() {
+            const s = shadowRows(undefined)
+            compare(find(s, "rowShadow").value, "None")
+            mouseClick(find(s, "shadowAdd"))
+            compare(last().v.layers.length, 1)
+            const one = last().v
+            s.entry = one
+            wait(50)
+            compare(find(s, "rowShadow").value, "1")
+            verify(find(s, "shadowLayer:0") !== null)
+            find(s, "shadowSlider:0:blur").committed(12)
+            compare(last().v.layers[0].blur, 12)
+            find(s, "shadowSlider:0:dx").committed(-3)
+            compare(last().v.layers[0].dx, -3)
+            pickerStub.answer = ({ colour: "#80102030", tint: { id: "t1", l: 0, c: 1, h: 0 } })
+            mouseClick(find(s, "shadowColour:0"))
+            compare(last().v.layers[0].colour, "#80102030")
+            compare(last().v.layers[0].tint.id, "t1")
+            s.entry = ({ layers: [{ dy: 1, colour: "#000000" }, { dy: 8, blur: 16, colour: "#24000000" }] })
+            wait(50)
+            mouseClick(find(s, "shadowLayerMenu:0"))
+            verify(menuStub.act("Move up"))
+            compare(last().v.layers[0].dy, 8)
+            mouseClick(find(s, "shadowLayerMenu:1"))
+            verify(menuStub.act("Remove"))
+            compare(last().v.layers.length, 1)
+        }
+        function test_shadow_none_reset_and_four() {
+            const s = shadowRows(({ layers: [{ colour: "#000000" }] }), true)
+            mouseClick(find(s, "shadowMenu"))
+            verify(menuStub.act("None"))
+            compare(JSON.stringify(last().v), JSON.stringify({ layers: [] }))
+            mouseClick(find(s, "shadowMenu"))
+            verify(menuStub.act("Reset"))
+            compare(last().v, "reset")
+            const four = shadowRows(({ layers: [{}, {}, {}, {}] }))
+            verify(!find(four, "shadowAdd").enabled)
+        }
+
         function test_band_width_readout_follows_drag() {
             const b = bandRows(({ bands: [{ colour: "#afd9d9", width: 2 }] }))
             const r = find(b, "band:0"), sl = find(b, "bandWidth:0")

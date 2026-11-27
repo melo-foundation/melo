@@ -7,6 +7,9 @@ import ".."
 Text {
     id: root
     property string ink: "text"
+    // an element step of the theme's typeRamp: its case, tracking and line height
+    property string step: ""
+    onStepChanged: Theme.applyStep(root, step, () => 1.0)
     font.family: Theme.fontFamily
     // titles and names are data: AutoText would render a "<i>" in one, or fetch an <img src>
     textFormat: Text.PlainText
@@ -15,7 +18,16 @@ Text {
     readonly property bool styled: Theme.layered(inkRole)
     readonly property bool twin: adaptive || styled || inkRole.blend.length > 0
     readonly property var effect: inkRole.effect
-    readonly property bool haloOn: effect !== null && effect.kind !== "off"
+    readonly property bool haloOn: effect !== null && effect.kind !== "off" && effect.kind !== "underline"
+    // `underline`: a line under the words, the Text's own; no halo. The font is written
+    // only when an underline comes or goes, so a site's own underline stays its own
+    property bool lined: false
+    onEffectChanged: {
+        const u = effect !== null && effect.kind === "underline"
+        if (u === lined) return
+        lined = u
+        font.underline = u
+    }
     property bool keepTwin: false   // built while hidden: for a label that fades into view (see ScrollText)
     // what an adaptive ink reads; a reader in another window inverts instead
     property Item backdrop: Theme.backdrop
@@ -39,9 +51,9 @@ Text {
     // Nothing is built for a hidden label (`visible` reads through the parent chain).
     // The plain Text is transparent whenever there is a twin, so a label coming back
     // into view never flashes its plain colour.
-    // Built while wanted (the change handlers also run on the first evaluation), beneath
-    // the caller's children by z: the halo -1, the twin -0.5 (this Text paints nothing
-    // while there is a twin).
+    // Built while wanted (the change handlers also run on the first evaluation): the halo
+    // beneath this Text's paint (z -1), the twin over it (z 0), as a caller's colour
+    // override (PushButton's labelColor) still paints the plain Text.
     property Item halo: null
     property Item twinPart: null
     readonly property bool haloWanted: haloOn && (visible || keepTwin)
@@ -62,7 +74,7 @@ Text {
     }
     onTwinWantedChanged: {
         if (twinWanted && !twinPart) {
-            const t = Parts.make("InkTwin.qml", root, { host: root, z: -0.5 })
+            const t = Parts.make("InkTwin.qml", root, { host: root, z: 0 })
             if (!t) return
             t.anchors.fill = root
             twinPart = t

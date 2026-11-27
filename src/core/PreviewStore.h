@@ -67,8 +67,8 @@ public:
     // until its replacement is written
     Q_INVOKABLE void invalidate(const QString& themeId);
     // a key's image at `size` pixels (its own when invalid), decoded and
-    // scaled once and held: Qt keeps 2 MB of unreferenced pixmaps, about five
-    // tiles, so a scrolled grid decoded each 2.2 times
+    // scaled once and held: Qt keeps only 2 MB of unreferenced pixmaps, about
+    // five tiles
     QImage image(const QString& key, const QSize& size = {});
     // the decoded image if it is held now, without reading the file
     QImage held(const QString& key, const QSize& size = {});

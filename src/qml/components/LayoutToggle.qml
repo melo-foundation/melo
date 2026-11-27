@@ -1,10 +1,10 @@
 import QtQuick
 import ".."
 
-// Three 26x26 buttons (list / grid / compact).
+// Three 26x26 buttons (list / grid / compact), or their words.
 Row {
     id: toggle
-    spacing: Theme.gap(Theme.buttonGap)
+    spacing: Theme.stripGap(Theme.gap(Theme.buttonGap), "iconFace")
 
     property string layout: "list"
     signal changed_(string mode)
@@ -22,19 +22,35 @@ Row {
         // The active button is already a face, so only the other two take a
         // frame; a frame under the active role would draw twice.
         readonly property bool framed: Theme.toolButtons === "button" && !lt.active
-        // its face's square when it has one, so buttonGap is the whole gap
-        width: lt.framed || lt.active ? Theme.iconBtn : Theme.ctl(26); height: width
-        radius: Theme.radiusMd
-        role: lt.active || lt.framed ? Theme.faceOf("icon", ma.containsMouse, ma.pressed, lt.active)
+        readonly property bool words: Theme.toolButtons === "text"
+        // its face's square when it has one, so buttonGap is the whole gap; a word, its word
+        width: lt.words ? (word.item ? (word.item as TextKey).implicitWidth : 0) : lt.framed || lt.active ? Theme.iconBtn : Theme.ctl(26)
+        height: lt.words ? Theme.ctl(26) : width
+        radius: (Theme.radii.iconButton < 0 ? height / 2 : Theme.radii.iconButton)
+        role: lt.words ? ""
+             : lt.active || lt.framed ? Theme.faceOf("icon", ma.containsMouse, ma.pressed, lt.active)
              : ma.containsMouse ? "hover" : ""
         borderWidth: lt.framed ? 1 : 0
         borderRole: ma.containsMouse && !lt.active ? "borderStrong" : "border"
         Icon {
+            visible: !lt.words
             anchors.centerIn: parent
             anchors.horizontalCenterOffset: Theme.pressShift(ma.pressed)
             anchors.verticalCenterOffset: Theme.pressShift(ma.pressed)
             name: parent.glyph; size: Theme.glyph(14)
             ink: lt.active ? "textOnActive" : Theme.btnInk(ma.containsMouse ? "text" : "textDim", lt.framed)
+        }
+        Loader {
+            id: word
+            active: lt.words
+            anchors.centerIn: parent
+            sourceComponent: TextKey {
+                word: lt.mode === "list" ? qsTr("list") : lt.mode === "grid" ? qsTr("grid") : qsTr("compact")
+                ink: lt.active ? "highlight" : ma.containsMouse ? "textSoft" : "textDim"
+                active: lt.active
+                bracket: Theme.toggles === "bracket"
+                pressed: ma.pressed
+            }
         }
         MouseArea { id: ma; anchors.fill: parent; hoverEnabled: true
                     onClicked: toggle.changed_(parent.mode) }

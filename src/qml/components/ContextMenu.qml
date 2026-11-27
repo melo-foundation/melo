@@ -20,8 +20,8 @@ Item {
 
     property alias actions: menuRepeater.model
     // test hooks: menu position in host-window coordinates
-    readonly property real menuX: pop.x - (menuLayer.Window.window ? menuLayer.Window.window.x : 0)
-    readonly property real menuY: pop.y - (menuLayer.Window.window ? menuLayer.Window.window.y : 0)
+    readonly property real menuX: pop.x + room - (menuLayer.Window.window ? menuLayer.Window.window.x : 0)
+    readonly property real menuY: pop.y + room - (menuLayer.Window.window ? menuLayer.Window.window.y : 0)
     readonly property Item menuItem: menuBox   // tests click the popup directly
 
     // `hostWin` is the window the coordinates belong to. It is the layer's own
@@ -29,13 +29,15 @@ Item {
     // toplevel, and its coordinates against the main window would put the menu
     // a whole window away from the cursor.
     property var hostWin: null
-    // the menu inset, as a dropdown's
-    function pad(side) { return Theme.inset("menu", side) }
+    // the menu inset, as a dropdown's: never negative
+    function pad(side) { return Math.max(0, Theme.inset("menu", side)) }
+    // the window past the face on every side, for menu::shadow
+    readonly property int room: Theme.popupRoom("menu", menuBox)
     property Item owner: null   // the head that opened it, if one did
     // (host, x, y) -> one more row for the end of every menu, or null
     property var extraAct: null
     function menuItemCount() { return menuRepeater.count }
-    readonly property real rowH: Theme.sp(28)
+    readonly property real rowH: Theme.menuRow(28)
     function ruleH(a) { return a.rule === true ? Theme.gap(5) : 0 }
     // the height from the list: a Column's is 0 until its next polish, after the window is shown
     readonly property real listH: {
@@ -51,7 +53,7 @@ Item {
         for (const a of actionList) {
             tm.text = a.label
             let k = 0
-            if (a.keys) { tm.text = a.keys; k = tm.advanceWidth + Theme.gap(16); tm.text = a.label }
+            if (a.keys) { km.text = a.keys; k = km.advanceWidth + Theme.gap(16) }
             // a submenu row gives up its right end to the chevron, a checked one to the tick, a bound one to its keys
             w = Math.max(w, tm.advanceWidth + chrome + k + (a.sub === true || a.check === true ? 10 : 0))
         }
@@ -70,7 +72,7 @@ Item {
         owner = owner_ === undefined ? null : owner_
         menuLayer.hostWin = host
         menuRepeater.model = actionList
-        pop.width = fitWidth(actionList)
+        pop.width = fitWidth(actionList) + 2 * room
         pop.transientParent = host
         // host-window content coords -> global (Wayland reports the host at
         // 0,0, so this is a no-op there; X11 adds the real position)
@@ -85,9 +87,9 @@ Item {
     // the pointer, kept on screen: a menu that does not fit opens to its left or above it
     function place() {
         const p = ScreenFit.fit(typeof WindowCtl !== "undefined" ? WindowCtl : null, menuLayer.hostWin,
-                                atX, atY, pop.width, pop.height, atX, atY)
-        pop.x = p.x
-        pop.y = p.y
+                                atX, atY, pop.width - 2 * room, pop.height - 2 * room, atX, atY)
+        pop.x = p.x - room
+        pop.y = p.y - room
     }
     signal subClosed()
     function close() {
@@ -121,6 +123,14 @@ Item {
 
     TextMetrics {
         id: tm
+        // measured as the entries draw: a theme's label step sizes and weights them
+        font.pixelSize: Theme.fs(12, "label")
+        font.family: Theme.fontFamily
+        font.weight: Theme.fw(Font.Normal, "label@12")
+    }
+    // the keys column draws in the plain type
+    TextMetrics {
+        id: km
         font.pixelSize: Theme.fs(12)
         font.family: Theme.fontFamily
     }
@@ -160,21 +170,31 @@ Item {
         // clip or lose the glass; it follows the size.
         function applyGlass() {
             if (!pop.visible) return
-            WindowCtl.setBlurRadius(Theme.radiusMd)
+            WindowCtl.setBlurRadius((Theme.radii.menu < 0 ? menuBox.height / 2 : Theme.radii.menu))
+            // one send: input, blur and contrast on the face while there is room for a shadow
+            if (menuLayer.room > 0 || roomSet) {
+                WindowCtl.setShadowRoom(pop, menuLayer.room, Theme.menuBlur, Theme.glassContrast, Theme.glassSaturation)
+                roomSet = menuLayer.room > 0
+                return
+            }
             WindowCtl.setBlurBehind(pop, Theme.menuBlur)
             WindowCtl.setBackgroundContrast(pop, Theme.menuBlur, Theme.glassContrast, Theme.glassSaturation)
         }
+        property bool roomSet: false
         onVisibleChanged: applyGlass()
         onWidthChanged: applyGlass()
         onHeightChanged: { if (visible) menuLayer.place(); applyGlass() }
         width: 200
-        height: Math.max(1, menuLayer.listH + menuLayer.pad("top") + menuLayer.pad("bottom"))
+        height: Math.max(1, menuLayer.listH + menuLayer.pad("top") + menuLayer.pad("bottom")) + 2 * menuLayer.room
 
         Surface {
             id: menuBox
+            readonly property string themeElement: "menu"
             anchors.fill: parent
+            anchors.margins: menuLayer.room
+            readonly property string shadow: menuLayer.room > 0 ? "menu" : ""
             HoverHandler { id: menuHover }
-            radius: Theme.radiusMd
+            radius: (Theme.radii.menu < 0 ? height / 2 : Theme.radii.menu)
             role: "menu"   // theme's context menu opacity
             borderWidth: 1
             borderRole: "border"
@@ -229,8 +249,11 @@ Item {
                             y: itemRow.ruleH
                             width: parent.width
                             height: menuLayer.rowH
-                            radius: Theme.radiusSm
-                            role: itemMa.containsMouse ? "hover" : ""
+                            radius: (Theme.radii.menuItem < 0 ? height / 2 : Theme.radii.menuItem)
+                            role: itemMa.containsMouse ? (itemMa.pressed ? "hoverPress" : "hover") : ""
+                            borderWidth: Theme.stateEdges ? 1 : 0
+                            borderRole: Theme.stateEdges ? Theme.stateEdgeOf(role, itemFrame) : ""
+                            borderKept: Theme.stateEdgeFill && Theme.stateFillOf(itemFrame).length > 0
                             InkText {
                                 anchors.verticalCenter: parent.verticalCenter
                                 anchors.left: parent.left
@@ -241,7 +264,7 @@ Item {
                                 elide: Text.ElideRight
                                 text: modelData.label
                                 ink: itemMa.containsMouse ? "textOnHover" : "text"
-                                font { pixelSize: Theme.fs(12); family: Theme.fontFamily }
+                                step: Theme.typeOn ? "label@12" : ""; font { pixelSize: Theme.fs(12, "label"); family: Theme.fontFamily; weight: Theme.fw(Font.Normal, "label@12") }
                             }
                             InkText {
                                 id: keysText

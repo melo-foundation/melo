@@ -19,6 +19,8 @@ Column {
     width: parent ? parent.width : 300
     property real controlWidth: Theme.sp(170)
     property var menu: null
+    // the settings row's face: its margins from each row's edge, null for none
+    property var card: null
     function put(l, c, h, mode) {
         look.stop()
         const m = mode === undefined ? tsr.mode : mode
@@ -56,6 +58,7 @@ Column {
         label: "Lightness"
         value: (lS.live >= 0 ? "+" : "") + lS.live.toFixed(2)
         controlWidth: tsr.controlWidth
+        card: tsr.card
         MSlider { id: lS; anchors.fill: parent; from: -0.5; to: 0.5; step: 0.01; value: tsr.l
                   onLiveChanged: if (dragging) tsr.preview(live, tsr.c, tsr.h)
                   onCommitted: (x) => tsr.put(x, tsr.c, tsr.h) }
@@ -65,6 +68,7 @@ Column {
         label: "Saturation"
         value: "×" + cS.live.toFixed(2)
         controlWidth: tsr.controlWidth
+        card: tsr.card
         MSlider { id: cS; anchors.fill: parent; from: 0; to: 3; step: 0.02; value: tsr.c
                   onLiveChanged: if (dragging) tsr.preview(tsr.l, live, tsr.h)
                   onCommitted: (x) => tsr.put(tsr.l, x, tsr.h) }
@@ -74,6 +78,7 @@ Column {
         label: "Hue"
         value: tsr.mode === "set" ? Math.round(hS.live) + "°" : (hS.live >= 0 ? "+" : "") + Math.round(hS.live) + "°"
         controlWidth: tsr.controlWidth + Theme.sp(62)
+        card: tsr.card
         Row {
             anchors.fill: parent
             spacing: Theme.gap(4)

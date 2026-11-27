@@ -20,6 +20,11 @@ Item {
     readonly property string themeScope: (host.surface && host.surface.scope ? host.surface.scope : "bar") + "." + (doc.id || type)
     readonly property string themeLabel: Keys.cellLabel(doc, typeof BarButtons !== "undefined" ? BarButtons : null)
     readonly property string type: doc.type || "spacer"
+    // a key or melo's own button can show its word (`show: word`); a plugin's keeps its icon
+    function wordy() {
+        return type === "prev" || type === "play" || type === "playdisc" || type === "next"
+            || (type === "button" && !String(doc.id || "").startsWith("plugin:"))
+    }
     // a document length in px, at the bar's scale
     function scaled(px) { return host && typeof host.scaled === "function" ? host.scaled(px) : Theme.bar(px) }
     // its own width and height, as the surface scales a box of its type
@@ -54,7 +59,9 @@ Item {
         id: content
         anchors.fill: parent
         asynchronous: true
-        sourceComponent: leaf.type === "thumb" ? thumbC : leaf.type === "title" ? titleC : leaf.type === "artist" ? artistC
+        sourceComponent: leaf.doc.show === "word" && leaf.wordy() ? wordC
+                       : leaf.doc.show === "word" && leaf.type === "volume" ? volumeWordC
+                       : leaf.type === "thumb" ? thumbC : leaf.type === "title" ? titleC : leaf.type === "artist" ? artistC
                        : leaf.type === "prev" || leaf.type === "play" || leaf.type === "playdisc" || leaf.type === "next" ? transportC
                        : leaf.type === "scrub" ? scrubC
                        : leaf.type === "elapsed" || leaf.type === "total" || leaf.type === "countdown" || leaf.type === "time" ? timesC
@@ -71,4 +78,6 @@ Item {
     Component { id: buttonC;    ButtonCell    { host: leaf } }
     Component { id: volumeC;    VolumeCell    { host: leaf } }
     Component { id: spacerC;    SpacerCell    { host: leaf } }
+    Component { id: wordC;      WordCell      { host: leaf } }
+    Component { id: volumeWordC; VolumeWordCell { host: leaf } }
 }

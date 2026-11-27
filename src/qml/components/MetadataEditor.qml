@@ -243,7 +243,7 @@ MeloWindow {
                 width: parent.width
                 spacing: Theme.gap(10)
                 Surface {
-                    width: Theme.ctl(56); height: Theme.ctl(56); radius: Theme.radiusMd
+                    width: Theme.ctl(56); height: Theme.ctl(56); radius: Theme.radii.medium
                     role: "button"
                     clip: true
                     Image {
@@ -285,7 +285,7 @@ MeloWindow {
                 visible: editor.suggestion !== null
                 width: parent.width
                 height: sugRow.implicitHeight + 12
-                radius: Theme.radiusMd
+                radius: Theme.radii.medium
                 role: "panel"
                 Row {
                     id: sugRow
@@ -329,15 +329,13 @@ MeloWindow {
                     ink: "textDim"
                     font { pixelSize: Theme.fs(11); family: Theme.fontFamily }
                 }
-                Surface {
+                InputField {
+                    textInput: input
                     anchors.left: lbl.right; anchors.leftMargin: Theme.gap(6)
                     anchors.right: parent.right
                     height: 24
                     anchors.verticalCenter: parent.verticalCenter
-                    radius: Theme.radiusMd
-                    role: input.activeFocus ? "inputFocus" : "input"
-                    borderWidth: 1
-                    borderRole: input.activeFocus ? "borderStrong" : "border"
+                    radius: Theme.radii.medium
                     TextInput {
                         id: input
                         anchors.fill: parent

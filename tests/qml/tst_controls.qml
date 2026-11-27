@@ -28,7 +28,7 @@ Item {
 
         function cleanup() {
             for (const k of ["sliderTrackHeight", "sliderKnobSize", "sliderKnobShape", "sliderTrackShape", "sliderKnobInset", "scrollbars", "scrubberShape", "scrubberHover", "scrubberKnobSize", "scrubberKnobShape", "scrubberKnobInset",
-                             "toggleWidth", "toggleHeight", "toggleKnobShape", "toggleStyle", "checkboxRadius", "checkboxBorder", "checkWeight",
+                             "toggleWidth", "toggleHeight", "toggleTrackHeight", "toggleKnobSize", "toggleKnobShape", "toggleStyle", "checkboxRadius", "checkboxBorder", "checkWeight",
                              "controlScale", "buttonPress"]) delete Theme.ts[k]
             Theme.tsChanged(); wait(20)
         }
@@ -87,6 +87,91 @@ Item {
             compare(part(sld, "sliderTrack").radius, 0)
             compare(part(sld, "sliderFill").radius, 0)
             compare(part(sld, "sliderKnob").radius, 6, "the knob keeps its own shape")
+        }
+
+        // F10: a track thinner than its knob, centred on it (Breeze: 18 over 12)
+        function test_the_toggle_track_and_knob_take_their_own_sizes() {
+            set("toggleTrackHeight", 12); set("toggleKnobSize", 18)
+            compare(tog.width, 36); compare(tog.height, 12)
+            compare(tog.radius, 6)
+            const knob = part(tog, "toggleKnob")
+            compare(knob.width, 18); compare(knob.height, 18)
+            compare(knob.y, -3, "centred on the track")
+            tryCompare(knob, "x", 0)
+            tog.checked = true
+            tryCompare(knob, "x", 36 - 18)
+            tog.checked = false
+            tryCompare(knob, "x", 0)
+            const hit = tog.children.find(c => c.hasOwnProperty("containsMouse"))
+            verify(hit.height >= 18, "the whole knob takes the click")
+            set("controlScale", 2)
+            compare(tog.height, 24); compare(knob.width, 36)
+            unset("controlScale"); set("toggleKnobSize", 40)
+            compare(knob.width, 36, "no wider than the track")
+            tog.checked = true
+            tryCompare(knob, "x", 0)
+            verify(knob.x + knob.width <= tog.width)
+            tog.checked = false
+        }
+        function test_the_knob_alone_takes_its_size() {
+            set("toggleKnobSize", 10)
+            compare(tog.height, 20)
+            const knob = part(tog, "toggleKnob")
+            compare(knob.width, 10)
+            compare(knob.y, 5)
+            tryCompare(knob, "x", 5)
+            unset("toggleKnobSize"); set("toggleTrackHeight", 14)
+            compare(tog.height, 14)
+            compare(knob.width, 16, "the knob stays toggleHeight less 4")
+            compare(knob.y, -1)
+        }
+        function test_a_checkbox_keeps_its_box() {
+            set("toggleTrackHeight", 12); set("toggleKnobSize", 18); set("toggleStyle", "checkbox")
+            compare(tog.width, 20); compare(tog.height, 20)
+        }
+        // the knob's on and off faces follow toggleKnob until set
+        function test_the_knob_has_an_on_and_an_off_face() {
+            const knob = part(tog, "toggleKnob")
+            const before = Object.assign({}, Theme.p)
+            Theme.p.toggleKnob = "#808080"; Theme.pChanged(); wait(20)
+            compare(knob.color, Qt.color("#808080"))
+            tog.checked = true; wait(20)
+            compare(knob.color, Qt.color("#808080"))
+            Theme.p.toggleKnobOn = "#00ff00"; Theme.pChanged(); wait(20)
+            compare(knob.color, Qt.color("#00ff00"))
+            tog.checked = false; wait(20)
+            compare(knob.color, Qt.color("#808080"))
+            Theme.p.toggleKnobOff = "#0000ff"; Theme.pChanged(); wait(20)
+            compare(knob.color, Qt.color("#0000ff"))
+            for (const k in Theme.p) delete Theme.p[k]
+            Object.assign(Theme.p, before); Theme.pChanged(); wait(20)
+        }
+        // each part's own ::edge rings it; none is built while unset
+        function test_toggle_and_slider_parts_take_their_own_edges() {
+            const track = part(sld, "sliderTrack"), fill = part(sld, "sliderFill"), knob = part(sld, "sliderKnob")
+            for (const s of [tog, track, knob]) { compare(s.borderWidth, 0); compare(s.borderRole, "") }
+            compare(fill.face.borderWidth, 0)
+            const before = Object.assign({}, Theme.p)
+            Theme.p["@parts"] = true
+            Theme.p["toggleOff::edge"] = "#ff0000"
+            Theme.p["sliderTrack::edge"] = "#00ff00"
+            Theme.p["sliderKnob::edge"] = "#0000ff"
+            Theme.pChanged(); wait(20)
+            compare(tog.borderRole, "toggleOff::edge"); compare(tog.borderWidth, 1)
+            compare(tog.borderColor, Qt.color("#ff0000"))
+            tog.checked = true; wait(20)
+            compare(tog.borderWidth, 0, "toggleOn has none of its own")
+            Theme.p["toggleOn::edge"] = "#ffff00"; Theme.pChanged(); wait(20)
+            compare(tog.borderRole, "toggleOn::edge"); compare(tog.borderWidth, 1)
+            tog.checked = false; wait(20)
+            compare(track.borderRole, "sliderTrack::edge"); compare(track.borderWidth, 1)
+            compare(fill.face.borderRole, "sliderTrack::edge", "the fill wears the track's edge")
+            compare(fill.face.borderWidth, 1)
+            compare(knob.borderRole, "sliderKnob::edge"); compare(knob.borderWidth, 1)
+            compare(knob.borderColor, Qt.color("#0000ff"))
+            for (const k in Theme.p) delete Theme.p[k]
+            Object.assign(Theme.p, before); Theme.pChanged(); wait(20)
+            compare(tog.borderWidth, 0); compare(track.borderWidth, 0); compare(knob.borderWidth, 0)
         }
 
         function test_a_scrollbar_can_be_a_slider() {
@@ -175,10 +260,11 @@ Item {
             compare(part(sld, "sliderTrack").role, "sliderTrack")
             compare(part(sld, "sliderFill").role, "sliderFill")
             compare(part(sld, "sliderKnob").role, "sliderKnob")
-            compare(part(tog, "toggleKnob").role, "toggleKnob")
+            compare(part(tog, "toggleKnob").role, "toggleKnobOff")
             compare(tog.role, "toggleOff")
             tog.checked = true; wait(20)
             compare(tog.role, "toggleOn")
+            compare(part(tog, "toggleKnob").role, "toggleKnobOn")
             tog.checked = false; wait(20)
         }
 
@@ -285,14 +371,20 @@ Item {
             compare(tab.role, "tabFaceHover")
             compare(tab.borderRole, "borderStrong")
             tab.active = true
-            // chosen already: the pointer changes neither face nor border
-            compare(tab.role, "tabFaceActive")
+            // chosen already: the pointer changes neither face nor border until a theme sets one
+            compare(tab.role, "tabFaceActiveHover")
+            compare(tab.color, Theme.roleColour("tabFaceActive"))
             compare(tab.borderRole, "border")
             tab.hover = false
             compare(tab.role, "tabFaceActive")
             set("buttonPress", "face")
             tab.pressed = true
-            compare(tab.role, "tabFacePress", "held wins over active")
+            compare(tab.role, "tabFaceActivePress", "held and chosen is its own face")
+            compare(tab.color, Theme.roleColour("tabFacePress"))
+            tab.active = false
+            compare(tab.role, "tabFacePress", "held wins")
+            compare(Theme.faceOf("icon", false, true, true), "iconFaceActivePress", "an icon toggle held and on")
+            compare(Theme.roleColour("iconFaceActivePress"), Theme.roleColour("iconFacePress"))
             tab.pressed = false; tab.active = false
         }
 

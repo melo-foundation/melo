@@ -46,7 +46,7 @@ Item {
     // rebuilt on reuse, each teardown walking the window's connection list once per
     // `Window` attached property in the subtree. Latching: -16% cycles a card.
     Component.onCompleted: { if (latch === 1 || (visible && shown)) everShown = true; latch = 2; recount() }
-    property real radius: Theme.radiusSm   // theme-reactive: rounded/squared corner style
+    property real radius: Theme.radii.small   // theme-reactive: rounded/squared corner style
     property real bottomRadius: radius
     readonly property string style: Theme.skeletonStyle
     readonly property bool sweeping: shimmer && style === "shimmer"

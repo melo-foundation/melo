@@ -17,13 +17,13 @@ Rectangle {
     property int duration: 0            // 0 hides the badge
     property bool loading: false
     property bool tipTitle: false       // full-text popup when the title is cut
-    property bool selected: false       // the playing one: its own face, and no hover over it
+    property bool selected: false       // the playing one: its own face
 
     // callers that track which tile the pointer is on
     readonly property alias hovered: tileMa.containsMouse
     // the video a click plays, if any: its SponsorBlock ranges are asked ahead
     property string videoId: ""
-    // its download, beside the subtitle as Spotify and YouTube Music mark one
+    // while it downloads, the zero-width mark its shimmer follows (downloads.js)
     readonly property string dlPrefix: videoId.length ? Downloads.prefix(videoId) : ""
 
     signal clicked_(real sx, real sy)
@@ -33,7 +33,7 @@ Rectangle {
     // removing a QML binding, so a bound height is written twice per step, each
     // walking the tile's subtree. Anchored callers override it with nothing to fight.
     implicitHeight: GridUi.cellHFor(width + 8)   // cellHFor works from a cell, not a tile
-    radius: Theme.radiusLg
+    radius: (Theme.radii.card < 0 ? height / 2 : Theme.radii.card)
     // the ground is the Surface below; a root cannot change type, so it
     // draws as a child behind everything and this stays transparent
     color: "transparent"
@@ -42,34 +42,29 @@ Rectangle {
         id: ground
         anchors.fill: parent
         z: -1
-        radius: Theme.radiusLg
-        role: tile.selected ? "cardSelected" : tileMa.containsMouse ? "cardHover" : "card"
-        // an edge only where the theme names one; a state without its own keeps the card's
-        readonly property string edge: Theme.edgeKey(role, ground) || Theme.edgeKey("card", ground)
+        radius: tile.radius
+        role: tile.selected ? (tileMa.containsMouse ? "cardSelectedHover" : "cardSelected")
+            : tileMa.containsMouse ? (tileMa.pressed ? "cardPress" : "cardHover") : "card"
+        // card::shadow, beside the tile: its clip would cut it off
+        readonly property string shadow: "card"
     }
-    // the picture's own frame, built only where the theme sets cardArt::edge
+    // an edge only where the theme names one; a state without its own keeps the card's
+    readonly property string edge: (frames & 3) === 0 ? ""
+        : Theme.edgeKey(ground.role, ground) || Theme.edgeKey("card", ground)
+    // the card's and its picture's ::edge over every state, card + 4 x picture (Theme.edgeKind):
+    // one value over all states: a hover restyles what is built
+    readonly property int frames: Theme.partsOn ? Theme.edgeKind(Theme.cardFaces, ground)
+                                                  + 4 * Theme.edgeKind(Theme.cardArtFaces, ground) : 0
+    property int framesBuilt: 0
+    onFramesChanged: framesBuilt = Attach.frames(tile, framesBuilt, frames)
+    // the picture's box, for its frame
     readonly property Item artBox: thumb
-    readonly property bool artFramed: Theme.partsOn && Theme.edgeKey("cardArt", ground).length > 0
-    onArtFramedChanged: Attach.sync(tile, artFramed, "CardArtEdge.qml", "cardArtEdge")
     Component.onCompleted: {
-        if (artFramed) Attach.sync(tile, true, "CardArtEdge.qml", "cardArtEdge")
+        if (frames) framesBuilt = Attach.frames(tile, framesBuilt, frames)
         if (dlPrefix.length) Dl.pulse(tile, dlPrefix)
     }
     // a download under way: the loading pulse behind its line, built only then
     onDlPrefixChanged: Dl.pulse(tile, dlPrefix)
-    // the edge over the picture, which reaches the card's own edge
-    Loader {
-        anchors.fill: parent
-        z: 2
-        active: ground.edge.length > 0
-        sourceComponent: Surface {
-            objectName: "cardEdge"
-            radius: Theme.radiusLg
-            borderRole: ground.edge
-            borderWidth: 1
-        }
-    }
-
     // Insets, in design units at the tile's scale: how far the picture and
     // the text sit in from the card's own edge, so a bevel there stays
     // visible. 0 is the edge.
@@ -90,8 +85,8 @@ Rectangle {
         y: tile.inArtT * tile.unit
         width: parent.width - x - tile.inArtR * tile.unit
         height: GridUi.dev(width * 9 / 16)
-        radius: Theme.cardArtCorners === "square" ? 0 : Theme.cardArtCorners === "round" ? Theme.radiusLg
-              : tile.inArtL > 0 ? Theme.radiusSm : Theme.radiusLg
+        radius: Theme.cardArtCorners === "square" ? 0 : Theme.cardArtCorners === "round" ? tile.radius
+              : tile.inArtL > 0 ? Theme.radii.small : tile.radius
         bottomRadius: tile.inArtL > 0 ? radius : 0
         shimmer: tile.loading
         // the picture covers the container once it is there, so the skeleton's
@@ -122,11 +117,14 @@ Rectangle {
             Behavior on opacity { NumberAnimation { duration: 150 } }
         }
         Rectangle {   // duration badge
+            objectName: "durationBadge"
             visible: tile.duration > 0 && !tile.loading
-            anchors.right: parent.right; anchors.bottom: parent.bottom
+            anchors.right: Theme.badgeLeft ? undefined : parent.right
+            anchors.left: Theme.badgeLeft ? parent.left : undefined
+            anchors.bottom: parent.bottom
             anchors.margins: Theme.gap(4)
             width: durText.implicitWidth + 8; height: 16
-            radius: 2; color: Theme.badge
+            radius: (Theme.radii.badge < 0 ? height / 2 : Theme.radii.badge); color: Theme.badge
             Text {
                 id: durText
                 anchors.centerIn: parent
@@ -181,8 +179,9 @@ Rectangle {
                 morph: false
                 placeholderWidth: 108 * textBlock.live
                 barHeight: 9 * textBlock.live; barOffset: -1 * textBlock.live
-                font { pixelSize: Math.round(Theme.fs(10) * textBlock.live)
-                       weight: Theme.weightMedium; family: Theme.fontFamily }
+                step: Theme.typeOn ? "cardTitle@10" : ""
+                font { pixelSize: Math.round(Theme.fs(10, "cardTitle") * textBlock.live)
+                       weight: Theme.fw(Theme.weightMedium, "cardTitle@10"); family: Theme.fontFamily }
             }
             SkeletonText {
                 width: parent.width
@@ -193,7 +192,8 @@ Rectangle {
                 morph: false
                 placeholderWidth: 72 * textBlock.live
                 barHeight: 8 * textBlock.live
-                font { pixelSize: Math.round(Theme.fs(9) * textBlock.live)
+                step: Theme.typeOn ? "cardMeta@9" : ""
+                font { pixelSize: Math.round(Theme.fs(9, "cardMeta") * textBlock.live)
                        family: Theme.fontFamily }
             }
         }

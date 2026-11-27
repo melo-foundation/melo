@@ -397,7 +397,7 @@ HostedView {
             anchors.verticalCenter: parent.verticalCenter
             text: view.playlistTitle
             ink: "text"
-            font { pixelSize: Theme.fs(14); weight: Theme.weightBold; family: Theme.fontFamily }
+            step: Theme.typeOn ? "heading@14" : ""; font { pixelSize: Theme.fs(14, "heading"); weight: Theme.fw(Theme.weightBold, "heading@14"); family: Theme.fontFamily }
         }
         InkText {
             id: subText
@@ -423,6 +423,7 @@ HostedView {
             PushButton { visible: (view.accountEntry || !view.inLibrary && !view.albumList && !view.feed)
                                   && !view.loading && plModel.count > 0
                          readonly property string themeScope: "playlist.save"
+                         intent: "pageAction"
                          label: view.accountEntry ? "Copy to melo" : "Save"
                          onClicked: view.accountEntry ? view.copyToMelo(false) : view.saveToLibrary(false) }
             PushButton { visible: (view.accountEntry || !view.inLibrary && !view.albumList && !view.feed)
@@ -526,10 +527,13 @@ HostedView {
                                            && PlayerState.currentTrack.id === model.vid
             width: Math.max(0, list.width - Theme.mainScrollGutter)
             height: Theme.sp(list.compact ? 26 : GridUi.rowH(width))
-            radius: Theme.radiusMd
+            radius: (Theme.radii.row < 0 ? height / 2 : Theme.radii.row)
             readonly property string themeElement: "listRow"
             readonly property string themeScope: "row"
-            role: active ? "selected" : ma.containsMouse ? "hover" : ""
+            role: active ? (ma.containsMouse ? "selectedHover" : "selected") : ma.containsMouse ? (ma.pressed ? "hoverPress" : "hover") : ""
+            borderWidth: Theme.stateEdges ? 1 : 0
+            borderRole: Theme.stateEdges ? Theme.stateEdgeOf(role, row) : ""
+            borderKept: Theme.stateEdgeFill && Theme.stateFillOf(row).length > 0
             readonly property bool faced: Theme.rowFaced
             onFacedChanged: Attach.sync(row, faced, "RowFace.qml", "rowFace")
             Component.onCompleted: Attach.sync(row, faced, "RowFace.qml", "rowFace")
@@ -557,7 +561,7 @@ HostedView {
                 Skeleton {
                     visible: !list.compact
                     width: GridUi.rowThumbW(parent.width)
-                    height: Math.round(width * 9 / 16); radius: Theme.radiusSm
+                    height: Math.round(width * 9 / 16); radius: Theme.radii.small
                     anchors.verticalCenter: parent.verticalCenter
                     shimmer: row.model.placeholder === true
                     Image { anchors.fill: parent
@@ -580,7 +584,7 @@ HostedView {
                                    hoverSource: ma
                                    loading: row.model.placeholder === true
                                    placeholderWidth: Theme.sp(180 + ((row.index * 53) % 260)); barHeight: 13
-                                   font { pixelSize: Theme.fs(13); weight: Theme.weightMedium; family: Theme.fontFamily } }
+                                   step: Theme.typeOn ? "rowTitle@13" : ""; font { pixelSize: Theme.fs(13, "rowTitle"); weight: Theme.rowWeight(row.active, Theme.weightMedium, "rowTitle@13"); family: Theme.fontFamily } }
                     SkeletonText { id: pMeta; width: parent.width
                                    onTextChanged: function() { Dl.pulse(row, pMeta.text) }
                                    Component.onCompleted: if (text.charAt(0) === "\u2060") Dl.pulse(row, text)
@@ -592,7 +596,7 @@ HostedView {
                                    hoverSource: ma
                                    loading: row.model.placeholder === true
                                    placeholderWidth: Theme.sp(160 + ((row.index * 29) % 60)); barHeight: 11
-                                   font { pixelSize: Theme.fs(11); family: Theme.fontFamily } }
+                                   step: Theme.typeOn ? "rowMeta@11" : ""; font { pixelSize: Theme.fs(11, "rowMeta"); family: Theme.fontFamily } }
                 }
                 SkeletonValue {   // duration: morphs like the title/channel bars
                     id: plDur
@@ -604,7 +608,7 @@ HostedView {
                     loading: row.model.placeholder === true
                     placeholderWidth: 30; barHeight: 11
                     color: Theme.inkColour(Theme.selInk("textSoft", row.active))
-                    font { pixelSize: Theme.fs(11); family: Theme.fontFamily }
+                    font { pixelSize: Theme.fs(11); family: Theme.fontFamily; features: Theme.figures }
                 }
 
                 SkeletonText {
@@ -620,7 +624,7 @@ HostedView {
                     // morph measures (one tick after the flip) — safe to morph,
                     // same as HomeView's hcTitle
                     placeholderWidth: Theme.sp(170 + ((row.index * 37) % 200)); barHeight: 13
-                    font { pixelSize: Theme.fs(13); weight: Theme.weightMedium; family: Theme.fontFamily }
+                    step: Theme.typeOn ? "rowTitle@13" : ""; font { pixelSize: Theme.fs(13, "rowTitle"); weight: Theme.rowWeight(row.active, Theme.weightMedium, "rowTitle@13"); family: Theme.fontFamily }
                 }
                 SkeletonText {
                     id: pcMeta
@@ -639,7 +643,7 @@ HostedView {
                     // varied like hcMeta: a constant width made every row's
                     // title resolve to the same size in lockstep
                     placeholderWidth: Theme.sp(70 + ((row.index * 29) % 60)); barHeight: 11
-                    font { pixelSize: Theme.fs(11); family: Theme.fontFamily }
+                    step: Theme.typeOn ? "rowMeta@11" : ""; font { pixelSize: Theme.fs(11, "rowMeta"); family: Theme.fontFamily }
                 }
             }
 
@@ -760,8 +764,8 @@ HostedView {
                 videoId: cell.model.vid || ""
                 selected: PlayerState.hasTrack && PlayerState.currentTrack.id === cell.model.vid
                 anchors.fill: parent
-                anchors.leftMargin: Theme.gap(4); anchors.rightMargin: Theme.gap(4)
-                anchors.bottomMargin: Theme.gap(8)
+                anchors.leftMargin: Theme.cardPadL; anchors.rightMargin: Theme.cardPadR
+                anchors.bottomMargin: Theme.cardPadB
                 // The floor's leftover pixels, one per column in the gap (GridUi.slackX). A
                 // Translate, not margins: margins relaid the tile every drag step (120 frames over
                 // 33ms became 440); a transform only changes the node's matrix.

@@ -6,6 +6,7 @@ import "../.."
 // or one block when the source had no timings.
 Item {
     id: root
+    readonly property string themeElement: "lyrics"
     property var np
     property int fontSize: 18
     property int align: Text.AlignLeft

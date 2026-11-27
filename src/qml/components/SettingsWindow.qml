@@ -627,21 +627,6 @@ Window {
         WindowCtl.setBlurBehind(win, on)
         WindowCtl.setBackgroundContrast(win, on, Theme.glassContrast, Theme.glassSaturation)
     }
-    // Every family the system can draw, the default first. Sorted, and
-    // de-duplicated: fontconfig reports the same family once per foundry.
-    function fontOptions() {
-        const seen = {}
-        const out = [{ value: "", label: "Red Hat Display", sub: "default" }]
-        const fams = Qt.fontFamilies()
-        for (let i = 0; i < fams.length; i++) {
-            const f = fams[i]
-            if (!f || seen[f] || f.charAt(0) === ".") continue
-            seen[f] = true
-            out.push({ value: f, label: f, sub: "" })
-        }
-        return out
-    }
-
     // a slot with an unsaved arrangement says so: its document is what the
     // bar draws, whatever layout the slot names
     function slotNote(slot) {
@@ -745,7 +730,7 @@ Window {
     }
     function fontFamilies() {
         const seen = {}, out = [{ value: "", label: "Red Hat Display", sub: "default" }]
-        const fams = Qt.fontFamilies()
+        const fams = ThemeBackend.fontFamilies()
         for (let i = 0; i < fams.length; i++) {
             const f = fams[i]
             if (!f || seen[f] || f.charAt(0) === ".") continue
@@ -762,9 +747,12 @@ Window {
         { key: "primaryFace", label: "Primary button" },
         { key: "primaryFaceHover", label: "Primary button hover" },
         { key: "primaryFacePress", label: "Primary button press" },
+        { key: "primaryFaceFocus", label: "Primary button focus" },
         { key: "textOnPrimary", label: "Primary button text" },
         { key: "textOnHover", label: "Text under the pointer" },
         { key: "menuRule", label: "Menu separator" },
+        { key: "divider", label: "Divider" },
+        { key: "headerRule", label: "Header rule" },
         { key: "badge", label: "Duration badge" },
         { key: "badgeInk", label: "Duration badge text" },
         { key: "mark", label: "Mark" },
@@ -777,6 +765,9 @@ Window {
         { key: "graph", label: "Graph" },
         { key: "tabLine", label: "Tab underline" },
         { key: "border", label: "Border" },
+        { key: "inputLine", label: "Text input line" },
+        { key: "inputFocusLine", label: "Text input focus line" },
+        { key: "selection", label: "Selected text" },
         { key: "borderStrong", label: "Border hover" },
         { key: "danger", label: "Danger" },
     ]
@@ -790,10 +781,13 @@ Window {
         { key: "card", label: "Card" },
         { key: "cardSelected", label: "Card selected" },
         { key: "cardHover", label: "Card hover" },
+        { key: "cardPress", label: "Card press" },
+        { key: "cardSelectedHover", label: "Card selected hover" },
         { key: "button", label: "Button" },
         { key: "input", label: "Text input" },
         { key: "row", label: "Row" },
         { key: "rowAlt", label: "Row alternate" },
+        { key: "settingsRow", label: "Settings row" },
         { key: "hover", label: "Hover" },
         { key: "buttonHover", label: "Button hover" },
         { key: "buttonPress", label: "Button press" },
@@ -811,18 +805,27 @@ Window {
         { key: "tabFaceHover", label: "Tab face hover" },
         { key: "tabFacePress", label: "Tab face press" },
         { key: "tabFaceActive", label: "Tab face on" },
+        { key: "tabFaceActiveHover", label: "Tab face on hover" },
+        { key: "tabFaceActivePress", label: "Tab face on press" },
+        { key: "tabFaceFocus", label: "Tab face focus" },
         { key: "roundFace", label: "Round button" },
         { key: "roundFaceHover", label: "Round button hover" },
         { key: "roundFacePress", label: "Round button press" },
         { key: "roundFaceDisabled", label: "Round button disabled" },
+        { key: "roundFaceFocus", label: "Round button focus" },
         { key: "iconFace", label: "Icon toggle" },
         { key: "iconFaceHover", label: "Icon toggle hover" },
         { key: "iconFacePress", label: "Icon toggle press" },
         { key: "iconFaceActive", label: "Icon toggle on" },
+        { key: "iconFaceActiveHover", label: "Icon toggle on hover" },
+        { key: "iconFaceActivePress", label: "Icon toggle on press" },
         { key: "titleButtonBorder", label: "Title bar button edge" },
         { key: "titleButtonBorderHover", label: "Title bar button edge hover" },
         { key: "selected", label: "Selected" },
+        { key: "selectedHover", label: "Selected hover" },
+        { key: "hoverPress", label: "Hover press" },
         { key: "buttonActive", label: "Button active" },
+        { key: "buttonActiveHover", label: "Button active hover" },
         { key: "sliderTrack", label: "Slider track" },
         { key: "sliderFill", label: "Slider fill" },
         { key: "sliderKnob", label: "Slider knob" },
@@ -832,12 +835,15 @@ Window {
         { key: "toggleOff", label: "Toggle off" },
         { key: "toggleOn", label: "Toggle on" },
         { key: "toggleKnob", label: "Toggle knob" },
+        { key: "toggleKnobOn", label: "Toggle knob on" },
+        { key: "toggleKnobOff", label: "Toggle knob off" },
         { key: "checkBox", label: "Checkbox" },
         { key: "checkBoxOn", label: "Checkbox on" },
         { key: "checkBoxHover", label: "Checkbox hover" },
         { key: "checkBoxOnHover", label: "Checkbox on hover" },
         { key: "checkBoxBorder", label: "Checkbox edge" },
         { key: "checkBoxInner", label: "Checkbox inner edge" },
+        { key: "focusRing", label: "Focus ring" },
         { key: "scrollbar", label: "Scrollbar" },
         { key: "scrollbarTrack", label: "Scrollbar track" },
         { key: "scrollbarThumb", label: "Scrollbar thumb" },
@@ -850,6 +856,7 @@ Window {
         { key: "toast", label: "Toast" },
         { key: "tooltip", label: "Tooltip" },
         { key: "skeleton", label: "Loading bars" },
+        { key: "scrim", label: "Scrim" },
     ]
     // And the theme's own: a theme may add a role melo does not know — a
     // deck's screen, a small transport's face — and it is recoloured here
@@ -885,21 +892,6 @@ Window {
     readonly property var blendableKeys: Theme.surfaceRoles.concat(Theme.inkRoles)
     // `opacity` is one object holding every role's number; a slider writes the whole
     // map back with its role changed.
-    // An ink's effect is a sub-object of its entry: a change merges into the stored
-    // effect and writes the entry back; `preview` moves only the resolved palette.
-    function effectOfKey(key) { return Theme.inkRole(key).effect }
-    function effectColourOfKey(key) { return Theme.inkEffectColour(key) }
-    function setInkEffect(key, patch, preview) {
-        const cur = Theme.entryOf(key)   // its own, or the entry it follows
-        const entry = (cur !== null && typeof cur === "object")
-                      ? Object.assign({}, cur)
-                      : ({ colour: cur !== undefined ? String(cur) : Theme[key].toString() })
-        const eff = Object.assign({}, effectOfKey(key))
-        for (const k in patch) eff[k] = patch[k]
-        entry.effect = eff
-        if (preview === true) { ThemeBackend.previewPaletteColor(key, entry); return }
-        ThemeBackend.setPaletteColor(key, entry)
-    }
     function setRoleOpacity(role, v) {
         const o = {}
         const cur = ThemeBackend.authoredSetting("opacity") || ({})
@@ -1003,25 +995,13 @@ Window {
             anchors.leftMargin: Theme.inset("title", "left") + win.cutTitleL - (Theme.borderTitle ? 0 : win.frL)
             text: "Settings"
             ink: "textOnTitle"
-            font { pixelSize: Theme.fs(Theme.titleFontSize); family: Theme.fontFamily; weight: Theme.titleWeight }
+            step: Theme.typeOn ? "windowTitle@" + Theme.titleFontSize : ""
+            font { pixelSize: Theme.fs(Theme.titleFontSize, "windowTitle"); family: Theme.fontFamily; weight: Theme.fw(Theme.titleWeight, "windowTitle@" + Theme.titleFontSize) }
         }
-        Item {
-            readonly property string themeScope: "settings.close"
-            readonly property string themeLabel: "Close"
-            anchors.right: parent.right
+        CloseKey {
+            themeScope: "settings.close"
             anchors.rightMargin: Theme.inset("title", "right") + win.cutTitleR - (Theme.borderTitle ? 0 : win.frR)
-            // on whole pixels, as the main window's buttons are
-            y: Math.round((parent.height - height + Theme.inset("title", "top") - Theme.inset("title", "bottom")) / 2)
-            width: Theme.titleButtons === "button" ? Theme.titleBtn : Theme.ctl(26)
-            height: Theme.titleButtons === "button" && Number(Theme.ts.titleButtonSize) > 0 ? Theme.titleBtn : Theme.ctl(20)
-            IconButton {   // the same close as the main window's: its inks, its frame, its press
-                anchors.centerIn: parent; name: "close"; size: Theme.glyph(13)
-                ink: closeMa.containsMouse ? "closeHover" : "close"
-                face: "close"; framed: Theme.titleButtons === "button"
-                hovered: closeMa.containsMouse; pressed: closeMa.pressed
-                frameWidth: Theme.titleBtn; frameHeight: Theme.titleBtnH }
-            MouseArea { id: closeMa; anchors.fill: parent; hoverEnabled: true
-                        onClicked: win.visible = false }
+            onClicked: win.visible = false
         }
     }
 
@@ -1050,7 +1030,7 @@ Window {
             anchors.topMargin: Theme.inset("pageTabs", "top") + parent.trackPad
             height: parent.tabH
             // segments share a track, every other style takes the page tab gap
-            spacing: Theme.pageTabs === "segment" ? 0 : Theme.gap(Theme.pageTabGap)
+            spacing: Theme.pageTabs === "segment" ? 0 : Theme.stripGap(Theme.gap(Theme.pageTabGap), "tabFace")
             component STab: SelectTab {
                 property string key
                 readonly property string themeScope: "settings.tab." + key
@@ -1072,7 +1052,7 @@ Window {
             STab { key: "plugins"; label: "Plugins" }
         }
         Rectangle { anchors.bottom: parent.bottom; width: parent.width
-                    height: 1; color: Theme.border }
+                    height: 1; color: Theme.divider }
     }
 
     // ---------- content: full-width rows ----------
@@ -1132,6 +1112,7 @@ Window {
                 // "settings.<themeKey>": the row is one element; a row a Repeater builds has none
                 property string themeKey: ""
                 readonly property string themeScope: themeKey.length ? "settings." + themeKey : ""
+                readonly property string themeElement: "settingsRow"
                 property string themeLabel: name
                 property string desc
                 // the row is as tall with no desc as with one, so a desc that comes and goes moves no row
@@ -1156,14 +1137,19 @@ Window {
                     // the hover marker, in the column the label keeps clear, level with the label
                     HoverMark { on: srHover.hovered; anchors.leftMargin: Theme.inset("settings", "left") }
                 }
-                // The hover fill is its own surface, inset from the row's edge
-                // by the theme; the label and the control stay where they are
+                // The row's face (settingsRow, while set) and hover fill are one surface, inset
+                // from the row's edge by the theme; the label and the control stay where they are
                 Surface {
+                    id: srFace
+                    objectName: "settingsRowFace"
                     anchors.fill: parent
                     anchors.leftMargin: Theme.inset("settingsHover", "left"); anchors.rightMargin: Theme.inset("settingsHover", "right")
                     anchors.topMargin: Theme.inset("settingsHover", "top"); anchors.bottomMargin: Theme.inset("settingsHover", "bottom")
-                    radius: (anchors.leftMargin + anchors.topMargin + anchors.rightMargin + anchors.bottomMargin) > 0 ? Theme.radiusMd : 0
-                    role: srHover.hovered ? "hover" : ""
+                    radius: (anchors.leftMargin + anchors.topMargin + anchors.rightMargin + anchors.bottomMargin) > 0
+                            ? (Theme.radii.settingsRow < 0 ? height / 2 : Theme.radii.settingsRow) : 0
+                    role: srHover.hovered ? "hover" : Theme.settingsRowFace ? "settingsRow" : ""
+                    borderRole: Theme.settingsRowEdge ? Theme.edgeKey("settingsRow", srFace) : ""
+                    borderWidth: borderRole.length > 0 ? 1 : 0
                 }
                 // a handler on the row stays hovered while a control in it is
                 HoverHandler { id: srHover }
@@ -1179,7 +1165,7 @@ Window {
                     InkText { id: nameText; width: parent.width
                            elide: Text.ElideRight
                            text: parent.parent.name; ink: "text"
-                           font { pixelSize: Theme.fs(13); family: Theme.fontFamily } }
+                           step: Theme.typeOn ? "settingsLabel@13" : ""; font { pixelSize: Theme.fs(13, "settingsLabel"); family: Theme.fontFamily; weight: Theme.fw(Font.Normal, "settingsLabel@13") } }
                     InkText { id: descText; width: parent.width; text: parent.parent.desc; ink: "textFaint"
                            visible: text.length > 0
                            wrapMode: Text.Wrap
@@ -1219,7 +1205,7 @@ Window {
                 id: rc
                 property string roleName
                 anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
-                width: Theme.ctl(40); height: Theme.btnH; radius: Theme.radiusMd
+                width: Theme.ctl(40); height: Theme.btnH; radius: Theme.radii.medium
                 role: Theme.faceOf("button", rcMa.containsMouse, rcMa.pressed)
                 borderWidth: 1
                 borderRole: rcMa.containsMouse ? "borderStrong" : "border"
@@ -1416,7 +1402,7 @@ Window {
                     }
                     Rectangle {   // key button
                         width: skText.implicitWidth + 20; height: Theme.btnH
-                        radius: Theme.radiusMd
+                        radius: Theme.radii.medium
                         color: srow.recording
                                ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.15)
                                : Theme[Theme.faceOf("button", skMa.containsMouse, skMa.pressed)]
@@ -1443,53 +1429,6 @@ Window {
 
             // the one that undoes something wears the danger ink
             component SBtn: PushButton {}
-
-            // The effect of one ink, as one row: what it is, and the words
-            // with it on them; the editing happens in EffectPicker.
-            component EffectRows: SRow {
-                id: erows
-                property string key
-                readonly property var eff: win.effectOfKey(key)
-                readonly property bool effOn: eff.kind !== "off"
-                name: "Effect"
-                desc: effOn ? eff.kind + " · " + Number(eff.size).toFixed(1) + " · " + Math.round(eff.opacity * 100) + "%" : ""
-                reserve: 120
-                Surface {
-                    anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
-                    width: Theme.ctl(96); height: Theme.ctl(30)
-                    radius: Theme.radiusMd
-                    role: Theme.faceOf("button", epMa.containsMouse, epMa.pressed)
-                    borderWidth: 1
-                    borderRole: epMa.containsMouse ? "borderStrong" : "border"
-                    Text {
-                        id: epSample
-                        anchors.centerIn: parent
-                        anchors.horizontalCenterOffset: Theme.pressShift(epMa.pressed)
-                        anchors.verticalCenterOffset: Theme.pressShift(epMa.pressed)
-                        text: erows.effOn ? "Aa" : "off"
-                        color: erows.effOn ? Theme[erows.key] : Theme[Theme.btnInk("textDim")]
-                        font { pixelSize: Theme.fs(erows.effOn ? 16 : 11); family: Theme.fontFamily; weight: Theme.weightMedium }
-                        Loader {
-                            z: -1
-                            active: erows.effOn
-                            source: "TextHalo.qml"
-                            onLoaded: {
-                                item.label = epSample
-                                item.inside = true
-                                item.effect = Qt.binding(() => erows.eff)
-                                item.colour = Qt.binding(() => win.effectColourOfKey(erows.key))
-                            }
-                        }
-                    }
-                    MouseArea {
-                        id: epMa; anchors.fill: parent; hoverEnabled: true
-                        onClicked: effectPicker.openFor(erows.key,
-                            (e) => win.setInkEffect(erows.key, e),
-                            (e) => win.setInkEffect(erows.key, e, true),
-                            (entry, cb, live) => colorPicker.open(entry, ({ commit: cb, preview: live, adaptive: true })))
-                    }
-                }
-            }
 
             // A background colour, picked with the colour picker rather than
             // typed as hex.
@@ -1529,7 +1468,7 @@ Window {
                     // add
                     Surface {
                         width: Theme.sp(22); height: Theme.sp(22)
-                        radius: Theme.radiusSm
+                        radius: Theme.radii.small
                         role: Theme.faceOf("button", addMa.containsMouse, addMa.pressed)
                         borderWidth: 1
                         borderRole: addMa.containsMouse ? "borderStrong" : "border"
@@ -1557,7 +1496,7 @@ Window {
                             required property string modelData
                             readonly property int at: swList.parts.length - 1 - index
                             width: Theme.sp(22); height: Theme.sp(22)
-                            radius: Theme.radiusSm
+                            radius: Theme.radii.small
                             color: modelData
                             border.color: chipMa.containsMouse ? Theme.accent : Theme.border
                             border.width: chipMa.containsMouse ? 2 : 1
@@ -1579,17 +1518,16 @@ Window {
                 }
             }
 
-            component SInput: Surface {
+            component SInput: InputField {
+                textInput: siField
+                restRole: "button"; focusRole: "button"
                 property alias text: siField.text
                 property string placeholder
                 signal committed(string v)
                 anchors.right: parent.right
                 anchors.verticalCenter: parent.verticalCenter
                 width: Theme.sp(150); height: Theme.sp(24) + Theme.inset("input", "top") + Theme.inset("input", "bottom")
-                radius: Theme.radiusMd
-                role: "button"
-                borderWidth: 1
-                borderRole: siField.activeFocus ? "borderStrong" : "border"
+                radius: Theme.radii.medium
                 TextInput {
                     id: siField
                     anchors.fill: parent
@@ -1607,12 +1545,13 @@ Window {
                     visible: !siField.text.length && !siField.activeFocus
                     text: parent.placeholder
                     ink: "textFaint"
-                    font { pixelSize: Theme.fs(11); family: Theme.fontFamily }
+                    step: Theme.typeOn ? "placeholder@11" : ""
+                    font { pixelSize: Theme.fs(11, "placeholder"); family: Theme.fontFamily; weight: Theme.fw(Font.Normal, "placeholder@11") }
                 }
             }
 
             // a tab's page is built the first time it shows and kept until the window
-            // closes: the five built at once were 6,800 items
+            // closes: the five built at once are 6,800 items
             component PageLoader: Loader {
                 property bool shown: false
                 property bool seen: false
@@ -2366,7 +2305,7 @@ Window {
                     SRow {
                         themeKey: "colourMode"
                         objectName: "presetRow:mode"
-                        visible: presetSec.colours.length > 0
+                        visible: PresetRows.modeShown(presetSec.colours)
                         name: "Mode"
                         reserve: modeSeg.width + Theme.gap(12)
                         ModeSegment {
@@ -2387,7 +2326,7 @@ Window {
                             readonly property var list: PresetRows.listOf(presetSec.colours, kind, ThemeBackend.colourCustoms)
                             readonly property string pick: PresetRows.pickOf(ThemeBackend, kind)
                             objectName: "presetRow:" + (kind || "colours")
-                            visible: list.length > 0
+                            visible: PresetRows.swatchesShown(list)
                             name: rowHead.label
                             desc: PresetRows.shown(list, pick)
                             // a row with a Custom swatch keeps the + cell, so the + moves nothing;
@@ -2439,7 +2378,7 @@ Window {
                         objectName: "presetRow:transparency"
                         readonly property var options: PresetRows.options(presetSec.glass)
                         readonly property bool segments: PresetRows.segmentsFit(presetSec.glass)
-                        visible: presetSec.glass.length > 0
+                        visible: PresetRows.glassShown(presetSec.glass, ThemeBackend.transparencyCustom)
                         name: "Transparency"
                         desc: segments && ThemeBackend.transparencyCustom ? "Custom" : ""
                         descRoom: true
@@ -2647,7 +2586,7 @@ Window {
                         }
                         Rectangle {
                             objectName: "tintSwatch:" + tintRow.modelData.name
-                            width: Theme.ctl(36); height: Theme.sp(22); radius: Theme.radiusMd
+                            width: Theme.ctl(36); height: Theme.sp(22); radius: Theme.radii.medium
                             anchors.right: parent.right
                             anchors.verticalCenter: parent.verticalCenter
                             color: tintRow.modelData.colour
@@ -2683,6 +2622,10 @@ Window {
                     readonly property string themeScope: "settings.allColoursShift"
                     readonly property string themeLabel: "All colours shift"
                     menu: winMenu
+                    // its faces line up with the rows' faces
+                    card: ({ left: Theme.inset("settingsHover", "left") - x, top: Theme.inset("settingsHover", "top"),
+                             right: Theme.inset("settingsHover", "right") - (col.width - x - width),
+                             bottom: Theme.inset("settingsHover", "bottom") })
                     x: Theme.inset("settings", "left") - Theme.gap(10)
                     width: col.width - Theme.inset("settings", "left") - Theme.inset("settings", "right") + Theme.gap(10)
                     all: true

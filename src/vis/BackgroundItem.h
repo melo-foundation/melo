@@ -13,7 +13,7 @@
 class SpectrumSource;
 
 // Procedural theme backgrounds (waves, starfield, vis-*), drawn as scene-graph
-// geometry: a painted item held a window-sized image and texture (20.5 MB measured).
+// geometry: a painted item would hold a window-sized image and texture (20.5 MB).
 // Not Canvas: Canvas can run paints that never display until a node rebuild,
 // so the full-window and mini-bar instances freeze on different frames.
 // Layouts seed from a fixed mulberry32 stream and animation is a function of the

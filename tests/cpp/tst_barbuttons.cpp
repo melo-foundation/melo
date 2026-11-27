@@ -14,7 +14,7 @@ class TstBarButtons : public QObject {
         QFile f(QStringLiteral(MELO_SOURCE_DIR "/") + rel);
         return f.open(QIODevice::ReadOnly) ? f.readAll() : QByteArray();
     }
-    // Theme.buttonIds, read from Theme.qml; Add to library draws plus and check
+    // Theme.buttonIds, read from Theme.qml; Add to library draws plus and check, repeat repeat and repeatOne
     static QStringList builtinGlyphs() {
         const QString qml = QString::fromUtf8(read(QStringLiteral("src/qml/style/Theme.qml")));
         const auto m = QRegularExpression(QStringLiteral("property var buttonIds: \\[([^\\]]*)\\]")).match(qml);
@@ -22,6 +22,7 @@ class TstBarButtons : public QObject {
         for (const QString& part : m.captured(1).split(',', Qt::SkipEmptyParts)) {
             const QString id = part.trimmed().remove('"');
             if (id == QLatin1String("library")) out << QStringLiteral("plus") << QStringLiteral("check");
+            else if (id == QLatin1String("repeat")) out << id << QStringLiteral("repeatOne");
             else out << id;
         }
         return out;
@@ -119,6 +120,7 @@ private slots:
         const QStringList ids = builtinGlyphs();
         QVERIFY(ids.contains(QStringLiteral("channel")));
         QVERIFY(ids.contains(QStringLiteral("subscribe")));
+        QVERIFY(ids.contains(QStringLiteral("repeatOne")));
         const QString theme = QString::fromUtf8(read(QStringLiteral("src/qml/style/Theme.qml")));
         for (const QString& id : ids)
             QVERIFY2(theme.contains(QRegularExpression(QStringLiteral("\\n\\s*") + id + QStringLiteral(":\\s*\\{"))),

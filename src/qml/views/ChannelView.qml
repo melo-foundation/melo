@@ -401,7 +401,7 @@ HostedView {
             y: topBar.stacked ? topBar.rowH + Theme.gap(6) : Math.round((topBar.rowH - height) / 2)
             visible: view.mode === "page"
             width: modeRow.width; height: 26
-            SegmentTrack { readonly property string themeScope: "channel.modes"; readonly property string themeLabel: "Page and Discography track"; strip: modeRow; style: Theme.chips }
+            SegmentTrack { readonly property string themeScope: "channel.modes"; readonly property string themeLabel: "Page and Discography track"; strip: modeRow; style: Theme.chips; separator: Theme.chipSeparator }
             Row {
                 id: modeRow
                 anchors.verticalCenter: parent.verticalCenter
@@ -435,7 +435,7 @@ HostedView {
             readonly property string themeScope: "channel.listTitle"
             readonly property string themeLabel: "List title"
             ink: "text"
-            font { pixelSize: Theme.fs(14); weight: Theme.weightBold; family: Theme.fontFamily }
+            step: Theme.typeOn ? "heading@14" : ""; font { pixelSize: Theme.fs(14, "heading"); weight: Theme.fw(Theme.weightBold, "heading@14"); family: Theme.fontFamily }
         }
     }
 
@@ -615,8 +615,8 @@ HostedView {
                                 MediaTile {
                                     videoId: cell.item && cell.item.track ? cell.item.track.id : ""
                                     anchors.fill: parent
-                                    anchors.leftMargin: Theme.gap(4); anchors.rightMargin: Theme.gap(4)
-                                    anchors.bottomMargin: Theme.gap(8)
+                                    anchors.leftMargin: Theme.cardPadL; anchors.rightMargin: Theme.cardPadR
+                                    anchors.bottomMargin: Theme.cardPadB
                                     selected: !!cell.item && !!cell.item.track && view.hasPlayer && PlayerState.hasTrack
                                               && PlayerState.currentTrack.id === cell.item.track.id
                                     title_: cell.model.title
@@ -789,8 +789,8 @@ HostedView {
             MediaTile {
                 videoId: lcell.item && lcell.item.track ? lcell.item.track.id : ""
                 anchors.fill: parent
-                anchors.leftMargin: Theme.gap(4); anchors.rightMargin: Theme.gap(4)
-                anchors.bottomMargin: Theme.gap(8)
+                anchors.leftMargin: Theme.cardPadL; anchors.rightMargin: Theme.cardPadR
+                anchors.bottomMargin: Theme.cardPadB
                 transform: Translate { x: GridUi.slackX(lcell.index % view.cols, grid.slack) }
                 selected: !!lcell.item && !!lcell.item.track && view.hasPlayer && PlayerState.hasTrack
                           && PlayerState.currentTrack.id === lcell.item.track.id

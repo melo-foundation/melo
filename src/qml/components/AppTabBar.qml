@@ -7,7 +7,8 @@ Rectangle {
     readonly property string themeScope: "tabs"
     // As tall as its tabs plus the insets above and below, so each inset adds
     // its own space.
-    readonly property real tabH: Theme.viewTabs === "underline" ? 30
+    // underline tabs: the theme's tabHeight, else 30
+    readonly property real tabH: Theme.viewTabs === "underline" ? (Theme.ownKeys.tabHeight === true ? Theme.tabHeight : 30)
                                : Theme.viewTabs === "button" ? Theme.btnH : Theme.tabHeight
     // Plus the segment track, drawn a pad outside the tabs on every side; a
     // bar sized to the tabs alone lets it hang past the header, where the page
@@ -35,7 +36,7 @@ Rectangle {
         overBackground: tabBar.overBackground
     }
 
-    SegmentTrack { id: segTrack; strip: tabRow; style: Theme.viewTabs
+    SegmentTrack { id: segTrack; strip: tabRow; style: Theme.viewTabs; separator: Theme.tabSeparator
                    readonly property string themeScope: "tabs.track"
                    readonly property string themeLabel: "Tab track" }
     Row {
@@ -45,7 +46,7 @@ Rectangle {
         height: tabBar.tabH
         anchors.left: parent.left
         anchors.leftMargin: Theme.inset("tabs", "left") + tabBar.trackPad
-        spacing: Theme.viewTabs === "segment" ? 0 : Theme.gap(Theme.tabGap)
+        spacing: Theme.viewTabs === "segment" ? 0 : Theme.stripGap(Theme.gap(Theme.tabGap), "tabFace")
 
         component Tab: SelectTab {
             id: tab
@@ -85,7 +86,7 @@ Rectangle {
                 color: "transparent"
                 border.color: Theme.accent
                 border.width: 2
-                visible: tab.activeFocus
+                visible: tab.activeFocus && !Theme.focusRingOn
             }
             MouseArea { id: tabMa; anchors.fill: parent; hoverEnabled: true
                         onClicked: PlayerState.view = parent.view }

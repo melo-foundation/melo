@@ -1,5 +1,6 @@
 import QtQuick
 import ".."
+import "appearance"
 import "screenfit.js" as ScreenFit
 import "creatormenu.js" as CreatorMenu
 
@@ -8,11 +9,15 @@ import "creatormenu.js" as CreatorMenu
 // collaboration list). A Qt.Popup window beside the menu, as PlaylistFlyout.
 Window {
     id: pop
+    PickHost { }   // the appearance editor picks in this window
     flags: Qt.Popup | Qt.FramelessWindowHint
     color: "transparent"
     visible: false
     width: 260
-    height: box.implicitHeight
+    height: Math.max(1, box.implicitHeight) + 2 * room
+    // the window past the face on every side, for menu::shadow
+    readonly property int room: Theme.popupRoom("menu", box)
+    property bool roomSet: false
     Binding { target: pop.contentItem; property: "objectName"; value: "scope:flyout" }   // Theme.scopeName
 
     property var creators: []    // [{ id, name }]
@@ -41,12 +46,12 @@ Window {
     function openAt(parentWindow, gx, gy, cs) {
         creators = cs
         current = -1
-        width = fitWidth()
+        width = fitWidth() + 2 * room
         transientParent = parentWindow
         const p = ScreenFit.fit(typeof WindowCtl !== "undefined" ? WindowCtl : null, parentWindow,
-                                gx, gy, width, height)
-        x = p.x
-        y = p.y
+                                gx, gy, width - 2 * room, height - 2 * room)
+        x = p.x - room
+        y = p.y - room
         visible = true
         keys.forceActiveFocus()
     }
@@ -81,7 +86,13 @@ Window {
 
     function applyGlass() {
         if (!pop.visible || typeof WindowCtl === "undefined") return
-        WindowCtl.setBlurRadius(Theme.radiusMd)
+        WindowCtl.setBlurRadius((Theme.radii.popover < 0 ? box.height / 2 : Theme.radii.popover))
+        // one send: input, blur and contrast on the face while there is room for a shadow
+        if (room > 0 || roomSet) {
+            WindowCtl.setShadowRoom(pop, room, Theme.menuBlur, Theme.glassContrast, Theme.glassSaturation)
+            roomSet = room > 0
+            return
+        }
         WindowCtl.setBlurBehind(pop, Theme.menuBlur)
         WindowCtl.setBackgroundContrast(pop, Theme.menuBlur, Theme.glassContrast, Theme.glassSaturation)
     }
@@ -92,7 +103,9 @@ Window {
     Surface {
         id: box
         anchors.fill: parent
-        radius: Theme.radiusMd
+        anchors.margins: pop.room
+        readonly property string shadow: pop.room > 0 ? "menu" : ""
+        radius: (Theme.radii.popover < 0 ? height / 2 : Theme.radii.popover)
         role: "menu"
         borderWidth: 1
         borderRole: "border"
@@ -124,8 +137,11 @@ Window {
                     readonly property bool on: pop.subscribed(modelData)
                     readonly property bool lit: rowMa.containsMouse || subBtn.hovered || pop.current === index
                     width: col.width; height: Theme.sp(32)
-                    radius: Theme.radiusSm
+                    radius: (Theme.radii.menuItem < 0 ? height / 2 : Theme.radii.menuItem)
                     role: lit ? "hover" : ""
+                    borderWidth: Theme.stateEdges ? 1 : 0
+                    borderRole: Theme.stateEdges ? Theme.stateEdgeOf(role, row) : ""
+                    borderKept: Theme.stateEdgeFill && Theme.stateFillOf(row).length > 0
                     MouseArea { id: rowMa; anchors.fill: parent; hoverEnabled: true
                                 onClicked: pop.go(row.index) }
                     InkText {

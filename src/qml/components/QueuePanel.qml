@@ -81,7 +81,7 @@ Rectangle {
     Surface { visible: !panel.fullWidth; anchors.left: parent.left
               readonly property string themeScope: "queue.divider"
               readonly property string themeLabel: "Divider"
-              width: 1; height: parent.height; role: "border"; z: 5 }
+              width: 1; height: parent.height; role: "divider"; z: 5 }
 
     // A Row or a Column lays out no hidden child, and the panel starts hidden in the popup
     // under the bar; shown in its own window it would keep those places, the list over the
@@ -186,7 +186,7 @@ Rectangle {
                     anchors.verticalCenter: parent.verticalCenter
                     text: (Queue.currentIndex + 1) + " / " + Queue.count
                     ink: "textDim"
-                    font { pixelSize: Theme.fs(12); family: Theme.fontFamily }
+                    font { pixelSize: Theme.fs(12); family: Theme.fontFamily; features: Theme.figures }
                 }
                 // a radio's queue comes with more than enough to shuffle
                 QBtn { glyph: "shuffle"; themeScope: "queue.shuffle"; themeLabel: "Shuffle"; visible: Player.radioStarting || Queue.count - Queue.currentIndex > 2
@@ -217,7 +217,7 @@ Rectangle {
                 boundsBehavior: Flickable.StopAtBounds
                 interactive: contentWidth > width
                 clip: true
-                SegmentTrack { id: chipTrack; strip: chipRow; style: Theme.chips }
+                SegmentTrack { id: chipTrack; strip: chipRow; style: Theme.chips; separator: Theme.chipSeparator }
                 Row {
                     id: chipRow
                     x: Theme.chips === "segment" ? chipTrack.pad : 0
@@ -320,9 +320,12 @@ Rectangle {
                 z: dragging ? 2 : 0
                 transform: Translate { y: row.dragOffset }
                 readonly property bool sel: dragging || (panel.queueMode && model.active)
-                role: sel ? "selected"
-                     : (autoplayItem || rowMa.containsMouse) ? "hover"
+                role: sel ? (rowMa.containsMouse && !dragging ? "selectedHover" : "selected")
+                     : (autoplayItem || rowMa.containsMouse) ? (rowMa.pressed ? "hoverPress" : "hover")
                      : ""
+                borderWidth: Theme.stateEdges ? 1 : 0
+                borderRole: Theme.stateEdges ? Theme.stateEdgeOf(role, row) : ""
+                borderKept: Theme.stateEdgeFill && Theme.stateFillOf(row).length > 0
                 readonly property bool faced: Theme.rowFaced
                 onFacedChanged: Attach.sync(row, faced, "RowFace.qml", "rowFace")
                 Component.onCompleted: Attach.sync(row, faced, "RowFace.qml", "rowFace")
@@ -346,7 +349,7 @@ Rectangle {
                     anchors.rightMargin: panel.ins("right")
                     anchors.topMargin: panel.ins("top"); anchors.bottomMargin: panel.ins("bottom")
                     spacing: Theme.gap(10)
-                    Skeleton { width: 64; height: 36; radius: Theme.radiusSm; anchors.verticalCenter: parent.verticalCenter }
+                    Skeleton { width: 64; height: 36; radius: Theme.radii.small; anchors.verticalCenter: parent.verticalCenter }
                     Column {
                         anchors.verticalCenter: parent.verticalCenter
                         spacing: Theme.gap(6)
@@ -402,7 +405,7 @@ Rectangle {
                             }
                         }
                         Skeleton {   // thumb 64x36
-                            width: 64; height: 36; radius: Theme.radiusSm
+                            width: 64; height: 36; radius: Theme.radii.small
                             anchors.verticalCenter: parent.verticalCenter
                             shimmer: false
                             Image { id: thumb; anchors.fill: parent
@@ -425,7 +428,7 @@ Rectangle {
                                 text: row.model.title || "Loading..."
                                 ink: Theme.selInk("text", row.sel)
                                 hoverSource: rowMa
-                                font { pixelSize: Theme.fs(12); family: Theme.fontFamily }
+                                font { pixelSize: Theme.fs(12); family: Theme.fontFamily; weight: Theme.rowWeight(row.sel, Font.Normal) }
                             }
                             ScrollText {
                                 id: qMeta
@@ -636,7 +639,7 @@ Rectangle {
             anchors.rightMargin: panel.ins("right")
             anchors.topMargin: panel.ins("top"); anchors.bottomMargin: panel.ins("bottom")
             spacing: Theme.gap(10)
-            Skeleton { width: 64; height: 36; radius: Theme.radiusSm; anchors.verticalCenter: parent.verticalCenter }
+            Skeleton { width: 64; height: 36; radius: Theme.radii.small; anchors.verticalCenter: parent.verticalCenter }
             Column {
                 anchors.verticalCenter: parent.verticalCenter
                 spacing: Theme.gap(6)
