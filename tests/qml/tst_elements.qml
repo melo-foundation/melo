@@ -97,7 +97,7 @@ Item {
             const c = E.byId("card")
             compare(c.roles.map(r => r.l), ["Face", "Face hover", "Face press", "Playing face", "Playing face hover", "Border", "Title", "Subtitle", "Playing title", "Playing subtitle", "Text over art", "Loading",
                                          "Art frame", "Duration badge", "Duration badge text", "Mark", "Mark text", "New upload dot"])
-            compare(c.roles.length + c.keys.length, 38)
+            compare(c.roles.length + c.keys.length, 40)
             compare(E.labelOf("scrub"), "Player bar · Scrub")
             compare(E.chain("scrub"), ["scrub", "playerBar", "window", "theme"])
         }

@@ -14,15 +14,22 @@ Item {
     readonly property bool segmented: Theme.toggles === "segment"
     readonly property real pad: segmented ? Theme.tabTrackPad : 0
     implicitWidth: row.width + pad * 2
-    implicitHeight: Theme.sp(24) + pad * 2
+    // under headerGrid a ruled cell as tall as a button beside it
+    // ruled cells: headerGrid, framed toggles, and a choice at rest that draws its frame (not words alone)
+    readonly property string restEdge: Theme.edgeKey("tabFace", root)
+    readonly property bool cells: Theme.headerGrid && Theme.toggles === "button"
+                                  && (restEdge.length === 0 || Theme.roleColour(restEdge).a > 0)
+    readonly property real rowH: cells ? Theme.btnH : Theme.sp(24)
+    implicitHeight: rowH + pad * 2
     width: implicitWidth; height: implicitHeight
 
     SegmentTrack { strip: row; style: Theme.toggles }
     Row {
         id: row
         x: root.pad; y: root.pad
-        height: Theme.sp(24)
-        spacing: root.segmented ? 0 : Theme.gap(2)
+        height: root.rowH
+        // under headerGrid framed choices butt and share their rule, as ChoiceStrip's
+        spacing: root.segmented ? 0 : root.cells ? -Theme.gridRule : Theme.gap(2)
         // counts for models: a new list of as many options re-reads every segment in place
         Repeater {
             model: root.options.length
@@ -39,7 +46,7 @@ Item {
                 fontSize: 11
                 weight: Theme.weightMedium
                 width: implicitWidth
-                height: line ? row.height : row.height - 4
+                height: line || root.cells ? row.height : row.height - 4
                 anchors.verticalCenter: parent ? parent.verticalCenter : undefined
                 MouseArea {
                     id: segMa

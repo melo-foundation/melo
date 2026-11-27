@@ -159,7 +159,7 @@ Item {
             for (const r of tree.roles) verify(t["role:" + r], r)
             for (const el of E.ELEMENTS)
                 for (const row of el.keys || []) {
-                    if (row.k === "typeRamp") continue
+                    if (row.k === "typeRamp" || row.when) continue
                     const k = row.kind === "inset" ? "key:insets." + row.sub
                             : row.path && (row.k === "radii" || row.k === "motion") ? "key:" + row.k + "." + row.path[0] : "key:" + row.k
                     verify(t[k], el.id + " " + k)
@@ -198,6 +198,8 @@ Item {
             verify(has("font", "key:font")); verify(has("icon play", "glyph:play"))
             verify(has("splash", "key:splash")); verify(has("sound", "key:startSound"))
             verify(has("hover", "role:hover")); verify(has("scrim", "role:scrim"))
+            verify(has("badge", "key:badgeInset")); verify(has("duration", "key:badgeInset"))
+            compare(opts.find(o => o.target === "key:badgeInset").go.element, "card")
             const splash = opts.find(o => o.target === "key:splash")
             compare(splash.go.panel, "theme"); compare(splash.go.reveal, "rowSplash")
             const corners = opts.find(o => o.value === "key:radii.card@card")

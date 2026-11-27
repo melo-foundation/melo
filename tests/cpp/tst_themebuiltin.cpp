@@ -656,8 +656,8 @@ private slots:
         QTest::newRow("concrete-raw") << "concrete-raw" << "concrete"
             << QJsonObject{{"titleButtons", "text"}, {"toolButtons", "text"}, {"windowButtons", "button"}, {"wordHover", "invert"},
                            {"barMain", "concrete-raw-bar"}, {"barNp", "concrete-raw-bar"}, {"barMini", "concrete-raw-bar-mini"},
-                           {"edgeMerge", true}, {"cardGap", 0}, {"pageTitle", QJsonObject{{"fit", "caps"}, {"gap", 3}}}, {"windowHeading", QJsonObject{{"fit", "caps"}, {"gap", 3}}}, {"capCentre", true},
-                           {"badgePlace", "left"}, {"pageHeaderRule", 3}, {"headerGrid", true}}
+                           {"edgeMerge", true}, {"cardGap", 0}, {"pageTitle", QJsonObject{{"fit", "caps"}, {"gap", 3}}}, {"windowHeading", QJsonObject{{"fit", "caps"}, {"gap", 3}}}, {"capCentre", true}, {"textAxis", 8},
+                           {"badgePlace", "left"}, {"badgeInset", 0}, {"pageHeaderRule", 3}, {"headerGrid", true}}
             << QJsonObject{{"/palette/link", "#0000ee"}, {"/palette/scrubber", "#0000ee"}, {"/palette/accent", "#0a0a0a"},
                            {"/scopes/card/text/effect/kind", "underline"}, {"/scopes/card/textOnSelected", "#f2f2f2"},
                            {"/scopes/bar.title/text/colour", "#0000ee"}, {"/bars/concrete-raw-bar/doc/height", 65},
@@ -705,12 +705,12 @@ private slots:
         const auto file = [](const QString& t) { return read(QStringLiteral(MELO_SOURCE_DIR "/src/qml/themes/") + t + "/theme.json"); };
         const QJsonObject t = file(QStringLiteral("signal")), b = file(QStringLiteral("raw"));
         QCOMPARE(t["id"].toString(), QStringLiteral("signal"));
-        const QJsonObject crossed{{"edgeMerge", true}, {"overflowEdge", "cut"}, {"windowBorderWidth", 3}, {"rowEdgeWidth", 2}, {"checkboxBorder", 2}, {"checkWeight", 3},
+        const QJsonObject crossed{{"edgeMerge", true}, {"overflowEdge", "cut"}, {"windowBorderWidth", 5}, {"rowEdgeWidth", 2}, {"checkboxBorder", 2}, {"checkWeight", 3},
                                   {"sliderTrackHeight", 10}, {"sliderKnobSize", 14}, {"volumeTrackHeight", 10},
                                   {"viewTabs", "button"}, {"chips", "button"}, {"pageTabs", "button"},
                                   {"tabSeparator", "/"}, {"chipSeparator", "/"}, {"tabGap", 8},
                                   {"barMain", "signal-bar"}, {"barNp", "signal-bar"}, {"barMini", "signal-bar-mini"},
-                                  {"windowButtons", "button"}};
+                                  {"windowButtons", "button"}, {"tabHeight", 26}, {"menuRowHeight", 28}};
         // framed window keys, not Raw's bracketed words
         QVERIFY(!t["settings"].toObject().contains("windowButtonWords"));
         const QJsonObject ts = t["settings"].toObject(), bs = b["settings"].toObject();

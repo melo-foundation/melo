@@ -286,7 +286,7 @@ Flickable {
                 PushButton {
                     id: colourMore
                     objectName: "editorColourPresetMenu"
-                    width: Theme.ctl(22); height: Theme.sp(22); pad: 0; label: "▾"; fontSize: 10
+                    width: Theme.ctl(22); height: Theme.sp(22); pad: 0; label: "⋯"; fontSize: 12
                     onClicked: tp.colourMenu(colourMore)
                 }
             }
@@ -318,7 +318,7 @@ Flickable {
                 PushButton {
                     id: transMore
                     objectName: "editorTransparencyPresetMenu"
-                    width: Theme.ctl(22); height: Theme.sp(22); pad: 0; label: "▾"; fontSize: 10
+                    width: Theme.ctl(22); height: Theme.sp(22); pad: 0; label: "⋯"; fontSize: 12
                     onClicked: tp.transparencyMenu(transMore)
                 }
             }
@@ -484,7 +484,7 @@ Flickable {
                         id: partMore
                         objectName: "splashMenu:" + partRow.modelData.id
                         width: Theme.ctl(22); height: Theme.sp(22); pad: 0
-                        label: "▾"; fontSize: 10
+                        label: "⋯"; fontSize: 12
                         onClicked: tp.partMenu(partMore, partRow.modelData.id)
                     }
                 }

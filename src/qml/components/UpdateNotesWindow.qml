@@ -99,7 +99,7 @@ MeloWindow {
                                     anchors.centerIn: parent
                                     text: "Security update"
                                     color: ErrorUi.inkOn(Theme.accent)
-                                    font { pixelSize: Theme.fs(11); weight: Font.DemiBold; family: Theme.fontFamily }
+                                    font { pixelSize: Theme.fs(11); weight: Font.DemiBold; family: Theme.fontFamily; capitalization: Theme.labelCaps }
                                 }
                             }
                         }
@@ -118,7 +118,7 @@ MeloWindow {
                             wrapMode: Text.Wrap
                             color: Theme.text
                             linkColor: Theme.accent
-                            font { pixelSize: Theme.fs(12); family: Theme.fontFamily }
+                            font { pixelSize: Theme.fs(12); family: Theme.fontFamily; capitalization: Theme.labelCaps }
                             onLinkActivated: (link) => { if (/^https?:\/\//.test(link)) Qt.openUrlExternally(link) }
                         }
                     }

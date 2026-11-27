@@ -58,7 +58,8 @@ Item {
             let k = 0
             if (a.keys) { km.text = a.keys; k = km.advanceWidth + Theme.gap(16) }
             // a submenu row gives up its right end to the chevron, a checked one to the tick, a bound one to its keys
-            w = Math.max(w, tm.advanceWidth + chrome + k + (a.sub === true || a.check === true ? 10 : 0))
+            const mark = a.sub === true ? 10 : a.check === true ? Math.max(10, Theme.checkGlyph(tm.font.pixelSize, tm.font.weight)) + Theme.gap(6) : 0
+            w = Math.max(w, tm.advanceWidth + chrome + k + mark)
         }
         // as wide as its widest entry, up to the screen
         const screenW = Screen.desktopAvailableWidth > 0 ? Screen.desktopAvailableWidth - Theme.gap(16) : 4000
@@ -177,7 +178,7 @@ Item {
         // at apply time and the height settles a frame after show, so applying once would
         // clip or lose the glass; it follows the size.
         function applyGlass() {
-            if (!pop.visible) return
+            if (!pop.visible || typeof WindowCtl === "undefined") return
             WindowCtl.setBlurRadius((Theme.radii.menu < 0 ? menuBox.height / 2 : Theme.radii.menu))
             // one send: input, blur and contrast on the face while there is room for a shadow
             if (menuLayer.room > 0 || roomSet) {
@@ -270,12 +271,14 @@ Item {
                             borderRole: Theme.stateEdges ? Theme.stateEdgeOf(role, itemFrame) : ""
                             borderKept: Theme.stateEdgeFill && Theme.stateFillOf(itemFrame).length > 0
                             InkText {
+                                id: itemLabel
                                 anchors.verticalCenter: parent.verticalCenter
+                                anchors.verticalCenterOffset: Theme.inkShift(this)
                                 anchors.left: parent.left
                                 anchors.leftMargin: Theme.gap(10) + Theme.markerColumn
                                 // a row without keys runs to the chevron
                                 anchors.right: keysText.visible ? keysText.left : arrow.left
-                                anchors.rightMargin: keysText.visible ? Theme.gap(12) : 0
+                                anchors.rightMargin: keysText.visible ? Theme.gap(12) : arrow.visible && !itemRow.isSub ? Theme.gap(6) : 0
                                 elide: Text.ElideRight
                                 text: modelData.label
                                 ink: itemMa.containsMouse ? "textOnHover" : "text"
@@ -298,17 +301,19 @@ Item {
                             // and an indicator that sometimes fails to render is worse than none
                             Icon {
                                 id: arrow
+                                objectName: "menuCheck"
                                 anchors.verticalCenter: parent.verticalCenter
                                 anchors.right: parent.right
                                 anchors.rightMargin: Theme.gap(8)
                                 // under hoverStyle "marker" a submenu's mark is the marker, typed
                                 readonly property bool typed: itemRow.isSub && Theme.hoverMarker
                                 visible: (itemRow.isSub && !typed) || modelData.check === true
-                                width: visible || typed ? 10 : 0
-                                size: Theme.glyph(10)
+                                width: visible || typed ? Math.max(10, size) : 0
+                                size: itemRow.isSub ? Theme.glyph(10) : Theme.checkGlyph(itemLabel.font.pixelSize, itemLabel.font.weight)
                                 name: itemRow.isSub ? "chevron" : "check"
                                 // on the hovered face: its words' ink
-                                color: itemMa.containsMouse ? Theme.inkColour(Theme.scoped("textOnHover", arrow)) : Theme.textFaint
+                                color: itemMa.containsMouse ? Theme.inkColour(Theme.scoped("textOnHover", arrow))
+                                     : Theme.checkInRowInk && !itemRow.isSub ? itemLabel.color : Theme.textFaint
                             }
                             InkText {
                                 objectName: "menuSubMark"

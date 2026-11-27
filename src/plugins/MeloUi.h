@@ -14,6 +14,7 @@
 #include <QVariantList>
 #include <QVariantMap>
 #include <QColor>
+#include <QFont>
 
 class PlayerState;
 class PlaybackCoordinator;
@@ -374,6 +375,10 @@ class MeloUiTheme : public QObject {
     Q_PROPERTY(int radiusLg READ radiusLg NOTIFY changed)
     Q_PROPERTY(QString fontFamily READ fontFamily NOTIFY changed)
     Q_PROPERTY(double fontScale READ fontScale NOTIFY changed)
+    Q_PROPERTY(QString labelCase READ labelCase NOTIFY changed)
+    Q_PROPERTY(QString contentCase READ contentCase NOTIFY changed)
+    Q_PROPERTY(QFont labelFont READ labelFont NOTIFY changed)
+    Q_PROPERTY(QFont contentFont READ contentFont NOTIFY changed)
 public:
     static MeloUiTheme* instance();
     QColor window() const { return colour("window"); }
@@ -397,6 +402,11 @@ public:
     int radiusLg() const { return values_.value(QStringLiteral("radiusLg")).toInt(); }
     QString fontFamily() const { return values_.value(QStringLiteral("fontFamily")).toString(); }
     double fontScale() const { return values_.value(QStringLiteral("fontScale"), 1.0).toDouble(); }
+    // textCase: "none", "upper", "smallcaps" or "title"
+    QString labelCase() const { return values_.value(QStringLiteral("labelCase"), QStringLiteral("none")).toString(); }
+    QString contentCase() const { return values_.value(QStringLiteral("contentCase"), QStringLiteral("none")).toString(); }
+    QFont labelFont() const { return values_.value(QStringLiteral("labelFont")).value<QFont>(); }
+    QFont contentFont() const { return values_.value(QStringLiteral("contentFont")).value<QFont>(); }
     // Not invokable: only MeloUiThemeFeed, which plugin engines never see, writes.
     void apply(const QVariantMap& values);
 

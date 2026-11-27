@@ -142,7 +142,7 @@ MeloWindow {
                 InkText { x: Theme.gap(28) + (all.grid ? all.rule : 0); anchors.verticalCenter: parent.verticalCenter; visible: searchField.text.length === 0
                           text: "Search"; ink: "textFaint"
                           font { pixelSize: Theme.fs(12); family: Theme.fontFamily
-                                 capitalization: Theme.stepSet("placeholder") ? Theme.step("placeholder@12").caps : Font.MixedCase
+                                 capitalization: Theme.stepSet("placeholder") ? Theme.step("placeholder@12").caps : Theme.labelCaps
                                  weight: Theme.stepSet("placeholder") ? Theme.fw(Font.Normal, "placeholder@12") : Font.Normal
                                  letterSpacing: Theme.stepSet("placeholder") ? Theme.stepTracking("placeholder@12", Theme.fs(12)) : 0 } }
             }
@@ -203,7 +203,7 @@ MeloWindow {
             }
             onBrowse: (id) => AppearanceDraft.wear(id)
         }
-        EmptyNote { area: allGrid; visible: all.shownThemes.length === 0; text: "No themes"; size: 12 }
+        EmptyNote { area: allGrid; visible: all.shownThemes.length === 0; text: "No themes"; size: 12; gutter: Theme.scrollGutter }
         ChoiceDialog { id: allChoice }
 
         // ---- Take parts from a theme: chosen parts shown live on the worn one ----
@@ -279,6 +279,7 @@ MeloWindow {
                 width: parent.width - Theme.gap(24)
                 spacing: Theme.gap(6)
                 InkText {
+                    font.capitalization: Theme.contentCaps
                     width: parent.width
                     text: "Take parts from " + (ThemeBackend.themes.find(t => t.id === take.from) || ({ name: "" })).name
                     ink: "text"; elide: Text.ElideRight

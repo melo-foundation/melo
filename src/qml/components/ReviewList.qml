@@ -20,6 +20,7 @@ Column {
     readonly property real textW: Math.max(0, width - labelW - yearW - scoreW - btnsW - 5 * gapW)
     readonly property var cols: [labelW, textW * 0.28, textW * 0.4, textW * 0.32, yearW]
     component Cell: InkText {
+        font.capitalization: Theme.contentCaps
         property int col: 0
         property bool changed: false
         width: reviewList.cols[col]

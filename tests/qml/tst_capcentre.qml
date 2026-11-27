@@ -17,6 +17,13 @@ Item {
         InkText { id: label; x: 10; anchors.verticalCenter: parent.verticalCenter; text: "Library"; color: "white"
                   step: Theme.typeOn ? "label@14" : ""; font { pixelSize: Theme.fs(14, "label"); family: "Inter Display"; weight: 700 } }
     }
+    // a row's mixed-case words, moved by Theme.inkShift as a Settings row or menu entry is
+    Item {
+        id: row
+        x: 10; y: 100; width: 300; height: 40
+        InkText { id: words; x: 10; anchors.verticalCenter: parent.verticalCenter; anchors.verticalCenterOffset: Theme.inkShift(words)
+                  text: "THEME"; color: "white"; font { pixelSize: 24; family: "Liberation Mono" } }
+    }
     FontMetrics { id: big; font { family: "Inter Display"; weight: 700; pixelSize: 1000 } }
     TestCase {
         name: "CapCentre"; when: windowShown
@@ -34,6 +41,20 @@ Item {
             for (let y = cell.y; y < cell.y + cell.height; ++y)
                 for (let x = cell.x + 10; x < cell.x + 200; ++x) if (img.pixel(x, y).r > 0.5) { if (top < 0) top = y; bot = y }
             return [top - cell.y, cell.y + cell.height - 1 - bot]
+        }
+        // capCentre "all": a row's words sit with as much space over their cap tops as under their
+        // baseline, to a device px; unset, inkShift is 0
+        function test_all_centres_a_rows_words() {
+            delete Theme.ts.capCentre; Theme.tsChanged(); wait(30)
+            compare(Theme.inkShift(words), 0)
+            Theme.ts.capCentre = "all"; Theme.tsChanged(); wait(30)
+            const img = grabImage(root)
+            let top = -1, bot = -1
+            for (let y = row.y; y < row.y + row.height; ++y)
+                for (let x = row.x + 10; x < row.x + 200; ++x) if (img.pixel(x, y).r > 0.5) { if (top < 0) top = y; bot = y }
+            verify(top >= 0)
+            verify(Math.abs((top - row.y) - (row.y + row.height - 1 - bot)) <= 1, (top - row.y) + " over, " + (row.y + row.height - 1 - bot) + " under")
+            delete Theme.ts.capCentre; Theme.tsChanged(); wait(30)
         }
         function test_capitals_centre_on_their_cap_height() {
             set(true, true)

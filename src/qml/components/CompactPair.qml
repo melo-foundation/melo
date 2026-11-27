@@ -22,6 +22,7 @@ Item {
     height: implicitHeight
 
     SkeletonText {
+        font.capitalization: Theme.contentCaps
         id: titleText
         anchors.verticalCenter: parent.verticalCenter
         width: Math.max(0, Math.min(implicitWidth,
@@ -35,6 +36,7 @@ Item {
         font { pixelSize: Theme.fs(13); weight: Theme.weightMedium; family: Theme.fontFamily }
     }
     SkeletonText {
+        font.capitalization: Theme.contentCaps
         id: metaText
         // the second bar morphs alongside the title, like a list row's stacked pair
         x: titleText.width + pair.spacing

@@ -125,9 +125,11 @@ Rectangle {
             objectName: "durationBadge"
             visible: tile.duration > 0 && !tile.loading && !Theme.badgeCaption
             // x, not swapped anchors: a live switch would hold both and stretch the badge
-            x: Theme.badgeLeft ? Theme.gap(4) : parent.width - width - Theme.gap(4)
+            // from the visible corner: a ruled grid's rules lie over the picture's edges
+            readonly property real inset: Theme.badgeInset
+            x: Theme.badgeLeft ? inset : parent.width - width - inset
             anchors.bottom: parent.bottom
-            anchors.bottomMargin: Theme.gap(4)
+            anchors.bottomMargin: inset
             width: durText.implicitWidth + 8; height: 16
             radius: (Theme.radii.badge < 0 ? height / 2 : Theme.radii.badge); color: Theme.badge
             Text {

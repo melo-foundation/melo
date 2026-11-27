@@ -271,7 +271,7 @@ Item {
                        + (host.stack.length > 1 ? "  " + (host.stackIndex + 1) + " of " + host.stack.length : "")
             }
             color: Theme.textOnAccent
-            font { pixelSize: Theme.fs(11); family: Theme.fontFamily; weight: Theme.weightMedium }
+            font { pixelSize: Theme.fs(11); family: Theme.fontFamily; weight: Theme.weightMedium; capitalization: Theme.labelCaps }
         }
     }
 }

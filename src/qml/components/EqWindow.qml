@@ -205,6 +205,14 @@ Window {
         visible: win.framed || (!win.frameOff && Theme.frameDepth > 0)
         z: 1000
     }
+    // the title band outlined in its words' colour; its rule is the heading's, at the bar's foot
+    TitleOutline {
+        anchors.fill: parent
+        z: 1000
+        visible: Theme.headerGrid && !win.frameOff && titleBar.visible
+        frL: win.frL; frT: win.frT; frR: win.frR
+        bandH: titleBar.height - Theme.gridRule; ruleH: Theme.gridRule
+    }
 
     Surface {   // title bar
         id: titleBar
@@ -222,11 +230,14 @@ Window {
             anchors.fill: parent
             scopeName: "eq.heading"; label: "Window heading"
             centreOffset: (Theme.inset("title", "top") - Theme.inset("title", "bottom")) / 2
-            leftMargin: Theme.inset("title", "left") + win.cutTitleL - (Theme.borderTitle ? 0 : win.frL)
-            room: parent.width / 2 - leftMargin
+            // on the window's text axis when the theme sets one, its first ink there, as the page title's
+            leftMargin: (Theme.textAxis > 0 ? Theme.textAxis - inkLead : Theme.inset("title", "left")) + win.cutTitleL - (Theme.borderTitle ? 0 : win.frL)
+            room: eqClose.x - leftMargin
+            ruleBelow: true
             text: "Equalizer"
         }
         CloseKey {
+            id: eqClose
             themeScope: "eq.close"
             // under headerGrid a cell butting the frame
             anchors.rightMargin: (Theme.headerGrid ? 0 : Theme.inset("title", "right")) + win.cutTitleR - (Theme.borderTitle ? 0 : win.frR)
@@ -430,6 +441,7 @@ Window {
         Repeater {
             model: 10
             InkText {
+                font.capitalization: Font.MixedCase
                 required property int index
                 x: canvas.freqToX(win.freqValues[index]) - width / 2
                 y: canvas.height - canvas.padB + 5
@@ -511,6 +523,7 @@ Window {
             y: i < 0 ? 0 : canvas.dbToY(gain) - 7 - 22
             InkText {
                 id: tipText
+                font.capitalization: Font.MixedCase
                 anchors.centerIn: parent
                 ink: "textOnAccent"
                 text: parent.i < 0 ? "" : win.freqLabels[parent.i] + "Hz  " + (parent.gain > 0 ? "+" : "") + parent.gain + "dB"

@@ -18,6 +18,12 @@ Loader {
         width: plate.word.width + 2 * plate.padX
         height: plate.word.height
         color: plate.word.resolved
-        Binding { target: plate.word; property: "color"; value: Theme.roleColour(plate.ground) }
+    }
+    // on the Loader, not in the plate: a Binding destroyed with the plate leaves the word in the
+    // ground's colour for good; held here it gives the word its own colour back when the plate goes
+    Binding {
+        target: plate.word; property: "color"; value: Theme.roleColour(plate.ground)
+        when: plate.active
+        restoreMode: Binding.RestoreBindingOrValue
     }
 }

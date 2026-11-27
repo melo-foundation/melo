@@ -32,7 +32,9 @@ var weights = [ { value: "100", label: "100" }, { value: "200", label: "200" }, 
                 { value: "400", label: "Normal" }, { value: "500", label: "Medium" }, { value: "600", label: "Semibold" },
                 { value: "700", label: "Bold" }, { value: "800", label: "800" }, { value: "900", label: "Black" } ]
 // typeRamp: the step the Type rows edit, and its fields
-var typeSteps = [ { value: "caption", label: "Caption" }, { value: "small", label: "Small" }, { value: "body", label: "Body" },
+// Labels and Content: the case every label or content text without its own takes (textCase)
+var typeSteps = [ { value: "labels", label: "Labels" }, { value: "content", label: "Content" },
+                  { value: "caption", label: "Caption" }, { value: "small", label: "Small" }, { value: "body", label: "Body" },
                   { value: "bodyLarge", label: "Body large" }, { value: "subtitle", label: "Subtitle" },
                   { value: "title", label: "Title" }, { value: "display", label: "Display" },
                   { value: "label", label: "Label" }, { value: "cardTitle", label: "Card title" },
@@ -44,19 +46,26 @@ var typeSteps = [ { value: "caption", label: "Caption" }, { value: "small", labe
                   { value: "shelfTitle", label: "Shelf title" }, { value: "barTime", label: "Bar time" },
                   { value: "windowTitle", label: "Window title" }, { value: "placeholder", label: "Placeholder" },
                   { value: "account", label: "Account" }, { value: "sectionLabel", label: "Section label" } ]
+var typeRoles = { labels: true, content: true }
+function isTypeRole(step) { return typeRoles[step] === true }
 var TYPE_STEP_OF = { card: "cardTitle", listRow: "rowTitle", playerBar: "barTitle", pageHeader: "heading", settingsRow: "settingsLabel" }
 function typeStepOf(element) { return TYPE_STEP_OF[element] !== undefined ? TYPE_STEP_OF[element] : "body" }
 var glyphStyles = [ { value: "line", label: "Line" }, { value: "heavy", label: "Heavy" }, { value: "solid", label: "Solid" } ]
 var TYPE_ROWS = [
     { k: "typeRamp", l: "Type", kind: "local", options: typeSteps },
-    { k: "typeRamp", path: ["$step", "size"], l: "Type size", kind: "slider", from: 6, to: 120, step: 1 },
-    { k: "typeRamp", path: ["$step", "line"], l: "Line height", kind: "slider", from: 0, to: 160, step: 1 },
-    { k: "typeRamp", path: ["$step", "weight"], l: "Type weight", kind: "select", number: true,
+    { k: "typeRamp", path: ["$step", "size"], l: "Type size", kind: "slider", from: 6, to: 120, step: 1, when: "step" },
+    { k: "typeRamp", path: ["$step", "line"], l: "Line height", kind: "slider", from: 0, to: 160, step: 1, when: "step" },
+    { k: "typeRamp", path: ["$step", "weight"], l: "Type weight", kind: "select", number: true, when: "step",
       options: [ { value: "", label: "Default" } ].concat(weights) },
-    { k: "typeRamp", path: ["$step", "tracking"], l: "Tracking", kind: "slider", from: -2, to: 4, step: 0.1 },
-    { k: "typeRamp", path: ["$step", "case"], l: "Case", kind: "select", options: [
+    { k: "typeRamp", path: ["$step", "tracking"], l: "Tracking", kind: "slider", from: -2, to: 4, step: 0.1, when: "step" },
+    // Labels and Content write textCase.labels and textCase.content; unset is None
+    { k: "textCase", path: ["$step"], l: "Case", kind: "select", when: "role", options: [
+        { value: "", label: "None" }, { value: "upper", label: "Upper" },
+        { value: "smallcaps", label: "Small caps" }, { value: "title", label: "Title" } ] },
+    // a style's own case; Default is its role's (Labels or Content)
+    { k: "typeRamp", path: ["$step", "case"], l: "Case", kind: "select", when: "step", options: [
         { value: "", label: "Default" }, { value: "none", label: "None" }, { value: "upper", label: "Upper" },
-        { value: "smallcaps", label: "Small caps" } ] } ]
+        { value: "smallcaps", label: "Small caps" }, { value: "title", label: "Title" } ] } ]
 var curves = [ { value: "", label: "Default" }, { value: "outCubic", label: "Out cubic" }, { value: "outQuad", label: "Out quad" },
                { value: "inOutQuad", label: "In out quad" }, { value: "inOutCubic", label: "In out cubic" },
                { value: "outBack", label: "Out back" }, { value: "linear", label: "Linear" } ]
@@ -68,7 +77,7 @@ var MOTION_ROWS = [
     { k: "motion", path: ["face"], l: "Face fade", kind: "slider", from: 0, to: 1000, step: 10, def: 0 },
     { k: "motion", path: ["curve"], l: "Curve", kind: "select", options: curves, custom: "Custom" },
     { k: "motion", path: ["faceCurve"], l: "Face curve", kind: "select", options: curves, custom: "Custom" },
-    { k: "motion", path: ["fade"], l: "Show and hide", kind: "select", options: [
+    { k: "motion", path: ["fade"], l: "Show and hide", kind: "select", def: "fade", options: [
         { value: "fade", label: "Fade" }, { value: "cut", label: "Cut" } ] } ]
 
 var opacityModes = [ { value: "opaque", label: "Opaque" }, { value: "master", label: "Master" },
@@ -179,7 +188,9 @@ var ELEMENTS = [
       keys: [ { k: "insets", sub: "pageHeader", l: "Inset", kind: "inset" },
               { k: "pageHeaderHeight", l: "Tool row height", kind: "slider", from: 20, to: 80, step: 1, def: 40 },
               { k: "pageTitle", l: "Page titles", kind: "toggle" },
-              { k: "capCentre", l: "Centre capitals", kind: "toggle" },
+              { k: "capCentre", l: "Centre on capitals", kind: "select", options: [
+                  { value: "none", label: "Off" }, { value: "caps", label: "Capitals" }, { value: "all", label: "All words" } ] },
+              { k: "textAxis", l: "Text axis", kind: "slider", from: 0, to: 40, step: 1 },
               { k: "edgeColumns", path: ["0"], l: "Edge column 1", kind: "slider", from: 0, to: 120, step: 1 },
               { k: "edgeColumns", path: ["1"], l: "Edge column 2", kind: "slider", from: 0, to: 120, step: 1 },
               { k: "edgeColumns", path: ["2"], l: "Edge column 3", kind: "slider", from: 0, to: 120, step: 1 },
@@ -221,6 +232,7 @@ var ELEMENTS = [
               { k: "cardGap", l: "Gap", kind: "slider", from: -1, to: 32, step: 1, def: -1 },
               { k: "badgePlace", l: "Badge place", kind: "select", options: [
                   { value: "right", label: "Right" }, { value: "left", label: "Left" }, { value: "caption", label: "Caption" } ] },
+              { k: "badgeInset", l: "Badge inset", kind: "slider", from: 0, to: 16, step: 1, def: 4 },
               { k: "avatarShape", l: "Channel pictures", kind: "select", options: [
                   { value: "round", label: "Round" }, { value: "square", label: "Square" } ] },
               { k: "channelEdge", l: "Channel edge", kind: "slider", from: 0, to: 4, step: 1, def: 0 },
@@ -401,7 +413,8 @@ var ELEMENTS = [
     { id: "settingsRow", label: "Settings row", parent: "window",
       roles: [ { r: "settingsRow", l: "Face" }, { r: "hover", l: "Hover" } ],
       keys: [ { k: "insets", sub: "settings", l: "Inset", kind: "inset" },
-              { k: "insets", sub: "settingsHover", l: "Face inset", kind: "inset" } ]
+              { k: "insets", sub: "settingsHover", l: "Face inset", kind: "inset" },
+              { k: "insets", sub: "settingsSection", l: "Section inset", kind: "inset" } ]
             .concat(radiusRows("settingsRow", "Corners"), TYPE_ROWS) },
 
     { id: "lyrics", label: "Lyrics", parent: "window",

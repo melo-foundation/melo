@@ -51,7 +51,7 @@ Item {
             rowColourPreset: "theme", editorColourPreset: "theme", editorColourPresetMenu: "theme",
             advancedEntries: "theme", rowTransparencyPreset: "theme", editorTransparencyPreset: "theme",
             editorTransparencyPresetMenu: "theme", rowTints: "theme", editorSuggestTints: "theme",
-            editorNewTint: "theme", "tint:All colours": "theme", allShiftReset: "theme",
+            editorNewTint: "theme", tintsFooter: "theme", rowAdvanced: "theme", rowAdvancedRecord: "theme", advancedRecord: "theme", "tint:All colours": "theme", allShiftReset: "theme",
             layersPin: "layers", "chip:Volume": "layout", "slot:Main": "layout", layoutPicker: "layout", resetButton: "layout", "num:height": "layout",
             "dir:Across": "layout", pickLabel: "layout", "num:gap": "layout", "justify:Start": "layout",
             wrapButton: "layout", unwrapButton: "layout", lookKnob: "look", "shape:Box": "look",

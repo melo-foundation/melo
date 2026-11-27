@@ -172,6 +172,7 @@ Window {
             PName { id: durName; text: "Preset duration" }
             PLabel {
                 id: durValue
+                font.capitalization: Font.MixedCase
                 anchors.right: durSlider.left; anchors.rightMargin: Theme.gap(8)
                 text: Math.round(durSlider.shown) + "s"
                 color: Theme.textDim
@@ -248,6 +249,7 @@ Window {
                 role: hitMa.containsMouse ? "hover" : ""
                 HoverMark { on: hitMa.containsMouse; fontSize: 11 }
                 InkText {
+                    font.capitalization: Theme.contentCaps
                     anchors.verticalCenter: parent.verticalCenter
                     x: 6 + Theme.markerColumn; width: parent.width - 12 - Theme.markerColumn
                     elide: Text.ElideRight

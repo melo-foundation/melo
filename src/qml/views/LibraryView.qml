@@ -568,6 +568,7 @@ HostedView {
                     anchors.verticalCenter: parent.verticalCenter
                     x: view.ruled && Theme.chipSeparator === "none" ? -view.rule : 0
                     component SortBtn: SelectTab {
+                        id: sortBtn
                         property string key
                         property string name
                         readonly property string themeScope: "library.sort." + key
@@ -577,7 +578,9 @@ HostedView {
                         style: Theme.chips
                         label: name + (active ? (Library.sortAsc ? " ↑" : " ↓") : "")
                         fontSize: 11
-                        width: implicitWidth; height: view.ruled ? libHead.cellH : 22
+                        squeeze: sortFit.fit.squeeze
+                        textRoom: sortFit.roomOf(sortBtn)
+                        width: sortFit.widthOf(sortBtn) + fillStretch; height: view.ruled ? libHead.cellH : 22
                         MouseArea { id: sbMa; anchors.fill: parent; hoverEnabled: true
                                     onClicked: {
                                         if (Library.sortKey === parent.key) Library.setSort(parent.key, !Library.sortAsc)
@@ -587,7 +590,17 @@ HostedView {
                     SortBtn { key: "addedAt"; name: "Date" }
                     SortBtn { key: "title"; name: "Title" }
                     SortBtn { key: "channel"; name: "Artist" }
-                    SortBtn { key: "duration"; name: "Duration" }
+                    // the last runs to the layout keys' rule in the grid: no empty box between
+                    SortBtn { key: "duration"; name: "Duration"; fillTo: view.ruled ? libLayoutTgl.x + view.rule - sortRow.x : -1 }
+                }
+                // word chips short of room before the layout keys give up their padding, then elide
+                WordFit {
+                    id: sortFit
+                    strip: sortRow
+                    on: !view.ruled && (Theme.chipSeparator !== "none" || Theme.chips === "underline" || Theme.chips === "bracket")
+                    room: libLayoutTgl.x - sortRow.x - Theme.gap(8)
+                    separator: Theme.chipSeparator
+                    fontSize: 11
                 }
                 LayoutToggle {
                     id: libLayoutTgl

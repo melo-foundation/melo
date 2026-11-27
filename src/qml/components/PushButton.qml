@@ -28,7 +28,7 @@ Surface {
     signal clicked()
 
     readonly property bool hovered: root.enabled && ma.containsMouse
-    readonly property bool held: root.enabled && ma.pressed
+    readonly property bool held: root.enabled && ma.pressed && ma.containsMouse
     readonly property int shift: link ? 0 : Theme.pressShift(held)
 
     implicitWidth: lbl.implicitWidth + (link ? 0 : pad)

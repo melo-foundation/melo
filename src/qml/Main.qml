@@ -1121,6 +1121,8 @@ Window {
     readonly property var libView: libHost.item
     readonly property var searchView: searchHost.item
     readonly property var subsView: subsHost.item
+    // the menu the pages open: inside a page's component `contextMenu` names its own null property
+    readonly property var pageMenu: contextMenu
     readonly property var playlistView: playlistHost.item
     readonly property var channelView: channelHost.item
     // a page about to be used: built now, from what it left if it was given back
@@ -2659,11 +2661,13 @@ Window {
     // ---------- edit appearance ----------
     // The editor is its own window beside melo and picks in every melo window;
     // a point given (a right-click) is picked at once; in the mini player it opens and picks there.
-    function editAppearance(x, y) {
+    // Pick starts on only for the pick shortcut: an element's Edit appearance opens on it, and
+    // Settings' Edit… on the theme, both with melo still usable (devtools' Inspect and F12)
+    function editAppearance(x, y, pick) {
         const mini = root.miniPlayer
         themeEditorLoader.active = true
         const editor = themeEditorLoader.item as ThemeEditorWindow
-        editor.openBeside(x === undefined, mini ? miniWin : null)
+        editor.openBeside(pick === undefined ? x === undefined : pick, mini ? miniWin : null)
         if (x !== undefined) (mini ? miniPickHost : mainPickHost).pickHere(x, y, 1)
     }
     // the editor open at Layout on a slot, for scripts and dev hooks; no menu offers it
@@ -2855,8 +2859,10 @@ Window {
             readonly property bool grid: Theme.headerGrid && !combined
             readonly property real rule: Theme.gridRule
             readonly property real cellH: rowH + rule
-            readonly property int rowH: grid ? Math.max(fieldH, Theme.ctl(28)) + rule
-                                             : Math.max(fieldH, Theme.ctl(28)) + topPad + botPad
+            // at least a 28 px key, unless the theme shrinks the field (input top and bottom below 0)
+            readonly property int least: fieldH < 28 ? fieldH : Theme.ctl(28)
+            readonly property int rowH: grid ? Math.max(fieldH, least) + rule
+                                             : Math.max(fieldH, least) + topPad + botPad
             // The row runs to the frame and what sits on it starts inside,
             // as in every other band of the window: the row is the surface,
             // so the field, the filter toggle and the filter row each owe the
@@ -3056,7 +3062,10 @@ Window {
                     id: searchIcon
                     anchors.verticalCenter: parent.verticalCenter
                     anchors.left: parent.left
-                    anchors.leftMargin: Theme.inset("input", "left")
+                    // on the window's text axis: the field starts under the frame's rule; the lens's ink
+                    // starts at its box's edge
+                    anchors.leftMargin: Theme.textAxis > 0 && searchBarRect.grid ? Theme.textAxis + searchBarRect.rule
+                                      : Theme.inset("input", "left")
                     name: "search"; size: Theme.glyph(13); ink: "textFaint"
                 }
                 TextInput {
@@ -3066,6 +3075,8 @@ Window {
                     anchors.leftMargin: searchIcon.x + searchIcon.width + Theme.gap(6)
                     anchors.rightMargin: Theme.inset("input", "right")
                     verticalAlignment: TextInput.AlignVCenter
+                    // capCentre "all": the words on their capitals
+                    transform: Translate { y: Theme.inkShift(searchInput) }
                     color: Theme.text
                     font { pixelSize: Theme.fs(13); family: Theme.fontFamily }
                     clip: true
@@ -3077,7 +3088,7 @@ Window {
                     onTextChanged: function() { Library.filter = searchInput.text }
                     InkText {
                         anchors.verticalCenter: parent.verticalCenter
-                        visible: !searchInput.text.length && !searchInput.activeFocus
+                                                visible: !searchInput.text.length && !searchInput.activeFocus
                         text: "search"
                         ink: "textFaint"
                         step: Theme.typeOn ? "placeholder@13" : ""
@@ -3251,6 +3262,7 @@ Window {
                         visible: !MELO_HAS_GL && PlayerState.view === 4 && !root.miniPlayer
                         text: "Visualizer unavailable — this system has no OpenGL (GPU) support"
                         size: 12
+                        gutter: 0
                     }
 
                 }
@@ -3348,6 +3360,7 @@ Window {
                             z: 9
                             Behavior on opacity { enabled: Theme.toastFade; NumberAnimation { duration: 250 } }
                             InkText {
+                                font.capitalization: Theme.contentCaps
                                 id: presetToastText
                                 readonly property string themeScope: "toast.preset"
                                 readonly property string themeLabel: "Preset name"
@@ -3465,7 +3478,7 @@ Window {
                     model: searchResults
                     // YouTube is always present; plugin sources join the filter row
                     sources: [{ id: "youtube", name: "YouTube" }].concat(root.pluginSources)
-                    contextMenu: contextMenu
+                    contextMenu: root.pageMenu
                     trackMenu: (t, sx, sy) => root.openTrackMenu(t, sx, sy)
                     layout: root.trackLayout
                     loadingMore: root.searchFetchingMore
@@ -3489,7 +3502,7 @@ Window {
                     anchors.fill: visible ? parent : undefined
                     visible: libHost.shown || libHost.preparing
                     opacity: libHost.shown ? 1 : 0
-                    contextMenu: contextMenu
+                    contextMenu: root.pageMenu
                     trackMenu: (t, sx, sy) => root.openTrackMenu(t, sx, sy)
                     prompt: promptDialog
                     layout: root.trackLayout
@@ -3509,7 +3522,7 @@ Window {
                     anchors.fill: visible ? parent : undefined
                     visible: subsHost.shown || subsHost.preparing
                     opacity: subsHost.shown ? 1 : 0
-                    contextMenu: contextMenu
+                    contextMenu: root.pageMenu
                     trackMenu: (t, sx, sy) => root.openTrackMenu(t, sx, sy)
                     prompt: promptDialog
                     layout: root.trackLayout
@@ -3527,7 +3540,7 @@ Window {
                     anchors.fill: visible ? parent : undefined
                     visible: homeHost.shown || homeHost.preparing
                     opacity: homeHost.shown ? 1 : 0
-                    contextMenu: contextMenu
+                    contextMenu: root.pageMenu
                     trackMenu: (t, sx, sy, extra) => root.openTrackMenu(t, sx, sy, undefined, extra)
                     layout: root.trackLayout
                     onChangeLayout: (mode) => root.changeTrackLayout(mode)
@@ -3558,7 +3571,7 @@ Window {
                     anchors.fill: visible ? parent : undefined
                     visible: playlistHost.shown || playlistHost.preparing
                     opacity: playlistHost.shown ? 1 : 0
-                    contextMenu: contextMenu
+                    contextMenu: root.pageMenu
                     trackMenu: (t, sx, sy) => root.openTrackMenu(t, sx, sy)
                     layout: root.trackLayout
                     onChangeLayout: (mode) => root.changeTrackLayout(mode)
@@ -3602,7 +3615,7 @@ Window {
                     cutRight: root.shaped ? root.cutROf(qp) : 0
                     // laid out unseen on Low before it is shown, its thumbnails in
                     preload: GridUi.memory === "low" || root.queuePanelWanted
-                    contextMenu: contextMenu
+                    contextMenu: root.pageMenu
                     creatorMenu: (t) => root.creatorActs(t)
                 }
             }
@@ -3802,6 +3815,15 @@ Window {
         visible: root.frameDrawn && root.fullBarVisible
         opacity: root.fullBaseOpacity
         z: 930
+    }
+    // the title band outlined in its words' colour, over the frame beside it and the rule under it
+    TitleOutline {
+        x: 0; y: 0; width: parent.width; height: parent.height
+        z: 931
+        visible: root.frameDrawn && root.fullBarVisible && Theme.headerGrid && mainTitle.visible
+        opacity: root.fullBaseOpacity
+        frL: root.frL; frT: root.frT; frR: root.frR
+        bandH: mainTitle.height; ruleH: Theme.gridRule
     }
     WindowBorder {   // round the bar that stands apart: its card, or its own place
         readonly property bool card: root.barCard
@@ -4037,7 +4059,7 @@ Window {
             onImportPaths: (paths) => root.importAndEdit(paths)
             onUpdateNotesRequested: root.openUpdateNotes()
             onGuestReset: if (root.homeView) root.homeView.refresh()
-            onEditAppearanceRequested: root.editAppearance()
+            onEditAppearanceRequested: root.editAppearance(undefined, undefined, false)
             mainAreaRatio: (root.lastFullWidth * root.lastFullHeight) / 2073600
             onVisibleChanged: if (!visible) root.releaseWindow(settingsLoader)
         }

@@ -267,14 +267,8 @@ MeloWindow {
                     width: parent.width - 66
                     spacing: Theme.gap(2)
                     anchors.verticalCenter: parent.verticalCenter
-                    InkText { width: parent.width; elide: Text.ElideRight
-                           text: "Channel: " + (editor.track ? editor.track.channel : "")
-                           ink: "textFaint"
-                           font { pixelSize: Theme.fs(11); family: Theme.fontFamily } }
-                    InkText { width: parent.width; elide: Text.ElideRight
-                           text: "Title: " + (editor.track ? editor.track.title : "")
-                           ink: "textFaint"
-                           font { pixelSize: Theme.fs(11); family: Theme.fontFamily } }
+                    MFact { word: "Channel"; value: editor.track ? editor.track.channel : "" }
+                    MFact { word: "Title"; value: editor.track ? editor.track.title : "" }
                 }
             }
 
@@ -337,7 +331,7 @@ MeloWindow {
                 MRule { }
                 InkText {
                     id: lbl
-                    width: Theme.stepSet("settingsLabel") ? editor.labelW : Math.max(Theme.sp(50), implicitWidth)
+                    width: editor.labelColumn ? editor.labelW : Math.max(Theme.sp(50), implicitWidth)
                     anchors.verticalCenter: parent.verticalCenter
                     ink: editor.labelInk
                     // a setting row's label: the theme's settingsLabel step where it sets one
@@ -400,7 +394,7 @@ MeloWindow {
                 MRule { }
                 InkText {
                     id: fileLbl
-                    width: Theme.stepSet("settingsLabel") ? editor.labelW : Math.max(Theme.sp(50), implicitWidth)
+                    width: editor.labelColumn ? editor.labelW : Math.max(Theme.sp(50), implicitWidth)
                     anchors.verticalCenter: parent.verticalCenter
                     text: "File"
                     ink: editor.labelInk
@@ -410,6 +404,7 @@ MeloWindow {
                            weight: Theme.stepSet("settingsLabel") ? Theme.fw(Font.Normal, "settingsLabel@11") : Font.Normal }
                 }
                 InkText {
+                    font.capitalization: editor.fileName.length ? Theme.contentCaps : Theme.labelCaps
                     anchors.left: fileLbl.right; anchors.leftMargin: Theme.gap(6)
                     anchors.right: replaceBtn.left; anchors.rightMargin: Theme.gap(8)
                     anchors.verticalCenter: parent.verticalCenter
@@ -448,7 +443,7 @@ MeloWindow {
                 MRule { }
                 InkText {
                     id: videoLbl
-                    width: Theme.stepSet("settingsLabel") ? editor.labelW : Math.max(Theme.sp(50), implicitWidth)
+                    width: editor.labelColumn ? editor.labelW : Math.max(Theme.sp(50), implicitWidth)
                     anchors.verticalCenter: parent.verticalCenter
                     text: "Video"
                     ink: editor.labelInk
@@ -458,6 +453,7 @@ MeloWindow {
                            weight: Theme.stepSet("settingsLabel") ? Theme.fw(Font.Normal, "settingsLabel@11") : Font.Normal }
                 }
                 InkText {
+                    font.capitalization: i.linked ? Theme.contentCaps : Theme.labelCaps
                     objectName: "videoValue"
                     anchors.left: videoLbl.right; anchors.leftMargin: Theme.gap(6)
                     anchors.right: videoBtns.left; anchors.rightMargin: Theme.gap(8)
@@ -497,7 +493,7 @@ MeloWindow {
                 height: editor.rowH
                 MRule { }
                 InkText {
-                    width: Theme.stepSet("settingsLabel") ? editor.labelW : Math.max(Theme.sp(50), implicitWidth)
+                    width: editor.labelColumn ? editor.labelW : Math.max(Theme.sp(50), implicitWidth)
                     anchors.verticalCenter: parent.verticalCenter
                     text: "Art"
                     ink: editor.labelInk
@@ -576,7 +572,8 @@ MeloWindow {
     readonly property bool applyButton: grid || Theme.linkButtons
     readonly property real rowH: grid ? 26 + Theme.gap(10) : 26
     readonly property string labelInk: grid ? "text" : "textDim"
-    // under the settingsLabel step the labels share one column, as wide as the widest of them
+    // under the settingsLabel step or capitals the labels share one column, as wide as the widest of them
+    readonly property bool labelColumn: Theme.stepSet("settingsLabel") || Theme.labelCaps !== Font.MixedCase
     readonly property real labelW: Math.max(Theme.sp(50), widestLabel.implicitWidth)
     // a measure, never drawn: a plain Text, the step's case and tracking set by hand
     Text {
@@ -588,6 +585,19 @@ MeloWindow {
                weight: Theme.stepSet("settingsLabel") ? Theme.fw(Font.Normal, "settingsLabel@11") : Font.Normal
                capitalization: Theme.stepSet("settingsLabel") ? Theme.step("settingsLabel@11").caps : Font.MixedCase
                letterSpacing: Theme.stepSet("settingsLabel") ? Theme.stepTracking("settingsLabel@11", Theme.fs(11, "settingsLabel")) : 0 }
+    }
+    // "Channel: Name": the word a label, the name content
+    component MFact: Item {
+        id: fact
+        property string word
+        property string value
+        width: parent.width
+        height: factValue.implicitHeight
+        InkText { id: factWord; text: fact.word + ": "; ink: "textFaint"
+                  font { pixelSize: Theme.fs(11); family: Theme.fontFamily } }
+        InkText { id: factValue; x: factWord.implicitWidth; width: Math.max(0, fact.width - x); elide: Text.ElideRight
+                  text: fact.value; ink: "textFaint"
+                  font { pixelSize: Theme.fs(11); family: Theme.fontFamily; capitalization: Theme.contentCaps } }
     }
     component MRule: Rectangle {
         visible: editor.grid

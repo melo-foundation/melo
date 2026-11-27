@@ -280,6 +280,33 @@ private slots:
         expect(0.125, 0.5, 255, 255, 255);
         surf_->setProperty("filter", QString());
     }
+    // A material whose pipeline does not build draws its frames as RGBA, and the
+    // program is tried once, not once a frame. A second window: the first one's RHI
+    // has already built the real material.
+    void aPipelineThatDoesNotBuildDrawsRgba() {
+        VideoPlanesShaderFiles& files = videoPlanesShaderFiles();
+        const VideoPlanesShaderFiles real = files;
+        files.nv12 = QStringLiteral(":/melo/test/videoplanes_unlinkable.frag.qsb");
+        s_linkFails = s_pipelineFails = 0;
+        s_prevHandler = qInstallMessageHandler(countFailures);
+        QQuickView* other = makeView();
+        QVERIFY(other);
+        QVERIFY(QTest::qWaitForWindowExposed(other));
+        std::swap(view_, other);
+        for (int i = 0; i < 4; ++i) {
+            auto px = planar(VideoFormat::NV12, 8, 8, i % 2 ? kBlue : kRed, i % 2 ? kRed : kBlue);
+            addTwin(px);
+            show(px);
+            expect(0.125, 0.5, i % 2 ? 0 : 255, 0, i % 2 ? 255 : 0);
+            expect(0.875, 0.5, i % 2 ? 255 : 0, 0, i % 2 ? 0 : 255);
+        }
+        std::swap(view_, other);
+        delete other;
+        qInstallMessageHandler(s_prevHandler);
+        files = real;
+        QCOMPARE(s_linkFails, 1);
+        QCOMPARE(s_pipelineFails, 0);
+    }
 };
 
 int TstVideoPlanes::s_linkFails = 0;

@@ -111,6 +111,9 @@ Item {
         ink: tile.current ? (tile.r > 0 ? "textOnSelected" : "text") : "textDim"
         elide: Text.ElideRight
         font { pixelSize: Theme.fs(11); family: Theme.fontFamily; weight: tile.current ? Theme.weightMedium : Font.Normal }
+        // a theme's name is a name people give; the readying words are a label
+        font.capitalization: typeof AppearanceDraft !== "undefined" && AppearanceDraft.readying === tile.themeId
+                             && AppearanceDraft.readyFrom === "tile" ? Theme.labelCaps : Theme.contentCaps
     }
     // a right-click or a long press: the menu at the pointer
     MouseArea {

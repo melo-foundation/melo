@@ -345,7 +345,7 @@ Item {
             const flat = { focusRingWidth: "theme", focusRingOffset: "theme", tabularFigures: "theme", toggleTrackHeight: "toggle",
                            toggleKnobSize: "toggle", menuRowHeight: "menu", selectedWeight: "listRow", tabLineHeight: "viewTabs",
                            tabLineInset: "viewTabs", tabLineRadius: "viewTabs", inputFocus: "textInput", pageActions: "button",
-                           cardGap: "card", badgePlace: "card", edgeMerge: "theme", headerGrid: "theme", pageTitle: "pageHeader", pageHeaderRule: "pageHeader" }
+                           cardGap: "card", badgePlace: "card", badgeInset: "card", edgeMerge: "theme", headerGrid: "theme", pageTitle: "pageHeader", pageHeaderRule: "pageHeader" }
             for (const k in flat) verify(hasRow(flat[k], k), k)
             // every step of the ramp is offered
             const steps = rowsOf("theme").find(r => r.kind === "local").options.map(o => o.value)
@@ -362,8 +362,10 @@ Item {
                 const seen = {}
                 for (const r of el.keys) {
                     verify(r.l !== "Edge width", el.id + ": " + r.k)
-                    verify(seen[r.l] === undefined, el.id + ": two rows " + r.l)
-                    seen[r.l] = 1
+                    // a Type row for Labels and Content never shows beside a style's row of that name
+                    const name = r.l + (r.when === "role" ? "#role" : "")
+                    verify(seen[name] === undefined, el.id + ": two rows " + r.l)
+                    seen[name] = 1
                 }
             }
             const tw = E.byId("titleBar").keys.find(r => r.k === "titleFontWeight").options.map(o => o.value)
@@ -453,7 +455,7 @@ Item {
             compare(size.value, "Default")
             find(size, "keySlider:typeRamp:$step.size").committed(15)
             compare(last(), ({ k: "typeRamp", v: { cardTitle: { size: 15 } } }))
-            const cs = createTemporaryObject(keyC, root, { spec: rows[5], settings: ({ typeRamp: { cardTitle: { size: 15 } } }),
+            const cs = createTemporaryObject(keyC, root, { spec: rows.find(r => r.k === "typeRamp" && r.path && r.path[1] === "case"), settings: ({ typeRamp: { cardTitle: { size: 15 } } }),
                                                            writer: root.writer, typeStep: "cardTitle" })
             cs.openSelect(cs)
             verify(menuStub.act("Upper"))
@@ -464,6 +466,40 @@ Item {
             const step = createTemporaryObject(keyC, root, { spec: rows[0], settings: ({}), writer: root.writer, typeStep: "body" })
             compare(step.value, "Body")
             verify(!step.edited)
+        }
+        // Labels and Content: a Case row that reads and writes textCase.<role>, None when unset; a style's
+        // own rows hide there, and the style rows hide the role's Case
+        function test_labels_and_content_case() {
+            root.theirs = ({})
+            const steps = E.TYPE_ROWS[0].options.map(o => o.value)
+            compare(steps.slice(0, 2), ["labels", "content"])
+            verify(!rowsOf("theme").some(r => r.k === "textCase" && !r.when), "no Whole theme case rows")
+            const roleCase = E.TYPE_ROWS.find(r => r.when === "role")
+            const stepCase = E.TYPE_ROWS.find(r => r.k === "typeRamp" && r.path && r.path[1] === "case")
+            const size = E.TYPE_ROWS[1]
+            for (const role of ["labels", "content"]) {
+                let row = createTemporaryObject(keyC, root, { spec: roleCase, settings: ({}), writer: root.writer, typeStep: role })
+                verify(row.visible, role)
+                compare(row.value, "None", role + " unset")
+                row.openSelect(row)
+                verify(menuStub.act("Upper"))
+                const want = {}; want[role] = "upper"
+                compare(last(), ({ k: "textCase", v: want }))
+                row = createTemporaryObject(keyC, root, { spec: roleCase, settings: ({ textCase: want }), writer: root.writer, typeStep: role })
+                compare(row.value, "Upper")
+                row.openSelect(row)
+                verify(menuStub.act("None"))
+                compare(last(), ({ k: "textCase", v: null }), "None takes the key out")
+                verify(!createTemporaryObject(keyC, root, { spec: size, settings: ({}), writer: root.writer, typeStep: role }).visible, role + " size")
+                verify(!createTemporaryObject(keyC, root, { spec: stepCase, settings: ({}), writer: root.writer, typeStep: role }).visible, role + " step case")
+            }
+            verify(!createTemporaryObject(keyC, root, { spec: roleCase, settings: ({}), writer: root.writer, typeStep: "cardTitle" }).visible)
+            // a select with no "" option reads its `def` when unset
+            const fade = E.MOTION_ROWS.find(r => r.path[0] === "fade")
+            compare(createTemporaryObject(keyC, root, { spec: fade, settings: ({}), writer: root.writer }).value, "Fade")
+            const own = createTemporaryObject(keyC, root, { spec: stepCase, settings: ({}), writer: root.writer, typeStep: "cardTitle" })
+            verify(own.visible)
+            compare(own.value, "Default")
         }
         // motion: a bezier curve the select cannot name shows as Custom and stays
         function test_motion_rows() {

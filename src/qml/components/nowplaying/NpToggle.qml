@@ -27,8 +27,9 @@ Item {
         width: implicitWidth
         height: line ? root.height : root.height - 8
         anchors.verticalCenter: parent.verticalCenter
-        opacity: dead ? 0.55 : 1
-        Behavior on opacity { enabled: Theme.fades; NumberAnimation { duration: 150 } }
+        // dead: the key stays solid, its words dim
+        textOpacity: dead ? 0.55 : 1
+        Behavior on textOpacity { enabled: Theme.fades; NumberAnimation { duration: 150 } }
         MouseArea {
             id: segMa
             anchors.fill: parent

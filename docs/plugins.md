@@ -454,9 +454,18 @@ Rectangle {
 | `spectrum` | `bins() wave() binCount() waveCount()`, signal `updated` |
 | `archives` | `get(settingsKey)`: an archive facade, or `null`; see [Archives](#archives) |
 | `window` | `{ <id>: { id x y width height visible shaded, show() hide() toggleShade() startDrag() startResize() setShape(polygons) } }`. Geometry is read-only |
-| `theme` | read-only, follows melo's theme: colours `window page chrome button buttonHover buttonPress border borderStrong text textSoft textDim textFaint accent onAccent accentHover field`; `radiusSm radiusMd radiusLg fontFamily fontScale`. A fill or texture gives its base colour |
+| `theme` | read-only, follows melo's theme: colours `window page chrome button buttonHover buttonPress border borderStrong text textSoft textDim textFaint accent onAccent accentHover field`; `radiusSm radiusMd radiusLg fontFamily fontScale`; `labelCase contentCase` (`"none"` `"upper"` `"smallcaps"` `"title"`); `labelFont contentFont` (the theme's family, weight and case at 13 px × `fontScale`: `font: MeloUi.theme.labelFont`). A fill or texture gives its base colour |
 | `app` | `openPluginSettings()`, `setScale(x)`, `exitMiniMode()`, `setShellHidden(on)`, `setWindowsAlwaysUp(on)`; see below |
 | `pluginId`, `pluginDir` | |
+
+Draw your labels in `labelFont` and titles and names in `contentFont`:
+
+```qml
+Column {
+    Text { text: "Now playing"; color: MeloUi.theme.textDim; font: MeloUi.theme.labelFont }
+    Text { text: MeloUi.player.title; color: MeloUi.theme.text; font: MeloUi.theme.contentFont }
+}
+```
 
 `queue.model` roles: `trackId title channel duration thumbnail active played`.
 Change the queue through `MeloUi.queue`; writes to the model are ignored.

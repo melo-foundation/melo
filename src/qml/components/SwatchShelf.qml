@@ -248,29 +248,29 @@ MeloWindow {
                                 radius: 2
                                 color: Theme[Theme.faceOf("button", tool.hovered, tool.pressed)]
                                 border.color: tool.hovered ? Theme.borderStrong : Theme.border
-                                InkText { anchors.centerIn: parent; text: tool.glyph; ink: Theme.btnInk("textDim")
+                                // the theme's glyph, as every key draws one
+                                Icon { anchors.centerIn: parent; name: tool.glyph; size: Theme.glyph(12); ink: Theme.btnInk("text")
                                        anchors.horizontalCenterOffset: Theme.pressShift(tool.pressed)
-                                       anchors.verticalCenterOffset: Theme.pressShift(tool.pressed)
-                                       font { pixelSize: Theme.fs(12); family: Theme.fontFamily } }
+                                       anchors.verticalCenterOffset: Theme.pressShift(tool.pressed) }
                             }
                             TTool {
                                 objectName: "themeSwatchUpdate_" + tsw.modelData.name
                                 pressed: tswUpMa.pressed; hovered: tswUpMa.containsMouse
-                                glyph: "↻"
+                                glyph: "revert"
                                 MouseArea { id: tswUpMa; anchors.fill: parent; hoverEnabled: true
                                             onClicked: shelf.updateTheme(tsw.modelData.id) }
                             }
                             TTool {
                                 objectName: "themeSwatchKeep_" + tsw.modelData.name
                                 pressed: keepMa.pressed; hovered: keepMa.containsMouse
-                                glyph: "+"
+                                glyph: "plus"
                                 MouseArea { id: keepMa; anchors.fill: parent; hoverEnabled: true
                                             onClicked: shelf.promote(tsw.modelData) }
                             }
                             TTool {
                                 objectName: "themeSwatchDrop_" + tsw.modelData.name
                                 pressed: tswRmMa.pressed; hovered: tswRmMa.containsMouse
-                                glyph: "\u00d7"
+                                glyph: "close"
                                 MouseArea { id: tswRmMa; anchors.fill: parent; hoverEnabled: true
                                             onClicked: shelf.dropFromTheme(tsw.modelData.id) }
                             }
@@ -374,22 +374,22 @@ MeloWindow {
                                 radius: 2
                                 color: Theme[Theme.faceOf("button", tool.hovered, tool.pressed)]
                                 border.color: tool.hovered ? Theme.borderStrong : Theme.border
-                                InkText { anchors.centerIn: parent; text: tool.glyph; ink: Theme.btnInk("textDim")
+                                // the theme's glyph, as every key draws one
+                                Icon { anchors.centerIn: parent; name: tool.glyph; size: Theme.glyph(12); ink: Theme.btnInk("text")
                                        anchors.horizontalCenterOffset: Theme.pressShift(tool.pressed)
-                                       anchors.verticalCenterOffset: Theme.pressShift(tool.pressed)
-                                       font { pixelSize: Theme.fs(12); family: Theme.fontFamily } }
+                                       anchors.verticalCenterOffset: Theme.pressShift(tool.pressed) }
                             }
                             Tool {
                                 objectName: "swatchUpdate_" + sw.modelData.name
                                 pressed: upMa.pressed; hovered: upMa.containsMouse
-                                glyph: "↻"
+                                glyph: "revert"
                                 MouseArea { id: upMa; anchors.fill: parent; hoverEnabled: true
                                             onClicked: shelf.update(sw.modelData.id) }
                             }
                             Tool {
                                 objectName: "swatchDrop_" + sw.modelData.name
                                 pressed: rmMa.pressed; hovered: rmMa.containsMouse
-                                glyph: "×"
+                                glyph: "close"
                                 MouseArea { id: rmMa; anchors.fill: parent; hoverEnabled: true
                                             onClicked: shelf.drop(sw.modelData.id) }
                             }

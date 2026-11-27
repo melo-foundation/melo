@@ -14,7 +14,8 @@ Item {
          : Theme.windowButtons === "button" ? Theme.titleBtn : Theme.ctl(26)
     // on whole pixels, as the main window's buttons are
     y: grid ? 0 : Math.round((parent.height - height + Theme.inset("title", "top") - Theme.inset("title", "bottom")) / 2)
-    width: grid ? Theme.gridRule + (Theme.windowButtons === "text" ? ownW + 2 * Theme.ctl(9) : Math.max(ownW, parent.height + Theme.ctl(6))) : ownW
+    // the theme's close cell (Theme.closeCellW), as the main window's close
+    width: grid ? (Theme.closeCellW > 0 ? Theme.closeCellW : Theme.gridRule + ownW + 2 * Theme.ctl(9)) : ownW
     height: grid ? parent.height : Theme.windowButtons === "button" && Number(Theme.ts.titleButtonSize) > 0 ? Theme.titleBtn : Theme.ctl(20)
     Rectangle {
         visible: key.grid
@@ -24,15 +25,15 @@ Item {
     Surface {
         visible: key.grid
         x: Theme.gridRule; width: parent.width - x; height: parent.height
-        role: visible && (ma.containsMouse || ma.pressed) ? Theme.faceOf("close", ma.containsMouse, ma.pressed, false) : ""
+        role: visible && (ma.containsMouse || key.down) ? Theme.faceOf("close", ma.containsMouse, key.down, false) : ""
     }
     IconButton {
         visible: Theme.windowButtons !== "text"
-        anchors.centerIn: parent; name: "close"; size: Theme.glyph(13)
+        anchors.centerIn: parent; name: "close"; size: key.grid ? Theme.cellGlyph("close", key.height, 13) : Theme.glyph(13)
         anchors.horizontalCenterOffset: key.grid ? Theme.gridRule / 2 : 0
         ink: ma.containsMouse ? "closeHover" : "close"
         face: "close"; framed: Theme.windowButtons === "button" && !key.grid
-        hovered: ma.containsMouse; pressed: ma.pressed
+        hovered: ma.containsMouse; pressed: key.down
         frameWidth: Theme.titleBtn; frameHeight: Theme.titleBtnH }
     Loader {
         id: word
@@ -40,7 +41,9 @@ Item {
         anchors.centerIn: parent
         anchors.horizontalCenterOffset: key.grid ? Theme.gridRule / 2 : 0
         sourceComponent: TextKey { word: Theme.windowWord("close", qsTr("close")); ink: ma.containsMouse ? "closeHover" : "close"
-                                   pressed: ma.pressed; fontSize: Theme.titleFontSize }
+                                   pressed: key.down; fontSize: Theme.titleFontSize }
     }
     MouseArea { id: ma; anchors.fill: parent; hoverEnabled: true; onClicked: key.clicked() }
+    // held only while the pointer is on it: dragged off, face and ink rest together
+    readonly property bool down: ma.pressed && ma.containsMouse
 }

@@ -406,7 +406,7 @@ MeloWindow {
             ARow {
                 objectName: "rowRecording"
                 visible: ThemeBackend.recordAdvanced && ThemeEdit.panel !== "theme"
-                label: "Advanced"
+                label: "Exceptions"
                 value: "Recording · " + ((themePanel.presetOf(ThemeBackend.colourPresets, ThemeBackend.wornColour) || { name: "" }).name)
                 controlWidth: stopRec.width
                 PushButton {
@@ -599,7 +599,7 @@ MeloWindow {
     function openAdd(gx, gy, rows) { addMenuItem.openAt(ed, gx - ed.x, gy - ed.y, rows) }
     Connections { target: rowMenuItem; function onSubClosed() { addMenuItem.close() } }
     function pickerWindow() { return pickerItem }
-    // a tint's ▾ › Places…: its own window
+    // a tint's ⋯ › Places…: its own window
     PlacesWindow { id: placesItem; objectName: "editorPlaces"; transientParent: ed; editor: ed }
     function openPlaces(t) { placesItem.openFor(t) }
     function placesWindow() { return placesItem }   // test hook

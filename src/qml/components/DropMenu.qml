@@ -443,6 +443,7 @@ Window {
                         InkText {
                             id: rowLabel
                             anchors.verticalCenter: rowItem.tile ? undefined : parent.verticalCenter
+                            anchors.verticalCenterOffset: rowItem.tile ? 0 : Theme.inkShift(this)
                             anchors.left: rowItem.tile ? parent.left : rowPic.right
                             anchors.leftMargin: rowItem.tile ? Math.round((parent.width - tileW + tickW) / 2)
                                               : rowChip.visible || rowPic.visible ? Theme.gap(6) : Theme.gap(10) + Theme.markerColumn
@@ -477,11 +478,12 @@ Window {
                             readonly property bool typed: modelData.sub === true && Theme.hoverMarker
                             visible: (modelData.check === true && !Theme.listMenus) || (modelData.sub === true && !typed)
                             // a glyph row keeps the column, so every glyph lines up
-                            width: visible || typed || (rowGlyph.visible && pop.trailColumn) ? Theme.ctl(10) : 0
-                            size: Theme.glyph(10)
+                            width: visible || typed || (rowGlyph.visible && pop.trailColumn) ? Math.max(Theme.ctl(10), size) : 0
+                            size: modelData.sub === true ? Theme.glyph(10) : Theme.checkGlyph(rowLabel.font.pixelSize, rowLabel.font.weight)
                             name: modelData.sub === true ? "chevron" : "check"
                             // on the hovered face: its words' ink
-                            color: pop.hi === rowItem.index ? Theme.inkColour(Theme.scoped("textOnHover", rowCheck)) : Theme.textSoft
+                            color: pop.hi === rowItem.index ? Theme.inkColour(Theme.scoped("textOnHover", rowCheck))
+                                 : Theme.checkInRowInk && modelData.sub !== true ? rowLabel.color : Theme.textSoft
                         }
                         InkText {
                             objectName: "menuSubMark"

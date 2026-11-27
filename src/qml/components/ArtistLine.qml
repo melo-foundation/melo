@@ -51,6 +51,7 @@ Item {
                     font.family: line.font.family
                     font.pixelSize: line.font.pixelSize
                     font.underline: line.hot === index
+                    font.capitalization: line.font.capitalization
                 }
             }
             InkText {

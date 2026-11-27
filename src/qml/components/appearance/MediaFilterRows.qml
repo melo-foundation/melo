@@ -94,7 +94,7 @@ Column {
                 PushButton {
                     id: stackMore
                     objectName: "mediaStackMenu:" + sr.tag
-                    width: Theme.ctl(22); height: Theme.sp(22); pad: 0; label: "▾"; fontSize: 10
+                    width: Theme.ctl(22); height: Theme.sp(22); pad: 0; label: "⋯"; fontSize: 12
                     onClicked: mr.openAt(stackMore, [{ label: "None", check: sr.layers.length === 0, act: () => sr.put([]) }])
                 }
             }

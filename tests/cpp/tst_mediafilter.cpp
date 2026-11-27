@@ -259,7 +259,8 @@ private slots:
             return n;
         };
         QVERIFY2(white(0) < 40, qPrintable(QString::number(white(0))));
-        QVERIFY2(white(1) > 150, qPrintable(QString::number(white(1))));
+        // its own levels stretch it; the dither's texture stays near the colours it lands between
+        QVERIFY2(white(1) > 60 && white(1) > 2 * white(0), qPrintable(QStringLiteral("%1 against %2").arg(white(1)).arg(white(0))));
     }
     // diffusion's spread: none passes no error, so a flat mid tone comes out one colour
     void diffusionSpreadZeroPassesNothing() {
@@ -275,8 +276,8 @@ private slots:
         QImage step(64, 32, QImage::Format_RGB32);
         for (int y = 0; y < 32; ++y) for (int x = 0; x < 64; ++x) step.setPixelColor(x, y, x < 32 ? QColor(51, 51, 51) : QColor(204, 204, 204));
         auto broken = [&](double edges, int pattern) {
-            // levels 2, sRGB, contrast 1, auto levels off
-            const QString code = layer(10, 1, {1, 2, 1, double(pattern), 0, 2, 1, 0})
+            // levels 2, strength 2 (every tone breaks up), sRGB, contrast 1, auto levels off
+            const QString code = layer(10, 1, {1, 2, 2, double(pattern), 0, 2, 1, 0})
                 + QStringLiteral(":1:0:1:0:1:0:0.8:1:%1:0:0:0:0:0:0:0").arg(edges);
             const QImage out = mediafilter::apply(step, mediafilter::parse(code));
             int n = 0;   // pixels in the two columns either side of the step off their nearest level
@@ -318,6 +319,167 @@ private slots:
             }
         }
         QVERIFY2(same >= w * h * 99 / 100, qPrintable(QStringLiteral("%1 of %2 the same").arg(same).arg(w * h)));
+    }
+    // Flat ground stays flat, as TIP's "Nearest (bias)" leaves it: a flat colour on one of the set,
+    // or within a little of it, comes out that colour alone at every pattern, both lights, auto
+    // levels on; one between two of the set breaks into those two only, near their ratio
+    static QString dither(int pattern, int gamma, int autoLevels, double strength = 1) {
+        // four chosen colours, contrast 1, edges 1
+        return layer(10, 1, {1, 4, strength, double(pattern), double(gamma), 2, 1, 1})
+            + QStringLiteral(":1:0:1:0:1:%1:0.8:1:1:0:0:0:0:0:0:0@1a1a2e,c8402a,e8b04a,f2ede0").arg(autoLevels);
+    }
+    static QSet<QRgb> coloursOf(const QImage& img) {
+        QSet<QRgb> seen;
+        for (int y = 0; y < img.height(); ++y) for (int x = 0; x < img.width(); ++x) seen.insert(img.pixel(x, y) | 0xff000000u);
+        return seen;
+    }
+    void aFlatSetColourStaysSolid_data() {
+        QTest::addColumn<QColor>("flat");
+        QTest::newRow("on the set") << QColor(0xc8, 0x40, 0x2a);
+        QTest::newRow("near it") << QColor(0xce, 0x46, 0x30);
+        QTest::newRow("dark on the set") << QColor(0x1a, 0x1a, 0x2e);
+    }
+    void aFlatSetColourStaysSolid() {
+        QFETCH(QColor, flat);
+        for (int pattern : {0, 1, 2, 3, 4})
+            for (int gamma : {0, 1})
+                for (int a : {0, 1}) {
+                    const QSet<QRgb> seen = coloursOf(mediafilter::apply(solid(48, 48, flat), mediafilter::parse(dither(pattern, gamma, a))));
+                    QVERIFY2(seen.size() == 1, qPrintable(QStringLiteral("pattern %1 gamma %2 auto %3: %4 colours").arg(pattern).arg(gamma).arg(a).arg(seen.size())));
+                }
+    }
+    void aFlatToneBetweenTwoTakesThoseTwo() {
+        const QColor mid((0xc8 + 0xe8) / 2, (0x40 + 0xb0) / 2, (0x2a + 0x4a) / 2);
+        for (int pattern : {0, 3}) {
+            const QImage out = mediafilter::apply(solid(64, 64, mid), mediafilter::parse(dither(pattern, 0, 0)));
+            const QSet<QRgb> seen = coloursOf(out);
+            QCOMPARE(seen, (QSet<QRgb>{qRgb(0xc8, 0x40, 0x2a), qRgb(0xe8, 0xb0, 0x4a)}));
+            int upper = 0;
+            for (int y = 0; y < 64; ++y) for (int x = 0; x < 64; ++x) upper += out.pixel(x, y) == qRgb(0xe8, 0xb0, 0x4a);
+            QVERIFY2(upper > 4096 * 0.3 && upper < 4096 * 0.7, qPrintable(QString::number(upper)));
+        }
+    }
+    // strength is the texture: none is the nearest colour alone, flat for any tone
+    void strengthZeroIsTheNearestAlone() {
+        const QImage out = mediafilter::apply(solid(32, 32, QColor(0xd8, 0x78, 0x3a)), mediafilter::parse(dither(3, 0, 0, 0)));
+        QCOMPARE(coloursOf(out).size(), 1);
+    }
+    // auto levels leave a near-flat picture alone: a one-colour cover with a little noise stays one colour
+    void autoLevelsLeaveANearFlatPictureAlone() {
+        QImage img(48, 48, QImage::Format_RGB32);
+        for (int y = 0; y < 48; ++y) for (int x = 0; x < 48; ++x) { const int n = (x * 7 + y * 13) % 5 - 2; img.setPixelColor(x, y, QColor(0xc8 + n, 0x40 + n, 0x2a + n)); }
+        for (int pattern : {0, 3, 4})
+            QCOMPARE(coloursOf(mediafilter::apply(img, mediafilter::parse(dither(pattern, 1, 1)))).size(), 1);
+    }
+    // logo-like art keeps its plain regions plain: a set colour's disc on a set colour's ground, at
+    // the defaults (auto levels off: on, it moves both colours, as a levels stretch does)
+    void aTwoColourLogoStaysTwoColours() {
+        QImage img(64, 64, QImage::Format_RGB32);
+        img.fill(QColor(0xf2, 0xed, 0xe0));
+        for (int y = 0; y < 64; ++y) for (int x = 0; x < 64; ++x) if ((x - 32) * (x - 32) + (y - 32) * (y - 32) < 400) img.setPixelColor(x, y, QColor(0xc8, 0x40, 0x2a));
+        for (int pattern : {0, 3, 4})
+            QCOMPARE(coloursOf(mediafilter::apply(img, mediafilter::parse(dither(pattern, 1, 0)))).size(), 2);
+    }
+    // and at two levels a channel, the default set: the disc's red (its green a hair past a quarter)
+    // takes no dots of the next level under any pattern, as under TIP's Bayer 8
+    void aLogosDiscStaysSolidAtTwoLevels() {
+        QImage img(64, 64, QImage::Format_RGB32);
+        img.fill(QColor(0xf2, 0xed, 0xe0));
+        auto inside = [](int x, int y) { return (x - 32) * (x - 32) + (y - 32) * (y - 32) < 400; };
+        for (int y = 0; y < 64; ++y) for (int x = 0; x < 64; ++x) if (inside(x, y)) img.setPixelColor(x, y, QColor(200, 64, 42));
+        for (int pattern : {0, 1, 2, 3}) {
+            const QImage out = mediafilter::apply(img, mediafilter::parse(layer(10, 1, {1, 2, 1, double(pattern), 1, 2, 1, 0})
+                                                                           + QStringLiteral(":1:0:1:0:1:0:0.8:1:1:0:0:0:0:0:0:0")));
+            QSet<QRgb> disc;
+            for (int y = 0; y < 64; ++y) for (int x = 0; x < 64; ++x) if (inside(x, y)) disc.insert(out.pixel(x, y) | 0xff000000u);
+            QVERIFY2(disc.size() == 1, qPrintable(QStringLiteral("pattern %1: %2 colours in the disc").arg(pattern).arg(disc.size())));
+        }
+    }
+    // depth as Theme.mediaCode writes it: "14:1:1:match:0:0:Lr:Lg:Lb:0" for levels a channel,
+    // "14:1:0:match:0:0:0:0:0:0@colours" for a fixed palette
+    void depthModes_data() {
+        QTest::addColumn<QString>("code");
+        QTest::addColumn<QColor>("in");
+        QTest::addColumn<QColor>("want");
+        const QString bit1 = layer(14, 1, {0, 1}) + "@000000,ffffff";
+        QTest::newRow("1-bit, mid grey is white") << bit1 << QColor(128, 128, 128) << QColor(255, 255, 255);
+        QTest::newRow("1-bit, dark grey is black") << bit1 << QColor(90, 90, 90) << QColor(0, 0, 0);
+        const QString cga1h = layer(14, 1, {0, 1}) + "@000000,55ffff,ff55ff,ffffff";
+        QTest::newRow("CGA 1 high, red") << cga1h << QColor(255, 0, 0) << QColor(0xff, 0x55, 0xff);
+        QTest::newRow("CGA 1 high, sky") << cga1h << QColor(100, 150, 200) << QColor(0x55, 0xff, 0xff);
+        const QString cga0l = layer(14, 1, {0, 1}) + "@000000,00aa00,aa0000,aa5500";
+        QTest::newRow("CGA 0 low, orange is brown") << cga0l << QColor(200, 100, 0) << QColor(0xaa, 0x55, 0x00);
+        const QString ega = layer(14, 1, {0, 1}) + "@000000,0000aa,00aa00,00aaaa,aa0000,aa00aa,aa5500,aaaaaa,"
+                                                   "555555,5555ff,55ff55,55ffff,ff5555,ff55ff,ffff55,ffffff";
+        QTest::newRow("EGA, brown stays") << ega << QColor(0xaa, 0x55, 0x00) << QColor(0xaa, 0x55, 0x00);
+        QTest::newRow("EGA, mid grey") << ega << QColor(128, 128, 128) << QColor(0x00, 0xaa, 0xaa);
+        QTest::newRow("EGA, red") << ega << QColor(255, 0, 0) << QColor(0xff, 0x55, 0x55);
+        QTest::newRow("EGA by RGB, red") << layer(14, 1, {0, 2}) + ega.mid(ega.indexOf('@')) << QColor(255, 0, 0) << QColor(0xaa, 0, 0);
+        const QString mac = layer(14, 1, {0, 1}) + "@ffffff,fcf305,ff6402,dd0806,f20884,4600a5,0000d4,02abea,"
+                                                   "1fb714,006411,562c05,90713a,c0c0c0,808080,404040,000000";
+        QTest::newRow("Mac 16, grey stays") << mac << QColor(128, 128, 128) << QColor(0x80, 0x80, 0x80);
+        QTest::newRow("Mac 16, red") << mac << QColor(255, 0, 0) << QColor(0xdd, 0x08, 0x06);
+        QTest::newRow("Mac 16, orange") << mac << QColor(250, 128, 0) << QColor(0xff, 0x64, 0x02);
+        // levels: round(v (L - 1) / 255), then x 255 / (L - 1)
+        QTest::newRow("3-3-2") << layer(14, 1, {1, 1, 0, 0, 8, 8, 4}) << QColor(100, 150, 200) << QColor(109, 146, 170);
+        QTest::newRow("web-safe") << layer(14, 1, {1, 1, 0, 0, 6, 6, 6}) << QColor(100, 150, 200) << QColor(102, 153, 204);
+        QTest::newRow("high colour 15") << layer(14, 1, {1, 1, 0, 0, 32, 32, 32}) << QColor(100, 150, 200) << QColor(99, 148, 197);
+        QTest::newRow("high colour 16") << layer(14, 1, {1, 1, 0, 0, 32, 64, 32}) << QColor(100, 150, 200) << QColor(99, 150, 197);
+        QTest::newRow("custom 1-2-8") << layer(14, 1, {1, 1, 0, 0, 2, 4, 256}) << QColor(100, 150, 200) << QColor(0, 170, 200);
+        QTest::newRow("high colour 16, ends stay") << layer(14, 1, {1, 1, 0, 0, 32, 64, 32}) << QColor(0, 255, 0) << QColor(0, 255, 0);
+        QTest::newRow("custom 8-8-8 is the picture") << layer(14, 1, {1, 1, 0, 0, 256, 256, 256}) << QColor(17, 99, 201) << QColor(17, 99, 201);
+    }
+    void depthModes() {
+        QFETCH(QString, code);
+        QFETCH(QColor, in);
+        QFETCH(QColor, want);
+        const auto ls = mediafilter::parse(code);
+        QCOMPARE(int(ls.size()), 1);
+        QCOMPARE(ls[0].kind, int(mediafilter::Depth));
+        QCOMPARE(mediafilter::apply(solid(4, 4, in), ls).pixelColor(1, 1), want);
+    }
+    // every colour of a fixed palette maps to itself
+    void depthPaletteKeepsItsOwnColours() {
+        const QString cols = QStringLiteral("ffffff,fcf305,ff6402,dd0806,f20884,4600a5,0000d4,02abea,1fb714,006411,562c05,90713a,c0c0c0,808080,404040,000000");
+        for (int match = 0; match < 4; ++match) {
+            const auto ls = mediafilter::parse(layer(14, 1, {0, double(match)}) + "@" + cols);
+            for (const QString& h : cols.split(',')) {
+                const QColor c(QStringLiteral("#") + h);
+                // lightness alone cannot tell colours of one lightness apart
+                if (match == 0) continue;
+                QCOMPARE(mediafilter::apply(solid(2, 2, c), ls).pixelColor(0, 0), c);
+            }
+        }
+    }
+    // a dither fed by a depth's levels (p6.yzw) lands on them: 3-3-2 here
+    void ditherFedByDepthLevels() {
+        QImage img(32, 32, QImage::Format_RGB32);
+        for (int y = 0; y < 32; ++y) for (int x = 0; x < 32; ++x) img.setPixelColor(x, y, QColor(x * 8, y * 8, (x + y) * 4));
+        const QString dither = layer(10, 1, {1, 2, 1, 0, 1, 2, 1, 0}) + QStringLiteral(":1:0:1:0:1:0:0.8:1:0:8:8:4:0:0:0:0");
+        const auto ls = mediafilter::parse(dither + ";" + layer(14, 1, {1, 1, 0, 0, 8, 8, 4}));
+        QCOMPARE(int(ls.size()), 2);
+        const QImage out = mediafilter::apply(img, ls), alone = mediafilter::apply(img, {ls[1]});
+        auto on = [](int v, int n) { const int q = int(std::lround(v * (n - 1) / 255.0)); return int(std::lround(q * 255.0 / (n - 1))) == v; };
+        int differs = 0;
+        for (int y = 0; y < 32; ++y) for (int x = 0; x < 32; ++x) {
+            const QColor c = out.pixelColor(x, y);
+            QVERIFY2(on(c.red(), 8) && on(c.green(), 8) && on(c.blue(), 4), qPrintable(c.name()));
+            differs += c != alone.pixelColor(x, y);
+        }
+        QVERIFY2(differs > 100, "the dither breaks up the bands");
+        // the dither alone, fed, already lands on the levels: the depth over it changes nothing
+        QCOMPARE(mediafilter::apply(img, {ls[0]}), out);
+    }
+    // a dither fed by a depth's palette shares the depth's colours in the video's uniforms
+    void fedPalettesShareTheirUniforms() {
+        const QString cols = QStringLiteral("@000000,0000aa,00aa00,00aaaa,aa0000,aa00aa,aa5500,aaaaaa,555555,5555ff,55ff55,55ffff,ff5555,ff55ff,ffff55,ffffff");
+        const auto ls = mediafilter::parse(layer(10, 1, {1, 16, 1, 0, 1, 2, 1, 1}) + cols + ";" + layer(14, 1, {0, 1}) + cols);
+        QCOMPARE(int(ls.size()), 2);
+        float kinds[4], op[4], p2[16], p3[16], pal[64], at[4], n[4], p4[16], p5[16], p6[16];
+        mediafilter::packUniforms(ls, kinds, op, p2, p3, pal, at, n, p4, p5, p6);
+        QCOMPARE(n[0], 16.0f);
+        QCOMPARE(n[1], 16.0f);
+        QCOMPARE(at[1], at[0]);
     }
     void keepsAPicturesTransparency() {
         QImage img(1, 1, QImage::Format_ARGB32);

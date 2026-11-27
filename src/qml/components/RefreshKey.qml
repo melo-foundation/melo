@@ -25,7 +25,7 @@ Item {
     Surface {
         visible: rk.cell && rk.words
         anchors.fill: parent
-        role: visible ? Theme.faceOf("button", cellMa.containsMouse, cellMa.pressed) : ""
+        role: visible ? Theme.faceOf("button", cellMa.containsMouse, cellMa.pressed && cellMa.containsMouse) : ""
         borderWidth: visible ? Theme.gridRule : 0
         borderRole: "border"
         MouseArea { id: cellMa; anchors.fill: parent; hoverEnabled: true; acceptedButtons: Qt.NoButton }
@@ -61,7 +61,7 @@ Item {
                 word: qsTr("refresh")
                 ink: !rk.on ? "textFaint" : ma.containsMouse ? "textSoft" : "textDim"
                 hovered: rk.on && ma.containsMouse
-                pressed: ma.pressed
+                pressed: ma.pressed && ma.containsMouse
             }
             MouseArea {
                 id: ma

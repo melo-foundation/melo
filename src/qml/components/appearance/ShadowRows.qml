@@ -96,7 +96,7 @@ Column {
             PushButton {
                 id: shMore
                 objectName: "shadowMenu"
-                width: Theme.ctl(22); height: Theme.sp(22); pad: 0; label: "▾"; fontSize: 10
+                width: Theme.ctl(22); height: Theme.sp(22); pad: 0; label: "⋯"; fontSize: 12
                 onClicked: sr.headMenu(shMore)
             }
         }
@@ -128,7 +128,7 @@ Column {
                     PushButton {
                         id: layMore
                         objectName: "shadowLayerMenu:" + lay.index
-                        width: Theme.ctl(22); height: Theme.sp(22); pad: 0; label: "▾"; fontSize: 10
+                        width: Theme.ctl(22); height: Theme.sp(22); pad: 0; label: "⋯"; fontSize: 12
                         onClicked: sr.layerMenu(layMore, lay.index)
                     }
                 }

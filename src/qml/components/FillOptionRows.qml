@@ -45,7 +45,10 @@ Column {
             readonly property bool isToggle: Theme.isList(modelData.toggle) && !isMenu
             // a palette's colours, a swatch each
             readonly property bool isSwatches: modelData.swatches === true
-            readonly property var shownPalette: isSwatches && rows.editor ? Theme.filterColours(rows.editor.sourceMode, rows.editor.stOwn, true) : []
+            readonly property var shownPalette: isSwatches && rows.editor ? Theme.filterColours(rows.editor.sourceMode, rows.editor.stOwn, true, true) : []
+            // a tint's colours between its ends: a swatch each, and + and - to add one or take the last
+            readonly property bool isMids: modelData.mids === true
+            readonly property var mids: isMids && rows.editor ? Theme.tintMids(rows.editor.stOwn) : []
             // a tint end: its role, and a swatch that opens a colour picker
             readonly property bool isEnd: modelData.fallback !== undefined || isSwatches || isMids
             readonly property bool isTintEnd: modelData.fallback !== undefined
@@ -112,11 +115,18 @@ Column {
                         required property int index
                         objectName: "palColour_" + index
                         width: Theme.ctl(14); height: Theme.ctl(20); radius: Theme.radii.small
+                        // an unpicked slot, once two are picked, is empty: a frame with a plus, to pick
+                        readonly property bool empty: !optRow.shownPalette[index]
                         color: optRow.shownPalette[index] || "transparent"
                         readonly property bool editing: rows.editor !== null && rows.editor.endEdit !== null
                                                         && rows.editor.endEdit.name === "pal" && rows.editor.endEdit.index === index
                         border.width: editing ? 2 : 1
                         border.color: editing ? Theme.accent : palMa.containsMouse ? Theme.borderStrong : Theme.border
+                        Icon {
+                            visible: palSw.empty
+                            anchors.centerIn: parent
+                            name: "plus"; size: Theme.glyph(9); ink: "textDim"
+                        }
                         MouseArea {
                             id: palMa
                             anchors.fill: parent; hoverEnabled: true

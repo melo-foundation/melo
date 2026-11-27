@@ -123,7 +123,14 @@ Window {
     height: 560
     // The tab strip cannot elide, wrap or scroll, so the window's minimum width
     // follows it; a fixed 480 cut "Plugins" off at a large font scale.
-    minimumWidth: Math.max(400, tabsRow.implicitWidth + 20)
+    // the tabs at their own widths, summed here: the row's width carries the last tab's fill, which
+    // follows the window's width, and lags it by a layout, so either way it would feed back
+    readonly property real tabsNatural: {
+        let w = 0, n = 0
+        for (const t of tabsRow.children) if (t.visible && t.implicitWidth > 0) { w += t.implicitWidth; ++n }
+        return w + Math.max(0, n - 1) * tabsRow.spacing
+    }
+    minimumWidth: Math.max(400, tabsNatural + 20)
     // the width the window opens at: 480, or the minimum when that is wider
     readonly property int autoWidth: Math.max(480, minimumWidth)
     // Qt grows a window to meet a rising minimum but never shrinks it back.
@@ -983,6 +990,14 @@ Window {
         visible: win.framed || (!win.frameOff && Theme.frameDepth > 0)
         z: 1000
     }
+    // the title band outlined in its words' colour; its rule is the heading's, at the bar's foot
+    TitleOutline {
+        anchors.fill: parent
+        z: 1000
+        visible: Theme.headerGrid && !win.frameOff && titleBar.visible
+        frL: win.frL; frT: win.frT; frR: win.frR
+        bandH: titleBar.height - Theme.gridRule; ruleH: Theme.gridRule
+    }
 
     Surface {   // the title and the tabs' shared surface
         readonly property string themeScope: "settings.band"
@@ -1011,11 +1026,14 @@ Window {
             anchors.fill: parent
             scopeName: "settings.heading"; label: "Window heading"
             centreOffset: (Theme.inset("title", "top") - Theme.inset("title", "bottom")) / 2
-            leftMargin: Theme.inset("title", "left") + win.cutTitleL - (Theme.borderTitle ? 0 : win.frL)
-            room: parent.width / 2 - leftMargin
+            // on the window's text axis when the theme sets one, its first ink there, as the page title's
+            leftMargin: (Theme.textAxis > 0 ? Theme.textAxis - inkLead : Theme.inset("title", "left")) + win.cutTitleL - (Theme.borderTitle ? 0 : win.frL)
+            room: setClose.x - leftMargin
+            ruleBelow: true
             text: "Settings"
         }
         CloseKey {
+            id: setClose
             themeScope: "settings.close"
             // under headerGrid a cell butting the frame
             anchors.rightMargin: (Theme.headerGrid ? 0 : Theme.inset("title", "right")) + win.cutTitleR - (Theme.borderTitle ? 0 : win.frR)
@@ -1078,7 +1096,7 @@ Window {
                 hover: stMa.containsMouse; pressed: stMa.pressed
                 style: Theme.pageTabs
                 fontSize: 13
-                width: implicitWidth
+                width: implicitWidth + fillStretch
                 height: line || win.grid ? parent.height : (button ? Theme.btnH : Theme.tabHeight)
                 anchors.verticalCenter: parent.verticalCenter
                 MouseArea { id: stMa; anchors.fill: parent; hoverEnabled: true
@@ -1088,7 +1106,9 @@ Window {
             STab { key: "personalization"; label: "Personalization" }
             STab { key: "appearance"; label: "Appearance" }
             STab { key: "shortcuts"; label: "Shortcuts" }
-            STab { key: "plugins"; label: "Plugins" }
+            // the last tab runs to the frame: the row ends with no empty box after it
+            STab { id: tab_plugins; key: "plugins"; label: "Plugins"
+                   fillTo: win.grid ? tabsBar.width + win.rule - tabsRow.x : -1 }
         }
         Rectangle { visible: !win.grid; anchors.bottom: parent.bottom; width: parent.width
                     height: 1; color: Theme.divider }
@@ -1203,6 +1223,8 @@ Window {
                 Column {
                     id: nameCol
                     anchors.verticalCenter: head.verticalCenter
+                    // capCentre "all": a one-line name sits on its capitals
+                    anchors.verticalCenterOffset: descText.visible ? 0 : Theme.inkShift(nameText)
                     anchors.left: parent.left; anchors.leftMargin: Theme.inset("settings", "left") + Theme.markerColumn
                     width: parent.width - anchors.leftMargin - parent.reserve
                     spacing: Theme.gap(2)
@@ -1324,11 +1346,12 @@ Window {
                 property bool presets: true   // a section that is not a part has no preset to name
                 readonly property bool open: win.secOpen(kind)
                 width: col.width
-                height: Theme.sp(34)
+                height: Theme.sectionH(34)
 
                 InkText {
                     x: Theme.inset("settings", "left")
                     anchors.verticalCenter: parent.verticalCenter
+                    anchors.verticalCenterOffset: Theme.inkShift(this)
                     text: "\u25b8"
                     rotation: parent.open ? 90 : 0
                     Behavior on rotation { NumberAnimation { duration: 120 } }
@@ -1337,6 +1360,7 @@ Window {
                 }
                 InkText {
                     anchors.verticalCenter: parent.verticalCenter
+                    anchors.verticalCenterOffset: Theme.inkShift(this)
                     x: Theme.inset("settings", "left") + 16
                     text: parent.title
                     ink: "textFaint"
@@ -1376,7 +1400,7 @@ Window {
                 property string title
                 property string kind
                 width: col.width
-                height: Theme.sp(34)
+                height: Theme.sectionH(34)
                 Row {
                     anchors.right: parent.right
                     anchors.rightMargin: Theme.gap(16)
@@ -1410,10 +1434,11 @@ Window {
                 name: srow.row.label
                 desc: ""
                 reserve: 300
+                // headerGrid: the row's keys are one strip of ruled cells, sharing their rules
                 Row {
                     anchors.right: parent.right
                     anchors.verticalCenter: parent.verticalCenter
-                    spacing: Theme.gap(6)
+                    spacing: Theme.headerGrid ? -Theme.gridRule : Theme.gap(6)
                     SBtn {
                         visible: srow.seq !== srow.defSeq
                         label: "Reset"
@@ -1457,13 +1482,17 @@ Window {
                                : Theme[Theme.faceOf("button", skMa.containsMouse, skMa.pressed)]
                         border.color: srow.recording ? Theme.accent
                                     : (skMa.containsMouse ? Theme.borderStrong : Theme.border)
+                        border.width: Theme.lineW(1)
                         InkText { id: skText; anchors.centerIn: parent
                                anchors.horizontalCenterOffset: Theme.pressShift(skMa.pressed)
                                anchors.verticalCenterOffset: Theme.pressShift(skMa.pressed)
                                text: srow.recording ? "Press a key..."
                                                     : SC.format(srow.seq)
                                ink: srow.recording ? "highlight" : Theme.btnInk("text")
-                               font { pixelSize: Theme.fs(11); family: Theme.fontFamily } }
+                               // headerGrid: a key's words in a key's case, as the buttons beside it
+                               step: Theme.headerGrid && Theme.typeOn ? "label@11" : ""
+                               font { pixelSize: Theme.headerGrid ? Theme.fs(11, "label") : Theme.fs(11); family: Theme.fontFamily
+                                      weight: Theme.headerGrid ? Theme.fw(Font.Normal, "label@11") : Font.Normal } }
                         MouseArea {
                             id: skMa; anchors.fill: parent; hoverEnabled: true
                             onClicked: {
@@ -2132,7 +2161,7 @@ Window {
                     themeKey: "fastStreams"
                     name: "Fast streams"
                     reserve: Theme.sp(260)
-                    InkText { objectName: "fastStreamsValue"
+                    InkText { font.capitalization: Theme.contentCaps; objectName: "fastStreamsValue"
                               anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
                               width: Theme.sp(250); horizontalAlignment: Text.AlignRight; elide: Text.ElideLeft
                               text: sidecar.streamStats.length ? sidecar.streamStats : "None"; ink: "textDim"
@@ -2643,10 +2672,12 @@ Window {
                 }
                 Item { width: 1; height: Theme.gap(6) }
                 InkText {
+                    id: sectionWords1
                     readonly property string themeScope: "settings.tintsHeading"
                     readonly property string themeLabel: "Tints heading"
                     x: Theme.inset("settings", "left")
-                    height: Theme.sp(30); verticalAlignment: Text.AlignVCenter
+                    height: Theme.sectionH(30); verticalAlignment: Text.AlignVCenter
+                    transform: Translate { y: Theme.inkShift(sectionWords1) }
                     text: "TINTS"
                     ink: "textFaint"
                     font { pixelSize: Theme.fs(10); weight: Theme.weightBold; family: Theme.fontFamily; letterSpacing: 0.5 }
@@ -2713,10 +2744,12 @@ Window {
                 }
                 // ---- styles: the templates that are no theme's own ----
                 InkText {
+                    id: sectionWords2
                     readonly property string themeScope: "settings.stylesHeading"
                     readonly property string themeLabel: "Styles heading"
                     x: Theme.inset("settings", "left")
-                    height: Theme.sp(30); verticalAlignment: Text.AlignVCenter
+                    height: Theme.sectionH(30); verticalAlignment: Text.AlignVCenter
+                    transform: Translate { y: Theme.inkShift(sectionWords2) }
                     text: "STYLES"
                     ink: "textFaint"
                     font { pixelSize: Theme.fs(10); weight: Theme.weightBold; family: Theme.fontFamily; letterSpacing: 0.5 }
@@ -2943,9 +2976,10 @@ Window {
                 }
                 Item {
                     objectName: "editorKeysHead"
-                    width: col.width; height: Theme.sp(34)
+                    width: col.width; height: Theme.sectionH(34)
                     InkText {
                         anchors.verticalCenter: parent.verticalCenter
+                        anchors.verticalCenterOffset: Theme.inkShift(this)
                         x: Theme.inset("settings", "left")
                         text: "Layout editor"
                         ink: "textFaint"

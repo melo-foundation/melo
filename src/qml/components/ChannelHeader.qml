@@ -145,6 +145,7 @@ Column {
                 }
             }
             SkeletonText {
+                font.capitalization: Theme.labelCaps
                 objectName: "channelMeta"
                 readonly property string themeScope: "channel.meta"
                 readonly property string themeLabel: "Kind and counts"
@@ -156,6 +157,7 @@ Column {
                 font { pixelSize: Theme.fs(12); family: Theme.fontFamily }
             }
             SkeletonText {
+                font.capitalization: Theme.labelCaps
                 objectName: "channelStats"
                 readonly property string themeScope: "channel.stats"
                 readonly property string themeLabel: "Views, joined and country"
@@ -179,8 +181,10 @@ Column {
                 readonly property string oneLine: head.descText.replace(/\s+/g, " ").trim()
                 readonly property bool cut: Math.ceil(descMeasure.advanceWidth) > width
                 // the whole line's width, for whether it is cut
-                TextMetrics { id: descMeasure; text: aboutBox.oneLine; font.pixelSize: Theme.fs(12); font.family: Theme.fontFamily }
+                TextMetrics { id: descMeasure; text: aboutBox.oneLine; font.pixelSize: Theme.fs(12); font.family: Theme.fontFamily
+                              font.capitalization: Theme.contentCaps }
                 SkeletonText {
+                    font.capitalization: Theme.contentCaps
                     id: descLine
                     readonly property string themeScope: "channel.description"
                     readonly property string themeLabel: "Description"
@@ -195,6 +199,7 @@ Column {
                     font { pixelSize: Theme.fs(12); family: Theme.fontFamily }
                 }
                 InkText {
+                    font.capitalization: Theme.contentCaps
                     id: descFull
                     readonly property string themeScope: "channel.descriptionOpen"
                     readonly property string themeLabel: "Description, opened"
@@ -238,6 +243,7 @@ Column {
                 Repeater {
                     model: head.links
                     InkText {
+                        font.capitalization: Theme.contentCaps
                         required property var modelData
                         text: modelData.title || modelData.url
                         rightPadding: Theme.gap(12) - info.spacing

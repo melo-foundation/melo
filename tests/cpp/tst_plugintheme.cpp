@@ -36,7 +36,8 @@ private slots:
                                                            {"params", QJsonObject{{"speed", 0}}}}},
                                     {"text", "#eeeeee"}, {"accent", "#3060c0"}}}});
         writeTheme(dir.path(), {{"version", 11}, {"id", "b"}, {"name", "B"},
-            {"palette", QJsonObject{{"window", "#f0f0f0"}, {"text", "#111111"}, {"accent", "#c03030"}}}});
+            {"palette", QJsonObject{{"window", "#f0f0f0"}, {"text", "#111111"}, {"accent", "#c03030"}}},
+            {"settings", QJsonObject{{"textCase", QJsonObject{{"labels", "upper"}}}}}});
         qputenv("MELO_CONFIG_DIR", dir.path().toLocal8Bit());
         SidecarService sidecar;
         SettingsStore settings(&sidecar);
@@ -62,12 +63,21 @@ private slots:
         QCOMPARE(theme->property("window").value<QColor>(), QColor("#224466"));   // the fill's base colour
         QVERIFY(theme->property("radiusMd").toInt() >= 0);
         QVERIFY(!theme->property("fontFamily").toString().isEmpty());
+        QCOMPARE(theme->property("labelCase").toString(), QString("none"));
+        QCOMPARE(theme->property("labelFont").value<QFont>().capitalization(), QFont::MixedCase);
 
         changed.clear();
         store.setActive("b");
         QTRY_COMPARE(theme->property("text").value<QColor>(), QColor("#111111"));
         QCOMPARE(theme->property("window").value<QColor>(), QColor("#f0f0f0"));
         QCOMPARE(theme->property("accent").value<QColor>(), QColor("#c03030"));
+        // b's textCase: labels in capitals, content as written
+        QTRY_COMPARE(theme->property("labelCase").toString(), QString("upper"));
+        QCOMPARE(theme->property("contentCase").toString(), QString("none"));
+        const QFont lf = theme->property("labelFont").value<QFont>();
+        QCOMPARE(lf.capitalization(), QFont::AllUppercase);
+        QCOMPARE(lf.family(), theme->property("fontFamily").toString());
+        QCOMPARE(theme->property("contentFont").value<QFont>().capitalization(), QFont::MixedCase);
         QVERIFY(changed.count() >= 1);
     }
 

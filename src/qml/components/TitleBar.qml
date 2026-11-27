@@ -119,14 +119,24 @@ Rectangle {
     }
 
     HeadingWords {
+        id: heading
         anchors.fill: parent
+        holdSize: true
         scopeName: "title.name"; label: "Window title"
         centreOffset: (Theme.mainInset("title", "top") - Theme.mainInset("title", "bottom")) / 2
-        leftMargin: Theme.mainInset("title", "left") + titleBar.cutLeft
+        // on the window's text axis when the theme sets one, its first ink there
+        leftMargin: (Theme.textAxis > 0 ? Theme.textAxis - inkLead : Theme.mainInset("title", "left")) + titleBar.cutLeft
         room: tbRow.x - leftMargin
         text: "melo"
     }
 
+    // the row's width less the account's, summed from the others: from the row's own width it fed back
+    readonly property real keysW: {
+        let w = 0, n = 0
+        for (const c of tbRow.children)
+            if (c !== acctBtn && c.visible && c.width > 0 && c.height > 0) { w += c.width; ++n }
+        return w + n * tbRow.spacing
+    }
     // where the buttons start, for what sits beside them (the click-through lock)
     readonly property Item buttonRow: tbRow
     // headerGrid: the account and each key a cell of the bar's height, a rule on its left,
@@ -161,6 +171,9 @@ Rectangle {
             property bool sysHover: false
             property bool sysPress: false
             readonly property bool hot: ma.containsMouse || sysHover
+            // held only while the pointer is on it, as a native button: dragged off, face and ink go
+            // back to rest together (a release there does not fire)
+            readonly property bool down: (ma.pressed && ma.containsMouse) || sysPress
             signal clicked()
             // centred in a row the account makes taller than the keys, on a whole pixel
             y: titleBar.grid ? 0 : Math.round((tbRow.height - height) / 2)
@@ -174,15 +187,17 @@ Rectangle {
             // a window key on one of the theme's edge columns: that pitch, its rule on the column's line
             readonly property int edgeIndex: glyph === "close" ? 0 : glyph === "maximize" || glyph === "restore" ? 1 : glyph === "minimize" ? 2 : -1
             readonly property real edgeW: Theme.edgeColumn(edgeIndex)
-            width: titleBar.grid ? (edgeW > 0 ? edgeW : Theme.gridRule + (words ? ownW + 2 * titleBar.cellPad : Math.max(ownW, titleBar.height + Theme.ctl(6)))) : ownW
+            // close takes the theme's close cell, the column the page's scrollbar lines up under
+            width: titleBar.grid ? (edgeW > 0 ? edgeW : glyph === "close" && Theme.closeCellW > 0 ? Theme.closeCellW
+                   : Theme.gridRule + (words ? ownW + 2 * titleBar.cellPad : Math.max(ownW, titleBar.height + Theme.ctl(6)))) : ownW
             height: titleBar.grid ? tbRow.height : look === "button" && Number(Theme.ts.titleButtonSize) > 0 ? Theme.titleBtn : Theme.ctl(20)
             // a cell: its rule, and its face under the pointer, held or on
             CellRule {}
             Surface {
                 visible: titleBar.grid
                 x: Theme.gridRule; width: parent.width - x; height: parent.height
-                role: !visible ? "" : tb.glyph === "close" ? (tb.hot || ma.pressed ? Theme.faceOf("close", tb.hot, ma.pressed || tb.sysPress, false) : "")
-                    : tb.hot || ma.pressed || tb.active ? Theme.faceOf("title", tb.hot, ma.pressed || tb.sysPress, tb.active) : ""
+                role: !visible ? "" : tb.glyph === "close" ? (tb.hot || tb.down ? Theme.faceOf("close", tb.hot, tb.down, false) : "")
+                    : tb.hot || tb.down || tb.active ? Theme.faceOf("title", tb.hot, tb.down, tb.active) : ""
             }
 
             // The window is frameless, so these ARE the window controls —
@@ -221,7 +236,7 @@ Rectangle {
                 anchors.horizontalCenterOffset: titleBar.grid ? Theme.gridRule / 2 : 0
                 // a cell is its rule plus an even interior: rounding the odd whole put the key half a px right
                 anchors.alignWhenCentered: !titleBar.grid
-                name: tb.glyph; size: Theme.glyph(13)
+                name: tb.glyph; size: titleBar.grid ? Theme.cellGlyph(tb.glyph, tb.height, 13) : Theme.glyph(13)
                 // on: the words' ink on an active face, the highlight alone when bare
                 ink: tb.active ? (tb.look === "button" ? "titleGlyphActive" : "highlight")
                    : tb.glyph === "close" ? (tb.hot ? "closeHover" : "close")
@@ -231,7 +246,7 @@ Rectangle {
                 active: tb.active
                 focused: tb.activeFocus
                 hovered: tb.hot
-                pressed: ma.pressed || tb.sysPress
+                pressed: tb.down
                 // the button's own box: the bar is 24 high, so a ctl(26)
                 // square face would not fit in it
                 frameWidth: Theme.titleBtn; frameHeight: Theme.mainTitleBtnH
@@ -256,7 +271,7 @@ Rectangle {
                     active: tb.active
                     hovered: tb.hot && tb.glyph !== "close"
                     ground: "title"
-                    pressed: ma.pressed || tb.sysPress
+                    pressed: tb.down
                     fontSize: Theme.titleFontSize
                 }
             }
@@ -301,6 +316,9 @@ Rectangle {
         CellRule { visible: titleBar.grid && titleBar.showAccount }
         Item { visible: titleBar.grid && titleBar.showAccount; width: titleBar.cellPad; height: 1 }
         AccountButton {
+            id: acctBtn
+            // the room left by the wordmark at its full size and the keys: the name gives way first
+            room: titleBar.width - heading.leftMargin - heading.needW - tbRow.anchors.rightMargin - titleBar.keysW
             readonly property string themeScope: "title.account"
             readonly property string themeLabel: "Account"
             // the Row skips it hidden; a width bound to implicitWidth could loop

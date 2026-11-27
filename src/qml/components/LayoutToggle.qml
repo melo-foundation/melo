@@ -36,15 +36,15 @@ Row {
         height: toggle.cell ? toggle.cellH : lt.words ? Theme.ctl(26) : width
         radius: (Theme.radii.iconButton < 0 ? height / 2 : Theme.radii.iconButton)
         role: lt.words && !toggle.cell ? ""
-             : lt.active || lt.framed ? Theme.faceOf("icon", ma.containsMouse, ma.pressed, lt.active)
+             : lt.active || lt.framed ? Theme.faceOf("icon", ma.containsMouse, (ma.pressed && ma.containsMouse), lt.active)
              : ma.containsMouse ? "hover" : ""
         borderWidth: toggle.cell ? Theme.gridRule : lt.framed ? 1 : 0
         borderRole: ma.containsMouse && !lt.active ? "borderStrong" : "border"
         Icon {
             visible: !lt.words
             anchors.centerIn: parent
-            anchors.horizontalCenterOffset: Theme.pressShift(ma.pressed)
-            anchors.verticalCenterOffset: Theme.pressShift(ma.pressed)
+            anchors.horizontalCenterOffset: Theme.pressShift((ma.pressed && ma.containsMouse))
+            anchors.verticalCenterOffset: Theme.pressShift((ma.pressed && ma.containsMouse))
             name: parent.glyph; size: Theme.glyph(14)
             ink: lt.active ? "textOnActive" : Theme.btnInk(ma.containsMouse ? "text" : "textDim", lt.framed)
         }
@@ -58,7 +58,7 @@ Row {
                 active: lt.active
                 bracket: Theme.toggles === "bracket"
                 hovered: ma.containsMouse
-                pressed: ma.pressed
+                pressed: (ma.pressed && ma.containsMouse)
             }
         }
         MouseArea { id: ma; anchors.fill: parent; hoverEnabled: true

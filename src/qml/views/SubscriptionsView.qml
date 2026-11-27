@@ -366,6 +366,7 @@ HostedView {
                     }
                 }
                 InkText {
+                    font.capitalization: Theme.contentCaps
                     visible: !srow.head
                     anchors.left: parent.left
                     anchors.leftMargin: srow.chan ? avatar.x + avatar.width + Theme.gap(8)
@@ -500,6 +501,7 @@ HostedView {
         }
         function cancel() { Drag.cancel(); Drag.active = false }
         InkText {
+            font.capitalization: Theme.contentCaps
             id: gLabel
             readonly property string themeScope: "subs.ghostLabel"
             readonly property string themeLabel: "Dragged channel name"
@@ -1233,9 +1235,9 @@ HostedView {
                             anchors.left: resAv.right; anchors.leftMargin: Theme.gap(10)
                             anchors.right: subBtn.left; anchors.rightMargin: Theme.gap(10)
                             anchors.verticalCenter: parent.verticalCenter
-                            InkText { width: parent.width; elide: Text.ElideRight; text: modelData.name; ink: "text"
+                            InkText { font.capitalization: Theme.contentCaps; width: parent.width; elide: Text.ElideRight; text: modelData.name; ink: "text"
                                       font { pixelSize: Theme.fs(12); weight: Theme.weightMedium; family: Theme.fontFamily } }
-                            InkText { width: parent.width; elide: Text.ElideRight; text: modelData.subtitle; ink: "textFaint"
+                            InkText { font.capitalization: Theme.contentCaps; width: parent.width; elide: Text.ElideRight; text: modelData.subtitle; ink: "textFaint"
                                       font { pixelSize: Theme.fs(10); family: Theme.fontFamily } }
                         }
                         PushButton {

@@ -22,7 +22,13 @@ Item {
     readonly property bool busy: Accounts.busyOf(acct.entries)
 
     implicitHeight: Theme.ctl(20)
-    implicitWidth: Math.min(Theme.ctl(170), row.implicitWidth + Theme.gap(4))
+    // summed here, not read from the row, which lays out a frame late
+    readonly property real fixedW: (avatar.visible ? avatar.width + row.spacing : 0)
+        + (busyMark.visible ? busyMark.implicitWidth + row.spacing : 0) + chevron.width
+    implicitWidth: Math.min(Theme.ctl(170), Theme.gap(4) + fixedW + (nameText.visible ? nameText.width + row.spacing : 0))
+    // px it may take: the name elides into it, and drops below a few letters' worth
+    property real room: 1e9
+    readonly property real nameRoom: room - Theme.gap(4) - fixedW - row.spacing
 
     function choose(e) { AccountStore.choose(e, acct.prompt) }
 
@@ -64,7 +70,8 @@ Item {
         InkText {
             id: nameText
             anchors.verticalCenter: parent.verticalCenter
-            width: Math.min(Theme.ctl(130), implicitWidth)
+            visible: acct.nameRoom >= Theme.ctl(40)
+            width: Math.min(Theme.ctl(130), implicitWidth, acct.nameRoom)
             elide: Text.ElideRight
             text: acct.title
             ink: "textOnTitle"
@@ -74,6 +81,7 @@ Item {
             font { pixelSize: Theme.fs(Theme.titleFontSize, "account"); family: Theme.fontFamily }
         }
         Spinner {
+            id: busyMark
             objectName: "accountBusy"
             anchors.verticalCenter: parent.verticalCenter
             running: acct.busy
@@ -81,6 +89,7 @@ Item {
             color: nameText.color
         }
         Icon {
+            id: chevron
             anchors.verticalCenter: parent.verticalCenter
             width: Theme.ctl(8)
             size: Theme.glyph(8)

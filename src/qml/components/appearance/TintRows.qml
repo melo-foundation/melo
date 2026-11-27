@@ -41,25 +41,10 @@ Column {
     ARow {
         objectName: trs.scoped ? "rowScopedTints" : "rowTints"
         label: trs.scoped ? "Tints in " + Reach.scopeWords(trs.ed.reach.scope, ThemeEdit.scopeLabels)[Reach.isElement(trs.ed.reach.scope) ? 0 : 1]
-                          : "Tints (" + ThemeBackend.tints.length + ")"
-        value: ""
-        controlWidth: Theme.sp(190)
-        Row {
-            visible: !trs.scoped
-            anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
-            spacing: Theme.gap(4)
-            PushButton {
-                objectName: trs.scoped ? "" : "editorSuggestTints"
-                enabled: !ThemeBackend.recordAdvanced
-                height: Theme.sp(22); label: "Suggest tints"; fontSize: 11
-                onClicked: { if (ThemeBackend.suggestTints() === 0) trs.ed.say("No tints to suggest") }
-            }
-            PushButton {
-                objectName: trs.scoped ? "" : "editorNewTint"
-                height: Theme.sp(22); label: "New tint"; fontSize: 11
-                onClicked: trs.ed.picker.open("#808080", ({ commit: (c) => ThemeBackend.addTint(String(c)) }))
-            }
-        }
+                          : "Tints"
+        value: trs.scoped ? "" : String(ThemeBackend.tints.length)
+        // the count in the column the tints' places take
+        controlWidth: Theme.ctl(40) + Theme.gap(4) + Theme.ctl(22)
     }
     Repeater {
         model: ThemeBackend.tints
@@ -115,17 +100,36 @@ Column {
                     PushButton {
                         id: tMore
                         objectName: (trs.scoped ? "scopedTintMenu:" : "tintMenu:") + tr.modelData.name
-                        width: Theme.ctl(22); height: Theme.sp(22); pad: 0; label: "▾"; fontSize: 10
+                        width: Theme.ctl(22); height: Theme.sp(22); pad: 0; label: "⋯"; fontSize: 12
                         onClicked: trs.tintMenu(tMore, tr.modelData, tr.own !== undefined)
                     }
                 }
             }
-            // what the tint adds to every place: Shift… in its ▾
+            // what the tint adds to every place: Shift… in its ⋯
             TintShiftRows {
                 menu: trs.ed.menu
                 tint: tcol.modelData
                 visible: !trs.scoped && trs.shiftOpen === String(tcol.modelData.id)
             }
+        }
+    }
+    // the list's own actions, under it
+    Row {
+        objectName: trs.scoped ? "" : "tintsFooter"
+        visible: !trs.scoped
+        x: Theme.gap(10)
+        topPadding: Theme.gap(4); bottomPadding: Theme.gap(6)
+        spacing: Theme.gap(4)
+        PushButton {
+            objectName: trs.scoped ? "" : "editorNewTint"
+            height: Theme.sp(22); label: "New tint"; fontSize: 11
+            onClicked: trs.ed.picker.open("#808080", ({ commit: (c) => ThemeBackend.addTint(String(c)) }))
+        }
+        PushButton {
+            objectName: trs.scoped ? "" : "editorSuggestTints"
+            enabled: !ThemeBackend.recordAdvanced
+            height: Theme.sp(22); label: "Suggest tints"; fontSize: 11
+            onClicked: { if (ThemeBackend.suggestTints() === 0) trs.ed.say("No tints to suggest") }
         }
     }
 }

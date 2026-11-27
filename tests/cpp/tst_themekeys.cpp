@@ -259,7 +259,7 @@ private slots:
     void cardAndEdgeKeysAreControlsKeysLeftUnset() {
         const QString src = storeSource();
         for (const char* k : {"pageTitle", "headerGrid", "cardGap", "edgeMerge", "mediaFilter", "mediaFilterArt", "mediaFilterChannels",
-                               "mediaFilterVideo", "mediaFilterVisualizer", "badgePlace", "pageHeaderRule",
+                               "mediaFilterVideo", "mediaFilterVisualizer", "badgePlace", "badgeInset", "pageHeaderRule",
                                "avatarShape", "channelEdge", "headingRule", "newMark", "spinner"}) {
             QVERIFY2(quotedIn(src, QStringLiteral("kAppearanceKeys[] = {"), QLatin1Char('}')).contains(k), k);
             QVERIFY2(quotedIn(src, QStringLiteral("kControlsKeys[] = {"), QLatin1Char('}')).contains(k), k);

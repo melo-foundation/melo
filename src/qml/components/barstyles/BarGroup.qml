@@ -192,7 +192,8 @@ Row {
                 // off — no track, or a radio on a local file: the face stays
                 // flat and the glyph does not sink
                 hovered: btn.on && ma.containsMouse
-                pressed: btn.on && ma.pressed
+                // held only while the pointer is on it: dragged off, face and ink rest together
+                pressed: btn.on && ma.pressed && ma.containsMouse
                 frameWidth: root.size
             }
             InkText {   // the queue's count, beside it

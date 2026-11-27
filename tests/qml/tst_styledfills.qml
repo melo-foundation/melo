@@ -513,26 +513,23 @@ Rectangle {
             for (let y = 100; y < 140; ++y) for (let x = 140; x < 180; ++x) { lo = Math.min(lo, img.red(x, y)); hi = Math.max(hi, img.red(x, y)) }
             compare(lo, 0, "a dither of mid grey to two levels has black in it")
             compare(hi, 255, "and white")
-            // and keeps the tone in the light it counts in: sRGB by default, where #808080 is
-            // half, so half white; linear, where it is a fifth of the light, a fifth white
+            // ordered dither offsets the colour as stored, as TIP's "Nearest (bias)" does: mid grey
+            // sits between the two levels, so half white, whatever light diffusion counts in
             let white = 0
             for (let y = 104; y < 136; ++y) for (let x = 144; x < 176; ++x) if (img.red(x, y) > 127) ++white
-            verify(Math.abs(white - 1024 * 0.5) <= 60, "half of 1024 pixels white for mid grey in sRGB: " + white)
-            fill.layers = Theme.layersOf({ layers: ["#ff808080", ({ source: "dither", params: ({ size: 1, levels: 2, gamma: 1 }) })] })
-            img = shot(0); white = 0
-            for (let y = 104; y < 136; ++y) for (let x = 144; x < 176; ++x) if (img.red(x, y) > 127) ++white
-            verify(Math.abs(white - 1024 * 0.216) <= 60, "a fifth of 1024 pixels white for mid grey in linear light: " + white)
-            // in sRGB, unlifted, against Bayer: as many white as black for a mid grey, and a
-            // quarter white for a dark one, because the thresholds are centred
-            const flat = ({ size: 1, levels: 2, gamma: 0, contrast: 1, pattern: 0 })
-            fill.layers = Theme.layersOf({ layers: ["#ff808080", ({ source: "dither", params: flat })] })
-            img = shot(0); white = 0
-            for (let y = 104; y < 136; ++y) for (let x = 144; x < 176; ++x) if (img.red(x, y) > 127) ++white
-            verify(Math.abs(white - 512) <= 40, "half of 1024 pixels white for mid grey: " + white)
+            verify(Math.abs(white - 512) <= 60, "half of 1024 pixels white for mid grey: " + white)
+            // against Bayer: a dark grey is near black, and at strength 1 the offset (a quarter, over
+            // two levels) never reaches the other level: flat ground stays flat; at 2 it reaches,
+            // a quarter white, because the thresholds are centred
+            const flat = ({ size: 1, levels: 2, contrast: 1, pattern: 0 })
             fill.layers = Theme.layersOf({ layers: ["#ff404040", ({ source: "dither", params: flat })] })
             img = shot(0); white = 0
             for (let y = 104; y < 136; ++y) for (let x = 144; x < 176; ++x) if (img.red(x, y) > 127) ++white
-            verify(Math.abs(white - 256) <= 40, "a quarter white for #404040: " + white)
+            compare(white, 0, "#404040 stays black at strength 1")
+            fill.layers = Theme.layersOf({ layers: ["#ff404040", ({ source: "dither", params: Object.assign({ strength: 2 }, flat) })] })
+            img = shot(0); white = 0
+            for (let y = 104; y < 136; ++y) for (let x = 144; x < 176; ++x) if (img.red(x, y) > 127) ++white
+            verify(Math.abs(white - 256) <= 40, "a quarter white for #404040 at strength 2: " + white)
             // strength 0 is a posterize: no pattern at all
             fill.layers = Theme.layersOf({ layers: ["#ff808080", ({ source: "dither", params: ({ size: 1, levels: 2, strength: 0 }) })] })
             img = shot(0); lo = 255; hi = 0
@@ -546,10 +543,10 @@ Rectangle {
             fill.layers = null
         }
 
-        // The dither patterns keep a flat tone: half white for mid grey, and in
-        // linear light the share of light it has, 22%.
+        // The dither patterns keep a flat tone: half white for mid grey, in either light (ordered
+        // dither offsets the colour as stored, as TIP does)
         function test_dither_patterns_keep_the_tone() {
-            for (const [pattern, gamma, want] of [[0, 0, 512], [1, 0, 512], [2, 0, 512], [0, 1, 224]]) {
+            for (const [pattern, gamma, want] of [[0, 0, 512], [1, 0, 512], [2, 0, 512], [0, 1, 512]]) {
                 fill.layers = Theme.layersOf({ layers: ["#ff808080", ({ source: "dither",
                     params: ({ size: 1, levels: 2, pattern: pattern, gamma: gamma }) })] })
                 const img = shot(0)

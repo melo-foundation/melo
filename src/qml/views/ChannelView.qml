@@ -568,6 +568,7 @@ HostedView {
                             color: Theme.divider
                         }
                         SkeletonText {
+                            font.capitalization: Theme.labelCaps
                             anchors.left: parent.left
                             anchors.right: moreBtn.left
                             anchors.verticalCenter: parent.verticalCenter
@@ -725,6 +726,7 @@ HostedView {
                                     visible: pcell.lit && !!pcell.item
                                 }
                                 SkeletonText {
+                                    font.capitalization: Theme.contentCaps
                                     id: pName
                                     anchors.top: pAv.bottom; anchors.topMargin: Theme.gap(10)
                                     x: pAv.x
@@ -737,6 +739,7 @@ HostedView {
                                            underline: pcell.lit && !!pcell.item }
                                 }
                                 SkeletonText {
+                                    font.capitalization: Theme.contentCaps
                                     id: pSub
                                     anchors.top: pName.bottom; anchors.topMargin: Theme.gap(2)
                                     x: pAv.x

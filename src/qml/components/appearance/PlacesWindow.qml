@@ -8,7 +8,7 @@ import "pick.js" as PickJs
 import "reach.js" as Reach
 import "elements.js" as E
 
-// A tint's places (its ▾ › Places…): search and Pick add one, the list holds every
+// A tint's places (its ⋯ › Places…): search and Pick add one, the list holds every
 // place it colours under where it shows, a row outlines its place, − hands it back.
 MeloWindow {
     id: pw
@@ -277,7 +277,7 @@ MeloWindow {
                         // a head's case and tracking set here, not by `step`: a row reused for a place keeps none
                         font { pixelSize: stepped ? Theme.fs(10, "sectionLabel") : Theme.fs(row.isHead ? 10 : 12); family: Theme.fontFamily
                                weight: stepped ? Theme.fw(Theme.weightMedium, "sectionLabel@10") : row.isHead ? Theme.weightMedium : Font.Normal
-                               capitalization: stepped ? Theme.step("sectionLabel@10").caps : Font.MixedCase
+                               capitalization: stepped ? Theme.step("sectionLabel@10").caps : Theme.labelCaps
                                letterSpacing: stepped ? Theme.stepTracking("sectionLabel@10", Theme.fs(10, "sectionLabel")) : 0 }
                     }
                     InkText {
@@ -302,7 +302,7 @@ MeloWindow {
                         PushButton {
                             id: more
                             objectName: "placeMenu"
-                            width: Theme.ctl(22); height: Theme.sp(20); pad: 0; label: "▾"; fontSize: 10
+                            width: Theme.ctl(22); height: Theme.sp(20); pad: 0; label: "⋯"; fontSize: 12
                             enabled: !row.modelData.dim
                             onClicked: { const p = more.mapToItem(null, 0, more.height + 2)
                                        placeMenu.openAt(pw, p.x, p.y, [{ label: "Edit", act: () => pw.edit(row.modelData) }], more) }

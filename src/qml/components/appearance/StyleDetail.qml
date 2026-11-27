@@ -124,9 +124,9 @@ Item {
                 x: Theme.gap(12)
                 anchors.verticalCenter: parent.verticalCenter
                 spacing: Theme.gap(2)
-                InkText { text: "Album title"; ink: "text"
+                InkText { font.capitalization: Theme.contentCaps; text: "Album title"; ink: "text"
                           font { pixelSize: Theme.fs(16); family: Theme.fontFamily; weight: Theme.weightMedium } }
-                InkText { text: "Artist · 12 tracks · 48 min"; ink: "textDim"
+                InkText { font.capitalization: Theme.contentCaps; text: "Artist · 12 tracks · 48 min"; ink: "textDim"
                           font { pixelSize: Theme.fs(12); family: Theme.fontFamily; weight: Theme.weightBase } }
             }
         }
@@ -196,8 +196,8 @@ Item {
                               Rectangle { anchors.fill: parent; anchors.margins: 2; radius: Theme.radii.small; color: "#6c7a96" } }
                     Column {
                         anchors.verticalCenter: parent.verticalCenter
-                        InkText { text: "Track title"; ink: "text"; font { pixelSize: Theme.fs(13); family: Theme.fontFamily; weight: Theme.weightMedium } }
-                        InkText { text: "Artist"; ink: "textDim"; font { pixelSize: Theme.fs(11); family: Theme.fontFamily } }
+                        InkText { font.capitalization: Theme.contentCaps; text: "Track title"; ink: "text"; font { pixelSize: Theme.fs(13); family: Theme.fontFamily; weight: Theme.weightMedium } }
+                        InkText { font.capitalization: Theme.contentCaps; text: "Artist"; ink: "textDim"; font { pixelSize: Theme.fs(11); family: Theme.fontFamily } }
                     }
                 }
                 Row {

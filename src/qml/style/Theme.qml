@@ -572,12 +572,15 @@ QtObject {
         // picture at decode: Ostromoukhov's shares by level) and blue noise where it cannot (the shaders)
         dither:    [{ name: "size",     label: "size",     from: 1,    to: 4,    step: 1,    value: 1,    slot: 0 },
                     { name: "levels",   label: "levels",   from: 2,    to: 8,    step: 1,    value: 2,    slot: 1 },
-                    { name: "strength", label: "strength", from: 0,    to: 1,    step: 0.05, value: 1,    slot: 2 },
+                    // strength: the texture, TIP's "Nearest (bias)" spread; at 1 a tone breaks up only
+                    // within a set's count of its nearest colour, so flat ground stays flat; 2 dithers every tone
+                    { name: "strength", label: "strength", from: 0,    to: 2,    step: 0.05, value: 1,    slot: 2 },
                     // noise and dots stay for themes that name them; the window offers the rest
                     { name: "pattern",  label: "pattern",  toggle: ["bayer", "noise", "dots", "blue", "diffuse"], value: 3, slot: 3, offered: [0, 3, 4] },
-                    { name: "gamma",    label: "gamma",    toggle: ["sRGB", "linear"],                     value: 0,    slot: 4 },
+                    // the light diffusion carries its error in; ordered offsets the colour as stored, as TIP does
+                    { name: "gamma",    label: "gamma",    toggle: ["sRGB", "linear"],                     value: 1,    slot: 4, when: { pattern: 4 } },
                     { name: "fit",      label: "fit",      toggle: ["corner", "centre", "whole"],         value: 2,    slot: 5 },
-                    { name: "contrast", label: "contrast", from: 1,    to: 2,    step: 0.05, value: 1.25, slot: 6 },
+                    { name: "contrast", label: "contrast", from: 1,    to: 2,    step: 0.05, value: 1,    slot: 6 },
                     { name: "set",      label: "colours",  toggle: ["levels", "chosen"],                  value: 0,    slot: 7 },
                     // which chosen colour is nearest: lightness alone, OKLab, sRGB, or OKLab with hue counted twice
                     { name: "match",    label: "match by", toggle: ["lightness", "colour", "RGB", "hue"],  value: 1,    slot: 8, when: { set: 1 } },
@@ -587,7 +590,7 @@ QtObject {
                     { name: "midtones", label: "midtones", from: 0.4,  to: 2.5,  step: 0.05, value: 1,    slot: 10 },
                     { name: "black",    label: "black",    from: 0,    to: 0.5,  step: 0.01, value: 0,    slot: 11, when: { autoNot: 1 } },
                     { name: "white",    label: "white",    from: 0.5,  to: 1,    step: 0.01, value: 1,    slot: 12, when: { autoNot: 1 } },
-                    { name: "auto",     label: "auto levels", toggle: ["off", "on"],                      value: 1,    slot: 13 },
+                    { name: "auto",     label: "auto levels", toggle: ["off", "on"],                      value: 0,    slot: 13 },
                     // error diffusion's share of the error passed on, and back and forth along rows
                     // pictures only: a surface and the video draw diffusion as blue noise
                     { name: "spread",   label: "spread",   from: 0,    to: 1,    step: 0.05, value: 0.8,  slot: 14, when: { pattern: 4 }, picturesOnly: true },
@@ -2471,17 +2474,32 @@ QtObject {
         while (n >= typeBuckets[i][1]) ++i
         return i
     }
-    // a string, so a theme change that leaves the ramp alone re-runs no fs() binding
-    readonly property string typeRampKey: ts.typeRamp && typeof ts.typeRamp === "object" ? JSON.stringify(ts.typeRamp) : ""
+    // a string, so a theme change that leaves the ramp and textCase alone re-runs no fs() binding
+    readonly property string typeRampKey: {
+        const r = ts.typeRamp && typeof ts.typeRamp === "object" ? ts.typeRamp : null
+        const c = ts.textCase && typeof ts.textCase === "object" ? ts.textCase : null
+        return r || c ? JSON.stringify({ r: r, c: c }) : ""
+    }
     readonly property var typeRamp: typeRampOf(typeRampKey)
-    // the cheap test text components make first
+    // the cheap test text components make first: a ramp or a textCase is set
     readonly property bool typeOn: typeRampKey.length > 0
     readonly property var typeStepNone: ({ own: 0, ref: 1, line: 0, weight: 0, tracking: 0, caps: Font.MixedCase })
+    // element steps whose words are content (textCase.content); every other step is a label
+    readonly property var typeContent: ({ cardTitle: true, cardMeta: true, rowTitle: true, rowMeta: true,
+                                          npTitle: true, npArtist: true, barTitle: true, barArtist: true })
+    // textCase: the case of text with no step case of its own; typed text keeps its own
+    readonly property int labelCaps: typeOn && typeRamp.on ? typeRamp.labelCaps : Font.MixedCase
+    readonly property int contentCaps: typeOn && typeRamp.on ? typeRamp.contentCaps : Font.MixedCase
+    readonly property bool caseOn: labelCaps !== Font.MixedCase || contentCaps !== Font.MixedCase
     function typeRampOf(key) {
-        const own = key.length ? JSON.parse(key) : null
-        if (!own || typeof own !== "object") return { on: false, shift: [], sizes: ({}), buckets: [], elements: ({}), memo: ({}) }
+        const both = key.length ? JSON.parse(key) : null
+        if (!both || typeof both !== "object") return { on: false, shift: [], sizes: ({}), buckets: [], elements: ({}), memo: ({}),
+                                                         labelCaps: Font.MixedCase, contentCaps: Font.MixedCase, none: typeStepNone }
+        const own = both.r && typeof both.r === "object" ? both.r : ({})
+        const tc = both.c && typeof both.c === "object" ? both.c : ({})
         const num = (v, lo, hi) => typeof v === "number" && isFinite(v) ? Math.min(hi, Math.max(lo, v)) : undefined
-        const caps = { none: Font.MixedCase, upper: Font.AllUppercase, smallcaps: Font.SmallCaps }
+        const caps = { none: Font.MixedCase, upper: Font.AllUppercase, smallcaps: Font.SmallCaps, title: Font.Capitalize }
+        const labelCaps = caps[tc.labels] ?? Font.MixedCase, contentCaps = caps[tc.content] ?? Font.MixedCase
         // a step's own fields; undefined where it sets none
         const fields = o => !o || typeof o !== "object" ? ({})
             : { size: num(o.size, 6, 120), line: num(o.line, 0, 160), weight: o.weight === 0 ? 0 : num(o.weight, 100, 900),
@@ -2493,7 +2511,9 @@ QtObject {
             elements[name] = fields(own[name])
             if (elements[name].size !== undefined) sizes[name] = elements[name].size
         }
-        return { on: true, shift: shift, sizes: sizes, buckets: buckets, elements: elements, memo: ({}) }
+        return { on: true, shift: shift, sizes: sizes, buckets: buckets, elements: elements, memo: ({}),
+                 labelCaps: labelCaps, contentCaps: contentCaps,
+                 none: { own: 0, ref: 1, line: 0, weight: 0, tracking: 0, caps: labelCaps } }
     }
     // An element step at a site, `name` or `name@literal`: the bucket of the site's literal,
     // then the element's own fields. Resolved once per ramp change and key.
@@ -2504,12 +2524,12 @@ QtObject {
         if (e) return e
         const at = key.indexOf("@"), name = at < 0 ? key : key.slice(0, at)
         const el = r.elements[name]
-        if (!el || (typeExplicit[name] && !stepSet(name))) return typeStepNone
+        if (!el || (typeExplicit[name] && !stepSet(name))) return r.none
         const lit = at < 0 ? typeElements[name] : Number(key.slice(at + 1))
         const bi = bucketOf(lit), b = r.buckets[bi]
         const pick = (f, d) => el[f] ?? b[f] ?? d
         e = { own: el.size ?? 0, ref: el.size ?? lit + r.shift[bi], line: pick("line", 0), weight: pick("weight", 0),
-              tracking: pick("tracking", 0), caps: pick("caps", Font.MixedCase) }
+              tracking: pick("tracking", 0), caps: pick("caps", typeContent[name] ? r.contentCaps : r.labelCaps) }
         r.memo[key] = e
         return e
     }
@@ -2544,59 +2564,110 @@ QtObject {
     function applyStep(t, name, ownLine, ownMode, holder) {
         if (!name.length) return
         const first = holder.stepPx === 0
-        const px = () => { const f = t.font; holder.stepPx = f.pixelSize > 0 ? f.pixelSize : f.pointSize * 4 / 3 }
-        px()
-        if (first) t.fontChanged.connect(px)
+        holder.stepPx = fontPx(t.font)
         t.font.capitalization = Qt.binding(() => step(name).caps)
         t.font.letterSpacing = Qt.binding(() => stepTracking(name, holder.stepPx))
         t.lineHeightMode = Qt.binding(() => step(name).line > 0 ? Text.FixedHeight
                                             : ownMode ? ownMode() : Text.ProportionalHeight)
         t.lineHeight = Qt.binding(() => step(name).line > 0 ? stepLine(name, t.font.pixelSize) : ownLine())
         if (typeWeightless[name.split("@")[0]]) t.font.weight = Qt.binding(() => fw(Font.Normal, name))
+        // after the bindings: their first writes are not changes the hooks need to see
+        if (first) stepInit(t, holder)
+    }
+    // textCase.labels for an unstepped InkText; one in capitals under capCentre is hooked for it once,
+    // after the binding that asked
+    function labelCapsOf(t) {
+        if (capCentre && labelCaps === Font.AllUppercase && t.stepPx === 0) {
+            capPending.push(t)
+            if (capPending.length === 1) Qt.callLater(capDrain)
+        }
+        return labelCaps
+    }
+    property var capPending: []
+    function capDrain() {
+        const q = capPending
+        capPending = []
+        for (const t of q) try { if (t.stepPx === 0) stepInit(t, t) } catch (e) {}   // gone before its turn
+    }
+    function fontPx(f) { return f.pixelSize > 0 ? f.pixelSize : f.pointSize * 4 / 3 }
+    // Once per text, from its first step or, unstepped, the first time it draws in capitals:
+    // holder.stepPx follows the font, and capCentre hooks the text
+    function stepInit(t, holder) {
+        holder.stepPx = fontPx(t.font)
+        t.fontChanged.connect(() => { holder.stepPx = fontPx(t.font) })
+        if (holder.capCentreOff === true) return
         // capCentre: a capitals label moved inside its own box so its cap height, not its line box,
         // sits in the middle; the paddings cancel, so its size and its parent's layout stay. Set,
-        // not bound: the shift reads the box the paddings sit in
-        if (first && holder.capCentreOff !== true) {
-            // after the event that asked: a size change arrives from inside Qt's own text layout,
-            // and a padding written there lays the text out again inside it (Qt 6.12 crashes in
-            // positionInlineImages, as with tracking above)
-            const centre = () => {
-                try {
-                    const d = holder.step ? capShift(t, holder.step) : 0
-                    if (t.topPadding !== d) { t.bottomPadding = -d; t.topPadding = d }
-                } catch (e) {}   // the text went before its turn came
-            }
-            const later = () => Qt.callLater(centre)
-            for (const s of [t.heightChanged, t.yChanged, t.textChanged, t.fontChanged, t.lineHeightChanged, t.lineHeightModeChanged, t.lineCountChanged,
-                             t.verticalAlignmentChanged, t.wrapModeChanged, capCentreChanged, typeRampChanged])
-                s.connect(t, later)
-            if (t.parent) t.parent.heightChanged.connect(t, later)
-            later()
+        // not bound: the shift reads the box the paddings sit in. After the event that asked: a size
+        // change arrives from inside Qt's own text layout, and a padding written there lays the text
+        // out again inside it (Qt 6.12 crashes in positionInlineImages, as with tracking above)
+        const centre = () => {
+            try {
+                const d = capShift(t, holder.step)
+                if (t.topPadding !== d) { t.bottomPadding = -d; t.topPadding = d }
+            } catch (e) {}   // the text went before its turn came
         }
+        const later = () => Qt.callLater(centre)
+        for (const s of [t.heightChanged, t.yChanged, t.textChanged, t.fontChanged, t.lineHeightChanged, t.lineHeightModeChanged, t.lineCountChanged,
+                         t.verticalAlignmentChanged, t.wrapModeChanged, capCentreChanged, typeRampChanged])
+            s.connect(t, later)
+        if (t.parent) t.parent.heightChanged.connect(t, later)
+        later()
     }
-    // `capCentre`: every single-line label set in capitals (its step's case upper) centred on its
-    // cap height in whole device px; mixed case, other scripts and emoji keep the line box
-    readonly property bool capCentre: ts.capCentre === true
+    // `capCentre`: every single-line label drawn in capitals (its step's case or textCase upper)
+    // centred on its cap height in whole device px; mixed case, other scripts and emoji keep the line box
+    readonly property bool capCentre: ts.capCentre === true || ts.capCentre === "caps" || ts.capCentre === "all"
+    // capCentre "all": a row's single line of words in mixed case sits on its capitals too, moved
+    // inkShift(font) down from its line box's middle
+    readonly property bool capCentreAll: ts.capCentre === "all"
+    // read from the text as laid out: its box's middle less its capitals' middle (its own baseline,
+    // its paddings taken off), on a device px
+    function inkShift(t) {
+        if (!capCentreAll || !t || t.height <= 0) return 0
+        const px = fontPx(t.font), f = capFace(t.font.family, t.font.weight)
+        const top = t.topPadding || 0, h = t.height - top - (t.bottomPadding || 0)
+        const d = h / 2 - (t.baselineOffset - top - f.cap * px / 2)
+        const r = GridUi.dpr > 0 ? GridUi.dpr : 1
+        return Math.round(d * r) / r
+    }
     // a face's ascent, descent and capital H per px, measured once a face at 1000 px
     property var capFaces: ({})
+    // the side bearing of a text's first letter at px: how far its ink starts right of the Text's x
+    // The probe's font is set whole and each answer kept: a field write (font.family = …) reads the
+    // font first, so every binding that measured hung on the probe and looped
+    property var inkLeads: ({})
+    function inkLead(text, family, weight, px) {
+        if (!text || !text.length) return 0
+        const key = family + "|" + weight + "|" + text.charAt(0)
+        let l = inkLeads[key]
+        if (l === undefined) { probeFace(family, weight); l = inkLeads[key] = capProbe.tightBoundingRect(text.charAt(0)).x / 1000 }
+        return l * px
+    }
+    function probeFace(family, weight) {
+        capProbe.font = Qt.font({ family: family, weight: weight, pixelSize: 1000, hintingPreference: Font.PreferNoHinting })
+    }
     readonly property FontMetrics capProbe: FontMetrics { font.pixelSize: 1000; font.hintingPreference: Font.PreferNoHinting }
     function capFace(family, weight) {
         const key = family + "|" + weight
         let f = capFaces[key]
         if (f) return f
-        capProbe.font.family = family; capProbe.font.weight = weight
+        probeFace(family, weight)
         f = { ascent: capProbe.ascent / 1000, descent: capProbe.descent / 1000, cap: -capProbe.tightBoundingRect("H").y / 1000 }
         capFaces[key] = f
         return f
     }
+    readonly property var capLetters: /[A-Za-z\u00c0-\u024f]/
     readonly property var capScripts: /[^\u0000-\u024f\u2000-\u206f\u20a0-\u20cf\u2100-\u214f]/
     // px a label is moved down so its capitals are centred in it, the baseline on a device px
+    // a stepped text reads its step's case (memoised), an unstepped one its font's
     function capShift(t, name) {
-        if (!capCentre || step(name).caps !== Font.AllUppercase) return 0
+        if (!capCentre || (name ? step(name).caps : t.font.capitalization) !== Font.AllUppercase) return 0
         const txt = t.text
         // one line only: a wrapped label's box is its lines', and centring one line in it moves the rest
         // over whatever sits below (a card title over its artist)
         if (!txt || capScripts.test(txt) || txt.indexOf("\n") >= 0 || t.lineCount > 1) return 0
+        // words only: times and counts have no capitals to centre and keep their line box
+        if (!capLetters.test(txt)) return 0
         const px = t.font.pixelSize > 0 ? t.font.pixelSize : t.font.pointSize * 4 / 3
         const f = capFace(t.font.family, t.font.weight)
         const asc = f.ascent * px, line = t.lineHeightMode === Text.FixedHeight ? t.lineHeight
@@ -2907,11 +2978,25 @@ QtObject {
     }
     // A palette layer's colours, `count` of them: each a role, a colour or a tint as a tint's
     // ends are, unset ones an even OKLab ramp between the first and the last (Ink, Paper)
-    function paletteColours(params, written) {
+    // Picked colours are the set, as a fixed palette is in didder and TIP: with `palv` 2 every slot
+    // is its own stored colour and an empty one adds nothing. Older saves read as they were drawn:
+    // two picks or more are the set, fewer fill the unset slots with the even OKLab ramp, until
+    // seedChosen stores that once. `slots`: every slot, an empty one null, for the swatch row.
+    function paletteColours(params, written, slots) {
         const p = params && params.own && typeof params.own === "object" ? params.own : (params || ({}))
         const n = Math.max(2, Math.min(16, Math.round(p.count !== undefined ? parseFloat(p.count) : 4)))
         const pal = isList(p.pal) ? p.pal : []
         const set = (i) => i < pal.length && pal[i] !== undefined && pal[i] !== null && pal[i] !== ""
+        let picked = 0
+        for (let i = 0; i < n; ++i) if (set(i)) ++picked
+        if (picked >= 2 || p.palv === 2) {
+            const own = []
+            for (let i = 0; i < n; ++i) {
+                if (set(i)) own.push(tintEndColour(pal[i], "text", written))
+                else if (slots) own.push(null)
+            }
+            return own
+        }
         const a = tintEndColour(set(0) ? pal[0] : undefined, "text", written), b = tintEndColour(set(n - 1) ? pal[n - 1] : undefined, "window", written)
         const la = oklab(a), lb = oklab(b), out = []
         for (let i = 0; i < n; ++i) {
@@ -2945,13 +3030,60 @@ QtObject {
     // g 256 + b, exact in a float) beside each colour's OKLab
     // the chosen colours a filter layer draws with: a palette's, posterize's colours style,
     // a dither to chosen colours; [] for the rest
-    function filterColours(kind, params, written) {
+    function filterColours(kind, params, written, slots) {
         const p = params && params.own && typeof params.own === "object" ? params.own : (params || ({}))
         const opt = (k, d) => p[k] !== undefined ? parseFloat(p[k]) : d
-        if (kind === "palette") return paletteColours(p, written)
-        if (kind === "posterize" && Math.round(opt("style", 0)) === 3) return paletteColours({ count: opt("count", 4), pal: p.pal }, written)
-        if (kind === "dither" && Math.round(opt("set", 0)) === 1) return paletteColours({ count: opt("levels", 2), pal: p.pal }, written)
+        if (kind === "palette") return paletteColours(p, written, slots)
+        if (kind === "tint") return tintStops(p, written)
+        if (kind === "depth") { const s = depthSet(p); return s.colours ? s.colours.map(h => Qt.color(h)) : [] }
+        if (kind === "dither" && isList(p.depthPal)) return p.depthPal.map(h => Qt.color(h))
+        if (kind === "posterize" && Math.round(opt("style", 0)) === 3) return paletteColours({ count: opt("count", 4), pal: p.pal, palv: p.palv }, written, slots)
+        if (kind === "dither" && Math.round(opt("set", 0)) === 1) return paletteColours({ count: opt("levels", 2), pal: p.pal, palv: p.palv }, written, slots)
         return []
+    }
+    // a kind's chosen-colour slots: 0 unless it draws to chosen colours
+    function chosenSlots(kind, own) {
+        const p = own || ({})
+        const opt = (k, d) => p[k] !== undefined ? parseFloat(p[k]) : d
+        const n = (v) => Math.max(2, Math.min(16, Math.round(v)))
+        if (kind === "palette") return n(opt("count", 4))
+        if (kind === "posterize" && Math.round(opt("style", 0)) === 3) return n(opt("count", 4))
+        if (kind === "dither" && Math.round(opt("set", 0)) === 1) return n(opt("levels", 2))
+        return 0
+    }
+    // What an older save draws, stored once as real picks (`palv` 2): no colour changes, and from
+    // then on no slot follows another
+    function seedChosen(kind, own) {
+        const n = chosenSlots(kind, own)
+        if (!n || own.palv === 2) return own
+        const shown = filterColours(kind, own, true, true)
+        const pal = isList(own.pal) ? Array.prototype.slice.call(own.pal) : []
+        for (let i = 0; i < n; ++i) {
+            const set = i < pal.length && pal[i] !== undefined && pal[i] !== null && pal[i] !== ""
+            if (set || !shown[i]) continue
+            while (pal.length <= i) pal.push(null)
+            pal[i] = shown[i].toString()
+        }
+        const o = Object.assign({}, own)
+        o.pal = pal; o.palv = 2
+        return o
+    }
+    // slots from `from` up, new to the set, start as real picks on the ramp from the first to paper
+    function growChosen(kind, own, from) {
+        const n = chosenSlots(kind, own)
+        if (n <= from || own.palv !== 2) return own
+        const pal = isList(own.pal) ? Array.prototype.slice.call(own.pal) : []
+        const has = (i) => i < pal.length && pal[i] !== undefined && pal[i] !== null && pal[i] !== ""
+        const la = oklab(tintEndColour(has(0) ? pal[0] : undefined, "text", true)), lb = oklab(tintEndColour(undefined, "window", true))
+        for (let i = from; i < n; ++i) {
+            if (has(i)) continue
+            const t = i / (n - 1)
+            while (pal.length <= i) pal.push(null)
+            pal[i] = fromOklab([la[0] + (lb[0] - la[0]) * t, la[1] + (lb[1] - la[1]) * t, la[2] + (lb[2] - la[2]) * t]).toString()
+        }
+        const o = Object.assign({}, own)
+        o.pal = pal
+        return o
     }
     function paletteVecs(kind, raw) {
         const out = []
@@ -3039,6 +3171,8 @@ QtObject {
     readonly property string mediaChannelsCodeSaved: mediaPreviewing ? mediaCode("channels", true) : mediaChannelsCode
     // a card's duration badge in its picture's bottom left corner, else the bottom right
     readonly property bool badgeLeft: ts.badgePlace === "left"
+    // `badgeInset`: px from the picture's visible corner to the badge (4); 0 sits it flush, on a ruled grid's rules
+    readonly property real badgeInset: gridRule + gap(typeof ts.badgeInset === "number" && ts.badgeInset >= 0 ? ts.badgeInset : 4)
     // things fade in and out, or cut: motion.fade "cut" shows and hides at once everywhere a
     // fade lives (a picture still shows its placeholder until it is ready, then cuts in)
     readonly property bool fades: !(ts.motion && ts.motion.fade === "cut")
@@ -3100,6 +3234,10 @@ QtObject {
         for (const w of a) { if (typeof w !== "number" || w <= 0) break; out.push(w) }
         return out
     }
+    // `textAxis`: px from the frame's inside edge to every row's first ink (the title bar's heading,
+    // the search icon, the first tab's word, a page's big title, the refresh glyph): one flush-left
+    // line down the window. Under headerGrid only; 0 when unset
+    readonly property real textAxis: headerGrid && typeof ts.textAxis === "number" && ts.textAxis > 0 ? Math.round(ts.textAxis * uiScale) : 0
     // the i-th column's pitch from the right, 0 when it has none
     function edgeColumn(i) { return headerGrid && i >= 0 && i < edgeColumns.length ? ctl(edgeColumns[i]) : 0 }
     readonly property real gridRule: !headerGrid ? 0 : pageHeaderRule > 0 ? pageHeaderRule : Math.max(1, windowBorderWidth)
@@ -3173,6 +3311,12 @@ QtObject {
     // slider (always-present rail) the rail and its right inset. The thin bar overlays
     // the content.
     // a block's column is its own thickness
+    // the rules and frame round a ruled title band: its words' colour, the band's contrast
+    readonly property color titleOutline: headerGrid ? inkColour("textOnTitle") : windowBorderColor
+    // the close key's cell in a ruled title bar, its rule included: the edge column, else a glyph key's
+    // own (the bar's height and a little, or its button); 0 for a word, which sizes itself
+    readonly property real closeCellW: !headerGrid ? 0 : edgeColumn(0) > 0 ? edgeColumn(0)
+        : windowButtons === "text" ? 0 : gridRule + Math.max(windowButtons === "button" ? titleBtn : ctl(26), titleBarH + ctl(6))
     readonly property real scrollGutter: inset("scrollbar", "left")
         + (scrollbars === "slider" ? ctl(Math.max(sliderTrackHeight, sliderKnobSize)) + inset("scrollbar", "right")
            : scrollbars === "block" ? ctl(scrollbarWidth > 0 ? scrollbarWidth : 6) + inset("scrollbar", "right") : 0)
@@ -3261,6 +3405,7 @@ QtObject {
         tooltip: [8, 5, 8, 5],       // a tooltip's words
         settings: [16, 12, 16, 12],  // a settings row's label and control from the row's edge
         settingsHover: [0, 0, 0, 0], // the row's hover fill from the row's edge
+        settingsSection: [16, 10, 16, 10], // a Settings section heading's line from its band's edge; set, the band is that line's height
         tool:    [10, 10, 10, 10],   // a tool window's body: the picker, the gallery, the shelf, the equaliser
         scrollbar: [2, 2, 2, 2],     // left: the content from the bar; right: the bar from the page or panel edge, 0 flush, negative past it; top, bottom: from the scroller's
         // A card's, in units of a 160-WIDE TILE — a card is laid out in those
@@ -3269,6 +3414,11 @@ QtObject {
         cardText: [8, 0, 8, 8]       // the text from the left, the picture, the right, the bottom
     })
     readonly property var insetNames: Object.keys(insetDefaults)
+    // a Settings section heading's band: the site's own height, or under insets.settingsSection a 14 px line and that inset
+    function sectionH(own) {
+        return insetMap.settingsSection !== undefined
+            ? sp(14) + inset("settingsSection", "top") + inset("settingsSection", "bottom") : sp(own)
+    }
     readonly property string insetKey: JSON.stringify(ts.insets !== null && typeof ts.insets === "object" ? ts.insets : ({}))
     readonly property var insetMap: JSON.parse(insetKey)
     function insetOf(name, side) {   // unscaled, as the theme says it
@@ -3431,7 +3581,16 @@ QtObject {
         // a window with its left pane: a page's sidebar shown or folded
         sidebar: { fill: false, ink: 18.0, paths: ["M3 5H21V19H3Z", "M9 5V19"] },
         // back to how it was shipped
-        revert: { fill: false, ink: 20.0, paths: ["M1 4V10H7", "M3.51 15A9 9 0 1 0 5.64 5.64L1 10"] }
+        revert: { fill: false, ink: 20.0, paths: ["M1 4V10H7", "M3.51 15A9 9 0 1 0 5.64 5.64L1 10"] },
+        // a stack's keys: a layer up or down, shown alone; an entry copied, pasted, kept as a swatch
+        up:    { fill: false, ink: 16.0, paths: ["M5 15.5L12 8.5L19 15.5"] },
+        left:  { fill: false, ink: 16.0, paths: ["M15.5 5L8.5 12L15.5 19"] },
+        right: { fill: false, ink: 16.0, paths: ["M8.5 5L15.5 12L8.5 19"] },
+        down:  { fill: false, ink: 16.0, paths: ["M5 8.5L12 15.5L19 8.5"] },
+        solo:  { fill: false, ink: 18.0, paths: ["M12 20A8 8 0 1 0 12 4A8 8 0 0 0 12 20Z", "M12 12.01V11.99"] },
+        copy:  { fill: false, ink: 19.0, paths: ["M10 10H21V21H10Z", "M14 3H3V14"] },
+        paste: { fill: false, ink: 18.0, paths: ["M12 3V13", "M7.5 8.5L12 13L16.5 8.5", "M4 20H20"] },
+        swatches: { fill: false, ink: 18.0, paths: ["M4 4H20V20H4Z", "M4 12H20"] }
     })
     // a glyph that draws another until a theme gives it its own
     readonly property var glyphParents: ({ checkBox: "check" })
@@ -3474,6 +3633,15 @@ QtObject {
         return t
     }
     function glyphOf(name) { return glyphTable[name] }
+    // a ruled cell's glyph in a set's line (heavy, solid): its ink (3/4 of its size) 60% of the cell's
+    // height, as the player bar's; a line glyph at the site's own size
+    function cellGlyph(name, cellH, base) {
+        const st = glyphStyleOf[name]
+        return st !== undefined && st !== "line" ? Math.round(cellH * 0.6 / 0.75) : glyph(base)
+    }
+    // a menu's check in a set's line: the label's cap height, in the row's ink
+    readonly property bool checkInRowInk: glyphStyleOf.check !== undefined && glyphStyleOf.check !== "line"
+    function checkGlyph(px, weight) { return checkInRowInk ? Math.round(capFace(fontFamily, weight).cap * px / 0.75) : glyph(10) }
     // the picture's corners — auto is the card's at the edge and small inside it
     readonly property string cardArtCorners: ts.cardArtCorners || "auto"
     readonly property string chips: ts.chips || "pill"

@@ -53,7 +53,7 @@ Item {
             styleColor: root.overArt ? Theme.overArtStyleColor : Theme.textStyleColor
             opacity: away < 0 ? 0.7
                    : away === 0 ? 1 : away === 1 ? 0.6 : away === 2 ? 0.4 : 0.25
-            font { pixelSize: Theme.fs(root.fontSize); family: Theme.fontFamily
+            font { pixelSize: Theme.fs(root.fontSize); family: Theme.fontFamily; capitalization: Theme.contentCaps
                    weight: away === 0 ? Theme.weightBold : Theme.weightBase }
             Behavior on opacity { enabled: Theme.fades; NumberAnimation { duration: 220 } }
             MouseArea {
@@ -81,7 +81,7 @@ Item {
             color: root.restColor
             style: root.overArt ? Theme.overArtStyle : Theme.textStyle
             styleColor: root.overArt ? Theme.overArtStyleColor : Theme.textStyleColor
-            font { pixelSize: Theme.fs(root.fontSize - 3); family: Theme.fontFamily; weight: Theme.weightBase }
+            font { pixelSize: Theme.fs(root.fontSize - 3); family: Theme.fontFamily; weight: Theme.weightBase; capitalization: Theme.contentCaps }
         }
     }
 }

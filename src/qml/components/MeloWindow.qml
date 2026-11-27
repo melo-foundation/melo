@@ -167,6 +167,14 @@ Window {
         visible: win.framed || (!win.frameOff && Theme.frameDepth > 0)
         z: 1000
     }
+    // the title band outlined in its words' colour; its rule is the heading's, at the bar's foot
+    TitleOutline {
+        anchors.fill: parent
+        z: 1000
+        visible: Theme.headerGrid && !win.frameOff && titleBar.visible
+        frL: win.frL; frT: win.frT; frR: win.frR
+        bandH: titleBar.height - Theme.gridRule; ruleH: Theme.gridRule
+    }
 
     Surface {   // title bar
         id: titleBar
@@ -185,8 +193,11 @@ Window {
             anchors.fill: parent
             scopeName: win.themeScope.length ? win.themeScope + ".heading" : ""; label: "Window heading"
             centreOffset: (Theme.inset("title", "top") - Theme.inset("title", "bottom")) / 2
-            leftMargin: Theme.inset("title", "left") + win.cutTitleL - (Theme.borderTitle ? 0 : win.frL)
-            room: parent.width / 2 - leftMargin
+            // on the window's text axis when the theme sets one, its first ink there, as the page title's
+            leftMargin: (Theme.textAxis > 0 ? Theme.textAxis - inkLead : Theme.inset("title", "left")) + win.cutTitleL - (Theme.borderTitle ? 0 : win.frL)
+            // up to the bar's tools and close key
+            room: titleToolsItem.x - leftMargin
+            ruleBelow: true
             text: win.heading
         }
         Item {

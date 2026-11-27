@@ -4,8 +4,8 @@ import "../.."
 import "elements.js" as E
 import "reach.js" as Reach
 
-// The worn colour preset's advanced entries: one row each, by element and key,
-// with its `when` and Remove in its ▾. Record makes the editor's edits entries.
+// The worn colour preset's exceptions (advanced entries): one row each, by element and key,
+// with its `when` and Remove in its ⋯. Record as exceptions makes the editor's edits entries.
 Column {
     id: adv
     objectName: "advancedEntries"
@@ -112,25 +112,15 @@ Column {
 
     ARow {
         objectName: "rowAdvanced"
-        label: "Advanced"
+        label: "Exceptions"
         value: String(adv.entries.length)
-        controlWidth: recBtn.width + Theme.gap(4) + Theme.ctl(22)
-        Row {
+        controlWidth: Theme.ctl(22)
+        PushButton {
+            objectName: "advancedExpand"
             anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
-            spacing: Theme.gap(4)
-            PushButton {
-                id: recBtn
-                objectName: "advancedRecord"
-                height: Theme.sp(22); label: "Record"; fontSize: 11
-                active: ThemeBackend.recordAdvanced
-                onClicked: ThemeBackend.recordAdvanced = !ThemeBackend.recordAdvanced
-            }
-            PushButton {
-                objectName: "advancedExpand"
-                width: Theme.ctl(22); height: Theme.sp(22); pad: 0
-                label: adv.expanded ? "▾" : "▸"; fontSize: 10
-                onClicked: adv.expanded = !adv.expanded
-            }
+            width: Theme.ctl(22); height: Theme.sp(22); pad: 0
+            label: adv.expanded ? "▾" : "▸"; fontSize: 10
+            onClicked: adv.expanded = !adv.expanded
         }
     }
     Repeater {
@@ -148,9 +138,23 @@ Column {
                 id: entryMore
                 objectName: "advancedMenu" + er.index
                 anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
-                width: Theme.ctl(22); height: Theme.sp(22); pad: 0; label: "▾"; fontSize: 10
+                width: Theme.ctl(22); height: Theme.sp(22); pad: 0; label: "⋯"; fontSize: 12
                 onClicked: adv.entryMenu(entryMore, er.modelData)
             }
+        }
+    }
+    // under the list it records into
+    ARow {
+        objectName: "rowAdvancedRecord"
+        label: "Record as exceptions"
+        valueShown: false
+        controlWidth: recToggle.width
+        MToggle {
+            id: recToggle
+            objectName: "advancedRecord"
+            anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
+            checked: ThemeBackend.recordAdvanced
+            onToggled: (v) => ThemeBackend.recordAdvanced = v
         }
     }
 }

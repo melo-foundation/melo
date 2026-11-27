@@ -631,7 +631,7 @@ HostedView {
         // below it trims the air above and below the words evenly
         readonly property TitleWords words: item as TitleWords
         readonly property real lineH: !words ? 0 : words.lineHeightMode === Text.FixedHeight ? Math.min(words.lineHeight, words.height) : words.height
-        x: Theme.inset("pageHeader", "left") + (view.ruled ? view.rule : 0)
+        x: Theme.textAxis > 0 ? Theme.textAxis - (words ? words.inkLead : 0) : Theme.inset("pageHeader", "left") + (view.ruled ? view.rule : 0)
         y: !words ? 0 : words.caps ? (view.ruled ? view.rule : 0) - words.capTop
            : (view.ruled ? view.rule : 0) + Theme.pageHeaderAir - Math.round((words.height - lineH) / 2)
         sourceComponent: TitleWords {
@@ -740,7 +740,9 @@ HostedView {
                         hover: chMa.containsMouse; pressed: chMa.pressed
                         blank: placeholder
                         fontSize: 11
-                        width: placeholder ? phW : implicitWidth
+                        // the last runs to the bar's end in the grid, so the row ends at the layout keys
+                        fillTo: view.ruled && index === chipModel.count - 1 ? chipBar.width - chipRow.x : -1
+                        width: (placeholder ? phW : implicitWidth) + fillStretch
                         Behavior on width { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
                         height: chipBar.height
                         textOpacity: placeholder ? 0 : 1
@@ -1205,7 +1207,7 @@ HostedView {
                     Column {
                         width: parent.width
                         spacing: Theme.gap(1)
-                        InkText { objectName: "shelfStrapline"
+                        InkText { font.capitalization: Theme.contentCaps; objectName: "shelfStrapline"
                                visible: !secCol.secPh && text !== ""
                                width: parent.width; elide: Text.ElideRight
                                text: secCol.modelData.strapline || ""; ink: "textFaint"
@@ -1305,7 +1307,7 @@ HostedView {
                                     // an episode's date and length, then its description
                                     Repeater {
                                         model: sRow.episode ? [sRow.modelData.description || "", sRow.modelData.snippet || ""] : []
-                                        InkText { required property string modelData
+                                        InkText { font.capitalization: Theme.contentCaps; required property string modelData
                                                   width: parent.width; text: modelData; ink: "textFaint"
                                                   elide: Text.ElideRight; maximumLineCount: 1
                                                   font { pixelSize: Theme.fs(10); family: Theme.fontFamily } }

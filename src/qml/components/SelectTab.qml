@@ -27,9 +27,32 @@ Surface {
     readonly property string words: bracket && active ? "[" + label + "]" : label
     // as wide as its words at either weight, so choosing a tab moves no other: two laid-out
     // copies, since TextMetrics comes out narrower than the drawn label
-    readonly property real padL: Theme.tabPadOf("left", line ? 16 : segment ? 12 : 10)
+    // a caller's own left air (the first tab on Theme.textAxis); below 0, the theme's
+    property real padLeft: -1
+    readonly property real padL: padLeft >= 0 ? padLeft : Theme.tabPadOf("left", line ? 16 : segment ? 12 : 10)
     readonly property real padR: Theme.tabPadOf("right", line ? 16 : segment ? 12 : 10)
     implicitWidth: Math.ceil(Math.max(plainW.implicitWidth, chosenW.implicitWidth)) + padL + padR
+    // a strip short of room: px taken off each side's padding, and the room left for the words
+    // (below 0, the words' own width); the words elide in it. implicitWidth stays the natural one
+    property real squeeze: 0
+    property real textRoom: -1
+    // the last of a ruled row runs on to fillTo (an x in its parent's coordinates) when what is left is less than
+    // its own width, so the row ends at the next cell with no box of nothing before it (a longer band stays); its label stays in its middle. Sites add fillStretch to their
+    // width. Measured after the row's layout: a width bound to its own x loops the row
+    property real fillTo: -1
+    property real fillStretch: 0
+    // its width before the fill: a squeezed strip's fitted width, else its own
+    property real fitW: implicitWidth
+    function fillFit() {
+        // only a box's worth: a remainder past its own width stays the row's empty band
+        const left = fillTo >= 0 ? Math.max(0, Math.round(fillTo - (x + fitW))) : 0
+        const want = left < fitW ? left : 0
+        if (want !== fillStretch) fillStretch = want
+    }
+    onFillToChanged: Qt.callLater(fillFit)
+    onXChanged: if (fillTo >= 0) Qt.callLater(fillFit)
+    onImplicitWidthChanged: if (fillTo >= 0) Qt.callLater(fillFit)
+    onFitWChanged: if (fillTo >= 0) Qt.callLater(fillFit)
     Text {
         id: plainW
         visible: false
@@ -64,6 +87,9 @@ Surface {
         id: txt
         anchors.centerIn: parent
         text: tab.words
+        width: tab.textRoom >= 0 ? tab.textRoom : implicitWidth
+        elide: tab.textRoom >= 0 ? Text.ElideRight : Text.ElideNone
+        horizontalAlignment: tab.textRoom >= 0 ? Text.AlignHCenter : Text.AlignLeft
         opacity: tab.textOpacity * (sheen.item ? (sheen.item as TextSheen).inkScale : 1)
         // a pill reads as a button and keeps its words at full ink; the
         // others dim what is not chosen. SegmentTrack paints the accent under

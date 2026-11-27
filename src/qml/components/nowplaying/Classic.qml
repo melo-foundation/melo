@@ -32,7 +32,21 @@ Item {
     readonly property real metaY: header.y + cover.height + 14
     readonly property real metaW: header.width
 
+    // npText "plate": the words on a solid plate
+    Surface {
+        objectName: "npWordsPlate"
+        readonly property string themeScope: "np.wordsPlate"
+        readonly property string themeLabel: "Lyrics plate"
+        visible: Theme.npPlates && classicWords.visible
+        opacity: classicWords.opacity
+        x: classicWords.x - Theme.npPlatePad
+        y: classicWords.y - Theme.npPlatePad
+        width: classicWords.width + 2 * Theme.npPlatePad
+        height: classicWords.height + 2 * Theme.npPlatePad
+        role: "window"
+    }
     NpWords {
+        id: classicWords
         np: pane.np
         x: (pane.width - width) / 2
         y: header.y + header.height + 26

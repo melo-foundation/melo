@@ -169,7 +169,7 @@ Column {
                 PushButton {
                     id: bandMore
                     objectName: "bandMenu:" + bandRow.index
-                    width: Theme.ctl(22); height: Theme.sp(22); pad: 0; label: "▾"; fontSize: 10
+                    width: Theme.ctl(22); height: Theme.sp(22); pad: 0; label: "⋯"; fontSize: 12
                     onClicked: br.bandMenu(bandMore, bandRow.index)
                 }
             }

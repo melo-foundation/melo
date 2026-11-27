@@ -22,7 +22,32 @@ Rectangle {
     height: grid ? tabH + rule : tabH + 2 * trackPad + Theme.inset("tabs", "top") + Theme.inset("tabs", "bottom")
     color: "transparent"
     // as wide as its tabs, for a header that puts it beside the search
-    implicitWidth: tabRow.width + 2 * trackPad + Theme.inset("tabs", "left") + Theme.inset("tabs", "right")
+    // the tabs at their own widths: the row's width carries the last tab's fill, which follows the bar's
+    readonly property real tabsNatural: {
+        let w = 0, n = 0
+        for (const t of tabRow.children) if (t.visible && t.implicitWidth > 0) { w += t.implicitWidth; ++n }
+        return w + Math.max(0, n - 1) * tabRow.spacing
+    }
+    implicitWidth: tabsNatural + 2 * trackPad + Theme.inset("tabs", "left") + Theme.inset("tabs", "right")
+    // Short of room, the tabs give up their padding first, then the widest labels elide until the
+    // row fits; the chosen one stays whole. Tabs parted by a separator keep its half and gap(1) a
+    // side, faces gap(6) and half a round end, the grid's cells gap(6) inside their rule. Read from the
+    // natural widths, so nothing it sets feeds back. The grid's row runs on to the frame's rule.
+    readonly property bool squeezes: true
+    WordFit {
+        id: tabFit
+        strip: tabRow
+        on: tabBar.squeezes
+        room: tabBar.grid ? tabBar.width + tabBar.rule - tabRow.anchors.leftMargin
+            : tabBar.width - Theme.inset("tabs", "left") - Theme.inset("tabs", "right") - 2 * tabBar.trackPad
+        separator: Theme.tabSeparator
+        keep: tabBar.grid ? Theme.gap(6) + tabBar.rule
+            : !tabBar.faced || Theme.tabSeparator !== "none" ? -1
+            : Theme.gap(6) + (Theme.radii.tab < 0 ? tabBar.tabH / 4 : Math.min(Theme.radii.tab, tabBar.tabH / 2) / 2)
+        fontSize: 13
+    }
+    // in the grid the last tab runs to the frame: the row ends with no empty box after it
+    readonly property real fillEnd: grid ? width + rule - tabRow.x : -1
 
     // What an adaptive chrome reads. Set by Main to the background layer:
     // that is the thing actually behind the header, and the shader cannot
@@ -69,11 +94,14 @@ Rectangle {
             property bool available: true
             visible: available
             style: Theme.viewTabs
-            width: implicitWidth
+            squeeze: tabFit.fit.squeeze
+            textRoom: tabFit.roomOf(tab)
+            fitW: tabFit.widthOf(tab)
+            width: fitW + fillStretch
             height: tabRow.height
             anchors.verticalCenter: parent.verticalCenter
             active: PlayerState.view === view
-            hover: tabMa.containsMouse; pressed: tabMa.pressed
+            hover: tabMa.containsMouse; pressed: tabMa.pressed && tabMa.containsMouse
             fontSize: 13
 
             // Keyboard and screen-reader access.
@@ -104,10 +132,13 @@ Rectangle {
                         onClicked: PlayerState.view = parent.view }
         }
 
-        Tab { label: "Home"; view: 0 }
+        // the first word on the window's text axis: its cell starts under the frame's rule
+        // its word's ink, past the letter's own side bearing
+        Tab { id: firstTab; label: "Home"; view: 0
+              padLeft: Theme.textAxis > 0 ? Theme.textAxis + tabBar.rule - Theme.inkLead(firstTab.words.toUpperCase(), Theme.fontFamily, Theme.fw(Theme.tabActiveWeight, "label@" + firstTab.fontSize), Theme.fs(firstTab.fontSize, "label")) : -1 }
         Tab { label: "Library"; view: 1 }
-        Tab { label: "Subscriptions"; view: 6 }
+        Tab { label: "Subscriptions"; view: 6; fillTo: PlayerState.hasTrack ? -1 : tabBar.fillEnd }
         Tab { label: "Now playing"; view: 5; available: PlayerState.hasTrack }
-        Tab { label: "Visualizer"; view: 4; available: PlayerState.hasTrack }
+        Tab { label: "Visualizer"; view: 4; available: PlayerState.hasTrack; fillTo: available ? tabBar.fillEnd : -1 }
     }
 }

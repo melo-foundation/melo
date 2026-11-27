@@ -11,6 +11,9 @@ Text {
     property string step: ""
     onStepChanged: Theme.applyStep(root, step, () => 1.0, undefined, root)
     property real stepPx: 0   // the font size, for the step's tracking
+    // textCase: a label's case unless a step sets one; a content site binds Theme.contentCaps, a
+    // value (a number with its unit) Font.MixedCase
+    font.capitalization: Theme.caseOn && !step.length ? Theme.labelCapsOf(root) : Font.MixedCase
     font.family: Theme.fontFamily
     // titles and names are data: AutoText would render a "<i>" in one, or fetch an <img src>
     textFormat: Text.PlainText

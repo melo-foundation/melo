@@ -182,6 +182,28 @@ vec3 nearestOf(vec3 c) {
     nearestStep(lab, pal12, best, bw); nearestStep(lab, pal13, best, bw); nearestStep(lab, pal14, best, bw); nearestStep(lab, pal15, best, bw);
     return unpackRgb(bw);
 }
+// how many chosen colours: those before the first past the last (w < 0)
+float palCount() {
+    float n = 0.0;
+    n += step(0.0, pal0.w); n += step(0.0, pal1.w); n += step(0.0, pal2.w); n += step(0.0, pal3.w);
+    n += step(0.0, pal4.w); n += step(0.0, pal5.w); n += step(0.0, pal6.w); n += step(0.0, pal7.w);
+    n += step(0.0, pal8.w); n += step(0.0, pal9.w); n += step(0.0, pal10.w); n += step(0.0, pal11.w);
+    n += step(0.0, pal12.w); n += step(0.0, pal13.w); n += step(0.0, pal14.w); n += step(0.0, pal15.w);
+    return max(n, 1.0);
+}
+// a tint through its stops: evenly spaced over lightness, each pair blended in OKLab
+vec3 tintRamp(float v) {
+    float n = palCount();
+    float t = v * (n - 1.0);
+    vec4 ps[16] = vec4[16](pal0, pal1, pal2, pal3, pal4, pal5, pal6, pal7, pal8, pal9, pal10, pal11, pal12, pal13, pal14, pal15);
+    vec3 a = ps[0].xyz, b = ps[1].xyz;
+    float k = 0.0;
+    for (int i = 0; i < 15; ++i) {
+        if (float(i) > n - 2.0) break;
+        if (t >= float(i)) { a = ps[i].xyz; b = ps[i + 1].xyz; k = float(i); }
+    }
+    return fromOklab(mix(a, b, clamp(t - k, 0.0, 1.0)));
+}
 vec4 filtered(int f, vec2 uv) {
     vec4 d = texture(belowTex, uv);
     vec3 c = d.a > 0.0 ? d.rgb / d.a : vec3(0.0);
@@ -198,22 +220,21 @@ vec4 filtered(int f, vec2 uv) {
             // edges: the dither eased where the toned cells step
             float ks = par2.z;
             if (par6.x > 0.0) ks *= 1.0 - clamp(par6.x, 0.0, 1.0) * edgeOf(a, b, e, cs, par3.y);
-            float t = 0.5 - (th - 0.5) * ks;
-            if (par3.w > 0.5 && pal0.w >= 0.0) {      // between the two nearest chosen colours
+            // TIP's "Nearest (bias)": MediaFilter.cpp's ditherCell. The threshold's offset over the
+            // set's count, added to the colour, then the nearest of the set
+            bool chosen = par3.w > 0.5 && pal0.w >= 0.0;
+            // levels a channel: `levels`, or a depth's above it (par6.yzw)
+            vec3 lv = par6.y > 0.5 ? par6.yzw : vec3(max(par2.y, 2.0));
+            // no further than Bayer 8's own offset, TIP's: MediaFilter.cpp's kBiasReach
+            vec3 o = vec3(clamp((th - 0.5) * ks, -0.4921875 * par2.z, 0.4921875 * par2.z)) / (chosen ? vec3(palCount()) : lv);
+            c = clamp(clamp(c, 0.0, 1.0) + o, 0.0, 1.0);
+            if (chosen) {
                 vec3 a, b;
                 nearest2(c, par4.x, a, b);
-                vec3 la = lightOf(a), dd = lightOf(b) - la, lc = lightOf(c) - la;
-                // lightness alone: how far along in luminance
-                if (par4.x < 0.5) { dd = vec3(lumOf(dd)); lc = vec3(lumOf(lc)); }
-                float den = dot(dd, dd);
-                float fr = den > 1e-9 ? clamp(dot(lc, dd) / den, 0.0, 1.0) : 0.0;
-                c = fr > t ? b : a;
-            } else {                                  // to n levels a channel
-                float n = max(par2.y, 2.0) - 1.0;
-                vec3 lo = min(floor(c * n), vec3(n - 1.0)) / n, hi = lo + 1.0 / n;
-                // linear: the fraction of light between the two levels, so the mix keeps the tone
-                vec3 fr = (lightOf(c) - lightOf(lo)) / (lightOf(hi) - lightOf(lo));
-                c = mix(lo, hi, step(vec3(t), fr));
+                c = a;
+            } else {
+                vec3 n = lv - 1.0;
+                c = floor(c * n + 0.5) / n;
             }
         }
     } else if (f == 2) {                              // posterize: its style

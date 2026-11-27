@@ -425,6 +425,7 @@ Rectangle {
                             anchors.verticalCenter: parent.verticalCenter
                             spacing: Theme.gap(2)
                             ScrollText {
+                                font.capitalization: Theme.contentCaps
                                 width: parent.width
                                 text: row.model.title || "Loading..."
                                 ink: Theme.selInk("text", row.sel)
@@ -432,6 +433,7 @@ Rectangle {
                                 font { pixelSize: Theme.fs(12); family: Theme.fontFamily; weight: Theme.rowWeight(row.sel, Font.Normal) }
                             }
                             ScrollText {
+                                font.capitalization: Theme.contentCaps
                                 id: qMeta
                                 width: parent.width
                                 onTextChanged: function() { Dl.pulse(row, qMeta.text) }
@@ -701,5 +703,6 @@ Rectangle {
         anchors.horizontalCenter: centred ? parent.horizontalCenter : undefined
         visible: !panel.queueMode && list.count === 0 && !Player.suggestionsLoading && !Player.radioStarting
         text: "No suggestions available"
+        gutter: panel.gutter
     }
 }

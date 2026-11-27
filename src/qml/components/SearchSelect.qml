@@ -236,6 +236,7 @@ Rectangle {
                     visible: popup.model.length === 0
                     text: "No matches"
                     size: 11
+                    gutter: 0
                 }
             }
         }

@@ -50,7 +50,7 @@ Item {
         active: root.isActive
         hovered: root.on && ma.containsMouse
         ground: "player"
-        pressed: root.on && ma.pressed
+        pressed: root.on && ma.pressed && ma.containsMouse
         fontSize: Theme.sizeBase(root.host.doc.size) || 12
         pad: 0
     }

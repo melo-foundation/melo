@@ -98,24 +98,23 @@ vec3 mfPosterize(vec3 c, vec4 p2, float at, float n, vec2 px) {
 }
 // one channel's light for a dither's fraction: linear (gamma 1) or as stored
 vec3 mfLight(vec3 v, float linear) { return linear > 0.5 ? mfLinear(v) : v; }
-// Dither one cell's colour, already lifted, against threshold t: to n levels a channel, or
-// between the two nearest chosen colours by how far along from one to the other it sits
-vec3 mfDitherCell(vec3 c, vec4 p2, vec4 p3, float match, float at, float n, float t) {
-    if (p3.w > 0.5 && n > 0.5) {
+// Ordered dither as TIP's "Nearest (bias)": MediaFilter.cpp's ditherCell. The threshold's offset
+// (bias) over the set's count, added to the colour, then the nearest of the set: a colour on one of
+// the set stays it
+// `p6`: a depth's levels a channel in yzw, fed to the dither under it
+vec3 mfDitherCell(vec3 c, vec4 p2, vec4 p3, vec4 p6, float match, float at, float n, float bias) {
+    bool chosen = p3.w > 0.5 && n > 0.5;
+    vec3 lv = p6.y > 0.5 ? p6.yzw : vec3(max(p2.y, 2.0));
+    // no further than Bayer 8's own offset, TIP's: MediaFilter.cpp's kBiasReach
+    vec3 o = vec3(clamp(bias, -0.4921875 * p2.z, 0.4921875 * p2.z)) / (chosen ? vec3(n) : lv);
+    c = clamp(clamp(c, 0.0, 1.0) + o, 0.0, 1.0);
+    if (chosen) {
         vec3 a, b;
         mfNearest2m(c, at, n, match, a, b);
-        vec3 la = mfLight(a, p3.x), d = mfLight(b, p3.x) - la, lc = mfLight(clamp(c, 0.0, 1.0), p3.x) - la;
-        // lightness alone: how far along in luminance
-        if (match < 0.5) { const vec3 y = vec3(0.3, 0.59, 0.11); d = vec3(dot(d, y)); lc = vec3(dot(lc, y)); }
-        float den = dot(d, d);
-        float f = den > 1e-9 ? clamp(dot(lc, d) / den, 0.0, 1.0) : 0.0;
-        return f > t ? b : a;
+        return a;
     }
-    float m = max(p2.y, 2.0) - 1.0;
-    c = clamp(c, 0.0, 1.0);
-    vec3 lo = min(floor(c * m), vec3(m - 1.0)) / m, hi = lo + 1.0 / m;
-    vec3 fr = (mfLight(c, p3.x) - mfLight(lo, p3.x)) / (mfLight(hi, p3.x) - mfLight(lo, p3.x));
-    return mix(lo, hi, step(vec3(t), fr));
+    vec3 m = lv - 1.0;
+    return floor(c * m + 0.5) / m;
 }
 // depth: p2.x 1, p3's levels a channel; else the nearest of its colours, matched by p2.y
 vec3 mfDepth(vec3 c, vec4 p2, vec4 p3, float at, float n) {
@@ -226,7 +225,7 @@ vec3 mfApply(vec3 c, vec2 uv) {
                 // edges: the dither eased where the toned cells step
                 float k = mfP2[i].z;
                 if (mfP6[i].x > 0.0) k *= 1.0 - clamp(mfP6[i].x, 0.0, 1.0) * mfEdge(cell, w, e, i, px);
-                now = mfDitherCell(now, mfP2[i], mfP3[i], mfP4[i].x, mfPalAt[i], mfPalN[i], 0.5 - (th - 0.5) * k);
+                now = mfDitherCell(now, mfP2[i], mfP3[i], mfP6[i], mfP4[i].x, mfPalAt[i], mfPalN[i], (th - 0.5) * k);
             }
         } else {
             now = mfPixel(f, c, mfP2[i], mfP3[i], mfPalAt[i], mfPalN[i], px);

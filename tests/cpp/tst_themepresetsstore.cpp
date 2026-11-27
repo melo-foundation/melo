@@ -150,6 +150,47 @@ private slots:
         QVERIFY2(clamped.isEmpty(), qPrintable(id + " " + mode + ": washed to " + end.name() + " under Paper " + paper + ": " + clamped.join(", ")));
     }
 
+    // Concrete's chrome follows its swatches: Ink or Paper set to a strong red, light and dark, moves
+    // the title bar, its keys and words, the toast, the tooltip and the frame, and none of them is
+    // left at pure black or white
+    void concreteChromeFollowsSwatches_data() {
+        QTest::addColumn<QString>("id");
+        QTest::addColumn<QString>("mode");
+        QTest::addColumn<QString>("tint");
+        for (const char* t : {"concrete", "concrete-raw"})
+            for (const char* m : {"light", "dark"})
+                for (const char* k : {"ink", "ground", "title"})
+                    QTest::newRow(qPrintable(QString("%1 %2 %3").arg(t, m, k))) << QString(t) << QString(m) << QString(k);
+    }
+    void concreteChromeFollowsSwatches() {
+        QFETCH(QString, id);
+        QFETCH(QString, mode);
+        QFETCH(QString, tint);
+        store_->setActive(id);
+        store_->setColourMode(mode);
+        store_->pickColour(mode, mode);
+        const QVariantMap before = store_->palette();
+        store_->pickCustomColours(mode);
+        store_->setTint(tint, QStringLiteral("#e01010"));
+        const QVariantMap after = store_->palette();
+        const auto colourOf = [](const QVariant& v) {
+            return QColor(v.typeId() == QMetaType::QVariantMap ? v.toMap().value("colour").toString() : v.toString()); };
+        // the chrome the swatch reaches: in light Ink draws the bands and Paper their words, in dark
+        // Paper the bands and Ink their words; toast, tooltip and frame are Ink in both
+        // the bands follow the Title bar swatch; Ink or Paper, the other, draws their words
+        const QStringList bands{"title", "titleButton", "closeFace"};
+        QStringList roles;
+        if (tint == QLatin1String("title")) roles = bands;
+        else if ((mode == QLatin1String("light")) != (tint == QLatin1String("ink"))) roles = QStringList{"titleGlyph", "close"};
+        if (tint == QLatin1String("ink")) roles << "toast" << "tooltip" << "windowBorder";
+        QStringList still;
+        for (const QString& k : roles) {
+            const QColor b = colourOf(before.value(k)), a = colourOf(after.value(k));
+            if (a == b || a == QColor(Qt::black) || a == QColor(Qt::white)) still << k + " " + a.name();
+        }
+        QVERIFY2(still.isEmpty(), qPrintable(id + " " + mode + ", " + tint + " red: " + still.join(", ")));
+    }
+
     // Raw's and Raw/Concrete's danger and close-key reds stay their own whatever Ink is set to
     void brutalistRedsIgnoreInk_data() {
         QTest::addColumn<QString>("id");

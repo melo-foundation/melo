@@ -63,5 +63,22 @@ Item {
             compare(g.map(x => x.objectName), ["glass:opaque", "glass:frosted"])
             verify(g[1].active)
         }
+        // headerGrid with framed toggles: the segments are ruled cells, each sharing its neighbour's
+        // rule and as tall as a button; unset, they stand apart
+        function test_ruled_cells_share_their_rules() {
+            const was = { g: Theme.ts.headerGrid, t: Theme.ts.toggles }
+            Theme.ts.toggles = "button"; Theme.tsChanged(); wait(30)
+            waitForPolish(s)
+            compare(segs()[1].x - (segs()[0].x + segs()[0].width), Theme.gap(2))
+            Theme.ts.headerGrid = true; Theme.tsChanged(); wait(30)
+            waitForPolish(s)
+            const g = segs()
+            verify(Theme.gridRule > 0)
+            for (let i = 1; i < g.length; ++i) fuzzyCompare(g[i].x, g[i - 1].x + g[i - 1].width - Theme.gridRule, 0.001)
+            for (const x of g) compare(x.height, Theme.btnH)
+            if (was.g === undefined) delete Theme.ts.headerGrid; else Theme.ts.headerGrid = was.g
+            if (was.t === undefined) delete Theme.ts.toggles; else Theme.ts.toggles = was.t
+            Theme.tsChanged(); wait(30)
+        }
     }
 }

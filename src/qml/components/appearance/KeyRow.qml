@@ -102,7 +102,9 @@ ARow {
     }
     label: String(spec.l || kr.key)
     // `fixed`: a px row shown while its select says Fixed
+    // `when`: a Type row for a style ("step") or for Labels and Content ("role")
     visible: (!kr.extra || Bg.extraShown(kr.extra, kr.settings.background || {}))
+             && (spec.when === undefined || (spec.when === "role") === E.isTypeRole(kr.typeStep))
              && (spec.fixed !== true || typeof kr.cur === "number")
     error: kr.kind === "font" && Theme.fontMissing
            ? "Font \"" + Theme.fontRequested + "\" is not installed. Pick another or install it." : ""
@@ -148,6 +150,8 @@ ARow {
         const opts = kr.sp.options || []
         if (v !== null && typeof v === "object" && typeof v.length === "number" && kr.sp.custom) return String(kr.sp.custom)
         if (typeof v === "number" && kr.sp.fixedLabel) return String(kr.sp.fixedLabel)
+        // unset: the row's `def` where its options have no "" of their own
+        if ((v === undefined || v === null || v === "") && kr.sp.def !== undefined && !opts.some(o => o.value === "")) v = kr.sp.def
         if (v === undefined || v === null) v = ""
         for (const o of opts) if (String(o.value) === String(v)) return o.label
         return v === undefined || v === null ? "" : String(v)

@@ -777,6 +777,7 @@ Item {
         // its halo, and its source if it adapts), the others at a lower
         // opacity than the title to keep the hierarchy.
         ScrollText {
+            font.capitalization: Theme.contentCaps
             id: meta
             readonly property string themeScope: "np.details"
             readonly property string themeLabel: "Track details"
@@ -908,6 +909,19 @@ Item {
         opacity: s.late * s.leaving
         visible: opacity > 0.01 && width > 150 && height > 80
 
+        // npText "plate": the column's words on a solid plate, down to the end of what it shows
+        Surface {
+            objectName: "npColumnPlate"
+            readonly property string themeScope: "np.columnPlate"
+            readonly property string themeLabel: "Column plate"
+            visible: Theme.npPlates
+            x: -Theme.npPlatePad
+            y: -Theme.npPlatePad
+            width: parent.width + 2 * Theme.npPlatePad
+            height: sideBody.y + (s.np.tab === 1 ? sideBody.height : Math.min(infoCol.implicitHeight, sideBody.height))
+                    + 2 * Theme.npPlatePad
+            role: "window"
+        }
         NpToggle { id: sideToggle; np: s.np }
         SelectTab {
             id: sideVideo
@@ -923,7 +937,7 @@ Item {
             fontSize: 11
             weight: Theme.weightMedium
             width: implicitWidth
-            opacity: s.np.showVideo && !PlayerState.hasVideo && !PlayerState.videoPending && !PlayerState.loading ? 0.45 : 1
+            textOpacity: s.np.showVideo && !PlayerState.hasVideo && !PlayerState.videoPending && !PlayerState.loading ? 0.45 : 1
             visible: PlayerState.videoSupported
             MouseArea {
                 id: sideVideoMa
@@ -933,6 +947,7 @@ Item {
             }
         }
         Item {
+            id: sideBody
             y: sideToggle.height + 20
             width: parent.width
             height: parent.height - y
@@ -966,6 +981,7 @@ Item {
                         }
                     }
                     InkText {
+                        font.capitalization: Theme.contentCaps
                         readonly property string themeScope: "np.description"
                         readonly property string themeLabel: "Description"
                         width: parent.width
@@ -1023,13 +1039,13 @@ Item {
         visible: opacity > 0.01
     }
 
-    // npText "plate": the narrow layout's toggles on a solid plate
+    // npText "plate": keys drawn as bare words (no face of their own) on a solid plate
     Surface {
         objectName: "npTogglePlate"
         readonly property string themeScope: "np.togglePlate"
         readonly property string themeLabel: "Toggles plate"
-        visible: Theme.npPlates && (wordsBtn.visible || videoBtn.visible)
-        opacity: wordsBtn.visible ? wordsBtn.opacity : videoBtn.opacity
+        visible: Theme.npPlates && (wordsBtn.visible || videoBtn.visible) && !wordsBtn.ringed
+        opacity: s.atEnds * (1 - s.videoClear)
         readonly property Item first: wordsBtn.visible ? wordsBtn : videoBtn
         readonly property Item last: videoBtn.visible ? videoBtn : wordsBtn
         x: first.x - Theme.npPlatePad
@@ -1055,7 +1071,9 @@ Item {
         fontSize: 11
         weight: Theme.weightMedium
         width: implicitWidth
-        opacity: s.atEnds * (s.np.noLyrics ? 0.45 : 1) * (1 - s.videoClear)
+        // greyed: the key stays solid, its words dim
+        opacity: s.atEnds * (1 - s.videoClear)
+        textOpacity: s.np.noLyrics ? 0.45 : 1
         visible: opacity > 0.01 && s.np.vid.length > 0
         MouseArea {
             id: wordsMa
@@ -1080,7 +1098,8 @@ Item {
         fontSize: 11
         weight: Theme.weightMedium
         width: implicitWidth
-        opacity: s.atEnds * (s.np.showVideo && !PlayerState.hasVideo && !PlayerState.videoPending && !PlayerState.loading ? 0.45 : 1) * (1 - s.videoClear)
+        opacity: s.atEnds * (1 - s.videoClear)
+        textOpacity: s.np.showVideo && !PlayerState.hasVideo && !PlayerState.videoPending && !PlayerState.loading ? 0.45 : 1
         visible: opacity > 0.01 && s.np.vid.length > 0 && PlayerState.videoSupported
         MouseArea {
             id: videoMa
@@ -1090,14 +1109,86 @@ Item {
         }
     }
 
+    // npText "plate": the arrow on a solid plate, a key cell square (the keys' 30 px), the
+    // glyph's ink centred on it to the device pixel
+    // a position here on the window's device pixels (the page may start between two)
+    property point sceneAt: Qt.point(0, 0)
+    Connections {
+        target: Theme.npPlates && morePlate.visible && typeof FrameClock !== "undefined" ? FrameClock : null
+        function onSyncing() {
+            const q = s.mapToItem(null, 0, 0)
+            if (q.x !== s.sceneAt.x || q.y !== s.sceneAt.y) s.sceneAt = q
+        }
+    }
+    function devicePx(v, o) { const d = Screen.devicePixelRatio; return Math.round((v + o) * d) / d - o }
+    Surface {
+        id: morePlate
+        objectName: "npMorePlate"
+        readonly property string themeScope: "np.morePlate"
+        readonly property string themeLabel: "Arrow plate"
+        visible: Theme.npPlates && s.moreShown > 0.044
+        opacity: s.moreShown
+        width: 30
+        height: 30
+        x: s.devicePx(s.width - 18 - width, s.sceneAt.x)
+        y: s.devicePx((s.height - height) / 2, s.sceneAt.y)
+        role: "window"
+    }
+    // where the glyph's ink sits from its pen origin. The font's metrics put a guillemet's foot on
+    // the baseline, 2 px low; an outline's bounds are exact in size but start at their own top,
+    // so the height above the baseline is read off an underscore's depth below it
+    component InkOutline: Shape {
+        property string t
+        visible: false
+        ShapePath { fillColor: "black"; strokeColor: "transparent"; PathText { text: Theme.npPlates ? t : ""; font: more.font } }
+    }
+    InkOutline { id: inkCap; t: "H" }
+    InkOutline { id: inkCapUnder; t: "H_" }
+    InkOutline { id: inkMoreUnder; t: more.text + "_" }
+    InkOutline { id: inkMore; t: more.text }
+    QtObject {
+        id: moreInk
+        readonly property real top: inkMoreUnder.boundingRect.height - (inkCapUnder.boundingRect.height - inkCap.boundingRect.height)
+        readonly property real cx: inkMore.boundingRect.x + inkMore.boundingRect.width / 2
+        readonly property real cy: inkMore.boundingRect.height / 2 - top
+    }
+    readonly property real moreShown: (1 - s.p) * (1 - s.q) * (1 - s.videoClear)
+    // on a plate the arrow is a key: its outline in the ink the toggles' words take, grey-scale
+    // antialiased (a Text's subpixel edges fringe on the plate), its ink's centre on the plate's
+    readonly property string moreKeyInk: {
+        const st = Theme.toggles === "segment" ? "pill" : Theme.toggles
+        return st === "bracket" ? "link" : st === "pill" ? "textOnButton" : Theme.btnInk("textDim", st === "button")
+    }
+    Shape {
+        objectName: "npMoreArrow"
+        readonly property string themeScope: "np.more"
+        readonly property string themeLabel: "Classic page arrow"
+        visible: morePlate.visible
+        opacity: s.moreShown
+        preferredRendererType: Shape.CurveRenderer
+        ShapePath {
+            fillColor: Theme.inkColour(s.moreKeyInk)
+            strokeColor: "transparent"
+            fillRule: ShapePath.WindingFill
+            PathText {
+                x: morePlate.x + morePlate.width / 2 - moreInk.cx
+                // a PathText's ink starts at its y, whatever the docs say of the baseline
+                y: morePlate.y + (morePlate.height - inkMore.boundingRect.height) / 2
+                text: Theme.npPlates ? more.text : ""
+                font: more.font
+            }
+        }
+    }
     InkText {   // the poster does not look like it goes anywhere; it hides with the words
+        id: more
         readonly property string themeScope: "np.more"
         readonly property string themeLabel: "Classic page arrow"
         anchors.right: parent.right
         anchors.rightMargin: 26
         anchors.verticalCenter: parent.verticalCenter
-        opacity: (1 - s.p) * 0.45 * (1 - s.q) * (1 - s.videoClear)
-        visible: opacity > 0.02
+        opacity: s.moreShown * 0.45
+        // on a plate the arrow is the outline below
+        visible: !Theme.npPlates && opacity > 0.02
         text: "‹"
         ink: "textOverArt"
         font { pixelSize: Theme.fs(30); family: Theme.fontFamily; weight: Theme.weightBase }

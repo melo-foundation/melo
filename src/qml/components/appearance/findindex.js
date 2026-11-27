@@ -27,7 +27,8 @@ function keyWords(k, row) {
     if (/[Gg]lyph|Buttons$|icon/.test(k)) w.push(WORDS.glyph)
     if (/^title/.test(k)) w.push(WORDS.title)
     if (/Height$|Size$|Width$|Scale$/.test(k)) w.push(WORDS.size)
-    if (row.kind === "inset") w.push(WORDS.inset)
+    if (row.kind === "inset" || /Inset$/.test(k)) w.push(WORDS.inset)
+    if (/^badge/.test(k)) w.push("badge duration length time")
     if (row.kind === "word") w.push(WORDS.words)
     return w.join(" ")
 }
@@ -149,7 +150,7 @@ function rows(m) {
         var elt = E.ELEMENTS[e], krs = elt.keys || []
         for (var j = 0; j < krs.length; ++j) {
             var row = krs[j]
-            if (row.k === "typeRamp") continue
+            if (row.k === "typeRamp" || row.when) continue
             var target = row.kind === "inset" ? "key:insets." + row.sub
                        : row.path && (row.k === "radii" || row.k === "motion") ? "key:" + row.k + "." + row.path[0] : "key:" + row.k
             var go = row.kind === "layout" ? { kind: "panel", panel: "layout" }
@@ -162,8 +163,13 @@ function rows(m) {
     for (var s = 0; s < E.typeSteps.length; ++s) {
         var st = E.typeSteps[s], owner = "theme"
         for (var o in E.TYPE_STEP_OF) if (E.TYPE_STEP_OF[o] === st.value) owner = o
-        out.push(entry("key:typeRamp." + st.value, st.label + " type · " + E.labelOf(owner), "", "typeRamp " + st.value + " " + WORDS.font,
+        out.push(entry("key:typeRamp." + st.value, st.label + " type · " + E.labelOf(owner), "", "typeRamp " + st.value + " " + WORDS.font
+                       + (E.isTypeRole(st.value) ? " textCase case capitals uppercase" : ""),
                        "key:typeRamp." + st.value, { kind: "element", element: owner, step: st.value, reveal: "key:typeRamp" }))
+        // Labels and Content are where textCase is edited
+        if (E.isTypeRole(st.value))
+            out.push(entry("key:textCase:" + st.value, st.label + " case · " + E.labelOf(owner), "", "textCase case capitals uppercase " + st.value,
+                           "key:textCase", { kind: "element", element: owner, step: st.value, reveal: "key:typeRamp" }))
     }
     // the window's own rows, the Theme panel's, the Layout panel's slots and the Glyphs panel
     var more = [

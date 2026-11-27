@@ -359,40 +359,6 @@ RGB paletteAt(const Layer& l, const PaletteMap& pm, RGB c, int x, int y) {
 float ditherThreshold(int pattern, int cx, int cy) {
     return pattern == 2 ? dots4(cx, cy) : pattern == 1 ? ign(cx, cy) : pattern >= 3 ? blueNoise(cx, cy) : bayer8(cx, cy);
 }
-// one channel's light, for the threshold's fraction: linear (gamma 1) or as stored
-float lightOf(float v, bool linear) { return linear ? toLinear(v) : v; }
-// Dither one cell's colour, already lifted, against threshold t: to n levels a channel, or
-// between the two nearest of the chosen colours by how far along from one to the other it sits
-RGB ditherCell(const Layer& l, const PaletteMap* pm, RGB c, float t) {
-    const bool linear = l.p3.x() > 0.5f;
-    if (l.p3.w() > 0.5f && pm && pm->n > 0) {
-        int a, b;
-        pm->nearest2(clamp01(c.r), clamp01(c.g), clamp01(c.b), a, b);
-        const float* pa = pm->rgb[a]; const float* pb = pm->rgb[b];
-        float num = 0, den = 0;
-        const float cv[3] = {c.r, c.g, c.b};
-        if (pm->match == 0) {   // lightness alone: how far along in luminance
-            const float la = 0.3f * lightOf(pa[0], linear) + 0.59f * lightOf(pa[1], linear) + 0.11f * lightOf(pa[2], linear);
-            const float d = 0.3f * lightOf(pb[0], linear) + 0.59f * lightOf(pb[1], linear) + 0.11f * lightOf(pb[2], linear) - la;
-            num = (0.3f * lightOf(cv[0], linear) + 0.59f * lightOf(cv[1], linear) + 0.11f * lightOf(cv[2], linear) - la) * d;
-            den = d * d;
-        } else
-            for (int k = 0; k < 3; ++k) {
-                const float va = lightOf(pa[k], linear), d = lightOf(pb[k], linear) - va;
-                num += (lightOf(cv[k], linear) - va) * d; den += d * d;
-            }
-        const float f = den > 1e-9f ? std::clamp(num / den, 0.0f, 1.0f) : 0.0f;
-        const float* q = f > t ? pb : pa;
-        return {q[0], q[1], q[2]};
-    }
-    const float n = std::max(l.p2.y(), 2.0f) - 1.0f;
-    auto ch = [&](float v) {
-        const float lo = std::min(std::floor(v * n), n - 1.0f) / n, hi = lo + 1.0f / n;
-        const float fr = (lightOf(v, linear) - lightOf(lo, linear)) / (lightOf(hi, linear) - lightOf(lo, linear));
-        return fr >= t ? hi : lo;
-    };
-    return {ch(clamp01(c.r)), ch(clamp01(c.g)), ch(clamp01(c.b))};
-}
 // the nearest of the colour set: n levels a channel, or the chosen colours
 RGB nearestOfSet(const Layer& l, const PaletteMap* pm, RGB c) {
     if (l.p3.w() > 0.5f && pm && pm->n > 0) {
@@ -402,6 +368,24 @@ RGB nearestOfSet(const Layer& l, const PaletteMap* pm, RGB c) {
     if (l.p6.y() > 0.5f) return {toLevel(c.r, l.p6.y()), toLevel(c.g, l.p6.z()), toLevel(c.b, l.p6.w())};
     const float n = l.p2.y();
     return {toLevel(c.r, n), toLevel(c.g, n), toLevel(c.b, n)};
+}
+constexpr float kBiasReach = 31.5f / 64.0f;
+// Ordered dither as TIP's "Nearest (bias)": the threshold's offset (bias, -0.5..0.5 times the
+// strength) over the set's count is added to the colour as stored, and the nearest of the set
+// taken. A colour on one of the set, or near it, stays that colour: flat ground stays flat, and
+// only a tone between two of the set breaks into both.
+RGB ditherCell(const Layer& l, const PaletteMap* pm, RGB c, float bias) {
+    const bool chosen = l.p3.w() > 0.5f && pm && pm->n > 0;
+    // the offset reaches no further than Bayer 8's own, TIP's: 31.5/64 either way, so a colour a
+    // hair past a quarter step from a level stays it under blue noise's extremes too
+    const float b = std::clamp(bias, -kBiasReach * l.p2.z(), kBiasReach * l.p2.z());
+    // over the set's count: the colours, or the levels a channel (a depth's over it in p6.yzw)
+    const bool fed = l.p6.y() > 0.5f;
+    const float n = std::max(l.p2.y(), 2.0f);
+    const float nr = chosen ? float(pm->n) : fed ? l.p6.y() : n, ng = chosen ? float(pm->n) : fed ? l.p6.z() : n,
+                nb = chosen ? float(pm->n) : fed ? l.p6.w() : n;
+    auto push = [&](float v, float k) { return clamp01(clamp01(v) + b / k); };
+    return nearestOfSet(l, pm, {push(c.r, nr), push(c.g, ng), push(c.b, nb)});
 }
 
 // How much of an edge each cell sits on, 0..1: the strongest channel's Sobel step over its eight
@@ -476,6 +460,10 @@ void cells(const Layer& l, const PaletteMap* pm, std::vector<RGB>& px, int w, in
             black = lum[lo];
             std::nth_element(lum.begin(), lum.begin() + hi, lum.end());
             white = lum[hi];
+            // a picture of near one tone is left as it is: the stretch fades in from a range of
+            // 0.04 to full at 0.15, so a flat or one-colour picture is never blown up into texture
+            const float w = std::clamp((white - black - 0.04f) / 0.11f, 0.0f, 1.0f);
+            black *= w; white = 1.0f - (1.0f - white) * w;
         }
         const float span = std::max(white - black, 1e-3f), mid = l.p4.z() > 0.0f ? 1.0f / l.p4.z() : 1.0f;
         const float lift = l.p4.y(), k = l.p3.z() > 0.0f ? l.p3.z() : 1.0f;
@@ -532,8 +520,7 @@ void cells(const Layer& l, const PaletteMap* pm, std::vector<RGB>& px, int w, in
                 for (int cx = 0; cx < gw; ++cx) {
                     const size_t at = size_t(cy) * gw + cx;
                     const float k = l.p2.z() * (ease.empty() ? 1.0f : ease[at]);
-                    const float t = 0.5f - (ditherThreshold(pattern, cx, cy) - 0.5f) * k;
-                    grid[at] = ditherCell(l, pm, grid[at], t);
+                    grid[at] = ditherCell(l, pm, grid[at], (ditherThreshold(pattern, cx, cy) - 0.5f) * k);
                 }
         }
     }

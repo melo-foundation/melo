@@ -50,7 +50,7 @@ InkText {
     }
     // the letters as drawn: the step's case applied here, as each letter's own Text takes none
     readonly property var glyphs: {
-        const c = step.length ? Theme.step(step).caps : Font.MixedCase  // the step's, as the font's own moves with the size
+        const c = step.length ? Theme.step(step).caps : Theme.labelCaps  // the step's, as the font's own moves with the size
         const s = c === Font.AllUppercase ? text.toUpperCase() : c === Font.AllLowercase ? text.toLowerCase() : text
         return lettered ? Array.from(s) : []
     }
@@ -75,27 +75,32 @@ InkText {
     readonly property real fitPx: Math.max(8, Math.floor(Math.min(wantPx, roomPx)))
     // fitted: the size whose H is a whole number of device px, so its top meets the rule on a pixel
     // edge as the baseline does (at a whole px size it fell 0.4 device px short, a half-shaded row);
-    // with capFit, H is capFit itself unless the room is shorter
+    // with capFit, H is the whole device px inside it (rounded up, the baseline went under the rule below) unless the room is shorter
     // the box's inside in device px: the capitals' height
     readonly property int boxDev: !caps || capRatio <= 0 ? 0
-        : Math.max(1, Math.min(capFit > 0 ? Math.round(capFit * dpr) : Math.floor(Math.min(wantPx, roomPx) * capRatio * dpr),
+        : Math.max(1, Math.min(capFit > 0 ? Math.floor(capFit * dpr + 0.01) : Math.floor(Math.min(wantPx, roomPx) * capRatio * dpr),
                                Math.floor(Math.max(8, roomPx) * capRatio * dpr) - 2 * overscan))
     // device px the letters run past the box at the top and at the bottom, under its rules
     readonly property int overscan: caps && lettered ? 1 : 0
     readonly property real sizePx: boxDev <= 0 ? rampPx : (boxDev + 2 * overscan) / (capRatio * dpr)
     // each letter's pen x: its ink `gap` from the ink before it, the first's from this item's left
-    // each ink's left edge on a device px, so a stem's left side is one crisp column
+    // each ink's left edge on a device px, so a stem's left side is one crisp column; rounded down,
+    // so letters that touch overlap the pixel the one before only part covers (rounded, a hairline)
     readonly property var pens: {
         const s = sizePx, out = []
         let ink = 0
         for (let i = 0; i < inks.length; ++i) {
-            const left = Math.round((ink + gap) * dpr) / dpr
+            const left = Math.floor((ink + gap) * dpr + 0.001) / dpr
             out.push(left - inks[i].l * s)
             ink = left + (inks[i].r - inks[i].l) * s
         }
         return out
     }
     readonly property real lettersW: !inks.length ? 0 : pens[pens.length - 1] + inks[inks.length - 1].r * sizePx
+    // the first ink's distance from this item's left: the gap set before it, or the first capital's
+    // own side bearing (for textAxis)
+    readonly property real inkLead: lettered ? Math.round(gap * dpr) / dpr
+        : fm.ascent > 0 && text.length ? fm.tightBoundingRect(text.charAt(0).toUpperCase()).x / 10000 * sizePx : 0
     // the letters, clipped to the box: the cap tops and the baseline a device px past its edges
     Item {
         id: lettersBox
@@ -109,14 +114,18 @@ InkText {
                 required property int index
                 objectName: "titleLetter"
                 readonly property real pen: tw.pens[index] ?? 0
-                renderType: Text.NativeRendering
+                // curves, not the native rasteriser: native text takes the system's subpixel order and
+                // fringes a stem in colour
+                renderType: Text.CurveRendering
                 ink: tw.ink
                 text: modelData
                 x: pen
                 y: (tw.caps ? tw.capH + tw.overscan / tw.dpr : tw.baselineOffset - lettersBox.y) - baselineOffset
                 // unhinted, as the cap measure is: a hinted H snaps to whole pixels, a few short of
-                // the box at heading sizes and the cap tops cut under the rule (MELO at 1.9 and in tiles)
-                font { pointSize: tw.sizePx / tw.pxPerPt; weight: tw.faceWeight; family: tw.face; hintingPreference: Font.PreferNoHinting }
+                // the box at heading sizes and the cap tops cut under the rule (MELO at 1.9 and in tiles);
+                // the glyphs carry the case already
+                font { pointSize: tw.sizePx / tw.pxPerPt; weight: tw.faceWeight; family: tw.face; hintingPreference: Font.PreferNoHinting
+                       capitalization: Font.MixedCase }
             }
         }
     }

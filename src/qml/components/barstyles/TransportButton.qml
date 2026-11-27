@@ -67,7 +67,8 @@ Item {
     // no hover, no press face and no sink: a button that reacts promises a
     // click that does nothing.
     readonly property bool hovered: enabled_ && bma.containsMouse
-    readonly property bool held: enabled_ && bma.pressed
+    // held only while the pointer is on it, as a native button
+    readonly property bool held: enabled_ && bma.pressed && bma.containsMouse
     Surface {
         anchors.fill: parent
         radius: Math.min(width, height) / 2

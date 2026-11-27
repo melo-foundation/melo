@@ -66,6 +66,7 @@ Column {
                 font { pixelSize: Theme.fs(root.labelSize); family: Theme.fontFamily; weight: Theme.weightBase }
             }
             InkText {
+                font.capitalization: Theme.contentCaps
                 anchors.right: parent.right
                 anchors.verticalCenter: parent.verticalCenter
                 width: parent.width * 0.7

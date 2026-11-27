@@ -381,7 +381,7 @@ Flickable {
                             id: partMore
                             objectName: "partMenu" + pr.modelData.l
                             width: Theme.ctl(22); height: Theme.sp(22); pad: 0
-                            label: "▾"; fontSize: 10
+                            label: "⋯"; fontSize: 12
                             onClicked: lp.partMenu(partMore, pr.modelData, pr.v)
                         }
                     }

@@ -5,6 +5,9 @@
 #include <QSGRendererInterface>
 #include <QSGTexture>
 #include "BlueNoise64.h"
+#include <QFile>
+#include <QHash>
+#include <QVarLengthArray>
 #include <rhi/qrhi.h>
 #include <rhi/qshader.h>
 #include <algorithm>

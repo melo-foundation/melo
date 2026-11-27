@@ -15,6 +15,8 @@ Item {
         property int glassed: 0
         function applyGlass() { ++glassed }
     }
+    // a source's own picker for Colour from's swatch
+    ColorPicker { id: keyPicker; single: true; function applyGlass() {} }
     TestCase {
         name: "ColorPicker"
         when: windowShown
@@ -84,11 +86,11 @@ Item {
             verify(tl.x >= -0.5 && tl.y >= -0.5 && br.x <= h.width + 0.5 && br.y <= h.height + 0.5,
                    item.objectName + " outside " + h.width + "x" + h.height + ": " + tl + " .. " + br)
         }
-        // Nothing scrolls at these sizes: the pane may (it is how the window keeps one size
-        // while its content changes), but here everything fits without it
+        // Nothing scrolls at these sizes: the pane and the Filter window's colour column may (it is
+        // how the window keeps one size while its content changes), but here everything fits without it
         function noScroll(item) {
-            if (item.objectName === "pickerPaneScroll")
-                verify(!item.interactive, "the pane fits: " + item.contentHeight + " in " + item.height)
+            if (item.objectName === "pickerPaneScroll" || item.objectName === "pickerFilterColour")
+                verify(!item.interactive, item.objectName + " fits: " + item.contentHeight + " in " + item.height)
             else verify(item.contentY === undefined, "no scrolling container in the picker")
             for (const child of item.children) noScroll(child)
         }
@@ -314,6 +316,79 @@ Item {
             verify(committed.colour === undefined || Theme.isFilter(Theme.sourceOf(committed)), "still a filter")
             compare(committed.kind, undefined, "the end's role is not the layer's")
         }
+        // the Filter window is two columns: the stack and its picture on the left, the selected
+        // filter's options on the right; a colour being edited takes the picture's place, and the
+        // window keeps its size through every filter
+        function test_the_filter_window_is_two_columns() {
+            picker.open({ layers: [{ source: "tint" }] }, ({ filters: true, commit: v => committed = v }))
+            wait(30)
+            const left = part("pickerLayers"), opts = part("pickerFilterOptions"), shown = part("pickerFilterPreview")
+            const within = (item, box) => { for (let p = item; p; p = p.parent) if (p === box) return true; return false }
+            verify(shown && within(shown, left), "the picture sits under the stack")
+            const lx = left.mapToItem(null, 0, 0).x, ox = opts.mapToItem(null, 0, 0).x
+            verify(ox >= lx + left.width, "the options are to its right")
+            verify(shown.height > Theme.sp(120), "a picture worth looking at: " + shown.height)
+            const w = picker.width, h = picker.height
+            mouseClick(findChild(opts, "tintEnd_dark"))
+            tryVerify(() => part("saturationValue") !== null && within(part("saturationValue"), left))
+            verify(!shown.visible, "the wheel takes the picture's place")
+            for (const k of ["palette", "posterize", "dither", "grey", "tint"]) {
+                picker.sourceMode = k
+                wait(20)
+                compare(picker.width, w, k + " keeps the width")
+                compare(picker.height, h, k + " keeps the height")
+            }
+            picker.reject()
+        }
+        // Every filter's content fits the window it opens: each kind with every option it can show,
+        // at the type and control scales a theme allows, at one height for them all
+        function test_every_filter_fits_the_window_data() {
+            return [{ tag: "plain" }, { tag: "large-font", fontScale: 1.3 }, { tag: "large-controls", controlScale: 1.4 },
+                    { tag: "large-ui", scale: 1.25 }]
+        }
+        function test_every_filter_fits_the_window(data) {
+            // the size it opens at, not one an earlier test dragged it to
+            if (typeof Settings !== "undefined") Settings.uiSet("colourPickerSize", null)
+            Theme.ts.uiScale = data.scale || 1; Theme.ts.fontScale = data.fontScale || 1; Theme.ts.controlScale = data.controlScale || 1
+            Theme.tsChanged()
+            const states = []
+            for (const k of Theme.filterNames) states.push({ source: k })
+            states.push({ source: "dither", params: { set: 1, pattern: 4, auto: 0, levels: 8 } })
+            states.push({ source: "dither", params: { set: 1, pattern: 3, auto: 0, levels: 8 } })
+            states.push({ source: "posterize", params: { style: 3, count: 16 } })
+            states.push({ source: "palette", params: { count: 16, dither: 1 } })
+            let height = -1
+            for (const st of states) {
+                picker.open({ layers: [st] }, ({ filters: true, commit: v => committed = v }))
+                wait(40)
+                const tag = st.source + " " + JSON.stringify(st.params || {})
+                if (height < 0) height = picker.height
+                // the body follows the window a resize event later; the offscreen platform keeps the
+                // last geometry of a hidden window it is shown again at the same size, so nudge it
+                if (Math.abs(host().height - (picker.height - picker.chromeHeight)) >= 2) { picker.height += 1; wait(20); picker.height -= 1 }
+                tryVerify(() => Math.abs(host().height - (picker.height - picker.chromeHeight)) < 2, 2000,
+                          tag + ": the body takes the window's height")
+                compare(picker.height, height, tag + ": one height for every filter")
+                // a screen too short for it caps the window, and then the options scroll
+                if (picker.height + 0.5 < picker.filterWindowNeeds) {
+                    verify(Screen.desktopAvailableHeight > 0 && picker.height >= Screen.desktopAvailableHeight - Theme.gap(24) - 1,
+                           tag + ": shorter than it needs only on a short screen")
+                    continue
+                }
+                const pane = part("pickerPaneScroll")
+                verify(pane.contentHeight <= pane.height + 0.5, tag + ": " + pane.contentHeight + " in " + pane.height)
+                verify(!pane.interactive, tag + " does not scroll")
+            }
+            // and a colour on the wheel, in the left column
+            picker.open({ layers: [{ source: "tint" }] }, ({ filters: true, commit: v => committed = v }))
+            wait(40)
+            picker.editEnd({ name: "dark", fallback: "text" })
+            wait(40)
+            const colourCol = part("pickerFilterColour")
+            verify(colourCol && colourCol.visible)
+            verify(colourCol.contentHeight <= colourCol.height + 0.5, "the colour controls: " + colourCol.contentHeight + " in " + colourCol.height)
+            compare(picker.height, height, "the wheel changes nothing about the window")
+        }
         // a palette's colours: the same, one swatch at a time
         function test_a_palettes_colours_are_edited_in_the_window() {
             picker.open({ layers: [{ source: "palette", params: { count: 3 } }] },
@@ -340,13 +415,87 @@ Item {
             picker.followRole("accent")
             tryCompare(mid, "color", Theme.roleColour("accent"))
             mouseClick(part("pickerAccept"))
-            compare(committed.params.pal.length, 2)
-            compare(committed.params.pal[0], null, "the first stays on the ramp")
+            // the first edit stores the ramp it showed as real picks, so none follows another
+            const shown = Theme.paletteColours({ count: 3 }, true)
+            compare(committed.params.palv, 2)
+            compare(committed.params.pal.length, 3)
+            compare(committed.params.pal[0], shown[0].toString(), "the first keeps its colour, now a pick")
             compare(committed.params.pal[1], "accent")
+            compare(committed.params.pal[2], shown[2].toString())
             // the code carries them
             const back = Theme.codeToEntry(Theme.entryToCode(committed))
             compare(back.params.pal[1], "accent")
             compare(back.params.count, 3)
+        }
+        // picked colours are the set: three picks far apart in six slots give those three and no
+        // colours between them; the swatch row keeps the three unpicked slots, empty, to pick
+        function test_picked_colours_are_the_whole_set() {
+            const p = ({ set: 1, levels: 6, match: 1, pal: ["#d62828", "#2a9d8f", "#1d3557"] })
+            compare(Theme.filterColours("dither", p).map(c => c.toString()), ["#d62828", "#2a9d8f", "#1d3557"])
+            const slots = Theme.filterColours("dither", p, true, true)
+            compare(slots.length, 6)
+            verify(slots[3] === null && slots[5] === null, "unpicked slots are empty")
+            compare(Theme.filterColours("palette", ({ count: 5, pal: ["#d62828", null, "#1d3557"] })).length, 2, "a gap is no colour")
+            compare(Theme.filterColours("posterize", ({ style: 3, count: 4, pal: ["#d62828", "#2a9d8f"] })).length, 2)
+            // one pick or none: the even ramp still fills the set
+            compare(Theme.filterColours("dither", ({ set: 1, levels: 4, pal: ["#d62828"] })).length, 4)
+            compare(Theme.filterColours("dither", ({ set: 1, levels: 4 })).length, 4)
+            // and the pictures' code carries the picks alone
+            Theme.ts.mediaFilter = ({ layers: [({ source: "dither", params: p })], on: ["art"] }); Theme.tsChanged()
+            verify(Theme.mediaArtCode.endsWith("@d62828,2a9d8f,1d3557"), Theme.mediaArtCode)
+            delete Theme.ts.mediaFilter; Theme.tsChanged()
+        }
+        // every slot is its own pick: editing the first leaves the rest, the set is the stored
+        // picks, an emptied slot adds nothing, and new slots arrive as picks
+        function test_each_chosen_colour_is_its_own_pick() {
+            picker.open({ layers: [{ source: "dither", params: { set: 1, levels: 5, match: 1, pal: ["#4b85b7"] } }] },
+                        ({ filters: true, commit: v => committed = v }))
+            wait(30)
+            const before = Theme.filterColours("dither", picker.stOwn, true, true).map(c => c.toString())
+            compare(before.length, 5, "an older save draws as it did")
+            picker.editEnd({ name: "pal", index: 0 })
+            picker.followRole("accent")
+            compare(picker.stOwn.palv, 2)
+            compare(picker.stOwn.pal.slice(1), before.slice(1), "picks 2 to 5 are unchanged")
+            picker.editEnd({ name: "pal", index: 0 })
+            picker.followRole("text")
+            compare(picker.stOwn.pal.slice(1), before.slice(1), "and stay so on the next edit")
+            const set = Theme.filterColours("dither", picker.stOwn, true).map(c => c.toString())
+            compare(set, [Theme.tintEndColour("text", "text", true).toString()].concat(before.slice(1)), "the set is the picks")
+            // an emptied slot is empty and adds nothing
+            picker.setPaletteAt(2, undefined)
+            compare(Theme.filterColours("dither", picker.stOwn, true).length, 4)
+            verify(Theme.filterColours("dither", picker.stOwn, true, true)[2] === null)
+            tryVerify(() => { const sw = findChild(part("pickerFilterOptions"), "palColour_2"); return sw && sw.empty })
+            // one pick is one colour
+            compare(Theme.filterColours("dither", ({ set: 1, levels: 5, palv: 2, pal: ["#4b85b7"] })).length, 1)
+            // more slots arrive as picks, the earlier ones untouched
+            const kept = picker.stOwn.pal.slice()
+            picker.setOption("levels", 7)
+            compare(picker.stOwn.pal.slice(0, 5), kept.concat([null, null, null, null, null]).slice(0, 5))
+            verify(typeof picker.stOwn.pal[5] === "string" && typeof picker.stOwn.pal[6] === "string", JSON.stringify(picker.stOwn.pal))
+            // switching chosen on stores what it shows
+            picker.open({ layers: [{ source: "dither", params: { levels: 3 } }] }, ({ filters: true, commit: v => committed = v }))
+            wait(30)
+            picker.setOption("set", 1)
+            compare(picker.stOwn.palv, 2)
+            compare(picker.stOwn.pal, Theme.paletteColours({ count: 3 }, true).map(c => c.toString()))
+            picker.reject()
+        }
+        // a copied code reads back as written: a colour with alpha whose eighth character is a
+        // tag letter, and an option byte between a slider's steps
+        function test_codes_read_back_as_written() {
+            for (const code of ["#a6ccccs168020000k81000335e39786600w1+#a6ccccm210",
+                                "#a6ccccs168020000k81000335e39776600w1", "#336699b3", "#33669912"])
+                compare(Theme.entryToCode(Theme.codeToEntry(code)), code)
+            compare(Theme.codeToEntry("#a6ccccs168020000k81000335e39776600w1").params.sharpness, 46, "a step stays a step")
+            compare(Theme.codeToEntry("#336699b3").blend !== undefined, true, "a colour and a blend, as before")
+            // a colour with alpha copies and pastes whole, alone and in a stack
+            for (const e of ["#ec8502e1", ({ layers: [({ colour: "#ec8502e1" }), ({ colour: "#e9ebed", source: "grey" })] }), ({ colour: "#ec8502e1", blend: "multiply" })]) {
+                const code = Theme.entryToCode(e), back = Theme.codeToEntry(code)
+                compare(Theme.entryToCode(back), code)
+                compare(String(typeof back === "string" ? back : back.colour || back.layers[0].colour), "#ec8502e1", code)
+            }
         }
         // posterize to chosen colours and dither to them share the palette's swatches
         function test_posterize_and_dither_take_chosen_colours() {
@@ -1166,7 +1315,7 @@ Item {
             verify(rail !== pane)
             verify(under(rail, part("pickerLayer_0")), "the stack is in the rail")
             verify(under(part("pickerFooter"), part("pickerLayerTools")), "the layer keys sit in the footer's row")
-            verify(under(rail, part("pickerCost")))
+            verify(under(part("pickerFooter"), part("pickerCost")), "the stack's cost sits on the footer's line")
             for (const n of ["saturationValue", "hueStrip", "alphaStrip", "paletteStops",
                              "pickerFill", "pickerBlends", "pickerMask", "pickerSpace"])
                 verify(under(pane, part(n)), n + " is the layer's")
@@ -1539,6 +1688,59 @@ Item {
             const own = findChild(row, "fromOwn"), pk = findChild(row, "paletteKey")
             verify(own !== null && pk !== null)
             verify(own.x < pk.x || own.y < pk.y)
+        }
+        // Colour from's swatch: on a followed key it opens that key's own picker, and setting it there
+        // sets the key, which this slot (and every other user) keeps following
+        function test_the_swatch_edits_the_key_it_follows() {
+            const got = [], keys = [], writes = [], was = Theme.p.accent
+            Theme.p.accent = "#4a9eff"; Theme.pChanged()
+            picker.open("#112233", keyCtx(got, keys))
+            wait(30)
+            choose("accent")
+            const sw = findChild(picker, "sourceSwatch")
+            verify(sw.visible)
+            verify(sw.editable)
+            compare(sw.color.toString(), "#4a9eff")
+            picker.sourceWrite = (k, c) => { writes.push([k, String(c)]); Theme.p[k] = String(c); Theme.pChanged() }
+            picker.sourcePreview = (k, c) => {}
+            // the test's own single picker: one made at run time builds rows that need melo's backend
+            picker.sourcePicker = keyPicker
+            mouseClick(sw)
+            const sp = picker.sourcePicker
+            verify(sp && sp.visible, "the key's own picker")
+            sp.loadOnWheel(Qt.color("#ff2200")); sp.livePreview()
+            sp.accept()
+            compare(writes.length, 1)
+            compare(writes[0][0], "accent")
+            compare(Theme.colorOf(writes[0][1], "#000000").toString(), "#ff2200")
+            compare(picker.paletteKey, "accent", "the slot still follows the key")
+            compare(picker.current.toString(), "#ff2200")
+            compare(sw.color.toString(), "#ff2200")
+            picker.accept()
+            compare(keys, ["accent"])
+            compare(got, [])
+            picker.sourceWrite = (k, c) => AppearanceDraft.setRole(k, c)
+            picker.sourcePreview = (k, c) => ThemeBackend.previewPaletteColor(k, c)
+            picker.sourcePicker = null
+            Theme.p.accent = was; Theme.pChanged()
+        }
+        // on Own the swatch is the slot's own colour, set by the picker itself: plain
+        function test_the_swatch_on_own_is_plain() {
+            const got = [], keys = []
+            picker.open("#112233", keyCtx(got, keys))
+            wait(30)
+            verify(findChild(picker, "fromOwn").active)
+            const sw = findChild(picker, "sourceSwatch")
+            verify(sw.visible)
+            verify(!sw.editable)
+            compare(sw.color.toString(), "#112233")
+            const before = picker.sourcePicker
+            mouseClick(sw)
+            verify(picker.sourcePicker === before && (!before || !before.visible), "no picker opens on Own")
+            picker.loadOnWheel(Qt.color("#22aa44")); picker.livePreview()
+            compare(sw.color.toString(), "#22aa44")
+            picker.accept()
+            compare(Theme.colorOf(got[0], "#000000").toString(), "#22aa44")
         }
         function test_without_keys_there_is_no_palette_row() {
             picker.open("#112233", ({ commit: v => committed = v }))

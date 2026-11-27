@@ -26,7 +26,7 @@ Item {
         function initTestCase() { Theme.held = true; pBefore = Object.assign({}, Theme.p) }
         function cleanupTestCase() { cleanup(); Theme.held = false }
         function cleanup() {
-            for (const k of ["cardGap", "edgeMerge", "artTone", "pageTitle", "badgePlace", "chipSeparator", "artDark", "artLight",
+            for (const k of ["cardGap", "edgeMerge", "artTone", "pageTitle", "badgePlace", "badgeInset", "headerGrid", "chipSeparator", "artDark", "artLight",
                              "mediaFilter", "mediaFilterArt", "mediaFilterChannels", "mediaFilterVideo", "mediaFilterVisualizer"]) delete Theme.ts[k]
             Theme.tsChanged()
             for (const k in Theme.p) delete Theme.p[k]
@@ -139,6 +139,22 @@ Item {
             set("mediaFilterVideo", { layers: [] })
             compare(Theme.mediaVideoCode, "", "an empty own stack is none")
             compare(GridUi.channel("//yt3.ggpht.com/a"), "image://thumb/https://yt3.ggpht.com/a")
+        }
+        // badgeInset: px from the picture's visible corner, inside a ruled grid's rules; 0 is flush on them
+        function test_badge_inset_moves_the_badge() {
+            tile.duration = 61; wait(20)
+            const badge = findChild(tile, "durationBadge")
+            const bottom = () => badge.parent.height - badge.y - badge.height
+            set("badgePlace", "left")
+            compare(badge.x, Theme.gap(4)); compare(bottom(), Theme.gap(4))
+            set("badgeInset", 10)
+            compare(badge.x, Theme.gap(10)); compare(bottom(), Theme.gap(10))
+            set("headerGrid", true)
+            verify(Theme.gridRule > 0)
+            set("badgeInset", 0)
+            compare(badge.x, Theme.gridRule); compare(bottom(), Theme.gridRule)
+            set("badgePlace", "right")
+            compare(badge.parent.width - badge.x - badge.width, Theme.gridRule)
         }
         // badgePlace: the duration badge in the picture's bottom left corner; unset, the right
         function test_the_badge_takes_its_corner() {

@@ -411,6 +411,8 @@ Item {
                 fault: view.error.length > 0 || view.failed
                 ink: fault ? "highlight" : "textFaint"
                 size: 12
+                // the footer already stops at the scroll column
+                gutter: 0
             }
         }
         // the layout's other view holds no delegates: it would build and keep a screenful unseen
@@ -454,6 +456,7 @@ Item {
 
             // heading: a year, a type or a month
             SkeletonText {
+                font.capitalization: Theme.labelCaps
                 visible: r.head
                 anchors.left: parent.left
                 anchors.leftMargin: Theme.inset("row", "left")
@@ -522,6 +525,7 @@ Item {
                     width: Math.max(0, parent.width - x - value.width - (r.rel ? playBtn.width + Theme.gap(10) : 0) - Theme.gap(10))
                     spacing: Theme.gap(2)
                     SkeletonText {
+                        font.capitalization: Theme.contentCaps
                         width: parent.width
                         text: view.compact && r.meta.length ? r.model.title + "  ·  " + r.meta : r.model.title
                         ink: r.current ? "highlight" : "text"
@@ -532,6 +536,7 @@ Item {
                                family: Theme.fontFamily }
                     }
                     SkeletonText {
+                        font.capitalization: Theme.contentCaps
                         id: dMeta
                         visible: !view.compact && (!r.trk || r.byOthers)
                         width: parent.width
