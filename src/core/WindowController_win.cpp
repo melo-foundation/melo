@@ -180,6 +180,15 @@ static void handActivation(HWND going, HWND to) {
     const bool ok = SetForegroundWindow(to);
     switchCall(QStringLiteral("activation handed to %1 %2").arg(windowName(to), ok ? QStringLiteral("ok") : QStringLiteral("failed")));
 }
+// While melo is the foreground program its shown window stays on top: a switch must not
+// leave it under another program's window (it did once in a burst of switches)
+static void keepOnTop(HWND shown) {
+    if (!shown || isCloaked(shown)) return;
+    DWORD pid = 0;
+    GetWindowThreadProcessId(GetForegroundWindow(), &pid);
+    if (pid != GetCurrentProcessId()) return;
+    SetWindowPos(shown, HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER);
+}
 // The window coming in goes directly above the one going out: one the user
 // raised meanwhile would otherwise show through where the other was.
 static void stackAbove(HWND top, HWND under) {
@@ -314,6 +323,11 @@ static bool overMaxButton(HWND h, const SystemFrame& f, POINT screen) {
 
 // A maximized window covering a monitor whose taskbar auto-hides leaves that
 // edge's last pixel, or the taskbar cannot slide in.
+// The system's own maximise: posted, so it runs after this message, the way the caption
+// button and Aero Snap do it. QWindow::showMaximized from inside the button's message crashed.
+static void postMaximizeToggle(HWND h) {
+    if (h) PostMessageW(h, WM_SYSCOMMAND, IsZoomed(h) ? SC_RESTORE : SC_MAXIMIZE, 0);
+}
 static void fitMaximized(HWND h, RECT& r) {
     MONITORINFO mi = {};
     mi.cbSize = sizeof(mi);
@@ -413,11 +427,7 @@ public:
             if (m->wParam != HTMAXBUTTON) return false;
             const bool pressed = owner_->maximizeButtonState() == 2;
             owner_->setMaximizeButtonState(1);
-            if (pressed) {
-                QQuickWindow* w = f.win;
-                if (w->visibility() == QWindow::Maximized) w->showNormal();
-                else w->showMaximized();
-            }
+            if (pressed) postMaximizeToggle(m->hwnd);
             *result = 0;
             return true;
         }
@@ -815,7 +825,19 @@ private:
                              .arg(info.AccumulatedFrames > 1 ? QStringLiteral(" (%1 frames unseen)").arg(info.AccumulatedFrames - 1)
                                                              : QString()));
                     // the bar as it was when the switch began: the first real desktop image
-                    if (!haveRef && ((c[0] | c[1] | c[2]) & 0xffffff)) { for (int i = 0; i < 3; ++i) ref[i] = c[i]; haveRef = true; }
+                    // the bar as it was when the switch began: the first real desktop image with
+                    // melo on top at the bar point (taken while covered, it would call the cover melo)
+                    if (!haveRef && ((c[0] | c[1] | c[2]) & 0xffffff)) {
+                        const QString why = notJudged();
+                        const bool unlike = lastRefSet_ && !alike(c[0], lastRef_[0]) && !alike(c[1], lastRef_[1]) && !alike(c[2], lastRef_[2]);
+                        if (why.isEmpty() && !unlike) { for (int i = 0; i < 3; ++i) ref[i] = c[i]; haveRef = true; }
+                        else {
+                            // the last switch's bar is the reference: this one began without it on screen
+                            if (lastRefSet_) { for (int i = 0; i < 3; ++i) ref[i] = lastRef_[i]; haveRef = true; }
+                            sink(QStringLiteral("screen +%1 as the switch began, %2: NO MELO AT THE BAR").arg(t)
+                                     .arg(why.isEmpty() ? QStringLiteral("melo on top but its bar not drawn") : why));
+                        }
+                    }
                     const bool melo = alike(c[0], ref[0]) || alike(c[1], ref[1]) || alike(c[2], ref[2]);
                     QString why = melo ? QString() : notJudged();
                     if (firstFrame) { coveredAtStart = why.startsWith(QLatin1String("another window")); firstFrame = false; }
@@ -852,6 +874,7 @@ private:
                 }
                 k = e;
             }
+        if (haveRef) { for (int i = 0; i < 3; ++i) lastRef_[i] = ref[i]; lastRefSet_ = true; }
         if (SUCCEEDED(hr))
             sink(QStringLiteral("screen probe: %1 desktop frames, %2 without melo at the bar, %3 flashes elsewhere, %4 composed frames unseen")
                      .arg(frames).arg(missing).arg(flashes).arg(unseen));
@@ -868,6 +891,8 @@ private:
     }
     POINT pts_[kPoints] = {};
     HWND hMain_ = nullptr, hMini_ = nullptr;
+    UINT32 lastRef_[3] = {0, 0, 0};   // the bar as the last switch saw it
+    bool lastRefSet_ = false;
     std::thread th_;
 };
 
@@ -922,9 +947,37 @@ public:
 private:
     struct Ev { qint64 t; int w; char kind; long long v; QString note; };
     static qint64 nowMs() { return QDateTime::currentMSecsSinceEpoch(); }
+    static QString describeWindow(HWND h) {
+        if (!h) return QStringLiteral("none");
+        wchar_t cls[64] = {}, title[64] = {};
+        GetClassNameW(h, cls, 64); GetWindowTextW(h, title, 64);
+        DWORD pid = 0; GetWindowThreadProcessId(h, &pid);
+        return QStringLiteral("%1 \"%2\"%3").arg(QString::fromWCharArray(cls), QString::fromWCharArray(title),
+                                                  pid == GetCurrentProcessId() ? QStringLiteral(" (melo)") : QString());
+    }
+    // the first visible, uncloaked window of another process above melo's top window that overlaps it
+    static QString windowOverMelo(HWND hMain, HWND hMini) {
+        HWND top = nullptr;
+        for (HWND h = GetTopWindow(nullptr); h; h = GetWindow(h, GW_HWNDNEXT))
+            if ((h == hMain || h == hMini) && !isCloaked(h) && IsWindowVisible(h)) { top = h; break; }
+        if (!top) return {};
+        RECT mr = {}; GetWindowRect(top, &mr);
+        for (HWND h = GetWindow(top, GW_HWNDPREV); h; h = GetWindow(h, GW_HWNDPREV)) {
+            RECT r = {}, i = {};
+            DWORD pid = 0; GetWindowThreadProcessId(h, &pid);
+            if (pid == GetCurrentProcessId() || !IsWindowVisible(h) || isCloaked(h) || !GetWindowRect(h, &r)) continue;
+            if (!IntersectRect(&i, &r, &mr)) continue;
+            if ((GetWindowLongPtrW(h, GWL_EXSTYLE) & WS_EX_TRANSPARENT) && (GetWindowLongPtrW(h, GWL_EXSTYLE) & WS_EX_LAYERED)) continue;
+            return describeWindow(h);
+        }
+        return {};
+    }
     void pollLoop() {
         long long last[2][3] = {{-1, -1, -1}, {-1, -1, -1}};
         long long lastZ = -1;
+        QString lastOver = QStringLiteral("?");
+        HWND lastFg = reinterpret_cast<HWND>(-1);
+        LONG_PTR lastEx[2] = {-1, -1};
         for (;;) {
             HWND hs[2];
             {
@@ -948,6 +1001,26 @@ private:
             for (HWND h = GetWindow(hs[1], GW_HWNDPREV); h; h = GetWindow(h, GW_HWNDPREV))
                 if (h == hs[0]) { above = 1; break; }
             if (above != lastZ) { lastZ = above; event(-1, 'z', above); }
+            // another program's window over melo, the foreground window, and the styles that
+            // decide whether melo draws and takes clicks: each logged as it changes
+            const QString over = windowOverMelo(hs[0], hs[1]);
+            if (over != lastOver) { lastOver = over; call(over.isEmpty() ? QStringLiteral("nothing over melo")
+                                                                     : QStringLiteral("over melo: ") + over); }
+            const HWND fg = GetForegroundWindow();
+            if (fg != lastFg) {
+                lastFg = fg;
+                call(QStringLiteral("foreground: ") + (fg == hs[0] ? QStringLiteral("main") : fg == hs[1] ? QStringLiteral("mini")
+                                                       : describeWindow(fg)));
+            }
+            for (int w = 0; w < 2; ++w) {
+                const LONG_PTR ex = GetWindowLongPtrW(hs[w], GWL_EXSTYLE) & (WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_NOREDIRECTIONBITMAP);
+                if (ex != lastEx[w]) {
+                    lastEx[w] = ex;
+                    call(QStringLiteral("%1 exstyle%2%3%4").arg(w ? QStringLiteral("mini") : QStringLiteral("main"),
+                         ex & WS_EX_LAYERED ? QStringLiteral(" layered") : QString(), ex & WS_EX_TRANSPARENT ? QStringLiteral(" transparent") : QString(),
+                         ex & WS_EX_NOREDIRECTIONBITMAP ? QStringLiteral(" noredirection") : QString()));
+                }
+            }
             Sleep(2);
         }
         const int n = n_;
@@ -1114,6 +1187,7 @@ static void releaseHeld(bool cloak, const char* why) {
     if (h == hMain && hMini) ownMainsWindowsBy(hMini);   // owned windows cloak with their owner
     handActivation(h, h == hMain ? hMini : hMain);
     setCloaked(h, true);
+    keepOnTop(h == hMain ? hMini : hMain);
     if (g_pass) g_pass->release();   // cloaked, it takes no clicks either way
     const HWND shown = h == hMain ? hMini : hMain;
     moveTaskbarButton(shown, h, hMain);
@@ -1186,8 +1260,8 @@ bool WindowController::setWindowOpacities(const QVariantList& windows, bool) {
         // between the uncloaks and the cloaks, so main's windows are never on a cloaked owner
         const bool mainHidden = wantMain == 0 || (wantMain < 0 && isCloaked(hMain));
         reowned = ownMainsWindowsBy(mainHidden && hMini && !isCloaked(hMini) ? hMini : hMain);
-        if (wantMain == 0 && hMain) { handActivation(hMain, hMini); ok = setCloaked(hMain, true) && ok; }
-        if (wantMini == 0 && hMini) { handActivation(hMini, hMain); ok = setCloaked(hMini, true) && ok; }
+        if (wantMain == 0 && hMain) { handActivation(hMain, hMini); ok = setCloaked(hMain, true) && ok; keepOnTop(hMini); }
+        if (wantMini == 0 && hMini) { handActivation(hMini, hMain); ok = setCloaked(hMini, true) && ok; keepOnTop(hMain); }
         inherited = wantMini == 1 && hMini && isCloaked(hMini);
         if (inherited) {
             setCloaked(hMain, false);
@@ -1430,3 +1504,7 @@ void WindowController::applyMainPositionThen(int, int, bool, const QJSValue& the
 }
 bool WindowController::applyMiniGeometry(int, int, int, int) { return false; }
 bool WindowController::applyMainGeometry(int, int, int, int) { return false; }
+
+void WindowController::toggleMaximized(QQuickWindow* win) {
+    if (win) postMaximizeToggle(hwndOf(win));
+}

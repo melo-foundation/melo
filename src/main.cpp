@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include <QGuiApplication>
 #include <QFontDatabase>
+#include <QLocale>
 #include <QElapsedTimer>
 #include "media/ThumbImageProvider.h"
 #include <QQmlApplicationEngine>
@@ -45,6 +46,7 @@
 #include <io.h>
 #include <stdlib.h>
 #include "core/CrashLog_win.h"
+#include "core/StallWatch.h"
 #include "core/AppIdentity_win.h"
 // UTF-16: qputenv's local-8-bit value mangles non-ANSI paths
 static void setEnvW(const wchar_t* name, const QString& value) {
@@ -584,6 +586,9 @@ int main(int argc, char** argv) {
     if (!allowSecond) instanceServer.listen(meloInstanceName(meloConfigDir()));
 
     LogFile::startTee(meloConfigDir() + QStringLiteral("/logs"), smoke);
+#ifdef Q_OS_WIN
+    setCrashDumpDir(reinterpret_cast<const wchar_t*>(QDir::toNativeSeparators(meloConfigDir() + QStringLiteral("/logs")).utf16()));
+#endif
     // every return from here: a running tee worker at exit is std::terminate
     struct TeeStop { ~TeeStop() { LogFile::stopTee(); } } teeStop;
 
@@ -693,6 +698,35 @@ int main(int argc, char** argv) {
         const int loaded = BundledFonts::loadAtStart(dirs);
         if (loaded) qInfo("[fonts] loaded %d", loaded);
     }
+#ifdef Q_OS_WIN
+    // CJK titles: Windows' own fallback list made Qt try every listed family for the
+    // script on the GUI thread the first time one appeared (a 3 s freeze); name the
+    // system's UI fonts for those scripts so the first one matches
+    {
+        const QString lang = QLocale::system().name();
+        const QString han = lang.startsWith(QLatin1String("zh_TW")) || lang.startsWith(QLatin1String("zh_HK"))
+                                ? QStringLiteral("Microsoft JhengHei UI")
+                          : lang.startsWith(QLatin1String("zh")) ? QStringLiteral("Microsoft YaHei UI")
+                          : lang.startsWith(QLatin1String("ko")) ? QStringLiteral("Malgun Gothic")
+                          : QStringLiteral("Yu Gothic UI");
+        const std::pair<QChar::Script, QStringList> wanted[] = {
+            {QChar::Script_Han, {han, QStringLiteral("Meiryo UI"), QStringLiteral("Microsoft YaHei UI")}},
+            {QChar::Script_Hiragana, {QStringLiteral("Yu Gothic UI"), QStringLiteral("Meiryo UI")}},
+            {QChar::Script_Katakana, {QStringLiteral("Yu Gothic UI"), QStringLiteral("Meiryo UI")}},
+            {QChar::Script_Hangul, {QStringLiteral("Malgun Gothic")}},
+            {QChar::Script_Bopomofo, {QStringLiteral("Microsoft JhengHei UI")}},
+        };
+        QStringList set;
+        for (const auto& [script, families] : wanted)
+            for (const QString& f : families)
+                if (QFontDatabase::hasFamily(f)) {
+                    QFontDatabase::addApplicationFallbackFontFamily(script, f);
+                    set << QStringLiteral("%1=%2").arg(int(script)).arg(f);
+                    break;
+                }
+        qInfo("[fonts] CJK fallbacks: %s", qPrintable(set.join(QLatin1Char(' '))));
+    }
+#endif
 
     // Probe for real OpenGL 3.3: Qt Quick runs on GL 2.1, and projectM would
     // segfault there. Linux uses it only to gate projectM; Windows also picks
@@ -1218,6 +1252,9 @@ int main(int argc, char** argv) {
     // The line CI greps for (`melo --smoke`): every QML startup failure fails
     // the root component, and no unit suite instantiates the real root.
     std::fprintf(stderr, "[melo] ui ready\n");
+#ifdef Q_OS_WIN
+    StallWatch stallWatch;   // "[stall]" lines once the window is up: what froze it, and for how long
+#endif
     // the first picture of the session must not wait for the hardware decoder's first open
     if (!qEnvironmentVariableIsSet("MELO_LAZY_WARM")) QTimer::singleShot(2000, &engine, [&engine] {   // MELO_LAZY_WARM skips the warm-up
         std::vector<std::string> codecs;
