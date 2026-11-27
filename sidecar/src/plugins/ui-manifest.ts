@@ -5,6 +5,7 @@
 //   - the settings schema has no description field (a row is label, value,
 //     options); unknown fields, `desc` included, are dropped by the rebuild.
 import { existsSync } from "fs";
+import { show } from "../show";
 import { resolve, join, sep } from "path";
 
 export interface UiWindow {
@@ -75,6 +76,10 @@ const INT_MAX = 2147483647;
 const isPixels = (n: unknown): boolean =>
   typeof n === "number" && Number.isInteger(n) && Math.abs(n) <= INT_MAX;
 const pos = (n: unknown): boolean => isPixels(n) && (n as number) > 0;
+// A window size, minimum or step: the shell (src/plugins/WindowDecl.h) refuses
+// anything past 16384, which a display scale of 4 keeps inside an int.
+const MAX_WINDOW_EDGE = 16384;
+const edgePx = (n: unknown): boolean => pos(n) && (n as number) <= MAX_WINDOW_EDGE;
 
 // Containment is checked BEFORE existence: a path that escapes the plugin dir
 // reports "escapes" whether or not the file it points at happens to be there.
@@ -114,16 +119,16 @@ export function validateUi(raw: unknown, dir: string, apiVersion: number):
   for (const w of (u.windows ?? [])) {
     if (typeof w !== "object" || w === null) return { ui: null, error: "ui.windows entries must be objects" };
     if (typeof w.id !== "string" || !/^[a-z0-9][a-z0-9_-]*$/i.test(w.id))
-      return { ui: null, error: `ui window id must be a slug: ${String(w.id)}` };
+      return { ui: null, error: `ui window id must be a slug: ${show(w.id)}` };
     if (ids.has(w.id)) return { ui: null, error: `duplicate ui window id: ${w.id}` };
     ids.add(w.id);
     const chk = within(dir, w.qml);
     if (chk === "bad")     return { ui: null, error: `window ${w.id}: qml must be a non-empty string` };
     if (chk === "escapes") return { ui: null, error: `window ${w.id}: qml escapes the plugin directory: ${w.qml}` };
     if (chk === "missing") return { ui: null, error: `window ${w.id}: qml file not found: ${w.qml}` };
-    if (!pos(w.width) || !pos(w.height))
+    if (!edgePx(w.width) || !edgePx(w.height))
       return { ui: null,
-               error: `window ${w.id}: width and height must be positive whole pixels` };
+               error: `window ${w.id}: width and height must be whole pixels from 1 to ${MAX_WINDOW_EDGE}` };
     const out: UiWindow = { id: w.id, qml: w.qml, width: w.width, height: w.height };
     if (w.primary === true) out.primary = true;
     if (typeof w.snapTo === "string") out.snapTo = w.snapTo;
@@ -137,8 +142,8 @@ export function validateUi(raw: unknown, dir: string, apiVersion: number):
     // Reject bad values rather than drop the field, which would leave a
     // declared-resizable window fixed with no reason given. Absent is fine.
     if (w.shade !== undefined) {
-      if (typeof w.shade !== "object" || w.shade === null || !pos(w.shade.height))
-        return { ui: null, error: `window ${w.id}: shade.height must be a positive whole pixel count` };
+      if (typeof w.shade !== "object" || w.shade === null || !edgePx(w.shade.height))
+        return { ui: null, error: `window ${w.id}: shade.height must be a whole pixel count from 1 to ${MAX_WINDOW_EDGE}` };
       out.shade = { height: w.shade.height };
     }
     if (w.resize !== undefined) {
@@ -147,8 +152,8 @@ export function validateUi(raw: unknown, dir: string, apiVersion: number):
       out.resize = { axes: w.resize.axes };
       for (const k of ["stepH", "stepW", "minHeight", "minWidth"] as const) {
         if (w.resize[k] === undefined) continue;
-        if (!pos(w.resize[k]))
-          return { ui: null, error: `window ${w.id}: resize.${k} must be a positive whole pixel count` };
+        if (!edgePx(w.resize[k]))
+          return { ui: null, error: `window ${w.id}: resize.${k} must be a whole pixel count from 1 to ${MAX_WINDOW_EDGE}` };
         out.resize[k] = w.resize[k];
       }
     }
@@ -194,11 +199,11 @@ export function validateUi(raw: unknown, dir: string, apiVersion: number):
         return { ui: null, error: "ui.buttons entries must be objects" };
       const e = b as Record<string, unknown>;
       if (typeof e.id !== "string" || !/^[a-z0-9][a-z0-9_-]*$/i.test(e.id))
-        return { ui: null, error: `ui button id must be a slug: ${String(e.id)}` };
+        return { ui: null, error: `ui button id must be a slug: ${show(e.id)}` };
       if (seen.has(e.id)) return { ui: null, error: `duplicate ui button id: ${e.id}` };
       seen.add(e.id);
       if (typeof e.bar !== "string" || !BAR_SET.has(e.bar))
-        return { ui: null, error: `button ${e.id}: unknown bar: ${String(e.bar)}` };
+        return { ui: null, error: `button ${e.id}: unknown bar: ${show(e.bar)}` };
       // Cross-checked against this plugin's `commands` in manifest.ts; here it
       // only has to be a name.
       if (typeof e.command !== "string" || e.command.length === 0)
@@ -226,7 +231,7 @@ export function validateUi(raw: unknown, dir: string, apiVersion: number):
         return { ui: null, error: "ui.fills entries must be objects" };
       const e = f as Record<string, unknown>;
       if (typeof e.id !== "string" || !/^[a-z0-9][a-z0-9_-]*$/i.test(e.id))
-        return { ui: null, error: `ui fill id must be a slug: ${String(e.id)}` };
+        return { ui: null, error: `ui fill id must be a slug: ${show(e.id)}` };
       if (seen.has(e.id)) return { ui: null, error: `duplicate ui fill id: ${e.id}` };
       seen.add(e.id);
       if (typeof e.name !== "string" || e.name.length === 0)
@@ -308,7 +313,7 @@ export function validateSettings(raw: unknown):
   for (const f of raw) {
     if (typeof f !== "object" || f === null) return { settings: [], error: "settings entries must be objects" };
     if (typeof f.key !== "string" || !/^[a-z0-9][a-z0-9_-]*$/i.test(f.key))
-      return { settings: [], error: `settings key must be a slug: ${String(f.key)}` };
+      return { settings: [], error: `settings key must be a slug: ${show(f.key)}` };
     if (keys.has(f.key)) return { settings: [], error: `duplicate settings key: ${f.key}` };
     keys.add(f.key);
     if (!FIELD_TYPES.includes(f.type))

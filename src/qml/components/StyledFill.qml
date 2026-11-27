@@ -142,15 +142,17 @@ Item {
         // an idle app three times a second.
         // the content mapping is only paid for where a layer asks for it
         if ((stackNeeds & 1) && scroller) {
-            const c = mapToItem(scroller.contentItem, 0, 0)
-            if (geoScroll.x !== c.x || geoScroll.y !== c.y || geoScroll.z !== ww || geoScroll.w !== hh)
+            // one read of a vector property: each read is a new JS heap object
+            const c = mapToItem(scroller.contentItem, 0, 0), s = geoScroll
+            if (s.x !== c.x || s.y !== c.y || s.z !== ww || s.w !== hh)
                 geoScroll = Qt.vector4d(c.x, c.y, ww, hh)
         }
         if (stackNeeds & 2) updateGrid()
         // where it was when it was still, for followContent()
         restOx = p.x; restOy = p.y
         if (scroller) { restCx = scroller.contentX; restCy = scroller.contentY }
-        if (geo0.x === p.x && geo0.y === p.y && geo0.z === ww && geo0.w === hh) return
+        const g = geo0
+        if (g.x === p.x && g.y === p.y && g.z === ww && g.w === hh) return
         geo0 = Qt.vector4d(p.x, p.y, ww, hh)
     }
     // Not re-mapped while scrolling: an item in a Flickable moves by exactly the

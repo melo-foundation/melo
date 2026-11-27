@@ -1,4 +1,5 @@
 #include <QtTest>
+#include <cmath>
 #include <QElapsedTimer>
 #include <QQuickWindow>
 #include "WindowMask.h"
@@ -252,14 +253,17 @@ private slots:
         const QVariantMap spec{{"path", "M0 0 H40 L50 10 H70 L80 0 H120 V60 H0 Z"},
                                {"box", QVariantList{120, 60}}, {"slice", QVariantList{15, 15, 15, 15}}};
         Rig r(500, 300, spec);
+        // the field is in texels: device pixels
+        const auto at = [&](int w, int h) { const qreal d = r.win.effectiveDevicePixelRatio();
+                                            return QSize(int(std::ceil(w * d)), int(std::ceil(h * d))); };
         QCOMPARE(r.item->fieldSlices(), QRectF(0, 0, 0, 0));   // measured at size
-        QCOMPARE(r.item->fieldSize(), QSize(500, 300));
+        QCOMPARE(r.item->fieldSize(), at(500, 300));
         r.item->setActive(false);
         r.item->setSize(QSizeF(800, 500));
         QTest::qWait(150);   // past the settle timer
-        QCOMPARE(r.item->fieldSize(), QSize(500, 300));
+        QCOMPARE(r.item->fieldSize(), at(500, 300));
         r.item->setActive(true);
-        QCOMPARE(r.item->fieldSize(), QSize(800, 500));
+        QCOMPARE(r.item->fieldSize(), at(800, 500));
         QVERIFY(r.item->distanceAt(1, 250) < 3);   // the left edge of the new size
         QVERIFY(r.item->distanceAt(400, 250) > 30);
     }

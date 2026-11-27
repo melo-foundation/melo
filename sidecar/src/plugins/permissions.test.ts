@@ -112,3 +112,17 @@ describe("fsAllowGlob", () => {
       .toBe("C:\\Users\\z\\melo\\plugins\\x\\*");
   });
 });
+
+// From the property run (permissions.fuzz.test.ts): "google.com.." passed the
+// refused-site backstop because it is not spelled "google.com".
+describe("browserStorage sites are plain host names", () => {
+  const storage = (s: string) => validatePermissions({ network: [s], browserStorage: [s] }).error;
+  it("refuses a refused site in another spelling", () => {
+    for (const s of ["google.com..", "google.com.", "youtube.com。", "accounts.google.com/", "*.google.com", "google..com"])
+      expect(storage(s)).toMatch(/is not a host name/);
+  });
+  it("still takes a plain site", () => {
+    expect(storage("soundcloud.com")).toBeNull();
+    expect(storage(" SoundCloud.com ")).toBeNull();
+  });
+});

@@ -516,12 +516,22 @@ describe("geometry numbers are whole pixels", () => {
     validateUi({ windows: [{ ...win, ...over }] }, dir, 3).error;
 
   it("rejects a fractional width or height", () => {
-    expect(w({ width: 275.5 })).toMatch(/width and height must be positive whole pixels/);
-    expect(w({ height: 116.25 })).toMatch(/width and height must be positive whole pixels/);
+    expect(w({ width: 275.5 })).toMatch(/width and height must be whole pixels from 1 to 16384/);
+    expect(w({ height: 116.25 })).toMatch(/width and height must be whole pixels from 1 to 16384/);
   });
   it("rejects a size outside the range an int can carry", () => {
     expect(w({ width: 2147483648 })).toMatch(/whole pixels/);
     expect(w({ height: 1e300 })).toMatch(/whole pixels/);
+  });
+  // From the property run: stepH 2147483647 loaded and the shell's quantiser
+  // overflowed an int; a size, minimum or step past 16384 is refused on both sides.
+  it("rejects a window size, minimum or step past 16384", () => {
+    expect(w({ width: 16385 })).toMatch(/from 1 to 16384/);
+    expect(w({ height: 2147483647 })).toMatch(/from 1 to 16384/);
+    expect(w({ shade: { height: 16385 } })).toMatch(/shade.height/);
+    expect(w({ resize: { axes: "v", stepH: 2147483647 } })).toMatch(/resize.stepH/);
+    expect(w({ resize: { axes: "h", minWidth: 16385 } })).toMatch(/resize.minWidth/);
+    expect(w({ width: 16384, height: 16384, resize: { axes: "vh", stepH: 16384, minWidth: 16384 } })).toBeNull();
   });
   it("still accepts the sizes a real skin declares", () => {
     expect(w({ width: 275, height: 116 })).toBeNull();
@@ -538,10 +548,10 @@ describe("geometry numbers are whole pixels", () => {
     expect(r.settings[0].to).toBe(1);
   });
   it("rejects a fractional shade height, step, minimum and snap distance", () => {
-    expect(w({ shade: { height: 14.5 } })).toMatch(/shade\.height must be a positive whole/);
-    expect(w({ resize: { axes: "v", stepH: 29.5 } })).toMatch(/resize\.stepH must be a positive whole/);
+    expect(w({ shade: { height: 14.5 } })).toMatch(/shade\.height must be a whole pixel count from 1/);
+    expect(w({ resize: { axes: "v", stepH: 29.5 } })).toMatch(/resize\.stepH must be a whole pixel count from 1/);
     expect(w({ resize: { axes: "v", minHeight: 116.5 } }))
-      .toMatch(/resize\.minHeight must be a positive whole/);
+      .toMatch(/resize\.minHeight must be a whole pixel count from 1/);
     expect(validateUi({ snap: { distance: 10.5 }, windows: [win] }, dir, 3).error)
       .toMatch(/snap\.distance must be a non-negative whole/);
     // ...and zero is still "no magnetism", not a rejected value.
@@ -569,5 +579,18 @@ describe("geometry numbers are whole pixels", () => {
       expect(validateUi({ fills: [{ id: "w", name: "W", shader: qsb, colours: 4 }] }, dir, 3).error).toMatch(/colours/);
       expect(validateUi({ fills: [{ id: "w", name: "W", shader: qsb }, { id: "w", name: "W2", shader: qsb }] }, dir, 3).error).toMatch(/duplicate/);
     });
+  });
+});
+
+// From the property run: String() on an object whose own toString is not a
+// function throws, and these messages named such ids with it.
+describe("ui ids that cannot be printed", () => {
+  const unprintable = { toString: 1 };
+  it("are named as JSON instead of throwing", () => {
+    expect(validateUi({ windows: [{ ...win, id: unprintable }] }, dir, 3).error).toContain('{"toString":1}');
+    expect(validateUi({ windows: [win], buttons: [{ id: unprintable }] }, dir, 3).error).toContain('{"toString":1}');
+    expect(validateUi({ windows: [win], buttons: [{ id: "b", bar: unprintable }] }, dir, 3).error).toContain('{"toString":1}');
+    expect(validateUi({ windows: [win], fills: [{ id: unprintable }] }, dir, 3).error).toContain('{"toString":1}');
+    expect(validateSettings([{ key: unprintable, type: "toggle", label: "x" }]).error).toContain('{"toString":1}');
   });
 });

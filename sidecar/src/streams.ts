@@ -40,6 +40,8 @@ export function needsStreamRelay(url: string): boolean {
   if (!url) return false;
   try {
     const u = new URL(url);
+    // the relay fetches it with the stream's headers: web schemes only
+    if (u.protocol !== "https:" && u.protocol !== "http:") return false;
     if (u.hostname === "127.0.0.1" || u.hostname === "localhost") return false;
     return u.hostname === "googlevideo.com" || u.hostname.endsWith(".googlevideo.com");
   } catch {

@@ -37,8 +37,12 @@ describe.skipIf(!unix)("reading a browser needs its permission", () => {
     writeFileSync(fake, `#!/bin/bash
 echo "$*" >> "$MELO_FAKE_RUNS"
 [ -n "$MELO_FAKE_SLOW" ] && sleep "$MELO_FAKE_SLOW"
-shift 2
-f="$4"
+b=""; f=""
+while [ $# -gt 0 ]; do
+  case "$1" in --cookies-from-browser) b="$2"; shift 2 ;; --cookies) f="$2"; shift 2 ;; *) shift ;; esac
+done
+# a jar written anywhere but the absolute path melo gave lands in the repo
+case "$f" in /*) ;; *) echo "ERROR: --cookies is not an absolute path: '$f'" >&2; exit 2 ;; esac
 { echo "# Netscape HTTP Cookie File"
   printf '.youtube.com\\tTRUE\\t/\\tTRUE\\t2000000000\\tSAPISID\\tyt1\\n'
 } > "$f"

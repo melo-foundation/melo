@@ -1,0 +1,160 @@
+V4 memory manager: give back the free pages of partly used chunks
+
+The garbage collector frees a 64 KiB heap chunk only when nothing in it is
+alive, and the heap is never compacted, so a few long-lived objects keep
+whole chunks resident: after an application opens and closes a large window,
+three quarters of its JS heap can be free slots that stay in memory. A sweep
+inside runFullGC() (gc(), QJSEngine::collectGarbage) now hands the whole
+pages inside every free run back to the system (madvise MADV_DONTNEED),
+keeping the run's first slot, which holds its free-list entry. Nothing reads
+the rest of a free run, and allocations initialize what they take.
+Collections triggered by allocation are unchanged. Linux only.
+
+Written for melo by melo-foundation, 2026-11-17. Not upstream.
+
+diff --git a/src/qml/memory/qv4mm.cpp b/src/qml/memory/qv4mm.cpp
+index 9e5092c1..9890d395 100644
+--- a/src/qml/memory/qv4mm.cpp
++++ b/src/qml/memory/qv4mm.cpp
+@@ -30,6 +30,10 @@
+ #include <chrono>
+ #include <cstdlib>
+ 
++#if defined(Q_OS_LINUX)
++#include <sys/mman.h>
++#endif
++
+ //#define MM_STATS
+ 
+ #if !defined(MM_STATS) && !defined(QT_NO_DEBUG)
+@@ -360,6 +364,33 @@ void Chunk::resetBlackBits()
+     memset(blackBitmap, 0, sizeof(blackBitmap));
+ }
+ 
++// Set while runFullGC() runs: an explicit collection (gc(), QJSEngine::collectGarbage)
++// gives back free pages; the collections allocation triggers do not, so they cost no
++// more than before (a release pass is ~1 ms on a 20 MB heap).
++static thread_local bool releaseFreePages = false;
++
++// Gives the whole pages of a free run back to the system. The run's first slot
++// holds its free-list entry and stays. Nothing reads the rest of a free run: an
++// allocation initializes what it takes (allocData clears it), so a page that
++// comes back as zeros is never seen as anything but free.
++// V4 only frees chunks that are entirely empty: without this, one live object
++// keeps all 64 KiB of its chunk resident.
++static void releaseFreeRun(HeapItem *run, size_t nSlots)
++{
++#if defined(Q_OS_LINUX)
++    if (!releaseFreePages)
++        return;
++    const quintptr pageSize = WTF::pageSize();
++    const quintptr begin = (quintptr(run + 1) + pageSize - 1) & ~(pageSize - 1);
++    const quintptr end = quintptr(run + nSlots) & ~(pageSize - 1);
++    if (end > begin)
++        madvise(reinterpret_cast<void *>(begin), end - begin, MADV_DONTNEED);
++#else
++    Q_UNUSED(run);
++    Q_UNUSED(nSlots);
++#endif
++}
++
+ void Chunk::sortIntoBins(HeapItem **bins, uint nBins)
+ {
+     HeapItem *base = realBase();
+@@ -404,6 +435,7 @@ void Chunk::sortIntoBins(HeapItem **bins, uint nBins)
+             uint nSlots = freeEnd - freeStart;
+             freeSlots += nSlots;
+             Q_ASSERT(freeEnd > freeStart && freeEnd <= NumSlots);
++            releaseFreeRun(freeItem, nSlots);
+             freeItem->freeData.availableSlots = nSlots;
+             uint bin = qMin(nBins - 1, nSlots);
+             freeItem->freeData.next = bins[bin];
+@@ -1354,6 +1386,7 @@ bool MemoryManager::tryForceGCCompletion()
+ 
+ void MemoryManager::runFullGC()
+ {
++    const QScopedValueRollback<bool> release(releaseFreePages, true);
+     runGC();
+     if (m_markStack != nullptr)
+         tryForceGCCompletion();
+diff --git a/tests/auto/qml/qv4mm/tst_qv4mm.cpp b/tests/auto/qml/qv4mm/tst_qv4mm.cpp
+index 80492783..920074fa 100644
+--- a/tests/auto/qml/qv4mm/tst_qv4mm.cpp
++++ b/tests/auto/qml/qv4mm/tst_qv4mm.cpp
+@@ -28,6 +28,10 @@
+ 
+ #include <private/qqmlobjectcreator_p.h>
+ #include <private/qqmldata_p.h>
++#if defined(Q_OS_LINUX)
++#include <sys/mman.h>
++#include <unistd.h>
++#endif
+ #include <private/qqmlcomponent_p.h>
+ #include <private/qv4executablecompilationunit_p.h>
+ 
+@@ -80,6 +84,7 @@ private slots:
+     void findObjectsForCompilationUnit();
+     void transitionWithExpiredDeadline();
+     void redrainDuringSweepWhenRunningToCompletion();
++    void sparseChunksGiveBackFreePages();
+ };
+ 
+ tst_qv4mm::tst_qv4mm()
+@@ -1674,6 +1679,57 @@ void tst_qv4mm::redrainDuringSweepWhenRunningToCompletion()
+     QVERIFY(referenced->heapObject()->inUse());
+ }
+ 
++// Resident KiB of the pages in the block allocator's chunks (mincore).
++static qint64 residentChunkKiB(QV4::MemoryManager *mm)
++{
++#if defined(Q_OS_LINUX)
++    const long pageSize = sysconf(_SC_PAGESIZE);
++    const size_t pages = QV4::Chunk::ChunkSize / pageSize;
++    std::vector<unsigned char> vec(pages);
++    qint64 resident = 0;
++    for (QV4::Chunk *c : mm->blockAllocator.chunks) {
++        if (mincore(c, QV4::Chunk::ChunkSize, vec.data()) != 0)
++            return -1;
++        for (unsigned char v : vec)
++            resident += v & 1;
++    }
++    return resident * pageSize / 1024;
++#else
++    Q_UNUSED(mm);
++    return -1;
++#endif
++}
++
++// Keeping every 256th of 200,000 objects leaves each chunk a few live objects, so no
++// chunk is freed whole; the pages between them go back to the system after the sweep.
++// The kept objects stay intact and new ones are allocated into the released pages.
++void tst_qv4mm::sparseChunksGiveBackFreePages()
++{
++#if !defined(Q_OS_LINUX)
++    QSKIP("free pages are released on Linux only");
++#else
++    QJSEngine engine;
++    QV4::MemoryManager *mm = engine.handle()->memoryManager;
++    engine.evaluate(QStringLiteral(
++        "var all = []; for (let i = 0; i < 200000; ++i) all.push({ i: i, s: 'x' + i });"));
++    engine.collectGarbage();
++    const size_t chunksFull = mm->blockAllocator.chunks.size();
++    const qint64 full = residentChunkKiB(mm);
++    engine.evaluate(QStringLiteral("var kept = all.filter((o, k) => k % 256 === 0); all = null;"));
++    engine.collectGarbage();
++    const size_t chunksSparse = mm->blockAllocator.chunks.size();
++    const qint64 sparse = residentChunkKiB(mm);
++    QVERIFY(full > 0);
++    QVERIFY2(chunksSparse > chunksFull / 2, "the chunks were freed whole; the test needs partly used ones");
++    QVERIFY2(sparse < full / 3, qPrintable(QStringLiteral("%1 KiB resident of %2").arg(sparse).arg(full)));
++    QVERIFY(engine.evaluate(QStringLiteral(
++        "kept.length === 782 && kept.every((o, k) => o.i === k * 256 && o.s === 'x' + o.i)")).toBool());
++    engine.evaluate(QStringLiteral("var more = []; for (let i = 0; i < 100000; ++i) more.push({ j: i });"));
++    QVERIFY(engine.evaluate(QStringLiteral(
++        "kept.every((o, k) => o.i === k * 256 && o.s === 'x' + o.i) && more.every((o, j) => o.j === j)")).toBool());
++#endif
++}
++
+ QTEST_MAIN(tst_qv4mm)
+ 
+ #include "tst_qv4mm.moc"

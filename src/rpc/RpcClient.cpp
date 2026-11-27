@@ -92,7 +92,8 @@ void RpcClient::onLine(const QByteArray& line) {
         emit notification(msg["method"].toString(), msg["params"].toObject());
         return;
     }
-    const qint64 id = qint64(msg["id"].toDouble());
+    // ids are the integers call() sent; anything else (1.5, 1e300, a string) answers none
+    const qint64 id = msg["id"].toInteger(-1);
     RpcCall* rpcCall = pending_.take(id);
     if (!rpcCall) return;   // already timed out
     if (msg.contains("error")) {

@@ -286,7 +286,7 @@ window and the mini player. Show and hide them through
 ```
 
 A `ui` block declares at least one of `windows`, `slots`, `buttons`, `fills`.
-Every number in it is a whole pixel count.
+Every number in it is a whole pixel count. Window sizes, minimums and steps run from 1 to 16384.
 
 | `ui.windows[]` field | meaning |
 |---|---|

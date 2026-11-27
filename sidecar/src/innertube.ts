@@ -1413,7 +1413,7 @@ export function parseNextResponse(data: any): NextResult {
 
   // 2. Extract suggestions from secondaryResults
   const suggestions: SearchResult[] = [];
-  const results = watchNext?.secondaryResults?.secondaryResults?.results;
+  const results = relatedItems(watchNext?.secondaryResults?.secondaryResults?.results);
   if (Array.isArray(results)) {
     for (const item of results) {
       const parsed = parseNextItem(item);
@@ -1428,10 +1428,8 @@ export function parseNextResponse(data: any): NextResult {
     }
   }
 
-  // If autoplay wasn't found in suggestions, create a stub with just the ID
-  if (!autoplay && autoplayId) {
-    autoplay = { id: autoplayId, title: "", channel: "", duration: 0, thumbnail: "" };
-  }
+  // a signed-in autoplay is often not in the related list: the player's Up next carries it
+  if (!autoplay && autoplayId) autoplay = upNextVideo(data?.playerOverlays?.playerOverlayRenderer, autoplayId);
 
   return {
     autoplay,
@@ -1440,6 +1438,38 @@ export function parseNextResponse(data: any): NextResult {
     info: parseVideoInfo(watchNext),
     chips: [],
   };
+}
+
+// A signed-in related list sits in an itemSectionRenderer behind a chip cloud.
+function relatedItems(results: any): any[] | undefined {
+  if (!Array.isArray(results)) return undefined;
+  return results.flatMap((r: any) => Array.isArray(r?.itemSectionRenderer?.contents) ? r.itemSectionRenderer.contents : [r]);
+}
+
+/** The autoplay video from the Up next overlay or the end screen; its id and picture at least. */
+function upNextVideo(overlay: any, id: string): SearchResult {
+  const a = overlay?.autoplay?.playerOverlayAutoplayRenderer;
+  if (a?.videoId === id && textOf(a.videoTitle)) {
+    console.error(`[next] autoplay ${id} from the up next overlay`);
+    return withChannelId({
+      id, title: decodeTitle(textOf(a.videoTitle)), channel: textOf(a.byline),
+      duration: parseDuration(textOf(a.thumbnailOverlays?.find((o: any) => o?.thumbnailOverlayTimeStatusRenderer)
+        ?.thumbnailOverlayTimeStatusRenderer?.text)),
+      thumbnail: pickThumb(a.background?.thumbnails) || `https://i.ytimg.com/vi/${id}/hqdefault.jpg`,
+    }, runsChannelId(a.byline?.runs));
+  }
+  const ends = overlay?.endScreen?.watchNextEndScreenRenderer?.results;
+  const e = Array.isArray(ends) ? ends.map((r: any) => r?.endScreenVideoRenderer).find((v: any) => v?.videoId === id) : null;
+  if (e && textOf(e.title)) {
+    console.error(`[next] autoplay ${id} from the end screen`);
+    return withChannelId({
+      id, title: decodeTitle(textOf(e.title)), channel: textOf(e.shortBylineText),
+      duration: Number(e.lengthInSeconds) || parseDuration(textOf(e.lengthText)),
+      thumbnail: pickThumb(e.thumbnail?.thumbnails) || `https://i.ytimg.com/vi/${id}/hqdefault.jpg`,
+    }, runsChannelId(e.shortBylineText?.runs));
+  }
+  console.error(`[next] autoplay ${id} has no title`);
+  return { id, title: "", channel: "", duration: 0, thumbnail: `https://i.ytimg.com/vi/${id}/hqdefault.jpg` };
 }
 
 function parseNextItem(item: any): SearchResult | null {

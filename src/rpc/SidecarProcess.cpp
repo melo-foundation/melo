@@ -151,7 +151,7 @@ void SidecarProcess::start() {
                                " (run: pnpm -C sidecar build)");
         return;
     }
-    buf_.clear();
+    framer_.clear();
     // Node keeps glibc's freed blocks and a 16 MB young generation: a 128 KB mmap
     // threshold and a 4 MB semi-space hold the sidecar 16 MB lower at the same warm-up;
     // V8's optimize-for-size takes 15 MB more off at rest, 29 at the peak
@@ -182,13 +182,7 @@ void SidecarProcess::sendLine(const QByteArray& jsonLine) {
 }
 
 void SidecarProcess::onReadyRead() {
-    buf_ += proc_.readAllStandardOutput();
-    int nl;
-    while ((nl = buf_.indexOf('\n')) >= 0) {
-        const QByteArray line = buf_.left(nl);
-        buf_.remove(0, nl + 1);
-        if (!line.trimmed().isEmpty()) emit lineReceived(line);
-    }
+    framer_.feed(proc_.readAllStandardOutput(), [this](const QByteArray& line) { emit lineReceived(line); });
 }
 
 void SidecarProcess::onFinished(int code, QProcess::ExitStatus status) {

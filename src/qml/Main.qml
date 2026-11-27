@@ -979,7 +979,8 @@ Window {
 
     Component.onCompleted: {
         shownView = PlayerState.view
-        if (Qt.platform.pluginName === "xcb") { WindowCtl.keepBufferInStep(root); WindowCtl.keepBufferInStep(miniWin) }
+        WindowCtl.keepBufferInStep(root)
+        WindowCtl.keepBufferInStep(miniWin)
         if (Settings.loaded) applySavedSettings()
         // Once at startup, or it never runs at all: the window opens at the
         // size it was saved with, so nothing resizes it, and dprGeneration

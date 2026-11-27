@@ -284,6 +284,7 @@ set(MELO_SOURCES
     src/plugins/PluginUiHub.cpp
     src/plugins/PluginUiHub.h
     src/plugins/PluginWindowHost.cpp
+    src/plugins/WindowShape.cpp
     src/plugins/PluginWindowHost.h
     src/plugins/PluginWindowsHub.cpp
     src/plugins/PluginWindowsHub.h
@@ -782,6 +783,19 @@ if(Qt6Test_FOUND)
         MELO_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
     target_link_libraries(tst_themekeys PRIVATE Qt6::Core Qt6::Test)
     add_test(NAME themekeys COMMAND tst_themekeys)
+
+    # plugin window sizes and shapes at the edges of an int
+    add_executable(tst_windowdecl tests/cpp/tst_windowdecl.cpp src/plugins/WindowShape.cpp)
+    target_include_directories(tst_windowdecl PRIVATE src/plugins)
+    target_link_libraries(tst_windowdecl PRIVATE Qt6::Gui Qt6::Test)
+    add_test(NAME windowdecl COMMAND tst_windowdecl)
+
+    # the sidecar's stdout: NDJSON framing and reply ids
+    add_executable(tst_rpcclient tests/cpp/tst_rpcclient.cpp
+        src/rpc/RpcClient.cpp src/rpc/SidecarProcess.cpp src/rpc/NodeBootstrap.cpp)
+    target_include_directories(tst_rpcclient PRIVATE src/rpc src/core)
+    target_link_libraries(tst_rpcclient PRIVATE Qt6::Core Qt6::Network Qt6::Test melo_pluginguard)
+    add_test(NAME rpcclient COMMAND tst_rpcclient)
 
     # The theme format's pure functions. Links the real ThemeFormat.
     add_executable(tst_contextmenuguard tests/cpp/tst_contextmenuguard.cpp)
@@ -2009,6 +2023,7 @@ if(Qt6Test_FOUND)
     add_executable(tst_windowshape
         tests/cpp/tst_windowshape.cpp
         src/plugins/PluginWindowHost.cpp
+        src/plugins/WindowShape.cpp
         src/plugins/PluginWindowHost.h
         src/plugins/PluginUiHost.cpp
         src/plugins/MeloUi.cpp
@@ -2057,6 +2072,7 @@ if(Qt6Test_FOUND)
         add_executable(tst_windowsnap
             tests/cpp/tst_windowsnap.cpp
             src/plugins/PluginWindowHost.cpp
+            src/plugins/WindowShape.cpp
             src/plugins/PluginWindowHost.h
             src/plugins/PluginUiHost.cpp
             src/plugins/MeloUi.cpp
@@ -2112,6 +2128,7 @@ if(Qt6Test_FOUND)
         src/plugins/PluginWindowsHub.cpp
         src/plugins/PluginWindowsHub.h
         src/plugins/PluginWindowHost.cpp
+        src/plugins/WindowShape.cpp
         src/plugins/PluginWindowHost.h
         src/plugins/PluginUiHost.cpp
         src/plugins/MeloUi.cpp
@@ -2287,4 +2304,22 @@ if(NOT WIN32)
             set_property(TEST ${_t} APPEND PROPERTY ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
         endif()
     endforeach()
+endif()
+
+# offscreen tests draw through Qt 6.12's offscreen plugin with its GLX resize fixed
+# (tests/offscreen-plugin): grabs no longer come back drawn only in their first 100x100
+if(UNIX AND NOT APPLE AND Qt6_VERSION VERSION_GREATER_EQUAL 6.12 AND Qt6_VERSION VERSION_LESS 6.13)
+    find_package(X11 QUIET)
+    find_package(Qt6 QUIET COMPONENTS CorePrivate GuiPrivate)
+    if(X11_FOUND AND TARGET Qt6::GuiPrivate AND TARGET Qt6::CorePrivate)
+        set(MELO_TEST_PLUGIN_DIR ${CMAKE_BINARY_DIR}/test-plugins)
+        add_subdirectory(tests/offscreen-plugin)
+        get_property(_melo_tests DIRECTORY PROPERTY TESTS)
+        foreach(_t IN LISTS _melo_tests)
+            get_test_property(${_t} ENVIRONMENT _melo_env)
+            if(_melo_env MATCHES "QT_QPA_PLATFORM=offscreen")
+                set_property(TEST ${_t} APPEND PROPERTY ENVIRONMENT "QT_PLUGIN_PATH=${MELO_TEST_PLUGIN_DIR}")
+            endif()
+        endforeach()
+    endif()
 endif()

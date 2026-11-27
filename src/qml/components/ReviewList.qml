@@ -2,11 +2,10 @@ import QtQuick
 import ".."
 
 // The library's review list: one column per field, current against suggested,
-// a changed field highlighted, then the score and Accept / Reject.
+// a changed field highlighted, then the score and Accept / Reject. It sits in the
+// library view's header, which the view builds: no element scope of its own.
 Column {
     id: reviewList
-    readonly property string themeScope: "library.review"
-    readonly property string themeLabel: "Review list"
     // tracks held for review: { id, artist, title, album, year, suggested: TrackMetadata }
     property var items: []
     signal settled(string id, bool accepted)

@@ -147,7 +147,12 @@ describe.skipIf(!unix)("reading a browser's cookies", () => {
     process.env.MELO_FAKE_LOG = log;
     writeFileSync(fake, `#!/bin/bash
 [ "$1" = --ignore-config ] && [ "$2" = --no-plugin-dirs ] && shift 2 || { echo "ERROR: user config not ignored" >&2; exit 2; }
-b="$2"; f="$4"
+b=""; f=""
+while [ $# -gt 0 ]; do
+  case "$1" in --cookies-from-browser) b="$2"; shift 2 ;; --cookies) f="$2"; shift 2 ;; *) shift ;; esac
+done
+# a jar written anywhere but the absolute path melo gave lands in the repo
+case "$f" in /*) ;; *) echo "ERROR: --cookies is not an absolute path: '$f'" >&2; exit 2 ;; esac
 if [ -p "$f" ]; then echo fifo >> "$MELO_FAKE_LOG"; else echo file >> "$MELO_FAKE_LOG"; fi
 # as yt-dlp: a readable --cookies is loaded first, and one without the header is refused
 if [ -r "$f" ]; then

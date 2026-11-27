@@ -35,30 +35,37 @@ export class LibraryDb {
   /** path ":memory:" holds a library that lives in library.v2.json until it is migrated. */
   constructor(path: string) {
     this.db = new DatabaseSync(path);
-    if (path !== ":memory:")
-      this.db.exec("PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA busy_timeout = 2000;");
-    const version = Number((this.db.prepare("PRAGMA user_version").get() as { user_version: number }).user_version);
-    if (version > SCHEMA) throw new Error(`library.db is schema ${version}; this build reads ${SCHEMA}`);
-    this.db.exec(`
-      CREATE TABLE IF NOT EXISTS tracks (
-        id TEXT PRIMARY KEY, seq INTEGER NOT NULL, added_at REAL NOT NULL, duration REAL NOT NULL,
-        title_key TEXT NOT NULL, artist_key TEXT NOT NULL, hay TEXT NOT NULL, data TEXT NOT NULL);
-      CREATE TABLE IF NOT EXISTS playlists (id TEXT PRIMARY KEY, seq INTEGER NOT NULL, data TEXT NOT NULL);
-      CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
-      PRAGMA user_version = ${SCHEMA};`);
-    this.derived(true);
-    // a row keeps its place in the list when it is rewritten
-    this.putTrack = this.db.prepare(`
-      INSERT INTO tracks (id, seq, added_at, duration, title_key, artist_key, hay, data) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-      ON CONFLICT(id) DO UPDATE SET added_at = excluded.added_at, duration = excluded.duration,
-        title_key = excluded.title_key, artist_key = excluded.artist_key, hay = excluded.hay, data = excluded.data`);
-    this.delTrack = this.db.prepare("DELETE FROM tracks WHERE id = ?");
-    this.putPlaylist = this.db.prepare(
-      "INSERT INTO playlists (id, seq, data) VALUES (?, ?, ?) ON CONFLICT(id) DO UPDATE SET data = excluded.data");
-    this.delPlaylist = this.db.prepare("DELETE FROM playlists WHERE id = ?");
-    for (const t of ["tracks", "playlists"] as const) {
-      const r = this.db.prepare(`SELECT COALESCE(MAX(seq), -1) AS m FROM ${t}`).get() as { m: number };
-      this.nextSeq[t] = Number(r.m) + 1;
+    // a file that opens and then fails (not a database, a newer schema) is closed again: on Windows an
+    // open handle keeps the file locked, so it could not be moved aside or replaced
+    try {
+      if (path !== ":memory:")
+        this.db.exec("PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA busy_timeout = 2000;");
+      const version = Number((this.db.prepare("PRAGMA user_version").get() as { user_version: number }).user_version);
+      if (version > SCHEMA) throw new Error(`library.db is schema ${version}; this build reads ${SCHEMA}`);
+      this.db.exec(`
+        CREATE TABLE IF NOT EXISTS tracks (
+          id TEXT PRIMARY KEY, seq INTEGER NOT NULL, added_at REAL NOT NULL, duration REAL NOT NULL,
+          title_key TEXT NOT NULL, artist_key TEXT NOT NULL, hay TEXT NOT NULL, data TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS playlists (id TEXT PRIMARY KEY, seq INTEGER NOT NULL, data TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+        PRAGMA user_version = ${SCHEMA};`);
+      this.derived(true);
+      // a row keeps its place in the list when it is rewritten
+      this.putTrack = this.db.prepare(`
+        INSERT INTO tracks (id, seq, added_at, duration, title_key, artist_key, hay, data) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(id) DO UPDATE SET added_at = excluded.added_at, duration = excluded.duration,
+          title_key = excluded.title_key, artist_key = excluded.artist_key, hay = excluded.hay, data = excluded.data`);
+      this.delTrack = this.db.prepare("DELETE FROM tracks WHERE id = ?");
+      this.putPlaylist = this.db.prepare(
+        "INSERT INTO playlists (id, seq, data) VALUES (?, ?, ?) ON CONFLICT(id) DO UPDATE SET data = excluded.data");
+      this.delPlaylist = this.db.prepare("DELETE FROM playlists WHERE id = ?");
+      for (const t of ["tracks", "playlists"] as const) {
+        const r = this.db.prepare(`SELECT COALESCE(MAX(seq), -1) AS m FROM ${t}`).get() as { m: number };
+        this.nextSeq[t] = Number(r.m) + 1;
+      }
+    } catch (e) {
+      this.db.close();
+      throw e;
     }
   }
 

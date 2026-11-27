@@ -4,6 +4,7 @@ import { join } from "path";
 import { tmpdir } from "os";
 import { setEnv } from "./env";
 import * as lib from "./library";
+import { DatabaseSync } from "node:sqlite";
 import { LibraryDb, type SortKey } from "./library-db";
 import type { LibraryData, LibraryTrack } from "./library";
 
@@ -123,6 +124,35 @@ describe("every change survives a restart", () => {
     lib.removePlaylist(re);
     open();
     expect(lib.getLibrary().playlists.map((p) => p.title)).toEqual(["Mine 2"]);
+  });
+});
+
+describe("a library.db that will not open is let go", () => {
+  // an open handle locks the file on Windows: it could not be moved aside or replaced while melo runs
+  it("not a database, or a newer schema: the handle is closed before the error", () => {
+    const closed = vi.spyOn(DatabaseSync.prototype, "close");
+    writeFileSync(dbFile(), "not a database");
+    expect(() => new LibraryDb(dbFile())).toThrow();
+    expect(closed).toHaveBeenCalledTimes(1);
+    rmSync(dbFile());
+    const newer = new DatabaseSync(dbFile());
+    newer.exec("PRAGMA user_version = 99");
+    newer.close();
+    closed.mockClear();
+    expect(() => new LibraryDb(dbFile())).toThrow(/schema 99/);
+    expect(closed).toHaveBeenCalledTimes(1);
+    closed.mockRestore();
+  });
+
+  it("a session over a broken library.db holds no handle to it", () => {
+    writeFileSync(dbFile(), "not a database");
+    const closed = vi.spyOn(DatabaseSync.prototype, "close");
+    open();
+    expect(closed).toHaveBeenCalledTimes(1);
+    closed.mockRestore();
+    // the file can go while the session runs, as on Windows
+    rmSync(dbFile());
+    expect(existsSync(dbFile())).toBe(false);
   });
 });
 

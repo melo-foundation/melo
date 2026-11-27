@@ -2,6 +2,7 @@
 #include <QObject>
 #include <QProcess>
 #include <QElapsedTimer>
+#include "NdjsonFramer.h"
 
 // Owns the sidecar child process: spawn (node + bundle path resolution), NDJSON
 // line reassembly, stderr forwarding, restart policy (max 3 restarts / 60s).
@@ -34,7 +35,7 @@ private:
     static QString resolveBundle();
 
     QProcess proc_;
-    QByteArray buf_;
+    NdjsonFramer framer_;
     int restarts_ = 0;
     QElapsedTimer restartWindow_;
 };

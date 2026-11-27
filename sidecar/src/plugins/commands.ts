@@ -1,3 +1,5 @@
+import { show } from "../show";
+
 export const GESTURE_IDS = [
   "playerBar.doubleClick",
   "titleBar.doubleClick",
@@ -43,7 +45,7 @@ export function validateCommands(raw: unknown):
       return { commands: [], error: "commands entries must be objects" };
     const command = value as Record<string, unknown>;
     if (typeof command.id !== "string" || !/^[a-z][a-zA-Z0-9]*$/.test(command.id))
-      return { commands: [], error: `command id must be a slug: ${String(command.id)}` };
+      return { commands: [], error: `command id must be a slug: ${show(command.id)}` };
     if (ids.has(command.id))
       return { commands: [], error: `duplicate command id: ${command.id}` };
     if (typeof command.label !== "string" || command.label.length === 0)

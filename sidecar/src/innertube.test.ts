@@ -101,6 +101,59 @@ describe("parseNextResponse", () => {
     const empty = parseNextResponse({});
     expect(empty).toEqual({ autoplay: null, suggestions: [], continuation: "", info: null, chips: [] });
   });
+
+  // A signed-in /next: the related list sits in an itemSectionRenderer behind a
+  // chip cloud, and the autoplay video is not in it.
+  const signedIn = (overlays: object) => ({
+    contents: { twoColumnWatchNextResults: {
+      autoplay: { autoplay: { sets: [{ autoplayVideo: { watchEndpoint: { videoId: "auto1" } } }] } },
+      secondaryResults: { secondaryResults: { results: [
+        { relatedChipCloudRenderer: {} },
+        { itemSectionRenderer: { contents: [
+          lockup("rel1", {}),
+          { continuationItemRenderer: { continuationEndpoint: { continuationCommand: { token: "TOK2" } } } },
+        ] } },
+      ] } },
+    } },
+    playerOverlays: { playerOverlayRenderer: overlays },
+  });
+  const upNext = { autoplay: { playerOverlayAutoplayRenderer: {
+    videoId: "auto1",
+    videoTitle: { simpleText: "Up next song" },
+    byline: { runs: [{ text: "Up next artist",
+                       navigationEndpoint: { browseEndpoint: { browseId: "UCupnext" } } }] },
+    background: { thumbnails: [{ url: "https://i.ytimg.com/vi/auto1/hq.jpg", width: 336 }] },
+    thumbnailOverlays: [{ thumbnailOverlayTimeStatusRenderer: { text: { simpleText: "3:24" } } }],
+  } } };
+
+  it("reads the related list inside a chip section", () => {
+    const r = parseNextResponse(signedIn(upNext));
+    expect(r.suggestions.map((s) => s.id)).toEqual(["rel1"]);
+    expect(r.continuation).toBe("TOK2");
+  });
+
+  it("titles an autoplay video missing from the related list from the Up next overlay", () => {
+    expect(parseNextResponse(signedIn(upNext)).autoplay).toEqual({
+      id: "auto1", title: "Up next song", channel: "Up next artist", duration: 204,
+      thumbnail: "https://i.ytimg.com/vi/auto1/hq.jpg", channelId: "UCupnext",
+    });
+  });
+
+  it("falls back to the end screen, then to the video's own picture", () => {
+    const endScreen = { endScreen: { watchNextEndScreenRenderer: { results: [{ endScreenVideoRenderer: {
+      videoId: "auto1", title: { simpleText: "End screen song" },
+      shortBylineText: { runs: [{ text: "End screen artist" }] },
+      lengthInSeconds: 200,
+      thumbnail: { thumbnails: [{ url: "https://i.ytimg.com/vi/auto1/es.jpg", width: 336 }] },
+    } }] } } };
+    const es = parseNextResponse(signedIn(endScreen)).autoplay!;
+    expect([es.title, es.channel, es.duration, es.thumbnail])
+      .toEqual(["End screen song", "End screen artist", 200, "https://i.ytimg.com/vi/auto1/es.jpg"]);
+
+    expect(parseNextResponse(signedIn({})).autoplay)
+      .toEqual({ id: "auto1", title: "", channel: "", duration: 0,
+                 thumbnail: "https://i.ytimg.com/vi/auto1/hqdefault.jpg" });
+  });
 });
 
 // Signed-in is the presence of the cookie the SAPISIDHASH is computed from:

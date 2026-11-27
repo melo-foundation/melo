@@ -120,7 +120,7 @@ runs:
     - name: ffmpeg config.log
       if: failure() && steps.ffmpeg.outcome == 'failure'
       shell: bash
-      run: tail -80 vendor/ffmpeg-src/ffmpeg-7.1.1/ffbuild/config.log || true
+      run: tail -80 vendor/ffmpeg-src/ffmpeg-7.1.5/ffbuild/config.log || true
     - name: Presets
       id: presets
       if: steps.vendor-cache.outputs.cache-hit != 'true'

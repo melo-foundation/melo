@@ -2,6 +2,7 @@
 // HARD RULE: stdout carries protocol only; all logging goes to stderr.
 
 import { createInterface } from "readline";
+import { show } from "./show";
 
 type Handler = (params: any) => Promise<unknown> | unknown;
 
@@ -34,8 +35,44 @@ export class RpcError extends Error {
   }
 }
 
-function respond(id: unknown, body: object): void {
-  process.stdout.write(JSON.stringify({ jsonrpc: "2.0", id, ...body }) + "\n");
+type Write = (line: string) => void;
+
+function respond(write: Write, id: unknown, body: object): void {
+  write(JSON.stringify({ jsonrpc: "2.0", id, ...body }) + "\n");
+}
+
+/** One line of stdin: at most one reply through `write`, and a request with an id always gets one. */
+export async function handleLine(line: string, write: Write): Promise<void> {
+  if (!line.trim()) return;
+  let msg: any;
+  try {
+    msg = JSON.parse(line);
+  } catch {
+    respond(write, null, { error: { code: -32700, message: "parse error" } });
+    return;
+  }
+  // valid JSON that is no request object ("null", "[]", "5") answers as JSON-RPC's invalid request
+  if (msg === null || typeof msg !== "object" || Array.isArray(msg)) {
+    respond(write, null, { error: { code: -32600, message: "invalid request" } });
+    return;
+  }
+  const { id, method: name, params } = msg;
+  const fn = handlers.get(name);
+  try { requestHook?.(name, params); } catch { /* a hook never fails a request */ }
+  if (!fn) {
+    if (id !== undefined) respond(write, id, { error: { code: -32601, message: `unknown method ${show(name)}` } });
+    return;
+  }
+  try {
+    const result = await fn(params ?? {});
+    if (id !== undefined) respond(write, id, { result: result ?? null });
+  } catch (e: any) {
+    log(`[rpc] ${name} failed:`, e?.stack ?? e);
+    if (id !== undefined) {
+      const code = e instanceof RpcError ? e.code : -32000;
+      respond(write, id, { error: { code, message: String(e?.message ?? e), data: e?.data } });
+    }
+  }
 }
 
 export function run(): void {
@@ -50,32 +87,6 @@ export function run(): void {
   });
 
   const rl = createInterface({ input: process.stdin, terminal: false });
-  rl.on("line", async (line) => {
-    if (!line.trim()) return;
-    let msg: any;
-    try {
-      msg = JSON.parse(line);
-    } catch {
-      respond(null, { error: { code: -32700, message: "parse error" } });
-      return;
-    }
-    const { id, method: name, params } = msg;
-    const fn = handlers.get(name);
-    try { requestHook?.(name, params); } catch { /* a hook never fails a request */ }
-    if (!fn) {
-      if (id !== undefined) respond(id, { error: { code: -32601, message: `unknown method ${name}` } });
-      return;
-    }
-    try {
-      const result = await fn(params ?? {});
-      if (id !== undefined) respond(id, { result: result ?? null });
-    } catch (e: any) {
-      log(`[rpc] ${name} failed:`, e?.stack ?? e);
-      if (id !== undefined) {
-        const code = e instanceof RpcError ? e.code : -32000;
-        respond(id, { error: { code, message: String(e?.message ?? e), data: e?.data } });
-      }
-    }
-  });
+  rl.on("line", (line) => handleLine(line, (out) => process.stdout.write(out)));
   rl.on("close", () => process.exit(0));
 }
