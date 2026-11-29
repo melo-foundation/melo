@@ -17,7 +17,10 @@ ShaderEffect {
 
     visible: lKind !== "adaptive"
     readonly property string lKind: Theme.sourceOf(modelData)
-    readonly property var lPrm: Theme.styledOf(modelData)
+    // ...under a lever step on its tint's layers while its fill is shown (Theme.leverLayer)
+    // (`follows`: a layer that draws nothing waits too)
+    property bool follows: true
+    readonly property var lPrm: Theme.styledOf(Theme.leverLayer(modelData, follows && host !== null && host.visible))
     readonly property color lCol: Theme.colorOf(modelData, "#ffffff")
     readonly property bool lImage: Theme.fillImage(lKind)
     // a driven picture takes the shader built with its drive; every other picture the plain one
@@ -55,7 +58,8 @@ ShaderEffect {
     readonly property string space: host.local ? "item" : String(modelData.space || "window")
     // Nine-slice belongs to the actual control, never to a window-sized tile.
     readonly property bool inItem: space === "item" || (lKind === "image" && par2.x === 5)
-    property vector4d geo0: inItem ? Qt.vector4d(0, 0, Math.max(1, host.width), Math.max(1, host.height))
+    // A plain colour is the same anywhere: with no origin it is not redrawn as its item moves
+    property vector4d geo0: inItem || lKind === "colour" ? Qt.vector4d(0, 0, Math.max(1, host.width), Math.max(1, host.height))
                           : space === "scroll" && host.scroller ? host.geoScroll : host.geo0
     // the pattern's unit: this item's own size when the pattern is its own, a
     // fixed 800px otherwise so a resize never rescales a fill

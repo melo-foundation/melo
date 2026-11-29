@@ -896,10 +896,50 @@ void ThemeStore::setTintLayers(const QString& id, const QVariantList& layers) {
         writeTints(list);
     } else endPreview();
 }
+// Two lists of a tint's layers that differ only in numbers inside `params`: a lever moved. Not
+// with a picture or a contour, whose levers change what is built (a file, the field's reach).
+static bool leversOnly(const QJsonArray& was, const QJsonArray& now) {
+    if (was.size() != now.size() || was.isEmpty()) return false;
+    const auto lever = [](const QJsonValue& v) { return v.isDouble() || v.isBool() || v.isUndefined(); };
+    for (int i = 0; i < was.size(); ++i) {
+        if (!was[i].isObject() || !now[i].isObject()) return false;
+        QJsonObject a = was[i].toObject(), b = now[i].toObject();
+        const QString src = b.value("source").toString();
+        if (src == QLatin1String("image") || src == QLatin1String("contour")) return false;
+        QJsonObject pa = a.value("params").toObject(), pb = b.value("params").toObject();
+        QStringList keys = pa.keys() + pb.keys();
+        for (const QString& k : std::as_const(keys))
+            if (lever(pa.value(k)) && lever(pb.value(k)) && (pa.contains(k) || pb.contains(k))) { pa.remove(k); pb.remove(k); }
+        a["params"] = pa; b["params"] = pb;
+        if (a != b) return false;
+    }
+    return true;
+}
+// `next` against the tints as drawn: tint `id` alone differs, and only by a lever step on its
+// layers. Then its fills take the numbers (tintLevers) and the palette stays as it is.
+bool ThemeStore::leverStep(const QString& id, const QJsonArray& next) {
+    if (next.size() != shownTints_.size()) return false;
+    QJsonArray layers;
+    bool found = false;
+    for (int i = 0; i < next.size(); ++i) {
+        QJsonObject was = shownTints_[i].toObject(), now = next[i].toObject();
+        if (now.value("id").toString() != id) { if (was != now) return false; continue; }
+        layers = now.value("layers").toArray();
+        if (!leversOnly(was.value("layers").toArray(), layers)) return false;
+        was.remove("layers"); now.remove("layers");
+        if (was != now) return false;
+        found = true;
+    }
+    if (!found) return false;
+    leverTint_ = id;
+    emit tintLevers(id, layers.toVariantList());
+    return true;
+}
 void ThemeStore::previewTintLayers(const QString& id, const QVariantList& layers) {
     const QJsonArray ls = tintLayersOf(unwrapJs(layers).toList());
     QJsonArray list = currentTints();
     editTintIn(list, id, [&](QJsonObject& o) { if (ls.isEmpty()) o.remove("layers"); else o["layers"] = ls; });
+    if (leverStep(id, list)) return;
     showPreview(rawPalette(), list);
 }
 void ThemeStore::setTintApply(const QString& id, const QString& apply) {
@@ -953,6 +993,7 @@ void ThemeStore::previewTintEdit(const QString& id, const QVariantMap& edit) {
     bool ok = true;
     editTintIn(list, id, [&](QJsonObject& o) { ok = editedTint(o, e); });
     if (!ok) { applyPalette(); return; }
+    if (leverStep(id, list)) return;
     showPreview(rawPalette(), list);
 }
 void ThemeStore::setTintEdit(const QString& id, const QVariantMap& edit) {

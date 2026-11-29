@@ -831,11 +831,11 @@ QtObject {
             const lo = optFrom(o), hi = optTo(o)
             out += hex2((v - lo) / (hi - lo) * 255)
         }
-        // a palette's colours: "v", a count byte, then a role byte, ff and the colour, or fe for
-        // one left to the ramp
+        // a palette's colours: "v" ("w" once stored as picks, `palv` 2), a count byte, then a role
+        // byte, ff and the colour, or fe for an empty one
         if ((kind === "palette" || kind === "posterize" || kind === "dither") && isList(own.pal) && own.pal.length) {
             const n = Math.min(16, own.pal.length)
-            out += "v" + hex2(n)
+            out += (own.palv === 2 ? "w" : "v") + hex2(n)
             for (let i = 0; i < n; ++i) {
                 const r = own.pal[i]
                 if (r === undefined || r === null || r === "") { out += "fe"; continue }
@@ -946,7 +946,8 @@ QtObject {
                 j += 2
             }
         }
-        if ((kind === "palette" || kind === "posterize" || kind === "dither") && c[j] === "v" && isHex(c.substr(j + 1, 2))) {
+        if ((kind === "palette" || kind === "posterize" || kind === "dither") && (c[j] === "v" || c[j] === "w") && isHex(c.substr(j + 1, 2))) {
+            if (c[j] === "w") params.palv = 2
             const n = Math.min(16, byteOf(c, j + 1)), pal = []
             j += 3
             for (let k = 0; k < n && isHex(c.substr(j, 2)); ++k) {
@@ -1462,6 +1463,52 @@ QtObject {
                   src: a.src !== undefined ? String(a.src) : d.src,
                   own: own })
     }
+    // A LEVER STEP on a tint's layers (ThemeBackend.tintLevers): only numbers in their params
+    // moved, so the layers that draw them take the numbers here and no palette is published.
+    // Only shown fills follow each step; a hidden one reads the step when it is next shown, and
+    // the palette holds the final values from the commit on.
+    property var leverLive: null              // { tint, src: [kind], prm: [styled params] }
+    readonly property var leverCounters: ({})   // tint id -> its counter (revComp)
+    function leverGen(id) {
+        let c = leverCounters[id]
+        if (c === undefined) c = leverCounters[id] = counter()
+        return c
+    }
+    // a layer as drawn now: itself, or its params under the step when it is one of the tint's
+    function leverLayer(L, shown) {
+        if (L === null || L === undefined || !L.tint || !(L.tintAt >= 0)) return L
+        const c = leverGen(L.tint)
+        if (!shown) return L
+        const dep = c.v, lv = leverLive
+        if (lv === null || lv.tint !== L.tint || L.tintAt >= lv.prm.length || lv.src[L.tintAt] !== L.source) return L
+        const was = L.params, now = lv.prm[L.tintAt], own = {}
+        const lever = (v) => typeof v === "number" || typeof v === "boolean"
+        // the layer itself while the step leaves its numbers where they are: nothing downstream runs
+        let same = was.speed === now.speed && was.scale === now.scale && was.angle === now.angle
+        for (const k in was.own) if (!lever(was.own[k])) own[k] = was.own[k]; else if (was.own[k] !== now.own[k]) same = false
+        for (const k in now.own) if (lever(now.own[k])) { own[k] = now.own[k]; if (was.own[k] !== now.own[k]) same = false }
+        if (same) return L
+        return ({ params: { speed: now.speed, scale: now.scale, angle: now.angle,
+                            colours: was.colours, src: was.src, own: own } })
+    }
+    // a step with a moving layer runs the clock, as a palette with one does
+    readonly property bool leverMoving: {
+        const lv = leverLive
+        if (lv === null) return false
+        for (let i = 0; i < lv.prm.length; ++i) if (isStyled(lv.src[i]) && fillMoves(lv.src[i], lv.prm[i])) return true
+        return false
+    }
+    readonly property Connections leverWatch: Connections {
+        target: typeof ThemeBackend !== "undefined" ? ThemeBackend : null
+        ignoreUnknownSignals: true   // a baker's backend has no levers
+        function onTintLevers(id, layers) {
+            const was = Theme.leverLive
+            Theme.leverLive = id.length ? ({ tint: id, src: layers.map(l => Theme.sourceOf(l)),
+                                             prm: layers.map(l => Theme.styledOf(l)) }) : null
+            if (was !== null && was.tint !== id) ++Theme.leverGen(was.tint).v
+            if (id.length) ++Theme.leverGen(id).v
+        }
+    }
     // An entry as a list of layers, bottom-up. An entry without layers is one
     // layer; per-layer opacity and blend default to the entry's, so flat entries keep
     // their meaning.
@@ -1492,7 +1539,9 @@ QtObject {
             // and which stops are; a text block's one pass reads those from the words
             tint: (e !== null && typeof e === "object" && e["@tint"] !== undefined) ? String(e["@tint"]) : "",
             place: e !== null && typeof e === "object" && e["@place"] === true,
-            placeStops: (e !== null && typeof e === "object" && e["@placeStops"] !== undefined) ? Number(e["@placeStops"]) : 0
+            placeStops: (e !== null && typeof e === "object" && e["@placeStops"] !== undefined) ? Number(e["@placeStops"]) : 0,
+            // ...and which of the tint's layers it is (-1: the place's own): a lever step finds it
+            tintAt: (e !== null && typeof e === "object" && e["@at"] !== undefined) ? Number(e["@at"]) : -1
         })
         if (v === null || typeof v !== "object" || !isList(v.layers)) return [one(v)]
         // A layer may be a bare colour string, as a plain colour is written
@@ -1616,7 +1665,7 @@ QtObject {
     // a timer at that rate. Both add the time that passed, so a switch between
     // them neither jumps nor changes the speed.
     // Only while a moving layer is on screen in a shown window.
-    readonly property bool clockWanted: Theme.shown && ((Theme.anyAnimated && Theme.movingLive > 0) || Theme.previewing > 0)
+    readonly property bool clockWanted: Theme.shown && (((Theme.anyAnimated || Theme.leverMoving) && Theme.movingLive > 0) || Theme.previewing > 0)
     // FillLayers that bind the clock now: moving, visible and of non-zero size
     property int movingLive: 0
     // a melo window is shown: not minimised, on another desktop or locked
@@ -3133,9 +3182,11 @@ QtObject {
         o.pal = pal
         return o
     }
+    readonly property var noVecs: []
     function paletteVecs(kind, raw) {
         const out = []
         const cs = filterColours(kind, raw && raw.params)
+        if (cs.length === 0) return noVecs
         for (let i = 0; i < 16; ++i) {
             if (i >= cs.length) { out.push(Qt.vector4d(0, 0, 0, -1)); continue }
             const c = cs[i], L = oklab(c)

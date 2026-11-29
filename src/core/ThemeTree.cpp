@@ -916,7 +916,7 @@ static QString offsetFrom(const Rgb& p, const QJsonObject& off) {
     c.h = std::fmod(c.h + off.value("h").toDouble(0) + 720, 360);
     return toHex(fromLch(c, p.a));
 }
-static QJsonObject tintLayer(const QJsonValue& v, const Rgb& p, double placeOpacity, const QString& id) {
+static QJsonObject tintLayer(const QJsonValue& v, const Rgb& p, double placeOpacity, const QString& id, int at) {
     QJsonObject o = v.isObject() ? v.toObject() : QJsonObject{{"colour", v}};
     const QJsonValue t = o.value(QStringLiteral("tint"));
     const bool ownId = t.isObject() && !t.toObject().value("id").toString().isEmpty();
@@ -927,7 +927,12 @@ static QJsonObject tintLayer(const QJsonValue& v, const Rgb& p, double placeOpac
         o["colour"] = toHex(p);
         o["@place"] = true;
     }
-    if (o.value("params").isObject()) {
+    if (o.value("natural").toBool() && o.value("params").isObject()) {
+        // Natural: the fill's own palette at every place, whatever list rode along
+        QJsonObject pr = o.value("params").toObject();
+        pr.remove("colours"); pr.remove("tints");
+        o["params"] = pr;
+    } else if (o.value("params").isObject()) {
         QJsonObject pr = o.value("params").toObject();
         QJsonArray cols = pr.value("colours").toArray(), refs = pr.value("tints").toArray();
         bool anyRef = false;
@@ -950,6 +955,7 @@ static QJsonObject tintLayer(const QJsonValue& v, const Rgb& p, double placeOpac
     const double a = placeOpacity * o.value("opacity").toDouble(1);
     if (a < 1 || o.contains("opacity")) o["opacity"] = a;
     o["@tint"] = id;
+    o["@at"] = at;   // which of the tint's layers: a lever step finds it by this
     return o;
 }
 // one layer of a place's entry as the layers it draws: itself, or with the tint's
@@ -968,7 +974,7 @@ static QJsonArray expandPlace(const QJsonValue& v, const TintMap& tints) {
     const Rgb p = placeColour(ref, *it, lit.ok ? lit.a : 1);
     const double po = it->position == TintPosition::Replace ? pl.value("opacity").toDouble(1) : 1;
     QJsonArray stack;
-    for (const QJsonValue& l : it->layers) stack.append(tintLayer(l, p, po, ref.value("id").toString()));
+    for (int i = 0; i < it->layers.size(); ++i) stack.append(tintLayer(it->layers[i], p, po, ref.value("id").toString(), i));
     if (it->position == TintPosition::Replace) {
         QJsonObject b = stack.first().toObject();
         for (const char* k : {"mask", "maskDist", "blend"})
@@ -1097,9 +1103,15 @@ QJsonObject canonicalTree(const QJsonObject& raw) {
 }
 // The innermost scope that sets a node of the chain wins, and in it the nearest
 // node; with no such scope, the nearest node set unscoped.
+// `raw` already canonicalTree's: its keys are not rewritten per lookup
+static Hit scopedIn(const QJsonObject& raw, const QString& nodeOrRole, const QStringList& scopes,
+                    const QString& part);
 Hit resolveScoped(const QJsonObject& rawIn, const QString& nodeOrRole, const QStringList& scopes,
                   const QString& part) {
-    const QJsonObject raw = canonicalTree(rawIn);
+    return scopedIn(canonicalTree(rawIn), nodeOrRole, scopes, part);
+}
+static Hit scopedIn(const QJsonObject& raw, const QString& nodeOrRole, const QStringList& scopes,
+                    const QString& part) {
     const QStringList chain = partChain(nodeOrRole, part);
     for (const QString& s : scopes)
         for (const QString& k : chain) {
@@ -1145,9 +1157,9 @@ static QString seenId(const QString& key) {
 static QJsonArray drawnKind(const QJsonObject& layer, const QJsonObject& tree, QString scope,
                             const TintMap& tints, QStringList& seen) {
     const QString k = canonicalKey(layer.value(QStringLiteral("kind")).toString());
-    Hit h = resolveScoped(tree, k, scope.isEmpty() ? QStringList{} : QStringList{scope}, {});
+    Hit h = scopedIn(tree, k, scope.isEmpty() ? QStringList{} : QStringList{scope}, {});
     if (!h.key.isEmpty() && seen.contains(seenId(h.key)) && !parseSelector(h.key).scope.isEmpty()) {
-        h = resolveScoped(tree, k, {}, {});
+        h = scopedIn(tree, k, {}, {});
         scope.clear();
     }
     if (!h.key.isEmpty() && seen.contains(seenId(h.key))) return {};
@@ -1332,74 +1344,121 @@ static QJsonObject resolveTreeOnly(const QJsonObject& raw, const TintMap& tints)
         const Selector s = parseSelector(it.key());
         tree[selectorKey(s.key, s.part, s.scope)] = it.value();
     }
+    // The tree by scope, each entry under its key and part: a lookup is one hash probe, and a
+    // scope that sets nothing is not walked (an edit resolves the tree on every step).
+    QHash<QString, QHash<QString, QJsonValue>> byScope;
+    for (auto it = tree.constBegin(); it != tree.constEnd(); ++it) {
+        const QString& k = it.key();
+        if (k.startsWith('@')) continue;
+        const int at = k.lastIndexOf('@');
+        byScope[at >= 0 ? k.mid(at + 1) : QString()].insert(at >= 0 ? k.left(at) : k, it.value());
+    }
+    using Bucket = QHash<QString, QJsonValue>;
+    static const Bucket none;
+    const auto bucketOf = [&](const QString& s) -> const Bucket& {
+        const auto it = byScope.constFind(s);
+        return it == byScope.constEnd() ? none : *it;
+    };
+    // the first of `keys` set in the bucket
+    const auto firstSet = [](const Bucket& b, const QStringList& keys) -> QJsonValue {
+        for (const QString& k : keys) {
+            const auto it = b.constFind(k);
+            if (it != b.constEnd() && !it->isNull() && !it->isUndefined()) return *it;
+        }
+        return QJsonValue(QJsonValue::Undefined);
+    };
+    const Bucket& top = bucketOf({});
+    const auto topSet = [&](const QString& k) { return !firstSet(top, {k}).isUndefined(); };
     const QStringList roles = legacyRoles();
     // with no role of its chain set, the topmost role takes the nearest set group's entry
     for (const QString& r : roles) {
-        if (isSet(tree, r) || !isGroup(roleParent(r)) || ownOnly(r)) continue;
+        if (topSet(r) || !isGroup(roleParent(r)) || ownOnly(r)) continue;
         for (const QString& c : kindChain(r).mid(1))
-            if (isSet(tree, c)) { out[r] = resolveFace(tree.value(c), tints); break; }
+            if (topSet(c)) { out[r] = resolveFace(top.value(c), tints); break; }
     }
     // an own key holding only its kind draws the nearest entry set on the kind's chain
     for (auto it = ownChains.constBegin(); it != ownChains.constEnd(); ++it) {
         if (out.contains(it.key())) continue;
         for (const QString& k : it.value().mid(1))
-            if (isSet(tree, k)) { out[it.key()] = resolveFace(tree.value(k), tints); break; }
+            if (topSet(k)) { out[it.key()] = resolveFace(top.value(k), tints); break; }
     }
     const QString edge = QStringLiteral("edge");
+    // each role's chains once, as the keys a bucket holds
+    struct RoleKeys { QStringList plain, edges, shadows; bool surface = false; };
+    QList<RoleKeys> keysOf;
+    keysOf.reserve(roles.size());
+    for (const QString& r : roles) {
+        RoleKeys rk;
+        const QStringList chain = kindChain(r);
+        for (const QString& k : partChain(r, {})) rk.plain << canonicalKey(k);
+        if (anyParts) {
+            for (const QString& k : stopEdge(chain, edge)) rk.edges << canonicalKey(k) + QLatin1String("::edge");
+            rk.surface = isSurfaceRole(r);
+            if (rk.surface) for (const QString& k : chain) rk.shadows << canonicalKey(k) + QLatin1String("::shadow");
+        }
+        keysOf << rk;
+    }
+    // a role's unscoped entry and the tints it follows, found when a scope's tints ask
+    QList<QJsonValue> baseEntry(roles.size());
+    QList<QStringList> baseTints(roles.size());
+    QList<bool> baseKnown(roles.size(), false);
     for (const QString& s : scopes) {
-        const TintMap st = scopeTints(tree, s, tints);
+        const Bucket& b = bucketOf(s);
         const QJsonObject ov = tree.value(QLatin1Char('@') + s).toObject();
-        for (auto it = ownChains.constBegin(); it != ownChains.constEnd(); ++it)
-            for (const QString& k : it.value()) {
-                const QString key = selectorKey(k, {}, s);
-                if (isSet(tree, key)) { out[it.key() + QLatin1Char('@') + s] = resolveFace(tree.value(key), st); break; }
-            }
-        for (const QString& r : roles) {
-            const QStringList chain = kindChain(r);
-            QJsonValue hit(QJsonValue::Undefined);
-            for (const QString& k : partChain(r, {})) {
-                const QString key = selectorKey(k, {}, s);
-                if (isSet(tree, key)) { hit = tree.value(key); break; }
-            }
+        if (b.isEmpty() && ov.isEmpty()) continue;
+        const TintMap st = scopeTints(tree, s, tints);
+        for (auto it = ownChains.constBegin(); it != ownChains.constEnd(); ++it) {
+            QStringList keys;
+            for (const QString& k : it.value()) keys << canonicalKey(k);
+            const QJsonValue v = firstSet(b, keys);
+            if (!v.isUndefined()) out[it.key() + QLatin1Char('@') + s] = resolveFace(v, st);
+        }
+        for (int i = 0; i < roles.size(); ++i) {
+            const QString& r = roles[i];
+            QJsonValue hit = firstSet(b, keysOf[i].plain);
             if (hit.isUndefined() && !ov.isEmpty()) {
-                const Hit h = resolveScoped(tree, r, {}, {});
-                for (const QString& t : tintsOf(h.entry)) if (ov.contains(t)) { hit = h.entry; break; }
+                if (!baseKnown[i]) {
+                    baseKnown[i] = true;
+                    baseEntry[i] = firstSet(top, keysOf[i].plain);
+                    baseTints[i] = tintsOf(baseEntry[i].isUndefined() ? QJsonValue() : baseEntry[i]);
+                }
+                for (const QString& t : baseTints[i]) if (ov.contains(t)) { hit = baseEntry[i]; break; }
             }
             if (!hit.isUndefined()) out[r + QLatin1Char('@') + s] = resolveFace(hit, st);
-            if (anyParts)
-                for (const QString& k : stopEdge(chain, edge)) {
-                    const QString key = selectorKey(k, edge, s);
-                    if (isSet(tree, key)) { out[r + QLatin1String("::edge@") + s] = edgeEntry(resolveFace(tree.value(key), st)); break; }
-                }
+            if (anyParts) {
+                const QJsonValue e = firstSet(b, keysOf[i].edges);
+                if (!e.isUndefined()) out[r + QLatin1String("::edge@") + s] = edgeEntry(resolveFace(e, st));
+            }
         }
     }
     if (anyParts)
-        for (const QString& r : roles) {
-            const Hit h = resolveScoped(tree, r, {}, edge);
-            if (!h.key.isEmpty()) out[r + QLatin1String("::edge")] = edgeEntry(resolveFace(h.entry, tints));
+        for (int i = 0; i < roles.size(); ++i) {
+            const QJsonValue e = firstSet(top, keysOf[i].edges);
+            if (!e.isUndefined()) out[roles[i] + QLatin1String("::edge")] = edgeEntry(resolveFace(e, tints));
         }
     // ::shadow on surfaces: a null ends the chain and is written as no layers
     bool anyShadow = false;
     if (anyParts) {
-        const QString shadow = QStringLiteral("shadow");
-        const auto hit = [&](const QStringList& chain, const QString& s) -> QJsonValue {
-            for (const QString& k : chain) {
-                const auto it = tree.constFind(selectorKey(k, shadow, s));
-                if (it != tree.constEnd() && !it->isUndefined()) return *it;
+        const auto hit = [&](const Bucket& b, const QStringList& keys) -> QJsonValue {
+            for (const QString& k : keys) {
+                const auto it = b.constFind(k);
+                if (it != b.constEnd() && !it->isUndefined()) return *it;
             }
             return QJsonValue(QJsonValue::Undefined);
         };
-        for (const QString& r : roles) {
-            if (!isSurfaceRole(r)) continue;
-            const QStringList chain = kindChain(r);
-            const QJsonValue h = hit(chain, {});
+        for (int i = 0; i < roles.size(); ++i) {
+            if (!keysOf[i].surface) continue;
+            const QString& r = roles[i];
+            const QJsonValue h = hit(top, keysOf[i].shadows);
             if (!h.isUndefined()) {
                 const QJsonObject v = shadowOf(resolveRefs(h, tints));
                 out[r + QLatin1String("::shadow")] = v;
                 anyShadow = anyShadow || !v.value(QStringLiteral("layers")).toArray().isEmpty();
             }
             for (const QString& s : scopes) {
-                const QJsonValue hs = hit(chain, s);
+                const Bucket& b = bucketOf(s);
+                if (b.isEmpty()) continue;
+                const QJsonValue hs = hit(b, keysOf[i].shadows);
                 if (hs.isUndefined()) continue;
                 const QJsonObject v = shadowOf(resolveRefs(hs, scopeTints(tree, s, tints)));
                 out[r + QLatin1String("::shadow@") + s] = v;

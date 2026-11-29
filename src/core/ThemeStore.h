@@ -528,6 +528,9 @@ signals:
     // the keys whose value changed, just before paletteChanged; `all` when keys
     // came or went: every reader then runs once
     void paletteMoved(const QStringList& keys, bool all);
+    // A lever step on a tint's layers: only numbers in their params moved, so the fills that draw
+    // them take the values with no palette published. An empty id ends it: the palette holds again.
+    void tintLevers(const QString& id, const QVariantList& layers);
     void themeChanged();
     void paletteChanged();
     void settingsChanged();
@@ -795,6 +798,8 @@ private:
     QVariantMap resolvedPalette_;
     // the palette QML reads becomes `next`: paletteMoved, then paletteChanged
     void publishPalette(const QVariantMap& next);
+    bool leverStep(const QString& id, const QJsonArray& next);
+    QString leverTint_;       // the tint whose layers are shown by tintLevers, not by the palette
     QJsonArray shownTints_;   // the tints resolvedPalette_ was drawn with, a preview's included
     bool paletteQueued_ = false;   // an apply is already on the event loop
     QVariantMap mergedSettings_;      // defaults <- theme.settings <- ui.*

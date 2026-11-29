@@ -390,6 +390,30 @@ Item {
             compare(picker.height, height, "the wheel changes nothing about the window")
         }
         // a palette's colours: the same, one swatch at a time
+        // Natural: a palette fill's own colours. A set colour, then Natural: the layer stores no
+        // colours and the marker, and draws as the fill does with none
+        function test_natural_clears_the_palette() {
+            picker.open({ colour: "#808080", source: "prism", params: { speed: 0, colours: ["#ff0000"] } },
+                        ({ blend: true, adaptive: true, commit: v => committed = v }))
+            wait(30)
+            verify(!picker.natural)
+            const nat = findChild(picker.contentItem, "chipNatural")
+            verify(nat && nat.visible, "Natural is offered for a palette fill")
+            reveal(nat)
+            mouseClick(nat)
+            verify(picker.natural)
+            const v = picker.currentValue()
+            compare(v.natural, true)
+            compare(v.params.colours, undefined)
+            compare(JSON.stringify(Theme.styledOf(v).colours), "[]", "draws as prism with no palette")
+            picker.accept()
+            compare(committed.natural, true)
+            // reopened: still Natural
+            picker.open(committed, ({ blend: true, adaptive: true, commit: v => committed = v }))
+            wait(30)
+            verify(picker.natural)
+            compare(picker.currentValue().params.colours, undefined)
+        }
         function test_a_palettes_colours_are_edited_in_the_window() {
             picker.open({ layers: [{ source: "palette", params: { count: 3 } }] },
                         ({ filters: true, commit: v => committed = v }))
@@ -467,6 +491,11 @@ Item {
             compare(Theme.filterColours("dither", picker.stOwn, true).length, 4)
             verify(Theme.filterColours("dither", picker.stOwn, true, true)[2] === null)
             tryVerify(() => { const sw = findChild(part("pickerFilterOptions"), "palColour_2"); return sw && sw.empty })
+            // a copied filter keeps its picks as picks
+            const copied = Theme.codeToEntry(Theme.entryToCode({ source: "dither", params: picker.stOwn }))
+            compare(copied.params.palv, 2)
+            compare(Theme.filterColours("dither", copied.params, true, true).map(c => c ? c.toString() : null),
+                    Theme.filterColours("dither", picker.stOwn, true, true).map(c => c ? c.toString() : null))
             // one pick is one colour
             compare(Theme.filterColours("dither", ({ set: 1, levels: 5, palv: 2, pal: ["#4b85b7"] })).length, 1)
             // more slots arrive as picks, the earlier ones untouched

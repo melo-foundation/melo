@@ -81,8 +81,13 @@ function fromEntry(entry, tint, before, palette) {
         const kind = String(o.source || "")
         if (kind.length && (i >= was.length || kind !== prevKind)) {
             o.params = o.params || {}
-            if (palette(kind) && !(Array.isArray(o.params.colours) && o.params.colours.length)) o.params.colours = ["place"]
             if (o.params.speed === undefined) o.params.speed = 0
+        }
+        // Natural, or a palette fill with no colours: its own colours, never the place's
+        // a palette fill with no colours draws its own, never the place's; the Natural mark is the
+        // picker's (chosen there, or stored), never added here
+        if (o.natural || (palette(kind) && !(o.params && Array.isArray(o.params.colours) && o.params.colours.length))) {
+            if (o.params) { delete o.params.colours; delete o.params.tints }
         }
         return o
     })

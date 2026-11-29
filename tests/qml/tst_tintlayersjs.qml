@@ -11,7 +11,7 @@ TestCase {
     readonly property var tint: ({ id: "ground", colour: "#ffffff" })
     function refAt(hex) { return { id: "ground", l: 0, dc: 0, hue: 90 } }
     function colourOf(r) { return "#eeeeee" }
-    function palette(k) { return k === "comic" || k === "gradient" }
+    function palette(k) { return k === "comic" || k === "gradient" || k === "prism" }
 
     function test_emptyIsThePlace() {
         const e = TL.toEntry([], tint, refAt, colourOf)
@@ -43,18 +43,47 @@ TestCase {
         const back = TL.fromEntry({ layers: [{ colour: "#ff0000", source: "opal" }] }, tint, [{ source: "opal" }], palette)
         compare(back[0].colour, "#ff0000")
     }
-    function test_newFillTakesPlaceAndStill() {
-        const back = TL.fromEntry({ colour: "#ffffff", tint: refAt(), source: "comic" }, tint, [], palette)
-        compareJson(back[0].params.colours, ["place"])
+    // a new fill starts still in its own colours (Natural); no colours stays Natural through
+    // OK and a reopen, and a list the user set stays
+    // a new fill starts still in its own colours: no list, and no mark added here; a stored mark
+    // stays through OK and a reopen, and a list the user set stays
+    function test_newFillIsNaturalAndStill() {
+        const back = TL.fromEntry({ colour: "#ffffff", tint: refAt(), source: "prism" }, tint, [], palette)
+        compare(back[0].natural, undefined)
+        compare(back[0].params.colours, undefined)
         compare(back[0].params.speed, 0)
-        // a kind without a list: still only
         const opal = TL.fromEntry({ source: "agate", params: {} }, tint, [], palette)
         compare(opal[0].params.colours, undefined)
         compare(opal[0].params.speed, 0)
-        // an existing layer of the same kind keeps its own
+        // an existing layer of the same kind keeps its own speed; an empty list is dropped
         const kept = TL.fromEntry({ source: "comic", params: { speed: 0.4, colours: [] } }, tint, [{ source: "comic" }], palette)
         compare(kept[0].params.speed, 0.4)
-        compareJson(kept[0].params.colours, [])
+        compare(kept[0].params.colours, undefined)
+        // a stored Natural mark: through a reopen and OK, still Natural, never the place
+        const stored = [{ source: "prism", natural: true, params: { speed: 0 } }]
+        const again = TL.fromEntry(TL.toEntry(stored, tint, refAt, colourOf), tint, stored, palette)
+        compare(again[0].natural, true)
+        compare(again[0].params.colours, undefined)
+        // a list the user set is kept
+        const set = TL.fromEntry({ source: "prism", params: { speed: 0, colours: ["#ff0000", "#00ff00"] } }, tint, back, palette)
+        compareJson(set[0].params.colours, ["#ff0000", "#00ff00"])
+    }
+    // open and OK with nothing moved writes the layers back as they were (fuzz case
+    // tint-layers-ok-adds-natural)
+    function test_openAndOkChangesNothing() {
+        const stored = [{ colour: "#268f93", source: "comic" }]
+        const back = TL.fromEntry(TL.toEntry(stored, tint, refAt, colourOf), tint, stored, palette)
+        compare(back[0].natural, undefined)
+        compare(back[0].colour, "#268f93")
+        compare(back[0].source, "comic")
+    }
+    // a layer offset from a grey tint keeps its chroma and hue (fuzz case tint-layer-grey-offset-loses-hue)
+    function test_greyOffsetKeepsItsHue() {
+        const r = { id: "ground", l: 0.2485, dc: 0.105, hue: 248.9 }
+        const back = TL.fromEntry({ source: "comic", colour: "#05487b", tint: r, params: { speed: 0 } }, tint, [{ source: "comic" }], palette)
+        compareJson(back[0].tint, { l: 0.2485, dc: 0.105, hue: 248.9 })
+        const e = TL.toEntry(back, tint, refAt, colourOf)
+        compareJson(e.tint, { id: "ground", l: 0.2485, dc: 0.105, hue: 248.9 })
     }
     function compareJson(a, b) { compare(JSON.stringify(a), JSON.stringify(b)) }
 }

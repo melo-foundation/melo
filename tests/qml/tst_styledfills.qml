@@ -290,6 +290,35 @@ Rectangle {
             fill.layers = null
         }
 
+        // A layer that moves is drawn again as the clock moves: alone, and through every rung
+        // above it (a filter, a shader blend), over a plain colour or as the bottom layer.
+        function test_a_moving_layer_moves_alone_and_under_a_filter_data() {
+            const rain = ({ source: "rainbow", colour: "#ffffff", params: ({ scale: 1, angle: 0, speed: 1, colours: [] }) })
+            const half = Object.assign({ opacity: 0.5 }, rain)
+            return [
+                { tag: "alone", layers: [rain] },
+                { tag: "over_a_colour", layers: ["#ff202020", half] },
+                { tag: "under_a_filter", layers: [rain, ({ source: "pixelate", params: ({ size: 8 }) })] },
+                { tag: "under_a_dither", layers: [rain, ({ source: "dither", params: ({ size: 2, levels: 4 }) })] },
+                { tag: "under_two_filters", layers: [rain, ({ source: "grey" }), ({ source: "scanlines", params: ({ pitch: 4, darkness: 0.5 }) })] },
+                { tag: "over_a_colour_under_a_filter", layers: ["#ff202020", half, ({ source: "posterize", params: ({ levels: 6 }) })] },
+                { tag: "under_a_shader_blend", layers: [rain, ({ colour: "#ff808080", blend: "overlay" })] },
+                { tag: "blended_over_a_colour", layers: ["#ff808080", Object.assign({ blend: "overlay" }, rain)] }
+            ]
+        }
+        function test_a_moving_layer_moves_alone_and_under_a_filter(data) {
+            fill.mask = null
+            fill.layers = Theme.layersOf({ layers: data.layers })
+            Theme.clock = 1
+            const before = settled(scene)
+            // 100 ms on, with no settling: the next frame drawn is already the new picture
+            Theme.clock = 1.1
+            wait(50)
+            const after = grabImage(scene)
+            verify(!after.equals(before), "the picture moves with the clock")
+            fill.layers = null
+        }
+
         function test_default_motion_data() {
             const rows = []
             for (const kind of ["agate", "mercury", "gyroid", "kaleido", "raster", "cloud", "comic"])

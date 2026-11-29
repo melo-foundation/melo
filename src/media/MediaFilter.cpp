@@ -599,6 +599,32 @@ void rowLayer(const Layer& l, float* __restrict r, float* __restrict g, float* _
         }
         break;
     }
+    case Threshold: {
+        const float level = l.p2.x();
+        for (int x = 0; x < w; ++x) { const float v = 0.3f * r[x] + 0.59f * g[x] + 0.11f * b[x] < level ? 0.0f : 1.0f; MF_PUT(v, v, v); }
+        break;
+    }
+    case Sepia:
+        for (int x = 0; x < w; ++x)
+            MF_PUT(0.393f * r[x] + 0.769f * g[x] + 0.189f * b[x], 0.349f * r[x] + 0.686f * g[x] + 0.168f * b[x],
+                   0.272f * r[x] + 0.534f * g[x] + 0.131f * b[x]);
+        break;
+    case HueShift: {
+        // hueRotate, its angle's sine and cosine taken once a row
+        const float a = l.p2.x() * float(M_PI) / 180.0f, k = 0.57735f, cs = std::cos(a), sn = std::sin(a);
+        for (int x = 0; x < w; ++x) {
+            const float axis = k * k * (r[x] + g[x] + b[x]) * (1.0f - cs);
+            MF_PUT(r[x] * cs + k * (b[x] - g[x]) * sn + axis, g[x] * cs + k * (r[x] - b[x]) * sn + axis,
+                   b[x] * cs + k * (g[x] - r[x]) * sn + axis);
+        }
+        break;
+    }
+    case Scanlines: {
+        const float pitch = std::max(l.p2.x(), 2.0f);
+        const float dark = std::fmod(float(y), pitch) >= pitch * 0.5f ? 1.0f - l.p2.y() : 1.0f;
+        for (int x = 0; x < w; ++x) MF_PUT(r[x] * dark, g[x] * dark, b[x] * dark);
+        break;
+    }
     default:
         for (int x = 0; x < w; ++x) {
             const RGB n = pixel(l, RGB{r[x], g[x], b[x]}, x, y, pm);

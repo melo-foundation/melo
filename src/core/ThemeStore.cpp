@@ -1075,6 +1075,8 @@ static QVariant flattened(const QVariant& v) {
 // What a palette and its tints draw, its pictures swapped in: a commit and a
 // picker's preview of the same value draw the same bytes.
 QVariantMap ThemeStore::drawFrom(const QJsonObject& raw, const QJsonArray& tints) {
+    // the palette is drawn afresh: a lever step shown over the last one ends
+    if (!leverTint_.isEmpty()) { leverTint_.clear(); emit tintLevers(QString(), {}); }
     shownTints_ = tints;
     lastDrawn_ = drawnPalette(withInline(raw), tints);
     deriveInlineHovers(lastDrawn_);

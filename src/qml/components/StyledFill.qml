@@ -172,12 +172,12 @@ Item {
                            Math.max(1, width), Math.max(1, height))
     }
     // What the stack needs past a plain draw: 1, its position in the scrolled
-    // content; 2, a pixelate or dither grid, kept in device pixels by GridBus.
+    // content; 2, a grid or noise in device pixels (pixelate, dither, palette, posterize), kept by GridBus.
     readonly property int stackNeeds: {
         let n = 0
         for (const L of stack) {
             if (String(L.space) === "scroll") n |= 1
-            if (L.source === "pixelate" || L.source === "dither") n |= 2
+            if (L.source === "pixelate" || L.source === "dither" || L.source === "palette" || L.source === "posterize") n |= 2
         }
         return n
     }
@@ -190,12 +190,7 @@ Item {
         const p = mapToItem(null, 0, 0), q = mapToItem(null, width, 0)
         const s = (q.x - p.x) / width
         if (!(s > 0)) return
-        const r = w.devicePixelRatio, kids = chain.children[0].children
-        for (let i = 0; i < kids.length; ++i) {
-            const k = kids[i]
-            if ((k.filter === 1 || k.filter === 10) && (k.scr.x !== r || k.scr.y !== s))
-                k.scr = Qt.vector4d(r, s, 0, 0)
-        }
+        chain.grid(w.devicePixelRatio, s)
     }
     // Synchronous, because the shader reads geo0 this frame: deferred, a
     // window-anchored pattern paints at the previous step's offset and the surface
@@ -249,7 +244,15 @@ Item {
         FollowBus.mark(root)
     }
     // the scroller this fill follows while it is shown; FollowBus holds the connection
-    readonly property Item following: ticked ? scroller : null
+    readonly property Item following: ticked && placed ? scroller : null
+    // a layer drawn by where it sits in the window: only such a stack follows its scroller
+    readonly property bool placed: {
+        for (const L of stack) {
+            const k = Theme.sourceOf(L)
+            if (k !== "colour" && !Theme.isFilter(k) && String(L.space || "window") === "window") return true
+        }
+        return false
+    }
     // shown and window-anchored: what the slow tick re-maps
     readonly property bool ticked: visible && !local
     onTickedChanged: FollowBus.shown(root, ticked)
@@ -435,8 +438,11 @@ Item {
     property Item sidePart: null
     onSideWantedChanged: sidePart = syncPart(sideWanted, sidePart, "FillSide.qml", 0)
     // over the side paths whichever is built first; a chained stack has no FillLayers here
-    property Item chainPart: null
-    onChainedChanged: chainPart = syncPart(chained, chainPart, "FillChain.qml", 0.5)
+    // var: FillChain names StyledFill, so naming it here would be a cycle
+    property var chainPart: null
+    // Kept once built: a role and its hover twin may differ in chaining, and a hover would
+    // build and drop the chain and its render targets each way. An idle chain holds no layers.
+    onChainedChanged: if (chained && !chainPart) chainPart = syncPart(true, chainPart, "FillChain.qml", 0.5)
     // Made in this fill's context, not Parts': a part outlives the fill by a moment, and
     // its bindings must die with the fill's context rather than run on a null fill.
     function make(file, parent, props) {

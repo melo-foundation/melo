@@ -42,17 +42,30 @@ Item {
     // a line is the font's own line: a taller fallback (emoji, CJK) cannot stretch it
     readonly property real linePx: Theme.linePx(label.font, lineHeight)
 
-    // Painted width, for callers centring the text themselves. Not
-    // label.contentWidth: it is measured against settledWidth, which lags a window
-    // drag by a size. Clamped implicitWidth is also right for a wrapping title.
+    // Painted width, for callers centring the text themselves. Clamped
+    // implicitWidth is also right for a wrapping title.
     readonly property real contentW: Math.min(label.implicitWidth, width)
     readonly property real overflow: label.implicitWidth - width
     // "doesn't fit": width overflow for single-line, elision for clamped
     readonly property bool clippedText: maxLines > 1 ? label.truncated : overflow > 1
     readonly property bool extHover: hoverSource !== null && hoverSource.containsMouse
         && contains(mapFromItem(hoverSource, hoverSource.mouseX, hoverSource.mouseY))
-    readonly property bool scrolling: !tip && maxLines === 1
-        && (hoverSource ? extHover : hoverPart !== null && hoverPart.hovered) && overflow > 1
+    readonly property bool hoverNow: hoverSource ? extHover : hoverPart !== null && hoverPart.hovered
+    readonly property bool scrolling: !tip && maxLines === 1 && hoverNow && hoverOverflow > 1
+    // The marquee's overflow, read as the hover starts and a turn after it moves: an elide switched
+    // from inside the label's own layout re-lays it there (Qt 6.12 crashes in positionInlineImages)
+    property real hoverOverflow: 0
+    property bool overflowWatched: false
+    onHoverNowChanged: syncOverflow()
+    function syncOverflow() {
+        hoverOverflow = hoverNow ? overflow : 0
+        if (hoverNow !== overflowWatched) {
+            if (hoverNow) overflowChanged.connect(overflowLater)
+            else overflowChanged.disconnect(overflowLater)
+            overflowWatched = hoverNow
+        }
+    }
+    function overflowLater() { Qt.callLater(syncOverflow) }
 
     readonly property bool tipHover: hoverSource ? hoverSource.containsMouse : hoverPart !== null && hoverPart.hovered
     onTipHoverChanged: {
@@ -61,11 +74,7 @@ Item {
         else { Tip.cancel(root); Tip.hide(root) }
     }
     function tipNow() { if (tipHover && clippedText) Tip.show(label.text, root) }
-    // re-elided as it is shown: a width that changed while hidden is not waited for
-    onVisibleChanged: {
-        if (visible) { settleTimer.stop(); settledWidth = width }
-        else if (tip) { Tip.cancel(root); Tip.hide(root) }
-    }
+    onVisibleChanged: if (!visible && tip) { Tip.cancel(root); Tip.hide(root) }
     Component.onDestruction: if (tip) Tip.hide(root)
     // Held at zero while the label is still. `overflow` changes with the
     // window, so otherwise every label in the app pushes a new duration into
@@ -136,22 +145,15 @@ Item {
         }
         when: root.ink.length > 0
     }
-    // Text re-elides once the width settles (the clip cuts it meanwhile), so a resize
-    // does not re-lay every label per frame. liveWidth opts out for text whose
-    // placement depends on its box, such as a centred label.
-    property bool liveWidth: false
     // Not Text.CurveRendering in a scrolling view: curve glyphs are geometry
     // that never shares a batch, so every batch rebuild uploads all of it
     // again. A fullscreen card grid was 17 MB a rebuild and 11% of scroll
     // frames late, against 1.7% with this default.
     property int renderType: Text.QtRendering
 
-    property real settledWidth: width
-    onWidthChanged: settleTimer.restart()
-    Timer { id: settleTimer; interval: 60; onTriggered: root.settledWidth = root.width }
     Component.onCompleted: {
-        settledWidth = width
         syncHover()
+        if (hoverNow) syncOverflow()
         // MELO_INK_DEBUG: what an ink-bearing label decided, once it settled
         if (ink.length > 0 && typeof MELO_INK_DEBUG !== "undefined" && MELO_INK_DEBUG)
             (Qt.createQmlObject("import QtQml; Timer { interval: 1500; running: true }", root) as Timer).triggered.connect(inkDebug)
@@ -214,8 +216,8 @@ Item {
         // still laid out when adaptive: it is what the twin above is measured
         // and positioned against, and what the scroll animation moves
         opacity: root.twin ? 0 : 1
-        width: root.scrolling ? implicitWidth
-             : root.liveWidth ? root.width : root.settledWidth
+        // re-elided in every frame of a resize: about 5 labels a frame, 0.2 ms
+        width: root.scrolling ? implicitWidth : root.width
         elide: root.scrolling ? Text.ElideNone : Text.ElideRight
         maximumLineCount: root.maxLines
         wrapMode: root.maxLines > 1 ? Text.Wrap : Text.NoWrap

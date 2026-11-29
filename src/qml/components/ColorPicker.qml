@@ -281,16 +281,9 @@ MeloWindow {
     property var endEdit: null
     onSourceModeChanged: {
         endEdit = null
-        // a tint's new fill starts still, its palette the place's colour (a ref to the tint at no offset)
+        // a tint's new fill starts still, in its own colours (Natural): no palette is seeded
         if (!tintStack || loading || !tintInfo) return
         stSpeed = 0
-        if (Theme.fillPalette(sourceMode) && stops.length === 0) {
-            const t = tintById(String(tintInfo.id))
-            if (!t) return
-            const r = ThemeBackend.tintRef(String(t.id), String(t.colour))
-            stops = [String(t.colour)]
-            stopRefs = [r && r.ref ? r.ref : null]
-        }
     }
     function endValue(e) { return e.name === "pal" ? paletteAt(e.index) : e.name === "mid" ? tintMid(e.index) : tintEnd(e.name) }
     function endShown(e) {
@@ -420,7 +413,7 @@ MeloWindow {
         const r = Object.assign({}, editRef)
         if (on) delete r.layers; else r.layers = false
         setEditRef(r)
-        syncHex(); if (previewCb) previewTick.restart()
+        syncHex(); if (previewCb) previewTick.start()
     }
     function setEditRef(r) {
         if (editing < 0) baseRef = r
@@ -508,7 +501,7 @@ MeloWindow {
         const c = ThemeBackend.tintColour(r, alpha)
         if (c.length) { const was = loading; loading = true; loadOnWheel(Qt.color(c)); loading = was }
         syncHex(true)
-        if (previewCb) previewTick.restart()
+        if (previewCb) previewTick.start()
     }
     // every colour of every layer with a colour of its own follows the tint;
     // greys stay as they are
@@ -553,6 +546,17 @@ MeloWindow {
         stopRefs = stopRefs.slice(0, stops.length).concat([null])
         const st = stops.slice(); st.push(stops.length ? stops[stops.length - 1] : current.toString()); stops = st
         editColour(stops.length - 1); livePreview()
+    }
+    // Natural: the fill's own colours, its palette cleared
+    readonly property bool natural: hasPalette && stops.length === 0
+    // the layer is marked Natural: stored so, or chosen here; never added to a layer opened without it
+    property bool naturalMarked: false
+    function setNatural() {
+        naturalMarked = true
+        if (stops.length === 0) { livePreview(); return }
+        stops = []; stopRefs = []; editing = -1
+        loadOnWheel(Theme.colorOf(baseKept, "#ffffff"))
+        syncHex(); livePreview()
     }
     function removeStop() {
         if (editing < 0 || stops.length === 0) return
@@ -895,6 +899,11 @@ MeloWindow {
             for (const k in stOwn) o.params[k] = stOwn[k]
             const rs = liveStops.map((c, i) => stopRefs[i] || null)
             if (rs.some(r => r !== null)) o.params.tints = rs
+            // a palette fill with none draws its own colours, and says so: a tint's layer keeps them
+            if (hasPalette && liveStops.length === 0) {
+                delete o.params.colours
+                if (naturalMarked) o.natural = true
+            }
         }
         if (sourceMode === "adaptive") {
             o.source = "adaptive"
@@ -983,6 +992,7 @@ MeloWindow {
     // Coalesced: a drag across the SV square emits a change per mouse move,
     // and repainting the whole interface that often is wasted work even when
     // nothing is written to disk.
+    // Started, never restarted: a drag that does not pause still previews every 30 ms.
     Timer {
         id: previewTick
         interval: 30
@@ -1000,7 +1010,7 @@ MeloWindow {
             if (r.ref) setEditRef(r.ref)
         }
         if (!loading && endEdit !== null) writeEnd()
-        syncHex(); if (previewCb) previewTick.restart()
+        syncHex(); if (previewCb) previewTick.start()
     }
     // Drop the code box's focus before syncing: syncHex skips a focused field, and
     // editingFinished would re-apply the pasted text when focus finally left.
@@ -1642,6 +1652,9 @@ MeloWindow {
                                         MouseArea { id: allMa; anchors.fill: parent; hoverEnabled: true; onClicked: picker.targetAll() }
                                     }
                                     Swatch { objectName: "chipBase"; visible: picker.hasBase; at: -1; tag: "base" }
+                                    // the fill's own colours: no palette
+                                    PushButton { objectName: "chipNatural"; visible: picker.hasPalette; height: Theme.ctl(24); fontSize: 10
+                                                 label: "Natural"; active: picker.natural; onClicked: picker.setNatural() }
                                     Repeater {
                                         model: picker.stops.length
                                         Swatch { required property int index; objectName: "chip" + (index + 1); at: index; tag: String(index + 1) }

@@ -1197,6 +1197,109 @@ private slots:
         QCOMPARE(store.palette()["titleButton"], moved["titleButton"]);
     }
 
+    // A colour set at a reach shows on the thing picked: Brutalissimo's account name has its own
+    // title-bar ink, which gives way under "everywhere" and "in the title bar", in one undo step;
+    // a scope off the picked chain keeps its own
+    void aReachCoversThePickedThingsScopes() {
+        if (!shippedTheme("brutalissimo")) QSKIP("not in this tree");
+        QTemporaryDir dir;
+        qputenv("MELO_CONFIG_DIR", dir.path().toLocal8Bit());
+        SidecarService sidecar;
+        SettingsStore settings(&sidecar);
+        ThemeStore store(&settings);
+        store.addBundledThemes(QStringLiteral(MELO_SOURCE_DIR "/src/qml/themes"));
+        store.setActive("brutalissimo");
+        const QStringList chain{"title.account", "title", "window"};
+        const QString kind = "Ink.Dim.OnTitle";
+        const QString was = store.nodeValue(kind, "title.account", "", chain)["colour"].toString();
+        QCOMPARE(store.nodeValue(kind, "title.account", "", chain)["from"].toString(), QStringLiteral("textOnTitle@title.account"));
+        store.setNodeColour(kind, "", "", "#ffffff", chain);
+        QCOMPARE(store.nodeValue(kind, "title.account", "", chain)["colour"].toString(), QStringLiteral("#ffffff"));
+        QCOMPARE(store.nodeValue(kind, "", "", chain)["colour"].toString(), QStringLiteral("#ffffff"));
+        store.undo();
+        QCOMPARE(store.nodeValue(kind, "title.account", "", chain)["colour"].toString(), was);
+        // in the title bar: the account inside it gives way too
+        store.setNodeColour(kind, "title", "", "#ff0000", chain);
+        QCOMPARE(store.nodeValue(kind, "title.account", "", chain)["colour"].toString(), QStringLiteral("#ff0000"));
+        store.undo();
+        // the account alone: nothing outside it moves
+        const QString title = store.nodeValue(kind, "", "", chain)["colour"].toString();
+        store.setNodeColour(kind, "title.account", "", "#00ff00", chain);
+        QCOMPARE(store.nodeValue(kind, "", "", chain)["colour"].toString(), title);
+        store.undo();
+        QVERIFY(!store.dirty());
+    }
+
+    // A lever step on a tint's layers (numbers in their params alone) publishes no palette: the
+    // store says tintLevers and the fills take the numbers. Anything else, and the next resolve,
+    // goes through the palette and ends the step first.
+    void aLeverStepOnATintsLayersPublishesNoPalette() {
+        QTemporaryDir dir;
+        QDir().mkpath(dir.path() + "/themes");
+        const QJsonObject theme{{"version", 11}, {"id", "mine"}, {"name", "Mine"},
+            {"palette", QJsonObject{{"window", "#ffffff"}, {"card", "#e6e6e6"}, {"text", "#202020"}}},
+            {"settings", QJsonObject{}}};
+        {
+            QFile f(dir.path() + "/themes/mine.json");
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write(QJsonDocument(theme).toJson());
+        }
+        qputenv("MELO_CONFIG_DIR", dir.path().toLocal8Bit());
+        SidecarService sidecar;
+        SettingsStore settings(&sidecar);
+        ThemeStore store(&settings);
+        store.setActive("mine");
+        const QString p = store.addTint("#ffffff");
+        store.assignNodeTint("card", "", "", p, 0);
+        const auto layers = [](double angle, const QString& stop, const QString& kind = QStringLiteral("prism")) {
+            return QVariantList{QVariantMap{{"source", kind}, {"params", QVariantMap{{"angle", angle}, {"speed", 0}, {"colours", QVariantList{stop}}}}},
+                                QVariantMap{{"source", "dither"}, {"params", QVariantMap{{"size", 1}, {"pal", QVariantList{"#262323"}}}}}};
+        };
+        store.setTintLayers(p, layers(0, "place"));
+        // each expanded layer says which of the tint's it is
+        const QVariantList cl = store.palette()["card"].toMap()["layers"].toList();
+        QCOMPARE(cl.size(), 2);
+        QCOMPARE(cl[0].toMap()["@at"].toInt(), 0);
+        QCOMPARE(cl[1].toMap()["@at"].toInt(), 1);
+        QSignalSpy levers(&store, &ThemeStore::tintLevers), moved(&store, &ThemeStore::paletteChanged);
+        const QVariantMap before = store.palette();
+        // a lever: the angle, and an option that was at its default
+        QVariantList step = layers(40, "place");
+        QVariantMap d = step[1].toMap(), dp = d["params"].toMap();
+        dp["strength"] = 1.5; d["params"] = dp; step[1] = d;
+        store.previewTintLayers(p, step);
+        QCOMPARE(levers.size(), 1);
+        QCOMPARE(levers[0][0].toString(), p);
+        QCOMPARE(levers[0][1].toList()[0].toMap()["params"].toMap()["angle"].toDouble(), 40.0);
+        QCOMPARE(moved.size(), 0);
+        QCOMPARE(store.palette(), before);
+        // the tint's window previews through previewTintEdit: the same step
+        store.previewTintEdit(p, QVariantMap{{"layers", layers(80, "place")}});
+        QCOMPARE(levers.size(), 2);
+        QCOMPARE(moved.size(), 0);
+        // a colour is no lever: the step ends, then the palette moves
+        store.previewTintLayers(p, layers(80, "#ff0000"));
+        QCOMPARE(levers.size(), 3);
+        QVERIFY(levers[2][0].toString().isEmpty());
+        QCOMPARE(moved.size(), 1);
+        QCOMPARE(store.palette()["card"].toMap()["layers"].toList()[0].toMap()["params"].toMap()["angle"].toDouble(), 80.0);
+        // nor is another kind, a layer more, or another key of the tint with it
+        store.previewTintLayers(p, layers(80, "#ff0000", "comic"));
+        QCOMPARE(moved.size(), 2);
+        store.previewTintLayers(p, QVariantList{layers(80, "#ff0000", "comic")[0]});
+        QCOMPARE(moved.size(), 3);
+        store.previewTintEdit(p, QVariantMap{{"layers", QVariantList{layers(10, "#ff0000", "comic")[0]}}, {"position", "over"}});
+        QCOMPARE(moved.size(), 4);
+        QCOMPARE(levers.size(), 3);
+        // a step, then the commit: the palette holds the numbers
+        store.previewTintEdit(p, QVariantMap{{"layers", QVariantList{layers(25, "#ff0000", "comic")[0]}}, {"position", "over"}});
+        QCOMPARE(levers.size(), 4);
+        store.setTintEdit(p, QVariantMap{{"layers", QVariantList{layers(25, "#ff0000", "comic")[0]}}, {"position", "over"}});
+        QVERIFY(levers.last()[0].toString().isEmpty());
+        const QVariantList after = store.palette()["card"].toMap()["layers"].toList();
+        QCOMPARE(after.last().toMap()["params"].toMap()["angle"].toDouble(), 25.0);
+    }
+
     // a tint's layers, Apply and Position from the store: each writes its key, the
     // default removes it, one undo step each; a place opts out on its ref
     void tintLayersFromTheStore() {
@@ -1289,6 +1392,127 @@ private slots:
         store.undo();
         QCOMPARE(tint(), before);
         QVERIFY(!store.palette()["card"].toMap().contains("layers"));
+    }
+
+    // A picker's preview of a value draws exactly what OK on it draws: node,
+    // tint, tint edit, tint layers and All colours, on the built-ins that edit most
+    void previewDrawsWhatCommitDraws_data() {
+        QTest::addColumn<QString>("theme");
+        for (const char* t : {"modern", "concrete", "raw"}) QTest::newRow(t) << QString::fromLatin1(t);
+    }
+    void previewDrawsWhatCommitDraws() {
+        QFETCH(QString, theme);
+        QTemporaryDir dir;
+        qputenv("MELO_CONFIG_DIR", dir.path().toLocal8Bit());
+        SidecarService sidecar;
+        SettingsStore settings(&sidecar);
+        ThemeStore store(&settings);
+        store.addBundledThemes(QStringLiteral(MELO_SOURCE_DIR "/src/qml/themes"));
+        store.setActive(theme);
+        QCOMPARE(store.activeId(), theme);
+        const QString p = store.addTint("#c9a227");
+        store.assignNodeTint("card", "", "", p, 0);
+        store.assignNodeTint("window", "", "", p, 0);
+        const QVariantMap stack{{"layers", QVariantList{"#4b940c", QVariantMap{{"colour", "#80203040"}}}}};
+        const QVariantMap edit{{"colour", "#f0e0d0"}, {"apply", "forced"},
+                               {"layers", QVariantList{"#102030", QVariantMap{{"colour", "#40a0b0c0"}}}}};
+        const QVariantList layers{"#304050", QVariantMap{{"colour", "#60ffeedd"}}};
+        struct Pair { const char* name; std::function<void()> preview, commit; };
+        const QList<Pair> pairs{
+            {"node", [&] { store.previewNode("cardHover", "menu", "", -1, stack); },
+                     [&] { store.setNode("cardHover", "menu", "", stack); }},
+            {"node slot", [&] { store.previewNode("text", "", "", 0, "#335577"); },
+                          [&] { store.setNodeColour("text", "", "", "#335577", {}, 0); }},
+            {"tint", [&] { store.previewTint(p, "#336699"); }, [&] { store.setTint(p, "#336699"); }},
+            {"tint edit", [&] { store.previewTintEdit(p, edit); }, [&] { store.setTintEdit(p, edit); }},
+            {"tint layers", [&] { store.previewTintLayers(p, layers); }, [&] { store.setTintLayers(p, layers); }},
+            {"all shift", [&] { store.previewAllShift(0.1, 1, 40); }, [&] { store.setAllShift(0.1, 1, 40); }},
+        };
+        const auto json = [](const QVariant& v) {
+            return QString::fromUtf8(QJsonDocument(QJsonArray{QJsonValue::fromVariant(v)}).toJson(QJsonDocument::Compact));
+        };
+        // one picker tick, two values alternating
+        if (qEnvironmentVariableIsSet("MELO_PREVIEW_BENCH")) {
+            const QList<std::function<void(int)>> ticks{
+                [&](int i) { store.previewNode("cardHover", "menu", "", -1, i % 2 ? stack : QVariantMap{{"colour", "#123456"}}); },
+                [&](int i) { store.previewTint(p, i % 2 ? "#336699" : "#996633"); },
+                [&](int i) { store.previewTintEdit(p, i % 2 ? edit : QVariantMap{{"colour", "#203040"}}); },
+                [&](int i) { store.previewTintLayers(p, i % 2 ? layers : QVariantList{"#405060"}); },
+                [&](int i) { store.previewAllShift(0.01 * (i % 7), 1, i % 2 ? 40 : 80); },
+            };
+            const char* names[] = {"node", "tint", "tint edit", "tint layers", "all shift"};
+            for (int k = 0; k < ticks.size(); ++k) {
+                for (int i = 0; i < 5; ++i) ticks[k](i);
+                QElapsedTimer t;
+                t.start();
+                const int n = 60;
+                for (int i = 0; i < n; ++i) ticks[k](i);
+                qInfo("preview tick %s %s: %.2f ms", qPrintable(theme), names[k], t.nsecsElapsed() / 1e6 / n);
+            }
+            store.previewNode("cardHover", "menu", "", -1, QVariant());   // the picker's cancel
+        }
+        for (const Pair& pr : pairs) {
+            const QVariantMap before = store.palette();
+            pr.preview();
+            const QVariantMap previewed = store.palette();
+            pr.commit();
+            const QVariantMap committed = store.palette();
+            QVERIFY2(previewed != before, pr.name);
+            for (auto it = committed.constBegin(); it != committed.constEnd(); ++it)
+                QVERIFY2(previewed.value(it.key()) == it.value(),
+                         qPrintable(QStringLiteral("%1 %2: %3 previewed, %4 committed")
+                                        .arg(QLatin1String(pr.name), it.key(), json(previewed.value(it.key())), json(it.value()))));
+            QCOMPARE(previewed.keys(), committed.keys());
+            store.undo();
+            QCOMPARE(store.palette(), before);
+        }
+    }
+    // Undo puts the stored settings back exactly: a key that was absent stays absent
+    void undoRestoresTheStoredKeys() {
+        QTemporaryDir dir;
+        qputenv("MELO_CONFIG_DIR", dir.path().toLocal8Bit());
+        SidecarService sidecar;
+        SettingsStore settings(&sidecar);
+        ThemeStore store(&settings);
+        store.addBundledThemes(QStringLiteral(MELO_SOURCE_DIR "/src/qml/themes"));
+        store.setActive("modern");
+        QVERIFY(!settings.uiHas("layoutOverrides"));
+        QVERIFY(!settings.uiHas("paletteOverrides"));
+        store.setNode("card", "", "", "#123456");
+        QVERIFY(settings.uiHas("paletteOverrides"));
+        store.undo();
+        QVERIFY(!settings.uiHas("paletteOverrides"));
+        QVERIFY(!settings.uiHas("layoutOverrides"));
+    }
+
+    // a Natural prism: stored as such through OK, drawn in prism's own colours at the place
+    void naturalTintLayerRoundTrips() {
+        QTemporaryDir dir;
+        QDir().mkpath(dir.path() + "/themes");
+        const QJsonObject theme{{"version", 11}, {"id", "mine"}, {"name", "Mine"},
+            {"palette", QJsonObject{{"window", "#ffffff"}, {"card", "#e6e6e6"}}}, {"settings", QJsonObject{}}};
+        {
+            QFile f(dir.path() + "/themes/mine.json");
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write(QJsonDocument(theme).toJson());
+        }
+        qputenv("MELO_CONFIG_DIR", dir.path().toLocal8Bit());
+        SidecarService sidecar;
+        SettingsStore settings(&sidecar);
+        ThemeStore store(&settings);
+        store.setActive("mine");
+        const QString p = store.addTint("#ffcc00");
+        store.assignNodeTint("card", "", "", p, 0);
+        store.setTintEdit(p, {{"layers", QVariantList{QVariantMap{{"source", "prism"}, {"natural", true},
+                                                                  {"params", QVariantMap{{"speed", 0}}}}}}});
+        QVariantMap t;
+        for (const QVariant& v : store.tints()) if (v.toMap()["id"] == p) t = v.toMap();
+        const QVariantMap l = t["layers"].toList().value(0).toMap();
+        QCOMPARE(l["natural"].toBool(), true);
+        QVERIFY(!l["params"].toMap().contains("colours"));
+        const QVariantMap drawn = store.palette()["card"].toMap()["layers"].toList().value(0).toMap();
+        QCOMPARE(drawn["source"].toString(), QStringLiteral("prism"));
+        QVERIFY(!drawn["params"].toMap().contains("colours"));
     }
 
     // All colours: every slot moves, tinted or not; Reset is the theme exactly;

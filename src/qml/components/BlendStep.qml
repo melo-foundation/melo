@@ -42,7 +42,9 @@ ShaderEffect {
     readonly property vector4d pal13: palAt(13)
     readonly property vector4d pal14: palAt(14)
     readonly property vector4d pal15: palAt(15)
-    function palAt(i) { return i < pal.length ? pal[i] : Qt.vector4d(0, 0, 0, -1) }
+    function palAt(i) { return i < pal.length ? pal[i] : unset }
+    readonly property vector4d unset: Qt.vector4d(0, 0, 0, -1)
+    readonly property vector4d zero: Qt.vector4d(0, 0, 0, 0)
 
     fragmentShader: Qt.resolvedUrl("stackblend.frag.qsb")
     blending: true
@@ -51,8 +53,10 @@ ShaderEffect {
     property variant mask: maskItem ? maskItem : blank
     property variant shapeMap: field ? field : blank
     // the dither and posterize thresholds' blue-noise tile
-    property variant noiseTex: noise
-    Image { id: noise; visible: false; source: "bluenoise64.png"; smooth: false }
+    // (posterize 2, dither 10); every other rung binds the blank
+    readonly property bool noisy: filter === 2 || filter === 10
+    property variant noiseTex: noisy ? noise : blank
+    Image { id: noise; visible: false; source: step.noisy ? "bluenoise64.png" : ""; smooth: false }
     property vector4d par: Qt.vector4d(mode, below ? 1 : 0, amount, filter)
     property vector4d geo: Qt.vector4d(Math.max(1, width), Math.max(1, height), maskItem ? 1 : 0, 0)
 }

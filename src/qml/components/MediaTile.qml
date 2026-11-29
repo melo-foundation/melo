@@ -171,7 +171,9 @@ Rectangle {
         x: tile.inTxtL * tile.unit
         anchors.top: thumb.bottom
         anchors.topMargin: tile.inTxtT * tile.unit
-        width: (tile.width - x - tile.inTxtR * tile.unit) / tscale * live
+        // the room in design units, which the tile's width cancels out of: written as
+        // that constant, or float noise re-elides every card in every frame of a resize
+        width: (160 - tile.inTxtL - tile.inTxtR) * live
         height: Math.max(20, (tile.height - thumb.y - thumb.height - anchors.topMargin - tile.inTxtB * tile.unit) / tscale) * live
         // title+meta as a CENTRED tight group (pinning them to opposite edges
         // opened a void between)

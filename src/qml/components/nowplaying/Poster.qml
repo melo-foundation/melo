@@ -802,7 +802,6 @@ Item {
             backdrop: parent.wordBackdrop
             y: meta.visible ? meta.implicitHeight + 6 : 0
             width: parent.width
-            liveWidth: true        // it is placed by its own width; see ScrollText
             maxLines: 2
             lineHeight: 1.04
             horizontalAlignment: parent.align

@@ -139,6 +139,34 @@ private slots:
         QCOMPARE(l["@placeStops"].toInt(), 1);
     }
 
+    // Natural: a palette fill in its own colours at every place, never the place's, even with
+    // a list stored beside the marker; a fill with no list keeps none
+    void naturalKeepsTheFillsColours() {
+        const TintMap m = tintMap(tints(",\"layers\":[{\"source\":\"prism\",\"natural\":true,\"params\":{\"speed\":0,\"colours\":[\"place\"]}},{\"source\":\"prism\",\"params\":{\"speed\":0}}]"));
+        QJsonObject raw;
+        raw["card"] = place("\x23" "e6e6e6", m["ground"], "ground");
+        raw["cardHover"] = place("\x23" "d6d6d6", m["ground"], "ground");
+        const QJsonObject out = resolveTree(raw, m);
+        for (const char* k : {"card", "cardHover"}) {
+            const QJsonArray ls = layersOf(out[k]);
+            QCOMPARE(ls.size(), 2);
+            for (const QJsonValue& l : ls) {
+                QCOMPARE(l.toObject()["source"].toString(), QStringLiteral("prism"));
+                QVERIFY2(!l.toObject()["params"].toObject().contains("colours"), k);
+            }
+        }
+    }
+
+    // an offset from a grey tint: chroma added and the hue itself, at every place
+    void greyOffsetKeepsItsHue() {
+        const TintMap m = tintMap(tints(",\"layers\":[{\"source\":\"comic\",\"tint\":{\"l\":0,\"dc\":0.1,\"hue\":250}}]"));
+        const QJsonValue e = expandTintLayers(place("\x23" "777777", m["ground"], "ground"), m);
+        const Lch got = lchOf(parseHex(col(layersOf(e)[0])));
+        QVERIFY(got.C > 0.08);
+        QVERIFY(std::abs(got.h - 250) < 2);
+        QVERIFY(std::abs(got.L - lchOf(parseHex("\x23" "777777")).L) < 0.01);
+    }
+
     void inkKeepsEffect() {
         const TintMap m = tintMap(tints("", R"(,"layers":[{"source":"comic"}])"));
         QJsonObject t = place("#203080", m["ink"], "ink");
