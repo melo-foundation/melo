@@ -27,13 +27,14 @@ Row {
         readonly property bool framed: toggle.cell || (Theme.toolButtons === "button" && !lt.active)
         readonly property bool words: Theme.toolButtons === "text"
         readonly property real wordW: word.item ? (word.item as TextKey).implicitWidth : 0
+        readonly property TextKey wordKey: word.item as TextKey
         // its face's square when it has one, so buttonGap is the whole gap; a word, its word
         // on the theme's edge columns, compact the first, grid the second, list the third; a cell
         // overlaps the next by its rule, so its width is the pitch and one rule
         readonly property real edgeW: toggle.cell ? Theme.edgeColumn(mode === "compact" ? 0 : mode === "grid" ? 1 : 2) : 0
         width: toggle.cell ? (edgeW > 0 ? edgeW + Theme.gridRule : lt.words ? wordW + 2 * Theme.ctl(9) + 2 * Theme.gridRule : toggle.cellH)
              : lt.words ? wordW : lt.framed || lt.active ? Theme.iconBtn : Theme.ctl(26)
-        height: toggle.cell ? toggle.cellH : lt.words ? Theme.ctl(26) : width
+        height: toggle.cell ? toggle.cellH : lt.words ? Theme.wordRow(Theme.ctl(26)) : width
         radius: (Theme.radii.iconButton < 0 ? height / 2 : Theme.radii.iconButton)
         role: lt.words && !toggle.cell ? ""
              : lt.active || lt.framed ? Theme.faceOf("icon", ma.containsMouse, (ma.pressed && ma.containsMouse), lt.active)
@@ -67,5 +68,7 @@ Row {
 
     LtBtn { objectName: "layout-list"; mode: "list"; glyph: "layoutList" }
     LtBtn { objectName: "layout-grid"; mode: "grid"; glyph: "layoutGrid" }
-    LtBtn { objectName: "layout-compact"; mode: "compact"; glyph: "layoutCompact" }
+    LtBtn { id: lastBtn; objectName: "layout-compact"; mode: "compact"; glyph: "layoutCompact" }
+    // px from its right edge to the last word's ink (0 as glyphs)
+    readonly property real inkR: lastBtn.words && lastBtn.wordKey ? (lastBtn.width - lastBtn.wordW) / 2 + lastBtn.wordKey.inkR : 0
 }

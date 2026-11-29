@@ -181,7 +181,7 @@ static void handActivation(HWND going, HWND to) {
     switchCall(QStringLiteral("activation handed to %1 %2").arg(windowName(to), ok ? QStringLiteral("ok") : QStringLiteral("failed")));
 }
 // While melo is the foreground program its shown window stays on top: a switch must not
-// leave it under another program's window (it did once in a burst of switches)
+// leave it under another program's window
 static void keepOnTop(HWND shown) {
     if (!shown || isCloaked(shown)) return;
     DWORD pid = 0;
@@ -342,13 +342,13 @@ static bool overMaxButton(HWND h, const SystemFrame& f, POINT screen) {
     return r.contains(QPointF(p.x / dpr, p.y / dpr));
 }
 
-// A maximized window covering a monitor whose taskbar auto-hides leaves that
-// edge's last pixel, or the taskbar cannot slide in.
 // The system's own maximise: posted, so it runs after this message, the way the caption
-// button and Aero Snap do it. QWindow::showMaximized from inside the button's message crashed.
+// button and Aero Snap do it. QWindow::showMaximized from inside the button's message crashes.
 static void postMaximizeToggle(HWND h) {
     if (h) PostMessageW(h, WM_SYSCOMMAND, IsZoomed(h) ? SC_RESTORE : SC_MAXIMIZE, 0);
 }
+// A maximized window covering a monitor whose taskbar auto-hides leaves that
+// edge's last pixel, or the taskbar cannot slide in.
 static void fitMaximized(HWND h, RECT& r) {
     MONITORINFO mi = {};
     mi.cbSize = sizeof(mi);
@@ -375,7 +375,7 @@ public:
         qGuiApp->installNativeEventFilter(this);
     }
     // result is null when Qt's event dispatcher filters a posted message (the mouse ones)
-    // before dispatching it: writing it crashed melo's maximise button
+    // before dispatching it: writing it crashes melo's maximise button
     bool nativeEventFilter(const QByteArray& type, void* message, qintptr* result) override {
         if (type != "windows_generic_MSG") return false;
         const MSG* m = static_cast<const MSG*>(message);
@@ -848,7 +848,6 @@ private:
                     sink(QStringLiteral("screen +%1 window %2%3").arg(t).arg(all.join(QLatin1Char(' ')))
                              .arg(info.AccumulatedFrames > 1 ? QStringLiteral(" (%1 frames unseen)").arg(info.AccumulatedFrames - 1)
                                                              : QString()));
-                    // the bar as it was when the switch began: the first real desktop image
                     // the bar as it was when the switch began: the first real desktop image with
                     // melo on top at the bar point (taken while covered, it would call the cover melo)
                     if (!haveRef && ((c[0] | c[1] | c[2]) & 0xffffff)) {

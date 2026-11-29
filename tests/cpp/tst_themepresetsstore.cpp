@@ -1,3 +1,4 @@
+#include "shippedthemes.h"
 #include <QtTest>
 #include <cmath>
 #include <cstring>
@@ -110,7 +111,7 @@ private slots:
         QTest::addColumn<QString>("id");
         QTest::addColumn<QString>("mode");
         QTest::addColumn<QString>("paper");
-        for (const char* t : {"raw", "concrete", "raw-concrete", "concrete-raw", "signal"}) {
+        for (const char* t : {"raw", "swiss", "brutalissimo", "concrete-raw", "signal"}) {
             // cream, pale yellow, pale blue; then two deep ones
             for (const char* p : {"#fff0c0", "#fff6b0", "#e6f0ff"})
                 QTest::newRow(qPrintable(QString("%1 light %2").arg(t, p))) << QString(t) << "light" << QString(p);
@@ -120,6 +121,7 @@ private slots:
     }
     void brutalistPaperReachesEverySurface() {
         QFETCH(QString, id);
+        if (!shippedTheme(id)) QSKIP("not in this tree");
         QFETCH(QString, mode);
         QFETCH(QString, paper);
         store_->setActive(id);
@@ -150,20 +152,21 @@ private slots:
         QVERIFY2(clamped.isEmpty(), qPrintable(id + " " + mode + ": washed to " + end.name() + " under Paper " + paper + ": " + clamped.join(", ")));
     }
 
-    // Concrete's chrome follows its swatches: Ink or Paper set to a strong red, light and dark, moves
-    // the title bar, its keys and words, the toast, the tooltip and the frame, and none of them is
-    // left at pure black or white
+    // Swiss's chrome follows its swatches: Title bar set to a strong red moves the bar and its keys,
+    // Ink or Paper its words, and Ink the toast, the tooltip and the frame; none is left at pure
+    // black or white
     void concreteChromeFollowsSwatches_data() {
         QTest::addColumn<QString>("id");
         QTest::addColumn<QString>("mode");
         QTest::addColumn<QString>("tint");
-        for (const char* t : {"concrete", "concrete-raw"})
+        for (const char* t : {"swiss", "concrete-raw"})
             for (const char* m : {"light", "dark"})
                 for (const char* k : {"ink", "ground", "title"})
                     QTest::newRow(qPrintable(QString("%1 %2 %3").arg(t, m, k))) << QString(t) << QString(m) << QString(k);
     }
     void concreteChromeFollowsSwatches() {
         QFETCH(QString, id);
+        if (!shippedTheme(id)) QSKIP("not in this tree");
         QFETCH(QString, mode);
         QFETCH(QString, tint);
         store_->setActive(id);
@@ -191,7 +194,45 @@ private slots:
         QVERIFY2(still.isEmpty(), qPrintable(id + " " + mode + ", " + tint + " red: " + still.join(", ")));
     }
 
-    // Raw's and Raw/Concrete's danger and close-key reds stay their own whatever Ink is set to
+    // Brutalissimo exposes a separate Title bar tint: moving it recolours the title bar and its
+    // button faces without moving window or text
+    void brutalissimoTitleTintMovesBarOnly_data() {
+        QTest::addColumn<QString>("mode");
+        QTest::addColumn<QString>("preset");
+        QTest::newRow("light") << "light" << "light";
+        QTest::newRow("dark") << "dark" << "dark";
+        QTest::newRow("cyanotype") << "light" << "cyanotype";
+    }
+    void brutalissimoTitleTintMovesBarOnly() {
+        SKIP_UNLESS_SHIPPED("brutalissimo");
+        QFETCH(QString, mode);
+        QFETCH(QString, preset);
+        store_->setActive(QStringLiteral("brutalissimo"));
+        store_->setColourMode(mode);
+        store_->pickColour(mode, preset);
+        QVariantMap titleTint;
+        for (const QVariant& v : store_->tints()) {
+            const QVariantMap m = v.toMap();
+            if (m.value("id").toString() == QLatin1String("title")) titleTint = m;
+        }
+        QVERIFY2(!titleTint.isEmpty(), "Brutalissimo lacks the title tint");
+        QCOMPARE(titleTint.value("name").toString(), QStringLiteral("Title bar"));
+        const QString windowBefore = colourOf("window"), textBefore = colourOf("text");
+        const QStringList faces{"title", "titleButton", "titleButtonHover", "titleButtonPress",
+                                "titleButtonActive", "closeFace", "closeFaceHover"};
+        QHash<QString, QString> before;
+        for (const QString& role : faces) before[role] = colourOf(qPrintable(role));
+        store_->pickCustomColours(mode);
+        store_->setTint(QStringLiteral("title"), QStringLiteral("#c02040"));
+        QCOMPARE(colourOf("window"), windowBefore);
+        QCOMPARE(colourOf("text"), textBefore);
+        for (const QString& role : faces)
+            QVERIFY2(colourOf(qPrintable(role)) != before.value(role), qPrintable(preset + " " + role + " did not move"));
+        if (preset == QLatin1String("agate"))
+            QCOMPARE(pal("title").value("source").toString(), QStringLiteral("lucent"));
+    }
+
+    // Raw's and Brutalissimo's danger and close-key reds stay their own whatever Ink is set to
     void brutalistRedsIgnoreInk_data() {
         QTest::addColumn<QString>("id");
         QTest::addColumn<QString>("mode");
@@ -199,11 +240,12 @@ private slots:
         QTest::addColumn<QString>("close");
         QTest::newRow("raw light") << "raw" << "light" << "#ffd00000" << "#ffd00000";
         QTest::newRow("raw dark") << "raw" << "dark" << "#ffff4d4d" << "#ffff4d4d";
-        QTest::newRow("raw-concrete light") << "raw-concrete" << "light" << "#ffd00000" << "#ffff4d4d";
-        QTest::newRow("raw-concrete dark") << "raw-concrete" << "dark" << "#ffff4d4d" << "#ffff4d4d";
+        QTest::newRow("brutalissimo light") << "brutalissimo" << "light" << "#ffd00000" << "#ffff4d4d";
+        QTest::newRow("brutalissimo dark") << "brutalissimo" << "dark" << "#ffff4d4d" << "#ffff4d4d";
     }
     void brutalistRedsIgnoreInk() {
         QFETCH(QString, id);
+        if (!shippedTheme(id)) QSKIP("not in this tree");
         QFETCH(QString, mode);
         QFETCH(QString, danger);
         QFETCH(QString, close);
@@ -227,7 +269,7 @@ private slots:
     // a theme's option row: its first value worn fresh, a pick redraws at once and is kept per theme
     void optionPicksRedrawAndStay() {
         QVERIFY(store_->themeOptions().isEmpty());
-        store_->setActive(QStringLiteral("concrete"));
+        store_->setActive(QStringLiteral("swiss"));
         const QVariantList opts = store_->themeOptions();
         QCOMPARE(opts.size(), 1);
         const QVariantMap art = opts.first().toMap();
@@ -247,15 +289,17 @@ private slots:
         QCOMPARE(live("badgePlace").toString(), QStringLiteral("right"));
         QVERIFY(!live("typeRamp").toMap().contains(QStringLiteral("cardTitle")));
         QVERIFY(live("typeRamp").toMap().contains(QStringLiteral("pageTitle")));
-        QCOMPARE(settings_->uiGet("themePresets").toMap().value("concrete").toMap().value("options").toMap()
+        QCOMPARE(settings_->uiGet("themePresets").toMap().value("swiss").toMap().value("options").toMap()
                      .value("art").toString(), QStringLiteral("colour"));
         // an unknown value is refused
         store_->pickOption(QStringLiteral("art"), QStringLiteral("nope"));
         QCOMPARE(tone(), QString());
         // Concrete/Raw shows no row
-        store_->setActive(QStringLiteral("concrete-raw"));
-        QVERIFY(store_->themeOptions().isEmpty());
-        store_->setActive(QStringLiteral("concrete"));
+        if (shippedTheme(QStringLiteral("concrete-raw"))) {
+            store_->setActive(QStringLiteral("concrete-raw"));
+            QVERIFY(store_->themeOptions().isEmpty());
+        }
+        store_->setActive(QStringLiteral("swiss"));
         QCOMPARE(tone(), QString());
         store_->pickOption(QStringLiteral("art"), QStringLiteral("mono"));
         QCOMPARE(tone(), QStringLiteral("tint"));
@@ -548,6 +592,23 @@ private slots:
     }
 
     // an older melo's colour edits kept per preset: each row's newest is its Custom, the presets original
+    // Concrete and Raw/Concrete shipped before they became Swiss and Brutalissimo: a saved pick,
+    // the recently worn, a theme's colour pick and a bar slot naming the old ids take the new ones
+    void renamedBuiltInsFollow() {
+        settings_->uiApply({{"themeRecents", QStringList{"raw-concrete", "modern", "concrete", "swiss"}},
+                            {"themePresets", QVariantMap{{"concrete", QVariantMap{{"colours", "dark"}}}}},
+                            {"barMain", "raw-concrete-bar"},
+                            {"activeThemeId", "raw-concrete"}}, {});
+        QCOMPARE(settings_->uiGet("activeThemeId").toString(), QStringLiteral("brutalissimo"));
+        QCOMPARE(store_->activeId(), QStringLiteral("brutalissimo"));
+        QCOMPARE(settings_->uiGet("themeRecents").toStringList(), (QStringList{"brutalissimo", "modern", "swiss"}));
+        QCOMPARE(settings_->uiGet("themePresets").toMap().value("swiss").toMap().value("colours").toString(), QStringLiteral("dark"));
+        QVERIFY(!settings_->uiGet("themePresets").toMap().contains("concrete"));
+        QCOMPARE(settings_->uiGet("barMain").toString(), QStringLiteral("brutalissimo-bar"));
+        // a user theme's part naming an old id still finds it
+        QVERIFY(!store_->partsOfTheme(QStringLiteral("concrete")).isEmpty());
+        settings_->uiApply({}, {"themeRecents", "barMain"});
+    }
     void olderStashesBecomeCustom() {
         store_->setColourMode(QStringLiteral("dark"));
         store_->pickColour(QStringLiteral("light"), QStringLiteral("light-blue"));
@@ -2598,7 +2659,7 @@ private slots:
         QTest::newRow("gel graphite onto hifi") << "gel" << "graphite" << "hifi";
         QTest::newRow("gel aqua dark onto modern") << "gel" << "aqua-dark" << "modern";
         QTest::newRow("hifi amber onto gel") << "hifi" << "amber" << "gel";
-        QTest::newRow("hifi green light onto concrete") << "hifi" << "green-vfd-light" << "concrete";
+        QTest::newRow("hifi green light onto swiss") << "hifi" << "green-vfd-light" << "swiss";
         QTest::newRow("modern midnight onto gel") << "modern" << "midnight" << "gel";
         QTest::newRow("modern sepia onto raw") << "modern" << "sepia" << "raw";
     }
@@ -2606,6 +2667,7 @@ private slots:
         QFETCH(QString, source);
         QFETCH(QString, preset);
         QFETCH(QString, wearer);
+        if (!shippedTheme(wearer)) QSKIP("not in this tree");
         // a shifted picture is baked off the thread and shows when it lands: read once nothing moves
         const auto settled = [&] {
             QVariantMap was = store_->palette();
@@ -2685,7 +2747,7 @@ private slots:
         QVERIFY(names(one).isEmpty());
 
         // a palette's row takes the colours in it
-        store_->setActive(QStringLiteral("concrete"));
+        store_->setActive(QStringLiteral("swiss"));
         store_->discard();
         QMetaObject::invokeMethod(o.get(), "take", Q_ARG(QVariant, two), Q_ARG(QVariant, 1));
         QCOMPARE(colourOf("accent"), QStringLiteral("#ff00ff00"));
@@ -2700,7 +2762,7 @@ private slots:
     // a media filter's chosen colours, a tint's end and a colour following a tint draw under the
     // All colours shift as every other colour slot does, and the filter's code moves with it
     void filterColoursTakeTheAllColoursShift() {
-        store_->setActive(QStringLiteral("concrete"));
+        store_->setActive(QStringLiteral("swiss"));
         store_->discard();
         const QString tint = store_->addTint(QStringLiteral("#2a60c8"), QStringLiteral("Blue"));
         QVERIFY(!tint.isEmpty());
@@ -2923,7 +2985,7 @@ private slots:
         store_->setThemeSetting(QStringLiteral("font"), QStringLiteral("Serif"));
         store_->setThemeSetting(QStringLiteral("windowBorderWidth"), 6);
         QCOMPARE(call(o.get(), "glyphs", QStringLiteral("modern")), (QStringList{"Colours", "Window", "Borders", "Font"}));
-        for (const QString& id : {QStringLiteral("gel"), QStringLiteral("hifi"), QStringLiteral("concrete")})
+        for (const QString& id : {QStringLiteral("gel"), QStringLiteral("hifi"), QStringLiteral("swiss")})
             QVERIFY2(clean(id), qPrintable(id));
         // a theme left with Custom colours: neither it nor the worn one shows any
         store_->setActive(QStringLiteral("gel"));

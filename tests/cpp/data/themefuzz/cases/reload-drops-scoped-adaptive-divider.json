@@ -1,0 +1,37 @@
+{
+    "detail": "drawn before reload vs after: $.palette.divider@home.chips: {\"amounts\":{\"hue\":0.62,\"lum\":-0.07,\"opacity\":0.63,\"sat\":0.14},\"mask\":\"edge\",\"maskDist\":6.4,\"source\":\"adaptive\",\"space\":\"scroll\"}  vs  absent",
+    "inv": "round-trip@$.palette/gone",
+    "level": "store",
+    "op": "reload",
+    "ops": [
+        {
+            "id": "modern",
+            "op": "wear",
+            "own": false
+        },
+        {
+            "name": "R48",
+            "op": "renameTint",
+            "t": 0
+        },
+        {
+            "entry": {
+                "amounts": {
+                    "hue": 0.62,
+                    "lum": -0.07,
+                    "opacity": 0.63,
+                    "sat": 0.14
+                },
+                "mask": "edge",
+                "maskDist": 6.4,
+                "source": "adaptive",
+                "space": "scroll"
+            },
+            "op": "setNode",
+            "part": "",
+            "scope": "home.chips",
+            "sel": "divider"
+        }
+    ],
+    "status": "fixed"
+}

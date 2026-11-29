@@ -126,7 +126,7 @@ void finishAll() {
 
 // KWin numbers a script by how many are loaded, so a new one can get the number of one
 // still loaded and land on its D-Bus path: run there starts nothing, and stop deletes the
-// other one (the main watcher, which left every resize held). Scripts are unloaded by name
+// other one (if that is the main watcher, every resize stays held). Scripts are unloaded by name
 // only, and a load given a number melo holds is loaded again under another name.
 std::map<QString, int>& ownIds() { static std::map<QString, int> m; return m; }
 std::multiset<int>& retiringIds() { static std::multiset<int> s; return s; }
@@ -927,9 +927,8 @@ QString WindowController::stackOrder(QQuickWindow* a, QQuickWindow* b) {
 // eglMakeCurrent: on NVIDIA a frame keeps the old size's back buffer but commits with
 // the new size's ack and viewport, so the far edge deforms through a drag (37 of 51
 // commits one size behind). QRhi also skips makeCurrent after a frame that rendered
-// without presenting, so the next frame never resizes at all (main window: 5 of 5 in
-// scripts/bar-editor/stale-frame.sh). On a size change this makes the window current
-// once more before drawing. X11 (Mesa) also draws the first
+// without presenting, so the next frame never resizes at all. On a size change this
+// makes the window current once more before drawing. X11 (Mesa) also draws the first
 // frame after a resize in the old buffer, and GLX skips a bind to what is already
 // current, so it unbinds first.
 // MELO_X11_REBIND=0 leaves X11 to the present sync alone.

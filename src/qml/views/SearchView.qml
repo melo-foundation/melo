@@ -155,8 +155,10 @@ HostedView {
         readonly property int colW: view.layout === "grid" ? availW : GridUi.listW(availW)
         y: view.ruled ? (Theme.pageTitle ? searchTitle.height : 0)
                      : (Theme.pageTitle ? searchTitle.height : 0) + Theme.pageHeaderAir
-        x: view.ruled ? 0 : Theme.inset("pageHeader", "left") + Math.round((availW - colW) / 2)
-        width: view.ruled ? view.width : colW
+        // on the text axis: the page's width, Back's first ink and the layout keys' last on it
+        readonly property bool onAxis: !view.ruled && Theme.textAxis > 0
+        x: view.ruled || onAxis ? 0 : Theme.inset("pageHeader", "left") + Math.round((availW - colW) / 2)
+        width: view.ruled || onAxis ? view.width : colW
         // its tallest control
         height: view.ruled ? cellH : Math.max(backBtn.height, sourceChips.visible ? sourceChips.height : 0, searchLayoutTgl.height)
         // in the grid: its rules, Back a cell
@@ -175,7 +177,7 @@ HostedView {
         }
         InkText {
             id: backBtn
-            x: view.ruled ? Theme.ctl(9) : 0
+            x: view.ruled ? Theme.ctl(9) : layoutBar.onAxis ? Theme.textAxis - Theme.inkLead(text, font.family, font.weight, font.pixelSize) : 0
             objectName: "searchBack"
             readonly property string themeScope: "search.back"
             readonly property string themeLabel: "Back"
@@ -201,7 +203,7 @@ HostedView {
                 model: [{ id: "all", name: "All" }].concat(view.sources)
                 Surface {
                     required property var modelData
-                    width: chipText.implicitWidth + 16 + (view.ruled ? 2 * view.rule : 0); height: view.ruled ? layoutBar.cellH : 22
+                    width: chipText.implicitWidth + 16 + (view.ruled ? 2 * view.rule : 0); height: view.ruled ? layoutBar.cellH : Theme.wordRow(22)
                     radius: (Theme.radii.chip < 0 ? height / 2 : Theme.radii.chip)
                     borderWidth: view.ruled ? view.rule : 0
                     borderRole: "border"
@@ -220,7 +222,7 @@ HostedView {
             id: searchLayoutTgl
             themeScope: "search.layout"
             anchors.right: parent.right
-            anchors.rightMargin: view.ruled ? -view.rule : 0
+            anchors.rightMargin: view.ruled ? -view.rule : layoutBar.onAxis ? Theme.textAxisEnd - inkR : 0
             anchors.verticalCenter: parent.verticalCenter
             cellH: view.ruled ? layoutBar.cellH : 0
             layout: view.layout
@@ -251,13 +253,13 @@ HostedView {
         anchors.bottomMargin: view.ruled ? 0 : GridUi.padBottom
         // held to a column and centred; the view carries the wheel handler
         // in the grid: from under the frame to the scrollbar's column
-        width: view.ruled ? parent.width + view.rule : GridUi.listW(Math.max(0, parent.width - GridUi.padX))
-        x: view.ruled ? -view.rule : Math.round((parent.width - width) / 2)
+        width: view.ruled ? parent.width + view.rule : GridUi.listWidth(parent.width)
+        x: view.ruled ? -view.rule : GridUi.listX(parent.width)
         visible: view.layout !== "grid"
         // the layout's other view holds no delegates: it would build and keep a screenful unseen
         model: view.layout !== "grid" ? view.model : null
         clip: true
-        spacing: Theme.gap(2)
+        spacing: Theme.gap(2) - Theme.rowLead
         onAtYEndChanged: if (atYEnd && count > 0 && !view.searching) view.needMore()
         onCountChanged: Qt.callLater(view.maybeFillViewport)
         onHeightChanged: { toTop(); Qt.callLater(view.maybeFillViewport) }
@@ -283,11 +285,11 @@ HostedView {
             required property int index
             required property var model
             width: Math.max(0, list.width - Theme.mainScrollGutter)
-            height: Theme.sp(list.compact ? 26 : GridUi.rowH(width))
+            height: Theme.sp(list.compact ? 26 : GridUi.rowH(width)) + Theme.rowLead
             radius: (Theme.radii.row < 0 ? height / 2 : Theme.radii.row)
             readonly property string themeElement: "listRow"
             readonly property string themeScope: "row"
-            HoverMark { on: ma.containsMouse }
+            HoverMark { on: ma.containsMouse; line: list.compact ? cTitle : sTitle }
             role: ma.containsMouse ? (ma.pressed ? "hoverPress" : "hover") : ""
             borderWidth: Theme.stateEdges ? 1 : 0
             borderRole: Theme.stateEdges ? Theme.stateEdgeOf(role, row) : ""
@@ -301,7 +303,7 @@ HostedView {
                 anchors.fill: parent
                 // The inset is the list row's padding; the compact row trims it by
                 // what it always sat tighter by, and never past the edge.
-                anchors.topMargin: Theme.rowInset("top", list.compact ? 3 : 0)
+                anchors.topMargin: Theme.rowInset("top", list.compact ? 3 : 0) + Theme.rowLead
                 anchors.bottomMargin: Theme.rowInset("bottom", list.compact ? 3 : 0)
                 anchors.leftMargin: Theme.inset("row", "left") + (list.compact ? 2 : 0)
                 // a right-aligned value needs more air than a filled block
@@ -311,7 +313,7 @@ HostedView {
                 Skeleton {
                     picture: rowImg
                     visible: !list.compact
-                    width: GridUi.rowThumbW(parent.width)
+                    width: GridUi.rowThumbW(row.width)
                     height: Math.round(width * 9 / 16); radius: Theme.radii.small
                     anchors.verticalCenter: parent.verticalCenter
                     shimmer: row.model.placeholder === true
@@ -330,11 +332,11 @@ HostedView {
                 // list layout: stacked title / channel (placeholder rows morph)
                 Column {
                     visible: !list.compact
-                    width: Math.max(0, parent.width - GridUi.rowThumbW(parent.width)
+                    width: Math.max(0, parent.width - GridUi.rowThumbW(row.width)
                                  - 10 - srchDur.width - 10)
                     anchors.verticalCenter: parent.verticalCenter
                     spacing: Theme.gap(2)
-                    SkeletonText { width: parent.width; text: row.model.title; ink: "text"
+                    SkeletonText { id: sTitle; width: parent.width; text: row.model.title; ink: "text"
                                    hoverSource: ma
                                    loading: row.model.placeholder === true
                                    placeholderWidth: Theme.sp(180 + ((row.index * 53) % 260)); barHeight: 13
@@ -405,7 +407,7 @@ HostedView {
                     // the title its element width snaps while the meta's x
                     // follows it, which reads as the compact list jumping.
                     visible: list.compact
-                    anchors.verticalCenter: parent.verticalCenter
+                    anchors.baseline: cTitle.baseline
                     width: Math.max(0, parent.width - parent.spacing - cTitle.width)
                     text: row.model.isPlaylist
                           ? row.model.channel + " · " + SkeletonModel.playlistLabel(row.model, false)

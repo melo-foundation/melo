@@ -20,7 +20,12 @@ Item {
     // an image in place of paths: `tint` draws its coverage in the glyph's colour,
     // `smooth: false` keeps its pixels square
     readonly property bool isImage: typeof spec.image === "string" && spec.image.length > 0
-    readonly property var p: isImage ? [] : (spec.paths ?? [])
+    // characters in place of paths, in the theme's font and the glyph's colour; "" draws nothing
+    readonly property bool isText: typeof spec.text === "string"
+    // in place of the theme's characters, when it draws this glyph as characters (a fold's open mark)
+    property string textAs: ""
+    readonly property string shownText: isText ? (textAs.length > 0 ? textAs : spec.text) : ""
+    readonly property var p: isImage || isText ? [] : (spec.paths ?? [])
     readonly property color fillC: spec.fill ? color : "transparent"
     readonly property color strokeC: spec.fill ? "transparent" : color
     readonly property real vb: spec.vb ?? 24
@@ -87,12 +92,27 @@ Item {
         for (; pathsMade < Math.min(drawn.length, 9); ++pathsMade)
             shape.data.push(Parts.make("GlyphPath.qml", shape, { g: g, index: pathsMade }))
     }
-    // the picture takes the share of the box a path glyph's ink does
+    // characters, as text: the glyph box is uiScale'd, fs() applies it with the font-size setting
+    Component {
+        id: textGlyph
+        Text {
+            text: g.shownText
+            color: g.color
+            textFormat: Text.PlainText
+            horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter
+            font { pixelSize: Theme.fs(g.size * 0.9 / Math.max(0.1, Theme.uiScale)); family: Theme.fontFamily; weight: Font.Bold }
+        }
+    }
+    // the picture takes the share of the box a path glyph's ink does; characters, centred
     Loader {
         anchors.centerIn: parent
-        width: g.size * g.inkFill; height: width
-        active: g.isImage
-        sourceComponent: Item {
+        width: g.isText ? g.size : g.size * g.inkFill; height: width
+        active: g.isImage || g.shownText.length > 0
+        sourceComponent: g.isText ? textGlyph : imageGlyph
+    }
+    Component {
+        id: imageGlyph
+        Item {
             id: box
             readonly property bool tint: g.spec.tint === true
             // tinted, the picture is only the shader's texture: held in a zero-sized clip,

@@ -302,6 +302,7 @@ private slots:
 #ifdef Q_OS_WIN
         QSKIP("test-config.sh is a bash script");
 #endif
+        if (!QFileInfo::exists(QStringLiteral(MELO_TEST_CONFIG_SH))) QSKIP("test-config.sh is not in this tree");
         QTemporaryDir src, dest;
         {
             QFile f(src.path() + "/settings.v2.json");

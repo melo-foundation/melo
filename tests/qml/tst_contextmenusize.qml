@@ -4,7 +4,7 @@ import "../../src/qml"
 import "../../src/qml/components"
 
 // The menu window has its rows' height when it is shown, before the Column lays out:
-// on a theme with no menu inset a Column-sized window would be 0 high, and Wayland would end melo.
+// on a theme with no menu inset a Column-sized window would be 0 high, and Wayland would end melo for it.
 Item {
     id: root
     width: 400; height: 300

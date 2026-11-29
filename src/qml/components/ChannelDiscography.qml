@@ -85,7 +85,6 @@ Item {
         sections = secs
         creator = c
         modes = Disco.modesFor(c.kind, c.sections, c.tabs)
-        console.log("[creator-ui] " + c.kind + " " + c.name + " modes=" + modes.map((m) => m.key).join(","))
         setMode(modes.length ? modes[0].key : "")
     }
     // ---- modes ----
@@ -112,8 +111,6 @@ Item {
         const all = Object.assign({}, modeData)
         all[m] = d
         modeData = all
-        console.log("[creator-ui] " + m + " items=" + d.rows.length + (d.failed ? " failed" : "")
-                    + (d.continuation ? " more" : ""))
         if (mode === m) render()
     }
 
@@ -221,11 +218,10 @@ Item {
         if (tracksOf[rel.key]) { cb(tracksOf[rel.key]); return }
         const call = rel.browseId ? ["yt/getAlbum", { browseId: rel.browseId, playlistId: rel.playlistId }]
                                   : ["yt/getPlaylistTracks", { playlistId: rel.playlistId }]
-        const s = serial, t0 = Date.now()
+        const s = serial
         rpc(call[0], call[1], (r) => {
             if (s !== view.serial) return
             const ts = r.ok && r.result && r.result.ok ? (r.result.tracks || []) : []
-            console.log("[creator-ui] tracks " + rel.key + " n=" + ts.length + " in " + (Date.now() - t0) + "ms")
             tracksOf[rel.key] = ts.map((t) => Object.assign({}, t, { source: "youtube" }))
             cb(tracksOf[rel.key])
         })
@@ -484,7 +480,8 @@ Item {
                     anchors.verticalCenter: parent.verticalCenter
                     name: "chevron"; size: Theme.glyph(12)
                     ink: r.ph ? "textFaint" : "textDim"
-                    rotation: r.model.expanded ? 90 : 0
+                    textAs: Theme.mark(r.model.expanded ? "open" : "closed")
+                    rotation: r.model.expanded && !Theme.glyphIsText("chevron") ? 90 : 0
                     Behavior on rotation { NumberAnimation { duration: 120 } }
                 }
                 InkText {   // track number

@@ -418,7 +418,7 @@ void LibraryStore::applyDelta(const QJsonObject& d) {
     if (!dropLists.isEmpty() || !upLists.isEmpty()) rebuildPlaylists();
     emit countsChanged();
     // the delta says where its tracks now stand in the page's order: those rows move, the rest stay.
-    // Asking for the whole order again cost 5-15 ms of GUI time a like at 20,000 tracks.
+    // Asking for the whole order again costs 5-15 ms of GUI time a like at 20,000 tracks.
     const QJsonObject ord = d["order"].toObject();
     if (reorder && !queryPending_ && !orderKey_.isEmpty() && ord["view"].toString() == orderKey_) {
         QList<QPair<int, QString>> in;

@@ -32,6 +32,8 @@ Surface {
     readonly property int shift: link ? 0 : Theme.pressShift(held)
 
     implicitWidth: lbl.implicitWidth + (link ? 0 : pad)
+    // px from its right edge to its word's last ink
+    readonly property real inkR: (width - lbl.width) / 2 + Theme.inkTrail(lbl.text, lbl.font.family, lbl.font.weight, lbl.font.pixelSize)
     implicitHeight: Theme.btnH
     radius: (Theme.radii.button < 0 ? height / 2 : Theme.radii.button)
     role: link ? "" : primary ? Theme.faceOf("primary", hovered, held, false, false, root.activeFocus)

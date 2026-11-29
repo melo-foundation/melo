@@ -89,7 +89,7 @@ Item {
             compare(part(sld, "sliderKnob").radius, 6, "the knob keeps its own shape")
         }
 
-        // F10: a track thinner than its knob, centred on it (Breeze: 18 over 12)
+        // a track thinner than its knob, centred on it (Breeze: 18 over 12)
         function test_the_toggle_track_and_knob_take_their_own_sizes() {
             set("toggleTrackHeight", 12); set("toggleKnobSize", 18)
             compare(tog.width, 36); compare(tog.height, 12)

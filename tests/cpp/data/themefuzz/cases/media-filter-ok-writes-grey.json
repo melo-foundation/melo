@@ -1,0 +1,21 @@
+{
+    "detail": "open and OK with nothing moved: $.ui.mediaFilter: absent  vs  {\"layers\":[{\"colour\":\"#ffffff\",\"params\":{},\"source\":\"grey\"}],\"on\":[\"art\",\"channels\",\"video\",\"visualizer\"],\"onv\":2}",
+    "inv": "editor-idempotent@$.ui.mediaFilter",
+    "level": "editor",
+    "op": "ok",
+    "ops": [
+        {
+            "id": "brutalissimo",
+            "op": "wear",
+            "own": true
+        },
+        {
+            "op": "open",
+            "what": "media"
+        },
+        {
+            "op": "ok"
+        }
+    ],
+    "status": "fixed"
+}

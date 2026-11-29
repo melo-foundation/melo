@@ -278,7 +278,7 @@ Column {
                     objectName: "channelMore"
                     readonly property string themeScope: "channel.menu"
                     readonly property string themeLabel: "Channel menu"
-                    label: "⋯"
+                    label: Theme.mark("more")
                     enabled: !head.loading && head.hdr.name.length > 0
                     onClicked: { const p = moreBtnHead.mapToItem(null, 0, moreBtnHead.height); head.more(p.x, p.y) }
                 }

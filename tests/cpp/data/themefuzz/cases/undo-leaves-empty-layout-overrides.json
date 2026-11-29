@@ -1,0 +1,19 @@
+{
+    "level": "store",
+    "inv": "undo@$.ui.layoutOverrides",
+    "op": "slotLayout",
+    "status": "fixed",
+    "detail": "stored before the edit vs after undo: $.ui.layoutOverrides: absent  vs  {}",
+    "ops": [
+        {
+            "id": "modern",
+            "op": "wear",
+            "own": false
+        },
+        {
+            "id": "centre",
+            "op": "slotLayout",
+            "slot": "barNp"
+        }
+    ]
+}

@@ -226,7 +226,9 @@ MeloWindow {
         return 0
     }
     function setOption(name, v) {
-        const val = Number(parseFloat(v).toFixed(3))
+        // a toggle holds one of its choices
+        const tog = Theme.fillOptions(sourceMode).some(o => o.name === name && Theme.isList(o.toggle))
+        const val = tog ? Math.round(parseFloat(v)) : Number(parseFloat(v).toFixed(3))
         // A value already held is not a change. The slider's value is bound to
         // this and its live signal writes back through here, so echoing an
         // unchanged number would return a new `stOwn` object, re-evaluate the
@@ -240,11 +242,11 @@ MeloWindow {
         stOwn = Theme.growChosen(sourceMode, Theme.seedChosen(sourceMode, o), Theme.chosenSlots(sourceMode, before))
         livePreview()
     }
-    // A tint's two ends, each a colour, a role or a tint, picked in a colour picker of their own
     // a row's name column, so the sliders under one another start together
     readonly property real rowLabelWidth: Theme.sp(72)
     readonly property var settingsWindow: fillSettings
     readonly property var fillSelectWindow: fillSelect
+    // A tint's two ends, each a colour, a role or a tint, picked in a colour picker of their own
     function tintEnd(name) { return stOwn[name] }
     // a tint's colours between its ends, evenly spaced: + adds one where the ramp is now, so
     // nothing moves until it is edited; - takes the last
@@ -874,6 +876,9 @@ MeloWindow {
     // ("blend:multiply:adaptive:h,l,s,a") makes Qt.color() return invalid and stops
     // the settings window rendering. The halo belongs to the entry, not a layer.
     function layerValue() {
+        // a tint is a colour: its picker's Colour view writes the colour alone, never a layer's
+        // opacity, blend or mask (they would be lost on reopen)
+        if (tintInfo !== null && !tintLayers) return baseOut(current)
         if (roleNow && !isFilterKind) return layerOpacity < 1 ? ({ kind: layerRole, opacity: Number(layerOpacity.toFixed(3)) }) : ({ kind: layerRole })
         if (sourceMode === "colour" && layerOpacity >= 1 && layerPhase <= 0
             && blendMode === "normal" && layerMask === "all" && layerSpace === "window")
@@ -1556,7 +1561,7 @@ MeloWindow {
                                         anchors.right: parent.right; anchors.rightMargin: Theme.gap(8) - fillRow.shift
                                         anchors.verticalCenter: parent.verticalCenter
                                         anchors.verticalCenterOffset: fillRow.shift
-                                        text: "\u203a"
+                                        text: Theme.mark("forward")
                                         color: Theme.textDim
                                         font { pixelSize: Theme.fs(13); family: Theme.fontFamily }
                                     }
@@ -1763,7 +1768,7 @@ MeloWindow {
                                 visible: picker.roleable && !picker.wholePart && picker.editing < 0
                                 height: Theme.ctl(22); fontSize: 10
                                 active: picker.roleNow
-                                label: (active ? E.roleLabel(picker.layerRole) : "Role") + "  \u25be"
+                                label: (active ? E.roleLabel(picker.layerRole) : "Role") + "  " + Theme.mark("caret")
                                 onClicked: {
                                     const p = roleHead.mapToItem(null, 0, roleHead.height + 2)
                                     pickerMenu.openAt(picker, p.x, p.y, picker.roleChoices(), roleHead)
@@ -1776,7 +1781,7 @@ MeloWindow {
                                 visible: picker.paletteKeys.length > 0 && !picker.wholePart && picker.editing < 0
                                 height: Theme.ctl(22); fontSize: 10
                                 active: picker.paletteKey !== ""
-                                label: (active ? picker.paletteKey : "Palette") + "  \u25be"
+                                label: (active ? picker.paletteKey : "Palette") + "  " + Theme.mark("caret")
                                 onClicked: {
                                     const p = pkHead.mapToItem(null, 0, pkHead.height + 2)
                                     pickerMenu.openAt(picker, p.x, p.y, picker.keyChoices(), pkHead)
@@ -1788,7 +1793,7 @@ MeloWindow {
                                 visible: sourceRow.tinting && !picker.wholePart && !picker.pictureTintable && picker.editing < 0
                                 height: Theme.ctl(22); fontSize: 10
                                 active: picker.desktopNow !== "" && picker.paletteKey === ""
-                                label: (active ? Theme.desktopWords(picker.desktopNow).replace(/^d/, "D") : "Desktop") + "  \u25be"
+                                label: (active ? Theme.desktopWords(picker.desktopNow).replace(/^d/, "D") : "Desktop") + "  " + Theme.mark("caret")
                                 onClicked: {
                                     const p = fromDesktop.mapToItem(null, 0, fromDesktop.height + 2)
                                     pickerMenu.openAt(picker, p.x, p.y, swatchShelf.desktopSwatches.map(d => ({
@@ -1867,6 +1872,7 @@ MeloWindow {
                                               font { pixelSize: Theme.fs(11); family: Theme.fontFamily } }
                                     MSlider { width: parent.width - Theme.sp(70) - Theme.sp(48) - 2 * Theme.gap(6); anchors.verticalCenter: parent.verticalCenter
                                               from: parent.modelData.f; to: parent.modelData.to; step: parent.modelData.st; value: parent.v
+                                              rest: parent.modelData.k === "c" ? 1 : 0
                                               onLiveChanged: if (dragging) picker.setOffset(parent.modelData.k, live)
                                               onCommitted: (x) => picker.setOffset(parent.modelData.k, x) }
                                     InkText { width: Theme.sp(48); anchors.verticalCenter: parent.verticalCenter; horizontalAlignment: Text.AlignRight; ink: "text"
@@ -2440,7 +2446,7 @@ MeloWindow {
                                     id: blArrow
                                     anchors.right: parent.right; anchors.rightMargin: Theme.gap(6)
                                     anchors.verticalCenter: parent.verticalCenter
-                                    text: "\u25be"; ink: "textFaint"
+                                    text: Theme.mark("caret"); ink: "textFaint"
                                     font { pixelSize: Theme.fs(9); family: Theme.fontFamily }
                                 }
                                 MouseArea {

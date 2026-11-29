@@ -246,10 +246,12 @@ Item {
             g.Library = libStub; g.Queue = { count: 120, currentIndex: 0 }; g.Settings = { cookieSource: "", uiGet: () => undefined, volume: 0.72 }
             const tsWas = Object.assign({}, Theme.ts)
             const strip = items => items.filter(c => c.mini !== true).map(c => c.items ? Object.assign({}, c, { items: strip(c.items) }) : c)
-            for (const theme of ["concrete", "concrete-raw", "signal", "raw", "raw-concrete"]) {
+            for (const theme of ["swiss", "concrete-raw", "signal", "raw", "brutalissimo"]) {
                 const r = new XMLHttpRequest()
                 r.open("GET", Qt.resolvedUrl("../../src/qml/themes/" + theme + "/theme.json"), false)
                 r.send()
+                // a theme not in this tree is skipped
+                if (!r.responseText && ["raw", "signal", "concrete-raw"].indexOf(theme) >= 0) continue
                 const t = JSON.parse(r.responseText)
                 for (const k in t.settings) Theme.ts[k] = t.settings[k]
                 Theme.tsChanged()
@@ -607,7 +609,7 @@ Item {
             lay.bar = { morphing: true, docOverride: null, customising: false }
             lay.doc = foldDoc("", true)
             wait(200)
-            verify(!thumb.visible)                   // today's: no longer drawn
+            verify(!thumb.visible)                   // gone at once
             compare(thumb.body.width, thumb.width)   // and the leaf fills the cell
             lay.destroy()
             delete Theme.ts.motion; Theme.tsChanged()
@@ -711,6 +713,24 @@ Item {
             compare(cell(lay, 0, 1).width, 400)
             lay.width = 300
             compare(cell(lay, 0, 2).x, 270)
+            lay.destroy()
+        }
+        // A resize across a cell's hideUnder lays the row out without it in the same frame: laid
+        // later, the frame draws the cell gone and its room empty, the bar's ground showing there.
+        function test_a_cell_gone_under_its_hideUnder_leaves_no_room_for_a_frame() {
+            const lay = flexC.createObject(null, { width: 500, doc:
+                { dir: "down", gap: 4, height: 40, padLeft: 0, padRight: 0, items: [ { type: "panel", dir: "across", gap: 10, maxH: 20, items: [ { type: "spacer", width: 50 }, { type: "spacer", width: "fill" }, { type: "spacer", hideUnder: 400, width: 30 }, { type: "spacer", width: 30 } ] } ] } })
+            lay.finish(); settle()
+            compare(cell(lay, 0, 3).x, 470)
+            lay.width = 380
+            verify(!cell(lay, 0, 2).visible)
+            compare(cell(lay, 0, 3).x, 350)      // no wait: before anything is drawn
+            compare(cell(lay, 0, 1).width, 280)
+            lay.width = 500
+            verify(cell(lay, 0, 2).visible)
+            compare(cell(lay, 0, 2).x, 430)
+            compare(cell(lay, 0, 3).x, 470)
+            compare(cell(lay, 0, 1).width, 360)
             lay.destroy()
         }
         // the arriving renderer of a swap that neither rises nor drops: its own height
@@ -865,7 +885,7 @@ Item {
                 named.destroy(); fallback.destroy()
             }
         }
-        // F11: a scrub's knob, a size by step name
+        // a scrub's knob, a size by step name
         function named(it, name) {
             if (!it) return null
             if (it.objectName === name) return it

@@ -43,7 +43,7 @@ Item {
             return null
         }
 
-        // edge (default): today's input → inputFocus face, border → borderStrong edge, no lines
+        // edge (default): input → inputFocus face, border → borderStrong edge, no lines
         function test_edge_is_todays_field() {
             compare(Theme.inputFocusStyle, "edge")
             compare(f.role, "input"); compare(f.borderRole, "border"); compare(f.borderWidth, 1)

@@ -11403,7 +11403,7 @@
         "windowBorderWidth": 1,
         "windowFrame": {
         },
-        "windowRadius": 8,
+        "windowRadius": 4,
         "windowRadiusBottom": -1,
         "windowShape": {
         }

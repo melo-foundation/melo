@@ -25,11 +25,19 @@ layout(std140, binding = 0) uniform buf {
     vec4  par5;
     vec4  par6;     // and eight more again
     vec4  scr;      // device px per px, this item's scale on screen, spare, spare
+    vec4  win;      // the backdrop is a texture of the window: this item's corner and size in it (uv); z 0: it is the item's own
     // a palette's colours: OKLab in xyz, rgb packed in w (r 65536 + g 256 + b), w < 0 past the last
     vec4  pal0; vec4 pal1; vec4 pal2; vec4 pal3; vec4 pal4; vec4 pal5; vec4 pal6; vec4 pal7;
     vec4  pal8; vec4 pal9; vec4 pal10; vec4 pal11; vec4 pal12; vec4 pal13; vec4 pal14; vec4 pal15;
 };
 
+// The backdrop at uv. A window's shared texture (FillCache.fill) holds the bottom fill with no
+// shape, so its place in the window is read and the shape's coverage applied here, as the
+// layer's own texture has it.
+vec4 below(vec2 uv) {
+    if (win.z <= 0.0) return texture(belowTex, uv);
+    return texture(belowTex, win.xy + uv * win.zw) * (geo.z > 0.5 ? texture(mask, uv).a : 1.0);
+}
 // Filters are rungs with no fill: they modify the layers below (belowTex), like
 // an adjustment layer or backdrop-filter. On the bottom layer they draw nothing.
 float lumOf(vec3 c) { return dot(c, vec3(0.3, 0.59, 0.11)); }
@@ -81,8 +89,8 @@ void cellOf(vec2 d, vec2 e, float cs, float fit, out vec2 cell, out vec2 a, out 
 // a cell's colour: four taps across its box
 vec4 cellColour(vec2 a, vec2 b, vec2 e) {
     vec2 q0 = mix(a, b, 0.25) / e, q1 = mix(a, b, 0.75) / e;
-    return texture(belowTex, q0) + texture(belowTex, vec2(q1.x, q0.y))
-         + texture(belowTex, vec2(q0.x, q1.y)) + texture(belowTex, q1);
+    return below(q0) + below(vec2(q1.x, q0.y))
+         + below(vec2(q0.x, q1.y)) + below(q1);
 }
 // dither's tone: levels (auto levels is a picture's alone), the midtone curve, brightness, contrast
 vec3 toned(vec3 c) {
@@ -102,7 +110,7 @@ float edgeOf(vec2 a, vec2 b, vec2 e, float cs, float fit) {
     for (int y = 0; y < 3; ++y)
         for (int x = 0; x < 3; ++x) {
             if (x == 1 && y == 1) continue;
-            vec4 s = texture(belowTex, clamp(mid + vec2(float(x - 1), float(y - 1)) * step, vec2(0.5), e - 0.5) / e);
+            vec4 s = below(clamp(mid + vec2(float(x - 1), float(y - 1)) * step, vec2(0.5), e - 0.5) / e);
             n[y * 3 + x] = toned(s.a > 0.0 ? s.rgb / s.a : vec3(0.0));
         }
     vec3 gx = (n[2] + 2.0 * n[5] + n[8]) - (n[0] + 2.0 * n[3] + n[6]);
@@ -205,7 +213,7 @@ vec3 tintRamp(float v) {
     return fromOklab(mix(a, b, clamp(t - k, 0.0, 1.0)));
 }
 vec4 filtered(int f, vec2 uv) {
-    vec4 d = texture(belowTex, uv);
+    vec4 d = below(uv);
     vec3 c = d.a > 0.0 ? d.rgb / d.a : vec3(0.0);
     if (f == 1 || f == 10) {                          // pixelate, dither: one colour a cell, alpha a pixel
         float cs = cellPx(par2.x);
@@ -376,7 +384,7 @@ void main() {
         // the filtered backdrop in place of the backdrop, within the mask,
         // by the layer's opacity: nothing under it, nothing to filter
         if (par.y < 0.5) { fragColor = vec4(0.0); return; }
-        vec4 was = texture(belowTex, qt_TexCoord0);
+        vec4 was = below(qt_TexCoord0);
         vec4 now = filtered(f, qt_TexCoord0);
         float cover = geo.z > 0.5 ? texture(mask, qt_TexCoord0).a : 1.0;
         int mmode = int(msk.x + 0.5);
@@ -389,7 +397,7 @@ void main() {
         return;
     }
     vec4 s = texture(aboveTex, qt_TexCoord0) * par.z;
-    vec4 d = par.y > 0.5 ? texture(belowTex, qt_TexCoord0) : vec4(0.0);
+    vec4 d = par.y > 0.5 ? below(qt_TexCoord0) : vec4(0.0);
     // the textures are premultiplied; the arithmetic below is not
     vec3 Cs = s.a > 0.0 ? s.rgb / s.a : vec3(0.0);
     vec3 Cb = d.a > 0.0 ? d.rgb / d.a : vec3(0.0);

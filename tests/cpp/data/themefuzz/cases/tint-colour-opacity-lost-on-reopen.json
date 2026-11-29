@@ -1,0 +1,34 @@
+{
+    "detail": "shown at OK: {\"value\":{\"colour\":\"#a5cece\",\"opacity\":0.19},\"view\":\"colour\"}\n  shown on reopen: {\"value\":\"#a5cece\",\"view\":\"colour\"}",
+    "inv": "editor-reopen",
+    "level": "editor",
+    "op": "ok",
+    "ops": [
+        {
+            "id": "gel",
+            "op": "wear",
+            "own": true
+        },
+        {
+            "layers": false,
+            "op": "open",
+            "t": 0,
+            "what": "tint"
+        },
+        {
+            "a": {
+                "d": 1,
+                "f": 0.19,
+                "hex": "#f5ba97",
+                "i": 38,
+                "n": "opacity",
+                "on": false
+            },
+            "op": "act"
+        },
+        {
+            "op": "ok"
+        }
+    ],
+    "status": "fixed"
+}

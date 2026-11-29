@@ -24,6 +24,8 @@ ShaderEffect {
     property vector4d par6: Qt.vector4d(0, 0, 0, 0)
     // device px per px, and the item's scale on screen: the pixelate and dither grid
     property vector4d scr: Qt.vector4d(1, 1, 0, 0)
+    // `below` is a texture of the whole window (FillCache.fill): this item's corner and size in it
+    property vector4d win: Qt.vector4d(0, 0, 0, 0)
     // a palette filter's sixteen colours (Theme.paletteVecs), each its own uniform
     property var pal: []
     readonly property vector4d pal0: palAt(0)

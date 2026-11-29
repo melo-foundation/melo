@@ -138,7 +138,7 @@ private slots:
                      qPrintable("Theme.qml has no colour property for role " + r));
     }
 
-    // F10: the modal dims read the scrim role, the hairlines between parts the divider;
+    // the modal dims read the scrim role, the hairlines between parts the divider;
     // a control's outline keeps border
     void scrimsAndHairlinesReadTheirRoles() {
         const QString root = QStringLiteral(MELO_SOURCE_DIR "/src/qml/");

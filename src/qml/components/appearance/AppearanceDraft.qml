@@ -104,7 +104,6 @@ QtObject {
     property string readyFrom: ""
     property int readyDone: 0
     property int readyTotal: 0
-    readonly property string readyLabel: readyVerb + "… " + readyDone + "/" + readyTotal
     property var readyThen: null
     property var loading: []
     property var held: []   // the shown theme's: a picture no Image holds leaves Qt's cache

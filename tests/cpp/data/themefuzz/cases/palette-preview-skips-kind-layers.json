@@ -1,0 +1,31 @@
+{
+    "detail": "drawn while previewed vs after OK: $.textDim.layers: length 4 vs 5  [{\"kind\":\"button\",\"opacity\":0.49},\"#9f4527e1\",{\"kind\":\"highlight\"},\"#d2f7b721\"]  vs  [{\"@kind\":\"button\",\"colour\":\"#00000000\",\"opacity\":0.49},{\"@kind\":\"button\",\"colour\":\"#d1d1d2\",\"opacity\":0.49,\"params\":{\"anchor\":4,\"angle\":0,\"fit\":5,\"from\":\"#d1d1d2\",\"range\":0.2,\"scale\":2,\"sliceBottom\":16,\"sliceLeft\":16,\"sliceRight\":16,\"sliceTop\":16,\"speed\":0,\"src\":\"picture:key-rest.png\"},\"source\":\"im",
+    "inv": "preview@$.palette/layers",
+    "level": "store",
+    "op": "paletteColor",
+    "ops": [
+        {
+            "id": "hifi",
+            "op": "wear",
+            "own": false
+        },
+        {
+            "key": "textDim",
+            "op": "paletteColor",
+            "value": {
+                "layers": [
+                    {
+                        "kind": "button",
+                        "opacity": 0.49
+                    },
+                    "#9f4527e1",
+                    {
+                        "kind": "highlight"
+                    },
+                    "#d2f7b721"
+                ]
+            }
+        }
+    ],
+    "status": "fixed"
+}

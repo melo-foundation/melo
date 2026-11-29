@@ -286,7 +286,7 @@ Flickable {
                 PushButton {
                     id: colourMore
                     objectName: "editorColourPresetMenu"
-                    width: Theme.ctl(22); height: Theme.sp(22); pad: 0; label: "⋯"; fontSize: 12
+                    width: Theme.ctl(22); height: Theme.sp(22); pad: 0; label: Theme.mark("more"); fontSize: 12
                     onClicked: tp.colourMenu(colourMore)
                 }
             }
@@ -318,13 +318,13 @@ Flickable {
                 PushButton {
                     id: transMore
                     objectName: "editorTransparencyPresetMenu"
-                    width: Theme.ctl(22); height: Theme.sp(22); pad: 0; label: "⋯"; fontSize: 12
+                    width: Theme.ctl(22); height: Theme.sp(22); pad: 0; label: Theme.mark("more"); fontSize: 12
                     onClicked: tp.transparencyMenu(transMore)
                 }
             }
         }
 
-        Rule { role: "divider"; width: parent.width; height: 1 }
+        Rule { role: "divider"; width: parent.width; height: Theme.hairline }
         TintRows {
             width: body.width
             ed: tp.ed
@@ -346,7 +346,7 @@ Flickable {
         }
         TintShiftRows { all: true; menu: tp.ed.menu }
 
-        Rule { role: "divider"; width: parent.width; height: 1 }
+        Rule { role: "divider"; width: parent.width; height: Theme.hairline }
         ARow {
             objectName: "rowMediaFilter"
             label: "Media filter"
@@ -401,7 +401,7 @@ Flickable {
                         Surface {
                             width: Theme.sp(56); height: Theme.sp(24)
                             radius: Theme.radiusMd
-                            role: "input"; borderWidth: 1
+                            role: "input"; borderWidth: Theme.hairline
                             borderRole: sideIn.activeFocus ? "borderStrong" : "border"
                             TextInput {
                                 id: sideIn
@@ -449,7 +449,7 @@ Flickable {
                     id: scaleSel
                     objectName: "editorSplashSize"
                     width: Theme.ctl(22); height: Theme.sp(22); pad: 0
-                    label: "▾"; fontSize: 10
+                    label: Theme.mark("caret"); fontSize: 10
                     onClicked: tp.scaleMenu(scaleSel)
                 }
             }
@@ -471,7 +471,7 @@ Flickable {
                         objectName: "splashSwatch:" + partRow.modelData.id
                         width: Theme.ctl(40); height: Theme.sp(22); radius: Theme.radiusMd
                         role: Theme.faceOf("button", pswMa.containsMouse, pswMa.pressed)
-                        borderWidth: 1
+                        borderWidth: Theme.hairline
                         borderRole: pswMa.containsMouse ? "borderStrong" : "border"
                         EntryChip {
                             anchors.centerIn: parent
@@ -484,7 +484,7 @@ Flickable {
                         id: partMore
                         objectName: "splashMenu:" + partRow.modelData.id
                         width: Theme.ctl(22); height: Theme.sp(22); pad: 0
-                        label: "⋯"; fontSize: 12
+                        label: Theme.mark("more"); fontSize: 12
                         onClicked: tp.partMenu(partMore, partRow.modelData.id)
                     }
                 }

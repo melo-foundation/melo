@@ -328,7 +328,8 @@ HostedView {
                     anchors.verticalCenter: parent.verticalCenter
                     name: "chevron"; size: Theme.glyph(10)
                     ink: "textFaint"
-                    rotation: srow.model.expanded ? 90 : 0
+                    textAs: Theme.mark(srow.model.expanded ? "open" : "closed")
+                    rotation: srow.model.expanded && !Theme.glyphIsText("chevron") ? 90 : 0
                     Behavior on rotation { NumberAnimation { duration: 120 } }
                 }
                 Item {
@@ -606,7 +607,9 @@ HostedView {
             Row {
                 id: actions
                 anchors.right: parent.right
-                anchors.rightMargin: view.ruled ? -view.rule : 0
+                // on the text axis: the refresh's last ink there, from the frame's right edge
+                anchors.rightMargin: view.ruled ? -view.rule
+                    : Theme.textAxisEnd > 0 ? Theme.textAxisEnd - Theme.inset("pageHeader", "right") - refreshKey.inkR : 0
                 anchors.verticalCenter: parent.verticalCenter
                 // link words have no frame to part them: more air between them; cells share their rules
                 spacing: view.ruled ? -view.rule : Theme.linkButtons ? Theme.gap(14) : Theme.gap(6)
@@ -678,7 +681,7 @@ HostedView {
                     readonly property string themeLabel: "More actions"
                     objectName: "subsOverflow"
                     visible: actions.folded > 0
-                    label: "⋯"
+                    label: Theme.mark("more")
                     onClicked: {
                         const p = overflowBtn.mapToItem(null, 0, overflowBtn.height)
                         view.contextMenu.open(p.x, p.y, actions.foldedActs(), undefined, undefined, true)
@@ -725,7 +728,7 @@ HostedView {
                 hover: cma.containsMouse; pressed: cma.pressed
                 style: Theme.chips
                 fontSize: 11
-                width: implicitWidth; height: view.ruled ? view.cellH : 22
+                width: implicitWidth; height: view.ruled ? view.cellH : Theme.wordRow(22)
                 MouseArea { id: cma; anchors.fill: parent; hoverEnabled: true; onClicked: chip.pick(chip.value) }
             }
             SegmentTrack { readonly property string themeScope: "subs.filterTrack"; readonly property string themeLabel: "Filter track"; strip: filterRow; style: Theme.chips; separator: Theme.chipSeparator }
@@ -767,11 +770,15 @@ HostedView {
             Row {
                 id: sortRow
                 anchors.right: parent.right
-                anchors.rightMargin: view.ruled && Theme.chipSeparator === "none" ? -view.rule : 0
+                // on the text axis as the actions above: the last word's ink there
+                anchors.rightMargin: view.ruled && Theme.chipSeparator === "none" ? -view.rule
+                    : !view.ruled && Theme.textAxisEnd > 0 && sortRep.count > 1
+                      ? Theme.textAxisEnd - Theme.inset("pageHeader", "right") - (sortRep.itemAt(1) as SelectTab).inkR : 0
                 y: view.ruled ? (chips.wrapped ? view.cellH - view.rule : 0)
                    : chips.wrapped ? filterRow.height + Theme.gap(6) : Math.round((parent.height - height) / 2)
                 spacing: Theme.chipStrip(Theme.gap(2))
                 Repeater {
+                    id: sortRep
                     model: [{ v: "newest", l: "Newest" }, { v: "oldest", l: "Oldest" }]
                     Chip { required property var modelData
                            objectName: "sort:" + modelData.v

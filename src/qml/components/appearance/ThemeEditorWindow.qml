@@ -34,13 +34,6 @@ MeloWindow {
         : ThemeBackend.importTicket === importTicket && ThemeBackend.importTotal > 0
           ? "Importing… " + ThemeBackend.importDone + "/" + ThemeBackend.importTotal : "Importing…"
     onImportLabelChanged: if (importTicket) { noticeTimer.stop(); ed.notice = importLabel }
-    // a theme the editor wears: its pictures loaded
-    readonly property string wearLabel: AppearanceDraft.readying.length && AppearanceDraft.readyFrom === "editor" ? AppearanceDraft.readyLabel : ""
-    property string shownWear: ""
-    onWearLabelChanged: {
-        if (wearLabel.length) { noticeTimer.stop(); ed.notice = shownWear = wearLabel }
-        else if (ed.notice === shownWear) { ed.notice = shownWear = "" }
-    }
     property var arranger: null         // the bar's arranger (BarArrange), once built
     readonly property string slot: Theme.arrangeSlot
     // a pick in a player bar edits the slot that bar draws; the pick outlives a closed editor
@@ -363,11 +356,11 @@ MeloWindow {
                     id: tools
                     anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
                     spacing: Theme.gap(3)
-                    PushButton { objectName: "editorUndo"; width: Theme.ctl(24); height: Theme.sp(24); pad: 0; label: "↶"; fontSize: 12
+                    PushButton { objectName: "editorUndo"; width: Theme.ctl(24); height: Theme.sp(24); pad: 0; label: Theme.mark("undo"); fontSize: 12
                                  enabled: ThemeBackend.canUndo; onClicked: ThemeBackend.undo() }
-                    PushButton { objectName: "editorRedo"; width: Theme.ctl(24); height: Theme.sp(24); pad: 0; label: "↷"; fontSize: 12
+                    PushButton { objectName: "editorRedo"; width: Theme.ctl(24); height: Theme.sp(24); pad: 0; label: Theme.mark("redo"); fontSize: 12
                                  enabled: ThemeBackend.canRedo; onClicked: ThemeBackend.redo() }
-                    PushButton { id: moreBtn; objectName: "editorMore"; width: Theme.ctl(24); height: Theme.sp(24); pad: 0; label: "⋯"; fontSize: 12
+                    PushButton { id: moreBtn; objectName: "editorMore"; width: Theme.ctl(24); height: Theme.sp(24); pad: 0; label: Theme.mark("more"); fontSize: 12
                                  onClicked: ed.moreMenu(moreBtn) }
                     PushButton { objectName: "editorDone"; height: Theme.sp(24); label: "Done"; onClicked: ed.closeRequested() }
                 }
@@ -431,7 +424,7 @@ MeloWindow {
         Rule { role: "divider";
             id: headRule
             anchors.top: head.bottom; anchors.topMargin: Theme.gap(6)
-            width: parent.width; height: 1
+            width: parent.width; height: Theme.hairline
         }
 
         // the rail, the pinned Layers column, then the open panel; every panel is built with the window
@@ -448,7 +441,7 @@ MeloWindow {
             id: railRule
             anchors.top: headRule.bottom; anchors.bottom: parent.bottom
             anchors.left: rail.right; anchors.leftMargin: Theme.gap(4)
-            width: 1
+            width: Theme.hairline
         }
         Item {
             id: deck
@@ -460,13 +453,13 @@ MeloWindow {
                 objectName: "layersColumn"
                 visible: ThemeEdit.pinned
                 x: Theme.gap(4)
-                width: ed.column - Theme.gap(8) - 1; height: parent.height
+                width: ed.column - Theme.gap(8) - Theme.hairline; height: parent.height
             }
             Rule { role: "divider";
                 visible: ThemeEdit.pinned
                 x: layersColumn.x + layersColumn.width + Theme.gap(4)
                 y: -Theme.gap(4); height: parent.height + Theme.gap(4)
-                width: 1
+                width: Theme.hairline
             }
             Item {
                 id: panels

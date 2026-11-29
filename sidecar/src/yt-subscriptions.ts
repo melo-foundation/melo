@@ -3,7 +3,8 @@
 // (FEsubscriptions without its "Most relevant" block) and subscribe /
 // unsubscribe. Signed with the identity's SAPISIDHASH like every other call.
 //
-// Shapes follow YouTube.js and ytmusicapi.
+// Shapes follow YouTube.js and ytmusicapi; melo has no recorded signed-in
+// answer to check them against.
 import { join } from "path";
 import { existsSync, readFileSync } from "fs";
 import { dataDir } from "./env";

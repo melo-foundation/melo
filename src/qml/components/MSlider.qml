@@ -15,6 +15,9 @@ Item {
     // track out from under the cursor mid-drag.
     property Flickable holdFlick: null
     signal committed(real v)
+    // the value a double-click returns to, and a drag catches within 2% of the run: 0 when the
+    // range spans it; NaN for none
+    property real rest: from < 0 && to > 0 ? 0 : NaN
     // the pointer is down on it: `live` moves, nothing has been committed yet
     readonly property bool dragging: dragMa.pressed
     // The role and size family this slider draws with. The volume cell asks
@@ -68,6 +71,7 @@ Item {
         const c = Theme.cellsAt(sld.meter, x)
         if (c >= 0) return from + (to - from) * c
         let v = from + (to - from) * Math.max(0, Math.min(1, (x - inset) / run))
+        if (!isNaN(rest) && Math.abs(v - rest) <= (to - from) * 0.02) return rest
         if (step > 0) v = Math.round(v / step) * step
         return Math.max(from, Math.min(to, v))
     }
@@ -157,5 +161,6 @@ Item {
         }
         onPositionChanged: (m) => { if (pressed) sld.live = sld.valAt(m.x) }
         onReleased: sld.committed(sld.live)   // live already holds it; no snap-back
+        onDoubleClicked: if (!isNaN(sld.rest)) { sld.live = sld.rest; sld.committed(sld.rest) }
     }
 }

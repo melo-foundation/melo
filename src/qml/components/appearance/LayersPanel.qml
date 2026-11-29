@@ -362,7 +362,7 @@ Item {
                         width: Theme.gap(12)
                         anchors.verticalCenter: parent.verticalCenter
                         visible: row.kids > 0
-                        text: row.open ? "▾" : "▸"
+                        text: Theme.mark(row.open ? "open" : "closed")
                         ink: Theme.selInk("textDim", row.picked)
                         font { pixelSize: Theme.fs(10); family: Theme.fontFamily }
                         MouseArea {
@@ -402,7 +402,7 @@ Item {
                         anchors.verticalCenter: parent.verticalCenter
                         // sized by its own text: a width bound to implicitWidth loops when a hidden
                         // row's text is laid out late, as it shows
-                        text: row.hides ? "◎" : "◉"
+                        text: Theme.mark(row.hides ? "hidden" : "shown")
                         ink: Theme.selInk(row.hidden ? "textDim" : "text", row.picked)
                         font { pixelSize: Theme.fs(11); family: Theme.fontFamily }
                         MouseArea {

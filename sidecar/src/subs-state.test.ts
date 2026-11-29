@@ -156,7 +156,7 @@ describe("signed in", () => {
 });
 
 describe("a song's creator", () => {
-  // a song names its artist by the Topic id; the list has the OAC with no other ids
+  // a song names its artist by the Topic id, the list has the OAC with no other ids
   it("is looked up once when no row names it, and then reads subscribed", async () => {
     subs.importList("guest:A", JSON.stringify({ format: "melo-subscriptions", version: 1, channels: [{ id: OAC, name: "Artist" }] }));
     setLinkNetForTest(net());

@@ -5,7 +5,7 @@ import "../../src/qml/components"
 import "../../src/qml/components/barcells"
 
 // The type ramp: size steps move fs() literals by bucket, element steps set an
-// element's size, line, weight, tracking and case; unset, everything draws as before.
+// element's size, line, weight, tracking and case; unset, every text keeps its literal size.
 // Run: QML_IMPORT_PATH=tests/qml/stubs QT_QPA_PLATFORM=offscreen qmltestrunner -input tests/qml/tst_typeramp.qml
 // ctest: melo stubs
 Item {
@@ -242,7 +242,7 @@ Item {
         }
 
         // Tracking follows the font size, not fontInfo: fontInfo changes inside Qt's own layout,
-        // and a binding on it re-laid the Text there, a crash in Qt 6.12 (positionInlineImages)
+        // and a binding on it re-lays the Text there, which crashes unpatched Qt 6.12 (positionInlineImages)
         function test_tracking_set_when_text_arrives() {
             failOnWarning(/Binding loop/)
             set("typeRamp", { cardMeta: { tracking: 2 } })

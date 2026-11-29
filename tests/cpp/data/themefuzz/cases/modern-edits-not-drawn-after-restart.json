@@ -1,0 +1,24 @@
+{
+    "level": "store",
+    "inv": "round-trip@$.palette/value",
+    "op": "reload",
+    "status": "fixed",
+    "detail": "drawn before reload vs after: $.palette.button: [\"#ff3333\"]  vs  [\"#ffcecece\"]",
+    "ops": [
+        {
+            "id": "modern",
+            "op": "wear",
+            "own": false
+        },
+        {
+            "op": "setNode",
+            "sel": "button",
+            "scope": "",
+            "part": "",
+            "entry": "#ff3333"
+        },
+        {
+            "op": "reload"
+        }
+    ]
+}

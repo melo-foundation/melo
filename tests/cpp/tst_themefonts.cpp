@@ -72,7 +72,7 @@ private slots:
         ThemeStore store(&settings);
         store.addBundledThemes(QStringLiteral(MELO_SOURCE_DIR "/src/qml/themes"));
         PreviewStore previews(&store);
-        QVERIFY(!previews.key(QStringLiteral("concrete"), 1, 0, 0).isEmpty());
+        QVERIFY(!previews.key(QStringLiteral("swiss"), 1, 0, 0).isEmpty());
         QVERIFY(loadedLike("Inter").isEmpty());
         QCOMPARE(store.resolveFont("Inter Display", false), QStringLiteral("Inter Display"));
         QVERIFY(loadedLike("Inter").isEmpty());
@@ -84,7 +84,7 @@ private slots:
         SettingsStore settings(&sidecar);
         ThemeStore store(&settings);
         store.addBundledThemes(QStringLiteral(MELO_SOURCE_DIR "/src/qml/themes"));
-        store.setActive(QStringLiteral("concrete"));
+        store.setActive(QStringLiteral("swiss"));
         QCOMPARE(store.settings().value("font").toString(), QStringLiteral("Inter Display"));
         QVERIFY(loadedLike("Inter").isEmpty());
         store.loadWornFont();

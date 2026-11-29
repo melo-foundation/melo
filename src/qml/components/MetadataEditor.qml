@@ -4,7 +4,7 @@ import ".."
 import "report.js" as Report
 import "errortext.js" as ErrorText
 
-// Edit Metadata window: artist/title/album/year/
+// Edit metadata window: artist/title/album/year/
 // genre fields, heuristic suggestion, API lookup chain, art source picker
 // with custom art file, Save / Clear / Cancel.
 MeloWindow {

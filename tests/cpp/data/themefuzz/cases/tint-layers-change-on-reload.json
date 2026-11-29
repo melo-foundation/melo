@@ -1,0 +1,45 @@
+{
+    "detail": "drawn before reload vs after: $.palette.sliderKnob.layers: length 4 vs 2  [{\"@place\":true,\"@tint\":\"ground\",\"colour\":\"#efefef\",\"source\":\"rainbow\"},{\"@place\":true,\"@placeStops\":1,\"@tint\":\"ground\",\"colour\":\"#efefef\",\"opacity\":0.22,\"params\":{\"angle\":231,\"colours\":[\"#efefef\"],\"scale\":1.71,\"speed\":0.73},\"source\":\"aurora\"},{\"@tint\":\"ground\",\"colour\":\"#cdcdcd\"},{\"colour\":\"#308cc6  vs  [\"#efefef\",{\"colour\":\"#308cc6\",\"mask\":\"core\",\"maskDist\":4}]",
+    "inv": "round-trip@$.palette/layers",
+    "level": "store",
+    "op": "reload",
+    "ops": [
+        {
+            "id": "modern",
+            "op": "wear",
+            "own": false
+        },
+        {
+            "layers": [
+                {
+                    "source": "rainbow"
+                },
+                {
+                    "opacity": 0.22,
+                    "params": {
+                        "angle": 231,
+                        "colours": [
+                            "place"
+                        ],
+                        "scale": 1.71,
+                        "speed": 0.73,
+                        "tints": [
+                            null
+                        ]
+                    },
+                    "source": "aurora"
+                },
+                {
+                    "tint": {
+                        "c": 1.489,
+                        "h": -38.8,
+                        "l": -0.103
+                    }
+                }
+            ],
+            "op": "tintLayers",
+            "t": 3
+        }
+    ],
+    "status": "fixed"
+}

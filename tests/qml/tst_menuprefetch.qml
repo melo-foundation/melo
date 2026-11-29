@@ -13,7 +13,7 @@ Item {
     property var asked: []
     function rows() {
         return [{ label: "Modern", picture: "modern", check: true, act: () => {} },
-                { label: "Concrete", picture: "concrete", act: () => {} },
+                { label: "Swiss", picture: "swiss", act: () => {} },
                 { label: "Plain", act: () => {} },
                 { label: "Hi-Fi", picture: "hifi", act: () => {} }]
     }
@@ -34,17 +34,17 @@ Item {
         }
         function test_a_highlighted_row_loads_its_own_font() {
             dm.hi = 1            // as the pointer's hover sets it
-            compare(root.asked, ["concrete"])
+            compare(root.asked, ["swiss"])
             dm.hi = 2            // no picture
-            compare(root.asked, ["concrete"])
+            compare(root.asked, ["swiss"])
         }
         function test_the_arrow_keys_load_one_row_at_a_time() {
             dm.requestActivate()
             keyClick(Qt.Key_Down)
-            compare(root.asked, ["concrete"])
+            compare(root.asked, ["swiss"])
             keyClick(Qt.Key_Down)
             keyClick(Qt.Key_Down)
-            compare(root.asked, ["concrete", "hifi"])
+            compare(root.asked, ["swiss", "hifi"])
         }
     }
 }

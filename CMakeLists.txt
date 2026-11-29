@@ -1123,6 +1123,25 @@ if(Qt6Test_FOUND)
     set_tests_properties(themedraft PROPERTIES
         ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 
+    # theme edits fuzzed: save, reload, undo, preview and export round trips (tests/cpp/data/themefuzz)
+    add_executable(tst_themefuzz
+        tests/cpp/tst_themefuzz.cpp tests/cpp/themefuzz.h
+        src/core/ThemeStore.cpp
+        src/core/ThemeAssets.cpp src/core/PictureBake.cpp src/plugins/ZipReader.cpp src/plugins/ZipWriter.cpp
+        src/core/ThemeFormat.cpp src/core/ThemePresets.cpp src/core/ThemeMigration.cpp src/core/LegacyThemes.cpp src/core/ThemeTree.cpp
+        src/core/SettingsStore.cpp
+        src/core/LogFile.cpp
+        src/rpc/SidecarService.cpp
+        src/rpc/SidecarProcess.cpp
+        src/rpc/RpcClient.cpp
+        src/rpc/NodeBootstrap.cpp)
+    target_include_directories(tst_themefuzz PRIVATE src/core src/rpc tests/cpp)
+    target_compile_definitions(tst_themefuzz PRIVATE MELO_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
+    target_link_libraries(tst_themefuzz PRIVATE Qt6::Gui Qt6::Qml Qt6::Quick Qt6::Test)
+    add_test(NAME themefuzz COMMAND tst_themefuzz)
+    set_tests_properties(themefuzz PROPERTIES
+        ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QTEST_FUNCTION_TIMEOUT=900000" TIMEOUT 900)
+
     # every theme on disk resolves unchanged; the tree, scopes and tints
     add_executable(tst_themetree
         tests/cpp/tst_themetree.cpp

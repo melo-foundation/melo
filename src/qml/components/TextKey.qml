@@ -22,6 +22,9 @@ Item {
     readonly property alias label: txt
     // as wide as its word at either weight, so turning it on moves nothing
     implicitWidth: Math.ceil(Math.max(txt.implicitWidth, bold.implicitWidth)) + 2 * pad
+    // px from its left edge to the word's first ink, and from its right edge to the last
+    readonly property real inkL: (width - txt.implicitWidth) / 2 + Theme.inkLead(txt.text, txt.font.family, txt.font.weight, txt.font.pixelSize)
+    readonly property real inkR: (width - txt.implicitWidth) / 2 + Theme.inkTrail(txt.text, txt.font.family, txt.font.weight, txt.font.pixelSize)
     implicitHeight: txt.implicitHeight
     Text {
         id: bold

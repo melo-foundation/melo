@@ -115,9 +115,8 @@ Item {
             fuzzyCompare(p.y, r * rowH, 0.01)
         }
 
-        // the rows in view after the viewport or the cards change size under a
-        // scrolled section, then back at the top: a narrowed window or a theme
-        // switch moved the cards up by rows and left a gap below them
+        // the viewport or the cards changing size under a scrolled section keep
+        // the rows in view in place, and back at the top no gap is left below them
         function test_resizes_keep_the_cards_in_place() {
             const steps = [
                 () => { grid.viewHeight = 0 }, () => { grid.viewHeight = 600 },

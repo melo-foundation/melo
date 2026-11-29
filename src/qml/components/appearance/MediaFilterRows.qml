@@ -94,7 +94,7 @@ Column {
                 PushButton {
                     id: stackMore
                     objectName: "mediaStackMenu:" + sr.tag
-                    width: Theme.ctl(22); height: Theme.sp(22); pad: 0; label: "⋯"; fontSize: 12
+                    width: Theme.ctl(22); height: Theme.sp(22); pad: 0; label: Theme.mark("more"); fontSize: 12
                     onClicked: mr.openAt(stackMore, [{ label: "None", check: sr.layers.length === 0, act: () => sr.put([]) }])
                 }
             }
@@ -108,7 +108,7 @@ Column {
         put: (l) => mr.putShared({ layers: l })
         live: (l) => Theme.previewMedia("mediaFilter", { layers: l, on: mr.on })
     }
-    Rule { role: "divider"; width: parent.width; height: 1 }
+    Rule { role: "divider"; width: parent.width; height: Theme.hairline }
     Repeater {
         model: mr.targets
         Column {

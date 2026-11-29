@@ -422,6 +422,19 @@ QtObject {
         }
         return false
     }
+    // The kinds styled.frag draws from a place in the window alone: no edge, size or uv of the item
+    readonly property var windowKinds: ["rainbow", "prism", "foil", "lava", "plasma", "aurora", "agate", "opal",
+                                        "nebula", "mercury", "gyroid", "kaleido", "raster", "cloud", "comic"]
+    // A layer that is the same picture for every item at one place in the window, and still:
+    // a window's one texture of it can stand for each item's own (FillCache.fill)
+    function windowStill(L) {
+        return L !== null && L !== undefined && windowKinds.indexOf(L.source) >= 0
+            && String(L.space || "window") === "window" && String(L.mask || "all") === "all"
+            && String(L.blend || "").length === 0 && layerAlpha(L) >= 1 && !fillMoves(L.source, L.params)
+    }
+    function windowKey(L) {
+        return "w:" + JSON.stringify([L.source, String(L.colour), L.params, L.phase, L.tint, L.tintAt])
+    }
     // Draw cost of one instance of a stack: alpha-over and blend-factor layers are
     // one draw each; the chain is a render target per rung (a filter rung one pass,
     // a fill rung two). Inks instantiate per label, so this multiplies by label count.
@@ -827,8 +840,9 @@ QtObject {
         // a count over fifteen: "k0" and the count as a byte
         let out = t.length > 15 ? "k0" + hex2(t.length) : "k" + t.length.toString(16)
         for (let i = 0; i < t.length; ++i) {
-            const o = t[i], v = own[o.name] !== undefined ? parseFloat(own[o.name]) : o.value
-            const lo = optFrom(o), hi = optTo(o)
+            // a toggle is one of its choices: a value between them is written as the nearest
+            const o = t[i], w = own[o.name] !== undefined ? parseFloat(own[o.name]) : o.value
+            const lo = optFrom(o), hi = optTo(o), v = isList(o.toggle) ? Math.round(w) : w
             out += hex2((v - lo) / (hi - lo) * 255)
         }
         // a palette's colours: "v" ("w" once stored as picks, `palv` 2), a count byte, then a role
@@ -1463,7 +1477,7 @@ QtObject {
                   src: a.src !== undefined ? String(a.src) : d.src,
                   own: own })
     }
-    // A LEVER STEP on a tint's layers (ThemeBackend.tintLevers): only numbers in their params
+    // A lever step on a tint's layers (ThemeBackend.tintLevers): only numbers in their params
     // moved, so the layers that draw them take the numbers here and no palette is published.
     // Only shown fills follow each step; a hidden one reads the step when it is next shown, and
     // the palette holds the final values from the commit on.
@@ -2234,6 +2248,10 @@ QtObject {
     readonly property color menuRule: p.menuRule !== undefined ? roleColour("menuRule") : border
     // the hairlines between parts, as border unless set
     readonly property color divider: p.divider !== undefined ? roleColour("divider") : border
+    // `wordRow`: px of a row of words (sort keys, layout words, a section's heading); unset, each its own
+    function wordRow(own) { return typeof ts.wordRow === "number" && ts.wordRow > 0 ? ctl(ts.wordRow) : own }
+    // the editor's dividers and outlines: the grid's rule under headerGrid, else 1 px
+    readonly property real hairline: headerGrid ? gridRule : 1
     // the dim behind a modal
     readonly property color scrim: roleColour("scrim")
     // a card's duration badge and its words
@@ -2435,7 +2453,7 @@ QtObject {
 
     // "squared" corner style zeroes every radius app-wide
     readonly property bool squared: ts.cornerStyle === "squared"
-    // each kind's class when `radii` leaves it unset: what its sites drew before (scripts/radius-census.sh)
+    // each kind's class when `radii` leaves it unset
     readonly property var radiusKinds: ({ card: "large", button: "medium", iconButton: "medium", input: "medium",
                                           menu: "medium", menuItem: "small", dialog: "large", tooltip: "medium",
                                           toast: "medium", tab: "medium", chip: "full", row: "medium", badge: 2,
@@ -2450,7 +2468,7 @@ QtObject {
         const out = { small: px(own.small) ?? 2, medium: px(own.medium) ?? 4, large: px(own.large) ?? 8 }
         const value = v => v === "full" ? -1 : (v === "small" || v === "medium" || v === "large") ? out[v] : px(v)
         for (const k in radiusKinds) out[k] = value(own[k]) ?? value(radiusKinds[k])
-        // squared zeroes all but an unset badge, which drew a fixed 2 before
+        // squared zeroes all but an unset badge, which keeps its fixed 2
         if (sq) for (const k in out) if (k !== "badge" || own.badge !== undefined) out[k] = 0
         return out
     }
@@ -2699,6 +2717,15 @@ QtObject {
         const r = GridUi.dpr > 0 ? GridUi.dpr : 1
         return Math.round(d * r) / r
     }
+    // px a line's baseline sits below its own font's ascent, on a device px. A fallback face (CJK,
+    // symbols) brings its taller ascent into the line and drops it 4 px at 12 px; the ink is lifted
+    // by this so every row's words share the Latin baseline
+    function lineDrop(t) {
+        if (!t || !t.text || !capScripts.test(t.text)) return 0
+        const d = t.baselineOffset - (t.topPadding || 0) - capFace(t.font.family, t.font.weight).ascent * fontPx(t.font)
+        const r = GridUi.dpr > 0 ? GridUi.dpr : 1
+        return d < 0.5 ? 0 : Math.round(d * r) / r
+    }
     // a face's ascent, descent and capital H per px, measured once a face at 1000 px
     property var capFaces: ({})
     // the side bearing of a text's first letter at px: how far its ink starts right of the Text's x
@@ -2711,6 +2738,19 @@ QtObject {
         let l = inkLeads[key]
         if (l === undefined) { probeFace(family, weight); l = inkLeads[key] = capProbe.tightBoundingRect(text.charAt(0)).x / 1000 }
         return l * px
+    }
+    // the side bearing past a text's last letter at px: how far its ink ends left of its advance
+    property var inkTrails: ({})
+    function inkTrail(text, family, weight, px) {
+        if (!text || !text.length) return 0
+        const ch = text.charAt(text.length - 1), key = family + "|" + weight + "|" + ch
+        let t = inkTrails[key]
+        if (t === undefined) {
+            probeFace(family, weight)
+            const r = capProbe.tightBoundingRect(ch)
+            t = inkTrails[key] = (capProbe.advanceWidth(ch) - r.x - r.width) / 1000
+        }
+        return t * px
     }
     function probeFace(family, weight) {
         capProbe.font = Qt.font({ family: family, weight: weight, pixelSize: 1000, hintingPreference: Font.PreferNoHinting })
@@ -2982,7 +3022,7 @@ QtObject {
     readonly property real cardPadB: cardGap < 0 ? gap(8) : cardGap - cardMerge
     // the space between two cards a Flow or Row lays out: `own` unless cardGap is set
     function cardSpace(own) { return cardGap < 0 ? own : cardGap - cardMerge }
-    // THE MEDIA FILTER: filter layers over cover art, channel pictures, video and the
+    // The media filter: filter layers over cover art, channel pictures, video and the
     // visualizer. `mediaFilter` { layers, on } is the shared stack and where it applies;
     // `mediaFilterArt` `…Channels` `…Video` `…Visualizer` { layers } replace it for one.
     // An older artTone (grey, tint with artDark and artLight) reads as one layer.
@@ -3215,6 +3255,20 @@ QtObject {
             out[4] = Qt.vector4d(out[4].x, parseFloat(dl[0]) || 2, parseFloat(dl[1]) || 2, parseFloat(dl[2]) || 2)
         return out
     }
+    // A filter rung's options and palette vectors, worked out once for every rung with the same
+    // kind and params under one palette: a tint's filter layer is the same on each of its places
+    // (57 rungs a lever step on Modern's Ground).
+    readonly property var vecMemo: ({ gen: -1, rev: -1, pal: null, map: null })
+    function filterVecs(kind, raw) {
+        // read on a hit too: a rung follows the palette through these
+        const gen = paletteGen, rev = typeof ThemeBackend !== "undefined" ? ThemeBackend.revision : 0
+        const m = vecMemo, pl = p
+        if (m.gen !== gen || m.rev !== rev || m.pal !== pl || m.map === null) { m.gen = gen; m.rev = rev; m.pal = pl; m.map = new Map() }
+        const key = kind + JSON.stringify(raw && raw.params)
+        let v = m.map.get(key)
+        if (v === undefined) { v = ({ pars: filterPars(kind, raw), pal: paletteVecs(kind, raw) }); m.map.set(key, v) }
+        return v
+    }
     // A target's stack as one string ThumbImageProvider and the video read: per layer
     // "<kind index>:<opacity>:<eight floats>" (sixteen for a kind with more options), ";" between
     // layers; "" is no filter.
@@ -3334,9 +3388,12 @@ QtObject {
         return out
     }
     // `textAxis`: px from the frame's inside edge to every row's first ink (the title bar's heading,
-    // the search icon, the first tab's word, a page's big title, the refresh glyph): one flush-left
-    // line down the window. Under headerGrid only; 0 when unset
-    readonly property real textAxis: headerGrid && typeof ts.textAxis === "number" && ts.textAxis > 0 ? Math.round(ts.textAxis * uiScale) : 0
+    // the search icon or words, the first tab's word, a page's big title, the tool row's first key):
+    // one flush-left line down the window; 0 when unset
+    readonly property real textAxis: typeof ts.textAxis === "number" && ts.textAxis > 0 ? Math.round(ts.textAxis * uiScale) : 0
+    // off the grid, textAxis again from the frame's inside right edge to every head row's last ink
+    // (the filters key, the layout keys)
+    readonly property real textAxisEnd: headerGrid ? 0 : textAxis
     // the i-th column's pitch from the right, 0 when it has none
     function edgeColumn(i) { return headerGrid && i >= 0 && i < edgeColumns.length ? ctl(edgeColumns[i]) : 0 }
     readonly property real gridRule: !headerGrid ? 0 : pageHeaderRule > 0 ? pageHeaderRule : Math.max(1, windowBorderWidth)
@@ -3601,6 +3658,9 @@ QtObject {
     // A list row's inset in the compact layout: tighter by `by`, and never
     // past what the theme asked for; a negative inset (rows bleeding over the
     // edge) is kept.
+    // rows ruled apart take their list's 2 px gap into their top, so a filled face (playing, hover)
+    // meets the rule above; the pitch and the words stay where they were
+    readonly property real rowLead: rowEdgeSet && rowEdge !== "none" ? gap(2) : 0
     function rowInset(side, by) {
         const v = inset("row", side)
         return Math.max(Math.min(v, 0), v - by)
@@ -3733,6 +3793,15 @@ QtObject {
         return t
     }
     function glyphOf(name) { return glyphTable[name] }
+    // the theme draws this glyph as characters (`glyphs` { "text" })
+    function glyphIsText(name) { const g = glyphTable[name]; return g !== undefined && typeof g.text === "string" }
+    // `marks`: the small signs drawn as characters: a select's caret, a fold's open and closed sign,
+    // a forward and back arrow, a tick, undo, redo, more, a layer shown or hidden, a sort's direction;
+    // unset, each its own
+    readonly property var markDefaults: ({ caret: "\u25be", open: "\u25be", closed: "\u25b8", forward: "\u203a", back: "\u2039", check: "\u2713",
+                                         undo: "\u21b6", redo: "\u21b7", more: "\u22ef", shown: "\u25c9", hidden: "\u25ce",
+                                         ascending: "\u2191", descending: "\u2193" })
+    function mark(name) { const m = ts.marks; return m && typeof m[name] === "string" ? m[name] : markDefaults[name] }
     // a ruled cell's glyph in a set's line (heavy, solid): its ink (3/4 of its size) 60% of the cell's
     // height, as the player bar's; a line glyph at the site's own size
     function cellGlyph(name, cellH, base) {

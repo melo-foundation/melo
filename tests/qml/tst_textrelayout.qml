@@ -19,7 +19,7 @@ Item {
     TestCase {
         name: "TextRelayout"; when: windowShown
 
-        // set while a step runs: an elide switched then came from inside the label's layout
+        // set while a step runs: an elide switched then comes from inside the label's layout
         property bool inStep: false
         property int relaidInside: 0
         function watch(l) {
@@ -74,6 +74,36 @@ Item {
                 tryCompare(l, "scrolling", true)
                 step(() => { l.font.pixelSize = 8 })
                 tryCompare(l, "scrolling", false)
+            }
+            compare(relaidInside, 0)
+        }
+
+        // a row resized step by step re-elides at each width in the same turn
+        function test_reElidesLiveOnResize() {
+            const l = createTemporaryObject(rowLabel, root, { text: "Mid length title here" })
+            const t = watch(l)
+            const full = t.implicitWidth
+            for (const w of [full + 20, full - 30, full + 5, 40, full + 40, full - 1]) {
+                l.width = w
+                compare(t.width, w)
+                compare(t.truncated, t.implicitWidth > w)
+            }
+        }
+
+        // a hovered row widened until its title fits: the marquee ends a turn later
+        function test_resizedUnderPointer() {
+            const l = createTemporaryObject(rowLabel, root, { text: "Mid length title here" })
+            const t = watch(l)
+            mouseMove(root, 30, 5)
+            mouseMove(root, 31, 5)
+            for (let i = 0; i < 10; ++i) {
+                step(() => { l.width = 60 })
+                tryCompare(l, "scrolling", true)
+                compare(t.truncated, false)
+                step(() => { l.width = t.implicitWidth + 20 })
+                tryCompare(l, "scrolling", false)
+                compare(t.truncated, false)
+                compare(t.width, l.width)
             }
             compare(relaidInside, 0)
         }

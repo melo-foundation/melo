@@ -40,7 +40,7 @@ Surface {
     // a running download's mark first, as on every track
     readonly property string meta: Downloads.prefix(videoId) + [artistLine, album].filter((s) => s.length).join(" · ")
 
-    height: Theme.sp(compact ? 26 : GridUi.rowH(width))
+    height: Theme.sp(compact ? 26 : GridUi.rowH(width)) + Theme.rowLead
     readonly property string themeElement: "listRow"
     readonly property string themeScope: "row"
     radius: (Theme.radii.row < 0 ? height / 2 : Theme.radii.row)
@@ -69,7 +69,7 @@ Surface {
     Row {
         id: line
         anchors.fill: parent
-        anchors.topMargin: Theme.rowInset("top", row.compact ? 3 : 0)
+        anchors.topMargin: Theme.rowInset("top", row.compact ? 3 : 0) + Theme.rowLead
         anchors.bottomMargin: Theme.rowInset("bottom", row.compact ? 3 : 0)
         anchors.leftMargin: Theme.inset("row", "left") + (row.compact ? 2 : 0)
         anchors.rightMargin: Theme.rowInset("right", row.compact ? 8 : 0)
@@ -88,7 +88,7 @@ Surface {
             id: art
             visible: !row.compact
             // the slot is Library's 16:9 cover; album art sits in it square, so titles line up
-            width: GridUi.rowThumbW(line.width)
+            width: GridUi.rowThumbW(row.width)
             height: Math.round(width * 9 / 16)
             anchors.verticalCenter: parent.verticalCenter
             Skeleton {
@@ -238,7 +238,7 @@ Surface {
         }
     }
 
-    // YouTube Music's E
+    // the explicit mark, as YouTube Music draws it
     component Badge: Surface {
         id: eBox
         objectName: "explicitBadge"

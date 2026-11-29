@@ -182,7 +182,7 @@ Item {
                 verify(find(editor().arranger, n) === null, n + " over the bar")
         }
         // no row label is cut short, on any panel at the editor's own width, in each built-in's
-        // type (Concrete's in capitals), for the picks that fill the panels
+        // type (Swiss's in capitals), for the picks that fill the panels
         function test_no_row_label_is_elided() {
             main.editAppearance(undefined, undefined, false)
             const ed = editor()
@@ -519,8 +519,8 @@ Item {
         }
 
         // the bar is arranged (its clicks pick) only while Pick is on or Layout is shown; open with
-        // Pick off on another panel, melo plays as with the editor closed. Pick under real input:
-        // scripts/pick-check/run.sh (no PickBridge here)
+        // Pick off on another panel, melo plays as with the editor closed. Pick by real input is
+        // not checked here (no PickBridge)
         function test_the_bar_is_arranged_only_on_layout_or_pick() {
             main.editAppearance()
             ThemeEdit.panel = "look"

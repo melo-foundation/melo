@@ -74,7 +74,7 @@ ARow {
             objectName: "roleSwatch:" + rr.roleName
             width: Theme.ctl(40); height: Theme.sp(22); radius: Theme.radii.medium
             role: Theme.faceOf("button", swMa.containsMouse, swMa.pressed)
-            borderWidth: 1
+            borderWidth: Theme.hairline
             borderRole: swMa.containsMouse ? "borderStrong" : "border"
             EntryChip {
                 anchors.centerIn: parent
@@ -88,7 +88,7 @@ ARow {
             id: more
             objectName: "roleMenu:" + rr.roleName
             width: Theme.ctl(22); height: Theme.sp(22); pad: 0
-            label: "▾"; fontSize: 10
+            label: Theme.mark("caret"); fontSize: 10
             onClicked: rr.openMenu(more)
         }
     }

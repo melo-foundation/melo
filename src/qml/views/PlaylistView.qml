@@ -496,13 +496,13 @@ HostedView {
         anchors.bottom: parent.bottom
         anchors.bottomMargin: GridUi.padBottom
         // held to a column and centred; the view carries the wheel handler
-        width: GridUi.listW(Math.max(0, parent.width - GridUi.padX))
-        x: Math.round((parent.width - width) / 2)
+        width: GridUi.listWidth(parent.width)
+        x: GridUi.listX(parent.width)
         visible: view.layout !== "grid"
         // the layout's other view holds no delegates: it would build and keep a screenful unseen
         model: view.layout !== "grid" ? plModel : null
         clip: true
-        spacing: Theme.gap(2)
+        spacing: Theme.gap(2) - Theme.rowLead
         reuseItems: true
         cacheBuffer: 400
         onAtYEndChanged: if (atYEnd && count > 0) view.loadMore()
@@ -526,11 +526,11 @@ HostedView {
             readonly property bool active: PlayerState.hasTrack
                                            && PlayerState.currentTrack.id === model.vid
             width: Math.max(0, list.width - Theme.mainScrollGutter)
-            height: Theme.sp(list.compact ? 26 : GridUi.rowH(width))
+            height: Theme.sp(list.compact ? 26 : GridUi.rowH(width)) + Theme.rowLead
             radius: (Theme.radii.row < 0 ? height / 2 : Theme.radii.row)
             readonly property string themeElement: "listRow"
             readonly property string themeScope: "row"
-            HoverMark { on: ma.containsMouse }
+            HoverMark { on: ma.containsMouse; line: list.compact ? pcTitle : plTitle }
             role: active ? (ma.containsMouse ? "selectedHover" : "selected") : ma.containsMouse ? (ma.pressed ? "hoverPress" : "hover") : ""
             borderWidth: Theme.stateEdges ? 1 : 0
             borderRole: Theme.stateEdges ? Theme.stateEdgeOf(role, row) : ""
@@ -543,7 +543,7 @@ HostedView {
                 anchors.fill: parent
                 // The inset is the list row's padding; the compact row trims it by
                 // what it always sat tighter by, and never past the edge.
-                anchors.topMargin: Theme.rowInset("top", list.compact ? 3 : 0)
+                anchors.topMargin: Theme.rowInset("top", list.compact ? 3 : 0) + Theme.rowLead
                 anchors.bottomMargin: Theme.rowInset("bottom", list.compact ? 3 : 0)
                 anchors.leftMargin: Theme.inset("row", "left") + (list.compact ? 2 : 0)
                 // a right-aligned value needs more air than a filled block
@@ -564,7 +564,7 @@ HostedView {
                     id: plThumb
                     picture: rowImg
                     visible: !list.compact
-                    width: GridUi.rowThumbW(parent.width)
+                    width: GridUi.rowThumbW(row.width)
                     height: Math.round(width * 9 / 16); radius: Theme.radii.small
                     anchors.verticalCenter: parent.verticalCenter
                     shimmer: row.model.placeholder === true
@@ -584,7 +584,7 @@ HostedView {
                     width: Math.max(0, parent.width - plIdx.width - plThumb.width - plDur.width - 3 * parent.spacing)
                     anchors.verticalCenter: parent.verticalCenter
                     spacing: Theme.gap(2)
-                    SkeletonText { width: parent.width; text: row.model.title; ink: Theme.selInk("text", row.active)
+                    SkeletonText { id: plTitle; width: parent.width; text: row.model.title; ink: Theme.selInk("text", row.active)
                                    hoverSource: ma
                                    loading: row.model.placeholder === true
                                    placeholderWidth: Theme.sp(180 + ((row.index * 53) % 260)); barHeight: 13
@@ -635,7 +635,7 @@ HostedView {
                     // second inline bar, morphing alongside the title (as HomeView's compact rows).
                     // Both must morph, or the title's width snaps while the meta's x follows.
                     visible: list.compact
-                    anchors.verticalCenter: parent.verticalCenter
+                    anchors.baseline: pcTitle.baseline
                     width: Math.max(0, parent.width - 22 - parent.spacing * 2 - pcTitle.width)
                     text: Downloads.prefix(row.model.vid) + row.model.channel
                           + (row.model.duration > 0 ? " · " + view.fmtDur(row.model.duration) : "")

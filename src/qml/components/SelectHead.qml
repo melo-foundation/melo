@@ -41,9 +41,12 @@ Item {
     InkText {
         id: lbl
         objectName: "selLabel"
-        anchors { left: root.word ? undefined : parent.left; leftMargin: root.word ? 0 : root.pad + root.shift
-                  right: caret.left; rightMargin: 4
-                  verticalCenter: parent.verticalCenter; verticalCenterOffset: root.word ? 0 : root.shift }
+        // placed by x and width, not side anchors: anchors write the width and it would outlive a
+        // switch to the word look, running the word over what sits before the head
+        readonly property real room: Math.max(0, caret.x - 4 - (root.word ? 0 : root.pad + root.shift))
+        width: root.word ? Math.min(implicitWidth, room) : room
+        x: root.word ? caret.x - 4 - width : root.pad + root.shift
+        anchors { verticalCenter: parent.verticalCenter; verticalCenterOffset: root.word ? 0 : root.shift }
         // disabled drops to the theme's off-control ink, not item opacity
         text: root.label; ink: !root.enabled ? "controlOff" : root.word ? "link" : Theme.btnInk(root.ink, !Theme.inputSelects)
         elide: Text.ElideRight
@@ -53,7 +56,7 @@ Item {
         id: caret
         anchors { right: parent.right; rightMargin: root.word ? 0 : 6 - root.shift
                   verticalCenter: parent.verticalCenter; verticalCenterOffset: root.word ? 0 : root.shift }
-        text: "▾"; ink: !root.enabled ? "controlOff" : root.word ? "text" : Theme.buttonInked && !Theme.inputSelects ? "textDimOnButton" : "textFaint"; font { pixelSize: Theme.fs(9) }
+        text: Theme.mark("caret"); ink: !root.enabled ? "controlOff" : root.word ? "text" : Theme.buttonInked && !Theme.inputSelects ? "textDimOnButton" : "textFaint"; font { pixelSize: Theme.fs(9) }
     }
     MouseArea { id: ma; anchors.fill: parent; hoverEnabled: true; onClicked: root.clicked() }
 }

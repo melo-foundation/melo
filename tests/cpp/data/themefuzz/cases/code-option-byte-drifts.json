@@ -1,0 +1,32 @@
+{
+    "detail": "a pasted code copied again: #a6ccccs168020000k81000335e39786600w1+#a6ccccm210  ->  #a6ccccs168020000k81000335e39776600w1+#a6ccccm210",
+    "inv": "editor-code",
+    "level": "editor",
+    "op": "act",
+    "ops": [
+        {
+            "id": "gel",
+            "op": "wear",
+            "own": false
+        },
+        {
+            "op": "open",
+            "part": "",
+            "scope": "home.chips",
+            "sel": "panel",
+            "what": "node"
+        },
+        {
+            "a": {
+                "d": 1,
+                "f": 0.47,
+                "hex": "#c034a1c7",
+                "i": 21,
+                "n": "option",
+                "on": false
+            },
+            "op": "act"
+        }
+    ],
+    "status": "fixed"
+}

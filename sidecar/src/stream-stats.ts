@@ -1,6 +1,6 @@
 // How often the in-process stream path played a track, why it declined the rest,
-// and how often a PO token could not be had. This run only; shown in Settings and
-// written into every Report… file.
+// and how often a PO token could not be had. This run only; written into every
+// Report… file.
 
 import { notify } from "./rpc";
 

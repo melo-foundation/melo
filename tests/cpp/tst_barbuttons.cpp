@@ -127,7 +127,7 @@ private slots:
         for (const QString& id : ids)
             QVERIFY2(theme.contains(QRegularExpression(QStringLiteral("\\n\\s*") + id + QStringLiteral(":\\s*\\{"))),
                      qPrintable(id));
-        // the theme collection ships only here; melo's tree skips this
+        // a tree without the theme collection skips this
         if (!QFile::exists(QStringLiteral(MELO_SOURCE_DIR "/resources/themes/translucent-aqua.json")))
             QSKIP("no resources/themes");
         const QJsonObject aqua = QJsonDocument::fromJson(

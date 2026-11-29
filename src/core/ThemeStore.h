@@ -785,7 +785,7 @@ private:
     mutable QSet<QString> fontPrefetched_; // ids prefetchFont has done
     QJsonObject defaults_;            // defaultSettingsJson()
     QList<ListedTheme> builtIns_;
-    // themes() as last built: 13 QML readers each took a deep copy (+32 MB after Settings)
+    // themes() as last built, shared: a deep copy per QML reader costs +32 MB after Settings
     mutable QVariantList themesCache_;
     mutable bool themesStale_ = true;
     QString splashDir_;   // <qml>/splash

@@ -7,7 +7,7 @@ inside that call. When the inner layout elides a single line it clears the line
 list, and the outer call then positions inline images on line 0 of an empty
 layout: QTextLine::textStart() on a null engine. Any Text with extra data
 (lineHeight, padding) is affected, plain text included. New in 6.12 (6.11.2
-does not crash); repro in scripts/qt-patch-tests/inline-images-relayout.
+does not crash).
 
 Written for melo by melo-foundation, 2026-11-18. Not upstream.
 

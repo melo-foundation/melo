@@ -3,7 +3,7 @@ import QtTest
 import "../../src/qml"
 
 // The mini player and the full window swap at one width, so the mini player is no narrower than the full
-// window may be: one dragged under it came back as a full window under its own least width.
+// window may be: one dragged under it would come back as a full window under its own least width.
 // Run: QT_QPA_PLATFORM=offscreen qmltestrunner-qt6 -import tests/qml/stubs -input tests/qml/tst_miniwidth.qml
 // ctest: melo stubs
 Item {

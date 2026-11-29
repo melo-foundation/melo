@@ -139,8 +139,8 @@ Window {
     onGridGenChanged: { pushDpr(); snapSize() }
     width: 400
     height: 650
-    // the full window's least width, the mini player's too: they swap at one width, so a narrower mini
-    // player came back as a full window under its least width
+    // the full window's least width, the mini player's too: they swap at one width, else a narrower mini
+    // player comes back as a full window under its least width
     readonly property int leastWidth: 384
     minimumWidth: miniPlayer ? 0 : leastWidth
     minimumHeight: miniPlayer ? 0 : 320
@@ -230,8 +230,8 @@ Window {
     readonly property bool headTitle: Theme.headerGroup === "all" || Theme.headerGroup === "titleSearch"
     readonly property bool headSearch: Theme.headerGroup !== "separate"
     readonly property bool headTabs: Theme.headerGroup === "all" || Theme.headerGroup === "searchTabs"
-    readonly property real headY: headTitle ? 0 : mainTitle.height + (Theme.borderTitle ? frT : 0)
-    readonly property real headH: (headTitle ? mainTitle.height : 0) + searchBarRect.height + (headTabs ? tabsSlot.height : 0)
+    readonly property real headY: headTitle ? 0 : mainTitle.height + (Theme.borderTitle ? frT : 0) + titleRuleRow.height
+    readonly property real headH: (headTitle ? mainTitle.height + titleRuleRow.height : 0) + searchBarRect.height + (headTabs ? tabsSlot.height : 0)
     // Rounded page corners clip the views through a mask of the page shape: the
     // views clip square, so cards ran past the curve. The mask is an offscreen
     // pass, so it runs only while the corners are rounded.
@@ -1191,7 +1191,7 @@ Window {
         return !h || h === npLoader || h.whole()
     }
 
-    // The main window's queue panel. Bound means INSTEAD OF: melo's queue and a plugin's
+    // The main window's queue panel, unless a plugin fills the slot: melo's queue and a plugin's
     // cannot both have the right-hand strip. On Low it is built when it opens, laid out
     // unseen until its rows and thumbnails are in (at most 500 ms), and given back once
     // it has been hidden for 10 s.
@@ -2272,7 +2272,7 @@ Window {
         }
         width: 1000     // kept in sync with main while hidden (pure-move constraint)
         // exactly its bar, and KWin is told so (fitMiniHeight, on completion and every barH change):
-        // unbounded, Meta + drag shrank it to KWin's 20 px floor with the bar squeezed inside
+        // unbounded, Meta + drag shrinks it to KWin's 20 px floor with the bar squeezed inside
         height: root.barH
         // a height KWin forces past the bounds (a script, a window rule) is set back to the bar's
         onHeightChanged: if (Math.round(height) !== root.barH) Qt.callLater(root.refitMiniWindow)
@@ -2852,6 +2852,9 @@ Window {
 
         // the band between a title bar in the frame and what follows it
         Item { width: 1; height: Theme.borderTitle ? root.frT : 0 }
+        // headerGrid: the title band's light rule has its own row, so the next row's top rule shows
+        // under it, as under every other window's title band
+        Item { id: titleRuleRow; width: 1; height: Theme.headerGrid && mainTitle.visible ? Theme.gridRule : 0 }
         // search bar
         Rectangle {
             id: searchBarRect
@@ -2921,7 +2924,9 @@ Window {
                 readonly property string themeLabel: "Filters"
                 y: searchBarRect.yFor(height)
                 anchors.right: parent.right
-                anchors.rightMargin: (searchBarRect.grid ? -searchBarRect.rule : Theme.inset("header", "right")) + searchBarRect.cutR
+                anchors.rightMargin: (searchBarRect.grid ? -searchBarRect.rule
+                                      : Theme.textAxisEnd > 0 && words && ftWord.item ? Theme.textAxisEnd - (ftWord.item as TextKey).inkR
+                                      : Theme.inset("header", "right")) + searchBarRect.cutR
                 // its word where the theme's tool buttons are words (toolButtons: text), as tall as the field
                 readonly property bool words: Theme.toolButtons === "text"
                 readonly property real wordW: ftWord.item ? (ftWord.item as TextKey).implicitWidth : 0
@@ -3073,8 +3078,12 @@ Window {
                 height: searchBarRect.grid ? searchBarRect.cellH : searchBarRect.fieldH
                 radius: (Theme.radii.input < 0 ? height / 2 : Theme.radii.input)
 
+                // off the grid on the text axis, with a lens that draws nothing: the words take its place
+                readonly property bool wordsOnAxis: Theme.textAxis > 0 && !searchBarRect.grid && !searchBarRect.combined
+                                                    && Theme.glyphIsText("search") && Theme.glyphOf("search").text === ""
                 Icon {
                     id: searchIcon
+                    visible: !parent.wordsOnAxis
                     anchors.verticalCenter: parent.verticalCenter
                     anchors.left: parent.left
                     // on the window's text axis: the field starts under the frame's rule; the lens's ink
@@ -3086,8 +3095,11 @@ Window {
                 TextInput {
                     id: searchInput
                     anchors.fill: parent
-                    // past the icon, which sits at the field's own inset
-                    anchors.leftMargin: searchIcon.x + searchIcon.width + Theme.gap(6)
+                    // past the icon, which sits at the field's own inset; on the axis, the words' first ink there
+                    anchors.leftMargin: parent.wordsOnAxis
+                        ? Theme.textAxis - Theme.inset("header", "left")
+                          - Theme.inkLead(searchInput.text.length ? searchInput.text : "search", Theme.fontFamily, Font.Normal, Theme.fs(13))
+                        : searchIcon.x + searchIcon.width + Theme.gap(6)
                     anchors.rightMargin: Theme.inset("input", "right")
                     verticalAlignment: TextInput.AlignVCenter
                     // capCentre "all": the words on their capitals
@@ -3158,7 +3170,7 @@ Window {
             readonly property string themeScope: "page"
             x: root.shaped ? 0 : root.frL
             width: parent.width - (root.shaped ? 0 : root.frL + root.frR)
-            height: Math.max(0, parent.height - mainTitle.height - (Theme.borderTitle ? root.frT : 0) - searchBarRect.height - tabsSlot.height)
+            height: Math.max(0, parent.height - mainTitle.height - (Theme.borderTitle ? root.frT : 0) - titleRuleRow.height - searchBarRect.height - tabsSlot.height)
             // chrome::shadow: the header raised over the page, cast down over the views
             readonly property int palGen: Theme.paletteGen
             onPalGenChanged: syncShadow()
@@ -4225,7 +4237,7 @@ Window {
                 acts.push({ label: "Download", act: () => Library.download(t.id) })
             for (const e of Downloads.deleteEntries(t.id)) acts.push(e)
             for (const e of VideoEntries.entries(t.id, video, Library, root.pickTrackVideo)) acts.push(e)
-            acts.push({ label: "Edit Metadata", act: () => root.metadataEditorWindow().openFor(t.id) })
+            acts.push({ label: "Edit metadata", act: () => root.metadataEditorWindow().openFor(t.id) })
             acts.push({ label: "Remove from Library", act: () => {
                 if (isDownloaded || video.downloaded)
                     promptDialog.confirmDialog(video.downloaded ? "Delete the downloaded files too?"

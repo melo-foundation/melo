@@ -37,7 +37,7 @@ private slots:
         QCOMPARE(nine["ground"].layers.size(), kTintLayers);
     }
 
-    // no tint with layers: the resolved palette is the one before this feature
+    // no tint with layers: resolving changes nothing
     void absentIsIdentity() {
         const TintMap m = tintMap(tints());
         QJsonObject raw;

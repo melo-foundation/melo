@@ -4,7 +4,7 @@ import "../../src/qml"
 import "../../src/qml/components"
 
 // toggles "bracket", pushButtons "link", selects "word" and searchFields "bare": unset, each
-// control is framed as before; set, it is its words.
+// control is framed; set, it is its words.
 // Run: QML_IMPORT_PATH=tests/qml/stubs QT_QPA_PLATFORM=offscreen qmltestrunner -input tests/qml/tst_wordcontrols.qml
 // ctest: melo stubs
 Item {

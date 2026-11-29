@@ -1,3 +1,4 @@
+#include "shippedthemes.h"
 #include <QtTest>
 #include "NextModern.h"
 #include <QColor>
@@ -245,7 +246,7 @@ private slots:
         QCOMPARE(++checked, 16);
     }
 
-    // the cost of a palette change with every colour of Royale - Noir on one tint
+    // the cost of a palette change with every colour of a user theme on one tint
     void cpuTintCost() {
         if (!haveUserThemes()) QSKIP("no tests/fixtures/themes-user");
         const QJsonObject t = read(userThemes() + "/custom-royale-noir.json");
@@ -483,6 +484,27 @@ private slots:
         const QJsonObject self = ThemeFormat::resolveTree(QJsonObject{{"button", "#112233"},
             {"buttonHover", QJsonObject{{"layers", QJsonArray{QJsonObject{{"kind", "buttonHover"}}, "#ff0000"}}}}}, {});
         QCOMPARE(self["buttonHover"].toObject()["layers"].toArray().size(), 1);
+    }
+
+    // a scoped self-reference with an effect field resolves to the outer colour WITH the effect
+    void aScopedSelfReferenceWithEffectKeepsTheEffect() {
+        QJsonObject effect;
+        effect["kind"] = "underline";
+        const QJsonObject raw{{"textOnTitle", "#ffffff"},
+                              {"titleGlyph", "#ffffff"},
+                              {"titleGlyphHover", "#ffffff"},
+                              {"textOnTitle@title.account", QJsonObject{{"kind", "textOnTitle"}, {"effect", effect}}},
+                              {"titleGlyph@title.search", QJsonObject{{"kind", "titleGlyph"}, {"effect", effect}}},
+                              {"titleGlyphHover@title.search", QJsonObject{{"kind", "titleGlyphHover"}, {"effect", effect}}}};
+        const QJsonObject out = ThemeFormat::resolveTree(raw, {});
+        // the scoped entry resolves to the outer colour
+        QCOMPARE(out["textOnTitle@title.account"].toObject()["colour"].toString(), QStringLiteral("#ffffff"));
+        QCOMPARE(out["titleGlyph@title.search"].toObject()["colour"].toString(), QStringLiteral("#ffffff"));
+        QCOMPARE(out["titleGlyphHover@title.search"].toObject()["colour"].toString(), QStringLiteral("#ffffff"));
+        // and the effect is preserved
+        QCOMPARE(out["textOnTitle@title.account"].toObject()["effect"].toObject()["kind"].toString(), QStringLiteral("underline"));
+        QCOMPARE(out["titleGlyph@title.search"].toObject()["effect"].toObject()["kind"].toString(), QStringLiteral("underline"));
+        QCOMPARE(out["titleGlyphHover@title.search"].toObject()["effect"].toObject()["kind"].toString(), QStringLiteral("underline"));
     }
 
     // the Flat buttons recipe (docs/theme-format.md): the clear player button leaves the bar's
@@ -1398,10 +1420,11 @@ private slots:
     // tint, tint edit, tint layers and All colours, on the built-ins that edit most
     void previewDrawsWhatCommitDraws_data() {
         QTest::addColumn<QString>("theme");
-        for (const char* t : {"modern", "concrete", "raw"}) QTest::newRow(t) << QString::fromLatin1(t);
+        for (const char* t : {"modern", "swiss", "raw"}) QTest::newRow(t) << QString::fromLatin1(t);
     }
     void previewDrawsWhatCommitDraws() {
         QFETCH(QString, theme);
+        if (!shippedTheme(theme)) QSKIP("not in this tree");
         QTemporaryDir dir;
         qputenv("MELO_CONFIG_DIR", dir.path().toLocal8Bit());
         SidecarService sidecar;
@@ -1602,7 +1625,6 @@ private slots:
     void allShiftReachesEveryColour() {
         QTemporaryDir dir;
         QDir().mkpath(dir.path() + "/themes");
-        // skipped when resources/themes is absent
         if (!QDir(QStringLiteral(MELO_SOURCE_DIR "/resources/themes")).exists()) QSKIP("no resources/themes");
         for (const QString& from : {QStringLiteral(MELO_SOURCE_DIR "/resources/themes"),
                                     QStringLiteral(MELO_SOURCE_DIR "/resources/themes/curated")})
@@ -1707,8 +1729,8 @@ private slots:
         ThemeStore store(&settings);
         store.addBundledThemes(QStringLiteral(MELO_SOURCE_DIR "/src/qml/themes"));
         QJsonObject now;
-        for (const QString& id : {QStringLiteral("modern"), QStringLiteral("hifi"), QStringLiteral("gel"), QStringLiteral("raw"),
-                                  QStringLiteral("concrete")}) {
+        for (const QString& id : shippedThemes({QStringLiteral("modern"), QStringLiteral("hifi"), QStringLiteral("gel"), QStringLiteral("raw"),
+                                                QStringLiteral("swiss")})) {
             store.setActive(id);
             QCOMPARE(store.activeId(), id);
             QStringList glass;
@@ -1742,6 +1764,9 @@ private slots:
             QSKIP("golden written");
         }
         QJsonObject golden = readGolden(QStringLiteral("drawn-settings-golden.json"));
+        // a built-in not in this tree draws nothing to compare
+        for (const QString& k : golden.keys())
+            if (!k.startsWith(QLatin1String("user/")) && !shippedTheme(k.section(QLatin1Char('/'), 0, 0))) golden.remove(k);
         if (!haveUserThemes())
             for (const QString& k : golden.keys())
                 if (k.startsWith(QLatin1String("user/"))) golden.remove(k);

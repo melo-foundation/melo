@@ -1,0 +1,32 @@
+{
+    "detail": "a pasted code copied again: #ec8502e1+#e9ebeds0a804000kbff80000010101010000000w1  ->  #ec8502+#e9ebeds0a804000kbff80000010101010000000w1",
+    "inv": "editor-code",
+    "level": "editor",
+    "op": "act",
+    "ops": [
+        {
+            "id": "hifi",
+            "op": "wear",
+            "own": false
+        },
+        {
+            "op": "open",
+            "part": "",
+            "scope": "",
+            "sel": "input",
+            "what": "node"
+        },
+        {
+            "a": {
+                "d": -1,
+                "f": 0.93,
+                "hex": "#ec8502e1",
+                "i": 31,
+                "n": "wheel",
+                "on": false
+            },
+            "op": "act"
+        }
+    ],
+    "status": "fixed"
+}

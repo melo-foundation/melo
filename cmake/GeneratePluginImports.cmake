@@ -48,10 +48,8 @@ set(_melo_subs_QtQuick Shapes)
 
 foreach(mod ${_melo_modules})
     file(MAKE_DIRECTORY "${OUT_DIR}/${mod}")
-    # Guard before anything is written into the module dir: it must be a real
-    # directory we own. If a future edit ever links the whole module instead,
-    # every link below resolves through that symlink and writes into the
-    # real Qt installation, corrupting the developer's Qt instead of failing.
+    # The module dir must be a real directory of ours: were it a symlink, every
+    # link below would write through it into the Qt installation.
     if(NOT IS_DIRECTORY "${OUT_DIR}/${mod}" OR IS_SYMLINK "${OUT_DIR}/${mod}")
         message(FATAL_ERROR "plugin import dir: ${OUT_DIR}/${mod} is not a real directory — links would be written into the Qt installation at ${QT_QML_DIR}")
     endif()

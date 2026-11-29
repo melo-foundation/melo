@@ -29,6 +29,8 @@ Item {
     }
     property real size: Theme.glyph(14)
     property real strokeWidth: 2    // stroke glyphs only
+    // the characters to draw when the theme draws this glyph as characters; "" its own
+    property string textAs: ""
 
     width: size
     height: size
@@ -42,7 +44,7 @@ Item {
     Glyph {
         anchors.fill: parent
         visible: !root.twin
-        name: root.name; color: root.color; size: root.size; strokeWidth: root.strokeWidth
+        name: root.name; color: root.color; size: root.size; strokeWidth: root.strokeWidth; textAs: root.textAs
         glyphs: root.glyphs
     }
     // The twin for a fill or contrast ink: the glyph rendered white into a layer
@@ -62,7 +64,7 @@ Item {
                     layer.enabled: true; layer.smooth: true
                     Glyph {
                         anchors.fill: parent
-                        name: root.name; color: "#ffffff"; size: root.size; strokeWidth: root.strokeWidth
+                        name: root.name; color: "#ffffff"; size: root.size; strokeWidth: root.strokeWidth; textAs: root.textAs
                         glyphs: root.glyphs
                     }
                 }

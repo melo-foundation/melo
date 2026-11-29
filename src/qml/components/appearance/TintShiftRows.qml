@@ -77,7 +77,7 @@ Column {
         value: "×" + cS.live.toFixed(2)
         controlWidth: tsr.controlWidth
         card: tsr.card
-        MSlider { id: cS; anchors.fill: parent; from: 0; to: 3; step: 0.02; value: tsr.c
+        MSlider { id: cS; anchors.fill: parent; from: 0; to: 3; step: 0.02; rest: 1; value: tsr.c
                   onLiveChanged: if (dragging) tsr.preview(tsr.l, live, tsr.h)
                   onCommitted: (x) => tsr.put(tsr.l, x, tsr.h) }
     }

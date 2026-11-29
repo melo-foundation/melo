@@ -63,7 +63,7 @@ Item {
         height: col.implicitHeight + Theme.inset("dialog", "top") + Theme.inset("dialog", "bottom")
         radius: (Theme.radii.dialog < 0 ? height / 2 : Theme.radii.dialog)
         role: "dialog"
-        borderWidth: 1
+        borderWidth: Theme.hairline
         borderRole: "border"
         Keys.onReturnPressed: dlg.accept()
         Keys.onEnterPressed: dlg.accept()

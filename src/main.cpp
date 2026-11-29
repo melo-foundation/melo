@@ -699,8 +699,8 @@ int main(int argc, char** argv) {
         if (loaded) qInfo("[fonts] loaded %d", loaded);
     }
 #ifdef Q_OS_WIN
-    // CJK titles: Windows' own fallback list made Qt try every listed family for the
-    // script on the GUI thread the first time one appeared (a 3 s freeze); name the
+    // CJK titles: Windows' own fallback list makes Qt try every listed family for the
+    // script on the GUI thread the first time one appears (a 3 s freeze); name the
     // system's UI fonts for those scripts so the first one matches
     {
         const QString lang = QLocale::system().name();

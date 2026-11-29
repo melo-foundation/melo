@@ -302,7 +302,7 @@ MeloWindow {
                         PushButton {
                             id: more
                             objectName: "placeMenu"
-                            width: Theme.ctl(22); height: Theme.sp(20); pad: 0; label: "⋯"; fontSize: 12
+                            width: Theme.ctl(22); height: Theme.sp(20); pad: 0; label: Theme.mark("more"); fontSize: 12
                             enabled: !row.modelData.dim
                             onClicked: { const p = more.mapToItem(null, 0, more.height + 2)
                                        placeMenu.openAt(pw, p.x, p.y, [{ label: "Edit", act: () => pw.edit(row.modelData) }], more) }

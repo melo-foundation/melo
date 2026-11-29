@@ -1,0 +1,20 @@
+{
+    "detail": "drawn before reload vs after: $.palette.cardHover: absent  vs  {\"@flat\":\"#cbcbcb\",\"layers\":[{\"@kind\":\"card\",\"colour\":\"#ffdddddd\",\"opacity\":1},{\"@kind\":\"text\",\"colour\":\"#000000\",\"opacity\":0.08}]}",
+    "inv": "round-trip@$.palette/added",
+    "level": "store",
+    "op": "reload",
+    "ops": [
+        {
+            "id": "modern",
+            "op": "wear",
+            "own": false
+        },
+        {
+            "op": "resetNode",
+            "part": "",
+            "scope": "",
+            "sel": "cardHover"
+        }
+    ],
+    "status": "fixed"
+}

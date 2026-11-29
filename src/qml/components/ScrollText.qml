@@ -14,6 +14,9 @@ Item {
     // scrolls, and the label is exactly as wide as the box when it does not
     property alias horizontalAlignment: label.horizontalAlignment
     implicitHeight: label.implicitHeight
+    // the line's fallback drop (Theme.lineDrop), lifted off the ink; anchors.baseline reads the lifted line
+    readonly property real drop: Theme.lineDrop(label)
+    baselineOffset: label.baselineOffset - drop
     implicitWidth: label.implicitWidth
     // Clipped only while the marquee runs. Otherwise the label is exactly the
     // box, and a halo, which reaches past the box by its size, would be cut
@@ -227,6 +230,7 @@ Item {
         // would stack, so it stands down
         style: root.haloOn ? Text.Normal : root.textStyle
         styleColor: root.textStyleColor
+        transform: Translate { y: -root.drop }
     }
 
     // the marquee, built on the first hover that scrolls and kept

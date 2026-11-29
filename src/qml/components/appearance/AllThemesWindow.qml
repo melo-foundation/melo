@@ -332,9 +332,6 @@ MeloWindow {
                 Row {
                     anchors.right: parent.right
                     spacing: Theme.gap(6)
-                    InkText { anchors.verticalCenter: parent.verticalCenter; ink: "textDim"
-                              visible: AppearanceDraft.readying === take.from && AppearanceDraft.readyFrom === "take"
-                              text: AppearanceDraft.readyLabel; font { pixelSize: Theme.fs(11); family: Theme.fontFamily } }
                     PushButton { objectName: "takeCancel"; label: "Cancel"; onClicked: take.finish(false) }
                     PushButton { objectName: "takeApply"; label: "Apply"; accent: true; enabled: take.chosen.length > 0; onClicked: take.finish(true) }
                 }

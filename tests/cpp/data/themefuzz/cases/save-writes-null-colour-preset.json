@@ -1,0 +1,14 @@
+{
+    "detail": "stored after Save vs after reload: $.file.presets.colours: [null]  vs  []",
+    "inv": "round-trip@$.file.presets",
+    "level": "store",
+    "op": "save",
+    "ops": [
+        {
+            "id": "brutalissimo",
+            "op": "wear",
+            "own": true
+        }
+    ],
+    "status": "fixed"
+}

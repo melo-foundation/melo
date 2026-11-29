@@ -357,7 +357,7 @@ describe("titles as YouTube stores them", () => {
   });
 });
 
-// Shapes from a live search page (2026-10-26, "hatsune miku"): vertical shelves
+// Shapes from a live search page ("hatsune miku"): vertical shelves
 // ("Latest from …") hold plain video items; Shorts rows hold shortsLockupViewModel.
 describe("search shelves", () => {
   const video = (id: string, title: string) => ({ videoRenderer: {
@@ -396,7 +396,7 @@ describe("search shelves", () => {
     expect(r.results.map((x) => x.id)).toEqual([...ids(2, "d"), ...ids(3, "e")]);
   });
 
-  // trimmed from a live type=channel and type=movie answer, 2026-11-17
+  // trimmed from a live type=channel and type=movie answer
   it("reads a channel result with its avatar and subscriber count", () => {
     const r = parseSearchResponse(page([{ channelRenderer: {
       channelId: "UCSJ4gkVC6NrvII8umztf0Ow", title: { simpleText: "Lofi Girl" },

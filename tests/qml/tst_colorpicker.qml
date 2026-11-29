@@ -280,7 +280,6 @@ Item {
             verify(picker.sourceModes.indexOf("colour") >= 0, "the next open offers everything again")
         }
 
-        // a tint's ends are its options: in the fill cog, each picked in a colour picker of its own
         // a tint's ends are its options, in the window's own column; selecting one puts the
         // window's own colour controls on it, with no window of its own
         function test_a_tints_ends_are_edited_in_the_window() {
@@ -518,6 +517,10 @@ Item {
                                 "#a6ccccs168020000k81000335e39776600w1", "#336699b3", "#33669912"])
                 compare(Theme.entryToCode(Theme.codeToEntry(code)), code)
             compare(Theme.codeToEntry("#a6ccccs168020000k81000335e39776600w1").params.sharpness, 46, "a step stays a step")
+            // a toggle between its choices is written as the nearest, and reads back as written
+            const tog = Theme.entryToCode({ source: "dither", params: { set: 1, match: 0.11 } })
+            compare(Theme.entryToCode(Theme.codeToEntry(tog)), tog)
+            compare(Theme.codeToEntry(tog).params.match, 0)
             compare(Theme.codeToEntry("#336699b3").blend !== undefined, true, "a colour and a blend, as before")
             // a colour with alpha copies and pastes whole, alone and in a stack
             for (const e of ["#ec8502e1", ({ layers: [({ colour: "#ec8502e1" }), ({ colour: "#e9ebed", source: "grey" })] }), ({ colour: "#ec8502e1", blend: "multiply" })]) {

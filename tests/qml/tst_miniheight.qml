@@ -29,7 +29,7 @@ Item {
             for (const o of main.data) if (o && o.title === "melo-mini") return o
             return null
         }
-        // held from the start: unbounded, KWin shrank it to its own 20 px floor
+        // held from the start: unbounded, KWin shrinks it to its own 20 px floor
         function test_the_mini_window_is_held_from_the_start() {
             verify(atStart !== null, "the mini window")
             compare(atStart.max, atStart.min)

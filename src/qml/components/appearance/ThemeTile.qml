@@ -105,15 +105,11 @@ Item {
         x: tile.r > 0 ? tile.r + Theme.gap(6) : 0
         y: tile.r > 0 ? tile.tileH + 2 * tile.r + Math.round((Theme.sp(22) - height) / 2) : tile.tileH + Theme.gap(4)
         width: tile.tileW - (tile.r > 0 ? Theme.gap(12) : 0)
-        text: typeof AppearanceDraft !== "undefined" && AppearanceDraft.readying === tile.themeId && AppearanceDraft.readyFrom === "tile"
-              ? AppearanceDraft.readyLabel
-              : tile.name + (tile.current && typeof ThemeBackend !== "undefined" && ThemeBackend.dirty ? " · Edited" : "")
+        text: tile.name + (tile.current && typeof ThemeBackend !== "undefined" && ThemeBackend.dirty ? " · Edited" : "")
         ink: tile.current ? (tile.r > 0 ? "textOnSelected" : "text") : "textDim"
         elide: Text.ElideRight
         font { pixelSize: Theme.fs(11); family: Theme.fontFamily; weight: tile.current ? Theme.weightMedium : Font.Normal }
-        // a theme's name is a name people give; the readying words are a label
-        font.capitalization: typeof AppearanceDraft !== "undefined" && AppearanceDraft.readying === tile.themeId
-                             && AppearanceDraft.readyFrom === "tile" ? Theme.labelCaps : Theme.contentCaps
+        font.capitalization: Theme.contentCaps
     }
     // a right-click or a long press: the menu at the pointer
     MouseArea {
@@ -141,7 +137,7 @@ Item {
         radius: Theme.radii.small
         color: Theme[Theme.faceOf("button", moreMa.containsMouse, moreMa.pressed)]
         border.width: 1; border.color: Theme.border
-        InkText { anchors.centerIn: parent; text: "▾"; ink: Theme.btnInk("text"); font { pixelSize: Theme.fs(11); family: Theme.fontFamily } }
+        InkText { anchors.centerIn: parent; text: Theme.mark("caret"); ink: Theme.btnInk("text"); font { pixelSize: Theme.fs(11); family: Theme.fontFamily } }
         MouseArea { id: moreMa; anchors.fill: parent; hoverEnabled: true; onClicked: tile.menuClicked(tileMore) }
     }
     Rectangle {

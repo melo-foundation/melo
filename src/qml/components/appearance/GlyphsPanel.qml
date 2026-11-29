@@ -176,7 +176,7 @@ Flickable {
             }
         }
 
-        Rule { role: "divider"; width: body.width; height: 1 }
+        Rule { role: "divider"; width: body.width; height: Theme.hairline }
         Row {
             x: Theme.gap(6)
             spacing: Theme.gap(10)
@@ -185,7 +185,7 @@ Flickable {
                 width: Theme.ctl(56); height: width
                 radius: Theme.radii.medium
                 role: "input"
-                borderWidth: 1
+                borderWidth: Theme.hairline
                 borderRole: "border"
                 Icon {
                     anchors.centerIn: parent

@@ -18,6 +18,11 @@ Rectangle {
     property bool mainWindow: false
     function ins(side) { return mainWindow ? Theme.mainInset("panel", side) : Theme.inset("panel", side) }
     readonly property real gutter: mainWindow ? Theme.mainScrollGutter : Theme.scrollGutter
+    // rows ruled apart (GridUi.listLeads, outside the ruled grid): as far from the panel's left edge
+    // as they end from the scrollbar
+    readonly property bool leads: GridUi.listLeads && !Theme.headerGrid
+    readonly property real lead: leads ? GridUi.listLead() : 0
+    readonly property real barLeft: (list.width, listBar.x, listBar.visible ? listBar.mapToItem(list, 0, 0).x : list.width)
     // what the window's shape covers on the right: the grounds run under it,
     // the tabs, buttons, rows and scrollbar stop short of it
     property real cutRight: 0
@@ -105,7 +110,7 @@ Rectangle {
             width: parent.width
             // at least the tabs and a segment track's pad around them
             readonly property real trackPad: Theme.pageTabs === "segment" ? Theme.tabTrackPad : 0
-            height: Math.max(Theme.sp(32), Theme.tabHeight + 2 * trackPad)
+            height: Math.max(Theme.wordRow(Theme.sp(32)), Theme.tabHeight + 2 * trackPad)
             visible: panel.hasQueue || (panel.miniHost && PlayerState.hasTrack) || Player.radioStarting
             Surface { anchors.fill: parent; z: -1; role: "panelHeader" }
 
@@ -147,19 +152,35 @@ Rectangle {
             readonly property string themeScope: "queue.header"
             readonly property string themeLabel: "Queue header"
             width: parent.width
-            height: 44
+            height: Theme.wordRow(44)
             visible: panel.queueMode || Player.radioStarting
             Surface { anchors.fill: parent; z: -1; role: "panelHeader" }
 
-            // the panel's own tools: framed icon buttons, the square the theme gives them
+            // the panel's own tools: framed icon buttons, the square the theme gives them; words
+            // where the theme's tools are words
             component QBtn: Item {
                 id: qb
                 property string glyph
+                property string word
                 property string themeScope
                 property string themeLabel
                 signal clicked()
-                width: Theme.iconBtn; height: Theme.iconBtn
+                readonly property bool words: Theme.toolButtons === "text"
+                width: words ? (qbWord.item ? (qbWord.item as TextKey).implicitWidth : 0) : Theme.iconBtn
+                height: words ? Theme.wordRow(Theme.iconBtn) : Theme.iconBtn
+                Loader {
+                    id: qbWord
+                    active: qb.words
+                    anchors.centerIn: parent
+                    sourceComponent: TextKey {
+                        word: qb.word
+                        ink: qbMa.containsMouse ? "textSoft" : "textDim"
+                        hovered: qbMa.containsMouse
+                        pressed: qbMa.pressed && qbMa.containsMouse
+                    }
+                }
                 IconButton {
+                    visible: !qb.words
                     anchors.centerIn: parent
                     framed: true
                     name: qb.glyph; size: Theme.glyph(14)
@@ -189,9 +210,9 @@ Rectangle {
                     font { pixelSize: Theme.fs(12); family: Theme.fontFamily; features: Theme.figures }
                 }
                 // a radio's queue comes with more than enough to shuffle
-                QBtn { glyph: "shuffle"; themeScope: "queue.shuffle"; themeLabel: "Shuffle"; visible: Player.radioStarting || Queue.count - Queue.currentIndex > 2
+                QBtn { glyph: "shuffle"; word: qsTr("shuffle"); themeScope: "queue.shuffle"; themeLabel: "Shuffle"; visible: Player.radioStarting || Queue.count - Queue.currentIndex > 2
                        onClicked: Player.shuffleQueue() }
-                QBtn { glyph: "close"; themeScope: "queue.clear"; themeLabel: "Clear queue"; onClicked: Player.clearQueue() }
+                QBtn { glyph: "close"; word: qsTr("clear"); themeScope: "queue.clear"; themeLabel: "Clear queue"; onClicked: Player.clearQueue() }
             }
             Surface { anchors.bottom: parent.bottom; width: parent.width
                       height: 1; role: "button" }
@@ -311,14 +332,15 @@ Rectangle {
                 required property var model
                 readonly property bool autoplayItem: !panel.queueMode && !panel.hasQueue
                                                      && (model.isAutoplay === true)
-                width: list.width - panel.gutter
+                width: panel.leads ? Math.max(0, panel.barLeft - 2 * panel.lead) : list.width - panel.gutter
                 height: 48
                 // a dragged row rides above its neighbours and follows the
                 // cursor; the rows it passes settle into place behind it
                 property bool dragging: false
                 property real dragOffset: 0
                 z: dragging ? 2 : 0
-                transform: Translate { y: row.dragOffset }
+                // ListView places its rows' x itself: the lead is a translation
+                transform: Translate { x: panel.lead; y: row.dragOffset }
                 readonly property bool sel: dragging || (panel.queueMode && model.active)
                 HoverMark { on: rowMa.containsMouse }
                 role: sel ? (rowMa.containsMouse && !dragging ? "selectedHover" : "selected")

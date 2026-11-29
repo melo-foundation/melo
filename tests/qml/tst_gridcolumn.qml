@@ -3,8 +3,8 @@ import QtTest
 import "../../src/qml"
 import "../../src/qml/components"
 
-// A ruled grid's close key is the theme's close cell, with edge columns set (Concrete) and without
-// (Concrete/Raw's framed keys); the scrollbar's column keeps its own width, apart from it.
+// A ruled grid's close key is the theme's close cell, with edge columns set (Swiss) and without
+// (framed keys); the scrollbar's column keeps its own width, apart from it.
 // Run: QT_QPA_PLATFORM=offscreen qmltestrunner -import tests/qml/stubs -input tests/qml/tst_gridcolumn.qml
 Item {
     width: 600; height: 200

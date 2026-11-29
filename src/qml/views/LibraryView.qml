@@ -271,6 +271,7 @@ HostedView {
         // the collapsible card sections (playlists, albums); the heading is the
         // page's own, above the scroller
         component SectionTitle: Item {
+            id: sectionTitle
             property string label
             property bool collapsed: false
             property bool collapsible: true
@@ -279,7 +280,7 @@ HostedView {
             property bool ruledBelow: true
             signal toggled()
             width: parent.width
-            height: 26
+            height: view.ruled ? 26 : Theme.wordRow(26)
             Rectangle { visible: view.ruled; x: -view.rule; width: parent.width + 2 * view.rule; height: view.rule
                         color: Theme.roleColour(Theme.scoped("border", view)) }
             Rectangle { visible: view.ruled && parent.ruledBelow; x: -view.rule; y: parent.height - view.rule
@@ -299,7 +300,9 @@ HostedView {
                        name: "chevron"; size: Theme.glyph(14); strokeWidth: 2.5
                        ink: "textFaint"
                        anchors.verticalCenter: parent.verticalCenter
-                       rotation: parent.parent.collapsed ? 0 : 90
+                       // a theme drawing it as characters shows its open mark; a drawn chevron turns
+                       textAs: Theme.mark(sectionTitle.collapsed ? "closed" : "open")
+                       rotation: sectionTitle.collapsed || Theme.glyphIsText("chevron") ? 0 : 90
                        Behavior on rotation { NumberAnimation { duration: 120 } } }
             }
             MouseArea { anchors.fill: parent; enabled: parent.collapsible
@@ -457,8 +460,10 @@ HostedView {
         // first under the tabs: Theme.underTabsY, from the title's ink or the sort row's box
         y: view.ruled ? 0 : Theme.underTabsY(libTitle.visible ? libTitle.inkTop
             : titleRow.y + libHeading.baselineOffset - Theme.wordInk(libHeading.font.family, libHeading.font.weight, Theme.fontPx(libHeading.font)).above)
-        x: view.ruled ? 0 : Theme.inset("pageHeader", "left") + Math.round((availW - colW) / 2)
-        width: view.ruled ? view.width : colW
+        // on the text axis: the page's width, the first sort key's ink and the layout keys' last on it
+        readonly property bool onAxis: !view.ruled && Theme.textAxis > 0
+        x: view.ruled || onAxis ? 0 : Theme.inset("pageHeader", "left") + Math.round((availW - colW) / 2)
+        width: view.ruled || onAxis ? view.width : colW
         height: libHeadCol.height
         // over the content's top cells, which share its bottom rule
         z: view.ruled ? 1 : 0
@@ -510,7 +515,8 @@ HostedView {
                 Row {
                     id: titleRow
                     spacing: Theme.gap(10)
-                    x: view.ruled ? view.rule + Theme.inset("pageHeader", "left") : 0
+                    x: view.ruled ? view.rule + Theme.inset("pageHeader", "left")
+                     : libHead.onAxis ? Theme.textAxis - Theme.inkLead(libHeading.text, libHeading.font.family, libHeading.font.weight, libHeading.font.pixelSize) : 0
                     anchors.verticalCenter: parent.verticalCenter
                     InkText { id: libHeading; text: "Library"; ink: "text"
                            readonly property string themeScope: "library.heading"
@@ -531,7 +537,7 @@ HostedView {
                     intent: "pageAction"
                     anchors.right: parent.right
                     // in the grid a cell of the row, rule to rule, on the frame, over the layout cells
-                    anchors.rightMargin: view.ruled ? -view.rule : 0
+                    anchors.rightMargin: view.ruled ? -view.rule : libHead.onAxis ? Theme.textAxisEnd - inkR : 0
                     y: view.ruled ? 0 : Math.round((parent.height - height) / 2)
                     height: view.ruled ? parent.height + view.rule : implicitHeight
                     width: view.ruled ? libLayoutTgl.width : implicitWidth
@@ -569,7 +575,8 @@ HostedView {
                     readonly property string themeLabel: "Sort"
                     spacing: Theme.chipStrip(Theme.gap(2))
                     anchors.verticalCenter: parent.verticalCenter
-                    x: view.ruled && Theme.chipSeparator === "none" ? -view.rule : 0
+                    x: view.ruled && Theme.chipSeparator === "none" ? -view.rule
+                     : libHead.onAxis && firstSort ? Theme.textAxis - firstSort.inkL : 0
                     component SortBtn: SelectTab {
                         id: sortBtn
                         property string key
@@ -579,18 +586,18 @@ HostedView {
                         active: Library.sortKey === key
                         hover: sbMa.containsMouse; pressed: sbMa.pressed
                         style: Theme.chips
-                        label: name + (active ? (Library.sortAsc ? " ↑" : " ↓") : "")
+                        label: name + (active ? " " + Theme.mark(Library.sortAsc ? "ascending" : "descending") : "")
                         fontSize: 11
                         squeeze: sortFit.fit.squeeze
                         textRoom: sortFit.roomOf(sortBtn)
-                        width: sortFit.widthOf(sortBtn) + fillStretch; height: view.ruled ? libHead.cellH : 22
+                        width: sortFit.widthOf(sortBtn) + fillStretch; height: view.ruled ? libHead.cellH : Theme.wordRow(22)
                         MouseArea { id: sbMa; anchors.fill: parent; hoverEnabled: true
                                     onClicked: {
                                         if (Library.sortKey === parent.key) Library.setSort(parent.key, !Library.sortAsc)
                                         else Library.setSort(parent.key, parent.key === "title" || parent.key === "channel")
                                     } }
                     }
-                    SortBtn { key: "addedAt"; name: "Date" }
+                    SortBtn { id: firstSort; key: "addedAt"; name: "Date" }
                     SortBtn { key: "title"; name: "Title" }
                     SortBtn { key: "channel"; name: "Artist" }
                     // the last runs to the layout keys' rule in the grid: no empty box between
@@ -609,7 +616,7 @@ HostedView {
                     id: libLayoutTgl
                     themeScope: "library.layout"
                     anchors.right: parent.right
-                    anchors.rightMargin: view.ruled ? -view.rule : 0
+                    anchors.rightMargin: view.ruled ? -view.rule : libHead.onAxis ? Theme.textAxisEnd - inkR : 0
                     anchors.verticalCenter: parent.verticalCenter
                     cellH: view.ruled ? libHead.cellH : 0
                     layout: view.layout
@@ -626,15 +633,15 @@ HostedView {
         // gives a negative height, and contentY stays parked negative for the session.
         // Held to a centred column (GridUi.listMaxW); the wheel works over the margins
         // because WheelScroll sits on the view.
-        width: view.ruled ? parent.width + view.rule : GridUi.listW(Math.max(0, parent.width - GridUi.padX))
-        x: view.ruled ? -view.rule : Math.round((parent.width - width) / 2)
+        width: view.ruled ? parent.width + view.rule : GridUi.listWidth(parent.width)
+        x: view.ruled ? -view.rule : GridUi.listX(parent.width)
         y: libHead.y + libHead.height + view.contentAir
         height: Math.max(0, parent.height - y - (view.ruled ? 0 : GridUi.padBottom))
         visible: view.layout !== "grid"
         // the layout's other view holds no delegates: it would build and keep a screenful unseen
         model: view.layout !== "grid" ? Library.tracks : null
         clip: true
-        spacing: Theme.gap(2)
+        spacing: Theme.gap(2) - Theme.rowLead
         // The header sits at negative content y (originY = -headerHeight), so the top
         // is originY, not 0. The header is bottom-anchored and the first row stays at
         // content y 0, so header reflow moves the header's children; while the header is
@@ -695,7 +702,7 @@ HostedView {
             required property int index
             required property var model
             width: Math.max(0, list.width - Theme.mainScrollGutter)
-            height: Theme.sp(list.compact ? 26 : GridUi.rowH(width))
+            height: Theme.sp(list.compact ? 26 : GridUi.rowH(width)) + Theme.rowLead
             readonly property string themeElement: "listRow"
             readonly property string themeScope: "row"
             radius: (Theme.radii.row < 0 ? height / 2 : Theme.radii.row)
@@ -703,7 +710,8 @@ HostedView {
             // a download under way marks the meta line and shimmers the row
             readonly property string dlPrefix: Downloads.prefix(model.trackId)
                                                || (model.downloading ? "\u2060" : "")
-            HoverMark { on: ma.containsMouse }
+            // on the title's baseline, as a terminal list's marker
+            HoverMark { on: ma.containsMouse; line: list.compact ? cTitle : rowTitle }
             role: sel ? (ma.containsMouse ? "selectedHover" : "selected")
                  : ma.containsMouse ? (ma.pressed ? "hoverPress" : "hover") : ""
             borderWidth: Theme.stateEdges ? 1 : 0
@@ -717,7 +725,7 @@ HostedView {
                 anchors.fill: parent
                 // The inset is the list row's padding; the compact row trims it,
                 // never past the edge.
-                anchors.topMargin: Theme.rowInset("top", list.compact ? 3 : 0)
+                anchors.topMargin: Theme.rowInset("top", list.compact ? 3 : 0) + Theme.rowLead
                 anchors.bottomMargin: Theme.rowInset("bottom", list.compact ? 3 : 0)
                 anchors.leftMargin: Theme.inset("row", "left") + (list.compact ? 2 : 0)
                 // a right-aligned value needs more air than a filled block
@@ -727,7 +735,7 @@ HostedView {
                 Skeleton {
                     picture: rowImg
                     visible: !list.compact
-                    width: GridUi.rowThumbW(parent.width)
+                    width: GridUi.rowThumbW(row.width)
                     height: Math.round(width * 9 / 16); radius: Theme.radii.small
                     anchors.verticalCenter: parent.verticalCenter
                     shimmer: false
@@ -746,7 +754,7 @@ HostedView {
                     visible: !list.compact
                     // the right-hand group reserves its own width, tick
                     // included, so the duration is never clipped
-                    width: Math.max(0, parent.width - GridUi.rowThumbW(parent.width)
+                    width: Math.max(0, parent.width - GridUi.rowThumbW(row.width)
                                        - parent.spacing - rowRight.width - 6)
                     anchors.verticalCenter: parent.verticalCenter
                     spacing: Theme.gap(2)
@@ -828,18 +836,18 @@ HostedView {
                     hoverSource: ma
                     step: Theme.typeOn ? "rowTitle@13" : ""; font { pixelSize: Theme.fs(13, "rowTitle"); weight: Theme.rowWeight(row.sel, Theme.weightMedium, "rowTitle@13"); family: Theme.fontFamily }
                 }
-                InkText {
+                // on the title's baseline
+                ScrollText {
                     id: cMeta
                     visible: list.compact
-                    anchors.verticalCenter: parent.verticalCenter
+                    anchors.baseline: cTitle.baseline
                     width: Math.max(0, parent.width - parent.spacing - cTitle.width)
                     text: row.dlPrefix + row.model.channel
                           + (row.model.duration > 0 ? " · " + view.fmtDur(row.model.duration) : "")
                     ink: Theme.selInk("textDim", row.sel)
-                    onTextChanged: function(text) { Dl.pulse(row, text) }
+                    onTextChanged: function() { Dl.pulse(row, cMeta.text) }
                     Component.onCompleted: if (text.charAt(0) === "\u2060") Dl.pulse(row, text)
                     step: Theme.typeOn ? "rowMeta@11" : ""; font { pixelSize: Theme.fs(11, "rowMeta"); family: Theme.fontFamily }
-                    elide: Text.ElideRight
                 }
             }
 

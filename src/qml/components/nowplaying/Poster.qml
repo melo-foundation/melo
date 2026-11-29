@@ -1188,7 +1188,7 @@ Item {
         opacity: s.moreShown * 0.45
         // on a plate the arrow is the outline below
         visible: !Theme.npPlates && opacity > 0.02
-        text: "‹"
+        text: Theme.mark("back")
         ink: "textOverArt"
         font { pixelSize: Theme.fs(30); family: Theme.fontFamily; weight: Theme.weightBase }
     }

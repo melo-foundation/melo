@@ -97,7 +97,7 @@ Rectangle {
                              + (titleBar.win ? titleBar.win.active : "?"))
         }
         onPositionChanged: (m) => {
-            if (dragArea.moving || !pressed) return
+            if (dragArea.moving || dragArea.dblFired || !pressed) return
             if (Math.abs(m.x - dragArea.origin.x) < 4
                 && Math.abs(m.y - dragArea.origin.y) < 4) return
             dragArea.moving = true
@@ -130,7 +130,7 @@ Rectangle {
         text: "melo"
     }
 
-    // the row's width less the account's, summed from the others: from the row's own width it fed back
+    // the row's width less the account's, summed from the others: from the row's own width it would feed back
     readonly property real keysW: {
         let w = 0, n = 0
         for (const c of tbRow.children)
@@ -189,7 +189,9 @@ Rectangle {
             readonly property real edgeW: Theme.edgeColumn(edgeIndex)
             // close takes the theme's close cell, the column the page's scrollbar lines up under
             width: titleBar.grid ? (edgeW > 0 ? edgeW : glyph === "close" && Theme.closeCellW > 0 ? Theme.closeCellW
-                   : Theme.gridRule + (words ? ownW + 2 * titleBar.cellPad : Math.max(ownW, titleBar.height + Theme.ctl(6)))) : ownW
+                   : Theme.gridRule + (words ? ownW + 2 * titleBar.cellPad
+                     // a theme that sizes its title keys has them square
+                     : Math.max(ownW, Number(Theme.ts.titleButtonSize) > 0 ? Theme.titleBtn : titleBar.height + Theme.ctl(6)))) : ownW
             height: titleBar.grid ? tbRow.height : look === "button" && Number(Theme.ts.titleButtonSize) > 0 ? Theme.titleBtn : Theme.ctl(20)
             // a cell: its rule, and its face under the pointer, held or on
             CellRule {}
@@ -234,7 +236,7 @@ Rectangle {
                 visible: !tb.words
                 anchors.centerIn: parent
                 anchors.horizontalCenterOffset: titleBar.grid ? Theme.gridRule / 2 : 0
-                // a cell is its rule plus an even interior: rounding the odd whole put the key half a px right
+                // a cell is its rule plus an even interior: rounding the odd whole would put the key half a px right
                 anchors.alignWhenCentered: !titleBar.grid
                 name: tb.glyph; size: titleBar.grid ? Theme.cellGlyph(tb.glyph, tb.height, 13) : Theme.glyph(13)
                 // on: the words' ink on an active face, the highlight alone when bare
@@ -256,7 +258,7 @@ Rectangle {
                 active: tb.words
                 anchors.centerIn: parent
                 anchors.horizontalCenterOffset: titleBar.grid ? Theme.gridRule / 2 : 0
-                // a cell is its rule plus an even interior: rounding the odd whole put the key half a px right
+                // a cell is its rule plus an even interior: rounding the odd whole would put the key half a px right
                 anchors.alignWhenCentered: !titleBar.grid
                 sourceComponent: TextKey {
                     word: tb.glyph === "minimize" ? Theme.windowWord("minimize", qsTr("minimise"))

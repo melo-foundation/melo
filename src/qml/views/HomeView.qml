@@ -618,6 +618,24 @@ HostedView {
     // headerGrid: the title and the tool row are rows of the window's grid, their cells
     // butting the frame and sharing one rule with the tabs above and each other
     readonly property bool ruled: Theme.headerGrid
+    // ruled: the chips that fit the bar whole, then the next elided into what is left (dropped under
+    // ctl(40) of words), none past the layout keys. Read from natural widths, so nothing it sets feeds back
+    readonly property var chipFit: {
+        const n = chipRep.count
+        if (!ruled) return { shown: n, cut: -1, cutW: 0 }
+        const room = chipBar.width
+        let x = 0
+        for (let i = 0; i < n; ++i) {
+            const t = chipRep.itemAt(i) as SelectTab
+            if (!t) return { shown: n, cut: -1, cutW: 0 }
+            const m = chipModel.get(i), w = m.placeholder ? m.phW : t.implicitWidth
+            if (x + w <= room + 0.5) { x += w + chipRow.spacing; continue }
+            const rest = Math.floor(room - x)
+            return !m.placeholder && rest - t.padL - t.padR >= Theme.ctl(40)
+                ? { shown: i + 1, cut: i, cutW: rest } : { shown: i, cut: -1, cutW: 0 }
+        }
+        return { shown: n, cut: -1, cutW: 0 }
+    }
     // the tool row's air over the first thing it draws: faced chips' edge, else the refresh word's ink
     readonly property real toolbarAir: chipBar.visible && Theme.chips !== "underline" && Theme.chips !== "bracket"
         ? (toolbar.height - chipBar.height) / 2
@@ -683,8 +701,10 @@ HostedView {
         // in the grid: the row's cells, from its top rule to its bottom one
         readonly property real cellH: Theme.ctl(26) + 2 * view.rule
         y: view.ruled ? view.titleH : view.titleH + view.toolbarTop
-        x: view.ruled ? 0 : Theme.inset("pageHeader", "left") + Math.round((availW - colW) / 2)
-        width: view.ruled ? view.width : colW
+        // on the text axis: the page's width, the refresh's first ink and the layout keys' last on it
+        readonly property bool onAxis: !view.ruled && Theme.textAxis > 0
+        x: view.ruled || onAxis ? 0 : Theme.inset("pageHeader", "left") + Math.round((availW - colW) / 2)
+        width: view.ruled || onAxis ? view.width : colW
         // its tallest control; the chips' height held while they load, so the row never jumps
         height: view.ruled ? cellH : Math.max(refreshBtn.height, chipBar.height, layoutTgl.height)
 
@@ -693,7 +713,7 @@ HostedView {
             themeScope: "home.refresh"
             name: ""
             anchors.verticalCenter: parent.verticalCenter
-            x: view.ruled ? -view.rule : 0
+            x: view.ruled ? -view.rule : toolbar.onAxis ? Theme.textAxis - inkL : 0
             cellH: view.ruled ? toolbar.cellH : 0
             // over the chip row, which runs under the rule they share: a scrolled chip never covers it
             z: view.ruled ? 1 : 0
@@ -730,6 +750,7 @@ HostedView {
                 readonly property string themeLabel: "Chips"
                 spacing: Theme.chipStrip(Theme.gap(6))
                 Repeater {
+                    id: chipRep
                     model: chipModel
                     SelectTab {
                         id: chipItem
@@ -747,8 +768,11 @@ HostedView {
                         blank: placeholder
                         fontSize: 11
                         // the last runs to the bar's end in the grid, so the row ends at the layout keys
-                        fillTo: view.ruled && index === chipModel.count - 1 ? chipBar.width - chipRow.x : -1
-                        width: (placeholder ? phW : implicitWidth) + fillStretch
+                        fillTo: view.ruled && index === view.chipFit.shown - 1 ? chipBar.width - chipRow.x : -1
+                        visible: index < view.chipFit.shown
+                        readonly property bool cut: index === view.chipFit.cut
+                        textRoom: cut ? view.chipFit.cutW - padL - padR : -1
+                        width: (cut ? view.chipFit.cutW : placeholder ? phW : implicitWidth) + fillStretch
                         Behavior on width { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
                         height: chipBar.height
                         textOpacity: placeholder ? 0 : 1
@@ -839,7 +863,7 @@ HostedView {
             id: layoutTgl
             themeScope: "home.layout"
             anchors.right: parent.right
-            anchors.rightMargin: view.ruled ? -view.rule : 0
+            anchors.rightMargin: view.ruled ? -view.rule : toolbar.onAxis ? Theme.textAxisEnd - inkR : 0
             anchors.verticalCenter: parent.verticalCenter
             cellH: view.ruled ? toolbar.cellH : 0
             z: view.ruled ? 1 : 0
@@ -876,13 +900,13 @@ HostedView {
         anchors.bottomMargin: view.ruled ? 0 : GridUi.padBottom
         // held to a column and centred; the view carries the wheel handler
         // in the grid: from under the frame to the scrollbar's column
-        width: view.ruled ? parent.width + view.rule : GridUi.listW(Math.max(0, parent.width - GridUi.padX))
-        x: view.ruled ? -view.rule : Math.round((parent.width - width) / 2)
+        width: view.ruled ? parent.width + view.rule : GridUi.listWidth(parent.width)
+        x: view.ruled ? -view.rule : GridUi.listX(parent.width)
         visible: !view.ytMusic && view.layout !== "grid"
         // the layout's other view holds no delegates: it would build and keep a screenful unseen
         model: !view.ytMusic && view.layout !== "grid" ? recModel : null
         clip: true
-        spacing: Theme.gap(2)
+        spacing: Theme.gap(2) - Theme.rowLead
         onAtYEndChanged: if (atYEnd && count > 0) view.loadMore()   // loadMore guards loading states
         // prefetch EARLY: spawn the skeleton tail while approaching the end
         // instead of only at the hard stop (atYEnd alone also stalled when
@@ -915,12 +939,12 @@ HostedView {
             required property int index
             required property var model
             width: Math.max(0, recList.width - Theme.mainScrollGutter)
-            height: Theme.sp(recList.compact ? 26 : GridUi.rowH(width))
+            height: Theme.sp(recList.compact ? 26 : GridUi.rowH(width)) + Theme.rowLead
             readonly property string themeElement: "listRow"
             readonly property string themeScope: "row"
             radius: (Theme.radii.row < 0 ? height / 2 : Theme.radii.row)
             readonly property bool sel: view.isPlaying(model.vid)
-            HoverMark { on: rma.containsMouse }
+            HoverMark { on: rma.containsMouse; line: recList.compact ? rPair.titleItem : rrowTitle }
             role: sel ? (rma.containsMouse ? "selectedHover" : "selected") : rma.containsMouse ? (rma.pressed ? "hoverPress" : "hover") : ""
             borderWidth: Theme.stateEdges ? 1 : 0
             borderRole: Theme.stateEdges ? Theme.stateEdgeOf(role, rrow) : ""
@@ -942,7 +966,7 @@ HostedView {
                 anchors.fill: parent
                 // The inset is the list row's padding; the compact row trims it,
                 // never past the edge.
-                anchors.topMargin: Theme.rowInset("top", recList.compact ? 3 : 0)
+                anchors.topMargin: Theme.rowInset("top", recList.compact ? 3 : 0) + Theme.rowLead
                 anchors.bottomMargin: Theme.rowInset("bottom", recList.compact ? 3 : 0)
                 anchors.leftMargin: Theme.inset("row", "left") + (recList.compact ? 2 : 0)
                 // a right-aligned value needs more air than a filled block
@@ -952,7 +976,7 @@ HostedView {
                 Skeleton {
                     picture: rrowImg
                     visible: !recList.compact
-                    width: GridUi.rowThumbW(parent.width)
+                    width: GridUi.rowThumbW(rrow.width)
                     height: Math.round(width * 9 / 16); radius: Theme.radii.small
                     anchors.verticalCenter: parent.verticalCenter
                     shimmer: rrow.model.placeholder === true
@@ -972,11 +996,11 @@ HostedView {
                 }
                 Column {
                     visible: !recList.compact
-                    width: Math.max(0, parent.width - GridUi.rowThumbW(parent.width)
+                    width: Math.max(0, parent.width - GridUi.rowThumbW(rrow.width)
                                  - 10 - recDur.width - 10)
                     anchors.verticalCenter: parent.verticalCenter
                     spacing: Theme.gap(2)
-                    SkeletonText { width: parent.width; text: rrow.model.title; ink: Theme.selInk("text", rrow.sel)
+                    SkeletonText { id: rrowTitle; width: parent.width; text: rrow.model.title; ink: Theme.selInk("text", rrow.sel)
                                    hoverSource: rma
                                    loading: rrow.model.placeholder === true
                                    placeholderWidth: Theme.sp(180 + ((rrow.index * 53) % 260)); barHeight: 13
@@ -1280,7 +1304,7 @@ HostedView {
                                     x: Theme.gap(4)
                                     anchors.verticalCenter: parent.verticalCenter
                                     height: sRow.song || sRow.episode ? parent.height - Theme.gap(8) : Math.round(width * 9 / 16)
-                                    width: sRow.song ? height : sRow.episode ? Math.round(height * 16 / 9) : GridUi.rowThumbW(parent.width)
+                                    width: sRow.song ? height : sRow.episode ? Math.round(height * 16 / 9) : GridUi.rowThumbW(sRow.width)
                                     radius: Theme.radii.small
                                     shimmer: sRow.ph
                                     Image { anchors.fill: parent

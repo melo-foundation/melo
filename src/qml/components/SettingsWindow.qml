@@ -311,7 +311,7 @@ Window {
         if (Theme.isList(v)) for (let i = 0; i < v.length; ++i) if (v[i] && v[i].id !== undefined) out.push(v[i])
         return out
     }
-    // What a section owns of the theme: the inks are TEXT & SYMBOLS.
+    // What a section owns of the theme: "palette" owns the ink roles.
     function sectionDirty(kind) {
         if (kind === "palette") return ThemeBackend.rolesDirty(Theme.inkRoles, false)
         return ThemeBackend.partDirty(kind)
@@ -1352,8 +1352,7 @@ Window {
                     x: Theme.inset("settings", "left")
                     anchors.verticalCenter: parent.verticalCenter
                     anchors.verticalCenterOffset: Theme.inkShift(this)
-                    text: "\u25b8"
-                    rotation: parent.open ? 90 : 0
+                    text: Theme.mark(parent.open ? "open" : "closed")
                     Behavior on rotation { NumberAnimation { duration: 120 } }
                     ink: "textFaint"
                     font { pixelSize: Theme.fs(10); family: Theme.fontFamily }
@@ -2158,16 +2157,6 @@ Window {
                                                            () => Settings.refresh()) }
                 }
                 SRow {
-                    themeKey: "fastStreams"
-                    name: "Fast streams"
-                    reserve: Theme.sp(260)
-                    InkText { font.capitalization: Theme.contentCaps; objectName: "fastStreamsValue"
-                              anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
-                              width: Theme.sp(250); horizontalAlignment: Text.AlignRight; elide: Text.ElideLeft
-                              text: sidecar.streamStats.length ? sidecar.streamStats : "None"; ink: "textDim"
-                              font { pixelSize: Theme.fs(13); family: Theme.fontFamily } }
-                }
-                SRow {
                     themeKey: "autoTagNewTracks"
                     name: "Auto-tag new tracks"
                     SToggle { checked: Settings.metadataAutoEnrich === "new"
@@ -2282,7 +2271,7 @@ Window {
             } }
 
             // ============ APPEARANCE ============
-            // The theme as melo in it, its tints, its shape and font; every
+            // The theme melo wears, its tints, its shape and font; every
             // other part is edited on the thing itself (Edit…).
             PageLoader { shown: win.tab === "appearance"; sourceComponent: Column {
                 width: col.width
@@ -2341,7 +2330,7 @@ Window {
                            readonly property string themeLabel: "Export theme"
                            onClicked: Portal.saveFile("theme-export", "Export theme",
                                ThemeBackend.activeName + ".melotheme", "Theme", ["*.melotheme"]) }
-                    SBtn { label: AppearanceDraft.readying.length && AppearanceDraft.readyFrom === "import" ? AppearanceDraft.readyLabel
+                    SBtn { label: AppearanceDraft.readying.length && AppearanceDraft.readyFrom === "import" ? "Importing…"
                                   : !win.themeImportTicket ? "Import"
                                   : ThemeBackend.importTicket === win.themeImportTicket && ThemeBackend.importTotal > 0
                                     ? "Importing… " + ThemeBackend.importDone + "/" + ThemeBackend.importTotal : "Importing…"

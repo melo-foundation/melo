@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Window
 import ".."
 
 // One coverage mask and one edge field per shape, per window, shared by every
@@ -29,6 +30,20 @@ Item {
         id: fieldComp
         EdgeField {}
     }
+
+    // A still fill drawn by its place in the window, over the whole window and `fillMargin` px
+    // around it: every chain with that bottom layer samples it, and none redraws as it scrolls.
+    readonly property real fillMargin: 64
+    Component {
+        id: fillComp
+        StyledFill {
+            x: -cache.fillMargin; y: -cache.fillMargin
+            width: (Window.window ? Window.window.width : 0) + 2 * cache.fillMargin
+            height: (Window.window ? Window.window.height : 0) + 2 * cache.fillMargin
+            layer.enabled: true
+        }
+    }
+    function fill(key, layer) { return take(key, fillComp, ({ layers: [layer] })) }
 
     // `props` is the shape: width, height, radius and the four corners.
     function mask(key, props) { return take(key, maskComp, props) }

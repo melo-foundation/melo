@@ -119,7 +119,7 @@ Column {
             objectName: "advancedExpand"
             anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
             width: Theme.ctl(22); height: Theme.sp(22); pad: 0
-            label: adv.expanded ? "▾" : "▸"; fontSize: 10
+            label: Theme.mark(adv.expanded ? "open" : "closed"); fontSize: 10
             onClicked: adv.expanded = !adv.expanded
         }
     }
@@ -138,7 +138,7 @@ Column {
                 id: entryMore
                 objectName: "advancedMenu" + er.index
                 anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
-                width: Theme.ctl(22); height: Theme.sp(22); pad: 0; label: "⋯"; fontSize: 12
+                width: Theme.ctl(22); height: Theme.sp(22); pad: 0; label: Theme.mark("more"); fontSize: 12
                 onClicked: adv.entryMenu(entryMore, er.modelData)
             }
         }

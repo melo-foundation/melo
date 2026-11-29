@@ -4,7 +4,7 @@ import "../../src/qml"
 import "../../src/qml/components"
 
 // Corner radii per element: `radii` sets a class or a kind, an unset kind draws
-// what its sites drew before, and `cornerStyle: squared` zeroes them.
+// its site's default radius, and `cornerStyle: squared` zeroes them.
 // Run: QT_QPA_PLATFORM=offscreen qmltestrunner-qt6 -input tests/qml/tst_radii.qml
 Item {
     id: root
@@ -27,7 +27,7 @@ Item {
     TestCase {
         name: "Radii"
         when: windowShown
-        // what every kind drew before `radii`, at Theme's classes 2 · 4 · 8
+        // every kind's radius with `radii` unset, at Theme's classes 2 · 4 · 8
         readonly property var today: ({ card: 8, button: 4, iconButton: 4, input: 4, menu: 4, menuItem: 2,
                                         dialog: 8, tooltip: 4, toast: 4, tab: 4, row: 4, badge: 2,
                                         playerFloat: 8, popover: 4, settingsRow: 4 })
@@ -97,7 +97,7 @@ Item {
             compare(Theme.radiusSm, 0); compare(Theme.radiusLg, 0)
         }
 
-        // the badge drew a fixed 2 under squared too
+        // an unset badge keeps its fixed 2 under squared
         function test_squared_keeps_an_unset_badge() {
             squared()
             compare(Theme.radii.badge, 2)

@@ -25,6 +25,7 @@ Item {
     // summed here, not read from the row, which lays out a frame late
     readonly property real fixedW: (avatar.visible ? avatar.width + row.spacing : 0)
         + (busyMark.visible ? busyMark.implicitWidth + row.spacing : 0) + chevron.width
+        + (accountMark.visible ? accountMark.implicitWidth : 0)
     implicitWidth: Math.min(Theme.ctl(170), Theme.gap(4) + fixedW + (nameText.visible ? nameText.width + row.spacing : 0))
     // px it may take: the name elides into it, and drops below a few letters' worth
     property real room: 1e9
@@ -91,11 +92,23 @@ Item {
         Icon {
             id: chevron
             anchors.verticalCenter: parent.verticalCenter
-            width: Theme.ctl(8)
+            visible: !Theme.glyphIsText("chevron")
+            width: visible ? Theme.ctl(8) : 0
             size: Theme.glyph(8)
             name: "chevron"
             ink: "textOnTitle"
             opacity: acctMa.containsMouse ? 1 : 0.8
+        }
+        // a theme drawing its glyphs as characters: its forward mark in the name's own type
+        InkText {
+            id: accountMark
+            objectName: "accountMark"
+            anchors.verticalCenter: parent.verticalCenter
+            visible: Theme.glyphIsText("chevron")
+            text: Theme.mark("forward")
+            ink: "textOnTitle"
+            opacity: acctMa.containsMouse ? 1 : 0.8
+            font { pixelSize: Theme.fs(Theme.titleFontSize, "account"); family: Theme.fontFamily }
         }
     }
 

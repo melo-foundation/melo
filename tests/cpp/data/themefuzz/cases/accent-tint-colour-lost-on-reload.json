@@ -1,0 +1,22 @@
+{
+    "level": "store",
+    "inv": "round-trip@$.palette/value",
+    "op": "reload",
+    "status": "fixed",
+    "detail": "drawn before reload vs after: $.palette.accent: [\"#ff0000\"]  vs  [\"#308cc6\"]",
+    "ops": [
+        {
+            "id": "modern",
+            "op": "wear",
+            "own": false
+        },
+        {
+            "op": "setTint",
+            "t": 2,
+            "hex": "#ff0000"
+        },
+        {
+            "op": "reload"
+        }
+    ]
+}

@@ -149,7 +149,7 @@ Item {
             if (s.x !== c.x || s.y !== c.y || s.z !== ww || s.w !== hh)
                 geoScroll = Qt.vector4d(c.x, c.y, ww, hh)
         }
-        if (stackNeeds & 2) updateGrid()
+        if (gridKept) updateGrid()
         // where it was when it was still, for followContent()
         restOx = p.x; restOy = p.y
         if (scroller) { restCx = scroller.contentX; restCy = scroller.contentY }
@@ -185,13 +185,19 @@ Item {
     // this item's scale there, written to the rung only when either moves.
     function updateGrid() {
         const w = root.Window.window
-        const chain = chainPart
-        if (!w || !chain || width <= 0) return
-        const p = mapToItem(null, 0, 0), q = mapToItem(null, width, 0)
-        const s = (q.x - p.x) / width
+        if (!w || width <= 0) return
+        // one map a frame: a rect's width is the scale
+        const r = w.devicePixelRatio, s = mapToItem(null, Qt.rect(0, 0, width, 1)).width / width
         if (!(s > 0)) return
-        chain.grid(w.devicePixelRatio, s)
+        if (gridDpr !== r) gridDpr = r
+        if (gridScale !== s) gridScale = s
     }
+    // the window's device pixel ratio and this item's scale on screen, which the chain's rungs read
+    property real gridDpr: 1
+    property real gridScale: 1
+    // Only a shown fill is measured each frame (GridBus): a hidden page's are measured as they show
+    readonly property bool gridKept: ((stackNeeds & 2) !== 0 || chained) && visible
+    onGridKeptChanged: { GridBus.track(root, gridKept); if (gridKept) updateGrid() }
     // Synchronous, because the shader reads geo0 this frame: deferred, a
     // window-anchored pattern paints at the previous step's offset and the surface
     // warps during a drag.
@@ -199,16 +205,16 @@ Item {
     onHeightChanged: updateOrigin()
     // a stack that has just asked for the content mapping has never had one:
     // scrolling no longer re-maps, so nothing else would fill it in
-    onStackNeedsChanged: { GridBus.track(root, (stackNeeds & 2) !== 0); updateOrigin() }
+    onStackNeedsChanged: updateOrigin()
     Component.onCompleted: { scroller = findScroller(); blank = Theme.blankFor(Window.window); updateOrigin(); Qt.callLater(rebindField)
-                             if (stackNeeds & 2) GridBus.track(root, true)
+                             if (gridKept) { GridBus.track(root, true); updateGrid() }
                              FollowBus.shown(root, ticked) }
     Window.onWindowChanged: { scroller = findScroller(); blank = Theme.blankFor(Window.window); updateOrigin(); Qt.callLater(rebindField) }
     // REQUIRED, not housekeeping: a queued fill that is destroyed without
     // forget() leaves a dead QObject in FollowBus.pending, and the next flush
     // throws on it. Delegates are destroyed mid-scroll, so this fires.
     Component.onDestruction: { if (heldField.length > 0 && fieldCache) fieldCache.release(heldField)
-                               if (stackNeeds & 2) GridBus.track(root, false)
+                               GridBus.track(root, false)
                                FollowBus.leave(root) }
     // Refreshed on Theme's slow tick, not per frame: per-frame mapToItem for several
     // hundred fills is most of a core while idle. A moving label carries its pattern

@@ -1,0 +1,34 @@
+{
+    "detail": "open and OK with nothing moved: $.ui.tints[0].layers[0].natural: absent  vs  [true]",
+    "inv": "editor-idempotent@$.ui.tints",
+    "level": "editor",
+    "op": "ok",
+    "ops": [
+        {
+            "id": "brutalissimo",
+            "op": "wear",
+            "own": false
+        },
+        {
+            "layers": [
+                {
+                    "colour": "#268f93",
+                    "source": "comic"
+                }
+            ],
+            "op": "tintLayers",
+            "setup": true,
+            "t": 0
+        },
+        {
+            "layers": true,
+            "op": "open",
+            "t": 0,
+            "what": "tint"
+        },
+        {
+            "op": "ok"
+        }
+    ],
+    "status": "fixed"
+}

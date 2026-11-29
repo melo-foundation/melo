@@ -4,8 +4,8 @@
 #include "FileUrl.h"
 
 // A local path as the URL QML hands to Image.source / openUrlExternally.
-// Linux: "file://" + path. Windows needs a real file URL, since "file://C:/x"
-// makes "C:" the host.
+// Linux: "file://" + path, unencoded; Windows
+// needs a real file URL, since "file://C:/x" makes "C:" the host.
 class TstFileUrl : public QObject {
     Q_OBJECT
 private slots:

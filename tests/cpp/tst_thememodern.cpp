@@ -514,7 +514,7 @@ private slots:
         for (const QString& k : keys) {
             if (k == QLatin1String("barMain") || k == QLatin1String("barNp") || k == QLatin1String("barMini")) continue;
             if (k == QLatin1String("opacity")) { QVERIFY2(opacityDiffers(wantPal, wantSet, gotPal, gotSet).isEmpty(), qPrintable(opacityDiffers(wantPal, wantSet, gotPal, gotSet))); continue; }
-            // Hi-Fi wears opacity rule B
+            // Hi-Fi's opacity follows the role tree
             if (k == QLatin1String("opacityInherit")) { QVERIFY(gotSet.value(k).toBool()); continue; }
             const QVariant w = rooted(bare(wantSet.value(k)), todayDir), g = rooted(bare(gotSet.value(k)), nowDir);
             QVERIFY2(w == g, qPrintable(QStringLiteral("setting %1: %2, Hi-Fi %3").arg(k, json(w), json(g))));
@@ -858,7 +858,7 @@ private slots:
                 QCOMPARE(bare(gotSet.value(k).toMap().value("bands")), bare(wantBands));
                 continue;
             }
-            // Gel wears opacity rule B
+            // Gel's opacity follows the role tree
             if (k == QLatin1String("opacityInherit")) { QVERIFY(gotSet.value(k).toBool()); continue; }
             QVERIFY2(bare(wantSet.value(k)) == bare(gotSet.value(k)),
                      qPrintable(QStringLiteral("setting %1: %2, Gel %3").arg(k, QString::fromUtf8(QJsonDocument::fromVariant(QVariantMap{{"v", wantSet.value(k)}}).toJson(QJsonDocument::Compact)),

@@ -141,7 +141,7 @@ Rectangle {
         // the first word on the window's text axis: its cell starts under the frame's rule
         // its word's ink, past the letter's own side bearing
         Tab { id: firstTab; label: "Home"; view: 0
-              padLeft: Theme.textAxis > 0 ? Theme.textAxis + tabBar.rule - Theme.inkLead(firstTab.words.toUpperCase(), Theme.fontFamily, Theme.fw(Theme.tabActiveWeight, "label@" + firstTab.fontSize), Theme.fs(firstTab.fontSize, "label")) : -1 }
+              padLeft: Theme.textAxis > 0 ? Theme.textAxis + (tabBar.grid ? tabBar.rule : -tabRow.anchors.leftMargin) - Theme.inkLead(firstTab.words.toUpperCase(), Theme.fontFamily, Theme.fw(Theme.tabActiveWeight, "label@" + firstTab.fontSize), Theme.fs(firstTab.fontSize, "label")) : -1 }
         Tab { label: "Library"; view: 1 }
         Tab { label: "Subscriptions"; view: 6; fillTo: PlayerState.hasTrack ? -1 : tabBar.fillEnd }
         Tab { label: "Now playing"; view: 5; available: PlayerState.hasTrack; fillTo: available && !visTab.available ? tabBar.fillEnd : -1 }

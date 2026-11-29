@@ -1,3 +1,4 @@
+#include "shippedthemes.h"
 #include "ThemeFormat.h"
 #include <QUrl>
 #include <QPalette>
@@ -155,8 +156,8 @@ private slots:
     // move no tile's key: a tile is the theme as saved, in its own colours
     void aPickMovesNoKey() {
         themes_->setActive(QStringLiteral("modern"));
-        const QStringList ids{QStringLiteral("modern"), QStringLiteral("gel"), QStringLiteral("hifi"), QStringLiteral("raw"),
-                              QStringLiteral("concrete")};
+        const QStringList ids = shippedThemes({QStringLiteral("modern"), QStringLiteral("gel"), QStringLiteral("hifi"), QStringLiteral("raw"),
+                                               QStringLiteral("swiss")});
         const QString style = QStringLiteral("variant:window:bi-win-rounded");
         QStringList before;
         for (const QString& id : ids) before << store_->key(id, 1, 0, 0);
@@ -366,11 +367,11 @@ private slots:
         QVERIFY(other.pixel(480, 300) != img.pixel(480, 300) || other.pixel(120, 80) != img.pixel(120, 80));
     }
 
-    // a tile's pictures are never filtered: Concrete's media filter would ask for image://thumb/mf/…,
+    // a tile's pictures are never filtered: Swiss's media filter would ask for image://thumb/mf/…,
     // a provider the scene does not have
     void aTilesPicturesAreNotFiltered() {
         QTest::failOnWarning(QRegularExpression(QStringLiteral("Invalid image provider")));
-        const bool ok = baker_->bakeNow(QStringLiteral("concrete"), 1, 240, 150);
+        const bool ok = baker_->bakeNow(QStringLiteral("swiss"), 1, 240, 150);
         if (!baker_->available()) QSKIP("no GL context here");
         QVERIFY(ok);
     }
@@ -478,6 +479,7 @@ private slots:
     }
     // a tile knows which keys its theme sets, as the app does (Raw's own tabHeight)
     void aTileKnowsItsThemesOwnKeys() {
+        SKIP_UNLESS_SHIPPED("raw");
         PreviewBackend backend(themes_);
         backend.show(themes_->themeSaved(QStringLiteral("raw")), themes_->savedOwnKeys(QStringLiteral("raw")));
         QCOMPARE(backend.ownSettingKeys().value("tabHeight").toBool(), true);

@@ -110,8 +110,8 @@ Item {
     }
 
     // An Image filling the container, drawn rounded by a shader that samples it: no
-    // layer. A masked layer per card was re-rendered at every size of a window resize,
-    // 10% of a resize frame. With square corners the Image draws itself, as before; with
+    // layer, as a masked layer per card re-renders at every size of a window resize
+    // (10% of a resize frame). With square corners the Image draws itself; with
     // rounded ones the site's Image goes to opacity 0 (it stays the texture's provider)
     // and its other children are left unmasked.
     property Image picture: null

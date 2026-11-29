@@ -43,8 +43,6 @@ TestCase {
         const back = TL.fromEntry({ layers: [{ colour: "#ff0000", source: "opal" }] }, tint, [{ source: "opal" }], palette)
         compare(back[0].colour, "#ff0000")
     }
-    // a new fill starts still in its own colours (Natural); no colours stays Natural through
-    // OK and a reopen, and a list the user set stays
     // a new fill starts still in its own colours: no list, and no mark added here; a stored mark
     // stays through OK and a reopen, and a list the user set stays
     function test_newFillIsNaturalAndStill() {
@@ -68,8 +66,7 @@ TestCase {
         const set = TL.fromEntry({ source: "prism", params: { speed: 0, colours: ["#ff0000", "#00ff00"] } }, tint, back, palette)
         compareJson(set[0].params.colours, ["#ff0000", "#00ff00"])
     }
-    // open and OK with nothing moved writes the layers back as they were (fuzz case
-    // tint-layers-ok-adds-natural)
+    // open and OK with nothing moved writes the layers back as they were
     function test_openAndOkChangesNothing() {
         const stored = [{ colour: "#268f93", source: "comic" }]
         const back = TL.fromEntry(TL.toEntry(stored, tint, refAt, colourOf), tint, stored, palette)
@@ -77,7 +74,7 @@ TestCase {
         compare(back[0].colour, "#268f93")
         compare(back[0].source, "comic")
     }
-    // a layer offset from a grey tint keeps its chroma and hue (fuzz case tint-layer-grey-offset-loses-hue)
+    // a layer offset from a grey tint keeps its chroma and hue
     function test_greyOffsetKeepsItsHue() {
         const r = { id: "ground", l: 0.2485, dc: 0.105, hue: 248.9 }
         const back = TL.fromEntry({ source: "comic", colour: "#05487b", tint: r, params: { speed: 0 } }, tint, [{ source: "comic" }], palette)

@@ -264,15 +264,15 @@ Rectangle {
                              + " appActive=" + (typeof WindowCtl !== "undefined" ? WindowCtl.appActive : "?"))
         }
         onClicked: (m) => {
-            // a press that moved the window is not a click
-            if (m.button === Qt.LeftButton && !moveStarted) { bar.neutralClick(); return }
+            // a press that moved the window or fired a double-click is not a click
+            if (m.button === Qt.LeftButton && !moveStarted && !dblFired) { bar.neutralClick(); return }
             if (m.button !== Qt.RightButton || !bar.barMenu) return
             const p = barBody.mapToItem(null, m.x, m.y)
             bar.barMenu(p.x, p.y, bar.Window.window)
         }
         onPositionChanged: (m) => {
             // only a left drag moves the window
-            if (!(pressedButtons & Qt.LeftButton)) return
+            if (!(pressedButtons & Qt.LeftButton) || dblFired) return
             if (!moveStarted && pressed &&
                 (Math.abs(m.x - pressPos.x) > 4 || Math.abs(m.y - pressPos.y) > 4)) {
                 moveStarted = true

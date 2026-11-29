@@ -7,7 +7,7 @@ Item {
     id: rk
     // "home.refresh", "subs.refresh": the key's own scope
     property string themeScope
-    // a pick on either form is the button element, as the round key alone was
+    // a pick on either form is the button element
     readonly property string themeElement: "button"
     property string name: "refresh"
     property bool on: true
@@ -17,6 +17,11 @@ Item {
     property real cellH: 0
     readonly property bool cell: cellH > 0
     readonly property real wordW: word.item ? (word.item as Item).implicitWidth : 0
+    // px from its left edge to its word's first ink (0 as a glyph)
+    property real keyInkL: 0
+    property real keyInkR: 0
+    readonly property real inkL: words && word.item ? ((word.item as Item).width - wordW) / 2 + keyInkL : 0
+    readonly property real inkR: words && word.item ? ((word.item as Item).width - wordW) / 2 + keyInkR : 0
     implicitWidth: cell ? (words ? wordW + 2 * Theme.ctl(9) + 2 * Theme.gridRule : cellH)
                  : words ? wordW : btn.width
     implicitHeight: cell ? cellH : words ? Theme.ctl(26) : btn.height
@@ -55,9 +60,13 @@ Item {
             readonly property string themeLabel: "Refresh"
             objectName: rk.name
             implicitWidth: key.implicitWidth
+            Binding { target: rk; property: "keyInkL"; value: key.inkL }
+            Binding { target: rk; property: "keyInkR"; value: key.inkR }
             TextKey {
                 id: key
                 anchors.centerIn: parent
+                // off the grid, the size of the chips beside it
+                fontSize: Theme.headerGrid ? 12 : 11
                 word: qsTr("refresh")
                 ink: !rk.on ? "textFaint" : ma.containsMouse ? "textSoft" : "textDim"
                 hovered: rk.on && ma.containsMouse

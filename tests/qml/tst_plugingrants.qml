@@ -45,8 +45,9 @@ Item {
     // through a Repeater exactly as the Plugins tab feeds PluginInfo. The grant
     // and permission arrays reach the delegate as V4Sequence (Array.isArray is
     // false); the delegate runs the real PG functions against that modelData and
-    // publishes what they return. Browser storage is granted by enabling the
-    // plugin (⚠ on its own row), so only the intercept makes a grant row here.
+    // publishes what they return.
+    // Browser storage is granted by enabling the plugin (⚠ on its own row), so it
+    // produces no grant row here; only the intercept does.
     property var seqPlugin: ({
         id: "seq", name: "seq", capabilities: ["source"],
         permissions: { network: ["soundcloud.com", "bandcamp.com"],
@@ -201,8 +202,8 @@ Item {
                      storageRead: {} }
         }
 
-        // A declared browser-storage site makes no grant row; its ⚠ line is on
-        // the plugin's own row.
+        // A declared browser-storage site produces no grant row: only the
+        // intercept does. The ⚠ copy about it lives on the plugin's own row.
         function test_i_storage_makes_no_grant_row() {
             const p = storagePlugin()
             const rs = PG.rows(p)
@@ -212,8 +213,9 @@ Item {
             compare(rs.filter(r => r.kind === "browserStorage").length, 0)
         }
 
-        // The storage warning is on the plugin's own row, joined as the Plugins
-        // tab joins PluginInfo.warnings: enabling the plugin is the consent.
+        // The storage warning is on the plugin's own row, the same join the
+        // Plugins tab builds from PluginInfo.warnings, so enabling the plugin
+        // is how the user consents to it.
         function test_j_storage_warning_is_on_the_plugin_row() {
             const p = storagePlugin()
             verify((p.warnings || []).length > 0, "the plugin is warned")
@@ -254,7 +256,9 @@ Item {
             compare(PG.checked(p, "intercept", "play"), true)
         }
 
-        // The same through a real Repeater's modelData, the path the Plugins tab uses.
+        // The same, driven through a real Repeater's modelData: the path the
+        // Plugins tab uses, so an engine change to how it wraps the arrays is
+        // covered too.
         function test_m_rows_render_from_repeater_modeldata() {
             const d = seqRows.itemAt(0)
             verify(d, "the Repeater built its delegate")

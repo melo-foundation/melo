@@ -1,0 +1,14 @@
+{
+    "detail": "export vs export of its import: $.settings.blur: absent  vs  [false]",
+    "inv": "export@$.settings/added",
+    "level": "store",
+    "op": "export",
+    "ops": [
+        {
+            "id": "gel",
+            "op": "wear",
+            "own": false
+        }
+    ],
+    "status": "fixed"
+}

@@ -6,7 +6,7 @@ import "../../src/qml/components"
 
 // A settings row as a card: `settingsRow` gives its fill a face at rest and
 // `settingsRow::edge` an edge, `settingsHover` insets space the faces apart,
-// `radii.settingsRow` rounds them. Unset, the row draws as before.
+// `radii.settingsRow` rounds them. Unset, the row has no face.
 // Run: QT_QPA_PLATFORM=offscreen qmltestrunner-qt6 -import tests/qml/stubs -input tests/qml/tst_settingsrows.qml
 Item {
     id: root

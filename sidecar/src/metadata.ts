@@ -482,7 +482,7 @@ export function pickOfficialVideoSong(songs: SearchResult[], info: { artist: str
   const q = officialVideoQuery(info);
   const song = songs[0];
   if (!song?.album) return null;
-  // a video runs longer or shorter than its song (intro, edit; up to 2 min in the test set): its length is not compared
+  // a video runs longer or shorter than its song (intro, edit; up to 2 min): its length is not compared
   const score = matchScore({ title: q.title, artist: q.artist }, { title: song.title, artist: song.channel },
                           `${facts.title} ${info.title}`);
   return score ? { song, score } : null;

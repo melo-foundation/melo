@@ -133,7 +133,7 @@ Item {
             compare(part(sk, "skeletonGround").opacity, 1)
         }
         // A rounded picture is drawn by one shader that samples the Image, with no layer
-        // (a masked layer per card was re-rendered at every size of a window resize)
+        // (a masked layer per card re-renders at every size of a window resize)
         function test_a_picture_is_rounded_without_a_layer() {
             tryCompare(picImg, "status", Image.Ready, 2000)
             verify(!part(pic, "skeletonContent").layer.enabled, "no masked layer")

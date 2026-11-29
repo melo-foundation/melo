@@ -6,7 +6,7 @@ import "../../src/qml/components"
 // State layers as a palette recipe (docs/theme-format.md, State layers): a state face is
 // the resting face with the content's colour over it. ThemeStore resolves the `kind`
 // layers and composites a plain stack to `@flat` (tst_themetree); this drives the drawn
-// form. Unset, every new state draws the face it drew before.
+// form. Unset, every state draws its fallback's face.
 // Run: QT_QPA_PLATFORM=offscreen qmltestrunner-qt6 -input tests/qml/tst_statelayer.qml
 Item {
     id: root
@@ -79,7 +79,7 @@ Item {
             return out
         }
 
-        // ---- unset: each new state draws what that state drew before ----------------------
+        // ---- unset: each state draws its fallback's face ----------------------
         function test_unset_active_hover_keeps_the_active_face() {
             mouseMove(on, 50, 15); wait(20)
             compare(on.role, "buttonActiveHover")
@@ -196,7 +196,7 @@ Item {
             compare(frame.role, "hover")
             fuzzyCompare(frame.color.a, 0.08, 0.01)
             // a held entry: the offscreen runner sends no press to a popup window, so
-            // the entry's press face is checked by scripts/bar-editor/statelayer.sh
+            // the entry's press face is not checked here
             dm.hide()
         }
     }

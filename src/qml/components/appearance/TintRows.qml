@@ -91,9 +91,11 @@ Column {
                     }
                     EntryChip {
                         width: Theme.ctl(40); height: Theme.sp(22); radius: Theme.radii.medium
-                        color: tr.colour
-                        border.width: 1
-                        border.color: tMa.containsMouse ? Theme.borderStrong : Theme.border
+                        entry: tr.own && tr.own.colour ? tr.colour
+                             : (tr.modelData.chip !== undefined ? tr.modelData.chip : tr.colour)
+                        fallback: tr.colour
+                        borderWidth: Theme.hairline
+                        borderColor: tMa.containsMouse ? Theme.borderStrong : Theme.border
                         MouseArea {
                             id: tMa; anchors.fill: parent; hoverEnabled: true
                             onClicked: trs.editTint(tr.modelData, tr.own && tr.own.colour ? tr.colour : String(tr.modelData.entry || tr.colour), parent)
@@ -102,7 +104,7 @@ Column {
                     PushButton {
                         id: tMore
                         objectName: (trs.scoped ? "scopedTintMenu:" : "tintMenu:") + tr.modelData.name
-                        width: Theme.ctl(22); height: Theme.sp(22); pad: 0; label: "⋯"; fontSize: 12
+                        width: Theme.ctl(22); height: Theme.sp(22); pad: 0; label: Theme.mark("more"); fontSize: 12
                         onClicked: trs.tintMenu(tMore, tr.modelData, tr.own !== undefined)
                     }
                 }

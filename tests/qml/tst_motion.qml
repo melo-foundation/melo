@@ -5,7 +5,7 @@ import "../../src/qml/components"
 import "../../src/qml/components/barstyles"
 
 // Motion tokens (`motion`) and control face fades: unset, every length is
-// today's and a face changes in the frame its state does; `face` fades the
+// its default and a face changes in the frame its state does; `face` fades the
 // five control faces on a state change and never on an apply.
 // Run: QT_QPA_PLATFORM=offscreen qmltestrunner-qt6 -input tests/qml/tst_motion.qml
 Item {

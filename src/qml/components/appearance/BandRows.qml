@@ -156,7 +156,7 @@ Column {
                     anchors.verticalCenter: parent.verticalCenter
                     width: Theme.ctl(40); height: Theme.sp(22); radius: Theme.radii.medium
                     role: Theme.faceOf("button", chipMa.containsMouse, chipMa.pressed)
-                    borderWidth: 1
+                    borderWidth: Theme.hairline
                     borderRole: chipMa.containsMouse ? "borderStrong" : "border"
                     EntryChip {
                         anchors.centerIn: parent
@@ -169,7 +169,7 @@ Column {
                 PushButton {
                     id: bandMore
                     objectName: "bandMenu:" + bandRow.index
-                    width: Theme.ctl(22); height: Theme.sp(22); pad: 0; label: "⋯"; fontSize: 12
+                    width: Theme.ctl(22); height: Theme.sp(22); pad: 0; label: Theme.mark("more"); fontSize: 12
                     onClicked: br.bandMenu(bandMore, bandRow.index)
                 }
             }

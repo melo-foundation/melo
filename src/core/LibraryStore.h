@@ -16,8 +16,8 @@ class SettingsStore;
 class LibraryStore;
 
 // One library entry as Qt keeps it: names shared between entries (one QString per distinct
-// artist, album, channel), no JSON and no map per row. 20,000 tracks held as JSON objects
-// plus a 13-key map a row cost ~100 MB more than 100 tracks.
+// artist, album, channel), no JSON and no map per row. A JSON object plus a 13-key map
+// per row costs ~100 MB more at 20,000 tracks.
 struct TrackRow {
     QString id, title, displayTitle, channel, displayArtist, album, channelId, youtubeId;
     QStringList artists, artistIds;

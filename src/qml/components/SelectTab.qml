@@ -36,6 +36,10 @@ Surface {
     // (below 0, the words' own width); the words elide in it. implicitWidth stays the natural one
     property real squeeze: 0
     property real textRoom: -1
+    // px from its left edge to its words' first ink
+    readonly property real inkL: txt.x + Theme.inkLead(txt.text, txt.font.family, txt.font.weight, txt.font.pixelSize)
+    // and from its right edge to their last
+    readonly property real inkR: width - txt.x - txt.width + Theme.inkTrail(txt.text, txt.font.family, txt.font.weight, txt.font.pixelSize)
     // where the drawn words start and end in the tab, the ellipsis included: a separator centres on them
     readonly property real inkLeft: txt.x + (txt.horizontalAlignment === Text.AlignHCenter ? (txt.width - txt.contentWidth) / 2 : 0)
     readonly property real inkRight: inkLeft + txt.contentWidth

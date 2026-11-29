@@ -78,8 +78,8 @@ InkText {
                                             : probe.implicitWidth > 0 ? rampPx * availW / probe.implicitWidth : 1e9
     readonly property real fitPx: Math.max(8, Math.floor(Math.min(wantPx, roomPx)))
     // fitted: the size whose H is a whole number of device px, so its top meets the rule on a pixel
-    // edge as the baseline does (at a whole px size it fell 0.4 device px short, a half-shaded row);
-    // with capFit, H is the whole device px inside it (rounded up, the baseline went under the rule below) unless the room is shorter
+    // edge as the baseline does (a whole px size falls 0.4 device px short, a half-shaded row);
+    // with capFit, H is the whole device px inside it (rounded up, the baseline goes under the rule below) unless the room is shorter
     // the box's inside in device px: the capitals' height
     readonly property int boxDev: !caps || capRatio <= 0 ? 0
         : Math.max(1, Math.min(capFit > 0 ? Math.floor(capFit * dpr + 0.01) : Math.floor(Math.min(wantPx, roomPx) * capRatio * dpr),
@@ -131,7 +131,7 @@ InkText {
                 x: pen
                 y: (tw.caps ? tw.capH + tw.overscan / tw.dpr : tw.baselineOffset - lettersBox.y) - baselineOffset
                 // unhinted, as the cap measure is: a hinted H snaps to whole pixels, a few short of
-                // the box at heading sizes and the cap tops cut under the rule (MELO at 1.9 and in tiles);
+                // the box at heading sizes and the cap tops cut under the rule;
                 // the glyphs carry the case already
                 font { pointSize: tw.sizePx / tw.pxPerPt; weight: tw.faceWeight; family: tw.face; hintingPreference: Font.PreferNoHinting
                        capitalization: Font.MixedCase }
@@ -168,4 +168,10 @@ InkText {
     readonly property real capTop: baselineOffset - capH
     // the width the title takes: the letters' own, or the words'
     readonly property real wordsW: lettered ? lettersW : implicitWidth
+    // the width at the size the words want, whatever availW is
+    readonly property int fullDev: !caps || capRatio <= 0 ? 0
+        : Math.max(1, capFit > 0 ? Math.floor(capFit * dpr + 0.01) : Math.floor(wantPx * capRatio * dpr))
+    readonly property real fullPx: fullDev <= 0 ? rampPx : (fullDev + 2 * overscan) / (capRatio * dpr)
+    readonly property real fullW: lettered ? perPx * fullPx + gapsW
+                                           : probe.implicitWidth * fullPx / Math.max(1e-6, rampPx)
 }

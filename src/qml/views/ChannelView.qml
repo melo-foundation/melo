@@ -456,7 +456,7 @@ HostedView {
                         hover: mMa.containsMouse; pressed: mMa.pressed
                         style: Theme.chips
                         fontSize: 11
-                        width: implicitWidth; height: view.ruled ? view.cellH : 22
+                        width: implicitWidth; height: view.ruled ? view.cellH : Theme.wordRow(22)
                         MouseArea { id: mMa; anchors.fill: parent; hoverEnabled: true
                                     onClicked: view.setPageMode(parent.modelData.v) }
                     }
@@ -882,7 +882,7 @@ HostedView {
         visible: view.mode === "list" && view.layout !== "grid"
         model: view.layout !== "grid" ? listModel : null
         clip: true
-        spacing: Theme.gap(2)
+        spacing: Theme.gap(2) - Theme.rowLead
         reuseItems: true
         cacheBuffer: 400
         onAtYEndChanged: if (atYEnd && count > 0) view.listMoreNow()

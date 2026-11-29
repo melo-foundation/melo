@@ -82,7 +82,7 @@ Item {
             compare(ground(), null)
         }
 
-        // objects under an item, as scripts/tilecost.sh counts them
+        // every object under an item
         function objects(o) {
             const seen = []
             function walk(x) {

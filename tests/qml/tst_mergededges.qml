@@ -4,7 +4,7 @@ import "../../src/qml"
 import "../../src/qml/components"
 import "../../src/qml/views"
 
-// cardGap, edgeMerge, mediaFilter and pageTitle: unset, every grid, strip and picture is as before;
+// cardGap, edgeMerge, mediaFilter and pageTitle: unset, each grid, strip and picture is its own;
 // set, cards and strips overlap by their ::edge width and pictures go through the filtered decode.
 // Run: QML_IMPORT_PATH=tests/qml/stubs QT_QPA_PLATFORM=offscreen qmltestrunner -input tests/qml/tst_mergededges.qml
 // ctest: melo stubs

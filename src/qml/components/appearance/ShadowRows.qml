@@ -96,7 +96,7 @@ Column {
             PushButton {
                 id: shMore
                 objectName: "shadowMenu"
-                width: Theme.ctl(22); height: Theme.sp(22); pad: 0; label: "⋯"; fontSize: 12
+                width: Theme.ctl(22); height: Theme.sp(22); pad: 0; label: Theme.mark("more"); fontSize: 12
                 onClicked: sr.headMenu(shMore)
             }
         }
@@ -121,14 +121,14 @@ Column {
                         anchors.verticalCenter: parent.verticalCenter
                         width: Theme.ctl(40); height: Theme.sp(22); radius: Theme.radii.medium
                         color: lay.shadowLayer.colour ? Theme.colorOf(lay.shadowLayer.colour, "#00000000") : "transparent"
-                        border.width: 1
+                        border.width: Theme.hairline
                         border.color: chipMa.containsMouse ? Theme.borderStrong : Theme.border
                         MouseArea { id: chipMa; anchors.fill: parent; hoverEnabled: true; onClicked: sr.edit(lay.index) }
                     }
                     PushButton {
                         id: layMore
                         objectName: "shadowLayerMenu:" + lay.index
-                        width: Theme.ctl(22); height: Theme.sp(22); pad: 0; label: "⋯"; fontSize: 12
+                        width: Theme.ctl(22); height: Theme.sp(22); pad: 0; label: Theme.mark("more"); fontSize: 12
                         onClicked: sr.layerMenu(layMore, lay.index)
                     }
                 }

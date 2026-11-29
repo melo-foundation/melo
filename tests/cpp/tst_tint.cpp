@@ -21,7 +21,6 @@ private slots:
     void assignIsLossless() {
         QStringList colours;
         const QString dir = QStringLiteral(MELO_SOURCE_DIR "/tests/fixtures/themes-user");
-        // the user's own themes stay out of melo's tree (make-alpha-tree.sh)
         if (!QDir(dir).exists()) QSKIP("no tests/fixtures/themes-user");
         for (const QString& n : QDir(dir).entryList({"*.json"}, QDir::Files)) {
             QFile f(dir + "/" + n);

@@ -82,6 +82,7 @@ Item {
         }
     }
 
+    baselineOffset: label.y + label.baselineOffset
     ScrollText {
         id: label
         width: root.width

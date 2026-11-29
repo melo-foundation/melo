@@ -186,7 +186,7 @@ def wizard(bg, large, glyph):
 
 MIN_CONTRAST = 3.5   # WCAG large text is 3:1; the stills are busier than flat text
 MIN_GLOW = 4.5       # a glow lightens the ground round the letters
-WEAK = {('dither diagonal amber', 'neon')}   # passes the floor but reads weakly (user, 2026-11-17)
+WEAK = {('dither diagonal amber', 'neon')}   # passes the floor but reads weakly
 def behind(bg):
     # the backdrop's mean under the lockup's own shape at 16,14, 104 high (every lockup shares the stills' box)
     a = flat_lockup((255, 255, 255)); w = round(a.width * 104 / a.height)

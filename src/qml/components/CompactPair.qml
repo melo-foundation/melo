@@ -39,8 +39,8 @@ Item {
         text: pair.title; ink: pair.titleInk
         hoverSource: pair.hoverSource
         loading: pair.loading
-        // container width is invisible and already final when the
-        // morph measures (one tick after the flip) — safe to morph
+        // the container's width is final by the time the morph measures it,
+        // one tick after the flip
         placeholderWidth: Theme.sp(170 + ((pair.seed * 37) % 200)); barHeight: 13
         font { pixelSize: Theme.fs(13); weight: Theme.weightMedium; family: Theme.fontFamily }
     }
@@ -50,7 +50,8 @@ Item {
         blockHost: pair
         // the second bar morphs alongside the title, like a list row's stacked pair
         x: titleText.width + pair.spacing
-        anchors.verticalCenter: parent.verticalCenter
+        // on the title's baseline
+        anchors.baseline: titleText.baseline
         width: Math.max(0, pair.width - x)
         text: pair.meta
         ink: pair.metaInk

@@ -54,8 +54,8 @@ public:
 
     static bool joinAllTeardowns();   // and a warm-up still running: false when it is after 10 s
     static int livePipelines();       // separate decks' pipelines not yet freed
-    // Opens and closes the codecs' hardware decoders once, on a worker, so the
-    // session's first picture does not wait on the first open (~1.8 s on NVDEC).
+    // Opens and closes the codecs' hardware decoders once, on a worker: the
+    // first open in a process takes ~1.8 s (NVDEC), which would hold up the first picture.
     static void warmDecoders(const std::vector<std::string>& codecs);
     static std::vector<std::string> hardwareDecoders(const std::vector<std::string>& codecs);
 

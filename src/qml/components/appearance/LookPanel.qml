@@ -302,7 +302,7 @@ Flickable {
                 id: reachBtn
                 objectName: "editorReach"
                 anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
-                width: Theme.ctl(24); height: Theme.sp(22); pad: 0; label: "▾"; fontSize: 10
+                width: Theme.ctl(24); height: Theme.sp(22); pad: 0; label: Theme.mark("caret"); fontSize: 10
                 onClicked: lp.ed.openAt(reachBtn, lp.ed.reaches.map((r, i) => ({ label: r.label, check: i === ThemeEdit.reachIndex,
                                                                                 rule: r.everything && (i === 0 || !lp.ed.reaches[i - 1].everything),
                                                                                 act: () => ThemeEdit.reachIndex = i })))
@@ -317,14 +317,14 @@ Flickable {
             PushButton {
                 id: stateBtn
                 anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
-                width: Theme.ctl(24); height: Theme.sp(22); pad: 0; label: "▾"; fontSize: 10
+                width: Theme.ctl(24); height: Theme.sp(22); pad: 0; label: Theme.mark("caret"); fontSize: 10
                 onClicked: lp.ed.openAt(stateBtn, lp.kindStates.map(s => ({ label: lp.stateLabel(s), check: s === ThemeEdit.stateName,
                                                                        act: () => ThemeEdit.stateName = s })))
             }
         }
         // a stack's look and a key's inks, from the bar's arranger
         ArrangerLookRows { width: body.width; arranger: lp.ed ? lp.ed.arranger : null }
-        Rule { role: "divider"; width: parent.width; height: 1; visible: lp.partRows.length > 0 }
+        Rule { role: "divider"; width: parent.width; height: Theme.hairline; visible: lp.partRows.length > 0 }
 
         Repeater {
             model: lp.partRows
@@ -372,7 +372,7 @@ Flickable {
                             objectName: "swatch" + pr.modelData.l
                             width: Theme.ctl(40); height: Theme.sp(22); radius: Theme.radii.medium
                             color: pr.shown.length ? pr.shown : "transparent"
-                            border.width: 1
+                            border.width: Theme.hairline
                             border.color: swMa.containsMouse ? Theme.borderStrong : Theme.border
                             MouseArea { id: swMa; anchors.fill: parent; hoverEnabled: true
                                         onClicked: lp.editColour(pr.modelData, pr.v) }
@@ -381,7 +381,7 @@ Flickable {
                             id: partMore
                             objectName: "partMenu" + pr.modelData.l
                             width: Theme.ctl(22); height: Theme.sp(22); pad: 0
-                            label: "⋯"; fontSize: 12
+                            label: Theme.mark("more"); fontSize: 12
                             onClicked: lp.partMenu(partMore, pr.modelData, pr.v)
                         }
                     }
@@ -397,7 +397,7 @@ Flickable {
             PushButton {
                 objectName: "editorEffect"
                 anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
-                width: Theme.ctl(24); height: Theme.sp(22); pad: 0; label: "▾"; fontSize: 10
+                width: Theme.ctl(24); height: Theme.sp(22); pad: 0; label: Theme.mark("caret"); fontSize: 10
                 onClicked: lp.editEffect()
             }
         }
@@ -477,7 +477,7 @@ Flickable {
         }
 
         // the picked element's colours
-        Rule { role: "divider"; width: parent.width; height: 1; visible: lp.colourRows.length > 0 }
+        Rule { role: "divider"; width: parent.width; height: Theme.hairline; visible: lp.colourRows.length > 0 }
         ARow {
             objectName: "colourRows"
             visible: lp.colourRows.length > 0
@@ -500,7 +500,7 @@ Flickable {
                     anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
                     width: Theme.ctl(40); height: Theme.sp(22); radius: Theme.radii.medium
                     color: lp.swatchOf(cr.modelData)
-                    border.width: 1
+                    border.width: Theme.hairline
                     border.color: crMa.containsMouse ? Theme.borderStrong : Theme.border
                 }
                 MouseArea { id: crMa; anchors.fill: parent; hoverEnabled: true; onClicked: lp.pickColour(cr.modelData) }
@@ -519,7 +519,7 @@ Flickable {
                 hostWindow: lp.ed
             }
         }
-        // the element's own settings rows, as the docked inspector had them; its layout is Layout's
+        // the element's own settings rows; its layout is Layout's
         Repeater {
             // words: only their type
             model: !lp.ed.reach.everything && E.byId(lp.ed.elementId)
@@ -558,7 +558,7 @@ Flickable {
             picker: lp.ed.picker
         }
         // a picked glyph: its own rows under its colours; the Glyphs panel holds the whole set
-        Rule { role: "divider"; width: parent.width; height: 1; visible: glyphLink.visible }
+        Rule { role: "divider"; width: parent.width; height: Theme.hairline; visible: glyphLink.visible }
         ARow {
             id: glyphLink
             objectName: "rowGlyphLink"
@@ -583,7 +583,7 @@ Flickable {
         }
 
         // the scope's tints, when Everything is chosen
-        Rule { role: "divider"; width: parent.width; height: 1; visible: lp.ed.reach.everything }
+        Rule { role: "divider"; width: parent.width; height: Theme.hairline; visible: lp.ed.reach.everything }
         TintRows {
             width: body.width
             ed: lp.ed

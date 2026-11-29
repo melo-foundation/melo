@@ -28,11 +28,25 @@ Item {
     // rows lose the eye between title and artist. Grids use the width for more tiles.
     readonly property int listMaxW: 1000
     function listW(availW) { return Math.min(availW, listMaxW) }
+    // A list across its page, centred. Rows ruled apart, short of listMaxW: they start as far from
+    // the page's left edge as they end from the scrollbar on the right
+    readonly property bool listLeads: Theme.rowEdgeSet
+    function listWidth(pageW) {
+        const w = listW(Math.max(0, pageW - padX))
+        return listLeads && w < listMaxW ? Math.max(0, pageW - listLead() - padRight) : w
+    }
+    function listX(pageW) {
+        const w = listW(Math.max(0, pageW - padX))
+        return listLeads && w < listMaxW ? listLead() : Math.round((pageW - w) / 2)
+    }
+    function listLead() { return Math.min(padLeft, Theme.mainInset("scrollbar", "left")) }
 
     // A thumbnail-list row grows with its column instead of staying at the
     // size a narrow window needs. 52px of row and a 64px thumb read fine at
     // 400px wide and look lost at 1000: the references use a noticeably
     // larger tile once there is room for one.
+    // Both take the row's own width: given its content's, the thumbnail steps one row inset
+    // (20 px in Swiss) after the height
     function rowH(w) { return w >= 760 ? 64 : 52 }
     function rowThumbW(w) { return Theme.art(w >= 760 ? 96 : 64) }
 
@@ -130,9 +144,8 @@ Item {
     readonly property bool retain: Theme.mediaHold
     // A pixelate or a dither on the pictures: each dot a block, drawn without smoothing
     // ...and decoded at a whole fraction of their size on screen: the smallest k with
-    // size / k within `base`, so k device pixels a picture pixel and the dots land whole. A
-    // card at scale 2 is 548 device px: k 2, a 274 px decode, fewer pixels than the 360 px
-    // one; the device size itself (k 1) cost 2.1x the cycles a card and filled the cache.
+    // size / k within `base`, so k device pixels a picture pixel and the dots land whole.
+    // Decoding at the device size itself (k 1) costs 2.1x the cycles a card.
     // `base` < 0: no cap (one large picture).
     function decodeSize(w, h, dpr, base) {
         const dw = Math.round(w * dpr), dh = Math.round(h * dpr)

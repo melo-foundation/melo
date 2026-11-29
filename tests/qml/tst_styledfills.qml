@@ -35,6 +35,9 @@ Rectangle {
         StyledFill { id: cardFill; anchors.fill: parent; local: true }
     }
     StyledFill { id: strip; visible: false; z: 1; y: 200; width: 120; height: 3; local: true }
+    // two places of one stack, drawn by their place in the window
+    StyledFill { id: placeA; visible: false; z: 1; x: 20; y: 30; width: 120; height: 80 }
+    StyledFill { id: placeB; visible: false; z: 1; x: 170; y: 110; width: 120; height: 80 }
 
     TestCase {
         name: "StyledFills"
@@ -317,6 +320,55 @@ Rectangle {
             const after = grabImage(scene)
             verify(!after.equals(before), "the picture moves with the clock")
             fill.layers = null
+        }
+
+        // Chains over one still fill drawn by its place in the window read the window's one
+        // texture of it, and draw what each would have drawn from its own.
+        function test_chains_over_one_window_fill_share_its_texture() {
+            fill.visible = false
+            const L = Theme.layersOf({ layers: [({ source: "mercury", colour: "#c0a060", params: ({ scale: 2, angle: 30, speed: 0, colours: [] }) }),
+                                                ({ source: "posterize", params: ({ levels: 5 }) })] })
+            placeA.layers = L; placeB.layers = L
+            placeA.visible = true; placeB.visible = true
+            tryVerify(() => placeA.chainPart && placeA.chainPart.sharedBase !== null, 2000, "the first reads a shared texture")
+            compare(placeB.chainPart.sharedBase, placeA.chainPart.sharedBase, "and the second the same one")
+            const shared = settled(scene)
+            // a line height makes each draw from its own texture again (a glyph fill's rule)
+            placeA.lineHeightPx = 1; placeB.lineHeightPx = 1
+            tryVerify(() => placeA.chainPart.sharedBase === null && placeB.chainPart.sharedBase === null, 2000)
+            const own = settled(scene)
+            let differ = 0
+            for (let y = 0; y < shared.height; ++y)
+                for (let x = 0; x < shared.width; ++x) if (!Qt.colorEqual(shared.pixel(x, y), own.pixel(x, y))) ++differ
+            verify(differ <= shared.width * shared.height / 1000, differ + " pixels differ between the shared and the own texture")
+            // a moving fill is each place's own
+            const M = Theme.layersOf({ layers: [({ source: "mercury", colour: "#c0a060", params: ({ scale: 2, angle: 30, speed: 0.5, colours: [] }) }),
+                                                ({ source: "posterize", params: ({ levels: 5 }) })] })
+            placeA.lineHeightPx = 0; placeB.lineHeightPx = 0
+            placeA.layers = M; placeB.layers = M
+            wait(50)
+            verify(placeA.chainPart.sharedBase === null, "a moving layer is not shared")
+            placeA.visible = false; placeB.visible = false; placeA.layers = null; placeB.layers = null
+            fill.visible = true
+        }
+        // depth over the window's shared texture: each place's pixels on the depth's levels
+        function test_depth_over_a_shared_texture() {
+            fill.visible = false
+            const L = Theme.layersOf({ layers: [({ source: "mercury", colour: "#c0a060", params: ({ scale: 2, angle: 30, speed: 0, colours: [] }) }),
+                                                ({ source: "depth", params: ({ mode: 4 }) })] })
+            placeA.layers = L; placeB.layers = L
+            placeA.visible = true; placeB.visible = true
+            tryVerify(() => placeA.chainPart && placeA.chainPart.sharedBase !== null, 2000, "the first reads a shared texture")
+            compare(placeB.chainPart.sharedBase, placeA.chainPart.sharedBase, "and the second the same one")
+            const img = settled(scene)
+            const level = (v, n) => Math.abs(Math.round(Math.round(v * n / 255) * 255 / n) - v) <= 1
+            for (const pl of [placeA, placeB])
+                for (let y = pl.y + 4; y < pl.y + pl.height - 4; y += 3)
+                    for (let x = pl.x + 4; x < pl.x + pl.width - 4; x += 3)
+                        verify(level(img.red(x, y), 7) && level(img.green(x, y), 7) && level(img.blue(x, y), 3),
+                               "3-3-2 at " + x + "," + y + ": " + [img.red(x, y), img.green(x, y), img.blue(x, y)])
+            placeA.visible = false; placeB.visible = false; placeA.layers = null; placeB.layers = null
+            fill.visible = true
         }
 
         function test_default_motion_data() {

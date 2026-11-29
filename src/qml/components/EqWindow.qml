@@ -269,7 +269,7 @@ Window {
                 borderWidth: 1
                 borderRole: win.eqEnabled ? "accent" : "border"
                 InkText { anchors.centerIn: parent; visible: win.eqEnabled
-                       text: "✓"; ink: "textOnAccent"; font.pixelSize: Theme.fs(11) }
+                       text: Theme.mark("check"); ink: "textOnAccent"; font.pixelSize: Theme.fs(11) }
                 MouseArea { anchors.fill: parent
                             onClicked: { win.eqEnabled = !win.eqEnabled; win.commit() } }
             }

@@ -1,0 +1,23 @@
+{
+    "detail": "drawn palette before export vs the import worn: $.accent.layers[1].@place: [true]  vs  absent",
+    "inv": "export@$.palette/@place",
+    "level": "store",
+    "op": "export",
+    "ops": [
+        {
+            "id": "gel",
+            "op": "wear",
+            "own": false
+        },
+        {
+            "layers": [
+                {
+                    "source": "contour"
+                }
+            ],
+            "op": "tintLayers",
+            "t": 0
+        }
+    ],
+    "status": "fixed"
+}

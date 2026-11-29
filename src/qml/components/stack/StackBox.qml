@@ -270,8 +270,8 @@ Item {
             edgeMask: sb.root ? edgeMaskC : null
             placed: false
             onReadyChanged: sb.checkReady()
-            onShownChanged: sb.later()
-            onFitWChanged: sb.later()
+            onShownChanged: sb.shownMoved()
+            onFitWChanged: sb.fitMoved(repSlot)
             onFitHChanged: sb.later()
             onSpecChanged: sb.later()
             Component.onCompleted: { sb.gen++; sb.checkReady(); sb.later() }
@@ -294,6 +294,18 @@ Item {
         Qt.callLater(life.relayout)
     }
     Component.onDestruction: _life.alive = false
+    // A child shown or hidden lays the box out now: deferred, a `hideUnder` cell gone on a
+    // resize leaves its room empty for 1-2 frames. The drops relayout() sets are laid by that call.
+    property bool _dropping: false
+    function shownMoved() { if (_dropping) return; if (laid) relayout(); else later() }
+    // A hugging child whose words change width glides smoothly on smooth-resize themes.
+    function fitMoved(s) {
+        if (s && s.placed && s.shown && s.doc.hug === true && laid && sized && visible && Theme.barResize !== "snap") {
+            animating = true
+            animEnd.restart()
+        }
+        later()
+    }
     // A hidden box is laid out when it is shown, in that frame, not while hidden.
     property bool dirty: false
     // laid out at a size once: until then its children take their places at once, the box opening round them
@@ -312,7 +324,9 @@ Item {
         // `dropOrder` children hide while the run overflows; unsized, the last answer stands
         if ((frame.dir === "across" ? width : height) > 0) {
             const dropped = Stack.drops(frame, slots.map(s => ({ spec: s.spec, fitW: s.fitW, fitH: s.fitH, shown: s.open, leaving: s.leaving, box: s.isBox })), width, height)
+            _dropping = true
             slots.forEach((s, i) => { if (s.dropped !== dropped[i]) s.dropped = dropped[i] })
+            _dropping = false
         }
         const ks = []
         for (const s of slots) {

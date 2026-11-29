@@ -157,7 +157,10 @@ Row {
             readonly property var plugin: root.pluginOf(modelData)
             readonly property bool shown: modelData.startsWith("plugin:") ? plugin !== null : !root.hides(modelData)
             readonly property bool on: root.enabledOf(modelData)
-            width: shown ? root.size + (modelData === "queue" && Queue.count > 1 ? count.implicitWidth + Theme.gap(4) : 0) : 0
+            // ruled framed keys (headerGrid): the count is a key-sized square of its own, a rule apart
+            readonly property bool countBlock: Theme.headerGrid && Theme.transportButtons === "button"
+            width: shown ? root.size + (modelData === "queue" && Queue.count > 1
+                                        ? (countBlock ? Theme.gridRule + root.size : count.implicitWidth + Theme.gap(4)) : 0) : 0
             height: root.size
             clip: true
             visible: width > 0.5
@@ -196,13 +199,21 @@ Row {
                 pressed: btn.on && ma.pressed && ma.containsMouse
                 frameWidth: root.size
             }
-            InkText {   // the queue's count, beside it
+            Surface {   // the count's square: the queue key's face in its state
+                visible: btn.countBlock && count.visible
+                x: root.size + Theme.gridRule
+                anchors.verticalCenter: parent.verticalCenter
+                width: root.size; height: root.size
+                role: Theme.faceOf("button", glyph.hovered, glyph.pressed, glyph.active, !glyph.enabled, false)
+                FaceFade on color {}
+            }
+            InkText {   // the queue's count, beside it; in its square, centred
                 id: count
                 visible: btn.modelData === "queue" && Queue.count > 1
-                x: root.size + Theme.gap(4)
+                x: btn.countBlock ? root.size + Theme.gridRule + Math.round((root.size - implicitWidth) / 2) : root.size + Theme.gap(4)
                 anchors.verticalCenter: parent.verticalCenter
                 text: Queue.count
-                ink: PlayerState.showPanel ? "highlight" : "textDim"
+                ink: btn.countBlock ? glyph.drawnInk : PlayerState.showPanel ? "highlight" : "textDim"
                 font { pixelSize: Theme.fs(13); family: Theme.fontFamily; weight: Theme.weightBase }
             }
             MouseArea {

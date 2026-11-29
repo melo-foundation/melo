@@ -161,7 +161,7 @@ QVariantMap ThemeStore::resolvedLook(const QString& id) const { return lookOf(th
 QVariantMap ThemeStore::themeLook(const QString& id) const {
     // the worn theme's edits show; the rest are as saved, read once per content
     if (id == activeId_) return lookOf(themeResolved(id));
-    // a built-in as shipped: Hi-Fi's took 46-91 ms to resolve
+    // a built-in as shipped: resolving Hi-Fi's costs 46-91 ms
     if (const ListedTheme* e = listed(id); e && e->builtIn && !e->ownPresets) {
         static const QJsonObject shipped = QJsonDocument::fromJson(QByteArray(kBuiltInLooks)).object();
         if (shipped.contains(id)) return shipped.value(id).toObject().toVariantMap();
@@ -373,7 +373,7 @@ QJsonArray ThemeStore::savedStamp(const QString& id) const {
         for (const QString& k : keysFor(QLatin1String(p)))
             if (mergedSettings_.contains(k)) profile[k] = QJsonValue::fromVariant(mergedSettings_[k]);
     // its revisions and those of the themes it takes parts from stand for the
-    // documents: a stamp holding the documents kept every theme read
+    // documents: a stamp holding the documents would keep every theme read
     QJsonArray a{id, revsOf(tid), profile};
     // the layouts its bars name
     const QStringList bars = barsOf(tid);
@@ -1158,7 +1158,7 @@ QVariantMap ThemeStore::scopeTints(const QString& scope) const {
 void ThemeStore::setScopeTint(const QString& scope, const QString& id, const QString& colour) {
     if (!QColor(colour).isValid()) { endPreview(); return; }
     QJsonObject o = rawPalette().value(QLatin1Char('@') + scope).toObject();
-    o[id] = QJsonObject{{"colour", QColor(colour).name()}};
+    o[id] = QJsonObject{{"colour", tintEntry(colour)}};
     const QVariantMap set{{QLatin1Char('@') + scope, o.toVariantMap()}};
     if (overridesHold(set)) { endPreview(); return; }
     EditStep step(this);

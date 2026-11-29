@@ -31,10 +31,10 @@ function interceptGrants(p) {
     return arr(p && p.grants && p.grants.intercept)
 }
 
-// One grant row per declared intercept action, labelled with its catalog id;
-// ⚠ text comes from the sidecar's permissionWarnings. ui, rawNetwork and
-// browserStorage are granted by enabling the plugin (⚠ on the plugin's own
-// row), so they have no grant row of their own.
+// One grant row per declared intercept action, labelled by its catalog id.
+// ⚠ text is looked up from sidecar permissionWarnings. ui,
+// rawNetwork and browserStorage are granted by enabling the plugin (⚠ on the
+// plugin's own row), so they have no grant row of their own.
 function rows(p) {
     const out = []
     if (!p) return out

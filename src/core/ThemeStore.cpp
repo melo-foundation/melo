@@ -143,6 +143,68 @@ static QStringList oldTransparencyKeys() {
         if (!k.startsWith(QLatin1String("video")) && !k.startsWith(QLatin1String("visualizer"))) out << k;
     return out;
 }
+// Built-ins renamed after they shipped: a saved pick, a list, a user theme's parts and a bar
+// slot may still name the old id
+static QString renamedTheme(const QString& id) {
+    if (id == QLatin1String("concrete")) return QStringLiteral("swiss");
+    if (id == QLatin1String("raw-concrete")) return QStringLiteral("brutalissimo");
+    return id;
+}
+static QString renamedLayout(const QString& id) {
+    if (id == QLatin1String("concrete-bar")) return QStringLiteral("swiss-bar");
+    if (id == QLatin1String("concrete-bar-mini")) return QStringLiteral("swiss-bar-mini");
+    if (id == QLatin1String("raw-concrete-bar")) return QStringLiteral("brutalissimo-bar");
+    return id;
+}
+// the ui keys that name a renamed built-in or its bar, under the new names; empty when none do
+static QVariantMap renamedThemeKeys(const SettingsStore* settings) {
+    QVariantMap set;
+    for (const char* key : {"activeThemeId", "migrationThemeId"}) {
+        const QString k = QLatin1String(key), v = settings->uiGet(k).toString();
+        if (settings->uiHas(k) && renamedTheme(v) != v) set[k] = renamedTheme(v);
+    }
+    for (const char* key : {"themeFavourites", "themeRecents", "themePins"}) {
+        const QString k = QLatin1String(key);
+        if (!settings->uiHas(k)) continue;
+        const QStringList list = settings->uiGet(k).toStringList();
+        QStringList out;
+        for (const QString& t : list) if (!out.contains(renamedTheme(t))) out << renamedTheme(t);
+        if (out != list) set[k] = out;
+    }
+    // per-theme maps: the old id's entry moves to the new id unless the new id has one
+    for (const char* key : {"themePresets", "customColours", "presetEdits"}) {
+        const QString k = QLatin1String(key);
+        QVariantMap m = settings->uiGet(k, QVariantMap{}).toMap();
+        bool moved = false;
+        for (const QString& old : {QStringLiteral("concrete"), QStringLiteral("raw-concrete")}) {
+            if (!m.contains(old)) continue;
+            const QVariant v = m.take(old);
+            if (!m.contains(renamedTheme(old))) m[renamedTheme(old)] = v;
+            moved = true;
+        }
+        if (moved) set[k] = m;
+    }
+    for (const char* key : {"barMain", "barNp", "barMini"}) {
+        const QString k = QLatin1String(key), v = settings->uiGet(k).toString();
+        if (settings->uiHas(k) && renamedLayout(v) != v) set[k] = renamedLayout(v);
+    }
+    for (const char* key : {"barEdits", "layoutOverrides"}) {
+        const QString k = QLatin1String(key);
+        QVariantMap m = settings->uiGet(k, QVariantMap{}).toMap();
+        bool moved = false;
+        for (auto it = m.begin(); it != m.end(); ++it) {
+            QVariantMap e = it.value().toMap();
+            const QString id = e.value(QStringLiteral("id")).toString();
+            if (renamedLayout(id) == id) continue;
+            e[QStringLiteral("id")] = renamedLayout(id);
+            it.value() = e;
+            moved = true;
+        }
+        if (moved) set[k] = m;
+    }
+    return set;
+}
+
 static QJsonObject migratedTheme(QJsonObject t) {
     if (t.contains(QStringLiteral("settings")))
         t[QStringLiteral("settings")] = ThemeFormat::migrateSettings(
@@ -475,6 +537,11 @@ ThemeStore::ThemeStore(SettingsStore* settings, QObject* parent)
             settings_->uiSet(QStringLiteral("menuBlur"), settings_->uiGet(QStringLiteral("menuBlur")).toString() == QLatin1String("on"));
             return;
         }
+        // a built-in's old id, once; the write re-enters here with the new ones
+        if (const QVariantMap renamed = renamedThemeKeys(settings_); !renamed.isEmpty()) {
+            settings_->uiApply(renamed, {});
+            return;
+        }
         const QString saved = settings_->uiGet("activeThemeId", activeId_).toString();
         if (!saved.isEmpty() && saved != activeId_ && listed(saved)) {
             activeId_ = saved;
@@ -701,7 +768,8 @@ bool ThemeStore::migrateModel() {
     return true;
 }
 
-const ThemeStore::ListedTheme* ThemeStore::listed(const QString& id) const {
+const ThemeStore::ListedTheme* ThemeStore::listed(const QString& asked) const {
+    const QString id = renamedTheme(asked);
     for (const ListedTheme& e : builtIns_) if (e.id == id) return &e;
     for (const ListedTheme& e : userThemes_) if (e.id == id) return &e;
     return nullptr;
@@ -724,7 +792,8 @@ QJsonObject ThemeStore::readTheme(const ListedTheme& e) const {
     t = ThemeMigration::upToFormat(t);
     return ThemeAssets::resolved(t, ThemeAssets::assetDir(themesDir_, e.id));
 }
-QJsonObject ThemeStore::findTheme(const QString& id) const {
+QJsonObject ThemeStore::findTheme(const QString& asked) const {
+    const QString id = renamedTheme(asked);
     const ListedTheme* e = listed(id);
     if (!e) return {};
     if (auto h = held_.constFind(id); h != held_.constEnd()) return *h;
@@ -1319,7 +1388,7 @@ QJsonObject ThemeStore::themeSettingsOf(const QJsonObject& t) const {
     return s;
 }
 
-void ThemeStore::setActive(const QString& id) { applyThemeParts(id, themeParts()); }
+void ThemeStore::setActive(const QString& id) { applyThemeParts(renamedTheme(id), themeParts()); }
 
 // the theme's palette, edits aside
 static QJsonObject themePaletteOf(const QJsonObject& theme, const std::function<QJsonObject(const QString&)>& lookup) {

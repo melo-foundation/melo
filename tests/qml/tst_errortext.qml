@@ -166,7 +166,7 @@ TestCase {
         verify(g.text.indexOf("YouTube") < 0)
     }
 
-    // a youtube source (or none, or empty) gets the same wording as no source
+    // a youtube, missing or empty source leaves the wording as with no source
     function test_youtube_source_leaves_wording_unchanged() {
         const cases = [["other", "ERROR: Unable to download webpage: HTTP Error 503: x"],
                        ["network", "timeout"], ["dropped", "x"], ["guestWall", ""],

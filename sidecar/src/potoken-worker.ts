@@ -1,4 +1,4 @@
-// The BotGuard session in a worker thread (dist/melo-potoken.mjs), used on Memory Low:
+// The BotGuard session in a worker thread (dist/melo-potoken.mjs), used on Memory Balanced and Low:
 // jsdom, the BotGuard VM and the minter live and die with the thread, so ending it gives
 // their memory back (in process, none of it returns).
 

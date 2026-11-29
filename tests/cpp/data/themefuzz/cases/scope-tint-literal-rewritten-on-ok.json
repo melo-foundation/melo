@@ -1,0 +1,28 @@
+{
+    "detail": "reopen and OK: $.ui.paletteOverrides.text@player.colour: [\"#000000\"]  vs  [\"#196d76\"]",
+    "inv": "idempotent@$.ui.paletteOverrides",
+    "level": "store",
+    "op": "assign",
+    "ops": [
+        {
+            "id": "modern",
+            "op": "wear",
+            "own": true
+        },
+        {
+            "hex": "#196d76",
+            "op": "scopeTint",
+            "scope": "player",
+            "t": 1
+        },
+        {
+            "op": "assign",
+            "part": "",
+            "scope": "player",
+            "sel": "text",
+            "slot": 1,
+            "t": 1
+        }
+    ],
+    "status": "fixed"
+}

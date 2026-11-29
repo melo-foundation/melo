@@ -67,7 +67,7 @@ describe("Firefox session restore", () => {
   });
 
   it("reads a Firefox sessionStorage value through the full copy path", () => {
-    // the copy step must keep recovery.jsonlz4's name: the reader finds the file by it
+    // the copy keeps recovery.jsonlz4's name: the reader looks it up by name
     const ff = join(dir, ".mozilla", "firefox", "abcd.default-release");
     const backups = join(ff, "sessionstore-backups");
     mkdirSync(backups, { recursive: true });
@@ -87,7 +87,7 @@ describe("Firefox session restore", () => {
   });
 });
 
-// browserStorageAll returns every candidate, so a plugin can pick one (e.g. the
+// browserStorageAll returns every candidate, so a plugin can pick (e.g. the
 // unexpired token when another tab's has gone stale).
 describe("browserStorageAll (every candidate)", () => {
   it("collects every distinct value across tabs, where single-value picks the newest", () => {
@@ -258,7 +258,7 @@ describe("browserStorage permission", () => {
     expect(perms({ network: ["x.com"], browserStorage: "x.com" }).error).toMatch(/must be an array/);
   });
 
-  // A public suffix is refused as a site: granting `net` would grant every .net site.
+  // A public suffix as a site would grant every site under it.
   it("refuses a public suffix as a site", () => {
     for (const [network, site] of [["*.net", "net"], ["*.co.uk", "co.uk"], ["*.github.io", "github.io"],
                                    ["*.com.au", "com.au"], ["*.s3.amazonaws.com", "s3.amazonaws.com"],

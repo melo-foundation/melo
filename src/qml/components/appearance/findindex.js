@@ -1,6 +1,6 @@
 // The editor's Find: every themeable thing as an entry, by its label and the
-// words it answers to. Pure: the editor hands in what is on screen, and
-// scripts/checks/editor-reach.js runs the same code over its scan.
+// words it answers to. Pure: the editor hands in what is on screen, and an
+// offline check runs the same code over its own scan.
 .pragma library
 .import "elements.js" as E
 .import "reach.js" as Reach
@@ -57,7 +57,7 @@ function rowTag(row) {
 
 // The tables Find is built from: the role tree (Theme.tree, roles.js build()) as
 // { roles, type, state, parent }, nodeOf(role) its node, every glyph name. The editor
-// and scripts/checks/editor-reach.js both call this, then statics() and screen().
+// and the offline check both call this, then statics() and screen().
 function model(tree, nodeOf, glyphs) {
     var rest = {}, stateName = {}, family = {}
     for (var i = 0; i < tree.roles.length; ++i) {

@@ -294,8 +294,7 @@ describe("stream relay, an upstream that closes each connection", () => {
 });
 
 // RFC 9110: an unsatisfiable range is 416 with bytes */size, which souphttpsrc
-// turns into end of stream. Before, an inverted range got an empty 200 and a
-// start past the end a 502.
+// turns into end of stream.
 describe("unsatisfiable ranges", () => {
   it("answers an inverted range 416 without asking upstream", async () => {
     behave = (req, res) => serve(req, res);
