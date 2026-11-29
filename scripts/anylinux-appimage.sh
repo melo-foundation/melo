@@ -48,7 +48,8 @@ pacman -Syu --noconfirm --needed \
 	xcb-util-wm libxkbcommon libxkbcommon-x11 libx11 libsm libice \
 	fontconfig freetype2 systemd-libs zlib \
 	gstreamer gst-plugins-base gst-plugins-base-libs gst-plugins-good gst-plugins-bad \
-	gst-plugins-ugly glib-networking libsoup3 libpulse alsa-lib
+	gst-plugins-ugly glib-networking libsoup3 libpulse alsa-lib libpipewire \
+	base-devel meson ninja glib2-devel
 
 T=$(mktemp -d)
 fetch() {   # fetch <url> <file> <sha256>
@@ -73,6 +74,15 @@ fetch "$LLVM_PKG" "$T/llvm-libs.pkg.tar.zst" "$LLVM_SHA256" \
 pacman -U --noconfirm --ask 4 "$T/mesa.pkg.tar.zst" "$T/llvm-libs.pkg.tar.zst"
 pacman -Q mesa llvm-libs
 
+# Patched videoparsers (av1parse drops a broken temporal unit instead of aborting), built from
+# the source of the installed version: one sha256 per version, an unpinned version fails
+GST_BAD_VER=$(pacman -Q gst-plugins-bad | awk '{print $2}' | sed 's/-[0-9]*$//')
+case $GST_BAD_VER in
+	1.28.9) GST_BAD_SHA256=4a4e0b7bf84f868378c48f143a7ac3a98923b488a5b74f1a35ba46bc3c43f6b1 ;;
+	*) echo "gst-plugins-bad $GST_BAD_VER has no pinned source: add its sha256 and patches/gst-plugins-bad-$GST_BAD_VER-av1parse-broken-tu.patch"; exit 1 ;;
+esac
+"$(dirname "$0")/build-gst-patched-linux.sh" "$GST_BAD_VER" "$GST_BAD_SHA256" /usr/lib/gstreamer-1.0
+
 # quick-sharun deploys every plugin in the directory: keep melo's set, plus its AV1 plugin
 GST=/usr/lib/gstreamer-1.0
 mkdir "$T/keep"
@@ -91,7 +101,8 @@ export APPDIR="$T/AppDir"
 export DESKTOP="$IN/usr/share/applications/melo.desktop"
 export ICON="$IN/usr/share/icons/hicolor/512x512/apps/melo.png"
 export MAIN_BIN=melo
-export DEPLOY_OPENGL=1 DEPLOY_VULKAN=0 DEPLOY_GSTREAMER=1 DEPLOY_PULSE=1
+# DEPLOY_PIPEWIRE: the client library melo loads for volume fades (src/audio/PipeWireVolume.h)
+export DEPLOY_OPENGL=1 DEPLOY_VULKAN=0 DEPLOY_GSTREAMER=1 DEPLOY_PULSE=1 DEPLOY_PIPEWIRE=1
 export STRACE_BINARY=melo STRACE_TIME=10
 export MELO_CONFIG_DIR="$T/strace-config" MELO_NO_SPLASH=1
 mkdir -p "$MELO_CONFIG_DIR"

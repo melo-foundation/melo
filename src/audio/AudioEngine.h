@@ -27,14 +27,15 @@ inline double dbToLinearGain(double db) { return std::pow(10.0, db / 20.0); }
 
 // GStreamer engine. Static chain:
 //   audiomixer -> volume(preamp) -> equalizer-10bands -> audiopanorama(balance) -> tee
-//     -> {queue -> audioconvert -> pulsesink(master volume),
+//     -> {queue -> audioconvert -> pulsesink or wasapi2sink(master volume),
 //         queue -> volume(viz) -> appsink}
 // The preamp is its own `volume` element, ahead of the bands as in Winamp,
 // because equalizer-10bands has no overall gain (tst_audioengine asserts it).
-// Without pulsesink the branch ends in volume(master) -> autoaudiosink; either
+// Without either the branch ends in volume(master) -> autoaudiosink; either
 // way master volume is downstream of balance. audiopanorama is optional.
 // Tracks play on SourceDeck bins feeding the mixer; two live decks during crossfade.
 // Emits position/duration/EOS so PlaybackCoordinator owns all sequencing policy.
+class PipeWireVolume;
 class AudioEngine : public QObject, public VideoFrameSource {
     Q_OBJECT
 public:
@@ -150,7 +151,7 @@ private:
     void finishOutputSwap();
     static void markSwapReady(AudioEngine* e);
     bool fromSink(GstObject* src) const;
-    enum class DefaultSink { Pulse, Fake, Auto };
+    enum class DefaultSink { Platform, Fake, Auto };
     DefaultSink defaultSink_ = DefaultSink::Auto;
     GstElement* pendingSink_ = nullptr;   // the chosen output, until the branch idles
     GstPad* swapPad_ = nullptr;           // the branch's pad into the sink, blocked for the swap
@@ -259,7 +260,8 @@ private:
     std::atomic<int64_t> sinkInNs_{-1};   // the latest buffer into the sink: its start on the mixer's timeline
     double leadLoggedMs_ = -1, leadLogged_ = -1;
     GstElement* audioQueue_  = nullptr;
-    GstElement* audibleSink_ = nullptr;   // pulsesink, fakesink or autoaudiosink, or a bin of convert and sink
+    PipeWireVolume* pwVolume_ = nullptr;   // fades the stream volume on PipeWire
+    GstElement* audibleSink_ = nullptr;   // pulsesink or wasapi2sink, fakesink or autoaudiosink, or a bin of convert and sink
     GstElement* audibleReal_ = nullptr;   // the sink element in audibleSink_
     int videoSyncMs_ = 0;
 };

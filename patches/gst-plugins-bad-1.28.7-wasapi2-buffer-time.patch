@@ -1,0 +1,19 @@
+--- a/sys/wasapi2/gstwasapi2rbuf.cpp
++++ b/sys/wasapi2/gstwasapi2rbuf.cpp
+@@ -2499,6 +2499,16 @@
+   gint rate = GST_AUDIO_INFO_RATE (&buf->spec.info);
+   gint target_frames = rate / 2;        /* 500ms duration */
+ 
++  /* the sink's buffer-time sizes the ring, as in every other audio sink: what
++   * is in it is heard that much later. Two device buffers at least, so a
++   * switched-to device still fills */
++  if (spec->buffer_time > 0) {
++    target_frames = (gint) gst_util_uint64_scale_int (spec->buffer_time,
++        rate, G_USEC_PER_SEC);
++    target_frames = MAX (target_frames, 2 * (gint) client_buf_size);
++    target_frames = MAX (target_frames, 2 * period_frames);
++  }
++
+   gint segtotal = (target_frames + period_frames - 1) / period_frames;
+   spec->segsize = period_frames * bpf;
+   spec->segtotal = MAX (segtotal, 2);

@@ -4,6 +4,9 @@
 #include "SpectrumSource.h"
 #include "VideoCodecs.h"
 #include "VideoDeck.h"
+#ifdef MELO_PIPEWIRE_VOLUME
+#include "PipeWireVolume.h"
+#endif
 
 #include <gst/audio/streamvolume.h>
 #include <gst/base/gstaggregator.h>
@@ -19,6 +22,21 @@
 #include <memory>
 #include <cstdio>
 #include <utility>
+
+// The platform's own output carries master volume and paces the stream itself (sync off).
+// Its buffer is what every EQ, balance and seek waits behind: wasapi2sink sizes it from
+// buffer-time only with patches/gst-plugins-bad-*-wasapi2-buffer-time.patch (500 ms without).
+#ifdef Q_OS_WIN
+static constexpr const char* kPlatformSink = "wasapi2sink";
+static constexpr gint64 kSinkBufferUs = 100000;
+#else
+static constexpr const char* kPlatformSink = "pulsesink";
+static constexpr gint64 kSinkBufferUs = 80000;
+#endif
+static constexpr gint64 kSinkLatencyUs = 20000;
+static constexpr const char* kOutputTag = "main";   // the platform sink's melo.output
+static std::string factoryOf(GstElement* e);
+static void tunePlatformSink(GstElement* e);
 
 AudioEngine::AudioEngine(PcmQueue& vizQueue, QObject* parent)
     : QObject(parent), vizQueue_(vizQueue) {
@@ -82,8 +100,8 @@ void AudioEngine::buildPipeline() {
     // and crossfade envelopes would be heard ~1s late (and the visualizer tap
     // would run ~1s ahead of the speakers). 40ms is plenty to decouple the tee.
     const bool fakeSink = qEnvironmentVariableIsSet("MELO_FAKE_SINK");   // headless tests
-    // Master volume is applied at the sink (PulseAudio stream volume), which
-    // affects what is playing now with no buffer latency; the viz branch has
+    // Master volume is applied at the sink (PulseAudio's or WASAPI's stream volume),
+    // which affects what is playing now with no buffer latency; the viz branch has
     // its own volume element so the visualizer still scales. A small sink
     // buffer keeps the EQ responsive. Balance sits after the EQ, upstream of
     // the tee and under master volume. audiopanorama (gst-plugins-good) is
@@ -114,7 +132,7 @@ void AudioEngine::buildPipeline() {
     // Can this sink open the device? gst_parse_launch succeeds whenever the
     // plugin is installed, and pulsesink reaches the server only at READY; on
     // an ALSA-only box every track would bus-error and auto-advance would stop
-    // after three. So pulsesink is taken to READY once, here, while the
+    // after three. So the platform sink is taken to READY once, here, while the
     // autoaudiosink fallback can still be chosen.
     const auto sinkOpens = [](const char* factory) {
         GstElement* e = gst_element_factory_make(factory, nullptr);
@@ -124,9 +142,9 @@ void AudioEngine::buildPipeline() {
         gst_object_unref(e);
         return ok;
     };
-    const bool pulseUsable = fakeSink || sinkOpens("pulsesink");
-    if (!fakeSink && !pulseUsable)
-        std::fprintf(stderr, "[%9.1f] [audio] pulsesink will not open a device — falling back to autoaudiosink\n", meloLogMs());
+    const bool platformUsable = fakeSink || sinkOpens(kPlatformSink);
+    if (!fakeSink && !platformUsable)
+        std::fprintf(stderr, "[%9.1f] [audio] %s will not open a device — falling back to autoaudiosink\n", meloLogMs(), kPlatformSink);
 
     // Tests: MELO_FAKE_SINK_CAPS pins the fake device to one format, as a WASAPI mix
     // format does; MELO_FAKE_SINK_FAILS makes it refuse to start.
@@ -135,16 +153,17 @@ void AudioEngine::buildPipeline() {
         ? QStringLiteral("volume name=fbvol ! fakesink name=fsink sync=true")
         : QStringLiteral("volume name=fbvol ! audioconvert ! capsfilter caps=\"%1\" ! fakesink name=fsink sync=true").arg(fakeCaps);
     if (qEnvironmentVariableIsSet("MELO_FAKE_SINK_FAILS")) fakeSinkDesc += QStringLiteral(" state-error=ready-to-paused");
-    pipeline_ = (fakeSink || pulseUsable)
+    pipeline_ = (fakeSink || platformUsable)
         ? build(fakeSink ? fakeSinkDesc
-                         : QStringLiteral("pulsesink name=asink sync=false buffer-time=80000 latency-time=20000"))
+                         : QStringLiteral("%1 name=asink sync=false buffer-time=%2 latency-time=%3")
+                               .arg(QLatin1String(kPlatformSink)).arg(kSinkBufferUs).arg(kSinkLatencyUs))
         : nullptr;
     // Fallback keeps a volume element in the audio branch (buffered but correct).
     // A WASAPI shared-mode device takes only its mix format (Sonar: 8 ch, 96 kHz);
     // the convert after the volume reaches formats volume lacks, such as S24_32LE.
     if (!pipeline_ && !fakeSink)
         pipeline_ = build("volume name=fbvol ! audioconvert ! autoaudiosink name=autosink");
-    defaultSink_ = fakeSink ? DefaultSink::Fake : pulseUsable ? DefaultSink::Pulse : DefaultSink::Auto;
+    defaultSink_ = fakeSink ? DefaultSink::Fake : platformUsable ? DefaultSink::Platform : DefaultSink::Auto;
     if (!pipeline_) {
         std::fprintf(stderr, "[%9.1f] [audio] pipeline build failed: %s\n", meloLogMs(), err ? err->message : "?");
         return;
@@ -183,6 +202,11 @@ void AudioEngine::buildPipeline() {
     // volume element ALSO implements GstStreamVolume and an interface lookup
     // can return it (volume then never reaches the sink; full blast).
     sinkVol_ = gst_bin_get_by_name(GST_BIN(pipeline_), "asink");
+    if (sinkVol_) tunePlatformSink(sinkVol_);
+#ifdef MELO_PIPEWIRE_VOLUME
+    if (sinkVol_ && factoryOf(sinkVol_) == "pulsesink" && !pwVolume_)
+        pwVolume_ = new PipeWireVolume(kOutputTag, this);
+#endif
     if (!sinkVol_) sinkVol_ = gst_bin_get_by_name(GST_BIN(pipeline_), "fbvol");
     connectVolumeNotify();
     std::fprintf(stderr, "[%9.1f] [audio] volume applies at: %s\n", meloLogMs(),
@@ -297,6 +321,18 @@ static std::string factoryOf(GstElement* e) {
     return f ? gst_plugin_feature_get_name(GST_PLUGIN_FEATURE(f)) : (e ? GST_OBJECT_NAME(e) : "none");
 }
 
+// Any copy of the platform sink buffers as the one built with the pipeline; on PipeWire
+// the tag finds its stream for PipeWireVolume.
+static void tunePlatformSink(GstElement* e) {
+    if (factoryOf(e) != kPlatformSink) return;
+    g_object_set(e, "sync", FALSE, "buffer-time", kSinkBufferUs, "latency-time", kSinkLatencyUs, nullptr);
+#ifdef MELO_PIPEWIRE_VOLUME
+    GstStructure* props = gst_structure_new("props", PipeWireVolume::kTagKey, G_TYPE_STRING, kOutputTag, nullptr);
+    g_object_set(e, "stream-properties", props, nullptr);
+    gst_structure_free(props);
+#endif
+}
+
 // Once per device and format: which sink plays and what it takes.
 void AudioEngine::logSink() {
     GstElement* real = realSink(audibleSink_);
@@ -355,6 +391,7 @@ void AudioEngine::swapSink() {
             continue;
         }
         gst_element_set_state(e, GST_STATE_NULL);
+        tunePlatformSink(e);
         next = GST_ELEMENT(gst_object_ref_sink(e));
         break;
     }
@@ -408,8 +445,9 @@ GstElement* AudioEngine::makeDefaultSink() const {
         e = gst_element_factory_make("fakesink", nullptr);
         if (e) g_object_set(e, "sync", TRUE, nullptr);
         break;
-    case DefaultSink::Pulse:
-        e = gst_element_factory_make("pulsesink", nullptr);
+    case DefaultSink::Platform:
+        e = gst_element_factory_make(kPlatformSink, nullptr);
+        tunePlatformSink(e);
         break;
     case DefaultSink::Auto:
         e = gst_element_factory_make("autoaudiosink", nullptr);
@@ -448,8 +486,7 @@ bool AudioEngine::useOutput(GstElement* sink) {
         next = GST_ELEMENT(gst_object_ref_sink(d));
     }
     // the same buffering as the sink built with the pipeline
-    if (factoryOf(next) == "pulsesink")
-        g_object_set(next, "sync", FALSE, "buffer-time", gint64(80000), "latency-time", gint64(20000), nullptr);
+    tunePlatformSink(next);
     // a chosen device that goes away mid-track is replaced by the system default, not an error
     if (sink && hasProperty(next, "continue-on-error")) g_object_set(next, "continue-on-error", TRUE, nullptr);
     const std::string factory = factoryOf(next);
@@ -1323,13 +1360,20 @@ void AudioEngine::setMasterVolume(double v) {
     // GStreamer's "volume" is linear gain. Cubing makes melo's percentage match
     // KDE's mixer and spreads usable levels across the slider's travel.
     const double gain = vol * vol * vol;
+    const double was = masterGain_;
     masterGain_ = gain;
     const qint64 now = qint64(meloLogMs());
     sentGains_.erase(std::remove_if(sentGains_.begin(), sentGains_.end(),
                                     [now](const auto& s) { return now - s.second > 2000; }), sentGains_.end());
     sentGains_.emplace_back(gain, now);
-    if (sinkVol_)   // pulsesink: server-side, instant; fbvol: element fallback
-        g_object_set(sinkVol_, "volume", gain, nullptr);
+    // a fade down keeps the old level on the stream until it has played: its echo is melo's too
+    sentGains_.emplace_back(was, now);
+    // the platform sink's stream volume: instant (faded on PipeWire); fbvol: element fallback
+#ifdef MELO_PIPEWIRE_VOLUME
+    if (pwVolume_ && sinkVol_ && sinkVol_ == audibleReal_ && pwVolume_->set(gain)) {}
+    else
+#endif
+    if (sinkVol_) g_object_set(sinkVol_, "volume", gain, nullptr);
     if (vizVol_) g_object_set(vizVol_, "volume", gain, nullptr);
 }
 

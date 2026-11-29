@@ -144,7 +144,7 @@ $top = @(Get-ChildItem $Out -Force | ForEach-Object Name | Sort-Object)
 if (($top -join ',') -ne 'app,melo.exe') { throw "dist\ must hold only melo.exe and app\, found: $($top -join ', ')" }
 foreach ($f in 'melo.dll', 'node.exe', 'ffmpeg.exe', 'fpcalc.exe', 'gst-plugin-scanner.exe', 'vcruntime140.dll',
                'sidecar\melo-sidecar.mjs', 'melo-qml\Main.qml',
-               'gst-plugins\gstwasapi2.dll', 'node-LICENSE', 'LICENSE', 'THIRD-PARTY.md') {
+               'gst-plugins\gstwasapi2.dll', 'gst-plugins\gstvideoparsersbad.dll', 'node-LICENSE', 'LICENSE', 'THIRD-PARTY.md') {
   if (-not (Test-Path "$App\$f")) { throw "dist\app is missing $f" }
 }
 # the qsb shaders are build outputs written into src\qml\components, so a

@@ -49,12 +49,14 @@ Surface {
     // width. Measured after the row's layout: a width bound to its own x loops the row
     property real fillTo: -1
     property real fillStretch: 0
+    // all of what is left, however wide, not a box's worth (a chip row: no empty cell after it)
+    property bool fillAll: false
     // its width before the fill: a squeezed strip's fitted width, else its own
     property real fitW: implicitWidth
     function fillFit() {
         // only a box's worth: a remainder past its own width stays the row's empty band
         const left = fillTo >= 0 ? Math.max(0, Math.round(fillTo - (x + fitW))) : 0
-        const want = left < fitW ? left : 0
+        const want = fillAll || left < fitW ? left : 0
         if (want !== fillStretch) fillStretch = want
     }
     onFillToChanged: Qt.callLater(fillFit)

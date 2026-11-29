@@ -1220,8 +1220,7 @@ private slots:
     }
 
     // A colour set at a reach shows on the thing picked: Brutalissimo's account name has its own
-    // title-bar ink, which gives way under "everywhere" and "in the title bar", in one undo step;
-    // a scope off the picked chain keeps its own
+    // title-bar ink; default writes leave it, cover writes change it, one undo step
     void aReachCoversThePickedThingsScopes() {
         if (!shippedTheme("brutalissimo")) QSKIP("not in this tree");
         QTemporaryDir dir;
@@ -1233,21 +1232,44 @@ private slots:
         store.setActive("brutalissimo");
         const QStringList chain{"title.account", "title", "window"};
         const QString kind = "Ink.Dim.OnTitle";
-        const QString was = store.nodeValue(kind, "title.account", "", chain)["colour"].toString();
-        QCOMPARE(store.nodeValue(kind, "title.account", "", chain)["from"].toString(), QStringLiteral("textOnTitle@title.account"));
-        store.setNodeColour(kind, "", "", "#ffffff", chain);
+        // the shipped account name follows the title bar's text: nothing to ask about, an everywhere write reaches it
+        QVERIFY(store.ownInside(kind, "", "", chain).isEmpty());
+        store.setNodeColour(kind, "", "", "#123456", chain, 0, false);
+        QCOMPARE(store.nodeValue(kind, "title.account", "", chain)["colour"].toString(), QStringLiteral("#123456"));
+        store.undo();
+        // given a colour of its own, the account is asked about
+        store.setNodeColour(kind, "title.account", "", "#00ff00", chain);
+        const QString was = QStringLiteral("#00ff00");
+        QCOMPARE(store.nodeValue(kind, "title.account", "", chain)["colour"].toString(), was);
+        // ownInside lists title.account for everywhere and for title, nothing for title.account
+        const QVariantList ownEverywhere = store.ownInside(kind, "", "", chain);
+        QCOMPARE(ownEverywhere.size(), 1);
+        QCOMPARE(ownEverywhere[0].toMap()["scope"].toString(), QStringLiteral("title.account"));
+        const QVariantList ownTitle = store.ownInside(kind, "title", "", chain);
+        QCOMPARE(ownTitle.size(), 1);
+        QCOMPARE(ownTitle[0].toMap()["scope"].toString(), QStringLiteral("title.account"));
+        const QVariantList ownAccount = store.ownInside(kind, "title.account", "", chain);
+        QCOMPARE(ownAccount.size(), 0);
+        // default write leaves the account's own colour
+        store.setNodeColour(kind, "", "", "#ffffff", chain, 0, false);
+        QCOMPARE(store.nodeValue(kind, "title.account", "", chain)["colour"].toString(), was);
+        QCOMPARE(store.nodeValue(kind, "", "", chain)["colour"].toString(), QStringLiteral("#ffffff"));
+        store.undo();
+        // cover write changes it, one undo step
+        store.setNodeColour(kind, "", "", "#ffffff", chain, 0, true);
         QCOMPARE(store.nodeValue(kind, "title.account", "", chain)["colour"].toString(), QStringLiteral("#ffffff"));
         QCOMPARE(store.nodeValue(kind, "", "", chain)["colour"].toString(), QStringLiteral("#ffffff"));
         store.undo();
         QCOMPARE(store.nodeValue(kind, "title.account", "", chain)["colour"].toString(), was);
-        // in the title bar: the account inside it gives way too
-        store.setNodeColour(kind, "title", "", "#ff0000", chain);
+        // in the title bar: cover changes the account inside it
+        store.setNodeColour(kind, "title", "", "#ff0000", chain, 0, true);
         QCOMPARE(store.nodeValue(kind, "title.account", "", chain)["colour"].toString(), QStringLiteral("#ff0000"));
         store.undo();
         // the account alone: nothing outside it moves
         const QString title = store.nodeValue(kind, "", "", chain)["colour"].toString();
-        store.setNodeColour(kind, "title.account", "", "#00ff00", chain);
+        store.setNodeColour(kind, "title.account", "", "#0000ff", chain);
         QCOMPARE(store.nodeValue(kind, "", "", chain)["colour"].toString(), title);
+        store.undo();
         store.undo();
         QVERIFY(!store.dirty());
     }

@@ -35,7 +35,8 @@ HostedView {
 
     // YTM section cards share the rec-grid tile geometry (same column
     // math, same reserve, same scaled text block) — they ARE tiles
-    readonly property int ytAvailW: width - GridUi.padX
+    // the scrollbar's column off, as the rec grid's: without it a row was a column short
+    readonly property int ytAvailW: (ruled ? width : width - GridUi.padX) - Theme.mainScrollGutter
     readonly property int ytCols: GridUi.colsFor(ytAvailW, GridUi.growth)
     readonly property real ytCellW: GridUi.cellWFor(ytAvailW, GridUi.growth)
 
@@ -618,24 +619,6 @@ HostedView {
     // headerGrid: the title and the tool row are rows of the window's grid, their cells
     // butting the frame and sharing one rule with the tabs above and each other
     readonly property bool ruled: Theme.headerGrid
-    // ruled: the chips that fit the bar whole, then the next elided into what is left (dropped under
-    // ctl(40) of words), none past the layout keys. Read from natural widths, so nothing it sets feeds back
-    readonly property var chipFit: {
-        const n = chipRep.count
-        if (!ruled) return { shown: n, cut: -1, cutW: 0 }
-        const room = chipBar.width
-        let x = 0
-        for (let i = 0; i < n; ++i) {
-            const t = chipRep.itemAt(i) as SelectTab
-            if (!t) return { shown: n, cut: -1, cutW: 0 }
-            const m = chipModel.get(i), w = m.placeholder ? m.phW : t.implicitWidth
-            if (x + w <= room + 0.5) { x += w + chipRow.spacing; continue }
-            const rest = Math.floor(room - x)
-            return !m.placeholder && rest - t.padL - t.padR >= Theme.ctl(40)
-                ? { shown: i + 1, cut: i, cutW: rest } : { shown: i, cut: -1, cutW: 0 }
-        }
-        return { shown: n, cut: -1, cutW: 0 }
-    }
     // the tool row's air over the first thing it draws: faced chips' edge, else the refresh word's ink
     readonly property real toolbarAir: chipBar.visible && Theme.chips !== "underline" && Theme.chips !== "bracket"
         ? (toolbar.height - chipBar.height) / 2
@@ -750,7 +733,6 @@ HostedView {
                 readonly property string themeLabel: "Chips"
                 spacing: Theme.chipStrip(Theme.gap(6))
                 Repeater {
-                    id: chipRep
                     model: chipModel
                     SelectTab {
                         id: chipItem
@@ -767,12 +749,11 @@ HostedView {
                         hover: chMa.containsMouse; pressed: chMa.pressed
                         blank: placeholder
                         fontSize: 11
-                        // the last runs to the bar's end in the grid, so the row ends at the layout keys
-                        fillTo: view.ruled && index === view.chipFit.shown - 1 ? chipBar.width - chipRow.x : -1
-                        visible: index < view.chipFit.shown
-                        readonly property bool cut: index === view.chipFit.cut
-                        textRoom: cut ? view.chipFit.cutW - padL - padR : -1
-                        width: (cut ? view.chipFit.cutW : placeholder ? phW : implicitWidth) + fillStretch
+                        // the last runs to the bar's end in the grid, so a row shorter than the bar
+                        // ends at the layout keys with no empty cell; a longer row scrolls
+                        fillTo: view.ruled && index === chipModel.count - 1 ? chipBar.width - chipRow.x : -1
+                        fillAll: true
+                        width: (placeholder ? phW : implicitWidth) + fillStretch
                         Behavior on width { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
                         height: chipBar.height
                         textOpacity: placeholder ? 0 : 1
@@ -1067,7 +1048,7 @@ HostedView {
     }
     // in the grid: the scrollbar's column ruled off from the rows
     Rectangle {
-        visible: view.ruled && (recList.visible || recGrid.visible)
+        visible: view.ruled && (recList.visible || recGrid.visible || ytmFlick.visible)
         x: parent.width - Theme.mainScrollGutter - view.rule
         y: toolbarBox.y + toolbarBox.height - view.rule
         width: view.rule; height: Math.max(0, parent.height - y)
@@ -1205,8 +1186,11 @@ HostedView {
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.bottom: parent.bottom
-        anchors.bottomMargin: GridUi.padBottom
-        anchors.leftMargin: GridUi.padLeft; anchors.rightMargin: GridUi.padRight
+        // in the grid, as the rec grid: the bands' top rule is the tool row's, their left the frame's
+        anchors.topMargin: view.ruled ? -view.rule : 0
+        anchors.bottomMargin: view.ruled ? 0 : GridUi.padBottom
+        anchors.leftMargin: view.ruled ? -view.rule : GridUi.padLeft
+        anchors.rightMargin: view.ruled ? 0 : GridUi.padRight
         visible: view.ytMusic
         contentHeight: ytmCol.implicitHeight + 20
         onContentYChanged: view.ytmMaybeMore()
@@ -1214,8 +1198,9 @@ HostedView {
 
         Column {
             id: ytmCol
-            width: parent.width - Theme.mainScrollGutter
-            spacing: Theme.gap(8)
+            width: view.ruled ? view.ytAvailW + view.rule : parent.width - Theme.mainScrollGutter
+            // in the grid the bands and the cards share their rules
+            spacing: view.ruled ? -view.rule : Theme.gap(8)
 
             Repeater {
                 model: view.sections
@@ -1229,12 +1214,46 @@ HostedView {
                     // podcast episodes are wide rows, as YouTube Music's Podcasts shelves are
                     readonly property bool episodeShelf: !secPh && modelData.items.length > 0
                                                          && modelData.items.every((i) => i.kind === "episode")
-                    width: view.layout === "grid" ? ytmCol.width : GridUi.listW(ytmCol.width)
-                    x: Math.round((ytmCol.width - width) / 2)
-                    spacing: Theme.gap(6)
+                    // in the grid every layout runs frame to frame, as Library's list
+                    width: view.layout === "grid" || view.ruled ? ytmCol.width : GridUi.listW(ytmCol.width)
+                    x: view.ruled ? 0 : Math.round((ytmCol.width - width) / 2)
+                    spacing: view.ruled ? -view.rule : Theme.gap(6)
 
+                    // in the grid: a band ruled above and below, as Library's sections, the
+                    // strapline before the title
+                    Item {
+                        visible: view.ruled
+                        width: parent.width
+                        height: visible ? Math.max(26, Math.round(bandTitle.implicitHeight) + 12) : 0
+                        Rectangle { width: parent.width; height: view.rule
+                                    color: Theme.roleColour(Theme.scoped("border", view)) }
+                        Rectangle { y: parent.height - view.rule; width: parent.width; height: view.rule
+                                    color: Theme.roleColour(Theme.scoped("border", view)) }
+                        Row {
+                            anchors.verticalCenter: parent.verticalCenter
+                            anchors.verticalCenterOffset: view.rule / 2
+                            x: view.rule + Theme.inset("pageHeader", "left")
+                            width: parent.width - x - Theme.inset("pageHeader", "right")
+                            spacing: Theme.gap(6)
+                            InkText { id: bandStrap; visible: !secCol.secPh && text !== ""
+                                      anchors.baseline: bandTitle.baseline
+                                      text: view.ruled ? secCol.modelData.strapline || "" : ""; ink: "textFaint"
+                                      font { pixelSize: Theme.fs(11); weight: Theme.weightBold
+                                             family: Theme.fontFamily; letterSpacing: 0.5; capitalization: Theme.labelCaps } }
+                            // the shelf's title at its own size, as off the grid
+                            SkeletonText { id: bandTitle
+                                           width: Math.min(implicitWidth, parent.width - (bandStrap.visible ? bandStrap.width + parent.spacing : 0))
+                                           text: secCol.secPh || !view.ruled ? "" : secCol.modelData.title
+                                           ink: "text"; loading: secCol.secPh && view.ruled
+                                           placeholderWidth: 180; barHeight: 15
+                                           step: Theme.typeOn ? "shelfTitle@15" : ""
+                                           font { pixelSize: Theme.fs(15, "shelfTitle"); weight: Theme.fw(Theme.weightBold, "shelfTitle@15")
+                                                  family: Theme.fontFamily; capitalization: Theme.labelCaps } }
+                        }
+                    }
                     // the header's strapline sits over the title, as YouTube Music's does
                     Column {
+                        visible: !view.ruled
                         width: parent.width
                         spacing: Theme.gap(1)
                         InkText { font.capitalization: Theme.contentCaps; objectName: "shelfStrapline"
@@ -1392,7 +1411,9 @@ HostedView {
                                 readonly property bool ph: modelData.placeholder === true
                                 readonly property string themeElement: "card"
                                 readonly property string themeScope: "card"
-                                width: view.ytCellW - (Theme.cardGap < 0 ? 8 : Math.max(0, Theme.cardSpace(0)))
+                                // in the grid: the columns fill to the scrollbar's rule, sharing theirs, as Library's cards
+                                width: view.ruled && view.layout === "grid" ? view.ytAvailW / view.ytCols + view.rule
+                                     : view.ytCellW - (Theme.cardGap < 0 ? 8 : Math.max(0, Theme.cardSpace(0)))
                                 height: GridUi.cellHFor(width + 8)
                                 radius: (Theme.radii.card < 0 ? height / 2 : Theme.radii.card)
                                 readonly property bool sel: modelData.kind === "song" && view.isPlaying(modelData.videoId)

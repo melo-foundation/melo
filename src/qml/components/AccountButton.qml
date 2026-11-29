@@ -2,6 +2,7 @@ import QtQuick
 import Qt5Compat.GraphicalEffects
 import ".."
 import "accounts.js" as Accounts
+import "../style/glyphsets.js" as GlyphSets
 
 // The identity melo speaks as, in the title bar, switchable there. Every
 // installed browser, every guest cookie profile, and no account; a signed-in
@@ -99,11 +100,15 @@ Item {
             // centred on the row it sits in, unrounded: rounding the button and the row put it a px high
             y: (acct.parent ? acct.parent.height / 2 - acct.y : acct.height / 2) - row.y - height / 2
             visible: !Theme.glyphIsText("chevron")
-            width: visible ? Theme.ctl(8) : 0
-            size: Theme.glyph(8)
+            // in a glyph set's line (heavy, solid): the name's cap height, in the title glyphs' stroke
+            readonly property bool setLine: Theme.glyphStyleOf.chevron !== undefined && Theme.glyphStyleOf.chevron !== "line"
+            readonly property real cellH: acct.parent ? acct.parent.height : acct.height
+            width: visible ? (setLine ? size * 0.75 : Theme.ctl(8)) : 0
+            size: setLine ? Math.round(Theme.capFace(Theme.fontFamily, nameText.font.weight).cap * nameText.font.pixelSize / 0.75) : Theme.glyph(8)
+            strokePx: setLine ? GlyphSets.heavySw * Theme.cellGlyph("search", cellH, 13) / 24 : 0
             name: "chevron"
             ink: "textOnTitle"
-            opacity: acctMa.containsMouse ? 1 : 0.8
+            opacity: setLine || acctMa.containsMouse ? 1 : 0.8
         }
         // a theme drawing its glyphs as characters: its forward mark in the name's own type
         InkText {

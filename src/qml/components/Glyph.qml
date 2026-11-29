@@ -14,6 +14,9 @@ Item {
     property color color: "#aaaaaa"
     property real size: 14
     property real strokeWidth: 2
+    // a stroke this many px wide whatever the size, over the glyph's own: a small glyph beside
+    // larger ones in the same heavy line
+    property real strokePx: 0
     property var glyphs: ({})
     width: size; height: size
     readonly property var spec: glyphs[name] ?? { fill: false, paths: [] }
@@ -29,7 +32,7 @@ Item {
     readonly property color fillC: spec.fill ? color : "transparent"
     readonly property color strokeC: spec.fill ? "transparent" : color
     readonly property real vb: spec.vb ?? 24
-    readonly property real swRaw: spec.sw ?? strokeWidth
+    readonly property real swRaw: strokePx > 0 && size > 0 ? strokePx * vb / size : spec.sw ?? strokeWidth
     // `fit` scales each glyph so its ink (measured per glyph, in its own units) is the
     // same fraction of the box; unfitted, an eq draws 71% wider than a play at the
     // same `size` and rows move when their icons change. `inkFill` is the one

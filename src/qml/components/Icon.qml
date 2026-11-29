@@ -29,6 +29,7 @@ Item {
     }
     property real size: Theme.glyph(14)
     property real strokeWidth: 2    // stroke glyphs only
+    property real strokePx: 0       // Glyph.strokePx
     // the characters to draw when the theme draws this glyph as characters; "" its own
     property string textAs: ""
 
@@ -44,7 +45,7 @@ Item {
     Glyph {
         anchors.fill: parent
         visible: !root.twin
-        name: root.name; color: root.color; size: root.size; strokeWidth: root.strokeWidth; textAs: root.textAs
+        name: root.name; color: root.color; size: root.size; strokeWidth: root.strokeWidth; strokePx: root.strokePx; textAs: root.textAs
         glyphs: root.glyphs
     }
     // The twin for a fill or contrast ink: the glyph rendered white into a layer
@@ -64,7 +65,7 @@ Item {
                     layer.enabled: true; layer.smooth: true
                     Glyph {
                         anchors.fill: parent
-                        name: root.name; color: "#ffffff"; size: root.size; strokeWidth: root.strokeWidth; textAs: root.textAs
+                        name: root.name; color: "#ffffff"; size: root.size; strokeWidth: root.strokeWidth; strokePx: root.strokePx; textAs: root.textAs
                         glyphs: root.glyphs
                     }
                 }
@@ -116,7 +117,7 @@ Item {
     }
     Component {
         id: glyphShape
-        Glyph { name: root.name; size: root.size; strokeWidth: root.strokeWidth; glyphs: root.glyphs
+        Glyph { name: root.name; size: root.size; strokeWidth: root.strokeWidth; strokePx: root.strokePx; glyphs: root.glyphs
                 color: parent.tint }
     }
 }

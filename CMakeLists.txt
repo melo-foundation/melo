@@ -121,6 +121,19 @@ if(UNIX AND NOT APPLE)
         gstreamer-1.0 gstreamer-app-1.0 gstreamer-audio-1.0 gstreamer-video-1.0)
     set(MELO_GST_LIB PkgConfig::GST)
 
+    # Volume changes fade on PipeWire (src/audio/PipeWireVolume.h): its headers at build
+    # time, libpipewire loaded at run time, so a system without it plays as before
+    pkg_check_modules(PIPEWIRE libpipewire-0.3)
+    if(PIPEWIRE_FOUND)
+        add_library(melo_pwvolume STATIC src/audio/PipeWireVolume.cpp src/audio/PipeWireVolume.h)
+        set_target_properties(melo_pwvolume PROPERTIES AUTOMOC ON POSITION_INDEPENDENT_CODE ON)
+        target_include_directories(melo_pwvolume PUBLIC ${PIPEWIRE_INCLUDE_DIRS})
+        target_compile_definitions(melo_pwvolume PUBLIC MELO_PIPEWIRE_VOLUME)
+        target_link_libraries(melo_pwvolume PUBLIC Qt6::Core ${CMAKE_DL_LIBS})
+        list(APPEND MELO_GST_LIB melo_pwvolume)
+    endif()
+    message(STATUS "melo: PipeWire volume fades ${PIPEWIRE_FOUND}")
+
     # Blur spoken natively (protocols/, src/core/WaylandBlur.h): ext-background-
     # effect-v1, and KWin's blur/contrast for KWin 6.6 and older. Needs the
     # QtGui private headers; falls back to KF6 WindowSystem without them.
