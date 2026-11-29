@@ -1017,38 +1017,6 @@ void ThemeStore::setNodeTintLayers(const QString& selector, const QString& scope
     EditStep step(this);
     writeOverrides(set, unset);
 }
-// an ink and the faces it is read on; an ink not named here is not counted
-static QStringList facesUnder(const QString& ink) {
-    static const QHash<QString, QStringList> m{
-        {"text", {"window", "card"}}, {"textSoft", {"window", "card"}}, {"textDim", {"window", "card"}},
-        {"textFaint", {"window", "card"}}, {"link", {"window"}}, {"lyricCurrent", {"window"}}, {"lyricRest", {"window"}},
-        {"control", {"player"}}, {"controlHover", {"player"}},
-        {"textOnButton", {"button"}}, {"textDimOnButton", {"button"}}, {"textOnSelected", {"selected"}},
-        {"textDimOnSelected", {"selected"}}, {"textOnAccent", {"accent"}}, {"textOnTitle", {"title"}},
-        {"textOnPrimary", {"primaryFace"}}, {"textOnHover", {"hover"}}, {"textOnActive", {"buttonActive"}},
-        {"titleGlyph", {"title"}}, {"checkMark", {"checkBoxOn"}}, {"badgeInk", {"badge"}}, {"close", {"closeFace"}},
-        {"markInk", {"mark"}}};
-    return m.value(ink);
-}
-double ThemeStore::tintContrast(const QString& id) const {
-    countPlaces();
-    const QVariantMap pal = palette();
-    const auto colourOf = [&](const QString& role) {
-        return ThemeFormat::parseHex(ThemeFormat::firstColour(QJsonValue::fromVariant(pal.value(role))));
-    };
-    double low = 0;
-    for (const QString& role : places_.value(id).second) {
-        const ThemeFormat::Rgb fg = colourOf(role);
-        if (!fg.ok) continue;
-        for (const QString& f : facesUnder(role)) {
-            const ThemeFormat::Rgb bg = colourOf(f);
-            if (!bg.ok) continue;
-            const double r = ThemeFormat::contrastRatio(fg, bg);
-            if (low == 0 || r < low) low = r;
-        }
-    }
-    return low;
-}
 // All colours: the tints with the shift entry set to (l, c, h), first; none drops it
 static QJsonArray withAllShift(QJsonArray list, double l, double c, double h, const QString& mode) {
     for (int i = list.size() - 1; i >= 0; --i)

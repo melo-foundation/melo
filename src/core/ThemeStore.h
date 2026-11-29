@@ -405,9 +405,8 @@ public:
     // slot `slot` of a place draws its tint's layers (on) or its own entry (off)
     // coverInside: also change places inside the reach with their own entry
     Q_INVOKABLE void setNodeTintLayers(const QString& selector, const QString& scope, const QString& part,
-                                       int slot, bool on, const QStringList& chain = {});
-    // the lowest contrast of the tint's ink places against the faces they sit on; 0 for none
-    Q_INVOKABLE double tintContrast(const QString& id) const;
+                                       int slot, bool on, const QStringList& chain = {},
+                                       bool coverInside = false);
     // All colours: lightness, chroma ×, hue ° over every colour slot; preview writes nothing
     QVariantMap allShift() const;
     Q_INVOKABLE void setAllShift(double l, double c, double h, const QString& mode = {});

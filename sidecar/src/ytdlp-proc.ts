@@ -96,7 +96,7 @@ export function removeTempDir(dir: string): boolean {
 
 const LOADER = "ld-linux-x86-64.so.2";
 // glibc's own libraries and the zlib yt-dlp_linux's bootloader links: all it
-// takes from a host (scripts/anylinux/ytdlp-needs.sh)
+// takes from a host
 const LIBC_FILES = [LOADER, "libc.so.6", "libm.so.6", "libdl.so.2", "libpthread.so.0", "librt.so.1", "libutil.so.1",
   "libresolv.so.2", "libanl.so.1", "libnss_dns.so.2", "libnss_files.so.2", "libmvec.so.1", "libz.so.1"];
 
@@ -138,7 +138,7 @@ export function hostGlibc(read: (path: string) => Buffer | null = readOrNull,
   return null;
 }
 
-/** yt-dlp_linux asks for GLIBC_2.17 (scripts/anylinux/ytdlp-glibc.sh). A libc that
+/** yt-dlp_linux asks for GLIBC_2.17. A libc that
  *  cannot be read runs it as the host's. */
 export function hostNeedsLibc(musl: () => boolean = hostIsMusl,
                               glibc: () => [number, number] | null = hostGlibc): boolean {

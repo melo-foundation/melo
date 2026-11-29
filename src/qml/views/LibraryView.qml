@@ -473,7 +473,7 @@ HostedView {
             id: libHeadCol
             width: parent.width
             spacing: view.ruled ? 0 : Theme.pageHeaderAir
-            // pageTitle: the page's name in a box, the count beside it, Play All at its end
+            // pageTitle: the page's name in a box, Play All at its end
             PageTitleBox {
                 id: libTitle
                 readonly property string themeScope: "library.pageTitle"
@@ -481,8 +481,6 @@ HostedView {
                 visible: Theme.pageTitle
                 width: parent.width
                 text: qsTr("Library")
-                count: Library.downloadedCount + "/" + Library.totalCount + " downloaded"
-                countScope: "library.downloaded"
                 PushButton {
                     id: playAllBig
                     readonly property string themeScope: "library.playAll"
@@ -506,7 +504,7 @@ HostedView {
                     }
                 }
             }
-            // title row: Library · n/m downloaded · Play All; each row its tallest control
+            // title row: Library · Play All; each row its tallest control
             Item {
                 visible: !Theme.pageTitle
                 width: parent.width
@@ -522,14 +520,6 @@ HostedView {
                            readonly property string themeScope: "library.heading"
                            readonly property string themeLabel: "Library heading"
                            step: Theme.typeOn ? "heading@16" : ""; font { pixelSize: Theme.fs(16, "heading"); weight: Theme.fw(Theme.weightBold, "heading@16"); family: Theme.fontFamily } }
-                    InkText {
-                        readonly property string themeScope: "library.downloaded"
-                        readonly property string themeLabel: "Downloaded count"
-                        anchors.baseline: parent.children[0].baseline
-                        text: Library.downloadedCount + "/" + Library.totalCount + " downloaded"
-                        ink: "textFaint"
-                        font { pixelSize: Theme.fs(11); family: Theme.fontFamily }
-                    }
                 }
                 PushButton {
                     id: playAllBtn

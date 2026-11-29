@@ -186,8 +186,8 @@ export function migrateLibrary(): { ok: boolean; tracks?: number; playlists?: nu
   const data = unique(library);
   let made: LibraryDb | null = null;
   try {
-    // test switch: MELO_LIBRARY_MIGRATE_FAIL=1 fails the first attempt, so the error and Retry can be checked
-    if (process.env.MELO_LIBRARY_MIGRATE_FAIL === "1" && !failedOnceForTest) {
+    // test switch, local builds only: MELO_LIBRARY_MIGRATE_FAIL=1 fails the first attempt
+    if (MELO_DEV_SWITCHES && process.env.MELO_LIBRARY_MIGRATE_FAIL === "1" && !failedOnceForTest) {
       failedOnceForTest = true;
       throw new Error("forced by MELO_LIBRARY_MIGRATE_FAIL");
     }

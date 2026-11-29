@@ -1,6 +1,7 @@
 #pragma once
 #include <gst/gst.h>
 #include <gst/app/gstappsink.h>
+#include "OutputLead.h"
 #include "VideoFrameSource.h"
 #include <QObject>
 #include <QSet>
@@ -119,9 +120,10 @@ public:
     void dropFailedVideoDecks();
     double fadeProgress() const { return fadeTimer_.isActive() || fadeFrozen_ ? std::min(fadePos_, 1.0) : 0.0; }
     VideoView videoView() override;
-    // What is heard trails the mixer by the audio queue and the sink buffer:
-    // frames are picked that much earlier (120 ms on pulsesink).
+    // What is heard trails the deck's position by the measured output lead:
+    // frames are picked that much earlier (about 120 ms on pulsesink).
     double outputLatencySeconds() const;
+    OutputLead measureOutputLead();   // one reading, unsmoothed
     // Hidden ui key videoSyncMs; positive shows the picture later.
     void setVideoSyncMs(int ms) { videoSyncMs_ = ms; }
     double videoLeadSeconds() const { return outputLatencySeconds() + videoSyncMs_ / 1000.0; }
@@ -249,12 +251,15 @@ private:
     VideoDeck* videoOf(SourceDeck* audio, const std::unique_ptr<VideoDeck>& separate) const;
     bool videoPlanar_ = true;
     QStringList videoCodecs_;
-    struct OutputLead { double queue = 0, sink = 0; };   // seconds
-    OutputLead outputLeadParts() const;
-    void logOutputLeadOnce();
+    OutputLead estimatedOutputLead() const;   // before the sink has played anything
+    void sampleOutputLead();
+    void logOutputLead(const OutputLead& l, bool force);
+    void resolveAudibleReal();
+    LeadSmoother lead_;
+    std::atomic<int64_t> sinkInNs_{-1};   // the latest buffer into the sink: its start on the mixer's timeline
+    double leadLoggedMs_ = -1, leadLogged_ = -1;
     GstElement* audioQueue_  = nullptr;
     GstElement* audibleSink_ = nullptr;   // pulsesink, fakesink or autoaudiosink, or a bin of convert and sink
     GstElement* audibleReal_ = nullptr;   // the sink element in audibleSink_
     int videoSyncMs_ = 0;
-    bool outputLeadLogged_ = false;
 };

@@ -1,6 +1,7 @@
 #pragma once
 #include <gst/gst.h>
 #include <atomic>
+#include <cstdint>
 #include <functional>
 #include <memory>
 #include <mutex>
@@ -35,6 +36,9 @@ public:
     void syncState();
 
     double positionSeconds() const;   // -1 if unknown
+    // The latest buffer out of the deck: its start in stream time (-1 if none) and on the mixer's timeline (ns, -1)
+    double outputSeconds() const { return out_->stream.load(std::memory_order_relaxed); }
+    int64_t outputMixerNs() const { return out_->mixer.load(std::memory_order_relaxed); }
     double durationSeconds() const;   // -1 if unknown
     bool seekTo(double seconds);      // flushing seek on this deck only
     bool seekPending() const;         // a seek is waiting for its first buffer
@@ -103,6 +107,9 @@ private:
     // False when no seek was in flight.
     bool restoreAfterFailedSeek();
 
+    static GstPadProbeReturn outputProbe(GstPad* pad, GstPadProbeInfo* info, gpointer user);
+    struct OutTimes { std::atomic<double> stream{-1}; std::atomic<int64_t> mixer{-1}; };
+    std::shared_ptr<OutTimes> out_ = std::make_shared<OutTimes>();
     static GstPadProbeReturn audioProgressProbe(GstPad* pad, GstPadProbeInfo* info, gpointer user);
     static gboolean autoplugContinue(GstElement* bin, GstPad* pad, GstCaps* caps, gpointer user);
     static void deepElementAdded(GstBin* bin, GstBin* sub, GstElement* el, gpointer user);

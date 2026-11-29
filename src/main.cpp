@@ -996,10 +996,6 @@ int main(int argc, char** argv) {
     qml.rootContext()->setContextProperty("MELO_SMOKE_HOME", smoke && qEnvironmentVariableIsSet("MELO_SMOKE_HOME"));
     qml.rootContext()->setContextProperty("MELO_FOCUS_DEBUG",
         qEnvironmentVariableIsSet("MELO_FOCUS_DEBUG"));
-    // MELO_ARRANGE_DEBUG=1: trace the arranger's drag — press, threshold,
-    // begin, move, and every way it can end
-    qml.rootContext()->setContextProperty("MELO_ARRANGE_DEBUG",
-        qEnvironmentVariableIsSet("MELO_ARRANGE_DEBUG"));
     // MELO_BAR_DEBUG=1: every bar arrangement decision (document, width,
     // variant, crossfade)
     qml.rootContext()->setContextProperty("MELO_BAR_DEBUG",
@@ -1256,7 +1252,12 @@ int main(int argc, char** argv) {
     StallWatch stallWatch;   // "[stall]" lines once the window is up: what froze it, and for how long
 #endif
     // the first picture of the session must not wait for the hardware decoder's first open
-    if (!qEnvironmentVariableIsSet("MELO_LAZY_WARM")) QTimer::singleShot(2000, &engine, [&engine] {   // MELO_LAZY_WARM skips the warm-up
+#ifdef MELO_DEV_SWITCHES
+    const bool lazyWarm = qEnvironmentVariableIsSet("MELO_LAZY_WARM");   // skips the warm-up; local builds only
+#else
+    const bool lazyWarm = false;
+#endif
+    if (!lazyWarm) QTimer::singleShot(2000, &engine, [&engine] {
         std::vector<std::string> codecs;
         for (const QString& c : engine.videoCodecs()) codecs.push_back(c.toStdString());
         VideoDeck::warmDecoders(codecs);

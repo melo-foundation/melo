@@ -877,10 +877,6 @@ QJsonValue setPlaceLayers(const QJsonValue& entry, int index, bool on) {
         return QJsonObject{{"colour", c}, {"tint", r}};
     });
 }
-double contrastRatio(const Rgb& a, const Rgb& b) {
-    const double la = lumY(toLin(a.r), toLin(a.g), toLin(a.b)), lb = lumY(toLin(b.r), toLin(b.g), toLin(b.b));
-    return (std::max(la, lb) + 0.05) / (std::min(la, lb) + 0.05);
-}
 QJsonValue resolveRefs(const QJsonValue& e, const TintMap& tints) {
     return visitEntry(e, [&](const QJsonValue& c, const QJsonValue& g) -> QJsonValue {
         if (!g.isObject()) return QJsonValue(QJsonValue::Undefined);

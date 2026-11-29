@@ -2132,13 +2132,8 @@ MeloWindow {
                             spacing: Theme.gap(4)
                             visible: picker.single && picker.tintInfo !== null
                             readonly property var live: picker.tintInfo ? picker.tintById(picker.tintInfo.id) : null
-                            Row {
-                                spacing: Theme.gap(8)
-                                InkText { text: tintInfoCol.live ? tintInfoCol.live.name : ""; ink: "text"
-                                          font { pixelSize: Theme.fs(12); family: Theme.fontFamily; weight: Theme.weightMedium } }
-                                InkText { text: tintInfoCol.live ? tintInfoCol.live.places + " places" : ""; ink: "textDim"
-                                          font { pixelSize: Theme.fs(11); family: Theme.fontFamily } }
-                            }
+                            InkText { text: tintInfoCol.live ? tintInfoCol.live.name : ""; ink: "text"
+                                      font { pixelSize: Theme.fs(12); family: Theme.fontFamily; weight: Theme.weightMedium } }
                             TintShiftRows { width: parent.width; controlWidth: Theme.sp(110); menu: pickerMenu
                                             tint: Object.assign({}, tintInfoCol.live || ({}), picker.tintEdit.shift ? ({ shift: picker.tintEdit.shift }) : ({}))
                                             write: picker.tintModes ? (sh) => ThemeBackend.previewTintEdit(String(picker.tintInfo.id), picker.tintEditWith("shift", sh)) : null

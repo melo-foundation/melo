@@ -3693,7 +3693,7 @@ QtObject {
         shuffle: { fill: false, ink: 20.5, paths: ["M16 3H21V8", "M4 20L21 3", "M21 16V21H16",
                                         "M15 15L21 21", "M4 4L9 9"] },
         // repeat-one: repeat's loop drawn filled at its stroke weight, a corner badge with a knocked-out 1
-        // (Spotify's small repeat-one); scripts/gen-repeat-one.py prints it
+        // (Spotify's small repeat-one)
         repeat: { fill: false, ink: 24.0, paths: ["M18 1L21 4L18 7", "M3 12V8A4 4 0 0 1 7 4H21",
                                        "M6 23L3 20L6 17", "M21 12V16A4 4 0 0 1 17 20H3"] },
         repeatOne: { fill: true, ink: 24.75, paths: ["M7 2.62L6.91 2.63L6.39 2.66L6.21 2.69L5.70 2.79L5.52 2.83L5.03 3L4.86 3.07L4.39 3.30L4.24 3.39L3.80 3.68L3.66 3.79L3.26 4.14L3.14 4.26L2.79 4.66L2.68 4.80L2.39 5.24L2.30 5.39L2.07 5.86L2 6.03L1.83 6.52L1.79 6.70L1.69 7.21L1.66 7.39L1.63 7.91L1.62 8L1.62 12L1.67 12.36L1.81 12.69L2.03 12.97L2.31 13.19L2.64 13.33L3 13.38L3.36 13.33L3.69 13.19L3.97 12.97L4.19 12.69L4.33 12.36L4.38 12L4.38 8.05L4.40 7.66L4.47 7.32L4.58 7L4.73 6.69L4.92 6.40L5.15 6.15L5.40 5.92L5.69 5.73L6 5.58L6.32 5.47L6.66 5.40L7.05 5.38L8.20 5.38L8.56 5.33L8.89 5.19L9.17 4.97L9.39 4.69L9.53 4.36L9.57 4L9.53 3.64L9.39 3.31L9.17 3.03L8.89 2.81L8.56 2.67L8.20 2.62Z",

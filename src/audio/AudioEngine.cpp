@@ -8,6 +8,7 @@
 #include <gst/audio/streamvolume.h>
 #include <gst/base/gstaggregator.h>
 #include <gst/audio/gstaudiobasesink.h>
+#include <gst/audio/gstaudioclock.h>
 #include <gst/base/gstbasesink.h>
 #include "../core/LogClock.h"
 
@@ -38,6 +39,7 @@ AudioEngine::AudioEngine(PcmQueue& vizQueue, QObject* parent)
         const double pos = position();
         if (!currentEnded_) watchStall(pos);   // a track that ended stands still
         watchVideo();
+        sampleOutputLead();
         emit positionTick(pos, duration());
     });
     posTimer_.start();
@@ -240,9 +242,24 @@ void AudioEngine::connectVolumeNotify() {
     g_signal_connect(sinkVol_, "notify::volume", G_CALLBACK(notify), this);
 }
 
-// The tail-cut probe sits on whatever element is the audible sink now.
+// The tail-cut probe sits on whatever element is the audible sink now. The lead probe
+// keeps the start of the latest buffer in: the ones before it are in the sink.
 void AudioEngine::watchSink() {
+    sinkInNs_ = -1;
     if (GstPad* in = audibleSink_ ? gst_element_get_static_pad(audibleSink_, "sink") : nullptr) {
+        gst_pad_add_probe(in, GST_PAD_PROBE_TYPE_BUFFER,
+            [](GstPad* pad, GstPadProbeInfo* info, gpointer self) {
+                GstBuffer* buf = GST_PAD_PROBE_INFO_BUFFER(info);
+                GstEvent* ev = GST_BUFFER_PTS_IS_VALID(buf) ? gst_pad_get_sticky_event(pad, GST_EVENT_SEGMENT, 0) : nullptr;
+                if (!ev) return GST_PAD_PROBE_OK;
+                const GstSegment* seg = nullptr;
+                gst_event_parse_segment(ev, &seg);
+                const guint64 rt = seg->format == GST_FORMAT_TIME
+                    ? gst_segment_to_running_time(seg, GST_FORMAT_TIME, GST_BUFFER_PTS(buf)) : GST_CLOCK_TIME_NONE;
+                if (GST_CLOCK_TIME_IS_VALID(rt)) static_cast<AudioEngine*>(self)->sinkInNs_.store(int64_t(rt), std::memory_order_relaxed);
+                gst_event_unref(ev);
+                return GST_PAD_PROBE_OK;
+            }, this, nullptr);
         gst_pad_add_probe(in, GST_PAD_PROBE_TYPE_BUFFER,
             [](GstPad*, GstPadProbeInfo* info, gpointer self) {
                 auto* e = static_cast<AudioEngine*>(self);
@@ -367,6 +384,8 @@ void AudioEngine::installSink(GstElement* upstream, GstElement* next) {
     audibleSink_ = next;
     if (audibleReal_) gst_object_unref(audibleReal_);
     audibleReal_ = realSink(next);
+    lead_.reset();   // a new device has its own lead
+    leadLoggedMs_ = -1;
     gst_bin_add(GST_BIN(pipeline_), next);
     if (!gst_element_link(upstream, next))
         std::fprintf(stderr, "[%9.1f] [audio] %s would not link to the output branch\n", meloLogMs(),
@@ -581,7 +600,7 @@ void AudioEngine::onBusMessage(GstMessage* msg) {
                  pending = GST_STATE_VOID_PENDING;
         gst_message_parse_state_changed(msg, &was, &now, &pending);
         if (GST_ELEMENT_CAST(msg->src) == audibleSink_) {
-            if (was == GST_STATE_NULL && now == GST_STATE_READY) logSink();
+            if (was == GST_STATE_NULL && now == GST_STATE_READY) { resolveAudibleReal(); logSink(); }
             if (now >= GST_STATE_PAUSED) sinkStarted_ = true;
         }
         std::fprintf(stderr, "[%9.1f] [bus] %s %s -> %s%s%s\n", meloLogMs(), from,
@@ -1054,11 +1073,13 @@ void AudioEngine::watchVideo() {
 
 void AudioEngine::setVideoWanted(bool on) {
     videoWanted_ = on;
+#ifdef MELO_DEV_SWITCHES
     if (on && qEnvironmentVariableIsSet("MELO_LAZY_WARM")) {   // hand test only
         std::vector<std::string> codecs;
         for (const QString& c : videoCodecs_) codecs.push_back(c.toStdString());
         VideoDeck::warmDecoders(codecs);
     }
+#endif
     if (!on) clearHold();
     // a muxed picture costs no download to bring back, so it stops decoding at once
     bool any = false;
@@ -1100,7 +1121,7 @@ void AudioEngine::attachVideo(const QString& url, bool incoming, const QString& 
         return;
     }
     if (incoming) {
-        logOutputLeadOnce();
+        logOutputLead(lead_.value() ? measureOutputLead() : estimatedOutputLead(), true);
         videoPending_ = makeVideoDeck(url);          // prerolls; bound at the next deck switch
         videoPendingTrack_ = trackId;
         videoPending_->setOffset(offsetSeconds);
@@ -1117,7 +1138,7 @@ void AudioEngine::attachVideo(const QString& url, bool incoming, const QString& 
                      qPrintable(trackId), qPrintable(playing));
         return;
     }
-    logOutputLeadOnce();
+    logOutputLead(lead_.value() ? measureOutputLead() : estimatedOutputLead(), true);
     auto deck = makeVideoDeck(url);
     deck->setOffset(offsetSeconds);
     const double pos = audio->positionSeconds();
@@ -1136,15 +1157,15 @@ bool AudioEngine::hasVideoDeck() const {
                      : videoOf(current_.get(), videoCurrent_) != nullptr;
 }
 
-AudioEngine::OutputLead AudioEngine::outputLeadParts() const {
+// The output queue's and the sink's configured sizes, for the moments before the sink has played anything.
+OutputLead AudioEngine::estimatedOutputLead() const {
     OutputLead l;
     if (audioQueue_) {
         guint64 ns = 0;
         g_object_get(audioQueue_, "max-size-time", &ns, nullptr);
-        l.queue = double(ns) / GST_SECOND;
+        l.mix = double(ns) / GST_SECOND;
     }
-    // The sink's own buffer is its buffer-time; get_latency is the pipeline's, a fallback only.
-    if (audibleReal_ && g_object_class_find_property(G_OBJECT_GET_CLASS(audibleReal_), "buffer-time")) {
+    if (hasProperty(audibleReal_, "buffer-time")) {
         gint64 us = 0;
         g_object_get(audibleReal_, "buffer-time", &us, nullptr);
         l.sink = double(us) / 1e6;
@@ -1154,17 +1175,68 @@ AudioEngine::OutputLead AudioEngine::outputLeadParts() const {
     return l;
 }
 
-double AudioEngine::outputLatencySeconds() const {
-    const OutputLead l = outputLeadParts();
-    return l.queue + l.sink;
+// autoaudiosink makes its device's sink only at READY.
+void AudioEngine::resolveAudibleReal() {
+    if (!audibleSink_ || audibleReal_ != audibleSink_ || !GST_IS_BIN(audibleSink_)) return;
+    GstElement* real = realSink(audibleSink_);
+    if (real == audibleReal_) { gst_object_unref(real); return; }
+    gst_object_unref(audibleReal_);
+    audibleReal_ = real;
 }
 
-void AudioEngine::logOutputLeadOnce() {
-    if (outputLeadLogged_) return;
-    outputLeadLogged_ = true;
-    const OutputLead l = outputLeadParts();
-    std::fprintf(stderr, "[%9.1f] [video] output lead: queue %d ms + sink %d ms (sync %+d ms)\n",
-                 meloLogMs(), int(std::lround(l.queue * 1000)), int(std::lround(l.sink * 1000)), videoSyncMs_);
+// The sink's lead is what it was handed less what its clock says was heard: the
+// clock counts samples read off the ring less the ring's delay() (gstaudiobasesink.c,
+// gst_audio_base_sink_get_time), pulsesink's is pa_stream_get_time.
+OutputLead AudioEngine::measureOutputLead() {
+    resolveAudibleReal();
+    OutputLead l;
+    SourceDeck* d = incoming_ ? incoming_.get() : current_.get();
+    if (d && !d->seekPending()) {
+        const double gap = d->positionSeconds() - d->outputSeconds();
+        if (d->outputSeconds() >= 0 && gap > 0 && gap < 2) l.deck = gap;
+        const int64_t out = d->outputMixerNs(), in = sinkInNs_.load(std::memory_order_relaxed);
+        if (out >= 0 && in >= 0 && out > in && out - in < 2 * int64_t(GST_SECOND)) l.mix = double(out - in) / GST_SECOND;
+    }
+    // fakesink and appsink hold nothing: with sync on they wait for the clock
+    if (!audibleReal_ || !GST_IS_AUDIO_BASE_SINK(audibleReal_)) { l.measured = audibleReal_ != nullptr; return l; }
+    auto* sink = GST_AUDIO_BASE_SINK(audibleReal_);
+    GstAudioRingBuffer* ring = sink->ringbuffer;
+    if (!ring || !gst_audio_ring_buffer_is_acquired(ring) || !sink->provided_clock
+        || !GST_IS_AUDIO_CLOCK(sink->provided_clock))
+        return l;
+    const int rate = GST_AUDIO_INFO_RATE(&ring->spec.info);
+    // next_sample is the streaming thread's; a read mid-write fails the range check
+    const auto lead = sinkLeadSeconds(sink->next_sample,
+                                      gst_audio_clock_get_time(GST_AUDIO_CLOCK(sink->provided_clock)), rate);
+    if (!lead) return l;
+    l.sink = *lead;
+    l.device = rate > 0 ? double(gst_audio_ring_buffer_delay(ring)) / rate : 0;
+    l.measured = true;
+    return l;
+}
+
+void AudioEngine::sampleOutputLead() {
+    const OutputLead l = measureOutputLead();
+    if (!l.measured) return;
+    lead_.add(l.total());
+    if (hasVideoDeck()) logOutputLead(l, false);
+}
+
+double AudioEngine::outputLatencySeconds() const {
+    if (const auto v = lead_.value()) return *v;
+    return estimatedOutputLead().total();
+}
+
+// Once a second while it moves by 5 ms or more, and at every picture's attach.
+void AudioEngine::logOutputLead(const OutputLead& l, bool force) {
+    const double now = meloLogMs(), v = outputLatencySeconds();
+    if (!force && leadLoggedMs_ >= 0 && (now - leadLoggedMs_ < 1000 || std::abs(v - leadLogged_) < 0.005)) return;
+    leadLoggedMs_ = now;
+    leadLogged_ = v;
+    const auto ms = [](double s) { return int(std::lround(s * 1000)); };
+    std::fprintf(stderr, "[%9.1f] [video] output lead %d ms%s: deck %d + mix %d + sink %d (device %d) on %s, sync %+d ms\n",
+                 now, ms(v), l.measured ? "" : " estimated", ms(l.deck), ms(l.mix), ms(l.sink), ms(l.device),
+                 factoryOf(audibleReal_).c_str(), videoSyncMs_);
 }
 
 double AudioEngine::videoPositionFor(double audioSeconds, double offsetSeconds) const {

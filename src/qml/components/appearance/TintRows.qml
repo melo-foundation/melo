@@ -43,7 +43,7 @@ Column {
         label: trs.scoped ? "Tints in " + Reach.scopeWords(trs.ed.reach.scope, ThemeEdit.scopeLabels)[Reach.isElement(trs.ed.reach.scope) ? 0 : 1]
                           : "Tints"
         value: trs.scoped ? "" : String(ThemeBackend.tints.length)
-        // the count in the column the tints' places take
+        // as wide as the tints' controls below it
         controlWidth: Theme.ctl(40) + Theme.gap(4) + Theme.ctl(22)
     }
     Repeater {
@@ -67,12 +67,12 @@ Column {
                 objectName: (trs.scoped ? "scopedTint:" : "tint:") + tr.modelData.name
                 label: tr.modelData.name
                 edited: tr.own !== undefined || tr.shifted || tr.layerCount > 0
-                // a desktop colour leads with its name, unless the tint is called that
+                // a desktop colour names itself, unless the tint is called that
                 readonly property string follows: tr.modelData.follows && tr.modelData.follows !== tr.modelData.name
-                                                  ? tr.modelData.follows + " · " : ""
+                                                  ? String(tr.modelData.follows) : ""
                 value: trs.scoped ? (tr.own !== undefined ? tr.colour : "theme")
-                                  : tr.follows + tr.modelData.places + (tr.modelData.places === 1 ? " place" : " places")
-                                    + (tr.layerCount > 0 ? " · " + tr.layerCount + (tr.layerCount === 1 ? " layer" : " layers") : "")
+                                  : [tr.follows, tr.layerCount > 0 ? tr.layerCount + (tr.layerCount === 1 ? " layer" : " layers") : ""]
+                                    .filter(w => w.length > 0).join(" · ")
                 controlWidth: Theme.ctl(40) + Theme.gap(4) + Theme.ctl(22)
                               + (tr.shifted ? tShiftReset.implicitWidth + Theme.gap(4) : 0)
                 onHoveredChanged: {

@@ -80,6 +80,11 @@ Item {
             Behavior on opacity { enabled: Theme.fades; NumberAnimation { duration: 140 } }
             step: Theme.typeOn ? "account@" + Theme.titleFontSize : ""
             font { pixelSize: Theme.fs(Theme.titleFontSize, "account"); family: Theme.fontFamily }
+            // moved by what rounding the button and the row took off its row's middle, on a device px
+            transform: Translate {
+                readonly property real dpr: GridUi.dpr > 0 ? GridUi.dpr : 1
+                y: Math.round(((acct.parent ? acct.parent.height / 2 - acct.y : acct.height / 2) - row.y - row.height / 2) * dpr) / dpr
+            }
         }
         Spinner {
             id: busyMark
@@ -91,7 +96,8 @@ Item {
         }
         Icon {
             id: chevron
-            anchors.verticalCenter: parent.verticalCenter
+            // centred on the row it sits in, unrounded: rounding the button and the row put it a px high
+            y: (acct.parent ? acct.parent.height / 2 - acct.y : acct.height / 2) - row.y - height / 2
             visible: !Theme.glyphIsText("chevron")
             width: visible ? Theme.ctl(8) : 0
             size: Theme.glyph(8)

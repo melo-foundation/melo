@@ -10,7 +10,10 @@
 #include <QTemporaryDir>
 #include <QThread>
 #include <gst/gst.h>
+#include <gst/audio/gstaudiosink.h>
+#include <gst/app/gstappsink.h>
 #include <atomic>
+#include <chrono>
 #include <cmath>
 #include <memory>
 #include <thread>
@@ -41,6 +44,50 @@ struct CountingSink {
         return e;
     }
 };
+
+// A device sink that plays in real time and reports a fixed device delay. It plays
+// against the clock from its first write, so a coarse sleep (Windows) does not slow it,
+// and notes when the first loud sample is heard: its play time plus the delay.
+constexpr int kDeviceRate = 48000;
+constexpr int kDeviceDelayFrames = kDeviceRate * 150 / 1000;
+std::atomic<qint64> g_deviceHeardNs{-1};
+qint64 g_deviceStartNs = -1, g_deviceFrames = 0;   // the device's thread only, between prepares
+qint64 steadyNs() {
+    return std::chrono::duration_cast<std::chrono::nanoseconds>(
+        std::chrono::steady_clock::now().time_since_epoch()).count();
+}
+struct DelayDevice { GstAudioSink parent; };
+struct DelayDeviceClass { GstAudioSinkClass parent_class; };
+G_DEFINE_TYPE(DelayDevice, delay_device, GST_TYPE_AUDIO_SINK)
+static void delay_device_init(DelayDevice*) {}
+static void delay_device_class_init(DelayDeviceClass* klass) {
+    auto* el = GST_ELEMENT_CLASS(klass);
+    gst_element_class_set_static_metadata(el, "Delay device", "Sink/Audio", "test device", "melo");
+    gst_element_class_add_pad_template(el, gst_pad_template_new("sink", GST_PAD_SINK, GST_PAD_ALWAYS,
+        gst_caps_from_string("audio/x-raw,format=S16LE,rate=48000,channels=2,layout=interleaved")));
+    auto* as = GST_AUDIO_SINK_CLASS(klass);
+    as->open = [](GstAudioSink*) -> gboolean { return TRUE; };
+    as->prepare = [](GstAudioSink*, GstAudioRingBufferSpec*) -> gboolean { g_deviceStartNs = -1; return TRUE; };
+    as->unprepare = [](GstAudioSink*) -> gboolean { return TRUE; };
+    as->close = [](GstAudioSink*) -> gboolean { return TRUE; };
+    as->delay = [](GstAudioSink*) -> guint { return kDeviceDelayFrames; };
+    as->reset = [](GstAudioSink*) {};
+    as->write = [](GstAudioSink*, gpointer data, guint length) -> gint {
+        if (g_deviceStartNs < 0) { g_deviceStartNs = steadyNs(); g_deviceFrames = 0; }
+        const auto at = [](qint64 frame) { return g_deviceStartNs + frame * 1000000000 / kDeviceRate; };
+        const auto* pcm = static_cast<const gint16*>(data);
+        const guint frames = length / 4;
+        if (g_deviceHeardNs.load() < 0)
+            for (guint i = 0; i < frames; ++i)
+                if (std::abs(pcm[i * 2]) > 3000) {
+                    g_deviceHeardNs = at(g_deviceFrames + i + kDeviceDelayFrames);
+                    break;
+                }
+        g_deviceFrames += frames;
+        if (const qint64 wait = at(g_deviceFrames) - steadyNs(); wait > 0) g_usleep(gulong(wait / 1000));
+        return gint(length);
+    };
+}
 
 // A stream whose second request (the first seek) is never answered; every
 // other request gets its range. Own thread, since a seek may wait on the
@@ -253,6 +300,31 @@ class TestAudioEngine : public QObject {
         return ok ? path : QString();
     }
     std::unique_ptr<QTemporaryDir> videoDir_;
+
+    // 2 s of silence, then 4 s of a sine: the moment the sound starts is easy to find
+    QString makeOnsetFixture() {
+        if (!tempDir_) tempDir_ = std::make_unique<QTemporaryDir>();
+        const QString path = tempDir_->filePath(QStringLiteral("onset.wav"));
+        if (QFile::exists(path)) return path;
+        GError* err = nullptr;
+        GstElement* p = gst_parse_launch(QStringLiteral(
+            "concat name=c ! wavenc ! filesink location=\"%1\" "
+            "audiotestsrc wave=silence num-buffers=100 samplesperbuffer=960 ! audio/x-raw,format=S16LE,rate=48000,channels=2 ! c. "
+            "audiotestsrc wave=sine num-buffers=200 samplesperbuffer=960 ! audio/x-raw,format=S16LE,rate=48000,channels=2 ! c.")
+            .arg(path).toUtf8().constData(), &err);
+        if (!p || err) { if (err) g_error_free(err); return {}; }
+        gst_element_set_state(p, GST_STATE_PLAYING);
+        GstBus* bus = gst_element_get_bus(p);
+        GstMessage* m = gst_bus_timed_pop_filtered(bus, 10 * GST_SECOND,
+            GstMessageType(GST_MESSAGE_EOS | GST_MESSAGE_ERROR));
+        const bool ok = m && GST_MESSAGE_TYPE(m) == GST_MESSAGE_EOS;
+        if (m) gst_message_unref(m);
+        gst_object_unref(bus);
+        gst_element_set_state(p, GST_STATE_NULL);
+        gst_object_unref(p);
+        return ok ? path : QString();
+    }
+
 
 private slots:
     void initTestCase() {
@@ -1007,6 +1079,138 @@ private slots:
         QVERIFY(std::abs(e.videoPositionFor(10.0, 2.5) - (10.0 - out + 2.5)) < 1e-9);
         QVERIFY(std::abs(e.videoPositionFor(10.0, -2.5) - (10.0 - out - 2.5)) < 1e-9);
         QCOMPARE(e.videoPositionFor(1.0, -5.0), 0.0);
+    }
+
+    // A sink's lead is what it was handed less what its clock heard; nonsense readings are dropped.
+    void theSinkLeadIsWrittenLessHeard() {
+        QCOMPARE(sinkLeadSeconds(48000, 500000000, 48000).value(), 0.5);
+        QCOMPARE(sinkLeadSeconds(48000, 1000000000, 48000).value(), 0.0);
+        QCOMPARE(sinkLeadSeconds(48000, 1020000000, 48000).value(), 0.0);   // the clock a little ahead
+        QVERIFY(!sinkLeadSeconds(48000, 2000000000, 48000));                // a ring that restarted
+        QVERIFY(!sinkLeadSeconds(48000 * 10, 0, 48000));
+        QVERIFY(!sinkLeadSeconds(UINT64_MAX, 0, 48000));                    // nothing written yet
+        QVERIFY(!sinkLeadSeconds(48000, UINT64_MAX, 48000));
+        QVERIFY(!sinkLeadSeconds(48000, 0, 0));
+        OutputLead l;
+        l.deck = 0.01; l.mix = 0.04; l.sink = 0.45; l.device = 0.1;
+        QVERIFY(std::abs(l.total() - 0.5) < 1e-9);   // the device is inside the sink's part
+    }
+
+    // The lead moves a quarter of the way to each reading; the first reading is taken whole.
+    void theLeadIsSmoothed() {
+        LeadSmoother s;
+        QVERIFY(!s.value());
+        s.add(0.5);
+        QCOMPARE(*s.value(), 0.5);
+        s.add(0.1);
+        QVERIFY(std::abs(*s.value() - 0.4) < 1e-9);
+        for (int i = 0; i < 40; ++i) s.add(0.1);
+        QVERIFY(std::abs(*s.value() - 0.1) < 1e-3);
+        s.reset();
+        QVERIFY(!s.value());
+    }
+
+    // On a device with a 200 ms ring and 150 ms of its own delay, the measured lead is
+    // the time from the position reaching a sound to that sound being heard.
+    void theLeadIsMeasuredAtTheDevice() {
+        const QString path = makeOnsetFixture();
+        QVERIFY(!path.isEmpty());
+        auto eng = makeEngine();
+        GstElement* device = GST_ELEMENT(g_object_new(delay_device_get_type(), nullptr));
+        g_object_set(device, "buffer-time", gint64(200000), "latency-time", gint64(10000), nullptr);
+        QVERIFY(eng->useOutput(device));
+        g_deviceHeardNs = -1;
+        eng->loadTrack(path);
+        qint64 reachedNs = -1;
+        QElapsedTimer t; t.start();
+        while (t.elapsed() < 8000 && reachedNs < 0) {
+            if (eng->position() >= 2.0) reachedNs = steadyNs();
+            else QTest::qWait(1);
+        }
+        QVERIFY(reachedNs > 0);
+        QTRY_VERIFY_WITH_TIMEOUT(g_deviceHeardNs.load() > 0, 3000);
+        const double truth = double(g_deviceHeardNs.load() - reachedNs) / 1e9;
+        QTest::qWait(1500);   // the smoothing settles
+        const double lead = eng->outputLatencySeconds();
+        const OutputLead parts = eng->measureOutputLead();
+        const QString why = QStringLiteral("heard %1 ms after the position, lead %2 ms (deck %3, mix %4, sink %5, device %6)")
+            .arg(truth * 1000, 0, 'f', 0).arg(lead * 1000, 0, 'f', 0).arg(parts.deck * 1000, 0, 'f', 0)
+            .arg(parts.mix * 1000, 0, 'f', 0).arg(parts.sink * 1000, 0, 'f', 0).arg(parts.device * 1000, 0, 'f', 0);
+        qInfo().noquote() << why;
+        QVERIFY2(parts.measured, qPrintable(why));
+        QVERIFY2(std::abs(parts.device - 0.15) < 1e-3, qPrintable(why));
+        QVERIFY2(truth > 0.3, qPrintable(why));   // the ring and the device both count
+        QVERIFY2(std::abs(lead - truth) < 0.05, qPrintable(why));
+        eng.reset();
+        SourceDeck::joinAllTeardowns();
+    }
+
+    // The sound server's lead, on a null sink named by MELO_LEAD_SINK (scripts/av-lead/pulse.sh):
+    // its monitor tells when the sound reached the sink.
+    void theLeadOnTheSoundServer() {
+        const QByteArray name = qgetenv("MELO_LEAD_SINK");
+        if (name.isEmpty()) QSKIP("MELO_LEAD_SINK names no null sink");
+        const QString path = makeOnsetFixture();
+        QVERIFY(!path.isEmpty());
+        GstElement* cap = gst_parse_launch(QStringLiteral(
+            "pulsesrc device=%1.monitor ! audio/x-raw,format=S16LE,rate=48000,channels=2 ! appsink name=cap sync=false")
+            .arg(QString::fromUtf8(name)).toUtf8().constData(), nullptr);
+        QVERIFY(cap);
+        GstElement* appsink = gst_bin_get_by_name(GST_BIN(cap), "cap");
+        gst_pipeline_use_clock(GST_PIPELINE(cap), gst_system_clock_obtain());   // steady_clock's timeline
+        gst_element_set_state(cap, GST_STATE_PLAYING);
+        std::atomic<bool> stop{false};
+        std::atomic<qint64> heardNs{-1};
+        std::thread reader([&] {
+            while (!stop && heardNs < 0) {
+                GstSample* smp = gst_app_sink_try_pull_sample(GST_APP_SINK(appsink), 50 * GST_MSECOND);
+                if (!smp) continue;
+                GstBuffer* buf = gst_sample_get_buffer(smp);
+                GstMapInfo map;
+                if (GST_BUFFER_PTS_IS_VALID(buf) && gst_buffer_map(buf, &map, GST_MAP_READ)) {
+                    const auto* pcm = reinterpret_cast<const gint16*>(map.data);
+                    const GstClockTime rt = gst_segment_to_running_time(gst_sample_get_segment(smp), GST_FORMAT_TIME, GST_BUFFER_PTS(buf));
+                    for (gsize i = 0; i < map.size / 4; ++i)
+                        if (std::abs(pcm[i * 2]) > 3000) {
+                            heardNs = qint64(gst_element_get_base_time(cap) + rt) + qint64(i) * 1000000000 / 48000;
+                            break;
+                        }
+                    gst_buffer_unmap(buf, &map);
+                }
+                gst_sample_unref(smp);
+            }
+        });
+        auto eng = makeEngine();
+        GstElement* pulse = gst_element_factory_make("pulsesink", nullptr);
+        QVERIFY(pulse);
+        g_object_set(pulse, "device", name.constData(), nullptr);
+        QVERIFY(eng->useOutput(pulse));
+        const double fixed = eng->outputLatencySeconds();
+        eng->loadTrack(path);
+        qint64 reachedNs = -1;
+        QElapsedTimer t; t.start();
+        while (t.elapsed() < 8000 && reachedNs < 0) {
+            if (eng->position() >= 2.0) reachedNs = steadyNs();
+            else QTest::qWait(1);
+        }
+        QTRY_VERIFY_WITH_TIMEOUT(heardNs.load() > 0, 3000);
+        const double truth = double(heardNs.load() - reachedNs) / 1e9;
+        for (int i = 0; i < 3; ++i) {
+            QTest::qWait(1000);
+            const OutputLead l = eng->measureOutputLead();
+            qInfo().noquote() << QStringLiteral("pulsesink: heard %1 ms after the position; fixed %2 ms, measured %3 ms (deck %4 + mix %5 + sink %6, device %7)")
+                .arg(truth * 1000, 0, 'f', 0).arg(fixed * 1000, 0, 'f', 0).arg(eng->outputLatencySeconds() * 1000, 0, 'f', 0)
+                .arg(l.deck * 1000, 0, 'f', 0).arg(l.mix * 1000, 0, 'f', 0).arg(l.sink * 1000, 0, 'f', 0)
+                .arg(l.device * 1000, 0, 'f', 0);
+            QVERIFY(l.measured);
+        }
+        stop = true;
+        reader.join();
+        gst_element_set_state(cap, GST_STATE_NULL);
+        gst_object_unref(appsink);
+        gst_object_unref(cap);
+        eng.reset();
+        SourceDeck::joinAllTeardowns();
     }
 
     // The picture a playing deck shows follows its delay, set at attach and changed while it plays.

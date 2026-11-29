@@ -230,6 +230,8 @@ Window {
     readonly property bool headTitle: Theme.headerGroup === "all" || Theme.headerGroup === "titleSearch"
     readonly property bool headSearch: Theme.headerGroup !== "separate"
     readonly property bool headTabs: Theme.headerGroup === "all" || Theme.headerGroup === "searchTabs"
+    // where the title band ends, in the window: below Over the frame the background stays under it
+    readonly property real titleBandBottom: mainTitle.visible ? contentTop + mainTitle.height + (Theme.borderTitle ? frT : 0) + titleRuleRow.height : 0
     readonly property real headY: headTitle ? 0 : mainTitle.height + (Theme.borderTitle ? frT : 0) + titleRuleRow.height
     readonly property real headH: (headTitle ? mainTitle.height + titleRuleRow.height : 0) + searchBarRect.height + (headTabs ? tabsSlot.height : 0)
     // Rounded page corners clip the views through a mask of the page shape: the
@@ -1785,26 +1787,37 @@ Window {
                 readonly property bool pickThrough: true
                 parent: root.mainPlane(Bg.mainPlane(Theme.bgDepth))
                 anchors.fill: parent
-                ShaderEffectSource {
-                    id: bgTex
-                    anchors.fill: parent
-                    sourceItem: bgLayer.drawn ? bgLayer : null
-                    hideSource: bgLayer.drawn
-                    visible: bgLayer.drawn && root.cornerRadius <= 0
-                    property real cornerTop: root.topCornerRadius
-                    property real cornerBottom: root.bottomCornerRadius
-                    Component.onCompleted: Theme.bgOver = bgTex
-                }
-                OpacityMask {
-                    anchors.fill: parent
-                    visible: bgLayer.drawn && root.cornerRadius > 0
-                    // hidden, it still syncs: bound to a null source it warns
-                    source: bgTex
-                    maskSource: Item {
-                        width: bgLayer.width
-                        height: bgLayer.height
-                        Rectangle { anchors.fill: parent; radius: root.cornerRadius
-                                    bottomLeftRadius: root.bottomCornerRadius; bottomRightRadius: root.bottomCornerRadius }
+                readonly property real cut: Theme.bgDepth === "overPage" || Theme.bgDepth === "overPanels"
+                                            || Theme.bgDepth === "overBar" ? root.titleBandBottom : 0
+                Item {
+                    y: bgShow.cut
+                    width: parent.width; height: Math.max(0, parent.height - y)
+                    clip: bgShow.cut > 0
+                    Item {
+                        y: -bgShow.cut
+                        width: bgShow.width; height: bgShow.height
+                        ShaderEffectSource {
+                            id: bgTex
+                            anchors.fill: parent
+                            sourceItem: bgLayer.drawn ? bgLayer : null
+                            hideSource: bgLayer.drawn
+                            visible: bgLayer.drawn && root.cornerRadius <= 0
+                            property real cornerTop: root.topCornerRadius
+                            property real cornerBottom: root.bottomCornerRadius
+                            Component.onCompleted: Theme.bgOver = bgTex
+                        }
+                        OpacityMask {
+                            anchors.fill: parent
+                            visible: bgLayer.drawn && root.cornerRadius > 0
+                            // hidden, it still syncs: bound to a null source it warns
+                            source: bgTex
+                            maskSource: Item {
+                                width: bgLayer.width
+                                height: bgLayer.height
+                                Rectangle { anchors.fill: parent; radius: root.cornerRadius
+                                            bottomLeftRadius: root.bottomCornerRadius; bottomRightRadius: root.bottomCornerRadius }
+                            }
+                        }
                     }
                 }
             }
@@ -2778,6 +2791,7 @@ Window {
         role: root.headTitle ? "title" : "chrome"
         backdrop: ground
         overBackground: true
+        overBackgroundTop: root.headTitle ? root.titleBandBottom - root.contentTop : 0
         topLeftRadius: root.headTitle ? root.topCornerRadius : 0
         topRightRadius: root.headTitle ? root.topCornerRadius : 0
     }
@@ -2805,7 +2819,6 @@ Window {
             showAccount: true
             maximizeState: root.sysCorners ? WindowCtl.maximizeButtonState : 0
             prompt: promptDialog
-            overBackground: true
             // Same flow as the settings window's New button, and it switches
             // to what it just made — picking "New profile…" from a list of
             // identities is a request to use one, not only to have one.

@@ -297,12 +297,14 @@ private slots:
         qputenv("MELO_STARTUP_SOUND", "1");
     }
 
-    // A scratch config from scripts/test-config.sh keeps the user's own startup sound setting.
+    // A scratch test config keeps the user's own startup sound setting.
     void testConfigKeepsTheSetting() {
+#ifndef MELO_TEST_CONFIG_SH
+        QSKIP("no test-config script in this tree");
+#else
 #ifdef Q_OS_WIN
         QSKIP("test-config.sh is a bash script");
 #endif
-        if (!QFileInfo::exists(QStringLiteral(MELO_TEST_CONFIG_SH))) QSKIP("test-config.sh is not in this tree");
         QTemporaryDir src, dest;
         {
             QFile f(src.path() + "/settings.v2.json");
@@ -323,6 +325,7 @@ private slots:
                                  .value("ui").toObject().value(StartupSound::kSettingKey);
         QVERIFY(v.isBool());
         QCOMPARE(v.toBool(), true);
+#endif
     }
 
     // The gain is melo's master gain; the sink is the chosen device's, or a fakesink under MELO_FAKE_SINK.

@@ -62,6 +62,9 @@ SourceDeck::SourceDeck(GstElement* pipeline, GstElement* mixer, const std::strin
     gst_pad_set_active(ghostSrc_, TRUE);
     gst_element_add_pad(bin_, ghostSrc_);
     gst_object_unref(volSrc);
+    gst_pad_add_probe(ghostSrc_, GstPadProbeType(GST_PAD_PROBE_TYPE_BUFFER | GST_PAD_PROBE_TYPE_EVENT_FLUSH),
+                      &SourceDeck::outputProbe, new std::shared_ptr<OutTimes>(out_),
+                      [](gpointer p) { delete static_cast<std::shared_ptr<OutTimes>*>(p); });
 
     // EOS detection for auto-advance: event probe on the ghost pad.
     eosProbeId_ = gst_pad_add_probe(ghostSrc_, GST_PAD_PROBE_TYPE_EVENT_DOWNSTREAM,
@@ -492,6 +495,33 @@ void SourceDeck::enableMuxedVideo(VideoDeck::Output out, bool shown) {
                           GConnectFlags(0));
     g_signal_connect_data(decode_, "deep-element-added", G_CALLBACK(deepElementAdded), newLiveRef(),
                           [](gpointer d, GClosure*) { releaseLiveRef(d); }, GConnectFlags(0));
+}
+
+// A buffer's start: what came before it has left the deck, it may still wait at the mixer.
+// Stream time as positionSeconds() reports it; mixer time is its running time plus the pad offset.
+GstPadProbeReturn SourceDeck::outputProbe(GstPad* pad, GstPadProbeInfo* info, gpointer user) {
+    OutTimes& out = **static_cast<std::shared_ptr<OutTimes>*>(user);
+    if (!(GST_PAD_PROBE_INFO_TYPE(info) & GST_PAD_PROBE_TYPE_BUFFER)) {
+        if (GST_EVENT_TYPE(GST_PAD_PROBE_INFO_EVENT(info)) == GST_EVENT_FLUSH_STOP) {
+            out.stream.store(-1, std::memory_order_relaxed);
+            out.mixer.store(-1, std::memory_order_relaxed);
+        }
+        return GST_PAD_PROBE_OK;
+    }
+    GstBuffer* buf = GST_PAD_PROBE_INFO_BUFFER(info);
+    if (!GST_BUFFER_PTS_IS_VALID(buf)) return GST_PAD_PROBE_OK;
+    GstEvent* ev = gst_pad_get_sticky_event(pad, GST_EVENT_SEGMENT, 0);
+    if (!ev) return GST_PAD_PROBE_OK;
+    const GstSegment* seg = nullptr;
+    gst_event_parse_segment(ev, &seg);
+    if (seg->format == GST_FORMAT_TIME) {
+        const guint64 st = gst_segment_to_stream_time(seg, GST_FORMAT_TIME, GST_BUFFER_PTS(buf));
+        const guint64 rt = gst_segment_to_running_time(seg, GST_FORMAT_TIME, GST_BUFFER_PTS(buf));
+        if (GST_CLOCK_TIME_IS_VALID(st)) out.stream.store(double(st) / GST_SECOND, std::memory_order_relaxed);
+        if (GST_CLOCK_TIME_IS_VALID(rt)) out.mixer.store(int64_t(rt) + gst_pad_get_offset(pad), std::memory_order_relaxed);
+    }
+    gst_event_unref(ev);
+    return GST_PAD_PROBE_OK;
 }
 
 GstPadProbeReturn SourceDeck::audioProgressProbe(GstPad*, GstPadProbeInfo* info, gpointer user) {

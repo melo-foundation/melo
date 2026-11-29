@@ -293,6 +293,41 @@ describe("stream relay, an upstream that closes each connection", () => {
   });
 });
 
+// googlevideo drops a response whose body is left unread; a paced player left the
+// prefetched chunk unread for ~37 s and every one of them ended in a retry.
+describe("stream relay, an upstream that drops unread responses", () => {
+  const SIZE = 16 * 1024 * 1024;   // past what loopback socket buffers hold
+  const BIG = Buffer.alloc(SIZE * 2 + 4096);
+  for (let i = 0; i < BIG.length; i += 4096) BIG[i] = (i >> 12) & 0xff;
+
+  it("reads both chunks while the player holds off, with no retry", async () => {
+    setRelayTuningForTest({ chunk: SIZE, idleMs: 5000 });
+    try {
+      behave = (req, res) => {
+        const [s0, e0] = /bytes=(\d+)-(\d+)/.exec(req.headers.range || "")!.slice(1).map(Number);
+        const e = Math.min(e0, BIG.length - 1);
+        res.writeHead(206, { "content-type": "video/mp4",
+          "content-range": `bytes ${s0}-${e}/${BIG.length}`, "content-length": String(e - s0 + 1) });
+        const cut = setTimeout(() => res.destroy(), 800);
+        res.end(BIG.subarray(s0, e + 1), () => clearTimeout(cut));
+      };
+      const url = await fresh();
+      const body = await new Promise<Buffer>((resolve, reject) => {
+        http.get(url, { headers: { Range: "bytes=0-" } }, (res) => {
+          const parts: Buffer[] = [];
+          res.pause();
+          setTimeout(() => { res.on("data", (d: Buffer) => parts.push(d)); res.resume(); }, 1500);
+          res.on("end", () => resolve(Buffer.concat(parts)));
+          res.on("error", reject);
+        }).on("error", reject);
+      });
+      expect(relayLines(" retry ")).toHaveLength(0);
+      expect(body.length).toBe(BIG.length);
+      expect(body.equals(BIG)).toBe(true);
+    } finally { setRelayTuningForTest({ chunk: CHUNK, idleMs: MS }); }
+  }, 20_000);
+});
+
 // RFC 9110: an unsatisfiable range is 416 with bytes */size, which souphttpsrc
 // turns into end of stream.
 describe("unsatisfiable ranges", () => {

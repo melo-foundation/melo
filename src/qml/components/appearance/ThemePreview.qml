@@ -123,10 +123,6 @@ Item {
                               readonly property string themeScope: "library.heading"
                               step: Theme.typeOn ? "heading@16" : ""
                               font { pixelSize: Theme.fs(16, "heading"); weight: Theme.fw(Theme.weightBold, "heading@16"); family: Theme.fontFamily } }
-                    InkText { anchors.baseline: parent.children[0].baseline
-                              readonly property string themeScope: "library.downloaded"
-                              text: "16/16 downloaded"; ink: "textFaint"
-                              font { pixelSize: Theme.fs(11); family: Theme.fontFamily } }
                 }
                 PushButton { id: playAll; readonly property string themeScope: "library.playAll"
                              intent: "pageAction"; pad: 20; label: "Play All"

@@ -21,6 +21,7 @@
 class VideoDeck {
 public:
     enum class Output { Rgba, Planar };
+    static constexpr int kReadAheadBytes = 8 << 20;   // fetched ahead of the demuxer over HTTP; ~25 s of 1080p AV1
     explicit VideoDeck(const std::string& uri, Output out = Output::Planar);
     // the picture of a muxed stream an audio deck plays: a branch in `host`, fed through sinkPad()
     VideoDeck(GstBin* host, Output out);

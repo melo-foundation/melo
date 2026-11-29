@@ -590,16 +590,5 @@ Flickable {
             scoped: true
             visible: lp.ed.reach.everything
         }
-        ARow {
-            objectName: "rowReachCount"
-            label: "Reach count"
-            visible: ThemeEdit.role.length > 0
-            value: Reach.kindWords(lp.ed.node)[0] + " · " + lp.ed.onScreen + " on screen"
-            controlWidth: 0
-            onHoveredChanged: {
-                ThemeEdit.outlineRoles = hovered && !lp.ed.reach.everything ? [ThemeEdit.role] : []
-                ThemeEdit.outlineScope = lp.ed.reach.scope
-            }
-        }
     }
 }

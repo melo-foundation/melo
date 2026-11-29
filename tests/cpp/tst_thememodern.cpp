@@ -139,6 +139,10 @@ class TestThemeModern : public QObject {
     static QString json(const QVariant& v) {
         return QString::fromUtf8(QJsonDocument::fromVariant(QVariantMap{{"v", v}}).toJson(QJsonDocument::Compact));
     }
+    static bool haveGelSource() {
+        return QFile::exists(QStringLiteral(MELO_SOURCE_DIR "/tests/cpp/data/gel/custom-translucent-aqua.json"))
+            && QFile::exists(QStringLiteral(MELO_SOURCE_DIR "/tests/cpp/data/gel/layout-1789920221837.json"));
+    }
     static void copyInto(const QString& from, const QString& toDir) {
         QDir().mkpath(toDir);
         QFile::copy(from, toDir + u'/' + QFileInfo(from).fileName());
@@ -211,9 +215,11 @@ private slots:
     void initTestCase() {
         QVERIFY(dir_.isValid());
         qputenv("MELO_CONFIG_DIR", dir_.path().toLocal8Bit());
-        // Gel's source, Translucent Aqua, as a user theme, and its bar layout
-        copyInto(QStringLiteral(MELO_SOURCE_DIR "/tests/cpp/data/gel/custom-translucent-aqua.json"), dir_.path() + "/themes");
-        copyInto(QStringLiteral(MELO_SOURCE_DIR "/tests/cpp/data/gel/layout-1789920221837.json"), dir_.path() + "/presets/layout");
+        // Gel's source, Translucent Aqua, as a user theme, and its bar layout; absent from a shipped tree
+        if (haveGelSource()) {
+            copyInto(QStringLiteral(MELO_SOURCE_DIR "/tests/cpp/data/gel/custom-translucent-aqua.json"), dir_.path() + "/themes");
+            copyInto(QStringLiteral(MELO_SOURCE_DIR "/tests/cpp/data/gel/layout-1789920221837.json"), dir_.path() + "/presets/layout");
+        }
         // Hi-Fi as it was before its presets, a user theme with its pictures beside it
         QDir().mkpath(dir_.path() + "/themes");
         QFile::copy(QStringLiteral(MELO_SOURCE_DIR "/tests/cpp/data/hifi-today/theme.json"), dir_.path() + "/themes/hifi-today.json");
@@ -701,6 +707,7 @@ private slots:
         QCOMPARE(cp.mid(0, 3), (QStringList{"aqua", "graphite", "aqua-dark"}));
         QCOMPARE(tp, (QStringList{"opaque", "frosted"}));
 
+        if (!haveGelSource()) QSKIP("Gel's source theme is not in this tree");
         store_->setColourMode(QStringLiteral("light"));
         store_->setActive(QStringLiteral("custom-translucent-aqua"));
         QCOMPARE(store_->activeId(), QStringLiteral("custom-translucent-aqua"));

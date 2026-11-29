@@ -17,6 +17,8 @@ Item {
     // A large structural surface (title, header, page, panel): the window's
     // background draws over its fill and under what sits on it
     property bool overBackground: false
+    // ...from this far below its top, so a band that holds the title bar leaves the title clear
+    property real overBackgroundTop: 0
     // ...as the innermost scope that changes it has it (Theme.scoped);
     // "<role>|<set>" is another theme's (Theme.setPreview)
     readonly property var r: role.length > 0 ? Theme.role(Theme.scoped(role, root)) : null
@@ -153,6 +155,7 @@ Item {
             const p = Parts.make("BackgroundOver.qml", root, { host: root, z: -0.75 })
             if (!p) return
             p.anchors.fill = root
+            p.anchors.topMargin = Qt.binding(() => root.overBackgroundTop)
             bgOverPart = p
         } else if (!bgOverWanted && bgOverPart) {
             bgOverPart.visible = false

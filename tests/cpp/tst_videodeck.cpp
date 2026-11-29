@@ -1,4 +1,6 @@
 #include <QtTest>
+#include <atomic>
+#include <cstring>
 #include <QFile>
 #include <QTcpServer>
 #include <QTcpSocket>
@@ -96,6 +98,19 @@ private:
     quint16 port_ = 0;
     QSemaphore ready_;
 };
+
+// queue2 logs its byte limit at INFO: "cur_level.bytes N (max M)"; the smallest M seen
+static std::atomic<qint64> s_queue2Max{-1};
+static void watchQueue2(GstDebugCategory* cat, GstDebugLevel, const gchar*, const gchar*, gint,
+                        GObject*, GstDebugMessage* msg, gpointer) {
+    if (qstrcmp(gst_debug_category_get_name(cat), "queue2") != 0) return;
+    const char* text = gst_debug_message_get(msg);
+    const char* at = text ? std::strstr(text, "(max ") : nullptr;
+    if (!at) return;
+    const qint64 max = std::strtoll(at + 5, nullptr, 10);
+    qint64 seen = s_queue2Max.load();
+    while ((seen < 0 || max < seen) && !s_queue2Max.compare_exchange_weak(seen, max)) {}
+}
 
 // A real deck over a real file: frames arrive in order, a seek starts a new
 // generation, the appsink queue pauses the decoder while nothing pulls.
@@ -352,6 +367,55 @@ private slots:
             QTRY_VERIFY_WITH_TIMEOUT((f = deck.frameAt(6.1)) && f->pts >= 5.9 && f->pts <= 6.15, 8000);
         }
         VideoDeck::joinAllTeardowns();
+    }
+
+    // uridecodebin cuts queue2 to 2 s of the tagged bitrate once the stream is known (80 KB at
+    // 360p); YouTube's 5 s fragments then reopen the connection twice each.
+    void theReadAheadKeepsItsSize() {
+        if (!have("av1enc") || !have("mp4mux") || !have("qtdemux") || !have("souphttpsrc"))
+            QSKIP("av1enc, mp4mux, qtdemux or souphttpsrc missing");
+        QTemporaryDir dir;
+        const QString mp4 = dir.filePath("clip.mp4");
+        const QString launch = QStringLiteral(
+            "videotestsrc num-buffers=100 pattern=snow ! video/x-raw,width=160,height=90,framerate=25/1 "
+            "! av1enc cpu-used=8 usage-profile=realtime ! mp4mux fragment-duration=1000 "
+            "! filesink location=\"%1\"").arg(mp4);
+        GError* err = nullptr;
+        GstElement* p = gst_parse_launch(launch.toUtf8().constData(), &err);
+        QVERIFY2(p && !err, err ? err->message : "parse failed");
+        gst_element_set_state(p, GST_STATE_PLAYING);
+        GstBus* bus = gst_element_get_bus(p);
+        GstMessage* m = gst_bus_timed_pop_filtered(bus, 60 * GST_SECOND,
+            GstMessageType(GST_MESSAGE_EOS | GST_MESSAGE_ERROR));
+        const bool eos = m && GST_MESSAGE_TYPE(m) == GST_MESSAGE_EOS;
+        if (m) gst_message_unref(m);
+        gst_object_unref(bus);
+        gst_element_set_state(p, GST_STATE_NULL); gst_object_unref(p);
+        QVERIFY(eos);
+
+        RangeServer server(dir.path());
+        server.start();
+        s_queue2Max = -1;
+        gst_debug_remove_log_function(gst_debug_log_default);
+        gst_debug_add_log_function(&watchQueue2, nullptr, nullptr);
+        gst_debug_set_threshold_for_name("queue2", GST_LEVEL_INFO);
+        {
+            VideoDeck deck(QStringLiteral("http://127.0.0.1:%1/clip.mp4").arg(server.port()).toStdString());
+            deck.start();
+            QTRY_VERIFY_WITH_TIMEOUT(deck.frameAt(0.0).has_value(), 5000);
+            QElapsedTimer t;
+            t.start();
+            for (double pos = 0; pos < 3.0; pos = t.elapsed() / 1000.0) {
+                deck.frameAt(pos);
+                QTest::qWait(20);
+            }
+        }
+        VideoDeck::joinAllTeardowns();
+        gst_debug_unset_threshold_for_name("queue2");
+        gst_debug_remove_log_function(&watchQueue2);
+        gst_debug_add_log_function(gst_debug_log_default, nullptr, nullptr);
+        if (s_queue2Max < 0) QSKIP("GStreamer is built without its debug log");
+        QCOMPARE(s_queue2Max.load(), qint64(VideoDeck::kReadAheadBytes));
     }
 
     // The frame is the decoder's own I420: three planes, chroma at half size,

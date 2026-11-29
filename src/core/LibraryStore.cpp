@@ -255,13 +255,6 @@ LibraryStore::LibraryStore(SidecarService* sidecar, SettingsStore* settings, QOb
     connect(&filterDebounce_, &QTimer::timeout, this, [this] { albumsStale_ = true; rebuildPlaylists(); requery(); });
 }
 
-int LibraryStore::downloadedCount() const {
-    int n = 0;
-    for (const auto& r : rows_)
-        if (r.downloaded) ++n;
-    return n;
-}
-
 void LibraryStore::setSortKey(const QString& k) {
     if (k == sortKey_) return;
     sortKey_ = k; albumsStale_ = true; emit viewChanged(); requery();

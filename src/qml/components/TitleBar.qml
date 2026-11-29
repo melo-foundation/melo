@@ -234,10 +234,10 @@ Rectangle {
             IconButton {
                 objectName: "titleButton"
                 visible: !tb.words
-                anchors.centerIn: parent
-                anchors.horizontalCenterOffset: titleBar.grid ? Theme.gridRule / 2 : 0
-                // a cell is its rule plus an even interior: rounding the odd whole would put the key half a px right
-                anchors.alignWhenCentered: !titleBar.grid
+                anchors.centerIn: titleBar.grid ? undefined : parent
+                // a cell: centred in what is right of its rule, unrounded (anchors round the half first)
+                x: titleBar.grid ? Theme.gridRule + (tb.width - Theme.gridRule - width) / 2 : 0
+                y: titleBar.grid ? (tb.height - height) / 2 : 0
                 name: tb.glyph; size: titleBar.grid ? Theme.cellGlyph(tb.glyph, tb.height, 13) : Theme.glyph(13)
                 // on: the words' ink on an active face, the highlight alone when bare
                 ink: tb.active ? (tb.look === "button" ? "titleGlyphActive" : "highlight")

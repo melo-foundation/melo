@@ -3,19 +3,16 @@ import ".."
 import "../.."
 
 // A tint's Layers view, under its stack in the tint's picker: which places take the
-// stack, where it goes in each, how many places, and the words' lowest contrast.
+// stack and where it goes in each.
 Column {
     id: tlr
     property var tint: ({})
     property real controlWidth: Theme.sp(190)
     // the picker's edit: a row's value goes there, written on its OK
     property var write: (k, v) => {}
-    readonly property string tid: String(tint && tint.id !== undefined ? tint.id : "")
     readonly property string name: String(tint && tint.name ? tint.name : "")
     readonly property string apply: tint && tint.apply ? String(tint.apply) : "follow"
     readonly property string position: tint && tint.position ? String(tint.position) : "replace"
-    readonly property bool backed: typeof ThemeBackend !== "undefined"
-    readonly property real contrast: tlr.backed ? (ThemeBackend.revision, tlr.tid.length ? ThemeBackend.tintContrast(tlr.tid) : 0) : 0
     width: parent ? parent.width : 300
 
     ARow {
@@ -45,18 +42,5 @@ Column {
             value: tlr.position
             onPicked: (v) => tlr.write("position", v)
         }
-    }
-    ARow {
-        objectName: "tintLayerPlaces:" + tlr.name
-        label: "Places"
-        value: String(tlr.tint && tlr.tint.places !== undefined ? tlr.tint.places : 0)
-        controlWidth: 0
-    }
-    ARow {
-        objectName: "tintContrast:" + tlr.name
-        visible: tlr.contrast > 0
-        label: "Contrast"
-        value: tlr.contrast.toFixed(1) + ":1"
-        controlWidth: 0
     }
 }

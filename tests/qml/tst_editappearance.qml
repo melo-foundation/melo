@@ -47,7 +47,7 @@ Item {
             partFace: "look", swatchFace: "look", partMenuFace: "look", rowOpacity: "look",
             "bgKey:type": "look", "key:windowBorder": "look", shapeRows: "look", bandRows: "look",
             glyphRows: "glyphs", glyphSearch: "glyphs", "glyphCell:play": "glyphs",
-            rowReachCount: "look", rowScopedTints: "look",
+            rowScopedTints: "look",
             rowColourPreset: "theme", editorColourPreset: "theme", editorColourPresetMenu: "theme",
             advancedEntries: "theme", rowTransparencyPreset: "theme", editorTransparencyPreset: "theme",
             editorTransparencyPresetMenu: "theme", rowTints: "theme", editorSuggestTints: "theme",
@@ -204,7 +204,7 @@ Item {
             const lc = Qt.createComponent("../../src/qml/components/appearance/TintLayerRows.qml")
             verify(lc.status === Component.Ready, lc.errorString())
             const layerRows = lc.createObject(tintsRow.parent, { width: tintsRow.width,
-                tint: { id: "ground", name: "Paper", layers: [{ source: "comic" }], apply: "forced", position: "over", places: 57 } })
+                tint: { id: "ground", name: "Paper", layers: [{ source: "comic" }], apply: "forced", position: "over" } })
             verify(layerRows !== null)
             for (const ty of types) {
                 Theme.ts.font = ty.font; Theme.ts.textCase = ty.textCase; Theme.ts.typeRamp = ty.typeRamp; Theme.tsChanged()

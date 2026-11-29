@@ -67,25 +67,6 @@ Item {
     property bool hoverEdge: false
     function rectOf(item) { return Painted.rectOf(item, host) }
     function onScreen(i) { const r = host.rectOf(i); return r.width > 0 && r.height > 0 }
-    // what a reach paints here: items drawing the roles inside the scope, or
-    // with no roles every kind item inside it
-    function countFor(roles, scope) {
-        if (!scene || host.editorOwned) return 0
-        return PickJs.drawingAny(scene, roles, [host], 2000)
-            .filter(i => (scope === "" || Theme.scopesOf(i).indexOf(scope) >= 0) && host.onScreen(i)).length
-    }
-    function countInScope(scope) {
-        if (!scene || host.editorOwned) return 0
-        let n = 0
-        const visit = (it) => {
-            if (!it.visible || it.opacity <= 0 || it === host) return
-            if (ThemeEdit.kindItemOf(it) === it && Theme.scopesOf(it).indexOf(scope) >= 0 && host.onScreen(it)) ++n
-            const kids = it.children || []
-            for (let i = 0; i < kids.length; ++i) visit(kids[i])
-        }
-        visit(scene)
-        return n
-    }
     Component.onCompleted: ThemeEdit.hosts.push(host)
     Component.onDestruction: { const i = ThemeEdit.hosts.indexOf(host); if (i >= 0) ThemeEdit.hosts.splice(i, 1) }
 

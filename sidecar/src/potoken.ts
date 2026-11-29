@@ -246,8 +246,8 @@ function topUp(s: Session): Promise<void> {
         for (const id of wanted) {
           const h = ahead.get(id);
           if (h && Date.now() - h.at < AHEAD_REMINT_MS) continue;
-          // MELO_POTOKEN_AHEAD_WRONG: bound to another video, so googlevideo refuses it (fallback test)
-          const token = await s.mint(process.env.MELO_POTOKEN_AHEAD_WRONG ? `${id}x` : id);
+          // test switch, local builds only: MELO_POTOKEN_AHEAD_WRONG binds it to another video, so googlevideo refuses it
+          const token = await s.mint(MELO_DEV_SWITCHES && process.env.MELO_POTOKEN_AHEAD_WRONG ? `${id}x` : id);
           const at = Date.now();
           ahead.set(id, { token, at, until: Math.min(at + AHEAD_VALID_MS, s.expiresAt + TTL_SAFETY_MS) });
           n++;

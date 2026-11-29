@@ -130,7 +130,7 @@ Item {
             r.open("GET", Qt.resolvedUrl(data.url), false)
             r.send()
             // themes that do not ship are absent from a shipped tree
-            if (!r.responseText && data.url.indexOf("/src/qml/themes/") >= 0 && ["raw", "signal", "concrete-raw"].indexOf(data.tag) >= 0)
+            if (!r.responseText && (data.url.indexOf("/resources/themes/") >= 0 || ["raw", "signal", "concrete-raw"].indexOf(data.tag) >= 0))
                 skip(data.tag + " is not in this tree")
             verify(r.responseText.length > 0, "cannot read " + Qt.resolvedUrl(data.url) + " (QML_XHR_ALLOW_FILE_READ=1?)")
             const settings = JSON.parse(r.responseText).settings || {}, saved = {}

@@ -90,6 +90,9 @@ VideoDeck::VideoDeck(const std::string& uri, Output out) {
     if (uri.rfind("http", 0) == 0) meloFixTsContinuity(decode);   // HLS segments; see TsContinuity.h
     // A ring buffer puts qtdemux in pull mode; in push mode it refuses seeks in fragmented MP4.
     g_object_set(decode, "ring-buffer-max-size", guint64(32 * 1024 * 1024), nullptr);
+    // A fixed read-ahead: uridecodebin would cut it to 2 s of the tagged bitrate, and each
+    // fragment past that would reopen the connection twice.
+    g_object_set(decode, "buffer-size", gint(kReadAheadBytes), nullptr);
     g_object_set(queue_, "max-size-buffers", 2u, "max-size-bytes", 0u, "max-size-time", guint64(0), nullptr);
     GstCaps* caps = gst_caps_from_string(out == Output::Planar ? "video/x-raw,format={NV12,I420}"
                                                                : "video/x-raw,format=RGBA");
@@ -596,6 +599,57 @@ std::optional<VideoFrame> VideoDeck::frameAt(double position) {
     return shown;
 }
 
+// decodebin removes the decoders it tried and dropped: the one left is the one decoding.
+static std::string videoDecoderIn(GstElement* bin) {
+    std::string name = "none";
+    if (!bin || !GST_IS_BIN(bin)) return name;
+    GstIterator* it = gst_bin_iterate_recurse(GST_BIN(bin));
+    GValue v = G_VALUE_INIT;
+    while (gst_iterator_next(it, &v) == GST_ITERATOR_OK) {
+        auto* e = GST_ELEMENT(g_value_get_object(&v));
+        GstElementFactory* f = gst_element_get_factory(e);
+        const gchar* klass = f ? gst_element_factory_get_metadata(f, GST_ELEMENT_METADATA_KLASS) : nullptr;
+        if (klass && strstr(klass, "Decoder") && strstr(klass, "Video"))
+            name = gst_plugin_feature_get_name(GST_PLUGIN_FEATURE(f));
+        g_value_unset(&v);
+    }
+    gst_iterator_free(it);
+    return name;
+}
+
+// A pad's negotiated video format, with its memory when that is not system memory.
+static std::string padFormat(GstElement* e, const char* pad) {
+    std::string out = "none";
+    GstPad* p = e ? gst_element_get_static_pad(e, pad) : nullptr;
+    GstCaps* caps = p ? gst_pad_get_current_caps(p) : nullptr;
+    if (caps && gst_caps_get_size(caps) > 0) {
+        const gchar* f = gst_structure_get_string(gst_caps_get_structure(caps, 0), "format");
+        out = f ? f : "?";
+        GstCapsFeatures* feat = gst_caps_get_features(caps, 0);
+        if (feat && !gst_caps_features_is_equal(feat, GST_CAPS_FEATURES_MEMORY_SYSTEM_MEMORY))
+            if (gchar* fs = gst_caps_features_to_string(feat)) { out += std::string(" (") + fs + ")"; g_free(fs); }
+    }
+    if (caps) gst_caps_unref(caps);
+    if (p) gst_object_unref(p);
+    return out;
+}
+
+// What the decoder gives and what the deck hands on: `format P010_10LE 1920x1080 bt709, drawn as NV12`.
+static std::string streamFormat(GstElement* queue, GstElement* appsink) {
+    std::string drawn = "none", size, color;
+    GstPad* p = appsink ? gst_element_get_static_pad(appsink, "sink") : nullptr;
+    GstCaps* caps = p ? gst_pad_get_current_caps(p) : nullptr;
+    GstVideoInfo info;
+    if (caps && gst_video_info_from_caps(&info, caps)) {
+        drawn = gst_video_format_to_string(GST_VIDEO_INFO_FORMAT(&info));
+        size = std::to_string(GST_VIDEO_INFO_WIDTH(&info)) + "x" + std::to_string(GST_VIDEO_INFO_HEIGHT(&info));
+        if (gchar* c = gst_video_colorimetry_to_string(&info.colorimetry)) { color = c; g_free(c); }
+    }
+    if (caps) gst_caps_unref(caps);
+    if (p) gst_object_unref(p);
+    return padFormat(queue, "src") + " " + size + (color.empty() ? "" : " " + color) + ", drawn as " + drawn;
+}
+
 void VideoDeck::markArrival() {
     sawSample_.store(true);
     if (const double sent = seekSentMs_.exchange(0); sent > 0) {
@@ -604,7 +658,10 @@ void VideoDeck::markArrival() {
         if (seekLandedCb_) seekLandedCb_();
     }
     if (!firstFired_.exchange(true)) {
-        std::fprintf(stderr, "[%9.1f] [%s] first frame\n", meloLogMs(), name_.c_str());
+        std::fprintf(stderr, "[%9.1f] [%s] first frame, decoder %s\n", meloLogMs(), name_.c_str(),
+                     videoDecoderIn(branch_ ? branch_ : pipeline_).c_str());
+        std::fprintf(stderr, "[%9.1f] [%s] format %s\n", meloLogMs(), name_.c_str(),
+                     streamFormat(queue_, appsink_).c_str());
         if (firstFrameCb_) firstFrameCb_();
     }
 }

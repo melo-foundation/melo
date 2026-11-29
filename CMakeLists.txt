@@ -400,6 +400,12 @@ find_program(MELO_PNPM NAMES pnpm pnpm.cmd)
 if(NOT MELO_PNPM)
     message(FATAL_ERROR "pnpm not found. Install it: npm install -g pnpm")
 endif()
+# a tree with src/dev builds the sidecar's test switches in; a release tree has none
+if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/src/dev/dev.cmake")
+    set(MELO_SIDECAR_BUILD build:dev)
+else()
+    set(MELO_SIDECAR_BUILD build)
+endif()
 file(GLOB_RECURSE MELO_SIDECAR_SRC CONFIGURE_DEPENDS
      "${CMAKE_CURRENT_SOURCE_DIR}/sidecar/src/*.ts")
 list(FILTER MELO_SIDECAR_SRC EXCLUDE REGEX "\\.test\\.ts$")
@@ -412,9 +418,10 @@ add_custom_command(
     # confirmModulesPurge=false: when pnpm wants to rebuild node_modules it
     # asks first, and with no terminal it aborts the build instead
     COMMAND "${MELO_PNPM}" install --frozen-lockfile --config.confirmModulesPurge=false
-    COMMAND "${MELO_PNPM}" build
+    COMMAND "${MELO_PNPM}" run ${MELO_SIDECAR_BUILD}
     WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/sidecar"
     DEPENDS ${MELO_SIDECAR_SRC}
+            "${CMAKE_CURRENT_SOURCE_DIR}/sidecar/build.mjs"
             "${CMAKE_CURRENT_SOURCE_DIR}/sidecar/package.json"
             "${CMAKE_CURRENT_SOURCE_DIR}/sidecar/pnpm-lock.yaml"
     COMMENT "Building the sidecar"
@@ -870,11 +877,6 @@ if(Qt6Test_FOUND)
     target_include_directories(tst_themeformat PRIVATE src/core)
     target_link_libraries(tst_themeformat PRIVATE Qt6::Core Qt6::Test)
     add_test(NAME themeformat COMMAND tst_themeformat)
-    # docs/theme-format.md's settings and parts tables are the code's; skipped where scripts/ is absent
-    find_program(MELO_PYTHON3 python3)
-    if(MELO_PYTHON3 AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/scripts/theme-tables.py")
-        add_test(NAME themetables COMMAND ${MELO_PYTHON3} -I ${CMAKE_CURRENT_SOURCE_DIR}/scripts/theme-tables.py --check)
-    endif()
 
     add_executable(tst_themepresets tests/cpp/tst_themepresets.cpp src/core/ThemePresets.cpp
         src/core/ThemeFormat.cpp src/core/ThemeTree.cpp)
@@ -979,13 +981,6 @@ if(Qt6Test_FOUND)
     target_link_libraries(tst_splashchoice PRIVATE Qt6::Gui Qt6::Qml Qt6::Test ZLIB::ZLIB)
     add_test(NAME splashchoice COMMAND tst_splashchoice)
     set_tests_properties(splashchoice PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
-
-    # the Discord plugin against a fake Discord socket; skipped where plugins/ is absent
-    find_program(MELO_NODE node)
-    if(MELO_NODE AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/plugins/discord-presence.test.mjs")
-        add_test(NAME discordpresence COMMAND ${MELO_NODE} --test
-                 "${CMAKE_CURRENT_SOURCE_DIR}/plugins/discord-presence.test.mjs")
-    endif()
 
     # builtIn stays off disk: old files load without it, a forged one is a user theme
     add_executable(tst_themebuiltin
@@ -1376,15 +1371,6 @@ if(Qt6Test_FOUND)
     else()
         message(WARNING "qmltestrunner not found — the QML suites will not run")
     endif()
-    # the baseline is Qt 6.12's qmllint output; other versions warn differently
-    if(Qt6_VERSION VERSION_GREATER_EQUAL 6.12 AND EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/scripts/qmllint.sh)
-        add_test(NAME qmllint
-                 COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/scripts/qmllint.sh)
-        # a change handler reading its signal's value undeclared
-        add_test(NAME signal-params
-                 COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/scripts/signal-params.sh)
-        set_tests_properties(qmllint PROPERTIES ENVIRONMENT "MELO_QT=${_melo_qt_bin}/..")
-    endif()
     # these draw with the GPU and compare grabs; in parallel they miss frames
     foreach(t tst_styledfills tst_edgefills tst_imagefills tst_imagefills_dpr
               tst_toonfills tst_borderblur tst_fillcache tst_scrollfills)
@@ -1392,7 +1378,6 @@ if(Qt6Test_FOUND)
             set_tests_properties(${t} PROPERTIES RUN_SERIAL TRUE)
         endif()
     endforeach()
-    include(tests/local.cmake OPTIONAL)
 
     add_executable(tst_pinmode tests/cpp/tst_pinmode.cpp src/core/PinMode.h)
     target_include_directories(tst_pinmode PRIVATE src/core)
@@ -1758,8 +1743,7 @@ if(Qt6Test_FOUND)
     qt_add_resources(tst_startupsound "tst_sounds" PREFIX "/melo/sounds" BASE resources/sounds
                      FILES resources/sounds/startup.mp3)
     target_include_directories(tst_startupsound PRIVATE src/audio src/core src/rpc src/vis)
-    target_compile_definitions(tst_startupsound PRIVATE MELO_BIN="$<TARGET_FILE:${MELO_EXE_TARGET}>"
-                              MELO_TEST_CONFIG_SH="${CMAKE_CURRENT_SOURCE_DIR}/scripts/test-config.sh")
+    target_compile_definitions(tst_startupsound PRIVATE MELO_BIN="$<TARGET_FILE:${MELO_EXE_TARGET}>")
     target_link_libraries(tst_startupsound PRIVATE Qt6::Gui Qt6::Qml Qt6::Network Qt6::Test ${MELO_GST_LIB})
     add_dependencies(tst_startupsound ${MELO_EXE_TARGET})
     add_test(NAME startupsound COMMAND tst_startupsound)
@@ -1769,23 +1753,6 @@ if(Qt6Test_FOUND)
     target_include_directories(tst_gstcheck PRIVATE src/audio)
     target_link_libraries(tst_gstcheck PRIVATE Qt6::Core Qt6::Test ${MELO_GST_LIB})
     add_test(NAME gstcheck COMMAND tst_gstcheck)
-    # scripts/audio-cut: track changes on the real sound server; built on request only, absent from the shipped tree
-    if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/scripts/audio-cut/harness.cpp")
-        add_executable(audio-cut-harness EXCLUDE_FROM_ALL scripts/audio-cut/harness.cpp
-            src/audio/AudioEngine.cpp src/audio/SourceDeck.cpp src/audio/VideoDeck.cpp src/vis/SpectrumSource.cpp)
-        target_include_directories(audio-cut-harness PRIVATE src/audio src/core src/vis)
-        target_link_libraries(audio-cut-harness PRIVATE Qt6::Core Qt6::Qml Qt6::Network ${MELO_GST_LIB})
-    endif()
-
-    # scripts/audio-device: the Playback device on the real sound server; built on request only
-    if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/scripts/audio-device/harness.cpp")
-        add_executable(audio-device-harness EXCLUDE_FROM_ALL scripts/audio-device/harness.cpp
-            src/audio/AudioDevices.cpp src/audio/AudioEngine.cpp src/audio/SourceDeck.cpp
-            src/audio/VideoDeck.cpp src/vis/SpectrumSource.cpp)
-        target_include_directories(audio-device-harness PRIVATE src/audio src/core src/vis)
-        target_link_libraries(audio-device-harness PRIVATE Qt6::Core Qt6::Qml Qt6::Network ${MELO_GST_LIB})
-    endif()
-
     add_executable(tst_pcmqueue tests/cpp/tst_pcmqueue.cpp)
     target_include_directories(tst_pcmqueue PRIVATE src/audio)
     target_link_libraries(tst_pcmqueue PRIVATE Qt6::Core Qt6::Test)
@@ -2358,20 +2325,9 @@ if(Qt6Test_FOUND)
     set_tests_properties(${_melo_tests}    PROPERTIES TIMEOUT 120)
     set_tests_properties(eqsync            PROPERTIES TIMEOUT 120)
     set_tests_properties(advancepolicy     PROPERTIES TIMEOUT 120)
-
-    # LeakSanitizer suppressions for GStreamer's registry, the session bus and
-    # the GL driver. set_property(TEST ... APPEND), since the QML suites already
-    # set QT_QPA_PLATFORM and set_tests_properties cannot APPEND. The file is
-    # optional because LSan aborts on an unreadable suppressions path.
-    if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/lsan-suppressions.txt")
-        get_property(_melo_tests DIRECTORY PROPERTY TESTS)
-        set_property(TEST ${_melo_tests} APPEND PROPERTY ENVIRONMENT
-            "LSAN_OPTIONS=suppressions=${CMAKE_CURRENT_SOURCE_DIR}/tests/lsan-suppressions.txt")
-    endif()
 endif()
 
-include(src/dev/gen-tools.cmake OPTIONAL)
-include(src/dev/dev.cmake OPTIONAL)
+include(tests/local.cmake OPTIONAL)
 
 # every test binary that compiles a QML-facing store gets the guard's registry
 get_property(_melo_targets DIRECTORY PROPERTY BUILDSYSTEM_TARGETS)
@@ -2386,29 +2342,6 @@ foreach(_t IN LISTS _melo_targets)
         endif()
     endif()
 endforeach()
-
-# a Settings switch that reads Settings.uiGet must refresh through win.uiGen; skipped where scripts/ is absent
-if((BUILD_TESTING OR NOT DEFINED BUILD_TESTING) AND EXISTS "${CMAKE_SOURCE_DIR}/scripts/checks/settings-live.sh")
-    add_test(NAME settings_live COMMAND bash ${CMAKE_SOURCE_DIR}/scripts/checks/settings-live.sh
-             ${CMAKE_SOURCE_DIR}/src/qml/components/SettingsWindow.qml)
-endif()
-
-# every themeable thing has a Pick, a Find entry and a control in the theme editor
-if((BUILD_TESTING OR NOT DEFINED BUILD_TESTING) AND EXISTS "${CMAKE_SOURCE_DIR}/scripts/checks/editor-reach.js")
-    find_program(MELO_NODE node)
-    if(MELO_NODE)
-        add_test(NAME editor_reach COMMAND ${MELO_NODE} ${CMAKE_SOURCE_DIR}/scripts/checks/editor-reach.js
-                 --check --out ${CMAKE_CURRENT_BINARY_DIR}/editor-reach.md)
-    endif()
-endif()
-
-# every child process melo or its installer starts on Windows opens no console window
-if((BUILD_TESTING OR NOT DEFINED BUILD_TESTING) AND EXISTS "${CMAKE_SOURCE_DIR}/scripts/checks/no-consoles.js")
-    find_program(MELO_NODE node)
-    if(MELO_NODE)
-        add_test(NAME no_consoles COMMAND ${MELO_NODE} ${CMAKE_SOURCE_DIR}/scripts/checks/no-consoles.js ${CMAKE_SOURCE_DIR})
-    endif()
-endif()
 
 # every test runs melo silent: fake audio output and no startup sound
 get_property(_melo_tests DIRECTORY PROPERTY TESTS)

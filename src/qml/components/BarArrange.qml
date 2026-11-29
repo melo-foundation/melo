@@ -929,8 +929,7 @@ Item {
         property bool dragging: false
         property real px: 0
         property real py: 0
-        onPressed: (m) => { dragging = false; px = m.x; py = m.y; ed.takeKeys()
-                            if (MELO_ARRANGE_DEBUG) console.warn("[arrange] press pick=" + pick + " from=" + JSON.stringify(from)) }
+        onPressed: (m) => { dragging = false; px = m.x; py = m.y; ed.takeKeys() }
         // a press that moves a little is a click: the drag starts past a
         // threshold, so picking an item does not turn into a drop of it
         onPositionChanged: (m) => {
@@ -949,7 +948,6 @@ Item {
             if (ed.dragItem !== null && (B.outsideBand(p.y, ed.height, ed.dropZone()) || B.outsideWindow(w.x, w.y, ed.Window.width, ed.Window.height))) ed.handOff()
         }
         onReleased: (m) => {
-            if (MELO_ARRANGE_DEBUG) console.warn("[arrange] released dragging=" + dragging + " at=" + JSON.stringify(ed.dragAt) + " handed=" + ed.handed)
             if (ed.handed) { dragging = false; return }
             if (!dragging) { if (pick.length) { const p = mapToItem(ed, m.x, m.y); ed.clickPick(pick, from, p.x, p.y) } return }
             dragging = false

@@ -5,6 +5,7 @@ import { defineConfig } from "vitest/config";
 // silently. Run via `npm run test:drift` / .github/workflows/drift.yml.
 // Deliberately separate from the offline unit suite (`npm test`).
 export default defineConfig({
+  define: { MELO_DEV_SWITCHES: "true" },
   test: {
     include: ["drift/**/*.drift.ts"],
     testTimeout: 120_000,

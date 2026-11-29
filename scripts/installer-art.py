@@ -335,7 +335,7 @@ def glow_text(bg, xy, text, font, colour):
     layer = Image.new('RGBA', bg.size, (0, 0, 0, 0)); ImageDraw.Draw(layer).text(xy, text, font=font, fill=colour + (255,))
     halo = layer.filter(ImageFilter.GaussianBlur(4)); bg.alpha_composite(halo); bg.alpha_composite(halo); bg.alpha_composite(layer)
 HIFI = ROOT / 'src/qml/themes/hifi/pictures'
-HIFI_TINTS = {'amber': (255, 180, 68), 'green': (109, 255, 156)}   # Hi-Fi's display tints (scripts/hifi-render/colours.py)
+HIFI_TINTS = {'amber': (255, 180, 68), 'green': (109, 255, 156)}   # Hi-Fi's display tints
 def nine(src, size, cut=16):
     # a nine-slice stretch of one of Hi-Fi's pictures
     im = src if isinstance(src, Image.Image) else Image.open(src).convert('RGBA'); w, h = size; c = min(cut, im.width // 2 - 1, im.height // 2 - 1)

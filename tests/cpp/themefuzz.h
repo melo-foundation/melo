@@ -1,7 +1,7 @@
 #pragma once
 // The theme edit fuzzer's shared parts: a seeded generator of edits, the stores
 // over a scratch config, the snapshots the invariants compare, and the shrinker.
-// tst_themefuzz.cpp runs it; scripts/theme-fuzz.sh is the long run.
+// tst_themefuzz.cpp runs it.
 #include <QDir>
 #include <QFile>
 #include <QJsonArray>

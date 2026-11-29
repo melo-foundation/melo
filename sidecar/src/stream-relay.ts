@@ -124,22 +124,60 @@ function ensureServer(): Promise<void> {
 }
 
 // One upstream chunk request; `why` is set before any abort the relay makes.
+// Its body is read into memory as it arrives, up to one chunk: googlevideo drops
+// a response left unread (a prefetch waited ~37 s for a 360p player).
 interface Pending {
   from: number;
   ctrl: AbortController;
   res: Promise<Response>;
   why?: "no headers" | "body idle";
+  parts: Uint8Array[];
+  held: number;
+  done: boolean;
+  err?: unknown;
+  wake: (() => void) | null;
 }
 
 function startChunk(entry: Entry, from: number, to: number): Pending {
-  const p = { from, ctrl: new AbortController() } as Pending;
-  const timer = setTimeout(() => { p.why = "no headers"; p.ctrl.abort(); }, tuning.headersMs);
-  p.res = fetch(entry.url, {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => { p.why = "no headers"; ctrl.abort(); }, tuning.headersMs);
+  const res = fetch(entry.url, {
     headers: { Range: `bytes=${from}-${to}`, ...(entry.headers || {}) },
-    signal: p.ctrl.signal,
+    signal: ctrl.signal,
   }).finally(() => clearTimeout(timer));
-  p.res.catch(() => {});   // abandoned on break or close: no unhandled rejection
+  const p: Pending = { from, ctrl, res, parts: [], held: 0, done: false, wake: null };
+  p.res.then((r) => { if ((r.status === 206 || r.status === 200) && r.body) void pump(p, r.body); }, () => {});
   return p;
+}
+
+const signal = (p: Pending) => { const w = p.wake; p.wake = null; w?.(); };
+
+// Reads a chunk's body ahead of the player; pauses only past a chunk's worth
+// (a 200 that ignored the Range), where the player's pace is the limit.
+async function pump(p: Pending, body: ReadableStream<Uint8Array>): Promise<void> {
+  const reader = body.getReader();
+  try {
+    for (;;) {
+      while (p.held >= tuning.chunk && !p.ctrl.signal.aborted) await new Promise<void>((r) => { p.wake = r; });
+      const idle = setTimeout(() => { p.why = "body idle"; p.ctrl.abort(); }, tuning.idleMs);
+      let r: ReadableStreamReadResult<Uint8Array>;
+      try { r = await reader.read(); } finally { clearTimeout(idle); }
+      if (r.done) break;
+      p.parts.push(r.value);
+      p.held += r.value.byteLength;
+      signal(p);
+    }
+    p.done = true;
+  } catch (e) {
+    p.err = e;
+  }
+  signal(p);
+}
+
+/** Waits until the chunk has bytes, has ended or has failed. */
+function more(p: Pending): Promise<void> {
+  if (p.parts.length || p.done || p.err !== undefined) return Promise.resolve();
+  return new Promise<void>((r) => { p.wake = r; });
 }
 
 type Ending = "complete" | "client closed" | "upstream error" | "timeout";
@@ -178,8 +216,7 @@ async function handle(req: http.IncomingMessage, res: http.ServerResponse): Prom
   // the only close listener on this response
   res.on("close", () => {
     closed = true;
-    cur?.ctrl.abort();
-    next?.ctrl.abort();
+    for (const p of [cur, next]) if (p) { p.ctrl.abort(); signal(p); }
     wake?.();
   });
   const drain = () => new Promise<void>((r) => { wake = r; res.once("drain", r); });
@@ -250,15 +287,19 @@ async function handle(req: http.IncomingMessage, res: http.ServerResponse): Prom
         if (!closed && nPos < total && nPos <= clientEnd)
           next = startChunk(entry, nPos, Math.min(nPos + tuning.chunk - 1, clientEnd));
         if (upstream.body) {
-          const reader = upstream.body.getReader();
           for (;;) {
-            const idle = setTimeout(() => { chunk.why = "body idle"; chunk.ctrl.abort(); }, tuning.idleMs);
-            let r: ReadableStreamReadResult<Uint8Array>;
-            try { r = await reader.read(); } finally { clearTimeout(idle); }
-            if (r.done || closed) break;
-            received += r.value.byteLength;
-            sent += r.value.byteLength;
-            if (!res.write(r.value) && !closed) await drain();
+            await more(chunk);
+            if (closed) break;
+            const v = chunk.parts.shift();
+            if (!v) {
+              if (chunk.err !== undefined) throw chunk.err;
+              break;   // done
+            }
+            chunk.held -= v.byteLength;
+            signal(chunk);
+            received += v.byteLength;
+            sent += v.byteLength;
+            if (!res.write(v) && !closed) await drain();
             if (closed) break;
           }
         }

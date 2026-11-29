@@ -278,8 +278,6 @@ QJsonValue untint(const QJsonValue& entry, int index, const QString& id);
 QJsonValue setOffsets(const QJsonValue& entry, int index, const QJsonObject& offsets);
 // slot `index`'s ref with `layers: false` (on false) or without it
 QJsonValue setPlaceLayers(const QJsonValue& entry, int index, bool on);
-// WCAG contrast of two colours, 1 … 21
-double contrastRatio(const Rgb& a, const Rgb& b);
 QJsonValue setSlotColour(const QJsonValue& entry, int index, const QString& hex);
 QJsonValue resolveRefs(const QJsonValue& e, const TintMap& tints);
 // each place on a tint with layers drawn as that stack in its own colour; refs left for resolveRefs

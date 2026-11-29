@@ -501,17 +501,6 @@ MeloWindow {
             border.color: Theme.danger
         }
     }
-    // how many items the chosen reach paints, in every window; counted once
-    // the pick or the reach settles, not in a binding (it walks every tree)
-    property int onScreen: 0
-    function countReach() {
-        if (!ed.visible || !ThemeEdit.role.length) { ed.onScreen = 0; return }
-        let n = 0
-        for (let i = 0; i < ThemeEdit.hosts.length; ++i)
-            n += ed.reach.everything ? ThemeEdit.hosts[i].countInScope(ed.reach.scope)
-                                     : ThemeEdit.hosts[i].countFor(ThemeEdit.selRoles, ed.reach.scope)
-        ed.onScreen = n
-    }
     // the roles an edit of the node at the reach changes: the node's own and
     // every role below it that takes its value from the node or above it
     function affectedRoles() {
@@ -549,17 +538,17 @@ MeloWindow {
         ThemeEdit.selScope = ed.reach.scope
         ThemeEdit.selGen++
     }
-    Timer { id: countTimer; interval: 150; onTriggered: { ed.updateSelection(); ed.countReach() } }
-    onNodeChanged: countTimer.restart()
-    onReachChanged: countTimer.restart()
+    Timer { id: selTimer; interval: 150; onTriggered: ed.updateSelection() }
+    onNodeChanged: selTimer.restart()
+    onReachChanged: selTimer.restart()
     Connections {
         target: typeof ThemeBackend !== "undefined" ? ThemeBackend : null
-        function onRevisionChanged() { if (ThemeEdit.role.length) countTimer.restart() }
+        function onRevisionChanged() { if (ThemeEdit.role.length) selTimer.restart() }
     }
     Connections {
         target: ThemeEdit
         function onPickGenChanged() {
-            countTimer.restart()
+            selTimer.restart()
             ed.slotFromPick()
             // a tint waiting for a pick takes the picked part, everywhere it is that kind
             if (ThemeEdit.pendingTint.length && ThemeEdit.role.length) {
@@ -574,7 +563,7 @@ MeloWindow {
                 ed.say(lookPanel.tintName(t) + " · " + Reach.kindWords(ed.node)[0])
             }
         }
-        function onReachIndexChanged() { countTimer.restart() }
+        function onReachIndexChanged() { selTimer.restart() }
     }
 
     DropMenu { id: editorMenu }

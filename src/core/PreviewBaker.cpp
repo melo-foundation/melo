@@ -53,7 +53,7 @@ static const char* kShared[] = {
     "CommandMap", "InterceptMap", "AnimClock", "SlotMap", "BarButtons", "FrameClock", "PluginFills", "Player",
     "PlayerState", "Queue", "Suggestions", "Settings", "PreviewStore", "Library", "WindowCtl",
     "Portal", "Spectrum", "UiActivity", "MELO_HAS_GL", "MELO_LIB_DEBUG", "MELO_FOCUS_DEBUG",
-    "MELO_ARRANGE_DEBUG", "MELO_BAR_DEBUG", "MELO_GEOM_DEBUG", "MELO_INK_DEBUG", "NodeSetup",
+    "MELO_BAR_DEBUG", "MELO_GEOM_DEBUG", "MELO_INK_DEBUG", "NodeSetup",
     "MELO_MISSING_GST", "MELO_GST_HINT", "PluginWindows", "PluginUi",
 };
 

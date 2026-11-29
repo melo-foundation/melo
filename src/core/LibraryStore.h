@@ -71,7 +71,6 @@ class LibraryStore : public QObject {
     Q_PROPERTY(QObject* playlists READ playlists CONSTANT)
     Q_PROPERTY(QObject* albums READ albums CONSTANT)
     Q_PROPERTY(int totalCount READ totalCount NOTIFY countsChanged)
-    Q_PROPERTY(int downloadedCount READ downloadedCount NOTIFY countsChanged)
     Q_PROPERTY(QString sortKey READ sortKey WRITE setSortKey NOTIFY viewChanged)
     Q_PROPERTY(bool sortAsc READ sortAsc WRITE setSortAsc NOTIFY viewChanged)
     Q_PROPERTY(QString filter READ filter WRITE setFilter NOTIFY viewChanged)
@@ -106,7 +105,6 @@ public:
     QObject* playlists() { return playlists_; }
     QObject* albums() { return albums_; }
     int totalCount() const { return int(stored_.size()); }
-    int downloadedCount() const;
     QString sortKey() const { return sortKey_; }
     bool sortAsc() const { return sortAsc_; }
     QString filter() const { return filter_; }
