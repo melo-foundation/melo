@@ -506,7 +506,8 @@ private slots:
         QVERIFY(baker_->bakeNow(id, 1, 240, 150));
         const QString before = store_->pathFor(store_->key(id, 1, 240, 150));
         QVERIFY(QFile::exists(before));
-        themes_->setPaletteColor(QStringLiteral("window"), QStringLiteral("#402040"));
+        // colours saved over a copy are one more preset beside its default: a window edit changes the tile
+        themes_->setThemeSetting(QStringLiteral("windowRadius"), 3);
         QVERIFY(themes_->saveActive());
         QVERIFY(baker_->bakeNow(id, 1, 240, 150));
         const QString after = store_->pathFor(store_->key(id, 1, 240, 150));

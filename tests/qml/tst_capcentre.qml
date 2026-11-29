@@ -123,8 +123,12 @@ Item {
             compare(label.topPadding, 0)
             label.text = "Mix 🎵"; wait(20)
             compare(label.topPadding, 0)
+            // back in capitals, centred again (a face whose hinted ascent already does it needs no shift)
             label.text = "Library"; wait(20)
-            verify(label.topPadding !== 0)
+            const capH = -big.tightBoundingRect("H").y / 1000 * label.font.pixelSize
+            const base = label.mapToItem(cell, 0, label.baselineOffset).y
+            fuzzyCompare(base - capH / 2, cell.height / 2, 0.5)
+            compare(base, Math.round(base), "the baseline on a whole px")
         }
     }
 }

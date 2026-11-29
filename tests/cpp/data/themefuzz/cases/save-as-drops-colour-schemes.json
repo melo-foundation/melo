@@ -1,0 +1,32 @@
+{
+    "level": "store",
+    "inv": "save-as",
+    "op": "saveAs",
+    "status": "fixed",
+    "detail": "a scheme the source lists is gone: Light (Fuzz as)",
+    "ops": [
+        {
+            "id": "brutalissimo",
+            "op": "wear",
+            "own": false
+        },
+        {
+            "op": "setTint",
+            "t": 0,
+            "hex": "#4a3432"
+        },
+        {
+            "op": "saveColours",
+            "mode": "dark"
+        },
+        {
+            "op": "setTint",
+            "t": 1,
+            "hex": "#1a1a1a"
+        },
+        {
+            "op": "saveAs",
+            "mode": "dark"
+        }
+    ]
+}

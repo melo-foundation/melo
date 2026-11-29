@@ -750,21 +750,131 @@ private slots:
         store_->deleteTheme(id);
     }
 
-    // a theme saved as Light: its colours are one Light preset, worn as the theme's default
+    // a theme saved as Light keeps its source's schemes; its colours are one more, Light, worn
     void saveAsLightIsALightTheme() {
+        const qsizetype had = store_->colourPresets().size();
         store_->setColourMode(QStringLiteral("dark"));
         store_->pickColour(QStringLiteral("dark"), QStringLiteral("midnight"));
         const QString id = store_->saveThemeAs(QStringLiteral("Lit"), {{"mode", "light"}});
         QVERIFY(!id.isEmpty());
         const QVariantList cp = store_->colourPresets();
-        QCOMPARE(cp.size(), 1);
-        QCOMPARE(cp.first().toMap().value("mode").toString(), QStringLiteral("light"));
-        QCOMPARE(cp.first().toMap().value("name").toString(), QStringLiteral("Lit"));
-        QCOMPARE(store_->wornColour(), cp.first().toMap().value("id").toString());
+        QCOMPARE(cp.size(), had + 1);
+        const QVariantMap lit = presetRow(cp, store_->wornColour());
+        QCOMPARE(lit.value("mode").toString(), QStringLiteral("light"));
+        QCOMPARE(lit.value("name").toString(), QStringLiteral("Lit"));
+        QCOMPARE(store_->colourMode(), QStringLiteral("light"));
         QCOMPARE(colourOf("accent"), QStringLiteral("#ff4a9eff"));
         QVERIFY(!store_->dirty());
+        // a scheme worn as it ships is the copy's default, with no new one
+        store_->setActive(QStringLiteral("modern"));
+        store_->setColourMode(QStringLiteral("dark"));
+        store_->pickColour(QStringLiteral("dark"), QStringLiteral("midnight"));
+        const QString again = store_->saveThemeAs(QStringLiteral("Night"), {{"mode", "dark"}});
+        QCOMPARE(store_->colourPresets().size(), had);
+        QCOMPARE(store_->wornColour(), QStringLiteral("midnight"));
+        QVERIFY(!store_->dirty());
+        store_->deleteTheme(again);
         store_->setActive(QStringLiteral("modern"));
         store_->deleteTheme(id);
+    }
+
+    // Save as from a built-in with a saved Custom and a live one: the new theme lists every
+    // scheme of its source, each drawn as there, the saved Custom, and the live colours, worn
+    void saveAsKeepsEveryScheme_data() {
+        QTest::addColumn<QString>("id");
+        QTest::addColumn<QString>("mode");
+        for (const char* t : {"brutalissimo", "modern", "gel", "hifi"})
+            for (const char* m : {"light", "dark"}) QTest::newRow(qPrintable(QString("%1 %2").arg(t, m))) << QString(t) << QString(m);
+    }
+    void saveAsKeepsEveryScheme() {
+        QFETCH(QString, id);
+        QFETCH(QString, mode);
+        if (!shippedTheme(id)) QSKIP("not in this tree");
+        store_->setActive(id);
+        store_->setColourMode(mode);
+        // each light and dark scheme as the source draws it
+        const QVariantList shipped = store_->colourPresets();
+        QVERIFY(shipped.size() > 1);
+        QHash<QString, QVariantMap> drawn, set;   // palette and settings per scheme
+        for (const QVariant& v : shipped) {
+            const QString pid = v.toMap().value("id").toString(), kind = v.toMap().value("mode").toString();
+            if (kind != QLatin1String("light") && kind != QLatin1String("dark")) continue;
+            store_->pickColour(kind, pid);
+            drawn.insert(pid, store_->palette());
+            set.insert(pid, store_->settings());
+        }
+        store_->setColourMode(mode);
+        store_->setPaletteColor(QStringLiteral("text"), QStringLiteral("#ff0000"));
+        const QString mine = store_->saveColourPreset(QStringLiteral("Mine"), mode);
+        QVERIFY(!mine.isEmpty());
+        QString saved;
+        const auto tidy = qScopeGuard([&] {
+            store_->setActive(id);
+            store_->deletePreset(QStringLiteral("colours"), mine);
+            store_->setActive(QStringLiteral("modern"));
+            if (!saved.isEmpty()) store_->deleteTheme(saved);
+        });
+        store_->setPaletteColor(QStringLiteral("text"), QStringLiteral("#00ff00"));
+        QVERIFY(store_->colourCustom());
+        const QString name = store_->activeName() + QStringLiteral(" 5");
+        const QVariantMap pre = store_->settings();
+        saved = store_->saveThemeAs(name, {{"mode", mode}});
+        QVERIFY(!saved.isEmpty());
+        QVERIFY2(differing(store_->settings(), pre).isEmpty(), qPrintable(differing(store_->settings(), pre).join(", ")));
+        QCOMPARE(store_->activeId(), saved);
+        QVERIFY(!store_->dirty());
+        QCOMPARE(colourOf("text"), QStringLiteral("#ff00ff00"));
+        // its tile is drawn in the colours it was saved in
+        const QVariant tileText = store_->themeSaved(saved).value("palette").toMap().value("text");
+        QCOMPARE(QColor(tileText.typeId() == QMetaType::QVariantMap ? tileText.toMap().value("colour").toString() : tileText.toString())
+                     .name(QColor::HexArgb), QStringLiteral("#ff00ff00"));
+        const QVariantList cp = store_->colourPresets();
+        QStringList names;
+        for (const QVariant& v : cp) names << v.toMap().value("name").toString();
+        for (const QVariant& v : shipped)
+            QVERIFY2(names.contains(v.toMap().value("name").toString()), qPrintable(v.toMap().value("name").toString() + " missing: " + names.join(", ")));
+        QVERIFY2(names.contains(QStringLiteral("Mine")), qPrintable(names.join(", ")));
+        QCOMPARE(names.count(name), 1);
+        QCOMPARE(cp.size(), shipped.size() + 2);
+        const QVariantMap worn = presetRow(cp, store_->wornColour());
+        QCOMPARE(worn.value("name").toString(), name);
+        QCOMPARE(worn.value("mode").toString(), mode);
+        // the file says the same: every scheme, the live one its default
+        const QJsonObject presets = themeFile(saved).value("presets").toObject();
+        QCOMPARE(presets.value("colours").toArray().size(), cp.size());
+        QCOMPARE(presets.value("default").toObject().value(mode).toString(), store_->wornColour());
+        // every scheme draws as on the source
+        for (auto it = drawn.constBegin(); it != drawn.constEnd(); ++it) {
+            QString pid;
+            const QString want = presetRow(shipped, it.key()).value("name").toString();
+            for (const QVariant& v : cp) if (v.toMap().value("name").toString() == want) pid = v.toMap().value("id").toString();
+            store_->pickColour(presetRow(cp, pid).value("mode").toString(), pid);
+            QCOMPARE(store_->wornColour(), pid);
+            QVERIFY2(unbaked(store_->palette()) == unbaked(it.value()), qPrintable(want + " draws differently"));
+            QVERIFY2(differing(store_->settings(), set.value(it.key())).isEmpty(),
+                     qPrintable(want + ": " + differing(store_->settings(), set.value(it.key())).join(", ")));
+        }
+    }
+
+    // colours saved while a saved preset with tint layers is worn keep those layers
+    void savedOverSavedKeepsTintLayers() {
+        SKIP_UNLESS_SHIPPED("signal");
+        store_->setActive(QStringLiteral("signal"));
+        store_->setColourMode(QStringLiteral("light"));
+        const QJsonArray layers{QJsonObject{{"source", "prism"}},
+                                QJsonObject{{"source", "plasma"}, {"mask", "core"}, {"params", QJsonObject{{"scale", 4.57}}}}};
+        store_->setTintLayers(QStringLiteral("ground"), layers.toVariantList());
+        const QString a = store_->saveColourPreset(QStringLiteral("A"), QStringLiteral("light"));
+        const QVariant button = store_->palette().value("button");
+        QVERIFY(button.toMap().contains("layers"));
+        store_->setNodeColour(QStringLiteral("control"), QStringLiteral("card"), QString(), QStringLiteral("#6e82a088"), {}, 1);
+        QVERIFY(store_->colourCustom());
+        const QString b = store_->saveColourPreset(QStringLiteral("B"), QStringLiteral("light"));
+        QCOMPARE(store_->wornColour(), b);
+        QCOMPARE(store_->palette().value("button"), button);
+        store_->deletePreset(QStringLiteral("colours"), b);
+        store_->deletePreset(QStringLiteral("colours"), a);
+        store_->setActive(QStringLiteral("modern"));
     }
 
     void groundLevelFeedsMaster() {
@@ -1140,6 +1250,25 @@ private slots:
 private:
     QString presetFile(const QString& kind, const QString& theme, const QString& id) const {
         return dir_.path() + "/presets/" + kind + "/" + theme + "/" + id + ".json";
+    }
+    // a picture's recoloured copy is baked later: its path comes and goes
+    static QVariant unbaked(const QVariant& v) {
+        if (v.typeId() == QMetaType::QVariantList) {
+            QVariantList l = v.toList();
+            for (QVariant& e : l) e = unbaked(e);
+            return l;
+        }
+        if (v.typeId() != QMetaType::QVariantMap) return v;
+        QVariantMap m = v.toMap();
+        m.remove(QStringLiteral("src"));
+        for (auto it = m.begin(); it != m.end(); ++it) it.value() = unbaked(it.value());
+        return m;
+    }
+    static QStringList differing(const QVariantMap& a, const QVariantMap& b) {
+        QStringList out;
+        for (auto k = b.constBegin(); k != b.constEnd(); ++k) if (unbaked(a.value(k.key())) != unbaked(k.value())) out << k.key();
+        for (auto k = a.constBegin(); k != a.constEnd(); ++k) if (!b.contains(k.key())) out << k.key();
+        return out;
     }
     QVariantMap presetRow(const QVariantList& list, const QString& id) const {
         for (const QVariant& v : list) if (v.toMap().value("id").toString() == id) return v.toMap();

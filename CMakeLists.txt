@@ -1368,6 +1368,16 @@ if(Qt6Test_FOUND)
                          ${CMAKE_CURRENT_SOURCE_DIR}/tests/qml/tst_outline.qml)
         set_tests_properties(tst_outline-1.9 PROPERTIES
             ENVIRONMENT "${_melo_qml_env};QT_SCALE_FACTOR=1.9")
+        # text placed by font metrics, in Windows CI's fonts
+        if(UNIX)
+            foreach(_melo_wf tst_capcentre tst_tabfit)
+                add_test(NAME ${_melo_wf}-winfonts
+                         COMMAND ${MELO_QMLTESTRUNNER} -input
+                                 ${CMAKE_CURRENT_SOURCE_DIR}/tests/qml/${_melo_wf}.qml)
+                set_tests_properties(${_melo_wf}-winfonts PROPERTIES
+                    ENVIRONMENT "${_melo_qml_env};QML_XHR_ALLOW_FILE_READ=1;FONTCONFIG_FILE=${CMAKE_CURRENT_SOURCE_DIR}/tests/qml/windows-fonts.conf")
+            endforeach()
+        endif()
     else()
         message(WARNING "qmltestrunner not found — the QML suites will not run")
     endif()

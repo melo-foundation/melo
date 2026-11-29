@@ -194,7 +194,7 @@ private slots:
         QCOMPARE(player->property("label").toString(), QString("Custom"));
     }
 
-    // the Player menu offers the theme's own first, and it puts the theme's player back
+    // the Player menu is Appearance's: the theme's own first, with pictures, and it puts the theme's player back
     void playerMenuOffersTheThemesOwn() {
         std::unique_ptr<QObject> o(make("import QtQuick\nimport \"components\"\nOnboardingWindow { }"));
         QVERIFY(o);
@@ -203,19 +203,40 @@ private slots:
         QQuickItem* player = findIn(o.get(), "playerPick");
         QVERIFY(player);
         QVariant rows;
-        QMetaObject::invokeMethod(o.get(), "presetRows", Q_RETURN_ARG(QVariant, rows), Q_ARG(QVariant, QString("player")));
+        QMetaObject::invokeMethod(player, "rows", Q_RETURN_ARG(QVariant, rows));
         QVariantList list = rows.value<QJSValue>().toVariant().toList();
         QCOMPARE(list.size(), 4);
         QCOMPARE(list.first().toMap().value("label").toString(), QString("Theme's own"));
         QVERIFY(list.first().toMap().value("check").toBool());
+        QCOMPARE(list.first().toMap().value("picture").toString(), QString("variant:player:"));
+        QCOMPARE(list.at(1).toMap().value("picture").toString(), QString("variant:player:rows"));
         themes_.applyPreset("player", "gel-player");
         QCOMPARE(player->property("label").toString(), QString("Classic"));
-        QMetaObject::invokeMethod(o.get(), "presetRows", Q_RETURN_ARG(QVariant, rows), Q_ARG(QVariant, QString("player")));
+        QMetaObject::invokeMethod(player, "rows", Q_RETURN_ARG(QVariant, rows));
         QJSValue act = rows.value<QJSValue>().property(0).property("act");
         QVERIFY(act.isCallable());
         act.call();
         QVERIFY(!themes_.partDirty("player"));
         QCOMPARE(player->property("label").toString(), QString("Theme's own"));
+    }
+
+    // only the step shown is visible: a hidden page at opacity 0 over it took its hover
+    void onlyTheShownStepIsVisible() {
+        std::unique_ptr<QObject> o(make("import QtQuick\nimport \"components\"\nOnboardingWindow { }"));
+        QVERIFY(o);
+        QMetaObject::invokeMethod(o.get(), "open");
+        QTest::qWait(50);
+        const qreal h = findIn(o.get(), "onboardingPage0")->parentItem()->height();
+        for (int step : {0, 1, 2, 0}) {
+            o->setProperty("step", step);
+            QTest::qWait(20);
+            for (int i = 0; i < 3; ++i) {
+                QQuickItem* page = findIn(o.get(), "onboardingPage" + QString::number(i));
+                QVERIFY(page);
+                QCOMPARE(page->isVisible(), i == step);
+            }
+            QCOMPARE(findIn(o.get(), "onboardingPage0")->parentItem()->height(), h);
+        }
     }
 
     // Appearance's Player row reads the same three states

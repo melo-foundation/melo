@@ -638,6 +638,7 @@ private:
     QVariantMap withDrawn(const QVariantMap& merged) const;
     void foldLayoutOverrides(const QString& ownerThemeId, const QString& themeName);
     QJsonObject liveTheme(const QString& name, const QVariantMap& choices, bool embedLayouts) const;
+    void carryPresets(QJsonObject& t, const QString& name, const QString& kind) const;
     bool writeExport(const QJsonObject& t, const QString& path, const QPair<QString, QByteArray>& tile = {});
     TileOut tileOut_;
     TileIn tileIn_;

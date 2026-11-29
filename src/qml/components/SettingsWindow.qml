@@ -996,7 +996,7 @@ Window {
         z: 1000
         visible: Theme.headerGrid && !win.frameOff && titleBar.visible
         frL: win.frL; frT: win.frT; frR: win.frR
-        bandH: titleBar.height - Theme.gridRule; ruleH: Theme.gridRule
+        bandH: Theme.titleBarH; ruleH: Theme.gridRule
     }
 
     Surface {   // the title and the tabs' shared surface
@@ -1017,7 +1017,7 @@ Window {
         x: Theme.borderTitle ? 0 : win.frL
         y: Theme.borderTitle ? 0 : win.frTop
         width: parent.width - (Theme.borderTitle ? 0 : win.frL + win.frR)
-        height: Theme.titleBarH
+        height: Theme.windowTitleH
         role: win.headShared ? "" : "title"      // a title bar, as the main window's is
         topLeftRadius: Math.min(win.titleCap, height / 2)
         topRightRadius: Math.min(win.titleCap, height / 2)
@@ -1051,7 +1051,8 @@ Window {
         readonly property string themeLabel: "Page title"
         visible: Theme.pageTitle
         anchors.top: titleBar.bottom
-        anchors.topMargin: win.titleGap
+        // headerGrid: its top rule is the title bar's black one
+        anchors.topMargin: win.titleGap - (win.grid ? win.rule : 0)
         x: win.shaped ? win.cutBodyL : win.frL
         width: parent.width - x - (win.shaped ? win.cutBodyR : win.frR)
         height: visible ? implicitHeight : 0
@@ -1063,7 +1064,7 @@ Window {
         readonly property string themeScope: "settings.tabs"
         readonly property string themeLabel: "Settings tabs"
         anchors.top: setTitle.visible ? setTitle.bottom : titleBar.bottom
-        anchors.topMargin: setTitle.visible ? 0 : win.titleGap
+        anchors.topMargin: setTitle.visible ? 0 : win.titleGap - (win.grid ? win.rule : 0)
         x: win.shaped ? 0 : win.frL
         width: parent.width - (win.shaped ? 0 : win.frL + win.frR)
         // the tabs plus the inset above and below, as the main window's strip
@@ -1211,7 +1212,14 @@ Window {
                     borderRole: Theme.settingsRowEdge && !win.grid ? Theme.edgeKey("settingsRow", srFace) : ""
                     borderWidth: borderRole.length > 0 ? 1 : 0
                 }
-                // in the grid: the row's bottom rule, butting the frame and the scrollbar's column
+                // in the grid: the row's rules, butting the frame and the scrollbar's column; the top one
+                // on the row above's bottom one, so a row after a heading or a key row is ruled too
+                Rectangle {
+                    visible: win.grid
+                    y: -height
+                    x: -col.x; width: settingsFlick.width - Theme.scrollGutter + col.x; height: win.rule
+                    color: Theme.roleColour(Theme.scoped("border", sRow))
+                }
                 Rectangle {
                     visible: win.grid
                     anchors.bottom: parent.bottom
@@ -2731,6 +2739,9 @@ Window {
                     width: col.width - Theme.inset("settings", "left") - Theme.inset("settings", "right") + Theme.gap(10)
                     all: true
                 }
+                // in the grid: the shift rows end ruled, as every row does
+                Rectangle { visible: win.grid; x: -col.x; width: settingsFlick.width - Theme.scrollGutter + col.x; height: win.rule
+                            color: Theme.roleColour(Theme.scoped("border", this)) }
                 // ---- styles: the templates that are no theme's own ----
                 InkText {
                     id: sectionWords2
@@ -2755,15 +2766,11 @@ Window {
                         readonly property string kind: modelData.k
                         name: modelData.l
                         reserve: Theme.sp(200)
-                        readonly property var presetList: (win.presetGen, ThemeBackend.presets(kind))
-                        // size and behaviour are the profile's, never a theme's
-                        readonly property bool app: StylePick.isApp(kind)
                         readonly property string current: {
                             const d1 = ThemeBackend.settings, d2 = ThemeBackend.palette, d3 = win.presetGen
                             return StylePick.value(ThemeBackend, kind)
                         }
-                        readonly property var options: (app ? [] : [{ value: "Theme", label: "Theme's own", preview: "variant:" + kind + ":" }]).concat(
-                            presetList.map(pr => ({ value: pr.id, label: pr.name, builtIn: pr.builtIn, preview: "variant:" + kind + ":" + pr.id })))
+                        readonly property var options: (win.presetGen, StylePick.options(ThemeBackend, kind))
                         function pick(v) {
                             if (v !== "Theme") ThemeBackend.applyPreset(kind, v)
                             else win.resetSection(kind)

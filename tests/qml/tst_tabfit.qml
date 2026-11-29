@@ -72,16 +72,25 @@ Item {
         // the sort words end before the keys, their words inside them; with room none is squeezed
         function test_tool_row_stops_before_its_keys() {
             setUp("bracket", "|")
-            tools.width = 366; wait(50)
             const ts = sortRow.children.filter(c => c.label !== undefined)
-            const last = ts[ts.length - 1]
-            verify(sortRow.x + last.x + last.width <= keys.x - 8 + 0.5, "the words end at " + (sortRow.x + last.x + last.width) + ", the keys start at " + keys.x)
-            for (const t of ts) {
-                const w = words(t)
-                verify(w !== null && w.x >= -0.5 && w.x + w.width <= t.width + 0.5, t.label + " words inside")
+            const fits = () => {
+                const last = ts[ts.length - 1]
+                verify(sortRow.x + last.x + last.width <= keys.x - 8 + 0.5, "the words end at " + (sortRow.x + last.x + last.width) + ", the keys start at " + keys.x)
+                for (const t of ts) {
+                    const w = words(t)
+                    verify(w !== null && w.x >= -0.5 && w.x + w.width <= t.width + 0.5, t.label + " words inside")
+                }
+                // the chosen one keeps its words whole
+                compare(ts[0].textRoom, -1)
             }
-            // the chosen one keeps its words whole
-            compare(ts[0].textRoom, -1)
+            tools.width = 366; wait(50)
+            fits()
+            // room short of the words alone, in whatever face the font falls back to: the others elide
+            tools.width = 900; wait(50)
+            let bare = sortRow.spacing * (ts.length - 1)
+            for (const t of ts) bare += words(t).implicitWidth
+            tools.width = (tools.width - keys.x) + 8 + bare - 20; wait(50)
+            fits()
             verify(ts.slice(1).some(t => t.textRoom >= 0), "the others give way")
             tools.width = 900; wait(50)
             for (const t of ts) { compare(t.squeeze, 0); compare(t.textRoom, -1) }

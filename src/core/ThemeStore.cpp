@@ -1688,16 +1688,26 @@ QString ThemeStore::saveThemeAs(const QString& name, const QVariantMap& choices)
     const QString id = QStringLiteral("custom-%1").arg(ms);
     QJsonObject t = liveTheme(shown, choices, false);
     t["id"] = id;
-    // saved as Light or Dark: its colours are one preset of that kind
-    const QString kind = choices.value(QStringLiteral("mode")).toString();
-    if ((kind == QLatin1String("light") || kind == QLatin1String("dark"))
-        && choices.value(QStringLiteral("palette"), QStringLiteral("own")).toString() != QLatin1String("off"))
-        t["presets"] = QJsonObject{{"colours", QJsonArray{QJsonObject{{"id", kind}, {"name", shown}, {"mode", kind}}}},
-                                   {"default", QJsonObject{{"colours", kind}, {kind, kind}}}};
+    const QString chosen = choices.value(QStringLiteral("mode")).toString();
+    const bool lightOrDark = chosen == QLatin1String("light") || chosen == QLatin1String("dark");
+    const QString kind = lightOrDark ? chosen : wornKind();
+    QVariantMap patch;
+    if (choices.value(QStringLiteral("palette"), QStringLiteral("own")).toString() != QLatin1String("off")) {
+        if (!ThemePresets::colourPresets(findTheme(activeId_)).isEmpty()) {
+            carryPresets(t, shown, kind);
+            // the copy offers both kinds: the one saved is worn
+            if (wornKind() != kind) patch[QStringLiteral("colourMode")] = kind;
+        } else if (lightOrDark) {
+            // saved as Light or Dark: its colours are one preset of that kind
+            t["presets"] = QJsonObject{{"colours", QJsonArray{QJsonObject{{"id", kind}, {"name", shown}, {"mode", kind}}}},
+                                       {"default", QJsonObject{{"colours", kind}, {kind, kind}}}};
+        }
+    }
     t = adoptPictures(t);
     putTheme(t);
     writeUserTheme(t);
     announceThemes();
+    if (!patch.isEmpty()) settings_->uiApply(patch, {});
     activeId_.clear();
     applyThemeParts(id, themeParts());
     return id;
@@ -3427,6 +3437,100 @@ static QVariantMap picksOf(const SettingsStore* s, const QString& id) {
     return s->uiGet(QStringLiteral("themePresets"), QVariantMap{}).toMap().value(id).toMap();
 }
 
+// Save as from a theme with colour presets keeps every one over the same
+// palette; colours edited on screen become one more, named as the copy.
+// Transparency presets come along, the worn one with its edits.
+void ThemeStore::carryPresets(QJsonObject& t, const QString& name, const QString& kind) const {
+    const QJsonObject src = lenderInlined(findTheme(activeId_));
+    // All colours is the theme's, never a preset's: the live one stays
+    const QJsonValue shift = t.value("shift");
+    t["palette"] = src.value("palette").toObject();
+    for (const char* k : {"scopes", "tints"}) {
+        if (src.contains(QLatin1String(k))) t[QLatin1String(k)] = src.value(QLatin1String(k));
+        else t.remove(QLatin1String(k));
+    }
+    if (shift.isObject()) t["shift"] = shift; else t.remove("shift");
+    QJsonObject parts = t.value("parts").toObject();
+    const QString lender = src.value("parts").toObject().value("palette").toString();
+    if (lender.isEmpty()) parts.remove("palette"); else parts["palette"] = lender;
+    if (parts.isEmpty()) t.remove("parts"); else t["parts"] = parts;
+
+    QJsonObject presets = src.value("presets").toObject();
+    QJsonArray colours = ThemePresets::colourPresets(src);
+    QJsonObject def = ThemePresets::defaults(src);
+    const QVariantMap picks = picksOf(settings_, activeId_);
+    for (const QString& k : {QStringLiteral("light"), QStringLiteral("dark")}) {
+        const QString p = pickIn(src, picks, k);
+        if (!p.isEmpty()) def[k] = p;
+    }
+    const QJsonObject worn = ThemePresets::findPreset(colours, wornColour());
+    QString own = worn.value("id").toString();
+    if (colourCustom() || worn.isEmpty() || worn.value("mode").toString() != kind) {
+        QJsonObject body = currentColourBody();
+        own = freePresetId(QStringLiteral("colours"), name);
+        body["id"] = own;
+        body["name"] = name;
+        body["mode"] = kind;
+        colours.append(body);
+    }
+    def["colours"] = own;
+    def[kind] = own;
+    presets["colours"] = colours;
+    QJsonArray glass = ThemePresets::transparencyPresets(src);
+    const qsizetype tAt = presetIndex(glass, wornTransparency());
+    if (tAt >= 0) {
+        def["transparency"] = wornTransparency();
+        if (transparencyCustom()) {
+            QJsonObject p = glass[tAt].toObject();
+            const QJsonObject body = currentTransparencyBody();
+            for (auto it = body.constBegin(); it != body.constEnd(); ++it) p[it.key()] = it.value();
+            glass[tAt] = p;
+            presets["transparency"] = glass;
+        }
+    }
+    presets["default"] = def;
+    t["presets"] = presets;
+
+    // the settings keys the presets write: a part pointer stops at its first own key
+    QSet<QString> written, advanced;
+    for (const QJsonValue& v : glass)
+        for (const QString& k : ThemePresets::transparencyKeys())
+            if (v.toObject().contains(k)) written.insert(k);
+    const auto setting = [](const QString& ptr) {
+        static const QString at = QStringLiteral("/settings/");
+        return ptr.startsWith(at) ? ptr.mid(at.size()).section(QLatin1Char('/'), 0, 0) : QString();
+    };
+    for (const QJsonValue& p : colours) {
+        for (const QJsonValue& e : p.toObject().value("advanced").toArray()) {
+            const QJsonObject o = e.toObject();
+            QStringList ptrs = o.value("set").toObject().keys() + o.value("add").toObject().keys();
+            for (const QJsonValue& r : o.value("remove").toArray()) ptrs << r.toString();
+            for (const QString& ptr : ptrs)
+                if (const QString k = setting(ptr); !k.isEmpty()) advanced.insert(k);
+        }
+    }
+    written.unite(advanced);
+    QJsonObject settings = t.value("settings").toObject();
+    parts = t.value("parts").toObject();
+    const QMap<QString, QStringList> partKeys = keysOfParts();
+    for (auto it = partKeys.constBegin(); it != partKeys.constEnd(); ++it) {
+        const QString lender = parts.value(it.key()).toString();
+        if (it.key() == QLatin1String("palette") || lender.isEmpty()) continue;
+        if (std::none_of(it.value().begin(), it.value().end(), [&](const QString& k) { return written.contains(k); })) continue;
+        const QJsonObject own = themeSettingsOf(findTheme(lender));
+        for (const QString& k : it.value()) if (own.contains(k)) settings[k] = own.value(k);
+        parts.remove(it.key());
+    }
+    // drawn values carry the worn preset's advanced entries: the copy takes the values under them
+    const QJsonObject under = merged(defaults_, wornBaseSettings());
+    for (const QString& k : advanced) {
+        if (!settings.contains(k) || settings_->uiHas(k)) continue;
+        if (under.contains(k)) settings[k] = under.value(k); else settings.remove(k);
+    }
+    t["settings"] = settings;
+    if (parts.isEmpty()) t.remove("parts"); else t["parts"] = parts;
+}
+
 QJsonObject ThemeStore::lenderInlined(QJsonObject theme) const {
     QJsonObject parts = theme.value("parts").toObject();
     const QJsonObject src = paletteSource(theme);
@@ -4334,7 +4438,11 @@ QJsonObject ThemeStore::currentColourBody() const {
     // the theme's own tints: one the preset takes away and the edits keep is the preset's again
     const QJsonValue ownList = theme.contains("tints") ? theme.value("tints") : paletteSource(theme).value("tints");
     QSet<QString> own, kept;
-    for (const QJsonValue& v : ownList.toArray()) own.insert(v.toObject().value("id").toString());
+    QHash<QString, QJsonObject> ownTint;
+    for (const QJsonValue& v : ownList.toArray()) {
+        own.insert(v.toObject().value("id").toString());
+        ownTint.insert(v.toObject().value("id").toString(), v.toObject());
+    }
     QJsonArray adv = wornAdvanced();
     QJsonObject tints;
     for (const QJsonValue& v : currentTints()) {
@@ -4344,8 +4452,9 @@ QJsonObject ThemeStore::currentColourBody() const {
         kept.insert(id);
         if (base.contains(id) || (own.contains(id) && !drawn.contains(id))) {
             if (drawn.value(id) == t) t = base.value(id);
-            // colour always; shift, layers, apply, position and name where they differ from the theme's
-            const QJsonObject was = base.value(id);
+            // colour always; shift, layers, apply, position and name where they differ from the
+            // theme's: a preset goes on the theme, never on the preset worn now
+            const QJsonObject was = ownTint.value(id);
             QJsonObject e{{"colour", t.value("colour")}};
             if (t.contains("shift")) e["shift"] = t.value("shift");
             for (auto f = t.constBegin(); f != t.constEnd(); ++f)

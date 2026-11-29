@@ -555,6 +555,7 @@ private slots:
         QTest::qWait(50);
         QObject* item = o->findChild<QObject*>("obCheckUpdates");
         QVERIFY(item);
+        o->setProperty("step", 2);   // its page; the others are not visible
         QCOMPARE(shown(item), appImage);
         QCOMPARE(o->property("checkUpdates").toBool(), false);   // the stored choice
     }
@@ -617,6 +618,7 @@ private slots:
         QTest::qWait(50);
         QObject* item = o->findChild<QObject*>("obAppMenu");
         QVERIFY(item);
+        o->setProperty("step", 2);   // its page; the others are not visible
         QCOMPARE(shown(item), appImage);
         QObject* toggle = toggleIn(item);
         QVERIFY(toggle);

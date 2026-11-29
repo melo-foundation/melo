@@ -11,6 +11,14 @@ function value(tb, kind) {
     return tb.matchingPreset(kind) || "Custom"
 }
 
+// A Styles row's choices, as StylePicker takes them: the theme's own (not for size and
+// behaviour), then every preset, built-in and saved, each with its picture
+function options(tb, kind) {
+    const own = isApp(kind) ? [] : [{ value: "Theme", label: "Theme's own", preview: "variant:" + kind + ":" }]
+    return own.concat(tb.presets(kind).map((pr) => ({ value: pr.id, label: pr.name, builtIn: pr.builtIn,
+                                                      preview: "variant:" + kind + ":" + pr.id })))
+}
+
 function label(tb, kind) {
     const v = value(tb, kind)
     if (v === "Theme") return "Theme's own"

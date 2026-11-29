@@ -112,6 +112,8 @@ MeloWindow {
         parent: all.body
         anchors.fill: parent
         anchors.margins: all.grid ? 0 : Theme.gap(10)
+        // in the grid the search cell's top rule is the title bar's black one
+        anchors.topMargin: all.grid ? -all.rule : Theme.gap(10)
         Column {
             id: head
             // over the tiles' top rules, which share its bottom one

@@ -28,8 +28,10 @@ Copy-Item "$Build\melo.dll" $App
 Copy-Item "$Root\resources\melo.ico" $App
 # Qt is linked statically (windows.yml): no Qt DLLs, plugins or qml\ to deploy.
 # A shared Qt build would deploy without its Qt DLLs and fail on a clean PC.
-$qtImports = @(& dumpbin /nologo /dependents "$App\melo.dll" | Where-Object { $_ -match '^\s+Qt6\S*\.dll\s*$' })
-if ($qtImports) { throw "melo.dll links a shared Qt ($($qtImports.Trim() -join ', ')): build against the static Qt (-DMELO_STATIC_QT=ON)" }
+$meloImports = @(& dumpbin /nologo /dependents "$App\melo.dll" | Where-Object { $_ -match '^\s+\S+\.dll\s*$' } | ForEach-Object { $_.Trim() })
+if (-not $meloImports) { throw "dumpbin listed no imports for $App\melo.dll" }
+$qtImports = @($meloImports | Where-Object { $_ -match '^Qt6\S*\.dll$' })
+if ($qtImports) { throw "melo.dll links a shared Qt ($($qtImports -join ', ')): build against the static Qt (-DMELO_STATIC_QT=ON)" }
 
 # MSVC C++ runtime, app-local: GStreamer's bin\ carries none, and a clean PC
 # may not have the VC++ redistributable installed
@@ -43,8 +45,15 @@ foreach ($pat in 'vcruntime140.dll', 'vcruntime140_1.dll', 'msvcp140*.dll', 'con
 # visualiser
 Copy-Item -Force "$Root\vendor\projectm4\bin\*.dll" $App
 Copy-Item -Force "$VcpkgBin\glew32.dll" $App
-# zlib: melo.dll links vcpkg's z.lib
-Copy-Item -Force "$VcpkgBin\z.dll" $App
+# zlib: the DLL of vcpkg's zlib package that melo.dll imports; the name follows
+# the port version (z.dll up to 1.3, libz.dll from 1.4)
+$zlibInfo = @(Get-ChildItem "$VcpkgBin\..\..\vcpkg\info" -Filter 'zlib_*_x64-windows.list' -ErrorAction SilentlyContinue)
+if (-not $zlibInfo) { throw "vcpkg has no zlib installed under $VcpkgBin\..\.." }
+$zlibDlls = @(Get-Content $zlibInfo.FullName | Where-Object { $_ -match '^x64-windows/bin/[^/]+\.dll$' } | ForEach-Object { Split-Path -Leaf $_ })
+$zlibDll = @($zlibDlls | Where-Object { $_ -in $meloImports })
+if ($zlibDll.Count -ne 1) { throw "melo.dll imports $($zlibDll.Count) of zlib's DLLs ($($zlibDlls -join ', ')); its imports: $($meloImports -join ', ')" }
+Copy-Item -Force "$VcpkgBin\$($zlibDll[0])" $App
+Write-Host "zlib: $($zlibDll[0])"
 
 # GStreamer: runtime DLLs beside melo.dll, plugins and gio modules in the
 # folders main.cpp points GST_PLUGIN_PATH / GIO_EXTRA_MODULES at

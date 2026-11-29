@@ -8,7 +8,7 @@ Item {
     readonly property string themeLabel: "Close"
     signal clicked()
     anchors.right: parent.right
-    // headerGrid: a cell of the title bar's height, its rule on the left (titleButtonBorder)
+    // headerGrid: a cell of the band's height (above its rules), its rule on the left (titleButtonBorder)
     readonly property bool grid: Theme.headerGrid
     readonly property real ownW: Theme.windowButtons === "text" ? (word.item ? (word.item as TextKey).implicitWidth : 0)
          : Theme.windowButtons === "button" ? Theme.titleBtn : Theme.ctl(26)
@@ -16,7 +16,7 @@ Item {
     y: grid ? 0 : Math.round((parent.height - height + Theme.inset("title", "top") - Theme.inset("title", "bottom")) / 2)
     // the theme's close cell (Theme.closeCellW), as the main window's close
     width: grid ? (Theme.closeCellW > 0 ? Theme.closeCellW : Theme.gridRule + ownW + 2 * Theme.ctl(9)) : ownW
-    height: grid ? parent.height : Theme.windowButtons === "button" && Number(Theme.ts.titleButtonSize) > 0 ? Theme.titleBtn : Theme.ctl(20)
+    height: grid ? Theme.titleBarH : Theme.windowButtons === "button" && Number(Theme.ts.titleButtonSize) > 0 ? Theme.titleBtn : Theme.ctl(20)
     Rectangle {
         visible: key.grid
         width: Theme.gridRule; height: parent.height
@@ -29,8 +29,11 @@ Item {
     }
     IconButton {
         visible: Theme.windowButtons !== "text"
-        anchors.centerIn: parent; name: "close"; size: key.grid ? Theme.cellGlyph("close", key.height, 13) : Theme.glyph(13)
-        anchors.horizontalCenterOffset: key.grid ? Theme.gridRule / 2 : 0
+        anchors.centerIn: key.grid ? undefined : parent
+        // a cell: centred in what is right of its rule, unrounded, as the main window's keys
+        x: key.grid ? Theme.gridRule + (key.width - Theme.gridRule - width) / 2 : 0
+        y: key.grid ? (key.height - height) / 2 : 0
+        name: "close"; size: key.grid ? Theme.cellGlyph("close", key.height, 13) : Theme.glyph(13)
         ink: ma.containsMouse ? "closeHover" : "close"
         face: "close"; framed: Theme.windowButtons === "button" && !key.grid
         hovered: ma.containsMouse; pressed: key.down

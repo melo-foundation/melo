@@ -5,7 +5,8 @@ import ".."
 // A window's heading in its title bar: the plain words, or under `windowHeading.fit` "caps" the
 // words' capitals filling the bar from its top edge to its bottom (TitleWords), straight on the bar
 // with no rule of its own. The caller fills the bar with it and gives the words' left edge and their room.
-// A window's own (not the main one's) draws the grid's rule under its bar, the heading above it.
+// A window's own (not the main one's) draws the grid's two rules under its bar (Theme.windowTitleH):
+// the band's light rule, then the black one, the heading above them.
 Item {
     id: hw
     // its rule over the bar's keys, which reach the bar's foot
@@ -19,9 +20,11 @@ Item {
     property string scopeName: ""
     property string label: "Window heading"
     readonly property bool fitted: Theme.windowHeadingCaps
-    // a window of its own: the rule under its bar, as the main window's search row draws one
+    // a window of its own: the rules under its bar, as the main window's title and search row draw them
     property bool ruleBelow: false
     readonly property real rule: ruleBelow && Theme.headerGrid ? Theme.gridRule : 0
+    // the band's height: the bar above its two rules
+    readonly property real bandH: height - 2 * rule
     // a wordmark: at its full size while its room holds it (what sits beside it gives way first), then
     // shrunk to the room; never hidden
     property bool holdSize: false
@@ -43,7 +46,7 @@ Item {
         transformOrigin: Item.Left
         scale: hw.fits || implicitWidth <= 0 ? 1 : Math.max(0, hw.room - 2 * hw.cellPad) / implicitWidth
         anchors.verticalCenter: parent.verticalCenter
-        anchors.verticalCenterOffset: hw.centreOffset
+        anchors.verticalCenterOffset: hw.centreOffset - hw.rule
         x: hw.leftMargin
         text: hw.text
         ink: "textOnTitle"
@@ -55,7 +58,7 @@ Item {
         active: hw.fitted
         x: hw.leftMargin
         // the box: the bar above its rule; capitals the room cuts short sit in its middle
-        readonly property real boxH: hw.height - hw.rule
+        readonly property real boxH: hw.bandH
         readonly property real dpr: GridUi.dpr > 0 ? GridUi.dpr : 1
         y: item ? Math.round(Math.max(0, (boxH - (item as TitleWords).capH) / 2) * dpr) / dpr : 0
         sourceComponent: TitleWords {
@@ -63,19 +66,20 @@ Item {
             readonly property string themeLabel: hw.label
             role: "windowTitle"; base: Theme.titleFontSize; baseWeight: Theme.titleWeight
             ink: "textOnTitle"
-            capFit: hw.height - hw.rule
+            capFit: hw.bandH
             availW: hw.holdSize && hw.fits ? 1e9 : Math.max(0, hw.room - 2 * hw.cellPad)
             // the cap tops on the bar's top edge, the baseline on its bottom one
             y: -capTop
             text: hw.text
         }
     }
+    // the light rule is TitleOutline's, drawn over this one
     Rectangle {
         objectName: "titleRule"
         visible: hw.rule > 0
         z: 1
-        y: hw.height - hw.rule
-        width: hw.width; height: hw.rule
+        y: hw.bandH
+        width: hw.width; height: 2 * hw.rule
         color: Theme.roleColour(Theme.scoped("border", hw))
     }
 }

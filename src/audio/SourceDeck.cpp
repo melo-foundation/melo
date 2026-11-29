@@ -362,13 +362,15 @@ bool SourceDeck::seekTo(double seconds) {
     // segment's first buffer links it back.
     if (wasLinked) {
         seekSegmentSeen_.store(false, std::memory_order_release);
-        unlinkFromMixer();
+        // Probes before the unlink: a buffer pushed to the bare unlinked pad
+        // gets NOT_LINKED, which the demuxer turns into a fatal stream error.
         seekSegmentProbeId_ = gst_pad_add_probe(ghostSrc_,
             GST_PAD_PROBE_TYPE_EVENT_DOWNSTREAM,
             &SourceDeck::seekSegmentProbe, newLiveRef(), &SourceDeck::releaseLiveRef);
         seekProbeId_ = gst_pad_add_probe(ghostSrc_,
             (GstPadProbeType)(GST_PAD_PROBE_TYPE_BLOCK | GST_PAD_PROBE_TYPE_BUFFER),
             &SourceDeck::seekOffsetProbe, newLiveRef(), &SourceDeck::releaseLiveRef);
+        unlinkFromMixer();
     }
 
     const bool ok = sendSeek(seconds);

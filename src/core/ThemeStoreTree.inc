@@ -257,15 +257,21 @@ void ThemeStore::writeLooks() const {
 }
 // A theme whose default colours are the desktop's is drawn in its first other
 // default (Modern: Dark), with each desktop accent at its fallback: a tile never
-// reads the desktop's palette.
+// reads the desktop's palette. A built-in's own palette is its default look; a
+// user theme is drawn in its default colours.
 QJsonObject ThemeStore::tileTheme(const QString& id) const {
     QJsonObject t = findTheme(id);
     const QJsonArray list = ThemePresets::colourPresets(t);
     const QJsonObject def = ThemePresets::defaults(t);
     const auto desktop = [](const QJsonObject& p) { return p.value("mode").toString() == QLatin1String("desktop"); };
-    if (!desktop(ThemePresets::findPreset(list, def.value("colours").toString()))) return t;
+    const QJsonObject worn = ThemePresets::findPreset(list, def.value("colours").toString());
     QJsonObject cp;
+    if (!desktop(worn)) {
+        if (t.value("builtIn").toBool() || worn.isEmpty()) return t;
+        cp = worn;
+    }
     for (const char* k : {"dark", "light"}) {
+        if (!cp.isEmpty()) break;
         const QJsonObject p = ThemePresets::findPreset(list, def.value(QLatin1String(k)).toString());
         if (!p.isEmpty() && !desktop(p)) { cp = p; break; }
     }

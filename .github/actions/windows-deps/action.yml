@@ -56,9 +56,18 @@ runs:
       id: glew
       shell: pwsh
       run: |
-        $port = Get-Content -Raw "$env:VCPKG_INSTALLATION_ROOT\ports\glew\vcpkg.json" | ConvertFrom-Json
-        $v = if ($port.'version-string') { $port.'version-string' } else { $port.version }
-        "version=$v-$($port.'port-version')" | Out-File -Append $env:GITHUB_OUTPUT
+        function PortVersion($name) {
+          $port = Get-Content -Raw "$env:VCPKG_INSTALLATION_ROOT\ports\$name\vcpkg.json" | ConvertFrom-Json
+          $v = if ($port.'version-string') { $port.'version-string' } elseif ($port.'version-date') { $port.'version-date' } elseif ($port.'version-semver') { $port.'version-semver' } else { $port.version }
+          "$name=$v-$($port.'port-version')"
+        }
+        "version=$((PortVersion glew).Split('=')[1])" | Out-File -Append $env:GITHUB_OUTPUT
+        # the binary cache is only valid for these port versions and this compiler
+        $ports = 'glew', 'glm', 'zlib', 'opengl', 'opengl-registry', 'egl-registry', 'vcpkg-cmake', 'vcpkg-cmake-config' | ForEach-Object { PortVersion $_ }
+        $stamp = ($ports + "msvc=$env:VCToolsVersion") -join ';'
+        Write-Host $stamp
+        $hash = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes($stamp))).Substring(0, 16).ToLower()
+        "vcpkg-key=vcpkg-win-$((PortVersion zlib).Replace('=', '-'))-$hash" | Out-File -Append $env:GITHUB_OUTPUT
 
     - name: Restore vendor
       id: vendor-cache
@@ -76,7 +85,7 @@ runs:
       uses: actions/cache/restore@v6
       with:
         path: ${{ github.workspace }}/vcpkg-bin
-        key: vcpkg-win-glew-${{ steps.glew.outputs.version }}-glm-zlib-v1
+        key: ${{ steps.glew.outputs.vcpkg-key }}
 
     - name: projectM
       id: projectm
@@ -131,7 +140,7 @@ runs:
       uses: actions/cache/save@v6
       with:
         path: ${{ github.workspace }}/vcpkg-bin
-        key: vcpkg-win-glew-${{ steps.glew.outputs.version }}-glm-zlib-v1
+        key: ${{ steps.glew.outputs.vcpkg-key }}
 
     - name: Save vendor
       if: >-

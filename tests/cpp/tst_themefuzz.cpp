@@ -298,7 +298,9 @@ struct Gen {
         if (k < 91) return {{"op", "undo"}};
         if (k < 92) return {{"op", "redo"}};
         if (k < 95) return {{"op", "reload"}};
-        if (k < 98) return {{"op", "save"}};
+        if (k < 97) return {{"op", "save"}};
+        if (k < 98) return {{"op", "saveColours"}, {"mode", r.chance(0.5) ? "light" : "dark"}};
+        if (k < 99) return {{"op", "saveAs"}, {"mode", r.pick(QStringList{"", "light", "dark"})}};
         return {{"op", "pickColour"}, {"i", r.below(6)}};
     }
     QJsonArray sequence(int len) {
@@ -643,6 +645,27 @@ struct Runner {
         if (!same(s0, env->stored(), "round-trip", "stored before reload vs after")) return;
         same(r0, env->resolved(), "round-trip", "drawn before reload vs after");
     }
+    // Save as keeps every colour scheme the worn theme lists, adds at most the colours on
+    // screen, and draws what was on screen
+    void saveAsCheck(const QJsonObject& op) {
+        ThemeStore* s = env->store;
+        const auto names = [s] {
+            QStringList out;
+            for (const QVariant& v : s->colourPresets()) out << v.toMap().value("name").toString();
+            return out;
+        };
+        const QStringList had = names();
+        const Snap r0 = env->resolved();
+        const QString mode = op["mode"].toString();
+        const QString id = s->saveThemeAs(QStringLiteral("Fuzz as"), mode.isEmpty() ? QVariantMap{} : QVariantMap{{"mode", mode}});
+        if (id.isEmpty()) { check(false, "save-as", "saveThemeAs refused"); return; }
+        QCoreApplication::processEvents();
+        const QStringList now = names();
+        for (const QString& n : had)
+            if (!now.contains(n)) { check(false, "save-as", "a scheme the source lists is gone: " + n + " (" + now.join(", ") + ")"); return; }
+        if (now.size() > had.size() + 1) { check(false, "save-as", QStringLiteral("%1 schemes from %2").arg(now.size()).arg(had.size())); return; }
+        same(r0, env->resolved(), "save-as", "the look before Save as vs after");
+    }
     void exportCheck() {
         ThemeStore* s = env->store;
         const Snap r0 = env->resolved();
@@ -729,6 +752,12 @@ struct Runner {
         if (name == "reload") { reloadCheck(); return; }
         if (name == "save") { saveCheck(); return; }
         if (name == "export") { exportCheck(); return; }
+        if (name == "saveAs") { saveAsCheck(op); return; }
+        if (name == "saveColours") {
+            if (!s->colourPresets().isEmpty()) s->saveColourPreset(QStringLiteral("Fuzz colours"), op["mode"].toString());
+            env->flushReplies();
+            return;
+        }
 
         const Snap s0 = env->stored(), r0 = env->resolved();
         const QVariantMap over0 = s0.m.value("ui").toMap().value("paletteOverrides").toMap();

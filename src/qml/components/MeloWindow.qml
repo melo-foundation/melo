@@ -173,7 +173,7 @@ Window {
         z: 1000
         visible: Theme.headerGrid && !win.frameOff && titleBar.visible
         frL: win.frL; frT: win.frT; frR: win.frR
-        bandH: titleBar.height - Theme.gridRule; ruleH: Theme.gridRule
+        bandH: Theme.titleBarH; ruleH: Theme.gridRule
     }
 
     Surface {   // title bar
@@ -184,7 +184,7 @@ Window {
         width: parent.width - (Theme.borderTitle ? 0 : win.frL + win.frR)
         readonly property string themeLabel: "Title bar"
         visible: win.titled
-        height: win.titled ? Theme.titleBarH : 0
+        height: win.titled ? Theme.windowTitleH : 0
         role: "title"
         topLeftRadius: Math.min(win.titleCap, height / 2)
         topRightRadius: Math.min(win.titleCap, height / 2)

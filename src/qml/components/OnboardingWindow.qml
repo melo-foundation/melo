@@ -5,6 +5,7 @@ import "accounts.js" as Accounts
 import "onboarding.js" as Onboarding
 import "locales.js" as Locales
 import "commands.js" as CMD
+import "appearance"
 import "appearance/stylepick.js" as StylePick
 import "sponsorblock.js" as SB
 
@@ -48,6 +49,8 @@ MeloWindow {
     property var localeList: []
     property var regionList: []
     property int themeGen: 0   // bumped when a look pick lands, so the rows re-read what is on
+    // a preset saved, renamed or deleted elsewhere: the Player list re-reads
+    Connections { target: ThemeBackend; function onPresetsChanged() { obw.themeGen++ } }
     property bool cfOnSkip: false
     property bool checkUpdates: true
     property bool sponsorBlock: false
@@ -123,25 +126,6 @@ MeloWindow {
         })
     }
 
-    // re-read on a theme switch too: a whole theme brings its own player
-    function presetName(kind) {
-        const dep = [obw.themeGen, ThemeBackend.activeId, ThemeBackend.settings, ThemeBackend.dirty]
-        return StylePick.label(ThemeBackend, kind)
-    }
-    // the theme's own first, then the presets, as Appearance offers them
-    function presetRows(kind) {
-        const cur = StylePick.value(ThemeBackend, kind)
-        const own = StylePick.isApp(kind) ? [] : [{ label: "Theme's own", check: cur === "Theme",
-            act: () => { ThemeBackend.discardPart(kind); obw.themeGen++ } }]
-        return own.concat(ThemeBackend.presets(kind).map((x) => ({
-            label: x.name, check: x.id === cur,
-            act: () => { ThemeBackend.applyPreset(kind, x.id); obw.themeGen++ },
-        })))
-    }
-    function presetMenu(head, kind) {
-        const p = head.mapToItem(null, 0, head.height + 2)
-        obMenu.openAt(head.Window.window, p.x, p.y, obw.presetRows(kind), head)
-    }
     function choiceMenu(head, options, current, pick) {
         const p = head.mapToItem(null, 0, head.height + 2)
         obMenu.openAt(head.Window.window, p.x, p.y, options.map((o) => ({
@@ -183,8 +167,8 @@ MeloWindow {
             boundsBehavior: Flickable.StopAtBounds
 
             // The stack is as tall as its tallest page, so Next and Back never resize the
-            // window. Hidden pages use opacity, not visible (which zeroes their height), and
-            // take no input.
+            // window. A hidden page is not visible: one at opacity 0 over the shown page took
+            // its hover (the first hovered item ends the walk), so its swatches stayed lit.
             Item {
                 id: stepCol
                 width: stepFlick.width
@@ -195,9 +179,9 @@ MeloWindow {
                 // ---------- 1 · look ----------
                 Column {
                     id: page0
+                    objectName: "onboardingPage0"
                     anchors.top: parent.top
-                    opacity: obw.step === 0 ? 1 : 0
-                    enabled: obw.step === 0
+                    visible: obw.step === 0
                     width: parent.width
                     spacing: Theme.gap(6)
                     OnboardingLook {
@@ -220,15 +204,18 @@ MeloWindow {
                             ink: "text"
                             font { pixelSize: Theme.fs(12); family: Theme.fontFamily }
                         }
-                        SelectHead {
-                            id: playerHead
+                        // Appearance's Player row: the same choices, with their pictures
+                        StylePicker {
                             objectName: "playerPick"
-                            anchors.right: parent.right
-                            anchors.verticalCenter: parent.verticalCenter
                             width: parent.width - obw.labelW
-                            label: obw.presetName("player")
                             menu: obMenu
-                            onClicked: obw.presetMenu(playerHead, "player")
+                            options: (obw.themeGen, ThemeBackend.activeId, StylePick.options(ThemeBackend, "player"))
+                            value: (obw.themeGen, ThemeBackend.settings, ThemeBackend.dirty, StylePick.value(ThemeBackend, "player"))
+                            onPicked: (v) => {
+                                if (v === "Theme") ThemeBackend.discardPart("player")
+                                else ThemeBackend.applyPreset("player", v)
+                                obw.themeGen++
+                            }
                         }
                     }
 
@@ -319,9 +306,9 @@ MeloWindow {
                 // ---------- 2 · account ----------
                 Column {
                     id: page1
+                    objectName: "onboardingPage1"
                     anchors.top: parent.top
-                    opacity: obw.step === 1 ? 1 : 0
-                    enabled: obw.step === 1
+                    visible: obw.step === 1
                     width: parent.width
                     spacing: Theme.gap(6)
 
@@ -500,9 +487,9 @@ MeloWindow {
                 // ---------- 3 · playback ----------
                 Column {
                     id: page2
+                    objectName: "onboardingPage2"
                     anchors.top: parent.top
-                    opacity: obw.step === 2 ? 1 : 0
-                    enabled: obw.step === 2
+                    visible: obw.step === 2
                     width: parent.width
                     spacing: Theme.gap(6)
 

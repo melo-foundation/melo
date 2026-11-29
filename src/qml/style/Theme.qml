@@ -2779,14 +2779,12 @@ QtObject {
         if (!capLetters.test(txt)) return 0
         const px = t.font.pixelSize > 0 ? t.font.pixelSize : t.font.pointSize * 4 / 3
         const f = capFace(t.font.family, t.font.weight)
-        const asc = f.ascent * px, line = t.lineHeightMode === Text.FixedHeight ? t.lineHeight
-                                         : (f.ascent + f.descent) * px * (t.lineHeightMode === Text.ProportionalHeight ? t.lineHeight : 1)
-        // the line's top in the box as the Text puts it
         const h = t.height - t.topPadding - t.bottomPadding
         // not laid out yet: no box to centre in (its height arrives with a change of its own)
         if (h <= 0) return 0
-        const top = t.verticalAlignment === Text.AlignVCenter ? (h - line) / 2
-                                : t.verticalAlignment === Text.AlignBottom ? h - line : 0
+        // the baseline in the box as the Text laid it out: a hinted face rounds its ascent, so the
+        // unhinted probe's is up to a px off (Windows' FreeType, full hinting)
+        const base = t.baselineOffset - t.topPadding
         // the baseline where the capitals' middle is the box's; a label centred in its parent (to
         // the half px anchors round to) takes the parent's middle, so that rounding goes too
         const p = t.parent, y = t.y
@@ -2794,7 +2792,7 @@ QtObject {
         const want = mid + f.cap * px / 2
         const d = (GridUi.dpr > 0 ? GridUi.dpr : 1)
         // on a device px of the parent, which sits on one
-        return Math.round((y + want) * d) / d - y - (top + asc)
+        return Math.round((y + want) * d) / d - y - base
     }
     // a step's tracking and line height for text drawn at px
     function stepTracking(name, px) { const e = step(name); return e.tracking * px / e.ref }
@@ -3525,6 +3523,9 @@ QtObject {
     // theme sizes them, so a title bar can be as short as its buttons are
     readonly property real titleBarH: (Number(ts.titleButtonSize) > 0 ? titleBtn : 24)
                                       + inset("title", "top") + inset("title", "bottom")
+    // a window's own title bar (Settings, the EQ, every MeloWindow): the band, then under headerGrid
+    // its light rule and the black rule, as the main window's band, light rule and search row's top rule
+    readonly property real windowTitleH: titleBarH + (headerGrid ? 2 * gridRule : 0)
     readonly property real titleBtnH: Number(ts.titleButtonSize) > 0 ? titleBtn
                                       : Math.min(iconBtn, ctl(20) + inset("title", "top") + inset("title", "bottom"))
     // the main window's title bar, which takes the maximised title inset

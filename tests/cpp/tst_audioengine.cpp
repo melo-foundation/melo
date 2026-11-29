@@ -372,6 +372,7 @@ private slots:
         const QString fixture = makeSeekFixture();
         QVERIFY2(!fixture.isEmpty(), "could not create the WebM/Opus seek fixture");
         auto eng = makeEngine();
+        QSignalSpy errors(eng.get(), &AudioEngine::pipelineError);
         eng->loadTrack(fixture, QStringLiteral("A"), 4.0);
         // the deck plays from 4 s: no position between its first buffer and 4 s is ever played
         QElapsedTimer t;
@@ -389,6 +390,7 @@ private slots:
             QTest::qWait(10);
         }
         QVERIFY(eng->position() >= 6.0);
+        QVERIFY2(errors.isEmpty(), errors.isEmpty() ? "" : qPrintable(errors.first().first().toString()));
         eng.reset();
         SourceDeck::joinAllTeardowns();
     }
@@ -398,6 +400,7 @@ private slots:
         const QString fixture = makeSeekFixture();
         QVERIFY2(!fixture.isEmpty(), "could not create the WebM/Opus seek fixture");
         auto eng = makeEngine();
+        QSignalSpy errors(eng.get(), &AudioEngine::pipelineError);
         eng->loadTrack(fixture, QStringLiteral("A"));
         QVERIFY(eng->raiseStart(4.0));
         QElapsedTimer t;
@@ -419,6 +422,7 @@ private slots:
         }
         QVERIFY(eng->position() >= 6.0);
         QTRY_VERIFY_WITH_TIMEOUT(!eng->raiseStart(8.0), 3000);   // fading in: too late
+        QVERIFY2(errors.isEmpty(), errors.isEmpty() ? "" : qPrintable(errors.first().first().toString()));
         eng.reset();
         SourceDeck::joinAllTeardowns();
     }
