@@ -56,6 +56,7 @@ export interface SearchPlaylistResult {
   kind?: string;           // YouTube Music's own label: "Album", "Single", "EP", "Playlist"
   year?: number;
   browseId?: string;       // a YouTube Music album's MPRE page: it opens as that page
+  at?: number;             // YouTube Music's unfiltered page: the tracks it ranks above this one
 }
 
 export interface SearchChannelResult {
@@ -1805,12 +1806,38 @@ export function parseMusicListItem(r: any): MusicListItem {
                                          ...(bid.startsWith("MPRE") ? { browseId: bid } : {}) } };
 }
 
-function collectMusicItems(items: any[] | undefined, out: InnerTubeSearchResult): void {
+function collectMusicItems(items: any[] | undefined, out: InnerTubeSearchResult, rank?: { tracks: number }): void {
   for (const it of items || []) {
     const parsed = parseMusicListItem(it?.musicResponsiveListItemRenderer);
-    if (parsed?.kind === "track") out.results.push(parsed.track);
-    else if (parsed?.kind === "playlist") out.playlists.push(parsed.playlist);
+    if (parsed?.kind === "track") {
+      out.results.push(parsed.track);
+      if (rank) rank.tracks++;
+    } else if (parsed?.kind === "playlist" && !out.playlists.some((p) => p.playlistId === parsed.playlist.playlistId)) {
+      out.playlists.push(rank ? { ...parsed.playlist, at: rank.tracks } : parsed.playlist);
+    }
   }
+}
+
+// The unfiltered page's top result: an album or playlist is a row ranked first; a song or
+// video counts as a track above everything after it
+function collectMusicCard(card: any, out: InnerTubeSearchResult, rank: { tracks: number }): void {
+  const run = card?.title?.runs?.[0];
+  const bid: string = run?.navigationEndpoint?.browseEndpoint?.browseId || "";
+  const runs: any[] = card?.subtitle?.runs || [];
+  const segs = textOf(card?.subtitle).split(/\s+•\s+/).map((x) => x.trim()).filter(Boolean);
+  const playlistId = bid.startsWith("VL") ? bid.slice(2)
+    : bid.startsWith("MPRE") ? findKey(card?.buttons, "watchPlaylistEndpoint")?.playlistId || "" : "";
+  if (playlistId) {
+    const { year } = bylineInfo(runs);
+    out.playlists.push({ playlistId, title: textOf(card.title), at: 0,
+                         channel: runs.find((x) => x?.navigationEndpoint?.browseEndpoint)?.text || segs[1] || "",
+                         thumbnail: musicThumb(card.thumbnail?.musicThumbnailRenderer?.thumbnail?.thumbnails),
+                         ...channelIds(runs), videoCount: 0, ...(segs[0] ? { kind: segs[0] } : {}),
+                         ...(year ? { year } : {}), ...(bid.startsWith("MPRE") ? { browseId: bid } : {}) });
+  } else if (run?.navigationEndpoint?.watchEndpoint?.videoId) {
+    rank.tracks++;
+  }
+  collectMusicItems(card?.contents, out, rank);
 }
 
 function shelfContinuation(shelf: any): string {
@@ -1824,14 +1851,17 @@ export function parseMusicSearch(data: any): InnerTubeSearchResult {
   const out: InnerTubeSearchResult = { results: [], playlists: [] };
   const tabs = data?.contents?.tabbedSearchResultsRenderer?.tabs;
   const sections = tabs?.[0]?.tabRenderer?.content?.sectionListRenderer?.contents;
+  // the page's own order: each album or playlist keeps how many tracks it ranks below
+  const rank = { tracks: 0 };
   for (const s of Array.isArray(sections) ? sections : []) {
+    if (s?.musicCardShelfRenderer) collectMusicCard(s.musicCardShelfRenderer, out, rank);
     const shelf = s?.musicShelfRenderer;
     if (shelf) {
-      collectMusicItems(shelf.contents, out);
+      collectMusicItems(shelf.contents, out, rank);
       const c = shelfContinuation(shelf);
       if (c && !out.continuation) out.continuation = c;
     }
-    collectMusicItems(s?.itemSectionRenderer?.contents, out);
+    collectMusicItems(s?.itemSectionRenderer?.contents, out, rank);
   }
   return out;
 }

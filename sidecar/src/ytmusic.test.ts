@@ -46,6 +46,13 @@ describe("YouTube Music search parsing", () => {
     expect(r.playlists.find((p) => p.title === "All Daft Punk Songs In Order")?.playlistId).toMatch(/^PL/);
   });
 
+  it("keeps the unfiltered page's rank: each album or playlist knows the tracks above it", () => {
+    const r = parseMusicSearch(fixture("search-top"));
+    // the top result's three songs and "Draft Punk" rank above the album; six above the community playlist
+    expect(r.playlists.find((p) => p.title === "Random Access Memories")?.at).toBe(4);
+    expect(r.playlists.find((p) => p.title === "All Daft Punk Songs In Order")?.at).toBe(8);
+  });
+
   it("reads a continuation page", () => {
     const r = parseMusicSearchContinuation(fixture("search-songs-cont"));
     expect(r.results.length).toBe(4);

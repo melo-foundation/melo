@@ -22,7 +22,8 @@ const graceMs = 1000
 
 // YouTube's answer as rows: channels, then playlists, then tracks. A channel
 // row is a playlist-shaped row of kind "Channel" whose byline is its
-// subscriber count.
+// subscriber count. A YouTube Music playlist with `at` (the tracks its own page
+// ranks above it) goes after that many tracks, as YouTube Music lists it.
 function youtubeRows(results, playlists, channels) {
     const chans = (channels || []).map((c) => ({
         id: c.channelId, title: c.title, channel: c.subscribers || "",
@@ -34,7 +35,14 @@ function youtubeRows(results, playlists, channels) {
         isPlaylist: true, videoCount: p.videoCount || 0,
         kind: p.kind || "", year: p.year || 0, albumId: p.browseId || "",
         channelId: p.channelId || "" }))
-    return chans.concat(rows, results || [])
+    const tracks = results || []
+    const at = (i) => (playlists[i].at || 0)
+    const out = chans.concat(rows.filter((r, i) => at(i) === 0))
+    for (let t = 0; t < tracks.length; t++) {
+        for (let i = 0; i < rows.length; i++) if (at(i) > 0 && at(i) === t) out.push(rows[i])
+        out.push(tracks[t])
+    }
+    return out.concat(rows.filter((r, i) => at(i) > 0 && at(i) >= tracks.length))
 }
 
 function isChannelRow(row) { return row.isPlaylist === true && row.kind === "Channel" }

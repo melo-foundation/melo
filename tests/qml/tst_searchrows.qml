@@ -53,6 +53,15 @@ Item {
             compare(Merge.youtubeRows([], [], undefined).length, 0)
         }
 
+        function test_youtube_music_rows_keep_its_own_rank() {
+            const t = (id) => ({ id: id, title: id, channel: "A" })
+            const rows = Merge.youtubeRows([t("v1"), t("v2"), t("v3")],
+                                           [{ playlistId: "ALB", title: "Top album", at: 0 },
+                                            { playlistId: "PL2", title: "Ranked after two", at: 2 },
+                                            { playlistId: "PL9", title: "Ranked past the list", at: 9 }])
+            compare(rows.map((r) => r.id), ["ALB", "v1", "v2", "PL2", "v3", "PL9"])
+        }
+
         function test_channel_ids_survive_the_model_and_come_back_on_the_track() {
             m.clear()
             m.append(Flow.blank())
