@@ -26,6 +26,8 @@ HostedView {
     property int artTry: 0
     onArtSizesChanged: artTry = 0
     readonly property string art: artSizes[Math.min(artTry, artSizes.length - 1)]
+    // the card's own picture, shown while the large one loads; empty when there is nothing larger
+    readonly property string lowArt: artSizes.length > 1 && art !== artSizes[artSizes.length - 1] ? artSizes[artSizes.length - 1] : ""
     Image {   // only to learn that a size is missing; the pages load the same URL
         visible: false
         asynchronous: true

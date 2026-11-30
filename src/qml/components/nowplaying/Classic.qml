@@ -81,15 +81,30 @@ Item {
             clip: true
             visible: pane.coverVisible
             Image {
+                id: coverImg
                 anchors.fill: parent
+                // the same picture at a new size keeps its frame until the new one is decoded
+                property url readySource: ""
                 source: pane.np ? GridUi.tone(pane.np.art, visible, parent) : ""; retainWhileLoading: GridUi.retain; smooth: !GridUi.cellPictures
                 sourceSize: GridUi.cellPictures ? GridUi.decodeSize(width, height, Screen.devicePixelRatio, -1) : Qt.size(-1, -1)
                 fillMode: Image.PreserveAspectCrop
                 asynchronous: true
-                onStatusChanged: if (status === Image.Ready || status === Image.Error)
+                onStatusChanged: if (status === Image.Ready || status === Image.Error) {
+                    if (status === Image.Ready) readySource = source
                     console.info("[np-art] classic", status === Image.Ready ? "ready" : "error", source,
                                  sourceSize.width + "x" + sourceSize.height, "box",
                                  Math.round(width * Screen.devicePixelRatio) + "x" + Math.round(height * Screen.devicePixelRatio))
+                }
+            }
+            Image {   // the card's picture over the last one until the large one is in
+                anchors.fill: parent
+                readonly property bool waiting: !!pane.np && pane.np.lowArt.length > 0 && coverImg.status !== Image.Ready
+                                                && coverImg.readySource !== coverImg.source
+                source: waiting ? GridUi.tone(pane.np.lowArt, visible, parent) : ""
+                smooth: !GridUi.cellPictures
+                fillMode: Image.PreserveAspectCrop
+                asynchronous: true
+                visible: waiting && status === Image.Ready
             }
         }
 

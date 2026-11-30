@@ -427,10 +427,8 @@ Item {
             }
 
             // ---- the label: the cover, turning with the record -----------
-            // Qt clips to a rectangle, so the picture is square and the run-out ring is drawn
-            // over its corners; a mask would need a layer, absent on the software path.
-            // 0.30 of the disc across puts the corners at 0.212, inside the ring
-            // (0.150-0.218), clear of the grooves.
+            // A disc filled with the picture, not a square under the run-out ring: an item
+            // opacity (the window's fade) fades each item alone and would show the corners.
             Rectangle {   // what the label is when there is no picture yet
                 anchors.centerIn: parent
                 width: parent.width * 0.30; height: width
@@ -439,17 +437,39 @@ Item {
             }
             Image {
                 id: labelArt
-                anchors.centerIn: parent
-                width: parent.width * 0.30; height: width
                 source: s.np.art
-                fillMode: Image.PreserveAspectCrop
                 asynchronous: true
-                // Ready is the whole test: no art, never Ready, fallback stays
-                visible: status === Image.Ready
+                visible: false
+            }
+            Shape {   // the label: a disc filled with the cover, cropped to it; round at any opacity
+                id: labelDisc
+                objectName: "labelDisc"
+                anchors.fill: parent
+                visible: labelArt.status === Image.Ready
                 opacity: 0.88          // it is a printed label, not a screen
+                preferredRendererType: Shape.CurveRenderer
+                readonly property real d: width * 0.30
+                // the fill texture lies at the origin at its pixels / dpr: scaled so its short side spans d, centred
+                readonly property real dpr: GridUi.dpr > 0 ? GridUi.dpr : 1
+                readonly property real sw: Math.max(1, labelArt.sourceSize.width)
+                readonly property real sh: Math.max(1, labelArt.sourceSize.height)
+                readonly property real k: d / Math.min(sw, sh) * dpr
+                ShapePath {
+                    strokeWidth: -1
+                    fillColor: "#1a1a20"   // where a picture fill is not drawn: the blank label
+                    fillItem: labelArt
+                    fillTransform: Qt.matrix4x4(labelDisc.k, 0, 0, (labelDisc.width - labelDisc.sw / labelDisc.dpr * labelDisc.k) / 2,
+                                                0, labelDisc.k, 0, (labelDisc.height - labelDisc.sh / labelDisc.dpr * labelDisc.k) / 2,
+                                                0, 0, 1, 0, 0, 0, 0, 1)
+                    PathAngleArc {
+                        centerX: labelDisc.width / 2; centerY: labelDisc.height / 2
+                        radiusX: labelDisc.d / 2; radiusY: labelDisc.d / 2
+                        startAngle: 0; sweepAngle: 360
+                    }
+                }
             }
 
-            Shape {   // the run-out band, doing the masking on its way past
+            Shape {   // the run-out band
                 anchors.fill: parent
                 preferredRendererType: Shape.CurveRenderer
                 ShapePath {
@@ -633,6 +653,17 @@ Item {
                              sourceSize.width + "x" + sourceSize.height, "box",
                              Math.round(width * Screen.devicePixelRatio) + "x" + Math.round(height * Screen.devicePixelRatio))
             }
+        }
+        Image {   // the card's picture over the last one until the large one is in
+            anchors.fill: parent
+            readonly property bool waiting: s.np.lowArt.length > 0 && artImg.status !== Image.Ready
+                                            && artImg.readySource !== artImg.source
+            source: waiting ? GridUi.tone(s.np.lowArt, visible, parent) : ""
+            smooth: !GridUi.cellPictures
+            fillMode: Image.PreserveAspectCrop
+            asynchronous: true
+            visible: waiting && status === Image.Ready
+            opacity: s.sleeveCover
         }
         // ---- sleeve chrome: only while it is a sleeve --------------------
         Item {

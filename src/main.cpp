@@ -60,6 +60,15 @@ static void setEnvW(const wchar_t* name, const QString& value) {
 #include <csignal>
 #include <sys/socket.h>
 #include <unistd.h>
+#include <sys/resource.h>
+// NVIDIA's explicit-sync EGL leaks sync_file fds when a window that has drawn is resized
+// (NVIDIA bug 5556719); at the soft limit of 1024 the Wayland connection breaks.
+static void raiseFdLimit() {
+    struct rlimit rl {};
+    if (getrlimit(RLIMIT_NOFILE, &rl) != 0 || rl.rlim_cur >= rl.rlim_max) return;
+    rl.rlim_cur = rl.rlim_max;
+    setrlimit(RLIMIT_NOFILE, &rl);
+}
 // SIGTERM and SIGINT end in a normal quit, so the destructors run: they unload
 // melo's KWin scripts and remove their files. A second signal ends melo at once.
 static int g_quitFd[2] = {-1, -1};
@@ -348,6 +357,9 @@ extern "C" __declspec(dllexport) int meloMain(const wchar_t* appDir) {
 static int meloRun(int argc, char** argv) {
 #else
 int main(int argc, char** argv) {
+#endif
+#ifdef Q_OS_UNIX
+    raiseFdLimit();
 #endif
     if (argc > 1 && std::string(argv[1]) == "--splash") return runSplash(argc, argv, &meloQmlDir);
     setvbuf(stderr, nullptr, _IONBF, 0);
