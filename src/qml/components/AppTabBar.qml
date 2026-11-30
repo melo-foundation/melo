@@ -95,7 +95,7 @@ Rectangle {
             id: tab
             property int view: -1
             // each tab its own scope, so a theme can colour one alone
-            readonly property string themeScope: "tab." + (["home", "library", "", "", "visualizer", "nowPlaying"][view] || view)
+            readonly property string themeScope: "tab." + (["home", "library", "", "", "visualizer", "nowPlaying", "subs"][view] || view)
             readonly property string themeLabel: label + " tab"
             property bool available: true
             visible: available

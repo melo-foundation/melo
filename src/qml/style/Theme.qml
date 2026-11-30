@@ -91,6 +91,18 @@ QtObject {
         return win.meloGround !== undefined ? win.meloGround : null
     }
     function groundFor(b, win) { return b !== null && b === backdrop ? groundOf(win) : null }
+    // Title inks, and any contrast ink on a title band (an item with titleBand), invert the
+    // painted bar and button faces, not the window's ground.
+    function inkBackdrop(name, item) {
+        const role = baseRole(name)
+        if (role === "textOnTitle" || role === "titleGlyph" || role === "titleGlyphHover" || role === "titleGlyphActive") return null
+        for (let it = item; it; it = it.parent) {
+            if (it.titleBand === true) return null
+            const s = scopeName(it)
+            if (s === "title" || s.indexOf("title.") === 0) return null
+        }
+        return backdrop
+    }
     // raw: the ground's own layer, for a reader inside one of its pictures
     function sampled(b, win, raw) {
         const g = groundFor(b, win)
@@ -3466,7 +3478,8 @@ QtObject {
     // the content.
     // a block's column is its own thickness
     // the rules and frame round a ruled title band: its words' colour, the band's contrast
-    readonly property color titleOutline: headerGrid ? inkColour("textOnTitle") : windowBorderColor
+    // the band's rules: the same colour as the rules between its cells, whatever colour its words take
+    readonly property color titleOutline: headerGrid ? roleColour("titleButtonBorder") : windowBorderColor
     // the close key's cell in a ruled title bar, its rule included: the edge column, else a glyph key's
     // own (the bar's height and a little, or its button); 0 for a word, which sizes itself
     readonly property real closeCellW: !headerGrid ? 0 : edgeColumn(0) > 0 ? edgeColumn(0)
@@ -3665,6 +3678,13 @@ QtObject {
     function rowInset(side, by) {
         const v = inset("row", side)
         return Math.max(Math.min(v, 0), v - by)
+    }
+    // A list row's padding above and below its words. Compact and ruled, the line sits in the
+    // middle of the cell the eye sees, from the row's lead to its bottom rule (3 px in Swiss)
+    function rowPad(side, compact) {
+        const v = rowInset(side, compact ? 3 : 0)
+        if (side === "top") return v + (compact ? 0 : rowLead)
+        return v + (compact && rowLead > 0 && (rowEdge === "bottom" || rowEdge === "both") ? rowEdgeWidth : 0)
     }
     function inset(name, side) {
         const e = insetPx[name]

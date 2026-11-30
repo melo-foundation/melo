@@ -1184,6 +1184,7 @@ void ThemeStore::publishPalette(const QVariantMap& next) {
     for (auto it = resolvedPalette_.constBegin(); it != resolvedPalette_.constEnd(); ++it)
         if (!next.contains(it.key())) { keys = keys || counts(it.key()); moved << it.key(); }
     resolvedPalette_ = next;
+    syncGlassBlur();
     // Each moved key notifies its own readers, and a binding reading two of them
     // runs twice; keys that come or go, or most of them moving, move every reader
     // once instead. The move first, so what paletteChanged runs reads roles
@@ -1303,7 +1304,9 @@ void ThemeStore::rebuildSettings() {
     // Edited: a colour override, an arranged bar, or a look key whose value
     // differs from what the theme resolves to (its own, else the default).
     // Size and behaviour are the profile's, never an edit.
-    bool dirty = colourCustom() || anyLayoutOverride();
+    const bool colCustom = colourCustom();
+    const bool trCustom = transparencyCustom();
+    bool dirty = colCustom || anyLayoutOverride();
     for (const QString& part : lookParts()) {
         if (dirty) break;
         if (part == QLatin1String("palette")) continue;
@@ -1326,7 +1329,14 @@ void ThemeStore::rebuildSettings() {
                      op.value(QStringLiteral("chrome"), -1).toDouble(),
                      op.value(QStringLiteral("card"), -1).toDouble(), int(op.size()));
     }
-    if (out != mergedSettings_ || drawn != drawnSettings_ || dirty != dirty_ || base != authoredBase_ || own != ownKeys_) {
+    const ListedTheme* active = listed(activeId_);
+    const QString name = active ? active->name : QString();
+    const bool builtIn = active && active->builtIn;
+    // Active theme identity and custom flags notify on themeChanged too, so switching
+    // between two themes with identical palettes and settings still notifies readers.
+    const bool metaMoved = activeId_ != announcedId_ || name != announcedName_ || builtIn != announcedBuiltIn_
+                           || colCustom != colourCustom_ || trCustom != transparencyCustom_;
+    if (out != mergedSettings_ || drawn != drawnSettings_ || dirty != dirty_ || base != authoredBase_ || own != ownKeys_ || metaMoved) {
         const bool ownMoved = own != ownKeys_;
         ownKeys_ = own;
         const bool settingsMoved = out != mergedSettings_ || drawn != drawnSettings_ || base != authoredBase_;
@@ -1336,6 +1346,11 @@ void ThemeStore::rebuildSettings() {
         authoredBase_ = base;
         drawnSettings_ = drawn;
         dirty_ = dirty;
+        announcedId_ = activeId_;
+        announcedName_ = name;
+        announcedBuiltIn_ = builtIn;
+        colourCustom_ = colCustom;
+        transparencyCustom_ = trCustom;
         if (settingsMoved) {
             wantPictures();
             const QVariantMap st = withSettingPictures(drawnSettings_);
@@ -4686,6 +4701,60 @@ void ThemeStore::setDefaultPreset(const QString& kind, const QString& id) {
     writePresets(kind, list, def, true);
 }
 
+// Effective alpha of a resolved palette entry, matching Theme.qml's flatColour/translucent.
+static double entryAlpha(const QVariant& v) {
+    if (v.typeId() == QMetaType::QString) {
+        const ThemeFormat::Rgb c = ThemeFormat::parseHex(v.toString());
+        return c.ok ? c.a : 1.0;
+    }
+    if (v.typeId() != QMetaType::QVariantMap) return 1.0;
+    const QVariantMap m = v.toMap();
+    if (m.contains(QStringLiteral("@flat"))) return entryAlpha(m.value(QStringLiteral("@flat")));
+    if (m.value(QStringLiteral("layers")).typeId() == QMetaType::QVariantList) {
+        const QVariantList ls = m.value(QStringLiteral("layers")).toList();
+        if (!ls.isEmpty()) return entryAlpha(ls.first());
+    }
+    double a = 1.0;
+    if (m.contains(QStringLiteral("colour"))) {
+        const ThemeFormat::Rgb c = ThemeFormat::parseHex(m.value(QStringLiteral("colour")).toString());
+        if (c.ok) a = c.a;
+    }
+    if (m.contains(QStringLiteral("opacity")))
+        a *= std::clamp(m.value(QStringLiteral("opacity")).toDouble(), 0.0, 1.0);
+    return a;
+}
+
+static bool windowPaletteTranslucent(const QVariantMap& palette) {
+    const double a = palette.contains(QStringLiteral("window"))
+        ? entryAlpha(palette.value(QStringLiteral("window"))) : 1.0;
+    return a < 0.999;
+}
+
+QString ThemeStore::drawnGlassBlur(bool presetBlur) const {
+    // An authored-translucent theme with blur off (e.g. Modern Clear) or an explicit blur override keeps blur off.
+    const bool explicitOff = settings_->uiHas(QStringLiteral("blur"))
+        || wornSettings().value(QStringLiteral("opacity")).toObject().value(QStringLiteral("window")).toDouble(1.0) < 1.0;
+    const bool blurOn = presetBlur
+        || (effectsOn() && !explicitOff && windowPaletteTranslucent(resolvedPalette_));
+    if (!blurOn) return QStringLiteral("off");
+    static const QStringList kModes{"always", "focus", "unfocus", "hover", "away", "off"};
+    QString mode = settings_->uiGet(QStringLiteral("blurMode"), QStringLiteral("focus")).toString();
+    return kModes.contains(mode) ? mode : QStringLiteral("focus");
+}
+
+void ThemeStore::syncGlassBlur() {
+    if (mergedSettings_.isEmpty()) return;
+    const bool presetBlur = effectsOn() && mergedSettings_.value(QStringLiteral("blur"), false).toBool();
+    const QString want = drawnGlassBlur(presetBlur);
+    if (drawnSettings_.value(QStringLiteral("glassBlur")).toString() == want
+        && shownSettings_.value(QStringLiteral("glassBlur")).toString() == want)
+        return;
+    drawnSettings_[QStringLiteral("glassBlur")] = want;
+    shownSettings_[QStringLiteral("glassBlur")] = want;
+    emit applying();
+    emit settingsChanged();
+}
+
 // the worn transparency under Amount and Transparency effects, and the Blur mode
 QVariantMap ThemeStore::withDrawn(const QVariantMap& m) const {
     // A surface the palette sets but the map does not name is opaque: filled
@@ -4706,10 +4775,7 @@ QVariantMap ThemeStore::withDrawn(const QVariantMap& m) const {
     QVariantMap out = m;
     if (m.contains(QStringLiteral("opacity")) || !op.isEmpty()) out[QStringLiteral("opacity")] = d.opacity.toVariantMap();
     out[QStringLiteral("groundLevel")] = d.ground;
-    static const QStringList kModes{"always", "focus", "unfocus", "hover", "away", "off"};
-    QString mode = settings_->uiGet(QStringLiteral("blurMode"), QStringLiteral("focus")).toString();
-    if (!kModes.contains(mode)) mode = QStringLiteral("focus");
-    out[QStringLiteral("glassBlur")] = d.blur ? mode : QStringLiteral("off");
+    out[QStringLiteral("glassBlur")] = drawnGlassBlur(d.blur);
     out[QStringLiteral("menuBlur")] = d.menuBlur;
     return out;
 }

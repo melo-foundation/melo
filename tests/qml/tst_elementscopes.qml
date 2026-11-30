@@ -185,6 +185,12 @@ Item {
             compare(ThemeEdit.scopeLabels["tab.library"], "Library tab")
             compare(ThemeEdit.scopes.slice(0, 2), ["tab.library", "tabs"])
             ThemeEdit.clear()
+            // Subscriptions tab has its own named scope too, not its numeric view index
+            let subs = null
+            const findSubs = (it) => { if (Theme.scopeName(it) === "tab.subs") subs = it; for (const c of it.children) if (!subs) findSubs(c) }
+            findSubs(main.contentItem)
+            verify(subs !== null, "Subscriptions tab has themeScope tab.subs")
+            compare(ThemeEdit.labelOf(subs), "Subscriptions tab")
         }
     }
 }

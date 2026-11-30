@@ -150,7 +150,7 @@ QStringList scopeNames() {
     return {"window", "mini", "title", "header", "tabs", "page", "pageHeader", "card", "row", "player",
             "queue", "panel", "dialog", "menu", "toast", "tooltip", "settings", "eq", "picker",
             "queueWindow", "visWindow", "videoWindow", "onboarding", "notes", "tags", "flyout", "effect",
-            "home", "library", "search", "playlist", "np", "channel", "subs"};
+            "home", "library", "search", "playlist", "np", "channel", "subs", "pageTitle"};
 }
 Selector parseSelector(const QString& k) {
     Selector s;

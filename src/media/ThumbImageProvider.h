@@ -37,6 +37,10 @@ public:
 
     // The decoded frame for this exact (url, requested size), or a null image.
     QImage take(const QString& key) const;
+    // The decoded frame for (url, requested, tone): exact cache hit, or downscaled
+    // in memory from a larger already-cached frame of the same url and tone so a
+    // thumbnail shown on a card appears in the playbar or a row without I/O.
+    QImage takeFor(const QString& url, const QSize& requested, const QString& tone);
     // filteredOf: a media-filtered frame's url; its frames under other filters or sizes go
     void put(const QString& key, const QImage& img, const QString& filteredOf = QString());
     // for the smoke test and for logging

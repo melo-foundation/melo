@@ -37,6 +37,8 @@ Item {
     TitleWords {
         id: title
         objectName: "pageTitle"
+        // every page's title: a theme colours them all here
+        readonly property string themeScope: "pageTitle"
         x: Theme.textAxis > 0 ? Theme.textAxis - inkLead : Theme.inset("pageHeader", "left") + (box.grid ? box.rule : 0)
         y: caps ? (box.grid ? box.rule : 0) - capTop : (box.grid ? box.rule : 0) + box.air - Math.round((height - box.lineH) / 2)
         readonly property real room: Math.max(0, endRow.x - x - Theme.gap(10) - (countText.visible ? countText.implicitWidth + Theme.gap(10) : 0))

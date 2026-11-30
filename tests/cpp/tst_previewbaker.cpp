@@ -370,6 +370,7 @@ private slots:
     // a tile's pictures are never filtered: Swiss's media filter would ask for image://thumb/mf/…,
     // a provider the scene does not have
     void aTilesPicturesAreNotFiltered() {
+        SKIP_UNLESS_SHIPPED("swiss");
         QTest::failOnWarning(QRegularExpression(QStringLiteral("Invalid image provider")));
         const bool ok = baker_->bakeNow(QStringLiteral("swiss"), 1, 240, 150);
         if (!baker_->available()) QSKIP("no GL context here");

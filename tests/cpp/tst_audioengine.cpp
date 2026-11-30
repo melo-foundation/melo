@@ -200,6 +200,77 @@ private:
     QSemaphore ready_;
 };
 
+// Serves one body over HTTP/1.1, either range-capable (seekable=true) or as a
+// live unseekable stream with no Content-Length or Accept-Ranges.
+class HttpAudioServer : public QThread {
+public:
+    HttpAudioServer(QByteArray body, QByteArray contentType, bool seekable = true)
+        : body_(std::move(body)), contentType_(std::move(contentType)), seekable_(seekable) {}
+    ~HttpAudioServer() override { quit(); wait(); }
+    quint16 port() { ready_.acquire(); ready_.release(); return port_; }
+
+protected:
+    void run() override {
+        QTcpServer server;
+        server.listen(QHostAddress::LocalHost);
+        port_ = server.serverPort();
+        QObject::connect(&server, &QTcpServer::newConnection, [&] {
+            while (QTcpSocket* sock = server.nextPendingConnection()) {
+                auto* buf = new QByteArray;
+                QObject::connect(sock, &QTcpSocket::disconnected, sock, [sock, buf] {
+                    delete buf; sock->deleteLater();
+                });
+                QObject::connect(sock, &QTcpSocket::readyRead, sock, [this, sock, buf] {
+                    buf->append(sock->readAll());
+                    int end;
+                    while ((end = buf->indexOf("\r\n\r\n")) >= 0) {
+                        const QByteArray head = buf->left(end);
+                        buf->remove(0, end + 4);
+                        if (!seekable_) {
+                            sock->write("HTTP/1.1 200 OK\r\nContent-Type: " + contentType_
+                                        + "\r\nConnection: close\r\n\r\n");
+                            sock->write(body_);
+                            sock->disconnectFromHost();
+                            return;
+                        }
+                        const QRegularExpressionMatch m =
+                            QRegularExpression(QStringLiteral("Range: bytes=(\\d+)-(\\d*)"),
+                                               QRegularExpression::CaseInsensitiveOption)
+                                .match(QString::fromLatin1(head));
+                        const qint64 size = body_.size();
+                        const qint64 from = m.hasMatch() ? m.captured(1).toLongLong() : 0;
+                        const qint64 to = (m.hasMatch() && !m.captured(2).isEmpty())
+                            ? qMin(m.captured(2).toLongLong(), size - 1) : (size - 1);
+                        if (m.hasMatch() && from >= size) {
+                            sock->write("HTTP/1.1 416 Range Not Satisfiable\r\nContent-Range: bytes */"
+                                        + QByteArray::number(size) + "\r\nContent-Length: 0\r\n\r\n");
+                            continue;
+                        }
+                        const QByteArray part = body_.mid(from, to - from + 1);
+                        sock->write((m.hasMatch()
+                                        ? "HTTP/1.1 206 Partial Content\r\nContent-Range: bytes "
+                                            + QByteArray::number(from) + "-" + QByteArray::number(to)
+                                            + "/" + QByteArray::number(size) + "\r\n"
+                                        : QByteArray("HTTP/1.1 200 OK\r\n"))
+                                    + "Accept-Ranges: bytes\r\nContent-Type: " + contentType_
+                                    + "\r\nContent-Length: " + QByteArray::number(part.size()) + "\r\n\r\n");
+                        sock->write(part);
+                    }
+                });
+            }
+        });
+        ready_.release();
+        exec();
+    }
+
+private:
+    QByteArray body_;
+    QByteArray contentType_;
+    bool seekable_ = true;
+    quint16 port_ = 0;
+    QSemaphore ready_;
+};
+
 // AudioEngine builds a real GStreamer pipeline. MELO_FAKE_SINK swaps the audio
 // sink for a fakesink, so the engine IS constructible headlessly and its EQ
 // state is tested on the real object. Balance stays at the PlayerState seam —
@@ -236,6 +307,38 @@ class TestAudioEngine : public QObject {
         gst_element_set_state(writer, GST_STATE_PLAYING);
         GstBus* bus = gst_element_get_bus(writer);
         GstMessage* message = gst_bus_timed_pop_filtered(bus, 10 * GST_SECOND,
+            (GstMessageType)(GST_MESSAGE_EOS | GST_MESSAGE_ERROR));
+        const bool ok = message && GST_MESSAGE_TYPE(message) == GST_MESSAGE_EOS;
+        if (message) gst_message_unref(message);
+        gst_object_unref(bus);
+        gst_element_set_state(writer, GST_STATE_NULL);
+        gst_object_unref(writer);
+        if (error) g_error_free(error);
+        return ok ? path : QString();
+    }
+
+    // Fragmented MP4/AAC (YouTube itag 140 layout), 12 s by default.
+    QString makeFragmentedMp4Fixture(int seconds = 12) {
+        if (!tempDir_) tempDir_ = std::make_unique<QTemporaryDir>();
+        if (!tempDir_->isValid()) return {};
+        const QString path = tempDir_->filePath(QStringLiteral("frag-%1.m4a").arg(seconds));
+        if (QFile::exists(path)) return path;
+
+        GError* error = nullptr;
+        GstElement* writer = gst_parse_launch(qPrintable(QStringLiteral(
+            "audiotestsrc num-buffers=%1 wave=sine ! audio/x-raw,rate=48000,channels=2 "
+            "! avenc_aac ! aacparse ! mp4mux fragment-duration=1000 ! filesink name=fixtureout")
+            .arg(seconds * 50)), &error);
+        if (!writer) {
+            if (error) g_error_free(error);
+            return {};
+        }
+        GstElement* out = gst_bin_get_by_name(GST_BIN(writer), "fixtureout");
+        g_object_set(out, "location", path.toUtf8().constData(), nullptr);
+        gst_object_unref(out);
+        gst_element_set_state(writer, GST_STATE_PLAYING);
+        GstBus* bus = gst_element_get_bus(writer);
+        GstMessage* message = gst_bus_timed_pop_filtered(bus, 15 * GST_SECOND,
             (GstMessageType)(GST_MESSAGE_EOS | GST_MESSAGE_ERROR));
         const bool ok = message && GST_MESSAGE_TYPE(message) == GST_MESSAGE_EOS;
         if (message) gst_message_unref(message);
@@ -392,6 +495,68 @@ private slots:
         QVERIFY(eng->position() >= 6.0);
         QVERIFY2(errors.isEmpty(), errors.isEmpty() ? "" : qPrintable(errors.first().first().toString()));
         eng.reset();
+        SourceDeck::joinAllTeardowns();
+    }
+
+    // Fragmented MP4 (YouTube itag 140) over HTTP: a crossfade with skipStart > 0
+    // and later user scrubs must seek via pull mode instead of refusing and stalling.
+    void aFragmentedMp4SeeksOverHttpOnCrossfadeAndScrub() {
+        if (!have("avenc_aac") || !have("aacparse") || !have("mp4mux")
+            || !have("qtdemux") || !have("souphttpsrc"))
+            QSKIP("avenc_aac/aacparse/mp4mux/qtdemux/souphttpsrc missing");
+        const QString webm = makeSeekFixture();
+        const QString mp4 = makeFragmentedMp4Fixture(12);
+        QVERIFY2(!webm.isEmpty() && !mp4.isEmpty(), "could not create test fixtures");
+        QFile f(mp4);
+        QVERIFY(f.open(QIODevice::ReadOnly));
+        HttpAudioServer server(f.readAll(), QByteArrayLiteral("audio/mp4"), /*seekable=*/true);
+        server.start();
+        const QString url = QStringLiteral("http://127.0.0.1:%1/itag140.m4a").arg(server.port());
+        {
+            auto eng = makeEngine();
+            QSignalSpy errors(eng.get(), &AudioEngine::pipelineError);
+            eng->loadTrack(webm, QStringLiteral("A"));
+            QTRY_VERIFY_WITH_TIMEOUT(eng->position() > 0.5, 5000);
+
+            eng->crossfadeTo(url, 1.0, QStringLiteral("B"), 2.0);
+            QTRY_VERIFY_WITH_TIMEOUT(eng->position() >= 2.0 || !errors.isEmpty(), 6000);
+            QVERIFY2(errors.isEmpty(), errors.isEmpty() ? "" : qPrintable(errors.first().first().toString()));
+            // Must keep advancing past the 1 s fade rather than stalling on the first buffer.
+            QTRY_VERIFY_WITH_TIMEOUT(eng->position() > 3.2 || !errors.isEmpty(), 5000);
+            QVERIFY2(errors.isEmpty(), errors.isEmpty() ? "" : qPrintable(errors.first().first().toString()));
+
+            eng->seekTo(7.0);
+            QTRY_VERIFY_WITH_TIMEOUT(eng->position() > 7.3 || !errors.isEmpty(), 5000);
+            QVERIFY2(errors.isEmpty(), errors.isEmpty() ? "" : qPrintable(errors.first().first().toString()));
+
+            eng->seekTo(3.0);
+            QTRY_VERIFY_WITH_TIMEOUT((eng->position() >= 3.3 && eng->position() < 5.0) || !errors.isEmpty(), 5000);
+            QVERIFY2(errors.isEmpty(), errors.isEmpty() ? "" : qPrintable(errors.first().first().toString()));
+        }
+        SourceDeck::joinAllTeardowns();
+    }
+
+    // A seek on an unseekable stream (live radio) must leave playback moving
+    // with no pipeline error and no mixer stall.
+    void aRefusedSeekDoesNotStallPlayback() {
+        if (!have("souphttpsrc")) QSKIP("souphttpsrc missing");
+        const QString webm = makeSeekFixture();
+        QVERIFY2(!webm.isEmpty(), "could not create the WebM/Opus fixture");
+        QFile f(webm);
+        QVERIFY(f.open(QIODevice::ReadOnly));
+        HttpAudioServer server(f.readAll(), QByteArrayLiteral("audio/webm"), /*seekable=*/false);
+        server.start();
+        const QString url = QStringLiteral("http://127.0.0.1:%1/live.webm").arg(server.port());
+        {
+            auto eng = makeEngine();
+            QSignalSpy errors(eng.get(), &AudioEngine::pipelineError);
+            eng->loadTrack(url, QStringLiteral("L"));
+            QTRY_VERIFY_WITH_TIMEOUT(eng->position() > 0.6, 5000);
+            const double before = eng->position();
+            eng->seekTo(5.0);
+            QTRY_VERIFY_WITH_TIMEOUT(eng->position() > before + 0.5 || !errors.isEmpty(), 4000);
+            QVERIFY2(errors.isEmpty(), errors.isEmpty() ? "" : qPrintable(errors.first().first().toString()));
+        }
         SourceDeck::joinAllTeardowns();
     }
 

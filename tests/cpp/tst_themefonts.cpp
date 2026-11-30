@@ -1,3 +1,4 @@
+#include "shippedthemes.h"
 #include <QtTest>
 #include <algorithm>
 #include <QDir>
@@ -71,11 +72,17 @@ private slots:
         SettingsStore settings(&sidecar);
         ThemeStore store(&settings);
         store.addBundledThemes(QStringLiteral(MELO_SOURCE_DIR "/src/qml/themes"));
+        const bool bundled = shippedTheme(QStringLiteral("swiss"));
+        const QString swissId = bundled
+            ? QStringLiteral("swiss")
+            : store.importTheme(QStringLiteral(MELO_SOURCE_DIR "/extras/themes/swiss/theme.json"));
+        QVERIFY(!swissId.isEmpty());
         PreviewStore previews(&store);
-        QVERIFY(!previews.key(QStringLiteral("swiss"), 1, 0, 0).isEmpty());
+        QVERIFY(!previews.key(swissId, 1, 0, 0).isEmpty());
         QVERIFY(loadedLike("Inter").isEmpty());
         QCOMPARE(store.resolveFont("Inter Display", false), QStringLiteral("Inter Display"));
         QVERIFY(loadedLike("Inter").isEmpty());
+        if (!bundled) store.deleteTheme(swissId);
     }
 
     // the worn theme's bundled family loads at start, and nothing reloads after
@@ -84,7 +91,12 @@ private slots:
         SettingsStore settings(&sidecar);
         ThemeStore store(&settings);
         store.addBundledThemes(QStringLiteral(MELO_SOURCE_DIR "/src/qml/themes"));
-        store.setActive(QStringLiteral("swiss"));
+        const bool bundled = shippedTheme(QStringLiteral("swiss"));
+        const QString swissId = bundled
+            ? QStringLiteral("swiss")
+            : store.importTheme(QStringLiteral(MELO_SOURCE_DIR "/extras/themes/swiss/theme.json"));
+        QVERIFY(!swissId.isEmpty());
+        store.setActive(swissId);
         QCOMPARE(store.settings().value("font").toString(), QStringLiteral("Inter Display"));
         QVERIFY(loadedLike("Inter").isEmpty());
         store.loadWornFont();
@@ -93,6 +105,7 @@ private slots:
         QSignalSpy changed(qGuiApp, &QGuiApplication::fontDatabaseChanged);
         QCOMPARE(store.resolveFont(store.settings().value("font").toString()), QStringLiteral("Inter Display"));
         QCOMPARE(changed.count(), 0);
+        if (!bundled) store.deleteTheme(swissId);
     }
 
     // pointing at a theme loads its bundled font, and only that

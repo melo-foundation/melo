@@ -24,7 +24,7 @@
 #include <cstdlib>
 
 PcmQueue* VisualizerItem::s_pcm = nullptr;
-int VisualizerItem::s_engines = 0;
+std::atomic<int> VisualizerItem::s_engines{0};
 
 // projectM and its picture. The shared one has a GL context of its own, sharing
 // with every window's, so the visualizer keeps its picture as it moves between

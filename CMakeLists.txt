@@ -231,6 +231,7 @@ set(MELO_SOURCES
     src/audio/VideoDeck.cpp
     src/vis/ProjectMWrapper.cpp
     src/vis/VisualizerItem.cpp
+    src/vis/OffscreenVisualizer.cpp
     src/vis/VideoSurface.cpp
     src/vis/SpectrumSource.cpp
     src/vis/BackgroundItem.cpp
@@ -2299,6 +2300,12 @@ if(Qt6Test_FOUND)
     target_include_directories(tst_occupancy PRIVATE src/plugins)
     target_link_libraries(tst_occupancy PRIVATE Qt6::Core Qt6::Test)
     add_test(NAME occupancy COMMAND tst_occupancy)
+
+    add_executable(tst_visualizersafe
+        tests/cpp/tst_visualizersafe.cpp)
+    target_include_directories(tst_visualizersafe PRIVATE src/vis)
+    target_link_libraries(tst_visualizersafe PRIVATE Qt6::Core Qt6::Test)
+    add_test(NAME visualizersafe COMMAND tst_visualizersafe)
 
     add_executable(tst_interceptmap
         tests/cpp/tst_interceptmap.cpp

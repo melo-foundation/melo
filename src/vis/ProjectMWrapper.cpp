@@ -173,6 +173,7 @@ void ProjectMWrapper::feedPcm(const float* interleaved, std::size_t floatCount) 
                            (unsigned int)(floatCount / 2), PROJECTM_STEREO);
 }
 
+bool ProjectMWrapper::ok() const { return impl_ && impl_->pm; }
 int ProjectMWrapper::playlistSize() const {
     if (!impl_->pm || !impl_->pl) return 0;
     return impl_->pl ? (int)projectm_playlist_size(impl_->pl) : 0;
@@ -282,6 +283,7 @@ void ProjectMWrapper::feedPcm(const float* interleaved, std::size_t floatCount) 
     impl_->pm->pcm()->addPCMfloat_2ch(interleaved, static_cast<int>(floatCount));
 }
 
+bool ProjectMWrapper::ok() const { return impl_ && impl_->pm; }
 int ProjectMWrapper::playlistSize() const {
     return static_cast<int>(impl_->pm->getPlaylistSize());
 }

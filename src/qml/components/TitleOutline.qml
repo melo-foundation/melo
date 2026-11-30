@@ -1,7 +1,7 @@
 import QtQuick
 import ".."
 
-// A ruled window's title band outlined in its own words' colour (textOnTitle), the band's contrast:
+// A ruled window's title band outlined in the colour of its cell rules (titleButtonBorder), the band's contrast:
 // the frame beside the band and the rule under it. Dark mode's frame already is that colour; light
 // mode's dark band would otherwise run into its dark frame. Fills the window, over its border.
 Item {

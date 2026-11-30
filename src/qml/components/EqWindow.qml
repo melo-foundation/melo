@@ -217,6 +217,7 @@ Window {
     Surface {   // title bar
         id: titleBar
         readonly property string themeScope: "eq.titleBar"
+        readonly property bool titleBand: true
         readonly property string themeLabel: "Title bar"
         x: Theme.borderTitle ? 0 : win.frL
         y: Theme.borderTitle ? 0 : win.frTop

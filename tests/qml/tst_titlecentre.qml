@@ -43,7 +43,7 @@ Item {
             const r = new XMLHttpRequest()
             r.open("GET", Qt.resolvedUrl("../../src/qml/themes/" + id + "/theme.json"), false)
             r.send()
-            if (!r.responseText && ["raw", "signal", "concrete-raw"].indexOf(id) >= 0) return null
+            if (!r.responseText && ["raw", "signal", "concrete-raw", "swiss"].indexOf(id) >= 0) return null
             verify(r.responseText.length > 0, id)
             return JSON.parse(r.responseText)
         }

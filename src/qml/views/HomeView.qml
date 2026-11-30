@@ -643,6 +643,7 @@ HostedView {
            : (view.ruled ? view.rule : 0) + Theme.pageHeaderAir - Math.round((words.height - lineH) / 2)
         sourceComponent: TitleWords {
             objectName: "homeTitle"
+            readonly property string themeScope: "pageTitle"
             availW: view.width - 2 * Theme.inset("pageHeader", "left") - (view.ruled ? 2 * view.rule : 0)
             text: qsTr("Home")
         }
@@ -947,8 +948,8 @@ HostedView {
                 anchors.fill: parent
                 // The inset is the list row's padding; the compact row trims it,
                 // never past the edge.
-                anchors.topMargin: Theme.rowInset("top", recList.compact ? 3 : 0) + Theme.rowLead
-                anchors.bottomMargin: Theme.rowInset("bottom", recList.compact ? 3 : 0)
+                anchors.topMargin: Theme.rowPad("top", recList.compact)
+                anchors.bottomMargin: Theme.rowPad("bottom", recList.compact)
                 anchors.leftMargin: Theme.inset("row", "left") + (recList.compact ? 2 : 0)
                 // a right-aligned value needs more air than a filled block
                 anchors.rightMargin: Theme.rowInset("right", recList.compact ? 8 : 0)
@@ -1365,6 +1366,10 @@ HostedView {
                                 Row {
                                     visible: songGrid.compact && sRow.notice.length === 0
                                     anchors.fill: parent
+                                    // ruled, the cell the eye sees runs from the gap above to the row's
+                                    // bottom rule: the line sits in its middle
+                                    anchors.topMargin: Theme.rowLead > 0 && !Theme.rowFaceSet ? -songGrid.rowSpacing : 0
+                                    anchors.bottomMargin: Theme.rowLead > 0 && Theme.rowEdge === "bottom" ? Theme.rowEdgeWidth : 0
                                     anchors.leftMargin: Theme.inset("row", "left") + 2
                                     anchors.rightMargin: Theme.rowInset("right", 8)
                                     spacing: 8

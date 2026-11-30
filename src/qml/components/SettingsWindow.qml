@@ -1013,6 +1013,7 @@ Window {
     Surface {
         id: titleBar
         readonly property string themeScope: "settings.titleBar"
+        readonly property bool titleBand: true
         readonly property string themeLabel: "Title bar"
         x: Theme.borderTitle ? 0 : win.frL
         y: Theme.borderTitle ? 0 : win.frTop
@@ -3321,8 +3322,8 @@ Window {
         }
     }
     function allThemesWindow() { return allThemesLoader.item }   // test hook
-    ColorPicker { id: colorPicker; objectName: "colorPicker"; peer: tintPicker }
-    ColorPicker { id: tintPicker; objectName: "tintPicker"; single: true; transientParent: win; peer: colorPicker }
+    ColorPicker { id: colorPicker; objectName: "colorPicker"; peer: tintPickerWin }
+    ColorPicker { id: tintPickerWin; objectName: "tintPicker"; single: true; transientParent: win; peer: colorPicker }
     EffectPicker { id: effectPicker; objectName: "effectPicker" }
     // native portal file chooser (QtQuick.Dialogs dropped from the build)
     QtObject {

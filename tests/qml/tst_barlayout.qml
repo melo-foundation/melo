@@ -251,7 +251,7 @@ Item {
                 r.open("GET", Qt.resolvedUrl("../../src/qml/themes/" + theme + "/theme.json"), false)
                 r.send()
                 // a theme not in this tree is skipped
-                if (!r.responseText && ["raw", "signal", "concrete-raw"].indexOf(theme) >= 0) continue
+                if (!r.responseText && ["raw", "signal", "concrete-raw", "swiss"].indexOf(theme) >= 0) continue
                 const t = JSON.parse(r.responseText)
                 for (const k in t.settings) Theme.ts[k] = t.settings[k]
                 Theme.tsChanged()

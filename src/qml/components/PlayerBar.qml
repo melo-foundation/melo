@@ -220,22 +220,40 @@ Rectangle {
         readonly property string themeScope: "bar.volumeToast"
         readonly property string themeLabel: "Volume toast"
         function show(t) { toastText.text = t; opacity = 1; toastTimer.restart() }
+        // the grid's own: the level in the window heading's capitals, filling a band of the title
+        // bar's face that stands on the bar's top rule, as MELO and HOME fill theirs
+        readonly property bool band: Theme.headerGrid && Theme.windowHeadingCaps && !bar.mini
         anchors.horizontalCenter: parent.horizontalCenter
-        y: bar.mini ? 4 : -34   // above the bar; inside it when the bar IS the window
-        width: toastText.implicitWidth + 20
-        height: 24
-        radius: (Theme.radii.toast < 0 ? height / 2 : Theme.radii.toast)
-        role: "toast"
+        // banded, its frame's foot is the bar's top rule
+        y: bar.mini ? 4 : band ? -height + Theme.gridRule : -34   // above the bar; inside it when the bar IS the window
+        width: band ? (bandWords.item ? (bandWords.item as TitleWords).wordsW : 0) + 2 * Theme.ctl(9) + 2 * Theme.gridRule : toastText.implicitWidth + 20
+        height: band ? 40 + 2 * Theme.gridRule : 24
+        radius: band ? 0 : (Theme.radii.toast < 0 ? height / 2 : Theme.radii.toast)
+        role: band ? "title" : "toast"
         // a toast's `toast::edge`, where the theme sets one
         readonly property string edgeKey: Theme.edgeKey("toast", this)
-        borderWidth: edgeKey.length ? 1 : 0
-        borderRole: edgeKey
+        borderWidth: band ? Theme.gridRule : edgeKey.length ? 1 : 0
+        borderRole: band ? "border" : edgeKey
         opacity: 0
         visible: opacity > 0
         z: 100
         Behavior on opacity { enabled: Theme.toastFade; NumberAnimation { duration: Theme.motionFast; easing.type: Theme.motionEase; easing.bezierCurve: Theme.motionBezier } }
-        InkText { id: toastText; anchors.centerIn: parent; ink: "text"
+        InkText { id: toastText; anchors.centerIn: parent; ink: "text"; visible: !volToast.band
                font { pixelSize: Theme.fs(12); family: Theme.fontFamily; weight: Theme.weightBase } }
+        Loader {
+            id: bandWords
+            active: volToast.band
+            x: Theme.gridRule + Theme.ctl(9)
+            y: Theme.gridRule
+            sourceComponent: TitleWords {
+                role: "windowTitle"; base: Theme.titleFontSize; baseWeight: Theme.titleWeight
+                ink: "textOnTitle"
+                capFit: volToast.height - 2 * Theme.gridRule
+                // the cap tops on the band's top edge, the baseline on its bottom one
+                y: -capTop
+                text: toastText.text
+            }
+        }
         Timer { id: toastTimer; interval: 1000; onTriggered: volToast.opacity = 0 }
     }
 

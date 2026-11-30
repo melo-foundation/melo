@@ -107,7 +107,7 @@ Item {
             // a step's fixed line only: the blend twin never took a proportional one
             lineHeightMode: tw.host.labelLineMode ?? tw.host.lineHeightMode
             lineHeight: lineHeightMode === Text.FixedHeight ? tw.host.labelLineHeight ?? tw.host.lineHeight : 1.0
-            color: tw.r.colour
+            color: tw.adaptive ? "#ffffff" : tw.r.colour
             blend: tw.adaptive ? "invert" : tw.mode
             opacity: tw.r.opacity
         }

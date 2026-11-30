@@ -17,7 +17,44 @@ GstPadProbeReturn meloFirstAudioProbe(GstPad*, GstPadProbeInfo*, gpointer) {
     std::fprintf(stderr, "[%9.1f] [timing] FIRST AUDIO\n", meloLogMs());
     return GST_PAD_PROBE_REMOVE;
 }
+
+// A ring buffer puts qtdemux in pull mode; in push mode it refuses seeks in
+// fragmented MP4 (YouTube itag 140). Enabled only when typefind sees ISO BMFF,
+// so WebM stays in push mode and live MP3 streams do not fail in id3demux.
+void onHttpTypeFound(GstElement* typefind, guint, GstCaps* caps, gpointer) {
+    if (!caps || gst_caps_get_size(caps) == 0) return;
+    const gchar* name = gst_structure_get_name(gst_caps_get_structure(caps, 0));
+    if (!name) return;
+    if (std::strcmp(name, "video/quicktime") != 0
+        && std::strcmp(name, "audio/x-m4a") != 0
+        && std::strcmp(name, "video/mj2") != 0
+        && std::strcmp(name, "application/x-3gp") != 0)
+        return;
+    if (GstObject* parent = gst_element_get_parent(typefind)) {
+        g_object_set(parent,
+                     "ring-buffer-max-size", guint64(8 * 1024 * 1024),
+                     "buffer-size", gint(2 * 1024 * 1024),
+                     nullptr);
+        gst_object_unref(parent);
+    }
+}
+
+void onDecodeElementAdded(GstBin*, GstElement* el, gpointer) {
+    GstElementFactory* f = gst_element_get_factory(el);
+    if (!f || std::strcmp(GST_OBJECT_NAME(f), "typefind") != 0) return;
+    g_signal_connect(el, "have-type", G_CALLBACK(onHttpTypeFound), nullptr);
+}
 }  // namespace
+
+struct SourceDeck::DetachWait {
+    std::mutex m;
+    std::condition_variable cv;
+    bool done = false;
+    void signal() {
+        { std::lock_guard<std::mutex> lk(m); done = true; }
+        cv.notify_one();
+    }
+};
 
 // In-flight detached teardown workers. They race process exit: gst object
 // frees concurrent with ~QGuiApplication's shutdown corrupt the heap (exit
@@ -45,7 +82,10 @@ SourceDeck::SourceDeck(GstElement* pipeline, GstElement* mixer, const std::strin
 
     g_object_set(decode, "uri", uri.c_str(), nullptr);
     decode_ = decode;
-    if (uri.rfind("http", 0) == 0) meloFixTsContinuity(decode);   // HLS segments; see TsContinuity.h
+    if (uri.rfind("http", 0) == 0) {
+        meloFixTsContinuity(decode);   // HLS segments; see TsContinuity.h
+        g_signal_connect(decode, "element-added", G_CALLBACK(onDecodeElementAdded), nullptr);
+    }
 
     GstCaps* caps = gst_caps_from_string(
         "audio/x-raw,format=F32LE,rate=48000,channels=2,layout=interleaved");
@@ -138,10 +178,13 @@ void SourceDeck::logLinkFailure(const char* what, GstPadLinkReturn r, GstPad* sr
 
 void SourceDeck::unlinkFromMixer() {
     if (!mixerPad_) return;
-    gst_pad_unlink(ghostSrc_, mixerPad_);
-    gst_element_release_request_pad(mixer_, mixerPad_);
-    gst_object_unref(mixerPad_);
-    mixerPad_ = nullptr;
+    // Release before unlinking: deactivating the pad turns an in-flight push
+    // into FLUSHING rather than NOT_LINKED.
+    GstPad* pad = std::exchange(mixerPad_, nullptr);
+    gst_element_release_request_pad(mixer_, pad);
+    if (gst_pad_is_linked(ghostSrc_))
+        gst_pad_unlink(ghostSrc_, pad);
+    gst_object_unref(pad);
 }
 
 // Streaming thread, pad blocked with the first buffer pending: link into the
@@ -292,31 +335,36 @@ double SourceDeck::durationSeconds() const {
 bool SourceDeck::sendSeek(double seconds) {
     // ACCURATE, not KEY_UNIT: audio keyframes can be seconds apart, so
     // key-unit seeks land a few seconds off the scrub target.
-    return gst_element_seek_simple(bin_, GST_FORMAT_TIME,
+    const bool ok = gst_element_seek_simple(bin_, GST_FORMAT_TIME,
         (GstSeekFlags)(GST_SEEK_FLAG_FLUSH | GST_SEEK_FLAG_ACCURATE),
-        gint64(seconds * GST_SECOND));
+        gint64(seconds * GST_SECOND)) == TRUE;
+    if (!ok)
+        std::fprintf(stderr, "[%9.1f] [%s] seek refused at %.2f\n", meloLogMs(), name_.c_str(), seconds);
+    return ok;
 }
 
-bool SourceDeck::restoreAfterFailedSeek() {
+bool SourceDeck::restoreAfterFailedSeek(bool withOffset) {
     gulong segmentProbe = 0;
     gulong bufferProbe = 0;
     {
         std::lock_guard<std::mutex> lock(seekMutex_);
         // Checked and cleared under one lock: once seekInFlight_ is false,
-        // seekOffsetProbe never links, so mixerPad_ below is ours alone.
+        // seekOffsetProbe may self-remove on the next buffer, so ghostSrc_
+        // must already be linked before unlocking and before removing probes.
         if (!seekInFlight_) return false;
         seekInFlight_ = false;
         reseekPosted_ = false;
+        detachWait_.reset();
         segmentProbe = seekSegmentProbeId_;
         bufferProbe = seekProbeId_;
         seekSegmentProbeId_ = 0;
         seekProbeId_ = 0;
+        if (!mixerPad_) linkToMixer(withOffset);
     }
     // Probe removal can wait for an active callback; never do it while
     // holding seekMutex_, which that same callback takes.
     if (segmentProbe) gst_pad_remove_probe(ghostSrc_, segmentProbe);
     if (bufferProbe) gst_pad_remove_probe(ghostSrc_, bufferProbe);
-    if (!mixerPad_) linkToMixer(true);   // restore the still-current stream
     return true;
 }
 
@@ -338,7 +386,25 @@ double SourceDeck::seekWaitedMs() const {
 bool SourceDeck::seekTo(double seconds) {
     if (!bin_) return false;
 
+    // Do not detach an unseekable stream (live radio): releasing the mixer pad
+    // can return FLUSHING to the source, and a refused seek never sends
+    // FLUSH_STOP to restart its streaming task.
+    GstQuery* q = gst_query_new_seeking(GST_FORMAT_TIME);
+    bool queryOk = false;
+    if (video_ && volume_) {
+        GstPad* src = gst_element_get_static_pad(volume_, "src");
+        queryOk = gst_pad_query(src, q) == TRUE;
+        gst_object_unref(src);
+    } else {
+        queryOk = gst_element_query(bin_, q) == TRUE;
+    }
+    gboolean seekable = TRUE;
+    if (queryOk) gst_query_parse_seeking(q, nullptr, &seekable, nullptr, nullptr);
+    gst_query_unref(q);
+    if (queryOk && !seekable) return false;
+
     bool wasLinked = false;
+    std::shared_ptr<DetachWait> wait;
     {
         std::lock_guard<std::mutex> lock(seekMutex_);
         requestedSeek_ = seconds;
@@ -351,6 +417,8 @@ bool SourceDeck::seekTo(double seconds) {
             seekInFlight_ = true;
             inFlightSeek_ = seconds;
             seekStartedMs_ = meloLogMs();
+            wait = std::make_shared<DetachWait>();
+            detachWait_ = wait;
         }
     }
 
@@ -362,19 +430,46 @@ bool SourceDeck::seekTo(double seconds) {
     // segment's first buffer links it back.
     if (wasLinked) {
         seekSegmentSeen_.store(false, std::memory_order_release);
-        // Probes before the unlink: a buffer pushed to the bare unlinked pad
-        // gets NOT_LINKED, which the demuxer turns into a fatal stream error.
-        seekSegmentProbeId_ = gst_pad_add_probe(ghostSrc_,
-            GST_PAD_PROBE_TYPE_EVENT_DOWNSTREAM,
-            &SourceDeck::seekSegmentProbe, newLiveRef(), &SourceDeck::releaseLiveRef);
+        // Block new buffers BEFORE detaching so no push hits the unlinked pad
+        // (NOT_LINKED), and wait up to 80 ms while playing for any push inside
+        // audiomixer to return OK rather than FLUSHING.
         seekProbeId_ = gst_pad_add_probe(ghostSrc_,
             (GstPadProbeType)(GST_PAD_PROBE_TYPE_BLOCK | GST_PAD_PROBE_TYPE_BUFFER),
             &SourceDeck::seekOffsetProbe, newLiveRef(), &SourceDeck::releaseLiveRef);
+
+        GstPad* volSrc = volume_ ? gst_element_get_static_pad(volume_, "src") : nullptr;
+        const gulong idleId = volSrc ? gst_pad_add_probe(volSrc, GST_PAD_PROBE_TYPE_IDLE,
+            [](GstPad*, GstPadProbeInfo* info, gpointer user) {
+                if (!(GST_PAD_PROBE_INFO_TYPE(info) & GST_PAD_PROBE_TYPE_IDLE))
+                    return GST_PAD_PROBE_PASS;
+                (*static_cast<std::shared_ptr<DetachWait>*>(user))->signal();
+                return GST_PAD_PROBE_OK;
+            },
+            new std::shared_ptr<DetachWait>(wait),
+            [](gpointer p) { delete static_cast<std::shared_ptr<DetachWait>*>(p); }) : 0;
+
+        GstState st = GST_STATE_NULL;
+        gst_element_get_state(pipeline_, &st, nullptr, 0);
+        if (st == GST_STATE_PLAYING) {
+            std::unique_lock<std::mutex> wl(wait->m);
+            wait->cv.wait_for(wl, std::chrono::milliseconds(80), [&] { return wait->done; });
+        }
+
         unlinkFromMixer();
+        seekSegmentProbeId_ = gst_pad_add_probe(ghostSrc_,
+            GST_PAD_PROBE_TYPE_EVENT_DOWNSTREAM,
+            &SourceDeck::seekSegmentProbe, newLiveRef(), &SourceDeck::releaseLiveRef);
+        {
+            std::lock_guard<std::mutex> lock(seekMutex_);
+            detachWait_.reset();
+        }
+        if (idleId) gst_pad_remove_probe(volSrc, idleId);
+        if (volSrc) gst_object_unref(volSrc);
     }
 
     const bool ok = sendSeek(seconds);
-    if (!ok && wasLinked) restoreAfterFailedSeek();
+    // No flushing seek ran on failure: keep ghostSrc_'s existing mixer offset.
+    if (!ok && wasLinked) restoreAfterFailedSeek(false);
     return ok;
 }
 
@@ -392,7 +487,8 @@ bool SourceDeck::continuePendingSeek() {
         seekSegmentSeen_.store(false, std::memory_order_release);
     }
     const bool ok = sendSeek(target);
-    if (!ok) restoreAfterFailedSeek();
+    // The prior seek in this cycle already reset the segment, so re-pin now.
+    if (!ok) restoreAfterFailedSeek(true);
     return ok;
 }
 
@@ -414,6 +510,17 @@ GstPadProbeReturn SourceDeck::seekOffsetProbe(GstPad*, GstPadProbeInfo* info, gp
     DeckLock g(user);
     SourceDeck* self = g.self;
     if (!self) return GST_PAD_PROBE_REMOVE;
+    {
+        std::shared_ptr<DetachWait> w;
+        {
+            std::lock_guard<std::mutex> lock(self->seekMutex_);
+            w = self->detachWait_;
+        }
+        if (w) {
+            w->signal();
+            return GST_PAD_PROBE_OK;   // hold until detached, then FLUSH_START or restore unblocks
+        }
+    }
     if (!self->seekSegmentSeen_.load(std::memory_order_acquire))
         return GST_PAD_PROBE_DROP;   // stale pre-seek buffer; keep the probe
 

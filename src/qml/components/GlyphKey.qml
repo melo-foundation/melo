@@ -24,7 +24,23 @@ PushButton {
         else { Tip.cancel(key); Tip.hide(key) }
     }
     onHeldChanged: if (tip.length && held) { Tip.cancel(key); Tip.hide(key) }
+    readonly property bool invertOn: Theme.wordInvert && key.link && key.hovered && !key.active
+    readonly property color glyphInkColor: {
+        const k = Theme.scoped(key.ink, key)
+        return k === key.ink ? Theme[key.ink] : Theme.inkColour(k)
+    }
+    Rectangle {
+        objectName: "keyPlate"
+        visible: key.invertOn
+        z: keyGlyph.z - 1
+        width: Math.ceil(keyGlyph.contentWidth) + 4
+        height: Math.ceil(keyGlyph.contentHeight)
+        x: keyGlyph.x + (keyGlyph.width - width) / 2
+        y: keyGlyph.y + (keyGlyph.height - height) / 2
+        color: key.glyphInkColor
+    }
     Icon {
+        id: keyGlyph
         objectName: "keyGlyph"
         readonly property real dpr: key.Window.window ? key.Window.window.devicePixelRatio : 1
         // halves round down, as anchors do, so scale 1 lands where anchors put it
@@ -32,6 +48,7 @@ PushButton {
         y: Math.ceil((key.height - height) / 2 * dpr - 0.5) / dpr + key.shift
         name: key.glyph
         size: Theme.glyph(14)
-        ink: key.ink
+        ink: key.invertOn ? "" : key.ink
+        color: key.invertOn ? Theme.roleColour("window") : key.glyphInkColor
     }
 }

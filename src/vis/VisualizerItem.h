@@ -32,7 +32,7 @@ public:
     ~VisualizerItem() override;
     Renderer* createRenderer() const override;
     // projectM instances built so far
-    static int enginesBuilt() { return s_engines; }
+    static int enginesBuilt() { return s_engines.load(); }
 
     static void setPcmQueue(PcmQueue* q) { s_pcm = q; }
 
@@ -97,7 +97,7 @@ public:
     // the playlist index on screen; a projectM built for another window starts on it
     std::atomic<int> currentIndex_{-1};
     std::shared_ptr<VisEngine> engine_;
-    static int s_engines;
+    static std::atomic<int> s_engines;
 
 signals:
     void filterChanged();

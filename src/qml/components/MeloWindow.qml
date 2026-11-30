@@ -179,6 +179,7 @@ Window {
     Surface {   // title bar
         id: titleBar
         readonly property string themeScope: win.themeScope.length ? win.themeScope + ".titleBar" : ""
+        readonly property bool titleBand: true
         x: Theme.borderTitle ? 0 : win.frL
         y: Theme.borderTitle ? 0 : win.frTop
         width: parent.width - (Theme.borderTitle ? 0 : win.frL + win.frR)

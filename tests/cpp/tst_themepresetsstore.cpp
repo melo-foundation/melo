@@ -232,6 +232,42 @@ private slots:
             QCOMPARE(pal("title").value("source").toString(), QStringLiteral("lucent"));
     }
 
+    // A tint with layers exposes its resolved layer stack in `chip` for swatches in Settings and the editor
+    void layeredTintExposesResolvedChip() {
+        SKIP_UNLESS_SHIPPED("brutalissimo");
+        const auto tintById = [&](const QString& id) {
+            for (const QVariant& v : store_->tints()) {
+                const QVariantMap m = v.toMap();
+                if (m.value("id").toString() == id) return m;
+            }
+            return QVariantMap{};
+        };
+        store_->setActive(QStringLiteral("brutalissimo"));
+        store_->setColourMode(QStringLiteral("dark"));
+        store_->pickColour(QStringLiteral("dark"), QStringLiteral("malachite-2525"));
+        const QVariantMap ink = tintById(QStringLiteral("ink"));
+        const QVariantMap accent = tintById(QStringLiteral("accent"));
+        // unlayered tint keeps plain colour string in chip
+        QCOMPARE(ink.value("chip").typeId(), QMetaType::QString);
+        QCOMPARE(ink.value("chip").toString(), ink.value("colour").toString());
+        // Malachite 2525's layered accent (an agate layer) resolves to its layer stack
+        QCOMPARE(accent.value("chip").typeId(), QMetaType::QVariantMap);
+        const QVariantList agateLayers = accent.value("chip").toMap().value("layers").toList();
+        QVERIFY(!agateLayers.isEmpty());
+        QCOMPARE(agateLayers.first().toMap().value("source").toString(), QStringLiteral("agate"));
+
+        // Editing a plain tint to add a layer updates chip; clearing layers restores plain colour
+        store_->setTintEdit(QStringLiteral("ink"), {{QStringLiteral("layers"),
+            QVariantList{QVariantMap{{QStringLiteral("source"), QStringLiteral("nebula")}}}}});
+        const QVariantMap inkLayered = tintById(QStringLiteral("ink"));
+        QCOMPARE(inkLayered.value("chip").typeId(), QMetaType::QVariantMap);
+        QCOMPARE(inkLayered.value("chip").toMap().value("layers").toList().first().toMap().value("source").toString(),
+                 QStringLiteral("nebula"));
+        store_->setTintEdit(QStringLiteral("ink"), {{QStringLiteral("layers"), QVariantList{}}});
+        QCOMPARE(tintById(QStringLiteral("ink")).value("chip").typeId(), QMetaType::QString);
+        store_->discard();
+    }
+
     // Raw's and Brutalissimo's danger and close-key reds stay their own whatever Ink is set to
     void brutalistRedsIgnoreInk_data() {
         QTest::addColumn<QString>("id");
@@ -268,6 +304,7 @@ private slots:
 
     // a theme's option row: its first value worn fresh, a pick redraws at once and is kept per theme
     void optionPicksRedrawAndStay() {
+        SKIP_UNLESS_SHIPPED("swiss");
         QVERIFY(store_->themeOptions().isEmpty());
         store_->setActive(QStringLiteral("swiss"));
         const QVariantList opts = store_->themeOptions();
@@ -606,7 +643,9 @@ private slots:
         QVERIFY(!settings_->uiGet("themePresets").toMap().contains("concrete"));
         QCOMPARE(settings_->uiGet("barMain").toString(), QStringLiteral("brutalissimo-bar"));
         // a user theme's part naming an old id still finds it
-        QVERIFY(!store_->partsOfTheme(QStringLiteral("concrete")).isEmpty());
+        QVERIFY(!store_->partsOfTheme(QStringLiteral("raw-concrete")).isEmpty());
+        if (shippedTheme(QStringLiteral("swiss")))
+            QVERIFY(!store_->partsOfTheme(QStringLiteral("concrete")).isEmpty());
         settings_->uiApply({}, {"themeRecents", "barMain"});
     }
     void olderStashesBecomeCustom() {
@@ -2876,7 +2915,7 @@ private slots:
         QVERIFY(names(one).isEmpty());
 
         // a palette's row takes the colours in it
-        store_->setActive(QStringLiteral("swiss"));
+        store_->setActive(QStringLiteral("brutalissimo"));
         store_->discard();
         QMetaObject::invokeMethod(o.get(), "take", Q_ARG(QVariant, two), Q_ARG(QVariant, 1));
         QCOMPARE(colourOf("accent"), QStringLiteral("#ff00ff00"));
@@ -2891,7 +2930,7 @@ private slots:
     // a media filter's chosen colours, a tint's end and a colour following a tint draw under the
     // All colours shift as every other colour slot does, and the filter's code moves with it
     void filterColoursTakeTheAllColoursShift() {
-        store_->setActive(QStringLiteral("swiss"));
+        store_->setActive(QStringLiteral("brutalissimo"));
         store_->discard();
         const QString tint = store_->addTint(QStringLiteral("#2a60c8"), QStringLiteral("Blue"));
         QVERIFY(!tint.isEmpty());
@@ -3114,7 +3153,7 @@ private slots:
         store_->setThemeSetting(QStringLiteral("font"), QStringLiteral("Serif"));
         store_->setThemeSetting(QStringLiteral("windowBorderWidth"), 6);
         QCOMPARE(call(o.get(), "glyphs", QStringLiteral("modern")), (QStringList{"Colours", "Window", "Borders", "Font"}));
-        for (const QString& id : {QStringLiteral("gel"), QStringLiteral("hifi"), QStringLiteral("swiss")})
+        for (const QString& id : shippedThemes({QStringLiteral("gel"), QStringLiteral("hifi"), QStringLiteral("brutalissimo"), QStringLiteral("swiss")}))
             QVERIFY2(clean(id), qPrintable(id));
         // a theme left with Custom colours: neither it nor the worn one shows any
         store_->setActive(QStringLiteral("gel"));
@@ -3130,6 +3169,109 @@ private slots:
         QVERIFY(act(o.get(), QStringLiteral("modern"), QString(), QStringLiteral("Revert")));
         QVERIFY(store_->editedParts(QStringLiteral("modern")).isEmpty());
         QVERIFY(clean(QStringLiteral("modern")));
+    }
+
+    // Saving a theme as a copy and switching back to the original (or deleting the copy)
+    // still emits themeChanged and presetsChanged even when resolved palette and settings match.
+    void switchBackToIdenticalThemeNotifies() {
+        const QVariantMap beforePal = store_->palette();
+        const QVariantMap beforeSet = store_->settings();
+        QCOMPARE(store_->activeId(), QStringLiteral("modern"));
+        QCOMPARE(store_->activeName(), QStringLiteral("Modern"));
+        QCOMPARE(store_->activeBuiltIn(), true);
+
+        QSignalSpy themeMoved(store_, &ThemeStore::themeChanged);
+        QSignalSpy presetsMoved(store_, &ThemeStore::presetsChanged);
+        const QString copyId = store_->saveThemeAs(QStringLiteral("Modern 2"), {{QStringLiteral("mode"), store_->drawnKind()}});
+        QVERIFY(!copyId.isEmpty());
+        QVERIFY(copyId != QLatin1String("modern"));
+        QCOMPARE(store_->activeId(), copyId);
+        QCOMPARE(store_->activeName(), QStringLiteral("Modern 2"));
+        QCOMPARE(store_->activeBuiltIn(), false);
+        QCOMPARE(store_->palette(), beforePal);
+        QCOMPARE(store_->settings(), beforeSet);
+        QVERIFY(themeMoved.count() > 0);
+        QVERIFY(presetsMoved.count() > 0);
+
+        // Switching back to the original theme with identical palette/settings must notify
+        themeMoved.clear();
+        presetsMoved.clear();
+        store_->setActive(QStringLiteral("modern"));
+        QCOMPARE(store_->activeId(), QStringLiteral("modern"));
+        QCOMPARE(store_->activeName(), QStringLiteral("Modern"));
+        QCOMPARE(store_->activeBuiltIn(), true);
+        QVERIFY(themeMoved.count() > 0);
+        QVERIFY(presetsMoved.count() > 0);
+
+        // Switching forward to the identical copy again must also notify
+        themeMoved.clear();
+        presetsMoved.clear();
+        store_->setActive(copyId);
+        QCOMPARE(store_->activeId(), copyId);
+        QCOMPARE(store_->activeName(), QStringLiteral("Modern 2"));
+        QCOMPARE(store_->activeBuiltIn(), false);
+        QVERIFY(themeMoved.count() > 0);
+        QVERIFY(presetsMoved.count() > 0);
+
+        // Deleting the active identical copy falls back to Modern and must notify
+        themeMoved.clear();
+        presetsMoved.clear();
+        store_->deleteTheme(copyId);
+        QCOMPARE(store_->activeId(), QStringLiteral("modern"));
+        QCOMPARE(store_->activeName(), QStringLiteral("Modern"));
+        QCOMPARE(store_->activeBuiltIn(), true);
+        QVERIFY(themeMoved.count() > 0);
+        QVERIFY(presetsMoved.count() > 0);
+    }
+
+    // Adjusting a solid theme's window tint to be transparent enables compositor blur backing
+    // live and after commit, while preserving explicit opt-outs (Modern Clear, blur=false, effects off).
+    void transparentTintEnablesGlassBlur() {
+        store_->setActive(QStringLiteral("modern"));
+        store_->setColourMode(QStringLiteral("dark"));
+        store_->pickColour(QStringLiteral("dark"), QStringLiteral("dark"));
+        store_->pickTransparency(QStringLiteral("solid"));
+        QCOMPARE(live("glassBlur").toString(), QStringLiteral("off"));
+
+        // Live preview of tint alpha turns blur backing on, Cancel restores off
+        store_->previewTintEdit(QStringLiteral("ground"), {{QStringLiteral("colour"), QStringLiteral("#800f0f0f")}});
+        QCOMPARE(live("glassBlur").toString(), QStringLiteral("focus"));
+        store_->endPreview();
+        QCOMPARE(live("glassBlur").toString(), QStringLiteral("off"));
+
+        // Committing tint alpha keeps blur on and follows blurMode; back to opaque turns it off
+        store_->setTintEdit(QStringLiteral("ground"), {{QStringLiteral("colour"), QStringLiteral("#800f0f0f")}});
+        QCOMPARE(live("glassBlur").toString(), QStringLiteral("focus"));
+        settings_->uiSet(QStringLiteral("blurMode"), QStringLiteral("always"));
+        QCOMPARE(live("glassBlur").toString(), QStringLiteral("always"));
+        settings_->uiSet(QStringLiteral("transparencyEffects"), false);
+        QCOMPARE(live("glassBlur").toString(), QStringLiteral("off"));
+        settings_->uiSet(QStringLiteral("transparencyEffects"), true);
+        QCOMPARE(live("glassBlur").toString(), QStringLiteral("always"));
+        store_->setThemeSetting(QStringLiteral("blur"), false);
+        QCOMPARE(live("glassBlur").toString(), QStringLiteral("off"));
+        store_->discard();
+        settings_->uiSet(QStringLiteral("blurMode"), QStringLiteral("focus"));
+        QCOMPARE(live("glassBlur").toString(), QStringLiteral("off"));
+
+        // Tint layer opacity also enables blur during preview and commit
+        const QVariantList halfLayer{QVariantMap{{QStringLiteral("opacity"), 0.5}}};
+        store_->previewTintEdit(QStringLiteral("ground"), {{QStringLiteral("layers"), halfLayer}});
+        QCOMPARE(live("glassBlur").toString(), QStringLiteral("focus"));
+        store_->endPreview();
+        QCOMPARE(live("glassBlur").toString(), QStringLiteral("off"));
+        store_->setTintEdit(QStringLiteral("ground"), {{QStringLiteral("layers"), halfLayer}});
+        QCOMPARE(live("glassBlur").toString(), QStringLiteral("focus"));
+        store_->discard();
+        QCOMPARE(live("glassBlur").toString(), QStringLiteral("off"));
+
+        // Modern Clear (authored translucent with blur off) stays off even when its tint is translucent
+        store_->pickTransparency(QStringLiteral("clear"));
+        QCOMPARE(live("glassBlur").toString(), QStringLiteral("off"));
+        store_->previewTintEdit(QStringLiteral("ground"), {{QStringLiteral("colour"), QStringLiteral("#800f0f0f")}});
+        QCOMPARE(live("glassBlur").toString(), QStringLiteral("off"));
+        store_->endPreview();
+        store_->pickTransparency(QStringLiteral("solid"));
     }
 };
 

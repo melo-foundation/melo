@@ -303,8 +303,8 @@ HostedView {
                 anchors.fill: parent
                 // The inset is the list row's padding; the compact row trims it by
                 // what it always sat tighter by, and never past the edge.
-                anchors.topMargin: Theme.rowInset("top", list.compact ? 3 : 0) + Theme.rowLead
-                anchors.bottomMargin: Theme.rowInset("bottom", list.compact ? 3 : 0)
+                anchors.topMargin: Theme.rowPad("top", list.compact)
+                anchors.bottomMargin: Theme.rowPad("bottom", list.compact)
                 anchors.leftMargin: Theme.inset("row", "left") + (list.compact ? 2 : 0)
                 // a right-aligned value needs more air than a filled block
                 anchors.rightMargin: Theme.rowInset("right", list.compact ? 8 : 0)

@@ -105,7 +105,7 @@ private:
     void unlinkFromMixer();
     bool sendSeek(double seconds);
     // False when no seek was in flight.
-    bool restoreAfterFailedSeek();
+    bool restoreAfterFailedSeek(bool withOffset);
 
     static GstPadProbeReturn outputProbe(GstPad* pad, GstPadProbeInfo* info, gpointer user);
     struct OutTimes { std::atomic<double> stream{-1}; std::atomic<int64_t> mixer{-1}; };
@@ -142,6 +142,8 @@ private:
     double seekStartedMs_ = 0;   // meloLogMs() when the in-flight request was sent
     bool seekInFlight_ = false;
     bool reseekPosted_ = false;
+    struct DetachWait;
+    std::shared_ptr<DetachWait> detachWait_;   // non-null while seekTo() waits to unlink cleanly
     std::function<void()> eosCb_;
     std::function<void()> firstBufCb_;
     std::function<void()> reseekCb_;

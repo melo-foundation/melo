@@ -1,6 +1,7 @@
 #pragma once
 #include <QCoreApplication>
 #include <QFile>
+#include <QFileInfo>
 #include <QGuiApplication>
 #include <QImage>
 #include <QImageReader>
@@ -280,8 +281,16 @@ inline Apng::Caps splashFrameCaps() {
 // no --look, the worn theme's look. --first writes the frame the window would
 // paint first, and exits.
 inline int runSplash(int argc, char** argv, QString (*qmlDir)()) {
-    QQuickWindow::setGraphicsApi(QSGRendererInterface::OpenGL);
     QGuiApplication app(argc, argv);
+#ifdef Q_OS_WIN
+    // Windows: follow main's choice (opengl-on file or MELO_GRAPHICS=opengl forces OpenGL)
+    const bool glOn = qEnvironmentVariable("MELO_GRAPHICS") == QLatin1String("opengl")
+        || QFileInfo::exists(QCoreApplication::applicationDirPath() + QStringLiteral("/opengl-on"));
+    if (glOn) QQuickWindow::setGraphicsApi(QSGRendererInterface::OpenGL);
+    // else Qt's D3D11 default
+#else
+    QQuickWindow::setGraphicsApi(QSGRendererInterface::OpenGL);
+#endif
     app.setApplicationName(QStringLiteral("melo"));   // melo's cache folders
     QString wantLook, stillOut, firstOut;
     for (const QString& a : QCoreApplication::arguments()) {

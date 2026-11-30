@@ -5,6 +5,7 @@ import ".."
 Rectangle {
     id: titleBar
     readonly property string themeScope: "title"
+    readonly property bool titleBand: true
     height: Theme.mainTitleBarH
     // Transparent, with the ground drawn by Surface behind everything else —
     // that is what lets a theme make the header a blend mode rather than a

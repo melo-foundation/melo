@@ -415,6 +415,68 @@ private slots:
         for (const QString& k : ThemePresets::transparencyKeys())
             QVERIFY2(worn["settings"].toObject()[k] == t["settings"].toObject()[k], qPrintable(k));
     }
+    // Swiss's and Brutalissimo's title words and glyphs follow a tint, never its layers: a textured
+    // Paper forced onto every place leaves them one flat colour, readable on the bar
+    void titleInksFollowTheirTintWithoutLayers_data() {
+        QTest::addColumn<QString>("id");
+        QTest::addColumn<QString>("preset");
+        for (const QString& id : shippedThemes({"swiss", "brutalissimo"})) {
+            const QJsonObject t = read(QStringLiteral(MELO_SOURCE_DIR "/src/qml/themes/") + id + "/theme.json");
+            for (const QJsonValue& value : ThemePresets::colourPresets(t)) {
+                const QString preset = value.toObject()["id"].toString();
+                QTest::newRow(qPrintable(id + "/" + preset)) << id << preset;
+            }
+        }
+    }
+    void titleInksFollowTheirTintWithoutLayers() {
+        QFETCH(QString, id);
+        QFETCH(QString, preset);
+        const QJsonObject t = read(QStringLiteral(MELO_SOURCE_DIR "/src/qml/themes/") + id + "/theme.json");
+        QJsonObject worn = ThemePresets::withColours(t, ThemePresets::findPreset(ThemePresets::colourPresets(t), preset));
+        const QJsonObject paper{{"apply", "forced"},
+                                {"layers", QJsonArray{QJsonObject{{"source", "nebula"}}, QJsonObject{{"source", "dither"}}}}};
+        worn = ThemePresets::withColours(worn, QJsonObject{{"tints", QJsonObject{{"ground", paper}, {"ink", paper}}}});
+        const QJsonObject flat = ThemeFormat::flattenScopes(worn["palette"].toObject(), worn["scopes"].toObject());
+        const QJsonObject drawn = ThemeFormat::resolveTree(flat, ThemeFormat::tintMap(worn["tints"].toArray()));
+        const auto colourOf = [](const QJsonValue& v) {
+            const QJsonValue c = v.isObject() ? v.toObject()["colour"] : v;
+            return QColor(c.toString());
+        };
+        const auto lum = [](const QColor& c) {
+            const auto lin = [](double x) { return x <= 0.04045 ? x / 12.92 : std::pow((x + 0.055) / 1.055, 2.4); };
+            return lin(c.redF()) * 0.2126 + lin(c.greenF()) * 0.7152 + lin(c.blueF()) * 0.0722;
+        };
+        QStringList roles{"textOnTitle", "titleGlyph", "titleGlyphHover", "titleGlyphActive", "close"};
+        for (const QString& role : roles) {
+            const QJsonValue e = drawn[role];
+            QVERIFY2(!(e.isObject() && e.toObject().contains("layers")), qPrintable(role + " took the tint's layers"));
+            QVERIFY2(!(e.isObject() && e.toObject()["source"].toString() == QLatin1String("adaptive")), qPrintable(role));
+        }
+        // the bar's flat colour: its bottom layer when it carries a fill of its own, a see-through
+        // one blended over the colour beneath it, as it is drawn
+        QJsonValue bar = drawn["title"];
+        QColor under = colourOf(bar);
+        while (bar.isObject() && bar.toObject().contains("layers")) {
+            under = colourOf(bar);
+            bar = bar.toObject()["layers"].toArray().at(0);
+        }
+        QColor barColour = colourOf(bar);
+        // a layer stack without a colour of its own sits on its tint's colour
+        if (!under.isValid() && bar.isObject()) {
+            const QString tintId = bar.toObject()["@tint"].toString();
+            for (const QJsonValue& tv : worn["tints"].toArray())
+                if (tv.toObject()["id"].toString() == tintId) under = colourOf(tv.toObject()["colour"]);
+        }
+        if (barColour.alphaF() < 1 && under.isValid()) {
+            const double a = barColour.alphaF();
+            barColour = QColor::fromRgbF(barColour.redF() * a + under.redF() * (1 - a), barColour.greenF() * a + under.greenF() * (1 - a),
+                                         barColour.blueF() * a + under.blueF() * (1 - a));
+        }
+        const double x = lum(colourOf(drawn["textOnTitle"])), y = lum(barColour);
+        const double r = (qMax(x, y) + 0.05) / (qMin(x, y) + 0.05);
+        QVERIFY2(r >= 4.5, qPrintable(QStringLiteral("textOnTitle on title: %1").arg(r, 0, 'f', 2)));
+        QCOMPARE(drawn["closeHover"].toString(), QStringLiteral("#ff4d4d"));
+    }
     // each built-in is what the generators' shared normaliser writes
     void builtInsAreNormalised_data() { ownValuesAreTheDefaultPresets_data(); }
     void builtInsAreNormalised() {
@@ -431,7 +493,7 @@ private slots:
     void shippedLooksMatchTheThemes() {
         const QJsonObject want = QJsonDocument::fromJson(QByteArray(kBuiltInLooks)).object();
         QJsonObject have;
-        for (const char* id : {"brutalissimo", "gel", "hifi", "modern", "swiss"})
+        for (const char* id : {"brutalissimo", "gel", "hifi", "modern"})
             have[QLatin1String(id)] = QJsonObject::fromVariantMap(store_->resolvedLook(QLatin1String(id)));
         if (have != want) qWarning().noquote() << "BuiltInLooks.h:" << QJsonDocument(have).toJson(QJsonDocument::Compact);
         QCOMPARE(have, want);
@@ -448,7 +510,8 @@ private slots:
             const QJSValue look = js.toScriptValue(store_->themeLook(QLatin1String(id)));
             return js.globalObject().property("kindOf").call({look}).property("square").toBool();
         };
-        QVERIFY(square("swiss"));
+        QVERIFY(square("brutalissimo"));
+        if (shippedTheme(QStringLiteral("swiss"))) QVERIFY(square("swiss"));
         QVERIFY(square("gel"));
         QVERIFY(!square("hifi"));
         QCOMPARE(store_->activeId(), QStringLiteral("modern"));
@@ -491,6 +554,7 @@ private slots:
     // act, its underlined links, its words for keys and a bar of words in Swiss's ruled cells
     void concreteRawIsConcreteWithRawsParts() {
         SKIP_UNLESS_SHIPPED("concrete-raw");
+        SKIP_UNLESS_SHIPPED("swiss");
         const auto file = [](const QString& t) { return read(QStringLiteral(MELO_SOURCE_DIR "/src/qml/themes/") + t + "/theme.json"); };
         const QJsonObject t = file(QStringLiteral("concrete-raw")), c = file(QStringLiteral("swiss"));
         QCOMPARE(t["name"].toString(), QStringLiteral("Concrete/Raw"));
@@ -530,7 +594,7 @@ private slots:
         // Swiss's tints and looks, and Raw's accent in each
         QStringList tints;
         for (const QJsonValue& v : t["tints"].toArray()) tints << v.toObject()["id"].toString();
-        QCOMPARE(tints, (QStringList{"ground", "ink", "accent"}));
+        QCOMPARE(tints, (QStringList{"ground", "ink", "accent", "title"}));
         const QJsonArray looks = t["presets"].toObject()["colours"].toArray();
         QCOMPARE(looks.size(), 2);
         for (const QJsonValue& v : looks) {
@@ -551,8 +615,8 @@ private slots:
                     QVERIFY2(sc["card"].toObject()[k] == tp[k == QLatin1String("hover") ? QStringLiteral("cardHover") : k], qPrintable("card/" + k));
                     continue;
                 }
-                // the title keys are Raw's links, checked below
-                if (it.key().startsWith(QLatin1String("title."))) continue;
+                // the title keys are Raw's links, checked below; page titles are Swiss's palettes' own
+                if (it.key().startsWith(QLatin1String("title.")) || it.key() == QLatin1String("pageTitle")) continue;
                 QVERIFY2(sc[it.key()].toObject()[k] == it.value().toObject()[k], qPrintable(it.key() + "/" + k));
             }
         const auto at = [&](const QString& scope, const QString& role) { return sc[scope].toObject()[role].toObject(); };
@@ -896,6 +960,19 @@ private slots:
         QVERIFY(looks >= 9);
         store_->setColourMode(QStringLiteral("auto"));
         store_->setActive(QStringLiteral("modern"));
+    }
+
+    // extras/themes/swiss imports cleanly as a user theme with its bars
+    void extrasSwissImportsCleanly() {
+        const QString id = store_->importTheme(QStringLiteral(MELO_SOURCE_DIR "/extras/themes/swiss/theme.json"));
+        QVERIFY2(!id.isEmpty(), qPrintable(store_->lastError()));
+        QCOMPARE(listed(id).value("name").toString(), QStringLiteral("Swiss"));
+        QVERIFY(!listed(id).value("builtIn").toBool());
+        store_->setActive(id);
+        QCOMPARE(store_->activeId(), id);
+        QCOMPARE(store_->settings().value("font").toString(), QStringLiteral("Inter Display"));
+        store_->deleteTheme(id);
+        QCOMPARE(store_->activeId(), QStringLiteral("modern"));
     }
 };
 

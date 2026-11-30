@@ -134,6 +134,126 @@ private slots:
         const double tint = t.nsecsElapsed() / 200.0 / 1000.0;
         qInfo("360x270 frame: grey %.1f us, tint %.1f us", grey, tint);
     }
+    // A thumbnail already cached for a card (360x0) satisfies a smaller playbar/row request (180x0)
+    // in memory with zero network or disk I/O.
+    void cardFrameServesRowWithoutIo() {
+        QTemporaryDir dir;
+        const QString missingUrl = QUrl::fromLocalFile(dir.filePath(QStringLiteral("deleted-card.png"))).toString();
+        ThumbImageProvider p(dir.path());
+        QImage card(360, 202, QImage::Format_RGB32);
+        card.fill(QColor(0x20, 0x80, 0xc0));
+        p.put(missingUrl + QStringLiteral("|360x0"), card);
+
+        QQuickImageResponse* r = p.requestImageResponse(missingUrl, QSize(180, 0));
+        QSignalSpy done(r, &QQuickImageResponse::finished);
+        QVERIFY(done.wait(1000));
+        QVERIFY2(r->errorString().isEmpty(), qPrintable(r->errorString()));
+        r->deleteLater();
+
+        const auto st = p.stats();
+        QCOMPARE(st.hits, qint64(1));
+        QCOMPARE(st.misses, qint64(0));
+        const QImage row = p.take(missingUrl + QStringLiteral("|180x0"));
+        QCOMPARE(row.size(), QSize(180, 101));
+        QCOMPARE(row.pixelColor(10, 10), QColor(0x20, 0x80, 0xc0));
+        // The original card frame stays cached alongside the derived row frame.
+        QCOMPARE(p.take(missingUrl + QStringLiteral("|360x0")).size(), QSize(360, 202));
+    }
+    // A smaller cached row frame must never be upscaled to satisfy a larger card or full-res request.
+    void smallerFrameDoesNotServeLargerOrUnconstrained() {
+        QTemporaryDir dir;
+        const QString missingUrl = QUrl::fromLocalFile(dir.filePath(QStringLiteral("deleted-row.png"))).toString();
+        ThumbImageProvider p(dir.path());
+        QImage row(180, 101, QImage::Format_RGB32);
+        row.fill(Qt::green);
+        p.put(missingUrl + QStringLiteral("|180x0"), row);
+
+        auto tryLoad = [&](const QSize& req) {
+            QQuickImageResponse* r = p.requestImageResponse(missingUrl, req);
+            QSignalSpy done(r, &QQuickImageResponse::finished);
+            const bool finished = done.wait(1000);
+            const bool ok = finished && r->errorString().isEmpty();
+            r->deleteLater();
+            return ok;
+        };
+        QVERIFY(!tryLoad(QSize(360, 0)));
+        QVERIFY(!tryLoad(QSize(-1, -1)));
+        QVERIFY(!tryLoad(QSize(0, 0)));
+        QCOMPARE(p.stats().hits, qint64(0));
+        QCOMPARE(p.stats().misses, qint64(3));
+    }
+    // An unconstrained cached frame (0x0 / -1x-1) serves unconstrained, single-axis, and cover requests,
+    // and a tiny source cached at card size serves a smaller row request without upscaling.
+    void unconstrainedAndTinyFramesServeSmallerRequests() {
+        QTemporaryDir dir;
+        const QString fullUrl = QUrl::fromLocalFile(dir.filePath(QStringLiteral("deleted-full.png"))).toString();
+        ThumbImageProvider p(dir.path());
+        QImage full(320, 180, QImage::Format_RGB32);
+        full.fill(Qt::blue);
+        p.put(fullUrl + QStringLiteral("|0x0"), full);
+
+        auto load = [&](const QString& id, const QSize& req) {
+            QQuickImageResponse* r = p.requestImageResponse(id, req);
+            QSignalSpy done(r, &QQuickImageResponse::finished);
+            const bool ok = done.wait(1000) && r->errorString().isEmpty();
+            r->deleteLater();
+            return ok;
+        };
+        QVERIFY(load(fullUrl, QSize(-1, -1)));
+        QCOMPARE(p.take(fullUrl + QStringLiteral("|-1x-1")).size(), QSize(320, 180));
+        QVERIFY(load(fullUrl, QSize(160, 0)));
+        QCOMPARE(p.take(fullUrl + QStringLiteral("|160x0")).size(), QSize(160, 90));
+        QVERIFY(load(fullUrl, QSize(0, 90)));
+        QCOMPARE(p.take(fullUrl + QStringLiteral("|0x90")).size(), QSize(160, 90));
+        QVERIFY(load(fullUrl, QSize(100, 100)));
+        const QImage cover = p.take(fullUrl + QStringLiteral("|100x100"));
+        QCOMPARE(cover.height(), 100);
+        QVERIFY(cover.width() >= 177 && cover.width() <= 178);
+
+        // Tiny source (120x90) cached at card width (360x0) satisfies a row request (180x0) without upscaling.
+        const QString tinyUrl = QUrl::fromLocalFile(dir.filePath(QStringLiteral("deleted-tiny.png"))).toString();
+        QImage tiny(120, 90, QImage::Format_RGB32);
+        tiny.fill(Qt::yellow);
+        p.put(tinyUrl + QStringLiteral("|360x0"), tiny);
+        QVERIFY(load(tinyUrl, QSize(180, 0)));
+        QCOMPARE(p.take(tinyUrl + QStringLiteral("|180x0")).size(), QSize(120, 90));
+    }
+    // Cross-size reuse respects tone separation and skips pixel-counting filters (pixelate, dither, scanlines).
+    void crossSizeRespectsToneAndPixelFilters() {
+        QTemporaryDir dir;
+        const QString missingUrl = QUrl::fromLocalFile(dir.filePath(QStringLiteral("deleted-tone.png"))).toString();
+        ThumbImageProvider p(dir.path());
+        QImage card(360, 202, QImage::Format_RGB32);
+        card.fill(Qt::magenta);
+        p.put(missingUrl + QStringLiteral("|360x0"), card);
+
+        auto tryLoad = [&](const QString& id, const QSize& req) {
+            QQuickImageResponse* r = p.requestImageResponse(id, req);
+            QSignalSpy done(r, &QQuickImageResponse::finished);
+            const bool ok = done.wait(1000) && r->errorString().isEmpty();
+            r->deleteLater();
+            return ok;
+        };
+        // Unfiltered cache must not satisfy a toned/filtered request.
+        QVERIFY(!tryLoad(QStringLiteral("grey:") + missingUrl, QSize(180, 0)));
+        QVERIFY(!tryLoad(QStringLiteral("mf/5:1:0:0:0:0:0:0:0:0/") + missingUrl, QSize(180, 0)));
+
+        // Non-pixel media filter (greyscale = 5) at 360x0 serves 180x0 and keeps the 360x0 frame.
+        const QString greyCode = QStringLiteral("5:1:0:0:0:0:0:0:0:0");
+        p.put(missingUrl + QStringLiteral("|360x0f") + greyCode, card, missingUrl);
+        QVERIFY(tryLoad(QStringLiteral("mf/") + greyCode + QLatin1Char('/') + missingUrl, QSize(180, 0)));
+        QCOMPARE(p.take(missingUrl + QStringLiteral("|180x0f") + greyCode).size(), QSize(180, 101));
+        QCOMPARE(p.take(missingUrl + QStringLiteral("|360x0f") + greyCode).size(), QSize(360, 202));
+
+        // Pixel-counting filters (pixelate=1, dither=10, scanlines=11) must not rescale across sizes.
+        for (const QString& code : {QStringLiteral("1:1:8:0:0:0:0:0:0:0"),
+                                    QStringLiteral("10:1:4:0:0:0:0:0:0:0"),
+                                    QStringLiteral("11:1:2:0:0:0:0:0:0:0")}) {
+            p.put(missingUrl + QStringLiteral("|360x0f") + code, card);
+            QVERIFY2(!tryLoad(QStringLiteral("mf/") + code + QLatin1Char('/') + missingUrl, QSize(180, 0)),
+                     qPrintable(code));
+        }
+    }
 };
 QTEST_GUILESS_MAIN(TstThumbDrop)
 #include "tst_thumbdrop.moc"

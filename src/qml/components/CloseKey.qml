@@ -6,6 +6,7 @@ Item {
     id: key
     property string themeScope
     readonly property string themeLabel: "Close"
+    readonly property bool titleBand: true
     signal clicked()
     anchors.right: parent.right
     // headerGrid: a cell of the band's height (above its rules), its rule on the left (titleButtonBorder)

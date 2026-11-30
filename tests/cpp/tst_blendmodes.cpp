@@ -452,6 +452,101 @@ private slots:
                             .arg(blended).arg(plain)));
     }
 
+    void titleContrastReadsTheBarAndButtonFace_data() {
+        QTest::addColumn<bool>("light");
+        QTest::addColumn<bool>("fitted");
+        QTest::newRow("dark") << false << false;
+        QTest::newRow("light") << true << false;
+        QTest::newRow("dark-lettered") << false << true;
+        QTest::newRow("light-lettered") << true << true;
+    }
+    void titleContrastReadsTheBarAndButtonFace() {
+        QFETCH(bool, light);
+        QFETCH(bool, fitted);
+        QQmlEngine engine;
+        QQmlComponent comp(&engine);
+        comp.setData(QStringLiteral(
+            "import QtQuick\nimport \"file://%1\" as App\nimport \"file://%1/components\" as C\n"
+            "Item { width: 360; height: 64\n"
+            "  Rectangle { id: ground; anchors.fill: parent; color: '%2'; layer.enabled: true }\n"
+            "  Rectangle { anchors.fill: parent; color: '%3' }\n"
+            "  C.HeadingWords { x: 8; width: 112; height: 64; text: 'melo'; room: 112 }\n"
+            "  C.TextKey { x: 130; width: 120; height: 64\n"
+            "    readonly property string themeScope: 'title.search'\n"
+            "    word: 'search'; ink: 'highlight'; fontSize: 24 }\n"
+            "  C.IconButton { x: 286; y: 14; frameWidth: 36; frameHeight: 36; size: 24\n"
+            "    readonly property string themeScope: 'title.close'\n"
+            "    name: 'close'; ink: 'close'; face: 'close'; framed: true; hovered: true }\n"
+            "  Component.onCompleted: {\n"
+            "    App.Theme.held = true; App.Theme.backdrop = ground\n"
+            "    const contrast = { colour: '#ffffff', source: 'adaptive' }\n"
+            "    Object.assign(App.Theme.p, { textOnTitle: contrast, highlight: contrast, close: contrast,\n"
+            "                                 closeFaceHover: '%2', titleButtonBorderHover: '#00000000' })\n"
+            "    App.Theme.pChanged(); App.Theme.ts.titleFontSize = 24\n"
+            "    App.Theme.ts.windowHeading = %4; App.Theme.tsChanged()\n"
+            "  }\n}").arg(QStringLiteral(MELO_QML_DIR), light ? "#000000" : "#ffffff",
+           light ? "#ffffff" : "#000000", fitted ? "{ fit: 'caps', gap: 2 }" : "false").toUtf8(),
+           QUrl::fromLocalFile(QStringLiteral(MELO_QML_DIR) + "/probe.qml"));
+        QVERIFY2(!comp.isError(), qPrintable(comp.errorString()));
+        std::unique_ptr<QQuickItem> root(qobject_cast<QQuickItem*>(comp.create()));
+        QVERIFY2(root != nullptr, qPrintable(comp.errorString()));
+        bool shown = true;
+        const QImage shot = fullSizeGrab(root.get(), QSize(360, 64), Qt::black, &shown);
+        if (!shown) QSKIP("compositor never exposed the window");
+        QVERIFY(!shot.isNull());
+        const double scale = double(shot.width()) / 360;
+        // The title and the hovered key have opposite faces; both must carry visible ink.
+        const auto count = [&](QRect rect, bool white) {
+            int n = 0;
+            for (int y = int(rect.top() * scale); y < int((rect.y() + rect.height()) * scale); ++y)
+                for (int x = int(rect.left() * scale); x < int((rect.x() + rect.width()) * scale); ++x) {
+                    const QColor c = shot.pixelColor(x, y);
+                    if (white ? c.red() > 200 && c.green() > 200 && c.blue() > 200
+                              : c.red() < 55 && c.green() < 55 && c.blue() < 55) ++n;
+                }
+            return n;
+        };
+        QVERIFY2(count(QRect(8, 0, 112, 64), !light) > 30 * scale * scale, "heading contrasts with its bar");
+        QVERIFY2(count(QRect(130, 0, 120, 64), !light) > 30 * scale * scale, "title key contrasts with its bar");
+        QVERIFY2(count(QRect(292, 20, 24, 24), light) > 15 * scale * scale, "glyph contrasts with its hovered face");
+    }
+
+    // A detached window's close word (the colour popup's [x]) reads its black title band,
+    // not the white paper of the window under it
+    void detachedCloseWordReadsItsTitleBand() {
+        QQmlEngine engine;
+        QQmlComponent comp(&engine);
+        comp.setData(QStringLiteral(
+            "import QtQuick\nimport \"file://%1\" as App\nimport \"file://%1/components\" as C\n"
+            "Item { width: 200; height: 64\n"
+            "  Rectangle { id: ground; anchors.fill: parent; color: '#ffffff'; layer.enabled: true }\n"
+            "  Rectangle { anchors.fill: parent; color: '#000000'\n"
+            "    readonly property string themeScope: 'picker.titleBar'\n"
+            "    C.CloseKey { themeScope: 'picker.close' } }\n"
+            "  Component.onCompleted: {\n"
+            "    App.Theme.held = true; App.Theme.backdrop = ground\n"
+            "    Object.assign(App.Theme.p, { close: { colour: '#ffffff', source: 'adaptive' } }); App.Theme.pChanged()\n"
+            "    App.Theme.ts.windowButtons = 'text'; App.Theme.ts.titleFontSize = 28; App.Theme.ts.headerGrid = false\n"
+            "    App.Theme.ts.windowButtonWords = { close: '[x]' }; App.Theme.tsChanged()\n"
+            "  }\n}").arg(QStringLiteral(MELO_QML_DIR)).toUtf8(),
+            QUrl::fromLocalFile(QStringLiteral(MELO_QML_DIR) + "/probe.qml"));
+        QVERIFY2(!comp.isError(), qPrintable(comp.errorString()));
+        std::unique_ptr<QQuickItem> root(qobject_cast<QQuickItem*>(comp.create()));
+        QVERIFY(root);
+        bool shown = true;
+        const QImage shot = fullSizeGrab(root.get(), QSize(200, 64), Qt::black, &shown);
+        if (!shown) QSKIP("compositor never exposed the window");
+        QVERIFY(!shot.isNull());
+        int white = 0;
+        for (int y = 0; y < shot.height(); ++y)
+            for (int x = 0; x < shot.width(); ++x) {
+                const QColor c = shot.pixelColor(x, y);
+                if (c.red() > 200 && c.green() > 200 && c.blue() > 200) ++white;
+            }
+        const double scale = double(shot.width()) / 200;
+        QVERIFY2(white > 30 * scale * scale, qPrintable(QStringLiteral("[x] lit %1 white pixels on the black band").arg(white)));
+    }
+
     // The outline is as wide as it says: with a red outline the red must start
     // about `size` left of the plain words' leftmost column. 1.5px covers the
     // offset-copies path, 5px the blur-and-cut path.

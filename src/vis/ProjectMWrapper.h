@@ -25,6 +25,7 @@ public:
     int  lastSwitchedPreset() const;                // playlist index of the latest switch (-1 none)
     void feedPcm(const float* interleaved, std::size_t floatCount);  // GL thread only
     int  playlistSize() const;
+    bool ok() const;                          // false when projectM could not start on this context
 
     // live settings (GL thread — call from render()). presetDuration<=0
     // effectively disables auto-cycle (very long duration).

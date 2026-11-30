@@ -69,8 +69,8 @@ Surface {
     Row {
         id: line
         anchors.fill: parent
-        anchors.topMargin: Theme.rowInset("top", row.compact ? 3 : 0) + Theme.rowLead
-        anchors.bottomMargin: Theme.rowInset("bottom", row.compact ? 3 : 0)
+        anchors.topMargin: Theme.rowPad("top", row.compact)
+        anchors.bottomMargin: Theme.rowPad("bottom", row.compact)
         anchors.leftMargin: Theme.inset("row", "left") + (row.compact ? 2 : 0)
         anchors.rightMargin: Theme.rowInset("right", row.compact ? 8 : 0)
         spacing: row.compact ? 8 : 10

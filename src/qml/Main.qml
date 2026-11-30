@@ -419,8 +419,8 @@ Window {
         if (restoringMini) { restoringMini = false; applyWindowOpacity() }
         if (p) {
             if (miniPlayer && p.popup === "queue") { miniVisWanted = false; PlayerState.showPanel = true; syncMiniQueue() }
-            else if (miniPlayer && p.popup === "vis") { PlayerState.showPanel = false; miniVisWanted = true; syncMiniQueue() }
-            for (const k of p.windows) winOf(k).reopen()
+            else if (miniPlayer && p.popup === "vis" && (VisualizerStatus.available || popupVideoMode)) { PlayerState.showPanel = false; miniVisWanted = true; syncMiniQueue() }
+            for (const k of p.windows) if (k !== "vis" || VisualizerStatus.available) winOf(k).reopen()
         }
         layoutRestored = true
         recordLayout()
@@ -1295,9 +1295,23 @@ Window {
     Timer { id: memorySettle; interval: 3000; onTriggered: { gc(); WindowCtl.trimMemory() } }
     Timer { id: vizRelease; interval: 10000; onTriggered: if (!root.vizShowing && GridUi.memory === "low") root.vizBuilt = false }
 
+    // If the visualizer fails mid-session, close its window and drop any mini-popup request
+    Connections {
+        target: typeof VisualizerStatus !== "undefined" ? VisualizerStatus : null
+        function onAvailableChanged() {
+            if (VisualizerStatus.available) return
+            if (root.visWin && root.visWin.open) root.visWin.hide()
+            if (root.miniVisWanted && !root.popupVideoMode) {
+                root.miniVisWanted = false
+                root.syncMiniQueue()
+            }
+        }
+    }
+
     // a window by its shortcut: closed, or opened (that kind detached); one the
     // attached popup is showing comes off it in place
     function toggleWindow(kind) {
+        if (kind === "vis" && !VisualizerStatus.available && !(visWin && visWin.open)) return
         const w = winOf(kind)
         if (w.open) { w.hide(); return }
         if (miniQueueShown && popupKind === kind) { detachFromPopup(kind, false); return }
@@ -2068,7 +2082,7 @@ Window {
                 visible: root.popupVideoMode
                 Image {   // under the video, for stills and the first beat
                     anchors.fill: parent
-                    source: GridUi.tone(PlayerState.trackThumbnail, visible, parent); retainWhileLoading: GridUi.retain; smooth: !GridUi.cellPictures
+                    source: GridUi.art(PlayerState.trackThumbnail, visible, parent); retainWhileLoading: GridUi.retain; smooth: !GridUi.cellPictures
                     sourceSize: GridUi.cellPictures ? GridUi.decodeSize(width, height, Screen.devicePixelRatio, -1) : Qt.size(-1, -1)
                     fillMode: Image.PreserveAspectCrop
                     asynchronous: true
@@ -2113,7 +2127,7 @@ Window {
                 anchors.margins: Math.max(1, Theme.windowRadius) + Theme.gap(10)
                 z: 10
                 video: root.miniPopupVideo
-                visible: PlayerState.videoSupported
+                visible: PlayerState.videoSupported && VisualizerStatus.available
                 opacity: overlayHover.hovered ? 1 : 0
                 Behavior on opacity { enabled: Theme.fades; NumberAnimation { duration: 150 } }
                 onPicked: (v) => { root.miniPopupVideo = v; Settings.uiSet("miniPopupVideo", v) }
@@ -2209,7 +2223,7 @@ Window {
             kind: "video"
             // kept while a video plays in the main window's Now Playing
             releaseClosed: GridUi.memory === "low" && !root.npVideoShown
-            onHoveredChanged: if (hovered && MELO_HAS_GL) root.prepareWindow("vis")
+            onHoveredChanged: if (hovered && VisualizerStatus.available) root.prepareWindow("vis")
             failShown: root.failHost === kind
             failChoices: root.failBrowsers
             failBusy: root.failChecking
@@ -2244,7 +2258,7 @@ Window {
                 opacity: vdWin.hovered ? 1 : 0
                 Behavior on opacity { enabled: Theme.fades; NumberAnimation { duration: 150 } }
                 PopupModeToggle {
-                    visible: MELO_HAS_GL && !(root.visWin !== null && root.visWin.open)
+                    visible: VisualizerStatus.available && !(root.visWin !== null && root.visWin.open)
                     video: true
                     onPicked: (v) => { if (!v) root.swapMedia("vis") }
                 }
@@ -2476,7 +2490,7 @@ Window {
             miniActive: root.miniPlayer
             eqActive: eqLoader.item ? eqLoader.item.visible : false
             visActive: (root.miniVisWanted && root.miniQueueShown) || root.anyMediaWindowOpen
-            visAllowed: MELO_HAS_GL
+            visAllowed: VisualizerStatus.available
             lyricsActive: root.lyricsShown
             lyricsMissing: root.lyricsMissing
             onLyricsToggle: root.toggleLyrics()
@@ -2551,7 +2565,7 @@ Window {
         miniActive: root.miniPlayer
         eqActive: eqLoader.item ? eqLoader.item.visible : false
         visActive: root.anyMediaWindowOpen
-        visAllowed: MELO_HAS_GL
+        visAllowed: VisualizerStatus.available
         lyricsActive: root.lyricsShown
         lyricsMissing: root.lyricsMissing
         onLyricsToggle: root.toggleLyrics()
@@ -3152,7 +3166,7 @@ Window {
             height: searchBarRect.combined ? 0 : tabBar.height
             AppTabBar {
                 id: tabBar
-                visualizerTab: !root.vizPoppedOut
+                visualizerTab: !root.vizPoppedOut && VisualizerStatus.available
                 backdrop: ground
                 overBackground: true
                 // the strip starts inside the cut; its row runs to the frame
@@ -3306,8 +3320,8 @@ Window {
                     EmptyNote {
                         readonly property string themeScope: "visualizer.unavailable"
                         readonly property string themeLabel: "Visualizer unavailable"
-                        visible: !MELO_HAS_GL && PlayerState.view === 4 && !root.miniPlayer
-                        text: "Visualizer unavailable — this system has no OpenGL (GPU) support"
+                        visible: !VisualizerStatus.available && PlayerState.view === 4 && !root.miniPlayer
+                        text: "Visualizer unavailable: " + VisualizerStatus.reason
                         size: 12
                         gutter: 0
                     }
@@ -3320,7 +3334,7 @@ Window {
                 Loader {
                     id: vizLoader
                     Component.onCompleted: root.syncViz()
-                    active: MELO_HAS_GL && root.vizBuilt
+                    active: VisualizerStatus.available && root.vizBuilt
                     sourceComponent: Visualizer {
                         id: viz
                         parent: root.vizInVisWin ? visSlot : root.vizInPopup ? miniVisSlot : vizSlot
@@ -3940,11 +3954,16 @@ Window {
             if (room > 0 || roomSet) {
                 WindowCtl.setShadowRoom(textTipPopup, room, Theme.menuBlur, Theme.glassContrast, Theme.glassSaturation)
                 roomSet = room > 0
-                return
+            } else {
+                WindowCtl.setBlurBehind(textTipPopup, Theme.menuBlur)
+                WindowCtl.setBackgroundContrast(textTipPopup, Theme.menuBlur, Theme.glassContrast, Theme.glassSaturation)
             }
-            WindowCtl.setBlurBehind(textTipPopup, Theme.menuBlur)
-            WindowCtl.setBackgroundContrast(textTipPopup, Theme.menuBlur, Theme.glassContrast, Theme.glassSaturation)
+            // Normal tooltips pass pointer events straight through so they can never steal hover;
+            // keep input on while editing appearance so the sample tooltip stays pickable.
+            if (!Theme.editingAppearance) WindowCtl.setInputEnabled(textTipPopup, false)
         }
+        readonly property bool editableTip: Theme.editingAppearance
+        onEditableTipChanged: if (visible) applyGlass()
         onVisibleChanged: applyGlass()
         onWidthChanged: applyGlass()
         onHeightChanged: applyGlass()
@@ -3955,9 +3974,16 @@ Window {
             const host = window || root
             // window coords, then the host's position (0,0 on Wayland, real on X11)
             transientParent = host
-            const p = item.mapToItem(host.contentItem, 0, item.height + 6)
-            x = host.x + Math.max(6, Math.min(p.x, host.width - tipFace.width - 6)) - room
-            y = host.y + Math.min(p.y, host.height - tipFace.height - 6) - room
+            const tipW = Math.min(tipText.implicitWidth + Theme.inset("tooltip", "left")
+                                  + Theme.inset("tooltip", "right"), 360)
+            const tipH = Math.max(tipText.height, tipText.implicitHeight)
+                       + Theme.inset("tooltip", "top") + Theme.inset("tooltip", "bottom")
+            const below = item.mapToItem(host.contentItem, 0, item.height + 6)
+            const above = item.mapToItem(host.contentItem, 0, -tipH - 6)
+            const top = below.y + tipH + 6 > host.height && above.y >= 6 ? above.y
+                      : Math.max(6, Math.min(below.y, host.height - tipH - 6))
+            x = host.x + Math.max(6, Math.min(below.x, host.width - tipW - 6)) - room
+            y = host.y + top - room
             visible = true
         }
         function hideFor(item) { if (owner === item) { visible = false; owner = null } }
@@ -5302,6 +5328,7 @@ Window {
                 break
             case "toggleVisualizer":
                 if (InterceptMap.offer("toggleVisualizer")) break
+                if (!VisualizerStatus.available) break
                 // full size has no popup: the button opens or closes the window
                 if (!root.miniPlayer) {
                     const vo = visWin !== null && visWin.open, wo = videoWin !== null && videoWin.open
@@ -5334,6 +5361,7 @@ Window {
                 root.toggleWindow("queue")
                 break
             case "toggleVisualizerWindow":
+                if (!VisualizerStatus.available) break
                 root.toggleWindow("vis")
                 break
             case "toggleVideoWindow":

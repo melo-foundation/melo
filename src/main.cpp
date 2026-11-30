@@ -11,6 +11,8 @@
 #include <QQmlComponent>
 #include <QQmlContext>
 #include <QOpenGLContext>
+#include <QOffscreenSurface>
+#include <QOpenGLFunctions>
 #include <QQuickWindow>
 #include <QScreen>
 #include <QtMath>
@@ -78,6 +80,8 @@ static void onQuitSignal(int sig) {
 
 #include "VideoSurface.h"
 #include "VisualizerItem.h"
+#include "VisualizerSafe.h"
+#include "OffscreenVisualizer.h"
 #include "SpectrumSource.h"
 #include "BackgroundItem.h"
 #include "ParticlesItem.h"
@@ -365,6 +369,7 @@ int main(int argc, char** argv) {
         return QString();
     }();
 #ifdef Q_OS_WIN
+    bool wantWinGL = false;
     // Packaged layout (portable zip / installer): GStreamer plugins and gio
     // TLS modules ship in app\ beside melo.dll. Both env vars must be set before
     // gst_init, before QCoreApplication exists, so the Win32 API gives the exe
@@ -374,6 +379,8 @@ int main(int argc, char** argv) {
         GetModuleFileNameW(nullptr, exePath, MAX_PATH);
         const QString exeDir = QFileInfo(QString::fromWCharArray(exePath)).absolutePath();
         const bool portable = QFileInfo::exists(exeDir + "/portable");
+        wantWinGL = qEnvironmentVariable("MELO_GRAPHICS") == QLatin1String("opengl")
+            || QFileInfo::exists(exeDir + QStringLiteral("/opengl-on"));
         // the bundled files: app\ under melo.exe
         const QString appDir = meloDllDir().isEmpty() ? exeDir : meloDllDir();
 
@@ -471,8 +478,13 @@ int main(int argc, char** argv) {
     fmt.setProfile(QSurfaceFormat::CompatibilityProfile);
     fmt.setAlphaBufferSize(8);   // transparent root for mini mode (fixed-size window)
     QSurfaceFormat::setDefaultFormat(fmt);
-    // every window's GL context shares with the visualizer's (VisualizerItem.cpp)
+    // every window's GL context shares with the visualizer's (VisualizerItem.cpp);
+    // skipped on Windows D3D11 so QGuiApplication does not touch the GL driver
+#ifdef Q_OS_WIN
+    if (wantWinGL) QCoreApplication::setAttribute(Qt::AA_ShareOpenGLContexts);
+#else
     QCoreApplication::setAttribute(Qt::AA_ShareOpenGLContexts);
+#endif
 
     QGuiApplication app(argc, argv);
     // process-wide, so set once: the largest picture a theme may hold
@@ -728,40 +740,91 @@ int main(int argc, char** argv) {
     }
 #endif
 
+    // Manual escape hatch (visualizer-off beside the binary, or MELO_NO_VIZ) and
+    // pre-probe crash check: an "unknown" marker means the previous run crashed
+    // creating an OpenGL context, so do not probe OpenGL again.
+    const bool vizOffFile = QFileInfo::exists(QCoreApplication::applicationDirPath() + QStringLiteral("/visualizer-off"));
+    const bool vizManualOff = vizOffFile || qEnvironmentVariableIsSet("MELO_NO_VIZ");
+    const bool vizUnknownCrash = VisualizerSafe::hasUnknownMarker(meloConfigDir());
+
     // Probe for real OpenGL 3.3: Qt Quick runs on GL 2.1, and projectM would
     // segfault there. Linux uses it only to gate projectM; Windows also picks
     // GL or Qt's default D3D11 (WARP fallback) from it.
     bool hasGL = false;
-    {
+    VisualizerSafe::DriverId glDriver;
+    const bool skipGLProbe = vizUnknownCrash
+#ifdef Q_OS_WIN
+        || (!wantWinGL && vizManualOff)
+#endif
+        ;
+    if (!skipGLProbe) {
         QOpenGLContext probe;
         if (probe.create()) {
             const QSurfaceFormat f = probe.format();
             hasGL = f.majorVersion() > 3
                  || (f.majorVersion() == 3 && f.minorVersion() >= 3);
+            if (hasGL) {
+                // Query GL driver identity for crash marker
+                QOffscreenSurface surf;
+                surf.setFormat(f);
+                surf.create();
+                if (probe.makeCurrent(&surf)) {
+                    auto* fn = probe.functions();
+                    glDriver.vendor = QString::fromUtf8(reinterpret_cast<const char*>(fn->glGetString(GL_VENDOR)));
+                    glDriver.renderer = QString::fromUtf8(reinterpret_cast<const char*>(fn->glGetString(GL_RENDERER)));
+                    glDriver.version = QString::fromUtf8(reinterpret_cast<const char*>(fn->glGetString(GL_VERSION)));
+                    probe.doneCurrent();
+                }
+            }
         }
     }
 #ifdef Q_OS_WIN
-    // an `opengl-off` file beside melo.exe, or MELO_GRAPHICS=d3d11, keeps Direct3D on a GL driver that fails
-    const bool glOff = qEnvironmentVariable("MELO_GRAPHICS") == QLatin1String("d3d11")
-        || QFileInfo::exists(QCoreApplication::applicationDirPath() + QStringLiteral("/opengl-off"));
-    if (hasGL && !glOff) QQuickWindow::setGraphicsApi(QSGRendererInterface::OpenGL);
-    else if (hasGL) std::fprintf(stderr, "[melo] OpenGL turned off — D3D11 scene graph, visualizer disabled\n");
-    else std::fprintf(stderr, "[melo] no OpenGL 3.3 — D3D11/WARP scene graph, visualizer disabled\n");
-    // Portable: Qt's pipeline cache in data\cache, one file per graphics API. Set after
-    // the splash started, so its process never writes it.
+    // Windows: Direct3D 11 by default (frameless translucent OpenGL windows on Windows fail on
+    // some drivers: QTBUG-33114, QTBUG-43854, QTBUG-136945). An `opengl-on` file beside melo.exe
+    // or MELO_GRAPHICS=opengl forces OpenGL (the visualizer draws directly into the scene graph).
+    const bool useGL = hasGL && wantWinGL;
+    if (useGL) {
+        QQuickWindow::setGraphicsApi(QSGRendererInterface::OpenGL);
+        std::fprintf(stderr, "[melo] OpenGL scene graph (opengl-on)\n");
+    } else if (hasGL) {
+        std::fprintf(stderr, "[melo] Direct3D 11 scene graph, visualizer offscreen\n");
+    } else if (skipGLProbe) {
+        std::fprintf(stderr, "[melo] Direct3D 11 scene graph, OpenGL probe skipped\n");
+    } else {
+        std::fprintf(stderr, "[melo] no OpenGL 3.3 — Direct3D 11/WARP, visualizer disabled\n");
+    }
+    // Portable: Qt's pipeline cache in data\cache, one file per graphics API.
     if (QFileInfo::exists(QCoreApplication::applicationDirPath() + QStringLiteral("/portable"))
             && !qEnvironmentVariableIsEmpty("MELO_CACHE_DIR")
             && !qEnvironmentVariableIsSet("QSG_RHI_PIPELINE_CACHE_SAVE")) {
         const QString dir = qEnvironmentVariable("MELO_CACHE_DIR") + QStringLiteral("/qtpipelinecache");
-        const QString file = dir + (hasGL ? QStringLiteral("/qqpc_opengl") : QStringLiteral("/qqpc_d3d11"));
+        const QString file = dir + (useGL ? QStringLiteral("/qqpc_opengl") : QStringLiteral("/qqpc_d3d11"));
         QDir().mkpath(dir);
         qputenv("QSG_RHI_PIPELINE_CACHE_SAVE", QFile::encodeName(file));
-        // a missing load file is a warning in the log
         if (QFileInfo::exists(file)) qputenv("QSG_RHI_PIPELINE_CACHE_LOAD", QFile::encodeName(file));
     }
 #else
-    if (!hasGL) std::fprintf(stderr, "[melo] no OpenGL 3.3 — visualizer disabled\n");
+    if (!hasGL && !skipGLProbe) std::fprintf(stderr, "[melo] no OpenGL 3.3 — visualizer disabled\n");
 #endif
+
+    // Visualizer availability: not manually disabled, GL 3.3, and no crash marker for this driver
+    bool visualizerAvailable = false;
+    QString vizReason;
+    if (vizManualOff) {
+        vizReason = QStringLiteral("turned off");
+        std::fprintf(stderr, "[vis] disabled: %s\n", vizOffFile ? "visualizer-off" : "MELO_NO_VIZ");
+    } else if (vizUnknownCrash) {
+        vizReason = QStringLiteral("it crashed starting OpenGL");
+        std::fprintf(stderr, "[vis] disabled: previous start crashed creating OpenGL context\n");
+    } else if (!hasGL) {
+        vizReason = QStringLiteral("no OpenGL 3.3");
+    } else if (VisualizerSafe::shouldDisable(meloConfigDir(), glDriver)) {
+        vizReason = QStringLiteral("it crashed with this driver");
+        std::fprintf(stderr, "[vis] disabled: crashed with this driver (%s)\n",
+                     qPrintable(glDriver.toString()));
+    } else {
+        visualizerAvailable = true;
+    }
 
     // Declared BEFORE the engine: destructs AFTER it (and after the decks it
     // owns spawn their final teardown workers) but BEFORE ~QGuiApplication:
@@ -878,7 +941,12 @@ int main(int argc, char** argv) {
     // qmlRegisterType is process-global, so plugin engines resolve `import Melo
     // 1.0` too. Each type refuses a foreign engine at componentComplete, checked
     // against meloOwnEngine(); see MeloEngineOnly.h.
-    qmlRegisterType<VisualizerItem>("Melo", 1, 0, "Visualizer");
+    // projectM draws in the window's OpenGL where the scene graph is OpenGL, else offscreen
+    if (QQuickWindow::graphicsApi() == QSGRendererInterface::OpenGL)
+        qmlRegisterType<VisualizerItem>("Melo", 1, 0, "Visualizer");
+    else
+        qmlRegisterType<OffscreenVisualizer>("Melo", 1, 0, "Visualizer");
+    OffscreenVisualizer::setConfigDir(meloConfigDir());
     qmlRegisterType<VideoSurface>("Melo", 1, 0, "VideoSurface");
     qmlRegisterType<BackgroundItem>("Melo", 1, 0, "BackgroundItem");
     qmlRegisterType<ParticlesItem>("Melo", 1, 0, "ParticlesItem");
@@ -987,9 +1055,12 @@ int main(int argc, char** argv) {
     BackgroundItem::setSpectrum(&spectrum);
     qml.rootContext()->setContextProperty("UiActivity", &uiActivity);
     qml.rootContext()->setContextProperty("DragOutcome", &dragOutcome);
-    // false when this machine can't do OpenGL 3.3 (Windows VMs/RDP): the UI
-    // runs on D3D11/WARP and QML disables projectM gracefully
+    // MELO_HAS_GL: false when this machine can't do OpenGL 3.3 (Windows VMs/RDP).
+    // The UI runs on D3D11/WARP; shader effects work, but no visualizer.
     qml.rootContext()->setContextProperty("MELO_HAS_GL", hasGL);
+    // whether the visualizer runs: OpenGL 3.3, no crash with this driver, no failure since
+    VisualizerStatus::instance()->setAvailable(visualizerAvailable, vizReason);
+    qml.rootContext()->setContextProperty("VisualizerStatus", VisualizerStatus::instance());
     qml.rootContext()->setContextProperty("MELO_LIB_DEBUG",
                                          qEnvironmentVariableIsSet("MELO_LIB_DEBUG"));
     // MELO_FOCUS_DEBUG=1: trace window-activation state (taskbar-focus bugs)

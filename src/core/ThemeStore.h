@@ -636,6 +636,8 @@ private:
     void updateEffectsForced();
     QVariantMap drawnSettings_;   // mergedSettings_ under Amount, Transparency effects and Blur
     QVariantMap withDrawn(const QVariantMap& merged) const;
+    QString drawnGlassBlur(bool presetBlur) const;
+    void syncGlassBlur();
     void foldLayoutOverrides(const QString& ownerThemeId, const QString& themeName);
     QJsonObject liveTheme(const QString& name, const QVariantMap& choices, bool embedLayouts) const;
     void carryPresets(QJsonObject& t, const QString& name, const QString& kind) const;
@@ -794,7 +796,11 @@ private:
     // a user theme of format 13 or older: the keys pinRoleTree wrote into it at load
     QHash<QString, QStringList> pinnedKeys_;
     QString activeId_;
+    QString announcedId_, announcedName_;
+    bool announcedBuiltIn_ = false;
     bool dirty_ = false;
+    bool colourCustom_ = false;
+    bool transparencyCustom_ = false;
     QVariantMap resolvedPalette_;
     // the palette QML reads becomes `next`: paletteMoved, then paletteChanged
     void publishPalette(const QVariantMap& next);

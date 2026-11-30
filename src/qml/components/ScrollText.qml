@@ -130,7 +130,7 @@ Item {
     // what an adaptive ink reads: the scene's ground unless a caller hands
     // over something closer (the poster passes its artwork). Without one the
     // ink inverts instead.
-    property Item backdrop: Theme.backdrop
+    property Item backdrop: adaptive ? (root.parent, Theme.inkBackdrop(ink, root)) : Theme.backdrop
     readonly property int labelWrap: label.wrapMode
     readonly property int labelElide: label.elide
     // what InkTwin draws the twin's lines at: a type step can set them
@@ -187,7 +187,8 @@ Item {
         if (twinWanted && !twinPart) {
             const t = Parts.make("InkTwin.qml", root, { host: root, z: -0.5 })
             if (!t) return
-            t.x = Qt.binding(() => label.x); t.y = Qt.binding(() => label.y)
+            // the label's drop is a transform, which label.y leaves out
+            t.x = Qt.binding(() => label.x); t.y = Qt.binding(() => label.y - root.drop)
             t.width = Qt.binding(() => label.width); t.height = Qt.binding(() => label.height)
             twinPart = t
         } else if (!twinWanted && twinPart) {

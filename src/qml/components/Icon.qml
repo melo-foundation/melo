@@ -13,6 +13,9 @@ Item {
     // `color` instead, and gets a colour and nothing else.
     property string ink: ""
     readonly property var inkRole: ink.length > 0 ? Theme.inkRole(Theme.scoped(ink, root)) : null
+    readonly property bool adaptive: inkRole !== null && inkRole.source === "adaptive"
+    property Item backdrop: adaptive ? (root.parent, Theme.inkBackdrop(ink, root)) : Theme.backdrop
+    readonly property bool sampled: adaptive && Theme.readable(backdrop, root.Window.window)
     // The twin draws what the plain glyph cannot: a fill, a stack (even of plain
     // colours; `source` is only the bottom layer's), contrast, or an opacity, which
     // overlapping glyph paths would compound and the fill applies once.
@@ -43,11 +46,14 @@ Item {
 
     // The glyph, drawn plainly when its colour is a colour.
     Glyph {
+        id: plainGlyph
         anchors.fill: parent
         visible: !root.twin
         name: root.name; color: root.color; size: root.size; strokeWidth: root.strokeWidth; strokePx: root.strokePx; textAs: root.textAs
         glyphs: root.glyphs
     }
+    readonly property real contentWidth: plainGlyph.contentWidth
+    readonly property real contentHeight: plainGlyph.contentHeight
     // The twin for a fill or contrast ink: the glyph rendered white into a layer
     // behind a zero-sized clip, the fill reading its coverage. One Loader builds both
     // so the layer exists when the fill binds its sampler. Nothing is built for a
@@ -87,13 +93,23 @@ Item {
             }
             HueLum {
                 anchors.fill: parent
-                visible: root.inkRole.source === "adaptive"
-                backdrop: visible ? Theme.backdrop : null
+                visible: root.sampled
+                backdrop: visible ? root.backdrop : null
                 mask: coverage
                 hue: root.inkRole.amounts.x
                 lum: root.inkRole.amounts.y
                 sat: root.inkRole.amounts.z
                 opacity: root.inkRole.amounts.w * root.inkRole.opacity
+            }
+            Loader {
+                anchors.fill: parent
+                active: root.adaptive && !root.sampled
+                source: "InvertMask.qml"
+                onLoaded: {
+                    const m = item as InvertMask
+                    m.source = Qt.binding(() => coverage)
+                    m.opacity = Qt.binding(() => root.inkRole.opacity)
+                }
             }
         }
     }

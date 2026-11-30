@@ -7,9 +7,11 @@
 #include <QNetworkAccessManager>
 #include <QNetworkDiskCache>
 #include <atomic>
+#include <limits>
 #include <QNetworkReply>
 #include <QNetworkRequest>
 #include <QQuickImageResponse>
+#include <QStringView>
 #include <QUrl>
 
 namespace {
@@ -19,6 +21,43 @@ namespace {
 QString keyFor(const QString& url, const QSize& req, const QString& tone) {
     return url + QLatin1Char('|') + QString::number(req.width())
          + QLatin1Char('x') + QString::number(req.height()) + tone;
+}
+
+bool parseKeySuffix(QStringView suffix, QSize& req, QStringView& tone) {
+    const qsizetype x = suffix.indexOf(QLatin1Char('x'));
+    if (x <= 0) return false;
+    bool okW = false;
+    const int w = suffix.left(x).toInt(&okW);
+    if (!okW) return false;
+    const qsizetype hStart = x + 1;
+    qsizetype hEnd = hStart;
+    if (hEnd < suffix.size() && suffix.at(hEnd) == QLatin1Char('-')) ++hEnd;
+    const qsizetype digitsStart = hEnd;
+    while (hEnd < suffix.size() && suffix.at(hEnd).isDigit()) ++hEnd;
+    if (hEnd == digitsStart) return false;
+    bool okH = false;
+    const int h = suffix.mid(hStart, hEnd - hStart).toInt(&okH);
+    if (!okH) return false;
+    req = QSize(w, h);
+    tone = suffix.mid(hEnd);
+    return true;
+}
+
+// Pixelate (1), dither (10) and scanlines (11) count the picture's own pixels, so a frame
+// filtered at one size cannot be rescaled to stand in for another.
+bool isPixelFilter(const QString& tone) {
+    if (!tone.startsWith(QLatin1Char('f'))) return false;
+    const QStringView code = QStringView(tone).mid(1);
+    qsizetype pos = 0;
+    while (pos < code.size()) {
+        const qsizetype semi = code.indexOf(QLatin1Char(';'), pos);
+        const QStringView layer = semi < 0 ? code.mid(pos) : code.mid(pos, semi - pos);
+        if (layer.startsWith(u"1:") || layer.startsWith(u"10:") || layer.startsWith(u"11:"))
+            return true;
+        if (semi < 0) break;
+        pos = semi + 1;
+    }
+    return false;
 }
 
 }  // namespace
@@ -52,7 +91,7 @@ class ThumbResponse : public QQuickImageResponse {
 public:
     ThumbResponse(ThumbImageProvider* owner, QString url, QSize requested, QString tone)
         : owner_(owner), url_(std::move(url)), requested_(requested), tone_(std::move(tone)) {
-        const QImage hit = owner_->take(keyFor(url_, requested_, tone_));
+        const QImage hit = owner_->takeFor(url_, requested_, tone_);
         if (!hit.isNull()) {
             image_ = hit;
             // Queued: the engine connects to finished() after this constructor
@@ -171,6 +210,92 @@ QImage ThumbImageProvider::take(const QString& key) const {
     return it.value();
 }
 
+QImage ThumbImageProvider::takeFor(const QString& url, const QSize& requested, const QString& tone) {
+    const QString exactKey = keyFor(url, requested, tone);
+    QImage best;
+    {
+        QMutexLocker lock(&mutex_);
+        const auto exact = cache_.constFind(exactKey);
+        if (exact != cache_.cend()) {
+            ++hits_;
+            lru_.removeOne(exactKey);
+            lru_.prepend(exactKey);
+            return exact.value();
+        }
+        if (!isPixelFilter(tone)) {
+            const QString stem = url + QLatin1Char('|');
+            const int reqW = requested.width();
+            const int reqH = requested.height();
+            const bool reqUnconstrained = reqW <= 0 && reqH <= 0;
+            const bool reqWidthOnly = reqW > 0 && reqH <= 0;
+            const bool reqHeightOnly = reqW <= 0 && reqH > 0;
+            const bool reqBoth = reqW > 0 && reqH > 0;
+
+            QString bestKey;
+            qint64 bestPixels = std::numeric_limits<qint64>::max();
+            for (auto it = cache_.constBegin(); it != cache_.constEnd(); ++it) {
+                const QString& k = it.key();
+                if (!k.startsWith(stem)) continue;
+                QSize cachedReq;
+                QStringView cachedTone;
+                if (!parseKeySuffix(QStringView(k).mid(stem.size()), cachedReq, cachedTone)) continue;
+                if (cachedTone != tone) continue;
+
+                const QImage& img = it.value();
+                if (img.isNull()) continue;
+                const bool cachedUnconstrained = cachedReq.width() <= 0 && cachedReq.height() <= 0;
+                bool ok = false;
+                if (reqUnconstrained) {
+                    ok = cachedUnconstrained;
+                } else if (reqWidthOnly) {
+                    ok = img.width() >= reqW || cachedUnconstrained
+                      || (cachedReq.width() >= reqW && cachedReq.height() <= 0);
+                } else if (reqHeightOnly) {
+                    ok = img.height() >= reqH || cachedUnconstrained
+                      || (cachedReq.height() >= reqH && cachedReq.width() <= 0);
+                } else if (reqBoth) {
+                    ok = (img.width() >= reqW && img.height() >= reqH) || cachedUnconstrained;
+                }
+                if (!ok) continue;
+
+                const qint64 px = static_cast<qint64>(img.width()) * img.height();
+                if (px < bestPixels) {
+                    bestPixels = px;
+                    bestKey = k;
+                    best = img;
+                }
+            }
+            if (!best.isNull()) {
+                ++hits_;
+                lru_.removeOne(bestKey);
+                lru_.prepend(bestKey);
+            } else {
+                ++misses_;
+            }
+        } else {
+            ++misses_;
+        }
+    }
+    if (best.isNull()) return {};
+
+    QImage out = best;
+    const int reqW = requested.width();
+    const int reqH = requested.height();
+    if (reqW > 0 && reqH <= 0) {
+        if (best.width() > reqW)
+            out = best.scaledToWidth(reqW, Qt::SmoothTransformation);
+    } else if (reqW <= 0 && reqH > 0) {
+        if (best.height() > reqH)
+            out = best.scaledToHeight(reqH, Qt::SmoothTransformation);
+    } else if (reqW > 0 && reqH > 0) {
+        const QSize want = best.size().scaled(reqW, reqH, Qt::KeepAspectRatioByExpanding);
+        if (want != best.size() && want.width() <= best.width() && want.height() <= best.height())
+            out = best.scaled(want, Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
+    }
+    put(exactKey, out);
+    return out;
+}
+
 void ThumbImageProvider::put(const QString& key, const QImage& img, const QString& filteredOf) {
     if (img.isNull()) return;
     QMutexLocker lock(&mutex_);
@@ -181,7 +306,7 @@ void ThumbImageProvider::put(const QString& key, const QImage& img, const QStrin
         const QString stem = filteredOf + QLatin1Char('|');
         auto filtered = [&](const QString& k) {
             qsizetype i = stem.size();
-            while (i < k.size() && (k[i].isDigit() || k[i] == QLatin1Char('x'))) ++i;
+            while (i < k.size() && (k[i].isDigit() || k[i] == QLatin1Char('x') || k[i] == QLatin1Char('-'))) ++i;
             return i < k.size() && k[i] == QLatin1Char('f');
         };
         for (auto it = cache_.begin(); it != cache_.end();) {

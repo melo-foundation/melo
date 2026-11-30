@@ -47,7 +47,7 @@ Surface {
     FaceFade on color {}
     onActiveFocusChanged: if (activeFocus && Theme.focusRingOn && FocusRings.byKeys(typeof UiActivity !== "undefined" ? UiActivity : null)) FocusRings.sync(root, () => root.activeFocus, () => root.radius)
 
-    WordPlate { word: lbl; on: root.link && root.hovered && !root.active }
+    WordPlate { word: lbl; on: root.link && root.hovered && !root.active && lbl.text.length > 0 }
     InkText {
         id: lbl
         objectName: "btnLabel"
@@ -60,9 +60,8 @@ Surface {
         width: Math.min(implicitWidth, Math.max(0, root.width - (root.link ? 0 : root.pad)))
         elide: Text.ElideRight
         ink: root.ink
+        colorOverride: root.danger ? Theme.danger : root.labelColor
         step: Theme.typeOn ? "label@" + root.fontSize : ""; font { pixelSize: Theme.fs(root.fontSize, "label"); family: Theme.fontFamily; weight: Theme.fw(Font.Normal, "label@" + root.fontSize) }
-        Binding { target: lbl; property: "color"; value: Theme.danger; when: root.danger }
-        Binding { target: lbl; property: "color"; value: root.labelColor; when: root.labelColor.a > 0 && !root.danger }
     }
     MouseArea {
         id: ma

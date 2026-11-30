@@ -27,7 +27,7 @@ Item {
             r.open("GET", Qt.resolvedUrl("../../src/qml/themes/" + id + "/theme.json"), false)
             r.send()
             // themes that do not ship are absent from a shipped tree
-            if (!r.responseText && ["raw", "signal", "concrete-raw"].indexOf(id) >= 0) skip(id + " is not in this tree")
+            if (!r.responseText && ["raw", "signal", "concrete-raw", "swiss"].indexOf(id) >= 0) skip(id + " is not in this tree")
             const s = JSON.parse(r.responseText).settings
             for (const k in s) { if (!(k in saved)) saved[k] = Theme.ts[k]; Theme.ts[k] = s[k] }
             Theme.tsChanged(); wait(50)

@@ -36,7 +36,7 @@ Text {
     }
     property bool keepTwin: false   // built while hidden: for a label that fades into view (see ScrollText)
     // what an adaptive ink reads; a reader in another window inverts instead
-    property Item backdrop: Theme.backdrop
+    property Item backdrop: adaptive ? (root.parent, Theme.inkBackdrop(ink, root)) : Theme.backdrop
     // what InkTwin asks a host for
     readonly property int labelWrap: wrapMode
     readonly property int labelElide: elide
@@ -49,7 +49,14 @@ Text {
         const k = Theme.scoped(ink, root)
         return k === ink && Theme[ink] !== undefined ? Theme[ink] : Theme.inkColour(k)
     }
-    color: twin ? "transparent" : resolved
+    // Optional explicit colour override (e.g. PushButton's danger/labelColor) and the
+    // WordPlate attached to this word. Kept inside InkText's own bindings so `color`
+    // is never hijacked by an external Binding that can fail to restore or collide.
+    property color colorOverride: "transparent"
+    readonly property color baseColor: colorOverride.a > 0 ? colorOverride : resolved
+    property var plate: null
+    readonly property bool plateOn: plate !== null && plate !== undefined && plate.active === true
+    color: plateOn ? plate.wordColor : (twin && colorOverride.a === 0 ? "transparent" : baseColor)
     // No InkText sets `style`: Qt's 1px style would draw in styleColor regardless of a
     // transparent fill, and would stack under a real halo.
 
@@ -57,12 +64,11 @@ Text {
     // The plain Text is transparent whenever there is a twin, so a label coming back
     // into view never flashes its plain colour.
     // Built while wanted (the change handlers also run on the first evaluation): the halo
-    // beneath this Text's paint (z -1), the twin over it (z 0), as a caller's colour
-    // override (PushButton's labelColor) still paints the plain Text.
+    // beneath this Text's paint (z -1), the twin over it (z 0).
     property Item halo: null
     property Item twinPart: null
     readonly property bool haloWanted: haloOn && !layoutOnly && (visible || keepTwin)
-    readonly property bool twinWanted: twin && (visible || keepTwin)
+    readonly property bool twinWanted: twin && colorOverride.a === 0 && (visible || keepTwin)
     onHaloWantedChanged: {
         if (haloWanted && !halo) {
             const h = Parts.make("TextHalo.qml", root, { z: -1, label: root, inside: true })
@@ -82,6 +88,7 @@ Text {
             const t = Parts.make("InkTwin.qml", root, { host: root, z: 0 })
             if (!t) return
             t.anchors.fill = root
+            t.visible = Qt.binding(() => !root.plateOn)
             twinPart = t
         } else if (!twinWanted && twinPart) {
             twinPart.visible = false

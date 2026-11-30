@@ -104,6 +104,7 @@ void ThemeStore::renameTheme(const QString& id, const QString& name) {
         putTheme(t);
         writeUserTheme(t);
         announceThemes();
+        if (id == activeId_) announcedName_ = activeName();
         emit themeChanged();
         return;
     }

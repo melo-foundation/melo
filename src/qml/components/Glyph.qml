@@ -108,11 +108,14 @@ Item {
     }
     // the picture takes the share of the box a path glyph's ink does; characters, centred
     Loader {
+        id: glyphLoader
         anchors.centerIn: parent
         width: g.isText ? g.size : g.size * g.inkFill; height: width
         active: g.isImage || g.shownText.length > 0
         sourceComponent: g.isText ? textGlyph : imageGlyph
     }
+    readonly property real contentWidth: g.isText && glyphLoader.item ? Math.max(g.size, (glyphLoader.item as Text).implicitWidth) : g.size
+    readonly property real contentHeight: g.isText && glyphLoader.item ? Math.max(g.size, (glyphLoader.item as Text).implicitHeight) : g.size
     Component {
         id: imageGlyph
         Item {
