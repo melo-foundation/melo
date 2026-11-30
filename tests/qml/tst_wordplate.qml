@@ -16,6 +16,8 @@ Item {
     SelectTab { id: tab; x: 20; y: 60; width: 140; height: 28; label: "Subscriptions"; style: Theme.viewTabs }
     PushButton { id: linkBtn; x: 20; y: 110; label: "Delete" }
     GlyphKey { id: glyphBtn; x: 140; y: 110; width: 24; height: 20; glyph: "copy" }
+    PopupModeToggle { id: modeToggle; x: 20; y: 140 }
+    OverlayControls { id: overlayCtl; x: 200; y: 140; shown: true }
     Component { id: dynPlateC; WordPlate { ground: "window" } }
 
     TestCase {
@@ -43,7 +45,7 @@ Item {
             for (const k in Theme.p) delete Theme.p[k]
             Object.assign(Theme.p, savedP)
             Theme.pChanged()
-            for (const k of ["wordHover", "viewTabs", "pushButtons"]) delete Theme.ts[k]
+            for (const k of ["wordHover", "viewTabs", "pushButtons", "npText", "toggles", "transportButtons"]) delete Theme.ts[k]
             Theme.tsChanged()
             Theme.held = false
         }
@@ -204,6 +206,36 @@ Item {
             if (savedGlyphs === undefined) delete Theme.ts.glyphs
             else Theme.ts.glyphs = savedGlyphs
             Theme.tsChanged()
+        }
+
+        function test_media_overlay_controls_plate_under_npText_plate() {
+            let modePlate = null, ctlPlate = null
+            for (const c of modeToggle.children) if (c.objectName === "modeTogglePlate") modePlate = c
+            for (const c of overlayCtl.children) if (c.objectName === "overlayControlsPlate") ctlPlate = c
+            verify(modePlate !== null && ctlPlate !== null)
+
+            // Plate theme with bare toggles and bare transport glyphs: both plates show
+            Theme.ts.npText = "plate"
+            Theme.ts.toggles = "bracket"
+            Theme.ts.transportButtons = "bare"
+            Theme.tsChanged(); wait(20)
+            verify(modePlate.visible, "mode toggle shows backing plate for bare toggles")
+            verify(ctlPlate.visible, "overlay controls show backing plate for bare transport")
+
+            // Framed toggles/buttons carry their own faces, so plates stay off
+            Theme.ts.toggles = "segment"
+            Theme.ts.transportButtons = "button"
+            Theme.tsChanged(); wait(20)
+            verify(!modePlate.visible, "segment toggle has its own track, no extra plate")
+            verify(!ctlPlate.visible, "framed transport buttons have their own faces, no extra plate")
+
+            // Non-plate themes show neither plate even for bare controls
+            Theme.ts.npText = "plain"
+            Theme.ts.toggles = "bracket"
+            Theme.ts.transportButtons = "bare"
+            Theme.tsChanged(); wait(20)
+            verify(!modePlate.visible, "no mode plate without npText plate")
+            verify(!ctlPlate.visible, "no controls plate without npText plate")
         }
     }
 }

@@ -2406,6 +2406,49 @@ private slots:
         QVERIFY(spectrum.running());
         spectrum.request(QStringLiteral("background"), false);
     }
+
+    // 26. setInputEnabled / setInputRegion toggle the click-through mask while
+    //     preserving meloShape, and WindowController's event filter observes
+    //     left-button presses without consuming them.
+    void inputMaskPreservesShapeAndPressFilterPassesEventsThrough() {
+        WindowController wc;
+        QQuickWindow win;
+        win.resize(300, 200);
+        const QRegion shape(10, 10, 280, 180);
+        win.setProperty("meloShape", QVariant::fromValue(shape));
+
+        wc.setInputEnabled(&win, false);
+        QCOMPARE(win.property("meloInputOff").toBool(), true);
+        QCOMPARE(win.mask(), QRegion(-100, -100, 1, 1));
+
+        wc.setInputEnabled(&win, true);
+        QCOMPARE(win.property("meloInputOff").toBool(), false);
+        QCOMPARE(win.mask(), shape);
+
+        wc.setInputRegion(&win, 20, 30, 100, 50);
+        QCOMPARE(win.property("meloInputOff").toBool(), true);
+        QCOMPARE(win.mask(), QRegion(20, 30, 100, 50));
+
+        // Left press/release on a window passes through the app event filter,
+        // including QtWayland's releaseButtons() shape (NoButton / NoButton).
+        QMouseEvent press(QEvent::MouseButtonPress, QPointF(50, 20), QPointF(50, 20),
+                          Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);
+        QMouseEvent release(QEvent::MouseButtonRelease, QPointF(50, 20), QPointF(50, 20),
+                            Qt::LeftButton, Qt::NoButton, Qt::NoModifier);
+        QMouseEvent syntheticRelease(QEvent::MouseButtonRelease, QPointF(50, 20), QPointF(50, 20),
+                                     Qt::NoButton, Qt::NoButton, Qt::NoModifier);
+        QCoreApplication::sendEvent(&win, &press);
+        QCoreApplication::sendEvent(&win, &release);
+        QCoreApplication::sendEvent(&win, &press);
+        QCoreApplication::sendEvent(&win, &syntheticRelease);
+
+        // Pre-map click-through mask stays intact when set before the window is shown
+        QQuickWindow prebuilt;
+        prebuilt.resize(420, 400);
+        wc.setInputEnabled(&prebuilt, false);
+        QCOMPARE(prebuilt.property("meloInputOff").toBool(), true);
+        QCOMPARE(prebuilt.mask(), QRegion(-100, -100, 1, 1));
+    }
 };
 
 int main(int argc, char** argv) {

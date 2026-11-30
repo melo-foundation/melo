@@ -189,7 +189,14 @@ Window {
         role: "title"
         topLeftRadius: Math.min(win.titleCap, height / 2)
         topRightRadius: Math.min(win.titleCap, height / 2)
-        MouseArea { anchors.fill: parent; onPressed: (m) => { win.titleMoveStarting(m.modifiers); win.startSystemMove() } }
+        MouseArea {
+            anchors.fill: parent
+            onPressed: (m) => {
+                win.titleMoveStarting(m.modifiers)
+                if (typeof WindowCtl !== "undefined") WindowCtl.startSystemMove(win, win)
+                else win.startSystemMove()
+            }
+        }
         HeadingWords {
             anchors.fill: parent
             scopeName: win.themeScope.length ? win.themeScope + ".heading" : ""; label: "Window heading"

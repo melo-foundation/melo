@@ -1,5 +1,6 @@
 #include "WindowShapeItem.h"
 #include "WindowMask.h"
+#include "NextFrame.h"
 #include "../core/ThemeAssets.h"
 
 #include <QBitmap>
@@ -471,7 +472,9 @@ void WindowShapeItem::setInput(bool on) {
     if (!on && isComponentComplete()) {
         if (QQuickWindow* w = window()) {
             w->setProperty("meloShape", QVariant());
-            if (!w->property("meloInputOff").toBool()) w->setMask(meloWindowMask(QRegion()));
+            if (!w->property("meloInputOff").toBool())
+                applyWindowMask(w, meloWindowMask(QRegion()),
+                                QGuiApplication::platformName().contains(QLatin1String("wayland")));
         }
     } else {
         applyMask();
@@ -968,7 +971,9 @@ void WindowShapeItem::applyMask() {
     w->setProperty("meloShape", QVariant::fromValue(r));
     w->setProperty("meloShapeHeld", false);
     // a window made click-through keeps that until it is given input back
-    if (!w->property("meloInputOff").toBool()) w->setMask(meloWindowMask(r));
+    if (!w->property("meloInputOff").toBool())
+        applyWindowMask(w, meloWindowMask(r),
+                        QGuiApplication::platformName().contains(QLatin1String("wayland")));
     ++generation_;
     emit generationChanged();
     emit shapeApplied();

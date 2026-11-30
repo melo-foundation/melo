@@ -1,5 +1,6 @@
 #include "PluginWindowHost.h"
 #include "WindowMask.h"
+#include "NextFrame.h"
 #include "WindowDecl.h"
 #include "WindowShape.h"
 #include "PluginUiHost.h"
@@ -1369,8 +1370,7 @@ void PluginWindowHost::applyMask(Win& w) {
     // applyState() runs for the whole set on every show/hide and every
     // setActive, so most calls here change nothing. QWindow::mask() IS the
     // applied value, so comparing against it needs no bookkeeping of our own.
-    if (w.win->mask() == want) return;
-    w.win->setMask(want);
+    applyWindowMask(w.win, want, QGuiApplication::platformName().contains(QLatin1String("wayland")));
 }
 
 void PluginWindowHost::startPluginWindowDrag(const QString& id) {

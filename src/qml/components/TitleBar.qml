@@ -106,13 +106,15 @@ Rectangle {
                 console.warn(dragArea.stamp() + " [drag] startSystemMove "
                              + Math.round(Date.now() - dragArea.pressedAt) + "ms after the press, active="
                              + (titleBar.win ? titleBar.win.active : "?"))
+            if (typeof WindowCtl !== "undefined") WindowCtl.startSystemMove(titleBar.win, titleBar.win)
+            else if (titleBar.win) titleBar.win.startSystemMove()   // compositor takes the grab first
             titleBar.dragStarted()
-            titleBar.win.startSystemMove()
         }
         onReleased: {
             if (dragArea.moving) titleBar.dragReleased()
             dragArea.moving = false
         }
+        onCanceled: dragArea.moving = false
         onDoubleClicked: {
             if (typeof CommandMap !== "undefined" && CommandMap)
                 CommandMap.invokeGesture("titleBar.doubleClick")

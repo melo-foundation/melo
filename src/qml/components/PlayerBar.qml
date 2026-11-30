@@ -303,10 +303,12 @@ Rectangle {
                                  + Math.round(Date.now() - pressedAt) + "ms after the press, "
                                  + Math.round(Math.abs(m.x - pressPos.x) + Math.abs(m.y - pressPos.y))
                                  + "px, window.active=" + (Window.window ? Window.window.active : "?"))
-                Window.window.startSystemMove()   // compositor takes the grab first
+                if (typeof WindowCtl !== "undefined") WindowCtl.startSystemMove(Window.window, Window.window)
+                else Window.window.startSystemMove()   // compositor takes the grab first
                 bar.dragStarted()
             }
         }
+        onCanceled: moveStarted = false
         onDoubleClicked: (m) => {
             // a left double-click only: a right one is a second menu click
             if (m.button !== Qt.LeftButton) return

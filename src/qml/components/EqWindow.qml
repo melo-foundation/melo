@@ -226,7 +226,10 @@ Window {
         role: "title"
         topLeftRadius: Math.min(win.titleCap, height / 2)
         topRightRadius: Math.min(win.titleCap, height / 2)
-        MouseArea { anchors.fill: parent; onPressed: win.startSystemMove() }
+        MouseArea {
+            anchors.fill: parent
+            onPressed: if (typeof WindowCtl !== "undefined") WindowCtl.startSystemMove(win, win); else win.startSystemMove()
+        }
         HeadingWords {
             anchors.fill: parent
             scopeName: "eq.heading"; label: "Window heading"

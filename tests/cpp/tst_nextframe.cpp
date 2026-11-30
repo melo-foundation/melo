@@ -49,6 +49,42 @@ private slots:
         presentNextFrame(&r.win);
         QVERIFY(QTest::qWaitFor([&] { return r.swaps > before; }, 2000));
     }
+
+    // Wayland input-region changes (setInputEnabled / setInputRegion) commit on
+    // the next frame; an idle window showing a static poster must swap one frame
+    // when its mask changes and none when re-asked for the same mask.
+    void applyWindowMaskSwapsOnlyOnChange() {
+        Rig r;
+        QVERIFY(r.idle());
+        const QRegion off(-100, -100, 1, 1);
+        const QRegion full(0, 0, 32767, 32767);
+
+        int before = r.swaps;
+        QVERIFY(applyWindowMask(&r.win, off, true));
+        QCOMPARE(r.win.mask(), off);
+        QVERIFY(QTest::qWaitFor([&] { return r.swaps > before; }, 2000));
+        QTest::qWait(100);
+
+        // Unchanged mask swaps nothing (preserves resize-silence rule)
+        before = r.swaps;
+        QVERIFY(!applyWindowMask(&r.win, off, true));
+        QTest::qWait(150);
+        QCOMPARE(r.swaps, before);
+
+        // Restoring input swaps one frame to latch wl_surface.set_input_region
+        before = r.swaps;
+        QVERIFY(applyWindowMask(&r.win, full, true));
+        QCOMPARE(r.win.mask(), full);
+        QVERIFY(QTest::qWaitFor([&] { return r.swaps > before; }, 2000));
+        QTest::qWait(100);
+
+        // Non-Wayland (commit=false) updates the mask without scheduling a frame
+        before = r.swaps;
+        QVERIFY(applyWindowMask(&r.win, off, false));
+        QCOMPARE(r.win.mask(), off);
+        QTest::qWait(150);
+        QCOMPARE(r.swaps, before);
+    }
 };
 
 QTEST_MAIN(TestNextFrame)

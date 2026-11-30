@@ -5,6 +5,7 @@
 #include <QProcess>
 #include "PinMode.h"
 #include "WindowMask.h"
+#include "NextFrame.h"
 
 #include <QCoreApplication>
 #include <QDBusConnection>
@@ -131,7 +132,7 @@ void finishAll() {
 std::map<QString, int>& ownIds() { static std::map<QString, int> m; return m; }
 std::multiset<int>& retiringIds() { static std::multiset<int> s; return s; }
 constexpr int kLoadAttempts = 8;
-constexpr int kRetireMs = 2000;   // KWin deletes an unloaded script on a later turn of its loop
+constexpr int kRetireMs = 150;    // KWin deletes an unloaded script on a later turn of its loop
 
 bool idTaken(int id) {
     if (retiringIds().count(id)) return true;
@@ -263,7 +264,7 @@ int loadAndRun(const QString& path, QString& name, QString* error = nullptr) {
         name = as;
         KWinObject(QStringLiteral("/Scripting/Script%1").arg(id), QStringLiteral("org.kde.kwin.Script")).call("run");
     }
-    for (const QString& d : duds) unloadScript(d);
+    for (const QString& d : duds) unloadScriptAsync(d);
     return id;
 }
 
@@ -272,6 +273,7 @@ int loadAndRun(const QString& path, QString& name, QString* error = nullptr) {
 #ifdef MELO_NATIVE_BLUR
 #include "WaylandBlur.h"
 #include <qpa/qplatformnativeinterface.h>
+#include <qpa/qwindowsysteminterface.h>
 #include <wayland-client.h>
 #include "xdg-shell-client-protocol.h"
 #elif defined(HAVE_KWINDOWSYSTEM)
@@ -468,8 +470,9 @@ void WindowController::setInputEnabled(QQuickWindow* win, bool enabled) {
     // window), not the whole rectangle, which a null QRegion is; a region
     // fully off the surface makes every pixel click-through.
     win->setProperty("meloInputOff", !enabled);
-    win->setMask(enabled ? meloWindowMask(win->property("meloShape").value<QRegion>())
-                         : QRegion(-100, -100, 1, 1));
+    const QRegion want = enabled ? meloWindowMask(win->property("meloShape").value<QRegion>())
+                                 : QRegion(-100, -100, 1, 1);
+    applyWindowMask(win, want, isWayland_);
 }
 
 // X11 without KWin takes setMask as the bounding shape, which clips drawing too
@@ -493,7 +496,7 @@ void WindowController::setInputRegion(QQuickWindow* win, int x, int y, int w, in
 #endif
     // a region of the caller's own, which a shape change must not replace
     win->setProperty("meloInputOff", true);
-    win->setMask(QRegion(x, y, w, h));
+    applyWindowMask(win, QRegion(x, y, w, h), isWayland_);
 }
 
 // A rounded-rect region so the blur follows the window's rounded corners
@@ -857,10 +860,13 @@ bool WindowController::watchPopupWindows(bool on, bool hideMain) {
         "  callDBus(\"%1\", \"/melo/geometry\", \"com.melo.Geometry\", \"ReportPopupWindow\",\n"
         "           [w.caption].concat([p.x / k, p.y / k, p.width / k, p.height / k, near].map(Math.round)).join(\",\"));\n"
         "}\n"
+        "const hiddenCaps = [\"melo-mini\", \"melo-queue\", \"melo-vis\", \"melo-video\"];\n"
+        "let lastOpaque = workspace.activeWindow && workspace.activeWindow.opacity >= 0.5 ? workspace.activeWindow : null;\n"
         // melo is the one taskbar entry; a transparent window stays out of Alt+Tab too
-        "function list(w) { w.skipTaskbar = true; w.skipPager = true; w.skipSwitcher = w.opacity < 0.5; }\n"
+        "function list(w) { w.skipTaskbar = true; w.skipPager = true; w.skipSwitcher = w.opacity < 0.5;\n"
+        "  if (w === workspace.activeWindow && w.opacity >= 0.5) lastOpaque = w; }\n"
         "function hook(w) {\n"
-        "  if (w && w.pid === %2 && ([\"melo-mini\", \"melo-queue\", \"melo-vis\", \"melo-video\"].includes(w.caption)\n"
+        "  if (w && w.pid === %2 && (hiddenCaps.includes(w.caption)\n"
         "                            || w.caption.startsWith(\"melo-plugin-\"))) {\n"
         "    list(w);\n"
         "    w.opacityChanged.connect(() => list(w));\n"
@@ -877,12 +883,23 @@ bool WindowController::watchPopupWindows(bool on, bool hideMain) {
         "  }\n"
         "}\n"
         "for (const w of workspace.windowList()) hook(w);\n"
+        // A prebuilt-but-closed window (opacity 0) must not steal focus when it maps:
+        // KWin auto-activates same-PID toplevels on add, so hand activation back to
+        // whichever visible window held it.
+        "function keepOpaqueActive(w) {\n"
+        "  if (w && w.pid === %2 && w.opacity < 0.5 && hiddenCaps.includes(w.caption)) {\n"
+        "    if (lastOpaque && lastOpaque !== w && lastOpaque.opacity >= 0.5) workspace.activeWindow = lastOpaque;\n"
+        "    return;\n"
+        "  }\n"
+        "  if (w && w.opacity >= 0.5) lastOpaque = w;\n"
+        "}\n"
+        "workspace.windowActivated.connect(keepOpaqueActive);\n"
         // The bar and the detached windows map hidden; on X11 a window shows black
         // until melo has drawn it and set its opacity, so they start at 0 and melo
         // reveals them. Only for a new window: this script reloads at startup over
         // windows already shown.
         "workspace.windowAdded.connect((w) => {\n"
-        "  if (w && w.pid === %2 && [\"melo-mini\", \"melo-queue\", \"melo-vis\", \"melo-video\"].includes(w.caption)) w.opacity = 0;\n"
+        "  if (w && w.pid === %2 && hiddenCaps.includes(w.caption)) { w.opacity = 0; if (workspace.activeWindow === w) keepOpaqueActive(w); }\n"
         "  if (w && w.pid === %2 && w.caption === \"melo\" && %4) w.opacity = 0;\n"
         "  hook(w);\n"
         "});\n").arg(geoService_, QString::number(QCoreApplication::applicationPid()),
@@ -955,6 +972,20 @@ void WindowController::keepBufferInStep(QQuickWindow* win) {
     }, Qt::DirectConnection);
 }
 
+void WindowController::recordWaylandPress(QWindow* win) {
+#ifdef MELO_NATIVE_BLUR
+    if (!isWayland_ || !win) return;
+    auto* ni = QGuiApplication::platformNativeInterface();
+    if (!ni) return;
+    const auto serial = quint32(quintptr(ni->nativeResourceForIntegration("serial")));
+    if (!serial) return;
+    lastPressWin_ = win;
+    lastPressSerial_ = serial;
+#else
+    Q_UNUSED(win)
+#endif
+}
+
 void WindowController::startSystemMove(QQuickWindow* win, QQuickWindow* from) {
     if (!win) return;
 #ifdef MELO_X11
@@ -965,6 +996,46 @@ void WindowController::startSystemMove(QQuickWindow* win, QQuickWindow* from) {
                 from->mapFromGlobal(g), g, Qt::LeftButton, Qt::NoButton, Qt::NoModifier));
         }
         return;
+    }
+#endif
+#ifdef MELO_NATIVE_BLUR
+    // Activation between press and a drag threshold overwrites Qt's seat serial
+    // with keyboard.enter; send the press's own serial and flush at once so KWin
+    // starts the move before the pointer moves further ahead.
+    if (isWayland_) {
+        if (auto* ni = QGuiApplication::platformNativeInterface()) {
+            auto* top = static_cast<xdg_toplevel*>(ni->nativeResourceForWindow("xdg_toplevel", win));
+            auto* seat = static_cast<wl_seat*>(ni->nativeResourceForIntegration("wl_seat"));
+            auto* display = static_cast<wl_display*>(ni->nativeResourceForIntegration("wl_display"));
+            if (top && seat) {
+                const QWindow* src = from ? from : win;
+                const quint32 currentSerial = quint32(quintptr(ni->nativeResourceForIntegration("serial")));
+                const quint32 serial = (lastPressSerial_ && lastPressWin_ == src)
+                    ? lastPressSerial_
+                    : currentSerial;
+                clearWaylandPress();
+                // Same window and Qt still holds the press serial: let Qt run its own
+                // move (which calls handleEndDrag() to drop pointer/touch grabs), then flush.
+                if (src == win && serial && serial == currentSerial) {
+                    win->startSystemMove();
+                    if (display) wl_display_flush(display);
+                    return;
+                }
+                if (serial) {
+                    xdg_toplevel_move(top, seat, serial);
+                    if (display) wl_display_flush(display);
+                    // Raw xdg_toplevel_move bypasses QWaylandInputDevice::handleEndDrag():
+                    // release the press in Qt as Pointer::releaseButtons() does, or the
+                    // drag area keeps its grab and the next drag on this window is dead.
+                    const QPointF g = QCursor::pos();
+                    const QPointF l = src ? src->mapFromGlobal(g) : QPointF();
+                    QWindowSystemInterface::handleMouseEvent(
+                        nullptr, l, g, Qt::NoButton, Qt::NoButton,
+                        QEvent::MouseButtonRelease, QGuiApplication::keyboardModifiers());
+                    return;
+                }
+            }
+        }
     }
 #else
     Q_UNUSED(from)
@@ -984,6 +1055,8 @@ void WindowController::startSystemResize(QQuickWindow* win, int edges, QQuickWin
         }
         return;
     }
+#else
+    Q_UNUSED(from)
 #endif
     win->startSystemResize(Qt::Edges(edges));
 }
@@ -1488,7 +1561,7 @@ void WindowController::watchMainGeometry() {
 // after an interactive move.
 bool WindowController::reportMainGeometry() {
     if (!kwinAvailable_ || geoService_.isEmpty()) return false;
-    return runKwinScript(findWindowsPrelude() + QStringLiteral(
+    return runKwinScriptAsync(findWindowsPrelude() + QStringLiteral(
         "if (main) {\n"
         "  const g = main.frameGeometry;\n"
         "  const q = (v) => Math.round(v / k);\n"

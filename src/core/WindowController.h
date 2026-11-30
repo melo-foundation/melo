@@ -9,7 +9,9 @@
 #include "WindowMask.h"
 #include <QEvent>
 #include <QGuiApplication>
+#include <QMouseEvent>
 #include <QObject>
+#include <QPointer>
 #include <QQuickWindow>
 #include <QRegion>
 #ifdef Q_OS_WIN
@@ -521,6 +523,20 @@ protected:
         case QEvent::WindowStateChange: case QEvent::PlatformSurface:
             if (watched && watched->isWindowType()) recheckShownLater();
             break;
+#ifndef Q_OS_WIN
+        case QEvent::MouseButtonPress:
+            if (watched && watched->isWindowType()
+                && static_cast<QMouseEvent*>(event)->button() == Qt::LeftButton)
+                recordWaylandPress(static_cast<QWindow*>(watched));
+            break;
+        case QEvent::MouseButtonRelease:
+            if (watched && watched->isWindowType()) {
+                const auto* me = static_cast<QMouseEvent*>(event);
+                if (me->button() == Qt::LeftButton || me->buttons() == Qt::NoButton)
+                    clearWaylandPress();
+            }
+            break;
+#endif
         default: break;
         }
         return QObject::eventFilter(watched, event);
@@ -589,6 +605,12 @@ private:
     // registered by THIS object, so one instance's geometry cannot reach
     // another's settings (see the ctor).
     QString geoService_;
+    // Press serial captured at left-button press so a move started after a drag
+    // threshold or window activation still hands KWin the press's own serial.
+    QPointer<QWindow> lastPressWin_;
+    quint32 lastPressSerial_ = 0;
+    void recordWaylandPress(QWindow* win);
+    void clearWaylandPress() { lastPressWin_ = nullptr; lastPressSerial_ = 0; }
 #else
     // Win32 backend state (populated in WindowController_win.cpp)
     void* mainHwnd_ = nullptr;   // HWND, kept as void* to avoid <windows.h> in the header

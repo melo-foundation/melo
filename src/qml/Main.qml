@@ -660,6 +660,13 @@ Window {
         else if (builtinMini) miniWin.requestActivate()
         winLog("activate " + (miniPlayer ? "mini" : "main"))
     }
+    // Return focus to a visible window when a mapped detached window closes
+    function activateAfterDetachedClose() {
+        if (videoWin && videoWin.open) videoWin.requestActivate()
+        else if (visWin && visWin.open) visWin.requestActivate()
+        else if (queueWin && queueWin.open) queueWin.requestActivate()
+        else activateShown()
+    }
     onHeldOutChanged: {
         if (heldOut !== "") return
         // a switch reversed during its hold left inputs set for the way it was going
@@ -729,7 +736,7 @@ Window {
     // the queue, visualizer and video windows pass clicks through with the player
     function syncPanelInput() {
         for (const w of [queueWin, visWin, videoWin])
-            if (w && w.visible) WindowCtl.setInputEnabled(w, !clickThrough)
+            if (w && w.open) WindowCtl.setInputEnabled(w, !clickThrough)
     }
     function setInputToBadge(win, badge) {
         const p = badge.mapToItem(null, 0, 0)
@@ -962,8 +969,9 @@ Window {
         handoverLayout = ""
         handoverBacking = ""
         // The incoming blur was enabled during the settle; syncMiniQueue's
-        // applyBlur() below disables the outgoing one, already at opacity 0.
-        // melo, melo-mini and any plugin windows swap in one composite.
+        // applyBlur() disables the outgoing one, and sets main's input before
+        // syncPluginMini() runs the one atomic opacity swap.
+        syncMiniQueue(true)
         syncPluginMini()
         switchingOut = ""   // the hold, if the switch took one, keeps it from here
         // Whichever of melo's own two windows is now the visible one. Plugin
@@ -973,7 +981,6 @@ Window {
         // hold has put it on top; with no hold, now
         if (isWindows && cloakSwap && WindowCtl.heldWindow !== "") activateAfterHold = true
         else activateShown()
-        syncMiniQueue()
         // where the flip left the window now shown: neither move is the user's, so KWin's watcher misses it
         flipReport.restart()
         if (isWindows) {
@@ -1089,6 +1096,18 @@ Window {
     // A window a drag or a click can bring in at once is made ahead: making one takes
     // ~0.3-0.6 s. The attached popup's own, and the other media window's while one is pointed at.
     function prepareWindow(kind) { if (WindowCtl.canPlaceWindows && GridUi.memory !== "low") winOf(kind).whenBuilt(() => {}) }
+    // Dwell before prebuilding the peer media window on hover, so entering a newly
+    // spawned window to drag it never stalls on creating the other window's surface.
+    property string prepareMediaKind: ""
+    Timer {
+        id: prepareMediaTimer
+        interval: 350
+        onTriggered: if (!root.sysDragging && root.prepareMediaKind.length) root.prepareWindow(root.prepareMediaKind)
+    }
+    function schedulePrepareWindow(kind, on) {
+        if (on) { prepareMediaKind = kind; prepareMediaTimer.restart() }
+        else if (prepareMediaKind === kind) { prepareMediaTimer.stop(); prepareMediaKind = "" }
+    }
     onMiniQueueShownChanged: if (miniQueueShown) prepareWindow(popupKind)
     onPopupKindChanged: if (miniQueueShown) prepareWindow(popupKind)
     function setDetached(kind, on) {
@@ -1346,6 +1365,7 @@ Window {
         WindowCtl.setInputEnabled(dest, true)
         WindowCtl.setInputEnabled(from, false)
         from.open = false
+        dest.requestActivate()
     }
     // Off the popup into its window where the popup was, then carried by the
     // pointer that is still down. Detaching and reattaching swap the windows in
@@ -1436,6 +1456,7 @@ Window {
         WindowCtl.setWindowOpacities([{ title: "melo", opacity: 1 }, { title: w.title, opacity: 0 }])
         WindowCtl.holdFrames(w, false)
         updateMainInput()
+        if (WindowCtl.appActive) activateShown()
     }
     function windowFramed(w) {
         if (popupSwap === 1 && swapWin === w) finishDetach(w)
@@ -1543,7 +1564,7 @@ Window {
         interval: 150
         onTriggered: console.warn("[stack] " + Date.now() + " after " + WindowCtl.stackOrder(root, miniWin))
     }
-    function syncMiniQueue() {
+    function syncMiniQueue(skipOpacity) {
         // no popup where melo cannot place windows: toggleQueue expands instead
         const want = WindowCtl.canPlaceWindows && miniPlayer && PlayerState.hasTrack
                      && ((PlayerState.showPanel && !detached.queue)
@@ -1565,7 +1586,7 @@ Window {
             WindowCtl.setMiniQueueGlue(false)
         }
         miniQueueShown = want
-        applyWindowOpacity()   // popup open needs main opaque (it renders there)
+        if (!skipOpacity) applyWindowOpacity()   // popup open needs main opaque (it renders there)
         updateMainInput()
     }
     function updateMainInput() {
@@ -2144,6 +2165,7 @@ Window {
         sourceComponent: DetachedWindow {
             id: qWin
             kind: "queue"
+            clickThrough: root.clickThrough
             releaseClosed: GridUi.memory === "low"
             failShown: root.failHost === kind
             failChoices: root.failBrowsers
@@ -2158,6 +2180,7 @@ Window {
             onReattachRequested: root.reattach(qWin)
             onVisibleChanged: if (visible && root.clickThrough) root.syncPanelInput()
             onResizeStarting: root.beginDetachedResize(qWin)
+            onClosed: root.activateAfterDetachedClose()
             onReleased: root.dropWindow(queueWinLoader)
             onMenuRequested: (x, y) => root.openWindowMenu(qWin, x, y)
         }
@@ -2169,8 +2192,9 @@ Window {
         sourceComponent: DetachedWindow {
             id: vWin
             kind: "vis"
+            clickThrough: root.clickThrough
             releaseClosed: GridUi.memory === "low"
-            onHoveredChanged: if (hovered && PlayerState.videoSupported) root.prepareWindow("video")
+            onHoveredChanged: if (PlayerState.videoSupported) root.schedulePrepareWindow("video", hovered)
             failShown: root.failHost === kind
             failChoices: root.failBrowsers
             failBusy: root.failChecking
@@ -2182,6 +2206,7 @@ Window {
             onReattachRequested: root.reattach(vWin)
             onVisibleChanged: if (visible && root.clickThrough) root.syncPanelInput()
             onResizeStarting: root.beginDetachedResize(vWin)
+            onClosed: root.activateAfterDetachedClose()
             onReleased: root.dropWindow(visWinLoader)
             onMenuRequested: (x, y) => root.openWindowMenu(vWin, x, y)
             readonly property Item slot: visSlot
@@ -2221,9 +2246,10 @@ Window {
         sourceComponent: DetachedWindow {
             id: vdWin
             kind: "video"
+            clickThrough: root.clickThrough
             // kept while a video plays in the main window's Now Playing
             releaseClosed: GridUi.memory === "low" && !root.npVideoShown
-            onHoveredChanged: if (hovered && VisualizerStatus.available) root.prepareWindow("vis")
+            onHoveredChanged: if (VisualizerStatus.available) root.schedulePrepareWindow("vis", hovered)
             failShown: root.failHost === kind
             failChoices: root.failBrowsers
             failBusy: root.failChecking
@@ -2235,6 +2261,7 @@ Window {
             onReattachRequested: root.reattach(vdWin)
             onVisibleChanged: if (visible && root.clickThrough) root.syncPanelInput()
             onResizeStarting: root.beginDetachedResize(vdWin)
+            onClosed: root.activateAfterDetachedClose()
             onReleased: root.dropWindow(videoWinLoader)
             onMenuRequested: (x, y) => root.openWindowMenu(vdWin, x, y)
             readonly property var video: windowVideo
@@ -3461,13 +3488,24 @@ Window {
                                 readonly property string themeScope: "visualizer.settings"
                                 readonly property string themeLabel: "Visualizer settings"
                                 readonly property bool words: Theme.toolButtons === "text"
+                                readonly property bool plated: Theme.npPlates && words
+                                readonly property real padX: plated ? Theme.npPlatePad : 0
+                                readonly property real padY: plated ? Theme.npPlatePad / 2 : 0
                                 anchors.top: parent.top
                                 anchors.right: parent.right
                                 anchors.margins: Theme.gap(10)
-                                width: words ? gearWord.implicitWidth : gearIcon.width
-                                height: words ? gearWord.implicitHeight : gearIcon.height
+                                width: words ? gearWord.implicitWidth + padX * 2 : gearIcon.width
+                                height: words ? gearWord.implicitHeight + padY * 2 : gearIcon.height
                                 opacity: vizHover.hovered || vizConfigPanel.visible ? 1 : 0
                                 Behavior on opacity { enabled: Theme.fades; NumberAnimation { duration: 150 } }
+                                Surface {
+                                    objectName: "visGearPlate"
+                                    readonly property string themeScope: "visualizer.settingsPlate"
+                                    readonly property string themeLabel: "Settings plate"
+                                    anchors.fill: parent
+                                    visible: vizGearBtn.plated
+                                    role: "window"
+                                }
                                 IconButton {
                                     id: gearIcon
                                     visible: !vizGearBtn.words
@@ -3480,6 +3518,8 @@ Window {
                                 TextKey {
                                     id: gearWord
                                     visible: vizGearBtn.words
+                                    x: vizGearBtn.padX
+                                    y: vizGearBtn.padY
                                     word: qsTr("settings")
                                     ink: vizConfigPanel.visible ? "text" : "link"
                                     active: vizConfigPanel.visible
@@ -4148,6 +4188,7 @@ Window {
         interval: 30000   // first: once startup has settled; after a close, 2 s
         running: true
         onTriggered: {
+            if (root.sysDragging || root.resizeFreeze) { interval = 2000; restart(); return }
             if (typeof PreviewStore !== "undefined" && PreviewStore) PreviewStore.release()
             gc()
             if (typeof WindowCtl !== "undefined" && WindowCtl) WindowCtl.trimMemory()

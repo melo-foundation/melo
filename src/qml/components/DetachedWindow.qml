@@ -19,6 +19,7 @@ MeloWindow {
     function whenBuilt(f) {
         if (settled || !mapped) { f(); return }
         _whenBuilt = f
+        if (mapped && !open) WindowCtl.setInputEnabled(dw, false)
         built = true
     }
     property bool open: false
@@ -30,11 +31,15 @@ MeloWindow {
     // that follows hover animates mid-resize
     property bool resizing: false
     property bool hovered: false
-    Binding on hovered { value: hover.hovered; when: !dw.resizing; restoreMode: Binding.RestoreNone }
+    Binding on hovered { value: dw.open && hover.hovered; when: !dw.resizing; restoreMode: Binding.RestoreNone }
     // set by a Ctrl+drag; let go next to the bar, the window asks to go back under it.
     // Every move or resize sets it afresh, so a drag whose end KWin never reported arms no later one
     property bool reattachArmed: false
-    function startMove(ctrl) { reattachArmed = ctrl; startSystemMove() }
+    function startMove(ctrl) {
+        reattachArmed = ctrl
+        if (typeof WindowCtl !== "undefined") WindowCtl.startSystemMove(dw, dw)
+        else startSystemMove()
+    }
     onTitleMoveStarting: (mods) => reattachArmed = (mods & Qt.ControlModifier) !== 0
     onResizeStarting: reattachArmed = false
     // armed by whoever waits on this window's next frame (a swap)
@@ -43,6 +48,8 @@ MeloWindow {
     signal reattachRequested()
     // Low: given back after its close; the owner may delete it
     signal released()
+    // emitted when a mapped window hides while the app is focused, so the shell can return activation
+    signal closed()
     // a right click anywhere in the window, at (x, y) in its coordinates
     signal menuRequested(real x, real y)
 
@@ -56,6 +63,8 @@ MeloWindow {
     width: 420
     height: 400
     hideOnClose: false
+    // Stay non-activating while mapped-but-closed so background prebuilding never steals focus
+    flags: Qt.Window | Qt.FramelessWindowHint | (mapped && !open ? Qt.WindowDoesNotAcceptFocus : 0)
     visible: mapped && built
     onCloseRequested: hide()
     // nothing drawn while closed, under the compositor's opacity 0 as well
@@ -73,21 +82,33 @@ MeloWindow {
         controls = p.controls === "bar" || p.controls === "over" ? p.controls : ""
         keepAbove = p.above === true
     }
-    // made at its first open on Low: its saved place and choices from the start
-    Component.onCompleted: restore()
+    // made at its first open on Low: its saved place and choices from the start.
+    // On KWin, mark click-through before visible ever flips so the first commit
+    // carries an off-surface input region and never catches the pointer.
+    Component.onCompleted: {
+        restore()
+        if (mapped && !open) WindowCtl.setInputEnabled(dw, false)
+    }
     function setControls(c) { controls = c; remember({ controls: c }) }
     // above the other windows, remembered; applied whenever it opens
     property bool keepAbove: false
     function setKeepAbove(on) { keepAbove = on; remember({ above: on }); WindowCtl.setWindowKeepAbove(dw, on) }
 
-    function reveal(on) {
-        WindowCtl.setInputEnabled(dw, on)
-        WindowCtl.setWindowOpacities([{ title: dw.title, opacity: on ? 1 : 0 }])
+    property bool clickThrough: false
+    function reveal(on, wait) {
+        WindowCtl.setInputEnabled(dw, on && !clickThrough)
+        WindowCtl.setWindowOpacities([{ title: dw.title, opacity: on ? 1 : 0 }], wait !== false)
+        if (on && !clickThrough) dw.requestActivate()
     }
     // open where it was left
     function show() {
         if (open) return
-        if (mapped && !settled) { built = true; reopenPending = true; return }
+        if (mapped && !settled) {
+            WindowCtl.setInputEnabled(dw, false)
+            built = true
+            reopenPending = true
+            return
+        }
         open = true
         if (!mapped) {
             // X11 without KWin: Qt places it, at its saved place if that is on a screen
@@ -134,7 +155,7 @@ MeloWindow {
     property bool reopenPending: false
     function reopen() {
         if (settled || !mapped) show()
-        else { built = true; reopenPending = true }
+        else { WindowCtl.setInputEnabled(dw, false); built = true; reopenPending = true }
     }
     // whether it is open, kept with its place; off while melo quits
     property bool recordOpen: false
@@ -162,11 +183,16 @@ MeloWindow {
     }
     function hide() {
         if (!open) return
+        const wasFocused = active || (typeof WindowCtl !== "undefined" && WindowCtl.appActive)
         open = false
         revealHold.stop()
         revealHeld = false
-        if (mapped) reveal(false)
-        else visible = false
+        if (mapped) {
+            reveal(false)
+            if (wasFocused) closed()
+        } else {
+            visible = false
+        }
     }
     // KWin's report after a user move or resize
     function reported(x, y, w, h, nearBar) {
@@ -185,7 +211,7 @@ MeloWindow {
     onFrameSwapped: {
         if (!settled) {
             settled = true
-            if (mapped && !open) reveal(false)
+            if (mapped && !open) reveal(false, false)
             if (reopenPending) { reopenPending = false; show() }
             if (_whenBuilt) { const f = _whenBuilt; _whenBuilt = null; f() }
             return
@@ -223,6 +249,7 @@ MeloWindow {
         enabled: dw.kind !== "queue"
         DragHandler {
             target: null
+            dragThreshold: 4
             acceptedModifiers: Qt.NoModifier
             onActiveChanged: if (active) dw.startMove(false)
         }
@@ -240,6 +267,7 @@ MeloWindow {
         enabled: dw.kind === "queue" && (!dw.titled || dw.listEmpty)
         DragHandler {
             target: null
+            dragThreshold: 4
             acceptedModifiers: Qt.NoModifier
             // never from an item: a press a tab or a button took stays theirs, however far it wanders
             grabPermissions: PointerHandler.CanTakeOverFromHandlersOfDifferentType | PointerHandler.ApprovesTakeOverByAnything
@@ -273,6 +301,7 @@ MeloWindow {
         z: 30
         DragHandler {
             target: null
+            dragThreshold: 4
             acceptedModifiers: Qt.ControlModifier
             grabPermissions: PointerHandler.CanTakeOverFromAnything   // a queue row holds its press
             onActiveChanged: if (active) dw.startMove(true)
