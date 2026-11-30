@@ -28,7 +28,7 @@ Flickable {
         if (!ThemeEdit.role.length) return []
         if (lp.ed.reach.everything)
             return [{ l: "Face", node: "Surface", part: "face" }, { l: "Edge", node: "Line", part: "edge" },
-                    { l: "Ink", node: "Ink", part: "ink" }]
+                    { l: "Text", node: "Ink", part: "ink" }]
         // an edge row only where the surface draws one
         // or where the role takes one its component draws only once it is set
         const s = ThemeEdit.surfaceItem

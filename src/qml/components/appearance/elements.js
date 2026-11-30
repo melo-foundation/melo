@@ -105,7 +105,7 @@ var ELEMENTS = [
         { k: "headerGrid", l: "Ruled grid", kind: "toggle" } ].concat(TYPE_ROWS, MOTION_ROWS) },
 
     { id: "window", label: "Window", parent: "theme",
-      roles: [ { r: "window", l: "Ground" }, { r: "page", l: "Page" }, { r: "border", l: "Border" },
+      roles: [ { r: "window", l: "Background" }, { r: "page", l: "Page" }, { r: "border", l: "Border" },
                { r: "windowBorder", l: "Window border" } ],
       keys: [ { k: "windowBorder", l: "Border", kind: "toggle" },
               { k: "windowBorderWidth", l: "Border width", kind: "slider", from: 1, to: 32, step: 1 },

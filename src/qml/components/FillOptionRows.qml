@@ -40,9 +40,14 @@ Column {
                 }
                 return true
             }
-            // a toggle with too many choices for a strip: a dropdown
-            readonly property bool isMenu: modelData.menu === true && Theme.isList(modelData.toggle)
-            readonly property bool isToggle: Theme.isList(modelData.toggle) && !isMenu
+            // a toggle with too many choices for a strip, or one wider than the room beside its label: a dropdown
+            readonly property bool hasChoices: Theme.isList(modelData.toggle)
+            readonly property bool stripFits: strip.implicitWidth <= width - rows.labelWidth - Theme.gap(8)
+            readonly property bool isMenu: hasChoices && (modelData.menu === true || !stripFits)
+            readonly property bool isToggle: hasChoices && !isMenu
+            // the choices offered, and the one held even if it is not among them
+            readonly property var offeredChoices: !hasChoices ? [] : modelData.toggle.filter((w, i) => !modelData.offered
+                || modelData.offered.indexOf(i) >= 0 || i === Math.round(amount))
             // a palette's colours, a swatch each
             readonly property bool isSwatches: modelData.swatches === true
             readonly property var shownPalette: isSwatches && rows.editor ? Theme.filterColours(rows.editor.sourceMode, rows.editor.stOwn, true, true) : []
@@ -189,18 +194,19 @@ Column {
                     if (!m) return
                     const p = optMenuHead.mapToItem(null, 0, optMenuHead.height + 2)
                     const held = Math.round(optRow.amount)
-                    m.openAt(optMenuHead.Window.window, p.x, p.y, optRow.modelData.toggle.map((w, i) =>
-                        ({ label: w, check: i === held, act: () => optRow.apply(i) })), optMenuHead)
+                    m.openAt(optMenuHead.Window.window, p.x, p.y, optRow.offeredChoices.map((w) => {
+                        const i = optRow.modelData.toggle.indexOf(w)
+                        return { label: w, check: i === held, act: () => optRow.apply(i) } }), optMenuHead)
                 }
             }
             // A toggle: two words, the one held lit
             ChoiceStrip {
+                id: strip
                 visible: optRow.isToggle && !optRow.isEnd
                 anchors.verticalCenter: parent.verticalCenter
                 anchors.right: parent.right
-                // the choices offered, and the one held even if it is not among them
-                model: !optRow.isToggle ? [] : optRow.modelData.toggle.filter((w, i) => !optRow.modelData.offered
-                           || optRow.modelData.offered.indexOf(i) >= 0 || i === Math.round(optRow.amount))
+                // built for any list, shown or not: its width decides between strip and dropdown
+                model: !optRow.hasChoices ? [] : optRow.offeredChoices
                 prefix: "fillToggle_" + optRow.modelData.name + "_"
                 value: optRow.isToggle ? optRow.modelData.toggle[Math.round(optRow.amount)] || "" : ""
                 onPicked: (choice, index) => optRow.apply(optRow.modelData.toggle.indexOf(choice))

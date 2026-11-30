@@ -1,0 +1,3541 @@
+{
+    "bars": {
+        "brutalissimo-bar": {
+            "doc": {
+                "dir": "down",
+                "gap": 0,
+                "height": 58,
+                "items": [
+                    {
+                        "dir": "across",
+                        "gap": 8,
+                        "items": [
+                            {
+                                "corners": 0,
+                                "height": 24,
+                                "type": "thumb",
+                                "width": 40
+                            },
+                            {
+                                "artist": "below",
+                                "lines": 2,
+                                "size": 12,
+                                "type": "title",
+                                "width": "fill"
+                            }
+                        ],
+                        "maxH": 28,
+                        "type": "panel"
+                    },
+                    {
+                        "dir": "across",
+                        "gap": 8,
+                        "items": [
+                            {
+                                "show": "word",
+                                "size": 11,
+                                "type": "prev"
+                            },
+                            {
+                                "show": "word",
+                                "size": 11,
+                                "type": "play"
+                            },
+                            {
+                                "show": "word",
+                                "size": 11,
+                                "type": "next"
+                            },
+                            {
+                                "hideUnder": 420,
+                                "size": 11,
+                                "type": "elapsed"
+                            },
+                            {
+                                "bubble": false,
+                                "corners": 0,
+                                "height": 16,
+                                "hover": 14,
+                                "track": 14,
+                                "type": "scrub",
+                                "width": "fill"
+                            },
+                            {
+                                "hideUnder": 420,
+                                "size": 11,
+                                "type": "total"
+                            },
+                            {
+                                "hideUnder": 440,
+                                "id": "eq",
+                                "show": "word",
+                                "size": 11,
+                                "type": "button"
+                            },
+                            {
+                                "id": "queue",
+                                "show": "word",
+                                "size": 11,
+                                "type": "button"
+                            },
+                            {
+                                "gapBefore": 10,
+                                "hideUnder": 600,
+                                "type": "volume",
+                                "width": 112
+                            },
+                            {
+                                "id": "mini",
+                                "show": "word",
+                                "size": 11,
+                                "type": "button"
+                            }
+                        ],
+                        "maxH": 18,
+                        "type": "panel"
+                    }
+                ],
+                "justify": "centre",
+                "padLeft": 8,
+                "padRight": 8
+            },
+            "name": "Brutalissimo"
+        }
+    },
+    "id": "custom-malachite",
+    "name": "Malachite",
+    "palette": {
+        "accent": {
+            "colour": "#0000ee",
+            "tint": {
+                "c": 1,
+                "h": 0,
+                "id": "accent",
+                "l": 0
+            }
+        },
+        "accentHover": {
+            "colour": "#0000ee",
+            "tint": {
+                "c": 1,
+                "h": 0,
+                "id": "accent",
+                "l": 0
+            }
+        },
+        "accentPress": {
+            "colour": "#0000ee",
+            "tint": {
+                "c": 1,
+                "h": 0,
+                "id": "accent",
+                "l": 0
+            }
+        },
+        "badge": {
+            "colour": "#000000",
+            "tint": {
+                "dc": 0,
+                "hue": 0,
+                "id": "ink",
+                "l": 0
+            }
+        },
+        "badgeInk": {
+            "colour": "#ffffff",
+            "tint": {
+                "dc": 0,
+                "hue": 89.876,
+                "id": "ground",
+                "l": 0
+            }
+        },
+        "border": {
+            "colour": "#767676",
+            "tint": {
+                "dc": 0,
+                "hue": 89.876,
+                "id": "ink",
+                "l": 0.566
+            }
+        },
+        "borderStrong": {
+            "colour": "#000000",
+            "tint": {
+                "dc": 0,
+                "hue": 0,
+                "id": "ink",
+                "l": 0
+            }
+        },
+        "button": {
+            "colour": "#efefef",
+            "tint": {
+                "dc": 0,
+                "hue": 89.876,
+                "id": "ground",
+                "l": -0.048
+            }
+        },
+        "buttonActive": {
+            "colour": "#ffffff",
+            "tint": {
+                "dc": 0,
+                "hue": 89.876,
+                "id": "ground",
+                "l": 0
+            }
+        },
+        "buttonHover": {
+            "colour": "#e3e3e3",
+            "tint": {
+                "dc": 0,
+                "hue": 89.876,
+                "id": "ground",
+                "l": -0.084
+            }
+        },
+        "buttonPress": {
+            "colour": "#d0d0d0",
+            "tint": {
+                "dc": 0,
+                "hue": 89.876,
+                "id": "ground",
+                "l": -0.142
+            }
+        },
+        "card": {
+            "colour": "#ffffff",
+            "tint": {
+                "dc": 0,
+                "hue": 89.876,
+                "id": "ground",
+                "l": 0
+            }
+        },
+        "card::edge": {
+            "colour": "#000000",
+            "tint": {
+                "dc": 0,
+                "hue": 0,
+                "id": "ink",
+                "l": 0
+            }
+        },
+        "cardArt::edge": {
+            "colour": "#000000",
+            "tint": {
+                "dc": 0,
+                "hue": 0,
+                "id": "ink",
+                "l": 0
+            }
+        },
+        "cardHover": {
+            "colour": "#ffffff",
+            "tint": {
+                "dc": 0,
+                "hue": 89.876,
+                "id": "ground",
+                "l": 0
+            }
+        },
+        "cardHover::edge": {
+            "colour": "#0000ee",
+            "tint": {
+                "c": 1,
+                "h": 0,
+                "id": "accent",
+                "l": 0
+            }
+        },
+        "cardSelected": {
+            "colour": "#ffffff",
+            "tint": {
+                "dc": 0,
+                "hue": 89.876,
+                "id": "ground",
+                "l": 0
+            }
+        },
+        "cardSelected::edge": {
+            "colour": "#000000",
+            "tint": {
+                "dc": 0,
+                "hue": 0,
+                "id": "ink",
+                "l": 0
+            }
+        },
+        "checkBox": {
+            "layers": [
+                "#00000000",
+                {
+                    "colour": "#000000",
+                    "params": {
+                        "anchor": 4,
+                        "fit": 2,
+                        "from": "#000000",
+                        "src": "pictures/box.png"
+                    },
+                    "source": "image",
+                    "space": "item",
+                    "tint": {
+                        "dc": 0,
+                        "hue": 0,
+                        "id": "ink",
+                        "l": 0
+                    }
+                }
+            ]
+        },
+        "checkBoxBorder": "#00000000",
+        "checkBoxHover": {
+            "layers": [
+                "#00000000",
+                {
+                    "colour": "#0000ee",
+                    "params": {
+                        "anchor": 4,
+                        "fit": 2,
+                        "from": "#000000",
+                        "src": "pictures/box.png"
+                    },
+                    "source": "image",
+                    "space": "item",
+                    "tint": {
+                        "c": 1,
+                        "h": 0,
+                        "id": "accent",
+                        "l": 0
+                    }
+                }
+            ]
+        },
+        "checkBoxOn": {
+            "layers": [
+                "#00000000",
+                {
+                    "colour": "#000000",
+                    "params": {
+                        "anchor": 4,
+                        "fit": 2,
+                        "from": "#000000",
+                        "src": "pictures/box.png"
+                    },
+                    "source": "image",
+                    "space": "item",
+                    "tint": {
+                        "dc": 0,
+                        "hue": 0,
+                        "id": "ink",
+                        "l": 0
+                    }
+                }
+            ]
+        },
+        "checkBoxOnHover": {
+            "layers": [
+                "#00000000",
+                {
+                    "colour": "#0000ee",
+                    "params": {
+                        "anchor": 4,
+                        "fit": 2,
+                        "from": "#000000",
+                        "src": "pictures/box.png"
+                    },
+                    "source": "image",
+                    "space": "item",
+                    "tint": {
+                        "c": 1,
+                        "h": 0,
+                        "id": "accent",
+                        "l": 0
+                    }
+                }
+            ]
+        },
+        "checkMark": {
+            "colour": "#000000",
+            "tint": {
+                "dc": 0,
+                "hue": 0,
+                "id": "ink",
+                "l": 0
+            }
+        },
+        "chrome": {
+            "colour": "#ffffff",
+            "tint": {
+                "dc": 0,
+                "hue": 89.876,
+                "id": "ground",
+                "l": 0
+            }
+        },
+        "close": {
+            "colour": "#f2f2f2",
+            "tint": {
+                "dc": 0,
+                "hue": 89.876,
+                "id": "ground",
+                "l": -0.039,
+                "layers": false
+            }
+        },
+        "closeFace": {
+            "colour": "#0a0a0a",
+            "tint": {
+                "dc": 0,
+                "hue": 89.876,
+                "id": "title",
+                "l": 0
+            }
+        },
+        "closeFaceHover": {
+            "colour": "#333333",
+            "tint": {
+                "dc": 0,
+                "hue": 89.876,
+                "id": "title",
+                "l": 0.176
+            }
+        },
+        "closeFacePress": {
+            "colour": "#d0d0d0",
+            "tint": {
+                "dc": 0,
+                "hue": 89.876,
+                "id": "ground",
+                "l": -0.142
+            }
+        },
+        "closeHover": "#ff4d4d",
+        "control": {
+            "colour": "#0000ee",
+            "tint": {
+                "c": 1,
+                "h": 0,
+                "id": "accent",
+                "l": 0
+            }
+        },
+        "controlHover": {
+            "colour": "#000000",
+            "tint": {
+                "dc": 0,
+                "hue": 0,
+                "id": "ink",
+                "l": 0
+            }
+        },
+        "controlOff": {
+            "colour": "#767676",
+            "tint": {
+                "dc": 0,
+                "hue": 89.876,
+                "id": "ink",
+                "l": 0.566
+            }
+        },
+        "danger": "#d00000",
+        "dialog": {
+            "colour": "#ffffff",
+            "tint": {
+                "dc": 0,
+                "hue": 89.876,
+                "id": "ground",
+                "l": 0
+            }
+        },
+        "graph": {
+            "colour": "#0000ee",
+            "tint": {
+                "c": 1,
+                "h": 0,
+                "id": "accent",
+                "l": 0
+            }
+        },
+        "highlight": {
+            "colour": "#0000ee",
+            "tint": {
+                "c": 1,
+                "h": 0,
+                "id": "accent",
+                "l": 0
+            }
+        },
+        "hover": "#00000000",
+        "hoverPress": "#00000000",
+        "iconFace": {
+            "colour": "#efefef",
+            "tint": {
+                "dc": 0,
+                "hue": 89.876,
+                "id": "ground",
+                "l": -0.048
+            }
+        },
+        "iconFaceActive": {
+            "colour": "#ffffff",
+            "tint": {
+                "dc": 0,
+                "hue": 89.876,
+                "id": "ground",
+                "l": 0
+            }
+        },
+        "iconFaceActivePress": {
+            "colour": "#d0d0d0",
+            "tint": {
+                "dc": 0,
+                "hue": 89.876,
+                "id": "ground",
+                "l": -0.142
+            }
+        },
+        "iconFaceHover": {
+            "colour": "#e3e3e3",
+            "tint": {
+                "dc": 0,
+                "hue": 89.876,
+                "id": "ground",
+                "l": -0.084
+            }
+        },
+        "iconFacePress": {
+            "colour": "#d0d0d0",
+            "tint": {
+                "dc": 0,
+                "hue": 89.876,
+                "id": "ground",
+                "l": -0.142
+            }
+        },
+        "input": {
+            "colour": "#ffffff",
+            "tint": {
+                "dc": 0,
+                "hue": 89.876,
+                "id": "ground",
+                "l": 0
+            }
+        },
+        "link": {
+            "colour": "#0000ee",
+            "effect": {
+                "kind": "underline"
+            },
+            "tint": {
+                "c": 1,
+                "h": 0,
+                "id": "accent",
+                "l": 0
+            }
+        },
+        "lyricCurrent": {
+            "colour": "#0000ee",
+            "tint": {
+                "c": 1,
+                "h": 0,
+                "id": "accent",
+                "l": 0
+            }
+        },
+        "lyricRest": {
+            "colour": "#555555",
+            "tint": {
+                "dc": 0,
+                "hue": 89.876,
+                "id": "ink",
+                "l": 0.45
+            }
+        },
+        "mark": "#00000000",
+        "markInk": {
+            "colour": "#000000",
+            "tint": {
+                "dc": 0,
+                "hue": 0,
+                "id": "ink",
+                "l": 0
+            }
+        },
+        "menu": {
+            "colour": "#ffffff",
+            "tint": {
+                "dc": 0,
+                "hue": 89.876,
+                "id": "ground",
+                "l": 0
+            }
+        },
+        "menuRule": {
+            "colour": "#000000",
+            "tint": {
+                "dc": 0,
+                "hue": 0,
+                "id": "ink",
+                "l": 0
+            }
+        },
+        "newDot": {
+            "colour": "#0000ee",
+            "tint": {
+                "c": 1,
+                "h": 0,
+                "id": "accent",
+                "l": 0
+            }
+        },
+        "panel": {
+            "colour": "#ffffff",
+            "tint": {
+                "dc": 0,
+                "hue": 89.876,
+                "id": "ground",
+                "l": 0
+            }
+        },
+        "panelHeader": {
+            "colour": "#ffffff",
+            "tint": {
+                "dc": 0,
+                "hue": 89.876,
+                "id": "ground",
+                "l": 0
+            }
+        },
+        "player": {
+            "colour": "#ffffff",
+            "tint": {
+                "dc": 0,
+                "hue": 89.876,
+                "id": "ground",
+                "l": 0
+            }
+        },
+        "primaryFace": {
+            "colour": "#efefef",
+            "tint": {
+                "dc": 0,
+                "hue": 89.876,
+                "id": "ground",
+                "l": -0.048
+            }
+        },
+        "primaryFaceHover": {
+            "colour": "#e3e3e3",
+            "tint": {
+                "dc": 0,
+                "hue": 89.876,
+                "id": "ground",
+                "l": -0.084
+            }
+        },
+        "primaryFacePress": {
+            "colour": "#d0d0d0",
+            "tint": {
+                "dc": 0,
+                "hue": 89.876,
+                "id": "ground",
+                "l": -0.142
+            }
+        },
+        "roundFace": {
+            "colour": "#efefef",
+            "tint": {
+                "dc": 0,
+                "hue": 89.876,
+                "id": "ground",
+                "l": -0.048
+            }
+        },
+        "roundFaceHover": {
+            "colour": "#e3e3e3",
+            "tint": {
+                "dc": 0,
+                "hue": 89.876,
+                "id": "ground",
+                "l": -0.084
+            }
+        },
+        "roundFacePress": {
+            "colour": "#d0d0d0",
+            "tint": {
+                "dc": 0,
+                "hue": 89.876,
+                "id": "ground",
+                "l": -0.142
+            }
+        },
+        "row::edge": {
+            "colour": "#000000",
+            "tint": {
+                "dc": 0,
+                "hue": 0,
+                "id": "ink",
+                "l": 0
+            }
+        },
+        "scrollbar": {
+            "colour": "#a0a0a0",
+            "tint": {
+                "dc": 0,
+                "hue": 89.876,
+                "id": "ink",
+                "l": 0.706
+            }
+        },
+        "scrollbarThumb": {
+            "colour": "#a0a0a0",
+            "tint": {
+                "dc": 0,
+                "hue": 89.876,
+                "id": "ink",
+                "l": 0.706
+            }
+        },
+        "scrollbarTrack": {
+            "colour": "#efefef",
+            "tint": {
+                "dc": 0,
+                "hue": 89.876,
+                "id": "ground",
+                "l": -0.048
+            }
+        },
+        "scrubber": "#00000000",
+        "scrubberTrack": {
+            "layers": [
+                "#00000000",
+                {
+                    "colour": "#000000",
+                    "params": {
+                        "drive": {
+                            "by": "position",
+                            "effect": "cells",
+                            "frames": 3
+                        },
+                        "fit": 5,
+                        "from": "#000000",
+                        "sliceBottom": 0,
+                        "sliceLeft": 7,
+                        "sliceRight": 7,
+                        "sliceTop": 0,
+                        "src": "pictures/seek.png"
+                    },
+                    "source": "image",
+                    "space": "item",
+                    "tint": {
+                        "dc": 0,
+                        "hue": 0,
+                        "id": "ink",
+                        "l": 0
+                    }
+                }
+            ]
+        },
+        "selected": {
+            "colour": "#ffffff",
+            "tint": {
+                "dc": 0,
+                "hue": 89.876,
+                "id": "ground",
+                "l": 0
+            }
+        },
+        "skeleton": {
+            "colour": "#efefef",
+            "tint": {
+                "dc": 0,
+                "hue": 89.876,
+                "id": "ground",
+                "l": -0.048
+            }
+        },
+        "sliderFill": {
+            "colour": "#000000",
+            "tint": {
+                "dc": 0,
+                "hue": 0,
+                "id": "ink",
+                "l": 0
+            }
+        },
+        "sliderKnob": {
+            "colour": "#000000",
+            "tint": {
+                "dc": 0,
+                "hue": 0,
+                "id": "ink",
+                "l": 0
+            }
+        },
+        "sliderTrack": {
+            "layers": [
+                {
+                    "colour": "#ffffff",
+                    "tint": {
+                        "dc": 0,
+                        "hue": 89.876,
+                        "id": "ground",
+                        "l": 0
+                    }
+                },
+                {
+                    "colour": "#000000",
+                    "mask": "edge",
+                    "maskDist": 2,
+                    "tint": {
+                        "dc": 0,
+                        "hue": 0,
+                        "id": "ink",
+                        "l": 0
+                    }
+                }
+            ]
+        },
+        "tabFace": {
+            "colour": "#efefef",
+            "tint": {
+                "dc": 0,
+                "hue": 89.876,
+                "id": "ground",
+                "l": -0.048
+            }
+        },
+        "tabFaceActive": {
+            "colour": "#ffffff",
+            "tint": {
+                "dc": 0,
+                "hue": 89.876,
+                "id": "ground",
+                "l": 0
+            }
+        },
+        "tabFaceActivePress": {
+            "colour": "#d0d0d0",
+            "tint": {
+                "dc": 0,
+                "hue": 89.876,
+                "id": "ground",
+                "l": -0.142
+            }
+        },
+        "tabFaceHover": {
+            "colour": "#e3e3e3",
+            "tint": {
+                "dc": 0,
+                "hue": 89.876,
+                "id": "ground",
+                "l": -0.084
+            }
+        },
+        "tabFacePress": {
+            "colour": "#d0d0d0",
+            "tint": {
+                "dc": 0,
+                "hue": 89.876,
+                "id": "ground",
+                "l": -0.142
+            }
+        },
+        "tabLine": "#00000000",
+        "text": {
+            "colour": "#000000",
+            "tint": {
+                "dc": 0,
+                "hue": 0,
+                "id": "ink",
+                "l": 0
+            }
+        },
+        "textDim": {
+            "colour": "#555555",
+            "tint": {
+                "dc": 0,
+                "hue": 89.876,
+                "id": "ink",
+                "l": 0.45
+            }
+        },
+        "textDimOnSelected": {
+            "colour": "#555555",
+            "tint": {
+                "dc": 0,
+                "hue": 89.876,
+                "id": "ink",
+                "l": 0.45
+            }
+        },
+        "textFaint": {
+            "colour": "#767676",
+            "tint": {
+                "dc": 0,
+                "hue": 89.876,
+                "id": "ink",
+                "l": 0.566
+            }
+        },
+        "textOnAccent": {
+            "colour": "#ffffff",
+            "tint": {
+                "dc": 0,
+                "hue": 89.876,
+                "id": "ground",
+                "l": 0
+            }
+        },
+        "textOnActive": {
+            "colour": "#000000",
+            "tint": {
+                "dc": 0,
+                "hue": 0,
+                "id": "ink",
+                "l": 0
+            }
+        },
+        "textOnButton": {
+            "colour": "#000000",
+            "tint": {
+                "dc": 0,
+                "hue": 0,
+                "id": "ink",
+                "l": 0
+            }
+        },
+        "textOnHover": {
+            "colour": "#000000",
+            "tint": {
+                "dc": 0,
+                "hue": 0,
+                "id": "ink",
+                "l": 0
+            }
+        },
+        "textOnPrimary": {
+            "colour": "#000000",
+            "tint": {
+                "dc": 0,
+                "hue": 0,
+                "id": "ink",
+                "l": 0
+            }
+        },
+        "textOnSelected": {
+            "colour": "#000000",
+            "tint": {
+                "dc": 0,
+                "hue": 0,
+                "id": "ink",
+                "l": 0
+            }
+        },
+        "textOnTitle": {
+            "colour": "#f2f2f2",
+            "tint": {
+                "dc": 0,
+                "hue": 89.876,
+                "id": "ground",
+                "l": -0.039,
+                "layers": false
+            }
+        },
+        "textOverArt": {
+            "colour": "#000000",
+            "effect": {
+                "kind": "off"
+            },
+            "tint": {
+                "dc": 0,
+                "hue": 0,
+                "id": "ink",
+                "l": 0
+            }
+        },
+        "textSoft": {
+            "colour": "#000000",
+            "tint": {
+                "dc": 0,
+                "hue": 0,
+                "id": "ink",
+                "l": 0
+            }
+        },
+        "title": {
+            "colour": "#0a0a0a",
+            "tint": {
+                "dc": 0,
+                "hue": 89.876,
+                "id": "title",
+                "l": 0
+            }
+        },
+        "titleButton": {
+            "colour": "#0a0a0a",
+            "tint": {
+                "dc": 0,
+                "hue": 89.876,
+                "id": "title",
+                "l": 0
+            }
+        },
+        "titleButtonActive": {
+            "colour": "#333333",
+            "tint": {
+                "dc": 0,
+                "hue": 89.876,
+                "id": "title",
+                "l": 0.176
+            }
+        },
+        "titleButtonBorder": {
+            "colour": "#767676",
+            "tint": {
+                "dc": 0,
+                "hue": 89.876,
+                "id": "ink",
+                "l": 0.566
+            }
+        },
+        "titleButtonBorderHover": {
+            "colour": "#f2f2f2",
+            "tint": {
+                "dc": 0,
+                "hue": 89.876,
+                "id": "ground",
+                "l": -0.039
+            }
+        },
+        "titleButtonHover": {
+            "colour": "#333333",
+            "tint": {
+                "dc": 0,
+                "hue": 89.876,
+                "id": "title",
+                "l": 0.176
+            }
+        },
+        "titleButtonPress": {
+            "colour": "#4a4a4a",
+            "tint": {
+                "dc": 0,
+                "hue": 89.876,
+                "id": "title",
+                "l": 0.264
+            }
+        },
+        "titleGlyph": {
+            "colour": "#f2f2f2",
+            "tint": {
+                "dc": 0,
+                "hue": 89.876,
+                "id": "ground",
+                "l": -0.039,
+                "layers": false
+            }
+        },
+        "titleGlyphActive": {
+            "colour": "#f2f2f2",
+            "tint": {
+                "dc": 0,
+                "hue": 89.876,
+                "id": "ground",
+                "l": -0.039,
+                "layers": false
+            }
+        },
+        "titleGlyphHover": {
+            "colour": "#f2f2f2",
+            "tint": {
+                "dc": 0,
+                "hue": 89.876,
+                "id": "ground",
+                "l": -0.039,
+                "layers": false
+            }
+        },
+        "toast": {
+            "colour": "#ffffff",
+            "tint": {
+                "dc": 0,
+                "hue": 89.876,
+                "id": "ground",
+                "l": 0
+            }
+        },
+        "toast::edge": {
+            "colour": "#000000",
+            "tint": {
+                "dc": 0,
+                "hue": 0,
+                "id": "ink",
+                "l": 0
+            }
+        },
+        "toggleKnob": {
+            "colour": "#ffffff",
+            "tint": {
+                "dc": 0,
+                "hue": 89.876,
+                "id": "ground",
+                "l": 0
+            }
+        },
+        "toggleOff": {
+            "colour": "#ffffff",
+            "tint": {
+                "dc": 0,
+                "hue": 89.876,
+                "id": "ground",
+                "l": 0
+            }
+        },
+        "toggleOn": {
+            "colour": "#0000ee",
+            "tint": {
+                "c": 1,
+                "h": 0,
+                "id": "accent",
+                "l": 0
+            }
+        },
+        "tooltip": {
+            "colour": "#000000",
+            "tint": {
+                "dc": 0,
+                "hue": 0,
+                "id": "ink",
+                "l": 0
+            }
+        },
+        "volumeFill": "#00000000",
+        "volumeKnob": "#00000000",
+        "volumeTrack": {
+            "layers": [
+                "#00000000",
+                {
+                    "colour": "#000000",
+                    "params": {
+                        "drive": {
+                            "by": "volume",
+                            "effect": "cells",
+                            "frames": 3
+                        },
+                        "fit": 5,
+                        "from": "#000000",
+                        "sliceBottom": 0,
+                        "sliceLeft": 35,
+                        "sliceRight": 7,
+                        "sliceTop": 0,
+                        "src": "pictures/volume.png"
+                    },
+                    "source": "image",
+                    "space": "item",
+                    "tint": {
+                        "dc": 0,
+                        "hue": 0,
+                        "id": "ink",
+                        "l": 0
+                    }
+                }
+            ]
+        },
+        "window": {
+            "colour": "#ffffff",
+            "tint": {
+                "dc": 0,
+                "hue": 89.876,
+                "id": "ground",
+                "l": 0
+            }
+        },
+        "windowBorder": {
+            "colour": "#000000",
+            "tint": {
+                "dc": 0,
+                "hue": 0,
+                "id": "ink",
+                "l": 0
+            }
+        }
+    },
+    "presets": {
+        "colours": [
+            {
+                "advanced": [
+                    {
+                        "set": {
+                            "/palette/closeHover": "#ff4d4d",
+                            "/palette/danger": "#ff4d4d",
+                            "/scopes/title.close/closeHover": "#ff4d4d"
+                        }
+                    }
+                ],
+                "id": "malachite-2525",
+                "mode": "dark",
+                "name": "Malachite",
+                "refs": {
+                    "/palette/accent": {
+                        "c": 1,
+                        "h": 0,
+                        "id": "accent",
+                        "l": 0
+                    },
+                    "/palette/accentHover": {
+                        "c": 1,
+                        "h": 0,
+                        "id": "accent",
+                        "l": 0
+                    },
+                    "/palette/accentPress": {
+                        "c": 1,
+                        "h": 0,
+                        "id": "accent",
+                        "l": 0
+                    },
+                    "/palette/badge": {
+                        "dc": 0,
+                        "hue": 89.876,
+                        "id": "ink",
+                        "l": 0
+                    },
+                    "/palette/badgeInk": {
+                        "dc": 0,
+                        "hue": 0,
+                        "id": "ground",
+                        "l": 0
+                    },
+                    "/palette/border": {
+                        "dc": 0,
+                        "hue": 89.876,
+                        "id": "ink",
+                        "l": -0.33
+                    },
+                    "/palette/borderStrong": {
+                        "dc": 0,
+                        "hue": 89.876,
+                        "id": "ink",
+                        "l": 0
+                    },
+                    "/palette/button": {
+                        "dc": 0,
+                        "hue": 0,
+                        "id": "ground",
+                        "l": 0
+                    },
+                    "/palette/buttonActive": {
+                        "dc": 0,
+                        "hue": 0,
+                        "id": "ground",
+                        "l": 0
+                    },
+                    "/palette/buttonHover": {
+                        "dc": 0,
+                        "hue": 0,
+                        "id": "ground",
+                        "l": 0
+                    },
+                    "/palette/buttonPress": {
+                        "dc": 0,
+                        "hue": 89.876,
+                        "id": "ground",
+                        "l": 0.067
+                    },
+                    "/palette/card": {
+                        "dc": 0,
+                        "hue": 0,
+                        "id": "ground",
+                        "l": 0
+                    },
+                    "/palette/card::edge": {
+                        "dc": 0,
+                        "hue": 89.876,
+                        "id": "ink",
+                        "l": 0
+                    },
+                    "/palette/cardArt::edge": {
+                        "dc": 0,
+                        "hue": 89.876,
+                        "id": "ink",
+                        "l": 0
+                    },
+                    "/palette/cardHover": {
+                        "dc": 0,
+                        "hue": 0,
+                        "id": "ground",
+                        "l": 0
+                    },
+                    "/palette/cardHover::edge": {
+                        "c": 1,
+                        "h": 0,
+                        "id": "accent",
+                        "l": 0
+                    },
+                    "/palette/cardSelected": {
+                        "dc": 0,
+                        "hue": 0,
+                        "id": "ground",
+                        "l": 0
+                    },
+                    "/palette/cardSelected::edge": {
+                        "dc": 0,
+                        "hue": 89.876,
+                        "id": "ink",
+                        "l": 0
+                    },
+                    "/palette/checkBox/layers/1": {
+                        "dc": 0,
+                        "hue": 89.876,
+                        "id": "ink",
+                        "l": 0
+                    },
+                    "/palette/checkBoxHover/layers/1": {
+                        "c": 1,
+                        "h": 0,
+                        "id": "accent",
+                        "l": 0
+                    },
+                    "/palette/checkBoxOn/layers/1": {
+                        "dc": 0,
+                        "hue": 89.876,
+                        "id": "ink",
+                        "l": 0
+                    },
+                    "/palette/checkBoxOnHover/layers/1": {
+                        "c": 1,
+                        "h": 0,
+                        "id": "accent",
+                        "l": 0
+                    },
+                    "/palette/checkMark": {
+                        "dc": 0,
+                        "hue": 89.876,
+                        "id": "ink",
+                        "l": 0
+                    },
+                    "/palette/chrome": {
+                        "dc": 0,
+                        "hue": 0,
+                        "id": "ground",
+                        "l": 0
+                    },
+                    "/palette/close": {
+                        "dc": 0,
+                        "hue": 89.876,
+                        "id": "ground",
+                        "l": 0.946,
+                        "layers": false
+                    },
+                    "/palette/closeFace": {
+                        "dc": 0,
+                        "hue": 89.876,
+                        "id": "title",
+                        "l": 0
+                    },
+                    "/palette/closeFaceHover": {
+                        "dc": 0,
+                        "hue": 89.876,
+                        "id": "title",
+                        "l": 0.174
+                    },
+                    "/palette/control": {
+                        "c": 1,
+                        "h": 0,
+                        "id": "accent",
+                        "l": 0
+                    },
+                    "/palette/controlHover": {
+                        "dc": 0,
+                        "hue": 89.876,
+                        "id": "ink",
+                        "l": 0
+                    },
+                    "/palette/controlOff": {
+                        "dc": 0,
+                        "hue": 89.876,
+                        "id": "ink",
+                        "l": -0.33
+                    },
+                    "/palette/dialog": {
+                        "dc": 0,
+                        "hue": 0,
+                        "id": "ground",
+                        "l": 0
+                    },
+                    "/palette/graph": {
+                        "c": 1,
+                        "h": 0,
+                        "id": "accent",
+                        "l": 0
+                    },
+                    "/palette/highlight": {
+                        "c": 1,
+                        "h": 0,
+                        "id": "accent",
+                        "l": 0
+                    },
+                    "/palette/iconFace": {
+                        "dc": 0,
+                        "hue": 0,
+                        "id": "ground",
+                        "l": 0
+                    },
+                    "/palette/iconFaceActive": {
+                        "dc": 0,
+                        "hue": 0,
+                        "id": "ground",
+                        "l": 0
+                    },
+                    "/palette/iconFaceActivePress": {
+                        "dc": 0,
+                        "hue": 89.876,
+                        "id": "ground",
+                        "l": 0.067
+                    },
+                    "/palette/iconFaceHover": {
+                        "dc": 0,
+                        "hue": 0,
+                        "id": "ground",
+                        "l": 0
+                    },
+                    "/palette/iconFacePress": {
+                        "dc": 0,
+                        "hue": 89.876,
+                        "id": "ground",
+                        "l": 0.067
+                    },
+                    "/palette/input": {
+                        "dc": 0,
+                        "hue": 0,
+                        "id": "ground",
+                        "l": 0
+                    },
+                    "/palette/link": {
+                        "c": 1,
+                        "h": 0,
+                        "id": "accent",
+                        "l": 0
+                    },
+                    "/palette/lyricCurrent": {
+                        "c": 1,
+                        "h": 0,
+                        "id": "accent",
+                        "l": 0
+                    },
+                    "/palette/lyricRest": {
+                        "dc": 0,
+                        "hue": 89.876,
+                        "id": "ink",
+                        "l": -0.237
+                    },
+                    "/palette/markInk": {
+                        "dc": 0,
+                        "hue": 89.876,
+                        "id": "ink",
+                        "l": 0
+                    },
+                    "/palette/menu": {
+                        "dc": 0,
+                        "hue": 0,
+                        "id": "ground",
+                        "l": 0
+                    },
+                    "/palette/menuRule": {
+                        "dc": 0,
+                        "hue": 89.876,
+                        "id": "ink",
+                        "l": 0
+                    },
+                    "/palette/newDot": {
+                        "c": 1,
+                        "h": 0,
+                        "id": "accent",
+                        "l": 0
+                    },
+                    "/palette/panel": {
+                        "dc": 0,
+                        "hue": 0,
+                        "id": "ground",
+                        "l": 0
+                    },
+                    "/palette/panelHeader": {
+                        "dc": 0,
+                        "hue": 0,
+                        "id": "ground",
+                        "l": 0
+                    },
+                    "/palette/player": {
+                        "dc": 0,
+                        "hue": 0,
+                        "id": "ground",
+                        "l": 0
+                    },
+                    "/palette/primaryFace": {
+                        "dc": 0,
+                        "hue": 0,
+                        "id": "ground",
+                        "l": 0
+                    },
+                    "/palette/primaryFaceHover": {
+                        "dc": 0,
+                        "hue": 0,
+                        "id": "ground",
+                        "l": 0
+                    },
+                    "/palette/primaryFacePress": {
+                        "dc": 0,
+                        "hue": 89.876,
+                        "id": "ground",
+                        "l": 0.067
+                    },
+                    "/palette/roundFace": {
+                        "dc": 0,
+                        "hue": 0,
+                        "id": "ground",
+                        "l": 0
+                    },
+                    "/palette/roundFaceHover": {
+                        "dc": 0,
+                        "hue": 0,
+                        "id": "ground",
+                        "l": 0
+                    },
+                    "/palette/roundFacePress": {
+                        "dc": 0,
+                        "hue": 89.876,
+                        "id": "ground",
+                        "l": 0.067
+                    },
+                    "/palette/row::edge": {
+                        "dc": 0,
+                        "hue": 89.876,
+                        "id": "ink",
+                        "l": 0
+                    },
+                    "/palette/scrollbar": {
+                        "dc": 0,
+                        "hue": 89.876,
+                        "id": "ink",
+                        "l": -0.407
+                    },
+                    "/palette/scrollbarThumb": {
+                        "dc": 0,
+                        "hue": 89.876,
+                        "id": "ink",
+                        "l": -0.407
+                    },
+                    "/palette/scrollbarTrack": {
+                        "dc": 0,
+                        "hue": 0,
+                        "id": "ground",
+                        "l": 0
+                    },
+                    "/palette/scrubberTrack/layers/1": {
+                        "dc": 0,
+                        "hue": 89.876,
+                        "id": "ink",
+                        "l": 0
+                    },
+                    "/palette/selected": {
+                        "dc": 0,
+                        "hue": 0,
+                        "id": "ground",
+                        "l": 0
+                    },
+                    "/palette/skeleton": {
+                        "dc": 0,
+                        "hue": 0,
+                        "id": "ground",
+                        "l": 0
+                    },
+                    "/palette/sliderFill": {
+                        "dc": 0,
+                        "hue": 89.876,
+                        "id": "ink",
+                        "l": 0
+                    },
+                    "/palette/sliderKnob": {
+                        "dc": 0,
+                        "hue": 89.876,
+                        "id": "ink",
+                        "l": 0
+                    },
+                    "/palette/sliderTrack/layers/0": {
+                        "dc": 0,
+                        "hue": 0,
+                        "id": "ground",
+                        "l": 0
+                    },
+                    "/palette/sliderTrack/layers/1": {
+                        "dc": 0,
+                        "hue": 89.876,
+                        "id": "ink",
+                        "l": 0
+                    },
+                    "/palette/tabFace": {
+                        "dc": 0,
+                        "hue": 0,
+                        "id": "ground",
+                        "l": 0
+                    },
+                    "/palette/tabFaceActive": {
+                        "dc": 0,
+                        "hue": 0,
+                        "id": "ground",
+                        "l": 0
+                    },
+                    "/palette/tabFaceActivePress": {
+                        "dc": 0,
+                        "hue": 89.876,
+                        "id": "ground",
+                        "l": 0.067
+                    },
+                    "/palette/tabFaceHover": {
+                        "dc": 0,
+                        "hue": 0,
+                        "id": "ground",
+                        "l": 0
+                    },
+                    "/palette/tabFacePress": {
+                        "dc": 0,
+                        "hue": 89.876,
+                        "id": "ground",
+                        "l": 0.067
+                    },
+                    "/palette/text": {
+                        "dc": 0,
+                        "hue": 89.876,
+                        "id": "ink",
+                        "l": 0
+                    },
+                    "/palette/textDim": {
+                        "dc": 0,
+                        "hue": 89.876,
+                        "id": "ink",
+                        "l": -0.237
+                    },
+                    "/palette/textDimOnSelected": {
+                        "dc": 0,
+                        "hue": 89.876,
+                        "id": "ink",
+                        "l": -0.237
+                    },
+                    "/palette/textFaint": {
+                        "dc": 0,
+                        "hue": 89.876,
+                        "id": "ink",
+                        "l": -0.33
+                    },
+                    "/palette/textOnAccent": {
+                        "dc": 0,
+                        "hue": 0,
+                        "id": "ground",
+                        "l": 0
+                    },
+                    "/palette/textOnActive": {
+                        "dc": 0,
+                        "hue": 89.876,
+                        "id": "ink",
+                        "l": 0
+                    },
+                    "/palette/textOnButton": {
+                        "dc": 0,
+                        "hue": 89.876,
+                        "id": "ink",
+                        "l": 0
+                    },
+                    "/palette/textOnHover": {
+                        "dc": 0,
+                        "hue": 89.876,
+                        "id": "ink",
+                        "l": 0
+                    },
+                    "/palette/textOnPrimary": {
+                        "dc": 0,
+                        "hue": 89.876,
+                        "id": "ink",
+                        "l": 0
+                    },
+                    "/palette/textOnSelected": {
+                        "dc": 0,
+                        "hue": 89.876,
+                        "id": "ink",
+                        "l": 0
+                    },
+                    "/palette/textOnTitle": {
+                        "dc": 0,
+                        "hue": 89.876,
+                        "id": "ground",
+                        "l": 0.946,
+                        "layers": false
+                    },
+                    "/palette/textOverArt": {
+                        "dc": 0,
+                        "hue": 89.876,
+                        "id": "ink",
+                        "l": 0
+                    },
+                    "/palette/textSoft": {
+                        "dc": 0,
+                        "hue": 89.876,
+                        "id": "ink",
+                        "l": 0
+                    },
+                    "/palette/title": {
+                        "dc": 0,
+                        "hue": 89.876,
+                        "id": "title",
+                        "l": 0
+                    },
+                    "/palette/titleButton": {
+                        "dc": 0,
+                        "hue": 89.876,
+                        "id": "title",
+                        "l": 0
+                    },
+                    "/palette/titleButtonActive": {
+                        "dc": 0,
+                        "hue": 89.876,
+                        "id": "title",
+                        "l": 0.174
+                    },
+                    "/palette/titleButtonBorder": {
+                        "dc": 0,
+                        "hue": 89.876,
+                        "id": "ink",
+                        "l": -0.33
+                    },
+                    "/palette/titleButtonBorderHover": {
+                        "dc": 0,
+                        "hue": 89.876,
+                        "id": "ground",
+                        "l": 0.946
+                    },
+                    "/palette/titleButtonHover": {
+                        "dc": 0,
+                        "hue": 89.876,
+                        "id": "title",
+                        "l": 0.174
+                    },
+                    "/palette/titleButtonPress": {
+                        "dc": 0,
+                        "hue": 89.876,
+                        "id": "title",
+                        "l": 0.261
+                    },
+                    "/palette/titleGlyph": {
+                        "dc": 0,
+                        "hue": 89.876,
+                        "id": "ground",
+                        "l": 0.946,
+                        "layers": false
+                    },
+                    "/palette/titleGlyphActive": {
+                        "dc": 0,
+                        "hue": 89.876,
+                        "id": "ground",
+                        "l": 0.946,
+                        "layers": false
+                    },
+                    "/palette/titleGlyphHover": {
+                        "dc": 0,
+                        "hue": 89.876,
+                        "id": "ground",
+                        "l": 0.946,
+                        "layers": false
+                    },
+                    "/palette/toast": {
+                        "dc": 0,
+                        "hue": 0,
+                        "id": "ground",
+                        "l": 0
+                    },
+                    "/palette/toast::edge": {
+                        "dc": 0,
+                        "hue": 89.876,
+                        "id": "ink",
+                        "l": 0
+                    },
+                    "/palette/toggleKnob": {
+                        "dc": 0,
+                        "hue": 0,
+                        "id": "ground",
+                        "l": 0
+                    },
+                    "/palette/toggleOff": {
+                        "dc": 0,
+                        "hue": 0,
+                        "id": "ground",
+                        "l": 0
+                    },
+                    "/palette/toggleOn": {
+                        "c": 1,
+                        "h": 0,
+                        "id": "accent",
+                        "l": 0
+                    },
+                    "/palette/tooltip": {
+                        "dc": 0,
+                        "hue": 89.876,
+                        "id": "ink",
+                        "l": 0
+                    },
+                    "/palette/volumeTrack/layers/1": {
+                        "dc": 0,
+                        "hue": 89.876,
+                        "id": "ink",
+                        "l": 0
+                    },
+                    "/palette/window": {
+                        "dc": 0,
+                        "hue": 0,
+                        "id": "ground",
+                        "l": 0
+                    },
+                    "/palette/windowBorder": {
+                        "dc": 0,
+                        "hue": 89.876,
+                        "id": "ink",
+                        "l": 0
+                    },
+                    "/scopes/bar.title/text": {
+                        "c": 1,
+                        "h": 0,
+                        "id": "accent",
+                        "l": 0
+                    },
+                    "/scopes/card/text": {
+                        "c": 1,
+                        "h": 0,
+                        "id": "accent",
+                        "l": 0
+                    },
+                    "/scopes/card/textDimOnSelected": {
+                        "dc": 0,
+                        "hue": 89.876,
+                        "id": "ink",
+                        "l": -0.237
+                    },
+                    "/scopes/card/textOnSelected": {
+                        "dc": 0,
+                        "hue": 89.876,
+                        "id": "ink",
+                        "l": 0
+                    },
+                    "/scopes/channel.layout/highlight": {
+                        "dc": 0,
+                        "hue": 89.876,
+                        "id": "ink",
+                        "l": 0
+                    },
+                    "/scopes/channel.layout/textDim": {
+                        "c": 1,
+                        "h": 0,
+                        "id": "accent",
+                        "l": 0
+                    },
+                    "/scopes/channel.layout/textSoft": {
+                        "c": 1,
+                        "h": 0,
+                        "id": "accent",
+                        "l": 0
+                    },
+                    "/scopes/home.chipTrack/textDim": {
+                        "dc": 0,
+                        "hue": 89.876,
+                        "id": "ink",
+                        "l": 0
+                    },
+                    "/scopes/home.chips/textDim": {
+                        "c": 1,
+                        "h": 0,
+                        "id": "accent",
+                        "l": 0
+                    },
+                    "/scopes/home.chips/textSoft": {
+                        "c": 1,
+                        "h": 0,
+                        "id": "accent",
+                        "l": 0
+                    },
+                    "/scopes/home.layout/highlight": {
+                        "dc": 0,
+                        "hue": 89.876,
+                        "id": "ink",
+                        "l": 0
+                    },
+                    "/scopes/home.layout/textDim": {
+                        "c": 1,
+                        "h": 0,
+                        "id": "accent",
+                        "l": 0
+                    },
+                    "/scopes/home.layout/textSoft": {
+                        "c": 1,
+                        "h": 0,
+                        "id": "accent",
+                        "l": 0
+                    },
+                    "/scopes/home.refresh/textDim": {
+                        "c": 1,
+                        "h": 0,
+                        "id": "accent",
+                        "l": 0
+                    },
+                    "/scopes/home.refresh/textSoft": {
+                        "c": 1,
+                        "h": 0,
+                        "id": "accent",
+                        "l": 0
+                    },
+                    "/scopes/library.layout/highlight": {
+                        "dc": 0,
+                        "hue": 89.876,
+                        "id": "ink",
+                        "l": 0
+                    },
+                    "/scopes/library.layout/textDim": {
+                        "c": 1,
+                        "h": 0,
+                        "id": "accent",
+                        "l": 0
+                    },
+                    "/scopes/library.layout/textSoft": {
+                        "c": 1,
+                        "h": 0,
+                        "id": "accent",
+                        "l": 0
+                    },
+                    "/scopes/library.sort/textDim": {
+                        "c": 1,
+                        "h": 0,
+                        "id": "accent",
+                        "l": 0
+                    },
+                    "/scopes/library.sort/textSoft": {
+                        "c": 1,
+                        "h": 0,
+                        "id": "accent",
+                        "l": 0
+                    },
+                    "/scopes/np.tabs/textDim": {
+                        "c": 1,
+                        "h": 0,
+                        "id": "accent",
+                        "l": 0
+                    },
+                    "/scopes/np.tabs/textSoft": {
+                        "c": 1,
+                        "h": 0,
+                        "id": "accent",
+                        "l": 0
+                    },
+                    "/scopes/player/control": {
+                        "c": 1,
+                        "h": 0,
+                        "id": "accent",
+                        "l": 0
+                    },
+                    "/scopes/player/controlHover": {
+                        "c": 1,
+                        "h": 0,
+                        "id": "accent",
+                        "l": 0
+                    },
+                    "/scopes/playlist.layout/highlight": {
+                        "dc": 0,
+                        "hue": 89.876,
+                        "id": "ink",
+                        "l": 0
+                    },
+                    "/scopes/playlist.layout/textDim": {
+                        "c": 1,
+                        "h": 0,
+                        "id": "accent",
+                        "l": 0
+                    },
+                    "/scopes/playlist.layout/textSoft": {
+                        "c": 1,
+                        "h": 0,
+                        "id": "accent",
+                        "l": 0
+                    },
+                    "/scopes/queue.clear/textDim": {
+                        "c": 1,
+                        "h": 0,
+                        "id": "accent",
+                        "l": 0
+                    },
+                    "/scopes/queue.clear/textSoft": {
+                        "c": 1,
+                        "h": 0,
+                        "id": "accent",
+                        "l": 0
+                    },
+                    "/scopes/queue.shuffle/textDim": {
+                        "c": 1,
+                        "h": 0,
+                        "id": "accent",
+                        "l": 0
+                    },
+                    "/scopes/queue.shuffle/textSoft": {
+                        "c": 1,
+                        "h": 0,
+                        "id": "accent",
+                        "l": 0
+                    },
+                    "/scopes/queue.suggestions.chips/textDim": {
+                        "c": 1,
+                        "h": 0,
+                        "id": "accent",
+                        "l": 0
+                    },
+                    "/scopes/queue.suggestions.chips/textSoft": {
+                        "c": 1,
+                        "h": 0,
+                        "id": "accent",
+                        "l": 0
+                    },
+                    "/scopes/queue.tabs/textDim": {
+                        "c": 1,
+                        "h": 0,
+                        "id": "accent",
+                        "l": 0
+                    },
+                    "/scopes/queue.tabs/textSoft": {
+                        "c": 1,
+                        "h": 0,
+                        "id": "accent",
+                        "l": 0
+                    },
+                    "/scopes/search.filters/highlight": {
+                        "dc": 0,
+                        "hue": 89.876,
+                        "id": "ink",
+                        "l": 0
+                    },
+                    "/scopes/search.filters/textDim": {
+                        "c": 1,
+                        "h": 0,
+                        "id": "accent",
+                        "l": 0
+                    },
+                    "/scopes/search.filters/textSoft": {
+                        "c": 1,
+                        "h": 0,
+                        "id": "accent",
+                        "l": 0
+                    },
+                    "/scopes/search.layout/highlight": {
+                        "dc": 0,
+                        "hue": 89.876,
+                        "id": "ink",
+                        "l": 0
+                    },
+                    "/scopes/search.layout/textDim": {
+                        "c": 1,
+                        "h": 0,
+                        "id": "accent",
+                        "l": 0
+                    },
+                    "/scopes/search.layout/textSoft": {
+                        "c": 1,
+                        "h": 0,
+                        "id": "accent",
+                        "l": 0
+                    },
+                    "/scopes/settings.tabs/textDim": {
+                        "c": 1,
+                        "h": 0,
+                        "id": "accent",
+                        "l": 0
+                    },
+                    "/scopes/settings.tabs/textSoft": {
+                        "c": 1,
+                        "h": 0,
+                        "id": "accent",
+                        "l": 0
+                    },
+                    "/scopes/subs.layout/highlight": {
+                        "dc": 0,
+                        "hue": 89.876,
+                        "id": "ink",
+                        "l": 0
+                    },
+                    "/scopes/subs.layout/textDim": {
+                        "c": 1,
+                        "h": 0,
+                        "id": "accent",
+                        "l": 0
+                    },
+                    "/scopes/subs.layout/textSoft": {
+                        "c": 1,
+                        "h": 0,
+                        "id": "accent",
+                        "l": 0
+                    },
+                    "/scopes/subs.refresh/textDim": {
+                        "c": 1,
+                        "h": 0,
+                        "id": "accent",
+                        "l": 0
+                    },
+                    "/scopes/subs.refresh/textSoft": {
+                        "c": 1,
+                        "h": 0,
+                        "id": "accent",
+                        "l": 0
+                    },
+                    "/scopes/tabs.track/textDim": {
+                        "dc": 0,
+                        "hue": 89.876,
+                        "id": "ink",
+                        "l": 0
+                    },
+                    "/scopes/tabs/textDim": {
+                        "c": 1,
+                        "h": 0,
+                        "id": "accent",
+                        "l": 0
+                    },
+                    "/scopes/tabs/textSoft": {
+                        "c": 1,
+                        "h": 0,
+                        "id": "accent",
+                        "l": 0
+                    },
+                    "/scopes/title.pin/highlight": {
+                        "dc": 0,
+                        "hue": 89.876,
+                        "id": "ground",
+                        "l": 0.946,
+                        "layers": false
+                    },
+                    "/scopes/title.search/highlight": {
+                        "dc": 0,
+                        "hue": 89.876,
+                        "id": "ground",
+                        "l": 0.946,
+                        "layers": false
+                    },
+                    "/scopes/title.settings/highlight": {
+                        "dc": 0,
+                        "hue": 89.876,
+                        "id": "ground",
+                        "l": 0.946,
+                        "layers": false
+                    },
+                    "/scopes/toast/text": {
+                        "dc": 0,
+                        "hue": 89.876,
+                        "id": "ink",
+                        "l": 0
+                    },
+                    "/scopes/tooltip/text": {
+                        "dc": 0,
+                        "hue": 0,
+                        "id": "ground",
+                        "l": 0
+                    }
+                },
+                "tints": {
+                    "accent": {
+                        "colour": "#3ec196",
+                        "layers": [
+                            {
+                                "params": {
+                                    "angle": 0,
+                                    "colours": [
+                                        "#5fe3a8"
+                                    ],
+                                    "scale": 0.1,
+                                    "speed": 0
+                                },
+                                "source": "agate"
+                            }
+                        ]
+                    },
+                    "ground": {
+                        "colour": "#000000",
+                        "layers": [
+                            {
+                                "colour": "#000000",
+                                "opacity": 0.48,
+                                "params": {
+                                    "angle": 0,
+                                    "colours": [
+                                        "#0a2a2f"
+                                    ],
+                                    "scale": 5.45,
+                                    "speed": 0.06
+                                },
+                                "source": "comic"
+                            },
+                            {
+                                "colour": "#3e6267",
+                                "params": {
+                                    "speed": 0
+                                },
+                                "source": "pixelate"
+                            },
+                            {
+                                "colour": "#2e000000",
+                                "mask": "edge",
+                                "maskDist": 5.2,
+                                "maskSoft": 16,
+                                "params": {
+                                    "angle": 150,
+                                    "colours": [
+                                        "#14305b",
+                                        "#17e068"
+                                    ],
+                                    "scale": 1,
+                                    "speed": 1
+                                },
+                                "source": "opal"
+                            },
+                            {
+                                "colour": "#000000",
+                                "params": {
+                                    "levels": 3,
+                                    "pattern": 0
+                                },
+                                "source": "dither"
+                            }
+                        ]
+                    },
+                    "ink": "#ececec",
+                    "title": {
+                        "colour": "#0d0d0d",
+                        "layers": [
+                            {
+                                "colour": "#4593621d",
+                                "params": {
+                                    "angle": 150,
+                                    "colours": [
+                                        "#2156aa",
+                                        "#17e068"
+                                    ],
+                                    "scale": 1,
+                                    "speed": 0.32
+                                },
+                                "source": "opal"
+                            },
+                            {
+                                "colour": "#b7094741",
+                                "mask": "core",
+                                "maskDist": 2.6,
+                                "maskSoft": 5,
+                                "params": {
+                                    "angle": 0,
+                                    "colours": [
+                                    ],
+                                    "scale": 0.1,
+                                    "speed": 0
+                                },
+                                "source": "metal"
+                            },
+                            {
+                                "colour": "#000000",
+                                "params": {
+                                    "auto": 0,
+                                    "black": 0,
+                                    "brightness": 0.002,
+                                    "contrast": 1,
+                                    "edges": 1,
+                                    "fit": 2,
+                                    "gamma": 1,
+                                    "levels": 3,
+                                    "match": 1,
+                                    "midtones": 1.001,
+                                    "pattern": 0,
+                                    "serpentine": 1,
+                                    "set": 0,
+                                    "size": 1,
+                                    "spread": 0.8,
+                                    "strength": 1.004,
+                                    "white": 1
+                                },
+                                "source": "dither"
+                            }
+                        ]
+                    }
+                }
+            }
+        ],
+        "default": {
+            "colours": "malachite-2525",
+            "dark": "malachite-2525",
+            "light": "malachite-2525",
+            "transparency": "solid"
+        },
+        "transparency": [
+            {
+                "blur": false,
+                "glassContrast": 1,
+                "glassSaturation": 1,
+                "id": "solid",
+                "menuBlur": false,
+                "name": "Solid",
+                "opacity": {
+                    "button": 1,
+                    "buttonActive": 1,
+                    "buttonHover": 1,
+                    "buttonPress": 1,
+                    "card": 1,
+                    "cardSelected": 1,
+                    "chrome": 1,
+                    "closeFace": 1,
+                    "closeFaceHover": 1,
+                    "dialog": 1,
+                    "hover": 1,
+                    "input": 1,
+                    "menu": 1,
+                    "page": 1,
+                    "panel": 1,
+                    "panelHeader": 1,
+                    "player": 1,
+                    "scrollbar": 1,
+                    "scrubberTrack": 1,
+                    "selected": 1,
+                    "skeleton": 1,
+                    "sliderTrack": 1,
+                    "text": 1,
+                    "textDim": 1,
+                    "textFaint": 1,
+                    "textOverArt": 1,
+                    "textSoft": 1,
+                    "title": 1,
+                    "toast": 1,
+                    "toggleOff": 1,
+                    "tooltip": 1,
+                    "window": 1
+                },
+                "videoOpacity": 1,
+                "videoOpacityMode": "opaque",
+                "visualizerOpacity": 1,
+                "visualizerOpacityMode": "opaque"
+            }
+        ]
+    },
+    "scopes": {
+        "bar.title": {
+            "text": {
+                "colour": "#0000ee",
+                "effect": {
+                    "kind": "underline"
+                },
+                "tint": {
+                    "c": 1,
+                    "h": 0,
+                    "id": "accent",
+                    "l": 0
+                }
+            }
+        },
+        "card": {
+            "text": {
+                "colour": "#0000ee",
+                "effect": {
+                    "kind": "underline"
+                },
+                "tint": {
+                    "c": 1,
+                    "h": 0,
+                    "id": "accent",
+                    "l": 0
+                }
+            },
+            "textDimOnSelected": {
+                "colour": "#555555",
+                "tint": {
+                    "dc": 0,
+                    "hue": 89.876,
+                    "id": "ink",
+                    "l": 0.45
+                }
+            },
+            "textOnSelected": {
+                "colour": "#000000",
+                "tint": {
+                    "dc": 0,
+                    "hue": 0,
+                    "id": "ink",
+                    "l": 0
+                }
+            }
+        },
+        "channel.layout": {
+            "highlight": {
+                "colour": "#000000",
+                "tint": {
+                    "dc": 0,
+                    "hue": 0,
+                    "id": "ink",
+                    "l": 0
+                }
+            },
+            "textDim": {
+                "colour": "#0000ee",
+                "effect": {
+                    "kind": "underline"
+                },
+                "tint": {
+                    "c": 1,
+                    "h": 0,
+                    "id": "accent",
+                    "l": 0
+                }
+            },
+            "textSoft": {
+                "colour": "#0000ee",
+                "effect": {
+                    "kind": "underline"
+                },
+                "tint": {
+                    "c": 1,
+                    "h": 0,
+                    "id": "accent",
+                    "l": 0
+                }
+            }
+        },
+        "home.chipTrack": {
+            "textDim": {
+                "colour": "#000000",
+                "tint": {
+                    "dc": 0,
+                    "hue": 0,
+                    "id": "ink",
+                    "l": 0
+                }
+            }
+        },
+        "home.chips": {
+            "textDim": {
+                "colour": "#0000ee",
+                "effect": {
+                    "kind": "underline"
+                },
+                "tint": {
+                    "c": 1,
+                    "h": 0,
+                    "id": "accent",
+                    "l": 0
+                }
+            },
+            "textSoft": {
+                "colour": "#0000ee",
+                "effect": {
+                    "kind": "underline"
+                },
+                "tint": {
+                    "c": 1,
+                    "h": 0,
+                    "id": "accent",
+                    "l": 0
+                }
+            }
+        },
+        "home.layout": {
+            "highlight": {
+                "colour": "#000000",
+                "tint": {
+                    "dc": 0,
+                    "hue": 0,
+                    "id": "ink",
+                    "l": 0
+                }
+            },
+            "textDim": {
+                "colour": "#0000ee",
+                "effect": {
+                    "kind": "underline"
+                },
+                "tint": {
+                    "c": 1,
+                    "h": 0,
+                    "id": "accent",
+                    "l": 0
+                }
+            },
+            "textSoft": {
+                "colour": "#0000ee",
+                "effect": {
+                    "kind": "underline"
+                },
+                "tint": {
+                    "c": 1,
+                    "h": 0,
+                    "id": "accent",
+                    "l": 0
+                }
+            }
+        },
+        "home.refresh": {
+            "textDim": {
+                "colour": "#0000ee",
+                "effect": {
+                    "kind": "underline"
+                },
+                "tint": {
+                    "c": 1,
+                    "h": 0,
+                    "id": "accent",
+                    "l": 0
+                }
+            },
+            "textSoft": {
+                "colour": "#0000ee",
+                "effect": {
+                    "kind": "underline"
+                },
+                "tint": {
+                    "c": 1,
+                    "h": 0,
+                    "id": "accent",
+                    "l": 0
+                }
+            }
+        },
+        "library.layout": {
+            "highlight": {
+                "colour": "#000000",
+                "tint": {
+                    "dc": 0,
+                    "hue": 0,
+                    "id": "ink",
+                    "l": 0
+                }
+            },
+            "textDim": {
+                "colour": "#0000ee",
+                "effect": {
+                    "kind": "underline"
+                },
+                "tint": {
+                    "c": 1,
+                    "h": 0,
+                    "id": "accent",
+                    "l": 0
+                }
+            },
+            "textSoft": {
+                "colour": "#0000ee",
+                "effect": {
+                    "kind": "underline"
+                },
+                "tint": {
+                    "c": 1,
+                    "h": 0,
+                    "id": "accent",
+                    "l": 0
+                }
+            }
+        },
+        "library.sort": {
+            "textDim": {
+                "colour": "#0000ee",
+                "effect": {
+                    "kind": "underline"
+                },
+                "tint": {
+                    "c": 1,
+                    "h": 0,
+                    "id": "accent",
+                    "l": 0
+                }
+            },
+            "textSoft": {
+                "colour": "#0000ee",
+                "effect": {
+                    "kind": "underline"
+                },
+                "tint": {
+                    "c": 1,
+                    "h": 0,
+                    "id": "accent",
+                    "l": 0
+                }
+            }
+        },
+        "np.tabs": {
+            "textDim": {
+                "colour": "#0000ee",
+                "effect": {
+                    "kind": "underline"
+                },
+                "tint": {
+                    "c": 1,
+                    "h": 0,
+                    "id": "accent",
+                    "l": 0
+                }
+            },
+            "textSoft": {
+                "colour": "#0000ee",
+                "effect": {
+                    "kind": "underline"
+                },
+                "tint": {
+                    "c": 1,
+                    "h": 0,
+                    "id": "accent",
+                    "l": 0
+                }
+            }
+        },
+        "player": {
+            "control": {
+                "colour": "#0000ee",
+                "effect": {
+                    "kind": "underline"
+                },
+                "tint": {
+                    "c": 1,
+                    "h": 0,
+                    "id": "accent",
+                    "l": 0
+                }
+            },
+            "controlHover": {
+                "colour": "#0000ee",
+                "effect": {
+                    "kind": "underline"
+                },
+                "tint": {
+                    "c": 1,
+                    "h": 0,
+                    "id": "accent",
+                    "l": 0
+                }
+            }
+        },
+        "playlist.layout": {
+            "highlight": {
+                "colour": "#000000",
+                "tint": {
+                    "dc": 0,
+                    "hue": 0,
+                    "id": "ink",
+                    "l": 0
+                }
+            },
+            "textDim": {
+                "colour": "#0000ee",
+                "effect": {
+                    "kind": "underline"
+                },
+                "tint": {
+                    "c": 1,
+                    "h": 0,
+                    "id": "accent",
+                    "l": 0
+                }
+            },
+            "textSoft": {
+                "colour": "#0000ee",
+                "effect": {
+                    "kind": "underline"
+                },
+                "tint": {
+                    "c": 1,
+                    "h": 0,
+                    "id": "accent",
+                    "l": 0
+                }
+            }
+        },
+        "queue.clear": {
+            "textDim": {
+                "colour": "#0000ee",
+                "effect": {
+                    "kind": "underline"
+                },
+                "tint": {
+                    "c": 1,
+                    "h": 0,
+                    "id": "accent",
+                    "l": 0
+                }
+            },
+            "textSoft": {
+                "colour": "#0000ee",
+                "effect": {
+                    "kind": "underline"
+                },
+                "tint": {
+                    "c": 1,
+                    "h": 0,
+                    "id": "accent",
+                    "l": 0
+                }
+            }
+        },
+        "queue.shuffle": {
+            "textDim": {
+                "colour": "#0000ee",
+                "effect": {
+                    "kind": "underline"
+                },
+                "tint": {
+                    "c": 1,
+                    "h": 0,
+                    "id": "accent",
+                    "l": 0
+                }
+            },
+            "textSoft": {
+                "colour": "#0000ee",
+                "effect": {
+                    "kind": "underline"
+                },
+                "tint": {
+                    "c": 1,
+                    "h": 0,
+                    "id": "accent",
+                    "l": 0
+                }
+            }
+        },
+        "queue.suggestions.chips": {
+            "textDim": {
+                "colour": "#0000ee",
+                "effect": {
+                    "kind": "underline"
+                },
+                "tint": {
+                    "c": 1,
+                    "h": 0,
+                    "id": "accent",
+                    "l": 0
+                }
+            },
+            "textSoft": {
+                "colour": "#0000ee",
+                "effect": {
+                    "kind": "underline"
+                },
+                "tint": {
+                    "c": 1,
+                    "h": 0,
+                    "id": "accent",
+                    "l": 0
+                }
+            }
+        },
+        "queue.tabs": {
+            "textDim": {
+                "colour": "#0000ee",
+                "effect": {
+                    "kind": "underline"
+                },
+                "tint": {
+                    "c": 1,
+                    "h": 0,
+                    "id": "accent",
+                    "l": 0
+                }
+            },
+            "textSoft": {
+                "colour": "#0000ee",
+                "effect": {
+                    "kind": "underline"
+                },
+                "tint": {
+                    "c": 1,
+                    "h": 0,
+                    "id": "accent",
+                    "l": 0
+                }
+            }
+        },
+        "search.chipTrack": {
+            "textDim": {
+                "colour": "#000000",
+                "tint": {
+                    "dc": 0,
+                    "hue": 0,
+                    "id": "ink",
+                    "l": 0
+                }
+            }
+        },
+        "search.chips": {
+            "textDim": {
+                "colour": "#0000ee",
+                "effect": {
+                    "kind": "underline"
+                },
+                "tint": {
+                    "c": 1,
+                    "h": 0,
+                    "id": "accent",
+                    "l": 0
+                }
+            },
+            "textSoft": {
+                "colour": "#0000ee",
+                "effect": {
+                    "kind": "underline"
+                },
+                "tint": {
+                    "c": 1,
+                    "h": 0,
+                    "id": "accent",
+                    "l": 0
+                }
+            }
+        },
+        "search.filters": {
+            "highlight": {
+                "colour": "#000000",
+                "tint": {
+                    "dc": 0,
+                    "hue": 0,
+                    "id": "ink",
+                    "l": 0
+                }
+            },
+            "textDim": {
+                "colour": "#0000ee",
+                "effect": {
+                    "kind": "underline"
+                },
+                "tint": {
+                    "c": 1,
+                    "h": 0,
+                    "id": "accent",
+                    "l": 0
+                }
+            },
+            "textSoft": {
+                "colour": "#0000ee",
+                "effect": {
+                    "kind": "underline"
+                },
+                "tint": {
+                    "c": 1,
+                    "h": 0,
+                    "id": "accent",
+                    "l": 0
+                }
+            }
+        },
+        "search.layout": {
+            "highlight": {
+                "colour": "#000000",
+                "tint": {
+                    "dc": 0,
+                    "hue": 0,
+                    "id": "ink",
+                    "l": 0
+                }
+            },
+            "textDim": {
+                "colour": "#0000ee",
+                "effect": {
+                    "kind": "underline"
+                },
+                "tint": {
+                    "c": 1,
+                    "h": 0,
+                    "id": "accent",
+                    "l": 0
+                }
+            },
+            "textSoft": {
+                "colour": "#0000ee",
+                "effect": {
+                    "kind": "underline"
+                },
+                "tint": {
+                    "c": 1,
+                    "h": 0,
+                    "id": "accent",
+                    "l": 0
+                }
+            }
+        },
+        "settings.tabs": {
+            "textDim": {
+                "colour": "#0000ee",
+                "effect": {
+                    "kind": "underline"
+                },
+                "tint": {
+                    "c": 1,
+                    "h": 0,
+                    "id": "accent",
+                    "l": 0
+                }
+            },
+            "textSoft": {
+                "colour": "#0000ee",
+                "effect": {
+                    "kind": "underline"
+                },
+                "tint": {
+                    "c": 1,
+                    "h": 0,
+                    "id": "accent",
+                    "l": 0
+                }
+            }
+        },
+        "subs.layout": {
+            "highlight": {
+                "colour": "#000000",
+                "tint": {
+                    "dc": 0,
+                    "hue": 0,
+                    "id": "ink",
+                    "l": 0
+                }
+            },
+            "textDim": {
+                "colour": "#0000ee",
+                "effect": {
+                    "kind": "underline"
+                },
+                "tint": {
+                    "c": 1,
+                    "h": 0,
+                    "id": "accent",
+                    "l": 0
+                }
+            },
+            "textSoft": {
+                "colour": "#0000ee",
+                "effect": {
+                    "kind": "underline"
+                },
+                "tint": {
+                    "c": 1,
+                    "h": 0,
+                    "id": "accent",
+                    "l": 0
+                }
+            }
+        },
+        "subs.refresh": {
+            "textDim": {
+                "colour": "#0000ee",
+                "effect": {
+                    "kind": "underline"
+                },
+                "tint": {
+                    "c": 1,
+                    "h": 0,
+                    "id": "accent",
+                    "l": 0
+                }
+            },
+            "textSoft": {
+                "colour": "#0000ee",
+                "effect": {
+                    "kind": "underline"
+                },
+                "tint": {
+                    "c": 1,
+                    "h": 0,
+                    "id": "accent",
+                    "l": 0
+                }
+            }
+        },
+        "tabs": {
+            "textDim": {
+                "colour": "#0000ee",
+                "effect": {
+                    "kind": "underline"
+                },
+                "tint": {
+                    "c": 1,
+                    "h": 0,
+                    "id": "accent",
+                    "l": 0
+                }
+            },
+            "textSoft": {
+                "colour": "#0000ee",
+                "effect": {
+                    "kind": "underline"
+                },
+                "tint": {
+                    "c": 1,
+                    "h": 0,
+                    "id": "accent",
+                    "l": 0
+                }
+            }
+        },
+        "tabs.track": {
+            "textDim": {
+                "colour": "#000000",
+                "tint": {
+                    "dc": 0,
+                    "hue": 0,
+                    "id": "ink",
+                    "l": 0
+                }
+            }
+        },
+        "title.account": {
+            "textOnTitle": {
+                "effect": {
+                    "kind": "underline"
+                },
+                "kind": "textOnTitle"
+            }
+        },
+        "title.pin": {
+            "highlight": {
+                "colour": "#f2f2f2",
+                "effect": {
+                    "kind": "underline"
+                },
+                "tint": {
+                    "dc": 0,
+                    "hue": 89.876,
+                    "id": "ground",
+                    "l": -0.039,
+                    "layers": false
+                }
+            },
+            "titleGlyph": {
+                "effect": {
+                    "kind": "underline"
+                },
+                "kind": "titleGlyph"
+            },
+            "titleGlyphHover": {
+                "effect": {
+                    "kind": "underline"
+                },
+                "kind": "titleGlyphHover"
+            }
+        },
+        "title.search": {
+            "highlight": {
+                "colour": "#f2f2f2",
+                "effect": {
+                    "kind": "underline"
+                },
+                "tint": {
+                    "dc": 0,
+                    "hue": 89.876,
+                    "id": "ground",
+                    "l": -0.039,
+                    "layers": false
+                }
+            },
+            "titleGlyph": {
+                "effect": {
+                    "kind": "underline"
+                },
+                "kind": "titleGlyph"
+            },
+            "titleGlyphHover": {
+                "effect": {
+                    "kind": "underline"
+                },
+                "kind": "titleGlyphHover"
+            }
+        },
+        "title.settings": {
+            "highlight": {
+                "colour": "#f2f2f2",
+                "effect": {
+                    "kind": "underline"
+                },
+                "tint": {
+                    "dc": 0,
+                    "hue": 89.876,
+                    "id": "ground",
+                    "l": -0.039,
+                    "layers": false
+                }
+            },
+            "titleGlyph": {
+                "effect": {
+                    "kind": "underline"
+                },
+                "kind": "titleGlyph"
+            },
+            "titleGlyphHover": {
+                "effect": {
+                    "kind": "underline"
+                },
+                "kind": "titleGlyphHover"
+            }
+        },
+        "toast": {
+            "text": {
+                "colour": "#000000",
+                "tint": {
+                    "dc": 0,
+                    "hue": 0,
+                    "id": "ink",
+                    "l": 0
+                }
+            }
+        },
+        "tooltip": {
+            "text": {
+                "colour": "#ffffff",
+                "tint": {
+                    "dc": 0,
+                    "hue": 89.876,
+                    "id": "ground",
+                    "l": 0
+                }
+            }
+        }
+    },
+    "settings": {
+        "avatarShape": "square",
+        "backMain": "surface",
+        "backMini": "surface",
+        "backNp": "surface",
+        "background": {
+            "type": "none"
+        },
+        "badgePlace": "caption",
+        "barMain": "brutalissimo-bar",
+        "barMini": "brutalissimo-bar",
+        "barNp": "brutalissimo-bar",
+        "barResize": "snap",
+        "barSwapMs": 300,
+        "barTransition": "none",
+        "blur": false,
+        "borderBottom": 1,
+        "borderInnerWidth": 0,
+        "borderLeft": 1,
+        "borderMaximized": false,
+        "borderOuterWidth": 0,
+        "borderRight": 1,
+        "borderSides": false,
+        "borderSoftBands": 0,
+        "borderSoftCurve": "smooth",
+        "borderSoftInner": 0,
+        "borderSoftOuter": 0,
+        "borderTitle": false,
+        "borderTitleFade": false,
+        "borderTitleRim": 0,
+        "borderTop": 1,
+        "buttonGap": 0,
+        "buttonHeight": 18,
+        "buttonPress": "sink",
+        "capCentre": "all",
+        "cardArtCorners": "square",
+        "channelEdge": 1,
+        "checkWeight": 2,
+        "checkboxBorder": 0,
+        "checkboxRadius": 0,
+        "chipSeparator": "|",
+        "chips": "underline",
+        "cornerStyle": "squared",
+        "emptyText": {
+            "ink": "text",
+            "place": "start"
+        },
+        "floatInset": 10,
+        "floatOffset": 0,
+        "font": "Liberation Mono, monospace",
+        "fontWeight": 400,
+        "glassContrast": 1,
+        "glassSaturation": 1,
+        "glyphSize": 12,
+        "glyphs": {
+            "alert": {
+                "text": "!"
+            },
+            "channel": {
+                "text": "@"
+            },
+            "check": {
+                "text": "x"
+            },
+            "checkBox": {
+                "image": "pictures/check.png",
+                "tint": true
+            },
+            "chevron": {
+                "text": ">"
+            },
+            "close": {
+                "text": "x"
+            },
+            "copy": {
+                "text": "cp"
+            },
+            "dislike": {
+                "text": "-1"
+            },
+            "down": {
+                "text": "v"
+            },
+            "download": {
+                "text": "v"
+            },
+            "eq": {
+                "text": "eq"
+            },
+            "filter": {
+                "text": "f"
+            },
+            "layoutCompact": {
+                "text": "-"
+            },
+            "layoutGrid": {
+                "text": "#"
+            },
+            "layoutList": {
+                "text": "="
+            },
+            "left": {
+                "text": "<"
+            },
+            "like": {
+                "text": "+1"
+            },
+            "link": {
+                "text": "&"
+            },
+            "lock": {
+                "text": "#"
+            },
+            "lyrics": {
+                "text": "\""
+            },
+            "maximize": {
+                "text": "[]"
+            },
+            "mini": {
+                "text": "_"
+            },
+            "minimize": {
+                "text": "_"
+            },
+            "minus": {
+                "text": "-"
+            },
+            "next": {
+                "text": ">|"
+            },
+            "paste": {
+                "text": "pa"
+            },
+            "pause": {
+                "text": "||"
+            },
+            "pin": {
+                "text": "^"
+            },
+            "play": {
+                "text": ">"
+            },
+            "plus": {
+                "text": "+"
+            },
+            "prev": {
+                "text": "|<"
+            },
+            "queue": {
+                "text": "="
+            },
+            "radio": {
+                "text": "(o)"
+            },
+            "repeat": {
+                "text": "R"
+            },
+            "repeatOne": {
+                "text": "R1"
+            },
+            "restore": {
+                "text": "[="
+            },
+            "revert": {
+                "text": "<-"
+            },
+            "right": {
+                "text": ">"
+            },
+            "search": {
+                "text": ""
+            },
+            "settings": {
+                "text": "*"
+            },
+            "shuffle": {
+                "text": "S"
+            },
+            "sidebar": {
+                "text": "|"
+            },
+            "solo": {
+                "text": "1"
+            },
+            "subscribe": {
+                "text": "+@"
+            },
+            "swatches": {
+                "text": "::"
+            },
+            "up": {
+                "text": "^"
+            },
+            "vis": {
+                "text": "~"
+            },
+            "volume": {
+                "text": "<)"
+            },
+            "volumeMute": {
+                "text": "<x"
+            }
+        },
+        "header": "stacked",
+        "headerGroup": "separate",
+        "headingRule": 1,
+        "hoverMarker": ">",
+        "hoverStyle": "marker",
+        "iconButtonSize": 22,
+        "inputSelects": true,
+        "insets": {
+            "cardArt": 0,
+            "cardText": {
+                "bottom": 5,
+                "left": 5,
+                "right": 5,
+                "top": 3
+            },
+            "dialog": 10,
+            "header": {
+                "bottom": 0,
+                "left": 8,
+                "right": 8,
+                "top": 2
+            },
+            "input": {
+                "bottom": -5,
+                "left": 4,
+                "right": 4,
+                "top": -5
+            },
+            "menu": 2,
+            "page": 8,
+            "pageHeader": {
+                "bottom": 4,
+                "left": 8,
+                "right": 8,
+                "top": 2
+            },
+            "row": {
+                "bottom": 4,
+                "left": 16,
+                "right": 12,
+                "top": 4
+            },
+            "settings": {
+                "bottom": 3,
+                "left": 16,
+                "right": 16,
+                "top": 3
+            },
+            "settingsSection": {
+                "bottom": 5,
+                "left": 16,
+                "right": 16,
+                "top": 5
+            },
+            "tabs": {
+                "bottom": 0,
+                "left": 4,
+                "right": 8,
+                "top": 0
+            },
+            "title": {
+                "bottom": 0,
+                "left": 8,
+                "right": 0,
+                "top": 0
+            }
+        },
+        "lockPlace": "centre",
+        "lockStyle": "glyph",
+        "marks": {
+            "ascending": "^",
+            "back": "<",
+            "caret": "v",
+            "check": "x",
+            "closed": ">",
+            "descending": "v",
+            "forward": ">",
+            "hidden": "[ ]",
+            "more": "...",
+            "open": "v",
+            "redo": "->",
+            "shown": "[x]",
+            "undo": "<-"
+        },
+        "menuBlur": false,
+        "menuRowHeight": 24,
+        "menuRows": "list",
+        "menuRules": false,
+        "motion": {
+            "fade": "cut"
+        },
+        "newMark": "star",
+        "npText": "plate",
+        "opacity": {
+            "button": 1,
+            "buttonActive": 1,
+            "buttonHover": 1,
+            "buttonPress": 1,
+            "card": 1,
+            "cardSelected": 1,
+            "chrome": 1,
+            "closeFace": 1,
+            "closeFaceHover": 1,
+            "dialog": 1,
+            "hover": 1,
+            "input": 1,
+            "menu": 1,
+            "page": 1,
+            "panel": 1,
+            "panelHeader": 1,
+            "player": 1,
+            "scrollbar": 1,
+            "scrubberTrack": 1,
+            "selected": 1,
+            "skeleton": 1,
+            "sliderTrack": 1,
+            "text": 1,
+            "textDim": 1,
+            "textFaint": 1,
+            "textOverArt": 1,
+            "textSoft": 1,
+            "title": 1,
+            "toast": 1,
+            "toggleOff": 1,
+            "tooltip": 1,
+            "window": 1
+        },
+        "opacityInherit": false,
+        "overflowEdge": "dither",
+        "pageCorners": "none",
+        "pageHeaderHeight": 32,
+        "pageTabGap": -1,
+        "pageTabs": "underline",
+        "popupFrame": "card",
+        "pushButtons": "link",
+        "radii": {
+            "badge": 0
+        },
+        "rowEdge": "bottom",
+        "rowEdgeWidth": 1,
+        "scrollbarGrip": "none",
+        "scrollbarWidth": 0,
+        "scrollbars": "bar",
+        "scrubberHover": "still",
+        "scrubberKnobAspect": 1,
+        "scrubberKnobInset": -1,
+        "scrubberKnobShape": "round",
+        "scrubberKnobSize": 0,
+        "scrubberShape": "square",
+        "searchFields": "bare",
+        "selectedWeight": "bold",
+        "selects": "word",
+        "skeletonStyle": "still",
+        "sliderKnobAspect": 0.6,
+        "sliderKnobInset": -1,
+        "sliderKnobShape": "square",
+        "sliderKnobSize": 14,
+        "sliderTrackHeight": 10,
+        "sliderTrackShape": "square",
+        "spinner": "text",
+        "tabActiveWeight": 700,
+        "tabGap": 0,
+        "tabHeight": 18,
+        "tabPad": {
+            "left": 6,
+            "right": 6
+        },
+        "tabSeparator": "|",
+        "tabTrackPad": 0,
+        "textAxis": 8,
+        "titleButtonSize": 0,
+        "titleButtons": "text",
+        "titleFontSize": 12,
+        "titleFontWeight": 400,
+        "toastFade": false,
+        "toggleHeight": 20,
+        "toggleKnobShape": "square",
+        "toggleStyle": "checkbox",
+        "toggleWidth": 36,
+        "toggles": "bracket",
+        "toolButtons": "text",
+        "transportButtons": "bare",
+        "underTabs": 6,
+        "videoOpacity": 1,
+        "videoOpacityMode": "opaque",
+        "viewTabs": "underline",
+        "visualizerOpacity": 1,
+        "visualizerOpacityMode": "opaque",
+        "volumeKnobAspect": 0,
+        "volumeKnobInset": -1,
+        "volumeKnobShape": "square",
+        "volumeKnobSize": 0,
+        "volumeToast": "meter",
+        "volumeTrackHeight": 14,
+        "volumeTrackShape": "square",
+        "windowBorder": true,
+        "windowBorderFit": "window",
+        "windowBorderWidth": 1,
+        "windowButtonWords": {
+            "close": "[x]",
+            "maximize": "[^]",
+            "minimize": "[_]",
+            "restore": "[=]"
+        },
+        "windowButtons": "text",
+        "windowFrame": {
+        },
+        "windowRadius": 0,
+        "windowRadiusBottom": -1,
+        "windowShape": {
+        },
+        "wordHover": "invert",
+        "wordRow": 18
+    },
+    "tints": [
+        {
+            "colour": "#ffffff",
+            "id": "ground",
+            "name": "Background"
+        },
+        {
+            "colour": "#000000",
+            "id": "ink",
+            "name": "Text"
+        },
+        {
+            "colour": "#0000ee",
+            "id": "accent",
+            "name": "Accent"
+        },
+        {
+            "colour": "#0a0a0a",
+            "id": "title",
+            "name": "Title bar"
+        }
+    ],
+    "version": 14
+}

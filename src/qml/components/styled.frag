@@ -378,7 +378,8 @@ void main() {
         float hz = par2.x;                                       // horizon
         float env = y < hz ? mix(0.95, 0.55, y / max(hz, 0.01))  // sky, bright to hazy
                            : mix(0.18, 0.5, (y - hz) / max(1.0 - hz, 0.01));   // ground
-        env += 0.25 * pow(1.0 - abs(y - hz) * 2.0, 8.0) * (y < hz ? -1.0 : 0.0); // horizon line
+        // horizon line; the base clamped, as pow of a negative is undefined (black on NVIDIA)
+        env += 0.25 * pow(max(0.0, 1.0 - abs(y - hz) * 2.0), 8.0) * (y < hz ? -1.0 : 0.0);
         float g = fract(t * 0.6 - phs * 0.3);
         float sheen = pow(max(0.0, 1.0 - abs(g - 0.5) * 4.0), 3.0);
         c = colourA.rgb * (0.3 + 0.9 * env) + vec3(par2.y) * sheen * (y < hz ? 1.0 : 0.4);

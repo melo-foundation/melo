@@ -4197,1107 +4197,6 @@
                         }
                     }
                 ],
-                "id": "malachite-2525",
-                "mode": "dark",
-                "name": "Malachite",
-                "refs": {
-                    "/palette/accent": {
-                        "c": 1,
-                        "h": 0,
-                        "id": "accent",
-                        "l": 0
-                    },
-                    "/palette/accentHover": {
-                        "c": 1,
-                        "h": 0,
-                        "id": "accent",
-                        "l": 0
-                    },
-                    "/palette/accentPress": {
-                        "c": 1,
-                        "h": 0,
-                        "id": "accent",
-                        "l": 0
-                    },
-                    "/palette/badge": {
-                        "dc": 0,
-                        "hue": 89.876,
-                        "id": "ink",
-                        "l": 0
-                    },
-                    "/palette/badgeInk": {
-                        "dc": 0,
-                        "hue": 0,
-                        "id": "ground",
-                        "l": 0
-                    },
-                    "/palette/border": {
-                        "dc": 0,
-                        "hue": 89.876,
-                        "id": "ink",
-                        "l": -0.33
-                    },
-                    "/palette/borderStrong": {
-                        "dc": 0,
-                        "hue": 89.876,
-                        "id": "ink",
-                        "l": 0
-                    },
-                    "/palette/button": {
-                        "dc": 0,
-                        "hue": 0,
-                        "id": "ground",
-                        "l": 0
-                    },
-                    "/palette/buttonActive": {
-                        "dc": 0,
-                        "hue": 0,
-                        "id": "ground",
-                        "l": 0
-                    },
-                    "/palette/buttonHover": {
-                        "dc": 0,
-                        "hue": 0,
-                        "id": "ground",
-                        "l": 0
-                    },
-                    "/palette/buttonPress": {
-                        "dc": 0,
-                        "hue": 89.876,
-                        "id": "ground",
-                        "l": 0.067
-                    },
-                    "/palette/card": {
-                        "dc": 0,
-                        "hue": 0,
-                        "id": "ground",
-                        "l": 0
-                    },
-                    "/palette/card::edge": {
-                        "dc": 0,
-                        "hue": 89.876,
-                        "id": "ink",
-                        "l": 0
-                    },
-                    "/palette/cardArt::edge": {
-                        "dc": 0,
-                        "hue": 89.876,
-                        "id": "ink",
-                        "l": 0
-                    },
-                    "/palette/cardHover": {
-                        "dc": 0,
-                        "hue": 0,
-                        "id": "ground",
-                        "l": 0
-                    },
-                    "/palette/cardHover::edge": {
-                        "c": 1,
-                        "h": 0,
-                        "id": "accent",
-                        "l": 0
-                    },
-                    "/palette/cardSelected": {
-                        "dc": 0,
-                        "hue": 0,
-                        "id": "ground",
-                        "l": 0
-                    },
-                    "/palette/cardSelected::edge": {
-                        "dc": 0,
-                        "hue": 89.876,
-                        "id": "ink",
-                        "l": 0
-                    },
-                    "/palette/checkBox/layers/1": {
-                        "dc": 0,
-                        "hue": 89.876,
-                        "id": "ink",
-                        "l": 0
-                    },
-                    "/palette/checkBoxHover/layers/1": {
-                        "c": 1,
-                        "h": 0,
-                        "id": "accent",
-                        "l": 0
-                    },
-                    "/palette/checkBoxOn/layers/1": {
-                        "dc": 0,
-                        "hue": 89.876,
-                        "id": "ink",
-                        "l": 0
-                    },
-                    "/palette/checkBoxOnHover/layers/1": {
-                        "c": 1,
-                        "h": 0,
-                        "id": "accent",
-                        "l": 0
-                    },
-                    "/palette/checkMark": {
-                        "dc": 0,
-                        "hue": 89.876,
-                        "id": "ink",
-                        "l": 0
-                    },
-                    "/palette/chrome": {
-                        "dc": 0,
-                        "hue": 0,
-                        "id": "ground",
-                        "l": 0
-                    },
-                    "/palette/close": {
-                        "dc": 0,
-                        "hue": 89.876,
-                        "id": "ground",
-                        "l": 0.946,
-                        "layers": false
-                    },
-                    "/palette/closeFace": {
-                        "dc": 0,
-                        "hue": 89.876,
-                        "id": "title",
-                        "l": 0
-                    },
-                    "/palette/closeFaceHover": {
-                        "dc": 0,
-                        "hue": 89.876,
-                        "id": "title",
-                        "l": 0.174
-                    },
-                    "/palette/control": {
-                        "c": 1,
-                        "h": 0,
-                        "id": "accent",
-                        "l": 0
-                    },
-                    "/palette/controlHover": {
-                        "dc": 0,
-                        "hue": 89.876,
-                        "id": "ink",
-                        "l": 0
-                    },
-                    "/palette/controlOff": {
-                        "dc": 0,
-                        "hue": 89.876,
-                        "id": "ink",
-                        "l": -0.33
-                    },
-                    "/palette/dialog": {
-                        "dc": 0,
-                        "hue": 0,
-                        "id": "ground",
-                        "l": 0
-                    },
-                    "/palette/graph": {
-                        "c": 1,
-                        "h": 0,
-                        "id": "accent",
-                        "l": 0
-                    },
-                    "/palette/highlight": {
-                        "c": 1,
-                        "h": 0,
-                        "id": "accent",
-                        "l": 0
-                    },
-                    "/palette/iconFace": {
-                        "dc": 0,
-                        "hue": 0,
-                        "id": "ground",
-                        "l": 0
-                    },
-                    "/palette/iconFaceActive": {
-                        "dc": 0,
-                        "hue": 0,
-                        "id": "ground",
-                        "l": 0
-                    },
-                    "/palette/iconFaceActivePress": {
-                        "dc": 0,
-                        "hue": 89.876,
-                        "id": "ground",
-                        "l": 0.067
-                    },
-                    "/palette/iconFaceHover": {
-                        "dc": 0,
-                        "hue": 0,
-                        "id": "ground",
-                        "l": 0
-                    },
-                    "/palette/iconFacePress": {
-                        "dc": 0,
-                        "hue": 89.876,
-                        "id": "ground",
-                        "l": 0.067
-                    },
-                    "/palette/input": {
-                        "dc": 0,
-                        "hue": 0,
-                        "id": "ground",
-                        "l": 0
-                    },
-                    "/palette/link": {
-                        "c": 1,
-                        "h": 0,
-                        "id": "accent",
-                        "l": 0
-                    },
-                    "/palette/lyricCurrent": {
-                        "c": 1,
-                        "h": 0,
-                        "id": "accent",
-                        "l": 0
-                    },
-                    "/palette/lyricRest": {
-                        "dc": 0,
-                        "hue": 89.876,
-                        "id": "ink",
-                        "l": -0.237
-                    },
-                    "/palette/markInk": {
-                        "dc": 0,
-                        "hue": 89.876,
-                        "id": "ink",
-                        "l": 0
-                    },
-                    "/palette/menu": {
-                        "dc": 0,
-                        "hue": 0,
-                        "id": "ground",
-                        "l": 0
-                    },
-                    "/palette/menuRule": {
-                        "dc": 0,
-                        "hue": 89.876,
-                        "id": "ink",
-                        "l": 0
-                    },
-                    "/palette/newDot": {
-                        "c": 1,
-                        "h": 0,
-                        "id": "accent",
-                        "l": 0
-                    },
-                    "/palette/panel": {
-                        "dc": 0,
-                        "hue": 0,
-                        "id": "ground",
-                        "l": 0
-                    },
-                    "/palette/panelHeader": {
-                        "dc": 0,
-                        "hue": 0,
-                        "id": "ground",
-                        "l": 0
-                    },
-                    "/palette/player": {
-                        "dc": 0,
-                        "hue": 0,
-                        "id": "ground",
-                        "l": 0
-                    },
-                    "/palette/primaryFace": {
-                        "dc": 0,
-                        "hue": 0,
-                        "id": "ground",
-                        "l": 0
-                    },
-                    "/palette/primaryFaceHover": {
-                        "dc": 0,
-                        "hue": 0,
-                        "id": "ground",
-                        "l": 0
-                    },
-                    "/palette/primaryFacePress": {
-                        "dc": 0,
-                        "hue": 89.876,
-                        "id": "ground",
-                        "l": 0.067
-                    },
-                    "/palette/roundFace": {
-                        "dc": 0,
-                        "hue": 0,
-                        "id": "ground",
-                        "l": 0
-                    },
-                    "/palette/roundFaceHover": {
-                        "dc": 0,
-                        "hue": 0,
-                        "id": "ground",
-                        "l": 0
-                    },
-                    "/palette/roundFacePress": {
-                        "dc": 0,
-                        "hue": 89.876,
-                        "id": "ground",
-                        "l": 0.067
-                    },
-                    "/palette/row::edge": {
-                        "dc": 0,
-                        "hue": 89.876,
-                        "id": "ink",
-                        "l": 0
-                    },
-                    "/palette/scrollbar": {
-                        "dc": 0,
-                        "hue": 89.876,
-                        "id": "ink",
-                        "l": -0.407
-                    },
-                    "/palette/scrollbarThumb": {
-                        "dc": 0,
-                        "hue": 89.876,
-                        "id": "ink",
-                        "l": -0.407
-                    },
-                    "/palette/scrollbarTrack": {
-                        "dc": 0,
-                        "hue": 0,
-                        "id": "ground",
-                        "l": 0
-                    },
-                    "/palette/scrubberTrack/layers/1": {
-                        "dc": 0,
-                        "hue": 89.876,
-                        "id": "ink",
-                        "l": 0
-                    },
-                    "/palette/selected": {
-                        "dc": 0,
-                        "hue": 0,
-                        "id": "ground",
-                        "l": 0
-                    },
-                    "/palette/skeleton": {
-                        "dc": 0,
-                        "hue": 0,
-                        "id": "ground",
-                        "l": 0
-                    },
-                    "/palette/sliderFill": {
-                        "dc": 0,
-                        "hue": 89.876,
-                        "id": "ink",
-                        "l": 0
-                    },
-                    "/palette/sliderKnob": {
-                        "dc": 0,
-                        "hue": 89.876,
-                        "id": "ink",
-                        "l": 0
-                    },
-                    "/palette/sliderTrack/layers/0": {
-                        "dc": 0,
-                        "hue": 0,
-                        "id": "ground",
-                        "l": 0
-                    },
-                    "/palette/sliderTrack/layers/1": {
-                        "dc": 0,
-                        "hue": 89.876,
-                        "id": "ink",
-                        "l": 0
-                    },
-                    "/palette/tabFace": {
-                        "dc": 0,
-                        "hue": 0,
-                        "id": "ground",
-                        "l": 0
-                    },
-                    "/palette/tabFaceActive": {
-                        "dc": 0,
-                        "hue": 0,
-                        "id": "ground",
-                        "l": 0
-                    },
-                    "/palette/tabFaceActivePress": {
-                        "dc": 0,
-                        "hue": 89.876,
-                        "id": "ground",
-                        "l": 0.067
-                    },
-                    "/palette/tabFaceHover": {
-                        "dc": 0,
-                        "hue": 0,
-                        "id": "ground",
-                        "l": 0
-                    },
-                    "/palette/tabFacePress": {
-                        "dc": 0,
-                        "hue": 89.876,
-                        "id": "ground",
-                        "l": 0.067
-                    },
-                    "/palette/text": {
-                        "dc": 0,
-                        "hue": 89.876,
-                        "id": "ink",
-                        "l": 0
-                    },
-                    "/palette/textDim": {
-                        "dc": 0,
-                        "hue": 89.876,
-                        "id": "ink",
-                        "l": -0.237
-                    },
-                    "/palette/textDimOnSelected": {
-                        "dc": 0,
-                        "hue": 89.876,
-                        "id": "ink",
-                        "l": -0.237
-                    },
-                    "/palette/textFaint": {
-                        "dc": 0,
-                        "hue": 89.876,
-                        "id": "ink",
-                        "l": -0.33
-                    },
-                    "/palette/textOnAccent": {
-                        "dc": 0,
-                        "hue": 0,
-                        "id": "ground",
-                        "l": 0
-                    },
-                    "/palette/textOnActive": {
-                        "dc": 0,
-                        "hue": 89.876,
-                        "id": "ink",
-                        "l": 0
-                    },
-                    "/palette/textOnButton": {
-                        "dc": 0,
-                        "hue": 89.876,
-                        "id": "ink",
-                        "l": 0
-                    },
-                    "/palette/textOnHover": {
-                        "dc": 0,
-                        "hue": 89.876,
-                        "id": "ink",
-                        "l": 0
-                    },
-                    "/palette/textOnPrimary": {
-                        "dc": 0,
-                        "hue": 89.876,
-                        "id": "ink",
-                        "l": 0
-                    },
-                    "/palette/textOnSelected": {
-                        "dc": 0,
-                        "hue": 89.876,
-                        "id": "ink",
-                        "l": 0
-                    },
-                    "/palette/textOnTitle": {
-                        "dc": 0,
-                        "hue": 89.876,
-                        "id": "ground",
-                        "l": 0.946,
-                        "layers": false
-                    },
-                    "/palette/textOverArt": {
-                        "dc": 0,
-                        "hue": 89.876,
-                        "id": "ink",
-                        "l": 0
-                    },
-                    "/palette/textSoft": {
-                        "dc": 0,
-                        "hue": 89.876,
-                        "id": "ink",
-                        "l": 0
-                    },
-                    "/palette/title": {
-                        "dc": 0,
-                        "hue": 89.876,
-                        "id": "title",
-                        "l": 0
-                    },
-                    "/palette/titleButton": {
-                        "dc": 0,
-                        "hue": 89.876,
-                        "id": "title",
-                        "l": 0
-                    },
-                    "/palette/titleButtonActive": {
-                        "dc": 0,
-                        "hue": 89.876,
-                        "id": "title",
-                        "l": 0.174
-                    },
-                    "/palette/titleButtonBorder": {
-                        "dc": 0,
-                        "hue": 89.876,
-                        "id": "ink",
-                        "l": -0.33
-                    },
-                    "/palette/titleButtonBorderHover": {
-                        "dc": 0,
-                        "hue": 89.876,
-                        "id": "ground",
-                        "l": 0.946
-                    },
-                    "/palette/titleButtonHover": {
-                        "dc": 0,
-                        "hue": 89.876,
-                        "id": "title",
-                        "l": 0.174
-                    },
-                    "/palette/titleButtonPress": {
-                        "dc": 0,
-                        "hue": 89.876,
-                        "id": "title",
-                        "l": 0.261
-                    },
-                    "/palette/titleGlyph": {
-                        "dc": 0,
-                        "hue": 89.876,
-                        "id": "ground",
-                        "l": 0.946,
-                        "layers": false
-                    },
-                    "/palette/titleGlyphActive": {
-                        "dc": 0,
-                        "hue": 89.876,
-                        "id": "ground",
-                        "l": 0.946,
-                        "layers": false
-                    },
-                    "/palette/titleGlyphHover": {
-                        "dc": 0,
-                        "hue": 89.876,
-                        "id": "ground",
-                        "l": 0.946,
-                        "layers": false
-                    },
-                    "/palette/toast": {
-                        "dc": 0,
-                        "hue": 0,
-                        "id": "ground",
-                        "l": 0
-                    },
-                    "/palette/toast::edge": {
-                        "dc": 0,
-                        "hue": 89.876,
-                        "id": "ink",
-                        "l": 0
-                    },
-                    "/palette/toggleKnob": {
-                        "dc": 0,
-                        "hue": 0,
-                        "id": "ground",
-                        "l": 0
-                    },
-                    "/palette/toggleOff": {
-                        "dc": 0,
-                        "hue": 0,
-                        "id": "ground",
-                        "l": 0
-                    },
-                    "/palette/toggleOn": {
-                        "c": 1,
-                        "h": 0,
-                        "id": "accent",
-                        "l": 0
-                    },
-                    "/palette/tooltip": {
-                        "dc": 0,
-                        "hue": 89.876,
-                        "id": "ink",
-                        "l": 0
-                    },
-                    "/palette/volumeTrack/layers/1": {
-                        "dc": 0,
-                        "hue": 89.876,
-                        "id": "ink",
-                        "l": 0
-                    },
-                    "/palette/window": {
-                        "dc": 0,
-                        "hue": 0,
-                        "id": "ground",
-                        "l": 0
-                    },
-                    "/palette/windowBorder": {
-                        "dc": 0,
-                        "hue": 89.876,
-                        "id": "ink",
-                        "l": 0
-                    },
-                    "/scopes/bar.title/text": {
-                        "c": 1,
-                        "h": 0,
-                        "id": "accent",
-                        "l": 0
-                    },
-                    "/scopes/card/text": {
-                        "c": 1,
-                        "h": 0,
-                        "id": "accent",
-                        "l": 0
-                    },
-                    "/scopes/card/textDimOnSelected": {
-                        "dc": 0,
-                        "hue": 89.876,
-                        "id": "ink",
-                        "l": -0.237
-                    },
-                    "/scopes/card/textOnSelected": {
-                        "dc": 0,
-                        "hue": 89.876,
-                        "id": "ink",
-                        "l": 0
-                    },
-                    "/scopes/channel.layout/highlight": {
-                        "dc": 0,
-                        "hue": 89.876,
-                        "id": "ink",
-                        "l": 0
-                    },
-                    "/scopes/channel.layout/textDim": {
-                        "c": 1,
-                        "h": 0,
-                        "id": "accent",
-                        "l": 0
-                    },
-                    "/scopes/channel.layout/textSoft": {
-                        "c": 1,
-                        "h": 0,
-                        "id": "accent",
-                        "l": 0
-                    },
-                    "/scopes/home.chipTrack/textDim": {
-                        "dc": 0,
-                        "hue": 89.876,
-                        "id": "ink",
-                        "l": 0
-                    },
-                    "/scopes/home.chips/textDim": {
-                        "c": 1,
-                        "h": 0,
-                        "id": "accent",
-                        "l": 0
-                    },
-                    "/scopes/home.chips/textSoft": {
-                        "c": 1,
-                        "h": 0,
-                        "id": "accent",
-                        "l": 0
-                    },
-                    "/scopes/home.layout/highlight": {
-                        "dc": 0,
-                        "hue": 89.876,
-                        "id": "ink",
-                        "l": 0
-                    },
-                    "/scopes/home.layout/textDim": {
-                        "c": 1,
-                        "h": 0,
-                        "id": "accent",
-                        "l": 0
-                    },
-                    "/scopes/home.layout/textSoft": {
-                        "c": 1,
-                        "h": 0,
-                        "id": "accent",
-                        "l": 0
-                    },
-                    "/scopes/home.refresh/textDim": {
-                        "c": 1,
-                        "h": 0,
-                        "id": "accent",
-                        "l": 0
-                    },
-                    "/scopes/home.refresh/textSoft": {
-                        "c": 1,
-                        "h": 0,
-                        "id": "accent",
-                        "l": 0
-                    },
-                    "/scopes/library.layout/highlight": {
-                        "dc": 0,
-                        "hue": 89.876,
-                        "id": "ink",
-                        "l": 0
-                    },
-                    "/scopes/library.layout/textDim": {
-                        "c": 1,
-                        "h": 0,
-                        "id": "accent",
-                        "l": 0
-                    },
-                    "/scopes/library.layout/textSoft": {
-                        "c": 1,
-                        "h": 0,
-                        "id": "accent",
-                        "l": 0
-                    },
-                    "/scopes/library.sort/textDim": {
-                        "c": 1,
-                        "h": 0,
-                        "id": "accent",
-                        "l": 0
-                    },
-                    "/scopes/library.sort/textSoft": {
-                        "c": 1,
-                        "h": 0,
-                        "id": "accent",
-                        "l": 0
-                    },
-                    "/scopes/np.tabs/textDim": {
-                        "c": 1,
-                        "h": 0,
-                        "id": "accent",
-                        "l": 0
-                    },
-                    "/scopes/np.tabs/textSoft": {
-                        "c": 1,
-                        "h": 0,
-                        "id": "accent",
-                        "l": 0
-                    },
-                    "/scopes/player/control": {
-                        "c": 1,
-                        "h": 0,
-                        "id": "accent",
-                        "l": 0
-                    },
-                    "/scopes/player/controlHover": {
-                        "c": 1,
-                        "h": 0,
-                        "id": "accent",
-                        "l": 0
-                    },
-                    "/scopes/playlist.layout/highlight": {
-                        "dc": 0,
-                        "hue": 89.876,
-                        "id": "ink",
-                        "l": 0
-                    },
-                    "/scopes/playlist.layout/textDim": {
-                        "c": 1,
-                        "h": 0,
-                        "id": "accent",
-                        "l": 0
-                    },
-                    "/scopes/playlist.layout/textSoft": {
-                        "c": 1,
-                        "h": 0,
-                        "id": "accent",
-                        "l": 0
-                    },
-                    "/scopes/queue.clear/textDim": {
-                        "c": 1,
-                        "h": 0,
-                        "id": "accent",
-                        "l": 0
-                    },
-                    "/scopes/queue.clear/textSoft": {
-                        "c": 1,
-                        "h": 0,
-                        "id": "accent",
-                        "l": 0
-                    },
-                    "/scopes/queue.shuffle/textDim": {
-                        "c": 1,
-                        "h": 0,
-                        "id": "accent",
-                        "l": 0
-                    },
-                    "/scopes/queue.shuffle/textSoft": {
-                        "c": 1,
-                        "h": 0,
-                        "id": "accent",
-                        "l": 0
-                    },
-                    "/scopes/queue.suggestions.chips/textDim": {
-                        "c": 1,
-                        "h": 0,
-                        "id": "accent",
-                        "l": 0
-                    },
-                    "/scopes/queue.suggestions.chips/textSoft": {
-                        "c": 1,
-                        "h": 0,
-                        "id": "accent",
-                        "l": 0
-                    },
-                    "/scopes/queue.tabs/textDim": {
-                        "c": 1,
-                        "h": 0,
-                        "id": "accent",
-                        "l": 0
-                    },
-                    "/scopes/queue.tabs/textSoft": {
-                        "c": 1,
-                        "h": 0,
-                        "id": "accent",
-                        "l": 0
-                    },
-                    "/scopes/search.filters/highlight": {
-                        "dc": 0,
-                        "hue": 89.876,
-                        "id": "ink",
-                        "l": 0
-                    },
-                    "/scopes/search.filters/textDim": {
-                        "c": 1,
-                        "h": 0,
-                        "id": "accent",
-                        "l": 0
-                    },
-                    "/scopes/search.filters/textSoft": {
-                        "c": 1,
-                        "h": 0,
-                        "id": "accent",
-                        "l": 0
-                    },
-                    "/scopes/search.layout/highlight": {
-                        "dc": 0,
-                        "hue": 89.876,
-                        "id": "ink",
-                        "l": 0
-                    },
-                    "/scopes/search.layout/textDim": {
-                        "c": 1,
-                        "h": 0,
-                        "id": "accent",
-                        "l": 0
-                    },
-                    "/scopes/search.layout/textSoft": {
-                        "c": 1,
-                        "h": 0,
-                        "id": "accent",
-                        "l": 0
-                    },
-                    "/scopes/settings.tabs/textDim": {
-                        "c": 1,
-                        "h": 0,
-                        "id": "accent",
-                        "l": 0
-                    },
-                    "/scopes/settings.tabs/textSoft": {
-                        "c": 1,
-                        "h": 0,
-                        "id": "accent",
-                        "l": 0
-                    },
-                    "/scopes/subs.layout/highlight": {
-                        "dc": 0,
-                        "hue": 89.876,
-                        "id": "ink",
-                        "l": 0
-                    },
-                    "/scopes/subs.layout/textDim": {
-                        "c": 1,
-                        "h": 0,
-                        "id": "accent",
-                        "l": 0
-                    },
-                    "/scopes/subs.layout/textSoft": {
-                        "c": 1,
-                        "h": 0,
-                        "id": "accent",
-                        "l": 0
-                    },
-                    "/scopes/subs.refresh/textDim": {
-                        "c": 1,
-                        "h": 0,
-                        "id": "accent",
-                        "l": 0
-                    },
-                    "/scopes/subs.refresh/textSoft": {
-                        "c": 1,
-                        "h": 0,
-                        "id": "accent",
-                        "l": 0
-                    },
-                    "/scopes/tabs.track/textDim": {
-                        "dc": 0,
-                        "hue": 89.876,
-                        "id": "ink",
-                        "l": 0
-                    },
-                    "/scopes/tabs/textDim": {
-                        "c": 1,
-                        "h": 0,
-                        "id": "accent",
-                        "l": 0
-                    },
-                    "/scopes/tabs/textSoft": {
-                        "c": 1,
-                        "h": 0,
-                        "id": "accent",
-                        "l": 0
-                    },
-                    "/scopes/title.pin/highlight": {
-                        "dc": 0,
-                        "hue": 89.876,
-                        "id": "ground",
-                        "l": 0.946,
-                        "layers": false
-                    },
-                    "/scopes/title.search/highlight": {
-                        "dc": 0,
-                        "hue": 89.876,
-                        "id": "ground",
-                        "l": 0.946,
-                        "layers": false
-                    },
-                    "/scopes/title.settings/highlight": {
-                        "dc": 0,
-                        "hue": 89.876,
-                        "id": "ground",
-                        "l": 0.946,
-                        "layers": false
-                    },
-                    "/scopes/toast/text": {
-                        "dc": 0,
-                        "hue": 89.876,
-                        "id": "ink",
-                        "l": 0
-                    },
-                    "/scopes/tooltip/text": {
-                        "dc": 0,
-                        "hue": 0,
-                        "id": "ground",
-                        "l": 0
-                    }
-                },
-                "tints": {
-                    "accent": {
-                        "colour": "#3ec196",
-                        "layers": [
-                            {
-                                "params": {
-                                    "angle": 0,
-                                    "colours": [
-                                        "#5fe3a8"
-                                    ],
-                                    "scale": 0.1,
-                                    "speed": 0
-                                },
-                                "source": "agate"
-                            }
-                        ]
-                    },
-                    "ground": {
-                        "colour": "#000000",
-                        "layers": [
-                            {
-                                "colour": "#000000",
-                                "opacity": 0.48,
-                                "params": {
-                                    "angle": 0,
-                                    "colours": [
-                                        "#0a2a2f"
-                                    ],
-                                    "scale": 5.45,
-                                    "speed": 0.06
-                                },
-                                "source": "comic"
-                            },
-                            {
-                                "colour": "#3e6267",
-                                "params": {
-                                    "speed": 0
-                                },
-                                "source": "pixelate"
-                            },
-                            {
-                                "colour": "#2e000000",
-                                "mask": "edge",
-                                "maskDist": 5.2,
-                                "maskSoft": 16,
-                                "params": {
-                                    "angle": 150,
-                                    "colours": [
-                                        "#14305b",
-                                        "#17e068"
-                                    ],
-                                    "scale": 1,
-                                    "speed": 1
-                                },
-                                "source": "opal"
-                            },
-                            {
-                                "colour": "#000000",
-                                "params": {
-                                    "levels": 3,
-                                    "pattern": 0
-                                },
-                                "source": "dither"
-                            }
-                        ]
-                    },
-                    "ink": "#ececec",
-                    "title": {
-                        "colour": "#0d0d0d",
-                        "layers": [
-                            {
-                                "colour": "#4593621d",
-                                "params": {
-                                    "angle": 150,
-                                    "colours": [
-                                        "#2156aa",
-                                        "#17e068"
-                                    ],
-                                    "scale": 1,
-                                    "speed": 0.32
-                                },
-                                "source": "opal"
-                            },
-                            {
-                                "colour": "#b7094741",
-                                "mask": "core",
-                                "maskDist": 2.6,
-                                "maskSoft": 5,
-                                "params": {
-                                    "angle": 0,
-                                    "colours": [
-                                    ],
-                                    "scale": 0.1,
-                                    "speed": 0
-                                },
-                                "source": "metal"
-                            },
-                            {
-                                "colour": "#000000",
-                                "params": {
-                                    "auto": 0,
-                                    "black": 0,
-                                    "brightness": 0.002,
-                                    "contrast": 1,
-                                    "edges": 1,
-                                    "fit": 2,
-                                    "gamma": 1,
-                                    "levels": 3,
-                                    "match": 1,
-                                    "midtones": 1.001,
-                                    "pattern": 0,
-                                    "serpentine": 1,
-                                    "set": 0,
-                                    "size": 1,
-                                    "spread": 0.8,
-                                    "strength": 1.004,
-                                    "white": 1
-                                },
-                                "source": "dither"
-                            }
-                        ]
-                    }
-                }
-            },
-            {
-                "advanced": [
-                    {
-                        "set": {
-                            "/palette/closeHover": "#ff4d4d",
-                            "/palette/danger": "#ff4d4d",
-                            "/scopes/title.close/closeHover": "#ff4d4d"
-                        }
-                    }
-                ],
                 "id": "indigo-dust-2",
                 "mode": "dark",
                 "name": "Indigo Dust",
@@ -6333,6 +5232,1065 @@
                                         "#17161e",
                                         "#282638",
                                         "#17161e"
+                                    ],
+                                    "palv": 2,
+                                    "pattern": 0,
+                                    "set": 1,
+                                    "size": 2,
+                                    "speed": 0,
+                                    "strength": 1.05
+                                },
+                                "source": "dither"
+                            }
+                        ]
+                    }
+                }
+            },
+            {
+                "advanced": [
+                    {
+                        "set": {
+                            "/palette/closeHover": "#ff4d4d",
+                            "/palette/danger": "#ff4d4d",
+                            "/scopes/title.close/closeHover": "#ff4d4d"
+                        }
+                    }
+                ],
+                "id": "the-cloud",
+                "mode": "dark",
+                "name": "The Cloud",
+                "refs": {
+                    "/palette/accent": {
+                        "c": 1,
+                        "h": 0,
+                        "id": "accent",
+                        "l": 0
+                    },
+                    "/palette/accentHover": {
+                        "c": 1,
+                        "h": 0,
+                        "id": "accent",
+                        "l": 0
+                    },
+                    "/palette/accentPress": {
+                        "c": 1,
+                        "h": 0,
+                        "id": "accent",
+                        "l": 0
+                    },
+                    "/palette/badge": {
+                        "dc": 0,
+                        "hue": 89.876,
+                        "id": "ink",
+                        "l": 0
+                    },
+                    "/palette/badgeInk": {
+                        "dc": 0,
+                        "hue": 0,
+                        "id": "ground",
+                        "l": 0
+                    },
+                    "/palette/border": {
+                        "dc": 0,
+                        "hue": 89.876,
+                        "id": "ink",
+                        "l": -0.249
+                    },
+                    "/palette/borderStrong": {
+                        "dc": 0,
+                        "hue": 89.876,
+                        "id": "ink",
+                        "l": 0
+                    },
+                    "/palette/button": {
+                        "dc": 0,
+                        "hue": 89.876,
+                        "id": "ground",
+                        "l": 0.022
+                    },
+                    "/palette/buttonActive": {
+                        "dc": 0,
+                        "hue": 0,
+                        "id": "ground",
+                        "l": 0
+                    },
+                    "/palette/buttonHover": {
+                        "dc": 0,
+                        "hue": 89.876,
+                        "id": "ground",
+                        "l": 0.038
+                    },
+                    "/palette/buttonPress": {
+                        "dc": 0,
+                        "hue": 89.876,
+                        "id": "ground",
+                        "l": 0.059
+                    },
+                    "/palette/card": {
+                        "dc": 0,
+                        "hue": 0,
+                        "id": "ground",
+                        "l": 0
+                    },
+                    "/palette/card::edge": {
+                        "dc": 0,
+                        "hue": 89.876,
+                        "id": "ink",
+                        "l": 0
+                    },
+                    "/palette/cardArt::edge": {
+                        "dc": 0,
+                        "hue": 89.876,
+                        "id": "ink",
+                        "l": 0
+                    },
+                    "/palette/cardHover": {
+                        "dc": 0,
+                        "hue": 0,
+                        "id": "ground",
+                        "l": 0
+                    },
+                    "/palette/cardHover::edge": {
+                        "c": 1,
+                        "h": 0,
+                        "id": "accent",
+                        "l": 0
+                    },
+                    "/palette/cardSelected": {
+                        "dc": 0,
+                        "hue": 0,
+                        "id": "ground",
+                        "l": 0
+                    },
+                    "/palette/cardSelected::edge": {
+                        "dc": 0,
+                        "hue": 89.876,
+                        "id": "ink",
+                        "l": 0
+                    },
+                    "/palette/checkBox/layers/1": {
+                        "dc": 0,
+                        "hue": 89.876,
+                        "id": "ink",
+                        "l": 0
+                    },
+                    "/palette/checkBoxHover/layers/1": {
+                        "c": 1,
+                        "h": 0,
+                        "id": "accent",
+                        "l": 0
+                    },
+                    "/palette/checkBoxOn/layers/1": {
+                        "dc": 0,
+                        "hue": 89.876,
+                        "id": "ink",
+                        "l": 0
+                    },
+                    "/palette/checkBoxOnHover/layers/1": {
+                        "c": 1,
+                        "h": 0,
+                        "id": "accent",
+                        "l": 0
+                    },
+                    "/palette/checkMark": {
+                        "dc": 0,
+                        "hue": 89.876,
+                        "id": "ink",
+                        "l": 0
+                    },
+                    "/palette/chrome": {
+                        "dc": 0,
+                        "hue": 0,
+                        "id": "ground",
+                        "l": 0
+                    },
+                    "/palette/close": {
+                        "dc": 0,
+                        "hue": 89.876,
+                        "id": "ground",
+                        "l": 0.946,
+                        "layers": false
+                    },
+                    "/palette/closeFace": {
+                        "c": 1,
+                        "h": 0,
+                        "id": "title",
+                        "l": 0
+                    },
+                    "/palette/closeFaceHover": {
+                        "c": 1.028,
+                        "h": -0.783,
+                        "id": "title",
+                        "l": 0.174
+                    },
+                    "/palette/control": {
+                        "c": 1,
+                        "h": 0,
+                        "id": "accent",
+                        "l": 0
+                    },
+                    "/palette/controlHover": {
+                        "dc": 0,
+                        "hue": 89.876,
+                        "id": "ink",
+                        "l": 0
+                    },
+                    "/palette/controlOff": {
+                        "dc": 0,
+                        "hue": 89.876,
+                        "id": "ink",
+                        "l": -0.249
+                    },
+                    "/palette/dialog": {
+                        "dc": 0,
+                        "hue": 0,
+                        "id": "ground",
+                        "l": 0
+                    },
+                    "/palette/graph": {
+                        "c": 1,
+                        "h": 0,
+                        "id": "accent",
+                        "l": 0
+                    },
+                    "/palette/highlight": {
+                        "c": 1,
+                        "h": 0,
+                        "id": "accent",
+                        "l": 0
+                    },
+                    "/palette/iconFace": {
+                        "dc": 0,
+                        "hue": 89.876,
+                        "id": "ground",
+                        "l": 0.022
+                    },
+                    "/palette/iconFaceActive": {
+                        "dc": 0,
+                        "hue": 0,
+                        "id": "ground",
+                        "l": 0
+                    },
+                    "/palette/iconFaceActivePress": {
+                        "dc": 0,
+                        "hue": 89.876,
+                        "id": "ground",
+                        "l": 0.059
+                    },
+                    "/palette/iconFaceHover": {
+                        "dc": 0,
+                        "hue": 89.876,
+                        "id": "ground",
+                        "l": 0.038
+                    },
+                    "/palette/iconFacePress": {
+                        "dc": 0,
+                        "hue": 89.876,
+                        "id": "ground",
+                        "l": 0.059
+                    },
+                    "/palette/input": {
+                        "dc": 0,
+                        "hue": 0,
+                        "id": "ground",
+                        "l": 0
+                    },
+                    "/palette/link": {
+                        "c": 1,
+                        "h": 0,
+                        "id": "accent",
+                        "l": 0
+                    },
+                    "/palette/lyricCurrent": {
+                        "c": 1,
+                        "h": 0,
+                        "id": "accent",
+                        "l": 0
+                    },
+                    "/palette/lyricRest": {
+                        "dc": 0,
+                        "hue": 89.876,
+                        "id": "ink",
+                        "l": -0.177
+                    },
+                    "/palette/markInk": {
+                        "dc": 0,
+                        "hue": 89.876,
+                        "id": "ink",
+                        "l": 0
+                    },
+                    "/palette/menu": {
+                        "dc": 0,
+                        "hue": 0,
+                        "id": "ground",
+                        "l": 0
+                    },
+                    "/palette/menuRule": {
+                        "dc": 0,
+                        "hue": 89.876,
+                        "id": "ink",
+                        "l": 0
+                    },
+                    "/palette/newDot": {
+                        "c": 1,
+                        "h": 0,
+                        "id": "accent",
+                        "l": 0
+                    },
+                    "/palette/panel": {
+                        "dc": 0,
+                        "hue": 0,
+                        "id": "ground",
+                        "l": 0
+                    },
+                    "/palette/panelHeader": {
+                        "dc": 0,
+                        "hue": 0,
+                        "id": "ground",
+                        "l": 0
+                    },
+                    "/palette/player": {
+                        "dc": 0,
+                        "hue": 0,
+                        "id": "ground",
+                        "l": 0
+                    },
+                    "/palette/primaryFace": {
+                        "dc": 0,
+                        "hue": 89.876,
+                        "id": "ground",
+                        "l": 0.022
+                    },
+                    "/palette/primaryFaceHover": {
+                        "dc": 0,
+                        "hue": 89.876,
+                        "id": "ground",
+                        "l": 0.038
+                    },
+                    "/palette/primaryFacePress": {
+                        "dc": 0,
+                        "hue": 89.876,
+                        "id": "ground",
+                        "l": 0.059
+                    },
+                    "/palette/roundFace": {
+                        "dc": 0,
+                        "hue": 89.876,
+                        "id": "ground",
+                        "l": 0.022
+                    },
+                    "/palette/roundFaceHover": {
+                        "dc": 0,
+                        "hue": 89.876,
+                        "id": "ground",
+                        "l": 0.038
+                    },
+                    "/palette/roundFacePress": {
+                        "dc": 0,
+                        "hue": 89.876,
+                        "id": "ground",
+                        "l": 0.059
+                    },
+                    "/palette/row::edge": {
+                        "dc": 0,
+                        "hue": 89.876,
+                        "id": "ink",
+                        "l": 0
+                    },
+                    "/palette/scrollbar": {
+                        "dc": 0,
+                        "hue": 89.876,
+                        "id": "ink",
+                        "l": -0.407
+                    },
+                    "/palette/scrollbarThumb": {
+                        "dc": 0,
+                        "hue": 89.876,
+                        "id": "ink",
+                        "l": -0.407
+                    },
+                    "/palette/scrollbarTrack": {
+                        "dc": 0,
+                        "hue": 89.876,
+                        "id": "ground",
+                        "l": 0.022
+                    },
+                    "/palette/scrubberTrack/layers/1": {
+                        "dc": 0,
+                        "hue": 89.876,
+                        "id": "ink",
+                        "l": 0
+                    },
+                    "/palette/selected": {
+                        "dc": 0,
+                        "hue": 0,
+                        "id": "ground",
+                        "l": 0
+                    },
+                    "/palette/skeleton": {
+                        "dc": 0,
+                        "hue": 89.876,
+                        "id": "ground",
+                        "l": 0.022
+                    },
+                    "/palette/sliderFill": {
+                        "dc": 0,
+                        "hue": 89.876,
+                        "id": "ink",
+                        "l": 0
+                    },
+                    "/palette/sliderKnob": {
+                        "dc": 0,
+                        "hue": 89.876,
+                        "id": "ink",
+                        "l": 0
+                    },
+                    "/palette/sliderTrack/layers/0": {
+                        "dc": 0,
+                        "hue": 0,
+                        "id": "ground",
+                        "l": 0
+                    },
+                    "/palette/sliderTrack/layers/1": {
+                        "dc": 0,
+                        "hue": 89.876,
+                        "id": "ink",
+                        "l": 0
+                    },
+                    "/palette/tabFace": {
+                        "dc": 0,
+                        "hue": 89.876,
+                        "id": "ground",
+                        "l": 0.022
+                    },
+                    "/palette/tabFaceActive": {
+                        "dc": 0,
+                        "hue": 0,
+                        "id": "ground",
+                        "l": 0
+                    },
+                    "/palette/tabFaceActivePress": {
+                        "dc": 0,
+                        "hue": 89.876,
+                        "id": "ground",
+                        "l": 0.059
+                    },
+                    "/palette/tabFaceHover": {
+                        "dc": 0,
+                        "hue": 89.876,
+                        "id": "ground",
+                        "l": 0.038
+                    },
+                    "/palette/tabFacePress": {
+                        "dc": 0,
+                        "hue": 89.876,
+                        "id": "ground",
+                        "l": 0.059
+                    },
+                    "/palette/text": {
+                        "dc": 0,
+                        "hue": 89.876,
+                        "id": "ink",
+                        "l": 0
+                    },
+                    "/palette/textDim": {
+                        "dc": 0,
+                        "hue": 89.876,
+                        "id": "ink",
+                        "l": -0.177
+                    },
+                    "/palette/textDimOnSelected": {
+                        "dc": 0,
+                        "hue": 89.876,
+                        "id": "ink",
+                        "l": -0.177
+                    },
+                    "/palette/textFaint": {
+                        "dc": 0,
+                        "hue": 89.876,
+                        "id": "ink",
+                        "l": -0.249
+                    },
+                    "/palette/textOnAccent": {
+                        "dc": 0,
+                        "hue": 0,
+                        "id": "ground",
+                        "l": 0
+                    },
+                    "/palette/textOnActive": {
+                        "dc": 0,
+                        "hue": 89.876,
+                        "id": "ink",
+                        "l": 0
+                    },
+                    "/palette/textOnButton": {
+                        "dc": 0,
+                        "hue": 89.876,
+                        "id": "ink",
+                        "l": 0
+                    },
+                    "/palette/textOnHover": {
+                        "dc": 0,
+                        "hue": 89.876,
+                        "id": "ink",
+                        "l": 0
+                    },
+                    "/palette/textOnPrimary": {
+                        "dc": 0,
+                        "hue": 89.876,
+                        "id": "ink",
+                        "l": 0
+                    },
+                    "/palette/textOnSelected": {
+                        "dc": 0,
+                        "hue": 89.876,
+                        "id": "ink",
+                        "l": 0
+                    },
+                    "/palette/textOnTitle": {
+                        "dc": 0,
+                        "hue": 89.876,
+                        "id": "ground",
+                        "l": 0.946,
+                        "layers": false
+                    },
+                    "/palette/textOverArt": {
+                        "dc": 0,
+                        "hue": 89.876,
+                        "id": "ink",
+                        "l": 0
+                    },
+                    "/palette/textSoft": {
+                        "dc": 0,
+                        "hue": 89.876,
+                        "id": "ink",
+                        "l": 0
+                    },
+                    "/palette/title": {
+                        "c": 1,
+                        "h": 0,
+                        "id": "title",
+                        "l": 0
+                    },
+                    "/palette/titleButton": {
+                        "c": 1,
+                        "h": 0,
+                        "id": "title",
+                        "l": 0
+                    },
+                    "/palette/titleButtonActive": {
+                        "c": 1.028,
+                        "h": -0.783,
+                        "id": "title",
+                        "l": 0.174
+                    },
+                    "/palette/titleButtonBorder": {
+                        "dc": 0,
+                        "hue": 89.876,
+                        "id": "ink",
+                        "l": -0.249
+                    },
+                    "/palette/titleButtonBorderHover": {
+                        "dc": 0,
+                        "hue": 89.876,
+                        "id": "ground",
+                        "l": 0.946
+                    },
+                    "/palette/titleButtonHover": {
+                        "c": 1.028,
+                        "h": -0.783,
+                        "id": "title",
+                        "l": 0.174
+                    },
+                    "/palette/titleButtonPress": {
+                        "c": 0.965,
+                        "h": -0.517,
+                        "id": "title",
+                        "l": 0.263
+                    },
+                    "/palette/titleGlyph": {
+                        "dc": 0,
+                        "hue": 89.876,
+                        "id": "ground",
+                        "l": 0.946,
+                        "layers": false
+                    },
+                    "/palette/titleGlyphActive": {
+                        "dc": 0,
+                        "hue": 89.876,
+                        "id": "ground",
+                        "l": 0.946,
+                        "layers": false
+                    },
+                    "/palette/titleGlyphHover": {
+                        "dc": 0,
+                        "hue": 89.876,
+                        "id": "ground",
+                        "l": 0.946,
+                        "layers": false
+                    },
+                    "/palette/toast": {
+                        "dc": 0,
+                        "hue": 0,
+                        "id": "ground",
+                        "l": 0
+                    },
+                    "/palette/toast::edge": {
+                        "dc": 0,
+                        "hue": 89.876,
+                        "id": "ink",
+                        "l": 0
+                    },
+                    "/palette/toggleKnob": {
+                        "dc": 0,
+                        "hue": 0,
+                        "id": "ground",
+                        "l": 0
+                    },
+                    "/palette/toggleOff": {
+                        "dc": 0,
+                        "hue": 0,
+                        "id": "ground",
+                        "l": 0
+                    },
+                    "/palette/toggleOn": {
+                        "c": 1,
+                        "h": 0,
+                        "id": "accent",
+                        "l": 0
+                    },
+                    "/palette/tooltip": {
+                        "dc": 0,
+                        "hue": 89.876,
+                        "id": "ink",
+                        "l": 0
+                    },
+                    "/palette/volumeTrack/layers/1": {
+                        "dc": 0,
+                        "hue": 89.876,
+                        "id": "ink",
+                        "l": 0
+                    },
+                    "/palette/window": {
+                        "dc": 0,
+                        "hue": 0,
+                        "id": "ground",
+                        "l": 0
+                    },
+                    "/palette/windowBorder": {
+                        "dc": 0,
+                        "hue": 89.876,
+                        "id": "ink",
+                        "l": 0
+                    },
+                    "/scopes/bar.title/text": {
+                        "c": 1,
+                        "h": 0,
+                        "id": "accent",
+                        "l": 0
+                    },
+                    "/scopes/card/text": {
+                        "c": 1,
+                        "h": 0,
+                        "id": "accent",
+                        "l": 0
+                    },
+                    "/scopes/card/textDimOnSelected": {
+                        "dc": 0,
+                        "hue": 89.876,
+                        "id": "ink",
+                        "l": -0.177
+                    },
+                    "/scopes/card/textOnSelected": {
+                        "dc": 0,
+                        "hue": 89.876,
+                        "id": "ink",
+                        "l": 0
+                    },
+                    "/scopes/channel.layout/highlight": {
+                        "dc": 0,
+                        "hue": 89.876,
+                        "id": "ink",
+                        "l": 0
+                    },
+                    "/scopes/channel.layout/textDim": {
+                        "c": 1,
+                        "h": 0,
+                        "id": "accent",
+                        "l": 0
+                    },
+                    "/scopes/channel.layout/textSoft": {
+                        "c": 1,
+                        "h": 0,
+                        "id": "accent",
+                        "l": 0
+                    },
+                    "/scopes/home.chipTrack/textDim": {
+                        "dc": 0,
+                        "hue": 89.876,
+                        "id": "ink",
+                        "l": 0
+                    },
+                    "/scopes/home.chips/textDim": {
+                        "c": 1,
+                        "h": 0,
+                        "id": "accent",
+                        "l": 0
+                    },
+                    "/scopes/home.chips/textSoft": {
+                        "c": 1,
+                        "h": 0,
+                        "id": "accent",
+                        "l": 0
+                    },
+                    "/scopes/home.layout/highlight": {
+                        "dc": 0,
+                        "hue": 89.876,
+                        "id": "ink",
+                        "l": 0
+                    },
+                    "/scopes/home.layout/textDim": {
+                        "c": 1,
+                        "h": 0,
+                        "id": "accent",
+                        "l": 0
+                    },
+                    "/scopes/home.layout/textSoft": {
+                        "c": 1,
+                        "h": 0,
+                        "id": "accent",
+                        "l": 0
+                    },
+                    "/scopes/home.refresh/textDim": {
+                        "c": 1,
+                        "h": 0,
+                        "id": "accent",
+                        "l": 0
+                    },
+                    "/scopes/home.refresh/textSoft": {
+                        "c": 1,
+                        "h": 0,
+                        "id": "accent",
+                        "l": 0
+                    },
+                    "/scopes/library.layout/highlight": {
+                        "dc": 0,
+                        "hue": 89.876,
+                        "id": "ink",
+                        "l": 0
+                    },
+                    "/scopes/library.layout/textDim": {
+                        "c": 1,
+                        "h": 0,
+                        "id": "accent",
+                        "l": 0
+                    },
+                    "/scopes/library.layout/textSoft": {
+                        "c": 1,
+                        "h": 0,
+                        "id": "accent",
+                        "l": 0
+                    },
+                    "/scopes/library.sort/textDim": {
+                        "c": 1,
+                        "h": 0,
+                        "id": "accent",
+                        "l": 0
+                    },
+                    "/scopes/library.sort/textSoft": {
+                        "c": 1,
+                        "h": 0,
+                        "id": "accent",
+                        "l": 0
+                    },
+                    "/scopes/np.tabs/textDim": {
+                        "c": 1,
+                        "h": 0,
+                        "id": "accent",
+                        "l": 0
+                    },
+                    "/scopes/np.tabs/textSoft": {
+                        "c": 1,
+                        "h": 0,
+                        "id": "accent",
+                        "l": 0
+                    },
+                    "/scopes/player/control": {
+                        "c": 1,
+                        "h": 0,
+                        "id": "accent",
+                        "l": 0
+                    },
+                    "/scopes/player/controlHover": {
+                        "c": 1,
+                        "h": 0,
+                        "id": "accent",
+                        "l": 0
+                    },
+                    "/scopes/playlist.layout/highlight": {
+                        "dc": 0,
+                        "hue": 89.876,
+                        "id": "ink",
+                        "l": 0
+                    },
+                    "/scopes/playlist.layout/textDim": {
+                        "c": 1,
+                        "h": 0,
+                        "id": "accent",
+                        "l": 0
+                    },
+                    "/scopes/playlist.layout/textSoft": {
+                        "c": 1,
+                        "h": 0,
+                        "id": "accent",
+                        "l": 0
+                    },
+                    "/scopes/queue.clear/textDim": {
+                        "c": 1,
+                        "h": 0,
+                        "id": "accent",
+                        "l": 0
+                    },
+                    "/scopes/queue.clear/textSoft": {
+                        "c": 1,
+                        "h": 0,
+                        "id": "accent",
+                        "l": 0
+                    },
+                    "/scopes/queue.shuffle/textDim": {
+                        "c": 1,
+                        "h": 0,
+                        "id": "accent",
+                        "l": 0
+                    },
+                    "/scopes/queue.shuffle/textSoft": {
+                        "c": 1,
+                        "h": 0,
+                        "id": "accent",
+                        "l": 0
+                    },
+                    "/scopes/queue.suggestions.chips/textDim": {
+                        "c": 1,
+                        "h": 0,
+                        "id": "accent",
+                        "l": 0
+                    },
+                    "/scopes/queue.suggestions.chips/textSoft": {
+                        "c": 1,
+                        "h": 0,
+                        "id": "accent",
+                        "l": 0
+                    },
+                    "/scopes/queue.tabs/textDim": {
+                        "c": 1,
+                        "h": 0,
+                        "id": "accent",
+                        "l": 0
+                    },
+                    "/scopes/queue.tabs/textSoft": {
+                        "c": 1,
+                        "h": 0,
+                        "id": "accent",
+                        "l": 0
+                    },
+                    "/scopes/search.filters/highlight": {
+                        "dc": 0,
+                        "hue": 89.876,
+                        "id": "ink",
+                        "l": 0
+                    },
+                    "/scopes/search.filters/textDim": {
+                        "c": 1,
+                        "h": 0,
+                        "id": "accent",
+                        "l": 0
+                    },
+                    "/scopes/search.filters/textSoft": {
+                        "c": 1,
+                        "h": 0,
+                        "id": "accent",
+                        "l": 0
+                    },
+                    "/scopes/search.layout/highlight": {
+                        "dc": 0,
+                        "hue": 89.876,
+                        "id": "ink",
+                        "l": 0
+                    },
+                    "/scopes/search.layout/textDim": {
+                        "c": 1,
+                        "h": 0,
+                        "id": "accent",
+                        "l": 0
+                    },
+                    "/scopes/search.layout/textSoft": {
+                        "c": 1,
+                        "h": 0,
+                        "id": "accent",
+                        "l": 0
+                    },
+                    "/scopes/settings.tabs/textDim": {
+                        "c": 1,
+                        "h": 0,
+                        "id": "accent",
+                        "l": 0
+                    },
+                    "/scopes/settings.tabs/textSoft": {
+                        "c": 1,
+                        "h": 0,
+                        "id": "accent",
+                        "l": 0
+                    },
+                    "/scopes/subs.layout/highlight": {
+                        "dc": 0,
+                        "hue": 89.876,
+                        "id": "ink",
+                        "l": 0
+                    },
+                    "/scopes/subs.layout/textDim": {
+                        "c": 1,
+                        "h": 0,
+                        "id": "accent",
+                        "l": 0
+                    },
+                    "/scopes/subs.layout/textSoft": {
+                        "c": 1,
+                        "h": 0,
+                        "id": "accent",
+                        "l": 0
+                    },
+                    "/scopes/subs.refresh/textDim": {
+                        "c": 1,
+                        "h": 0,
+                        "id": "accent",
+                        "l": 0
+                    },
+                    "/scopes/subs.refresh/textSoft": {
+                        "c": 1,
+                        "h": 0,
+                        "id": "accent",
+                        "l": 0
+                    },
+                    "/scopes/tabs.track/textDim": {
+                        "dc": 0,
+                        "hue": 89.876,
+                        "id": "ink",
+                        "l": 0
+                    },
+                    "/scopes/tabs/textDim": {
+                        "c": 1,
+                        "h": 0,
+                        "id": "accent",
+                        "l": 0
+                    },
+                    "/scopes/tabs/textSoft": {
+                        "c": 1,
+                        "h": 0,
+                        "id": "accent",
+                        "l": 0
+                    },
+                    "/scopes/title.pin/highlight": {
+                        "dc": 0,
+                        "hue": 89.876,
+                        "id": "ground",
+                        "l": 0.946,
+                        "layers": false
+                    },
+                    "/scopes/title.search/highlight": {
+                        "dc": 0,
+                        "hue": 89.876,
+                        "id": "ground",
+                        "l": 0.946,
+                        "layers": false
+                    },
+                    "/scopes/title.settings/highlight": {
+                        "dc": 0,
+                        "hue": 89.876,
+                        "id": "ground",
+                        "l": 0.946,
+                        "layers": false
+                    },
+                    "/scopes/toast/text": {
+                        "dc": 0,
+                        "hue": 89.876,
+                        "id": "ink",
+                        "l": 0
+                    },
+                    "/scopes/tooltip/text": {
+                        "dc": 0,
+                        "hue": 0,
+                        "id": "ground",
+                        "l": 0
+                    }
+                },
+                "tints": {
+                    "accent": "#ffffff",
+                    "ground": {
+                        "colour": "#1a1a1a",
+                        "layers": [
+                            {
+                                "params": {
+                                    "angle": 43,
+                                    "scale": 2.75,
+                                    "speed": 0.43
+                                },
+                                "source": "nebula"
+                            },
+                            {
+                                "colour": "#4a3432",
+                                "params": {
+                                    "levels": 2,
+                                    "pal": [
+                                        "#4a3432",
+                                        "#2b2727",
+                                        "#1a1a1a",
+                                        "#1a1a1a",
+                                        "#1a1a1a",
+                                        "#1a1a1a",
+                                        "#1a1a1a"
+                                    ],
+                                    "palv": 2,
+                                    "pattern": 0,
+                                    "set": 1,
+                                    "size": 1,
+                                    "speed": 0
+                                },
+                                "source": "dither"
+                            }
+                        ]
+                    },
+                    "ink": "#e6e6e6",
+                    "title": {
+                        "colour": "#0e0909",
+                        "layers": [
+                            {
+                                "colour": "#8d6c6a",
+                                "params": {
+                                    "angle": 0,
+                                    "colours": [
+                                    ],
+                                    "scale": 1,
+                                    "sheen": 0,
+                                    "speed": 0
+                                },
+                                "source": "metal"
+                            },
+                            {
+                                "colour": "#3e1b18",
+                                "opacity": 0.31,
+                                "params": {
+                                    "auto": 1,
+                                    "brightness": -0.03,
+                                    "levels": 3,
+                                    "pal": [
+                                        "#e9a9a3",
+                                        "#99534c",
+                                        "#3e1b18",
+                                        "#1d1817",
+                                        "#1d1817",
+                                        "#1d1817",
+                                        "#352a29",
+                                        "#1d1817"
                                     ],
                                     "palv": 2,
                                     "pattern": 0,

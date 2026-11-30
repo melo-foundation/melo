@@ -244,13 +244,16 @@ private slots:
         };
         store_->setActive(QStringLiteral("brutalissimo"));
         store_->setColourMode(QStringLiteral("dark"));
-        store_->pickColour(QStringLiteral("dark"), QStringLiteral("malachite-2525"));
+        store_->pickColour(QStringLiteral("dark"), QStringLiteral("dark"));
+        // a layered accent, as Malachite's (an extra theme now) carries
+        store_->setTintEdit(QStringLiteral("accent"), {{QStringLiteral("layers"),
+            QVariantList{QVariantMap{{QStringLiteral("source"), QStringLiteral("agate")}}}}});
         const QVariantMap ink = tintById(QStringLiteral("ink"));
         const QVariantMap accent = tintById(QStringLiteral("accent"));
         // unlayered tint keeps plain colour string in chip
         QCOMPARE(ink.value("chip").typeId(), QMetaType::QString);
         QCOMPARE(ink.value("chip").toString(), ink.value("colour").toString());
-        // Malachite 2525's layered accent (an agate layer) resolves to its layer stack
+        // the layered accent resolves to its layer stack
         QCOMPARE(accent.value("chip").typeId(), QMetaType::QVariantMap);
         const QVariantList agateLayers = accent.value("chip").toMap().value("layers").toList();
         QVERIFY(!agateLayers.isEmpty());
@@ -996,7 +999,7 @@ private slots:
             return out;
         };
         QCOMPARE(store_->wornColour(), QStringLiteral("system"));
-        QCOMPARE(shown(), (QStringList{"Ground", "Text", "Accent"}));
+        QCOMPARE(shown(), (QStringList{"Background", "Text", "Accent"}));
         store_->setColourMode(QStringLiteral("dark"));
         store_->pickColour(QStringLiteral("dark"), QStringLiteral("midnight"));
         QVERIFY(!shown().isEmpty());

@@ -131,7 +131,7 @@ function ownIndex(scopes) { return innerScopes(scopes).length ? 1 : 0 }
 // The rows a pick shows: a surface its face and edge (edge first when the edge was
 // picked), words their ink alone; the surface behind words is its own pick
 function partRows(part, edged, node) {
-    if (part === "ink") return [{ l: "Ink", node: node, part: "ink" }]
+    if (part === "ink") return [{ l: "Text", node: node, part: "ink" }]
     if (part === "edge" && edged) return [{ l: "Edge", node: node, part: "edge" }, { l: "Face", node: node, part: "face" }]
     return edged ? [{ l: "Face", node: node, part: "face" }, { l: "Edge", node: node, part: "edge" }] : [{ l: "Face", node: node, part: "face" }]
 }

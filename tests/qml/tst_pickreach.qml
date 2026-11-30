@@ -80,7 +80,7 @@ Item {
         function test_words_show_their_ink_alone() {
             ThemeEdit.pick(barTitle, null)
             compare(ThemeEdit.part, "ink")
-            compare(Reach.partRows(ThemeEdit.part, true, "Ink.Text").map(r => r.l), ["Ink"])
+            compare(Reach.partRows(ThemeEdit.part, true, "Ink.Text").map(r => r.l), ["Text"])
             compare(Reach.opacityKey(ThemeEdit.surfaceRole, ThemeEdit.part, { scope: "bar.title", everything: false }), "")
             ThemeEdit.pickContainerAt(Reach.crumbDepth(2, ThemeEdit.scopes))
             compare(ThemeEdit.part, "face")

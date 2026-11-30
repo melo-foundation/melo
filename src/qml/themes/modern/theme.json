@@ -11002,7 +11002,7 @@
         {
             "colour": "system:window",
             "id": "ground",
-            "name": "Ground"
+            "name": "Background"
         },
         {
             "colour": "system:text",
