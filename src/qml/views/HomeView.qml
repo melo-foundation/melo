@@ -54,13 +54,13 @@ HostedView {
         let used = 0
         for (let i = 0; i < chipModel.count; i++) {
             if (chipModel.get(i).placeholder !== true) return
-            used += chipModel.get(i).phW + chipRow.spacing
+            used += chipModel.get(i).phW + chipBar.row.spacing
         }
         const want = Math.max(chipBar.width, 1)
         while (used < want || chipModel.count < chipPhW.length) {
             const w = chipPhW[chipModel.count % chipPhW.length]
             chipModel.append({ text: "", token: "", isSelected: false, placeholder: true, phW: w })
-            used += w + chipRow.spacing
+            used += w + chipBar.row.spacing
         }
     }
     function applyChips(cs) {
@@ -704,7 +704,7 @@ HostedView {
             onClicked: view.refresh()
         }
 
-        Flickable {   // chip bar: horizontal drag-scroll with momentum
+        ChipBar {   // chip bar: horizontal drag-scroll with momentum
             id: chipBar
             objectName: "chipBar"
             anchors.left: refreshBtn.right
@@ -714,132 +714,46 @@ HostedView {
             anchors.verticalCenter: parent.verticalCenter
             height: view.ruled ? toolbar.cellH : 26
             visible: chipModel.count > 0
-            contentWidth: chipRow.width
-            flickableDirection: Flickable.HorizontalFlick
-            clip: true
-
-            readonly property bool fadeLeft: contentX > 2
-            readonly property bool fadeRight: contentX < contentWidth - width - 2
-            // Theme.overflowEdge: "cut" clips hard with a rule, the others mask the edge
-            layer.enabled: (fadeLeft || fadeRight) && !Theme.overflowCut
-            // OpacityMask, not MultiEffect: MultiEffect's mask is an alpha threshold (at
-            // maskThresholdMin 0 nothing is cut), while OpacityMask multiplies by alpha.
-            layer.effect: OpacityMask { maskSource: Theme.overflowDither ? chipDither : chipMask }
-            SegmentTrack { strip: chipRow; style: Theme.chips; separator: Theme.chipSeparator
-                           readonly property string themeScope: "home.chipTrack"
-                           readonly property string themeLabel: "Chip track" }
-            Row {
-                id: chipRow
-                readonly property string themeScope: "home.chips"
-                readonly property string themeLabel: "Chips"
-                spacing: Theme.chipStrip(Theme.gap(6))
-                Repeater {
-                    model: chipModel
-                    SelectTab {
-                        id: chipItem
-                        required property int index
-                        required property string text
-                        required property string token
-                        required property bool isSelected
-                        required property bool placeholder
-                        required property int phW
-                        style: Theme.chips
-                        label: text
-                        active: !placeholder && (view.activeChipToken === ""
-                            ? isSelected : token === view.activeChipToken)
-                        hover: chMa.containsMouse; pressed: chMa.pressed
-                        blank: placeholder
-                        fontSize: 11
-                        // the last runs to the bar's end in the grid, so a row shorter than the bar
-                        // ends at the layout keys with no empty cell; a longer row scrolls
-                        fillTo: view.ruled && index === chipModel.count - 1 ? chipBar.width - chipRow.x : -1
-                        fillAll: true
-                        width: (placeholder ? phW : implicitWidth) + fillStretch
-                        Behavior on width { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
-                        height: chipBar.height
-                        textOpacity: placeholder ? 0 : 1
-                        Behavior on textOpacity { NumberAnimation { duration: 180 } }
-                        Skeleton {
-                            anchors.fill: parent; radius: chipItem.radius
-                            opacity: chipItem.placeholder ? 1 : 0
-                            visible: opacity > 0
-                            Behavior on opacity { enabled: Theme.fades; NumberAnimation { duration: 180 } }
-                        }
-                        MouseArea { id: chMa; anchors.fill: parent; hoverEnabled: true
-                                    onClicked: view.chipClick({ text: chipItem.text, token: chipItem.token,
-                                                                isSelected: chipItem.isSelected,
-                                                                placeholder: chipItem.placeholder }) }
-                    }
+            ruled: view.ruled
+            chipScope: "home.chips"
+            trackScope: "home.chipTrack"
+            model: chipModel
+            delegate: SelectTab {
+                id: chipItem
+                required property int index
+                required property string text
+                required property string token
+                required property bool isSelected
+                required property bool placeholder
+                required property int phW
+                style: Theme.chips
+                label: text
+                active: !placeholder && (view.activeChipToken === ""
+                    ? isSelected : token === view.activeChipToken)
+                hover: chMa.containsMouse; pressed: chMa.pressed
+                blank: placeholder
+                fontSize: 11
+                // the last runs to the bar's end in the grid, so a row shorter than the bar
+                // ends at the layout keys with no empty cell; a longer row scrolls
+                fillTo: view.ruled && index === chipModel.count - 1 ? chipBar.width - chipBar.row.x : -1
+                fillAll: true
+                width: (placeholder ? phW : implicitWidth) + fillStretch
+                Behavior on width { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
+                height: chipBar.height
+                textOpacity: placeholder ? 0 : 1
+                Behavior on textOpacity { NumberAnimation { duration: 180 } }
+                Skeleton {
+                    anchors.fill: parent; radius: chipItem.radius
+                    opacity: chipItem.placeholder ? 1 : 0
+                    visible: opacity > 0
+                    Behavior on opacity { enabled: Theme.fades; NumberAnimation { duration: 180 } }
                 }
+                MouseArea { id: chMa; anchors.fill: parent; hoverEnabled: true
+                            onClicked: view.chipClick({ text: chipItem.text, token: chipItem.token,
+                                                        isSelected: chipItem.isSelected,
+                                                        placeholder: chipItem.placeholder }) }
             }
         }
-
-        // The chips fade their own alpha; a translucent Theme.window over them would
-        // tint, not hide. A plain Rectangle: MultiEffect makes the texture itself, and a
-        // layer of its own left nothing to sample. Stops bind through the id because
-        // `parent` inside a Gradient is the Gradient, which gave NaN.
-        Rectangle {
-            id: chipMask
-            width: chipBar.width
-            height: chipBar.height
-            visible: false
-            // A long linear ramp dims a wide band of chips instead of ending
-            // them: short, and weighted so most of the alpha is gone in the
-            // first few pixels.
-            readonly property real edge: Math.min(0.09, 12 / Math.max(1, width))
-            gradient: Gradient {
-                orientation: Gradient.Horizontal
-                GradientStop { position: 0.0
-                               color: chipBar.fadeLeft ? "#00ffffff" : "#ffffffff" }
-                GradientStop { position: chipMask.edge * 0.45
-                               color: chipBar.fadeLeft ? "#a0ffffff" : "#ffffffff" }
-                GradientStop { position: chipMask.edge; color: "#ffffffff" }
-                GradientStop { position: 1 - chipMask.edge; color: "#ffffffff" }
-                GradientStop { position: 1 - chipMask.edge * 0.45
-                               color: chipBar.fadeRight ? "#a0ffffff" : "#ffffffff" }
-                GradientStop { position: 1.0
-                               color: chipBar.fadeRight ? "#00ffffff" : "#ffffffff" }
-            }
-        }
-
-        // `overflowEdge` "dither": the same band as the fade, its alpha an ordered (Bayer 4x4)
-        // pattern of whole pixels, so the chips break up into the ground with no soft alpha
-        Canvas {
-            id: chipDither
-            width: chipBar.width
-            height: chipBar.height
-            visible: false
-            readonly property bool on: Theme.overflowDither
-            readonly property real band: Math.min(chipMask.edge * width, 12)
-            onWidthChanged: if (on) requestPaint()
-            onHeightChanged: if (on) requestPaint()
-            onOnChanged: if (on) requestPaint()
-            Connections { target: chipBar; function onFadeLeftChanged() { chipDither.requestPaint() }
-                                           function onFadeRightChanged() { chipDither.requestPaint() } }
-            onPaint: {
-                const ctx = getContext("2d")
-                ctx.reset()
-                ctx.fillStyle = "#ffffff"
-                const b = Math.max(1, Math.round(band)), w = Math.round(width), h = Math.round(height)
-                ctx.fillRect(b, 0, Math.max(0, w - 2 * b), h)
-                const bayer = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5]
-                for (let x = 0; x < b; x++) {
-                    // how much of the column stays, 0 at the very edge to 1 at the band's end
-                    const keep = (x + 0.5) / b
-                    for (let y = 0; y < h; y++) {
-                        const t = (bayer[(y % 4) * 4 + (x % 4)] + 0.5) / 16
-                        if (!chipBar.fadeLeft || keep > t) ctx.fillRect(x, y, 1, 1)
-                        if (!chipBar.fadeRight || keep > t) ctx.fillRect(w - 1 - x, y, 1, 1)
-                    }
-                }
-            }
-        }
-        // `overflowEdge` "cut": a hard edge, a 1 px rule where the chips are clipped
-        // in the grid the refresh cell's rule is that cut
-        Rectangle { visible: Theme.overflowCut && !view.ruled && chipBar.visible && chipBar.fadeLeft; x: chipBar.x; y: chipBar.y
-                    width: 1; height: chipBar.height; color: Theme.border }
-        Rectangle { visible: Theme.overflowCut && !view.ruled && chipBar.visible && chipBar.fadeRight; x: chipBar.x + chipBar.width - 1; y: chipBar.y
-                    width: 1; height: chipBar.height; color: Theme.border }
 
         LayoutToggle {
             id: layoutTgl

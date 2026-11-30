@@ -168,6 +168,8 @@ HostedView {
         Surface {
             id: backCell
             visible: view.ruled
+            // over the chip row, which runs under the rule they share
+            z: view.ruled ? 1 : 0
             x: -view.rule
             width: visible ? backBtn.implicitWidth + 2 * Theme.ctl(9) + 2 * view.rule : 0
             height: layoutBar.cellH
@@ -181,6 +183,7 @@ HostedView {
             objectName: "searchBack"
             readonly property string themeScope: "search.back"
             readonly property string themeLabel: "Back"
+            z: view.ruled ? 1 : 0
             anchors.verticalCenter: parent.verticalCenter
             text: "← Back"
             ink: backMa.containsMouse ? "text" : "textDim"
@@ -191,31 +194,37 @@ HostedView {
             MouseArea { id: backMa; anchors.fill: parent; hoverEnabled: true
                         onClicked: view.back() }
         }
-        // source filter chips (merged search) — only when >1 source
-        Row {
+        // source filter chips (merged search), only for more than one source: Home's chip bar
+        ChipBar {
             id: sourceChips
+            objectName: "sourceChips"
             anchors.left: view.ruled ? backCell.right : backBtn.right
-            anchors.leftMargin: view.ruled ? -view.rule : Theme.gap(12)
+            anchors.leftMargin: view.ruled && Theme.chipSeparator === "none" ? -view.rule : Theme.gap(12)
+            anchors.right: searchLayoutTgl.left
+            anchors.rightMargin: view.ruled && Theme.chipSeparator === "none" ? -view.rule : Theme.gap(8)
             anchors.verticalCenter: parent.verticalCenter
-            spacing: view.ruled ? -view.rule : Theme.gap(4)
+            height: view.ruled ? layoutBar.cellH : 26
             visible: view.sources.length > 1
-            Repeater {
-                model: [{ id: "all", name: "All" }].concat(view.sources)
-                Surface {
-                    required property var modelData
-                    width: chipText.implicitWidth + 16 + (view.ruled ? 2 * view.rule : 0); height: view.ruled ? layoutBar.cellH : Theme.wordRow(22)
-                    radius: (Theme.radii.chip < 0 ? height / 2 : Theme.radii.chip)
-                    borderWidth: view.ruled ? view.rule : 0
-                    borderRole: "border"
-                    role: view.sourceFilter === modelData.id ? "accent"
-                         : Theme.faceOf("chip", chipMa.containsMouse)
-                    InkText { id: chipText; anchors.centerIn: parent; text: modelData.name
-                              ink: view.sourceFilter === modelData.id ? "textOnAccent" : "textDim"
-                           step: Theme.typeOn ? "label@11" : ""
-                           font { pixelSize: Theme.fs(11, "label"); family: Theme.fontFamily; weight: Theme.fw(Font.Normal, "label@11") } }
-                    MouseArea { id: chipMa; anchors.fill: parent; hoverEnabled: true
-                                onClicked: view.pickFilter(modelData.id) }
-                }
+            ruled: view.ruled
+            chipScope: "search.chips"
+            trackScope: "search.chipTrack"
+            model: view.sources.length > 1 ? [{ id: "all", name: qsTr("All") }].concat(view.sources) : []
+            delegate: SelectTab {
+                id: srcChip
+                required property int index
+                required property var modelData
+                style: Theme.chips
+                label: modelData.name
+                active: view.sourceFilter === modelData.id
+                hover: srcMa.containsMouse; pressed: srcMa.pressed
+                fontSize: 11
+                // the last runs to the bar's end in the grid, as Home's does
+                fillTo: view.ruled && index === sourceChips.count - 1 ? sourceChips.width - sourceChips.row.x : -1
+                fillAll: true
+                width: implicitWidth + fillStretch
+                height: sourceChips.height
+                MouseArea { id: srcMa; anchors.fill: parent; hoverEnabled: true
+                            onClicked: view.pickFilter(srcChip.modelData.id) }
             }
         }
         LayoutToggle {
@@ -225,6 +234,7 @@ HostedView {
             anchors.rightMargin: view.ruled ? -view.rule : layoutBar.onAxis ? Theme.textAxisEnd - inkR : 0
             anchors.verticalCenter: parent.verticalCenter
             cellH: view.ruled ? layoutBar.cellH : 0
+            z: view.ruled ? 1 : 0
             layout: view.layout
             onChanged_: (mode) => view.changeLayout(mode)
         }

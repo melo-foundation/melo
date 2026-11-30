@@ -601,7 +601,7 @@ Window {
         target: WindowCtl
         // resize grab steals the pointer -> hover drops -> the hover fade
         // ANIMATES during the resize. Hold the fade like a move-drag.
-        function onInteractiveStarted() { root.sysDragging = true; root.resizeFreeze = true }
+        function onInteractiveStarted() { root.resizeConfirmed(); root.sysDragging = true; root.resizeFreeze = true }
         // A move holds the fade and nothing else. The grab steals the pointer
         // either way, so the hover fade has to be held or it animates through
         // the drag — but a move changes no size, so there is no configure for a
@@ -1470,6 +1470,14 @@ Window {
     }
     Connections {
         target: WindowCtl
+        // a resize that started after its press was given up on holds again
+        function onPopupResizeStarted(caption) {
+            const win = caption === "melo-queue" ? queueWin : caption === "melo-vis" ? visWin
+                      : caption === "melo-video" ? videoWin : null
+            if (win && win === root.unconfirmedWin && !root.detachedResizing) root.beginDetachedResize(win)
+            root.unconfirmedWin = null
+            root.resizeConfirmed()
+        }
         function onPopupWindow(caption, x, y, w, h, nearBar) {
             if (root.detachedResizing) root.endDetachedResize()
             const win = caption === "melo-queue" ? queueWin : caption === "melo-vis" ? visWin
@@ -5483,6 +5491,25 @@ Window {
     function beginResizeHold() {
         sysDragging = true
         resizeFreeze = true          // carries the position freeze with it
+        if (kwinSwap) { unconfirmedWin = null; resizePressAt = Date.now(); resizeConfirm.restart() }
+    }
+    property double resizePressAt: 0
+    function resizeConfirmed() {
+        if (MELO_GEOM_DEBUG && resizeConfirm.running) console.warn("[resize] KWin started " + (Date.now() - resizePressAt) + " ms after the press")
+        resizeConfirm.stop()
+    }
+    // A press on a resize edge holds at once and KWin's start report (about 10 ms) confirms
+    // it. A press KWin never turns into a resize gets no end report, so the hold goes.
+    property var unconfirmedWin: null
+    Timer {
+        id: resizeConfirm
+        interval: 250
+        onTriggered: {
+            console.warn("[resize] no resize from KWin " + interval + " ms after the press: released")
+            root.popupCornerDrag = false
+            if (root.detachedResizing) { root.unconfirmedWin = root.resizingWin; root.endDetachedResize() }
+            else { root.sysDragging = false; root.resizeFreeze = false }
+        }
     }
     // Separate from sysDragging, which hover also clears and which let the
     // freeze go mid-resize. Set by the two starts, cleared only by KWin's

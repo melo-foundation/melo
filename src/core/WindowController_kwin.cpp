@@ -404,6 +404,8 @@ WindowController::WindowController(QObject* parent) : QObject(parent) {
             this, &WindowController::popupCursor);
     connect(geoReceiver_, &GeometryReceiver::popupWindowReported,
             this, &WindowController::popupWindow);
+    connect(geoReceiver_, &GeometryReceiver::popupResizeStartReported,
+            this, &WindowController::popupResizeStarted);
     connect(geoReceiver_, &GeometryReceiver::popupRoomReported,
             this, &WindowController::popupRoom);
     // loaded before any window exists, so none reaches the taskbar
@@ -883,6 +885,8 @@ bool WindowController::watchPopupWindows(bool on, bool hideMain) {
         "  if (w && w.pid === %2 && [\"melo-queue\", \"melo-vis\", \"melo-video\"].includes(w.caption))\n"
         "  {\n"
         "    w.interactiveMoveResizeFinished.connect(() => report(w));\n"
+        "    w.interactiveMoveResizeStarted.connect(() => { if (w.resize)\n"
+        "      callDBus(\"%1\", \"/melo/geometry\", \"com.melo.Geometry\", \"ReportPopupStart\", w.caption); });\n"
         // MELO_GEOM_DEBUG: each size KWin asks for through a resize, for the trace
         "    if (%3) w.interactiveMoveResizeStepped.connect((g) => callDBus(\"%1\", \"/melo/geometry\", \"com.melo.Geometry\", \"ReportStep\",\n"
         "      [w.caption, Math.round(g.width / k), Math.round(g.height / k), Date.now()].join(\",\")));\n"

@@ -103,6 +103,8 @@ public slots:
         for (const bool b : ok) if (!b) return;
         emit popupWindowReported(p[0], int(v[0]), int(v[1]), int(v[2]), int(v[3]), p[5].toInt() == 1);
     }
+    // A detached window's interactive resize began: its caption.
+    void ReportPopupStart(const QString& caption) { emit popupResizeStartReported(caption); }
     // MELO_GEOM_DEBUG: a size KWin asked a window for during an interactive resize,
     // "caption,w,h,kwinMs", printed to line up with the frame log
     void ReportStep(const QString& step) {
@@ -128,6 +130,7 @@ signals:
     void windowReported(const QString& caption, int x, int y, int w, int h);
     void popupCursorReported(int above);
     void popupWindowReported(const QString& caption, int x, int y, int w, int h, bool nearBar);
+    void popupResizeStartReported(const QString& caption);
     void popupRoomReported(int room);
 };
 #endif
@@ -493,6 +496,8 @@ signals:
     void popupCursor(int above);
     // a detached window let go at (x, y, w, h); nearBar: just above the bar
     void popupWindow(const QString& caption, int x, int y, int w, int h, bool nearBar);
+    // KWin began an interactive resize of a detached window
+    void popupResizeStarted(const QString& caption);
     // the room above the bar for the popup, after its host is fitted
     void popupRoom(int room);
     // interactive move/resize started on a melo window (KWin watcher);

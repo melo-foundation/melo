@@ -3260,6 +3260,48 @@
                                     "l": -0.4174
                                 }
                             },
+                            "/scopes/search.chipTrack/button/layers/1/params": {
+                                "anchor": 4,
+                                "angle": 0,
+                                "fit": 5,
+                                "from": "#d1d1d2",
+                                "range": 0.2,
+                                "scale": 2,
+                                "sliceBottom": 20,
+                                "sliceLeft": 26,
+                                "sliceRight": 20,
+                                "sliceTop": 20,
+                                "speed": 0,
+                                "src": "pictures/light/tog-rest.png"
+                            },
+                            "/scopes/search.chipTrack/buttonHover/layers/1/params": {
+                                "anchor": 4,
+                                "angle": 0,
+                                "fit": 5,
+                                "from": "#d1d1d2",
+                                "range": 0.2,
+                                "scale": 2,
+                                "sliceBottom": 20,
+                                "sliceLeft": 26,
+                                "sliceRight": 20,
+                                "sliceTop": 20,
+                                "speed": 0,
+                                "src": "pictures/light/tog-hover.png"
+                            },
+                            "/scopes/search.chipTrack/buttonPress/layers/1/params": {
+                                "anchor": 4,
+                                "angle": 0,
+                                "fit": 5,
+                                "from": "#d1d1d2",
+                                "range": 0.2,
+                                "scale": 2,
+                                "sliceBottom": 20,
+                                "sliceLeft": 26,
+                                "sliceRight": 20,
+                                "sliceTop": 20,
+                                "speed": 0,
+                                "src": "pictures/light/tog-press.png"
+                            },
                             "/scopes/search.filters/button/layers/1/params": {
                                 "anchor": 4,
                                 "angle": 0,
@@ -4464,6 +4506,48 @@
                                 "speed": 0,
                                 "src": "pictures/lamp-rest-blue.png"
                             },
+                            "/scopes/search.chipTrack/button/layers/2/params": {
+                                "anchor": 4,
+                                "angle": 0,
+                                "fit": 5,
+                                "from": "#002a2f",
+                                "range": 1,
+                                "scale": 2,
+                                "sliceBottom": 20,
+                                "sliceLeft": 26,
+                                "sliceRight": 20,
+                                "sliceTop": 20,
+                                "speed": 0,
+                                "src": "pictures/lens/tog-lens-blue.png"
+                            },
+                            "/scopes/search.chipTrack/buttonHover/layers/2/params": {
+                                "anchor": 4,
+                                "angle": 0,
+                                "fit": 5,
+                                "from": "#002a2f",
+                                "range": 1,
+                                "scale": 2,
+                                "sliceBottom": 20,
+                                "sliceLeft": 26,
+                                "sliceRight": 20,
+                                "sliceTop": 20,
+                                "speed": 0,
+                                "src": "pictures/lens/tog-lens-blue.png"
+                            },
+                            "/scopes/search.chipTrack/buttonPress/layers/2/params": {
+                                "anchor": 4,
+                                "angle": 0,
+                                "fit": 5,
+                                "from": "#002a2f",
+                                "range": 1,
+                                "scale": 2,
+                                "sliceBottom": 20,
+                                "sliceLeft": 26,
+                                "sliceRight": 20,
+                                "sliceTop": 20,
+                                "speed": 0,
+                                "src": "pictures/lens/tog-lens-press-blue.png"
+                            },
                             "/scopes/search.filters/button/layers/2/params": {
                                 "anchor": 4,
                                 "angle": 0,
@@ -5382,6 +5466,48 @@
                                 "scale": 2,
                                 "speed": 0,
                                 "src": "pictures/lamp-rest-blue.png"
+                            },
+                            "/scopes/search.chipTrack/button/layers/2/params": {
+                                "anchor": 4,
+                                "angle": 0,
+                                "fit": 5,
+                                "from": "#002a2f",
+                                "range": 1,
+                                "scale": 2,
+                                "sliceBottom": 20,
+                                "sliceLeft": 26,
+                                "sliceRight": 20,
+                                "sliceTop": 20,
+                                "speed": 0,
+                                "src": "pictures/lens/tog-lens-blue.png"
+                            },
+                            "/scopes/search.chipTrack/buttonHover/layers/2/params": {
+                                "anchor": 4,
+                                "angle": 0,
+                                "fit": 5,
+                                "from": "#002a2f",
+                                "range": 1,
+                                "scale": 2,
+                                "sliceBottom": 20,
+                                "sliceLeft": 26,
+                                "sliceRight": 20,
+                                "sliceTop": 20,
+                                "speed": 0,
+                                "src": "pictures/lens/tog-lens-blue.png"
+                            },
+                            "/scopes/search.chipTrack/buttonPress/layers/2/params": {
+                                "anchor": 4,
+                                "angle": 0,
+                                "fit": 5,
+                                "from": "#002a2f",
+                                "range": 1,
+                                "scale": 2,
+                                "sliceBottom": 20,
+                                "sliceLeft": 26,
+                                "sliceRight": 20,
+                                "sliceTop": 20,
+                                "speed": 0,
+                                "src": "pictures/lens/tog-lens-press-blue.png"
                             },
                             "/scopes/search.filters/button/layers/2/params": {
                                 "anchor": 4,
@@ -6643,6 +6769,48 @@
                                     "id": "amber",
                                     "l": -0.4251
                                 }
+                            },
+                            "/scopes/search.chipTrack/button/layers/1/params": {
+                                "anchor": 4,
+                                "angle": 0,
+                                "fit": 5,
+                                "from": "#d1d1d2",
+                                "range": 0.2,
+                                "scale": 2,
+                                "sliceBottom": 20,
+                                "sliceLeft": 26,
+                                "sliceRight": 20,
+                                "sliceTop": 20,
+                                "speed": 0,
+                                "src": "pictures/light/tog-rest.png"
+                            },
+                            "/scopes/search.chipTrack/buttonHover/layers/1/params": {
+                                "anchor": 4,
+                                "angle": 0,
+                                "fit": 5,
+                                "from": "#d1d1d2",
+                                "range": 0.2,
+                                "scale": 2,
+                                "sliceBottom": 20,
+                                "sliceLeft": 26,
+                                "sliceRight": 20,
+                                "sliceTop": 20,
+                                "speed": 0,
+                                "src": "pictures/light/tog-hover.png"
+                            },
+                            "/scopes/search.chipTrack/buttonPress/layers/1/params": {
+                                "anchor": 4,
+                                "angle": 0,
+                                "fit": 5,
+                                "from": "#d1d1d2",
+                                "range": 0.2,
+                                "scale": 2,
+                                "sliceBottom": 20,
+                                "sliceLeft": 26,
+                                "sliceRight": 20,
+                                "sliceTop": 20,
+                                "speed": 0,
+                                "src": "pictures/light/tog-press.png"
                             },
                             "/scopes/search.filters/button/layers/1/params": {
                                 "anchor": 4,
@@ -7848,6 +8016,48 @@
                                 "speed": 0,
                                 "src": "pictures/lamp-rest-green.png"
                             },
+                            "/scopes/search.chipTrack/button/layers/2/params": {
+                                "anchor": 4,
+                                "angle": 0,
+                                "fit": 5,
+                                "from": "#1f4017",
+                                "range": 1,
+                                "scale": 2,
+                                "sliceBottom": 20,
+                                "sliceLeft": 26,
+                                "sliceRight": 20,
+                                "sliceTop": 20,
+                                "speed": 0,
+                                "src": "pictures/lens/tog-lens-green.png"
+                            },
+                            "/scopes/search.chipTrack/buttonHover/layers/2/params": {
+                                "anchor": 4,
+                                "angle": 0,
+                                "fit": 5,
+                                "from": "#1f4017",
+                                "range": 1,
+                                "scale": 2,
+                                "sliceBottom": 20,
+                                "sliceLeft": 26,
+                                "sliceRight": 20,
+                                "sliceTop": 20,
+                                "speed": 0,
+                                "src": "pictures/lens/tog-lens-green.png"
+                            },
+                            "/scopes/search.chipTrack/buttonPress/layers/2/params": {
+                                "anchor": 4,
+                                "angle": 0,
+                                "fit": 5,
+                                "from": "#1f4017",
+                                "range": 1,
+                                "scale": 2,
+                                "sliceBottom": 20,
+                                "sliceLeft": 26,
+                                "sliceRight": 20,
+                                "sliceTop": 20,
+                                "speed": 0,
+                                "src": "pictures/lens/tog-lens-press-green.png"
+                            },
                             "/scopes/search.filters/button/layers/2/params": {
                                 "anchor": 4,
                                 "angle": 0,
@@ -8766,6 +8976,48 @@
                                 "scale": 2,
                                 "speed": 0,
                                 "src": "pictures/lamp-rest-green.png"
+                            },
+                            "/scopes/search.chipTrack/button/layers/2/params": {
+                                "anchor": 4,
+                                "angle": 0,
+                                "fit": 5,
+                                "from": "#1f4017",
+                                "range": 1,
+                                "scale": 2,
+                                "sliceBottom": 20,
+                                "sliceLeft": 26,
+                                "sliceRight": 20,
+                                "sliceTop": 20,
+                                "speed": 0,
+                                "src": "pictures/lens/tog-lens-green.png"
+                            },
+                            "/scopes/search.chipTrack/buttonHover/layers/2/params": {
+                                "anchor": 4,
+                                "angle": 0,
+                                "fit": 5,
+                                "from": "#1f4017",
+                                "range": 1,
+                                "scale": 2,
+                                "sliceBottom": 20,
+                                "sliceLeft": 26,
+                                "sliceRight": 20,
+                                "sliceTop": 20,
+                                "speed": 0,
+                                "src": "pictures/lens/tog-lens-green.png"
+                            },
+                            "/scopes/search.chipTrack/buttonPress/layers/2/params": {
+                                "anchor": 4,
+                                "angle": 0,
+                                "fit": 5,
+                                "from": "#1f4017",
+                                "range": 1,
+                                "scale": 2,
+                                "sliceBottom": 20,
+                                "sliceLeft": 26,
+                                "sliceRight": 20,
+                                "sliceTop": 20,
+                                "speed": 0,
+                                "src": "pictures/lens/tog-lens-press-green.png"
                             },
                             "/scopes/search.filters/button/layers/2/params": {
                                 "anchor": 4,
@@ -10027,6 +10279,48 @@
                                     "id": "amber",
                                     "l": -0.5065
                                 }
+                            },
+                            "/scopes/search.chipTrack/button/layers/1/params": {
+                                "anchor": 4,
+                                "angle": 0,
+                                "fit": 5,
+                                "from": "#d1d1d2",
+                                "range": 0.2,
+                                "scale": 2,
+                                "sliceBottom": 20,
+                                "sliceLeft": 26,
+                                "sliceRight": 20,
+                                "sliceTop": 20,
+                                "speed": 0,
+                                "src": "pictures/light/tog-rest.png"
+                            },
+                            "/scopes/search.chipTrack/buttonHover/layers/1/params": {
+                                "anchor": 4,
+                                "angle": 0,
+                                "fit": 5,
+                                "from": "#d1d1d2",
+                                "range": 0.2,
+                                "scale": 2,
+                                "sliceBottom": 20,
+                                "sliceLeft": 26,
+                                "sliceRight": 20,
+                                "sliceTop": 20,
+                                "speed": 0,
+                                "src": "pictures/light/tog-hover.png"
+                            },
+                            "/scopes/search.chipTrack/buttonPress/layers/1/params": {
+                                "anchor": 4,
+                                "angle": 0,
+                                "fit": 5,
+                                "from": "#d1d1d2",
+                                "range": 0.2,
+                                "scale": 2,
+                                "sliceBottom": 20,
+                                "sliceLeft": 26,
+                                "sliceRight": 20,
+                                "sliceTop": 20,
+                                "speed": 0,
+                                "src": "pictures/light/tog-press.png"
                             },
                             "/scopes/search.filters/button/layers/1/params": {
                                 "anchor": 4,
@@ -12743,6 +13037,173 @@
                             "h": 0,
                             "id": "amber",
                             "l": 0
+                        }
+                    }
+                ]
+            }
+        },
+        "search.chipTrack": {
+            "button": {
+                "layers": [
+                    "#00000000",
+                    {
+                        "colour": "#444445",
+                        "params": {
+                            "anchor": 4,
+                            "angle": 0,
+                            "fit": 5,
+                            "from": "#444445",
+                            "range": 0.12,
+                            "scale": 2,
+                            "sliceBottom": 20,
+                            "sliceLeft": 26,
+                            "sliceRight": 20,
+                            "sliceTop": 20,
+                            "speed": 0,
+                            "src": "pictures/tog-rest.png"
+                        },
+                        "source": "image",
+                        "space": "item",
+                        "tint": {
+                            "dc": 0,
+                            "hue": 286.32,
+                            "id": "keys",
+                            "l": 0
+                        }
+                    },
+                    {
+                        "colour": "#391c00",
+                        "params": {
+                            "anchor": 4,
+                            "angle": 0,
+                            "fit": 5,
+                            "from": "#391c00",
+                            "range": 1,
+                            "scale": 2,
+                            "sliceBottom": 20,
+                            "sliceLeft": 26,
+                            "sliceRight": 20,
+                            "sliceTop": 20,
+                            "speed": 0,
+                            "src": "pictures/lens/tog-lens-amber.png"
+                        },
+                        "source": "image",
+                        "space": "item",
+                        "tint": {
+                            "c": 0.42,
+                            "h": -11.95,
+                            "id": "amber",
+                            "l": -0.56
+                        }
+                    }
+                ]
+            },
+            "buttonHover": {
+                "layers": [
+                    "#00000000",
+                    {
+                        "colour": "#444445",
+                        "params": {
+                            "anchor": 4,
+                            "angle": 0,
+                            "fit": 5,
+                            "from": "#444445",
+                            "range": 0.12,
+                            "scale": 2,
+                            "sliceBottom": 20,
+                            "sliceLeft": 26,
+                            "sliceRight": 20,
+                            "sliceTop": 20,
+                            "speed": 0,
+                            "src": "pictures/tog-hover.png"
+                        },
+                        "source": "image",
+                        "space": "item",
+                        "tint": {
+                            "dc": 0,
+                            "hue": 286.32,
+                            "id": "keys",
+                            "l": 0
+                        }
+                    },
+                    {
+                        "colour": "#391c00",
+                        "params": {
+                            "anchor": 4,
+                            "angle": 0,
+                            "fit": 5,
+                            "from": "#391c00",
+                            "range": 1,
+                            "scale": 2,
+                            "sliceBottom": 20,
+                            "sliceLeft": 26,
+                            "sliceRight": 20,
+                            "sliceTop": 20,
+                            "speed": 0,
+                            "src": "pictures/lens/tog-lens-amber.png"
+                        },
+                        "source": "image",
+                        "space": "item",
+                        "tint": {
+                            "c": 0.42,
+                            "h": -11.95,
+                            "id": "amber",
+                            "l": -0.56
+                        }
+                    }
+                ]
+            },
+            "buttonPress": {
+                "layers": [
+                    "#00000000",
+                    {
+                        "colour": "#444445",
+                        "params": {
+                            "anchor": 4,
+                            "angle": 0,
+                            "fit": 5,
+                            "from": "#444445",
+                            "range": 0.12,
+                            "scale": 2,
+                            "sliceBottom": 20,
+                            "sliceLeft": 26,
+                            "sliceRight": 20,
+                            "sliceTop": 20,
+                            "speed": 0,
+                            "src": "pictures/tog-press.png"
+                        },
+                        "source": "image",
+                        "space": "item",
+                        "tint": {
+                            "dc": 0,
+                            "hue": 286.32,
+                            "id": "keys",
+                            "l": 0
+                        }
+                    },
+                    {
+                        "colour": "#391c00",
+                        "params": {
+                            "anchor": 4,
+                            "angle": 0,
+                            "fit": 5,
+                            "from": "#391c00",
+                            "range": 1,
+                            "scale": 2,
+                            "sliceBottom": 20,
+                            "sliceLeft": 26,
+                            "sliceRight": 20,
+                            "sliceTop": 20,
+                            "speed": 0,
+                            "src": "pictures/lens/tog-lens-press-amber.png"
+                        },
+                        "source": "image",
+                        "space": "item",
+                        "tint": {
+                            "c": 0.42,
+                            "h": -11.95,
+                            "id": "amber",
+                            "l": -0.56
                         }
                     }
                 ]
