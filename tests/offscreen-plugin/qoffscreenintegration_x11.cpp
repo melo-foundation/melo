@@ -160,7 +160,7 @@ public:
     GLXContext shareContext = nullptr;
     GLXFBConfig config = nullptr;
     Window window = 0;
-    // melo: a new size makes a new window; a lost resize drew only 100x100 (22 of 600 windows)
+    // melo: a new size makes a new window, or a lost resize draws at 100x100
     Visual *visual = nullptr;
     int depth = 0;
     QSize size{100, 100};

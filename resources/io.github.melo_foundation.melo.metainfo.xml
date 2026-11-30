@@ -19,7 +19,7 @@
       <li>Crossfade, gapless playback and skipping of silent intros and outros</li>
       <li>Time-synced lyrics</li>
       <li>10-band equaliser and MilkDrop visualiser</li>
-      <li>16 built-in themes and an extensive theme editor</li>
+      <li>Built-in themes with colour presets and a live theme editor</li>
       <li>Customisable player bar and a mini player</li>
       <li>Keyboard shortcuts, media keys and MPRIS</li>
       <li>Plugins for new music sources, player bar buttons and windows</li>
@@ -70,6 +70,11 @@
   <content_rating type="oars-1.1" />
 
   <releases>
+    <release version="0.5.0" type="development" date="2026-11-30" urgency="high">
+      <description>
+        <p>Fifth alpha.</p>
+      </description>
+    </release>
     <release version="0.4.4" type="development" date="2026-11-17">
       <description>
         <p>Hotfix for Alpha 4.</p>
@@ -119,10 +124,11 @@
       <description>
         <p>Hotfix for Alpha 4.</p>
         <ul>
-          <li>Fix titles with HTML tags losing words or turning italic</li>
-          <li>Fix some titles showing HTML codes instead of their characters</li>
+          <li>Fix some titles losing words or turning italic</li>
+          <li>Fix symbols in some titles showing as codes</li>
           <li>Fix the queue's background changing when it opens in its own window</li>
-          <li>Add an AppImage that runs on any Linux distribution</li>
+          <li>Add an AppImage that runs on minimal and very old Linux distributions</li>
+          <li>Fix yt-dlp downloading over and over when it cannot run</li>
         </ul>
       </description>
     </release>

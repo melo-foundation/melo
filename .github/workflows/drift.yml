@@ -57,3 +57,54 @@ jobs:
           cache-dependency-path: sidecar/pnpm-lock.yaml
       - run: pnpm -C sidecar install --frozen-lockfile
       - run: pnpm -C sidecar run test:drift
+
+  # A cache unused for 7 days is dropped; only a full restore counts as use, not lookup-only.
+  # Paths and keys are release.yml's and ci.yml's.
+  keep-caches:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - name: Versions
+        run: |
+          sed -n 's/^  \(QT_VERSION\|ICU_VERSION\): \(.*\)$/\1=\2/p' .github/workflows/release.yml >> "$GITHUB_ENV"
+          sed -n 's/^  QT_VERSION: \(.*\)$/CI_QT_VERSION=\1/p' .github/workflows/ci.yml >> "$GITHUB_ENV"
+      - id: icu
+        uses: actions/cache/restore@v6
+        with:
+          path: icu-out
+          key: icu-${{ env.ICU_VERSION }}-${{ hashFiles('scripts/icu-filter.json') }}
+      - id: qt
+        uses: actions/cache/restore@v6
+        with:
+          path: qt-static
+          key: qt-static-${{ env.QT_VERSION }}-${{ hashFiles(format('patches/qt*-{0}-*.patch', env.QT_VERSION)) }}
+      - id: vendor
+        uses: actions/cache/restore@v6
+        with:
+          path: |
+            vendor/projectm4
+            vendor/ffmpeg
+            vendor/ffmpeg-src/ffmpeg-*.tar.xz
+            vendor/presets
+          key: vendor-static-${{ hashFiles('scripts/setup-vendor.sh', 'scripts/build-ffmpeg.sh', 'scripts/fetch-presets.sh', 'patches/projectm-caller-fbo.patch') }}
+      - id: ci-qt
+        uses: actions/cache/restore@v6
+        with:
+          path: ${{ github.workspace }}/Qt
+          key: qt-${{ env.CI_QT_VERSION }}-gcc64-v1
+      - id: ci-vendor
+        uses: actions/cache/restore@v6
+        with:
+          path: |
+            vendor/projectm4
+            vendor/ffmpeg
+            vendor/presets
+          key: vendor-shared-${{ hashFiles('scripts/setup-vendor.sh', 'scripts/build-ffmpeg.sh', 'scripts/fetch-presets.sh', 'patches/projectm-caller-fbo.patch') }}
+      - name: Misses
+        run: |
+          for c in "icu ${{ steps.icu.outputs.cache-hit }}" "qt-static ${{ steps.qt.outputs.cache-hit }}" \
+                   "vendor-static ${{ steps.vendor.outputs.cache-hit }}" "ci qt ${{ steps.ci-qt.outputs.cache-hit }}" \
+                   "vendor-shared ${{ steps.ci-vendor.outputs.cache-hit }}"; do
+            [ "${c##* }" = true ] || echo "::warning::no ${c% *} cache: the next release or ci run builds it"
+          done

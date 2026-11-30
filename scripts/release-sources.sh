@@ -23,10 +23,10 @@ trap 'rm -rf "$W"' EXIT
 S="$W/melo-sources"
 mkdir -p "$S/qt" "$S/projectm" "$S/ffmpeg" "$S/ubuntu"
 
-# --- Qt: the modules the static build compiles, and melo's patch ------------
+# --- Qt: the modules the static builds compile (qtsvg: Windows), and melo's patch
 QT=6.12.0
 QTBASE="https://download.qt.io/archive/qt/${QT%.*}/$QT/submodules"
-for m in qtbase qtshadertools qtdeclarative qtwayland qtimageformats qt5compat; do
+for m in qtbase qtshadertools qtdeclarative qtwayland qtsvg qtimageformats qt5compat; do
     curl -fsSLo "$S/qt/$m-everywhere-src-$QT.tar.xz" "$QTBASE/$m-everywhere-src-$QT.tar.xz"
 done
 cp "$ROOT"/patches/qt*-"$QT"-*.patch "$S/qt/"
@@ -41,14 +41,40 @@ cp "$ROOT/patches/projectm-caller-fbo.patch" "$S/projectm/"
 # --- FFmpeg: the tarball build-ffmpeg.sh pins, checked against its hash ------
 FV="$(sed -n 's/^VER="\(.*\)"$/\1/p' "$ROOT/scripts/build-ffmpeg.sh")"
 FSHA="$(sed -n 's/^SHA256="\(.*\)"$/\1/p' "$ROOT/scripts/build-ffmpeg.sh")"
-# ffmpeg.org times out or resets from the runner (Alpha 4.1): the same tarball is kept on
-# melo-foundation/build-inputs, tried first; the hash below holds either way
-curl -fsSL --retry 3 --retry-all-errors --retry-delay 5 --connect-timeout 30 \
-    -o "$S/ffmpeg/ffmpeg-$FV.tar.xz" "https://github.com/melo-foundation/build-inputs/releases/download/ffmpeg-$FV/ffmpeg-$FV.tar.xz" \
-  || curl -fsSL --retry 5 --retry-all-errors --retry-delay 10 --connect-timeout 30 \
-    -o "$S/ffmpeg/ffmpeg-$FV.tar.xz" "https://ffmpeg.org/releases/ffmpeg-$FV.tar.xz"
+# the tarball the build compiled; without it, build-inputs first (ffmpeg.org times out from the runner)
+FBUILT="$ROOT/vendor/ffmpeg-src/ffmpeg-$FV.tar.xz"
+if [ -f "$FBUILT" ] && echo "$FSHA  $FBUILT" | sha256sum -c --status; then
+    cp "$FBUILT" "$S/ffmpeg/"
+else
+    curl -fsSL --retry 3 --retry-all-errors --retry-delay 5 --connect-timeout 30 \
+        -o "$S/ffmpeg/ffmpeg-$FV.tar.xz" "https://github.com/melo-foundation/build-inputs/releases/download/ffmpeg-$FV/ffmpeg-$FV.tar.xz" \
+      || curl -fsSL --retry 5 --retry-all-errors --retry-delay 10 --connect-timeout 30 \
+        -o "$S/ffmpeg/ffmpeg-$FV.tar.xz" "https://ffmpeg.org/releases/ffmpeg-$FV.tar.xz"
+fi
 echo "$FSHA  $S/ffmpeg/ffmpeg-$FV.tar.xz" | sha256sum -c --quiet
 cp "$ROOT/scripts/build-ffmpeg.sh" "$S/ffmpeg/"   # holds the configure line
+# --- Chromaprint (fpcalc): the tarball build-ffmpeg.sh pins, checked against its hash
+CV="$(sed -n 's/^CP_VER="\(.*\)"$/\1/p' "$ROOT/scripts/build-ffmpeg.sh")"
+CSHA="$(sed -n 's/^CP_SHA256="\(.*\)"$/\1/p' "$ROOT/scripts/build-ffmpeg.sh")"
+CBUILT="$ROOT/vendor/ffmpeg-src/chromaprint-$CV.tar.gz"
+if [ -f "$CBUILT" ] && echo "$CSHA  $CBUILT" | sha256sum -c --status; then
+    cp "$CBUILT" "$S/ffmpeg/"
+else
+    curl -fsSL --retry 5 --retry-all-errors --retry-delay 10 --connect-timeout 30 \
+        -o "$S/ffmpeg/chromaprint-$CV.tar.gz" "https://github.com/acoustid/chromaprint/releases/download/v$CV/chromaprint-$CV.tar.gz"
+fi
+echo "$CSHA  $S/ffmpeg/chromaprint-$CV.tar.gz" | sha256sum -c --quiet
+
+# --- gst-plugins-bad: the version windows.yml installs, and melo's patches.
+#     The anylinux build's Arch version is fetched below from arch-sources.txt.
+GV="$(sed -n 's/^  GST_VERSION: \(.*\)$/\1/p' "$ROOT/.github/workflows/windows.yml")"
+GSHA="$(sed -n 's/^  GST_BAD_SHA256: \(.*\)$/\1/p' "$ROOT/.github/workflows/windows.yml")"
+mkdir -p "$S/gstreamer"
+curl -fsSL --retry 5 --retry-all-errors --retry-delay 10 --connect-timeout 30 -o "$S/gstreamer/gst-plugins-bad-$GV.tar.xz" \
+    "https://gstreamer.freedesktop.org/src/gst-plugins-bad/gst-plugins-bad-$GV.tar.xz"
+echo "$GSHA  $S/gstreamer/gst-plugins-bad-$GV.tar.xz" | sha256sum -c --quiet
+# All gst-plugins-bad patches (Windows wasapi2, and av1parse for Windows + anylinux)
+cp "$ROOT"/patches/gst-plugins-bad-*.patch "$S/gstreamer/" 2>/dev/null || true
 
 # --- the lite AppImage's runtime, and the libraries it links statically -----
 RT=20251108

@@ -25,10 +25,10 @@
 > melo is in alpha.
 
 <p align="center">
-  <img src=".github/screenshots/demo.avif" alt="Searching, playing, video in Now playing, the visualiser, the mini player, and the visualiser, queue and video in their own windows">
+  <img src=".github/screenshots/demo.avif" alt="Subscriptions, a channel page, searching and playing, video in Now playing, the visualiser, the mini player, and the queue, visualiser and video in their own windows">
 </p>
 <p align="center">
-  <img src=".github/screenshots/row.webp" alt="Home in the Royale theme, the library, search, and a classic theme">
+  <img src=".github/screenshots/row.webp" alt="Subscriptions in Hi-Fi, Now playing in Gel, and a channel page in Brutalissimo">
 </p>
 
 ## Features
@@ -38,6 +38,7 @@
 <td valign="top">
 <ul>
 <li>YouTube and YouTube Music search, home feed, mixes and radio</li>
+<li>YouTube subscriptions, with or without a YouTube account</li>
 <li>Your browsers' YouTube accounts and guest profiles</li>
 <li>Crossfade, gapless playback and silence skipping</li>
 <li>Library and playlists</li>
@@ -51,11 +52,12 @@
 </td>
 <td valign="top">
 <ul>
-<li>16 built-in themes</li>
+<li>4 built-in themes, each with many palettes</li>
 <li>Theme editor</li>
 <li>Customisable player bar</li>
 <li>Mini player</li>
 <li>Video playback</li>
+<li>SponsorBlock</li>
 <li>Detachable queue, visualiser and video windows</li>
 <li>Custom keyboard shortcuts</li>
 <li>Media keys and MPRIS</li>
@@ -68,7 +70,9 @@
 
 ## Download
 
-**[Latest alpha](https://github.com/melo-foundation/melo/releases/latest)**: tested before release. Linux only for now: AppImage, `.deb`, `.rpm` and Arch package.
+**[Latest alpha](https://github.com/melo-foundation/melo/releases/latest)**: tested before release. Linux: AppImage, `.deb`, `.rpm` and Arch package. Windows: installer and portable `.zip`.
+
+If Windows SmartScreen blocks the installer, choose **More info**, then **Run anyway**.
 
 To add the AppImage to the applications menu, leave **Add to applications menu** on in setup, or turn on **Applications menu** in Settings > General.
 
@@ -77,6 +81,9 @@ To add the AppImage to the applications menu, leave **Add to applications menu**
 **[Nightly](https://github.com/melo-foundation/melo/releases/tag/nightly)**: built daily from the newest commit and not tested.
 
 ## Build from source
+
+<details>
+<summary>Linux</summary>
 
 Requires Qt 6.8 or newer with Qt Shader Tools, GStreamer 1.0 with the base,
 good and bad plugins, GLEW, Wayland client headers, fontconfig, curl, git,
@@ -91,7 +98,7 @@ sudo dnf install qt6-qtbase-devel qt6-qtbase-private-devel \
   qt6-qtdeclarative-devel qt6-qttools-devel qt6-qt5compat-devel \
   qt6-qtshadertools-devel gstreamer1-devel gstreamer1-plugins-base-devel \
   gstreamer1-plugins-good gstreamer1-plugins-bad-free glew-devel \
-  wayland-devel fontconfig-devel cmake gcc-c++ git nodejs
+  wayland-devel fontconfig-devel pipewire-devel cmake gcc-c++ git nodejs
 sudo npm install -g pnpm
 ```
 
@@ -105,7 +112,7 @@ sudo apt install qt6-base-dev qt6-base-private-dev qt6-declarative-dev \
   qml6-module-qtquick-shapes qml6-module-qtquick-controls \
   libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev \
   gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-plugins-bad \
-  libglew-dev libwayland-dev libfontconfig-dev libgl1-mesa-dev \
+  libglew-dev libwayland-dev libfontconfig-dev libgl1-mesa-dev libpipewire-0.3-dev \
   libxcb1-dev libxcb-shape0-dev libxcb-present-dev libxcb-sync-dev \
   cmake g++ git curl nodejs npm
 sudo npm install -g pnpm
@@ -129,6 +136,47 @@ To install it system-wide:
 ```
 sudo cmake --install build --prefix /usr/local
 ```
+
+</details>
+
+<details>
+<summary>Windows</summary>
+
+Requires Visual Studio 2022 with **Desktop development with C++**, Qt 6.12 for
+MSVC 2022 64-bit with Qt Shader Tools, Qt 5 Compatibility Module and Qt Image
+Formats, the GStreamer 1.28 MSVC 64-bit installer with the complete setup,
+vcpkg, MSYS2, Git, Node.js and pnpm.
+
+In MSYS2:
+
+```
+pacman -S make diffutils tar xz
+```
+
+Then run `pwsh` in the **x64 Native Tools Command Prompt for VS 2022**. Set your Qt,
+vcpkg and MSYS2 folders in the first three lines:
+
+```
+$Qt = "C:\Qt\6.12.0\msvc2022_64"
+$env:VCPKG_ROOT = "C:\vcpkg"
+$Bash = "C:\msys64\usr\bin\bash.exe"
+$env:MSYS2_PATH_TYPE = "inherit"; $env:CHERE_INVOKING = "1"
+git clone https://github.com/melo-foundation/melo.git
+cd melo
+& "$env:VCPKG_ROOT\vcpkg.exe" install glew:x64-windows glm:x64-windows zlib:x64-windows
+$env:CMAKE_PREFIX_PATH = "$Qt;$env:VCPKG_ROOT\installed\x64-windows"
+$env:PATH = "$Qt\bin;$env:GSTREAMER_1_0_ROOT_MSVC_X86_64\bin;$env:VCPKG_ROOT\installed\x64-windows\bin;$PWD\vendor\projectm4\bin;$env:PATH"
+./scripts/setup-vendor-win.ps1
+& $Bash -l scripts/build-ffmpeg.sh
+& $Bash -l scripts/fetch-presets.sh
+cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+cmake --build build
+./build/melo.exe
+```
+
+Run `./build/melo.exe` from a shell with the same `PATH`.
+
+</details>
 
 ## Roadmap
 

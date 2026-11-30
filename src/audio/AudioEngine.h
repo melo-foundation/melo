@@ -222,6 +222,7 @@ private:
     double fadePos_ = 0, fadeStep_ = 0;
     bool fadeFrozen_ = false;   // fade suspended by pause
     bool pipelineErrored_ = false;   // bus ERROR seen; loadTrack must NULL-reset
+    std::atomic<bool> mixerEnded_{false};   // the mixer passed EOS: loadTrack must NULL-reset
     bool paused_ = false;
     std::array<double, 10> eqBands_ = {0,0,0,0,0,0,0,0,0,0};
     double preampDb_ = 0.0;     // dB; converted to a linear factor at the element

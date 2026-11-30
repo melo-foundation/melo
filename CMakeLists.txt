@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.21)
-project(melo VERSION 0.4.3 LANGUAGES C CXX)   # C: generated wayland protocol code
+project(melo VERSION 0.5.0 LANGUAGES C CXX)   # C: generated wayland protocol code
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -122,7 +122,7 @@ if(UNIX AND NOT APPLE)
     set(MELO_GST_LIB PkgConfig::GST)
 
     # Volume changes fade on PipeWire (src/audio/PipeWireVolume.h): its headers at build
-    # time, libpipewire loaded at run time, so a system without it plays as before
+    # time, libpipewire loaded at run time, so a system without it plays without fades
     pkg_check_modules(PIPEWIRE libpipewire-0.3)
     if(PIPEWIRE_FOUND)
         add_library(melo_pwvolume STATIC src/audio/PipeWireVolume.cpp src/audio/PipeWireVolume.h)
@@ -1414,6 +1414,12 @@ if(Qt6Test_FOUND)
     target_include_directories(tst_minifollow PRIVATE src/core)
     target_link_libraries(tst_minifollow PRIVATE Qt6::Core Qt6::Qml Qt6::Test)
     add_test(NAME minifollow COMMAND tst_minifollow)
+
+    # KWin opacity confirmation: what is sent again, when, and how often.
+    add_executable(tst_opacityconfirm tests/cpp/tst_opacityconfirm.cpp src/core/OpacityConfirm.h)
+    target_include_directories(tst_opacityconfirm PRIVATE src/core)
+    target_link_libraries(tst_opacityconfirm PRIVATE Qt6::Core Qt6::Test)
+    add_test(NAME opacityconfirm COMMAND tst_opacityconfirm)
 
     # Sort clicks, album cards across a sort, id lookups: a real LibraryStore
     # fed a library/get reply, the sidecar never started.

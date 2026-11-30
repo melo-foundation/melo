@@ -55,7 +55,7 @@ body:
     id: log
     attributes:
       label: Log
-      description: "`journalctl --user -b _COMM=melo -o cat`, or the output of `melo` run from a terminal"
+      description: "Linux: `journalctl --user -b _COMM=melo -o cat`, or the output of `melo` run from a terminal. Windows: `%LOCALAPPDATA%\\melo\\logs\\melo.log`, or `data\\logs\\melo.log` in the portable folder"
       render: text
   - type: textarea
     id: screenshots

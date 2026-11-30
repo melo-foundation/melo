@@ -107,6 +107,8 @@ public slots:
     }
     // What a setWindowOpacities script left: {"g": its generation, "o": {caption: opacity or null}}
     void ReportOpacity(const QString& json) { emit opacityReported(json); }
+    // A script that stays loaded ran to its end: "kind,token"
+    void ReportScript(const QString& ran) { emit scriptReported(ran); }
     // A detached window's interactive resize began: its caption.
     void ReportPopupStart(const QString& caption) { emit popupResizeStartReported(caption); }
     // MELO_GEOM_DEBUG: a size KWin asked a window for during an interactive resize,
@@ -137,6 +139,7 @@ signals:
     void popupResizeStartReported(const QString& caption);
     void popupRoomReported(int room);
     void opacityReported(const QString& json);
+    void scriptReported(const QString& ran);
 };
 #endif
 
@@ -628,39 +631,27 @@ private:
     int blurRadius_ = 0;
     int moveGeneration_ = 0;
 #ifndef Q_OS_WIN
-    // KWin identifies a loaded script by its PLUGIN NAME, not by the file path
-    // it was loaded from: unloadScript() takes the name, and loadScript()
-    // returns -1 when a script of that name is already loaded. Both names below
-    // must therefore be kept alongside the paths and unloaded by name.
-    int glueScriptId_ = -1;
-    QString glueScriptPath_, glueScriptName_;
-    int popupWatchId_ = -1;
-    QString popupWatchPath_, popupWatchName_;
-    int watchScriptId_ = -1;
-    bool watchScriptPending_ = false;
-    QString watchScriptPath_, watchScriptName_;
-    // The per-window watcher (watchWindowGeometry). Separate from the main
-    // watcher above because it is REPLACED when the watched set changes and
-    // uninstalled when the plugin window host goes away, while the main one is
-    // installed once and lives as long as the app.
-    int alwaysUpScriptId_ = -1;
-    QString alwaysUpScriptPath_, alwaysUpScriptName_, alwaysUpBody_;
-    int winWatchScriptId_ = -1;
-    QString winWatchScriptPath_, winWatchScriptName_;
-    // The script text currently installed — the comparison that makes a
-    // re-issue with an unchanged caption set free (no KWin round trip).
-    QString winWatchBody_;
+    // The scripts that stay loaded, by kind (popup, watch, glue, pinhold, pluginglue,
+    // alwaysup, watchwin). KWin knows a script by the name it was loaded under, not
+    // its file. Each reports once it has run; one that does not is loaded again, and
+    // all of them are after a KWin restart.
+    struct KeptScript {
+        QString path, name, body;
+        int id = -1;
+        int token = 0;      // names one load in its report
+        int tries = 0;
+        bool loading = false, ran = false;
+    };
+    QHash<QString, KeptScript> kept_;
+    int keptToken_ = 0;
+    bool keptLoaded(const QString& kind) const;
+    bool keepScript(const QString& kind, const QString& body, bool wait = true, int tries = 0);
+    void dropScript(const QString& kind, bool wait = true);
+    void scriptReport(const QString& ran);
+    void checkKeptScript(const QString& kind, int token, qint64 dueMs);
+    void kwinRestarted();
     void unloadWindowWatcher();
-    // Holds melo's other windows in place while a kept-above window is
-    // clicked (setWindowKeepAbove); loaded on the first pin, kept until quit.
-    int pinHoldScriptId_ = -1;
-    QString pinHoldScriptPath_, pinHoldScriptName_;
     void installPinHold();
-    // Plugin dock movement is distinct from the built-in mini queue glue: the
-    // latter may be active before/after provider changes, while this follows
-    // the current PluginWindowHost's dynamic attachment graph.
-    int pluginGlueScriptId_ = -1;
-    QString pluginGlueScriptPath_, pluginGlueScriptName_, pluginGlueBody_;
     void unloadPluginWindowGlue();
     GeometryReceiver* geoReceiver_ = nullptr;
     // every opacity script reports back; what KWin has not confirmed is sent again
@@ -671,7 +662,7 @@ private:
     bool sendOpacities(const QHash<QString, double>& want, bool wait, bool fresh);
     void opacityReport(const QString& json);
     void checkOpacities();
-    void resendOpacities(const QStringList& captions, bool refreshNumbers);
+    void resendOpacities(const QStringList& captions);
     // D-Bus destination the generated KWin scripts call back on. Pid-unique and
     // registered by THIS object, so one instance's geometry cannot reach
     // another's settings (see the ctor).

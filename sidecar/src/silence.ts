@@ -60,7 +60,7 @@ export function detectSilence(
 // costs audible buffering. Local files have no such contention.
 const REMOTE_SCAN_DELAY_MS = 3000;
 
-// ffmpeg opens only files and plain http (the relay).
+// ffmpeg opens a file, or the relay's or a plain http URL; no other protocol.
 const INPUT_PROTOCOLS = ["-protocol_whitelist", "file,http,tcp"];
 
 const isRemote = (source: string) => /^https?:/i.test(source);
@@ -92,11 +92,13 @@ async function detectSilenceUncached(
         timeout: 10000 + scanStart * 500,
         maxBuffer: 10 * 1024 * 1024,
         encoding: "buffer",
+        windowsHide: true,
       }),
       execFileAsync(ffmpeg, ["-sseof", `-${scanEnd}`, ...INPUT_PROTOCOLS, "-i", input, ...ffmpegBase], {
         timeout: 10000 + scanEnd * 500,
         maxBuffer: 10 * 1024 * 1024,
         encoding: "buffer",
+        windowsHide: true,
       }),
     ]);
 
@@ -110,6 +112,11 @@ async function detectSilenceUncached(
     for (let i = 0; i < headSamples.length; i += windowSamples) {
       if (rms(headSamples, i, windowSamples) >= threshold) break;
       leadingSamples = i + windowSamples;
+    }
+    // the whole file is shorter than the scan and nothing in it is audible: skip nothing
+    if (leadingSamples >= headSamples.length && headSamples.length < scanStart * sampleRate) {
+      if (videoId) cache.set(videoId, fallback);
+      return fallback;
     }
     const skipStart = leadingSamples / sampleRate;
 

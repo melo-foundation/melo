@@ -12,6 +12,7 @@
 #include <QDBusConnectionInterface>
 #include <QDBusMessage>
 #include <QDBusReply>
+#include <QDBusServiceWatcher>
 #include <QDBusPendingCallWatcher>
 #include <QDBusPendingReply>
 #include <QJSValue>
@@ -60,10 +61,12 @@ constexpr int kKWinTimeoutMs = 3000;
 // so each one's run is sent from its reply, in the order the loads went out.
 struct PendingLoad {
     QDBusPendingCallWatcher* watcher = nullptr;
+    QDBusPendingCallWatcher* numbers = nullptr;   // /Scripting's children, asked just before the load
     std::function<void(int id, const QString& error)> loaded;
     bool handled = false;
 };
 std::deque<PendingLoad*>& pendingLoads() { static std::deque<PendingLoad*> q; return q; }
+void setTakenIds(const QString& xml);
 
 // Handles every reply up to and including `upTo` (all of them for null), waiting
 // for any not yet in: what is sent from a reply then goes out before anything after.
@@ -74,6 +77,12 @@ void handleLoads(PendingLoad* upTo) {
         q.pop_front();
         p->watcher->waitForFinished();
         const QDBusPendingReply<int> r = *p->watcher;
+        if (p->numbers) {
+            p->numbers->waitForFinished();
+            const QDBusPendingReply<QString> in = *p->numbers;
+            if (in.isValid()) setTakenIds(in.value());
+            p->numbers->deleteLater();
+        }
         p->handled = true;
         p->loaded(r.isValid() ? r.value() : -1, r.isValid() ? QString() : r.error().message());
         p->watcher->deleteLater();
@@ -172,37 +181,26 @@ void finishAll() {
 // KWin numbers a script by how many are loaded, so a new one can get the number of one
 // still loaded and land on its D-Bus path: run there starts nothing, and stop deletes the
 // other one (if that is the main watcher, every resize stays held). Scripts are unloaded by name
-// only, and a load given a number melo holds is loaded again under another name.
+// only, and a load given a taken number is loaded again under another name.
 std::map<QString, int>& ownIds() { static std::map<QString, int> m; return m; }
-std::multiset<int>& retiringIds() { static std::multiset<int> s; return s; }
 constexpr int kLoadAttempts = 8;
-constexpr int kRetireMs = 150;    // KWin deletes an unloaded script on a later turn of its loop
 
-// Numbers other clients' scripts hold (a dead melo's watchers, a probe), from KWin's
-// /Scripting/Script<n> objects: a load given one of them never runs either.
-std::set<int>& foreignIds() { static std::set<int> s; return s; }
-void refreshForeignIdsSoon();
+// The numbers in use, from KWin's /Scripting/Script<n> objects, read just before every
+// load: melo's, other clients', and unloaded scripts KWin has not deleted yet.
+std::set<int>& takenIds() { static std::set<int> s; return s; }
 
 bool idTaken(int id) {
-    if (retiringIds().count(id)) return true;
+    if (takenIds().count(id)) return true;
     for (const auto& [name, held] : ownIds()) if (held == id) return true;
-    if (foreignIds().count(id)) { refreshForeignIdsSoon(); return true; }
     return false;
 }
 
-// Introspect's child nodes, less melo's own numbers
-void setForeignIds(const QString& xml) {
+// Introspect's child nodes
+void setTakenIds(const QString& xml) {
     std::set<int> s;
     static const QRegularExpression node(QStringLiteral("<node name=\"Script(\\d+)\""));
     for (auto it = node.globalMatch(xml); it.hasNext();) s.insert(it.next().captured(1).toInt());
-    for (const auto& [name, held] : ownIds()) s.erase(held);
-    for (const int r : retiringIds()) s.erase(r);
-    if (s != foreignIds() && qEnvironmentVariableIsSet("MELO_GEOM_DEBUG")) {
-        QStringList l;
-        for (const int i : s) l << QString::number(i);
-        std::fprintf(stderr, "[kwin] script numbers held by others: %s\n", qPrintable(l.join(QLatin1Char(' '))));
-    }
-    foreignIds() = std::move(s);
+    takenIds() = std::move(s);
 }
 
 QDBusMessage introspectScripting() {
@@ -210,26 +208,6 @@ QDBusMessage introspectScripting() {
                                           QStringLiteral("org.freedesktop.DBus.Introspectable"),
                                           QStringLiteral("Introspect"));
 }
-
-void refreshForeignIds(std::function<void()> done = {}) {
-    auto* w = new QDBusPendingCallWatcher(QDBusConnection::sessionBus().asyncCall(introspectScripting(), kKWinTimeoutMs), qApp);
-    QObject::connect(w, &QDBusPendingCallWatcher::finished, w, [w, done] {
-        const QDBusPendingReply<QString> r = *w;
-        if (r.isValid()) setForeignIds(r.value());
-        w->deleteLater();
-        if (done) done();
-    });
-}
-
-// A taken number was skipped: the set is asked again within a second, so a number
-// whose script has gone stops costing a load. 1 s: at most one Introspect a second.
-void refreshForeignIdsSoon() {
-    static bool queued = false;
-    if (queued || !qApp) return;
-    queued = true;
-    QTimer::singleShot(1000, qApp, [] { queued = false; refreshForeignIds(); });
-}
-
 
 QString attemptName(const QString& name, int attempt) {
     return attempt == 0 ? name : name + QStringLiteral("-r%1").arg(attempt);
@@ -240,19 +218,7 @@ QDBusMessage kwinUnloadMessage(const QString& name) {
                        QStringLiteral("unloadScript"), {name});
 }
 
-// The name leaves melo's numbers; its number stays taken until KWin has deleted it.
-void forgetScript(const QString& name) {
-    const auto it = ownIds().find(name);
-    if (it == ownIds().end()) return;
-    const int id = it->second;
-    ownIds().erase(it);
-    if (!qApp) return;
-    retiringIds().insert(id);
-    QTimer::singleShot(kRetireMs, qApp, [id] {
-        const auto r = retiringIds().find(id);
-        if (r != retiringIds().end()) retiringIds().erase(r);
-    });
-}
+void forgetScript(const QString& name) { ownIds().erase(name); }
 
 void unloadScriptAsync(const QString& name, std::function<void()> done = {});
 
@@ -263,7 +229,7 @@ void loadScriptAsyncTry(const QString& path, const QString& name, int attempt, Q
     p->loaded = [path, name, attempt, duds, as, loaded = std::move(loaded)](int id, const QString& error) mutable {
         if (id >= 0 && idTaken(id) && attempt + 1 < kLoadAttempts) {
             if (qEnvironmentVariableIsSet("MELO_GEOM_DEBUG"))
-                std::fprintf(stderr, "[kwin] %s got script number %d, which melo holds; loading it again\n",
+                std::fprintf(stderr, "[kwin] %s got script number %d, which is taken; loading it again\n",
                              qPrintable(as), id);
             duds << as;   // stays loaded, so the next load gets a higher number
             loadScriptAsyncTry(path, name, attempt + 1, duds, std::move(loaded));
@@ -273,6 +239,8 @@ void loadScriptAsyncTry(const QString& path, const QString& name, int attempt, Q
         for (const QString& d : duds) unloadScriptAsync(d);
         loaded(id, error, as);
     };
+    // sent first, so KWin answers with the numbers held as the load arrives
+    p->numbers = new QDBusPendingCallWatcher(QDBusConnection::sessionBus().asyncCall(introspectScripting(), kKWinTimeoutMs), qApp);
     p->watcher = new QDBusPendingCallWatcher(QDBusConnection::sessionBus().asyncCall(
         kwinMessage(QStringLiteral("/Scripting"), QStringLiteral("org.kde.kwin.Scripting"),
                     QStringLiteral("loadScript"), {path, as}), kKWinTimeoutMs), qApp);
@@ -338,6 +306,9 @@ int loadAndRun(const QString& path, QString& name, QString* error = nullptr) {
     QString as;
     for (int attempt = 0; attempt < kLoadAttempts; ++attempt) {
         as = attemptName(name, attempt);
+        finishAll();
+        const QDBusReply<QString> in = QDBusConnection::sessionBus().call(introspectScripting(), QDBus::Block, kKWinTimeoutMs);
+        if (in.isValid()) setTakenIds(in.value());
         const QDBusReply<int> r = scripting.call("loadScript", path, as);
         id = r.isValid() ? r.value() : -1;
         if (id < 0) {
@@ -346,7 +317,7 @@ int loadAndRun(const QString& path, QString& name, QString* error = nullptr) {
         }
         if (!idTaken(id) || attempt + 1 == kLoadAttempts) break;
         if (qEnvironmentVariableIsSet("MELO_GEOM_DEBUG"))
-            std::fprintf(stderr, "[kwin] %s got script number %d, which melo holds; loading it again\n",
+            std::fprintf(stderr, "[kwin] %s got script number %d, which is taken; loading it again\n",
                          qPrintable(as), id);
         duds << as;
     }
@@ -525,15 +496,18 @@ WindowController::WindowController(QObject* parent) : QObject(parent) {
             this, &WindowController::popupRoom);
     connect(geoReceiver_, &GeometryReceiver::opacityReported,
             this, &WindowController::opacityReport);
+    connect(geoReceiver_, &GeometryReceiver::scriptReported,
+            this, &WindowController::scriptReport);
     opacityCheck_ = new QTimer(this);
     opacityCheck_->setSingleShot(true);
     connect(opacityCheck_, &QTimer::timeout, this, &WindowController::checkOpacities);
     if (kwinAvailable_) {
         unloadDeadMelosScripts(kwinScriptDir());
         finishAll();
-        // the numbers other scripts hold, before melo's first load; bounded like supportInformation
-        const QDBusReply<QString> r = QDBusConnection::sessionBus().call(introspectScripting(), QDBus::Block, 500);
-        if (r.isValid()) setForeignIds(r.value());
+        // a restarted KWin has none of melo's scripts
+        auto* kwin = new QDBusServiceWatcher(QStringLiteral("org.kde.KWin"), QDBusConnection::sessionBus(),
+                                             QDBusServiceWatcher::WatchForRegistration, this);
+        connect(kwin, &QDBusServiceWatcher::serviceRegistered, this, &WindowController::kwinRestarted);
     }
     // loaded before any window exists, so none reaches the taskbar
     if (kwinAvailable_) watchPopupWindows(true);
@@ -570,18 +544,8 @@ static void warnLoadRefused(const QString& name, const QString& error) {
 
 WindowController::~WindowController() {
     finishAll();   // names still on their way back are needed to unload
-    const auto unload = [](int id, const QString& path, const QString& name) {
-        if (id < 0) return;
-        unloadScript(name);
-        QFile::remove(path);
-    };
-    unload(watchScriptId_, watchScriptPath_, watchScriptName_);
-    unload(winWatchScriptId_, winWatchScriptPath_, winWatchScriptName_);
-    unload(pluginGlueScriptId_, pluginGlueScriptPath_, pluginGlueScriptName_);
-    unload(glueScriptId_, glueScriptPath_, glueScriptName_);
-    unload(pinHoldScriptId_, pinHoldScriptPath_, pinHoldScriptName_);
-    unload(popupWatchId_, popupWatchPath_, popupWatchName_);
-    unload(alwaysUpScriptId_, alwaysUpScriptPath_, alwaysUpScriptName_);
+    const QStringList kinds = kept_.keys();
+    for (const QString& kind : kinds) dropScript(kind);
 }
 
 #ifdef MELO_X11
@@ -966,28 +930,13 @@ bool WindowController::placePopupWindowBeside(const QString& caption) {
         "}\n").arg(c, QString::number(QCoreApplication::applicationPid())));
 }
 
-bool WindowController::watchPopupWindows(bool on, bool hideMain) {
-    if (!kwinAvailable_) return false;
-    if (!on || popupWatchId_ >= 0) {
-        if (popupWatchId_ >= 0) {
-            unloadScript(popupWatchName_);
-            QFile::remove(popupWatchPath_);
-            popupWatchId_ = -1;
-            popupWatchName_.clear();
-        }
-        if (!on) return true;
-    }
-    static int seq = 0;
-    popupWatchPath_ = kwinScriptDir()
-                      + QStringLiteral("/melo-kwin-popup-%1-%2.js")
-                            .arg(QCoreApplication::applicationPid()).arg(++seq);
-    popupWatchName_ = kwinScriptName(popupWatchPath_);
-    QFile f(popupWatchPath_);
-    if (!f.open(QIODevice::WriteOnly | QIODevice::Truncate)) return false;
+// The popup script: melo's other windows off the taskbar, focus kept off its hidden
+// windows, the detached windows' moves reported. `hideMain`: main maps at opacity 0.
+static QString popupWatchJs(const QString& service, bool hideMain) {
     // Near the bar: its foot within 80 px of the bar's top, either side, and over
     // at least a third of the bar's width. The bar is looked up per report: the
     // script loads at startup, before the bar's window exists.
-    f.write((findWindowsPrelude() + QStringLiteral(
+    return findWindowsPrelude() + QStringLiteral(
         "function report(w) {\n"
         "  const p = w.frameGeometry;\n"
         "  let near = 0;\n"
@@ -1005,12 +954,29 @@ bool WindowController::watchPopupWindows(bool on, bool hideMain) {
         // melo is the one taskbar entry; a transparent window stays out of Alt+Tab too
         "function list(w) { w.skipTaskbar = true; w.skipPager = true; w.skipSwitcher = w.opacity < 0.5;\n"
         "  if (w === workspace.activeWindow && w.opacity >= 0.5) lastOpaque = w; }\n"
+        // the window the user sees is one of two: main in full mode, the bar in mini mode
+        "const isFace = (w) => w && w.pid === %2 && (w.caption === \"melo\" || w.caption === \"melo-mini\");\n"
+        "const shownFace = () => workspace.windowList().find((c) => isFace(c) && !c.deleted && !c.minimized && c.opacity >= 0.5) || null;\n"
+        "const hiddenMelo = (w) => w && w.pid === %2 && w.opacity < 0.5 && (w.caption === \"melo\" || hiddenCaps.includes(w.caption));\n"
         "function hook(w) {\n"
         "  if (w && w.pid === %2 && (hiddenCaps.includes(w.caption)\n"
         "                            || w.caption.startsWith(\"melo-plugin-\"))) {\n"
         "    list(w);\n"
         "    w.opacityChanged.connect(() => list(w));\n"
         "  }\n"
+        // a face shown or hidden while a hidden window has focus: the focus follows
+        "  if (isFace(w)) w.opacityChanged.connect(() => { if (hiddenMelo(workspace.activeWindow)) keepOpaqueActive(workspace.activeWindow); });\n"
+        // hidden main (mini mode) stays out of Alt+Tab, like the other hidden windows
+        "  if (isFace(w) && w.caption === \"melo\") {\n"
+        "    const sw = () => { w.skipSwitcher = w.opacity < 0.5; };\n"
+        "    sw(); w.opacityChanged.connect(sw);\n"
+        "  }\n"
+        // the taskbar restores only the bar, which is the task's transient: main comes back with it
+        "  if (isFace(w) && w.caption === \"melo-mini\") w.minimizedChanged.connect(() => {\n"
+        "    if (w.minimized) return;\n"
+        "    const m = workspace.windowList().find((c) => isFace(c) && c.caption === \"melo\");\n"
+        "    if (m && m.minimized) m.minimized = false;\n"
+        "  });\n"
         "  if (w && w.pid === %2 && [\"melo-queue\", \"melo-vis\", \"melo-video\"].includes(w.caption))\n"
         "  {\n"
         "    w.interactiveMoveResizeFinished.connect(() => report(w));\n"
@@ -1028,9 +994,22 @@ bool WindowController::watchPopupWindows(bool on, bool hideMain) {
         // A prebuilt-but-closed window (opacity 0) must not steal focus when it maps:
         // KWin auto-activates same-PID toplevels on add, so hand activation back to
         // whichever visible window held it.
+        // A hidden melo window that gets focus (the taskbar activates the bar, which is
+        // main's transient; KWin picks it when another app is minimised) hands it to the
+        // shown face, else to the window that had it.
+        // Never a minimised or closed window: activating one un-minimises it, so
+        // no other app could be minimised while melo ran. No search for another
+        // window: melo activates the mini bar before showing it, and a handover
+        // there loops (2366 activations in one swap). Hidden main waits for its own
+        // reveal and never hands focus to another app.
+        "const canTake = (c) => c && !c.deleted && !c.minimized && c.opacity >= 0.5 && c.wantsInput\n"
+        "  && (c.normalWindow || c.dialog) && !(c.pid === %2 && hiddenCaps.includes(c.caption))\n"
+        "  && (c.onAllDesktops || c.desktops.some((d) => d.id === workspace.currentDesktop.id));\n"
         "function keepOpaqueActive(w) {\n"
-        "  if (w && w.pid === %2 && w.opacity < 0.5 && hiddenCaps.includes(w.caption)) {\n"
-        "    if (lastOpaque && lastOpaque !== w && lastOpaque.opacity >= 0.5) workspace.activeWindow = lastOpaque;\n"
+        "  if (hiddenMelo(w)) {\n"
+        "    const shown = shownFace();\n"
+        "    if (shown) workspace.activeWindow = shown;\n"
+        "    else if (w.caption !== \"melo\" && lastOpaque !== w && canTake(lastOpaque)) workspace.activeWindow = lastOpaque;\n"
         "    return;\n"
         "  }\n"
         "  if (w && w.opacity >= 0.5) lastOpaque = w;\n"
@@ -1044,19 +1023,15 @@ bool WindowController::watchPopupWindows(bool on, bool hideMain) {
         "  if (w && w.pid === %2 && hiddenCaps.includes(w.caption)) { w.opacity = 0; if (workspace.activeWindow === w) keepOpaqueActive(w); }\n"
         "  if (w && w.pid === %2 && w.caption === \"melo\" && %4) w.opacity = 0;\n"
         "  hook(w);\n"
-        "});\n").arg(geoService_, QString::number(QCoreApplication::applicationPid()),
-                                                 qEnvironmentVariableIsSet("MELO_GEOM_DEBUG") ? QStringLiteral("true") : QStringLiteral("false"),
-                                                 isX11_ || hideMain ? QStringLiteral("true") : QStringLiteral("false"))).toUtf8());
-    f.close();
-    QString loadError;
-    const int id = loadAndRun(popupWatchPath_, popupWatchName_, &loadError);
-    if (id < 0) {
-        warnLoadRefused(popupWatchName_, loadError);
-        popupWatchName_.clear();
-        return false;
-    }
-    popupWatchId_ = id;
-    return true;
+        "});\n").arg(service, QString::number(QCoreApplication::applicationPid()),
+                    qEnvironmentVariableIsSet("MELO_GEOM_DEBUG") ? QStringLiteral("true") : QStringLiteral("false"),
+                    hideMain ? QStringLiteral("true") : QStringLiteral("false"));
+}
+
+bool WindowController::watchPopupWindows(bool on, bool hideMain) {
+    if (!kwinAvailable_) return false;
+    if (!on) { dropScript(QStringLiteral("popup")); return true; }
+    return keepScript(QStringLiteral("popup"), popupWatchJs(geoService_, isX11_ || hideMain));
 }
 
 bool WindowController::fitPopupHost(const QString& side) {
@@ -1426,8 +1401,7 @@ void WindowController::opacityReport(const QString& json) {
     QList<OpacityConfirm::Note> notes;
     const QStringList again = opacityConfirm_.reported(gen, got, requestedOpacity_, &notes);
     logOpacityNotes(notes);
-    // it ran, so its number was its own: sent again as it is
-    if (!again.isEmpty()) resendOpacities(again, false);
+    if (!again.isEmpty()) resendOpacities(again);
 }
 
 void WindowController::armOpacityCheck(int ms) {
@@ -1442,25 +1416,137 @@ void WindowController::checkOpacities() {
     QList<OpacityConfirm::Note> notes;
     const QStringList again = opacityConfirm_.due(monotonicMs(), requestedOpacity_, &notes);
     logOpacityNotes(notes);
-    // no answer: likely a script number another client holds, so the numbers are asked first
-    if (!again.isEmpty()) resendOpacities(again, true);
+    if (!again.isEmpty()) resendOpacities(again);
     const int next = opacityConfirm_.nextDueMs(monotonicMs());
     if (next >= 0 && !opacityCheck_->isActive()) armOpacityCheck(next);
 }
 
-void WindowController::resendOpacities(const QStringList& captions, bool refreshNumbers) {
-    const QPointer<WindowController> self(this);
-    const auto send = [self, captions] {
-        if (!self) return;
-        // the latest request's values, read at send time
-        QHash<QString, double> want;
-        for (const QString& c : captions)
-            if (!self->opacityConfirm_.confirmed(c) && self->requestedOpacity_.contains(c))
-                want.insert(c, self->requestedOpacity_.value(c));
-        if (!want.isEmpty()) self->sendOpacities(want, false, false);
+void WindowController::resendOpacities(const QStringList& captions) {
+    // the latest request's values
+    QHash<QString, double> want;
+    for (const QString& c : captions)
+        if (!opacityConfirm_.confirmed(c) && requestedOpacity_.contains(c))
+            want.insert(c, requestedOpacity_.value(c));
+    if (!want.isEmpty()) sendOpacities(want, false, false);
+}
+
+constexpr int kKeptConfirmMs = 500;
+constexpr int kKeptLoads = 6;
+
+bool WindowController::keptLoaded(const QString& kind) const {
+    const auto it = kept_.constFind(kind);
+    return it != kept_.constEnd() && (it->id >= 0 || it->loading);
+}
+
+// Loads `body` to stay, in place of the kind's last one. Its last line reports that it
+// ran: KWin answers a load on a taken number with success and runs nothing.
+bool WindowController::keepScript(const QString& kind, const QString& body, bool wait, int tries) {
+    dropScript(kind, wait);
+    static int seq = 0;
+    KeptScript s;
+    s.body = body;
+    s.tries = tries;
+    s.token = ++keptToken_;
+    s.path = kwinScriptDir() + QStringLiteral("/melo-kwin-%1-%2-%3.js")
+                                   .arg(kind).arg(QCoreApplication::applicationPid()).arg(++seq);
+    s.name = kwinScriptName(s.path);
+    const bool confirm = !geoService_.isEmpty();
+    QFile f(s.path);
+    if (!f.open(QIODevice::WriteOnly | QIODevice::Truncate)) return false;
+    f.write(body.toUtf8());
+    if (confirm)
+        f.write(QStringLiteral("\ncallDBus(\"%1\", \"/melo/geometry\", \"com.melo.Geometry\", \"ReportScript\", \"%2,%3\");\n")
+                    .arg(geoService_, kind, QString::number(s.token)).toUtf8());
+    f.close();
+    const int token = s.token;
+    if (wait) {
+        QString error;
+        s.id = loadAndRun(s.path, s.name, &error);
+        if (s.id < 0) {
+            warnLoadRefused(s.name, error);
+            QFile::remove(s.path);
+            return false;
+        }
+        kept_.insert(kind, s);
+    } else {
+        s.loading = true;
+        kept_.insert(kind, s);
+        const QPointer<WindowController> self(this);
+        loadScriptAsync(s.path, s.name, [self, kind, token](int id, const QString& error, const QString& as) {
+            const auto it = self ? self->kept_.find(kind) : QHash<QString, KeptScript>::iterator();
+            if (!self || it == self->kept_.end() || it->token != token) {   // dropped or replaced meanwhile
+                if (id >= 0) unloadScriptAsync(as);
+                return;
+            }
+            it->loading = false;
+            if (id < 0) { warnLoadRefused(as, error); return; }   // the check loads it again
+            it->id = id;
+            it->name = as;
+            sendKWinChecked(kwinMessage(QStringLiteral("/Scripting/Script%1").arg(id), QStringLiteral("org.kde.kwin.Script"),
+                                        QStringLiteral("run"), {}), nullptr,
+                            [as](const QString& error) { warnRunFailed(as, error); });
+        });
+    }
+    if (confirm) {
+        const qint64 due = monotonicMs() + kKeptConfirmMs;
+        QTimer::singleShot(kKeptConfirmMs, this, [this, kind, token, due] { checkKeptScript(kind, token, due); });
+    }
+    return true;
+}
+
+void WindowController::dropScript(const QString& kind, bool wait) {
+    const auto it = kept_.find(kind);
+    if (it == kept_.end()) return;
+    const KeptScript s = *it;
+    kept_.erase(it);
+    // one still loading is unloaded from its reply
+    if (s.id >= 0) { if (wait) unloadScript(s.name); else unloadScriptAsync(s.name); }
+    QFile::remove(s.path);
+}
+
+void WindowController::scriptReport(const QString& ran) {
+    const int comma = ran.lastIndexOf(QLatin1Char(','));
+    const auto it = kept_.find(ran.left(comma));
+    if (comma < 0 || it == kept_.end() || it->token != ran.mid(comma + 1).toInt() || it->ran) return;
+    it->ran = true;
+    if (it->tries > 0)
+        std::fprintf(stderr, "[kwin] script %s ran after %d reloads\n", qPrintable(it.key()), it->tries);
+    else if (qEnvironmentVariableIsSet("MELO_GEOM_DEBUG"))
+        std::fprintf(stderr, "[kwin] script %s ran\n", qPrintable(it.key()));
+}
+
+void WindowController::checkKeptScript(const QString& kind, int token, qint64 dueMs) {
+    const auto it = kept_.constFind(kind);
+    if (it == kept_.constEnd() || it->token != token || it->ran) return;
+    const auto again = [this, kind, token](int ms) {
+        const qint64 due = monotonicMs() + ms;
+        QTimer::singleShot(ms, this, [this, kind, token, due] { checkKeptScript(kind, token, due); });
     };
-    if (refreshNumbers) refreshForeignIds(send);
-    else send();
+    // fired 50 ms late, the GUI thread was busy and the report may be waiting behind the timer
+    if (monotonicMs() - dueMs > 50) { again(20); return; }
+    if (it->loading) { again(kKeptConfirmMs); return; }
+    if (it->tries + 1 >= kKeptLoads) {
+        std::fprintf(stderr, "[kwin] script %s did not run in %d loads\n", qPrintable(kind), kKeptLoads);
+        return;
+    }
+    std::fprintf(stderr, "[kwin] script %s did not report in %d ms; loading it again (%d)\n",
+                 qPrintable(kind), kKeptConfirmMs, it->tries + 1);
+    const QString body = it->body;
+    keepScript(kind, body, false, it->tries + 1);
+}
+
+void WindowController::kwinRestarted() {
+    std::fprintf(stderr, "[kwin] KWin restarted: loading %d scripts again\n", int(kept_.size()));
+    ownIds().clear();
+    const QStringList kinds = kept_.keys();
+    for (const QString& kind : kinds) {
+        KeptScript& s = kept_[kind];
+        s.id = -1;   // gone with the old KWin: nothing to unload
+        // the popup script without its startup hiding of main
+        keepScript(kind, kind == QLatin1String("popup") ? popupWatchJs(geoService_, isX11_) : QString(s.body), false);
+    }
+    // windows KWin sees anew are opaque
+    if (!requestedOpacity_.isEmpty()) sendOpacities(requestedOpacity_, false, true);
 }
 
 // Move N windows by caption in one script execution; Wayland clients cannot
@@ -1555,19 +1641,8 @@ bool WindowController::setWindowKeepAbove(QQuickWindow* win, bool on) {
 // it. While a kept-above melo window is active, other apps' windows the main
 // window passes go back over it, in their old order.
 void WindowController::installPinHold() {
-    if (pinHoldScriptId_ >= 0) return;
-    static int seq = 0;
-    pinHoldScriptPath_ = kwinScriptDir()
-                         + QStringLiteral("/melo-kwin-pinhold-%1-%2.js")
-                               .arg(QCoreApplication::applicationPid()).arg(++seq);
-    pinHoldScriptName_ = kwinScriptName(pinHoldScriptPath_);
-    QFile f(pinHoldScriptPath_);
-    if (!f.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
-        pinHoldScriptName_.clear();
-        pinHoldScriptPath_.clear();
-        return;
-    }
-    f.write(QStringLiteral(
+    if (keptLoaded(QStringLiteral("pinhold"))) return;
+    keepScript(QStringLiteral("pinhold"), QStringLiteral(
         "const pid = %1;\n"
         "let prev = workspace.stackingOrder.slice();\n"
         "let fixing = false;\n"
@@ -1590,19 +1665,7 @@ void WindowController::installPinHold() {
         "const arm = (w) => w.stackingOrderChanged.connect(changed);\n"
         "for (const w of workspace.windowList()) arm(w);\n"
         "workspace.windowAdded.connect(arm);\n")
-        .arg(QCoreApplication::applicationPid()).toUtf8());
-    f.close();
-
-    QString loadError;
-    const int id = loadAndRun(pinHoldScriptPath_, pinHoldScriptName_, &loadError);
-    if (id < 0) {
-        warnLoadRefused(pinHoldScriptName_, loadError);
-        QFile::remove(pinHoldScriptPath_);
-        pinHoldScriptName_.clear();
-        pinHoldScriptPath_.clear();
-        return;
-    }
-    pinHoldScriptId_ = id;
+        .arg(QCoreApplication::applicationPid()));
 }
 
 #ifdef MELO_NATIVE_BLUR
@@ -1631,28 +1694,13 @@ bool WindowController::showWindowMenu(QQuickWindow*, int, int) { return false; }
 bool WindowController::setMiniQueueGlue(bool on) {
     if (!kwinAvailable_) return false;
 
-    if (!on) {
-        if (glueScriptId_ >= 0) {
-            unloadScript(glueScriptName_);
-            QFile::remove(glueScriptPath_);
-            glueScriptId_ = -1;
-            glueScriptName_.clear();
-        }
-        return true;
-    }
-    if (glueScriptId_ >= 0) return true;   // already glued
+    if (!on) { dropScript(QStringLiteral("glue")); return true; }
+    if (keptLoaded(QStringLiteral("glue"))) return true;   // already glued
 
-    static int seq = 0;
-    glueScriptPath_ = kwinScriptDir()
-                      + QStringLiteral("/melo-kwin-glue-%1-%2.js")
-                            .arg(QCoreApplication::applicationPid()).arg(++seq);
-    glueScriptName_ = kwinScriptName(glueScriptPath_);
-    QFile f(glueScriptPath_);
-    if (!f.open(QIODevice::WriteOnly | QIODevice::Truncate)) return false;
     // Keeps main's foot on the bar's through moves and resizes. A host melo widened
     // for a drag (fitPopupHost) stays put through it and after it: the popup in it is
     // drawn against the bar's fixed side, from the bar's own width.
-    f.write((findWindowsPrelude() + popupHostJs(geoService_, isX11_) + QStringLiteral(
+    return keepScript(QStringLiteral("glue"), findWindowsPrelude() + popupHostJs(geoService_, isX11_) + QStringLiteral(
         "let lastBarX = null;\n"
         "function glue() {\n"
         "  if (!mini || !main) return;\n"
@@ -1693,19 +1741,7 @@ bool WindowController::setMiniQueueGlue(bool on) {
         "  mini.frameGeometryChanged.connect(glue);\n"
         "  mini.interactiveMoveResizeFinished.connect(settle);   // the bar's span again, as tall as fits\n"
         "  workspace.cursorPosChanged.connect(cursorAbove);\n"
-        "}\n").arg(geoService_)).toUtf8());
-    f.close();
-
-    // blocking: initial glue() applied on return; stays loaded
-    QString loadError;
-    const int id = loadAndRun(glueScriptPath_, glueScriptName_, &loadError);
-    if (id < 0) {
-        warnLoadRefused(glueScriptName_, loadError);
-        glueScriptName_.clear();
-        return false;
-    }
-    glueScriptId_ = id;
-    return true;
+        "}\n").arg(geoService_));   // waits: the first glue() is applied on return
 }
 
 QString WindowController::pluginWindowGlueScript(const QVariantList& input, qint64 pid,
@@ -1788,71 +1824,34 @@ QString WindowController::pluginWindowGlueScript(const QVariantList& input, qint
 }
 
 void WindowController::unloadPluginWindowGlue() {
-    if (pluginGlueScriptId_ < 0) return;
-    unloadScript(pluginGlueScriptName_);
-    QFile::remove(pluginGlueScriptPath_);
-    pluginGlueScriptId_ = -1;
-    pluginGlueScriptPath_.clear();
-    pluginGlueScriptName_.clear();
-    pluginGlueBody_.clear();
+    dropScript(QStringLiteral("pluginglue"));
 }
 
 bool WindowController::setPluginWindowGlue(const QVariantList& links) {
     if (!kwinAvailable_) return false;
     const QString body = pluginWindowGlueScript(links, QCoreApplication::applicationPid(),
                                                 kwinScaleJs());
-    if (pluginGlueScriptId_ >= 0 && body == pluginGlueBody_) return true;
+    const QString kind = QStringLiteral("pluginglue");
+    if (keptLoaded(kind) && body == kept_.value(kind).body) return true;
     unloadPluginWindowGlue();
     if (body.isEmpty()) return true;
-
-    static int seq = 0;
-    pluginGlueScriptPath_ = kwinScriptDir()
-                            + QStringLiteral("/melo-kwin-pluginglue-%1-%2.js")
-                                  .arg(QCoreApplication::applicationPid()).arg(++seq);
-    pluginGlueScriptName_ = kwinScriptName(pluginGlueScriptPath_);
-    QFile f(pluginGlueScriptPath_);
-    if (!f.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
-        pluginGlueScriptPath_.clear();
-        pluginGlueScriptName_.clear();
-        return false;
-    }
-    f.write(body.toUtf8());
-    f.close();
-
-    QString loadError;
-    const int id = loadAndRun(pluginGlueScriptPath_, pluginGlueScriptName_, &loadError);
-    if (id < 0) {
-        warnLoadRefused(pluginGlueScriptName_, loadError);
-        QFile::remove(pluginGlueScriptPath_);
-        pluginGlueScriptPath_.clear();
-        pluginGlueScriptName_.clear();
-        return false;
-    }
-    pluginGlueScriptId_ = id;
-    pluginGlueBody_ = body;
-    return true;
+    return keepScript(kind, body);
 }
 
 // Persistent watcher: reports the main window's frame once now and then
 // after every completed user move/resize. No polling; programmatic moves
 // (applyMainPosition) don't fire it, so restore can't echo back.
 void WindowController::watchMainGeometry() {
-    if (!kwinAvailable_ || watchScriptId_ >= 0 || watchScriptPending_) return;
+    if (!kwinAvailable_ || keptLoaded(QStringLiteral("watch"))) return;
     // No destination = a watcher that reports into the void. Refuse rather than
     // fall back to a name another instance may own.
     if (geoService_.isEmpty()) return;
 
-    static int seq = 0;
-    watchScriptPath_ = kwinScriptDir()
-                       + QStringLiteral("/melo-kwin-watch-%1-%2.js")
-                             .arg(QCoreApplication::applicationPid()).arg(++seq);
-    watchScriptName_ = kwinScriptName(watchScriptPath_);
-    QFile f(watchScriptPath_);
-    if (!f.open(QIODevice::WriteOnly | QIODevice::Truncate)) return;
     // %1 is geoService_, substituted before the prelude is prepended so arg()
     // never rescans the prelude's pid. Armed by windowAdded as well as the walk:
     // on Wayland melo's window often is not in windowList() yet at startup.
-    f.write((QStringLiteral(
+    // loaded and run without waiting; stays loaded for the app's lifetime
+    keepScript(QStringLiteral("watch"), QStringLiteral(
         "const k = %3;\n"
         "let main = null, mini = null;\n"
         "const report = () => {\n"
@@ -1908,25 +1907,7 @@ void WindowController::watchMainGeometry() {
         "for (const w of workspace.windowList()) arm(w);\n"
         "workspace.windowAdded.connect(arm);\n")
         .arg(QString::number(QCoreApplication::applicationPid()), geoService_,
-             kwinScaleJs(), qEnvironmentVariableIsSet("MELO_GEOM_DEBUG") ? QStringLiteral("true") : QStringLiteral("false"))).toUtf8());
-    f.close();
-
-    // loaded and run without waiting; stays loaded for the app's lifetime
-    watchScriptPending_ = true;
-    const QPointer<WindowController> self(this);
-    loadScriptAsync(watchScriptPath_, watchScriptName_, [self](int id, const QString& error, const QString& as) {
-        if (!self) { if (id >= 0) unloadScriptAsync(as); return; }
-        self->watchScriptPending_ = false;
-        if (id < 0) {
-            warnLoadRefused(as, error);
-            self->watchScriptName_.clear();
-            return;
-        }
-        self->watchScriptId_ = id;
-        self->watchScriptName_ = as;
-        sendKWin(kwinMessage(QStringLiteral("/Scripting/Script%1").arg(id), QStringLiteral("org.kde.kwin.Script"),
-                             QStringLiteral("run"), {}));
-    });
+             kwinScaleJs(), qEnvironmentVariableIsSet("MELO_GEOM_DEBUG") ? QStringLiteral("true") : QStringLiteral("false")), false);
 }
 
 // The watcher's report(), fired once on demand. Separate from
@@ -1993,16 +1974,7 @@ QString WindowController::windowGeometryScript(const QStringList& captions,
 }
 
 void WindowController::unloadWindowWatcher() {
-    if (winWatchScriptId_ < 0) return;
-    // By name, never by path (see kwinScriptName()): unloadScript(path) matches
-    // nothing, the script stays loaded forever, and every later loadScript in
-    // this session returns -1.
-    unloadScript(winWatchScriptName_);
-    QFile::remove(winWatchScriptPath_);
-    winWatchScriptId_ = -1;
-    winWatchScriptName_.clear();
-    winWatchScriptPath_.clear();
-    winWatchBody_.clear();
+    dropScript(QStringLiteral("watchwin"));
 }
 
 bool WindowController::setPluginWindowsAlwaysUp(const QStringList& captions, bool on) {
@@ -2033,15 +2005,12 @@ bool WindowController::setPluginWindowsAlwaysUp(const QStringList& captions, boo
             "workspace.windowAdded.connect(hold);\n")
             .arg(QString::number(QCoreApplication::applicationPid()), quoted.join(u','));
     }
-    if (alwaysUpScriptId_ >= 0 && body == alwaysUpBody_) return true;
+    const QString kind = QStringLiteral("alwaysup");
+    const bool loaded = keptLoaded(kind);
+    if (loaded && body == kept_.value(kind).body) return true;
 
-    if (alwaysUpScriptId_ >= 0) {
-        unloadScript(alwaysUpScriptName_);   // by name; see kwinScriptName()
-        QFile::remove(alwaysUpScriptPath_);
-        alwaysUpScriptId_ = -1;
-        alwaysUpScriptName_.clear();
-        alwaysUpScriptPath_.clear();
-        alwaysUpBody_.clear();
+    if (loaded) {
+        dropScript(kind);
         // Unloading stops the handler but leaves keepAbove where it was, so
         // put it back rather than leaving the windows pinned forever.
         if (!wanted.isEmpty()) {
@@ -2056,74 +2025,23 @@ bool WindowController::setPluginWindowsAlwaysUp(const QStringList& captions, boo
         }
     }
     if (body.isEmpty()) return true;    // "hold nothing" is the uninstall above
-
-    static int seq = 0;
-    alwaysUpScriptPath_ = kwinScriptDir()
-                          + QStringLiteral("/melo-kwin-alwaysup-%1-%2.js")
-                                .arg(QCoreApplication::applicationPid()).arg(++seq);
-    alwaysUpScriptName_ = kwinScriptName(alwaysUpScriptPath_);
-    QFile f(alwaysUpScriptPath_);
-    if (!f.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
-        alwaysUpScriptName_.clear();
-        alwaysUpScriptPath_.clear();
-        return false;
-    }
-    f.write(body.toUtf8());
-    f.close();
-
-    QString loadError;
-    const int id = loadAndRun(alwaysUpScriptPath_, alwaysUpScriptName_, &loadError);
-    if (id < 0) {
-        warnLoadRefused(alwaysUpScriptName_, loadError);
-        QFile::remove(alwaysUpScriptPath_);
-        alwaysUpScriptName_.clear();
-        alwaysUpScriptPath_.clear();
-        return false;
-    }
-    alwaysUpScriptId_ = id;
-    alwaysUpBody_ = body;
-    return true;
+    return keepScript(kind, body);
 }
 
 bool WindowController::watchWindowGeometry(const QStringList& captions) {
     if (!kwinAvailable_) return false;
     const QString body = windowGeometryScript(captions, QCoreApplication::applicationPid(),
                                               geoService_, kwinScaleJs());
-    if (winWatchScriptId_ >= 0 && body == winWatchBody_) return true;   // same set already watched
+    const QString kind = QStringLiteral("watchwin");
+    if (keptLoaded(kind) && body == kept_.value(kind).body) return true;   // same set already watched
     unloadWindowWatcher();
     QStringList wanted = captions;
     wanted.removeAll(QString());
     if (wanted.isEmpty()) return true;      // "watch nothing" is the uninstall above
     // No destination = a watcher that reports into the void.
     if (geoService_.isEmpty()) return false;
-
-    static int seq = 0;
-    winWatchScriptPath_ = kwinScriptDir()
-                          + QStringLiteral("/melo-kwin-watchwin-%1-%2.js")
-                                .arg(QCoreApplication::applicationPid()).arg(++seq);
-    winWatchScriptName_ = kwinScriptName(winWatchScriptPath_);
-    QFile f(winWatchScriptPath_);
-    if (!f.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
-        winWatchScriptName_.clear();
-        winWatchScriptPath_.clear();
-        return false;
-    }
-    f.write(body.toUtf8());
-    f.close();
-
-    QString loadError;
-    const int id = loadAndRun(winWatchScriptPath_, winWatchScriptName_, &loadError);
-    if (id < 0) {
-        warnLoadRefused(winWatchScriptName_, loadError);
-        QFile::remove(winWatchScriptPath_);
-        winWatchScriptName_.clear();
-        winWatchScriptPath_.clear();
-        return false;
-    }
-    winWatchScriptId_ = id;
-    winWatchBody_ = body;
     // stays loaded until the set changes or the host goes away
-    return true;
+    return keepScript(kind, body);
 }
 
 // areaAt: the work area of the screen under the rectangle's centre, else w's

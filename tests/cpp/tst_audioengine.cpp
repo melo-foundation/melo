@@ -431,7 +431,8 @@ class TestAudioEngine : public QObject {
 
 private slots:
     void initTestCase() {
-        qputenv("MELO_FAKE_SINK", "1");   // no audio device in a unit test
+        // no audio device in a unit test; MELO_TEST_DEVICE=1 plays to the default output instead
+        if (!qEnvironmentVariableIsSet("MELO_TEST_DEVICE")) qputenv("MELO_FAKE_SINK", "1");
         gst_init(nullptr, nullptr);
         // vp8dec over hardware decoders: NVDEC's exit handler waits for a decoder a dead stream still holds
         if (GstPluginFeature* f = GST_PLUGIN_FEATURE(gst_element_factory_find("vp8dec"))) {
@@ -1038,6 +1039,75 @@ private slots:
         gst_pad_remove_probe(pad, probe);
         gst_object_unref(pad);
         QVERIFY2(loud > 0, "the ended track's last buffers were dropped");
+    }
+
+    // A track that ended with nothing after it, left there, plays again from a
+    // seek back: the mixer's position froze at the end while the clock ran on
+    void aSeekBackLongAfterTheEndPlaysAgain() {
+        const QString tone = makeSeekFixture(2, "sine");
+        QVERIFY(!tone.isEmpty());
+        auto eng = makeEngine();
+        std::atomic<int> loud{0};
+        std::atomic<bool> armed{false};
+        GstPad* pad = gst_element_get_static_pad(eng->audibleSink(), "sink");
+        struct Ctx { std::atomic<int>* loud; std::atomic<bool>* armed; } ctx{&loud, &armed};
+        const gulong probe = gst_pad_add_probe(pad, GST_PAD_PROBE_TYPE_BUFFER,
+            [](GstPad* p, GstPadProbeInfo* info, gpointer user) {
+                auto* c = static_cast<Ctx*>(user);
+                if (!*c->armed) return GST_PAD_PROBE_OK;
+                bool isFloat = true;
+                if (GstCaps* caps = gst_pad_get_current_caps(p)) {
+                    const gchar* fmt = gst_structure_get_string(gst_caps_get_structure(caps, 0), "format");
+                    isFloat = !fmt || g_str_has_prefix(fmt, "F32");
+                    gst_caps_unref(caps);
+                }
+                GstMapInfo m;
+                GstBuffer* b = GST_PAD_PROBE_INFO_BUFFER(info);
+                if (gst_buffer_map(b, &m, GST_MAP_READ)) {
+                    bool hit = false;
+                    if (isFloat) {
+                        const float* f = reinterpret_cast<const float*>(m.data);
+                        for (gsize i = 0; i < m.size / sizeof(float) && !hit; ++i) hit = std::fabs(f[i]) > 0.01f;
+                    } else {
+                        const gint16* q = reinterpret_cast<const gint16*>(m.data);
+                        for (gsize i = 0; i < m.size / sizeof(gint16) && !hit; ++i) hit = std::abs(q[i]) > 327;
+                    }
+                    gst_buffer_unmap(b, &m);
+                    if (hit) (*c->loud)++;
+                }
+                return GST_PAD_PROBE_OK;
+            }, &ctx, nullptr);
+        QSignalSpy ended(eng.get(), &AudioEngine::trackEnded);
+        eng->loadTrack(tone);
+        QTRY_COMPARE_WITH_TIMEOUT(ended.count(), 1, 6000);
+        QTest::qWait(4000);   // sitting at the end
+        armed = true;
+        eng->seekTo(0.2);
+        QTRY_VERIFY_WITH_TIMEOUT(eng->position() > 0.8, 4000);
+        // 1.8 s were left: none of it dropped as late, so it is still playing 1.2 s on
+        QTest::qWait(1200);
+        QCOMPARE(ended.count(), 1);
+        QVERIFY2(loud > 20, qPrintable(QStringLiteral("%1 audible buffers").arg(loud.load())));
+        gst_pad_remove_probe(pad, probe);
+        gst_object_unref(pad);
+    }
+
+    // Play pressed on a track that ended and was left there starts at once
+    void aPlayLongAfterTheEndStartsAtOnce() {
+        const QString tone = makeSeekFixture(2, "sine");
+        QVERIFY(!tone.isEmpty());
+        auto eng = makeEngine();
+        QSignalSpy ended(eng.get(), &AudioEngine::trackEnded);
+        eng->loadTrack(tone);
+        QTRY_COMPARE_WITH_TIMEOUT(ended.count(), 1, 6000);
+        QTest::qWait(4000);   // sitting at the end
+        QElapsedTimer t;
+        t.start();
+        eng->loadTrack(tone);
+        QTRY_VERIFY_WITH_TIMEOUT(eng->position() > 0.5, 4000);
+        QVERIFY2(t.elapsed() < 1500, qPrintable(QStringLiteral("0.5 s in after %1 ms").arg(t.elapsed())));
+        QTest::qWait(800);
+        QCOMPARE(ended.count(), 1);
     }
 
     // The stream's mute is the user's: one set in a mixer app during play is

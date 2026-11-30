@@ -300,8 +300,9 @@ describe("loadPluginDir", () => {
     writeFileSync(join(dir, "other/shared.js"), "eval('y')");
     write(good);
     const joined = loadPluginDir(dir).warnings.join(" ");
-    expect(joined).toMatch(/vendor\/deep\/shared\.js: uses eval/);
-    expect(joined).toMatch(/other\/shared\.js: uses eval/);
+    // Native separators: the user opens this path in their own file manager
+    expect(joined).toContain(`${join("vendor", "deep", "shared.js")}: uses eval`);
+    expect(joined).toContain(`${join("other", "shared.js")}: uses eval`);
   });
   // entry.qml is the root of the declared windows, so with no ui block it names
   // QML nothing would mount — and the QML host would load it in-process with no
@@ -371,5 +372,38 @@ describe("links in a plugin folder", () => {
     writeFileSync(join(dir, "main.js"), "export default function activate() {}");
     symlinkSync(join(root, "m.json"), join(dir, "manifest.json"));
     expect(loadPluginDir(dir).error).toMatch(/contains a link \(manifest\.json\)/);
+  });
+});
+
+// A manifest that is not an object, or a field holding an object whose own
+// toString is not a function, must not throw out of loadPluginDir: initPlugins
+// calls it with no catch.
+describe("loadPluginDir refuses what it cannot print", () => {
+  const unprintable = { toString: 1 };
+  it("refuses a manifest that is not an object", () => {
+    for (const m of [null, [], 5, "x"]) {
+      write(m);
+      expect(loadPluginDir(dir).error).toMatch(/must be an object/);
+    }
+  });
+  it("names an unprintable value instead of throwing", () => {
+    const cases: Record<string, unknown>[] = [
+      { apiVersion: unprintable }, { capabilities: [unprintable] },
+      { permissions: { intercept: [unprintable] } },
+      { commands: [{ id: unprintable, label: "x" }] },
+      { settings: [{ key: unprintable, type: "toggle", label: "x" }] },
+    ];
+    for (const over of cases) {
+      write({ ...good, ...over });
+      expect(() => loadPluginDir(dir)).not.toThrow();
+      expect(loadPluginDir(dir).error).toContain('{"toString":1}');
+    }
+  });
+  it("loads a name or version that is not a string as its JSON", () => {
+    write({ ...good, name: unprintable, version: 2 });
+    const p = loadPluginDir(dir);
+    expect(p.error).toBeNull();
+    expect(p.manifest!.name).toBe('{"toString":1}');
+    expect(p.manifest!.version).toBe("2");
   });
 });

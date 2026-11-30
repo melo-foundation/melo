@@ -5,6 +5,7 @@ import { mkdtempSync, writeFileSync } from "fs";
 import { tmpdir } from "os";
 import { join, resolve } from "path";
 import { createInterface } from "readline";
+import { fsAllowGlob } from "./permissions";
 
 const HOST = resolve(__dirname, "../../dist/melo-plugin-host.mjs");
 const FIXTURE = resolve(__dirname, "../../test-fixtures/sample-source");
@@ -15,18 +16,19 @@ afterEach(() => { for (const p of procs) p.kill(); procs = []; });
 // npm and pnpm read the same package.json build script.
 beforeAll(() => { execSync("npm run build", { cwd: resolve(__dirname, "../..") }); }, 120000);
 
-function startHost(dir = FIXTURE, grantsJson?: string) {
+function startHost(dir = FIXTURE, grantsJson?: string, settings: Record<string, unknown> | null = {}) {
   const FX = dir;
   const dataDir = mkdtempSync(join(tmpdir(), "melo-plugdata-"));
   // Node --permission needs a directory-contents form (trailing /*) to grant
   // access to files inside a dir, not just the dir entry itself.
   const dist = resolve(__dirname, "../../dist");
   const argv = ["--permission",
-     `--allow-fs-read=${FX}/*`, `--allow-fs-read=${dataDir}/*`, `--allow-fs-read=${dist}/*`,
-     `--allow-fs-write=${dataDir}/*`, HOST, FX, dataDir];
+     `--allow-fs-read=${fsAllowGlob(FX)}`, `--allow-fs-read=${fsAllowGlob(dataDir)}`,
+     `--allow-fs-read=${fsAllowGlob(dist)}`, `--allow-fs-write=${fsAllowGlob(dataDir)}`,
+     HOST, FX, dataDir];
   if (grantsJson !== undefined) argv.push(grantsJson);
   const p = spawn(process.execPath, argv,
-    { stdio: ["pipe", "pipe", "pipe"] });
+    { stdio: ["pipe", "pipe", "pipe"], windowsHide: true });
   procs.push(p);
   const lines: any[] = [];
   const waiters: ((m: any) => void)[] = [];
@@ -41,6 +43,8 @@ function startHost(dir = FIXTURE, grantsJson?: string) {
   // the next message of one kind; a load failure logs its stack before `fatal`
   const nextOf = async (method: string) => { for (;;) { const m = await next(); if (m.method === method) return m; } };
   const send = (m: object) => p.stdin!.write(JSON.stringify(m) + "\n");
+  // the manager's first line: this plugin's settings, before activate()
+  if (settings) send({ jsonrpc: "2.0", method: "settings", params: { values: settings } });
   return { p, next, nextOf, send };
 }
 
@@ -84,6 +88,41 @@ describe("plugin host", () => {
     expect(resp.result).toEqual({});
   }, 20000);
 
+  // A plugin that logs its settings at activate(), then awaits a call of the parent.
+  function settingsPlugin(): string {
+    const dir = mkdtempSync(join(tmpdir(), "melo-hset-"));
+    writeFileSync(join(dir, "manifest.json"), JSON.stringify({
+      id: "hset", name: "hset", version: "1.0.0", apiVersion: 1,
+      capabilities: ["events"], entry: { sidecar: "main.js" },
+      settings: [{ key: "token", type: "text", label: "Token" }],
+    }));
+    writeFileSync(join(dir, "main.js"),
+      "export default async function activate(melo) {\n"
+      + "  melo.log('at activate ' + JSON.stringify(melo.settings.all()));\n"
+      + "  await melo.settings.set('token', 'mine');\n"
+      + "  melo.log('set returned');\n"
+      + "  melo.player.on('stopped', () => {});\n"
+      + "}\n");
+    return dir;
+  }
+
+  it("runs activate() only after the settings line, with those values", async () => {
+    const h = startHost(settingsPlugin(), undefined, null);
+    const first = h.next();
+    expect(await Promise.race([first, new Promise((r) => setTimeout(() => r("nothing"), 800))])).toBe("nothing");
+    h.send({ jsonrpc: "2.0", method: "settings", params: { values: { token: "t0" } } });
+    expect((await first).params.msg).toBe('at activate {"token":"t0"}');
+  }, 20000);
+
+  it("answers a call activate() makes of the parent while activate() runs", async () => {
+    const h = startHost(settingsPlugin(), undefined, { token: "t0" });
+    await h.nextOf("log");                       // at activate
+    const req = await h.nextOf("settings/set");
+    h.send({ jsonrpc: "2.0", id: req.id, result: { ok: true, values: { token: "mine" } } });
+    expect((await h.nextOf("log")).params.msg).toBe("set returned");
+    expect((await h.nextOf("registered")).params.events).toEqual(["stopped"]);
+  }, 20000);
+
   it("reports a load failure as a structured `fatal`, not a bare crash", async () => {
     const h = startHost(BROKEN);
     const m = await h.nextOf("fatal");
@@ -125,5 +164,37 @@ describe("plugin host", () => {
     const m = await h.nextOf("fatal");
     expect(m.params.error).not.toMatch(/REACHED/);
     expect(m.params.error).toMatch(/node:http is not available to this plugin/);
+  }, 20000);
+
+  // The --allow-fs-* flags built by fsAllowGlob must grant the plugin's own
+  // folder and nothing beside it: a too-broad Windows form would fail open.
+  // The non-ASCII + space row is the folder a user unzips the portable build into.
+  it.each([
+    ["an ASCII", "melo-fsperm-"],
+    ["a non-ASCII, spaced", "melo Zoë ü fsperm-"],
+  ])("lets a plugin in %s folder read inside it and denies a sibling folder", async (_label, prefix) => {
+    const dir = mkdtempSync(join(tmpdir(), prefix));
+    const outside = mkdtempSync(join(tmpdir(), `${prefix}out-`));
+    const inFile = join(dir, "inside.txt");
+    const outFile = join(outside, "outside.txt");
+    writeFileSync(inFile, "in");
+    writeFileSync(outFile, "out");
+    writeFileSync(join(dir, "manifest.json"), JSON.stringify({
+      id: "fsperm", name: "FS Perm", version: "1.0.0", apiVersion: 3,
+      capabilities: ["source"], entry: { sidecar: "main.js" },
+    }));
+    writeFileSync(join(dir, "main.js"),
+      "import { readFileSync } from 'fs';\n"
+      + "const probe = (f) => { try { return 'read:' + readFileSync(f, 'utf8'); }\n"
+      + "                      catch (e) { return 'error:' + e.code; } };\n"
+      + "export default async function activate() {\n"
+      + `  throw new Error('REPORT ' + JSON.stringify({ inside: probe(${JSON.stringify(inFile)}),\n`
+      + `                                             outside: probe(${JSON.stringify(outFile)}) }));\n`
+      + "}\n");
+    const h = startHost(dir);
+    const m = await h.nextOf("fatal");
+    const report = JSON.parse(/REPORT (\{.*\})/.exec(m.params.error)![1]);
+    expect(report.inside).toBe("read:in");
+    expect(report.outside).toBe("error:ERR_ACCESS_DENIED");
   }, 20000);
 });

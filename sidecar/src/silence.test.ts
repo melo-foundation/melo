@@ -11,10 +11,10 @@ import { detectSilence } from "./silence";
 // hands it. Skips when it has not been built.
 const FFMPEG = fileURLToPath(new URL("../../vendor/ffmpeg/bin/ffmpeg", import.meta.url));
 
-// 3 s silence, 5 s of 440 Hz at half scale, 3 s silence; 16-bit mono WAV.
-function wav(path: string): void {
+// 16-bit mono WAV of 440 Hz sections; by default 3 s silence, 5 s at half scale, 3 s silence.
+function wav(path: string, sections = [{ amp: 0, s: 3 }, { amp: 0.5, s: 5 }, { amp: 0, s: 3 }]): void {
   const rate = 48000;
-  const secs = [{ amp: 0, n: 3 * rate }, { amp: 0.5, n: 5 * rate }, { amp: 0, n: 3 * rate }];
+  const secs = sections.map((x) => ({ amp: x.amp, n: x.s * rate }));
   const n = secs.reduce((a, s) => a + s.n, 0);
   const b = Buffer.alloc(44 + n * 2);
   b.write("RIFF", 0); b.writeUInt32LE(36 + n * 2, 4); b.write("WAVE", 8);
@@ -30,18 +30,27 @@ function wav(path: string): void {
 
 describe.skipIf(!existsSync(FFMPEG))("silence scan with melo's ffmpeg", () => {
   let file = "";
+  let silent = "";
   beforeAll(() => {
     const dir = mkdtempSync(join(tmpdir(), "melo-silence-"));
     setEnv({ dataDir: dir, musicDir: dir, ytdlpPath: join(dir, "yt-dlp"), ffmpegPath: FFMPEG,
              osPrefersDark: true, appVersion: "test" });
     file = join(dir, "t.wav");
     wav(file);
+    silent = join(dir, "silent.wav");
+    wav(silent, [{ amp: 0, s: 5 }]);
   });
 
   it("finds the silence at both ends", async () => {
     const r = await detectSilence(file, 11, -40, 5, 5);
     expect(r.skipStart).toBeCloseTo(3, 1);
     expect(r.skipEnd).toBeCloseTo(8, 1);
+  });
+
+  it("skips nothing in a track with nothing audible", async () => {
+    const r = await detectSilence(silent, 5, -40, 15, 15);
+    expect(r.skipStart).toBe(0);
+    expect(r.skipEnd).toBe(5);
   });
 });
 

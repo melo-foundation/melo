@@ -106,9 +106,9 @@ describe("plugin settings", () => {
   it("round-trips plugin grants", async () => {
     const { saveSettings, loadSettings } = await import("../settings");
     saveSettings({ plugins: { enabled: { winamp: true },
-      grants: { winamp: { ui: true, rawNetwork: false, intercept: ["play"] } } } });
+      grants: { winamp: { ui: true, rawNetwork: false, intercept: ["play"], browserStorage: [], storageSeen: [] } } } });
     expect(loadSettings().plugins.grants?.winamp).toEqual(
-      { ui: true, rawNetwork: false, intercept: ["play"] });
+      { ui: true, rawNetwork: false, intercept: ["play"], browserStorage: [], storageSeen: [] });
   });
 });
 

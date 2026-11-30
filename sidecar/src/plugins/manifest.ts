@@ -1,6 +1,7 @@
 // Plugin manifest loading, validation, and the static source scan.
 // A LoadedPlugin with error != null is REPORTED (Plugins tab) but never run.
 import { readFileSync, existsSync, readdirSync } from "fs";
+import { show } from "../show";
 import { join, relative, resolve, sep } from "path";
 import { validateUi, validateSettings, type UiBlock, type SettingsField } from "./ui-manifest";
 import { validatePermissions, permissionWarnings, unknownPermissionKeys,
@@ -103,6 +104,7 @@ export function loadPluginDir(dir: string, takenKeys: Set<string> = new Set()): 
   catch { out.error = "manifest.json missing"; return out; }
   let m: any;
   try { m = JSON.parse(raw); } catch (e) { out.error = `manifest.json parse error: ${e}`; return out; }
+  if (m === null || typeof m !== "object" || Array.isArray(m)) { out.error = "manifest.json must be an object"; return out; }
 
   for (const k of ["id", "name", "version", "apiVersion", "entry"])
     if (m[k] === undefined) { out.error = `manifest missing required field: ${k} (need id/name/version/apiVersion/entry)`; return out; }
@@ -110,7 +112,7 @@ export function loadPluginDir(dir: string, takenKeys: Set<string> = new Set()): 
     out.error = "manifest id must be a path-safe slug ([a-z0-9_-])"; return out;
   }
   if (!SUPPORTED_API_VERSIONS.includes(m.apiVersion)) {
-    out.error = `apiVersion ${m.apiVersion} unsupported (this melo speaks ${SUPPORTED_API_VERSIONS.join(", ")})`;
+    out.error = `apiVersion ${show(m.apiVersion)} unsupported (this melo speaks ${SUPPORTED_API_VERSIONS.join(", ")})`;
     return out;
   }
   const resolvedDir = resolve(dir);
@@ -161,8 +163,8 @@ export function loadPluginDir(dir: string, takenKeys: Set<string> = new Set()): 
   for (const c of caps) {
     if (KNOWN_CAPS.includes(c)) continue;
     out.error = RESERVED_CAPS.includes(c)
-      ? `capabilities: "${c}" is reserved and not implemented`
-      : `capabilities: unknown capability: ${String(c)}`;
+      ? `capabilities: "${show(c)}" is reserved and not implemented`
+      : `capabilities: unknown capability: ${show(c)}`;
     return out;
   }
   if (caps.includes("ui") && !uiRes.ui) {
@@ -180,7 +182,7 @@ export function loadPluginDir(dir: string, takenKeys: Set<string> = new Set()): 
     out.error = "entry.qml requires a ui block (the qml entry is the root for the declared windows)"; return out;
   }
   out.manifest = {
-    id: m.id, name: String(m.name), version: String(m.version), apiVersion: m.apiVersion,
+    id: m.id, name: show(m.name), version: show(m.version), apiVersion: m.apiVersion,
     author: m.author, description: m.description,
     capabilities: caps,
     entry: { sidecar: entrySidecar, qml: entryQml },

@@ -1,0 +1,640 @@
+name: windows
+
+# Called by release.yml for an alpha tag or the nightly; the package job's
+# melo-setup and melo-windows-x86_64 artifacts join that release.
+on:
+  workflow_call:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  QT_VERSION: 6.12.0
+  GST_VERSION: 1.28.7
+  GST_SHA256: 032fc6062b8539838fc8da22589cb9b24c5d820baa7f8cc160af9ea08395badf
+  GST_BAD_SHA256: dc525383c18b2c265bbe6a43d498656cd918aaa130aa4e3abeabcdaa741c3ffe
+  NODE_VERSION: 22.23.5
+  PNPM_VERSION: 10.30.3
+
+jobs:
+  sidecar:
+    runs-on: windows-2025
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: sidecar
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+        with: { version: '${{ env.PNPM_VERSION }}' }
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '${{ env.NODE_VERSION }}'
+          cache: pnpm
+          cache-dependency-path: sidecar/pnpm-lock.yaml
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm typecheck
+      - run: pnpm test
+
+  # shared Qt from aqtinstall: qmltestrunner cannot load QML modules from a
+  # static Qt, the same split as ci.yml and linux.yml
+  tests:
+    runs-on: windows-2025
+    timeout-minutes: 120
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ilammy/msvc-dev-cmd@v1
+        with: { arch: x64 }
+
+      # restore/save split: a cache is kept as soon as its step succeeds, even
+      # when a later step fails the job
+      - name: Restore Qt
+        id: qt-cache
+        uses: actions/cache/restore@v6
+        with:
+          path: ${{ github.workspace }}\Qt
+          key: qt-${{ env.QT_VERSION }}-msvc2022_64-v1
+      - name: Install Qt
+        id: qt-install
+        if: steps.qt-cache.outputs.cache-hit != 'true'
+        # aqtinstall 3.3.0 predates the split Windows repo layout of Qt 6.11+
+        # (qt6_6120_msvc2022_64/); the fix (miurahr/aqtinstall#1000) is on master only
+        run: |
+          python -m pip install 'aqtinstall @ git+https://github.com/miurahr/aqtinstall.git@076e1659807d0b362a3ed684d54c2e9c775eb9c7'
+          aqt install-qt windows desktop $env:QT_VERSION win64_msvc2022_64 `
+            -m qtshadertools qt5compat qtimageformats -O "$env:GITHUB_WORKSPACE\Qt"
+          if ($LASTEXITCODE) { throw "aqt failed" }
+          $qmake = "$env:GITHUB_WORKSPACE\Qt\$env:QT_VERSION\msvc2022_64\bin\qmake.exe"
+          if (-not (Test-Path $qmake)) { throw "Qt missing at $qmake" }
+      - name: Save Qt
+        if: always() && steps.qt-install.outcome == 'success' && steps.qt-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: ${{ github.workspace }}\Qt
+          key: qt-${{ env.QT_VERSION }}-msvc2022_64-v1
+      - name: Put Qt on the path
+        run: |
+          $qt = "$env:GITHUB_WORKSPACE\Qt\$env:QT_VERSION\msvc2022_64"
+          "$qt\bin" | Out-File -Append $env:GITHUB_PATH
+          "CMAKE_PREFIX_PATH=$qt" | Out-File -Append $env:GITHUB_ENV
+
+      - uses: ./.github/actions/windows-deps
+        with:
+          gst-version: ${{ env.GST_VERSION }}
+          gst-sha256: ${{ env.GST_SHA256 }}
+          node-version: ${{ env.NODE_VERSION }}
+          pnpm-version: ${{ env.PNPM_VERSION }}
+
+      - name: Configure
+        run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+      - name: Build
+        id: build
+        run: cmake --build build -- -k 0
+
+      - name: Tests
+        env:
+          QT_QPA_PLATFORM: offscreen
+          # the runner has no console window: QtTest and qDebug would go to
+          # OutputDebugString, and a failing test would print nothing
+          QT_FORCE_STDERR_LOGGING: 1
+        run: |
+          ctest --test-dir build --output-on-failure
+          if ($LASTEXITCODE) { throw "ctest failed" }
+          # a QML suite's per-case lines must reach ctest's log
+          # (tests/cmake/run_qmltest.cmake)
+          $out = ctest --test-dir build -R '^tst_colorhex$' --verbose | Out-String
+          $out
+          if ($out -notmatch 'Totals: \d+ passed') { throw "tst_colorhex printed no QtTest results" }
+
+      # --smoke exits 3 on any QML diagnostic during startup. melo.exe is a GUI
+      # app, so stderr only reaches us through an explicit redirect.
+      - name: Starts with no QML errors
+        if: always() && steps.build.outcome == 'success'
+        run: |
+          $cfg = "$env:RUNNER_TEMP\melo-ci"
+          New-Item -ItemType Directory -Force $cfg | Out-Null
+          $env:MELO_CONFIG_DIR = $cfg
+          $env:QT_QPA_PLATFORM = 'offscreen'
+          $p = Start-Process -Wait -PassThru -NoNewWindow build\melo.exe -ArgumentList '--smoke' `
+                 -RedirectStandardError "$env:RUNNER_TEMP\smoke.log"
+          Get-Content "$env:RUNNER_TEMP\smoke.log"
+          if (-not (Select-String -Quiet -SimpleMatch '[melo] ui ready' "$env:RUNNER_TEMP\smoke.log")) {
+            throw "the window never finished loading" }
+          if ($p.ExitCode -ne 0) { throw "QML errors on startup (exit $($p.ExitCode))" }
+
+  # the release build: melo against a static Qt 6.12.0 with melo's patch, as linux.yml builds it
+  package:
+    runs-on: windows-2025
+    # a cold Qt cache builds Qt first
+    timeout-minutes: 360
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      QT_STATIC: ${{ github.workspace }}\qt-static
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ilammy/msvc-dev-cmd@v1
+        with: { arch: x64 }
+
+      - name: Restore static Qt
+        id: qt-cache
+        uses: actions/cache/restore@v6
+        with:
+          path: ${{ github.workspace }}\qt-static
+          key: qt-static-${{ env.QT_VERSION }}-msvc2022_64-v1-winsdkicu-${{ hashFiles(format('patches/qt*-{0}-*.patch', env.QT_VERSION)) }}
+
+      # LF sources from the tarballs, so the LF patch applies; no symlinks in them
+      - name: Qt sources
+        if: steps.qt-cache.outputs.cache-hit != 'true'
+        shell: bash
+        run: |
+          Q="$(cygpath -u "$RUNNER_TEMP")/q"
+          mkdir -p "$Q" && cd "$Q"
+          BASE=https://download.qt.io/archive/qt/6.12/$QT_VERSION/submodules
+          # qt5compat: HomeView.qml's OpacityMask; qtsvg: SVG shape images
+          for m in qtbase qtshadertools qtdeclarative qtsvg qtimageformats qt5compat; do
+            curl -fsSL --retry 5 --retry-all-errors -o $m.tar.xz "$BASE/$m-everywhere-src-$QT_VERSION.tar.xz"
+            tar xJf $m.tar.xz && rm $m.tar.xz
+          done
+          # every patches/<module>-<version>-*.patch into that module, in name order (THIRD-PARTY.md)
+          shopt -s nullglob
+          ps=("$GITHUB_WORKSPACE"/patches/qt*-$QT_VERSION-*.patch)
+          [ ${#ps[@]} -gt 0 ] || { echo "no patches/qt*-$QT_VERSION-*.patch"; exit 1; }
+          for p in "${ps[@]}"; do
+            m=${p##*/}; m=${m%%-$QT_VERSION-*}
+            echo "patch: ${p##*/}"
+            patch -d $m-everywhere-src-$QT_VERSION -p1 --forward < "$p"
+          done
+
+      - name: Build static Qt
+        id: qt-build
+        if: steps.qt-cache.outputs.cache-hit != 'true'
+        # 1h16m on Linux with -ltcg; MSVC on a hosted runner is slower
+        timeout-minutes: 300
+        run: |
+          $q = "$env:RUNNER_TEMP\q"
+          # a build in the background, its last log line every two minutes
+          function Build-Logged([string]$Label, [string]$Log, [string[]]$Cmd) {
+            # ninja prints compile errors on stdout, so the log holds them
+            $p = Start-Process -FilePath $Cmd[0] -ArgumentList $Cmd[1..($Cmd.Count - 1)] -NoNewWindow -PassThru `
+                   -RedirectStandardOutput $Log -RedirectStandardError "$Log.err"
+            $null = $p.Handle   # ExitCode stays empty without it
+            while (-not $p.WaitForExit(120000)) {
+              $last = Get-Content -Tail 1 $Log -ErrorAction SilentlyContinue
+              Write-Host ("[{0:HH:mm:ss}] {1}: {2}" -f [DateTime]::UtcNow, $Label, $last)
+            }
+            $p.WaitForExit()
+            if ($p.ExitCode -ne 0) {
+              Write-Host "== $Label FAILED (exit $($p.ExitCode))"
+              Get-Content -Tail 80 $Log
+              Get-Content -Tail 40 "$Log.err" -ErrorAction SilentlyContinue
+              throw "$Label failed"
+            }
+          }
+          function Install-Built([string]$Label) {
+            cmake --install . *> i.log
+            if ($LASTEXITCODE) { Get-Content -Tail 40 i.log; throw "$Label install failed" }
+            Write-Host "== $Label done"
+          }
+          Get-PSDrive -PSProvider FileSystem | Format-Table Name, Used, Free | Out-String | Write-Host
+          "cores: $env:NUMBER_OF_PROCESSORS"
+
+          # Qt's Windows defaults otherwise: winsdkicu (Windows' own icu.dll, nothing
+          # bundled), schannel TLS, Win32 collation. No -ltcg: the cache must outlive
+          # runner compiler updates, and /Gy + /OPT:REF already drop unused code.
+          New-Item -ItemType Directory -Force "$q\b-qtbase" | Out-Null
+          Push-Location "$q\b-qtbase"
+          & "$q\qtbase-everywhere-src-$env:QT_VERSION\configure.bat" -static -release -optimize-size `
+            -prefix $env:QT_STATIC -opensource -confirm-license -nomake examples -nomake tests `
+            -no-widgets -qt-libpng -qt-libjpeg -qt-pcre -qt-harfbuzz -qt-zlib `
+            -no-zstd -no-feature-brotli -no-icu -no-openssl *> conf.log
+          if ($LASTEXITCODE -or -not (Test-Path build.ninja)) {
+            Get-Content -Tail 40 conf.log; Get-Content -Tail 60 config.summary -ErrorAction SilentlyContinue
+            throw "qtbase configure failed" }
+          Select-String -Path config.summary -Pattern 'ICU|Schannel|OpenSSL|Direct3D|OpenGL' | ForEach-Object Line
+          Build-Logged qtbase "$q\b-qtbase\b.log" @('cmake', '--build', '.', '--parallel')
+          Install-Built qtbase
+          Pop-Location
+          Remove-Item -Recurse -Force "$q\b-qtbase", "$q\qtbase-everywhere-src-$env:QT_VERSION"
+
+          foreach ($m in 'qtshadertools', 'qtdeclarative', 'qtsvg', 'qtimageformats', 'qt5compat') {
+            New-Item -ItemType Directory -Force "$q\b-$m" | Out-Null
+            Push-Location "$q\b-$m"
+            & "$env:QT_STATIC\bin\qt-configure-module.bat" "$q\$m-everywhere-src-$env:QT_VERSION" *> c.log
+            if ($LASTEXITCODE -or -not (Test-Path build.ninja)) { Get-Content -Tail 60 c.log; throw "$m configure failed" }
+            Build-Logged $m "$q\b-$m\b.log" @('cmake', '--build', '.', '--parallel')
+            Install-Built $m
+            Pop-Location
+            Remove-Item -Recurse -Force "$q\b-$m", "$q\$m-everywhere-src-$env:QT_VERSION"
+          }
+          if (-not (Test-Path "$env:QT_STATIC\bin\qsb.exe")) { throw "static Qt has no qsb.exe" }
+          "static Qt: $([math]::Round((Get-ChildItem $env:QT_STATIC -Recurse -File | Measure-Object Length -Sum).Sum / 1MB)) MB"
+
+      - name: Save static Qt
+        if: always() && steps.qt-build.outcome == 'success' && steps.qt-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: ${{ github.workspace }}\qt-static
+          key: ${{ steps.qt-cache.outputs.cache-primary-key }}
+      - name: Put static Qt on the path
+        run: |
+          "$env:QT_STATIC\bin" | Out-File -Append $env:GITHUB_PATH
+          "CMAKE_PREFIX_PATH=$env:QT_STATIC" | Out-File -Append $env:GITHUB_ENV
+
+      - uses: ./.github/actions/windows-deps
+        with:
+          gst-version: ${{ env.GST_VERSION }}
+          gst-sha256: ${{ env.GST_SHA256 }}
+          node-version: ${{ env.NODE_VERSION }}
+          pnpm-version: ${{ env.PNPM_VERSION }}
+
+      - name: Configure
+        run: |
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DMELO_STATIC_QT=ON | Tee-Object -FilePath conf.log
+          if ($LASTEXITCODE) { throw "configure failed" }
+          $conf = Get-Content -Raw conf.log
+          if ($conf -notmatch 'melo: video planes ON') { throw "video planes are off" }
+          if ($conf -notmatch 'melo: plugin call guard ON') { throw "plugin call guard is off" }
+          if ($conf -match 'static platform plugin missing') { throw "a static Qt plugin is missing" }
+      - name: Build
+        id: build
+        run: cmake --build build --target melo_exe
+
+      - name: Starts with no QML errors
+        run: |
+          $cfg = "$env:RUNNER_TEMP\melo-ci"
+          New-Item -ItemType Directory -Force $cfg | Out-Null
+          $env:MELO_CONFIG_DIR = $cfg
+          $env:QT_QPA_PLATFORM = 'offscreen'
+          $p = Start-Process -Wait -PassThru -NoNewWindow build\melo.exe -ArgumentList '--smoke' `
+                 -RedirectStandardError "$env:RUNNER_TEMP\smoke.log"
+          Get-Content "$env:RUNNER_TEMP\smoke.log"
+          if (-not (Select-String -Quiet -SimpleMatch '[melo] ui ready' "$env:RUNNER_TEMP\smoke.log")) {
+            throw "the window never finished loading" }
+          if (-not (Select-String -Quiet -SimpleMatch '[melo] qt stacking patch: applied' "$env:RUNNER_TEMP\smoke.log")) {
+            throw "melo's static Qt lacks patches/qtdeclarative-*.patch" }
+          if ($p.ExitCode -ne 0) { throw "QML errors on startup (exit $($p.ExitCode))" }
+
+      # every patches/gst-plugins-bad-<version>-*.patch, in name order (THIRD-PARTY.md);
+      # the plugins they patch replace the installed ones before Deploy
+      - name: GStreamer sources
+        shell: bash
+        run: |
+          G="$(cygpath -u "$RUNNER_TEMP")/gst"
+          mkdir -p "$G" && cd "$G"
+          curl -fsSL --retry 5 --retry-all-errors -o bad.tar.xz \
+            "https://gstreamer.freedesktop.org/src/gst-plugins-bad/gst-plugins-bad-$GST_VERSION.tar.xz"
+          echo "$GST_BAD_SHA256  bad.tar.xz" | sha256sum -c
+          tar xJf bad.tar.xz && rm bad.tar.xz
+          shopt -s nullglob
+          ps=("$GITHUB_WORKSPACE"/patches/gst-plugins-bad-$GST_VERSION-*.patch)
+          [ ${#ps[@]} -gt 0 ] || { echo "no patches/gst-plugins-bad-$GST_VERSION-*.patch"; exit 1; }
+          for p in "${ps[@]}"; do
+            echo "patch: ${p##*/}"
+            patch -d gst-plugins-bad-$GST_VERSION -p1 --forward < "$p"
+          done
+      - name: Patched GStreamer plugins
+        run: ./scripts/build-gst-patched.ps1 "$env:RUNNER_TEMP\gst\gst-plugins-bad-$env:GST_VERSION"
+
+      - name: Deploy
+        run: ./scripts/deploy-win.ps1
+
+      # the shipped node.exe, launcher and plugin host: inside the box every
+      # route out fails, outside it every route works
+      - name: Plugin box holds
+        timeout-minutes: 10
+        run: |
+          dist\app\node.exe tests\pluginbox\win-box.mjs dist\app\melo-plugin-box.exe dist\app\sidecar\melo-plugin-host.mjs "$env:RUNNER_TEMP\plugin-box.md"
+          if ($LASTEXITCODE) { throw "plugin box fixtures failed" }
+
+      # the packaged layout, with nothing from the build tree: proves the
+      # app\ lookups for QML, node, the sidecar and GStreamer.
+      # C:\gstreamer is renamed for the step so a system GStreamer can't
+      # satisfy anything; gst-registry.bin in the config dir proves main.cpp's
+      # GStreamer environment took effect.
+      - name: Packaged build starts
+        timeout-minutes: 10
+        run: |
+          $cfg = "$env:RUNNER_TEMP\melo-packaged"
+          New-Item -ItemType Directory -Force $cfg | Out-Null
+          $env:MELO_CONFIG_DIR = $cfg
+          $env:QT_QPA_PLATFORM = 'offscreen'
+          # hide the build machine's tools so only dist\ can satisfy lookups
+          $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot"
+          # a missing DLL or a crash fails the process instead of opening a
+          # modal loader/WER dialog that nobody can dismiss; children inherit it
+          Add-Type -Namespace W -Name K -MemberDefinition '[DllImport("kernel32.dll")] public static extern uint SetErrorMode(uint m);'
+          [W.K]::SetErrorMode(0x8003) | Out-Null
+          Rename-Item 'C:\gstreamer' 'C:\gstreamer-hidden'
+          try {
+            $p = Start-Process -PassThru -NoNewWindow dist\melo.exe -ArgumentList '--smoke' `
+                   -RedirectStandardError "$env:RUNNER_TEMP\packaged.log"
+            if (-not $p.WaitForExit(180000)) {
+              Get-Process | Where-Object { $_.Path -like "$env:GITHUB_WORKSPACE\dist\*" } |
+                Format-Table Id, ProcessName, StartTime | Out-String | Write-Host
+              Get-Process | Where-Object { $_.Path -like "$env:GITHUB_WORKSPACE\dist\*" } | Stop-Process -Force
+              Get-Content "$env:RUNNER_TEMP\packaged.log" -ErrorAction SilentlyContinue
+              throw "packaged melo.exe did not exit within 180 s"
+            }
+          } finally {
+            Rename-Item 'C:\gstreamer-hidden' 'C:\gstreamer'
+          }
+          # -Raw returns $null for an empty file, and $null -notmatch is not $true
+          $log = [string](Get-Content -Raw "$env:RUNNER_TEMP\packaged.log")
+          $log
+          "exit code: $($p.ExitCode)"
+          if ($log -notmatch '\[melo\] ui ready') { throw "packaged UI did not load" }
+          if ($log -notmatch '\[melo\] qt stacking patch: applied') { throw "the shipped Qt lacks patches/qtdeclarative-*.patch" }
+          if ($log -notmatch '\[sidecar\]') { throw "packaged sidecar did not start" }
+          if ($log -match 'missing GStreamer elements') { throw "packaged GStreamer incomplete" }
+          if ($p.ExitCode -ne 0) { throw "QML errors on startup (exit $($p.ExitCode))" }
+          if (-not (Test-Path "$cfg\gst-registry.bin")) { throw "no gst-registry.bin in ${cfg}: bundled GStreamer environment not applied" }
+          "gst-registry.bin present: $((Get-Item "$cfg\gst-registry.bin").Length) bytes"
+
+      # the title bar's maximise button, through the messages Windows sends it, and the
+      # system's maximise: melo must survive both and end maximised, then restored
+      - name: Maximise and restore through the title bar
+        timeout-minutes: 10
+        run: |
+          $cfg = "$env:RUNNER_TEMP\melo-max"
+          New-Item -ItemType Directory -Force $cfg | Out-Null
+          # no first-start window: it is modal, and Windows maximises no disabled window
+          Set-Content -Encoding utf8 "$cfg\settings.v2.json" '{"ui":{"onboardingDone":true}}'
+
+          $env:MELO_CONFIG_DIR = $cfg
+          $env:MELO_FAKE_SINK = '1'
+          $env:MELO_STARTUP_SOUND = '0'
+          $env:MELO_NO_SPLASH = '1'
+          Add-Type -Namespace W -Name U -MemberDefinition @'
+            [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr h, uint m, IntPtr w, IntPtr l);
+            [DllImport("user32.dll")] public static extern IntPtr SendMessageTimeout(IntPtr h, uint m, IntPtr w, IntPtr l, uint f, uint ms, out IntPtr r);
+            [DllImport("user32.dll")] public static extern bool IsZoomed(IntPtr h);
+            [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
+            [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindow(string c, string t);
+            [DllImport("kernel32.dll")] public static extern uint SetErrorMode(uint m);
+            public struct RECT { public int Left, Top, Right, Bottom; }
+          '@
+          [W.U]::SetErrorMode(0x8003) | Out-Null
+          $p = Start-Process -PassThru -NoNewWindow dist\melo.exe -RedirectStandardError "$env:RUNNER_TEMP\max.log"
+          try {
+            $h = [IntPtr]::Zero
+            for ($i = 0; $i -lt 120 -and $h -eq [IntPtr]::Zero; $i++) {
+              Start-Sleep -Milliseconds 500
+              if (Select-String -Quiet -SimpleMatch '[melo] ui ready' "$env:RUNNER_TEMP\max.log") { $h = [W.U]::FindWindow([NullString]::Value, 'melo') }
+            }
+            if ($h -eq [IntPtr]::Zero) { throw "melo's window never appeared" }
+            Start-Sleep -Seconds 3
+            $r = New-Object W.U+RECT; [W.U]::GetWindowRect($h, [ref]$r) | Out-Null
+            # a point in the maximise button: the second from the right of the title bar's keys
+            $pt = [IntPtr](((($r.Top + 15) -band 0xffff) -shl 16) -bor (($r.Right - 70) -band 0xffff))
+            $maxed = 0
+            foreach ($round in 1, 2) {
+              $hit = [IntPtr]::Zero
+              if ([W.U]::SendMessageTimeout($h, 0x84, [IntPtr]::Zero, $pt, 2, 5000, [ref]$hit) -eq [IntPtr]::Zero) { throw "melo did not answer a hit test in 5 s" }
+              "round ${round}: hit test $hit (9 is the maximise button)"
+              # posted, as a click arrives: Qt's event dispatcher filters these with no result
+              [W.U]::PostMessage($h, 0xA1, [IntPtr]9, $pt) | Out-Null   # WM_NCLBUTTONDOWN, HTMAXBUTTON
+              [W.U]::PostMessage($h, 0xA2, [IntPtr]9, $pt) | Out-Null   # WM_NCLBUTTONUP
+              Start-Sleep -Seconds 3
+              if ($p.HasExited) { throw "melo exited after the maximise button (round $round)" }
+              $z = [W.U]::IsZoomed($h); if ($z) { $maxed++ }
+              "maximised after the button: $z"
+              [W.U]::PostMessage($h, 0x112, [IntPtr]0xF120, [IntPtr]::Zero) | Out-Null   # SC_RESTORE
+              Start-Sleep -Seconds 2
+              [W.U]::PostMessage($h, 0x112, [IntPtr]0xF030, [IntPtr]::Zero) | Out-Null   # SC_MAXIMIZE
+              Start-Sleep -Seconds 2
+              if ($p.HasExited) { throw "melo exited after SC_MAXIMIZE (round $round)" }
+              $z = [W.U]::IsZoomed($h); if ($z) { $maxed++ }
+              "maximised after SC_MAXIMIZE: $z"
+              [W.U]::PostMessage($h, 0x112, [IntPtr]0xF120, [IntPtr]::Zero) | Out-Null
+              Start-Sleep -Seconds 2
+            }
+          } finally {
+            if (-not $p.HasExited) { Stop-Process -Id $p.Id -Force }
+            Get-Content "$env:RUNNER_TEMP\max.log" | Select-String -Pattern '\[crash\]|\[stall\]|\[window\]|ui ready' | ForEach-Object Line
+            Get-ChildItem $cfg\logs\*.dmp -ErrorAction SilentlyContinue | ForEach-Object { "minidump: $($_.FullName)" }
+          }
+          if (Select-String -Quiet -SimpleMatch '[crash]' "$env:RUNNER_TEMP\max.log") { throw "melo crashed" }
+          if ($maxed -lt 4) { throw "melo maximised $maxed times out of 4" }
+
+      # every format melo plays, made with the full GStreamer install, must
+      # decode with dist\'s plugins alone (scripts\gst-plugins.txt)
+      - name: Packaged build decodes melo's formats
+        timeout-minutes: 10
+        run: |
+          $fx = "$env:RUNNER_TEMP\gst-fixtures"
+          if (Test-Path $fx) { Remove-Item -Recurse -Force $fx }
+          New-Item -ItemType Directory $fx | Out-Null
+          $a = 'audiotestsrc num-buffers=100 ! audioconvert'
+          $v = 'videotestsrc num-buffers=30 ! video/x-raw,width=320,height=240,framerate=30/1'
+          # OUT: the fixture's path
+          $fixtures = [ordered]@{
+            'opus.webm'  = "$a ! opusenc ! webmmux ! filesink location=OUT"
+            'aac.m4a'    = "$a ! avenc_aac ! aacparse ! mp4mux ! filesink location=OUT"
+            'mp3.mp3'    = "$a ! lamemp3enc ! id3v2mux ! filesink location=OUT"
+            'flac.flac'  = "$a ! flacenc ! filesink location=OUT"
+            'vorbis.ogg' = "$a ! vorbisenc ! oggmux ! filesink location=OUT"
+            'wav.wav'    = "$a ! wavenc ! filesink location=OUT"
+            'vp9.webm'   = "$v ! vp9enc deadline=1 ! webmmux ! filesink location=OUT"
+            'av1.mp4'    = "$v ! svtav1enc ! av1parse ! mp4mux ! filesink location=OUT"
+            'h264.mp4'   = "$v ! x264enc speed-preset=ultrafast ! h264parse ! mp4mux ! filesink location=OUT"
+            'muxed.ts'   = "mpegtsmux name=mux ! filesink location=OUT $v ! x264enc speed-preset=ultrafast ! h264parse ! mux. $a ! avenc_aac ! aacparse ! mux."
+          }
+          foreach ($f in $fixtures.Keys) {
+            $pipeline = $fixtures[$f].Replace('OUT', "$fx\$f".Replace('\', '/')) -split '\s+'
+            & gst-launch-1.0 -q @pipeline
+            if ($LASTEXITCODE -or -not (Test-Path "$fx\$f")) { throw "could not make the $f fixture" }
+          }
+          # muxed HLS video: one segment
+          "#EXTM3U`n#EXT-X-VERSION:3`n#EXT-X-TARGETDURATION:2`n#EXT-X-MEDIA-SEQUENCE:0`n#EXTINF:1.0,`nmuxed.ts`n#EXT-X-ENDLIST" |
+            Set-Content -NoNewline -Encoding ascii "$fx\hls.m3u8"
+          $global:LASTEXITCODE = 0
+
+          $cfg = "$env:RUNNER_TEMP\melo-gstcheck"
+          if (Test-Path $cfg) { Remove-Item -Recurse -Force $cfg }
+          New-Item -ItemType Directory $cfg | Out-Null
+          $env:MELO_CONFIG_DIR = $cfg
+          $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot"
+          Add-Type -Namespace W -Name K -MemberDefinition '[DllImport("kernel32.dll")] public static extern uint SetErrorMode(uint m);'
+          [W.K]::SetErrorMode(0x8003) | Out-Null
+          Rename-Item 'C:\gstreamer' 'C:\gstreamer-hidden'
+          try {
+            $p = Start-Process -PassThru -NoNewWindow dist\melo.exe -ArgumentList '--check-gst', "`"$fx`"" `
+                   -RedirectStandardError "$env:RUNNER_TEMP\gstcheck.log"
+            if (-not $p.WaitForExit(300000)) {
+              Get-Process | Where-Object { $_.Path -like "$env:GITHUB_WORKSPACE\dist\*" } | Stop-Process -Force
+              Get-Content "$env:RUNNER_TEMP\gstcheck.log" -ErrorAction SilentlyContinue
+              throw "melo --check-gst did not exit within 300 s"
+            }
+          } finally {
+            Rename-Item 'C:\gstreamer-hidden' 'C:\gstreamer'
+          }
+          $log = [string](Get-Content -Raw "$env:RUNNER_TEMP\gstcheck.log")
+          $log
+          "exit code: $($p.ExitCode)"
+          if ($log -notmatch '\[gst-check\] 0 failed') { throw "packaged GStreamer cannot decode every format" }
+          if ($log -match 'missing GStreamer elements') { throw "packaged GStreamer incomplete" }
+          if ($p.ExitCode -ne 0) { throw "melo --check-gst exit $($p.ExitCode)" }
+
+      # the way a user starts the portable zip: from a folder with a space and
+      # non-ASCII letters, no MELO_CONFIG_DIR, and no std handles (launched
+      # without -NoNewWindow or a redirect), so melo logs to data\logs\melo.log
+      - name: Portable build starts from a non-ASCII folder
+        timeout-minutes: 10
+        run: |
+          $dir = "$env:RUNNER_TEMP\melo Zoë ü\melo"
+          if (Test-Path $dir) { Remove-Item -Recurse -Force $dir }
+          New-Item -ItemType Directory -Force $dir | Out-Null
+          Robocopy dist $dir /E /NFL /NDL /NJH /NJS /NP | Out-Null
+          if ($LASTEXITCODE -ge 8) { throw "copy failed" }
+          $global:LASTEXITCODE = 0
+          New-Item -ItemType File "$dir\portable" | Out-Null
+          Remove-Item Env:MELO_CONFIG_DIR -ErrorAction SilentlyContinue
+          $env:QT_QPA_PLATFORM = 'offscreen'
+          $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot"
+          Add-Type -Namespace W -Name K -MemberDefinition '[DllImport("kernel32.dll")] public static extern uint SetErrorMode(uint m);'
+          [W.K]::SetErrorMode(0x8003) | Out-Null
+          function Snapshot($p) {
+            if (-not (Test-Path $p)) { return '<absent>' }
+            (Get-ChildItem -LiteralPath $p -Recurse -Force |
+              ForEach-Object { "$($_.FullName)|$($_.LastWriteTimeUtc.Ticks)|$($_.Length)" } | Sort-Object) -join "`n"
+          }
+          $roaming = "$env:APPDATA\melo"; $local = "$env:LOCALAPPDATA\melo"
+          $roamingBefore = Snapshot $roaming; $localBefore = Snapshot $local
+          Rename-Item 'C:\gstreamer' 'C:\gstreamer-hidden'
+          try {
+            $p = Start-Process -PassThru "$dir\melo.exe" -ArgumentList '--smoke'
+            if (-not $p.WaitForExit(180000)) {
+              Get-Process | Where-Object { $_.Path -like "$dir\*" } |
+                Format-Table Id, ProcessName, StartTime | Out-String | Write-Host
+              Get-Process | Where-Object { $_.Path -like "$dir\*" } | Stop-Process -Force
+              Get-Content -LiteralPath "$dir\data\logs\melo.log" -ErrorAction SilentlyContinue
+              throw "portable melo.exe did not exit within 180 s"
+            }
+          } finally {
+            Rename-Item 'C:\gstreamer-hidden' 'C:\gstreamer'
+          }
+          $logFile = "$dir\data\logs\melo.log"
+          if (-not (Test-Path -LiteralPath $logFile)) {
+            Get-ChildItem -LiteralPath $dir -Force | Out-String | Write-Host
+            throw "no data\logs\melo.log: melo did not take the no-console log path under $dir"
+          }
+          $log = [string](Get-Content -Raw -Encoding utf8 -LiteralPath $logFile)
+          $log
+          "exit code: $($p.ExitCode)"
+          if ($log -notmatch '\[melo\] ui ready') { throw "portable UI did not load" }
+          if ($log -notmatch '\[sidecar\]') { throw "portable sidecar did not start" }
+          if ($log -match 'missing GStreamer elements') { throw "portable GStreamer incomplete" }
+          if ($p.ExitCode -ne 0) { throw "QML errors on startup (exit $($p.ExitCode))" }
+          if (-not (Test-Path -LiteralPath "$dir\data\gst-registry.bin")) { throw "no data\gst-registry.bin" }
+          "data\: $((Get-ChildItem -LiteralPath "$dir\data" -Force | ForEach-Object Name) -join ', ')"
+          $top = @(Get-ChildItem -LiteralPath $dir -Force | ForEach-Object Name | Sort-Object) -join ','
+          if ($top -ne 'app,data,melo.exe,portable') { throw "the portable folder's top level is $top" }
+          if ((Snapshot $roaming) -ne $roamingBefore) { throw "the portable run wrote to $roaming" }
+          $localAfter = Snapshot $local
+          if ($localAfter -ne $localBefore) {
+            Compare-Object ($localBefore -split "`n") ($localAfter -split "`n") | Out-String | Write-Host
+            throw "the portable run wrote to $local"
+          }
+          "nothing written to $roaming or $local"
+
+      - name: Installer
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) {
+            choco install innosetup -y --no-progress
+            if ($LASTEXITCODE) { throw "innosetup install failed" }
+          }
+          $ver = (Select-String -Path CMakeLists.txt -Pattern 'project\(melo VERSION ([0-9.]+)').Matches[0].Groups[1].Value
+          python -m pip install --quiet pillow numpy
+          if ($LASTEXITCODE) { throw "pip install failed" }
+          python scripts/installer-art.py parts build-installer-art $ver
+          if ($LASTEXITCODE) { throw "installer art failed" }
+          & $iscc "/DAppVersion=$ver" /Odist-installer scripts\melo.iss
+          if ($LASTEXITCODE) { throw "iscc failed" }
+          "installer: $([math]::Round((Get-Item dist-installer\melo-setup.exe).Length / 1MB, 1)) MB"
+
+      - name: Portable zip
+        run: |
+          New-Item -ItemType Directory -Force portable | Out-Null
+          Robocopy dist portable\melo /E /NFL /NDL /NJH /NJS /NP | Out-Null
+          if ($LASTEXITCODE -ge 8) { throw "copy failed" }
+          New-Item -ItemType File portable\melo\portable | Out-Null
+          Compress-Archive -Path portable\melo -DestinationPath melo-windows-x86_64.zip
+          $global:LASTEXITCODE = 0
+          "portable zip: $([math]::Round((Get-Item melo-windows-x86_64.zip).Length / 1MB, 1)) MB"
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          $zip = [IO.Compression.ZipFile]::OpenRead((Resolve-Path melo-windows-x86_64.zip).Path)
+          try {
+            $names = @($zip.Entries | ForEach-Object { $_.FullName -replace '\\', '/' })
+          } finally { $zip.Dispose() }
+          foreach ($want in 'melo/portable', 'melo/melo.exe', 'melo/app/melo.dll') {
+            if ($names -notcontains $want) { throw "portable zip is missing $want" }
+          }
+          $top = @($names | ForEach-Object { ($_ -split '/')[1] } | Where-Object { $_ } | Sort-Object -Unique) -join ','
+          if ($top -ne 'app,melo.exe,portable') { throw "portable zip's top level is $top" }
+          if (Test-Path dist\portable) { throw "dist\portable exists: the installer would ship portable mode" }
+
+      - uses: actions/upload-artifact@v5
+        with:
+          name: melo-setup
+          path: dist-installer/melo-setup.exe
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v5
+        with:
+          name: melo-windows-x86_64
+          path: melo-windows-x86_64.zip
+          if-no-files-found: error
+      # the PDBs, with the binaries they belong to: a minidump from this build resolves against them
+      - uses: actions/upload-artifact@v5
+        if: always()
+        with:
+          name: melo-symbols
+          path: |
+            build/melo.dll
+            build/melo.pdb
+            build/melo.exe
+            build/melo_exe.pdb
+          if-no-files-found: warn
+
+      # a fresh install as a user gets it: Program Files, %LOCALAPPDATA%\melo, Home answered
+      - name: Installed build loads Home
+        timeout-minutes: 10
+        run: |
+          $p = Start-Process -Wait -PassThru dist-installer\melo-setup.exe -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART'
+          if ($p.ExitCode -ne 0) { throw "melo-setup.exe exited $($p.ExitCode)" }
+          $exe = "$env:ProgramFiles\melo\melo.exe"
+          if (-not (Test-Path $exe)) { throw "no $exe after the install" }
+          $env:QT_QPA_PLATFORM = 'offscreen'
+          $env:MELO_SMOKE_HOME = '1'
+          $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot"
+          Add-Type -Namespace W -Name K -MemberDefinition '[DllImport("kernel32.dll")] public static extern uint SetErrorMode(uint m);'
+          [W.K]::SetErrorMode(0x8003) | Out-Null
+          Rename-Item 'C:\gstreamer' 'C:\gstreamer-hidden'
+          try {
+            $p = Start-Process -PassThru -NoNewWindow $exe -ArgumentList '--smoke' `
+                   -RedirectStandardError "$env:RUNNER_TEMP\installed.log"
+            if (-not $p.WaitForExit(180000)) {
+              Get-Process | Where-Object { $_.Path -like "$env:ProgramFiles\melo\*" } | Stop-Process -Force
+              Get-Content "$env:RUNNER_TEMP\installed.log" -ErrorAction SilentlyContinue
+              throw "installed melo.exe did not exit within 180 s"
+            }
+          } finally {
+            Rename-Item 'C:\gstreamer-hidden' 'C:\gstreamer'
+          }
+          $log = [string](Get-Content -Raw "$env:RUNNER_TEMP\installed.log")
+          $log
+          "data: $((Get-ChildItem -Force "$env:LOCALAPPDATA\melo" -ErrorAction SilentlyContinue | ForEach-Object Name) -join ', ')"
+          if ($log -notmatch '\[melo\] ui ready') { throw "installed UI did not load" }
+          if ($log -match '\[home\] failed: (.*)') { throw "Home did not load: $($Matches[1])" }
+          # a fresh guest's YouTube home can be empty: that is an answer, not a failure
+          if ($log -notmatch '\[home\] (loaded|empty)') { throw "Home neither loaded nor failed" }

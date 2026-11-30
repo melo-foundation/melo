@@ -192,11 +192,11 @@ private slots:
         qml.rootContext()->setContextProperty("Queue", &queue_);
         qml.rootContext()->setContextProperty("PlayerState", &state_);
         QQmlComponent c(&qml, QUrl::fromLocalFile(QStringLiteral(MELO_QML_DIR "/components/QueuePanel.qml")));
-        std::unique_ptr<QObject> panel(c.create());
-        QVERIFY2(panel, qPrintable(c.errorString()));
-        // a window, so the Column lays out
+        // a window, so the Column lays out; declared before the panel so it outlives it
         QQuickWindow win;
         win.resize(320, 600);
+        std::unique_ptr<QObject> panel(c.create());
+        QVERIFY2(panel, qPrintable(c.errorString()));
         qobject_cast<QQuickItem*>(panel.get())->setParentItem(win.contentItem());
         qobject_cast<QQuickItem*>(panel.get())->setHeight(600);
         win.show();

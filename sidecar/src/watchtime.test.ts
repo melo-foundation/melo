@@ -26,7 +26,7 @@ describe("watch-time reports", () => {
 });
 
 // A guest watch page walls most music ("Sign in to confirm you're not a bot")
-// and carries no playbackTracking; the player endpoint gives it.
+// and carries no playbackTracking; the player endpoint still gives it.
 describe("tracking URLs", () => {
   const walled = '<script>ytcfg.set({"visitorData":"Cgt2aXNpdG9y"});var ytInitialPlayerResponse = {"playabilityStatus":{"status":"LOGIN_REQUIRED"}};var x=1;</script>';
   const base = "https://s.youtube.com/api/stats/";
@@ -48,7 +48,7 @@ describe("tracking URLs", () => {
     });
     const cpn = await reportPlayback("ctFmqTzIAAM", 200, "none", "", "default");
     expect(Object.values(trackingUrls(cpn)).every(Boolean)).toBe(true);
-    // asked as the visitor the watch page named
+    // asked as the visitor the watch page named, the one Home is built for
     expect(player.tracking.mock.calls[0].slice(0, 2)).toEqual(["ctFmqTzIAAM", "Cgt2aXNpdG9y"]);
     const ping = urls.find((u) => u.startsWith(`${base}playback`));
     expect(ping).toBeDefined();

@@ -1,5 +1,178 @@
 # Changelog
 
+## Alpha 5
+
+### Security Fixes
+
+**Security update.**
+
+- Fix writing tags into a crafted Opus file corrupting melo's memory (FFmpeg CVE-2026-135709)
+- Fix a crafted MP4 file reading outside melo's memory (FFmpeg CVE-2026-52297, CVE-2026-96611)
+- Fix a crafted MP4 file crashing melo (FFmpeg CVE-2026-107678)
+- Fix a crafted MP3 file crashing melo (FFmpeg CVE-2026-125072)
+- Fix a crafted WebM stream exposing leftover memory (FFmpeg CVE-2026-107676)
+- Fix web requests skipping TLS certificate checks (undici CVE-2026-109383, CVE-2026-84961)
+- Fix a malicious server poisoning cached web responses (undici CVE-2026-109829, CVE-2026-85152)
+- Fix a malicious server exhausting melo's memory or stalling its requests (undici CVE-2026-109869, CVE-2026-87018, CVE-2026-19534, CVE-2026-109924, CVE-2026-109932, CVE-2026-18149)
+
+### Windows Release
+
+- Add a Windows installer
+- Add a portable Windows package
+
+### Theme Editor Updates
+
+- Add a theme editor that picks any element in the window
+- Add Find to the theme editor
+- Add undo for theme edits
+- Allow restyling one control on its own
+- Allow taking parts from another theme
+- Allow reverting an edited part of a theme
+- Rework the colour picker
+- Add custom swatches to the colour picker
+- Allow picking any desktop colour for a theme colour
+- Allow exporting and importing themes
+
+### Theme Updates
+
+- Redesign the Appearance settings
+- Redesign Modern
+- Keep Modern's previous looks as colour presets
+- Add Modern Classic as an importable theme
+- Add Malachite as an importable theme
+- Add the Gel built-in theme
+- Add the Hi-Fi built-in theme
+- Add the Brutalissimo built-in theme
+- Add colour presets to themes
+- Add a Light mode to every theme
+- Add a Dark mode to every theme
+- Add an Auto mode to every theme
+- Add an All themes window
+- Add search to the All themes window
+- Add sorting to the All themes window
+- Allow starring favourite themes
+- Offer themes and their colours at first start
+- Allow themes to bring a splash screen
+- Allow themes to bring a startup sound
+- Allow themes to bring their own fonts
+
+### Theme Engine Updates
+
+- Add tints that recolour a theme
+- Add layers to tints
+- Sync tints with desktop colours
+- Add media filters for cover art
+- Add media filters for video
+- Add media filters for the visualizer
+- Add a palette filter with dithering
+- Add window shapes to themes
+- Add frame bands to themes
+- Add glyph import to themes
+- Play animated pictures in themes
+- Allow themes to set how round corners are
+- Allow themes to set text sizes
+- Allow themes to set animation timing
+- Allow themes to add shadows
+- Allow themes to draw a focus ring
+- Allow themes to draw buttons as underlined words
+
+### Player Bar Updates
+
+- Rework the player bar's layout editor
+- Add stacks to the player bar
+- Add panels to the player bar
+- Add a Layers panel to the layout editor
+- Add undo to the layout editor
+- Add a Like button to the player bar
+- Add a Dislike button to the player bar
+- Add a Repeat button to the player bar
+- Add a Go to channel button to the player bar
+- Add a Subscribe button to the player bar
+- Allow exporting and importing player bar layouts
+- Fit Modern's player bar to every window width
+
+### Subscriptions and Library Updates
+
+- Add a Subscriptions page for followed channels
+- Allow grouping channels in Subscriptions
+- Add a feed of new uploads from subscriptions
+- Add a page for each channel
+- Show an artist's whole discography
+- Allow subscribing on YouTube
+- Allow subscribing in melo without an account
+- Add the account's YouTube playlists to the Library
+- Add Watch later to the Library
+- Add Liked videos to the Library
+- Add the account's watch history to the Library
+- Allow editing YouTube playlists
+- Allow saving a melo playlist to YouTube
+- Add video downloads for library tracks
+- Allow adding a video file to a library track
+- Add a per-track audio delay for video
+- Auto-tag the whole library in the background
+- Identify untagged tracks by their audio
+- Save tags inside downloaded files
+- Save cover art inside downloaded files
+
+### Search and Home Updates
+
+- Add channels to YouTube search results
+- Add movies to YouTube search results
+- List YouTube Music albums and playlists in YouTube Music's order
+- Show a pasted link's result first in search
+- Add Not interested to Home
+- Add Don't recommend channel to Home
+- Add YouTube Music's mood chips to Suggestions
+- Allow creating a guest profile from a playlist
+- Ask before reading a browser's cookies
+
+### Playback and Video Updates and Fixes
+
+- Add SponsorBlock support
+- Allow choosing the playback device
+- Add a startup sound
+- Seek to a timestamp clicked in a track's description
+- Keep the volume in step with the system mixer
+- Keep a system mute across tracks
+- Fix clicks when changing the volume
+- Keep video in sync with the sound on every output device
+- Keep YouTube playback working without a melo update
+- Fix melo crashing after a seek in some videos
+- Fix seeking stalling in some tracks
+- Fix a track left at its end staying silent after a scrub or Play
+- Fix a paused track blipping when another track starts
+- Fix a skipped track letting a sliver play through
+- Fix some downloads failing
+
+### Window and Memory Updates and Fixes
+
+- Add a Memory saver setting
+- Bring the running melo to the front when launched again
+- Add an applications menu entry for the AppImage
+- Fix melo freezing after a click on a window's edge
+- Fix melo staying invisible after leaving the mini player
+- Fix melo closing after long sessions on NVIDIA
+- Fix the video window ignoring click-through
+- Fix windows becoming immovable after closing the video window
+- Fix a double right-click crashing melo on X11
+- Fix menus going off screen on X11
+- Fix some titles drawing at the wrong height
+- Fix melo crashing on quit with Settings open
+- Fix melo hanging on quit
+
+### Plugin Updates
+
+- Run plugins in a sandbox on Linux
+- Run plugins in a sandbox on Windows
+- Fix some plugin tracks not playing in the AppImages
+
+### Build and Packaging Improvements
+
+- Update the bundled FFmpeg to 9.1
+- Publish a list of bundled components with each release
+- Check every release daily for known security flaws
+- Use less memory while an AppImage runs
+
 ## Alpha 4.4
 
 ### Security Fixes
@@ -51,16 +224,18 @@
 
 On X11 desktops without a compositor, the splash shows a black box around the logo.
 
+With Source set to YouTube Music, the Podcasts chip on Home shows nothing.
+
 ### Interface Fixes
 
-- Fix titles with HTML tags losing words or turning italic
-- Fix some titles showing HTML codes instead of their characters
+- Fix some titles losing words or turning italic
+- Fix symbols in some titles showing as codes
 - Fix the queue's background changing when it opens in its own window
 
 ### AppImage Updates and Fixes
 
-- Add an AppImage that runs on any Linux distribution
-- Fix yt-dlp downloading again on every request when it cannot run
+- Add an AppImage that runs on minimal and very old Linux distributions
+- Fix yt-dlp downloading over and over when it cannot run
 
 ### Build and Packaging Improvements
 

@@ -172,11 +172,14 @@ void AudioEngine::buildPipeline() {
     // The output stream never ends: a track's EOS still in the 40 ms audio queue
     // reaches the sink after the next track's data and stops the sink and the mixer.
     if (GstPad* mixSrc = gst_element_get_static_pad(mixer_, "src")) {
+        // A mixer that has ended plays nothing fed to it later: the next load or seek rebuilds.
         gst_pad_add_probe(mixSrc, GST_PAD_PROBE_TYPE_EVENT_DOWNSTREAM,
-            [](GstPad*, GstPadProbeInfo* info, gpointer) {
+            [](GstPad*, GstPadProbeInfo* info, gpointer self) {
                 GstEvent* ev = GST_PAD_PROBE_INFO_EVENT(info);
-                return ev && GST_EVENT_TYPE(ev) == GST_EVENT_EOS ? GST_PAD_PROBE_DROP : GST_PAD_PROBE_OK;
-            }, nullptr, nullptr);
+                if (!ev || GST_EVENT_TYPE(ev) != GST_EVENT_EOS) return GST_PAD_PROBE_OK;
+                static_cast<AudioEngine*>(self)->mixerEnded_.store(true);
+                return GST_PAD_PROBE_DROP;
+            }, this, nullptr);
         // the mixer's second buffer after a cut is the new track's: the first may have been
         // mixed before the old deck came off (1 test run in 50 heard it)
         gst_pad_add_probe(mixSrc, GST_PAD_PROBE_TYPE_BUFFER,
@@ -802,9 +805,10 @@ void AudioEngine::loadTrack(const QString& pathOrUri, const QString& trackId, do
     emit videoChanged();
     // A pipeline that posted ERROR is wedged — every later play would fail
     // (even local files). Full NULL reset clears it; decks are rebuilt anyway.
-    if (pipelineErrored_) {
+    if (pipelineErrored_ || mixerEnded_.load()) {
         gst_element_set_state(pipeline_, GST_STATE_NULL);
         pipelineErrored_ = false;
+        mixerEnded_.store(false);
         sinkStarted_ = false;
         if (swapSinkPending_) swapSink();
     }
@@ -1020,6 +1024,11 @@ void AudioEngine::seekToDecks(double seconds, bool cutFade) {
         // track: cut the fade to full volume instead of staying half-quiet
         // and ramping (the outgoing deck retires immediately)
         finishFadeNow();
+    }
+    // a track whose end emptied the mixer is played again from there, as Play would
+    if (current_ && currentEnded_ && mixerEnded_.load()) {
+        loadTrack(QString::fromStdString(current_->uri()), currentTrack_, s);
+        return;
     }
     if (current_) current_->seekTo(s);
     if (VideoDeck* v = videoOf(current_.get(), videoCurrent_)) v->seekTo(videoPositionFor(s, v->offset()));

@@ -48,7 +48,7 @@ Item {
             id: frame
             width: parent.width
             height: Theme.sp(170)
-            radius: Theme.radiusMd
+            radius: Theme.radii.medium
             role: "input"
             borderWidth: 1
             borderRole: "border"
@@ -66,7 +66,7 @@ Item {
                 width: frame.drawW; height: frame.drawH
                 visible: ed.isImage
                 fillMode: Image.Stretch
-                source: ed.isImage ? Theme.localPicture(ed.spec.image) : ""
+                source: ed.isImage ? Theme.picture(String(ed.spec.image || ""), 1) : ""
             }
             Shape {   // ...and a path shape is drawn
                 x: frame.drawX; y: frame.drawY
@@ -168,18 +168,17 @@ Item {
             PushButton {
                 label: ed.isImage ? "Choose image" : "Paste path"
                 onClicked: ed.isImage ? Portal.openFile("shape-image", "Choose a shape image", "Images",
-                                                        ["*.png", "*.webp", "*.svg"], false)
+                                                        ["*.png", "*.webp", "*.svg", "*.jpg", "*.jpeg", "*.gif", "*.bmp"], false)
                                       : pathIn.forceActiveFocus()
             }
         }
-        Surface {   // the path itself, for a shape written by hand
+        InputField {   // the path itself, for a shape written by hand
+            textInput: pathIn
+            restRole: "button"; focusRole: "button"
             width: parent.width
             height: Theme.sp(24) + Theme.inset("input", "top") + Theme.inset("input", "bottom")
             visible: !ed.isImage
-            radius: Theme.radiusMd
-            role: "button"
-            borderWidth: 1
-            borderRole: pathIn.activeFocus ? "borderStrong" : "border"
+            radius: Theme.radii.medium
             TextInput {
                 id: pathIn
                 anchors.fill: parent

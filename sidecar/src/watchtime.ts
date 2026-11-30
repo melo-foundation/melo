@@ -1,6 +1,7 @@
 import { buildHeaders } from "./innertube";
 import type { CookieSource } from "./settings";
 import { captureResponseCookies } from "./guest-cookies";
+import { webClientVersion, noteClientVersion } from "./client-version";
 import { playerTracking } from "./streams";
 
 const CPN_CHARS = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
@@ -14,7 +15,6 @@ export function generateCPN(): string {
 }
 
 const BASE = "https://www.youtube.com";
-const CVER = "2.20260301.00.00";
 const UA = "Mozilla/5.0 (X11; Linux x86_64; rv:137.0) Gecko/20100101 Firefox/137.0";
 
 // Tracking URLs come from the watch page. Only https YouTube and Google hosts
@@ -60,6 +60,9 @@ interface TrackingSession {
 }
 
 const sessions = new Map<string, TrackingSession>();
+
+/** True when the watch page gave tracking URLs for this play. */
+export const tracked = (cpn: string): boolean => !!sessions.get(cpn)?.playbackUrl;
 
 /** The tracking URLs a play was given, empty where none came. */
 export function trackingUrls(cpn: string): { playback: string; watchtime: string; delayplay: string; ptracking: string } {
@@ -146,7 +149,7 @@ export async function reportPlayback(
     profile,
   });
 
-  // The watch page first, then the player endpoint when the page has no playbackTracking
+  // The watch page first (its tracking URLs carry ei tokens), then the player endpoint
   let session: TrackingSession | null = null;
   let visitorData = "";
   try {
@@ -160,6 +163,7 @@ export async function reportPlayback(
     const pageRes = await fetch(`${BASE}/watch?v=${videoId}`, { headers: pageHeaders });
     if (cookieSource === "guest") captureResponseCookies(profile, pageRes);
     const html = await pageRes.text();
+    noteClientVersion(html);
     const vd = /"visitorData":"([^"]+)"/.exec(html)?.[1];
     if (vd) try { visitorData = JSON.parse(`"${vd}"`); } catch { /* none */ }
 
@@ -179,7 +183,7 @@ export async function reportPlayback(
     if (playerData?.playbackTracking) {
       session = makeSession(playerData.playbackTracking, {
         lengthSeconds: playerData.videoDetails?.lengthSeconds, channelId: playerData.videoDetails?.channelId,
-        clientName: "WEB", clientVersion: CVER,
+        clientName: "WEB", clientVersion: webClientVersion(),
       });
     } else {
       console.warn(`[watchtime] no playbackTracking in watch page for ${videoId}`);
@@ -310,7 +314,7 @@ export async function reportWatchtime(
         cpn,
         ver: "2",
         c: "WEB",
-        cver: CVER,
+        cver: webClientVersion(),
         len: String(Math.round(duration)),
         st: stR,
         et: etR,

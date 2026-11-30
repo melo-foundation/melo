@@ -181,12 +181,13 @@ jobs:
             curl -fsSLo $m.tar.xz "$BASE/$m-everywhere-src-$V.tar.xz"
             tar xJf $m.tar.xz
           done
-          # QTBUG-134949: Gerrit 736359 backported; not merged upstream
-          patch -d qtdeclarative-everywhere-src-$V -p1 \
-            < "$GITHUB_WORKSPACE/patches/qtdeclarative-$V-stacking-walk.patch"
-          # CVE-2026-116337 and CVE-2026-105924: qtbase's fixes from 6.12.1
-          for p in http-response-limits cbor-url-json; do
-            patch -d qtbase-everywhere-src-$V -p1 < "$GITHUB_WORKSPACE/patches/qtbase-$V-$p.patch"
+          # every patches/qt{declarative,base}-$V-*.patch, in name order (THIRD-PARTY.md);
+          # an unmatched glob stays literal, so patch fails on a missing set
+          for m in qtdeclarative qtbase; do
+            for p in "$GITHUB_WORKSPACE"/patches/$m-$V-*.patch; do
+              echo "applying ${p##*/}"
+              patch -d $m-everywhere-src-$V -p1 < "$p"
+            done
           done
           # Qt's host tools and each module's configure must find our ICU
           export LD_LIBRARY_PATH="$GITHUB_WORKSPACE/icu-out/lib:${LD_LIBRARY_PATH:-}"
@@ -264,11 +265,17 @@ jobs:
           path: node-ptrc
           key: ${{ steps.node.outputs.cache-primary-key }}
 
+  windows:
+    needs: plan
+    if: needs.plan.outputs.build == 'true'
+    uses: ./.github/workflows/windows.yml
+
   package:
-    needs: [plan, tests, qt, node]
+    needs: [plan, tests, qt, node, windows]
     if: >-
       !cancelled() && needs.plan.outputs.build == 'true'
       && needs.qt.result == 'success' && needs.node.result == 'success'
+      && needs.windows.result == 'success'
       && (needs.tests.result == 'success' || needs.tests.result == 'skipped')
     runs-on: ubuntu-22.04
     timeout-minutes: 120
@@ -315,6 +322,8 @@ jobs:
           path: |
             vendor/projectm4
             vendor/ffmpeg
+            vendor/ffmpeg-src/ffmpeg-*.tar.xz
+            vendor/ffmpeg-src/chromaprint-*.tar.gz
             vendor/presets
           key: vendor-static-${{ hashFiles('scripts/setup-vendor.sh', 'scripts/build-ffmpeg.sh', 'scripts/fetch-presets.sh', 'patches/projectm-caller-fbo.patch') }}
       # static archives, so dead visualiser code is dropped at link; CMake
@@ -334,7 +343,7 @@ jobs:
             echo "::error::a Qt platform plugin is missing"; exit 1
           fi
           # the tests run in ci.yml; each one here is a full LTO link
-          cmake --build build -j"$(nproc)" --target melo
+          cmake --build build -j"$(nproc)" --target melo melo-plugin-box
 
       - name: Check the build
         run: |
@@ -352,6 +361,12 @@ jobs:
           for p in wayland xcb offscreen; do
             echo "$plats" | grep -q "$p" || { echo "::error::platform $p missing"; exit 1; }
           done
+          # the static Qt carries patches/qtdeclarative-*.patch, by behaviour (main.cpp)
+          MELO_CONFIG_DIR="$(mktemp -d)" QT_QPA_PLATFORM=offscreen timeout 120 ./build/melo --smoke 2> smoke.log || true
+          grep -q '\[melo\] qt stacking patch: applied' smoke.log || {
+            tail -40 smoke.log; echo "::error::the static Qt lacks patches/qtdeclarative-*.patch"; exit 1; }
+          # the plugin sandbox applies on this kernel
+          ./build/melo-plugin-box --probe || { echo "::error::melo-plugin-box --probe failed"; exit 1; }
 
       - name: Assemble AppDir
         run: |
@@ -364,14 +379,20 @@ jobs:
           cp -r vendor/presets $D/bin/presets
           cp -r assets/fonts $D/bin/fonts
           cp vendor/ffmpeg/bin/ffmpeg $D/bin/ffmpeg
+          # AcoustID's fingerprinter, built with it; the sidecar looks beside ffmpeg
+          cp vendor/ffmpeg/bin/fpcalc $D/bin/fpcalc
+          # plugins do not start without it
+          cp build/melo-plugin-box $D/bin/melo-plugin-box
           cp vendor/ffmpeg/COPYING.LGPLv2.1 $D/share/melo/ffmpeg-COPYING.LGPLv2.1
+          cp vendor/ffmpeg/chromaprint-LICENSE.md $D/share/melo/chromaprint-LICENSE.md
           cp LICENSE THIRD-PARTY.md $D/share/melo/
           cp -r LICENSES $D/share/melo/
           # AppStream metadata; .appdata.xml is the only suffix AppImageHub reads
           mkdir -p $D/share/metainfo
           cp resources/io.github.melo_foundation.melo.metainfo.xml \
              $D/share/metainfo/io.github.melo_foundation.melo.appdata.xml
-          cp sidecar/dist/melo-sidecar.mjs sidecar/dist/melo-plugin-host.mjs $D/share/melo/
+          # every bundle the sidecar build writes ships
+          cp sidecar/dist/melo-*.mjs $D/share/melo/
           # jsdom reads data files beside its package, so it ships unbundled
           JSDOM_VER=$(node -p "require('./sidecar/node_modules/jsdom/package.json').version")
           npm install --omit=dev --no-fund --no-audit --silent --prefix $D/share/melo "jsdom@$JSDOM_VER"
@@ -495,10 +516,11 @@ jobs:
           chmod +x AppDir/AppRun
           # squashfs, which AppImageHub and libappimage can mount. -u embeds where
           # AppImageUpdate finds the next version and writes the .zsync beside it.
+          # 128K blocks: the FUSE helper caches decompressed blocks (80 MB at 1M, 21 at 128K)
           ARCH=x86_64 ./appimagetool --runtime-file runtime-x86_64 --comp zstd \
             -u "gh-releases-zsync|${GITHUB_REPOSITORY/\//|}|$UPDATE_CHANNEL|melo-x86_64.AppImage.zsync" \
             --mksquashfs-opt -Xcompression-level --mksquashfs-opt 22 \
-            --mksquashfs-opt -b --mksquashfs-opt 1M \
+            --mksquashfs-opt -b --mksquashfs-opt 128K \
             AppDir melo-x86_64.AppImage
 
       # Anylinux: the full AppImage's programs on their own glibc, Mesa and GStreamer
@@ -507,6 +529,7 @@ jobs:
       - name: Anylinux AppImage
         run: |
           docker run --rm -v "$PWD/AppDir":/in:ro -v "$PWD/scripts":/scripts:ro \
+            -v "$PWD/patches":/patches:ro \
             -v "$PWD/anylinux":/out docker.io/library/archlinux:latest \
             sh /scripts/anylinux-appimage.sh /in /out \
             "gh-releases-zsync|${GITHUB_REPOSITORY/\//|}|$UPDATE_CHANNEL|melo-anylinux-x86_64.AppImage.zsync"
@@ -539,7 +562,7 @@ jobs:
           ARCH=x86_64 ./appimagetool --runtime-file runtime-x86_64 --comp zstd \
             -u "gh-releases-zsync|${GITHUB_REPOSITORY/\//|}|$UPDATE_CHANNEL|melo-lite-x86_64.AppImage.zsync" \
             --mksquashfs-opt -Xcompression-level --mksquashfs-opt 19 \
-            --mksquashfs-opt -b --mksquashfs-opt 1M \
+            --mksquashfs-opt -b --mksquashfs-opt 128K \
             AppDir-lite melo-lite-x86_64.AppImage
 
       - name: rpm, deb and Arch packages
@@ -573,7 +596,7 @@ jobs:
           printf '[melo]\nname=melo\nenabled=%s\nautorefresh=1\nbaseurl=%s/suse\ntype=rpm-md\ngpgcheck=1\ngpgkey=file:///etc/pki/rpm-gpg/RPM-GPG-KEY-melo\n' \
             "$one" "$REPO_URL" > pkgrepo/melo-zypp.repo
           mkdir -p pkgroot/bin pkgroot/share/melo
-          cp -r AppDir-lite/usr/bin/{melo,melo-qml,presets,fonts,ffmpeg} pkgroot/bin/
+          cp -r AppDir-lite/usr/bin/{melo,melo-qml,presets,fonts,ffmpeg,fpcalc,melo-plugin-box} pkgroot/bin/
           cp -r AppDir-lite/usr/share/melo/. pkgroot/share/melo/
           # deb and rpm carry the full AppImage's Node and its licence
           mkdir -p pkgnode/share
@@ -624,6 +647,11 @@ jobs:
             --node-modules all=AppDir/usr/share/melo/node_modules \
             --ref "$GITHUB_REF_NAME" -o melo-sbom.cdx.json
 
+      - uses: actions/download-artifact@v5
+        with: { name: melo-setup }
+      - uses: actions/download-artifact@v5
+        with: { name: melo-windows-x86_64 }
+
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
@@ -632,7 +660,8 @@ jobs:
                  melo-anylinux-x86_64.AppImage melo-anylinux-x86_64.AppImage.zsync
                  melo-lite-x86_64.AppImage melo-lite-x86_64.AppImage.zsync
                  $(echo melo-*.rpm melo_*.deb) melo-x86_64.pkg.tar.zst melo-sbom.cdx.json
-                 $(ls melo-sources.tar 2>/dev/null || true)"
+                 $(ls melo-sources.tar 2>/dev/null || true)
+                 melo-setup.exe melo-windows-x86_64.zip"
           if [ "$KIND" = alpha ]; then
             gh release create "$GITHUB_REF_NAME" --draft --verify-tag \
               --title "Alpha ${GITHUB_REF_NAME#alpha-}" --notes "" $files

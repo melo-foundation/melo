@@ -15,9 +15,12 @@ A bypass of any of these is a vulnerability:
 | Boundary | A vulnerability is |
 |---|---|
 | Plugin process (Node `--permission`) | A plugin reading files outside its own folder, its data folder and melo's plugin host folder; writing outside its data folder; or starting a process, worker thread or native addon |
-| Plugin folders | A plugin loading from a folder or data folder that holds a link (symlink or junction) |
+| Plugin folders | A plugin folder or data folder holding a link (symlink or junction) loading |
 | Plugin network allowlist | A plugin without `rawNetwork` reaching, through `fetch` or a redirect, a host its manifest does not list, or a local or private address its manifest does not name; or loading a Node builtin outside the list in `docs/plugins.md` |
-| Plugin grants | A plugin running with `ui` or `rawNetwork` after its folder or permission fields changed, without the user turning it on again |
+| Plugin box (Linux, `melo-plugin-box`) | A plugin without `rawNetwork` opening a connection of its own, any plugin connecting to a Unix socket, signalling another process, tracing or reading another process, or starting without the box |
+| Plugin box (Windows, `melo-plugin-box.exe`) | A plugin without `rawNetwork` opening a connection of its own, any plugin reaching loopback, the local network, a named pipe or another process, reading outside its folder and melo's plugin host folder, writing outside its data folder, or starting without the box |
+| Plugin files (Linux 5.13 and later) | A plugin reading outside its folder, melo's plugin host folder, Node's install and the system libraries, or writing outside its data folder, even past Node's `--permission` |
+| Plugin grants | A plugin running with `ui`, `rawNetwork` or `browserStorage` after its folder or permission fields changed, without the user turning it on again |
 | Plugin environment | A plugin process seeing an environment variable other than the locale and time zone |
 | Plugin streams | melo opening a plugin's stream URL other than `https`, `http` to a public host, or a file in that plugin's folder or data folder |
 | Skin archives (`ZipReader`, `SkinArchive`) | A crafted skin causing memory corruption or reading a file outside the archive |
@@ -31,10 +34,11 @@ A bypass of any of these is a vulnerability:
 
 - A plugin with the `ui` grant doing anything melo can do, including reading
   any file. Its QML runs in melo's process and is not sandboxed.
-- A plugin with the `rawNetwork` grant reaching any host.
-- A plugin that builds its own connection from Node's internal HTTP client
-  instead of `fetch`. The plugin process has network access of its own;
-  review a plugin before you install it.
+- A plugin with the `rawNetwork` grant reaching any host over TCP or UDP.
+- On macOS, a plugin that builds its own connection from Node's
+  internal HTTP client instead of `fetch`. The plugin process has network
+  access of its own there; review a plugin before you install it.
+- On Linux before 5.13, a plugin reading files past Node's `--permission`.
 - Bypassing the QML import allowlist.
 - Attacks that need code already running as your user.
 - Denial of service through a file or plugin you installed yourself.
