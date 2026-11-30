@@ -311,9 +311,14 @@ export async function playerTracking(
         playbackContext: { adPlaybackContext: { pyv: true }, contentPlaybackContext: {
           vis: 0, splay: false, lactMilliseconds: "-1", signatureTimestamp: yt.session.player?.signature_timestamp,
         } },
+        ...(yt.session.po_token ? { serviceIntegrityDimensions: { poToken: yt.session.po_token } } : {}),
       });
       const d = r?.data;
-      if (d?.playabilityStatus?.status !== "OK" || !d?.playbackTracking) continue;
+      if (d?.playabilityStatus?.status !== "OK" || !d?.playbackTracking) {
+        const st = d?.playabilityStatus;
+        console.error(`[streams] ${client} player for tracking: ${st?.status ?? "no status"}${st?.reason ? ` (${st.reason})` : ""}${!d?.playbackTracking ? " (no playbackTracking)" : ""}`);
+        continue;
+      }
       const c = Constants.CLIENTS[client];
       return {
         tracking: d.playbackTracking,

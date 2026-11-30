@@ -3273,6 +3273,68 @@ private slots:
         store_->endPreview();
         store_->pickTransparency(QStringLiteral("solid"));
     }
+
+    void desktopPresetModeAndAdvancedEffectsAndOwnKeys() {
+        store_->setActive(QStringLiteral("modern"));
+        store_->setColourMode(QStringLiteral("auto"));
+        store_->pickColour(QStringLiteral("dark"), QStringLiteral("dark"));
+        const QString userTheme = store_->saveThemeAs(QStringLiteral("Parity User"), {});
+        QVERIFY(!userTheme.isEmpty());
+        QCOMPARE(store_->activeId(), userTheme);
+
+        // Save colour preset as mode "desktop" and switch mode via setPresetMode
+        const QString pid = store_->saveColourPreset(QStringLiteral("Desk"), QStringLiteral("desktop"));
+        QVERIFY(!pid.isEmpty());
+        auto modeOf = [&](const QString& id) {
+            for (const QVariant& v : store_->colourPresets())
+                if (v.toMap().value("id").toString() == id) return v.toMap().value("mode").toString();
+            return QString();
+        };
+        QCOMPARE(modeOf(pid), QStringLiteral("desktop"));
+        QCOMPARE(store_->lightPick(), pid);
+        QCOMPARE(store_->darkPick(), pid);
+        store_->setPresetMode(pid, QStringLiteral("light"));
+        QCOMPARE(modeOf(pid), QStringLiteral("light"));
+        store_->setPresetMode(pid, QStringLiteral("desktop"));
+        QCOMPARE(modeOf(pid), QStringLiteral("desktop"));
+        QCOMPARE(store_->lightPick(), pid);
+        QCOMPARE(store_->darkPick(), pid);
+
+        // setAdvancedWhen preserves and toggles effects; removeAdvancedPointer removes one pointer at a time
+        store_->setRecordAdvanced(true);
+        store_->setPaletteColor(QStringLiteral("accent"), QStringLiteral("#112233"));
+        store_->setPaletteColor(QStringLiteral("border"), QStringLiteral("#445566"));
+        store_->setRecordAdvanced(false);
+        const QVariantList adv0 = store_->advancedEntries();
+        QVERIFY(!adv0.isEmpty());
+        const int idx = adv0.last().toMap().value("index").toInt();
+        store_->setAdvancedWhen(idx, QVariantMap{{QStringLiteral("mode"), QStringLiteral("dark")},
+                                                 {QStringLiteral("effects"), false}}, adv0.last().toMap());
+        const QVariantMap afterWhen = store_->advancedEntries().at(idx).toMap();
+        QCOMPARE(afterWhen.value("when").toMap().value("mode").toString(), QStringLiteral("dark"));
+        QCOMPARE(afterWhen.value("when").toMap().value("effects").toBool(), false);
+        const QString firstPtr = afterWhen.value("set").toMap().keys().first();
+        const int beforeCount = afterWhen.value("set").toMap().size();
+        store_->removeAdvancedPointer(idx, QStringLiteral("set"), firstPtr, afterWhen);
+        if (beforeCount > 1) {
+            const QVariantMap afterRm = store_->advancedEntries().at(idx).toMap();
+            QCOMPARE(afterRm.value("set").toMap().size(), beforeCount - 1);
+            QVERIFY(!afterRm.value("set").toMap().contains(firstPtr));
+        } else {
+            QCOMPARE(store_->advancedEntries().size(), adv0.size() - 1);
+        }
+
+        // Custom own.* palette keys: add, list, rename, remove
+        store_->setPaletteColor(QStringLiteral("own.panelGlow"), QStringLiteral("#3366ff"));
+        QVERIFY(store_->ownKeys().contains(QStringLiteral("own.panelGlow")));
+        QVERIFY(store_->renameOwnKey(QStringLiteral("own.panelGlow"), QStringLiteral("own.deckGlow")));
+        QVERIFY(!store_->ownKeys().contains(QStringLiteral("own.panelGlow")));
+        QVERIFY(store_->ownKeys().contains(QStringLiteral("own.deckGlow")));
+        store_->removeOwnKey(QStringLiteral("own.deckGlow"));
+        QVERIFY(!store_->ownKeys().contains(QStringLiteral("own.deckGlow")));
+
+        store_->deleteTheme(userTheme);
+    }
 };
 
 QTEST_MAIN(TestThemePresetsStore)

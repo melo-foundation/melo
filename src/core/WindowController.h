@@ -575,6 +575,10 @@ protected:
                 const auto* me = static_cast<QMouseEvent*>(event);
                 if (me->button() == Qt::LeftButton || me->buttons() == Qt::NoButton) {
                     clearWaylandPress();
+                    if (grabReleaseWin_ && watched == grabReleaseWin_) {
+                        grabReleaseWin_ = nullptr;
+                        break;
+                    }
                     if (resizeUnlockedWin_) {
                         QWindow* w = resizeUnlockedWin_.data();
                         resizeUnlockedWin_ = nullptr;
@@ -665,6 +669,8 @@ private:
     QSet<QWindow*> noEdgeTilingWins_;
     QSet<QWindow*> pendingSizeLocks_;
     QPointer<QWindow> resizeUnlockedWin_;
+    // the window sent the release that ends Qt's grab when a system move/resize starts; that release is not the drag's end
+    QPointer<QWindow> grabReleaseWin_;
     void applySizeLock(QWindow* win, bool locked);
     void scheduleSizeLock(QWindow* win);
     void clearWaylandPress() {

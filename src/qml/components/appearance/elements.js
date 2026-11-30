@@ -15,8 +15,10 @@ var keyStyles = iconStyles.concat([ { value: "text", label: "Text" } ])
 var ART_ROLES = [ { value: "text", label: "Text" }, { value: "textDim", label: "Text dim" }, { value: "accent", label: "Accent" },
                   { value: "window", label: "Window" }, { value: "page", label: "Page" }, { value: "card", label: "Card" } ]
 var separators = [ { value: "none", label: "None" }, { value: "|", label: "|" }, { value: "/", label: "/" } ]
-var activeWeights = [ { value: "0", label: "Medium" }, { value: "400", label: "Normal" },
-                      { value: "600", label: "Semibold" }, { value: "700", label: "Bold" } ]
+var weights = [ { value: "100", label: "100" }, { value: "200", label: "200" }, { value: "300", label: "Light" },
+                { value: "400", label: "Normal" }, { value: "500", label: "Medium" }, { value: "600", label: "Semibold" },
+                { value: "700", label: "Bold" }, { value: "800", label: "800" }, { value: "900", label: "Black" } ]
+var activeWeights = [ { value: "0", label: "Medium" } ].concat(weights)
 var knobShapes = [ { value: "round", label: "Round" }, { value: "square", label: "Square" } ]
 var volumeShapes = [ { value: "", label: "Slider" }, { value: "round", label: "Round" }, { value: "square", label: "Square" } ]
 var backKinds = [ { value: "surface", label: "Surface" }, { value: "none", label: "None" },
@@ -28,9 +30,6 @@ function radiusRows(kind, l) {
     return [ { k: "radii", path: [kind], l: l, kind: "select", options: radiusOptions, fixedLabel: "Fixed" },
              { k: "radii", path: [kind], l: l + " px", kind: "slider", from: 0, to: 32, step: 1, fixed: true } ]
 }
-var weights = [ { value: "100", label: "100" }, { value: "200", label: "200" }, { value: "300", label: "Light" },
-                { value: "400", label: "Normal" }, { value: "500", label: "Medium" }, { value: "600", label: "Semibold" },
-                { value: "700", label: "Bold" }, { value: "800", label: "800" }, { value: "900", label: "Black" } ]
 // typeRamp: the step the Type rows edit, and its fields
 // Labels and Content: the case every label or content text without its own takes (textCase)
 var typeSteps = [ { value: "labels", label: "Labels" }, { value: "content", label: "Content" },
@@ -68,7 +67,9 @@ var TYPE_ROWS = [
         { value: "smallcaps", label: "Small caps" }, { value: "title", label: "Title" } ] } ]
 var curves = [ { value: "", label: "Default" }, { value: "outCubic", label: "Out cubic" }, { value: "outQuad", label: "Out quad" },
                { value: "inOutQuad", label: "In out quad" }, { value: "inOutCubic", label: "In out cubic" },
-               { value: "outBack", label: "Out back" }, { value: "linear", label: "Linear" } ]
+               { value: "outQuart", label: "Out quart" }, { value: "inOutQuart", label: "In out quart" },
+               { value: "outExpo", label: "Out expo" }, { value: "outBack", label: "Out back" },
+               { value: "linear", label: "Linear" }, { value: "bezier", label: "Custom" } ]
 var MOTION_ROWS = [
     { k: "motion", path: ["fast"], l: "Hover time", kind: "slider", from: 0, to: 1000, step: 10, def: 120 },
     { k: "motion", path: ["move"], l: "Move time", kind: "slider", from: 0, to: 1000, step: 10, def: 180 },
@@ -76,7 +77,9 @@ var MOTION_ROWS = [
     { k: "motion", path: ["toggle"], l: "Switch time", kind: "slider", from: 0, to: 1000, step: 10, def: 100 },
     { k: "motion", path: ["face"], l: "Face fade", kind: "slider", from: 0, to: 1000, step: 10, def: 0 },
     { k: "motion", path: ["curve"], l: "Curve", kind: "select", options: curves, custom: "Custom" },
+    { k: "motion", path: ["curve"], l: "Curve points", kind: "bezier" },
     { k: "motion", path: ["faceCurve"], l: "Face curve", kind: "select", options: curves, custom: "Custom" },
+    { k: "motion", path: ["faceCurve"], l: "Face curve points", kind: "bezier" },
     { k: "motion", path: ["fade"], l: "Show and hide", kind: "select", def: "fade", options: [
         { value: "fade", label: "Fade" }, { value: "cut", label: "Cut" } ] } ]
 
@@ -112,6 +115,7 @@ var ELEMENTS = [
                   { value: "none", label: "Square" }, { value: "bottom", label: "Bottom" },
                   { value: "all", label: "All" } ] },
               { k: "insets", sub: "page", l: "Page inset", kind: "inset" },
+              { k: "insets", sub: "page", max: true, l: "Maximised inset", kind: "inset" },
               { k: "windowBorderFit", l: "Border fit", kind: "select", options: [
                   { value: "window", label: "Window" }, { value: "parts", label: "Parts" } ] },
               { k: "borderSides", l: "Side widths", kind: "toggle" },
@@ -152,7 +156,8 @@ var ELEMENTS = [
               { k: "lockPlace", l: "Lock position", kind: "select", options: [
                   { value: "centre", label: "Top centre" }, { value: "title", label: "Title bar" },
                   { value: "left", label: "Top left" }, { value: "right", label: "Top right" } ] },
-              { k: "insets", sub: "title", l: "Inset", kind: "inset" } ] },
+              { k: "insets", sub: "title", l: "Inset", kind: "inset" },
+              { k: "insets", sub: "title", max: true, l: "Maximised inset", kind: "inset" } ] },
 
     { id: "header", label: "Header", parent: "window",
       roles: [ { r: "chrome", l: "Face" }, { r: "input", l: "Search field" }, { r: "text", l: "Text" },
@@ -164,6 +169,7 @@ var ELEMENTS = [
                   { value: "searchTabs", label: "Search and tabs" }, { value: "all", label: "One surface" } ] },
               { k: "inputSelects", l: "Dropdowns", kind: "toggle" },
               { k: "insets", sub: "header", l: "Inset", kind: "inset" },
+              { k: "insets", sub: "header", max: true, l: "Maximised inset", kind: "inset" },
               { k: "insets", sub: "input", l: "Field inset", kind: "inset" } ] },
 
     { id: "viewTabs", label: "View tabs", parent: "header",
@@ -183,7 +189,8 @@ var ELEMENTS = [
               { k: "tabLineHeight", l: "Underline height", kind: "slider", from: 1, to: 6, step: 1, def: 2 },
               { k: "tabLineInset", l: "Underline inset", kind: "slider", from: 0, to: 24, step: 1, def: 0 },
               { k: "tabLineRadius", l: "Underline corners", kind: "slider", from: 0, to: 3, step: 1, def: 0 },
-              { k: "insets", sub: "tabs", l: "Inset", kind: "inset" } ].concat(radiusRows("tab", "Corners")) },
+              { k: "insets", sub: "tabs", l: "Inset", kind: "inset" },
+              { k: "insets", sub: "tabs", max: true, l: "Maximised inset", kind: "inset" } ].concat(radiusRows("tab", "Corners")) },
 
     { id: "pageHeader", label: "Page header", parent: "window",
       roles: [ { r: "text", l: "Title" }, { r: "textDim", l: "Subtitle" }, { r: "highlight", l: "Highlight" } ],
@@ -198,16 +205,19 @@ var ELEMENTS = [
               { k: "edgeColumns", path: ["2"], l: "Edge column 3", kind: "slider", from: 0, to: 120, step: 1 },
               { k: "pageTitle", path: ["fit"], l: "Title fit", kind: "select", options: [
                   { value: "air", label: "Air" }, { value: "caps", label: "Caps" } ] },
-              { k: "pageTitle", path: ["gap"], l: "Letter gap", kind: "slider", from: 0, to: 20, step: 0.5 },
+              { k: "pageTitle", path: ["gap"], l: "Letter gap", kind: "slider", from: 0, to: 40, step: 0.5 },
               { k: "windowHeading", path: ["fit"], l: "Heading fit", kind: "select", options: [
                   { value: "air", label: "Air" }, { value: "caps", label: "Caps" } ] },
-              { k: "windowHeading", path: ["gap"], l: "Heading letter gap", kind: "slider", from: 0, to: 20, step: 0.5 },
+              { k: "windowHeading", path: ["gap"], l: "Heading letter gap", kind: "slider", from: 0, to: 40, step: 0.5 },
               { k: "pageHeaderRule", l: "Rule", kind: "slider", from: 0, to: 8, step: 1, def: 0 },
               { k: "headingRule", l: "Heading rule", kind: "slider", from: 0, to: 4, step: 1, def: 0 },
               { k: "emptyText", path: ["place"], l: "Empty view", kind: "select", options: [
                   { value: "centre", label: "Centre" }, { value: "start", label: "Start" }, { value: "band", label: "Band" } ] },
               { k: "emptyText", path: ["ink"], l: "Empty view ink", kind: "select", options: [
-                  { value: "text", label: "Text" }, { value: "textDim", label: "Text dim" }, { value: "textFaint", label: "Text faint" } ] } ].concat(TYPE_ROWS) },
+                  { value: "text", label: "Text" }, { value: "textSoft", label: "Text soft" },
+                  { value: "textDim", label: "Text dim" }, { value: "textFaint", label: "Text faint" },
+                  { value: "accent", label: "Accent" }, { value: "highlight", label: "Highlight" },
+                  { value: "link", label: "Link" } ] } ].concat(TYPE_ROWS) },
 
     { id: "chips", label: "Chips", parent: "pageHeader",
       roles: [ { r: "button", l: "Face" }, { r: "buttonActive", l: "Active" }, { r: "textOnActive", l: "Active text" },
@@ -308,7 +318,7 @@ var ELEMENTS = [
               { k: "sliderKnobShape", l: "Knob", kind: "select", options: knobShapes },
               { k: "sliderKnobAspect", l: "Knob aspect", kind: "slider", from: 0.2, to: 3, step: 0.05 },
               { k: "sliderTrackShape", l: "Track", kind: "select", options: knobShapes },
-              { k: "sliderKnobInset", l: "Knob inset", kind: "slider", from: -12, to: 24, step: 0.5 } ] },
+              { k: "sliderKnobInset", l: "Knob inset", kind: "slider", from: -1, to: 24, step: 0.5 } ] },
 
     { id: "toggle", label: "Toggle", parent: "window",
       roles: [ { r: "toggleOff", l: "Off" }, { r: "toggleOn", l: "On" }, { r: "toggleKnob", l: "Knob" },
@@ -332,7 +342,8 @@ var ELEMENTS = [
               { k: "scrollbarWidth", l: "Width", kind: "slider", from: 0, to: 32, step: 1 },
               { k: "scrollbarGrip", l: "Grip", kind: "select", options: [
                   { value: "none", label: "None" }, { value: "lines", label: "Lines" } ] },
-              { k: "insets", sub: "scrollbar", l: "Inset", kind: "inset" } ] },
+              { k: "insets", sub: "scrollbar", l: "Inset", kind: "inset" },
+              { k: "insets", sub: "scrollbar", max: true, l: "Maximised inset", kind: "inset" } ] },
 
     { id: "playerBar", label: "Player bar", parent: "window", arrange: true,
       roles: [ { r: "player", l: "Face" }, { r: "control", l: "Controls" }, { r: "controlHover", l: "Controls hover" },
@@ -351,6 +362,7 @@ var ELEMENTS = [
               { k: "barSwapMs", l: "Transition speed", kind: "slider", from: 0, to: 800, step: 20 },
               { k: "transportButtons", l: "Transport glyphs", kind: "select", options: iconStyles },
               { k: "insets", sub: "player", l: "Inset", kind: "inset" },
+              { k: "insets", sub: "player", max: true, l: "Maximised inset", kind: "inset" },
               { k: "insets", sub: "miniPlayer", l: "Mini inset", kind: "inset" } ]
             .concat(radiusRows("playerFloat", "Floating corners"), TYPE_ROWS) },
 
@@ -362,7 +374,7 @@ var ELEMENTS = [
               { k: "scrubberKnobSize", l: "Knob size", kind: "slider", from: 0, to: 24, step: 1 },
               { k: "scrubberKnobShape", l: "Knob", kind: "select", options: knobShapes },
               { k: "scrubberKnobAspect", l: "Knob aspect", kind: "slider", from: 0.2, to: 3, step: 0.05 },
-              { k: "scrubberKnobInset", l: "Knob inset", kind: "slider", from: -12, to: 24, step: 0.5 } ] },
+              { k: "scrubberKnobInset", l: "Knob inset", kind: "slider", from: -1, to: 24, step: 0.5 } ] },
 
     { id: "volume", label: "Player bar · Volume", parent: "playerBar",
       roles: [ { r: "volumeTrack", l: "Track" }, { r: "volumeFill", l: "Fill" }, { r: "volumeKnob", l: "Knob" } ],
@@ -380,6 +392,7 @@ var ELEMENTS = [
               { k: "pageTabs", l: "Page tabs", kind: "select", options: tabStyles },
               { k: "pageTabGap", l: "Page tab gap", kind: "slider", from: -1, to: 16, step: 1, def: -1 },
               { k: "insets", sub: "panel", l: "Inset", kind: "inset" },
+              { k: "insets", sub: "panel", max: true, l: "Maximised inset", kind: "inset" },
               { k: "insets", sub: "pageTabs", l: "Page tabs inset", kind: "inset" } ] },
 
     { id: "menu", label: "Menu", parent: "window",
@@ -458,7 +471,8 @@ var ELEMENTS = [
 
 // roles that take an ::edge where their component draws none until it is set
 var EDGED = [ "toggleOff", "toggleOn", "sliderTrack", "sliderKnob", "volumeTrack", "volumeKnob", "hover", "hoverPress",
-              "selected", "selectedHover", "settingsRow", "mark", "row", "rowAlt", "card", "cardArt", "input", "inputFocus" ]
+              "selected", "selectedHover", "settingsRow", "mark", "row", "rowAlt", "card", "cardArt", "input", "inputFocus",
+              "toast", "primaryFace" ]
 // kinds that cast a ::shadow, by node
 var SHADOWED = [ "Surface.Card", "Surface.Menu", "Surface.Tooltip", "Surface.Dialog", "Surface.Chrome", "Surface.Player" ]
 

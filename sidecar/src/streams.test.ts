@@ -38,7 +38,7 @@ vi.mock("./library", async (orig) => ({
   getDownloadedUrl: () => null,
 }));
 vi.mock("./stream-relay", () => ({ relayUrl: async (raw: string) => raw }));
-import { fetchStreamUrl, setSessionBuilderForTest, fetchVideoStreamUrl, needsStreamRelay, ytdlpReason, streamIdentity, resolveIdentities, isBotWall } from "./streams";
+import { fetchStreamUrl, setSessionBuilderForTest, fetchVideoStreamUrl, needsStreamRelay, ytdlpReason, streamIdentity, resolveIdentities, isBotWall, playerTracking } from "./streams";
 import type { SettingsV2 } from "./settings";
 import { invalidateStreamCache, invalidateVideoCache, primeVideoCacheForTest, primeStreamCacheForTest, videoCacheHas, streamCacheHas } from "./streams";
 import { WALL_MESSAGES, forgetWalls, setBrowserSignedInForTest, videoFormatSelector, setSleepForTest, REFUSED_STREAM, pickAudioFormat,
@@ -774,5 +774,31 @@ describe("the fast path's decline in a wall message", () => {
       .toBe("YouTube is blocking playback from your network, even with your browser's account. Direct playback: no PO token.");
     const same = new RpcError(-32040, WALL_MESSAGES.guest);
     expect(withFastPath(same, "decipher produced no url")).toBe(same);
+  });
+});
+
+describe("playerTracking", () => {
+  afterEach(() => setSessionBuilderForTest(null));
+
+  it("attaches serviceIntegrityDimensions.poToken from the session on /player", async () => {
+    const execute = vi.fn(async () => ({
+      data: {
+        playabilityStatus: { status: "OK" },
+        playbackTracking: { videostatsPlaybackUrl: { baseUrl: "https://example.test/p" } },
+        videoDetails: { lengthSeconds: "180", channelId: "UC123" },
+      },
+    }));
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    setSessionBuilderForTest(async () => ({ session: { po_token: "test-pot", player: { signature_timestamp: 20123 } }, actions: { execute } } as any));
+    const got = await playerTracking("ctFmqTzIAAM", "", "guest", "", "");
+    expect(got).toMatchObject({
+      tracking: { videostatsPlaybackUrl: { baseUrl: "https://example.test/p" } },
+      lengthSeconds: "180",
+      channelId: "UC123",
+    });
+    expect(execute).toHaveBeenCalledWith("/player", expect.objectContaining({
+      videoId: "ctFmqTzIAAM",
+      serviceIntegrityDimensions: { poToken: "test-pot" },
+    }));
   });
 });

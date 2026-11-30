@@ -37,4 +37,5 @@ Column {
     KnobLook { visible: al.key; arranger: al.arranger; label: "Hover"; key: "faceHover"; none: "Theme" }
     KnobLook { visible: al.key; arranger: al.arranger; label: "Press"; key: "facePress"; none: "Theme" }
     KnobLook { visible: al.key; arranger: al.arranger; label: "Glyph"; key: "glyphInk"; inks: true; none: "Theme" }
+    KnobLook { visible: al.type === "scrub"; arranger: al.arranger; label: "Track"; key: "trackRole"; none: "Theme" }
 }

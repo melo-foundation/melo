@@ -52,7 +52,8 @@ function edged(r) { return EDGED[r] === true }
 
 // where a key row is revealed: KeyRow's objectName in Look ("key:<tag>")
 function rowTag(row) {
-    return "key:" + row.k + (row.sub ? ":" + row.sub : "") + (row.path ? ":" + row.path.join(".") : "")
+    return "key:" + row.k + (row.sub ? (row.max === true ? ":max:" : ":") + row.sub : "")
+           + (row.path ? ":" + row.path.join(".") : "") + (row.kind === "bezier" ? ":bezier" : "")
 }
 
 // The tables Find is built from: the role tree (Theme.tree, roles.js build()) as
@@ -150,8 +151,8 @@ function rows(m) {
         var elt = E.ELEMENTS[e], krs = elt.keys || []
         for (var j = 0; j < krs.length; ++j) {
             var row = krs[j]
-            if (row.k === "typeRamp" || row.when) continue
-            var target = row.kind === "inset" ? "key:insets." + row.sub
+            if (row.k === "typeRamp" || row.when || row.kind === "bezier") continue
+            var target = row.kind === "inset" ? (row.max === true ? "key:insets.maximized." : "key:insets.") + row.sub
                        : row.path && (row.k === "radii" || row.k === "motion") ? "key:" + row.k + "." + row.path[0] : "key:" + row.k
             var go = row.kind === "layout" ? { kind: "panel", panel: "layout" }
                    : { kind: "element", element: elt.id, reveal: rowTag(row) }

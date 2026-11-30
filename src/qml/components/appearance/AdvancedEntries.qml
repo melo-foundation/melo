@@ -19,6 +19,7 @@ Column {
     // collapsed unless the worn preset has entries; a toggle after that
     property bool expanded: false
     property string expandedFor: ""
+    property var openEntries: ({})
     readonly property string wornKey: ThemeBackend.activeId + "/" + ThemeBackend.wornColour
     onWornKeyChanged: adv.settle()
     Component.onCompleted: adv.settle()
@@ -26,6 +27,7 @@ Column {
         if (adv.expandedFor === adv.wornKey) return
         adv.expandedFor = adv.wornKey
         adv.expanded = ThemeBackend.advancedEntries().length > 0
+        adv.openEntries = ({})
     }
 
     function unesc(s) { return String(s).replace(/~1/g, "/").replace(/~0/g, "~") }
@@ -55,12 +57,22 @@ Column {
         else { head = segs[0]; rest = segs.slice(1) }
         return [head].concat(rest).join(" › ")
     }
-    function entryLabel(e) {
+    function entryPointers(e) {
         const out = []
-        for (const k in (e.set || {})) out.push(adv.pointerLabel(k))
-        for (const k in (e.add || {})) out.push("+ " + adv.pointerLabel(k))
-        for (const k of (e.remove || [])) out.push("− " + adv.pointerLabel(k))
-        return out.join(", ")
+        for (const k in (e.set || {})) out.push({ op: "set", ptr: k, label: adv.pointerLabel(k) })
+        for (const k in (e.add || {})) out.push({ op: "add", ptr: k, label: "+ " + adv.pointerLabel(k) })
+        for (const k of (e.remove || [])) out.push({ op: "remove", ptr: k, label: "− " + adv.pointerLabel(k) })
+        return out
+    }
+    function entryLabel(e) {
+        const pts = adv.entryPointers(e)
+        if (pts.length <= 2) return pts.map(p => p.label).join(", ")
+        return pts[0].label + ", " + pts[1].label + " (+" + (pts.length - 2) + ")"
+    }
+    function toggleOpen(idx) {
+        const o = Object.assign({}, adv.openEntries)
+        if (o[idx]) delete o[idx]; else o[idx] = true
+        adv.openEntries = o
     }
     function transparencyName(id) {
         for (const p of ThemeBackend.transparencyPresets) if (p.id === id) return String(p.name)
@@ -73,32 +85,44 @@ Column {
         else if (t && t.length) out.push(t.map(adv.transparencyName).join(", "))
         if (w.mode === "light") out.push("Light")
         else if (w.mode === "dark") out.push("Dark")
+        if (w.effects === true) out.push("Effects on")
+        else if (w.effects === false) out.push("Effects off")
         return out.join(" · ")
     }
     function idsOf(w) {
         const t = w.transparency
         return typeof t === "string" ? [t] : t && t.length ? Array.from(t) : []
     }
-    function setWhen(e, ids, mode) {
+    function setWhen(e, ids, mode, effects) {
         const w = ({})
         if (ids.length) w.transparency = ids.length === 1 ? ids[0] : ids
         if (mode.length) w.mode = mode
+        if (effects === true || effects === false) w.effects = effects
         ThemeBackend.setAdvancedWhen(e.index, w, e)
     }
     // a checklist: ticking keeps it open; Remove closes it
     function entryRows(e) {
         const w = e.when || {}, ids = adv.idsOf(w), mode = w.mode === "light" || w.mode === "dark" ? String(w.mode) : ""
+        const fx = typeof w.effects === "boolean" ? w.effects : null
+        const pts = adv.entryPointers(e)
         const rows = [{ label: "Transparency", heading: true },
-                      { label: "Any", check: ids.length === 0, keep: true, act: () => adv.setWhen(e, [], mode) }]
+                      { label: "Any", check: ids.length === 0, keep: true, act: () => adv.setWhen(e, [], mode, fx) }]
         for (const p of ThemeBackend.transparencyPresets) {
             const on = ids.indexOf(p.id) >= 0
             rows.push({ label: String(p.name), check: on, keep: true,
-                        act: () => adv.setWhen(e, on ? ids.filter(i => i !== p.id) : ids.concat([p.id]), mode) })
+                        act: () => adv.setWhen(e, on ? ids.filter(i => i !== p.id) : ids.concat([p.id]), mode, fx) })
         }
         rows.push({ label: "Mode", heading: true, rule: true })
-        rows.push({ label: "Any", check: mode === "", keep: true, act: () => adv.setWhen(e, ids, "") })
-        rows.push({ label: "Light", check: mode === "light", keep: true, act: () => adv.setWhen(e, ids, "light") })
-        rows.push({ label: "Dark", check: mode === "dark", keep: true, act: () => adv.setWhen(e, ids, "dark") })
+        rows.push({ label: "Any", check: mode === "", keep: true, act: () => adv.setWhen(e, ids, "", fx) })
+        rows.push({ label: "Light", check: mode === "light", keep: true, act: () => adv.setWhen(e, ids, "light", fx) })
+        rows.push({ label: "Dark", check: mode === "dark", keep: true, act: () => adv.setWhen(e, ids, "dark", fx) })
+        rows.push({ label: "Effects", heading: true, rule: true })
+        rows.push({ label: "Any", check: fx === null, keep: true, act: () => adv.setWhen(e, ids, mode, null) })
+        rows.push({ label: "Effects on", check: fx === true, keep: true, act: () => adv.setWhen(e, ids, mode, true) })
+        rows.push({ label: "Effects off", check: fx === false, keep: true, act: () => adv.setWhen(e, ids, mode, false) })
+        if (pts.length > 1)
+            rows.push({ label: adv.openEntries[e.index] ? "Hide pointers" : "Inspect pointers (" + pts.length + ")",
+                        rule: true, act: () => adv.toggleOpen(e.index) })
         rows.push({ label: "Remove", rule: true, act: () => ThemeBackend.removeAdvanced(e.index, e) })
         return rows
     }
@@ -125,21 +149,43 @@ Column {
     }
     Repeater {
         model: adv.expanded ? adv.entries : []
-        ARow {
-            id: er
+        Column {
+            id: entryGroup
             required property var modelData
             required property int index
-            objectName: "advancedEntry" + index
-            label: adv.entryLabel(modelData)
-            value: adv.whenText(modelData)
-            valueInk: modelData.holds ? "textDim" : "textFaint"
-            controlWidth: Theme.ctl(22)
-            PushButton {
-                id: entryMore
-                objectName: "advancedMenu" + er.index
-                anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
-                width: Theme.ctl(22); height: Theme.sp(22); pad: 0; label: Theme.mark("more"); fontSize: 12
-                onClicked: adv.entryMenu(entryMore, er.modelData)
+            width: adv.width
+            ARow {
+                id: er
+                objectName: "advancedEntry" + entryGroup.index
+                label: adv.entryLabel(entryGroup.modelData)
+                value: adv.whenText(entryGroup.modelData)
+                valueInk: entryGroup.modelData.holds ? "textDim" : "textFaint"
+                controlWidth: Theme.ctl(22)
+                PushButton {
+                    id: entryMore
+                    objectName: "advancedMenu" + entryGroup.index
+                    anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
+                    width: Theme.ctl(22); height: Theme.sp(22); pad: 0; label: Theme.mark("more"); fontSize: 12
+                    onClicked: adv.entryMenu(entryMore, entryGroup.modelData)
+                }
+            }
+            Repeater {
+                model: adv.openEntries[entryGroup.modelData.index] ? adv.entryPointers(entryGroup.modelData) : []
+                ARow {
+                    required property var modelData
+                    required property int index
+                    objectName: "advancedPtr:" + entryGroup.index + ":" + index
+                    label: "  " + modelData.label
+                    value: ""
+                    valueShown: false
+                    controlWidth: Theme.ctl(22)
+                    PushButton {
+                        anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
+                        width: Theme.ctl(22); height: Theme.sp(22); pad: 0; label: "×"; fontSize: 11
+                        onClicked: ThemeBackend.removeAdvancedPointer(entryGroup.modelData.index, parent.parent.modelData.op,
+                                                                      parent.parent.modelData.ptr, entryGroup.modelData)
+                    }
+                }
             }
         }
     }

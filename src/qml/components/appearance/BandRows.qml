@@ -73,17 +73,27 @@ Column {
         l.splice(i, 1)
         br.write(l)
     }
+    function allRoles() {
+        const seen = {}, out = []
+        for (const r of Theme.surfaceRoles.concat(Object.keys(Theme.p || {}))) {
+            if (!r || r.charAt(0) === "~" || r.indexOf("@") >= 0 || r.indexOf("::") >= 0 || seen[r]) continue
+            seen[r] = true; out.push(r)
+        }
+        return out
+    }
     function edit(i) {
         const b = br.bands[i]
         if (!b || !br.picker) return
         if (b.role !== undefined) {
             const e = Theme.entryOf(b.role)
             br.picker.open(e !== undefined ? e : Theme.roleColour(b.role).toString(),
-                           ({ adaptive: true, tints: true, commit: (c) => br.roleWriter(b.role, c) }))
+                           ({ adaptive: true, tints: true, blend: true, roles: true, keys: br.allRoles(), key: b.role,
+                              commit: (c) => br.roleWriter(b.role, c), commitKey: (k) => br.setRole(i, k) }))
             return
         }
         const own = b.colour !== undefined && b.colour !== "" ? b.colour : Theme.roleColour("windowBorder").toString()
-        br.picker.open(own, ({ adaptive: true, tints: true, commit: (c) => br.setColour(i, c) }))
+        br.picker.open(own, ({ adaptive: true, tints: true, blend: true, roles: true, keys: br.allRoles(), key: "",
+                               commit: (c) => br.setColour(i, c), commitKey: (k) => br.setRole(i, k) }))
     }
     function openAt(from, rows) {
         const p = from.mapToItem(null, 0, from.height + 2)

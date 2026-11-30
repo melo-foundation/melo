@@ -1271,6 +1271,7 @@ QtObject {
     readonly property bool tintLayersAny: {
         if (typeof ThemeBackend === "undefined") return false
         const ts = ThemeBackend.tints
+        if (!ts || !ts.length) return false
         for (let i = 0; i < ts.length; ++i) if (ts[i].layers && ts[i].layers.length > 0) return true
         return false
     }
@@ -2498,7 +2499,7 @@ QtObject {
         typeof ThemeBackend !== "undefined" && !ThemeBackend.hasFont(fontRequested)
     readonly property string fontFamily:
         typeof ThemeBackend !== "undefined" ? ThemeBackend.resolveFont(fontRequested)
-                                            : fontRequested
+                                            : fontRequested.split(",")[0].trim()
     readonly property real fontScale: ts.fontScale || 1
     // ONE scale for the whole interface, and a text OFFSET on top of it.
     // uiScale moves everything — type, rows, controls, icons, thumbnails, the

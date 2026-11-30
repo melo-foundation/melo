@@ -35,7 +35,7 @@ ARow {
         const cur = rr.entry !== undefined ? rr.entry : Theme.roleColour(rr.roleName).toString()
         rr.picker.open(cur, ({ commit: (c) => AppearanceDraft.setRole(rr.roleName, c),
                                preview: (c) => ThemeBackend.previewPaletteColor(rr.roleName, c),
-                               adaptive: true }))
+                               adaptive: true, tints: true, blend: true, roles: true }))
     }
     function openMenu(from) {
         const rows = []

@@ -821,7 +821,7 @@ private slots:
             if (k == QLatin1String("insets") || k == QLatin1String("windowButtonWords")) continue;
             QVERIFY2(ts[k] == (crossed.contains(k) ? crossed[k] : bs[k]), qPrintable(k));
         }
-        QCOMPARE(ts["font"].toString(), QStringLiteral("Liberation Mono"));
+        QCOMPARE(ts["font"].toString(), QStringLiteral("Liberation Mono, monospace"));
         QCOMPARE(ts["toolButtons"].toString(), QStringLiteral("text"));
         const QJsonObject parts{{"/palette/accent", "#ffd400"}, {"/palette/cardSelected", "#ffd400"},
                                 {"/palette/selected", "#ffd400"}, {"/palette/buttonActive", "#ffd400"},

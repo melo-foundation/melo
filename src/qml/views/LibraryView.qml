@@ -598,7 +598,8 @@ HostedView {
                     id: sortFit
                     strip: sortRow
                     on: !view.ruled && (Theme.chipSeparator !== "none" || Theme.chips === "underline" || Theme.chips === "bracket")
-                    room: libLayoutTgl.x - sortRow.x - Theme.gap(8)
+                    // from where the row sits unfitted: sortRow.x follows the fitted first word
+                    room: libLayoutTgl.x - (libHead.onAxis && firstSort ? Theme.textAxis - firstSort.naturalInkL : sortRow.x) - Theme.gap(8)
                     separator: Theme.chipSeparator
                     fontSize: 11
                 }

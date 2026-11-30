@@ -781,6 +781,25 @@ Item {
     readonly property var storedDoc: { const dep = Theme.layoutGen, d2 = ThemeBackend.settings
                                        return ThemeBackend.hasLayoutOverride(slot) ? ThemeBackend.layoutOverride(slot) : ThemeBackend.layoutDoc(id) }
     function setCentreScrub(v) { const d = JSON.parse(JSON.stringify(storedDoc)); d.centreScrub = v; commit(d) }
+    function addNarrowVariant() {
+        const d = JSON.parse(JSON.stringify(storedDoc))
+        const v = JSON.parse(JSON.stringify(d))
+        delete v.variants; delete v.centreScrub; delete v.id; delete v.name
+        v.maxWidth = 700
+        d.variants = (d.variants || []).concat([v])
+        commit(d)
+    }
+    function setVariantMaxWidth(w) {
+        const d = JSON.parse(JSON.stringify(storedDoc))
+        if (!Array.isArray(d.variants) || !d.variants.length) return
+        d.variants[0].maxWidth = Math.max(200, Math.min(1600, Math.round(Number(w) || 700)))
+        commit(d)
+    }
+    function removeNarrowVariant() {
+        const d = JSON.parse(JSON.stringify(storedDoc))
+        delete d.variants
+        commit(d)
+    }
 
     // ---- looks and inks, in the colour picker: built on first use, previewed
     // through previewDoc (no undo step), written on OK, untouched on Cancel
@@ -814,7 +833,7 @@ Item {
         // unset opens on the colour drawn, as its own: the first edit is inline, not a palette link
         const v = pickedItem[key]
         lookPicker.open(lookEntry(v, drawnKey(key)), {
-            adaptive: true, tints: true, at: at,
+            adaptive: true, tints: true, blend: !inks, roles: !inks, at: at,
             keys: inks ? inkList() : roleList(),
             key: typeof v === "string" && v.charAt(0) !== "#" ? v : "",
             commit: x => setKnob(key, unstamped(x)),

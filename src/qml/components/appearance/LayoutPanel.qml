@@ -16,6 +16,13 @@ Flickable {
 
     readonly property var item: arranger ? arranger.pickedItem : null
     readonly property var path: item !== null ? arranger.pickedPath : null
+    readonly property string pathKey: path ? path.join(".") : ""
+    onPathKeyChanged: {
+        sepIn.text = sepBox.curSep
+        if (sepIn.activeFocus) sepIn.focus = false
+        weightIn.text = weightBox.curWeight
+        if (weightIn.activeFocus) weightIn.focus = false
+    }
     readonly property bool isRoot: path !== null && path.length === 0
     // the bar's own rows: the bar picked, or nothing
     readonly property bool barRows: isRoot || item === null
@@ -40,6 +47,7 @@ Flickable {
                                    { v: "body", l: "Body" }, { v: "bodyLarge", l: "Body large" }, { v: "subtitle", l: "Subtitle" },
                                    { v: "title", l: "Title" }, { v: "display", l: "Display" } ]
     readonly property bool sized: type === "title" || type === "artist" || key || type === "button"
+                                  || (type === "volume" && item && item.show === "word")
                                   || ["elapsed", "total", "countdown", "time"].indexOf(type) >= 0
     function stepOf(k) { return item && typeof item[k] === "string" ? item[k] : undefined }
     function layoutMenu(from) {
@@ -99,10 +107,44 @@ Flickable {
         KnobNum { visible: yp.barRows; arranger: yp.arranger; label: "Bar height"; key: "height"; lo: 24; hi: 160
                   value: yp.arranger ? yp.arranger.docHeight() : 0
                   write: (k, v) => yp.arranger.setBarHeight(v) }
-        KnobChoice { visible: yp.barRows && !!yp.arranger && (yp.arranger.storedDoc.variants || []).length > 0
-                     arranger: yp.arranger; label: "Centre scrub"; key: "centreScrub"; current: yp.arranger ? yp.arranger.storedDoc.centreScrub : ""
+        KnobChoice { visible: yp.barRows && !!yp.arranger && yp.arranger.storedDoc && (yp.arranger.storedDoc.variants || []).length > 0
+                     arranger: yp.arranger; label: "Centre scrub"; key: "centreScrub"; current: yp.arranger && yp.arranger.storedDoc ? yp.arranger.storedDoc.centreScrub : ""
                      options: [ { v: "auto", l: "Auto" }, { v: "under", l: "Under" }, { v: "edge", l: "Window edge" } ]
                      write: (k, v) => yp.arranger.setCentreScrub(v) }
+        ARow {
+            objectName: "rowNarrowVariant"
+            visible: yp.barRows && !!yp.arranger && !!yp.arranger.storedDoc
+            readonly property var firstVar: yp.arranger && yp.arranger.storedDoc && (yp.arranger.storedDoc.variants || []).length > 0
+                                            ? yp.arranger.storedDoc.variants[0] : null
+            label: "Narrow layout"
+            value: firstVar ? (typeof firstVar.maxWidth === "number" ? "≤ " + firstVar.maxWidth + " px" : "Narrow") : "None"
+            controlWidth: varRow.implicitWidth
+            Row {
+                id: varRow
+                anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
+                spacing: Theme.gap(4)
+                PushButton {
+                    objectName: "narrowVariantAdd"
+                    visible: !parent.parent.parent.firstVar
+                    height: Theme.sp(22); label: "Add"; fontSize: 11
+                    onClicked: yp.arranger.addNarrowVariant()
+                }
+                PushButton {
+                    objectName: "narrowVariantRemove"
+                    visible: !!parent.parent.parent.firstVar
+                    height: Theme.sp(22); label: "Remove"; fontSize: 11
+                    onClicked: yp.arranger.removeNarrowVariant()
+                }
+            }
+        }
+        KnobNum {
+            visible: yp.barRows && !!yp.arranger && !!yp.arranger.storedDoc && (yp.arranger.storedDoc.variants || []).length > 0
+                     && typeof yp.arranger.storedDoc.variants[0].maxWidth === "number"
+            arranger: yp.arranger; label: "Narrow width"; key: "maxWidth"; lo: 200; hi: 1200; step: 10
+            value: yp.arranger && yp.arranger.storedDoc && (yp.arranger.storedDoc.variants || []).length > 0
+                   ? Number(yp.arranger.storedDoc.variants[0].maxWidth) || 700 : 700
+            write: (k, v) => yp.arranger.setVariantMaxWidth(v)
+        }
 
         // a stack's own, the bar's too
         KnobChoice { visible: yp.box; arranger: yp.arranger; label: "Direction"; key: "dir"; current: yp.dir
@@ -154,18 +196,18 @@ Flickable {
                      write: (k, v) => yp.arranger.setTitleArtist(v) }
         KnobNum { visible: yp.type === "title" || yp.type === "artist"; arranger: yp.arranger; label: "Max width"; key: "maxW"; lo: 0; hi: 800; step: 10
                   value: yp.px("maxW", 0); write: (k, v) => yp.arranger.setKnob(k, v > 0 ? v : undefined) }
-        KnobNum { visible: yp.key; arranger: yp.arranger; label: "Key size"; key: "size"; lo: 18; hi: 40; value: yp.sz("size", 28) }
+        KnobNum { visible: yp.key; arranger: yp.arranger; label: "Key size"; key: "size"; lo: yp.item && yp.item.show === "word" ? 9 : 18; hi: 40; value: yp.sz("size", 28) }
         KnobNum { visible: yp.key; arranger: yp.arranger; label: "Glyph size"; key: "glyph"; lo: 8; hi: 32
                   value: yp.px("glyph", Math.round(0.62 * yp.sz("size", 28))) }
-        KnobChoice { visible: yp.key || (yp.type === "button" && !!yp.item && !String(yp.item.id || "").startsWith("plugin:"))
+        KnobChoice { visible: yp.key || yp.type === "volume" || (yp.type === "button" && !!yp.item && !String(yp.item.id || "").startsWith("plugin:"))
                      arranger: yp.arranger; label: "Show"; key: "show"
                      current: yp.item && yp.item.show === "word" ? "word" : "glyph"
                      options: [ { v: "glyph", l: "Glyph" }, { v: "word", l: "Word" } ]; map: (v) => v === "word" ? "word" : undefined }
         KnobChoice { visible: yp.key && yp.type !== "playdisc"; arranger: yp.arranger; label: "Disc"; key: "disc"
                      current: yp.item ? yp.item.disc === true : false; options: yp.onOff; map: (v) => v ? true : undefined }
-        KnobNum { visible: yp.disc; arranger: yp.arranger; label: "Disc width"; key: "discW"; lo: 0; hi: 96; value: yp.px("discW", 0)
+        KnobNum { visible: yp.disc || (yp.key && Theme.transportButtons === "button"); arranger: yp.arranger; label: "Disc width"; key: "discW"; lo: 0; hi: 96; value: yp.px("discW", 0)
                   write: (k, v) => yp.arranger.setKnob(k, v > 0 ? v : undefined) }
-        KnobNum { visible: yp.disc; arranger: yp.arranger; label: "Disc height"; key: "discH"; lo: 0; hi: 64; value: yp.px("discH", 0)
+        KnobNum { visible: yp.disc || (yp.key && Theme.transportButtons === "button"); arranger: yp.arranger; label: "Disc height"; key: "discH"; lo: 0; hi: 64; value: yp.px("discH", 0)
                   write: (k, v) => yp.arranger.setKnob(k, v > 0 ? v : undefined) }
         KnobNum { visible: yp.type === "scrub"; arranger: yp.arranger; label: "Track"; key: "track"; lo: 2; hi: 16; value: yp.px("track", 6) }
         KnobNum { visible: yp.type === "scrub"; arranger: yp.arranger; label: "Height"; key: "height"; tag: "scrubHeight"; lo: 4; hi: 40; value: yp.px("height", 24) }
@@ -175,22 +217,55 @@ Flickable {
         KnobChoice { visible: yp.type === "scrub"; arranger: yp.arranger; label: "Bubble"; key: "bubble"
                      current: yp.item ? yp.item.bubble !== false : true; options: yp.onOff; map: (v) => v ? undefined : false }
         KnobNum { visible: yp.type === "scrub"; arranger: yp.arranger; label: "Own width"; key: "width"; tag: "scrubWidth"; lo: 80; hi: 600; step: 10; value: yp.px("width", 200) }
-        KnobNum { visible: yp.type === "scrub"; arranger: yp.arranger; label: "Knob"; key: "knob"; lo: -1; hi: 24; value: yp.px("knob", -1)
+        KnobNum { visible: yp.type === "scrub"; arranger: yp.arranger; label: "Knob"; key: "knob"; lo: -1; hi: 48; value: yp.px("knob", -1)
                   write: (k, v) => yp.arranger.setKnob(k, v >= 0 ? v : undefined) }
         KnobChoice { visible: yp.type === "time"; arranger: yp.arranger; label: "After the elapsed"; key: "second"
                      current: yp.item ? (yp.item.second || "total") : "total"
                      options: [ { v: "total", l: "Total" }, { v: "countdown", l: "Countdown" } ]
                      map: (v) => v === "total" ? undefined : v }
-        KnobNum { visible: yp.type === "button"; arranger: yp.arranger; label: "Button size"; key: "size"; lo: 16; hi: 32; value: yp.sz("size", 22) }
-        KnobNum { visible: ["elapsed", "total", "countdown", "time", "artist"].indexOf(yp.type) >= 0; arranger: yp.arranger
-                  label: "Text size"; key: "size"; lo: 9; hi: 16; value: yp.sz("size", 11) }
+        ARow {
+            objectName: "rowTimeSep"
+            visible: yp.type === "time"
+            label: "Separator"
+            value: ""
+            valueShown: false
+            controlWidth: Theme.sp(96)
+            InputField {
+                id: sepBox
+                textInput: sepIn
+                anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
+                width: Theme.sp(96); height: Theme.sp(22)
+                radius: Theme.radii.medium
+                readonly property string curSep: yp.type === "time" && yp.item && typeof yp.item.sep === "string" ? yp.item.sep : ""
+                onCurSepChanged: if (!sepIn.activeFocus) sepIn.text = curSep
+                TextInput {
+                    id: sepIn
+                    objectName: "timeSepInput"
+                    anchors.fill: parent
+                    anchors.leftMargin: Theme.sp(6); anchors.rightMargin: Theme.sp(6)
+                    verticalAlignment: TextInput.AlignVCenter
+                    color: Theme.text; selectByMouse: true; clip: true
+                    font { pixelSize: Theme.fs(11); family: Theme.fontFamily }
+                    Component.onCompleted: text = sepBox.curSep
+                    onEditingFinished: if (yp.type === "time" && text !== sepBox.curSep) yp.arranger.setKnob("sep", text.length ? text : undefined)
+                    Text {
+                        anchors.fill: parent; verticalAlignment: Text.AlignVCenter
+                        visible: !sepIn.text.length && !sepIn.activeFocus
+                        text: " / "; color: Theme.textFaint; font: sepIn.font
+                    }
+                }
+            }
+        }
+        KnobNum { visible: yp.type === "button"; arranger: yp.arranger; label: "Button size"; key: "size"; lo: yp.item && yp.item.show === "word" ? 9 : 16; hi: 32; value: yp.sz("size", 22) }
+        KnobNum { visible: ["elapsed", "total", "countdown", "time", "artist"].indexOf(yp.type) >= 0 || (yp.type === "volume" && !!yp.item && yp.item.show === "word"); arranger: yp.arranger
+                  label: "Text size"; key: "size"; lo: 9; hi: 16; value: yp.sz("size", yp.type === "volume" ? 12 : 11) }
         KnobMenu { visible: yp.sized; arranger: yp.arranger; ed: yp.ed; label: "Size step"; key: "size"; tag: "sizeStep"
                    options: yp.steps; current: yp.stepOf("size") }
         KnobNum { visible: yp.type === "spacer"; arranger: yp.arranger; label: "Spacer"; key: "width"; tag: "spacer"; lo: 0; hi: 240; step: 2; value: yp.px("width", 16) }
-        KnobNum { visible: yp.type === "volume"; arranger: yp.arranger; label: "Length"; key: "width"; tag: "length"; lo: 40; hi: 240; step: 2; value: yp.px("width", 90) }
-        KnobNum { visible: yp.item !== null && !yp.isRoot; arranger: yp.arranger; label: "Gap before"; key: "gapBefore"; lo: 0; hi: 40
+        KnobNum { visible: yp.type === "volume" && (!yp.item || yp.item.show !== "word"); arranger: yp.arranger; label: "Length"; key: "width"; tag: "length"; lo: 40; hi: 240; step: 2; value: yp.px("width", 90) }
+        KnobNum { visible: yp.item !== null && !yp.isRoot; arranger: yp.arranger; label: "Gap before"; key: "gapBefore"; lo: -16; hi: 40
                   value: yp.px("gapBefore", yp.parentGap) }
-        KnobNum { visible: yp.item !== null && !yp.isRoot; arranger: yp.arranger; label: "Gap after"; key: "gapAfter"; lo: 0; hi: 40
+        KnobNum { visible: yp.item !== null && !yp.isRoot; arranger: yp.arranger; label: "Gap after"; key: "gapAfter"; lo: -16; hi: 40
                   value: yp.px("gapAfter", 0); write: (k, v) => yp.arranger.setKnob(k, v === 0 ? undefined : v) }
         KnobNum { visible: yp.item !== null && !yp.isRoot; arranger: yp.arranger; label: "Hide under"; key: "hideUnder"; lo: 0; hi: 1200
                   value: yp.px("hideUnder", 0); write: (k, v) => yp.arranger.setKnob(k, v > 0 ? v : undefined) }
@@ -248,6 +323,68 @@ Flickable {
                          current: yp.item ? yp.item.skeleton !== false : true; options: yp.onOff; map: (v) => v ? undefined : false }
             KnobChoice { visible: yp.type === "title"; arranger: yp.arranger; label: "Hug text"; key: "hug"
                          current: yp.item ? yp.item.hug === true : false; options: yp.onOff; map: (v) => v ? true : undefined }
+            KnobNum { visible: yp.item !== null && !yp.isRoot && yp.type !== "title" && yp.type !== "artist"; arranger: yp.arranger
+                      label: "Max width"; key: "maxW"; tag: "maxWMore"; lo: 0; hi: 800; step: 10
+                      value: yp.px("maxW", 0); write: (k, v) => yp.arranger.setKnob(k, v > 0 ? v : undefined) }
+            KnobNum { visible: yp.item !== null && !yp.isRoot; arranger: yp.arranger
+                      label: "Max height"; key: "maxH"; lo: 0; hi: 240; step: 2
+                      value: yp.px("maxH", 0); write: (k, v) => yp.arranger.setKnob(k, v > 0 ? v : undefined) }
+            ARow {
+                objectName: "rowWeight"
+                visible: yp.item !== null && !yp.isRoot && yp.item[yp.sizeKey] === "fill"
+                label: "Fill weight"
+                value: ""
+                valueShown: false
+                controlWidth: Theme.sp(96)
+                InputField {
+                    id: weightBox
+                    textInput: weightIn
+                    anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
+                    width: Theme.sp(96); height: Theme.sp(22)
+                    radius: Theme.radii.medium
+                    readonly property string curWeight: yp.item && typeof yp.item.weight === "number" ? String(yp.item.weight) : ""
+                    onCurWeightChanged: if (!weightIn.activeFocus) weightIn.text = curWeight
+                    TextInput {
+                        id: weightIn
+                        objectName: "fillWeightInput"
+                        anchors.fill: parent
+                        anchors.leftMargin: Theme.sp(6); anchors.rightMargin: Theme.sp(6)
+                        verticalAlignment: TextInput.AlignVCenter
+                        color: Theme.text; selectByMouse: true; clip: true
+                        font { pixelSize: Theme.fs(11); family: Theme.fontFamily; features: { "tnum": 1 } }
+                        Component.onCompleted: text = weightBox.curWeight
+                        onEditingFinished: {
+                            const s = text.trim()
+                            if (!s.length) { yp.arranger.setKnob("weight", undefined); return }
+                            const n = Number(s)
+                            if (!isFinite(n) || n <= 0) { text = weightBox.curWeight; return }
+                            if (n !== (yp.item ? yp.item.weight : undefined)) yp.arranger.setKnob("weight", n === 1 ? undefined : n)
+                        }
+                        Text {
+                            anchors.fill: parent; verticalAlignment: Text.AlignVCenter
+                            visible: !weightIn.text.length && !weightIn.activeFocus
+                            text: "1"; color: Theme.textFaint; font: weightIn.font
+                        }
+                    }
+                }
+            }
+            KnobChoice { visible: yp.type === "scrub"; arranger: yp.arranger; label: "Glide"; key: "glide"
+                         current: yp.item ? yp.item.glide === true : false; options: yp.onOff; map: (v) => v ? true : undefined }
+            KnobChoice { visible: yp.type === "scrub"; arranger: yp.arranger; label: "Bottom edge"; key: "edge"; tag: "scrubEdge"
+                         current: yp.item ? yp.item.edge === true : false; options: yp.onOff; map: (v) => v ? true : undefined }
+            KnobNum { visible: yp.type === "scrub"; arranger: yp.arranger; label: "Fit max"; key: "fitMax"; lo: 0; hi: 800; step: 10
+                      value: yp.px("fitMax", 0); write: (k, v) => yp.arranger.setKnob(k, v > 0 ? v : undefined) }
+            KnobNum { visible: yp.type === "scrub"; arranger: yp.arranger; label: "Fit margin"; key: "fitMargin"; lo: 0; hi: 200; step: 4
+                      value: yp.px("fitMargin", 0); write: (k, v) => yp.arranger.setKnob(k, v > 0 ? v : undefined) }
+            KnobChoice { visible: yp.item !== null && !yp.isRoot; arranger: yp.arranger; label: "Mini only"; key: "mini"
+                         current: yp.item ? yp.item.mini === true : false; options: yp.onOff; map: (v) => v ? true : undefined }
+            KnobChoice { visible: yp.item !== null && !yp.isRoot && yp.type !== "scrub"; arranger: yp.arranger; label: "Edge column"; key: "edge"; tag: "edgeCol"
+                         current: yp.item && typeof yp.item.edge === "number" ? yp.item.edge : -1
+                         options: [ { v: -1, l: "Off" }, { v: 0, l: "1" }, { v: 1, l: "2" }, { v: 2, l: "3" } ]
+                         map: (v) => v < 0 ? undefined : v }
+            KnobNum { visible: yp.item !== null && !yp.isRoot && typeof yp.item.edge === "number"; arranger: yp.arranger
+                      label: "Edge under"; key: "edgeUnder"; lo: 0; hi: 1200; step: 10
+                      value: yp.px("edgeUnder", 0); write: (k, v) => yp.arranger.setKnob(k, v > 0 ? v : undefined) }
             Repeater {
                 model: [ { k: "insetTop", l: "Inset top" }, { k: "insetRight", l: "Inset right" }, { k: "insetBottom", l: "Inset bottom" }, { k: "insetLeft", l: "Inset left" } ]
                 KnobNum { required property var modelData; visible: yp.look; arranger: yp.arranger; label: modelData.l; key: modelData.k

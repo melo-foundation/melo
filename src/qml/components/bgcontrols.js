@@ -195,6 +195,18 @@ function resolve(cfg, themeColours, live) {
 
 // the theme editor's knobs, by type: background keys (top) or options
 var EXTRAS = [
+    { t: ["*"], k: "opacity", top: true, l: "Opacity", kind: "slider", from: 0, to: 1, step: 0.05, def: 1 },
+    { t: ["gradient"], k: "direction", top: true, l: "Direction", kind: "select", def: "vertical", options: [
+        { value: "vertical", label: "Vertical" }, { value: "horizontal", label: "Horizontal" } ] },
+    { t: ["orbs", "aurora", "mesh", "bokeh", "waves", "particles"], k: "speed", l: "Motion", kind: "slider", from: 0, to: 3, step: 0.1, def: 1 },
+    { t: ["starfield"], k: "drift", l: "Drift", kind: "slider", from: 0, to: 1, step: 0.05, def: 0.1 },
+    { t: ["orbs"], k: "count", l: "Count", kind: "slider", from: 1, to: 20, step: 1, def: 8 },
+    { t: ["aurora"], k: "bands", l: "Bands", kind: "slider", from: 1, to: 8, step: 1, def: 4 },
+    { t: ["bokeh"], k: "count", l: "Count", kind: "slider", from: 3, to: 40, step: 1, def: 15 },
+    { t: ["particles"], k: "count", l: "Count", kind: "slider", from: 10, to: 200, step: 5, def: 80 },
+    { t: ["starfield"], k: "count", l: "Count", kind: "slider", from: 20, to: 400, step: 10, def: 200 },
+    { t: ["waves"], k: "layers", l: "Layers", kind: "slider", from: 1, to: 8, step: 1, def: 4 },
+    { t: ["image"], k: "blur", top: true, l: "Blur", kind: "slider", from: 0, to: 100, step: 1, def: 0 },
     { t: ["orbs"], k: "minSize", l: "Smallest", kind: "slider", from: 20, to: 200, step: 10, def: 60 },
     { t: ["orbs"], k: "maxSize", l: "Largest", kind: "slider", from: 50, to: 400, step: 10, def: 200 },
     { t: ["aurora"], k: "intensity", l: "Intensity", kind: "slider", from: 0.1, to: 1, step: 0.05, def: 0.6 },
@@ -207,10 +219,19 @@ var EXTRAS = [
     { t: ["particles"], k: "lines", l: "Connect lines", kind: "toggle", def: true },
     { t: ["particles"], k: "lineDistance", l: "Line distance", kind: "slider", from: 40, to: 300, step: 10, def: 120 },
     { t: ["starfield"], k: "twinkle", l: "Twinkle", kind: "toggle", def: true },
+    { t: ["starfield"], k: "colored", l: "Coloured", kind: "toggle", def: false },
     { t: ["starfield"], k: "size", l: "Size", kind: "slider", from: 0.2, to: 3, step: 0.1, def: 0.5 },
     { t: ["starfield"], k: "sizeRange", l: "Size range", kind: "slider", from: 1, to: 6, step: 0.5, def: 2 },
+    { t: ["orbs", "bokeh", "particles", "starfield"], k: "scaleMode", l: "Scale mode", kind: "select", def: "classic", options: [
+        { value: "classic", label: "Classic" }, { value: "count", label: "Count" },
+        { value: "size", label: "Size" }, { value: "off", label: "Off" } ] },
     { t: ["vis-bars", "vis-radial", "vis-oscilloscope"], k: "sensitivity", l: "Sensitivity", kind: "slider", from: 0.2, to: 3, step: 0.1, def: 1 },
+    { t: ["vis-bars"], k: "gap", l: "Bar gap", kind: "slider", from: 0, to: 12, step: 1, def: 2 },
+    { t: ["vis-bars"], k: "hueStart", l: "Hue start", kind: "slider", from: 0, to: 360, step: 5, def: 0 },
+    { t: ["vis-bars"], k: "hueEnd", l: "Hue end", kind: "slider", from: 0, to: 360, step: 5, def: 60 },
     { t: ["vis-radial"], k: "rainbow", l: "Rainbow", kind: "toggle", def: false },
+    { t: ["vis-radial"], k: "radius", l: "Radius", kind: "slider", from: 0.1, to: 0.5, step: 0.02, def: 0.25 },
+    { t: ["vis-radial"], k: "barLength", l: "Bar length", kind: "slider", from: 0.1, to: 0.6, step: 0.02, def: 0.3 },
     { t: ["vis-radial", "vis-oscilloscope"], k: "lineWidth", l: "Line width", kind: "slider", from: 1, to: 8, step: 0.5, def: 2 },
     { t: ["image"], k: "size", top: true, l: "Fit", kind: "select", def: "cover", options: [
         { value: "cover", label: "Fill" }, { value: "contain", label: "Fit" }, { value: "stretch", label: "Stretch" } ] },

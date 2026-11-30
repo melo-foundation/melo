@@ -494,12 +494,12 @@ public:
     Q_INVOKABLE void pickOption(const QString& option, const QString& value);
     // ---- the editor's presets: kind is "colours" or "transparency" ----
     // what is on screen as a new preset of the active theme, worn; its id
-    // mode is light or dark
+    // mode is light, dark or desktop
     Q_INVOKABLE QString saveColourPreset(const QString& name, const QString& mode);
     Q_INVOKABLE QString saveTransparencyPreset(const QString& name);
     // the worn values written into the user's preset `id`, which must be worn
     Q_INVOKABLE void updatePreset(const QString& kind, const QString& id);
-    // the user's own colour preset to light or dark; its pick moves with it
+    // the user's own colour preset to light, dark or desktop; its pick moves with it
     Q_INVOKABLE void setPresetMode(const QString& id, const QString& mode);
     // presets.default of a user theme
     Q_INVOKABLE void setDefaultPreset(const QString& kind, const QString& id);
@@ -507,10 +507,16 @@ public:
     void setRecordAdvanced(bool on);
     // the worn colour preset's advanced entries as drawn, edits included
     Q_INVOKABLE QVariantList advancedEntries() const;
-    // {transparency: id or [ids], mode: light|dark}; an empty map clears it.
+    // {transparency: id or [ids], mode: light|dark, effects: bool}; an empty map clears it.
     // `entry` is the entry as listed: nothing happens when the list has moved under it
     Q_INVOKABLE void setAdvancedWhen(int index, const QVariantMap& when, const QVariantMap& entry = {});
     Q_INVOKABLE void removeAdvanced(int index, const QVariantMap& entry = {});
+    // removes one pointer from an advanced entry's set/add/remove (and drops the entry if emptied)
+    Q_INVOKABLE void removeAdvancedPointer(int index, const QString& op, const QString& pointer, const QVariantMap& entry = {});
+    // the theme's custom palette keys (`own.<name>`)
+    Q_INVOKABLE QStringList ownKeys() const;
+    Q_INVOKABLE bool renameOwnKey(const QString& from, const QString& to);
+    Q_INVOKABLE void removeOwnKey(const QString& key);
 
     // The role model, for QML and for tests. Static: they describe the
     // format, not a store.
@@ -614,7 +620,7 @@ private:
     // after picks or the mode moved: the Custom colours left are kept under
     // ui.customColours and the arriving slot's put back when it is worn there;
     // `leave` leaves the Custom worn now for its own preset
-    void wearPicks(const QVariantMap& patch, bool leave = false);
+    void wearPicks(const QVariantMap& patch, bool leave = false, bool recordUndo = true);
     // re-reads what the worn theme is; presetsChanged when it moved
     void rewear();
     QString wornKey() const;

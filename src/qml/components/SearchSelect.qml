@@ -22,6 +22,7 @@ Rectangle {
     property int rowHeight: previewFont ? Theme.sp(30) : Theme.menuRow(24)
     property string value
     property string placeholder: ""
+    property bool allowCustom: false
     property int popupHeight: 220
     signal picked(string v)
     // the row under the pointer or the arrows while open, "" once it closes
@@ -160,7 +161,11 @@ Rectangle {
                 clip: true
                 font { pixelSize: Theme.fs(11); family: Theme.fontFamily }
                 onTextChanged: function() {
-                    popup.model = Locales.filter(root.options, filterField.text)
+                    const out = Locales.filter(root.options, filterField.text)
+                    const raw = filterField.text.trim()
+                    if (root.allowCustom && raw.length > 0 && !out.some(o => String(o.value).toLowerCase() === raw.toLowerCase()))
+                        out.push({ value: raw, label: raw, sub: "custom" })
+                    popup.model = out
                     list.currentIndex = popup.model.length ? 0 : -1
                 }
                 Keys.onEscapePressed: popup.close()

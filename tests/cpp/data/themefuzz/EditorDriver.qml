@@ -104,17 +104,19 @@ Item {
         const p = active
         if (!p) return false
         const n = a.n
-        if (n === "selectLayer") { if (p.layerCount < 2) return false; p.selectLayer(a.i % p.layerCount); return true }
-        if (n === "addLayer") { if (p.layerCount >= 6) return false; p.addLayer(); return true }
-        if (n === "removeLayer") { if (p.layerCount < 2) return false; p.removeLayer(); return true }
-        if (n === "moveLayer") { if (p.layerCount < 2) return false; p.moveLayer(a.d); return true }
+        if (n === "selectLayer") { if (p.compact || p.layerCount < 2) return false; p.selectLayer(a.i % p.layerCount); return true }
+        if (n === "addLayer") { if (p.compact || p.layerCount >= 6) return false; p.addLayer(); return true }
+        if (n === "removeLayer") { if (p.compact || p.layerCount < 2) return false; p.removeLayer(); return true }
+        if (n === "moveLayer") { if (p.compact || p.layerCount < 2) return false; p.moveLayer(a.d); return true }
         if (n === "source") {
+            if (p.compact) return false
             const modes = p.sourceModes
             let k = modes[a.i % modes.length]
             if (p.layerAt === 0 && !p.filtersOnly && Theme.isFilter(k)) return false
             p.sourceMode = k; p.livePreview(); return true
         }
         if (n === "option") {
+            if (p.compact) return false
             const t = Theme.fillOptions(p.sourceMode)
             if (!t.length) return false
             const o = t[a.i % t.length]
@@ -122,12 +124,12 @@ Item {
             p.setOption(o.name, lo + (hi - lo) * a.f); return true
         }
         if (n === "editColour") { const c = p.stops.length; p.editColour(c ? (a.i % (c + 1)) - 1 : -1); return true }
-        if (n === "addStop") { if (!p.hasPalette && !p.hasBase) return false; p.addStop(); return true }
-        if (n === "removeStop") { if (p.editing < 0) { if (!p.stops.length) return false; p.editColour(a.i % p.stops.length) } p.removeStop(); return true }
+        if (n === "addStop") { if (p.compact || !p.hasPalette) return false; p.addStop(); return true }
+        if (n === "removeStop") { if (p.compact || !p.hasPalette) return false; if (p.editing < 0) { if (!p.stops.length) return false; p.editColour(a.i % p.stops.length) } p.removeStop(); return true }
         if (n === "wheel") { if (!p.needsColour) return false; p.loadOnWheel(Qt.color(a.hex)); p.livePreview(); return true }
-        if (n === "opacity") { p.layerOpacity = a.f; p.livePreview(); return true }
-        if (n === "blend") { const b = p.blendChoices; p.blendMode = b[a.i % b.length]; p.livePreview(); return true }
-        if (n === "mask") { p.layerMask = ["all", "edge", "core"][a.i % 3]; p.livePreview(); return true }
+        if (n === "opacity") { if (p.compact) return false; p.layerOpacity = a.f; p.livePreview(); return true }
+        if (n === "blend") { if (p.compact || !p.blendable) return false; const b = p.blendChoices; p.blendMode = b[a.i % b.length]; p.livePreview(); return true }
+        if (n === "mask") { if (p.compact) return false; p.layerMask = ["all", "edge", "core"][a.i % 3]; p.livePreview(); return true }
         if (n === "followTint") {
             if (!p.tintable) return false
             const ts = ThemeBackend.tints

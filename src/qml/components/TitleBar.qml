@@ -160,7 +160,8 @@ Rectangle {
         centreOffset: (Theme.mainInset("title", "top") - Theme.mainInset("title", "bottom")) / 2
         // on the window's text axis when the theme sets one, its first ink there
         leftMargin: (Theme.textAxis > 0 ? Theme.textAxis - inkLead : Theme.mainInset("title", "left")) + titleBar.cutLeft
-        room: tbRow.x - leftMargin
+        // from the axis, not leftMargin: leftMargin follows the fitted size's ink lead
+        room: tbRow.x - (Theme.textAxis > 0 ? Theme.textAxis : Theme.mainInset("title", "left")) - titleBar.cutLeft
         text: "melo"
     }
 

@@ -48,7 +48,7 @@ Item {
         }
 
         function test_every_row_has_a_kind_it_can_draw() {
-            const kinds = ["select", "slider", "opacity", "toggle", "inset", "layout", "font", "background", "local", "word"]
+            const kinds = ["select", "slider", "opacity", "toggle", "inset", "layout", "font", "background", "local", "word", "bezier"]
             for (const e of E.ELEMENTS) for (const k of e.keys) {
                 verify(kinds.indexOf(k.kind) >= 0, e.id + "." + k.k + " " + k.kind)
                 verify(String(k.l || "").length > 0, e.id + "." + k.k + " has no label")

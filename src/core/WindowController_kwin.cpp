@@ -1070,6 +1070,7 @@ bool WindowController::waylandStartMoveOrResize(QWindow* win, QWindow* from, Qt:
     const QPointF g = havePos ? globalPos : QPointF(QCursor::pos());
     const QPointF l = havePos ? localPos : src->mapFromGlobal(g);
     const QPointingDevice* dev = device ? device : QPointingDevice::primaryPointingDevice();
+    grabReleaseWin_ = src;
     QWindowSystemInterface::handleMouseEvent(
         src, dev, l, g, Qt::NoButton, Qt::NoButton,
         QEvent::MouseButtonRelease, QGuiApplication::keyboardModifiers());
@@ -1162,6 +1163,7 @@ void WindowController::startSystemMove(QQuickWindow* win, QQuickWindow* from) {
 #ifdef MELO_X11
     if (isX11_ && x11StartSystemResize(win, Qt::Edges())) {
         if (from) {
+            grabReleaseWin_ = from;
             const QPointF g = QCursor::pos();
             QCoreApplication::postEvent(from, new QMouseEvent(QEvent::MouseButtonRelease,
                 from->mapFromGlobal(g), g, Qt::LeftButton, Qt::NoButton, Qt::NoModifier));
@@ -1182,6 +1184,7 @@ void WindowController::startSystemResize(QQuickWindow* win, int edges, QQuickWin
 #ifdef MELO_X11
     if (isX11_ && x11StartSystemResize(win, Qt::Edges(edges))) {
         if (from) {
+            grabReleaseWin_ = from;
             const QPointF g = QCursor::pos();
             // posted: the press that called this is still being delivered
             QCoreApplication::postEvent(from, new QMouseEvent(QEvent::MouseButtonRelease,

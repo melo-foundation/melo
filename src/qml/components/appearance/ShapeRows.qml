@@ -115,7 +115,7 @@ Column {
                     objectName: "cornerSize:" + cRow.modelData.i
                     anchors.verticalCenter: parent.verticalCenter
                     width: Theme.sp(86); height: Theme.sp(24)
-                    from: 0; to: 32; step: 1
+                    from: 0; to: 64; step: 1
                     value: Number(cRow.c.size) || 0
                     onCommitted: (v) => sr.setCorner(cRow.modelData.i, "size", Math.round(v))
                 }

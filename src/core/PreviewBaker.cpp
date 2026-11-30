@@ -145,6 +145,8 @@ PreviewBaker::~PreviewBaker() { teardown(); }
 void PreviewBaker::teardown() {
     // a Ready incubator does not delete its object: a scene still building its rows is ours
     if (inc_ && inc_->isReady()) delete inc_->object();
+    // deleting a Loading incubator abandons its half-built scene, to be deleted after this engine: clear() aborts it and posts the delete
+    if (inc_) inc_->clear();
     delete inc_; inc_ = nullptr;
     delete root_; root_ = nullptr;
     // the deletes those post (a Loader's item, a half-built scene) need this engine: run them before it goes

@@ -2441,6 +2441,7 @@ Window {
                                                      ThemeBackend.renamePreset("colours", id, t) }) },
                                                 { label: "Light", rule: true, check: own.mode === "light", act: () => ThemeBackend.setPresetMode(id, "light") },
                                                 { label: "Dark", check: own.mode === "dark", act: () => ThemeBackend.setPresetMode(id, "dark") },
+                                                { label: "Desktop", check: own.mode === "desktop", act: () => ThemeBackend.setPresetMode(id, "desktop") },
                                                 { label: "Delete", rule: true, act: () => winChoice.ask("Delete " + own.name + "?", ["Delete", "Cancel"],
                                                      (i) => { if (i === 0) ThemeBackend.deletePreset("colours", id) }) }]
                                     rows.push({ label: "Edit art…", rule: rows.length > 0, act: () => {

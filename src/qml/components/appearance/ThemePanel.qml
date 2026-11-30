@@ -36,19 +36,22 @@ Flickable {
     function colourMenu(from) {
         const id = ThemeBackend.wornColour, p = tp.presetOf(ThemeBackend.colourPresets, id)
         const own = p !== null && !p.builtIn
-        const kind = p && p.mode === "light" ? "light" : p && p.mode === "dark" ? "dark"
+        const kind = p && (p.mode === "light" || p.mode === "dark" || p.mode === "desktop") ? p.mode
                    : ThemeBackend.colourMode === "light" ? "light" : "dark"
         const rows = [{ label: "Save as preset…", act: () => tp.askName("Save as preset", p ? p.name + " 2" : ThemeBackend.activeName, (n) => {
-            const kinds = kind === "light" ? ["Light", "Dark"] : ["Dark", "Light"]
+            const kinds = kind === "light" ? ["Light", "Dark", "Desktop"]
+                        : kind === "desktop" ? ["Desktop", "Light", "Dark"]
+                        : ["Dark", "Light", "Desktop"]
             // after the key that accepted the name, or it answers this too
-            Qt.callLater(() => tp.ed.dlg.ask("Light or dark?", kinds.concat(["Cancel"]), (i) => {
-                if (i < 2) tp.afterPreset(ThemeBackend.saveColourPreset(n, kinds[i].toLowerCase()), n) }))
+            Qt.callLater(() => tp.ed.dlg.ask("Preset mode?", kinds.concat(["Cancel"]), (i) => {
+                if (i < 3) tp.afterPreset(ThemeBackend.saveColourPreset(n, kinds[i].toLowerCase()), n) }))
         }) }]
         if (own && ThemeBackend.colourCustom) rows.push({ label: "Update preset", act: () => ThemeBackend.updatePreset("colours", id) })
         if (own) {
             rows.push({ label: "Rename…", rule: true, act: () => tp.askName("Rename preset", p.name, (n) => ThemeBackend.renamePreset("colours", id, n)) })
             rows.push({ label: "Light", check: p.mode === "light", act: () => ThemeBackend.setPresetMode(id, "light") })
             rows.push({ label: "Dark", check: p.mode === "dark", act: () => ThemeBackend.setPresetMode(id, "dark") })
+            rows.push({ label: "Desktop", check: p.mode === "desktop", act: () => ThemeBackend.setPresetMode(id, "desktop") })
         }
         if (p && !ThemeBackend.activeBuiltIn) rows.push({ label: "Set as default", rule: !own, act: () => ThemeBackend.setDefaultPreset("colours", id) })
         if (own) rows.push({ label: "Delete", rule: true, act: () => tp.deletePreset("colours", p) })
@@ -72,7 +75,47 @@ Flickable {
     function pickPreset(kind, id) {
         if (kind === "transparency") { ThemeBackend.pickTransparency(id); return }
         const p = tp.presetOf(ThemeBackend.colourPresets, id)
-        ThemeBackend.pickColour(p && p.mode === "light" ? "light" : "dark", id)
+        const mode = p && (p.mode === "light" || p.mode === "dark") ? p.mode
+                   : ThemeBackend.colourMode === "light" ? "light" : "dark"
+        ThemeBackend.pickColour(mode, id)
+    }
+    // ---- custom palette keys (own.*) ----
+    property bool ownExpanded: false
+    readonly property var ownKeys: (ThemeBackend.revision, ThemeBackend.palette,
+                                    typeof ThemeBackend.ownKeys === "function" ? ThemeBackend.ownKeys() : [])
+    function addOwnKey() {
+        tp.askName("New custom key", "accent2", (n) => {
+            const clean = n.replace(/^own\./, "").replace(/[@:\s/]+/g, "")
+            if (!clean.length) { tp.ed.dlg.error("Key name is invalid."); return }
+            const key = "own." + clean
+            if (tp.ownKeys.indexOf(key) >= 0) { tp.ed.dlg.error(key + " already exists."); return }
+            ThemeBackend.setPaletteColor(key, Theme.roleColour("accent").toString())
+            tp.ownExpanded = true
+        })
+    }
+    function editOwnKey(key) {
+        const cur = Theme.entryOf(key)
+        tp.ed.picker.open(cur !== undefined ? cur : "#808080", ({
+            adaptive: true, tints: true, blend: true, roles: true,
+            preview: (c) => ThemeBackend.previewPaletteColor(key, c),
+            commit: (c) => ThemeBackend.setPaletteColor(key, c)
+        }))
+    }
+    function ownKeyMenu(from, key) {
+        const rows = [{ label: "Edit…", act: () => tp.editOwnKey(key) },
+                      { label: "Rename…", act: () => tp.askName("Rename custom key", key.slice(4), (n) => {
+                          const clean = n.replace(/^own\./, "").replace(/[@:\s/]+/g, "")
+                          if (!clean.length) return
+                          if (!ThemeBackend.renameOwnKey(key, "own." + clean)) tp.ed.say("Could not rename " + key + ".")
+                      }) }]
+        if (!/(Hover|Press)$/.test(key)) {
+            if (tp.ownKeys.indexOf(key + "Hover") < 0)
+                rows.push({ label: "Add Hover state", rule: true, act: () => ThemeBackend.setPaletteColor(key + "Hover", Theme.entryOf(key) || "#808080") })
+            if (tp.ownKeys.indexOf(key + "Press") < 0)
+                rows.push({ label: "Add Press state", act: () => ThemeBackend.setPaletteColor(key + "Press", Theme.entryOf(key) || "#808080") })
+        }
+        rows.push({ label: "Delete", rule: true, act: () => ThemeBackend.removeOwnKey(key) })
+        tp.ed.openAt(from, rows)
     }
     // the colour list's Custom, as Settings shows it among the swatches
     readonly property var colourCustom: PresetRows.wornCustom(ThemeBackend, ThemeBackend.colourPresets)
@@ -139,15 +182,23 @@ Flickable {
         return m && typeof m.image === "string" ? m.image : ""
     }
     function editPart(part) {
-        tp.ed.picker.open(tp.partEntry(part), ({ commit: (c) => tp.editLook((l) => { l.parts[part] = c }) }))
+        tp.ed.picker.open(tp.partEntry(part), ({
+            adaptive: true, tints: true, blend: true, roles: true,
+            commit: (c) => tp.editLook((l) => { l.parts[part] = c })
+        }))
     }
     function partMenu(from, part) {
+        const cur = tp.ownLook && tp.ownLook.parts ? tp.ownLook.parts[part] : null
+        const curRole = cur && typeof cur === "object" && typeof cur.role === "string" ? cur.role : ""
         const rows = [{ label: "Mask…", act: () => Portal.openFile("editor-splash-mask:" + part, "Splash mask", "Images",
                                                                    ["*.png", "*.webp", "*.svg"], false) },
                       { label: "melo's mask", check: !tp.maskOf(part).length,
                         act: () => tp.editLook((l) => { if (l.masks) delete l.masks[part] }) }]
         if (part === "glyph") rows.push({ label: "Shown", rule: true, check: tp.ownLook && !tp.ownLook.cut,
                                           act: () => tp.editLook((l) => { l.cut = !l.cut }) })
+        rows.push({ label: "Follow role", heading: true, rule: true })
+        for (const r of [["accent", "Accent"], ["text", "Text"], ["textDim", "Text dim"], ["window", "Window"], ["card", "Card"]])
+            rows.push({ label: r[1], check: curRole === r[0], act: () => tp.editLook((l) => { l.parts[part] = { role: r[0] } }) })
         tp.ed.openAt(from, rows)
     }
     function splashMenu(from) {
@@ -166,7 +217,7 @@ Flickable {
         tp.ed.openAt(from, rows)
     }
     // the splash's size: 100% is the picture at half its pixels, a look at 560x200
-    readonly property var splashScales: [0.5, 0.75, 1, 1.25, 1.5, 2]
+    readonly property var splashScales: [0.25, 0.5, 0.75, 1, 1.25, 1.5, 2, 3, 4]
     readonly property real splashScale: typeof tp.splash.scale === "number" && tp.splash.scale > 0 ? tp.splash.scale : 1
     // a new splash keeps the size picked
     function sized(o) {
@@ -324,10 +375,91 @@ Flickable {
             }
         }
 
+        Repeater {
+            model: ThemeBackend.themeOptions
+            ARow {
+                id: optRow
+                required property var modelData
+                objectName: "editorOption:" + modelData.id
+                label: String(modelData.name)
+                valueShown: false
+                controlWidth: optSeg.width
+                SegmentPick {
+                    id: optSeg
+                    key: "editorOption:" + optRow.modelData.id
+                    anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
+                    options: optRow.modelData.values
+                    value: optRow.modelData.value
+                    onPicked: (v) => ThemeBackend.pickOption(optRow.modelData.id, v)
+                }
+            }
+        }
+
         Rule { role: "divider"; width: parent.width; height: Theme.hairline }
         TintRows {
             width: body.width
             ed: tp.ed
+        }
+        // custom palette keys (`own.<name>`)
+        ARow {
+            objectName: "rowOwnKeys"
+            label: "Custom keys"
+            value: String(tp.ownKeys.length)
+            controlWidth: ownBtns.implicitWidth
+            Row {
+                id: ownBtns
+                anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
+                spacing: Theme.gap(4)
+                PushButton {
+                    objectName: "ownKeyAdd"
+                    height: Theme.sp(22); label: "Add"; fontSize: 11
+                    onClicked: tp.addOwnKey()
+                }
+                PushButton {
+                    objectName: "ownKeysExpand"
+                    visible: tp.ownKeys.length > 0
+                    width: Theme.ctl(22); height: Theme.sp(22); pad: 0
+                    label: Theme.mark(tp.ownExpanded ? "open" : "closed"); fontSize: 10
+                    onClicked: tp.ownExpanded = !tp.ownExpanded
+                }
+            }
+        }
+        Repeater {
+            model: tp.ownExpanded ? tp.ownKeys : []
+            ARow {
+                id: okRow
+                required property string modelData
+                objectName: "ownKey:" + modelData
+                label: modelData.slice(4)
+                value: ""
+                valueShown: false
+                controlWidth: Theme.ctl(40) + Theme.gap(4) + Theme.ctl(22)
+                Row {
+                    anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
+                    spacing: Theme.gap(4)
+                    Surface {
+                        objectName: "ownSwatch:" + okRow.modelData
+                        width: Theme.ctl(40); height: Theme.sp(22); radius: Theme.radii.medium
+                        role: Theme.faceOf("button", okMa.containsMouse, okMa.pressed)
+                        borderWidth: Theme.hairline
+                        borderRole: okMa.containsMouse ? "borderStrong" : "border"
+                        EntryChip {
+                            anchors.centerIn: parent
+                            width: Theme.ctl(24); height: Theme.ctl(12)
+                            entry: (ThemeBackend.palette, Theme.entryOf(okRow.modelData))
+                            fallback: "#808080"
+                        }
+                        MouseArea { id: okMa; anchors.fill: parent; hoverEnabled: true; onClicked: tp.editOwnKey(okRow.modelData) }
+                    }
+                    PushButton {
+                        id: okMore
+                        objectName: "ownMenu:" + okRow.modelData
+                        width: Theme.ctl(22); height: Theme.sp(22); pad: 0
+                        label: Theme.mark("more"); fontSize: 12
+                        onClicked: tp.ownKeyMenu(okMore, okRow.modelData)
+                    }
+                }
+            }
         }
         // over every colour, tinted or not
         ARow {

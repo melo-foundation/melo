@@ -83,7 +83,8 @@ ARow {
         if (kr.kind === "local" || kr.override) return kr.override ? undefined : kr.cur
         if (kr.path) return kr.fieldOf(v)
         if (kr.kind !== "inset") return v
-        const m = (v !== null && typeof v === "object") ? v[spec.sub] : undefined
+        const bag = spec.max === true ? (v !== null && typeof v === "object" ? v.maximized : undefined) : v
+        const m = (bag !== null && typeof bag === "object") ? bag[spec.sub] : undefined
         return m === undefined ? null : m
     }
     property int layoutGen: 0
@@ -95,29 +96,41 @@ ARow {
         if (kr.kind === "local") return false
         if (kr.arranged) return true
         if (kr.kind === "inset") {
-            const own = kr.settings.insets !== undefined && kr.settings.insets !== null ? kr.settings.insets[spec.sub] : undefined
+            const ins = kr.settings.insets
+            const bag = spec.max === true ? (ins !== undefined && ins !== null ? ins.maximized : undefined) : ins
+            const own = bag !== undefined && bag !== null ? bag[spec.sub] : undefined
             return own !== undefined && JSON.stringify(own) !== JSON.stringify(kr.theirs)
         }
         return JSON.stringify(kr.cur) !== JSON.stringify(kr.theirs)
     }
     label: String(spec.l || kr.key)
+    function asList(v) {
+        if (v === null || v === undefined || typeof v === "string" || typeof v.length !== "number") return null
+        const out = []
+        for (let i = 0; i < v.length; ++i) out.push(v[i])
+        return out
+    }
     // `fixed`: a px row shown while its select says Fixed
     // `when`: a Type row for a style ("step") or for Labels and Content ("role")
     visible: (!kr.extra || Bg.extraShown(kr.extra, kr.settings.background || {}))
              && (spec.when === undefined || (spec.when === "role") === E.isTypeRole(kr.typeStep))
              && (spec.fixed !== true || typeof kr.cur === "number")
+             && (kr.kind !== "bezier" || kr.asList(kr.cur) !== null)
     error: kr.kind === "font" && Theme.fontMissing
            ? "Font \"" + Theme.fontRequested + "\" is not installed. Pick another or install it." : ""
+    hint: (kr.key === "windowRadius" || kr.key === "windowRadiusBottom") && Theme.windowShape !== null
+          ? "Overridden by window shape" : ""
     value: {
         const v = kr.cur
         switch (kr.ctl) {
-        case "toggle": return v === true ? "On" : "Off"
+        case "toggle": return (kr.key === "pageTitle" ? (v === true || (v !== null && typeof v === "object")) : v === true) ? "On" : "Off"
         case "slider": {
             if ((kr.path || kr.override) && kr.cur === undefined && kr.sp.def === undefined) return "Default"
             const s = Number(kr.sp.step || 1), n = Number(keySl.live)
             return isFinite(n) ? (s < 1 ? n.toFixed(2) : String(Math.round(n))) : ""
         }
         case "inset": return v.join(" · ")
+        case "bezier": { const a = kr.asList(v); return a ? a.join(", ") : "" }
         case "font": return String(v || "") || "Red Hat Display"
         case "layout": {
             const dep = kr.layoutGen
@@ -131,7 +144,9 @@ ARow {
     }
     // a slider shows no number; every other control shows its own value
     valueShown: kr.ctl === "slider"
-    controlWidth: kr.kind === "inset" ? 4 * (Theme.sp(26) + Theme.sp(13)) + 3 * Theme.sp(4) : kr.ctl === "toggle" ? Theme.ctl(36) : Theme.sp(96)
+    controlWidth: kr.kind === "inset" ? 4 * (Theme.sp(26) + Theme.sp(13)) + 3 * Theme.sp(4)
+                : kr.kind === "bezier" ? Theme.sp(130)
+                : kr.ctl === "toggle" ? Theme.ctl(36) : Theme.sp(96)
     onResetRequested: (from) => {
         if (!kr.edited) return
         const p = from.mapToItem(null, 0, from.height + 2)
@@ -144,10 +159,14 @@ ARow {
         return typeof r === "number" && r >= 0 ? r : 4
     }
     // the row's name for tests and hooks: the key, then its structure or field
-    readonly property string tag: kr.key + (spec.sub ? ":" + spec.sub : "") + (kr.path ? ":" + Array.prototype.join.call(spec.path, ".") : "")
+    readonly property string tag: kr.key + (spec.sub ? (spec.max === true ? ":max:" : ":") + spec.sub : "")
+                                  + (kr.path ? ":" + Array.prototype.join.call(spec.path, ".") : "")
                                   + (spec.fixed === true ? ":px" : "")
+                                  + (kr.kind === "bezier" ? ":bezier" : "")
     function labelFor(v) {
         const opts = kr.sp.options || []
+        if (kr.key === "capCentre" && v === true) v = "caps"
+        else if (kr.key === "capCentre" && v === false) v = "none"
         if (v !== null && typeof v === "object" && typeof v.length === "number" && kr.sp.custom) return String(kr.sp.custom)
         if (typeof v === "number" && kr.sp.fixedLabel) return String(kr.sp.fixedLabel)
         // unset: the row's `def` where its options have no "" of their own
@@ -159,8 +178,15 @@ ARow {
     function insetNow() {
         const dep = kr.settings
         const out = []
-        for (const s of Theme.insetSides) out.push(Theme.insetOf(spec.sub, s))
+        for (const s of Theme.insetSides) out.push(spec.max === true ? Theme.insetMaxOf(spec.sub, s) : Theme.insetOf(spec.sub, s))
         return out
+    }
+    function parseBezier(text) {
+        const a = String(text).trim().split(/[\s,]+/).map(Number)
+        if (a.length !== 4 || !a.every(x => isFinite(x))) return null
+        const clamp = (x) => Math.round(Math.min(1, Math.max(0, x)) * 1000) / 1000
+        const round = (x) => Math.round(x * 1000) / 1000
+        return [clamp(a[0]), round(a[1]), clamp(a[2]), round(a[3])]
     }
     function commit(v) {
         if (kr.extra) {
@@ -183,29 +209,43 @@ ARow {
     }
     function reset() {
         if (kr.kind === "inset") {
-            const all = Object.assign({}, Theme.insetMap)
-            if (kr.theirs === null) delete all[spec.sub]; else all[spec.sub] = kr.theirs
+            const all = JSON.parse(JSON.stringify(Theme.insetMap))
+            if (spec.max === true) {
+                const mx = all.maximized && typeof all.maximized === "object" ? all.maximized : ({})
+                if (kr.theirs === null) delete mx[spec.sub]; else mx[spec.sub] = kr.theirs
+                if (Object.keys(mx).length === 0) delete all.maximized; else all.maximized = mx
+            } else {
+                if (kr.theirs === null) delete all[spec.sub]; else all[spec.sub] = kr.theirs
+            }
             kr.writer("insets", all)
             return
         }
         kr.commit(kr.theirs)
     }
     function setInset(side, v) {
-        const all = Object.assign({}, Theme.insetMap), cur = {}
-        for (const s of Theme.insetSides) cur[s] = Theme.insetOf(spec.sub, s)
+        const all = JSON.parse(JSON.stringify(Theme.insetMap)), cur = {}
+        for (const s of Theme.insetSides) cur[s] = spec.max === true ? Theme.insetMaxOf(spec.sub, s) : Theme.insetOf(spec.sub, s)
         cur[side] = Math.max(-64, Math.min(64, Math.round(Number(v) || 0)))
-        all[spec.sub] = cur
+        if (spec.max === true) {
+            if (!all.maximized || typeof all.maximized !== "object") all.maximized = ({})
+            all.maximized[spec.sub] = cur
+        } else all[spec.sub] = cur
         kr.writer("insets", all)
     }
     function openSelect(from) {
         let opts = kr.sp.options || []
         if (kr.kind === "layout") opts = ThemeBackend.presets("layout").map(p => ({ value: p.id, label: p.name }))
         if (kr.kind === "background") opts = Bg.TYPES
-        const now = kr.kind === "background" ? Bg.typeOf(kr.cur) : typeof kr.cur === "number" && kr.sp.fixedLabel ? "fixed"
+        const now = kr.kind === "background" ? Bg.typeOf(kr.cur)
+                  : kr.key === "capCentre" && kr.cur === true ? "caps"
+                  : kr.key === "capCentre" && kr.cur === false ? "none"
+                  : kr.asList(kr.cur) !== null && kr.sp.custom ? "bezier"
+                  : typeof kr.cur === "number" && kr.sp.fixedLabel ? "fixed"
                   : kr.cur === undefined || kr.cur === null ? "" : String(kr.cur)
         const rows = opts.map(o => ({ label: o.label, check: String(o.value) === now,
                                       act: () => kr.kind === "background" ? (o.value !== now && kr.pickBackground("bi-bg-" + o.value))
                                                  : o.value === "fixed" ? (now !== "fixed" && kr.commit(kr.fixedFrom()))
+                                                 : o.value === "bezier" ? (now !== "bezier" && kr.commit([0.33, 0, 0.67, 1]))
                                                  : kr.commit(spec.number === true && o.value !== "" ? Number(o.value) : o.value) }))
         const p = from.mapToItem(null, 0, from.height + 2)
         kr.menu.openAt(kr.hostWindow, p.x, p.y, rows, from)
@@ -244,8 +284,11 @@ ARow {
         visible: kr.ctl === "toggle"
         anchors.right: parent.right
         anchors.verticalCenter: parent.verticalCenter
-        checked: kr.cur === true
-        onToggled: (v) => kr.commit(v)
+        checked: kr.key === "pageTitle" ? (kr.cur === true || (kr.cur !== null && typeof kr.cur === "object")) : kr.cur === true
+        onToggled: (v) => {
+            if (kr.key === "pageTitle" && v && kr.cur !== null && typeof kr.cur === "object") return
+            kr.commit(v)
+        }
     }
     SearchSelect {
         id: fontPick
@@ -255,13 +298,15 @@ ARow {
         options: families
         value: String(kr.cur || "")
         placeholder: "Red Hat Display"
+        allowCustom: true
         previewFont: true
         popupHeight: 300
         onOpening: if (!families.length) families = kr.fontOptions()
         onPicked: (v) => kr.commit(v)
     }
     function fontOptions() {
-        const seen = {}, out = [{ value: "", label: "Red Hat Display", sub: "default" }]
+        const seen = {}, out = [{ value: "", label: "Red Hat Display", sub: "default" },
+                                { value: "monospace", label: "Monospace", sub: "system fixed" }]
         const fams = ThemeBackend.fontFamilies()
         for (let i = 0; i < fams.length; i++) {
             const f = fams[i]
@@ -318,6 +363,38 @@ ARow {
                     onEditingFinished: if (Number(text) !== kr.cur[parent.index]) kr.setInset(parent.modelData, text)
                 }
             }
+            }
+        }
+    }
+    // `bezier`: four numbers [x1, y1, x2, y2], x clamped to 0..1
+    InputField {
+        id: bezierBox
+        objectName: "bezierField:" + kr.tag
+        visible: kr.kind === "bezier"
+        textInput: bezierIn
+        anchors.right: parent.right
+        anchors.verticalCenter: parent.verticalCenter
+        width: Theme.sp(130); height: Theme.sp(22)
+        radius: Theme.radii.medium
+        readonly property string bezierNow: {
+            const a = kr.kind === "bezier" ? kr.asList(kr.cur) : null
+            return a ? a.join(", ") : ""
+        }
+        onBezierNowChanged: if (!bezierIn.activeFocus) bezierIn.text = bezierNow
+        TextInput {
+            id: bezierIn
+            anchors.fill: parent
+            anchors.leftMargin: Theme.sp(6); anchors.rightMargin: Theme.sp(6)
+            verticalAlignment: TextInput.AlignVCenter
+            color: Theme.text
+            selectByMouse: true
+            clip: true
+            font { pixelSize: Theme.fs(11); family: Theme.fontFamily; features: { "tnum": 1 } }
+            Component.onCompleted: text = bezierBox.bezierNow
+            onEditingFinished: {
+                const n = kr.parseBezier(text)
+                if (n === null) { text = bezierBox.bezierNow; return }
+                if (n.join(", ") !== bezierBox.bezierNow) kr.commit(n)
             }
         }
     }

@@ -164,6 +164,7 @@ The keys work on the bar with **Layout** open, and in the **Layers** tree. Rebin
 | Layout menu | Layout | the bar picked, or nothing: Theme's own, the saved layouts, Export…, Import… | — |
 | Bar height 24–160 | Layout | the bar picked, or nothing | `height`; the variant's under a narrow window |
 | Centre scrub `Auto` `Under` `Window edge` | Layout | the bar picked, or nothing; the document has `variants` | `centreScrub` |
+| Narrow layout `Add` / `Remove` · Narrow width 200–1200 | Layout | the bar picked, or nothing | `variants` · `variants[0].maxWidth` |
 | Shelf | Layout, at the bottom | always: every cell type, each button, Stack, Spacer | Stack adds `{ "type": "panel", "items": [] }`, `dir` across the container it lands in; an element whose `id` is on the bar moves it |
 | Direction `Across` `Down` | Layout | a container picked, the bar included | `dir` |
 | Gap 0–32 | Layout | a container | `gap` |
@@ -180,28 +181,32 @@ The keys work on the bar with **Layout** open, and in the **Layers** tree. Rebin
 | Text | Look | a container but the bar: an ink, as Look | `text` |
 | Art 16–96 · Art height 12–96 · Corners 0–48 | Layout | a `thumb` | `width` (and `height` = width × 28 / 48) · `height` · `corners` |
 | Text size 9–18 · Artist `Below` `Inline` `None` | Layout | a `title` | `size` · `lines` 2, `lines` 1, `artist: "none"` |
-| Max width 0–800 | Layout | a `title` or `artist` | `maxW`; 0 clears it |
-| Key size 18–40 · Glyph size 8–32 · Disc `On` `Off` | Layout | a `prev` `play` `playdisc` `next`; Disc not on `playdisc` | `size` · `glyph` · `disc` |
+| Max width 0–800 · Max height 0–240 | Layout / Layout › More | `maxW` at top for `title`/`artist`, in More for other items; `maxH` in More | `maxW` · `maxH`; 0 clears it |
+| Key size 9–40 (18–40 for glyphs) · Glyph size 8–32 · Show `Glyph` `Word` · Disc `On` `Off` | Layout | a `prev` `play` `playdisc` `next`; Disc not on `playdisc` | `size` · `glyph` · `show` · `disc` |
 | Face · Hover · Press · Glyph | Look | a `prev` `play` `playdisc` `next` | `face` · `faceHover` · `facePress` · `glyphInk`, as Look |
-| Disc width 0–96 · Disc height 0–64 | Layout | a key with a disc | `discW` · `discH` |
-| Track 2–16 · Height 4–40 · Hover 0–24 · Corners 0–12 · Bubble · Own width 80–600 · Knob −1–24 | Layout | a `scrub` | `track` · `height` · `hover` · `corners` · `bubble` · `width` · `knob`; −1 clears it |
-| After the elapsed `Total` `Countdown` | Layout | a `time` | `second` |
-| Button size 16–32 | Layout | a `button` | `size` |
-| Text size 9–16 | Layout | `elapsed` `total` `countdown` `time` `artist` | `size` |
-| Size step `None` `Caption` `Small` `Body` `Body large` `Subtitle` `Title` `Display` | Layout | a `title` `artist`, a time, a key or a `button` | `size`; `None` clears it |
+| Track | Look | a `scrub` | `trackRole`, as Look |
+| Disc width 0–96 · Disc height 0–64 | Layout | a key with a disc or framed transport button | `discW` · `discH` |
+| Track 2–16 · Height 4–40 · Hover 0–24 · Corners 0–12 · Bubble · Own width 80–600 · Knob −1–48 | Layout | a `scrub` | `track` · `height` · `hover` · `corners` · `bubble` · `width` · `knob`; −1 clears it |
+| Glide · Bottom edge · Fit max 0–800 · Fit margin 0–200 | Layout › More | a `scrub` | `glide` · `edge` · `fitMax` · `fitMargin` |
+| After the elapsed `Total` `Countdown` · Separator | Layout | a `time` | `second` · `sep` |
+| Button size 9–32 (16–32 for glyphs) · Show `Glyph` `Word` | Layout | a `button` | `size` · `show` |
+| Text size 9–16 | Layout | `elapsed` `total` `countdown` `time` `artist` (and word `volume`) | `size` |
+| Size step `None` `Caption` `Small` `Body` `Body large` `Subtitle` `Title` `Display` | Layout | a `title` `artist`, a time, a key, a `button`, or word `volume` | `size`; `None` clears it |
 | Spacer 0–240 | Layout | a `spacer` | `width` |
-| Length 40–240 | Layout | a `volume` | `width` |
+| Show `Glyph` `Word` · Length 40–240 | Layout | a `volume` | `show` · `width` |
 | More | Layout | something picked | — |
 | Pad top/right/bottom/left 0–32 | Layout › More | a container | `padTop` `padRight` `padBottom` `padLeft` |
 | Cross `Fit` `Fill` `Fixed` | Layout › More | any item but the bar | `height` in an `across` container, `width` in a `down` one |
-| Shrink `On` `Off` | Layout › More | any item but the bar, not `fill` along its container | `shrink` |
+| Fill weight | Layout › More | a `fill` item | `weight` |
+| Shrink `On` `Off` · Shrink order 0–9 | Layout › More | any item but the bar, not `fill` along its container | `shrink` · `shrinkOrder` |
 | Min width 0–400 · Min height 0–400 | Layout › More | a `fit` or `fill` item, in an `across` · `down` container | `minW` · `minH`; 0 clears it |
 | Edge `Off` `Sides` `On` | Layout › More | a child of the bar; `Sides` only under a `down` bar | `reach`: none, `"sides"`, `"bottom"` |
 | Centre `On` `Off` | Layout › More | a child of an `across` container | `centre`; clears its siblings' |
-| Gap before 0–40 · Gap after 0–40 | Layout | any item but the bar | `gapBefore` · `gapAfter` |
+| Gap before −16–40 · Gap after −16–40 | Layout | any item but the bar | `gapBefore` · `gapAfter` |
 | Hide under 0–1200 | Layout | any item but the bar | `hideUnder`; 0 clears it |
 | Drop order 0–9 | Layout | any item but the bar | `dropOrder`; 0 clears it |
 | Replaces order 0–9 | Layout | any item but the bar | `replaces`; 0 clears it |
+| Mini only `On` `Off` · Edge column `Off` `1` `2` `3` · Edge under 0–1200 | Layout › More | any item but the bar | `mini` · `edge` · `edgeUnder` |
 | Vertical offset −12–12 | Layout › More | any item but the bar | `dy` |
 | Skeleton `On` `Off` | Layout › More | a `title` | `skeleton` |
 | Hug text `On` `Off` | Layout › More | a `title` | `hug` |

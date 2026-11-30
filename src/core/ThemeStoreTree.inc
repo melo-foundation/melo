@@ -766,9 +766,11 @@ void ThemeStore::assignNodeTint(const QString& selector, const QString& scope, c
 void ThemeStore::unassignNodeTint(const QString& selector, const QString& scope, const QString& part,
                                   int slot, const QStringList& chain) {
     if (selector.contains(QLatin1Char('+'))) { EditStep step(this); for (const QString& one : familyOf(selector)) unassignNodeTint(one, scope, part, slot, chain); return; }
-    EditStep step(this);
     const QJsonValue seed = seedEntry(winningEntry(selector, scope, part, chain), {});
-    writeOverrides({{ThemeFormat::selectorKey(selector, part, scope), ThemeFormat::untint(seed, slot, {}).toVariant()}});
+    const QVariantMap set{{ThemeFormat::selectorKey(selector, part, scope), ThemeFormat::untint(seed, slot, {}).toVariant()}};
+    if (overridesHold(set)) { endPreview(); return; }
+    EditStep step(this);
+    writeOverrides(set);
 }
 void ThemeStore::releaseTintPlace(const QString& selector, const QString& scope, const QString& part,
                                   const QString& tintId, const QStringList& chain) {
@@ -811,19 +813,26 @@ void ThemeStore::setNodeOffsets(const QString& selector, const QString& scope, c
 }
 void ThemeStore::resetNode(const QString& selector, const QString& scope, const QString& part) {
     if (selector.contains(QLatin1Char('+'))) { EditStep step(this); for (const QString& one : familyOf(selector)) resetNode(one, scope, part); return; }
-    EditStep step(this);
     const QString k = ThemeFormat::selectorKey(selector, part, scope);
     // the theme's own value at this key is unset by a null; an edit is dropped
-    if (themeTree(wornTheme()).contains(k)) writeOverrides({{k, QVariant::fromValue(nullptr)}});
-    else writeOverrides({}, {k});
+    if (themeTree(wornTheme()).contains(k)) {
+        const QVariantMap set{{k, QVariant::fromValue(nullptr)}};
+        if (overridesHold(set)) { endPreview(); return; }
+        EditStep step(this);
+        writeOverrides(set);
+    } else {
+        if (!settings_->uiGet("paletteOverrides", QVariantMap{}).toMap().contains(k)) { endPreview(); return; }
+        EditStep step(this);
+        writeOverrides({}, {k});
+    }
 }
 void ThemeStore::pushUpNode(const QString& selector, const QString& scope, const QString& part,
                             const QString& toScope) {
     if (selector.contains(QLatin1Char('+'))) { EditStep step(this); for (const QString& one : familyOf(selector)) pushUpNode(one, scope, part, toScope); return; }
-    EditStep step(this);
     const QJsonObject raw = rawPalette();
     const QString from = ThemeFormat::selectorKey(selector, part, scope);
     if (!raw.contains(from) || raw.value(from).isNull()) return;
+    EditStep step(this);
     QVariantMap set{{ThemeFormat::selectorKey(selector, part, toScope), raw.value(from).toVariant()}};
     QStringList unset;
     if (themeTree(wornTheme()).contains(from)) set[from] = QVariant::fromValue(nullptr);

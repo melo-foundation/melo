@@ -10,6 +10,7 @@ Item {
     property string value
     property bool edited: false
     property string error
+    property string hint
     property string valueInk: "textDim"
     // off where the control shows the value itself
     property bool valueShown: true
@@ -30,6 +31,7 @@ Item {
     width: parent ? parent.width : 300
     height: Math.max(Theme.sp(30), slot.childrenRect.height + Theme.gap(6))
             + (errText.visible ? errText.implicitHeight + Theme.gap(2) : 0)
+            + (hintText.visible ? hintText.implicitHeight + Theme.gap(2) : 0)
 
     // a settings row's face while the palette sets one: `card` gives its margins
     property var card: null
@@ -101,6 +103,18 @@ Item {
         width: row.width - x - Theme.gap(6)
         text: row.error
         ink: "danger"
+        wrapMode: Text.Wrap
+        font { pixelSize: Theme.fs(11); family: Theme.fontFamily }
+    }
+    InkText {
+        id: hintText
+        objectName: "rowHint"
+        visible: row.error.length === 0 && row.hint.length > 0
+        x: Theme.gap(10)
+        y: Theme.sp(30)
+        width: row.width - x - Theme.gap(6)
+        text: row.hint
+        ink: "textDim"
         wrapMode: Text.Wrap
         font { pixelSize: Theme.fs(11); family: Theme.fontFamily }
     }

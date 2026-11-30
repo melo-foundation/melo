@@ -544,7 +544,7 @@ MeloWindow {
         syncHex()
     }
     function addStop() {
-        if (stops.length >= 6) return
+        if (!hasPalette || stops.length >= 6) return
         stopRefs = stopRefs.slice(0, stops.length).concat([null])
         const st = stops.slice(); st.push(stops.length ? stops[stops.length - 1] : current.toString()); stops = st
         editColour(stops.length - 1); livePreview()
@@ -661,6 +661,7 @@ MeloWindow {
     // having no cap: a stack costs what it costs, but the expensive part of it
     // is asked for rather than handed over.
     function addLayer() {
+        if (compact) return
         const ls = layerEntries()
         ls.push(filtersOnly ? ({ source: "grey" })
                             : ({ colour: current.toString(), source: "colour", params: ({ speed: 0, scale: 1, angle: 0 }) }))
@@ -2231,7 +2232,7 @@ MeloWindow {
                                 width: Theme.ctl(80)
                                 label: "Choose…"
                                 onClicked: Portal.openFile("picker-image", "Choose image", "Images",
-                                                           ["*.png", "*.jpg", "*.jpeg", "*.webp", "*.bmp", "*.gif"], false)
+                                                           ["*.png", "*.jpg", "*.jpeg", "*.webp", "*.bmp", "*.gif", "*.svg", "*.svgz"], false)
                             }
                             InkText {
                                 font.capitalization: Theme.contentCaps

@@ -113,7 +113,7 @@ Item {
         // Null while the layer has no texture: a delegate that becomes a filter, or stops
         // being one, only toggles layer.enabled, and a ShaderEffect holding the same item
         // keeps sampling its old texture.
-        above: lay && fills.count > at && fills.itemAt(at).layer.enabled ? fills.itemAt(at) : null
+        above: lay && fills.count > at && fills.itemAt(at) && fills.itemAt(at).layer.enabled ? fills.itemAt(at) : null
         mode: lay ? Theme.blendIndex(lay.blend) : 0
         amount: lay ? Theme.layerAlpha(lay) : 1
         // ...or a filter of what is under it, within its mask

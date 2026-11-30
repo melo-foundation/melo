@@ -390,10 +390,16 @@ Column {
         values: Theme.driveDirections
         at: root.drive ? Theme.driveDirections.indexOf(root.drive.direction) : 0
     }
-    DriveSlider {
+    DriveChoices {
         visible: root.drive !== null && root.drive.effect === "frames"
+        label: "axis"; key: "axis"
+        values: ["auto", "across", "down"]
+        at: root.drive ? Math.max(0, ["auto", "across", "down"].indexOf(root.drive.axis || "auto")) : 0
+    }
+    DriveSlider {
+        visible: root.drive !== null && (root.drive.effect === "frames" || root.drive.effect === "cells")
         label: "frames"; key: "frames"
-        from: 1; to: 64; step: 1
+        from: 1; to: 256; step: 1
         value: root.drive ? root.drive.frames : 2
     }
     Repeater {
@@ -418,7 +424,7 @@ Column {
     }
     Row {
         width: parent.width
-        visible: root.drive !== null && root.drive.effect !== "frames"
+        visible: root.drive !== null && root.drive.effect !== "frames" && root.drive.effect !== "cells"
         spacing: Theme.gap(3)
         InkText { width: Theme.ctl(52); height: Theme.ctl(23); verticalAlignment: Text.AlignVCenter
                   text: "steps"; ink: "textDim"; font.pixelSize: Theme.fs(11) }

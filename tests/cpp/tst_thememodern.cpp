@@ -853,6 +853,10 @@ private slots:
         }
         for (const QString& k : keys) {
             if (k == QLatin1String("scrollbarWidth") || k == QLatin1String("insets")) continue;
+            if (k == QLatin1String("font")) {
+                QCOMPARE(gotSet.value(k).toString(), QStringLiteral("Liberation Sans, Noto Sans, Red Hat Display"));
+                continue;
+            }
             if (k == QLatin1String("barMain") || k == QLatin1String("barNp") || k == QLatin1String("barMini")) {
                 QCOMPARE(gotSet.value(k).toString(), QStringLiteral("gel-player"));
                 continue;

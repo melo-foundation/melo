@@ -119,7 +119,7 @@ Flickable {
         const own = Reach.ownInside(ThemeBackend, row.node, r, row.part, lp.ed.chain)
         const pk = lp.ed.picker
         lp.ed.picker.open(start, ({
-            adaptive: true, blend: row.part !== "ink", tints: true, skipUnchanged: true,
+            adaptive: true, blend: row.part !== "ink", tints: true, roles: true, skipUnchanged: true,
             own: own.length === 0 ? null : ({ label: Reach.kindWords(row.node)[1] + " with their own colour",
                                               value: Reach.ownLabel(own, ThemeEdit.scopeLabels),
                                               options: ["Change all", "Only the rest"], index: 1 }),
@@ -192,7 +192,7 @@ Flickable {
         const ep = lp.ed.effectPicker
         ep.openFor(ThemeEdit.role, (e) => { ThemeBackend.setNode(sel, r.scope, "", withEff(e)); lp.ed.afterWrite() },
                    (e) => ThemeBackend.previewNode(sel, r.scope, "", -1, withEff(e), lp.ed.chain),
-                   (entry, cb, live) => lp.ed.picker.open(entry, ({ commit: cb, preview: live, adaptive: true })))
+                   (entry, cb, live) => lp.ed.picker.open(entry, ({ commit: cb, preview: live, adaptive: true, tints: true })))
         // the effect at this reach, not the role's own
         ep.original = Object.assign({}, lp.inkEffect)
         ep.eff = Object.assign({}, lp.inkEffect)
@@ -523,7 +523,7 @@ Flickable {
         Repeater {
             // words: only their type
             model: !lp.ed.reach.everything && E.byId(lp.ed.elementId)
-                   ? E.byId(lp.ed.elementId).keys.filter(k => k.kind !== "layout" && (ThemeEdit.part !== "ink" || k.k === "typeRamp")) : []
+                   ? E.byId(lp.ed.elementId).keys.filter(k => k.kind !== "layout" && (ThemeEdit.part !== "ink" || k.k === "typeRamp" || k.k === "textCase")) : []
             KeyRow {
                 required property var modelData
                 objectName: "key:" + tag

@@ -40,6 +40,7 @@ QtObject {
     property var placesMemo: ({})
     property Connections placesWatch: Connections {
         target: typeof ThemeBackend !== "undefined" ? ThemeBackend : null
+        ignoreUnknownSignals: true
         function onRevisionChanged() { te.placesMemo = ({}) }
         function onPaletteChanged() { te.placesMemo = ({}) }
     }

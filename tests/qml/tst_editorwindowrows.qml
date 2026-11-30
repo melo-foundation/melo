@@ -321,10 +321,11 @@ Item {
             const r = find(s, "shapeCorner:1"), sl = find(s, "cornerSize:1")
             compare(r.value, "4")
             drag(sl, 0.9)
-            compare(r.value, String(Math.round(sl.valAt(sl.width * 0.9))))
+            const tx = Math.floor(sl.width * 0.9)
+            compare(r.value, String(Math.round(sl.valAt(tx))))
             verify(r.value !== "4")
             compare(root.writes.length, 0)
-            mouseRelease(sl, sl.width * 0.9, sl.height / 2)
+            mouseRelease(sl, tx, sl.height / 2)
             compare(root.writes.length, 1)
             compare(String(last().v.corners[1].size), r.value)
         }
@@ -568,6 +569,75 @@ Item {
             compare(root.writes.length, 0)
             mouseRelease(sl, sl.width * 0.9, sl.height / 2)
             compare(root.writes.length, 1)
+        }
+
+        function test_glyph_text_mode() {
+            const g = glyphRows(({}))
+            g.name = "play"
+            mouseClick(find(g, "glyphSource:text"))
+            compare(last().k, "glyphs")
+            compare(JSON.stringify(last().v), JSON.stringify({ play: { text: "" } }))
+            g.settings = ({ glyphs: { play: { text: ">" } } })
+            compare(find(g, "rowGlyph").value, "Text")
+            verify(find(g, "rowGlyphText").visible)
+            verify(!find(g, "rowGlyphPicture").visible)
+            const tin = find(g, "glyphTextInput")
+            compare(tin.text, ">")
+            tin.text = "||"; tin.editingFinished()
+            compare(JSON.stringify(last().v), JSON.stringify({ play: { text: "||" } }))
+            // switching to another glyph while the field is focused commits the old edit and shows the new glyph
+            g.settings = ({ glyphs: { play: { text: "||" }, left: { text: "<" } } })
+            tin.forceActiveFocus()
+            tin.text = "U"
+            g.name = "left"
+            compare(JSON.stringify(last().v), JSON.stringify({ play: { text: "U" }, left: { text: "<" } }))
+            compare(tin.text, "<")
+            verify(!tin.activeFocus)
+        }
+
+        function test_motion_bezier_and_pageTitle_and_capCentre() {
+            root.theirs = ({})
+            const curveSel = E.MOTION_ROWS.find(r => r.path[0] === "curve" && r.kind === "select")
+            const curvePts = E.MOTION_ROWS.find(r => r.path[0] === "curve" && r.kind === "bezier")
+            // choosing Custom seeds a cubic bezier
+            const s = keyRow(curveSel, ({ motion: { curve: "linear" } }))
+            s.openSelect(s)
+            verify(menuStub.act("Custom"))
+            compare(last().v.curve, [0.33, 0, 0.67, 1])
+            // editing bezier points clamps x1/x2 to 0..1 and writes 4 numbers
+            const b = keyRow(curvePts, ({ motion: { curve: [0.33, 0, 0.67, 1] } }))
+            verify(b.visible)
+            const bin = find(b, "bezierField:motion:curve:bezier").textInput
+            bin.text = "0.2, 0.1, 0.8, 1"; bin.editingFinished()
+            compare(last().v.curve, [0.2, 0.1, 0.8, 1])
+            // hidden when curve is a named string
+            verify(!keyRow(curvePts, ({ motion: { curve: "linear" } })).visible)
+
+            // pageTitle toggle reflects object values as On and preserves them when already On
+            const ptSpec = E.byId("pageHeader").keys.find(r => r.k === "pageTitle" && r.kind === "toggle")
+            const pt = keyRow(ptSpec, ({ pageTitle: { fit: "caps", gap: 3 } }))
+            compare(pt.value, "On")
+            verify(find(pt, "keyToggle:pageTitle").checked)
+            const before = root.writes.length
+            find(pt, "keyToggle:pageTitle").toggled(true)
+            compare(root.writes.length, before)
+            find(pt, "keyToggle:pageTitle").toggled(false)
+            compare(last(), ({ k: "pageTitle", v: false }))
+
+            // capCentre: true reads as Capitals
+            const ccSpec = E.byId("pageHeader").keys.find(r => r.k === "capCentre")
+            compare(keyRow(ccSpec, ({ capCentre: true })).value, "Capitals")
+        }
+
+        function test_insets_maximized_row() {
+            root.theirs = ({})
+            const spec = E.byId("titleBar").keys.find(r => r.k === "insets" && r.max === true)
+            verify(spec !== undefined)
+            const r = keyRow(spec, ({ insets: { title: { top: 5, bottom: 1 }, maximized: { title: { top: 3, bottom: 3 } } } }))
+            verify(r.edited)
+            r.setInset("top", 2)
+            compare(last().k, "insets")
+            compare(last().v.maximized.title.top, 2)
         }
     }
 }

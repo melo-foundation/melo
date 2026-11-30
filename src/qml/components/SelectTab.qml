@@ -38,6 +38,9 @@ Surface {
     property real textRoom: -1
     // px from its left edge to its words' first ink
     readonly property real inkL: txt.x + Theme.inkLead(txt.text, txt.font.family, txt.font.weight, txt.font.pixelSize)
+    // ...at its natural width, unsqueezed: what a strip's room is measured from, so the fit cannot feed back
+    readonly property real naturalInkL: (implicitWidth - txt.implicitWidth + padL - padR) / 2
+                                        + Theme.inkLead(txt.text, txt.font.family, txt.font.weight, txt.font.pixelSize)
     // and from its right edge to their last
     readonly property real inkR: width - txt.x - txt.width + Theme.inkTrail(txt.text, txt.font.family, txt.font.weight, txt.font.pixelSize)
     // where the drawn words start and end in the tab, the ellipsis included: a separator centres on them

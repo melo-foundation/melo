@@ -21,7 +21,7 @@ Flickable {
     readonly property real cell: Theme.ctl(30)
 
     // a cell taken leaves the search: Ctrl+Z is the theme's again
-    function select(n) { ThemeEdit.glyph = n; if (search.activeFocus) search.focus = false }
+    function select(n) { glyphRows.commitText(); ThemeEdit.glyph = n; if (search.activeFocus) search.focus = false }
     // a cell menu's entries: Built-in only for a glyph of the theme's own
     function menuActs(n) {
         const acts = [{ label: "Import…", act: () => glyphRows.startImport(n) }]

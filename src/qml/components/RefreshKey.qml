@@ -44,8 +44,9 @@ Item {
         readonly property string themeLabel: "Refresh"
         objectName: rk.words ? "" : rk.name
         // a round one, never taller than it is wide
-        width: rk.cell ? rk.width : Math.max(Theme.ctl(28), height); radius: rk.cell ? 0 : Theme.pill(height / 2)
-        height: rk.cell ? rk.height : implicitHeight
+        // a cell's square from cellH, not the key's size: the key's size is read from this one
+        width: rk.cell ? rk.cellH : Math.max(Theme.ctl(28), height); radius: rk.cell ? 0 : Theme.pill(height / 2)
+        height: rk.cell ? rk.cellH : implicitHeight
         borderWidth: rk.cell ? Theme.gridRule : link ? 0 : primary ? (primaryEdge.length > 0 ? 1 : 0) : 1
         label: "↻"; fontSize: 12; round: true
         enabled: rk.on

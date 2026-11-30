@@ -1,0 +1,29 @@
+{
+    "detail": "an edit that changed nothing pushed 1 undo step(s)",
+    "inv": "noop-step",
+    "level": "store",
+    "op": "unassign",
+    "ops": [
+        {
+            "id": "brutalissimo",
+            "op": "wear",
+            "own": true
+        },
+        {
+            "op": "assign",
+            "part": "",
+            "scope": "player",
+            "sel": "button",
+            "slot": 2,
+            "t": 0
+        },
+        {
+            "op": "unassign",
+            "part": "",
+            "scope": "player",
+            "sel": "button",
+            "slot": 1
+        }
+    ],
+    "status": "fixed"
+}

@@ -606,15 +606,7 @@
                         ],
                         "fit": 1,
                         "scale": 1,
-                        "speed": 0,
-                        "tints": [
-                            null,
-                            null,
-                            null,
-                            null,
-                            null,
-                            null
-                        ]
+                        "speed": 0
                     },
                     "source": "gradient",
                     "space": "item"
@@ -635,15 +627,7 @@
                         ],
                         "fit": 1,
                         "scale": 1,
-                        "speed": 0,
-                        "tints": [
-                            null,
-                            null,
-                            null,
-                            null,
-                            null,
-                            null
-                        ]
+                        "speed": 0
                     },
                     "source": "gradient",
                     "space": "item"
@@ -666,15 +650,7 @@
                         ],
                         "fit": 1,
                         "scale": 1,
-                        "speed": 0,
-                        "tints": [
-                            null,
-                            null,
-                            null,
-                            null,
-                            null,
-                            null
-                        ]
+                        "speed": 0
                     },
                     "source": "gradient",
                     "space": "item"
@@ -695,15 +671,7 @@
                         ],
                         "fit": 1,
                         "scale": 1,
-                        "speed": 0,
-                        "tints": [
-                            null,
-                            null,
-                            null,
-                            null,
-                            null,
-                            null
-                        ]
+                        "speed": 0
                     },
                     "source": "gradient",
                     "space": "item"
@@ -726,15 +694,7 @@
                         ],
                         "fit": 1,
                         "scale": 1,
-                        "speed": 0,
-                        "tints": [
-                            null,
-                            null,
-                            null,
-                            null,
-                            null,
-                            null
-                        ]
+                        "speed": 0
                     },
                     "source": "gradient",
                     "space": "item"
@@ -755,15 +715,7 @@
                         ],
                         "fit": 1,
                         "scale": 1,
-                        "speed": 0,
-                        "tints": [
-                            null,
-                            null,
-                            null,
-                            null,
-                            null,
-                            null
-                        ]
+                        "speed": 0
                     },
                     "source": "gradient",
                     "space": "item"
@@ -9679,7 +9631,7 @@
         "cornerStyle": "squared",
         "floatInset": 10,
         "floatOffset": 0,
-        "font": "Liberation Sans",
+        "font": "Liberation Sans, Noto Sans, Red Hat Display",
         "fontWeight": 400,
         "glassContrast": 1,
         "glassSaturation": 1,

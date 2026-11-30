@@ -1,0 +1,22 @@
+{
+    "detail": "an edit that changed nothing pushed 1 undo step(s)",
+    "inv": "noop-step",
+    "level": "store",
+    "op": "pickColour",
+    "ops": [
+        {
+            "id": "modern",
+            "op": "wear",
+            "own": false
+        },
+        {
+            "i": 5,
+            "op": "pickColour"
+        },
+        {
+            "i": 5,
+            "op": "pickColour"
+        }
+    ],
+    "status": "fixed"
+}

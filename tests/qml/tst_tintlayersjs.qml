@@ -82,5 +82,10 @@ TestCase {
         const e = TL.toEntry(back, tint, refAt, colourOf)
         compareJson(e.tint, { id: "ground", l: 0.2485, dc: 0.105, hue: 248.9 })
     }
+    // a fixed-colour layer collapses to its string, matching ColorPicker's currentValue()
+    function test_plainFixedLayerNormalisesToString() {
+        const e = TL.toEntry([{}, { colour: "#0a0a0a" }], tint, refAt, colourOf)
+        compare(e.layers[1], "#0a0a0a")
+    }
     function compareJson(a, b) { compare(JSON.stringify(a), JSON.stringify(b)) }
 }

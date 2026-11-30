@@ -42,7 +42,7 @@ function toEntry(layers, tint, refAt, colourOf) {
             }
             if (ts.some((t) => t)) o.params.tints = ts
         }
-        return o
+        return Object.keys(o).length === 1 && typeof o.colour === "string" ? o.colour : o
     })
     if (!ls.length) return { colour: c, tint: refAt(c) }
     return ls.length === 1 ? ls[0] : { layers: ls }

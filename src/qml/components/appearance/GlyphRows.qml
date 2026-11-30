@@ -21,10 +21,24 @@ Column {
     readonly property var map: gr.settings && gr.settings.glyphs && typeof gr.settings.glyphs === "object" ? gr.settings.glyphs : ({})
     readonly property var own: gr.map[gr.name]
     readonly property bool isImage: gr.own !== undefined && gr.own !== null && typeof gr.own.image === "string"
+    readonly property bool isText: gr.own !== undefined && gr.own !== null && typeof gr.own.text === "string"
     // the importer's word on the last file, by glyph name
     property var errors: ({})
 
     function hasOwn(n) { return gr.map[n] !== undefined }
+    function commitText() {
+        const target = glyphTextBox.boundName
+        if (!target.length) return
+        const prev = gr.map[target]
+        if (prev !== undefined && prev !== null && typeof prev.text === "string" && glyphTextIn.text !== prev.text)
+            gr.setGlyph(target, { text: glyphTextIn.text })
+    }
+    onNameChanged: {
+        if (glyphTextIn.activeFocus && glyphTextBox.boundName !== gr.name) gr.commitText()
+        glyphTextBox.boundName = gr.name
+        glyphTextIn.text = glyphTextBox.curText
+        if (glyphTextIn.activeFocus) glyphTextIn.focus = false
+    }
     function setGlyph(n, entry) {
         const o = JSON.parse(JSON.stringify(gr.map))
         if (entry === undefined) delete o[n]; else o[n] = entry
@@ -57,7 +71,7 @@ Column {
         objectName: "rowGlyph"
         readonly property string themeScope: "editor.glyph"
         label: "Source"
-        value: gr.own !== undefined ? "Own" : "Built-in"
+        value: gr.isText ? "Text" : gr.own !== undefined ? "Own" : "Built-in"
         valueShown: false
         edited: JSON.stringify(gr.own) !== JSON.stringify(gr.theirs && typeof gr.theirs === "object" ? gr.theirs[gr.name] : undefined)
         controlWidth: source.width
@@ -65,17 +79,61 @@ Column {
             id: source
             key: "glyphSource"
             anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
-            options: [{ value: "own", label: "Own" }, { value: "builtin", label: "Built-in" }]
-            value: gr.own !== undefined ? "own" : "builtin"
+            options: [{ value: "own", label: "Picture" }, { value: "text", label: "Text" }, { value: "builtin", label: "Built-in" }]
+            value: gr.isText ? "text" : gr.own !== undefined ? "own" : "builtin"
             onPicked: (v) => {
+                if (glyphTextIn.activeFocus) { gr.commitText(); glyphTextIn.focus = false }
                 if (v === "builtin" && gr.own !== undefined) gr.setGlyph(gr.name, undefined)
-                else if (v === "own" && gr.own === undefined) gr.startImport()
+                else if (v === "text" && !gr.isText) gr.setGlyph(gr.name, { text: "" })
+                else if (v === "own" && (gr.own === undefined || gr.isText)) gr.startImport()
+            }
+        }
+    }
+    ARow {
+        objectName: "rowGlyphText"
+        readonly property string themeScope: "editor.glyphText"
+        visible: gr.isText
+        label: "Characters"
+        value: ""
+        valueShown: false
+        controlWidth: Theme.sp(96)
+        InputField {
+            id: glyphTextBox
+            textInput: glyphTextIn
+            anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
+            width: Theme.sp(96); height: Theme.sp(22)
+            radius: Theme.radii.medium
+            property string boundName: gr.name
+            readonly property string curText: gr.isText ? String(gr.own.text) : ""
+            onCurTextChanged: if (!glyphTextIn.activeFocus) glyphTextIn.text = curText
+            TextInput {
+                id: glyphTextIn
+                objectName: "glyphTextInput"
+                anchors.fill: parent
+                anchors.leftMargin: Theme.sp(6); anchors.rightMargin: Theme.sp(6)
+                verticalAlignment: TextInput.AlignVCenter
+                color: Theme.text
+                selectByMouse: true
+                clip: true
+                font { pixelSize: Theme.fs(11); family: Theme.fontFamily }
+                Component.onCompleted: text = glyphTextBox.curText
+                onAccepted: focus = false
+                onEditingFinished: if (glyphTextBox.boundName === gr.name && gr.isText && text !== glyphTextBox.curText) gr.setGlyph(gr.name, { text: text })
+                Text {
+                    anchors.fill: parent
+                    verticalAlignment: Text.AlignVCenter
+                    visible: !glyphTextIn.text.length && !glyphTextIn.activeFocus
+                    text: "empty (hidden)"
+                    color: Theme.textFaint
+                    font: glyphTextIn.font
+                }
             }
         }
     }
     ARow {
         objectName: "rowGlyphPicture"
         readonly property string themeScope: "editor.glyphPicture"
+        visible: !gr.isText
         label: "Picture"
         value: ""
         valueShown: false

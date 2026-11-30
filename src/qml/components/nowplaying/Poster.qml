@@ -7,6 +7,7 @@ import "../.."
 import "../overlay.js" as Overlay
 import "sleeve.js" as Sleeve
 import "../downloads.js" as Dl
+import "timelinks.js" as TL
 
 // Poster: artwork fills the page, title across the bottom. Drag, scroll and
 // the page picker all drive one `phase`, which morphs the poster into the sleeve
@@ -987,9 +988,17 @@ Item {
                         visible: !s.loading && text.length > 0
                         wrapMode: Text.Wrap
                         lineHeight: 1.45
-                        text: s.np.description
+                        // a timestamp in it seeks the track
+                        textFormat: Text.StyledText
+                        linkColor: Theme.link
+                        text: TL.linkTimes(s.np.description, PlayerState.duration)
+                        onLinkActivated: (link) => { const t = TL.seconds(link); if (t >= 0) Player.seek(t) }
+                        // hoveredLink only notifies once linkHovered has a handler
+                        property bool overLink: false
+                        onLinkHovered: (link) => overLink = link.length > 0
                         ink: "text"
                         font { pixelSize: Theme.fs(12); family: Theme.fontFamily; weight: Theme.weightBase }
+                        HoverHandler { cursorShape: parent.overLink ? Qt.PointingHandCursor : Qt.ArrowCursor }
                     }
                 }
             }
