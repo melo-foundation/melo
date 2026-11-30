@@ -40,6 +40,8 @@ public:
     Q_INVOKABLE void previous();                                // falls back to history
     Q_INVOKABLE void togglePlay();
     Q_INVOKABLE void stop();                                    // offer("stop") then stopBuiltin
+    // where Stop and Previous return to: the playing track's first audible moment
+    Q_INVOKABLE double trackStart() const { return bounds().start; }
     void setVideoReleaseMs(int ms) { videoGraceTimer_.setInterval(ms); }   // tests
     // The answer to PlayerState.failCause: "retry" resolves the same track
     // again past the sidecar's remembered wall, "skip" plays the next,

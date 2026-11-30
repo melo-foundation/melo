@@ -3,13 +3,13 @@ import Qt5Compat.GraphicalEffects
 import ".."
 
 // A strip of chips that drags sideways with momentum, its overflow edges in Theme.overflowEdge.
-// The page places it and gives the chips: `delegate` over `model`, each a SelectTab in
+// The page places it and gives the chips: `chip` over `model`, each a SelectTab in
 // Theme.chips as high as the bar; `row` is the strip they sit in. The masks and the cut
 // rules ride in the content, the rules held to the bar's edges by contentX.
 Flickable {
     id: chipBar
     property alias model: chipRep.model
-    property alias delegate: chipRep.delegate
+    property alias chip: chipRep.delegate
     readonly property alias row: chipRow
     readonly property alias count: chipRep.count
     // the page's grid: its cut is the neighbouring cell's rule

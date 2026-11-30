@@ -295,9 +295,10 @@ bool PreviewBaker::ensureScene() {
     own_->rootContext()->setContextProperty(QStringLiteral("PickBridge"), QVariant());
     own_->rootContext()->setContextProperty(QStringLiteral("sidecar"), QVariant());
     own_->rootContext()->setContextProperty(QStringLiteral("PreviewBaker"), QVariant());
-    // Filtered preview thumbnails decode through ThumbImageProvider, as in the live app.
+    // Filtered preview thumbnails decode through ThumbImageProvider, as in the live app; its
+    // disk cache lives with the tiles, never in the shared temp folder
     own_->addImageProvider(QString::fromLatin1(ThumbImageProvider::kProviderId),
-                           new ThumbImageProvider(QDir::tempPath() + QStringLiteral("/melo-preview-thumbs"), 16LL * 1024 * 1024));
+                           new ThumbImageProvider(store_->dir() + QStringLiteral("/thumbs"), 16LL * 1024 * 1024));
     comp_ = new QQmlComponent(own_, qml_);
     detail_ = new QQmlComponent(own_, qml_.resolved(QUrl(QStringLiteral("StyleDetail.qml"))));
     if (comp_->isError() || detail_->isError()) {

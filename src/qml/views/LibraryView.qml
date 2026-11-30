@@ -598,8 +598,14 @@ HostedView {
                     id: sortFit
                     strip: sortRow
                     on: !view.ruled && (Theme.chipSeparator !== "none" || Theme.chips === "underline" || Theme.chips === "bracket")
-                    // from where the row sits unfitted: sortRow.x follows the fitted first word
-                    room: libLayoutTgl.x - (libHead.onAxis && firstSort ? Theme.textAxis - firstSort.naturalInkL : sortRow.x) - Theme.gap(8)
+                    // from where the row sits unfitted (sortRow.x follows the fitted first word); set once
+                    // its inputs settle: as a binding it re-entered itself while a theme switch relaid the tabs
+                    function measure() {
+                        room = libLayoutTgl.x - (libHead.onAxis && firstSort ? Theme.textAxis - firstSort.naturalInkL : sortRow.x) - Theme.gap(8)
+                    }
+                    readonly property var roomInputs: [libLayoutTgl.x, libHead.onAxis, Theme.textAxis, firstSort ? firstSort.naturalInkL : 0, sortRow.x, Theme.gap(8)]
+                    onRoomInputsChanged: Qt.callLater(measure)
+                    Component.onCompleted: measure()
                     separator: Theme.chipSeparator
                     fontSize: 11
                 }

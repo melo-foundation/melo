@@ -46,6 +46,7 @@ signals:
 class TestPreviewBaker : public QObject {
     Q_OBJECT
     QTemporaryDir dir_;
+    QTemporaryDir tmp_;   // the temp folder the baker sees
     SidecarService* sidecar_ = nullptr;
     SettingsStore* settings_ = nullptr;
     ThemeStore* themes_ = nullptr;
@@ -58,6 +59,8 @@ private slots:
     void initTestCase() {
         QVERIFY(dir_.isValid());
         qputenv("MELO_CONFIG_DIR", dir_.path().toLocal8Bit());
+        QVERIFY(tmp_.isValid());
+        qputenv("TMPDIR", tmp_.path().toLocal8Bit());
         // the fonts melo ships, as main.cpp registers them: a key names the family a theme resolves to
         BundledFonts::loadAtStart({QStringLiteral(MELO_SOURCE_DIR "/assets/fonts")});
         QDir().mkpath(dir_.path() + "/themes");
@@ -605,6 +608,20 @@ private slots:
         QVERIFY2(colouredFiltered < colouredPlain / 3,
                  qPrintable(QStringLiteral("mediaFilter grey did not desaturate preview art: plain=%1 filtered=%2")
                             .arg(colouredPlain).arg(colouredFiltered)));
+        themes_->setActive(QStringLiteral("modern"));
+    }
+
+    // bakes leave nothing in the shared temp folder: it outlives melo and every user shares it
+    void aBakeLeavesNothingInTemp() {
+        themes_->setActive(QStringLiteral("modern"));
+        themes_->setThemeSetting(QStringLiteral("mediaFilter"),
+            QVariantMap{{"layers", QVariantList{QVariantMap{{"source", "grey"}}}},
+                        {"on", QVariantList{"art"}}, {"onv", 2}});
+        const QString id = themes_->saveThemeAs(QStringLiteral("Temp Preview"), {});
+        QVERIFY(!id.isEmpty());
+        if (!baker_->bakeNow(id, 1, 216, 135)) QSKIP("no GL context for preview bake");
+        const QStringList left = QDir(tmp_.path()).entryList({QStringLiteral("melo*")}, QDir::AllEntries | QDir::NoDotAndDotDot);
+        QVERIFY2(left.isEmpty(), qPrintable("left in temp: " + left.join(", ")));
         themes_->setActive(QStringLiteral("modern"));
     }
 };

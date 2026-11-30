@@ -209,7 +209,7 @@ HostedView {
             chipScope: "search.chips"
             trackScope: "search.chipTrack"
             model: view.sources.length > 1 ? [{ id: "all", name: qsTr("All") }].concat(view.sources) : []
-            delegate: SelectTab {
+            chip: SelectTab {
                 id: srcChip
                 required property int index
                 required property var modelData

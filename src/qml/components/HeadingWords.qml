@@ -36,6 +36,11 @@ Item {
     readonly property real cellPad: Theme.ctl(9)
     // its first ink's distance from leftMargin (for textAxis)
     readonly property real inkLead: fitted && fit.item ? (fit.item as TitleWords).inkLead : 0
+    // ...where it does not follow the fitted size (lettered words): what a room may be measured from
+    // read from the theme, not fit.item: the Loader building its words mid-switch re-entered the room
+    readonly property real fixedLead: fitted && Theme.windowHeadingGap >= 0 && text.length > 0
+        ? Math.round(Theme.windowHeadingGap * hw.leadDpr) / hw.leadDpr : 0
+    readonly property real leadDpr: GridUi.dpr > 0 ? GridUi.dpr : 1
 
     InkText {
         id: plain

@@ -39,12 +39,12 @@ alsa linux
 faad linux
 
 # Windows: autoaudiosink's sinks, AAC and H.264 (no faad in GStreamer's Windows build),
-# AV1, DXVA hardware decoding, and muxed HLS video
+# AV1, DXVA hardware decoding, and muxed HLS video (hls itself ships everywhere: plugin sources stream HLS)
 wasapi2 windows
 wasapi windows
 directsound windows
 libav windows
 dav1d windows
 d3d11 windows
-hls windows
+hls all
 mpegtsdemux windows

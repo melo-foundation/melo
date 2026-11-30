@@ -308,7 +308,10 @@ async function handle(req: http.IncomingMessage, res: http.ServerResponse): Prom
       } catch (e) {
         if (closed) { ending = "client closed"; break; }
         pos += received;
-        const reason = chunk.why ?? `error ${String(e).split("\n")[0]}`;
+        // fetch's own message is only "fetch failed": the network reason is in its cause
+        const cause = (e as { cause?: { code?: string; message?: string } })?.cause;
+        const why = cause ? ` (${[cause.code, cause.message].filter(Boolean).join(": ")})` : "";
+        const reason = chunk.why ?? `error ${String(e).split("\n")[0]}${why}`;
         if (retries >= tuning.retries) {
           console.error(`[relay] ${t} gave up at byte ${pos}: ${reason}`);
           ending = chunk.why ? "timeout" : "upstream error";

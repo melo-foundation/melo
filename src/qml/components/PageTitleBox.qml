@@ -34,6 +34,8 @@ Item {
         width: parent.width + 2 * box.out; height: parent.height + (box.grid ? box.rule : 0)
         color: "transparent"; border.width: box.rule; border.color: Theme.roleColour(Theme.scoped("border", box))
     }
+    readonly property real letteredLead: Theme.pageTitleGap >= 0 && box.text.length > 0
+        ? Math.round(Theme.pageTitleGap * (GridUi.dpr > 0 ? GridUi.dpr : 1)) / (GridUi.dpr > 0 ? GridUi.dpr : 1) : 0
     TitleWords {
         id: title
         objectName: "pageTitle"
@@ -41,8 +43,9 @@ Item {
         readonly property string themeScope: "pageTitle"
         x: Theme.textAxis > 0 ? Theme.textAxis - inkLead : Theme.inset("pageHeader", "left") + (box.grid ? box.rule : 0)
         y: caps ? (box.grid ? box.rule : 0) - capTop : (box.grid ? box.rule : 0) + box.air - Math.round((height - box.lineH) / 2)
-        // from the axis, not x: x follows the fitted size's ink lead
-        readonly property real room: Math.max(0, endRow.x - (Theme.textAxis > 0 ? Theme.textAxis : x) - Theme.gap(10) - (countText.visible ? countText.implicitWidth + Theme.gap(10) : 0))
+        // from the axis less a lead the fit cannot move: a sized title's lead follows its fitted size; read
+        // from the theme, not the title, whose inkLead a style switch re-evaluates through its fitted size
+        readonly property real room: Math.max(0, endRow.x - (Theme.textAxis > 0 ? Theme.textAxis - box.letteredLead : x) - Theme.gap(10) - (countText.visible ? countText.implicitWidth + Theme.gap(10) : 0))
         availW: room
         width: Math.min(wordsW, room)
         elide: Text.ElideRight

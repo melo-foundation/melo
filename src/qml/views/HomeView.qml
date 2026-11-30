@@ -718,7 +718,7 @@ HostedView {
             chipScope: "home.chips"
             trackScope: "home.chipTrack"
             model: chipModel
-            delegate: SelectTab {
+            chip: SelectTab {
                 id: chipItem
                 required property int index
                 required property string text
