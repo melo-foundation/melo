@@ -367,7 +367,17 @@ Window {
         function onFrameSwapped() {
             root.firstFrameShown = true
             if (root.placeWhenFramed) Qt.callLater(root.placeWhenFramed)
+            root.repin()
         }
+    }
+    // KWin can keep a window above only once it is mapped: a restored pin is set again at
+    // each window's first frame (at startup it found neither window)
+    function repin() { if (alwaysOnTop) Qt.callLater(() => WindowCtl.setKeepAbove(root.alwaysOnTop)) }
+    property bool miniPinFramed: false
+    Connections {
+        target: miniWin
+        enabled: !root.miniPinFramed
+        function onFrameSwapped() { root.miniPinFramed = true; root.repin() }
     }
     // The layout is saved as it changes, never at quit: closing melo hides its windows.
     property var restorePlan: null
@@ -1455,7 +1465,7 @@ Window {
         w.open = false
         WindowCtl.setInputEnabled(w, false)
         WindowCtl.setWindowOpacities([{ title: "melo", opacity: 1 }, { title: w.title, opacity: 0 }])
-        WindowCtl.holdFrames(w, false)
+        WindowCtl.holdFrames(w, w.paused)   // closed now: it stays silent
         updateMainInput()
         if (WindowCtl.appActive) activateShown()
     }
@@ -5161,6 +5171,8 @@ Window {
     // from; a channel opened from a channel stacks on it
     property int channelReturnView: 0
     function openCreatorView(ref) {
+        // a page asked for from the mini player opens in the full window, as lyrics do
+        if (root.miniPlayer) root.toggleMini()
         const inside = PlayerState.view === 7
         if (!inside) root.channelReturnView = PlayerState.view
         root.ensureView(channelHost).open(ref, inside)

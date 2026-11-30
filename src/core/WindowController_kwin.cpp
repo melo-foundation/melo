@@ -16,7 +16,11 @@
 #include <QDBusPendingReply>
 #include <QJSValue>
 #include <QPointer>
+#include <QRegularExpression>
+#include <QSet>
 #include <QTimer>
+#include <QElapsedTimer>
+#include <cmath>
 #include <algorithm>
 #include <deque>
 #include <map>
@@ -26,6 +30,9 @@
 #include <QUrl>
 #include <QFile>
 #include <QFileInfo>
+#include <QDir>
+#include <cerrno>
+#include <signal.h>
 #include <QClipboard>
 #include <QCursor>
 #include <QMouseEvent>
@@ -83,10 +90,34 @@ QDBusMessage kwinMessage(const QString& path, const QString& iface, const QStrin
     return m;
 }
 
+// Each distinct KWin error once a session: a refused load repeats on every switch.
+bool firstTime(const QString& what) {
+    static QSet<QString> seen;
+    if (seen.contains(what)) return false;
+    seen.insert(what);
+    return true;
+}
+
+// Script files go in one folder per session bus, so a dead melo's are unloaded only
+// from the KWin they were loaded into.
+QString kwinScriptDir() {
+    static QString dir;
+    if (!dir.isEmpty()) return dir;
+    const QDBusMessage m = QDBusMessage::createMethodCall(QStringLiteral("org.freedesktop.DBus"),
+        QStringLiteral("/org/freedesktop/DBus"), QStringLiteral("org.freedesktop.DBus"), QStringLiteral("GetId"));
+    const QDBusReply<QString> r = QDBusConnection::sessionBus().call(m, QDBus::Block, 500);
+    const QString tmp = QStandardPaths::writableLocation(QStandardPaths::TempLocation);
+    if (!r.isValid() || r.value().isEmpty()) return dir = tmp;
+    const QString d = tmp + QStringLiteral("/melo-kwin-") + r.value();
+    if (!QDir().mkpath(d)) return dir = tmp;
+    QFile::setPermissions(d, QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner);
+    return dir = d;
+}
+
 // Replies still to act on, in the order their calls went out.
 struct PendingReply {
     QDBusPendingCallWatcher* watcher = nullptr;
-    std::function<void()> done;
+    std::function<void(const QString& error)> done;
 };
 std::deque<PendingReply*>& pendingReplies() { static std::deque<PendingReply*> q; return q; }
 
@@ -96,21 +127,34 @@ void handleReply(PendingReply* p) {
     if (it == q.end()) return;
     q.erase(it);
     p->watcher->deleteLater();
+    const QString error = p->watcher->isError() ? p->watcher->error().message() : QString();
     const auto done = std::move(p->done);
     delete p;
-    done();
+    done(error);
 }
 
-// Sent now, answered whenever: `done` runs on the reply unless `ctx` is gone.
-void sendKWin(const QDBusMessage& m, QObject* ctx = nullptr, std::function<void()> done = {}) {
+// Sent now, answered whenever: `done` runs on the reply (empty error: it succeeded)
+// unless `ctx` is gone.
+void sendKWinChecked(const QDBusMessage& m, QObject* ctx, std::function<void(const QString& error)> done) {
     const QDBusPendingCall call = QDBusConnection::sessionBus().asyncCall(m, kKWinTimeoutMs);
     if (!done) return;
     auto* p = new PendingReply;
     p->watcher = new QDBusPendingCallWatcher(call, qApp);
     const QPointer<QObject> guard(ctx);
-    p->done = [guard, ctx, done] { if (!ctx || guard) done(); };
+    p->done = [guard, ctx, done](const QString& error) { if (!ctx || guard) done(error); };
     pendingReplies().push_back(p);
     QObject::connect(p->watcher, &QDBusPendingCallWatcher::finished, p->watcher, [p] { handleReply(p); });
+}
+
+void sendKWin(const QDBusMessage& m, QObject* ctx = nullptr, std::function<void()> done = {}) {
+    if (!done) { sendKWinChecked(m, ctx, {}); return; }
+    sendKWinChecked(m, ctx, [done](const QString&) { done(); });
+}
+
+// A run KWin answered with an error (its 3 s timeout, KWin gone): the script did not run.
+void warnRunFailed(const QString& name, const QString& error) {
+    if (error.isEmpty() || !firstTime(QStringLiteral("run ") + error)) return;
+    std::fprintf(stderr, "[kwin] run of script %s failed: %s\n", qPrintable(name), qPrintable(error));
 }
 
 // Before a call that waits: every script sent so far has loaded and run, as when
@@ -134,11 +178,58 @@ std::multiset<int>& retiringIds() { static std::multiset<int> s; return s; }
 constexpr int kLoadAttempts = 8;
 constexpr int kRetireMs = 150;    // KWin deletes an unloaded script on a later turn of its loop
 
+// Numbers other clients' scripts hold (a dead melo's watchers, a probe), from KWin's
+// /Scripting/Script<n> objects: a load given one of them never runs either.
+std::set<int>& foreignIds() { static std::set<int> s; return s; }
+void refreshForeignIdsSoon();
+
 bool idTaken(int id) {
     if (retiringIds().count(id)) return true;
     for (const auto& [name, held] : ownIds()) if (held == id) return true;
+    if (foreignIds().count(id)) { refreshForeignIdsSoon(); return true; }
     return false;
 }
+
+// Introspect's child nodes, less melo's own numbers
+void setForeignIds(const QString& xml) {
+    std::set<int> s;
+    static const QRegularExpression node(QStringLiteral("<node name=\"Script(\\d+)\""));
+    for (auto it = node.globalMatch(xml); it.hasNext();) s.insert(it.next().captured(1).toInt());
+    for (const auto& [name, held] : ownIds()) s.erase(held);
+    for (const int r : retiringIds()) s.erase(r);
+    if (s != foreignIds() && qEnvironmentVariableIsSet("MELO_GEOM_DEBUG")) {
+        QStringList l;
+        for (const int i : s) l << QString::number(i);
+        std::fprintf(stderr, "[kwin] script numbers held by others: %s\n", qPrintable(l.join(QLatin1Char(' '))));
+    }
+    foreignIds() = std::move(s);
+}
+
+QDBusMessage introspectScripting() {
+    return QDBusMessage::createMethodCall(QStringLiteral("org.kde.KWin"), QStringLiteral("/Scripting"),
+                                          QStringLiteral("org.freedesktop.DBus.Introspectable"),
+                                          QStringLiteral("Introspect"));
+}
+
+void refreshForeignIds(std::function<void()> done = {}) {
+    auto* w = new QDBusPendingCallWatcher(QDBusConnection::sessionBus().asyncCall(introspectScripting(), kKWinTimeoutMs), qApp);
+    QObject::connect(w, &QDBusPendingCallWatcher::finished, w, [w, done] {
+        const QDBusPendingReply<QString> r = *w;
+        if (r.isValid()) setForeignIds(r.value());
+        w->deleteLater();
+        if (done) done();
+    });
+}
+
+// A taken number was skipped: the set is asked again within a second, so a number
+// whose script has gone stops costing a load. 1 s: at most one Introspect a second.
+void refreshForeignIdsSoon() {
+    static bool queued = false;
+    if (queued || !qApp) return;
+    queued = true;
+    QTimer::singleShot(1000, qApp, [] { queued = false; refreshForeignIds(); });
+}
+
 
 QString attemptName(const QString& name, int attempt) {
     return attempt == 0 ? name : name + QStringLiteral("-r%1").arg(attempt);
@@ -262,10 +353,34 @@ int loadAndRun(const QString& path, QString& name, QString* error = nullptr) {
     if (id >= 0) {
         ownIds()[as] = id;
         name = as;
-        KWinObject(QStringLiteral("/Scripting/Script%1").arg(id), QStringLiteral("org.kde.kwin.Script")).call("run");
+        const QDBusMessage r = KWinObject(QStringLiteral("/Scripting/Script%1").arg(id),
+                                          QStringLiteral("org.kde.kwin.Script")).call("run");
+        if (r.type() == QDBusMessage::ErrorMessage) warnRunFailed(as, r.errorMessage());
     }
     for (const QString& d : duds) unloadScriptAsync(d);
     return id;
+}
+
+// Scripts of melos that ended without unloading them (killed, crashed) stay loaded in
+// KWin for its whole session and hold script numbers. Their files name them: each
+// file in `dir` of a pid no longer running is unloaded under every name melo tries.
+void unloadDeadMelosScripts(const QString& dir) {
+    static const QRegularExpression file(QStringLiteral("^melo-kwin-(?:[a-z]+-)?a?(\\d+)-\\d+\\.js$"));
+    const QStringList names = QDir(dir).entryList({QStringLiteral("melo-kwin-*.js")}, QDir::Files);
+    int n = 0;
+    for (const QString& f : names) {
+        const auto m = file.match(f);
+        if (!m.hasMatch()) continue;
+        const pid_t pid = pid_t(m.captured(1).toLongLong());
+        if (pid <= 0 || pid == pid_t(QCoreApplication::applicationPid())) continue;
+        if (::kill(pid, 0) == 0 || errno == EPERM) continue;   // running
+        const QString base = QFileInfo(f).completeBaseName();
+        for (int attempt = 0; attempt < kLoadAttempts; ++attempt)
+            sendKWin(kwinUnloadMessage(attemptName(base, attempt)));
+        QFile::remove(dir + QLatin1Char('/') + f);
+        ++n;
+    }
+    if (n) std::fprintf(stderr, "[kwin] unloaded the scripts of %d files left by melos that are gone\n", n);
 }
 
 }  // namespace
@@ -408,6 +523,18 @@ WindowController::WindowController(QObject* parent) : QObject(parent) {
             this, &WindowController::popupResizeStarted);
     connect(geoReceiver_, &GeometryReceiver::popupRoomReported,
             this, &WindowController::popupRoom);
+    connect(geoReceiver_, &GeometryReceiver::opacityReported,
+            this, &WindowController::opacityReport);
+    opacityCheck_ = new QTimer(this);
+    opacityCheck_->setSingleShot(true);
+    connect(opacityCheck_, &QTimer::timeout, this, &WindowController::checkOpacities);
+    if (kwinAvailable_) {
+        unloadDeadMelosScripts(kwinScriptDir());
+        finishAll();
+        // the numbers other scripts hold, before melo's first load; bounded like supportInformation
+        const QDBusReply<QString> r = QDBusConnection::sessionBus().call(introspectScripting(), QDBus::Block, 500);
+        if (r.isValid()) setForeignIds(r.value());
+    }
     // loaded before any window exists, so none reaches the taskbar
     if (kwinAvailable_) watchPopupWindows(true);
 #ifdef MELO_X11
@@ -434,6 +561,7 @@ static QString kwinScriptName(const QString& path) {
 // Callers treat false as "KWin is not here", so a refused load is logged
 // here or it goes unseen. An empty error: KWin answered, with -1.
 static void warnLoadRefused(const QString& name, const QString& error) {
+    if (!firstTime(QStringLiteral("load ") + error)) return;
     std::fprintf(stderr, "[melo] KWin refused to load script '%s' (%s) — window placement and "
                          "the mini/full opacity swap will not run\n",
                  name.toUtf8().constData(),
@@ -666,7 +794,7 @@ void WindowController::showFile(const QString& path) {
 // registry on the name (see kwinScriptName), so reusing one is a silent -1.
 static bool runKwinScript(const QString& body) {
     static int seq = 0;
-    const QString path = QStandardPaths::writableLocation(QStandardPaths::TempLocation)
+    const QString path = kwinScriptDir()
                          + QStringLiteral("/melo-kwin-%1-%2.js")
                                .arg(QCoreApplication::applicationPid()).arg(++seq);
     QFile f(path);
@@ -688,7 +816,7 @@ static bool runKwinScript(const QString& body) {
 static bool runKwinScriptAsync(const QString& body, QObject* ctx = nullptr,
                                std::function<void(bool)> done = {}) {
     static int seq = 0;
-    const QString path = QStandardPaths::writableLocation(QStandardPaths::TempLocation)
+    const QString path = kwinScriptDir()
                          + QStringLiteral("/melo-kwin-a%1-%2.js")
                                .arg(QCoreApplication::applicationPid()).arg(++seq);
     QFile f(path);
@@ -706,9 +834,10 @@ static bool runKwinScriptAsync(const QString& body, QObject* ctx = nullptr,
         }
         // KWin reads the file on a thread and answers run once the script has run: an
         // unload sent before that answer deletes it unrun
-        sendKWin(kwinMessage(QStringLiteral("/Scripting/Script%1").arg(id), QStringLiteral("org.kde.kwin.Script"),
-                             QStringLiteral("run"), {}), nullptr,
-                 [unload, ctx, done, guard = QPointer<QObject>(ctx)] {
+        sendKWinChecked(kwinMessage(QStringLiteral("/Scripting/Script%1").arg(id), QStringLiteral("org.kde.kwin.Script"),
+                                    QStringLiteral("run"), {}), nullptr,
+                        [unload, ctx, done, as, guard = QPointer<QObject>(ctx)](const QString& error) {
+            warnRunFailed(as, error);
             unload();
             if (done && (!ctx || guard)) done(true);
         });
@@ -849,7 +978,7 @@ bool WindowController::watchPopupWindows(bool on, bool hideMain) {
         if (!on) return true;
     }
     static int seq = 0;
-    popupWatchPath_ = QStandardPaths::writableLocation(QStandardPaths::TempLocation)
+    popupWatchPath_ = kwinScriptDir()
                       + QStringLiteral("/melo-kwin-popup-%1-%2.js")
                             .arg(QCoreApplication::applicationPid()).arg(++seq);
     popupWatchName_ = kwinScriptName(popupWatchPath_);
@@ -1206,10 +1335,7 @@ void WindowController::startSystemResize(QQuickWindow* win, int edges, QQuickWin
 // captions, and one melo would otherwise set another's opacity.
 bool WindowController::setWindowOpacities(const QVariantList& windows, bool wait) {
     if (!kwinAvailable_) return false;
-    // caption -> opacity as a JSON object literal (valid JS, and it quotes
-    // arbitrary plugin-supplied titles) — see the U+2028 note below for the
-    // one thing JSON does not do for us.
-    QJsonObject want;
+    QHash<QString, double> want;
     for (const QVariant& v : windows) {
         const QVariantMap m = v.toMap();
         const QString title = m.value(QStringLiteral("title")).toString();
@@ -1224,15 +1350,34 @@ bool WindowController::setWindowOpacities(const QVariantList& windows, bool wait
     }
     recheckShownLater();
     if (want.isEmpty()) return true;   // nothing asked for; KWin is still there
+    return sendOpacities(want, wait, true);
+}
 
-    QString json = QString::fromUtf8(QJsonDocument(want).toJson(QJsonDocument::Compact));
+static qint64 monotonicMs() {
+    static QElapsedTimer clock;
+    if (!clock.isValid()) clock.start();
+    return clock.elapsed();
+}
+
+bool WindowController::sendOpacities(const QHash<QString, double>& want, bool wait, bool fresh) {
+    // caption -> opacity as a JSON object literal (valid JS, and it quotes
+    // arbitrary plugin-supplied titles) — see the U+2028 note below for the
+    // one thing JSON does not do for us.
+    QJsonObject o;
+    for (auto it = want.cbegin(); it != want.cend(); ++it) o.insert(it.key(), it.value());
+    QString json = QString::fromUtf8(QJsonDocument(o).toJson(QJsonDocument::Compact));
     // Qt's JSON writer leaves U+2028/U+2029 raw, and they are JS line
     // terminators, so one plugin window title would drop the whole script.
     json.replace(QChar(0x2028), QLatin1String("\\u2028"));
     json.replace(QChar(0x2029), QLatin1String("\\u2029"));
 
+    // no landing pad, no report: nothing is tracked
+    const bool confirm = !geoService_.isEmpty();
+    const quint64 gen = confirm ? opacityConfirm_.sent(want.keys(), monotonicMs(), fresh) : 0;
     const QString js = QStringLiteral(
         "const want = %1;\n"
+        "const got = {};\n"
+        "for (const c of Object.keys(want)) got[c] = null;\n"
         "for (const w of workspace.windowList()) {\n"
         "  if (w.pid !== %2) continue;\n"
         // hasOwnProperty, not `want[caption] !== undefined`: plain member
@@ -1240,11 +1385,83 @@ bool WindowController::setWindowOpacities(const QVariantList& windows, bool wait
         // or "constructor" would be assigned a function as its opacity.
         "  if (!Object.prototype.hasOwnProperty.call(want, w.caption)) continue;\n"
         "  w.opacity = want[w.caption];\n"
-        "}\n")
-        // One two-argument arg(), never a chain: chained arg rescans substituted
+        "  got[w.caption] = w.opacity;\n"
+        "}\n"
+        "if (%4) callDBus(\"%3\", \"/melo/geometry\", \"com.melo.Geometry\", \"ReportOpacity\",\n"
+        "                 JSON.stringify({ g: %5, o: got }));\n")
+        // One multi-argument arg(), never a chain: chained arg rescans substituted
         // text, so a "%1" in a title would eat the pid and break the script.
-        .arg(json, QString::number(QCoreApplication::applicationPid()));
+        .arg(json, QString::number(QCoreApplication::applicationPid()), geoService_,
+             confirm ? QStringLiteral("true") : QStringLiteral("false"), QString::number(gen));
+    if (confirm && !opacityCheck_->isActive()) armOpacityCheck(opacityConfirm_.nextDueMs(monotonicMs()));
     return wait ? runKwinScript(js) : runKwinScriptAsync(js);
+}
+
+static void logOpacityNotes(const QList<OpacityConfirm::Note>& notes) {
+    for (const auto& n : notes) {
+        const QByteArray c = n.caption.toUtf8();
+        switch (n.kind) {
+        case OpacityConfirm::Mismatch:
+            std::fprintf(stderr, "[kwin] opacity %s wanted %g got %g\n", c.constData(), n.want, n.got); break;
+        case OpacityConfirm::Stale:
+            std::fprintf(stderr, "[kwin] opacity %s wanted %g got %g from an older request\n", c.constData(), n.want, n.got); break;
+        case OpacityConfirm::NoAnswer:
+            std::fprintf(stderr, "[kwin] opacity %s wanted %g got no answer in %d ms (send %d)\n", c.constData(), n.want,
+                         OpacityConfirm::kConfirmMs, n.tries + 1); break;
+        case OpacityConfirm::GaveUp:
+            std::fprintf(stderr, "[kwin] opacity %s wanted %g: no confirmation after %d sends\n", c.constData(), n.want, n.tries); break;
+        case OpacityConfirm::Recovered:
+            std::fprintf(stderr, "[kwin] opacity %s confirmed %g after %d resends\n", c.constData(), n.want, n.tries); break;
+        }
+    }
+    if (!notes.isEmpty()) std::fflush(stderr);
+}
+
+void WindowController::opacityReport(const QString& json) {
+    const QJsonObject r = QJsonDocument::fromJson(json.toUtf8()).object();
+    const quint64 gen = quint64(r.value(QStringLiteral("g")).toDouble());
+    const QJsonObject o = r.value(QStringLiteral("o")).toObject();
+    QHash<QString, double> got;
+    for (auto it = o.constBegin(); it != o.constEnd(); ++it)
+        got.insert(it.key(), it.value().isDouble() ? it.value().toDouble() : std::nan(""));
+    QList<OpacityConfirm::Note> notes;
+    const QStringList again = opacityConfirm_.reported(gen, got, requestedOpacity_, &notes);
+    logOpacityNotes(notes);
+    // it ran, so its number was its own: sent again as it is
+    if (!again.isEmpty()) resendOpacities(again, false);
+}
+
+void WindowController::armOpacityCheck(int ms) {
+    opacityCheckAt_ = monotonicMs() + std::max(0, ms);
+    opacityCheck_->start(std::max(0, ms));
+}
+
+void WindowController::checkOpacities() {
+    // Fired late, the GUI thread was busy and a report may be waiting behind the timer:
+    // one more turn of the event loop first. 50 ms late counts.
+    if (monotonicMs() - opacityCheckAt_ > 50) { armOpacityCheck(0); return; }
+    QList<OpacityConfirm::Note> notes;
+    const QStringList again = opacityConfirm_.due(monotonicMs(), requestedOpacity_, &notes);
+    logOpacityNotes(notes);
+    // no answer: likely a script number another client holds, so the numbers are asked first
+    if (!again.isEmpty()) resendOpacities(again, true);
+    const int next = opacityConfirm_.nextDueMs(monotonicMs());
+    if (next >= 0 && !opacityCheck_->isActive()) armOpacityCheck(next);
+}
+
+void WindowController::resendOpacities(const QStringList& captions, bool refreshNumbers) {
+    const QPointer<WindowController> self(this);
+    const auto send = [self, captions] {
+        if (!self) return;
+        // the latest request's values, read at send time
+        QHash<QString, double> want;
+        for (const QString& c : captions)
+            if (!self->opacityConfirm_.confirmed(c) && self->requestedOpacity_.contains(c))
+                want.insert(c, self->requestedOpacity_.value(c));
+        if (!want.isEmpty()) self->sendOpacities(want, false, false);
+    };
+    if (refreshNumbers) refreshForeignIds(send);
+    else send();
 }
 
 // Move N windows by caption in one script execution; Wayland clients cannot
@@ -1341,7 +1558,7 @@ bool WindowController::setWindowKeepAbove(QQuickWindow* win, bool on) {
 void WindowController::installPinHold() {
     if (pinHoldScriptId_ >= 0) return;
     static int seq = 0;
-    pinHoldScriptPath_ = QStandardPaths::writableLocation(QStandardPaths::TempLocation)
+    pinHoldScriptPath_ = kwinScriptDir()
                          + QStringLiteral("/melo-kwin-pinhold-%1-%2.js")
                                .arg(QCoreApplication::applicationPid()).arg(++seq);
     pinHoldScriptName_ = kwinScriptName(pinHoldScriptPath_);
@@ -1427,7 +1644,7 @@ bool WindowController::setMiniQueueGlue(bool on) {
     if (glueScriptId_ >= 0) return true;   // already glued
 
     static int seq = 0;
-    glueScriptPath_ = QStandardPaths::writableLocation(QStandardPaths::TempLocation)
+    glueScriptPath_ = kwinScriptDir()
                       + QStringLiteral("/melo-kwin-glue-%1-%2.js")
                             .arg(QCoreApplication::applicationPid()).arg(++seq);
     glueScriptName_ = kwinScriptName(glueScriptPath_);
@@ -1590,7 +1807,7 @@ bool WindowController::setPluginWindowGlue(const QVariantList& links) {
     if (body.isEmpty()) return true;
 
     static int seq = 0;
-    pluginGlueScriptPath_ = QStandardPaths::writableLocation(QStandardPaths::TempLocation)
+    pluginGlueScriptPath_ = kwinScriptDir()
                             + QStringLiteral("/melo-kwin-pluginglue-%1-%2.js")
                                   .arg(QCoreApplication::applicationPid()).arg(++seq);
     pluginGlueScriptName_ = kwinScriptName(pluginGlueScriptPath_);
@@ -1627,7 +1844,7 @@ void WindowController::watchMainGeometry() {
     if (geoService_.isEmpty()) return;
 
     static int seq = 0;
-    watchScriptPath_ = QStandardPaths::writableLocation(QStandardPaths::TempLocation)
+    watchScriptPath_ = kwinScriptDir()
                        + QStringLiteral("/melo-kwin-watch-%1-%2.js")
                              .arg(QCoreApplication::applicationPid()).arg(++seq);
     watchScriptName_ = kwinScriptName(watchScriptPath_);
@@ -1842,7 +2059,7 @@ bool WindowController::setPluginWindowsAlwaysUp(const QStringList& captions, boo
     if (body.isEmpty()) return true;    // "hold nothing" is the uninstall above
 
     static int seq = 0;
-    alwaysUpScriptPath_ = QStandardPaths::writableLocation(QStandardPaths::TempLocation)
+    alwaysUpScriptPath_ = kwinScriptDir()
                           + QStringLiteral("/melo-kwin-alwaysup-%1-%2.js")
                                 .arg(QCoreApplication::applicationPid()).arg(++seq);
     alwaysUpScriptName_ = kwinScriptName(alwaysUpScriptPath_);
@@ -1882,7 +2099,7 @@ bool WindowController::watchWindowGeometry(const QStringList& captions) {
     if (geoService_.isEmpty()) return false;
 
     static int seq = 0;
-    winWatchScriptPath_ = QStandardPaths::writableLocation(QStandardPaths::TempLocation)
+    winWatchScriptPath_ = kwinScriptDir()
                           + QStringLiteral("/melo-kwin-watchwin-%1-%2.js")
                                 .arg(QCoreApplication::applicationPid()).arg(++seq);
     winWatchScriptName_ = kwinScriptName(winWatchScriptPath_);

@@ -69,6 +69,10 @@ MeloWindow {
     onCloseRequested: hide()
     // nothing drawn while closed, under the compositor's opacity 0 as well
     Binding { target: dw.contentItem; property: "opacity"; value: dw.open ? 1 : 0 }
+    // Closed, it renders nothing at all once its first frame is in: a sibling committing frames
+    // makes KWin stretch the window being resized (docs/mini-player-windowing.md §3), ~57 fps before
+    readonly property bool paused: mapped && settled && !open && !awaitingFrame
+    onPausedChanged: WindowCtl.holdFrames(dw, paused)
 
     readonly property string key: "window." + kind
     function prefs() {

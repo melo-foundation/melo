@@ -5,6 +5,7 @@
 #include "FileUrl.h"
 #include "FrameHold.h"
 #include "HeapTrim.h"
+#include "OpacityConfirm.h"
 #include "ShadowRoom.h"
 #include "WindowMask.h"
 #include <QEvent>
@@ -29,6 +30,7 @@
 #include <QtGlobal>
 
 class QQuickWindow;
+class QTimer;
 
 // Mini-player support: main and mini are both permanently mapped (mapping
 // triggers WM animations and loses positions on Wayland); "hidden" is fully
@@ -103,6 +105,8 @@ public slots:
         for (const bool b : ok) if (!b) return;
         emit popupWindowReported(p[0], int(v[0]), int(v[1]), int(v[2]), int(v[3]), p[5].toInt() == 1);
     }
+    // What a setWindowOpacities script left: {"g": its generation, "o": {caption: opacity or null}}
+    void ReportOpacity(const QString& json) { emit opacityReported(json); }
     // A detached window's interactive resize began: its caption.
     void ReportPopupStart(const QString& caption) { emit popupResizeStartReported(caption); }
     // MELO_GEOM_DEBUG: a size KWin asked a window for during an interactive resize,
@@ -132,6 +136,7 @@ signals:
     void popupWindowReported(const QString& caption, int x, int y, int w, int h, bool nearBar);
     void popupResizeStartReported(const QString& caption);
     void popupRoomReported(int room);
+    void opacityReported(const QString& json);
 };
 #endif
 
@@ -658,6 +663,15 @@ private:
     QString pluginGlueScriptPath_, pluginGlueScriptName_, pluginGlueBody_;
     void unloadPluginWindowGlue();
     GeometryReceiver* geoReceiver_ = nullptr;
+    // every opacity script reports back; what KWin has not confirmed is sent again
+    OpacityConfirm opacityConfirm_;
+    QTimer* opacityCheck_ = nullptr;
+    qint64 opacityCheckAt_ = 0;   // when opacityCheck_ is due, monotonic ms
+    void armOpacityCheck(int ms);
+    bool sendOpacities(const QHash<QString, double>& want, bool wait, bool fresh);
+    void opacityReport(const QString& json);
+    void checkOpacities();
+    void resendOpacities(const QStringList& captions, bool refreshNumbers);
     // D-Bus destination the generated KWin scripts call back on. Pid-unique and
     // registered by THIS object, so one instance's geometry cannot reach
     // another's settings (see the ctor).
