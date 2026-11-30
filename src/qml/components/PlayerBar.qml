@@ -154,7 +154,10 @@ Rectangle {
     signal visToggle()
     signal lyricsToggle()
     signal dragStarted()
+    signal dragReleased()   // release seen = no compositor grab = no real move
     signal neutralClick()
+    // true when a bare left-click on empty bar space has an action (toggling video overlay)
+    property bool clickActive: false
     property bool visActive: false
     // false: the vis button is not drawn (WindowCtl.canPlaceWindows)
     property bool visAllowed: true
@@ -225,7 +228,7 @@ Rectangle {
         readonly property bool band: Theme.headerGrid && Theme.windowHeadingCaps && !bar.mini
         anchors.horizontalCenter: parent.horizontalCenter
         // banded, its frame's foot is the bar's top rule
-        y: bar.mini ? 4 : band ? -height + Theme.gridRule : -34   // above the bar; inside it when the bar IS the window
+        y: bar.mini ? 4 : band ? -height + Theme.gridRule : -34   // above the bar; inside it when the bar is the window
         width: band ? (bandWords.item ? (bandWords.item as TitleWords).wordsW : 0) + 2 * Theme.ctl(9) + 2 * Theme.gridRule : toastText.implicitWidth + 20
         height: band ? 40 + 2 * Theme.gridRule : 24
         radius: band ? 0 : (Theme.radii.toast < 0 ? height / 2 : Theme.radii.toast)
@@ -259,27 +262,71 @@ Rectangle {
 
     // Bar body = window drag surface; double-click is the catalog gesture
     // playerBar.doubleClick (default occupant: toggleCompact). Sits under the rows, so
-    // only presses on empty bar space reach it. startSystemMove() on a bare press
-    // grabs the pointer and eats the double-click's second click, so the move starts
-    // only after >4px of movement.
+    // only presses on empty bar space reach it. On Wayland when bare clicks have no
+    // action, the move starts on press (skipping a stationary second click for
+    // double-click); otherwise after >4px so bare clicks and double-clicks survive.
     MouseArea {
         id: barBody
         anchors.fill: parent
         // right-click opens the bar menu: the playing track, then the bar
         acceptedButtons: Qt.LeftButton | Qt.RightButton
+        readonly property bool instantMove: Qt.platform.pluginName.startsWith("wayland") && !bar.clickActive
         property point pressPos
         property bool moveStarted: false
         // wall clock to the millisecond, so a press and the move it leads to can
         // be put beside each other and beside anything else in the log
         function stamp() { return new Date().toISOString().substr(11, 12) }
         property double pressedAt: 0
+        property double lastClickAt: 0
+        property point lastClickPos
+        property int lastClickGen: -1
+        property bool dblFired: false
+        function fireDoubleClick() {
+            lastClickAt = 0
+            if (typeof CommandMap === "undefined" || !CommandMap) return
+            // the mini bar has no title bar, so a mini player on the title bar comes back here
+            if (bar.mini && CommandMap.commandForGesture("titleBar.doubleClick") === "toggleCompact")
+                CommandMap.invoke("toggleCompact")
+            else
+                CommandMap.invokeGesture("playerBar.doubleClick")
+        }
+        function beginMove(distPx) {
+            moveStarted = true
+            if (typeof MELO_FOCUS_DEBUG !== "undefined" && MELO_FOCUS_DEBUG)
+                console.warn(stamp() + " [drag] startSystemMove "
+                             + Math.round(Date.now() - pressedAt) + "ms after the press, "
+                             + Math.round(distPx) + "px, window.active="
+                             + (Window.window ? Window.window.active : "?"))
+            if (typeof WindowCtl !== "undefined") WindowCtl.startSystemMove(Window.window, Window.window)
+            else Window.window.startSystemMove()   // compositor takes the grab first
+            bar.dragStarted()
+        }
         onPressed: (m) => {
-            pressPos = Qt.point(m.x, m.y); moveStarted = false
-            pressedAt = Date.now()
+            pressPos = Qt.point(m.x, m.y); moveStarted = false; dblFired = false
+            const now = Date.now()
+            pressedAt = now
             if (typeof MELO_FOCUS_DEBUG !== "undefined" && MELO_FOCUS_DEBUG)
                 console.warn(stamp() + " [drag] press on the bar: window.active="
                              + (Window.window ? Window.window.active : "?")
                              + " appActive=" + (typeof WindowCtl !== "undefined" ? WindowCtl.appActive : "?"))
+            if (m.button === Qt.LeftButton && instantMove) {
+                const gen = typeof WindowCtl !== "undefined" ? WindowCtl.moveGeneration() : 0
+                const dist = Math.max(8, Qt.styleHints.mouseDoubleClickDistance)
+                const dbl = lastClickAt > 0 && gen === lastClickGen
+                    && (now - lastClickAt) <= Qt.styleHints.mouseDoubleClickInterval
+                    && Math.hypot(m.x - lastClickPos.x, m.y - lastClickPos.y) <= dist
+                if (dbl) {
+                    // Wayland's move grab cancels press #1 (wl_pointer.leave), so Qt won't
+                    // emit onDoubleClicked on press #2 — invoke directly here.
+                    dblFired = true
+                    fireDoubleClick()
+                } else {
+                    lastClickAt = now
+                    lastClickPos = Qt.point(m.x, m.y)
+                    lastClickGen = gen
+                    beginMove(0)
+                }
+            }
         }
         onClicked: (m) => {
             // a press that moved the window or fired a double-click is not a click
@@ -293,31 +340,18 @@ Rectangle {
             if (!(pressedButtons & Qt.LeftButton) || dblFired) return
             if (!moveStarted && pressed &&
                 (Math.abs(m.x - pressPos.x) > 4 || Math.abs(m.y - pressPos.y) > 4)) {
-                moveStarted = true
-                // A move is issued against a press, and the compositor decides
-                // whether that press is one it will accept — a press that also
-                // activated the window is often not. Whether it took is only
-                // visible as a move that does not start, so say what was asked.
-                if (typeof MELO_FOCUS_DEBUG !== "undefined" && MELO_FOCUS_DEBUG)
-                    console.warn(stamp() + " [drag] startSystemMove "
-                                 + Math.round(Date.now() - pressedAt) + "ms after the press, "
-                                 + Math.round(Math.abs(m.x - pressPos.x) + Math.abs(m.y - pressPos.y))
-                                 + "px, window.active=" + (Window.window ? Window.window.active : "?"))
-                if (typeof WindowCtl !== "undefined") WindowCtl.startSystemMove(Window.window, Window.window)
-                else Window.window.startSystemMove()   // compositor takes the grab first
-                bar.dragStarted()
+                beginMove(Math.abs(m.x - pressPos.x) + Math.abs(m.y - pressPos.y))
             }
+        }
+        onReleased: {
+            if (moveStarted) bar.dragReleased()
+            moveStarted = false
         }
         onCanceled: moveStarted = false
         onDoubleClicked: (m) => {
             // a left double-click only: a right one is a second menu click
-            if (m.button !== Qt.LeftButton) return
-            if (typeof CommandMap === "undefined" || !CommandMap) return
-            // the mini bar has no title bar, so a mini player on the title bar comes back here
-            if (bar.mini && CommandMap.commandForGesture("titleBar.doubleClick") === "toggleCompact")
-                CommandMap.invoke("toggleCompact")
-            else
-                CommandMap.invokeGesture("playerBar.doubleClick")
+            if (m.button !== Qt.LeftButton || moveStarted || dblFired) return
+            fireDoubleClick()
         }
         // wheel passes through every child (none accept it) and lands here
         onWheel: (w) => bar.wheelVolume(w.angleDelta.y)

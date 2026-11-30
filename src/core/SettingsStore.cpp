@@ -147,7 +147,7 @@ void SettingsStore::patch(const QJsonObject& p, const QStringList& holdUi, const
             if (self->pendingSeq_.value(k) == n) { self->pendingUi_.remove(k); self->pendingSeq_.remove(k); }
         self->refresh();
     };
-    // Send BEFORE emit changed(): listeners (e.g. ThemeStore) can re-enter
+    // Send before emit changed(): listeners (e.g. ThemeStore) can re-enter
     // uiSet/uiApply during changed(); sending first keeps RPC order in strict
     // lockstep with local mutation order and writeSeq_.
     // The sidecar merges ui per key, so a key left out of the patch stays:

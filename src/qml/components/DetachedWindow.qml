@@ -184,11 +184,13 @@ MeloWindow {
     function hide() {
         if (!open) return
         const wasFocused = active || (typeof WindowCtl !== "undefined" && WindowCtl.appActive)
-        open = false
         revealHold.stop()
         revealHeld = false
+        // Mark click-through and hide on KWin before open=false tears down the content
+        // (and asynchronously so closing never stalls a simultaneous drag).
+        if (mapped) reveal(false, false)
+        open = false
         if (mapped) {
-            reveal(false)
             if (wasFocused) closed()
         } else {
             visible = false
@@ -247,8 +249,16 @@ MeloWindow {
         anchors.fill: parent
         z: -1
         enabled: dw.kind !== "queue"
+        readonly property bool instantMove: dw.kind === "video" && Qt.platform.pluginName.startsWith("wayland")
+        MouseArea {
+            anchors.fill: parent
+            enabled: parent.instantMove
+            acceptedButtons: Qt.LeftButton
+            onPressed: (m) => dw.startMove((m.modifiers & Qt.ControlModifier) !== 0)
+        }
         DragHandler {
             target: null
+            enabled: !parent.instantMove
             dragThreshold: 4
             acceptedModifiers: Qt.NoModifier
             onActiveChanged: if (active) dw.startMove(false)

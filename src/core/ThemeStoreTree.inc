@@ -498,7 +498,6 @@ QVariantList ThemeStore::ownInside(const QString& selector, const QString& scope
     };
     // everywhere: every scoped entry of the kind in the theme plus overrides
     if (scope.isEmpty()) {
-        // check every scope that appears in any key
         QSet<QString> scopes;
         for (auto it = theme.constBegin(); it != theme.constEnd(); ++it) {
             const ThemeFormat::Selector p = ThemeFormat::parseSelector(it.key());

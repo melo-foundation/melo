@@ -72,6 +72,7 @@ Item {
         id: ma
         anchors.fill: parent
         hoverEnabled: true
+        onPressed: (m) => { if (!root.on) m.accepted = false }
         onClicked: root.press()
     }
 }

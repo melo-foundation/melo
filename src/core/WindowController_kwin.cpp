@@ -382,9 +382,18 @@ WindowController::WindowController(QObject* parent) : QObject(parent) {
         QStringLiteral("/melo/geometry"), geoReceiver_,
         QDBusConnection::ExportAllSlots);
     connect(geoReceiver_, &GeometryReceiver::reported,
-            this, &WindowController::mainGeometry);
+            this, [this](int x, int y, int w, int h, bool cursorInside) {
+        if (resizeUnlockedWin_) {
+            QWindow* rw = resizeUnlockedWin_.data();
+            resizeUnlockedWin_ = nullptr;
+            if (noEdgeTilingWins_.contains(rw)) applySizeLock(rw, true);
+        }
+        emit mainGeometry(x, y, w, h, cursorInside);
+    });
     connect(geoReceiver_, &GeometryReceiver::miniReported,
             this, &WindowController::miniPosition);
+    connect(geoReceiver_, &GeometryReceiver::userMoved,
+            this, [this] { ++moveGeneration_; });
     connect(geoReceiver_, &GeometryReceiver::resizeStarted,
             this, &WindowController::interactiveStarted);
     connect(geoReceiver_, &GeometryReceiver::moveStarted,
@@ -972,22 +981,184 @@ void WindowController::keepBufferInStep(QQuickWindow* win) {
     }, Qt::DirectConnection);
 }
 
-void WindowController::recordWaylandPress(QWindow* win) {
+void WindowController::recordWaylandPress(QWindow* win, const QMouseEvent* ev) {
 #ifdef MELO_NATIVE_BLUR
-    if (!isWayland_ || !win) return;
-    auto* ni = QGuiApplication::platformNativeInterface();
-    if (!ni) return;
-    const auto serial = quint32(quintptr(ni->nativeResourceForIntegration("serial")));
+    if (!isWayland_ || !win || !ev) return;
+    quint32 serial = 0;
+#if QT_CONFIG(wayland)
+    if (auto* wlApp = qGuiApp->nativeInterface<QNativeInterface::QWaylandApplication>())
+        serial = wlApp->lastInputSerial();
+#endif
+    if (!serial) {
+        if (auto* ni = QGuiApplication::platformNativeInterface())
+            serial = quint32(quintptr(ni->nativeResourceForIntegration("serial")));
+    }
     if (!serial) return;
     lastPressWin_ = win;
+    lastPressDevice_ = const_cast<QPointingDevice*>(ev->pointingDevice());
+    lastPressLocal_ = ev->position();
+    lastPressGlobal_ = ev->globalPosition();
+    lastPressPosValid_ = true;
     lastPressSerial_ = serial;
 #else
-    Q_UNUSED(win)
+    Q_UNUSED(win) Q_UNUSED(ev)
+#endif
+}
+
+bool WindowController::waylandStartMoveOrResize(QWindow* win, QWindow* from, Qt::Edges edges) {
+#ifdef MELO_NATIVE_BLUR
+    if (!isWayland_ || !win) return false;
+    auto* ni = QGuiApplication::platformNativeInterface();
+    if (!ni) return false;
+    auto* top = static_cast<xdg_toplevel*>(ni->nativeResourceForWindow("xdg_toplevel", win));
+    wl_seat* seat = nullptr;
+    wl_display* display = nullptr;
+    quint32 livePressSerial = 0;
+#if QT_CONFIG(wayland)
+    if (auto* wlApp = qGuiApp->nativeInterface<QNativeInterface::QWaylandApplication>()) {
+        seat = wlApp->lastInputSeat() ? wlApp->lastInputSeat() : wlApp->seat();
+        display = wlApp->display();
+        livePressSerial = wlApp->lastInputSerial();
+    }
+#endif
+    if (!seat) seat = static_cast<wl_seat*>(ni->nativeResourceForIntegration("wl_seat"));
+    if (!display) display = static_cast<wl_display*>(ni->nativeResourceForIntegration("wl_display"));
+    if (!top || !seat) return false;
+
+    QWindow* src = from ? from : win;
+    const bool fromCapturedPress = (lastPressSerial_ && lastPressWin_ == src);
+    const quint32 serial = fromCapturedPress
+        ? lastPressSerial_
+        : (livePressSerial ? livePressSerial
+                           : quint32(quintptr(ni->nativeResourceForIntegration("serial"))));
+    const QPointingDevice* device = fromCapturedPress ? lastPressDevice_.data() : nullptr;
+    const bool havePos = fromCapturedPress && lastPressPosValid_;
+    const QPointF localPos = lastPressLocal_;
+    const QPointF globalPos = lastPressGlobal_;
+    clearWaylandPress();
+    if (!serial) return false;
+
+    // Touch / non-mouse drags have no pointer button to release; delegate to Qt
+    // so QWaylandInputDevice::Touch::releasePoints() clears the touch grab.
+    if (QGuiApplication::mouseButtons() == Qt::NoButton && !device && src == win) {
+        if (edges) win->startSystemResize(edges);
+        else win->startSystemMove();
+        if (display) wl_display_flush(display);
+        return true;
+    }
+
+    // Use the press-only serial (QWaylandXdgSurface::move/resize passes seat->serial(),
+    // which key releases and enter events overwrite) and flush immediately.
+    if (edges) {
+        uint32_t xdgEdges = 0;
+        if (edges & Qt::TopEdge) xdgEdges |= XDG_TOPLEVEL_RESIZE_EDGE_TOP;
+        if (edges & Qt::BottomEdge) xdgEdges |= XDG_TOPLEVEL_RESIZE_EDGE_BOTTOM;
+        if (edges & Qt::LeftEdge) xdgEdges |= XDG_TOPLEVEL_RESIZE_EDGE_LEFT;
+        if (edges & Qt::RightEdge) xdgEdges |= XDG_TOPLEVEL_RESIZE_EDGE_RIGHT;
+        xdg_toplevel_resize(top, seat, serial, xdgEdges);
+    } else {
+        xdg_toplevel_move(top, seat, serial);
+    }
+    if (display) wl_display_flush(display);
+
+    // Release Qt's pointer grab targeting `src` directly. QtWayland's own
+    // Pointer::releaseButtons() passes window=nullptr, which processMouseEvent()
+    // resolves via topLevelAt(globalPos): whenever the cursor leaves the window's
+    // (0, 0, w, h) rect before the move starts (e.g. dragging up off a title bar
+    // or mini bar), topLevelAt() returns nullptr and returns early without
+    // clearing the exclusive grabber, leaving MouseArea/DragHandler permanently stuck.
+    const QPointF g = havePos ? globalPos : QPointF(QCursor::pos());
+    const QPointF l = havePos ? localPos : src->mapFromGlobal(g);
+    const QPointingDevice* dev = device ? device : QPointingDevice::primaryPointingDevice();
+    QWindowSystemInterface::handleMouseEvent(
+        src, dev, l, g, Qt::NoButton, Qt::NoButton,
+        QEvent::MouseButtonRelease, QGuiApplication::keyboardModifiers());
+    return true;
+#else
+    Q_UNUSED(win) Q_UNUSED(from) Q_UNUSED(edges)
+    return false;
+#endif
+}
+
+void WindowController::setNoEdgeTiling(QQuickWindow* win, bool on) {
+    if (!win) return;
+    if (on) {
+        const bool added = !noEdgeTilingWins_.contains(win);
+        noEdgeTilingWins_.insert(win);
+        if (added) {
+            connect(win, &QObject::destroyed, this, [this, win] {
+                noEdgeTilingWins_.remove(win);
+                pendingSizeLocks_.remove(win);
+            });
+        }
+        if (win != resizeUnlockedWin_) {
+            applySizeLock(win, true);
+            scheduleSizeLock(win);
+        }
+    } else {
+        noEdgeTilingWins_.remove(win);
+        pendingSizeLocks_.remove(win);
+        if (resizeUnlockedWin_ == win) resizeUnlockedWin_ = nullptr;
+        applySizeLock(win, false);
+    }
+}
+
+void WindowController::scheduleSizeLock(QWindow* win) {
+    if (!win || pendingSizeLocks_.contains(win)) return;
+    pendingSizeLocks_.insert(win);
+    const QPointer<QWindow> guard(win);
+    QMetaObject::invokeMethod(this, [this, guard] {
+        if (!guard) return;
+        pendingSizeLocks_.remove(guard.data());
+        if (noEdgeTilingWins_.contains(guard.data()) && guard.data() != resizeUnlockedWin_)
+            applySizeLock(guard.data(), true);
+    }, Qt::QueuedConnection);
+}
+
+void WindowController::applySizeLock(QWindow* win, bool locked) {
+    if (!win || !win->handle()) return;
+#ifdef MELO_X11
+    if (isX11_) {
+        x11SetFixedSizeHint(win, locked);
+        return;
+    }
+#endif
+#ifdef MELO_NATIVE_BLUR
+    if (isWayland_) {
+        auto* ni = QGuiApplication::platformNativeInterface();
+        if (!ni) return;
+        auto* top = static_cast<xdg_toplevel*>(ni->nativeResourceForWindow("xdg_toplevel", win));
+        auto* surf = static_cast<wl_surface*>(ni->nativeResourceForWindow("surface", win));
+        auto* display = static_cast<wl_display*>(ni->nativeResourceForIntegration("wl_display"));
+        if (!top || !surf) return;
+        if (locked) {
+            const int w = qMax(1, win->width());
+            const int h = qMax(1, win->height());
+            xdg_toplevel_set_min_size(top, w, h);
+            xdg_toplevel_set_max_size(top, w, h);
+        } else {
+            constexpr int kUnbounded = 16777215;   // QWINDOWSIZE_MAX
+            const QSize mn = win->minimumSize();
+            const QSize mx = win->maximumSize();
+            xdg_toplevel_set_min_size(top, qMax(0, mn.width()), qMax(0, mn.height()));
+            xdg_toplevel_set_max_size(top,
+                mx.width() >= kUnbounded ? 0 : qMax(0, mx.width()),
+                mx.height() >= kUnbounded ? 0 : qMax(0, mx.height()));
+        }
+        wl_surface_commit(surf);
+        if (display) wl_display_flush(display);
+    }
+#else
+    Q_UNUSED(locked)
 #endif
 }
 
 void WindowController::startSystemMove(QQuickWindow* win, QQuickWindow* from) {
     if (!win) return;
+    if (noEdgeTilingWins_.contains(win)) {
+        if (resizeUnlockedWin_ == win) resizeUnlockedWin_ = nullptr;
+        applySizeLock(win, true);
+    }
 #ifdef MELO_X11
     if (isX11_ && x11StartSystemResize(win, Qt::Edges())) {
         if (from) {
@@ -998,53 +1169,16 @@ void WindowController::startSystemMove(QQuickWindow* win, QQuickWindow* from) {
         return;
     }
 #endif
-#ifdef MELO_NATIVE_BLUR
-    // Activation between press and a drag threshold overwrites Qt's seat serial
-    // with keyboard.enter; send the press's own serial and flush at once so KWin
-    // starts the move before the pointer moves further ahead.
-    if (isWayland_) {
-        if (auto* ni = QGuiApplication::platformNativeInterface()) {
-            auto* top = static_cast<xdg_toplevel*>(ni->nativeResourceForWindow("xdg_toplevel", win));
-            auto* seat = static_cast<wl_seat*>(ni->nativeResourceForIntegration("wl_seat"));
-            auto* display = static_cast<wl_display*>(ni->nativeResourceForIntegration("wl_display"));
-            if (top && seat) {
-                const QWindow* src = from ? from : win;
-                const quint32 currentSerial = quint32(quintptr(ni->nativeResourceForIntegration("serial")));
-                const quint32 serial = (lastPressSerial_ && lastPressWin_ == src)
-                    ? lastPressSerial_
-                    : currentSerial;
-                clearWaylandPress();
-                // Same window and Qt still holds the press serial: let Qt run its own
-                // move (which calls handleEndDrag() to drop pointer/touch grabs), then flush.
-                if (src == win && serial && serial == currentSerial) {
-                    win->startSystemMove();
-                    if (display) wl_display_flush(display);
-                    return;
-                }
-                if (serial) {
-                    xdg_toplevel_move(top, seat, serial);
-                    if (display) wl_display_flush(display);
-                    // Raw xdg_toplevel_move bypasses QWaylandInputDevice::handleEndDrag():
-                    // release the press in Qt as Pointer::releaseButtons() does, or the
-                    // drag area keeps its grab and the next drag on this window is dead.
-                    const QPointF g = QCursor::pos();
-                    const QPointF l = src ? src->mapFromGlobal(g) : QPointF();
-                    QWindowSystemInterface::handleMouseEvent(
-                        nullptr, l, g, Qt::NoButton, Qt::NoButton,
-                        QEvent::MouseButtonRelease, QGuiApplication::keyboardModifiers());
-                    return;
-                }
-            }
-        }
-    }
-#else
-    Q_UNUSED(from)
-#endif
+    if (waylandStartMoveOrResize(win, from, Qt::Edges())) return;
     win->startSystemMove();
 }
 
 void WindowController::startSystemResize(QQuickWindow* win, int edges, QQuickWindow* from) {
     if (!win) return;
+    if (edges && noEdgeTilingWins_.contains(win)) {
+        resizeUnlockedWin_ = win;
+        applySizeLock(win, false);
+    }
 #ifdef MELO_X11
     if (isX11_ && x11StartSystemResize(win, Qt::Edges(edges))) {
         if (from) {
@@ -1055,9 +1189,8 @@ void WindowController::startSystemResize(QQuickWindow* win, int edges, QQuickWin
         }
         return;
     }
-#else
-    Q_UNUSED(from)
 #endif
+    if (waylandStartMoveOrResize(win, from, Qt::Edges(edges))) return;
     win->startSystemResize(Qt::Edges(edges));
 }
 
@@ -1258,7 +1391,12 @@ bool WindowController::showWindowMenu(QQuickWindow* win, int x, int y) {
     auto* seat = static_cast<wl_seat*>(ni->nativeResourceForIntegration("wl_seat"));
     auto* display = static_cast<wl_display*>(ni->nativeResourceForIntegration("wl_display"));
     if (!top || !seat) return false;
-    const auto serial = uint32_t(quintptr(ni->nativeResourceForIntegration("serial")));
+    uint32_t serial = 0;
+#if QT_CONFIG(wayland)
+    if (auto* wlApp = qGuiApp->nativeInterface<QNativeInterface::QWaylandApplication>())
+        serial = wlApp->lastInputSerial();
+#endif
+    if (!serial) serial = uint32_t(quintptr(ni->nativeResourceForIntegration("serial")));
     xdg_toplevel_show_window_menu(top, seat, serial, x, y);
     if (display) wl_display_flush(display);
     return true;
@@ -1507,13 +1645,25 @@ void WindowController::watchMainGeometry() {
         "           q(g.x) + \",\" + q(g.y) + \",\" + q(g.width) + \",\" + q(g.height) + \",\" + inside\n"
         "           + (mini ? \",\" + q(mini.frameGeometry.x) + \",\" + q(mini.frameGeometry.y) : \"\"));\n"
         "};\n"
+        "let dragOrigin = null;\n"
         "const started = (w) => {\n"
         // Which one it is: KWin sets `resize` on the window for the length
         // of an interactive resize and leaves it false for a move, which
         // setMiniQueueGlue's script relies on too.
+        "  const g = w ? w.frameGeometry : null;\n"
+        "  dragOrigin = (w && !w.resize && g) ? { w: w, x: g.x, y: g.y } : null;\n"
         "  callDBus(\"%2\", \"/melo/geometry\",\n"
         "           \"com.melo.Geometry\", \"Report\",\n"
         "           (w && w.resize) ? \"start\" : \"startMove\");\n"
+        "};\n"
+        "const finished = (w) => {\n"
+        "  if (dragOrigin && dragOrigin.w === w) {\n"
+        "    const g = w.frameGeometry;\n"
+        "    if (Math.abs(g.x - dragOrigin.x) >= 6 || Math.abs(g.y - dragOrigin.y) >= 6)\n"
+        "      callDBus(\"%2\", \"/melo/geometry\", \"com.melo.Geometry\", \"Report\", \"moved\");\n"
+        "    dragOrigin = null;\n"
+        "  }\n"
+        "  report();\n"
         "};\n"
         "const arm = (w) => {\n"
         "  if (w.pid !== %1) return;\n"
@@ -1521,7 +1671,7 @@ void WindowController::watchMainGeometry() {
         // mini-bar drags end the same way (drag-hold release in QML)
         "  else if (w.caption === \"melo-mini\") mini = w;\n"
         "  else return;\n"
-        "  w.interactiveMoveResizeFinished.connect(report);\n"
+        "  w.interactiveMoveResizeFinished.connect(() => finished(w));\n"
         "  if (%4) w.interactiveMoveResizeStepped.connect((g) => callDBus(\"%2\", \"/melo/geometry\", \"com.melo.Geometry\", \"ReportStep\",\n"
         "    [w.caption, Math.round(g.width / k), Math.round(g.height / k), Date.now()].join(\",\")));\n"
         "  if (%4) w.frameGeometryChanged.connect(() => { if (!w.resize) return; const p = w.frameGeometry;\n"

@@ -1616,6 +1616,45 @@ Item {
                 Theme.invalidateRoles()
             }
         }
+        // an inactive scrub bar (no track) passes presses through to the bar drag area,
+        // and a tall track's hit box never spills above its cell into the row above
+        function test_scrub_hit_box_and_inactive_pass_through() {
+            const savedDur = PlayerState.duration
+            const host = Qt.createQmlObject('import QtQuick; Item { width: 240; height: 60; property int barPresses: 0; MouseArea { anchors.fill: parent; onPressed: parent.barPresses++ } }', scene)
+            const scrub = scrubC.createObject(host, {
+                x: 20, y: 36, width: 200, height: 16,
+                host: { doc: { track: 14, hover: 14, bubble: false }, scaled: (v) => v, layout: host, bar: null }
+            })
+            try {
+                wait(20)
+                const area = named(scrub, "scrubArea")
+                verify(area !== null)
+                const topInHost = area.mapToItem(host, 0, 0).y
+                const botInHost = area.mapToItem(host, 0, area.height).y
+                verify(topInHost >= scrub.y - 0.5, "scrubArea spilled above cell: " + topInHost + " < " + scrub.y)
+                verify(botInHost <= scrub.y + scrub.height + 0.5, "scrubArea spilled below cell: " + botInHost)
+
+                // No track: pressing on the scrub bar itself falls through to the bar drag surface
+                PlayerState.duration = 0
+                mousePress(host, 100, 44, Qt.LeftButton)
+                mouseRelease(host, 100, 44, Qt.LeftButton)
+                compare(host.barPresses, 1)
+
+                // Track loaded: pressing 4 px above the cell still reaches the bar, pressing on it scrubs
+                PlayerState.duration = 180
+                mousePress(host, 100, 32, Qt.LeftButton)
+                mouseRelease(host, 100, 32, Qt.LeftButton)
+                compare(host.barPresses, 2)
+
+                mousePress(host, 100, 44, Qt.LeftButton)
+                mouseRelease(host, 100, 44, Qt.LeftButton)
+                compare(host.barPresses, 2)
+            } finally {
+                PlayerState.duration = savedDur
+                scrub.destroy()
+                host.destroy()
+            }
+        }
     }
     Component { id: flexC; BarLayout { height: 40 } }
     QtObject { id: libStub; signal countsChanged(); function isInLibrary(id) { return false } function isDownloaded(id) { return false } }

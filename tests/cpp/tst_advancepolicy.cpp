@@ -13,6 +13,7 @@
 #include "PlaybackCoordinator.h"
 #include "PlayerState.h"
 #include "QueueModel.h"
+#include "SidecarProcess.h"
 #include "SettingsStore.h"
 #include "SidecarService.h"
 #include "SuggestionsModel.h"
@@ -405,6 +406,23 @@ private slots:
         coord_->addToQueue(one);
         QVERIFY(state_.showPanel());
         QCOMPARE(state_.panelMode(), PlayerState::Queue);
+    }
+
+    // Starting radio switches the panel tab to Queue without popping open a closed panel.
+    void startRadioDoesNotRaiseClosedPanel() {
+        auto* proc = sidecar_.findChild<SidecarProcess*>();
+        QVERIFY(proc != nullptr);
+        state_.setShowPanel(false);
+        state_.setPanelMode(PlayerState::Suggestions);
+        const int id = sidecar_.requestsInFlight() + 1;
+        coord_->startRadio(QStringLiteral("seed1"));
+        const QByteArray reply = QStringLiteral(
+            "{\"jsonrpc\":\"2.0\",\"id\":%1,\"result\":{\"ok\":true,\"startIndex\":0,"
+            "\"tracks\":[{\"id\":\"seed1\",\"title\":\"Seed\"}]}}").arg(id).toUtf8();
+        emit proc->lineReceived(reply);
+        QVERIFY(!state_.showPanel());
+        QCOMPARE(state_.panelMode(), PlayerState::Queue);
+        QCOMPARE(queue_.count(), 1);
     }
 
     // Reordering renumbers the rows, so the playing row has to be tracked

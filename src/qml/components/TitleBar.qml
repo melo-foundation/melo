@@ -83,24 +83,25 @@ Rectangle {
     MouseArea {   // drag anywhere not on a button
         id: dragArea
         anchors.fill: parent
-        // The move starts on movement, not on press: startSystemMove() hands the
-        // pointer to KWin, which reads a press-and-hold on a title bar as its own, so
-        // the second click of a double-click would maximise the window.
+        // Wayland: start the move on press so the compositor grabs before the
+        // cursor can run ahead of the window; a stationary second press within
+        // the double-click window skips the move so onDoubleClicked fires.
+        // X11/Windows: wait for 4px so a modal move loop never eats double-click.
+        readonly property bool instantMove: Qt.platform.pluginName.startsWith("wayland")
         property point origin
         property bool moving: false
         property double pressedAt: 0
+        property double lastClickAt: 0
+        property point lastClickPos
+        property int lastClickGen: -1
+        property bool dblFired: false
         function stamp() { return new Date().toISOString().substr(11, 12) }
-        onPressed: (m) => {
-            dragArea.origin = Qt.point(m.x, m.y); dragArea.moving = false
-            dragArea.pressedAt = Date.now()
-            if (typeof MELO_FOCUS_DEBUG !== "undefined" && MELO_FOCUS_DEBUG)
-                console.warn(stamp() + " [drag] press on the title bar: window.active="
-                             + (titleBar.win ? titleBar.win.active : "?"))
+        function fireDoubleClick() {
+            dragArea.lastClickAt = 0
+            if (typeof CommandMap !== "undefined" && CommandMap)
+                CommandMap.invokeGesture("titleBar.doubleClick")
         }
-        onPositionChanged: (m) => {
-            if (dragArea.moving || dragArea.dblFired || !pressed) return
-            if (Math.abs(m.x - dragArea.origin.x) < 4
-                && Math.abs(m.y - dragArea.origin.y) < 4) return
+        function beginMove() {
             dragArea.moving = true
             if (typeof MELO_FOCUS_DEBUG !== "undefined" && MELO_FOCUS_DEBUG)
                 console.warn(dragArea.stamp() + " [drag] startSystemMove "
@@ -110,14 +111,44 @@ Rectangle {
             else if (titleBar.win) titleBar.win.startSystemMove()   // compositor takes the grab first
             titleBar.dragStarted()
         }
+        onPressed: (m) => {
+            dragArea.origin = Qt.point(m.x, m.y); dragArea.moving = false; dragArea.dblFired = false
+            const now = Date.now()
+            dragArea.pressedAt = now
+            if (typeof MELO_FOCUS_DEBUG !== "undefined" && MELO_FOCUS_DEBUG)
+                console.warn(stamp() + " [drag] press on the title bar: window.active="
+                             + (titleBar.win ? titleBar.win.active : "?"))
+            if (dragArea.instantMove) {
+                const gen = typeof WindowCtl !== "undefined" ? WindowCtl.moveGeneration() : 0
+                const dist = Math.max(8, Qt.styleHints.mouseDoubleClickDistance)
+                const dbl = dragArea.lastClickAt > 0 && gen === dragArea.lastClickGen
+                    && (now - dragArea.lastClickAt) <= Qt.styleHints.mouseDoubleClickInterval
+                    && Math.hypot(m.x - dragArea.lastClickPos.x, m.y - dragArea.lastClickPos.y) <= dist
+                if (dbl) {
+                    dragArea.dblFired = true
+                    dragArea.fireDoubleClick()
+                } else {
+                    dragArea.lastClickAt = now
+                    dragArea.lastClickPos = Qt.point(m.x, m.y)
+                    dragArea.lastClickGen = gen
+                    dragArea.beginMove()
+                }
+            }
+        }
+        onPositionChanged: (m) => {
+            if (dragArea.moving || dragArea.dblFired || !pressed) return
+            if (Math.abs(m.x - dragArea.origin.x) < 4
+                && Math.abs(m.y - dragArea.origin.y) < 4) return
+            dragArea.beginMove()
+        }
         onReleased: {
             if (dragArea.moving) titleBar.dragReleased()
             dragArea.moving = false
         }
         onCanceled: dragArea.moving = false
         onDoubleClicked: {
-            if (typeof CommandMap !== "undefined" && CommandMap)
-                CommandMap.invokeGesture("titleBar.doubleClick")
+            if (dragArea.moving || dragArea.dblFired) return
+            dragArea.fireDoubleClick()
         }
     }
 

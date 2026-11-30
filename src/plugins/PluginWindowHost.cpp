@@ -1386,7 +1386,8 @@ void PluginWindowHost::startPluginWindowDrag(const QString& id) {
     it->placedByUs = false;
     it->sizeAtGrab = it->size;
     qCDebug(loggerWindows) << "GRAB" << id << "at" << posOf(*it) << "size" << it->sizeAtGrab;
-    it->win->startSystemMove();
+    if (wc_) wc_->startSystemMove(it->win, it->win);
+    else it->win->startSystemMove();
 }
 
 // The user's hand on the resize grip, handed to the compositor. See
@@ -1398,5 +1399,6 @@ void PluginWindowHost::startPluginWindowResize(const QString& id) {
     auto it = wins_.find(id);
     if (it == wins_.end() || !it->win) return;
     beginHold(id);           // before the grab; see beginHold
-    it->win->startSystemResize(edges);
+    if (wc_) wc_->startSystemResize(it->win, int(edges), it->win);
+    else it->win->startSystemResize(edges);
 }

@@ -184,8 +184,18 @@ Item {
 
         MouseArea {
             id: pMa
+            objectName: "scrubArea"
             anchors.fill: parent
-            anchors.topMargin: -8; anchors.bottomMargin: -8
+            // Pad thin tracks up to ~20 px, capped to the scrub cell's own height so
+            // tall tracks never spill into the row above and steal bar drags.
+            readonly property real padTop: root.alignBottom
+                ? Math.max(0, Math.min(8, root.height - track.height))
+                : Math.max(0, Math.min(8, (root.height - track.height) / 2))
+            readonly property real padBottom: root.alignBottom
+                ? 0
+                : Math.max(0, Math.min(8, (root.height - track.height) / 2))
+            anchors.topMargin: -padTop
+            anchors.bottomMargin: -padBottom
             hoverEnabled: true
             property bool scrubbing: false
             property real scrubPos: 0
@@ -216,7 +226,7 @@ Item {
             }
             onPressed: (m) => {
                 meter = Theme.cellsLayer(track)
-                if (PlayerState.duration <= 0) return
+                if (PlayerState.duration <= 0) { m.accepted = false; return }
                 scrubbing = true; scrubX = m.x; scrubPos = posAt(m.x)
             }
             onPositionChanged: (m) => {

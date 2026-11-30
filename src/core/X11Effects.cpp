@@ -240,6 +240,42 @@ bool x11StartSystemResize(QWindow* w, Qt::Edges edges) {
     return true;
 }
 
+void x11SetFixedSizeHint(QWindow* w, bool locked) {
+    xcb_connection_t* c = connection();
+    if (!w || !c || !w->handle()) return;
+    const qreal dpr = w->devicePixelRatio();
+    // Standard ICCCM XSizeHints (18 uint32 words): flags at [0], min_w/h at [5..6], max_w/h at [7..8]
+    constexpr quint32 kPMinSize = 1u << 4;
+    constexpr quint32 kPMaxSize = 1u << 5;
+    quint32 hints[18] = {};
+    if (locked) {
+        const quint32 pw = quint32(qMax(1, qRound(w->width() * dpr)));
+        const quint32 ph = quint32(qMax(1, qRound(w->height() * dpr)));
+        hints[0] = kPMinSize | kPMaxSize;
+        hints[5] = pw;
+        hints[6] = ph;
+        hints[7] = pw;
+        hints[8] = ph;
+    } else {
+        const QSize mn = w->minimumSize();
+        const QSize mx = w->maximumSize();
+        if (mn.width() > 0 || mn.height() > 0) {
+            hints[0] |= kPMinSize;
+            hints[5] = quint32(qMax(0, qRound(mn.width() * dpr)));
+            hints[6] = quint32(qMax(0, qRound(mn.height() * dpr)));
+        }
+        constexpr int kUnbounded = 16777215;   // QWINDOWSIZE_MAX
+        if (mx.width() < kUnbounded || mx.height() < kUnbounded) {
+            hints[0] |= kPMaxSize;
+            hints[7] = mx.width() < kUnbounded ? quint32(qMax(1, qRound(mx.width() * dpr))) : 32767u;
+            hints[8] = mx.height() < kUnbounded ? quint32(qMax(1, qRound(mx.height() * dpr))) : 32767u;
+        }
+    }
+    xcb_change_property(c, XCB_PROP_MODE_REPLACE, xcb_window_t(w->winId()),
+                        XCB_ATOM_WM_NORMAL_HINTS, XCB_ATOM_WM_SIZE_HINTS, 32, 18, hints);
+    xcb_flush(c);
+}
+
 namespace {
 xcb_atom_t internAtom(xcb_connection_t* c, const char* name) {
     xcb_intern_atom_reply_t* a = xcb_intern_atom_reply(

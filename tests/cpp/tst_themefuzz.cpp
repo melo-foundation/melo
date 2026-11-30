@@ -1214,7 +1214,7 @@ private slots:
             return r;
         };
 
-        // 3a. Assign tint T to role A, then detach A to Own ("#cc2244"), then edit tint T -> A must NOT reset!
+        // 3a. Assign tint T to role A, detach A to Own ("#cc2244"), then edit tint T: A must stay #cc2244
         const QString tid = en.store->addTint(QStringLiteral("#2244cc"), QStringLiteral("TestTint"));
         QVERIFY(!tid.isEmpty());
         en.store->setNode(QStringLiteral("panel"), {}, {}, QStringLiteral("#335577"));

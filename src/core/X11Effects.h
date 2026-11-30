@@ -60,6 +60,11 @@ void x11SetInputShape(QWindow* w, const QRegion* region);
 // another window. No edges is a move. False off xcb.
 bool x11StartSystemResize(QWindow* w, Qt::Edges edges);
 
+// Writes ICCCM WM_NORMAL_HINTS locking min==max to the window's current size
+// (or restoring its QWindow min/max bounds), so any EWMH WM disables edge-tiling
+// and maximize during moves without breaking programmatic resizes. No-op off xcb.
+void x11SetFixedSizeHint(QWindow* w, bool locked);
+
 // Each window's place in _NET_CLIENT_LIST_STACKING, bottom first ("melo@3"), for traces.
 // Empty off xcb.
 QString x11StackOrder(const QList<QWindow*>& windows);

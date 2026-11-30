@@ -74,11 +74,9 @@ inline bool hasUnknownMarker(const QString& configDir) {
 // unknown, it crashed creating the context.
 inline bool shouldDisable(const QString& configDir, const DriverId& currentDriver) {
     QFile f(markerPath(configDir));
-    if (!f.exists()) return false;  // no marker
+    if (!f.exists()) return false;
     const DriverId prev = unfinished(configDir);
-    // unknown marker: crashed before GL queried
     if (prev.vendor.isEmpty()) return true;
-    // same driver: crashed with it
     return prev == currentDriver;
 }
 

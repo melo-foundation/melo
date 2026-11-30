@@ -48,7 +48,7 @@ describe("YouTube Music search parsing", () => {
 
   it("keeps the unfiltered page's rank: each album or playlist knows the tracks above it", () => {
     const r = parseMusicSearch(fixture("search-top"));
-    // the top result's three songs and "Draft Punk" rank above the album; six above the community playlist
+    // the top result's three songs and "Draft Punk" rank above the album; eight above the community playlist
     expect(r.playlists.find((p) => p.title === "Random Access Memories")?.at).toBe(4);
     expect(r.playlists.find((p) => p.title === "All Daft Punk Songs In Order")?.at).toBe(8);
   });

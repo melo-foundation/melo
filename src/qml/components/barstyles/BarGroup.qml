@@ -222,6 +222,7 @@ Row {
                 hoverEnabled: true
                 // the volume key's middle click mutes and gives the level back
                 acceptedButtons: btn.modelData === "volume" ? Qt.LeftButton | Qt.MiddleButton : Qt.LeftButton
+                onPressed: (m) => { if (!btn.on) m.accepted = false }
                 onClicked: (m) => {
                     if (!btn.on) return
                     if (m.button === Qt.MiddleButton) { if (root.bar && root.bar.volumeMute) root.bar.volumeMute() }

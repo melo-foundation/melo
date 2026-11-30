@@ -293,8 +293,7 @@ describe("stream relay, an upstream that closes each connection", () => {
   });
 });
 
-// googlevideo drops a response whose body is left unread; a paced player left the
-// prefetched chunk unread for ~37 s and every one of them ended in a retry.
+// googlevideo drops a response whose body sits unread (a prefetched chunk waits ~37 s on a paced player).
 describe("stream relay, an upstream that drops unread responses", () => {
   const SIZE = 16 * 1024 * 1024;   // past what loopback socket buffers hold
   const BIG = Buffer.alloc(SIZE * 2 + 4096);

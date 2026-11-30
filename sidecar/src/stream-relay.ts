@@ -125,7 +125,7 @@ function ensureServer(): Promise<void> {
 
 // One upstream chunk request; `why` is set before any abort the relay makes.
 // Its body is read into memory as it arrives, up to one chunk: googlevideo drops
-// a response left unread (a prefetch waited ~37 s for a 360p player).
+// a response left unread (a prefetch waits ~37 s on a 360p stream).
 interface Pending {
   from: number;
   ctrl: AbortController;
@@ -293,7 +293,7 @@ async function handle(req: http.IncomingMessage, res: http.ServerResponse): Prom
             const v = chunk.parts.shift();
             if (!v) {
               if (chunk.err !== undefined) throw chunk.err;
-              break;   // done
+              break;
             }
             chunk.held -= v.byteLength;
             signal(chunk);

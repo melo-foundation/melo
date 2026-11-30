@@ -165,6 +165,7 @@ Window {
     function fitMiniHeight(h) {
         if (h > miniWin.maximumHeight) { miniWin.maximumHeight = h; miniWin.minimumHeight = h }
         else { miniWin.minimumHeight = h; miniWin.maximumHeight = h }
+        if (typeof WindowCtl !== "undefined") WindowCtl.setNoEdgeTiling(miniWin, true)
     }
     onBarHChanged: fitMiniHeight(barH)
     // the bar's height again, as a binding, so a later barH still carries the window
@@ -2342,7 +2343,11 @@ Window {
         HoverHandler { id: miniHover; enabled: root.miniPlayer }
         // the appearance editor picks here too; the bar is the mini player's scope (Theme.scopeName)
         PickHost { id: miniPickHost }
-        Component.onCompleted: { contentItem.objectName = "scope:mini"; root.fitMiniHeight(root.barH) }
+        Component.onCompleted: {
+            contentItem.objectName = "scope:mini"
+            root.fitMiniHeight(root.barH)
+            if (typeof WindowCtl !== "undefined") WindowCtl.setNoEdgeTiling(miniWin, true)
+        }
         PlayFailDialog {
             parent: miniWin.contentItem
             z: 9500
@@ -2399,7 +2404,7 @@ Window {
                 if (!e) { m.accepted = false; return }
                 root.beginResizeHold()
                 root.beginPopupResize(e)
-                miniWin.startSystemResize(e)
+                WindowCtl.startSystemResize(miniWin, e, miniWin)
                 m.accepted = true
             }
         }
@@ -2528,6 +2533,7 @@ Window {
             onVolumeOpen: (key) => volumeFlyout.openFor(key)
             onVolumeMute: volumeFlyout.toggleMute()
             onDragStarted: root.holdFadeForDrag()
+            onDragReleased: root.sysDragging = false
         }
         DepthPlane { id: miniOverBar; depth: "overBar"; z: 1; visible: root.miniVisible; opacity: root.miniContentOpacity }
         DepthPlane { id: miniOverFrame; depth: "overFrame"; z: 905; visible: root.miniVisible; opacity: root.miniContentOpacity }
@@ -2603,6 +2609,8 @@ Window {
         onVolumeOpen: (key) => volumeFlyout.openFor(key)
         onVolumeMute: volumeFlyout.toggleMute()
         onDragStarted: root.holdFadeForDrag()
+        onDragReleased: root.sysDragging = false
+        clickActive: PlayerState.view === 5 && root.npItem !== null && root.npItem.videoShown
         onNeutralClick: if (PlayerState.view === 5 && root.npItem && root.npItem.videoShown) root.npItem.toggleOverlay()
     }
 
@@ -2918,8 +2926,10 @@ Window {
             width: parent.width - (root.shaped ? 0 : root.frL + root.frR)
             // The row is as tall as what it holds plus the same air above and
             // below; the field and the toggle sit centred in it.
-            // ...and the field grows by the input's top and bottom inset
-            readonly property int fieldH: 28 + Theme.inset("input", "top") + Theme.inset("input", "bottom")
+            // ...and the field grows by the input's top and bottom inset, or the
+            // active font's line height when fontScale exceeds the base box
+            readonly property int fieldH: Math.max(28 + Theme.inset("input", "top") + Theme.inset("input", "bottom"),
+                                                   Theme.lineH(13, "placeholder") + 2)
             // the air above and below is the header's inset, and what the row
             // holds sits centred between the two — an inset is a rule about
             // the edge, so an uneven pair moves the field with it
@@ -5579,7 +5589,7 @@ Window {
             const e = edgesAt(m.x, m.y)
             if (!e) { m.accepted = false; return }
             root.beginResizeHold()
-            root.startSystemResize(e)
+            WindowCtl.startSystemResize(root, e, root)
             m.accepted = true
         }
     }

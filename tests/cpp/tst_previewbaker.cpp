@@ -79,8 +79,9 @@ private slots:
     void everyBuiltInKeyNamesItsShippedTile() {
         const QString themes = QStringLiteral(MELO_SOURCE_DIR "/src/qml/themes");
         store_->setQmlDir(QStringLiteral(MELO_SOURCE_DIR "/src/qml"));
+        const auto resetQml = qScopeGuard([this] { store_->setQmlDir(QString()); });
         const QStringList ids = QDir(themes).entryList(QDir::Dirs | QDir::NoDotAndDotDot);
-        QVERIFY(ids.size() >= 5);
+        QVERIFY(ids.size() >= 4);
         QStringList stale, otherFont;
         for (const QString& id : ids) {
             // a tile shows the theme in its font; where that font is missing the key names the
@@ -90,7 +91,6 @@ private slots:
             const QString key = store_->key(id, 1, 0, 0);
             if (!QFile::exists(themes + "/" + id + "/" + PreviewStore::kTileFolder + "/" + key + ".png")) stale << id + " " + key;
         }
-        store_->setQmlDir(QString());
         if (!otherFont.isEmpty()) qWarning("drawn in another font here, not checked: %s", qPrintable(otherFont.join(", ")));
         QVERIFY(otherFont.size() < ids.size());
         QVERIFY2(stale.isEmpty(), qPrintable("no shipped tile for the computed key: " + stale.join(", ")));

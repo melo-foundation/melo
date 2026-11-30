@@ -550,8 +550,7 @@ private slots:
         store_->addBundledThemes(QStringLiteral(MELO_SOURCE_DIR "/src/qml/themes"));
         QCOMPARE(store_->themes().size(), n);
     }
-    // Concrete/Raw: Swiss's table, settings and looks, with Raw's accent on the words that
-    // act, its underlined links, its words for keys and a bar of words in Swiss's ruled cells
+    // Crossed grid theme: grid settings and looks with accent links, word keys, and ruled bar cells
     void concreteRawIsConcreteWithRawsParts() {
         SKIP_UNLESS_SHIPPED("concrete-raw");
         SKIP_UNLESS_SHIPPED("swiss");
@@ -560,7 +559,7 @@ private slots:
         QCOMPARE(t["name"].toString(), QStringLiteral("Concrete/Raw"));
         // settings: Swiss's, but the keys as words and the bar
         const QJsonObject ts = t["settings"].toObject(), cs = c["settings"].toObject();
-        // the shared-rule grid, grey art, ruled HOME and capitals come from Swiss; its bar's time at 800
+        // shared-rule grid, grey art, ruled HOME and capitals from the base; bar time at 800
         QJsonObject ramp = cs["typeRamp"].toObject();
         ramp["barTime"] = QJsonObject{{"weight", 800}};
         // and its own title bar and 2 px checkbox ring
@@ -615,7 +614,7 @@ private slots:
                     QVERIFY2(sc["card"].toObject()[k] == tp[k == QLatin1String("hover") ? QStringLiteral("cardHover") : k], qPrintable("card/" + k));
                     continue;
                 }
-                // the title keys are Raw's links, checked below; page titles are Swiss's palettes' own
+                // title keys use link styling (checked below); page titles follow each palette
                 if (it.key().startsWith(QLatin1String("title.")) || it.key() == QLatin1String("pageTitle")) continue;
                 QVERIFY2(sc[it.key()].toObject()[k] == it.value().toObject()[k], qPrintable(it.key() + "/" + k));
             }
@@ -648,8 +647,7 @@ private slots:
         walk(doc, {});
         QCOMPARE(words, (QStringList{"prev", "play", "next", "radio", "eq", "queue", "vis", "mini"}));
     }
-    // Concrete/Raw: in each look, the words on every inverted face, the links and the title
-    // bar's words read at 4.5:1 or more
+    // In each look, words on inverted faces, links, and the title bar read at 4.5:1 or more
     void concreteRawWordsReadOnTheirFaces_data() {
         QTest::addColumn<QString>("look");
         QTest::newRow("light") << "light";
@@ -703,7 +701,7 @@ private slots:
         rawConcrete["underTabs"] = 6; rawConcrete["tabHeight"] = 18; rawConcrete["buttonHeight"] = 18; rawConcrete["wordRow"] = 18;
         // chosen and playing in bold ink on the paper
         rawConcrete["selectedWeight"] = "bold";
-        // Raw's 1 px rules and frame
+        // 1 px rules and frame
         rawConcrete["windowBorderWidth"] = 1;
         rawConcrete["rowEdgeWidth"] = 1;
         rawConcrete["checkWeight"] = 2;
@@ -757,7 +755,7 @@ private slots:
         const QJsonObject t = file(id), b = file(base);
         QCOMPARE(t["id"].toString(), id);
         if (id == QLatin1String("brutalissimo")) {
-            // Its card frames use Raw's one-pixel default; a width here makes a random state thicker.
+            // Card frames use the 1 px default; setting a width here makes one state thicker.
             const QJsonObject palette = t["palette"].toObject();
             for (const char* key : {"card::edge", "cardArt::edge", "cardHover::edge", "cardSelected::edge"})
                 QVERIFY2(!palette[key].toObject().contains("width"), key);

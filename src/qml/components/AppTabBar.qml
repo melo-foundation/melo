@@ -7,9 +7,10 @@ Rectangle {
     readonly property string themeScope: "tabs"
     // As tall as its tabs plus the insets above and below, so each inset adds
     // its own space.
-    // underline tabs: the theme's tabHeight, else 30
-    readonly property real tabH: Theme.viewTabs === "underline" ? (Theme.ownKeys.tabHeight === true ? Theme.tabHeight : 30)
-                               : Theme.viewTabs === "button" ? Theme.btnH : Theme.tabHeight
+    // underline tabs: the theme's tabHeight, else 30; always tall enough for the label face
+    readonly property real baseTabH: Theme.viewTabs === "underline" ? (Theme.ownKeys.tabHeight === true ? Theme.tabHeight : 30)
+                                   : Theme.viewTabs === "button" ? Theme.btnH : Theme.tabHeight
+    readonly property real tabH: Math.max(baseTabH, Theme.lineH(13, "label") + 2)
     // Plus the segment track, drawn a pad outside the tabs on every side; a
     // bar sized to the tabs alone lets it hang past the header, where the page
     // draws over its bottom edge.

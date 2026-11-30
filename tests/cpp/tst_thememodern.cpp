@@ -215,7 +215,7 @@ private slots:
     void initTestCase() {
         QVERIFY(dir_.isValid());
         qputenv("MELO_CONFIG_DIR", dir_.path().toLocal8Bit());
-        // Gel's source, Translucent Aqua, as a user theme, and its bar layout; absent from a shipped tree
+        // Optional source theme fixture and its bar layout, when present in the tree
         if (haveGelSource()) {
             copyInto(QStringLiteral(MELO_SOURCE_DIR "/tests/cpp/data/gel/custom-translucent-aqua.json"), dir_.path() + "/themes");
             copyInto(QStringLiteral(MELO_SOURCE_DIR "/tests/cpp/data/gel/layout-1789920221837.json"), dir_.path() + "/presets/layout");

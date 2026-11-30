@@ -692,7 +692,7 @@ QtObject {
         return isList(p.mids) ? Array.prototype.slice.call(p.mids).slice(0, tintMidsMost) : []
     }
     // A tint's colours with colours between its ends, evenly spaced over lightness, the darker end
-    // first; [] for a tint of two, which draws as it always has
+    // first; [] for a two-colour tint (uses the two-end path)
     function tintStops(params, written) {
         const p = params && params.own && typeof params.own === "object" ? params.own : (params || ({}))
         const mids = tintMids(p)
@@ -2532,6 +2532,12 @@ QtObject {
     readonly property real spScale: Math.max(
         1, fmRef.height > 0 ? fmCur.height / fmRef.height : fontScale)
     function sp(base) { return Math.round(base * uiScale * spScale) }
+    // rendered line height of text at fs(base, step), so fixed-height chrome
+    // bands grow when fontScale or a tall face exceeds their floor
+    function lineH(base, step) {
+        const px = fs(base, step)
+        return Math.ceil(px * (fmCur.font.pixelSize > 0 && fmCur.height > 0 ? fmCur.height / fmCur.font.pixelSize : 1.35))
+    }
 
     // Offsets on the interface size, each ×1 by default, so a thing can be
     // bigger or smaller than everything else without leaving the scale.
@@ -3477,7 +3483,6 @@ QtObject {
     // slider (always-present rail) the rail and its right inset. The thin bar overlays
     // the content.
     // a block's column is its own thickness
-    // the rules and frame round a ruled title band: its words' colour, the band's contrast
     // the band's rules: the same colour as the rules between its cells, whatever colour its words take
     readonly property color titleOutline: headerGrid ? roleColour("titleButtonBorder") : windowBorderColor
     // the close key's cell in a ruled title bar, its rule included: the edge column, else a glyph key's
@@ -3534,16 +3539,18 @@ QtObject {
     // taller than the bar leaves
     // A title bar's height: its insets round 24, or round the buttons when a
     // theme sizes them, so a title bar can be as short as its buttons are
-    readonly property real titleBarH: (Number(ts.titleButtonSize) > 0 ? titleBtn : 24)
-                                      + inset("title", "top") + inset("title", "bottom")
+    readonly property real titleBarH: Math.max((Number(ts.titleButtonSize) > 0 ? titleBtn : 24)
+                                               + inset("title", "top") + inset("title", "bottom"),
+                                               lineH(Math.max(12, titleFontSize)) + 2)
     // a window's own title bar (Settings, the EQ, every MeloWindow): the band, then under headerGrid
     // its light rule and the black rule, as the main window's band, light rule and search row's top rule
     readonly property real windowTitleH: titleBarH + (headerGrid ? 2 * gridRule : 0)
     readonly property real titleBtnH: Number(ts.titleButtonSize) > 0 ? titleBtn
                                       : Math.min(iconBtn, ctl(20) + inset("title", "top") + inset("title", "bottom"))
     // the main window's title bar, which takes the maximised title inset
-    readonly property real mainTitleBarH: (Number(ts.titleButtonSize) > 0 ? titleBtn : 24)
-                                          + mainInset("title", "top") + mainInset("title", "bottom")
+    readonly property real mainTitleBarH: Math.max((Number(ts.titleButtonSize) > 0 ? titleBtn : 24)
+                                                   + mainInset("title", "top") + mainInset("title", "bottom"),
+                                                   lineH(Math.max(12, titleFontSize)) + 2)
     readonly property real mainTitleBtnH: Number(ts.titleButtonSize) > 0 ? titleBtn
                                           : Math.min(iconBtn, ctl(20) + mainInset("title", "top") + mainInset("title", "bottom"))
     function glyph(base) { return ctl(base * glyphSize / 14) }

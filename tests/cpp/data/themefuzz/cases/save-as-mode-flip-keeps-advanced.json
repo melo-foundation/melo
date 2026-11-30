@@ -1,0 +1,18 @@
+{
+    "detail": "the look before Save as vs after: $.palette.scrollbarThumb@player.@kind: absent  vs  [\"sliderKnob\"]",
+    "inv": "save-as@$.palette/@kind",
+    "level": "store",
+    "op": "saveAs",
+    "ops": [
+        {
+            "id": "modern",
+            "op": "wear",
+            "own": true
+        },
+        {
+            "mode": "dark",
+            "op": "saveAs"
+        }
+    ],
+    "status": "fixed"
+}

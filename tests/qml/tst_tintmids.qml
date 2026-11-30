@@ -54,7 +54,7 @@ Item {
             compare(own.mids, ["#ff8000", "accent"])
             compare(own.light, "#ffffe0")
             compare(Theme.entryToCode(Theme.codeToEntry(code)), code)
-            // a two-colour code reads as it always has
+            // a two-colour code leaves mids empty
             const two = Theme.styledOf(Theme.layersOf(Theme.codeToEntry(Theme.entryToCode(
                 { layers: [{ colour: "#1a1a1a" }, { source: "tint", params: { dark: "text", light: "window" } }] })))[1]).own
             verify(two.mids === undefined)

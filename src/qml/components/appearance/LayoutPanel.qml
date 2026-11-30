@@ -78,8 +78,9 @@ Flickable {
             label: "Layout"
             value: ""
             valueShown: false
-            controlWidth: Math.max(Theme.sp(150), body.width - Theme.sp(80))
+            controlWidth: lpRow.implicitWidth
             Row {
+                id: lpRow
                 anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
                 spacing: Theme.gap(4)
                 PushButton { objectName: "resetButton"; label: "Reset"; height: Theme.sp(24); visible: !!yp.arranger && yp.arranger.slotDirty

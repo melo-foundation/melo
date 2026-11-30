@@ -807,7 +807,6 @@ int main(int argc, char** argv) {
     if (!hasGL && !skipGLProbe) std::fprintf(stderr, "[melo] no OpenGL 3.3 — visualizer disabled\n");
 #endif
 
-    // Visualizer availability: not manually disabled, GL 3.3, and no crash marker for this driver
     bool visualizerAvailable = false;
     QString vizReason;
     if (vizManualOff) {

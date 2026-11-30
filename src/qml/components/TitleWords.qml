@@ -48,9 +48,20 @@ InkText {
     InkText {
         id: probe
         visible: false
+        renderType: tw.renderType
         text: tw.lettered ? "" : tw.text
         step: tw.step
         font { pixelSize: Theme.fs(tw.base, tw.role); weight: tw.faceWeight; family: tw.face }
+    }
+    // refined measure at the shrunk point size so native hinting cannot push the title past availW
+    readonly property real estPx: !lettered && probe.implicitWidth > 0 ? rampPx * availW / probe.implicitWidth : 1e9
+    InkText {
+        id: probe2
+        visible: false
+        renderType: tw.renderType
+        text: !tw.lettered && tw.caps && probe.implicitWidth > tw.availW ? tw.text : ""
+        step: tw.step
+        font { pointSize: Math.max(8, Math.min(tw.wantPx, tw.estPx)) / tw.pxPerPt; weight: tw.faceWeight; family: tw.face }
     }
     // the letters as drawn: the step's case applied here, as each letter's own Text takes none
     readonly property var glyphs: {
@@ -75,7 +86,8 @@ InkText {
     // their room takes
     readonly property real wantPx: capFit > 0 && capRatio > 0 ? capFit / capRatio : rampPx
     readonly property real roomPx: lettered ? (availW - gapsW) / Math.max(1e-6, perPx)
-                                            : probe.implicitWidth > 0 ? rampPx * availW / probe.implicitWidth : 1e9
+                                            : probe2.implicitWidth > availW ? Math.min(wantPx, estPx) * availW / probe2.implicitWidth
+                                            : estPx
     readonly property real fitPx: Math.max(8, Math.floor(Math.min(wantPx, roomPx)))
     // fitted: the size whose H is a whole number of device px, so its top meets the rule on a pixel
     // edge as the baseline does (a whole px size falls 0.4 device px short, a half-shaded row);
@@ -109,7 +121,9 @@ InkText {
     Item {
         id: lettersBox
         y: tw.capTop
-        width: tw.lettersW + Math.max(0, tw.gap); height: tw.caps ? tw.capH : tw.height
+        // whole device px width so layer.enabled renders 1:1 without horizontal resampling
+        width: Math.ceil((tw.lettersW + Math.max(0, tw.gap)) * tw.dpr) / tw.dpr
+        height: tw.caps ? tw.capH : tw.height
         clip: tw.caps
         layer.enabled: tw.letterFill
         layer.effect: tw.letterFill ? letterFillFx : null

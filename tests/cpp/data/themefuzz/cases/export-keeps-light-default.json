@@ -1,0 +1,50 @@
+{
+    "detail": "export vs export of its import: $.presets.default.light: [\"light-blue\"]  vs  [\"system\"]",
+    "inv": "export@$.palette/light",
+    "level": "store",
+    "op": "export",
+    "ops": [
+        {
+            "id": "modern",
+            "op": "wear",
+            "own": true
+        },
+        {
+            "hex": "#51333d",
+            "name": "F15",
+            "op": "addTint"
+        },
+        {
+            "layers": [
+                {
+                    "colour": "#d9ddf7",
+                    "source": "fire"
+                },
+                {
+                    "blend": "darken",
+                    "opacity": 0.51,
+                    "params": {
+                        "colours": [],
+                        "scale": 3.24
+                    },
+                    "source": "kaleido"
+                },
+                {
+                    "source": "toon",
+                    "tint": {
+                        "c": 1.338,
+                        "h": 18.6,
+                        "l": -0.183
+                    }
+                }
+            ],
+            "op": "tintLayers",
+            "t": 4
+        },
+        {
+            "i": 4,
+            "op": "pickColour"
+        }
+    ],
+    "status": "fixed"
+}

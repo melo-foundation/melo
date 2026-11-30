@@ -3452,6 +3452,30 @@ static QVariantMap picksOf(const SettingsStore* s, const QString& id) {
     return s->uiGet(QStringLiteral("themePresets"), QVariantMap{}).toMap().value(id).toMap();
 }
 
+// Saving what is on screen under a fixed light/dark mode: drop advanced entries
+// gated on the other mode and remove a matching mode gate so the saved preset
+// draws the same look under its new mode.
+static void retargetAdvancedMode(QJsonObject& body, const QString& fromKind, const QString& toKind) {
+    if (toKind != QLatin1String("light") && toKind != QLatin1String("dark")) return;
+    const QJsonArray adv = body.value(QStringLiteral("advanced")).toArray();
+    if (adv.isEmpty()) return;
+    QJsonArray out;
+    for (const QJsonValue& v : adv) {
+        QJsonObject e = v.toObject();
+        QJsonObject when = e.value(QStringLiteral("when")).toObject();
+        const QString wm = when.value(QStringLiteral("mode")).toString();
+        if (!wm.isEmpty()) {
+            if (wm != fromKind) continue;
+            when.remove(QStringLiteral("mode"));
+            if (when.isEmpty()) e.remove(QStringLiteral("when"));
+            else e[QStringLiteral("when")] = when;
+        }
+        out.append(e);
+    }
+    if (out.isEmpty()) body.remove(QStringLiteral("advanced"));
+    else body[QStringLiteral("advanced")] = out;
+}
+
 // Save as from a theme with colour presets keeps every one over the same
 // palette; colours edited on screen become one more, named as the copy.
 // Transparency presets come along, the worn one with its edits.
@@ -3475,13 +3499,18 @@ void ThemeStore::carryPresets(QJsonObject& t, const QString& name, const QString
     QJsonObject def = ThemePresets::defaults(src);
     const QVariantMap picks = picksOf(settings_, activeId_);
     for (const QString& k : {QStringLiteral("light"), QStringLiteral("dark")}) {
-        const QString p = pickIn(src, picks, k);
-        if (!p.isEmpty()) def[k] = p;
+        const QString p = picks.value(k).toString();
+        if (!p.isEmpty() && !ThemePresets::findPreset(colours, p).isEmpty()) def[k] = p;
+        else if (ThemePresets::findPreset(colours, def.value(k).toString()).isEmpty()) {
+            const QString fb = pickIn(src, picks, k);
+            if (!fb.isEmpty()) def[k] = fb;
+        }
     }
     const QJsonObject worn = ThemePresets::findPreset(colours, wornColour());
     QString own = worn.value("id").toString();
     if (colourCustom() || worn.isEmpty() || worn.value("mode").toString() != kind) {
         QJsonObject body = currentColourBody();
+        retargetAdvancedMode(body, wornKind(), kind);
         own = freePresetId(QStringLiteral("colours"), name);
         body["id"] = own;
         body["name"] = name;
@@ -3560,11 +3589,20 @@ QJsonObject ThemeStore::lenderInlined(QJsonObject theme) const {
 
 QJsonObject ThemeStore::exported(const QJsonObject& theme) const {
     const QVariantMap picks = picksOf(settings_, theme.value("id").toString());
+    const QJsonArray colours = ThemePresets::colourPresets(theme);
+    const QJsonObject def = ThemePresets::defaults(theme);
+    const auto slotPick = [&](const QString& k) {
+        const QString p = picks.value(k).toString();
+        if (!p.isEmpty() && !ThemePresets::findPreset(colours, p).isEmpty()) return p;
+        const QString d = def.value(k).toString();
+        if (!d.isEmpty() && !ThemePresets::findPreset(colours, d).isEmpty()) return d;
+        return pickIn(theme, picks, k);
+    };
     QJsonObject worn;
     const auto put = [&worn](const char* k, const QString& v) { if (!v.isEmpty()) worn[QLatin1String(k)] = v; };
     put("colours", pickIn(theme, picks, wornKind()));
-    put("light", pickIn(theme, picks, QStringLiteral("light")));
-    put("dark", pickIn(theme, picks, QStringLiteral("dark")));
+    put("light", slotPick(QStringLiteral("light")));
+    put("dark", slotPick(QStringLiteral("dark")));
     put("transparency", transparencyIn(theme, picks));
     QJsonObject out = ThemePresets::wornAsOwn(theme, worn, merged(defaults_, themeSettingsOf(theme)));
     // transparency drawn from a pointer: the file's own keys stay as they are
@@ -4561,6 +4599,7 @@ QString ThemeStore::saveColourPreset(const QString& name, const QString& mode) {
     EditStep step(this);
     const QString left = wornColour();
     QJsonObject body = currentColourBody();
+    retargetAdvancedMode(body, wornKind(), kind);
     QJsonArray list = ThemePresets::colourPresets(theme);
     QJsonObject def = ThemePresets::defaults(theme);
     if (list.isEmpty()) {

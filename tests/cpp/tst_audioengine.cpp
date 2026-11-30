@@ -1314,7 +1314,7 @@ private slots:
         SourceDeck::joinAllTeardowns();
     }
 
-    // The sound server's lead, on a null sink named by MELO_LEAD_SINK (scripts/av-lead/pulse.sh):
+    // The sound server's lead, on a null sink named by MELO_LEAD_SINK:
     // its monitor tells when the sound reached the sink.
     void theLeadOnTheSoundServer() {
         const QByteArray name = qgetenv("MELO_LEAD_SINK");

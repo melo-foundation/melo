@@ -1600,7 +1600,7 @@ Item {
         }
 
         // A tint's layer has an Opacity row, written into the layer; its Colour view never
-        // writes one into the tint's colour (e1099b7d7)
+        // writes one into the tint's colour
         function test_a_tint_layer_has_opacity() {
             tintPicker.open("#6dff9c", { commit: (v) => committed = v, tint: { id: "t1", name: "T" } })
             const row = findChild(tintPicker, "pickerLayerOpacity")

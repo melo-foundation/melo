@@ -430,7 +430,7 @@ bool SourceDeck::seekTo(double seconds) {
     // segment's first buffer links it back.
     if (wasLinked) {
         seekSegmentSeen_.store(false, std::memory_order_release);
-        // Block new buffers BEFORE detaching so no push hits the unlinked pad
+        // Block new buffers before detaching so no push hits the unlinked pad
         // (NOT_LINKED), and wait up to 80 ms while playing for any push inside
         // audiomixer to return OK rather than FLUSHING.
         seekProbeId_ = gst_pad_add_probe(ghostSrc_,

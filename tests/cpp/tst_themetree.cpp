@@ -486,7 +486,7 @@ private slots:
         QCOMPARE(self["buttonHover"].toObject()["layers"].toArray().size(), 1);
     }
 
-    // a scoped self-reference with an effect field resolves to the outer colour WITH the effect
+    // a scoped self-reference with an effect field resolves to the outer colour with the effect
     void aScopedSelfReferenceWithEffectKeepsTheEffect() {
         QJsonObject effect;
         effect["kind"] = "underline";
@@ -497,11 +497,9 @@ private slots:
                               {"titleGlyph@title.search", QJsonObject{{"kind", "titleGlyph"}, {"effect", effect}}},
                               {"titleGlyphHover@title.search", QJsonObject{{"kind", "titleGlyphHover"}, {"effect", effect}}}};
         const QJsonObject out = ThemeFormat::resolveTree(raw, {});
-        // the scoped entry resolves to the outer colour
         QCOMPARE(out["textOnTitle@title.account"].toObject()["colour"].toString(), QStringLiteral("#ffffff"));
         QCOMPARE(out["titleGlyph@title.search"].toObject()["colour"].toString(), QStringLiteral("#ffffff"));
         QCOMPARE(out["titleGlyphHover@title.search"].toObject()["colour"].toString(), QStringLiteral("#ffffff"));
-        // and the effect is preserved
         QCOMPARE(out["textOnTitle@title.account"].toObject()["effect"].toObject()["kind"].toString(), QStringLiteral("underline"));
         QCOMPARE(out["titleGlyph@title.search"].toObject()["effect"].toObject()["kind"].toString(), QStringLiteral("underline"));
         QCOMPARE(out["titleGlyphHover@title.search"].toObject()["effect"].toObject()["kind"].toString(), QStringLiteral("underline"));
@@ -1219,8 +1217,8 @@ private slots:
         QCOMPARE(store.palette()["titleButton"], moved["titleButton"]);
     }
 
-    // A colour set at a reach shows on the thing picked: Brutalissimo's account name has its own
-    // title-bar ink; default writes leave it, cover writes change it, one undo step
+    // A colour set at a reach shows on the thing picked: once title.account has its own
+    // title-bar ink, default writes leave it and cover writes change it in one undo step
     void aReachCoversThePickedThingsScopes() {
         if (!shippedTheme("brutalissimo")) QSKIP("not in this tree");
         QTemporaryDir dir;

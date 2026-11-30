@@ -105,6 +105,7 @@ Item {
         id: bma
         anchors.fill: parent
         hoverEnabled: true
+        onPressed: (m) => { if (!tbtn.enabled_) m.accepted = false }
         onClicked: if (tbtn.enabled_) tbtn.press()
     }
 }

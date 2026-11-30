@@ -702,6 +702,7 @@ void WindowController::startSystemMove(QQuickWindow* win, QQuickWindow*) { if (w
 void WindowController::startSystemResize(QQuickWindow* win, int edges, QQuickWindow*) {
     if (win) win->startSystemResize(Qt::Edges(edges));
 }
+void WindowController::setNoEdgeTiling(QQuickWindow*, bool) {}
 bool WindowController::setWindowKeepAbove(QQuickWindow* win, bool on) {
     if (!win) return false;
     win->setFlag(Qt::WindowStaysOnTopHint, on);

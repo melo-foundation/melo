@@ -256,7 +256,11 @@ Window {
             cursorShape: (l && t) || (r && b) ? Qt.SizeFDiagCursor
                        : (r && t) || (l && b) ? Qt.SizeBDiagCursor
                        : (l || r) ? Qt.SizeHorCursor : Qt.SizeVerCursor
-            onPressed: { win.resizeStarting(); win.startSystemResize(modelData) }
+            onPressed: {
+                win.resizeStarting()
+                if (typeof WindowCtl !== "undefined") WindowCtl.startSystemResize(win, modelData, win)
+                else win.startSystemResize(modelData)
+            }
         }
     }
 

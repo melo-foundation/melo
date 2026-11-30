@@ -11,6 +11,7 @@
 #include <QGuiApplication>
 #include <QMouseEvent>
 #include <QObject>
+#include <QPointingDevice>
 #include <QPointer>
 #include <QQuickWindow>
 #include <QRegion>
@@ -47,6 +48,7 @@ public slots:
         // stays a resize so an older payload cannot become a move.
         if (geo == QLatin1String("start")) { emit resizeStarted(); return; }
         if (geo == QLatin1String("startMove")) { emit moveStarted(); return; }
+        if (geo == QLatin1String("moved")) { emit userMoved(); return; }
         const QStringList p = geo.split(',');
         // "x,y,w,h,inside[,miniX,miniY]": the bar's place rides along once it exists
         if (p.size() >= 7) {
@@ -122,6 +124,7 @@ signals:
     void miniReported(int x, int y);
     void resizeStarted();
     void moveStarted();
+    void userMoved();
     void windowReported(const QString& caption, int x, int y, int w, int h);
     void popupCursorReported(int above);
     void popupWindowReported(const QString& caption, int x, int y, int w, int h, bool nearBar);
@@ -298,6 +301,12 @@ public:
     Q_INVOKABLE void startSystemResize(QQuickWindow* win, int edges, QQuickWindow* from);
     // The same for a move: a window that has not had a press of its own, on X11, moves from where the pointer is.
     Q_INVOKABLE void startSystemMove(QQuickWindow* win, QQuickWindow* from);
+    // Increments whenever KWin reports a window landing at a new position after a move,
+    // so an immediate re-click on a bar after a quick drag is not read as a double-click.
+    Q_INVOKABLE int moveGeneration() const { return moveGeneration_; }
+    // Keeps a window's protocol size bounds locked to its current size except during
+    // startSystemResize(), so Wayland compositors and X11 WMs never quick-tile or maximize it.
+    Q_INVOKABLE void setNoEdgeTiling(QQuickWindow* win, bool on);
     // X11: puts win directly under sibling, as one with it. No-op elsewhere.
     Q_INVOKABLE void restackBelow(QQuickWindow* win, QQuickWindow* sibling);
     // Gives the heap's free pages back to the system (glibc keeps them otherwise):
@@ -521,19 +530,57 @@ protected:
             break;
         case QEvent::Expose: case QEvent::Show: case QEvent::Hide:
         case QEvent::WindowStateChange: case QEvent::PlatformSurface:
-            if (watched && watched->isWindowType()) recheckShownLater();
+            if (watched && watched->isWindowType()) {
+                recheckShownLater();
+#ifndef Q_OS_WIN
+                if (event->type() != QEvent::Hide) {
+                    auto* w = static_cast<QWindow*>(watched);
+                    if (noEdgeTilingWins_.contains(w) && w != resizeUnlockedWin_)
+                        scheduleSizeLock(w);
+                }
+#endif
+            }
             break;
 #ifndef Q_OS_WIN
+        case QEvent::Resize:
+            if (watched && watched->isWindowType()) {
+                auto* w = static_cast<QWindow*>(watched);
+                if (noEdgeTilingWins_.contains(w) && w != resizeUnlockedWin_)
+                    scheduleSizeLock(w);
+            }
+            break;
+        case QEvent::Enter:
+            if (watched && watched->isWindowType() && resizeUnlockedWin_) {
+                QWindow* w = resizeUnlockedWin_.data();
+                resizeUnlockedWin_ = nullptr;
+                if (noEdgeTilingWins_.contains(w)) applySizeLock(w, true);
+            }
+            break;
         case QEvent::MouseButtonPress:
-            if (watched && watched->isWindowType()
-                && static_cast<QMouseEvent*>(event)->button() == Qt::LeftButton)
-                recordWaylandPress(static_cast<QWindow*>(watched));
+            if (watched && watched->isWindowType()) {
+                const auto* me = static_cast<QMouseEvent*>(event);
+                if (me->button() == Qt::LeftButton)
+                    recordWaylandPress(static_cast<QWindow*>(watched), me);
+            }
+            break;
+        case QEvent::MouseMove:
+            if (watched && watched == lastPressWin_) {
+                const auto* me = static_cast<QMouseEvent*>(event);
+                lastPressLocal_ = me->position();
+                lastPressGlobal_ = me->globalPosition();
+            }
             break;
         case QEvent::MouseButtonRelease:
             if (watched && watched->isWindowType()) {
                 const auto* me = static_cast<QMouseEvent*>(event);
-                if (me->button() == Qt::LeftButton || me->buttons() == Qt::NoButton)
+                if (me->button() == Qt::LeftButton || me->buttons() == Qt::NoButton) {
                     clearWaylandPress();
+                    if (resizeUnlockedWin_) {
+                        QWindow* w = resizeUnlockedWin_.data();
+                        resizeUnlockedWin_ = nullptr;
+                        if (noEdgeTilingWins_.contains(w)) applySizeLock(w, true);
+                    }
+                }
             }
             break;
 #endif
@@ -565,6 +612,7 @@ private:
     // last values announced, so a change to one does not re-announce the other
     bool lastBlur_ = false, lastContrast_ = false;
     int blurRadius_ = 0;
+    int moveGeneration_ = 0;
 #ifndef Q_OS_WIN
     // KWin identifies a loaded script by its PLUGIN NAME, not by the file path
     // it was loaded from: unloadScript() takes the name, and loadScript()
@@ -605,12 +653,26 @@ private:
     // registered by THIS object, so one instance's geometry cannot reach
     // another's settings (see the ctor).
     QString geoService_;
-    // Press serial captured at left-button press so a move started after a drag
-    // threshold or window activation still hands KWin the press's own serial.
+    // Left-button press serial and coordinates kept for Wayland interactive moves/resizes.
     QPointer<QWindow> lastPressWin_;
+    QPointer<QPointingDevice> lastPressDevice_;
+    QPointF lastPressLocal_;
+    QPointF lastPressGlobal_;
+    bool lastPressPosValid_ = false;
     quint32 lastPressSerial_ = 0;
-    void recordWaylandPress(QWindow* win);
-    void clearWaylandPress() { lastPressWin_ = nullptr; lastPressSerial_ = 0; }
+    void recordWaylandPress(QWindow* win, const QMouseEvent* ev);
+    bool waylandStartMoveOrResize(QWindow* win, QWindow* from, Qt::Edges edges);
+    QSet<QWindow*> noEdgeTilingWins_;
+    QSet<QWindow*> pendingSizeLocks_;
+    QPointer<QWindow> resizeUnlockedWin_;
+    void applySizeLock(QWindow* win, bool locked);
+    void scheduleSizeLock(QWindow* win);
+    void clearWaylandPress() {
+        lastPressWin_ = nullptr;
+        lastPressDevice_ = nullptr;
+        lastPressPosValid_ = false;
+        lastPressSerial_ = 0;
+    }
 #else
     // Win32 backend state (populated in WindowController_win.cpp)
     void* mainHwnd_ = nullptr;   // HWND, kept as void* to avoid <windows.h> in the header

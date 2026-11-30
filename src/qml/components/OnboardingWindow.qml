@@ -167,8 +167,8 @@ MeloWindow {
             boundsBehavior: Flickable.StopAtBounds
 
             // The stack is as tall as its tallest page, so Next and Back never resize the
-            // window. A hidden page is not visible: one at opacity 0 over the shown page took
-            // its hover (the first hovered item ends the walk), so its swatches stayed lit.
+            // window. A hidden page is not visible: one at opacity 0 over the shown page steals
+            // hover (the first hovered item ends the walk), leaving its swatches lit.
             Item {
                 id: stepCol
                 width: stepFlick.width

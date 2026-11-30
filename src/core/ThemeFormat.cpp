@@ -275,7 +275,7 @@ QJsonObject builtInLayout(const QString& id) {
 }
 QStringList builtInLayoutIds() { return {"rows", "centre", "strip", "ministrip"}; }
 QString builtInLayoutName(const QString& id) {
-    // rows is Modern's bar from before its one-row layout
+    // Modern Classic's two-row bar
     if (id == QLatin1String("rows")) return QStringLiteral("Modern Classic");
     if (id == QLatin1String("centre")) return QStringLiteral("Centre");
     if (id == QLatin1String("strip")) return QStringLiteral("Strip");

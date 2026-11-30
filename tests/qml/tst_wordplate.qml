@@ -106,11 +106,9 @@ Item {
             verify(p.active)
             compare(target.color.toString(), "#161616", "inverted by dynamic plate")
 
-            // Retarget while active
             p.word = null; wait(10)
             compare(target.color.toString(), "#e0e0e0", "retarget restores ink")
 
-            // Re-attach and destroy while active
             p.word = target; wait(10)
             compare(target.color.toString(), "#161616", "inverted again")
             p.destroy(); wait(10)

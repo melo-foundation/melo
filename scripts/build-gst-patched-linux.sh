@@ -21,7 +21,6 @@ echo "=== Building patched videoparsers for GStreamer $GST_VERSION"
 PATCH="$PATCHES_DIR/gst-plugins-bad-$GST_VERSION-av1parse-broken-tu.patch"
 [ -f "$PATCH" ] || { echo "ERROR: no $PATCH"; exit 1; }
 
-# Download and verify source
 WORK=$(mktemp -d)
 trap 'rm -rf "$WORK"' EXIT
 
@@ -34,14 +33,12 @@ tar xJf bad.tar.xz
 rm bad.tar.xz
 cd "gst-plugins-bad-$GST_VERSION"
 
-# Apply patch
 echo "Applying $(basename "$PATCH")..."
 if ! patch -p1 --forward --fuzz=0 < "$PATCH"; then
   echo "ERROR: Patch failed to apply"
   exit 1
 fi
 
-# Build only videoparsers
 echo "Building videoparsers..."
 meson setup build \
   --buildtype=release \
@@ -56,7 +53,6 @@ meson setup build \
 
 ninja -C build gst/videoparsers/libgstvideoparsersbad.so
 
-# Install over system plugin
 PLUGIN_SO=build/gst/videoparsers/libgstvideoparsersbad.so
 if [ ! -f "$PLUGIN_SO" ]; then
   echo "ERROR: Built plugin not found at $PLUGIN_SO"
@@ -66,7 +62,6 @@ fi
 echo "Installing patched plugin to $INSTALL_PATH/"
 cp "$PLUGIN_SO" "$INSTALL_PATH/libgstvideoparsersbad.so"
 
-# Verify it's different from the package's
 ORIG_HASH=$(pacman -Ql gst-plugins-bad 2>/dev/null | \
             grep '/libgstvideoparsersbad\.so$' | \
             awk '{print $2}' | head -1 | \

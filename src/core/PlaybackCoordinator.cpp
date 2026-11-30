@@ -1364,7 +1364,6 @@ void PlaybackCoordinator::startRadioPlaylist(const QString& playlistId, int star
         resetShufflePool();
         if (!q.isEmpty() && q.at(start).id != currentTrackId_)   // don't restart the same track
             playTrack(q.at(start), -1, PlayIntent::UserSelect);
-        state_->setShowPanel(true);
         state_->setPanelMode(PlayerState::Queue);
     });
     connect(c, &RpcCall::failed, this, [this, modeBefore](int, const QString& m) {

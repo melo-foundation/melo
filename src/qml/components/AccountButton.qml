@@ -97,7 +97,7 @@ Item {
         }
         Icon {
             id: chevron
-            // centred on the row it sits in, unrounded: rounding the button and the row put it a px high
+            // centred on the row it sits in, unrounded: rounding the button and the row puts it a px high
             y: (acct.parent ? acct.parent.height / 2 - acct.y : acct.height / 2) - row.y - height / 2
             visible: !Theme.glyphIsText("chevron")
             // in a glyph set's line (heavy, solid): the name's cap height, in the title glyphs' stroke

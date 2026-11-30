@@ -220,7 +220,7 @@ private slots:
         QCOMPARE(player->property("label").toString(), QString("Theme's own"));
     }
 
-    // only the step shown is visible: a hidden page at opacity 0 over it took its hover
+    // only the step shown is visible: a hidden page at opacity 0 over it steals hover
     void onlyTheShownStepIsVisible() {
         std::unique_ptr<QObject> o(make("import QtQuick\nimport \"components\"\nOnboardingWindow { }"));
         QVERIFY(o);

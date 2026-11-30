@@ -104,12 +104,12 @@ private slots:
             }
         });
 
-        // 1. Unrelated write sends ONLY its own ui key (never leaks paletteOverrides)
+        // 1. Unrelated write sends only its own ui key (never leaks paletteOverrides)
         settings.uiSet("recentEntries", QVariantList{"#aa0000"});
         QCOMPARE(sent.size(), 1);
         QCOMPARE(sent[0].patch["ui"].toObject().keys(), QStringList{"recentEntries"});
 
-        // 2. Colour edit A triggers re-entrant customColours clear: outer RPC must be sent FIRST
+        // 2. Colour edit A triggers re-entrant customColours clear: outer RPC must be sent first
         settings.uiSet("paletteOverrides", QVariantMap{{"button", "#112233"}, {"card", "#445566"}});
         QVERIFY(reentered);
         QCOMPARE(sent.size(), 3);
