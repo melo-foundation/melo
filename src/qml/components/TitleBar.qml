@@ -120,9 +120,9 @@ Rectangle {
                              + (titleBar.win ? titleBar.win.active : "?"))
             if (dragArea.instantMove) {
                 const gen = typeof WindowCtl !== "undefined" ? WindowCtl.moveGeneration() : 0
-                const dist = Math.max(8, Qt.styleHints.mouseDoubleClickDistance)
+                const dist = Math.max(8, Application.styleHints.mouseDoubleClickDistance)
                 const dbl = dragArea.lastClickAt > 0 && gen === dragArea.lastClickGen
-                    && (now - dragArea.lastClickAt) <= Qt.styleHints.mouseDoubleClickInterval
+                    && (now - dragArea.lastClickAt) <= Application.styleHints.mouseDoubleClickInterval
                     && Math.hypot(m.x - dragArea.lastClickPos.x, m.y - dragArea.lastClickPos.y) <= dist
                 if (dbl) {
                     dragArea.dblFired = true

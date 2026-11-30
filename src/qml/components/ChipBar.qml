@@ -41,8 +41,8 @@ Flickable {
 
     // The chips fade their own alpha; a translucent Theme.window over them would
     // tint, not hide. A plain Rectangle: MultiEffect makes the texture itself, and a
-    // layer of its own left nothing to sample. Stops bind through the id because
-    // `parent` inside a Gradient is the Gradient, which gave NaN.
+    // layer of its own leaves nothing to sample. Stops bind through the id because
+    // `parent` inside a Gradient is the Gradient (NaN).
     Rectangle {
         id: chipMask
         width: chipBar.width

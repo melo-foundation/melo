@@ -182,7 +182,7 @@ Item {
                 verify(find(editor().arranger, n) === null, n + " over the bar")
         }
         // no row label is cut short, on any panel at the editor's own width, in each built-in's
-        // type (Swiss's in capitals), for the picks that fill the panels
+        // type (one in capitals), for the picks that fill the panels
         function test_no_row_label_is_elided() {
             main.editAppearance(undefined, undefined, false)
             const ed = editor()

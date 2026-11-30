@@ -10,7 +10,7 @@
 //   up:   channel = new, node = old/new at once (no audible change), then node ramps to 1
 //   down: node ramps to new/old, then channel = new, node = 1 at once (no audible change)
 // libpipewire is loaded at run time; without it, or before melo's stream exists, set()
-// returns false and the caller sets the volume as before.
+// returns false and the caller sets the volume another way.
 class PipeWireVolume : public QObject {
     Q_OBJECT
 public:

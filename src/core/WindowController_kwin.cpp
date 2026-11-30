@@ -1360,9 +1360,8 @@ static qint64 monotonicMs() {
 }
 
 bool WindowController::sendOpacities(const QHash<QString, double>& want, bool wait, bool fresh) {
-    // caption -> opacity as a JSON object literal (valid JS, and it quotes
-    // arbitrary plugin-supplied titles) — see the U+2028 note below for the
-    // one thing JSON does not do for us.
+    // caption -> opacity as a JSON object literal: valid JS that quotes any
+    // plugin-supplied title; U+2028/U+2029 are escaped below.
     QJsonObject o;
     for (auto it = want.cbegin(); it != want.cend(); ++it) o.insert(it.key(), it.value());
     QString json = QString::fromUtf8(QJsonDocument(o).toJson(QJsonDocument::Compact));

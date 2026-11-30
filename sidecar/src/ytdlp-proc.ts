@@ -138,8 +138,8 @@ export function hostGlibc(read: (path: string) => Buffer | null = readOrNull,
   return null;
 }
 
-/** yt-dlp_linux asks for GLIBC_2.17. A libc that
- *  cannot be read runs it as the host's. */
+/** True on musl or a glibc before 2.17, the oldest yt-dlp_linux runs on. A glibc
+ *  version that cannot be read counts as new enough. */
 export function hostNeedsLibc(musl: () => boolean = hostIsMusl,
                               glibc: () => [number, number] | null = hostGlibc): boolean {
   if (musl()) return true;

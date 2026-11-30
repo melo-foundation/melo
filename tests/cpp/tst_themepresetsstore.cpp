@@ -245,7 +245,7 @@ private slots:
         store_->setActive(QStringLiteral("brutalissimo"));
         store_->setColourMode(QStringLiteral("dark"));
         store_->pickColour(QStringLiteral("dark"), QStringLiteral("dark"));
-        // a layered accent, as Malachite's (an extra theme now) carries
+        // a layered accent
         store_->setTintEdit(QStringLiteral("accent"), {{QStringLiteral("layers"),
             QVariantList{QVariantMap{{QStringLiteral("source"), QStringLiteral("agate")}}}}});
         const QVariantMap ink = tintById(QStringLiteral("ink"));
@@ -631,9 +631,8 @@ private slots:
         store_->deleteTheme(night);
     }
 
-    // an older melo's colour edits kept per preset: each row's newest is its Custom, the presets original
-    // Concrete and Raw/Concrete shipped before they became Swiss and Brutalissimo: a saved pick,
-    // the recently worn, a theme's colour pick and a bar slot naming the old ids take the new ones
+    // the retired ids concrete and raw-concrete read as swiss and brutalissimo: a saved pick,
+    // the recently worn, a theme's colour pick and a bar slot naming them take the new ones
     void renamedBuiltInsFollow() {
         settings_->uiApply({{"themeRecents", QStringList{"raw-concrete", "modern", "concrete", "swiss"}},
                             {"themePresets", QVariantMap{{"concrete", QVariantMap{{"colours", "dark"}}}}},

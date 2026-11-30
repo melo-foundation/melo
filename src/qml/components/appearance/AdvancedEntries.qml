@@ -172,6 +172,7 @@ Column {
             Repeater {
                 model: adv.openEntries[entryGroup.modelData.index] ? adv.entryPointers(entryGroup.modelData) : []
                 ARow {
+                    id: ptrRow
                     required property var modelData
                     required property int index
                     objectName: "advancedPtr:" + entryGroup.index + ":" + index
@@ -182,8 +183,8 @@ Column {
                     PushButton {
                         anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
                         width: Theme.ctl(22); height: Theme.sp(22); pad: 0; label: "×"; fontSize: 11
-                        onClicked: ThemeBackend.removeAdvancedPointer(entryGroup.modelData.index, parent.parent.modelData.op,
-                                                                      parent.parent.modelData.ptr, entryGroup.modelData)
+                        onClicked: ThemeBackend.removeAdvancedPointer(entryGroup.modelData.index, ptrRow.modelData.op,
+                                                                      ptrRow.modelData.ptr, entryGroup.modelData)
                     }
                 }
             }

@@ -39,7 +39,7 @@ Column {
     readonly property bool band: place === "band"
     // where the words start: a row's inset into the area, or in a band the page header's
     // on the window's text axis (Theme.textAxis), by the first letter's ink, when the theme sets one
-    // the words' font from its sources: read back from the words, it looped through their step
+    // the words' font from its sources: read back from the words, it loops through their step
     readonly property bool stepped: Theme.stepSet("placeholder")
     readonly property real wordsPx: stepped ? Theme.fs(en.size, "placeholder") : Theme.fs(en.size)
     readonly property int wordsWeight: stepped ? Theme.fw(en.weight, "placeholder@" + en.size) : en.weight

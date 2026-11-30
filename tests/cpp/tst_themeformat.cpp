@@ -504,7 +504,7 @@ private slots:
         QCOMPARE(row["height"].toDouble(), 40.0);
         QVERIFY(!row.contains("maxH"));
         QCOMPARE(row["items"].toArray()[0].toObject()["height"].toString(), QStringLiteral("fill"));
-        // a Swiss document with fill cards: the title and time cards fill their 30 px row
+        // a document with fill cards: the title and time cards fill their 30 px row
         const QJsonObject outer = STACKED("swiss-fill.json")["items"].toArray()[0].toObject();
         QCOMPARE(outer["maxH"].toDouble(), 62.0);
         const QJsonObject cards = outer["items"].toArray()[1].toObject()["items"].toArray()[0].toObject();

@@ -9,8 +9,7 @@ import ".."
 // with `capFit` set the capitals are that tall instead of the step's size. A caller sets
 // y = (inner top) - capTop, which puts the cap tops on the top rule and the baseline on the bottom.
 // Under `pageTitle.gap` each letter is its own Text, set `gap` px from the ink before it (the first
-// from this item's left edge): even spacing that tracking cannot give (Inter Black at -2: R|I 1 device
-// px, M|E 8). The words' own Text stays for the layout and draws nothing. Fitted, the letters are a
+// from this item's left edge): even spacing that tracking cannot give. The words' own Text stays for the layout and draws nothing. Fitted, the letters are a
 // device px taller than the box at each end and clipped to it: a Text's baseline lands where its
 // layout rounds it (0.3–0.8 device px off), and the overscan puts the edges' shaded rows under the
 // rules instead of inside the box.

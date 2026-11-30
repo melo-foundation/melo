@@ -25,7 +25,7 @@ Window {
     signal guestReset()             // Main reloads Home
     signal editAppearanceRequested()   // Main opens the editor beside melo
     // the worn palette's art in the filter picker, as Look › Media filter's Edit: a theme option that
-    // would draw over it (Swiss's Art Mono, Colour) goes first to its choice that leaves the palette's own
+    // would draw over it goes first to its choice that leaves the palette's own
     function editArt(from) {
         for (const o of ThemeBackend.themeOptions) {
             if (!o.values.some(v => v.media)) continue

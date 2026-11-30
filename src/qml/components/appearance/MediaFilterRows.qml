@@ -3,8 +3,7 @@ import ".."
 import "../.."
 
 // Look › Media filter: the shared stack, edited in the colour picker as a stack of filters
-// and shown live as it moves; then each target off, on the
-// shared stack, or on its own (mediaFilter { layers, on }, mediaFilterArt … { layers }).
+// and shown live as it moves; then each target off, on the shared stack, or on its own (mediaFilter { layers, on }, mediaFilterArt … { layers }).
 Column {
     id: mr
     width: parent ? parent.width : 300

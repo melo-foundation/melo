@@ -275,7 +275,7 @@ class TestThemeMigration : public QObject {
             return std::abs(was.opacity.value(k).toDouble(-1) - 0.65) < 1e-9; });
         if (transparency == QLatin1String("solid") && oldSolid)
             for (const QString& k : content) was.opacity[k] = 1.0;
-        // Modern draws no outline on its text in any transparency (d9191bb79)
+        // Modern draws no outline on its text in any transparency
         const QVariantMap oldText = was.palette.value("text").toMap();
         if (oldText.value("effect").toMap().value("kind") == QLatin1String("outline")) {
             QVariantMap bare = oldText;

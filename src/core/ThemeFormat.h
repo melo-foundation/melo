@@ -53,7 +53,7 @@ QJsonObject normalisedBuiltIn(const QJsonObject& theme, QStringList* problems);
 QJsonValue menuBlurValue(const QJsonValue& v);
 // artTone (with artDark, artLight) as the mediaFilter it reads as; `colour` is no layers
 QJsonValue mediaFilterFromArtTone(const QString& tone, const QJsonValue& dark, const QJsonValue& light);
-// presets' set pointers as today's: /settings/artTone becomes /settings/mediaFilter
+// presets' set pointers in the current format: /settings/artTone becomes /settings/mediaFilter
 QJsonObject migratePresetSet(const QJsonObject& set);
 QJsonObject migratePresets(QJsonObject presets);
 

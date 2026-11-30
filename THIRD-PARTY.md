@@ -8,10 +8,13 @@ below carry their own terms. The LGPL texts are in `LICENSES/`.
 | Component | Licence | Where |
 |---|---|---|
 | Red Hat Display | OFL-1.1 | `assets/fonts/`, licence text alongside |
+| Selawik 1.01 | OFL-1.1 | `assets/fonts/`, licence text alongside |
+| Noto Sans 2.015 | OFL-1.1 | `assets/fonts/`, licence text alongside |
+| Inter and Inter Display 4.1 | OFL-1.1 | `assets/fonts/`, licence text alongside |
 | KWin `blur` and `contrast` Wayland protocols | LGPL-2.1-or-later | `protocols/blur.xml`, `protocols/contrast.xml` |
 | `ext-background-effect-v1` Wayland protocol, from wayland-protocols 1.49 | MIT, notice in the file | `protocols/ext-background-effect-v1.xml` |
 | `xdg-shell` Wayland protocol, from wayland-protocols as vendored in qtwayland 6.11.2 | MIT, notice in the file | `protocols/xdg-shell.xml` |
-| Feather icons `search`, `x`, `shuffle` and `sliders` (path data) | MIT, notice below | `src/qml/style/Theme.qml`: glyphs `search`, `close`, `shuffle`, `eq` |
+| Feather icons `search`, `x`, `shuffle`, `sliders` and `rotate-ccw` (path data) | MIT, notice below | `src/qml/style/Theme.qml`: glyphs `search`, `close`, `shuffle`, `eq`, `revert` |
 
 ## In the Linux packages (AppImage, rpm, deb, Arch)
 
@@ -26,7 +29,8 @@ below carry their own terms. The LGPL texts are in `LICENSES/`.
 | SOIL2 and stb_image (built into projectM) | public domain (stb_image: public domain or MIT) | static |
 | zlib | Zlib | shared |
 | wayland-client | MIT | shared |
-| FFmpeg 7.1.5, minimal build, unmodified | LGPL-2.1-or-later; text in `share/melo/ffmpeg-COPYING.LGPLv2.1` | separate program |
+| FFmpeg 9.1, minimal build, unmodified | LGPL-2.1-or-later; text in `share/melo/ffmpeg-COPYING.LGPLv2.1` | separate program |
+| Chromaprint 1.6.0 `fpcalc` with KissFFT, unmodified, linked with the FFmpeg above | LGPL-2.1-or-later as a whole (own code MIT, KissFFT BSD-3-Clause); text in `share/melo/chromaprint-LICENSE.md` | separate program |
 
 The full AppImage also ships:
 
@@ -64,7 +68,8 @@ files and the SPDX texts in `share/melo/arch-licenses/`. Among them:
 | Mesa 26.2.3 (Arch) | MIT AND BSD-3-Clause AND SGI-B-2.0 |
 | LLVM 22.1.8 libraries, X86 and AMDGPU targets only, from github.com/pkgforge-dev/archlinux-pkgs-debloated | Apache-2.0 WITH LLVM-exception |
 | libglvnd | BSD-like, text in `share/melo/arch-licenses/libglvnd/` |
-| GStreamer 1.0 core and the base, good and bad plugins it uses | LGPL-2.1-or-later |
+| GStreamer 1.0 core and the base and good plugins it uses | LGPL-2.1-or-later |
+| GStreamer bad plugins, modified (`av1parse`) | LGPL-2.1-or-later |
 | GStreamer `faad` plugin and libfaad2 | GPL-2.0-or-later |
 | glib, glib-networking, libsoup 3, GnuTLS | LGPL-2.1-or-later (libsoup: LGPL-2.0-or-later) |
 | OpenSSL 3 | Apache-2.0 |
@@ -83,14 +88,18 @@ AppImage and the Arch package use the system's Node.js.
 
 ## In the Windows build
 
-| Component | Licence |
-|---|---|
-| Qt 6.7 | LGPL-3.0-only |
-| projectM 4.1.6, modified | LGPL-2.1-or-later |
-| GLEW | BSD-3-Clause AND MIT |
-| GStreamer runtime DLLs | the notices shipped with the GStreamer runtime |
-| Node.js 22 | MIT and the licences in Node's LICENSE |
-| Microsoft Visual C++ runtime | Microsoft's redistributable terms |
+| Component | Licence | Linked |
+|---|---|---|
+| Qt 6.12.0 (qtbase, qtdeclarative, qtsvg, qtimageformats, qt5compat, qtshadertools), modified | LGPL-3.0-only | static |
+| HarfBuzz, libpng, libjpeg, PCRE2, zlib and libwebp as built into Qt | their own licences, listed in Qt's third-party attributions | static |
+| projectM 4.1.7, modified | LGPL-2.1-or-later | shared |
+| GLEW | BSD-3-Clause AND MIT | shared |
+| zlib | Zlib | shared |
+| FFmpeg 9.1, minimal build, unmodified | LGPL-2.1-or-later; text in `app\ffmpeg-COPYING.LGPLv2.1` | separate program |
+| Chromaprint 1.6.0 `fpcalc` with KissFFT, unmodified, linked with the FFmpeg above | LGPL-2.1-or-later as a whole (own code MIT, KissFFT BSD-3-Clause); text in `app\chromaprint-LICENSE.md` | separate program |
+| GStreamer runtime DLLs (bad plugins modified: `wasapi2`, `av1parse`) | LGPL-2.1-or-later; the notices shipped with the GStreamer runtime | shared |
+| Node.js 22 | MIT and the licences in `app\node-LICENSE` | separate program |
+| Microsoft Visual C++ runtime | Microsoft's redistributable terms | shared |
 
 ## Sidecar
 
@@ -104,6 +113,7 @@ Bundled into `melo-sidecar.mjs`:
 | meriyah | ISC |
 | bgutils-js | MIT |
 | openpgp 6.3.2 | LGPL-3.0-or-later |
+| tldts 7.4.10, with the Public Suffix List | MIT; the list MPL-2.0 |
 
 Shipped as `share/melo/node_modules/`, each package with its own licence file:
 jsdom and its dependencies.
@@ -127,23 +137,42 @@ No Winamp skin archives are included.
 ## LGPL obligations
 
 The Linux packages link Qt and projectM statically, and both are modified. The
+Windows build links Qt statically. The
 lite AppImage's runtime links libfuse 3.15.0 statically, with the runtime's own
 `patches/libfuse/mount.c.diff`.
 
 - **Modifications.** Qt: `patches/qtdeclarative-6.12.0-stacking-walk.patch`,
   written by Tomasz Kalisiak as Qt Gerrit change 736359 (QTBUG-134949, not
   merged upstream), backported to Qt 6.12.0 by melo-foundation on 2026-10-08;
+  `patches/qtdeclarative-6.12.0-guard-dedupe.patch`,
+  `patches/qtdeclarative-6.12.0-recyclepool-trim.patch`,
+  `patches/qtdeclarative-6.12.0-root-id-guard.patch`,
+  `patches/qtdeclarative-6.12.0-text-node-aa.patch` and
+  `patches/qtdeclarative-6.12.0-v4-page-trim.patch`, written by
+  melo-foundation for melo on 2026-11-17;
   `patches/qtbase-6.12.0-http-response-limits.patch` and
   `patches/qtbase-6.12.0-cbor-url-json.patch`, Qt's own fixes from Qt 6.12.1
   (CVE-2026-116337, CVE-2026-105924), backported to Qt 6.12.0 by
-  melo-foundation on 2026-11-17.
+  melo-foundation on 2026-11-17;
+  `patches/qtbase-6.12.0-lone-regional-indicator.patch`,
+  `patches/qtbase-6.12.0-ignorables-no-fallback.patch` and
+  `patches/qtdeclarative-6.12.0-inline-images-relayout.patch`, written by
+  melo-foundation for melo on 2026-11-18.
   projectM: `patches/projectm-caller-fbo.patch`, modified by melo-foundation
   for melo on 2026-09-02.
   Node.js, in the AppImages and the deb and rpm packages:
   `patches/node-22.23.5-pointer-compression-ro-heap.patch`, written by
   melo-foundation for melo on 2026-11-19, built with pointer compression.
+  GStreamer, in the Windows build and the anylinux AppImage: the `wasapi2`
+  (Windows only) and `videoparsers` plugins of gst-plugins-bad 1.28.7 (Windows)
+  or the Arch version (anylinux) with `patches/gst-plugins-bad-1.28.7-wasapi2-buffer-time.patch`,
+  `patches/gst-plugins-bad-1.28.7-av1parse-broken-tu.patch` and
+  `patches/gst-plugins-bad-1.28.9-av1parse-broken-tu.patch`, written by
+  melo-foundation for melo on 2026-11-21.
 - **Source.** Every Linux release has `melo-sources.tar` beside its builds: the
-  source of Qt 6.12.0, projectM 4.1.7 and FFmpeg 7.1.5 with melo's patches, the
+  source of Qt 6.12.0 (the Windows build's modules included), projectM 4.1.7
+  and FFmpeg 9.1 with melo's patches, gst-plugins-bad 1.28.7 with melo's
+  patches, Chromaprint 1.6.0, the
   type2-runtime 20251108 source with libfuse 3.15.0 and squashfuse 0.5.2, and
   the Ubuntu source package of every library the full AppImage bundles, and
   for the anylinux AppImage: the Arch packaging and upstream sources of every

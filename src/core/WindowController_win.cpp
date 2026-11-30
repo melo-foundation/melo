@@ -850,7 +850,7 @@ private:
                              .arg(info.AccumulatedFrames > 1 ? QStringLiteral(" (%1 frames unseen)").arg(info.AccumulatedFrames - 1)
                                                              : QString()));
                     // the bar as it was when the switch began: the first real desktop image with
-                    // melo on top at the bar point (taken while covered, it would call the cover melo)
+                    // melo on top at the bar point (taken while covered, the covering window would pass as melo)
                     if (!haveRef && ((c[0] | c[1] | c[2]) & 0xffffff)) {
                         const QString why = notJudged();
                         const bool unlike = lastRefSet_ && !alike(c[0], lastRef_[0]) && !alike(c[1], lastRef_[1]) && !alike(c[2], lastRef_[2]);

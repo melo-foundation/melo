@@ -79,7 +79,7 @@ QJsonObject normalisedBuiltIn(const QJsonObject& in, QStringList* problems) {
     return t;
 }
 
-// A preset entry's `set` as today's: an artTone pointer sets the media filter it reads as;
+// A preset entry's `set` in the current format: an artTone pointer sets the media filter it reads as;
 // artDark and artLight set the tint layer's ends.
 QJsonObject migratePresetSet(const QJsonObject& set) {
     QJsonObject out;

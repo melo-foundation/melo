@@ -98,14 +98,14 @@ vec3 mfPosterize(vec3 c, vec4 p2, float at, float n, vec2 px) {
 }
 // one channel's light for a dither's fraction: linear (gamma 1) or as stored
 vec3 mfLight(vec3 v, float linear) { return linear > 0.5 ? mfLinear(v) : v; }
-// Ordered dither as TIP's "Nearest (bias)": MediaFilter.cpp's ditherCell. The threshold's offset
+// Ordered dither by bias: MediaFilter.cpp's ditherCell. The threshold's offset
 // (bias) over the set's count, added to the colour, then the nearest of the set: a colour on one of
 // the set stays it
 // `p6`: a depth's levels a channel in yzw, fed to the dither under it
 vec3 mfDitherCell(vec3 c, vec4 p2, vec4 p3, vec4 p6, float match, float at, float n, float bias) {
     bool chosen = p3.w > 0.5 && n > 0.5;
     vec3 lv = p6.y > 0.5 ? p6.yzw : vec3(max(p2.y, 2.0));
-    // no further than Bayer 8's own offset, TIP's: MediaFilter.cpp's kBiasReach
+    // no further than Bayer 8's own offset: MediaFilter.cpp's kBiasReach
     vec3 o = vec3(clamp(bias, -0.4921875 * p2.z, 0.4921875 * p2.z)) / (chosen ? vec3(n) : lv);
     c = clamp(clamp(c, 0.0, 1.0) + o, 0.0, 1.0);
     if (chosen) {

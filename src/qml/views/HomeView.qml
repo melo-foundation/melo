@@ -33,8 +33,7 @@ HostedView {
 
     readonly property bool ytMusic: Settings.homeSource !== "youtube"
 
-    // YTM section cards share the rec-grid tile geometry (same column
-    // math, same reserve, same scaled text block) — they are tiles.
+    // YTM section cards are tiles: the rec grid's column math, reserve and scaled text block.
     // Subtract the scrollbar's column, as the rec grid does: without it a row is a column short.
     readonly property int ytAvailW: (ruled ? width : width - GridUi.padX) - Theme.mainScrollGutter
     readonly property int ytCols: GridUi.colsFor(ytAvailW, GridUi.growth)

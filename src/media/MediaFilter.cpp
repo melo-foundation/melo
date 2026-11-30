@@ -29,7 +29,7 @@ std::vector<Layer> parse(const QString& code) {
         l.p2 = QVector4D(v[2], v[3], v[4], v[5]);
         l.p3 = QVector4D(v[6], v[7], v[8], v[9]);
         if (f.size() >= 18) { l.p4 = QVector4D(v[10], v[11], v[12], v[13]); l.p5 = QVector4D(v[14], v[15], v[16], v[17]); }
-        else if (l.kind == Dither) {   // an older dither: the later options at their old behaviour
+        else if (l.kind == Dither) {   // a dither saved with eight floats: options past eight take the values it was drawn with
             l.p4 = QVector4D(1, 0, 1, 0); l.p5 = QVector4D(1, 0, 1, 1);
         }
         if (f.size() == 26) { l.p6 = QVector4D(v[18], v[19], v[20], v[21]); l.p7 = QVector4D(v[22], v[23], v[24], v[25]); }
@@ -146,7 +146,7 @@ struct PaletteMap {
         }
     }
     // the search's answers by the colour's 8-bit value: a picture repeats its colours, so most
-    // pixels are a lookup (a 360 px card, palette of 4: 17 ms searched, see paletteCost)
+    // pixels are a lookup (a 360 px card, palette of 4: 17 ms searched)
     // made on first use: a layer with no colours of its own pays nothing
     mutable std::vector<uint32_t> seenKey;
     mutable std::vector<uint8_t> seenAt;
@@ -256,7 +256,7 @@ RGB fromOklab(float L, float a, float b) {
 // Posterize's styles: 0 bands of OKLab lightness, the colour kept; 1 bands of lightness,
 // chroma and hue; 2 the bands' edges broken with blue noise; 3 the nearest chosen colour
 RGB posterize(const Layer& l, const PaletteMap* pm, RGB c, int x, int y) {
-    // 10 and 11: bands and poster, asked by the memo with no memo of their own
+    // style + 10: the same style, asked from inside the memo, worked out without it
     const int asked = int(l.p2.y() + 0.5f), style = asked >= 10 ? asked - 10 : asked;
     if (style == 3) {
         if (!pm || pm->n == 0) return c;
@@ -371,13 +371,13 @@ RGB nearestOfSet(const Layer& l, const PaletteMap* pm, RGB c) {
     return {toLevel(c.r, n), toLevel(c.g, n), toLevel(c.b, n)};
 }
 constexpr float kBiasReach = 31.5f / 64.0f;
-// Ordered dither as TIP's "Nearest (bias)": the threshold's offset (bias, -0.5..0.5 times the
+// Ordered dither by bias: the threshold's offset (bias, -0.5..0.5 times the
 // strength) over the set's count is added to the colour as stored, and the nearest of the set
 // taken. A colour on one of the set, or near it, stays that colour: flat ground stays flat, and
 // only a tone between two of the set breaks into both.
 RGB ditherCell(const Layer& l, const PaletteMap* pm, RGB c, float bias) {
     const bool chosen = l.p3.w() > 0.5f && pm && pm->n > 0;
-    // the offset reaches no further than Bayer 8's own, TIP's: 31.5/64 either way, so a colour a
+    // the offset reaches no further than Bayer 8's own: 31.5/64 either way, so a colour a
     // hair past a quarter step from a level stays it under blue noise's extremes too
     const float b = std::clamp(bias, -kBiasReach * l.p2.z(), kBiasReach * l.p2.z());
     // over the set's count: the colours, or the levels a channel (a depth's over it in p6.yzw)

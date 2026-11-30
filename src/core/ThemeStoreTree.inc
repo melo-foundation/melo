@@ -970,8 +970,8 @@ void ThemeStore::setTintLayers(const QString& id, const QVariantList& layers) {
         writeTints(list);
     } else endPreview();
 }
-// Two lists of a tint's layers that differ only in numbers inside `params`: a lever moved. Not
-// with a picture or a contour, whose levers change what is built (a file, the field's reach).
+// Two lists of a tint's layers that differ only in numbers inside `params`: a lever moved. A
+// picture or a contour never counts: its levers change what is built (a file, the field's reach).
 static bool leversOnly(const QJsonArray& was, const QJsonArray& now) {
     if (was.size() != now.size() || was.isEmpty()) return false;
     const auto lever = [](const QJsonValue& v) { return v.isDouble() || v.isBool() || v.isUndefined(); };

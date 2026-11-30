@@ -5,8 +5,8 @@ import "../../src/qml/components"
 import "../../src/qml/components/barcells"
 
 // The volume as its word (`"show": "word"`): "vol 72", a drag up or down moves it (across under
-// wordDrag "horizontal"), a click
-// mutes and gives the level back, the arrow keys step it, and it keeps its width.
+// wordDrag "horizontal"), a click mutes and gives the level back, the arrow keys step it, and it
+// keeps its width.
 // Run: QT_QPA_PLATFORM=offscreen qmltestrunner-qt6 -input tests/qml/tst_volumeword.qml
 Item {
     id: scene

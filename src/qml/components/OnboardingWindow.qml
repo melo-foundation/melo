@@ -41,7 +41,7 @@ MeloWindow {
     // the title bar's close and Escape end first run as Skip does
     onCloseRequested: obw.finish()
 
-    // the label column: its widest label in the theme's font, never under 96 (a wider font ran the field over it)
+    // the label column: its widest label in the theme's font, never under 96 (a wider font would run the field over it)
     FontMetrics { id: labelFm; font { pixelSize: Theme.fs(12); family: Theme.fontFamily } }
     readonly property real labelW: Math.max(Theme.ctl(96), Math.ceil(Math.max(...["Theme", "Mode", "Transparency", "Player",
         "Window fade", "Mini player", "Account/Profile", "Source", "Language", "Region", "Names"].map(t => labelFm.advanceWidth(t)))) + Theme.gap(10))

@@ -112,6 +112,7 @@ Flickable {
                      options: [ { v: "auto", l: "Auto" }, { v: "under", l: "Under" }, { v: "edge", l: "Window edge" } ]
                      write: (k, v) => yp.arranger.setCentreScrub(v) }
         ARow {
+            id: narrowRow
             objectName: "rowNarrowVariant"
             visible: yp.barRows && !!yp.arranger && !!yp.arranger.storedDoc
             readonly property var firstVar: yp.arranger && yp.arranger.storedDoc && (yp.arranger.storedDoc.variants || []).length > 0
@@ -125,13 +126,13 @@ Flickable {
                 spacing: Theme.gap(4)
                 PushButton {
                     objectName: "narrowVariantAdd"
-                    visible: !parent.parent.parent.firstVar
+                    visible: !narrowRow.firstVar
                     height: Theme.sp(22); label: "Add"; fontSize: 11
                     onClicked: yp.arranger.addNarrowVariant()
                 }
                 PushButton {
                     objectName: "narrowVariantRemove"
-                    visible: !!parent.parent.parent.firstVar
+                    visible: !!narrowRow.firstVar
                     height: Theme.sp(22); label: "Remove"; fontSize: 11
                     onClicked: yp.arranger.removeNarrowVariant()
                 }

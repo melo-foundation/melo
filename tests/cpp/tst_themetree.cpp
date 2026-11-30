@@ -208,7 +208,7 @@ private slots:
                 if (id != QLatin1String("midnight-stars") && kNextModernTaken.contains(role)) continue;
                 QJsonValue was = ThemeFormat::drawnEntry(gp, role, true);
                 const QJsonValue is = ThemeFormat::drawnEntry(np, role);
-                // Modern Clear no longer applies an outline effect to text (or roles inheriting from it)
+                // Modern Clear draws no outline effect on text or the roles that inherit from it
                 if (id.endsWith(QLatin1String("-transparent")) && was.isObject()
                     && was.toObject().value(QStringLiteral("effect")).toObject().value(QStringLiteral("kind")).toString() == QLatin1String("outline")
                     && was.toObject().size() == 2 && was.toObject().contains(QStringLiteral("colour")))

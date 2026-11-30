@@ -706,7 +706,7 @@ struct Runner {
         }
         return out;
     }
-    // Editing target B must never silently reset or drop an unrelated previously edited colour A.
+    // Editing target B never resets or drops an edited colour A elsewhere.
     void checkPreserved(const QString& inv, const QVariantMap& over0, const QVariantMap& over1,
                         const QString& allowedOverrideKey, bool allowAnyOverride,
                         const QMap<QString, QVariantMap>& tints0, const QMap<QString, QVariantMap>& tints1,
@@ -1159,9 +1159,8 @@ private slots:
         QVERIFY2(!g, g ? qPrintable(g->inv + " " + g->op + ": " + g->detail) : "passes");
     }
 
-    // Targeted regression coverage for multi-step colour edits where changing colour B
-    // must never reset a previously committed colour A (desktop colours, Own after tint,
-    // overlapping picker / peer picker opens, nested editTint, dangling previews, async RPCs).
+    // Changing colour B never resets a committed colour A: desktop colours, Own after a tint,
+    // overlapping and peer picker opens, nested editTint, dangling previews, async RPCs.
     void multiEditPreservesUnrelatedColours() {
         if (!engine_) engine_ = std::make_unique<QQmlEngine>();
         Env en;

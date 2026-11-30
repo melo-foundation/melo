@@ -371,7 +371,7 @@ Window {
         }
     }
     // KWin can keep a window above only once it is mapped: a restored pin is set again at
-    // each window's first frame (at startup it found neither window)
+    // each window's first frame (at startup neither window is there yet)
     function repin() { if (alwaysOnTop) Qt.callLater(() => WindowCtl.setKeepAbove(root.alwaysOnTop)) }
     property bool miniPinFramed: false
     Connections {

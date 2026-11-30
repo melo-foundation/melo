@@ -2150,7 +2150,7 @@ QtObject {
     // Compares the parts rather than building a key: this runs on every role() and
     // inkRole() call, and a fresh string each time feeds GUI-thread GC.
     // Two ints and two identities: every role() and inkRole() binding depends on what
-    // this reads (12 us a call, 35 ms a pick). A handler bumping roleGen when one of
+    // this reads (35 ms a pick). A handler bumping roleGen when one of
     // them changes is a binding loop: their first read runs inside a role() reader.
     function memoGen() {
         const m = memo, rg = roleGen, kg = keysGen, om = opacityMap, sk = styledKinds
@@ -3688,7 +3688,7 @@ QtObject {
         return Math.max(Math.min(v, 0), v - by)
     }
     // A list row's padding above and below its words. Compact and ruled, the line sits in the
-    // middle of the cell the eye sees, from the row's lead to its bottom rule (3 px in Swiss)
+    // middle of the cell the eye sees, from the row's lead to its bottom rule
     function rowPad(side, compact) {
         const v = rowInset(side, compact ? 3 : 0)
         if (side === "top") return v + (compact ? 0 : rowLead)

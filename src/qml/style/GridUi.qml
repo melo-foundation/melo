@@ -46,7 +46,7 @@ Item {
     // 400px wide and look lost at 1000: the references use a noticeably
     // larger tile once there is room for one.
     // Both take the row's own width: given its content's, the thumbnail steps one row inset
-    // (20 px in Swiss) after the height
+    // after the height
     function rowH(w) { return w >= 760 ? 64 : 52 }
     function rowThumbW(w) { return Theme.art(w >= 760 ? 96 : 64) }
 

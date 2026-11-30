@@ -594,8 +594,8 @@ ThemeStore::ThemeStore(SettingsStore* settings, QObject* parent)
             }
         }
         refreshCustoms();
-        // a palette or tint edit arriving with the settings — from the sidecar
-        // at start, or an edit — is drawn
+        // a palette or tint edit arriving with the settings (from the sidecar at start, or an
+        // edit) is drawn
         {
             const QVariantList edits{settings_->uiGet("paletteOverrides", QVariantMap{}),
                                      settings_->uiGet(QStringLiteral("tints"))};
@@ -1144,7 +1144,7 @@ static QVariant flattened(const QVariant& v) {
 // What a palette and its tints draw, its pictures swapped in: a commit and a
 // picker's preview of the same value draw the same bytes.
 QVariantMap ThemeStore::drawFrom(const QJsonObject& raw, const QJsonArray& tints) {
-    // the palette is drawn afresh: a lever step shown over the last one ends
+    // the palette is drawn afresh, ending any lever step shown over the last one
     if (!leverTint_.isEmpty()) { leverTint_.clear(); emit tintLevers(QString(), {}); }
     shownTints_ = tints;
     lastDrawn_ = drawnPalette(withInline(raw), tints);
@@ -4869,7 +4869,7 @@ static bool windowPaletteTranslucent(const QVariantMap& palette) {
 }
 
 QString ThemeStore::drawnGlassBlur(bool presetBlur) const {
-    // An authored-translucent theme with blur off (e.g. Modern Clear) or an explicit blur override keeps blur off.
+    // An authored-translucent theme with blur off (e.g. Modern on its Clear transparency) or an explicit blur override keeps blur off.
     const bool explicitOff = settings_->uiHas(QStringLiteral("blur"))
         || wornSettings().value(QStringLiteral("opacity")).toObject().value(QStringLiteral("window")).toDouble(1.0) < 1.0;
     const bool blurOn = presetBlur

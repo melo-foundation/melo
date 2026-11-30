@@ -123,7 +123,7 @@ Column {
                     anchors.fill: parent
                     verticalAlignment: Text.AlignVCenter
                     visible: !glyphTextIn.text.length && !glyphTextIn.activeFocus
-                    text: "empty (hidden)"
+                    text: "none"
                     color: Theme.textFaint
                     font: glyphTextIn.font
                 }

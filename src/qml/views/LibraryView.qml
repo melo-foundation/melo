@@ -599,7 +599,7 @@ HostedView {
                     strip: sortRow
                     on: !view.ruled && (Theme.chipSeparator !== "none" || Theme.chips === "underline" || Theme.chips === "bracket")
                     // from where the row sits unfitted (sortRow.x follows the fitted first word); set once
-                    // its inputs settle: as a binding it re-entered itself while a theme switch relaid the tabs
+                    // its inputs settle: as a binding it re-enters itself while a theme switch relays the tabs
                     function measure() {
                         room = libLayoutTgl.x - (libHead.onAxis && firstSort ? Theme.textAxis - firstSort.naturalInkL : sortRow.x) - Theme.gap(8)
                     }

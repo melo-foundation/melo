@@ -311,9 +311,9 @@ Rectangle {
                              + " appActive=" + (typeof WindowCtl !== "undefined" ? WindowCtl.appActive : "?"))
             if (m.button === Qt.LeftButton && instantMove) {
                 const gen = typeof WindowCtl !== "undefined" ? WindowCtl.moveGeneration() : 0
-                const dist = Math.max(8, Qt.styleHints.mouseDoubleClickDistance)
+                const dist = Math.max(8, Application.styleHints.mouseDoubleClickDistance)
                 const dbl = lastClickAt > 0 && gen === lastClickGen
-                    && (now - lastClickAt) <= Qt.styleHints.mouseDoubleClickInterval
+                    && (now - lastClickAt) <= Application.styleHints.mouseDoubleClickInterval
                     && Math.hypot(m.x - lastClickPos.x, m.y - lastClickPos.y) <= dist
                 if (dbl) {
                     // Wayland's move grab cancels press #1 (wl_pointer.leave), so Qt won't

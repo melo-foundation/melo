@@ -104,7 +104,7 @@ Item {
             wrapMode: tw.host.labelWrap
             maximumLineCount: tw.host.maxLines
             elide: tw.host.labelElide
-            // a step's fixed line only: the blend twin never took a proportional one
+            // a step's fixed line only: the blend twin keeps 1.0 under a proportional one
             lineHeightMode: tw.host.labelLineMode ?? tw.host.lineHeightMode
             lineHeight: lineHeightMode === Text.FixedHeight ? tw.host.labelLineHeight ?? tw.host.lineHeight : 1.0
             color: tw.adaptive ? "#ffffff" : tw.r.colour
