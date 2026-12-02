@@ -2,7 +2,7 @@ name: cve
 
 # Every morning: the latest release's SBOM and main's pins, against OSV, the
 # Arch tracker, Qt's vulnerability list, Node.js's security database and NVD.
-# One issue per CVE melo may reach (label "cve"); fixes stay manual.
+# One issue per component melo may reach, listing its CVEs (label "cve"); fixes stay manual.
 # Issues go to CVE_ISSUES_REPO (a repository variable) with CVE_ISSUES_TOKEN,
 # else to this repository with its own token. NVD_API_KEY is optional.
 on:
