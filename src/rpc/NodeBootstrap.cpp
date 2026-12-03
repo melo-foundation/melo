@@ -11,8 +11,8 @@
 
 // Pinned runtime — bump both together (sha from nodejs.org/dist/vX/SHASUMS256.txt,
 // linux-x64.tar.xz line)
-static const char* kNodeVersion = "22.23.5";
-static const char* kNodeSha256  = "cdeb8670a0c81f51b4dc4ac61919f9b1ad917b304bf8221eb939570663d240f8";
+static const char* kNodeVersion = "22.24.0";
+static const char* kNodeSha256  = "d97f6cf3dcda8aac8401ffc168b0e6b6debb387a10816752e40e4bc88de33fa2";
 
 QString NodeBootstrap::pinnedVersion() { return QString::fromLatin1(kNodeVersion); }
 
