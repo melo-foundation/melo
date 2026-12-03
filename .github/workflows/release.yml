@@ -296,6 +296,9 @@ jobs:
           sudo apt-get update
           sudo apt-get remove -y 'libunwind-*-dev' || true
           sudo apt-get install -y --no-install-recommends $APT_PACKAGES
+          # the full AppImage bundles the runner's Ubuntu libraries: take every jammy security update first
+          up=$(apt list --upgradable 2>/dev/null | awk -F/ '/jammy-(security|updates)/ {print $1}')
+          [ -z "$up" ] || sudo apt-get install -y --only-upgrade --no-install-recommends $up
 
       - uses: actions/cache/restore@v6
         with:
