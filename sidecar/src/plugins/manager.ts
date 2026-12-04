@@ -311,11 +311,15 @@ export function netFlag(version = process.versions.node): string[] {
 }
 
 // The plugin process sees only locale and time zone: tokens, proxy credentials,
-// SSH_AUTH_SOCK and the D-Bus address stay with melo. Windows needs SystemRoot.
+// SSH_AUTH_SOCK and the D-Bus address stay with melo. Windows needs SystemRoot, and
+// melo's OpenSSL paths, or Node reads a config from C:.
 const PLUGIN_ENV_KEYS = ["LANG", "LC_ALL", "LC_CTYPE", "LC_MESSAGES", "TZ", "SystemRoot"];
-export function pluginEnv(env: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
+const WIN_PLUGIN_ENV_KEYS = ["OPENSSL_CONF", "OPENSSL_MODULES", "OPENSSL_ENGINES"];
+export function pluginEnv(env: NodeJS.ProcessEnv = process.env,
+                          platform: NodeJS.Platform = process.platform): NodeJS.ProcessEnv {
   const out: NodeJS.ProcessEnv = {};
-  for (const k of PLUGIN_ENV_KEYS) if (env[k] !== undefined) out[k] = env[k];
+  const keys = platform === "win32" ? [...PLUGIN_ENV_KEYS, ...WIN_PLUGIN_ENV_KEYS] : PLUGIN_ENV_KEYS;
+  for (const k of keys) if (env[k] !== undefined) out[k] = env[k];
   return out;
 }
 

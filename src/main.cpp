@@ -50,6 +50,7 @@
 #include "core/CrashLog_win.h"
 #include "core/StallWatch.h"
 #include "core/AppIdentity_win.h"
+#include "core/OpenSslEnv.h"
 // UTF-16: qputenv's local-8-bit value mangles non-ANSI paths
 static void setEnvW(const wchar_t* name, const QString& value) {
     _wputenv_s(name, qUtf16Printable(QDir::toNativeSeparators(value)));
@@ -395,6 +396,9 @@ int main(int argc, char** argv) {
             || QFileInfo::exists(exeDir + QStringLiteral("/opengl-on"));
         // the bundled files: app\ under melo.exe
         const QString appDir = meloDllDir().isEmpty() ? exeDir : meloDllDir();
+        // before gst_init, Qt network and the sidecar, which inherits them
+        for (const auto& [name, value] : meloOpenSslEnv(appDir))
+            setEnvW(reinterpret_cast<const wchar_t*>(name.utf16()), value);
 
         // settings, library, the GStreamer registry and the log live here:
         // a portable folder under Program Files is not writable

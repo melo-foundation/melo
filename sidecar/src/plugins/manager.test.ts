@@ -7,7 +7,7 @@ import { execSync } from "child_process";
 import { initPlugins, listPlugins, setPluginEnabled, setPluginGrants, pluginSearch,
          pluginResolveStream, dispatchPlayerEvent, sourceList, restartPlugin,
          rescanPlugins, restartAll, pluginSettingFiles, _resetForTests, CHANGED_WARNING,
-         BOX_ERROR, netFlag, checkStreamUrl, within } from "./manager";
+         BOX_ERROR, netFlag, pluginEnv, checkStreamUrl, within } from "./manager";
 import type { PluginGrants } from "./permissions";
 
 const HOST = resolve(__dirname, "../../dist/melo-plugin-host.mjs");
@@ -799,5 +799,13 @@ describe.skipIf(process.platform === "win32")("the plugin box", () => {
     expect(netFlag("22.22.2")).toEqual([]);
     expect(netFlag("24.1.0")).toEqual([]);
     expect(netFlag("26.13.0")).toEqual(["--allow-net"]);
+  });
+
+  it("plugin env keeps melo's OpenSSL paths on Windows only", () => {
+    const env = { OPENSSL_CONF: "C:\\melo\\app\\sidecar\\openssl.cnf", OPENSSL_MODULES: "C:\\melo\\app",
+                  OPENSSL_ENGINES: "C:\\melo\\app", SystemRoot: "C:\\Windows", TOKEN: "x" };
+    expect(pluginEnv(env, "win32")).toEqual({ OPENSSL_CONF: env.OPENSSL_CONF, OPENSSL_MODULES: env.OPENSSL_MODULES,
+                                              OPENSSL_ENGINES: env.OPENSSL_ENGINES, SystemRoot: env.SystemRoot });
+    expect(pluginEnv(env, "linux")).toEqual({ SystemRoot: env.SystemRoot });
   });
 });

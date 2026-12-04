@@ -1794,6 +1794,12 @@ if(Qt6Test_FOUND)
     target_link_libraries(tst_skipbounds PRIVATE Qt6::Core Qt6::Test)
     add_test(NAME skipbounds COMMAND tst_skipbounds)
 
+    # Windows: OpenSSL's config, providers and engines come from melo's folder only
+    add_executable(tst_opensslenv tests/cpp/tst_opensslenv.cpp src/core/OpenSslEnv.h)
+    target_include_directories(tst_opensslenv PRIVATE src/core)
+    target_link_libraries(tst_opensslenv PRIVATE Qt6::Core Qt6::Test)
+    add_test(NAME opensslenv COMMAND tst_opensslenv)
+
     add_executable(tst_tscontinuity tests/cpp/tst_tscontinuity.cpp src/audio/TsContinuity.h)
     target_include_directories(tst_tscontinuity PRIVATE src/audio)
     target_link_libraries(tst_tscontinuity PRIVATE Qt6::Core Qt6::Test ${MELO_GST_LIB})

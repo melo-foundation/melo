@@ -308,6 +308,13 @@ jobs:
       - name: Deploy
         run: ./scripts/deploy-win.ps1
 
+      # main.cpp points OPENSSL_CONF here: present and loading nothing
+      - name: OpenSSL config is melo's
+        run: |
+          $cnf = 'dist\app\sidecar\openssl.cnf'
+          if (-not (Test-Path $cnf)) { throw "dist\app is missing sidecar\openssl.cnf" }
+          if (@(Get-Content $cnf | Where-Object { $_ -match '^\s*[^#\s]' }).Count) { throw "$cnf is not empty" }
+
       # the shipped node.exe, launcher and plugin host: inside the box every
       # route out fails, outside it every route works
       - name: Plugin box holds
@@ -334,6 +341,22 @@ jobs:
           # modal loader/WER dialog that nobody can dismiss; children inherit it
           Add-Type -Namespace W -Name K -MemberDefinition '[DllImport("kernel32.dll")] public static extern uint SetErrorMode(uint m);'
           [W.K]::SetErrorMode(0x8003) | Out-Null
+          # an openssl.cnf where node.exe and libcrypto look by default, one any user can
+          # create when Windows is on another drive; Node cannot start once it reads it
+          $ssl = "$env:CommonProgramW6432\SSL"
+          New-Item -ItemType Directory -Force $ssl | Out-Null
+          @('nodejs_conf = planted', 'openssl_conf = planted', '[planted]', 'providers = planted_providers',
+            '[planted_providers]', 'planted = planted_provider', '[planted_provider]',
+            'module = C:/melo-planted/planted.dll', 'activate = 1') | Set-Content -Encoding ascii "$ssl\openssl.cnf"
+          Remove-Item Env:OPENSSL_CONF, Env:OPENSSL_MODULES, Env:OPENSSL_ENGINES -ErrorAction SilentlyContinue
+          $c = Start-Process -PassThru -NoNewWindow dist\app\node.exe -ArgumentList '-e', '0' `
+                 -RedirectStandardError "$env:RUNNER_TEMP\planted.log"
+          if (-not $c.WaitForExit(60000) -or $c.ExitCode -eq 0) {
+            Remove-Item -Recurse -Force $ssl
+            Get-Content "$env:RUNNER_TEMP\planted.log" -ErrorAction SilentlyContinue
+            throw "node.exe without OPENSSL_CONF ignores $ssl\openssl.cnf: this check proves nothing"
+          }
+          "node.exe without OPENSSL_CONF: exit $($c.ExitCode)"
           Rename-Item 'C:\gstreamer' 'C:\gstreamer-hidden'
           try {
             $p = Start-Process -PassThru -NoNewWindow dist\melo.exe -ArgumentList '--smoke' `
@@ -347,11 +370,13 @@ jobs:
             }
           } finally {
             Rename-Item 'C:\gstreamer-hidden' 'C:\gstreamer'
+            Remove-Item -Recurse -Force $ssl
           }
           # -Raw returns $null for an empty file, and $null -notmatch is not $true
           $log = [string](Get-Content -Raw "$env:RUNNER_TEMP\packaged.log")
           $log
           "exit code: $($p.ExitCode)"
+          if ($log -notmatch 'started, awaiting initialize') { throw "melo's sidecar did not start with an openssl.cnf in $ssl" }
           if ($log -notmatch '\[melo\] ui ready') { throw "packaged UI did not load" }
           if ($log -notmatch '\[melo\] qt stacking patch: applied') { throw "the shipped Qt lacks patches/qtdeclarative-*.patch" }
           if ($log -notmatch '\[sidecar\]') { throw "packaged sidecar did not start" }
@@ -577,7 +602,7 @@ jobs:
           try {
             $names = @($zip.Entries | ForEach-Object { $_.FullName -replace '\\', '/' })
           } finally { $zip.Dispose() }
-          foreach ($want in 'melo/portable', 'melo/melo.exe', 'melo/app/melo.dll') {
+          foreach ($want in 'melo/portable', 'melo/melo.exe', 'melo/app/melo.dll', 'melo/app/sidecar/openssl.cnf') {
             if ($names -notcontains $want) { throw "portable zip is missing $want" }
           }
           $top = @($names | ForEach-Object { ($_ -split '/')[1] } | Where-Object { $_ } | Sort-Object -Unique) -join ','
