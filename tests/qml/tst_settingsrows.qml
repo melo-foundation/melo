@@ -154,5 +154,37 @@ Item {
             setTs("radii", { settingsRow: "full" })
             compare(fa.radius, fa.height / 2)
         }
+
+        // a plugin row's ⚙ shares the switch's centre and draws the settings icon at the theme's icon size,
+        // framed and as a link, with buttons taller and shorter than the switch
+        function shown(name) {
+            let hit = null
+            const walk = (it) => { if (it.objectName === name && it.visible) hit = it; for (const c of it.children) if (!hit) walk(c) }
+            walk(win.contentItem)
+            return hit
+        }
+        function test_the_gear_centres_on_the_switch() {
+            const cy = (it) => it.mapToItem(null, 0, it.height / 2).y
+            const glyphOf = (it) => { for (const c of it.children) if (c.objectName === "iconGlyph") return c; return null }
+            try {
+                win.pluginList = [{ id: "soundcloud", name: "SoundCloud", version: "1.0.0", state: "running", enabled: true,
+                                    settings: [{ key: "clientId", type: "string", label: "Client ID" }],
+                                    capabilities: [], permissions: {}, warnings: [], grants: {} }]
+                win.tab = "plugins"; wait(50)
+                for (const ts of [{}, { pushButtons: "link" }, { buttonHeight: 40 }, { buttonHeight: 14, iconButtonSize: 14 }]) {
+                    Object.assign(Theme.ts, ts); Theme.tsChanged(); wait(20)
+                    const gear = shown("pluginSettings_soundcloud"), sw = shown("pluginOn_soundcloud")
+                    verify(gear !== null && sw !== null)
+                    fuzzyCompare(cy(gear), cy(sw), 0.5, JSON.stringify(ts))
+                    const gl = glyphOf(gear)
+                    verify(gl !== null)
+                    compare(gear.name, "settings")
+                    verify(gl.size >= Theme.glyph(14), "glyph " + gl.size)
+                    compare(gear.framed, ts.pushButtons !== "link")
+                    for (const k in ts) delete Theme.ts[k]
+                    Theme.tsChanged(); wait(20)
+                }
+            } finally { win.pluginList = []; win.tab = "general" }
+        }
     }
 }

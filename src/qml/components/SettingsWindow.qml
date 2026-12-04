@@ -1519,6 +1519,18 @@ Window {
             // the one that undoes something wears the danger ink
             component SBtn: PushButton {}
 
+            // a row's ⚙: the settings icon at the theme's icon size, on a push button's face
+            component SGear: IconButton {
+                signal clicked()
+                anchors.verticalCenter: parent.verticalCenter
+                framed: !Theme.linkButtons
+                name: "settings"
+                ink: Theme.linkButtons ? "link" : "text"
+                hovered: gearMa.containsMouse
+                pressed: gearMa.pressed && gearMa.containsMouse
+                MouseArea { id: gearMa; anchors.fill: parent; hoverEnabled: true; onClicked: parent.clicked() }
+            }
+
             // A background colour, picked with the colour picker rather than
             // typed as hex.
             // The list form: one chip per colour, click to change, right-click
@@ -3083,18 +3095,18 @@ Window {
                                         plugin: pluginBlock.modelData.id, version: pluginBlock.modelData.version,
                                         state: pluginBlock.modelData.state, error: pluginBlock.modelData.error || "" })
                                 }
-                                SBtn {
-                                    anchors.verticalCenter: parent.verticalCenter
+                                SGear {
                                     // Only for an enabled plugin: the manifest schema is read at
                                     // discovery either way, but settings for something not running
                                     // configure nothing visible.
+                                    objectName: "pluginSettings_" + pluginBlock.modelData.id
                                     visible: pluginBlock.modelData.enabled
                                              && (pluginBlock.modelData.settings || []).length > 0
-                                    label: "⚙"
                                     onClicked: win.openPluginSettings(pluginBlock.modelData.id)
                                 }
                                 SToggle {
-                                    anchors.right: undefined; anchors.verticalCenter: undefined
+                                    anchors.right: undefined
+                                    objectName: "pluginOn_" + pluginBlock.modelData.id
                                     enabled: PG.enableToggleEnabled(pluginBlock.modelData)
                                     checked: pluginBlock.modelData.enabled
                                     onToggled: (v) => {
