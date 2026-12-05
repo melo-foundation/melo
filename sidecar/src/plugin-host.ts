@@ -10,7 +10,8 @@
 //      object below.
 // stdout carries JSON-RPC to the sidecar; plugin logging goes to stderr, which
 // the parent forwards prefixed.
-import { readFileSync, writeFileSync, existsSync } from "fs";
+import { readFileSync, existsSync } from "fs";
+import { writeFileAtomic } from "./atomic";
 import { join } from "path";
 import { pathToFileURL } from "url";
 import { createInterface } from "readline";
@@ -289,7 +290,8 @@ const melo = {
     get: (k: string) => storage[k],
     set: (k: string, v: unknown) => {
       storage[k] = v;
-      writeFileSync(storagePath, JSON.stringify(storage));
+      // written whole then renamed, the user's alone: it may hold a sign-in
+      writeFileAtomic(storagePath, JSON.stringify(storage));
     },
   },
   auth: {

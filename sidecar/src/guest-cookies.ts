@@ -7,6 +7,7 @@ import type { Readable, Writable } from "stream";
 import { USER_AGENT } from "./platform";
 import { ytdlp } from "./ytdlp";
 import { makeTempDir, removeTempDir, trackChild } from "./ytdlp-proc";
+import { writeFileAtomic } from "./atomic";
 import { canReadFirefox, firefoxDirectOn, newestFirefoxCookieDb, readFirefoxYoutubeCookies, setFirefoxDirect } from "./firefox-cookies";
 import { firefoxRoots, isChromium } from "./browsers";
 import { assertBrowserAllowed } from "./browser-access";
@@ -257,17 +258,7 @@ function saveFreshGuest(profile: string, fresh: GuestCookie[]): GuestCookie[] {
 
 function saveGuestCookies(profile: string, cookies: GuestCookie[]): void {
   mkdirSync(profilesDir(), { recursive: true, mode: 0o700 });
-  writeFileSync(cookiesJsonPath(profile), JSON.stringify(cookies, null, 2), { mode: 0o600 });
-  // mode on writeFileSync only applies when it creates the file, so an install
-  // that predates this keeps 0644 until something says otherwise.
-  tighten(cookiesJsonPath(profile));
-}
-
-// The cookie store defaults to a guest identity, but the browser-import path
-// merges the user's real Google session into these same files. Every other
-// account on the machine could read them at the default umask.
-function tighten(path: string, mode = 0o600): void {
-  try { chmodSync(path, mode); } catch { /* not ours, or gone */ }
+  writeFileAtomic(cookiesJsonPath(profile), JSON.stringify(cookies, null, 2));
 }
 
 function loadGuestCookies(profile: string): GuestCookie[] {
@@ -741,8 +732,7 @@ export async function writeBrowserCookieFile(browser: string): Promise<string> {
   const path = browserJarPath(browser);
   if (!(existsSync(path) && readFileSync(path, "utf8") === jar.body)) {
     mkdirSync(join(dataDir(), "browser-cookies"), { recursive: true, mode: 0o700 });
-    writeFileSync(path, jar.body, { mode: 0o600 });
-    tighten(path);
+    writeFileAtomic(path, jar.body);
   }
   return path;
 }
@@ -768,8 +758,7 @@ export async function writeNetscapeCookieFile(profile: string): Promise<string> 
   // the file already holds exactly this content.
   if (lastWritten.get(profile) === body && existsSync(path)) return path;
   mkdirSync(profilesDir(), { recursive: true, mode: 0o700 });
-  writeFileSync(path, body, { mode: 0o600 });
-  tighten(path);
+  writeFileAtomic(path, body);
   lastWritten.set(profile, body);
   return path;
 }

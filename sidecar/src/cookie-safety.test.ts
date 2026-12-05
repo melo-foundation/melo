@@ -299,3 +299,25 @@ new net.Socket({ fd: 3, readable: true, writable: false }).on("data", (d) => {
     });
   });
 });
+
+// A save replaces the jar by rename: a crash mid-write leaves the old one whole.
+describe.skipIf(!unix)("cookie jar saves", () => {
+  it("replace the file, never rewrite it in place", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "melo-jar-atomic-"));
+    setEnv({ dataDir: dir, musicDir: dir, ytdlpPath: "/bin/false", osPrefersDark: false, appVersion: "t" } as any);
+    try {
+      const { mergeGuestCookies } = await import("./guest-cookies");
+      const later = Math.floor(Date.now() / 1000) + 3600;
+      const c = (value: string) => ({ domain: ".youtube.com", name: "VISITOR_INFO1_LIVE", value, path: "/", secure: true, expiry: later });
+      mergeGuestCookies("Default", [c("one")]);
+      const file = join(dir, "guest-cookies", "Default.json");
+      const before = require("fs").statSync(file).ino;
+      mergeGuestCookies("Default", [c("two")]);
+      expect(require("fs").statSync(file).ino).not.toBe(before);
+      expect(readFileSync(file, "utf8")).toContain("two");
+      expect(readdirSync(join(dir, "guest-cookies")).filter((f) => f.includes(".tmp"))).toEqual([]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
