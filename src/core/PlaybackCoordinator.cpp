@@ -763,7 +763,7 @@ void PlaybackCoordinator::leaveTrack(bool crossfade) {
 double PlaybackCoordinator::crossfadeOut() {
     const double cf = settings_->crossfadeSeconds();
     if (cf <= 0) return 0;
-    const bool next = upcomingIndex(/*honorRepeatOne=*/true) >= 0 || suggestions_->autoplayTrack().isValid()
+    const bool next = upcomingIndex(/*honorRepeatOne=*/true) >= 0 || autoplayNext().isValid()
                       || (state_->repeat() == PlayerState::RepeatOne && state_->hasTrack());
     return next ? cf : 0;
 }
@@ -926,12 +926,12 @@ void PlaybackCoordinator::advance(bool viaCrossfade) {
             // queue rows, so there is no index to return to. The
             // promise is "this track again", and there is still a track.
             playTrack(state_->currentTrack(), cfOnSkip ? 1 : -1);
-        } else if (suggestions_->autoplayTrack().isValid()) {
+        } else if (autoplayNext().isValid()) {
             // Played, not queued: appending would grow the queue by one row
             // per suggestion, which the user can only undo by clearing it.
             // Playing a search result seeds no queue rows either. History
             // still records it (pushHistory above), so prev works.
-            playTrack(suggestions_->autoplayTrack(), cfOnSkip ? 1 : -1);
+            playTrack(autoplayNext(), cfOnSkip ? 1 : -1);
         } else {
             crossfadeHandling_ = false;   // nothing to play
             queueEnded_ = true;
@@ -1016,9 +1016,9 @@ void PlaybackCoordinator::nextBuiltin() {   // crossfadeOnSkip defaults to false
     if (target >= 0) {
         queue_->setCurrentIndex(target);
         playTrack(queue_->at(target), cfOnSkip ? 1 : 0);
-    } else if (suggestions_->autoplayTrack().isValid()) {
+    } else if (autoplayNext().isValid()) {
         // Played, not queued — see the same branch in advance().
-        playTrack(suggestions_->autoplayTrack(), cfOnSkip ? 1 : 0);
+        playTrack(autoplayNext(), cfOnSkip ? 1 : 0);
     }
 }
 
@@ -1271,6 +1271,12 @@ void PlaybackCoordinator::playMixAt(const QJsonArray& tracks, int startIndex,
     topUpMixQueue();
 }
 
+// the old list's autoplay stays until the new one lands, and after an autoplay advance it is the playing track
+Track PlaybackCoordinator::autoplayNext() const {
+    const Track a = suggestions_->autoplayTrack();
+    return a.id == currentTrackId_ ? Track{} : a;
+}
+
 bool PlaybackCoordinator::queueHasMore() const {
     return !mixCursor_.isEmpty() || state_->radioActive();
 }
@@ -1383,7 +1389,9 @@ void PlaybackCoordinator::requestPrefetch() {
     Track next;
     const int target = upcomingIndex(/*honorRepeatOne=*/true);
     if (target >= 0) next = queue_->at(target);
-    else next = suggestions_->autoplayTrack();
+    // while the track's suggestions load, the autoplay shown is the previous track's
+    else if (suggestionsFetching_) return;
+    else next = autoplayNext();
     // guards
     // A failed prefetch is not repeated: with prefetchPercent 0 every tick
     // would ask again, a resolve every ~9 s against a walled address.
@@ -1454,7 +1462,7 @@ void PlaybackCoordinator::onVideoWantedChanged() {
     // the next track too, if its audio is already prefetched and it is still next:
     // a queue started since keeps the old queue's prefetch until it is replaced
     const int target = upcomingIndex(/*honorRepeatOne=*/true);
-    const QString nextId = target >= 0 ? queue_->at(target).id : suggestions_->autoplayTrack().id;
+    const QString nextId = target >= 0 ? queue_->at(target).id : autoplayNext().id;
     if (!prefetched_["videoId"].toString().isEmpty() && prefetched_["videoId"].toString() == nextId) {
         Track next;
         next.id = prefetched_["videoId"].toString();

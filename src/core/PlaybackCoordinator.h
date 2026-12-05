@@ -260,6 +260,7 @@ private:
 
     // guards
     QString currentTrackId_;
+    Track autoplayNext() const;   // the autoplay row, never the playing track
     quint64 playGen_ = 0;
     quint64 trackEventGen_ = 0;     // the play the last plugin trackChanged was for
     QVariantMap trackEventSent_;    // that event's track, less its duration

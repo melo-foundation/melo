@@ -6,7 +6,8 @@ const log = process.env.MELO_FAKE_LOG;
 let settings = { prefetchPercent: 0, crossfadeSeconds: 0, silenceSkip: false, ui: {} };
 // set by fake/set: the picture yt/getVideoStream answers with, and how late the
 // video and silence answers come
-const fake = { videoUrl: "", videoDelayMs: 0, silenceDelayMs: 0 };
+// next: yt/getNext's autoplay by video id, nextDelayMs: how late its answer comes by video id
+const fake = { videoUrl: "", videoDelayMs: 0, silenceDelayMs: 0, next: {}, nextDelayMs: {} };
 const walls = {
   guestwall: [-32040, "YouTube is refusing guest playback from this address."],
   browserwall: [-32041, "YouTube is refusing playback from this address, even with your browser's account."],
@@ -58,6 +59,11 @@ createInterface({ input: process.stdin }).on("line", (line) => {
     case "yt/getVideoStream": {
       const result = fake.videoUrl ? { ok: true, videoId: p.videoId, url: fake.videoUrl, still: false } : {};
       return setTimeout(() => reply(msg.id, { result }), fake.videoDelayMs);
+    }
+    case "yt/getNext": {
+      const v = String(p.videoId ?? ""), auto = fake.next[v];
+      const result = auto ? { autoplay: { id: auto, title: "Track " + auto, duration: 100 }, suggestions: [], continuation: "" } : {};
+      return setTimeout(() => reply(msg.id, { result }), fake.nextDelayMs[v] ?? 0);
     }
     case "audio/detectSilence":
       return setTimeout(() => reply(msg.id, { result: { skipStart: 0, skipEnd: 0 } }), fake.silenceDelayMs);

@@ -647,6 +647,43 @@ private slots:
         coord_->stop();
         state_.setVideoWanted(false);
     }
+    // Next while the new track's suggestions load: the old list's autoplay is this track, which is not played again
+    void aStaleAutoplayIsNotPlayedAgain() {
+        fakeSet({{"next", QJsonObject{{"quiet600", "quiet601"}, {"quiet601", "quiet602"}}},
+                 {"nextDelayMs", QJsonObject{{"quiet601", 3000}}}});
+        freshPlayer();
+        coord_->playTrackData(track("quiet600"));
+        QTRY_VERIFY_WITH_TIMEOUT(state_.isPlaying() && !state_.loading(), 10000);
+        QTRY_COMPARE_WITH_TIMEOUT(suggestions_.autoplayTrack().id, QString("quiet601"), 3000);
+        coord_->next();
+        QTRY_COMPARE_WITH_TIMEOUT(state_.currentTrack().id, QString("quiet601"), 3000);
+        QTRY_VERIFY_WITH_TIMEOUT(!state_.loading(), 10000);
+        const qsizetype asked = streamRequests("quiet601").size();
+        coord_->next();
+        QTest::qWait(300);
+        QCOMPARE(streamRequests("quiet601").size(), asked);
+        QCOMPARE(state_.currentTrack().id, QString("quiet601"));
+        coord_->stop();
+    }
+
+    // the previous track's autoplay is not prefetched while this track's suggestions load
+    void aLoadingListsAutoplayIsNotPrefetched() {
+        fakeSet({{"next", QJsonObject{{"quiet610", "quiet619"}, {"quiet611", "quiet612"}}},
+                 {"nextDelayMs", QJsonObject{{"quiet611", 2000}}}});
+        freshPlayer();
+        coord_->playQueue(QJsonArray{track("quiet610"), track("quiet611")}, 0);
+        QTRY_VERIFY_WITH_TIMEOUT(state_.isPlaying() && !state_.loading(), 10000);
+        QTRY_COMPARE_WITH_TIMEOUT(suggestions_.autoplayTrack().id, QString("quiet619"), 3000);
+        coord_->next();
+        QTRY_VERIFY_WITH_TIMEOUT(state_.currentTrack().id == "quiet611" && !state_.loading(), 10000);
+        ticks(1, 2);
+        QTest::qWait(300);
+        QVERIFY(streamRequests("quiet619").isEmpty());
+        QTRY_COMPARE_WITH_TIMEOUT(suggestions_.autoplayTrack().id, QString("quiet612"), 3000);
+        ticks(3, 2);
+        QTRY_COMPARE_WITH_TIMEOUT(streamRequests("quiet612").size(), 1, 3000);
+        coord_->stop();
+    }
 };
 
 QTEST_MAIN(TestPlayFailure)
