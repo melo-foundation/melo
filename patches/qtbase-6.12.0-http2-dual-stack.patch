@@ -1,0 +1,217 @@
+HTTP/2 connections race IPv4 against IPv6
+
+An HTTP/2 connection uses one channel, so it skipped Qt's 300 ms address
+family race and tried each address in DNS order: eight refused IPv6
+addresses held a picture for about 8 s before IPv4. The race now borrows
+channels[1]; if the borrowed channel wins, channels[0] reconnects on its
+family and carries the requests.
+
+--- a/src/network/access/qhttpnetworkconnection.cpp
++++ b/src/network/access/qhttpnetworkconnection.cpp
+@@ -172,6 +172,8 @@ bool QHttpNetworkConnectionPrivate::shouldEmitChannelError(QIODevice *socket)
+     Q_Q(QHttpNetworkConnection);
+ 
+     bool emitError = true;
++    if (!borrowedChannelRace && activeChannelCount == 1 && socket != channels[0].socket)
++        return false; // a channel borrowed for the address family race, already decided
+     int i = indexOf(socket);
+     int otherSocket = (i == 0 ? 1 : 0);
+ 
+@@ -181,7 +183,7 @@ bool QHttpNetworkConnectionPrivate::shouldEmitChannelError(QIODevice *socket)
+         channels[otherSocket].ensureConnection();
+     }
+ 
+-    if (activeChannelCount < channelCount) {
++    if (activeChannelCount == 1) {
+         if (networkLayerState == HostLookupPending || networkLayerState == IPv4or6)
+             networkLayerState = QHttpNetworkConnectionPrivate::Unknown;
+         channels[0].close();
+@@ -193,10 +195,21 @@ bool QHttpNetworkConnectionPrivate::shouldEmitChannelError(QIODevice *socket)
+                 channels[i].close();
+                 emitError = false;
+             }
+-            else {
++            else if (borrowedChannelRace && i != 0) {
++                // Both attempts failed; channels[0] holds the requests, so it retries its
++                // family alone and reports the error.
++                const auto family = channels[0].networkLayerPreference;
++                networkLayerState = family == QAbstractSocket::IPv4Protocol
++                        ? QHttpNetworkConnectionPrivate::IPv4
++                        : QHttpNetworkConnectionPrivate::IPv6;
++                endBorrowedChannelRace();
++                QMetaObject::invokeMethod(q, "_q_startNextRequest", Qt::QueuedConnection);
++                emitError = false;
++            } else {
+                 // Both connection attempts has failed.
+                 networkLayerState = QHttpNetworkConnectionPrivate::Unknown;
+                 channels[i].close();
++                endBorrowedChannelRace();
+                 emitError = true;
+             }
+         } else {
+@@ -1361,6 +1374,22 @@ void QHttpNetworkConnectionPrivate::startNetworkLayerStateLookup()
+             channels[1].ensureConnection();
+         else
+             channels[0].ensureConnection();
++    } else if (channelCount > 1) {
++        // One active channel (HTTP/2): race on a borrowed channels[1]. channels[0] takes the
++        // family listed first, so it usually wins and keeps its connection.
++        Q_ASSERT(!channels[0].isSocketBusy());
++        Q_ASSERT(!channels[1].isSocketBusy());
++
++        networkLayerState = IPv4or6;
++        borrowedChannelRace = true;
++        activeChannelCount = 2;
++
++        channels[0].networkLayerPreference = delayIpv4 ? QAbstractSocket::IPv6Protocol
++                                                       : QAbstractSocket::IPv4Protocol;
++        channels[1].networkLayerPreference = delayIpv4 ? QAbstractSocket::IPv4Protocol
++                                                       : QAbstractSocket::IPv6Protocol;
++        delayedConnectionTimer.start(300);
++        channels[0].ensureConnection();
+     } else {
+         networkLayerState = IPv4or6;
+         channels[0].networkLayerPreference = QAbstractSocket::AnyIPProtocol;
+@@ -1368,6 +1397,16 @@ void QHttpNetworkConnectionPrivate::startNetworkLayerStateLookup()
+     }
+ }
+ 
++void QHttpNetworkConnectionPrivate::endBorrowedChannelRace()
++{
++    if (!borrowedChannelRace)
++        return;
++    borrowedChannelRace = false;
++    activeChannelCount = 1;
++    delayedConnectionTimer.stop();
++    channels[1].abort();
++}
++
+ void QHttpNetworkConnectionPrivate::networkLayerDetected(QAbstractSocket::NetworkLayerProtocol protocol)
+ {
+     for (int i = 0 ; i < activeChannelCount; ++i) {
+@@ -1379,7 +1418,9 @@ void QHttpNetworkConnectionPrivate::networkLayerDetected(QAbstractSocket::Networ
+ 
+ void QHttpNetworkConnectionPrivate::_q_connectDelayedChannel()
+ {
+-    if (delayIpv4)
++    if (borrowedChannelRace)
++        channels[1].ensureConnection();
++    else if (delayIpv4)
+         channels[0].ensureConnection();
+     else
+         channels[1].ensureConnection();
+--- a/src/network/access/qhttpnetworkconnection_p.h
++++ b/src/network/access/qhttpnetworkconnection_p.h
+@@ -196,6 +196,7 @@ public:
+     void startHostInfoLookup();
+     void startNetworkLayerStateLookup();
+     void networkLayerDetected(QAbstractSocket::NetworkLayerProtocol protocol);
++    void endBorrowedChannelRace();
+ 
+     // private slots
+     void _q_startNextRequest(); // send the next request from the queue
+@@ -215,6 +216,8 @@ public:
+     bool encrypt;
+     bool isLocalSocket;
+     bool delayIpv4 = true;
++    // HTTP/2 uses one channel; channels[1] is borrowed while IPv4 and IPv6 race
++    bool borrowedChannelRace = false;
+ 
+     // Number of channels we are trying to use at the moment:
+     int activeChannelCount;
+--- a/src/network/access/qhttpnetworkconnectionchannel.cpp
++++ b/src/network/access/qhttpnetworkconnectionchannel.cpp
+@@ -961,6 +961,18 @@ void QHttpNetworkConnectionChannel::_q_connected_abstract_socket(QAbstractSocket
+                 connection->d_func()->networkLayerState = QHttpNetworkConnectionPrivate::IPv6;
+         }
+         connection->d_func()->networkLayerDetected(networkLayerPreference);
++        if (connection->d_func()->borrowedChannelRace) {
++            const bool borrowedWon = this != &connection->d_func()->channels[0];
++            // channels[0] holds the requests: it reconnects on the winning family. close()
++            // leaves a connecting socket connecting, so abort it.
++            if (borrowedWon) {
++                connection->d_func()->channels[0].abort();
++                QMetaObject::invokeMethod(connection, "_q_startNextRequest", Qt::QueuedConnection);
++            }
++            connection->d_func()->endBorrowedChannelRace();
++            if (borrowedWon)
++                return;
++        }
+         if (connection->d_func()->activeChannelCount > 1 && !connection->d_func()->encrypt)
+             QMetaObject::invokeMethod(connection, "_q_startNextRequest", Qt::QueuedConnection);
+     } else {
+--- a/tests/auto/network/access/qhttpnetworkconnection/tst_qhttpnetworkconnection.cpp
++++ b/tests/auto/network/access/qhttpnetworkconnection/tst_qhttpnetworkconnection.cpp
+@@ -6,6 +6,8 @@
+ #include <QTestEventLoop>
+ #include <QAuthenticator>
+ #include <QTcpServer>
++#include <QElapsedTimer>
++#include <QHostInfo>
+ 
+ #include "private/qhttpnetworkconnection_p.h"
+ #include "private/qnoncontiguousbytedevice_p.h"
+@@ -75,6 +77,8 @@ private Q_SLOTS:
+     void getAndThenDeleteObject_data();
+ 
+     void overlappingCloseAndWrite();
++
++    void http2RacesAddressFamilies();
+ };
+ 
+ void tst_QHttpNetworkConnection::initTestCase()
+@@ -989,6 +993,54 @@ void tst_QHttpNetworkConnection::overlappingCloseAndWrite()
+     QTRY_COMPARE(server.errorCodeReports, 10);
+ }
+ 
++void tst_QHttpNetworkConnection::http2RacesAddressFamilies()
++{
++    // "localhost" must list ::1 before 127.0.0.1
++    const QList<QHostAddress> addresses = QHostInfo::fromName(QStringLiteral("localhost")).addresses();
++    if (addresses.isEmpty() || addresses.first().protocol() != QAbstractSocket::IPv6Protocol
++        || std::none_of(addresses.cbegin(), addresses.cend(), [](const QHostAddress &a) {
++               return a.protocol() == QAbstractSocket::IPv4Protocol;
++           })) {
++        QSKIP("localhost does not resolve to ::1 first and then an IPv4 address");
++    }
++
++    // [::1] stops completing handshakes once its accept queue is full: later SYNs are dropped
++    QTcpServer stall;
++    stall.setListenBacklogSize(1);
++    if (!stall.listen(QHostAddress::LocalHostIPv6))
++        QSKIP("Cannot listen on ::1");
++    stall.pauseAccepting();
++    const quint16 port = stall.serverPort();
++    std::vector<std::unique_ptr<QTcpSocket>> fillers;
++    for (bool full = false; !full;) {
++        QVERIFY(fillers.size() < 64);
++        auto &filler = fillers.emplace_back(std::make_unique<QTcpSocket>());
++        filler->connectToHost(QHostAddress::LocalHostIPv6, port);
++        full = !filler->waitForConnected(500);
++    }
++
++    QTcpServer server;
++    QVERIFY(server.listen(QHostAddress::LocalHost, port));
++    connect(&server, &QTcpServer::newConnection, &server, [&server] {
++        QTcpSocket *socket = server.nextPendingConnection();
++        connect(socket, &QTcpSocket::readyRead, socket, [socket] {
++            if (socket->readAll().contains("\r\n\r\n"))
++                socket->write("HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok");
++        });
++    });
++
++    // h2c makes this an HTTP/2 connection, which has one active channel
++    QNetworkAccessManager manager;
++    QNetworkRequest request(QUrl(QStringLiteral("http://localhost:%1/").arg(port)));
++    request.setAttribute(QNetworkRequest::Http2CleartextAllowedAttribute, true);
++    QElapsedTimer timer;
++    timer.start();
++    std::unique_ptr<QNetworkReply> reply(manager.get(request));
++    QTRY_VERIFY_WITH_TIMEOUT(reply->isFinished(), 10000);
++    QCOMPARE(reply->error(), QNetworkReply::NoError);
++    QCOMPARE(reply->readAll(), "ok");
++    QCOMPARE_LT(timer.elapsed(), 5000);
++}
+ 
+ QTEST_MAIN(tst_QHttpNetworkConnection)
+ #include "tst_qhttpnetworkconnection.moc"

@@ -157,7 +157,9 @@ lite AppImage's runtime links libfuse 3.15.0 statically, with the runtime's own
   `patches/qtbase-6.12.0-lone-regional-indicator.patch`,
   `patches/qtbase-6.12.0-ignorables-no-fallback.patch` and
   `patches/qtdeclarative-6.12.0-inline-images-relayout.patch`, written by
-  melo-foundation for melo on 2026-11-18.
+  melo-foundation for melo on 2026-11-18;
+  `patches/qtbase-6.12.0-http2-dual-stack.patch`, written by
+  melo-foundation for melo on 2026-12-09.
   projectM: `patches/projectm-caller-fbo.patch`, modified by melo-foundation
   for melo on 2026-09-02.
   Node.js, in the AppImages and the deb and rpm packages:
