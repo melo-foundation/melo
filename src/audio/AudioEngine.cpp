@@ -969,7 +969,17 @@ void AudioEngine::setPaused(bool paused) {
         fadeFrozen_ = false;
         fadeTimer_.start();
     }
+    GstState was = GST_STATE_NULL, pending = GST_STATE_VOID_PENDING;
+    gst_element_get_state(pipeline_, &was, &pending, 0);
     gst_element_set_state(pipeline_, paused ? GST_STATE_PAUSED : GST_STATE_PLAYING);
+    // a deck joining mid-play leaves the pipeline PAUSED in name only, its sink still playing: each child pauses
+    if (paused && was == GST_STATE_PAUSED && pending != GST_STATE_VOID_PENDING) {
+        GstIterator* it = gst_bin_iterate_elements(GST_BIN(pipeline_));
+        gst_iterator_foreach(it, [](const GValue* v, gpointer) {
+            gst_element_set_state(GST_ELEMENT(g_value_get_object(v)), GST_STATE_PAUSED);
+        }, nullptr);
+        gst_iterator_free(it);
+    }
 }
 
 void AudioEngine::finishFadeNow() {

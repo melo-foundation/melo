@@ -894,6 +894,25 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(eng->pipelinePlaying(), 5000);
     }
 
+    // Pause right as a crossfade's deck joins: the audio holds, it does not play on under a paused button
+    void pauseHoldsAJoiningCrossfade() {
+        const QString fixture = makeSeekFixture();
+        QVERIFY2(!fixture.isEmpty(), "could not create the WebM/Opus fixture");
+        auto eng = makeEngine();
+        eng->loadTrack(fixture);
+        QTRY_VERIFY_WITH_TIMEOUT(eng->duration() > 5.0 && eng->position() > 0.5, 5000);
+        eng->crossfadeTo(fixture, 4.0, QStringLiteral("B"));
+        eng->setPaused(true);
+        QTest::qWait(300);
+        const double at = eng->position();
+        QTest::qWait(1000);
+        QVERIFY2(qAbs(eng->position() - at) < 0.1, qPrintable(QString("moved %1 s").arg(eng->position() - at)));
+        QVERIFY(!eng->pipelinePlaying());
+        eng->setPaused(false);
+        QTRY_VERIFY_WITH_TIMEOUT(eng->position() > at + 0.3, 5000);
+        SourceDeck::joinAllTeardowns();
+    }
+
     // A hard cut, from pause or from playing, starts from silence: none of the
     // old track's buffered audio reaches the sink. B is digital silence, so any
     // loud sample after the switch is A's.
