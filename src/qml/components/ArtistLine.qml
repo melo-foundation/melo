@@ -14,6 +14,7 @@ Item {
     property string suffix: ""      // " · album"
     property string ink: "textDim"
     property font font
+    property string step: ""        // the plain line's type step: its tracking and line height
     property bool active: false     // the row is hovered
     property int hot: -1            // the name under the pointer
     property bool plainShown: true  // false: the owner draws the plain line, this only the pieces
@@ -23,6 +24,10 @@ Item {
 
     implicitHeight: label.implicitHeight
     height: implicitHeight
+    // the plain line's baseline, lifted by its fallback drop as ScrollText lifts it: every piece
+    // sits on it, so a CJK album does not drop 3.5 px below a Latin name when the row is hovered
+    readonly property real base: label.baselineOffset - Theme.lineDrop(label)
+    baselineOffset: base
 
     InkText {
         id: label
@@ -32,6 +37,8 @@ Item {
         text: line.plain
         ink: line.ink
         font: line.font
+        step: line.step
+        transform: Translate { y: line.base - label.baselineOffset }
     }
     Loader {
         id: pieces
@@ -39,10 +46,12 @@ Item {
         sourceComponent: Row {
             width: line.width
             clip: true
-            InkText { text: line.prefix; ink: line.ink; font: line.font; visible: text.length > 0 }
+            InkText { id: pre; text: line.prefix; ink: line.ink; font: line.font; step: line.step; visible: text.length > 0
+                      transform: Translate { y: line.base - pre.baselineOffset } }
             Repeater {
                 model: line.names
                 InkText {
+                    id: piece
                     required property int index
                     required property var modelData
                     readonly property bool isName: true
@@ -52,12 +61,16 @@ Item {
                     font.pixelSize: line.font.pixelSize
                     font.underline: line.hot === index
                     font.capitalization: line.font.capitalization
+                    step: line.step
+                    transform: Translate { y: line.base - piece.baselineOffset }
                 }
             }
             InkText {
+                id: tail
                 width: Math.max(0, line.width - x)
                 elide: Text.ElideRight
-                text: line.suffix; ink: line.ink; font: line.font
+                text: line.suffix; ink: line.ink; font: line.font; step: line.step
+                transform: Translate { y: line.base - tail.baselineOffset }
             }
         }
     }

@@ -790,13 +790,14 @@ HostedView {
                         ArtistLine {
                             id: rowLinks
                             width: parent.width
-                            anchors.verticalCenter: parent.verticalCenter
+                            anchors.baseline: rowMeta.baseline
                             plainShown: false
                             active: ma.containsMouse
                             names: row.model.artists || []
                             ids: row.model.artistIds || []
                             suffix: row.model.album ? " · " + row.model.album : ""
-                            font.pixelSize: Theme.fs(11); font.family: Theme.fontFamily
+                            step: rowMeta.step
+                            font.pixelSize: Theme.fs(11, "rowMeta"); font.family: Theme.fontFamily
                         }
                     }
                 }

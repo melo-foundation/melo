@@ -26,6 +26,25 @@ Item {
         active: true
         font.pixelSize: 12
     }
+    // a Latin name before a CJK album: the album's fallback font is taller than the name's
+    ArtistLine {
+        id: mixed
+        y: 70
+        width: 500
+        names: ["ki-you"]
+        ids: ["UCnU78ubdSBEWy6tYi6NegZA"]
+        suffix: " \u00b7 \u541b\u306e\u30b3\u30b3\u30ed\u3092\u30cf\u30c3\u30ad\u30f3\u30b0"
+        font.pixelSize: 11
+        font.family: "Liberation Mono, monospace"
+    }
+    // what a row draws at rest: the same line as one label
+    ScrollText {
+        id: restLine
+        y: 70
+        width: 500
+        text: mixed.plain
+        font: mixed.font
+    }
 
     TestCase {
         name: "ArtistLine"
@@ -53,6 +72,23 @@ Item {
             compare(line.pick(line, 480, 5), null, "the album is not a link")
             line.active = false
             compare(line.hot, -1)
+        }
+
+        // hovered, every piece sits on the rest line's baseline: the album does not drop
+        function test_pieces_keep_the_baseline() {
+            mixed.active = false
+            const base = restLine.mapToItem(mixed, 0, restLine.baselineOffset).y
+            mixed.active = true
+            tryVerify(() => mixed.showing, 1000)
+            wait(20)
+            let n = 0
+            for (const k of mixed.children[1].item.children) {
+                if (!k.visible || k.text === undefined) continue
+                compare(k.mapToItem(mixed, 0, k.baselineOffset).y, base, "baseline of \"" + k.text + "\"")
+                n++
+            }
+            compare(n, 2)
+            mixed.active = false
         }
 
         function test_no_ids_no_links() {

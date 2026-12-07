@@ -149,13 +149,15 @@ Surface {
                 ArtistLine {
                     id: metaLinks
                     width: parent.width
+                    anchors.baseline: metaText.baseline
                     plainShown: false
                     active: !row.compact && !row.placeholder && row.hovered
                     names: row.artists.map((a) => a.name)
                     ids: row.artists.map((a) => a.id)
                     fallback: row.byline
                     suffix: row.album.length ? " · " + row.album : ""
-                    font.pixelSize: Theme.fs(11); font.family: Theme.fontFamily
+                    step: metaText.step
+                    font.pixelSize: Theme.fs(11, "rowMeta"); font.family: Theme.fontFamily
                 }
             }
         }
@@ -178,7 +180,7 @@ Surface {
                 id: cLinks
                 x: cPair.metaItem.x
                 width: cPair.metaItem.width
-                anchors.verticalCenter: parent.verticalCenter
+                anchors.baseline: cPair.metaItem.baseline
                 plainShown: false
                 active: row.compact && !row.placeholder && row.hovered
                 names: row.artists.map((a) => a.name)
